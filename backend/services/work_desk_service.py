@@ -1340,6 +1340,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                 title=od.get("customer_name", "—"),
                                 subtitle=" · ".join(f"{n.get('description') or n['key']}: "
                                                     + ("pilih jalur" if not n.get("effective_route") else
+                                                       f"beli pengganti {_angka(n['pengganti'])} {n['unit']} (ditolak QC)" if n.get("pengganti") else
                                                        f"beli sisa {_angka(n['sisa_beli'])} {n['unit']}" if n.get("sisa_beli") else "realisasi")
                                                     for n in todo),
                                 value=0, age_days=_age_days((od.get("pricing") or {}).get("locked_at") or od.get("updated_at")), at=(od.get("pricing") or {}).get("locked_at") or od.get("updated_at"),
