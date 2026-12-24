@@ -185,7 +185,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  const showMsg = (t) => { setMsg(t); setTimeout(() => setMsg(""), 4000); };
+  const showMsg = (t, ms = 4000) => { setMsg(t); setTimeout(() => setMsg(""), ms); };
 
   const LANGKAH_PESAN = {
     confirm: "dikonfirmasi — jurnal terbit di kedua buku PT",
@@ -481,9 +481,9 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
           onCancelled={(res) => {
             setCancelDoc(null);
             const n = res?.reversed_journals || 0;
-            showMsg(n > 0
+            showMsg(res?.warning ? `Transaksi dibatalkan. ${res.warning}` : n > 0   // satu sisi belum terbalik (G1-F)
               ? `Transaksi dibatalkan — ${n} jurnal dibalik di kedua buku PT`
-              : "Draf transaksi dibatalkan");
+              : "Draf transaksi dibatalkan", res?.warning ? 15000 : 4000);
             refresh();
           }}
         />

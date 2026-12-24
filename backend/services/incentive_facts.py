@@ -329,6 +329,8 @@ async def rows_for(orders: List[Dict[str, Any]], gen: str = "") -> Tuple[List[Di
     """(baris omzet, baris pencairan) untuk sekelompok pesanan — tanpa menulis apa pun."""
     if not orders:
         return [], []
+    from services.kategori_rujukan import samakan_baris   # G1-F (SSOT-09) — kategori yang berganti nama = satu baris
+    await samakan_baris(orders)
     ctx = await _context(orders)
     built = now_iso()
     ship_rows: List[Dict[str, Any]] = []

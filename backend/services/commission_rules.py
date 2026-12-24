@@ -450,7 +450,12 @@ async def aturan_dari_sekarang(line: Dict[str, Any], entity_id: Optional[str], c
     tpl = prod.get("template_id") or ""
     if tpl and ("artikel", tpl) not in cache:
         cache[("artikel", tpl)] = (await _muat_artikel([tpl])).get(tpl)
-    tarif = pilih_tarif(cache[("indeks", ent)], product_id=pid, template_id=tpl, category=kategori_baris(line, prod))
+    if "nama_kategori" not in cache:   # G1-F (SSOT-09) — baris lama memotret nama kategori sebelum diganti
+        from services.kategori_rujukan import peta_nama_kini
+        cache["nama_kategori"] = await peta_nama_kini()
+    kat = kategori_baris(line, prod)
+    tarif = pilih_tarif(cache[("indeks", ent)], product_id=pid, template_id=tpl,
+                        category=cache["nama_kategori"].get(kat, kat))
     return potret(tarif, cache[("pt", ent)], artikel=_artikel_ringkas(cache.get(("artikel", tpl))),
                   sumber=sumber, waktu=now_iso())
 

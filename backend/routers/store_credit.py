@@ -126,7 +126,8 @@ async def adjust(payload: AdjustPayload, request: Request) -> Dict[str, Any]:
     target = await _write_entity(request, body.get("entity_id"))
     return await sc.adjust(
         customer_id=body["customer_id"], entity_id=target,
-        amount_signed=body["amount"], note=body.get("note", ""), actor=actor)
+        amount_signed=body["amount"], note=body.get("note", ""), actor=actor,
+        kunci=(request.headers.get("Idempotency-Key") or "").strip()[:120])
 
 
 @router.post("/store-credit/entries/{entry_id}/reverse")

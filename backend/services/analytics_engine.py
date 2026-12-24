@@ -212,9 +212,17 @@ async def _src_returns(metrics, dims, grain, p, filters, sc, w, _s):
 async def _src_journal(metrics, dims, grain, p, filters, sc, w, _s):
     fq = _match_filters("journal", filters, w)
     # PK-16 (RP-04) — jurnal penutup bukan pendapatan periode (bertanggal …T23:59:59, terbaca hari berikutnya di WIB).
+    # G1-F (SSOT-11) — akun pendapatan per PT dari Pemetaan Akun (bawaan + pemetaan + riwayat), termasuk Penjualan BS
+    from services.gl_mapping_service import known_codes
+    akun: List[Dict[str, Any]] = []
+    for eid in sc.entity_ids:
+        kode: set = set()
+        for k in cat.REVENUE_KEYS:
+            kode |= set(await known_codes(k, eid))
+        akun.append({"entity_id": eid, "lines.account_code": {"$in": sorted(kode)}})
     pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "status": "posted", "source_type": {"$ne": "closing"},
                        "date": p.mongo_range(), **fq}},
-           {"$unwind": "$lines"}, {"$match": {"lines.account_code": cat.REVENUE_ACCOUNT}}]
+           {"$unwind": "$lines"}, {"$match": {"$or": akun or [{"entity_id": "__tidak_ada__"}]}}]
     res = await _group("journal_entries", pre, dims, "journal", _grain(_wib_day("$date"), grain) if grain else None,
                        {"v": {"$sum": {"$subtract": [{"$ifNull": ["$lines.credit", 0]}, {"$ifNull": ["$lines.debit", 0]}]}}})
     return {k: {"recognized_revenue": r["v"]} for k, r in res.items()}

@@ -589,12 +589,31 @@ LEAD_SOURCES: List[Dict[str, Any]] = [
     {"value": "exhibition", "label": "Pameran"},
     {"value": "other", "label": "Lainnya"},
 ]
-# `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan.
+# `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan; `asks_follow_up` = tanggalnya wajib di layar.
 VISIT_OUTCOMES: List[Dict[str, Any]] = [
     {"value": "order", "label": "Pesanan", "tone": "success", "asks_order": True},
-    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info", "lama": ["follow_up"]},
+    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info", "lama": ["follow_up"], "asks_follow_up": True},
     {"value": "no_order", "label": "Tanpa pesanan", "tone": "danger"},
     {"value": "other", "label": "Lainnya", "tone": "neutral"},
+]
+# G6-D — tujuan kunjungan (rencana mingguan & saat masuk) dan alasan prospek gagal.
+VISIT_PURPOSES: List[Dict[str, Any]] = [
+    {"value": "tawar", "label": "Tawarkan barang"},
+    {"value": "tagih", "label": "Tagih pembayaran"},
+    {"value": "sample", "label": "Antar atau ambil sample"},
+    {"value": "keluhan", "label": "Tangani keluhan"},
+    {"value": "hubungan", "label": "Jaga hubungan"},
+    {"value": "lainnya", "label": "Lainnya"},
+]
+LEAD_LOST_REASONS: List[Dict[str, Any]] = [
+    {"value": "harga", "label": "Harga tidak cocok"},
+    {"value": "stok", "label": "Barang atau warna tidak tersedia"},
+    {"value": "mutu", "label": "Mutu tidak cocok"},
+    {"value": "pesaing", "label": "Memilih pemasok lain"},
+    {"value": "syarat_bayar", "label": "Syarat bayar tidak cocok"},
+    {"value": "belum_butuh", "label": "Belum butuh"},
+    {"value": "tanpa_kabar", "label": "Tidak ada kabar"},
+    {"value": "lainnya", "label": "Lainnya"},
 ]
 
 
@@ -724,6 +743,12 @@ ENUMS: Dict[str, Dict[str, Any]] = {
     "visit_outcome": {"label": "Hasil Kunjungan Sales", "ps": "G1-C", "decision": "—",
                       "note": "`hr_visits.outcome`; kosong (antrean HP lama) = other",
                       "values": VISIT_OUTCOMES, "in_use": True},
+    "visit_purpose": {"label": "Tujuan Kunjungan Sales", "ps": "G6-D", "decision": "—",
+                      "note": "`visit_plans.purpose` dan `hr_visits.purpose`; kosong = tidak disebutkan",
+                      "values": VISIT_PURPOSES, "in_use": True},
+    "lead_lost_reason": {"label": "Alasan Prospek Gagal", "ps": "G6-D", "decision": "—",
+                         "note": "`crm_leads.lost_reason`; layar mewajibkan saat tahap Kalah, antrean lama boleh kosong",
+                         "values": LEAD_LOST_REASONS, "in_use": True},
 }
 
 

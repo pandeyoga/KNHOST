@@ -70,6 +70,8 @@ LOGIN_ONLY: Dict[Tuple[str, str], str] = {
     ("GET", "/api/hr/visits/mine"): MILIK_SENDIRI,
     ("POST", "/api/hr/visits/check-in"): MILIK_SENDIRI,
     ("POST", "/api/hr/visits/{visit_id}/check-out"): MILIK_SENDIRI,
+    ("GET", "/api/hr/visits/{visit_id}/linkable"): MILIK_SENDIRI,
+    ("POST", "/api/hr/visits/{visit_id}/photo"): MILIK_SENDIRI,
     ("GET", "/api/notifications"): MILIK_SENDIRI,
     ("GET", "/api/notifications/unread-count"): MILIK_SENDIRI,
     ("POST", "/api/notifications/read-all"): MILIK_SENDIRI,

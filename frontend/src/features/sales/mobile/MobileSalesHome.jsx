@@ -12,6 +12,7 @@ import { formatCurrency } from "../../../utils/formatters";
 import { getStage, stageMeta } from "../../../utils/soStatus";
 import KeepPendingPanel from "../../sales_admin/KeepPendingPanel";
 import { dataScopeOf } from "../../../config/roles";
+import KartuHariIni from "../../kunjungan/KartuHariIni";   // G6-D
 import MobileCashHoldingCard from "./MobileCashHoldingCard";   // PM-T4 — kartu "Titipan Saya" (tunai belum disetor)
 import MyIncentiveCard from "../../incentive/MyIncentiveCard";   // KM-T5
 import { MODE_TANPA_MESIN } from "../../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
@@ -129,6 +130,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="m-home-error" />
 
       <MobileCashHoldingCard selectedEntity={selectedEntity} />
+      <KartuHariIni onBuka={() => onOpenSub?.("visits")} />
 
       {boards.length > 0 && (
         <div className="space-y-2" data-testid="m-home-boards">

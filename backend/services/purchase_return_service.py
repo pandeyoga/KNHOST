@@ -12,6 +12,7 @@ Status: draft → pending_approval → approved | rejected.
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
+from fastapi import HTTPException
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, to_cents, from_cents
@@ -1160,9 +1161,19 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
     from services import gl_service
     # INV-ATOMIC-01 (T-01 Opsi B) — klaim retur SESUDAH guard, SEBELUM JE/roll/AP/kas ditulis.
     from services import atomic_claim as _saga
-    await _saga.claim("purchase_returns", return_id, "purchase_return_reverse",
-                      precondition={"reversed": {"$ne": True}, "status": {"$ne": "cancelled"},
-                                    "stock_adjusted": True}, actor=actor)
+    terkunci = await _saga.claim("purchase_returns", return_id, "purchase_return_reverse",
+                                 precondition={"reversed": {"$ne": True}, "status": {"$ne": "cancelled"},
+                                               "stock_adjusted": True}, actor=actor)
+    # G1-F (KB-14) — nota debitnya sudah memotong kontrabon: dinilai SESUDAH kunci nota dipegang (kunci yang sama dengan
+    # `contra_bon_service.add_deduction`), jadi pemotongan dan pembatalan bersamaan tidak bisa sama-sama lolos.
+    from services import contra_bon_service as _cbs
+    pemotong = await _cbs.kontrabon_pemotong(return_id)
+    if pemotong:
+        await _saga.release("purchase_returns", return_id, terkunci[_saga.LOCK]["token"])
+        raise HTTPException(status_code=409, detail=(
+            f"Nota debit {ret.get('debit_note_number') or ret.get('number', '')} sudah menjadi potongan di kontrabon "
+            f"{pemotong.get('number', '')}. Lepas dulu potongannya di kontrabon itu (atau batalkan kontrabonnya), baru "
+            "retur ini bisa dibatalkan."))
     # a) Balik JE retur beli.
     rev_jes = await gl_service.reverse_document(
         "purchase_return", return_id,

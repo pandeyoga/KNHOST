@@ -39,9 +39,20 @@ def _bucket(days: int, batas: Optional[List[int]] = None) -> str:
     return rb.kelompok_hari(days, batas or rb.batas_kelompok(None, K_UMUR, len(BUCKETS) - 1), BUCKETS)
 
 
+#: AC-01 (G1-F) — reservasi yang dilepas mengembalikan pesanan ke draf BERSAMA uang mukanya; uang itu tetap di 2-1400,
+#: jadi pesanan draf ikut dibaca. Pesanan batal/kedaluwarsa/ditolak tidak: uangnya sudah pindah menjadi titipan
+#: (`ar_receipt_service.uang_muka_pesanan_batal_ke_titipan`).
+STATUS_TANPA_UANG_MUKA = tuple(sorted(set(_gl.DEAD_STATUSES) - {"draft"}))
+
+
+def saringan_uang_muka() -> Dict[str, Any]:
+    """Pesanan yang uang mukanya bisa masih tertahan. SATU saringan untuk Laporan Uang Muka Pelanggan, cek harian buku
+    pembantu, dan posisi bersih kartu pelanggan."""
+    return {"payments.gl_bucket": _gl.ADVANCE_BUCKET, "status": {"$nin": list(STATUS_TANPA_UANG_MUKA)}}
+
+
 async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[str, Any]:
-    flt: Dict[str, Any] = {"payments.gl_bucket": _gl.ADVANCE_BUCKET,
-                           "status": {"$nin": list(_gl.DEAD_STATUSES)}}
+    flt: Dict[str, Any] = saringan_uang_muka()
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
     orders = await db.sales_orders.find(flt, {"_id": 0, "items": 0}).to_list(5000)

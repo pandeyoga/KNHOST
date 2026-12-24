@@ -190,9 +190,9 @@ async def create_cash_transaction(payload: CashTransactionCreate, request: Reque
     if _cor.kunci_dicadangkan(kunci):
         raise HTTPException(status_code=400, detail=_cor.PESAN_KUNCI_DICADANGKAN)
     sidik = _cor.sidik_isian(payload.model_dump(), entity_id)
-    lama = await _cor.kiriman_ulang(entity_id, kunci, sidik)
+    kunci, lama = await _cor.kiriman_berlaku(entity_id, kunci, sidik)
     if lama is not None:
-        return _cor.jawab_diajukan(lama)
+        return _cor.jawab_diajukan(lama, diputar=True)
     # Kas & Bank 1 (Tugas 5) — kategori Transfer/Top-up ditutup untuk kas manual baru (Pindah Dana menggantikannya).
     # Hanya pintu manual ini; `create_cash` (dipakai Pindah Dana, `ref_type="fund_transfer"`) tidak dijaga.
     from services import cash_ledger as _cl

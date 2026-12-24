@@ -301,6 +301,8 @@ GB1D_KUNCI = 1
 GB1D_TIDAK_DIPAKAI = 2
 # G8-A — e-katalog: masa berlaku, batas artikel, batas buka per menit (izin `settings.manage`).
 G8A_KUNCI = 3
+# G6-D (gelombang besar) — target, jarak, usulan kunjungan, dan prospek diam (izin `settings.manage`).
+KUNJUNGAN_KUNCI = 6
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -345,7 +347,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
-        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI
+        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -393,7 +395,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL \
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
-        + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI \
+        + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI \
         + GB1D_KUNCI
 
 

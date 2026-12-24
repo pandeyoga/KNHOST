@@ -44,6 +44,11 @@
      "id": "ekatalog",
      "label": "E-katalog untuk pelanggan",
      "advanced": false
+    },
+    {
+     "id": "kunjungan",
+     "label": "Kunjungan sales & prospek",
+     "advanced": false
     }
    ]
   },
@@ -3033,6 +3038,30 @@
   "pelanggan.verifikasi_sebelum_order": [
    "penjualan",
    "pelanggan"
+  ],
+  "kunjungan.target_per_minggu": [
+   "penjualan",
+   "kunjungan"
+  ],
+  "kunjungan.jarak_peringatan_m": [
+   "penjualan",
+   "kunjungan"
+  ],
+  "kunjungan.hari_tanpa_kunjungan": [
+   "penjualan",
+   "kunjungan"
+  ],
+  "kunjungan.turun_beli_persen": [
+   "penjualan",
+   "kunjungan"
+  ],
+  "kunjungan.periode_banding_hari": [
+   "penjualan",
+   "kunjungan"
+  ],
+  "prospek.hari_diam": [
+   "penjualan",
+   "kunjungan"
   ],
   "ekatalog.berlaku_hari": [
    "penjualan",

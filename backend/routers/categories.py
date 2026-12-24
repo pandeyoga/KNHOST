@@ -172,16 +172,21 @@ async def update_category(category_id: str, payload: GenericPatch, request: Requ
             # Periksa-lalu-tulis tidak atomik (kode bisa lahir di antaranya) — diterima: tindakan admin jarang.
             await _kode.kunci_bila_dipakai("kategori", category_id)
             await _kode.tolak_kode_ganda("kategori", data["kode2"], kecuali_id=category_id)
+    from services import kategori_rujukan as _ruj
+    berganti = bool(data.get("name")) and data["name"] != existing.get("name")
+    if berganti:   # G1-F (SSOT-09) — pemakai nama yang tidak bisa ikut diganti → ditolak sebelum apa pun ditulis
+        await _ruj.tolak_bila_bentrok(existing.get("name") or "", data["name"])
     # Klaim atomik SESUDAH validasi: rename kategori menyentuh product_categories + products
     # (update_many). Klik ganda / balapan → 409 SAGA_IN_PROGRESS, bukan dua rename beruntun.
     from services import atomic_claim as _saga
-    await _saga.claim("product_categories", category_id, "category_update", actor=actor["name"])
-    new_name = data.get("name")
+    await _saga.claim("product_categories", category_id, "category_update", actor=actor["name"],
+                      precondition={"name": existing.get("name")})
     data["updated_at"] = now_iso()
     # KODE — kategori ditulis DULU (indeks unik `uq_kode2` bisa menolak), baru nama produk diganti: kode ganda tidak
     # pernah meninggalkan produk yang sudah berganti nama kategori.
     try:
-        await db.product_categories.update_one({"id": category_id}, {"$set": data})
+        await db.product_categories.update_one({"id": category_id}, {"$set": data, **(
+            {"$addToSet": {"nama_lama": existing.get("name")}} if berganti and existing.get("name") else {})})
     except DuplicateKeyError:   # balapan dua penyimpan kode yang sama
         await _saga.release("product_categories", category_id)
         raise HTTPException(status_code=409,
@@ -190,13 +195,8 @@ async def update_category(category_id: str, payload: GenericPatch, request: Requ
         await _saga.release("product_categories", category_id)
         raise
     try:
-        if new_name and new_name != existing.get("name"):
-            await db.products.update_many({"category": existing.get("name")}, {"$set": {"category": new_name}})
-            # KODE perbaikan M-6 — induk (format baru & lama) ikut: varian baru mewarisi nama kategori induk
-            # (`warisan_kode`), dan kode artikel tidak berubah (kode2 tetap) — tanpa ini induk berkode baru memegang nama
-            # lama dan menyimpan nama baru ditolak "identitas kode terkunci".
-            await db.product_templates.update_many({"category": existing.get("name")},
-                                                   {"$set": {"category": new_name, "updated_at": now_iso()}})
+        if "name" in data:   # G1-F (SSOT-09) — semua pemakai nama; juga menyelesaikan perbaruan yang pernah terputus
+            await _ruj.perbarui_rujukan(await db.product_categories.find_one({"id": category_id}, {"_id": 0}))
     except Exception as e:  # noqa: BLE001
         await _saga.mark_failed("product_categories", category_id, str(e))
         raise
