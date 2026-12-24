@@ -28,13 +28,12 @@ Dasar `f8baa63c`, digabung dengan ujung integrasi `537b8522`, cabang `kerja/G3-B
   (kartu, saringan, kemajuan, tombol bawah, muat dan galat) ada di `mobile/gudang/bagian.jsx`.
 
 ## Keputusan yang diambil
-* Roll yang menunggu periksa mutu tidak ditawari rak biasa; sesudah lolos baru muncul "Taruh di rak".
+* Roll yang menunggu periksa mutu tidak ditawari rak biasa; sesudah lolos baru muncul "Taruh di rak". Gudang bawaan di isian = lokasi kerja akunnya.
 * Roll bertag tetap wajib dibuktikan alat pembaca saat muat; HP hanya bisa melewatinya dengan alasan oleh yang berizin (aturan lama).
 * Barang retur lama tanpa nomor roll diterima sekaligus: "Barang sudah sampai", dengan izin yang sama seperti pindai terima retur (`wms.scan`).
   Tanggal kirim baliknya ikut dicatat bila masih kosong. Retur yang punya roll bernomor, walau sebagian, tetap dipindai.
 * Roll tanpa label pemasok memakai penanda unik, bukan nomor urut, supaya PO berisi beberapa barang tidak bentrok. Di layar komputer tampil sebagai label.
 * Pembaca sinar yang tersendat sampai satu detik tetap terbaca utuh; batas 90 milidetik yang semula dipasang memotong kode saat HP sibuk.
-* Gudang bawaan di isian mengikuti lokasi kerja akunnya; tujuan transfer boleh semua gudang.
 
 ## Dampak ke fitur lain
 * Alamat baru `GET /wms/hp/kartu-roll` dan `/wms/hp/ringkas`, izin `wms.view`. Papan transfer mendapat `rute` dan `jumlah_roll`; antrean keluar
