@@ -38,7 +38,7 @@ Server nyata (salinan data audit):
 
 Pesanan baru dijalankan utuh di server sesudah digabung dengan G6-A: makloon dialihkan ke beli, PR per barang, PO tertaut, biaya mengikuti PO,
 "Siap" baru muncul sesudah barang terakhir lulus QC, neraca seimbang. Uji: 150 `test_GB_G1H_*`/`test_GB_G6-A_*` dan 422 uji terkait lulus (perbaikannya merah
-dulu); 178 uji layar terkait lulus; 16 penjaga lolos (nilai, pintu status, lingkup gudang, unduhan, klaim atomik, dan lain-lain). Layar dibuka di 1366 dan
+dulu); 170 uji layar terkait lulus; 16 penjaga lolos (nilai, pintu status, lingkup gudang, unduhan, klaim atomik, dan lain-lain). Layar dibuka di 1366 dan
 390 px: daftar, rincian, harga, pratinjau cetakan, Meja MD, Meja Admin Sales, halaman PR; tidak ada galat dan tidak ada yang melebar. Sesudah itu
 keterangan di kolom Nilai daftar dipendekkan menjadi "Semula …" saja (diuji lewat uji layar, belum dibangun ulang).
 Satu uji lama diubah karena aturannya berubah: `mejaG2DocPreviewPenjualan` (barang batal kini tetap tampil bertanda "Batal").
