@@ -40,7 +40,7 @@ import { renderErrorText } from "./docTypesAccess";
 import { openTrace } from "./trace/traceDeepLink";
 
 const DC_STATUS_LABEL = {
-  waiting_stock: "Menunggu stok", partially_shipped: "Sebagian dikirim", partially_picked: "Sebagian diambil",
+  waiting_stock: "Pending (menunggu barang)", partially_shipped: "Sebagian dikirim", partially_picked: "Sebagian diambil",
   picked: "Sudah diambil", confirmed: "Dikonfirmasi", paid: "Lunas", unpaid: "Belum lunas",
   partial: "Sebagian dibayar", partially_paid: "Sebagian dibayar", posted: "Terposting", issued: "Terbit",
   normal: "Normal", pengganti: "Pengganti", batal: "Batal", void: "Dianulir", expired: "Kedaluwarsa",

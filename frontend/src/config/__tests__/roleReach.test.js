@@ -165,11 +165,11 @@ export const ROLE_REACH_ADDITIONS = {
     ...PK28_GRIR, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PMT4_TITIPAN, ...PYT4_SETORAN_FINANCE, ...KMT3_LEMBAR,
     ...KSDM01_SDM_FINANCE, ...S5_HUTANG_PEMASOK, ...G7L5_PENCOCOKAN],
 };
-// G4-E (N5-1, 29 Nov) — layar BARU Tugas Saya (`todo-tasks`, menu lepas "Kerja saya"): `task.view/create` bawaan SEMUA peran
-// bawaan (daftar tugas pribadi tiap staf); antrean "Tugas saya" ikut di Meja Saya.
+// G4-E (N5-1, 29 Nov) — layar BARU Tugas Saya (`todo-tasks`): `task.view/create` bawaan SEMUA peran bawaan. G8-B — dilebur ke Kotak
+// Kerja (`my-desk`), jadi `my-desk` kini milik semua peran bawaan dan `todo-tasks` alias ke sana.
 for (const r of ["admin", "manager", "sales", "sales_admin", "finance", "md", "warehouse", "warehouse_admin", "designer", "driver",
   "sample_admin", "md_quality", "qc"]) {
-  ROLE_REACH_ADDITIONS[r] = [...(ROLE_REACH_ADDITIONS[r] || []), "todo-tasks"];
+  ROLE_REACH_ADDITIONS[r] = [...(ROLE_REACH_ADDITIONS[r] || []), "todo-tasks", "my-desk"];
 }
 /** K-FIN-01 (pemilik 17 Nov 2026 malam: "untuk sekarang finance juga memiliki akses yang sama dengan manager dan jangan
  *  dipisah") — peran yang jangkauannya BOLEH bertambah sebesar seluruh jangkauan peran lain (dihitung, bukan daftar:
@@ -188,12 +188,9 @@ export const ROLE_REACH_RELANDED = {
   finance: { "cash-bank": "bank-accounts", "products-pricing": "md-products", "wms-operations": "operations" },
 };
 /** Pencabutan jangkauan yang SAH (layar yang server-nya menolak peran itu): { peran: ["id", …] } + alasan. */
-// FIX-1 (audit B1b UI-48) — "Meja Saya" untuk Admin Gudang & Admin Sales: server `/desks/me` menolak kedua peran
-// ("memakai meja khususnya sendiri"); mejanya = Meja Gudang / Meja Admin Sales. Menu yang hanya berujung galat dicabut.
-export const ROLE_REACH_REMOVALS = {
-  warehouse_admin: ["my-desk"],
-  sales_admin: ["my-desk"],
-};
+// FIX-1 dulu mencabut "Meja Saya" dari Admin Gudang & Admin Sales karena server menolak kedua peran; G8-B mengembalikannya sebagai
+// Kotak Kerja (`/api/kerja/kotak` melayani semua peran), jadi tidak ada pencabutan yang tersisa.
+export const ROLE_REACH_REMOVALS = {};
 
 function universe() {
   const ids = new Set(baseline.universe);

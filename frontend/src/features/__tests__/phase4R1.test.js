@@ -288,7 +288,7 @@ test("PR HP (G5-60, temuan R7): nomor dokumen realisasi dari data server — PO 
   expect(prRealizationText({ status: "pending_approval", items: [] })).toBe("");
 });
 
-test("Pesanan HP (keputusan pemilik R5): Backorder = status Menunggu stok saja; SO hidup bersisa kurang stok = Sebagian menunggu stok", async () => {
+test("Pesanan HP (keputusan pemilik R5): Pending = status Menunggu stok saja; SO hidup bersisa kurang stok = Sebagian Pending", async () => {
   routeGet({});
   const item = [{ product_id: "p1", product_name: "Ceruty", quantity: 5, unit: "meter", price: 1000 }];
   const orders = [
@@ -301,11 +301,11 @@ test("Pesanan HP (keputusan pemilik R5): Backorder = status Menunggu stok saja; 
   // PR-T7 — tombol verifikasi/lepas/pemenuhan = izin order.confirm (+ internal_request.convert untuk pilih PT sumber),
   // izin bawaan Admin Sales; bukan nama peran.
   const { host } = await mount(<MobileOrders orders={orders} role="sales_admin" user={{ role: "sales_admin", permissions: { order: ["view", "confirm", "verify"], internal_request: ["convert"] } }} />);
-  expect(q(host, "mobile-order-backorder-chip-w1").textContent).toBe("Backorder");
+  expect(q(host, "mobile-order-backorder-chip-w1").textContent).toBe("Pending");
   expect(q(host, "mobile-order-partial-stock-chip-w1")).toBeNull();
   for (const id of ["c1", "r1"]) {
     expect(q(host, `mobile-order-backorder-chip-${id}`)).toBeNull();                   // dulu: has_backorder mentah
-    expect(q(host, `mobile-order-partial-stock-chip-${id}`).textContent).toBe("Sebagian menunggu stok");
+    expect(q(host, `mobile-order-partial-stock-chip-${id}`).textContent).toBe("Sebagian Pending");
   }
   for (const id of ["x1", "d1"]) {                                                      // SO tutup: penanda basi diabaikan
     expect(q(host, `mobile-order-backorder-chip-${id}`)).toBeNull();

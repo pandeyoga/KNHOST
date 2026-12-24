@@ -78,7 +78,7 @@
  ],
  [
   "backorder_ready",
-  "backorder_stock_available:u5_so_bo:u5_p1",
+  "backorder_stock_available:u5_so_bo:u5_p1#sales@kainnusantara.id",
   "",
   "sales@kainnusantara.id",
   "ent_ksc"
@@ -127,7 +127,7 @@
  ],
  [
   "po_arrival",
-  "po_arrival_so:u5_t2:u5_so_bo",
+  "po_arrival_so:u5_t2:u5_so_bo#sales@kainnusantara.id",
   "",
   "sales@kainnusantara.id",
   "ent_ksc"

@@ -20,6 +20,8 @@ import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { StagePill, SubStatusChips } from "../../../components/SoStatusBadges";
 import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
+import { subStatusLabel } from "../../../utils/soStatus";
+import { KEADAAN } from "../../../utils/keepPending";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
 import { teksAlamat } from "../../../utils/alamatPelanggan";
 
@@ -122,15 +124,15 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-[12.5px] font-bold text-[#0058CC]">{o.number}</span>
                       <StagePill order={o} testId={`mobile-order-stage-${o.id}`} />
-                      {/* Fase 4 · R1 — sama dengan daftar Pesanan desktop (R5, keputusan pemilik): "Backorder" = status Menunggu stok
-                          SAJA; SO hidup di tahap lain yang bersisa kurang stok = "Sebagian menunggu stok"; SO tutup tanpa chip. */}
+                      {/* Fase 4 · R1 — sama dengan daftar Pesanan desktop (R5, keputusan pemilik): "Pending" = status Menunggu stok
+                          SAJA; SO hidup di tahap lain yang bersisa kurang stok = "Sebagian Pending"; SO tutup tanpa chip. */}
                       {isBackorderSo(o) && (
                         <span data-testid={`mobile-order-backorder-chip-${o.id}`}
-                          className="rounded-sm bg-[#FFF1EA] px-1 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#B23B14]">Backorder</span>
+                          className="rounded-sm bg-[#FFF1EA] px-1 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#B23B14]">{KEADAAN.pending}</span>
                       )}
                       {hasPartialBackorder(o) && (
                         <span data-testid={`mobile-order-partial-stock-chip-${o.id}`}
-                          className="rounded-sm bg-[#FFF7EF] px-1 py-0.5 text-[10px] font-semibold text-[#8C4A00]">Sebagian menunggu stok</span>
+                          className="rounded-sm bg-[#FFF7EF] px-1 py-0.5 text-[10px] font-semibold text-[#8C4A00]">{subStatusLabel("sebagian_menunggu_stok")}</span>
                       )}
                     </div>
                     <p className="mt-0.5 truncate text-[11.5px] text-[#3C3C43]">{o.customer_name}</p>

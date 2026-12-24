@@ -14,6 +14,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from db import db
+from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, to_cents, from_cents
 from services.roll_service import rebuild_balance
@@ -651,7 +652,8 @@ async def decide_rolls(return_id: str, decisions: List[Dict[str, Any]], actor: D
     if not any(float(it.get("quantity") or 0) > 0 for it in items):
         upd.update({"status": "rejected", "rejected_by": who, "rejected_at": now,
                     "reject_reason": f"Semua roll retur ditolak: {rrs.rejected_summary(log)}"})
-    res = await db.purchase_returns.update_one({"id": return_id, "status": ret["status"]}, {"$set": upd})
+    res = await pintu_status.tulis("purchase_returns", {"id": return_id, "status": ret["status"]}, {"$set": upd}, aktor=actor,
+                                   catatan=upd.get("reject_reason", ""))
     if not res.matched_count:
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi keputusan.")
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
@@ -1288,7 +1290,7 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         "debit_note_voided": True, "stock_adjusted": False, "updated_at": now,
         **({"remedy_undo": remedy_undo} if remedy_undo else {})})
     _fin["$push"] = {"status_history": _prds.history_entry("cancelled", actor, reason, "reverse")}
-    await db.purchase_returns.update_one({"id": return_id}, _fin)
+    await pintu_status.tulis("purchase_returns", {"id": return_id}, _fin, aktor=actor, catatan=reason)
 
     fresh = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
     fresh = safe_doc(fresh)

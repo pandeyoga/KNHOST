@@ -2822,7 +2822,7 @@ async def _auto_fulfill_after_interco_receipt(
                 body=(f"Barang {seller.get('number', '')} dari "
                       f"{seller.get('seller_entity_name', '')} sudah diterima gudang "
                       f"({transfer.get('code', '')}). {out['orders_touched']} pesanan yang "
-                      f"tadinya menunggu stok kini ter-reservasi "
+                      f"tadinya Pending kini terisi "
                       f"({out['orders_completed']} terpenuhi penuh, total "
                       f"{out['qty_fulfilled']:,.2f} unit).{ekor} Tidak ada alokasi manual "
                       f"yang perlu Anda lakukan — silakan periksa lalu lanjutkan prosesnya."),

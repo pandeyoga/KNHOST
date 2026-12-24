@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, parse_decimal, rupiah
 from services import storage_service as storage
 from services.od_biaya_service import KUNCI as KUNCI_RINCI_BIAYA, biaya_barang
@@ -223,11 +224,11 @@ async def _customer_decide(od: Dict[str, Any], payload: Dict[str, Any], actor: D
     if decision == "tolak":
         sets.update({"status": "cancelled", "cancelled_at": now_iso(), "cancelled_by": actor.get("email", actor.get("name", "")),
                      "reject_reason": f"Ditolak pelanggan: {note}"})
-    await db.special_orders.update_one({"id": od["id"]}, {
+    await pintu_status.tulis("special_orders", {"id": od["id"]}, {
         "$set": sets,
         "$push": {"customer_decisions": entry,
                   "status_history": {"status": sets.get("status", od.get("status")), "timestamp": now_iso(),
-                                     "user": actor.get("email", ""), "note": history_note}}})
+                                     "user": actor.get("email", ""), "note": history_note}}}, aktor=actor, catatan=history_note)
     return entry
 
 
@@ -842,10 +843,11 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
         if have and missing:
             tasks = await create_outbound_tasks_for_order(so_id, "Sistem (OD)", only_products=missing)
     if tasks:
-        await db.sales_orders.update_one({"id": so_id}, {"$set": {"status": "confirmed", "confirmed_at": now_iso(), "confirmed_by": "Sistem (OD)",
+        await pintu_status.tulis("sales_orders", {"id": so_id}, {"$set": {"status": "confirmed", "confirmed_at": now_iso(), "confirmed_by": "Sistem (OD)",
                                                                   "admin_verified": True, "updated_at": now_iso()},
                                                          "$push": {"timeline": {"id": new_id("tl"), "event": "confirmed", "label": "Dikonfirmasi otomatis — barang pesanan khusus diterima gudang",
-                                                                                "by": "Sistem (OD)", "at": now_iso()}}})
+                                                                                "by": "Sistem (OD)", "at": now_iso()}}},
+                                 catatan="Dikonfirmasi otomatis: barang pesanan khusus diterima gudang")
         # LB-T2 (R6) — SO OD tidak ditahan bayar di gudang (gerbang surat jalan tetap); penanda yang tersisa dicabut.
         from services import pay_hold_service as _phs
         await _phs.drop(so_id)

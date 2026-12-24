@@ -131,6 +131,8 @@ def _lengkap(task: Dict[str, Any], info: Optional[Dict[str, Any]], kini: str) ->
     task.update({"tanggal_kirim": tgl, "cara_kirim": i.get("cara_kirim") or "kirim", "kota_tujuan": i.get("kota_tujuan") or "",
                  "pengantar": label_pengantar(i["pengantar"]) if i.get("pengantar", "belum") not in ("ambil", "belum") else "",
                  "terlambat": bool(tgl and tgl < kini and task.get("status") not in SELESAI_KELUAR)})
+    if not task.get("customer_name") and i.get("customer_name"):   # petugas mencari barangnya menurut nama pelanggan
+        task["customer_name"] = i["customer_name"]
     return task
 
 
@@ -269,7 +271,8 @@ async def pilihan_datang(query: Dict[str, Any]) -> Dict[str, Any]:
 #: Jenis tugas di aplikasi HP → kueri tugasnya.
 JENIS: Dict[str, Dict[str, Any]] = {
     "inbound": {"flow_type": "inbound"}, "outbound": {"flow_type": "outbound", "task_subtype": {"$ne": "sample_cut"}},
-    "sample_cut": {"flow_type": "outbound", "task_subtype": "sample_cut"}}
+    "sample_cut": {"flow_type": "outbound", "task_subtype": "sample_cut"},
+    "keluar": {"flow_type": "outbound"}}   # G3-B — tab Keluar HP: barang pesanan dan potongan sample dalam satu muatan
 
 
 async def halaman(ids: List[str], skip: int, limit: int) -> List[Dict[str, Any]]:

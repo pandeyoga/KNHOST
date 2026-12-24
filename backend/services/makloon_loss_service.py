@@ -14,6 +14,7 @@ from fastapi import HTTPException
 
 from core_utils import from_cents, new_id, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from services import atomic_claim as _claim
 from services import gl_service as gl
 from services import stock_bucket_service as sb
@@ -242,7 +243,7 @@ async def record_loss(mko_id: str, seq: int, *, roll_ids: Optional[List[str]], r
                 "note": f"Step {seq}: susut/hilang {qty} (di atas toleransi {pct}% sebesar {loss['over_qty']}) "
                         f"menunggu persetujuan — {reason.strip()}"})
         order["updated_at"] = now_iso()
-        await db.makloon_orders.replace_one({"id": mko_id}, order)
+        await pintu_status.ganti("makloon_orders", {"id": mko_id}, order)
         return safe_doc(order)
     return await _locked(mko_id, name, run)
 
@@ -285,6 +286,6 @@ async def decide_loss(mko_id: str, seq: int, loss_id: str, *, approve: bool, not
                 raise HTTPException(status_code=400, detail="Alasan menolak wajib (min. 5 karakter).")
             loss["status"] = "rejected"
         order["updated_at"] = now_iso()
-        await db.makloon_orders.replace_one({"id": mko_id}, order)
+        await pintu_status.ganti("makloon_orders", {"id": mko_id}, order)
         return safe_doc(order)
     return await _locked(mko_id, name, run)

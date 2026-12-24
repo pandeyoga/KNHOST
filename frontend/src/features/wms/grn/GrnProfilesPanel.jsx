@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus, X } from "lucide-react";
 import Button, { IconButton } from "../../../components/Button";
+import EntityBadge from "../../../components/EntityBadge";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import { KNSelect } from "../../../components/KNSelect";
@@ -22,6 +23,9 @@ const BANTUAN = "Sistem mempelajari cara menulis angka, nama lain pengirim, dan 
   + "jalan yang sudah dicek. Hasil baca tetap wajib dicek orang.";
 const jenisMitra = (p) => (p.partner_type === "makloon" ? "Makloon" : "Pemasok");
 const ketepatan = (p) => (p.ocr_accuracy_pct == null ? "Belum dinilai" : `${p.ocr_accuracy_pct}%`);
+
+/** Satu mitra bisa punya profil di beberapa PT. */
+const berkunci = (r) => ({ ...r, kunci: `${r.entity_id || ""}|${r.partner_id}` });
 
 function Judul({ children }) { return <h4 className="cfg-section-title">{children}</h4>; }
 
@@ -86,16 +90,17 @@ export default function GrnProfilesPanel() {
   const [alias, setAlias] = useState("");
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState("");
-  const muat = () => grnApi.profiles().then((r) => { setRows(r); setErr(""); }).catch((e) => { setRows((r) => r || []); setErr(errText(e)); });
+  const muat = () => grnApi.profiles().then((r) => { setRows(r.map(berkunci)); setErr(""); }).catch((e) => { setRows((r) => r || []); setErr(errText(e)); });
   useEffect(() => { muat(); }, []);
   const srch = useListSearch(rows || [], ["partner_name", "partner_id"], { testId: "grn-profiles" });
-  const p = (rows || []).find((r) => r.partner_id === bukaId);
-  const buka = (r) => { setFormErr(""); setNotes(r.format_notes || ""); setAlias(""); setBukaId(r.partner_id); };
+  const p = (rows || []).find((r) => r.kunci === bukaId);
+  const banyakPt = new Set((rows || []).map((r) => r.entity_id).filter(Boolean)).size > 1;   // orang gudang: profil semua PT di gudangnya
+  const buka = (r) => { setFormErr(""); setNotes(r.format_notes || ""); setAlias(""); setBukaId(r.kunci); };
   const onPatch = async (id, body) => {
     setFormErr("");
     try {
-      const baru = await grnApi.patchProfile(id, body);
-      setRows((r) => r.map((x) => (x.partner_id === id ? baru : x)));
+      const baru = berkunci(await grnApi.patchProfile(id, body, p.entity_id));
+      setRows((r) => r.map((x) => (x.kunci === p.kunci ? baru : x)));
       return true;
     } catch (e) { setFormErr(errText(e)); return false; }
   };
@@ -103,6 +108,7 @@ export default function GrnProfilesPanel() {
   const catatanBeda = !!p && notes !== (p.format_notes || "");
   const kolom = [
     { key: "partner_name", header: "Mitra", mobile: "title", render: (r) => <span className="font-semibold">{r.partner_name || "Mitra tanpa nama"}</span> },
+    ...(banyakPt ? [{ key: "entity_id", header: "PT", mobile: "field", render: (r) => <EntityBadge entityId={r.entity_id} /> }] : []),
     { key: "partner_type", header: "Jenis", mobile: "subtitle", render: jenisMitra },
     { key: "confirmed_count", header: "Surat jalan dicek", align: "right", mobile: "field" },
     { key: "ocr_accuracy_pct", header: "Ketepatan baca", align: "right", mobile: "amount",
@@ -118,7 +124,7 @@ export default function GrnProfilesPanel() {
         <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari mitra" testId="grn-profiles-search" />
         <HelpTip text={BANTUAN} testId="grn-profiles-help" label="Tentang baca surat jalan otomatis" />
       </ListToolbar>
-      <ResponsiveTable testId="grn-profile" rows={srch.pageRows} rowKey="partner_id" columns={kolom} loading={!rows} what="mitra"
+      <ResponsiveTable testId="grn-profile" rows={srch.pageRows} rowKey="kunci" columns={kolom} loading={!rows} what="mitra"
         rowTestId={(r) => `grn-profile-${r.partner_id}`} onRowClick={buka} activeKey={bukaId}
         actions={(r) => <Button kecil icon={Pencil} testId={`grn-profile-open-${r.partner_id}`} onClick={() => buka(r)}>Atur</Button>}
         filtered={!!srch.q.trim()} onReset={() => srch.setQ("")} footer={srch.pager}

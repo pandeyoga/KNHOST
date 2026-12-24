@@ -86,9 +86,17 @@ async def test_admin_hanya_miliknya(klien, db, kepala_admin, data):
 
 
 async def test_kelompok_keep(klien, sesi, data):
-    j = await _ambil(klien, sesi, data["ani"], "pesanan", kelompok="keep")
+    """G5-C (keputusan pemilik Des 2026): Keep = barangnya ada dan ditahan; yang menunggu barang = Pending."""
     so = data["so"]
-    ids = _ids(j)
+    ids = _ids(await _ambil(klien, sesi, data["ani"], "pesanan", kelompok="keep"))
+    assert so["keep"]["id"] in ids and so["bersama"]["id"] in ids and so["diverifikasi"]["id"] in ids
+    assert so["stok"]["id"] not in ids and so["selesai"]["id"] not in ids and so["batal"]["id"] not in ids
+
+
+async def test_kelompok_belum_diverifikasi(klien, sesi, data):
+    """Arti lama "Keep" (O1-1) kini kelompok sendiri: pesanan yang belum diperiksa Admin Sales."""
+    so = data["so"]
+    ids = _ids(await _ambil(klien, sesi, data["ani"], "pesanan", kelompok="belum_verifikasi"))
     assert so["keep"]["id"] in ids and so["bersama"]["id"] in ids and so["stok"]["id"] in ids
     assert so["diverifikasi"]["id"] not in ids and so["selesai"]["id"] not in ids and so["batal"]["id"] not in ids
 

@@ -716,13 +716,6 @@
    "alasan": "Garis dasar KF-T8: cadangan 'per_sku' = bawaan registry; ganti dengan `config_registry.default_of(\"commission.strategy\")`, lalu hapus butir ini."
   },
   {
-   "file": "backend/services/sales_p04_service.py",
-   "key": "sales.keep_max_age_days",
-   "line_text": "await config_resolver.value_of(\"sales.keep_max_age_days\", {\"entity_id\": entity_id}) or 0",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 0 = bawaan registry; ganti dengan `config_registry.default_of(\"sales.keep_max_age_days\")`, lalu hapus butir ini."
-  },
-  {
    "file": "backend/services/sample_sale_service.py",
    "key": "sales.sample_payment_tolerance_pct",
    "line_text": "await value_of(\"sales.sample_payment_tolerance_pct\", {\"entity_id\": o.get(\"entity_id\") or \"\"}) or 0",

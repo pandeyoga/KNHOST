@@ -312,7 +312,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     def _ket(o: Dict[str, Any]) -> str:
         w = _rel.release_state(o)["waiting"]
         if not w and o.get("has_backorder"):
-            return "siap dilepas · sebagian backorder (sisa menyusul saat stok tiba)"
+            return "siap dilepas · sebagian Pending (sisa menyusul saat barang datang)"
         return {"acc": "menunggu ACC Manajer", "ditolak": "harga khusus DITOLAK — menunggu sales",
                 "stok": "kurang stok — putuskan pemenuhan",
                 "bayar": "menunggu bayar (dicek Finance)"}.get(w, "siap dilepas")

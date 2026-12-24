@@ -239,7 +239,7 @@ def _explain(mode, qty, fs, fi, ic, bo, own_av, own_inc, cross) -> str:
         return (f"Kekurangan {ic:g} dapat dipenuhi dari {names} (transfer antar-entitas). "
                 f"Stok sendiri {own_av:g}, incoming {own_inc:g}.")
     return (f"Kekurangan {bo:g} tidak ada sumber (stok {own_av:g} + incoming {own_inc:g} "
-            f"+ entitas lain belum cukup) → backorder / menunggu stok.")
+            f"+ entitas lain belum cukup) → Pending, menunggu barang datang.")
 
 
 async def _kurangi_roll_bs(supply: Dict[str, Any], product_ids: List[str], products: Dict[str, Any]) -> None:

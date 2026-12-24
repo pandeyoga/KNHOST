@@ -21,6 +21,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Scale, Wallet, Wallet2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { MetricRow } from "../../components/ListPageParts";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { DocPill, SectionState } from "../finance/cards/partyCards";
 import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance/cards/cardListParts";   // G4-A
@@ -135,32 +136,23 @@ export function CustomerPaymentsSection({ customerId, selectedEntity }) {
           {!rc.loading && !rc.error && <span className="text-fs-12 text-kn-text-2" data-testid="customer-card-receipts-total">{total} kwitansi</span>}
         </div>
         <SectionState loading={rc.loading} error={rc.error} empty={!items.length} onRetry={rc.reload} testId="customer-card-receipts">
-          <div className="table-wrap">
-            <table className="data-table head-wrap" data-testid="customer-card-receipts-table">
-              <thead><tr><th>Nomor</th><th>Tanggal</th><th>Cara bayar</th><th>Status</th><th className="text-right">Nominal</th></tr></thead>
-              <tbody>
-                {items.map((r) => (
-                  <tr key={r.id} data-testid={`customer-card-receipt-${r.id}`}>
-                    <td className="whitespace-nowrap font-semibold">
-                      {r.number}
-                      {r.jadikan_titipan && <span className="block text-fs-12 font-normal text-kn-text-2" data-testid={`customer-card-receipt-titipan-${r.id}`}>Titipan (tanpa pesanan)</span>}
-                    </td>
-                    <td className="whitespace-nowrap">{formatDate(r.receipt_date || r.created_at)}</td>
-                    <td>{r.method_label || r.method || "—"}</td>
-                    <td>
-                      <DocPill status={r.status === "void" ? "void" : "posted"} label={r.status === "void" ? "Dibatalkan" : "Tercatat"} />
-                      {r.status !== "void" && LABEL_SETOR[r.setor] && (
-                        <span className="mt-0.5 block" data-testid={`customer-card-receipt-setor-${r.id}`}>
-                          <DocPill status={r.setor === "sudah_disetor" ? "done" : "pending"} label={LABEL_SETOR[r.setor]} />
-                        </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(r.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable testId="customer-card-receipts-table" rows={items} rowTestId={(r) => `customer-card-receipt-${r.id}`} columns={[
+            { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-semibold">{r.number}</span> },
+            { key: "receipt_date", header: "Tanggal", mobile: "subtitle", render: (r) => formatDate(r.receipt_date || r.created_at) },
+            { key: "method", header: "Cara bayar", render: (r) => (
+              <span>{r.method_label || r.method || "—"}
+                {r.jadikan_titipan && <span className="block text-fs-12 text-kn-text-2" data-testid={`customer-card-receipt-titipan-${r.id}`}>Titipan (tanpa pesanan)</span>}</span>) },
+            { key: "status", header: "Status", mobile: "badge", render: (r) => (
+              <span className="inline-flex flex-wrap gap-1">
+                <DocPill status={r.status === "void" ? "void" : "posted"} label={r.status === "void" ? "Dibatalkan" : "Tercatat"} />
+                {r.status !== "void" && LABEL_SETOR[r.setor] && (
+                  <span data-testid={`customer-card-receipt-setor-${r.id}`}>
+                    <DocPill status={r.setor === "sudah_disetor" ? "done" : "pending"} label={LABEL_SETOR[r.setor]} />
+                  </span>
+                )}
+              </span>) },
+            { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (r) => formatCurrency(r.amount) },
+          ]} />
           {pages > 1 && (
             <div className="mt-1 flex items-center justify-end gap-2 text-fs-12" data-testid="customer-card-receipts-pager">
               <span className="tabular-nums text-kn-text-2">Halaman {page} / {pages}</span>
@@ -228,21 +220,12 @@ export function CustomerCasesSection({ customerId, selectedEntity }) {
       <CardListBar testId="customer-card-cases" label="kasus" total={list.total} q={list.q} onQ={list.setQ}
         tampil={list.tampil} onTampil={list.setTampil} placeholder="Cari nomor kasus" />
       <CardListBody list={list} testId="customer-card-cases" empty="Belum ada kasus keuangan." emptyOpen="Tidak ada kasus terbuka.">
-        <div className="table-wrap">
-          <table className="data-table head-wrap" data-testid="customer-card-cases-table">
-            <thead><tr><th>Nomor</th><th>Jenis</th><th>Status</th><th className="text-right">Nilai</th></tr></thead>
-            <tbody>
-              {list.items.map((c) => (
-                <tr key={c.id} data-testid={`customer-card-case-${c.id}`}>
-                  <td className="whitespace-nowrap font-semibold">{c.number}</td>
-                  <td>{c.case_type_label || c.case_type}</td>
-                  <td><DocPill status={c.status} /></td>
-                  <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(c.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="customer-card-cases-table" rows={list.items} rowTestId={(c) => `customer-card-case-${c.id}`} columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (c) => <span className="font-semibold">{c.number}</span> },
+          { key: "case_type", header: "Jenis", mobile: "subtitle", render: (c) => c.case_type_label || c.case_type },
+          { key: "status", header: "Status", mobile: "badge", render: (c) => <DocPill status={c.status} /> },
+          { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (c) => formatCurrency(c.amount) },
+        ]} />
       </CardListBody>
       <CardListFoot list={list} testId="customer-card-cases" label="kasus" />
     </div>

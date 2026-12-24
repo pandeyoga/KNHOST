@@ -44,7 +44,7 @@ export const DOC_STATUS_LABEL = {
   escalated: "Dieskalasi",
   created: "Dibuat",
   confirmed: "Dikonfirmasi",
-  waiting_stock: "Menunggu stok",
+  waiting_stock: "Pending (menunggu barang)",
   siap_disahkan: "Siap disahkan",
   posted: "Terposting",
   staging: "Disiapkan",

@@ -1,20 +1,27 @@
 import { useEffect, useState } from "react";
-import { Search, ChevronRight, ArrowLeft, Phone, MapPin, Wallet, Receipt, UserPlus, Pencil, ShoppingCart, ClipboardPen } from "lucide-react";
-import { CustomerContactBar, CustomerCreditCard, CustomerFollowupSheet, outcomeLabel } from "./MobileSalesFlows";
+import { ArrowLeft, ChevronRight, MapPin, Pencil, Phone, Search, ShoppingCart, UserPlus, Wallet } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { formatCurrency, sumMoney } from "../../../utils/formatters";
-import { docStatusLabel } from "../../../utils/docStatus";
-import { pisahTagihan, sisaPesanan } from "./tagihanPelanggan";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import { Kotak, Pesan } from "../../../components/Kotak";
+import { can } from "../../../config/roles";
+import { apiErrorText } from "../../../utils/apiError";
+import { formatCurrency, formatDate, sumMoney } from "../../../utils/formatters";
+import { CustomerCardHead } from "../../crm/CustomerCardSections";
+import { CreditStatusPill, payStatusLabel } from "../../crm/crmUtils";
+import BagianRincian from "../../crm/rincian/BagianRincian";
+import RingkasanBelanja from "../../crm/rincian/RingkasanBelanja";
+import { CustomerContactBar, CustomerFollowupSheet } from "./MobileSalesFlows";
 import MobileArReceipt from "./MobileArReceipt";
 import MobileCustomerForm from "./MobileCustomerForm";
-import AlamatPelanggan from "../../crm/alamat/AlamatPelanggan";   // G2-A — sama dengan kartu pelanggan di komputer
 import { useDaftarLanjut } from "../../../hooks/useKatalog";
 import { useSubpageBack } from "./subpageBack";
+import { pisahTagihan, sisaPesanan } from "./tagihanPelanggan";
 
-const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "2-digit" }) : "-");
-const STATUS_ID = { pending: "Belum bayar", unpaid: "Belum bayar", partial: "Sebagian", paid: "Lunas", overdue: "Jatuh tempo" };
+//: Tagihan yang tampil sebelum "Lihat lainnya" (ringkas dulu; seluruhnya di bagian Tagihan & Jadwal).
+const TAGIHAN_AWAL = 5;
 
-/** Pelanggan versi HP: daftar kartu + detail 360 satu layar (piutang, pesanan, kwitansi, sample). */
+/** Pelanggan versi HP: daftar kartu, lalu rincian pelanggan (`MobileCustomerDetail`). */
 export default function MobileCustomers({ selectedEntity, user, onRefresh, onStartOrder }) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(null);
@@ -58,18 +65,27 @@ export default function MobileCustomers({ selectedEntity, user, onRefresh, onSta
   );
 }
 
+/**
+ * Rincian pelanggan di HP. G5-C (S15) — isinya sama dengan kartu pelanggan di komputer: kepala angka (`CustomerCardHead`),
+ * ringkasan belanja, dan bagian-bagian yang dibuka satu per satu (`crm/rincian/`). Yang khusus HP hanya kepala dengan tombol
+ * jempol dan daftar tagihan yang belum lunas, karena itu yang ditagih sales di toko.
+ */
 export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStartOrder, user, selectedEntity }) {
   const headerBack = useSubpageBack(onBack);   // satu tombol kembali (kepala subhalaman)
   const [d, setD] = useState(null);
-  const [tab, setTab] = useState("ar");
   const [pay, setPay] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState("");
   const [note, setNote] = useState("");
+  const [minta, setMinta] = useState(null);
+  const [semuaTagihan, setSemuaTagihan] = useState(false);
   const customer = d ? { ...base, ...d } : base;
-  const load = () => axios.get(`${API}/customers/${base.id}/360`).then((r) => setD(r.data)).catch((e) => setErr(e.response?.data?.detail || "Gagal memuat detail."));
+  const load = () => axios.get(`${API}/customers/${base.id}/360`).then((r) => { setD(r.data); setErr(""); })
+    .catch((e) => setErr(apiErrorText(e, "Rincian pelanggan belum bisa dimuat.")));
   useEffect(() => { load(); }, [base.id]); // eslint-disable-line
   const saved = (text) => { setSheet(""); setNote(text); load(); };
+  const bukaBagian = (key) => setMinta((m) => ({ key, n: (m?.n || 0) + 1 }));
+  const boleh = new Set(d?.sections_allowed || []);
   // G1-C — "Belum lunas" = sisa piutang resmi pelanggan (`credit.ar_outstanding`, sama dengan kartu di komputer): tanpa
   // pesanan batal dan tanpa pesanan tunai. Pesanan tunai yang belum dibayar ditulis terpisah, tetap bisa dicatat bayar.
   // Tinjauan akhir G3 (M-7) — sisa tersamar ("••••") tetap terdaftar dan totalnya "Rp ••••".
@@ -80,86 +96,72 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
   const milikPt = (o) => !o.entity_id || !customer.entity_id || o.entity_id === customer.entity_id;
   const piutangLain = piutang.filter((o) => !milikPt(o));
   const telat = Number(d?.credit?.max_overdue_days || 0);
-  const barisTagihan = (o) => { const late = o.payment_status === "overdue"; return (
-    <div key={o.id || o.order_id} className={`m-card p-3 ${late ? "border-[#C0392B]/40" : ""}`} data-testid={`m-customer-ar-${o.id || o.order_id}`}>
-      <div className="flex justify-between text-[12.5px]"><b>{o.number}</b><span className={late ? "text-[#C0392B] font-semibold" : "m-muted"}>{late ? "Jatuh tempo" : STATUS_ID[o.payment_status] || o.payment_status}</span></div>
-      <div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}</span><span className="tabular-nums font-bold text-[#1B1B1F]">sisa {formatCurrency(sisaPesanan(o))}</span></div>
-    </div>); };
+  const tampil = semuaTagihan ? open : open.slice(0, TAGIHAN_AWAL);
+  const bisaPesan = onStartOrder && can(user?.permissions, "order", "create");
+  const barisTagihan = (o) => {
+    const late = o.payment_status === "overdue";
+    return (
+      <div key={o.id || o.order_id} className="flex min-h-touch items-center gap-3 border-b border-kn-divider py-1.5 last:border-b-0" data-testid={`m-customer-ar-${o.id || o.order_id}`}>
+        <span className="min-w-0 flex-1"><span className="block truncate text-fs-14 font-semibold text-kn-text">{o.number}</span>
+          <span className={`block text-fs-12 ${late ? "text-kn-danger-text" : "text-kn-text-2"}`}>{formatDate(o.created_at)} · {late ? "Lewat tempo" : payStatusLabel(o.payment_status)}
+            {tunai.includes(o) ? " · pesanan tunai" : ""}</span></span>
+        <span className="shrink-0 text-fs-14 font-semibold tabular-nums text-kn-text">sisa {formatCurrency(sisaPesanan(o))}</span>
+      </div>);
+  };
   return (
-    <div className="space-y-2 p-3" data-testid="m-customer-detail">
-      {!headerBack && <button className="m-subpage-back" onClick={onBack} data-testid="m-customer-back"><ArrowLeft size={17} /> Pelanggan</button>}
+    <div className="space-y-3 p-3" data-testid="m-customer-detail">
+      {!headerBack && <Button jenis="teks" icon={ArrowLeft} onClick={onBack} testId="m-customer-back">Pelanggan</Button>}
       <div className="m-card p-4">
         <div className="flex items-start justify-between gap-2">
-          <p className="text-[15px] font-bold" data-testid="m-customer-name">{customer.name}</p>
-          <button className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0058CC]" onClick={() => setSheet("edit")} data-testid="m-customer-edit-btn"><Pencil size={13} /> Ubah</button>
+          <p className="min-w-0 text-fs-16 font-bold" data-testid="m-customer-name">{customer.name}</p>
+          <Button jenis="teks" kecil icon={Pencil} onClick={() => setSheet("edit")} testId="m-customer-edit-btn">Ubah</Button>
         </div>
-        {customer.pic_name && <p className="text-[11.5px] m-muted">PIC {customer.pic_name}{customer.assigned_sales_name ? ` · Sales ${customer.assigned_sales_name}` : ""}</p>}
-        <p className="text-[11.5px] m-muted flex items-center gap-1"><MapPin size={11} /> {customer.city || "-"} · <Phone size={11} /> {customer.phone || "-"}</p>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-[#FFF4E5] p-2.5" data-testid="m-customer-outstanding"><p className="text-[10px] m-muted">Belum lunas</p><p className="text-[14px] font-bold tabular-nums">{formatCurrency(outstanding)}</p><p className="text-[10px] m-muted">{piutang.length - piutangLain.length} pesanan{telat > 0 ? ` · lewat tempo ${telat} hari` : ""}</p>{piutangLain.length > 0 && <p className="text-fs-12 m-muted" data-testid="m-customer-other-pt">Di PT lain {formatCurrency(sumMoney(piutangLain.map(sisaPesanan)))} · {piutangLain.length} pesanan</p>}{tunai.length > 0 && <p className="text-fs-12 m-muted" data-testid="m-customer-cash-open">Tunai belum dibayar {formatCurrency(sumMoney(tunai.map(sisaPesanan)))}</p>}{d?.credit && <p className="text-fs-12 m-muted" data-testid="m-customer-ar-split">Tercatat {formatCurrency(d.credit.ar_ledger || 0)} · belum dikirim {formatCurrency(d.credit.exposure || 0)}</p>}</div>
-          <div className="rounded-xl bg-[#EAF2FF] p-2.5"><p className="text-[10px] m-muted">Total pesanan</p><p className="text-[14px] font-bold tabular-nums">{d?.stats?.total_orders ?? (d?.order_history || []).length}</p></div>
+        {d?.credit?.status === "blocked" && <p className="mb-1 flex items-center gap-1.5 text-fs-12 text-kn-danger-text"><CreditStatusPill status="blocked" testId="m-customer-credit-status" />
+          Pesanan baru tertahan sampai tunggakan dibayar atau izin kredit diberikan.</p>}
+        <p className="text-fs-12 text-kn-text-2">{[customer.pic_name && `PIC ${customer.pic_name}`, customer.assigned_sales_name && `Sales ${customer.assigned_sales_name}`].filter(Boolean).join(" · ")}</p>
+        <p className="flex items-center gap-1 text-fs-12 text-kn-text-2"><MapPin size={12} aria-hidden="true" /> {customer.city || "Kota belum diisi"} · <Phone size={12} aria-hidden="true" /> {customer.phone || "belum ada nomor"}</p>
+        <div className="mt-3" data-testid="m-customer-outstanding">
+          <p className="text-fs-12 text-kn-text-2">Belum lunas</p><p className="text-fs-20 font-bold tabular-nums text-kn-text">{formatCurrency(outstanding)}</p>
+          <p className={`text-fs-12 ${telat > 0 ? "text-kn-danger-text" : "text-kn-text-2"}`}>{piutang.length - piutangLain.length} pesanan{telat > 0 ? ` · lewat tempo ${telat} hari` : ""}</p>
+          {piutangLain.length > 0 && <p className="text-fs-12 text-kn-text-2" data-testid="m-customer-other-pt">Di PT lain {formatCurrency(sumMoney(piutangLain.map(sisaPesanan)))} · {piutangLain.length} pesanan</p>}
+          {tunai.length > 0 && <p className="text-fs-12 text-kn-text-2" data-testid="m-customer-cash-open">Tunai belum dibayar {formatCurrency(sumMoney(tunai.map(sisaPesanan)))}</p>}
+          {d?.credit && <p className="text-fs-12 text-kn-text-2" data-testid="m-customer-ar-split">Tercatat {formatCurrency(d.credit.ar_ledger || 0)} · belum dikirim {formatCurrency(d.credit.exposure || 0)}</p>}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button className="primary-button flex items-center justify-center gap-1.5 py-3 text-[12.5px]" disabled={!open.length} onClick={() => setPay(true)} data-testid="m-customer-receipt-btn"><Wallet size={15} /> Catat bayar</button>
-          {onStartOrder && <button className="secondary-button flex items-center justify-center gap-1.5 py-3 text-[12.5px]" onClick={() => onStartOrder(customer)} data-testid="m-customer-new-order"><ShoppingCart size={15} /> Buat pesanan</button>}
+          <Button jenis="utama" icon={Wallet} disabled={!open.length} onClick={() => setPay(true)} testId="m-customer-receipt-btn">Catat bayar</Button>
+          {onStartOrder && <Button icon={ShoppingCart} onClick={() => onStartOrder(customer)} testId="m-customer-new-order">Buat pesanan</Button>}
         </div>
         <div className="mt-2"><CustomerContactBar customer={customer} /></div>
       </div>
-      {note && <div className="notice-bar success text-xs" data-testid="m-customer-note">{note}</div>}
-      <CustomerCreditCard credit={d?.credit} />
-      {err && <div className="notice-bar danger text-xs">{String(err)}</div>}
-      <div className="flex gap-1 text-xs">
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-          {[["ar", "Tagihan"], ["followups", "Tindak lanjut"], ["addresses", "Alamat"], ["orders", "Pesanan"], ["receipts", "Kwitansi"], ["samples", "Sample"]].map(([id, l]) => (
-            <button key={id} className={`h-9 shrink-0 rounded-lg px-3 font-semibold ${tab === id ? "bg-[#0058CC] text-white" : "bg-[#F2F3F5]"}`} onClick={() => setTab(id)} data-testid={`m-customer-tab-${id}`}>{l}</button>
-          ))}
-        </div>
-      </div>
-      {!d && !err && <p className="text-xs m-muted">Memuat…</p>}
-      {d && tab === "ar" && (open.length === 0 ? <p className="text-xs m-muted p-2" data-testid="m-customer-ar-empty">Tidak ada tagihan terbuka.</p> :
-        <>
-          {piutang.map(barisTagihan)}
-          {tunai.length > 0 && <p className="px-1 pt-1 text-fs-12 m-muted" data-testid="m-customer-cash-title">Pesanan tunai yang belum dibayar</p>}
-          {tunai.map(barisTagihan)}
-        </>)}
-      {d && tab === "orders" && (d.order_history || []).slice(0, 30).map((o) => (
-        <div key={o.id || o.order_id} className="m-card p-3 text-[12px]" data-testid={`m-customer-order-${o.id || o.order_id}`}><div className="flex justify-between"><b>{o.number}</b><span className="tabular-nums">{formatCurrency(o.grand_total || o.total_amount)}</span></div><div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}</span><span>{docStatusLabel(o.status)} · {STATUS_ID[o.payment_status] || o.payment_status || "-"}</span></div></div>
-      ))}
-      {d && tab === "receipts" && ((d.payments || []).length === 0 ? <p className="text-xs m-muted p-2">Belum ada kwitansi.</p> : (d.payments || []).slice(0, 30).map((p) => (
-        <div key={p.id} className="m-card p-3 text-[12px] flex items-center gap-2" data-testid={`m-customer-receipt-${p.id}`}><Receipt size={14} className="text-[#1B7F4B]" /><div className="flex-1"><b>{p.number}</b><p className="text-[11px] m-muted">{fmtDate(p.created_at)} · {p.method || ""}</p></div><span className="tabular-nums font-bold">{formatCurrency(p.amount)}</span></div>
-      )))}
-      {d && tab === "samples" && ((d.sample_history || []).length === 0 ? <p className="text-xs m-muted p-2">Belum ada sample.</p> : (d.sample_history || []).map((s) => (
-        <div key={s.id || s.number} className="m-card p-3 text-[12px]" data-testid={`m-customer-sample-${s.id || s.number}`}><div className="flex justify-between"><b>{s.number}</b><span>{s.status}</span></div><p className="text-[11px] m-muted">{s.product_name} · {s.length} {s.unit}{s.child_roll_no ? ` · ${s.child_roll_no}` : ""}</p></div>
-      )))}
-      {d && tab === "followups" && (
-        <div className="space-y-2" data-testid="m-customer-followups">
-          <button className="secondary-button flex w-full items-center justify-center gap-1.5 py-2.5 text-[12px]" onClick={() => setSheet("followup")} data-testid="m-customer-followup-add"><ClipboardPen size={14} /> Catat tindak lanjut</button>
-          {(d.collection_followups || []).length === 0 ? <p className="text-xs m-muted p-2">Belum ada catatan tindak lanjut.</p> : d.collection_followups.map((f) => (
-            <div key={f.id} className="m-card p-3 text-[12px]" data-testid={`m-customer-followup-${f.id}`}>
-              <div className="flex justify-between"><b>{outcomeLabel(f.outcome)}</b><span className="text-[11px] m-muted">{fmtDate(f.created_at)}</span></div>
-              <p className="text-[11.5px]">{f.note}</p>
-              <p className="text-[10.5px] m-muted">{f.created_by}{f.next_action_date ? ` · berikutnya ${fmtDate(f.next_action_date)}` : ""}</p>
-            </div>
-          ))}
-        </div>
+      {note && <div className="notice-bar success text-fs-13" role="status" data-testid="m-customer-note">{note}</div>}
+      {err && <ErrorNotice message={err} onRetry={load} testId="m-customer-galat" />}
+      {!d && !err && <p className="text-fs-13 text-kn-text-2">Memuat rincian pelanggan…</p>}
+      {d && (
+        <Kotak judul="Tagihan belum lunas" jumlah={open.length || undefined} testId="m-customer-tagihan">
+          {!open.length && <Pesan testId="m-customer-ar-empty">Tidak ada tagihan yang belum lunas.</Pesan>}
+          {tampil.map(barisTagihan)}
+          {open.length > tampil.length && <Button jenis="teks" onClick={() => setSemuaTagihan(true)} testId="m-customer-ar-semua">Lihat {open.length - tampil.length} lainnya</Button>}
+        </Kotak>
       )}
-      {d && tab === "addresses" && (
-        <div className="space-y-2" data-testid="m-customer-addresses">
-          <AlamatPelanggan customer={customer} onUbah={(_, pesan) => saved(pesan)} testId="m-customer-alamat" />
-          {(d.contacts || []).length > 0 && <p className="px-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Kontak</p>}
-          {(d.contacts || []).map((c, i) => (
-            <div key={i} className="m-card flex items-center gap-2 p-3 text-[12px]" data-testid={`m-customer-contact-${i}`}>
-              <div className="min-w-0 flex-1"><b>{c.name}</b><p className="text-[11px] m-muted">{c.role || "Kontak"}{c.email ? ` · ${c.email}` : ""}</p></div>
-              {c.phone && <a href={`tel:${c.phone}`} className="text-[#0058CC]" aria-label="Telepon"><Phone size={16} /></a>}
-            </div>
-          ))}
-        </div>
+      {d && boleh.has("ringkasan") && (
+        <Kotak judul="Batas kredit" testId="m-customer-kredit">
+          <CustomerCardHead customer={customer} selectedEntity={selectedEntity} onOpenStatement={boleh.has("rekening_koran") ? () => bukaBagian("rekening_koran") : undefined} />
+        </Kotak>
+      )}
+      {boleh.size > 0 && (
+        <>
+          <RingkasanBelanja customerId={base.id} selectedEntity={selectedEntity} onPesanLagi={bisaPesan ? (barang) => onStartOrder(customer, barang) : undefined}
+            onLihatBarang={boleh.has("barang") ? () => bukaBagian("barang") : undefined} />
+          <BagianRincian customer={customer} currentUser={user} selectedEntity={selectedEntity} bukaAwal={false} minta={minta}
+            onPesanLagi={bisaPesan ? (barang) => onStartOrder(customer, barang) : undefined}
+            onTindakLanjut={() => setSheet("followup")} onAlamat={saved} />
+        </>
       )}
       {pay && <MobileArReceipt customer={customer} onClose={() => setPay(false)} onDone={(m) => { setPay(false); setNote(m || "Kwitansi tersimpan."); load(); }} />}
       {/* D-05 HP — "Ubah" memakai form LENGKAP desktop (dulu lembar 5 isian: nama, PIC, HP, email, kota). */}
       {sheet === "edit" && <MobileCustomerForm user={user} selectedEntity={selectedEntity} customer={customer} onClose={() => setSheet("")}
         onSaved={(c) => { saved("Data pelanggan diperbarui."); onUpdated?.(c); }} />}
-      {sheet === "followup" && <CustomerFollowupSheet customer={customer} orders={open} onClose={() => setSheet("")} onSaved={() => { saved("Tindak lanjut tercatat."); setTab("followups"); }} />}
+      {sheet === "followup" && <CustomerFollowupSheet customer={customer} orders={open} onClose={() => setSheet("")} onSaved={() => { saved("Tindak lanjut tercatat."); bukaBagian("tindak_lanjut"); }} />}
     </div>
   );
 }

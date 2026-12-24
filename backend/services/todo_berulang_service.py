@@ -234,6 +234,7 @@ async def pindai_lewat_tenggat() -> Dict[str, Any]:
     Pelaksana yang sekaligus pemberi tidak perlu diberi tahu."""
     from services import notification_service as ns
     from services.nilai_pengaturan import nilai
+    from services.payment_code_service import label_tanggal
     hari = td.hari_ini()
     dibuat = dipindai = 0
     izin: Dict[str, bool] = {}
@@ -251,7 +252,7 @@ async def pindai_lewat_tenggat() -> Dict[str, Any]:
             continue
         await ns.create_notification(
             notif_type="todo_overdue", title=f"Tugas lewat tenggat: {t['title'][:80]}",
-            body=f"{t.get('assignee_name', 'Pelaksana')} belum menyelesaikan tugas bertenggat {t['due_date']}.",
+            body=f"{t.get('assignee_name', 'Pelaksana')} belum menyelesaikan tugas bertenggat {label_tanggal(t['due_date'])}.",
             severity="warning", link="todo-tasks", entity_id=ent, recipient_role="", recipient_user=t["created_by_id"],
             ref=f"todo_overdue:{t['id']}", dedupe_scope="ever")
         dibuat += 1

@@ -1,14 +1,12 @@
-"""P04 — Keep/Pending, aturan grade pelanggan, kandidat roll berkelayakan, ringkasan stok Sales.
+"""P04 — aturan grade pelanggan, kandidat roll berkelayakan, ringkasan stok Sales, rujukan pemenuhan pesanan.
+
+Keep dan Pending pindah ke `services/keep_pending.py` (G5-C, keputusan pemilik Des 2026: Keep = barangnya ada dan ditahan,
+Pending = barangnya belum ada; menggantikan DEC-01 "Keep = belum diverifikasi").
 
 Keputusan pemilik 2026-10-11:
-  DEC-01 Keep = SO belum diverifikasi Admin Sales; batas umur dapat dikonfigurasi (`sales.keep_max_age_days`,
-         0 = tanpa batas) dan hanya memberi tanda "lewat batas" — tidak membatalkan / menahan stok.
-  DEC-01 Pending = sisa backorder aktif. Roll berkomitmen SO yang masih di transfer BUKAN Pending, tampil
-         sebagai "dalam perjalanan".
   DEC-04 BS tampil ke Sales sebagai pilihan terpisah; aturan grade per pelanggan diisi lewat form (belum ada data).
   DEC-13 tagihan mengikuti qty roll aktual yang dikirim (mesin pembulatan roll W2-REQ-09 sudah demikian).
 """
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
@@ -16,42 +14,10 @@ from core_utils import new_id, now_iso
 from domain_registry import grade_rank
 
 EPS = 0.01
-KEEP_STATUSES = ["draft", "reserved", "waiting_approval", "pending_approval", "approved", "waiting_stock", "confirmed"]
-OPEN_SO = KEEP_STATUSES + ["partially_picked", "picked", "partially_shipped"]
 TRANSIT_TRF = ["dispatched", "in_transit", "partially_received"]
 STATUS_LABEL = {"reserved": "Sudah dikunci", "quarantine": "Karantina QC", "blocked": "Ditahan", "hold": "Ditahan",
                 "damaged": "Rusak", "in_transit_transfer": "Dalam perjalanan transfer", "picked": "Sudah diambil",
                 "packed": "Sudah dikemas", "wip": "Sedang diproses", "in_transit_sales": "Dikirim ke pelanggan"}
-
-
-def _age_days(iso: str) -> int:
-    try:
-        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return max(0, (datetime.now(timezone.utc) - dt).days)
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-async def keep_limit_days(entity_id: str) -> int:
-    from services import config_resolver
-    try:
-        return int(await config_resolver.value_of("sales.keep_max_age_days", {"entity_id": entity_id}) or 0)
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-def _active_backorders(o: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [b for b in o.get("backorders") or []
-            if b.get("status") != "fulfilled" and float(b.get("backorder_qty") or 0) > EPS]
-
-
-def _so_row(o: Dict[str, Any]) -> Dict[str, Any]:
-    return {"order_id": o["id"], "number": o.get("number"), "customer_name": o.get("customer_name", ""),
-            "status": o.get("status"), "entity_id": o.get("entity_id"), "created_at": o.get("created_at"),
-            "age_days": _age_days(o.get("created_at")), "grand_total": round(float(o.get("grand_total") or 0), 2),
-            "sales_name": o.get("sales_name") or o.get("created_by") or ""}
 
 
 async def _transit_by_order(order_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
@@ -142,48 +108,9 @@ async def _supply_refs(o: Dict[str, Any], product_id: str) -> List[Dict[str, Any
 
 
 async def keep_pending(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
-    q = {**scope, "status": {"$in": OPEN_SO}}
-    orders = await db.sales_orders.find(q, {"_id": 0}).sort("created_at", 1).to_list(None)
-    limit = await keep_limit_days(entity_id)
-    keep, pend_map, pend_ids = [], {}, set()
-    transit = await _transit_by_order([o["id"] for o in orders])
-    for o in orders:
-        bos = _active_backorders(o)
-        if bos:
-            pend_ids.add(o["id"])
-        items = {i.get("product_id"): i for i in o.get("items") or []}
-        for b in bos:
-            it = items.get(b.get("product_id")) or {}
-            unit = b.get("unit") or it.get("base_unit") or it.get("unit") or ""
-            key = (b.get("product_id"), unit)
-            p = pend_map.setdefault(key, {"product_id": b.get("product_id"),
-                                          "product_name": b.get("product_name") or it.get("product_name", ""),
-                                          "sku": b.get("sku") or it.get("sku", ""), "unit": unit, "short_qty": 0.0,
-                                          "orders": []})
-            qty = round(float(b.get("backorder_qty") or 0), 2)
-            p["short_qty"] = round(p["short_qty"] + qty, 2)
-            p["orders"].append({**_so_row(o), "short_qty": qty, "supply": await _supply_refs(o, b.get("product_id"))})
-        # Trial 22 Okt — pesanan sample (alur Admin Sample) & SO hasil Pesanan Khusus yang dikonfirmasi otomatis
-        # tidak melewati verifikasi Admin Sales → dulu ikut terhitung "Keep" selamanya.
-        verified = ((o.get("verification") or {}).get("status") == "verified" or bool(o.get("admin_verified"))
-                    or o.get("order_type") == "sample")
-        if not verified and o.get("status") in KEEP_STATUSES:
-            row = _so_row(o)
-            row.update(also_pending=bool(bos), overdue=bool(limit and row["age_days"] > limit),
-                       items_count=len(o.get("items") or []))
-            keep.append(row)
-    pending = sorted(pend_map.values(), key=lambda p: -len(p["orders"]))
-    for p in pending:
-        p["so_count"] = len({r["order_id"] for r in p["orders"]})
-        p["supply_unknown_eta"] = any(not s.get("eta") for r in p["orders"] for s in r["supply"])
-    in_transit = [{**_so_row(o), "lines": transit[o["id"]]} for o in orders if transit.get(o["id"])]
-    keep_ids = {k["order_id"] for k in keep}
-    return {"keep": keep, "pending": pending, "in_transit": in_transit,
-            "keep_limit_days": limit,
-            "counts": {"keep": len(keep), "keep_overdue": sum(1 for k in keep if k["overdue"]),
-                       "pending_orders": len(pend_ids), "pending_products": len(pending),
-                       "in_transit_orders": len(in_transit), "both": len(keep_ids & pend_ids),
-                       "unique_orders": len(keep_ids | pend_ids)}}
+    """G5-C — isinya pindah ke `services/keep_pending.py` (Keep = ditahan, Pending = belum ada)."""
+    from services import keep_pending as kp
+    return await kp.isi(scope, entity_id)
 
 
 # ── Aturan grade pelanggan (DEC-04: form, belum ada data) ─────────────────────

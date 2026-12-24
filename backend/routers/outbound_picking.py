@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
+from services import pintu_status
 from dependencies import require_permission, audit
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_work_scope
 from core_utils import new_id, now_iso, safe_doc
@@ -19,9 +20,9 @@ async def _auto_release_due_scheduled() -> int:
     sudah tiba (hold_until <= hari ini) → 'created' (masuk antrean aktif gudang)."""
     from services.analytics_time import now_wib
     today = now_wib().date().isoformat()   # Trial 22 Okt (E1) — tanggal ambil = tanggal WIB
-    res = await db.wms_tasks.update_many(
+    res = await pintu_status.tulis_banyak("wms_tasks",
         {"flow_type": "outbound", "status": "scheduled", "hold_until": {"$lte": today, "$ne": ""}},
-        {"$set": {"status": "created", "updated_at": now_iso()}})
+        {"$set": {"status": "created", "updated_at": now_iso()}}, aktor="Sistem", catatan="Tanggal ambilnya tiba")
     return res.modified_count
 
 

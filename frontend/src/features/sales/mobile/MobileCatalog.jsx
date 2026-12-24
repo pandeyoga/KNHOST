@@ -13,8 +13,8 @@ import Button from "../../../components/Button";
 import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
-  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog }) {
-  const [search, setSearch] = useState("");
+  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog, cariAwal = "" }) {
+  const [search, setSearch] = useState(cariAwal);
   const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan (G5-B)
   const [cat, setCat] = useState("all");
   const [activeGroup, setActiveGroup] = useState(null);

@@ -153,7 +153,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
             <>
             <p data-testid="status-board-formula" className="mb-2 text-[11px] text-[#6B6B73]">
               Rumus: <b>ATP = Tersedia + Barang Masuk (PO terbuka, roll menuju gudang, antar-PT dikonfirmasi — dalam horizon)
-              − permintaan tertunda (backorder)</b> · Stok Fisik = Tersedia + Cadangan makloon + Dipesan + Dialokasikan +
+              − pesanan Pending</b> · Stok Fisik = Tersedia + Cadangan makloon + Dipesan + Dialokasikan +
               tertahan (karantina/QC/blokir/proses). Kolom Tersedia: angka 1 = cakupan Anda, angka 2 = semua PT — klik untuk rincian.
             </p>
             <table data-testid="status-board-table" className="w-full border-collapse text-[12.5px]">
@@ -247,7 +247,7 @@ function RowGroup({ row, open, onToggle, canRequest = false, onRequest }) {
         </td>
         <td className={`px-2 text-right tabular-nums ${zeroTone(pv(row, "reserved"), "text-[#0058CC]")}`}>{formatQty(pv(row, "reserved"))}</td>
         <td className={`px-2 text-right tabular-nums ${zeroTone(pv(row, "incoming"), "text-[#8C4A00]")}`}>{formatQty(pv(row, "incoming"))}</td>
-        <td className={`px-2 text-right font-bold tabular-nums ${atpTone(pv(row, "atp"))}`} title="ATP = tersedia + barang masuk (dalam horizon) − permintaan tertunda (backorder)">
+        <td className={`px-2 text-right font-bold tabular-nums ${atpTone(pv(row, "atp"))}`} title="ATP = tersedia + barang masuk (dalam horizon) − pesanan Pending">
           {formatQty(pv(row, "atp"))}
           {row.detail_scope !== "own_entity" && row.total_pending_demand > 0 && (
             <span data-testid={`isb-pending-${row.product_id}`} className="block text-[9.5px] font-normal text-[#C0392B]">− tertunda {formatQty(row.total_pending_demand)}</span>
@@ -355,7 +355,7 @@ function RowGroup({ row, open, onToggle, canRequest = false, onRequest }) {
                           if (!(pend > 0.005)) return null;
                           return (
                             <tr className="border-t border-[#F4F5F7]" data-testid={`isb-wh-pending-${row.product_id}-${e.entity_id}`}>
-                              <td className="py-1 pr-2 text-[#C0392B]" colSpan={5}>− permintaan tertunda (backorder) badan usaha ini</td>
+                              <td className="py-1 pr-2 text-[#C0392B]" colSpan={5}>− pesanan Pending badan usaha ini</td>
                               <td className="px-2 text-right font-semibold tabular-nums text-[#C0392B]">−{formatQty(pend)}</td>
                             </tr>
                           );

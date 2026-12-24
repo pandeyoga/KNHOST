@@ -301,7 +301,7 @@ export function useAppActions(state) {
       });
       const free = members.reduce((t, m) => t + Number(m.available_qty || 0), 0)
         - (cart || []).filter((c) => members.some((m) => m.id === c.product.id)).reduce((t, c) => t + Number(c.quantity || 0), 0);
-      if (Number(qty) > free + 1e-6) setNotice(`Qty melebihi stok tersedia (${Math.max(0, Math.round(free * 100) / 100)} ${product.base_unit}) — kelebihan akan menjadi backorder/ditinjau Admin Sales.`);
+      if (Number(qty) > free + 1e-6) setNotice(`Qty melebihi stok tersedia (${Math.max(0, Math.round(free * 100) / 100)} ${product.base_unit}) — sisanya menjadi Pending dan ditinjau Admin Sales.`);
       return;
     }
     if (members?.length > 1) product = members[0];
@@ -337,7 +337,7 @@ export function useAppActions(state) {
     if (extra && extra.purchase_mode === "roll") {
       const rollLines = extra.roll_lines || [];
       const total = Math.round(rollLines.reduce((s, r) => s + Number(r.take_qty || 0), 0) * 100) / 100;
-      if (total <= 0) { setNotice(`${product.name} — tidak ada roll yang bisa diambil; pilih qty biasa atau backorder lewat Admin Sales.`); return; }
+      if (total <= 0) { setNotice(`${product.name} — tidak ada roll yang bisa diambil; pilih jumlah biasa; sisanya menjadi Pending.`); return; }
       setCart((current) => {
         const others = current.filter((item) => item.product.id !== product.id);
         return [...others, {

@@ -325,10 +325,11 @@ async def inventory_low_stock_summary(request: Request, owner_entity_id: Optiona
 
 @router.get("/inventory/balances")
 async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
-                        location_view: bool = False) -> List[Dict[str, Any]]:
+                        location_view: bool = False, product_id: Optional[str] = None) -> List[Dict[str, Any]]:
     await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
-    query: Dict[str, Any] = resolve_list_scope("inventory_balances", {}, ctx, owner_entity_id)
+    # G3-B — `product_id`: saldo satu barang saja (tab Stok di HP), cakupan & angkanya sama dengan daftar penuh.
+    query: Dict[str, Any] = resolve_list_scope("inventory_balances", {"product_id": product_id} if product_id else {}, ctx, owner_entity_id)
     if location_view:   # FIX-1 (K-B1-01) — layar stok WMS meminta saringan lokasi kerja (bilah cakupan)
         from services import location_scope
         query = location_scope.narrow_view("inventory_balances", query, await location_scope.view_for(ctx))

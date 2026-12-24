@@ -168,9 +168,9 @@ export function OrderDetailPanel({
             <SubStatusChips order={sel} testIdPrefix="order-substatus" />
             <PaymentBadge order={sel} showRemaining testId="order-payment-pill" />
             <QcStatusBadge status={soQcStatus(sel)} testId="order-qc-status-badge" />
-            {isBackorderSo(sel) && (   /* R5 — Backorder = status Menunggu stok (bukan penanda baris) */
+            {isBackorderSo(sel) && (   /* R5 — Pending = status Menunggu stok (bukan penanda baris) */
               <span data-testid="order-backorder-chip" className="rounded bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text">
-                Backorder
+                Pending
               </span>
             )}
             {sel.has_mixed_lot && (
@@ -241,7 +241,7 @@ export function OrderDetailPanel({
           <div data-testid="order-backorder-panel" className="rounded-md border border-kn-divider bg-kn-warning-soft p-2.5">
             <div className="flex items-center gap-1.5 mb-1.5">
               <AlertTriangle size={13} className="text-kn-warning-text" />
-              <p className="text-fs-13 font-bold text-kn-warning-text">{isBackorderSo(sel) ? "Menunggu Stok (Backorder)" : "Sebagian Menunggu Stok"}</p>
+              <p className="text-fs-13 font-bold text-kn-warning-text">{isBackorderSo(sel) ? "Pending (menunggu barang)" : "Sebagian Pending"}</p>
             </div>
             <p className="text-fs-12 text-kn-warning-text mb-2">
               {kalimatKekurangan(sel)}
@@ -280,8 +280,8 @@ export function OrderDetailPanel({
               )}
               {Number(item.backorder_qty) > 0 && (
                 <div data-testid={`order-item-backorder-${item.product_id}`} className="mt-0.5 flex gap-3 text-fs-12 tabular-nums">
-                  <span className="font-semibold text-kn-success-text">Dipesan {formatQty(item.reserved_qty)}</span>
-                  <span className="font-semibold text-kn-warning-text">Backorder {formatQty(item.backorder_qty)}</span>
+                  <span className="font-semibold text-kn-success-text">Ditahan {formatQty(item.reserved_qty)}</span>
+                  <span className="font-semibold text-kn-warning-text">Pending {formatQty(item.backorder_qty)}</span>
                 </div>
               )}
               <div className="flex justify-between text-fs-12 text-kn-text-2">

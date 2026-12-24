@@ -67,6 +67,8 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
     (r"/api/home/warehouse$", "papan tunggu gudang"),
     (r"/api/dashboard$", "data awal aplikasi: gudang, stok, pesanan yang barangnya ada di gudang"),
     (r"/api/desks/me$", "Meja Saya petugas gudang"),
+    (r"/api/kerja/(kotak$|obrolan/(?!kanal/)|pesan/|berkas/)", "Kotak Kerja dan obrolan tugas/dokumen (kanal tetap per PT)"),   # G8-B
+    (r"/api/todo/tasks/", "satu tugas; PT lain hanya tugas tim gudangnya (`todo_service.saring_pt`)"),
     (r"/api/location-scope$", "bilah lokasi"),
     (r"/api/rfid(/|$)", "tag, printer, gerbang"),
     (r"/api/handheld(/|$)", "alat pindai gudang"),
@@ -90,6 +92,7 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
 #: Pintu yang hanya terbuka untuk MEMBACA satu dokumen yang barangnya ada di gudang (dokumennya tetap diperiksa kaitan
 #: gudangnya, nominalnya disamarkan). Mengubahnya tetap memakai aturan PT biasa.
 PINTU_BACA: Tuple[Tuple[str, str], ...] = (
+    (r"/api/todo/tasks$", "daftar tugas"),   # G8-B — membuat tugas tetap atas nama PT penugasannya
     (r"/api/pdf/render/", "cetak dokumen gudang"),
     (r"/api/documents/(relations|refs|trace)/", "riwayat dokumen gudang"),
     (r"/api/sales-orders/[^/]+$", "rincian pesanan yang barangnya ada di gudang"),
@@ -159,7 +162,7 @@ async def wajib_di_gudang(ctx: Any, warehouse_id: Optional[str], aksi: str = "me
 # ─── Kabar (lonceng, dorongan HP, layar yang menyegarkan diri) ───────────────────────────────────────────────────────
 #: Layar tujuan kabar yang isinya pekerjaan gudang: petugas gudang menerimanya untuk PT mana pun, sepanjang gudangnya.
 LAYAR_KABAR = ("operations", "outbound", "inspections", "cs-rfid-gate", "logistics", "goods-receipts", "returns",
-               "purchase-returns", "stock-opname", "transfers")
+               "purchase-returns", "stock-opname", "transfers", "my-desk")
 
 
 async def semua_pt(user: Optional[Dict[str, Any]]) -> List[str]:
