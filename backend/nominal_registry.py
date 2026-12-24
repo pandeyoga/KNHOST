@@ -154,6 +154,7 @@ ANTREAN.update({
     ("finance", "retur_ongkir_tagih"): ("harga_jual", "piutang"),
     ("finance", "retur_klaim_periksa"): ("harga_beli", "harga_pokok"),
     ("warehouse_admin", "retur_qc2_menunggu_kiriman"): None, ("warehouse_admin", "retur_qc2_kembalikan"): None,
+    ("sales_admin", "retur_belum_kembali"): None, ("me", "retur_belum_kembali"): None,   # G6-C — jumlah barang
 })
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
@@ -367,7 +368,20 @@ KUNCI_HPP_GLOBAL = frozenset({
     "landed_cost_refs", "cogs_amount", "cogs", "wac", "margin", "margin_pct",
     "cogs_base", "cogs_landed",   # Tanya KN F0.4 — pecahan HPP di /finance/profitability
     "cogs_returned",              # PK-41 — HPP barang retur yang dikurangkan di /finance/profitability
+    # G6-C — nilai barang retur: pembagian HPP penyelesaian, turun grade, koreksi panjang, hapus-buku roll, klaim pemasok
+    "cogs_stock", "cogs_transit", "impairment_amount", "grade_impairment_amount", "grade_impairment_total", "adjust_amount",
+    "book_unit_before", "book_unit_after", "book_unit_cost", "writeoff_amount", "writeoff_total",
+    "wac_base", "wac_landed",
 })
+#: G6-C — nama umum yang berarti harga modal hanya di dalam objek ini: {kunci induk: kunci anak}.
+KUNCI_HPP_DI_DALAM: Dict[str, frozenset] = {
+    "pieces": frozenset({"value"}),                          # potongan roll cacat = jumlah × harga modal
+    "_writeoff_reversal_summary": frozenset({"amount"}),
+}
+#: G6-C — jalur tempat nama di atas berarti lain (bukan harga modal): {regex awal jalur: kunci yang tidak disentuh}.
+HPP_ARTI_LAIN: Dict[str, frozenset] = {
+    r"^/api/payment-variances(/|$)": frozenset({"writeoff_amount"}),   # sisa piutang pelanggan yang dihapus
+}
 #: G1-E (O3-4) — nama lain harga modal di respons barang & harga. Bersama `KUNCI_HPP_GLOBAL` DIBUANG dari SEMUA respons
 #: `/api` untuk pembaca tanpa kelompok "harga pokok" (`nominal.buang_hpp`, dipasang di `redaksi_respons`): layar baru
 #: tertutup sejak lahir, tidak bergantung pada rute yang ingat memanggil `strip_cost_fields`.

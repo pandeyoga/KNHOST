@@ -31,6 +31,7 @@ import { Panel } from "../../components/DetailParts";
 import KNSelect from "../../components/KNSelect";
 import { notifySuccess } from "../../utils/feedback";
 import { apiErrorText } from "../../utils/apiError";
+import { isQc2 } from "./returns/qc2Labels";
 
 function fmtStamp(iso) {
   if (!iso) return "";
@@ -124,7 +125,7 @@ export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) 
             };
 
   return (
-    <Panel icon={MessageSquareWarning} title="Sebab keluhan & pengiriman pengganti" testId="return-journey-panel">
+    <Panel icon={MessageSquareWarning} title={isQc2(ret) ? "Sebab keluhan" : "Sebab keluhan & pengiriman pengganti"} testId="return-journey-panel">
       <div className="grid gap-3">
         {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="return-journey-error" />}
 
@@ -170,14 +171,15 @@ export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) 
           )}
         </div>
 
+        {/* G6-C — retur dua tahap: pengganti dikirim lewat pesanan penggantinya sendiri, tidak ditandai di sini. */}
         {/* 23 Okt — "Perjalanan barang" MASUK (dikirim/dijemput, sampai) pindah ke panel Pengembalian barang dan
             "Inspeksi selesai" ke kartu SPK QC: dulu tiga tempat menampilkan fakta yang sama. */}
-        <div className="border-t border-[#EFF0F2] pt-2" data-testid="return-replacement-lane">
+        {!isQc2(ret) && <div className="border-t border-[#EFF0F2] pt-2" data-testid="return-replacement-lane">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">
             Pengiriman pengganti (jalur keluar)
           </p>
           <div className="mt-1.5 grid gap-1.5">{OUT_STEPS.map((s) => stepRow(s))}</div>
-        </div>
+        </div>}
       </div>
     </Panel>
   );

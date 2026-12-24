@@ -12,6 +12,7 @@ import { notifySuccess } from "../../utils/feedback";
 import { apiErrorText } from "../../utils/apiError";
 import { Panel } from "../../components/DetailParts";
 import { formatQty } from "../../utils/formatters";
+import { isQc2 } from "./returns/qc2Labels";
 
 const LANE_COLOR = {
   approval: "#6B219A", inbound: "#0058CC", qc: "#A05000",
@@ -172,7 +173,7 @@ export default function ReturnTimelinePanel({ ret, canEdit = false, onChanged })
   useEffect(() => {
     axios.get(`${API}/warehouses`).then((r) => setWarehouses(Array.isArray(r.data) ? r.data : (r.data?.items || []))).catch(() => {});
   }, []);
-  const canScan = canEdit && OPEN.includes(ret.status) && (data?.rolls || []).length > 0;
+  const canScan = canEdit && (isQc2(ret) || OPEN.includes(ret.status)) && (data?.rolls || []).length > 0;
   return (
     <Panel icon={Route} title="Perjalanan & scan per roll" testId="return-timeline-panel">
       <div className="grid gap-3">

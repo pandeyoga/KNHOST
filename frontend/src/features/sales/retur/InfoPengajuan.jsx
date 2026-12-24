@@ -6,8 +6,9 @@ import { teksAlamat } from "../../../utils/alamatPelanggan";
 export default function InfoPengajuan({ ret, className = "" }) {
   if (!ret?.customer_wish && !ret?.return_plan?.cara) return null;
   const r = ret.return_plan || {};
+  const alasan = [...new Set((ret.items || []).flatMap((it) => Object.values(it.roll_details || {}).map((d) => d.reason || it.reason)).filter(Boolean))];
   const isi = [
-    ["alasan", "Alasan", ret.complaint_label],
+    ["alasan", "Alasan", alasan.length > 1 ? alasan.join(", ") : ret.complaint_label],
     ["minta", "Permintaan toko", ret.customer_wish_label],
     ["kembali", "Barang kembali", [r.cara_label, r.date && formatDate(r.date)].filter(Boolean).join(", "), r.cara === "dijemput" && [r.address?.label, teksAlamat(r.address)].filter(Boolean).join(", ")],
   ].filter(([, , nilai]) => nilai);
