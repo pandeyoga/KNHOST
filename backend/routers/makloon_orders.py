@@ -12,6 +12,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import has_permission, require_permission, audit
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from pagination import halaman_berstatus, is_paged
 from schemas import (
     MakloonOrderCreate, MakloonIssueIn, MakloonReceiveIn, MakloonOrderCancel,
     MakloonClaimIn, MakloonClaimDecisionIn, MakloonEstimateIn, MakloonServiceIn,
@@ -20,6 +21,7 @@ from services import contract_service as cs
 from services import makloon_claim_service as mclaim
 from services import master_registry as mreg
 from services.makloon_order_service import (
+    lengkapi_daftar_mko,
     create_makloon_order, issue_step, receive_step, cancel_order, return_cancelled_material, partner_rolls,
     list_makloon_orders, makloon_order_detail, estimate_step_preview,
     record_service_step, cancel_partial_receipt, tutup_langkah_kiriman,
@@ -92,13 +94,18 @@ async def list_orders(request: Request, entity_id: str = None, status: str = Non
     actor = await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = {}
-    if status:
+    halaman = is_paged(request)
+    if status and not halaman:
         query["status"] = status
     if mode:
         query["mode"] = mode
     query = resolve_list_scope("makloon_orders", query, ctx, entity_id)
     from services import line_scope as _lines
     query = _lines.narrow(query, actor, line)   # FASE L — pagar & penyaring lini
+    if halaman:
+        hal = await halaman_berstatus(request, db.makloon_orders, query, status=status or "", urut=("created_at", -1),
+                                      cari=("mko_number", "material_name", "final_output_name", "steps.makloon_name"))
+        return {**hal, "items": await lengkapi_daftar_mko(hal["items"])}
     from pagination import clamp_limit, window_meta, window_headers
     lim, sk = clamp_limit(limit, 500, 500), clamp_limit(skip, 0, 10 ** 7, minimum=0)
     rows = await list_makloon_orders(query, skip=sk, limit=lim)

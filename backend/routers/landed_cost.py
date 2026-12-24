@@ -10,6 +10,7 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, current_user, audit
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, guard_doc
+from pagination import halaman_berstatus, is_paged
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, rupiah
 from schemas import LandedCostCreate, LandedCostPaymentCreate, LandedCostDecision
 from services.landed_cost_service import (
@@ -87,16 +88,21 @@ async def landed_cost_payables(request: Request, entity_id: str = None) -> Dict[
 @router.get("/landed-costs")
 async def list_landed_costs(
     request: Request, entity_id: str = None, status: str = None, po_id: str = None
-) -> List[Dict[str, Any]]:
+) -> Any:
     """Daftar Landed Cost Voucher (filter entitas/status/PO)."""
     await require_permission(request, "landed_cost", "view")
     # FASE E-0 (L17) — dulu tanpa lapisan scoping: `?entity_id=` kosong = semua PT.
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = resolve_list_scope("landed_costs", {}, ctx, entity_id)
-    if status:
-        query["status"] = status
     if po_id:
         query["po_ids"] = po_id
+    if is_paged(request):
+        hal = await halaman_berstatus(request, db.landed_cost_vouchers, query, status=status or "",
+                                      cari=("voucher_number", "provider_name", "supplier_invoice_no", "po_numbers", "notes"))
+        await attach_allocation_names(hal["items"])
+        return {**hal, "items": [_hydrate(v) for v in hal["items"]]}
+    if status:
+        query["status"] = status
     vouchers = await db.landed_cost_vouchers.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
     await attach_allocation_names(vouchers)      # INV-UI-02: nama produk, bukan `prod_*`
     return [_hydrate(v) for v in vouchers]

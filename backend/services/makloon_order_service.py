@@ -2734,7 +2734,21 @@ async def list_makloon_orders(query: Dict[str, Any], *, skip: int = 0, limit: in
     # FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 500 = batas lama); jumlah sungguhan dihitung router (header).
     rows = await (db.makloon_orders.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)])
                   .skip(max(0, int(skip or 0))).limit(max(1, int(limit or 500))).to_list(max(1, int(limit or 500))))
+    return await lengkapi_daftar_mko(rows)
+
+
+async def lengkapi_daftar_mko(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Kolom turunan daftar order makloon (dipakai daftar lama dan daftar berhalaman)."""
+    from services.book_date import tanggal_buku
+    hari_ini = tanggal_buku()
     for r in rows:
+        # G7-L2 — mitra & tenggat di daftar = langkah yang sedang/akan dikerjakan (belum diterima); semua sudah diterima
+        # → langkah terakhir. Order yang selesai/batal tidak pernah dihitung telat.
+        langkah = r.get("steps") or []
+        kini = next((s for s in langkah if s.get("status") != "received"), langkah[-1] if langkah else {})
+        r["mitra_kini"] = kini.get("makloon_name") or ""
+        r["tenggat"] = str(kini.get("due_date") or "")[:10]
+        r["telat"] = bool(r["tenggat"]) and r["tenggat"] < hari_ini and r.get("status") in ("in_process", "partially_received")
         r["step_count"] = len(r.get("steps", []))
         active = 0.0
         for s in r.get("steps", []):

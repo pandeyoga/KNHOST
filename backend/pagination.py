@@ -168,3 +168,49 @@ def paginate_list(
     start = (page - 1) * page_size
     end = start + page_size
     return envelope(rows[start:end], total, page, page_size)
+
+
+def halaman_baris(request: Request, rows: List[Dict[str, Any]], *, cari, status: str = "", status_dari=None) -> Dict[str, Any]:
+    """Kembaran `halaman_berstatus` untuk baris yang SUDAH dihitung di Python (status turunan, isian gabungan): cari →
+    hitungan per status → saringan status → potong halaman. `cari(baris)` = teks yang bisa dicari; `status_dari(baris)` =
+    satu status atau beberapa (daftar), bawaan field `status`."""
+    page, page_size, q, _sort = get_page_params(request)
+    ambil = status_dari or (lambda r: r.get("status"))
+    def daftar(r):
+        v = ambil(r)
+        return [str(x or "") for x in v] if isinstance(v, (list, tuple, set)) else [str(v or "")]
+    if q:
+        pola = re.compile(search_pattern(q), re.IGNORECASE)
+        rows = [r for r in rows if any(pola.search(str(t)) for t in cari(r) if t)]
+    by_status: Dict[str, int] = {}
+    for r in rows:
+        for s in daftar(r):
+            by_status[s] = by_status.get(s, 0) + 1
+    pilihan = {s.strip() for s in str(status or "").split(",") if s.strip()}
+    if pilihan:
+        rows = [r for r in rows if pilihan & set(daftar(r))]
+    return {**paginate_list(rows, page, page_size), "by_status": by_status}
+
+
+async def halaman_berstatus(
+    request: Request,
+    collection,
+    query: Dict[str, Any],
+    *,
+    cari: Iterable[str],
+    status: str = "",
+    status_field: str = "status",
+    urut: Tuple[str, int] = ("created_at", -1),
+) -> Dict[str, Any]:
+    """Satu halaman daftar + `by_status` (jumlah dokumen per status untuk saringan & pencarian yang SAMA; status yang
+    sedang dipilih tidak ikut menyaring hitungannya). `status` boleh beberapa, dipisah koma. Dipakai daftar yang kartu
+    angkanya = saringan status, supaya angka di kartu selalu sama dengan jumlah baris yang tampil sesudah kartu ditekan."""
+    page, page_size, q, _sort = get_page_params(request)
+    dasar = merge_query(query, build_search(q, cari))
+    by_status: Dict[str, int] = {}
+    async for r in collection.aggregate([{"$match": dasar}, {"$group": {"_id": f"${status_field}", "n": {"$sum": 1}}}]):
+        by_status[str(r["_id"] or "")] = r["n"]
+    pilihan = [s.strip() for s in str(status or "").split(",") if s.strip()]
+    saring = merge_query(dasar, {status_field: {"$in": pilihan}} if pilihan else {})
+    items, total = await fetch_page(collection, saring, page, page_size, urut[0], urut[1])
+    return {**envelope(items, total, page, page_size), "by_status": by_status}

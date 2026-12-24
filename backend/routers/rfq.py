@@ -13,8 +13,10 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, timeline_entry, rupiah
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from pagination import halaman_baris, is_paged
 from schemas import RFQCreate, RFQQuoteSubmit, RFQAward, RFQDecision
 from services.rfq_service import (
+    ringkas_rfq, urut_rfq,
     next_rfq_number, build_items_from_products, build_suppliers, build_compare,
     supplier_total, award_rfq, OPEN_STATUSES,
 )
@@ -30,13 +32,22 @@ async def _get(rfq_id: str) -> Dict[str, Any]:
 
 
 @router.get("/rfqs")
-async def list_rfqs(request: Request, entity_id: str = None, status: str = None) -> List[Dict[str, Any]]:
+async def list_rfqs(request: Request, entity_id: str = None, status: str = None) -> Any:
     await require_permission(request, "rfq", "view")
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {}
-    if status:
+    halaman = is_paged(request)
+    if status and not halaman:
         q["status"] = status
     q = resolve_list_scope("rfqs", q, ctx, entity_id)
+    if halaman:
+        # Yang siap diputuskan di atas, lalu yang masih berjalan, draf, sisanya; di tiap kelompok yang terbaru dulu.
+        rows = urut_rfq([{**safe_doc(d), **ringkas_rfq(d)}
+                         for d in await db.rfqs.find(q, {"_id": 0}).sort("created_at", -1).to_list(5000)])
+        return halaman_baris(
+            request, rows, status=status or "",
+            status_dari=lambda r: [r.get("status")] + (["siap"] if r["siap_diputuskan"] else []),
+            cari=lambda r: [r.get("rfq_number"), r.get("title"), r.get("pr_number"), *(s.get("supplier_name") for s in r.get("suppliers") or [])])
     docs = await db.rfqs.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
     return [safe_doc(d) for d in docs]
 
