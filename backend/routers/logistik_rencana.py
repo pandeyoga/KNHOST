@@ -295,6 +295,7 @@ async def tambah_ekspedisi(payload: EkspedisiIn, request: Request) -> Dict[str, 
 @router.patch("/ekspedisi/{ekspedisi_id}")
 async def ubah_ekspedisi(ekspedisi_id: str, payload: EkspedisiIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "logistics", "manage")
+    # tanpa-pagar: daftar ekspedisi dipakai bersama semua PT, tidak ada dokumen milik satu PT yang dimuat
     e = await ekspedisi_service.simpan(payload.model_dump(), actor, ekspedisi_id)
     await audit(actor["name"], "courier_updated", "ekspedisi", e["id"], payload.model_dump(exclude_none=True))
     return e

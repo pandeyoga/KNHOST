@@ -64,8 +64,9 @@ async def ambil(biaya_id: str) -> Dict[str, Any]:
 async def ubah(d: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any], aksi: str, catatan: str = "", *,
                juga: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Satu-satunya penulis perubahan catatan ongkir: ditolak bila catatannya sudah berubah sejak dibaca."""
-    res = await db[COLL].update_one({"id": d["id"], "versi": d["versi"], **(juga or {})}, {
-        "$set": {**isi, "updated_at": now_iso()}, "$inc": {"versi": 1}, "$push": {"jejak": _jejak(aksi, actor, catatan)}})
+    from services import pintu_status
+    res = await pintu_status.tulis(COLL, {"id": d["id"], "versi": d["versi"], **(juga or {})}, {
+        "$set": {**isi, "updated_at": now_iso()}, "$inc": {"versi": 1}, "$push": {"jejak": _jejak(aksi, actor, catatan)}}, aktor=actor, catatan=catatan)
     if not res.modified_count:
         raise rk.galat("STATE_CHANGED", "Catatan ongkir ini baru saja diubah orang lain. Muat ulang dulu.", 409)
     return await ambil(d["id"])

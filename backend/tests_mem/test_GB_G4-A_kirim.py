@@ -42,6 +42,14 @@ async def _keluar(db, oid):
     return round(n, 2)
 
 
+async def _rekap(db, pid):
+    """Angka di surat rekap perjalanan yang dicetak."""
+    from services.pdf_resolvers import resolve_trip_recap
+    r = await resolve_trip_recap(await db.perjalanan_kirim.find_one({"id": pid}, {"_id": 0}), db)
+    angka = [float(x["jumlah"].split()[0].replace(".", "").replace(",", ".")) for x in r["extra_tables"][0]["items"]]
+    return {"sj": len(r["items"]), "nomor": {x["sj"] for x in r["items"]}, "jumlah": sum(angka), "kolom": [k["label"] for k in r["columns"]]}
+
+
 def _muat(so, r, **kw):
     return {"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"], **kw}
 
@@ -93,6 +101,9 @@ async def test_satu_kiriman_dua_armada(klien, db, d):
     assert len({s["shipment_no"] for s in rows}) == 2
     assert sum(s["qty"] for s in rows) == 100 == await _keluar(db, so["id"])
     assert len({x["roll_id"] for s in rows for x in s["rolls"]}) == 3
+    # surat rekap tiap armada = surat jalannya sendiri; keduanya = yang keluar dari stok
+    rekap = [await _rekap(db, p["id"]) for p in (p1, p2)]
+    assert [(x["sj"], x["jumlah"]) for x in rekap] == [(1, 60), (1, 40)] and sum(x["jumlah"] for x in rekap) == await _keluar(db, so["id"])
     assert (await so_kini(db, so["id"]))["status"] == "shipped"
 
 
@@ -114,6 +125,8 @@ async def test_satu_truk_dua_pt_berangkat_bersama(klien, db, d):
     assert (await _terbit(klien, d, p["id"]))["perjalanan"]["siap_berangkat"]
     s1, s2 = (await sj(db, so1["id"]))[0], (await sj(db, so2["id"]))[0]
     assert (s1["entity_id"], s2["entity_id"]) == (KSC, KANDA) and s1["shipment_no"] != s2["shipment_no"]
+    rekap = await _rekap(db, p["id"])
+    assert rekap["nomor"] == {s1["shipment_no"], s2["shipment_no"]} and rekap["jumlah"] == 150 and "Milik PT" in rekap["kolom"]
     x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)
     assert x.status_code == 200, x.text
     assert {k["status"] for k in x.json()["pengiriman"]} == {"in_transit"} and x.json()["status"] == "berangkat"
@@ -199,6 +212,10 @@ async def test_batal_satu_dari_dua_armada(klien, db, d):
     assert (await _batal(klien, d, dua["id"])).status_code == 200
     satu, = await sj(db, so["id"])
     assert satu["perjalanan_id"] == p1["id"] and await _keluar(db, so["id"]) == 50
+    from services.pdf_resolvers import resolve_shipment
+    cetak = await resolve_shipment(await db.shipments.find_one({"id": dua["id"]}, {"_id": 0}), db)
+    assert any(str(m["value"]).startswith("DIBATALKAN: Salah muat barang") for m in cetak["meta"]), cetak["meta"]
+    assert (await _rekap(db, p2["id"]))["sj"] == 0            # yang batal tidak ikut di surat rekap
     assert (await so_kini(db, so["id"]))["status"] == "partially_shipped"
     hasil = await _terbit(klien, d, p2["id"])
     assert [x["qty"] for x in hasil["terbit"]] == [50] and await _keluar(db, so["id"]) == 100
@@ -242,3 +259,24 @@ async def test_sopir_lain_tidak_bisa_mengurus_perjalanan(klien, db, d, akun, ses
     assert (await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=lain)).status_code == 403
     x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/batal", headers=d["h_log"], json={"alasan": "Truk rusak"})
     assert x.status_code == 200 and x.json()["status"] == "batal", x.text
+
+
+async def test_satu_daftar_kendaraan_dari_armada_dan_aset(klien, db, d):
+    """Mobil yang terdaftar di armada kirim dan di aset kendaraan tampil satu baris; mobil aset bisa dipakai; datanya tidak dipindah."""
+    plat = (await db.fleet_vehicles.find_one({"id": d["mobil"][0]}))["plate"]
+    baru = pk.uid("Z 9 ").upper()
+    for i, (nopol, aktif) in enumerate(((plat.lower().replace(" ", ""), True), (baru, True), (baru + "X", False))):
+        await db.vehicles.insert_one({"id": f"aset{i}_{baru}", "entity_id": KSC, "no_polisi": nopol, "nama": f"Mobil {i}", "jenis": "mobil", "active": aktif})
+    jumlah = await db.fleet_vehicles.count_documents({})
+    rows = (await klien.get("/api/logistics/kendaraan", headers=d["h_log"], params={"entity_id": KSC})).json()
+    sama = [r for r in rows if r["id"] == d["mobil"][0]]
+    assert len(sama) == 1 and sama[0]["sumber"] == "dua" and not [r for r in rows if r["id"] == f"aset0_{baru}"]
+    assert next(r for r in rows if r["id"] == f"aset1_{baru}")["sumber"] == "aset"
+    assert next(r for r in rows if r["id"] == f"aset2_{baru}")["status"] == "maintenance"
+    a = await barang(db, d, "Katun Mobil Aset")
+    so = await pesan(klien, db, d, [(a, 50)])
+    r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
+    x = await pk.perjalanan(klien, d, armada(d, vehicle_id=f"aset2_{baru}"), [_muat(so, r)], status=400)
+    assert "tidak aktif" in str(x["detail"])
+    p = await pk.perjalanan(klien, d, armada(d, vehicle_id=f"aset1_{baru}"), [_muat(so, r)])
+    assert p["vehicle_plate"] == baru and await db.fleet_vehicles.count_documents({}) == jumlah

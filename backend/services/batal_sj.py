@@ -1,7 +1,7 @@
 """G4-A — membatalkan surat jalan yang barangnya belum berangkat (salah muat, salah alamat, batal kirim).
 
 Surat jalan lama tetap tersimpan sebagai batal beserta alasannya; nomornya tidak dipakai lagi. Barangnya kembali tercatat di
-gudang untuk pesanan yang sama, jadi bisa langsung diterbitkan lagi. Surat jalan pengganti bernomor baru dan saling menyebut
+gudang untuk pesanan yang sama dengan status sebelum dimuat, jadi bisa langsung diterbitkan lagi. Surat jalan pengganti bernomor baru dan saling menyebut
 dengan yang lama (`shipments.batal.pengganti` ↔ `shipments.menggantikan`, `terbit_sj.kiriman_tugas`).
 
 Yang ikut dibalik: roll dan mutasinya, tugas gudang, jurnal penjualan & harga pokok surat jalan itu, uang muka yang sudah
@@ -187,6 +187,14 @@ async def _pesanan_khusus(order_id: str, nomor: str, actor: Dict[str, Any]) -> N
         aktor=actor, catatan=f"{nomor} dibatalkan")
 
 
+def _status_asal(roll: Dict[str, Any]) -> str:
+    """Status roll tepat sebelum surat jalannya terbit, dari jejak statusnya sendiri."""
+    for e in reversed(roll.get("status_history") or []):
+        if e.get("status") == "in_transit_sales":
+            return e["from"] if e.get("from") in ("reserved", "committed", "picked", "packed") else "committed"
+    return "committed"
+
+
 async def _kembalikan_roll(s: Dict[str, Any], isi: Dict[str, Any]) -> None:
     """Roll surat jalan ini kembali ke gudang asalnya, tetap dicadangkan untuk pesanannya."""
     from services import roll_state as rs
@@ -195,7 +203,7 @@ async def _kembalikan_roll(s: Dict[str, Any], isi: Dict[str, Any]) -> None:
     segmen = set()
     async for r in db.inventory_rolls.find({"id": {"$in": _roll([s])}}, {"_id": 0}):
         if r.get("status") == "in_transit_sales" and r.get("ship_ref") in (s["id"], None, ""):
-            ok = await rs.transition(r["id"], "committed", from_="in_transit_sales", action="ship_cancelled", ref=ref,
+            ok = await rs.transition(r["id"], _status_asal(r), from_="in_transit_sales", action="ship_cancelled", ref=ref,
                                      reason=f"{s['shipment_no']} dibatalkan: {isi['alasan']}", unset=["shipped_at", "ship_ref"], rebuild=False)
             if not ok:
                 raise rk.galat("ROLL_BERUBAH", f"Roll {r.get('roll_no') or r['id']} baru saja berubah. Coba batalkan lagi.", 409)
@@ -243,15 +251,20 @@ async def _balik_uang(order_id: str, baris: List[Dict[str, Any]], n: Dict[str, A
     isi = n["isi"]
     nama = actor.get("name") or isi["oleh"] or "system"
     for s in baris:
-        await gl.reverse_document("shipment_revenue", s["id"], extra_source_types=["shipment_cogs"], actor_name=nama,
-                                  reason=f"{isi['shipment_no']} dibatalkan: {isi['alasan']}")
+        await gl.post_durable(   # penandanya sendiri: `gl_status` surat jalan batal tidak boleh memicu posting ulang penjualannya
+            "shipments", s["id"],
+            lambda s=s: gl.reverse_document("shipment_revenue", s["id"], extra_source_types=["shipment_cogs"], actor_name=nama,
+                                            reason=f"{isi['shipment_no']} dibatalkan: {isi['alasan']}"),
+            source_type=gl.jenis_pembalik("shipment_revenue"), source_id=s["id"], field="batal_gl_status", raise_on_fail=True)
         await db.shipments.update_one({"id": s["id"]}, {"$set": {"gl_status": "not_required", "gl_error": "", "billing_status": "done"}})
     # uang muka yang sudah dipindah ke piutang kini melebihi piutangnya → selisihnya kembali jadi uang muka
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
     piutang = max(0.0, (await gl.order_revenue_recognized(order_id, order))["ar"] - gl.order_direct_ar_paid(order))
     lebih = round(await gl.order_advance_reclassed(order_id) - min(gl.order_advance_total(order), piutang), 2)
     if lebih > EPS:
-        await gl.post_advance_reclass_reversal(order, n["id"], lebih, label=isi["shipment_no"])
+        await gl.post_durable(
+            "shipments", baris[0]["id"], lambda: gl.post_advance_reclass_reversal(order, n["id"], lebih, label=isi["shipment_no"]),
+            source_type="advance_reclass_reversal", source_id=f"{order_id}:{n['id']}", field="reclass_void_gl_status", raise_on_fail=True)
     # draf faktur pajak surat jalan ini tidak berlaku lagi
     async for f in db.tax_invoices.find({"order_id": order_id, "shipment_no": isi["shipment_no"], "trigger": "surat_jalan", "status": "draf"},
                                         {"_id": 0, "id": 1}):

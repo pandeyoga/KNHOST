@@ -95,6 +95,18 @@ test("satu kiriman dipecah: bawa sebagian di truk ini", async () => {
     muatan: [{ id: "", order_id: "so1", rencana_id: "rk1", versi: 3, baris: [{ line_id: "p1", qty: 60 }] }] }));
 });
 
+test("perjalanan hanya menjemput retur: tanpa kiriman, armada sendiri, retur yang dicentang ikut terkirim", async () => {
+  jawab["/logistics/kendaraan"] = [{ id: "v1", plate: "D 1 AB", status: "available" }];
+  jawab["/logistics/drivers"] = [{ id: "u1", name: "Pak Asep" }];
+  jawab["/logistics/retur-jemput"] = [{ return_id: "ret1", return_number: "RET-1", customer_name: "Toko Retur", alamat: "Jl. Riau 3", barang: [] }];
+  axios.post.mockResolvedValue({ data: { number: "JLN-2" } });
+  await pasang(<PerjalananForm kiriman={[]} onClose={() => {}} onSaved={() => {}} />);
+  await ubah("perjalanan-tanggal", "2030-01-02"); await ubah("perjalanan-kendaraan", "v1"); await ubah("perjalanan-sopir", "u1");
+  expect(q("perjalanan-form-submit").disabled).toBe(true);
+  await klik("perjalanan-jemput-ret1"); await klik("perjalanan-form-submit");
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan", expect.objectContaining({ vehicle_id: "v1", muatan: [], jemput: ["ret1"] }));
+});
+
 const PERJALANAN = { id: "pjl1", number: "JLN-1", status: "disusun", mode: "own_fleet", tanggal: "2030-01-02", armada: "D 1 AB", vehicle_plate: "D 1 AB", driver_name: "Pak Asep", driver_user_id: "u1", entity_ids: ["ent_ksc", "ent_kanda"],
   photos: [], pengiriman: [], siap_berangkat: true, versi: 2, muatan: [{ id: "m1", urut: 1, ada: true, order_id: "so1", order_number: "SO-1", customer_name: "Toko Maju", keadaan: "sj", entity_id: "ent_ksc", barang: [],
     surat_jalan: [{ id: "sh1", shipment_no: "SJ-1", qty_text: "60 yard", qty_rolls: 2, barang: [{ product_name: "Kain A", qty: 60, unit: "yard" }] }] }] };

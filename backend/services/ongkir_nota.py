@@ -114,8 +114,10 @@ async def tagih(biaya_id: str, baris_id: str, actor: Dict[str, Any], *, amount: 
                         refs={"biaya_kirim_id": d["id"], "logistics_id": r["logistics_id"]}, note_id=tanda["id"],
                         extra={"reason_label": f"Ongkos kirim {sj}", "di_faktur": tanda["di_faktur"]})
         nota = await cns.settle(tanda["id"], actor)
-        # uang muka yang masih tersisa ikut menutup piutang baru ini
-        await gl.post_advance_reclass(await db.sales_orders.find_one({"id": r["order_id"]}, {"_id": 0}) or order)
+        # uang muka yang masih tersisa ikut menutup piutang baru ini; gagal → terlihat di notanya, surat jalan berikutnya menghitung ulang
+        segar = await db.sales_orders.find_one({"id": r["order_id"]}, {"_id": 0}) or order
+        await gl.post_durable("credit_notes", tanda["id"], lambda: gl.post_advance_reclass(segar), source_type="advance_reclass",
+                              source_id=r["order_id"], field="reclass_gl_status")
     return {"nota": nota, "catatan": (await ok.lengkapi([await ok.ambil(biaya_id)]))[0]}
 
 
@@ -145,8 +147,11 @@ async def batalkan(biaya_id: str, baris_id: str, alasan: str, actor: Dict[str, A
             await _boleh_batal(order, bruto, d["entity_id"], tanda["number"])
             tanda = {**tanda, "batal": {"alasan": alasan, "oleh": actor.get("name", ""), "pada": now_iso()}}
             d = await _tulis(d, baris_id, tanda, actor, "batal_tagih", f"{tanda['number']}: {alasan}")
-        await gl.reverse_document("amendment_debit_note", tanda["id"], actor_name=actor.get("name") or "system",
-                                  reason=f"Tagihan ongkir {tanda['number']} dibatalkan: {tanda['batal']['alasan']}")
+        await gl.post_durable(
+            "credit_notes", tanda["id"],
+            lambda: gl.reverse_document("amendment_debit_note", tanda["id"], actor_name=actor.get("name") or "system",
+                                        reason=f"Tagihan ongkir {tanda['number']} dibatalkan: {tanda['batal']['alasan']}"),
+            source_type=gl.jenis_pembalik("amendment_debit_note"), source_id=tanda["id"], field="void_gl_status", raise_on_fail=True)
         kini = now_iso()
         await pintu_status.tulis("credit_notes", {"id": tanda["id"], "status": {"$ne": "void"}}, {"$set": {
             "status": "void", "void_reason": tanda["batal"]["alasan"], "voided_by": tanda["batal"]["oleh"], "voided_at": kini, "updated_at": kini}},
@@ -156,7 +161,9 @@ async def batalkan(biaya_id: str, baris_id: str, alasan: str, actor: Dict[str, A
         piutang = max(0.0, (await gl.order_revenue_recognized(oid, order))["ar"] - gl.order_direct_ar_paid(order))
         lebih = round(await gl.order_advance_reclassed(oid) - min(gl.order_advance_total(order), piutang), 2)
         if lebih > EPS:
-            await gl.post_advance_reclass_reversal(order, tanda["id"], lebih, label=tanda["number"])
+            await gl.post_durable(
+                "credit_notes", tanda["id"], lambda: gl.post_advance_reclass_reversal(order, tanda["id"], lebih, label=tanda["number"]),
+                source_type="advance_reclass_reversal", source_id=f"{oid}:{tanda['id']}", field="reclass_void_gl_status", raise_on_fail=True)
         from services import ar_allocation_service as aas
         await aas._segarkan(oid)   # noqa: SLF001 — status bayar mengikuti nilai tagihan baru, cara yang sama dengan `credit_note_service`
         await bss.sync_order(oid, alasan=f"Tagihan ongkir {tanda['number']} dibatalkan", actor=actor)
