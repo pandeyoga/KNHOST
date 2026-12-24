@@ -44,12 +44,13 @@ Dasar `07dcba58`, cabang `kerja/G3-A`. Rincian akses ada di laporan kerja (di lu
 
 ## Bukti uji
 * Uji baru: `test_GB_G3-A_{lingkup_gudang,opname,saringan,lintas_pt}.py` dan `gbG3aGudang.test.js`, semuanya lulus.
-* Uji lama yang bersinggungan (gudang, opname, retur, retur beli, makloon, nominal, izin; ±75 berkas backend, ±35 berkas layar) lulus, kecuali
+* Uji lama yang bersinggungan (gudang, opname, retur, retur beli, makloon, nominal, izin; ±80 berkas backend, ±35 berkas layar) lulus, kecuali
   satu: `test_PRT9_izin_bawaan::test_U01` merah, sama merahnya di dasar `07dcba58` (dua izin baru dari unit lain belum dicatat di uji itu).
 * Data tiruan di Mongo asli: opname Gudang Retur, 87 roll dari 3 PT, satu sesi; enam jurnal (dua per PT) seimbang; petugas tidak bisa
   menutup sesinya sendiri. Layar komputer dan HP dibuka lewat peramban: tanpa galat, tanpa angka rupiah bagi peran gudang.
 * Belum dijalankan: `gate.sh`, `tests_mem` penuh, dan jest penuh (dijalankan saat penggabungan).
 
 ## Belum
-* Harga masih tampil bagi peran gudang di permintaan pembelian, RFQ, antar-PT, dan produksi, menurut PT penugasannya: sebagian diisi di sana.
+* Angka uang masih tampil bagi peran gudang di permintaan pembelian, RFQ, antar-PT, produksi, tarif makloon, kontra bon, dan R&D, menurut izin
+  dan PT penugasannya seperti sebelumnya: sebagian diisi di sana. Menutupnya perlu keputusan pemilik.
 * Sopir belum bisa ditugaskan lintas PT (G4-A). Profil baca surat jalan pemasok masih memakai PT aktif.
