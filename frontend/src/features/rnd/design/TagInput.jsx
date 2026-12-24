@@ -29,18 +29,18 @@ export default function TagInput({ value = [], onChange, testId = "design-tags" 
 
   return (
     <div className="relative" data-testid={testId}>
-      <div className="field flex min-h-[36px] flex-wrap items-center gap-1 !py-1">
+      <div className="field flex h-auto min-h-[38px] flex-wrap items-center gap-1 !py-1">
         {value.map((t) => (
-          <span key={t} className="inline-flex items-center gap-1 rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-medium text-kn-action"
+          <span key={t} className="inline-flex items-center gap-1 rounded bg-kn-neutral-soft px-2 py-0.5 text-fs-14"
             data-testid={`${testId}-chip-${t}`}>
             {t}
             <button type="button" onClick={() => onChange(value.filter((v) => v !== t))}
-              className="text-kn-action hover:text-kn-action" aria-label={`hapus ${t}`}><X size={10} /></button>
+              className="grid h-6 w-6 place-items-center text-kn-text-2" aria-label={`Hapus ${t}`}><X size={14} /></button>
           </span>
         ))}
         <input value={text} data-testid={`${testId}-input`}
-          className="min-w-[120px] flex-1 border-0 bg-transparent text-fs-12 outline-none"
-          placeholder={value.length ? "" : "ketik tag, Enter untuk tambah…"}
+          className="min-w-[120px] flex-1 border-0 bg-transparent text-fs-14 outline-none"
+          placeholder={value.length ? "" : "Ketik lalu tekan Enter"}
           onChange={(e) => { setText(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -55,7 +55,7 @@ export default function TagInput({ value = [], onChange, testId = "design-tags" 
           {sugg.map((s) => (
             <button key={s.name} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => add(s.name)}
               data-testid={`${testId}-suggestion-${s.name}`}
-              className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-fs-12 hover:bg-kn-neutral-soft">
+              className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-fs-14 hover:bg-kn-neutral-soft">
               <span>{s.name}</span>
               <span className="text-fs-12 text-kn-text-2">{s.uses ? `${s.uses}×` : ""}</span>
             </button>
