@@ -1,60 +1,60 @@
 # G6-B — Koreksi pesanan satu pintu
 
 Status: `implemented_pending_review` (jalur uang). Cabang `kerja/G6-B`, dasar `07dcba58`; cabang kerja utama digabung sampai
-`5b5e9db7` (G1-D putaran 3, G2-B, G3-A, G5-B, G6-A).
+`38dcc31b`. Putaran kedua menutup 13 temuan tinjauan, celah harga Rp0, dan tahan mati di tengah.
 
 ## Yang berubah untuk pengguna
-* **Satu tombol "Ubah pesanan"** di rincian pesanan, komputer dan HP. Bisa mengganti barang atau warna, menambah, menghapus,
-  mengubah jumlah, harga, diskon, alamat, tanggal, cara kirim, termin, dan cara bayar dalam satu permintaan.
-* **Dampaknya terlihat sebelum dikirim**: nilai sekarang, sesudah, dan selisihnya; stok yang dicadangkan, dilepas, atau
-  menunggu; sisa tagihan; nota yang akan terbit; siapa yang menyetujui.
-* **Mengubah nilai = menunggu persetujuan. Tidak mengubah nilai = langsung berlaku** (alamat, tanggal, cara kirim, catatan,
-  ganti warna seharga).
-* **Faktur sudah terbit**: Nota Debit atau Nota Kredit sebesar selisihnya terbit sendiri, dan Finance diberi tahu.
-* **Barang sudah disiapkan**: ditolak dengan saran retur atau kiriman susulan. Koreksi harga saja tetap bisa, lewat nota.
-* **Barang di kota lain**: jadi ambil sendiri → roll kota lain pasti dilepas, dan peringatannya tampil sebelum disimpan
-  (berapa dilepas, berapa ada gantinya, berapa menunggu). Dikirim ke kota lain → pengguna memilih dilepas atau tetap dipegang.
-* **Bukti diunggah** (foto atau berkas), bukan alamat internet. Riwayat perubahan dibuka sebagai jendela.
-* **Dua orang bersamaan**: yang kedua mendapat "Pesanan ini baru saja diubah orang lain. Muat ulang lalu coba lagi." Isiannya
-  tetap ada sesudah dimuat ulang. Permintaan lama tidak bisa disetujui bila isi pesanannya sudah berubah.
+* **Satu tombol "Ubah pesanan"** di rincian pesanan, komputer dan HP: ganti barang atau warna, tambah, hapus, jumlah, harga,
+  diskon, alamat, tanggal, cara kirim, termin, dan cara bayar dalam satu permintaan. Dampaknya (nilai, stok, tagihan, nota,
+  penyetuju) terlihat sebelum dikirim. Bukti diunggah, bukan alamat internet.
+* **Mengubah nilai = menunggu persetujuan**, dari layar mana pun. Tidak mengubah nilai = langsung berlaku. **Ganti barang**
+  dinilai terhadap harga barang barunya; di bawah batas harga selalu menunggu, juga bila sakelar wajib setuju dimatikan.
+* **Dinilai ulang saat disetujui**: bila selagi menunggu barangnya terkirim, fakturnya terbit, atau uangnya masuk, hasilnya sama
+  dengan bila permintaan diajukan pada keadaan itu (nota otomatis, status bayar, penyetuju).
+* **Satu pesanan dikerjakan satu orang pada satu waktu**: koreksi, faktur, uang masuk, kirim, pindai, batal, dan tutup sisa
+  saling menunggu; yang kalah diberi tahu pekerjaan apa yang sedang berjalan.
+* **Barang tidak bisa berakhir Rp0** lewat harga atau diskon. Total Rp0 karena sisa barang memang Rp0: ditandai ke penyetuju.
+* **Rencana cicilan yang disusun orang**: koreksi nilai ditolak dengan jalan keluarnya (batalkan rencana dulu, lalu susun lagi).
+* **Permintaan yang tidak mungkin lagi** (pesanan batal, barang sudah disiapkan) ditutup sendiri dengan alasannya. Koreksi
+  disetujui bersamaan dengan pesanan dibatalkan: selalu satu pemenang, dan batal yang kemudian memakai nilai barunya.
+* **Server mati di tengah koreksi**: diteruskan sendiri dalam 10 menit, atau lewat Pengaturan › Kunci Saga. Selama itu pindai dan
+  kirim pesanan tersebut ditolak sementara.
 
 ## Bukti uji
-* `test_GB_G6-B_permintaan.py` 76 lulus: tiap jenis × belum bayar, sesudah DP, sesudah faktur; dua persetujuan serentak; gagal
-  di tengah; izin; bukti. Bersama uji tetangga sesudah digabung: 28 berkas, 499 uji, 496 lulus, **3 gagal di luar unit ini**
-  (lihat Belum).
-* Uji layar sesudah digabung: 11 berkas, 109 lulus, 0 gagal.
-* MongoDB asli, panjang sebagian: delapan jenis × tiga keadaan bayar (sebelum penggabungan terakhir). Sesudahnya diulang: ambil
-  sendiri, tambah jumlah, dan barang sudah disiapkan. Stok, alokasi, dan tugas gudang selalu sama.
-* Dua orang bersamaan di MongoDB asli, 18 kali, diulang sesudah digabung: tidak ada yang hilang atau berlaku dua kali.
-* Peramban: sales di HP dan Admin Sales di komputer mengirim permintaan beserta foto, manajer menyetujui. Sesudah digabung,
-  peringatan kota lain dilihat di HP dan komputer; kalimat stok kota lainnya lalu dipendekkan dan hanya diuji otomatis.
-* 49 penjaga: tidak ada pelanggaran baru dari unit ini, sembilan merah berasal dari luar unit. Dua peringatan lunak baru di
-  `numeric_bounds` (jumlah nol ditolak di layanan). `approval_queues` dan `party_journal` tidak dijalankan (butuh MongoDB).
+* Ujinya gagal dulu: 36 uji butir tinjauan dan 4 uji "batal lawan setuju" merah di kode sebelumnya, hijau sesudahnya.
+* Uji backend terarah: 407 lulus di pohon akhir; bersama jalan di dua gabungan sebelumnya 861 uji berbeda, 0 gagal pada jalan
+  terakhirnya. Uji layar unit: 11 lulus.
+* Balapan di MongoDB asli, 0 rusak: koreksi lawan pindai, uang masuk, faktur, dan kirim (16 putaran + 6 ulang masing-masing),
+  lawan batal (43 putaran, harga dan jumlah, separuhnya sudah ber-uang muka).
+* Server dimatikan paksa di 145 titik tulis (naik, tukar, disiapkan, terkirim, langsung berlaku, batal barang): 0 rusak.
+* Penutup 19 pesanan (termasuk yang sebagian terkirim dan yang fakturnya terbit selagi menunggu): pendapatan terjurnal = nilai
+  bersih pesanan, piutang buku = sisa jadwal, dasar komisi sama kecuali aturan G5-A (nota debit tidak masuk; nota kredit utuh).
+* Penjaga: sama dengan cabang utama, `ref_unlink` berkurang satu, status di luar pintu 0. Tidak ada temuan baru.
 
 ## Dampak ke fitur lain
-* Layar koreksi dan layar ubah pesanan yang lama dihapus. Rute lama `/override` tetap ada dan mengikuti aturan yang sama:
-  perubahan bernilai kini menunggu persetujuan, dulu langsung berlaku.
-* Nota otomatis hanya dokumen selisih. Nilainya sudah ada di pesanan, jadi tidak menambah tagihan, bayaran, atau jurnal, dan
-  tidak ikut dijumlah di laporan laba dan analitik.
-* Uang muka yang sudah dibayar tetap tercatat. Bila nilai baru lebih kecil, kelebihannya tetap uang muka toko.
-* Tulisan status di dua layanan nota dan koreksi dipindah ke pintu status G2-B; garis dasarnya turun 49 → 40.
+* Rute lama `/override` dan `POST /amendments` tetap ada dan melewati pintu yang sama.
+* Nota otomatis hanya dokumen selisih: tidak menambah tagihan, bayaran, atau jurnal, dan tidak dijumlah di laporan laba.
+* Nota pada pesanan sebagian terkirim: bagian yang menunggu kiriman berikutnya tidak lagi dikurangkan dua kali di jadwal.
+* Uang masuk pada pesanan yang sedang dikerjakan orang menunggu sampai 8 detik, lalu meminta dicoba lagi.
+* Berkas bersama yang tersentuh: `uom_service`, `payment_plan_service`, `billing_schedule_service`, `backorder_service`,
+  `alokasi_pesanan`, `inventory_service`, `so_cancel*`, `so_close_remaining*`, `shipment_service`, `tax_invoice_service`,
+  `ar_*`, `credit_note_service`, `outbound_*`, `wms`, `niat`, `atomic_claim`, `saga_locks`, `nominal_registry`.
 
 ## Keputusan yang diambil
-* Pengaturan baru "Perubahan nilai pesanan wajib disetujui" (bawaan menyala, sesuai keputusan 6). Dimatikan = kembali ke batas
-  rupiah dan persen yang sudah ada.
-* Hanya harga atau diskon: cukup izin menyetujui harga. Harga bersama perubahan lain: pemutusnya butuh kedua izin.
-* Satu permintaan bernilai yang menunggu per pesanan. Pesanan dengan nota koreksi lama tidak bisa diubah nilainya di sini.
-* Ambil sendiri tidak punya pilihan "tetap dipegang", mengikuti aturan G1-D. Pelepas roll kota lain tinggal satu mesin
-  (`pesanan_ganti_kota`). Rute `/override-preview` tetap ada, tetapi layar memakai pratinjau permintaan.
-* Ganti warna dengan harga daftar yang sama membawa harga dan diskon baris lama, kecuali harga khusus.
-* Uji lama yang memeriksa stok, jadwal bayar, kredit, dan pajak memakai aturan "langsung berlaku" (`pembantu_ubah.py`), karena
-  keputusan 6 membuat perubahan bernilai menunggu. Yang diuji tidak dilonggarkan.
+* Pengaturan "Perubahan nilai pesanan wajib disetujui" (bawaan menyala, keputusan 6). Dimatikan = batas rupiah dan persen lama.
+* Cicilan manual **ditolak**, bukan disesuaikan sebanding: jumlah dan tanggalnya sudah disepakati toko, dan kode bayarnya bisa
+  sudah dikirim. Nota kredit sesudah terkirim tetap boleh dan mengurangi cicilan yang belum dibayar.
+* Harga saja di bawah batas jenjang kedua cukup izin menyetujui harga; sejak batas itu jenjangnya sama dengan ubah jumlah,
+  dihitung dari nilai mutlak. Harga bersama perubahan lain: pemutusnya butuh kedua izin.
+* Tahan mati memakai cara "urungkan lalu putuskan lagi" sebelum pesanannya tersimpan, karena keadaannya bisa berubah selama
+  terhenti; sesudah tersimpan hanya turunannya. Ganti Roll yang putus: roll semula dipegang lagi, orangnya mengulang.
+* Usulan lama yang mengubah jumlah pada pesanan bernota lama atau barangnya sudah disiapkan ditutup dengan alasan.
+* Uji lama disesuaikan hanya karena aturannya berubah: aturan "langsung berlaku" (`pembantu_ubah.py`), dan kunci yang ikut
+  dituakan di `test_LB4` (uang masuk kini memegang kunci pesanan).
 
 ## Belum
 * Faktur Pajak yang sudah dibuat tidak diganti otomatis; Finance hanya diberi tahu.
-* Uji hidup lama yang memakai `/override`: `test_f09_baris_dihapus` lulus. Enam berkas lain 7 lulus, 16 gagal (yang terbaca:
-  data demo tertahan kredit atau rekening belum dipilih), `test_g1_amendment_poc.py` berhenti di sebab yang sama, enam berkas
-  tidak berjalan. Semuanya mungkin masih mengharapkan aturan lama.
-* Merah dari cabang kerja, tidak diubah di sini: `backend/routers/documents.py:200` memakai nama yang tidak diimpor (riwayat
-  prospek, kunjungan, dan kiriman tidak bisa dibuka); delapan kunci `sales.special_order_lama_*` belum dihitung di `test_KFT1` (dua uji)
-  dan belum menyebut `bertanggal`; `uom_vocab` di `masukan16NovOD.test.js:66`.
+* Tutup sisa dan lepas sebagian roll belum bisa diteruskan sendiri bila mati di tengah (masih lewat Kunci Saga).
+* Batal item pesanan khusus: sisi pesanan penjualannya diteruskan sendiri; menandai item pesanan khususnya perlu menekan Batal
+  sekali lagi.
+* Uji hidup lama yang memakai `/override` belum disesuaikan (lihat laporan pertama).

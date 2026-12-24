@@ -674,9 +674,10 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
 
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll baru direservasi/roll lama dilepas;
     # dua "Ganti Roll" bersamaan pada baris yang sama tidak saling menimpa. Kunci dicabut finish_set.
-    from services import atomic_claim as _saga
+    from services import atomic_claim as _saga, so_override_service as _mesin
     await _saga.claim_terbaca("sales_orders", order, "so_line_reallocate",   # G1-D — hitungan dari isi lama ditolak
-                              precondition={"status": order["status"]}, actor=actor["name"])
+                              precondition={"status": order["status"]}, actor=actor["name"],
+                              niat={"pegang": await _mesin.pegangan(order_id, product_id)})   # G6-B — mati di tengah → dikembalikan
     # Urutan aman: reserve roll BARU dulu (atomik, rollback internal saat gagal),
     # baru lepas roll lama — gagal di tengah tidak meninggalkan baris tanpa reservasi.
     try:

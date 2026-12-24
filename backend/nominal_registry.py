@@ -351,7 +351,8 @@ KUNCI_DASBOR_PENJUALAN = frozenset({"nilai", "banding", "selisih", "pct", "porsi
 #: G6-B — permintaan perubahan pesanan: selisih, nota otomatis (namanya memuat "note", dikecualikan pola), sisa bayar.
 #: Harga lama → baru di `changes[]` berkunci `from`/`to` disamarkan `permintaan_perubahan_service._saring_harga`.
 KUNCI_PERUBAHAN_PESANAN = KUNCI_PENJUALAN | frozenset({"delta", "note_amount", "note_net", "note_ppn", "due_before",
-                                                       "due_after", "overpaid_after", "gross_amount", "net_amount"})
+                                                       "due_after", "overpaid_after", "gross_amount", "net_amount",
+                                                       "admin_approval_above", "require_note_above"})   # ambang rupiah
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
