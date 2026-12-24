@@ -526,8 +526,9 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
     from services.supplier_service import resolve_price
     from services.stock_analytics_service import product_sales_velocity
     from services.config_service import get_effective_settings
-    from datetime import datetime, timezone, timedelta
-    today = datetime.now(timezone.utc).date()
+    from datetime import timedelta
+    from services.book_date import hari_ini
+    today = hari_ini()
 
     # Fase 5 — ROP dinamis berbasis kecepatan jual (window & safety configurable).
     rcfg = ((await get_effective_settings(entity_id if entity_id and entity_id != "all" else None))

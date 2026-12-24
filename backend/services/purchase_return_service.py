@@ -17,6 +17,7 @@ from db import db
 from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, to_cents, from_cents
+from services.book_date import tanggal_buku
 from services.roll_service import rebuild_balance
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 from services import purchase_return_state as prs
@@ -535,7 +536,7 @@ async def _claim_window_check(ret: Dict[str, Any], sent_at: str) -> Dict[str, An
                                                                 "acquired_history": 1, "created_at": 1, "received_at": 1}).to_list(len(ids))
     assume = await rps.return_assumptions(ret.get("entity_id", ""))
     rows = await rps.supplier_deadlines(rolls, int(assume["supplier_window_days"]))
-    late = [rid for g in rows if g.get("deadline") and sent_at[:10] > g["deadline"][:10] for rid in g["roll_ids"]]
+    late = [rid for g in rows if g.get("deadline") and tanggal_buku(sent_at) > g["deadline"][:10] for rid in g["roll_ids"]]
     return {"sent_at": sent_at, "receivings": rows, "late_roll_ids": late,
             "within_window": (not late) if rows else None, "evaluated_on": "claim_sent_date"}
 

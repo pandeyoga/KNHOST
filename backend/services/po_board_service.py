@@ -42,10 +42,10 @@ POC `backend/test_core_po_board_poc.py`.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core_utils import now_iso, safe_doc, timeline_entry
+from services.book_date import tanggal_buku
 from db import db
 from services import line_scope
 from services.muat_data import per_kelompok
@@ -356,7 +356,7 @@ def build_row(po: Dict[str, Any], *, lines: Dict[str, Dict[str, Any]],
     stage_rows = stages_of(po, lines, stages, insp)
     facts = receipt_facts(po, tasks, rolls)
     eta = str(po.get("expected_delivery_date") or "")
-    late = bool(eta and eta[:10] < datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    late = bool(eta and eta[:10] < tanggal_buku()
                 and str(po.get("status") or "") not in CLOSED_PO_STATUSES)
     return {
         "po_id": po.get("id", ""),

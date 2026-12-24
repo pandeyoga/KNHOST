@@ -11,11 +11,12 @@ semua deretan etalase berurutan dalam satu jawaban. "Terlaris" memakai definisi 
 dan pengganti retur). Setiap baris membawa HARGA YANG BERLAKU (`harga`, urutan yang sama dengan pesanan: khusus → pelanggan →
 PT → umum) dan warnanya; `price` = harga jual PT itu, sama dengan katalog.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 from services import definisi_penjualan as penjualan
+from services.book_date import awal_hari, hari_ini
 
 HIGHLIGHT_KEYS = {"best_sellers": "pos.best_sellers.enabled", "reorder": "pos.reorder.enabled", "fbt": "pos.fbt.enabled",
                   "featured": "pos.featured.enabled", "recommendation": "pos.recommendation.enabled"}
@@ -32,7 +33,7 @@ async def highlights_config(entity_id: str) -> Dict[str, Any]:
 def _saring_hidup(scope_ids: List[str], window_days: int = 0, customer_id: str = "") -> Dict[str, Any]:
     q: Dict[str, Any] = {"entity_id": {"$in": list(scope_ids)}}  # GN-10 — scope wajib, tanpa fallback global
     if window_days and window_days > 0:
-        q["created_at"] = {"$gte": (datetime.now(timezone.utc) - timedelta(days=int(window_days))).isoformat()}
+        q["created_at"] = {"$gte": awal_hari(hari_ini() - timedelta(days=int(window_days)))}
     if customer_id:
         q["customer_id"] = customer_id
     return penjualan.saring_pesanan(q)

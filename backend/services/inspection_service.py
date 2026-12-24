@@ -37,6 +37,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
+from services.book_date import tanggal_buku
 from db import db
 from services import pintu_status
 from services import line_scope
@@ -1945,7 +1946,7 @@ async def _form_header(doc: Dict[str, Any], roll: Dict[str, Any]) -> Dict[str, A
             "article": prod.get("name"), "sku": prod.get("sku"), "roll_no": roll.get("roll_no"),
             "color_internal": prod.get("color_name") or prod.get("color"),
             "color_supplier": prod.get("supplier_color") or roll.get("supplier_color"),
-            "inspected_date": now_iso()[:10], "source_kind": doc.get("kind"), "source_ref": doc.get("ref_doc_number")}
+            "inspected_date": tanggal_buku(), "source_kind": doc.get("kind"), "source_ref": doc.get("ref_doc_number")}
 
 
 def hold_waiting_query() -> Dict[str, Any]:
