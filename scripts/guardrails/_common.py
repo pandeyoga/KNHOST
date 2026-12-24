@@ -12,6 +12,7 @@ Diadaptasi dari metodologi 'Guardrail v2' proyek Rahaza Travel
 `require_permission` / `require_role` / `current_user` / `entity_ctx` /
 `assert_entity_access` + registry `entity_scope.SCOPED_COLLECTIONS`.
 """
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -247,3 +248,11 @@ def strip_comments_and_strings(src: str) -> str:
     return "".join(out)
 
 
+_PINTU_STATUS = re.compile(r"\bpintu_status\.(ambil|tulis_banyak|tulis)\((\s*)[\"'](\w+)[\"'],(\s*)")
+_SETARA = {"ambil": "find_one_and_update", "tulis": "update_one", "tulis_banyak": "update_many"}
+
+
+def buka_pintu_status(sumber: str) -> str:
+    """G2-B — tulisan lewat `services/pintu_status.py` dibaca sebagai tulisan `db.<koleksi>` biasa, supaya penjaga lain (CAS,
+    satu pintu alokasi) tetap menilainya. Nomor baris tidak berubah."""
+    return _PINTU_STATUS.sub(lambda m: f"db.{m.group(3)}.{_SETARA[m.group(1)]}({m.group(2)}{m.group(4)}", sumber)

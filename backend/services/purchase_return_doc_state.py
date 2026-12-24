@@ -19,10 +19,9 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, Optional, Union
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 from core_utils import now_iso
-from db import db
+from services import pintu_status
 from services import status_history as sh
 
 TRANSITIONS: Dict[str, Dict[str, tuple]] = {
@@ -54,11 +53,11 @@ async def transition(return_id: str, action: str, to: str, *, actor_name: str,
     if to not in spec["to"]:
         raise ValueError(f"Transisi retur beli tidak terdaftar: {action} → {to}")
     froms = list(spec["from"]) if frm is None else ([frm] if isinstance(frm, str) else list(frm))
-    return await db.purchase_returns.find_one_and_update(
-        {"id": return_id, "status": {"$in": froms}, **(extra_filter or {})},
+    return await pintu_status.ambil(
+        "purchase_returns", {"id": return_id, "status": {"$in": froms}, **(extra_filter or {})},
         {"$set": {**(set_fields or {}), "status": to, "updated_at": now_iso()},
          "$push": {"status_history": history_entry(to, actor_name, note, action)}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        aktor=actor_name, catatan=note, dari=frm if isinstance(frm, str) else None)
 
 
 def conflict() -> HTTPException:

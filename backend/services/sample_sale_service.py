@@ -18,6 +18,7 @@ import logging
 
 from core_utils import new_id, now_iso, rupiah, safe_doc
 from db import db
+from services import pintu_status
 from services import atomic_claim as _saga
 from services.roll_service import insert_child_roll, rebuild_balance
 
@@ -511,8 +512,8 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
                   "items.$.cut_roll_no": roll.get("roll_no"), "items.$.child_roll_id": child["id"], "items.$.child_roll_no": child.get("roll_no"),
                   "items.$.cut_by": actor.get("name", ""), "items.$.cut_at": now,
                   "items.$.off_suggestion_reason": reason if off_suggestion else "", "updated_at": now}})
-    updated = await db.wms_tasks.find_one_and_update(
-        {"id": task_id},
+    updated = await pintu_status.ambil(
+        "wms_tasks", {"id": task_id},
         {**_saga.finish_set({"status": "packing", "picked_qty": take, "quantity": take, "roll_id": child["id"],
                              "allocation_id": alloc["id"], "warehouse_id": roll["warehouse_id"], "lot": roll.get("lot") or "",
                              "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"), "child_roll_no": child.get("roll_no"),
@@ -520,7 +521,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
                              "cut_by": actor.get("name", ""), "cut_at": now, "updated_at": now}),
          "$push": {"scan_log": {"id": new_id("scan"), "scan_type": "cut", "actual_qty": take, "epc": (payload.get("epc") or "").strip(),
                                 "roll_id": roll["id"], "roll_no": roll.get("roll_no"), "actor": actor.get("name", ""), "timestamp": now}}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        aktor=actor, catatan="Sample dipotong")
     from services.fulfillment_status import recompute_so_status
     await recompute_so_status(order["id"])
     return {"task": safe_doc(updated), "cut": {

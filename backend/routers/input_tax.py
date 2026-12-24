@@ -7,9 +7,9 @@ Lifecycle: recorded → cancelled.
 """
 from typing import Any, Dict, List, Union
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
+from services import pintu_status
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, rupiah
 from pagination import is_paged, paged_with_counts
@@ -199,12 +199,12 @@ async def cancel_input_tax(fpm_id: str, payload: InputTaxInvoiceCancel, request:
     selesai = _saga.finish_set({"status": "cancelled", "cancel_reason": payload.reason.strip(),
                                 "cancelled_by": actor["name"], "cancelled_at": now_iso(), "updated_at": now_iso()})
     selesai["$unset"].update({"active_key": "", "nsfp_key": ""})   # PK-40 — NSFP & tagihan bebas dipakai lagi
-    updated = await db.tax_invoices_in.find_one_and_update(
-        {"id": fpm_id},
+    updated = await pintu_status.ambil(
+        "tax_invoices_in", {"id": fpm_id},
         {**selesai,
          "$push": {"timeline": timeline_entry("cancelled", "Faktur Masukan dibatalkan",
                                               actor["name"], payload.reason.strip())}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        projection={"_id": 0})
     await audit(actor["name"], "input_tax_cancelled", "input_tax", fpm_id,
                 {"number": d.get("number"), "reason": payload.reason})
     return _hydrate(safe_doc(updated))
