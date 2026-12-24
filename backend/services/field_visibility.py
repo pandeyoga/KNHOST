@@ -232,7 +232,8 @@ def _versi_warna(rows: List[Any], pasti: bool = False) -> List[Any]:
     """Versi warna per pemasok tetap bisa dibedakan: nomor urut di warnanya, dari yang tercatat lebih dulu, sehingga sama di
     daftar warna, rincian satu warna, dan master barang. `pasti` = daftarnya sudah dikenal dari nama isiannya."""
     asal = {"supplier_id", "supplier_name", "sample_id", "sample_number"}
-    if not all(isinstance(r, dict) and (pasti or ("supplier_color_name" in r and asal & r.keys())) for r in rows):
+    # Satu baris yang dikenali sudah cukup: baris data lama yang isiannya kurang tidak membuka seluruh daftar.
+    if not all(isinstance(r, dict) for r in rows) or not (pasti or any("supplier_color_name" in r and asal & r.keys() for r in rows)):
         return rows
     out, ke = list(rows), {}
     for i in sorted(range(len(rows)), key=lambda i: (str(rows[i].get("at") or ""), str(rows[i].get("sample_number") or ""))):

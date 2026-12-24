@@ -392,7 +392,7 @@ async def list_supplier_variants() -> List[Dict[str, Any]]:
         for v in c.get("supplier_variants") or []:
             smp = smps.get(v.get("sample_id"), {})
             sku = (smp.get("decision") or {}).get("product_sku", "")
-            out.append({**v, "color_id": c["id"], "color_code": c.get("code", ""), "color_name": c.get("name", ""),
+            out.append({"supplier_color_name": "", **v, "color_id": c["id"], "color_code": c.get("code", ""), "color_name": c.get("name", ""),
                         "hex": c.get("hex", ""), "family": c.get("family", ""), "color_status": c.get("status", ""),
                         "sample_status": smp.get("status", ""),
                         "products": [{"id": p["id"], "sku": p["sku"], "name": p["name"], "lifecycle": p["lifecycle"]} for p in prods if sku and p["sku"] == sku],
