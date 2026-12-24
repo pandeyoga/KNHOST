@@ -1205,13 +1205,13 @@ E("qc.grade_from_points", group="kualitas", section="inspeksi", type="bool", def
 # G3-C — dari HP, petugas bisa mengambil sendiri SPK yang belum ditugaskan. Bawaan mati = cara lama (Manajer menugaskan).
 E("qc.petugas_ambil_sendiri", group="kualitas", section="inspeksi", type="bool", default=False,
   scopes=("global", "entity"),
-  label="Petugas boleh mengambil sendiri SPK yang belum ditugaskan",
+  label="Petugas boleh mengambil SPK sendiri",
   help="Mati (bawaan): Manajer memilih petugasnya dulu. Hidup: petugas QC dan MD Quality bisa menekan Ambil di SPK yang "
        "belum punya petugas, dan SPK itu tercatat atas namanya.",
   impact="Bila hidup, barang datang dan retur bisa langsung diperiksa tanpa menunggu penugasan. Manajer tetap bisa "
          "mengganti petugasnya.",
   example="Hidup → petugas membuka SPK yang belum ditugaskan, menekan Ambil, lalu langsung memeriksa",
-  consumers=("services/inspection_service.py:ambil_sendiri",), risk="low")
+  consumers=("services/inspection_service.py:ambil_sendiri",), permission=("settings", "manage"), bertanggal=False, risk="low")
 
 E("qc.color_mismatch_action", group="kualitas", section="tidak-sesuai", type="enum", default="tahan",
   scopes=("global", "entity"),

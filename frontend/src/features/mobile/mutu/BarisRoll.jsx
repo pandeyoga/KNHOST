@@ -24,12 +24,12 @@ export default function BarisRoll({ doc, line, bagian, antrean = [], onBuka }) {
     <>
       <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{line.roll_no || line.article || "Barang tanpa nomor roll"}</span>
         <span className="block kn-hp-support">{[`${formatQty(line.quantity)} ${line.unit || ""}`.trim(), line.roll_no && line.article].filter(Boolean).join(" · ")}</span>
-        {hasilRoll(line) && <span className="block kn-hp-support" data-testid={`hp-roll-hasil-${line.roll_no || line.id}`}>{hasilRoll(line)}</span>}</span>
+        {hasilRoll(line) && <span className="block kn-hp-support" data-testid={`hp-roll-hasil-${line.roll_no || "barang"}`}>{hasilRoll(line)}</span>}</span>
       <Tanda doc={doc} line={line} bagian={bagian} antrean={antrean} />
       {onBuka && <ChevronRight size={18} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
     </>
   );
-  const testId = `hp-roll-${line.roll_no || line.id}`;
+  const testId = `hp-roll-${line.roll_no || "barang"}`;
   return onBuka ? <button type="button" className="m-list-row m-press min-h-touch w-full text-left" onClick={onBuka} data-testid={testId}>{isi}</button>
     : <div className="m-list-row min-h-touch" data-testid={testId}>{isi}</div>;
 }

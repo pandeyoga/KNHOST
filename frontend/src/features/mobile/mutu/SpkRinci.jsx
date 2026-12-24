@@ -25,7 +25,7 @@ import PeriksaRoll from "./PeriksaRoll";
 import { jenisSpk, pihakSpk, useMeta } from "./bagianMutu";
 import { adaAntreanSpk, antreanRoll, sudahDiperiksa } from "./isiRoll";
 
-const BAGIAN = { qc: "Cacat 4 poin", md_quality: "Warna dan handfeel" };
+const namaBagian = (b) => (b === "qc" ? "Cacat 4 poin" : "Warna dan handfeel");
 
 /** Bagian pemeriksaan yang boleh diisi akun ini di SPK ini, urut pengerjaannya. */
 export const bagianBoleh = (a) => [!a.mdOnly && a.canQc && "qc", a.canMdq && "md_quality"].filter(Boolean);
@@ -101,7 +101,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
     };
     return <Layar key={`${kini.id}:${bagian}`} user={user} doc={doc} line={kini} meta={meta} aturan={aturan} urut={`Roll ${lines.indexOf(kini) + 1} dari ${lines.length}`}
       tombol={berikut ? "Simpan, lanjut roll berikutnya" : "Simpan hasil"} antre={antreanRoll(antrean, id, kini.id, bagian)} onTersimpan={tersimpan} onTutup={() => setLayar(null)}
-      pemilih={boleh.length > 1 ? <ChipSaring label="Bagian yang diisi" testId="hp-periksa-bagian" nilai={bagian} onPilih={(b) => buka(kini, b)} pilihan={boleh.map((b) => ({ key: b, label: BAGIAN[b] }))} /> : null} />;
+      pemilih={boleh.length > 1 ? <ChipSaring label="Bagian yang diisi" testId="hp-periksa-bagian" nilai={bagian} onPilih={(b) => buka(kini, b)} pilihan={boleh.map((b) => ({ key: b, label: namaBagian(b) }))} /> : null} />;
   }
   if (layar?.putus) return <Keputusan doc={doc} meta={meta} aturan={aturan} bagian={bagianUtama} antrean={antrean} onTutup={() => setLayar(null)} onSelesai={onSelesai} />;
 
