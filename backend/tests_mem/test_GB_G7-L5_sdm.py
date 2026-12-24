@@ -49,6 +49,14 @@ async def test_karyawan_berhalaman_dan_data_pribadi_tersembunyi(klien, db, kepal
     assert r["items"][0]["base_salary"] is None and r["items"][0]["bank_acc_no"] is None
     r = (await klien.get("/api/hr/employees", headers=lihat, params={"page": 1, "q": _orang(2, "")["bank_acc_no"]})).json()
     assert r["total"] == 0
+    # NIK ikut disembunyikan server (layar sejak dulu menulis "•••"), di daftar, rincian, dan kedua kotak cari
+    r = (await klien.get("/api/hr/employees", headers=lihat, params={"page": 1, "q": nik})).json()
+    assert r["total"] == 0
+    assert (await klien.get("/api/hr/employees", headers=lihat, params={"search": nik})).json() == []
+    assert [e["name"] for e in (await klien.get("/api/hr/employees", headers=lihat, params={"search": "andi"})).json()] == ["Andi Wijaya"]
+    assert len((await klien.get("/api/hr/employees", headers=kepala, params={"search": nik})).json()) == 1
+    rinci = (await klien.get(f"/api/hr/employees/emp_gl5_{KSC}_2", headers=lihat)).json()
+    assert rinci["nik"] is None and rinci["phone"] == "08120002"
 
 
 async def test_kehadiran_belum_absen(klien, db, kepala_admin, siap):
@@ -111,3 +119,21 @@ async def test_proses_gaji_dan_slip_berhalaman(klien, db, kepala_admin, siap):
     r = (await klien.get("/api/hr/payslips", headers=kepala, params={"page": 1, "q": "andi", "period": "2026-01"})).json()
     assert [x["id"] for x in r["items"]] == ["slip_gl5_1"]
     assert len((await klien.get("/api/hr/payslips", headers=kepala)).json()) == 2
+
+
+async def test_simpan_tanpa_izin_data_pribadi_tidak_mengosongkan_yang_tersembunyi(klien, db, siap, akun, sesi, peran_tanpa_acuan):
+    """Formulir mengirim balik isian yang disembunyikan sebagai kosong; nilai yang tersimpan harus tetap utuh."""
+    eid = f"emp_gl5_{KSC}_4"
+    await db.hr_employees.update_one({"id": eid}, {"$set": {"npwp": "123", "bank_name": "Bank Uji"}})
+    ubah = await sesi(await akun(await peran_tanpa_acuan({"hr": ["view", "update"]}, label="SDM ubah G7L5")))
+    sebelum = await db.hr_employees.find_one({"id": eid}, {"_id": 0})
+    lihat = (await klien.get(f"/api/hr/employees/{eid}", headers=ubah)).json()
+    r = await klien.patch(f"/api/hr/employees/{eid}", headers=ubah, json={"data": {
+        **{k: lihat.get(k) for k in ("nik", "npwp", "bank_name", "bank_acc_no")}, "phone": "0899"}})
+    assert r.status_code == 200, r.text
+    sesudah = await db.hr_employees.find_one({"id": eid}, {"_id": 0})
+    assert sesudah["phone"] == "0899"
+    assert all(sesudah[k] == sebelum[k] for k in ("nik", "npwp", "bank_name", "bank_acc_no"))
+    # nilai baru yang memang diketik tetap tersimpan
+    await klien.patch(f"/api/hr/employees/{eid}", headers=ubah, json={"data": {"bank_name": "Bank Baru"}})
+    assert (await db.hr_employees.find_one({"id": eid}))["bank_name"] == "Bank Baru"

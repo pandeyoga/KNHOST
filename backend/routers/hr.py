@@ -194,11 +194,6 @@ async def list_employees(request: Request, entity_id: str = None, department_id:
         query["status"] = status
     query = resolve_list_scope("hr_employees", query, ctx, entity_id)
     rows = await db.hr_employees.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
-    if search:
-        q = search.lower()
-        rows = [r for r in rows if any(
-            (str(r.get(k, "")) or "").lower().find(q) >= 0
-            for k in ("name", "code", "nik", "phone", "email"))]
     omap = await hr_service.org_unit_map(ctx.allowed_entity_ids)
     umap = await hr_service.user_map([r.get("user_id") for r in rows])
     can_pii = await _can_view_pii(request)
@@ -208,13 +203,16 @@ async def list_employees(request: Request, entity_id: str = None, department_id:
         if not can_pii:
             e = hr_service.redact_employee_pii(e)
         out.append(e)
+    kolom_cari = ("name", "code", "nik", "phone", "email")   # dicari sesudah penyembunyian menurut izin
+    if search:
+        out = [e for e in out if any(search.lower() in str(e.get(k) or "").lower() for k in kolom_cari)]
     if not halaman:
         return out
     page, page_size, q, _ = get_page_params(request)
     if q:
         kata = q.lower()
         out = [e for e in out if any(kata in str(e.get(k) or "").lower()
-                                     for k in ("name", "code", "nik", "phone", "email", "position_name", "department_name"))]
+                                     for k in (*kolom_cari, "position_name", "department_name"))]
     counts: Dict[str, int] = {}
     for e in out:
         counts[e.get("status") or "active"] = counts.get(e.get("status") or "active", 0) + 1
@@ -450,6 +448,8 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
     if any(k in (payload.data or {}) for k in EMP_HISTORY_FIELDS):
         raise HTTPException(status_code=400, detail=EMP_HISTORY_MSG)
     updates = {k: v for k, v in (payload.data or {}).items() if k in EMP_UPDATE_FIELDS}
+    if not await _can_view_pii(request):
+        updates = hr_service.tanpa_isian_tersembunyi(updates)
     if any(k in updates for k in LOCATION_KEYS):
         updates.update(normalize_location({**{k: emp.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
     if not updates:

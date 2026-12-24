@@ -72,13 +72,16 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const [saving, setSaving] = useState(false);
   const editId = editEmployee?.id || null;
   const toggles = settings?.feature_toggles || {};
+  // Tanpa izin melihat data pribadi, isian ini kosong di layar tetapi nilainya tetap tersimpan (server mengabaikan isian kosong).
+  const tersembunyi = !!(editId && editEmployee?.pii_redacted);
+  const petunjuk = (teks) => (tersembunyi ? "Tersembunyi. Isi hanya untuk mengganti" : teks);
   const empTypes = settings?.employment_types || ["tetap", "kontrak", "harian", "borongan"];
 
   useEffect(() => {
     if (!open) return;
     if (editEmployee) {
       setForm({
-        ...EMPTY, ...editEmployee,
+        ...EMPTY, ...Object.fromEntries(Object.entries(editEmployee).filter(([, v]) => v !== null)),
         base_salary: editEmployee.base_salary != null ? String(editEmployee.base_salary) : "",
         allowances: Array.isArray(editEmployee.allowances) ? editEmployee.allowances : [],
       });
@@ -101,7 +104,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
 
   async function submit() {
     if (!form.name.trim()) { setError("Nama karyawan wajib diisi."); return; }
-    if (toggles.npwp_required && !String(form.npwp || "").trim()) { setError("NPWP wajib diisi (sesuai pengaturan HR)."); return; }
+    if (toggles.npwp_required && !tersembunyi && !String(form.npwp || "").trim()) { setError("NPWP wajib diisi (sesuai pengaturan HR)."); return; }
     const payload = badanKaryawan(form, !!editId);
     setSaving(true);
     try {
@@ -141,7 +144,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
                 <input data-testid="employee-name-input" value={form.name} onChange={(e) => set("name", e.target.value)} className="field" placeholder="mis. Siti Rahmawati" />
               </Field>
               <Field label="NIK / No. Identitas">
-                <input data-testid="employee-nik-input" value={form.nik} onChange={(e) => set("nik", e.target.value)} className="field" placeholder="16 digit NIK KTP" />
+                <input data-testid="employee-nik-input" value={form.nik} onChange={(e) => set("nik", e.target.value)} className="field" placeholder={petunjuk("16 digit NIK KTP")} />
               </Field>
               <Field label="Jenis Kelamin">
                 <KNSelect data-testid="employee-gender-select" value={form.gender} onValueChange={(v) => set("gender", v)} className="field" placeholder="Pilih" options={GENDER_OPTIONS} />
@@ -213,7 +216,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
           <Section number={3} title="Pajak & Statutory">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="NPWP" req={!!toggles.npwp_required}>
-                <input data-testid="employee-npwp-input" value={form.npwp} onChange={(e) => set("npwp", e.target.value)} className="field" placeholder="00.000.000.0-000.000" />
+                <input data-testid="employee-npwp-input" value={form.npwp} onChange={(e) => set("npwp", e.target.value)} className="field" placeholder={petunjuk("00.000.000.0-000.000")} />
               </Field>
               <Field label="Status PTKP">
                 <KNSelect data-testid="employee-ptkp-select" value={form.ptkp_status} onValueChange={(v) => set("ptkp_status", v)} className="field" placeholder="PTKP" options={PTKP_OPTIONS} />
@@ -227,7 +230,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
                 </label>
                 {form.bpjs_kes_enabled && (
                   <Field label="No. BPJS Kesehatan">
-                    <input data-testid="employee-bpjs-kes-input" value={form.bpjs_kes_no} onChange={(e) => set("bpjs_kes_no", e.target.value)} className="field" placeholder="13 digit nomor kartu" />
+                    <input data-testid="employee-bpjs-kes-input" value={form.bpjs_kes_no} onChange={(e) => set("bpjs_kes_no", e.target.value)} className="field" placeholder={petunjuk("13 digit nomor kartu")} />
                   </Field>
                 )}
               </div>
@@ -241,7 +244,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
                 {form.bpjs_tk_enabled && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field label="No. BPJS Ketenagakerjaan">
-                      <input data-testid="employee-bpjs-tk-input" value={form.bpjs_tk_no} onChange={(e) => set("bpjs_tk_no", e.target.value)} className="field" placeholder="11 digit nomor KPJ" />
+                      <input data-testid="employee-bpjs-tk-input" value={form.bpjs_tk_no} onChange={(e) => set("bpjs_tk_no", e.target.value)} className="field" placeholder={petunjuk("11 digit nomor KPJ")} />
                     </Field>
                     <Field label="Kelas Risiko JKK">
                       <KNSelect data-testid="employee-jkk-select" value={form.jkk_risk_class} onValueChange={(v) => set("jkk_risk_class", v)} className="field" placeholder="Kelas" options={JKK_OPTIONS} />
@@ -255,13 +258,13 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
           <Section number={4} title="Bank & Komponen Gaji">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Nama Bank">
-                <input data-testid="employee-bank-name-input" value={form.bank_name} onChange={(e) => set("bank_name", e.target.value)} className="field" placeholder="mis. BCA" />
+                <input data-testid="employee-bank-name-input" value={form.bank_name} onChange={(e) => set("bank_name", e.target.value)} className="field" placeholder={petunjuk("mis. BCA")} />
               </Field>
               <Field label="No. Rekening">
-                <input data-testid="employee-bank-acc-input" value={form.bank_acc_no} onChange={(e) => set("bank_acc_no", e.target.value)} className="field" placeholder="nomor rekening tanpa spasi" />
+                <input data-testid="employee-bank-acc-input" value={form.bank_acc_no} onChange={(e) => set("bank_acc_no", e.target.value)} className="field" placeholder={petunjuk("nomor rekening tanpa spasi")} />
               </Field>
               <Field label="Atas Nama">
-                <input data-testid="employee-bank-name-acc-input" value={form.bank_acc_name} onChange={(e) => set("bank_acc_name", e.target.value)} className="field" placeholder="Nama pemilik rekening" />
+                <input data-testid="employee-bank-name-acc-input" value={form.bank_acc_name} onChange={(e) => set("bank_acc_name", e.target.value)} className="field" placeholder={petunjuk("Nama pemilik rekening")} />
               </Field>
               <Field label="Gaji Pokok (Rp)">
                 <MoneyInput testId="employee-salary-input" value={form.base_salary} onChange={(v) => set("base_salary", v)} className="field tabular-nums" placeholder="mis. 5.000.000" disabled={!!editId} />
