@@ -88,6 +88,7 @@ async def catalogue_templates(request: Request, entity_id: str = None) -> List[D
 async def catalogue_soft(order_id: str, payload: SoftIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "sample_order", "create")
     order = await _load(order_id, request)
+    sales_ownership.assert_may_open(order, actor)     # pagar pemilik yang sama dengan rincian & batal
     from services.cutting_service import change_catalogue_soft
     out = await change_catalogue_soft(order, payload.product_id, actor)
     await audit(actor["name"], "catalogue_soft_changed", "sales_order", order_id, {"soft": payload.product_id})
@@ -157,7 +158,8 @@ def _rows(docs: List[Dict[str, Any]], action: str, kind: str) -> List[Dict[str, 
 async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]:
     """Meja Admin Sample — antrean per tahap, satu tindakan per baris."""
     actor = await require_permission(request, "sample_order", "view")
-    q = _base_q(await entity_ctx(request), entity_id)
+    # G1-E (E8.10) — peran bercakupan terbatas melihat sample miliknya, sama dengan daftar & ringkasannya.
+    q = sales_ownership.apply_scope(_base_q(await entity_ctx(request), entity_id), actor)
 
     async def find(extra: Dict[str, Any]):
         return await db.sales_orders.find({**q, **extra}, {"_id": 0}).sort("created_at", 1).to_list(200)

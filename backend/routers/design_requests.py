@@ -399,7 +399,7 @@ async def requests_for_so(so_id: str, request: Request) -> List[Dict[str, Any]]:
     """Panel “permintaan desain untuk pesanan ini” di layar Pesanan."""
     actor = await require_permission(request, "design_request", "view")
     ctx = await entity_ctx(request)
-    q = resolve_list_scope(svc.COLL, {"so_id": so_id}, ctx, None)
+    q = resolve_list_scope(svc.COLL, {"so_id": so_id}, ctx, "all")   # pesanannya diketahui: PT penugasan
     if _own_only(actor):
         from services.data_scope import in_clause
         q["assigned_to"] = in_clause(_assignees(actor))

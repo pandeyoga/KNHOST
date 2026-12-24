@@ -13,8 +13,9 @@ daftar nama peran (`02_STANDAR.md` §3.1 Z5).
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional
 
 from fastapi import HTTPException
 
@@ -81,6 +82,36 @@ async def prime(actor: Optional[Dict[str, Any]]) -> None:
     _TIM.set({})
     if scope_of(actor) == "tim":
         await owner_ids(actor)
+
+
+#: Hasil hitungan cakupan selama blok `sekali_hitung()`; `None` = di luar blok (selalu dibaca segar).
+_HITUNGAN: ContextVar[Optional[Dict[Any, Any]]] = ContextVar("g1e_hitungan", default=None)
+
+
+@contextmanager
+def sekali_hitung() -> Iterator[None]:
+    """G1-E — bacaan yang menyaring BANYAK koleksi sekaligus (cari jejak ±20 jenis dokumen, antrean persetujuan) memakai
+    id pesanan & toko milik pelaku yang sama berulang-ulang. Di dalam blok ini id itu dibaca sekali. Umurnya hanya
+    selama blok (bukan selama proses), jadi tidak pernah basi antar-permintaan dan tidak dipakai jalur tulis."""
+    if _HITUNGAN.get() is not None:   # sudah di dalam blok lain
+        yield
+        return
+    tanda = _HITUNGAN.set({})
+    try:
+        yield
+    finally:
+        _HITUNGAN.reset(tanda)
+
+
+async def hitung(apa: str, actor: Optional[Dict[str, Any]], baca: Callable[[], Awaitable[List[str]]]) -> List[str]:
+    """`await baca()`, disimpan per (hal, pemilik) selama blok `sekali_hitung()`. Hasilnya jangan diubah di tempat."""
+    simpan = _HITUNGAN.get()
+    if simpan is None:
+        return await baca()
+    kunci = (apa, tuple(await owner_ids(actor) or ()))
+    if kunci not in simpan:
+        simpan[kunci] = await baca()
+    return simpan[kunci]
 
 
 async def owns(actor: Optional[Dict[str, Any]], owner_id: Optional[str]) -> bool:

@@ -12,7 +12,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx, guard_doc, resolve_requested_entity, scope_value
+from entity_scope import assert_entity_access, entity_ctx, guard_doc, pt_dokumen, resolve_requested_entity, scope_value
+from services.owner_scope import klausa_pemilik   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 
 _SOURCE_COLL = {"sales_order": "sales_orders"}
 
@@ -162,8 +163,8 @@ async def list_plans(request: Request, entity_id: str = Query(""), status: str =
     rencana pembayaran milik PT Kain Suka Cita."""
     await require_permission(request, "payment_plan", "view")
     ctx = await entity_ctx(request)
-    rows = await plans.list_plans(entity_id=scope_value(ctx, entity_id or None),
-                                  status=status, q=q, limit=limit)
+    rows = await plans.list_plans(entity_id=scope_value(ctx, entity_id or None), status=status, q=q, limit=limit,
+                                  pemilik=await klausa_pemilik(ctx.user, "payment_plans"))
     return {"count": len(rows), "items": rows, "entity_id": ctx.active_entity_id}
 
 
@@ -248,8 +249,10 @@ async def customer_penalty_policy(customer_id: str, request: Request,
     actor = await require_permission(request, "penalty", "view")
     from db import db as _db
     from services.customer_service import can_view_credit
-    customer = await _db.customers.find_one({"id": customer_id}, {"_id": 0, "id": 1, "name": 1, "entity_id": 1})
-    if not customer or not can_view_credit(actor, customer):
+    customer = await _db.customers.find_one({"id": customer_id}, {"_id": 0, "id": 1, "name": 1, "entity_id": 1,
+                                                                 "assigned_sales_id": 1, "sales_team": 1,
+                                                                 "shared_walk_in": 1})
+    if not customer or not await can_view_credit(actor, customer):
         raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
     eid = resolve_requested_entity(await entity_ctx(request), entity_id)
     pol = await penalties.penalty_policy(eid, customer_id)
@@ -273,20 +276,19 @@ async def list_penalties(request: Request, entity_id: str = Query(""), status: s
     await require_permission(request, "penalty", "view")
     ctx = await entity_ctx(request)
     scope = scope_value(ctx, entity_id or None)
-    rows = await penalties.list_penalties(entity_id=scope, status=status,
-                                          doc_id=doc_id, q=q, limit=limit, customer_id=customer_id)
+    pemilik = await klausa_pemilik(ctx.user, "penalties")
+    pt_baris = scope_value(ctx, pt_dokumen(entity_id, doc_id))   # nota satu dokumen: PT-nya ikut dokumen
+    rows = await penalties.list_penalties(entity_id=pt_baris, status=status, doc_id=doc_id, q=q, limit=limit,
+                                          customer_id=customer_id, pemilik=pemilik)
     return {"count": len(rows), "items": rows, "entity_id": ctx.active_entity_id,
-            "stats": await penalties.stats(scope)}
+            "stats": await penalties.stats(scope, pemilik)}
 
 
 @router.get("/penalties/{penalty_id}")
 async def get_penalty(penalty_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "penalty", "view")
-    ctx = await entity_ctx(request)
     row = await penalties.get(penalty_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Nota denda tidak ditemukan")
-    assert_entity_access(row, "penalties", ctx)   # FASE E-0 (L4)
+    await guard_doc(request, "penalties", row, strict=False, not_found="Nota denda tidak ditemukan")   # FASE E-0 (L4)
     return row
 
 

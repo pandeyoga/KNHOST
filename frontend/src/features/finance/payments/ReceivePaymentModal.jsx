@@ -166,6 +166,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const hintAmount = amountHint ?? preset?.amount;
   const lineAmount = fromLine ? Math.round((Number(hintAmount) || 0) * 100) / 100 : 0;
   const [openOrders, setOpenOrders] = useState([]);
+  const [dipegangLain, setDipegangLain] = useState(0);   // tagihan toko ini yang masih dipegang sales sebelumnya (jumlah saja)
   const [loading, setLoading] = useState(Boolean(customerId));
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -223,6 +224,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
           .catch(() => ({ data: {} })),
       ]);
       const list = Array.isArray(ro.data) ? ro.data : [];
+      setDipegangLain(Number(ro.headers?.["x-held-by-others"]) || 0);
       const pre = preselectOrderId && list.find((o) => o.order_id === preselectOrderId);
       setOpenOrders(pre ? [pre, ...list.filter((o) => o !== pre)] : list);
       const tt = titipanSiap(rd.data);
@@ -586,6 +588,12 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                   options={ALOKASI} chipTestId={(k) => `ar-receipt-mode-${k}`} />
                 {mode === "auto" && <p className="mt-1 text-fs-12 text-kn-text-2">Dialokasikan ke tagihan terbuka tertua lebih dulu.</p>}
               </div>
+              {dipegangLain > 0 && (
+                <p className="notice-bar info text-fs-12" data-testid="ar-receipt-held-by-others">
+                  Toko ini punya {dipegangLain} tagihan yang masih dipegang sales sebelumnya, jadi tidak ada di daftar ini.
+                  Dengan “Tertua dulu”, uang yang dicatat melunasi tagihan paling lama lebih dulu, termasuk tagihan itu.
+                </p>
+              )}
               <div className="overflow-hidden rounded-md border border-kn-divider">
                 <div className="flex justify-between border-b border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-semibold text-kn-text-2">
                   <span>Tagihan terbuka</span><span>{openOrders.length} pesanan</span>
@@ -593,7 +601,9 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                 {loading ? (
                   <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="ar-receipt-loading">Memuat…</div>
                 ) : openOrders.length === 0 ? (
-                  <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="ar-receipt-no-orders">Belum ada tagihan terbuka.</div>
+                  <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="ar-receipt-no-orders">
+                    {dipegangLain > 0 ? "Tidak ada tagihan terbuka atas nama Anda." : "Belum ada tagihan terbuka."}
+                  </div>
                 ) : (
                   <div className="max-h-[240px] divide-y divide-kn-divider overflow-y-auto">
                     {openOrders.map((o) => (

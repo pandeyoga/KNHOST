@@ -6,7 +6,7 @@ import {
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import axios, { API } from "../../../services/apiClient";
 import WaitingQueueBoard from "../../../components/WaitingQueueBoard";
-import { boardLook, boardRowLink, isLinkBoard, LINK_BOARD_PRESET, selectWaitingBoards } from "../../../config/waitingBoards";
+import { boardLook, boardRowLink, boardTitle, isLinkBoard, LINK_BOARD_PRESET, selectWaitingBoards } from "../../../config/waitingBoards";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { formatCurrency } from "../../../utils/formatters";
 import { getStage, stageMeta } from "../../../utils/soStatus";
@@ -92,7 +92,6 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   const boards = selectWaitingBoards(data, boardsUnreadable)
     .filter((b) => !(isSalesRole && !boardsUnreadable && b.key === "special_order" && !b.owner_scoped
       && !(b.rows || []).some((r) => r.action)));
-  const boardTitle = (b, look) => (isSalesRole && b.owner_scoped ? `${look.title} · pelanggan Anda` : look.title);
   const goBoard = (view, preset) => {
     if (view === "orders") return onOpenTab?.("orders");
     if (BOARD_SUB[view]) return onOpenSub?.(BOARD_SUB[view]);

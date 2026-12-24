@@ -1,5 +1,9 @@
 """G1-C — SATU penyaring kepemilikan per koleksi, dipakai daftar layar DAN unduhan Pusat Export.
 
+G1-E — aturan koleksi yang juga dibuka per dokumen ditulis di `entity_scope.OWNER_SCOPE` (`services/owner_scope.py`);
+berkas ini memakainya apa adanya, jadi daftar, rincian, dan unduhan tidak bisa berselisih. Yang ditulis di sini hanya
+koleksi yang belum punya pagar per dokumen (`ATURAN_SENDIRI`).
+
 Kenapa ada: unduhan punya penyaring sendiri (`created_by` = id akun) sementara dokumennya menyimpan nama atau email,
 sehingga sales mengunduh berkas kosong. Sekarang aturan "milik saya" ditulis sekali di sini; daftar dan unduhan yang
 dibuka orang yang sama berisi baris yang sama.
@@ -11,48 +15,37 @@ Aturan "milik" untuk peran yang cakupan datanya bukan "semua" (`services/data_sc
                    TOKO miliknya (ia melihat piutang tokonya sendiri, O1-7), ATAU dokumen yang ia ajukan sendiri.
 Pemilik selalu dibandingkan dengan ID akun; nama hanya untuk tampilan.
 
-Menambah dataset ekspor: isi `owner_scope` dengan nama aturan di `ATURAN`, atau `owner_open` dengan ALASAN bila daftar
+Menambah dataset ekspor: isi `owner_scope` dengan nama koleksi di `ATURAN`, atau `owner_open` dengan ALASAN bila daftar
 layarnya memang terbuka untuk semua yang berizin. Dataset yang memuat pelanggan/sales tanpa keduanya ditolak untuk
 peran bercakupan terbatas (`export_engine._owner_clause`), dan uji `test_GB_G1-C_cakupan_unduhan` merah.
 """
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+from typing import Any, Awaitable, Callable, Dict, FrozenSet, List, Optional, Sequence
 
 from db import db
-from services import sales_ownership
+from entity_scope import OWNER_SCOPE
+from services import owner_scope, sales_ownership
 from services.data_scope import in_clause, own_scoped, owner_ids
 
 Klausa = Dict[str, Any]
-
-
-async def _pesanan_saya(actor: Dict[str, Any]) -> List[str]:
-    return await db.sales_orders.distinct("id", sales_ownership.owner_clause(actor))
-
-
-async def _toko_saya(actor: Dict[str, Any]) -> List[str]:
-    from services.customer_service import own_customer_clause
-    return await db.customers.distinct("id", own_customer_clause(actor))
 
 
 async def _akun(actor: Dict[str, Any]) -> Any:
     return in_clause(await owner_ids(actor) or [str(actor.get("id") or "") or "__tanpa_pemilik__"])
 
 
-def _atas(*, pesanan: Sequence[str] = (), toko: Sequence[str] = (), akun: Sequence[str] = (),
+def _atas(*, pesanan: Sequence[str] = (), akun: Sequence[str] = (),
           retur: Sequence[str] = ()) -> Callable[[Dict[str, Any]], Awaitable[Klausa]]:
-    """Penyusun aturan: dokumen yang salah satu kolomnya menunjuk pesanan / toko / retur / akun milik pelaku."""
+    """Penyusun aturan: dokumen yang salah satu kolomnya menunjuk pesanan / retur / akun milik pelaku."""
     async def klausa_(actor: Dict[str, Any]) -> Klausa:
         ors: List[Klausa] = []
-        if pesanan or retur:
-            ids = await _pesanan_saya(actor)
+        if pesanan:
+            ids = await owner_scope.pesanan_saya(actor)
             ors += [{f: {"$in": ids}} for f in pesanan]
         if retur:
-            rid = await db.sales_returns.distinct("id", await sales_ownership.return_clause(actor, mine=True))
+            rid = await db.sales_returns.distinct("id", await owner_scope.klausa_pemilik(actor, "sales_returns"))
             ors += [{f: {"$in": rid}} for f in retur]
-        if toko:
-            ids = await _toko_saya(actor)
-            ors += [{f: {"$in": ids}} for f in toko]
         if akun:
             v = await _akun(actor)
             ors += [{f: v} for f in akun]
@@ -60,42 +53,21 @@ def _atas(*, pesanan: Sequence[str] = (), toko: Sequence[str] = (), akun: Sequen
     return klausa_
 
 
-async def _pesanan(actor: Dict[str, Any]) -> Klausa:
-    return sales_ownership.owner_clause(actor)
-
-
-async def _pelanggan(actor: Dict[str, Any]) -> Klausa:
-    from services.customer_service import own_customer_clause
-    return own_customer_clause(actor)
-
-
-async def _retur(actor: Dict[str, Any]) -> Klausa:
-    return await sales_ownership.return_clause(actor, mine=True)
-
-
-#: nama koleksi → aturan pemiliknya (satu-satunya tempat).
-ATURAN: Dict[str, Callable[[Dict[str, Any]], Awaitable[Klausa]]] = {
-    "sales_orders": _pesanan,
-    "customers": _pelanggan,
-    "sales_returns": _retur,
+#: Koleksi yang aturannya HANYA dipakai daftar & unduhan (belum punya pagar per dokumen di `OWNER_SCOPE`).
+ATURAN_SENDIRI: Dict[str, Callable[[Dict[str, Any]], Awaitable[Klausa]]] = {
     "return_grade_impairments": _atas(retur=("return_id",)),
     "shipments": _atas(pesanan=("order_id",)),
-    "ar_receipts": _atas(pesanan=("allocations.order_id",), toko=("customer_id",), akun=("created_by",)),
-    "tax_invoices": _atas(pesanan=("order_id",), toko=("customer_id",)),
-    "credit_notes": _atas(pesanan=("order_id",), toko=("customer_id",)),
-    "credit_overrides": _atas(toko=("customer_id",), akun=("requested_by_id",)),
-    "store_credit_ledger": _atas(toko=("customer_id",)),
-    "payment_variance_decisions": _atas(toko=("customer_id",)),
     # Harga khusus dari checkout menyimpan nama di `requested_by` dan id akun di `requested_by_id`.
     "price_approvals": _atas(akun=("requested_by", "requested_by_id")),
-    "doc_amendments": _atas(pesanan=("doc_id",), akun=("proposed_by_id",)),
     "sales_targets": _atas(akun=("sales_id",)),
     "design_requests": _atas(akun=("assigned_to",)),
     "ekatalog": _atas(akun=("sales_id",)),   # G8-A
 }
+#: Semua koleksi yang aturan pemiliknya sudah ditulis (registri bersama + `ATURAN_SENDIRI`).
+ATURAN: FrozenSet[str] = frozenset(OWNER_SCOPE) | frozenset(ATURAN_SENDIRI)
 
 #: Koleksi yang DAFTAR LAYARNYA terbuka untuk semua yang berizin di PT itu (belum ada keputusan pemilik yang menutup).
-#: Memindahkan nama ke `ATURAN` langsung menutup daftar dan unduhannya bersamaan.
+#: Memindahkan nama ke `OWNER_SCOPE` / `ATURAN_SENDIRI` langsung menutup daftar dan unduhannya bersamaan.
 TERBUKA: Dict[str, str] = {
     "special_orders": "Daftar Pesanan Khusus terbuka untuk semua sales di PT itu; menunggu keputusan pemilik",
     "logistics_deliveries": "Kirim Barang dibaca semua sales untuk melacak kiriman (FB-02); menunggu keputusan pemilik",
@@ -106,7 +78,9 @@ async def klausa(koleksi: str, actor: Optional[Dict[str, Any]]) -> Optional[Klau
     """Klausa "milik pelaku" untuk `koleksi`; `None` = tidak disaring (cakupan "semua" atau koleksi terbuka)."""
     if not own_scoped(actor) or koleksi in TERBUKA:
         return None
-    return await ATURAN[koleksi](actor or {})
+    if koleksi in OWNER_SCOPE:
+        return await owner_scope.klausa_pemilik(actor, koleksi)
+    return await ATURAN_SENDIRI[koleksi](actor or {})
 
 
 async def saring(koleksi: str, query: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:

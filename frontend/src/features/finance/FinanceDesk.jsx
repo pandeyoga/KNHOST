@@ -43,6 +43,7 @@ import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import { apiErrorText } from "../../utils/apiError";
+import { isMasked, NOMINAL_MASK } from "../../utils/formatters";
 import { can, viewActionNeed } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import { toast } from "@/hooks/use-toast";
@@ -157,7 +158,7 @@ export function bolehPintuMeja(perms) {
 
 const boardRows = (b) => (b?.rows || []).map((r) => ({
   ref_type: b.key, ref_id: r.id, number: r.number || "—", title: r.title || "—", subtitle: r.note || b.label || "",
-  value: Number(r.amount) || 0, age_days: Number(r.days_waiting) || 0, badge: "", action: "Buka", action_kind: "open",
+  value: isMasked(r.amount) ? r.amount : Number(r.amount) || 0, age_days: Number(r.days_waiting) || 0, badge: "", action: "Buka", action_kind: "open",
   row_key: `${b.key}-${r.id}`, _link: boardRowLink(b, r),
 }));
 
@@ -204,7 +205,9 @@ export function susunKelompok(perms, { desk, boards, posting }, canOpen = () => 
     }
     if (count <= 0 && rows.length === 0) continue;
     out.push({ id: g.key, label: g.label, hint: typeof g.hint === "function" ? g.hint(rows) : g.hint, count, shown: rows.length,
-      total_value: Math.round(rows.reduce((s, r) => s + (Number(r.value) || 0), 0) * 100) / 100,
+      // G1-E (IA-03) — ada nilai yang disembunyikan server → jumlahnya juga "••••", bukan jumlah sebagian.
+      total_value: rows.some((r) => isMasked(r.value)) ? NOMINAL_MASK
+        : Math.round(rows.reduce((s, r) => s + (Number(r.value) || 0), 0) * 100) / 100,
       value_kind: "money", value_label: g.valueLabel || "Nilai", oldest_age_days: oldest, action_label: "Buka", rows });
   }
   return out;

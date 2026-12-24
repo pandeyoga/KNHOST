@@ -358,7 +358,7 @@ async def labels_for_document(request: Request, po_id: Optional[str] = None, lot
     if not (po_id or lot_id or task_id):
         raise HTTPException(status_code=400, detail="Sebutkan po_id, lot_id, atau task_id")
     ctx = await entity_ctx(request)
-    scope = resolve_scope_ids(ctx, None)
+    scope = resolve_scope_ids(ctx, "all")   # PO / lot / tugasnya disebut: PT penugasan, bukan PT aktif
     q: Dict[str, Any] = {"owner_entity_id": {"$in": scope}} if scope else {}
     if po_id:
         q["po_id"] = po_id

@@ -300,7 +300,7 @@ async def get_credit_status(customer_id: str, request: Request, amount: float = 
     if not customer:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
     # INV-ENTITY-01 (KN-079-IDOR-CREDIT-STATUS P1): konsisten dgn /360 — cegah bocor kredit/AR lintas-PT.
-    if not can_view_credit(actor, customer):
+    if not await can_view_credit(actor, customer):
         raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
     from entity_scope import resolve_requested_entity
     from services import credit_gate as cg

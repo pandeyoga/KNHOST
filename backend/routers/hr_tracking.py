@@ -18,7 +18,7 @@ from domain_registry import is_valid, kanon
 from entity_scope import entity_ctx, resolve_list_scope
 from pagination import is_paged, get_page_params, fetch_page, envelope
 from schemas_hr_tracking import PositionInput, VisitCheckIn, VisitCheckOut
-from services import sales_ownership
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import tracking_service as trk
 logger = logging.getLogger(__name__)
 
@@ -235,10 +235,10 @@ async def _hasil_kunjungan(request: Request, visit: Dict[str, Any], payload: Vis
     if outcome != "order" or not ref:
         return kosong
     ctx = await entity_ctx(request)
-    q: Dict[str, Any] = {"$or": [{"id": ref}, {"number": ref}], "entity_id": {"$in": list(ctx.allowed_entity_ids)}}
+    q: Dict[str, Any] = {"$or": [{"id": ref}, {"number": ref}]}
     if visit.get("customer_id"):
         q["customer_id"] = visit["customer_id"]
-    q = sales_ownership.apply_scope(q, ctx.user)
+    q = await owner_scope.saring_daftar("sales_orders", q, ctx, "all")   # G1-E — PT penugasan + pesanan miliknya
     so = await db.sales_orders.find_one(q, {"_id": 0, "id": 1, "number": 1})
     if not so:
         raise HTTPException(status_code=400, detail="Pesanan itu tidak ditemukan untuk pelanggan yang dikunjungi.")

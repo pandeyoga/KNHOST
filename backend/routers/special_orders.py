@@ -1082,6 +1082,7 @@ async def approve_special_order_endpoint(
     await require_permission(request, "order", "approve")
     user = await current_user(request)
 
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     special_order = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0}))
     if not special_order:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
@@ -1172,6 +1173,7 @@ async def reject_special_order_endpoint(
     await require_permission(request, "order", "approve")
     user = await current_user(request)
     
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     # Check if user can reject
     special_order = safe_doc(await db.special_orders.find_one({"id": order_id}, {"_id": 0}))
     if not special_order:
@@ -1241,6 +1243,7 @@ async def create_pr_from_special_order(
     await require_permission(request, "purchase_requisition", "create")
     user = await current_user(request)
 
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     so = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     if not so:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
@@ -1513,6 +1516,7 @@ async def delete_special_order(
     await require_permission(request, "order", "delete")
     user = await current_user(request)
     
+    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
     special_order = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     if not special_order:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")

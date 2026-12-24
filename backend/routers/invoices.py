@@ -5,7 +5,8 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from dependencies import require_permission
 from core_utils import safe_doc
-from entity_scope import entity_ctx, assert_entity_access, scope_value
+from entity_scope import entity_ctx, scope_value
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -26,7 +27,7 @@ async def order_invoices(order_id: str, request: Request) -> List[Dict[str, Any]
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     # INV-ENTITY-01 (KN-076-IDOR-READ-SUBRES P0): cegah baca invoice SO lintas-entitas.
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request))
     return await db.invoices.find({"order_id": order_id}, {"_id": 0}).to_list(20)
 
 

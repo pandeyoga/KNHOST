@@ -31,7 +31,8 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, require_any_permission, require_permission
-from entity_scope import assert_entity_access, entity_ctx
+from entity_scope import entity_ctx
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import return_custody_service as custody
 from services import return_qc2_flow as qflow
 from services import return_qc2_precheck as precheck
@@ -115,17 +116,14 @@ class ReceiptLogIn(BaseModel):
 
 async def _pintu(request: Request, return_id: str) -> Dict[str, Any]:
     """Izin barang qc2 + retur ada + pagar PT dokumen + pagar pemilik retur yang SAMA dengan `GET /sales-returns/{id}`
-    (UAT 24 Okt P14, `routers.sales_returns._own_returns`): peran bercakupan terbatas (sales) hanya retur atas SO miliknya
+    (UAT 24 Okt P14, `services.owner_scope`): peran bercakupan terbatas (sales) hanya retur atas SO miliknya
     atau yang ia buat; peran bercakupan "semua" (gudang ber-`wms.scan`, admin) tidak dibatasi. Pesan 403 tanpa nama toko.
     → pengguna."""
     user = await require_any_permission(request, QC2_GOODS_PERMS)
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
-    assert_entity_access(ret, "sales_returns", await entity_ctx(request))
-    from routers.sales_returns import _own_returns
-    if not await db.sales_returns.count_documents(await _own_returns({"id": return_id}, user)):
-        raise HTTPException(status_code=403, detail=f"Retur {ret.get('number') or ''} bukan atas pesanan Anda.")
+    await owner_scope.pagari(ret, "sales_returns", await entity_ctx(request))
     return user
 
 
@@ -178,7 +176,7 @@ async def qc2_mark_lost(return_id: str, roll_id: str, payload: LostIn, request: 
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
-    assert_entity_access(ret, "sales_returns", await entity_ctx(request))
+    await owner_scope.pagari(ret, "sales_returns", await entity_ctx(request))
     res = await transit.mark_lost(return_id, roll_id, payload.reason, user)
     await audit(user.get("name", ""), "sales_return_qc2_lost", "sales_return", return_id,
                 {"roll_id": res["transit"]["roll_id"], "roll_no": res["transit"]["roll_no"],
@@ -200,7 +198,7 @@ async def _retur_qc2(request: Request, return_id: str) -> Dict[str, Any]:
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
-    assert_entity_access(ret, "sales_returns", await entity_ctx(request))
+    await owner_scope.pagari(ret, "sales_returns", await entity_ctx(request))
     qflow.wajib_qc2(ret)
     return ret
 

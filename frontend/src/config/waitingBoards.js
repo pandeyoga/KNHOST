@@ -86,6 +86,13 @@ export const BOARD_LOOK = {
 };
 
 /**
+ * Judul papan + cakupannya (K-11, E8.10): server menandai `owner_scoped` bila baris & angkanya disaring ke pemakai ini.
+ * PO Custom disaring per pelanggan; papan lain (pesanan, harga khusus) per dokumen miliknya. Dipakai beranda komputer & HP.
+ */
+export const boardTitle = (board, look) => (!board?.owner_scoped ? look.title
+  : `${look.title} · ${board.key === "special_order" ? "pelanggan Anda" : "milik Anda"}`);
+
+/**
  * Fase 3 · P1 — tautan dokumen untuk SATU baris papan (mode tautan): `openDocument(boardRowLink(board, row))`
  * membuka layar utama papan (`board.view` dari server) dengan dokumen baris itu terfokus. Papan tanpa
  * `focusType` → hanya membuka layarnya.
