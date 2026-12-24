@@ -20,7 +20,7 @@ const rupiah = (v) => formatCurrency(Math.round(v || 0));
 const BELUM = "Belum ada";
 // Kode jenis pekerja dan kehadiran → kata yang dipakai sehari-hari.
 const EMP_TYPE_LABEL = { tetap: "Tetap", kontrak: "Kontrak", harian: "Harian", borongan: "Borongan" };
-const ATT_LABEL = { hadir: "Hadir", telat: "Telat", flagged: "Perlu ditinjau", izin: "Izin", cuti: "Cuti", alpha: "Tanpa kabar", libur: "Libur" };
+const ATT_LABEL = { hadir: "Hadir", telat: "Telat", flagged: "Perlu ditinjau", izin: "Izin", cuti: "Cuti", "cuti/izin": "Cuti atau izin", alpha: "Tanpa kabar", libur: "Libur" };
 const cap = (s) => { const t = String(s || "").replace(/_/g, " "); return t ? t.charAt(0).toUpperCase() + t.slice(1) : "—"; };
 const namaBulan = (p, opsi = { month: "long", year: "numeric" }) => {
   const [t, b] = String(p || "").split("-").map(Number);
@@ -88,7 +88,7 @@ export default function HrAnalyticsView({ selectedEntity }) {
   const orang = (rows, nama) => (rows || []).map((r) => ({ nama: nama(r), nilai: r.count }));
   const jenis = orang(hc.by_type, (t) => EMP_TYPE_LABEL[t.type] || cap(t.type));
   const departemen = orang(hc.by_department, (d) => d.name || "Tanpa departemen");
-  const kehadiran = (att.by_status || []).filter((s) => s.count > 0).map((s) => ({ nama: ATT_LABEL[s.status] || cap(s.status), nilai: s.count }));
+  const kehadiran = (att.by_status || []).filter((s) => s.count > 0).map((s) => ({ nama: ATT_LABEL[String(s.status || "").toLowerCase()] || cap(s.status), nilai: s.count }));
   const lembur = (data?.overtime_trend || []).map((o) => ({ nama: namaBulan(o.period), nilai: o.hours || 0, teks: formatDecimal(o.hours || 0, 1), ket: o.minutes > 0 ? "" : BELUM }));
   const trenGaji = (data?.payroll_trend || []).map((p) => ({ ...p, ada: p.gross > 0 || p.employees > 0 }));
   const isi = (rows, kosong, tampil) => { if (memuat) return <div className="h-40 animate-pulse rounded-lg bg-kn-neutral-soft" />; return rows.length ? tampil : <Pesan>{kosong}</Pesan>; };

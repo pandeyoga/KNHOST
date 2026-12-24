@@ -335,7 +335,7 @@ test("Wizard kasus = FormModal; Koreksi & Amandemen tanpa tab tunggal, status = 
 test("Pusat Export: PageHeader + PageTabs (export-tab-*)", async () => {
   routeGet({ "/export-center/datasets": { datasets: [], unavailable: [], comparators: {} } });
   const { host } = await mount(<ExportCenterView selectedEntity="all" />);
-  expect(q(host, "export-head").classList.contains("view-header")).toBe(true);
+  expect(q(host, "export-head")).toBeNull();                    // G7-L7: judul cukup di bilah atas, tidak ditulis dua kali
   expect(q(host, "export-tabs").getAttribute("role")).toBe("tablist");
   expect(q(host, "export-tab-builder").getAttribute("aria-selected")).toBe("true");
   await click(q(host, "export-tab-jobs"));

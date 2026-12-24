@@ -14,6 +14,9 @@ import { formatDateTime } from "../../utils/formatters";
 import ScheduleForm, { scheduleLabel } from "./ScheduleForm";
 import { errText } from "./exportTeks";
 
+const CSV = [{ key: "name", header: "Nama" }, { key: "dataset_label", header: "Data" }, { key: "format", header: "Berkas" }, { header: "Kolom", get: (t) => t.spec?.columns?.length || 0, type: "num" },
+  { key: "run_count", header: "Dipakai (kali)", type: "num" }, { header: "Jadwal", get: (t) => (t.schedule ? scheduleLabel(t.schedule) : "") }];
+
 export default function TemplatesPanel({ onUse, onRan, refreshKey, siap = true }) {
   const [items, setItems] = useState(null);
   const [gagal, setGagal] = useState("");
@@ -68,7 +71,8 @@ export default function TemplatesPanel({ onUse, onRan, refreshKey, siap = true }
             { key: "hapus", label: "Hapus template", icon: Trash2, bahaya: true, testId: `export-template-delete-${t.id}`, onClick: () => remove(t) },
           ]} />
         </>}
-        footer={(items || []).length > 0 && <PaginationBar {...d.pager} label="template" testId="export-templates-pager" />} />
+        footer={(items || []).length > 0 && <PaginationBar {...d.pager} label="template" testId="export-templates-pager"
+            exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: "template-export" }} />} />
       {editing && <ScheduleForm tpl={editing} onCancel={() => setEditing(null)} onSaved={() => { setMsg(`Jadwal "${editing.name}" tersimpan.`); setEditing(null); load(); }} />}
     </div>
   );

@@ -133,6 +133,13 @@ export function MethodNote({ th = {}, method = {} }) {
   );
 }
 
+const kolomCsv = (labels, tanpaNilai) => [
+  { key: "sku", header: "SKU" }, { key: "product_name", header: "Barang" }, { key: "category", header: "Kategori" }, { header: "Kelas", get: (r) => labels[r.classification] || CLASS_META[r.classification]?.label || "" },
+  { key: "on_hand_qty", header: "Stok fisik", type: "num" }, { key: "unit", header: "Satuan" }, !tanpaNilai && { key: "value", header: "Nilai", type: "num" },
+  { key: "ma_daily", header: "Terjual rata-rata per hari", type: "num" }, { key: "trend", header: "Tren" }, { key: "days_of_supply", header: "Cukup untuk (hari)", type: "num" },
+  { key: "days_since_sale", header: "Terjual terakhir (hari lalu)", type: "num" }, { header: "Gudang", get: (r) => (r.warehouses || []).join(", ") },
+].filter(Boolean);
+
 export default function StockAnalyticsView({ selectedEntity }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -263,7 +270,8 @@ export default function StockAnalyticsView({ selectedEntity }) {
           { key: "trend", header: "Tren", render: (r) => <Tren r={r} /> },
           { key: "cover", header: "Cukup untuk", align: "right", render: (r) => cukupUntuk(r, capDays) },
         ].filter(Boolean)}
-        footer={d.shown.length > 0 && <PaginationBar {...d.pager} label="barang" testId="sa-pager" />} />
+        footer={d.shown.length > 0 && <PaginationBar {...d.pager} label="barang" testId="sa-pager"
+            exportConfig={{ columns: kolomCsv(labels, valueHidden), rows: d.pageRows, fetchAll: async () => d.shown, filename: "analitik-stok" }} />} />
 
       <div className="mt-4"><MethodNote th={th} method={method} /></div>
       {buka && <RincianBarang r={buka} labels={labels} w={w} th={th} capDays={capDays} hideValue={valueHidden} onClose={() => setBuka(null)} />}

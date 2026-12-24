@@ -97,12 +97,15 @@ test("K-05 Analitik Stok: 5 kelas, dasar metode, MA/persentil/tren per satuan, c
   expect(q(host, "sa-kpi-best").textContent).toMatch(/Best seller/);
   expect(q(host, "sa-kpi-dead").textContent).toMatch(/Tidak bergerak/);
   expect(q(host, "sa-stockout-p1").textContent).toBe("stok habis");
-  expect(q(host, "sa-pct-p1").textContent).toMatch(/P96.*dari 12 SKU yard/);
-  expect(q(host, "sa-trend-p1").textContent).toMatch(/naik/);
+  expect(q(host, "sa-trend-p1").textContent).toMatch(/naik/i);
   expect(q(host, "sa-ma-p2").textContent).toMatch(/< 0,01 yard\/hari/);
   expect(q(host, "sa-cover-p2").textContent).toBe("> 365 hari");
   expect(q(host, "sa-row-p3").textContent).toMatch(/tanpa penjualan/);
-  // klik kartu kelas = saring baris
+  // G7-L7: peringkat dan dasar hitungnya pindah ke jendela rincian barang (klik barisnya).
+  await act(async () => { q(host, "sa-row-p1").click(); });
+  expect(q(document, "sa-pct-p1").textContent).toMatch(/P96.*dari 12 SKU yard/);
+  await act(async () => { q(document, "sa-detail-close").click(); });
+  // klik kelas = saring baris
   await act(async () => { q(host, "sa-kpi-dead").click(); });
   expect(q(host, "sa-row-p3")).not.toBeNull();
   expect(q(host, "sa-row-p1")).toBeNull();

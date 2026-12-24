@@ -20,6 +20,9 @@ import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 
 const BATAS_HARI = [7, 14, 30, 60, 90].map((h) => ({ key: String(h), label: `Diam ${h} hari atau lebih` }));
 
+const CSV_DIAM = [{ key: "product_name", header: "Produk" }, { key: "sku", header: "SKU" }, { key: "warehouse_name", header: "Gudang" }, { key: "on_hand_qty", header: "Stok fisik", type: "num" },
+  { key: "unit", header: "Satuan" }, { key: "days_since_movement", header: "Diam (hari)", type: "num" }, { key: "estimated_value", header: "Nilai jual", type: "num" }];
+
 export default function ManagerDashboard({ token, selectedEntity, metrics = null }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -125,7 +128,8 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
               { key: "estimated_value", header: "Nilai jual", align: "right", mobile: "amount", render: (x) => (x.product_missing ? null : formatCurrency(x.estimated_value || 0)) },
               { key: "sku", header: "SKU" },
             ]}
-            footer={(aging || []).length > 10 && <PaginationBar {...stok.pager} label="stok" testId="umur-stok-pager" />} />
+            footer={(aging || []).length > 10 && <PaginationBar {...stok.pager} label="stok" testId="umur-stok-pager"
+            exportConfig={{ columns: CSV_DIAM, rows: stok.pageRows, fetchAll: async () => stok.shown, filename: "stok-diam" }} />} />
         </Kotak>
       </div>
     </div>

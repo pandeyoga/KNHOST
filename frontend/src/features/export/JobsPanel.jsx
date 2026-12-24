@@ -23,6 +23,9 @@ async function readBlobError(e) {
   return errText(e);
 }
 
+const CSV = [{ key: "dataset_label", header: "Data" }, { key: "format", header: "Berkas" }, { header: "Status", get: (j) => STATUS[j.status]?.[0] || j.status },
+  { key: "total_rows", header: "Baris", type: "num" }, { key: "date_text", header: "Periode" }, { key: "filter_text", header: "Saringan" }, { header: "Dibuat", get: (j) => formatDateTime(j.created_at) }];
+
 export default function JobsPanel({ refreshKey }) {
   const [jobs, setJobs] = useState(null);
   const [gagal, setGagal] = useState("");
@@ -76,7 +79,8 @@ export default function JobsPanel({ refreshKey }) {
           {j.status === "done" && <Button kecil icon={Download} testId={`export-job-download-${j.id}`} onClick={() => download(j)}>Unduh</Button>}
           {["failed", "expired", "done"].includes(j.status) && <Button jenis="teks" kecil icon={RotateCcw} title="Buat ulang dengan hak akses saat ini" testId={`export-job-retry-${j.id}`} onClick={() => retry(j)}>Ulangi</Button>}
         </>}
-        footer={(jobs || []).length > 0 && <PaginationBar {...d.pager} label="berkas" testId="export-jobs-pager" />} />
+        footer={(jobs || []).length > 0 && <PaginationBar {...d.pager} label="berkas" testId="export-jobs-pager"
+            exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: "berkas-export" }} />} />
     </div>
   );
 }

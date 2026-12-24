@@ -51,6 +51,9 @@ const KOLOM_PELANGGAN = [
   { key: "status", header: "Kredit", mobile: "badge", render: (c) => { const [tone, label] = NADA_KREDIT[c.status] || NADA_KREDIT.ok; return <StatusBadge tone={tone} label={label} />; } },
 ];
 
+const CSV_PELANGGAN = [{ key: "name", header: "Pelanggan" }, { key: "ar_outstanding", header: "Belum lunas", type: "num" }, { key: "overdue_amount", header: "Lewat tempo", type: "num" },
+  { header: "Kredit", get: (c) => (NADA_KREDIT[c.status] || NADA_KREDIT.ok)[1] }];
+
 const id = (nama, i) => `commission-breakdown-${nama}-${i}`;
 /** Rincian komisi per artikel; baris saldo potongan (BTP-5) hanya berisi keterangannya, tanpa tarif dan pengali. */
 const KOLOM_KOMISI = [
@@ -196,7 +199,8 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
         {banyakPelanggan && <div className="mb-2 max-w-sm"><SearchInput value={pelanggan.q} onChange={pelanggan.setQ} placeholder="Cari pelanggan" testId="sales-home-customers-search" /></div>}
         <ResponsiveTable columns={KOLOM_PELANGGAN} rows={pelanggan.pageRows} what="pelanggan" loading={memuat}
           empty={pelanggan.q ? "Tidak ada pelanggan yang cocok." : "Belum ada pelanggan yang ditugaskan ke Anda."}
-          footer={banyakPelanggan && <PaginationBar {...pelanggan.pager} label="pelanggan" testId="sales-home-customers-pager" />} />
+          footer={banyakPelanggan && <PaginationBar {...pelanggan.pager} label="pelanggan" testId="sales-home-customers-pager"
+            exportConfig={{ columns: CSV_PELANGGAN, rows: pelanggan.pageRows, fetchAll: async () => pelanggan.shown, filename: "pelanggan-saya" }} />} />
       </Kotak>
 
       <KeepPendingPanel onOpenDocument={onOpenDocument} testPrefix="sales-kp" />

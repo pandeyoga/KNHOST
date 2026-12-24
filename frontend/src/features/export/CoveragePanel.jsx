@@ -13,6 +13,9 @@ import { errText } from "./exportTeks";
 const META = { mapped: ["Bisa diunduh", "success"], excluded: ["Sengaja tidak", "neutral"], unmapped: ["Belum bisa", "warning"] };
 const isiBaris = (r) => (r.datasets ? r.datasets.join(", ") : r.reason);
 
+const CSV = [{ header: "Data atau alasannya", get: isiBaris }, { header: "Status", get: (r) => META[r.status]?.[0] || r.status },
+  { key: "rows", header: "Jumlah catatan", type: "num" }, { key: "collection", header: "Nama penyimpanan" }];
+
 export default function CoveragePanel() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -37,7 +40,8 @@ export default function CoveragePanel() {
           { key: "rows", header: "Jumlah catatan", align: "right", render: (r) => r.rows.toLocaleString("id-ID") },
           { key: "collection", header: "Nama penyimpanan", mobile: "subtitle", render: (r) => <span className="text-kn-text-2">{r.collection}</span> },
         ]}
-        footer={data && <PaginationBar {...d.pager} label="kelompok catatan" testId="export-coverage-pager" />} />
+        footer={data && <PaginationBar {...d.pager} label="kelompok catatan" testId="export-coverage-pager"
+            exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: "cakupan-data-export" }} />} />
     </div>
   );
 }

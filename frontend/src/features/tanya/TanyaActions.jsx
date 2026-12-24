@@ -27,6 +27,9 @@ const COLS = [
     render: (it) => <StatusPill status={statusKartu(it)} labels={CARD_STATUS_LABEL} testId={`tanya-actions-pill-${it.id}`} /> },
 ];
 
+const CSV = [{ key: "title", header: "Tindakan" }, { key: "entity_name", header: "PT" }, { header: "Nominal", get: (it) => Number(it.plan?.amount) || 0, type: "num" },
+  { header: "Dibuat", get: (it) => formatDateTime(it.created_at) }, { header: "Status", get: (it) => CARD_STATUS_LABEL[statusKartu(it)] || statusKartu(it) }];
+
 /**
  * Tanya KN › Tindakan — daftar kartu tindakan milik pengguna, per saringan, berhalaman dengan jumlah total. Baris
  * dipilih → kartunya tampil di pop-up (`DetailModal`, INV-UI-08; setujui/abaikan dari sini sama dengan di percakapan).
@@ -66,7 +69,8 @@ export function TanyaActions({ refreshKey, initialBox = "mine" }) {
           rowTestId={(it) => `tanya-actions-row-${it.id}`} onRowClick={(it) => setSel(it.id)}
           footer={pages > 1 && (
             <PaginationBar page={page} pageSize={data.page_size || PAGE_SIZE} total={data.total} hasMore={page < pages} label="kartu"
-              testId="tanya-actions-pager" onPrev={() => setPage((p) => p - 1)} onNext={() => setPage((p) => p + 1)} />)} />
+              testId="tanya-actions-pager" onPrev={() => setPage((p) => p - 1)} onNext={() => setPage((p) => p + 1)}
+              exportConfig={{ columns: CSV, rows: data.items, fetchAll: async () => (await Promise.all(Array.from({ length: pages }, (_, i) => fetchActions(box, i + 1, PAGE_SIZE)))).flatMap((x) => x.items || []), filename: "kartu-tindakan" }} />)} />
       </>)}
       {sel && (
         <DetailModal onClose={() => setSel(null)} size="md" framed label="Kartu tindakan" testId="tanya-actions-card-modal">

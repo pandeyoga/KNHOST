@@ -32,6 +32,9 @@ import { AngkaPendukung, BarisKerja, BilahMaju, Kotak, Pesan, angka } from "../.
 const persen = (v) => (v === null || v === undefined ? "—" : `${v}%`);
 const TIM_PER_HALAMAN = 8;
 
+const CSV_TIM = [{ key: "rank", header: "No", type: "num" }, { key: "sales_name", header: "Sales" }, { key: "orders_count", header: "Pesanan", type: "num" },
+  { key: "total_sales", header: "Nilai pesanan", type: "num" }, { key: "achievement_pct", header: "Capaian target (%)", type: "num" }];
+
 export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -166,7 +169,8 @@ export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
           {team.length > TIM_PER_HALAMAN && <div className="mb-2 max-w-sm"><SearchInput value={tim.q} onChange={tim.setQ} placeholder="Cari nama sales" testId="manager-home-team-search" /></div>}
           <ResponsiveTable testId="manager-home-team" columns={KOLOM_TIM} rows={tim.pageRows} what="sales" rowKey="sales_id"
             rowTestId={(t) => `manager-home-team-${t.sales_id}`} loading={memuat} empty={tim.q ? "Tidak ada sales yang cocok." : "Belum ada pesanan pada periode ini."}
-            footer={team.length > TIM_PER_HALAMAN && <PaginationBar {...tim.pager} label="sales" testId="manager-home-team-pager" />} />
+            footer={team.length > TIM_PER_HALAMAN && <PaginationBar {...tim.pager} label="sales" testId="manager-home-team-pager"
+            exportConfig={{ columns: CSV_TIM, rows: tim.pageRows, fetchAll: async () => tim.shown, filename: "target-penagihan-tim" }} />} />
         </Kotak>
 
         <Kotak judul={`Kinerja desainer (${designers.period_label || "30 hari"})`} testId="manager-home-designer-card"

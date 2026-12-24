@@ -52,8 +52,8 @@ test("07-G1 nilai disembunyikan server: tanpa kolom Nilai, tanpa grafik Rp, kart
   const kartu = q(host, "sa-kpi-total-value").textContent;
   expect(kartu).toMatch(/—/);
   expect(kartu).not.toMatch(/Rp/);
-  expect(host.textContent).not.toMatch(/Distribusi Nilai per Kelas/);
-  expect(host.textContent).not.toMatch(/Umur Persediaan \(nilai Rp/);
+  expect(q(host, "sa-kelas").textContent).not.toMatch(/Nilai/);   // G7-L7: grafik nilai per kelas menjadi kolom tabel kelas
+  expect(q(host, "sa-umur")).toBeNull();
   expect(Array.from(host.querySelectorAll("th")).map((t) => t.textContent)).not.toContain("Nilai");
   expect(host.textContent).not.toMatch(/Rp\s?0/);
   expect(q(host, "sa-row-p1")).not.toBeNull();   // kelas, qty, umur tetap tampil
@@ -68,7 +68,8 @@ test("07-G1 pemegang izin harga pokok tetap melihat kolom Nilai dan grafik", asy
         dead: { count: 0, value: 0 }, new: { count: 0, value: 0 } } },
       rows: [{ ...ROW, value: 5e6 }] } : [] }));
   const { host, root } = await mount(<StockAnalyticsView selectedEntity="ent_ksc" />);
-  expect(host.textContent).toMatch(/Distribusi Nilai per Kelas/);
+  expect(q(host, "sa-kelas").textContent).toMatch(/Nilai/);
+  expect(q(host, "sa-umur")).not.toBeNull();
   expect(Array.from(host.querySelectorAll("th")).map((t) => t.textContent)).toContain("Nilai");
   await act(async () => { root.unmount(); });
 });
