@@ -1,7 +1,7 @@
 /** Rincian OD — panel info: item custom (kiri), pelanggan + riwayat status (kanan). Gaya seragam dgn panel Fase 2–4. */
 import { Fragment } from "react";
 import { Clock, Package, User, History } from "lucide-react";
-import { STATUS_STYLE, fmtDate, fmtDay } from "./SpecialOrderShared";
+import { STATUS_STYLE, barisPesanan, fmtDate, fmtDay, nilaiPesanan } from "./SpecialOrderShared";
 import { K, Panel, Cell, Timeline } from "../../components/DetailParts";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { teksAlamat } from "../../utils/alamatPelanggan";
@@ -10,7 +10,7 @@ import { teksAlamat } from "../../utils/alamatPelanggan";
 export function SpecialOrderInfoPanels({ order }) {
   const ci = order.custom_item || {};
   // 23 Okt — OD multi-item: dulu "Jumlah"/"Harga target" hanya item PERTAMA sementara "Nilai pesanan" = semua item.
-  const items = (order.items || []).filter((i) => i.status !== "cancelled");
+  const items = barisPesanan(order);   // G1-H — jumlah & nilai yang berlaku, dihitung server
   const multi = items.length > 1;
   const units = [...new Set(items.map((i) => i.unit || "meter"))];
   const specs = Object.entries(ci.specifications || {}).filter(([, v]) => v !== "" && v != null);
@@ -37,9 +37,9 @@ export function SpecialOrderInfoPanels({ order }) {
               <Cell label="Jumlah" testId="od-item-qty">
                 {units.length === 1 ? <><b>{formatQty(items.reduce((a, i) => a + Number(i.quantity || 0), 0))}</b> {units[0]}</> : <b>{items.length} item</b>}
               </Cell>
-            ) : <Cell label="Jumlah" testId="od-item-qty"><b>{formatQty(ci.quantity)}</b> {ci.unit}</Cell>}
+            ) : <Cell label="Jumlah" testId="od-item-qty"><b>{formatQty(items[0]?.quantity ?? ci.quantity)}</b> {items[0]?.unit || ci.unit}{items[0]?.keterangan && <span className="block text-fs-12 text-[color:var(--kn-text-2)]">{items[0].keterangan}</span>}</Cell>}
             <Cell label="Harga target" testId="od-item-target">{multi ? "per item" : Number(ci.target_price || 0) > 0 ? formatCurrency(ci.target_price) : "—"}</Cell>
-            <Cell label="Nilai pesanan" testId="od-item-total"><b className="text-[#0058CC]">{formatCurrency(order.total_amount)}</b></Cell>
+            <Cell label="Nilai pesanan" testId="od-item-total"><b className="text-[#0058CC]">{formatCurrency(nilaiPesanan(order))}</b>{order.nilai?.keterangan && <span className="block text-fs-12 text-[color:var(--kn-text-2)]" data-testid="od-item-total-note">{order.nilai.keterangan}</span>}</Cell>
             <Cell label="Tenggat kirim" testId="od-item-eta">{order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "—"}</Cell>
           </div>
           {order.notes && <div><K>Catatan</K><p className="whitespace-pre-wrap text-[11.5px] text-[#3C3C43]">{order.notes}</p></div>}

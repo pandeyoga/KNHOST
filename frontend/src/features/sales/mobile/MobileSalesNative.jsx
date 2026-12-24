@@ -9,7 +9,7 @@ import { formatCurrency, formatQty } from "../../../utils/formatters";
 import KNSelect from "../../../components/KNSelect";
 import MobileTokoPicker from "./MobileTokoPicker";
 import { MobileReturnActions, MobileSpecialOrderDetail, OdStatus } from "./MobileSalesFlows";
-import { odPhaseOf, sisaDitutup, tahapOptions } from "../SpecialOrderShared";
+import { nilaiPesanan, odPhaseOf, sisaDitutup, tahapOptions } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -115,6 +115,7 @@ export function MobileSpecialOrders({ focusId = null }) {
         <button key={s.id} className="m-card m-press w-full p-3 text-left" onClick={() => setOpenId(s.id)} data-testid={`m-special-${s.id}`}>
           <div className="flex items-center justify-between gap-2 text-[13px]"><b>{s.number || s.id}</b><OdStatus status={s.status} phase={odPhaseOf(s)} /></div>
           <p className="text-[11px] m-muted truncate">{s.customer_name} · {s.title || s.items?.[0]?.description || s.custom_item?.description || s.custom_item?.name || "-"}{(s.items || []).length > 1 ? ` (+${s.items.length - 1} baris)` : ""} · kirim {fmtDate(s.expected_delivery)}</p>
+          <p className="text-[12px] font-semibold tabular-nums" data-testid={`m-special-total-${s.id}`}>{formatCurrency(nilaiPesanan(s))}</p>
           {sisaDitutup(s) && <p className="text-[11px] text-[color:var(--kn-warning-text)]" data-testid={`m-special-closed-${s.id}`}>{sisaDitutup(s)}</p>}
           {s.quoted_price != null && <p className="text-[11px] tabular-nums">Penawaran {formatCurrency(s.quoted_price)}</p>}
         </button>

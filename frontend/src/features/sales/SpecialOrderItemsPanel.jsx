@@ -5,8 +5,8 @@ import { Ban, GitBranch, Layers } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
-import { docStatus } from "./SpecialOrderShared";
-import { formatDate } from "../../utils/formatters";
+import { barisPesanan, docStatus } from "./SpecialOrderShared";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 
 const ITEM_CANCEL_BLOCKED = ["cancelled", "shipped", "done"];
 
@@ -18,6 +18,7 @@ export default function SpecialOrderItemsPanel({ order, canEdit, onCreated, canC
   const items = order.chain?.items || order.items || [];
   const legacyRedesign = !items.length && !!order.chain?.design;
   const ref = order.redesign_of || {};
+  const nilai = Object.fromEntries((order.nilai ? barisPesanan(order, { batal: true }) : []).map((b) => [b.item_id, b]));   // G1-H
   const activeCount = items.filter((it) => it.status !== "cancelled").length;
   // Sama dengan aturan server: OD belum batal/terkirim/selesai dan masih ada item aktif lain. Sesudah SO pun boleh
   // (keputusan owner) — syarat baris SO (belum terbit/dipick) diperiksa server dan alasannya tampil di modal.
@@ -58,7 +59,7 @@ export default function SpecialOrderItemsPanel({ order, canEdit, onCreated, canC
         </p>
       )}
       <div className="grid gap-1.5">
-        {items.map((it) => <ItemLine key={it.id} it={it} canEdit={canEdit} onRedesign={() => { setDlg({ item_id: it.id, label: it.description }); setErr(""); }}
+        {items.map((it) => <ItemLine key={it.id} it={it} nilai={nilai[it.id]} canEdit={canEdit} onRedesign={() => { setDlg({ item_id: it.id, label: it.description }); setErr(""); }}
           canCancel={cancelOpen && it.status !== "cancelled"} onCancel={() => { setCancelDlg(it); setCancelReason(""); setErr(""); }} />)}
       </div>
       {legacyRedesign && canEdit && (
@@ -96,14 +97,19 @@ export default function SpecialOrderItemsPanel({ order, canEdit, onCreated, canC
   );
 }
 
-function ItemLine({ it, canEdit, onRedesign, canCancel, onCancel }) {
+function ItemLine({ it, nilai, canEdit, onRedesign, canCancel, onCancel }) {
   const dr = it.design_request;
   const off = it.status === "cancelled";
   return (
     <div className={`flex flex-wrap items-center justify-between gap-2 rounded border px-2 py-1.5 ${off ? "border-[#F3D6D3] bg-[#FDF6F5]" : "border-[#F0F0F3] bg-[#FAFBFC]"}`}
       data-testid={`special-order-item-${it.line_no}`}>
       <div className="min-w-0 text-[11.5px]">
-        <p className={`font-semibold ${off ? "text-[#8E8E93] line-through" : ""}`}>{it.line_no}. {it.description} · {it.quantity} {it.unit}</p>
+        <p className={`font-semibold ${off ? "text-[#8E8E93] line-through" : ""}`}>{it.line_no}. {it.description} · {formatQty(off ? it.quantity : nilai?.quantity ?? it.quantity)} {nilai?.unit || it.unit}</p>
+        {nilai && (off ? nilai.keterangan : nilai.line_total > 0) && (
+          <p className="text-fs-12 text-[color:var(--kn-text-2)]" data-testid={`special-order-item-value-${it.line_no}`}>
+            {off ? nilai.keterangan : `${formatCurrency(nilai.line_total)}${nilai.keterangan ? ` · ${nilai.keterangan}` : ""}`}
+          </p>
+        )}
         {off && (
           <p className="text-[10.5px] font-semibold text-[#A8221A]" data-testid={`special-order-item-cancelled-${it.line_no}`}>
             Dibatalkan{it.cancelled_by ? ` oleh ${it.cancelled_by}` : ""}{it.cancelled_at ? ` · ${formatDate(it.cancelled_at)}` : ""} — {it.cancel_reason}

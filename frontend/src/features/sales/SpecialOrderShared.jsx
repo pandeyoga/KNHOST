@@ -73,6 +73,13 @@ export const tahapOptions = (stats = {}) => [
   ...TAHAP.map((t) => ({ value: t.value, label: `${t.label} (${stats[t.value]?.count || 0})` }))];
 export const tahapLabel = (value) => TAHAP.find((t) => t.value === value)?.label || "";
 
+/** Nilai yang berlaku sekarang, dihitung server (`nilai`): sesudah menjadi pesanan penjualan sama dengan tagihannya. Layar tidak
+ *  menghitungnya sendiri; hanya data yang belum membawanya (mis. baru dibuat) yang memakai nilai awalnya. */
+export const nilaiPesanan = (order) => order?.nilai?.grand_total ?? order?.total_amount ?? 0;
+/** Barang beserta jumlah dan nilainya sekarang. `batal` = ikutkan yang batal (bertanda, nilainya nol). */
+export const barisPesanan = (order, { batal = false } = {}) => (order?.nilai?.baris
+  || (order?.items || []).map((i) => ({ ...i, item_id: i.id, status: i.status === "cancelled" ? "batal" : "aktif" }))).filter((b) => batal || b.status !== "batal");
+
 /** Keterangan sisa yang ditutup: "Ditutup, kurang 13,36 yard" ("" = tidak ada sisa yang ditutup). */
 export const sisaDitutup = (order) => {
   const c = order?.closed_short;

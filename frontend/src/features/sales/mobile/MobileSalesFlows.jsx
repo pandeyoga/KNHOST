@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Camera, Check, ClipboardPen, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { diffMoney, formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
-import { odPhaseOf, PartialShipping, phaseLabelOf } from "../SpecialOrderShared";
+import { barisPesanan, nilaiPesanan, odPhaseOf, PartialShipping, phaseLabelOf } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import { sisaPesanan } from "./tagihanPelanggan";
 import KNSelect from "../../../components/KNSelect";
@@ -242,6 +242,7 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
   };
   if (!od) return <div className="p-3">{err ? <div className="notice-bar danger text-xs">{err}</div> : <p className="text-xs m-muted">Memuat…</p>}</div>;
   const item = od.custom_item || {};
+  const nilai = Object.fromEntries((od.nilai ? barisPesanan(od, { batal: true }) : []).map((b) => [b.item_id, b]));   // G1-H — jumlah & nilai yang berlaku
   const pricing = od.chain?.pricing || {};
   const phases = od.chain?.phases || [];
   const phaseIdx = phases.findIndex(([k]) => k === (od.chain?.phase || od.status));
@@ -256,8 +257,9 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
           <div className="mt-1.5 space-y-1.5" data-testid="m-od-items">
             {od.items.map((it, i) => (
               <div key={it.key || i} className="rounded-lg border border-[#EFF0F2] p-2 text-[11.5px]" data-testid={`m-od-item-${i}`}>
-                <p className="font-semibold">{i + 1}. {it.description || "-"}</p>
-                <p className="m-muted">{formatQty(it.quantity)} {it.unit}{it.target_price ? ` · target ${formatCurrency(it.target_price)}/${it.unit}` : ""}{(it.request_types || []).length ? ` · ${it.request_types.join(", ")}` : ""}</p>
+                <p className="font-semibold"><span className={it.status === "cancelled" ? "line-through" : ""}>{i + 1}. {it.description || "-"}</span>{it.status === "cancelled" && <span className="ml-1 text-[color:var(--kn-danger-text)]">Batal</span>}</p>
+                {nilai[it.id] && <p className="tabular-nums" data-testid={`m-od-item-value-${i}`}>{formatCurrency(nilai[it.id].line_total)}{nilai[it.id].keterangan ? ` · ${nilai[it.id].keterangan}` : ""}</p>}
+                <p className="m-muted">{formatQty(it.status === "cancelled" ? it.quantity : nilai[it.id]?.quantity ?? it.quantity)} {it.unit}{it.target_price ? ` · target ${formatCurrency(it.target_price)}/${it.unit}` : ""}{(it.request_types || []).length ? ` · ${it.request_types.join(", ")}` : ""}</p>
                 {it.notes && <p className="m-muted">{it.notes}</p>}
                 <WantedColors colors={it.color_targets} testId={`m-od-item-colors-${i}`} className="mt-1" />
               </div>
@@ -285,6 +287,7 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
           ? <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.price_per_unit || i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(pricing.total)}</p>
           : <p className="mt-2 text-[12px]" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.price_per_unit || pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(pricing.total)}</p>)}
         {od.chain?.so && <p className="mt-1 text-[11.5px] text-[#1B7F4B]">Sudah menjadi pesanan {od.chain.so.number}</p>}
+        <p className="mt-1 text-[12px]" data-testid="m-od-total">Nilai pesanan <b className="tabular-nums">{formatCurrency(nilaiPesanan(od))}</b>{od.nilai?.keterangan && <span className="block text-[11px] m-muted">{od.nilai.keterangan}</span>}</p>
         <PartialShipping order={od} className="text-[11.5px]" />
         {od.status === "draft" && <button className="primary-button mt-3 flex w-full items-center justify-center gap-1.5 py-2.5" disabled={busy} onClick={submit} data-testid="m-od-submit"><Send size={14} /> Ajukan untuk persetujuan</button>}
       </div>

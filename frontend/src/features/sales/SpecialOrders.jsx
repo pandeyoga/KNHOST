@@ -15,7 +15,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { AlertCircle, CheckCircle2, Clock, Loader2, Package, Plus, Sparkles, X } from "lucide-react";
 import CreateSpecialOrderForm from "./CreateSpecialOrderForm";
 import SpecialOrderDetail from "./SpecialOrderDetail";
-import { StatusPill, fmtDay, odPhaseOf, sisaDitutup, tahapLabel, tahapOptions } from "./SpecialOrderShared";
+import { barisPesanan, nilaiPesanan, StatusPill, fmtDay, odPhaseOf, sisaDitutup, tahapLabel, tahapOptions } from "./SpecialOrderShared";
 import { SearchBox } from "../../components/ListControls";
 import { ListToolbar, MetricRow, PageHeader } from "../../components/ListPageParts";   // pola UI 16 Nov
 import usePagedRows from "../../hooks/usePagedRows";
@@ -244,7 +244,7 @@ function SpecialOrderList({ orders, onOpen }) {
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px]">
               <span className="text-muted">{order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "Tenggat —"}{sisaDitutup(order) ? ` · ${sisaDitutup(order)}` : ""}</span>
-              <b className="tabular-nums">{formatCurrency(order.total_amount)}</b>
+              <b className="tabular-nums" data-testid={`special-order-card-total-${order.id}`}>{formatCurrency(nilaiPesanan(order))}</b>
             </div>
           </button>
         ))}
@@ -296,7 +296,7 @@ function SpecialOrderList({ orders, onOpen }) {
                 </td>
                 {/* Cek UI UAT v3 (S13) — OD multi-item dulu hanya menampilkan qty & harga target item pertama. */}
                 {(() => {
-                  const items = (order.items || []).filter((i) => i.status !== "cancelled");
+                  const items = barisPesanan(order);   // G1-H — jumlah yang berlaku (sesudah batal/sisa ditutup)
                   const units = [...new Set(items.map((i) => i.unit || "meter"))];
                   const multi = items.length > 1;
                   // Audit UI 24 Okt (120) — satuan berbeda TIDAK dijumlah; tampil per satuan (dulu hanya item pertama).
@@ -306,7 +306,7 @@ function SpecialOrderList({ orders, onOpen }) {
                     <td className="whitespace-nowrap text-right tabular-nums" data-testid={`special-order-qty-${order.id}`}>
                       {multi
                         ? perUnit.map(({ u, q }, ix) => <span key={u}>{ix > 0 ? " · " : ""}<strong>{formatQty(q)}</strong> {u}</span>)
-                        : <><strong>{formatQty(order.custom_item?.quantity)}</strong> {order.custom_item?.unit}</>}
+                        : <><strong>{formatQty(items[0]?.quantity ?? order.custom_item?.quantity)}</strong> {items[0]?.unit || order.custom_item?.unit}</>}
                       {/* Audit UI 24 Okt (120) — "@ Rp 0" dulu tampil saat harga target kosong padahal total terisi. */}
                       <div className="text-[11px] text-muted">
                         {multi ? "harga per item" : target > 0 ? `@ ${formatCurrency(target)}` : "harga di rincian"}
@@ -315,11 +315,12 @@ function SpecialOrderList({ orders, onOpen }) {
                   </>);
                 })()}
                 <td className="whitespace-nowrap text-right font-semibold tabular-nums">
-                  {formatCurrency(order.total_amount)}
+                  <span data-testid={`special-order-total-${order.id}`}>{formatCurrency(nilaiPesanan(order))}</span>
+                  {order.nilai?.keterangan && <div className="text-fs-12 font-normal text-muted">{order.nilai.keterangan}</div>}
                 </td>
                 <td>
                   <StatusPill status={order.status} phase={odPhaseOf(order)} />
-                  {sisaDitutup(order) && <div className="mt-0.5 text-[10.5px] text-[color:var(--kn-warning-text)]" data-testid={`special-order-closed-${order.id}`}>{sisaDitutup(order)}</div>}
+                  {sisaDitutup(order) && <div className="mt-0.5 text-fs-12 text-[color:var(--kn-warning-text)]" data-testid={`special-order-closed-${order.id}`}>{sisaDitutup(order)}</div>}
                 </td>
                 <td className="whitespace-nowrap text-muted">
                   {order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "—"}

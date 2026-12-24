@@ -6,6 +6,7 @@ ditampilkan sebagai "belum dipetakan" (LN-110-T02), tidak diam-diam hilang.
 """
 from typing import Any, Dict, List, Optional
 
+from services.special_order_nilai import TAHAP as _NILAI_PESANAN_KHUSUS
 from services.special_order_status import EKSPRESI as _KEADAAN_PESANAN_KHUSUS
 
 # UAT 24 Okt (audit UI tahap 2, G5-14) — kolom kode (status, status bayar, jenis pesanan) dulu tercetak mentah di
@@ -147,9 +148,10 @@ DATASETS: List[Dict[str, Any]] = [
      "grain": "1 baris = 1 pesanan khusus", "key": "id", "perm": ("order", "view"),
      "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
      # G1-H — status = keadaan yang tampil di layar ("Dikirim sebagian" bukan "Siap"), juga saat disaring/diurutkan.
-     "stages": [{"$addFields": {"status_tampil": _KEADAAN_PESANAN_KHUSUS}}],
+     # Nilai = yang berlaku (sama dengan pesanan penjualan & tagihannya).
+     "stages": [{"$addFields": {"status_tampil": _KEADAAN_PESANAN_KHUSUS}}, *_NILAI_PESANAN_KHUSUS],
      "columns": [C("number", "No."), C("status", "Status", path="status_tampil"), C("customer_name", "Pelanggan"),
-                 C("total_amount", "Nilai", "money"), C("expected_delivery", "Perkiraan kirim", "date"),
+                 C("total_amount", "Nilai", "money", path="nilai_tampil"), C("expected_delivery", "Perkiraan kirim", "date"),
                  C("created_at", "Dibuat", "datetime"), C("entity_id", "ID badan usaha")],
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "shipments", "label": "Pengiriman (Surat Jalan)", "group": "Gudang & Logistik", "collection": "shipments",
