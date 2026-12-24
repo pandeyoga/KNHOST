@@ -43,8 +43,10 @@ def lihat(c):
     s = o["steps"][0]
     mv = list(mdb.inventory_movements.find({"source_document": {"$regex": "^" + c["id"]}}))
     kain = list(mdb.inventory_rolls.find({"acquired.ref_id": c["id"], "product_id": KAIN}))
+    bon = [b["id"] for b in mdb.vendor_bills.find({"makloon_order_id": c["id"]})]
     return {"status": (o["status"], s["status"], "saga_lock" in o, s.get("gl_status")),
-            "je": sorted((j["source_type"], j["total_debit"]) for j in mdb.journal_entries.find({"source_id": {"$regex": c["id"]}})),
+            "je": sorted((j["source_type"], j["total_debit"]) for j in mdb.journal_entries.find(
+                {"$or": [{"source_id": {"$regex": c["id"]}}, {"source_id": {"$in": bon}}]})),
             "tagihan": sorted(b["grand_total"] for b in mdb.vendor_bills.find({"makloon_order_id": c["id"]})),
             "mutasi": sorted((m["movement_type"], round(m["quantity"], 2)) for m in mv),
             "bahan": sorted((r["status"], round(r["length_remaining"], 2), len(r.get("belah_tertunda") or [])) for r in mdb.inventory_rolls.find(
