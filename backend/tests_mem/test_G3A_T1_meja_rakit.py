@@ -58,7 +58,7 @@ async def test_U1_penyetuju_po_tanpa_acuan_mendapat_meja_berisi_po(klien, sesi, 
     r = await _meja(klien, sesi, await akun(rid))
     assert r.status_code == 200, r.text
     assert _ids(r.json()) == ["giliran_saya", "po_acc"]
-    assert r.json()["title"] == "Meja Saya"
+    assert r.json()["title"] == "Kotak Kerja"
 
 
 async def test_U2_desainer_lepas_tanpa_acuan(klien, sesi, akun, peran_tanpa_acuan):

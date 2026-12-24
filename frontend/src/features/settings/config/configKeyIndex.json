@@ -2775,6 +2775,38 @@
    "penjualan",
    "pesanan-khusus"
   ],
+  "sales.special_order_lama_desain": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_labdip": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_sample": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_acc": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_bahan": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_makloon": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_qc": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_kirim": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
   "sales.sample_catalogue_base_qty": [
    "penjualan",
    "pesanan-khusus"
@@ -3012,6 +3044,10 @@
    "meja-kerja"
   ],
   "tugas.berulang_hari_kerja": [
+   "pengingat-dokumen",
+   "meja-kerja"
+  ],
+  "tugas.aturan_otomatis": [
    "pengingat-dokumen",
    "meja-kerja"
   ],

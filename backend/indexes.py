@@ -319,6 +319,20 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("assignee_id", A), ("status", A), ("due_sort", A)],
         [("entity_id", A), ("created_by_id", A), ("status", A)],
         [("template_id", A), ("period_key", A)],
+        # G8-B — tugas otomatis: cari tugas satu dokumen, dan semua tugas terbuka satu aturan
+        [("doc_ref.id", A), ("aturan", A)],
+        [("aturan", A), ("status", A)],
+        [("tim_izin", A), ("status", A)],
+    ],
+    # G8-B — obrolan (satu ruang urut waktu), kanal per PT, dan kapan kanal terakhir dibuka seseorang
+    "kerja_pesan": [
+        [("ruang_tipe", A), ("ruang_id", A), ("at", D)],
+    ],
+    "kerja_kanal": [
+        [("entity_id", A), ("arsip", A)],
+    ],
+    "kerja_baca": [
+        [("user_id", A)],
     ],
     "todo_templates": [
         [("entity_id", A), ("active", A)],
@@ -801,6 +815,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "cash_vouchers",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
+    # G8-B — pesan obrolan (`kps_…`) dan kanal tim (`kkn_…`)
+    "kerja_pesan", "kerja_kanal",
     # G6-D — rencana kunjungan: id turunan PT+sales+tanggal+toko (kirim ulang = satu baris).
     "visit_plans",
     # G8-A — katalog (`ekt_…`) dan kunjungan (id turunan katalog + penanda pengunjung: kiriman bersamaan = satu baris).

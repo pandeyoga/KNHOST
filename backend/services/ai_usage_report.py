@@ -11,6 +11,7 @@ from services import ai_cost
 from services.analytics_time import WIB, now_wib
 
 FEATURE_LABELS = {"bi_chat": "Chat Tanya KN", "bi_template": "Ringkasan AI laporan",
+                  "kerja_asisten": "Ringkasan obrolan (Kotak Kerja)",
                   "bi_prewarm": "Pemanasan cache", "bi_chat_eval": "Evaluasi model (admin)",
                   "ocr_dn": "Baca surat jalan (OCR)"}
 BI_FEATURES = ai_cost.BI_FEATURES

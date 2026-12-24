@@ -58,9 +58,9 @@ TATA_LETAK: Dict[str, tuple] = {
 # Keputusan pemilik K-03 (26 Okt) — kolom nilai SO/PO di Meja Saya = grand total → diberi label tegas (sama dengan
 # Pusat Dokumen, Persetujuan Pembelian & PDF: "Total" = termasuk PPN, DPP = rincian).
 TOTAL_LABEL = "Total (termasuk PPN)"
-# R9 (MEJA-8) — satu nama di layar: "Meja Saya" untuk semua jenis meja. Jenis meja disebut di pengaturan peran
-# ("Meja Saya · Manajer"), bukan di judul layar.
-LABEL = {k: "Meja Saya" for k in ROLES}
+# R9 (MEJA-8), G8-B — satu nama di layar: "Kotak Kerja" untuk semua jenis meja. Jenis meja disebut di pengaturan peran
+# ("Kotak Kerja · Manajer"), bukan di judul layar.
+LABEL = {k: "Kotak Kerja" for k in ROLES}
 
 
 def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
@@ -383,7 +383,8 @@ async def warehouse_queues(scope, ids) -> List[Dict[str, Any]]:
                      age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
                      badge="tertahan bayar" if _gate.desk_note(holds.get(t.get("order_id"))) else t.get("status", ""),
                      action="Kerjakan",
-                     extra={"flow_type": t.get("flow_type") or "", "po_id": t.get("po_id") or "",
+                     extra={"flow_type": t.get("flow_type") or "", "po_id": t.get("po_id") or "", "status": t.get("status", ""),
+                            "order_id": t.get("order_id") or "", "warehouse_id": t.get("warehouse_id") or "",
                             "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks],
                action_label="Kerjakan", owner="warehouse", value_kind="count", value_label="Tugas"),
         _queue("po_terima", "PO menunggu penerimaan", "Barang pemasok yang akan/sedang diterima.",
@@ -534,34 +535,59 @@ async def escalation_queue(scope, ids) -> Dict[str, Any]:
         action_label="Putuskan", owner="warehouse", value_kind="count", value_label="Tugas")
 
 
-async def tugas_queue(actor: Dict[str, Any], scope: Dict[str, Any]) -> Dict[str, Any]:
-    """G4-E (N5-1) — antrean "Tugas saya": tugas TERBUKA yang ditugaskan kepada pelaku (tenggat terdekat dulu; tanpa tenggat di
-    akhir) + tugas yang menunggu pelaku PERIKSA sebagai pemberi tugas. Hanya milik pelaku sendiri (tugas orang lain ada di
-    halaman Tugas Saya, `task.view_team`). Tanpa nominal."""
+def baris_tugas(docs: List[Dict[str, Any]], uid: str, *, tab: str = "") -> List[Dict[str, Any]]:
+    """Baris daftar untuk tugas yang masih berjalan (antrean "Tugas saya"; `tab` = "Saya minta" di Kotak Kerja). Tanpa nominal."""
     from services import todo_service as td
-    from services.work_desk_service import _ent_q
-    uid = str(actor.get("id") or "")
-    q = {**_ent_q(scope or {}), "$or": [{"assignee_id": uid, "status": td.STATUS_TERBUKA},
-                                        {"created_by_id": uid, "assignee_id": {"$ne": uid}, "status": td.STATUS_PERIKSA}]}
-    docs = await db.todo_tasks.find(q, {"_id": 0}).sort([("due_sort", 1), ("priority_rank", 1), ("created_at", 1)]).to_list(200)
+    from services.payment_code_service import label_tanggal
     hari = td.hari_ini()
     rows = []
     for t in docs:
-        periksa = t.get("status") == td.STATUS_PERIKSA
+        periksa, ditolak = t.get("status") == td.STATUS_PERIKSA, t.get("jawaban") == td.DITOLAK
         lewat = bool(t.get("due_date") and not periksa and t["due_date"] < hari)
         telat = (date.fromisoformat(hari) - date.fromisoformat(t["due_date"])).days if lewat else 0
-        dari = f"dari {t.get('created_by_name') or '—'}" if t.get("created_by_id") != uid else "tugas saya sendiri"
-        sub = " · ".join(x for x in (f"Tenggat {t['due_date']}" if t.get("due_date") else "Tanpa tenggat",
-                                     f"dikerjakan {t.get('assignee_name')}" if periksa else dari) if x)
-        rows.append(_row(ref_type="todo_task", ref_id=t["id"], number="", title=t.get("title", ""), subtitle=sub, value=0.0,
-                         age_days=telat if lewat else _age_days(t.get("created_at")),
-                         at=t["due_date"] if lewat else t.get("created_at"),
-                         badge="Perlu diperiksa" if periksa else ("Lewat tenggat" if lewat else (t.get("priority") or "normal").capitalize()),
-                         action="Periksa" if periksa else "Kerjakan", action_kind="open",
-                         extra={"priority": t.get("priority", "normal")}, entity_id=t.get("entity_id", ""),
-                         age_kind="overdue" if lewat else "wait"))
-    return _queue("tugas_saya", "Tugas saya", "Tugas manual dan berulang yang menunggu Anda — lewat tenggat tampil paling atas.",
-                  rows, action_label="Kerjakan", owner="me", value_kind="count", value_label="Tugas")
+        orang, tim = t.get("assignee_name") or "", t.get("tim_nama") or "belum ada yang mengerjakan"
+        if ditolak:
+            dari = f"ditolak {t.get('ditolak_oleh') or orang}: {t.get('alasan_tolak') or '—'}"
+        elif not t.get("assignee_id"):
+            dari = tim
+        elif t["assignee_id"] != uid:
+            dari = f"dikerjakan {orang}"
+        elif t.get("source") == td.OTOMATIS:
+            dari = t.get("aturan_label") or "tugas otomatis"
+        else:
+            dari = "tugas saya sendiri" if t.get("created_by_id") == uid else f"dari {t.get('created_by_name') or '—'}"
+        waktu = f"Tenggat {label_tanggal(t['due_date'])}" if t.get("due_date") else "Tanpa tenggat"
+        badge = ("Perlu diperiksa" if periksa else "Ditolak" if ditolak else "Lewat tenggat" if lewat
+                 else "Belum dijawab" if t.get("jawaban") == td.MENUNGGU else "Belum diambil" if not t.get("assignee_id")
+                 else "Prioritas tinggi" if t.get("priority") == "tinggi" else "Terbuka")
+        aksi = ("Periksa" if periksa else "Serahkan ulang" if ditolak else "Buka" if tab
+                else "Jawab" if t.get("jawaban") == td.MENUNGGU else "Kerjakan")
+        ref = t.get("doc_ref") or {}
+        rows.append(_row(ref_type="todo_task", ref_id=t["id"], number="" if ref.get("type") == "customer" else ref.get("number", ""),
+                         title=t.get("title", ""), subtitle=f"{waktu} · {dari}", value=0.0,
+                         age_days=telat if lewat else _age_days(t.get("created_at")), at=t["due_date"] if lewat else t.get("created_at"),
+                         badge=badge, action=aksi, action_kind="open",
+                         extra={"priority": t.get("priority", "normal"), "due_date": t.get("due_date", ""), "source": t.get("source", ""),
+                                "aturan": t.get("aturan", ""), "gudang_id": t.get("gudang_id", ""), "doc_ref": t.get("doc_ref")},
+                         entity_id=t.get("entity_id", ""), age_kind="overdue" if lewat else "wait"))
+    return rows
+
+
+async def tugas_queue(actor: Dict[str, Any], scope: Dict[str, Any]) -> Dict[str, Any]:
+    """G4-E (N5-1) — antrean "Tugas saya": tugas TERBUKA yang ditugaskan kepada pelaku (tenggat terdekat dulu; tanpa tenggat di
+    akhir) + tugas yang menunggu pelaku PERIKSA sebagai pemberi tugas. G8-B: + tugas tim yang belum diambil dan boleh ia
+    kerjakan, + tugas yang ia berikan/teruskan lalu DITOLAK (harus diserahkan ulang). Tanpa nominal."""
+    from services import todo_service as td
+    from services.work_desk_service import _ent_q
+    uid = str(actor.get("id") or "")
+    saya = td.klausa_tampil(actor, "saya", tim_ids=None, view_team=False, tugas_tim=await td.tugas_tim_giliran(actor))
+    q = {"$and": [_ent_q(scope or {}), {"$or": [
+        {"$and": [saya, {"status": td.STATUS_TERBUKA}]},
+        td.klausa_kembali(uid)]}]}
+    docs = await db.todo_tasks.find(q, {"_id": 0}).sort([("due_sort", 1), ("priority_rank", 1), ("created_at", 1)]).to_list(200)
+    out = _queue("tugas_saya", "Tugas saya", "Tugas manual, berulang, dan otomatis yang menunggu Anda — lewat tenggat tampil paling atas.",
+                 baris_tugas(docs, uid), action_label="Kerjakan", owner="me", value_kind="count", value_label="Tugas")
+    return {**out, "count": await db.todo_tasks.count_documents(q)} if len(docs) == 200 else out
 
 
 async def _bangun_sumber(sumber: str, actor: Dict[str, Any], scope: Dict[str, Any], ids: List[str],
@@ -616,5 +642,5 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
     queues = [q for q in queues if tampil(str(q.get("id") or ""))]
     from services.work_desk_service import tandai_pratinjau
     queues = await tandai_pratinjau(queues, actor)   # G2-C2 (12-IZ-06) — "boleh pratinjau" per baris
-    return {"role": role, "title": LABEL.get(role, "Meja Saya"), "queues": queues,
+    return {"role": role, "title": LABEL.get(role, "Kotak Kerja"), "queues": queues,
             "total_items": sum(len(q["rows"]) for q in queues), "generated_at": _days_ago(0)}

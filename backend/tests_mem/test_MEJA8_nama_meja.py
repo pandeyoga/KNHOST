@@ -18,9 +18,9 @@ async def test_label_meja(klien, kepala_admin):
 
 
 def test_judul_meja_saya_tunggal():
-    """R9 — judul meja di layar Meja Saya selalu "Meja Saya", apa pun jenis mejanya."""
+    """R9 — judul meja di layar Meja Saya selalu "Kotak Kerja", apa pun jenis mejanya."""
     from services import role_desk_service as svc
-    assert set(svc.LABEL.values()) == {"Meja Saya"}
+    assert set(svc.LABEL.values()) == {"Kotak Kerja"}
 
 
 @pytest.mark.parametrize("rel", ["services/work_desk_service.py", "routers/sample_orders.py", "role_registry.py",

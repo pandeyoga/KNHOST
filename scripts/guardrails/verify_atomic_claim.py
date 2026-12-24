@@ -44,6 +44,8 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     # ── Tanya KN F1 (2026-09-27) ────────────────────────────────────────────────────────
     ("ai_analytics.py", "POST /schedules/{schedule_id}/run"): ("none", "laporan terjadwal manual: hasil template (ai_results baru, id acak) + riwayat run append-only + notifikasi log + $set last_run_* satu dokumen jadwal; tidak ada saldo/status bisnis; ulangan hanya membuat run baru"),
     ("ai_analytics.py", "POST /facts/rebuild"): ("none", "bangun ulang tabel turunan fact_sales_lines (delete_many+insert_many per SO, idempoten; ulangan menghasilkan baris identik) + audit append-only; tidak menyentuh dokumen bisnis/saldo"),
+    # ── G8-B (2026-12-24) — obrolan dokumen, tugas, dan kanal ──────────────────────────────
+    ("kerja.py", "POST /obrolan/{tipe}/{ruang_id}"): ("none", "sisip satu pesan (kerja_pesan, id acak) lalu $set penanda pesan terakhir kanal / $addToSet pemantau tugas (idempoten) + notifikasi; tidak ada saldo/status dokumen; ulangan hanya menambah pesan"),
     # ── G6-D (2026-12-24) — kunjungan & prospek ─────────────────────────────────────────
     ("hr_tracking.py", "POST /hr/visits/{visit_id}/check-out"): ("service_cas", "find_one_and_update hr_visits berprasyarat status ongoing (kalah → 409) SEBELUM rencana kunjungan ditutup; visit_plans juga bersyarat status rencana", "kunjungan_service.selesai"),
     ("crm_omnichannel.py", "PATCH /crm/leads/{lead_id}"): ("none", "satu dokumen crm_leads ($set isian + $push riwayat tahap); catatan kegiatan memakai id tetap + $setOnInsert sehingga ulangan tidak menggandakan; tidak ada saldo/stok/jurnal"),

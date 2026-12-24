@@ -325,7 +325,7 @@ async def test_PRT4_U11_meja_saya_dari_kategori(klien, kepala_admin, peran_tanpa
     assert r.status_code == 200, r.text
     r = await klien.get("/api/desks/me", headers=h)
     assert r.status_code == 200, r.text
-    assert r.json()["title"] == "Meja Saya"
+    assert r.json()["title"] == "Kotak Kerja"
 
 
 async def test_PRT4_U12_kpi_sales_lain_butuh_izin(klien, peran_tanpa_acuan, peran_manajer_kosong, peran_sopir, akun,

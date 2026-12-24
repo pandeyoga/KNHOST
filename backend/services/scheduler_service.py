@@ -112,6 +112,12 @@ async def _todo_recurring_job():
     return await job_todo_recurring()
 
 
+async def _tugas_otomatis_job():
+    """G8-B — samakan tugas otomatis dengan pekerjaan dokumennya (impor tunda: tanpa siklus)."""
+    from services.tugas_otomatis import job_sapuan
+    return await job_sapuan()
+
+
 async def _sales_followup_job():
     """G6-D — pengingat tindak lanjut sales yang jatuh hari ini (impor tunda: tanpa siklus)."""
     from services.tindak_lanjut import job_pengingat
@@ -274,6 +280,13 @@ JOBS: List[Dict[str, Any]] = [
                     "tenggat bawaan, pemberitahuan lewat tenggat, harian hanya hari kerja). Idempotent: satu tugas per templat "
                     "per periode per penerima dan satu pemberitahuan per tugas, jadi boleh dijalankan berkali-kali.",
      "kind": "daily", "hour": 5, "minute": 35, "fn": _todo_recurring_job, "link": "todo-tasks"},
+    # ── G8-B ─────────────────────────────────────────────────────────────
+    {"id": "tugas_otomatis", "label": "Tugas Otomatis dari Dokumen",
+     "description": "Memastikan setiap pekerjaan dokumen (ambil barang, labdip ditolak, retur siap diperiksa, tagihan lewat jatuh "
+                    "tempo, dan lain-lain) punya tugas di Kotak Kerja, dan menutup tugas yang pekerjaannya sudah selesai. Tugas "
+                    "biasanya sudah dibuat seketika; sapuan ini menyusulkan yang terlewat. Aturannya di Pengaturan › Persetujuan, "
+                    "pengingat & dokumen › Meja kerja. Aman dijalankan berkali-kali.",
+     "kind": "interval", "interval_minutes": 5, "fn": _tugas_otomatis_job, "link": "my-desk"},
     # ── G6-D ─────────────────────────────────────────────────────────────
     {"id": "sales_followup_reminder", "label": "Pengingat Tindak Lanjut Sales",
      "description": "Memberi tahu sales tindak lanjut yang jatuh hari ini (dari kunjungan, prospek, dan catatan interaksi). "
@@ -540,6 +553,7 @@ JOB_THRESHOLDS: Dict[str, tuple] = {
     "lpj_tenggat_reminder": ("kas.lpj_tenggat_hari",),
     "makloon_tenggat_reminder": ("makloon.peringatan_sebelum_tenggat_hari",),   # G2-F
     "depreciation_auto": ("aset.tanggal_penyusutan_otomatis",),   # G3-E2 (O6-4)
+    "tugas_otomatis": ("tugas.aturan_otomatis",),   # G8-B
     "todo_recurring": ("tugas.berulang_hari_kerja", "tugas.lewat_tenggat_beri_tahu"),   # G4-E (N5-1)
 }
 

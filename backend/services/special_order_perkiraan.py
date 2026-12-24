@@ -304,11 +304,17 @@ async def segarkan(od_id: str) -> Optional[Dict[str, Any]]:
         sebab = _sebab(lama, baru) if mundur else {}
         ringkas = {k: baru[k] for k in ("tanggal", "tahap", "nama_tahap", "pemegang", "terlambat", "lewat_hari", "tahap_terlambat")}
         ringkas["sebab"] = sebab.get("teks") or (lama.get("sebab") or "" if baru["terlambat"] else "")
+        # G8-B — kemunduran terakhir yang belum pulih: bahan tugas "kabari pelanggan" di Kotak Kerja
+        m = ({"dari": lama["tanggal"], "ke": baru["tanggal"], "at": now_iso(), "sebab": sebab.get("teks") or ""} if mundur
+             else lama.get("mundur") or {})
+        ringkas["mundur"] = m if m and baru["tanggal"] > m["dari"] else {}
         ringkas["rinci"] = {f"{b['id'] or 'main'}:{t['tahap']}": t["perkiraan"] for b in baru["barang"] for t in b["tahap"]}
         await db.special_orders.update_one({"id": od_id}, {"$set": {
             "perkiraan": {**ringkas, "dihitung_at": now_iso()}, "rencana_tahap": baru["rencana"]}})
         if mundur:
             await _beri_tahu(od, baru, sebab)
+            from services import doc_events
+            doc_events._kabari_pendengar("special_orders", od_id)   # noqa: SLF001 — statusnya tetap, jadi tidak ada kejadian
         return ringkas
     except Exception as exc:  # noqa: BLE001 — perkiraan tidak boleh menggagalkan pekerjaan divisi; job harian mengulang
         logger.warning("[perkiraan] %s gagal dihitung ulang: %s", od_id, exc)
