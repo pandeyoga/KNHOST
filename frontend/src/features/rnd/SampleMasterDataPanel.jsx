@@ -35,7 +35,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
     onAct(async () => { await approveSpec(spec.id, { sku: skuKirimAcc(md.kode_sku, sku), name: spec.title, price: 0, note: `ACC dari permintaan ${sample.number}`, override_reason: ov }); setShowAcc(false); }, "Spesifikasi disetujui dan kode barangnya dibuat. Barang belum boleh dijual sampai dirilis.");
   };
   const doRelease = async () => {
-    const ov = await specOverride(spec.id, "Rilis produk");
+    const ov = await specOverride(spec.id, "Rilis barang");
     if (ov === null) return;
     const reason = await askReason({ title: `Rilis ${prod?.sku}?`, message: "Barang ini jadi boleh dipesan dan dijual.", confirmLabel: "Rilis" });
     if (!reason) return;

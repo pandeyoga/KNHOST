@@ -81,7 +81,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
     if (ov !== null) act(() => approveSpec(spec.id, { sku: skuKirimAcc(spec.kode_sku, sku), name, price: price || 0, note: "", override_reason: ov }));
   }
   async function rilis() {
-    const ov = await specOverride(spec.id, "Rilis produk");
+    const ov = await specOverride(spec.id, "Rilis barang");
     if (ov !== null) act(() => releaseProduct(spec.id, "Sample sudah ACC & kontrak harga siap", "", ov));
   }
 

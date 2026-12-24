@@ -27,13 +27,13 @@ export const LEGACY_TYPE_VIEW = { labdip: "rnd-labdip", handfeel: "rnd-handfeel"
  */
 export const PURPOSE_OPTIONS = [
   { key: "all", label: "Semua tujuan" },
-  { key: "new_development", label: "Produk baru" },
+  { key: "new_development", label: "Barang baru" },
   { key: "revalidation", label: "Uji ulang" },
 ];
 
 export const RESULT_OPTS = [
   { value: "", label: "Semua hasil" }, { value: "acc", label: "Sudah ada ACC" },
-  { value: "revisi", label: "Hasil terakhir: revisi" }, { value: "pending", label: "Menunggu hasil supplier" },
+  { value: "revisi", label: "Hasil terakhir: revisi" }, { value: "pending", label: "Menunggu hasil pemasok" },
   { value: "none", label: "Belum ada ronde" },
 ];
 export const PROOF_OPTS = [{ value: "", label: "Bukti: semua" }, { value: "yes", label: "Sudah ada foto bukti" }, { value: "no", label: "Belum ada bukti" }];

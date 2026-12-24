@@ -107,7 +107,7 @@ test("L-03: Desain Baru = FormModal (galat di kaki pop-up); master kategori = po
   await click(q("design-form-save"));
   expect(q("design-form-modal-error").textContent).toMatch(/Judul desain wajib/);
   expect(dlg.contains(q("design-form-modal-error"))).toBe(true);            // galat DI DALAM pop-up
-  expect(q("design-manage-categories-pattern").className).toContain("#0058CC");
+  expect(q("design-manage-categories-pattern").className).toContain("text-kn-action");
   await click(q("design-manage-categories-pattern"));
   const cat = q("category-manager-modal");
   expect(cat.getAttribute("role")).toBe("dialog");

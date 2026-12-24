@@ -46,7 +46,7 @@ export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, test
   }
   return (
     <label className="block" data-testid={`${testId}-wajib`}>
-      <span className="field-label">Kode barang baru, paling sedikit 3 huruf{mode === "wajib" ? ` (${induk} masih berkode format lama)` : ""}</span>
+      <span className="field-label">Kode barang baru wajib diisi, paling sedikit 3 huruf{mode === "wajib" ? ` (${induk} masih berkode format lama)` : ""}</span>
       <input className="field" data-testid={inputTestId} value={sku} placeholder={placeholder}
         onChange={(e) => onSku?.(e.target.value.toUpperCase())} />
     </label>

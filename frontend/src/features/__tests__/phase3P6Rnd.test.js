@@ -212,7 +212,7 @@ test("D-24c: Ubah spesifikasi = FormModal form lengkap (bukan 6 isian), induk ba
   await mount(<SpecFormModal spec={SPEC} lockLinks templateName="Katun Premium" types={[]} onClose={() => {}} onSaved={onSaved} />);
   const dlg = q("spec-form-modal");
   expect(dlg.getAttribute("role")).toBe("dialog");
-  expect(q("spec-form-modal-title").textContent).toContain("Ubah spesifikasi · KSC/SPEC-00001");
+  expect(q("spec-form-modal-title").textContent).toContain("Ubah spesifikasi KSC/SPEC-00001");
   expect(q("spec-variant-link")).toBeNull();
   expect(q("spec-edit-variant").textContent).toContain("Katun Premium");
   // isian lengkap form buat ikut hadir

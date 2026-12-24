@@ -1,18 +1,18 @@
 /**
  * SampleFormModal — buat permintaan Labdip / Handfeel / Proofing.
  * 1 sample = 1 SPESIFIKASI (wajib; menggantikan tab Spesifikasi terpisah) — selalu dibuat baru bersama sample:
- *   1) Spesifikasi produk target (WAJIB, ikut jenis) · 2) Brief untuk supplier (+ pesanan) · 3) Kapan dibutuhkan.
+ *   spesifikasi barang yang dituju (wajib, ikut jenis), lalu permintaan untuk pemasok dan kapan dibutuhkan.
  * Uji bertahap di kain yang sama → tambah JENIS ke permintaan yang sama (tombol "Tambah jenis" di rincian), bukan permintaan baru.
  */
 import { useEffect, useState } from "react";
-import { Beaker, CalendarClock, FlaskConical, Package } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
 import useCatalogMasters from "../../hooks/useCatalogMasters";
 import axios, { API } from "../../services/apiClient";
 import { createSample, listColors, listDesigns, listSamples, rndMeta, sampleTypes } from "./rndApi";
-import { errMsg, typeTone } from "./rndMeta";
+import { errMsg } from "./rndMeta";
+import { Field, Hint, PilihBanyak, PilihSatu } from "./RndField";
 import SampleSpecFields, { EMPTY_SPEC, buildSpecPayload, specProblems, toTarget } from "./SampleSpecFields";
 import { emptyColor } from "./ColorTargetsEditor";
 import ExistingSkuSection from "./ExistingSkuSection";
@@ -23,31 +23,13 @@ const listBaseFabrics = () => axios.get(`${API}/rnd/base-fabrics`).then((r) => r
 // UAT 24 Okt (audit UI tahap 2) — G5-44: contoh isian per jenis (dulu Handfeel/Proofing/Uji ulang memakai contoh labdip
 // "Labdip Katun Combed…", "ΔE 1.5").
 const PLACEHOLDERS = {
-  labdip: { title: "mis. Labdip Katun Combed 150 gsm — biru dongker", brief: "mis. Cocokkan warna target maksimal ΔE 1,5, kirim swatch 3 meter" },
-  handfeel: { title: "mis. Handfeel Rayon Twill 180 gsm", brief: "mis. Rasa lembut & jatuh seperti kain acuan, gramasi 180 gsm ± 5%, kirim 3 meter" },
-  proofing: { title: "mis. Proofing motif Kawung — katun 150 gsm", brief: "mis. Cetak satu repeat penuh sesuai desain, kirim foto hasil cetak + 1 meter" },
-  existing: { title: "mis. Uji ulang SKU dari supplier baru", brief: "mis. Bandingkan dengan SKU aktif (warna & rasa kain), kirim 3 meter" },
-  other: { title: "mis. Sample kain katun 150 gsm", brief: "mis. Jelaskan yang harus dicocokkan supplier & jumlah kiriman" },
+  labdip: { title: "Contoh: Labdip katun combed 150 gsm biru dongker", brief: "Contoh: cocokkan warna target, kirim contoh kain 3 meter" },
+  handfeel: { title: "Contoh: Handfeel rayon twill 180 gsm", brief: "Contoh: rasa lembut dan jatuh seperti kain acuan, kirim 3 meter" },
+  proofing: { title: "Contoh: Proofing motif Kawung katun 150 gsm", brief: "Contoh: cetak satu ulangan motif penuh, kirim foto dan 1 meter" },
+  existing: { title: "Contoh: Uji ulang barang dari pemasok baru", brief: "Contoh: bandingkan warna dan rasa kainnya dengan barang sekarang, kirim 3 meter" },
+  other: { title: "Contoh: Sample katun 150 gsm", brief: "Contoh: yang harus dicocokkan pemasok dan jumlah kirimannya" },
 };
 const hasAcc = (s, code) => s.status === "decided" || (s.rounds || []).some((r) => r.result === "acc" && (!r.type_code || r.type_code === code));
-
-// Audit UI 24 Okt — badge "WAJIB" di judul bagian dihapus: isian wajib sudah bertanda *.
-function Section({ step, icon: Icon, title, hint, children, testId }) {
-  return (
-    <section className="rounded-xl border border-kn-divider bg-kn-neutral-soft p-3" data-testid={testId}>
-      <div className="mb-2.5 flex items-start gap-2">
-        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-kn-action text-fs-12 font-bold text-white">{step}</span>
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-text">
-            <Icon size={13} className="text-kn-text-2" /> {title}
-          </p>
-          {hint && <p className="text-fs-12 text-kn-text-2">{hint}</p>}
-        </div>
-      </div>
-      {children}
-    </section>
-  );
-}
 
 export default function SampleFormModal({ selectedEntity, prefill, lockType = "", purpose = "", onClose, onSaved }) {
   const [colors, setColors] = useState([]);
@@ -126,8 +108,8 @@ export default function SampleFormModal({ selectedEntity, prefill, lockType = ""
   }, [needDesign, passed, policy.require_stage_chain]);
   const skipOk = skipParent && skipReason.trim().length >= REASON_MIN_LENGTH;
   const problems = [...specProblems({ sp, catalog, f, sampleTypes: f.sample_types, types, colorTargets: isLabdip ? colorTargets : null }),
-    ...(needParent && !parentId && !skipParent ? ["sampel handfeel induk yang ACC (labdip produk baru)"] : []),
-    ...(needParent && !parentId && skipParent && !skipOk ? [`alasan lanjut tanpa handfeel ACC (minimal ${REASON_MIN_LENGTH} huruf)`] : [])];
+    ...(needParent && !parentId && !skipParent ? ["handfeel yang sudah ACC"] : []),
+    ...(needParent && !parentId && skipParent && !skipOk ? [`alasan lanjut tanpa handfeel (minimal ${REASON_MIN_LENGTH} huruf)`] : [])];
   const titleOk = f.title.trim().length > 0;
   const typesOk = f.sample_types.length > 0;
   // K-14 (26 Okt) — alasan minimum seragam 5 huruf (server `rnd_revalidation_service.prepare` sama).
@@ -155,7 +137,7 @@ export default function SampleFormModal({ selectedEntity, prefill, lockType = ""
       });
       onSaved?.(created);
     } catch (e) {
-      setErr(errMsg(e, "Gagal membuat permintaan sample."));
+      setErr(errMsg(e, "Permintaan sample belum tersimpan. Coba lagi."));
       setSaving(false);
     }
   };
@@ -163,115 +145,78 @@ export default function SampleFormModal({ selectedEntity, prefill, lockType = ""
   const lockLabel = lockType ? typeLabel(lockType, types).split(" (")[0] : "";
   const ph = isExisting ? PLACEHOLDERS.existing
     : PLACEHOLDERS[lockType || f.sample_types[0]] || PLACEHOLDERS.other;
-  // G5-44: subjudul per tujuan — uji ulang TIDAK membuat SKU/spesifikasi baru (dulu "saat ACC … SKU lahir" untuk semua).
-  const subtitle = (purpose === "revalidation" || isExisting)
-    ? "Uji ulang SKU yang sudah aktif — tidak membuat SKU atau spesifikasi baru."
-    : "Setiap permintaan lahir bersama SPESIFIKASI produk target-nya — saat ACC, spesifikasi ikut ACC dan SKU lahir di master.";
+  // G5-44: keterangan per tujuan — uji ulang TIDAK membuat barang/spesifikasi baru.
+  const subtitle = (purpose === "revalidation" || isExisting) ? "Untuk barang yang sudah ada. Barang dan spesifikasinya tidak berubah."
+    : "Sekaligus membuat spesifikasinya. Barangnya lahir sesudah sample disetujui.";
   const autoTitle = () => {
     if (f.title.trim()) return;
     const parts = [f.sample_types.map((c) => typeLabel(c, types).split(" (")[0]).join("+"), catalog.template_name || sp.base_fabric_name,
       sp.gramasi && `${sp.gramasi} gsm`, colorTargets.length > 1 ? `${colorTargets.length} warna` : (colorTargets[0]?.name || colors.find((c) => c.id === (colorTargets[0]?.color_id || f.color_id))?.name)].filter(Boolean);
-    if (parts.length > 1) set("title", parts.join(" — "));
+    if (parts.length > 1) set("title", parts.join(", "));
   };
 
+  const jenis = (c) => typeLabel(c, types).split(" (")[0];
   return (
-    <FormModal open onClose={onClose} title={purpose === "revalidation" ? "Uji Ulang SKU" : lockType ? `Sample ${lockLabel} Baru` : "R&D Produk Baru"}
-      subtitle={subtitle}
-      icon={Beaker} size="lg" testId="sample-form-modal"
-      onSubmit={submit} submitLabel={isExisting ? "Simpan Uji Tambahan" : "Simpan Permintaan + Spesifikasi"} busy={saving} error={err}
+    <FormModal open onClose={onClose} title={purpose === "revalidation" ? "Uji ulang barang" : lockType ? `Buat sample ${lockLabel.toLowerCase()}` : "Buat sample"}
+      subtitle={subtitle} size="lg" testId="sample-form-modal"
+      onSubmit={submit} submitLabel="Simpan permintaan" busy={saving} error={err}
       submitDisabled={!canSave} submitTestId="sample-form-save">
-      <div className="grid gap-3">
-        {prefill?.source_label && (
-          <div className="rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action" data-testid="sample-form-prefill">
-            Diisi otomatis dari <b>{prefill.source_label}</b>.
-          </div>
-        )}
+      <div className="grid gap-5">
+        {prefill?.source_label && <p className="text-fs-14 text-kn-text-2" data-testid="sample-form-prefill">Diisi dari {prefill.source_label}.</p>}
 
-        {!purpose && (!lockType || lockType !== "proofing") ? (
-          <div className="flex gap-1.5" data-testid="sample-mode-picker">
-            {[["new", "Pengembangan baru (spesifikasi baru)"], ["existing", "Uji tambahan SKU existing"]].map(([v, l]) => (
-              <button key={v} type="button" data-testid={`sample-mode-${v}`} onClick={() => setMode(v)}
-                className={`rounded-full px-3 py-1 text-fs-12 font-semibold transition-[background-color,color] ${mode === v ? "bg-kn-action text-white" : "bg-kn-neutral-soft text-kn-neutral"}`}>{l}</button>
-            ))}
-          </div>
-        ) : null}
-
-        <Section step={1} icon={Package} title={isExisting ? "SKU aktif yang diuji ulang" : "Spesifikasi produk target"} testId="sample-section-spec"
-          hint={isExisting ? "Pilih jenis uji, SKU aktif, lalu supplier yang diuji ulang beserta alasannya. Tidak ada SKU atau spesifikasi baru yang dibuat." : "Isinya menyesuaikan jenis: labdip → warna target · proofing → desain ACC · handfeel → konstruksi kain. Pilih lebih dari satu jenis bila kain yang sama diuji bertahap — spesifikasinya tetap satu."}>
-          <div className="mb-3">
-            <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Jenis sampling * (boleh lebih dari satu)</span>
-            <div className="flex flex-wrap gap-1.5" data-testid="sample-type-picker">
-              {types.length === 0 && <span className="text-fs-12 text-kn-warning-text" data-testid="sample-type-empty">Belum ada jenis sampling aktif. Tambahkan di Pengaturan → Master → Jenis Sampling.</span>}
-              {types.map((t) => {
-                const on = f.sample_types.includes(t.value);
-                const tone = typeTone(t.value);
-                const locked = lockType && t.value === lockType;
-                return (
-                  <button key={t.value} type="button" data-testid={`sample-type-${t.value}`} onClick={() => { if (!locked) toggleType(t.value); }}
-                    title={locked ? "Jenis utama tab ini — tidak bisa dilepas" : (t.notes || "")}
-                    className={`rounded-full border px-3 py-1 text-fs-12 font-medium transition-[background-color,border-color,color] ${locked ? "cursor-default" : ""}`}
-                    style={on ? { background: tone.fg, borderColor: tone.fg, color: "#fff" } : { background: "#fff", borderColor: "#E5E5EA", color: "#3C3C43" }}>
-                    {t.label}{t.requires_design ? " · wajib desain" : ""}{locked ? " · utama" : ""}
-                  </button>
-                );
-              })}
-            </div>
-            {typesOk && (
-              <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="sample-type-summary">
-                Hasil ukur: {f.sample_types.map((c) => `${typeLabel(c, types).split(" (")[0]} → ${(typeMeta(c, types).measurement_fields || []).map((x) => measurementMeta(x).label).join(", ") || "foto + catatan"}`).join(" · ")}
-              </p>
+        <div className="grid gap-3" data-testid="sample-section-spec">
+          {!purpose && (!lockType || lockType !== "proofing") && (
+            <PilihSatu label="Untuk" testId="sample-mode-picker" awalan="sample-mode" value={mode} onChange={setMode} sebaris
+              options={[{ key: "new", label: "Barang baru" }, { key: "existing", label: "Barang yang sudah ada" }]} />
+          )}
+          {types.length === 0
+            ? <p className="text-fs-14 text-kn-warning-text" data-testid="sample-type-empty">Belum ada jenis sample yang aktif. Tambahkan di Pengaturan, Master, Jenis Sampling.</p>
+            : (
+              <div>
+                <PilihBanyak label="Jenis sample *" testId="sample-type-picker" awalan="sample-type" value={f.sample_types} onToggle={toggleType}
+                  options={types.map((t) => ({ key: t.value, label: `${t.label}${t.requires_design ? ", perlu desain" : ""}`, disabled: Boolean(lockType) && t.value === lockType, hint: t.notes }))} />
+                {typesOk && (
+                  <p className="text-fs-12 text-kn-text-2" data-testid="sample-type-summary">
+                    Yang diukur: {f.sample_types.map((c) => `${jenis(c)} (${(typeMeta(c, types).measurement_fields || []).map((x) => measurementMeta(x).label).join(", ") || "foto dan catatan"})`).join(", ")}
+                  </p>
+                )}
+              </div>
             )}
-          </div>
 
           {isExisting ? <ExistingSkuSection product={existing} onPick={setExisting} supplierId={reval.supplierId} reason={reval.reason}
             onRevalChange={(patch) => setReval((p) => ({ ...p, ...patch }))} /> : (
             <>
               {needParent && (
-                <label className="mb-2.5 block" data-testid="sample-parent-wrap">
-                  <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Sampel handfeel induk (ACC) * — urutan produk baru: handfeel → labdip → produk</span>
-                  <KNSelect data-testid="sample-parent" className="field" value={parentId} searchable
-                    options={[{ value: "", label: handfeels.length ? "— pilih handfeel yang sudah ACC —" : "— belum ada handfeel ACC (buat handfeel dulu) —" },
-                      ...handfeels.map((s) => ({ value: s.id, label: `${s.number} · ${s.title}${s.status === "decided" ? " · pemenang dipilih" : " · ada ronde ACC"}` }))]}
-                    onValueChange={setParentId} />
-                  {parentId && <span className="mt-1 block text-fs-12 text-kn-success-text">Konstruksi kain (jenis, gramasi, lebar, benang) diwarisi dari handfeel induk saat disimpan.</span>}
-                  {/* G5-44: jalan keluar bila belum ada handfeel ACC (dulu isian wajib buntu tanpa tautan). */}
-                  {!handfeels.length && (
-                    <span className="mt-1 block text-fs-12 text-kn-warning-text" data-testid="sample-parent-empty-hint">
-                      Belum ada sample handfeel yang ACC.{" "}
-                      {types.some((t) => t.value === "handfeel") && (
-                        <button type="button" className="link-button" data-testid="sample-parent-add-handfeel" onClick={() => toggleType("handfeel")}>
-                          Uji handfeel sekalian di permintaan ini
-                        </button>
-                      )}
-                      {" "}atau buat sample Handfeel dulu lewat menu R&amp;D › Handfeel.
-                    </span>
+                <div className="grid gap-2">
+                  <Field label="Handfeel yang sudah ACC *" testId="sample-parent-wrap">
+                    <KNSelect data-testid="sample-parent" className="field" value={parentId} searchable
+                      options={[{ value: "", label: handfeels.length ? "Pilih handfeel" : "Belum ada handfeel yang ACC" },
+                        ...handfeels.map((s) => ({ value: s.id, label: `${s.number}, ${s.title}` }))]}
+                      onValueChange={setParentId} />
+                  </Field>
+                  {parentId && <p className="text-fs-12 text-kn-text-2">Jenis kain, gramasi, lebar, dan benangnya diambil dari handfeel ini.</p>}
+                  {/* G5-44: jalan keluar bila belum ada handfeel ACC. */}
+                  {!handfeels.length && types.some((t) => t.value === "handfeel") && (
+                    <p className="text-fs-14" data-testid="sample-parent-empty-hint">
+                      <button type="button" className="link-button" data-testid="sample-parent-add-handfeel" onClick={() => toggleType("handfeel")}>Uji handfeel sekalian di permintaan ini</button>
+                    </p>
                   )}
-                </label>
-              )}
-              {needParent && !parentId && (
-                <div className="mb-2.5" data-testid="sample-parent-skip-wrap">
-                  <label className="flex items-center gap-2 text-fs-12 font-semibold text-kn-neutral">
-                    <input type="checkbox" data-testid="sample-parent-skip" checked={skipParent}
-                      onChange={(e) => { setTouched(true); setSkipParent(e.target.checked); }} />
-                    Lanjut tanpa handfeel ACC
-                  </label>
-                  {skipParent && (
-                    <div className="mt-1.5 rounded-lg border border-kn-warning-text bg-kn-warning-soft p-2.5" data-testid="sample-parent-skip-warning">
-                      <p className="text-fs-12 text-kn-warning-text">
-                        <b>Peringatan:</b> labdip tanpa handfeel ACC berisiko — konstruksi kain (rasa, gramasi, lebar) belum
-                        teruji, sehingga warna yang ACC bisa bergeser bila kainnya nanti diganti. Alasan wajib diisi dan
-                        tercatat di riwayat sample.
-                      </p>
-                      <label className="mt-1.5 block">
-                        <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Alasan lanjut tanpa handfeel ACC *</span>
-                        <textarea className="field" rows={2} data-testid="sample-parent-skip-reason" value={skipReason}
-                          onChange={(e) => { setTouched(true); setSkipReason(e.target.value); }}
-                          placeholder="mis. kain sama dengan produk berjalan, pelanggan hanya minta warna baru" />
+                  {!parentId && (
+                    <div data-testid="sample-parent-skip-wrap">
+                      <label className="flex min-h-touch cursor-pointer items-center gap-2 text-fs-14 sm:min-h-0">
+                        <input type="checkbox" className="h-4 w-4 accent-kn-action" data-testid="sample-parent-skip" checked={skipParent}
+                          onChange={(e) => { setTouched(true); setSkipParent(e.target.checked); }} />
+                        Lanjut tanpa handfeel ACC
                       </label>
-                      {skipReason.trim().length > 0 && !skipOk && (
-                        <span className="mt-1 block text-fs-12 text-kn-warning-text" data-testid="sample-parent-skip-hint">
-                          Minimal {REASON_MIN_LENGTH} huruf.
-                        </span>
+                      {skipParent && (
+                        <div className="mt-2 grid gap-3">
+                          <Hint tone="warn" testId="sample-parent-skip-warning">Peringatan: kainnya belum teruji, jadi warna yang ACC bisa bergeser bila kainnya nanti diganti.</Hint>
+                          <Field label="Alasan *">
+                            <textarea className="field" rows={2} data-testid="sample-parent-skip-reason" value={skipReason}
+                              onChange={(e) => { setTouched(true); setSkipReason(e.target.value); }} placeholder="Contoh: kainnya sama dengan barang berjalan, pelanggan hanya minta warna baru" />
+                          </Field>
+                          {skipReason.trim().length > 0 && !skipOk && <p className="text-fs-12 text-kn-warning-text" data-testid="sample-parent-skip-hint">Minimal {REASON_MIN_LENGTH} huruf.</p>}
+                        </div>
                       )}
                     </div>
                   )}
@@ -282,59 +227,38 @@ export default function SampleFormModal({ selectedEntity, prefill, lockType = ""
                 colorTargets={colorTargets} setColorTargets={(v) => { setTouched(true); setColorTargets(v); }} maxColors={Number(policy.labdip_max_colors) || 10}
                 passedFabrics={policy.require_stage_chain === false ? null : passed} />
               {needDesign && (
-                <label className="mt-2 block" data-testid="sample-base-fabric-override">
-                  <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Alasan bila kain dasar menyimpang (tahap bukan PFP atau jenis kain beda dari target)</span>
+                <Field label="Alasan bila kain dasarnya bukan PFP atau jenis kainnya beda" testId="sample-base-fabric-override">
                   <input className="field" data-testid="sample-base-fabric-override-reason" value={baseFabricWhy}
-                    onChange={(e) => { setTouched(true); setBaseFabricWhy(e.target.value); }}
-                    placeholder="Kosongkan bila kain dasar sudah PFP dan jenisnya sama" />
-                </label>
+                    onChange={(e) => { setTouched(true); setBaseFabricWhy(e.target.value); }} placeholder="Boleh kosong" />
+                </Field>
               )}
             </>
           )}
-          {/* Audit UI 24 Okt (039) — dulu merah "Belum lengkap" sejak form dibuka. Kini panduan netral; merah hanya
-              setelah pengguna mulai mengisi bagian ini (judul/brief/warna/spesifikasi berubah). */}
-          {!isExisting && problems.length > 0 && typesOk && (
-            <p className={`mt-2 text-fs-12 ${touched ? "text-kn-danger-text" : "text-kn-text-2"}`} data-testid="sample-spec-problems">
-              {touched ? "Belum lengkap" : "Agar bisa disimpan, lengkapi"}: <b>{problems.join(", ")}</b>.
-            </p>
-          )}
-        </Section>
+        </div>
 
-        <Section step={2} icon={FlaskConical} title="Brief untuk supplier" testId="sample-section-what"
-          hint="Judul terisi otomatis dari spesifikasi bila dikosongkan lalu diklik di luar kolom.">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <label className="block sm:col-span-2">
-              <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Judul permintaan {isExisting ? "(otomatis bila kosong)" : "*"}</span>
-              <input className="field" data-testid="sample-title-input" value={f.title} onChange={(e) => set("title", e.target.value)} onBlur={autoTitle}
-                placeholder={ph.title} />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Jumlah diminta</span>
-              <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="sample-qty-input" value={f.qty_requested}
-                onChange={(e) => set("qty_requested", e.target.value)} placeholder="3" />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Satuan</span>
-              <KNSelect data-testid="sample-unit-input" className="field" value={f.unit} options={masters.unitOptions} onValueChange={(v) => set("unit", v)} />
-            </label>
-            {/* UAT 24 Okt (P4.5) — tautan pesanan pelanggan hanya bila sampel lahir dari pesanan (terisi otomatis). */}
-            {f.so_id && (
-              <p className="sm:col-span-2 text-fs-12 text-kn-action" data-testid="sample-so">Untuk pesanan pelanggan: <b>{prefill?.so_number || prefill?.source_label || f.so_id}</b> (terisi otomatis)</p>
-            )}
-            <label className="block sm:col-span-2">
-              <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Brief untuk supplier</span>
-              <textarea className="field" rows={3} data-testid="sample-brief-input" value={f.brief} onChange={(e) => set("brief", e.target.value)}
-                placeholder={ph.brief} />
-            </label>
-          </div>
-        </Section>
-
-        <Section step={3} icon={CalendarClock} title="Kapan dibutuhkan" hint="Tenggat tiap round mengikuti SLA bila dikosongkan." testId="sample-section-when">
-          <label className="block sm:w-1/2">
-            <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Target tanggal selesai</span>
-            <KNDatePicker data-testid="sample-target-date" value={f.target_date} onChange={(v) => set("target_date", v)} placeholder="Pilih tanggal" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4" data-testid="sample-section-what">
+          <label className="block sm:col-span-4"><span className="field-label">Judul{isExisting ? "" : " *"}</span>
+            <input className="field" data-testid="sample-title-input" value={f.title} onChange={(e) => set("title", e.target.value)} onBlur={autoTitle} placeholder={ph.title} />
           </label>
-        </Section>
+          <Field label="Jumlah">
+            <input className="field text-right tabular-nums" type="number" min="0" step="any" inputMode="decimal" data-testid="sample-qty-input" value={f.qty_requested}
+              onChange={(e) => set("qty_requested", e.target.value)} placeholder="3" />
+          </Field>
+          <Field label="Satuan"><KNSelect data-testid="sample-unit-input" className="field" value={f.unit} options={masters.unitOptions} onValueChange={(v) => set("unit", v)} /></Field>
+          <label className="block sm:col-span-2" data-testid="sample-section-when"><span className="field-label">Dibutuhkan tanggal</span>
+            <KNDatePicker data-testid="sample-target-date" value={f.target_date} onChange={(v) => set("target_date", v)} placeholder="Boleh kosong" />
+          </label>
+          {/* UAT 24 Okt (P4.5) — tautan pesanan pelanggan hanya bila sampel lahir dari pesanan (terisi otomatis). */}
+          {f.so_id && <p className="text-fs-14 sm:col-span-4" data-testid="sample-so">Untuk pesanan {prefill?.so_number || prefill?.source_label || "pelanggan"}</p>}
+          <label className="block sm:col-span-4"><span className="field-label">Permintaan untuk pemasok</span>
+            <textarea className="field" rows={3} data-testid="sample-brief-input" value={f.brief} onChange={(e) => set("brief", e.target.value)} placeholder={ph.brief} />
+          </label>
+        </div>
+
+        {/* Audit UI 24 Okt (039) — panduan netral; berwarna hanya setelah pengguna mulai mengisi. */}
+        {!isExisting && problems.length > 0 && typesOk && (
+          <p className={`text-fs-14 ${touched ? "text-kn-danger-text" : "text-kn-text-2"}`} data-testid="sample-spec-problems">Belum diisi: {problems.join(", ")}.</p>
+        )}
       </div>
     </FormModal>
   );

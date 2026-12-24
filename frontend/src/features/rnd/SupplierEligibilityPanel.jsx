@@ -11,7 +11,7 @@ function SupplierRow({ g }) {
   return (
     <li className="py-2 text-fs-14" data-testid={`elig-supplier-${g.supplier_id}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">{g.supplier_name || g.supplier_id}</span>
+        <span className="font-semibold">{g.supplier_name || "Pemasok tanpa nama"}</span>
         <span data-testid={`elig-status-${g.supplier_id}`}><StatusBadge tone={g.eligible ? "success" : "neutral"} label={g.eligible ? "Layak" : "Belum layak"} /></span>
       </div>
       <div className="mt-1 grid gap-1 text-kn-text-2">

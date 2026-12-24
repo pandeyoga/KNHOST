@@ -69,7 +69,7 @@ export default function RndSpecsView({ currentUser, selectedEntity, focus, onFoc
     { key: "warna", header: "Warna", priority: 2, lebar: 150, render: (s) => (s.color_target?.name ? (
       <span className="inline-flex min-w-0 items-center gap-1.5">{s.color_target.hex && <span className="h-3 w-3 shrink-0 rounded-full border border-kn-divider" style={{ background: s.color_target.hex }} />}{s.color_target.name}</span>) : "—") },
     { key: "sample", header: "Sample", priority: 3, render: (s) => <span data-testid={`rnd-spec-type-${s.id}`}>{typeLabel(s.sample_type_hint, types).split(" (")[0]}</span> },
-    { key: "produk", header: "Produk", priority: 4, lebar: 150, render: (s) => s.product_sku || "Belum ada" },
+    { key: "produk", header: "Barang", priority: 4, lebar: 150, render: (s) => s.product_sku || "Belum ada" },
     { key: "tahap", header: "Tahap", priority: 5, render: (s) => <span data-testid={`rnd-spec-lifecycle-${s.id}`}>{lifecycleMeta(s.lifecycle).label.split(" (")[0]}</span> },
     { key: "status", header: "Status", mobile: "badge", render: (s) => { const m = SPEC_STATUS_META[s.status] || SPEC_STATUS_META.draft;
       return <StatusBadge status={s.status} tone={nadaPil(m.cls)} label={m.label} testId={`rnd-spec-status-${s.id}`} />; } },
@@ -84,7 +84,7 @@ export default function RndSpecsView({ currentUser, selectedEntity, focus, onFoc
 
   return (
     <div data-testid="rnd-specs-view" className="view-container">
-      <PageHeader title={<span data-testid="rnd-specs-title">Spesifikasi Produk (R&D)</span>} help={bantuan}
+      <PageHeader title={<span data-testid="rnd-specs-title">Spesifikasi barang</span>} help={bantuan}
         // G5-61: buka KELOMPOK R&D saja di Pusat Pengaturan.
         actions={canManage && <Button testId="rnd-specs-policy-button" onClick={() => openConfig({ group: "rnd" })}>Aturan R&D</Button>} />
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="rnd-specs-error" />
