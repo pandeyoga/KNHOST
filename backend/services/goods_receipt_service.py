@@ -15,6 +15,7 @@ from pymongo.errors import DuplicateKeyError
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_active_entity_access
 from services.config_resolver import value_of
@@ -83,8 +84,7 @@ async def cas(grn: Dict[str, Any], statuses: List[str], expected_version: Option
             ops["$push"] = {"status_history": grn_state.history_entry(to, who, note, action)}
     for k, v in (extra or {}).items():
         ops[k] = {**ops.get(k, {}), **v}
-    doc = await db.goods_receipts.find_one_and_update(flt, ops, projection={"_id": 0},
-                                                      return_document=ReturnDocument.AFTER)
+    doc = await pintu_status.ambil("goods_receipts", flt, ops, catatan=note, dari=grn.get("status"))
     if not doc:
         raise state_changed()
     return doc

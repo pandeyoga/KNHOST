@@ -19,10 +19,9 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, Optional
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 from core_utils import now_iso
-from db import db
+from services import pintu_status
 from services import status_history as sh
 
 RECEIVABLE = ("waiting_goods", "receiving", "qc_check")
@@ -101,5 +100,4 @@ async def transition(task_id: str, action: str, to_status: Optional[str], *, act
         upd["$push"] = pushes
     if unset:
         upd["$unset"] = {k: "" for k in unset}
-    return await db.wms_tasks.find_one_and_update(flt, upd, projection={"_id": 0},
-                                                  return_document=ReturnDocument.AFTER)
+    return await pintu_status.ambil("wms_tasks", flt, upd, aktor=actor_name, catatan=note, dari=prev_status)
