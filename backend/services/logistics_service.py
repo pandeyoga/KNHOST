@@ -166,7 +166,10 @@ async def _assert_driver_valid(driver_user_id: str, entity_id: str) -> None:
         raise ValueError("Sopir tidak ditugaskan di badan usaha pengiriman ini.")
 
 
-async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
+                          armada_bersama: bool = False) -> Dict[str, Any]:
+    """`armada_bersama` (G3-A) — petugas gudang memakai kendaraan PT mana pun: satu mobil mengangkut barang semua PT di
+    gudangnya. Sopir tetap harus ditugaskan di PT pengirimannya (tanpa itu ia tidak bisa membuka tugasnya)."""
     ids = [s for s in (payload.get("shipment_ids") or []) if s]
     if not ids:
         raise ValueError("Pilih minimal 1 Surat Jalan.")
@@ -222,7 +225,7 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
     vehicle_id = (payload.get("vehicle_id") or "").strip() if mode == "own_fleet" else ""
     vehicle_plate = (payload.get("vehicle_plate") or "").strip().upper() if mode == "own_fleet" else ""
     if vehicle_id:
-        v = await fleet.assert_assignable(vehicle_id, entity_id)
+        v = await fleet.assert_assignable(vehicle_id, "" if armada_bersama else entity_id)
         vehicle_plate = v["plate"]
     driver_user_id = (payload.get("driver_user_id") or "").strip() if mode == "own_fleet" else ""
     await _assert_driver_valid(driver_user_id, entity_id)
@@ -777,8 +780,9 @@ async def set_my_route(ids: List[str], actor_id: str) -> int:
 
 
 async def list_drivers(entity_id: str) -> List[Dict[str, Any]]:
-    q = {"role": {"$in": roles_in_category("sopir")}, "status": {"$ne": "inactive"},   # PR-T4 — kategori kerja
-         "$or": [{"allowed_entity_ids": entity_id}, {"allowed_entity_ids": {"$in": [None, []]}}]}
+    q = {"role": {"$in": roles_in_category("sopir")}, "status": {"$ne": "inactive"}}   # PR-T4 — kategori kerja
+    if entity_id and entity_id != "all":   # G3-A — kosong = semua PT (meja kirim gudang)
+        q["$or"] = [{"allowed_entity_ids": entity_id}, {"allowed_entity_ids": {"$in": [None, []]}}]
     rows = await db.users.find(q, {"_id": 0, "id": 1, "name": 1, "phone": 1}).sort("name", 1).to_list(200)
     return [safe_doc(r) for r in rows]
 

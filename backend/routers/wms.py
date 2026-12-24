@@ -88,21 +88,23 @@ async def create_task(payload: WMSTaskCreate, request: Request) -> Dict[str, Any
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     # E4.1 — tugas gudang (terima/kirim) hanya di gudang yang boleh dipakai.
     from services import warehouse_scope_service as whscope
-    warehouse = await whscope.assert_usable(payload.warehouse_id, ctx.active_entity_id,
+    from services.lingkup_gudang import pt_isian   # G3-A — tugas manual: pemilik barang disebut bila PT-nya lebih dari satu
+    ent = pt_isian(ctx, payload.owner_entity_id) if ctx.lintas_pt_gudang else ctx.active_entity_id
+    warehouse = await whscope.assert_usable(payload.warehouse_id, ctx.pt_izin_gudang,
                                            action="membuat tugas gudang di sini")
     from services import location_scope
     await location_scope.assert_warehouse(actor, payload.warehouse_id, "membuat tugas gudang di sini")
     if payload.flow_type == "inbound":
         # KN-E17 — barang masuk manual (roll langsung available) tidak boleh melewati mode GRN.
         from services.config_resolver import value_of
-        if await value_of("receiving.mode", {"entity_id": ctx.active_entity_id or ""}) == "grn":
+        if await value_of("receiving.mode", {"entity_id": ent or ""}) == "grn":
             raise HTTPException(status_code=409, detail={
                 "code": "GRN_MODE",
                 "message": "Penerimaan di entitas ini memakai GRN. Buat Kedatangan Barang dari menu Gudang."})
     stages = FLOW_STAGES.get(payload.flow_type, ["created", "done"])
     task = {
         "id": new_id("wms"),
-        "entity_id": ctx.active_entity_id,
+        "entity_id": ent,
         "flow_type": payload.flow_type,
         "source_type": payload.source_type,
         "product_id": payload.product_id,
@@ -128,7 +130,8 @@ async def create_task(payload: WMSTaskCreate, request: Request) -> Dict[str, Any
     if payload.flow_type == "inbound":
         # Roll-as-SSOT (KN_15 §10): inbound manual MEMBUAT roll available (bukan $inc balance),
         # sehingga stok punya backing roll nyata (bisa dialokasi & tak drift saat rebuild).
-        owner = DEFAULT_ENTITY_ID if getattr(ctx, "view_all", False) else (ctx.active_entity_id or DEFAULT_ENTITY_ID)
+        owner = ent if ctx.lintas_pt_gudang else \
+            DEFAULT_ENTITY_ID if getattr(ctx, "view_all", False) else (ctx.active_entity_id or DEFAULT_ENTITY_ID)
         try:
             roll = await create_inbound_roll(
                 payload.product_id, payload.warehouse_id, owner, payload.quantity,
@@ -155,7 +158,8 @@ async def create_outbound_from_order(order_id: str, request: Request) -> List[Di
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))   # FIX-1 (G-SCOPE-01) — SO PT lain
+    from entity_scope import guard_doc   # FIX-1 (G-SCOPE-01) — SO PT lain; G3-A — orang gudang lewat kaitan fisiknya
+    await guard_doc(request, "sales_orders", order, strict=False)
     if order["status"] not in ["confirmed", "partially_picked", "picked", "partially_shipped"]:
         raise HTTPException(status_code=409, detail="Hanya order confirmed yang bisa dibuat outbound task")
     # Sub-fase 1.8 — idempotent via service (cegah duplikasi dgn auto-create saat confirm)

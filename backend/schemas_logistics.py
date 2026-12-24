@@ -67,6 +67,7 @@ class PickupHandoverIn(BaseModel):
 
 class VehicleIn(BaseModel):
     plate: str = Field(min_length=3, max_length=20)
+    entity_id: str = Field("", max_length=80)   # G3-A — PT pemilik kendaraan (orang gudang memilihnya di formulir)
     type: str = "other"
     name: str = ""
     capacity_note: str = ""

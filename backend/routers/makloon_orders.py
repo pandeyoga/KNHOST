@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import has_permission, require_permission, audit
-from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx
 from schemas import (
     MakloonOrderCreate, MakloonIssueIn, MakloonReceiveIn, MakloonOrderCancel,
     MakloonClaimIn, MakloonClaimDecisionIn, MakloonEstimateIn, MakloonServiceIn,
@@ -96,7 +96,7 @@ async def list_orders(request: Request, entity_id: str = None, status: str = Non
         query["status"] = status
     if mode:
         query["mode"] = mode
-    query = resolve_list_scope("makloon_orders", query, ctx, entity_id)
+    query = await cakupan_daftar("makloon_orders", query, ctx, entity_id)
     from services import line_scope as _lines
     query = _lines.narrow(query, actor, line)   # FASE L — pagar & penyaring lini
     from pagination import clamp_limit, window_meta, window_headers
@@ -161,7 +161,7 @@ async def list_claims(request: Request, status: str = "", entity_id: Optional[st
                       limit: int = 200) -> List[Dict[str, Any]]:
     await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
-    flt = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    flt = await cakupan_daftar("makloon_orders", {}, ctx, entity_id)
     from pagination import clamp_limit   # FIX-5 (B3b LST-03)
     return await mclaim.list_claims(flt, status=status, limit=clamp_limit(limit, 200, 500))
 
@@ -170,7 +170,7 @@ async def list_claims(request: Request, status: str = "", entity_id: Optional[st
 async def claim_stats(request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
     await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
-    flt = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    flt = await cakupan_daftar("makloon_orders", {}, ctx, entity_id)
     return await mclaim.claim_stats(flt)
 
 
@@ -350,7 +350,7 @@ async def issue_order_step(mko_id: str, payload: MakloonIssueIn, request: Reques
     await _assert_access(mko_id, ctx)
     if payload.from_warehouse_id:   # E4.1 — bahan keluar dari gudang yang boleh dipakai
         from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.from_warehouse_id, ctx.active_entity_id,
+        await whscope.assert_usable(payload.from_warehouse_id, ctx.pt_izin_gudang,
                                    action="mengeluarkan bahan dari sini",
                                    field_label="Gudang asal")
     order = await issue_step(mko_id, payload.step_seq,

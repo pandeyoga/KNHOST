@@ -225,7 +225,7 @@ async def purchase_return_partial_goods_back(return_id: str, request: Request,
     await _guard(return_id, request)
     if payload.warehouse_id:
         from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.warehouse_id, (await entity_ctx(request)).active_entity_id,
+        await whscope.assert_usable(payload.warehouse_id, (await entity_ctx(request)).pt_izin_gudang,
                                    action="menerima barang kembali di sini")
     try:
         doc = await svc.supplier_rejected_goods_back(
@@ -290,7 +290,7 @@ async def goods_back_purchase_return(return_id: str, request: Request,
     if payload.warehouse_id:   # E4.1 — barang yang ditolak supplier kembali ke gudang sah
         from entity_scope import entity_ctx as _ctx
         from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.warehouse_id, (await _ctx(request)).active_entity_id,
+        await whscope.assert_usable(payload.warehouse_id, (await _ctx(request)).pt_izin_gudang,
                                    action="menerima barang kembali di sini")
     try:
         doc = await svc.goods_back(return_id, actor=user.get("name", "Admin"), regrade=regrade,

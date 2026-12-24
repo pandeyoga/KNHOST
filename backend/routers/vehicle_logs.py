@@ -11,7 +11,7 @@ from pymongo import ReturnDocument
 from db import db
 from core_utils import new_id, now_iso, next_doc_number, safe_doc
 from dependencies import require_permission, audit
-from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from entity_scope import entity_ctx, pastikan_akses, resolve_list_scope
 from schemas_cash_advance import (
     VehicleCreate, VehicleUpdate, VehicleUsageCreate, VehicleUsageUpdate,
 )
@@ -64,7 +64,7 @@ async def update_vehicle(veh_id: str, payload: VehicleUpdate, request: Request) 
     doc = await db[VEH_COLL].find_one({"id": veh_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Kendaraan tidak ditemukan")
-    assert_entity_access(doc, VEH_COLL, ctx)
+    await pastikan_akses(doc, VEH_COLL, ctx)
     upd: Dict[str, Any] = {}
     for f in ["nama", "jenis"]:
         v = getattr(payload, f, None)
@@ -88,7 +88,7 @@ async def delete_vehicle(veh_id: str, request: Request) -> Dict[str, Any]:
     doc = await db[VEH_COLL].find_one({"id": veh_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Kendaraan tidak ditemukan")
-    assert_entity_access(doc, VEH_COLL, ctx)
+    await pastikan_akses(doc, VEH_COLL, ctx)
     used = await db[LOG_COLL].count_documents({"vehicle_id": veh_id})
     if used:
         # non-destruktif: nonaktifkan bila sudah dipakai log
@@ -180,7 +180,7 @@ async def update_vehicle_log(log_id: str, payload: VehicleUsageUpdate, request: 
     doc = await db[LOG_COLL].find_one({"id": log_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Log tidak ditemukan")
-    assert_entity_access(doc, LOG_COLL, ctx)
+    await pastikan_akses(doc, LOG_COLL, ctx)
     upd: Dict[str, Any] = {}
     for f in ["tanggal", "tujuan", "driver", "pemakai", "mengetahui"]:
         v = getattr(payload, f, None)
@@ -208,7 +208,7 @@ async def delete_vehicle_log(log_id: str, request: Request) -> Dict[str, Any]:
     doc = await db[LOG_COLL].find_one({"id": log_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Log tidak ditemukan")
-    assert_entity_access(doc, LOG_COLL, ctx)
+    await pastikan_akses(doc, LOG_COLL, ctx)
     await db[LOG_COLL].delete_one({"id": log_id})
     await audit(actor.get("name", ""), "vehicle_log_deleted", "vehicle_usage_log", log_id, {})
     return {"deleted": True}

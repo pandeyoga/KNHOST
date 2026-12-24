@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, resolve_requested_entity
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_list_scope, resolve_requested_entity
 from services import bs_karung, bs_penghapusan, bs_penjualan, bs_regrade, bs_stok
 from services import warehouse_scope_service as whscope
 
@@ -284,7 +284,8 @@ async def daftar_hapus(request: Request, status: str = "", page: int = 1, page_s
                        entity_id: Optional[str] = None) -> Dict[str, Any]:
     actor = await require_permission(request, "bs", "view")
     ctx = await entity_ctx(request)
-    flt = resolve_list_scope("bs_penghapusan", {}, ctx, entity_id)
+    from entity_scope import cakupan_daftar   # G3-A
+    flt = await cakupan_daftar("bs_penghapusan", {}, ctx, entity_id)
     hasil = await bs_penghapusan.daftar(flt, status=status, page=page, page_size=page_size)
     lihat, pt = await has_permission(actor, "costing", "view"), await whscope.entity_name_map()
     return {**hasil, "items": [_hapus(d, lihat, pt) for d in hasil["items"]]}
@@ -297,7 +298,7 @@ async def rinci_hapus(doc_id: str, request: Request) -> Dict[str, Any]:
     doc = await bs_penghapusan.ambil(doc_id)
     if not doc:
         raise bs_penghapusan.galat(404, "PENGHAPUSAN_TIDAK_DITEMUKAN")
-    assert_entity_access(doc, "bs_penghapusan", ctx)
+    await pastikan_akses(doc, "bs_penghapusan", ctx)
     return await _hapus_rinci(doc, actor)
 
 

@@ -36,10 +36,11 @@ def _label(ro: Dict[str, Any]) -> str:
     return f"Perbaikan {ro.get('number') or ro.get('id')}"
 
 
-async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50) -> List[Dict[str, Any]]:
+async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50, *,
+                          cakupan: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Roll yang boleh dikirim ke perbaikan: milik PT ini, di gudang (tersedia / karantina / rusak / ditahan), tanpa
     pesanan yang mencadangkannya, dan belum ada di dokumen perbaikan lain yang masih berjalan."""
-    query: Dict[str, Any] = {"owner_entity_id": entity_id, "status": {"$in": list(ELIGIBLE_STATUSES)},
+    query: Dict[str, Any] = {**(cakupan or {"owner_entity_id": entity_id}), "status": {"$in": list(ELIGIBLE_STATUSES)},
                              "length_remaining": {"$gt": EPS}, "reserved_ref": {"$in": [None, ""]},
                              "length_reserved": {"$in": [None, 0, 0.0]}, "repair_open": {"$in": [None, ""]}}
     if q.strip():
@@ -47,7 +48,8 @@ async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50) -> List[
         pids = [p["id"] async for p in db.products.find({"$or": [{"sku": rx}, {"name": rx}]}, {"_id": 0, "id": 1}).limit(200)]
         query["$or"] = [{"roll_no": rx}, {"lot": rx}, {"product_id": {"$in": pids}}]
     rows = await db.inventory_rolls.find(query, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "grade": 1,
-                                                 "length_remaining": 1, "unit": 1, "status": 1, "warehouse_id": 1}
+                                                 "length_remaining": 1, "unit": 1, "status": 1, "warehouse_id": 1,
+                                                 "owner_entity_id": 1}
                                          ).sort("roll_no", 1).to_list(limit)
     prods = {p["id"]: p async for p in db.products.find({"id": {"$in": list({r["product_id"] for r in rows})}},
                                                          {"_id": 0, "id": 1, "sku": 1, "name": 1})}
@@ -390,8 +392,9 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     return out
 
 
-def _list_query(entity_ids: List[str], status: str = "", q: str = "") -> Dict[str, Any]:
-    query: Dict[str, Any] = {"entity_id": {"$in": entity_ids}}
+def _list_query(entity_ids: List[str], status: str = "", q: str = "", cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`cakupan` (G3-A) — saringan jadi dari `entity_scope.cakupan_daftar` menggantikan daftar PT."""
+    query: Dict[str, Any] = dict(cakupan) if cakupan else {"entity_id": {"$in": entity_ids}}
     if status:
         query["status"] = status
     if q.strip():
@@ -403,19 +406,20 @@ def _list_query(entity_ids: List[str], status: str = "", q: str = "") -> Dict[st
 
 
 async def list_orders(entity_ids: List[str], status: str = "", q: str = "", limit: int = 200,
-                      skip: int = 0) -> List[Dict[str, Any]]:
-    return await (db.repair_orders.find(_list_query(entity_ids, status, q), {"_id": 0, "timeline": 0})
+                      skip: int = 0, cakupan: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    return await (db.repair_orders.find(_list_query(entity_ids, status, q, cakupan), {"_id": 0, "timeline": 0})
                   .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit))
 
 
-async def count_orders(entity_ids: List[str], status: str = "", q: str = "") -> int:
-    return await db.repair_orders.count_documents(_list_query(entity_ids, status, q))
+async def count_orders(entity_ids: List[str], status: str = "", q: str = "",
+                       cakupan: Optional[Dict[str, Any]] = None) -> int:
+    return await db.repair_orders.count_documents(_list_query(entity_ids, status, q, cakupan))
 
 
-async def status_counts(entity_ids: List[str]) -> Dict[str, int]:
+async def status_counts(entity_ids: List[str], cakupan: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
     """FIX-7 — jumlah per status lewat `$group` (dulu memuat 2.000 dokumen perbaikan utuh hanya untuk menghitung)."""
     out: Dict[str, int] = {}
-    async for g in db.repair_orders.aggregate([{"$match": {"entity_id": {"$in": entity_ids}}},
+    async for g in db.repair_orders.aggregate([{"$match": _list_query(entity_ids, cakupan=cakupan)},
                                                {"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
         out[g["_id"]] = int(g["n"])
     return out
