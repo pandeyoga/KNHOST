@@ -203,6 +203,26 @@ async def test_barang_yang_digabung_di_layar_sales_dijumlah_server(klien, sesi, 
     assert kota["bandung"]["akan_datang"] == 550 + 4200 and kota["bandung"]["perkiraan"] == "2027-01-10"
 
 
+async def test_tiga_angka_bisa_dijumlahkan_sampai_stok_gudang(db, klien, sesi, akun, dunia):
+    """Roll yang ditahan untuk makloon dulu mengurangi Tersedia tanpa muncul di mana pun. Hitungan tangan (yard):
+    bebas 200 (150 terkunci makloon di roll 350), dipesan 80, karantina 40, grade BS 30 → stok gudang 500."""
+    pid, wid = "prd_g5b_mkl", "wh_g5b_bdg"
+    await db.products.insert_one({"id": pid, "sku": pid.upper(), "name": "Kain Ditahan Makloon", "base_unit": "yard",
+                                  "status": "active", "price": 10_000, "created_at": now_iso()})
+    rid = await _roll(db, pid, wid, 350)
+    await db.inventory_rolls.update_one({"id": rid}, {"$set": {"length_reserved": 150, "length_reservations": [
+        {"id": "rsv_mk", "qty": 150, "status": "reserved", "created_at": now_iso(),
+         "ref": {"type": "makloon", "id": "res_g5b", "number": "MKO-9", "mko_id": "mko_g5b", "mko_number": "MKO-9", "entity_id": KSC}}]}})
+    await _roll(db, pid, wid, 80, status="reserved", reserved_ref={"type": "sales_order", "id": "so_lama"})
+    await _roll(db, pid, wid, 40, status="quarantine")
+    await _roll(db, pid, wid, 30, grade="BS")
+    s = (await klien.get(f"/api/stock/figures/{pid}", headers=await sesi(await akun("sales")),
+                         params={"entity_id": KSC, "city": "Bandung"})).json()["sales"]
+    assert (s["tersedia"]["qty"], s["dipesan"]["qty"], s["untuk_makloon"], s["tidak_bisa_dipesan"], s["di_gudang"]) == (200, 80, 150, 70, 500)
+    k = next(x for x in s["per_kota"] if x["kota"] == "bandung")
+    assert (k["tersedia"], k["dipesan"], k["untuk_makloon"], k["tidak_bisa_dipesan"]) == (200, 80, 150, 70)
+
+
 def test_perkiraan_yang_sudah_lewat_tidak_menutupi_yang_masih_berlaku(monkeypatch):
     from services import stok_sales
     monkeypatch.setattr(stok_sales, "tanggal_buku", lambda: "2027-01-08")

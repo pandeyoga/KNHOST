@@ -1,32 +1,63 @@
+import Button from "../../components/Button";
+
 /** RndField — label & kotak petunjuk seragam untuk semua pop-up R&D (satu ukuran font, satu jarak). */
 export function Field({ label, children, testId, wide = false }) {
   return (
     <label className={`block ${wide ? "sm:col-span-full" : ""}`} data-testid={testId}>
-      <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>
+      <span className="field-label">{label}</span>
       {children}
     </label>
   );
 }
 
-const TONES = {
-  info: "bg-[#F2F7FF] text-[#004099]",
-  warn: "bg-[#FFF6E5] text-[#8C4A00]",
-  ok: "bg-[#EAF7EF] text-[#1A7A3A]",
-  danger: "bg-[#FDEDE7] text-[#C0392B]",
-};
+const NADA = { info: "info", warn: "warning", ok: "success", danger: "danger" };
 
 export function Hint({ tone = "info", children, testId }) {
-  return <div className={`rounded-lg px-3 py-2 text-[11.5px] leading-relaxed ${TONES[tone] || TONES.info}`} data-testid={testId}>{children}</div>;
+  return <div className={`notice-bar ${NADA[tone] || "info"}`} data-testid={testId}><span>{children}</span></div>;
 }
 
 /** Kaki pop-up seragam: Batal + tombol aksi utama. */
-export function Footer({ onClose, onConfirm, confirmLabel, busy, disabled, icon: Icon, testId, title }) {
+export function Footer({ onClose, onConfirm, confirmLabel, busy, disabled, testId, title }) {
   return (
-    <div className="flex items-center justify-end gap-2">
-      <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button>
-      <button type="button" className="primary-button" onClick={onConfirm} disabled={busy || disabled} data-testid={testId} title={title || ""}>
-        {Icon && <Icon size={13} />} {busy ? "Memproses…" : confirmLabel}
-      </button>
+    <div className="kn-modal-actions">
+      <Button disabled={busy} onClick={onClose}>Batal</Button>
+      <Button jenis="utama" sibuk={busy} disabled={disabled} title={title} testId={testId} onClick={onConfirm}>{confirmLabel}</Button>
+    </div>
+  );
+}
+
+/** Pilih satu dari beberapa jawaban pendek. `options` = [{ key, label, hint, disabled }]; `sebaris` = berdampingan. */
+export function PilihSatu({ label, options, value, onChange, testId, awalan, sebaris = false }) {
+  return (
+    <div role="radiogroup" aria-label={label} data-testid={testId}>
+      {label && <span className="field-label">{label}</span>}
+      <div className={sebaris ? "flex flex-wrap gap-x-6" : "grid gap-0.5"}>
+        {options.map((o) => (
+          <label key={o.key} className={`flex min-h-touch items-start gap-2 py-3 text-fs-14 sm:min-h-0 sm:py-1.5 ${o.disabled ? "text-kn-text-2" : "cursor-pointer"}`}>
+            <input type="radio" name={testId} className="mt-0.5 h-4 w-4 shrink-0 accent-kn-action" disabled={o.disabled} checked={value === o.key}
+              onChange={() => onChange(o.key)} data-testid={`${awalan || testId}-${o.key}`} />
+            <span>{o.label}{o.hint && <span className="block text-fs-12 text-kn-text-2">{o.hint}</span>}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Pilih beberapa sekaligus (kotak centang berdampingan). `options` = [{ key, label, hint, disabled }]; `value` = daftar kunci. */
+export function PilihBanyak({ label, options, value, onToggle, testId, awalan }) {
+  return (
+    <div data-testid={testId}>
+      {label && <span className="field-label">{label}</span>}
+      <div className="flex flex-wrap gap-x-6">
+        {options.map((o) => (
+          <label key={o.key} title={o.hint || undefined} className={`flex min-h-touch items-center gap-2 text-fs-14 sm:min-h-0 sm:py-1.5 ${o.disabled ? "" : "cursor-pointer"}`}>
+            <input type="checkbox" className="h-4 w-4 shrink-0 accent-kn-action" disabled={o.disabled} checked={value.includes(o.key)}
+              onChange={() => onToggle(o.key)} data-testid={`${awalan}-${o.key}`} />
+            {o.label}
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

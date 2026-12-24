@@ -45,7 +45,7 @@ export default function InputTaxCreateModal({ open, bills, onClose, onCreated, o
   })), [bills]);
 
   async function submit() {
-    if (!billId) { setErr("Pilih tagihan supplier sumber dulu."); return; }
+    if (!billId) { setErr("Pilih tagihan pemasok sumber dulu."); return; }
     if (!nsfp.trim()) { setErr("NSFP (Nomor Seri Faktur Pajak) wajib diisi."); return; }
     setBusy(true); setErr("");
     try {
@@ -61,21 +61,21 @@ export default function InputTaxCreateModal({ open, bills, onClose, onCreated, o
 
   return (
     <FormModal open={open} onClose={onClose} size="md" icon={Percent} testId="input-tax-create-modal"
-      title="Catat Faktur Pajak Masukan" subtitle="DPP & PPN diambil dari tagihan supplier; isi NSFP dari pemasok."
+      title="Catat Faktur Pajak Masukan" subtitle="DPP & PPN diambil dari tagihan pemasok; isi NSFP dari pemasok."
       onSubmit={submit} submitLabel={busy ? "Menyimpan..." : "Catat Faktur Masukan"} submitTestId="it-submit"
       busy={busy} submitDisabled={!billId || !nsfp.trim()} error={err}>
         <div className="space-y-3">
-          <Field label="Tagihan Supplier ber-PPN" req>
+          <Field label="Tagihan Pemasok ber-PPN" req>
             {(bills || []).length === 0 ? (
               // UAT 24 Okt (audit UI tahap 2) — G1-37: tanpa tagihan, isian lain disembunyikan & ada jalan keluar.
               <p className="notice-bar warning !mb-0 text-[11.5px]" data-testid="it-no-bills">
-                Belum ada tagihan supplier ber-PPN (terposting/lunas) yang belum dicatat.
-                Posting tagihannya dulu di Tagihan Supplier.{" "}
-                <a href="?view=vendor-bills" className="font-semibold underline" data-testid="it-goto-vendor-bills">Buka Tagihan Supplier</a>
+                Belum ada tagihan pemasok ber-PPN (terposting/lunas) yang belum dicatat.
+                Posting tagihannya dulu di Tagihan Pemasok.{" "}
+                <a href="?view=vendor-bills" className="font-semibold underline" data-testid="it-goto-vendor-bills">Buka Tagihan Pemasok</a>
               </p>
             ) : (
               <KNSelect value={billId} onValueChange={setBillId} options={billOptions}
-                        className="field" placeholder="Pilih tagihan supplier..." data-testid="it-bill-select" />
+                        className="field" placeholder="Pilih tagihan pemasok..." data-testid="it-bill-select" />
             )}
           </Field>
 

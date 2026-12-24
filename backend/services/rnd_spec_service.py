@@ -333,7 +333,8 @@ async def patch_spec(spec_id: str, payload: Dict[str, Any], actor: str = "") -> 
         raise RndError(f"Spesifikasi berstatus '{cur.get('status')}' tidak bisa diubah. "
                        "Buat spesifikasi baru bila targetnya berbeda (jejak tetap utuh).")
     data: Dict[str, Any] = {}
-    for key in ("title", "category", "base_unit", "sku_hint", "customer_id", "so_id", "notes", "template_id", "target_product_id", "variant_attrs", "variant_options"):
+    for key in ("title", "category", "base_unit", "sku_hint", "customer_id", "so_id", "notes", "template_id", "target_product_id", "variant_attrs", "variant_options",
+                "new_axis_values"):
         if payload.get(key) is not None:
             data[key] = payload[key]
     if payload.get("sample_type_hint"):

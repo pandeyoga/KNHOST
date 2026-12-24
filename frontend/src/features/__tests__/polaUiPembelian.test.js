@@ -105,13 +105,13 @@ afterEach(async () => {
 });
 
 // ── Pesanan Pembelian (PO) ──────────────────────────────────────────────────────────────────────────────────────────
-describe("Pesanan Pembelian — kartu, dropdown status/status bayar, centang terlambat", () => {
+describe("Pesanan Pembelian — kartu, dropdown status/status bayar, saringan telat", () => {
   const COUNTS = { waiting_approval: 2, pending: 1, receiving: 1, partial: 1, completed: 3, closed_short: 1, rejected: 1 };
   const USER = { name: "Admin", permissions: { purchase_order: ["view", "create"] } };
 
   test("kartu & dropdown menyaring dengan kunci tab lama; tombol buat di bilah daftar", async () => {
     routeGet({
-      "/purchase-orders/status-counts": { by_status: COUNTS, total: 10 },
+      "/purchase-orders/status-counts": { by_status: COUNTS, total: 10, telat: 2 },
       "/purchase-orders": { items: [], total: 0, has_more: false },
     });
     await mount(<PurchaseOrderManagement user={USER} selectedEntity="ent_ksc" />);
@@ -132,25 +132,26 @@ describe("Pesanan Pembelian — kartu, dropdown status/status bayar, centang ter
 
     // Dropdown status: jumlah = jumlah tab lama; pilihan menyaring server dengan kelompok status yang sama.
     expect(optLabel("po-status-filter", "")).toBe("Semua status (10)");
-    expect(optLabel("po-status-filter", "inbound")).toBe("Menunggu / Proses Terima (3)");
+    expect(optLabel("po-status-filter", "inbound")).toBe("Menunggu / proses terima (3)");
     expect(optLabel("po-status-filter", "done")).toBe("Selesai (4)");
-    expect(optLabel("po-status-filter", "closed")).toBe("Ditolak / Batal (1)");
+    expect(optLabel("po-status-filter", "closed")).toBe("Ditolak / batal (1)");
     await pilih(q("po-status-filter"), "done");
     expect(lastList("/purchase-orders").status).toBe("completed,closed_short");
     expect(pressed("po-metric-done")).toBe("true");
 
     // Status bayar = dropdown; tanpa status terpilih hanya PO hidup (G4-30), hitungan tanpa PO Ditolak/Batal.
     await pilih(q("po-status-filter"), "");
-    expect(optLabel("po-payment-filter", "unpaid")).toBe("Belum Bayar (9)");
-    expect(optLabel("po-payment-filter", "")).toBe("Semua status bayar (10)");
+    expect(optLabel("po-payment-filter", "unpaid")).toBe("Belum dibayar (9)");
+    expect(optLabel("po-payment-filter", "")).toBe("Semua pembayaran");
     await pilih(q("po-payment-filter"), "unpaid");
     expect(lastList("/purchase-orders")).toMatchObject({
       payment: "unpaid", status: "waiting_approval,pending,receiving,partial,completed,closed_short" });
 
-    // "Terlambat" = centang di bilah daftar (bukan tombol merah buatan).
-    expect(q("po-filter-late").getAttribute("type")).toBe("checkbox");
-    await click(q("po-filter-late"));
+    // "Telat datang" = kartu & pilihan status (hitungannya dari server), disaring server lewat `late`.
+    expect(optLabel("po-status-filter", "late")).toBe("Telat datang (2)");
+    await click(q("po-metric-late"));
     expect(lastList("/purchase-orders").late).toBe(1);
+    expect(q("po-status-filter").value).toBe("late");
   });
 });
 
@@ -165,12 +166,12 @@ describe("Permintaan Pembelian — kartu & dropdown status, bilah gabung konteks
     routeGet({
       "/purchase-requisitions/merge-suggestions": { groups: [] },
       "/purchase-requisitions": (p) => ({ items: p.status ? PRS.filter((r) => r.status === p.status) : PRS,
-        by_status: { pending_approval: 1, approved: 1, converted: 1 } }),
+        total: p.status ? 1 : 3, by_status: { pending_approval: 1, approved: 1, converted: 1 } }),
     });
     await mount(<PurchaseRequisitions currentUser={{ permissions: { purchase_order: ["create"] } }} selectedEntity="ent_ksc" />);
     expectCreateInToolbar("pr-toolbar", "pr-create-btn");
     expect(rowIds("pr-row-")).toEqual(["pr-row-p1", "pr-row-p2", "pr-row-p3"]);
-    expect(q("pr-toolbar-count").textContent).toBe("3 PR");
+    expect(q("pr-toolbar-count").textContent).toBe("3 permintaan");
 
     await click(q("pr-metric-pending"));
     expect(rowIds("pr-row-")).toEqual(["pr-row-p1"]);
@@ -251,29 +252,34 @@ describe("Order Makloon — kartu & dropdown status, Unduh + buat di bilah, taut
     { id: "m3", mko_number: "MKO-3", status: "partially_received", steps: [] },
     { id: "m4", mko_number: "MKO-4", status: "completed", steps: [] },
   ];
+  // Daftar berhalaman: saringan & hitungan per status dijawab server.
+  const DAFTAR = (p) => {
+    const items = p.status ? ORDERS.filter((o) => p.status.split(",").includes(o.status)) : ORDERS;
+    return { items, total: items.length, by_status: { draft: 1, in_process: 1, partially_received: 1, completed: 1 } };
+  };
   const USER = { permissions: { makloon_order: ["view", "create"] } };
   test("kartu Diproses = in_process + diterima sebagian; dropdown = tab lama", async () => {
-    routeGet({ "/makloon-orders": ORDERS });
+    routeGet({ "/makloon-orders": DAFTAR });
     await mount(<MakloonOrdersView currentUser={USER} selectedEntity="ent_ksc" />);
     expectCreateInToolbar("mko-filters", "create-makloon-order-button");
-    expect(q("mko-filters").contains(q("mko-export"))).toBe(true);
+    expect(q("mko-pager-export")).not.toBeNull();      // unduh kini di kaki daftar (KOMPONEN: satu tempat)
     expect(rowIds("mko-row-")).toEqual(["mko-row-m1", "mko-row-m2", "mko-row-m3", "mko-row-m4"]);
 
     await click(q("mko-stat-process"));
     expect(rowIds("mko-row-")).toEqual(["mko-row-m2", "mko-row-m3"]);
     expect(pressed("mko-stat-process")).toBe("true");
-    expect(JSON.parse(q("mko-export").getAttribute("data-filters"))).toEqual([["status", "in", ["in_process", "partially_received"]]]);
+    expect(JSON.parse(q("mko-pager-export").getAttribute("data-filters"))).toEqual([["status", "in", ["in_process", "partially_received"]]]);
 
     expect(optLabel("mko-status-filter", "partially_received")).toBe("Diterima sebagian (1)");
     await pilih(q("mko-status-filter"), "partially_received");
     expect(rowIds("mko-row-")).toEqual(["mko-row-m3"]);
-    expect(JSON.parse(q("mko-export").getAttribute("data-filters"))).toEqual([["status", "eq", "partially_received"]]);
+    expect(JSON.parse(q("mko-pager-export").getAttribute("data-filters"))).toEqual([["status", "eq", "partially_received"]]);
     await click(q("mko-stat-all"));
     expect(rowIds("mko-row-")).toHaveLength(4);
   });
 
   test("tautan dokumen (focusDoc, mis. dari Meja MD) tetap membuka rincian order makloon", async () => {
-    routeGet({ "/makloon-orders": ORDERS, "/makloon-orders/m3": ORDERS[2] });
+    routeGet({ "/makloon-orders": DAFTAR, "/makloon-orders/m3": ORDERS[2] });
     const onClearFocus = jest.fn();
     await mount(<MakloonOrdersView currentUser={USER} selectedEntity="ent_ksc"
       focusDoc={{ focus_type: "makloon_order", focus_id: "m3" }} onClearFocus={onClearFocus} />);

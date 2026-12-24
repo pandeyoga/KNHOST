@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import now_iso, rupiah, safe_doc
 from db import db
-from services.hr_payroll_service import PayrollConflict, _kontrol_dua_orang, _status_conflict
+from services.hr_payroll_service import PayrollConflict, _kontrol_dua_orang, _niat, _status_conflict
 
 PERUNTUKAN_GAJI = "gaji"
 PESAN_BUKAN_GAJI = ("Rekening {nama} tidak ditandai untuk pembayaran gaji. Pilih rekening lain, atau tambahkan "
@@ -294,6 +294,7 @@ async def _selesai(run_id: str, txn: Optional[Dict[str, Any]], count: int, total
         patch.update({"paid_journal_id": je["id"], "paid_journal_number": je.get("number", "")})
     await db.hr_payroll_runs.update_one({"id": run_id, "status": "paying"}, {"$set": patch})
     await db.hr_payslips.update_many({"run_id": run_id}, {"$set": {"status": "paid", "updated_at": now_iso()}})
+    await db.hr_payroll_runs.update_one({"id": run_id}, {"$unset": {"proses_berjalan": ""}})
     return bentuk_bayar(await db.hr_payroll_runs.find_one({"id": run_id}, {"_id": 0}) or {})
 
 
@@ -329,7 +330,8 @@ async def pay_run(run_id: str, actor: Dict[str, Any], account_id: str = "", paid
             "paid_date": tanggal, "paid_by": actor.get("name", "system"), "paid_by_id": actor.get("id", ""),
             "pay_gl_status": "pending", "pay_gl_error": ""}
     res = await db.hr_payroll_runs.update_one({"id": run_id, "status": "posted"},
-                                              {"$set": {"status": "paying", **niat, "updated_at": now_iso()}})
+                                              {"$set": {"status": "paying", **niat, "updated_at": now_iso(),
+                                                        "proses_berjalan": _niat("bayar", actor)}})   # G7-T (GJ-02)
     if not res.matched_count:
         raise PayrollConflict(PESAN_SUDAH.format(nomor=run.get("number") or run_id))
     if not acc:   # gaji bersih nol: tidak ada uang yang keluar
@@ -341,7 +343,7 @@ async def pay_run(run_id: str, actor: Dict[str, Any], account_id: str = "", paid
         await db.hr_payroll_runs.update_one({"id": run_id, "status": "paying"}, {"$set": {
             "status": "posted", "pay_gl_status": "failed", "pay_gl_error": str(exc.error)[:300],
             "pay_gl_failed_at": now_iso(), "cash_txn_id": exc.txn.get("id", ""),
-            "cash_txn_number": exc.txn.get("number", ""), "updated_at": now_iso()}})
+            "cash_txn_number": exc.txn.get("number", ""), "updated_at": now_iso()}, "$unset": {"proses_berjalan": ""}})
         raise PayrollConflict(f"Jurnal pembayaran gaji gagal: {exc.error}. Kas {exc.txn.get('number', '')} sudah "
                               "tersimpan — ulangi Bayar, atau ulang jurnalnya dari Posting Gagal.") from exc
     except Exception:
@@ -349,7 +351,7 @@ async def pay_run(run_id: str, actor: Dict[str, Any], account_id: str = "", paid
             {"id": run_id, "status": "paying"},
             {"$set": {"status": "posted", "updated_at": now_iso()},
              "$unset": {k: "" for k in ("pay_account_id", "pay_account_name", "paid_date", "paid_by", "paid_by_id",
-                                        "pay_gl_status", "pay_gl_error")}})
+                                        "pay_gl_status", "pay_gl_error", "proses_berjalan")}})
         raise
     # ── 4. SELESAI ───────────────────────────────────────────────────────────────────────────────────────────────────
     return await _selesai(run_id, txn, data["count"], data["total"])
@@ -369,6 +371,19 @@ async def selesaikan_dari_kas(txn: Dict[str, Any]) -> None:
                                               {"$set": {"status": "paying", "updated_at": now_iso()}})
     if res.matched_count:
         await _selesai(run["id"], fresh, len(items), _r(fresh.get("amount")))
+
+
+async def lanjutkan_kas(run: Dict[str, Any]) -> bool:
+    """G7-T (GJ-02) — proses berhenti di `paying` dan kas gajinya SUDAH tercatat: jurnal kas dipastikan, lalu proses
+    dan slipnya diselesaikan. Kas belum ada → False (belum ada uang yang keluar; pembayaran diulang)."""
+    from services import cash_ledger
+    ada = await kas_bayar_hidup(run["id"])
+    if not ada:
+        return False
+    await cash_ledger.ensure_posted(ada["id"])
+    txn = await db.cash_transactions.find_one({"id": ada["id"]}, {"_id": 0})
+    await _selesai(run["id"], txn, len(await _baris_transfer(run["id"])), _r(txn.get("amount")))
+    return True
 
 
 async def kas_bayar_hidup(run_id: str) -> Optional[Dict[str, Any]]:

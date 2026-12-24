@@ -1,130 +1,41 @@
 /**
- * DesignerSlaPanel (PS-18) — papan **eskalasi SLA** yang AKTIF.
- *
- * Bedanya dengan papan SLA lama di Laporan R&D: papan itu pasif (hanya menandai merah).
- * Di sini setiap baris menyebut sudah berapa hari terlambat DAN ke siapa peringatannya
- * dikirim otomatis (manager, lalu ikut ke admin bila sudah melewati ambang kebijakan).
- * Tombol "Kirim peringatan sekarang" hanya mempercepat job harian — idempotent, jadi
- * menekannya berulang kali tidak membanjiri siapa pun.
- *
- * FASE S — nama jenis sampling datang **dari server** (`sample_type_label`, dibaca
- * `rnd_sla_service` dari master `sample_types`). Sebelumnya panel ini menerjemahkan
- * kode lewat peta hardcode `SAMPLE_TYPE_LABEL` di frontend; itu benar hanya untuk
- * tiga jenis baku — jenis yang DITAMBAH pemilik lewat master (mis. `sanforize`)
- * muncul di papan sebagai kode teknis, dan `bulk_sample` yang sudah dinonaktifkan
- * tetap membawa label lama yang dibekukan di layar. Label dari server juga
- * menghindari panel ini memanggil `/api/rnd/sample-types` sendiri: peran `designer`
- * tidak punya izin `rnd.view`, jadi panggilan itu akan mematikan panelnya (403).
- *
- * Catatan jujur: field `sample_type` pada baris papan ini BUKAN field dokumen yang
- * dihapus migrasi FASE S — ia dihitung server sebagai jenis ROUND (`type_code`),
- * jadi papan lama tidak pernah kosong; yang salah hanya kosakatanya.
+ * DesignerSlaPanel (PS-18) — ronde sample yang lewat tenggat: berapa hari terlambat dan siapa yang sudah diberi tahu.
+ * Tombol "Kirim peringatan sekarang" mempercepat pemeriksaan harian; satu ronde hanya diperingatkan sekali per hari.
+ * FASE S — nama jenis sampling datang dari server (`sample_type_label`) karena peran desainer tidak boleh membaca masternya.
  */
-import { AlertTriangle, BellRing, Clock, ShieldAlert } from "lucide-react";
-import { tierMeta } from "./designerMeta";
+import { BellRing } from "lucide-react";
+import Button from "../../components/Button";
+import HelpTip from "../../components/HelpTip";
+import { ListToolbar } from "../../components/ListPageParts";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { formatDate } from "../../utils/formatters";
 import { actorLabel } from "../../utils/actorLabel";   // audit UI 24 Okt — akun teknis tidak tampil mentah
+import { nadaPil } from "../rnd/rndMeta";
+import { tierMeta } from "./designerMeta";
 
-export default function DesignerSlaPanel({ board, filterDesigner, busy, canManage,
-                                           onEscalate, runInfo }) {
-  const items = (board?.items || []).filter(
-    (r) => !filterDesigner || r.designer === filterDesigner);
-  const adminDays = board?.escalate_admin_days ?? 3;
-
+export default function DesignerSlaPanel({ board, loading = false, busy, canManage, onEscalate, runInfo }) {
+  const items = board?.items || [];
   return (
-    <div className="section-card" data-testid="designer-sla-panel">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <ShieldAlert size={16} className="text-[#C0392B]" />
-          <h2>Eskalasi SLA — ronde yang lewat tenggat</h2>
-        </div>
-        {canManage && (
-          <button className="secondary-button" onClick={onEscalate} disabled={busy}
-            data-testid="designer-sla-escalate-button">
-            <BellRing size={13} className={busy ? "animate-pulse" : ""} />
-            {busy ? "Mengirim…" : "Kirim peringatan sekarang"}
-          </button>
-        )}
-      </div>
-      <div className="section-body space-y-2">
-        <p className="text-[11px] leading-relaxed text-[#6B6B73]"
-          data-testid="designer-sla-policy-note">
-          Setiap hari pukul <b>07:35</b> sistem memeriksa ronde sample yang belum selesai.
-          Yang sudah lewat tenggat diberitahukan ke <b>manajer</b>; bila keterlambatannya
-          mencapai <b>{adminDays} hari</b> peringatannya <b>ikut dinaikkan ke admin/pemilik</b>.
-          Satu ronde hanya menghasilkan satu peringatan per hari (tidak berisik), dan
-          pesannya juga terkirim lewat WhatsApp bila kanal itu aktif.
-        </p>
-
-        {runInfo && (
-          <div className={`notice-bar ${runInfo.ok ? "success" : "danger"} !mb-0 !py-1.5`}
-            data-testid="designer-sla-run-result">
-            <span className="text-[11.5px]">{runInfo.message}</span>
-          </div>
-        )}
-
-        {items.length === 0 ? (
-          <div className="py-8 text-center" data-testid="designer-sla-empty">
-            <Clock size={24} className="mx-auto mb-2 text-[#C7C9CF]" />
-            <p className="text-[12.5px] font-semibold text-[#1B7F4B]">
-              Tidak ada ronde yang lewat tenggat
-            </p>
-            <p className="mt-0.5 text-[11.5px] text-[#6B6B73]">
-              {filterDesigner
-                ? `${filterDesigner} tidak punya ronde yang menggantung saat ini.`
-                : "Semua ronde sample masih dalam tenggat. Tidak ada peringatan yang perlu dikirim."}
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-3 gap-2">
-              <Mini label="Ronde terlambat" value={items.length} tone="#C0392B"
-                testId="designer-sla-count" />
-              <Mini label="Sudah naik ke admin" value={board?.admin_count ?? 0}
-                tone="#8C1C13" testId="designer-sla-admin-count" />
-              <Mini label="Terlama (hari)" value={board?.worst_days_late ?? 0}
-                tone="#B26A00" testId="designer-sla-worst" />
-            </div>
-            <div className="max-h-[300px] divide-y divide-[#F4F5F7] overflow-y-auto">
-              {items.map((r) => {
-                const t = tierMeta(r.tier);
-                return (
-                  <div key={r.round_id} data-testid={`designer-sla-row-${r.round_id}`}
-                    className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-[11.5px]">
-                    <AlertTriangle size={12} className="shrink-0 text-[#C0392B]" />
-                    <span className="font-bold text-[#0058CC]">{r.number}</span>
-                    <span className="text-[#9A9BA3]">ronde {r.round_no}</span>
-                    <span className="min-w-0 flex-1 truncate">
-                      {r.title}
-                      <span className="text-[#9A9BA3]">
-                        {" · "}{r.sample_type_label || r.sample_type || "—"}
-                        {r.supplier_name ? ` · ${r.supplier_name}` : ""}
-                      </span>
-                    </span>
-                    <span className="truncate text-[#3C3C43]">{actorLabel(r.designer)}</span>
-                    <span className="tabular-nums text-[#6B6B73]">tenggat {r.due_date}</span>
-                    <span className="font-bold tabular-nums text-[#C0392B]">
-                      {r.days_late} hari
-                    </span>
-                    <span className={`status-pill ${t.cls}`}>{t.label}</span>
-                    <span className="text-[10.5px] text-[#9A9BA3]">{r.state_label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Mini({ label, value, tone, testId }) {
-  return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2" data-testid={testId}>
-      <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="text-[14px] font-bold leading-tight tabular-nums" style={{ color: tone }}>
-        {value}
-      </p>
+    <div data-testid="designer-sla-panel">
+      {runInfo && <div className={`notice-bar ${runInfo.ok ? "success" : "danger"}`} data-testid="designer-sla-run-result"><span>{runInfo.message}</span></div>}
+      <ListToolbar testId="designer-sla-toolbar" count={<><span data-testid="designer-sla-count">{items.length}</span> ronde terlambat, <span data-testid="designer-sla-admin-count">{board?.admin_count ?? 0}</span> sudah sampai ke admin</>}
+        actions={canManage && <Button icon={BellRing} testId="designer-sla-escalate-button" onClick={onEscalate} disabled={busy || items.length === 0}>{busy ? "Mengirim…" : "Kirim peringatan sekarang"}</Button>}>
+        <HelpTip testId="designer-sla-policy-note" text={`Tiap hari pukul 07.35 ronde yang lewat tenggat diberitahukan ke manajer. Bila terlambat ${board?.escalate_admin_days ?? 3} hari atau lebih, admin ikut diberi tahu.`} />
+      </ListToolbar>
+      <ResponsiveTable testId="designer-sla" what="ronde" rows={items} rowKey="round_id" loading={loading}
+        empty="Tidak ada ronde yang lewat tenggat."
+        columns={[
+          { key: "number", header: "Permintaan", mobile: "title", render: (r) => <span className="font-semibold">{r.number}</span> },
+          { key: "title", header: "Judul", mobile: "subtitle", lebar: 230 },
+          { key: "jenis", header: "Jenis", priority: 3, render: (r) => r.sample_type_label || r.sample_type || "—" },
+          { key: "designer", header: "Desainer", priority: 1, render: (r) => actorLabel(r.designer) },
+          { key: "supplier_name", header: "Pemasok", priority: 4, lebar: 170 },
+          { key: "round_no", header: "Ronde", align: "right", priority: 5 },
+          { key: "due_date", header: "Tenggat", priority: 2, render: (r) => formatDate(r.due_date) },
+          { key: "days_late", header: "Terlambat", align: "right", mobile: "amount", render: (r) => <b className="text-kn-danger-text">{r.days_late} hari</b> },
+          { key: "tier", header: "Diberitahukan ke", mobile: "badge", render: (r) => { const t = tierMeta(r.tier); return <StatusBadge status={r.tier} tone={nadaPil(t.cls)} label={t.label.replace(" + ", " dan ")} />; } },
+        ]} />
     </div>
   );
 }

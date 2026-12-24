@@ -52,12 +52,19 @@ async def resolve_task_bin(task: Dict[str, Any], ref: Any, *, action: str = "pen
 
 async def complete_task(task_id: str, payload: Optional[GRCompletePayload], actor: Dict[str, Any], *,
                         ctx: Optional[EntityContext] = None,
-                        via_grn: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                        via_grn: Optional[Dict[str, Any]] = None,
+                        _lanjut: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Complete inbound receiving and update inventory (qc_check/put_away → completed | qc_pending).
 
     P0-4 — `payload.rolls` diisi → multi-roll; kosong → roll hasil scan label, atau satu roll default.
     `ctx` diisi router (cek entitas); `via_grn` diisi layanan GRN.
+
+    G7-T (UANG-05) — klaimnya menyimpan niat: isian, jumlah, dan rincian roll dengan id roll & id mutasi yang sudah
+    ditetapkan. `_lanjut` = tugas yang kuncinya diambil alih (`lanjutkan_terima`): langkah yang sama dijalankan lagi, dan
+    yang sudah tertulis dipakai, jadi roll, stok, PO, dan jurnalnya tetap satu.
     """
+    niat = (_lanjut or {}).get("saga_lock", {}).get("niat") or {}
+    langkah = (_lanjut or {}).get("saga_lock", {}).get("langkah") or {}
     if payload:  # GRN Fase 0.4 — grade lama (A+/C) dinormalisasi ke SSOT; tak dikenal → 400
         payload.grade = _grade_or_400(payload.grade, "")
         for _r in payload.rolls or []:
@@ -74,7 +81,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
     # FIX-3a — daftar-izin dari tabel transisi tunggal (`services/inbound_task_state.py`).
     from services import inbound_task_state as _its
     _action = "complete_grn" if via_grn else "complete"
-    if task["status"] not in _its.allowed_from(_action):
+    if not _lanjut and task["status"] not in _its.allowed_from(_action):
         raise HTTPException(
             status_code=400,
             detail=f"Task harus dalam status qc_check atau put_away (current: {task['status']})"
@@ -103,7 +110,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
     # FIX-3a (B2a FLW-IN-04, B3b FRM-02) — rencana > 1 roll tanpa rincian roll (jalur cepat HP "qty saja") dulu
     # melahirkan SATU roll untuk seluruh qty dan mencatat "roll kurang" palsu. Sekarang rincian per roll wajib.
     _exp_rolls_plan = int(task.get("expected_rolls") or 0)
-    if not via_grn and _exp_rolls_plan > 1 and not (payload and payload.rolls) and not await db.inventory_rolls.count_documents(
+    if not _lanjut and not via_grn and _exp_rolls_plan > 1 and not (payload and payload.rolls) and not await db.inventory_rolls.count_documents(
             {"grn_task_id": task_id, "status": "receiving"}):
         raise HTTPException(status_code=400, detail=(
             f"Rencana penerimaan {_exp_rolls_plan} roll — isi rincian panjang/berat PER ROLL (atau pindai label tiap roll) "
@@ -177,7 +184,14 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         _scanned_rolls = await db.inventory_rolls.find(
             {"grn_task_id": task_id, "status": "receiving"}, {"_id": 0}).sort("created_at", 1).to_list(None)  # W2-013 — manifest utuh, tanpa cap diam-diam
         roll_specs: List[Dict[str, Any]] = []
-        if _scanned_rolls:
+        if _lanjut:
+            _lama = {r["id"]: r for r in await db.inventory_rolls.find(
+                {"id": {"$in": [s["roll_id"] for s in niat["roll"]]}}, {"_id": 0}).to_list(None)}
+            roll_specs = [{**s, **({"existing": _lama[s["roll_id"]]} if s["dipindai"] else {})} for s in niat["roll"]]
+            _scanned_rolls = [s["existing"] for s in roll_specs if s.get("existing")]
+            final_qty, qc_on_receipt = niat["qty"], niat["qc"]
+            roll_status, next_stage = ("quarantine", "qc_pending") if qc_on_receipt else ("available", "completed")
+        elif _scanned_rolls:
             for r in _scanned_rolls:
                 roll_specs.append({
                     "existing": r,
@@ -274,8 +288,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             _variance["downgraded_from"] = "block"
             _variance["message"] += " (mode scan label: dicatat untuk tinjauan, tidak memblokir)"
         if _variance.get("level") == "block":
-            if not (bool(_uom_settings.get("allow_override")) and _ovr
-                    and await has_permission(actor, "wms", "approve")):
+            if not _lanjut and not (bool(_uom_settings.get("allow_override")) and _ovr
+                                    and await has_permission(actor, "wms", "approve")):
                 raise HTTPException(status_code=400, detail=(
                     f"{_variance['message']} Perbaiki data, atau lanjutkan dengan mengisi "
                     "alasan override (butuh izin & tercatat di audit)."))
@@ -300,6 +314,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             try:
                 _lot_warnings.extend(await _lots.guard_capture(_supplier_lot, _dl, _lot_settings))
             except _lots.LotError as exc:
+                if _lanjut:   # sudah lolos saat dimulai
+                    continue
                 # D-27 mode `block`: tolak dengan pesan yang bisa ditindak petugas gudang
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -307,9 +323,18 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         # SEBELUM roll/mutasi/PO ditulis: dua klik "Selesaikan" bersamaan tidak boleh
         # melahirkan roll dobel. Kunci dicabut oleh tulisan status akhir di bawah.
         from services import atomic_claim as _saga
-        await _saga.claim("wms_tasks", task_id, "inbound_complete",
-                          precondition={"status": {"$in": list(_its.allowed_from(_action))}},
-                          actor=actor["name"])
+        for s in roll_specs:
+            s.setdefault("roll_id", (s.get("existing") or {}).get("id") or new_id("roll"))
+            s.setdefault("mov_id", new_id("mov"))
+        _kunci = _lanjut or await _saga.claim(
+            "wms_tasks", task_id, "inbound_complete", precondition={"status": {"$in": list(_its.allowed_from(_action))}},
+            actor=actor["name"], niat={
+                "terima_id": new_id("trm"), "isian": payload.model_dump() if payload else None, "via_grn": bool(via_grn),
+                "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}, "qty": final_qty, "qc": qc_on_receipt,
+                "roll": [{**{k: v for k, v in s.items() if k != "existing"}, "dipindai": bool(s.get("existing"))}
+                         for s in roll_specs]})
+        _terima_id = _kunci["saga_lock"]["niat"]["terima_id"]   # penanda "sudah dihitung" di PO
+        _milik = {"id": task_id, "saga_lock.token": _kunci["saga_lock"]["token"]}
 
         # P0-5 — base HPP roll dari harga PO saat GR (per BASE unit). Landed cost
         # (Fase 5.4) menambah di atas base ini. Fallback: harga_pokok produk.
@@ -379,11 +404,12 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                     (f"roll {'lebih' if _diff_rolls > 0 else 'kurang'} {abs(_diff_rolls)}" if _diff_rolls else ""),
                     (f"{len(_flagged_rolls)} roll selisih label vs aktual" if _flagged_rolls else ""),
                 ])), "po_number": task.get("po_number", ""), "task_id": task_id,
-                "recorded_at": now_iso(), "recorded_by": actor["name"],
+                "recorded_at": now_iso(), "recorded_by": actor["name"], "terima_id": _terima_id,
             }
             if task.get("po_id"):
                 await db.purchase_orders.update_one(
-                    {"id": task["po_id"]}, {"$push": {"receipt_variances": _receipt_variance}})
+                    {"id": task["po_id"], "receipt_variances.terima_id": {"$ne": _terima_id}},
+                    {"$push": {"receipt_variances": _receipt_variance}})
 
         # INV-ROLL-01 — nomor dari sequence atomik bersama (dulu `count_documents()+1`,
         # yang menabrak nomor lama begitu ada roll di-consume/dihapus atau ber-prefix lain).
@@ -397,8 +423,11 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             spec_len = spec["length_base"]
             _lot_doc = _lot_by_dye.get(spec["dye_lot"]) or {}
             _ex = spec.get("existing") or {}
-            roll_doc = {
-                "id": _ex.get("id") or new_id("roll"),
+            # G7-T — roll yang sudah tertulis sebelum proses mati dipakai apa adanya (tanpa nomor roll baru).
+            _sudah = (_ex if _ex.get("status") != "receiving" else None) if _ex else (
+                await db.inventory_rolls.find_one({"id": spec["roll_id"]}, {"_id": 0}) if _lanjut else None)
+            roll_doc = _sudah or {
+                "id": spec["roll_id"],
                 "product_id": task["product_id"],
                 "owner_entity_id": owner_entity_id,
                 "ownership_type": "internal",
@@ -466,7 +495,9 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 "created_at": now_iso(), "updated_at": now_iso(),
                 "created_by": actor.get("id") or "system", "created_by_name": actor["name"],
             }
-            if _ex:
+            if _sudah:
+                pass
+            elif _ex:
                 # FASE SL — finalkan roll hasil scan: identitas supplier/deklarasi/alias TETAP,
                 # hanya field stok (status, lot, HPP, jejak) yang ditulis.
                 _keep = {"id", "roll_no", "created_at", "created_by", "created_by_name", "rfid_tag_id",
@@ -499,8 +530,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                                    "sku": (product_doc or {}).get("sku", "")})   # KODE Task 7 — label: grade lewat kode
 
             # Log movement (owner-scoped, link roll)
-            await db.inventory_movements.insert_one({
-                "id": new_id("mov"),
+            await db.inventory_movements.update_one({"id": spec["mov_id"]}, {"$setOnInsert": {
+                "id": spec["mov_id"],
                 "product_id": task["product_id"],
                 "warehouse_id": task["warehouse_id"],
                 "owner_entity_id": owner_entity_id,
@@ -517,7 +548,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 "roll_id": roll_doc["id"],
                 "source_document": f"PO_{task.get('po_number', '')}",
                 "timestamp": now_iso()
-            })
+            }}, upsert=True)
 
         # FIX-3a (FLW-IN-08/INP-01) — bin isian penerimaan -> evaluator penempatan tunggal per roll baru. Ditolak aturan
         # (mis. roll karantina hanya ke area QC, bin penuh) -> roll tetap tanpa bin (antrean Penempatan Rak) + peringatan.
@@ -545,9 +576,9 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         _rolls_made = len(roll_specs)
         _fresh = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0, "qty_rolls": 1}) or {}
         await db.wms_tasks.update_one(
-            {"id": task_id},
+            {**_milik, "saga_lock.langkah.qty_rolls": {"$exists": False}},   # G7-T — sekali, ditandai di tulisan yang sama
             {"$set": {"qty_rolls": int(_fresh.get("qty_rolls") or 0) + _rolls_made,
-                      "updated_at": now_iso()}})
+                      "saga_lock.langkah.qty_rolls": _rolls_made, "updated_at": now_iso()}})
 
         # Update PO item received_qty (akumulatif) + status
         if task.get("po_id"):
@@ -555,11 +586,13 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             # completed) menjadi 'receiving'; received_qty tetap dicatat, status hanya
             # bergeser bila PO memang masih terbuka (recompute_po_status menutupnya lagi).
             _TERMINAL_PO = ["cancelled", "closed_short", "completed", "rejected"]
-            _po_pred = {"id": task["po_id"], "items.product_id": task["product_id"]}
+            # G7-T — `terima_ids`: penerimaan ini sudah ditambahkan ke PO (ditulis bersama `$inc`-nya).
+            _po_pred = {"id": task["po_id"], "items.product_id": task["product_id"], "terima_ids": {"$ne": _terima_id}}
+            _tandai = {"$addToSet": {"terima_ids": _terima_id}}
             _res = await db.purchase_orders.update_one(
                 {**_po_pred, "status": {"$nin": _TERMINAL_PO}},
                 {
-                    "$inc": {"items.$.received_qty": final_qty},
+                    **_tandai, "$inc": {"items.$.received_qty": final_qty},
                     "$set": {
                         "status": "receiving",
                         "last_received_at": now_iso(),
@@ -570,7 +603,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             if _res.matched_count == 0:
                 await db.purchase_orders.update_one(
                     _po_pred,
-                    {"$inc": {"items.$.received_qty": final_qty},
+                    {**_tandai, "$inc": {"items.$.received_qty": final_qty},
                      "$set": {"last_received_at": now_iso(), "updated_at": now_iso()}})
             # FASE U — "berapa roll sudah diterima" = TURUNAN dari roll yang lahir.
             # Ditulis dengan $set (bukan $inc) karena nilai awalnya `None` — lihat alasan
@@ -580,8 +613,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             for _ix, _it in enumerate(_po_fresh.get("items", [])):
                 if _it.get("product_id") == task["product_id"]:
                     await db.purchase_orders.update_one(
-                        {"id": task["po_id"]},
-                        {"$set": {f"items.{_ix}.received_rolls":
+                        {"id": task["po_id"], "terima_roll_ids": {"$ne": _terima_id}},
+                        {"$addToSet": {"terima_roll_ids": _terima_id}, "$set": {f"items.{_ix}.received_rolls":
                                   int(_it.get("received_rolls") or 0) + _rolls_made}})
                     break
 
@@ -644,9 +677,12 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             "lot_warnings": _lot_warnings,
             "updated_at": now_iso()}})
     
-    updated_task = await db.wms_tasks.find_one_and_update(
-        {"id": task_id},
+    # G7-T — kuncinya baru dilepas sesudah SPK inspeksi / draf penempatan lahir (`finally` di bawah).
+    updated_task = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}) if langkah.get("selesai") else \
+        await db.wms_tasks.find_one_and_update(
+        _milik,
         {"$set": {
+            "saga_lock.langkah.selesai": True,
             "status": next_stage,
             "updated_at": now_iso(),
             # FASE B (D-07) — jejak konversi + hasil cek toleransi tersimpan di tugas GR
@@ -659,12 +695,14 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                if (payload and payload.supplier_dn and payload.supplier_dn.strip()) else {}),
             "supplier_dn_missing": bool(_sj_missing_warning),
             **({"receipt_variance": _receipt_variance, "needs_review": True} if _receipt_variance else {}),
-        }, "$unset": {"saga_lock": ""},  # INV-ATOMIC-01 — tulisan akhir mencabut klaim
+        },
            # FIX-3a (B2a STM-IN-07) — jejak status seragam (bentuk SSOT `status_history`).
            "$push": {"status_history": _its.history_entry(next_stage, actor["name"], _action)}},
         projection={"_id": 0},
         return_document=ReturnDocument.AFTER
     )
+    if not updated_task:
+        raise HTTPException(status_code=409, detail="Penerimaan ini sudah diteruskan proses lain. Muat ulang.")
     
     await audit(actor["name"], "inbound_completed", "wms_task", task_id, {
         "final_qty": final_qty,
@@ -685,7 +723,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         import logging
         logging.getLogger(__name__).warning("PS-21 notifikasi po_arrival gagal: %s", exc)
 
-    out = safe_doc(updated_task) or {}
+    out = {k: v for k, v in (safe_doc(updated_task) or {}).items() if k != "saga_lock"}
     out["created_rolls"] = _created_rolls   # label roll baru (HP gudang) — nomor, panjang, grade, lot
     if _receipt_variance:
         out["receipt_variance"] = _receipt_variance
@@ -696,12 +734,15 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
     # ikut terlihat sebagai temuan `INV-QC-02` (tugas qc_pending tanpa SPK) — bukan
     # ditelan diam-diam, karena "diam" pada langkah otomatis adalah kelas cacat yang
     # paling mahal di repo ini.
-    if next_stage == "qc_pending":
-        out.update(await _iqc.ensure_inspection(out, actor))
-    elif _created_rolls:   # PREP-C (K-GDG-10) — GRN tanpa QC: barang langsung tersedia → draf Putaway Order otomatis
-        out["putaway_draft"] = await _iqc.auto_draft_after_release(
-            [r["id"] for r in _created_rolls], {"type": "grn", "id": task_id, "number": task.get("po_number", "")},
-            actor.get("name", ""))
+    try:
+        if next_stage == "qc_pending":
+            out.update(await _iqc.ensure_inspection(out, actor))
+        elif _created_rolls:   # PREP-C (K-GDG-10) — GRN tanpa QC: barang langsung tersedia → draf Putaway Order otomatis
+            out["putaway_draft"] = await _iqc.auto_draft_after_release(
+                [r["id"] for r in _created_rolls], {"type": "grn", "id": task_id, "number": task.get("po_number", "")},
+                actor.get("name", ""))
+    finally:   # INV-ATOMIC-01 — klaim dicabut
+        await _saga.release("wms_tasks", task_id, _kunci["saga_lock"]["token"])
     # FASE C — kembalikan lot yang terbentuk + peringatan kelengkapan (mode `warn`)
     if next_stage in ("completed", "qc_pending"):
         out["lots"] = _lot_summary
@@ -709,3 +750,18 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
     if _place_warnings:
         out["placement_warnings"] = _place_warnings
     return out
+
+
+async def lanjutkan_terima(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (UANG-05) — teruskan penerimaan yang prosesnya mati (kunci `inbound_complete` terhenti)."""
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci("wms_tasks", doc, "inbound_complete")
+    n = lk["saga_lock"]["niat"]
+    try:
+        return await complete_task(doc["id"], GRCompletePayload(**n["isian"]) if n["isian"] is not None else None,
+                                   {**actor, **{k: v for k, v in n["pelaku"].items() if v}},
+                                   via_grn={"lanjut": True} if n["via_grn"] else None, _lanjut=lk)
+    except Exception as exc:
+        from services import atomic_claim as _saga
+        await _saga.mark_failed("wms_tasks", doc["id"], getattr(exc, "detail", None) or exc)
+        raise

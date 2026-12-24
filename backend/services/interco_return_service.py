@@ -487,7 +487,7 @@ async def approve(ret_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]:
         await _twin.preflight_twin(source_type="interco_return", base_id=rp, date=now_iso(),
                                    sides=_return_sides(returner, receiver))
     claimed = await _saga.claim(COLL, returner["id"], "interco_return_approve", precondition={"status": "draft"},
-                                actor=approver)
+                                actor=approver, niat={})
     token = claimed[_saga.LOCK]["token"]
     try:
         returner, receiver = await _pair_docs(rp)   # dibaca ulang sesudah dikunci (keputusan per roll bisa mengubahnya)
@@ -495,7 +495,8 @@ async def approve(ret_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]:
         # G1-F (KB-02) — kunci transaksi ASAL, lalu sisa yang boleh diretur dihitung ULANG: dua draf untuk barang yang sama
         # tidak bisa sama-sama disetujui, juga bila bersamaan. Pelunasan transaksi itu ikut menunggu (`kunci_pasangan`).
         async with ics.kunci_pasangan(returner["origin_pair_id"], "interco_return_approve", approver,
-                                      status=("confirmed", *RETURNABLE_ORIGIN, "shipped")):   # draf & batal ditolak
+                                      status=("confirmed", *RETURNABLE_ORIGIN, "shipped"),   # draf & batal ditolak
+                                      niat={"return_pair_id": rp}):
             await _tolak_bila_melebihi_sisa(returner)
             ts = now_iso()
             await db[COLL].update_many(
@@ -613,18 +614,30 @@ async def repost_gl(return_pair_id: str, actor: str = "") -> Dict[str, Dict[str,
 async def lanjutkan_setuju(return_pair_id: str, actor: str = "") -> Dict[str, Dict[str, str]]:
     """Posting Gagal (`interco_return`) — retur yang sudah disetujui tetapi jurnalnya gagal, atau prosesnya mati sebelum
     jurnal: terbitkan sisi yang kurang, lalu nilai retur di transaksi asal, saldo, dan eliminasi dihitung ulang. Kunci yang
-    sama dengan `approve`: yang masih berjalan (atau kuncinya belum dilepas) → 409."""
+    sama dengan `approve`: yang masih berjalan → 409; yang prosesnya mati (G7-T, KB-09) diambil alih, dan bila statusnya
+    belum sempat berubah hanya kuncinya yang dilepas."""
     from services import atomic_claim as _saga
+    from services import niat as _niat
     returner, _ = await _pair_docs(return_pair_id)
-    terkunci = await _saga.claim(COLL, returner["id"], "interco_return_repost",
-                                 precondition={"status": {"$in": list(COUNTED)}}, actor=actor)
+    lama, res = returner.get(_saga.LOCK) or {}, {}
+    if "niat" in lama and _saga.terhenti(lama):
+        terkunci = await _niat.ambil_kunci(COLL, returner, lama["action"])
+    else:
+        terkunci = await _saga.claim(COLL, returner["id"], "interco_return_repost",
+                                     precondition={"status": {"$in": list(COUNTED)}}, actor=actor, niat={})
     try:
-        async with ics.kunci_pasangan(returner["origin_pair_id"], "interco_return_repost", actor):
-            res = await repost_gl(return_pair_id, actor)
-            await _refresh_origin(returner)
+        async with ics.kunci_pasangan(returner["origin_pair_id"], "interco_return_approve", actor,
+                                      niat={"return_pair_id": return_pair_id}):
+            if terkunci["status"] in COUNTED:
+                res = await repost_gl(return_pair_id, actor)
+                await _refresh_origin(returner)
     finally:
         await _saga.release(COLL, returner["id"], terkunci[_saga.LOCK]["token"])
     return res
+
+
+async def lanjutkan_kunci_retur(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
+    await lanjutkan_setuju(doc["return_pair_id"], doc["saga_lock"].get("by") or "system")
 
 
 async def _post_doc_gl(return_pair_id: str, actor: str) -> Dict[str, Any]:
@@ -638,16 +651,21 @@ async def _post_doc_gl(return_pair_id: str, actor: str) -> Dict[str, Any]:
 # ═══════════════════════════════════════════════════════════════════════════
 async def create_warehouse_task(ret_id: str, actor: str) -> Dict[str, Any]:
     """Terbitkan tugas gudang ARAH BALIK (pembeli → penjual) untuk retur."""
-    from fastapi import HTTPException
-    from services.roll_service import reserve_rolls_for_transfer, release_transfer_rolls
-
     doc = await db[COLL].find_one({"id": ret_id}, {"_id": 0})
     if not doc:
         raise IntercoReturnError("Dokumen retur tidak ditemukan.")
     if doc["status"] != "approved":
         raise IntercoReturnError(
             "Setujui returnya dulu — barang tidak boleh berjalan tanpa dokumen yang sah.")
-    rp = doc["return_pair_id"]
+    transfer_id = new_id("trn")   # G7-T — ditetapkan sebelum roll dicadangkan: yang mati di tengah bisa dibereskan
+    async with ics.kunci_pasangan(doc["origin_pair_id"], "interco_warehouse_task", actor,
+                                  niat={"transfer_id": transfer_id, "retur": doc["return_pair_id"]}):
+        return await _terbitkan_tugas_gudang(doc["return_pair_id"], transfer_id, actor)
+
+
+async def _terbitkan_tugas_gudang(rp: str, transfer_id: str, actor: str) -> Dict[str, Any]:
+    from fastapi import HTTPException
+    from services.roll_service import reserve_rolls_for_transfer, release_transfer_rolls
     existing = await db.warehouse_transfers.find_one(
         {"interco_return_pair_id": rp, "status": {"$nin": ["rejected", "cancelled"]}},
         {"_id": 0, "code": 1, "status": 1})
@@ -657,7 +675,6 @@ async def create_warehouse_task(ret_id: str, actor: str) -> Dict[str, Any]:
             f"(status {existing.get('status')}).")
 
     returner, receiver = await _pair_docs(rp)
-    transfer_id = new_id("trn")
     # FASE E-1 (E1.7) — nomor per badan usaha yang MENGEMBALIKAN barang.
     code = await next_doc_number("warehouse_transfers", "code", "TRF-",
                                  entity_id=returner.get("buyer_entity_id") or None)

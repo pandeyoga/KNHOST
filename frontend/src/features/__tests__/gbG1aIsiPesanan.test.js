@@ -126,13 +126,15 @@ test("sample & labdip (HP): brief, warna, dan foto pesanan tampil", async () => 
 });
 
 test("PR dan PO (HP): isi pesanan khusus bisa dibuka", async () => {
-  jawab({ "/purchase-requisitions": [{ id: "pr1", number: "PR-1", status: "approved", items: [], order_briefs: [ISI] }],
-    "/purchase-orders": [{ id: "po1", po_number: "PO-1", status: "sent", items: [], order_briefs: [ISI] }, { id: "po2", po_number: "PO-2", items: [] }] });
+  // G7-L2 — kartu di HP membuka jendela rincian yang sama dengan komputer (dulu terlipat di dalam kartu).
+  const PR = { id: "pr1", number: "PR-1", status: "approved", items: [], order_briefs: [ISI] };
+  const PO1 = { id: "po1", po_number: "PO-1", status: "sent", items: [], order_briefs: [ISI] };
+  jawab({ "/purchase-requisitions": [PR], "/purchase-requisitions/pr1": PR, "/purchase-orders": [PO1, { id: "po2", po_number: "PO-2", items: [] }], "/purchase-orders/po1": PO1 });
   await mount(<MobilePurchaseRequisitions focusId="pr1" />);
-  expect(teks(q("m-pr-brief-pr1"))).toContain("samakan swatch");
+  expect(teks(q("pr-order-brief"))).toContain("samakan swatch");
   await mount(<MobilePoWatch />);
-  expect(q("m-po-brief-open-po2")).toBeNull();
-  await klik(q("m-po-brief-open-po1"));
-  expect(teks(q("m-po-brief-po1"))).toContain("samakan swatch");
-  expect(urls("m-po-brief-po1-photos")[0]).toBe("/api/purchase-orders/po1/order-references/f1");
+  expect(q("po-order-brief")).toBeNull();
+  await klik(q("m-po-po1"));
+  expect(teks(q("po-order-brief"))).toContain("samakan swatch");
+  expect(urls("po-order-brief-photos")[0]).toBe("/api/purchase-orders/po1/order-references/f1");
 });

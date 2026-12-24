@@ -42,19 +42,18 @@ describe("KF-T7 — lembar cacat per interval mengikuti Pengaturan", () => {
 
   test("label kolom & keterangan memakai jarak dari server", async () => {
     const { div, root } = await mount(
-      <IntervalDefectGrid length="200" setLength={() => {}} rows={[]} setRows={() => {}} stockUnit="yard" stockQty={200}
+      <IntervalDefectGrid length="200" setLength={() => {}} rows={[{ interval: 19, code: "", point_value: 1, count: 2, note: "" }]} setRows={() => {}} stockUnit="yard" stockQty={200}
         intervalYard={10} minPoints={10} />);
     const note = div.querySelector('[data-testid="ins-stock-unit-note"]').textContent;
-    expect(note).toContain("20 interval × 10 yard");
-    expect(note).toContain("berlanjut melewati 100");
-    expect(div.querySelector('[data-testid="ins-interval-summary"]').textContent).toContain("190–200");
+    expect(note).toContain("20 bagian × 10 yard");
+    expect(div.querySelector('[data-testid="ins-interval-summary"]').textContent).toContain("190–200: 2 cacat");
     await act(async () => root.unmount());
   });
 
   test("tanpa data server: cadangan 15 yard / 10 titik (perilaku lama)", async () => {
     const { div, root } = await mount(
       <IntervalDefectGrid length="150" setLength={() => {}} rows={[]} setRows={() => {}} stockUnit="yard" stockQty={150} />);
-    expect(div.querySelector('[data-testid="ins-stock-unit-note"]').textContent).toContain("10 interval × 15 yard");
+    expect(div.querySelector('[data-testid="ins-stock-unit-note"]').textContent).toContain("10 bagian × 15 yard");
     await act(async () => root.unmount());
   });
 });

@@ -1,0 +1,166 @@
+"""Langkah penyiapan data untuk uji titik mati (lewat API sungguhan)."""
+import datetime as D
+import random
+import time
+
+from mati import bunuh, mdb, neraca, pendek, sehat  # noqa: F401
+
+BANK = {"ent_ksc": "bank_5d384c1ddb6a", "ent_kanda": "bank_8a41c1ae89bf", "ent_47fee513bc4b": "bank_8801e1b04567"}
+_acak = random.Random(time.time())
+_terpakai = set()
+
+
+def call(m, p, b=None, **k):
+    return sehat()(m, p, b, **k)
+
+
+def get(p, **k):
+    return call("GET", p, **k)
+
+
+def post(p, b=None, **k):
+    return call("POST", p, b if b is not None else {}, **k)
+
+
+def wajib(hasil, apa=""):
+    if hasil[0] not in (200, 201):
+        raise RuntimeError((apa, hasil[0], pendek(hasil[1], 500)))
+    return hasil[1]
+
+
+def hari(n):
+    return (D.datetime.now(D.timezone(D.timedelta(hours=7))) + D.timedelta(days=n)).strftime("%Y-%m-%d")
+
+
+def jes(**q):
+    return list(mdb.journal_entries.find({**q, "status": {"$ne": "void"}}, {"_id": 0}))
+
+
+def roll_bebas(n, ent="ent_ksc", minlen=5):
+    q = {"owner_entity_id": ent, "status": "available", "grade": "A", "stage": "finished", "reserved_ref": None,
+         "length_reserved": {"$in": [None, 0]}, "length_remaining": {"$gte": minlen}, "warehouse_id": {"$nin": [None, ""]},
+         "product_id": {"$in": [x["product_id"] for x in mdb.entity_prices.find({"entity_id": ent}, {"product_id": 1})]}}
+    kelompok = list(mdb.inventory_rolls.aggregate([
+        {"$match": q}, {"$group": {"_id": {"p": "$product_id", "w": "$warehouse_id", "l": "$lot_id"},
+                                   "ids": {"$push": "$id"}, "n": {"$sum": 1}}}, {"$match": {"n": {"$gte": n}}},
+        {"$limit": 300}]))
+    _acak.shuffle(kelompok)
+    for g in kelompok:
+        ids = [i for i in g["ids"] if i not in _terpakai][:n]
+        if len(ids) == n:
+            _terpakai.update(ids)
+            return list(mdb.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}))
+    raise RuntimeError("roll bebas habis")
+
+
+def badan_so(rolls, cust="cust_c0209513ccff", term="NET30", ent="ent_ksc", **k):
+    c = mdb.customers.find_one({"id": cust})
+    p = mdb.products.find_one({"id": rolls[0]["product_id"]})
+    return {"customer_id": cust, "shipping_address_id": (c.get("addresses") or [{}])[0].get("id", ""),
+            "items": [{"product_id": p["id"], "quantity": round(sum(r["length_remaining"] for r in rolls), 2),
+                       "unit": p["base_unit"], "purchase_mode": "roll",
+                       "roll_lines": [{"roll_id": r["id"], "take_qty": r["length_remaining"]} for r in rolls],
+                       "qty_rolls": len(rolls)}],
+            "entity_id": ent, "payment_term_code": term, "allow_backorder": False, "confirm_mixed_lot": True,
+            "delivery_date": hari(3), **k}
+
+
+def buat_so(n=1, ent="ent_ksc", **k):
+    rs = roll_bebas(n, ent)
+    return wajib(post("/sales-orders", badan_so(rs, ent=ent, **k), ent=ent), "SO"), rs
+
+
+def konfirmasi(oid, ent="ent_ksc"):
+    post(f"/sales-orders/{oid}/verify", {"note": "ok"}, u="salesadmin" if ent == "ent_ksc" else "admin", ent=ent)
+    so = mdb.sales_orders.find_one({"id": oid}, {"_id": 0})
+    if so.get("approval_required") or so["status"] in ("waiting_approval", "pending_approval"):
+        post(f"/sales-orders/{oid}/submit-for-approval", {}, ent=ent)
+        post(f"/sales-orders/{oid}/approve", {"note": "ok"}, u="manager", ent=ent)
+    return post(f"/sales-orders/{oid}/confirm", {}, ent=ent)
+
+
+def tugas(oid):
+    return list(mdb.wms_tasks.find({"order_id": oid, "flow_type": "outbound"}, {"_id": 0}))
+
+
+def ambil(oid, ent="ent_ksc"):
+    out = []
+    for t in tugas(oid):
+        post(f"/outbound/tasks/{t['id']}/release", {}, ent=ent)
+        for r in mdb.inventory_rolls.find({"reserved_ref.id": oid, "product_id": t["product_id"],
+                                           "warehouse_id": t["warehouse_id"]}):
+            out.append(call("POST", f"/outbound/tasks/{t['id']}/scan-pick", {}, ent=ent,
+                            params={"roll_id": r.get("roll_no") or r["id"]}))
+    return out
+
+
+def lewati_cek_muat(oid, ent="ent_ksc"):
+    return post(f"/outbound/so/{oid}/loading-check/override",
+                {"reason": "uji titik mati tanpa tag RFID dicek manual"}, u="manager", ent=ent)
+
+
+def siap_kirim(n=1, **k):
+    """→ (pesanan, roll, tugas) yang tinggal dikirim."""
+    so, rs = buat_so(n, **k)
+    ent = k.get("ent", "ent_ksc")
+    konfirmasi(so["id"], ent)
+    ambil(so["id"], ent)
+    lewati_cek_muat(so["id"], ent)
+    return mdb.sales_orders.find_one({"id": so["id"]}, {"_id": 0}), rs, tugas(so["id"])[0]
+
+
+def kirim(n=1, **k):
+    so, rs, t = siap_kirim(n, **k)
+    wajib(post(f"/outbound/tasks/{t['id']}/dispatch", {}, ent=k.get("ent", "ent_ksc")), "kirim")
+    return mdb.sales_orders.find_one({"id": so["id"]}, {"_id": 0}), rs
+
+
+# ── pembelian ──
+PEMASOK, SKU_PO = "CV Grey Mandiri Majalaya", "DMO-GRY-WVN-001"
+_n = [int(time.time()) % 100000]
+
+
+def buat_po(qty=100, price=14000, ent="ent_ksc"):
+    pr, sp = mdb.products.find_one({"sku": SKU_PO}), mdb.suppliers.find_one({"name": PEMASOK})
+    w = mdb.warehouses.find_one({"code": "WH-JKT"})
+    po = wajib(post("/purchase-orders", {
+        "supplier_id": sp["id"], "supplier_name": sp["name"], "warehouse_id": w["id"], "entity_id": ent, "tax_mode": "ppn",
+        "expected_delivery_date": hari(3), "items": [{"product_id": pr["id"], "quantity": qty, "unit": "yard",
+                                                      "price": price, "expected_grade": "A"}]}, ent=ent), "PO")
+    if po["status"] in ("waiting_approval", "pending_approval"):
+        post(f"/purchase-orders/{po['id']}/approve", {}, ent=ent)
+    return mdb.purchase_orders.find_one({"id": po["id"]}, {"_id": 0})
+
+
+def tugas_masuk(po_id):
+    return mdb.wms_tasks.find_one({"po_id": po_id, "flow_type": "inbound", "status": {"$nin": ["completed", "done", "cancelled"]}},
+                                  {"_id": 0}, sort=[("created_at", -1)])
+
+
+def pindai_terima(po, qty, ent="ent_ksc"):
+    t = tugas_masuk(po["id"])
+    _n[0] += 1
+    wajib(post(f"/inbound/tasks/{t['id']}/scan-receive", {"product_id": t["product_id"], "actual_qty": qty, "batch": "U",
+          "lot": "UM" + po["id"][-5:], "grade": "A", "roll_id": f"UM-{po['id'][-5:]}-{_n[0]}"}, ent=ent), "pindai")
+    return t["id"]
+
+
+def kedatangan(po, panjang=(60, 40)):
+    """→ id kedatangan yang tinggal ditutup."""
+    def V(i):
+        return mdb.goods_receipts.find_one({"id": i})["version"]
+    sp = mdb.suppliers.find_one({"name": PEMASOK})
+    i = wajib(post("/goods-receipts", {"partner_type": "supplier", "partner_id": sp["id"], "warehouse_id": "", "po_ids": [po["id"]]}), "GRN")["id"]
+    wajib(post(f"/goods-receipts/{i}/manual-entry", {"expected_version": V(i)}), "manual")
+    wajib(call("PATCH", f"/goods-receipts/{i}/dn", {"expected_version": V(i), "number": f"SJ-UM-{i[-8:]}", "date": hari(0)}), "sj")
+    wajib(post(f"/goods-receipts/{i}/lines", {
+        "expected_version": V(i), "decision": "accept", "description": "uji", "target": {"type": "po_task", "task_id": tugas_masuk(po["id"])["id"]},
+        "declared": {"qty": sum(panjang), "unit": "yard", "rolls": len(panjang), "lot": "L" + i[-5:], "grade": "A"}}), "baris")
+    for ln in mdb.goods_receipts.find_one({"id": i})["lines"]:
+        if not ln.get("verified"):
+            call("PATCH", f"/goods-receipts/{i}/lines/{ln['line_no']}", {"expected_version": V(i), "verified": True})
+    wajib(post(f"/goods-receipts/{i}/start-count", {"expected_version": V(i)}), "hitung")
+    for p in panjang:
+        wajib(post(f"/goods-receipts/{i}/lines/1/rolls", {"length": p, "length_unit": "yard", "lot": "L" + i[-5:], "grade": "A"}), "ukur")
+    wajib(post(f"/goods-receipts/{i}/finish-count", {"expected_version": V(i)}), "selesai hitung")
+    return i

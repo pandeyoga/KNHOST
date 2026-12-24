@@ -214,7 +214,7 @@ async def _cbd_kirim_40(klien, db, f, sales: Dict[str, Any], monkeypatch) -> Dic
     t1, t2 = _tugas(40.0, 40.0, "packing", a1), _tugas(60.0, 0.0, "created", a2)
     await db.wms_tasks.insert_many([dict(t1), dict(t2)])
 
-    async def _kirim_roll(order_id, product_id, warehouse_id, jumlah, roll_ids=None):
+    async def _kirim_roll(order_id, product_id, warehouse_id, jumlah, roll_ids=None, shipment_id=""):
         await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"status": "in_transit_sales"}})
         return {"shipped": float(jumlah), "rolls": [{"roll_id": roll["id"], "length": float(jumlah),
                                                      "unit_cost": 60_000, "extended_cost": float(jumlah) * 60_000}]}

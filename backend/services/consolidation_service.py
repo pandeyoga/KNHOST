@@ -113,6 +113,20 @@ async def _applicable_eliminations(year: int, as_of: str, entity_ids: Optional[L
     pembatalan: kembalikan `summary` ke fungsi ini)."""
     q: Dict[str, Any] = {"source_g6_pair_id": {"$in": [None, ""]}} if exclude_g6 else {}
     all_elims = [e async for e in db.intercompany_eliminations.find(q, {"_id": 0})]
+    # G7-T (UANG-11) — entri pinjaman/pindah aset lama lahir tanpa `impact` (terhitung 0) dan bisa kembar per sumber:
+    # dihitung dari barisnya, yang terbaru per sumber yang dipakai.
+    baru: Dict[str, str] = {}
+    for e in all_elims:
+        k = e.get("source_non_trade_key")
+        if k:
+            baru[k] = max(baru.get(k, ""), str(e.get("updated_at") or ""))
+    all_elims = [e for e in all_elims if not e.get("source_non_trade_key")
+                 or str(e.get("updated_at") or "") == baru[e["source_non_trade_key"]]]
+    if any("impact" not in e for e in all_elims):
+        amap = await _accounts_lookup()
+        for e in all_elims:
+            if "impact" not in e:
+                e["impact"] = await _compute_impact(e.get("lines") or [], amap)
     if entity_ids is not None:
         perimeter = set(entity_ids)
         group_ids = {e["id"] for e in await db.business_entities.find(

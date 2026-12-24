@@ -20,37 +20,34 @@ export const bolehAccSku = (kodeSku, sku) => modeSkuAcc(kodeSku) !== "tanpa_indu
 /** SKU yang dikirim ke server: hanya bila memang diketik (induk berkode baru / SKU konsep → kosong). */
 export const skuKirimAcc = (kodeSku, sku) => (perluSkuAcc(kodeSku) ? String(sku || "").trim().toUpperCase() : "");
 
-export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, testId = "kode-sku-acc", placeholder = "mis. KNWVN0012-NAVY" }) {
+export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, testId = "kode-sku-acc", placeholder = "Contoh: KNWVN0012-NAVY" }) {
   const mode = modeSkuAcc(kodeSku);
   const induk = kodeSku?.induk_nama ? `induk ${kodeSku.induk_nama}` : "induk artikel";
   if (mode === "otomatis") {
     return (
       <p data-testid={`${testId}-otomatis`} className="text-fs-12 text-kn-text-2">
-        Kode SKU dibuat otomatis dari {induk} (<span className="font-mono">{kodeSku.induk_kode}-001-A</span>, …) — tidak perlu diketik.
+        Kode barang dibuat otomatis dari {induk}, contohnya {kodeSku.induk_kode}-001-A.
       </p>
     );
   }
   if (mode === "konsep") {
     return (
       <p data-testid={`${testId}-konsep`} className="text-fs-12 text-kn-text-2">
-        Memakai SKU konsep <b className="font-mono">{kodeSku.sku}</b> yang dipilih di spesifikasi.
+        Memakai kode barang konsep <b>{kodeSku.sku}</b> dari spesifikasi.
       </p>
     );
   }
   if (mode === "tanpa_induk") {
     return (
-      <p data-testid={`${testId}-tanpa-induk`} role="alert" className="rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-12 text-kn-warning-text">
-        Spesifikasi ini belum punya induk artikel. Ubah spesifikasi dan pilih atau buat induk artikel (PT, kategori, asal,
-        pemasok) dulu — kode produk dibuat otomatis dari induk itu.
+      <p data-testid={`${testId}-tanpa-induk`} role="alert" className="notice-bar warning">
+        <span>Spesifikasi ini belum punya induk artikel. Tekan Ubah di spesifikasinya dan pilih induknya dulu, karena kode barang dibuat dari induk itu.</span>
       </p>
     );
   }
   return (
-    <label className="grid gap-1 text-fs-12 font-semibold text-kn-text-2" data-testid={`${testId}-wajib`}>
-      {mode === "wajib"
-        ? `Kode SKU * (wajib — ${induk} masih berkode format lama, min. 3 huruf)`
-        : "Kode SKU produk baru (wajib, min. 3 huruf)"}
-      <input className="field font-normal" data-testid={inputTestId} value={sku} placeholder={placeholder}
+    <label className="block" data-testid={`${testId}-wajib`}>
+      <span className="field-label">Kode barang baru wajib diisi, paling sedikit 3 huruf{mode === "wajib" ? ` (${induk} masih berkode format lama)` : ""}</span>
+      <input className="field" data-testid={inputTestId} value={sku} placeholder={placeholder}
         onChange={(e) => onSku?.(e.target.value.toUpperCase())} />
     </label>
   );

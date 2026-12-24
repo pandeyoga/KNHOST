@@ -88,6 +88,7 @@ export function SalesPortal({
   const entityName = entityFullById(entities.length ? entities : (data.entities || []),
                                     selectedEntity);
 
+  // "Semua PT" = PT pelanggan: kartu, sorotan, rekomendasi, dan pesan ulang memakai PT yang sama (G5-B).
   const catalogEntityId = selectedEntity && selectedEntity !== "all"
     ? selectedEntity : (selectedCustomer?.entity_id || "");
 
@@ -129,7 +130,7 @@ export function SalesPortal({
   // G1-I (X1-18) — yang diminta: kartu yang sedang TAMPIL + isi keranjang + 60 barang pertama (jalur rekomendasi).
   // Dulu hanya 60 barang pertama, jadi hasil pencarian di luarnya menampilkan harga umum (atau tanpa harga).
   const catalogIds = useMemo(() => idHargaKatalog(groups, visibleCount, [
-    ...cart.map((i) => i.product?.id), ...allProducts.slice(0, 60).map((p) => p.id)]),
+    ...cart.map((i) => i.product?.id), ...allProducts.slice(0, 60).map((p) => p.id)], Infinity),
   [groups, visibleCount, cart, allProducts]);
   const { priceMap: specialMap } = useEffectivePrices({
     customerId: selectedCustomer?.id || "",
@@ -295,11 +296,11 @@ export function SalesPortal({
             </p>
           </div>
 
-          <ReorderStrip customer={selectedCustomer} products={allProducts} onAdd={onAdd} priceMap={specialMap} entityId={selectedEntity} />
+          <ReorderStrip customer={selectedCustomer} products={allProducts} onAdd={onAdd} priceMap={specialMap} entityId={catalogEntityId} />
 
-          <PosRecommended entityId={selectedEntity} customer={selectedCustomer} onAdd={onAdd} />
+          <PosRecommended entityId={catalogEntityId} customer={selectedCustomer} onAdd={onAdd} />
 
-          <DeretanEtalase entityId={selectedEntity} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
+          <DeretanEtalase entityId={catalogEntityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
 
           <div data-testid="product-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {loading && <div className="col-span-full animate-pulse py-10 text-center text-[13px] text-[#6B6B73]">Memuat katalog produk…</div>}

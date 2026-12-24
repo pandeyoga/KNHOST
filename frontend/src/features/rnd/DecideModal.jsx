@@ -1,16 +1,15 @@
 /**
- * DecideModal — pilih SUPPLIER PEMENANG sample (ACC sampling).
- * DI SINI (bukan di awal) nama & kode warna versi supplier diisi, lalu master data yang
- * terbentuk ditampilkan terang-terangan: kontrak harga · barang supplier · warna supplier di pustaka
- * warna · (opsional) ACC spesifikasi → SKU produk lahir sebagai varian induk.
+ * DecideModal — pilih PEMASOK PEMENANG sample (ACC sampling).
+ * Nama & kode versi pemasok diisi di sini; daftar "Yang akan dibuat" menyebut data yang lahir: kontrak harga, barang pemasok,
+ * warna pemasok di Pustaka Warna, dan (bila spesifikasinya ikut disetujui) barang baru.
  */
 import { useEffect, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
-import { Boxes, FileSignature, Package, Palette, Trophy } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import { colorText, sampleColors } from "../../components/OrderBrief";   // G1-A
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency } from "../../utils/formatters";
+import { Bagian, DaftarNilai } from "../purchasing/daftarBagian";
 import { Field, Footer, Hint } from "./RndField";
 import { sampleTypesOf } from "./sampleTypeMeta";
 import { sampleRequiredTests } from "./rndApi";
@@ -44,8 +43,8 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
   const [approveSpec, setApproveSpec] = useState(specOpen && canApproveSpec);
   const [productSku, setProductSku] = useState(spec?.sku_hint || "");
   const [productName, setProductName] = useState(spec?.title || "");
-  const skuLahir = { otomatis: "kode otomatis dari induk", konsep: kodeSku?.sku || "SKU konsep",
-    tanpa_induk: "belum bisa — pilih induk artikel dulu" }[modeSkuAcc(kodeSku)] || productSku || "isi kode SKU";
+  const skuLahir = { otomatis: "kode otomatis dari induk", konsep: kodeSku?.sku || "kode konsep",
+    tanpa_induk: "belum bisa, pilih induk artikel dulu" }[modeSkuAcc(kodeSku)] || productSku || "isi kode barang";
 
   const [gap, setGap] = useState(null);
   const [override, setOverride] = useState("");
@@ -60,9 +59,9 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
   const isMakloon = supplier?.partner_kind === "makloon";   // MP-T3 — kontrak makloon + rute makloon, tanpa barang supplier
   const colorOk = !hasColor || !isLabdip || colorName.trim() || colorCode.trim();
 
-  const missing = [!supplierId && "supplier pemenang", !reasonCode && "alasan keputusan", !price && "harga kesepakatan",
-    !colorOk && "nama/kode warna versi supplier (labdip)", !overrideOk && "alasan karena uji wajib belum ACC",
-    spec && specOpen && approveSpec && perluSkuAcc(kodeSku) && productSku.trim().length < 3 && "kode SKU produk (induk berkode format lama)"].filter(Boolean);
+  const missing = [!supplierId && "pemasok pemenang", !reasonCode && "alasan keputusan", !price && "harga kesepakatan",
+    !colorOk && "nama atau kode warna di pemasok", !overrideOk && "alasan karena uji wajib belum ACC",
+    spec && specOpen && approveSpec && perluSkuAcc(kodeSku) && productSku.trim().length < 3 && "kode barang (induk berkode format lama)"].filter(Boolean);
   const body = {
     supplier_id: supplierId, reason_code: reasonCode, note,
     price: price || 0, supplier_sku: supplierSku, supplier_uom: supplierUom, supplier_item_name: supplierItemName,
@@ -72,158 +71,107 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
     override_reason: missingTests.length ? override : "",
     tariff_mode: isMakloon ? tariffMode : "",
   };
+  const wajibWarna = isLabdip && hasColor ? " *" : "";
+  const akanDibuat = [
+    ["Kontrak harga", `${supplier?.supplier_name || "—"}, ${price ? formatCurrency(Number(price) || 0) : "harga belum diisi"} per ${supplierUom || sample.unit || "satuan"}`],
+    ["Barang pemasok", [supplierSku || "kode ikut barang kita", moq && `pesan paling sedikit ${moq}`, lead && `${lead} hari`].filter(Boolean).join(", ")],
+    ["Warna pemasok", hasColor ? (colorName || colorCode ? `${sample.color_target.code}: ${[colorName, colorCode].filter(Boolean).join(", ")}` : "isi nama atau kode warnanya")
+      : isLabdip && sampleColors(sample).length ? `${colorText(sampleColors(sample)[0])} masuk Pustaka Warna` : "tidak ada warna target"],
+    ["Barang baru", isRevalidation ? <span data-testid="decide-revalidation-sku">tidak ada, {sample.product_sku || "barang"} tetap</span>
+      : !spec ? "tidak ada spesifikasi" : specOpen ? (approveSpec ? `${skuLahir}, ${productName || spec.title}` : "tidak dibuat sekarang") : `sudah ada, ${spec.product_sku || spec.status}`],
+  ];
   return (
-    <FormModal open onClose={onClose} size="lg" testId="decide-modal" icon={Trophy} error={error}
-      title="ACC Sampling · Pilih Supplier Pemenang" subtitle={`${sample.number} · ${sample.title}`}
-      footer={<div className="flex flex-wrap items-center justify-end gap-2">
-        {/* Cek UI UAT v3 (S13) — tombol nonaktif dulu tanpa keterangan apa yang kurang (mis. alasan keputusan). */}
-        {missing.length > 0 && <p className="text-[11px] text-[#B42318]" data-testid="decide-missing">Lengkapi: {missing.join(", ")}</p>}
-        <Footer onClose={onClose} onConfirm={() => onConfirm(body)} busy={busy} icon={Trophy} testId="decide-confirm"
-          confirmLabel="ACC & bentuk master data" disabled={missing.length > 0}
-          title={missing.length ? `Lengkapi: ${missing.join(", ")}` : ""} /></div>}>
-      <div className="grid gap-3">
-          {candidates.length === 0 ? (
-            <Hint tone="warn" testId="decide-no-candidate">Belum ada supplier yang hasilnya <b>ACC</b>. Nilai dulu hasil sample-nya — pemenang hanya boleh dipilih dari supplier yang sudah ACC.</Hint>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(260px,0.9fr)]">
-              <div className="space-y-3">
-                <Block step={1} title="Keputusan">
-                  <Field label="Supplier pemenang *">
-                    <KNSelect data-testid="decide-supplier" className="field" value={supplierId}
-                      options={candidates.map((p) => ({ value: p.supplier_id, label: `${p.supplier_name} · skor ${accBySupplier[p.supplier_id]?.score ?? "—"}` }))}
-                      onValueChange={setSupplierId} />
-                  </Field>
-                  <Field label="Alasan keputusan *">
-                    <KNSelect data-testid="decide-reason" className="field" value={reasonCode}
-                      options={(reasons || []).map((r) => ({ value: r.value, label: r.label }))} onValueChange={setReasonCode} />
-                  </Field>
-                  {missingTests.length > 0 && (
-                    <div data-testid="decide-required-tests-warning">
-                      <Hint tone="warn">Uji wajib belum ACC untuk supplier ini: <b>{missingTests.join(", ")}</b>. Keputusan tetap boleh, tetapi alasan wajib diisi dan tercatat di riwayat.</Hint>
-                      <Field label="Alasan melanjutkan tanpa uji lengkap *">
-                        <textarea className="field" rows={2} data-testid="decide-override-reason" value={override} onChange={(e) => setOverride(e.target.value)}
-                          placeholder="mis. Handfeel disetujui pelanggan langsung saat kunjungan" />
+    <FormModal open onClose={onClose} size="lg" testId="decide-modal" error={error}
+      title="Pilih pemasok pemenang" subtitle={[sample.number, sample.title].filter(Boolean).join(", ")}
+      footer={<>
+        {/* Cek UI UAT v3 (S13) — tombol nonaktif selalu menyebut apa yang kurang. */}
+        {missing.length > 0 && <p className="mb-2 text-right text-fs-12 text-kn-text-2" data-testid="decide-missing">Belum diisi: {missing.join(", ")}</p>}
+        <Footer onClose={onClose} onConfirm={() => onConfirm(body)} busy={busy} testId="decide-confirm" confirmLabel="Simpan pemenang" disabled={missing.length > 0} />
+      </>}>
+      {candidates.length === 0 ? (
+        <Hint tone="warn" testId="decide-no-candidate">Belum ada pemasok yang hasilnya ACC. Nilai dulu hasil sample-nya.</Hint>
+      ) : (
+        <div className="grid gap-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Pemasok *">
+              <KNSelect data-testid="decide-supplier" className="field" value={supplierId}
+                options={candidates.map((p) => ({ value: p.supplier_id, label: `${p.supplier_name}, nilai ${accBySupplier[p.supplier_id]?.score ?? "belum ada"}` }))}
+                onValueChange={setSupplierId} />
+            </Field>
+            <Field label="Alasan *">
+              <KNSelect data-testid="decide-reason" className="field" value={reasonCode} placeholder="Pilih alasan"
+                options={(reasons || []).map((r) => ({ value: r.value, label: r.label }))} onValueChange={setReasonCode} />
+            </Field>
+            {missingTests.length > 0 && (
+              <div className="grid gap-3 sm:col-span-2" data-testid="decide-required-tests-warning">
+                <Hint tone="warn">Uji wajib yang belum ACC untuk pemasok ini: {missingTests.join(", ")}. Tulis alasannya bila tetap dilanjutkan.</Hint>
+                <Field label="Alasan melanjutkan *">
+                  <textarea className="field" rows={2} data-testid="decide-override-reason" value={override} onChange={(e) => setOverride(e.target.value)} placeholder="Contoh: handfeel sudah disetujui pelanggan saat kunjungan" />
+                </Field>
+              </div>
+            )}
+            <Field label="Catatan" wide>
+              <input className="field" data-testid="decide-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Boleh kosong" />
+            </Field>
+          </div>
+
+          <Bagian judul="Harga dan nama di pemasok">
+            {hasColor && <p className="mb-2 text-fs-12 text-kn-text-2">Warna target: {[sample.color_target.code, sample.color_target.name].filter(Boolean).join(", ")}</p>}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {isMakloon && (
+                <Field label="Cara hitung ongkos">
+                  <KNSelect className="field" data-testid="decide-tariff-mode" value={tariffMode} onValueChange={setTariffMode}
+                    options={[{ value: "per_proses", label: "Per satuan kain" }, { value: "borongan", label: "Borongan per lot" }]} />
+                </Field>
+              )}
+              <Field label={isMakloon && tariffMode === "borongan" ? "Harga per lot *" : "Harga per satuan *"}>
+                <MoneyInput className="field" testId="decide-price" value={price} onChange={(v) => setPrice(v)} placeholder="0" />
+              </Field>
+              <Field label="Satuan pemasok"><input className="field" data-testid="decide-supplier-uom" value={supplierUom} onChange={(e) => setSupplierUom(e.target.value)} placeholder="meter" /></Field>
+              <Field label="Kode barang di pemasok">
+                <input className="field" data-testid="decide-supplier-sku" value={supplierSku} onChange={(e) => setSupplierSku(e.target.value)} placeholder="Boleh kosong" />
+              </Field>
+              <Field label="Nama barang di pemasok">
+                <input className="field" data-testid="decide-supplier-item-name" value={supplierItemName} onChange={(e) => setSupplierItemName(e.target.value)} placeholder="Boleh kosong" />
+              </Field>
+              <Field label={`Nama warna di pemasok${wajibWarna}`}>
+                <input className="field" data-testid="decide-supplier-color-name" value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="Contoh: Navy 07" />
+              </Field>
+              <Field label={`Kode warna di pemasok${wajibWarna}`}>
+                <input className="field" data-testid="decide-supplier-color-code" value={colorCode} onChange={(e) => setColorCode(e.target.value)} placeholder="Contoh: NV-07" />
+              </Field>
+              <Field label="Pesan paling sedikit"><input className="field" inputMode="decimal" data-testid="decide-moq" value={moq} onChange={(e) => setMoq(e.target.value)} placeholder="Boleh kosong" /></Field>
+              <Field label="Lama kirim, hari"><input className="field" inputMode="numeric" data-testid="decide-lead" value={lead} onChange={(e) => setLead(e.target.value)} placeholder="Boleh kosong" /></Field>
+            </div>
+          </Bagian>
+
+          {spec && (
+            <Bagian judul="Barang baru">
+              {specOpen && !canApproveSpec ? (
+                <p className="text-fs-14 text-kn-text-2" data-testid="decide-spec-by-other">Barangnya dibuat sesudah {specApprovers || "Manajer"} menyetujui spesifikasi {spec.number}. Pemenang dan harganya tetap tersimpan sekarang.</p>
+              ) : specOpen ? (
+                <>
+                  <label className="flex min-h-touch cursor-pointer items-center gap-2 text-fs-14 sm:min-h-0">
+                    <input type="checkbox" className="h-4 w-4 accent-kn-action" checked={approveSpec} onChange={(e) => setApproveSpec(e.target.checked)} data-testid="decide-approve-spec" />
+                    Setujui juga spesifikasi {spec.number} dan buat barangnya
+                  </label>
+                  {approveSpec && (
+                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {/* KODE (R-12) — induk berkode baru: otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
+                      <div className="sm:col-span-2"><KodeSkuAcc kodeSku={kodeSku} sku={productSku} onSku={setProductSku} inputTestId="decide-product-sku" testId="decide-kode-sku" /></div>
+                      <Field label="Nama barang">
+                        <input className="field" data-testid="decide-product-name" value={productName} onChange={(e) => setProductName(e.target.value)} />
                       </Field>
                     </div>
                   )}
-                  <Field label="Catatan">
-                    <input className="field" data-testid="decide-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="mis. ΔE 0.9 paling dekat" />
-                  </Field>
-                </Block>
-
-                <Block step={2} title="Data supplier (diisi saat ACC — bukan di awal)">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {isMakloon && (
-                      <Field label="Cara tarif mitra makloon">
-                        <select className="field" data-testid="decide-tariff-mode" value={tariffMode} onChange={(e) => setTariffMode(e.target.value)}>
-                          <option value="per_proses">Per proses (harga per satuan kain)</option>
-                          <option value="borongan">Borongan (satu harga per lot)</option>
-                        </select>
-                      </Field>
-                    )}
-                    <Field label={isMakloon && tariffMode === "borongan" ? "Harga borongan per lot (Rp) *" : "Harga kesepakatan per satuan (Rp) *"}>
-                      <MoneyInput className="field" testId="decide-price" value={price} onChange={(v) => setPrice(v)} placeholder="42500" />
-                    </Field>
-                    <Field label="Kode barang versi supplier">
-                      <input className="field" data-testid="decide-supplier-sku" value={supplierSku} onChange={(e) => setSupplierSku(e.target.value)} placeholder="SUP-KTN-135" />
-                    </Field>
-                    <Field label="Nama barang versi supplier">
-                      <input className="field" data-testid="decide-supplier-item-name" value={supplierItemName} onChange={(e) => setSupplierItemName(e.target.value)} placeholder="mis. Rayon Milano 3876" />
-                    </Field>
-                    {(
-                      <>
-                        <Field label={`Nama warna versi supplier${isLabdip && hasColor ? " *" : ""}`}>
-                          <input className="field" data-testid="decide-supplier-color-name" value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="mis. Navy 07" />
-                        </Field>
-                        <Field label={`Kode warna versi supplier${isLabdip && hasColor ? " *" : ""}`}>
-                          <input className="field" data-testid="decide-supplier-color-code" value={colorCode} onChange={(e) => setColorCode(e.target.value)} placeholder="mis. NV-07" />
-                        </Field>
-                      </>
-                    )}
-                    <Field label="Satuan supplier"><input className="field" data-testid="decide-supplier-uom" value={supplierUom} onChange={(e) => setSupplierUom(e.target.value)} placeholder="meter" /></Field>
-                    <Field label="MOQ"><input className="field" data-testid="decide-moq" value={moq} onChange={(e) => setMoq(e.target.value)} placeholder="100" /></Field>
-                    <Field label="Lead time (hari)"><input className="field" data-testid="decide-lead" value={lead} onChange={(e) => setLead(e.target.value)} placeholder="14" /></Field>
-                  </div>
-                  {hasColor && (
-                    <p className="mt-1.5 text-[10.5px] text-[#6B6B73]">
-                      Warna target <b>{sample.color_target.code} · {sample.color_target.name}</b> — nama/kode versi supplier disimpan ke <b>Pustaka Warna</b> sebagai versi supplier ini.
-                    </p>
-                  )}
-                </Block>
-
-                {spec && (
-                  <Block step={3} title="Master produk">
-                    {specOpen && !canApproveSpec ? (
-                      <p className="text-[11.5px] text-[#3C3C43]" data-testid="decide-spec-by-other">
-                        SKU produk lahir setelah <b>{specApprovers || "Manajer"}</b> meng-ACC spesifikasi {spec.number} (tombol <i>ACC spesifikasi → lahirkan SKU</i> di panel Master data). Keputusan pemenang & kontrak harga tetap tersimpan sekarang.
-                      </p>
-                    ) : specOpen ? (
-                      <>
-                        <label className="flex items-start gap-2 text-[11.5px]">
-                          <input type="checkbox" className="mt-0.5" checked={approveSpec} onChange={(e) => setApproveSpec(e.target.checked)} data-testid="decide-approve-spec" />
-                          <span>Sekaligus <b>ACC spesifikasi {spec.number}</b> → SKU produk lahir (status <i>disetujui</i>, belum dijual). Rilis ke produksi dilakukan terpisah.</span>
-                        </label>
-                        {approveSpec && (
-                          <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                            {/* KODE (R-12) — induk berkode baru: otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
-                            <div className="sm:col-span-2">
-                              <KodeSkuAcc kodeSku={kodeSku} sku={productSku} onSku={setProductSku} inputTestId="decide-product-sku" testId="decide-kode-sku" />
-                            </div>
-                            <Field label="Nama produk">
-                              <input className="field" data-testid="decide-product-name" value={productName} onChange={(e) => setProductName(e.target.value)} />
-                            </Field>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <p className="text-[11.5px] text-[#3C3C43]">Spesifikasi {spec.number} sudah <b>{spec.status === "approved" ? `disetujui — produk ${spec.product_sku || ""}` : spec.status}</b>.</p>
-                    )}
-                  </Block>
-                )}
-              </div>
-
-              <aside className="rounded-xl border border-[#BFD7FF] bg-[#F6F9FF] p-3" data-testid="decide-impact">
-                <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">Master data yang akan terbentuk</p>
-                <ul className="space-y-2 text-[11.5px] text-[#1C1C1E]">
-                  <Impact icon={FileSignature} title="Kontrak harga pembelian" on>
-                    {supplier?.supplier_name || "—"} · {price ? formatCurrency(Number(price) || 0) : "harga belum diisi"} / {supplierUom || sample.unit || "satuan"}
-                    <span className="block text-[10px] text-[#6B6B73]">Asal harga: {sample.number} → dipakai PO. Cek di Pembelian → Master Pembelian.</span>
-                  </Impact>
-                  <Impact icon={Boxes} title="Barang supplier" on>
-                    {supplierSku || "kode otomatis dari SKU produk"}{moq ? ` · MOQ ${moq}` : ""}{lead ? ` · ${lead} hari` : ""}
-                  </Impact>
-                  <Impact icon={Palette} title="Warna versi supplier → Pustaka Warna" on={hasColor && (colorName || colorCode)}>
-                    {hasColor ? (colorName || colorCode ? `${sample.color_target.code}: ${colorName}${colorCode ? ` (${colorCode})` : ""}` : "isi nama/kode warna supplier") : sampleColors(sample).length && sampleTypesOf(sample).includes("labdip") ? `warna "${colorText(sampleColors(sample)[0])}" masuk Pustaka Warna saat labdip di-ACC` : "permintaan tanpa warna target"}
-                  </Impact>
-                  <Impact icon={Package} title="Produk (SKU) di master" on={spec && specOpen && approveSpec}>
-                    {isRevalidation ? <span data-testid="decide-revalidation-sku">uji ulang SKU existing {sample.product_sku || ""} — SKU & spesifikasi tidak berubah, hasil dicatat ke riwayat uji</span> : !spec ? "tidak ada spesifikasi — buat lewat form permintaan" : specOpen ? (approveSpec ? `${skuLahir} — ${productName || spec.title}` : "tidak di-ACC sekarang") : `sudah ada: ${spec.product_sku || spec.status}`}
-                    {spec && modeSkuAcc(kodeSku) !== "tanpa_induk" && (spec.template_id || kodeSku) && <span className="block text-[10px] text-[#6B6B73]">Menjadi VARIAN dari induk yang dipilih di spesifikasi.</span>}
-                    {spec && modeSkuAcc(kodeSku) === "tanpa_induk" && <span className="block text-[10px] text-[#8C4A00]" data-testid="decide-tanpa-induk">Belum ada induk artikel — ACC spesifikasi ditolak sampai induk dipilih (pemenang & kontrak harga tetap tersimpan).</span>}
-                  </Impact>
-                </ul>
-              </aside>
-            </div>
+                </>
+              ) : <p className="text-fs-14 text-kn-text-2">Spesifikasi {spec.number} {spec.status === "approved" ? `sudah disetujui, barangnya ${spec.product_sku || "sudah ada"}` : spec.status}.</p>}
+            </Bagian>
           )}
-      </div>
-    </FormModal>
-  );
-}
 
-function Block({ step, title, children }) {
-  return (
-    <section className="rounded-xl border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-      <p className="mb-2 flex items-center gap-2 text-[12px] font-bold text-[#1C1C1E]">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0058CC] text-[10px] text-white">{step}</span>{title}
-      </p>
-      <div className="space-y-2.5">{children}</div>
-    </section>
-  );
-}
-function Impact({ icon: Icon, title, on, children }) {
-  return (
-    <li className={`flex gap-2 rounded-lg border bg-white px-2.5 py-2 ${on ? "border-[#CDE9D6]" : "border-[#EFF0F2] opacity-70"}`}>
-      <Icon size={14} className={`mt-0.5 shrink-0 ${on ? "text-[#1A7A3A]" : "text-[#9A9BA3]"}`} />
-      <div className="min-w-0"><p className="font-bold">{title}</p><p className="text-[11px] text-[#3C3C43]">{children}</p></div>
-    </li>
+          <Bagian judul="Yang akan dibuat" testId="decide-impact"><DaftarNilai kolom={1} isi={akanDibuat} /></Bagian>
+        </div>
+      )}
+    </FormModal>
   );
 }

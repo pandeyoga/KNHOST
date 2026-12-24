@@ -1381,7 +1381,7 @@ E("notif.low_stock_division", group="persetujuan", section="pemberitahuan", type
 E("notif.po_stage_stuck_days", group="persetujuan", section="pemberitahuan", type="duration", default=7,
   min=1, max=180, step=1, unit="hari", scopes=("global", "entity"),
   label="Tahap PO dianggap macet setelah (hari)",
-  help="Bila sebuah tahap di Papan PO per Lini tidak ada kemajuan selama sekian hari, petugas pembelian diberi tahu.",
+  help="Bila sebuah tahap pengerjaan PO tidak ada kemajuan selama sekian hari, petugas pembelian diberi tahu.",
   impact="Ambang ini menentukan kapan pemberitahuan 'tahap PO macet' muncul. Angka "
          "kecil = lebih cepat mengingatkan, tetapi lebih berisik.",
   example="7 → tahap 'Tenun' yang mulai 8 hari lalu dan belum selesai akan diberitakan",

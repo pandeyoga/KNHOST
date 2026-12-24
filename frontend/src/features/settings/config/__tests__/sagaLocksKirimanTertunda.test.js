@@ -3,7 +3,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import axios from "../../../../services/apiClient";
-import { askReason } from "../../../../services/confirmService";
+import { askConfirm, askReason } from "../../../../services/confirmService";
 import SagaLocksPanel from "../SagaLocksPanel";
 
 jest.mock("../../../../services/apiClient", () => ({
@@ -49,4 +49,26 @@ test("I-2 — tanpa kiriman tertunda pesan lama tetap", async () => {
   expect(askReason.mock.calls[0][0].message).toBe(
     "Tidak ditemukan efek hilir sesudah kunci diklaim. Aksi dapat dijalankan ulang sesudah kunci dilepas.");
   expect(axios.post).not.toHaveBeenCalled();
+});
+
+test("G7-T — kunci yang menyimpan niatnya: Lanjutkan meneruskan proses; yang lain hanya bisa dilepas", async () => {
+  axios.get.mockResolvedValue({ data: [{ ...BARIS, bisa_dilanjutkan: true }, { ...BARIS, id: "mko_2" }] });
+  axios.post.mockResolvedValue({ data: { resumed: true } });
+  askConfirm.mockResolvedValue(true);
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  await act(async () => { createRoot(host).render(<SagaLocksPanel />); });
+  expect(host.querySelector('[data-testid="saga-lock-resume-mko_2"]')).toBeNull();
+  await act(async () => { host.querySelector('[data-testid="saga-lock-resume-mko_1"]').click(); });
+  expect(axios.post).toHaveBeenCalledWith("/api/saga-locks/makloon_orders/mko_1/resume");
+});
+
+test("G7-T — langkah yang sudah jalan disebut sebelum kunci dilepas", async () => {
+  askReason.mockResolvedValue(null);
+  await pasang({ active: false, lock: { token: "lk_1" }, kiriman_tertunda: [],
+    effects: [{ collection: "langkah", count: 2, samples: ["roll", "surat_jalan"] }] });
+  const arg = askReason.mock.calls[0][0];
+  expect(arg.message).toMatch(/Langkah yang sudah jalan: roll, surat_jalan/);
+  expect(arg.message).not.toMatch(/Tidak ditemukan efek/);
+  expect(arg.danger).toBe(true);
 });

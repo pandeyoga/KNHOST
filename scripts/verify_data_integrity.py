@@ -36,6 +36,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 from integrity_pelanggan import layer_pelanggan_invariants   # PLG-T6
+from integrity_terhenti import layer_terhenti_invariants   # G7-T
 
 # ── Shared bootstrap (M4): SETIAP entrypoint load env dengan cara yang SAMA,
 #    kalau tidak, script diam-diam menatap DB yang salah (bug D1 di Torado). ─────
@@ -5543,6 +5544,7 @@ def _layer_registry():
         ("payment",     layer_payment_penalty_invariants, True,  ("INV-PAY", "INV-PEN")),
         ("balance",     layer_balance_invariants,         True,  ("INV-BAL",)),
         ("pelanggan",   layer_pelanggan_invariants,       True,  ("INV-PLG",)),   # PLG-T6
+        ("terhenti",    layer_terhenti_invariants,        True,  ("INV-HENTI",)),   # G7-T
         ("variance",    layer_payment_variance_invariants, True, ("INV-VAR",)),
         ("bank",        layer_bank_invariants,            True,  ("INV-BNK",)),
         ("case",        layer_finance_case_invariants,    True,  ("INV-CASE",)),

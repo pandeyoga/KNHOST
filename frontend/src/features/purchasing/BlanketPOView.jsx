@@ -1,179 +1,85 @@
-import { useEffect, useMemo, useState } from "react";
-import axios, { API } from "../../services/apiClient";
-import { FileStack, Plus, Layers } from "lucide-react";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { useEffect, useState } from "react";
+import { Plus } from "lucide-react";
+import { can } from "../../config/roles";
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
+import { domainLabels } from "../../utils/statusVocab";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import BlanketPOCreateModal from "./BlanketPOCreateModal";
 import BlanketPODetailPanel from "./BlanketPODetailPanel";
-import { ContractStatusPill as ContractStatusPillShared } from "./ContractStatusPill";
-import { can } from "../../config/roles";
+import { Samping, cakupan, useDaftarBerstatus } from "./daftarBagian";
 
-/**
- * BlanketPOView (P2 — Blanket / Contract PO + call-off).
- *
- * Aturan owner: 1.c qty per item + plafon nilai · 2.a call-off = PO anak normal ·
- * 3.b harga call-off boleh override (alasan wajib) · 4.b over-call wajib approval ·
- * 5.a kontrak kadaluarsa/habis/ditutup → call-off baru ditolak.
- *
- * List kontrak (GET /purchase-orders/blanket) → detail drawdown + call-off.
- */
-const TABS = [
-  { key: "all", label: "Semua" },
-  { key: "active", label: "Aktif" },
-  { key: "exhausted", label: "Habis" },
-  { key: "expired", label: "Kadaluarsa" },
-  { key: "closed", label: "Ditutup" },
+const STATUS = Object.entries(domainLabels("kontrak_po"));
+const BANTUAN = "Harga dan jumlah yang disepakati dengan pemasok untuk satu masa. Barangnya ditarik bertahap: setiap penarikan menjadi "
+  + "PO biasa dengan persetujuan dan penerimaan barang seperti PO lain.";
+const persen = (b) => { const cap = Number(b.contract_value_cap || 0); return cap > 0 ? Math.min(100, Math.round((Number(b.value_called || 0) / cap) * 100)) : 0; };
+const sisa = (b) => Number(b.value_remaining ?? Math.max(Number(b.contract_value_cap || 0) - Number(b.value_called || 0), 0));
+
+const KOLOM = [
+  { key: "po_number", header: "Nomor", mobile: "title", render: (b) => <span className="font-semibold text-kn-action">{b.po_number}</span> },
+  { key: "supplier_name", header: "Pemasok", mobile: "subtitle", lebar: 180 },
+  { key: "barang", header: "Barang", priority: 1, lebar: 190, render: (b) => { const n = (b.contract_items || []).map((i) => i.product_name || i.sku).filter(Boolean);
+    return n.length > 1 ? `${n[0]} +${n.length - 1} lainnya` : n[0]; } },
+  { key: "plafon", header: "Nilai kontrak", align: "right", mobile: "amount", render: (b) => formatCurrency(b.contract_value_cap || 0) },
+  { key: "sisa", header: "Sisa", align: "right", priority: 3, render: (b) => <><span className="font-semibold">{formatCurrency(sisa(b))}</span><Samping>terpakai {persen(b)}%</Samping></> },
+  { key: "valid_until", header: "Berlaku sampai", align: "right", priority: 5, render: (b) => (b.valid_until ? formatDateShort(b.valid_until) : "Tanpa batas") },
+  { key: "status", header: "Status", mobile: "badge",
+    render: (b) => <StatusBadge domain="kontrak_po" status={b.contract_status || "active"} testId={`blanket-status-${b.contract_status || "active"}`} /> },
+];
+const CSV = [
+  { key: "po_number", header: "Nomor" }, { key: "supplier_name", header: "Pemasok" }, { key: "warehouse_name", header: "Gudang" },
+  { header: "Jumlah Barang", type: "int", get: (b) => (b.contract_items || []).length }, { header: "Penarikan", type: "int", get: (b) => b.call_off_count || 0 },
+  { header: "Nilai Kontrak", type: "num", get: (b) => b.contract_value_cap || 0 }, { header: "Terpakai", type: "num", get: (b) => b.value_called || 0 },
+  { header: "Sisa", type: "num", get: sisa }, { header: "Berlaku Mulai", type: "date", get: (b) => b.valid_from },
+  { header: "Berlaku Sampai", type: "date", get: (b) => b.valid_until },
+  { header: "Status", get: (b) => domainLabels("kontrak_po")[b.contract_status || "active"] },
 ];
 
-const fmtDate = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "—");
-
-export function ContractStatusPill({ status }) {
-  return <ContractStatusPillShared status={status} />; // re-export kompatibilitas
-}
-
+/** Kontrak Pembelian: kesepakatan harga & jumlah dengan pemasok yang ditarik bertahap menjadi PO (dulu "Blanket PO"). */
 export default function BlanketPOView({ currentUser, selectedEntity }) {
-  const [blankets, setBlankets] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [cari, setCari] = useState("");
+  const [buat, setBuat] = useState(false);
+  const [rinci, setRinci] = useState(null);
   const [notice, setNotice] = useState("");
-  const [tab, setTab] = useState("all");
-  const [showCreate, setShowCreate] = useState(false);
-  const [detailId, setDetailId] = useState(null);
-
-  const canCreate = can(currentUser?.permissions, "purchase_order", "create");   // Sisir gerbang peran (2026-10-20) — POST /purchase-orders/blanket
-
-  useEffect(() => { load(); }, [selectedEntity]); // eslint-disable-line
-
-  async function load() {
-    setLoading(true);
-    try {
-      const params = (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity } : {};
-      const r = await axios.get(`${API}/purchase-orders/blanket`, { params });
-      setBlankets(Array.isArray(r.data) ? r.data : []);
-      setError("");
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat kontrak Blanket PO.");
-    } finally { setLoading(false); }
-  }
-
-  function onCreated(blanket) {
-    setShowCreate(false);
-    setNotice(`Kontrak ${blanket.po_number} dibuat.`);
-    load();
-    setDetailId(blanket.id);
-  }
-
-  const filtered = useMemo(
-    () => blankets.filter((b) => tab === "all" || (b.contract_status || "active") === tab),
-    [blankets, tab]);
-  const counts = useMemo(() => TABS.reduce((a, t) => ({
-    ...a,
-    [t.key]: t.key === "all" ? blankets.length : blankets.filter((b) => (b.contract_status || "active") === t.key).length,
-  }), {}), [blankets]);
+  const [galat, setGalat] = useState("");
+  const h = useDaftarBerstatus("/purchase-orders/blanket", { params: cakupan(selectedEntity), status, search: cari });
+  useEffect(() => { setRinci(null); }, [selectedEntity]);
+  const bolehBuat = can(currentUser?.permissions, "purchase_order", "create");   // POST /purchase-orders/blanket
+  const semua = STATUS.reduce((n, [k]) => n + h.jumlah(k), 0);
+  const kartu = (key, label, hint) => ({ label, hint, value: key ? h.jumlah(key) : semua, active: status === key, testId: `blanket-tab-${key || "all"}`,
+    onClick: () => setStatus(status === key ? "" : key) });
 
   return (
-    <div data-testid="blanket-po-view">
-      {notice && (
-        <div className="notice-bar success" data-testid="blanket-notice">
-          <span>{notice}</span><button onClick={() => setNotice("")}>×</button>
-        </div>
-      )}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="blanket-error" />
+    <div data-testid="blanket-po-view" className="view-container">
+      <PageHeader title="Kontrak Pembelian" testId="blanket-title" help={BANTUAN} />
+      <MetricRow testId="blanket-angka" items={[kartu("", "Semua kontrak"), kartu("active", "Aktif"), kartu("exhausted", "Habis"),
+        kartu("expired", "Lewat masa berlaku")]} />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="blanket-notice" />
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="blanket-error" />
+      <ListToolbar testId="blanket-toolbar" count={`${h.total} kontrak`}
+        actions={bolehBuat && <Button jenis="utama" icon={Plus} testId="blanket-create-button" onClick={() => setBuat(true)}>Buat kontrak</Button>}>
+        <SearchInput testId="blanket-search" placeholder="Cari nomor, pemasok, atau barang" value={cari} onChange={setCari} />
+        <FilterSelect testId="blanket-status-filter" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")}
+          options={[{ key: "", label: "Semua status", count: semua }, ...STATUS.map(([key, label]) => ({ key, label, count: h.jumlah(key) }))]} />
+      </ListToolbar>
+      <ResponsiveTable testId="blanket-list" what="kontrak pembelian" rows={h.items} columns={KOLOM} loading={h.loading} error={h.error} onRetry={h.refresh}
+        onRowClick={(b) => setRinci(b.id)} activeKey={rinci} rowTestId={(b) => `blanket-row-${b.id}`}
+        filtered={Boolean(cari || status)} onReset={() => { setCari(""); setStatus(""); }}
+        empty="Belum ada kontrak. Buat kontrak untuk mengunci harga dan jumlah dengan pemasok."
+        footer={<PaginationBar testId="blanket-pager" label="kontrak" {...propHalaman(h)}
+          exportConfig={{ filename: "kontrak-pembelian", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
-      <div className="section-card mb-3">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <FileStack size={16} className="shrink-0 text-[#0058CC]" />
-            <div className="min-w-0">
-              <span className="kicker">Pembelian</span>
-              <h2 data-testid="blanket-title">Kontrak Blanket PO — Penarikan Bertahap</h2>
-            </div>
-          </div>
-          {canCreate && (
-            <button data-testid="blanket-create-button" onClick={() => setShowCreate(true)} className="primary-button">
-              <Plus size={13} /> Buat Kontrak Blanket PO
-            </button>
-          )}
-        </div>
-        <div className="section-body">
-          <p className="text-[11.5px] text-[#6B6B73] mb-2">
-            Kontrak harga sepakat dengan supplier (komitmen kuantitas per item + plafon nilai). Setiap penarikan bertahap (call-off) membuat PO anak yang melewati persetujuan & penerimaan barang seperti biasa.
-          </p>
-          <div className="tab-bar">
-            {TABS.map((t) => (
-              <button key={t.key} data-testid={`blanket-tab-${t.key}`}
-                className={`tab-button ${tab === t.key ? "active" : ""}`} onClick={() => setTab(t.key)}>
-                {t.label}<span className="tab-badge">{counts[t.key] ?? 0}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_400px]">
-        <div className="section-card min-w-0">
-          <div className="overflow-x-auto">
-            <div className="min-w-[620px]">
-            <div className="grid grid-cols-[110px_1.4fr_60px_1fr_120px] gap-x-2 whitespace-nowrap px-3 py-1.5 bg-[#FAFBFC] text-[11px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-              <span>Nomor</span><span>Supplier</span><span className="text-center">Item</span><span>Terpakai / Plafon</span><span>Status</span>
-            </div>
-            {loading ? (
-              <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="blanket-loading">Memuat kontrak...</div>
-            ) : filtered.length === 0 ? (
-              <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="blanket-empty">
-                <Layers className="mx-auto mb-2 text-gray-300" size={28} />
-                <p>Belum ada kontrak Blanket PO{tab !== "all" ? ` berstatus ${(TABS.find((t) => t.key === tab)?.label || "").toLowerCase()}` : ""}.</p>
-                {canCreate && tab === "all" && (
-                  <p className="mt-1 text-[11px]">Buat kontrak untuk mengunci harga & komitmen kuantitas dengan supplier.</p>
-                )}
-              </div>
-            ) : (
-              <div className="divide-y divide-[#EFF0F2] max-h-[600px] overflow-y-auto">
-                {filtered.map((b) => {
-                  const cap = Number(b.contract_value_cap || 0);
-                  const called = Number(b.value_called || 0);
-                  const pct = cap > 0 ? Math.min(100, Math.round((called / cap) * 100)) : 0;
-                  return (
-                    <button key={b.id} data-testid={`blanket-row-${b.id}`} onClick={() => setDetailId(b.id)}
-                      className={`w-full text-left grid grid-cols-[110px_1.4fr_60px_1fr_120px] gap-x-2 items-center px-3 py-2.5 hover:bg-[#FAFBFC] transition-colors ${detailId === b.id ? "bg-[#EFF4FF]" : ""}`}>
-                      <span className="text-[11.5px] font-bold text-[#0058CC]">{b.po_number}</span>
-                      <div className="min-w-0">
-                        <p className="text-[12px] font-semibold truncate">{b.supplier_name}</p>
-                        <p className="text-[11px] text-[#6B6B73] truncate">{b.warehouse_name} · {b.call_off_count || 0} penarikan</p>
-                      </div>
-                      <span className="text-[12px] text-center tabular-nums">{(b.contract_items || []).length}</span>
-                      <div className="pr-2">
-                        <div className="flex items-center gap-1.5">
-                          <div className="flex-1 h-1.5 rounded-full bg-[#EFF0F2] overflow-hidden">
-                            <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? "#B45309" : "#0058CC" }} />
-                          </div>
-                          <span className="text-[11px] tabular-nums text-[#6B6B73] whitespace-nowrap">{pct}%</span>
-                        </div>
-                        <p className="text-[11px] text-[#6B6B73] tabular-nums mt-0.5">{formatCurrency(called)} / {formatCurrency(cap)}</p>
-                      </div>
-                      <div><ContractStatusPill status={b.contract_status || "active"} />
-                        {b.valid_until && <p className="text-[11px] text-[#6B6B73] mt-0.5">s/d {fmtDate(b.valid_until)}</p>}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            </div>
-          </div>
-        </div>
-
-        <BlanketPODetailPanel
-          blanketId={detailId}
-          currentUser={currentUser}
-          onClose={() => setDetailId(null)}
-          onChanged={(msg) => { if (msg) setNotice(msg); load(); }}
-          onError={(m) => setError(m)}
-        />
-      </div>
-
-      <BlanketPOCreateModal open={showCreate} selectedEntity={selectedEntity}
-        onClose={() => setShowCreate(false)} onCreated={onCreated} onError={(m) => setError(m)} />
+      <BlanketPODetailPanel blanketId={rinci} currentUser={currentUser} onClose={() => setRinci(null)}
+        onChanged={(pesan) => { if (pesan) setNotice(pesan); h.refresh(); }} />
+      <BlanketPOCreateModal open={buat} selectedEntity={selectedEntity} onClose={() => setBuat(false)} onError={setGalat}
+        onCreated={(b) => { setBuat(false); setNotice(`Kontrak ${b.po_number} dibuat.`); h.refresh(); setRinci(b.id); }} />
     </div>
   );
 }
