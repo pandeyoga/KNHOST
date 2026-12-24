@@ -293,8 +293,14 @@ async def release(ref_id: str, reason: str, actor_name: str = "Sistem") -> int:
 
 
 async def list_reservations(scope_ids: List[str], ref_id: str = "", product_id: str = "",
-                            status: Optional[str] = None) -> List[Dict[str, Any]]:
+                            status: Optional[str] = None, *, warehouse_ids: Optional[List[str]] = None,
+                            pt_tugas: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """`warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua): hanya bahan yang dicadangkan dari gudang itu,
+    ditambah cadangan PT penugasannya yang belum punya gudang asal."""
     q: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}}
+    if warehouse_ids is not None:
+        q["$and"] = [{"$or": [{"source_warehouse_id": {"$in": list(warehouse_ids)}},
+                              {"source_warehouse_id": {"$in": ["", None]}, "owner_entity_id": {"$in": list(pt_tugas or [])}}]}]
     if ref_id:
         q["$or"] = [{"ref_id": ref_id}, {"pr_id": ref_id}]
     if product_id:

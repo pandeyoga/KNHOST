@@ -14,7 +14,7 @@ operasi TIDAK dihapus: klaim ditandai `failed` (tahap `supplier_dispose_failed`)
 yang sama melanjutkan sisa langkah tanpa jurnal/pengurangan stok ganda.
 """
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core_utils import new_id, now_iso, rupiah, timeline_entry
 from db import db
@@ -108,10 +108,11 @@ async def _heal_cancelled(r: Dict[str, Any]) -> None:
         r["disposition"].pop("internal", None)
 
 
-async def view(ret: Dict[str, Any]) -> Dict[str, Any]:
+async def view(ret: Dict[str, Any], warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """`warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua): hanya roll di gudang itu."""
     a = await return_assumptions(ret.get("entity_id", ""))
     window = _hari(a, "supplier_window_days")   # KF-T7 — cadangan = bawaan registry (dulu literal 21)
-    rolls = await _rolls(ret["id"])
+    rolls = [r for r in await _rolls(ret["id"]) if warehouse_ids is None or r.get("warehouse_id") in warehouse_ids]
     dl = {rid: g for g in await supplier_deadlines(rolls, window) for rid in g["roll_ids"]}
     names = {e["id"]: e.get("short_name") or e["id"] async for e in
              db.business_entities.find({}, {"_id": 0, "id": 1, "short_name": 1})}
@@ -411,18 +412,21 @@ _AWAIT_SUPPLIER = {"origin_type": "return", "disposition.internal.decision": "re
                    "disposition.supplier": {"$exists": False}, "status": {"$nin": list(GONE)}}
 
 
-async def _pending_supplier_rows(scope_ids: List[str] = None) -> List[Dict[str, Any]]:
+async def _pending_supplier_rows(scope_ids: List[str] = None,
+                                 warehouse_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Kasus retur (dengan baris tahap 2 yang masih menunggu) milik PT dalam cakupan."""
     q = dict(_AWAIT_SUPPLIER)
     if scope_ids is not None:
         q["owner_entity_id"] = {"$in": scope_ids}
+    if warehouse_ids is not None:
+        q["warehouse_id"] = {"$in": list(warehouse_ids)}
     rids = await db.inventory_rolls.distinct("return_id", q)
     out = []
     for rid in rids:
         ret = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
         if not ret:
             continue
-        v = await view(ret)
+        v = await view(ret, warehouse_ids)
         rows = [r for r in v["rows"] if r["stage"] == "supplier_pending"
                 and (scope_ids is None or r["owner_entity_id"] in scope_ids)]
         if rows:
@@ -433,7 +437,7 @@ async def _pending_supplier_rows(scope_ids: List[str] = None) -> List[Dict[str, 
     return out
 
 
-async def inbox(scope_ids: List[str]) -> Dict[str, Any]:
+async def inbox(scope_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Meja PT pemasok (CST): retur internal wajib terima + roll menunggu keputusan tahap 2.
     Detail pelanggan PT pengembali tidak ikut (hanya nomor retur sebagai acuan kasus)."""
     incoming = await db.interco_returns.find(
@@ -444,7 +448,7 @@ async def inbox(scope_ids: List[str]) -> Dict[str, Any]:
          "warehouse_transfer_code": 1, "warehouse_transfer_status": 1, "source_sales_return_number": 1,
          "created_by": 1, "items.product_name": 1, "items.sku": 1, "items.quantity": 1, "items.unit": 1,
          "items.qty_rolls": 1}).sort("created_at", 1).to_list(200)
-    cases = await _pending_supplier_rows(scope_ids)
+    cases = await _pending_supplier_rows(scope_ids, warehouse_ids)
     return {"incoming": incoming, "cases": cases,
             "counts": {"incoming": len(incoming), "rolls": sum(len(c["rows"]) for c in cases)}}
 
@@ -480,10 +484,10 @@ async def job_supplier_deadline_reminder() -> Dict[str, Any]:
     return {"created": sent, "detail": f"{sent} pengingat batas retur supplier dikirim"}
 
 
-async def desk_summary(scope_ids: List[str]) -> Dict[str, Any]:
+async def desk_summary(scope_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Ringkasan Beranda PT pemasok: retur masuk, roll menunggu keputusan, batas supplier dekat."""
     from datetime import date
-    box = await inbox(scope_ids)
+    box = await inbox(scope_ids, warehouse_ids)
     today = date.fromisoformat(_today())
     due = []
     for c in box["cases"]:
