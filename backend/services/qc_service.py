@@ -15,6 +15,7 @@ tetap utuh. TIDAK pernah $inc balance langsung.
 import logging
 from typing import Any, Dict, List, Optional
 from db import db
+from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc
 from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -516,7 +517,7 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
     _fin["$push"]["qc_decisions"] = this_dec
     if set_fields.get("status") != "qc_pending":
         _fin["$push"]["status_history"] = _its.history_entry(set_fields["status"], actor.get("name", ""), "qc_decision")
-    await db.wms_tasks.update_one({"id": task_id}, _fin)
+    await pintu_status.tulis("wms_tasks", {"id": task_id}, _fin, aktor=actor)
     if n["bs_po_terima"]:   # BSK-T5 — roll BS yang diterima → `bs_po.keputusan = "terima"` (keputusan sudah tersimpan)
         try:
             await bs_po.tandai_qc(task, result.get("roll_ids") or [], actor, reason)
