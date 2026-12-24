@@ -183,6 +183,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   belinya. Kontrak umum mitra pada rute menang atas kontrak barang itu di mitra lain, kecuali mitra lain itu pemenang sample. PO yang diketik tanpa permintaan beli
   belum tertaut ke pesanan khusus.
 - 24 Des · Pemilik: nama pelanggan disembunyikan di surat ke pemasok. Dipasang di satu titik cetak (`services/cetak_pemasok.py`) untuk enam jenis surat, karena namanya masuk lewat judul sample, kepala catatan pesanan khusus, dan baris peruntukan surat jalan makloon. Yang dikenali nama lengkap; singkatan yang diketik sendiri di catatan masih tercetak.
+- 24 Des · G1-I: PT yang saldo awal persediaannya sudah dicatat tidak bisa menyalakan mode adaptasi lagi, kecuali jurnal saldo awalnya dibatalkan. Barang masuk/keluar manual yang masih "Sedang diposting" harus diselesaikan sebelum saldo awal dicatat.
 
 ## Temuan di luar unit
 
@@ -192,3 +193,4 @@ Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang 
 - Pesanan dalam meter dihitung sebagai yard, sehingga barang yang dipesan kurang sekitar 8,6 persen.
 - Laba pesanan makloon belum memasukkan biaya kain, sehingga pesanan rugi terlihat untung.
 - Pesanan biasa berharga Rp 0 lolos sampai terkirim.
+- 24 Des · Dari G1-I: jurnal ongkir retur (`return_logistics_service.sync_journals`) dan reklas saldo gantung (`gl_service.reclass_suspense`) belum tahan dua orang bersamaan; reklas juga belum memeriksa sisa saldonya. Masuk unit lanjutan G7-T2.

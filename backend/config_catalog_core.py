@@ -851,7 +851,8 @@ E("inventory.mode_adaptasi", group="stok", section="kerja-gudang", type="bool", 
   help=("Bila ya, PT ini boleh mencatat Barang Masuk Manual dan Barang Keluar Manual tanpa pesanan pembelian atau "
         "penjualan, dan koreksi data roll tidak dibukukan ke jurnal. Dipakai selama masa adaptasi, sebelum pembelian, "
         "penjualan, dan keuangan berjalan di sistem. Perhatian: nilai untuk Semua PT menyalakan dokumen tanpa jurnal "
-        "di SETIAP PT sekaligus — nyalakan per PT."),
+        "di SETIAP PT sekaligus — nyalakan per PT. Sesudah saldo awal persediaan PT itu dicatat, mode ini tidak bisa "
+        "dinyalakan lagi: stok dibetulkan lewat Stock Opname biasa."),
   impact=("Bila tidak, Barang Masuk/Keluar Manual tertutup untuk PT ini dan dokumen lamanya hanya bisa dibaca. Stok "
           "yang dicatat selama adaptasi tetap menjadi stok resmi; nilainya dibukukan sekali lewat saldo awal saat "
           "keuangan mulai dipakai."),
