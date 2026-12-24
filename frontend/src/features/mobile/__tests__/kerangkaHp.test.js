@@ -32,7 +32,11 @@ afterEach(async () => { if (root) await act(async () => { root.unmount(); }); ho
 const q = (id) => host.querySelector(`[data-testid="${id}"]`);
 const klik = (id) => act(async () => { q(id).click(); });
 const judul = () => q("mobile-appbar-title").textContent;
-const kembaliHp = () => act(async () => { window.history.back(); await new Promise((r) => setTimeout(r, 60)); });
+// menunggu kejadian mundurnya sendiri, bukan jeda tetap (mesin sibuk bisa lebih lambat dari jeda itu)
+const kembaliHp = () => act(async () => {
+  const mundur = new Promise((r) => { window.addEventListener("popstate", r, { once: true }); setTimeout(r, 3000); });
+  window.history.back(); await mundur; await new Promise((r) => setTimeout(r, 60));
+});
 const label = (u) => tabHp(u).map((t) => t.label);
 
 test("tab bawah tiap peran = rancangan yang disetujui", () => {

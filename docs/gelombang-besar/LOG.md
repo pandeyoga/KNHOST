@@ -178,6 +178,8 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des · G3-B: retur yang semua barangnya tanpa nomor roll boleh dicatat "sudah sampai" oleh petugas gudang (izin pindai), sekali saja; retur campuran tetap dipindai
   per roll. Roll yang menunggu periksa mutu tidak ditawari rak biasa. Roll belum bertag hanya bisa dilewati saat muat dengan alasan, oleh yang berizin.
   Riwayat absen hanya sampai hari ini. iPhone sungguhan belum dicoba.
+- 24 Des · G2-B: riwayat dokumen hanya menyebut nama orang bila ada buktinya; selain itu tertulis "tidak tercatat siapa". Pekerjaan terhenti yang diteruskan
+  dicatat atas nama yang memulainya. Semua penulisan status kini lewat satu pintu (garis dasar 40 → 0), jadi tulisan status di luar pintu langsung ketahuan.
 
 ## Temuan di luar unit
 
