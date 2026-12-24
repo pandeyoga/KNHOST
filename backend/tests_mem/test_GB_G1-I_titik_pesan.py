@@ -97,3 +97,29 @@ async def test_U4_server_menyala_tidak_menulis_angka_ke_barang(aplikasi, db):
     p = await _produk(db, "Kain Baru Impor")
     assert "reorder_point\": 300" not in inspect.getsource(bootstrap)
     assert "reorder_point" not in await db.products.find_one({"id": p}, {"_id": 0})
+
+
+async def test_P2_K1_kartu_menyebut_barang_yang_ikut_dan_yang_nol(klien, kepala_admin, db):
+    """Titik pesan 0 = tidak dipantau dan TIDAK ikut bawaan PT. Teks bantuan mengatakannya, dan kartu menyebut jumlah
+    barangnya: +2 ikut bawaan (tanpa isian, titipan lama), +1 bertitik sendiri, +3 bertitik 0; BS kiloan & nonaktif
+    tidak dihitung."""
+    import re
+
+    async def _kartu():
+        r = await klien.get("/api/config/effective", headers=kepala_admin, params={"group": "stok", "entity_id": KSC})
+        assert r.status_code == 200, r.text
+        x = {i["key"]: i for i in r.json()["items"]}
+        assert x[TITIK]["catatan"] == x[JUMLAH]["catatan"] and "catatan" not in x["inventory.reorder.safety_days"]
+        return x, [int(n) for n in re.findall(r"\d+", x[TITIK]["catatan"])][:3]
+    _, (ikut, punya, nol) = await _kartu()
+    await _produk(db, "Ikut")
+    await _produk(db, "Titipan Lama", reorder_point=300.0, reorder_qty=500.0)
+    await _produk(db, "Sendiri", reorder_point=50.0, reorder_qty=20.0)
+    for _ in range(3):
+        await _produk(db, "Nol", reorder_point=0, reorder_qty=0)
+    await _produk(db, "BS", bs_kiloan=True)
+    await _produk(db, "Nonaktif", status="inactive")
+    x, kini = await _kartu()
+    assert kini == [ikut + 2, punya + 1, nol + 3], x[TITIK]["catatan"]
+    assert "tidak dipantau" in x[TITIK]["catatan"] and "belum pernah diisi" in x[TITIK]["help"]
+    assert "tersimpan 0 tidak dipantau" in x[TITIK]["help"] and "tidak memakai angka ini" in x[TITIK]["help"]

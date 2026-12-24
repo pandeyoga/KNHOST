@@ -28,6 +28,7 @@ from schemas_config import (
 from services import config_health, config_simulator
 from services import config_resolver as resolver
 from services import config_scoped_rules as aturan_khusus   # KF-T5
+from services import titik_pesan
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
@@ -280,6 +281,11 @@ async def read_effective(request: Request, group: str = "", q: str = "",
         items = await aturan_khusus.tambah_nilai_lapisan(items, scope, ctx)
     if global_view:   # KF-T4
         items = await resolver.entity_overrides(items, lihat_pt)
+    titik = [it for it in items if it["key"] in (titik_pesan.K_TITIK, titik_pesan.K_JUMLAH)]
+    if titik:   # G1-I (K1) — berapa barang yang memakai bawaan PT dan berapa yang titik pesannya 0
+        catatan = await titik_pesan.catatan_pengaturan()
+        for it in titik:
+            it["catatan"] = catatan
     return {"groups": groups, "context": {**ctx, "scope": "global" if global_view else ""}, "items": items,
             "total": len(items)}
 

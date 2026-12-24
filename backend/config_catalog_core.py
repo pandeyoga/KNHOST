@@ -995,18 +995,19 @@ E("inventory.reorder.safety_days", group="stok", section="laris-lambat", type="d
 E("inventory.reorder.titik_bawaan", group="stok", section="laris-lambat", type="decimal", default=300, min=0,
   max=1000000, step=1, unit="satuan dasar", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
   label="Titik pesan ulang bawaan",
-  help="Dipakai untuk barang yang belum punya titik pesan sendiri. Barang masuk Saran Beli bila stoknya, ditambah yang "
-       "sedang dipesan, tinggal sebanyak ini atau kurang. 0 = barang tanpa titik pesan sendiri tidak disarankan.",
+  help="Dipakai hanya untuk barang yang titik pesannya belum pernah diisi. Barang masuk Saran Beli bila stoknya, "
+       "ditambah yang sedang dipesan, tinggal sebanyak ini atau kurang. Barang yang titik pesannya tersimpan 0 tidak "
+       "dipantau dan tidak memakai angka ini. Isi 0 di sini = barang yang belum diisi juga tidak dipantau.",
   impact="Barang yang muncul di Saran Beli bertambah atau berkurang. Peringatan stok menipis punya batas sendiri.",
-  example="300 → kain tanpa titik pesan sendiri disarankan dibeli saat stoknya tinggal 300 yard",
+  example="300 → kain yang titik pesannya belum diisi disarankan dibeli saat stoknya tinggal 300 yard",
   consumers=("services/titik_pesan.py:bawaan",), risk="medium")
 
 E("inventory.reorder.jumlah_bawaan", group="stok", section="laris-lambat", type="decimal", default=500, min=0,
   max=1000000, step=1, unit="satuan dasar", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
   label="Jumlah pesan ulang bawaan",
-  help="Jumlah yang diusulkan Saran Beli untuk barang yang belum punya titik pesan sendiri. 0 = usulannya sebesar "
-       "kekurangan stok terhadap titik pesan.",
-  impact="Mengubah jumlah usulan di Saran Beli untuk barang tanpa titik pesan sendiri.",
+  help="Jumlah yang diusulkan Saran Beli untuk barang yang titik pesannya belum pernah diisi. Barang bertitik pesan 0 "
+       "tidak dipantau, jadi tidak diusulkan. 0 = usulannya sebesar kekurangan stok terhadap titik pesan.",
+  impact="Mengubah jumlah usulan di Saran Beli untuk barang yang titik pesannya belum diisi.",
   example="500 → kain yang perlu dibeli lagi diusulkan 500 yard",
   consumers=("services/titik_pesan.py:bawaan",), risk="low")
 
