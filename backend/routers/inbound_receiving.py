@@ -98,6 +98,12 @@ async def scan_receive_item(
     # Validate product match
     if payload.product_id != task["product_id"]:
         raise HTTPException(status_code=400, detail="Product ID tidak sesuai dengan task")
+    # G7-T (UANG-03) — satu roll diterima sekali per tugas; pindai ulang roll yang sama dulu menambah jumlahnya lagi.
+    _roll = (payload.roll_id or "").strip().upper()
+    if _roll and any((s.get("roll_id") or "").strip().upper() == _roll for s in task.get("scan_log") or []
+                     if s.get("scan_type") == "receive"):
+        raise HTTPException(status_code=409, detail=(
+            f"Roll {payload.roll_id} sudah diterima di tugas ini. Periksa nomornya, atau kosongkan bila memang roll lain."))
     # FIX-3a (B3b INP-01, B2a FLW-IN-08/OPN-01) — bin = rujukan struktur gudang tugas (id ATAU kode rak), bukan teks
     # bebas; disimpan sebagai id kanonik. Bin di area yang dibekukan pendaftaran awal ditolak 409.
     _bin = await _resolve_task_bin(task, payload.bin_id)

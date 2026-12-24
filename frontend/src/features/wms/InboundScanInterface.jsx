@@ -10,6 +10,7 @@ import GRCatchWeightModal from "./inbound/GRCatchWeightModal";
 import InboundTaskPanel, { TaskBadge } from "./inbound/InboundTaskPanel";
 import { hasRolls, rollsText } from "../../components/QtyDual";
 import useReceivingUom from "../../hooks/useReceivingUom";
+import useIntentKey from "../../hooks/useIntentKey";
 import { formatQty } from "../../utils/formatters";
 import RollLabelActions from "../../components/RollLabelActions";
 import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — cetak label RFID hasil penerimaan
@@ -179,6 +180,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     setCameraActive(false);
   };
 
+  const niatTerima = useIntentKey("terima");
   const handleScanReceive = async (overrideReason = "") => {
     if (!selectedTask) return;
     const qty = parseDecimal(scanData.doc_qty);   // FIX-3a (INP-10) — koma desimal Indonesia
@@ -190,13 +192,16 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     setSubmitting(true);
     try {
       // FASE F-1 — server yang mengonversi ke satuan PO & menyimpan jejaknya (D-07).
-      const res = await axios.post(`${API}/inbound/tasks/${selectedTask.id}/scan-receive`, {
+      // G7-T (UANG-03) — jawaban yang hilang lalu ditekan lagi = penerimaan yang sama, bukan jumlah dua kali.
+      const isi = {
         product_id: selectedTask.product_id,
         doc_uom: docUom, doc_qty: qty,
         batch: scanData.batch, lot: scanData.lot, dye_lot: scanData.dye_lot,
         grade: scanData.grade, roll_id: scanData.roll_id, bin_id: scanData.bin_id,
         ...(overrideReason ? { variance_override_reason: overrideReason } : {}),
-      });
+      };
+      const res = await niatTerima.send({ tugas: selectedTask.id, ...isi }, (kunci) => axios.post(
+        `${API}/inbound/tasks/${selectedTask.id}/scan-receive`, isi, { headers: { "Idempotency-Key": kunci } }));
       setTasks(prev => prev.map(t => t.id === selectedTask.id ? res.data : t));
       setSelectedTask(res.data);
       setScanData({ ...EMPTY_SCAN, doc_uom: docUom });
