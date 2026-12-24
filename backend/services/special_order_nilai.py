@@ -99,8 +99,8 @@ def hitung(od: Dict[str, Any], so: Optional[Dict[str, Any]] = None) -> Dict[str,
         elif so:
             b = pasangan.get(i) or {}
             r.update({"quantity": _f(b.get("quantity")), "unit": b.get("unit") or satuan, "line_total": round(_f(b.get("line_total", b.get("subtotal"))), 2)})
-            if r["quantity"] + EPS < semula and r["unit"] == satuan:
-                tutup = r["item_id"] in ditutup or (len(aktif) == 1 and bool(ditutup))
+            if abs(r["quantity"] - semula) > EPS and r["unit"] == satuan:   # juga naik: pesanan penjualannya diubah (G6-B)
+                tutup = r["quantity"] < semula and (r["item_id"] in ditutup or (len(aktif) == 1 and bool(ditutup)))
                 r.update({"status": "ditutup" if tutup else "berubah",
                           "keterangan": f"Sisa ditutup, semula {jumlah}" if tutup else f"Semula {jumlah}"})
         else:

@@ -147,3 +147,15 @@ async def test_meja_kerja_memakai_nilai_yang_sama(db, siap):
     from services import special_order_phase2 as p2
     baris = [o for o in (await p2.desk_rows({"entity_id": KSC}))["siap_kirim"] if o["id"] == oid]
     assert [o["nilai"]["grand_total"] for o in baris] == [111]
+
+
+def test_jumlah_yang_diubah_di_pesanan_penjualan_menyebut_semulanya():
+    """Jumlahnya diubah lewat Ubah pesanan (naik atau turun): nilai mengikuti pesanan penjualannya, jumlah semula tetap disebut."""
+    from services.special_order_nilai import hitung
+    od = {"status": "in_production", "total_amount": 1000000, "items": [{"id": "a", "line_no": 1, "quantity": 100, "unit": "yard"}]}
+    for jumlah in (120, 80):
+        so = {"status": "confirmed", "grand_total": jumlah * 10000,
+              "items": [{"special_order_item_id": "a", "quantity": jumlah, "unit": "yard", "line_total": jumlah * 10000}]}
+        n = hitung(od, so)
+        assert (n["baris"][0]["quantity"], n["baris"][0]["status"], n["baris"][0]["keterangan"]) == (jumlah, "berubah", "Semula 100 yard")
+        assert n["grand_total"] == n["baris"][0]["line_total"] == jumlah * 10000
