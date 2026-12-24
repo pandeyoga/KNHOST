@@ -20,7 +20,7 @@ export default function SampleFinishModal({ mode = "finish", sample, targets, bu
   const [toName, setToName] = useState("");
   const opts = targets && targets.length ? targets : Object.entries(DELIVER_LABEL).map(([value, label]) => ({ value, label }));
   const options = [{ value: "", label: "Pilih penerima" }, ...opts];
-  const aksi = isFinish ? "Terima sampel fisik" : "Catat pengiriman";
+  const aksi = isFinish ? "Terima sample" : "Catat pengiriman";
   return (
     <FormModal open onClose={onClose} size="md" testId={isFinish ? "sample-finish-modal" : "sample-deliver-modal"} error={error}
       // UAT 24 Okt (audit UI tahap 2) — G5-45: satu nama aksi dari tombol sampai jendela.
