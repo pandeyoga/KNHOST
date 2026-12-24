@@ -1,468 +1,197 @@
 /**
- * ManagerHome (EPIC 1 · PS-18) — **Dasbor Manajer**: halaman depan khusus manajer.
- *
- * Sebelum ini manajer mendarat di layar "Laporan" generik dan harus berkeliling
- * beberapa menu untuk tahu apa yang perlu ditindak. Dasbor ini menjawab tiga
- * pertanyaan yang sama setiap pagi, dari data NYATA:
- *   1. Apa yang menunggu tanda tangan saya?  → antrean persetujuan per jenis (bisa diklik)
- *   2. Tim saya di mana posisinya?           → target vs capaian + papan peringkat
- *   3. Apa yang sudah TERLAMBAT hari ini?    → piutang, round R&D, gudang, produksi
- * Ditambah cuplikan kinerja desainer (divisi MD dipimpin manajer).
+ * ManagerHome — beranda manajer. Satu baris empat kartu angka, lalu pekerjaan: apa yang menunggu keputusan saya dan apa yang
+ * sudah terlambat hari ini; lalu papan dokumen, keuangan, target tim, dan kinerja desainer (divisi MD dipimpin manajer).
+ *  - Antrean, papan, dan "paling lama menunggu" berasal dari satu hitungan server (sama dengan Pusat Persetujuan & pengingat).
+ *  - B5: gagal memuat ≠ meja bersih; keadaan "tidak bisa dibaca" diperiksa SEBELUM panjang daftar, karena saat muat ulang
+ *    gagal `data` masih memegang isi lama.
  */
-import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useState } from "react";
-import {
-  Award, BellRing, CalendarClock, ChevronRight, Clock, Palette, RefreshCw,
-  Target, TrendingUp, TriangleAlert, Users,
-} from "lucide-react";
+import { BellRing, ShieldAlert, Target, TrendingUp } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
+import MetricRow from "../../components/MetricRow";
 import OpeningCostBanner from "../../components/OpeningCostBanner";
-import { selectWaitingBoards, LINK_BOARD_PRESET } from "../../config/waitingBoards";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import { LINK_BOARD_PRESET, selectWaitingBoards } from "../../config/waitingBoards";
 import { useAppNav } from "../../context/AppNavContext";
-import HomeWaitingBoards from "./HomeWaitingBoards";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
+import { apiErrorText } from "../../utils/apiError";
+import { formatCurrency, formatQty } from "../../utils/formatters";
+import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { queueLink } from "../approvals/inboxTabs";
-import { formatCurrency } from "../../utils/formatters";
-import SeeAllModal, { SeeAllFooter } from "../../components/SeeAllModal";
+import { lamaTunggu, nadaTunggu } from "../approvals/queueActions";
 import { gradeMeta, num } from "../designer/designerMeta";
 import FinanceHomeCard from "./FinanceHomeCard";   // MN-T2 — satu kartu Keuangan (angka = Beranda Keuangan › Posisi)
+import HomeWaitingBoards from "./HomeWaitingBoards";
+import JenisMenunggu from "./JenisMenunggu";
+import { AngkaPendukung, BarisKerja, BilahMaju, Kotak, Pesan, angka } from "../../components/Kotak";
 
-const pct = (v) => (v === null || v === undefined ? "—" : `${v}%`);
+const persen = (v) => (v === null || v === undefined ? "—" : `${v}%`);
+const TIM_PER_HALAMAN = 8;
 
 export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [showAllTeam, setShowAllTeam] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = selectedEntity && selectedEntity !== "all"
-        ? { entity_id: selectedEntity } : {};
+      const params = selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {};
       const res = await axios.get(`${API}/home/manager`, { params });
       setData(res.data || null);
       setError("");
     } catch (e) {
-      setError(apiErrorText(e, "Gagal memuat Dasbor Manajer."));
+      setError(apiErrorText(e, "Beranda gagal dimuat. Coba lagi."));
     } finally { setLoading(false); }
   }, [selectedEntity]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    window.addEventListener(MUAT_ULANG_EVENT, load);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, load);
+  }, [load]);
 
   const go = (view) => { if (view && onNavigate) onNavigate(view); };
-  // Fase 3 · P3 (D-06) — baris antrean membuka Pusat Persetujuan di tab jenisnya (bila daftarnya ada di sana).
   const nav = useAppNav();
+  // D-06 — jenis membuka Pusat Persetujuan di jenis itu (bila daftarnya ada di sana), selain itu layar kerjanya.
   const openQueue = (q) => {
     const link = queueLink(q, nav.canOpen);
     if (link.preset) nav.go(link.view, { preset: link.preset }); else go(link.view);
   };
 
+  const memuat = loading && !data;
   const totals = data?.totals || {};
   const target = data?.target || {};
   const approvals = data?.approvals || {};
   const late = data?.late_today || {};
   const team = data?.team || [];
   const designers = data?.designers || {};
-  // Papan antrean mahal — pemilihannya SATU fungsi bersama dengan Control Tower
-  // (`selectWaitingBoards`): saat data tak terbaca papan tetap digambar supaya
-  // keadaan "tidak bisa dibaca" terlihat, bukan hilang (regresi B5).
   const boardsUnreadable = !loading && (!data || !!error);
   const boards = selectWaitingBoards(data, boardsUnreadable);
-  // Tahanan QC — hanya manajer boleh melepas; kartu ringkasnya di baris KPI supaya
-  // tidak terlewat walau papannya jauh di bawah lipatan.
-  const qcHold = (data?.waiting_boards || []).find((b) => b.key === "inspection_hold");
-  const qcHoldCount = qcHold?.count ?? 0;
+  const qcHoldCount = (data?.waiting_boards || []).find((b) => b.key === "inspection_hold")?.count ?? 0;
   const showEntity = !selectedEntity || selectedEntity === "all";
-  const ach = Number(target.achievement_pct || 0);
-  const prog = Number(target.month_progress_pct || 0);
-  const onTrack = ach >= prog;
+  const capaian = Number(target.achievement_pct || 0);
+  const berjalan = Number(target.month_progress_pct || 0);
+  const sesuai = capaian >= berjalan;
+  const tim = useDaftarLokal(team, ["sales_name"], { pageSize: TIM_PER_HALAMAN });
 
-  // Baris tim — dipakai kartu (cuplikan 6) dan pop-up "Lihat semua".
-  const renderTeamRow = (t, base = "manager-home-team") => {
-    const a = Number(t.achievement_pct || 0);
-    return (
-      <div key={t.sales_id} data-testid={`${base}-${t.sales_id}`}
-        className="py-2 text-[11.5px]">
-        <div className="mb-1 flex items-center gap-2">
-          <span className="w-4 text-[10px] font-bold text-[#9A9BA3]">
-            #{t.rank}
-          </span>
-          <span className="min-w-0 flex-1 truncate font-semibold">
-            {t.sales_name}
-          </span>
-          {/* L-04 (fase 3 · P3) — di HP 390 px jumlah pesanan disembunyikan supaya nama + nilai + capaian muat. */}
-          <span className="hidden tabular-nums text-[#6B6B73] min-[420px]:inline">
-            {t.orders_count || 0} pesanan
-          </span>
-          <span className="shrink-0 tabular-nums font-bold text-[#0058CC]">
-            {formatCurrency(t.total_sales || 0)}
-          </span>
-          <span className={`status-pill ${a >= prog ? "pill-success" : "pill-warning"}`}>
-            {t.achievement_pct === null ? "tanpa target" : `${a}%`}
-          </span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EDEFF2]">
-          <div className="h-full rounded-full"
-            style={{ width: `${Math.min(Math.max(a, 0), 100)}%`,
-              background: a >= prog ? "#1B7F4B" : "#B26A00" }} />
-        </div>
-      </div>
-    );
-  };
+  const KOLOM_TIM = [
+    { key: "rank", header: "No", align: "right", mobile: "hidden", lebar: 48 },
+    { key: "sales_name", header: "Sales", mobile: "title", lebar: 200 },
+    { key: "orders_count", header: "Pesanan", align: "right", render: (t) => formatQty(t.orders_count || 0) },
+    { key: "total_sales", header: "Nilai pesanan", align: "right", mobile: "amount", render: (t) => <span className="font-semibold">{formatCurrency(t.total_sales || 0)}</span> },
+    { key: "achievement_pct", header: "Capaian target", align: "right", mobile: "badge",
+      render: (t) => (t.achievement_pct === null || t.achievement_pct === undefined
+        ? <StatusBadge tone="neutral" label="Tanpa target" />
+        : <StatusBadge tone={Number(t.achievement_pct) >= berjalan ? "success" : "warning"} label={`${t.achievement_pct}%`} />) },
+  ];
 
   return (
-    <div className="grid gap-3" data-testid="manager-home">
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
-        testId="manager-home-error" />
+    <div className="view-container" data-testid="manager-home">
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="manager-home-error" />
       <OpeningCostBanner onNavigate={onNavigate} selectedEntity={selectedEntity} />
 
-      {/* ── Ringkasan + target tim ──────────────────────────────────────── */}
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2">
-            <Target size={16} className="text-[#0058CC]" />
-            <h2 data-testid="manager-home-title">Dasbor Manajer</h2>
-            <span className="text-[11px] text-[#9A9BA3]">periode {data?.period || "—"}</span>
-          </div>
-          <button className="secondary-button" onClick={load} data-testid="manager-home-refresh">
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-          </button>
-        </div>
-        <div className="section-body space-y-3">
-          {loading && !data ? (
-            <p className="py-8 text-center text-[12px] text-[#6B6B73]"
-              data-testid="manager-home-loading">Memuat dasbor manajer…</p>
-          ) : (
-            <>
-              {/* MN-T2 — Tertagih, Piutang berjalan, Piutang lewat tempo pindah ke SATU kartu Keuangan di bawah (angka tab
-                  Posisi Beranda Keuangan; K-01 piutang semua pelanggan tetap berlaku di sumbernya). */}
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-3"
-                data-testid="manager-home-kpi">
-                <Kpi label="Penjualan tim (bulan ini)" value={formatCurrency(totals.total_sales || 0)} />
-                <Kpi label="Menunggu tanda tangan"
-                  value={boardsUnreadable ? "—" : String(approvals.total ?? 0)}
-                  tone={boardsUnreadable ? "#C0392B"
-                    : (approvals.total ?? 0) > 0 ? "#B26A00" : "#1B7F4B"} />
-                <Kpi label="Barang ditahan QC"
-                  value={boardsUnreadable ? "—" : String(qcHoldCount)}
-                  tone={boardsUnreadable || qcHoldCount > 0 ? "#C0392B" : "#1B7F4B"}
-                  hint={qcHoldCount > 0 ? "Hanya Anda yang boleh melepas — klik untuk membuka" : ""}
-                  onClick={() => (nav.canOpen("inspections") ? nav.go("inspections", { preset: LINK_BOARD_PRESET.inspection_hold }) : go("inspections"))}
-                  testId="manager-home-qc-hold-kpi" />
-              </div>
+      <MetricRow testId="manager-home-kpi" items={[
+        { label: "Pesanan tim bulan ini", value: angka(memuat, formatCurrency(totals.total_sales || 0)), icon: TrendingUp,
+          hint: data?.period ? `Periode ${data.period}` : "" },
+        { label: "Capaian target penagihan", value: angka(memuat, persen(target.achievement_pct)), icon: Target,
+          hint: memuat ? "" : `dari ${formatCurrency(target.amount || 0)}`, testId: "manager-home-target-kpi" },
+        { label: "Menunggu keputusan saya", value: angka(memuat, boardsUnreadable ? "—" : String(approvals.total ?? 0)), icon: BellRing,
+          hint: boardsUnreadable && !memuat ? "Tidak bisa dibaca" : "Buka Pusat Persetujuan", onClick: () => go("approval-inbox"), testId: "manager-home-approvals-kpi" },
+        { label: "Barang ditahan QC", value: angka(memuat, boardsUnreadable ? "—" : String(qcHoldCount)), icon: ShieldAlert,
+          hint: qcHoldCount > 0 ? "Hanya Anda yang boleh melepas" : "",
+          onClick: () => (nav.canOpen("inspections") ? nav.go("inspections", { preset: LINK_BOARD_PRESET.inspection_hold }) : go("inspections")),
+          testId: "manager-home-qc-hold-kpi" },
+      ]} />
 
-              {/* Target tim vs kemajuan bulan */}
-              <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3"
-                data-testid="manager-home-target">
-                <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11.5px]">
-                  <span className="font-bold uppercase text-[#8E8E93]">Target penagihan tim</span>
-                  <span className="tabular-nums">{formatCurrency(target.amount || 0)}</span>
-                  <span className={`status-pill ${onTrack ? "pill-success" : "pill-warning"}`}
-                    data-testid="manager-home-target-status">
-                    {onTrack ? "Sesuai jalur" : "Di bawah kemajuan bulan"}
-                  </span>
-                  <span className="ml-auto text-[#6B6B73]">
-                    Capaian <b className="tabular-nums">{pct(target.achievement_pct)}</b>
-                    {" · "}bulan sudah berjalan{" "}
-                    <b className="tabular-nums">{pct(target.month_progress_pct)}</b>
-                    {" "}(hari {target.day}/{target.days_in_month})
-                  </span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EDEFF2]">
-                  <div className="h-full rounded-full"
-                    style={{ width: `${Math.min(Math.max(ach, 0), 100)}%`,
-                      background: onTrack ? "#1B7F4B" : "#B26A00" }} />
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-
-      <FinanceHomeCard selectedEntity={selectedEntity} onNavigate={onNavigate} testId="manager-home-finance" />
-
-      <div className="grid gap-3 lg:grid-cols-2">
-        {/* ── Antrean persetujuan ───────────────────────────────────────── */}
-        <section className="section-card">
-          <div className="section-head">
-            <div className="flex items-center gap-2">
-              <BellRing size={16} className="text-[#B26A00]" />
-              <h2>Menunggu Persetujuan Saya</h2>
+      <div className="grid items-start gap-3 xl:grid-cols-2">
+        <JenisMenunggu judul="Menunggu keputusan saya" items={approvals.items || []} total={approvals.total ?? 0} memuat={memuat}
+          gagal={boardsUnreadable} onCoba={load} onBuka={openQueue} onSemua={() => go("approval-inbox")} kolom="sm:grid-cols-2"
+          kosong="Tidak ada dokumen yang menunggu keputusan Anda." testId="manager-home-approvals-card" rowTestId="manager-home-approval"
+          gotoTestId="manager-home-goto-approvals" listTestId="manager-home-approvals">
+          {/* Isi yang sama dengan pengingat harian di notifikasi, supaya keduanya tidak pernah berbeda. */}
+          {(approvals.oldest || []).length > 0 && (
+            <div className="mt-3" data-testid="manager-home-approvals-oldest">
+              <h3 className="text-fs-13 font-semibold text-kn-text">Paling lama menunggu</h3>
+              {(approvals.oldest || []).map((o) => (
+                /* G6-B R3 (b) — baris bertautan sendiri dari server (`o.link`) membuka dokumennya. */
+                <BarisKerja key={`${o.key}-${o.id}`} testId={`manager-home-oldest-${o.id || o.number}`} nama={`${o.number} · ${o.title}`}
+                  ket={o.queue_label.replace(" menunggu ACC", "")} nilai={lamaTunggu(o.days_waiting)} nada={nadaTunggu(o.days_waiting)}
+                  onClick={() => (o.link?.view && nav.openDocument ? nav.openDocument(o.link) : go(o.view))} />
+              ))}
             </div>
-            <button className="secondary-button" onClick={() => go("approval-inbox")}
-              data-testid="manager-home-goto-approvals">
-              Pusat Persetujuan <ChevronRight size={13} />
-            </button>
-          </div>
-          <div className="section-body">
-            {loading && !data ? (
-              <p className="py-6 text-center text-[12px] text-[#6B6B73]"
-                data-testid="manager-home-approvals-loading">Memuat antrean…</p>
-            ) : boardsUnreadable ? (
-              /* B5 — cek ini WAJIB di atas cek panjang daftar: saat pemuatan ulang
-                 gagal, `data` masih memegang isi lama sehingga daftar TIDAK kosong dan
-                 layar dulu menyajikan antrean BASI dengan percaya diri. Gagal memuat
-                 juga ≠ meja bersih. */
-              <p className="py-8 text-center text-[11.5px] text-[#C0392B]"
-                data-testid="manager-home-approvals-unreadable">
-                Antrean persetujuan tidak bisa dibaca — data gagal dimuat. Ini BUKAN
-                berarti meja Anda bersih.
-              </p>
-            ) : (approvals.items || []).length === 0 ? (
-              <p className="py-8 text-center text-[11.5px] text-[#1B7F4B]"
-                data-testid="manager-home-approvals-empty">
-                Tidak ada dokumen yang menunggu tanda tangan Anda. Meja Anda bersih.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#F4F5F7]" data-testid="manager-home-approvals">
-                {(approvals.items || []).map((a) => (
-                  <button key={a.key} type="button" onClick={() => openQueue(a)}
-                    data-testid={`manager-home-approval-${a.key}`}
-                    className="flex w-full items-center gap-2 bg-white px-1 py-2 text-left text-[12px] hover:bg-[#FAFBFC]">
-                    <Clock size={13} className="shrink-0 text-[#B26A00]" />
-                    <span className="min-w-0 flex-1 truncate">{a.label}</span>
-                    <span className="tabular-nums text-[14px] font-bold text-[#B26A00]">
-                      {a.count}
-                    </span>
-                    <ChevronRight size={13} className="text-[#C7C9CF]" />
-                  </button>
-                ))}
-              </div>
-            )}
-            {/* PALING LAMA MENUNGGU (permintaan pemilik 2026-08-15) — isi yang sama
-                dengan pengingat harian di notifikasi, supaya yang dibaca di WhatsApp/
-                lonceng dan yang dilihat di beranda tidak pernah berbeda. */}
-            {!boardsUnreadable && (approvals.oldest || []).length > 0 && (
-              <div className="mt-3 border-t border-[#F4F5F7] pt-2"
-                data-testid="manager-home-approvals-oldest">
-                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#9A9BA3]">
-                  Paling lama menunggu keputusan Anda
-                </p>
-                <div className="grid gap-1">
-                  {(approvals.oldest || []).map((o) => (
-                    /* G6-B R3 (b) — baris bertautan sendiri dari server (`o.link`) membuka dokumennya. */
-                    <button key={`${o.key}-${o.id}`} type="button"
-                      onClick={() => (o.link?.view && nav.openDocument ? nav.openDocument(o.link) : go(o.view))}
-                      data-testid={`manager-home-oldest-${o.id || o.number}`}
-                      className="flex w-full items-center gap-2 rounded-lg border border-[#F4F5F7] bg-white px-2 py-1.5 text-left hover:border-[#E0C08A] transition">
-                      <span className="shrink-0 text-[12px] font-semibold text-[#1C1C1E]">{o.number}</span>
-                      <span className="min-w-0 flex-1 truncate text-[11.5px] text-[#6B6B73]">
-                        {o.queue_label.replace(" menunggu ACC", "")} · {o.title}
-                      </span>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                        o.days_waiting >= 7 ? "bg-[#FDE7E7] text-[#C0392B]" : "bg-[#FFF4E0] text-[#B26A00]"}`}>
-                        {o.days_waiting > 0 ? `${o.days_waiting} hari` : "< 1 hari"}
-                      </span>
-                    </button>
+          )}
+        </JenisMenunggu>
+
+        <Kotak judul="Terlambat hari ini" jumlah={memuat || boardsUnreadable ? undefined : late.total_items ?? 0} testId="manager-home-late-card">
+          {memuat ? <Pesan testId="manager-home-late-loading">Memuat yang terlambat…</Pesan>
+            : boardsUnreadable ? <Pesan gagal testId="manager-home-late-unreadable">Yang terlambat tidak bisa dibaca karena data gagal dimuat.</Pesan>
+              : (late.rows || []).length === 0 ? (
+                <Pesan testId="manager-home-late-empty">Tidak ada yang terlambat: piutang, sample, gudang, dan produksi masih dalam tenggat.</Pesan>
+              ) : (
+                <div data-testid="manager-home-late">
+                  {(late.rows || []).map((r) => (
+                    <BarisKerja key={r.key} testId={`manager-home-late-${r.key}`} nama={r.label} ket={r.hint} nada="text-kn-danger-text"
+                      nilai={r.amount !== null && r.amount !== undefined ? formatCurrency(r.amount) : r.count} onClick={() => go(r.view)} />
                   ))}
                 </div>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* ── Keterlambatan hari ini ────────────────────────────────────── */}
-        <section className="section-card">
-          <div className="section-head">
-            <div className="flex items-center gap-2">
-              <TriangleAlert size={16} className="text-[#C0392B]" />
-              <h2>Terlambat Hari Ini</h2>
-            </div>
-            <span className="text-[11px] text-[#9A9BA3]" data-testid="manager-home-late-total">
-              {boardsUnreadable ? "tidak bisa dibaca" : `${late.total_items ?? 0} hal perlu dikejar`}
-            </span>
-          </div>
-          <div className="section-body">
-            {loading && !data ? (
-              <p className="py-6 text-center text-[12px] text-[#6B6B73]"
-                data-testid="manager-home-late-loading">Memuat keterlambatan…</p>
-            ) : boardsUnreadable ? (
-              <p className="py-8 text-center text-[11.5px] text-[#C0392B]"
-                data-testid="manager-home-late-unreadable">
-                Daftar keterlambatan tidak bisa dibaca — data gagal dimuat.
-              </p>
-            ) : (late.rows || []).length === 0 ? (
-              <p className="py-8 text-center text-[11.5px] text-[#1B7F4B]"
-                data-testid="manager-home-late-empty">
-                Tidak ada keterlambatan hari ini — piutang, sample R&amp;D, gudang, dan
-                produksi semuanya dalam tenggat.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#F4F5F7]" data-testid="manager-home-late">
-                {(late.rows || []).map((r) => (
-                  <button key={r.key} type="button" onClick={() => go(r.view)}
-                    data-testid={`manager-home-late-${r.key}`}
-                    className="flex w-full items-start gap-2 bg-white px-1 py-2 text-left hover:bg-[#FAFBFC]">
-                    <TriangleAlert size={13} className="mt-0.5 shrink-0 text-[#C0392B]" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] font-semibold">{r.label}</span>
-                      <span className="block text-[10.5px] text-[#9A9BA3]">{r.hint}</span>
-                    </span>
-                    <span className="shrink-0 text-right text-[12.5px] font-bold tabular-nums text-[#C0392B]">
-                      {r.amount !== null && r.amount !== undefined
-                        ? formatCurrency(r.amount) : r.count}
-                    </span>
-                    <ChevronRight size={13} className="mt-0.5 text-[#C7C9CF]" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
+              )}
+        </Kotak>
       </div>
 
-      {/* ── Papan antrean mahal (2026-06) ────────────────────────────────────
-          PO custom · kontrabon bersengketa · retur antar-PT. Sebelum ini papan
-          ini HANYA ada di Control Tower pemilik: pemilik melihat pekerjaan yang
-          tanda tangannya justru ditunggu dari manajer. Komponen & angkanya sama
-          persis dengan beranda pemilik (`WaitingQueueBoard` ·
-          `approval_backlog_service`), jadi dua layar tak mungkin berselisih.
-          Fase 3 · P3 (D-07/D-28) — PO Custom & Barang ditahan QC = papan TAUTAN (keputusan di Pesanan Khusus /
-          SPK Inspeksi, satu dialog); papan lain tetap bisa ditindak. */}
-      <HomeWaitingBoards boards={boards} loading={loading && !data} unreadable={boardsUnreadable}
+      {/* Papan & angkanya sama dengan beranda pemilik (`approval_backlog_service`); PO khusus dan barang ditahan QC dibuka di
+          layarnya (D-07/D-28), papan lain bisa langsung diputus. */}
+      <HomeWaitingBoards boards={boards} loading={memuat} unreadable={boardsUnreadable}
         onRetry={load} onActed={load} onNavigate={onNavigate}
         entityId={selectedEntity} showEntity={showEntity} testId="manager-home-boards"
         ids={(b) => ({ testIdBase: `manager-home-board-${b.key}`, rowTestIdBase: `manager-home-board-${b.key}-row` })} />
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        {/* ── Papan peringkat tim ───────────────────────────────────────── */}
-        <section className="section-card">
-          <div className="section-head">
-            <div className="flex items-center gap-2">
-              <Users size={16} className="text-[#0058CC]" />
-              <h2>Tim Sales — Target vs Capaian</h2>
-            </div>
-            <button className="secondary-button" onClick={() => go("customers-crm")}
-              data-testid="manager-home-goto-crm">
-              Sales Force <ChevronRight size={13} />
-            </button>
-          </div>
-          <div className="section-body">
-            {loading && !data ? (
-              <p className="py-6 text-center text-[12px] text-[#6B6B73]"
-                data-testid="manager-home-team-loading">Memuat tim…</p>
-            ) : team.length === 0 ? (
-              <p className="py-8 text-center text-[11.5px] text-[#6B6B73]"
-                data-testid="manager-home-team-empty">
-                Belum ada aktivitas penjualan pada periode ini.
-              </p>
-            ) : (
-              <>
-                <div className="divide-y divide-[#F4F5F7]" data-testid="manager-home-team">
-                  {team.slice(0, 6).map((t) => renderTeamRow(t))}
-                </div>
-                <SeeAllFooter shown={Math.min(6, team.length)} total={team.length}
-                  label="sales" onClick={() => setShowAllTeam(true)}
-                  testId="manager-home-team-see-all" />
-              </>
-            )}
-          </div>
-        </section>
+      <FinanceHomeCard selectedEntity={selectedEntity} onNavigate={onNavigate} testId="manager-home-finance" />
 
-        {/* ── Cuplikan kinerja desainer (PS-18) ─────────────────────────── */}
-        <section className="section-card">
-          <div className="section-head">
-            <div className="flex items-center gap-2">
-              <Palette size={16} className="text-[#6B219A]" />
-              <h2>Kinerja Desainer ({designers.period_label || "30 hari"})</h2>
-            </div>
-            <button className="secondary-button" onClick={() => go("designer-kpi")}
-              data-testid="manager-home-goto-designer">
-              KPI Desainer <ChevronRight size={13} />
-            </button>
-          </div>
-          <div className="section-body space-y-2">
-            {loading && !data ? (
-              <p className="py-6 text-center text-[12px] text-[#6B6B73]"
-                data-testid="manager-home-designer-loading">Memuat kinerja desainer…</p>
-            ) : (designers.top || []).length === 0 ? (
-              <p className="py-8 text-center text-[11.5px] text-[#6B6B73]"
-                data-testid="manager-home-designer-empty">
-                Belum ada round sample yang disetor pada 30 hari terakhir.
+      <div className="grid items-start gap-3 xl:grid-cols-2">
+        <Kotak judul="Target penagihan tim" testId="manager-home-team-card"
+          buka={{ label: "Buka tim sales", onClick: () => go("customers-crm"), testId: "manager-home-goto-crm" }}>
+          {!memuat && (
+            <div className="mb-3 grid gap-1.5" data-testid="manager-home-target">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-13 text-kn-text-2">
+                <StatusBadge tone={sesuai ? "success" : "warning"} label={sesuai ? "Sesuai jalur" : "Di bawah kemajuan bulan"} testId="manager-home-target-status" />
+                <span>Capaian <b className="tabular-nums text-kn-text">{persen(target.achievement_pct)}</b>, bulan sudah berjalan <b className="tabular-nums text-kn-text">{persen(target.month_progress_pct)}</b>{target.day ? ` (hari ${target.day} dari ${target.days_in_month})` : ""}</span>
               </p>
-            ) : (
-              <>
-                <div className="grid grid-cols-3 gap-2" data-testid="manager-home-designer-kpi">
-                  <Kpi label="Tepat waktu" value={pct(designers.summary?.on_time_pct)}
-                    tone={(designers.summary?.on_time_pct ?? 0) >= 80 ? "#1B7F4B" : "#B26A00"} />
-                  <Kpi label="Kerja diulang" value={pct(designers.summary?.rework_pct)}
-                    tone={(designers.summary?.rework_pct ?? 0) <= 30 ? "#1B7F4B" : "#C0392B"} />
-                  <Kpi label="Nunggak tenggat"
-                    value={String(designers.summary?.overdue_now ?? 0)}
-                    tone={(designers.summary?.overdue_now ?? 0) > 0 ? "#C0392B" : "#1B7F4B"} />
-                </div>
-                <div className="divide-y divide-[#F4F5F7]" data-testid="manager-home-designer">
-                  {(designers.top || []).map((d) => {
-                    const g = gradeMeta(d.grade_letter);
-                    return (
-                      <div key={d.designer} className="flex items-center gap-2 py-1.5 text-[11.5px]"
-                        data-testid={`manager-home-designer-${d.designer}`}>
-                        <span className="w-4 text-[10px] font-bold text-[#9A9BA3]">#{d.rank}</span>
-                        <span className="min-w-0 flex-1 truncate font-semibold">{d.designer}</span>
-                        <span className="tabular-nums text-[#6B6B73]">
-                          {num(d.on_time_pct, "%")} tepat
-                        </span>
-                        {d.late_total > 0 && (
-                          <span className="tabular-nums font-semibold text-[#C0392B]">
-                            {d.late_total} telat
-                          </span>
-                        )}
-                        <span className={`status-pill ${g.cls}`}>
-                          {g.label} · {num(d.grade_score)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                {designers.summary?.best_designer && (
-                  <p className="flex items-center gap-1.5 text-[11px] text-[#6B6B73]"
-                    data-testid="manager-home-designer-best">
-                    <Award size={12} className="text-[#B8860B]" />
-                    Terbaik: <b>{designers.summary.best_designer}</b>
-                    {" "}({designers.summary.best_grade})
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-        </section>
+              <BilahMaju persen={capaian} baik={sesuai} />
+            </div>
+          )}
+          {team.length > TIM_PER_HALAMAN && <div className="mb-2 max-w-sm"><SearchInput value={tim.q} onChange={tim.setQ} placeholder="Cari nama sales" testId="manager-home-team-search" /></div>}
+          <ResponsiveTable testId="manager-home-team" columns={KOLOM_TIM} rows={tim.pageRows} what="sales" rowKey="sales_id"
+            rowTestId={(t) => `manager-home-team-${t.sales_id}`} loading={memuat} empty={tim.q ? "Tidak ada sales yang cocok." : "Belum ada pesanan pada periode ini."}
+            footer={team.length > TIM_PER_HALAMAN && <PaginationBar {...tim.pager} label="sales" testId="manager-home-team-pager" />} />
+        </Kotak>
+
+        <Kotak judul={`Kinerja desainer (${designers.period_label || "30 hari"})`} testId="manager-home-designer-card"
+          buka={{ label: "Buka kinerja desainer", onClick: () => go("designer-kpi"), testId: "manager-home-goto-designer" }}>
+          {!memuat && (designers.top || []).length > 0 && (
+            <div className="mb-3">
+              <AngkaPendukung testId="manager-home-designer-kpi" items={[
+                { nama: "Tepat waktu", nilai: persen(designers.summary?.on_time_pct) },
+                { nama: "Kerja diulang", nilai: persen(designers.summary?.rework_pct) },
+                { nama: "Lewat tenggat sekarang", nilai: String(designers.summary?.overdue_now ?? 0) },
+                designers.summary?.best_designer && { nama: "Terbaik", nilai: designers.summary.best_designer, ket: `Nilai ${designers.summary.best_grade}`, testId: "manager-home-designer-best" },
+              ]} />
+            </div>
+          )}
+          <ResponsiveTable testId="manager-home-designer" rows={designers.top || []} what="desainer" rowKey="designer" loading={memuat}
+            rowTestId={(d) => `manager-home-designer-${d.designer}`} empty="Belum ada putaran sample yang disetor 30 hari terakhir."
+            columns={[
+              { key: "rank", header: "No", align: "right", mobile: "hidden", lebar: 48 },
+              { key: "designer", header: "Desainer", mobile: "title", lebar: 200 },
+              { key: "on_time_pct", header: "Tepat waktu", align: "right", render: (d) => num(d.on_time_pct, "%") },
+              { key: "late_total", header: "Telat", align: "right", render: (d) => (d.late_total > 0 ? <span className="font-semibold text-kn-danger-text">{d.late_total}</span> : null) },
+              { key: "grade", header: "Nilai", mobile: "badge", render: (d) => { const g = gradeMeta(d.grade_letter); return <span className={`status-pill ${g.cls}`}>{g.label} · {num(d.grade_score)}</span>; } },
+            ]} />
+        </Kotak>
       </div>
-
-      <p className="flex items-center gap-1.5 px-1 text-[10.5px] text-[#9A9BA3]">
-        <CalendarClock size={11} />
-        Seluruh angka dihitung langsung dari transaksi & jejak kerja yang tercatat —
-        tidak ada satu pun yang diisi manual. Klik baris mana pun untuk membuka layar
-        kerjanya.
-        <TrendingUp size={11} className="ml-auto" />
-      </p>
-
-      <SeeAllModal open={showAllTeam} onClose={() => setShowAllTeam(false)}
-        title="Tim Sales — Target vs Capaian"
-        subtitle={`Periode ${data?.period || "—"} — peringkat capaian penagihan`}
-        icon={Users} accent="#0058CC" rows={team}
-        rowText={(t) => t.sales_name || ""}
-        renderRow={(t) => renderTeamRow(t, "manager-home-team-modal")}
-        listClassName="divide-y divide-[#F4F5F7] px-4"
-        searchPlaceholder="Cari nama sales…"
-        testId="manager-home-team-see-all-modal" />
     </div>
-  );
-}
-
-function Kpi({ label, value, tone = "#1C1C1E", hint = "", note = "", onClick = null, testId = "" }) {
-  const Tag = onClick ? "button" : "div";
-  return (
-    <Tag {...(onClick ? { type: "button", onClick } : {})}
-      {...(testId ? { "data-testid": testId } : {})}
-      className={`rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2 text-left ${
-        onClick ? "cursor-pointer transition hover:border-[#C7C9CF] hover:bg-white" : ""}`}>
-      <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="text-[13px] font-bold leading-tight tabular-nums" style={{ color: tone }}>
-        {value}
-      </p>
-      {/* `note` = label sumber/cakupan angka (abu-abu); `hint` = peringatan (merah). */}
-      {note && <p className="mt-0.5 text-[9px] leading-tight text-[#8E8E93]" data-testid={testId ? `${testId}-note` : undefined}>{note}</p>}
-      {hint && <p className="mt-0.5 text-[9px] leading-tight text-[#C0392B]">{hint}</p>}
-    </Tag>
   );
 }
