@@ -4,7 +4,7 @@ import { XCircle, Clock3, PackageX, ShieldAlert, Send, FileText, AlertTriangle, 
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
-import { hasPartialBackorder, isBackorderSo, isClosedSo, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
+import { hasPartialBackorder, isBackorderSo, isClosedSo, kalimatKekurangan, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { QcStatusBadge, soQcStatus } from "../../components/QcStatusBadge";
 import PaymentBadge from "../../components/PaymentBadge";
@@ -24,6 +24,7 @@ import PodProgressNote from "./PodProgressNote";
 import SoApprovalsPanel from "./SoApprovalsPanel";
 import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM-T2 — cara bayar, rekening, kode bayar
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
+import OrderLotApproval from "./OrderLotApproval";   // G1-D — persetujuan toko atas lot berbeda
 // FASE E-9 (E9.2 · US23/US24) — pita "diambil dari PT lain lewat KSC/IC-000xx".
 import OrderIntercoSupplyPanel from "./OrderIntercoSupplyPanel";
 import OrderTransferLinks from "./OrderTransferLinks";
@@ -242,7 +243,7 @@ export function OrderDetailPanel({
               <p className="text-fs-13 font-bold text-kn-warning-text">{isBackorderSo(sel) ? "Menunggu Stok (Backorder)" : "Sebagian Menunggu Stok"}</p>
             </div>
             <p className="text-fs-12 text-kn-warning-text mb-2">
-              Sebagian item menunggu barang masuk. Akan otomatis ter-reservasi saat barang diterima (Goods Receipt).
+              {kalimatKekurangan(sel)}
             </p>
             <div className="space-y-1">
               {(sel.backorders || []).filter((b) => Number(b.backorder_qty) > 0).map((b) => (
@@ -258,6 +259,8 @@ export function OrderDetailPanel({
             </div>
           </div>
         )}
+
+        <OrderLotApproval order={sel} user={user} onChanged={onRefresh} />
 
         {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
         <div className="rounded-md border border-kn-divider overflow-hidden">
@@ -410,7 +413,7 @@ export function OrderDetailPanel({
         <OrderIntercoSupplyPanel orderId={sel.id} fallback={sel.interco_supply} />
 
         {/* PS-21 — pendingan + repeat/restock 1 klik (SO → PR + notifikasi MD) */}
-        <RestockPanel order={sel} currentUser={user} onNavigate={onOpenDocument}
+        <RestockPanel key={`${sel.id}-${(sel.lot_approvals || []).length}`} order={sel} currentUser={user} onNavigate={onOpenDocument}
           onChanged={onRefresh} />
 
         {/* CR-T3 — gerbang kredit: lencana Tahan kredit + alasan + Periksa ulang kredit */}

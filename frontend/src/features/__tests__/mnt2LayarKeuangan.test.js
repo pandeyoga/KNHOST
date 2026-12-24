@@ -93,7 +93,9 @@ const SC = [{ customer_id: "cust_c", customer_name: "Pelanggan C", entity_id: "e
   last_at: "2026-11-10T03:00:00Z" }];
 const LEDGER = [{ id: "sce_1", type: "adjust", amount: 300000, balance_after: 300000, ref_number: "", note: "uji",
   created_at: "2026-11-10T03:00:00Z" }];
-const CC_ROUTES = { "/ar/advance-report": ADV, "/store-credit/ledger": LEDGER, "/store-credit": SC };
+const KWITANSI = [{ id: "kw1", number: "KSC/AR-1", amount: 700000, deposit_delta: 500000, status: "posted", entity_id: "ent_ksc",
+  receipt_date: "2026-11-02" }, { id: "kw2", number: "KSC/AR-2", amount: 100000, deposit_delta: 0, status: "posted" }];
+const CC_ROUTES = { "/ar-receipts": KWITANSI, "/ar/advance-report": ADV, "/store-credit/ledger": LEDGER, "/store-credit": SC };
 
 // Pola UI 16 Nov — saringan chip kini dropdown (FilterSelect); pilih nilai seperti pengguna memilih opsi.
 async function pilih(el, v) {
@@ -113,32 +115,34 @@ describe("U1–U2 — Titipan & Saldo Kredit (customer-credit)", () => {
     expect(q(host, "cc-deposit-cust_c").textContent).toContain("500.000");
     expect(q(host, "cc-credit-cust_c").textContent).toContain("300.000");
     expect(q(host, "cc-total-cust_c").textContent).toContain("2.800.000");
-    expect(q(host, "cc-head-deposit").textContent).toBe("Satu angka per pelanggan, tanpa PT");
-    expect(q(host, "cc-head-saldo").textContent).toBe("Per PT, ada riwayat");
-    // baris bisa dibuka: pesanan penyumbang uang muka + riwayat saldo kredit
-    await click(q(host, "cc-toggle-cust_c"));
-    expect(q(host, "cc-order-so_c1")).not.toBeNull();
-    expect(q(host, "cc-ledger-row-sce_1")).not.toBeNull();
-    expect(q(host, "cc-redeem-cust_c").disabled).toBe(false);
-    expect(q(host, "cc-reverse-sce_1").disabled).toBe(false);
-    expect(q(host, "cc-one-pt-hint")).toBeNull();
+    const kepala = [...host.querySelectorAll('[data-testid="cc-table"] thead th')].map((t) => t.textContent.trim());
+    expect(kepala).toEqual(["Pelanggan", "Umur tertua", "Uang muka pesanan (Rp)", "Deposit (Rp)", "Saldo kredit (Rp)", "Jumlah (Rp)"]);
+    // klik baris = jendela rincian: pesanan penyumbang uang muka, asal deposit, riwayat saldo kredit
+    await click(q(host, "cc-row-cust_c"));
+    expect(q(document.body, "cc-deposit-asal-kw1-text")).not.toBeNull();           // titipan bisa dibuka asalnya
+    expect(q(document.body, "cc-deposit-asal-kw2-text")).toBeNull();               // kwitansi tanpa bagian titipan tidak disebut
+    expect(q(document.body, "cc-order-so_c1")).not.toBeNull();
+    expect(q(document.body, "cc-ledger-row-sce_1")).not.toBeNull();
+    expect(q(document.body, "cc-redeem-cust_c").disabled).toBe(false);
+    expect(q(document.body, "cc-reverse-sce_1").disabled).toBe(false);
+    expect(q(document.body, "cc-one-pt-hint")).toBeNull();
   });
   test("U2 — Semua PT: Pakai saldo, Sesuaikan, Balik mati dengan petunjuk tertulis", async () => {
     routeGet(CC_ROUTES);
     const host = await mount(<CustomerCreditView currentUser={ADMIN} selectedEntity="all" />);
-    await click(q(host, "cc-toggle-cust_c"));
+    await click(q(host, "cc-row-cust_c"));
     for (const id of ["cc-redeem-cust_c", "cc-adjust-cust_c", "cc-reverse-sce_1"]) {
-      expect(q(host, id).disabled).toBe(true);
-      expect(q(host, id).title).toBe(PETUNJUK_SATU_PT);
+      expect(q(document.body, id).disabled).toBe(true);
+      expect(q(document.body, id).title).toBe(PETUNJUK_SATU_PT);
     }
-    expect(q(host, "cc-one-pt-hint").textContent).toBe("Pilih satu PT untuk mengubah saldo.");
+    expect(q(document.body, "cc-one-pt-hint").textContent).toBe("Pilih satu PT untuk mengubah saldo.");
   });
   test("saringan chip, kosong satu pesan, kolom tanpa izin tidak ditampilkan (bukan 0)", async () => {
     expect(gabungPelanggan(ADV.rows, SC)[0].jumlah).toBe(2800000);
     routeGet({ ...CC_ROUTES, "/ar/advance-report": { rows: [] }, "/store-credit": [] });
     const kosong = await mount(<CustomerCreditView currentUser={ADMIN} selectedEntity="ent_ksc" />);
-    expect(q(kosong, "cc-empty").textContent).toBe("Tidak ada titipan maupun saldo kredit.");
-    expect(kosong.querySelectorAll('[data-testid="cc-empty"]')).toHaveLength(1);
+    expect(q(kosong, "cc-table-empty").textContent).toContain("Tidak ada titipan maupun saldo kredit.");
+    expect(kosong.querySelectorAll('[data-testid="cc-table-empty"]')).toHaveLength(1);
     routeGet(CC_ROUTES);
     mockGet.mockClear();
     const sales = await mount(<CustomerCreditView currentUser={{ role: "sales", permissions: { ar_receipt: ["view"] } }}
@@ -253,8 +257,10 @@ describe("U14 — Beranda Keuangan › Perlu Tindakan", () => {
     routeGet({ "/finance/desk": DESK, "/home/finance": BOARDS });
     const host = await mount(<FinanceDesk currentUser={{ role: "finance", permissions: perms }} selectedEntity="ent_ksc" />);
     const judul = [...host.querySelectorAll('[data-testid^="fin-desk-queue-"]')].map((s) => s.getAttribute("data-testid"));
-    expect(judul).toContain("fin-desk-queue-uang_masuk");
-    expect(host.textContent).toContain("Uang masuk perlu dicatat");
+    // G7-L4 — tagihan yang belum dibayar tidak lagi di kartu "Uang masuk"; kartu itu hanya berisi yang sudah dibayar.
+    expect(judul).toContain("fin-desk-queue-belum_dibayar");
+    expect(judul).not.toContain("fin-desk-queue-uang_masuk");
+    expect(host.textContent).toContain("Menunggu pembayaran pelanggan");
     expect(host.textContent).not.toContain("Hutang jatuh tempo");
     expect(host.textContent).not.toContain("Kontrabon menunggu");
     expect(mockGet.mock.calls.some(([u]) => u.includes("/home/finance"))).toBe(false);

@@ -10,6 +10,11 @@ Rumus (Katalog cat-v1 §B):
 - discount    = gross_alloc − net_alloc   → gross − discount = net
 - ppn_alloc   = ppn_amount × line_total / Σ line_total
 - cost        = unit_cost × base_quantity  (HPP snapshot saat pesanan)
+
+G5-A — baris ini dasar angka "Pesanan" (`definisi_penjualan`). Tambahan isian: warna, saluran (golongan pelanggan), penanda
+pesanan pengganti retur, dan `skema`. Pesanan tanpa rincian barang tetap punya satu baris supaya nilainya tidak hilang.
+`cocokkan()` membandingkan tabel ini dengan pesanannya satu per satu dan memperbaiki yang berbeda (pesanan terhapus,
+penulis yang tidak menyetel `updated_at`, isian baru), jadi Σ baris selalu = Σ pesanan.
 """
 from __future__ import annotations
 
@@ -28,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 STATE_ID = "fact_sales_lines"
 BATCH = 500
+#: Versi bentuk baris. Naik bila isian baris bertambah: `cocokkan` menulis ulang baris berversi lama.
+SKEMA = 2
 _SO_FIELDS = {"_id": 0, "payments": 0, "status_history": 0, "allocations": 0, "refs": 0, "verification": 0}
 
 
@@ -96,12 +103,29 @@ def _alloc(total: float, weights: List[float]) -> List[float]:
     return [b / 100 for b in base]
 
 
+#: `customers.type` data lama → golongan pelanggan (isian `segment` yang dipakai sekarang).
+_SALURAN_LAMA = {"Retailer": "Retail", "Wholesaler": "Wholesale", "Boutique": "Retail"}
+
+
+def saluran(customer: Dict[str, Any]) -> str:
+    """Saluran penjualan = golongan pelanggan (Distributor, Wholesale, Retail, VIP, Umum); kosong bila belum diisi."""
+    c = customer or {}
+    return str(c.get("segment") or _SALURAN_LAMA.get(c.get("type") or "", "") or "")
+
+
+def kota_pesanan(so: Dict[str, Any], customer: Dict[str, Any]) -> str:
+    """Kota tujuan dengan nama yang seragam (`services/kota.py`): "Kota Bandung" dan "Bandung" satu baris di laporan."""
+    from services.kota import nama_kota
+    return nama_kota(so.get("shipping_city") or so.get("customer_city") or (customer or {}).get("city") or "")
+
+
 def build_rows(so: Dict[str, Any], customer: Dict[str, Any], products: Dict[str, Dict[str, Any]],
                users: Dict[str, Dict[str, Any]], mode: str = "team_split", gen: str = "",
                owner_at: Optional[str] = None) -> List[Dict[str, Any]]:
     items = [it for it in (so.get("items") or []) if isinstance(it, dict)]
-    if not items:
-        return []
+    kosong = not items
+    if kosong:
+        items = [{}]   # G5-A — pesanan tanpa rincian barang (data lama): satu baris bernilai penuh, bukan hilang
     grand = _f(so.get("grand_total") if so.get("grand_total") is not None else so.get("total_amount"))
     ppn = _f(so.get("ppn_amount"))
     net_order = grand - ppn
@@ -119,12 +143,14 @@ def build_rows(so: Dict[str, Any], customer: Dict[str, Any], products: Dict[str,
     base = {
         "entity_id": so.get("entity_id") or "", "so_id": so["id"], "so_number": so.get("number") or "",
         "order_type": so.get("order_type") or "regular", "is_sample": (so.get("order_type") == "sample"),
+        "is_replacement": bool(so.get("replacement_for_return")), "skema": SKEMA,
+        **({"tanpa_rincian": True} if kosong else {}),
         "status": status, "is_live": status not in DEAD_STATUSES,
         "date_wib": to_wib_date(so.get("created_at")) or "", "created_at_utc": so.get("created_at") or "",
         "customer_id": so.get("customer_id") or "",
         "customer_name": so.get("customer_name") or customer.get("name") or "",
-        "customer_city": so.get("shipping_city") or so.get("customer_city") or customer.get("city") or "",
-        "customer_segment": customer.get("segment") or "",
+        "customer_city": kota_pesanan(so, customer),
+        "customer_segment": customer.get("segment") or "", "channel": saluran(customer),
         "payment_status": so.get("payment_status") or "", "updated_at_src": so.get("updated_at") or "",
         "built_at": built,
     }
@@ -160,7 +186,7 @@ def build_rows(so: Dict[str, Any], customer: Dict[str, Any], products: Dict[str,
                 "product_name": it.get("product_name") or prod.get("name") or "",
                 "category": it.get("category") or prod.get("category") or "",
                 "line_code": (it.get("line_code") or prod.get("line_code") or "").lower(),
-                "fabric_type": prod.get("fabric_type") or "",
+                "fabric_type": prod.get("fabric_type") or "", "color": prod.get("color") or it.get("color") or "",
                 "base_unit": it.get("base_unit") or prod.get("base_unit") or it.get("unit") or "",
                 "qty_base": round(qty_base * split, 4),
                 "rolls": round(_f(it.get("qty_rolls")) * split, 4),
@@ -178,11 +204,11 @@ async def _maps(orders: List[Dict[str, Any]]):
     cids = list({o.get("customer_id") for o in orders if o.get("customer_id")})
     pids = list({it.get("product_id") for o in orders for it in (o.get("items") or []) if it.get("product_id")})
     customers = {c["id"]: c for c in await db.customers.find(
-        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "city": 1, "segment": 1,
+        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "city": 1, "segment": 1, "type": 1,
                                 "assigned_sales_id": 1}).to_list(None)}
     products = {p["id"]: p for p in await db.products.find(
         {"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1, "category": 1, "line_code": 1,
-                                "fabric_type": 1, "base_unit": 1}).to_list(None)}
+                                "fabric_type": 1, "base_unit": 1, "color": 1}).to_list(None)}
     users = {u["id"]: u for u in await db.users.find({}, {"_id": 0, "id": 1, "name": 1, "role": 1}).to_list(None)}
     return customers, products, users
 
@@ -248,7 +274,8 @@ async def rebuild_facts(date_from: Optional[str] = None) -> Dict[str, Any]:
     wm = max(st.get("watermark") or "", max_upd)
     await db.ai_fact_state.update_one({"id": STATE_ID}, {"$set": {
         "id": STATE_ID, "watermark": wm, "last_sync_at": now_iso(), "last_rebuild_at": now_iso(),
-        "last_rebuild_from": date_from or "", "last_error": ""}}, upsert=True)
+        "last_rebuild_from": date_from or "", "last_error": "",
+        **({} if date_from else {"skema": SKEMA})}}, upsert=True)
     return {"orders": n_so, "rows": n_rows, "from": date_from or "", "watermark": wm}
 
 
@@ -269,6 +296,50 @@ async def sync_facts() -> Dict[str, Any]:
     await db.ai_fact_state.update_one({"id": STATE_ID}, {"$set": {
         "watermark": max(wm, max_upd), "last_sync_at": now_iso()}})
     return {"orders": n_so, "rows": n_rows, "watermark": max(wm, max_upd)}
+
+
+# ── Pencocokan fakta ↔ pesanan (G5-A) ─────────────────────────────────────────────────────────────────────────────────
+_TANDA = {"_id": 0, "id": 1, "entity_id": 1, "status": 1, "order_type": 1, "replacement_for_return.return_id": 1,
+          "customer_id": 1, "created_at": 1, "updated_at": 1, "grand_total": 1, "total_amount": 1, "ppn_amount": 1}
+
+
+def _tanda_pesanan(so: Dict[str, Any]) -> Tuple[Any, ...]:
+    from services.definisi_penjualan import nilai_pesanan
+    return (SKEMA, so.get("entity_id") or "", so.get("status") or "", so.get("order_type") == "sample",
+            bool(so.get("replacement_for_return")), so.get("customer_id") or "", to_wib_date(so.get("created_at")) or "",
+            so.get("updated_at") or "", int(round(nilai_pesanan(so) * 100)))
+
+
+async def selisih_fakta(date_from: Optional[str] = None) -> Tuple[List[str], List[str]]:
+    """(pesanan yang barisnya tidak ada atau berbeda, pesanan yang sudah tidak ada tetapi barisnya masih tertinggal),
+    untuk pesanan bertanggal (WIB) ≥ `date_from`; kosong = semua. Hanya membaca."""
+    awal = {"created_at": {"$gte": wib_midnight_utc(datetime.fromisoformat(date_from).date())}} if date_from else {}
+    punya: Dict[str, Tuple[Any, ...]] = {}
+    async for r in db.fact_sales_lines.aggregate([
+            {"$match": {"date_wib": {"$gte": date_from}} if date_from else {}},
+            {"$group": {"_id": "$so_id", "k": {"$min": {"$ifNull": ["$skema", 0]}}, "e": {"$first": "$entity_id"},
+                        "s": {"$first": "$status"}, "sm": {"$first": "$is_sample"}, "rp": {"$first": "$is_replacement"},
+                        "c": {"$first": "$customer_id"}, "d": {"$first": "$date_wib"},
+                        "u": {"$first": "$updated_at_src"}, "v": {"$sum": "$net_alloc"}}}], allowDiskUse=True):
+        punya[r["_id"]] = (r["k"], r["e"], r["s"], bool(r.get("sm")), bool(r.get("rp")), r["c"], r["d"], r.get("u") or "",
+                           int(round(_f(r["v"]) * 100)))
+    beda: List[str] = []
+    async for so in db.sales_orders.find(awal, _TANDA):
+        if punya.pop(so["id"], None) != _tanda_pesanan(so):
+            beda.append(so["id"])
+    sisa = list(punya)   # pesanan terhapus, atau tanggalnya pindah ke luar rentang
+    ada = {o["id"] async for o in db.sales_orders.find({"id": {"$in": sisa}}, {"_id": 0, "id": 1})} if sisa else set()
+    return beda + sorted(ada), [i for i in sisa if i not in ada]
+
+
+async def cocokkan(date_from: Optional[str] = None) -> Dict[str, int]:
+    """Samakan tabel fakta dengan pesanannya: tulis ulang baris pesanan yang berbeda, buang baris pesanan yang terhapus."""
+    beda, yatim = await selisih_fakta(date_from)
+    for i in range(0, len(beda), BATCH):
+        await _process({"id": {"$in": beda[i:i + BATCH]}})
+    for i in range(0, len(yatim), BATCH):
+        await db.fact_sales_lines.delete_many({"so_id": {"$in": yatim[i:i + BATCH]}})
+    return {"diperbaiki": len(beda), "dibuang": len(yatim)}
 
 
 async def ensure_fresh(max_age_seconds: int = 60) -> Optional[str]:
@@ -302,12 +373,22 @@ async def ensure_fresh(max_age_seconds: int = 60) -> Optional[str]:
 
 async def job_fact_sync() -> Dict[str, Any]:
     res = await sync_facts()
+    st = await db.ai_fact_state.find_one({"id": STATE_ID}, {"_id": 0, "skema": 1}) or {}
+    # G5-A — baris berbentuk lama (isian baru sesudah pembaruan aplikasi) → semua dicocokkan sekali; selanjutnya 90 hari.
+    baru = st.get("skema") != SKEMA
+    cocok = await cocokkan(None if baru else (now_wib().date() - timedelta(days=90)).isoformat())
+    if baru:
+        await db.ai_fact_state.update_one({"id": STATE_ID}, {"$set": {"skema": SKEMA}})
     return {"scanned": res["orders"], "created": 0,
-            "detail": f"{res['orders']} pesanan → {res['rows']} baris fakta diperbarui"}
+            "detail": f"{res['orders']} pesanan → {res['rows']} baris fakta diperbarui"
+                      + (f"; pencocokan memperbaiki {cocok['diperbaiki']} pesanan dan membuang {cocok['dibuang']} pesanan "
+                         "yang sudah terhapus" if any(cocok.values()) else "")}
 
 
 async def job_fact_nightly() -> Dict[str, Any]:
     since = (now_wib().date() - timedelta(days=90)).isoformat()
     res = await rebuild_facts(since)
+    cocok = await cocokkan()   # G5-A — seluruh riwayat, bukan hanya 90 hari
     return {"scanned": res["orders"], "created": 0,
-            "detail": f"Bangun ulang 90 hari ({since}): {res['orders']} pesanan → {res['rows']} baris"}
+            "detail": f"Bangun ulang 90 hari ({since}): {res['orders']} pesanan → {res['rows']} baris; pencocokan seluruh "
+                      f"riwayat memperbaiki {cocok['diperbaiki']} pesanan, membuang {cocok['dibuang']}"}

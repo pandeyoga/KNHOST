@@ -11,11 +11,12 @@
  */
 import { useState } from "react";
 import { ChevronRight, FileStack, ShoppingBag, Tags, BadgeCheck, Boxes } from "lucide-react";
+import { can } from "../../../config/roles";
 import { susunTab } from "../../mobile/mobileTabs";
 import { useSubhalaman } from "./subpageBack";
 import MobileShell from "../../mobile/MobileShell";
 import MobileAccountMenu from "../../mobile/MobileAccountMenu";
-import { notifLink } from "../../mobile/notifText";
+import { notifLink, bukaDokumenNotif } from "../../mobile/notifText";
 import { MobileDesignRequests, MobileMdDesk, MobileMdProducts, MobilePoWatch, MobilePurchaseRequisitions, MobileRndSamples, mdRowTarget } from "./MobileMdViews";
 import { MobilePricelist } from "./MobileSalesNative";
 import { MobilePriceStatus } from "./MobileExtraViews";
@@ -91,14 +92,14 @@ export default function MobileMdApp(props) {
     if (!link) return false;
     if (link === "purchase-requisitions") go({ sub: "pr", id: n.action_id });
     else if (NOTIF_TAB[link]) go({ tab: NOTIF_TAB[link], id: n.action_id || null });
-    else onOpenFull?.(link, link);
+    else if (!bukaDokumenNotif(n, { role: user?.role, onOpenDocument: props.onOpenDocument })) onOpenFull?.(link, link);
     return true;
   };
   const tabs = susunTab(user, {
     desk: { render: () => <MobileMdDesk selectedEntity={selectedEntity} onOpenRow={(r, q) => go(mdRowTarget(r, q))} /> },
     sample: { render: () => <MobileRndSamples focusId={focus.sample} /> },
     design: { render: () => <MobileDesignRequests focusId={focus.design} /> },
-    products: { render: () => <MobileMdProducts canEdit={canEditProduct} /> },
+    products: { render: () => <MobileMdProducts canEdit={canEditProduct} bolehSorot={can(user?.permissions, "etalase", "update")} /> },
   });
   const moreTab = { render: () => (
     <MdMore user={user} selectedEntity={selectedEntity} sub={sub} setSub={(s) => { setSubParam(null); setSub(s); }}

@@ -51,14 +51,14 @@ async def run_job_now(job_id: str, request: Request,
     if job_id == "all":
         res = await sched.run_all(trigger="manual", actor=actor.get("name", ""))
         await audit(actor["name"], "scheduler_run_all", "scheduler", "all",
-                    {"created": res["created"], "failed": res["failed"]})
+                    {"created": res["created"], "failed": res["failed"], "partial": res["partial"]})
         return res
     try:
         run = await sched.run_job(job_id, trigger="manual", actor=actor.get("name", ""))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     await audit(actor["name"], "scheduler_run", "scheduler", job_id,
-                {"status": run["status"], "created": run["created"]})
+                {"status": run["status"], "created": run["created"], "gagal": run["gagal"]})
     return run
 
 

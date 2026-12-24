@@ -1,15 +1,13 @@
 import { Bookmark, ChevronRight, Trash2 } from "lucide-react";
+import FilterSelect from "../../components/FilterSelect";
 import { PERIOD_LABELS } from "./tanyaFormat";
 
+/** Rentang waktu laporan; mengganti nilainya menjalankan ulang laporan yang sedang dibuka. */
 export function TanyaPeriodChips({ presets, value, onChange }) {
   return (
-    <div className="tanya-periods" role="radiogroup" aria-label="Periode">
-      {presets.map((p) => (
-        <button key={p} type="button" role="radio" aria-checked={value === p}
-          className={`tanya-chip ${value === p ? "active" : ""}`} onClick={() => onChange(p)} data-testid={`tanya-period-${p}`}>
-          {PERIOD_LABELS[p] || p}
-        </button>
-      ))}
+    <div className="tanya-periods">
+      <FilterSelect testId="tanya-period" ariaLabel="Periode laporan" value={value} onChange={onChange} className="!w-full"
+        options={presets.map((p) => ({ key: p, label: PERIOD_LABELS[p] || p }))} />
     </div>
   );
 }

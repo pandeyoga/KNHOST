@@ -669,6 +669,17 @@ async def list_rules(request: Request, ctx: EntityContext = Depends(entity_ctx),
     return await svc.list_rules(_ids(ctx, entity_id), bank_account_id or "", status or "")
 
 
+@router.get("/bank-reconciliation/rules/{rule_id}/matches")
+async def rule_matches(rule_id: str, request: Request, ctx: EntityContext = Depends(entity_ctx),
+                       limit: int = Query(20, ge=1, le=100)) -> Dict[str, Any]:
+    """Mutasi yang akan kena aturan ini (dilihat sebelum disetujui); hanya membaca."""
+    await require_permission(request, "cash", "view")
+    try:
+        return await svc.rule_matches(rule_id, _ids(ctx), limit)
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+
+
 @router.post("/bank-reconciliation/rules/{rule_id}/decide")
 async def decide_rule(rule_id: str, payload: RuleDecisionInput, request: Request,
                       ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:

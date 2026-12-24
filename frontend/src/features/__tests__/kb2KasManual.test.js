@@ -271,7 +271,7 @@ describe("form Catat Transaksi — kas keluar di atas batas", () => {
     mockPost.mockImplementation(async () => { state.menunggu = [req]; return { status: 202, data: { request: req } }; });
     await submit(host, "submit-cash-button");
     expect(notifySuccess).toHaveBeenCalledTimes(1);
-    expect(txt(q(host, "cash-notice"))).toBe("Pengajuan KSC/PKK-00001 menunggu persetujuan orang kedua. "
+    expect(txt(q(host, "cash-notice")).trim()).toBe("Pengajuan KSC/PKK-00001 menunggu persetujuan orang kedua. "
       + "Peringatan anggaran: Beban Operasional Lainnya terpakai 92% dari pagu.");
     expect(q(host, "cash-out-row-pkk_1")).not.toBeNull();
   });
@@ -287,7 +287,7 @@ describe("Menunggu persetujuan", () => {
     expect(txt(q(host, "cash-out-date-pkk_1"))).toBe("27 Nov 2026");
     expect(txt(q(host, "cash-out-account-pkk_1"))).toBe("BCA Operasional");
     expect(txt(q(host, "cash-out-category-pkk_1"))).toBe("Operasional");
-    expect(txt(q(host, "cash-out-amount-pkk_1"))).toBe("−Rp 3.500.000");
+    expect(txt(q(host, "cash-out-amount-pkk_1"))).toBe("3.500.000");   // satuan & arah di kepala kolom "Keluar (Rp)"
     expect(txt(q(host, "cash-out-requester-pkk_1"))).toBe("Rina Pengaju");
     await click(q(host, "cash-out-open-pkk_1"));
     expect(mockPreview).toHaveBeenCalledWith({ docType: "cash_out_request", docId: "pkk_1", number: "KSC/PKK-00001",
@@ -435,7 +435,8 @@ describe("Menunggu persetujuan", () => {
     await click(q(host, "cash-request-cash_9"));
     expect(mockPreview).toHaveBeenCalledWith({ docType: "cash_out_request", docId: "pkk_1", number: "KSC/PKK-00001",
       entityId: "ent_ksc" });
-    expect(q(host, "void-cash-cash_9")).not.toBeNull();
+    await click(q(host, "cash-row-cash_9"));
+    expect(q(document.body, "void-cash-cash_9")).not.toBeNull();
   });
 
   test("fokus dokumen cash_out_request (notifikasi / Jejak) → pratinjau pengajuan", async () => {
@@ -518,7 +519,9 @@ describe("notifikasi & Pusat Persetujuan membuka pengajuan", () => {
     const onNavigate = jest.fn();
     const host = await mount(<ApprovalInbox currentUser={{ role: "manager", permissions: { approval: ["view"], cash: ["view"] } }}
       onNavigate={onNavigate} />);
+    // G7-L7: memilih jenis menampilkan isinya di tempat; layarnya dibuka lewat "Buka layarnya".
     await click(q(host, "approval-inbox-backlog-cash_out_request"));
+    await click(q(host, "approval-inbox-queue-open"));
     expect(onNavigate.mock.calls.at(-1)[1]).toBe("cash-management");
     expect(onNavigate.mock.calls.at(-1)[3]).toEqual({ preset: PRESET });
     await click(q(host, "approval-inbox-other-doc-pkk_1"));
@@ -557,8 +560,8 @@ describe("Transaksi Kas — kas kasir (Kas & Bank 3)", () => {
     });
   }
   const IZIN = { cash: ["view", "create", "delete"], budget: [] };
-  const saringan = (host) => [...host.querySelectorAll('[data-testid^="cash-filter-"]')].map((el) => el.getAttribute("data-testid"))
-    .filter((id) => !id.startsWith("cash-filter-count-"));
+  // G7-L4 — saringan jenis kas = satu dropdown (jumlah dari server di label pilihannya).
+  const saringan = (host) => [...q(host, "cash-filter").options].filter((o) => o.value).map((o) => [o.value, o.textContent]);
 
   test("PT berkasir: kartu Kas Kasir, saringan Kas Kasir → cash_type=kas_kasir; baris, CSV, anulir berlabel Kas Kasir", async () => {
     pasangKasir();
@@ -566,16 +569,17 @@ describe("Transaksi Kas — kas kasir (Kas & Bank 3)", () => {
     expect(txt(q(host, "cash-kasir-card"))).toContain("Kas Kasir");
     expect(txt(q(host, "cash-kasir-card"))).toContain("Rp 800.000");
     expect(txt(q(host, "cash-kecil-card"))).toContain("Rp 480.000");    // kas kecil tidak memuat uang kasir
-    expect(saringan(host)).toEqual(["cash-filter-all", "cash-filter-kas_kecil", "cash-filter-kas_kasir", "cash-filter-kas_besar"]);
-    expect(txt(q(host, "cash-filter-count-kas_kasir"))).toBe("1");
+    expect(saringan(host)).toEqual([["all", "Semua kas (2)"], ["kas_kecil", "Kas Kecil (1)"], ["kas_kasir", "Kas Kasir (1)"],
+      ["kas_besar", "Kas Besar (0)"]]);
     expect(txt(q(host, "cash-row-t_ks"))).toContain("Kas Kasir");
     expect(txt(q(host, "cash-row-t_kk"))).toContain("Kas Kecil");
-    await click(q(host, "cash-filter-kas_kasir"));
+    await choose(q(host, "cash-filter"), "kas_kasir");
     expect(gets("/cash-transactions").at(-1)[1].params).toMatchObject({ entity_id: "ent_ksc", cash_type: "kas_kasir" });
     expect(CASH_CSV_COLUMNS.find((c) => c.header === "Jenis kas").get({ cash_type: "kas_kasir" })).toBe("Kas Kasir");
     expect(CASH_CSV_COLUMNS.find((c) => c.header === "Jenis kas").get({ cash_type: "kas_kecil" })).toBe("Kas Kecil");
     mockAskReason.mockResolvedValue(null);
-    await click(q(host, "void-cash-t_ks"));
+    await click(q(host, "cash-row-t_ks"));            // Anulir ada di jendela rincian baris
+    await click(q(document.body, "void-cash-t_ks"));
     expect(mockAskReason.mock.calls[0][0].message).toContain("(Kas Kasir · Setoran laci)");
   });
 
@@ -605,7 +609,7 @@ describe("Transaksi Kas — kas kasir (Kas & Bank 3)", () => {
     expect(q(host, "cash-kasir-card")).toBeNull();
     expect(q(host, "cash-besar-card")).not.toBeNull();
     expect(q(host, "cash-kecil-card")).not.toBeNull();
-    expect(saringan(host)).toEqual(["cash-filter-all", "cash-filter-kas_kecil", "cash-filter-kas_besar"]);
+    expect(saringan(host).map(([k]) => k)).toEqual(["all", "kas_kecil", "kas_besar"]);
     await click(q(host, "create-cash-button"));
     const opsi = [...q(host, "cash-type-select").options].filter((o) => o.value).map((o) => o.value);
     expect(opsi).toEqual(["kas_kecil", "kas_besar"]);

@@ -8,16 +8,24 @@
  *
  * Fase 4 · R2 (L-03) — pop-up alokasi `.modal-card` buatan sendiri → `FormModal` baku (kaki menempel, layar penuh
  * di HP). "Batalkan titipan" (membatalkan kas & jurnal) kini dikonfirmasi dulu (`askConfirm`). Testid tetap.
+ *
+ * G7-L4 — daftar memakai tabel baku; klik baris = rincian titipan (Buka kasus, Batalkan titipan, Alokasikan).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PiggyBank, RefreshCw, AlertTriangle, Undo2, HandCoins, Briefcase } from "lucide-react";
+import { PiggyBank } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { KNSelect } from "../../../components/KNSelect";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import MoneyInput from "../../../components/MoneyInput";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { apiErrorText } from "../../../utils/apiError";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { Angka, useHalaman } from "../tabelUang";
 import FormModal from "../../../components/FormModal";
 import { askConfirm } from "../../../services/confirmService";
 import { openFinanceCase, caseNumberFromText } from "../cases/caseDeepLink";
@@ -29,6 +37,12 @@ const fmtDate = (s) => formatDate(s);
 // PK-42 — nominal alokasi (teks `MoneyInput`, koma desimal boleh) → angka; kosong/tak sah → 0.
 const amt = (v) => { const n = parseDecimal(v); return Number.isFinite(n) ? n : 0; };
 
+const CSV = [
+  { header: "Tanggal", type: "date", get: (x) => x.stmt_date }, { header: "Keterangan", get: (x) => x.description }, { header: "Pihak", get: (x) => x.counterparty },
+  { header: "Dana masuk", type: "num", get: (x) => x.amount }, { header: "Sudah dialokasikan", type: "num", get: (x) => x.allocated },
+  { header: "Sisa titipan", type: "num", get: (x) => x.remaining }, { header: "Umur (hari)", type: "num", get: (x) => x.age_days },
+];
+
 // Label alasan keputusan atas uang — wajib dipilih (tidak boleh alokasi tanpa alasan).
 const REASONS = [
   { value: "identified_customer", label: "Pengirim akhirnya teridentifikasi" },
@@ -39,6 +53,7 @@ const REASONS = [
 
 export default function ReconHoldingPanel({ holding, busy, onAction, onReload, onError,
   onNotify, canEdit = true }) {   // uji peran kustom 18 Nov (agen A): alokasi & batal titipan = `cash.create`
+  const [bukaId, setBukaId] = useState("");        // titipan yang rinciannya terbuka
   const [target, setTarget] = useState(null);      // baris titipan yang sedang dialokasikan
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState("");
@@ -155,112 +170,73 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
     } finally { setSaving(false); }
   }
 
-  return (
-    <div data-testid="recon-holding-panel">
-      <div className="mb-3 rounded-lg border border-[#CBDCF7] bg-[#F2F7FF] px-3 py-2 text-[12px] text-[#1C1C1E]">
-        Dana masuk yang belum diketahui pemiliknya ditampung di akun{" "}
-        <b>{holding?.account_code || "2-1950"} Titipan Dana Belum Teridentifikasi</b>. Saldo
-        titipan <b>{formatCurrency(holding?.balance || 0)}</b> dari {holding?.count || 0} baris.
-        Titipan yang menganggur lebih dari {holding?.max_age_days || 7} hari ditandai perlu
-        tindakan.
-      </div>
+  const alokasikan = (h) => { setBukaId(""); setMErr(""); setTarget(h); setAlloc({}); };
+  async function batalkan(h) {
+    if (!(await askConfirm({
+      title: "Batalkan titipan ini?",
+      message: `Dana ${formatCurrency(h.amount)} dikeluarkan dari titipan; transaksi kas & jurnal titipannya ikut dibatalkan.`,
+      confirmLabel: "Batalkan titipan",
+      danger: true,
+    }))) return;
+    onAction(h.id, "holding/cancel", {}, "Titipan dibatalkan (kas & jurnalnya dibatalkan).");
+  }
+  const h = useHalaman(items, { pageSize: 25 });
+  const buka = items.find((x) => x.id === bukaId) || null;
+  const jurnalGagal = (x) => (x.gl_failed || []).length > 0 && (
+    <span title={x.gl_failed.map((g) => `${g.order_number}: ${g.gl_error}`).join(" · ")} data-testid={`recon-holding-gl-failed-${x.id}`}>
+      <StatusBadge status="gagal" tone="danger" icon="alert" label="Jurnal belum terbit" /></span>);
 
-      <div className="rounded-lg border border-[#E5E5EA] overflow-x-auto" data-testid="recon-holding-table">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-              <th className="px-3 py-2">Tanggal</th>
-              <th className="px-3 py-2">Keterangan</th>
-              <th className="px-3 py-2 text-right">Dana masuk</th>
-              <th className="px-3 py-2 text-right">Sudah dialokasikan</th>
-              <th className="px-3 py-2 text-right">Sisa titipan</th>
-              <th className="px-3 py-2">Umur</th>
-              <th className="px-3 py-2 text-right">Tindakan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-[#8E8E93]">
-                  Tidak ada dana titipan. Bila ada transfer masuk tanpa identitas, tekan
-                  “Titipkan” pada baris mutasinya.
-                </td>
-              </tr>
-            ) : items.map((h) => (
-              <tr key={h.id} data-testid={`recon-holding-row-${h.id}`}
-                className="border-b border-[#F5F5F7] last:border-0">
-                <td className="px-3 py-2 whitespace-nowrap">{fmtDate(h.stmt_date)}</td>
-                <td className="px-3 py-2 max-w-[280px]">
-                  <p className="truncate" title={h.description}>{h.description || "—"}</p>
-                  {h.counterparty && (
-                    <p className="text-[10px] text-[#8E8E93]">Pihak: {h.counterparty}</p>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(h.amount)}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-[#1B7F4B]">
-                  {formatCurrency(h.allocated)}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold text-[#0058CC]">
-                  {formatCurrency(h.remaining)}
-                  {(h.gl_failed || []).length > 0 && (
-                    <span data-testid={`recon-holding-gl-failed-${h.id}`}
-                      title={h.gl_failed.map((g) => `${g.order_number}: ${g.gl_error}`).join(" · ")}
-                      className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-[#FDEDE7] px-1.5 py-0.5 text-[10px] font-semibold text-[#C0392B]">
-                      <AlertTriangle size={10} /> Jurnal belum terbit
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  <span className={h.needs_action ? "text-[#C0392B] font-semibold" : ""}>
-                    {h.age_days} hari
-                  </span>
-                  {h.needs_action && (
-                    <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] text-[#C0392B]">
-                      <AlertTriangle size={10} /> perlu tindakan
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right whitespace-nowrap">
-                  <div className="flex justify-end gap-2 flex-wrap">
-                    {canEdit && <button data-testid={`recon-allocate-${h.id}`} className="link-button"
-                      disabled={Number(h.remaining) <= 0}
-                      onClick={() => { setMErr(""); setTarget(h); setAlloc({}); }}>
-                      <HandCoins size={12} /> Alokasikan
-                    </button>}
-                    {/* FASE G-9 — titipan yang belum ketemu pemiliknya diserahkan ke Pusat
-                        Kasus Keuangan supaya punya penanggung jawab & batas waktu, bukan
-                        menganggur di layar ini. Kasusnya terisi otomatis dari mutasi bank
-                        ini (sumber, nominal, dugaan pelanggan) — tanpa mengetik ulang. */}
-                    {Number(h.remaining) > 0 && (
-                      <button data-testid={`recon-open-case-${h.id}`} className="link-button"
-                        disabled={opening === h.id}
-                        onClick={() => openCase(h)}>
-                        <Briefcase size={12} /> {opening === h.id ? "Membuka…" : "Buka kasus"}
-                      </button>
-                    )}
-                    {canEdit && Number(h.allocated) <= 0 && (
-                      <button data-testid={`recon-holding-cancel-${h.id}`} className="link-button"
-                        style={{ color: "#B4231F" }} disabled={busy === h.id + "holding/cancel"}
-                        onClick={async () => {
-                          if (!(await askConfirm({
-                            title: "Batalkan titipan ini?",
-                            message: `Dana ${formatCurrency(h.amount)} dikeluarkan dari titipan; transaksi kas & jurnal `
-                              + "titipannya ikut dibatalkan.",
-                            confirmLabel: "Batalkan titipan",
-                            danger: true,
-                          }))) return;
-                          onAction(h.id, "holding/cancel", {}, "Titipan dibatalkan (kas & jurnalnya dibatalkan).");
-                        }}>
-                        <Undo2 size={12} /> Batalkan titipan
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+  return (
+    <div data-testid="recon-holding-panel" className="grid gap-2">
+      <p className="text-fs-13 text-kn-text-2">
+        Dana masuk yang belum diketahui pemiliknya ditampung di akun{" "}
+        <b>{holding?.account_code || "2-1950"} Titipan Dana Belum Teridentifikasi</b>. Yang menganggur lebih dari{" "}
+        {holding?.max_age_days || 7} hari ditandai.
+      </p>
+
+      <ResponsiveTable testId="recon-holding-table" rows={h.pageRows} rowTestId={(x) => `recon-holding-row-${x.id}`} what="titipan"
+        onRowClick={(x) => setBukaId(x.id)} activeKey={bukaId || undefined}
+        empty="Tidak ada dana titipan. Transfer masuk tanpa identitas dititipkan lewat Mutasi & Pencocokan: buka mutasinya, lalu Titipkan."
+        columns={[
+          { key: "stmt_date", header: "Tanggal", mobile: "subtitle", render: (x) => fmtDate(x.stmt_date) },
+          { key: "description", header: "Keterangan", mobile: "title", lebar: 300 },
+          { key: "amount", header: "Dana masuk (Rp)", align: "right", render: (x) => <Angka v={x.amount} /> },
+          { key: "allocated", header: "Sudah dialokasikan (Rp)", align: "right", render: (x) => <Angka v={x.allocated} /> },
+          { key: "remaining", header: "Sisa titipan (Rp)", align: "right", mobile: "amount", render: (x) => <Angka v={x.remaining} tebal /> },
+          { key: "age_days", header: "Umur (hari)", align: "right", render: (x) => (
+            <span className={x.needs_action ? "font-semibold text-kn-danger-text" : ""} title={x.needs_action ? "Perlu tindakan" : undefined}>{x.age_days}</span>) },
+          { key: "status", header: "Status", mobile: "badge", render: (x) => jurnalGagal(x)
+            || (x.needs_action ? <StatusBadge status="telat" tone="danger" icon="alert" label="Perlu tindakan" />
+              : <StatusBadge status="titip" tone="info" icon="clock" label="Dititipkan" />) },
+        ]}
+        actions={canEdit ? (x) => (Number(x.remaining) > 0
+          ? <Button kecil testId={`recon-allocate-${x.id}`} onClick={() => alokasikan(x)}>Alokasikan</Button> : null) : undefined}
+        footer={items.length > 0 ? <PaginationBar {...h.bar} testId="recon-holding-pager" label="titipan" exportConfig={{ columns: CSV, ...h.unduh, filename: "dana-titipan" }} /> : null} />
+
+      {buka && (
+        <DetailPopup open onClose={() => setBukaId("")} testId="recon-holding-detail" title={buka.description || "Dana titipan"}
+          subtitle={`${fmtDate(buka.stmt_date)}${buka.counterparty ? ` · pihak: ${buka.counterparty}` : ""}`} badges={jurnalGagal(buka)}
+          footer={(
+            <>
+              {canEdit && Number(buka.allocated) <= 0 && (
+                <Button jenis="bahaya" testId={`recon-holding-cancel-${buka.id}`} disabled={busy === buka.id + "holding/cancel"}
+                  onClick={() => batalkan(buka)}>Batalkan titipan</Button>)}
+              {/* FASE G-9 — titipan yang belum ketemu pemiliknya diserahkan ke Pusat Kasus Keuangan supaya punya penanggung
+                  jawab & batas waktu. Kasusnya terisi otomatis dari mutasi bank ini (sumber, nominal, dugaan pelanggan). */}
+              {Number(buka.remaining) > 0 && (
+                <Button testId={`recon-open-case-${buka.id}`} sibuk={opening === buka.id} disabled={opening === buka.id} onClick={() => openCase(buka)}>
+                  {opening === buka.id ? "Membuka…" : "Buka kasus"}</Button>)}
+              {canEdit && Number(buka.remaining) > 0 && <Button jenis="utama" onClick={() => alokasikan(buka)}>Alokasikan</Button>}
+            </>)}>
+          <dl className="grid gap-3 text-fs-14 sm:grid-cols-3">
+            {[["Dana masuk", buka.amount], ["Sudah dialokasikan", buka.allocated], ["Sisa titipan", buka.remaining]].map(([l, v]) => (
+              <div key={l}><dt className="text-fs-13 text-kn-text-2">{l}</dt><dd className="font-semibold tabular-nums">{formatCurrency(v)}</dd></div>))}
+            <div><dt className="text-fs-13 text-kn-text-2">Umur</dt><dd>{buka.age_days} hari{buka.needs_action ? ", perlu tindakan" : ""}</dd></div>
+          </dl>
+          {(buka.gl_failed || []).map((g, i) => (
+            <p key={i} className="mt-3 text-fs-13 text-kn-danger-text">{g.order_number}: jurnal belum terbit. {g.gl_error}</p>))}
+        </DetailPopup>
+      )}
 
       {target && (
         <FormModal open onClose={close} icon={PiggyBank} title="Alokasikan dana titipan"
@@ -273,12 +249,9 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
           testId="recon-allocate-modal" busy={saving}
           footer={(
             <div className="flex justify-end gap-2">
-              <button type="button" className="secondary-button" onClick={close} disabled={saving}>Batal</button>
-              <button type="button" data-testid="recon-allocate-submit" className="primary-button"
-                disabled={allocTotal <= 0 || remaining < -0.01 || saving} onClick={submit}>
-                {saving ? <RefreshCw size={14} className="spin" /> : <HandCoins size={14} />}
-                Alokasikan
-              </button>
+              <Button onClick={close} disabled={saving}>Batal</Button>
+              <Button jenis="utama" testId="recon-allocate-submit" sibuk={saving}
+                disabled={allocTotal <= 0 || remaining < -0.01 || saving} onClick={submit}>Alokasikan</Button>
             </div>
           )}>
           {mErr && (
@@ -287,8 +260,8 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-[#6B6B73] mb-1">
-                Pelanggan <span className="font-normal text-[#8E8E93]">
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
+                Pelanggan <span className="font-normal text-kn-text-2">
                   (hanya pelanggan pada entitas rekening ini)</span>
               </label>
               <KNSelect data-testid="recon-allocate-customer" value={customerId}
@@ -296,7 +269,7 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
                 options={customerOptions} />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-[#6B6B73] mb-1">
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
                 Alasan keputusan (wajib)
               </label>
               <KNSelect data-testid="recon-allocate-reason" value={reason}
@@ -305,10 +278,10 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
           </div>
 
           <div className="mt-3">
-            <label className="block text-[11px] font-semibold text-[#6B6B73] mb-1">
+            <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
               Pesanan yang dilunasi
             </label>
-            <div className="rounded border border-[#EFF0F2] sm:max-h-[240px] sm:overflow-auto">
+            <div className="rounded border border-kn-divider sm:max-h-[240px] sm:overflow-auto">
               {!customerId ? (
                 <div className="p-4 text-center text-fs-12 text-kn-text-2">
                   Pilih pelanggan dulu untuk melihat pesanan yang masih punya sisa tagihan.
@@ -320,9 +293,9 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
               ) : orders.map((o) => (
                 <div key={o.id || o.order_id}
                   data-testid={`recon-allocate-order-${o.id || o.order_id}`}
-                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 border-b border-[#F5F5F7] last:border-0">
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 border-b border-kn-divider last:border-0">
                   <div className="min-w-0">
-                    <p className="text-[12px]">
+                    <p className="text-fs-12">
                       <b>{o.number}</b> ·{" "}
                       {fmtDate(o.date || o.order_date || o.created_at)}
                     </p>
@@ -342,7 +315,7 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
           </div>
 
           <div className="mt-3">
-            <label className="block text-[11px] font-semibold text-[#6B6B73] mb-1">
+            <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
               Catatan (opsional)
             </label>
             <input data-testid="recon-allocate-note" className="input-field w-full" value={note}
@@ -350,7 +323,7 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
               placeholder="Contoh: bukti transfer dikirim via WhatsApp oleh pelanggan" />
           </div>
 
-          <p className={`mt-2 text-[12px] ${remaining < -0.01 ? "text-[#C0392B]" : "text-[#6B6B73]"}`}>
+          <p className={`mt-2 text-fs-12 ${remaining < -0.01 ? "text-kn-danger-text" : "text-kn-text-2"}`}>
             Total alokasi <b>{formatCurrency(allocTotal)}</b> · sisa titipan setelah ini{" "}
             <b>{formatCurrency(remaining)}</b>
           </p>

@@ -1,300 +1,191 @@
-// DocumentCenter (Pusat Dokumen) — daftar semua dokumen per jenis + aksi:
-// Pratinjau, Unduh PDF, dan E-Sign (untuk dokumen yang esignable).
+/**
+ * DocumentCenter — Pusat Dokumen: semua dokumen per jenis, satu baris per dokumen. Klik baris = rincian (nilai termasuk rincian
+ * pajaknya, tanda tangan, kiriman terakhir, dan isi cetaknya); semua aksi ada di satu menu bernama di ujung baris.
+ *  - PR-T7 (#7): tanda tangan = `esign.sign`; Pengaturan WhatsApp = `document_delivery.manage`; kirim = `document_delivery.send`.
+ *  - G1-fix (Z-I1/Z-I2): `/pdf/doc-types` = jenis yang modulnya boleh dilihat + `can_print` (predikat cetak server).
+ *  - G5-50: dokumen batal/ditolak tidak ditawari Tanda Tangan Elektronik dan Kirim WhatsApp.
+ *  - K-03 (26 Okt): kolom nilai = TOTAL termasuk PPN; DPP dan DPP nilai lain (11/12) ada di rincian.
+ *  - Buat label produk (dulu tab "Cetak PDF & Label", alamat `documents`) dibuka dari menu Lainnya; alamat lama langsung
+ *    membukanya, dan peran yang tab lamanya disembunyikan tidak melihat butirnya (`canOpen("documents")`).
+ */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Barcode, Download, Eye, FileText, MessageCircle, PenLine, Route, Settings } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { can } from "../../config/roles";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
 import KNSelect from "../../components/KNSelect";
+import { AngkaPendukung } from "../../components/Kotak";
+import ListToolbar from "../../components/ListToolbar";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import { can } from "../../config/roles";
+import { useAppNav } from "../../context/AppNavContext";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
+import useViewPreset from "../../hooks/useViewPreset";
+import { apiErrorText } from "../../utils/apiError";
+import { docStatusLabel } from "../../utils/docStatus";
+import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
 import ESignModal from "./ESignModal";
+import LabelProduk from "./LabelProduk";
+import { BingkaiCetak } from "./PratinjauDokumen";
 import WhatsAppModal from "./WhatsAppModal";
 import WhatsAppSettings from "./WhatsAppSettings";
-import DetailModal from "../../components/DetailModal";
-import {
-  FileText, Eye, Download, PenLine, Search, Loader2, X, ShieldCheck, RefreshCw, FileWarning,
-  MessageCircle, Settings, Route,
-} from "lucide-react";
-import { openTrace } from "./trace/traceDeepLink";
-import PagedRows from "@/components/PagedRows";
-import { formatCurrency, formatDate } from "../../utils/formatters";
-import { docStatusLabel } from "../../utils/docStatus";
+import { unduhPdf } from "./cetakDokumen";
 import { renderErrorText } from "./docTypesAccess";
+import { openTrace } from "./trace/traceDeepLink";
 
-// 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
-const rp = (v) => formatCurrency(v);
-// Audit UI 24 Okt (089): status dulu tampil mentah ("Waiting_stock", "Reserved", "Done").
 const DC_STATUS_LABEL = {
   waiting_stock: "Menunggu stok", partially_shipped: "Sebagian dikirim", partially_picked: "Sebagian diambil",
   picked: "Sudah diambil", confirmed: "Dikonfirmasi", paid: "Lunas", unpaid: "Belum lunas",
   partial: "Sebagian dibayar", partially_paid: "Sebagian dibayar", posted: "Terposting", issued: "Terbit",
   normal: "Normal", pengganti: "Pengganti", batal: "Batal", void: "Dianulir", expired: "Kedaluwarsa",
 };
-const dcStatus = (s) => (s ? DC_STATUS_LABEL[s] || docStatusLabel(s) : "-");
-// UAT 24 Okt (audit UI tahap 2, G5-50) — dokumen batal/ditolak tidak ditawari Tanda Tangan Elektronik & Kirim WA.
+const dcStatus = (s) => DC_STATUS_LABEL[s] || docStatusLabel(s);
 const DEAD_STATUS = ["cancelled", "canceled", "void", "voided", "rejected", "expired"];
+const TERBARU = 150;   // tanpa kata cari: dokumen terbaru saja
+const CARI = 1000;     // dengan kata cari: menelusuri lebih jauh ke belakang
 
-export default function DocumentCenter({ currentUser, selectedEntity, entities = [] }) {
+export default function DocumentCenter({ currentUser, selectedEntity, entities = [], products = [], bukaLabel = false }) {
+  const nav = useAppNav();
+  const perms = currentUser?.permissions;
+  const canSign = can(perms, "esign", "sign");
+  const canManageWa = can(perms, "document_delivery", "manage");
+  const canSend = can(perms, "document_delivery", "send");
+  const bolehLabel = can(perms, "document", "create") && nav.canOpen("documents");
   const [docTypes, setDocTypes] = useState([]);
   const [docType, setDocType] = useState("");
   const [entityId, setEntityId] = useState(selectedEntity || "all");
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState("");
-  const [preview, setPreview] = useState(null);     // {html, doc, loading}
+  const [loading, setLoading] = useState(true);
+  const [galat, setGalat] = useState("");       // daftar gagal dimuat
+  const [err, setErr] = useState("");           // aksi gagal
+  const [buka, setBuka] = useState(null);
   const [esignDoc, setEsignDoc] = useState(null);
   const [waDoc, setWaDoc] = useState(null);
   const [showWaSettings, setShowWaSettings] = useState(false);
-  const [downloading, setDownloading] = useState("");
+  const [label, setLabel] = useState(bukaLabel);
+  const [mengunduh, setMengunduh] = useState("");
+  useViewPreset("document-center", (p) => { if (p?.section === "label") setLabel(true); });
 
-  // PR-T7 (#7) — tanda tangan = `esign.sign` (POST /esign/request); Pengaturan WA = `document_delivery.manage`
-  // (/deliveries/*). Dulu daftar nama peran: tombol tanda tangan hilang untuk semua peran kustom, juga Admin Sales/Finance.
-  const canSign = can(currentUser?.permissions, "esign", "sign");
-  const canManageWa = can(currentUser?.permissions, "document_delivery", "manage");
-  // G1-fix (Z-I1/Z-I2) — `/pdf/doc-types` kini hanya jenis yang modulnya boleh dilihat + `can_print` (predikat cetak
-  // server); Kirim WA = `document_delivery.send` (POST /deliveries/whatsapp/send). Dulu tombolnya tampil lalu 403.
-  const canSend = can(currentUser?.permissions, "document_delivery", "send");
-
-  const docTypeOptions = useMemo(() => docTypes.map((d) => ({ value: d.doc_type, label: d.label })), [docTypes]);
-  const entityOptions = useMemo(
-    () => [{ value: "all", label: "Semua Entitas" }, ...entities.map((e) => ({ value: e.id, label: e.legal_name || e.short_name || e.id }))],
-    [entities]);
-  const currentLabel = useMemo(() => docTypes.find((d) => d.doc_type === docType)?.label || "", [docTypes, docType]);
-  const isEsignable = useMemo(() => docTypes.find((d) => d.doc_type === docType)?.esignable, [docTypes, docType]);
-  const canPrintType = useMemo(() => docTypes.find((d) => d.doc_type === docType)?.can_print !== false, [docTypes, docType]);
+  const jenis = useMemo(() => docTypes.find((d) => d.doc_type === docType) || {}, [docTypes, docType]);
+  const bolehCetak = jenis.can_print !== false;
 
   useEffect(() => {
-    (async () => {
-      try {
-        const r = await axios.get(`${API}/pdf/doc-types`);
-        setDocTypes(r.data || []);
-        if (r.data?.length) setDocType((p) => p || r.data[0].doc_type);
-      } catch (e) { setErr("Gagal memuat jenis dokumen."); }
-    })();
+    axios.get(`${API}/pdf/doc-types`).then((r) => {
+      setDocTypes(r.data || []);
+      if (r.data?.length) setDocType((p) => p || r.data[0].doc_type); else setLoading(false);
+    }).catch((e) => { setGalat(apiErrorText(e, "Gagal memuat jenis dokumen.")); setLoading(false); });
   }, []);
 
   const load = useCallback(async () => {
     if (!docType) return;
-    setLoading(true); setErr("");
+    setLoading(true); setGalat("");
     try {
       const r = await axios.get(`${API}/pdf/documents/${docType}`, {
-        params: { entity_id: entityId, q: search || undefined, limit: 150 },
+        params: { entity_id: entityId, q: search || undefined, limit: search ? CARI : TERBARU },
       });
       setRows(r.data.documents || []);
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal memuat dokumen."); setRows([]); }
+    } catch (e) { setGalat(apiErrorText(e, "Gagal memuat dokumen.")); setRows([]); }
     finally { setLoading(false); }
   }, [docType, entityId, search]);
-
-  // debounce load on filters/search
   useEffect(() => {
     const t = setTimeout(load, 350);
     return () => clearTimeout(t);
   }, [load]);
 
-  const openPreview = async (d) => {
-    const docMeta = { doc_type: docType, source_id: d.source_id, entity_id: d.entity_id, number: d.number, label: currentLabel };
-    setPreview({ html: "", doc: docMeta, loading: true });
-    try {
-      const r = await axios.get(`${API}/pdf/render/${docType}/${d.source_id}`, {
-        params: { format: "html", entity_id: d.entity_id || undefined },
-        headers: { Accept: "text/html" },
-      });
-      setPreview({ html: typeof r.data === "string" ? r.data : "", doc: docMeta, loading: false });
-    } catch (e) {
-      // G1-fix (Z-I2) — kalimat server (403 Z6), bukan teks generik.
-      setPreview({ html: "", doc: docMeta, loading: false, error: await renderErrorText(e, "Gagal memuat pratinjau.") });
-    }
+  const d = useDaftarLokal(rows, null, { reset: `${docType}|${entityId}|${search}` });
+  const meta = (x) => ({ doc_type: docType, source_id: x.source_id, entity_id: x.entity_id, number: x.number, label: jenis.label || "" });
+  const hidup = (x) => !DEAD_STATUS.includes(String(x.status || "").toLowerCase());
+  const unduh = async (x) => {
+    setMengunduh(x.source_id); setErr("");
+    try { await unduhPdf(meta(x)); } catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); } finally { setMengunduh(""); }
   };
+  const lacak = (x) => openTrace({ docType: x.trace_type, docId: x.source_id, number: x.number });
+  const bisa = { ttd: (x) => x.esignable && canSign && hidup(x), wa: (x) => canSend && hidup(x) };
+  const kiriman = (x) => (x.last_delivery ? `${formatDateTime(x.last_delivery.sent_at)}${x.last_delivery.to ? ` ke ${x.last_delivery.to}` : ""}` : "Belum pernah");
 
-  const downloadPdf = async (d) => {
-    setDownloading(d.source_id);
-    try {
-      const r = await axios.get(`${API}/pdf/render/${docType}/${d.source_id}`, {
-        params: { format: "pdf", entity_id: d.entity_id || undefined, download: true },
-        responseType: "blob",
-      });
-      const url = URL.createObjectURL(r.data);
-      const a = document.createElement("a");
-      a.href = url; a.download = `${docType}-${d.number || d.source_id}.pdf`;
-      document.body.appendChild(a); a.click(); a.remove();
-      URL.revokeObjectURL(url);
-    } catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); }
-    finally { setDownloading(""); }
-  };
+  const kolom = [
+    { key: "number", header: "Nomor", mobile: "subtitle", render: (x) => <span className="font-semibold">{x.number}</span> },
+    { key: "date", header: "Tanggal", render: (x) => (x.date ? formatDate(x.date) : null) },
+    { key: "party", header: "Pihak", mobile: "title", lebar: 260 },
+    { key: "amount", header: <span data-testid="dc-col-total">Total + PPN</span>, mobileLabel: "Total + PPN", align: "right", mobile: "amount",
+      render: (x) => <span className="font-semibold" data-testid={`dc-amount-${x.source_id}`}>{formatCurrency(x.amount)}</span> },
+    { key: "status", header: "Status", mobile: "badge", render: (x) => (x.status ? <StatusBadge status={x.status} label={dcStatus(x.status)} /> : null) },
+    { key: "signed", header: "Tanda tangan", render: (x) => (x.signed
+      ? <StatusBadge tone="success" icon="shield" label="Sudah" title={`Kode verifikasi: ${x.verification_code}`} testId={`dc-signed-${x.source_id}`} />
+      : <span className="text-kn-text-2">Belum</span>) },
+    { key: "ref_count", header: "Surat terkait", align: "right", render: (x) => (x.trace_type ? x.ref_count || 0 : null) },
+  ];
+  const aksi = (x) => (
+    <RowMenu label={`Aksi ${x.number}`} testId={`dc-menu-${x.source_id}`} items={[
+      bolehCetak && { key: "lihat", label: "Pratinjau", icon: Eye, testId: `dc-preview-${x.source_id}`, onClick: () => setBuka(x) },
+      bolehCetak && { key: "pdf", label: "Unduh PDF", icon: Download, testId: `dc-download-${x.source_id}`, disabled: !!mengunduh, onClick: () => unduh(x) },
+      bisa.ttd(x) && { key: "ttd", label: "Tanda tangan elektronik", icon: PenLine, testId: `dc-esign-${x.source_id}`, onClick: () => setEsignDoc(meta(x)) },
+      bisa.wa(x) && { key: "wa", label: x.last_delivery ? "Kirim WhatsApp lagi" : "Kirim WhatsApp", icon: MessageCircle, testId: `dc-wa-${x.source_id}`, onClick: () => setWaDoc(meta(x)) },
+      x.trace_type && { key: "jejak", label: "Lihat jejak dokumen", icon: Route, testId: `dc-trace-${x.source_id}`, onClick: () => lacak(x) },
+    ]} />
+  );
 
   return (
-    <div className="grid gap-4" data-testid="document-center">
-      {/* Toolbar */}
-      <section className="section-card">
-        <div className="section-body flex flex-wrap items-end gap-3">
-          <div className="grid gap-1">
-            <label className="kicker flex items-center gap-1"><FileText size={12} /> Jenis Dokumen</label>
-            <KNSelect value={docType} onValueChange={setDocType} options={docTypeOptions}
-              className="field !w-[240px]" searchable placeholder="Pilih dokumen…" data-testid="dc-doctype-select" />
-          </div>
-          <div className="grid gap-1">
-            <label className="kicker">Entitas</label>
-            <KNSelect value={entityId} onValueChange={setEntityId} options={entityOptions}
-              className="field !w-[210px]" data-testid="dc-entity-select" />
-          </div>
-          <div className="grid gap-1 flex-1 min-w-[200px]">
-            <label className="kicker">Cari</label>
-            <div className="relative">
-              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input className="form-input !pl-8" placeholder="Nomor / pihak / status…" value={search}
-                onChange={(e) => setSearch(e.target.value)} data-testid="dc-search" />
-            </div>
-          </div>
-          <button className="btn-secondary flex items-center gap-1.5" onClick={load} data-testid="dc-refresh">
-            <RefreshCw size={14} /> Segarkan
-          </button>
-          {canManageWa && (
-            <button className="btn-secondary flex items-center gap-1.5" onClick={() => setShowWaSettings(true)} data-testid="dc-wa-settings">
-              <Settings size={14} /> Pengaturan WA
-            </button>
-          )}
-        </div>
-        {err && <div className="px-4 pb-3"><div className="notice-bar danger !py-1.5"><span className="text-[11.5px]">{err}</span></div></div>}
-      </section>
+    <div className="view-container" data-testid="document-center">
+      <ListToolbar testId="dc-toolbar" count={loading ? null : `${rows.length}${rows.length === TERBARU && !search ? " terbaru" : ""} dokumen`}
+        actions={<RowMenu teks="Lainnya" label="Alat dokumen lain" testId="dc-lainnya" items={[
+          bolehLabel && { key: "label", label: "Buat label produk", icon: Barcode, testId: "dc-label", onClick: () => setLabel(true) },
+          nav.canOpen("pdf-templates") && { key: "templat", label: "Atur template dokumen", icon: FileText, testId: "documents-templates-link",
+            onClick: () => nav.go("pdf-templates", { preset: { tab: "dasar" } }) },
+          canManageWa && { key: "wa", label: "Pengaturan WhatsApp", icon: Settings, testId: "dc-wa-settings", onClick: () => setShowWaSettings(true) },
+        ]} />}>
+        <KNSelect value={docType} onValueChange={setDocType} options={docTypes.map((x) => ({ value: x.doc_type, label: x.label }))}
+          className="field !w-[230px]" searchable placeholder="Jenis dokumen" aria-label="Jenis dokumen" data-testid="dc-doctype-select" />
+        <SearchInput value={search} onChange={setSearch} placeholder="Cari nomor, pihak, atau status" testId="dc-search" />
+        {entities.length > 1 && (
+          <FilterSelect testId="dc-entity-select" ariaLabel="Badan usaha" value={entityId} onChange={(v) => setEntityId(v || "all")}
+            options={[{ key: "all", label: "Semua PT" }, ...entities.map((e) => ({ key: e.id, label: e.short_name || e.legal_name || e.id }))]} />
+        )}
+      </ListToolbar>
+      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="dc-error" />
 
-      {/* Table */}
-      <section className="section-card">
-        <div className="section-head flex items-center justify-between">
-          <h2 className="text-[13px] font-bold">{currentLabel || "Dokumen"} <span className="text-[#9A9BA3] font-normal">({rows.length})</span></h2>
-          {loading && <Loader2 size={14} className="animate-spin text-[#0058CC]" />}
-        </div>
-        <div className="section-body overflow-x-auto">
-          {rows.length === 0 && !loading ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-14 text-center">
-              <FileWarning size={26} className="text-[#C4C5CC]" />
-              <p className="text-[12.5px] font-semibold text-[#6B6B73]">Tidak ada dokumen</p>
-              <p className="text-[11.5px] text-[#9A9BA3]">Coba ubah jenis dokumen, entitas, atau kata kunci.</p>
-            </div>
-          ) : (
-            <table className="w-full min-w-[900px] text-[12.5px]" data-testid="dc-table">
-              <thead>
-                <tr className="whitespace-nowrap border-b border-[#EDEEF1] text-left text-[11px] uppercase tracking-wide text-[#9A9BA3]">
-                  <th className="px-2 py-2">Nomor</th>
-                  <th className="px-2 py-2">Tanggal</th>
-                  <th className="px-2 py-2">Pihak</th>
-                  {/* Keputusan pemilik K-03 (26 Okt) — kolom = TOTAL termasuk PPN (sama dengan PDF/CRM); DPP (harga sebelum
-                      PPN) & DPP nilai lain (11/12) jadi rincian di baris kedua. Dulu (G5-50) "Nilai sebelum PPN". */}
-                  <th className="px-2 py-2 text-right" data-testid="dc-col-total" title="Total dokumen termasuk PPN. Baris kecil = DPP (harga sebelum PPN).">Total (termasuk PPN)</th>
-                  <th className="px-2 py-2">Status</th>
-                  <th className="px-2 py-2">Tanda Tangan</th>
-                  <th className="px-2 py-2">Referensi</th>
-                  <th className="px-2 py-2 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                <PagedRows rows={rows} testId="document-center-pager">{(d) => (
-                  <tr key={d.source_id} className="border-b border-[#F2F3F5] hover:bg-[#FAFBFC]" data-testid={`dc-row-${d.source_id}`}>
-                    <td className="whitespace-nowrap px-2 py-2 font-semibold text-[#0B1B3B]">{d.number}</td>
-                    <td className="whitespace-nowrap px-2 py-2 text-[#6B6B73]">{d.date ? formatDate(d.date) : "-"}</td>
-                    <td className="px-2 py-2">{d.party || "-"}</td>
-                    <td className="px-2 py-2 text-right font-medium tabular-nums" data-testid={`dc-amount-${d.source_id}`}>
-                      {rp(d.amount)}
-                      {d.amount_includes_ppn && (
-                        <span className="block whitespace-nowrap text-[10.5px] font-normal text-[#8E8E93]" data-testid={`dc-dpp-${d.source_id}`}>
-                          DPP {rp(d.amount_dpp)}
-                          {d.dpp_nilai_lain ? <span className="block">DPP nilai lain (11/12) {rp(d.dpp_nilai_lain)}</span> : null}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2 py-2"><span className="whitespace-nowrap rounded-full bg-[#F1F2F4] px-2 py-0.5 text-[11px] font-medium text-[#4A4B52]">{dcStatus(d.status)}</span></td>
-                    <td className="px-2 py-2">
-                      {d.signed ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFAF1] px-2 py-0.5 text-[10.5px] font-semibold text-[#1F7A45]" title={`Kode: ${d.verification_code}`} data-testid={`dc-signed-${d.source_id}`}>
-                          <ShieldCheck size={11} /> {d.verification_code}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-[#9A9BA3]">Belum</span>
-                      )}
-                    </td>
-                    <td className="px-2 py-2">
-                      {/* FASE G-4 — surat ini menyebut surat lain? langsung ke Jejak Dokumen. */}
-                      {d.trace_type ? (
-                        <button type="button" data-testid={`dc-trace-${d.source_id}`}
-                          title="Buka Jejak Dokumen (rantai surat terkait)"
-                          onClick={() => openTrace({ docType: d.trace_type, docId: d.source_id, number: d.number })}
-                          className="inline-flex items-center gap-1 rounded-full border border-[#BBD3FF] bg-[#EAF2FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0058CC] hover:bg-[#DBEAFE]">
-                          <Route size={11} /> {d.ref_count || 0} surat
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-[#9A9BA3]">—</span>
-                      )}
-                    </td>
-                    <td className="px-2 py-2">
-                      <div className="flex items-center justify-end gap-1">
-                        {canPrintType && <IconBtn title="Pratinjau" onClick={() => openPreview(d)} testId={`dc-preview-${d.source_id}`}><Eye size={15} /></IconBtn>}
-                        {canPrintType && <IconBtn title="Unduh PDF" onClick={() => downloadPdf(d)} testId={`dc-download-${d.source_id}`}>
-                          {downloading === d.source_id ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-                        </IconBtn>}
-                        {d.esignable && canSign && !DEAD_STATUS.includes(String(d.status || "").toLowerCase()) && (
-                          <IconBtn title="Tanda Tangan Elektronik" tone="primary" onClick={() => setEsignDoc({ doc_type: docType, source_id: d.source_id, entity_id: d.entity_id, number: d.number, label: currentLabel })} testId={`dc-esign-${d.source_id}`}>
-                            <PenLine size={15} />
-                          </IconBtn>
-                        )}
-                        {canSend && !DEAD_STATUS.includes(String(d.status || "").toLowerCase()) && <IconBtn title="Kirim via WhatsApp" tone={d.last_delivery ? "wa-sent" : "wa"} onClick={() => setWaDoc({ doc_type: docType, source_id: d.source_id, entity_id: d.entity_id, number: d.number, label: currentLabel })} testId={`dc-wa-${d.source_id}`}>
-                          <MessageCircle size={15} />
-                        </IconBtn>}
-                      </div>
-                    </td>
-                  </tr>
-                )}</PagedRows>
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
+      <ResponsiveTable testId="dc-table" columns={kolom} rows={d.pageRows} rowKey="source_id" what="dokumen" loading={loading} error={galat} onRetry={load}
+        rowTestId={(x) => `dc-row-${x.source_id}`} onRowClick={setBuka} activeKey={buka?.source_id} actions={aksi}
+        filtered={!!search} onReset={() => setSearch("")}
+        empty={search ? "Tidak ada dokumen yang cocok dengan pencarian." : `Belum ada ${jenis.label || "dokumen"} untuk PT yang dipilih.`}
+        footer={rows.length > 0 && (
+          <PaginationBar {...d.pager} label="dokumen" testId="document-center-pager" exportConfig={{ filename: `dokumen-${docType}`, rows,
+            columns: [{ key: "number", header: "Nomor" }, { key: "date", header: "Tanggal", type: "date" }, { key: "party", header: "Pihak" },
+              { key: "amount", header: "Total termasuk PPN", type: "currency" }, { key: "amount_dpp", header: "DPP", type: "currency" },
+              { key: "status", header: "Status", render: (x) => dcStatus(x.status) }, { key: "verification_code", header: "Kode tanda tangan" }] }} />)} />
 
-      {/* Preview modal — Fase 3 · P4 (L-03): overlay `fixed inset-0` buatan sendiri → `DetailModal` framed (Esc &
-          klik latar baku, layar penuh di HP). Kepala (Unduh PDF + ×) tetap milik panel ini. */}
-      {preview && (
-        <DetailModal onClose={() => setPreview(null)} framed showClose={false} size="lg"
-          label={`Pratinjau ${preview.doc?.number || preview.doc?.source_id || "dokumen"}`} testId="dc-preview-modal">
-          <div className="flex flex-col" data-testid="dc-preview-panel">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EDEEF1] pb-3">
-              <h3 className="text-[14px] font-bold">Pratinjau · {preview.doc?.number || preview.doc?.source_id}</h3>
-              <div className="flex items-center gap-2">
-                <button type="button" className="secondary-button !py-1" onClick={() => downloadPdf({ source_id: preview.doc.source_id, entity_id: preview.doc.entity_id, number: preview.doc.number })}>
-                  <Download size={13} /> Unduh PDF
-                </button>
-                <button type="button" onClick={() => setPreview(null)} className="icon-button" aria-label="Tutup" data-testid="dc-preview-close"><X size={16} /></button>
-              </div>
-            </div>
-            <div className="rounded-lg bg-[#F2F3F5] p-3">
-              {preview.loading ? (
-                <div className="flex min-h-[40vh] items-center justify-center"><Loader2 size={24} className="animate-spin text-[#0058CC]" /></div>
-              ) : preview.error ? (
-                <div className="notice-bar danger"><span>{preview.error}</span></div>
-              ) : (
-                <iframe title="Pratinjau" srcDoc={preview.html} sandbox="allow-same-origin"
-                  className="h-full w-full rounded-lg border border-[#E5E6EB] bg-white" style={{ minHeight: "70vh" }} data-testid="dc-preview-frame" />
-              )}
-            </div>
-          </div>
-        </DetailModal>
+      {buka && (
+        <DetailPopup open onClose={() => setBuka(null)} title={buka.number || "Dokumen"} subtitle={[jenis.label, buka.party].filter(Boolean).join(" · ")}
+          badges={buka.status ? <StatusBadge status={buka.status} label={dcStatus(buka.status)} /> : null} testId="dc-preview-modal" maxWidth="max-w-4xl"
+          footer={<>
+            {buka.trace_type && <Button icon={Route} onClick={() => lacak(buka)} testId="dc-rinci-jejak">Jejak dokumen</Button>}
+            {bisa.ttd(buka) && <Button icon={PenLine} onClick={() => setEsignDoc(meta(buka))} testId="dc-rinci-ttd">Tanda tangan elektronik</Button>}
+            {bisa.wa(buka) && <Button icon={MessageCircle} onClick={() => setWaDoc(meta(buka))} testId="dc-rinci-wa">Kirim WhatsApp</Button>}
+            {bolehCetak && <Button jenis="utama" icon={Download} sibuk={mengunduh === buka.source_id} onClick={() => unduh(buka)} testId="dc-rinci-pdf">Unduh PDF</Button>}
+          </>}>
+          <AngkaPendukung items={[
+            { nama: "Tanggal", nilai: buka.date ? formatDate(buka.date) : "—" },
+            { nama: buka.amount_includes_ppn ? "Total termasuk PPN" : "Total", nilai: formatCurrency(buka.amount) },
+            buka.amount_includes_ppn && { nama: "DPP (sebelum PPN)", nilai: formatCurrency(buka.amount_dpp), testId: `dc-dpp-${buka.source_id}` },
+            buka.amount_includes_ppn && !!buka.dpp_nilai_lain && { nama: "DPP nilai lain (11/12)", nilai: formatCurrency(buka.dpp_nilai_lain) },
+            { nama: "Tanda tangan", nilai: buka.signed ? buka.verification_code : "Belum", ket: buka.signed ? "Kode verifikasi" : "" },
+            canSend && { nama: "Dikirim WhatsApp", nilai: kiriman(buka) },
+          ]} />
+          {bolehCetak && <div className="mt-4" data-testid="dc-preview-panel"><BingkaiCetak doc={meta(buka)} testId="dc-preview-frame" /></div>}
+        </DetailPopup>
       )}
 
-      {/* E-Sign modal */}
       <ESignModal open={!!esignDoc} onClose={() => setEsignDoc(null)} doc={esignDoc} currentUser={currentUser} onSigned={load} />
-      {/* WhatsApp modals */}
       <WhatsAppModal open={!!waDoc} onClose={() => setWaDoc(null)} doc={waDoc} onSent={load} />
       <WhatsAppSettings open={showWaSettings} onClose={() => setShowWaSettings(false)} />
+      {label && bolehLabel && <LabelProduk products={products} onClose={() => setLabel(false)} />}
     </div>
-  );
-}
-
-function IconBtn({ children, title, onClick, tone, testId }) {
-  const tones = {
-    primary: "border-[#BBD3FF] bg-[#EAF2FF] text-[#0058CC] hover:bg-[#DBEAFE]",
-    wa: "border-[#BFE6CE] text-[#1F7A45] hover:bg-[#E7F8EE]",
-    "wa-sent": "border-[#1F7A45] bg-[#E7F8EE] text-[#146c38] hover:bg-[#D6F0E0]",
-  };
-  const cls = tones[tone] || "border-[#EDEEF1] text-[#4A4B52] hover:bg-[#F2F3F5]";
-  return (
-    <button type="button" title={title} onClick={onClick} data-testid={testId}
-      className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${cls}`}>
-      {children}
-    </button>
   );
 }

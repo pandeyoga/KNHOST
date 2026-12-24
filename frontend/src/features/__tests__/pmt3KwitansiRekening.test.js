@@ -220,14 +220,20 @@ test("rekonsiliasi: lencana kode bayar; tombol catat kwitansi hanya bila pesanan
   ];
   await mount(<ReconLinesTable lines={lines} busy="" onAction={() => {}} onOpenMatch={() => {}} onReload={() => {}}
     onError={() => {}} onNotify={() => {}} onRecordReceipt={onRecord} />);
+  await click(q("recon-line-l1"));
   expect(q("recon-paycode-l1-KN-7F3K2").textContent).toBe("Kode bayar KN-7F3K2");
   expect(q("recon-paycode-l1-KN-7F3K2").querySelector("svg")).not.toBeNull();
+  await click(q("recon-line-l2"));
   expect(q("recon-paycode-l2-KN-8H4M3")).not.toBeNull();
   expect(q("recon-record-receipt-l2")).toBeNull();                         // sudah ada kwitansi → cocokkan saja
+  await click(q("recon-line-l3"));
   expect(q("recon-paycodes-l3")).toBeNull();
   // MN-T3 — label tombol kini "Catat sebagai kwitansi" dan juga tampil untuk mutasi masuk tanpa kode bayar (l3).
+  await click(q("recon-line-l1"));
   expect(q("recon-record-receipt-l1").textContent).toContain("Catat sebagai kwitansi");
+  await click(q("recon-line-l3"));
   expect(q("recon-record-receipt-l3")).not.toBeNull();
+  await click(q("recon-line-l1"));
   await click(q("recon-record-receipt-l1"));
   expect(onRecord).toHaveBeenCalledWith(lines[0], hit);
 });
@@ -237,6 +243,7 @@ test("rekonsiliasi mode Semua PT: tombol catat kwitansi mati dengan alasan tertu
     pay_code_hits: [{ code: "KN-7F3K2", order_id: "so1", customer_id: "c1", has_open_receipt: false }] }];
   await mount(<ReconLinesTable lines={lines} busy="" onAction={() => {}} onOpenMatch={() => {}} onReload={() => {}}
     onError={() => {}} onNotify={() => {}} onRecordReceipt={() => {}} recordBlockReason="Pilih satu PT dulu." />);
+  await click(q("recon-line-l1"));
   expect(q("recon-record-receipt-l1").disabled).toBe(true);
   expect(q("recon-record-receipt-reason-l1").textContent).toBe("Pilih satu PT dulu.");
 });

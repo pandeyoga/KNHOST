@@ -18,6 +18,7 @@ import { HandCoins, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import CashAccountField, { accountCashType, cashAccountBlocked, cashAccountBlockReason, cashAccountLabel }
   from "../../../components/CashAccountField";
+import Button from "../../../components/Button";
 import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import EntityGatedButton from "../../../components/EntityGatedButton";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -26,15 +27,17 @@ import KNDatePicker from "../../../components/KNDatePicker";
 import KNSelect from "../../../components/KNSelect";
 import MoneyInput from "../../../components/MoneyInput";
 import OkNotice from "../../../components/OkNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { entityShortById } from "../../../utils/entityLabel";
-import { formatCurrency, formatDate, todayWib } from "../../../utils/formatters";
+import { formatDate, todayWib } from "../../../utils/formatters";
 import { confirmMoney, reasonMoney, rupiahText } from "../../../utils/moneyConfirm";
 import { moneyPatch, moneyPost } from "../../../utils/moneyRequest";
+import { Angka } from "../tabelUang";
 import { ALASAN_MIN, BIAYA, aksiBaris, bolehUmp, catatanKontrolUmp, cekFormUmp, jenisPilihan, ledgerPihak, nadaStatus,
   umpBody, umpKonfirmasi } from "./supplierPrepaymentShared";
 
@@ -99,7 +102,7 @@ function UmpFormModal({ row, ledger, pihakJenis, pihakId, pihakNama, allPt, onCl
           <MoneyInput testId="ump-form-amount" className="field" value={amount} onChange={setAmount} />
         </Isian>
         <Isian label="Alasan" hint={`Wajib, min. ${ALASAN_MIN} huruf — mis. "DP sewa gudang 3 bulan".`}>
-          <textarea className="field min-h-[64px]" data-testid="ump-form-alasan" value={alasan}
+          <textarea className="field" data-testid="ump-form-alasan" value={alasan}
             onChange={(e) => setAlasan(e.target.value)} />
         </Isian>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -203,7 +206,7 @@ function UmpUangModal({ mode, row, pihakNama, entities, onClose, onDone }) {
           <KNDatePicker data-testid={`ump-${mode}-date`} value={tanggal} onChange={setTanggal} clearable={false} />
         </Isian>
         <Isian label={mode === "hanguskan" ? "Alasan" : "Catatan (opsional)"}>
-          <textarea className="field min-h-[56px]" data-testid={`ump-${mode}-notes`} value={notes}
+          <textarea className="field" data-testid={`ump-${mode}-notes`} value={notes}
             onChange={(e) => setNotes(e.target.value)} />
         </Isian>
         {blok && <p className="text-fs-12 text-kn-text-2" data-testid={`ump-${mode}-blok`}>{blok}</p>}
@@ -295,46 +298,29 @@ export default function SupplierPrepaymentsPanel({ pihakJenis = "pemasok", pihak
         <EmptyState compact kind={keadaan} what="uang muka" error={err || null} onRetry={load}
           title={keadaan === "empty" ? "Belum ada uang muka ke pihak ini." : undefined} testId={`${testId}-state`} />
       ) : (
-        <div className="table-wrap">
-          <table className="data-table head-wrap" data-testid={`${testId}-table`}>
-            <thead><tr><th>Nomor</th><th>PT</th><th>Status</th><th className="text-right">Nominal</th>
-              <th className="text-right">Sisa</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} data-testid={`ump-row-${r.id}`}>
-                  <td className="whitespace-nowrap">
-                    <span className="font-semibold">{r.number || "Draf tanpa nomor"}</span>
-                    <span className="block text-fs-12 text-kn-text-2">{r.jenis_label}{r.alasan ? ` · ${r.alasan}` : ""}</span>
-                    {r.gl_status === "failed" && (
-                      <span className="block text-fs-12 text-kn-danger-text" data-testid={`ump-gl-failed-${r.id}`}>
-                        Jurnal belum terbit — ulang di Keuangan › Posting Gagal.</span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">{entityShortById(entities, r.entity_id, "PT tanpa nama")}</td>
-                  <td><StatusBadge testId={`ump-status-${r.id}`} status={r.status} label={r.status_label} tone={nadaStatus(r)} /></td>
-                  <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(r.amount)}</td>
-                  <td className="whitespace-nowrap text-right font-semibold tabular-nums" data-testid={`ump-sisa-${r.id}`}>
-                    {r.status === "paid" ? formatCurrency(r.sisa) : "—"}
-                    {r.status === "paid" && r.pembayaran?.txn_date && (
-                      <span className="block text-fs-12 font-normal text-kn-text-2">dibayar {formatDate(r.pembayaran.txn_date)}</span>
-                    )}
-                  </td>
-                  <td className="col-sticky-end text-right">
-                    <div className="flex flex-wrap justify-end gap-1">
-                      {aksiBaris(r).map((a) => (
-                        <button key={a.key} type="button" className={`${a.danger ? "danger-button" : "secondary-button"} btn-sm whitespace-nowrap`}
-                          disabled={Boolean(busy)} data-testid={`ump-act-${a.key}-${r.id}`} onClick={() => jalankan(r, a.key)}>
-                          {busy === `${r.id}:${a.key}` ? "Memproses…" : a.label}
-                        </button>
-                      ))}
-                      {!aksiBaris(r).length && <span className="text-fs-12 text-kn-text-2">—</span>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId={`${testId}-table`} rows={rows} rowTestId={(r) => `ump-row-${r.id}`} what="uang muka" columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-semibold">{r.number || "Draf tanpa nomor"}</span> },
+          { key: "jenis", header: "Jenis", mobile: "subtitle", lebar: 180, render: (r) => (
+            <span className="max-sm:whitespace-normal" title={r.alasan || undefined}>{r.jenis_label}{r.alasan ? ` · ${r.alasan}` : ""}</span>) },
+          { key: "pt", header: "PT", priority: 1, render: (r) => entityShortById(entities, r.entity_id, "PT tanpa nama") },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => (<>
+            <StatusBadge testId={`ump-status-${r.id}`} status={r.status} label={r.status_label} tone={nadaStatus(r)} />
+            {r.gl_status === "failed" && <StatusBadge className="ml-1" tone="danger" icon="alert" testId={`ump-gl-failed-${r.id}`} label="Jurnal belum terbit"
+              title="Jurnal belum terbit — ulang di Keuangan › Posting Gagal." />}
+          </>) },
+          { key: "dibayar", header: "Dibayar", render: (r) => (r.status === "paid" && r.pembayaran?.txn_date ? formatDate(r.pembayaran.txn_date) : "–") },
+          { key: "amount", header: "Nominal (Rp)", align: "right", render: (r) => <Angka v={r.amount} /> },
+          { key: "sisa", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (r) => (
+            <span data-testid={`ump-sisa-${r.id}`}>{r.status === "paid" ? <Angka v={r.sisa} tebal /> : "–"}</span>) },
+        ]}
+          actions={(r) => (aksiBaris(r).length ? <span className="inline-flex flex-wrap justify-end gap-1.5">{aksiBaris(r).map((a) => (
+            <Button key={a.key} kecil jenis={a.danger ? "bahaya" : "biasa"} disabled={Boolean(busy)} testId={`ump-act-${a.key}-${r.id}`} onClick={() => jalankan(r, a.key)}>
+              {busy === `${r.id}:${a.key}` ? "Memproses…" : a.label}
+            </Button>
+          ))}</span> : null)} />
+      )}
+      {!keadaan && rows.some((r) => r.gl_status === "failed") && (
+        <p className="mt-1 text-fs-13 text-kn-danger-text">Ada jurnal uang muka yang belum terbit — ulang di Keuangan › Posting Gagal.</p>
       )}
       {Number(data?.total || 0) > rows.length && (
         <p className="mt-1 text-fs-12 text-kn-text-2">Menampilkan {rows.length} uang muka terbaru dari {data.total}.</p>

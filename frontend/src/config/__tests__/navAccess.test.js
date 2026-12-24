@@ -37,7 +37,7 @@ test("Akuntansi penuh: Buku Besar, Tutup Buku (Buka Periode, Posting Gagal), Lap
   expect(m.akuntansi.closing).toEqual(["closing", "period-unlock", "posting-failures"]);
   // G4-B T5 (keputusan pemilik B12) — modul Akuntansi membuka alat Akun per Rekening dari Buku Besar (tanpa Kas & Bank).
   // G6-A (VB-3) — + Jurnal Berulang (templat jurnal berulang, `accounting.view`).
-  expect(m.akuntansi.ledger).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening", "recurring-journals"]);
+  expect(m.akuntansi.ledger).toEqual(["general-ledger", "chart-of-accounts", "recurring-journals"]);
   expect(m.akuntansi["tax-hub"]).toBeUndefined();
   // G2-C2 (12-IZ-01, M43 b) — pintu Meja Keuangan = memegang salah satu izin antreannya; modul Akuntansi memegang izin
   // antrean Meja Keuangan, jadi Meja Keuangan (antrean + Pantau) ikut terbuka di hub Beranda Keuangan.
@@ -90,7 +90,8 @@ test("Pengaturan untuk peran kustom: modul Admin = kelompok umum; tanpa kebijaka
   // KF-T4 — "Aturan Dokumen" & "Penerima Notifikasi" kini sub-judul di Persetujuan (alias viewAliases); PR-T5 —
   // Template Dokumen milik modul Dokumen → tidak ikut modul Pusat Pengaturan/Penjadwal. KP-T5 — Penomoran Dokumen milik
   // modul Pusat Pengaturan; KP-T9 — Pengingat Otomatis & WhatsApp milik modul Penjadwal.
-  expect(s["settings-documents"]).toEqual(["scheduler", "settings-whatsapp", "settings-doc-numbering"]);
+  // G7-L6 — Aturan Pengingat & Dokumen kembali jadi tab sendiri di Dokumen & Notifikasi.
+  expect(s["settings-documents"]).toEqual(["scheduler", "settings-whatsapp", "settings-doc-numbering", "settings-cfg-documents"]);
   expect(s["settings-system"]).toEqual(["admin", "domain-registry", "settings-cfg-system", "settings-config"]);   // tanpa Perangkat RFID
   ["settings-sales", "settings-finance", "settings-hr", "settings-masters", "settings-notify"].forEach((id) => expect(s[id]).toBeUndefined());
 });
@@ -101,7 +102,8 @@ test("Pengaturan untuk peran kustom domain: SDM, Akuntansi, Operasi Gudang", () 
   // PY-T3 — + Kalender Libur (modul SDM; `nav` hr-holidays).
   expect(hr["settings-hr"]).toEqual(["settings-cfg-hr", "hr-attendance-setup", "settings-attendance-devices", "hr-holidays"]);
   expect(hr["settings-system"]).toBeUndefined();
-  expect(menu("cr_accounting")["settings-hub"]["settings-finance"]).toEqual(["settings-cfg-finance", "gl-account-mappings"]);
+  expect(menu("cr_accounting")["settings-hub"]["settings-finance"]).toEqual(["settings-cfg-finance", "gl-account-mappings",
+    "kas-per-rekening", "uang-muka-pemasok"]);   // G7-L4 — alat pindah saldo (accounting.manage)
   const wh = menu("cr_warehouse_ops")["settings-hub"];
   expect(wh["settings-warehouse"]).toEqual(["settings-cfg-warehouse", "settings-receiving-ocr"]);   // PR-T5 — tab di luar katalog
   expect(wh["settings-system"]).toEqual(["settings-devices"]);              // KP-T9 — tab Perangkat RFID (alias cs-rfid-devices)

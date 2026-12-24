@@ -88,6 +88,6 @@ test("Meja Kredit — izin kredit tersamar di 'Menunggu keputusan' menulis 'Rp �
   await mount(<QueueTable queue="menunggu_keputusan" ctx={ctx} rows={[{ id: "co1", kind: "izin_kredit",
     customer_name: "Toko A", entity_id: "ent_ksc", amount: MASK, requested_by: "Ayu", age_days: 1, summary: "x" }]} />);
   const row = q("credit-desk-row-co1");
-  expect(row.textContent).toContain("Rp ••••");
+  expect(row.textContent).toContain("••••");   // satuan Rp di kepala kolom (G7-L4)
   tanpaAngkaPalsu(row.textContent);
 });

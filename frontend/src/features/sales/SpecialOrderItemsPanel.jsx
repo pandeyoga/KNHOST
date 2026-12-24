@@ -1,27 +1,40 @@
-/** SpecialOrderItemsPanel — L03 LN-030: item, sumber desain, dokumen turunan per item, dan redesign.
+/** SpecialOrderItemsPanel — barang pesanan khusus: isi, warna, foto, dan tahapnya (G6-A), dipakai komputer dan HP.
  *  FE-01 lanjutan (keputusan owner 2026-10-21): batal per item — item batal tetap tampil (dicoret + alasan). */
 import { useState } from "react";
-import { Ban, GitBranch, Layers } from "lucide-react";
+import { Ban, GitBranch } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import AttachmentGallery from "../../components/AttachmentThumb";
+import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
 import { docStatus } from "./SpecialOrderShared";
-import { formatDate } from "../../utils/formatters";
+import { TahapBarang, tahapDari } from "./LacakPesanan";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 
 const ITEM_CANCEL_BLOCKED = ["cancelled", "shipped", "done"];
 
-export default function SpecialOrderItemsPanel({ order, canEdit, onCreated, canCancelItem = false, onItemCancelled }) {
+const DIMINTA = { labdip: "warna khusus", printing: "motif", handfeel: "pegangan kain", proofing: "motif" };
+const KAIN = { woven: "Woven", knit: "Knit" };
+export const alamatFoto = (order, f) => ({ url: `${API}/special-orders/${order.id}/references/${f.id}`, filename: f.filename, content_type: f.content_type, caption: f.caption });
+/** Foto milik satu barang. */
+export const fotoBarang = (order, itemId) => (order.references || []).filter((r) => r.item_id && r.item_id === itemId);
+/** Foto yang tidak tampil di barang mana pun. */
+export const fotoLain = (order) => (order.references || []).filter((r) => !r.item_id || !(order.items || []).some((i) => i.id === r.item_id));
+
+export default function SpecialOrderItemsPanel({ order, lacak = null, hp = false, canEdit, onCreated, canCancelItem = false, onItemCancelled }) {
   const [dlg, setDlg] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const items = order.chain?.items || order.items || [];
+  const items = order.chain?.items?.length ? order.chain.items : order.items || [];
   const legacyRedesign = !items.length && !!order.chain?.design;
   const ref = order.redesign_of || {};
   const activeCount = items.filter((it) => it.status !== "cancelled").length;
   // Sama dengan aturan server: OD belum batal/terkirim/selesai dan masih ada item aktif lain. Sesudah SO pun boleh
   // (keputusan owner) — syarat baris SO (belum terbit/dipick) diperiksa server dan alasannya tampil di modal.
-  const cancelOpen = canCancelItem && !ITEM_CANCEL_BLOCKED.includes(order.status) && activeCount > 1;
+  // G1-H — data lama: telanjur "Dikirim" saat kiriman pertama, padahal pesanan penjualannya baru terkirim sebagian.
+  const telanjur = order.status === "shipped" && order.chain?.so?.status === "partially_shipped";
+  const cancelOpen = canCancelItem && (telanjur || !ITEM_CANCEL_BLOCKED.includes(order.status)) && activeCount > 1;
   const [cancelDlg, setCancelDlg] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
 
@@ -44,91 +57,83 @@ export default function SpecialOrderItemsPanel({ order, canEdit, onCreated, canC
     finally { setBusy(false); }
   };
 
+  const batal = items.filter((i) => i.status === "cancelled").length;
   if (!items.length && !legacyRedesign && !ref.number && !(order.redesigns || []).length) return null;
   return (
-    // 23 Okt — judul panel seragam dengan panel lain di halaman ini (kapital kecil abu, `section-card`).
-    <section className="section-card mb-3 !p-3" data-testid="special-order-items-panel">
-      <p className="mb-2 flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Layers size={12} /> Item & sumber desain · {items.length ? activeCount : 1}
-        {items.length > activeCount ? ` aktif · ${items.length - activeCount} batal` : ""}</p>
+    <section className={hp ? "m-card p-3" : "section-card mb-3 !p-4"} data-testid={hp ? "m-od-items" : "special-order-items-panel"}>
       {ref.number && (
-        <p className="mb-2 rounded bg-[#FDECEC] px-2 py-1 text-[11px] text-[#A8221A]" data-testid="special-order-redesign-of">
-          Redesign dari <b>{ref.number}</b> · artwork asal <b>{ref.design_code || ref.design_id}</b> — {ref.reason}
+        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="special-order-redesign-of">
+          Ubah motif dari <b className="text-kn-text">{ref.number}</b>, motif asal <b className="text-kn-text">{ref.design_code || "tanpa kode"}</b>{ref.reason ? `: ${ref.reason}` : ""}
         </p>
       )}
-      <div className="grid gap-1.5">
-        {items.map((it) => <ItemLine key={it.id} it={it} canEdit={canEdit} onRedesign={() => { setDlg({ item_id: it.id, label: it.description }); setErr(""); }}
+      {batal > 0 && <p className="mb-2 text-fs-12 text-kn-text-2">{items.length - batal} aktif · {batal} batal</p>}
+      <div className="divide-y divide-kn-divider">
+        {items.map((it, i) => <ItemLine key={it.id || i} it={it} order={order} tahap={it.status === "cancelled" ? null : tahapDari(lacak, it.id)}
+          id={hp ? `m-od-item-${i}` : `special-order-item-${it.line_no}`} idWarna={hp ? `m-od-item-colors-${i}` : `special-order-item-colors-${it.line_no}`}
+          canEdit={canEdit} onRedesign={() => { setDlg({ item_id: it.id, label: it.description }); setErr(""); }}
           canCancel={cancelOpen && it.status !== "cancelled"} onCancel={() => { setCancelDlg(it); setCancelReason(""); setErr(""); }} />)}
       </div>
+      {!items.length && <TahapBarang tahap={tahapDari(lacak, "")} />}
       {legacyRedesign && canEdit && (
-        <button className="secondary-button mt-1 text-[11px]" data-testid="special-order-redesign-legacy" onClick={() => setDlg({ item_id: "", label: order.title })}>
-          <GitBranch size={12} /> Ubah motif (redesign)
-        </button>
+        <Button kecil icon={GitBranch} className="mt-1" testId="special-order-redesign-legacy" onClick={() => setDlg({ item_id: "", label: order.title })}>Ubah motif</Button>
       )}
       {(order.redesigns || []).length > 0 && (
-        <p className="mt-2 text-[11px] text-[#6B6B73]" data-testid="special-order-redesigns">
-          Redesign lanjutan: {(order.redesigns || []).map((r) => r.number).join(", ")}
-        </p>
+        <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="special-order-redesigns">Pesanan ubah motif: {(order.redesigns || []).map((r) => r.number).join(", ")}</p>
       )}
       {dlg && (
-        <FormModal open size="sm" icon={GitBranch} title="Ubah motif = pesanan khusus baru" error={err}
-          subtitle={`Item: ${dlg.label || "—"}. Proofing pesanan ini tidak diubah; redesign dibuat sebagai pesanan baru berlabel Redesign dengan tautan asal.`}
+        <FormModal open size="sm" icon={GitBranch} title="Ubah motif" error={err}
+          subtitle={`${dlg.label || "Barang ini"}. Dibuat sebagai pesanan khusus baru dengan foto yang sama; pesanan ini tidak berubah.`}
           onClose={() => setDlg(null)} onSubmit={submit} busy={busy} submitDisabled={reason.trim().length < 5}
-          submitLabel="Buat pesanan redesign" testId="redesign-modal" submitTestId="redesign-submit">
+          submitLabel="Buat pesanan ubah motif" testId="redesign-modal" submitTestId="redesign-submit">
           <textarea className="textarea w-full" rows={3} data-testid="redesign-reason" value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder="Alasan perubahan motif (min. 5 karakter)…" />
+            placeholder="Apa yang diubah dan alasannya" />
         </FormModal>
       )}
       {cancelDlg && (
-        <FormModal open size="sm" icon={Ban} title={`Batalkan item ${cancelDlg.line_no}`} error={err}
-          subtitle={`${cancelDlg.description || "—"} · ${cancelDlg.quantity} ${cancelDlg.unit}. Item lain tidak berubah. PO/MKO yang belum `
-            + "berjalan, sample R&D, dan permintaan desain item ini ikut dibatalkan; harga terkunci item lain tetap."
-            + (order.linked_sales_order_id ? ` Baris di SO ${order.linked_sales_order_number || ""} ikut dibatalkan (reservasi dilepas, total dihitung ulang).` : "")
-            + " MD diberi tahu."}
+        <FormModal open size="sm" icon={Ban} title={`Batalkan barang ${cancelDlg.line_no}`} error={err}
+          subtitle={`${cancelDlg.description || "—"}, ${formatQty(cancelDlg.quantity)} ${cancelDlg.unit}. Desain, sample, dan pembelian barang ini yang belum berjalan ikut dibatalkan`
+            + (order.linked_sales_order_id ? `, begitu juga barisnya di pesanan ${order.linked_sales_order_number || "penjualan"}` : "") + ". Barang lain tidak berubah."}
           onClose={() => setCancelDlg(null)} onSubmit={submitCancel} busy={busy} submitDisabled={cancelReason.trim().length < 5}
-          submitLabel="Batalkan item" testId="od-item-cancel-modal" submitTestId="od-item-cancel-submit">
+          submitLabel="Batalkan barang" testId="od-item-cancel-modal" submitTestId="od-item-cancel-submit">
           <textarea className="textarea w-full" rows={3} data-testid="od-item-cancel-reason" value={cancelReason}
-            onChange={(e) => setCancelReason(e.target.value)} placeholder="Alasan pembatalan item (min. 5 karakter)…" />
+            onChange={(e) => setCancelReason(e.target.value)} placeholder="Alasan pembatalan" />
         </FormModal>
       )}
     </section>
   );
 }
 
-function ItemLine({ it, canEdit, onRedesign, canCancel, onCancel }) {
+function ItemLine({ it, order, tahap, id, idWarna, canEdit, onRedesign, canCancel, onCancel }) {
   const dr = it.design_request;
   const off = it.status === "cancelled";
+  const foto = fotoBarang(order, it.id);
+  const kain = [KAIN[it.fabric_type], it.gramasi && `${formatQty(it.gramasi)} gsm`, it.lebar && `lebar ${formatQty(it.lebar)} cm`].filter(Boolean).join(", ");
+  const minta = [...new Set((it.request_types || []).map((t) => DIMINTA[t] || t))].join(", ");
+  const dokumen = [dr && `Desain ${dr.number} (${docStatus(dr.status)})`, ...(it.samples || []).map((s) => s.number)].filter(Boolean).join(" · ");
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-2 rounded border px-2 py-1.5 ${off ? "border-[#F3D6D3] bg-[#FDF6F5]" : "border-[#F0F0F3] bg-[#FAFBFC]"}`}
-      data-testid={`special-order-item-${it.line_no}`}>
-      <div className="min-w-0 text-[11.5px]">
-        <p className={`font-semibold ${off ? "text-[#8E8E93] line-through" : ""}`}>{it.line_no}. {it.description} · {it.quantity} {it.unit}</p>
-        {off && (
-          <p className="text-[10.5px] font-semibold text-[#A8221A]" data-testid={`special-order-item-cancelled-${it.line_no}`}>
-            Dibatalkan{it.cancelled_by ? ` oleh ${it.cancelled_by}` : ""}{it.cancelled_at ? ` · ${formatDate(it.cancelled_at)}` : ""} — {it.cancel_reason}
-          </p>
-        )}
-        <p className="text-[10.5px] text-[#6B6B73]" data-testid={`special-order-item-source-${it.line_no}`}>
-          {it.source_type_label}{it.source_label ? ` — ${it.source_label}` : ""} · {(it.request_types || []).join(", ")}
-        </p>
-        <WantedColors colors={it.color_targets} testId={`special-order-item-colors-${it.line_no}`} className="my-1" />
-        <p className="text-[10.5px] text-[#6B6B73]" data-testid={`special-order-item-links-${it.line_no}`}>
-          {dr ? `Desain ${dr.number} (${docStatus(dr.status)})` : ""}{dr && (it.samples || []).length ? " · " : ""}
-          {(it.samples || []).map((s) => `${s.number} ${(s.sample_types || []).join("/")}`).join(" · ")}
-          {!dr && !(it.samples || []).length && "Dokumen turunan dibuat saat pesanan disetujui"}
-        </p>
+    <div className="py-3 first:pt-0 last:pb-0 lg:grid lg:grid-cols-2 lg:gap-x-10" data-testid={id}>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0 flex-1">
+            <p className={`break-words text-fs-14 font-semibold ${off ? "text-kn-text-2 line-through" : "text-kn-text"}`}>{it.line_no ? `${it.line_no}. ` : ""}{it.description || "—"}</p>
+            <p className="text-fs-13 text-kn-text">{formatQty(it.quantity)} {it.unit}{minta && ` · ${minta}`}{Number(it.target_price) > 0 && ` · target ${formatCurrency(it.target_price)}/${it.unit}`}</p>
+            {(it.source_label || kain) && <p className="break-words text-fs-12 text-kn-text-2" data-testid={`${id}-source`}>{[it.source_label, kain].filter(Boolean).join(" · ")}</p>}
+            {it.notes && <p className="break-words text-fs-12 text-kn-text-2">{it.notes}</p>}
+            {off && (
+              <p className="text-fs-12 font-semibold text-kn-danger-text" data-testid={`special-order-item-cancelled-${it.line_no}`}>
+                Dibatalkan{it.cancelled_by ? ` oleh ${it.cancelled_by}` : ""}{it.cancelled_at ? `, ${formatDate(it.cancelled_at)}` : ""}: {it.cancel_reason}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            {canEdit && it.can_redesign && <Button kecil icon={GitBranch} testId={`special-order-item-redesign-${it.line_no}`} onClick={onRedesign}>Ubah motif</Button>}
+            {canCancel && <Button kecil icon={Ban} testId={`special-order-item-cancel-${it.line_no}`} onClick={onCancel}>Batalkan barang</Button>}
+          </div>
+        </div>
+        <WantedColors colors={it.color_targets} testId={idWarna} className="mt-1.5" />
+        {foto.length > 0 && <div className="mt-2"><AttachmentGallery size={64} testId={`${id}-foto`} items={foto.map((f) => alamatFoto(order, f))} /></div>}
       </div>
-      <div className="flex items-center gap-1">
-        {canEdit && it.can_redesign && (
-          <button className="secondary-button !py-1 text-[11px]" data-testid={`special-order-item-redesign-${it.line_no}`} onClick={onRedesign}>
-            <GitBranch size={12} /> Ubah motif
-          </button>
-        )}
-        {canCancel && (
-          <button className="secondary-button !py-1 text-[11px] !text-[#A8221A]" data-testid={`special-order-item-cancel-${it.line_no}`} onClick={onCancel}>
-            <Ban size={12} /> Batalkan item
-          </button>
-        )}
-      </div>
+      {tahap ? <TahapBarang tahap={tahap} testId={`${id}-tahap`} /> : dokumen && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`${id}-links`}>{dokumen}</p>}
     </div>
   );
 }

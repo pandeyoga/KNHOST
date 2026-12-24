@@ -34,27 +34,27 @@ export default function RoleNotifPreview({ roleId, baseRole, permissions, saved 
 
   return (
     <details className="mt-1.5" data-testid="role-editor-turn-alerts" open={changed || undefined}>
-      <summary className="inline-flex cursor-pointer items-center gap-1 text-[10.5px] font-semibold text-[#0058CC]">
+      <summary className="inline-flex cursor-pointer items-center gap-1 text-fs-12 font-semibold text-kn-action">
         <Bell size={10} /> Notifikasi giliran yang diterima peran ini ({list.length})
-        {busy && <Loader2 size={10} className="animate-spin text-[#8E8E93]" />}
-        {changed && <span className="rounded-full bg-[#FEF7EC] px-1.5 text-[9px] font-semibold text-[#8C4A00]" data-testid="role-editor-turn-alerts-changed">berubah</span>}
+        {busy && <Loader2 size={10} className="animate-spin text-kn-neutral" />}
+        {changed && <span className="rounded-full bg-kn-warning-soft px-1.5 text-fs-12 font-semibold text-kn-warning-text" data-testid="role-editor-turn-alerts-changed">berubah</span>}
       </summary>
       {list.length === 0 && !lost.length && (
-        <p className="mt-1 pl-3 text-[10px] text-[#8E8E93]" data-testid="role-editor-turn-alerts-empty">
+        <p className="mt-1 pl-3 text-fs-12 text-kn-neutral" data-testid="role-editor-turn-alerts-empty">
           Tidak ada notifikasi giliran — peran ini tidak memegang wewenang yang menunggu tindakannya.
         </p>
       )}
-      <ul className="mt-1 space-y-0.5 pl-3 text-[10px] text-[#6B6B73]">
+      <ul className="mt-1 space-y-0.5 pl-3 text-fs-12 text-kn-text-2">
         {list.map((t) => (
-          <li key={t} data-testid="role-editor-turn-alert-item" className={gained.includes(t) ? "font-semibold text-[#1B7F4B]" : ""}>
+          <li key={t} data-testid="role-editor-turn-alert-item" className={gained.includes(t) ? "font-semibold text-kn-success-text" : ""}>
             • {t}{gained.includes(t) ? " (baru)" : ""}
           </li>
         ))}
         {lost.map((t) => (
-          <li key={`lost-${t}`} data-testid="role-editor-turn-alert-lost" className="line-through text-[#A8221A]">• {t} (hilang)</li>
+          <li key={`lost-${t}`} data-testid="role-editor-turn-alert-lost" className="line-through text-kn-danger-text">• {t} (hilang)</li>
         ))}
       </ul>
-      <p className="mt-1 pl-3 text-[9.5px] text-[#8E8E93]">Pratinjau mengikuti tingkat yang sedang Anda atur — berlaku setelah disimpan.</p>
+      <p className="mt-1 pl-3 text-fs-12 text-kn-neutral">Pratinjau mengikuti tingkat yang sedang Anda atur — berlaku setelah disimpan.</p>
     </details>
   );
 }

@@ -22,7 +22,7 @@ import StockFigures from "../../../components/StockFigures";
 // Daftar ratusan varian dirender bertahap (bukan 283 baris sekaligus di HP).
 const PAGE = 40;
 
-function ProductDetail({ product, canEdit, onBack, onSaved }) {
+function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
   const [sb, setSb] = useState(null);
   const [edit, setEdit] = useState(null);   // { template, variant } — sama dengan desktop CatalogWorkspace
   const [msg, setMsg] = useState(null);
@@ -64,7 +64,7 @@ function ProductDetail({ product, canEdit, onBack, onSaved }) {
         </>)}
       </div>
       <Notice msg={msg} testId="m-md-product-msg" />
-      {edit && <VariantEditor template={edit.template} product={edit.variant} onClose={() => setEdit(null)}
+      {edit && <VariantEditor bolehSorot={bolehSorot} template={edit.template} product={edit.variant} onClose={() => setEdit(null)}
         onSaved={async () => { setEdit(null); setMsg({ ok: true, text: "SKU tersimpan." }); await onSaved?.(); }} />}
       <div className="m-card p-3" data-testid="m-md-product-stock">
         <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Stok per gudang</p>
@@ -76,7 +76,7 @@ function ProductDetail({ product, canEdit, onBack, onSaved }) {
   );
 }
 
-export function MobileMdProducts({ canEdit }) {
+export function MobileMdProducts({ canEdit, bolehSorot = false }) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
@@ -88,7 +88,7 @@ export function MobileMdProducts({ canEdit }) {
   useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLimit(PAGE); }, [q, cat]);
   const cats = useMemo(() => [...new Set((rows || []).map((p) => p.category).filter(Boolean))], [rows]);
-  if (sel) return <ProductDetail product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={async () => { const p = ((await load()) || []).find((x) => x.id === sel.id); if (p) setSel(p); }} />;
+  if (sel) return <ProductDetail bolehSorot={bolehSorot} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={async () => { const p = ((await load()) || []).find((x) => x.id === sel.id); if (p) setSel(p); }} />;
   const shown = (rows || []).filter((p) => (!cat || p.category === cat) && (!q || `${p.name} ${p.sku}`.toLowerCase().includes(q.toLowerCase())));
   return (
     <div className="space-y-2" data-testid="m-md-products">
@@ -104,7 +104,9 @@ export function MobileMdProducts({ canEdit }) {
             : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#F2F3F5]" title="Belum ada foto"><Package size={18} className="text-[#C7C7CC]" /></span>}
           <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{p.name}</p><p className="truncate text-[11px] m-muted">{p.sku} · {p.category || "-"}</p></div>
           <div className="shrink-0 text-right">
-            <p className="whitespace-nowrap text-[12.5px] font-bold tabular-nums">{formatCurrency(p.price)}<span className="text-[11px] font-normal m-muted">/{p.base_unit || "unit"}</span></p>
+            {/* G1-I (X1-18) — tanpa harga, barang tidak bisa dipesan: MD harus melihatnya di daftar. */}
+            {Number(p.price) === 0 ? <p className="whitespace-nowrap text-fs-12 font-bold text-kn-warning-text" data-testid={`m-md-product-tanpa-harga-${p.id}`}>Harga belum ada</p>
+              : <p className="whitespace-nowrap text-[12.5px] font-bold tabular-nums">{formatCurrency(p.price)}<span className="text-[11px] font-normal m-muted">/{p.base_unit || "unit"}</span></p>}
             <p className="whitespace-nowrap text-[11px] m-muted">tersedia {formatQty(p.available_qty)} {p.base_unit}</p>
           </div>
         </button>

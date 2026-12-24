@@ -9,6 +9,7 @@ import { Suspense, useEffect, useState } from "react";
 import { can } from "./config/roles";   // INV-ROLE-01 — wewenang dari izin, bukan literal peran
 import { Loader2 } from "lucide-react";
 import HubTabs from "./components/HubTabs";
+import PengaturanCari from "./features/settings/cari/PengaturanCari";
 import BackToOriginBar from "./components/BackToOriginBar";   // PK-44 (IA-11) — "← Kembali ke …"
 import ComingSoon from "./features/ComingSoon";
 import { defaultNavIdForRole, defaultViewForRole } from "./config/navigationConfig";
@@ -22,23 +23,23 @@ import { configDeepLinkTarget } from "./hooks/useDeepLinks";
 
 // ── Lazy views (dipisah per chunk) — daftar di ./appViewImports.js (fase 3 · P1, batas 500 baris) ──
 import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView, OperationsView, QcHubView, InspectionsView,
-  DocumentsView, AdminView, CostingView, ARAgingView, BankAccountsView,
+  AdminView, IntegrationsAuditView, CostingView, ARAgingView, BankAccountsView,
   BankReconciliationView, FinanceCasesView, FixedAssetsView, ProductionView, SchedulerView, ChartOfAccounts,
   GeneralLedger, GroupConsolidationView, FinancialStatementsView, ClosingView, PeriodUnlockView,
   PostingFailuresView, BiFinanceView, FinanceTowerView, ProfitabilityView, CashFlowForecastView, BudgetView,
   TaxCenterView, ManagerDashboard, SalesHome, AdminHome, ManagerHome, ReturnDeskSummaryCard,
   PurchaseOrderManagement, BlanketPOView, PoBoardView, InventoryStatusBoard, StockBucketsView, LotsView,
-  InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
+  InterCompanyTransfers, EscalationManagement, TaxInvoices, TaxOutputRecon, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
-  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, EkatalogView, TodoView, ClientDatasetImportView,
+  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, DasborPenjualan, PenjualanSayaView, EtalaseView, EkatalogView, TodoView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
-  AmendmentReasonsPanel, IncentiveSetupView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
+  AmendmentReasonsPanel, IncentiveSetupView, IncentiveRulesView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
   CashManagementView, PurchaseReturns, VendorBillsView, GrIrView, APBySupplierView, ExpenseVendorsView, RecurringTemplatesView, ContraBonsView, IntercoView, InternalRequestsView,
   KeepPendingPanel, RepairOrdersView, DesignRequestsView, LogisticsView, LandedCostView, InputTaxView, RFQView,
   PurchaseRequisitions, ReorderSuggestions, EmployeesView, OrgUnitsView, EmployeeSelfService, AttendanceView,
-  AttendanceSetupView, LiveTrackingView, VisitsView, PayrollRunsView, PayrollRemittancesView, PayComponentsView, HolidaysView, LeaveView, OvertimeView,
+  AttendanceSetupView, LiveTrackingView, VisitsView, PayrollRunsView, PayrollRemittancesView, PayComponentsView, PayInputsView, HolidaysView, LeaveView, OvertimeView,
   KpiView, DesignGalleryView, HrAnalyticsView, StockAnalyticsView, ExportCenterView, LocationPutawayView,
   GoodsReceiptsView, OutboundView, CuttingOpsView, ReceivingOcrSettings, RfidTagsView,
   RfidGateMonitorView, RfidLocationsView, ExpenseCategoriesView,
@@ -79,7 +80,6 @@ export default function AppViewRouter(props) {
     hubInfo, activeView, onNavSelect, onNavigateTo, viewPreset, isComingSoon, pageMeta,
     user, token, selectedEntity, entities,
     data, loading, users, uoms, templates, permissions, previewHtml,
-    auditLogs, auditFilters, setAuditFilters,
     movements, tasks, wmsInitialTab,
     selectedProduct, breakdown, cart, setCart,
     selectedCustomer, setSelectedCustomer, selectedAddress, setSelectedAddress,
@@ -90,7 +90,6 @@ export default function AppViewRouter(props) {
     rndFocus, onRndFocusConsumed,
     caseFocus, onCaseFocusConsumed,
     logisticsFocus, onLogisticsFocusConsumed,
-    lastDocument, lastLabel,
   } = props;
   const [catalogFocus, setCatalogFocus] = useState(null);
   useEffect(() => {
@@ -108,18 +107,17 @@ export default function AppViewRouter(props) {
     inspectProduct, addToCart, createCustomer, submitOrder, mutateOrder,
     releaseReservation, markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder, adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
-    seedDemo, previewTemplate, refreshAudit,
+    seedDemo, previewTemplate,
     createInboundTask, createOutboundTasks, scanTask, advanceTask,
   } = actions;
 
   // Master-data CRUD props (AdminView dipakai ulang di beberapa domain hub via `only`).
   const adminProps = {
     data, loading, users, uoms, templates, entities, previewHtml,
-    auditLogs, auditFilters, setAuditFilters,
     onAdminCreate: adminCreate, onAdminPatch: adminPatch, onAdminDelete: adminDelete,
     onImportMaster: importMaster, onExportMaster: exportMaster,
     onPreviewTemplate: previewTemplate,
-    onRefreshAudit: refreshAudit, onShowDetail: setActiveDetail,
+    onShowDetail: setActiveDetail,
     // FASE F — kolom Tahap Produk butuh identitas aktor (wewenang rilis) + muat ulang.
     currentUser: user, onReload: actions.loadAll,
   };
@@ -148,9 +146,11 @@ export default function AppViewRouter(props) {
         />
       )}
       <BackToOriginBar origin={backTo} onBack={onBack} />
+      {/* G7-L6 — kotak "Cari di semua pengaturan"; saat dipakai, layar di bawahnya disembunyikan. Harus mendahului layar. */}
+      <PengaturanCari view={activeView} selectedEntity={selectedEntity} entities={entities} />
       <Suspense fallback={<ViewLoader />}>
       {/* Pengaturan & Master Data — hanya tab konfigurasi admin (master produk/kategori/uom/gudang telah pindah ke domain masing-masing). */}
-      {activeView === "admin" && <AdminView {...adminProps} onSeedDemo={seedDemo} only={["integrations", "audit"]} />}
+      {activeView === "admin" && <IntegrationsAuditView currentUser={user} onSeedDemo={seedDemo} />}
       {/* IA 2026-10 — fitur yang dulu tab di "Master Data & Audit", kini di domainnya (komponen sama = fitur utuh). */}
       {activeView === "customers-master" && <AdminView {...adminProps} only={["customers"]} />}
       {/* KP-T9 — layar Badan Usaha & Akses dipecah menjadi lima tab hub (Pengaturan › Perusahaan (PT) dan Pengguna & Hak
@@ -175,7 +175,8 @@ export default function AppViewRouter(props) {
           `doc-templates-basic` = alias (viewAliases.js); rute cadangan tetap merender layar utama tab dasar. */}
       {activeView === "doc-templates-basic" && <DocTemplatesView {...docTplProps} initialTab="dasar" />}
       {activeView === "pdf-templates" && <DocTemplatesView {...docTplProps} />}
-      {activeView === "document-center" && <DocumentCenter currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
+      {/* G7-L7 — alamat lama `documents` (Cetak PDF & Label) = Pusat Dokumen dengan jendela "Buat label produk" terbuka. */}
+      {(activeView === "document-center" || activeView === "documents") && <DocumentCenter currentUser={user} selectedEntity={selectedEntity} entities={entities} products={data.products || []} bukaLabel={activeView === "documents"} />}
       {activeView === "doc-trace" && (
         <DocTraceView
           currentUser={user}
@@ -196,7 +197,7 @@ export default function AppViewRouter(props) {
       {activeView === "md-warehouses" && (
         <WarehouseMasterView entities={entities} selectedEntity={selectedEntity} currentUser={user} />
       )}
-      {activeView === "reports" && <ManagerDashboard token={token} selectedEntity={selectedEntity} />}
+      {activeView === "reports" && <ManagerDashboard token={token} selectedEntity={selectedEntity} metrics={data.metrics} />}
       {/* Fase 3 · P8 (D-11) — `costing` = alias ke Profitabilitas & Margin tab katalog; rute cadangan = panel yang sama. */}
       {activeView === "costing" && <CostingView selectedEntity={selectedEntity} />}
       {activeView === "ar-aging" && <ARAgingView selectedEntity={selectedEntity} currentUser={user} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
@@ -281,6 +282,7 @@ export default function AppViewRouter(props) {
       {activeView === "interco-transfers" && <InterCompanyTransfers currentUser={user} />}
       {activeView === "orders" && <OrdersView orders={data.orders || []} loading={loading} user={user} onRefresh={actions.loadAll} onShowDetail={setActiveDetail} onSubmitForApproval={(id) => mutateOrder(`/sales-orders/${id}/submit-for-approval`, (order) => order.status === "approved" ? `${order.number} auto-approved (di bawah threshold).` : `${order.number} dikirim untuk approval (butuh ${order.required_approval_role || "approver"}).`)} onApprove={(id) => mutateOrder(`/sales-orders/${id}/approve`, (order) => `${order.number} approved.`)} onConfirm={(id) => mutateOrder(`/sales-orders/${id}/confirm`, (order) => `${order.number} confirmed.`)} onCancel={(id) => mutateOrder(`/sales-orders/${id}/cancel`, (order) => (order?.request && order?.message ? `${order.message}` : `${order.number} dibatalkan, stok unlock.`))} onGenerateDocument={generateDocument} onReleaseReservation={releaseReservation} onMarkDelivered={markDelivered} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
       {activeView === "tax-invoices" && <TaxInvoices currentUser={user} {...focusDocProps} />}
+      {activeView === "tax-output-recon" && <TaxOutputRecon currentUser={user} />}
       {/* FASE E-8 — MEJA ADMIN SALES & MEJA FINANCE. `onOpenDocument` dipakai supaya
           satu baris antrean melompat ke layar yang menanganinya (navigasi + auto-buka). */}
       {activeView === "sales-admin-desk" && (
@@ -330,6 +332,9 @@ export default function AppViewRouter(props) {
       {/* Fase 3 · P8 (D-06) — `my-approvals` = alias ke tab Matriks divisi; rute cadangan = panel yang sama. */}
       {activeView === "my-approvals" && <MyApprovalsView currentUser={user} selectedEntity={selectedEntity} onNavigate={(view) => onNavSelect(APPROVAL_HUB_OF[view] || view, view)} />}
       {activeView === "approval-rules" && <ApprovalRulesSettings currentUser={user} />}
+      {/* G7-L6 — Persetujuan R&D digabung ke Aturan Persetujuan (alias); rute cadangan membukanya di kelompok R&D. */}
+      {activeView === "rnd-divisions" && <ApprovalRulesSettings currentUser={user} bagian="rnd" />}
+      {activeView === "settings-rnd-team" && <DivisionsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "settings-dual-control" && <DualControlView selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "settings-doc-numbering" && <DocNumberingView currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "grade-master" && <GradeMasterView currentUser={user} />}
@@ -346,11 +351,11 @@ export default function AppViewRouter(props) {
         />
       )}
       {/* Fase 3 · P2 (P16-K1) — Pusat Pengaturan dikunci ke kelompok registri domain (configGroupViews.js). */}
-      {["settings-cfg-approval", "settings-cfg-sales", "settings-cfg-warehouse", "settings-cfg-purchasing", "settings-cfg-finance", "settings-cfg-hr", "settings-cfg-rnd", "settings-cfg-system"].includes(activeView) && (
+      {["settings-cfg-approval", "settings-cfg-sales", "settings-cfg-warehouse", "settings-cfg-purchasing", "settings-cfg-finance", "settings-cfg-hr", "settings-cfg-rnd", "settings-cfg-documents", "settings-cfg-system"].includes(activeView) && (
         <SettingsGroupView key={activeView} view={activeView} currentUser={user} selectedEntity={selectedEntity} entities={entities} {...cfgFocus} />
       )}
-      {/* KF-T4 — rute cadangan dua layar yang kini alias (viewAliases): dirender sebagai Persetujuan pada sub-judulnya. */}
-      {(activeView === "settings-cfg-documents" || activeView === "settings-cfg-notify") && (
+      {/* KF-T4 / G7-L6 — rute cadangan layar yang kini alias (viewAliases): Aturan Pengingat & Dokumen pada sub-judulnya. */}
+      {activeView === "settings-cfg-notify" && (
         <SettingsGroupView key={activeView} view={activeView} currentUser={user} selectedEntity={selectedEntity} entities={entities} {...cfgFocus} />
       )}
       {/* KP-T9 — layar Perangkat dipecah: Perangkat RFID (Sistem) dan Mesin Absen (SDM). */}
@@ -376,6 +381,7 @@ export default function AppViewRouter(props) {
       {/* KA-9 — tab Skema & Tarif; `incentive-rates` (Komisi Otomatis) & `incentive-schemes` (Skema Arsip) = aliasnya
           (KM-T5: dulu alias Target & Aturan); rute cadangan merender layar tujuan. Fokus kunci `commission.*` ikut. */}
       {activeView === "incentive-setup" && <IncentiveSetupView />}
+      {activeView === "incentive-rules" && <IncentiveRulesView />}
       {["incentive-scheme", "incentive-rates", "incentive-schemes"].includes(activeView) && <IncentiveSchemeView {...cfgFocus} />}
       {activeView === "incentive-capaian" && <CapaianView currentUser={user} />}
       {activeView === "incentive-sheets" && <IncentiveSheetsView currentUser={user} {...focusDocProps} />}
@@ -418,7 +424,6 @@ export default function AppViewRouter(props) {
       {activeView === "mkt-campaigns" && <MktCampaigns currentUser={user} />}
       {activeView === "mkt-analytics" && <MarketingAnalytics currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "mkt-accounts" && <SocialAccounts currentUser={user} selectedEntity={selectedEntity} />}
-      {activeView === "rnd-divisions" && <DivisionsView section="matrix" currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "supplier-items" && <SupplierItemsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "purchase-approval" && <PurchaseApprovalView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "cash-management" && <CashManagementView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
@@ -435,7 +440,9 @@ export default function AppViewRouter(props) {
       {activeView === "interco-returns" && <IntercoView key="interco-returns" currentUser={user} selectedEntity={selectedEntity} entities={entities} only={["returns", "return-inbox"]} {...focusDocProps} />}
       {activeView === "repair-orders" && <RepairOrdersView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "todo-tasks" && <TodoView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
+      {activeView === "sales-dashboard" && <DasborPenjualan user={user} />}
       {activeView === "my-sales" && <PenjualanSayaView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "etalase" && <EtalaseView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "keep-pending" && <KeepPendingPanel selectedEntity={selectedEntity} onOpenDocument={openDocument} testPrefix="kp-page" />}
       {activeView === "internal-requests" && <InternalRequestsView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
@@ -464,6 +471,7 @@ export default function AppViewRouter(props) {
       {activeView === "hr-payslips" && <PayrollRunsView currentUser={user} selectedEntity={selectedEntity} cariAwal {...focusDocProps} />}
       {activeView === "hr-payroll-remittances" && <PayrollRemittancesView />}
       {activeView === "hr-pay-components" && <PayComponentsView />}
+      {activeView === "hr-pay-inputs" && <PayInputsView />}
       {activeView === "hr-holidays" && <HolidaysView />}
       {activeView === "hr-leave" && <LeaveView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-overtime" && <OvertimeView currentUser={user} selectedEntity={selectedEntity} />}
@@ -487,7 +495,6 @@ export default function AppViewRouter(props) {
       {activeView === "cs-rfid-lokasi" && <RfidLocationsView currentUser={user} selectedEntity={selectedEntity} />}
       {isComingSoon && <ComingSoon title={pageMeta.title} kicker={pageMeta.kicker} onBack={() => onNavSelect(defaultNavIdForRole(user?.role), defaultViewForRole(user?.role))} />}
       {activeView === "escalations" && <EscalationManagement user={user} />}
-      {activeView === "documents" && <DocumentsView templates={templates} loading={loading} lastDocument={lastDocument} lastLabel={lastLabel} onGenerateLabel={generateLabel} products={data.products || []} />}
       </Suspense>
       <PartyCardHost currentUser={user} selectedEntity={selectedEntity} />
       <DocPreviewHost currentUser={user} />

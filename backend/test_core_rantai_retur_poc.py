@@ -622,12 +622,21 @@ def step4_customer_return(adm_a, mgr_a):
         return False
     ok(f"{cur['number']} berstatus {cur['status']} — barang sudah jadi hak pelanggan")
 
+    # G6-C — retur baru bawaannya alur ringkas; rantai ini menguji alur lama (inspeksi → karantina → antar-PT), jadi katup
+    # per PT dimatikan HANYA selama returnya dibuat (alur dipotret ke dokumen), lalu dicabut lagi.
+    katup = {"key": "returns.alur_dua_tahap", "scope_type": "entity", "scope_id": ENT_A,
+             "reason": f"{MARK} rantai retur alur lama"}
+    kt = adm_a.put(f"{API}/config/values", json={"items": [{**katup, "value": False}]}, timeout=30)
+    if kt.status_code != 200:
+        bad(f"Alur lama gagal dipilih untuk {ENT_A} ({kt.status_code} {kt.text[:200]})")
+        return False
     r = adm_a.post(f"{API}/sales-returns", json={
         "order_id": so["id"], "return_type": "retur",
         "items": [{"product_id": PROD, "product_name": PROD_NAME,
                    "quantity_returned": RET_QTY, "unit": "yard",
                    "reason": "Warna tidak sesuai contoh", "condition": "damaged"}],
         "notes": f"{MARK} retur Customer A", "submit_now": True}, timeout=60)
+    adm_a.post(f"{API}/config/values/clear", json={**katup, "value": None}, timeout=30)
     if r.status_code != 200:
         bad(f"Retur pelanggan gagal dibuat ({r.status_code} {r.text[:300]})")
         return False

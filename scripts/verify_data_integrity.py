@@ -32,7 +32,7 @@ import re
 import os
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 from integrity_pelanggan import layer_pelanggan_invariants   # PLG-T6
@@ -100,6 +100,16 @@ CONCEPTS = [
 ]
 
 results = {"pass": 0, "fail": 0, "warn": 0}
+
+
+def hari_kunci(stempel):
+    """Hari yang sah di kunci harian (`…:<YYYY-MM-DD>`) untuk stempel UTC itu: tanggal WIB, atau tanggal UTC untuk
+    data sebelum hari notifikasi dihitung menurut WIB."""
+    try:
+        t = datetime.fromisoformat(str(stempel or "").replace("Z", "+00:00"))
+    except ValueError:
+        return {str(stempel or "")[:10]}
+    return {t.date().isoformat(), (t + timedelta(hours=7)).date().isoformat()}
 
 
 def line(tag, color, msg, detail=""):
@@ -1665,7 +1675,7 @@ async def layer_incentive_invariants(db):
         return
     for tag, bad, ok_msg, hint in (
             ("INV-KM-1", bad1, f"INV-KM-1: omzet fakta = pendapatan buku besar ({len(months)} PT-bulan)",
-             "→ Kinerja & Insentif › Target & Aturan › Pencocokan angka menampilkan pesanan penyebabnya"),
+             "→ Kinerja & Insentif › Aturan Insentif › Pencocokan angka menampilkan pesanan penyebabnya"),
             ("INV-KM-2", bad2, f"INV-KM-2: pencairan + kas belum dialokasikan = kwitansi = kas masuk ({len(months)} PT-bulan)",
              "→ periksa kwitansi penyebabnya di Pencocokan angka")):
         if bad:
@@ -1930,7 +1940,7 @@ async def layer_scheduler_invariants(db):
     outbox = await db.sys_wa_outbox.find({}, {"_id": 0}).to_list(50000)
     st = await db.system_settings.find_one({"scope": "alerts"}, {"_id": 0}) or {}
 
-    VALID_RUN_STATUS = {"success", "failed", "running"}
+    VALID_RUN_STATUS = {"success", "sebagian", "failed", "running"}   # sebagian = ada butir gagal, lainnya jalan
     VALID_SEVERITY = {"info", "warning", "critical"}
     VALID_WA_STATUS = {"simulated", "sent", "failed"}
     VALID_PROVIDER = {"simulated", "meta_cloud", "fonnte"}
@@ -1948,9 +1958,14 @@ async def layer_scheduler_invariants(db):
             bad1.append(f"{rid}(job_id/label kosong)")
         if float(r.get("duration_ms", 0) or 0) < 0:
             bad1.append(f"{rid}(durasi negatif)")
-        for k in ("created", "scanned", "wa_queued"):
+        for k in ("created", "scanned", "wa_queued", "gagal"):
             if float(r.get(k, 0) or 0) < 0:
                 bad1.append(f"{rid}({k} negatif)")
+        gagal = float(r.get("gagal", 0) or 0)
+        if r.get("status") == "sebagian" and gagal <= 0:
+            bad1.append(f"{rid}(sebagian gagal tanpa jumlah gagal)")
+        if r.get("status") == "success" and gagal > 0:
+            bad1.append(f"{rid}(sukses padahal {gagal:g} butir gagal)")
         fin, sta = r.get("finished_at") or "", r.get("started_at") or ""
         if fin and sta and fin < sta:
             bad1.append(f"{rid}(finished < started)")
@@ -1976,8 +1991,8 @@ async def layer_scheduler_invariants(db):
             bad2.append(f"{nid}(type/title kosong)")
         if not isinstance(n.get("read"), bool):
             bad2.append(f"{nid}(read bukan bool)")
-        ref, day = n.get("ref") or "", (n.get("created_at") or "")[:10]
-        if ref and n.get("dedupe_key") != f"{n.get('type')}:{ref}:{day}":
+        ref = n.get("ref") or ""
+        if ref and n.get("dedupe_key") not in {f"{n.get('type')}:{ref}:{h}" for h in hari_kunci(n.get("created_at"))}:
             bad2.append(f"{nid}(dedupe_key drift)")
     if bad2:
         results["fail"] += 1
@@ -2114,8 +2129,9 @@ async def layer_scheduler_invariants(db):
     seen_digest = set()
     for d in digests:
         did = d.get("id", "?")
-        day_d = (d.get("created_at") or "")[:10]
-        if d.get("dedupe_key") != f"digest:{day_d}|{d.get('to')}":
+        sah = {f"digest:{h}|{d.get('to')}": h for h in hari_kunci(d.get("created_at"))}
+        day_d = sah.get(d.get("dedupe_key"), (d.get("created_at") or "")[:10])
+        if d.get("dedupe_key") not in sah:
             bad6.append(f"{did}(dedupe_key digest tidak standar)")
         if "RINGKASAN HARIAN" not in (d.get("text") or ""):
             bad6.append(f"{did}(isi bukan ringkasan)")
@@ -2271,9 +2287,9 @@ async def layer_ps21_invariants(db):
     bad_key, keys = [], []
     for n in notifs:
         key, ref = n.get("dedupe_key") or "", n.get("ref") or ""
-        day = (n.get("created_at") or "")[:10]
         keys.append(key)
-        if not key or not ref or not key.endswith(day) or not key.startswith(n.get("type", "")):
+        if (not key or not ref or key[-10:] not in hari_kunci(n.get("created_at"))
+                or not key.startswith(n.get("type", ""))):
             bad_key.append(n.get("id"))
     dupes = len(keys) - len(set(keys))
     if bad_key or dupes:

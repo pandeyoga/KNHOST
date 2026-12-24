@@ -88,14 +88,16 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      # rute cadangan, sah sebagai `hidden_views` (menyembunyikan chip jenisnya), dan dipakai `canOpen` layar.
      "nav": ["rnd-hub", "rnd-specs", "rnd-samples", "rnd-revalidation", "rnd-labdip", "rnd-handfeel",
              "rnd-proofing", "rnd-reports",
-             "settings-hub", "settings-rnd", "settings-cfg-rnd"]},
+             "settings-hub", "settings-rnd", "settings-cfg-rnd",
+             "settings-access", "settings-rnd-team"]},   # G7-L6 — Tim R&D (dulu di bawah R&D & Desain)
     {"id": "design", "group": "Produk & Desain", "label": "Desain & Desainer",
      "description": "Permintaan desain, galeri desain & pattern, KPI desainer.",
      "resources": ["design_request", "design_ownership"],
      "nav": ["designer-hub", "design-requests", "designer-kpi", "rnd-designs",
              "cs-design-gallery", "rnd-divisions",   # fase 3 · P8 (D-09) — cs-design-gallery = alias mode Galeri
-             # Pengaturan › Persetujuan (Persetujuan R&D) + Gudang, Pembelian & Produksi › R&D & Desain (aturan & tim).
-             "settings-hub", "settings-approval", "settings-rnd", "settings-cfg-rnd"]},
+             # G7-L6 — `rnd-divisions` = alias ke Aturan Persetujuan; divisi, tim, dan matriksnya kini di Pengguna & Hak
+             # Akses › Tim R&D. Aturan R&D tetap di Gudang, Pembelian & Produksi › R&D & Desain.
+             "settings-hub", "settings-access", "settings-rnd-team", "settings-rnd", "settings-cfg-rnd"]},
     {"id": "marketing", "group": "Penjualan", "label": "Marketing & Sosial Media",
      "description": "Kalender konten, kampanye, persetujuan konten, performa post.",
      "resources": ["marketing"],
@@ -149,7 +151,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["ar_receipt", "tax_invoice", "payment_plan", "penalty", "payment_variance", "credit_profile",
                    "payment_report"],   # LB-T1 — lapor bayar CBD & DP
      "nav": ["keuangan", "ar-aging", "advance-report", "payment-plans", "store-credit", "customers-crm",
-             "akuntansi", "tax-hub", "tax-invoices", "cs-pajak",   # fase 3 · P8: Pajak ada di grup Akuntansi & Pajak
+             "akuntansi", "tax-hub", "tax-invoices", "tax-output-recon", "cs-pajak",   # fase 3 · P8: grup Akuntansi & Pajak
              "settings-hub", "settings-finance", "settings-cfg-finance"]},   # fase 3 · P8 — aturan piutang & pajak
     {"id": "finance_ops", "group": "Keuangan", "label": "Kas, Bank & Kasus Keuangan",
      "description": "Dasbor keuangan, rekening & saldo, transaksi kas, rekonsiliasi bank, kasus uang nyangkut, amandemen.",
@@ -189,7 +191,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "nav": ["hrd", "hr-people", "hr-employees", "hr-org-units", "hr-attendance-hub",
              "hr-attendance", "hr-leave", "hr-overtime", "hr-live-tracking",
              "hr-attendance-setup", "hr-payroll-hub", "hr-payroll-runs", "hr-payslips", "hr-payroll-remittances",
-             "hr-pay-components",   # PY-T1 — tab Komponen & Masukan
+             "hr-pay-components", "hr-pay-inputs",   # PY-T1 — tab Komponen Gaji · Masukan Bulanan (G7-L5)
              "hr-holidays",         # PY-T3 — tab Pengaturan › SDM › Kalender Libur
              "hr-kpi-hub", "cs-kpi",
              # Fase 3 · P8 (P16-K1, D-29) — Shift & Lokasi Absen + aturan SDM di Pengaturan › SDM; KP-T9 — mesin absen
@@ -234,6 +236,11 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["sales_force", "credit_override"],
      # CR-T3 — izin kredit diajukan dari kartu pelanggan dan checkout (menu Pelanggan & CRM, `customers-crm`).
      "nav": ["settings-hub", "settings-sales", "incentive-rates", "customers-crm"]},
+    # Gelombang besar G5-A — angka penjualan (dulu tersebar di Pesanan, Ringkasan, dan beranda).
+    {"id": "sales_dashboard", "group": "Penjualan", "label": "Dasbor Penjualan",
+     "description": "Angka penjualan per tanggal, pelanggan, barang, kota, dan sales, berikut pembandingnya. Isinya mengikuti "
+                    "cakupan data peran (sales hanya melihat bagiannya); 'Unduh' membuat laporan Excel dan PDF.",
+     "resources": ["sales_dashboard"], "nav": ["penjualan", "sales-dashboard"]},
     {"id": "costing", "group": "Alat", "label": "HPP & Margin Produk",
      "description": "Harga pokok rata-rata (HPP) per produk dan kolom biaya/margin di layar lain. Tanpa izin ini kolom "
                     "biaya disembunyikan server.",
@@ -276,9 +283,8 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["settings", "integration"],
      "nav": ["settings-hub", "settings-system", "settings-config", "settings-cfg-system", "admin",
              "settings-approval", "approval-rules", "settings-cfg-approval", "settings-masters", "domain-registry",
-             # KF-T4 — `settings-cfg-documents` & `settings-cfg-notify` kini alias ke `settings-cfg-approval` (sub-judul
-             # "Rujukan antar dokumen" / "Pemberitahuan"), jadi grup induknya (`settings-documents`, `settings-notify`)
-             # tidak lagi diberikan modul ini: grup itu milik modul Dokumen dan Penjadwal (PR-T5 tetap).
+             # G7-L6 — `settings-cfg-documents` kembali menjadi tab (Dokumen & Notifikasi › Aturan Pengingat & Dokumen);
+             # grup induknya `settings-documents` sudah ditambahkan di bawah (KP-T5). `settings-cfg-notify` = alias.
              "settings-cfg-documents", "settings-cfg-notify"],
      "sensitive": True},
     # G4-E (N5-1) — Tugas Saya: tugas manual & berulang per staf (menu `todo-tasks`; antrean `tugas_saya` di Meja Saya).
@@ -394,12 +400,13 @@ del _m, _rep, _nav
 
 # ─── KM-T1 — Meja Insentif: modul akses "Kinerja & Insentif" (docs/blueprint/unit/KM-T1.md, "Izin dan peran") ──────
 # Sumber daya `incentive` (target per PT per jenis periode, komponen insentif, definisi angka, pencocokan angka); tab
-# SDM › Kinerja & Insentif › Target & Aturan (`incentive-setup`). Ditaruh sesudah modul SDM & Penggajian (grup sama).
+# SDM › Kinerja & Insentif › Target Sales (`incentive-setup`) · Aturan Insentif (`incentive-rules`). Ditaruh sesudah modul
+# SDM & Penggajian (grup sama).
 MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "hr") + 1, {
     "id": "incentive", "group": "Organisasi", "label": "Kinerja & Insentif",
     "description": "Target omzet dan pencairan per sales per PT (bulan, triwulan, tahun), komponen insentif, definisi "
                    "angka, dan pencocokan omzet dengan buku besar serta pencairan dengan kas masuk.",
-    "resources": ["incentive"], "nav": ["hrd", "hr-kpi-hub", "incentive-setup",
+    "resources": ["incentive"], "nav": ["hrd", "hr-kpi-hub", "incentive-setup", "incentive-rules",
                                         # KM-T2 — tab Capaian (`incentive.view`; kolom margin `incentive.view_margin`)
                                         "incentive-capaian",
                                         # KM-T3 — tab Lembar Insentif (`incentive.prepare` / `incentive.approve`)
@@ -499,6 +506,13 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
                     "lihat kapan dibuka serta barang apa yang dilihat."),
     # Tab di menu Pelanggan; menunya sendiri tetap menuntut `customer.view` (VIEW_RESOURCE_OVERRIDES di bawah).
     "resources": ["ekatalog"], "nav": ["penjualan", "customers-crm", "ekatalog"]})
+
+# Gelombang besar G5-B — modul "Sorotan Etalase" di grup Penjualan: menu Penjualan › Sorotan Etalase (`etalase`).
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "ekatalog") + 1, {
+    "id": "etalase", "group": "Penjualan", "label": "Sorotan Etalase",
+    "description": ("Menyusun deretan barang yang ditonjolkan di layar kasir dan katalog HP (mis. Produk fokus, Baru datang, "
+                    "Promo): nama, isi, urutan, tanggal tayang, dan menyalakan atau mematikan Produk Terlaris."),
+    "resources": ["etalase"], "nav": ["penjualan", "etalase"]})
 
 # BSK (Barang BS, spec §12) — modul "Barang BS": Stok BS, karung kiloan, jenis BS (sumber daya `bs`).
 MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
@@ -775,6 +789,9 @@ RESOURCE_LABEL["ekatalog"] = "E-katalog"   # G8-A
 ACTION_LABEL.update({"ekatalog.view": "Lihat e-katalog, jejak dibuka, dan PDF-nya",
                      "ekatalog.create": "Buat e-katalog dan tautannya untuk pelanggan",
                      "ekatalog.update": "Perbarui isi dan cabut tautan e-katalog"})
+RESOURCE_LABEL["etalase"] = "Sorotan Etalase"   # gelombang besar G5-B
+ACTION_LABEL.update({"etalase.view": "Lihat susunan sorotan etalase",
+                     "etalase.update": "Susun, urutkan, dan matikan bagian sorotan etalase"})
 # BSK-T4 (spec §12) — aksi berisiko `bs.approve`.
 SENSITIVE_ACTIONS[("bs", "approve")] = ("menyetujui penghapusan BS, menerima BS dari PO, dan menurunkan nilai barang — "
                                         "membebankan nilai persediaan")
@@ -1000,6 +1017,8 @@ VIEW_RESOURCE_OVERRIDES: Dict[str, List[str]] = {
     # PR-T2 — menu hanya untuk pemegang izinnya (bukan semua pemegang modul Laporan / Penjualan).
     "costing": ["costing"],
 }
+# G7-L6 — tab Tim R&D dibuka izin `rnd` (GET /api/rnd/divisions = `rnd.view`; menempatkan orang = `rnd.manage_org`).
+VIEW_RESOURCE_OVERRIDES["settings-rnd-team"] = ["rnd"]
 # KF-T6 — tab Kontrol dua orang dibuka izin `settings` (GET /api/kontrol/aturan = `settings.view`).
 VIEW_RESOURCE_OVERRIDES["settings-dual-control"] = ["settings"]
 # KP-T5 — tab Penomoran Dokumen dibuka izin `settings` (GET /api/doc-numbering = `settings.view`).
@@ -1017,7 +1036,8 @@ VIEW_RESOURCE_OVERRIDES["settings-cfg-finance"] = ["settings", "entity"]
 VIEW_RESOURCE_OVERRIDES["settings-cfg-finance"].append("cash")
 # KP-T7 — kunci pengingat/penjadwal (izin `scheduler.configure`) masuk kelompok "notifikasi", "keuangan-dasar",
 # "persetujuan", dan "rnd"; aturan KF-T1 (U14): tab kelompok itu juga terbuka bagi pemegang izin pengubah kuncinya.
-for _v in ("settings-cfg-notify", "settings-cfg-finance", "settings-cfg-approval", "settings-cfg-rnd"):
+# G7-L6 — kunci pengingat pindah dari kelompok "persetujuan" ke "pengingat-dokumen" (layar `settings-cfg-documents`).
+for _v in ("settings-cfg-notify", "settings-cfg-documents", "settings-cfg-finance", "settings-cfg-rnd"):
     VIEW_RESOURCE_OVERRIDES[_v] = [*VIEW_RESOURCE_OVERRIDES[_v], "scheduler"]
 del _v
 # PK-36 — kunci `gl.jurnal_manual_akun_kontrol` (kelompok "keuangan-dasar") diubah pemegang `accounting.manage`; aturan
@@ -1059,6 +1079,7 @@ VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
 # BSK-T9 — tab Stok & ATP › Barang BS dibuka izin `bs` (GET /api/bs/stok = `bs.view`).
 VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
 VIEW_RESOURCE_OVERRIDES["ekatalog"] = ["ekatalog"]   # G8-A
+VIEW_RESOURCE_OVERRIDES["etalase"] = ["etalase"]     # gelombang besar G5-B
 # G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]
@@ -1165,7 +1186,8 @@ VIEW_ACTION_REQUIREMENTS["return-claims"] = [("sales_return", "view")]
 # endpoint utamanya). Menu bersama modul lain (`hrd`, `hr-kpi-hub`, `settings-hub`) tidak diberi syarat.
 PYT4_HR_SCREENS = ("hr-people", "hr-employees", "hr-org-units", "hr-attendance-hub", "hr-attendance", "hr-leave",
                    "hr-overtime", "hr-live-tracking", "hr-attendance-setup", "hr-payroll-runs", "hr-payslips",
-                   "hr-pay-components", "hr-holidays", "cs-kpi", "settings-hr", "settings-attendance-devices")
+                   "hr-pay-components", "hr-pay-inputs", "hr-holidays", "cs-kpi", "settings-hr",
+                   "settings-attendance-devices")
 for _v in PYT4_HR_SCREENS:
     VIEW_ACTION_REQUIREMENTS[_v] = [("hr", _a) for _a in full_actions("hr")]
 # `settings-cfg-hr` juga dibuka pemegang `settings` (KF-T1, `VIEW_RESOURCE_OVERRIDES`).
@@ -1247,3 +1269,8 @@ def module_of_link(link: str) -> str:
 # GRG (spec greige keluar per yard §6.3) — setujui kiriman bahan makloon di luar toleransi (modul Pemasok & Makloon,
 # sumber daya `makloon_order`; dibaca saat dipakai lewat `ACTION_LABEL`/`labels_dictionary`).
 ACTION_LABEL.update({"makloon_order.approve_issue_deviation": "Setujui kirim bahan di luar toleransi"})
+
+# Gelombang besar G5-A — modul "Dasbor Penjualan" (`/api/penjualan/*`).
+RESOURCE_LABEL["sales_dashboard"] = "Dasbor Penjualan"
+ACTION_LABEL.update({"sales_dashboard.view": "Lihat angka penjualan (menurut cakupan data perannya)",
+                     "sales_dashboard.export": "Unduh laporan penjualan (Excel dan PDF)"})

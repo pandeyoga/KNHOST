@@ -116,6 +116,26 @@ E("sales.special_order_multi_item_min", group="harga-diskon", section="pesanan-k
   example="2 → pesanan khusus berisi dua barang dihitung harganya per barang",
   consumers=("services/special_order_phase2.py:multi_item_min",), **_P)
 
+# G6-A — lama bawaan tiap tahap pesanan khusus. Dipakai menyusun rencana saat pesanan disetujui dan memperkirakan tahap yang
+# belum diisi tanggalnya oleh divisinya. Pembaca: `services/special_order_perkiraan.py:lama_tahap`.
+for _k, _hari, _nama, _isi, _sebelum in (
+        ("desain", 7, "desain", "Dari permintaan desain masuk sampai desain disetujui.", "permintaan masuk"),
+        ("labdip", 7, "labdip", "Dari permintaan labdip masuk sampai warnanya diputus.", "permintaan masuk"),
+        ("sample", 7, "sample", "Dari desain disetujui sampai sample cetaknya diputus.", "desain disetujui"),
+        ("acc", 3, "ACC pelanggan dan harga", "Dari sample siap sampai pelanggan setuju dan harganya dikunci.", "sample siap"),
+        ("bahan", 21, "bahan dan pembelian", "Dari harga dikunci sampai kain dari pemasok diterima.", "harga dikunci"),
+        ("makloon", 14, "makloon", "Dari harga dikunci sampai kain kembali dari mitra makloon.", "harga dikunci"),
+        ("qc", 2, "QC dan terima barang", "Dari kain datang sampai lolos periksa dan siap dikirim.", "kain datang"),
+        ("kirim", 2, "kirim ke pelanggan", "Dari barang siap sampai diterima pelanggan.", "barang siap")):
+    E(f"sales.special_order_lama_{_k}", group="harga-diskon", section="pesanan-khusus", type="duration", default=_hari,
+      min=0, max=180, step=1, unit="hari", scopes=_GE,
+      label=f"Lama tahap {_nama}",
+      help=f"{_isi} Dipakai selama divisinya belum mengisi tanggal perkiraan. 0 = dianggap selesai di hari yang sama.",
+      impact="Rencana pesanan khusus yang disetujui sesudah perubahan ikut berubah. Pesanan yang sudah berjalan tetap memakai "
+             "rencana lamanya; perkiraan tahap yang belum diisi divisinya ikut berubah.",
+      example=f"{_hari} → {_sebelum} 1 Agustus, perkiraan selesai {1 + _hari} Agustus",
+      consumers=("services/special_order_perkiraan.py:lama_tahap",), **_P)
+
 _KATALOG = ("services/sample_sale_service.py:catalogue_qty",)
 E("sales.sample_catalogue_base_qty", group="harga-diskon", section="pesanan-khusus", type="decimal", default=1, min=0.1,
   max=100, step=0.1, unit="yard", scopes=_GE,
@@ -244,9 +264,11 @@ E("finance.rounding_tolerance_rupiah", group="keuangan-dasar", section="tutup-bu
   label="Selisih yang dianggap pembulatan (Rp)",
   help="Selisih pencocokan nilai persediaan dengan pembukuan sampai angka ini ditandai sebagai pembulatan, bukan "
        "kesalahan. 0 = tidak ada toleransi.",
-  impact="Layar pencocokan persediaan menyebut \"cocok\" atau \"pembulatan\" untuk selisih sampai angka ini.",
+  impact="Layar pencocokan persediaan menyebut \"cocok\" atau \"pembulatan\" untuk selisih sampai angka ini; sisa tagihan "
+         "sampai angka ini tidak masuk daftar tagih Meja Admin Sales.",
   example="1 → selisih Rp 0,40 ditandai pembulatan; selisih Rp 5 harus dijelaskan",
-  consumers=("services/gl_service.py:inventory_reconciliation", "services/gl_service.py:inventory_drift_explain"),
+  consumers=("services/gl_service.py:inventory_reconciliation", "services/gl_service.py:inventory_drift_explain",
+             "services/work_desk_service.py:_tanpa_sisa_pembulatan"),
   **_P)
 
 E("periode.suspense_reason_min_chars", group="keuangan-dasar", section="tutup-buku", type="int", default=5, min=1,

@@ -44,7 +44,11 @@ jest.mock("../../components/KNMonthPicker", () => ({
   default: (p) => <input data-testid={p["data-testid"]} value={p.value || ""} onChange={(e) => p.onChange?.(e.target.value)} />,
   formatPeriodId: (v) => v,
 }));
-jest.mock("../../components/PaginationBar", () => (p) => <div data-testid={p.testId}>{p.total}</div>);
+jest.mock("../../components/PaginationBar", () => ({
+  __esModule: true,
+  default: (p) => <div data-testid={p.testId}>{p.total}</div>,
+  propHalaman: (h) => ({ page: h.page, total: h.total }),
+}));
 
 /* eslint-disable import/first */
 import ARAgingDetail from "../finance/ARAgingDetail";
@@ -53,7 +57,7 @@ import ARReceiptsHistory from "../crm/ARReceiptsHistory";
 import CustomerBillingTab from "../crm/CustomerBillingTab";
 import CustomerStatementTab from "../crm/CustomerStatementTab";
 import TaxInvoices from "../finance/TaxInvoices";
-import PaymentVarianceQueue from "../finance/payments/PaymentVarianceQueue";
+import PaymentPlansView from "../finance/payments/PaymentPlansView";
 import { invalidatePaymentMethods } from "../../config/paymentMethods";
 /* eslint-enable import/first */
 
@@ -165,6 +169,7 @@ test("Kwitansi: nomor kwitansi & tiap pesanan teralokasi jadi DocLink sendiri; a
   expect(preview).toHaveBeenLastCalledWith({ docType: "sales_order", docId: "so1", number: "KSC/SO-1", entityId: "ent_ksc" });
   expect(norm(q("ar-history-allocs-r1").textContent)).toBe("KSC/SO-1, SO-LAMA");
   expect(document.body.querySelectorAll('button[data-testid^="ar-history-order-r1-"]').length).toBe(1);   // SO-LAMA = teks
+  await click(q("ar-history-row-r1"));                       // G7-L4: Jejak ada di jendela rincian kwitansi
   await click(q("ar-history-trace-r1"));
   expect(mockTrace).toHaveBeenCalledWith({ docType: "ar_receipt", docId: "r1", number: "AR-1" });
 });
@@ -222,7 +227,7 @@ test("Faktur Keluaran: nomor pesanan membuka pratinjau (tak pindah layar); rinci
   await click(q("fkt-source-f1"));
   expect(preview).toHaveBeenLastCalledWith({ docType: "sales_order", docId: "so1", number: "SO-1", entityId: "ent_ksc" });
   expect(openDocument).not.toHaveBeenCalled();
-  await click(q("fkt-detail-f1"));
+  await click(q("fkt-row-f1"));                                         // G7-L5 — klik baris = rincian
   const lines = norm(q("fkt-detail-lines").textContent);
   expect(lines).toContain("Katun A");
   expect(lines).toContain("KA-01");
@@ -233,7 +238,10 @@ test("Selisih bayar: nomor kwitansi membuka pratinjau; Jejak tetap", async () =>
   routeGet({ "/payment-variances/meta": { reasons: [] }, "/payment-variances": {
     items: [], stats: {}, pending: [{ receipt_id: "r1", number: "AR-1", customer_name: "Toko A", direction: "short", delta: -100,
       funds: 1000, entity_id: "ent_ksc", receipt_date: "2026-11-10" }] } });
-  await mount(<PaymentVarianceQueue currentUser={user({ ar_receipt: ["view"] })} selectedEntity="ent_ksc" />);
+  // G7-L4: selisih bayar satu tabel dengan denda & jadwal (Rencana & Denda); Jejak di jendela rinciannya.
+  await mount(<PaymentPlansView currentUser={user({ ar_receipt: ["view"] })} selectedEntity="ent_ksc" />);
+  await act(async () => { await new Promise((r) => { setTimeout(r, 350); }); });   // jeda ketik kotak cari
+  await click(q("pp-row-sp-r1"));
   await click(q("pv-pending-doc-r1"));
   expect(preview).toHaveBeenLastCalledWith({ docType: "ar_receipt", docId: "r1", number: "AR-1", entityId: "ent_ksc" });
   await click(q("pv-pending-trace-r1"));

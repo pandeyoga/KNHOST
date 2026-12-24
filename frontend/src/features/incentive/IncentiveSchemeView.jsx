@@ -20,10 +20,12 @@
  * Tinjauan akhir: T9 — bagian tertanam memakai `focusWithoutSearch` (kartu dibuka & digulir, tanpa "Hasil pencarian
  * “commission.…”"); M3/M5 — bagian 3 meneruskan `caps.global_write` (pilihan/ubah tarif Semua PT) dan
  * `commission.price_basis` (petunjuk pita artikel) ke pop-up tarif dan daftar tarif Semua PT.
+ * G7-L5 — satu baris per aturan (`AturanList`), diubah di tempat: Sumber insentif · Cara menghitung komisi · Akrual · Coba
+ * hitung, lalu tabel tarif, pengali harga, pengali capaian, dan batas margin (tanpa nomor bagian).
  */
 import { useCallback, useEffect, useState } from "react";
-import { Calculator, ChevronDown, ChevronRight, Coins, Gauge, Percent, Settings2, Shield, SlidersHorizontal, Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import AturanList, { AturanBaris } from "../../components/AturanList";
 import EntityRequiredNotice from "../../components/EntityRequiredNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -44,8 +46,8 @@ import { TEKS_BERLAKU } from "./RateFormModal";
 import { komisiOtomatisJalan } from "./incentiveModes";
 
 export const TEKS_SEMUA_PT = "Pilih satu PT di pemilih PT (kanan atas) untuk mengatur sumber insentif, tarif per PT, "
-  + "nilai khusus PT, dan simulasi. Di mode Semua PT yang bisa diubah: tarif Semua PT dan aturan grup bagian 3–5 (di bawah).";
-export const TEKS_STRATEGI_LANJUTAN = "Skema tarif per artikel di atas hanya dipakai bila cara menghitung komisi = "
+  + "nilai khusus PT, dan simulasi. Di mode Semua PT yang bisa diubah: tarif Semua PT dan aturan grup di bawah.";
+export const TEKS_STRATEGI_LANJUTAN = "Tarif per artikel hanya dipakai bila cara menghitung komisi = "
   + "“Per SKU (tarif per barang)”.";
 export const TEKS_TANPA_LIHAT = "Melihat skema & tarif komisi butuh akses Lihat di modul Pengawasan Tim Sales & Kredit.";
 export const TEKS_SUMBER_TANPA_IZIN = "Melihat sumber insentif butuh akses Lihat di modul Kinerja & Insentif.";
@@ -74,17 +76,12 @@ export function bagianUntukKunci(key) {
   return Object.keys(KUNCI_BAGIAN).find((b) => KUNCI_BAGIAN[b].some((p) => String(key || "").startsWith(p))) || "";
 }
 
-function Bagian({ nomor, icon: Icon, judul, help, testId, children }) {
+/** Satu bagian: judul (?) lalu isinya. G7-L5 — tanpa kartu dan nomor: tiap aturan di dalamnya sudah satu baris. */
+function Bagian({ judul, help, testId, children }) {
   return (
-    <section className="section-card" data-testid={testId}>
-      <div className="section-head">
-        <h2 className="flex items-center gap-2">
-          {Icon && <Icon size={16} className="text-kn-action" aria-hidden="true" />}
-          {nomor ? `${nomor}. ${judul}` : judul}
-          {help && <HelpTip text={help} testId={`${testId}-help`} />}
-        </h2>
-      </div>
-      <div className="section-body space-y-2">{children}</div>
+    <section className="mb-5" data-testid={testId}>
+      <h2 className="kn-aturan-judul flex items-center gap-1.5">{judul}{help && <HelpTip text={help} label={judul} testId={`${testId}-help`} />}</h2>
+      {children}
     </section>
   );
 }
@@ -115,7 +112,7 @@ export default function IncentiveSchemeView({ focusKey = "", focusGroup = "", fo
   }, [focusNonce, lihat]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!lihat) {
     return (
-      <div className="space-y-4" data-testid="incentive-scheme-view">
+      <div data-testid="incentive-scheme-view">
         <p className="text-fs-13 text-kn-text-2" data-testid="scheme-no-access">{TEKS_TANPA_LIHAT}</p>
       </div>
     );
@@ -123,10 +120,10 @@ export default function IncentiveSchemeView({ focusKey = "", focusGroup = "", fo
   if (!siap) {
     // R15 — rute pohon tarif menolak "Semua PT"; tarif tingkat grup tetap bisa diubah lewat pop-up yang sama.
     return (
-      <div className="space-y-4" data-testid="incentive-scheme-view">
+      <div data-testid="incentive-scheme-view">
         <EntityRequiredNotice what="skema & tarif komisi" reason={TEKS_SEMUA_PT} when testId="scheme-all-pt" />
-        <Bagian icon={Coins} judul="Tarif Semua PT" testId="scheme-group-rates-card"
-          help="Tarif tingkat grup: berlaku untuk setiap PT yang tidak punya tarif sendiri di tingkat yang sama. Tarif baru untuk Semua PT dibuat dari satu PT (pop-up tarif › Berlaku untuk: Semua PT).">
+        <Bagian judul="Tarif Semua PT" testId="scheme-group-rates-card"
+          help="Tarif tingkat grup: berlaku untuk setiap PT yang tidak punya tarif sendiri di tingkat yang sama. Tarif baru untuk Semua PT dibuat dari satu PT (isian tarif, Berlaku untuk: Semua PT).">
           <GroupRatesList bolehUbahGrup={infoGrup.lintasPt} dasarHarga={infoGrup.dasarHarga} />
         </Bagian>
         <BagianPengaturanGrup entities={entities} cfgFocus={{ focusKey, focusGroup, focusNonce, onFocusConsumed }}
@@ -157,36 +154,24 @@ function useStrategi(entityId) {
     ulang: () => setMuat((n) => n + 1) };
 }
 
-/** R15 — bagian tertutup "Lanjutan": `commission.strategy` (Pusat Pengaturan tertanam). Mesin pengaturan baru dipasang saat
+/** R15 — baris tertutup "Cara menghitung komisi": `commission.strategy` (Pusat Pengaturan tertanam). Mesin pengaturan baru dipasang saat
  *  dibuka; deep link ke kunci strategi membukanya. Nilai yang termuat diteruskan ke induk (jenjang arsip tampil/hilang). */
 function BagianLanjutan({ entityId, entities, grup, strategi, labelStrategi, stratErr, onRetry, onStrategi, cfgFocus }) {
   const fokusDiSini = bagianUntukKunci(cfgFocus.focusKey) === "lanjutan";
   const [buka, setBuka] = useState(fokusDiSini);
   useEffect(() => { if (cfgFocus.focusNonce && fokusDiSini) setBuka(true); }, [cfgFocus.focusNonce, fokusDiSini]);
   return (
-    <section className="section-card" data-testid="scheme-advanced">
-      <div className="section-head">
-        <button type="button" className="ghost-button text-left" aria-expanded={buka} data-testid="scheme-advanced-toggle"
-          onClick={() => setBuka((v) => !v)}>
-          {buka ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-          <Settings2 size={14} className="text-kn-action" aria-hidden="true" />
-          <span className="font-bold text-kn-text">Lanjutan</span>
-          <span className="font-normal text-kn-text-2">{strategi && labelStrategi ? `· Cara menghitung komisi: ${labelStrategi}` : ""}</span>
-        </button>
-      </div>
+    <>
+      <AturanBaris testId="scheme-advanced" judul="Cara menghitung komisi" help={TEKS_STRATEGI_LANJUTAN} nilai={(strategi && labelStrategi) || "—"}
+        buka={buka} onBuka={setBuka} malas>
+        <PengaturanStrategi entityId={entityId} entities={entities} grup={grup} onStrategi={onStrategi} cfgFocus={cfgFocus} />
+      </AturanBaris>
       {stratErr && (
-        <div className="section-pad">
-          <ErrorNotice testId="scheme-strategy-error" message={`Cara menghitung komisi PT ini tidak bisa dibaca. ${stratErr}`.trim()}
-            onRetry={onRetry} />
+        <div className="p-3">
+          <ErrorNotice testId="scheme-strategy-error" message={`Cara menghitung komisi PT ini tidak bisa dibaca. ${stratErr}`.trim()} onRetry={onRetry} />
         </div>
       )}
-      {buka && (
-        <div className="section-body space-y-2">
-          <p className="text-fs-12 text-kn-text-2" data-testid="scheme-advanced-help">{TEKS_STRATEGI_LANJUTAN}</p>
-          <PengaturanStrategi entityId={entityId} entities={entities} grup={grup} onStrategi={onStrategi} cfgFocus={cfgFocus} />
-        </div>
-      )}
-    </section>
+    </>
   );
 }
 
@@ -229,20 +214,18 @@ function BagianPengali({ selectedEntity, entities, grup, fokus, kalimatCakupan, 
   const grupTerkunci = selectedEntity === "all" && !harga.loading && !harga.denied && !harga.caps?.global_write;
   return (
     <>
-      <Bagian nomor={3} icon={SlidersHorizontal} judul="Pengali harga" testId="scheme-price-card"
+      <Bagian judul="Pengali harga" testId="scheme-price-card"
         help="Komisi dikalikan menurut seberapa jauh harga jual di bawah harga acuan (atau menurut diskon baris, cara lama). Artikel boleh punya pita sendiri di pop-up tarifnya.">
-        <p className="text-fs-12 text-kn-text-2" data-testid="scheme-settings-scope">{kalimatCakupan}</p>
-        {grupTerkunci && <p className="text-fs-12 text-kn-warning-text" data-testid="scheme-group-readonly">{TEKS_GRUP_TERKUNCI}</p>}
+        <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="scheme-settings-scope">{kalimatCakupan}</p>
+        {grupTerkunci && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="scheme-group-readonly">{TEKS_GRUP_TERKUNCI}</p>}
         <PengaturanBagian s={harga} entities={entities} testIdPrefix="scheme-price-cfg" />
       </Bagian>
 
-      <Bagian nomor={4} icon={Gauge} judul="Pengali capaian" testId="scheme-achievement-card"
-        help="Opsional: komisi bulan itu dikalikan menurut capaian target bulanan sales.">
+      <Bagian judul="Pengali capaian" testId="scheme-achievement-card" help="Opsional: komisi bulan itu dikalikan menurut capaian target bulanan sales.">
         <PengaturanBagian s={capaian} entities={entities} testIdPrefix="scheme-achievement-cfg" />
       </Bagian>
 
-      <Bagian nomor={5} icon={Shield} judul="Batas margin" testId="scheme-cap-card"
-        help="Bawaan batas margin untuk tarif baru. Batas tiap tarif tampil dan diubah di baris tarifnya (bagian 2).">
+      <Bagian judul="Batas margin" testId="scheme-cap-card" help="Bawaan batas margin untuk tarif baru. Batas tiap tarif tampil dan diubah di baris tarifnya.">
         <PengaturanBagian s={batas} entities={entities} testIdPrefix="scheme-cap-cfg" />
       </Bagian>
     </>
@@ -258,9 +241,11 @@ function BagianPengaturanGrup({ entities, cfgFocus, onInfo }) {
   return (
     <>
       <BagianPengali selectedEntity="all" entities={entities} grup={grup} fokus={fokus} onInfo={onInfo}
-        kalimatCakupan={<>Bagian 3–5 dan Lanjutan di bawah adalah <b>aturan grup (Semua PT)</b>: berlaku untuk setiap PT yang tidak punya nilai sendiri. Nilai khusus satu PT diubah sesudah memilih PT itu.</>} />
-      <BagianLanjutan entityId="all" entities={entities} grup={grup} strategi={st.strategi} labelStrategi={st.label}
-        stratErr={st.err} onRetry={st.ulang} onStrategi={st.setStrategi} cfgFocus={cfgFocus} />
+        kalimatCakupan={<>Pengali, batas margin, dan cara menghitung di bawah adalah <b>aturan grup (Semua PT)</b>: berlaku untuk PT yang tidak punya nilai sendiri.</>} />
+      <AturanList judul="Lainnya">
+        <BagianLanjutan entityId="all" entities={entities} grup={grup} strategi={st.strategi} labelStrategi={st.label}
+          stratErr={st.err} onRetry={st.ulang} onStrategi={st.setStrategi} cfgFocus={cfgFocus} />
+      </AturanList>
     </>
   );
 }
@@ -293,57 +278,59 @@ function IsiSkema({ entityId, entities, cfgFocus }) {
   const mode = sakelar.mode;
   const otomatis = sakelar.state === "ready" && komisiOtomatisJalan(mode);
   const labelStrategi = st.label;
+  const [labelSumber, setLabelSumber] = useState("");
+  const [akrual, setAkrual] = useState("");
   return (
-    <div className="space-y-4" data-testid="incentive-scheme-view">
+    <div data-testid="incentive-scheme-view">
       <EntityScopeBanner testId="scheme-scope" />
 
-      <Bagian nomor={1} icon={Wallet} judul="Sumber insentif" testId="scheme-source-card"
-        help="Dari mana insentif sales PT ini dibayar lewat gaji: komisi otomatis dari tarif, Lembar Insentif yang disahkan pimpinan, atau keduanya.">
-        {sakelar.state === "loading" ? (
-          <p className="text-fs-13 text-kn-text-2" role="status" data-testid="scheme-source-loading">Memuat sumber insentif…</p>
-        ) : sakelar.state === "denied" ? (
-          <p className="text-fs-13 text-kn-text-2" data-testid="scheme-source-denied">{TEKS_SUMBER_TANPA_IZIN}</p>
-        ) : sakelar.state === "error" ? (
-          <ErrorNotice testId="scheme-source-load-error" message={`Sumber insentif tidak bisa dimuat. ${sakelar.err}`.trim()} onRetry={() => muatSakelar()} />
-        ) : (
-          <SchemeSourcePicker entityId={entityId} pt={pt} mode={mode} onSaved={() => muatSakelar(true)} />
+      <AturanList testId="scheme-aturan">
+        <AturanBaris testId="scheme-source-card" judul="Sumber insentif" nilai={sakelar.state === "ready" ? (labelSumber || "—") : ""}
+          help="Dari mana insentif sales PT ini dibayar lewat gaji: komisi otomatis dari tarif, Lembar Insentif yang disahkan pimpinan, atau keduanya."
+          buka={sakelar.state === "ready" ? undefined : true} aksi={sakelar.state === "ready" ? undefined : " "}>
+          {sakelar.state === "loading" ? (
+            <p className="text-fs-13 text-kn-text-2" role="status" data-testid="scheme-source-loading">Memuat sumber insentif…</p>
+          ) : sakelar.state === "denied" ? (
+            <p className="text-fs-13 text-kn-text-2" data-testid="scheme-source-denied">{TEKS_SUMBER_TANPA_IZIN}</p>
+          ) : sakelar.state === "error" ? (
+            <ErrorNotice testId="scheme-source-load-error" message={`Sumber insentif tidak bisa dimuat. ${sakelar.err}`.trim()} onRetry={() => muatSakelar()} />
+          ) : (
+            <SchemeSourcePicker entityId={entityId} pt={pt} mode={mode} onSaved={() => muatSakelar(true)} onLabel={setLabelSumber} />
+          )}
+        </AturanBaris>
+        <BagianLanjutan entityId={entityId} entities={entities} grup={grup} strategi={strategi} labelStrategi={labelStrategi}
+          stratErr={st.err} onRetry={st.ulang} onStrategi={st.setStrategi} cfgFocus={cfgFocus} />
+        {otomatis && (
+          <AturanBaris judul="Akrual komisi bulanan" testId="scheme-accrual-card" ubah="Buka" nilai={akrual}
+            help="Membukukan beban komisi otomatis bulan itu ke buku PT (Beban Insentif Penjualan / Hutang Insentif Penjualan).">
+            <KartuAkrual canWrite mode={mode} pt={pt} onStatus={setAkrual} />
+          </AturanBaris>
         )}
-      </Bagian>
+        <AturanBaris judul="Coba hitung komisi" testId="scheme-sim-card" ubah="Buka"
+          help="Komisi seorang sales pada satu bulan dengan aturan sekarang dibanding dengan tarif percobaan. Tidak menyimpan apa pun.">
+          <SchemeSimulation entityId={entityId} roster={sakelar.state === "ready" ? sakelar.roster : null}
+            rosterAlasan={sakelar.state === "denied" ? TEKS_SALES_TANPA_IZIN : ""} />
+        </AturanBaris>
+      </AturanList>
 
-      <Bagian nomor={2} icon={Coins} judul="Tarif komisi" testId="scheme-rates-card"
+      <Bagian judul="Tarif komisi" testId="scheme-rates-card"
         help="Tarif rupiah per satuan dasar barang (yard). Urutan pencarian: tarif varian → tarif artikel → tarif kategori. Tanpa tarif di ketiganya, baris pesanan itu tidak berkomisi.">
         {sakelar.state === "ready" && !otomatis && (
           <p className="text-fs-12 text-kn-warning-text" data-testid="scheme-rates-unused">{TEKS_TARIF_TIDAK_DIPAKAI}</p>
         )}
         {strategi === STRATEGI_ARSIP && (
           <p className="text-fs-12 text-kn-warning-text" data-testid="scheme-rates-strategy">
-            {`Cara menghitung komisi PT ini “${labelStrategi || "Berjenjang dari pencapaian target"}”: tarif di bawah tidak dipakai. Ubah di bagian Lanjutan.`}</p>
+            {`Cara menghitung komisi PT ini “${labelStrategi || "Berjenjang dari pencapaian target"}”: tarif di bawah tidak dipakai. Ubah di baris Cara menghitung komisi.`}</p>
         )}
-        <p className="text-fs-12 text-kn-text-2" data-testid="scheme-rates-effective">{TEKS_BERLAKU}</p>
+        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="scheme-rates-effective">{TEKS_BERLAKU}</p>
         <ArticleRatesTable entityId={entityId} pt={pt} ptPendek={ptPendek} bawaanBatas={bawaanBatas}
           bolehSemuaPt={info.lintasPt === true} dasarHarga={info.dasarHarga} />
       </Bagian>
 
       <BagianPengali selectedEntity={entityId} entities={entities} grup={grup} fokus={fokus} onBatas={setBawaanBatas} onInfo={setInfo}
-        kalimatCakupan={<>Pengaturan bagian 3–5 dan Lanjutan berlaku untuk <b>{pt}</b> (pemilih PT di kanan atas). Aturan grup (Semua PT) diubah dengan memilih "Semua PT" di pemilih PT.</>} />
-
-      {otomatis && (
-        <Bagian icon={Percent} judul="Akrual komisi bulanan" testId="scheme-accrual-card"
-          help="Membukukan beban komisi otomatis bulan itu ke buku PT (Beban Insentif Penjualan / Hutang Insentif Penjualan).">
-          <KartuAkrual canWrite mode={mode} pt={pt} />
-        </Bagian>
-      )}
+        kalimatCakupan={<>Berlaku untuk <b>{pt}</b>. Aturan grup diubah dengan memilih Semua PT di kanan atas.</>} />
 
       {strategi === STRATEGI_ARSIP && <LegacySchemeEditor />}
-
-      <BagianLanjutan entityId={entityId} entities={entities} grup={grup} strategi={strategi} labelStrategi={labelStrategi}
-        stratErr={st.err} onRetry={st.ulang} onStrategi={st.setStrategi} cfgFocus={cfgFocus} />
-
-      <Bagian icon={Calculator} judul="Simulasi" testId="scheme-sim-card"
-        help="Coba dulu: komisi seorang sales pada satu bulan dengan aturan sekarang dibanding dengan tarif percobaan. Tidak menyimpan apa pun.">
-        <SchemeSimulation entityId={entityId} roster={sakelar.state === "ready" ? sakelar.roster : null}
-          rosterAlasan={sakelar.state === "denied" ? TEKS_SALES_TANPA_IZIN : ""} />
-      </Bagian>
     </div>
   );
 }

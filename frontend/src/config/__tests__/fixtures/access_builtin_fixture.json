@@ -205,6 +205,10 @@
     "view",
     "sign"
    ],
+   "etalase": [
+    "view",
+    "update"
+   ],
    "expense_bill": [
     "view",
     "create",
@@ -643,6 +647,10 @@
     "report",
     "extend_rounds"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_force": [
     "view",
     "update",
@@ -1049,6 +1057,10 @@
     "view",
     "sign"
    ],
+   "etalase": [
+    "view",
+    "update"
+   ],
    "expense_bill": [
     "view",
     "create",
@@ -1392,6 +1404,10 @@
     "report",
     "extend_rounds"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_force": [
     "view",
     "update",
@@ -1725,6 +1741,10 @@
    "esign": [
     "view",
     "sign"
+   ],
+   "etalase": [
+    "view",
+    "update"
    ],
    "expense_bill": [
     "view",
@@ -2064,6 +2084,10 @@
     "report",
     "extend_rounds"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_force": [
     "view",
     "update",
@@ -2249,6 +2273,10 @@
     "view",
     "create",
     "print"
+   ],
+   "etalase": [
+    "view",
+    "update"
    ],
    "field_visibility": [
     "grade",
@@ -2665,6 +2693,10 @@
     "view",
     "create"
    ],
+   "sales_dashboard": [
+    "view",
+    "export"
+   ],
    "sales_return": [
     "view",
     "create",
@@ -2908,6 +2940,10 @@
    ],
    "rnd": [
     "view"
+   ],
+   "sales_dashboard": [
+    "view",
+    "export"
    ],
    "sales_return": [
     "view",
@@ -4048,6 +4084,44 @@
     "manage_payroll"
    ]
   ],
+  "hr-pay-inputs": [
+   [
+    "hr",
+    "view"
+   ],
+   [
+    "hr",
+    "create"
+   ],
+   [
+    "hr",
+    "update"
+   ],
+   [
+    "hr",
+    "delete"
+   ],
+   [
+    "hr",
+    "view_pii"
+   ],
+   [
+    "hr",
+    "manage_org"
+   ],
+   [
+    "hr",
+    "manage_settings"
+   ],
+   [
+    "hr",
+    "manage_attendance"
+   ],
+   [
+    "hr",
+    "manage_payroll"
+   ]
+  ],
   "hr-payroll-remittances": [
    [
     "hr",
@@ -4831,6 +4905,9 @@
    "warehouse",
    "wms"
   ],
+  "etalase": [
+   "etalase"
+  ],
   "expense-categories": [
    "cash_advance",
    "cash_settlement"
@@ -5011,6 +5088,10 @@
    "hr",
    "payroll"
   ],
+  "hr-pay-inputs": [
+   "hr",
+   "payroll"
+  ],
   "hr-payroll-hub": [
    "hr",
    "payroll"
@@ -5042,6 +5123,9 @@
    "sales_force"
   ],
   "incentive-capaian": [
+   "incentive"
+  ],
+  "incentive-rules": [
    "incentive"
   ],
   "incentive-scheme": [
@@ -5356,6 +5440,7 @@
    "color",
    "customer",
    "ekatalog",
+   "etalase",
    "internal_request",
    "od_fulfillment",
    "od_pricing",
@@ -5364,6 +5449,7 @@
    "pricelist",
    "product",
    "product_route",
+   "sales_dashboard",
    "sales_return",
    "sample_order",
    "template",
@@ -5680,6 +5766,9 @@
    "order",
    "sales_return"
   ],
+  "sales-dashboard": [
+   "sales_dashboard"
+  ],
   "sales-orders": [
    "internal_request",
    "od_fulfillment",
@@ -5697,15 +5786,16 @@
    "scheduler"
   ],
   "settings-access": [
+   "design_ownership",
+   "design_request",
    "permission",
+   "rnd",
    "user"
   ],
   "settings-accounts": [
    "user"
   ],
   "settings-approval": [
-   "design_ownership",
-   "design_request",
    "integration",
    "settings"
   ],
@@ -5715,10 +5805,10 @@
   ],
   "settings-cfg-approval": [
    "rnd",
-   "scheduler",
    "settings"
   ],
   "settings-cfg-documents": [
+   "scheduler",
    "settings"
   ],
   "settings-cfg-finance": [
@@ -5908,6 +5998,9 @@
    "warehouse",
    "wms"
   ],
+  "settings-rnd-team": [
+   "rnd"
+  ],
   "settings-role-check": [
    "permission"
   ],
@@ -6080,6 +6173,15 @@
    "vendor_bill"
   ],
   "tax-invoices": [
+   "ar_receipt",
+   "credit_profile",
+   "payment_plan",
+   "payment_report",
+   "payment_variance",
+   "penalty",
+   "tax_invoice"
+  ],
+  "tax-output-recon": [
    "ar_receipt",
    "credit_profile",
    "payment_plan",

@@ -374,13 +374,23 @@ def _find_step(order: Dict[str, Any], seq: int) -> Dict[str, Any]:
 # `resolve_shrink_yield`.
 
 async def resolve_step_contract(s: Dict[str, Any], *, seq: int, mk_id: str, process_type: str, out_pid: str,
-                                input_pid: str, entity_id: str) -> Optional[Dict[str, Any]]:
-    """Kontrak langkah: `contract_id` diisi (wajib ada) > kontrak aktif mitra untuk proses & barang itu > tidak ada."""
+                                input_pid: str, entity_id: str,
+                                warnings: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+    """Kontrak langkah: `contract_id` diisi (wajib ada) > kontrak aktif mitra untuk proses & barang itu > tidak ada.
+
+    G1-H (X1-02) — kontrak yang diisi hanya berlaku bila milik mitra dan barang langkah itu (atau kontrak umum). Kontrak
+    warna lain / mitra yang sudah diganti tidak pernah menghitung tarif: dicari ulang, `warnings` diberi catatan."""
     if s.get("contract_id"):
         contract = await cs.get_contract(s["contract_id"])
         if not contract:
             raise HTTPException(status_code=400, detail=f"Langkah {seq}: kontrak {s['contract_id']} tidak ditemukan.")
-        return contract
+        salah = "barang" if out_pid and contract.get("product_id") and contract["product_id"] != out_pid else (
+            "mitra" if mk_id and contract.get("partner_id") and contract["partner_id"] != mk_id else "")
+        if not salah:
+            return contract
+        if warnings is not None:
+            warnings.append(f"Langkah {seq}: kontrak {contract.get('contract_number') or ''} milik {salah} lain, "
+                            "tidak dipakai — kontrak barang ini di mitra langkah dicari ulang.")
     if mk_id:
         return await cs.resolve_active(partner_id=mk_id, process_type=process_type, product_id=out_pid,
                                        input_product_id=input_pid, entity_id=entity_id)
@@ -591,9 +601,11 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
 
 
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
-                               actor_name: str, can_deviate: bool = False) -> Dict[str, Any]:
+                               actor_name: str, can_deviate: bool = False,
+                               pesanan_khusus: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Satu pintu SPK makloon (API, Wizard, realisasi PR, Pesanan Khusus, seed). `can_deviate` = aktor memegang izin
-    `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel."""
+    `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel.
+    `pesanan_khusus` = tautan `special_order_*` dari PR asalnya (diisi server, bukan isian pengguna) — G1-H X1-01."""
     mode = payload.get("mode") or "process_only"
     if mode not in ("process_only", "buy_process"):
         raise HTTPException(status_code=400, detail="Mode order harus 'Proses saja' atau 'Beli + Proses'.")
@@ -700,8 +712,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             else (material_qty if i == 1 else prev_output_qty)
 
         # ── Kontrak mitra (SSOT tarif · susut · toleransi) ──────────────────
-        contract = await resolve_step_contract(s, seq=i, mk_id=mk_id, process_type=process_type,
-                                               out_pid=out_pid, input_pid=input_pid, entity_id=entity_id)
+        contract = await resolve_step_contract(s, seq=i, mk_id=mk_id, process_type=process_type, out_pid=out_pid,
+                                               input_pid=input_pid, entity_id=entity_id, warnings=order_warnings)
         mode_contract = settings.get("contract_mode", "warn")
         if not contract and mode_contract != "off":
             msg = (f"Langkah {i} ({process_type}): belum ada kontrak aktif untuk mitra "
@@ -917,6 +929,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "planned_service_cost": round(sum(parse_decimal(st.get("tariff"), 2) for st in steps), 2),
         "pr_id": payload.get("pr_id") or "", "pr_number": payload.get("pr_number") or "",
         "pr_line_no": payload.get("pr_line_no") or None,
+        **(pesanan_khusus or {}),   # G1-H (X1-01) — QC, status Siap, dan surat jalan membaca `special_order_id` SPK
         **({"order_briefs": isi_pesanan} if isi_pesanan else {}),   # G1-A — isi pesanan khusus dari PR
         "claim_summary": {"open": 0, "pending_approval": 0, "approved": 0, "rejected": 0,
                           "approved_amount": 0.0, "needs_action": 0},
@@ -947,17 +960,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     _recompute_status_and_costing(order)
     order["status"] = DRAFT
     await db.makloon_orders.insert_one(dict(order))
-    # FASE G-4 — order makloon menaut ke kontrak & PO bahan (bila ada), dua arah.
-    from services import doc_refs_service as _refs
-    for st in order.get("steps") or []:
-        if st.get("contract_id"):
-            await _refs.safe_link(("makloon_order", order["id"]),
-                                  ("supplier_contract", st["contract_id"]), "fulfills",
-                                  note=f"kontrak langkah {st.get('seq', '')}".strip())
-    if order.get("po_id"):
-        await _refs.safe_link(("makloon_order", order["id"]),
-                              ("purchase_order", order["po_id"]), "parent",
-                              note="PO bahan makloon")
+    await taut_dokumen_order(order)
     if dev:   # G2-E (O11-3) — jejak audit penyimpangan (siapa, alasan, temuan)
         from dependencies import audit as _audit
         await _audit(actor_name, "makloon_route_deviation", "makloon_order", order["id"],
@@ -971,6 +974,20 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         from services import material_reservation_service as _mres
         await _mres.reserve_for_mko(order, actor_name)
     return safe_doc(order)
+
+
+async def taut_dokumen_order(order: Dict[str, Any]) -> None:
+    """FASE G-4 — order makloon menaut ke kontrak & PO bahan (bila ada), dua arah. Aman diulang."""
+    from services import doc_refs_service as _refs
+    for st in order.get("steps") or []:
+        if st.get("contract_id"):
+            await _refs.safe_link(("makloon_order", order["id"]),
+                                  ("supplier_contract", st["contract_id"]), "fulfills",
+                                  note=f"kontrak langkah {st.get('seq', '')}".strip())
+    if order.get("po_id"):
+        await _refs.safe_link(("makloon_order", order["id"]),
+                              ("purchase_order", order["po_id"]), "parent",
+                              note="PO bahan makloon")
 
 
 async def _periksa_rantai(steps: List[Dict[str, Any]], payload: Dict[str, Any], *, final_output_pid: str,
@@ -2206,6 +2223,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                 await _p2.on_goods_received(order["special_order_id"])
         except Exception as exc:  # noqa: BLE001 — stok tetap diterima; error terlihat di OD
             await db.special_orders.update_one({"id": order["special_order_id"]}, {"$set": {"shipping_error": str(exc)}})
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(order)   # G6-A
     # Cek UI UAT v3 (S9) — hasil makloon langsung tersedia, tetapi SO backorder yang menunggunya dulu tidak
     # dicadangkan (jalur PO/QC/antar-PT sudah memanggil ini). Gagal mencadangkan tidak membatalkan penerimaan.
     # Hasil dikarantina → backorder dipenuhi saat QC meluluskan (sama dengan PO).
@@ -2493,6 +2512,9 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal))
     from services import material_reservation_service as _mres
     await _mres.release(mko_id, reason or "MKO dibatalkan", actor_name)  # W2-REQ-07
+    if order.get("pr_id"):   # G1-H (X1-01) — baris PR-nya terbuka lagi (sama dengan PO batal)
+        from services.pr_sourcing_service import release_mko_realizations
+        await release_mko_realizations(mko_id, actor_name=actor_name, reason=reason or "")
     return safe_doc(order)
 
 
@@ -2906,13 +2928,8 @@ async def estimate_step_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         process_type = stage["process_type"]
     changes_stage = stage["changes_stage"]
     flow_res = _resolve_material_flow(stage, payload, warn, 1)
-    contract = None
-    if payload.get("contract_id"):
-        contract = await cs.get_contract(payload["contract_id"])
-    elif mk_id:
-        contract = await cs.resolve_active(partner_id=mk_id, process_type=process_type,
-                                           product_id=out_pid, input_product_id=in_pid,
-                                           entity_id=payload.get("entity_id") or "")
+    contract = await resolve_step_contract(payload, seq=1, mk_id=mk_id, process_type=process_type, out_pid=out_pid,
+                                           input_pid=in_pid, entity_id=ent, warnings=warn)
     # G5-D (MK-5) — penyelesai yang SAMA dengan simpan SPK (dulu di sini: langkah > kontrak > kebijakan tanpa resep,
     # tanpa yield/sisa kontrak — pratinjau bisa berbeda dari yang tersimpan; kekhawatiran laporan G1-D).
     rcp = (await db.process_recipes.find_one({"id": payload["recipe_id"]}, {"_id": 0}) or {}) \

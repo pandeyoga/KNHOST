@@ -70,3 +70,32 @@ test("P2 — Admin Sales (od_pricing.lock + view_cost) melihat kolom kontrak & t
   expect(host.querySelector('[data-testid="od-price-item-pic-1"]')).toBeNull();         // item ber-induk: Grade A
   act(() => root.unmount());
 });
+
+// G1-H (X1-04) — jalur makloon: biaya barang = bahan + jasa; biaya yang belum lengkap tidak menampilkan laba.
+test("Jalur makloon — rincian bahan + jasa, laba, dan keterangan biaya yang belum lengkap", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const sadm = { role: "sales_admin", permissions: { order: ["view", "update"], od_pricing: ["lock", "set_price", "view_cost"] } };
+  const satu = { quantity: 100, unit: "yard", base_unit: "yard", basis: "pic", basis_label: "Harga PIC Special Order", final_unit_price: 25000,
+    price_per_unit: 25000, total: 2500000, cost_price: 29000, cost_kind: "makloon", material_cost_unit: 20000, service_cost_unit: 9000,
+    cost_incomplete: false, cost_note: "", comparator_unit_price: 37700, margin_actual_pct: -13.79, loss: true, supplier_name: "Pencelup A" };
+  const api = require("../../services/apiClient").default;
+  const tampil = async (data) => {
+    api.get = () => Promise.resolve({ data });
+    const order = { id: "sord_3", number: "SORD-3", status: "confirmed", customer_decision: "acc", chain: { pricing: data, po: [] } };
+    await act(async () => { root.render(<SpecialOrderPricingPanel order={order} currentUser={sadm} />); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  };
+  await tampil(satu);
+  expect(host.textContent).toContain("Biaya barang (bahan + jasa)");
+  expect(host.querySelector('[data-testid="od-price-cost-rinci"]').textContent).toMatch(/bahan Rp 20\.000 \+ jasa Rp 9\.000/);
+  expect(host.querySelector('[data-testid="od-price-cost"]').textContent).toMatch(/laba -14%/);
+  expect(host.querySelector('[data-testid="od-price-loss"]').textContent).toContain("di bawah biaya barang");
+  await tampil({ ...satu, cost_price: 9000, material_cost_unit: null, cost_incomplete: true, cost_note: "Biaya belum lengkap: harga pokok bahan PFD-1 belum ada",
+    comparator_unit_price: 0, margin_actual_pct: null, loss: false, final_unit_price: 0, price_per_unit: 0, basis: "cost_margin" });
+  expect(host.querySelector('[data-testid="od-price-cost-kurang"]').textContent).toContain("Laba belum bisa dihitung");
+  expect(host.querySelector('[data-testid="od-price-cost"]').textContent).not.toMatch(/laba -?\d|pembanding/);
+  expect(host.querySelector('[data-testid="od-price-lock-button"]').disabled).toBe(true);
+  act(() => root.unmount());
+});

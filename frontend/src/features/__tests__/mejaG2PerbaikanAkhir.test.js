@@ -116,8 +116,11 @@ test("sel nomor tidak berwarna biru mentah (teks biasa tak tampak tautan)", () =
   expect(ar).not.toMatch(/<td className="px-3 py-2 font-semibold text-\[#0058CC\] whitespace-nowrap">/);
 });
 
-test("label kolom tabel panel umum 12/600 (font-semibold)", () => {
+// G7-L7 — panel umum memakai tabel bersama; gaya kepala kolomnya ada di satu tempat (`styles/components.css`).
+test("tabel panel umum memakai tabel bersama, tanpa kepala kolom buatan sendiri", () => {
   const src = fs.readFileSync(path.join(__dirname, "../desks/GenericDeskPanel.jsx"), "utf8");
-  expect(src).toMatch(/const TH = "[^"]*font-semibold/);
-  expect(src).not.toMatch(/const TH = "[^"]*font-medium/);
+  expect(src).toMatch(/import ResponsiveTable from/);
+  expect(src).not.toMatch(/<th\b|const TH = /);
+  const css = fs.readFileSync(path.join(__dirname, "../../styles/components.css"), "utf8");
+  expect(css).toMatch(/\.data-table thead th \{[^}]*font-size: 12px;[^}]*font-weight: 700/);
 });

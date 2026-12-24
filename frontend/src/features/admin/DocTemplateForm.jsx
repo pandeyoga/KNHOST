@@ -13,12 +13,13 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import FormSection from "../../components/FormSection";
+import { IconButton } from "../../components/Button";
+import { namaJenisDokumen } from "../settings/masters/masterFieldsConfig";
 
 // G1-fix (Z-M7) — `surat_jalan` tidak ditawarkan lagi: cetakan Surat Jalan mesin lama dipensiunkan G1-E (pratinjau &
 // generate menjawab 410; SJ kini per muatan di Pusat Dokumen). Templat lama berjenis itu tetap terbaca dengan label
-// "dipensiunkan" (`LABEL_JENIS_LAMA`) supaya tidak tampil sebagai kode mentah.
-export const DOC_TYPE_LABEL = { invoice: "Faktur (Invoice)" };
-export const LABEL_JENIS_LAMA = { surat_jalan: "Surat Jalan (dipensiunkan)" };
+// "(tidak dipakai lagi)" (`namaJenisDokumen`) supaya tidak tampil sebagai kode mentah.
+export const DOC_TYPE_LABEL = { invoice: "Faktur" };
 export const SECTION_LABEL = {
   header: "Kop surat", customer: "Data pelanggan", items: "Daftar barang", allocation: "Alokasi roll",
   signature: "Tanda tangan", footer: "Catatan kaki",
@@ -31,7 +32,7 @@ export const EMPTY_TEMPLATE = {
 };
 
 const splitCols = (t) => String(t || "").split(",").map((c) => c.trim()).filter(Boolean);
-const L = "grid gap-1 text-[11px] font-semibold text-[#3C3C43]";
+const L = "grid gap-1 form-label";
 
 export default function DocTemplateForm({ values, setValues, lockType = false }) {
   const v = { ...EMPTY_TEMPLATE, ...(values || {}) };
@@ -61,27 +62,27 @@ export default function DocTemplateForm({ values, setValues, lockType = false })
 
   return (
     <div className="grid gap-3" data-testid="doc-template-form">
-      <FormSection number={1} title="Jenis & nama" required testId="tpl-sec-id">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className={L}>Tipe dokumen *
+      <FormSection number={1} title="Jenis dan nama" required testId="tpl-sec-id">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className={L}>Jenis dokumen *
             <KNSelect data-testid="admin-template-document_type-input" className="field" value={v.document_type} disabled={lockType}
               options={[...Object.entries(DOC_TYPE_LABEL).map(([value, label]) => ({ value, label })),
                 ...(v.document_type && !DOC_TYPE_LABEL[v.document_type]
-                  ? [{ value: v.document_type, label: LABEL_JENIS_LAMA[v.document_type] || v.document_type }] : [])]}
+                  ? [{ value: v.document_type, label: namaJenisDokumen(v.document_type) }] : [])]}
               onValueChange={(val) => set("document_type", val)} />
           </label>
           {input("name", "Nama template", "mis. Template Faktur Standar", { required: true })}
         </div>
       </FormSection>
-      <FormSection number={2} title="Kop & catatan kaki" testId="tpl-sec-head">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {input("header", "Kop / header", "mis. Kain Nusantara")}
+      <FormSection number={2} title="Kop dan catatan kaki" testId="tpl-sec-head">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {input("header", "Judul kop", "mis. Kain Nusantara")}
           {input("footer", "Catatan kaki", "mis. Terima kasih")}
-          {input("logo_url", "Alamat (URL) logo", "mis. https://…/logo.png", { wide: true })}
+          {input("logo_url", "Alamat gambar logo", "mis. https://…/logo.png", { wide: true })}
         </div>
       </FormSection>
-      <FormSection number={3} title="Tabel & tanda tangan" testId="tpl-sec-table">
-        <div className="grid gap-2 sm:grid-cols-2">
+      <FormSection number={3} title="Tabel dan tanda tangan" testId="tpl-sec-table">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className={`${L} sm:col-span-2`}>Kolom tabel (pisahkan dengan koma)
             <input data-testid="admin-template-columns-input" className="field" placeholder="mis. SKU, Nama Barang, Qty, Unit"
               value={colsText} onChange={(e) => { setColsText(e.target.value); set("columns", splitCols(e.target.value)); }} />
@@ -91,34 +92,32 @@ export default function DocTemplateForm({ values, setValues, lockType = false })
         </div>
       </FormSection>
       <FormSection number={4} title="Kertas" collapsible defaultOpen={false} testId="tpl-sec-paper"
-        summary={`${v.paper_size || "A4"} · ${v.orientation === "landscape" ? "mendatar" : "tegak"} · margin ${v.margin_mm ?? 12} mm`}>
-        <div className="grid gap-2 sm:grid-cols-3">
+        summary={`${v.paper_size || "A4"} ${v.orientation === "landscape" ? "mendatar" : "tegak"}, jarak tepi ${v.margin_mm ?? 12} mm`}>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <label className={L}>Ukuran kertas
             <KNSelect data-testid="admin-template-paper_size-input" className="field" value={v.paper_size}
-              options={[{ value: "A4", label: "A4" }, { value: "A5", label: "A5" }, { value: "Letter", label: "Letter" }, { value: "F4", label: "F4 / Folio" }]}
+              options={[{ value: "A4", label: "A4" }, { value: "A5", label: "A5" }, { value: "Letter", label: "Letter" }, { value: "F4", label: "F4" }]}
               onValueChange={(val) => set("paper_size", val)} />
           </label>
-          <label className={L}>Orientasi
+          <label className={L}>Arah kertas
             <KNSelect data-testid="admin-template-orientation-input" className="field" value={v.orientation}
-              options={[{ value: "portrait", label: "Tegak (portrait)" }, { value: "landscape", label: "Mendatar (landscape)" }]}
+              options={[{ value: "portrait", label: "Tegak" }, { value: "landscape", label: "Mendatar" }]}
               onValueChange={(val) => set("orientation", val)} />
           </label>
-          {input("margin_mm", "Margin (mm)", "mis. 12", { number: true })}
+          {input("margin_mm", "Jarak tepi (mm)", "mis. 12", { number: true })}
         </div>
       </FormSection>
       <FormSection number={5} title="Urutan bagian dokumen" collapsible defaultOpen={false} testId="tpl-sec-order"
-        summary={order.map((s) => SECTION_LABEL[s] || s).join(" → ")}>
+        summary={order.map((s) => SECTION_LABEL[s] || s).join(", ")}>
         <div data-testid="template-section-order-editor" className="grid gap-1.5">
           {/* G5-19 — ▲ nonaktif di baris pertama, ▼ di baris terakhir. */}
           {order.map((section, idx) => (
             <div key={section} data-testid={`template-section-${section}`}
-              className="flex items-center justify-between rounded-md border border-[#EFF0F2] bg-white px-2 py-1 text-[12px] font-semibold">
+              className="flex items-center justify-between rounded-md border border-kn-divider bg-white px-3 py-1 text-fs-13 font-semibold">
               <span>{SECTION_LABEL[section] || section}</span>
               <span className="flex gap-1">
-                <button type="button" aria-label="Naik" data-testid={`template-section-${section}-up-button`}
-                  className="icon-button disabled:opacity-30" disabled={idx === 0} onClick={() => move(section, -1)}><ChevronUp size={13} /></button>
-                <button type="button" aria-label="Turun" data-testid={`template-section-${section}-down-button`}
-                  className="icon-button disabled:opacity-30" disabled={idx === order.length - 1} onClick={() => move(section, 1)}><ChevronDown size={13} /></button>
+                <IconButton kecil icon={ChevronUp} label="Naik" testId={`template-section-${section}-up-button`} disabled={idx === 0} onClick={() => move(section, -1)} />
+                <IconButton kecil icon={ChevronDown} label="Turun" testId={`template-section-${section}-down-button`} disabled={idx === order.length - 1} onClick={() => move(section, 1)} />
               </span>
             </div>
           ))}

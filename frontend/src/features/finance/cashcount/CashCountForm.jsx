@@ -158,7 +158,7 @@ function RincianPecahan({ lembar, total, onChange, onTutup }) {
           return (
             <label key={nilai} className="grid grid-cols-[88px_72px_minmax(0,1fr)] items-center gap-2 text-fs-12 text-kn-text">
               <span className="tabular-nums">{formatCurrency(nilai)}</span>
-              <input type="number" min={0} step={1} inputMode="numeric" className="field !h-8 tabular-nums"
+              <input type="number" min={0} step={1} inputMode="numeric" className="field tabular-nums"
                 data-testid={`opk-form-denom-${nilai}`} aria-label={`Lembar ${formatCurrency(nilai)}`}
                 value={lembar[nilai] ?? ""} placeholder="0"
                 onChange={(e) => onChange({ ...lembar, [nilai]: e.target.value })} />

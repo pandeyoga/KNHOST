@@ -5,14 +5,16 @@ import KNDatePicker from "@/components/KNDatePicker";
 import { Truck, PackageCheck, Receipt, ShieldAlert, ShieldCheck, CreditCard } from "lucide-react";
 import { formatCurrency, todayWib } from "../../utils/formatters";
 import { Row } from "./CheckoutItemCard";
+import TitikWarna from "../../components/TitikWarna";
 import CreditOverrideRequest from "./CreditOverrideRequest";
 import CreditGateBox from "./CreditGateBox";   // CR-T3 — hasil satu mesin gerbang kredit
 import CheckoutNonPpn from "./CheckoutNonPpn";
+import TempatAmbil from "./TempatAmbil";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 
 export default function CheckoutStep3({
   fulfillmentMethod, setFulfillmentMethod, pickupDate, setPickupDate,
-  deliveryDate, setDeliveryDate,
+  tempatAmbil = { lokasi: [], siteId: "", siteName: "" }, setPickupSite, deliveryDate, setDeliveryDate,
   selectedCustomer, selectedAddress, setSelectedAddress, setSelectedCustomer, p, cart, pricedCart, paymentTerm,
   needsTaxInvoice, setNeedsTaxInvoice, credit, creditBlocked, spReq = {}, requestedGrand = null,
   hasBackorderLine, allowBackorder, requiresLotConfirmation, mixedLotLines, sampleCount = 0,
@@ -43,7 +45,8 @@ export default function CheckoutStep3({
           </button>
         </div>
         {fulfillmentMethod === "ambil" && (
-          <div className="mt-2">
+          <div className="mt-2 space-y-2">
+            <TempatAmbil lokasi={tempatAmbil.lokasi} siteId={tempatAmbil.siteId} onChange={setPickupSite} />
             <label className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tanggal Pengambilan</label>
             {/* Cek UI UAT v3 — tanggal ambil di masa lalu dulu bisa dipilih (beda dengan tanggal kirim). */}
             <KNDatePicker data-testid="pickup-date-input" min={today} value={pickupDate} onChange={setPickupDate} />
@@ -86,12 +89,12 @@ export default function CheckoutStep3({
         <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Diambil oleh</p>
           <p className="text-[13px] font-semibold">{selectedCustomer?.name}</p>
-          <p className="text-[11.5px] text-[#6B6B73]">Ambil di gudang{pickupDate ? ` · ${pickupDate}` : " · pilih tanggal dahulu"}</p>
+          <p className="text-[11.5px] text-[#6B6B73]">Ambil di {tempatAmbil.siteName || "gudang"}{pickupDate ? ` · ${pickupDate}` : " · pilih tanggal dahulu"}</p>
         </div>
       )}
-      <div className="rounded-md bg-black p-3 text-white">
-        <div className="flex items-center gap-1.5"><Receipt size={12} className="text-white/70" /><p className="text-[10.5px] font-bold uppercase tracking-wide text-white/70">Ringkasan ({cart.length} item)</p></div>
-        <ul data-testid="checkout-review-lines" className="mt-1.5 divide-y divide-white/10 text-[11.5px]">
+      <div data-testid="checkout-ringkasan" className="rounded-lg border border-kn-divider p-3 text-kn-text">
+        <h3 className="flex items-center gap-1.5 text-fs-14 font-semibold"><Receipt size={14} className="text-kn-text-2" aria-hidden="true" />Ringkasan ({cart.length} barang)</h3>
+        <ul data-testid="checkout-review-lines" className="mt-1.5 divide-y divide-kn-divider text-fs-13">
           {(pricedCart || cart).map((it) => {
             const unit = it.unit || it.product?.base_unit || "";
             const price = Number(it.product?.price || 0);
@@ -100,24 +103,24 @@ export default function CheckoutStep3({
             return (
               <li key={it.product?.id} data-testid={`checkout-review-line-${it.product?.id}`} className="flex items-start justify-between gap-2 py-1">
                 <span className="min-w-0">
-                  <span className="block truncate font-semibold">{it.product?.name}{it.is_sample ? <span data-testid={`checkout-review-sample-${it.product?.id}`} className="ml-1 rounded-full bg-[#FFF3D6] px-1.5 py-0.5 text-[9px] font-bold text-[#9A5B00]">SAMPEL</span> : null}</span>
-                  <span className="block text-[10.5px] text-white/60 tabular-nums">{it.quantity} {unit}{freeLine && !(price > 0) ? " · Free" : ` × ${formatCurrency(price)}`}{disc > 0 ? ` · disc ${disc}%` : ""}</span>
+                  <span className="block truncate font-medium">{it.product?.color ? <TitikWarna barang={it.product} ukuran={12} className="mr-1.5" /> : null}{it.product?.name}{it.is_sample ? <span data-testid={`checkout-review-sample-${it.product?.id}`} className="ml-1 text-fs-12 font-medium text-kn-warning-text">Sampel</span> : null}</span>
+                  <span className="block text-fs-12 text-kn-text-2 tabular-nums">{it.quantity} {unit}{freeLine && !(price > 0) ? " · Free" : ` × ${formatCurrency(price)}`}{disc > 0 ? ` · disc ${disc}%` : ""}</span>
                 </span>
                 <span className="shrink-0 tabular-nums" data-testid={`checkout-review-line-total-${it.product?.id}`}>{money(price * Number(it.quantity || 0) * (1 - disc / 100), freeLine)}</span>
               </li>
             );
           })}
         </ul>
-        <div className="mt-1.5 space-y-1 border-t border-white/15 pt-1.5 text-[11.5px]">
+        <div className="mt-1.5 space-y-1 border-t border-kn-divider pt-1.5 text-fs-13">
           <Row label="Subtotal (bruto)" value={money(p.gross)} />
           {p.discountTotal > 0 && <Row label="Diskon" value={`- ${formatCurrency(p.discountTotal)}`} />}
           {p.ppn > 0 && <Row label={`PPN ${p.ppnRate}%${p.dppNilaiLain ? ` (DPP ${p.dppFactorLabel})` : ""}`} value={formatCurrency(p.ppn)} />}
           {p.isPkp === false && <Row label="PPN" value={nonPpn?.on ? "Tanpa PPN (0)" : "Non-PKP (0)"} muted />}
           <Row label="Termin" value={termInfo?.name || paymentTerm || "Default"} />
         </div>
-        <div className="mt-2 flex items-end justify-between border-t border-white/15 pt-2">
-          <p className="text-[10.5px] font-bold uppercase tracking-wide text-white/70">Grand Total</p>
-          <p data-testid="cart-grand-total" className="text-[18px] font-bold">{money(p.grand)}</p>
+        <div className="mt-2 flex items-baseline justify-between border-t border-kn-divider pt-2">
+          <p className="text-fs-14 font-semibold">Total</p>
+          <p data-testid="cart-grand-total" className="text-fs-20 font-semibold tabular-nums">{money(p.grand)}</p>
         </div>
       </div>
 

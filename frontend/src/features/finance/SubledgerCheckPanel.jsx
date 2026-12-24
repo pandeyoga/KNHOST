@@ -51,9 +51,9 @@ function BarisBuku({ eid, b }) {
         <tr>
           <td colSpan={6} className="bg-kn-neutral-soft">
             <details data-testid={`slc-pihak-${eid}-${b.buku}`}>
-              <summary className="cursor-pointer text-[12px] text-kn-text-2">
+              <summary className="cursor-pointer text-fs-12 text-kn-text-2">
                 Rincian per pihak ({b.per_pihak.length} pihak berbeda)</summary>
-              <table className="mt-1 w-full text-[12px]">
+              <table className="mt-1 w-full text-fs-12">
                 <thead><tr className="text-left text-kn-text-2"><th>Pihak</th><th className="text-right">Buku besar</th>
                   <th className="text-right">Buku pembantu</th><th className="text-right">Selisih</th></tr></thead>
                 <tbody>
@@ -124,28 +124,28 @@ export default function SubledgerCheckPanel() {
         )}
       </div>
       <div className="section-body space-y-3">
-        <p className="text-[12px] text-kn-text-2">
+        <p className="text-fs-12 text-kn-text-2">
           Saldo akun piutang, hutang, uang muka, dan titipan dibanding jumlah rinciannya per pelanggan atau pemasok.</p>
         {msg && <ErrorNotice testId="slc-msg" message={msg} onDismiss={() => setMsg("")} />}
-        {state === "loading" && <p data-testid="slc-loading" className="text-[12px] text-kn-text-2" role="status">
+        {state === "loading" && <p data-testid="slc-loading" className="text-fs-12 text-kn-text-2" role="status">
           Memuat hasil cek…</p>}
         {state === "error" && <ErrorNotice testId="slc-error" message={`${TEKS_GALAT} ${err}`.trim()} onRetry={load} />}
         {state === "ready" && items.length === 0 && (
-          <p data-testid="slc-empty" className="text-[12px] text-kn-text-2">{TEKS_KOSONG}</p>)}
+          <p data-testid="slc-empty" className="text-fs-12 text-kn-text-2">{TEKS_KOSONG}</p>)}
         {state === "ready" && items.map((it) => {
           const buruk = (it.buku || []).filter((b) => b.status === "kuning" || b.status === "merah");
           return (
             <div key={it.entity_id} data-testid={`slc-pt-${it.entity_id}`} className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <div className="flex flex-wrap items-center gap-2 text-fs-12">
                 <span className="font-semibold">{it.entity_label}</span>
                 <Pil status={it.status} testId={`slc-status-${it.entity_id}`} />
                 <span className="text-kn-text-2">diperiksa {formatDate(it.tanggal)}</span>
               </div>
               {buruk.length === 0 ? (
-                <p className="text-[12px] text-kn-text-2">Semua buku pembantu cocok dengan buku besar.</p>
+                <p className="text-fs-12 text-kn-text-2">Semua buku pembantu cocok dengan buku besar.</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="data-table head-wrap w-full text-[12px]">
+                  <table className="data-table head-wrap w-full text-fs-12">
                     <thead><tr><th>Buku</th><th>Status</th><th className="text-right">Saldo akun</th>
                       <th className="text-right">Buku pembantu</th><th className="text-right">Selisih</th>
                       <th>Keterangan</th></tr></thead>

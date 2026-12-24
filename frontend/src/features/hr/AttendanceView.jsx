@@ -1,22 +1,30 @@
 import KNDatePicker from "@/components/KNDatePicker";
 import apiErrorText from "../../utils/apiError";
-import KNPager from "@/components/KNPager";
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import KNMonthPicker from "@/components/KNMonthPicker";
 import KNTimePicker from "@/components/KNTimePicker";
-import { Clock, CalendarDays, BarChart3, Upload, CheckCircle2, Plus, FileSpreadsheet, AlertTriangle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Plus, RefreshCw, Upload, UserX } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
+import FilterSelect from "../../components/FilterSelect";
+import { HelpTip, ListToolbar, MetricRow, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import { usePagedList } from "../../hooks/usePagedList";
+import usePagedRows from "../../hooks/usePagedRows";
+import { formatDate, formatPeriod } from "../../utils/formatters";
+import { DaftarFakta, StatusKehadiran, pilihanStatus } from "./hrShared";
 import KNSelect from "../../components/KNSelect";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import PageTabs from "../../components/PageTabs";
-import { OptionTabs } from "../../components/ListControls";
-import useListSearch from "@/hooks/useListSearch";
 import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
-import { MetricRow } from "../../components/ListPageParts";
 import { can } from "../../config/roles";
+import { CSV_KEHADIRAN, unduhExcel } from "./hrCsv";
 
 // UAT 24 Okt (audit UI tahap 2) — G5-31: istilah Indonesia ("Perlu ditinjau", "Alpa"; dulu "Perlu Review"/"Alpha").
 export const STATUS_PILL = {
@@ -28,7 +36,8 @@ export const STATUS_PILL = {
   alpha: { cls: "pill-danger", label: "Alpa" },
   libur: { cls: "pill-muted", label: "Libur" },
 };
-const METHOD_LABEL = { geo: "GPS", fingerprint: "Sidik jari", manual: "Manual" };
+const METHOD_LABEL = { geo: "GPS", fingerprint: "Sidik jari", manual: "Manual", leave: "Cuti disetujui" };
+const SARING_STATUS = { hadir: "Hadir", telat: "Telat", flagged: "Perlu ditinjau", izin: "Izin", cuti: "Cuti", alpha: "Alpa", libur: "Libur" };
 // UAT 24 Okt (audit UI tahap 2) — G5-04: placeholder multi-baris harus ekspresi JS; string atribut JSX
 // menampilkan "\n" mentah.
 const CSV_PLACEHOLDER = "user_id,timestamp\n1001,2026-05-04 08:01:00\n1001,2026-05-04 17:05:00";
@@ -54,11 +63,14 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
   // daily
   const [date, setDate] = useState(todayStr());
   const [statusFilter, setStatusFilter] = useState("");
-  const [rows, setRows] = useState([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const PAGE_SIZE = 50;
-  const [loadingDaily, setLoadingDaily] = useState(true);
+  const [cari, setCari] = useState("");
+  const [lihatBelum, setLihatBelum] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const semuaPt = !selectedEntity || selectedEntity === "all";
+  const saring = useMemo(() => ({ ...params, date_from: date, date_to: date, belum_absen: 1, ...(statusFilter ? { status: statusFilter } : {}) }), [params, date, statusFilter]);
+  const harian = usePagedList("/hr/attendance", { params: saring, search: cari, pageSize: 50, enabled: tab === "harian" });
+  const loadDaily = harian.refresh;
+  const belum = harian.raw?.belum_absen;
   const [approveTarget, setApproveTarget] = useState(null);
 
   // recap
@@ -83,21 +95,9 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
   const [importErr, setImportErr] = useState("");
 
   useEffect(() => { axios.get(`${API}/hr/employees`, { params }).then((r) => setEmployees(Array.isArray(r.data) ? r.data : [])).catch(() => {}); }, [selectedEntity]); // eslint-disable-line
-  useEffect(() => { if (tab === "harian") loadDaily(); }, [tab, date, selectedEntity, page]); // eslint-disable-line
   useEffect(() => { if (tab === "rekap") loadRecap(); }, [tab, month, selectedEntity]); // eslint-disable-line
   useEffect(() => { if (tab === "import") axios.get(`${API}/hr/devices`, { params }).then((r) => setDevices(Array.isArray(r.data) ? r.data : [])).catch(() => {}); }, [tab, selectedEntity]); // eslint-disable-line
 
-  async function loadDaily() {
-    setLoadingDaily(true);
-    try {
-      // T-03 Lapis 4 — paginasi server (envelope) supaya ribuan baris tidak dimuat sekaligus.
-      const r = await axios.get(`${API}/hr/attendance`, { params: { ...params, date_from: date, date_to: date, page, page_size: PAGE_SIZE } });
-      setRows(Array.isArray(r.data?.items) ? r.data.items : []);
-      setTotal(Number(r.data?.total || 0));
-      setError("");
-    } catch (e) { setError(apiErrorText(e, "Gagal memuat kehadiran.")); }
-    finally { setLoadingDaily(false); }
-  }
   async function loadRecap() {
     setLoadingRecap(true);
     try {
@@ -110,8 +110,8 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
   async function approve(rec) {
     try {
       await axios.patch(`${API}/hr/attendance/${rec.id}`, { data: { approved: true, status: "hadir" } });
-      setNotice(`Absen ${rec.employee_name} disetujui.`); setApproveTarget(null); loadDaily();
-    } catch (e) { setError(apiErrorText(e, "Gagal menyetujui absen.")); setApproveTarget(null); }
+      setNotice(`Absen ${rec.employee_name} disetujui.`); setApproveTarget(null); setDetail(null); loadDaily();
+    } catch (e) { setError(apiErrorText(e, "Gagal menyetujui absen.")); setApproveTarget(null); setDetail(null); }
   }
 
   // UAT 24 Okt (audit UI tahap 2) — G5-31: galat validasi/simpan input manual & impor tampil DI DEKAT form
@@ -147,71 +147,63 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
     finally { setImporting(false); }
   }
 
-  const shown = rows.filter((r) => (statusFilter ? r.status === statusFilter : true));
-  const srch = useListSearch(shown, (r) => [r.employee_name, r.employee_code, r.shift_name, r.status, r.method],
-    { testId: "attendance", placeholder: "Cari karyawan / shift…" });
-  const counts = useMemo(() => {
-    const c = { total: rows.length, hadir: 0, telat: 0, flagged: 0 };
-    rows.forEach((r) => { if (r.status === "hadir") c.hadir++; else if (r.status === "telat") c.telat++; else if (r.status === "flagged") c.flagged++; });
-    return c;
-  }, [rows]);
+  const jumlah = harian.raw?.counts || {};
+  const angka = (v) => (harian.raw ? String(v || 0) : "—");
+  const saringKartu = (v) => ({ onClick: () => setStatusFilter((s) => (s === v ? "" : v)), active: statusFilter === v });
+  const tersaring = Boolean(cari || statusFilter);
+  const catatManual = (employeeId = "") => { setShowManual(true); setManualErr(""); setManual((m) => ({ ...m, date, ...(employeeId ? { employee_id: employeeId } : {}) })); };
+  const [cariRekap, setCariRekap] = useState("");
+  const barisRekap = useMemo(() => {
+    const kata = cariRekap.trim().toLowerCase();
+    return (recap?.rows || []).filter((r) => !kata || `${r.employee_name} ${r.code || ""} ${r.department_name || ""}`.toLowerCase().includes(kata));
+  }, [recap, cariRekap]);
+  const halRekap = usePagedRows(barisRekap, { pageSize: 50, testId: "recap-pager" });
   // Hanya karyawan aktif yang bisa diberi absen manual (karyawan keluar/nonaktif tidak ditawarkan).
   const empOpts = employees.filter((e) => (e.status || "active") === "active")
     .map((e) => ({ value: e.id, label: e.code ? `${e.name} (${e.code})` : e.name }));
   const closeManual = () => { if (!savingManual) { setShowManual(false); setManualErr(""); } };
-  const lbl = "block text-[10.5px] font-semibold text-[#6B6B73] mb-1";
+  const lbl = "field-label";
 
   return (
     <div data-testid="attendance-view">
-      {notice && (<div className="notice-bar success" data-testid="attendance-notice"><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>)}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="attendance-notice" />
       <ErrorNotice message={error} onRetry={tab === "rekap" ? loadRecap : loadDaily} onDismiss={() => setError("")} testId="attendance-error" />
-
-      <div className="section-card mb-3">
-        <div className="section-head">
-          <div className="flex items-center gap-2"><Clock size={16} className="text-[#0058CC]" /><h2 data-testid="attendance-title">Presensi & Kehadiran</h2></div>
-        </div>
-        {/* Fase 3 · P6 (L-01) — tab tingkat-2 = PageTabs baku (dulu tombol-toggle `TabBtn` buatan sendiri). */}
-        <PageTabs testId="attendance-tabs" value={tab} onChange={setTab} ariaLabel="Presensi" className="!mb-0 px-3"
-          tabs={[
-            { key: "harian", label: "Kehadiran Harian", icon: CalendarDays, testId: "attendance-tab-harian" },
-            { key: "rekap", label: "Rekap Periode", icon: BarChart3, testId: "attendance-tab-rekap" },
-            { key: "import", label: "Impor Sidik Jari", icon: Upload, testId: "attendance-tab-import", hidden: !canManage },
-          ]} />
-      </div>
+      <PageTabs testId="attendance-tabs" value={tab} onChange={setTab} ariaLabel="Presensi" className="mb-3"
+        tabs={[
+          { key: "harian", label: "Kehadiran Harian", testId: "attendance-tab-harian" },
+          { key: "rekap", label: "Rekap Periode", testId: "attendance-tab-rekap" },
+          { key: "import", label: "Impor Sidik Jari", testId: "attendance-tab-import", hidden: !canManage },
+        ]} />
 
       {tab === "harian" && (
         <>
-          {/* Fase 4 · R4 (L-07/L-08) — KPI = MetricRow baku (nilai 0 netral). */}
-          <div className="mb-3"><MetricRow testId="attendance-stats" items={[
-            { label: "Total Hari Ini", value: loadingDaily ? "—" : String(total || counts.total) },
-            { label: "Hadir", value: loadingDaily ? "—" : String(counts.hadir), tone: "#1F9D55" },
-            { label: "Telat", value: loadingDaily ? "—" : String(counts.telat), tone: "#B7791F" },
-            { label: "Perlu ditinjau", value: loadingDaily ? "—" : String(counts.flagged), tone: "#C0392B" },
-          ]} /></div>
-          <KNPager page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} testId="attendance-pager" />
-          <div className="section-card mb-3">
-            {/* Fase 4 · R4 — grid berkolom eksplisit di HP (dulu `md:grid-cols-[…]` tanpa kolom dasar + sel kosong). */}
-            <div className="section-body grid grid-cols-1 items-end gap-2 md:grid-cols-[200px_minmax(0,1fr)]">
-              <div>
-                <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Tanggal</label>
-                <KNDatePicker data-testid="attendance-date" value={date} onChange={(v) => setDate(v || date)} clearable={false} />
-              </div>
-              {canManage ? (
-                <div className="flex items-end md:justify-end">
-                  <button data-testid="attendance-manual-button" onClick={() => { setShowManual(true); setManualErr(""); setManual((m) => ({ ...m, date })); }} className="primary-button"><Plus size={13} /> Input manual</button>
-                </div>
-              ) : <span className="hidden md:block" />}
-              <div className="min-w-0 md:col-span-full">
-                <OptionTabs testId="attendance-status-filter" value={statusFilter} onChange={setStatusFilter}
-                  countOf={(v) => (v === "flagged" ? undefined : rows.filter((r) => !v || r.status === v).length)}
-                  options={[{ value: "", label: "Semua Status" }, ...STATUS_OPTS, { value: "flagged", label: "Perlu ditinjau" }]} />
-              </div>
+          {/* Yang belum absen disebut paling atas: namanya langsung terbaca, daftar lengkapnya satu klik. */}
+          {belum?.total > 0 && (
+            <div className="notice-bar warning mb-3" data-testid="attendance-belum">
+              <span><b>{belum.total} karyawan belum absen{date === todayStr() ? " hari ini" : ` pada ${formatDate(date)}`}:</b> {belum.items.slice(0, 5).map((e) => e.employee_name).join(", ")}{belum.total > 5 ? `, dan ${belum.total - 5} lainnya` : ""}.</span>
+              <Button jenis="teks" testId="attendance-belum-buka" onClick={() => setLihatBelum(true)}>Lihat daftar</Button>
             </div>
-          </div>
+          )}
+          <div className="mb-3"><MetricRow testId="attendance-stats" items={[
+            { label: "Belum absen", icon: UserX, value: belum ? String(belum.total) : "—", onClick: () => setLihatBelum(true), testId: "attendance-stat-belum", hint: belum?.libur ? `Libur: ${belum.libur}` : undefined },
+            { label: "Hadir", icon: CheckCircle2, value: angka(jumlah.hadir), testId: "attendance-stat-hadir", ...saringKartu("hadir") },
+            { label: "Telat", icon: Clock, value: angka(jumlah.telat), testId: "attendance-stat-telat", ...saringKartu("telat") },
+            { label: "Perlu ditinjau", icon: AlertTriangle, value: angka(jumlah.flagged), testId: "attendance-stat-flagged", ...saringKartu("flagged") },
+          ]} /></div>
+          <ListToolbar testId="attendance-bilah" count={harian.raw ? `${harian.total} kehadiran` : null} actions={(
+            <>
+              <IconButton icon={RefreshCw} label="Muat ulang" testId="attendance-refresh" onClick={loadDaily} />
+              {canManage && <Button jenis="utama" icon={Plus} testId="attendance-manual-button" onClick={() => catatManual()}>Input absen manual</Button>}
+            </>
+          )}>
+            <div className="w-[180px]"><KNDatePicker data-testid="attendance-date" value={date} onChange={(v) => setDate(v || date)} clearable={false} /></div>
+            <SearchInput testId="attendance-search" value={cari} onChange={setCari} placeholder="Cari karyawan atau shift" />
+            <FilterSelect testId="attendance-status-filter" ariaLabel="Status" value={statusFilter} onChange={(v) => setStatusFilter(v || "")} options={pilihanStatus(SARING_STATUS, harian.raw)} />
+          </ListToolbar>
           {/* UAT 24 Okt (audit UI tahap 2) — G5-31: input manual sebagai pop-up standar berlabel (dulu 5 isian
               tanpa label menempel di kartu filter, tanggal/jam terpotong, tanpa Batal). */}
-          <FormModal open={showManual && canManage} onClose={closeManual} title="Input Absen Manual"
-            subtitle="Catat kehadiran karyawan yang tidak terekam GPS/mesin sidik jari." icon={Clock} size="sm"
+          <FormModal open={showManual && canManage} onClose={closeManual} title="Input absen manual"
+            subtitle="Untuk karyawan yang tidak terekam GPS atau mesin sidik jari." icon={Clock} size="sm"
             testId="attendance-manual-panel" submitTestId="manual-save" onSubmit={submitManual} submitLabel="Simpan absen"
             busy={savingManual} error={manualErr} submitDisabled={!manual.employee_id || !manual.date}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -228,122 +220,126 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
             </div>
           </FormModal>
 
-          <div className="section-card">
-            {srch.toolbar}
-            {/* Fase 4 · R4 (L-07) — `.data-table` lewat ResponsiveTable (dulu tabel grid 9 kolom min 920 px buatan
-                sendiri); di HP kartu per karyawan, tanpa gulir samping. */}
-            <ResponsiveTable testId="attendance-table" rows={srch.pageRows} rowKey="id" loading={loadingDaily}
-              rowTestId={(r) => `attendance-row-${r.id}`}
-              empty={<div className="py-8" data-testid="attendance-empty"><CalendarDays className="mx-auto mb-2 text-gray-300" size={28} /><p>{srch.shown.length === 0 && rows.length > 0 ? "Tidak ada kehadiran yang cocok dengan saringan." : "Belum ada kehadiran pada tanggal ini."}</p></div>}
+          <ResponsiveTable testId="attendance-table" rows={harian.items} loading={harian.loading} error={harian.error} onRetry={loadDaily} what="kehadiran"
+            rowTestId={(r) => `attendance-row-${r.id}`} onRowClick={setDetail} filtered={tersaring} onReset={() => { setCari(""); setStatusFilter(""); }}
+            empty={tersaring ? "Tidak ada kehadiran yang cocok." : <EmptyState compact testId="attendance-empty" title={`Belum ada kehadiran pada ${formatDate(date)}.`} text={belum?.libur ? `Hari itu libur: ${belum.libur}. Pilih tanggal lain, atau catat absen manual.` : "Pilih tanggal lain, atau catat absen manual."} />}
+            columns={[
+              { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <><b>{r.employee_name}</b> {semuaPt && <EntityBadge entityId={r.entity_id} />}</> },
+              { key: "employee_code", header: "Kode", priority: 5 },
+              { key: "shift_name", header: "Shift", mobile: "subtitle" },
+              { key: "clock_in", header: "Masuk", mobile: "field", render: (r) => fmtTime(r.clock_in) },
+              { key: "clock_out", header: "Keluar", mobile: "field", priority: 1, render: (r) => fmtTime(r.clock_out) },
+              { key: "late_min", header: "Telat", align: "right", mobile: "field", priority: 2, render: (r) => <span className={r.late_min > 0 ? "text-kn-warning-text" : "text-kn-text-2"}>{fmtMin(r.late_min)}</span> },
+              { key: "work_min", header: "Lama kerja", align: "right", mobile: "field", priority: 3, render: (r) => fmtMin(r.work_min) },
+              { key: "method", header: "Cara absen", priority: 4, render: (r) => METHOD_LABEL[r.method] || r.method },
+              { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusKehadiran status={r.status} testId={`attendance-status-${r.id}`} /> },
+            ]}
+            actions={canManage ? (r) => (r.status === "flagged"
+              ? <Button kecil testId={`approve-attendance-${r.id}`} onClick={() => setApproveTarget(r)}>Setujui</Button> : null) : undefined}
+            footer={<PaginationBar {...propHalaman(harian)}
+              exportConfig={{ columns: CSV_KEHADIRAN, rows: harian.items, fetchAll: harian.fetchAll, filename: "kehadiran" }}
+              exportSpec={unduhExcel("hr_attendance", "kehadiran", [["date", "eq", date], statusFilter && ["status", "eq", statusFilter]], Boolean(cari))} testId="attendance-pager" label="kehadiran" />} />
+
+          <DetailPopup open={lihatBelum} onClose={() => setLihatBelum(false)} testId="attendance-belum-daftar" maxWidth="max-w-xl"
+            title={`Belum absen, ${formatDate(date)}`} subtitle={belum?.cuti ? `${belum.cuti} karyawan yang sedang cuti atau izin tidak dihitung.` : "Karyawan aktif yang hari itu masuk kerja tetapi belum tercatat."}>
+            <ResponsiveTable testId="attendance-belum-table" rows={belum?.items || []} rowKey="employee_id" rowTestId={(r) => `attendance-belum-${r.employee_id}`}
+              empty={belum?.libur ? `Hari itu libur: ${belum.libur}.` : "Semua karyawan yang masuk kerja hari itu sudah absen."}
               columns={[
-                { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <span className="inline-flex min-w-0 items-center gap-1"><EntityBadge entityId={r.entity_id} /><span className="truncate font-semibold">{r.employee_name}</span></span> },
-                { key: "status", header: "Status", mobile: "badge", render: (r) => { const pill = STATUS_PILL[r.status] || STATUS_PILL.hadir; return <span data-testid={`attendance-status-${r.id}`} className={`status-pill ${pill.cls}`}>{pill.label}</span>; } },
-                { key: "shift_name", header: "Shift", mobile: "subtitle", render: (r) => <span className="text-[#6B6B73]">{r.shift_name || "—"}</span> },
-                { key: "clock_in", header: "Masuk", priority: 1, render: (r) => <span className="tabular-nums">{fmtTime(r.clock_in)}</span> },
-                { key: "clock_out", header: "Keluar", priority: 2, render: (r) => <span className="tabular-nums">{fmtTime(r.clock_out)}</span> },
-                { key: "late_min", header: "Telat", priority: 3, render: (r) => <span className="tabular-nums" style={{ color: r.late_min > 0 ? "#B7791F" : "#9A9BA3" }}>{fmtMin(r.late_min)}</span> },
-                { key: "work_min", header: "Kerja", priority: 4, render: (r) => <span className="tabular-nums">{fmtMin(r.work_min)}</span> },
-                { key: "method", header: "Metode", priority: 5, render: (r) => METHOD_LABEL[r.method] || r.method },
+                { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <><b>{r.employee_name}</b> {semuaPt && <EntityBadge entityId={r.entity_id} />}</> },
+                { key: "employee_code", header: "Kode", mobile: "subtitle" },
               ]}
-              actions={canManage ? (r) => (r.status === "flagged" ? (
-                <button data-testid={`approve-attendance-${r.id}`} onClick={() => setApproveTarget(r)} className="icon-button text-[#1F9D55]" title="Setujui" aria-label={`Setujui absen ${r.employee_name}`}><CheckCircle2 size={15} /></button>
-              ) : null) : undefined} />
-          </div>
+              actions={canManage ? (r) => <Button kecil testId={`attendance-belum-catat-${r.employee_id}`} onClick={() => { setLihatBelum(false); catatManual(r.employee_id); }}>Catat absen</Button> : undefined} />
+          </DetailPopup>
+
+          <DetailPopup open={Boolean(detail)} onClose={() => setDetail(null)} testId="attendance-detail" maxWidth="max-w-lg"
+            title={detail?.employee_name || "Kehadiran"} subtitle={detail ? `${formatDate(detail.date)}, ${detail.shift_name || "tanpa shift"}` : ""}
+            badges={detail && <StatusKehadiran status={detail.status} />}
+            footer={detail && canManage && detail.status === "flagged" ? <Button jenis="utama" testId="attendance-detail-approve" onClick={() => setApproveTarget(detail)}>Setujui</Button> : null}>
+            {detail && (
+              <DaftarFakta rows={[
+                { label: "Jam masuk", value: fmtTime(detail.clock_in) },
+                { label: "Jam keluar", value: fmtTime(detail.clock_out) },
+                { label: "Telat", value: fmtMin(detail.late_min) },
+                { label: "Lama kerja", value: fmtMin(detail.work_min) },
+                { label: "Lembur", value: fmtMin(detail.overtime_min) },
+                { label: "Cara absen", value: METHOD_LABEL[detail.method] || detail.method },
+                detail.geo?.geofence_name && { label: "Lokasi", value: `${detail.geo.geofence_name}${detail.geo.distance_m != null ? `, ${Math.round(detail.geo.distance_m)} m dari titiknya` : ""}` },
+                { label: "Catatan", value: detail.note },
+              ]} />
+            )}
+          </DetailPopup>
         </>
       )}
 
       {tab === "rekap" && (
         <>
-          <div className="section-card mb-3"><div className="section-body flex items-end gap-2">
-            <div><label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Periode (Bulan)</label>
-              <div className="w-[190px]"><KNMonthPicker data-testid="recap-month" value={month} onChange={setMonth} /></div></div>
-          </div></div>
-          {loadingRecap ? (
-            <div className="section-card py-10 text-center text-[12px] text-[#6B6B73]" data-testid="recap-loading">Memuat rekap...</div>
-          ) : (
-            <>
-              <div className="mb-3"><MetricRow testId="recap-stats" items={[
-                { label: "Karyawan", value: String(recap?.totals?.employees ?? 0) },
-                { label: "Total Hadir (hari)", value: String(recap?.totals?.present_days ?? 0), tone: "#1F9D55" },
-                { label: "Total Telat (hari)", value: String(recap?.totals?.late_days ?? 0), tone: "#B7791F" },
-                { label: "Total Lembur", value: fmtMin(recap?.totals?.total_overtime_min), tone: "#0058CC" },
-              ]} /></div>
-              <div className="section-card">
-                {/* Fase 4 · R4 (L-07) — `.data-table` lewat ResponsiveTable (dulu tabel grid min 680 px). */}
-                <ResponsiveTable testId="recap-table" rows={recap?.rows || []} rowKey="employee_id"
-                  rowTestId={(r) => `recap-row-${r.employee_id}`}
-                  empty={<div className="py-8" data-testid="recap-empty"><BarChart3 className="mx-auto mb-2 text-gray-300" size={28} /><p>Belum ada data kehadiran pada periode ini.</p></div>}
-                  columns={[
-                    { key: "employee_name", header: "Nama", mobile: "title", render: (r) => <span className="font-semibold">{r.employee_name}</span> },
-                    { key: "code", header: "Kode", mobile: "subtitle", render: (r) => <span className="font-bold text-[#0058CC]">{r.code || "—"}</span> },
-                    { key: "department_name", header: "Departemen", priority: 5, render: (r) => <span className="text-[#6B6B73]">{r.department_name || "—"}</span> },
-                    { key: "present_days", header: "Hadir", align: "right", priority: 1, render: (r) => <span className="tabular-nums">{r.present_days}</span> },
-                    { key: "late_days", header: "Telat", align: "right", priority: 2, render: (r) => <span className="tabular-nums" style={{ color: r.late_days ? "#B7791F" : "#9A9BA3" }}>{r.late_days}</span> },
-                    { key: "flagged_days", header: "Ditinjau", align: "right", priority: 3, render: (r) => <span className="tabular-nums" style={{ color: r.flagged_days ? "#C0392B" : "#9A9BA3" }}>{r.flagged_days}</span> },
-                    { key: "total_overtime_min", header: "Lembur", align: "right", priority: 4, render: (r) => <span className="tabular-nums">{fmtMin(r.total_overtime_min)}</span> },
-                  ]} />
-              </div>
-            </>
-          )}
+          <ListToolbar testId="recap-bilah" count={loadingRecap ? null : (
+            <span data-testid="recap-stats">{recap?.totals?.employees ?? 0} karyawan, {recap?.totals?.present_days ?? 0} hari hadir, {recap?.totals?.late_days ?? 0} hari telat, lembur {fmtMin(recap?.totals?.total_overtime_min)}</span>)}
+            actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="recap-refresh" onClick={loadRecap} />}>
+            <div className="w-[190px]"><KNMonthPicker data-testid="recap-month" value={month} onChange={setMonth} /></div>
+            <SearchInput testId="recap-search" value={cariRekap} onChange={setCariRekap} placeholder="Cari nama, kode, atau departemen" />
+          </ListToolbar>
+          <ResponsiveTable testId="recap-table" rows={halRekap.pageRows} rowKey="employee_id" loading={loadingRecap} what="rekap kehadiran"
+            rowTestId={(r) => `recap-row-${r.employee_id}`} filtered={Boolean(cariRekap)} onReset={() => setCariRekap("")} footer={halRekap.pager}
+            empty={cariRekap ? "Tidak ada karyawan yang cocok." : <EmptyState compact testId="recap-empty" title={`Belum ada kehadiran pada ${formatPeriod(month)}.`} text="Pilih bulan lain." />}
+            columns={[
+              { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <b>{r.employee_name}</b> },
+              { key: "code", header: "Kode", mobile: "subtitle" },
+              { key: "department_name", header: "Departemen", priority: 5 },
+              { key: "present_days", header: "Hadir (hari)", align: "right", mobile: "amount" },
+              { key: "late_days", header: "Telat (hari)", align: "right", mobile: "field", priority: 1, render: (r) => <span className={r.late_days ? "text-kn-warning-text" : "text-kn-text-2"}>{r.late_days}</span> },
+              { key: "flagged_days", header: "Perlu ditinjau (hari)", align: "right", mobile: "field", priority: 2, render: (r) => <span className={r.flagged_days ? "text-kn-danger-text" : "text-kn-text-2"}>{r.flagged_days}</span> },
+              { key: "total_overtime_min", header: "Lembur", align: "right", mobile: "field", priority: 3, render: (r) => fmtMin(r.total_overtime_min) },
+            ]} />
         </>
       )}
 
       {tab === "import" && canManage && (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.3fr_1fr]">
-          <div className="section-card">
-            <div className="section-head"><div className="flex items-center gap-2"><FileSpreadsheet size={15} className="text-[#0058CC]" /><h2>Impor Log Mesin Sidik Jari (ZKTeco)</h2></div></div>
-            <div className="section-body space-y-3">
-              <div>
-                <label className={lbl}>Berkas CSV</label>
-                {/* G5-31: input berkas bawaan ("Choose File") disembunyikan; tombol berlabel Indonesia. */}
+        <div className="grid max-w-3xl gap-4">
+          <div className="grid gap-3">
+            <div>
+              <span className={lbl}>Berkas CSV dari mesin sidik jari</span>
+              {/* G5-31: input berkas bawaan ("Choose File") disembunyikan; tombol berlabel Indonesia. */}
+              <div className="flex flex-wrap items-center gap-2">
                 <label className="secondary-button inline-flex cursor-pointer items-center gap-1.5" data-testid="import-file-button">
-                  <Upload size={13} /> Pilih berkas CSV
+                  <Upload size={14} aria-hidden="true" /> Pilih berkas CSV
                   <input data-testid="import-file" type="file" accept=".csv,text/csv" onChange={handleFile} className="sr-only" />
                 </label>
-                <p className="text-[11px] text-[#6B6B73] mt-1">{fileName || "Belum ada berkas dipilih."}</p>
+                <span className="text-fs-13 text-kn-text-2">{fileName || "Belum ada berkas dipilih."}</span>
+                <HelpTip label="Bentuk berkas" testId="import-bantuan" text="Dua kolom: user_id (nomor karyawan di mesin, sama dengan ID mesin sidik jari di data karyawan) dan timestamp (YYYY-MM-DD HH:MM:SS). Beberapa kali pindai sehari digabung: masuk = pindai pertama, keluar = pindai terakhir. Aman diimpor ulang, data yang sama tidak digandakan." />
               </div>
-              <div>
-                <label className={lbl}>atau tempel data CSV</label>
-                <textarea data-testid="import-textarea" value={csvText} onChange={(e) => { setCsvText(e.target.value); setImportResult(null); setImportErr(""); }} rows="6" className="field font-mono text-[11px]" placeholder={CSV_PLACEHOLDER} />
-              </div>
-              <div className="grid grid-cols-[1fr_auto] gap-2 items-end">
-                <div><label className={lbl}>Perangkat (opsional)</label>
-                  <KNSelect data-testid="import-device" value={deviceId} onValueChange={setDeviceId} className="field" placeholder="— tanpa perangkat —"
-                    options={[{ value: "", label: "— tanpa perangkat —" }, ...devices.map((d) => ({ value: d.id, label: d.name }))]} /></div>
-                <button data-testid="import-run" disabled={importing || !csvText.trim()} onClick={runImport} className="primary-button justify-center"
-                  title={!csvText.trim() ? "Pilih berkas CSV atau tempel data dulu" : undefined}><Upload size={13} /> {importing ? "Mengimpor..." : "Impor"}</button>
-              </div>
-              {importErr && <p data-testid="import-error" className="rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#B91C1C]">{importErr}</p>}
             </div>
+            <div>
+              <label className={lbl} htmlFor="import-csv">Atau tempel isinya</label>
+              <textarea id="import-csv" data-testid="import-textarea" value={csvText} onChange={(e) => { setCsvText(e.target.value); setImportResult(null); setImportErr(""); }} rows="6" className="field font-mono text-fs-13" placeholder={CSV_PLACEHOLDER} />
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[200px] flex-1"><label className={lbl}>Perangkat (opsional)</label>
+                <KNSelect data-testid="import-device" value={deviceId} onValueChange={setDeviceId} className="field" placeholder="Tanpa perangkat"
+                  options={[{ value: "", label: "Tanpa perangkat" }, ...devices.map((d) => ({ value: d.id, label: d.name }))]} /></div>
+              <Button jenis="utama" icon={Upload} testId="import-run" sibuk={importing} disabled={!csvText.trim()} onClick={runImport}
+                title={!csvText.trim() ? "Pilih berkas CSV atau tempel isinya dulu" : undefined}>Impor</Button>
+            </div>
+            {importErr && <p data-testid="import-error" className="rounded-md border border-kn-danger-text bg-kn-danger-soft px-2.5 py-1.5 text-fs-13 font-semibold text-kn-danger-text">{importErr}</p>}
           </div>
-          <div className="space-y-3">
-            <div className="section-card"><div className="section-body text-[11.5px] text-[#6B6B73] space-y-1">
-              <p className="font-semibold text-[#1A1A1F]">Format kolom CSV:</p>
-              <p><code className="text-[#0058CC]">user_id</code> = ID enroll mesin (cocok dgn <em>ID Mesin Fingerprint</em> karyawan).</p>
-              <p><code className="text-[#0058CC]">timestamp</code> = <code>YYYY-MM-DD HH:MM:SS</code>. Beberapa kali pindai dalam sehari otomatis digabung (masuk = pindai pertama, keluar = pindai terakhir).</p>
-              <p className="flex items-start gap-1"><AlertTriangle size={13} className="text-[#B7791F] mt-0.5" /> Aman diimpor ulang: data yang sama tidak digandakan.</p>
-            </div></div>
-            {importResult && (
-              <div className="section-card" data-testid="import-result"><div className="section-body">
-                <p className="text-[12px] font-bold mb-2">Hasil Impor</p>
-                <div className="mb-2"><MetricRow testId="import-stats" items={[
-                  { label: "Kehadiran terbentuk", value: String(importResult.imported || 0), tone: "#1F9D55" },
-                  { label: "Baris dilewati", value: String(importResult.skipped_rows || 0), tone: "#B7791F" },
-                ]} /></div>
-                {importResult.message && <p className="text-[11.5px] text-[#B7791F]">{importResult.message}</p>}
-                <div className="divide-y divide-[#EFF0F2] max-h-[200px] overflow-y-auto">
-                  {(importResult.records || []).map((r, i) => (
-                    <div key={i} className="flex items-center justify-between py-1.5 text-[11.5px]"><span className="truncate">{r.employee_name} · {r.date}</span><span className="text-[#6B6B73]">{r.punches}× pindai · {STATUS_PILL[r.status]?.label || r.status}</span></div>
-                  ))}
-                </div>
-              </div></div>
-            )}
-          </div>
+          {importResult && (
+            <div data-testid="import-result">
+              <p className="mb-2 text-fs-14 font-semibold" data-testid="import-stats">{importResult.imported || 0} kehadiran tercatat, {importResult.skipped_rows || 0} baris dilewati.</p>
+              {importResult.message && <p className="mb-2 text-fs-13 text-kn-warning-text">{importResult.message}</p>}
+              <ResponsiveTable testId="import-hasil" rows={importResult.records || []} rowKey={(r) => `${r.employee_id || r.employee_name}-${r.date}`} empty="Tidak ada kehadiran yang terbentuk dari berkas ini."
+                columns={[
+                  { key: "employee_name", header: "Karyawan", mobile: "title" },
+                  { key: "date", header: "Tanggal", mobile: "subtitle", render: (r) => formatDate(r.date) },
+                  { key: "punches", header: "Jumlah pindai", align: "right", mobile: "amount" },
+                  { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusKehadiran status={r.status} /> },
+                ]} />
+            </div>
+          )}
         </div>
       )}
 
-      <ConfirmModal open={!!approveTarget} title={`Setujui Absen · ${approveTarget?.employee_name || ""}`}
-        message="Absen di luar geofence ini akan disetujui dan ditandai Hadir." confirmLabel="Setujui"
+      <ConfirmModal open={!!approveTarget} title={`Setujui absen ${approveTarget?.employee_name || ""}?`}
+        message="Absen ini dilakukan di luar lokasi kerja. Setelah disetujui statusnya menjadi Hadir." confirmLabel="Setujui"
         onConfirm={() => approve(approveTarget)} onCancel={() => setApproveTarget(null)} testId="approve-attendance-modal" />
     </div>
   );

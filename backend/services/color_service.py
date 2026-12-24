@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services.book_date import tanggal_buku
 
 PREFIX = "col"
 VALID_SYSTEMS = {"TPX", "TCX", "C", "U", "KN"}
@@ -104,7 +105,7 @@ async def list_colors(q: str = "", family: str = "", system: str = "",
         rows = [r for r in rows
                 if s in f"{r.get('code','')}{r.get('name','')}{r.get('factory_name','')}{r.get('family','')}".lower()]
     # MD-06 lanjutan — putaran labdip yang LEWAT tanggal butuh per warna (lencana merah di kartu).
-    today = now_iso()[:10]
+    today = tanggal_buku()   # G1-I (X1-13) — tanggal WIB
     overdue: Dict[str, int] = {}
     async for smp in db.md_samples.find(
             {"color_target.color_id": {"$in": [r["id"] for r in rows]},

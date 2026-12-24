@@ -19,7 +19,8 @@ JENIS_DINAMIS = {
     "cycle_count_found", "bs_karung",
     # qc_service mov_type · putaway_order_service · repair_order_service · stock_count_roll_service
     "qc_accept", "qc_reject_damaged", "qc_reject_return", "putaway_transfer_out", "putaway_transfer_in",
-    "repair_send", "repair_cancel", "repair_loss", "repair_receive", "cycle_count_relocation", "cycle_count_write_off",
+    "repair_send", "repair_cancel", "repair_loss", "repair_receive", "repair_ganti_keluar", "repair_ganti_masuk",
+    "cycle_count_relocation", "cycle_count_write_off",
     # return_intake_service · return_qc2_nasib · return_service · bs_penghapusan · bs_regrade
     "return_quarantine_out", "quarantine_release", "quarantine_scrap", "bs_dihapus", "bs_jadi_kiloan",
     # stock_bucket_service (termasuk `<jenis>_rollback` dari move_rolls_by_qty) · makloon_loss_service

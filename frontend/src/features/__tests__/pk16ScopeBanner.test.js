@@ -335,7 +335,7 @@ const U11 = [
     { totals: { budget: BIG }, rows: [], by_dimension: {}, alerts: [] }, null, "budget-refresh", "budget-error"],
   ["Rekening & Saldo", () => <BankAccountsView selectedEntity="ent_ksc" currentUser={ADMIN} />, "/bank-accounts",
     [{ id: "b1", name: "BCA Operasional", account_type: "bank", balance: BIG, inflow: 0, outflow: 0, txn_count: 0,
-      unreconciled_count: 0, is_active: true, entity_id: "ent_ksc" }], null, "bank-refresh", "bank-error"],
+      unreconciled_count: 0, is_active: true, entity_id: "ent_ksc" }], null, "bank-refresh", "bank-table-error"],
 ];
 
 describe("U11 — sukses lalu gagal: angka jawaban pertama tidak tersisa, galat tampil", () => {

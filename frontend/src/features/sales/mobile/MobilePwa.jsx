@@ -69,8 +69,8 @@ export function MobileInstallCard() {
   if (installed) {
     return (
       <div className="m-card flex items-center gap-3 p-3" data-testid="m-pwa-installed">
-        <CheckCircle2 size={18} className="text-[#1B7F4B]" />
-        <p className="text-[12px] text-[#3C3C43]">Berjalan sebagai aplikasi terpasang.</p>
+        <CheckCircle2 size={18} className="text-kn-success-text" />
+        <p className="text-fs-14 text-kn-neutral">Berjalan sebagai aplikasi terpasang.</p>
       </div>
     );
   }
@@ -92,20 +92,20 @@ export function MobileInstallCard() {
   return (
     <div className="m-card p-3" data-testid="m-pwa-install">
       <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={{ background: "linear-gradient(135deg,#0058CC,#6B219A)" }}><Smartphone size={18} color="#fff" /></span>
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-kn-action"><Smartphone size={18} className="text-white" aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-bold">Pasang aplikasi di HP</p>
-          <p className="text-[11px] m-muted">Buka dari layar utama, layar penuh, tetap bisa melihat data terakhir saat sinyal hilang.</p>
+          <p className="text-fs-14 font-semibold">Pasang aplikasi di HP</p>
+          <p className="text-fs-14 m-muted">Buka dari layar utama, layar penuh, tetap bisa melihat data terakhir saat sinyal hilang.</p>
         </div>
       </div>
       <button className="primary-button mt-2.5 flex w-full items-center justify-center gap-2 py-2.5" onClick={install} data-testid="m-pwa-install-btn">
         <Download size={15} /> {prompt ? "Pasang sekarang" : "Cara memasang"}
       </button>
       {showIos && !prompt && installMsg && (
-        <p className="mt-2 text-[11.5px] text-[#3C3C43]" data-testid="m-pwa-install-msg">{installMsg}</p>
+        <p className="mt-2 text-fs-14 text-kn-neutral" data-testid="m-pwa-install-msg">{installMsg}</p>
       )}
       {showIos && !prompt && (
-        <ol className="mt-2 space-y-1.5 rounded-xl bg-[#F7F8FA] p-2.5 text-[11.5px] text-[#3C3C43]" data-testid="m-pwa-install-steps">
+        <ol className="mt-2 space-y-1.5 rounded-xl bg-kn-neutral-soft p-2.5 text-fs-14 text-kn-neutral" data-testid="m-pwa-install-steps">
           {isIOS() ? (
             <>
               <li className="flex items-center gap-1.5">1. Buka halaman ini di <b>Safari</b>.</li>
@@ -174,16 +174,16 @@ export function MobilePushCard({ compact = false }) {
   const active = supported && perm === "granted" && subscribed;
   if (compact && (active || (!supported && !iosNeedsInstall))) return null;
   return (
-    <div className={`m-card p-3 ${compact ? "my-2 border-[#CBDFFF] bg-[#F7FAFF]" : ""}`} data-testid={compact ? "m-push-banner" : "m-push-card"}>
+    <div className={`m-card p-3 ${compact ? "my-2 border-kn-divider bg-kn-action-soft" : ""}`} data-testid={compact ? "m-push-banner" : "m-push-card"}>
       <div className="flex items-center gap-3">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${active ? "bg-[#E6F6EC]" : "bg-[#EAF2FF]"}`}>
-          {active ? <BellRing size={18} className="text-[#1B7F4B]" /> : <BellOff size={18} className="text-[#0058CC]" />}
+        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${active ? "bg-kn-success-soft" : "bg-kn-action-soft"}`}>
+          {active ? <BellRing size={18} className="text-kn-success-text" /> : <BellOff size={18} className="text-kn-action" />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-bold">Notifikasi HP</p>
-          <p className="text-[11px] m-muted" data-testid="m-push-status">
-            {!supported ? "Browser ini belum mendukung notifikasi push." : iosNeedsInstall && !active ? "Di iPhone: pasang aplikasi ke layar utama dulu (iOS 16.4+)." :
-              active ? "Aktif — pesanan, persetujuan & giliran Anda muncul walau aplikasi ditutup." : perm === "denied" ? "Diblokir di pengaturan browser." : "Belum aktif di perangkat ini."}
+          <p className="text-fs-14 font-semibold">Notifikasi HP</p>
+          <p className="text-fs-14 m-muted" data-testid="m-push-status">
+            {!supported ? "Peramban ini belum mendukung notifikasi HP." : iosNeedsInstall && !active ? "Di iPhone: pasang aplikasi ke layar utama dulu (iOS 16.4+)." :
+              active ? "Aktif — pesanan, persetujuan & giliran Anda muncul walau aplikasi ditutup." : perm === "denied" ? "Diblokir di pengaturan peramban." : "Belum aktif di perangkat ini."}
           </p>
         </div>
       </div>
@@ -191,11 +191,11 @@ export function MobilePushCard({ compact = false }) {
         <button className="primary-button mt-2.5 w-full py-2.5" onClick={() => setExplain(true)} data-testid="m-push-enable">Aktifkan notifikasi</button>
       )}
       {explain && perm !== "denied" && (
-        <div className="mt-2.5 rounded-xl border border-[#CBDFFF] bg-[#F2F7FF] p-2.5" data-testid="m-push-explain">
-          <p className="text-[11.5px] text-[#31465F]">Anda akan diberi tahu saat pesanan perlu ditindak, harga khusus diputus, permintaan internal diproses, atau ada tagihan jatuh tempo — tanpa harus membuka aplikasi. Setelah ini browser akan meminta izin.</p>
+        <div className="mt-2.5 rounded-xl border border-kn-divider bg-kn-action-soft p-2.5" data-testid="m-push-explain">
+          <p className="text-fs-14 text-kn-text">Anda akan diberi tahu saat pesanan perlu ditindak, harga khusus diputus, permintaan internal diproses, atau ada tagihan jatuh tempo — tanpa harus membuka aplikasi. Setelah ini peramban akan meminta izin.</p>
           <div className="mt-2 flex gap-2">
-            <button className="secondary-button flex-1 py-2 text-[12px]" onClick={() => setExplain(false)} data-testid="m-push-explain-later">Nanti</button>
-            <button className="primary-button flex-1 py-2 text-[12px]" disabled={busy} onClick={enable} data-testid="m-push-explain-continue">{busy ? "Memproses…" : "Lanjutkan"}</button>
+            <button className="secondary-button flex-1 py-2 text-fs-14" onClick={() => setExplain(false)} data-testid="m-push-explain-later">Nanti</button>
+            <button className="primary-button flex-1 py-2 text-fs-14" disabled={busy} onClick={enable} data-testid="m-push-explain-continue">{busy ? "Memproses…" : "Lanjutkan"}</button>
           </div>
         </div>
       )}
@@ -204,21 +204,21 @@ export function MobilePushCard({ compact = false }) {
           Kini satu panduan 3 langkah yang langkah terakhirnya menunjuk tombol yang memang tampil di bawahnya. */}
       {supported && perm === "denied" && (
         <div className="mt-2">
-          <ol className="space-y-1 rounded-xl bg-[#F7F8FA] p-2.5 text-[11.5px] text-[#3C3C43]" data-testid="m-push-settings-steps">
+          <ol className="space-y-1 rounded-xl bg-kn-neutral-soft p-2.5 text-fs-14 text-kn-neutral" data-testid="m-push-settings-steps">
             {isIOS() ? (<><li>1. Buka <b>Pengaturan</b> iPhone → <b>Notifikasi</b>.</li><li>2. Pilih <b>Kain Nusantara</b> → aktifkan <b>Izinkan Notifikasi</b>.</li><li>3. Kembali ke sini lalu ketuk <b>Sudah diizinkan? Periksa lagi</b>.</li></>)
               : (<><li>1. Ketuk ikon gembok / ⓘ di sebelah alamat situs.</li><li>2. Pilih <b>Izin</b> / <b>Setelan situs</b> → <b>Notifikasi</b> → <b>Izinkan</b>.</li><li>3. Kembali ke sini lalu ketuk <b>Sudah diizinkan? Periksa lagi</b>.</li></>)}
           </ol>
-          <button className="mt-2 w-full py-1.5 text-[12px] font-semibold text-[#0058CC]" data-testid="m-push-recheck"
+          <button className="mt-2 min-h-touch w-full text-fs-14 font-semibold text-kn-action" data-testid="m-push-recheck"
             onClick={() => { const p = Notification.permission; setPerm(p); setMsg(null); if (p === "granted") enable(); }}>Sudah diizinkan? Periksa lagi</button>
         </div>
       )}
       {active && (
         <div className="mt-2.5 grid grid-cols-2 gap-2">
-          <button className="secondary-button flex items-center justify-center gap-1 py-2 text-[12px]" disabled={busy} onClick={test} data-testid="m-push-test"><Send size={13} /> Kirim uji</button>
-          <button className="secondary-button py-2 text-[12px]" disabled={busy} onClick={disable} data-testid="m-push-disable">Matikan</button>
+          <button className="secondary-button flex items-center justify-center gap-1 py-2 text-fs-14" disabled={busy} onClick={test} data-testid="m-push-test"><Send size={13} /> Kirim uji</button>
+          <button className="secondary-button py-2 text-fs-14" disabled={busy} onClick={disable} data-testid="m-push-disable">Matikan</button>
         </div>
       )}
-      {msg && perm !== "denied" && <div className={`notice-bar ${msg.ok ? "success" : "danger"} mt-2 text-xs`} data-testid="m-push-msg">{msg.text}</div>}
+      {msg && perm !== "denied" && <div className={`notice-bar ${msg.ok ? "success" : "danger"} mt-2 text-fs-14`} data-testid="m-push-msg">{msg.text}</div>}
       {compact && iosNeedsInstall && !active && <div className="mt-2"><MobileInstallCard /></div>}
     </div>
   );
@@ -233,11 +233,11 @@ export function MobilePushBanner() {
   if (hidden || !needed) return null;
   if (!open) {
     return (
-      <div className="my-2 flex items-center gap-2 rounded-xl border border-[#CBDFFF] bg-[#F7FAFF] px-3 py-2" data-testid="m-push-banner-wrap">
-        <BellRing size={15} className="shrink-0 text-[#0058CC]" />
-        <p className="min-w-0 flex-1 text-[11.5px] text-[#31465F]">{iosInstall ? "Pasang aplikasi ke layar utama agar notifikasi muncul di HP." : "Terima notifikasi di HP walau aplikasi ditutup."}</p>
-        <button type="button" className="shrink-0 text-[11.5px] font-bold text-[#0058CC]" onClick={() => setOpen(true)} data-testid="m-push-banner-open">Aktifkan</button>
-        <button type="button" aria-label="Sembunyikan" data-testid="m-push-banner-hide" className="shrink-0 text-[11px] font-semibold text-[#8E8E93]"
+      <div className="my-2 flex items-center gap-2 rounded-xl border border-kn-divider bg-kn-action-soft px-3 py-2" data-testid="m-push-banner-wrap">
+        <BellRing size={15} className="shrink-0 text-kn-action" />
+        <p className="min-w-0 flex-1 text-fs-14 text-kn-text">{iosInstall ? "Pasang aplikasi ke layar utama agar notifikasi muncul di HP." : "Terima notifikasi di HP walau aplikasi ditutup."}</p>
+        <button type="button" className="min-h-touch shrink-0 px-1 text-fs-14 font-semibold text-kn-action" onClick={() => setOpen(true)} data-testid="m-push-banner-open">Aktifkan</button>
+        <button type="button" aria-label="Sembunyikan" data-testid="m-push-banner-hide" className="min-h-touch shrink-0 px-1 text-fs-14 font-semibold text-kn-text-2"
           onClick={() => { localStorage.setItem("kn_push_banner_hidden", "1"); setHidden(true); }}>Nanti</button>
       </div>
     );

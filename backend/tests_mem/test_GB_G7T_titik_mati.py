@@ -19,7 +19,7 @@ pytestmark = pytest.mark.anyio
 KSC, BANK = "ent_ksc", "rek_g7tm"
 TULIS = ("insert_one", "insert_many", "update_one", "update_many", "delete_one", "delete_many", "replace_one",
          "find_one_and_update", "find_one_and_replace", "find_one_and_delete", "bulk_write")
-ABAIKAN = {"audit_logs", "notifications", "sessions", "activity_logs", "turn_marks", "customer_balances"}
+ABAIKAN = {"audit_logs", "notifications", "sessions", "activity_logs", "turn_marks", "customer_balances", "doc_events"}
 
 
 class Mati(BaseException):
@@ -124,6 +124,31 @@ async def test_KB11_realisasi_pr_satu_po(klien, kepala_admin, db, dunia, mesin):
                 len(pos), await db.wms_tasks.count_documents({"po_id": {"$in": [x["id"] for x in pos]}}))
     await _tiap_titik(db, klien, kepala_admin, mesin, siapkan,
                       lambda c: (f"/api/purchase-requisitions/{c}/realize-po", {"supplier_id": "sup_g7tm", "warehouse_id": "wh_g7tm"}), lihat)
+
+
+async def test_KB11_realisasi_pr_satu_order_makloon(klien, kepala_admin, db, mesin, monkeypatch):
+    """Permintaan milik pesanan khusus: satu order makloon, dan pesanannya ikut mencatat order itu."""
+    from pembantu_g1h import buat_dunia, pesanan, tanpa_rujukan_roll, warna
+    from services import special_order_fulfillment as ful
+    tanpa_rujukan_roll(monkeypatch)
+    d = await buat_dunia(db)
+
+    async def siapkan():
+        od = await pesanan(db, d, await warna(db, d))
+        pr = await ful.ensure_pr(od, (await ful.needs(od))[0], "makloon", {"name": "Uji"}, d["wh"])
+        await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"status": "approved"}})
+        return pr["id"], od["id"]
+
+    async def lihat(c):
+        p, od = await db.purchase_requisitions.find_one({"id": c[0]}), await db.special_orders.find_one({"id": c[1]})
+        ids = [x["id"] async for x in db.makloon_orders.find({"pr_id": c[0]})]
+        st = next(iter((od.get("fulfillment") or {}).values()), {})
+        return ("saga_lock" in p, [(i.get("realized_qty") or 0, [r["ref_id"] in ids for r in i.get("realizations") or []]) for i in p["items"]],
+                len(ids), od["status"], [x["id"] in ids for x in st.get("docs") or []],
+                sorted([(m["status"], m.get("ref_id") in ids) async for m in db.material_reservations.find({"$or": [
+                    {"pr_id": c[0]}, {"ref_id": {"$in": ids}}]})]) if ids else [])
+    await _tiap_titik(db, klien, kepala_admin, mesin, siapkan,
+                      lambda c: (f"/api/purchase-requisitions/{c[0]}/realize-makloon", {"line_no": 1, "payload": {}}), lihat)
 
 
 async def test_KB08_bayar_uang_muka_pemasok_satu_kas(klien, kepala_admin, db, dunia, mesin):

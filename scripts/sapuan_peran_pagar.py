@@ -17,6 +17,8 @@ Dibuang saat konversi 29 Nov (G2-C2) karena basi — pemanggilnya tidak ada lagi
 Dibuang 29 Nov karena `--periksa-pagar` menemukan layar itu tidak lagi memanggil path-nya: `("md-uoms",
 "/admin/integrations")`, `("md-uoms", "/products/sales-owners")` (md-uoms kini UomConversionView), `("orders",
 "/shipments")` (G1-E: daftar Surat Jalan per muatan), `("purchasing", "/process-recipes")` (pemanggil tidak ada lagi).
+Dibuang 24 Des: `/admin/integrations*` di Master Produk & Kategori (G7-L6: integrasi punya layar sendiri), `/hr/visits`,
+`/hr/visits/summary`, dan `/hr/employees` di Kunjungan (G6-D: satu layar kunjungan, sumbernya dipilih menurut izin).
 Diperbaiki alamatnya: `("my-desk", "/inspections/*")` (pagar kini di `roleDeskActions.js`, bukan `spkInPlace`
 RoleDesk), `("contra-bons", "/bank-accounts")` (`PayModal.jsx` sudah tidak ada; pagar `canPayCb`).
 """
@@ -43,7 +45,6 @@ _MANIFEST_CARI = 'const bolehDokumen = !currentUser?.permissions || can(currentU
 _PO_BUAT = salah_satu(("purchase_order", "create"), ("purchase_order", "create_bahan"))
 _PO_CARI = "const canCreate = canCreateFull || canCreateBahan;"
 _ADMIN = "features/admin/AdminView.jsx"
-_INTEGRASI = '{tab === "integrations" && (can(currentUser?.permissions, "integration", "manage")'
 _PEMILIK = 'if (!can(currentUser?.permissions || {}, "product", "update")) {'
 
 PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
@@ -81,12 +82,6 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
         _RD, "const retSummary = useReturnDeskSummary(selectedEntity, {",
         "useReturnDeskSummary aktif hanya di Meja Gudang (cfg.returns); di Meja Saya tidak dipanggil (struktural)"),
     # ── Master & pengaturan
-    ("md-categories", "/admin/integrations/whatsapp"): Pagar(
-        _ADMIN, _INTEGRASI, "tab 'integrations' (WhatsAppConnectionPanel) hanya bila can(integration.manage)",
-        salah_satu(("integration", "manage"))),
-    **{(v, "/admin/integrations"): Pagar(_ADMIN, _INTEGRASI, "IntegrationsPanel hanya di tab 'integrations' (can integration.manage)",
-                                         salah_satu(("integration", "manage")))
-       for v in ("md-products", "md-categories")},
     **{(v, "/products/sales-owners"): Pagar(_ADMIN, _PEMILIK, "loadSalesOwners() dipagari can(product.update)",
                                             salah_satu(("product", "update")))
        for v in ("md-products", "md-categories")},
@@ -102,12 +97,6 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
     ("operations", "/cycle-count/sessions"): Pagar(
         "features/wms/OperationsView.jsx", 'const TAB_PERMISSION = { cycle: ["inventory", "cycle_count"] };',
         "tab 'cycle' disaring izin inventory.cycle_count", salah_satu(("inventory", "cycle_count"))),
-    **{("hr-visits", p): Pagar(
-        "features/hr/VisitsView.jsx",
-        'if (dataScopeOf(currentUser?.role) !== "semua" || !can(currentUser?.permissions, "hr", "view")) {',
-        "dasbor penyelia butuh hr.view dan cakupan data \"semua\"; tanpa itu tampilan Kunjungan Saya (/hr/visits/me) "
-        "(gerbang nama peran sales diganti cakupan data di G2-C1 Fase 0)", salah_satu(("hr", "view")))
-       for p in ("/hr/visits", "/hr/visits/summary", "/hr/employees")},
     ("makloon-orders", "/customers"): Pagar("features/purchasing/makloon/MakloonWizard.jsx",
                                             'const canPickCustomer = canCurrent("customer", "view");',
                                             "dipagari canCurrent(customer.view) (MP-T5b peruntukan)", salah_satu(("customer", "view"))),
@@ -268,10 +257,6 @@ PAGAR_DI_KODE[("sales-admin-desk", "/interco/prices/summary")] = Pagar(
     "features/sales_admin/FulfillmentDecisionDialog.jsx",
     'import { internalPriceRequest } from "../interco_prices/internalPriceApi";',
     "modul harga internal diimpor untuk internalPriceRequest saja; ringkasan tidak dipanggil di meja (struktural)")
-# Master Produk kini juga merender AdminView (prop `legacyView`) — pagar integrasi sama dengan Kategori.
-PAGAR_DI_KODE[("md-products", "/admin/integrations/whatsapp")] = Pagar(
-    _ADMIN, _INTEGRASI, "tab 'integrations' (WhatsAppConnectionPanel) hanya bila can(integration.manage)",
-    salah_satu(("integration", "manage")))
 
 #: Bentuk lama (layar, path) → alasan, untuk pemanggil yang belum menilai per izin (`gated_reason`, uji lama).
 TERGATED_DI_KODE: Dict[Tuple[str, str], str] = {k: f"{p.alamat} — {p.alasan}" for k, p in PAGAR_DI_KODE.items()}

@@ -58,6 +58,8 @@ MAKS_BERKAS = 15 * 1024 * 1024      # byte
 MAKS_BARIS = 5000                   # baris berisi barang per berkas
 LOT_BAWAAN = "000000"
 SATUAN = "yard"
+KATA_BUKAN_YARD = {"meter", "meters", "metre", "mtr", "mtrs", "mt", "m", "kg", "kgs", "kilo", "kilogram", "pcs",
+                   "piece", "pieces", "lembar", "potong", "cm", "inch", "inci"}
 LEBAR_PERKIRAAN = 1.48              # m (58") — sama dengan skrip pendaftaran 22 Des
 GRAMASI_PERKIRAAN = 160.0           # g/m²
 TOLERANSI_YARD = 0.005
@@ -235,6 +237,7 @@ def _baca_lembar(ws: Any) -> Optional[Dict[str, Any]]:
             "nama": _rapi(sel("nama")), "lot": _lot(sel("lot")), "warna": _rapi(sel("warna")), "pemasok": _rapi(pemasok),
             "total_roll": _nilai(t_roll), "total_yard": _nilai(t_yard), "yards": yards, "yard_salah": salah,
             "lebar": _nilai(sel("lebar")), "gramasi": _nilai(sel("gramasi")), "hpp": _nilai(sel("hpp")),
+            "kemasan": teks(sel("kemasan")),
         })
     return None if kolom is None else {"baris": baris}
 
@@ -282,6 +285,14 @@ def baca_berkas(isi: bytes, nama: str = "") -> Dict[str, Any]:
 
 
 # ─── Pemeriksaan isian satu baris (tanpa database) ───────────────────────────────────────────────────────────────────
+def kemasan_bukan_yard(t: Any) -> str:
+    """G1-I (X1-19) — kolom Kemasan yang menyebut satuan selain yard ("METER", "Kg") → teksnya; selain itu "". Isi
+    seperti "ROLL"/"PLASTIK"/kosong bukan satuan panjang. Impor selalu yard (judul kolomnya "Total Yard"), jadi ini
+    peringatan saja."""
+    kata = set(re.findall(r"[a-z]+", teks(t).casefold()))
+    return teks(t) if kata & KATA_BUKAN_YARD and not kata & {"yard", "yards", "yd", "yds"} else ""
+
+
 def _asal(t: str) -> Optional[str]:
     k = kunci_nama(t)
     if k in ("LOKAL", "L", "LOCAL", "LOK"):
@@ -864,11 +875,13 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
         m, isi = b["m"], b["isi"] or {}
         n_roll = angka(m.get("total_roll"))
         n_yard = angka(m.get("total_yard"))
+        lain = kemasan_bukan_yard(m.get("kemasan"))   # G1-I (X1-19) — peringatan, baris tetap diproses
         out_baris.append({"lembar": m.get("lembar"), "baris": m.get("baris"), "status": b["status"], "alasan": b["alasan"],
                           "pt": m.get("pt") or "", "artikel": m.get("nama") or "", "warna": m.get("warna") or "",
                           "pemasok": m.get("pemasok") or "",
                           "roll": isi.get("roll", int(n_roll) if n_roll is not None and n_roll.is_integer() else 0),
-                          "yard": isi.get("yard", n_yard or 0.0), "lot": m.get("lot") or LOT_BAWAAN})
+                          "yard": isi.get("yard", n_yard or 0.0), "lot": m.get("lot") or LOT_BAWAAN,
+                          **({"kemasan_lain": lain} if lain else {})})
     hit = {s: sum(1 for b in hasil if b["status"] == s) for s in ("masuk", "dilewati", "ditolak")}
     ringkasan = {"baris": len(hasil), **hit, "roll": sum(b["isi"]["roll"] for b in masuk),
                  "yard": round(sum(b["isi"]["yard"] for b in masuk), 4),
@@ -1124,6 +1137,7 @@ async def _terapkan(r: Dict[str, Any], kode: Dict[Tuple[str, str], str], user: D
         doc = await buat_draf_bmm(payload, user, dok["kp"][0])
         bmm.append({"id": doc["id"], "number": doc["number"], "status": doc["status"], "pemasok": sup.get("name") or "",
                     "roll": int(doc.get("total_rolls") or roll), "yard": yard})
+    await _kabari_harga_kosong(list(dict.fromkeys(produk.values())), tok["_id"], berkas)
     hasil = {"bmm": bmm, "dibuat": dibuat, "dilewati": r["ringkasan"]["dilewati"]}
     for pt in dict.fromkeys(dok["kp"][0] for dok in d["dokumen"]):
         await audit(user.get("name", ""), "manual_receipt_import_confirmed", "manual_receipt_import", tok["_id"],
@@ -1132,6 +1146,30 @@ async def _terapkan(r: Dict[str, Any], kode: Dict[Tuple[str, str], str], user: D
                      "dilewati": r["ringkasan"]["dilewati"], "ditolak": r["ringkasan"]["ditolak"]},
                     scope_entity_id=pt)
     return hasil
+
+
+#: G1-I (X1-18) — barang impor yang belum punya harga jual (ditolak masuk pesanan, `harga_pesanan`).
+NOTIF_HARGA_KOSONG = "barang_impor_belum_ada_harga"
+
+
+async def _kabari_harga_kosong(ids: List[str], token: str, berkas: str) -> None:
+    """Pemegang izin ubah produk (per orang, sekali per impor) diberi tahu berapa barang impor ini yang harga jualnya
+    masih kosong. Tandanya sendiri ada di produk (`needs_review`). Tidak pernah menggagalkan impor."""
+    try:
+        kosong = await db.products.find({"id": {"$in": ids}, "price": {"$in": [0, None]}},
+                                        {"_id": 0, "name": 1, "sku": 1}).sort("name", 1).to_list(len(ids) or 1)
+        if not kosong:
+            return
+        from services.notification_service import create_addressed
+        contoh = ", ".join(p.get("name") or p.get("sku") or "-" for p in kosong[:3])
+        await create_addressed(
+            permission=("product", "update"), notif_type=NOTIF_HARGA_KOSONG, ref=token, dedupe_scope="ever",
+            title=f"{len(kosong)} barang impor belum ada harga jual",
+            body=(f"Dari impor {berkas[:80]}: {contoh}{' dan lainnya' if len(kosong) > 3 else ''}. Barang ini belum bisa "
+                  "dipesan sampai harganya diisi di Data SKU atau Daftar Harga.")[:400],
+            severity="warning", link="products-pricing")
+    except Exception:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan impor
+        logger.exception("[bmm_impor] pemberitahuan harga kosong gagal dibuat (%s)", token)
 
 
 def _isian_induk(a: Dict[str, Any], rows: List[Dict[str, Any]], sup: Dict[str, Any], perlu: List[Tuple],

@@ -1,12 +1,11 @@
 // RQC-FIX — layar untuk perbaikan review akhir retur QC dua tahap: I1 Tolak terkunci sesudah uang diproses (jalan keluar
 // Batal / Pembalikan juga untuk penyelesaian sebagian), I2 tanpa "Buat SJ kirim balik" untuk retur qc2, T4 penerimaan stok
-// gagal tampil di panel Nasib barang dan di layar pindai, Minor 1 galat berkode di form buat retur terbaca.
+// gagal tampil di panel Nasib barang dan di layar pindai. (Galat berkode di form retur: `sales/__tests__/ajukanRetur.test.js`.)
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ReturnDetail from "../sales/ReturnDetail";
 import ReturnRollSettlementsPanel from "../sales/ReturnRollSettlementsPanel";
 import Qc2FatePanel from "../sales/returns/Qc2FatePanel";
-import CreateReturnForm from "../sales/CreateReturnForm";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -118,35 +117,4 @@ test("T4 — panel Nasib barang: penerimaan stok gagal menunjuk pindai terima ul
   expect(teks(q("qc2-fate-status-RL-1"))).toContain("pindai terima ulang roll ini di gudang yang sama");
   expect(q("qc2-fate-apply-RL-1")).toBeNull();
   expect(q("qc2-fate-lost-RL-1")).toBeNull();
-});
-
-test("Minor 1 — form buat retur: galat berkode {code, message} terbaca, bukan [object Object]", async () => {
-  mockGet.mockImplementation((url) => {
-    if (url === "/api/sales-returns/eligible-orders") {
-      return Promise.resolve({ data: { items: [{ id: "so_a", number: "SO-A", customer_name: "Toko A", status: "shipped" }],
-        total: 1, has_more: false } });
-    }
-    if (url === "/api/sales-returns/returnable") {
-      return Promise.resolve({ data: { products: [{ product_id: "pa", product_name: "Kain A", sku: "pa", remaining: 10,
-        unit: "yard" }], rolls: [] } });
-    }
-    return Promise.resolve({ data: {} });
-  });
-  const pesan = "Retur alur baru harus menunjuk roll yang dikirim. Pilih roll dari Surat Jalan.";
-  mockPost.mockRejectedValue({ response: { status: 400, data: { detail: { code: "QC2_BUTUH_ROLL", message: pesan } } } });
-  const host = await mount(<CreateReturnForm variant="modal" onCreated={() => {}} onCancel={() => {}} />);
-  await act(async () => { await new Promise((r) => setTimeout(r, 350)); });   // debounce pencarian awal
-  const sel = q("return-order-select");
-  await act(async () => { sel.value = "so_a"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
-  for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  const qty = q("item-qty-0");
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(qty, "5");
-    qty.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () => { q("save-return-btn").click(); });
-  for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  expect(mockPost).toHaveBeenCalled();
-  expect(host.textContent).toContain(`Gagal membuat retur: ${pesan}`);
-  expect(host.textContent).not.toContain("[object Object]");
 });

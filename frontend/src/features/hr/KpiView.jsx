@@ -1,16 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import apiErrorText from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import { Target, Plus, Pencil, Trash2, RefreshCw, BarChart3 } from "lucide-react";
+import { Plus, RefreshCw, Target, Trash2 } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
+import FilterSelect from "../../components/FilterSelect";
+import RowMenu from "../../components/RowMenu";
+import StatusBadge from "../../components/StatusBadge";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
-import { MetricRow } from "../../components/ListPageParts";
+import { ListToolbar } from "../../components/ListPageParts";
 import { formatDecimal, formatPeriod } from "../../utils/formatters";
+import { DaftarFakta } from "./hrShared";
 import { activeEmployees } from "./leaveUtils";
-import { lastMonths, curMonth, scoreCls, scoreBadge, weightedAvg, isCalendarMonth } from "./kpiUtils";
+import { arahBelumDipilih, bacaSkor, curMonth, dugaanMakinKecil, isCalendarMonth, lastMonths, weightedAvg } from "./kpiUtils";
 import { can } from "../../config/roles";
 
 // FASE H5 — KPI Design (input KPI manual per karyawan/periode + rekap). Keputusan 2a.
@@ -29,6 +36,7 @@ export default function KpiView({ currentUser, selectedEntity }) {
   const [busy, setBusy] = useState(false);
   const [fErr, setFErr] = useState("");
   const [delTarget, setDelTarget] = useState(null);
+  const [detail, setDetail] = useState(null);
 
   const params = useMemo(
     () => (selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {}),
@@ -62,24 +70,25 @@ export default function KpiView({ currentUser, selectedEntity }) {
   }
 
   function blankForm() {
-    return { employee_id: "", period: curMonth(), metric: "", target: "", actual: "", score: "", weight: "1", note: "" };
+    return { employee_id: "", period: curMonth(), metric: "", target: "", actual: "", score: "", weight: "1", note: "", direction: "up" };
   }
   function openCreate() { setEditing(null); setForm(blankForm()); setFErr(""); setOpen(true); }
   function openEdit(r) {
     setEditing(r);
-    setForm({ employee_id: r.employee_id, period: r.period, metric: r.metric, target: String(r.target ?? ""), actual: String(r.actual ?? ""), score: "", weight: String(r.weight ?? "1"), note: r.note || "" });
+    setForm({ employee_id: r.employee_id, period: r.period, metric: r.metric, target: String(r.target ?? ""), actual: String(r.actual ?? ""), score: "", weight: String(r.weight ?? "1"), note: r.note || "",
+      direction: r.direction || (dugaanMakinKecil(r.metric) ? "down" : "up") });
     setFErr(""); setOpen(true);
   }
 
   async function save() {
     if (!editing && !form.employee_id) { setFErr("Pilih karyawan."); return; }
-    if (!form.metric.trim()) { setFErr("Nama metrik wajib diisi."); return; }
+    if (!form.metric.trim()) { setFErr("Nama ukuran wajib diisi."); return; }
     if (!isCalendarMonth(form.period)) { setFErr("Periode harus bulan kalender YYYY-MM (01–12)."); return; }
     setBusy(true); setFErr("");
     const payload = {
       period: form.period, metric: form.metric.trim(),
       target: parseFloat(form.target) || 0, actual: parseFloat(form.actual) || 0,
-      weight: form.weight === "" ? 1 : parseFloat(form.weight), note: form.note,
+      weight: form.weight === "" ? 1 : parseFloat(form.weight), note: form.note, direction: form.direction,
     };
     if (form.score !== "" && !Number.isNaN(parseFloat(form.score))) payload.score = parseFloat(form.score);
     try {
@@ -97,109 +106,99 @@ export default function KpiView({ currentUser, selectedEntity }) {
   }
 
   const periodOpts = lastMonths(12).map((m) => ({ value: m, label: formatPeriod(m) }));
-  const empOpts = [{ value: "", label: "Semua Karyawan" }, ...employees.map((e) => ({ value: e.id, label: e.name }))];
   const avg = weightedAvg(rows);
+  const tanpaArah = rows.filter(arahBelumDipilih).length;
 
   return (
-    <div className="grid grid-cols-1 gap-3" data-testid="kpi-view">
-      {/* Toolbar */}
-      <section className="section-card !p-3">
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div className="grid gap-1">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Periode</label>
-            <KNSelect data-testid="kpi-period-filter" value={period} onValueChange={setPeriod} options={periodOpts} className="field !w-[150px]" />
-          </div>
-          <div className="grid gap-1">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Karyawan</label>
-            <KNSelect data-testid="kpi-emp-filter" value={empFilter} onValueChange={setEmpFilter} options={empOpts} className="field !w-[220px]" placeholder="Semua Karyawan" />
-          </div>
-          <button data-testid="kpi-refresh-button" className="secondary-button" onClick={load}><RefreshCw size={13} /> Muat ulang</button>
-          <div className="ml-auto flex items-end gap-2">
-            {canManage && (
-              <button data-testid="kpi-add-button" className="primary-button" onClick={openCreate}><Plus size={14} /> Tambah KPI</button>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Rekap — Fase 4 · R4 (L-08): MetricRow baku (nilai 0 netral; dulu "Rata-rata skor 0" merah saat memuat). */}
-      <MetricRow testId="kpi-recap" items={[
-        { label: "Total Entri KPI", icon: BarChart3, value: loading ? "—" : String(rows.length) },
-        // Audit UI 24 Okt (084): desimal koma + keterangan skala (skor > 100 = aktual melampaui target).
-        { label: "Rata-rata Skor (tertimbang)", icon: Target, testId: "kpi-recap-avg",
-          value: loading || avg == null ? "—" : Number(avg).toLocaleString("id-ID", { maximumFractionDigits: 1 }),
-          tone: loading || avg == null ? undefined : scoreTone(avg), hint: "skala 100 = sesuai target; > 100 = melampaui target" },
-        { label: "Periode Aktif", icon: Target, value: period ? formatPeriod(period) : "—" },
-      ]} />
-
+    <div data-testid="kpi-view">
+      <ListToolbar testId="kpi-bilah" count={loading ? null : (
+        <span data-testid="kpi-recap">{rows.length} KPI{avg == null || !rows.length ? "" : <>, rata-rata skor <b data-testid="kpi-recap-avg" title="Tertimbang menurut bobot; 100 = sesuai target">{formatDecimal(avg, 1)}</b></>}</span>)}
+        actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="kpi-refresh-button" onClick={load} />
+            {canManage && <Button jenis="utama" icon={Plus} testId="kpi-add-button" onClick={openCreate}>Tambah KPI</Button>}
+          </>
+        )}>
+        <FilterSelect testId="kpi-period-filter" ariaLabel="Periode" value={period} onChange={setPeriod} options={periodOpts.map((o) => ({ key: o.value, label: o.label }))} />
+        <FilterSelect testId="kpi-emp-filter" ariaLabel="Karyawan" value={empFilter} onChange={(v) => setEmpFilter(v || "")}
+          options={[{ key: "", label: "Semua karyawan" }, ...employees.map((e) => ({ key: e.id, label: e.name }))]} />
+      </ListToolbar>
       {error && <ErrorNotice message={error} onRetry={load} testId="kpi-error" />}
-
-      {/* Tabel — Fase 4 · R4 (L-07): `.data-table` lewat ResponsiveTable (dulu <table> mentah 12,5 px); kartu di HP. */}
-      <section className="section-card">
-        <div className="section-head"><h2 className="text-[13px] font-bold">Daftar KPI</h2></div>
-        <div className="section-body">
-          {rows.length === 0 && !loading ? (
-            <div className="py-10 text-center" data-testid="kpi-empty">
-              <Target size={28} className="mx-auto text-[#C7C9CF] mb-2" />
-              <p className="text-[13px] font-semibold text-[#3A3B42]">Belum ada data KPI</p>
-              <p className="text-[12px] text-[#9A9BA3] mt-0.5">Tambahkan KPI karyawan untuk periode {formatPeriod(period)}.</p>
-            </div>
-          ) : (
-            <ResponsiveTable testId="kpi-table" rows={rows} rowKey="id" loading={loading}
-              rowTestId={(r) => `kpi-row-${r.id}`} stickyActions
-              columns={[
-                { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <span className="font-medium">{r.employee_name}</span> },
-                { key: "period", header: "Periode", mobile: "subtitle", render: (r) => formatPeriod(r.period) },
-                { key: "metric", header: "Metrik", priority: 1, render: (r) => <>{r.metric}{r.note ? <span className="block max-w-[220px] truncate text-[11px] text-[#9A9BA3]">{r.note}</span> : null}</> },
-                { key: "target", header: "Target", align: "right", priority: 3, render: (r) => formatDecimal(r.target) },
-                { key: "actual", header: "Aktual", align: "right", priority: 2, render: (r) => formatDecimal(r.actual) },
-                // G5-35: skor desimal koma ("94,4"; dulu "94.4" bercampur dengan rekap "107,4").
-                { key: "score", header: "Skor", align: "right", mobile: "badge", render: (r) => {
-                  const b = scoreBadge(r.score);
-                  return <span className="whitespace-nowrap"><span className={`font-bold tabular-nums ${scoreCls(r.score)}`}>{formatDecimal(r.score, 1)}</span> <span className={`ml-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${b.cls}`}>{b.label}</span></span>;
-                } },
-                { key: "weight", header: "Bobot", align: "right", priority: 4, render: (r) => formatDecimal(r.weight) },
-              ]}
-              actions={canManage ? (r) => (
-                <span className="inline-flex whitespace-nowrap">
-                  <button data-testid={`kpi-edit-${r.id}-button`} className="icon-button" title="Ubah" aria-label={`Ubah KPI ${r.metric}`} onClick={() => openEdit(r)}><Pencil size={14} /></button>
-                  <button data-testid={`kpi-delete-${r.id}-button`} className="icon-button text-[#C0341D]" title="Hapus" aria-label={`Hapus KPI ${r.metric}`} onClick={() => setDelTarget(r)}><Trash2 size={14} /></button>
-                </span>
-              ) : undefined} />
-          )}
+      {!loading && tanpaArah > 0 && canManage && (
+        <div className="notice-bar warning mb-3" data-testid="kpi-arah-notice">
+          <span>{tanpaArah} ukuran tampaknya makin kecil makin baik (mis. selisih), tetapi skornya masih dihitung makin besar makin baik. Tekan Ubah di barisnya, pilih arahnya, lalu simpan.</span>
         </div>
-      </section>
+      )}
+      <ResponsiveTable testId="kpi-table" rows={rows} loading={loading} what="KPI" rowTestId={(r) => `kpi-row-${r.id}`} onRowClick={setDetail}
+        filtered={Boolean(empFilter)} onReset={() => setEmpFilter("")}
+        empty={empFilter ? "Karyawan ini belum punya KPI di periode ini."
+          : <EmptyState compact testId="kpi-empty" title={`Belum ada KPI untuk ${formatPeriod(period)}.`} text={canManage ? "Isi KPI pertama lewat tombol Tambah KPI." : undefined} />}
+        columns={[
+          { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <b>{r.employee_name}</b> },
+          { key: "metric", header: "Ukuran", mobile: "subtitle", lebar: 300, render: (r) => (
+            <span title={r.note || r.metric}>{r.metric}{r.direction === "down" ? <span className="text-kn-text-2"> (makin kecil makin baik)</span> : null}</span>) },
+          { key: "target", header: "Target", align: "right", priority: 2, render: (r) => formatDecimal(r.target) },
+          { key: "actual", header: "Aktual", align: "right", priority: 1, render: (r) => formatDecimal(r.actual) },
+          { key: "weight", header: "Bobot", align: "right", priority: 3, render: (r) => formatDecimal(r.weight) },
+          { key: "score", header: "Skor", align: "right", mobile: "amount", render: (r) => <b>{formatDecimal(r.score, 1)}</b> },
+          { key: "hasil", header: "Hasil", mobile: "badge", render: (r) => <StatusBadge {...bacaSkor(r)} testId={`kpi-hasil-${r.id}`} /> },
+        ]}
+        actions={canManage ? (r) => (
+          <span className="inline-flex items-center gap-1.5">
+            <Button kecil testId={`kpi-edit-${r.id}-button`} onClick={() => openEdit(r)}>Ubah</Button>
+            <RowMenu label={`Aksi lain KPI ${r.metric}`} testId={`kpi-menu-${r.id}`} items={[
+              { key: "hapus", label: "Hapus KPI", icon: Trash2, bahaya: true, testId: `kpi-delete-${r.id}-button`, onClick: () => setDelTarget(r) }]} />
+          </span>
+        ) : undefined} />
+
+      <DetailPopup open={Boolean(detail)} onClose={() => setDetail(null)} testId="kpi-detail" maxWidth="max-w-xl" title={detail?.employee_name || "KPI"} subtitle={detail ? `${detail.metric}, ${formatPeriod(detail.period)}` : ""}
+        badges={detail && <StatusBadge {...bacaSkor(detail)} />}
+        actions={detail && canManage && <Button kecil testId="kpi-detail-edit" onClick={() => { const r = detail; setDetail(null); openEdit(r); }}>Ubah</Button>}>
+        {detail && (
+          <DaftarFakta rows={[
+            { label: "Target", value: formatDecimal(detail.target) },
+            { label: "Aktual", value: formatDecimal(detail.actual) },
+            { label: "Skor", value: <b>{formatDecimal(detail.score, 1)}</b> },
+            { label: "Bobot", value: formatDecimal(detail.weight) },
+            { label: "Arah ukuran", value: detail.direction === "down" ? "Makin kecil makin baik" : detail.direction === "up" ? "Makin besar makin baik" : "Belum dipilih (dihitung makin besar makin baik)" },
+            { label: "Catatan", value: detail.note, testId: "kpi-detail-note" },
+          ]} />
+        )}
+      </DetailPopup>
 
       {/* Modal create/edit — G5-35: FormModal standar (× , deskripsi, kaki) & judul "Ubah KPI" (dulu `.modal-card`
           polos & "Edit KPI"). Fase 3 · P6 (L-03): label membungkus isiannya (crawl: "isian tanpa label"). */}
       <FormModal open={open} onClose={() => { if (!busy) setOpen(false); }} title={editing ? "Ubah KPI" : "Tambah KPI"}
         subtitle="KPI manual per karyawan per bulan; skor bisa dihitung otomatis dari target & aktual." icon={Target} size="sm"
-        testId="kpi-modal" onSubmit={save} submitLabel={editing ? "Simpan Perubahan" : "Simpan KPI"} submitTestId="kpi-form-submit"
+        testId="kpi-modal" onSubmit={save} submitLabel={editing ? "Simpan perubahan" : "Simpan KPI"} submitTestId="kpi-form-submit"
         busy={busy} error={fErr}>
             <div className="grid gap-2.5">
               {!editing && (
-                <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Karyawan *</span>
+                <label className="grid gap-1"><span className="field-label">Karyawan *</span>
                   <KNSelect data-testid="kpi-form-employee" value={form.employee_id} onValueChange={(v) => setForm({ ...form, employee_id: v })} options={activeEmployees(employees).map((e) => ({ value: e.id, label: e.name }))} className="field" placeholder="Pilih karyawan aktif" searchable /></label>
               )}
-              {editing && <p className="text-[12px] text-[#6B6B73]">Karyawan: <b>{editing.employee_name}</b></p>}
+              {editing && <p className="text-fs-12 text-kn-text-2">Karyawan: <b>{editing.employee_name}</b></p>}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Periode *</span>
+                <label className="grid gap-1"><span className="field-label">Periode *</span>
                   <KNSelect data-testid="kpi-form-period" value={form.period} onValueChange={(v) => setForm({ ...form, period: v })} options={periodOpts} className="field" /></label>
-                <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Bobot</span>
+                <label className="grid gap-1"><span className="field-label">Bobot</span>
                   <input data-testid="kpi-form-weight" type="number" step="0.5" min="0" className="form-input" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /></label>
               </div>
-              <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Metrik *</span>
+              <label className="grid gap-1"><span className="field-label">Ukuran *</span>
                 <input data-testid="kpi-form-metric" className="form-input" value={form.metric} onChange={(e) => setForm({ ...form, metric: e.target.value })} placeholder="mis. Jumlah Desain Baru" /></label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Target</span>
+                <label className="grid gap-1"><span className="field-label">Target</span>
                   <input data-testid="kpi-form-target" type="number" step="any" className="form-input" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} /></label>
-                <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Aktual</span>
+                <label className="grid gap-1"><span className="field-label">Aktual</span>
                   <input data-testid="kpi-form-actual" type="number" step="any" className="form-input" value={form.actual} onChange={(e) => setForm({ ...form, actual: e.target.value })} /></label>
-                <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Skor (opsional)</span>
+                <label className="grid gap-1"><span className="field-label">Skor (opsional)</span>
                   <input data-testid="kpi-form-score" type="number" step="any" className="form-input" value={form.score} onChange={(e) => setForm({ ...form, score: e.target.value })} placeholder="auto" /></label>
               </div>
-              <p className="text-[10.5px] text-[#9A9BA3]">Kosongkan skor untuk dihitung otomatis: skor = capaian ÷ target × 100, maksimal 150.</p>
-              <label className="grid gap-1"><span className="text-[11px] font-bold uppercase text-[#6B6B73]">Catatan</span>
+              <label className="grid gap-1"><span className="field-label">Arah ukuran</span>
+                <KNSelect data-testid="kpi-form-direction" value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v })} className="field"
+                  options={[{ value: "up", label: "Makin besar makin baik (omzet, kunjungan)" }, { value: "down", label: "Makin kecil makin baik (selisih, keluhan)" }]} /></label>
+              <p className="text-fs-12 text-kn-text-2">Kosongkan skor untuk dihitung otomatis: {form.direction === "down" ? "target ÷ aktual" : "aktual ÷ target"} × 100, paling tinggi 150.</p>
+              <label className="grid gap-1"><span className="field-label">Catatan</span>
                 <textarea data-testid="kpi-form-note" className="form-input" rows="2" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Opsional" /></label>
             </div>
       </FormModal>
@@ -207,10 +206,4 @@ export default function KpiView({ currentUser, selectedEntity }) {
       <ConfirmModal open={!!delTarget} title="Hapus KPI?" message={delTarget ? `Hapus KPI "${delTarget.metric}" untuk ${delTarget.employee_name}?` : ""} confirmLabel="Hapus" danger onConfirm={() => doDelete(delTarget)} onCancel={() => setDelTarget(null)} testId="kpi-delete-modal" />
     </div>
   );
-}
-
-/** Warna nilai rata-rata skor untuk MetricRow (sama dengan `scoreCls`). */
-function scoreTone(s) {
-  const v = Number(s) || 0;
-  return v >= 100 ? "#1F7A45" : v >= 80 ? "#0058CC" : v >= 60 ? "#B7791F" : "#C0341D";
 }

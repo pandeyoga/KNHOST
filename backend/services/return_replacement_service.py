@@ -148,9 +148,13 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
                                items=lines, entity_id=ret.get("entity_id", ""), qc_request=qc_mode,
                                qc_sample_pct=float((order.get("qc_request") or {}).get("sample_pct") or 10),
                                fulfillment_method=method,
+                               # G1-D — kota & tempat ambil pesanan asal ikut; dulu jatuh ke lokasi bawaan PT.
+                               fulfillment_city=order.get("fulfillment_city") or "",
+                               fulfillment_site_id=order.get("fulfillment_site_id") or "",
                                # Cek UI UAT v3 (S15) — SO asal "ambil sendiri": pengganti dulu gagal (tanggal ambil kosong).
                                pickup_date=(datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat() if method == "ambil" else "",
-                               payment_term_code=term)
+                               payment_term_code=term,
+                               lot_choice="split")   # G1-D — toko wajib satu lot: sisanya menunggu persetujuan toko
     # PLG-T10 (KP-5, Review Focus 2) — pengganti = LANJUTAN pesanan asal: penjaga pesanan tidak memeriksa PT pengelola
     # dan pemegang toko (toko yang sudah pindah PT/sales tetap mendapat penggantinya di PT pesanan asal).
     from services.customer_order_guard import PENGGANTI_RETUR, pesanan_lanjutan
@@ -162,7 +166,7 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
     so_id = so.get("id")
     await db.price_approvals.update_many({"id": {"$in": approvals}}, {"$set": {"so_id": so_id}})
     link = {"return_id": ret["id"], "return_number": ret.get("number", ""), "obligation": list(obl.values())}
-    await db.sales_orders.update_one({"id": so_id}, {"$set": {"replacement_for_return": link,
+    await db.sales_orders.update_one({"id": so_id}, {"$set": {"replacement_for_return": link, "updated_at": now_iso(),
                                                               **await _pemilik_asal(order)}})
     from services.customer_activity import segarkan_pesanan   # PLG-T6 — pengganti retur bukan belanja
     await segarkan_pesanan(so_id)

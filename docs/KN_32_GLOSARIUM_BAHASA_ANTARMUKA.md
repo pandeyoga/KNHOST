@@ -339,7 +339,7 @@ di bawah menu **Hutang**; label izin server `vendor_bill` tetap "Tagihan Supplie
 | **Laporan** › … · **Profitabilitas** · **Proyeksi Kas** · **Anggaran** · **Konsolidasi** | Profitabilitas & Margin · Proyeksi Arus Kas · Anggaran vs Realisasi · Konsolidasi Grup | Akuntansi & Pajak |
 | **Pajak** › … · **PPN & PPh** | Pajak (PPN & PPh) | Akuntansi & Pajak |
 | **Penggajian** › **Proses Gaji** | Payroll Run | SDM |
-| **Kinerja & Insentif** › **Kinerja Sales** · **Target & Aturan** · **Skema (Arsip)** · **KPI Karyawan** | SDM › KPI (KPI Karyawan (manual)); sub-tab CRM "Kinerja Sales" & "Skema (Arsip)"; Pengaturan › Penjualan › Komisi & Insentif | SDM |
+| **Kinerja & Insentif** › **Capaian** · **Lembar Insentif** · **Skema & Tarif** · **Target Sales** · **Aturan Insentif** · **KPI Karyawan** | SDM › KPI (KPI Karyawan (manual)); sub-tab CRM "Kinerja Sales" & "Skema (Arsip)"; Pengaturan › Penjualan › Komisi & Insentif | SDM |
 
 Nama lama tetap bisa dicari di palet Ctrl+K ("{nama lama} → kini di {menu} › {tab}", `config/viewAliases.js`).
 Jangan memakai "Dashboard", "BI", "Payroll Run", "Chart of Accounts", "Store Credit" pada label menu baru.
@@ -485,7 +485,7 @@ Istilah Keuangan › Kasus Keuangan, Antar Entitas › Pinjaman Antar-PT, dan Po
 
 ### 9.14 Meja Insentif: omzet terkirim, pencairan, harga acuan (KM-T1)
 
-Istilah SDM › Kinerja & Insentif › Target & Aturan (`docs/blueprint/unit/KM-T1.md`, keputusan K-19 … K-24).
+Istilah SDM › Kinerja & Insentif › Target Sales dan Aturan Insentif (dulu satu tab "Target & Aturan"; `docs/blueprint/unit/KM-T1.md`, keputusan K-19 … K-24).
 
 | Istilah | Teks layar | Arti |
 |---|---|---|
@@ -533,7 +533,7 @@ Istilah SDM › Penggajian (`docs/blueprint/unit/PY-T1.md`).
 | Istilah | Teks layar | Arti |
 |---|---|---|
 | **proses gaji** | Tab "Proses Gaji" · "Jenis proses: Reguler · THR · Susulan" | Satu kali penghitungan gaji satu PT untuk satu periode (dokumen "Penggajian", nomor `PAY-`). Reguler = gaji bulanan semua karyawan (satu per PT per periode); THR = hanya yang punya masukan THR; susulan = masukan yang belum terpakai sesudah proses reguler |
-| **komponen gaji** | Tab "Komponen & Masukan" › bagian "Komponen gaji" · tombol "Tambah komponen" | Satu jenis baris di slip gaji (gaji pokok, tunjangan, lembur, komisi, THR, BPJS, PPh 21, bonus, potongan) — daftarnya per PT. Komponen bawaan tidak bisa dihapus atau diganti jenisnya |
+| **komponen gaji** | Tab "Komponen Gaji" (G7-L5; dulu "Komponen & Masukan") · tombol "Tambah komponen" | Satu jenis baris di slip gaji (gaji pokok, tunjangan, lembur, komisi, THR, BPJS, PPh 21, bonus, potongan) — daftarnya per PT. Komponen bawaan tidak bisa dihapus atau diganti jenisnya |
 | **masukan** (gaji) | Bagian "Masukan" · tombol "Tambah masukan", "Sahkan", "Batalkan" · status "Menunggu disahkan · Disahkan · Terpakai · Dibatalkan" | Nilai satu komponen untuk satu karyawan pada satu periode bayar (mis. bonus Rp 2.000.000), dari isian manual atau modul lain. Ikut dihitung di proses gaji periode itu sesudah disahkan; "Terpakai" = sudah masuk sebuah proses gaji |
 | **tanggungan perusahaan** | Jenis komponen · bagian slip "Tanggungan perusahaan (informasi)" | Iuran yang dibayar perusahaan untuk karyawan (BPJS bagian perusahaan); tidak mengurangi gaji bersih |
 
@@ -935,7 +935,8 @@ pengaturan `returns.alur_dua_tahap` nyala); retur lama tidak memakai satu pun is
 
 | Istilah | Teks | Arti | Unit · tempat |
 |---|---|---|---|
-| **pemeriksaan awal** | Menu HP "Buat retur" → layar pemeriksaan awal: "1. Toko dan tempat pemeriksaan" ("Di toko" · "Di gudang terdekat") · "2. Pindai roll yang dikembalikan" · "Pindai QR roll" / "Ketik nomor roll" · sakelar "Hangtag masih ada", "Label roll masih baik", "Dipotong pelanggan" (+ perkiraan sisa panjang) · hitungan foto "1/1 foto" · tombol "Ajukan" · hasil "Pemeriksaan awal terkirim. Retur menunggu diputuskan." · galat `PERIKSA_AWAL_BELUM_LENGKAP` "Roll {roll}: {kurang}. Lengkapi pemeriksaan awal dulu." | Pemeriksaan sales di toko atau gudang terdekat SEBELUM retur diputus: roll dicocokkan dengan Surat Jalan ke toko itu (roll toko lain ditolak tanpa menyebut toko lain), foto wajib, tanda hangtag/label. Klaim per roll = panjang Surat Jalan (utuh) atau perkiraan sisa (dipotong pelanggan). Bukan "QC awal" — QC tetap di Rancamalang | RQC-T1/T11 · HP sales › Retur |
+| **pemeriksaan awal** | Form "Ajukan retur" (G6-C, komputer dan HP) · bagian "Barang yang dikembalikan" · "Alasan" ("Alasan sama untuk semua barang") · "Foto barang" · "Permintaan toko" ("Ganti barang" · "Nota kredit" · "Perbaikan") · "Cara barang kembali" ("Dijemput" · "Dikirim toko" · "Diantar sales") · tanda "Hangtag atau label hilang" · pindai/ketik nomor roll · galat `PERIKSA_AWAL_BELUM_LENGKAP` "Roll {roll}: {kurang}. Lengkapi pemeriksaan awal dulu." | Isian sales SEBELUM retur diputus, satu kali kirim: roll dicocokkan dengan Surat Jalan ke toko itu, foto wajib untuk seluruh barang (bukan per roll), tanda label hilang diputus pemegang izin. Panjang per roll = sisa Surat Jalan kecuali diubah. Bukan "QC awal" — QC tetap di Rancamalang. Layar "Pemeriksaan awal" yang lama sudah tidak ada | RQC-T1/T11, G6-C · Ajukan retur |
+| **permintaan toko** · **cara barang kembali** | "Permintaan toko" · "Cara barang kembali" di form, rincian retur, dan Pusat Persetujuan | Permintaan toko = keinginan pelanggan, bukan keputusan; hasil akhirnya tetap ditentukan pemutus dan Finance. Cara barang kembali = rencana dari sales beserta tanggal dan alamat jemput; kejadian sebenarnya dicatat saat barang diambil/diterima | G6-C · Ajukan retur |
 | **Sudah saya periksa** | Centang "Sudah saya periksa" + catatan (dialog Pusat Persetujuan & detail retur) · galat `TANDA_BELUM_DIPERIKSA` | Pemutus (izin `sales_return.approve`) menyatakan sudah melihat roll bertanda hangtag hilang / label hilang-rusak sebelum menyetujui; disimpan sebagai `approval_ack` | RQC-T2/T12 · Persetujuan retur |
 | **pemegang barang** | Kolom/pil "Pemegang barang" · tahap "Dibawa {pemegang}" · pilihan "Saya sendiri" · "Armada KN" · "Ekspedisi" · tombol "Ambil barang", "Catat diambil", "Kembalikan ke pelanggan" | Orang yang membawa roll retur sejak "diambil dari pelanggan" sampai roll tiba di gudang KN (sales / armada KN / ekspedisi). Bukan "pemegang" toko (§9.42) — selalu ditulis "pemegang barang" bila bisa tertukar | RQC-T3/T11 · HP sales, detail retur |
 | **tanda terima retur** | "Tanda terima retur {nomor}" · tombol "Cetak" · "Kirim WA" · "Barang sudah dicatat diambil. Berikan tanda terima ini ke pelanggan." | Bukti untuk pelanggan bahwa roll returnya sudah diambil KN (roll + panjang/perkiraan, pemegang, waktu WIB); salurannya (cetak/WA) dicatat. Bukan nota kredit — uang belum diproses | RQC-T3/T11 · HP sales |

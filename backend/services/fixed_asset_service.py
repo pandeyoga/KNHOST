@@ -1124,7 +1124,7 @@ async def job_depreciation_auto() -> Dict[str, Any]:
     period = dm.add_months(hari_ini[:7], -1)
     hari = int(hari_ini[8:10])
     bagian: List[str] = []
-    dijurnal = 0
+    dijurnal = gagal = 0
     for eid in sorted(await alert_service._active_entities()):
         ctx = {"entity_id": eid}
         if not await value_of("aset.penyusutan_otomatis", ctx):
@@ -1141,15 +1141,18 @@ async def job_depreciation_auto() -> Dict[str, Any]:
             continue
         except ValueError as exc:
             bagian.append(f"{nama}: {exc}")
+            gagal += 1   # G1-I (X1-15)
             continue
         dijurnal += res["posted"]
+        gagal += len(res["failed"])
         teks = f"{nama}: {res['posted']} aset dijurnal ({rupiah(res['total_amount'])}), {res['skipped']} dilewati"
         if res["failed"]:
             teks += f", {len(res['failed'])} gagal (lihat Posting Gagal)"
         bagian.append(teks)
     if not bagian:
         return {"created": 0, "scanned": 0, "detail": "Tidak ada PT yang menyalakan penyusutan otomatis."}
-    return {"created": dijurnal, "scanned": len(bagian), "detail": f"Penyusutan {period} — " + " · ".join(bagian)}
+    return {"created": dijurnal, "scanned": len(bagian), "gagal": gagal,
+            "detail": f"Penyusutan {period} — " + " · ".join(bagian)}
 
 
 def _expected_period(a: Dict[str, Any], start: str) -> str:

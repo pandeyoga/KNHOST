@@ -18,6 +18,7 @@ from fastapi import HTTPException
 
 from core_utils import now_iso, safe_doc
 from db import db
+from services import pintu_status
 from domain_registry import is_valid
 from services import tindak_lanjut as tl
 from services.book_date import tanggal_buku
@@ -136,7 +137,7 @@ async def _simpan(isi: Dict[str, Any], actor: Dict[str, Any]) -> Tuple[Dict[str,
         return lama, False
     isi = {**isi, "urutan": await _urutan_berikut(isi["sales_id"], isi["date"]), "status": "rencana", "visit_id": "", "updated_at": now}
     if lama:
-        await db[KOL].update_one({"id": pid, "status": "batal"}, {"$set": isi})
+        await pintu_status.tulis(KOL, {"id": pid, "status": "batal"}, {"$set": isi})
         return {**lama, **isi}, True
     doc = {"id": pid, **isi, "created_by_id": actor["id"], "created_by": actor.get("name") or "", "created_at": now}
     r = await db[KOL].update_one({"id": pid}, {"$setOnInsert": dict(doc)}, upsert=True)
@@ -195,8 +196,8 @@ async def ubah(actor: Dict[str, Any], d: Dict[str, Any], p: Any) -> Dict[str, An
 
 async def batal(d: Dict[str, Any], *, pindah_ke: str = "") -> None:
     _masih_rencana(d)
-    await db[KOL].update_one({"id": d["id"], "status": "rencana"},
-                             {"$set": {"status": "batal", "moved_to": pindah_ke, "updated_at": now_iso()}})
+    await pintu_status.tulis(KOL, {"id": d["id"], "status": "rencana"},
+                                  {"$set": {"status": "batal", "moved_to": pindah_ke, "updated_at": now_iso()}})
 
 
 async def urutkan(sales_id: str, tgl: str, ids: List[str]) -> None:

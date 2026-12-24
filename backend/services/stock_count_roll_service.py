@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
+from services import adaptasi_service
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
 from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
 from services.location_service import flatten_bins
@@ -35,7 +36,8 @@ KIND_LABEL = {
 # inventory.approve_count; belum ada batas nilai kerugian tambahan.
 APPLY_KINDS = {"wrong_address", "qty_diff", "foreign"}
 ROLL_FIELDS = {"_id": 0, "id": 1, "roll_no": 1, "rfid_epc": 1, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1,
-               "bin_id": 1, "bin_code": 1, "length_remaining": 1, "unit": 1, "status": 1, "unit_cost": 1, "base_unit_cost": 1}
+               "bin_id": 1, "bin_code": 1, "length_remaining": 1, "unit": 1, "status": 1, "unit_cost": 1,
+               "base_unit_cost": 1, "lot": 1, "lot_id": 1}
 
 
 def scope_bins(wh: Dict[str, Any], node_id: str) -> List[Dict[str, Any]]:
@@ -180,6 +182,7 @@ async def _movement(roll: Dict[str, Any], qty: float, mtype: str, ref: str, extr
         "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll.get("owner_entity_id", ""), "movement_type": mtype, "quantity": qty,
         "unit": roll.get("unit", ""), "roll_id": roll["id"], "qty_rolls": 0, "source_document": ref,
+        "lot": roll.get("lot") or "", "lot_id": roll.get("lot_id") or "",
         "unit_cost": float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0), "timestamp": now_iso(), **extra})
 
 
@@ -245,6 +248,13 @@ async def _drop_lease(session_id: str, key: str, lid: str) -> None:
 
 async def _drop_op(session_id: str, key: str, token: str) -> None:
     await db.cycle_count_sessions.update_one({"id": session_id, f"{OPS}.{key}.token": token}, {"$unset": {f"{OPS}.{key}": ""}})
+
+
+async def _adaptasi(roll: Dict[str, Any]) -> Dict[str, Any]:
+    """G1-I (X1-17) — PT pemilik roll bermode adaptasi → `{"adaptasi": True}` (tanda mutasi; operasinya tanpa jurnal,
+    A-1), selain itu `{}`. Diputuskan saat operasi direncanakan, jadi lanjutan operasi memakai putusan yang sama."""
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(roll.get("owner_entity_id") or "")
+    return {"adaptasi": True} if tanpa else {}
 
 
 async def _journal_op(op: Dict[str, Any]) -> Optional[str]:
@@ -418,9 +428,11 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
     if abs(diff) > EPS:
         cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
         out.update({"qty_diff": diff, "value": round(diff * cost, 2), "journal_id": None})
-        movements.append({"qty": diff, "type": "cycle_count_adjustment", "extra": {}})
-        journal = {"amount_signed": round(diff * cost, 2),
-                   "label": f"Opname {session.get('name', session['id'])} · {roll.get('roll_no')}"}
+        tanpa = await _adaptasi(roll)
+        movements.append({"qty": diff, "type": "cycle_count_adjustment", "extra": tanpa})
+        journal = None if tanpa else {"amount_signed": round(diff * cost, 2),
+                                      "label": f"Opname {session.get('name', session['id'])} · {roll.get('roll_no')}"}
+        out.update({"tanpa_jurnal": True} if tanpa else {})
     return await _apply_op(session, key, {"length_remaining": scan["live_qty"], "bin_id": scan["live_bin_id"]}, upd,
                            {"ref": ref, "roll": roll, "movements": movements, "journal": journal,
                             "rebuild": abs(diff) > EPS, "result": out, "qty": qty},
@@ -461,13 +473,16 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
     value = plan["value"]
     upd = {**plan["upd"], "updated_at": now_iso(),
            "lost_in_count": {"session_id": session["id"], "qty": e["qty"], "by": actor, "at": now_iso()}}
+    tanpa = await _adaptasi(roll)
     op = {"ref": ref, "roll": roll, "rebuild": True,
           "qty": {"new": 0.0, "expected": float(e["qty"]), "type": "cycle_count_write_off"} if plan["changed"] else None,
-          "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off", "extra": {"qty_rolls": -1}}],
+          "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off",
+                         "extra": {"qty_rolls": -1, **tanpa}}],
           "journal": {"amount_signed": value,
-                      "label": f"Opname {session.get('name', session['id'])} · {label} {roll.get('roll_no')}"} if post_journal else None,
+                      "label": f"Opname {session.get('name', session['id'])} · {label} {roll.get('roll_no')}"}
+          if post_journal and not tanpa else None,
           "result": {"status": "applied", "written_off": e["qty"], "value": value, "journal_id": None,
-                     "at": now_iso(), "by": actor}}
+                     **({"tanpa_jurnal": True} if tanpa else {}), "at": now_iso(), "by": actor}}
     return await _apply_op(session, key, {"warehouse_id": session["warehouse_id"], "bin_id": e["bin_id"],
                                           "length_remaining": e["qty"]}, upd, op, "Roll berubah bersamaan — tidak dihapus.")
 
@@ -475,7 +490,6 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
 async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec: Dict[str, Any], actor: str,
                             zero_cost_reason: str) -> Dict[str, Any]:
     """OPS-01 — kode tak dikenal → roll baru (produk & pemilik ditetapkan penyetuju) + jurnal surplus."""
-    from services import gl_service as gl
     from services import stock_count_service as scs
     from services.roll_service import create_inbound_roll
     qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
@@ -484,21 +498,20 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
         return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
     # AUD-WMS-01 — identitas roll deterministik per (sesi, baris scan): retry sesudah gangguan (mis. jurnal gagal)
     # mengembalikan roll yang SAMA, bukan membuat roll kedua; jurnal idempoten per source_id.
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
     rid = "roll_" + hashlib.sha1(f"{session['id']}:found:{scan['id']}".encode()).hexdigest()[:12]
     roll = await create_inbound_roll(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"], round(qty, 2),
                                      roll_id=rid, bin_id=scan["bin_id"], acquired_via="cycle_count_found", ref_id=session["id"],
                                      created_by=actor, unit_cost=cost, lot=f"OPN-{session['id'][-8:].upper()}",
+                                     movement_meta={"adaptasi": True} if tanpa else None,
                                      lot_source="adjustment", lot_source_ref={"type": "cycle_count_found", "session_id": session["id"], "code": scan["code"]})
     await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"opname_found_code": scan["code"]}})
     src = f"{session['id']}:found:{scan['id']}"
-    je = await gl.post_cycle_count_variance(source_id=src, entity_id=spec["owner_entity_id"],
-                                            amount_signed=round(qty * cost, 2),
-                                            label=f"Opname {session.get('name', session['id'])} · ditemukan {scan['code']}")
-    if not je:   # sudah diposting pada percobaan sebelumnya
-        je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": src,
-                                                "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
+    jurnal = await scs.jurnal_selisih(src, spec["owner_entity_id"], round(qty * cost, 2),
+                                      f"Opname {session.get('name', session['id'])} · ditemukan {scan['code']}",
+                                      tanpa=tanpa)
     return {"status": "applied", "new_roll_id": roll["id"], "new_roll_no": roll.get("roll_no"), "qty": qty, "unit_cost": cost,
-            "cost_basis": basis, "value": round(qty * cost, 2), "journal_id": (je or {}).get("id"), "at": now_iso(), "by": actor}
+            "cost_basis": basis, "value": round(qty * cost, 2), **jurnal, "at": now_iso(), "by": actor}
 
 
 async def create_followup_session(session: Dict[str, Any], rec: Dict[str, Any], actor: str) -> Optional[Dict[str, Any]]:

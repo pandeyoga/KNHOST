@@ -20,22 +20,30 @@ import { formatCurrency } from "../../utils/formatters";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { SO_DEAD_STATUSES } from "./inboxTabs";
 
+// Warna jenis = token bersama (tanpa warna sendiri).
+export const NADA = {
+  info: { fg: "var(--kn-action)", bg: "var(--kn-action-soft)" },
+  ok: { fg: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
+  warn: { fg: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  danger: { fg: "var(--kn-danger-text)", bg: "var(--kn-danger-soft)" },
+  special: { fg: "var(--kn-special-text)", bg: "var(--kn-special-soft)" },
+};
 // kind → tampilan (label, ikon, warna) + tab grup
 export const KIND_META = {
-  so_nilai:         { label: "SO · Nilai Pesanan",  icon: ShieldCheck,    fg: "#4F46E5", bg: "#EEF0FF", group: "sales_order" },
-  so_kredit:        { label: "SO · Kredit",       icon: CreditCard,     fg: "#DC2626", bg: "#FEE2E2", group: "sales_order" },
-  so_special_price: { label: "SO · Harga Khusus", icon: Tag,            fg: "#B45309", bg: "#FEF3C7", group: "sales_order" },
-  po:              { label: "PO Pembelian",  icon: ShoppingCart,   fg: "#0058CC", bg: "#EFF4FF", group: "po" },
-  price:           { label: "Harga Khusus",  icon: Tag,            fg: "#6D28D9", bg: "#F3EEFF", group: "price" },
-  sales_return:    { label: "Retur Penjualan",    icon: RotateCcw,      fg: "#B45309", bg: "#FEF3C7", group: "returns" },
-  purchase_return: { label: "Retur Pembelian",    icon: RotateCcw,      fg: "#0E7490", bg: "#E0F2FE", group: "returns" },
-  cycle:           { label: "Stok Opname",   icon: ClipboardCheck, fg: "#15803D", bg: "#DCFCE7", group: "cycle" },
+  so_nilai:         { label: "SO · Nilai Pesanan",  icon: ShieldCheck,    ...NADA.special, group: "sales_order" },
+  so_kredit:        { label: "SO · Kredit",       icon: CreditCard,     ...NADA.danger, group: "sales_order" },
+  so_special_price: { label: "SO · Harga Khusus", icon: Tag,            ...NADA.warn, group: "sales_order" },
+  po:              { label: "PO Pembelian",  icon: ShoppingCart,   ...NADA.info, group: "po" },
+  price:           { label: "Harga Khusus",  icon: Tag,            ...NADA.special, group: "price" },
+  sales_return:    { label: "Retur Penjualan",    icon: RotateCcw,      ...NADA.warn, group: "returns" },
+  purchase_return: { label: "Retur Pembelian",    icon: RotateCcw,      ...NADA.info, group: "returns" },
+  cycle:           { label: "Stok Opname",   icon: ClipboardCheck, ...NADA.ok, group: "cycle" },
   // IA 2026-10 (B9) — override kredit pelanggan (dulu hanya di CRM › Persetujuan Kredit).
-  credit:          { label: "Izin Kredit", icon: CreditCard, fg: "#0058CC", bg: "#E8F1FF", group: "credit" },
+  credit:          { label: "Izin Kredit", icon: CreditCard, ...NADA.info, group: "credit" },
   // BTP-7 — permintaan batal / tutup sisa pesanan; diputus di rincian pesanan (bilah persetujuan).
-  so_cancel:       { label: "Batal / Tutup Sisa", icon: Ban, fg: "#B91C1C", bg: "#FEE2E2", group: "so_cancel" },
+  so_cancel:       { label: "Batal / Tutup Sisa", icon: Ban, ...NADA.danger, group: "so_cancel" },
   // FASE G-1 — koreksi angka dokumen keuangan; D-06: hanya untuk tampilan sisa (tidak dirender di daftar).
-  amendment:       { label: "Amandemen Dokumen", icon: FileEdit,   fg: "#7A2CA0", bg: "#F3E9FA", group: "amendment" },
+  amendment:       { label: "Amandemen Dokumen", icon: FileEdit,   ...NADA.special, group: "amendment" },
 };
 
 /** Siapa yang diminta memutus: butir ber-`role` = nama peran; butir tanpa `role` (pembatalan pesanan) diputus oleh

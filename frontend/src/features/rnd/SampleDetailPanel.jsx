@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, CalendarClock, CheckCircle2, GitBranch, History, PackageMinus, Send, Trophy } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import { OrderBriefPhotos, WantedColors, sampleColors } from "../../components/OrderBrief";   // G1-A
+import PerkiraanSelesai from "../../components/PerkiraanSelesai";   // G6-A
 import { RevisionBadge, sampleRevisionCount } from "../../components/RevisionProgress";
 import { formatDateId } from "../../components/KNDatePicker";
 import { formatCurrency, formatQty, wibDate, formatDateTime } from "../../utils/formatters";
@@ -341,6 +342,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
             <Row label="Diajukan oleh" testId="sample-detail-creator">{sample.created_by || "—"}</Row>
             {recordedBy && <Row label="Dicatat oleh" testId="sample-detail-recorder">{recordedBy}</Row>}
             <Row label="Target selesai" testId="sample-detail-target">{sample.target_date ? formatDateId(sample.target_date) : "—"}</Row>
+            <PerkiraanSelesai jenis="sample" dok={sample} className="border-b border-kn-neutral-soft py-1" onSaved={() => { load(); onChanged?.(); }} />
             <Row label="Supplier" testId="sample-detail-suppliers">{(sample.participants || []).length || 0}</Row>
             <Row label="Ronde" testId="sample-detail-rounds">{(sample.rounds || []).length} · {(sample.rounds || []).filter((r) => r.result === "acc").length} ACC</Row>
             <Row label="Biaya sample" testId="sample-detail-cost">{formatCurrency(sample.cost_total || 0)}</Row>

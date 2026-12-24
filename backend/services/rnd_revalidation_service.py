@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import now_iso, safe_doc, timeline_entry
 
 COLL = "md_samples"
@@ -202,7 +203,7 @@ async def decide(cur: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, 
                                + ("LULUS" if result == "pass" else "GAGAL — menunggu keputusan PIC"), name, note)}}
     if result == "pass":
         upd["$unset"] = {"open_reval_keys": ""}
-    res = await db[COLL].update_one({"id": cur["id"], "status": {"$in": ["in_progress", "assessed"]}}, upd)
+    res = await pintu_status.tulis(COLL, {"id": cur["id"], "status": {"$in": ["in_progress", "assessed"]}}, upd)
     if res.matched_count == 0:
         raise RevalError("Uji ulang ini baru saja diputus pengguna lain — muat ulang.")
     await db.products.update_one({"id": cur.get("product_id")}, {"$push": {"rnd_test_history": {"$each": [{
@@ -240,7 +241,7 @@ async def pic_decide(cur: Dict[str, Any], payload: Dict[str, Any], actor: Dict[s
                                      "product_id": cur.get("product_id"), "documents": list(scope.get("documents") or [])[:20],
                                      "note": (scope.get("note") or "").strip()[:300]},
            "result_unchanged": "fail"}
-    res = await db[COLL].update_one({"id": cur["id"], "status": PENDING_PIC}, {
+    res = await pintu_status.tulis(COLL, {"id": cur["id"], "status": PENDING_PIC}, {
         "$set": {"status": "decided", "pic_decision": rec, "decision.pic_action": action,
                  "decision.override": action == "override", "updated_at": now_iso()},
         "$unset": {"open_reval_keys": ""},

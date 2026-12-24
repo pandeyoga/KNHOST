@@ -6,6 +6,7 @@ ditampilkan sebagai "belum dipetakan" (LN-110-T02), tidak diam-diam hilang.
 """
 from typing import Any, Dict, List, Optional
 
+from services.special_order_status import EKSPRESI as _KEADAAN_PESANAN_KHUSUS
 
 # UAT 24 Okt (audit UI tahap 2, G5-14) — kolom kode (status, status bayar, jenis pesanan) dulu tercetak mentah di
 # pratinjau & berkas ("shipped", "waiting_stock", "regular"). Kolom ber-`enum` dilabeli Indonesia oleh export_engine
@@ -145,9 +146,16 @@ DATASETS: List[Dict[str, Any]] = [
     {"id": "special_orders", "label": "Pesanan Khusus", "group": "Penjualan", "collection": "special_orders",
      "grain": "1 baris = 1 pesanan khusus", "key": "id", "perm": ("order", "view"),
      "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
-     "columns": [C("number", "No."), C("status", "Status"), C("customer_name", "Pelanggan"),
-                 C("total_amount", "Nilai", "money"), C("expected_delivery", "Perkiraan kirim", "date"),
+     # G1-H — status = keadaan yang tampil di layar ("Dikirim sebagian" bukan "Siap"), juga saat disaring/diurutkan.
+     "stages": [{"$addFields": {"status_tampil": _KEADAAN_PESANAN_KHUSUS}}],
+     "columns": [C("number", "No."), C("status", "Status", path="status_tampil"), C("customer_name", "Pelanggan"),
+                 C("title", "Barang"), C("total_amount", "Nilai", "money"), C("expected_delivery", "Tanggal dibutuhkan", "date"),
+                 # G6-A — perkiraan dari jalur paling lambat; `special_order_perkiraan` yang menghitung.
+                 C("perkiraan_selesai", "Perkiraan selesai", "date", path="perkiraan.tanggal"),
+                 C("terlambat", "Terlambat", "bool", path="perkiraan.terlambat"),
+                 C("origin", "Asal (saringan)", default=False),
                  C("created_at", "Dibuat", "datetime"), C("entity_id", "ID badan usaha")],
+     "search_fields": ["number", "customer_name", "title", "custom_item.description", "items.description"],
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "shipments", "label": "Pengiriman (Surat Jalan)", "group": "Gudang & Logistik", "collection": "shipments",
      "grain": "1 baris = 1 surat jalan per produk", "key": "id", "perm": ("order", "view"), "owner_scope": "shipments",
@@ -444,6 +452,7 @@ EXCLUDED: Dict[str, str] = {
     "number_sequences": "Penomoran dokumen (teknis)", "counters": "Penomoran dokumen (teknis)",
     "migrations": "Catatan migrasi (teknis)", "sys_scheduler_runs": "Log penjadwal (teknis)",
     "sys_wa_outbox": "Antrean pesan WhatsApp (teknis)", "turn_marks": "Penanda notifikasi (teknis)",
+    "doc_events": "Catatan kejadian dokumen; dibaca di linimasa dokumennya",
     "notifications": "Pesan pribadi pengguna", "audit_logs": "Jejak audit — layar Jejak Audit (admin)",
     "export_jobs": "Pekerjaan export itu sendiri", "export_templates": "Template export pribadi pengguna", "material_reservation_locks": "Kunci transaksi (teknis)",
     "data_hygiene_runs": "Log job kebersihan data (teknis)", "ai_fact_state": "Status sinkron Tanya KN (teknis)",

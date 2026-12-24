@@ -10,8 +10,11 @@
 import { useMemo, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
@@ -85,14 +88,14 @@ export default function RatesExcelImport({ entityId, pt, onClose, onApplied }) {
     } catch (ex) { setErr(apiErrorText(ex) || "Perubahan gagal diterapkan."); } finally { setBusy(false); }
   };
 
+  const adaBatas = (rows || []).some((r) => pct(r.lama_batas) || pct(r.baru_batas));
   const alasanMati = !rows ? "Pilih berkas Excel hasil Unduh Excel." : n.galat ? TEKS_ADA_GALAT
     : terap.length === 0 ? "Tidak ada tarif yang berubah." : "";
   const footer = (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {alasanMati && <span className="mr-auto text-fs-12 text-kn-text-2" data-testid="rates-import-why">{alasanMati}</span>}
-      <button type="button" className="secondary-button" data-testid="rates-import-cancel" disabled={busy} onClick={onClose}>Batal</button>
-      <button type="button" className="primary-button" data-testid="rates-import-apply" disabled={!!alasanMati || busy}
-        onClick={terapkan}>{`Terapkan ${terap.length} perubahan`}</button>
+      <Button testId="rates-import-cancel" disabled={busy} onClick={onClose}>Batal</Button>
+      <Button jenis="utama" testId="rates-import-apply" disabled={!!alasanMati || busy} onClick={terapkan}>{`Terapkan ${terap.length} perubahan`}</Button>
     </div>
   );
 
@@ -114,34 +117,18 @@ export default function RatesExcelImport({ entityId, pt, onClose, onApplied }) {
               <div className="ml-auto w-[200px]"><KNSelect data-testid="rates-import-filter" className="field" value={tampil}
                 options={TAMPIL} onValueChange={(v) => v && setTampil(v)} /></div>
             </div>
-            {!busy && lihat.length === 0 ? (
-              <p className="text-fs-13 text-kn-text-2" data-testid="rates-import-empty">Tidak ada baris untuk tampilan ini.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="data-table head-wrap w-full" data-testid="rates-import-table">
-                  <thead><tr><th>Baris</th><th>Artikel / varian</th><th className="text-right">Tarif lama</th>
-                    <th className="text-right">Tarif baru</th><th>Status</th><th>Keterangan</th></tr></thead>
-                  <tbody>
-                    {lihat.map((r) => {
-                      const st = STATUS[r.status] || STATUS.galat;
-                      return (
-                        <tr key={r.baris} data-testid={`rates-import-row-${r.baris}`}>
-                          <td className="tabular-nums">{r.baris}</td>
-                          <td className="min-w-[160px] break-words"><span className="block">{r.nama || "—"}</span>
-                            <span className="block font-mono text-fs-12 text-kn-text-2">{r.kode_varian || r.kode_artikel}</span></td>
-                          <td className="whitespace-nowrap text-right tabular-nums">{rp(r.lama)}
-                            {r.lama_batas !== null && r.lama_batas !== undefined && <span className="block text-fs-12 text-kn-text-2">batas {pct(r.lama_batas)}</span>}</td>
-                          <td className="whitespace-nowrap text-right tabular-nums">{rp(r.baru)}
-                            {r.baru_batas !== null && r.baru_batas !== undefined && <span className="block text-fs-12 text-kn-text-2">batas {pct(r.baru_batas)}</span>}</td>
-                          <td><StatusBadge tone={st.tone} icon={st.icon} label={st.label} testId={`rates-import-status-${r.baris}`} /></td>
-                          <td className="min-w-[160px] break-words text-fs-12 text-kn-text-2">{r.pesan}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <ResponsiveTable testId="rates-import-table" rows={lihat} rowKey="baris" rowTestId={(r) => `rates-import-row-${r.baris}`} what="baris"
+              empty={<EmptyState compact testId="rates-import-empty" title="Tidak ada baris untuk tampilan ini." />}
+              columns={[
+                { key: "baris", header: "Baris", priority: 2 },
+                { key: "nama", header: "Barang", mobile: "title", lebar: 190, render: (r) => <b title={r.nama}>{r.nama || r.kode_varian || r.kode_artikel}</b> },
+                { key: "kode", header: "Kode", mobile: "subtitle", render: (r) => r.kode_varian || r.kode_artikel },
+                { key: "lama", header: "Tarif lama", align: "right", priority: 0, render: (r) => rp(r.lama) },
+                { key: "baru", header: "Tarif baru", align: "right", mobile: "amount", render: (r) => <b>{rp(r.baru)}</b> },
+                adaBatas && { key: "batas", header: "Batas margin", align: "right", priority: 3, render: (r) => (pct(r.lama_batas) === pct(r.baru_batas) ? pct(r.baru_batas) : `${pct(r.lama_batas) || "—"} → ${pct(r.baru_batas) || "—"}`) },
+                { key: "status", header: "Status", mobile: "badge", render: (r) => { const st = STATUS[r.status] || STATUS.galat; return <StatusBadge tone={st.tone} icon={st.icon} label={st.label} testId={`rates-import-status-${r.baris}`} />; } },
+                { key: "pesan", header: "Keterangan", priority: 1, wrap: true, lebar: 240 },
+              ].filter(Boolean)} />
           </>
         )}
       </div>

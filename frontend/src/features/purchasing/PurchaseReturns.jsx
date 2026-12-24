@@ -48,7 +48,8 @@ import { can } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { askConfirm } from "../../services/confirmService";
 // 23 Okt — alasan, kondisi, checklist & foto PER ROLL (bentuk sama dengan retur pelanggan).
-import { PickedRollClaims, claimDetails, emptyClaim, pickedClaimErrors } from "../sales/ReturnRollClaims";
+import { PickedRollClaims, claimDetails, pickedClaimErrors } from "../sales/ReturnRollClaims";
+import { pakaiRoll } from "./returPerProduk";
 
 /**
  * PurchaseReturns (Depth #1B) — Retur Beli / Nota Debit.
@@ -200,23 +201,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   function confirmRolls(selectedRolls) {
     if (rollPicker == null) return;
     const i = rollPicker.itemIndex;
-    const roll_ids = selectedRolls.map((r) => r.roll_id);
-    const totalQty = selectedRolls.reduce((a, r) => a + Number(r.qty_remaining || 0), 0);
-    const costs = selectedRolls.map((r) => Number(r.unit_cost || 0)).filter((c) => c > 0);
-    const avgCost = costs.length ? Math.round((costs.reduce((a, c) => a + c, 0) / costs.length) * 100) / 100 : null;
-    setForm((f) => ({
-      ...f,
-      items: f.items.map((it, idx) => idx === i ? {
-        ...it,
-        roll_ids,
-        rolls: selectedRolls.map((r) => ({ roll_id: r.roll_id, roll_no: r.roll_no, lot: r.lot, qty_remaining: r.qty_remaining, unit_cost: r.unit_cost })),
-        // Isian per roll yang sudah diketik dipertahankan untuk roll yang tetap dipilih.
-        claims: Object.fromEntries(selectedRolls.map((r) => [r.roll_id, (it.claims || {})[r.roll_id]
-          || { ...emptyClaim({ remaining: r.qty_remaining }), condition: it.condition === "damaged" ? "damaged" : "ok" }])),
-        quantity: roll_ids.length ? String(totalQty) : it.quantity,
-        price: (roll_ids.length && avgCost != null) ? String(avgCost) : it.price,
-      } : it),
-    }));
+    setForm((f) => ({ ...f, items: pakaiRoll(f.items, i, selectedRolls) }));
     setRollPicker(null);
   }
   function clearRolls(i) {

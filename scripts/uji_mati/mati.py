@@ -41,7 +41,7 @@ mdb = MongoClient(os.environ["MONGO_URL"], connect=False)[DBN]
 
 # Tulisan yang tidak menentukan isi uang/stok: tidak dihitung sebagai titik mati.
 ABAIKAN = {"audit_logs", "notifications", "sessions", "activity_logs", "login_attempts", "ai_fact_state", "turn_marks",
-           "data_hygiene_log", "customer_balances", "journal_posting_cache"}
+           "data_hygiene_log", "customer_balances", "journal_posting_cache", "doc_events"}
 TULIS = ("insert_one", "insert_many", "update_one", "update_many", "delete_one", "delete_many", "replace_one",
          "find_one_and_update", "find_one_and_replace", "find_one_and_delete", "bulk_write")
 _hitung = {"aktif": False, "n": 0, "k": 0, "log": None}

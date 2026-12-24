@@ -19,10 +19,11 @@
  *     empty="Belum ada RFQ." footer={<KNPager … />} />
  *
  * Kolom: `{ key, header, render?(row, i), value?(row), align?: "left"|"right"|"center", className?,
- *   headerClassName?, wrap?, lebar?, mobile?: "title"|"subtitle"|"amount"|"badge"|"field"|"hidden", mobileLabel?, priority? }`.
+ *   headerClassName?, wrap?, lebar?, mobile?: "title"|"subtitle"|"amount"|"badge"|"field"|"hidden", mobileLabel?, mobileWrap?, priority? }`.
  *   `align: "right"` untuk SEMUA kolom angka (angka sejajar). Isi sel satu baris teks; terlalu panjang = "…" (teks utuh saat
  *   disorot); `wrap: true` hanya untuk kolom keterangan yang memang harus turun baris; `lebar: 200` = lebar paling
  *   besar (px) kolom itu (bawaan 260).
+ *   `mobileWrap: true` = di kartu HP selebar baris dan turun baris (alasan, pesan galat).
  *   Bawaan `mobile`: kolom pertama "title", sisanya "field". Baris HP = dua baris teks: judul + nominal (`amount`),
  *   lalu sub-judul + lencana. Kartu menampilkan `cardFields` isian (bawaan 4)
  *   dengan `priority` terkecil lebih dulu; sisanya di balik tombol "+N lainnya" — tidak ada kolom yang hilang.
@@ -99,7 +100,7 @@ function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardField
       {shown.length > 0 && (
         <dl className="rt-card-fields">
           {shown.map((c) => (
-            <div key={c.key} className="rt-card-field">
+            <div key={c.key} className={`rt-card-field ${c.mobileWrap ? "rt-card-field-lebar" : ""}`.trim()}>
               <dt>{c.mobileLabel || c.header}</dt>
               <dd className={alignCls(c.align)}>{cellOf(c, row, i)}</dd>
             </div>

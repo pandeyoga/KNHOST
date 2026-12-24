@@ -449,8 +449,9 @@ def test_bo01_two_parallel_fills_do_not_overreserve():
             "payments": [], "paid_total": 0.0, "created_at": "2026-01-01"}
         await db.sales_orders.insert_one(dict(order))
 
-        # Stub allocate_and_reserve_rolls agar deterministik: alokasi SELURUH `qty` ke 1 roll pertama.
-        async def _alloc(product_id, qty, _city, _own, order_id, allow_partial=False):
+        # Stub pencadangan agar deterministik: alokasi SELURUH `qty` ke 1 roll pertama. G1-D — isi kekurangan kini lewat
+        # `alokasi_pesanan.cadangkan(ctx, …)` (konteks pesanan wajib), bukan memanggil mesin roll langsung.
+        async def _alloc(_ctx, product_id, qty, *, sebagian, **_lain):
             # Satu "roll" alokasi dgn qty yang diminta (atau sebanyak stok sisa r1+r2).
             rolls = await db.inventory_rolls.find({"product_id": product_id,
                                                    "length_remaining": {"$gt": 0}},
@@ -470,9 +471,8 @@ def test_bo01_two_parallel_fills_do_not_overreserve():
                 remaining = round(remaining - take, 2)
                 if remaining <= 0.001:
                     break
-            return allocs
-        monkeypatch_target = bos  # alias
-        monkeypatch_target.allocate_and_reserve_rolls = _alloc
+            return allocs, {}
+        bos.ap.cadangkan = _alloc
 
         from dependencies import audit as _au  # noqa: F401
         async def _audit(*a, **k): return None
@@ -482,16 +482,14 @@ def test_bo01_two_parallel_fills_do_not_overreserve():
         async def _notify(*a, **k): return None
         _ops.notify_backorder_ready = _notify
 
-        # Dua _fill_order PARALEL → satu klaim, satu busy.
+        # Dua _fill_order PARALEL → satu klaim; G1-D: yang kedua MENUNGGU kunci sebentar (dulu langsung `busy`), lalu membaca
+        # kekurangan yang sudah terisi.
         res = await asyncio.gather(
             bos._fill_order({**order}, "p1", "e1", cap=100, actor_name="t1"),
             bos._fill_order({**order}, "p1", "e1", cap=100, actor_name="t2"),
             return_exceptions=True)
-        # Minimal satu busy.
-        got_total = sum((r or {}).get("got", 0) for r in res if isinstance(r, dict))
-        busy_cnt = sum(1 for r in res if isinstance(r, dict) and r.get("busy"))
-        assert busy_cnt >= 1
-        assert got_total <= 100.0 + 0.01
+        # Kekurangan 100 dari stok 160 terisi tepat sekali, bukan 160.
+        assert sorted((r or {}).get("got", 0) for r in res if isinstance(r, dict)) == [0, 100.0]
         so = await db.sales_orders.find_one({"id": "so1"}, {"_id": 0})
         bo_reserved = sum(float(b.get("reserved_qty", 0) or 0) for b in so.get("backorders", []))
         assert bo_reserved <= 100.0 + 0.01

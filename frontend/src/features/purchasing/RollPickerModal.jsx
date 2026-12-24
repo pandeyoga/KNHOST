@@ -49,6 +49,7 @@ export default function RollPickerModal({
     return n;
   });
   const selected = rolls.filter((r) => sel.has(r.roll_id));
+  const varianLain = (r) => Boolean(r.product_id) && r.product_id !== productId;   // G1-I (X1-20)
   const totalQty = selected.reduce((a, r) => a + Number(r.qty_remaining || 0), 0);
 
   // Fase 4 · R3 (L-03) — lapisan `fixed inset-0` buatan sendiri → FormModal (layar penuh di HP, Esc berlapis — dibuka
@@ -81,6 +82,10 @@ export default function RollPickerModal({
         </p>
       ) : (
         <div className="space-y-1.5">
+          {rolls.some(varianLain) && (
+            <p className="text-fs-12 text-kn-text-2" data-testid="roll-picker-varian-note">
+              Roll yang grade-nya turun tercatat di varian lain. Bila dipilih, roll itu menjadi baris retur sendiri.</p>
+          )}
           {rolls.map((r) => {
             const on = sel.has(r.roll_id);
             return (
@@ -100,6 +105,10 @@ export default function RollPickerModal({
                     <span className="font-mono text-[11.5px] font-bold text-[#0058CC]">{r.roll_no || r.roll_id}</span>
                     <span className="text-[10.5px] text-[#8E8E93]">Lot {r.lot || "—"}</span>
                     {r.grade && <span className="rounded bg-[#F0F0F2] px-1 text-[10px] text-[#6B6B73]">{r.grade}</span>}
+                    {varianLain(r) && (
+                      <span className="break-all font-mono text-fs-12 text-kn-text-2"
+                        data-testid={`roll-pick-${r.roll_id}-varian`}>{r.sku}</span>
+                    )}
                   </div>
                   <div className="text-[10.5px] text-[#8E8E93] truncate">
                     {r.po_number || "—"} · {r.supplier_invoice_no ? `Inv ${r.supplier_invoice_no}` : "belum ditagih"} · {r.supplier_name || "—"}

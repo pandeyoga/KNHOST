@@ -2,14 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import apiErrorText from "../../utils/apiError";
 import L from "leaflet";
 import axios, { API } from "../../services/apiClient";
-import { Navigation, RefreshCw, Radio, Battery, Crosshair, Users, MapPin } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import { ListToolbar } from "../../components/ListPageParts";
+import StatusBadge from "../../components/StatusBadge";
 import EntityBadge from "../../components/EntityBadge";
 import { timeAgo, fmtTime, todayStr, wsTrackUrl, upsertPosition, isFreshTs } from "./trackingUtils";
 
 const BANDUNG = [-6.91747, 107.61912];
+// Warna titik di peta (pustaka peta memerlukan nilai warna langsung); di luar peta keadaan ditulis dengan lencana.
 const ONLINE_COLOR = "#1F9D55";
-const OFFLINE_COLOR = "#9A9BA3";
+const OFFLINE_COLOR = "#6E6E73";
+const keadaan = (p) => (p.online ? "Aktif" : "Tidak aktif");
+const Titik = ({ aktif }) => <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" aria-hidden="true" style={{ background: aktif ? ONLINE_COLOR : OFFLINE_COLOR }} />;
 
 export default function LiveTrackingView({ currentUser, selectedEntity }) {
   const params = useMemo(
@@ -119,7 +126,7 @@ export default function LiveTrackingView({ currentUser, selectedEntity }) {
         mk.on("click", () => { setSelectedEmp(p.employee_id); loadTrail(p.employee_id); });
         markersRef.current[p.employee_id] = mk;
       }
-      mk.bindTooltip(`${p.employee_name}\u00b7${p.online ? "online" : "offline"}`, { direction: "top", offset: [0, -6] });
+      mk.bindTooltip(`${p.employee_name}: ${keadaan(p).toLowerCase()}, ${timeAgo(p.ts)}`, { direction: "top", offset: [0, -6] });
     });
     // hapus marker karyawan yang hilang
     Object.keys(markersRef.current).forEach((eid) => {
@@ -164,80 +171,64 @@ export default function LiveTrackingView({ currentUser, selectedEntity }) {
     if (mapRef.current && p.lat != null) mapRef.current.setView([p.lat, p.lon], 16);
   }
 
+  const semuaPt = !selectedEntity || selectedEntity === "all";
   const onlineCount = positions.filter((p) => p.online).length;
 
   return (
     <div data-testid="live-tracking-view">
       <ErrorNotice message={error} onRetry={() => loadLatest(true)} onDismiss={() => setError("")} testId="live-tracking-error" />
 
-      <div className="section-card mb-3">
-        <div className="section-head">
-          <div className="flex items-center gap-2">
-            <Navigation size={16} className="text-[#0058CC]" />
-            <h2 data-testid="live-tracking-title">Lacak Lapangan — Posisi Sales Realtime</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <span data-testid="live-ws-status" className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-full ${wsLive ? "bg-[#E7F6EE] text-[#1F7A45]" : "bg-[#F2F4F7] text-[#6B6B73]"}`}>
-              {/* UAT 24 Okt (audit UI tahap 2) — G5-65: lencana menyatakan sambungan, bukan "Realtime" (bisa 0 online). */}
-              <Radio size={12} /> {wsLive ? "Terhubung" : "Diperbarui berkala"}
-            </span>
-            <button data-testid="live-tracking-refresh" onClick={() => loadLatest(true)} className="icon-button" title="Muat ulang"><RefreshCw size={15} /></button>
+      <ListToolbar testId="live-bilah" count={loading ? null : <span data-testid="live-online-count">{`${onlineCount} aktif dari ${positions.length} karyawan lapangan`}</span>}
+        actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="live-tracking-refresh" onClick={() => loadLatest(true)} />}>
+        {/* UAT 24 Okt (audit UI tahap 2) — G5-65: lencana menyatakan sambungan, bukan jumlah yang aktif (bisa 0). */}
+        <StatusBadge testId="live-ws-status" tone={wsLive ? "success" : "neutral"} icon={wsLive ? "check" : "clock"} label={wsLive ? "Terhubung langsung" : "Diperbarui berkala"} />
+      </ListToolbar>
+
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
+        {/* Peta — di HP tampil lebih dulu, daftar karyawan di bawahnya. */}
+        <div className="section-card overflow-hidden lg:order-2">
+          <div ref={containerRef} data-testid="live-tracking-map" role="application" aria-label="Peta posisi karyawan lapangan" className="h-[340px] w-full lg:h-[560px]" />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-fs-14 text-kn-text-2">
+            <span className="inline-flex items-center gap-1.5"><Titik aktif /> Aktif (kurang dari 10 menit)</span>
+            <span className="inline-flex items-center gap-1.5"><Titik /> Tidak aktif</span>
+            {positions[0]?.ts && <span className="lg:ml-auto">Posisi terakhir pukul {fmtTime(positions[0].ts)}</span>}
           </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[320px_1fr]">
         {/* Daftar karyawan lapangan */}
-        <div className="section-card">
-          <div className="flex items-center justify-between px-3 py-2 border-b border-[#EFF0F2]">
-            <span className="text-[11px] font-bold uppercase text-[#6B6B73] flex items-center gap-1"><Users size={13} /> Karyawan Lapangan</span>
-            <span data-testid="live-online-count" className={`text-[11px] font-semibold tabular-nums ${onlineCount > 0 ? "text-[#1F9D55]" : "text-[#8E8E93]"}`}>{onlineCount} online</span>
-          </div>
+        <div className="section-card lg:order-1">
           {loading ? (
-            <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="live-tracking-loading">Memuat posisi...</div>
+            <div className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="live-tracking-loading">Memuat posisi…</div>
           ) : positions.length === 0 ? (
-            <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="live-tracking-empty">
-              <MapPin className="mx-auto mb-2 text-gray-300" size={28} />
-              <p>Belum ada posisi lapangan terkirim.</p>
-            </div>
+            <EmptyState compact testId="live-tracking-empty" title="Belum ada posisi yang terkirim." text="Posisi terkirim saat karyawan lapangan memulai kunjungan dari HP-nya." />
           ) : (
-            <div className="divide-y divide-[#EFF0F2] max-h-[520px] overflow-y-auto">
+            <div className="max-h-[600px] divide-y divide-kn-divider overflow-y-auto">
               {positions.map((p) => (
-                <button key={p.employee_id} data-testid={`live-emp-${p.employee_id}`} onClick={() => focusEmp(p)}
-                  className={`w-full text-left px-3 py-2.5 hover:bg-[#FAFBFC] transition ${selectedEmp === p.employee_id ? "bg-[#EEF4FF]" : ""}`}>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: p.online ? ONLINE_COLOR : OFFLINE_COLOR }} />
-                    <EntityBadge entityId={p.entity_id} />
-                    <span className="text-[12.5px] font-semibold truncate flex-1">{p.employee_name}</span>
-                  </div>
-                  <div className="flex items-center gap-3 mt-1 pl-[18px] text-[11px] text-[#6B6B73]">
-                    <span>{timeAgo(p.ts)}</span>
-                    <span className="inline-flex items-center gap-0.5"><Battery size={12} /> {p.battery != null ? `${Math.round(p.battery)}%` : "\u2014"}</span>
-                    <span className="inline-flex items-center gap-0.5" title="Akurasi GPS"><Crosshair size={11} /> {p.accuracy != null ? `akurasi ±${Math.round(p.accuracy)} m` : "\u2014"}</span>
-                  </div>
+                <button key={p.employee_id} type="button" data-testid={`live-emp-${p.employee_id}`} onClick={() => focusEmp(p)} aria-pressed={selectedEmp === p.employee_id}
+                  className={`block min-h-[44px] w-full px-3 py-2.5 text-left hover:bg-kn-neutral-soft ${selectedEmp === p.employee_id ? "bg-kn-action-soft" : ""}`}>
+                  <span className="flex items-center gap-2 text-fs-14">
+                    <Titik aktif={p.online} />
+                    <b className="min-w-0 flex-1 truncate text-kn-text">{p.employee_name}</b>
+                    {semuaPt && <EntityBadge entityId={p.entity_id} />}
+                    <span className={p.online ? "text-kn-success-text" : "text-kn-text-2"}>{keadaan(p)}</span>
+                  </span>
+                  <span className="mt-0.5 block pl-[18px] text-fs-13 text-kn-text-2">
+                    {[timeAgo(p.ts), p.battery != null && `baterai ${Math.round(p.battery)}%`, p.accuracy != null && `akurasi ±${Math.round(p.accuracy)} m`].filter(Boolean).join(", ")}
+                  </span>
                 </button>
               ))}
             </div>
           )}
           {trailEmp && (
-            <div className="px-3 py-2 border-t border-[#EFF0F2] text-[11px] text-[#0058CC] flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 border-t border-kn-divider px-3 py-2 text-fs-14 text-kn-text-2">
               <span data-testid="live-trail-info">{trailInfo.loading ? `Memuat jejak… ${trailInfo.loaded}/${trailInfo.total} titik` : `Jejak hari ini: ${trailInfo.loaded} titik${trailInfo.total > trailInfo.loaded ? ` dari ${trailInfo.total}` : ""}`}</span>
-              <button data-testid="live-clear-trail" className="underline" onClick={() => {
+              <Button jenis="teks" kecil testId="live-clear-trail" onClick={() => {
                 setTrailEmp("");
                 if (trailRef.current && mapRef.current) { try { mapRef.current.removeLayer(trailRef.current); } catch (_) { /* noop */ } trailRef.current = null; }
-              }}>Sembunyikan jejak</button>
+              }}>Sembunyikan jejak</Button>
             </div>
           )}
-        </div>
-
-        {/* Peta */}
-        <div className="section-card overflow-hidden">
-          <div ref={containerRef} data-testid="live-tracking-map" style={{ height: "560px", width: "100%", borderRadius: "10px" }} />
-          <div className="px-3 py-2 text-[11px] text-[#6B6B73] flex items-center gap-3">
-            <span className="inline-flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: ONLINE_COLOR }} /> Online (&lt;10 mnt)</span>
-            <span className="inline-flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: OFFLINE_COLOR }} /> Offline</span>
-            <span className="ml-auto">Klik karyawan untuk lihat jejak GPS · update {fmtTime(positions[0]?.ts)}</span>
-          </div>
+          {!loading && positions.length > 0 && !trailEmp && <p className="border-t border-kn-divider px-3 py-2 text-fs-13 text-kn-text-2">Klik karyawan untuk melihat jejaknya hari ini di peta.</p>}
         </div>
       </div>
     </div>

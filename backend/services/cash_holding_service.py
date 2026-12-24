@@ -603,19 +603,34 @@ async def daftar_titipan(scope: Dict[str, Any], *, entity_ids: List[str], status
     total = await db.cash_holdings.count_documents(query)
     rows = await db.cash_holdings.find(query, {"_id": 0}).sort(TITIPAN_SORT) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    # G7-L4 — uang yang setorannya sudah diajukan tampil sebagai setoran, jadi ringkasan per orang memisahkan sisanya
+    # (`belum_diajukan*`): jumlah setoran + jumlah ini = titipan terbuka, tanpa satu uang tampil dua kali.
+    diajukan: Dict[str, float] = {}
+    async for d in db.cash_deposits.find({"entity_id": {"$in": list(entity_ids)}, "status": DIAJUKAN},
+                                         {"_id": 0, "allocations": 1}):
+        for al in d.get("allocations") or []:
+            hid = al.get("holding_id") or ""
+            diajukan[hid] = round(diajukan.get(hid, 0.0) + _f(al.get("amount")), 2)
     holders: Dict[str, Dict[str, Any]] = {}
-    async for h in db.cash_holdings.find(query, {"_id": 0, "holder_user_id": 1, "holder_name": 1, "amount": 1,
+    async for h in db.cash_holdings.find(query, {"_id": 0, "id": 1, "holder_user_id": 1, "holder_name": 1, "amount": 1,
                                                  "deposited_amount": 1, "status": 1, "received_at": 1,
                                                  "entity_id": 1}):
         if h.get("status") not in TERBUKA:
             continue
         g = holders.setdefault(h.get("holder_user_id") or "", {
             "holder_user_id": h.get("holder_user_id") or "", "holder_name": h.get("holder_name") or "",
-            "held_total": 0.0, "count": 0, "oldest_received_at": "", "overdue_count": 0})
+            "held_total": 0.0, "count": 0, "oldest_received_at": "", "overdue_count": 0,
+            "belum_diajukan": 0.0, "belum_diajukan_count": 0, "belum_diajukan_sejak": ""})
         g["held_total"] = round(g["held_total"] + _sisa(h), 2)
         g["count"] += 1
         if not g["oldest_received_at"] or str(h.get("received_at") or "") < g["oldest_received_at"]:
             g["oldest_received_at"] = str(h.get("received_at") or "")
+        sisa = round(max(_sisa(h) - diajukan.get(h.get("id") or "", 0.0), 0.0), 2)
+        if sisa > EPS:
+            g["belum_diajukan"] = round(g["belum_diajukan"] + sisa, 2)
+            g["belum_diajukan_count"] += 1
+            if not g["belum_diajukan_sejak"] or str(h.get("received_at") or "") < g["belum_diajukan_sejak"]:
+                g["belum_diajukan_sejak"] = str(h.get("received_at") or "")
         if _lewat(h, tenggat.get(h.get("entity_id") or "", 0), sekarang):
             g["overdue_count"] += 1
     out = envelope([_bentuk_titipan(h, tenggat.get(h.get("entity_id") or "", 0), sekarang) for h in rows],

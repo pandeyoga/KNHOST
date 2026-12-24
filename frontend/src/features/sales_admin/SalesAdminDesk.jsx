@@ -12,7 +12,7 @@
  * terkait yang dimuat ulang. Aksi pindah layar menyimpan posisi gulir (`markDeskReturn`) lebih dulu.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Inbox } from "lucide-react";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
@@ -31,8 +31,9 @@ import { adminSalesQueues, catatDiingatkan, inPlaceAdminSales, tolakPermintaanIn
 import KeepPendingPanel from "./KeepPendingPanel";
 import CustomerGradeRulesCard from "./CustomerGradeRulesCard";
 import DeskFrame, { DESK_GRID_CLASS } from "../desks/DeskFrame";
+import DeskQueueGrid from "../desks/DeskQueueGrid";
 import { markDeskReturn } from "../desks/deskSession";
-import { orderDeskQueues, splitPantau } from "./deskQueueOrder";
+import { splitPantau } from "./deskQueueOrder";
 import { releaseMessage, releaseOrder, rowLink, salesAdminDesk, soTrackerLink } from "./workDeskApi";
 import { apiErrorText } from "../../utils/apiError";
 
@@ -161,12 +162,9 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       {[0, 1, 2, 3].map((i) => <DeskQueueCardSkeleton key={i} testPrefix={P} index={i} />)}
     </div>
   ) : split.antrean.length === 0 ? (
-    <div className="section-card section-pad text-center text-fs-13 text-kn-text-2" data-testid={`${P}-empty`}>
-      <Inbox size={24} className="mx-auto mb-2 text-kn-neutral" aria-hidden="true" />
-      Belum ada antrean untuk PT yang sedang Anda lihat.
-    </div>
+    <EmptyState testId={`${P}-empty`} title="Belum ada antrean" text="Tidak ada pekerjaan untuk PT yang sedang Anda lihat." />
   ) : (
-    <div className={DESK_GRID_CLASS}>{orderDeskQueues(split.antrean).map(card)}</div>
+    <DeskQueueGrid queues={split.antrean} testPrefix={P} kartu={card} />
   );
 
   const pantau = (
@@ -186,7 +184,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       {/* Pola UI (M4, pemilik 16 Nov) — Keep & Pending butuh ruang: satu baris penuh, tidak berdampingan. */}
       <KeepPendingPanel selectedEntity={selectedEntity} onOpenDocument={open} refreshKey={trackerTick} showRefresh={false} />
       <CustomerGradeRulesCard selectedEntity={selectedEntity} />
-      {split.pantau.length > 0 && <div className={DESK_GRID_CLASS}>{split.pantau.map(card)}</div>}
+      {split.pantau.length > 0 && <DeskQueueGrid queues={split.pantau} testPrefix={P} kartu={card} />}
     </div>
   );
 

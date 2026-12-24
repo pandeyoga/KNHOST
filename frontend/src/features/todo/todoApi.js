@@ -12,6 +12,14 @@ export const STATUS_TUGAS = {
   selesai: { label: "Selesai", tone: "success", icon: "check" },
   batal: { label: "Dibatalkan", tone: "neutral", icon: "x" },
 };
+//: Izin yang umum dijadikan sasaran rutinitas (pemegang izin, bukan nama peran). `resource.action` harus dikenal server.
+export const IZIN = [
+  { value: "cash.create", label: "Mencatat kas (Kasir)" },
+  { value: "cash.approve", label: "Menyetujui kas (Keuangan)" },
+  { value: "tax_remittance.create", label: "Setor pajak" },
+  { value: "order.confirm", label: "Memverifikasi pesanan (Admin Sales)" },
+  { value: "wms.scan", label: "Pekerjaan gudang" },
+];
 export const HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
 
 const data = (r) => r.data;
@@ -31,7 +39,10 @@ export function teksJadwal(j) {
 }
 export function teksTarget(t) {
   if (!t) return "";
-  if (t.jenis === "izin") return `Pemegang izin ${t.resource}.${t.action}`;
+  if (t.jenis === "izin") {
+    const kerja = IZIN.find((i) => i.value === `${t.resource}.${t.action}`);
+    return kerja ? `Semua yang boleh: ${kerja.label.toLowerCase()}` : `Semua pemegang izin ${t.resource}.${t.action}`;
+  }
   return `${(t.user_ids || []).length} akun`;
 }
 /** Tinjauan akhir G4 Tugas I-3 — penerima yang dilewati saat tugas terakhir dilahirkan (server: `penerima_dilewati`). */

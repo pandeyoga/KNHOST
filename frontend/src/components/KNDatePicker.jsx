@@ -14,7 +14,8 @@ export const formatDateId = (iso, pattern = "EEE, dd MMM yyyy") => {
   return isValid(d) ? format(d, pattern, { locale: localeId }) : String(iso);
 };
 
-export default function KNDatePicker({ value, onChange, placeholder = "Pilih tanggal", disabled = false, clearable = true, className = "", min, max, "data-testid": testId, id }) {
+/** `tanpaHari` — tulis "24 Des 2026" tanpa nama hari, untuk isian sempit di bilah saringan. */
+export default function KNDatePicker({ value, onChange, placeholder = "Pilih tanggal", disabled = false, clearable = true, className = "", min, max, "data-testid": testId, id, tanpaHari = false }) {
   const [open, setOpen] = useState(false);
   const selected = value ? parseISO(String(value).slice(0, 10)) : undefined;
   const minD = min ? parseISO(String(min).slice(0, 10)) : null;
@@ -31,7 +32,7 @@ export default function KNDatePicker({ value, onChange, placeholder = "Pilih tan
           <button type="button" id={id} disabled={disabled} data-testid={testId} data-isian={value || ""}
             className={`form-input flex w-full items-center gap-2 text-left ${!value ? "text-kn-text-2" : ""} ${clearable && value && !disabled ? "pr-7" : ""}`}>
             <CalendarDays size={14} className="shrink-0 text-kn-action" />
-            <span className="flex-1 truncate">{value ? formatDateId(value) : placeholder}</span>
+            <span className="flex-1 truncate">{value ? formatDateId(value, tanpaHari ? "dd MMM yyyy" : undefined) : placeholder}</span>
           </button>
         </PopoverTrigger>
         {clearable && value && !disabled && (

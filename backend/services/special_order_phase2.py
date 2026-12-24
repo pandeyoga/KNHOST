@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso, parse_decimal, rupiah
 from services import storage_service as storage
+from services.od_biaya_service import KUNCI as KUNCI_RINCI_BIAYA, biaya_barang
 from services import rnd_spec_service as spec_svc
 from services import special_order_routing as routing
 from services.book_date import tanggal_buku
@@ -320,7 +321,9 @@ PRICE_LINE_KEYS = ("key", "item_id", "line_no", "description", "product_id", "pr
                    "sample_number",
                    # UAT 24 Okt (P2) — asal-usul harga (SO-12): Grade A induk / PIC / usulan kontrak+margin.
                    "basis", "basis_label", "basis_note", "ref_sku", "ref_product_id", "ref_price", "ref_unit",
-                   "pic_unit_price", "comparator_unit_price", "margin_actual_pct", "loss", "has_parent")
+                   "pic_unit_price", "comparator_unit_price", "margin_actual_pct", "loss", "has_parent",
+                   # G1-H (X1-04) — biaya jalur makloon = bahan + jasa; `cost_incomplete` = baru sebagian yang diketahui.
+                   *KUNCI_RINCI_BIAYA)
 
 
 def is_multi_item(od: Dict[str, Any], min_items: int) -> bool:
@@ -372,13 +375,14 @@ async def item_price_lines(od: Dict[str, Any], margin: float, item_margins: Opti
     blockers: List[str] = []
     for n in await ful.needs(od):
         m = margins.get(n["item_id"], float(margin))
-        cost = float(n.get("cost_price") or 0)
         why: List[str] = []
         prod = await db.products.find_one({"id": n["product_id"]}, {"_id": 0}) if n.get("product_id") else None
+        biaya = await biaya_barang(n, prod, od.get("entity_id") or "")
+        cost = biaya["cost_price"]
         if not prod:
             why.append(f"produk hasil sample {n.get('sample_number') or 'item ini'} belum lahir — MD/R&D lengkapi "
                        "spesifikasi (gramasi, lebar) di sample itu lalu ACC spesifikasi")
-        if cost <= 0:
+        if float(n.get("cost_price") or 0) <= 0:
             why.append("harga kontrak supplier item ini belum ada")
         factor = 0.0
         if prod:
@@ -387,8 +391,11 @@ async def item_price_lines(od: Dict[str, Any], margin: float, item_margins: Opti
             except HTTPException as exc:
                 why.append(f"satuan {n['unit']} tidak bisa dikonversi ke {prod.get('base_unit')}: {exc.detail}")
         basis = await odp.line_basis(od, odp.item_of(od, n["item_id"]), prod, cost=cost, margin=m, factor=factor,
-                                     factors=factors, pic_unit_price=pics.get(n["item_id"]))
+                                     factors=factors, pic_unit_price=pics.get(n["item_id"]),
+                                     cost_incomplete=biaya["cost_incomplete"])
         final_base = basis["final_unit_price"]
+        if biaya["cost_incomplete"] and final_base <= 0:
+            why.append("biaya barangnya belum lengkap, jadi harga jualnya diisi PIC Special Order")
         per_unit = round(final_base * factor, 2) if factor else 0.0
         qty = float(n.get("quantity") or 0)
         line = {"key": n["key"], "item_id": n["item_id"], "line_no": n.get("line_no"), "description": n.get("description", ""),
@@ -402,7 +409,7 @@ async def item_price_lines(od: Dict[str, Any], margin: float, item_margins: Opti
                 **{k: basis.get(k) for k in ("basis", "basis_label", "basis_note", "ref_sku", "ref_product_id", "ref_price",
                                              "ref_unit", "pic_unit_price", "comparator_unit_price", "margin_actual_pct",
                                              "loss", "has_parent", "needs_pic")},
-                "ready": not why, "blockers": why}
+                **{k: biaya[k] for k in KUNCI_RINCI_BIAYA}, "ready": not why, "blockers": why}
         if why:
             blockers.append(f"Item {line['line_no']} ({line['description']}): " + "; ".join(why))
         lines.append(line)
@@ -454,7 +461,7 @@ async def _sync_item_skus(od: Dict[str, Any], pricing: Dict[str, Any]) -> None:
         costs = {r["cost_price"] for r in rows}
         if len(prices) == 1:
             upd["price"] = next(iter(prices))
-        if len(costs) == 1:
+        if len(costs) == 1 and not any(r.get("cost_incomplete") for r in rows):   # biaya separuh bukan harga pokok
             upd["harga_pokok"] = next(iter(costs))
         await db.products.update_one({"id": pid}, {"$set": upd})
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"pricing.sku_synced": True}})
@@ -567,6 +574,9 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
     cost = float(dec.get("price") or 0)
     saved = od.get("pricing") or {}
     if saved.get("locked"):
+        if not saved.get("base_unit"):   # G1-H — biaya tersimpan per satuan dasar; harga lama belum menyimpan satuannya
+            p = await db.products.find_one({"id": saved.get("product_id") or ""}, {"_id": 0, "base_unit": 1}) or {}
+            saved = {**saved, "base_unit": p.get("base_unit") or saved.get("unit", "")}
         return {**saved, "target_price": float((od.get("custom_item") or {}).get("target_price") or 0),
                 "default_margin_pct": await default_margin_pct(od.get("entity_id")), "customer_decision": od.get("customer_decision", "")}
     margin = float(margin_pct) if margin_pct is not None else float(saved.get("margin_pct") if saved.get("margin_pct") is not None else await default_margin_pct(od.get("entity_id")))
@@ -578,26 +588,36 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
     from services.uom_service import load_fixed_factors, to_base
     factors = await load_fixed_factors()
     prod = await db.products.find_one({"id": dec["product_id"]}, {"_id": 0}) if dec.get("product_id") else None
-    factor = 1.0
+    factor, satuan_buntu = 1.0, ""
     if prod:
         try:
             factor = to_base(prod, 1.0, unit_name, factors, precision=6) or 1.0
-        except HTTPException:
-            factor = 1.0
+        except HTTPException:   # G1-H — harga per satuan tidak bisa dihitung; ditolak saat dikunci, bukan dianggap 1:1
+            satuan_buntu = (f"Satuan pesanan ({unit_name}) belum bisa diubah ke satuan barangnya ({prod.get('base_unit')}). "
+                            "Tambahkan aturannya di Produk & Harga → Konversi Satuan dulu, baru kunci harga.")
+    # G1-H (X1-04) — biaya dari pintu yang sama dengan jalur per item (makloon = bahan + jasa, borongan ÷ jumlah).
+    from services import special_order_fulfillment as ful
+    n = next((r for r in await ful.needs(od) if r["product_id"] and r["product_id"] == dec.get("product_id")), None) \
+        or {"quantity": qty, "unit": unit_name}
+    biaya = await biaya_barang({**n, "cost_price": cost, "contract_id": dec.get("contract_id", ""),
+                                "partner_kind": n.get("partner_kind") or dec.get("partner_kind", "")}, prod, od.get("entity_id") or "")
+    cost = biaya["cost_price"]
     pic = unit_price if unit_price not in (None, "") else (od.get("pricing_input") or {}).get("unit_price")
     basis = await odp.line_basis(od, odp.item_of(od), prod, cost=cost, margin=margin, factor=factor, factors=factors,
-                                 pic_unit_price=float(pic) if pic else None)
+                                 pic_unit_price=float(pic) if pic else None, cost_incomplete=biaya["cost_incomplete"])
     unit = basis["final_unit_price"] if (cost or basis["basis"] != "cost_margin") else 0.0
     return {"cost_price": cost, "margin_pct": margin, "final_unit_price": unit, "quantity": qty,
-            "unit": unit_name, "total": round(round(unit * factor, 2) * qty, 2),
+            "unit": unit_name, "base_unit": (prod or {}).get("base_unit") or unit_name,
+            "total": round(round(unit * factor, 2) * qty, 2),
             "target_price": float(ci.get("target_price") or 0),
             "supplier_id": dec.get("supplier_id", ""), "supplier_name": dec.get("supplier_name", ""),
             "contract_number": dec.get("contract_number", ""), "sample_number": (winner or {}).get("number", ""),
             "product_id": dec.get("product_id", ""), "product_sku": dec.get("product_sku", ""),
-            "unit_factor": factor, "price_per_unit": round(unit * factor, 2),
+            "unit_factor": factor, "price_per_unit": round(unit * factor, 2), "unit_blocker": satuan_buntu,
             **{k: basis.get(k) for k in ("basis", "basis_label", "basis_note", "ref_sku", "ref_product_id", "ref_price",
                                          "ref_unit", "pic_unit_price", "comparator_unit_price", "margin_actual_pct",
                                          "loss", "has_parent", "needs_pic")},
+            **{k: biaya[k] for k in KUNCI_RINCI_BIAYA},
             "default_margin_pct": await default_margin_pct(od.get("entity_id")), "locked": bool(saved.get("locked")),
             "locked_by": saved.get("locked_by", ""), "locked_at": saved.get("locked_at", ""),
             "unlocked_by": saved.get("unlocked_by", ""), "unlocked_at": saved.get("unlocked_at", ""),
@@ -607,7 +627,8 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
 async def _sync_od_sku(od: Dict[str, Any], pricing: Dict[str, Any], pid_final: str) -> None:
     if pid_final:
         await db.products.update_one({"id": pid_final}, {"$set": {
-            "price": pricing["final_unit_price"], "harga_pokok": pricing["cost_price"],
+            "price": pricing["final_unit_price"],
+            **({} if pricing.get("cost_incomplete") else {"harga_pokok": pricing["cost_price"]}),
             "exclusive_customer_id": od.get("customer_id", ""), "exclusive_customer_name": od.get("customer_name", ""),
             "special_order_id": od["id"], "special_order_number": od.get("number", ""), "updated_at": now_iso()}})
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {"pricing.sku_synced": True}})
@@ -659,14 +680,18 @@ async def lock_price(od: Dict[str, Any], payload: Dict[str, Any], actor: Dict[st
                 await db.special_orders.update_one({"id": od["id"]}, {"$set": {"procurement_error": str(exc)}})
         return pricing
     pv = await pricing_preview(od, margin, unit_price=payload.get("unit_price"))
-    if pv["cost_price"] <= 0:
+    if pv["unit_blocker"]:
+        raise ODError(pv["unit_blocker"])
+    if pv["cost_price"] <= 0 and not pv["cost_incomplete"]:
         raise ODError("Harga kontrak supplier pemenang belum ada — putuskan pemenang sample dengan harga dulu.")
+    if pv["final_unit_price"] <= 0:
+        raise ODError("Harga jual belum ada: biaya barangnya belum lengkap, jadi harga diisi PIC Special Order dulu.")
     _assert_pic([{**pv, "line_no": 1}], payload)
-    pricing = {**{k: pv[k] for k in ("cost_price", "margin_pct", "final_unit_price", "quantity", "unit", "total",
+    pricing = {**{k: pv[k] for k in ("cost_price", "margin_pct", "final_unit_price", "quantity", "unit", "base_unit", "total",
                                      "supplier_id", "supplier_name", "contract_number", "sample_number", "product_id", "product_sku",
                                      "unit_factor", "price_per_unit", "basis", "basis_label", "basis_note", "ref_sku",
                                      "ref_product_id", "ref_price", "ref_unit", "pic_unit_price", "comparator_unit_price",
-                                     "margin_actual_pct", "loss", "has_parent")},
+                                     "margin_actual_pct", "loss", "has_parent", *KUNCI_RINCI_BIAYA)},
                "locked": True, "locked_by": actor.get("name", ""), "locked_at": now_iso(), "note": (payload.get("note") or "").strip(),
                "sku_synced": False}
     # INV-ATOMIC-01 — klaim atomik OD (harga BELUM terkunci) sebelum produk/spec disentuh;
@@ -680,7 +705,7 @@ async def lock_price(od: Dict[str, Any], payload: Dict[str, Any], actor: Dict[st
                  **({"procurement_warehouse_id": payload["warehouse_id"]} if payload.get("warehouse_id") else {}),
                  **({"linked_product_id": pv["product_id"], "linked_product_sku": pv["product_sku"]} if pv["product_id"] else {})}),
         "$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""),
-                                     "note": f"Harga final dikunci: {rupiah(pricing['final_unit_price'])}/{pricing['unit']} "
+                                     "note": f"Harga final dikunci: {rupiah(pricing.get('price_per_unit') or pricing['final_unit_price'])}/{pricing['unit']} "
                                              f"({pricing.get('basis_label') or 'harga final'})"}}})
     if _res.matched_count == 0:
         raise ODError("Harga OD ini baru saja dikunci oleh pihak lain. Muat ulang.")
@@ -767,10 +792,12 @@ async def mark_ready_if_all_received(od_id: str, actor: str = "Sistem (PO diteri
     od = await db.special_orders.find_one({"id": od_id}, {"_id": 0, "status": 1})
     if not od or od.get("status") != "in_production":
         return False
+    from services.special_order_tutup_sisa import MKO_SELESAI, PO_SELESAI
+    from services.special_order_fulfillment import milik_pesanan
     open_po = await db.purchase_orders.count_documents(
-        {"special_order_id": od_id, "status": {"$nin": ["completed", "closed", "cancelled", "rejected"]}})
+        {**milik_pesanan(od_id), "status": {"$nin": list(PO_SELESAI)}})
     open_mko = await db.makloon_orders.count_documents(
-        {"special_order_id": od_id, "status": {"$nin": ["completed", "done", "received", "closed", "cancelled"]}})
+        {"special_order_id": od_id, "status": {"$nin": list(MKO_SELESAI)}})
     if open_po or open_mko:
         return False
     from services.special_order_service import transition_special_order_status
@@ -835,13 +862,40 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
     return {"tasks": len(tasks), "so_number": so.get("number")}
 
 
+async def _catat_kiriman_sebagian(od: Dict[str, Any], so: Dict[str, Any]) -> None:
+    """Penanda "Dikirim sebagian" (status pesanan khusus tidak berubah) + satu baris riwayat tiap jumlahnya bertambah."""
+    f = so.get("fulfillment") or {}
+    kirim, total, sisa = (round(float(f.get(k) or 0), 2) for k in ("shipped_qty", "total_qty", "remaining_qty"))
+    lama = od.get("shipping_progress") or {}
+    if kirim <= 0 or (lama.get("shipped_qty"), lama.get("total_qty")) == (kirim, total):
+        return
+    satuan = {i.get("base_unit") or i.get("unit") or "" for i in so.get("items") or []}
+    unit = next(iter(satuan)) if len(satuan) == 1 else ""   # barang bersatuan campur → angka tanpa satuan
+
+    akhir = f" {unit}" if unit else ""
+    from services.special_order_status import angka
+    kini = {"shipped_qty": kirim, "total_qty": total, "remaining_qty": sisa, "unit": unit, "updated_at": now_iso()}
+    await db.special_orders.update_one({"id": od["id"], "status": od["status"]}, {
+        "$set": {"shipping_progress": kini, "updated_at": now_iso()},
+        "$push": {"status_history": {"status": od["status"], "timestamp": now_iso(), "user": "Sistem (Surat Jalan)",
+                                     "note": f"Dikirim sebagian: {angka(kirim)} dari {angka(total)}{akhir}. "
+                                             f"Sisa {angka(sisa)}{akhir} belum dikirim."}}})
+
+
 async def on_shipment_dispatched(so_id: str) -> None:
+    """Pesanan khusus mengikuti pesanan penjualannya. G1-H (X1-07) — "Dikirim" hanya bila SEMUA barang pesanan itu terkirim
+    (status `shipped`: tugas gudang + sisa yang masih menunggu stok); sebagian → `shipping_progress`. Dulu hanya tugas
+    gudang yang ada dinilai, jadi sisa yang belum punya tugas dianggap terkirim."""
     od = await _od_of_so(so_id)
     if not od or od.get("status") not in ("in_production", "ready"):
         return
-    open_tasks = await db.wms_tasks.count_documents({"order_id": so_id, "flow_type": "outbound", "status": {"$nin": ["dispatched", "cancelled"]}})
-    if open_tasks:
+    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "status": 1, "fulfillment": 1, "items": 1}) or {}
+    if so.get("status") == "partially_shipped":
+        await _catat_kiriman_sebagian(od, so)
+    if so.get("status") not in ("shipped", "done"):
         return
+    if od.get("shipping_progress"):
+        await db.special_orders.update_one({"id": od["id"]}, {"$unset": {"shipping_progress": ""}})
     from services.special_order_service import transition_special_order_status
     # UAT 23 Okt — OD yang sudah "ready" langsung ke "shipped" (dulu ready→ready dicoba → galat palsu di log).
     for st in (("ready", "shipped") if od.get("status") == "in_production" else ("shipped",)):
@@ -866,14 +920,15 @@ async def fulfillment_complete(so_id: str) -> bool:
 
 
 async def on_delivered(so_id: str) -> None:
+    await on_shipment_dispatched(so_id)   # G1-H — pesanan yang sudah terkirim penuh/Selesai tetapi pesanan khususnya tertinggal
     od = await _od_of_so(so_id)
     if not od or od.get("status") != "shipped":
         return
     # UAT 23 Okt — SO yang sudah Selesai (mis. "Tandai Diterima (Selesai)" atas konfirmasi pelanggan, tanpa bukti terima
     # di Logistik) juga menyelesaikan OD; dulu OD tertinggal "Dikirim" selamanya sementara SO-nya Selesai.
     so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "status": 1}) or {}
-    if so.get("status") != "done" and not await fulfillment_complete(so_id):
-        return
+    if so.get("status") != "done" and not (so.get("status") == "shipped" and await fulfillment_complete(so_id)):
+        return   # G1-H (X1-07) — semua surat jalan yang ADA sudah diterima belum berarti selesai bila sisanya belum dikirim
     from services.special_order_service import transition_special_order_status
     try:
         await transition_special_order_status(od["id"], "done", "Sistem (Terkirim)")

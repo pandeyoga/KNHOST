@@ -187,6 +187,7 @@ async def resolve_md_sample_work_order(doc, db) -> dict:
         meta.append({"label": "Kelompok labdip", "value": f"warna {doc.get('color_batch_index')} dari {doc.get('color_batch_size')}"})
     extra, swatches, images = [], [], []
     if "labdip" in types:
+        from services import rnd_flow_service as _flow
         ct = doc.get("color_target") or {}
         pantone = ct.get("pantone_code") or ""
         if not pantone and ct.get("color_id"):
@@ -195,8 +196,10 @@ async def resolve_md_sample_work_order(doc, db) -> dict:
         extra.append({"title": "LABDIP — warna target", "columns": [_col("code", "Kode KN"), _col("name", "Nama warna"),
                                                                       _col("pantone", "Pantone"), _col("hex", "Hex")],
                       "items": [{"code": ct.get("code") or "(baru — dibuat saat ACC)", "name": ct.get("name", ""),
-                                 "pantone": pantone or "BELUM ADA — wajib diisi", "hex": ct.get("hex", "")}],
-                      "note": "Cocokkan warna dengan kode Pantone di atas; kotak warna hanya acuan layar/cetak."})
+                                 "pantone": pantone or "—", "hex": ct.get("hex", "") or "—"}],
+                      "note": ("Cocokkan warna dengan kode Pantone di atas; kotak warna hanya acuan layar/cetak." if pantone
+                               else "Cocokkan warna dengan foto/contoh kain pesanan." if _flow.foto_warna(doc)
+                               else "Cocokkan warna dengan kode warna (hex) di atas; minta contoh fisik bila ragu.")})
         swatches.append({"hex": ct.get("hex") or "#ffffff", "label": ct.get("name") or "Warna target",
                          "sub": f"Pantone {pantone}" if pantone else "Pantone —"})
     if "handfeel" in types or "labdip" in types:
@@ -703,7 +706,8 @@ def _spesifikasi_khusus(ci: dict) -> str:
 async def resolve_special_order(doc, db):
     """G1-G — semua barang pesanan dicetak (`items[]`); dulu hanya barang pertama dari ringkasan `custom_item`, dan
     kolom spesifikasi selalu "-" karena dibaca dari kolom yang tidak pernah ditulis."""
-    ci = doc.get("custom_item") or {}
+    from services import special_order_status as sos
+    ci, kiriman = doc.get("custom_item") or {}, sos.keterangan_kiriman(doc)
     baris = doc.get("items") or [{"description": ci.get("description") or ci.get("name"), "notes": ci.get("notes"),
                                   "quantity": ci.get("quantity"), "unit": ci.get("unit"),
                                   "subtotal": doc.get("total_amount")}]
@@ -724,11 +728,12 @@ async def resolve_special_order(doc, db):
                       "total": fmt_rp(subs[i - 1]) if cocok else "-"})
     return {
         "title": "Pesanan Khusus", "number": doc.get("number"),
-        "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
+        "date": fmt_date(doc.get("created_at")), "status": sos.label(doc),
         "party_to": _pihak("Pelanggan", doc, doc.get("customer_name")),
         "meta": [{"label": "Judul", "value": doc.get("title") or ci.get("description") or "-"},
                  {"label": "Email", "value": doc.get("customer_email") or "-"},
                  {"label": "Estimasi Kirim", "value": fmt_date(doc.get("expected_delivery")) or "-"},
+                 *([{"label": "Pengiriman", "value": kiriman}] if kiriman else []),
                  {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
         "columns": [_col("no", "No", "num"), _col("desc", "Barang"), _col("spec", "Spesifikasi"),
                     _col("qty", "Jumlah", "num"), _col("total", "Nilai", "num")],

@@ -292,3 +292,6 @@ async def audit(
         after_audit(entity_type, entity_id)
     except Exception:  # noqa: BLE001
         pass
+    # G2-B — jaring catatan kejadian dokumen: dokumen baru + status yang ditulis di luar pintunya (di latar, tidak melempar).
+    from services.doc_events import sesudah_audit
+    sesudah_audit(entity_type, entity_id)

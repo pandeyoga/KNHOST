@@ -193,7 +193,7 @@ test("U14 CRM manajer tanpa Kinerja Sales / Skema (Arsip); hub tanpa incentive-r
   expect(HUB_TABS["settings-sales"].map((t) => t.view)).not.toContain("incentive-rates");
   const kpi = HUB_TABS["hr-kpi-hub"];
   // KA-9 — + tab Skema & Tarif (`incentive-scheme`) sesudah Lembar Insentif.
-  expect(kpi.map((t) => t.view)).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "cs-kpi"]);
+  expect(kpi.map((t) => t.view)).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "incentive-rules", "cs-kpi"]);
   expect(kpi.map((t) => t.label).join(" | ")).not.toMatch(/Kinerja Sales|Skema \(Arsip\)|Komisi Otomatis/);
   expect(Object.values(HUB_TABS).flat().some((t) => ["incentive-rates", "sales-performance", "incentive-schemes"].includes(t.view))).toBe(false);
   expect(resolveDeepLinkTarget("incentive-rates", "manager")).toMatchObject({ view: "incentive-scheme", navId: "hr-kpi-hub" });

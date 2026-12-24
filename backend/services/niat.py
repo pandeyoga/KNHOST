@@ -53,6 +53,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",
     "reimburse_pay": "services.cash_advance_service:lanjutkan_reimburse",   # GJ-07
     "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
+    "pr_realize_to_makloon": "services.pr_sourcing_service:lanjutkan_realisasi_makloon",
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08
@@ -175,7 +176,21 @@ async def lanjutkan_kunci(collection: str, doc_id: str, actor: Optional[Dict[str
     alamat = pelanjut_kunci(doc[LOCK].get("action"))
     if not alamat:
         raise HTTPException(status_code=409, detail="Proses ini tidak punya jalan lanjut. Periksa efeknya, lalu lepas kuncinya.")
-    return await _fungsi(alamat)(doc, actor or {**SISTEM, "name": doc[LOCK].get("by") or SISTEM["name"]})
+    hasil = await _fungsi(alamat)(doc, actor or {**SISTEM, "name": doc[LOCK].get("by") or SISTEM["name"]})
+    await _catat_status(collection, doc_id)
+    return hasil
+
+
+async def _catat_status(koleksi: str, doc_id: str) -> None:
+    """Prosesnya bisa mati di antara status dan catatan kejadiannya (`doc_events`, G2-B): yang hilang dicatat sekarang."""
+    import doc_status_registry as kamus
+    from services import doc_events
+    if koleksi not in kamus.KOLEKSI:
+        return
+    try:
+        await doc_events.selaraskan(koleksi, doc_id)
+    except Exception as exc:  # noqa: BLE001 — catatan kejadian tidak boleh menggagalkan kelanjutannya
+        logger.warning("[niat] kejadian %s %s belum tercatat: %s", koleksi, doc_id, exc)
 
 
 async def ambil_kunci(collection: str, doc: Dict[str, Any], aksi: str) -> Dict[str, Any]:

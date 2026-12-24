@@ -254,13 +254,17 @@ async def _dispose(ret: Dict[str, Any], rolls: List[Dict[str, Any]], reason: str
     """AUD-RET-01 — tiap langkah idempoten per roll; qty/nilai dari rencana yang dikunci saat klaim."""
     total = 0.0
     combos = set()
+    # G1-I — PT mode adaptasi: dibuang tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah)
+    from services.adaptasi_service import penyesuaian_tanpa_jurnal
+    adaptasi = {e: await penyesuaian_tanpa_jurnal(e) for e in {r.get("owner_entity_id") or "" for r in rolls}}
     for r in rolls:
+        tanpa = adaptasi[r.get("owner_entity_id") or ""]
         plan = ((r.get("disposition") or {}).get("supplier") or {}).get("plan") or _dispose_plan(r)
         qty, amount = float(plan["qty"]), float(plan["amount"])
         dkey = _dispose_key(ret, r["id"])
-        je = await gl_service.post_inventory_writeoff(roll_id=r["id"], entity_id=r.get("owner_entity_id", ""),
-                                                       amount=amount, reason=f"BS dibuang · {reason}",
-                                                       label=f"{r.get('roll_no') or r['id']} (retur {ret.get('number', '')})")
+        je = None if tanpa else await gl_service.post_inventory_writeoff(
+            roll_id=r["id"], entity_id=r.get("owner_entity_id", ""), amount=amount, reason=f"BS dibuang · {reason}",
+            label=f"{r.get('roll_no') or r['id']} (retur {ret.get('number', '')})")
         if not je:   # sudah diposting pada percobaan sebelumnya (idempoten per roll)
             je = await db.journal_entries.find_one({"source_type": "inventory_writeoff", "source_id": r["id"],
                                                     "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
@@ -279,7 +283,8 @@ async def _dispose(ret: Dict[str, Any], rolls: List[Dict[str, Any]], reason: str
                 "owner_entity_id": r.get("owner_entity_id", ""), "type": "return_disposal", "movement_type": "return_disposal",
                 "direction": "out", "quantity": round(qty, 2), "unit": r.get("unit", ""), "roll_id": r["id"], "qty_rolls": 1,
                 "ref_type": "sales_return", "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now_iso(),
-                "notes": f"BS dibuang (retur {ret.get('number', '')}) · {reason} · write-off {rupiah(amount)}"})
+                "notes": f"BS dibuang (retur {ret.get('number', '')}) · {reason} · write-off {rupiah(amount)}",
+                **({"adaptasi": True} if tanpa else {})})
         combos.add((r["product_id"], r.get("warehouse_id", ""), r.get("owner_entity_id", "")))
         total += amount
     for pid, wid, eid in combos:

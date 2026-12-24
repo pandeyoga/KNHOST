@@ -135,5 +135,6 @@ async def perbarui_rujukan(kategori: Dict[str, Any]) -> Dict[str, int]:
         {"scope": "category", "scope_ref": q}, {"$set": {"scope_ref": baru, "updated_at": now}})).modified_count
     out["gudang"] = await _gudang(lama, baru)
     for koleksi in FAKTA:
-        await db[koleksi].update_many({"category": q}, {"$set": {"category": baru}})
+        for kolom in ("category", "product_category"):   # `product_category` = kategori dasbor penjualan (G5-A)
+            await db[koleksi].update_many({kolom: q}, {"$set": {kolom: baru}})
     return {k: v for k, v in out.items() if v}

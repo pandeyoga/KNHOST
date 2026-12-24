@@ -756,7 +756,8 @@ async def _prep_bill_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
     # G5 perbaikan akhir (T5 M2, ruling pemimpin) — potongan uang muka yang AKAN diterapkan server (pratinjau yang sama
     # dengan form Bayar: `GET /supplier-prepayments/tersedia`) ditulis di kartu (nominal + nomor UMP) dan dikirim apa adanya
     # saat dijalankan (tidak ada potongan diam-diam; pratinjau berubah → kartu basi lewat sidik jari).
-    um = await api.call("GET", "/api/supplier-prepayments/tersedia", params={"bill_id": bid, "amount": amount})
+    um = await api.call("GET", "/api/supplier-prepayments/tersedia",
+                        params={"bill_id": bid, "amount": amount, "tanggal": paid_at})
     potong = _money((um or {}).get("usulan"))
     nomor = ", ".join(_text(x.get("nomor"), 40) for x in (um or {}).get("rincian") or [] if x.get("nomor"))
     rows = [_row(f"Sisa hutang {num}", sisa, round(sisa - amount - potong, 2), "money"), _row("Pemasok", "", supplier)]
@@ -774,7 +775,7 @@ async def _prep_bill_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
             "fingerprint_source": [{"path": f"/api/vendor-bills/{bid}", "params": {},
                                     "pick": {"fields": ["status", "financials"]}},
                                    {"path": "/api/supplier-prepayments/tersedia",
-                                    "params": {"bill_id": bid, "amount": amount},
+                                    "params": {"bill_id": bid, "amount": amount, "tanggal": paid_at},
                                     "pick": {"fields": ["usulan", "tersedia"]}}]}
 
 

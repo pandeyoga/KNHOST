@@ -6,6 +6,8 @@ import { apiErrorText } from "../../utils/apiError";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
 import { OverrideLinesEditor } from "./OverrideLinesEditor";
+import DampakGantiKota from "./DampakGantiKota";
+import TempatAmbil, { useTempatAmbil } from "../pos/TempatAmbil";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import { alamatAktif, kekuranganAlamat } from "../../utils/alamatPelanggan";
 import { accountText, PESAN_REKENING_KOSONG } from "../pos/CheckoutPaymentDestination";
@@ -46,6 +48,7 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
   const hv = (k) => header[k] ?? order[k] ?? "";
   const setH = (k, v) => setHeader((cur) => ({ ...cur, [k]: v }));
   const locked = ctx?.locked_reason;
+  const tempat = useTempatAmbil(order.fulfillment_city, hv("fulfillment_site_id"));   // G1-D — ambil sendiri = satu lokasi
   // G2-A — alamat diminta hanya bila dikirim. Alamat pesanan yang baru dilengkapi di sini ikut dikirim walau pilihannya sama.
   const dikirim = (hv("fulfillment_method") || "kirim") !== "ambil";
   const pelanggan = { ...(ctx?.customer || {}), addresses: ctx?.customer?.addresses || ctx?.addresses || [] };
@@ -72,21 +75,28 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
     setHeader((cur) => ({ ...cur, payment_method_code: v, receiving_account_id: def ? def.id : "" }));
   };
 
+  const isiBaris = Object.entries(lines).map(([product_id, v]) => ({
+    product_id, remove: !!v.remove, quantity: num(v.quantity), price: num(v.price), discount_percent: num(v.discount_percent),
+  }));
+  // G1-D — baru jadi ambil sendiri, atau tempat ambilnya diganti: tanyakan roll kota lain yang akan dilepas sebelum disimpan.
+  const jadiAmbil = !dikirim && tempat.siteId && (order.fulfillment_method !== "ambil" || tempat.siteId !== order.fulfillment_site_id)
+    ? { header: { fulfillment_method: "ambil", fulfillment_site_id: tempat.siteId }, lines: isiBaris } : null;
+
   async function submit() {
     setBusy(true); setError("");
     try {
       const body = {
         note,
-        header: Object.fromEntries(Object.entries({ ...alamatDisusulkan, ...header }).map(([k, v]) => [k, v ?? ""])),
-        lines: Object.entries(lines).map(([product_id, v]) => ({
-          product_id, remove: !!v.remove, quantity: num(v.quantity), price: num(v.price), discount_percent: num(v.discount_percent),
-        })),
+        header: Object.fromEntries(Object.entries({ ...alamatDisusulkan, ...header,
+          ...(hv("fulfillment_method") === "ambil" && tempat.siteId ? { fulfillment_site_id: tempat.siteId } : {}) }).map(([k, v]) => [k, v ?? ""])),
+        lines: isiBaris,
         add_items: adds.map((a) => ({ product_id: a.product_id, quantity: Number(a.quantity) || 0 })),
       };
       const res = await axios.post(`${API}/sales-orders/${order.id}/override`, body);
       const pa = res.data.price_amendment;
       onDone?.(`${order.number} diperbarui (${res.data.changes.length} perubahan langsung berlaku)`
-        + (pa ? ` · harga/diskon menunggu persetujuan ${pa.number}` : ""));
+        + (pa ? ` · harga/diskon menunggu persetujuan ${pa.number}` : "")
+        + (res.data.city_impact || []).map((d) => ` · ${d.message}`).join(""));
     } catch (e) { setError(apiErrorText(e, "Override gagal disimpan.")); }
     finally { setBusy(false); }
   }
@@ -156,6 +166,10 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
                   ? <KNDatePicker data-testid="override-pickup-date" value={hv("pickup_date")} onChange={(v) => setH("pickup_date", v)} />
                   : <KNDatePicker data-testid="override-delivery-date" value={hv("delivery_date")} onChange={(v) => setH("delivery_date", v)} />}
               </div>
+              {hv("fulfillment_method") === "ambil" && (
+                <TempatAmbil lokasi={tempat.lokasi} siteId={tempat.siteId} onChange={(v) => setH("fulfillment_site_id", v)} testId="override-pickup-site" />
+              )}
+              {jadiAmbil && <div className="sm:col-span-2"><DampakGantiKota orderId={order.id} isi={jadiAmbil} /></div>}
               <textarea data-testid="override-notes" className="field sm:col-span-2" rows={2} placeholder="Catatan pesanan" value={hv("notes")} onChange={(e) => setH("notes", e.target.value)} />
             </div>
             <OverrideLinesEditor items={order.items || []} lines={lines} setLines={setLines} adds={adds} setAdds={setAdds} />

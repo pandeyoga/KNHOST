@@ -88,8 +88,8 @@ test("U16 (komponen) — eliminasi otomatis per bulan: lencana Beku (ikon + teks
   expect(beku.textContent).toContain("Beku");
   expect(beku.querySelector("svg")).not.toBeNull();
   expect(q(r.host, "cons-month-2027-01").querySelector('[data-testid="cons-month-frozen"]')).toBeNull();
-  await click(q(r.host, "cons-month-toggle-2026-12"));
-  expect(q(r.host, "cons-auto-elim-p1-2026-12").textContent).toContain("4-1000");
+  await click(des);                                                     // G7-L5: klik baris bulan = rincian jurnalnya
+  expect(q(document.body, "cons-auto-elim-p1-2026-12").textContent).toContain("4-1000");
   const s = await mount(<PeriodStaleNotice stale={[{ pair_id: "p5", number: "IC/P5", period_key: "2026-12", period_label: "Desember 2026" }]} />);
   expect(q(s.host, "cons-period-stale").textContent).toContain(
     "Eliminasi bulan Desember 2026 berbeda dari hitung ulang karena ada jurnal mundur. Periksa sebelum memakai laporan ini.");

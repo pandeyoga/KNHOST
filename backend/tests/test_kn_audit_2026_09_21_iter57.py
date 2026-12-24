@@ -217,13 +217,14 @@ def test_kn_d18_sales_orders_stats_summary_revenue(admin, mongo):
     # cross-check with mongo aggregation quick sanity
     from datetime import datetime, timezone, timedelta
     cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
-    fulfilled = ["confirmed", "partially_picked", "picked", "partially_shipped",
-                 "shipped", "dispatched", "done"]
+    # G5-A (keputusan pemilik Des 2026) — satu definisi "Pesanan": tanpa PPN, semua pesanan yang tidak batal, draf,
+    # kedaluwarsa, ditolak, sample, atau pengganti retur. Dulu: hanya status sudah dikonfirmasi, termasuk PPN.
     docs = list(mongo.sales_orders.find(
-        {"entity_id": "ent_ksc", "status": {"$in": fulfilled},
-         "created_at": {"$gte": cutoff}, "order_type": {"$ne": "sample"}},
-        {"grand_total": 1, "total_amount": 1}))
-    expected = sum(float(d.get("grand_total") or d.get("total_amount") or 0) for d in docs)
+        {"entity_id": "ent_ksc", "status": {"$nin": ["cancelled", "draft", "expired", "rejected"]},
+         "created_at": {"$gte": cutoff}, "order_type": {"$ne": "sample"},
+         "replacement_for_return": {"$in": [None, False, ""]}},
+        {"grand_total": 1, "total_amount": 1, "ppn_amount": 1}))
+    expected = sum(float(d.get("grand_total") or d.get("total_amount") or 0) - float(d.get("ppn_amount") or 0) for d in docs)
     assert abs(rev["90d"]["grand_total"] - round(expected, 2)) < 1.0, \
         f"grand_total 90d {rev['90d']['grand_total']} vs mongo {expected}"
 

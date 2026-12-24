@@ -18,6 +18,7 @@ from services import analytics_catalog as cat
 from services import analytics_facts as facts
 from services.analytics_config import ai_policy
 from services.analytics_time import Period, compare_period, now_wib, period_from_args
+from services.definisi_penjualan import NILAI_FAKTA_PESANAN, saring_fakta_pesanan
 from services.line_scope import visibility_query
 from services.data_scope import own_scoped   # PR-T4 — cakupan data peran
 
@@ -107,6 +108,9 @@ def _match_filters(src: str, filters: List[Dict[str, Any]], warnings: List[str])
             continue
         if dim == "line_code":
             vals = [v.lower() for v in vals]
+        if dim == "customer_city":   # nama kota di fakta sudah seragam (`analytics_facts.kota_pesanan`)
+            from services.kota import nama_kota
+            vals = [nama_kota(v) for v in vals]
         q.setdefault("$and", []).append({fmap[dim]: {"$in" if f.get("op") != "not_in" else "$nin": vals}})
     return q
 
@@ -127,7 +131,7 @@ async def _group(coll: str, pre: List[Dict[str, Any]], dims: List[str], src: str
 
 
 # ── sumber ────────────────────────────────────────────────────────────────────
-_FACT_ACC = {"net": ("net", {"$sum": "$net_alloc"}), "gross": ("gross", {"$sum": "$gross"}),
+_FACT_ACC = {"net": ("net", {"$sum": NILAI_FAKTA_PESANAN}), "gross": ("gross", {"$sum": "$gross"}),
              "discount": ("discount", {"$sum": "$discount"}), "ppn": ("ppn", {"$sum": "$ppn_alloc"}),
              "qty": ("qty", {"$sum": "$qty_base"}), "rolls": ("rolls", {"$sum": "$rolls"}),
              "orders": ("orders", {"$addToSet": "$so_id"}), "customers": ("customers", {"$addToSet": "$customer_id"})}
@@ -136,11 +140,8 @@ _FACT_ACC = {"net": ("net", {"$sum": "$net_alloc"}), "gross": ("gross", {"$sum":
 async def _src_fact(metrics, dims, grain, p: Period, filters, sc: Scope, w, include_samples, samples_only=False):
     match: Dict[str, Any] = {"entity_id": {"$in": sc.entity_ids}, "date_wib": {"$gte": p.date_from.isoformat(),
                                                                              "$lte": p.date_to.isoformat()},
-                             "is_live": True}
-    if samples_only:
-        match["is_sample"] = True
-    elif not include_samples:
-        match["is_sample"] = False
+                             # G5-A — saringan angka Pesanan (satu definisi): tanpa batal/draf, tanpa pengganti retur
+                             **saring_fakta_pesanan(sample=True if samples_only else (None if include_samples else False))}
     if sc.sales_only:
         match["sales_id"] = sc.sales_only
     match.update(sc.line_q)
@@ -170,7 +171,7 @@ async def _src_fact(metrics, dims, grain, p: Period, filters, sc: Scope, w, incl
 
 
 async def _src_fact_new(metrics, dims, grain, p: Period, filters, sc: Scope, w, include_samples):
-    match: Dict[str, Any] = {"entity_id": {"$in": sc.entity_ids}, "is_live": True, "is_sample": False}
+    match: Dict[str, Any] = {"entity_id": {"$in": sc.entity_ids}, **saring_fakta_pesanan()}
     if sc.sales_only:
         match["sales_id"] = sc.sales_only
     # G3 D4-AI-02 — keputusan user: "baru" = pembelian PERTAMA di lini terpilih → scope lini SEBELUM grouping.

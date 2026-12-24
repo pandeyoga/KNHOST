@@ -349,7 +349,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     rak = await _periksa_rak(await _proyeksi_lot(roll, baru), baru["bin_id"], actor) if "bin_id" in baru else None
     owner = roll.get("owner_entity_id") or ""
     await periksa_periode_dokumen_409(owner, None, jenis="koreksi roll")
-    adaptasi = await adaptasi_service.mode_aktif_ketat(owner)   # tak terbaca → 503 (bukan diam-diam berjurnal)
+    adaptasi = await adaptasi_service.penyesuaian_tanpa_jurnal(owner)   # tak terbaca → 503 (bukan diam-diam berjurnal)
     cor_id = new_id("rcor")
     kunci = await _kunci(roll, exp, cor_id)
     if not kunci:
@@ -401,7 +401,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
             try:   # CAS: kunci koreksi + grade yang dilihat — tidak menimpa regrade QC yang terjadi bersamaan
                 varian = (await grade_service.set_roll_grade(
                     roll_id, baru["grade"], source="roll_correction", reason=reason, actor=actor,
-                    extra={"correction_id": cor_id, "number": src["number"]}, bs_tanpa_jurnal=adaptasi,
+                    extra={"correction_id": cor_id, "number": src["number"]},
                     cas={**cas, "grade": _cocok(roll.get("grade"))})).get("varian")
             except grade_service.GradeChanged as exc:
                 raise adj.RollChanged(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})) from exc

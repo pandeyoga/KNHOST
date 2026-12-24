@@ -21,8 +21,8 @@ export const OperationsView = lazy(() => import("./features/wms/OperationsView")
 // atas tetap ada sebagai antrean karantina; dokumennya hidup di layar ini.
 export const QcHubView = lazy(() => import("./features/inspections/QcHubView"));
 export const InspectionsView = lazy(() => import("./features/inspections/InspectionsView"));
-export const DocumentsView = lazy(() => import("./features/documents/DocumentsView"));
 export const AdminView = lazy(() => import("./features/admin/AdminView"));
+export const IntegrationsAuditView = lazy(() => import("./features/admin/IntegrationsAuditView"));   // G7-L6 — alamat `admin`
 export const CostingView = lazy(() => import("./features/costing/CostingView"));
 export const ARAgingView = lazy(() => import("./features/finance/ARAgingView"));
 export const BankAccountsView = lazy(() => import("./features/finance/BankAccountsView"));
@@ -60,6 +60,7 @@ export const LotsView = lazy(() => import("./features/inventory/lots/LotsView"))
 export const InterCompanyTransfers = lazy(() => import("./features/transfers/InterCompanyTransfers"));
 export const EscalationManagement = lazy(() => import("./features/manager/EscalationManagement"));
 export const TaxInvoices = lazy(() => import("./features/finance/TaxInvoices"));
+export const TaxOutputRecon = lazy(() => import("./features/finance/TaxOutputRecon"));   // G7-L5
 export const SalesReturns = lazy(() => import("./features/sales/SalesReturns"));
 export const ReturnManifestsTab = lazy(() => import("./features/sales/returns/ReturnManifestsTab"));   // RQC-T13
 export const ReturnClaimsTab = lazy(() => import("./features/sales/returns/ReturnClaimsTab"));
@@ -89,6 +90,8 @@ export const EntityMastersView = lazy(() => import("./features/settings/masters/
 export const MakloonClaimRecapView = lazy(() => import("./features/purchasing/makloon/MakloonClaimRecapView"));
 // G2-F — Stok di Mitra Makloon (posisi WIP per mitra × SPK × tahap, tenggat, progres, rantai).
 export const TodoView = lazy(() => import("./features/todo/TodoView"));   // G4-E (N5-1)
+export const DasborPenjualan = lazy(() => import("./features/sales/dashboard/DasborPenjualan"));   // G5-A
+export const EtalaseView = lazy(() => import("./features/catalog/etalase/EtalaseView"));   // G5-B
 export const EkatalogView = lazy(() => import("./features/sales/ekatalog/EkatalogView"));   // G8-A
 export const PenjualanSayaView = lazy(() => import("./features/sales/PenjualanSayaView"));   // G4-E (N2-b)
 export const MakloonWipView = lazy(() => import("./features/purchasing/makloon/MakloonWipView"));
@@ -125,6 +128,7 @@ export const ContractsView = lazy(() => import("./features/purchasing/contracts/
 export const InternalPricesView = lazy(() => import("./features/interco_prices/InternalPricesView"));
 export const AmendmentReasonsPanel = lazy(() => import("./features/finance/amendments/AmendmentReasonsPanel"));
 export const IncentiveSetupView = lazy(() => import("./features/incentive/IncentiveSetupView"));   // KM-T1
+export const IncentiveRulesView = lazy(() => import("./features/incentive/IncentiveRulesView"));   // G7-L5
 export const IncentiveSchemeView = lazy(() => import("./features/incentive/IncentiveSchemeView"));   // KA-9
 export const CapaianView = lazy(() => import("./features/incentive/CapaianView"));   // KM-T2
 export const IncentiveSheetsView = lazy(() => import("./features/incentive/IncentiveSheetsView"));   // KM-T3
@@ -167,6 +171,7 @@ export const VisitsView = lazy(() => import("./features/hr/VisitsView"));
 export const PayrollRunsView = lazy(() => import("./features/hr/PayrollRunsView"));
 export const PayrollRemittancesView = lazy(() => import("./features/hr/PayrollRemittancesView"));   // PK-22
 export const PayComponentsView = lazy(() => import("./features/hr/PayComponentsView"));   // PY-T1
+export const PayInputsView = lazy(() => import("./features/hr/PayInputsView"));   // G7-L5
 export const HolidaysView = lazy(() => import("./features/hr/HolidaysView"));   // PY-T3
 export const LeaveView = lazy(() => import("./features/hr/LeaveView"));
 export const OvertimeView = lazy(() => import("./features/hr/OvertimeView"));

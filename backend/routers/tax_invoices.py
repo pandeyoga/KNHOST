@@ -7,13 +7,14 @@ TX-T2 (TX-05, K-32) — status `draf` (draf per surat jalan & dokumen pajak retu
 satu masa, dan pencocokan PPN keluaran per PT per masa (`GET /tax/output-reconciliation`). Semua aksi ber-id mengadu
 PT dokumen dengan `guard_doc` (02 §3.4 N1); PT bangun ulang/pencocokan = PT aktif atau PT yang diminta dalam cakupan.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Union
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from db import db
 from dependencies import require_permission, audit
 from core_utils import safe_doc
 from entity_scope import entity_ctx, guard_doc, pt_dokumen, resolve_scope_ids
+from pagination import is_paged, paged_with_counts
 from schemas import (
     TaxInvoiceCreate, TaxInvoiceNsfpUpdate, TaxInvoiceReplace, TaxInvoiceCancel,
     TaxInvoiceIssueDraft, TaxInvoiceDiscard, TaxDraftRebuild,
@@ -28,24 +29,31 @@ from services.tax_invoice_service import (
 router = APIRouter(prefix="/api")
 
 
+KOLOM_CARI = ("number", "order_number", "customer_name", "nsfp", "shipment_no", "credit_note_number")
+
+
 @router.get("/tax-invoices")
-async def list_tax_invoices(request: Request, order_id: str = None,
-                           entity_id: str = None, status: str = None, doc_kind: str = None) -> List[Dict[str, Any]]:
+async def list_tax_invoices(request: Request, order_id: str = None, entity_id: str = None, status: str = None,
+                            doc_kind: str = None) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
     """Daftar Faktur Pajak — Sub-fase 1.9 (filter order_id/entity_id/status).
 
-    TX-T2 — status `draf`/`diganti` dan `doc_kind` (`faktur` = termasuk dokumen lama tanpa field · `retur`)."""
+    TX-T2 — status `draf`/`diganti` dan `doc_kind` (`faktur` = termasuk dokumen lama tanpa field · `retur`).
+    G7-L5 — `?page=&page_size=&q=` → halaman dari server + `counts` (jumlah per status dalam jenis & pencarian yang sama);
+    tanpa `page` tetap array seperti dulu."""
     await require_permission(request, "tax_invoice", "view")
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = {}
     if order_id:
         query["order_id"] = order_id
-    if status:
-        query["status"] = status
     if doc_kind == "retur":
         query["doc_kind"] = "retur"
     elif doc_kind == "faktur":
         query["doc_kind"] = {"$ne": "retur"}
     query = await owner_scope.saring_daftar("tax_invoices", query, ctx, pt_dokumen(entity_id, order_id))
+    if is_paged(request):
+        return await paged_with_counts(request, db.tax_invoices, query, KOLOM_CARI, status)
+    if status:
+        query["status"] = status
     return await db.tax_invoices.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
 
 

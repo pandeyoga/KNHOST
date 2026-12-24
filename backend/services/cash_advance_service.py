@@ -970,7 +970,7 @@ async def job_lpj_tenggat_reminder() -> Dict[str, Any]:
             gagal += 1
             logger.warning("[lpj_tenggat] pemberitahuan %s %s gagal: %s", pd.get("number"), jenis, exc)
     detail = f"{dibuat} pemberitahuan tenggat LPJ" + (f", {gagal} gagal (lihat log)" if gagal else "")
-    return {"created": dibuat, "scanned": len(rows), "detail": detail}
+    return {"created": dibuat, "scanned": len(rows), "gagal": gagal, "detail": detail}
 
 
 # ── Bidang turunan daftar & rincian ──────────────────────────────────────────────────────────────────────────────────

@@ -5,8 +5,9 @@
  * Isi:
  *  1. `DOMAIN_LABELS` — label Indonesia per ranah (roll, transfer, tugas masuk/keluar, Putaway Order, GRN, SPK
  *     inspeksi, pendaftaran awal, opname, lot, job cetak, pengiriman). Label DIPINDAH apa adanya dari peta lama di
- *     berkas fitur (yang kini mengimpor dari sini) — istilah layar TIDAK diubah (K-13, `KN_32`). Kode di luar ranah
- *     jatuh ke peta umum `DOC_STATUS_LABEL` (utils/docStatus) — tidak pernah kode mentah.
+ *     berkas fitur (yang kini mengimpor dari sini) — istilah layar TIDAK diubah (K-13, `KN_32`). Ranah
+ *     dokumen berasal dari kamus server (`kamusStatus.json`, G2-B). Kode di luar ranah jatuh ke peta umum
+ *     `DOC_STATUS_LABEL` (utils/docStatus) — tidak pernah kode mentah.
  *  2. `STATUS_TONE` — nada tiap kode (6 nada B4 §3.9): netral · info · berhasil · perhatian · bahaya · khusus.
  *     `DOMAIN_TONE` menimpa bila arti kode berbeda per ranah.
  *  3. Ikon — status selalu ikon + teks + warna (WCAG 1.4.1, prinsip KN_37 §1.3): ikon bawaan per nada, ditimpa per kode.
@@ -16,12 +17,14 @@
  * (dipesan, makloon, sampel) — bukan hijau/kuning/merah.
  */
 import { docStatusLabel } from "./docStatus";
+import kamusStatus from "./kamusStatus.json";
 
 export const TONES = ["neutral", "info", "success", "warning", "danger", "special"];
 
 // ── 1. Label per ranah (dipindah 1:1 dari peta lama; istilah tidak diubah) ─────────────────────────────────────
 export const DOMAIN_LABELS = {
   /** G8-A — e-katalog untuk pelanggan (status dihitung server) */
+  etalase: { tampil: "Tampil", terjadwal: "Terjadwal", selesai: "Selesai", mati: "Dimatikan" },   // G5-B
   ekatalog: { aktif: "Aktif", kedaluwarsa: "Lewat masa berlaku", dicabut: "Dicabut" },
   /** dulu `features/wms/inventory/inventoryConstants.jsx` ROLL_STATUS_META */
   roll: {
@@ -42,17 +45,6 @@ export const DOMAIN_LABELS = {
     staging: "Disiapkan", dispatched: "Dalam Perjalanan", partially_received: "Diterima Sebagian", completed: "Selesai",
     returned: "Dikembalikan", returning: "Batal — kembali ke asal", rejected: "Ditolak", cancelled: "Dibatalkan",
   },
-  /** dulu `features/wms/inbound/InboundTaskPanel.jsx` STATUS_MAP */
-  task_in: {
-    waiting_goods: "Menunggu barang", receiving: "Sedang diterima", qc_check: "Cek QC", put_away: "Penempatan rak",
-    completed: "Selesai", escalated: "Dieskalasi", qc_pending: "Menunggu QC", qc_rejected: "Ditolak QC",
-    cancelled: "Dibatalkan", closed: "Ditutup",
-  },
-  /** dulu `features/wms/OutboundScanBadges.jsx` STATUS_MAP */
-  task_out: {
-    scheduled: "Terjadwal", created: "Siap diambil", picking: "Pengambilan", packing: "Pengemasan",
-    staging: "Siap muat", partially_shipped: "Terkirim Sebagian", dispatched: "Terkirim", escalated: "Dieskalasi",
-  },
   /** dulu `features/mobile/MobileWarehouseApp.jsx` STATUS_ID (kartu tugas HP gudang) */
   task_hp: {
     pending: "Menunggu", created: "Baru", waiting_goods: "Menunggu barang", receiving: "Menerima", qc_check: "Cek QC",
@@ -66,25 +58,10 @@ export const DOMAIN_LABELS = {
     completed: "Selesai", completed_with_exception: "Selesai + Exception", exception: "Exception",
     returned: "Dikembalikan ke Transit", cancelled: "Draf Dibatalkan",
   },
-  /** dulu `features/wms/grn/grnApi.js` STATUS */
-  grn: {
-    draft: "Draf", reading: "Membaca SJ", review: "Tinjau SJ", counting: "Hitung fisik", reconcile: "Rekonsiliasi",
-    closing: "Memposting", closed: "Ditutup", rejected: "Ditolak", cancelled: "Dibatalkan",
-  },
-  /** dulu `features/inspections/inspectionsApi.js` INS_STATUS_LABEL */
-  inspection: {
-    draft: "Draf (belum ditugaskan)", assigned: "Ditugaskan", in_progress: "Sedang diperiksa",
-    done: "Selesai (sudah diputuskan)", closed: "Ditutup",
-  },
   /** dulu `features/inventory/registration/registrationApi.js` STATUS_LABEL */
   registration: {
     draft: "Draf", running: "Berjalan", pending_approval: "Menunggu persetujuan", approved: "Disetujui",
     approved_with_exceptions: "Disetujui — ada pengecualian", rejected: "Ditolak",
-  },
-  /** dulu `features/inventory/CycleCount.jsx` STATUS_LABELS */
-  cycle_count: {
-    open: "Open", submitted: "Submitted", approved: "Disetujui",
-    approved_with_exceptions: "Disetujui — ada exception", rejected: "Ditolak",
   },
   /** dulu `features/rfid/printerLabels.js` JOB_STATUS / ITEM_STATUS */
   print_job: {
@@ -96,26 +73,20 @@ export const DOMAIN_LABELS = {
     pending: "Menunggu", started: "Sedang dicetak", confirmed: "Tercetak", failed: "Gagal", unknown: "Tidak pasti",
     cancelled: "Dibatalkan",
   },
-  /** Tahap Pesanan Penjualan (`utils/soStatus.STAGE_META`); kunci = tahap huruf kecil. */
-  sales_order: {
-    reserved: "Dipesan", approved: "Disetujui", confirmed: "Terkonfirmasi", picked: "Sudah diambil", shipped: "Dikirim",
-    delivered: "Selesai", cancelled: "Dibatalkan",
-  },
-  /** Retur pelanggan (`features/sales/ReturnShared.jsx`); jenis penyelesaian = teks di samping lencana. */
-  sales_return: {
-    draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", inspecting: "Inspeksi",
-    inspected: "Siap diselesaikan", refund_settled: "Selesai", credit_settled: "Selesai", nego_settled: "Selesai",
-    settled: "Selesai", rejected: "Ditolak", cancelled: "Dibatalkan",
-  },
   /** Pembayaran sebuah pesanan/faktur (`components/PaymentBadge.jsx`). */
   payment: { unpaid: "Belum bayar", partial: "Bayar Sebagian", partially_paid: "Bayar Sebagian", paid: "Lunas",
     overdue: "Lewat jatuh tempo", void: "Dianulir" },
-  /** label pengiriman = `features/logistics/logisticsApi.js` STATUS_LABEL (server juga mengirim `status_label`) */
-  delivery: {
-    prepared: "Disiapkan", loaded: "Dimuat", in_transit: "Dalam perjalanan", delivered: "Terkirim",
-    completed: "Selesai", failed: "Gagal kirim",
-  },
+  // G7-L5 — akuntansi, pajak, SDM
+  journal: { posted: "Terposting", void: "Dianulir" },
+  recurring: { aktif: "Aktif", jeda: "Dijeda", selesai: "Selesai" },
 };
+
+// G2-B — jenis dokumen yang punya kamus di server (pesanan, PO, penerimaan, tugas gudang, retur, opname, faktur, dan lainnya)
+// memakai labelnya dari sana; berkasnya dibangkitkan `scripts/buat_kamus_status.py` dan dijaga INV-STATUS-01.
+Object.assign(DOMAIN_LABELS, kamusStatus.ranah);
+
+/** Ranah label sebuah jenis dokumen (`doc_type` server); tidak dikenal → undefined (peta umum). */
+export const ranahDokumen = (docType) => kamusStatus.jenis[docType]?.ranah;
 
 // ── 2. Nada ────────────────────────────────────────────────────────────────────────────────────────────────────
 const T = (tone, codes) => Object.fromEntries(codes.map((c) => [c, tone]));
@@ -156,7 +127,22 @@ export const DOMAIN_TONE = {
   sales_order: { reserved: "neutral", confirmed: "info", picked: "info", shipped: "info", cancelled: "danger" },
   sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
   payment: { unpaid: "neutral" },
+  etalase: { tampil: "success", terjadwal: "info", selesai: "neutral", mati: "neutral" },
   ekatalog: { aktif: "success", kedaluwarsa: "warning", dicabut: "danger" },
+  // G2-B — status dokumen dari kamus server
+  special_order: { confirmed: "info", in_production: "info", ready: "warning", cancelled: "neutral" },
+  design_request: { submitted: "warning", delivered: "warning", revision: "danger", approved: "success" },
+  md_sample: { sent: "info", assessed: "success", pending_pic: "warning", decided: "success" },
+  doc_amendment: { applied: "success", auto_applied: "success" },
+  credit_note: { pending_finance: "warning", issued: "info" },
+  visit_plan: { rencana: "info", selesai: "success", batal: "neutral" },
+  visit: { ongoing: "info" },
+  lead: { new: "neutral", qualified: "info", proposal: "info", won: "success", lost: "danger" },
+  // G7-L5 — akuntansi, pajak, SDM
+  tax_invoice: { draf: "neutral", normal: "success", pengganti: "success", diganti: "neutral", batal: "danger" },
+  input_tax: { recorded: "success", cancelled: "danger" },
+  journal: { posted: "success", void: "danger" },
+  recurring: { aktif: "success", jeda: "warning", selesai: "neutral" },
 };
 
 // ── 3. Ikon (nama ikon lucide; dipetakan ke komponen di `components/StatusBadge.jsx`) ─────────────────────────────

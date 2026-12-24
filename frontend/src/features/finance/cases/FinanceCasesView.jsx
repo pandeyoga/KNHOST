@@ -9,25 +9,20 @@
  *
  * Akses: izin `finance_case` (admin/manager penuh; sales hanya melapor & memantau).
  *
- * Fase 4 · R2 — layar ini dibuka juga dari aplikasi HP (Lainnya › Kasus Keuangan) → layak 390 px:
- *  · L-02: kepala halaman (h2 + 3 tombol rata kiri) → `PageHeader` (aksi di kanan); saringan & daftar dalam
- *    `.section-card`;
- *  · L-01: pil jenis buatan sendiri & tab status (tingkat ke-3) → `FilterChips` (`case-chip-*`,
- *    `case-filter-status-*` tetap); hitungan status baru tampil setelah ringkasan termuat (dulu "0" saat memuat);
- *  · rincian kasus: berdampingan di ≥1280 px seperti dulu; di layar lebih sempit (HP/tablet) dulu jatuh DI BAWAH
- *    daftar (di luar pandangan) → kini `DetailModal` (layar penuh di HP).
+ * G7-L4 — satu bilah saringan (cari · jenis · status · terlambat), empat kartu angka yang menyaring daftar, tabel selebar
+ * layar; rincian kasus selalu jendela (dulu panel kanan yang kosong selama belum ada yang dipilih).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshCw, Briefcase, Plus, ScanSearch, AlertTriangle, CheckCircle2, FilterX, Clock,
-} from "lucide-react";
+import { RefreshCw, Briefcase, Plus, ScanSearch, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
-import { KNSelect } from "../../../components/KNSelect";
+import Button, { IconButton } from "../../../components/Button";
 import DetailModal from "../../../components/DetailModal";
 import FilterSelect from "../../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import SearchInput from "../../../components/SearchInput";
 import { PageHeader } from "../../../components/ListPageParts";
-import useIsMobile from "../../../hooks/useIsMobile";
 import { formatCurrency } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { askConfirm } from "../../../services/confirmService";
@@ -62,6 +57,7 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   const [fStatus, setFStatus] = useState("");
   const [fType, setFType] = useState("");
   const [fOverdue, setFOverdue] = useState(false);
+  const [cari, setCari] = useState("");
   const scanIntent = useIntentKey("fc-pindai");   // PK-12 — satu niat pindai = satu Idempotency-Key
   const canResolve = can(currentUser?.permissions, "finance_case", "resolve");
   // Uji peran kustom 18 Nov (agen A) — [Kasus baru] & [Pindai temuan] = `finance_case.create` di server; daftar pelanggan,
@@ -70,15 +66,13 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   const perms = currentUser?.permissions;
   const boleh = (res, act) => !perms || can(perms, res, act);
   const canCreate = boleh("finance_case", "create");
-  // Di bawah 1280 px rincian tidak lagi berdampingan dengan daftar → tampil sebagai pop-up (lihat kepala berkas).
-  const stacked = useIsMobile(1279);   // Sisir lanjutan gerbang peran (2026-10-21) — POST /finance-cases/{id}/resolve
 
   const notify = (m, kind = "success") => {
     setMsg(m); setMsgKind(kind);
     setTimeout(() => setMsg(""), kind === "warning" ? 12000 : 6000);
   };
   /**
-   * KN-G9-ERR-SILENT \u2014 penolakan backend WAJIB terbaca pengguna.
+   * KN-G9-ERR-SILENT — penolakan backend WAJIB terbaca pengguna.
    * Semua error dinormalkan ke KALIMAT di sini, supaya tidak ada lagi objek axios
    * mentah yang masuk ke `<ErrorNotice message>` (lihat utils/apiError.js).
    */
@@ -139,6 +133,8 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
     } catch (e) { fail(e); } finally { setLoading(false); }
   }, [fStatus, fType, fOverdue, fail]);
 
+  const bersihkan = () => { setFStatus(""); setFType(""); setFOverdue(false); setCari(""); };
+
   useEffect(() => { loadRefs(); }, [loadRefs, selectedEntity]);
   useEffect(() => { loadData(); }, [loadData, selectedEntity]);
 
@@ -172,10 +168,10 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
         if (!alive) return;
         if (hit) {
           // Filter dibersihkan supaya kasus tujuan tidak tersaring keluar dari tabel.
-          setFStatus(""); setFType(""); setFOverdue(false);
+          bersihkan();
           setActive(hit);
           setErr("");
-          notify(note || `Kasus ${hit.number} dibuka — lanjutkan dari panel di kanan.`,
+          notify(note || `Kasus ${hit.number} dibuka — lanjutkan dari jendela ini.`,
             noteKind || "success");
         } else {
           setErr(`Kasus ${number || "yang diminta"} tidak bisa dibuka — mungkin milik PT `
@@ -212,11 +208,24 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
     } catch (e) { fail(e); } finally { setBusy(""); }
   }
 
-  const typeOptions = useMemo(() => [
-    { value: "", label: "Semua jenis kasus" },
-    ...playbooks.map((p) => ({ value: p.code, label: p.label })),
-  ], [playbooks]);
-  const filterOn = !!(fStatus || fType || fOverdue);
+  // Satu saringan jenis: daftar jenis baku + hitungan "belum selesai / semua" dari ringkasan server.
+  const typeOptions = useMemo(() => {
+    const hitung = Object.fromEntries((stats?.by_type || []).map((t) => [t.case_type, t]));
+    const kode = [...new Set([...playbooks.map((p) => p.code), ...Object.keys(hitung)])];
+    return kode.map((k) => {
+      const t = hitung[k];
+      const label = t?.label || playbooks.find((p) => p.code === k)?.label || k;
+      return { key: k, testId: `case-chip-${k}`, label: t ? `${label} (${t.open} terbuka dari ${t.total})` : label };
+    });
+  }, [playbooks, stats]);
+  const kata = cari.trim().toLowerCase();
+  const tampil = useMemo(() => (kata ? cases.filter((c) => [c.number, c.case_type_label, c.title, c.assignee, c.source?.label,
+    c.customer_name, c.supplier_name].filter(Boolean).join(" ").toLowerCase().includes(kata)) : cases), [cases, kata]);
+  const filterOn = !!(fStatus || fType || fOverdue || kata);
+  const terbuka = (stats?.open || 0) + (stats?.in_progress || 0);
+  // Kartu = saringan cepat: ditekan lagi = kembali ke semua.
+  const kartu = (status, telat = false) => ({ active: fOverdue === telat && fStatus === status,
+    onClick: () => { const sama = fOverdue === telat && fStatus === status; setFStatus(sama ? "" : status); setFOverdue(!sama && telat); } });
   const detailProps = active ? {
     caseData: active, reasons, canResolve,
     onClose: () => setActive(null),
@@ -228,24 +237,11 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   return (
     <div className="view-container" data-testid="finance-cases-view">
       <PageHeader icon={Briefcase} title="Pusat Kasus Keuangan" testId="case-head"
-        subtitle={"Antrean uang yang nyangkut — salah transfer, bayar dobel, giro ditolak, dana tak dikenal — "
-          + "diselesaikan lewat langkah baku yang selalu melahirkan dokumen, bukan perubahan senyap."}
+        subtitle="Uang yang tersangkut: salah transfer, bayar dobel, giro ditolak, dana tak dikenal."
         actions={(
           <>
-            <button type="button" className="secondary-button" data-testid="case-refresh" onClick={loadData}>
-              <RefreshCw size={14} className={loading ? "spin" : ""} /> Muat ulang
-            </button>
-            {canCreate && (
-              <button type="button" className="secondary-button" data-testid="case-scan"
-                disabled={busy === "scan"} onClick={runScan}>
-                <ScanSearch size={14} className={busy === "scan" ? "spin" : ""} /> Pindai temuan
-              </button>
-            )}
-            {canCreate && (
-              <button type="button" className="primary-button" data-testid="case-new" onClick={() => setCreating(true)}>
-                <Plus size={14} /> Kasus baru
-              </button>
-            )}
+            {canCreate && <Button icon={ScanSearch} sibuk={busy === "scan"} testId="case-scan" onClick={runScan}>Pindai temuan</Button>}
+            {canCreate && <Button jenis="utama" icon={Plus} testId="case-new" onClick={() => setCreating(true)}>Kasus baru</Button>}
           </>
         )} />
 
@@ -255,7 +251,7 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
             const n = caseNumberFromText(err);
             const hit = cases.find((c) => c.number === n);
             setErr("");
-            if (hit) { setActive(hit); } else { setFStatus(""); setFType(""); setFOverdue(false); }
+            if (hit) { setActive(hit); } else { bersihkan(); }
           }
           : undefined}
         actionLabel={caseNumberFromText(err) ? `Buka ${caseNumberFromText(err)}` : ""}
@@ -268,125 +264,45 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
       )}
 
       {stats && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="case-stats">
-          <div className="stat-card">
-            <p className="stat-label">Kasus terbuka</p>
-            <p className="stat-value" data-testid="case-stat-open">{stats.open}</p>
-            <p className="text-[11px] text-[#8E8E93]">{stats.in_progress} sedang ditangani</p>
-          </div>
-          <div className={`stat-card ${stats.overdue ? "ring-1 ring-[#F3C9C7]" : ""}`}>
-            <p className="stat-label">Lewat batas waktu</p>
-            <p className={`stat-value ${stats.overdue ? "text-[#C0392B]" : "text-[#1B7F4B]"}`}
-              data-testid="case-stat-overdue">{stats.overdue}</p>
-            <p className="text-[11px] text-[#8E8E93]">
-              {stats.overdue ? "perlu tindakan hari ini" : "semua masih dalam batas waktu"}
-            </p>
-          </div>
-          <div className="stat-card">
-            <p className="stat-label">Nilai uang terdampak</p>
-            <p className="stat-value text-[#0058CC]" data-testid="case-stat-money">
-              {formatCurrency(stats.money_at_stake)}
-            </p>
-            <p className="text-[11px] text-[#8E8E93]">pada kasus yang belum selesai</p>
-          </div>
-          <div className="stat-card">
-            <p className="stat-label">Kasus tertua</p>
-            {/* Audit UI 24 Okt (131): dulu "baru saja" walau tidak ada kasus terbuka. */}
-            <p className={`stat-value flex items-center gap-1 ${(stats.open || 0) + (stats.in_progress || 0) > 0 ? "text-[#B26A00]" : "text-[#8E8E93]"}`}>
-              <Clock size={14} /> {(stats.open || 0) + (stats.in_progress || 0) > 0 ? humanAge(stats.oldest_age_hours) : "—"}
-            </p>
-            {(stats.open || 0) + (stats.in_progress || 0) === 0 && <p className="text-[11px] text-[#8E8E93]">tidak ada kasus terbuka</p>}
-          </div>
-          <div className="stat-card">
-            <p className="stat-label">Sudah selesai</p>
-            <p className="stat-value text-[#1B7F4B]" data-testid="case-stat-resolved">
-              {stats.resolved}
-            </p>
-            <p className="text-[11px] text-[#8E8E93]">{stats.rejected} ditutup tanpa tindakan</p>
-          </div>
-        </div>
+        <MetricRow testId="case-stats" items={[
+          { label: "Kasus baru", value: stats.open, hint: `${stats.in_progress} sedang ditangani`, testId: "case-stat-open", ...kartu("open") },
+          { label: "Lewat batas waktu", value: stats.overdue, tone: "var(--kn-danger-text)", testId: "case-stat-overdue",
+            hint: stats.overdue ? "perlu tindakan hari ini" : "semua masih dalam batas waktu", ...kartu("", true) },
+          { label: "Nilai belum selesai", value: formatCurrency(stats.money_at_stake), testId: "case-stat-money",
+            hint: terbuka > 0 ? `tertua ${humanAge(stats.oldest_age_hours)}` : "tidak ada kasus terbuka" },
+          { label: "Sudah selesai", value: stats.resolved, hint: `${stats.rejected} ditutup tanpa tindakan`,
+            testId: "case-stat-resolved", ...kartu("resolved") },
+        ]} />
       )}
 
-      <div className="section-card">
-        <div className="section-body space-y-3">
-          {!!stats?.by_type?.length && (
-            <FilterSelect testId="case-type-chips" ariaLabel="Saring jenis kasus" clearable
-              value={fType || null} onChange={(k) => setFType(k || "")}
-              options={stats.by_type.map((t) => ({
-                key: t.case_type, testId: `case-chip-${t.case_type}`,
-                label: <>{t.label} <b>{t.open}</b>/{t.total}</>,
-              }))} />
-          )}
-
-          <div className="grid grid-cols-1 gap-2 rounded-lg border border-[#E5E5EA] bg-[#FAFBFC] px-3 py-2"
-            data-testid="case-filter-bar">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold text-[#6B6B73]">Status</span>
-              <FilterSelect ariaLabel="Saring status kasus" className="min-w-0" testId="case-filter-status"
-                value={fStatus || "all"} onChange={(k) => setFStatus(k === "all" ? "" : k)}
-                options={STATUS_FILTERS.map((o) => ({
-                  key: o.value || "all", label: o.label,
-                  count: stats ? (o.value ? stats.by_status?.[o.value] ?? 0 : stats.total ?? cases.length) : undefined,
-                }))} />
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-              {/* G1-35 — lebar tetap supaya memilih jenis tidak menggeser isi bilah. */}
-              <div className="w-full shrink-0 sm:w-[230px]">
-                <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Jenis kasus</label>
-                <KNSelect data-testid="case-filter-type" value={fType}
-                  onValueChange={setFType} options={typeOptions} />
-              </div>
-              <label className="flex items-center gap-1.5 text-[12px] text-[#1C1C1E]">
-                <input type="checkbox" data-testid="case-filter-overdue" checked={fOverdue}
-                  onChange={(e) => setFOverdue(e.target.checked)} />
-                Hanya yang terlambat
-              </label>
-              {filterOn && (
-                <button type="button" className="secondary-button" data-testid="case-filter-clear"
-                  onClick={() => { setFStatus(""); setFType(""); setFOverdue(false); }}>
-                  <FilterX size={14} /> Bersihkan filter
-                </button>
-              )}
-              <span className="ml-auto self-center text-[11px] text-[#6B6B73]" data-testid="case-filter-count">
-                {loading ? "Memuat…" : `${cases.length} kasus ditampilkan`}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[3fr_2fr]">
-            <CaseInboxTable cases={cases} loading={loading} activeId={active?.id}
-              onOpen={setActive} />
-            {!stacked && (active
-              ? <CaseDetailPanel {...detailProps} />
-              : (
-                <div className="rounded-lg border border-dashed border-[#E5E5EA] bg-white px-4 py-10 text-center"
-                  data-testid="case-detail-empty">
-                  <p className="text-[13px] font-semibold text-[#1C1C1E]">
-                    Pilih satu kasus untuk melihat detailnya.
-                  </p>
-                  <p className="mt-1 text-[12px] text-[#6B6B73]">
-                    Panel ini menampilkan sumber uang, langkah playbook, bukti, dokumen turunan,
-                    dan jejak waktu siapa melakukan apa.
-                  </p>
-                </div>
-              ))}
-          </div>
-        </div>
+      <div>
+        <ListToolbar testId="case-filter-bar"
+          count={<span data-testid="case-filter-count">{loading && !cases.length ? "Memuat…" : `${tampil.length} kasus`}</span>}
+          actions={<IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="case-refresh" onClick={loadData} />}>
+          <SearchInput value={cari} onChange={setCari} testId="case-inbox-search" placeholder="Cari nomor, jenis, atau pihak" />
+          <FilterSelect testId="case-type-chips" ariaLabel="Saring jenis kasus" clearable value={fType || null}
+            onChange={(k) => setFType(k || "")} options={typeOptions} />
+          <FilterSelect testId="case-filter-status" ariaLabel="Saring status kasus" value={fStatus || "all"}
+            onChange={(k) => setFStatus(k === "all" ? "" : k)}
+            options={STATUS_FILTERS.map((o) => ({
+              key: o.value || "all", label: o.label,
+              count: stats ? (o.value ? stats.by_status?.[o.value] ?? 0 : stats.total ?? cases.length) : undefined,
+            }))} />
+          <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-fs-13 text-kn-text">
+            <input type="checkbox" data-testid="case-filter-overdue" checked={fOverdue} onChange={(e) => setFOverdue(e.target.checked)} />
+            Terlambat saja
+          </label>
+        </ListToolbar>
+        <CaseInboxTable cases={tampil} loading={loading && !cases.length} activeId={active?.id} onOpen={setActive}
+          filtered={filterOn} onReset={bersihkan} />
       </div>
 
-      {stacked && active && (
+      {active && (
         <DetailModal open onClose={() => setActive(null)} size="lg" label={`Kasus ${active.number || ""}`}
           testId="case-detail-modal">
-          <CaseDetailPanel {...detailProps} />
+          <CaseDetailPanel key={active.id} {...detailProps} />
         </DetailModal>
       )}
-
-      <p className="flex items-start gap-1 text-[11px] text-[#9A9BA3]">
-        <AlertTriangle size={11} className="mt-[2px] shrink-0" />
-        Kasus yang sudah melahirkan dokumen tidak bisa dibuka ulang — tindak lanjutnya kasus
-        baru (buku besar bersifat tambah-saja). Batas waktu, ambang persetujuan, dan jendela
-        deteksi dobel diatur di Pengaturan → Pusat Kasus Keuangan.
-      </p>
 
       {wizard && policy && (
         <CasePlaybookWizard caseData={wizard} reasons={reasons} entities={entities}

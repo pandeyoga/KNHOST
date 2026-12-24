@@ -106,15 +106,15 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
   return (
     <DetailModal open onClose={onClose} framed showClose={false} size="md" label={`Jurnal ${je.number}`}
       testId="gl-journal-detail">
-      <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 flex items-center gap-2 border-b border-[#EFF0F2] bg-white px-4 py-3">
-        <FileStack size={16} className="shrink-0 text-[#0058CC]" />
-        <h3 className="min-w-0 font-bold text-[14px]">Jurnal <span className="font-mono tabular-nums text-[#6B6B73]">{je.number}</span></h3>
-        <span className={`text-[10px] font-bold rounded px-1.5 py-0.5 ${sm.tone}`}>{sm.label}</span>
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 flex items-center gap-2 border-b border-kn-divider bg-white px-4 py-3">
+        <FileStack size={16} className="shrink-0 text-kn-action" />
+        <h3 className="min-w-0 font-bold text-fs-14">Jurnal <span className="font-mono tabular-nums text-kn-text-2">{je.number}</span></h3>
+        <span className={`text-fs-12 font-bold rounded px-1.5 py-0.5 ${sm.tone}`}>{sm.label}</span>
         <button type="button" data-testid="gl-journal-detail-close" className="icon-button ml-auto" onClick={onClose} aria-label="Tutup"><X size={15} /></button>
       </div>
 
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="gl-journal-detail-error" />
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] text-[#6B6B73]">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-fs-12 text-kn-text-2">
         <span className="min-w-0">{formatDate(je.date)} · {je.description}</span>
         <span>oleh {je.created_by}</span>
       </div>
@@ -147,7 +147,7 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
           <tbody>
             {(je.lines || []).map((l, i) => (
               <tr key={i}>
-                <td><span className="font-mono text-[11px] text-[#9A9BA3]">{l.account_code}</span> {l.account_name}{l.description ? <span className="block text-[10px] text-[#9A9BA3]">{l.description}</span> : null}</td>
+                <td><span className="font-mono text-fs-12 text-kn-text-2">{l.account_code}</span> {l.account_name}{l.description ? <span className="block text-fs-12 text-kn-text-2">{l.description}</span> : null}</td>
                 <td className="text-right tabular-nums">{l.debit > 0 ? formatCurrency(l.debit) : "—"}</td>
                 <td className="text-right tabular-nums">{l.credit > 0 ? formatCurrency(l.credit) : "—"}</td>
               </tr>
@@ -155,7 +155,7 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
           </tbody>
           <tfoot>
             <tr className="font-bold">
-              <td className="text-right text-[11px]">Total</td>
+              <td className="text-right text-fs-12">Total</td>
               <td className="text-right tabular-nums">{formatCurrency(je.total_debit)}</td>
               <td className="text-right tabular-nums">{formatCurrency(je.total_credit)}</td>
             </tr>
@@ -163,16 +163,16 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
         </table>
       </div>
       {(je.reversed_by_entry_id || je.reversed) && (
-        <p data-testid="gl-journal-reversed-note" className="mt-2 text-[12px] font-semibold text-[#0058CC]">
+        <p data-testid="gl-journal-reversed-note" className="mt-2 text-fs-12 font-semibold text-kn-action">
           Sudah dibalik oleh {je.reversed_by_entry_number || je.reversed_by_entry_id || je.reversal_id}{je.reversal_reason ? ` · ${je.reversal_reason}` : ""}</p>)}
       {je.status === "void" && (
-        <p data-testid="gl-journal-void-note" className="mt-2 text-[12px] font-semibold text-[#C0392B]">
+        <p data-testid="gl-journal-void-note" className="mt-2 text-fs-12 font-semibold text-kn-danger-text">
           Dianulir{je.voided_by ? ` oleh ${je.voided_by}` : ""}{je.voided_at ? ` · ${formatDate(je.voided_at)}` : ""}{je.void_reason ? ` · ${je.void_reason}` : ""}</p>)}
       {je.ref?.reverses_entry_number && (
-        <p data-testid="gl-journal-reverses-note" className="mt-2 text-[12px] font-semibold text-[#0058CC]">
+        <p data-testid="gl-journal-reverses-note" className="mt-2 text-fs-12 font-semibold text-kn-action">
           Jurnal pembalik atas {je.ref.reverses_entry_number}{je.ref.reason ? ` · ${je.ref.reason}` : ""}</p>)}
       {revOpen && (
-        <div data-testid="gl-reverse-form" className="mt-3 grid gap-2 rounded-lg border border-[#D6E4FF] bg-[#F5F9FF] p-3 text-[12px]">
+        <div data-testid="gl-reverse-form" className="mt-3 grid gap-2 rounded-lg border border-kn-divider bg-kn-action-soft p-3 text-fs-12">
           <p className="font-bold">Jurnal pembalik (debit ↔ kredit) — tanggal wajib di periode terbuka; jurnal asli tidak diubah.</p>
           <KNDatePicker data-testid="gl-reverse-date" clearable={false} value={revDate} onChange={setRevDate} />
           <textarea data-testid="gl-reverse-reason" className="field" rows={2} placeholder="Alasan pembalikan (wajib, minimal 5 huruf)"
@@ -189,7 +189,7 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
           </div>
         </div>)}
 
-      <div className="sticky -bottom-4 z-10 -mx-4 -mb-4 mt-4 flex flex-wrap justify-end gap-2 border-t border-[#EFF0F2] bg-[#FAFBFC] px-4 py-3">
+      <div className="sticky -bottom-4 z-10 -mx-4 -mb-4 mt-4 flex flex-wrap justify-end gap-2 border-t border-kn-divider bg-kn-neutral-soft px-4 py-3">
         {je._from_trace?.docId && (
           <button type="button" data-testid="gl-journal-back-to-trace" className="secondary-button mr-auto"
             onClick={() => { onClose(); openTrace(je._from_trace); }}>
@@ -211,7 +211,7 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
         {/* Uji S4 (18 Nov): jurnal yang sudah dibalik tidak bisa dianulir (server menolak "sudah/sedang dibalik") — dulu
             tombolnya tetap tampil lalu ditolak sesudah diklik. */}
         {je.source_type === "manual" && je.status !== "void" && !je.reversed_by_entry_id && !je.reversed && onVoid && (
-          <button type="button" data-testid="gl-journal-void" className="secondary-button !text-[#C0392B]" disabled={voidBusy} onClick={doVoid}>Anulir Jurnal</button>
+          <button type="button" data-testid="gl-journal-void" className="secondary-button !text-kn-danger-text" disabled={voidBusy} onClick={doVoid}>Anulir Jurnal</button>
         )}
         {je.status !== "void" && !je.reversed_by_entry_id && !je.reversed && !isReversalType(je.source_type) && onReverse && (
           <button type="button" data-testid="gl-journal-reverse" className="secondary-button" onClick={() => setRevOpen(true)}>Balik Jurnal</button>

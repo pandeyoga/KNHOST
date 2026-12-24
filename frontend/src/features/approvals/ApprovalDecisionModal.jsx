@@ -17,15 +17,19 @@
 import { useEffect, useState } from "react";
 import DetailModal from "../../components/DetailModal";
 import ErrorNotice from "../../components/ErrorNotice";
+import Button, { IconButton } from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
-import { ArrowRight, Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
+import { formatCurrency, formatPct } from "../../utils/formatters";
+import { RETURN_TYPE_LABEL } from "../sales/ReturnShared";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
 import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
 import { CAN_DECIDE } from "./approvalInboxData";
+import InfoPengajuan from "../sales/retur/InfoPengajuan";   // G6-C
 import Qc2ApprovalFields, { useQc2Approval } from "../sales/returns/Qc2ApprovalFields";   // RQC-T12
 
 // Jenis → izin tombol keputusan: satu peta di `approvalInboxData.js`; diekspor ulang agar impor lama tetap berlaku.
@@ -64,7 +68,9 @@ async function submitDecision(it, decision, notes, extra) {
     return axios.post(`${API}/credit-overrides/${it.id}/decision`, { decision, reason: notes || "" });
   const base = { price: "price-approvals", sales_return: "sales-returns",
                  purchase_return: "purchase-returns" }[k];
-  return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, { notes, ...(extra || {}) });
+  return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, {
+    // Pengajuan harga menyimpan catatannya di `decision_notes`; `notes` di sana diabaikan sehingga alasan tolak dulu hilang.
+    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(extra || {}) });
 }
 
 function Info({ label, children, testId }) {
@@ -79,33 +85,12 @@ function Info({ label, children, testId }) {
 function MiniTable({ cols, rows, testId, max = 8 }) {
   if (!rows?.length) return null;
   return (
-    <div className="overflow-x-auto rounded-lg border border-kn-divider" data-testid={testId}>
-      <table className="w-full text-fs-12">
-        <thead>
-          <tr className="bg-kn-neutral-soft text-left text-fs-12 font-semibold text-kn-text-2">
-            {cols.map((c) => (
-              <th key={c.h} className={`px-2.5 py-1.5 ${c.right ? "text-right" : ""}`}>{c.h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-kn-divider">
-          {rows.slice(0, max).map((r, i) => (
-            <tr key={i}>
-              {cols.map((c) => (
-                <td key={c.h} className={`px-2.5 py-1.5 ${c.right ? "text-right tabular-nums" : ""}`}>
-                  {c.render(r)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length > max && (
-        <p className="border-t border-kn-divider bg-kn-neutral-soft px-2.5 py-1 text-fs-12 text-kn-text-2">
-          +{rows.length - max} baris lagi — lihat selengkapnya di layar penuh.
-        </p>
-      )}
-    </div>
+    <ResponsiveTable testId={testId} rows={rows.slice(0, max)} rowKey={(r, i) => i} cardFields={4}
+      columns={cols.map((c, i) => ({ key: c.h, header: c.h, align: c.right ? "right" : undefined, mobile: i === 0 ? "title" : "field",
+        lebar: c.right ? undefined : c.lebar || 280, wrap: c.wrap, render: (r) => c.render(r) }))}
+      footer={rows.length > max && (
+        <p className="pt-1.5 text-fs-12 text-kn-text-2">{rows.length - max} baris lagi ada di layar penuh.</p>
+      )} />
   );
 }
 
@@ -135,7 +120,7 @@ function DetailBody({ item, doc }) {
             <div data-testid="decision-special-price" className="rounded-lg border border-kn-warning-soft bg-kn-warning-soft px-3 py-2 text-fs-12">
               <b>{entry.product_name || "Item"}</b>{nq ? ` · ${fmtN(nq)} ${line.unit || ""}` : ""} · harga normal{" "}
               {formatCurrency(np)} → diminta <b className="text-kn-warning-text">{formatCurrency(rp)}</b>
-              {pct != null && <> ({pct > 0 ? "+" : ""}{pct}%)</>}
+              {pct != null && <> ({pct > 0 ? "+" : ""}{formatPct(pct, 2, { trim: true })})</>}
               {nq > 0 && <p className="mt-0.5">Selisih total: <b>{formatCurrency((rp - np) * nq)}</b> (sebelum PPN)</p>}
               {exp && !Number.isNaN(exp.getTime()) && (
                 <p className="mt-0.5 text-kn-warning-text">Booking stok berakhir {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
@@ -150,7 +135,7 @@ function DetailBody({ item, doc }) {
         )}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.name || "—" },
-          { h: "Qty", right: true, render: qty },
+          { h: "Jumlah", right: true, render: qty },
           { h: "Harga", right: true, render: (r) => formatCurrency(r.price ?? r.unit_price) },
           { h: "Subtotal", right: true,
             render: (r) => formatCurrency(r.line_total ?? r.subtotal ?? (Number(r.qty || r.quantity || 0) * Number(r.price ?? r.unit_price ?? 0))) },
@@ -171,7 +156,7 @@ function DetailBody({ item, doc }) {
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.name || "—" },
-          { h: "Qty", right: true, render: qty },
+          { h: "Jumlah", right: true, render: qty },
           { h: "Harga", right: true, render: (r) => formatCurrency(r.unit_price ?? r.price) },
           { h: "Subtotal", right: true,
             render: (r) => formatCurrency(r.subtotal ?? (Number(r.qty || 0) * Number(r.unit_price ?? r.price ?? 0))) },
@@ -202,7 +187,7 @@ function DetailBody({ item, doc }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Info label={isSell ? "Pelanggan" : "Supplier"}>{doc?.customer_name || doc?.supplier_name}</Info>
           <Info label="Dokumen Sumber">{doc?.order_number || doc?.po_number || "—"}</Info>
-          <Info label="Tipe">{doc?.return_type || "retur"}</Info>
+          <Info label="Jenis retur">{RETURN_TYPE_LABEL[doc?.return_type] || doc?.return_type || "Retur"}</Info>
           <Info label={isSell ? "Estimasi Nilai" : "Total"}>
             {formatCurrency(doc?.estimated_value ?? doc?.total_amount)}
             {isSell && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">(dari harga SO)</span>}
@@ -211,9 +196,9 @@ function DetailBody({ item, doc }) {
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.product_id || "—" },
-          { h: "Qty", right: true, render: qty },
+          { h: "Jumlah", right: true, render: qty },
           { h: "Kondisi", render: (r) => (r.condition === "ok" ? "Baik" : (r.condition ? "Rusak" : "—")) },
-          { h: "Alasan", render: (r) => r.reason || "—" },
+          { h: "Alasan", lebar: 190, wrap: true, render: (r) => r.reason || "—" },
           ...(isSell ? [{ h: "Nilai", right: true, render: (r) => formatCurrency(r.line_total_est) }] : []),
         ]} />
       </>
@@ -331,7 +316,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
         {/* KEPALA */}
         <div className="flex items-start justify-between gap-3 rounded-t-xl border-b border-kn-divider px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full"
+            <span className="hidden h-9 w-9 shrink-0 place-items-center rounded-full sm:grid"
               style={{ background: meta?.bg || "var(--kn-action-soft)", color: accent }}>
               <Icon size={16} />
             </span>
@@ -349,9 +334,11 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 {/* Item dari baris meja tidak membawa pengaju & peran pemutus — jangan tulis "butuh Manajer" tebakan. */}
                 {(item.requester || item.role) && (
                   <span className="inline-flex items-center gap-1" data-testid="decision-modal-requested"><Clock size={10} />
-                    diajukan {actorLabel(item.requester)} · butuh <b>{roleLabel(item.role || "manager")}</b></span>
+                    {item.requester ? `diajukan ${actorLabel(item.requester)} · ` : ""}butuh <b>{roleLabel(item.role || "manager")}</b></span>
                 )}
               </p>
+              {/* HP: nilainya di bawah judul supaya nama pihak tidak terjepit. */}
+              {item.amount != null && <p className="mt-1 text-fs-16 font-semibold tabular-nums text-kn-text sm:hidden">{formatCurrency(item.amount)}</p>}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -364,11 +351,10 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
               </span>
             )}
             {item.amount != null && (
-              <span className="text-fs-14 font-semibold tabular-nums text-kn-text"
+              <span className="text-fs-14 font-semibold tabular-nums text-kn-text max-sm:hidden"
                 data-testid="decision-modal-amount">{formatCurrency(item.amount)}</span>
             )}
-            <button type="button" className="icon-button" aria-label="Tutup"
-              data-testid="decision-modal-close" onClick={onClose}><X size={14} /></button>
+            <IconButton icon={X} label="Tutup" testId="decision-modal-close" onClick={onClose} />
           </div>
         </div>
 
@@ -389,6 +375,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
             </p>
           )}
           {/* INV-UI-03 — bilah error DI DALAM modal (bilah layar induk tertutup lapisan ini). */}
+          <InfoPengajuan ret={doc} />
           {doc && allowed && qc2.active && <Qc2ApprovalFields ret={doc} value={qc2.value} onChange={qc2.setValue} />}
           {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="decision-modal-error" />}
         </div>
@@ -404,25 +391,15 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                   : "Catatan keputusan — WAJIB diisi saat menolak…"}
                 value={notes} onChange={(e) => setNotes(e.target.value)} />
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button type="button" data-testid="decision-modal-approve"
-                  className="primary-button" disabled={!!busy || !!qc2.block} title={qc2.block}
-                  onClick={() => decide("approve")}>
-                  {busy === "approve" ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Setujui
-                </button>
-                <button type="button" data-testid="decision-modal-reject"
-                  className="danger-button"
+                <Button jenis="utama" icon={Check} sibuk={busy === "approve"} testId="decision-modal-approve"
+                  disabled={!!busy || !!qc2.block} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
+                <Button jenis="bahaya" icon={X} sibuk={busy === "reject"} testId="decision-modal-reject"
                   disabled={!!busy || (k !== "po" && !notes.trim())}
                   title={k !== "po" && !notes.trim() ? "Isi alasan penolakan dulu" : ""}
-                  onClick={() => decide("reject")}>
-                  {busy === "reject" ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Tolak
-                </button>
+                  onClick={() => decide("reject")}>Tolak</Button>
                 {/* G2-C2 (DP-03) — tanpa `onOpenFull` (layar tujuan tak boleh dibuka) tombol tidak digambar. */}
                 {onOpenFull && (
-                  <button type="button" data-testid="decision-modal-open-full"
-                    onClick={onOpenFull}
-                    className="ml-auto inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
-                    <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
-                  </button>
+                  <Button jenis="teks" icon={ExternalLink} className="ml-auto" testId="decision-modal-open-full" onClick={onOpenFull}>Buka layar penuh</Button>
                 )}
               </div>
             </>
@@ -433,11 +410,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 <b>{roleLabel(item.role || "manager")}</b>.
               </p>
               {onOpenFull && (
-                <button type="button" data-testid="decision-modal-open-full"
-                  onClick={onOpenFull}
-                  className="inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
-                  <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
-                </button>
+                <Button jenis="teks" icon={ExternalLink} testId="decision-modal-open-full" onClick={onOpenFull}>Buka layar penuh</Button>
               )}
             </div>
           )}

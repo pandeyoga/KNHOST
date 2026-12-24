@@ -63,6 +63,12 @@ async def list_all() -> List[Dict[str, Any]]:
         [{"$group": {"_id": "$grade", "n": {"$sum": 1}}}])}
     for r in rows:
         r["rolls_using"] = int(usage.get(r["code"], 0))
+    # G7-L6 — pelanggan yang memakai grade ini sebagai mutu terendah: `set_active` menolak selama masih ada, jadi layar
+    # menyebutnya SEBELUM tombol Nonaktifkan ditekan.
+    minimum = {r["_id"]: r["n"] async for r in db.customer_grade_rules.aggregate(
+        [{"$group": {"_id": "$min_grade", "n": {"$sum": 1}}}])}
+    for r in rows:
+        r["customers_minimum"] = int(minimum.get(r["code"], 0))
     return rows
 
 

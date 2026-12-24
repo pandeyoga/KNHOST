@@ -76,7 +76,7 @@ export default function ExpenseBillLinesEditor({ lines, onChange, akun = [], aku
   const kolom = berjenis ? "grid-cols-[150px_1.3fr_1.1fr_130px_32px]" : "grid-cols-[1.4fr_1.2fr_140px_32px]";
   return (
     <div className="mt-3 rounded-md border border-kn-divider" data-testid={`${testId}-lines`}>
-      <div className={`grid ${kolom} gap-2 border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-11 font-bold uppercase text-kn-text-2`}>
+      <div className={`grid ${kolom} gap-2 border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2`}>
         {berjenis && <span>Jenis</span>}
         <span>Uraian</span><span>Akun beban</span><span className="text-right">Nilai (Rp)</span><span />
       </div>

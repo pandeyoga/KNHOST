@@ -83,6 +83,13 @@ async function mount(el) {
   await act(async () => {});
   return host;
 }
+const pilih = async (el, v) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => {});
+};
 const click = async (el) => { await act(async () => { el.click(); }); await act(async () => {}); };
 function routeGet(map) {
   mockGet.mockImplementation((url) => {
@@ -143,7 +150,7 @@ describe("layar: tanggal bawaan = 2026-11-15", () => {
   test("Laporan Keuangan · Neraca: per tanggal hari ini WIB, pembanding akhir bulan lalu", async () => {
     routeGet({});
     const host = await mount(<FinancialStatementsView selectedEntity="ent_ksc" />);
-    await click(q(host, "fs-tab-bs"));
+    await pilih(q(host, "fs-tab"), "bs");   // G7-L5: jenis laporan = pilihan di bilah atas
     const call = mockGet.mock.calls.find(([url]) => url === "/api/finance/balance-sheet");
     expect(call).toBeTruthy();
     expect(call[1].params).toMatchObject({ as_of: "2026-11-15", compare_as_of: "2026-10-31" });

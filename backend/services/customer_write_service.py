@@ -16,7 +16,6 @@ tanpa `name_key`, segmen lama) tidak mengunci penyuntingan isian lain (anti-sasa
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
@@ -29,6 +28,7 @@ from db import db
 from services import customer_ownership as co
 from services.customer_identity import (SEGMENTS, assert_customer_usable, email_baku, kunci_nama, npwp_digits,
                                         periksa_nama_toko, phone_baku)
+from services.kota import sama_kota
 from services.text_normalize import nama_orang
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,7 @@ async def _nama_pt_banyak(ids: Iterable[str]) -> Dict[str, str]:
 async def cari_kembar(*, name_key: str, city: str, phone: str, npwp_digits: str,
                       kecuali_id: str = "") -> List[Dict[str, Any]]:
     """Pelanggan lain di SEMUA PT (`status != merged`, bukan pelanggan umum) yang HP-nya sama, `npwp_digits`-nya sama (tidak
-    kosong), atau `name_key` + kota sama (abaikan huruf besar). Kriteria yang kosong tidak dipakai. Baris tanpa angka uang:
+    kosong), atau `name_key` + kota sama (lewat `kota.sama_kota`). Kriteria yang kosong tidak dipakai. Baris tanpa angka uang:
     `{id, code, name, city, entity_id, entity_name, assigned_sales_name, sebab: [hp|npwp|nama_kota]}`.
 
     Cocokan HP/NPWP diambil SEMUA (penentu kebijakan per PT, bisa `tolak`); cocokan nama + kota saja paling banyak
@@ -170,9 +170,15 @@ async def cari_kembar(*, name_key: str, city: str, phone: str, npwp_digits: str,
         for r in await db.customers.find({**dasar, "$or": keras}, proj).sort("created_at", 1).to_list(None):
             rows[r["id"]] = r
     if name_key and kota:
-        q = {**dasar, "name_key": name_key, "city": {"$regex": f"^{re.escape(kota)}$", "$options": "i"}}
-        for r in await db.customers.find(q, proj).sort("created_at", 1).limit(_KEMBAR_MAKS).to_list(None):
+        # G1-D — kota dibandingkan lewat satu penyeragam ("Kota Bandung" = "Bandung"), jadi disaring sesudah dibaca.
+        cocok = 0
+        async for r in db.customers.find({**dasar, "name_key": name_key}, proj).sort("created_at", 1):
+            if not sama_kota(r.get("city"), kota):
+                continue
             rows.setdefault(r["id"], r)
+            cocok += 1
+            if cocok >= _KEMBAR_MAKS:
+                break
     if not rows:
         return []
     nama_pt = await _nama_pt_banyak(r.get("entity_id") for r in rows.values())
@@ -188,8 +194,7 @@ async def cari_kembar(*, name_key: str, city: str, phone: str, npwp_digits: str,
             sebab.append("hp")
         if npwp_digits and r.get("npwp_digits") == npwp_digits:
             sebab.append("npwp")
-        if name_key and kota and r.get("name_key") == name_key and str(r.get("city") or "").strip().casefold() \
-                == kota.casefold():
+        if name_key and kota and r.get("name_key") == name_key and sama_kota(r.get("city"), kota):
             sebab.append("nama_kota")
         if not sebab:
             continue

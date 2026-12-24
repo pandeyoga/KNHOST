@@ -1,55 +1,70 @@
 /**
- * PaymentPlansView — FASE G-2 · layar **Rencana Pembayaran & Denda** (hub Keuangan).
+ * PaymentPlansView — FASE G-2 · layar **Rencana Pembayaran & Denda** (Keuangan › Piutang › Rencana & Denda).
  *
- * Finance butuh satu tempat untuk: melihat semua jadwal bayar pelanggan, menemukan
- * baris yang telat, dan memutus antrean usulan denda — tanpa harus membuka pesanan
- * satu per satu.
+ * Finance butuh satu tempat untuk: melihat semua jadwal bayar pelanggan, menemukan baris yang telat, memutus usulan denda,
+ * dan memutus selisih bayar — tanpa membuka pesanan satu per satu.
+ *
+ * G7-L4 — tiga daftar (denda, jadwal bayar, selisih bayar) jadi SATU tabel dengan saringan jenis; yang sudah selesai tidak
+ * dicampur (saringan "Selesai"). Klik baris = jendela rincian dengan semua keputusannya: `PenaltyPanel` (terbitkan, ubah,
+ * bebaskan, catat bayar), `VarianceDetail` (putuskan, anulir), jadwal bayar (buka pesanan, jejak dokumen).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BadgeDollarSign, CalendarClock, ExternalLink, RefreshCw, Scale, Search, Settings2 } from "lucide-react";
+import { ExternalLink, Loader2, RefreshCw, Route, Settings2 } from "lucide-react";
+import Button, { IconButton } from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import EntityBadge from "../../../components/EntityBadge";
 import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import { can } from "../../../config/roles";
+import { formatDate } from "../../../utils/formatters";
 import { openConfig } from "../../settings/config/configDeepLink";
 import { openTrace } from "../../documents/trace/traceDeepLink";
+import { Angka, KakiTotal, useHalaman } from "../tabelUang";
 import PenaltyPanel from "./PenaltyPanel";
-import PaymentVarianceQueue from "./PaymentVarianceQueue";
+import VarianceDetail, { PaymentVarianceDecideDialog, barisSelisih, useAnulirSelisih } from "./PaymentVarianceQueue";
 import { errText, listPenalties, listPlans, listVariances, money, penaltyMeta } from "./paymentApi";
 
 // Pelatihan 18 Nov — status rencana dulu tampil mentah ("Active").
 export const STATUS_RENCANA = { active: "Aktif", closed: "Selesai", void: "Dibatalkan" };
 
-const PEN_TABS = [
-  { key: "", label: "Semua" },
-  { key: "draft", label: "Usulan (draf)" },
-  { key: "issued", label: "Terbit" },
-  { key: "adjusted", label: "Diubah" },
-  { key: "waived", label: "Dibebaskan" },
-  { key: "paid", label: "Dibayar" },
-];
+const JENIS = { denda: "Denda", jadwal: "Jadwal bayar", selisih: "Selisih bayar" };
+const DENDA_NADA = { draft: "warning", issued: "info", adjusted: "info", waived: "neutral", paid: "success" };
+const TAHAP = [{ key: "aktif", label: "Perlu ditindak" }, { key: "selesai", label: "Selesai" }, { key: "", label: "Semua" }];
+// Rincian status denda (dulu tab): dipakai bila jenis = Denda.
+const STATUS_DENDA = [["draft", "Usulan"], ["issued", "Terbit"], ["adjusted", "Diubah"], ["waived", "Dibebaskan"], ["paid", "Dibayar"]];
+const BATAS = 500;   // baris terbanyak per jenis dari server
 
-function Kpi({ label, value, tone = "#1C1C1E", testId }) {
-  return (
-    <div data-testid={testId} className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2">
-      <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-      <p className="text-[14px] font-bold tabular-nums leading-tight" style={{ color: tone }}>{value}</p>
-    </div>
-  );
-}
-
-import PagedRows from "@/components/PagedRows";
-import { can } from "../../../config/roles";
+const barisDenda = (p) => ({
+  id: `dn-${p.id}`, jenis: "denda", aktif: ["draft", "issued", "adjusted"].includes(p.status), nomor: p.number, docType: "penalty", docId: p.id,
+  entity_id: p.entity_id, pihak: p.customer_name || "", dasar: [p.doc_number, p.line_label].filter(Boolean).join(" · "), tanggal: p.due_date,
+  umur: p.days_late || 0, nilai: p.amount, status: { label: penaltyMeta(p.status).label.replace(/ \(.*\)$/, ""), tone: DENDA_NADA[p.status] }, asal: p,
+});
+const barisJadwal = (p) => ({
+  id: `rn-${p.id}`, jenis: "jadwal", aktif: p.status === "active", nomor: p.number, docType: "payment_plan", docId: p.id, entity_id: p.entity_id,
+  pihak: p.customer_name || "", dasar: p.doc_number || "", tanggal: p.next_due_date, nilai: p.next_due_date ? p.next_due_amount : p.total_amount,
+  status: p.status === "active" && (p.overdue_count || 0) > 0 ? { label: `${p.overdue_count} cicilan telat`, tone: "danger" }
+    : { label: STATUS_RENCANA[p.status] || "—", tone: p.status === "active" ? "info" : p.status === "closed" ? "success" : "neutral" }, asal: p,
+});
 
 export default function PaymentPlansView({ currentUser, selectedEntity, onOpenDocument, focusDoc, onClearFocus }) {
-  const [tab, setTab] = useState("denda");
-  const [status, setStatus] = useState("");
+  const [jenis, setJenis] = useState("");
+  const [tahap, setTahap] = useState("aktif");
+  const [statusDenda, setStatusDenda] = useState("");
+  const [telat, setTelat] = useState(false);   // kartu "Jadwal telat"
   const [q, setQ] = useState("");
 
-  // Deep-link dari Meja Finance: buka tab yang tepat & saring ke nomor dokumennya.
+  // Deep-link dari Meja Finance: buka jenis yang tepat & saring ke nomor dokumennya.
   useEffect(() => {
     if (!focusDoc?.focus_id) return;
-    if (focusDoc.tab) setTab(focusDoc.tab);
+    if (focusDoc.tab) setJenis(JENIS[focusDoc.tab] ? focusDoc.tab : "");
     if (focusDoc.number) setQ(focusDoc.number);
-    setStatus("");
+    setTahap(""); setStatusDenda(""); setTelat(false);
     onClearFocus?.();
   }, [focusDoc?.focus_id]); // eslint-disable-line
   const [plans, setPlans] = useState([]);
@@ -57,11 +72,17 @@ export default function PaymentPlansView({ currentUser, selectedEntity, onOpenDo
   // ikut tersaring pencarian sedangkan kartu denda tidak — pelatihan 18 Nov (F05) menemukan angka yang tidak sejalan.
   const [plansAll, setPlansAll] = useState([]);
   const [pen, setPen] = useState({ items: [], stats: {} });
-  const [vstats, setVstats] = useState({ pending: 0 });
+  const [selisih, setSelisih] = useState({ items: [], pending: [], stats: {} });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [buka, setBuka] = useState("");        // id baris yang rinciannya terbuka
+  const [putus, setPutus] = useState(null);    // selisih yang sedang diputus
 
-  const canOpenConfig = can(currentUser?.permissions, "settings", "view");   // Sisir gerbang peran (2026-10-20) — pintasan Pusat Pengaturan (hak ubah per setelan dari server)
+  const perms = currentUser?.permissions;
+  const canOpenConfig = can(perms, "settings", "view");   // Sisir gerbang peran (2026-10-20) — pintasan Pusat Pengaturan (hak ubah per setelan dari server)
+  // FE-04 — keputusan & anulir sama-sama payment_variance.decide di server (batas nominal tetap dijaga kebijakan).
+  const canDecide = can(perms, "payment_variance", "decide");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -69,203 +90,167 @@ export default function PaymentPlansView({ currentUser, selectedEntity, onOpenDo
       const params = {};
       if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
       const [pl, pn, vr, plAll] = await Promise.all([
-        listPlans({ ...params, q: q || undefined }),
-        listPenalties({ ...params, status: status || undefined, q: q || undefined }),
-        listVariances({ ...params, limit: 1 }).catch(() => ({ stats: {} })),
-        q ? listPlans(params) : null,
+        listPlans({ ...params, q: q || undefined, limit: BATAS }),
+        listPenalties({ ...params, q: q || undefined, limit: BATAS }),
+        listVariances(params).catch(() => ({ items: [], pending: [], stats: {} })),
+        q ? listPlans({ ...params, limit: BATAS }) : null,
       ]);
       setPlans(pl.items || []);
       setPlansAll((plAll || pl).items || []);
       setPen(pn || { items: [], stats: {} });
-      setVstats(vr.stats || { pending: 0 });
+      setSelisih(vr || { items: [], pending: [], stats: {} });
       setError("");
     } catch (e) { setError(errText(e, "Gagal memuat rencana pembayaran & denda.")); }
     finally { setLoading(false); }
-  }, [selectedEntity, status, q]);
+  }, [selectedEntity, q]);
 
   useEffect(() => { const t = setTimeout(load, 300); return () => clearTimeout(t); }, [load]);
+  const { anulir, sibuk } = useAnulirSelisih({ onDone: load, onError: setActionError });
 
   const stats = pen.stats || {};
+  const sv = selisih.stats || {};
   const overduePlans = useMemo(() => plansAll.filter((p) => (p.overdue_count || 0) > 0), [plansAll]);
+  const aktifPlans = plansAll.filter((p) => p.status === "active").length;
+  const semua = useMemo(() => {
+    const kata = q.trim().toLowerCase();
+    // Selisih belum punya pencarian di server: disaring di sini dengan kata yang sama.
+    const sel = barisSelisih(selisih).filter((r) => !kata || `${r.nomor} ${r.pihak} ${r.dasar}`.toLowerCase().includes(kata));
+    return [...(pen.items || []).map(barisDenda), ...plans.map(barisJadwal), ...sel];
+  }, [pen, plans, selisih, q]);
+  const cocok = useMemo(() => semua.filter((r) => (!tahap || (tahap === "aktif") === r.aktif)
+    && (!statusDenda || r.jenis !== "denda" || r.asal.status === statusDenda)
+    && (!telat || (r.jenis === "jadwal" && (r.asal.overdue_count || 0) > 0))), [semua, tahap, statusDenda, telat]);
+  const rows = useMemo(() => cocok.filter((r) => !jenis || r.jenis === jenis), [cocok, jenis]);
+  const h = useHalaman(rows);
+  const baris = semua.find((r) => r.id === buka) || null;
+
+  const kartu = (j, extra = {}) => () => { setJenis(j); setTahap("aktif"); setStatusDenda(extra.status || ""); setTelat(!!extra.telat); };
+  const reset = () => { setJenis(""); setTahap("aktif"); setStatusDenda(""); setTelat(false); setQ(""); };
+  const filtered = !!q.trim() || !!jenis || tahap !== "aktif" || !!statusDenda || telat;
+  const jumlahStatusDenda = (s) => (pen.items || []).filter((p) => p.status === s).length;
 
   return (
-    <div data-testid="payment-plans-view">
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="pp-error" />
+    <div className="[&>.kn-metrics]:mb-3" data-testid="payment-plans-view">
+      <ErrorNotice message={actionError} onDismiss={() => setActionError("")} testId="pp-action-error" />
+      <MetricRow testId="pp-kpis" items={[
+        { label: "Usulan denda", value: money(stats.draft_amount), hint: "belum masuk pembukuan", testId: "pp-kpi-draft",
+          onClick: kartu("denda", { status: "draft" }), active: jenis === "denda" && statusDenda === "draft" },
+        { label: "Denda terbit, belum dibayar", value: money(stats.issued_outstanding), testId: "pp-kpi-issued",
+          hint: <span data-testid="pp-kpi-waived">dibebaskan {money(stats.waived_amount)}</span>,
+          onClick: kartu("denda"), active: jenis === "denda" && !statusDenda && tahap === "aktif" },
+        { label: "Jadwal bayar telat", value: <span data-testid="pp-kpi-overdue">{overduePlans.length}</span>,
+          hint: <span data-testid="pp-kpi-plans">dari {aktifPlans} rencana aktif</span>, testId: "pp-kpi-jadwal",
+          onClick: kartu("jadwal", { telat: true }), active: telat },
+        { label: "Selisih perlu diputus", value: String((selisih.pending || []).length || sv.pending || 0), testId: "pv-kpi-pending",
+          hint: "uang masuk tidak sama dengan tagihan", onClick: kartu("selisih"), active: jenis === "selisih" && tahap === "aktif" },
+      ]} />
 
-      <div className="section-card mb-3">
-        {/* Audit UI 24 Okt (130 HP): kepala kartu boleh membungkus (dulu deskripsi terjepit),
-            tab utama satu baris yang bisa digeser (dulu tersusun vertikal satu per baris). */}
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex min-w-[220px] flex-1 items-center gap-2">
-            <CalendarClock size={16} className="text-[#0058CC]" />
-            <div className="min-w-0">
-              <h2 data-testid="pp-title">Rencana Pembayaran & Denda</h2>
-              <p className="text-[11px] text-[#6B6B73]">
-                Jadwal bayar pelanggan (uang muka · cicilan · per tahap) dan antrean denda keterlambatan.
-                Denda lahir sebagai <b>usulan</b> — bisa dinegosiasikan sebelum masuk pembukuan.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {canOpenConfig && (
-              <button className="secondary-button whitespace-nowrap" data-testid="pp-open-config"
-                onClick={() => openConfig({ group: "uang-masuk" })}>
-                <Settings2 size={13} /> Aturan Bayar & Denda
-              </button>
-            )}
-            <button className="secondary-button whitespace-nowrap" onClick={load} data-testid="pp-refresh">
-              <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-            </button>
-          </div>
-        </div>
-        <div className="section-body space-y-2.5">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="pp-kpis">
-            <Kpi testId="pp-kpi-plans" label="Rencana aktif" value={String(plansAll.filter((p) => p.status === "active").length)} />
-            <Kpi testId="pp-kpi-overdue" label="Rencana ada baris telat" value={String(overduePlans.length)} tone="#9B1C1C" />
-            <Kpi testId="pp-kpi-draft" label="Usulan denda" value={money(stats.draft_amount)} tone="#B26A00" />
-            <Kpi testId="pp-kpi-issued" label="Denda terbit (belum dibayar)" value={money(stats.issued_outstanding)} tone="#0058CC" />
-            <Kpi testId="pp-kpi-waived" label="Denda dibebaskan" value={money(stats.waived_amount)} tone="#6B6B73" />
-          </div>
-          <div className="tab-bar !flex-nowrap overflow-x-auto">
-            <button data-testid="pp-tab-denda" className={`tab-button ${tab === "denda" ? "active" : ""}`}
-              onClick={() => setTab("denda")}>
-              <BadgeDollarSign size={12} className="mr-1 inline" /> Antrean Denda
-              <span className="tab-badge">{(pen.items || []).length}</span>
-            </button>
-            <button data-testid="pp-tab-jadwal" className={`tab-button ${tab === "jadwal" ? "active" : ""}`}
-              onClick={() => setTab("jadwal")}>
-              <CalendarClock size={12} className="mr-1 inline" /> Jadwal Pembayaran
-              <span className="tab-badge">{plans.length}</span>
-            </button>
-            <button data-testid="pp-tab-selisih" className={`tab-button ${tab === "selisih" ? "active" : ""}`}
-              onClick={() => setTab("selisih")}>
-              <Scale size={12} className="mr-1 inline" /> Selisih Bayar
-              <span className="tab-badge">{vstats.pending || 0}</span>
-            </button>
-          </div>
-          <div className={`flex flex-wrap items-center gap-2 ${tab === "selisih" ? "hidden" : ""}`}>
-            <div className="relative max-w-sm flex-1">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="pp-search" value={q} onChange={(e) => setQ(e.target.value)}
-                className="field !pl-8" placeholder="Cari nomor / pesanan / pelanggan…" />
-            </div>
-            {tab === "denda" && (
-              <div className="tab-bar" data-testid="pp-status-filters">
-                {PEN_TABS.map((f) => (
-                  <button key={f.key} data-testid={`pp-filter-${f.key || "all"}`} onClick={() => setStatus(f.key)}
-                    className={`tab-button ${status === f.key ? "active" : ""}`}>
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      <ListToolbar testId="pp-toolbar" count={`${rows.length} baris`} actions={<>
+        {canOpenConfig && (
+          <Button icon={Settings2} testId="pp-open-config" onClick={() => openConfig({ group: "uang-masuk" })}>Aturan bayar &amp; denda</Button>
+        )}
+        <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="pp-refresh" onClick={load} />
+      </>}>
+        <SearchInput testId="pp-search" placeholder="Cari nomor, pesanan, atau pelanggan" value={q} onChange={setQ} />
+        <FilterSelect testId="pp-jenis" ariaLabel="Jenis" value={jenis}
+          onChange={(k) => { setJenis(k); setStatusDenda(""); setTelat(false); }}
+          options={[{ key: "", label: "Semua jenis", count: cocok.length },
+            ...Object.entries(JENIS).map(([key, label]) => ({ key, label, count: cocok.filter((r) => r.jenis === key).length }))]} />
+        <FilterSelect testId="pp-tahap" ariaLabel="Tahap" value={tahap}
+          onChange={(k) => { setTahap(k); setStatusDenda(""); setTelat(false); }} options={TAHAP} />
+        {jenis === "denda" && (
+          <FilterSelect testId="pp-status-filters" ariaLabel="Status denda" value={statusDenda}
+            onChange={(k) => { setStatusDenda(k); if (k) setTahap(""); }}
+            options={[{ key: "", label: "Semua status denda" },
+              ...STATUS_DENDA.map(([key, label]) => ({ key, label, count: jumlahStatusDenda(key) }))]} />
+        )}
+      </ListToolbar>
 
-      {tab === "selisih" ? (
-        <PaymentVarianceQueue currentUser={currentUser} selectedEntity={selectedEntity}
-          onOpenDocument={onOpenDocument} />
-      ) : tab === "denda" ? (
-        <section className="section-card">
-          <div className="section-head">
-            <h3 className="text-[12.5px] font-bold">Antrean denda keterlambatan</h3>
-            <span className="text-[10.5px] text-[#8E8E93]">{(pen.items || []).length} nota</span>
-          </div>
-          <div className="section-body">
-            {loading && (pen.items || []).length === 0 && (
-              <p className="animate-pulse py-8 text-center text-[12px] text-[#6B6B73]">Memuat denda…</p>
-            )}
-            {!loading && (pen.items || []).length === 0 && (
-              <div data-testid="pp-penalty-empty" className="py-10 text-center">
-                <BadgeDollarSign size={26} className="mx-auto mb-2 text-[#C4C5CC]" />
-                <p className="text-[12.5px] font-semibold text-[#3C3C43]">Tidak ada nota denda pada filter ini.</p>
-                <p className="text-[11.5px] text-[#6B6B73]">
-                  Usulan denda muncul otomatis dari pemeriksaan harian sistem bila ada baris jadwal yang telat.
-                </p>
-              </div>
-            )}
-            {(pen.items || []).length > 0 && (
-              <PenaltyPanel rows={pen.items} currentUser={currentUser}
-                entityId={selectedEntity} onChanged={load} />
-            )}
-          </div>
-        </section>
-      ) : (
-        <section className="section-card">
-          <div className="section-head">
-            <h3 className="text-[12.5px] font-bold">Jadwal pembayaran pelanggan</h3>
-            <span className="text-[10.5px] text-[#8E8E93]">{plans.length} rencana</span>
-          </div>
-          <div className="section-body overflow-x-auto">
-            {loading && plans.length === 0 && (
-              <p className="animate-pulse py-8 text-center text-[12px] text-[#6B6B73]">Memuat jadwal…</p>
-            )}
-            {!loading && plans.length === 0 && (
-              <div data-testid="pp-plans-empty" className="py-10 text-center">
-                <CalendarClock size={26} className="mx-auto mb-2 text-[#C4C5CC]" />
-                <p className="text-[12.5px] font-semibold text-[#3C3C43]">Belum ada rencana pembayaran.</p>
-                <p className="text-[11.5px] text-[#6B6B73]">
-                  Susun jadwal dari panel <b>Jadwal Pembayaran & Denda</b> di detail pesanan.
-                </p>
-              </div>
-            )}
-            {plans.length > 0 && (
-              <table className="w-full text-[12px]" data-testid="pp-plans-table">
-                <thead>
-                  <tr className="border-b border-[#EDEEF1] text-left text-[10px] uppercase tracking-wide text-[#8E8E93]">
-                    <th className="px-2 py-2">Nomor</th><th className="px-2 py-2">Pesanan</th>
-                    <th className="px-2 py-2">Pelanggan</th><th className="px-2 py-2">Mode</th>
-                    <th className="px-2 py-2 text-right">Nilai</th><th className="px-2 py-2 text-right">Terbayar</th>
-                    <th className="px-2 py-2">Berikutnya</th><th className="px-2 py-2">Status</th>
-                    <th className="px-2 py-2 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <PagedRows rows={plans} testId="payment-plans-pager">{(p) => (
-                    <tr key={p.id} className="border-b border-[#F5F5F7] hover:bg-[#FAFBFC]"
-                      data-testid={`pp-plan-row-${p.id}`}>
-                      <td className="px-2 py-2 font-semibold text-[#0058CC]">
-                        <button type="button" data-testid={`pp-plan-trace-${p.id}`}
-                          onClick={() => openTrace({ docType: "payment_plan", docId: p.id, number: p.number })}
-                          className="hover:underline">{p.number}</button>
-                      </td>
-                      <td className="px-2 py-2">{p.doc_number} <EntityBadge entityId={p.entity_id} /></td>
-                      <td className="px-2 py-2">{p.customer_name || "—"}</td>
-                      <td className="px-2 py-2 text-[#6B6B73]">{p.mode_label}</td>
-                      <td className="px-2 py-2 text-right tabular-nums">{money(p.total_amount)}</td>
-                      <td className="px-2 py-2 text-right tabular-nums text-[#1B7A43]">{money(p.paid_total)}</td>
-                      <td className="px-2 py-2 text-[#6B6B73]">
-                        {p.next_due_date ? `${p.next_due_date} · ${money(p.next_due_amount)}` : "—"}
-                        {(p.overdue_count || 0) > 0 && (
-                          <span className="ml-1 rounded bg-[#FDE2E2] px-1 text-[9px] font-bold text-[#9B1C1C]">
-                            {p.overdue_count} telat
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-2 py-2">
-                        <span className="rounded-full bg-[#F1F2F4] px-2 py-0.5 text-[10px] font-medium text-[#4A4B52]"
-                          data-testid={`pp-plan-status-${p.id}`}>
-                          {STATUS_RENCANA[p.status] || p.status}
-                        </span>
-                      </td>
-                      <td className="px-2 py-2 text-right">
-                        {onOpenDocument && (
-                          <button type="button" title="Buka pesanan" data-testid={`pp-open-so-${p.id}`}
-                            onClick={() => onOpenDocument({ view: "orders", focus_type: "sales_order", focus_id: p.doc_id })}
-                            className="rounded-md border border-[#EDEEF1] p-1 text-[#4A4B52] hover:bg-[#F2F3F5]">
-                            <ExternalLink size={13} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  )}</PagedRows>
-                </tbody>
-              </table>
-            )}
-          </div>
-        </section>
+      <ResponsiveTable testId="pp-table" rows={h.pageRows} rowTestId={(r) => `pp-row-${r.id}`} activeKey={buka}
+        onRowClick={(r) => { setActionError(""); setBuka(r.id); }} loading={loading && semua.length === 0} error={error} onRetry={load}
+        what="rencana dan denda" filtered={filtered} onReset={reset}
+        empty={filtered ? "Tidak ada yang cocok dengan saringan ini." : "Tidak ada denda, jadwal bayar, atau selisih yang perlu ditindak."}
+        columns={[
+          { key: "nomor", header: "Nomor", mobile: "title", lebar: 200, render: (r) => <b className="font-semibold">{r.nomor}</b> },
+          { key: "jenis", header: "Jenis", mobile: "field", priority: 1, render: (r) => JENIS[r.jenis] },
+          { key: "pihak", header: "Pelanggan", mobile: "subtitle", lebar: 210 },
+          { key: "dasar", header: "Dasar", mobile: "field", priority: 2, lebar: 230 },
+          { key: "tanggal", header: "Jatuh tempo", mobile: "field", priority: 3, render: (r) => (r.tanggal ? formatDate(r.tanggal) : "") },
+          { key: "umur", header: "Umur (hari)", align: "right", mobile: "field", priority: 4, render: (r) => (r.umur > 0 ? r.umur : "–") },
+          { key: "nilai", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.nilai} tebal /> },
+          { key: "status", header: "Status", mobile: "badge",
+            render: (r) => <StatusBadge status={r.asal.status || r.jenis} label={r.status.label} tone={r.status.tone} testId={`pp-status-${r.id}`} /> },
+        ]}
+        footer={rows.length > 0 ? (<>
+          <KakiTotal testId="pp-totals" label={`Total yang tampil (${rows.length} baris)`} butir={[
+            ...Object.entries(JENIS).filter(([k]) => rows.some((r) => r.jenis === k))
+              .map(([k, label]) => ({ label, nilai: rows.filter((r) => r.jenis === k).reduce((a, r) => a + Number(r.nilai || 0), 0) })),
+            ...(jenis === "selisih" ? [
+              { label: "Sisa dihapus", nilai: sv.writeoff_amount || 0, testId: "pv-kpi-writeoff" },
+              { label: "Dana dikembalikan", nilai: sv.refund_amount || 0, testId: "pv-kpi-refund" },
+              { label: "Dialihkan ke pesanan lain", nilai: sv.allocated_amount || 0, testId: "pv-kpi-allocated" },
+              { label: "Selesai otomatis (pembulatan)", nilai: String(sv.auto || 0), testId: "pv-kpi-auto" }] : []),
+          ]} />
+          <PaginationBar {...h.bar} testId="pp-pager" label="baris" exportConfig={{ columns: [
+            { key: "nomor", header: "Nomor" }, { header: "Jenis", get: (r) => JENIS[r.jenis] }, { key: "pihak", header: "Pelanggan" },
+            { key: "dasar", header: "Dasar" }, { key: "tanggal", header: "Jatuh tempo", type: "date" },
+            { header: "Umur (hari)", get: (r) => r.umur || 0, type: "num" }, { key: "nilai", header: "Nilai", type: "num" },
+            { header: "Status", get: (r) => r.status.label }], ...h.unduh, filename: "rencana-dan-denda" }} />
+        </>) : null} />
+
+      {baris && (
+        <DetailPopup open onClose={() => setBuka("")} testId="pp-detail" title={baris.nomor}
+          subtitle={[JENIS[baris.jenis], baris.pihak].filter(Boolean).join(" · ")}
+          badges={<><StatusBadge label={baris.status.label} tone={baris.status.tone} /><EntityBadge entityId={baris.entity_id} /></>}>
+          {actionError && <div className="notice-bar danger mb-3" role="alert">{actionError}</div>}
+          {baris.jenis === "denda" ? (
+            <PenaltyPanel rows={[baris.asal]} currentUser={currentUser} entityId={selectedEntity} onChanged={load} />
+          ) : baris.jenis === "selisih" ? (
+            <VarianceDetail row={baris} perms={perms} canDecide={canDecide} onDecide={setPutus} onReverse={anulir} reversing={sibuk} />
+          ) : <RincianJadwal p={baris.asal} onOpenDocument={onOpenDocument} />}
+        </DetailPopup>
       )}
+      {putus && (
+        <PaymentVarianceDecideDialog receiptId={putus.receipt_id} receiptNumber={putus.number} entityId={selectedEntity}
+          onClose={() => setPutus(null)} onStale={load} onDone={() => { setPutus(null); setBuka(""); load(); }} />
+      )}
+    </div>
+  );
+}
+
+const Butir = ({ label, children }) => (
+  <div><p className="text-fs-12 text-kn-text-2">{label}</p><p className="text-fs-14 text-kn-text">{children}</p></div>
+);
+
+/** Rincian satu rencana bayar: nilai, cicilan berikutnya, dan jalan ke pesanannya (jadwal disusun di rincian pesanan). */
+function RincianJadwal({ p, onOpenDocument }) {
+  return (
+    <div className="grid gap-4" data-testid={`pp-plan-detail-${p.id}`}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <Butir label="Pesanan">{p.doc_number || "—"}</Butir>
+        <Butir label="Cara bayar">{p.mode_label || "—"}</Butir>
+        <Butir label="Nilai"><b className="tabular-nums">{money(p.total_amount)}</b></Butir>
+        <Butir label="Terbayar"><b className="tabular-nums">{money(p.paid_total)}</b></Butir>
+        <Butir label="Cicilan berikutnya">{p.next_due_date ? `${formatDate(p.next_due_date)} · ${money(p.next_due_amount)}` : "—"}</Butir>
+        <Butir label="Cicilan telat">{p.overdue_count || 0}</Butir>
+      </div>
+      {(p.lines || []).length > 0 && (
+        <ResponsiveTable testId="pp-plan-lines" rows={p.lines} rowKey={(l, i) => l.id || i} columns={[
+          { key: "label", header: "Cicilan", mobile: "title" },
+          { key: "due_date", header: "Jatuh tempo", mobile: "subtitle", render: (l) => (l.due_date ? formatDate(l.due_date) : "") },
+          { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (l) => <Angka v={l.amount} /> },
+          { key: "paid_amount", header: "Terbayar (Rp)", align: "right", render: (l) => <Angka v={l.paid_amount} /> },
+        ]} />
+      )}
+      <p className="text-fs-13 text-kn-text-2">Jadwal disusun dan diubah di rincian pesanannya.</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button icon={Route} testId={`pp-plan-trace-${p.id}`}
+          onClick={() => openTrace({ docType: "payment_plan", docId: p.id, number: p.number })}>Jejak dokumen</Button>
+        {onOpenDocument && (
+          <Button jenis="utama" icon={ExternalLink} testId={`pp-open-so-${p.id}`}
+            onClick={() => onOpenDocument({ view: "orders", focus_type: "sales_order", focus_id: p.doc_id })}>Buka pesanan</Button>
+        )}
+      </div>
     </div>
   );
 }

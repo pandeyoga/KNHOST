@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, ShoppingCart, PackageX, MapPin } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { MobileProductCard } from "../../pos/mobile/MobileProductCard";
-import { PosBestSellers } from "../../pos/PosBestSellers";
-import { PosFeatured, PosRecommended } from "../../pos/PosHighlightStrips";   // UAT 24 Okt (P12)
+import { DeretanEtalase, PosRecommended } from "../../pos/PosHighlightStrips";
 import { designSearchText, groupByTemplate, jualReguler, visibleToCustomer } from "../../../utils/variants";
 import MobileQuickView from "./MobileQuickView";
 import { formatCurrency } from "../../../utils/formatters";
@@ -12,17 +11,17 @@ import MobileCustomerBar from "./MobileCustomerBar";
 import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
-  selectedCustomer = null, allowRollPick = true, onSelectCustomer, siteId = "", siteName = "", onChangeContext, onShareCatalog }) {
+  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog }) {
   const [search, setSearch] = useState("");
-  // UAT 24 Okt (P8) — stok per lokasi pilihan (gerbang "Mulai jualan").
+  // UAT 24 Okt (P8) — stok per kota pilihan (gerbang "Mulai jualan").
   const [siteStock, setSiteStock] = useState(null);
   useEffect(() => {
-    if (!siteId) { setSiteStock(null); return undefined; }
+    if (!city) { setSiteStock(null); return undefined; }
     let live = true;
-    axios.get(`${API}/pos/site-stock`, { params: { site_id: siteId, ...(entityId && entityId !== "all" ? { entity_id: entityId } : {}) } })
+    axios.get(`${API}/pos/site-stock`, { params: { city, ...(entityId && entityId !== "all" ? { entity_id: entityId } : {}) } })
       .then((r) => { if (live) setSiteStock(r.data?.stock || {}); }).catch(() => { if (live) setSiteStock({}); });
     return () => { live = false; };
-  }, [siteId, entityId]);
+  }, [city, entityId]);
   const [cat, setCat] = useState("all");
   const [activeGroup, setActiveGroup] = useState(null);
 
@@ -43,8 +42,9 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
   const groups = useMemo(() => groupByTemplate(filtered), [filtered]);
 
   // F1b — harga efektif pelanggan (harga khusus → pelanggan → PT → umum) dalam SATU panggilan.
-  const catalogIds = useMemo(() => groups.slice(0, 40).flatMap((g) => g.variants.map((v) => v.id)),
-                             [groups]);
+  const cartIds = (cart || []).map((i) => i.product.id).join(",");   // barang keranjang ikut ditanya harganya
+  const catalogIds = useMemo(() => [...new Set([...groups.slice(0, 40).flatMap((g) => g.variants.map((v) => v.id)),
+    ...cartIds.split(",").filter(Boolean)])], [groups, cartIds]);
   const { priceMap } = useEffectivePrices({
     customerId: selectedCustomer?.id || "", entityId,
     productIds: catalogIds, delay: 450,
@@ -69,9 +69,9 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
             placeholder="Cari produk, SKU, warna…"
             className="w-full bg-transparent text-[13px] text-[#1C1C1E] outline-none placeholder:text-[#8E8E93]" />
         </div>
-        {siteId && (
+        {city && (
           <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px]" data-testid="mobile-site-bar">
-            <span className="inline-flex items-center gap-1 font-semibold text-[#0058CC]"><MapPin size={12} /> {siteName || "Lokasi"}</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-[#0058CC]"><MapPin size={12} /> {cityName || "Lokasi"}</span>
             {onChangeContext && <button type="button" className="font-semibold text-[#0058CC] underline" data-testid="mobile-context-change" onClick={onChangeContext}>Ganti lokasi / pelanggan</button>}
           </div>
         )}
@@ -91,9 +91,8 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
       </div>
 
       <div className="px-3 pt-3" style={{ paddingBottom: cartCount > 0 ? "104px" : "16px" }}>
-        {!loading && <PosRecommended entityId={entityId} customer={selectedCustomer} onAdd={onAdd} priceMap={priceMap} />}
-        {!loading && <PosFeatured entityId={entityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} priceMap={priceMap} />}
-        {!loading && <PosBestSellers entityId={entityId} onAdd={onAdd} customerId={selectedCustomer?.id || ""} />}
+        {!loading && <PosRecommended entityId={entityId} customer={selectedCustomer} onAdd={onAdd} />}
+        {!loading && <DeretanEtalase entityId={entityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />}
         {loading ? (
           <div className="grid grid-cols-2 gap-2.5">
             {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-56 animate-pulse rounded-xl bg-[#ECEDF0]" />)}
@@ -108,7 +107,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
           <div className="grid grid-cols-2 gap-2.5">
             {groups.map((g) => (
               <MobileProductCard specialMap={priceMap} key={g.key} group={g} onOpen={handleOpen}
-                rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"} siteStock={siteStock} siteName={siteName} siteId={siteId} />
+                rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"} siteStock={siteStock} siteName={cityName} city={city} />
             ))}
           </div>
         )}
@@ -127,7 +126,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
       )}
 
       {activeGroup && (
-        <MobileQuickView specialMap={priceMap} group={activeGroup} entityId={entityId} onAdd={onAdd} customerId={selectedCustomer?.id || ""}
+        <MobileQuickView specialMap={priceMap} group={activeGroup} entityId={entityId} onAdd={onAdd} customerId={selectedCustomer?.id || ""} city={city}
           rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"}
           allowRollPick={allowRollPick}
           onClose={() => setActiveGroup(null)} />

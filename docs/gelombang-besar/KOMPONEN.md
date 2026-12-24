@@ -44,10 +44,14 @@ Kelas `primary-button` / `secondary-button` / `danger-button` / `ghost-button` =
 ```
 - Kepala tabel selalu ada; memuat/kosong/saringan kosong/galat sudah ditangani — jangan menulis "Memuat…" sendiri.
 - Kolom angka **wajib** `align: "right"`. Satu sel satu baris; keterangan panjang `wrap: true` (paling banyak satu kolom).
-- Sel paling lebar 260 px, sisanya "…" dan teks utuh saat disorot. Kolom yang boleh lebih sempit/lebar: `lebar: 210` (px).
+- Sel paling lebar 260 px, sisanya "…" dan teks utuh saat disorot. Kolom yang boleh lebih sempit/lebar: `lebar: 210` (px). Di kartu HP kolom keterangan yang perlu terbaca utuh (alasan, pesan galat): `mobileWrap: true` = selebar baris dan turun baris.
 - Usahakan muat 1.094 px (layar 1366 dengan bilah sisi): gabungkan kolom yang jarang berisi, jangan mengandalkan geser samping.
 - HP: `title` + `amount` di baris pertama, `subtitle` + `badge` di baris kedua; sisanya `field` (urut `priority`) atau `hidden`.
 - Tombol per baris: `actions={(r) => …}`, paling banyak dua, `kecil`. Aksi lain ada di jendela rincian.
+- Lebih dari dua aksi: satu `Button kecil` + `RowMenu label testId items=[{key,label,icon?,onClick,bahaya?,disabled?,title?}]` (titik tiga);
+  `title` pada butir mati = alasannya, tertulis di bawah nama butir. `teks="…"` = pemicu bertulisan untuk bilah atas.
+- Daftar bertingkat (bagan akun, struktur organisasi): `useTreeRows(rows,{idOf,parentOf})` + `TreeCell` di kolom pertama.
+- Laporan berlajur (laba rugi, neraca, arus kas): `features/finance/ReportTable`; baris jurnal: `features/finance/TabelJurnal`.
 - Tabel lebar bergulir di dalam wadahnya sendiri; jangan memberi `min-w-[…]` pada halaman.
 
 ## 3. Kartu angka — `MetricRow`
@@ -61,9 +65,11 @@ Paling banyak **4** kartu, isinya hal yang perlu dikerjakan, dan diklik = menyar
 | Kebutuhan | Pakai | Catatan |
 |---|---|---|
 | Pilih satu | `KNSelect value onValueChange options=[{value,label}]` | 6 pilihan atau lebih otomatis bisa dicari |
+| Pilih banyak + cari | `KNMultiSelect value=[{value,label}] onChange options onSearch semua="Semua kota"` | saringan dengan banyak pilihan (pelanggan, barang, kota) |
 | Pilih saringan | `FilterSelect options=[{key,label,count}] onChange ariaLabel` | di dalam `ListToolbar`; lini barang = `LineFilter` |
 | Cari di daftar | `SearchInput value onChange(teks) placeholder testId` | isian cari di dalam form tidak dihitung "sudah diisi" |
-| Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD` |
+| Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD`; `KNDatePicker tanpaHari` untuk isian sempit |
+| Rentang tanggal | `DateRangeFilter start end onChange({start,end}) testId` | dua `KNDatePicker` yang saling membatasi; di dalam `ListToolbar` |
 | Rupiah | `MoneyInput value onChange(teksKanonik)` | "3.374.122,50" terbaca benar |
 | Jumlah berdesimal | `DecimalInput` | meter/yard/kg |
 | Teks | `<input className="field">`, `<textarea className="textarea">` | selalu dengan `<label>` |
@@ -118,6 +124,11 @@ anak dan akan menganggapnya panel di bawah daftar.
 - Sesudah berhasil menyimpan, panggil penutup milik layar sendiri (bukan `tutup`) supaya tidak bertanya.
 - Lapisan melayang lain (panel, lembar) wajib `useEscapeClose(buka, tutup)`; dengan itu Kembali di HP ikut menutup lapisan teratas.
 - Urutan tumpukan dihitung sendiri (`useZLapis` di `utils/lapisan.js`): yang dibuka belakangan di atas. Jangan menulis `z-[…]` pada jendela.
+
+## 9b. Layar langkah dan layar pengaturan
+- Urutan kerja bernomor (tutup buku): `LangkahList langkah=[{key,judul,keadaan,ringkas,aksi,isi}]`; `keadaan` "" | "success" | "warning" | "danger".
+- Aturan yang diubah di tempat (skema insentif, aturan pajak): `AturanList` + `AturanBaris judul nilai help asal` dengan isian sebagai
+  `children`; tertutup bawaan, isian yang belum disimpan tidak hilang. `malas` = isian baru dimuat saat dibuka.
 
 ## 10. Warna, huruf, jarak
 Nilai hanya di `frontend/src/styles/tokens.css`; di JSX lewat Tailwind: `text-kn-text`, `text-kn-text-2`, `text-kn-action`,

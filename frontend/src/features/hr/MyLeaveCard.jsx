@@ -2,8 +2,11 @@ import KNDatePicker from "@/components/KNDatePicker";
 import apiErrorText from "../../utils/apiError";
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { CalendarDays, Plus, Timer } from "lucide-react";
+import { CalendarDays, Plus } from "lucide-react";
+import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
+import { Kotak } from "../../components/Kotak";
+import OkNotice from "../../components/OkNotice";
 import PageTabs from "../../components/PageTabs";
 import { formatDate } from "../../utils/formatters";
 import { LEAVE_TYPE_LABEL, REQ_STATUS, wibToday, countWorkdays } from "./leaveUtils";
@@ -77,60 +80,51 @@ export function MyLeaveCard() {
   ].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")).slice(0, 5);
 
   return (
-    <div className="section-card !p-4" data-testid="ess-leave-card">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2"><CalendarDays size={15} className="text-[#0058CC]" /><h3 className="text-[12.5px] font-bold">Cuti & Lembur Saya</h3></div>
-      </div>
+    <Kotak judul="Cuti dan lembur saya" testId="ess-leave-card">
       {loading ? (
-        <p className="text-[12px] text-[#6B6B73] py-3" data-testid="ess-leave-loading">Memuat...</p>
+        <p className="py-3 text-fs-13 text-kn-text-2" data-testid="ess-leave-loading">Memuat…</p>
       ) : (
         <div data-testid="ess-leave-content">
-          <div className="rounded-lg bg-[#F7F8FA] p-2.5 mb-2">
-            <p className="text-[10px] uppercase font-semibold text-[#9A9BA3]">Sisa Cuti Tahun Ini</p>
-            <p className="text-[20px] font-bold tabular-nums text-[#1F7A45] leading-tight" data-testid="ess-leave-balance">{bal ? bal.remaining : "—"} <span className="text-[11px] font-medium text-[#6B6B73]">/ {bal ? bal.entitlement : "—"} hari</span></p>
-            {bal && <p className="text-[10.5px] text-[#6B6B73]">Terpakai {bal.used} · pending {bal.pending}</p>}
+          <div className="rounded-lg bg-kn-neutral-soft p-2.5">
+            <p className="text-fs-12 text-kn-text-2">Sisa cuti tahun ini</p>
+            <p className="text-fs-16 font-semibold tabular-nums" data-testid="ess-leave-balance">{bal ? `${bal.remaining} dari ${bal.entitlement} hari` : "—"}</p>
+            {bal && <p className="text-fs-12 text-kn-text-2">Terpakai {bal.used} hari, menunggu persetujuan {bal.pending} hari</p>}
           </div>
-          <div className="flex gap-2">
-            <button data-testid="ess-leave-request-button" onClick={openModal} className="primary-button flex-1 justify-center !py-1.5"><Plus size={13} /> Ajukan</button>
-          </div>
+          <Button icon={Plus} testId="ess-leave-request-button" onClick={openModal} className="mt-3 w-full justify-center">Ajukan cuti atau lembur</Button>
           {history.length === 0 ? (
-            <p className="text-[10.5px] text-[#9A9BA3] mt-3 pt-2 border-t border-[#EFF0F2]" data-testid="ess-leave-history-empty">Belum ada pengajuan cuti / lembur.</p>
+            <p className="mt-3 text-fs-12 text-kn-text-2" data-testid="ess-leave-history-empty">Belum ada pengajuan cuti atau lembur.</p>
           ) : (
-            <div className="mt-3 pt-2 border-t border-[#EFF0F2]">
-              <p className="text-[10px] uppercase font-semibold text-[#9A9BA3] mb-1">Riwayat Terakhir</p>
-              <div className="space-y-1 max-h-[120px] overflow-y-auto" data-testid="ess-leave-history">
-                {history.map((h) => {
-                  const s = REQ_STATUS[h.status] || REQ_STATUS.pending;
-                  return (
-                    <div key={h.kind + h.id} className="flex items-center justify-between text-[11px] gap-2">
-                      <span className="flex items-center gap-1 min-w-0">{h.kind === "ot" ? <Timer size={11} className="text-[#B7791F] shrink-0" /> : <CalendarDays size={11} className="text-[#0058CC] shrink-0" />}
-                        <span className="truncate">{h.kind === "ot" ? `Lembur ${h.hours} jam · ${formatDate(h.date)}` : `${LEAVE_TYPE_LABEL[h.leave_type] || h.leave_type} · ${formatDate(h.date_from)}`}</span></span>
-                      <span className={`status-pill ${s.cls}`}>{s.label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <ul className="mt-3 border-t border-kn-divider pt-1 text-fs-12" data-testid="ess-leave-history" aria-label="Pengajuan terakhir">
+              {history.map((h) => {
+                const s = REQ_STATUS[h.status] || REQ_STATUS.pending;
+                return (
+                  <li key={h.kind + h.id} className="flex items-center justify-between gap-2 py-1">
+                    <span className="min-w-0 truncate">{h.kind === "ot" ? `Lembur ${h.hours} jam, ${formatDate(h.date)}` : `${LEAVE_TYPE_LABEL[h.leave_type] || h.leave_type}, ${formatDate(h.date_from)}`}</span>
+                    <span className={`status-pill ${s.cls}`}>{s.label}</span>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       )}
 
       {/* UAT 24 Okt (audit UI tahap 2) — G5-30: pop-up standar FormModal (×, deskripsi, kaki terpisah, penanda
           wajib) seperti versi admin; dulu `.modal-card` polos. */}
-      <FormModal open={open} onClose={() => { if (!busy) setOpen(false); }} title="Ajukan Cuti / Lembur"
+      <FormModal open={open} onClose={() => { if (!busy) setOpen(false); }} title="Ajukan cuti atau lembur"
         subtitle="Diajukan atas nama Anda; menunggu persetujuan atasan/HRD." icon={CalendarDays} size="sm"
         testId="ess-leave-modal" busy={busy} error={err}
         footer={(
           <div className="flex items-center justify-end gap-2">
-            <button type="button" className="secondary-button" onClick={() => setOpen(false)} disabled={busy}>Batal</button>
+            <Button onClick={() => setOpen(false)} disabled={busy}>Batal</Button>
             {tab === "cuti"
-              ? <button type="button" data-testid="ess-leave-submit" className="primary-button" onClick={submitLeave} disabled={busy}>{busy ? "Mengirim…" : "Ajukan Cuti"}</button>
-              : <button type="button" data-testid="ess-ot-submit" className="primary-button" onClick={submitOt} disabled={busy}>{busy ? "Mengirim…" : "Ajukan Lembur"}</button>}
+              ? <Button jenis="utama" testId="ess-leave-submit" onClick={submitLeave} sibuk={busy}>Ajukan cuti</Button>
+              : <Button jenis="utama" testId="ess-ot-submit" onClick={submitOt} sibuk={busy}>Ajukan lembur</Button>}
           </div>
         )}>
             <PageTabs testId="ess-leave-modal-tabs" value={tab} onChange={(t) => { setTab(t); setErr(""); }} ariaLabel="Jenis pengajuan"
               tabs={[{ key: "cuti", label: "Cuti / Izin", testId: "ess-leave-modal-tab-cuti" }, { key: "lembur", label: "Lembur", testId: "ess-leave-modal-tab-lembur" }]} />
-            {msg && <div className="notice-bar success !mb-2 !py-1.5" data-testid="ess-leave-modal-msg"><span className="text-[11.5px]">{msg}</span></div>}
+            <OkNotice message={msg} testId="ess-leave-modal-msg" />
 
             {tab === "cuti" ? (
               <LeaveRequestFields type={type} from={from} to={to} reason={reason} testPrefix="ess-leave"
@@ -148,6 +142,6 @@ export function MyLeaveCard() {
               </div>
             )}
       </FormModal>
-    </div>
+    </Kotak>
   );
 }

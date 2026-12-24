@@ -142,7 +142,7 @@ describe("Meja Keuangan — lapor_bayar", () => {
 
   test("tanpa izin payment_report.decide baris laporan tidak tampil (walau server mengirimnya)", async () => {
     await buka(PERMS_TANPA);
-    expect(q("fin-desk-bayar_sebelum_kirim-action-so9") || q("fin-desk-uang_masuk-action-so9")).not.toBeNull();
+    expect(q("fin-desk-belum_dibayar-action-so9")).not.toBeNull();
     expect(q("fin-desk-uang_masuk-action-lb1")).toBeNull();
     expect(document.body.textContent).not.toContain("LB-1");
   });

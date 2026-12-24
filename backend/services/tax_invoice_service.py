@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services.input_tax_service import normalize_nsfp
 from services.book_date import tanggal_buku
@@ -415,8 +416,8 @@ async def replace_tax_invoice(fkt_id: str, reason: Optional[str],
     # PK-40 (1) Klaim faktur asli: hanya satu penggantian yang menang; kuncinya dilepas untuk pengganti.
     # TX-T2 — faktur asal menjadi `diganti` (keluar dari rekap dengan status yang jelas); status sebelumnya disimpan
     # untuk dipulihkan bila penggantinya dibatalkan.
-    klaim = await db.tax_invoices.update_one(
-        {"id": original["id"], "replaced_by_id": None, "status": {"$in": list(STATUS_TERBIT)}},
+    klaim = await pintu_status.tulis(
+        "tax_invoices", {"id": original["id"], "replaced_by_id": None, "status": {"$in": list(STATUS_TERBIT)}},
         {"$set": {"replaced_by_id": new_id_, "status": "diganti", "status_before_replaced": status_asli,
                   "updated_at": now_iso()}, "$unset": dict(KUNCI_FAKTUR)})
     if not klaim.matched_count:
@@ -446,10 +447,10 @@ async def replace_tax_invoice(fkt_id: str, reason: Optional[str],
         await db.tax_invoices.insert_one(dict(new_fkt))
     except Exception as exc:  # noqa: BLE001 — (3) sisip gagal → faktur asli dikembalikan, galat diteruskan
         try:
-            await db.tax_invoices.update_one({"id": original["id"], "replaced_by_id": new_id_},
-                                             {"$set": {"replaced_by_id": None, "status": status_asli,
-                                                       "updated_at": now_iso(), **kunci_asli},
-                                              "$unset": {"status_before_replaced": ""}})
+            await pintu_status.tulis("tax_invoices", {"id": original["id"], "replaced_by_id": new_id_},
+                                                     {"$set": {"replaced_by_id": None, "status": status_asli,
+                                                               "updated_at": now_iso(), **kunci_asli},
+                                                      "$unset": {"status_before_replaced": ""}})
         except Exception as exc2:  # noqa: BLE001
             print(f"[tax_invoice] faktur asli {original['id']} gagal dikembalikan: {exc2}")
         if isinstance(exc, DuplicateKeyError):
@@ -490,8 +491,8 @@ async def cancel_tax_invoice(fkt_id: str, reason: str, actor_name: str) -> Dict[
         dup = await _pemakai_nsfp(kunci_asli["nsfp_key"], kecuali=(fkt_id, asli["id"]))
         if dup:
             raise HTTPException(status_code=409, detail=pesan_nsfp(asli.get("nsfp"), dup.get("number")))
-    res = await db.tax_invoices.update_one(
-        {"id": fkt_id, "status": {"$ne": "batal"}},
+    res = await pintu_status.tulis(
+        "tax_invoices", {"id": fkt_id, "status": {"$ne": "batal"}},
         {"$set": {"status": "batal", "cancel_reason": reason.strip(), "updated_at": now_iso()},
          "$unset": dict(KUNCI_FAKTUR)})
     if not res.matched_count:
@@ -499,8 +500,8 @@ async def cancel_tax_invoice(fkt_id: str, reason: str, actor_name: str) -> Dict[
     # bila faktur ini pengganti, lepas tanda replaced di originalnya agar bisa diterbitkan ulang
     if asli:
         try:
-            await db.tax_invoices.update_one(
-                {"id": asli["id"], "replaced_by_id": fkt_id},
+            await pintu_status.tulis(
+                "tax_invoices", {"id": asli["id"], "replaced_by_id": fkt_id},
                 {"$set": {"replaced_by_id": None, "status": status_pulih, "updated_at": now_iso(), **kunci_asli},
                  "$unset": {"status_before_replaced": ""}})
         except DuplicateKeyError as exc:   # balapan sangat sempit: faktur aktif lain memegang kuncinya → asli tetap
@@ -844,7 +845,7 @@ async def issue_draft(fkt_id: str, actor: Dict[str, Any], *, faktur_date: Option
         upd.update({"customer_npwp": customer.get("npwp", ""), "has_customer_npwp": bool(customer.get("npwp"))})
     upd.update(kunci_aktif_keluaran({**fkt, **upd}))
     try:
-        res = await db.tax_invoices.update_one({"id": fkt_id, "status": "draf"}, {"$set": upd})
+        res = await pintu_status.tulis("tax_invoices", {"id": fkt_id, "status": "draf"}, {"$set": upd})
     except DuplicateKeyError as exc:
         err = await galat_kunci_kembar("tax_invoices", exc, {"nsfp_key": upd.get("nsfp_key", "")}, kecuali_id=fkt_id,
                                        nsfp=nsfp_raw, pesan_aktif=_pesan_sudah_terbit)
@@ -868,8 +869,8 @@ async def discard_draft(fkt_id: str, reason: str, actor: Dict[str, Any]) -> Dict
     if not alasan:
         raise HTTPException(status_code=400, detail=PESAN_ALASAN_BUANG)
     now = now_iso()
-    res = await db.tax_invoices.update_one(
-        {"id": fkt_id, "status": "draf"},
+    res = await pintu_status.tulis(
+        "tax_invoices", {"id": fkt_id, "status": "draf"},
         {"$set": {"status": "batal", "discard_reason": alasan, "cancel_reason": alasan, "discarded_at": now,
                   "discarded_by": (actor or {}).get("name", ""), "updated_at": now}, "$unset": dict(KUNCI_FAKTUR)})
     if not res.matched_count:
@@ -1140,7 +1141,11 @@ async def job_tax_draft_backfill() -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             hasil["gagal"] += 1
             log.warning("[tax_draft_backfill] draf retur nota %s gagal: %s", cn.get("number"), exc)
-    return {"ok": True, **hasil}
+    lahir = hasil["surat_jalan"] + hasil["retur"]
+    detail = f"{lahir} draf faktur pajak dipulihkan dari {hasil['diperiksa']} dokumen"
+    if hasil["gagal"]:
+        detail += f", {hasil['gagal']} gagal dibuat dan dicoba lagi besok"
+    return {"ok": True, **hasil, "created": lahir, "scanned": hasil["diperiksa"], "detail": detail}
 
 
 async def output_reconciliation_periods() -> List[Tuple[str, str]]:

@@ -11,12 +11,26 @@ import { entityShortFromCtx } from "../../../utils/entityLabel";
 
 const BASE = `${API}/config`;
 
+/** Permintaan baca yang sama dan masih berjalan dipakai bersama (satu layar bisa memuat beberapa bagian pengaturan yang
+ *  meminta daftar yang sama sekaligus). Setiap penulisan mengosongkannya supaya jawaban lama tidak terpakai. */
+const berjalan = new Map();
+const bacaBersama = (jalur, params = {}) => {
+  const kunci = `${jalur}?${JSON.stringify(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)))}`;
+  if (!berjalan.has(kunci)) {
+    const janji = axios.get(`${BASE}/${jalur}`, { params }).then((r) => r.data)
+      .finally(() => { if (berjalan.get(kunci) === janji) berjalan.delete(kunci); });
+    berjalan.set(kunci, janji);
+  }
+  return berjalan.get(kunci);
+};
+const tulis = (janji) => { berjalan.clear(); return janji.then((r) => { berjalan.clear(); return r.data; }); };
+
 export const configApi = {
   /** Katalog setting + grup (sumber tampilan UI generik). */
-  registry: (params = {}) => axios.get(`${BASE}/registry`, { params }).then((r) => r.data),
+  registry: (params = {}) => bacaBersama("registry", params),
 
   /** Nilai efektif untuk satu grup / hasil pencarian, mengikuti konteks scope. */
-  effective: (params = {}) => axios.get(`${BASE}/effective`, { params }).then((r) => r.data),
+  effective: (params = {}) => bacaBersama("effective", params),
 
   /** Jejak "kenapa nilainya begini?" untuk satu setting. */
   explain: (params = {}) => axios.get(`${BASE}/explain`, { params }).then((r) => r.data),
@@ -30,17 +44,17 @@ export const configApi = {
   simulate: (body) => axios.post(`${BASE}/simulate`, body).then((r) => r.data),
 
   /** Simpan satu/beberapa perubahan (append-only + langsung aktif di mesin). */
-  save: (items) => axios.put(`${BASE}/values`, { items }).then((r) => r.data),
+  save: (items) => tulis(axios.put(`${BASE}/values`, { items })),
 
   /** Tulis nilai bawaan sistem pada lapisan yang disebut (KF-T4: "Pakai nilai bawaan sistem …"; alasan wajib bila
    *  kuncinya berisiko tinggi). */
-  reset: (body) => axios.post(`${BASE}/values/reset`, body).then((r) => r.data),
+  reset: (body) => tulis(axios.post(`${BASE}/values/reset`, body)),
 
   /** FASE E-4 (E4.6) — cabut nilai pada satu lapisan → kembali mewarisi lapisan di atasnya. */
-  clear: (body) => axios.post(`${BASE}/values/clear`, body).then((r) => r.data),
+  clear: (body) => tulis(axios.post(`${BASE}/values/clear`, body)),
 
   /** KF-T3 — batalkan satu perubahan berjadwal yang belum berlaku: `{ id, reason }`. */
-  cancelScheduled: (body) => axios.post(`${BASE}/values/cancel-scheduled`, body).then((r) => r.data),
+  cancelScheduled: (body) => tulis(axios.post(`${BASE}/values/cancel-scheduled`, body)),
 
   /** Riwayat perubahan (siapa, kapan, dari→ke, alasan). KF-T4 — saringan `group`, `changed_by`, `scope_type`/`scope_id`,
    *  `date_from`/`date_to`, halaman `offset`/`limit` → `{ rows, total }`. */
@@ -50,7 +64,7 @@ export const configApi = {
   layers: (params = {}) => axios.get(`${BASE}/layers`, { params }).then((r) => r.data),
 
   /** Kesehatan wiring: apakah setiap setting benar-benar tersambung ke kode. */
-  health: () => axios.get(`${BASE}/health`).then((r) => r.data),
+  health: () => bacaBersama("health"),
 
   /** DAFTAR DAMPAK — dokumen terbuka mana yang terpengaruh koreksi harga master. */
   impactPreview: (body) => axios.post(`${BASE}/impact-preview`, body).then((r) => r.data),
@@ -97,9 +111,11 @@ function itemLabel(entry, v) {
 /** Format nilai config menjadi teks yang dimengerti awam. */
 export function formatValue(entry, value) {
   if (value === null || value === undefined || value === "") return "—";
+  // G7-L6 — angka 0 yang artinya bukan nol ("Tanpa batas", "Tidak dipakai"; registri `zero_label`).
+  if (entry.zero_label && Number(value) === 0) return entry.zero_label;
   switch (entry.type) {
     case "bool":
-      return value ? "Ya / Aktif" : "Tidak / Mati";
+      return value ? "Ya" : "Tidak";
     case "pct":
       return `${idNum(value)}${entry.unit ? ` ${entry.unit}` : " %"}`;
     case "money":
@@ -121,7 +137,7 @@ export function formatValue(entry, value) {
     case "table":
       return Array.isArray(value)
         ? `${value.length} baris`
-        : `${Object.keys(value || {}).length} entri`;
+        : `${Object.keys(value || {}).length} isian`;
     default:
       return String(value);
   }

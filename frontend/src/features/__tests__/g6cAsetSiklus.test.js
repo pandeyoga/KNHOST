@@ -33,6 +33,7 @@ jest.mock("../../components/FormModal", () => ({ title, children, onSubmit, subm
 ));
 
 // eslint-disable-next-line import/first
+import RowMenu from "../../components/RowMenu";
 import { DisposeDialog, salahPelepasan } from "../finance/FixedAssetsParts";
 // eslint-disable-next-line import/first
 import { sisaPiutang, useAssetAt2Actions } from "../finance/FixedAssetAt2";
@@ -95,7 +96,7 @@ test("Lepas aset berhasil: kirim pembeli, rekening, PPN, porsi", async () => {
 
 function Daftar({ assets, izin }) {
   const at2 = useAssetAt2Actions({ lokasi: [{ id: "s1", name: "Soreang" }], reload: async () => {}, notify: () => {}, izin });
-  return <div>{assets.map((a) => <div key={a.id}>{at2.tombol(a)}</div>)}{at2.dialogs}</div>;
+  return <div>{assets.map((a) => <div key={a.id}>{at2.tombol(a)}<RowMenu testId={`menu-${a.id}`} items={at2.butir(a)} /></div>)}{at2.dialogs}</div>;
 }
 
 test("tombol per status & izin; Selesaikan mengirim ke rute selesaikan", async () => {
@@ -103,7 +104,8 @@ test("tombol per status & izin; Selesaikan mengirim ke rute selesaikan", async (
   const piutang = { ...ASET, id: "fa_p", status: "disposed", disposal: { payment: "piutang", receivable_outstanding: 4000000 } };
   expect(sisaPiutang(piutang)).toBe(4000000);
   let host = await mount(<Daftar assets={[ASET, adp, piutang]} izin={{ ubah: true, lepas: true }} />);
-  expect(q(host, "asset-move-btn-fa_1")).not.toBeNull();
+  await klik(q(host, "menu-fa_1"));                                    // G7-L5: Pindah lokasi di menu baris
+  expect(q(document.body, "asset-move-btn-fa_1")).not.toBeNull();
   expect(q(host, "asset-adp-btn-fa_1")).toBeNull();
   expect(q(host, "asset-adp-btn-fa_adp")).not.toBeNull();
   expect(q(host, "asset-receipt-btn-fa_p")).not.toBeNull();
@@ -112,7 +114,7 @@ test("tombol per status & izin; Selesaikan mengirim ke rute selesaikan", async (
   expect(mockPost.mock.calls[0][0]).toBe("/api/fixed-assets/fa_adp/selesaikan");
   document.body.innerHTML = "";
   host = await mount(<Daftar assets={[ASET, adp, piutang]} izin={{ ubah: false, lepas: false }} />);
-  expect(q(host, "asset-move-btn-fa_1")).toBeNull();
+  expect(q(host, "menu-fa_1")).toBeNull();
   expect(q(host, "asset-receipt-btn-fa_p")).toBeNull();
 });
 

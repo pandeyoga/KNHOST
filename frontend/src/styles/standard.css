@@ -77,6 +77,10 @@
 .kn-row-button { display: block; width: 100%; min-width: 0; min-height: 44px; border-radius: 6px; text-align: left; }
 .kn-row-button:hover:not(:disabled) { background: var(--kn-neutral-soft); }
 .kn-row-button:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: 1px; }
+/* Nama atau nomor yang bisa diklik di dalam sel tabel dan kalimat: ukuran huruf ikut tempatnya, tanpa bantalan. */
+.kn-tautan { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; padding: 0; border: 0; background: transparent; color: var(--kn-action); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.kn-tautan:hover { text-decoration: underline; }
+.kn-tautan:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: 1px; border-radius: 4px; }
 
 /* Penanda "minta inspeksi" di panel tugas penerimaan (keputusan pemilik 10 Nov, FIX-6). */
 .kn-inspect-row {
@@ -130,6 +134,12 @@
 
 /* — Bilah alat daftar (judul → cakupan → cari/saring → Unduh) — */
 .kn-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* — G5-A: baris daftar yang seluruhnya bisa diklik (bukan tabel) — */
+.kn-baris-klik { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 36px; padding: 4px; border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--kn-text); text-align: left; cursor: pointer; }
+.kn-baris-klik:hover, .kn-baris-klik:focus-visible { background: var(--kn-action-soft); }
+@media (max-width: 640px) { .kn-baris-klik { min-height: 44px; } }
 
 /* — PK-44 (IA-04): baris yang dibuka lewat tautan dokumen (Jejak Dokumen / Dokumen Terkait) — latar aksi lembut + garis
      kiri (bukan warna saja). Dipasang layar lewat `rowClassName`/`className` selama baris itu sedang disorot. — */

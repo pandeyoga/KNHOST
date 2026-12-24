@@ -174,6 +174,7 @@ SCOPED_COLLECTIONS = {
     "tax_period_locks",               # PK-40 — kunci masa pajak per PT (dilaporkan / dibuka lagi)
     "visit_plans",                    # G6-D — rencana kunjungan mingguan sales, milik satu PT
     "ekatalog", "ekatalog_kunjungan",   # G8-A — e-katalog untuk pelanggan dan jejak dibukanya, milik satu PT
+    "etalase_bagian",                 # gelombang besar G5-B — bagian sorotan etalase kasir, disusun per PT
     "todo_tasks", "todo_templates",   # G4-E (N5-1) — tugas manual & templat berulang milik satu PT
     "recurring_templates",            # G6-A (VB-3) — templat tagihan & jurnal berulang milik satu PT
     "tax_remittances",                # G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)) milik satu PT
@@ -196,6 +197,7 @@ SCOPED_COLLECTIONS = {
     # terdaftar (bukan SCOPED, bukan SHARED) sehingga lolos dari gate kepatuhan.
     # Keputusan per koleksi ditulis EKSPLISIT, tidak diam-diam.
     "notifications",                  # L1 — notifikasi milik entitas (global = entity_id None)
+    "doc_events",                     # G2-B — catatan kejadian dokumen, PT = PT dokumennya
     "audit_logs",                     # L7 — jejak audit per entitas (field scope_entity_id)
     "payment_plans",                  # L2 — rencana bayar = uang satu entitas
     "payment_variance_decisions",     # L3 — keputusan selisih bayar

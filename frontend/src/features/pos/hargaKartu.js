@@ -1,0 +1,23 @@
+/**
+ * Harga satu kartu katalog (kasir komputer & HP). Harga yang berlaku bagi pelanggan (`specialMap`) dipakai bila semua
+ * varian punya; selain itu harga umum. G1-I (X1-18) — bila harga umumnya nol, harga yang sudah diketahui tetap
+ * ditampilkan, dan `kosong` membedakan "belum ada harga sama sekali" dari "harganya ada di Daftar Harga PT"
+ * (`harga_pt_ada` dari dasbor; tampil selama harga pelanggan belum dipilih, sedang dimuat, atau gagal dimuat).
+ * Harga tersamar bukan angka, jadi tidak dianggap nol.
+ */
+export function hargaKartu(group, specialMap = {}) {
+  const berlaku = group.variants
+    .map((v) => (specialMap[v.id]?.price != null ? Number(specialMap[v.id].price) : null))
+    .filter((v) => v != null && v > 0);
+  const hasEff = berlaku.length > 0 && (berlaku.length === group.variants.length || group.priceMax === 0);
+  const effMin = hasEff ? Math.min(...berlaku) : group.priceMin;
+  const effMax = hasEff ? Math.max(...berlaku) : group.priceMax;
+  const adaHargaPt = group.variants.some((v) => (v.merged_members || [v]).some((m) => m.harga_pt_ada));
+  const kosong = effMax !== 0 ? "" : adaHargaPt ? "Harga mengikuti pelanggan" : "Harga belum ditetapkan";
+  return { hasEff, effMin, effMax, kosong };
+}
+
+/** Barang yang diminta harganya: kartu yang tampil lebih dulu, lalu `lain`. Paling banyak 300 id supaya alamat
+ *  permintaan tidak melebihi batas server. */
+export const idHargaKatalog = (groups, jumlah, lain = []) => [...new Set(
+  [...groups.slice(0, jumlah).flatMap((g) => g.variants.map((v) => v.id)), ...lain].filter(Boolean))].slice(0, 300);

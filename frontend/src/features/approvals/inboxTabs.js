@@ -48,8 +48,16 @@ export const LISTED_IN_INBOX = ["sales_order", "purchase_order", "price", "sales
  * pindah ke layar keputusannya. Kas & Bank 2 (Tugas 4): pengajuan kas keluar; Kas & Bank 1: Pindah Dana; Kas & Bank 3:
  * opname kas.
  */
-export const QUEUE_DOC_TYPE = { cash_out_request: "cash_out_request", fund_transfer: "fund_transfer",
-  cash_count: "cash_count" };   // Kas & Bank 3 (Tugas 4b) — selisih opname kas
+export const QUEUE_DOC_TYPE = {
+  cash_out_request: "cash_out_request", fund_transfer: "fund_transfer", cash_count: "cash_count",
+  // Des 2026 — jenis lain yang ringkasannya sudah ada: klik baris membuka jendela dokumennya, bukan pindah layar.
+  contra_bon_verify: "contra_bon", contra_bon_approve: "contra_bon", contra_bon_dispute: "contra_bon",
+  vendor_bill: "vendor_bill", expense_bill: "vendor_bill", purchase_requisition: "purchase_requisition",
+  makloon_claim: "makloon_order", inspection_hold: "inspection", transfer: "warehouse_transfer",
+  internal_request: "internal_request", design_request: "design_request", rnd_sample: "md_sample",
+  special_order: "special_order", so_verify: "sales_order", payment_variance: "ar_receipt",
+  sales_return_exception: "sales_return",
+};
 
 /** Fase 4 · R5 — SO mati: entri `pending_approvals` basi tidak menunggu siapa pun (sama dengan server SO_DEAD_STATUSES). */
 export const SO_DEAD_STATUSES = ["cancelled", "expired", "rejected", "void", "done"];

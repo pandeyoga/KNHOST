@@ -19,6 +19,8 @@ Modul ini bebas-framework (tanpa FastAPI/Mongo) agar bisa diuji terisolasi.
 """
 from typing import Any, Dict, List, Optional
 
+import doc_status_registry
+
 
 class DomainValidationError(ValueError):
     """Pelanggaran aturan domain (dipetakan ke HTTP 400 oleh router)."""
@@ -1146,6 +1148,17 @@ def _has_value(doc: Dict[str, Any], field: str) -> bool:
     return bool(str(val or "").strip())
 
 
+#: G1-I (X1-18) — alasan "perlu dilengkapi" kain jadi yang harga jualnya masih 0.
+ALASAN_HARGA_KOSONG = "Harga jual belum ada — isi supaya barang bisa dipesan."
+
+
+def _harga_terisi(doc: Dict[str, Any]) -> bool:
+    try:
+        return float(doc.get("price") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = None
                      ) -> Dict[str, Any]:
     """Validasi domain produk tekstil.
@@ -1215,6 +1228,10 @@ def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = N
                    f"'{stage_label}'" + (f" (jenis kain {fabric})" if fabric else "") + ".")
             warnings.append(msg)
             reasons.append(field)
+    # G1-I (X1-18) — kain jadi tanpa harga jual ditolak masuk pesanan, jadi harus terlihat di Data SKU sampai diisi
+    # (barang impor Excel BMM lahir berharga 0). SKU pesanan khusus tidak: harganya datang saat harga dikunci.
+    if stage == "finished" and "price" in merged and not merged.get("special_order_id") and not _harga_terisi(merged):
+        reasons.append(ALASAN_HARGA_KOSONG)
 
     return {
         "errors": errors,
@@ -1411,6 +1428,7 @@ def registry_snapshot() -> Dict[str, Any]:
             "D-22": "GSM+lebar wajib ≥ grey; yarn wajib yarn_count; knit tidak memblokir",
             "D-23": "Grade berubah via inspeksi QC atau override manager/admin beralasan",
         },
+        "doc_status": doc_status_registry.snapshot(),   # G2-B — jenis dokumen dan statusnya
     }
 
 

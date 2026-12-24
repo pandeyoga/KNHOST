@@ -138,9 +138,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("created_at", A)],
         # G4-A — kartu pelanggan › Surat Jalan (id pesanan → muatan) dan SJ per pesanan (`shipment_load_service`).
         [("order_id", A), ("created_at", A)],
+        [("updated_at", A)], [("created_at", A)],   # G5-A — dokumen berubah sejak penyusulan fakta terakhir
     ],
     "credit_notes": [
         [("entity_id", A), ("created_at", A)],
+        [("updated_at", A)], [("created_at", A)],   # G5-A
     ],
     # Tanya KN F1 — tabel fakta penjualan.
     "fact_sales_lines": [
@@ -345,6 +347,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("token", A)],
         [("entity_id", A), ("sales_id", A), ("created_at", D)],
     ],
+    "etalase_bagian": [   # gelombang besar G5-B — bagian sorotan etalase per PT, urut tampil
+        [("entity_id", A), ("urutan", A)],
+    ],
     "ekatalog_kunjungan": [
         [("ekatalog_id", A), ("terakhir", D)],
     ],
@@ -428,6 +433,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("receipt_date", D)],
         # PM-T3 — daftar "Belum terverifikasi lebih dari N hari" per PT.
         [("entity_id", A), ("bank_verified", A), ("receipt_date", A)],
+        [("updated_at", A)], [("created_at", A)], [("voided_at", A)],   # G5-A — penyusulan fakta insentif
         # LB-T4 — kwitansi dari laporan bayar (rujukan balik `payment_report_id`): unik parsial di REQUIRED_UNIQUE_INDEXES.
     ],
     "tax_invoices": [
@@ -552,6 +558,14 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("resource", A), ("resource_id", A)],
         [("user_id", A)],
         [("timestamp", D)],
+    ],
+    # G2-B — catatan kejadian dokumen: linimasa satu dokumen, sapuan per PT, dan riwayat satu toko. Tanpa indeks unik
+    # tambahan: kembar dicegah `_id` yang diturunkan dari dokumen + versinya (`services/doc_events.py`).
+    "doc_events": [
+        [("doc_type", A), ("doc_id", A), ("at", D)],
+        [("entity_id", A), ("at", D)],
+        [("customer_id", A), ("at", D)],
+        [("at", D)],
     ],
     "notifications": [
         [("recipient_user", A), ("read", A)],
@@ -791,6 +805,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "visit_plans",
     # G8-A — katalog (`ekt_…`) dan kunjungan (id turunan katalog + penanda pengunjung: kiriman bersamaan = satu baris).
     "ekatalog", "ekatalog_kunjungan",
+    # Gelombang besar G5-B — bagian sorotan (`etl_…`); Sorotan & Terlaris ber-id tetap per PT (simpan bersamaan = satu baris).
+    "etalase_bagian",
     # G6-A (VB-3) — templat berulang (draf turunannya ber-id tetap di `vendor_bills` / `journal_proposals`).
     "recurring_templates",
     # G5-B — uang muka pemasok (dicari per `id` di setiap aksi; kas menunjuknya lewat `ref_id`). Pemakaiannya dan kunci

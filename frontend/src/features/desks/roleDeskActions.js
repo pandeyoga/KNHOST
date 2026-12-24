@@ -165,9 +165,51 @@ function barisRoleDesk(row, queueId, desk, perms) {
   return row;
 }
 
+/**
+ * Nama tombol baris: server menulis "Buka" untuk baris yang pindah layar, jadi pengguna tidak tahu pekerjaan apa yang menunggu.
+ * Di sini "Buka" diganti nama pekerjaannya menurut antrean dan keadaan barisnya. `izin` = pekerjaan itu butuh izin ini; tanpa
+ * izinnya tombol menyebut "Lihat …" saja. Aksi yang sudah bernama ("Terima", "Tugaskan", …) tidak disentuh.
+ */
+const NAMA_KERJA = {
+  desain: {
+    "belum ditugaskan": { nama: "Tugaskan", izin: ["design_request", "assign"] },
+    "perlu diputuskan": { nama: "Putuskan desain", izin: ["design_request", "decide"] },
+    lihat: "Lihat desain",
+  },
+  sample: {
+    "perlu diputuskan": { nama: "Putuskan sample", izin: ["rnd", "decide"] },
+    "dikirim ke pelanggan": { nama: "Catat jawaban", izin: ["rnd", "assess"] },
+    "SKU belum lahir · lengkapi spesifikasi": { nama: "Lengkapi SKU", izin: ["rnd", "create"] },
+    lihat: "Lihat putaran",
+  },
+  od_pemenuhan: { lihat: "Pilih jalur" },
+  pr: {
+    draf: { nama: "Ajukan", izin: ["purchase_requisition", "create"] },
+    "disetujui · belum direalisasi": { nama: "Buat PO", izin: ["purchase_order", "create"] },
+    lihat: "Lihat permintaan",
+  },
+  makloon_jalan: { lihat: "Lihat SPK" },
+  makloon_tenggat: { lihat: "Tindak lanjuti" },
+  makloon_faktur: { lihat: "Lihat tagihan" },
+  po_bahan: { lihat: "Lihat PO" },
+  acuan: { lihat: "Pilih acuan" },
+  retur_terima_qc: { lihat: "Periksa barang" },
+  logistik: { gagal: { nama: "Atur ulang", izin: ["logistics", "update"] }, lihat: "Lihat kiriman" },
+  outbound: { lihat: "Siapkan barang" },
+};
+const POLOS = ["Buka", "Buka WMS"];
+
+export function namaKerja(row, queueId, perms) {
+  const kamus = NAMA_KERJA[queueId];
+  if (!kamus || !POLOS.includes(row.action)) return row;
+  const khusus = kamus[row.badge];
+  const nama = khusus && can(perms, ...khusus.izin) ? khusus.nama : kamus.lihat;
+  return { ...row, action: nama };
+}
+
 /** Antrean server → antrean meja (baris ditukar aksinya menurut izin). `desk` = kunci meja `RoleDesk`. */
 export function roleDeskQueues(queues, desk, perms) {
   return (Array.isArray(queues) ? queues : []).map((q) => ({
-    ...q, rows: (Array.isArray(q.rows) ? q.rows : []).map((r) => barisRoleDesk(r, q.id, desk, perms)),
+    ...q, rows: (Array.isArray(q.rows) ? q.rows : []).map((r) => namaKerja(barisRoleDesk(r, q.id, desk, perms), q.id, perms)),
   }));
 }

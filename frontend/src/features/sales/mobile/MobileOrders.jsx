@@ -3,6 +3,8 @@ import MobileAmendSheet from "./MobileAmendSheet";
 import MobileOrderJourney from "./MobileOrderJourney";
 import MobileArReceipt from "./MobileArReceipt";
 import SoApprovalsPanel from "../../orders/SoApprovalsPanel";
+import OrderLotApproval from "../../orders/OrderLotApproval";   // G1-D — sama dengan detail SO desktop
+import { useTempatPesanan } from "../../../components/KotaSelect";
 import DispatchPaymentGatePanel from "../../orders/DispatchPaymentGatePanel";   // LB-T8 — Bayar sebelum gudang + Lapor bayar di HP
 import VerifyOrderDialog from "../../sales_admin/VerifyOrderDialog";
 import ReleaseToWarehouseDialog from "../../sales_admin/ReleaseToWarehouseDialog";
@@ -13,7 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ClipboardList, Search, PackageX, ChevronDown, FileEdit, ClipboardCheck, CheckCircle2, PackageSearch, Wallet, RotateCcw } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { StagePill, SubStatusChips } from "../../../components/SoStatusBadges";
-import { hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
+import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
 import { teksAlamat } from "../../../utils/alamatPelanggan";
@@ -28,13 +30,13 @@ const ACTIVE = ["reserved", "waiting_approval", "approved", "confirmed", "partia
 
 // Admin Sales: verifikasi & konfirmasi hanya relevan sebelum barang diproses gudang.
 const PRE_CONFIRM = ["reserved", "waiting_approval", "approved", "waiting_stock"];
-const SHIPPED = ["shipped", "partially_shipped", "dispatched", "delivered", "done"];
 
 // Cek UI UAT v3 (S11) — sample gratis dulu tampil "Belum bayar · Rp 0" + tombol Catat bayar.
 const isFreeSample = (o) => o.sample_billing === "free" || (o.order_type === "sample" && !Number(o.grand_total || 0));
 
 export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh, role, user, focusId, onReturn, onDashboard }) {
   const [q, setQ] = useState("");
+  const tempatPesanan = useTempatPesanan();   // G1-D — nama kota & tempat ambil
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState(focusId || null);
   const [amend, setAmend] = useState(null);
@@ -151,9 +153,11 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                       <span className="tabular-nums text-[#0058CC]">{formatCurrency(total)}</span>
                     </div>
                     {o.fulfillment_method === "ambil"
-                      ? <p className="mt-1.5 text-[11px] m-muted" data-testid={`mobile-order-pickup-${o.id}`}>Diambil di gudang{o.pickup_date ? ` · ${o.pickup_date}` : ""}</p>
+                      ? <p className="mt-1.5 text-[11px] m-muted" data-testid={`mobile-order-pickup-${o.id}`}>Diambil di {tempatPesanan(o).lokasi || "gudang"}{o.pickup_date ? ` · ${o.pickup_date}` : ""}</p>
                       : o.shipping_address && <p className="mt-1.5 text-fs-12 m-muted">{teksAlamat(o.shipping_address) ? `Kirim ke: ${[o.shipping_address.recipient_name, teksAlamat(o.shipping_address)].filter(Boolean).join(" · ")}` : "Alamat kirim belum diisi"}</p>}
+                    {tempatPesanan(o).kota && <p className="text-[11px] m-muted" data-testid={`mobile-order-city-${o.id}`}>Lokasi: {tempatPesanan(o).kota}</p>}
                     {o.payment_term_name && <p className="text-[11px] m-muted">Termin: {o.payment_term_name}</p>}
+                    {user && <div className="mt-2"><OrderLotApproval order={o} user={user} onChanged={onRefresh} testPrefix={`mobile-order-lot-${o.id}`} /></div>}
                     {canConfirm && PRE_CONFIRM.includes(o.status) && (
                       <div className="mt-2 grid grid-cols-2 gap-2" data-testid={`mobile-order-admin-actions-${o.id}`}>
                         {!o.release?.requested && (
@@ -179,7 +183,7 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                           <Wallet size={14} /> Catat bayar
                         </button>
                       )}
-                      {SHIPPED.includes(o.status) && onReturn && (
+                      {bisaDiretur(o) && onReturn && (
                         <button className="secondary-button flex items-center justify-center gap-1.5 py-2.5 text-[12px]" onClick={() => onReturn(o)} data-testid={`mobile-order-return-${o.id}`}>
                           <RotateCcw size={14} /> Ajukan retur
                         </button>

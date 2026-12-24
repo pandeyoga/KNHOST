@@ -104,6 +104,8 @@ async def list_products(request: Request, orderable_only: bool = False,
     for p in products:
         if p.get('template_id') in parent_names:
             p['template_name'] = parent_names[p['template_id']]
+    from services.warna_varian import pasang_warna   # G5-B (S16) — `warna_hex` dari Pustaka Warna, dihitung saat dibaca
+    await pasang_warna(products)
     return [public_product(p, actor, manage=manage) for p in products]
 
 
@@ -246,6 +248,8 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
                 data[num_field] = parse_decimal(data[num_field])
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=f"{num_field}: {exc}")
+    if "reorder_point" in data or "reorder_qty" in data:   # G1-I (X1-12) — titik sendiri, tidak lagi ikut bawaan PT
+        data["titik_pesan_sendiri"] = True
     check = _apply_domain(data, existing)
     data["needs_review"] = check["needs_review"]
     data["needs_review_reasons"] = check["needs_review_reasons"]
@@ -310,6 +314,8 @@ async def get_product(product_id: str, request: Request) -> Dict[str, Any]:
     line_scope.assert_can_touch(actor, product, what=f"Produk '{product.get('name', product_id)}'")
     from dependencies import has_permission
     from services.catalog_access import public_product
+    from services.warna_varian import pasang_warna
+    await pasang_warna([product])
     return public_product(safe_doc(product), actor, manage=await has_permission(actor, "product", "update"))
 
 

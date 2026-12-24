@@ -62,12 +62,13 @@ export function useQc2Approval(ret) {
   return { active, value, setValue, block: active ? qc2ApproveBlock(ret, value) : "", payload: () => qc2Payload(value) };
 }
 
-/** Foto pemeriksaan awal per roll (`attachments[]` ber-`roll_id`, belum dihapus) — bukti di samping tanda & perkiraan. */
+/** Foto bukti per roll (`attachments[]`, belum dihapus); kunci "" = foto untuk seluruh retur (G6-C: diambil satu kali). */
 export function rollPhotos(ret) {
   const per = {};
   for (const a of ret?.attachments || []) {
-    if (a.is_deleted || !a.roll_id) continue;
-    (per[a.roll_id] = per[a.roll_id] || []).push({ id: a.id, filename: a.filename, content_type: a.content_type,
+    if (a.is_deleted) continue;
+    const kunci = a.roll_id || "";
+    (per[kunci] = per[kunci] || []).push({ id: a.id, filename: a.filename, content_type: a.content_type,
       url: `${API}/sales-returns/${ret.id}/attachments/${a.id}/download` });
   }
   return per;
@@ -75,14 +76,14 @@ export function rollPhotos(ret) {
 
 function RollPhotos({ rolls, photos }) {
   const [open, setOpen] = useState(null);   // {items, index}
-  const rows = rolls.filter((r) => (photos[r.rid] || []).length);
+  const rows = [{ rid: "", no: "Semua barang" }, ...rolls].filter((r) => (photos[r.rid] || []).length);
   if (!rows.length) return null;
   return (
     <div data-testid="qc2-photos" className="space-y-1">
       <p className="text-kn-text-2">Foto dari toko</p>
       {rows.map((r) => (
-        <div key={r.rid} className="flex flex-wrap items-center gap-2" data-testid={`qc2-photos-${r.no}`}>
-          <span className="w-24 font-mono font-semibold">{r.no}</span>
+        <div key={r.rid} className="flex flex-wrap items-center gap-2" data-testid={`qc2-photos-${r.rid ? r.no : "umum"}`}>
+          <span className="w-24 font-semibold">{r.no}</span>
           {photos[r.rid].map((p, i) => (
             <AttachmentThumb key={p.id} item={p} size={48} testId={`qc2-photo-${p.id}`}
               onOpen={() => setOpen({ items: photos[r.rid], index: i })} />
@@ -117,7 +118,7 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
 
   return (
     <div className="space-y-2 rounded-lg border border-kn-divider bg-white p-3 text-fs-12" data-testid="qc2-approval-fields">
-      <p className="font-semibold text-kn-text">Pemeriksaan awal di toko (HP sales)</p>
+      <p className="font-semibold text-kn-text">Yang perlu diperiksa sebelum disetujui</p>
       {flags.length > 0 && (
         <div data-testid="qc2-flagged" className="space-y-1.5">
           <ul className="space-y-0.5">

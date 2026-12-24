@@ -9,17 +9,18 @@
  * gudang) → hasil sukses = toast, lalu hanya kartu terkait yang dimuat ulang.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Inbox } from "lucide-react";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import { can } from "../../config/roles";
 import { toast } from "@/hooks/use-toast";
 import { apiErrorText } from "../../utils/apiError";
 import DeskQueueCard, { DeskQueueCardSkeleton, inPlaceOf } from "../sales_admin/DeskQueueCard";
 import SoTrackerCard from "../sales_admin/SoTrackerCard";
-import { orderDeskQueues, splitPantau } from "../sales_admin/deskQueueOrder";
+import { splitPantau } from "../sales_admin/deskQueueOrder";
 import ReleaseToWarehouseDialog from "../sales_admin/ReleaseToWarehouseDialog";
 import { soTrackerLink } from "../sales_admin/workDeskApi";
 import DeskFrame, { DESK_GRID_CLASS } from "../desks/DeskFrame";
+import DeskQueueGrid from "../desks/DeskQueueGrid";
 import { markDeskReturn } from "../desks/deskSession";
 import SamplePaymentApproveDialog from "./SamplePaymentApproveDialog";
 import { askReason } from "../../services/confirmService";
@@ -123,12 +124,9 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
       {[0, 1, 2, 3].map((i) => <DeskQueueCardSkeleton key={i} testPrefix={P} index={i} />)}
     </div>
   ) : split.antrean.length === 0 ? (
-    <div className="section-card section-pad text-center text-fs-13 text-kn-text-2" data-testid={`${P}-empty`}>
-      <Inbox size={24} className="mx-auto mb-2 text-kn-neutral" aria-hidden="true" />
-      Belum ada antrean untuk PT yang sedang Anda lihat.
-    </div>
+    <EmptyState testId={`${P}-empty`} title="Belum ada antrean" text="Tidak ada pekerjaan untuk PT yang sedang Anda lihat." />
   ) : (
-    <div className={DESK_GRID_CLASS}>{orderDeskQueues(split.antrean).map(card)}</div>
+    <DeskQueueGrid queues={split.antrean} testPrefix={P} kartu={card} />
   );
 
   const tracker = can(perms, "order", "view") && (
@@ -139,7 +137,7 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
   const pantau = tracker || split.pantau.length > 0 ? (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {tracker}
-      {split.pantau.length > 0 && <div className={DESK_GRID_CLASS}>{split.pantau.map(card)}</div>}
+      {split.pantau.length > 0 && <DeskQueueGrid queues={split.pantau} testPrefix={P} kartu={card} />}
     </div>
   ) : null;
 

@@ -322,6 +322,8 @@ app.include_router(process_recipes.router)
 app.include_router(makloon_orders.router)
 from routers import makloon_wip as _makloon_wip  # noqa: E402 — G2-F stok WIP di mitra (posisi, rantai, progres)
 app.include_router(_makloon_wip.router)
+from routers import perkiraan_selesai as _perkiraan_selesai  # noqa: E402 — G6-A perkiraan selesai yang diisi divisi
+app.include_router(_perkiraan_selesai.router)
 from routers import makloon_daftar_kirim as _makloon_daftar_kirim  # noqa: E402 — GRG saran roll utuh + daftar kirim
 app.include_router(_makloon_daftar_kirim.router)
 from routers import makloon_hasil as _makloon_hasil  # noqa: E402 — G5-D aturan hasil makloon + perkiraan hasil jadi
@@ -443,6 +445,8 @@ from routers import tax_remittances as _tax_remittances  # noqa: E402 — G1-B S
 app.include_router(_tax_remittances.router)
 from routers import penjualan_saya as _penjualan_saya  # noqa: E402 — G4-E (N2-b) layar Penjualan Saya
 app.include_router(_penjualan_saya.router)
+from routers import dasbor_penjualan as _dasbor_penjualan  # noqa: E402 — G5-A Dasbor Penjualan
+app.include_router(_dasbor_penjualan.router)
 from routers import todo as _todo  # noqa: E402 — G4-E (N5-1) Tugas Saya (manual & berulang)
 app.include_router(_todo.router)
 from routers import expense_vendors as _expense_vendors  # noqa: E402 — G4-C (VB-1) vendor non-produk + ubah jenis
@@ -461,11 +465,15 @@ from routers import ekatalog as _ekatalog  # noqa: E402 — G8-A e-katalog (susu
 app.include_router(_ekatalog.router)
 from routers import ekatalog_publik as _ekatalog_publik  # noqa: E402 — G8-A halaman e-katalog untuk pelanggan
 app.include_router(_ekatalog_publik.router)
+from routers import etalase as _etalase  # noqa: E402 — gelombang besar G5-B bagian sorotan etalase kasir
+app.include_router(_etalase.router)
 from routers import bs as _bs  # noqa: E402 — BSK-T3 Barang BS: Stok BS, karung kiloan, jenis
 app.include_router(_bs.router)
 # RQC — retur QC dua tahap
 from routers import sales_returns_qc2 as _sales_returns_qc2  # noqa: E402 — RQC-T1 pemeriksaan awal retur (HP sales)
 app.include_router(_sales_returns_qc2.router)
+from routers import sales_returns_form as _sales_returns_form  # noqa: E402 — G6-C form retur ringkas (komputer & HP)
+app.include_router(_sales_returns_form.router)
 from routers import return_manifests as _return_manifests  # noqa: E402 — RQC-T6 kiriman retur ke Rancamalang
 app.include_router(_return_manifests.router)
 from routers import return_claims as _return_claims  # noqa: E402 — RQC-T9 draf klaim retur ke pemasok/makloon

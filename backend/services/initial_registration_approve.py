@@ -6,7 +6,8 @@ Per kelompok (rencana `initial_registration_plan.build_plan`, angka sama dengan 
   2. baris lain → roll BARU `create_inbound_roll(acquired_via="initial_registration")` ber-id deterministik
      (sesi:baris), biaya rata-rata beku (K-OPN-02), tag RFID ditautkan `rfid_service.encode_tag(..., epc=...)`;
   3. roll lama tanpa pasangan → dihapus (`write_off_missing` tanpa jurnal per roll);
-  4. SATU jurnal selisih per kelompok (`gl.post_cycle_count_variance`, idempoten per source_id `sesi:reg:kelompok`)
+  4. SATU jurnal selisih per kelompok (`stock_count_service.jurnal_selisih`, idempoten per source_id
+     `sesi:reg:kelompok`; PT bermode adaptasi: tanpa jurnal)
      — hanya bila kelompok tuntas (atau pengecualian diterima penyetuju).
 Semua langkah idempoten → aman diulang sesudah gangguan; klaim saga sesi mencegah dua penyetuju bersamaan
 (gagal di tengah: kunci dilepas supaya pengulangan MELANJUTKAN). Sesi tuntas → area "terverifikasi pendaftaran"
@@ -21,6 +22,8 @@ from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
+from services import pintu_status
+from services import adaptasi_service
 from services import initial_registration_plan as plan_svc
 
 LINES = "initial_registration_lines"   # sama dengan initial_registration_plan.LINES
@@ -82,7 +85,8 @@ def _roll_stamp(session: Dict[str, Any], line: Dict[str, Any], actor: str) -> Di
             "updated_at": now_iso()}
 
 
-async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, Any], actor: str) -> Dict[str, Any]:
+async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, Any], actor: str,
+                 tanda: Dict[str, Any]) -> Dict[str, Any]:
     from services import stock_count_roll_service as rcs
     key, ref = f"reg_{old['id']}", f"{session['id']}:reg:{old['id']}"
     out = await rcs.resume_roll_op(session, key, CONFLICT)
@@ -103,7 +107,7 @@ async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, A
         if line["bin_id"] != old.get("bin_id"):
             moves.append({"qty": 0.0, "type": "cycle_count_relocation", "extra": {"from_bin_id": old.get("bin_id"), "to_bin_id": line["bin_id"]}})
         if abs(diff) > EPS:
-            moves.append({"qty": diff, "type": "cycle_count_adjustment", "extra": {}})
+            moves.append({"qty": diff, "type": "cycle_count_adjustment", "extra": dict(tanda)})
         roll = {k: old.get(k) for k in rcs.ROLL_FIELDS if k != "_id"}
         result = {"status": "applied", "roll_id": old["id"], "roll_no": old.get("roll_no"), "reused": True,
                   "old_qty": float(old["length_remaining"]), "qty": new_qty, "qty_diff": diff,
@@ -114,14 +118,16 @@ async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, A
     return out
 
 
-async def _create(session: Dict[str, Any], line: Dict[str, Any], cost: float, actor: str) -> Dict[str, Any]:
+async def _create(session: Dict[str, Any], line: Dict[str, Any], cost: float, actor: str,
+                  tanda: Dict[str, Any]) -> Dict[str, Any]:
     from services.roll_service import create_inbound_roll
     rid = new_roll_id(session["id"], line["id"])
     roll = await create_inbound_roll(
         line["product_id"], session["warehouse_id"], line["owner_entity_id"], round(float(line["qty"]), 4), roll_id=rid,
         bin_id=line["bin_id"], acquired_via="initial_registration", ref_id=session["id"], created_by=actor, unit_cost=cost,
         lot=line.get("lot") or f"REG-{session['id'][-8:].upper()}", dye_lot=line.get("dye_lot") or "", lot_source="adjustment",
-        lot_source_ref={"type": "initial_registration", "session_id": session["id"], "line_id": line["id"]})
+        lot_source_ref={"type": "initial_registration", "session_id": session["id"], "line_id": line["id"]},
+        movement_meta=tanda or None)
     await db.inventory_rolls.update_one({"id": rid}, {"$set": {**_roll_stamp(session, line, actor),
                                                                "bin_code": line.get("bin_code", "")}})
     return {"status": "applied", "roll_id": rid, "roll_no": roll.get("roll_no"), "reused": False,
@@ -130,19 +136,22 @@ async def _create(session: Dict[str, Any], line: Dict[str, Any], cost: float, ac
 
 
 async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, accept_exceptions: bool) -> Dict[str, Any]:
-    from services import gl_service as gl
     from services import stock_count_roll_service as rcs
+    from services import stock_count_service as scs
     from services.roll_service import rebuild_balance
     sid = session["id"]
     old_ids = {r["id"] for r in g["old"]}
+    # G1-I (X1-17) — PT mode adaptasi: dibaca sebelum menulis; mutasinya bertanda `adaptasi`, sama dengan opname
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(g["owner_entity_id"])
+    tanda = {"adaptasi": True} if tanpa else {}
     lines_out: List[Dict[str, Any]] = []
     exceptions: List[Dict[str, Any]] = []
     for ln in g["lines"]:
         if ln.get("status") == "applied":
             lines_out.append(ln.get("result") or {})
             continue
-        r = await (_reuse(session, ln, ln["reuse_roll"], actor) if ln.get("reuse_roll")
-                   else _create(session, ln, float(g["unit_cost"] or 0), actor))
+        r = await (_reuse(session, ln, ln["reuse_roll"], actor, tanda) if ln.get("reuse_roll")
+                   else _create(session, ln, float(g["unit_cost"] or 0), actor, tanda))
         if r.get("status") == "applied":
             t = await link_tag(session, r["roll_id"], ln, actor, old_ids)
             r = {**r, "tag_id": t.get("tag_id")} if t["ok"] else {**r, "status": "exception", "message": t["message"]}
@@ -174,12 +183,10 @@ async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, ac
                            "written_off": sum(1 for e in g["missing"] if e["id"] in wos), "journal_id": None, "at": now_iso(), "by": actor}
     if not exceptions or accept_exceptions:
         src = f"{sid}:reg:{g['key']}"
-        je = await gl.post_cycle_count_variance(source_id=src, entity_id=g["owner_entity_id"], amount_signed=value,
-                                                label=f"Pendaftaran awal {session.get('number') or session.get('name')} · {g['sku']}")
-        if not je:
-            je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": src,
-                                                    "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
-        res.update({"journal_id": (je or {}).get("id"), "status": "applied" if not exceptions else "accepted_with_exceptions"})
+        jurnal = await scs.jurnal_selisih(
+            src, g["owner_entity_id"], value,
+            f"Pendaftaran awal {session.get('number') or session.get('name')} · {g['sku']}", tanpa=tanpa)
+        res.update({**jurnal, "status": "applied" if not exceptions else "accepted_with_exceptions"})
     await rebuild_balance(g["product_id"], session["warehouse_id"], g["owner_entity_id"])
     return res
 
@@ -242,7 +249,7 @@ async def approve(session: Dict[str, Any], keys: List[str], actor: str, allowed:
             await _saga.mark_failed("cycle_count_sessions", session["id"], "status berubah di luar klaim (reg_approve)")
             raise HTTPException(status_code=409, detail="Sesi berubah bersamaan — muat ulang (kunci saga terlihat).")
     else:
-        await db.cycle_count_sessions.update_one({"id": session["id"]}, _saga.finish_set(final))
+        await pintu_status.tulis("cycle_count_sessions", {"id": session["id"]}, _saga.finish_set(final))
     return {"results": results, "complete": complete, "session": await load(session["id"])}
 
 

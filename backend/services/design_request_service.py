@@ -31,7 +31,9 @@ Melanggar batas itu berarti membuat dokumen ke-4 yang saling menimpa.
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
+from services.book_date import tanggal_buku
 from services import line_scope
 
 COLL = "design_requests"
@@ -85,7 +87,7 @@ class DesignRequestError(ValueError):
 
 # ─── Util kecil ──────────────────────────────────────────────────────────────
 def _today() -> str:
-    return now_iso()[:10]
+    return tanggal_buku()   # G1-I (X1-13) — tanggal WIB
 
 
 async def _clean_colors(rows: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
@@ -127,8 +129,10 @@ async def _save(doc: Dict[str, Any], event: str, label: str, actor: Dict[str, An
     patch = dict(fields)
     patch["updated_at"] = now_iso()
     entry = timeline_entry(event, label, actor.get("name", ""), note)
-    await db[COLL].update_one({"id": doc["id"]},
-                              {"$set": patch, "$push": {"history": entry}})
+    await pintu_status.tulis(COLL, {"id": doc["id"]},
+                             {"$set": patch, "$push": {"history": entry}}, aktor=actor, catatan=note)
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(doc)   # G6-A — perkiraan pesanan khususnya ikut dihitung ulang
     return await get_one(doc["id"])  # type: ignore[return-value]
 
 

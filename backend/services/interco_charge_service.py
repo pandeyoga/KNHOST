@@ -43,7 +43,10 @@ EPS = 0.005
 LEASE_MINUTES = 2   # jatah kerja satu pelunasan yang sedang berjalan; batas teknis, bukan aturan bisnis
 
 PESAN_TIDAK_ADA = "Tagihan antar-PT tidak ditemukan."
-PESAN_DILUNASI = "Tagihan antar-PT {nomor} sudah dilunasi sebagian. Batalkan pelunasannya dulu."
+#: G1-I (X1-09) — uang pelunasan sudah berpindah antar-PT dan tidak punya aksi batal; pesannya menunjuk jalan koreksi
+#: yang ada di layar (dulu "Batalkan pelunasannya dulu").
+PESAN_DILUNASI = ("Tagihan antar-PT {nomor} sudah dibayar, jadi penggajian ini tidak bisa dianulir. Betulkan "
+                  "selisihnya lewat penggajian Susulan, atau baris penyesuaian di Lembar Insentif bulan berikutnya.")
 PESAN_SEDANG = "Tagihan antar-PT {nomor} sedang diproses. Muat ulang."
 
 

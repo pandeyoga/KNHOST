@@ -545,7 +545,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   cursor: pointer;
   border-radius: 6px;
 }
-.data-table .link-button { white-space: nowrap; }
+.data-table .link-button { white-space: nowrap; padding-inline: 0; }   /* isi sel sejajar judul kolomnya */
 .link-button:hover:not(:disabled) { background: rgba(0, 122, 255, 0.08); }
 .link-button:disabled { opacity: .5; cursor: not-allowed; }
 
@@ -759,6 +759,9 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   .filter-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .filter-chips::-webkit-scrollbar { display: none; }
   .filter-chip { flex-shrink: 0; }
+  /* Chip sebagai ISIAN form (bukan saringan daftar): seluas jari dan turun baris, supaya tidak ada pilihan yang tersembunyi. */
+  .filter-chips.chips-isian { flex-wrap: wrap; overflow-x: visible; gap: 8px; }
+  .chips-isian .filter-chip { min-height: var(--touch-min); padding: 8px 14px; font-size: var(--fs-14); }
 }
 
 /* ── ResponsiveTable — kepala tabel SELALU ada (juga saat memuat/kosong/galat); satu baris teks; di ≤640 px baris ringkas
@@ -814,6 +817,10 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 .rt-card-field { min-width: 0; }
 .rt-card-field dt { font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
 .rt-card-field dd { margin: 0; font-size: 14px; line-height: 20px; color: var(--kn-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-card-field-lebar { grid-column: 1 / -1; }
+.rt-card-field-lebar dd { white-space: normal; overflow-wrap: anywhere; }
+.rt-card .link-button { padding-inline: 0; font-size: 14px; }
+.rt-card-title .link-button { font-size: inherit; }
 .rt-card-field dd.text-right { text-align: left; font-variant-numeric: tabular-nums; }
 .rt-card-more { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; font-size: 14px; font-weight: 700; color: var(--kn-action); }
 .rt-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 6px; }
@@ -836,6 +843,7 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 .link-card-readonly .link-card-icon { color: #8E8E93; }
 @media (max-width: 640px) {
   .link-card { flex-wrap: wrap; }
+  .link-card-text { flex-basis: 200px; min-width: 200px; }
   .link-card-open { margin-left: auto; }
 }
 
@@ -957,6 +965,51 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
   .kn-toolbar-actions > .primary-button { flex: 1; }
 }
 
+/* ── Menu aksi lain satu baris (RowMenu). ── */
+.kn-menu-item {
+  display: flex; width: 100%; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px;
+  background: none; text-align: left; font-size: 13px; line-height: 18px; color: var(--kn-text); cursor: pointer;
+}
+.kn-menu-item:hover, .kn-menu-item:focus-visible { background: var(--kn-side); outline: none; }
+.kn-menu-item:disabled { color: var(--kn-text-2); cursor: not-allowed; opacity: .6; }
+.kn-menu-item.kn-menu-bahaya { color: var(--kn-danger-text); }
+.kn-menu-item > svg { flex-shrink: 0; }
+@media (max-width: 640px) { .kn-menu-item { min-height: 44px; font-size: 14px; line-height: 20px; } }
+
+/* ── Isi laporan keuangan (ReportTable): baris jumlah tebal, baris akhir berlatar. ── */
+.kn-laporan .kn-lap-judul td { height: 40px; font-weight: 700; color: var(--kn-text); }
+.kn-laporan .kn-lap-jumlah { font-weight: 700; }
+.kn-laporan .kn-lap-akhir { font-weight: 700; background: var(--kn-side); }
+.kn-lap-akun { max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.kn-lap-akun:hover, .kn-lap-akun:focus-visible { color: var(--kn-action); text-decoration: underline; outline: none; }
+@media (max-width: 640px) { .kn-lap-akun { min-height: 44px; white-space: normal; } .kn-laporan .kn-lap-judul { background: var(--kn-side); } }
+
+/* ── Kepala bagian yang bisa dilipat (Tutup Buku). ── */
+.kn-lipat-bagian { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 8px; padding: 8px 12px; border: 0; background: none; font-size: 13px; color: inherit; text-align: left; cursor: pointer; }
+.kn-lipat-bagian:hover, .kn-lipat-bagian:focus-visible { background: var(--kn-side); outline: none; }
+
+/* ── Tanda peringatan di samping nama (Faktur Keluaran: data pajak belum lengkap); tombol bila bisa dibuka. ── */
+.kn-tanda-peringatan { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font-size: 12px; color: var(--kn-warning-text); }
+button.kn-tanda-peringatan { cursor: pointer; }
+button.kn-tanda-peringatan:hover, button.kn-tanda-peringatan:focus-visible { text-decoration: underline; outline: none; }
+@media (max-width: 640px) { button.kn-tanda-peringatan { min-width: 44px; min-height: 44px; justify-content: center; margin-block: -12px; } }
+
+/* ── Tombol lipat baris bertingkat (TreeCell). ── */
+.kn-tree-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: 4px; border: 0; border-radius: 6px; background: none; color: var(--kn-text-2); }
+button.kn-tree-toggle { cursor: pointer; }
+button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: var(--kn-side); color: var(--kn-text); outline: none; }
+@media (max-width: 640px) { .kn-tree-toggle { width: 28px; } button.kn-tree-toggle { height: 44px; } }
+
+/* ── Langkah bernomor (LangkahList): angka → centang hijau bila beres, tanda seru bila perlu dilihat. ── */
+.kn-langkah { list-style: none; margin: 0; padding: 0; }
+.kn-langkah > li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; padding-bottom: 24px; position: relative; }
+.kn-langkah > li:not(:last-child)::before { content: ""; position: absolute; left: 13.5px; top: 32px; bottom: 4px; width: 1px; background: var(--kn-divider); }
+.kn-langkah-no { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; background: var(--kn-side); color: var(--kn-text); font-size: 13px; font-weight: 700; }
+.kn-langkah-no[data-tone="success"] { background: var(--kn-success-soft); color: var(--kn-success-text); }
+.kn-langkah-no[data-tone="warning"] { background: var(--kn-warning-soft); color: var(--kn-warning-text); }
+.kn-langkah-no[data-tone="danger"] { background: var(--kn-danger-soft); color: var(--kn-danger-text); }
+.kn-langkah-judul { display: flex; min-height: 28px; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; font-size: 14px; }
+
 /* ── Baris kartu angka: tinggi sama, 2 kolom di HP. ── */
 .kn-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
 @media (min-width: 641px) {
@@ -980,3 +1033,25 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 }
 @keyframes kn-sheet-in { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .kn-sheet { animation: none !important; } }
+
+/* ── Layar pengaturan: satu baris per aturan, diubah di tempat (AturanList). ── */
+.kn-aturan-judul { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text); }
+.kn-aturan { border: 1px solid var(--kn-divider); border-radius: 12px; }
+.kn-aturan-butir + .kn-aturan-butir { border-top: 1px solid var(--kn-divider); }
+.kn-aturan-butir.is-buka { background: var(--kn-side); }
+.kn-aturan-butir:first-child { border-radius: 12px 12px 0 0; }
+.kn-aturan-butir:last-child { border-radius: 0 0 12px 12px; }
+.kn-aturan-baris { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; font-size: 14px; line-height: 20px; }
+.kn-aturan-nama { display: inline-flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 6px; }
+.kn-aturan-nilai { font-weight: 700; text-align: right; }
+.kn-aturan-asal { min-width: 120px; font-size: 13px; color: var(--kn-text-2); }
+.kn-aturan-ubah { min-width: 48px; justify-content: flex-end; }
+.kn-aturan-isi { padding: 4px 16px 16px; }
+@media (max-width: 640px) {
+  .kn-aturan-baris { flex-wrap: wrap; gap: 2px 12px; padding: 8px 12px; }
+  .kn-aturan-nama { flex-basis: 100%; }
+  .kn-aturan-nilai { flex: 1 1 0; text-align: left; }
+  .kn-aturan-asal { min-width: 0; }
+  .kn-aturan-ubah { min-height: 44px; }
+  .kn-aturan-isi { padding: 4px 12px 12px; }
+}

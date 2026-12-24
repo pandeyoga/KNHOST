@@ -86,3 +86,12 @@ export const TIER_META = {
   admin: { label: "Manajer + Admin", cls: "pill-danger" },
 };
 export const tierMeta = (tier) => TIER_META[tier] || TIER_META.manager;
+
+/** Kalimat hasil "jalankan eskalasi SLA" (status tugas terjadwal: success, sebagian, atau failed). */
+export function pesanEskalasi(run) {
+  const dibuat = Number(run?.created || 0);
+  if (run?.status === "sebagian") return `${dibuat} peringatan terkirim, ${run?.gagal || 0} gagal: ${run?.detail || ""}`;
+  if (run?.status !== "success") return `Gagal menjalankan eskalasi: ${run?.error || "tidak diketahui"}`;
+  return dibuat > 0 ? `${dibuat} peringatan terkirim: ${run?.detail || ""}`
+    : `Tidak ada peringatan baru: ${run?.detail || "semua sudah dikirim hari ini"}. Satu ronde hanya diperingatkan sekali per hari.`;
+}

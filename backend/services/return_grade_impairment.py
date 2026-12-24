@@ -10,6 +10,7 @@ from core_utils import new_id, now_iso
 from db import db
 from services import gl_service
 from services import roll_cost_history as _cost_history
+from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.return_policy_service import return_assumptions
 
 COLL = "return_grade_impairments"
@@ -50,8 +51,10 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
         return None
     sid = f"{ret['id']}:{roll['id']}"
     label = f"{roll.get('roll_no') or roll['id']} (retur {ret.get('number', '')}) {old_grade}→{new_grade}"
-    je = await gl_service.post_return_grade_impairment(source_id=sid, entity_id=owner,
-                                                        amount=calc["amount"], label=label)
+    # G1-I — PT mode adaptasi: nilai roll tetap turun, buku besar tidak disentuh
+    tanpa = await penyesuaian_tanpa_jurnal(owner)
+    je = None if tanpa else await gl_service.post_return_grade_impairment(
+        source_id=sid, entity_id=owner, amount=calc["amount"], label=label)
     new_unit = round(book - calc["unit_loss"], 2)
     base = float(roll.get("base_unit_cost") or book)
     upd = await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {
@@ -66,7 +69,8 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
            "unit": roll.get("unit", ""), "list_price": float(prod.get("price") or 0),
            "factor_before": f_old, "factor_after": f_new, "book_unit_before": round(book, 2),
            "book_unit_after": new_unit, **calc, "je_id": (je or {}).get("id", ""),
-           "je_number": (je or {}).get("number", ""), "created_by": actor, "created_at": now_iso()}
+           "je_number": (je or {}).get("number", ""), "created_by": actor, "created_at": now_iso(),
+           **({"tanpa_jurnal": True} if tanpa else {})}
     await db[COLL].insert_one(dict(doc))
     await db.sales_returns.update_one({"id": ret["id"]}, {"$inc": {"grade_impairment_total": calc["amount"]},
                                                          "$set": {"updated_at": now_iso()}})

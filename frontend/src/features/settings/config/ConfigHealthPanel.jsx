@@ -9,10 +9,15 @@
  * Sumber: GET /api/config/health (registry × pemindaian kode nyata).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ShieldCheck, RefreshCw, AlertTriangle, Ban, CheckCircle2, Search, Loader2,
-} from "lucide-react";
+import { ShieldCheck, RefreshCw, AlertTriangle, Ban } from "lucide-react";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { HelpTip } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
 import usePagedRows from "@/hooks/usePagedRows";
 import { configApi, errMsg, WIRING_LABEL, WIRING_TONE } from "./configApi";
 import { CONFIG_GROUPS } from "./configDeepLink";
@@ -31,6 +36,7 @@ export default function ConfigHealthPanel({ onOpenSetting }) {
   const [busy, setBusy] = useState(true);
   const [q, setQ] = useState("");
   const [only, setOnly] = useState("");
+  const [buka, setBuka] = useState(null);      // baris yang rinciannya terbuka
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -98,145 +104,87 @@ export default function ConfigHealthPanel({ onOpenSetting }) {
               : `Diperiksa ${data?.total || 0} pengaturan: setiap pengaturan yang berstatus aktif punya kode pembaca yang nyata, sehingga mengubahnya pasti berefek. Tidak ada tombol palsu.`}
           </p>
         </div>
-        <button className="btn-secondary btn-sm" onClick={load} disabled={busy}
-          data-testid="cfg-health-refresh">
-          {busy ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Periksa ulang
-        </button>
+        <Button kecil icon={RefreshCw} onClick={load} sibuk={busy} testId="cfg-health-refresh">Periksa ulang</Button>
       </div>
 
-      <div className="cfg-health-cards">
-        {orderedStatuses.map((s) => {
-          const n = Number(summary[s] || 0);
-          // Nol masalah TIDAK boleh tampil merah/oranye — itu justru kabar baik.
-          const tone = n === 0 && (s === "STALE" || s === "MISSING") ? "muted" : WIRING_TONE[s];
-          return (
-            <button
-              key={s}
-              className={`cfg-health-kpi tone-${tone} ${only === s ? "active" : ""}`}
-              onClick={() => setOnly(only === s ? "" : s)}
-              data-testid={`cfg-health-kpi-${s}`}
-              title={helpFor(s)}
-            >
-              <span className="cfg-health-kpi-num">{n}</span>
-              <span className="cfg-health-kpi-label">{WIRING_LABEL[s]}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* G2-B — catatan riwayat dokumen yang gagal ditulis tidak menggagalkan pekerjaan pengguna; di sinilah ia terlihat. */}
+      {Number(data.kejadian?.gagal) > 0 && (
+        <div className="notice-bar warning" role="status" data-testid="cfg-health-kejadian">
+          <span>
+            {data.kejadian.tertunda > 0
+              ? `${data.kejadian.tertunda} riwayat dokumen belum tercatat dan akan dicoba lagi otomatis.`
+              : `${data.kejadian.gagal} riwayat dokumen sempat gagal tercatat sejak server menyala, sekarang tidak ada yang tertunda.`}
+            {data.kejadian.contoh?.length ? ` Contoh: ${data.kejadian.contoh.slice(-3).join(", ")}.` : ""}
+          </span>
+        </div>
+      )}
+
+      <MetricRow testId="cfg-health-kpi" items={orderedStatuses.map((s) => ({
+        label: WIRING_LABEL[s], value: Number(summary[s] || 0), active: only === s, testId: `cfg-health-kpi-${s}`,
+        // Nol masalah tidak boleh tampil merah: itu justru kabar baik (MetricRow menetralkan angka nol).
+        tone: s === "MISSING" ? "var(--kn-danger)" : s === "STALE" ? "var(--kn-warning-text)" : undefined,
+        onClick: () => setOnly(only === s ? "" : s),
+      }))} />
       </>) : null}
 
-      <div className="cfg-health-legend" data-testid="cfg-health-legend">
-        <h4>Arti setiap status</h4>
-        <ul>
-          {orderedStatuses.map((s) => (
-            <li key={s}>
-              <span className={`badge-${WIRING_TONE[s]}`}>{WIRING_LABEL[s]}</span>
-              <span>{helpFor(s)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {data ? <div className="cfg-health-toolbar">
-        <label className="cfg-search-wrap cfg-search-sm">
-          <Search size={14} />
-          <input
-            className="form-input"
-            placeholder="Cari pengaturan… (mis. denda, PPN, toleransi)"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            data-testid="cfg-health-search"
-          />
-        </label>
-        {only ? (
-          <button className="btn-secondary btn-sm" onClick={() => setOnly("")}
-            data-testid="cfg-health-clear-filter">
-            Tampilkan semua status
-          </button>
-        ) : null}
-        <span className="cfg-hint-sm">
-          Menampilkan <b>{rows.length}</b> dari {data?.total || 0} pengaturan
-        </span>
-      </div> : null}
-
-      {busy && !data ? <p className="cfg-hint">Memuat…</p> : null}
-
       {data ? (
-        <div className="cfg-table-wrap">
-        <table className="data-table cfg-health-table" data-testid="cfg-health-table">
-          <thead>
-            <tr>
-              <th>Pengaturan</th>
-              <th>Kelompok</th>
-              <th>Tersambung ke sistem?</th>
-              <th>Dibaca oleh</th>
-              <th aria-label="Aksi" />
-            </tr>
-          </thead>
-          <caption className="caption-bottom px-3 py-2">{rows.length > 30 && pgRows.pager}</caption>
-          <tbody>
-            {pgRows.pageRows.map((r) => (
-              <tr key={r.key} data-testid={`cfg-health-row-${r.key}`}>
-                <td>
-                  <b>{r.label}</b>
-                </td>
-                {/* KF-T4 — nama kelompok, bukan id. */}
-                <td>{GROUP_LABEL[r.group] || r.group}</td>
-                <td>
-                  <span className={`badge-${WIRING_TONE[r.wiring_status]}`}>
-                    {WIRING_LABEL[r.wiring_status]}
-                  </span>
-                  {r.wiring_status === "NOT_USED" && r.not_used_reason ? (
-                    <p className="cfg-hint-sm">{r.not_used_reason}</p>
-                  ) : null}
-                  {r.consumers_missing?.length ? (
-                    <p className="cfg-inline-err">
-                      <Ban size={11} /> tak ditemukan: {r.consumers_missing.join(", ")}
-                    </p>
-                  ) : null}
-                  {r.consumers_stale?.length ? (
-                    <p className="cfg-inline-warn">
-                      <AlertTriangle size={11} /> basi: {r.consumers_stale.join(", ")}
-                    </p>
-                  ) : null}
-                </td>
-                <td>
-                  {r.consumer_count > 0 ? (
-                    <span className="cfg-consumer-list">
-                      <CheckCircle2 size={12} /> {r.consumer_count} tempat
-                      {/* KF-T4 — kunci teknis & nama berkas pemakai pindah ke "Detail teknis". */}
-                      <details data-testid={`cfg-health-detail-${r.key}`}>
-                        <summary>Detail teknis</summary>
-                        <code className="cfg-key">{r.key}</code>
-                        {(r.consumers_ok || []).slice(0, 2).map((c) => (
-                          <code key={c}>{c}</code>
-                        ))}
-                        {(r.consumers_unverified || []).map((c) => (
-                          <code key={c} title="Kode tampilan — tidak dibawa ke server ini, jadi tidak diperiksa di sini">{c} (tampilan)</code>
-                        ))}
-                      </details>
-                    </span>
-                  ) : (
-                    <span className="cfg-hint-sm">—</span>
-                  )}
-                </td>
-                <td>
-                  <button className="cfg-link-btn" onClick={() => onOpenSetting?.(r)}
-                    data-testid={`cfg-health-open-${r.key}`}>
-                    Buka pengaturan
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && !busy ? (
-              <tr>
-                <td colSpan={5} className="cfg-empty">Tidak ada pengaturan yang cocok.</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-        </div>
+        <ListToolbar testId="cfg-health-bilah" count={`${rows.length} dari ${data?.total || 0} pengaturan`}
+          actions={only ? (
+            <Button jenis="teks" kecil onClick={() => setOnly("")} testId="cfg-health-clear-filter">Tampilkan semua status</Button>
+          ) : null}>
+          <SearchInput value={q} onChange={setQ} placeholder="Cari pengaturan" testId="cfg-health-search" />
+          <HelpTip testId="cfg-health-legend" label="Arti setiap status"
+            text={orderedStatuses.map((s) => `${WIRING_LABEL[s]}: ${helpFor(s)}`).join(" ")} />
+        </ListToolbar>
       ) : null}
+
+      {data || busy ? (
+        <ResponsiveTable testId="cfg-health-table" rows={pgRows.pageRows} rowKey="key" what="pengaturan" loading={busy && !data}
+          rowTestId={(r) => `cfg-health-row-${r.key}`} filtered={!!q.trim() || !!only} onReset={() => { setQ(""); setOnly(""); }}
+          onRowClick={setBuka} activeKey={buka?.key} footer={rows.length > 30 ? pgRows.pager : null}
+          columns={[
+            { key: "label", header: "Pengaturan", mobile: "title", wrap: true, render: (r) => <b>{r.label}</b> },
+            // KF-T4 — nama kelompok, bukan id.
+            { key: "group", header: "Kelompok", mobile: "subtitle", render: (r) => GROUP_LABEL[r.group] || r.group },
+            { key: "wiring_status", header: "Tersambung ke sistem?", mobile: "badge",
+              render: (r) => <span className={`badge-${WIRING_TONE[r.wiring_status]}`}>{WIRING_LABEL[r.wiring_status]}</span> },
+            { key: "consumer_count", header: "Dipakai di", align: "right", mobile: "hidden",
+              render: (r) => (r.consumer_count > 0 ? `${r.consumer_count} tempat` : "—") },
+          ]} />
+      ) : null}
+
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.label || ""} testId="cfg-health-rincian"
+        subtitle={GROUP_LABEL[buka?.group] || buka?.group || ""}
+        badges={buka ? <span className={`badge-${WIRING_TONE[buka.wiring_status]}`}>{WIRING_LABEL[buka.wiring_status]}</span> : null}
+        footer={buka ? (
+          <Button jenis="utama" onClick={() => onOpenSetting?.(buka)} testId={`cfg-health-open-${buka.key}`}>Buka pengaturan</Button>
+        ) : null}>
+        {buka ? (
+          <div className="grid gap-2">
+            <p className="text-fs-13">{helpFor(buka.wiring_status)}</p>
+            {buka.wiring_status === "NOT_USED" && buka.not_used_reason ? (
+              <p className="text-fs-13">{buka.not_used_reason}</p>
+            ) : null}
+            {buka.consumers_missing?.length ? (
+              <p className="cfg-inline-err"><Ban size={12} /> tak ditemukan: {buka.consumers_missing.join(", ")}</p>
+            ) : null}
+            {buka.consumers_stale?.length ? (
+              <p className="cfg-inline-warn"><AlertTriangle size={12} /> basi: {buka.consumers_stale.join(", ")}</p>
+            ) : null}
+            {/* KF-T4 — kunci teknis & nama berkas pemakai hanya di "Detail teknis". */}
+            <details data-testid={`cfg-health-detail-${buka.key}`}>
+              <summary>Detail teknis</summary>
+              <p className="grid gap-1 pt-1">
+                <code className="cfg-key">{buka.key}</code>
+                {(buka.consumers_ok || []).map((c) => <code key={c}>{c}</code>)}
+                {(buka.consumers_unverified || []).map((c) => (
+                  <code key={c} title="Kode tampilan — tidak dibawa ke server ini, jadi tidak diperiksa di sini">{c} (tampilan)</code>
+                ))}
+              </p>
+            </details>
+          </div>
+        ) : null}
+      </DetailPopup>
 
       {schedApplied || schedPending ? (
         <p className="cfg-hint-sm" data-testid="cfg-health-scheduled">
