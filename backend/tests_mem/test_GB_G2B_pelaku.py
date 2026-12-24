@@ -135,6 +135,25 @@ async def test_ganti_seluruh_dokumen_ikut_mencatat(aplikasi, sebagai):
     assert "a" not in await db.makloon_orders.find_one({"id": i}), "isinya diganti utuh, bukan ditambal"
 
 
+async def test_pekerjaan_terhenti_yang_diteruskan_tetap_atas_nama_pemulainya(aplikasi, sebagai, monkeypatch):
+    """Server mati saat Budi menerima barang; Dewi menekan Lanjutkan. Yang memindahkan statusnya tetap Budi."""
+    from services import atomic_claim, niat
+
+    async def pelanjut(doc, actor):
+        await pintu_status.tulis("wms_tasks", {"id": doc["id"]}, {"$set": {"status": "completed", "updated_at": _kini()},
+                                                                  "$unset": {"saga_lock": ""}})
+    monkeypatch.setitem(niat.PELANJUT_KUNCI, "uji_g2b", "uji:uji")
+    monkeypatch.setattr(niat, "_fungsi", lambda alamat: pelanjut)
+    for isi, nama in (({"pelaku": {"id": "user_budi", "name": "Budi"}}, "Budi"), ({}, "Eko")):
+        i = await _isi("wms_tasks", id=_id("wt"), flow_type="inbound", status="receiving", created_at=LAMA,
+                       saga_lock=atomic_claim.kunci_baru("uji_g2b", "Eko", isi))
+        sebagai("Dewi")
+        await niat.lanjutkan_kunci("wms_tasks", i, {"id": "user_dewi", "name": "Dewi"})
+        assert _baris(await _riwayat("grn", i)) == [("receiving", "completed", nama)]
+        await pintu_status.tulis("wms_tasks", {"id": i}, {"$set": {"status": "cancelled", "updated_at": _kini(1)}})
+        assert _baris(await _riwayat("grn", i))[-1] == ("completed", "cancelled", "Dewi"), "sesudahnya kembali ke pelaku permintaan"
+
+
 # ── 2. Jaring: nama hanya bila ada bukti ───────────────────────────────────────────────────────────────────────────
 async def _po_tercatat(status="pending", **isi):
     i = _id("po")

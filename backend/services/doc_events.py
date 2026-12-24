@@ -30,6 +30,7 @@ import logging
 import time
 from collections import deque
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
@@ -63,6 +64,7 @@ MANTAP_DETIK = 0.5
 #: Pelaku yang memang tidak diketahui (berbeda dari kosong = pengguna permintaan yang sedang berjalan) + catatannya.
 TAK_DIKENAL: Dict[str, str] = {"id": "", "name": ""}
 TAK_TERCATAT = "tidak tercatat siapa"
+_ATAS_NAMA: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_kejadian_atas_nama", default=None)
 KOLOM_PEMBUAT = ("created_by_id", "created_by_name", "created_by")
 #: Isi barisnya sendiri yang tidak bisa disimpan (huruf rusak, bentuk aneh): tidak berguna dicoba lagi.
 ISI_RUSAK = (ValueError, TypeError, OverflowError, BSONError)
@@ -72,12 +74,28 @@ def _koleksi():
     return db.doc_events
 
 
+@contextmanager
+def atas_nama(pelaku: Any) -> Iterator[None]:
+    """Pekerjaan terhenti yang diteruskan (`services/niat`): kejadiannya atas nama yang memulainya, bukan yang menekan
+    Lanjutkan. `pelaku` = dict akun atau nama; kosong = tidak mengubah apa pun."""
+    isi = pelaku if isinstance(pelaku, dict) else {"name": str(pelaku or "")}
+    tanda = _ATAS_NAMA.set(isi if isi.get("id") or isi.get("name") else _ATAS_NAMA.get())
+    try:
+        yield
+    finally:
+        _ATAS_NAMA.reset(tanda)
+
+
+def _konteks() -> Dict[str, Any]:
+    from request_context import get_actor
+    return _ATAS_NAMA.get() or get_actor() or {}
+
+
 def _aktor(aktor: Any) -> Dict[str, str]:
     """`aktor` boleh dict akun, nama, atau kosong (= pengguna permintaan yang sedang berjalan; tanpa itu = Sistem)."""
-    from request_context import get_actor
     if aktor is TAK_DIKENAL:
         return dict(TAK_DIKENAL)
-    kini = get_actor() or {}
+    kini = _konteks()
     if isinstance(aktor, dict) and (aktor.get("id") or aktor.get("name")):
         return {"id": str(aktor.get("id") or ""), "name": str(aktor.get("name") or aktor.get("email") or "")}
     nama = str(aktor or "") if not isinstance(aktor, dict) else ""
@@ -464,8 +482,7 @@ def _status_awal(jenis: str, dok: Dict[str, Any]) -> str:
 
 
 def _pelaku_kini() -> set:
-    from request_context import get_actor
-    kini = get_actor() or {}
+    kini = _konteks()
     return {str(kini[k]) for k in ("id", "name", "email") if kini.get(k)}
 
 

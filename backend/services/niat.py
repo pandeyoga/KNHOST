@@ -156,8 +156,10 @@ async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, pak
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not n:
         raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau sudah tuntas. Muat ulang sebentar lagi.")
+    from services.doc_events import atas_nama
     try:
-        return await _fungsi(PELANJUT_NIAT[n["jenis"]][1])(n, actor or n.get("actor") or SISTEM)
+        with atas_nama(n.get("actor")):
+            return await _fungsi(PELANJUT_NIAT[n["jenis"]][1])(n, actor or n.get("actor") or SISTEM)
     except Exception as exc:
         await gagal(n, exc)
         raise
@@ -176,8 +178,10 @@ async def lanjutkan_kunci(collection: str, doc_id: str, actor: Optional[Dict[str
     alamat = pelanjut_kunci(doc[LOCK].get("action"))
     if not alamat:
         raise HTTPException(status_code=409, detail="Proses ini tidak punya jalan lanjut. Periksa efeknya, lalu lepas kuncinya.")
-    hasil = await _fungsi(alamat)(doc, actor or {**SISTEM, "name": doc[LOCK].get("by") or SISTEM["name"]})
-    await _catat_status(collection, doc_id)
+    from services.doc_events import atas_nama
+    with atas_nama((doc[LOCK].get("niat") or {}).get("pelaku") or doc[LOCK].get("by")):
+        hasil = await _fungsi(alamat)(doc, actor or {**SISTEM, "name": doc[LOCK].get("by") or SISTEM["name"]})
+        await _catat_status(collection, doc_id)
     return hasil
 
 
