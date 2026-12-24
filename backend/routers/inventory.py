@@ -297,16 +297,26 @@ async def inventory_status_board(
             r["stock_scope_label"] = cakupan["label"]
         return rows
 
+    # G5-D — barang yang tampil = barang yang tampil di katalog pelaku ({} = tanpa batas: admin, gudang, MD).
+    katalog = await papan_stok.saring_pelaku(actor)
+
+    async def semua_baris() -> List[Dict[str, Any]]:
+        rows = await baris()
+        boleh = set(await db.products.distinct("id", katalog)) if katalog else None
+        return rows if boleh is None else [r for r in rows if r["product_id"] in boleh]
+
     if product_id:
+        if katalog and not await db.products.find_one({"$and": [{"id": product_id}, katalog]}, {"_id": 0, "id": 1}):
+            return []
         return await baris([product_id])
     paged = "page" in request.query_params
     if not (ringkas or paged):
-        return await baris()
+        return await semua_baris()
     angka = None
     if ringkas or tab in papan_stok.TAB:
         kunci = (db.name, ctx.is_cross_entity, pemilik, *(tuple(sorted(x)) if x is not None else None for x in (terlihat, allowed_wh)),
-                 str(cakupan))
-        angka = await papan_stok.angka_tab(kunci, baris, segar)
+                 str(cakupan), str(katalog))
+        angka = await papan_stok.angka_tab(kunci, semua_baris, segar)
     if ringkas:
         return angka["ringkas"]
     page, page_size, q, _ = get_page_params(request)

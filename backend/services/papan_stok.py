@@ -61,11 +61,24 @@ async def angka_tab(kunci: tuple, baris: Callable[[], Awaitable[List[Dict[str, A
     return isi
 
 
+async def saring_pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Saringan barang untuk pelaku berkategori kerja sales: sama dengan katalognya, supaya setiap barang di papan bisa dibuka.
+    Kategori lain → `{}` (semua barang, seperti semula)."""
+    from services import catalog_access, product_exclusivity
+    if not product_exclusivity.is_restricted_role(actor):
+        return {}
+    await product_exclusivity.refresh_hidden_stages()
+    return catalog_access.visible_query(actor)
+
+
 async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_size: int, actor: Dict[str, Any]) -> Tuple[List[str], int]:
     """Id barang satu halaman (urut nama; nama kembar menurut id) dan jumlah semuanya. `hanya` = isi tab yang dipilih.
     Pencariannya sama dengan katalog: kode dan nama seperti yang terlihat oleh `actor`."""
     from services.katalog_service import lewat_cari
     saring: Dict[str, Any] = {"id": {"$in": hanya}} if hanya is not None else {}
+    batas = await saring_pelaku(actor)
+    if batas:
+        saring = {"$and": [saring, batas]} if saring else batas
     if cari.strip():
         saring = await lewat_cari(saring, cari.strip(), actor)
     total = await db.products.count_documents(saring)
