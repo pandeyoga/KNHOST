@@ -204,7 +204,7 @@ async def test_G6C2_barang_belum_kembali_di_dua_meja(klien, h_sales, kepala_admi
         assert (x["ref_type"], x["number"], x["title"], x["badge"]) == ("sales_return", ret["number"], "Toko Sari", "belum kembali"), x
         for kata in ("Dijemput", toko["addresses"][0]["address"]):
             assert kata in x["subtitle"], x["subtitle"]
-        assert not x["value"] and x["plan_date"] == hari(2), x
+        assert not x["value"] and x["plan_date"] == hari(2) and x["value_text"].startswith("Dijemput, "), x
     r = await proses_uang(klien, kepala_admin, rid, {dunia["rolls"]["B2"]["id"]: "refund"})   # uang keluar dulu
     assert r.status_code == 200 and (await db.sales_returns.find_one({"id": rid}))["status"] == "refund_settled", r.text
     assert await cari(h_sales, "/api/desks/me") and await cari(h_adm, "/api/sales-admin/desk")

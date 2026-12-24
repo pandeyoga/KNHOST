@@ -1297,7 +1297,7 @@ E("returns.pemeriksaan_foto_min_per_roll", group="retur-koreksi", section="retur
 E("returns.barang_kembali_terlambat_hari", group="retur-koreksi", section="retur-qc", type="int", default=7,
   min=1, max=90, step=1, unit="hari", scopes=("global", "entity"), permission=("sales_return", "policy"),
   bertanggal=False, risk="low",
-  label="Barang retur dianggap terlambat kembali sesudah",
+  label="Barang retur terlambat kembali sesudah",
   help="Dihitung sejak tanggal rencana barang kembali, atau sejak retur disetujui bila itu lebih akhir.",
   impact="Barang yang belum tiba di gudang sesudah hari ini ditandai terlambat di meja kerja Admin Sales dan sales pemilik "
          "pelanggannya. Tidak mengubah uang retur.",

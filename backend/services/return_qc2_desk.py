@@ -251,7 +251,8 @@ async def not_back_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
                              rencana.get("cara_label"), ", ".join(x for x in (alamat.get("address"), alamat.get("city")) if x),
                              f"rencana {fmt_date(rencana['date'])}" if rencana.get("date") else ""),
             value=0, badge="terlambat" if telat > 0 else "belum kembali", action="Buka", action_kind="open", entity_id=pt,
-            extra={"plan_date": str(rencana.get("date") or "")},
+            extra={"plan_date": str(rencana.get("date") or ""), "value_text": ", ".join(x for x in (   # terbaca tanpa membuka baris
+                rencana.get("cara_label"), rencana.get("date") and fmt_date(rencana["date"])) if x)},
             **({"age_days": telat, "at": tenggat, "age_kind": "overdue"} if telat > 0
                else {"age_days": _age_days(setuju), "at": setuju})))
     return out
