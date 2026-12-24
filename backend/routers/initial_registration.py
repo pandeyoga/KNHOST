@@ -267,7 +267,7 @@ async def get_reg_photo(sid: str, line_id: str, request: Request):
         data, _ = await storage.get_object(photo["path"])
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Berkas foto tidak ditemukan di penyimpanan.") from exc
-    return Response(content=data, media_type=photo.get("content_type") or "application/octet-stream")
+    return Response(content=data, media_type=photo.get("content_type") or "application/octet-stream", headers=storage.TANPA_SIMPAN)
 
 
 @router.post("/registration/sessions/{sid}/lines/mark-written")

@@ -201,10 +201,8 @@ async def upload_attachment(report_id: str, request: Request, file: UploadFile =
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     path = storage.build_path("payment_reports", storage.ext_of(file.filename))
-    try:
-        res = await storage.put_object(path, data, content_type)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Gagal mengunggah file: {e}")
+    from services.return_attachment_service import simpan_berkas
+    res = await simpan_berkas(path, data, content_type)
     att = {
         "id": new_id("att"), "storage_path": res.get("path", path), "original_filename": file.filename,
         "content_type": content_type, "size": res.get("size", len(data)),
@@ -258,13 +256,11 @@ async def download_attachment(report_id: str, att_id: str, request: Request):
     att = next((a for a in (rep.get("attachments") or []) if a.get("id") == att_id and not a.get("is_deleted")), None)
     if not att:
         raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan.")
-    try:
-        content, ctype = await storage.get_object(att["storage_path"])
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Gagal mengambil file: {e}")
+    from services.return_attachment_service import isi_berkas
+    content, ctype = await isi_berkas(att["storage_path"])
     return Response(
         content=content, media_type=att.get("content_type", ctype),
-        headers={"Content-Disposition": _disposisi(att.get("original_filename") or "file")},
+        headers={"Content-Disposition": _disposisi(att.get("original_filename") or "file"), **storage.TANPA_SIMPAN},
     )
 
 

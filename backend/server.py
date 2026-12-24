@@ -497,6 +497,8 @@ from routers import manual_receipt_import as _manual_receipt_import  # noqa: E40
 app.include_router(_manual_receipt_import.router)
 from routers import manual_issue as _manual_issue  # noqa: E402 — ADAPTASI P1b Barang Keluar Manual (BKL)
 app.include_router(_manual_issue.router)
+from routers import penyimpanan_foto as _penyimpanan_foto  # G9-A — penyimpanan foto di Cloudflare (bawaan mati)
+app.include_router(_penyimpanan_foto.router)
 
 
 @app.get("/api/")

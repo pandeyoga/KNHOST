@@ -186,6 +186,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des · G1-I: PT yang saldo awal persediaannya sudah dicatat tidak bisa menyalakan mode adaptasi lagi, kecuali jurnal saldo awalnya dibatalkan. Barang masuk/keluar manual yang masih "Sedang diposting" harus diselesaikan sebelum saldo awal dicatat.
 - 24 Des · G3-A: opname yang memuat barang beberapa PT hanya bisa ditutup orang yang berwenang di semua PT itu. Petugas gudang hanya bisa mengecek muatan dari gudangnya; Kepala Gudang dan Admin tetap boleh memeriksa seluruh pesanan.
 - 24 Des · G5-D: saat aplikasi menyala, jurnal otomatis hanya memeriksa dokumen sejak pemeriksaan terakhir mundur 7 hari; tombol Sinkron tetap memeriksa semuanya. Hitungan tab papan stok dan ringkasan margin disimpan 60 detik. Tidak ada indeks unik baru dan tidak ada data nyata yang diubah.
+- 24 Des · G9-A: penyimpanan foto di Cloudflare mati sampai kuncinya diisi pemilik. Bukti uang, laporan bayar, dan persetujuan yang dihapus tidak dibuang otomatis; foto lain dibuang sesudah 30 hari. Sesudah salinan di server dikosongkan, cadangan harian server tidak lagi memuat foto itu. Belum diuji ke Cloudflare sungguhan.
 
 ## Temuan di luar unit
 

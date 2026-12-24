@@ -205,9 +205,9 @@ async def get_settlement_attachment(stl_id: str, att_id: str, request: Request, 
     await require_permission(request, "cash_settlement", "view")
     ctx = await entity_ctx(request)
     att, data = await svc.get_settlement_attachment(stl_id, att_id, ctx)
-    from services.return_attachment_service import disposition
+    from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers={"Content-Disposition": disposition(att, download)})
+                    headers=kepala_berkas(att, download))
 
 
 @router.delete("/cash-advance-settlements/{stl_id}/attachments/{att_id}")
