@@ -1,45 +1,65 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+/**
+ * Persetujuan Harga Khusus — satu baris per pengajuan, terbuka pada yang menunggu (20 per halaman). Klik baris = jendela
+ * rincian (harga, batas bawah, bukti, semua tombol). Setujui/Tolak memakai dialog bersama `services/approvalDecisions.js`.
+ * Harga disetujui dipakai otomatis di kasir. Koleksi `price_approvals`; jawaban server = objek/daftar langsung.
+ */
+import { useEffect, useMemo, useState } from "react";
 import MediaLightbox from "../../components/MediaLightbox";
 import axios, { API } from "../../services/apiClient";
-import { BadgePercent, RefreshCw, Search, Plus } from "lucide-react";
+import { BadgePercent, Plus } from "lucide-react";
 import { PriceApprovalForm } from "./priceApprovals/PriceApprovalForm";
 import SpecialPriceRequestForm from "../pricing/SpecialPriceRequestForm";
-import { PriceApprovalCard } from "./priceApprovals/PriceApprovalCard";
+import { PriceApprovalActions, PriceApprovalBody, STATUS_HARGA, SelisihHarga, StatusHarga } from "./priceApprovals/PriceApprovalDetail";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import { PageHeader } from "../../components/ListPageParts";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { can } from "../../config/roles";
-import { customerOptionLabel } from "./priceApprovals/priceApprovalText";
+import { approvePrice, rejectPrice } from "../../services/approvalDecisions";
+import { REASON_MIN_LENGTH, askConfirm, askReason } from "../../services/confirmService";
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
+import { notifySuccess } from "../../utils/feedback";
+import { apiErrorText } from "../../utils/apiError";
+import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
+import { hariSejak, lamaTunggu, nadaTunggu } from "../approvals/queueActions";
+import { customerOptionLabel, discountInfo, requesterName } from "./priceApprovals/priceApprovalText";
 
-const FILTERS = [
-  { id: "all", label: "Semua" },
-  { id: "pending", label: "Menunggu" },
-  { id: "approved", label: "Disetujui" },
-  { id: "rejected", label: "Ditolak" },
-  { id: "draft", label: "Draf" },
-  // F1b — pengajuan dari Daftar Harga per Pelanggan bisa berakhir digantikan aturan
-  // baru atau dibatalkan pengajunya; keduanya harus bisa dilihat, bukan hilang.
-  { id: "superseded", label: "Digantikan" },
-  { id: "revoked", label: "Diakhiri" },
-  { id: "cancelled", label: "Dibatalkan" },
+const STATUS = ["pending", "approved", "rejected", "draft", "superseded", "revoked", "cancelled"];
+const EMPTY_FORM = { customer_id: "", product_id: "", requested_price: "", min_quantity: "", valid_until: "", reason: "" };
+
+const CSV = [
+  { key: "customer_name", header: "Pelanggan" }, { key: "sku", header: "Kode barang" }, { key: "product_name", header: "Barang" },
+  { key: "normal_price", header: "Harga normal", type: "num" }, { key: "requested_price", header: "Harga diminta", type: "num" },
+  { header: "Selisih", get: (r) => discountInfo(r.discount_percent)?.short || "" }, { header: "Pengaju", get: (r) => requesterName(r, "") },
+  { key: "created_at", header: "Diajukan", type: "date" }, { key: "valid_until", header: "Berlaku sampai", type: "date" },
+  { header: "Status", get: (r) => STATUS_HARGA[r.status]?.label || r.status }, { key: "reason", header: "Alasan" },
 ];
 
-const EMPTY_FORM = {
-  customer_id: "",
-  product_id: "",
-  requested_price: "",
-  min_quantity: "",
-  valid_until: "",
-  reason: "",
-};
+const KOLOM = [
+  { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 200, render: (r) => <span className="font-semibold">{r.customer_name}</span> },
+  { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 230, render: (r) => r.product_name || r.sku },
+  { key: "normal_price", header: "Harga normal", align: "right", priority: 1, render: (r) => formatCurrency(r.normal_price) },
+  { key: "requested_price", header: "Diminta", align: "right", mobile: "amount",
+    render: (r) => <span className="font-semibold" data-testid={`price-approvals-price-${r.id}`}>{formatCurrency(r.requested_price)}</span> },
+  { key: "discount_percent", header: "Selisih", align: "right", priority: 0, render: (r) => <SelisihHarga r={r} /> },
+  { key: "requested_by_name", header: "Pengaju", priority: 2, lebar: 130, render: (r) => requesterName(r) },
+  { key: "created_at", header: "Diajukan", align: "right", priority: 3,
+    render: (r) => {
+      const h = r.status === "pending" ? hariSejak(r.created_at) : null;
+      return h === null ? formatDateShort(r.created_at) : <span className={nadaTunggu(h)} title={formatDateShort(r.created_at)}>{lamaTunggu(h)}</span>;
+    } },
+  { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusHarga r={r} /> },
+];
 
-/**
- * Approval Harga Khusus (Sub-fase 1.7 — Special Price / Approval Harga).
- * Sales mengajukan harga nego per customer+product → upload bukti → manager/admin
- * approve/reject. Harga disetujui dipakai otomatis di POS (override harga normal).
- * Koleksi: price_approvals (pra_). Respons BE = bare object/array.
- * Sub-komponen di ./priceApprovals/ (Form + Card) agar file < 500 baris (compliance).
- */
 export default function PriceApprovals({ currentUser = {}, focusDoc = null, onClearFocus }) {
   // Izin efektif = endpoint: setujui & akhiri aturan = price_approval.approve, tolak = price_approval.reject.
   const canApprove = can(currentUser?.permissions, "price_approval", "approve");
@@ -48,11 +68,11 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("pending");
   const [busyId, setBusyId] = useState("");
+  const [bukaId, setBukaId] = useState("");
 
   // form (create / edit)
   const [showForm, setShowForm] = useState(false);
@@ -60,14 +80,8 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
   const [form, setForm] = useState(EMPTY_FORM);
   const [formErr, setFormErr] = useState("");
 
-  // decision (approve/reject)
-  const [decideFor, setDecideFor] = useState(""); // `${id}:${mode}`
-  const [decisionNotes, setDecisionNotes] = useState("");
-
-  const fileInputs = useRef({});
-
-  // FE-06 — dibuka dari Meja Saya / Inbox: tampilkan PENGAJUAN ASAL (bukan daftar umum). Server memeriksa
-  // akses & scope lewat GET satu dokumen; dokumen hilang/di luar akses diberi pesan yang jelas.
+  // FE-06 — dibuka dari Meja Saya / Pusat Persetujuan: tampilkan PENGAJUAN ASAL. Server memeriksa akses lewat GET satu
+  // dokumen; dokumen hilang/di luar akses diberi pesan yang jelas.
   const [focusId, setFocusId] = useState("");
   const [focusRow, setFocusRow] = useState(null);
   const [focusMsg, setFocusMsg] = useState("");
@@ -75,42 +89,48 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
     try {
       const r = await axios.get(`${API}/price-approvals/${id}`);
       setFocusRow(r.data || null); setFocusId(id); setFocusMsg("");
+      return true;
     } catch (e) {
       setFocusId(""); setFocusRow(null);
       setFocusMsg(e.response?.status === 404 || e.response?.status === 403
-        ? "Pengajuan yang dituju tidak ditemukan atau di luar akses Anda — mungkin sudah dihapus atau milik badan usaha lain."
-        : (e.response?.data?.detail || "Gagal membuka pengajuan yang dituju."));
+        ? "Pengajuan yang dituju tidak ditemukan atau di luar akses Anda. Mungkin sudah dihapus atau milik badan usaha lain."
+        : apiErrorText(e, "Gagal membuka pengajuan yang dituju."));
+      return false;
     }
   };
   useEffect(() => {
     const id = focusDoc?.focus_id;
     if (!id) return;
-    setFilter("all"); setSearch("");
-    loadFocus(id).finally(() => onClearFocus && onClearFocus());
+    setFilter("all");
+    loadFocus(id).then((ada) => { if (ada) setBukaId(id); }).finally(() => onClearFocus && onClearFocus());
   }, [focusDoc?.focus_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = async () => {
     setLoading(true);
     setError("");
     try {
-      const [pa, cu, pr] = await Promise.all([
-        axios.get(`${API}/price-approvals`),
-        axios.get(`${API}/customers`),
-        axios.get(`${API}/products`),
-      ]);
+      const pa = await axios.get(`${API}/price-approvals`);
       setRows(Array.isArray(pa.data) ? pa.data : []);
-      setCustomers(Array.isArray(cu.data) ? cu.data : []);
-      setProducts(Array.isArray(pr.data) ? pr.data : []);
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat data approval harga.");
+      setError(apiErrorText(e, "Gagal memuat pengajuan harga."));
       setRows([]);
     } finally {
       setLoading(false);
     }
   };
+  useEffect(() => {
+    load();
+    window.addEventListener(MUAT_ULANG_EVENT, load);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, load);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, []);
+  // Pilihan pelanggan & barang hanya dipakai form, jadi dimuat saat form dibuka.
+  useEffect(() => {
+    if (!showForm || customers.length || products.length) return;
+    Promise.all([axios.get(`${API}/customers`), axios.get(`${API}/products`)])
+      .then(([cu, pr]) => { setCustomers(Array.isArray(cu.data) ? cu.data : []); setProducts(Array.isArray(pr.data) ? pr.data : []); })
+      .catch((e) => setFormErr(apiErrorText(e, "Gagal memuat pilihan pelanggan dan barang.")));
+  }, [showForm]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resetForm = () => { setForm(EMPTY_FORM); setEditId(""); setShowForm(false); setFormErr(""); };
 
@@ -165,154 +185,79 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
     }
   };
 
-  const runAction = async (id, fn) => {
+  /** Jalankan satu aksi lalu muat ulang; `fn` mengembalikan `null` bila pengguna membatalkan dialognya. */
+  const runAction = async (id, fn, pesan = "") => {
     setBusyId(id);
     setError("");
     try {
-      await fn();
-      setDecideFor(""); setDecisionNotes("");
+      const hasil = await fn();
+      if (hasil === null) return false;
+      if (pesan || hasil?.message) notifySuccess(hasil?.message || pesan);
       await load();
       if (focusId) await loadFocus(focusId);
+      return true;
     } catch (e) {
-      setError(e.response?.data?.detail || "Aksi gagal diproses.");
+      setError(apiErrorText(e, "Aksi gagal diproses."));
+      return false;
     } finally {
       setBusyId("");
     }
   };
 
-  const submitApproval = (id) => runAction(id, () => axios.post(`${API}/price-approvals/${id}/submit`, {}));
-  const approveApproval = (id, notes) => runAction(id, () => axios.post(`${API}/price-approvals/${id}/approve`, { decision_notes: notes }));
-  const rejectApproval = (id, notes) => runAction(id, () => axios.post(`${API}/price-approvals/${id}/reject`, { decision_notes: notes }));
-  // F1b — akhiri aturan STANDING yang sudah disetujui (promo selesai / kesepakatan batal).
-  // Dulu tidak ada jalan menghentikannya: hapus ditolak (409) dan ubah hanya untuk draf.
-  const revokeApproval = (id, notes) => runAction(id, () => axios.post(`${API}/price-approvals/${id}/revoke`, { decision_notes: notes }));
-
-  const removeApproval = async (id) => {
-    setBusyId(id);
-    try {
-      await axios.delete(`${API}/price-approvals/${id}`);
-      await load();
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal menghapus pengajuan.");
-    } finally {
-      setBusyId("");
-    }
-  };
-
-  const uploadFile = async (id, file) => {
-    if (!file) return;
-    setBusyId(id);
-    setError("");
-    try {
+  const aksi = {
+    kirim: (r) => runAction(r.id, () => axios.post(`${API}/price-approvals/${r.id}/submit`, {}), "Pengajuan dikirim."),
+    setujui: (r) => runAction(r.id, () => approvePrice(r)),
+    tolak: (r) => runAction(r.id, () => rejectPrice(r)),
+    // F1b — akhiri aturan yang sudah disetujui (promo selesai / kesepakatan batal); alasannya wajib.
+    akhiri: (r) => runAction(r.id, async () => {
+      const alasan = await askReason({ title: `Akhiri harga khusus ${r.customer_name || ""}?`, message: `${r.product_name || r.sku} · ${formatCurrency(r.requested_price)}. Harga kembali ke daftar harga biasa.`,
+        confirmLabel: "Akhiri aturan", danger: true, reasonLabel: "Alasan mengakhiri", reasonPlaceholder: "mis. promo selesai", reasonRequired: true,
+        reasonMinLength: REASON_MIN_LENGTH, testId: "price-revoke-dialog" });
+      return alasan === null ? null : axios.post(`${API}/price-approvals/${r.id}/revoke`, { decision_notes: alasan });
+    }, "Aturan harga diakhiri."),
+    hapus: async (r) => {
+      const ok = await runAction(r.id, async () => ((await askConfirm({ title: "Hapus pengajuan ini?",
+        message: `${r.customer_name || ""} · ${r.product_name || r.sku}`, confirmLabel: "Hapus", danger: true, testId: "price-delete-dialog" }))
+        ? axios.delete(`${API}/price-approvals/${r.id}`) : null), "Pengajuan dihapus.");
+      if (ok) { setBukaId(""); if (focusId === r.id) { setFocusId(""); setFocusRow(null); } }
+    },
+    ubah: (r) => { setBukaId(""); openEdit(r); },
+    unggah: (id, file) => file && runAction(id, () => {
       const fd = new FormData();
       fd.append("file", file);
-      await axios.post(`${API}/price-approvals/${id}/attachments`, fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      await load();
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal mengunggah bukti.");
-    } finally {
-      setBusyId("");
-    }
+      return axios.post(`${API}/price-approvals/${id}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
+    }, "Bukti terunggah."),
   };
+  const deleteAttachment = (id, attId) => runAction(id, async () => ((await askConfirm({ title: "Hapus lampiran ini?", confirmLabel: "Hapus", danger: true }))
+    ? axios.delete(`${API}/price-approvals/${id}/attachments/${attId}`) : null), "Lampiran dihapus.");
 
   // UAT 24 Okt (P17) — lampiran dibuka di lightbox halaman yang sama (dulu blob di tab baru, tanpa thumbnail).
   const [viewer, setViewer] = useState(null);
   const viewAttachment = (id, att) => {
-    const rec = rows.find((x) => x.id === id) || {};
+    const rec = rows.find((x) => x.id === id) || focusRow || {};
     const list = (rec.attachments || []).filter((a) => !a.is_deleted);
     setViewer({ index: Math.max(0, list.findIndex((a) => a.id === att.id)),
       items: list.map((a) => ({ url: `${API}/price-approvals/${id}/attachments/${a.id}/download`, filename: a.original_filename,
         content_type: a.content_type })) });
   };
 
-  const deleteAttachment = async (id, attId) => {
-    setBusyId(id);
-    try {
-      await axios.delete(`${API}/price-approvals/${id}/attachments/${attId}`);
-      await load();
-    } catch (e) {
-      setError("Gagal menghapus lampiran.");
-    } finally {
-      setBusyId("");
-    }
-  };
-
-  const filtered = useMemo(() => (focusId ? [rows.find((r) => r.id === focusId) || focusRow].filter(Boolean) : rows.filter((r) => {
-    if (filter !== "all" && r.status !== filter) return false;
-    const hay = `${r.customer_name} ${r.product_name} ${r.sku}`.toLowerCase();
-    return hay.includes(search.toLowerCase());
-  })), [rows, filter, search, focusId, focusRow]);
-
-  const counts = useMemo(() => ({
-    pending: rows.filter((r) => r.status === "pending").length,
-    all: rows.length,
-  }), [rows]);
+  const saring = useMemo(() => (focusId ? [rows.find((r) => r.id === focusId) || focusRow].filter(Boolean)
+    : rows.filter((r) => filter === "all" || r.status === filter)), [rows, filter, focusId, focusRow]);
+  const d = useDaftarLokal(saring, ["customer_name", "product_name", "sku", "requested_by_name", "requested_by"], { reset: filter });
+  const hitung = useMemo(() => rows.reduce((c, r) => { c[r.status] = (c[r.status] || 0) + 1; return c; }, {}), [rows]);
+  const dibuka = bukaId ? rows.find((r) => r.id === bukaId) || (focusRow?.id === bukaId ? focusRow : null) : null;
+  const tanpaFokus = () => { setFocusId(""); setFocusRow(null); };
+  const labelStatus = STATUS_HARGA[filter]?.label.toLowerCase();
 
   return (
-    <div data-testid="price-approvals-view" className="grid gap-4">
-      <section className="section-card">
-        {/* Audit UI 24 Okt (002) — kepala kartu membungkus di HP (dulu judul 3 baris tertimpa kotak cari);
-            kicker Inggris "Sales" dilepas; tombol utama biru standar (dulu ungu #6B219A). */}
-        <div className="section-head flex-wrap gap-y-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <BadgePercent size={15} className="shrink-0 text-[#0058CC]" />
-            <h2 data-testid="price-approvals-title">Persetujuan Harga Khusus</h2>
-          </div>
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-[#E5E5EA] bg-white px-2 py-1.5 sm:min-w-[180px]">
-              <Search size={14} className="shrink-0 text-[#6B6B73]" />
-              <input
-                data-testid="price-approvals-search"
-                className="w-full bg-transparent text-[13px] outline-none"
-                placeholder="Cari pelanggan / produk…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <button
-              data-testid="price-approvals-new"
-              className="primary-button shrink-0 !py-1.5 text-[12px]"
-              onClick={openCreate}
-            >
-              <Plus size={14} /> Ajukan
-            </button>
-            <button data-testid="price-approvals-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-        <div className="tab-bar px-4">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              data-testid={`price-approvals-filter-${f.id}`}
-              onClick={() => setFilter(f.id)}
-              className={`tab-button ${filter === f.id ? "active" : ""}`}
-            >
-              {f.label}
-              {f.id === "pending" && counts.pending > 0 && (
-                <span
-                  data-testid="price-approvals-pending-badge"
-                  className="tab-badge"
-                >
-                  {counts.pending}
-                </span>
-              )}
-              {f.id === "all" && <span className="tab-badge">{counts.all}</span>}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* FASE P5 — form pengajuan harga khusus menjadi POP-UP: daftar pengajuan &
-          ringkasan di belakang tetap terlihat sebagai pembanding. */}
+    <div data-testid="price-approvals-view" className="view-container">
+      <PageHeader title="Persetujuan Harga Khusus" testId="price-approvals-title"
+        help="Harga khusus per pelanggan dan barang. Yang disetujui dan masih berlaku dipakai otomatis saat pesanan dibuat." />
       <FormModal
         open={showForm}
         onClose={resetForm}
-        title={editId ? "Ubah Pengajuan Harga" : "Ajukan Harga Khusus"}
-        subtitle="Harga di luar daftar harga standar — perlu persetujuan manajer"
+        title={editId ? "Ubah pengajuan harga" : "Ajukan harga khusus"}
+        subtitle="Harga di luar daftar harga perlu persetujuan manajer"
         icon={BadgePercent}
         size="lg"
         testId="price-approval-modal"
@@ -327,14 +272,14 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
                 <span className="field-label">Pelanggan *</span>
                 <KNSelect data-testid="price-approvals-customer" className="field" searchable aria-label="Pelanggan"
                   value={form.customer_id} onValueChange={(v) => setForm((f) => ({ ...f, customer_id: v }))}
-                  placeholder="— Pilih Pelanggan —"
+                  placeholder="Pilih pelanggan"
                   options={customers.map((c) => ({ value: c.id, label: customerOptionLabel(c) }))} />
               </label>
               <label className="grid gap-1">
-                <span className="field-label">Produk *</span>
-                <KNSelect data-testid="price-approvals-product" className="field" searchable aria-label="Produk"
+                <span className="field-label">Barang *</span>
+                <KNSelect data-testid="price-approvals-product" className="field" searchable aria-label="Barang"
                   value={form.product_id} onValueChange={(v) => setForm((f) => ({ ...f, product_id: v }))}
-                  placeholder="— Pilih Produk —"
+                  placeholder="Pilih barang"
                   options={products.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` }))} />
               </label>
             </div>
@@ -359,66 +304,55 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
         )}
       </FormModal>
 
-      {error && (
-        <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="price-approvals-error" />
-      )}
-
-      {focusMsg && (
-        <ErrorNotice message={focusMsg} onDismiss={() => setFocusMsg("")} testId="price-approvals-focus-missing" />
-      )}
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="price-approvals-error" />
+      <ErrorNotice message={focusMsg} onDismiss={() => setFocusMsg("")} testId="price-approvals-focus-missing" />
       {focusId && (
-        <div data-testid="price-approvals-focus" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D9E7FF] bg-[#F4F8FF] px-3 py-2 text-[12px] text-[#0058CC]">
-          <span>Menampilkan pengajuan yang dibuka dari antrean{focusRow?.customer_name ? ` — ${focusRow.customer_name} · ${focusRow.product_name || ""}` : ""}.</span>
-          <button type="button" className="secondary-button !py-1 text-[11px]" data-testid="price-approvals-focus-clear"
-            onClick={() => { setFocusId(""); setFocusRow(null); }}>Tampilkan semua pengajuan</button>
+        <div data-testid="price-approvals-focus" className="notice-bar info mb-2">
+          <span>Hanya pengajuan yang dibuka dari antrean{focusRow?.customer_name ? `: ${focusRow.customer_name}, ${focusRow.product_name || ""}` : ""}.</span>
+          <Button jenis="teks" kecil testId="price-approvals-focus-clear" onClick={tanpaFokus}>Tampilkan semua</Button>
         </div>
       )}
 
-      <section className="grid gap-3">
-        {loading && (
-          <div data-testid="price-approvals-loading" className="section-card animate-pulse p-8 text-center text-[13px] text-[#6B6B73]">
-            Memuat pengajuan…
-          </div>
+      <ListToolbar testId="price-approvals-bar" count={`${d.shown.length} pengajuan`}
+        actions={<Button jenis="utama" icon={Plus} testId="price-approvals-new" onClick={openCreate}>Ajukan harga</Button>}>
+        <SearchInput testId="price-approvals-search" placeholder="Cari pelanggan atau barang" value={d.q} onChange={d.setQ} />
+        <FilterSelect testId="price-approvals-filter" ariaLabel="Status" value={filter} onChange={(v) => { tanpaFokus(); setFilter(v); }}
+          options={[{ key: "all", label: "Semua status", count: rows.length },
+            ...STATUS.map((k) => ({ key: k, label: STATUS_HARGA[k].label, count: hitung[k] || 0 }))]} />
+      </ListToolbar>
+      <ResponsiveTable testId="price-approvals-table" columns={KOLOM} rows={d.pageRows} what="pengajuan" loading={loading && rows.length === 0 && !focusRow}
+        rowTestId={(r) => `price-approvals-card-${r.id}`} activeKey={bukaId || undefined} onRowClick={(r) => setBukaId(r.id)} cardFields={2}
+        actions={(r) => {
+          const sibuk = busyId === r.id;
+          if (r.status === "draft") return <Button kecil sibuk={sibuk} testId={`price-approvals-submit-${r.id}`} onClick={() => aksi.kirim(r)}>Kirim</Button>;
+          if (r.status !== "pending" || !(canApprove || canReject)) return null;
+          return (
+            <span className="inline-flex items-center gap-1.5">
+              {canReject && <Button kecil disabled={sibuk} testId={`price-approvals-reject-${r.id}`} onClick={() => aksi.tolak(r)}>Tolak</Button>}
+              {canApprove && <Button kecil sibuk={sibuk} testId={`price-approvals-approve-${r.id}`} onClick={() => aksi.setujui(r)}>Setujui</Button>}
+            </span>
+          );
+        }}
+        empty={(
+          <EmptyState compact testId="price-approvals-empty"
+            title={rows.length === 0 ? "Belum ada pengajuan harga khusus."
+              : d.q.trim() ? `Tidak ada pengajuan yang cocok dengan “${d.q.trim()}”${filter !== "all" ? ` berstatus ${labelStatus}` : ""}.`
+                : filter === "pending" ? "Tidak ada harga khusus yang menunggu." : `Tidak ada pengajuan berstatus ${labelStatus}.`}
+            actionLabel={rows.length ? `Tampilkan semua (${rows.length})` : "Ajukan harga"}
+            onAction={rows.length ? () => { d.setQ(""); setFilter("all"); } : openCreate} />
         )}
-        {/* UAT 24 Okt (audit UI tahap 2) — G2-14 · P-04: pesan kosong menyebut saringan yang aktif
-            (dulu "Belum ada pengajuan harga khusus." walau ada 33 pengajuan di tab lain). */}
-        {!loading && filtered.length === 0 && (
-          <div data-testid="price-approvals-empty" className="section-card p-10 text-center text-[13px] text-[#6B6B73]">
-            {rows.length === 0 ? "Belum ada pengajuan harga khusus."
-              : search.trim() ? `Tidak ada pengajuan yang cocok dengan “${search.trim()}”${filter !== "all" ? ` berstatus ${(FILTERS.find((f) => f.id === filter) || {}).label}` : ""}.`
-                : `Tidak ada pengajuan berstatus ${(FILTERS.find((f) => f.id === filter) || {}).label || filter}.`}
-            {rows.length > 0 && filter !== "all" && (
-              <div className="mt-2">
-                <button type="button" className="secondary-button !py-1 text-[11.5px]" data-testid="price-approvals-empty-show-all"
-                  onClick={() => setFilter("all")}>Tampilkan semua ({rows.length})</button>
-              </div>
-            )}
-          </div>
-        )}
-        {!loading && filtered.map((r) => (
-          <PriceApprovalCard
-            key={r.id}
-            r={r}
-            canApprove={canApprove}
-            canReject={canReject}
-            busyId={busyId}
-            decideFor={decideFor}
-            setDecideFor={setDecideFor}
-            decisionNotes={decisionNotes}
-            setDecisionNotes={setDecisionNotes}
-            fileInputs={fileInputs}
-            onUpload={uploadFile}
-            onSubmit={submitApproval}
-            onApprove={approveApproval}
-            onReject={rejectApproval}
-            onRevoke={revokeApproval}
-            onEdit={openEdit}
-            onRemove={removeApproval}
-            onViewAttachment={viewAttachment}
-            onDeleteAttachment={deleteAttachment}
-          />
-        ))}
-      </section>
+        footer={d.shown.length > 0 && (
+          <PaginationBar {...d.pager} testId="price-approvals-pager" label="pengajuan"
+            exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: "harga-khusus" }} />
+        )} />
+
+      <DetailPopup open={!!dibuka} onClose={() => setBukaId("")} testId="price-approvals-detail" maxWidth="max-w-2xl"
+        title={dibuka?.customer_name} subtitle={dibuka ? [dibuka.product_name, dibuka.sku].filter(Boolean).join(" · ") : ""}
+        badges={dibuka && <StatusHarga r={dibuka} />}
+        footer={dibuka && <PriceApprovalActions r={dibuka} canApprove={canApprove} canReject={canReject} sibuk={busyId === dibuka.id} aksi={aksi} />}>
+        {dibuka && <PriceApprovalBody r={dibuka} onViewAttachment={viewAttachment} onDeleteAttachment={deleteAttachment} />}
+        {error && <ErrorNotice message={error} onDismiss={() => setError("")} testId="price-approvals-detail-error" />}
+      </DetailPopup>
       {viewer && <MediaLightbox items={viewer.items} index={viewer.index} onClose={() => setViewer(null)} testId="price-approvals-lightbox" />}
     </div>
   );

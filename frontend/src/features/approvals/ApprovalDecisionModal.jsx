@@ -17,8 +17,10 @@
 import { useEffect, useState } from "react";
 import DetailModal from "../../components/DetailModal";
 import ErrorNotice from "../../components/ErrorNotice";
+import Button, { IconButton } from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
-import { ArrowRight, Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
+import { Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
 import { formatCurrency } from "../../utils/formatters";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
@@ -64,7 +66,9 @@ async function submitDecision(it, decision, notes, extra) {
     return axios.post(`${API}/credit-overrides/${it.id}/decision`, { decision, reason: notes || "" });
   const base = { price: "price-approvals", sales_return: "sales-returns",
                  purchase_return: "purchase-returns" }[k];
-  return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, { notes, ...(extra || {}) });
+  return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, {
+    // Pengajuan harga menyimpan catatannya di `decision_notes`; `notes` di sana diabaikan sehingga alasan tolak dulu hilang.
+    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(extra || {}) });
 }
 
 function Info({ label, children, testId }) {
@@ -79,33 +83,12 @@ function Info({ label, children, testId }) {
 function MiniTable({ cols, rows, testId, max = 8 }) {
   if (!rows?.length) return null;
   return (
-    <div className="overflow-x-auto rounded-lg border border-kn-divider" data-testid={testId}>
-      <table className="w-full text-fs-12">
-        <thead>
-          <tr className="bg-kn-neutral-soft text-left text-fs-12 font-semibold text-kn-text-2">
-            {cols.map((c) => (
-              <th key={c.h} className={`px-2.5 py-1.5 ${c.right ? "text-right" : ""}`}>{c.h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-kn-divider">
-          {rows.slice(0, max).map((r, i) => (
-            <tr key={i}>
-              {cols.map((c) => (
-                <td key={c.h} className={`px-2.5 py-1.5 ${c.right ? "text-right tabular-nums" : ""}`}>
-                  {c.render(r)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length > max && (
-        <p className="border-t border-kn-divider bg-kn-neutral-soft px-2.5 py-1 text-fs-12 text-kn-text-2">
-          +{rows.length - max} baris lagi — lihat selengkapnya di layar penuh.
-        </p>
-      )}
-    </div>
+    <ResponsiveTable testId={testId} rows={rows.slice(0, max)} rowKey={(r, i) => i} cardFields={4}
+      columns={cols.map((c, i) => ({ key: c.h, header: c.h, align: c.right ? "right" : undefined, mobile: i === 0 ? "title" : "field",
+        lebar: c.right ? undefined : 280, render: (r) => c.render(r) }))}
+      footer={rows.length > max && (
+        <p className="pt-1.5 text-fs-12 text-kn-text-2">{rows.length - max} baris lagi ada di layar penuh.</p>
+      )} />
   );
 }
 
@@ -367,8 +350,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
               <span className="text-fs-14 font-semibold tabular-nums text-kn-text"
                 data-testid="decision-modal-amount">{formatCurrency(item.amount)}</span>
             )}
-            <button type="button" className="icon-button" aria-label="Tutup"
-              data-testid="decision-modal-close" onClick={onClose}><X size={14} /></button>
+            <IconButton icon={X} label="Tutup" testId="decision-modal-close" onClick={onClose} />
           </div>
         </div>
 
@@ -404,25 +386,15 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                   : "Catatan keputusan — WAJIB diisi saat menolak…"}
                 value={notes} onChange={(e) => setNotes(e.target.value)} />
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button type="button" data-testid="decision-modal-approve"
-                  className="primary-button" disabled={!!busy || !!qc2.block} title={qc2.block}
-                  onClick={() => decide("approve")}>
-                  {busy === "approve" ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Setujui
-                </button>
-                <button type="button" data-testid="decision-modal-reject"
-                  className="danger-button"
+                <Button jenis="utama" icon={Check} sibuk={busy === "approve"} testId="decision-modal-approve"
+                  disabled={!!busy || !!qc2.block} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
+                <Button jenis="bahaya" icon={X} sibuk={busy === "reject"} testId="decision-modal-reject"
                   disabled={!!busy || (k !== "po" && !notes.trim())}
                   title={k !== "po" && !notes.trim() ? "Isi alasan penolakan dulu" : ""}
-                  onClick={() => decide("reject")}>
-                  {busy === "reject" ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Tolak
-                </button>
+                  onClick={() => decide("reject")}>Tolak</Button>
                 {/* G2-C2 (DP-03) — tanpa `onOpenFull` (layar tujuan tak boleh dibuka) tombol tidak digambar. */}
                 {onOpenFull && (
-                  <button type="button" data-testid="decision-modal-open-full"
-                    onClick={onOpenFull}
-                    className="ml-auto inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
-                    <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
-                  </button>
+                  <Button jenis="teks" icon={ExternalLink} className="ml-auto" testId="decision-modal-open-full" onClick={onOpenFull}>Buka layar penuh</Button>
                 )}
               </div>
             </>
@@ -433,11 +405,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 <b>{roleLabel(item.role || "manager")}</b>.
               </p>
               {onOpenFull && (
-                <button type="button" data-testid="decision-modal-open-full"
-                  onClick={onOpenFull}
-                  className="inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
-                  <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
-                </button>
+                <Button jenis="teks" icon={ExternalLink} testId="decision-modal-open-full" onClick={onOpenFull}>Buka layar penuh</Button>
               )}
             </div>
           )}

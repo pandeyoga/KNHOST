@@ -518,7 +518,9 @@ describe("notifikasi & Pusat Persetujuan membuka pengajuan", () => {
     const onNavigate = jest.fn();
     const host = await mount(<ApprovalInbox currentUser={{ role: "manager", permissions: { approval: ["view"], cash: ["view"] } }}
       onNavigate={onNavigate} />);
+    // G7-L7: memilih jenis menampilkan isinya di tempat; layarnya dibuka lewat "Buka layarnya".
     await click(q(host, "approval-inbox-backlog-cash_out_request"));
+    await click(q(host, "approval-inbox-queue-open"));
     expect(onNavigate.mock.calls.at(-1)[1]).toBe("cash-management");
     expect(onNavigate.mock.calls.at(-1)[3]).toEqual({ preset: PRESET });
     await click(q(host, "approval-inbox-other-doc-pkk_1"));

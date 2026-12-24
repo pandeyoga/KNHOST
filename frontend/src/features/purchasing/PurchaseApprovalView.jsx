@@ -1,44 +1,57 @@
-import { useEffect, useState } from "react";
-import axios, { API } from "../../services/apiClient";
-import { BadgePercent, CheckCircle, XCircle, RefreshCw, ClipboardList, ChevronRight, ChevronDown, AlertCircle, Clock, Lock, Layers } from "lucide-react";
-import { formatCurrency, formatDate } from "../../utils/formatters";
-import { docDpp, docGrandTotal, docPpn } from "../../utils/taxBreakdown";
-import POTimeline from "../admin/po/POTimeline";
-import PODeviationBanner from "../admin/po/PODeviationBanner";
-import ConfirmModal from "../../components/ConfirmModal";
-import ErrorNotice from "../../components/ErrorNotice";
-import useListSearch from "@/hooks/useListSearch";
-import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
-
 /**
- * PurchaseApprovalView (Fase 3 + Fase 7.1 — Approval Pembelian BERJENJANG).
- * Antrian approval Purchase Order dengan:
- *  - Rantai approval multi-level (approval_chain): badge per tingkat (L1 Manager,
- *    L2 Direksi, …) + status tiap tingkat + progres "Tingkat X dari Y".
- *  - Tombol Setujui AKTIF hanya bila role user memenuhi tingkat PENDING saat ini
- *    (role_satisfies) & bukan pembuat PO (SoD). Bila tidak, tampil info "Menunggu …".
- *  - Drill-down: alasan approval, rincian item, dan timeline.
+ * PurchaseApprovalView — Persetujuan Pembelian: antrean PO berjenjang, satu baris per PO.
+ *  - Tombol Setujui/Tolak hanya menyala bila SERVER menjawab akun ini boleh memutus tingkat berjalan (`useCanDecideMap`) dan
+ *    bukan pembuatnya (kontrol dua orang); selain itu alasannya ditulis di baris.
+ *  - Klik baris = jendela rincian: alur tingkat, alasan butuh persetujuan, isi PO, riwayat.
  * Endpoint: /purchase-orders/{id}/approve | /reject.
  */
+import { useEffect, useState } from "react";
+import { Check, X } from "lucide-react";
+import axios, { API } from "../../services/apiClient";
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
+import { docDpp, docGrandTotal, docPpn } from "../../utils/taxBreakdown";
+import { apiErrorText } from "../../utils/apiError";
+import { actorLabel } from "../../utils/actorLabel";
+import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
+import { askReason } from "../../services/confirmService";
+import POTimeline from "../admin/po/POTimeline";
+import PODeviationBanner from "../admin/po/PODeviationBanner";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import ListToolbar from "../../components/ListToolbar";
+import OkNotice from "../../components/OkNotice";
+import PaginationBar from "../../components/PaginationBar";
+import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import { PageHeader } from "../../components/ListPageParts";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
+import { roleLabel } from "../../config/roles";
+import { useCanDecideMap } from "../../hooks/useCanDecide";   // KP-T4
+// G2-C1 — rantai & pertanyaan "boleh memutus?" satu tempat dengan panel PO (poDecide.js).
+import { getChain, ownBlocked, pendingLevelOf, poDecideParams } from "../admin/po/poDecide";
+import { hariSejak, lamaTunggu, nadaTunggu } from "../approvals/queueActions";
+
 const TABS = [
   { key: "waiting", label: "Menunggu" },
   { key: "approved", label: "Disetujui" },
   { key: "rejected", label: "Ditolak" },
 ];
-
-// Lebar kolom tabel antrean — SATU definisi dipakai baris judul & baris data supaya
-// keduanya tidak mungkin bergeser. `gap-x-4` wajib: tanpa jarak, angka Total menempel
-// ke kolom Tingkat Persetujuan dan judul kolom bertabrakan pada layar biasa.
-const GRID = "grid gap-x-4 grid-cols-[96px_minmax(190px,1.3fr)_140px_190px_110px_170px]";
-
-// Hirarki peran — SATU sumber: `config/roles.js` (cermin `backend/role_registry.py`).
-// Tabel lokal lama (`{sales:1, warehouse:1, manager:2, admin:3}`) tidak mengenal
-// `sales_admin`/`finance`, sehingga pita "Role Anda belum memenuhi" salah menuduh.
-import { roleLabel } from "../../config/roles";
-import { useCanDecideMap } from "../../hooks/useCanDecide";   // KP-T4
-// G2-C1 — rantai & pertanyaan "boleh memutus?" satu tempat dengan panel PO (poDecide.js).
-import { getChain, ownBlocked, pendingLevelOf, poDecideParams } from "../admin/po/poDecide";
-
+const NADA_PO = { waiting: ["warning", "Menunggu"], approved: ["success", "Disetujui"], rejected: ["danger", "Ditolak"] };
+const keadaan = (po) => (po.status === "waiting_approval" ? "waiting" : po.status === "rejected" ? "rejected" : po.approval_status === "approved" ? "approved" : "");
+const pengaju = (po) => actorLabel(po.created_by_name || po.created_by);
+/** Tingkat yang sedang ditunggu: "Manajer (1 dari 2)". */
+function tingkat(po) {
+  const chain = getChain(po);
+  const n = po.approval_levels_total || chain.length;
+  if (po.status !== "waiting_approval") return po.approval_status === "approved" ? `Selesai, ${n} tingkat` : "";
+  const p = pendingLevelOf(chain);
+  return `${roleLabel(p?.required_role)}${n > 1 ? ` (${p?.level || 1} dari ${n})` : ""}`;
+}
 
 function matchTab(po, tab) {
   if (tab === "waiting") return po.status === "waiting_approval";
@@ -54,8 +67,7 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("waiting");
   const [busyId, setBusyId] = useState(null);
-  const [expandedId, setExpandedId] = useState(null);
-  const [rejectTarget, setRejectTarget] = useState(null);
+  const [bukaId, setBukaId] = useState("");
 
   // KP-T4 — boleh memutus tingkat berjalan = jawaban server (izin + Aturan Persetujuan untuk jenis, PT, nilai,
   // jenjang); dulu peringkat peran di layar. Pesan penolakannya dipakai sebagai petunjuk (`decide[po.id].message`).
@@ -72,11 +84,12 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
   function isOwnPo(po) {
     return ownBlocked(po, currentUser, decide[po.id]);
   }
-  function canRejectNow(po) {
-    return po.status === "waiting_approval" && !!pendingLevelOf(getChain(po)) && !!decide[po.id]?.allowed;
-  }
 
-  useEffect(() => { loadPOs(); }, [selectedEntity]); // eslint-disable-line
+  useEffect(() => {
+    loadPOs();
+    window.addEventListener(MUAT_ULANG_EVENT, loadPOs);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, loadPOs);
+  }, [selectedEntity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadPOs() {
     setLoading(true);
@@ -86,7 +99,7 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
       setPos(Array.isArray(res.data) ? res.data : []);
       setError("");
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat purchase order.");
+      setError(apiErrorText(e, "Gagal memuat pesanan pembelian."));
     } finally {
       setLoading(false);
     }
@@ -111,315 +124,172 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
       }
       await loadPOs();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal approve PO.");
+      setError(apiErrorText(e, "PO belum bisa disetujui."));
     } finally {
       setBusyId(null);
     }
   }
 
-  async function doReject(reason) {
-    const po = rejectTarget;
-    if (!po) return;
+  async function handleReject(po) {
+    const reason = await askReason({ title: `Tolak ${po.po_number || "PO"}?`, message: `${po.supplier_name || ""} · ${formatCurrency(docGrandTotal(po))}`,
+      confirmLabel: "Tolak PO", danger: true, reasonLabel: "Alasan penolakan", reasonRequired: true,
+      reasonPlaceholder: "mis. harga di atas anggaran, pemasok belum disetujui", testId: "po-reject-modal" });
+    if (reason === null) return;
     setBusyId(po.id);
     try {
       await axios.post(`${API}/purchase-orders/${po.id}/reject`, { reason, expected_version: po.version || 1 });
       setNotice(`PO ${po.po_number} ditolak.`);
-      setRejectTarget(null);
       await loadPOs();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal reject PO.");
-      setRejectTarget(null);
+      setError(apiErrorText(e, "PO belum bisa ditolak."));
     } finally {
       setBusyId(null);
     }
   }
 
-  const counts = {
-    waiting: pos.filter((p) => matchTab(p, "waiting")).length,
-    approved: pos.filter((p) => matchTab(p, "approved")).length,
-    rejected: pos.filter((p) => matchTab(p, "rejected")).length,
-  };
+  const counts = Object.fromEntries(TABS.map((t) => [t.key, pos.filter((p) => matchTab(p, t.key)).length]));
   const filtered = pos.filter((p) => matchTab(p, tab));
-  const srch = useListSearch(filtered, (p) => [p.po_number, p.number, p.supplier_name, p.warehouse_name, p.status],
-    { testId: "po-approval", placeholder: "Cari nomor PO / supplier / gudang…" });
+  const d = useDaftarLokal(filtered, ["po_number", "number", "supplier_name", "warehouse_name", "created_by"], { reset: tab });
+  const dibuka = pos.find((p) => p.id === bukaId) || null;
+  const menunggu = tab === "waiting";
+
+  const kolom = [
+    { key: "po_number", header: "Nomor", mobile: "subtitle", render: (po) => <span className="font-semibold text-kn-action">{po.po_number}</span> },
+    { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 200 },
+    { key: "warehouse_name", header: "Gudang", mobile: "hidden", lebar: 150 },
+    { key: "created_by", header: "Pengaju", priority: 1, lebar: 130, render: pengaju },
+    menunggu
+      ? { key: "created_at", header: "Menunggu", align: "right", priority: 0,
+          render: (po) => { const h = hariSejak(po.created_at); return h === null ? null : <span className={nadaTunggu(h)} title={formatDateShort(po.created_at)} data-testid={`po-approval-lama-${po.id}`}>{lamaTunggu(h)}</span>; } }
+      : { key: "putusan", header: tab === "approved" ? "Disetujui oleh" : "Ditolak oleh", priority: 0, lebar: 140, render: (po) => actorLabel(po.approved_by || po.rejected_by) },
+    // Keputusan pemilik K-03 — Total = termasuk PPN (sama dengan Meja Saya & PDF PO); DPP ada di rincian.
+    { key: "total", header: <span data-testid="po-approval-col-total" title="Termasuk PPN">Total + PPN</span>, mobileLabel: "Total", align: "right", mobile: "amount",
+      render: (po) => <span className="font-semibold" data-testid={`po-approval-total-${po.id}`} title={docPpn(po) > 0 ? `DPP ${formatCurrency(docDpp(po))}` : undefined}>{formatCurrency(docGrandTotal(po))}</span> },
+    menunggu
+      ? { key: "tingkat", header: "Pemutus", priority: 2, lebar: 150, render: (po) => <span data-testid={`po-approval-levelcell-${po.id}`}>{tingkat(po)}</span> }
+      : { key: "tingkat", header: "Tingkat", priority: 2, render: tingkat },
+  ];
+  const alasanKunci = (po) => (isOwnPo(po) ? "PO Anda — disetujui orang lain" : decide[po.id]?.message ? "Belum berwenang" : "Menunggu persetujuan");
+  const aksi = (po) => {
+    if (po.status !== "waiting_approval") return null;
+    if (canApproveNow(po)) {
+      return (
+        <span className="inline-flex items-center gap-1.5">
+          <Button kecil disabled={busyId === po.id} testId={`po-reject-${po.id}`} onClick={() => handleReject(po)}>Tolak</Button>
+          <Button kecil sibuk={busyId === po.id} testId={`po-approve-${po.id}`} onClick={() => handleApprove(po)}>Setujui</Button>
+        </span>
+      );
+    }
+    return (
+      <span data-testid={`po-approve-locked-${po.id}`} className="text-fs-12 text-kn-warning-text"
+        title={isOwnPo(po) ? "Pembuat PO tidak boleh menyetujui PO-nya sendiri (kontrol dua orang)" : decide[po.id]?.message || undefined}>{alasanKunci(po)}</span>
+    );
+  };
+  const CSV = [{ key: "po_number", header: "Nomor" }, { key: "supplier_name", header: "Pemasok" }, { key: "warehouse_name", header: "Gudang" },
+    { header: "Pengaju", get: pengaju }, { key: "created_at", header: "Diajukan", type: "date" }, { header: "Total termasuk PPN", type: "num", get: docGrandTotal },
+    { header: "DPP", type: "num", get: docDpp }, { header: "Tingkat", get: tingkat }, { header: "Status", get: (po) => NADA_PO[keadaan(po)]?.[1] || "" }];
 
   return (
-    <div data-testid="purchase-approval-view">
-      {notice && <div className="notice-bar success" data-testid="po-approval-notice"><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>}
+    <div data-testid="purchase-approval-view" className="view-container">
+      <PageHeader title="Persetujuan Pembelian" testId="purchase-approval-title"
+        help="Pesanan pembelian yang butuh persetujuan berjenjang. Pembuat PO tidak menyetujui PO-nya sendiri." />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="po-approval-notice" />
       <ErrorNotice message={error} onRetry={loadPOs} onDismiss={() => setError("")} testId="po-approval-error" />
 
-      <div className="section-card mb-3">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <BadgePercent size={16} className="text-[#0058CC]" />
-            <h2 data-testid="purchase-approval-title">Persetujuan Pembelian</h2>
-          </div>
-          <button data-testid="po-approval-refresh" onClick={loadPOs} className="secondary-button">
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat Ulang
-          </button>
-        </div>
-        <div className="section-body">
-          <div className="tab-bar">
-            {TABS.map((t) => (
-              <button key={t.key} data-testid={`po-approval-tab-${t.key}`}
-                className={`tab-button ${tab === t.key ? "active" : ""}`} onClick={() => setTab(t.key)}>
-                {t.label}<span className="tab-badge">{counts[t.key]}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      <ListToolbar testId="po-approval-bar" count={`${d.shown.length} pesanan pembelian`}>
+        <SearchInput value={d.q} onChange={d.setQ} placeholder="Cari nomor, pemasok, atau gudang" testId="po-approval-search" />
+        <FilterSelect testId="po-approval-status" ariaLabel="Status persetujuan" value={tab} onChange={setTab}
+          options={TABS.map((t) => ({ ...t, count: counts[t.key] }))} />
+      </ListToolbar>
+      <ResponsiveTable testId="po-approval-table" columns={kolom} rows={d.pageRows} what="pesanan pembelian" loading={loading && pos.length === 0}
+        rowTestId={(po) => `po-approval-row-${po.id}`} activeKey={bukaId || undefined} onRowClick={(po) => setBukaId(po.id)} cardFields={3}
+        actions={menunggu ? aksi : undefined}
+        empty={(
+          <EmptyState compact testId="po-approval-empty" title={d.q ? "Tidak ada PO yang cocok." : `Tidak ada PO ${TABS.find((t) => t.key === tab)?.label.toLowerCase()}.`}
+            text={menunggu && !d.q ? "PO di atas batas nilai otomatis muncul di sini." : ""}
+            actionLabel={d.q ? "Hapus pencarian" : undefined} onAction={d.q ? () => d.setQ("") : undefined} />
+        )}
+        footer={d.shown.length > 0 && (
+          <PaginationBar {...d.pager} testId="po-approval-pager" label="PO"
+            exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: "persetujuan-pembelian" }} />
+        )} />
 
-      <div className="section-card">
-        {srch.toolbar}
-        {/* Tabel lebar: beri jarak antar kolom + izinkan geser mendatar pada layar
-            sempit. Sebelumnya `overflow-hidden` tanpa `gap` membuat angka Total
-            menempel ke kolom Tingkat Persetujuan ("Rp 588.000.000MANAGER") dan
-            judul kolom ikut bertabrakan ("TOTALTINGKAT PERSETUJUAN"). */}
-        <div className="overflow-x-auto">
-          <div className={`${GRID} min-w-[980px] px-3 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]`}>
-            <span>Nomor</span><span>Supplier / Gudang</span><span className="text-right" data-testid="po-approval-col-total" title="Total PO termasuk PPN; baris kecil = DPP (harga sebelum PPN)">Total (termasuk PPN)</span><span>Tingkat Persetujuan</span><span>Status</span><span className="text-right">Aksi</span>
-          </div>
-          {loading ? (
-            <div className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat pesanan pembelian…</div>
-          ) : srch.shown.length === 0 ? (
-            <div className="py-12 text-center text-[12px] text-[#6B6B73]">
-              <ClipboardList className="mx-auto mb-2 text-gray-300" size={28} />
-              <p>Tidak ada PO {TABS.find((t) => t.key === tab)?.label.toLowerCase()}.</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-[#EFF0F2] max-h-[600px] overflow-y-auto">
-              {srch.pageRows.map((po) => {
-                const open = expandedId === po.id;
-                const chain = getChain(po);
-                const pending = pendingLevelOf(chain);
-                const totalLevels = po.approval_levels_total || chain.length;
-                const approveOk = canApproveNow(po);
-                const rejectOk = canRejectNow(po);
-                return (
-                  <div key={po.id}>
-                    <div data-testid={`po-approval-row-${po.id}`}
-                      className={`${GRID} min-w-[980px] items-center px-3 py-2.5 hover:bg-[#FAFBFC] cursor-pointer`}
-                      onClick={() => setExpandedId(open ? null : po.id)}>
-                      <span className="flex items-center gap-0.5 text-[11.5px] font-bold text-[#0058CC]">
-                        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{po.po_number}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[12px] font-semibold truncate">{po.supplier_name}</p>
-                        <p className="text-[10.5px] text-[#6B6B73] truncate">{po.warehouse_name} · {po.items?.length || 0} item</p>
-                      </div>
-                      {/* Keputusan pemilik K-03 (26 Okt) — Total = termasuk PPN (sama dengan Meja Saya & PDF PO); DPP rincian.
-                          Dulu kolom "Total" berisi `total_amount` (sebelum PPN) → Rp 120 jt vs Meja Saya Rp 133,2 jt. */}
-                      <span className="whitespace-nowrap text-right text-[12px] font-bold tabular-nums" data-testid={`po-approval-total-${po.id}`}>
-                        {formatCurrency(docGrandTotal(po))}
-                        {docPpn(po) > 0 && (
-                          <span className="block text-[10px] font-normal text-[#8E8E93]">DPP {formatCurrency(docDpp(po))}</span>
-                        )}
-                      </span>
-                      <ApprovalLevelCell po={po} chain={chain} pending={pending} totalLevels={totalLevels} />
-                      <ApprovalStatusPill po={po} />
-                      <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                        {po.status === "waiting_approval" ? (
-                          approveOk ? (
-                            <>
-                              <button data-testid={`po-approve-${po.id}`} disabled={busyId === po.id}
-                                onClick={() => handleApprove(po)} className="primary-button !px-2.5 !py-1 text-[11px]">
-                                <CheckCircle size={12} /> Setujui
-                              </button>
-                              <button data-testid={`po-reject-${po.id}`} disabled={busyId === po.id}
-                                onClick={() => setRejectTarget(po)} className="danger-button !px-2.5 !py-1 text-[11px]">
-                                <XCircle size={12} /> Tolak
-                              </button>
-                            </>
-                          ) : (
-                            <span data-testid={`po-approve-locked-${po.id}`}
-                              title={isOwnPo(po) ? "Pembuat PO tidak boleh menyetujui PO-nya sendiri (kontrol dua orang)" : undefined}
-                              className="flex items-center gap-1 text-[10.5px] text-[#9A5B00] text-right leading-tight">
-                              <Lock size={11} className="shrink-0" />
-                              {/* A2 (pelatihan 18 Nov) — dulu pembuat PO hanya melihat "—" tanpa alasan. */}
-                              {isOwnPo(po) ? "PO Anda — disetujui orang lain"
-                                : rejectOk ? "—" : (decide[po.id]?.message ? "Belum berwenang" : "Menunggu persetujuan")}
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-[10.5px] text-[#9A9BA3]">
-                            {po.approved_by ? `oleh ${po.approved_by}` : po.rejected_by ? `oleh ${po.rejected_by}` : "—"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {open && (
-                      <ApprovalDetail po={po} chain={chain} pending={pending} totalLevels={totalLevels}
-                        isCreator={isOwnPo(po)}
-                        approveOk={approveOk}
-                        decideHint={decide[po.id]?.message || ""}
-                        busy={busyId === po.id}
-                        onApprove={() => handleApprove(po)}
-                        onReject={() => setRejectTarget(po)} />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <ConfirmModal
-        open={!!rejectTarget}
-        title={`Tolak ${rejectTarget?.po_number || "PO"}`}
-        message="Berikan alasan penolakan (tersimpan di riwayat & audit PO)."
-        confirmLabel="Tolak PO"
-        danger
-        withReason
-        reasonLabel="Alasan penolakan"
-        reasonPlaceholder="Mis. harga di atas anggaran, supplier belum disetujui, dsb."
-        onConfirm={doReject}
-        onCancel={() => setRejectTarget(null)}
-        testId="po-reject-modal"
-      />
+      <DetailPopup open={!!dibuka} onClose={() => setBukaId("")} testId="po-approval-window" maxWidth="max-w-3xl"
+        title={dibuka?.po_number} subtitle={dibuka ? `${dibuka.supplier_name || ""} · ${dibuka.warehouse_name || ""}` : ""}
+        badges={dibuka && <StatusBadge status={keadaan(dibuka)} tone={NADA_PO[keadaan(dibuka)]?.[0]} label={NADA_PO[keadaan(dibuka)]?.[1] || "—"} testId={`po-approval-pill-${dibuka.id}`} />}
+        footer={dibuka?.status === "waiting_approval" && canApproveNow(dibuka) && (
+          <>
+            <Button jenis="bahaya" icon={X} disabled={busyId === dibuka.id} testId={`po-reject-detail-${dibuka.id}`} onClick={() => handleReject(dibuka)}>Tolak PO</Button>
+            <Button jenis="utama" icon={Check} sibuk={busyId === dibuka.id} testId={`po-approve-detail-${dibuka.id}`} onClick={() => handleApprove(dibuka)}>
+              Setujui{(dibuka.approval_levels_total || getChain(dibuka).length) > 1 ? ` tingkat ${pendingLevelOf(getChain(dibuka))?.level || 1}` : ""}
+            </Button>
+          </>
+        )}>
+        {error && <ErrorNotice message={error} onDismiss={() => setError("")} testId="po-approval-window-error" />}
+        {dibuka && <ApprovalDetail po={dibuka} isCreator={isOwnPo(dibuka)} approveOk={canApproveNow(dibuka)} decideHint={decide[dibuka.id]?.message || ""} />}
+      </DetailPopup>
     </div>
   );
 }
 
-/** Sel kolom tabel: ringkas tingkat pending + progres "Tingkat X/Y". */
-function ApprovalLevelCell({ po, chain, pending, totalLevels }) {
-  if (po.status !== "waiting_approval") {
-    if (po.approval_status === "approved") {
-      return <span className="text-[10.5px] text-[#1B7A43] font-semibold">Selesai · {totalLevels} tingkat</span>;
-    }
-    return <span className="text-[10.5px] text-[#9A9BA3]">—</span>;
-  }
-  const currentLevelNo = pending?.level || 1;
+const KOLOM_ITEM = [
+  { key: "product_name", header: "Barang", mobile: "title", lebar: 320, render: (it) => <span title={it.sku}>{it.product_name || it.sku}</span> },
+  { key: "quantity", header: "Jumlah", align: "right",
+    render: (it) => <QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} factor={it.unit_factor} factorTo={it.unit_factor_to} /> },
+  { key: "price", header: "Harga", align: "right", render: (it) => (it.price ? formatCurrency(it.price) : null) },
+  { key: "subtotal", header: "Subtotal", align: "right", mobile: "amount",
+    render: (it) => <span className="font-semibold">{formatCurrency(it.subtotal || (it.quantity || 0) * (it.price || 0))}</span> },
+];
+
+/** Isi jendela rincian: angka utama, alur tingkat, alasan butuh persetujuan, isi PO, riwayat. */
+function ApprovalDetail({ po, isCreator = false, approveOk, decideHint = "" }) {
+  const chain = getChain(po);
+  const pending = pendingLevelOf(chain);
+  const total = po.approval_levels_total || chain.length;
+  const waiting = po.status === "waiting_approval";
   return (
-    <div className="min-w-0" data-testid={`po-approval-levelcell-${po.id}`}>
-      <p className="text-[11px] uppercase font-semibold text-[#A05000] truncate">
-        {roleLabel(pending?.required_role)}
-        {pending?.label && pending.label !== "Approval" && pending.label !== roleLabel(pending.required_role) ? ` · ${pending.label}` : ""}
-      </p>
-      <p className="text-[10px] text-[#6B6B73]">Tingkat {currentLevelNo} dari {totalLevels}</p>
-    </div>
-  );
-}
-
-/** Stepper rantai approval — badge per tingkat dengan status & approver. */
-function ApprovalChainSteps({ po, chain, pending, totalLevels }) {
-  return (
-    <div className="rounded-md border border-[#EFF0F2] overflow-hidden" data-testid={`po-approval-chain-${po.id}`}>
-      <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-        <Layers size={12} /> Alur Persetujuan Berjenjang
-        <span className="ml-auto normal-case font-semibold text-[#0058CC]">
-          {po.status === "waiting_approval" ? `Tingkat ${pending?.level || 1} dari ${totalLevels}` : `${totalLevels} tingkat`}
-        </span>
-      </div>
-      <div className="flex flex-wrap items-stretch gap-2 px-2.5 py-2.5">
-        {chain.map((lv, idx) => {
-          const isApproved = lv.status === "approved";
-          const isRejected = lv.status === "rejected" || po.status === "rejected";
-          const isCurrent = po.status === "waiting_approval" && pending && lv.level === pending.level;
-          let cls = "border-[#E3E4E8] bg-white text-[#6B6B73]"; // antri/future
-          let Icon = Clock;
-          let stateText = "Antri";
-          if (isApproved) { cls = "border-[#BFE6CD] bg-[#EFFBF3] text-[#1B7A43]"; Icon = CheckCircle; stateText = "Disetujui"; }
-          else if (isRejected && isCurrent) { cls = "border-[#F3C2C2] bg-[#FDF1F1] text-[#9B1C1C]"; Icon = XCircle; stateText = "Ditolak"; }
-          else if (isCurrent) { cls = "border-[#FFD9A8] bg-[#FFF7EC] text-[#9A5B00]"; Icon = Clock; stateText = "Menunggu"; }
-          return (
-            <div key={lv.level} className="flex items-center gap-2">
-              <div data-testid={`po-approval-step-${po.id}-${lv.level}`}
-                className={`min-w-[140px] rounded-md border px-2.5 py-1.5 ${cls}`}>
-                <div className="flex items-center gap-1 text-[11px] font-bold">
-                  <Icon size={12} className="shrink-0" />
-                  <span>L{lv.level} · {roleLabel(lv.required_role)}</span>
-                </div>
-                <div className="mt-0.5 text-[10px] font-semibold">{stateText}{isCurrent ? " (sekarang)" : ""}</div>
-                {isApproved && (
-                  <div className="text-[9.5px] opacity-80 truncate">
-                    {lv.approved_by || "—"}{lv.approved_at ? ` · ${formatDate(lv.approved_at)}` : ""}
-                  </div>
-                )}
-              </div>
-              {idx < chain.length - 1 && <ChevronRight size={14} className="text-[#C7C8CE] shrink-0" />}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function ApprovalDetail({ po, chain, pending, totalLevels, isCreator = false, approveOk, decideHint = "", busy,
-  onApprove, onReject }) {
-  const flagged = po.price_deviation?.flagged;
-  const roleBlocked = po.status === "waiting_approval" && !approveOk && !isCreator;
-  return (
-    <div data-testid={`po-approval-detail-${po.id}`} className="bg-[#FCFCFD] border-t border-[#EFF0F2] px-3 py-3 space-y-2.5">
-      {/* Rantai approval berjenjang */}
-      {po.status !== "rejected" && (
-        <ApprovalChainSteps po={po} chain={chain} pending={pending} totalLevels={totalLevels} />
-      )}
-
-      {/* Alasan kenapa butuh approval */}
-      {flagged ? (
-        <PODeviationBanner deviation={po.price_deviation} />
-      ) : po.status === "waiting_approval" ? (
-        <div className="flex items-center gap-1.5 rounded-md border border-[#FFE2B8] bg-[#FFF7EC] px-2.5 py-1.5 text-[11px] text-[#9A5B00]">
-          <AlertCircle size={13} />
-          {/* K-03 — ambang persetujuan dihitung dari nilai SEBELUM PPN (server `build_approval_chain(total_amount)`); disebut. */}
-          <span>Nilai PO sebelum diskon &amp; PPN <b className="tabular-nums">{formatCurrency(po.total_amount)}</b> (dasar ambang persetujuan) butuh persetujuan tingkat <b>{pending?.level || 1}/{totalLevels}</b> — role <b className="uppercase">{roleLabel(pending?.required_role)}</b>.</span>
-        </div>
-      ) : null}
-
-      {/* Rincian item */}
-      <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-        <div className="px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-          Rincian Item ({po.items?.length || 0})
-        </div>
-        {(po.items || []).map((it, i) => (
-          <div key={i} data-testid={`po-approval-item-${po.id}-${i}`}
-            className="grid grid-cols-[1fr_90px_120px] gap-2 px-2.5 py-1.5 border-b border-[#EFF0F2] last:border-0 text-[11px]">
-            <div className="min-w-0">
-              <p className="font-semibold truncate">{it.sku}</p>
-              <p className="text-[10px] text-[#6B6B73] truncate">{it.product_name}</p>
-            </div>
-            <span className="tabular-nums text-[#3C3C43] text-right self-center"><QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} factor={it.unit_factor} factorTo={it.unit_factor_to} /></span>
-            <span className="tabular-nums font-semibold text-right self-center">{formatCurrency(it.subtotal || (it.quantity || 0) * (it.price || 0))}</span>
-          </div>
+    <div data-testid={`po-approval-detail-${po.id}`} className="grid gap-4">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        {[["Total termasuk PPN", formatCurrency(docGrandTotal(po))], ["DPP", formatCurrency(docDpp(po))], ["Pengaju", pengaju(po)], ["Diajukan", formatDateShort(po.created_at)]].map(([k, v]) => (
+          <div key={k}><dt className="text-fs-12 text-kn-text-2">{k}</dt><dd className="text-fs-13 font-semibold text-kn-text">{v}</dd></div>
         ))}
-      </div>
-
-      {/* Riwayat / timeline */}
-      <POTimeline po={po} />
-
-      {/* Aksi kontekstual */}
-      {po.status === "waiting_approval" && (
-        approveOk ? (
-          <div className="flex justify-end gap-1.5">
-            <button data-testid={`po-approve-detail-${po.id}`} disabled={busy} onClick={onApprove}
-              className="primary-button !px-3 !py-1 text-[11px]"><CheckCircle size={12} /> Setujui Tingkat {pending?.level || 1}</button>
-            <button data-testid={`po-reject-detail-${po.id}`} disabled={busy} onClick={onReject}
-              className="danger-button !px-3 !py-1 text-[11px]"><XCircle size={12} /> Tolak PO</button>
-          </div>
-        ) : (
-          <div data-testid={`po-approval-blocked-${po.id}`}
-            className="flex items-center gap-1.5 rounded-md border border-[#E3E4E8] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] text-[#6B6B73]">
-            <Lock size={13} className="shrink-0" />
-            {isCreator ? (
-              <span>Anda pembuat PO ini — pemisahan tugas (SoD) melarang menyetujui PO sendiri.</span>
-            ) : (
-              <span data-testid={`po-decide-hint-${po.id}`}>{decideHint || "Menunggu penyetuju yang tercantum di Aturan Persetujuan."}</span>
-            )}
-          </div>
-        )
+      </dl>
+      {waiting && !approveOk && (
+        <p data-testid={`po-approval-blocked-${po.id}`} className="notice-bar warning">
+          {isCreator ? <span>Anda pembuat PO ini, jadi persetujuannya oleh orang lain.</span>
+            : <span data-testid={`po-decide-hint-${po.id}`}>{decideHint || "Menunggu penyetuju yang tercantum di Aturan Persetujuan."}</span>}
+        </p>
       )}
+      {po.status !== "rejected" && (
+        <section data-testid={`po-approval-chain-${po.id}`}>
+          <h4 className="mb-1.5 text-fs-13 font-semibold text-kn-text">Alur persetujuan</h4>
+          <ol className="grid gap-1">
+            {chain.map((lv) => {
+              const kini = waiting && pending && lv.level === pending.level;
+              const [tone, teks] = lv.status === "approved" ? ["success", "Disetujui"] : lv.status === "rejected" ? ["danger", "Ditolak"] : kini ? ["warning", "Menunggu"] : ["neutral", "Berikutnya"];
+              return (
+                <li key={lv.level} data-testid={`po-approval-step-${po.id}-${lv.level}`} className="flex flex-wrap items-center gap-2 text-fs-13">
+                  <span className="text-kn-text-2 tabular-nums">{lv.level}.</span><span>{roleLabel(lv.required_role)}</span>
+                  <StatusBadge tone={tone} label={teks} />
+                  {lv.status === "approved" && <span className="text-kn-text-2">{actorLabel(lv.approved_by)}{lv.approved_at ? `, ${formatDateShort(lv.approved_at)}` : ""}</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+      {po.price_deviation?.flagged ? <PODeviationBanner deviation={po.price_deviation} /> : waiting ? (
+        // K-03 — ambang persetujuan dihitung dari nilai SEBELUM PPN (server `build_approval_chain(total_amount)`).
+        <p className="text-fs-13 text-kn-text-2">
+          Nilai sebelum diskon dan PPN {formatCurrency(po.total_amount)} (dasar batas persetujuan) butuh persetujuan {roleLabel(pending?.required_role)}{total > 1 ? `, tingkat ${pending?.level || 1} dari ${total}` : ""}.
+        </p>
+      ) : null}
+      <section>
+        <h4 className="mb-1.5 text-fs-13 font-semibold text-kn-text">Isi PO</h4>
+        <ResponsiveTable testId={`po-approval-items-${po.id}`} rowTestId={(_, i) => `po-approval-item-${po.id}-${i}`} rowKey={(_, i) => i}
+          columns={KOLOM_ITEM} rows={po.items || []} empty="Tidak ada barang." />
+      </section>
+      <POTimeline po={po} />
     </div>
   );
-}
-
-function ApprovalStatusPill({ po }) {
-  let cls = "pill-muted", label = "—";
-  if (po.status === "waiting_approval") { cls = "pill-warning"; label = "Menunggu"; }
-  else if (po.status === "rejected") { cls = "pill-danger"; label = "Ditolak"; }
-  else if (po.approval_status === "approved") { cls = "pill-success"; label = "Disetujui"; }
-  return <span data-testid={`po-approval-pill-${po.id}`} className={`status-pill ${cls}`}>{label}</span>;
 }
