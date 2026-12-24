@@ -205,6 +205,10 @@
     "view",
     "sign"
    ],
+   "etalase": [
+    "view",
+    "update"
+   ],
    "expense_bill": [
     "view",
     "create",
@@ -1053,6 +1057,10 @@
     "view",
     "sign"
    ],
+   "etalase": [
+    "view",
+    "update"
+   ],
    "expense_bill": [
     "view",
     "create",
@@ -1734,6 +1742,10 @@
     "view",
     "sign"
    ],
+   "etalase": [
+    "view",
+    "update"
+   ],
    "expense_bill": [
     "view",
     "create",
@@ -2261,6 +2273,10 @@
     "view",
     "create",
     "print"
+   ],
+   "etalase": [
+    "view",
+    "update"
    ],
    "field_visibility": [
     "grade",
@@ -4851,6 +4867,9 @@
    "warehouse",
    "wms"
   ],
+  "etalase": [
+   "etalase"
+  ],
   "expense-categories": [
    "cash_advance",
    "cash_settlement"
@@ -5376,6 +5395,7 @@
    "color",
    "customer",
    "ekatalog",
+   "etalase",
    "internal_request",
    "od_fulfillment",
    "od_pricing",

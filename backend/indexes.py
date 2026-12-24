@@ -347,6 +347,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("token", A)],
         [("entity_id", A), ("sales_id", A), ("created_at", D)],
     ],
+    "etalase_bagian": [   # gelombang besar G5-B — bagian sorotan etalase per PT, urut tampil
+        [("entity_id", A), ("urutan", A)],
+    ],
     "ekatalog_kunjungan": [
         [("ekatalog_id", A), ("terakhir", D)],
     ],
@@ -794,6 +797,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "visit_plans",
     # G8-A — katalog (`ekt_…`) dan kunjungan (id turunan katalog + penanda pengunjung: kiriman bersamaan = satu baris).
     "ekatalog", "ekatalog_kunjungan",
+    # Gelombang besar G5-B — bagian sorotan (`etl_…`); Sorotan & Terlaris ber-id tetap per PT (simpan bersamaan = satu baris).
+    "etalase_bagian",
     # G6-A (VB-3) — templat berulang (draf turunannya ber-id tetap di `vendor_bills` / `journal_proposals`).
     "recurring_templates",
     # G5-B — uang muka pemasok (dicari per `id` di setiap aksi; kas menunjuknya lewat `ref_id`). Pemakaiannya dan kunci

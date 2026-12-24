@@ -80,6 +80,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Tugas Saya *(G4-E, N5-1)* | `todo_tasks` (tugas manual & berulang per PT; id `tdo_…`), `todo_templates` (templat tugas berulang; id `tdt_…`) | `routers/todo.py` (`/api/todo/tasks*`, `/api/todo/templates*`, `/api/todo/people`; izin `task.*`), `services/todo_service.py` (tugas manual), `services/todo_berulang_service.py` (templat, job `todo_recurring`, pemberitahuan lewat tenggat), `services/role_desk_service.py:tugas_queue` (antrean `tugas_saya` Meja Saya) | model di router (`TugasIn`, `TemplatIn`, `TemplatUbah`, `TeksIn`, `TugaskanIn`, `AlasanIn`) | `TodoView` (menu Tugas Saya: tab Tugas saya, Saya beri, Tim, Berulang), baris Meja Saya |
 | Penjualan Saya *(G4-E, N2-b)* | — (membaca `sales_orders`, `sales_returns`, daftar tagih; tanpa koleksi baru) | `routers/penjualan_saya.py` (`/api/penjualan-saya/{ringkasan,pesanan,retur,outstanding}`), `services/penjualan_saya_service.py` (kelompok status kerja; kepemilikan = `sales_ownership.owner_clause`, outstanding = `customer_service.collection_worklist`) | — | `PenjualanSayaView` (tab Pesanan › Penjualan Saya) |
 | E-katalog untuk pelanggan *(G8-A)* | `ekatalog` (katalog milik satu PT & satu pemilik; id `ekt_…`, `token` acak, `publik` = potret untuk umum), `ekatalog_kunjungan` (jejak dibuka per katalog × pengunjung) | `routers/ekatalog.py` (`/api/ekatalog*`, izin `ekatalog.view/create/update`), `routers/ekatalog_publik.py` (`/api/katalog/{token}`, `…/foto/{kunci}`, `…/jejak` — tanpa akun, berbatas laju), `services/ekatalog_service.py`, `ekatalog_barang.py` (barang yang boleh ditawarkan & penyusun potret), `ekatalog_publik.py`, `ekatalog_halaman.py`, `ekatalog_pdf.py` | model di router (`KatalogIn`, `BarangIn`) | `EkatalogView` (tab Pelanggan › E-katalog; aplikasi HP sales › E-katalog) |
+| Sorotan etalase *(G5-B)* | `etalase_bagian` (bagian sorotan bernama per PT: urutan, masa tampil, daftar barang; id `etl_…`) | `routers/etalase.py` (`/api/etalase/*`, izin `etalase.view/update`), `routers/pos.py` (`GET /api/pos/sections`), `services/etalase_service.py`, `pos_recommendation_service.py` (isi kartu & Terlaris) | model di router | `EtalaseView` (menu Penjualan › Sorotan Etalase), `PosHighlightStrips` (deretan di kasir & katalog HP) |
 | Kunjungan & prospek sales *(G6-D gelombang besar)* | `visit_plans` (satu rencana = satu toko/prospek pada satu hari; id `vpl_…`), `hr_visits` (+ `user_id`, `lead_id`, `purpose`, `plan_id`, `check_in/out.{distance_m,far,limit_m}`, `photos[]`, `links[]`, `follow_up_date/_note`), `crm_interactions` (sumber tunggal tindak lanjut bertanggal), `crm_leads` (+ `stage_history[]`, `lost_reason`, `lost_note`) | `routers/visit_plans.py` (`/api/visit-plans*`, `/api/sales-visits*`, `/api/follow-ups*`; izin `customer.view/update` + cakupan data), `routers/hr_tracking.py` (`/api/hr/visits/*`: masuk, keluar, foto, dokumen), `routers/crm_omnichannel.py`, `services/kunjungan_service.py`, `services/kunjungan_rencana.py`, `services/kunjungan_usulan.py`, `services/tindak_lanjut.py` (job `sales_followup_reminder`) | model di router / `schemas_hr_tracking.py` | `VisitsView` (Kunjungan Sales), `LeadsPipeline` (CRM › Prospek), HP sales: Kunjungan, Prospek |
 | Setor Pajak *(G1-B, TAX-S)* | `tax_remittances` (nomor `STP-` per PT; kas keluar `ref_type: tax_remittance`) | `routers/tax_remittances.py` (`/api/tax/remittances*`, izin `tax_remittance.*`), `services/tax_remittance_service.py` | model di router (`SetorPajakInput`, `SetorPajakUbah`, `AlasanInput`) | `TaxCenterView` tab Setor pajak |
 | Kunci Masa Pajak *(PK-40)* | `tax_period_locks` | `routers/tax_center.py` (`/api/tax/periods*`), `services/tax_center_service.py` (`assert_masa_terbuka` dipanggil layanan faktur & PPh) | `TaxPeriodLockInput`, `TaxPeriodUnlockInput` | `TaxCenterView` (Akuntansi & Pajak › Pusat Pajak) |
@@ -339,11 +340,14 @@ Key Fields:
   system      enum     TPX | TCX | C | U | KN (default KN)
   family      string   kelompok warna (Biru/Merah/…)
   status      enum     active | inactive (delete = soft/nonaktif)
+  nama_barang string[]  G5-B — nama warna di master barang yang sudah dicocokkan orang ke warna ini (kunci `warna_varian.kunci_nama`)
   created_by  string
   created_at  string
   updated_at  string
 
 ℹ️ Master warna dipakai lintas menu (Master Produk, Template Varian, POS, Makloon).
+ℹ️ G5-B — warna tampil barang (`warna_hex`) diturunkan saat dibaca oleh `services/warna_varian.py`; tidak ditulis ke `products`.
+   Nama tanpa padanan: `GET/POST /api/color-library/pencocokan` (tab Cocokkan Warna).
 ℹ️ Produk meng-snapshot warna: products.color_code / color_name / color_hex (fallback teks `color`).
 ℹ️ Endpoint /api/color-library/nearest?hex= → cari warna terdekat (ΔE redmean).
 ⚠️ JANGAN BUAT: colors, warna, pantone, color_master
@@ -5527,6 +5531,18 @@ Aturan:      halaman umum & PDF hanya membaca `publik`. Isian baru untuk umum di
              `tests_mem/test_GB_G8A_publik.py`. Pemasok, harga modal, kode asli, mutu, lot, angka stok, dan nama pelanggan tidak
              pernah masuk `publik`.
 Indeks:      ekatalog (token) · (entity_id, sales_id, created_at) · ekatalog_kunjungan (ekatalog_id, terakhir); uq_id
+```
+
+#### etalase_bagian  [G5-B — Bagian sorotan etalase sales]
+```
+Collection:  etalase_bagian       Prefix: etl_ (bagian bawaan: etl_sorotan_<PT>, etl_terlaris_<PT>)
+Scope:       SCOPED (entity_id)
+Key Fields:  id, entity_id, jenis (bagian | sorotan | terlaris), nama, urutan, aktif, mulai, selesai (YYYY-MM-DD, WIB; kosong = tanpa
+             batas), barang[{product_id, catatan, sampai}], ikut_tanda_lama, created_*/updated_*
+Status:      dihitung: tampil · terjadwal (belum mulai) · selesai (lewat) · mati
+Aturan:      `sorotan` membaca tanda lama `products.is_featured*` sampai isinya diubah di PT itu; barang tidak ditulis. `terlaris`
+             otomatis (definisi_penjualan); nyala/matinya = pengaturan `pos.best_sellers.enabled` PT itu.
+Indeks:      (entity_id, urutan); uq_id
 ```
 
 #### todo_tasks / todo_templates  [G4-E (N5-1) — Tugas manual & berulang per staf]
