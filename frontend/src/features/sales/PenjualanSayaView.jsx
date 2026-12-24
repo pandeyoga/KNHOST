@@ -68,7 +68,7 @@ const FILE = { pesanan: "penjualan-saya-pesanan", retur: "penjualan-saya-retur",
 const UNDUH = { pesanan: { dataset: "sales_orders" }, retur: { dataset: "sales_returns" } };
 const TEKS_BANTU = "Pesanan, retur, dan sisa tagihan yang menjadi milik Anda: pesanan buatan Anda, atas nama Anda, atau tempat "
   + "Anda co-sales. Outstanding = sisa tagihan yang Anda tagih (penanggung jawab tagih) atau yang Anda lihat sebagai co-sales. "
-  + "Keep = pesanan belum diverifikasi Admin Sales; Pending stok = ada sisa backorder. Pantau seluruh tim di daftar Pesanan (SO).";
+  + "Keep = barangnya ada dan ditahan; Pending = barangnya belum ada; Belum diverifikasi Admin Sales = pesanannya belum diperiksa. Pantau seluruh tim di daftar Pesanan (SO).";
 
 function BarisStatus({ r }) {
   return (

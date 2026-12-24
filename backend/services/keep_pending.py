@@ -67,7 +67,7 @@ async def batas_pt(entity_id: str) -> Dict[str, int]:
     """Batas waktu yang ditampilkan di layar: lama barang ditahan, batas umur pesanan (0 = tanpa batas), dan jam pengingat."""
     from services import nilai_pengaturan as np
     return {"hari_tahan": int(await np.nilai("sales.reservation_days", entity_id or None)),
-            "hari_umur": int(await np.nilai("sales.keep_max_age_days", entity_id or None) or 0),
+            "hari_umur": int(await np.nilai("sales.keep_max_age_days", entity_id or None)),
             "jam_ingat": int(await np.nilai("notif.reservation_expiry_warn_hours"))}
 
 
@@ -292,7 +292,7 @@ async def perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama
         raise HTTPException(status_code=409, detail=f"Batasnya sudah diubah orang lain menjadi {_jam(lama)}. Muat ulang untuk melihatnya.")
     sekarang = datetime.now(timezone.utc)
     baru = await reservation_expires_at(order.get("entity_id"), sekarang)
-    umur = int(await np.nilai("sales.keep_max_age_days", order.get("entity_id")) or 0)
+    umur = int(await np.nilai("sales.keep_max_age_days", order.get("entity_id")))
     dibuat = _waktu(order.get("created_at"))
     if umur and dibuat and not lewat_umur:
         baru = min(baru, dibuat + timedelta(days=umur))

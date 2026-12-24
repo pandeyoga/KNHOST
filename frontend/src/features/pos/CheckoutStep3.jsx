@@ -200,7 +200,7 @@ export default function CheckoutStep3({
             gudang boleh menyiapkan barang, tetapi pengiriman tertahan sampai Finance mencatat pembayaran (atau memberi pengecualian berizin).
           </p>
         )}
-        <p className="mt-1">{hasBackorderLine ? (allowBackorder ? "Sebagian via backorder (disetujui)." : "Ada baris kurang stok — aktifkan backorder di langkah 2.") : "Semua baris dapat dipenuhi dari stok entitas."}</p>
+        <p className="mt-1">{hasBackorderLine ? (allowBackorder ? "Sebagian Pending, diteruskan ke Admin Sales." : "Ada barang yang kurang. Centang \"Teruskan ke Admin Sales\" di langkah 2.") : "Semua baris dapat dipenuhi dari stok entitas."}</p>
         {sampleCount > 0 && <p data-testid="checkout-sample-fulfillment-note" className="mt-0.5 text-[#9A5B00]">{sampleCount} baris sample → permintaan potong ke admin gudang saat pesanan dikonfirmasi (pindai roll RFID, potong, catat panjang aktual), lalu ikut dikirim bersama pesanan.</p>}
         {requiresLotConfirmation && <p className="mt-0.5 text-[#6B219A]">{mixedLotLines.length} item beda lot — konfirmasi saat kirim.</p>}
       </div>

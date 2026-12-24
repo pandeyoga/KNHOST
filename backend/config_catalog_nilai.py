@@ -55,7 +55,7 @@ E("ar.default_credit_limit", group="uang-masuk", section="kredit", type="money",
 # ── Penjualan (#5, #6, #8, #9, #51) ────────────────────────────────────────────────────────────────────────────────
 E("sales.reservation_days", group="harga-diskon", section="alur-pesanan", type="duration", default=3, min=1, max=60,
   step=1, unit="hari", scopes=_GE,
-  label="Lama barang ditahan untuk pesanan (Keep, hari)",
+  label="Lama barang ditahan, Keep (hari)",
   help="Barang yang ditahan untuk pesanan yang belum disetujui dilepas setelah sekian hari. Tombol Perpanjang di layar "
        "Keep & Pending menambah waktu sebanyak ini, dihitung dari saat ditekan.",
   impact="Berlaku untuk pesanan dan perpanjangan sesudah perubahan; pesanan lama tetap memakai tanggalnya.",

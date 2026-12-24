@@ -23,7 +23,7 @@ const DOC_STATUS = {
   shipped: "Dikirim", delivered: "Diterima pelanggan", ready: "Siap", in_production: "Produksi",
   pending: "Belum diterima", partial: "Diterima sebagian", completed: "Diterima lengkap",   // status PO
   partially_shipped: "Dikirim sebagian", partially_picked: "Diambil sebagian", picked: "Sudah diambil",
-  waiting_stock: "Menunggu stok", reserved: "Dicadangkan", waiting_approval: "Menunggu persetujuan",
+  waiting_stock: "Pending (menunggu barang)", reserved: "Dicadangkan", waiting_approval: "Menunggu persetujuan",
 };
 export const docStatus = (s) => DOC_STATUS[s] || (s ? String(s).replace(/_/g, " ") : "—");
 

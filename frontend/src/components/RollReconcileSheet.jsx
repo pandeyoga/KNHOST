@@ -8,13 +8,13 @@ const META = {
   round_up:    { label: "Genapkan ke atas", icon: ArrowUp, tone: "#0058CC", bg: "#EAF2FF", desc: "Tambah roll — qty & harga naik." },
   round_down:  { label: "Genapkan ke bawah", icon: ArrowDown, tone: "#9A5B00", bg: "#FFF6E9", desc: "Kurangi roll — qty & harga turun." },
   exact_cut:   { label: "Potong roll (pas)", icon: Scissors, tone: "#A8221A", bg: "#FBEAE8", desc: "Opsi terakhir — potong sebagian 1 roll agar pas. Minimalkan." },
-  take_all:    { label: "Ambil semua + backorder", icon: AlertTriangle, tone: "#A8221A", bg: "#FBEAE8", desc: "Stok roll kurang dari permintaan." },
+  take_all:    { label: "Ambil semua, sisanya Pending", icon: AlertTriangle, tone: "#A8221A", bg: "#FBEAE8", desc: "Stok roll kurang dari permintaan." },
 };
 /** G1-D — `lot_short`: kainnya ada, tetapi tidak dalam satu lot (aturan toko). Jumlah tetap; pilihan lot ditanya di checkout. */
 const labelOpsi = (k, opt, unit) => (opt.lot_short ? `Tetap ${formatQty(opt.total_qty)} ${unit}, pilih lot saat checkout` : META[k].label);
 const rincianOpsi = (k, opt, unit) => (opt.lot_short
   ? `Toko ini wajib satu lot per kiriman; lot terbesar ${formatQty(opt.lot_short.largest_lot_qty)} ${unit}`
-  : `${opt.roll_count} roll${k === "exact_cut" ? ` · potong ${formatQty(opt.cut_qty)} dari ${opt.cut_roll_no}` : ""}${k === "take_all" ? ` · backorder ${formatQty(opt.backorder_qty)}` : ""}`);
+  : `${opt.roll_count} roll${k === "exact_cut" ? ` · potong ${formatQty(opt.cut_qty)} dari ${opt.cut_roll_no}` : ""}${k === "take_all" ? ` · Pending ${formatQty(opt.backorder_qty)}` : ""}`);
 const ORDER = ["exact_whole", "round_up", "round_down", "exact_cut", "take_all"];
 
 /**
