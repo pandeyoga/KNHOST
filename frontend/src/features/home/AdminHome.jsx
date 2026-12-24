@@ -6,7 +6,7 @@
  *  - "Stok rendah" = definisi tunggal (`low_stock`, K-04); kotak "Stok perlu dipesan lagi" = di bawah titik pesan ulang
  *    (`reorder`). Server lama tanpa `reorder` mengirim daftarnya di `low_stock`.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Banknote, Clock, PackageX, TrendingUp } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -53,14 +53,25 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
+  const [stok, setStok] = useState(null);   // G5-D — null = masih dihitung
+  const [galatStok, setGalatStok] = useState("");
+
+  const urutan = useRef(0);   // jawaban PT sebelumnya yang datang terlambat diabaikan
 
   const load = useCallback(async () => {
+    const ke = ++urutan.current;
     setLoading(true);
     try {
       const params = selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {};
-      const res = await axios.get(`${API}/home/admin`, { headers: { Authorization: `Bearer ${token}` }, params });
+      const minta = (bagian) => axios.get(`${API}/home/admin`, { headers: { Authorization: `Bearer ${token}` }, params: { ...params, bagian } });
+      const res = await minta("utama");
+      if (ke !== urutan.current) return;
       setData(res.data);
       setError("");
+      setLoading(false);
+      // G5-D — stok rendah dan saran pesan ulang menghitung semua barang, jadi menyusul sesudah angka utama tampil.
+      await minta("stok").then((r) => { if (ke === urutan.current) { setStok(r.data || {}); setGalatStok(""); } })
+        .catch((e) => { if (ke === urutan.current) setGalatStok(apiErrorText(e, "Angka stok belum bisa dimuat. Coba lagi.")); });
     } catch (e) {
       setError(apiErrorText(e, "Beranda gagal dimuat. Coba lagi."));
     } finally {
@@ -68,18 +79,20 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
     }
   }, [token, selectedEntity]);
   useEffect(() => {
+    setStok(null);   // PT lain: angka stok PT sebelumnya tidak ikut tampil
     load();
     window.addEventListener(MUAT_ULANG_EVENT, load);
     return () => window.removeEventListener(MUAT_ULANG_EVENT, load);
   }, [load]);
 
   const sales = data?.sales || {};
-  const lowStock = data?.low_stock || {};
+  const lowStock = stok?.low_stock || {};
   // Server mengirim yang paling mendesak saja (`items`) beserta jumlah seluruhnya (`count`).
-  const papanStok = data?.reorder || (lowStock.label === undefined ? lowStock : {});
+  const papanStok = stok?.reorder || (lowStock.label === undefined ? lowStock : {});
   const reorder = papanStok.items || [];
   const overdue = (data?.top_overdue || []).filter((o) => o.overdue_amount > 0);
   const memuat = loading && !data;
+  const memuatStok = !stok && !galatStok && !error;
   // `error` ikut dihitung: saat muat ulang GAGAL, `data` masih isi lama, jadi papan akan menampilkan angka basi.
   const boardsUnreadable = !loading && (!data || !!error);
   const boards = selectWaitingBoards(data, boardsUnreadable);
@@ -102,6 +115,7 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
   return (
     <div data-testid="admin-home" className="view-container">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="admin-home-error" />
+      <ErrorNotice message={galatStok} onRetry={load} onDismiss={() => setGalatStok("")} testId="admin-home-stock-error" />
 
       <MetricRow testId="admin-home-kpis" items={[
         { label: "Pesanan hari ini", value: angka(memuat, formatCurrency(sales.today || 0)), hint: memuat ? "" : `${sales.today_orders || 0} pesanan, tanpa PPN`,
@@ -112,7 +126,7 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
           hint: memuat ? "" : boardsUnreadable ? "Tidak bisa dibaca, coba muat ulang" : terbanyak
             ? `Terbanyak: ${terbanyak.label.replace(" menunggu ACC", "")} (${terbanyak.count})` : "Tidak ada yang menunggu",
           icon: Clock, onClick: () => onNavigate?.("approval-inbox"), testId: "kpi-persetujuan-menunggu" },
-        { label: "Stok rendah", value: angka(memuat, String(lowStock.count ?? "—")),
+        { label: "Stok rendah", value: angka(memuatStok, String(lowStock.count ?? "—")),
           hint: lowStock.threshold ? `Produk per PT, tersedia < ${lowStock.threshold}` : "Perlu dipesan lagi", icon: PackageX,
           onClick: onNavigate ? () => onNavigate("operations") : undefined, testId: "kpi-stok-rendah" },
       ]} />
@@ -152,11 +166,11 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
         </Kotak>
       </div>
 
-      <Kotak judul="Stok perlu dipesan lagi" jumlah={memuat ? undefined : papanStok.count ?? reorder.length} testId="admin-home-lowstock"
+      <Kotak judul="Stok perlu dipesan lagi" jumlah={memuatStok || !stok ? undefined : papanStok.count ?? reorder.length} testId="admin-home-lowstock"
         bantuan="Barang yang tersedianya di bawah titik pesan ulang; di sini yang paling mendesak saja."
         buka={{ label: "Buka saran pesan ulang", onClick: () => onNavigate?.("reorder"), testId: "admin-home-goto-reorder" }}>
         <ResponsiveTable testId="admin-home-lowstock-table" columns={KOLOM_STOK} rows={reorder} what="barang"
-          rowKey={(it, i) => it.product_id || i} loading={memuat} empty="Semua stok di atas titik pesan ulang."
+          rowKey={(it, i) => it.product_id || i} loading={memuatStok} empty={stok ? "Semua stok di atas titik pesan ulang." : "Belum bisa dimuat."}
           footer={papanStok.count > reorder.length && <p className="pt-2 text-fs-13 text-kn-text-2">{reorder.length} yang paling mendesak dari {papanStok.count} barang.</p>} />
       </Kotak>
 

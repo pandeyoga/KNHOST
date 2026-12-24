@@ -4,6 +4,7 @@ Satu endpoint agregat untuk dashboard: posisi kas (GL), ringkasan AR & AP + agin
 snapshot Laba-Rugi (MTD & YTD), tren bulanan + rasio (reuse BI), serta daftar
 jatuh tempo teratas. Ter-scope per entitas.
 """
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from db import db
@@ -103,18 +104,18 @@ async def finance_tower(scope: Optional[Dict[str, Any]] = None,
     month_start = f"{ym}-01"
     year_start = f"{year}-01-01"
 
-    cash = await _cash_position(scope)
-    mtd = _pl_snapshot(await fs.income_statement(month_start, today, scope))
-    ytd = _pl_snapshot(await fs.income_statement(year_start, today, scope))
-    ap = await _ap_summary(scope)
+    # G5-D — bagian-bagiannya tidak saling bergantung: diminta bersamaan, bukan berurutan.
     # PK-41 (RP-09) — umur piutang dengan saringan PT yang SAMA dengan `scope` (mode gabungan `{"$in": entity_ids}`);
     # dulu dipanggil tanpa saringan sehingga piutang PT di luar penugasan ikut terhitung.
-    ar_rep = await ar.aging_report((scope or {}).get("entity_id")
-                                   or (entity_id if entity_id and entity_id != "all" else None))
-    ar_tot = ar_rep.get("totals", {})
     # G7-L4 — tren, marjin, dan rasio dihitung SAMPAI HARI INI seperti laba-rugi di atas dan Laporan Keuangan. Dulu setahun
     # penuh: jurnal bertanggal sesudah hari ini (mis. penyusutan akhir bulan) membuat marjin tidak cocok dengan labanya.
-    bi_data = await bi.finance_bi(year, scope, entity_ids or ([entity_id] if entity_id else []), sampai=today)
+    cash, mtd, ytd, ap, ar_rep, bi_data = await asyncio.gather(
+        _cash_position(scope), fs.income_statement(month_start, today, scope), fs.income_statement(year_start, today, scope),
+        _ap_summary(scope),
+        ar.aging_report((scope or {}).get("entity_id") or (entity_id if entity_id and entity_id != "all" else None)),
+        bi.finance_bi(year, scope, entity_ids or ([entity_id] if entity_id else []), sampai=today))
+    mtd, ytd = _pl_snapshot(mtd), _pl_snapshot(ytd)
+    ar_tot = ar_rep.get("totals", {})
 
     # Pola UI 16 Nov (M32) — `customer_id` ikut dikirim: nama di "Piutang Terbesar" membuka kartu pelanggan (baca saja).
     ar_top = [

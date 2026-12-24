@@ -35,11 +35,12 @@ import ConfigRedirectCard from "../../settings/config/ConfigRedirectCard";
 import useListSearch from "@/hooks/useListSearch";
 import { can } from "../../../config/roles";
 import { askConfirm } from "../../../services/confirmService";
+import ProductSelect from "../../../components/ProductSelect";
 
 const EMPTY_RULE = { from_unit: "", to_unit: "", kind: "fixed", factor: "", formula: "",
                      note: "", status: "active" };
 
-export default function UomConversionView({ user, products = [] }) {
+export default function UomConversionView({ user }) {
   const { catalog, reload, units, dimensions, kinds, formulas, settings, unitOptions } = useUomConversions();
   const canEdit = can(user?.permissions, "uom", "update");   // Sisir gerbang peran (2026-10-20) — tulis /uom-conversions/rules
   const canCreate = can(user?.permissions, "uom", "create");
@@ -125,7 +126,7 @@ export default function UomConversionView({ user, products = [] }) {
     } finally { setBusyId(""); }
   }
 
-  const calcProduct = products.find((p) => p.id === calc.product_id);
+  const [calcProduct, setCalcProduct] = useState(null);   // G5-D — dicari di server (dulu 300 barang pertama)
   // Kalkulator langsung siap pakai: pilih satuan contoh dari katalog server (sedimensi dengan
   // satuan dasar, bukan satuan dasar itu sendiri). Tanpa satuan, kalkulator dulu macet di
   // "Menghitung konversi…" karena qty 1 sudah terisi tapi satuan masih kosong.
@@ -136,8 +137,6 @@ export default function UomConversionView({ user, products = [] }) {
     const pick = units.find((u) => u.dimension === baseDim && u.code !== base) || units[0];
     if (pick) setCalc((c) => (c.unit ? c : { ...c, unit: pick.code }));
   }, [units, calc.unit, calcProduct]);
-  const productOptions = products.slice(0, 300).map((p) => ({
-    value: p.id, label: `${p.sku} — ${p.name} (dasar: ${p.base_unit || "meter"})` }));
 
   return (
     <div data-testid="uom-conversion-view" className="space-y-3">
@@ -207,13 +206,9 @@ export default function UomConversionView({ user, products = [] }) {
                 <span className="text-[11px] font-semibold text-[#3C3C43]">
                   Produk (opsional — untuk faktor per produk & GSM × lebar)
                 </span>
-                <KNSelect data-testid="uom-calc-product" className="field" searchable
-                  value={calc.product_id} placeholder="Pilih produk"
-                  options={productOptions}
-                  onValueChange={(v) => {
-                    const p = products.find((x) => x.id === v);
-                    setCalc({ ...calc, product_id: v, unit: calc.unit || p?.base_unit || "meter" });
-                  }} />
+                <ProductSelect compact triggerTestId="uom-calc-product" value={calc.product_id} label="Pilih produk"
+                  onClear={() => { setCalcProduct(null); setCalc({ ...calc, product_id: "" }); }}
+                  onSelect={(p) => { setCalcProduct(p); setCalc({ ...calc, product_id: p.id, unit: calc.unit || p.base_unit || "meter" }); }} />
                 <span className="text-[11px] text-[#8E8E93]">
                   {calc.product_id
                     ? `Satuan dasar produk: ${calcProduct?.base_unit || "meter"}`

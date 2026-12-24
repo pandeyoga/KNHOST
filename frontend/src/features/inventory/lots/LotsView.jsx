@@ -29,7 +29,7 @@ import { can } from "../../../config/roles";
 
 const EMPTY_FILTER = { q: "", source: "", lot_status: "", stage: "", warehouse_id: "" };
 
-export default function LotsView({ user, products = [], warehouses = [], entityId }) {
+export default function LotsView({ user, warehouses = [], entityId }) {
   const { options, labelOf } = useDomainEnums();
   const canEdit = can(user?.permissions, "inventory", "update");   // Sisir gerbang peran (2026-10-20) — semua tulis /lots*
   // Fase 4 · R3 (crawl HP) — daftar mitra makloon hanya dipakai pemilih "Mitra pelaksana" di pop-up Rework (butuh
@@ -337,7 +337,7 @@ export default function LotsView({ user, products = [], warehouses = [], entityI
       </div>
 
       {modal === "create" && (
-        <CreateLotModal products={products} warehouses={warehouses} sourceOptions={sourceOptions}
+        <CreateLotModal warehouses={warehouses} sourceOptions={sourceOptions}
           statusOptions={statusOptions} onClose={() => setModal("")}
           onDone={(msg, id) => afterAction(msg, id)} />
       )}

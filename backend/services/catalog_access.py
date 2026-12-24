@@ -45,6 +45,11 @@ async def template_for(actor, template_id, *, manage=False, pustaka=None):
         raise HTTPException(404, "Induk produk tidak ditemukan.")
     from services.warna_varian import pasang_warna
     await pasang_warna(children, pustaka)
+    return susun_induk(template, children, actor, manage=manage)
+
+
+def susun_induk(template, children, actor, *, manage=False):
+    """Induk + varian terlihat seperti yang dikirim ke layar (dipakai `template_for` dan daftar induk massal, G5-D)."""
     out = public_product(template, actor, manage=manage)
     out['variants'] = [public_product(p, actor, manage=manage) for p in children]
     out['variant_count'] = len(children)

@@ -137,7 +137,8 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
     policy = await get_allocation_policy(entity_id, customer)
     lot_ctx = ap.dari_checkout(order_id="", entity_id=entity_id, customer_id=payload.customer_id, kota_pelanggan=city,
                                kebijakan={**policy, **_tempat(payload)}, grade_wajib={})
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(it.product_id for it in payload.items)
     prod_names = {pid: p.get("name", pid) for pid, p in products.items()}
     fixed_factors = await load_fixed_factors()
 

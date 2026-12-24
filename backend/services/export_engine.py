@@ -1,6 +1,7 @@
 """L11 LN-110/LN-113 — mesin Pusat Export: validasi kolom/filter, kueri ber-scope, join to-one,
 preview dan penulisan file (XLSX berpartisi / CSV) yang aman dari formula injection."""
 import csv
+import io
 import re
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -833,3 +834,26 @@ async def _write(job, plan, path, rows_per_sheet, rows_iter, name, snapshot_at) 
     wb._sheets.insert(0, wb._sheets.pop())
     wb.save(path)
     return {"written_rows": written, "partitions": partitions}
+
+
+def xlsx_tabel(kolom: List[str], baris: List[List[Any]], ringkasan: List[List[Any]]) -> bytes:
+    """G5-D — tabel jadi (tanpa dataset) → berkas .xlsx: lembar Ringkasan dan Data. Tulisan selalu disimpan sebagai tulisan."""
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    wb = Workbook(write_only=True)
+    for nama, isi in (("Ringkasan", ringkasan), ("Data", [kolom, *baris])):
+        ws = wb.create_sheet(nama)
+        for r in isi:
+            sel = []
+            for v in r:
+                if isinstance(v, str):
+                    v = ILLEGAL_CHARACTERS_RE.sub("", v)
+                cell = WriteOnlyCell(ws, value=("Ya" if v else "Tidak") if isinstance(v, bool) else v)
+                if isinstance(v, str):
+                    cell.data_type = "s"
+                sel.append(cell)
+            ws.append(sel)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

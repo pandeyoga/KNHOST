@@ -150,8 +150,11 @@ test("barang yang sedang diperiksa mutunya tetap milik pesanannya, bukan 'perlu 
 describe("katalog: harga dan PT", () => {
   const barang = Array.from({ length: 70 }, (_, i) => ({ id: `b${i + 1}`, name: `Kain nomor ${i + 1}.`, sku: `S${i + 1}`, category: "Batik",
     color: "Hitam", grade: "A", price: 1000, base_unit: "yard", available_qty: 5 }));
+  // G5-D — kartu datang dari server per halaman (dulu dari daftar barang di dasbor), jadi tiruannya juga per halaman.
+  const halaman = ({ page = 1, page_size: n = 20 }) => ({ items: barang.slice((page - 1) * n, page * n), total: barang.length, has_more: page * n < barang.length });
   const harga = () => axios.get.mockImplementation(async (url, { params } = {}) => ({ data: url.endsWith("/customer-prices/quote")
-    ? { prices: Object.fromEntries(params.product_ids.split(",").map((id) => [id, { price: 30000, source: "customer" }])) } : {} }));
+    ? { prices: Object.fromEntries(params.product_ids.split(",").map((id) => [id, { price: 30000, source: "customer" }])) }
+    : url.endsWith("/products/katalog") ? halaman(params) : {} }));
 
   test("HP: tidak ada kartu yang tampil dengan harga umum, juga sesudah 'Muat lebih banyak'", async () => {
     harga();
@@ -161,11 +164,11 @@ describe("katalog: harga dan PT", () => {
     const awal = kartu().length;
     expect(awal).toBeGreaterThan(0);
     expect(kartu().filter((k) => !k.textContent.includes("30.000"))).toEqual([]);
-    await klik("mobile-catalog-load-more"); await wait(520);
+    while (q("mobile-catalog-load-more")) { await klik("mobile-catalog-load-more"); await wait(520); }
     expect(kartu().length).toBe(70);
     expect(kartu().filter((k) => !k.textContent.includes("30.000"))).toEqual([]);
     ["sorotan", "rekomendasi"].forEach((n) => expect(q(`pt-${n}`).textContent).toBe("ent_kanda"));
-    axios.get.mock.calls.filter(([u]) => /site-stock|quote/.test(u)).forEach(([, o]) => expect(o.params.entity_id).toBe("ent_kanda"));
+    axios.get.mock.calls.filter(([u]) => /site-stock|quote|products\/katalog$/.test(u)).forEach(([, o]) => expect(o.params.entity_id).toBe("ent_kanda"));
   });
 
   test("komputer & keranjang HP: 'Semua PT' memakai PT pelanggan di semua deretan", async () => {
@@ -178,17 +181,20 @@ describe("katalog: harga dan PT", () => {
     ["sorotan", "rekomendasi", "ulang", "bersama"].forEach((n) => expect([n, q(`pt-${n}`).textContent]).toEqual([n, "ent_kanda"]));
   });
 
-  test("'Semua PT': kartu menulis yang akan datang di PT pelanggan, bukan jumlah grup; PT dipilih = angka PT itu", async () => {
-    harga();
-    const kosong = () => {};
-    const grup = { ...BARANG, incoming_restock_qty: 1100, incoming_free_by_entity: { ent_ksc: 400, ent_kanda: 700 } };
-    await pasang(<><SalesPortal data={{ products: [grup], customers: [PELANGGAN], orders: [] }} cart={[]} setCart={kosong} onAdd={kosong} selectedCustomer={PELANGGAN}
+  test("'Semua PT': kartu menulis yang akan datang di PT pelanggan, bukan jumlah grup", async () => {
+    const kosong = () => {}, BEBAS = { ent_ksc: 400, ent_kanda: 700 };
+    axios.get.mockImplementation(async (url, { params } = {}) => ({ data: url.endsWith("/products/katalog") ? { total: 1, has_more: false, items: [
+      { ...BARANG, incoming_restock_qty: 1100, ...(params.entity_id ? { entity_incoming_free_qty: BEBAS[params.entity_id] } : {}) }] } : {} }));
+    await pasang(<><SalesPortal data={{ products: [], customers: [PELANGGAN], orders: [] }} cart={[]} setCart={kosong} onAdd={kosong} selectedCustomer={PELANGGAN}
       setSelectedCustomer={kosong} selectedAddress="" setSelectedAddress={kosong} search="" setSearch={kosong} selectedEntity="all" />
-      <MobileCatalog data={{ products: [grup] }} onAdd={kosong} entityId="all" cart={[]} selectedCustomer={PELANGGAN} city="bandung" /></>);
+      <MobileCatalog data={{ products: [] }} onAdd={kosong} entityId="all" cart={[]} selectedCustomer={PELANGGAN} city="bandung" /></>);
+    await wait(520);
     ["product-incoming-restock-p1", "mobile-product-incoming-restock-p1"].forEach((id) => expect([id, q(id)?.textContent]).toEqual([id, "Akan datang, masih bebas: 700 yard"]));
-    const kartu = (v, pt) => datangKartu({ variants: [v] }, pt);
-    expect(kartu({ ...grup, incoming_free_by_entity: { ent_ksc: 1100 } }, "ent_kanda")).toBe(0);
-    expect(kartu({ ...grup, incoming_free_by_entity: undefined, entity_incoming_free_qty: 700 }, "ent_kanda")).toBe(700);
-    expect(kartu(grup, "")).toBe(1100);
+  });
+
+  test("varian gabungan (grade disembunyikan) menjumlah yang akan datang di semua anggotanya", () => {
+    const [a, b] = [{ id: "a", entity_incoming_free_qty: 300 }, { id: "b", entity_incoming_free_qty: 120.5 }];
+    expect(datangKartu({ variants: [{ ...a, merged_members: [a, b] }, { id: "c", entity_incoming_free_qty: 0, incoming_restock_qty: 900 }] })).toBe(420.5);
+    expect(datangKartu({ variants: [{ id: "c", incoming_restock_qty: 1100 }] })).toBe(1100);
   });
 });

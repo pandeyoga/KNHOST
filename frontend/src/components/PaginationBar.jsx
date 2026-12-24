@@ -20,6 +20,8 @@
  *  - exportSpec (FIX-4, Standar UI Gudang v1 · K-B4-07) → tombol baku "Unduh ▾" (`ExportMenu`): Excel (.xlsx,
  *      bawaan) lewat Pusat Export + CSV. Isinya props ExportMenu: { dataset, label, scope, filters, search, sort, … }.
  *      Bila `exportConfig` juga ada, butir CSV memakai CSV kolom-layar di atas (INV-UI-07) — satu menu, dua format.
+ *      G5-D: `exportSpec={{ tabel: true }}` = daftar yang barisnya dihitung server dan tidak punya dataset (papan stok,
+ *      margin, daftar harga) — Excel-nya disusun dari kolom dan baris `exportConfig` yang sama dengan CSV-nya.
  *
  * KENAPA UNDUH DIPASANG DI SINI, BUKAN DI 12 LAYAR (FASE P6)
  * =========================================================
@@ -47,9 +49,8 @@ import ErrorNotice from "./ErrorNotice";
 import KNSelect from "./KNSelect";
 import { askChoice } from "../services/confirmService";
 import { notifySuccess } from "../utils/feedback";
-import { apiErrorText } from "../utils/apiError";
-import { buildCsv, csvFilename, downloadCsv } from "../utils/csvExport";
-import ExportMenu from "./ExportMenu";
+import { buildCsv, csvFilename, downloadCsv, tabelExcel } from "../utils/csvExport";
+import ExportMenu, { blobErrorText, unduhTabel } from "./ExportMenu";
 
 /** Hasil `usePagedList` → prop pager: `<PaginationBar {...propHalaman(h)} label="pesanan" testId="…" />`. */
 export const propHalaman = (h) => ({
@@ -86,21 +87,24 @@ export default function PaginationBar({
   const [progress, setProgress] = useState(null);   // {done,total} saat menarik semua
   const [exportError, setExportError] = useState("");
   const cancelRef = useRef(false);
+  const formatRef = useRef("csv");   // "Coba lagi" mengulang format yang tadi gagal
 
   const rowsOnPage = exportConfig?.rows || [];
   // "Semua hasil filter" hanya berbeda bila memang ada baris di luar halaman ini.
   const allDiffersFromPage =
     typeof exportConfig?.fetchAll === "function" && total > rowsOnPage.length;
 
-  async function handleExport() {
+  async function handleExport(format = "csv") {
+    const excel = format === "xlsx";
     if (!exportConfig || exporting) return;
+    formatRef.current = format;
     const { columns, fetchAll, filename } = exportConfig;
     setExportError("");
 
     let scope = "page";
     if (allDiffersFromPage) {
       const pilihan = await askChoice({
-        title: `Unduh ${label} sebagai CSV`,
+        title: `Unduh ${label} sebagai ${excel ? "Excel" : "CSV"}`,
         message: "Pilih seberapa banyak yang ikut diunduh. Filter dan pencarian yang "
           + "sedang aktif tetap dipakai untuk keduanya.",
         choices: [
@@ -131,14 +135,14 @@ export default function PaginationBar({
           isCancelled: () => cancelRef.current,
         });
       }
-      const csv = buildCsv(rows, columns);
-      downloadCsv(csvFilename(filename || label, scope), csv);
+      if (excel) await unduhTabel(filename || label, tabelExcel(rows, columns));
+      else downloadCsv(csvFilename(filename || label, scope), buildCsv(rows, columns));
       notifySuccess(
         `${rows.length} baris diunduh`,
-        `Berkas CSV siap dibuka di Excel (pemisah titik-koma).`,
+        excel ? "Berkas Excel siap dibuka." : "Berkas CSV siap dibuka di Excel (pemisah titik-koma).",
       );
     } catch (e) {
-      setExportError(apiErrorText(e, "Gagal menyiapkan berkas CSV."));
+      setExportError(await blobErrorText(e, `Gagal menyiapkan berkas ${excel ? "Excel" : "CSV"}.`));
     } finally {
       setExporting(false);
       setProgress(null);
@@ -162,12 +166,14 @@ export default function PaginationBar({
           {exportSpec ? (
             <ExportMenu {...exportSpec} label={exportSpec.label || label} testId={`${testId}-export`}
               disabled={loading || exporting || total === 0}
-              legacyCsv={exportConfig ? handleExport : null} />
+              legacyCsv={exportConfig ? () => handleExport("csv") : null}
+              legacyXlsx={exportConfig && exportSpec.tabel ? () => handleExport("xlsx") : null}
+              menyiapkan={!exporting ? "" : progress ? `Menyiapkan ${progress.done}/${progress.total}…` : "Menyiapkan…"} />
           ) : exportConfig && (
             <button
               type="button"
               data-testid={`${testId}-export`}
-              onClick={handleExport}
+              onClick={() => handleExport("csv")}
               disabled={loading || exporting || total === 0}
               title={`Unduh ${label} sebagai berkas CSV (mengikuti filter & pencarian aktif)`}
               className="secondary-button btn-sm"
@@ -247,7 +253,7 @@ export default function PaginationBar({
         <div className="mt-2">
           <ErrorNotice
             message={exportError}
-            onRetry={handleExport}
+            onRetry={() => handleExport(formatRef.current)}
             onDismiss={() => setExportError("")}
             testId={`${testId}-export-error`}
           />

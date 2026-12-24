@@ -40,7 +40,7 @@ async def order_dashboard(sales_id: str, entity_id: Optional[str] = None) -> Dic
     orders = await db.sales_orders.find(q, {"_id": 0, "id": 1, "number": 1, "status": 1, "payment_status": 1,
                                             "grand_total": 1, "total_amount": 1, "created_at": 1, "customer_id": 1,
                                             "customer_name": 1, "rejection_reason": 1, "ppn_amount": 1,
-                                            "order_type": 1, "replacement_for_return": 1}).to_list(5000)
+                                            "order_type": 1, "replacement_for_return": 1}).to_list(None)
     now = datetime.now(WIB)   # G5-A — batas bulan & minggu menurut WIB (dulu UTC)
     this_m = _month_start(now)
     last_m = _month_start(this_m - timedelta(days=1))

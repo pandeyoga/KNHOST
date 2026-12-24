@@ -100,6 +100,10 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     "/api/deliveries/whatsapp/send",
     "/api/notifications/generate", "/api/notifications/read-all",
     "/api/onboarding/reset", "/api/admin/integrations", "/api/admin/seed-demo",
+    # (S) G9-A — penyimpanan foto di Cloudflare: satu pengaturan untuk seluruh aplikasi (system_settings, sys_berkas_awan)
+    "/api/admin/integrations/penyimpanan-foto", "/api/admin/integrations/penyimpanan-foto/uji",
+    "/api/admin/integrations/penyimpanan-foto/aktif", "/api/admin/integrations/penyimpanan-foto/pindahkan",
+    "/api/admin/integrations/penyimpanan-foto/kosongkan",
     # (S) setelan modul (semuanya system_settings)
     "/api/lots/settings", "/api/receiving/uom-settings",
     "/api/hr/settings", "/api/hr/payroll/settings",

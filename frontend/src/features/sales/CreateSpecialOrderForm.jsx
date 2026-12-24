@@ -57,7 +57,7 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
 
   useEffect(() => {
     // M10 — kain dasar pesanan khusus hanya tahap KAIN JADI (greige & benang tidak ditawarkan); tanpa tahap = kain jadi.
-    axios.get(`${API}/product-templates`).then((r) => {
+    axios.get(`${API}/product-templates`, { params: { ringkas: true } }).then((r) => {
       const jadi = (Array.isArray(r.data) ? r.data : r.data?.items || []).filter((t) => !t.stage || t.stage === "finished");
       setTemplates(jadi);
       // Draf lama bisa menyebut kain yang sudah tidak ada.

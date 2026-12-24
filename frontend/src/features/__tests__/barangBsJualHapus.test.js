@@ -35,6 +35,13 @@ jest.mock("../../components/KNSelect", () => {
   );
   return { __esModule: true, default: S, KNSelect: S };
 });
+const mockPelanggan = [{ id: "c1", name: "Toko C" }];
+// G5-D — pelanggan dicari di server (`PelangganSelect`); di sini <select> polos dengan pelanggan uji.
+jest.mock("../crm/picker/PelangganSelect", () => ({ __esModule: true, pelangganPerId: async () => [],
+  default: (p) => (
+    <select data-testid={p.testId} value={p.value || ""} disabled={!!p.disabled} onChange={(e) => p.onSelect(mockPelanggan.find((c) => c.id === e.target.value) || null)}>
+      <option value="">-</option>{mockPelanggan.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>) }));
 jest.mock("../../components/EntityScopeBanner", () => ({ __esModule: true, default: () => <div data-testid="stub-scope" /> }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};

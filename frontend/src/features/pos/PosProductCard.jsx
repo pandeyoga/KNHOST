@@ -18,11 +18,11 @@ import TitikWarna, { DeretWarna } from "../../components/TitikWarna";
  * FASE F — varian yang masih di alur R&D (lifecycle ≠ produksi) ditandai jelas
  * "Belum boleh dijual" supaya sales tidak menabrak penolakan di ujung checkout.
  */
-export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnforcement = "block", siteStock = null, siteName = "", city = "", entityId = "" }) {
+export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnforcement = "block", siteStock = null, siteName = "", city = "" }) {
   const rep = group.base;
   const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
   // G5-B (S11) — hanya bagian yang belum terikat pesanan; yang terikat ada di rincian stok.
-  const datangBebas = datangKartu(group, entityId);
+  const datangBebas = datangKartu(group);
   // FIX-2 (B1 UI-06/UI-40, B3a STK-10/STK-13) — dua angka {LOKAL, GLOBAL} dari satu layanan; ambang "stok rendah"
   // dari server (dulu ≤ 40 diketik di sini, server < 100). Tombol jual mati hanya bila GLOBAL habis.
   const fig = figuresForGroup(group, { siteStock, siteName, entityName: group.stockEntityName });

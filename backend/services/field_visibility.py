@@ -161,7 +161,7 @@ async def ensure_product_grades() -> None:
     if time.time() - _PG_AT[0] < 60:
         return
     rows = await db.products.find({}, {"_id": 0, "id": 1, "grade": 1, **{f"variant_attrs.{f}": 1 for f in FIELDS}}
-                                  ).to_list(50000)
+                                  ).to_list(None)
     _PG.clear()
     _PG.update({r["id"]: str(r["grade"]) for r in rows if r.get("grade")})
     _PA.clear()

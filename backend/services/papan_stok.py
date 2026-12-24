@@ -1,0 +1,71 @@
+"""Papan Status Persediaan per halaman (G5-D) — hitungan tab, total per satuan, dan pencarian di server.
+
+Dulu layar menerima semua barang (37 MB di data besar) lalu menyaring sendiri. Aturan tiap tab sama dengan yang dulu ada di
+layar komputer dan HP; barisnya tetap dari `fulfillment_service.status_board` + `stock_figures`.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+
+from db import db
+from pagination import build_search, merge_query
+
+
+def _habis(r: Dict[str, Any], cakupan: str) -> bool:
+    return ((r.get("stock_figures") or {}).get(cakupan) or {}).get("state") == "habis"
+
+
+#: kunci tab layar → aturan barisnya ("" = semua).
+TAB = {
+    "empty": lambda r: _habis(r, "local"),
+    "empty_global": lambda r: _habis(r, "global"),
+    "short": lambda r: r["total_atp"] < 0 or r["total_pending_demand"] > 0,
+    "incoming": lambda r: r["total_incoming"] > 0,
+    "interco": lambda r: bool(r["has_intercompany_opportunity"]),
+}
+
+
+def _per_satuan(rows: List[Dict[str, Any]], ambil: Any) -> Dict[str, float]:
+    """Kg dan yard tidak dijumlahkan menjadi satu angka."""
+    out: Dict[str, float] = {}
+    for r in rows:
+        u = r.get("unit") or "meter"
+        out[u] = out.get(u, 0.0) + float(ambil(r) or 0)
+    return {u: round(q, 2) for u, q in out.items()}
+
+
+def ringkas(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Angka kartu dan lencana tab untuk SEMUA barang di cakupan (tidak ikut pencarian)."""
+    milik = any(r.get("detail_scope") == "own_entity" for r in rows)
+    return {"tab": {"": len(rows), **{k: sum(1 for r in rows if f(r)) for k, f in TAB.items()}},
+            "atp": _per_satuan(rows, lambda r: r["total_atp"]), "incoming": _per_satuan(rows, lambda r: r["total_incoming"]),
+            "atp_grup": _per_satuan(rows, lambda r: r["global_total"]["atp"]) if milik else None}
+
+
+#: Hitungan tab per cakupan pembaca: (berlaku sampai, isi). Isinya angka dan id barang saja, bukan baris papannya.
+_SIMPAN: Dict[tuple, tuple] = {}
+_LAMA = 60.0
+
+
+async def angka_tab(kunci: tuple, baris: Callable[[], Awaitable[List[Dict[str, Any]]]], segar: bool = False) -> Dict[str, Any]:
+    """`{ringkas, id: {tab: [id barang]}}` untuk semua barang. Disimpan sebentar supaya membalik halaman dan berpindah tab tidak
+    menghitung ulang semua barang; angka di tiap baris selalu dihitung baru."""
+    ada = _SIMPAN.get(kunci)
+    if ada and not segar and ada[0] > time.monotonic():
+        return ada[1]
+    rows = await baris()
+    isi = {"ringkas": ringkas(rows), "id": {k: [r["product_id"] for r in rows if f(r)] for k, f in TAB.items()}}
+    for k in [k for k, v in _SIMPAN.items() if v[0] <= time.monotonic()]:
+        _SIMPAN.pop(k, None)
+    _SIMPAN[kunci] = (time.monotonic() + _LAMA, isi)
+    return isi
+
+
+async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_size: int) -> Tuple[List[str], int]:
+    """Id barang satu halaman (urut nama; nama kembar menurut id) dan jumlah semuanya. `hanya` = isi tab yang dipilih."""
+    saring = merge_query({"id": {"$in": hanya}} if hanya is not None else {}, build_search(cari, ("name", "sku")))
+    total = await db.products.count_documents(saring)
+    rows = await db.products.find(saring, {"_id": 0, "id": 1}).sort([("name", 1), ("id", 1)]).skip(
+        (page - 1) * page_size).limit(page_size).to_list(page_size)
+    return [r["id"] for r in rows], total

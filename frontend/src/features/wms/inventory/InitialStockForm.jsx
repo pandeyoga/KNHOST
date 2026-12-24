@@ -4,8 +4,9 @@ import KNSelect from "../../../components/KNSelect";
 import DecimalInput from "../../../components/DecimalInput";
 import BinSelect from "../../../components/BinSelect";
 import useDomainEnums from "../../../hooks/useDomainEnums";
+import ProductSelect from "../../../components/ProductSelect";
 
-export default function InitialStockForm({ stockForm, setStockForm, products = [], warehouses = [], entities = [], submitting, onSubmit, onClose, variant = "card" }) {
+export default function InitialStockForm({ stockForm, setStockForm, warehouses = [], entities = [], submitting, onSubmit, onClose, variant = "card" }) {
   // FASE P5 — `variant="modal"`: kartu, judul & tombolnya sendiri dilepas karena
   // `FormModal` sudah menyediakannya (anti kartu-di-dalam-kartu & judul bertumpuk).
   // Form ini dulu INLINE: kartunya menyelip di tengah halaman dan mendorong tabel stok
@@ -17,8 +18,7 @@ export default function InitialStockForm({ stockForm, setStockForm, products = [
   const { options: enumOptions } = useDomainEnums();
   // UAT 24 Okt (audit UI tahap 2) — satuan dulu teks bebas ("meter") sehingga roll bisa tersimpan bersatuan beda dari
   // produk. Kini diambil dari master produk (baca-saja).
-  const productUnit = (pid) => { const p = products.find((x) => x.id === pid); return p ? (p.base_unit || p.unit || "") : ""; };
-  const pickProduct = (v) => setStockForm({ ...stockForm, product_id: v, unit: productUnit(v) || stockForm.unit });
+  const pickProduct = (p) => setStockForm({ ...stockForm, product_id: p.id, unit: p.base_unit || p.unit || stockForm.unit });
   return (
     <div className={isModal ? "" : "rounded-xl border border-[#E5E5EA] bg-white p-3"}>
       {!isModal && (
@@ -30,11 +30,7 @@ export default function InitialStockForm({ stockForm, setStockForm, products = [
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <div className="col-span-2 sm:col-span-1">
           <label className="field-label">Produk *</label>
-          <KNSelect data-testid="stock-product-select" value={stockForm.product_id}
-            onValueChange={pickProduct}
-            className="field" placeholder="Pilih produk..."
-            options={[{ value: "", label: "Pilih produk..." }, ...products.map(p => ({ value: p.id, label: `${p.sku} — ${p.name}` }))]}
-          />
+          <ProductSelect triggerTestId="stock-product-select" value={stockForm.product_id} label="Pilih produk..." onSelect={pickProduct} />
         </div>
         <div>
           <label className="field-label">Pemilik (badan usaha) *</label>
@@ -58,7 +54,7 @@ export default function InitialStockForm({ stockForm, setStockForm, products = [
         </div>
         <div>
           <label className="field-label">Satuan <span className="font-normal normal-case">(dari produk)</span></label>
-          <input type="text" data-testid="stock-unit-input" value={stockForm.product_id ? (productUnit(stockForm.product_id) || stockForm.unit) : ""} readOnly
+          <input type="text" data-testid="stock-unit-input" value={stockForm.product_id ? stockForm.unit : ""} readOnly
             className="field bg-[#F5F5F7] text-[#6B6B73]" placeholder="pilih produk dulu" />
         </div>
         <div>

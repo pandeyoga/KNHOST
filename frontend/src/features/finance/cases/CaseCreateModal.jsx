@@ -19,8 +19,9 @@ import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import PelangganSelect from "../../crm/picker/PelangganSelect";
 
-export default function CaseCreateModal({ playbooks, customers, suppliers, onClose,
+export default function CaseCreateModal({ playbooks, suppliers, onClose,
   onCreated, onError }) {
   const [caseType, setCaseType] = useState(playbooks[0]?.code || "");
   const [title, setTitle] = useState("");
@@ -41,8 +42,6 @@ export default function CaseCreateModal({ playbooks, customers, suppliers, onClo
     () => playbooks.map((p) => ({ value: p.code, label: p.label })), [playbooks]);
   // UAT 24 Okt (audit UI tahap 2) — G1-36: nama kembar (QA Cust A/B ×2) tak bisa dibedakan → "Nama · Kode · Kota".
   const partyLabel = (x) => [x.name || x.id, x.code, x.city].filter(Boolean).join(" · ");
-  const custOptions = useMemo(
-    () => customers.map((c) => ({ value: c.id, label: partyLabel(c) })), [customers]);
   const supOptions = useMemo(
     () => suppliers.map((s) => ({ value: s.id, label: partyLabel(s) })), [suppliers]);
   // G1-36 — isian wajib: jenis kasus & cerita kejadian (≥ 5 huruf).
@@ -122,9 +121,7 @@ export default function CaseCreateModal({ playbooks, customers, suppliers, onClo
             <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Pelanggan <span className="font-normal text-kn-text-2">(opsional)</span>
             </label>
-            <KNSelect data-testid="case-create-customer" value={customerId}
-              onValueChange={setCustomerId} options={custOptions} searchable
-              placeholder="Pilih pelanggan" />
+            <PelangganSelect testId="case-create-customer" value={customerId} label="Pilih pelanggan" onSelect={(c) => setCustomerId(c?.id || "")} />
           </div>
           <div>
             <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">

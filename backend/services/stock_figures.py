@@ -28,6 +28,7 @@ DEFINISI (tabel lengkap: docs/audit/2026-11-09-wms-rfid/hasil/FIX-2-ANGKA-STOK.m
                            PT di luar izin — keputusan B3a #7).
 * Satuan                 = satuan dasar produk; tidak pernah dijumlah lintas satuan. Urutan tampil: roll lalu panjang.
 """
+import asyncio
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from db import db
@@ -329,13 +330,15 @@ def _pair(tot: Dict[str, Any], low_qty: float) -> Dict[str, Any]:
 
 
 async def figures_for(product_ids: List[str], scope: Dict[str, Any],
-                      segs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Dict[str, Any]]:
-    """{product_id: {"unit", "local": {rolls, qty}, "global": {rolls, qty}}} — dua angka per produk."""
+                      segs: Optional[List[Dict[str, Any]]] = None,
+                      satuan: Optional[Dict[str, str]] = None) -> Dict[str, Dict[str, Any]]:
+    """{product_id: {"unit", "local": {rolls, qty}, "global": {rolls, qty}}} — dua angka per produk. `satuan` = satuan dasar
+    per barang yang sudah dibaca pemanggil."""
     ids = [p for p in dict.fromkeys(product_ids or []) if p]
     if not ids:
         return {}
     segs = segs if segs is not None else await segments(ids)
-    units = {p["id"]: p.get("base_unit") or "" async for p in db.products.find(
+    units = satuan if satuan is not None else {p["id"]: p.get("base_unit") or "" async for p in db.products.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "base_unit": 1})}
     per: Dict[str, Dict[str, List[Dict[str, Any]]]] = {pid: {"local": [], "global": []} for pid in ids}
     for s in segs:
@@ -347,8 +350,14 @@ async def figures_for(product_ids: List[str], scope: Dict[str, Any],
             slot["local"].append(s)
     from services.stock_availability import low_stock_qty
     batas = await low_stock_qty()   # KF-T7 — pengaturan `inventory.low_stock_default_qty`
-    return {pid: {"unit": units.get(pid, ""), "low_stock_qty": batas, "local": _pair(sum_segments(v["local"]), batas),
-                  "global": _pair(sum_segments(v["global"]), batas)} for pid, v in per.items()}
+    nol = _pair(sum_segments([]), batas)
+    out: Dict[str, Dict[str, Any]] = {}
+    for i, (pid, v) in enumerate(per.items()):
+        if i % 500 == 499:
+            await asyncio.sleep(0)   # G5-D — semua barang sekaligus: permintaan lain tetap dilayani di sela hitungan
+        out[pid] = {"unit": units.get(pid, ""), "low_stock_qty": batas,
+                    **{k: _pair(sum_segments(v[k]), batas) if v[k] else dict(nol) for k in ("local", "global")}}
+    return out
 
 
 def scope_public(scope: Dict[str, Any]) -> Dict[str, Any]:

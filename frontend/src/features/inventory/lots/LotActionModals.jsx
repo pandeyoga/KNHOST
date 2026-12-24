@@ -11,6 +11,7 @@ import PemilikBarang, { usePemilikBarang } from "../../../components/PemilikBara
 import { formatQty } from "../../../utils/formatters";
 import { errText, lotApi } from "./lotApi";
 import { RollStatusBadge } from "../../wms/inventory/inventoryConstants";
+import ProductSelect from "../../../components/ProductSelect";
 
 // Fase 4 · R3 (L-03) — cangkang pop-up aksi lot dulu `.modal-card` buatan sendiri; kini FormModal baku (layar penuh di
 // HP, Esc berlapis — pop-up ini terbuka DI ATAS rincian lot, latar tidak membuang isian, galat di kaki pop-up).
@@ -291,7 +292,7 @@ export function LotStatusModal({ lot, statusOptions, onClose, onDone }) {
 }
 
 /** BUAT LOT MANUAL (stok awal / koreksi data lapangan). */
-export function CreateLotModal({ products = [], warehouses = [], sourceOptions, statusOptions,
+export function CreateLotModal({ warehouses = [], sourceOptions, statusOptions,
                                  onClose, onDone }) {
   const [form, setForm] = useState({ product_id: "", warehouse_id: "", supplier_lot: "",
                                      dye_lot: "", shade_ref: "", source: "manual",
@@ -324,13 +325,10 @@ export function CreateLotModal({ products = [], warehouses = [], sourceOptions, 
         </>
       )}>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        <label className="grid gap-1">
+        <div className="grid gap-1">
           <span className="text-[11px] font-semibold text-[#3C3C43]">Produk *</span>
-          <KNSelect data-testid="lot-create-product" className="field" searchable
-            value={form.product_id} placeholder="Pilih produk"
-            options={products.slice(0, 400).map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` }))}
-            onValueChange={(v) => set("product_id", v)} />
-        </label>
+          <ProductSelect compact triggerTestId="lot-create-product" value={form.product_id} label="Pilih produk" onSelect={(p) => set("product_id", p.id)} />
+        </div>
         <PemilikBarang pemilik={pemilik} testId="lot-create-pemilik" className="grid gap-1" labelClassName="text-fs-12 font-semibold text-kn-text-2" />
         <label className="grid gap-1">
           <span className="text-[11px] font-semibold text-[#3C3C43]">Gudang</span>

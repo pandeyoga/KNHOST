@@ -49,7 +49,7 @@ async function pasangAdmin(user, extra = {}) {
   document.body.appendChild(host);
   const root = createRoot(host);
   akar.push(root);
-  const props = { data: { products: [PRODUK], customers: [] }, auditLogs: [], auditFilters: {}, setAuditFilters: () => {},
+  const props = { data: { customers: [] }, auditLogs: [], auditFilters: {}, setAuditFilters: () => {},
     onAdminCreate: jest.fn(), onAdminPatch: jest.fn(async () => ({ ok: true })), onAdminDelete: () => {},
     onImportMaster: () => {}, onExportMaster: () => {}, onRefreshAudit: () => {}, onShowDetail: () => {},
     onReload: () => {}, currentUser: user, only: ["products"], ...extra };
@@ -58,7 +58,9 @@ async function pasangAdmin(user, extra = {}) {
   return props;
 }
 
-beforeEach(() => { mockGet.mockImplementation(() => Promise.resolve({ data: [] })); });
+// G5-D — tab Produk berhalaman di server (`/products/katalog`); daftar barang tidak lagi ikut dasbor
+beforeEach(() => { mockGet.mockImplementation((url) => Promise.resolve({
+  data: url.endsWith("/products/katalog") ? { items: [PRODUK], total: 1, page: 1, page_size: 20, has_more: false } : [] })); });
 afterEach(async () => {
   for (const r of akar) await act(async () => { r.unmount(); });
   akar = [];

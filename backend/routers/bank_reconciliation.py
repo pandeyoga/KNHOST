@@ -642,9 +642,9 @@ async def lihat_lampiran_mutasi(line_id: str, att_id: str, request: Request, dow
         att, data = await cdm.ambil_lampiran(line_id, att_id, _ids(ctx))
     except Exception as e:  # noqa: BLE001
         _bad(e)
-    from services.return_attachment_service import disposition
+    from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers={"Content-Disposition": disposition(att, download)})
+                    headers=kepala_berkas(att, download))
 
 
 @router.delete("/bank-reconciliation/lines/{line_id}/lampiran/{att_id}")

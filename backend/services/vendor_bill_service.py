@@ -88,6 +88,21 @@ async def already_billed_map(po_id: str, exclude_bill_id: Optional[str] = None) 
     return {k: round(v, 4) for k, v in out.items()}
 
 
+async def already_billed_many(pos: List[Dict[str, Any]]) -> Dict[str, Dict[str, float]]:
+    """G5-D — `already_billed_map` untuk banyak PO sekaligus → `{po_id: {baris: qty ditagih}}` (`pos` membawa `id` & `items`)."""
+    per_po = {p["id"]: p for p in pos}
+    out: Dict[str, Dict[str, float]] = {}
+    ids = list(per_po)
+    for i in range(0, len(ids), 1000):
+        async for b in db.vendor_bills.find({"po_id": {"$in": ids[i:i + 1000]}, "status": {"$in": list(BILLED_RESERVE_STATUSES)}},
+                                            {"_id": 0, "po_id": 1, "items": 1}):
+            peta = out.setdefault(b["po_id"], {})
+            for it in b.get("items", []):
+                k = line_key(per_po[b["po_id"]], it)
+                peta[k] = peta.get(k, 0.0) + float(it.get("billed_qty", 0) or 0)
+    return {pid: {k: round(v, 4) for k, v in peta.items()} for pid, peta in out.items()}
+
+
 def _n(x: float) -> str:
     """Angka pesan 3-way match gaya Indonesia: 1.000 · 7,14 (bukan 1000 · 7.14)."""
     v = round(float(x or 0), 2)

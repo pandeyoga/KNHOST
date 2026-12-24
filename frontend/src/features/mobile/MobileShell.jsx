@@ -31,6 +31,7 @@ import { SubpageBackContext } from "../sales/mobile/subpageBack";
 import BilahTabHp, { TAB_LAINNYA, angkaLencana } from "./BilahTabHp";
 import MobileAccountMenu from "./MobileAccountMenu";
 import OfflineBanner from "./OfflineBanner";
+import PeringatanTerpotong from "../../components/PeringatanTerpotong";
 import { MAX_TAB_KERJA } from "./mobileTabs";
 
 export const MAX_MOBILE_TABS = MAX_TAB_KERJA + 1;
@@ -183,6 +184,7 @@ export default function MobileShell({
 
       <main ref={mainRef} className={`m-main ${active.flush ? "m-flush" : ""}`} data-testid={`${ids.view}${active.id}`}>
         <OfflineBanner />
+        <PeringatanTerpotong kunci={active.id} />
         {topSlot}
         <SubpageBackContext.Provider value={ctx}>{active.render?.({ setTab })}</SubpageBackContext.Provider>
       </main>

@@ -5588,7 +5588,7 @@ satu per dokumen: bagian Pending yang sudah dijanjikan dari barang yang akan dat
 dokumen itu yang sudah di tangan pesanan saat ditulis. Yang belum ada pasokannya = `backorder_qty` dikurangi ini, dihitung
 `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`); kedatangannya bertanda `tahap` (hanya di jawaban):
 periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), setuju_ulang (PO diubah, menunggu persetujuan), atau kosong. Janji yang gugur →
-doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`. "Semua PT": produk katalog membawa `incoming_free_by_entity` {PT: bebas}.
+doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
 
 #### todo_tasks / todo_templates  [G4-E (N5-1), G8-B — Tugas manual, berulang, dan otomatis per staf]
 ```
@@ -6675,4 +6675,22 @@ Nota:        `credit_notes.source: "perubahan_pesanan"` = dokumen selisih terhad
              di pesanan, jadi nota ini tidak menambah tagihan, bayaran, atau jurnal.
 Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan, terapkan) memakai mesin
              `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` meneruskan ke sini.
+```
+
+### Letak berkas foto: server atau Cloudflare — G9-A (24 Des 2026)
+
+```
+Koleksi:     sys_berkas_awan (SHARED; `_id` = path berkas, jadi satu berkas satu baris). Kosong selama Cloudflare belum dihidupkan.
+Kolom:       path, jenis, ukuran, md5, asal (langsung|gagal_kirim|lama), status (menunggu|terkirim|hapus|dihapus|tidak_ada),
+             di_server, kosongkan, percobaan, galat, coba_lagi_pada, klaim, sewa_sampai, dikirim_pada, dihapus_pada.
+Pintu:       `services/storage_service.py` (put_object | get_object | delete_object) — SATU-SATUNYA untuk semua modul.
+             Bagian Cloudflare: `services/berkas_awan.py` (aturan) dan `services/penyimpanan_awan.py` (sambungan).
+Jenis:       `services/penyimpanan_jenis.py` = awalan path → nama. Semua jenis terdaftar ikut pindah. Awalan baru WAJIB
+             didaftarkan (dijaga `tests_mem/test_GB_G9-A_penjaga.py`); yang tidak terdaftar tetap di server.
+             `simpan_terus` (bukti uang, laporan bayar, persetujuan) = salinan di `terhapus/` tidak dibuang otomatis.
+Pengaturan:  `system_settings{scope: "integrations"}.cloudflare_r2`; kunci rahasia terbungkus `secret_box`, tidak pernah dikirim balik.
+             Masa simpan foto terhapus: `ops.deleted_photo_retention_days`.
+Rute:        `/api/admin/integrations/penyimpanan-foto` (GET, PUT, /uji, /aktif, /pindahkan, /kosongkan), izin `integration.manage`.
+Penjadwal:   foto_awan_kirim (10 menit), foto_terhapus_buang (03.50).
+Baca gagal:  Cloudflare putus = 503 `PenyimpananTakTerhubung`, bukan 404.
 ```

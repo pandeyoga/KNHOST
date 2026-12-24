@@ -7,7 +7,7 @@
  *
  * Fase 3 · P4 (L-03) — overlay `fixed inset-0` buatan sendiri → `FormModal` baku; tombol hitam → `primary-button`.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import { Handshake } from "lucide-react";
@@ -17,6 +17,7 @@ import { KNSelect } from "../../../components/KNSelect";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { apiErrorText } from "../../../utils/apiError";
 import { todayWib } from "../../../utils/formatters";
+import ProductSelect from "../../../components/ProductSelect";
 
 export default function InternalContractWizardModal({
   entities = [], sellerEntityId = "", buyerEntityId = "",
@@ -24,7 +25,6 @@ export default function InternalContractWizardModal({
 }) {
   const [seller, setSeller] = useState(sellerEntityId);
   const [buyer, setBuyer]   = useState(buyerEntityId);
-  const [products, setProducts] = useState([]);
   const [productId, setProductId] = useState("");
   const [rate, setRate] = useState("");
   const [validFrom, setValidFrom] = useState(todayWib());
@@ -34,19 +34,9 @@ export default function InternalContractWizardModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  useEffect(() => {
-    axios.get(`${API}/products`, { params: { limit: 500 } })
-      .then((r) => setProducts(Array.isArray(r.data) ? r.data : (r.data.items || [])))
-      .catch(() => setProducts([]));
-  }, []);
-
   const entOptions = entities
     .filter((e) => e.status !== "inactive")
     .map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name || e.id }));
-  const prodOptions = products.map((p) => ({
-    value: p.id,
-    label: `${p.sku || ""} · ${p.name || ""}`,
-  }));
 
   // UAT 24 Okt (audit UI tahap 2) — G1-30: PT lawan tanpa PT sendiri; tombol nonaktif sampai isian wajib lengkap.
   const canSubmit = !!seller && !!buyer && seller !== buyer && !!productId && parseFloat(rate) > 0 && !!validFrom;
@@ -110,7 +100,7 @@ export default function InternalContractWizardModal({
             <KNSelect value={buyer} onValueChange={setBuyer} options={entOptions.filter((o) => o.value !== seller)} placeholder="Pilih PT pembeli" data-testid="interco-contract-buyer" />
           </Field>
           <Field label="Produk" required>
-            <KNSelect value={productId} onValueChange={setProductId} options={prodOptions} placeholder="Pilih produk" data-testid="interco-contract-product" />
+            <ProductSelect value={productId} onSelect={(p) => setProductId(p.id)} label="Pilih produk" triggerTestId="interco-contract-product" />
           </Field>
           <Field label="Harga per unit (Rp)" required>
             <MoneyInput

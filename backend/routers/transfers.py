@@ -157,7 +157,8 @@ async def list_transfers(
     
     # Enrich with warehouse/entity names and product details
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(1000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk((i.get("product_id") for t in transfers for i in t.get("items") or []), ("sku", "name"))
     entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(100)}
     
     def _ent_name(eid):
@@ -460,7 +461,8 @@ async def get_transfer_detail(transfer_id: str, request: Request) -> Dict[str, A
     
     # Enrich with warehouse and product details
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(1000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk((i.get("product_id") for i in transfer.get("items") or []), ("sku", "name"))
     
     transfer["source_warehouse_name"] = warehouses.get(transfer["source_warehouse_id"], {}).get("name", "")
     transfer["dest_warehouse_name"] = warehouses.get(transfer["dest_warehouse_id"], {}).get("name", "")

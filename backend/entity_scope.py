@@ -108,6 +108,7 @@ SCOPE_FIELD: Dict[str, Optional[str]] = {
     # R6.5 — Scheduler & kanal WhatsApp: infrastruktur sistem (lintas entitas).
     "sys_scheduler_runs": SHARED,
     "sys_wa_outbox": SHARED,
+    "sys_berkas_awan": SHARED,   # G9-A — letak berkas foto (server/Cloudflare); PT-nya ada di dokumen pemilik foto
     # F0-E: Chart of Accounts = SHARED by-code (template bersama). Buku & saldo
     # terpisah per-PT hidup di `journal_entries.entity_id` (bukan di master CoA).
     "gl_accounts": SHARED,
