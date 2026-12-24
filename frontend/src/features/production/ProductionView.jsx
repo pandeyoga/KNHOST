@@ -94,7 +94,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
   const primaryBom = async (bom) => {
     try {
       await axios.patch(`${API}/production/boms/${bom.id}`, { is_primary: true });
-      flash(`${bom.code || bom.name} kini BOM utama ${bom.output_name || "produk ini"}.`);
+      flash(`${bom.code || bom.name} kini BOM utama ${bom.output_name || "barang ini"}.`);
       load();
     } catch (e) { flash(e.response?.data?.detail || "Gagal menetapkan BOM utama.", "err"); }
   };
@@ -163,8 +163,8 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
             Proses di mitra makloon (celup, printing, finishing) memakai{" "}
             {canOpen("process-recipes")
               ? <button type="button" className="link-button !p-0 font-semibold" data-testid="production-open-recipes"
-                  onClick={() => go("process-recipes")}>Resep Proses Makloon →</button>
-              : <b>Resep Proses Makloon</b>}.
+                  onClick={() => go("process-recipes")}>Resep Makloon →</button>
+              : <b>Resep Makloon</b>}.
           </p>
         </div>
         {/* UAT 24 Okt (audit UI tahap 2) — G4-22: tanpa BOM aktif tombol dulu membuka pop-up buntu
@@ -224,7 +224,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
             </button>
           ))}
         </div>
-        <div className="w-full pb-1 sm:ml-auto sm:w-auto"><SearchBox value={q} onChange={setQ} placeholder={tab === "wo" ? "Cari nomor / produk…" : "Cari kode / nama BOM…"} testId="prod-search" /></div>
+        <div className="w-full pb-1 sm:ml-auto sm:w-auto"><SearchBox value={q} onChange={setQ} placeholder={tab === "wo" ? "Cari nomor atau barang" : "Cari kode atau nama BOM"} testId="prod-search" /></div>
       </div>
       {tab === "wo" ? (
         wos.length === 0 && !loading ? (

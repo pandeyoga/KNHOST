@@ -364,6 +364,44 @@ async def list_items(query: Dict[str, Any], *, q: str = "", limit: int = 200,
     return [safe_doc(r) for r in rows]
 
 
+def teks_cari(r: Dict[str, Any]) -> List[Any]:
+    """Isian yang dicari kotak cari layar Barang Pemasok."""
+    return [r.get(k) for k in ("supplier_sku", "supplier_item_name", "sku", "product_name", "barcode", "supplier_name",
+                               "supplier_color_code", "internal_color_code")]
+
+
+def status_tampil(r: Dict[str, Any]) -> List[str]:
+    perlu = r.get("review_status") == "needs_review" or bool(r.get("konversi_catatan"))
+    return [r.get("status") or "active"] + (["perlu"] if perlu else [])
+
+
+async def tandai_konversi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`konversi_catatan` = alasan konversi satuan patut diperiksa ("" = wajar). Hanya tanda; angkanya tidak diubah.
+
+    Janggal: satuan sama tetapi isinya bukan 1 · satuan sejenis (panjang/berat) tetapi isinya beda >1% dari master satuan ·
+    satuan beda jenis (mis. yard dan kg) tetapi isinya 1 banding 1 (nilai bawaan saat konversi belum diisi)."""
+    from services import uom_service as us
+    vocab = await us.load_vocab(active_only=False)
+    angka = lambda x: f"{round(x, 4):g}".replace(".", ",")
+    for r in rows:
+        dari, ke = str(r.get("supplier_uom") or "").strip().lower(), str(r.get("base_unit") or "").strip().lower()
+        a, b = vocab.get(dari) or {}, vocab.get(ke) or {}
+        isi, catatan = float(r.get("conv_factor") or 0), ""
+        fa, fb = float(a.get("factor_to_base") or 0), float(b.get("factor_to_base") or 0)
+        sejenis = a.get("base_type") in ("length", "weight") and a.get("base_type") == b.get("base_type") and fa and fb
+        if not dari or not ke:
+            catatan = "Satuannya belum lengkap."
+        elif dari == ke or (a and a.get("id") == b.get("id")):
+            catatan = "" if abs(isi - 1) < 1e-6 else f"Satuannya sama-sama {ke}, jadi isinya seharusnya 1."
+        elif sejenis:
+            wajar = fa / fb
+            catatan = "" if abs(isi - wajar) <= wajar * 0.01 else f"1 {dari} seharusnya {angka(wajar)} {ke}."
+        elif abs(isi - 1) < 1e-6:
+            catatan = f"1 {dari} ditulis sama dengan 1 {ke}. Isi berapa {ke} dalam 1 {dari}."
+        r["konversi_catatan"] = catatan
+    return rows
+
+
 async def count_items(query: Dict[str, Any]) -> int:
     return await db[COLL].count_documents(dict(query or {}))
 

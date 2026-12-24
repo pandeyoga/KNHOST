@@ -131,8 +131,8 @@ async def _acquire(key: str) -> None:
             await db.material_reservation_locks.insert_one({"_id": key, "at": now_iso(), "exp": time.time() + MUTEX_TTL_S})
             return
         except DuplicateKeyError:
-            # pemegang mati di tengah jalan → ambil alih sesudah kedaluwarsa
-            await db.material_reservation_locks.delete_one({"_id": key, "exp": {"$lt": time.time()}})
+            # pemegang mati di tengah jalan → ambil alih sesudah kedaluwarsa (tanpa `exp` = kunci lama yang tidak pernah lepas)
+            await db.material_reservation_locks.delete_one({"_id": key, "$or": [{"exp": {"$lt": time.time()}}, {"exp": None}]})
             await asyncio.sleep(0.03)
     raise RuntimeError("Kunci cadangan makloon sedang diproses permintaan lain — coba lagi.")
 

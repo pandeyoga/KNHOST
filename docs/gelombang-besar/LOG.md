@@ -155,7 +155,19 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 
 - 24 Des, riwayat dokumen: dokumen lama yang perjalanannya tidak pernah tercatat ditulis apa adanya ("tidak tercatat"), tidak dikarang.
   Kejadian yang hilang diberi tanda di riwayatnya. Dua orang memutus satu permintaan pembelian bersamaan: putusan pertama yang berlaku.
+- 24 Des · Pola dari tiga tinjauan: satu pesanan dijaga tiga kunci yang tidak saling melihat, sedangkan faktur, uang masuk, dan pindai roll tidak
+  melihat satu pun. Dibuat satu kunci bersama per pesanan (`services/kunci_pesanan.py`); koreksi, faktur, uang masuk, kirim, dan pindai dipasangi G6-B,
+  uang retur oleh G6-C. Orang kedua menunggu paling lama 8 detik, lalu diberi tahu pesanan sedang dikerjakan siapa/apa.
+- 24 Des · Saldo awal: hanya satu orang yang bisa membukukan per PT pada satu waktu, dan mode adaptasi tidak bisa dinyalakan lagi sesudah saldo awal dibukukan.
+- 24 Des · Stok datang yang sudah terikat ke satu pesanan tidak direbut pesanan lain, walau pesanan lain itu lebih tua.
+- 24 Des · G7-L2: PO "telat" = perkiraan datang sudah lewat dan barangnya belum lengkap; harga kontrak terbuka pada mitra dan pemasok, harga antar-PT lewat
+  saringan; HP Pantau PO bawaannya PO dari permintaan sendiri; papan sample memuat paling banyak 300 permintaan.
+- 24 Des · Retur beli yang lahir dari penolakan QC kini ikut lini produknya (dulu kosong, jadi hilang dari saringan lini).
+- 24 Des · G7-T: proses dianggap terhenti sesudah 10 menit dan diteruskan sendiri; yang lebih tua dari 7 hari menunggu orang. Kunci lama tanpa catatan
+  niat tidak diteruskan otomatis. Pelanjut memakai pelaku, alasan, dan isian dari permintaan pertama. Barang yang sedang dikirim menolak pembatalan pesanan.
+- 24 Des · Urutan kunci: kunci bersama pesanan diambil lebih dulu, baru klaim proses.
 
+- 24 Des · **Pemilik:** semua foto ikut pindah ke Cloudflare, termasuk foto toko, kunjungan, absensi, dan bukti uang (G9-A).
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

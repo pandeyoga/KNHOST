@@ -54,7 +54,7 @@ export default function ColorLibraryView({ currentUser }) {
   const [belumCocok, setBelumCocok] = useState(null);   // jumlah nama warna tanpa padanan; terisi sesudah tabnya dibuka
   const [reloadKey, setReloadKey] = useState(0);
   // UAT 24 Okt (audit UI tahap 2) — G2-12: "Buat Labdip" membuka pop-up Sample Labdip DI LAYAR INI dengan warna
-  // terisi (dulu pindah ke halaman R&D dan membuka pop-up berjudul "R&D Produk Baru").
+  // terisi (dulu pindah ke halaman R&D dan membuka pop-up permintaan sample).
   const [labdipColor, setLabdipColor] = useState(null);   // warna sumber labdip
   const [notice, setNotice] = useState(null);             // {text, sampleId}
   const { selectedEntity } = useEntityScope();

@@ -79,9 +79,9 @@ export const BOARD_LOOK = {
   },
   vendor_bill: {
     icon: ReceiptText, accent: "#6C3FD1",
-    title: "Tagihan supplier menunggu ACC",
-    goto: "Buka Tagihan Supplier →",
-    empty: "Tidak ada tagihan supplier yang menunggu ACC",
+    title: "Tagihan pemasok menunggu ACC",
+    goto: "Buka Tagihan Pemasok →",
+    empty: "Tidak ada tagihan pemasok yang menunggu ACC",
   },
 };
 

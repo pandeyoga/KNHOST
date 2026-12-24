@@ -307,6 +307,7 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
             outcome=ret.get("supplier_outcome") or prs.OUTCOME_AP_CREDIT)
     if ret["status"] not in ("draft", "pending_approval"):
         raise ValueError(f"Retur {ret['number']} sudah {ret['status']}")
+    await _barang_retur_qc_ada(ret)
 
     now = now_iso()
     if ret.get("supplier_flow"):
@@ -322,6 +323,23 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
     # DIRECT — finalisasi penuh (stok + DN + AP + GL).
     return await _finalize_supplier_return_financials(
         ret, actor=approved_by, notes=notes, outcome=prs.OUTCOME_AP_CREDIT)
+
+
+async def _barang_retur_qc_ada(ret: Dict[str, Any]) -> None:
+    """G7-T (KB-12) — retur dari tolak QC memotong hutang tanpa mengambil stok lagi (rollnya sudah keluar saat QC), jadi
+    barang yang benar-benar keluar lewat retur ini diperiksa: retur kembar dari keputusan QC yang dulu terputus tidak
+    boleh menagih barang yang sama dua kali."""
+    if ret.get("source") != "qc_reject":
+        return
+    minta = round(sum(float(i.get("qty_base") or 0) for i in ret.get("items") or []), 2)
+    keluar = 0.0
+    async for m in db.inventory_movements.find({"ref_type": "purchase_return", "ref_id": ret["id"],
+                                                "movement_type": "qc_reject_return"}, {"_id": 0, "quantity": 1}):
+        keluar += abs(float(m.get("quantity") or 0))
+    if keluar < minta - 0.05:
+        raise ValueError(f"Barang retur {ret.get('number', '')} tidak lengkap: {keluar:g} dari {minta:g} keluar lewat retur "
+                         "ini. Keputusan QC-nya terputus di tengah jalan atau returnya kembar. Lanjutkan keputusan QC "
+                         "tugas itu, atau tolak retur ini.")
 
 
 async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, notes: str,
@@ -1016,16 +1034,19 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
                     continue
                 take, piece_id, parent_id = round(rlen, 2), r["id"], None
             else:
+                from services.roll_service import tanda_belah
+                child = {**r, "id": new_id("roll"), "length_initial": take, "length_remaining": take,
+                         "status": RETURNED_STATUS, "returned_ref": ref, "returned_from_status": r["status"],
+                         "is_remnant": False, "created_at": now_iso(), "updated_at": now_iso()}
                 won = await db.inventory_rolls.find_one_and_update(
                     {**q, "id": r["id"], "status": r["status"], "$expr": {"$gte": [_FREE_LEN, take - 0.001]}},
                     [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                                "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
+                               "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
+                                                                    [{"$literal": tanda_belah(child, r, ret["id"])}]]},
                                "updated_at": now_iso()}}], projection={"_id": 0, "id": 1})
                 if not won:
                     continue
-                child = {**r, "id": new_id("roll"), "length_initial": take, "length_remaining": take,
-                         "status": RETURNED_STATUS, "returned_ref": ref, "returned_from_status": r["status"],
-                         "is_remnant": False, "created_at": now_iso(), "updated_at": now_iso()}
                 child = await insert_child_roll(child, r)
                 piece_id, parent_id = child["id"], r["id"]
             mov_id = new_id("mov")

@@ -6,6 +6,7 @@ import MobileOrderJourney from "./MobileOrderJourney";
 import MobileArReceipt from "./MobileArReceipt";
 import SoApprovalsPanel from "../../orders/SoApprovalsPanel";
 import OrderLotApproval from "../../orders/OrderLotApproval";   // G1-D — sama dengan detail SO desktop
+import PasokanPesanan from "../../orders/PasokanPesanan";   // G5-B — sama dengan detail SO desktop
 import { useTempatPesanan } from "../../../components/KotaSelect";
 import DispatchPaymentGatePanel from "../../orders/DispatchPaymentGatePanel";   // LB-T8 — Bayar sebelum gudang + Lapor bayar di HP
 import VerifyOrderDialog from "../../sales_admin/VerifyOrderDialog";
@@ -160,6 +161,9 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                       : o.shipping_address && <p className="mt-1.5 text-fs-12 m-muted">{teksAlamat(o.shipping_address) ? `Kirim ke: ${[o.shipping_address.recipient_name, teksAlamat(o.shipping_address)].filter(Boolean).join(" · ")}` : "Alamat kirim belum diisi"}</p>}
                     {tempatPesanan(o).kota && <p className="text-[11px] m-muted" data-testid={`mobile-order-city-${o.id}`}>Lokasi: {tempatPesanan(o).kota}</p>}
                     {o.payment_term_name && <p className="text-[11px] m-muted">Termin: {o.payment_term_name}</p>}
+                    {(isBackorderSo(o) || hasPartialBackorder(o)) && (
+                      <div className="mt-2 rounded-md bg-kn-warning-soft p-2"><PasokanPesanan order={o} testId={`mobile-order-pasokan-${o.id}`} /></div>
+                    )}
                     {user && <div className="mt-2"><OrderLotApproval order={o} user={user} onChanged={onRefresh} testPrefix={`mobile-order-lot-${o.id}`} /></div>}
                     {canConfirm && PRE_CONFIRM.includes(o.status) && (
                       <div className="mt-2 grid grid-cols-2 gap-2" data-testid={`mobile-order-admin-actions-${o.id}`}>

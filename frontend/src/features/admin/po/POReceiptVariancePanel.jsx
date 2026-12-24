@@ -1,4 +1,3 @@
-import { Scale } from "lucide-react";
 import { formatDate } from "../../../utils/formatters";
 
 const fmt = (n) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(Number(n || 0));
@@ -25,27 +24,19 @@ export default function POReceiptVariancePanel({ variances, testId = "po-receipt
   const list = Array.isArray(variances) ? variances : [];
   if (!list.length) return null;
   return (
-    <div data-testid={testId} className="rounded-md border border-[#F5D9A8] bg-[#FFFBF3] px-2.5 py-2 text-[11px] text-[#8A5A00]">
-      <div className="flex items-center gap-1.5 font-bold mb-1">
-        <Scale size={13} /> Selisih Penerimaan vs PO ({list.length} catatan gudang)
-      </div>
-      <div className="space-y-1">
+    <div data-testid={testId} className="notice-bar warning">
+      <span>
+        <b>Yang diterima berbeda dengan PO</b>
         {list.map((v, i) => (
-          <div key={i} data-testid={`${testId}-item-${i}`} className="rounded border border-[#F1E3C4] bg-white/70 px-2 py-1">
-            <p className="font-semibold">{v.note || "ada selisih"}</p>
-            {!compact && (
-              <p className="text-[10px] text-[#9A7A3A] tabular-nums">
-                PO {fmt(v.expected_qty)} {v.unit} → diterima {fmt(v.received_qty)} {v.unit}
-                {v.diff_pct != null ? ` (${v.diff_pct > 0 ? "+" : ""}${v.diff_pct}%)` : ""}
-                {v.expected_rolls != null ? ` · roll ${v.received_rolls}/${v.expected_rolls}` : ""}
-                {(v.label_variance_rolls || []).length ? ` · flag QC: ${v.label_variance_rolls.join(", ")}` : ""}
-                {v.recorded_by ? ` · ${v.recorded_by}` : ""}
-                {v.recorded_at ? ` · ${formatDate(v.recorded_at)}` : ""}
-              </p>
-            )}
-          </div>
+          <span key={i} data-testid={`${testId}-item-${i}`} className="block">{v.note || "Ada selisih"}
+            {!compact && <span className="block text-fs-12">{[
+              `dipesan ${fmt(v.expected_qty)} ${v.unit}, diterima ${fmt(v.received_qty)} ${v.unit}${v.diff_pct != null ? ` (${v.diff_pct > 0 ? "+" : ""}${v.diff_pct}%)` : ""}`,
+              v.expected_rolls != null && `${v.received_rolls} dari ${v.expected_rolls} roll`,
+              (v.label_variance_rolls || []).length > 0 && `perlu diperiksa QC: ${v.label_variance_rolls.join(", ")}`,
+              v.recorded_by, v.recorded_at && formatDate(v.recorded_at)].filter(Boolean).join(", ")}</span>}
+          </span>
         ))}
-      </div>
+      </span>
     </div>
   );
 }

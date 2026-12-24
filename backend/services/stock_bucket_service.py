@@ -15,7 +15,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException
 from db import db
 from core_utils import now_iso, new_id
-from services.roll_service import rebuild_balance, insert_child_roll
+from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 
 # F2b — horizon default ATP future-aware (hari). Incoming dengan ETA dalam horizon
@@ -115,19 +115,20 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
             unlock = {} if new_rsv is None else {
                 "length_reservations": new_rsv,
                 "length_reserved": round(sum(float(x.get("qty") or 0) for x in new_rsv), 2)}
-            res = await db.inventory_rolls.update_one(
-                cas, {"$set": {"length_remaining": round(rlen - remaining, 2),
-                               "length_initial": round(float(roll["length_initial"]) - remaining, 2),
-                               "updated_at": now_iso(), **unlock}})
-            if not res.matched_count:
-                conflicts += 1
-                continue
             child = dict(roll)
             child.pop("_id", None)
             child.update({"id": new_id("roll"), "length_initial": round(remaining, 2),
                           "length_remaining": round(remaining, 2), "status": to_status,
                           "bucket_ref": ref, "is_remnant": False,
                           "created_at": now_iso(), "updated_at": now_iso()})
+            res = await db.inventory_rolls.update_one(
+                cas, {"$set": {"length_remaining": round(rlen - remaining, 2),
+                               "length_initial": round(float(roll["length_initial"]) - remaining, 2),
+                               "updated_at": now_iso(), **unlock},
+                      "$push": {"belah_tertunda": tanda_belah(child, roll, (ref or {}).get("id") or "")}})   # G7-T
+            if not res.matched_count:
+                conflicts += 1
+                continue
             child = await insert_child_roll(child, roll)
             mid, mlen = child["id"], remaining
         moved.append({"roll_id": mid, "lot": roll.get("lot", ""), "length": round(mlen, 2),
@@ -207,20 +208,22 @@ async def split_off_from_ref(ref_id: str, roll_id: str, take: float, to_status: 
     before = await db.inventory_rolls.find_one({"id": roll_id, "bucket_ref.id": ref_id}, {"_id": 0})
     if not before or take <= 0 or take >= float(before.get("length_remaining") or 0) - 0.01:
         return None
-    parent = await db.inventory_rolls.find_one_and_update(
-        {"id": roll_id, "bucket_ref.id": ref_id, "length_remaining": {"$gt": take + 0.01}},
-        [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
-                   "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
-                   "updated_at": now_iso()}}],
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not parent:
-        return None
     child = {k: v for k, v in before.items() if k != "_id"}
     child.update({"id": new_id("roll"), "length_initial": take, "length_remaining": take,
                   "status": before.get("status") if keep_in_bucket else to_status,
                   "bucket_ref": before.get("bucket_ref") if keep_in_bucket else None,
                   "split_from_roll_id": roll_id, "is_remnant": False,
                   "created_at": now_iso(), "updated_at": now_iso()})
+    parent = await db.inventory_rolls.find_one_and_update(
+        {"id": roll_id, "bucket_ref.id": ref_id, "length_remaining": {"$gt": take + 0.01}},
+        [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
+                   "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
+                   "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
+                                                        [{"$literal": tanda_belah(child, before, ref_id)}]]},
+                   "updated_at": now_iso()}}],
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not parent:
+        return None
     child = await insert_child_roll(child, before)
     await db.inventory_movements.insert_one({
         "id": new_id("mov"), "product_id": child["product_id"], "warehouse_id": child["warehouse_id"],
@@ -291,6 +294,28 @@ async def issue_to_subcon(product_id: str, warehouse_id: str, owner_entity_id: s
         ref, movement_type="subcon_issue", own_lock_ids=own_lock_ids)
     res["value"] = await _value_of_moved(res.get("rolls", []))
     return res
+
+
+async def pindahan_tertinggal(ref: Dict[str, Any], status: str, movement_type: str) -> List[Dict[str, Any]]:
+    """G7-T — pindahan ber-`ref` yang prosesnya mati di tengah: potongan yang tertunda dilahirkan, mutasi yang belum
+    tertulis dilengkapi, saldo dihitung ulang. → roll yang sudah pindah (bentuk `rolls` kedua pemindah di atas)."""
+    from services.roll_service import lanjutkan_belah
+    await lanjutkan_belah(ref["id"])
+    out, segmen = [], set()
+    for r in await db.inventory_rolls.find({"bucket_ref.id": ref["id"], "status": status}, {"_id": 0}).to_list(10000):
+        panjang = round(float(r.get("length_remaining") or 0), 2)
+        kunci = {"roll_id": r["id"], "movement_type": movement_type, "source_document": ref["id"]}
+        if not await db.inventory_movements.find_one(kunci, {"_id": 1}):
+            await db.inventory_movements.insert_one({
+                **kunci, "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
+                "owner_entity_id": r["owner_entity_id"], "quantity": panjang, "unit": r.get("unit", "meter"),
+                "lot": r.get("lot", ""), "qty_rolls": 1, "timestamp": now_iso()})
+        segmen.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
+        out.append({"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""), "length": panjang,
+                    "unit": r.get("unit", "meter")})
+    for p, w, o in segmen:
+        await rebuild_balance(p, w, o)
+    return out
 
 
 async def move_specific_rolls(rolls: List[Dict[str, Any]], from_status: str, to_status: str,
@@ -623,6 +648,10 @@ async def _pending_demand_lines(product_id: str, owner_entity_id: str) -> List[D
     return out
 
 
+def _doc_masuk(i: Dict[str, Any]) -> str:
+    return i.get("po_id") or i.get("interco_id") or i.get("doc_id") or ""
+
+
 def _match_supply(need: float, incoming: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Cocokkan demand `need` ke incoming (urut ETA) → coverage + promise_date (ETA
     saat kumulatif incoming menutupi need)."""
@@ -718,6 +747,10 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     products = await produk_untuk((b.get("product_id") for so in sos for b in so.get("backorders") or []),
                                   ("sku", "name", "base_unit"))
     entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(100)}
+    # G5-B — kedatangan yang sudah diikat saat pesanan disimpan tetap milik pesanan itu; hanya sisanya yang dibagi FIFO.
+    from services.pasokan_bebas import dijanjikan
+    diikat = await dijanjikan(sorted({bo.get("product_id") for so in sos for bo in so.get("backorders") or []
+                                               if bo.get("product_id")}))
     # cache incoming per (product, entity) agar tak query berulang
     incoming_cache: Dict[str, List[Dict[str, Any]]] = {}
     # G3 D4-PLAN-05 — pasokan masuk = PERKIRAAN (tidak dicadangkan). Dibagi FIFO: SO tertua
@@ -735,7 +768,24 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
             if ck not in incoming_cache:
                 incoming_cache[ck] = await _incoming_supply(pid, ent)
                 remaining[ck] = [dict(i) for i in incoming_cache[ck]]
-            left = [i for i in remaining[ck] if i["qty"] > 0.01]
+            punya = diikat.get((pid, ent)) or {}
+            milik = {k["doc_id"]: k for k in punya.pop(so["id"], [])}
+            lain: Dict[str, float] = {}
+            for k in (k for ks in punya.values() for k in ks):
+                lain[k["doc_id"]] = lain.get(k["doc_id"], 0.0) + k["qty"]
+            ada = {_doc_masuk(i) for i in remaining[ck]}
+            tambahan = [{"qty": k["qty"], "eta": k["eta"], "source": k["source"], "doc_id": d}   # makloon, pindahan
+                        for d, k in milik.items() if d not in ada]
+            incoming_cache[ck] += [dict(i) for i in tambahan]
+            remaining[ck] += tambahan
+            left = []
+            for i in remaining[ck]:
+                d = _doc_masuk(i)
+                pakai = min(i["qty"], lain.get(d, 0.0))
+                lain[d] = lain.get(d, 0.0) - pakai
+                if i["qty"] - pakai > 0.01:
+                    left.append({**i, "asal": i, "qty": round(i["qty"] - pakai, 4)})
+            left.sort(key=lambda i: _doc_masuk(i) not in milik)
             match = _match_supply(qty, left)
             all_total = round(sum(i["qty"] for i in incoming_cache[ck]), 2)
             match["incoming_total_all"] = all_total
@@ -747,7 +797,7 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
             need = qty
             for i in left:
                 take = min(i["qty"], need)
-                i["qty"] = round(i["qty"] - take, 4)
+                i["asal"]["qty"] = round(i["asal"]["qty"] - take, 4)
                 need -= take
                 if need <= 0.01:
                     break

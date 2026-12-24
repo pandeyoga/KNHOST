@@ -69,11 +69,11 @@ test("peringatan pemasok makloon tampil sebagai banner (kalimat server, tidak me
   expect(q("mko-detail-peringatan-0").textContent).toContain("pemasok artikel ABC Textile");
   expect(q("mko-detail-peringatan-0").getAttribute("data-kode")).toBe("PEMASOK_MAKLOON_BEDA");
   expect(q("mko-detail-peringatan-1").getAttribute("data-kode")).toBe("MITRA_MAKLOON_BELUM_TERTAUT");
-  expect(q("mko-detail-number").textContent).toContain("MKO-2612-0001");      // rincian tetap utuh
+  expect(q("mko-detail-panel-title").textContent).toContain("MKO-2612-0001");      // rincian tetap utuh
 });
 
 test("tanpa peringatan → tidak ada banner pemasok", async () => {
   await pasang({ ...ORDER, peringatan: [] });
-  expect(q("mko-detail-number").textContent).toContain("MKO-2612-0001");
+  expect(q("mko-detail-panel-title").textContent).toContain("MKO-2612-0001");
   expect(q("mko-detail-peringatan-pemasok")).toBeNull();
 });

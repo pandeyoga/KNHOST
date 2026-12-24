@@ -979,14 +979,14 @@ async def kontrabon_pemotong(ref_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
-                        entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                        entity_ids: Optional[List[str]] = None, *, keputusan: Optional[tuple] = None) -> Dict[str, Any]:
     """Tambah potongan. G1-F (KB-01) — potongan nota retur memegang kunci NOTA RETURNYA selama pemeriksaan "belum
     dipakai" sampai kontrabon tersimpan: dua kontrabon yang memotong nota yang sama bersamaan → satu berhasil, sisanya
     409. Uang muka pemasok sudah dijaga kunci kolamnya sendiri."""
     ref_id = (payload.get("ref_id") or "").strip()
     spec = KIND_MAP.get((payload.get("kind") or "").strip()) or {}
     if not ref_id or spec.get("ref_type") != "purchase_return":
-        return await _add_deduction(cb_id, payload, actor, entity_ids)
+        return await _add_deduction(cb_id, payload, actor, entity_ids, keputusan)
     await _get(cb_id, entity_ids)   # kontrabon di luar jangkauan akun ditolak sebelum nota dikunci
     if not await db.purchase_returns.find_one({"id": ref_id}, {"_id": 0, "id": 1}):
         return await _add_deduction(cb_id, payload, actor, entity_ids)   # pesan "dokumen tidak tersedia"
@@ -999,7 +999,8 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
 
 
 async def _add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
-                         entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                         entity_ids: Optional[List[str]] = None, keputusan: Optional[tuple] = None) -> Dict[str, Any]:
+    """`keputusan` (G7-T, KB-13) = (keputusan selisih, baris riwayat) yang ikut di tulisan yang sama dengan potongannya."""
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
         raise ContraBonError(
@@ -1105,6 +1106,9 @@ async def _add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, A
         "posts_gl": bool(spec["posts_gl"]), "gl_journal_id": "", "applied_at": "",
         "added_by": actor.get("name", ""), "added_at": now_iso(),
     }
+    if keputusan:
+        cb.setdefault("decisions", []).append(keputusan[0])
+        cb.setdefault("timeline", []).append(keputusan[1])
     cb.setdefault("deductions", []).append(ded)
     cb.setdefault("timeline", []).append(_tl(
         "potongan", f"Potongan ditambah: {spec['label']}", actor.get("name", ""),
@@ -1196,25 +1200,26 @@ async def decide(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     amount = _round(payload.get("amount")) if payload.get("amount") not in (None, "") \
         else _round(exc.get("amount"))
 
-    cb.setdefault("decisions", []).append({
+    putusan = {
         "at": now_iso(), "by": actor.get("name", ""), "by_id": actor.get("id", ""),
         "exception_key": key, "bill_id": exc.get("bill_id", ""),
         "action": action, "reason_code": reason["code"], "reason_label": reason.get("label", ""),
         "amount": amount, "note": payload.get("note", ""),
         "exception_detail": exc.get("detail", ""),
-    })
+    }
     label = next(a["label"] for a in EXCEPTION_ACTIONS if a["action"] == action)
-    cb.setdefault("timeline", []).append(_tl(
-        "keputusan", f"Selisih diputus: {label}", actor.get("name", ""),
-        f"{exc.get('detail', '')} · alasan: {reason.get('label', '')}"))
-    await _save(cb)
-
+    riwayat = _tl("keputusan", f"Selisih diputus: {label}", actor.get("name", ""),
+                  f"{exc.get('detail', '')} · alasan: {reason.get('label', '')}")
     if action == "deduct":
+        # G7-T (KB-13) — "Potong" tersimpan bersama potongannya: potongan ditolak = selisihnya belum diputus.
         return await add_deduction(cb["id"], {
             "kind": "match_variance", "bill_id": exc.get("bill_id", ""),
             "exception_key": key, "amount": amount, "reason_code": reason["code"],
             "note": payload.get("note") or exc.get("detail", ""),
-        }, actor, entity_ids)
+        }, actor, entity_ids, keputusan=(putusan, riwayat))
+    cb.setdefault("decisions", []).append(putusan)
+    cb.setdefault("timeline", []).append(riwayat)
+    await _save(cb)
     if action == "dispute":
         return await dispute(cb["id"], {"reason_code": reason["code"],
                                         "note": payload.get("note") or exc.get("detail", "")},

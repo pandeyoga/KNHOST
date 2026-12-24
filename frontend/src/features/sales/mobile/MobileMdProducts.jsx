@@ -8,20 +8,32 @@
  * `/product-templates/{id}` SAMA dengan desktop, jadi isian harga = harga DASAR (dulu HP memakai `price` daftar
  * `/products` yang bisa berupa harga efektif PT → tersimpan sebagai harga dasar). Sesudah simpan daftar dimuat ulang.
  */
-import ProductColorTriad from "../../../components/ProductColorTriad";
 import { useEffect, useState } from "react";
-import { Package, Pencil, Search } from "lucide-react";
+import { Pencil } from "lucide-react";
+import Button from "../../../components/Button";
+import FilterSelect from "../../../components/FilterSelect";
+import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
+import ProductColorTriad from "../../../components/ProductColorTriad";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SaringHp from "../../../components/SaringHp";
+import StockFigures from "../../../components/StockFigures";
+import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
+import { usePagedList } from "../../../hooks/usePagedList";
+import { useSaringanKatalog } from "../../../hooks/useKatalog";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
-import ErrorNotice from "../../../components/ErrorNotice";
-import { useDaftarLanjut, useSaringanKatalog } from "../../../hooks/useKatalog";
-import { Back, Chips, Notice, list } from "./mdMobileParts";
 import { VariantEditor } from "../../catalog/VariantEditor";
 import { catalogApi, catalogError } from "../../catalog/catalogApi";
-import StockFigures from "../../../components/StockFigures";
+import { DaftarNilai } from "../../purchasing/daftarBagian";
+import { Back, Kotak, list, Notice } from "./mdMobileParts";
 
-// Daftar ratusan varian dirender bertahap (bukan 283 baris sekaligus di HP).
-const PAGE = 40;
+/** Stok di daftar: PT aktif dulu, total grup ditulis terpisah (dulu "tersedia" ternyata stok semua PT). */
+export function stokDuaAngka(p) {
+  const f = p?.stock_figures;
+  const satuan = f?.unit || p?.base_unit || "";
+  if (!f?.local) return { sendiri: `${formatQty(p?.available_qty || 0)} ${satuan}`.trim(), grup: "" };
+  return { sendiri: `${formatQty(f.local.qty || 0)} ${satuan}`.trim(), grup: `grup ${formatQty(f.global?.qty || 0)} ${satuan}`.trim() };
+}
 
 function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
   const [sb, setSb] = useState(null);
@@ -43,82 +55,68 @@ function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
   };
   const bal = sb?.balances || sb?.warehouses || [];
   return (
-    <div className="space-y-2" data-testid="m-md-product-detail">
-      <Back label="Produk" onClick={onBack} testId="m-md-product-back" />
-      <ProductColorTriad product={product} compact showSupplier />
-      <div className="m-card p-4">
-        {product.image && <img src={product.image} alt={product.name} className="mb-2 h-40 w-full rounded-xl object-cover" />}
-        <p className="text-[15px] font-bold" data-testid="m-md-product-name">{product.name}</p>
-        <p className="text-[11.5px] m-muted">{product.sku} · {product.category || "-"} · {product.fabric_type || ""}</p>
-        <p className="mt-1 text-[16px] font-bold tabular-nums" data-testid="m-md-product-price">{formatCurrency(product.price)} <span className="text-[11px] font-normal m-muted">/ {product.base_unit}</span></p>
+    <div className="space-y-3" data-testid="m-md-product-detail">
+      <Back label="Produk" onClick={onBack} testId="m-md-product-back" judul="Produk" />
+      <Notice msg={msg} testId="m-md-product-msg" onDismiss={() => setMsg(null)} />
+      <Kotak>
+        {product.image && <img src={product.image} alt={product.name} className="mb-3 h-40 w-full rounded-lg object-cover" />}
+        <p className="text-fs-16 font-semibold" data-testid="m-md-product-name">{product.name}</p>
+        <p className="mt-0.5 text-kn-text-2">{[product.sku, product.category, product.fabric_type].filter(Boolean).join(", ")}</p>
+        <p className="mt-1 text-fs-20 font-semibold tabular-nums" data-testid="m-md-product-price">{formatCurrency(product.price)} <span className="text-fs-14 font-normal text-kn-text-2">per {product.base_unit}</span></p>
         {/* FIX-2 — dua angka {LOKAL, GLOBAL} (ketuk → rincian); dulu satu angka grup tanpa keterangan cakupan. */}
         {product.stock_figures ? (
           <StockFigures size="lg" className="mt-2" testId="m-md-product-figures" unit={product.stock_figures.unit || product.base_unit}
             local={product.stock_figures.local} global={product.stock_figures.global}
-            localLabel={product.stock_scope_label || "Cakupan saya"} globalLabel="Total grup (semua PT)" productIds={[product.id]} />
-        ) : <p className="text-[14px]">Tersedia {formatQty(product.available_qty)} {product.base_unit}</p>}
-        {canEdit && (<>
-          <button className="secondary-button mt-2 flex w-full items-center justify-center gap-1.5 py-2.5 text-[12px]" disabled={busy} onClick={openEdit} data-testid="m-md-product-edit">
-            <Pencil size={13} /> {busy ? "Memuat…" : "Ubah SKU"}
-          </button>
-          <p className="mt-1 text-[11px] m-muted">Perubahan harga dasar tercatat di audit; harga per pelanggan/PT tetap lewat daftar harga.</p>
-        </>)}
-      </div>
-      <Notice msg={msg} testId="m-md-product-msg" />
+            localLabel={product.stock_scope_label || "PT saya"} globalLabel="Total grup" productIds={[product.id]} />
+        ) : <p>Tersedia {formatQty(product.available_qty)} {product.base_unit}</p>}
+        <div className="mt-3"><ProductColorTriad product={product} compact showSupplier /></div>
+        {canEdit && <Button className="mt-3 w-full" icon={Pencil} sibuk={busy} onClick={openEdit} testId="m-md-product-edit" title="Harga per pelanggan atau PT tetap diatur di daftar harga">Ubah SKU</Button>}
+      </Kotak>
       {edit && <VariantEditor bolehSorot={bolehSorot} template={edit.template} product={edit.variant} onClose={() => setEdit(null)}
         onSaved={async () => { setEdit(null); setMsg({ ok: true, text: "SKU tersimpan." }); await onSaved?.(); }} />}
-      <div className="m-card p-3" data-testid="m-md-product-stock">
-        <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Stok per gudang</p>
-        {sb === null && <p className="text-xs m-muted">Memuat…</p>}
-        {sb && bal.length === 0 && <p className="text-xs m-muted">Belum ada stok.</p>}
-        {bal.map((b, i) => <div key={i} className="flex justify-between py-0.5 text-[12px]"><span>{b.warehouse_name || b.warehouse_id}</span><span className="tabular-nums">{formatQty(b.available_qty ?? b.quantity)} {product.base_unit}</span></div>)}
-      </div>
+      <Kotak judul="Stok per gudang" testId="m-md-product-stock">
+        {sb === null ? <p className="text-kn-text-2">Memuat…</p> : bal.length === 0 ? <p className="text-kn-text-2">Belum ada stok.</p>
+          : <DaftarNilai kolom={1} isi={bal.map((b) => [b.warehouse_name || b.warehouse_id, `${formatQty(b.available_qty ?? b.quantity)} ${product.base_unit}`])} />}
+      </Kotak>
     </div>
   );
 }
 
 export function MobileMdProducts({ canEdit, bolehSorot = false }) {
-  // G5-D — cari & kategori di server, bertahap 40 baris (dulu berhenti di 500 barang tanpa memberi tahu).
+  // G5-D — cari, kategori, dan halaman dikerjakan server (dulu berhenti di 500 barang pertama tanpa memberi tahu).
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [sel, setSel] = useState(null);
-  const daftar = useDaftarLanjut({ jalur: "/products", pageSize: PAGE, params: { q: q.trim(), category: cat } });
-  const { categories: cats } = useSaringanKatalog({ jual: false });
+  const daftar = usePagedList("/products", { pageSize: 40, search: q, params: cat ? { category: cat } : {} });
+  const { categories } = useSaringanKatalog({ jual: false });
+  const cats = [...categories].sort();
   const muatSatu = async (id) => {
-    daftar.muatUlang();
+    daftar.refresh({ quiet: true });
     const r = await axios.get(`${API}/products`, { params: { ids: id, include_superseded: true, page: 1, page_size: 1 } }).catch(() => null);
     const p = list(r?.data?.items || r?.data).find((x) => x.id === id);
     if (p) setSel(p);
   };
   if (sel) return <ProductDetail bolehSorot={bolehSorot} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={() => muatSatu(sel.id)} />;
-  const shown = daftar.items;
-  const awal = daftar.loading && shown.length === 0;
   return (
-    <div className="space-y-2" data-testid="m-md-products">
-      {daftar.error && <ErrorNotice message={daftar.error} onRetry={daftar.muatUlang} testId="m-md-products-load-error" />}
-      <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-md-products-search" /></div>
-      <Chips items={[["", "Semua"], ...cats.map((c) => [c, c])]} value={cat} onChange={setCat} prefix="m-md-products-cat" />
-      {awal && <p className="text-xs m-muted">Memuat…</p>}
-      {!awal && !daftar.error && <p className="px-1 text-[11px] m-muted" data-testid="m-md-products-count">{daftar.total.toLocaleString("id-ID")} produk{daftar.hasMore ? ` · menampilkan ${shown.length} pertama` : ""}</p>}
-      {!awal && !daftar.error && shown.length === 0 && <p className="py-8 text-center text-xs m-muted">Tidak ada produk yang cocok.</p>}
-      {shown.map((p) => (
-        <button key={p.id} className="m-card m-press flex w-full items-center gap-3 p-2.5 text-left" onClick={() => setSel(p)} data-testid={`m-md-product-${p.id}`}>
-          {p.image ? <img src={p.image} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
-            : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#F2F3F5]" title="Belum ada foto"><Package size={18} className="text-[#C7C7CC]" /></span>}
-          <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{p.name}</p><p className="truncate text-[11px] m-muted">{p.sku} · {p.category || "-"}</p></div>
-          <div className="shrink-0 text-right">
-            {/* G1-I (X1-18) — tanpa harga, barang tidak bisa dipesan: MD harus melihatnya di daftar. */}
-            {Number(p.price) === 0 ? <p className="whitespace-nowrap text-fs-12 font-bold text-kn-warning-text" data-testid={`m-md-product-tanpa-harga-${p.id}`}>Harga belum ada</p>
-              : <p className="whitespace-nowrap text-[12.5px] font-bold tabular-nums">{formatCurrency(p.price)}<span className="text-[11px] font-normal m-muted">/{p.base_unit || "unit"}</span></p>}
-            <p className="whitespace-nowrap text-[11px] m-muted">tersedia {formatQty(p.available_qty)} {p.base_unit}</p>
-          </div>
-        </button>
-      ))}
-      {daftar.hasMore && (
-        <button className="secondary-button min-h-[44px] w-full py-2.5 text-[12px]" disabled={daftar.loading} onClick={daftar.muatLagi} data-testid="m-md-products-more">
-          {daftar.loading ? "Memuat…" : `Tampilkan ${Math.min(PAGE, daftar.total - shown.length)} produk lagi`}
-        </button>
-      )}
+    <div className="space-y-3" data-testid="m-md-products">
+      <ListToolbar testId="m-md-products-toolbar" count={<span data-testid="m-md-products-count">{daftar.total.toLocaleString("id-ID")} produk</span>}>
+        <SearchInput testId="m-md-products-search" placeholder="Cari nama atau kode" value={q} onChange={setQ} />
+        <SaringHp testId="m-md-products-saring" aktif={cat ? 1 : 0} onReset={() => setCat("")}>
+          <FilterSelect testId="m-md-products-cat" ariaLabel="Kategori" value={cat} onChange={(v) => setCat(v || "")} options={[{ key: "", label: "Semua kategori" }, ...cats.map((c) => ({ key: c, label: c }))]} />
+        </SaringHp>
+      </ListToolbar>
+      <ResponsiveTable testId="m-md-produk" what="produk" rows={daftar.items} rowTestId={(p) => `m-md-product-${p.id}`} loading={daftar.loading} error={daftar.error} onRetry={daftar.refresh}
+        filtered={Boolean(q || cat)} onReset={() => { setQ(""); setCat(""); }} onRowClick={setSel} empty="Belum ada produk."
+        columns={[
+          { key: "name", header: "Produk", mobile: "title" },
+          { key: "harga", header: "Harga", mobile: "amount", align: "right", render: (p) => (Number(p.price) === 0   // G1-I (X1-18) — tanpa harga, barang tidak bisa dipesan: MD harus melihatnya di daftar
+            ? <span className="font-semibold text-kn-warning-text" data-testid={`m-md-product-tanpa-harga-${p.id}`}>Harga belum ada</span>
+            : <>{formatCurrency(p.price)}<span className="text-fs-12 font-normal text-kn-text-2"> /{p.base_unit || "unit"}</span></>) },
+          { key: "sku", header: "Kode", mobile: "subtitle" },
+          { key: "stok", header: "Stok PT saya", mobile: "badge", align: "right",
+            render: (p) => { const s = stokDuaAngka(p); return <span className="text-fs-12 tabular-nums" data-testid={`m-md-product-stok-${p.id}`}><b>{s.sendiri}</b>{s.grup && <span className="text-kn-text-2">, {s.grup}</span>}</span>; } },
+        ]}
+        footer={daftar.total > 40 ? <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[40, 100]} label="produk" testId="m-md-products-halaman" exportSpec={{ dataset: "products", label: "produk", search: q, filters: [["category", "eq", cat]] }} /> : null} />
     </div>
   );
 }

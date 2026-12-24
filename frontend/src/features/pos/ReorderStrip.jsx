@@ -8,7 +8,7 @@ import { formatCurrency } from "../../utils/formatters";
 import { onImageError, productImage } from "../../utils/productImage";
 
 /** EPIC5 — "Sering dibeli customer ini" (reorder cepat). */
-export function ReorderStrip({ customer, onAdd, entityId = "", priceEntityId = "" }) {
+export function ReorderStrip({ customer, onAdd, entityId = "" }) {
   const hl = usePosHighlights(entityId);   // UAT 24 Okt (P12.1) — bisa dimatikan per PT
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -26,8 +26,8 @@ export function ReorderStrip({ customer, onAdd, entityId = "", priceEntityId = "
 
   // G5-D — ketersediaan & harga terkini ditanyakan hanya untuk barang di jalur ini (dulu dari daftar semua barang).
   const ids = useMemo(() => items.map((i) => i.id), [items]);
-  const byId = useBarangPerId(ids, { entity_id: priceEntityId });
-  const { priceMap } = useEffectivePrices({ customerId: customer?.id || "", entityId: priceEntityId, productIds: ids });
+  const byId = useBarangPerId(ids, { entity_id: entityId });
+  const { priceMap } = useEffectivePrices({ customerId: customer?.id || "", entityId, productIds: ids });
 
   if (!hl.reorder?.enabled || !customer?.id || (!loading && items.length === 0)) return null;
 

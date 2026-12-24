@@ -795,7 +795,7 @@ async def _notify_stuck_po_stages() -> int:
                 body=(f"Tahap '{stage_label}' pada {po.get('po_number', '')} "
                       f"({po.get('supplier_name', '')}) berjalan sejak {sejak[:10]} dan "
                       f"belum selesai — lebih dari {limit_days} hari. "
-                      f"Periksa Papan PO per Lini."),
+                      f"Buka PO-nya, bagian Tahap pengerjaan."),
                 severity="warning", link="purchase-orders", entity_id=po.get("entity_id"),
                 dedupe_scope="day",
             )

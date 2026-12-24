@@ -23,6 +23,9 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 - Hasil sapuan RFID tetap laporan dan tidak mengubah stok.
 - Tampilan: aksen biru KN; klik baris membuka jendela rincian yang sama; tabel satu baris teks; bilah atas disederhanakan; 8 layar digabung.
 - Aplikasi HP: semua menu punya pintu di HP. Gudang, QC, dan MD Quality dikerjakan lebih dulu. Pesanan tanpa sinyal menjadi draf yang diperiksa server.
+- **Foto dan berkas di Cloudflare (pemilik, 24 Des: "Ikut pindah semua").** Semua jenis ikut pindah, termasuk foto toko, kunjungan, absensi, dan bukti uang.
+  Yang tetap di server hanya folder yang bukan foto (hasil export, antrean, arsip RFID). Berkas hanya bisa dibuka lewat aplikasi yang memeriksa izin.
+  Bukti uang yang dihapus dari aplikasi tidak dibuang otomatis dari Cloudflare.
 - Tombol Kembali = layar sebelumnya. Pengguna bisa mengganti sandinya sendiri. Kas maju: 0 hari (pengaturan). Komisi tidak dibukukan sebelum akhir bulan. Antar-PT memakai tanggal dokumen.
 
 ## Aturan lama yang diganti

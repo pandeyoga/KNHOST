@@ -31,7 +31,7 @@ export default function QcHubView({ initial = "queue", currentUser, selectedEnti
       {!bare && <PageTabs tabs={TABS.map((t) => ({ ...t, hidden: docsOnly && t.key !== "docs" }))} value={tab} onChange={setTab}
         testId="qc-hub-tab" ariaLabel="QC & Inspeksi" />}
       <div className={bare ? "" : "mt-3"}>
-        <Suspense fallback={<div className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat…</div>}>
+        <Suspense fallback={<div className="py-10 text-center text-fs-12 text-kn-text-2">Memuat…</div>}>
           {tab === "queue"
             ? <QCInspection currentUser={currentUser} selectedEntity={selectedEntity} onOpenSpk={openSpk} />
             : <InspectionsView currentUser={currentUser} selectedEntity={selectedEntity} focusDoc={spkFocus || focusDoc}

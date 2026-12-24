@@ -86,6 +86,7 @@ export function SalesPortal({
   const entityName = entityFullById(entities.length ? entities : (data.entities || []),
                                     selectedEntity);
 
+  // "Semua PT" = PT pelanggan: kartu, sorotan, rekomendasi, dan pesan ulang memakai PT yang sama (G5-B).
   const catalogEntityId = selectedEntity && selectedEntity !== "all"
     ? selectedEntity : (selectedCustomer?.entity_id || "");
 
@@ -106,7 +107,7 @@ export function SalesPortal({
   // permintaan) dan harga dasar tetap harga umum, sehingga angka di kartu bisa berbeda
   // dari angka yang tersimpan di pesanan.
   // G1-I (X1-18) — yang diminta: kartu yang sedang TAMPIL + isi keranjang.
-  const catalogIds = useMemo(() => idHargaKatalog(groups, groups.length, cart.map((i) => i.product?.id)), [groups, cart]);
+  const catalogIds = useMemo(() => idHargaKatalog(groups, groups.length, cart.map((i) => i.product?.id), Infinity), [groups, cart]);
   const { priceMap: specialMap } = useEffectivePrices({
     customerId: selectedCustomer?.id || "",
     entityId: catalogEntityId,
@@ -260,11 +261,11 @@ export function SalesPortal({
             </p>
           </div>
 
-          <ReorderStrip customer={selectedCustomer} onAdd={onAdd} entityId={selectedEntity} priceEntityId={catalogEntityId} />
+          <ReorderStrip customer={selectedCustomer} onAdd={onAdd} entityId={catalogEntityId} />
 
-          <PosRecommended entityId={selectedEntity} customer={selectedCustomer} onAdd={onAdd} />
+          <PosRecommended entityId={catalogEntityId} customer={selectedCustomer} onAdd={onAdd} />
 
-          <DeretanEtalase entityId={selectedEntity} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
+          <DeretanEtalase entityId={catalogEntityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
 
           <div data-testid="product-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {memuat && <div className="col-span-full animate-pulse py-10 text-center text-[13px] text-[#6B6B73]">Memuat katalog produk…</div>}

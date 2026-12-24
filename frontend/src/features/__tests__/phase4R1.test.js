@@ -1,6 +1,6 @@
 // Fase 4 · R1 — form HP = form desktop (keputusan pemilik: form INPUT di HP tidak diringkas).
 // Kwitansi (ARReceiptModal), Ubah pesanan (PermintaanPerubahan), PR bahan MD (PrCreateModal), Ubah SKU MD (VariantEditor),
-// lembar alamat & tindak lanjut → FormModal, menu HP MD Labdip/Handfeel/Proofing → satu baris R&D Produk Baru.
+// lembar alamat & tindak lanjut → FormModal, menu HP MD Labdip/Handfeel/Proofing → satu baris Sample R&D.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ARReceiptModal from "../finance/payments/ReceivePaymentModal";   // MN-T3 — dulu crm/ARReceiptModal
@@ -256,7 +256,7 @@ test("Alamat kirim & tindak lanjut HP → FormModal; pilihan hasil berlabel, isi
   expect(q(fu.host, "m-followup-form-save").disabled).toBe(true);
 });
 
-test("Menu HP MD: Labdip/Handfeel/Proofing → SATU baris R&D Produk Baru (label menu desktop) mode Galeri", async () => {
+test("Menu HP MD: Labdip/Handfeel/Proofing → SATU baris Sample R&D (label menu desktop) mode Galeri", async () => {
   routeGet({ "/md/desk": { queues: [] } });
   const onOpenFull = jest.fn();
   const { host } = await mount(<MobileMdApp user={{ id: "u3", role: "md", name: "Rina", permissions: { product: ["view"] } }} onOpenFull={onOpenFull} />);
@@ -267,7 +267,7 @@ test("Menu HP MD: Labdip/Handfeel/Proofing → SATU baris R&D Produk Baru (label
   const row = q(host, "m-md-full-rnd-samples");
   const desktopLabel = HUB_TABS["rnd-hub"].find((t) => t.view === "rnd-samples").label;
   expect(row.textContent).toContain(desktopLabel);
-  expect(desktopLabel).toBe("R&D Produk Baru");
+  expect(desktopLabel).toBe("Sample R&D");
   await click(row);
   expect(onOpenFull).toHaveBeenCalledWith("rnd-hub", "rnd-samples", { preset: { mode: "gallery", type: "", purpose: "all" } });
   await click(q(host, "m-md-full-rnd-designs"));

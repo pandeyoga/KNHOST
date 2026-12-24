@@ -495,6 +495,10 @@ async def approve_transfer(transfer_id: str, payload: TransferApprove, request: 
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("transfer_gudang", transfer, actor, transfer.get("entity_id", ""),
                                      pengaju=[transfer.get("requested_by_id"), transfer.get("requested_by")])
+    from services import atomic_claim as _saga
+    lk = transfer.get("saga_lock") or {}
+    if lk.get("action") == "transfer_approve" and "niat" in lk and _saga.terhenti(lk):   # G7-T — yang terputus diteruskan
+        return await lanjutkan_setujui(transfer, actor)
     # P02 sisa — antar badan usaha: gudang tempat barang berada wajib boleh dipakai PEMILIK BARU + lolos rules.
     rule_exc = None
     if transfer.get("transfer_kind") == "inter_entity":
@@ -531,67 +535,15 @@ async def approve_transfer(transfer_id: str, payload: TransferApprove, request: 
         except (_ics.IntercoError, TwinJournalError, gl_service.ClosedPeriodError,
                 gl_service.JournalValidationError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-    # T-01 Opsi B (INV-ATOMIC-01) — klaim sebelum kepemilikan roll pindah + jurnal diposting.
-    from services import atomic_claim as _saga
-    await _saga.claim("warehouse_transfers", transfer_id, "transfer_approve",
-                      precondition={"status": "waiting_approval"}, actor=actor["name"])
-    
-    # Sub-fase 1.5 — inter-company: APPROVE = pindahkan kepemilikan B→E (S3, 1 langkah) → status completed.
+    # T-01 Opsi B (INV-ATOMIC-01) — klaim sebelum kepemilikan roll pindah + jurnal diposting. G7-T (KB-05) — kuncinya
+    # menyimpan niat: yang mati di tengah diteruskan (tombol ini, Kunci Saga, atau penyapu), bukan diulang dari nol.
+    transfer = await _saga.claim(
+        "warehouse_transfers", transfer_id, "transfer_approve", precondition={"status": "waiting_approval"},
+        actor=actor["name"], niat={"approved_by": payload.approved_by, "rule_exception": rule_exc,
+                                   "actual": interco_pre.get("actual"),
+                                   "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
     if transfer.get("transfer_kind") == "inter_entity":
-        result = await execute_ownership_transfer(transfer)
-        interco_pair_id = transfer.get("interco_pair_id")
-        interco_return_pair_id = transfer.get("interco_return_pair_id")
-        if interco_return_pair_id:
-            # FASE G-6b — perpindahan BALIK milik RETUR antar-PT. Sama seperti arah
-            # jualnya: jurnal at-cost M-3 DILEWATI (nota retur sudah memposting
-            # pembalikan piutang/utang), roll dinilai ulang KEMBALI ke harga
-            # perolehan asli penjual agar GL 1-1300 == subledger.
-            from services import interco_return_service as _icret
-            bridge = await _icret.on_return_task_executed(transfer, actor["name"])
-            je_result = {
-                "posted": False,
-                "skipped_reason": (
-                    "Jurnal sudah diposting oleh retur antar-PT "
-                    f"{transfer.get('interco_return_number') or interco_return_pair_id} "
-                    "(FASE G-6b). Memposting at-cost M-3 lagi akan menggandakan "
-                    "pembalikan IC-AR/IC-AP & persediaan."),
-                "interco_return_pair_id": interco_return_pair_id,
-                "revalued_rolls": bridge.get("revalued_rolls", 0),
-                "returned_cost": bridge.get("returned_cost", 0),
-                "interco_status": bridge.get("status", ""),
-            }
-        else:
-            # FASE G-6 — perpindahan fisik milik transaksi JUAL-BELI antar-PT (transfer tanpa tautan antar-PT sudah
-            # ditolak di atas — PK-30). Jurnal at-cost M-3 SENGAJA DILEWATI: jurnal harga jual (IC-AR/Pendapatan di
-            # penjual, Persediaan/IC-AP di pembeli) sudah diposting saat transaksi dikonfirmasi. PK-30: dokumen &
-            # jurnalnya lebih dulu disesuaikan ke panjang roll aktual (`interco_pre`).
-            from services import interco_service as _ics
-            bridge = await _ics.on_warehouse_task_executed(transfer, actor["name"],
-                                                           actual=interco_pre.get("actual"))
-            je_result = {
-                "posted": False,
-                "skipped_reason": (
-                    "Jurnal sudah diposting oleh transaksi antar-PT "
-                    f"{transfer.get('interco_number') or interco_pair_id} (FASE G-6, harga jual). "
-                    "Memposting at-cost M-3 lagi akan menggandakan IC-AR/IC-AP & persediaan."),
-                "interco_pair_id": interco_pair_id,
-                "revalued_rolls": bridge.get("revalued_rolls", 0),
-                "interco_status": bridge.get("status", ""),
-                "length_adjustment": (bridge.get("length_adjustment") or {}).get("length_adjustment"),
-            }
-        updated = await db.warehouse_transfers.find_one_and_update(
-            {"id": transfer_id},
-            _saga.finish_set({"status": "completed", "approved_by": payload.approved_by,
-                      "approved_at": now_iso(), "ownership_moved": result, "rule_exception": rule_exc,
-                      "je_intercompany": je_result, "updated_at": now_iso()}),
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-        )
-        await audit(actor["name"], "inter_company_transfer_executed", "transfer", transfer_id,
-                    {"approved_by": payload.approved_by, **result,
-                     "je_posted": je_result.get("posted"),
-                     "je_total": je_result.get("total", 0),
-                     "je_pair_id": je_result.get("pair_id", "")})
-        return safe_doc(updated)
+        return await _jalankan_setujui_antar_pt(transfer)
 
     updated = await db.warehouse_transfers.find_one_and_update(
         {"id": transfer_id},
@@ -607,6 +559,82 @@ async def approve_transfer(transfer_id: str, payload: TransferApprove, request: 
     
     await audit(actor["name"], "transfer_approved", "transfer", transfer_id, {"approved_by": payload.approved_by})
     
+    return safe_doc(updated)
+
+
+async def lanjutkan_setujui(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — teruskan persetujuan transfer yang prosesnya mati."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci("warehouse_transfers", doc, "transfer_approve")
+    if lk.get("transfer_kind") == "inter_entity":
+        return await _jalankan_setujui_antar_pt(lk)
+    n = lk["saga_lock"]["niat"]
+    return safe_doc(await db.warehouse_transfers.find_one_and_update(
+        {"id": lk["id"]}, _saga.finish_set({"status": "approved", "approved_by": n["approved_by"], "approved_at": now_iso(),
+                                            "updated_at": now_iso()}),
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER))
+
+
+async def _jalankan_setujui_antar_pt(transfer: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua tulisan sesudah kunci `transfer_approve` antar-PT; aman diulang (isinya dari niat di kunci itu)."""
+    from services import atomic_claim as _saga
+    transfer_id, niat = transfer["id"], transfer["saga_lock"]["niat"]
+    actor, rule_exc, approved_by = niat["pelaku"], niat["rule_exception"], niat["approved_by"]
+    # Sub-fase 1.5 — inter-company: APPROVE = pindahkan kepemilikan B→E (S3, 1 langkah) → status completed.
+    result = await execute_ownership_transfer(transfer)
+    interco_pair_id = transfer.get("interco_pair_id")
+    interco_return_pair_id = transfer.get("interco_return_pair_id")
+    if interco_return_pair_id:
+        # FASE G-6b — perpindahan BALIK milik RETUR antar-PT. Sama seperti arah
+        # jualnya: jurnal at-cost M-3 DILEWATI (nota retur sudah memposting
+        # pembalikan piutang/utang), roll dinilai ulang KEMBALI ke harga
+        # perolehan asli penjual agar GL 1-1300 == subledger.
+        from services import interco_return_service as _icret
+        bridge = await _icret.on_return_task_executed(transfer, actor["name"])
+        je_result = {
+            "posted": False,
+            "skipped_reason": (
+                "Jurnal sudah diposting oleh retur antar-PT "
+                f"{transfer.get('interco_return_number') or interco_return_pair_id} "
+                "(FASE G-6b). Memposting at-cost M-3 lagi akan menggandakan "
+                "pembalikan IC-AR/IC-AP & persediaan."),
+            "interco_return_pair_id": interco_return_pair_id,
+            "revalued_rolls": bridge.get("revalued_rolls", 0),
+            "returned_cost": bridge.get("returned_cost", 0),
+            "interco_status": bridge.get("status", ""),
+        }
+    else:
+        # FASE G-6 — perpindahan fisik milik transaksi JUAL-BELI antar-PT (transfer tanpa tautan antar-PT sudah
+        # ditolak di atas — PK-30). Jurnal at-cost M-3 SENGAJA DILEWATI: jurnal harga jual (IC-AR/Pendapatan di
+        # penjual, Persediaan/IC-AP di pembeli) sudah diposting saat transaksi dikonfirmasi. PK-30: dokumen &
+        # jurnalnya lebih dulu disesuaikan ke panjang roll aktual (niat `actual`).
+        from services import interco_service as _ics
+        bridge = await _ics.on_warehouse_task_executed(transfer, actor["name"],
+                                                       actual=niat["actual"])
+        je_result = {
+            "posted": False,
+            "skipped_reason": (
+                "Jurnal sudah diposting oleh transaksi antar-PT "
+                f"{transfer.get('interco_number') or interco_pair_id} (FASE G-6, harga jual). "
+                "Memposting at-cost M-3 lagi akan menggandakan IC-AR/IC-AP & persediaan."),
+            "interco_pair_id": interco_pair_id,
+            "revalued_rolls": bridge.get("revalued_rolls", 0),
+            "interco_status": bridge.get("status", ""),
+            "length_adjustment": (bridge.get("length_adjustment") or {}).get("length_adjustment"),
+        }
+    updated = await db.warehouse_transfers.find_one_and_update(
+        {"id": transfer_id},
+        _saga.finish_set({"status": "completed", "approved_by": approved_by,
+                  "approved_at": now_iso(), "ownership_moved": result, "rule_exception": rule_exc,
+                  "je_intercompany": je_result, "updated_at": now_iso()}),
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
+    )
+    await audit(actor["name"], "inter_company_transfer_executed", "transfer", transfer_id,
+                {"approved_by": approved_by, **result,
+                 "je_posted": je_result.get("posted"),
+                 "je_total": je_result.get("total", 0),
+                 "je_pair_id": je_result.get("pair_id", "")})
     return safe_doc(updated)
 
 

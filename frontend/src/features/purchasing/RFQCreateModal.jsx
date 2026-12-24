@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import axios, { API } from "../../services/apiClient";
-import { Plus, Trash2, ClipboardList } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { apiErrorText } from "../../utils/apiError";
+import Button, { IconButton } from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
+import { Isian } from "./daftarBagian";
 import GroupEntityBadge, { isGroupEntityPartner } from "../../components/GroupEntityBadge";
 import ProductSelect from "../../components/ProductSelect";
 
@@ -17,17 +20,20 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
   const [warehouseId, setWarehouseId] = useState("");
   const [prId, setPrId] = useState("");
   const [neededBy, setNeededBy] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [rows, setRows] = useState([{ product_id: "", quantity: "", unit: "meter" }]);
   const [supplierIds, setSupplierIds] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [prs, setPrs] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [memuat, setMemuat] = useState(true);   // pilihan belum ada selama daftar dimuat: kotaknya dikunci, bukan terbuka kosong
   // Fase 3 · P5 (L-03) — galat validasi/simpan tampil DI pop-up (dulu dikirim ke bilah halaman di belakang lapisan).
   const [err, setErr] = useState("");
 
   useEffect(() => {
     if (!open) { reset(); return; }
+    setMemuat(true);
     (async () => {
       try {
         const [s, w, pr] = await Promise.all([
@@ -39,18 +45,19 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
         setWarehouses(Array.isArray(w.data) ? w.data : []);
         const prItems = Array.isArray(pr.data) ? pr.data : (pr.data?.items || []);
         setPrs(prItems.filter((x) => x.status === "approved" && !x.po_id));
-      } catch (e) { setErr("Gagal memuat data master."); onError?.("Gagal memuat data master."); }
+      } catch (e) { setErr("Data pendukung tidak bisa dimuat."); onError?.("Data pendukung tidak bisa dimuat."); }
+      finally { setMemuat(false); }
     })();
   }, [open]); // eslint-disable-line
 
   function reset() {
-    setSource("manual"); setTitle(""); setWarehouseId(""); setPrId(""); setNeededBy(""); setErr("");
+    setSource("manual"); setTitle(""); setWarehouseId(""); setPrId(""); setNeededBy(""); setDueDate(""); setErr("");
     setRows([{ product_id: "", quantity: "", unit: "meter" }]); setSupplierIds([]);
   }
 
   const selectedPr = useMemo(() => prs.find((p) => p.id === prId), [prs, prId]);
   const warehouseOptions = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name })), [warehouses]);
-  const prOptions = useMemo(() => prs.map((p) => ({ value: p.id, label: `${p.number} · ${(p.items || []).length} item` })), [prs]);
+  const prOptions = useMemo(() => prs.map((p) => ({ value: p.id, label: `${p.number} · ${(p.items || []).length} barang` })), [prs]);
 
   function setRow(i, patch) { setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r))); }
   function addRow() { setRows((rs) => [...rs, { product_id: "", quantity: "", unit: "meter" }]); }
@@ -61,25 +68,25 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
 
   async function submit() {
     if (!warehouseId) { setErr("Pilih gudang tujuan."); return; }
-    if (supplierIds.length === 0) { setErr("Undang minimal 1 supplier."); return; }
+    if (supplierIds.length === 0) { setErr("Undang paling sedikit satu pemasok."); return; }
     let items = [];
     if (source === "manual") {
       items = rows.filter((r) => r.product_id && Number(r.quantity) > 0)
         .map((r) => ({ product_id: r.product_id, quantity: Number(r.quantity), unit: r.unit || "meter" }));
-      if (items.length === 0) { setErr("Tambah minimal 1 item (produk + qty)."); return; }
-    } else if (!prId) { setErr("Pilih PR sumber."); return; }
+      if (items.length === 0) { setErr("Isi paling sedikit satu barang dan jumlahnya."); return; }
+    } else if (!prId) { setErr("Pilih permintaan asalnya."); return; }
 
     setBusy(true); setErr("");
     try {
       const body = {
         source, pr_id: source === "pr" ? prId : "", title,
         entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "",
-        warehouse_id: warehouseId, items, supplier_ids: supplierIds, needed_by_date: neededBy,
+        warehouse_id: warehouseId, items, supplier_ids: supplierIds, needed_by_date: neededBy, due_date: dueDate,
       };
       const r = await axios.post(`${API}/rfqs`, body);
       onCreated?.(r.data);
     } catch (e) {
-      setErr(e.response?.data?.detail || "Gagal membuat RFQ.");
+      setErr(apiErrorText(e, "RFQ tidak bisa dibuat."));
     } finally { setBusy(false); }
   }
 
@@ -88,72 +95,70 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
   // Fase 3 · P5 (L-03) — dulu `modal-overlay`/`modal-card` buatan sendiri (latar menutup walau dropdown terbuka,
   // tanpa Esc berlapis); kini FormModal baku — layar penuh 1 kolom di HP, tombol Buat RFQ selalu terlihat.
   return (
-    <FormModal open={open} onClose={onClose} title="Buat RFQ / Penawaran" icon={ClipboardList} size="lg"
-      subtitle="Item dari PR disetujui atau manual, lalu undang beberapa supplier untuk menawar"
-      testId="rfq-create-modal" onSubmit={submit} submitLabel={busy ? "Menyimpan..." : "Buat RFQ"}
+    <FormModal open={open} onClose={onClose} title="Buat RFQ" size="lg"
+      subtitle="Pilih barangnya, lalu undang beberapa pemasok untuk menawar"
+      testId="rfq-create-modal" onSubmit={submit} submitLabel="Buat RFQ"
       submitTestId="rfq-submit" cancelTestId="rfq-create-close" busy={busy} error={err}>
         <div className="space-y-3">
           {/* UAT 24 Okt (audit UI tahap 2) — G4-06: pemilih sumber memakai tab standar (bukan
               segmented #0058CC buatan sendiri). G4-03: grid 1 kolom di HP. */}
-          <div className="tab-bar !mb-0" role="tablist" aria-label="Sumber item RFQ">
+          <div className="tab-bar !mb-0" role="tablist" aria-label="Asal barang RFQ">
             <button type="button" role="tab" aria-selected={source === "manual"} data-testid="rfq-source-manual"
-              onClick={() => setSource("manual")} className={`tab-button ${source === "manual" ? "active" : ""}`}>Manual (pilih produk)</button>
+              onClick={() => setSource("manual")} className={`tab-button ${source === "manual" ? "active" : ""}`}>Pilih barang</button>
             <button type="button" role="tab" aria-selected={source === "pr"} data-testid="rfq-source-pr"
-              onClick={() => setSource("pr")} className={`tab-button ${source === "pr" ? "active" : ""}`}>Dari PR disetujui</button>
+              onClick={() => setSource("pr")} className={`tab-button ${source === "pr" ? "active" : ""}`}>Dari permintaan disetujui</button>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Judul RFQ (opsional)"><input data-testid="rfq-title-input" value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="mis. Kain Q1" /></Field>
-            <Field label="Gudang Tujuan" req><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field" placeholder="Pilih gudang" data-testid="rfq-warehouse-select" /></Field>
+            <Isian label="Judul"><input data-testid="rfq-title-input" value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="Boleh kosong, contoh: kain triwulan 1" /></Isian>
+            <Isian label="Gudang tujuan *"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field" disabled={memuat} placeholder={memuat ? "Memuat…" : "Pilih gudang"} data-testid="rfq-warehouse-select" /></Isian>
           </div>
 
           {source === "pr" ? (
-            <Field label="Permintaan Pembelian (disetujui)" req>
+            <Isian label="Permintaan pembelian (disetujui) *">
               {prs.length === 0 ? (
-                <p className="text-[11px] text-[#9A9BA3] px-2 py-2 rounded-md border border-[#EFF0F2]" data-testid="rfq-no-pr">Tidak ada PR disetujui yang belum dikonversi.</p>
+                <p className="text-fs-14 text-kn-text-2" data-testid="rfq-no-pr">{memuat ? "Memuat permintaan…" : "Tidak ada permintaan disetujui yang belum jadi PO."}</p>
               ) : (
-                <KNSelect value={prId} onValueChange={setPrId} options={prOptions} className="field" placeholder="Pilih PR..." data-testid="rfq-pr-select" />
+                <KNSelect value={prId} onValueChange={setPrId} options={prOptions} className="field" placeholder="Pilih permintaan" data-testid="rfq-pr-select" />
               )}
               {selectedPr && (
-                <div className="mt-2 rounded-md bg-[#FAFBFC] border border-[#EFF0F2] p-2 text-[11px]" data-testid="rfq-pr-items">
+                <div className="mt-2 text-fs-14" data-testid="rfq-pr-items">
                   {(selectedPr.items || []).map((it, i) => (
-                    <div key={i} className="flex justify-between py-0.5"><span>{it.sku || it.description} × {it.quantity} {it.unit}</span></div>
+                    <div key={i} className="flex justify-between border-b border-kn-row py-1.5"><span>{it.sku || it.description}</span><span className="tabular-nums">{it.quantity} {it.unit}</span></div>
                   ))}
                 </div>
               )}
-            </Field>
+            </Isian>
           ) : (
             <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Item <span className="text-red-500">*</span></label>
-              {/* G4-06 — kepala kolom (dulu hanya placeholder); G4-03 — di < 640px baris item
-                  dua baris: produk penuh, lalu qty + satuan + hapus (ikon tidak keluar tepi). */}
-              <div className="mb-1 hidden grid-cols-[1fr_90px_80px_32px] gap-2 text-[11px] font-semibold text-[#6B6B73] sm:grid" aria-hidden="true">
-                <span>Produk</span><span>Qty</span><span>Satuan</span><span />
-              </div>
+              <span className="field-label">Barang *</span>
               <div className="space-y-2">
                 {rows.map((r, i) => (
-                  <div key={i} className="grid grid-cols-[1fr_80px_32px] gap-2 rounded-md border border-[#EFF0F2] p-2 sm:grid-cols-[1fr_90px_80px_32px] sm:border-0 sm:p-0" data-testid={`rfq-item-row-${i}`}>
+                  <div key={i} className="grid grid-cols-[1fr_80px_44px] gap-2 max-sm:border-b max-sm:border-kn-row max-sm:pb-2 sm:grid-cols-[1fr_110px_60px_36px]" data-testid={`rfq-item-row-${i}`}>
                     <div className="col-span-3 min-w-0 sm:col-span-1">
-                      <ProductSelect value={r.product_id} label="Pilih produk" triggerTestId={`rfq-item-product-${i}`}
+                      <ProductSelect value={r.product_id} label="Pilih barang" triggerTestId={`rfq-item-product-${i}`}
                         onSelect={(p) => setRow(i, { product_id: p.id, unit: p.base_unit || "meter" })} />
                     </div>
-                    <input type="number" min="0" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className="field" placeholder="0" aria-label={`Qty item ${i + 1}`} data-testid={`rfq-item-qty-${i}`} />
-                    <span className="flex items-center text-[12px] font-semibold text-[#3C3C43]" data-testid={`rfq-item-unit-${i}`} title="Satuan mengikuti master data produk">{r.unit || "—"}</span>
-                    <button type="button" onClick={() => delRow(i)} disabled={rows.length === 1} aria-label={`Hapus item ${i + 1}`} className="icon-button text-red-500 disabled:opacity-30"><Trash2 size={14} /></button>
+                    <input type="number" min="0" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className="field text-right" placeholder="0" aria-label={`Jumlah barang ${i + 1}`} data-testid={`rfq-item-qty-${i}`} />
+                    <span className="flex items-center text-fs-14" data-testid={`rfq-item-unit-${i}`} title="Satuan mengikuti data barang">{r.unit || "—"}</span>
+                    <IconButton icon={Trash2} label={`Hapus barang ${i + 1}`} disabled={rows.length === 1} onClick={() => delRow(i)} />
                   </div>
                 ))}
               </div>
-              <button type="button" data-testid="rfq-add-item" onClick={addRow} className="secondary-button mt-2 text-[11px]"><Plus size={12} /> Tambah Item</button>
+              <Button kecil className="mt-2" icon={Plus} testId="rfq-add-item" onClick={addRow}>Tambah barang</Button>
             </div>
           )}
 
-          <Field label="Dibutuhkan Sebelum"><KNDatePicker data-testid="rfq-needed-date" value={neededBy} onChange={setNeededBy} className="!w-[200px]" /></Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Isian label="Batas waktu penawaran"><KNDatePicker data-testid="rfq-due-date" value={dueDate} onChange={setDueDate} /></Isian>
+            <Isian label="Barang dibutuhkan sebelum"><KNDatePicker data-testid="rfq-needed-date" value={neededBy} onChange={setNeededBy} /></Isian>
+          </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Undang Supplier <span className="text-red-500">*</span> <span className="text-[#9A9BA3]">({supplierIds.length} dipilih)</span></label>
+            <span className="field-label">Undang pemasok * ({supplierIds.length} dipilih)</span>
             {suppliers.some(isGroupEntityPartner) && (
-              <p className="mb-1 text-[11px] text-[#6B6B73]" data-testid="rfq-group-entity-hint">
-                Badan usaha grup (berlencana “Entitas grup”) tidak ikut tender — harganya lewat menu Antar Entitas.
+              <p className="mb-1 text-fs-14 text-kn-text-2" data-testid="rfq-group-entity-hint">
+                PT di dalam grup tidak ikut menawar; harganya diatur di menu Antar PT.
               </p>
             )}
             <div className="grid grid-cols-1 gap-1.5 max-h-[200px] overflow-y-auto sm:grid-cols-2 sm:max-h-[160px]" data-testid="rfq-supplier-list">
@@ -164,12 +169,9 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
                 const isGroup = isGroupEntityPartner(sup);
                 return (
                   <label key={sup.id} data-testid={`rfq-supplier-${sup.id}`}
-                    title={isGroup ? `${sup.name} adalah badan usaha di dalam grup — pakai menu Antar Entitas` : ""}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded-md border text-[12px] ${
-                      isGroup ? "border-violet-200 bg-violet-50/60 cursor-not-allowed opacity-90"
-                        : supplierIds.includes(sup.id) ? "border-[#0058CC] bg-[#EAF2FF] cursor-pointer"
-                        : "border-[#EFF0F2] cursor-pointer"}`}>
-                    <input type="checkbox" disabled={isGroup} checked={supplierIds.includes(sup.id)}
+                    title={isGroup ? `${sup.name} adalah PT di dalam grup. Pakai menu Antar PT.` : undefined}
+                    className={`flex min-h-[32px] items-center gap-2 rounded-md px-2 text-fs-14 max-sm:min-h-[44px] ${isGroup ? "cursor-not-allowed text-kn-text-2" : "cursor-pointer hover:bg-kn-side"}`}>
+                    <input type="checkbox" className="h-4 w-4 accent-kn-action" disabled={isGroup} checked={supplierIds.includes(sup.id)}
                       onChange={() => !isGroup && toggleSupplier(sup.id)} />
                     <span className="min-w-0 flex-1 truncate" title={sup.name}>{sup.name}</span>
                     {isGroup && <GroupEntityBadge partner={sup} className="shrink-0" />}
@@ -180,14 +182,5 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
           </div>
         </div>
     </FormModal>
-  );
-}
-
-function Field({ label, req, children }) {
-  return (
-    <div>
-      <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">{label}{req && <span className="text-red-500"> *</span>}</label>
-      {children}
-    </div>
   );
 }

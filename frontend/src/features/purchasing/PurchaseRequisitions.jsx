@@ -1,245 +1,167 @@
-import { useEffect, useState } from "react";
-import { MergeModal, MergeSuggestions, canMerge } from "./PrMergePanel";
-import axios, { API } from "../../services/apiClient";
-import {
-  ClipboardList, Plus, CheckCircle2, RefreshCw, Clock, FileText, Loader2,
-} from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
-import ErrorNotice from "../../components/ErrorNotice";
-import LineFilter from "../../components/LineFilter";   // FASE L
-import KNSelect from "../../components/KNSelect";
-import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
-import { SOURCE_LABEL, StatusPill } from "./prConstants";
-import DetailPanel from "./PurchaseRequisitionDetailPanel";
-import PrCreateModal from "./PrCreateModal";
-import { can } from "../../config/roles";
-
 /**
- * Purchase Requisitions (Depth #2a) — Hulu procurement.
- * PR → approval (matriks 'purchase_requisition') → konversi ke PO.
- * Sumber: manual | reorder | special_order.
+ * Permintaan Pembelian (PR) — kebutuhan barang → persetujuan → PO. Sumber: manual, saran beli, pesanan khusus.
+ * Daftar berhalaman dari server; klik baris membuka jendela rincian. Baris yang bisa digabung bisa dicentang: bilah gabung
+ * dan saran kelompoknya baru muncul sesudah ada yang dicentang (dulu panel saran selalu menutupi daftar).
  */
+import { useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
+import axios, { API } from "../../services/apiClient";
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
+import { actorLabel } from "../../utils/actorLabel";
+import { can } from "../../config/roles";
+import useFocusDoc from "../../hooks/useFocusDoc";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import FocusNotice from "../../components/FocusNotice";
+import LineFilter from "../../components/LineFilter";   // FASE L
+import OkNotice from "../../components/OkNotice";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SaringHp from "../../components/SaringHp";
+import StatusBadge from "../../components/StatusBadge";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
+import { domainLabels } from "../../utils/statusVocab";
+import { MergeModal, MergeSuggestions, canMerge } from "./PrMergePanel";
+import PrCreateModal from "./PrCreateModal";
+import DetailPanel from "./PurchaseRequisitionDetailPanel";
+import { CentangBaris, Samping, cakupan, useDaftarBerstatus } from "./daftarBagian";
+import { KOLOM_UNDUH_PR } from "./kolomUnduh";
+
+const STATUS = Object.entries(domainLabels("purchase_requisition"));
 
 export default function PurchaseRequisitions({ currentUser, selectedEntity = "all", focusDoc, onClearFocus }) {
-  const [view, setView] = useState("list");            // list | create | detail
-  const [items, setItems] = useState([]);
-  const [byStatus, setByStatus] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [toast, setToast] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState(null);
-
-  // master data
+  const [line, setLine] = useState("");
+  const [toast, setToast] = useState("");
+  const [galat, setGalat] = useState("");
+  const [rinci, setRinci] = useState(null);
+  const [buat, setBuat] = useState(false);
+  const [picked, setPicked] = useState({});    // id → PR (disimpan utuh: pilihan bisa lintas halaman)
+  const [merge, setMerge] = useState(null);    // { prs, supplier, label }
+  const [mergeKey, setMergeKey] = useState(0);
   const [warehouses, setWarehouses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const canApprove = can(currentUser?.permissions, "purchase_requisition", "approve");
-  const canPo = can(currentUser?.permissions, "purchase_order", "create");   // P15 — gabung = buat PO (hak sama dgn konversi PR)   // Sisir lanjutan gerbang peran (2026-10-21)
+  const canPo = can(currentUser?.permissions, "purchase_order", "create");   // P15 — gabung = buat PO
 
-  useEffect(() => { loadMasters(); }, []);             // eslint-disable-line
-  const [lineFilter, setLineFilter] = useState("");   // FASE L
-  // UAT 24 Okt (P15) — gabung beberapa PR ke 1 PO.
-  const [picked, setPicked] = useState([]);
-  const [merge, setMerge] = useState(null);   // { supplier } saat modal gabung terbuka
-  const [mergeKey, setMergeKey] = useState(0);
-  useEffect(() => { load(); }, [statusFilter, selectedEntity, lineFilter]); // eslint-disable-line
+  const params = useMemo(() => ({ ...cakupan(selectedEntity), ...(line ? { line } : {}) }), [selectedEntity, line]);
+  const h = useDaftarBerstatus("/purchase-requisitions", { params, status, search });
+  const semua = Object.values(h.per).reduce((a, b) => a + Number(b || 0), 0);
 
-  async function loadMasters() {
-    try {
-      const [w, s] = await Promise.all([
-        axios.get(`${API}/warehouses`).catch(() => ({ data: [] })),
-        axios.get(`${API}/suppliers`).catch(() => ({ data: [] })),
-      ]);
-      setWarehouses(Array.isArray(w.data) ? w.data : (w.data?.items || []));
-      setSuppliers(Array.isArray(s.data) ? s.data : (s.data?.items || []));
-    } catch (e) { /* non-blocking */ }
-  }
-
-  async function load() {
-    setLoading(true);
-    try {
-      const params = {};
-      if (statusFilter) params.status = statusFilter;
-      if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
-      if (lineFilter) params.line = lineFilter;          // FASE L — disaring di server
-      const res = await axios.get(`${API}/purchase-requisitions`, { params });
-      setItems(res.data?.items || []);
-      setByStatus(res.data?.by_status || {});
-      setError("");
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat Purchase Requisition.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 3500); }
-
-  // Deep-link dari Meja MD → langsung buka PR yang diklik.
   useEffect(() => {
-    if (focusDoc?.focus_type === "purchase_requisition" && focusDoc.focus_id) {
-      openDetail(focusDoc.focus_id);
-      onClearFocus?.();
-    }
-  }, [focusDoc?.focus_id]); // eslint-disable-line
+    const ambil = (url, simpan) => axios.get(`${API}${url}`)
+      .then((r) => simpan(Array.isArray(r.data) ? r.data : (r.data?.items || [])))
+      .catch((e) => setGalat(`Data pendukung tidak bisa dimuat: ${apiErrorText(e)}`));
+    ambil("/warehouses", setWarehouses); ambil("/suppliers", setSuppliers);
+  }, []);
 
   async function openDetail(id) {
+    const res = await axios.get(`${API}/purchase-requisitions/${id}`);
+    setRinci(res.data);
+  }
+  const buka = (pr) => openDetail(pr.id).catch((e) => setGalat(apiErrorText(e, "Rincian permintaan tidak bisa dibuka.")));
+  const fokus = useFocusDoc(focusDoc, "purchase_requisition", openDetail, onClearFocus);   // tautan dari Meja MD
+
+  const pilihan = Object.values(picked);
+  const centang = (pr) => setPicked((c) => { const n = { ...c }; if (n[pr.id]) delete n[pr.id]; else n[pr.id] = pr; return n; });
+  async function gabungKelompok(g) {
     try {
-      const res = await axios.get(`${API}/purchase-requisitions/${id}`);
-      setSelected(res.data); setView("detail");
-    } catch (e) { flash(e.response?.data?.detail || "Gagal memuat detail PR."); }
+      const prs = await Promise.all(g.prs.map((p) => picked[p.pr_id]
+        || h.items.find((x) => x.id === p.pr_id) || axios.get(`${API}/purchase-requisitions/${p.pr_id}`).then((r) => r.data)));
+      setPicked(Object.fromEntries(prs.map((p) => [p.id, p])));
+      setMerge({ prs, supplier: g.supplier_id, label: [g.supplier_code, g.supplier_name].filter(Boolean).join(" · ") });
+    } catch (e) { setGalat(apiErrorText(e, "Kelompok permintaan tidak bisa dibuka.")); }
   }
 
-  const tabs = [
-    { key: "", label: "Semua" },
-    { key: "draft", label: "Draf" },
-    { key: "pending_approval", label: "Menunggu Persetujuan" },
-    { key: "approved", label: "Disetujui" },
-    { key: "converted", label: "Jadi PO" },
-    { key: "rejected", label: "Ditolak" },
+  const disaring = Boolean(status || search || line);
+  const bersihkan = () => { setStatus(""); setSearch(""); setLine(""); };
+  const kartu = (k) => ({ active: status === k, onClick: () => setStatus(status === k ? "" : k) });
+
+  const kolom = [
+    canPo && { key: "pilih", header: "", mobile: "hidden", render: (pr) => (canMerge(pr)
+      ? <CentangBaris testId={`pr-pick-${pr.id}`} label={`Pilih ${pr.number} untuk digabung`} checked={!!picked[pr.id]} onChange={() => centang(pr)} />
+      : <span aria-hidden="true" />) },
+    { key: "number", header: "Nomor", mobile: "subtitle", render: (pr) => <span className="font-bold text-kn-action">{pr.number}</span> },
+    { key: "barang", header: "Barang", mobile: "title", lebar: 260,
+      render: (pr) => <><span title={(pr.items || []).map((i) => i.product_name).join(", ")}>{pr.items?.[0]?.product_name || "—"}</span>
+        {pr.items?.length > 1 && <Samping>+{pr.items.length - 1} barang</Samping>}</> },
+    { key: "warehouse_name", header: "Gudang", lebar: 150, mobile: "hidden" },
+    { key: "created_by", header: "Peminta", mobile: "subtitle", lebar: 140, render: (pr) => actorLabel(pr.created_by) },
+    { key: "needed_by_date", header: "Dibutuhkan", align: "right", mobile: "subtitle",
+      render: (pr) => (pr.needed_by_date ? formatDateShort(pr.needed_by_date) : "—") },
+    { key: "total_est_amount", header: "Perkiraan", align: "right", mobile: "amount", render: (pr) => formatCurrency(pr.total_est_amount) },
+    { key: "status", header: "Status", mobile: "badge",
+      render: (pr) => (
+        <><StatusBadge status={pr.status} domain="purchase_requisition" testId={`pr-status-pill-${pr.status}`} />
+          {pr.po_number && ["approved", "converted"].includes(pr.status) && (
+            <span className="max-sm:hidden"><Samping testId={`pr-po-number-${pr.id}`}>{pr.po_number}</Samping>
+              {pr.status === "approved" && pr.realization_status === "partially_realized" && <Samping perlu testId={`pr-partial-${pr.id}`}>sebagian</Samping>}</span>)}</>) },
   ];
-
-  if (view === "detail" && selected) {
-    return (
-      <DetailPanel
-        pr={selected} canApprove={canApprove} suppliers={suppliers} warehouses={warehouses}
-        onBack={() => { setSelected(null); setView("list"); load(); }}
-        onChanged={(msg) => { flash(msg); }}
-        reload={openDetail}
-      />
-    );
-  }
-
-  const q = search.trim().toLowerCase();
-  const shown = !q ? items : items.filter((pr) => [pr.number, pr.warehouse_name, ...(pr.items || []).map((it) => it.product_name)]
-    .some((v) => (v || "").toLowerCase().includes(q)));
-  const total = Object.values(byStatus).reduce((a, b) => a + (b || 0), 0) || items.length;
 
   return (
     <div data-testid="purchase-requisitions-view" className="view-container">
-      {toast && <div className="notice-bar success" data-testid="pr-toast"><span>{toast}</span><button onClick={() => setToast("")}>×</button></div>}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="pr-error" />
-
-      {/* Pola UI (04_POLA_UI §2.A — gelombang Pembelian): kepala SATU baris (keterangan di ?), kartu angka = saringan
-          cepat ke status yang sama dengan dropdown, satu bilah daftar (cari · lini · status · jumlah · Muat ulang · + PR
-          Baru). Dulu: subjudul, kartu pajangan, deret tab status, dan tombol di kepala halaman. Bilah gabung PR hanya
-          muncul bila ada PR yang dicentang (bilah aksi kontekstual). */}
-      <PageHeader icon={ClipboardList} title={<span data-testid="pr-title">Permintaan Pembelian (PR)</span>}
-        help="Kebutuhan barang dari gudang, saran reorder, atau pesanan khusus — disetujui dulu, lalu dikonversi menjadi PO." />
-
+      <PageHeader title="Permintaan Pembelian (PR)" testId="pr-header"
+        help="Kebutuhan barang dari gudang, saran beli, atau pesanan khusus. Disetujui dulu, lalu dijadikan pesanan pembelian (PO)." />
       <MetricRow testId="pr-metrics" items={[
-        { k: "", label: "Total PR", value: total, icon: ClipboardList, hint: "semua status", testId: "pr-metric-total" },
-        { k: "pending_approval", label: "Menunggu Persetujuan", value: byStatus.pending_approval || 0, icon: Clock, testId: "pr-metric-pending" },
-        { k: "approved", label: "Disetujui", value: byStatus.approved || 0, icon: CheckCircle2, testId: "pr-metric-approved" },
-        { k: "converted", label: "Jadi PO", value: byStatus.converted || 0, icon: FileText, testId: "pr-metric-converted" },
-      ].map(({ k, ...card }) => ({
-        ...card, active: !!k && statusFilter === k,
-        onClick: () => setStatusFilter(k && statusFilter !== k ? k : ""),
-      }))} />
+        { label: "Semua permintaan", value: semua || h.total, testId: "pr-metric-total", active: !status, onClick: () => setStatus("") },
+        { label: "Menunggu persetujuan", value: h.jumlah("pending_approval"), testId: "pr-metric-pending", ...kartu("pending_approval") },
+        { label: "Disetujui, belum jadi PO", value: h.jumlah("approved"), testId: "pr-metric-approved", ...kartu("approved") },
+        { label: "Jadi PO", value: h.jumlah("converted"), testId: "pr-metric-converted", ...kartu("converted") },
+      ]} />
+      <OkNotice message={toast} onDismiss={() => setToast("")} testId="pr-toast" />
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="pr-error" />
+      <FocusNotice {...fokus} />
 
-      <MergeSuggestions entityId={selectedEntity} reloadKey={mergeKey} canAct={canPo}
-        onPick={(g) => { setPicked(g.prs.map((p) => p.pr_id)); setMerge({ supplier: g.supplier_id, label: [g.supplier_code, g.supplier_name].filter(Boolean).join(" · ") }); }} />
-
-      <div className="mt-3">
-        <ListToolbar testId="pr-toolbar" count={`${shown.length} PR`}
-          actions={<>
-            <button data-testid="pr-refresh" className="secondary-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-            </button>
-            <button data-testid="pr-create-btn" className="primary-button" onClick={() => setView("create")}>
-              <Plus size={14} /> PR Baru
-            </button>
-          </>}>
-          <SearchInput testId="pr-search" placeholder="Cari no. PR / barang / gudang…" value={search}
-            onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[320px]" />
-          <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="purchase-requisitions"
-                      allowed={currentUser?.allowed_line_codes} testId="pr-line-filter" />
-          <KNSelect data-testid="pr-status-filter" aria-label="Status"
-            className="!h-auto !w-auto min-w-[200px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
-            value={statusFilter} onValueChange={(v) => setStatusFilter(v || "")}
-            options={tabs.map((t) => ({ value: t.key, label: `${t.key ? t.label : "Semua status"} (${t.key ? byStatus[t.key] || 0 : total})` }))} />
-        </ListToolbar>
-      </div>
-      {picked.length > 0 && (
-        <div className="notice-bar" data-testid="pr-merge-bar">
-          <span>{picked.length} PR dipilih untuk digabung.</span>
-          <span className="flex gap-2">
-            <button type="button" className="link-button" onClick={() => setPicked([])}>Batal pilih</button>
-            <button type="button" className="primary-button !h-8" data-testid="pr-merge-open" disabled={picked.length < 2}
-              onClick={() => setMerge({ supplier: "" })}>Gabung ke 1 PO</button>
-          </span>
+      <ListToolbar testId="pr-toolbar" count={`${h.total} permintaan`}
+          actions={<Button jenis="utama" icon={Plus} testId="pr-create-btn" onClick={() => setBuat(true)}>Buat permintaan</Button>}>
+          <SearchInput testId="pr-search" placeholder="Cari nomor, barang, gudang, atau peminta" value={search} onChange={setSearch} />
+          <SaringHp testId="pr-saring" aktif={[line, status].filter(Boolean).length} onReset={() => { setLine(""); setStatus(""); }}>
+          <LineFilter value={line} onChange={setLine} storageKey="purchase-requisitions"
+            allowed={currentUser?.allowed_line_codes} testId="pr-line-filter" />
+          <FilterSelect testId="pr-status-filter" ariaLabel="Status" value={status} onChange={setStatus}
+            options={[{ key: "", label: "Semua status", count: semua }, ...STATUS.map(([key, label]) => ({ key, label, count: h.jumlah(key) }))]} />
+          </SaringHp>
+      </ListToolbar>
+      {pilihan.length > 0 && (
+        <div className="kn-toolbar" data-testid="pr-merge-bar">
+          <b className="text-fs-14">{pilihan.length} permintaan dipilih</b>
+          <Button kecil jenis="teks" onClick={() => setPicked({})}>Batal pilih</Button>
+          <Button kecil jenis="utama" testId="pr-merge-open" disabled={pilihan.length < 2}
+            title={pilihan.length < 2 ? "Pilih paling sedikit dua permintaan" : undefined}
+            onClick={() => setMerge({ prs: pilihan, supplier: "" })}>Gabung jadi 1 PO</Button>
+          <MergeSuggestions entityId={selectedEntity} reloadKey={mergeKey} canAct={canPo} onPick={gabungKelompok} untuk={pilihan.map((p) => p.id)} />
         </div>
+      )}
+
+      <ResponsiveTable testId="pr-tabel" columns={kolom} rows={h.items} loading={h.loading} error={h.error} onRetry={h.refresh}
+        onRowClick={buka} activeKey={rinci?.id} rowTestId={(pr) => `pr-row-${pr.id}`} what="permintaan pembelian"
+        filtered={disaring} onReset={bersihkan}
+        empty={disaring ? "Tidak ada permintaan yang cocok." : (
+          <EmptyState testId="pr-empty" title="Belum ada permintaan pembelian." text="Ajukan barang yang perlu dibeli; sesudah disetujui bisa dijadikan PO."
+            actionLabel="Buat permintaan" onAction={() => setBuat(true)} />)}
+        footer={<PaginationBar {...propHalaman(h)} label="permintaan" testId="pr-pager"
+          exportConfig={{ filename: "permintaan-pembelian", columns: KOLOM_UNDUH_PR, rows: h.items, fetchAll: h.fetchAll }} />} />
+
+      {rinci && (
+        <DetailPanel pr={rinci} canApprove={canApprove} suppliers={suppliers} warehouses={warehouses} currentUser={currentUser}
+          onBack={() => setRinci(null)} onChanged={(msg) => { setToast(msg); h.refresh(); }}
+          reload={(id) => openDetail(id).catch((e) => setGalat(apiErrorText(e)))} />
       )}
       {merge && (
-        <MergeModal prs={items.filter((p) => picked.includes(p.id))} suppliers={suppliers} presetSupplier={merge.supplier} presetSupplierLabel={merge.label}
+        <MergeModal prs={merge.prs} suppliers={suppliers} presetSupplier={merge.supplier} presetSupplierLabel={merge.label}
           onClose={() => setMerge(null)}
-          onDone={(res) => { setMerge(null); setPicked([]); setMergeKey((k) => k + 1);
-            flash(`${res.po?.po_number} dibuat dari ${(res.prs || []).map((p) => p.number).join(", ")}.`); load(); }} />
+          onDone={(res) => { setMerge(null); setPicked({}); setMergeKey((k) => k + 1); h.refresh();
+            setToast(`${res.po?.po_number} dibuat dari ${(res.prs || []).map((p) => p.number).join(", ")}.`); }} />
       )}
-
-      {loading ? (
-        <div data-testid="pr-loading" className="loading-state"><Loader2 size={22} className="spin" /><p>Memuat permintaan pembelian…</p></div>
-      ) : shown.length === 0 ? (
-        <div data-testid="pr-empty" className="empty-state">
-          <ClipboardList size={30} style={{ opacity: 0.3 }} />
-          <p className="font-semibold">{q || statusFilter ? "Tidak ada PR yang cocok dengan filter ini." : "Belum ada Permintaan Pembelian."}</p>
-          <p className="text-sm text-muted">Klik <b>PR Baru</b> untuk mengajukan kebutuhan barang.</p>
-        </div>
-      ) : (
-        <div className="table-container">
-          <table className="data-table" style={{ minWidth: 860 }}>
-            <thead>
-              <tr><th className="w-8" aria-label="Pilih untuk digabung" /><th>Nomor</th><th>Barang / Gudang</th><th>Sumber</th><th className="text-right">Estimasi</th><th>Status</th><th className="text-right">Aksi</th></tr>
-            </thead>
-            <tbody>
-              {shown.map((pr) => (
-                <tr key={pr.id} data-testid={`pr-row-${pr.id}`} className="cursor-pointer" onClick={() => openDetail(pr.id)}>
-                  <td onClick={(e) => e.stopPropagation()}>
-                    {canPo && canMerge(pr) && (
-                      <input type="checkbox" data-testid={`pr-pick-${pr.id}`} aria-label={`Pilih ${pr.number} untuk digabung`}
-                        checked={picked.includes(pr.id)}
-                        onChange={() => setPicked((cur) => (cur.includes(pr.id) ? cur.filter((x) => x !== pr.id) : [...cur, pr.id]))} />
-                    )}
-                  </td>
-                  <td><span className="font-mono font-semibold">{pr.number}</span></td>
-                  <td className="max-w-[420px]">
-                    <p className="truncate font-medium">{pr.items?.[0]?.product_name || "-"}{pr.items?.length > 1 ? ` +${pr.items.length - 1}` : ""}</p>
-                    <p className="text-xs text-muted">{pr.warehouse_name || "—"}</p>
-                  </td>
-                  <td><span className="feature-badge">{SOURCE_LABEL[pr.source] || String(pr.source || "—").replace(/_/g, " ")}</span></td>
-                  <td className="text-right font-semibold tabular-nums">{formatCurrency(pr.total_est_amount)}</td>
-                  <td>
-                    <StatusPill status={pr.status} />
-                    {/* UAT 24 Okt (audit UI tahap 2) — G4-12: status PR "Disetujui" bisa sudah sebagian jadi PO
-                        (PR baru "Jadi PO" bila SEMUA baris terealisasi) — nomor PO ditampilkan supaya tidak menebak. */}
-                    {pr.status === "approved" && pr.realization_status === "partially_realized" && (
-                      <p className="mt-0.5 text-[11px] text-[#8C4A00]" data-testid={`pr-partial-${pr.id}`}>sebagian sudah jadi PO</p>
-                    )}
-                    {pr.po_number && ["approved", "converted"].includes(pr.status) && (
-                      <p className="mt-0.5 text-[11px] text-[#6B6B73]" data-testid={`pr-po-number-${pr.id}`}>{pr.po_number}</p>
-                    )}
-                  </td>
-                  <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                    <button data-testid={`pr-open-${pr.id}`} className="link-button" onClick={() => openDetail(pr.id)}>Detail →</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Fase 3 · P5 (L-03) — "PR Baru" dulu menggantikan seluruh halaman; kini pop-up baku di atas daftar. */}
-      {view === "create" && (
-        <PrCreateModal
-          warehouses={warehouses} suppliers={suppliers}
-          selectedEntity={selectedEntity}
-          onCancel={() => setView("list")}
-          onCreated={(pr) => { flash(`${pr.number} dibuat.`); setView("list"); load(); }}
-        />
+      {buat && (
+        <PrCreateModal warehouses={warehouses} suppliers={suppliers} selectedEntity={selectedEntity}
+          onCancel={() => setBuat(false)}
+          onCreated={(pr) => { setToast(`${pr.number} dibuat.`); setBuat(false); h.refresh(); }} />
       )}
     </div>
   );
 }
-

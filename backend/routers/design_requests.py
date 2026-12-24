@@ -98,12 +98,13 @@ async def list_requests(request: Request,
                         mine: bool = Query(False),
                         line: str = Query("", description="FASE L — penyaring lini"),
                         min_revision: int = Query(0, ge=0, description="hanya yang direvisi ≥ N kali"),
+                        overdue: bool = Query(False, description="hanya yang lewat tenggat dan belum selesai"),
                         entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     actor = await require_permission(request, "design_request", "view")
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {}
     if status:
-        q["status"] = status
+        q["status"] = status if "," not in status else {"$in": [s for s in status.split(",") if s]}
     if min_revision > 0:
         q["revision_count"] = {"$gte": min_revision}
     if assigned_to:
@@ -115,6 +116,8 @@ async def list_requests(request: Request,
     elif _own_only(actor):
         from services.data_scope import in_clause
         q["assigned_to"] = in_clause(_assignees(actor))
+    if overdue:
+        q = pg.merge_query(q, svc.lewat_tenggat_query())
     q = resolve_list_scope(svc.COLL, q, ctx, entity_id)
     q = line_scope.narrow(q, actor, line)
     page, page_size, text, _sort = pg.get_page_params(request)

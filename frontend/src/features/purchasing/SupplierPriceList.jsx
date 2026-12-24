@@ -2,27 +2,27 @@ import { useEffect, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
-import { Plus, Pencil, Power, Tag, X, RefreshCw, AlertTriangle } from "lucide-react";
-import ErrorNotice from "../../components/ErrorNotice";
-import ConfirmModal from "../../components/ConfirmModal";
-import FormModal from "../../components/FormModal";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { Pencil, Power } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
 import ProductSelect from "../../components/ProductSelect";
+import ErrorNotice from "../../components/ErrorNotice";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { askConfirm } from "../../services/confirmService";
+import FormModal from "../../components/FormModal";
+import apiErrorText from "../../utils/apiError";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { Angka, Isian, Samping } from "./daftarBagian";
 
 /**
- * SupplierPriceList (Depth #3) — CRUD daftar harga beli per (supplier, product).
- * Unit default = base_unit produk (UOM engine). Dipakai auto-isi harga PO/PR.
+ * SupplierPriceList (Depth #3) — daftar harga beli per pemasok dan barang; dipakai mengisi harga PO/PR otomatis.
  */
 const EMPTY = {
   product_id: "", price: "", unit: "", min_qty: "0", lead_time_days: "0",
   valid_from: "", valid_until: "", notes: "",
 };
-
-function fmtDate(d) {
-  if (!d) return "∞";
-  try { return new Date(d).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }); }
-  catch { return d; }
-}
+const masa = (en) => (en.valid_from && en.valid_until ? `${formatDate(en.valid_from)} sampai ${formatDate(en.valid_until)}`
+  : en.valid_until ? `sampai ${formatDate(en.valid_until)}` : en.valid_from ? `sejak ${formatDate(en.valid_from)}` : "Terus");
 
 export default function SupplierPriceList({ supplierId, canManage }) {
   const [entries, setEntries] = useState([]);
@@ -33,7 +33,8 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [showInactive, setShowInactive] = useState(false);
-  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [formErr, setFormErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [supplierId, showInactive]);
 
@@ -44,16 +45,17 @@ export default function SupplierPriceList({ supplierId, canManage }) {
       setEntries(Array.isArray(eRes.data) ? eRes.data : []);
       setError("");
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat price-list.");
+      setError(apiErrorText(e, "Daftar harga tidak bisa dimuat."));
     } finally {
       setLoading(false);
     }
   }
 
   function openCreate() {
-    setEditId(null); setForm(EMPTY); setShowForm(true);
+    setEditId(null); setForm(EMPTY); setFormErr(""); setShowForm(true);
   }
   function openEdit(en) {
+    setFormErr("");
     setEditId(en.id);
     setForm({
       product_id: en.product_id, price: String(en.price ?? ""), unit: en.unit || "",
@@ -69,8 +71,9 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   }
 
   async function handleSubmit() {
-    if (!form.product_id) { setError("Pilih produk dahulu."); return; }
-    if (!(parseFloat(form.price) > 0)) { setError("Harga harus lebih dari 0."); return; }
+    if (!form.product_id) { setFormErr("Pilih barangnya dulu."); return; }
+    if (!(parseFloat(form.price) > 0)) { setFormErr("Harganya belum diisi."); return; }
+    setBusy(true);
     try {
       if (editId) {
         await axios.patch(`${API}/supplier-price-list/${editId}`, {
@@ -80,174 +83,83 @@ export default function SupplierPriceList({ supplierId, canManage }) {
             valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
           },
         });
-        setNotice("Entri harga diperbarui.");
+        setNotice("Harga disimpan.");
       } else {
         await axios.post(`${API}/suppliers/${supplierId}/price-list`, {
           product_id: form.product_id, price: parseFloat(form.price), unit: form.unit || "",
           min_qty: parseFloat(form.min_qty) || 0, lead_time_days: parseInt(form.lead_time_days, 10) || 0,
           valid_from: form.valid_from, valid_until: form.valid_until, notes: form.notes,
         });
-        setNotice("Entri harga ditambahkan.");
+        setNotice("Harga ditambahkan.");
       }
       setShowForm(false); setEditId(null); setForm(EMPTY);
       await load();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal menyimpan entri harga.");
+      setFormErr(apiErrorText(e, "Harga belum tersimpan. Coba lagi."));
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleDeactivate(en) {
-    setDeactivateTarget(en);
-  }
-
-  async function doDeactivate(en) {
+    const ya = await askConfirm({ title: `Nonaktifkan harga ${en.sku || en.product_name || ""}?`,
+      message: "Harga ini tidak lagi mengisi PO dan permintaan pembelian secara otomatis.", confirmLabel: "Nonaktifkan", danger: true });
+    if (!ya) return;
     try {
       await axios.delete(`${API}/supplier-price-list/${en.id}`);
-      setNotice("Entri harga dinonaktifkan.");
-      setDeactivateTarget(null);
+      setNotice("Harga dinonaktifkan.");
       await load();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal menonaktifkan entri.");
-      setDeactivateTarget(null);
+      setError(apiErrorText(e, "Harga belum bisa dinonaktifkan."));
     }
   }
 
-  return (
-    <div data-testid="supplier-price-list">
-      {notice && (
-        <div className="notice-bar success" data-testid="price-list-notice">
-          <span>{notice}</span><button onClick={() => setNotice("")}><X size={13} /></button>
-        </div>
-      )}
-      {error && (
-        <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="price-list-error" />
-      )}
+  const ubah = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  const columns = [
+    { key: "product_name", header: "Barang", mobile: "title", render: (en) => <><b>{en.sku}</b> {en.product_name}{en.status === "inactive" && <Samping>tidak aktif</Samping>}</> },
+    { key: "price", header: "Harga", mobile: "amount", align: "right", render: (en) => <><b className="tabular-nums" data-testid={`price-entry-amount-${en.id}`}>{formatCurrency(en.price)}</b><Samping>per {en.unit}</Samping></> },
+    { key: "min_qty", header: "Pesan paling sedikit", align: "right", render: (en) => (en.min_qty > 0 ? <>{formatQty(en.min_qty)}<Samping>{en.unit}</Samping></> : "—") },
+    { key: "lead_time_days", header: "Lama kirim", align: "right", render: (en) => (en.lead_time_days > 0 ? `${en.lead_time_days} hari` : "—") },
+    { key: "valid_until", header: "Berlaku", mobile: "subtitle", render: (en) => masa(en) },
+    { key: "notes", header: "Catatan", render: (en) => en.notes || "—" },
+  ];
+  const aksi = canManage ? (en) => (
+    <span className="flex justify-end gap-1">
+      <IconButton kecil icon={Pencil} label="Ubah" testId={`edit-price-${en.id}`} onClick={() => openEdit(en)} />
+      {en.status === "active" && <IconButton kecil icon={Power} label="Nonaktifkan" testId={`deactivate-price-${en.id}`} onClick={() => handleDeactivate(en)} />}
+    </span>
+  ) : undefined;
 
-      <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
-        <label className="flex items-center gap-1.5 text-[11px] text-[#6B6B73] cursor-pointer">
-          <input data-testid="price-list-show-inactive" type="checkbox" checked={showInactive}
-            onChange={(e) => setShowInactive(e.target.checked)} />
-          Tampilkan nonaktif
+  return (
+    <div data-testid="supplier-price-list" className="grid gap-3">
+      {notice && <OkNotice message={notice} onDismiss={() => setNotice("")} testId="price-list-notice" />}
+      {error && <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="price-list-error" />}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex min-h-touch cursor-pointer items-center gap-2 text-fs-14 sm:min-h-0">
+          <input data-testid="price-list-show-inactive" type="checkbox" className="h-4 w-4 accent-kn-action" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
+          Tampilkan yang tidak aktif
         </label>
-        {canManage && (
-          <button data-testid="add-price-entry-button" onClick={openCreate} className="primary-button">
-            <Plus size={13} /> Tambah Harga
-          </button>
-        )}
+        {canManage && <Button testId="add-price-entry-button" onClick={openCreate}>Tambah harga</Button>}
       </div>
 
-      {/* FASE P4 — form harga beli menjadi POP-UP (dulu menyelip di atas tabel harga). */}
-      <FormModal
-        open={showForm && canManage}
-        onClose={() => { setShowForm(false); setEditId(null); }}
-        title={editId ? "Ubah Harga Beli" : "Tambah Harga Beli"}
-        subtitle="Harga per unit, MOQ, lead time, dan masa berlaku"
-        icon={Tag}
-        size="md"
-        testId="price-entry-form"
-        onSubmit={handleSubmit}
-        submitLabel={editId ? "Simpan" : "Tambah"}
-        submitTestId="submit-price-entry-button"
-        cancelTestId="cancel-price-entry-button"
-        error={error}
-      >
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Produk <span className="req">*</span></label>
-              <ProductSelect triggerTestId="price-product-select" value={form.product_id} disabled={!!editId} label="Pilih Produk" supplierId={supplierId}
-                onSelect={onSelectProduct} />
-            </div>
-            <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Harga Beli (per unit) <span className="req">*</span></label>
-              <MoneyInput testId="price-amount-input" value={form.price}
-                onChange={(v) => setForm({ ...form, price: v })} className="field" placeholder="150000" />
-            </div>
-            <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Unit (UOM)</label>
-              <input data-testid="price-unit-input" type="text" value={form.unit}
-                onChange={(e) => setForm({ ...form, unit: e.target.value })} className="field" placeholder="meter" />
-            </div>
-            <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">MOQ (qty minimum)</label>
-              <input data-testid="price-minqty-input" type="number" value={form.min_qty}
-                onChange={(e) => setForm({ ...form, min_qty: e.target.value })} className="field" placeholder="0" />
-            </div>
-            <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Lead Time (hari)</label>
-              <input data-testid="price-leadtime-input" type="number" value={form.lead_time_days}
-                onChange={(e) => setForm({ ...form, lead_time_days: e.target.value })} className="field" placeholder="0 = pakai default" />
-            </div>
-            <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Berlaku Dari</label>
-              <KNDatePicker data-testid="price-validfrom-input" value={form.valid_from}
-                onChange={(v) => setForm({ ...form, valid_from: v })} />
-            </div>
-            <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Berlaku Sampai</label>
-              <KNDatePicker data-testid="price-validuntil-input" value={form.valid_until}
-                onChange={(v) => setForm({ ...form, valid_until: v })} />
-            </div>
-          </div>
+      <FormModal open={showForm && canManage} onClose={() => { setShowForm(false); setEditId(null); }} size="md" testId="price-entry-form"
+        title={editId ? "Ubah harga beli" : "Tambah harga beli"} busy={busy} error={formErr}
+        onSubmit={handleSubmit} submitLabel="Simpan" submitTestId="submit-price-entry-button" cancelTestId="cancel-price-entry-button">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Isian label="Barang *" className="sm:col-span-2">
+            <ProductSelect triggerTestId="price-product-select" value={form.product_id} disabled={!!editId} label="Pilih barang" supplierId={supplierId} onSelect={onSelectProduct} />
+          </Isian>
+          <Isian label="Harga per satuan *"><MoneyInput testId="price-amount-input" value={form.price} onChange={ubah("price")} className="field" /></Isian>
+          <Isian label="Satuan"><input data-testid="price-unit-input" value={form.unit} onChange={(e) => ubah("unit")(e.target.value)} className="field" placeholder="meter" /></Isian>
+          <Isian label="Pesan paling sedikit"><Angka penuh label="Pesan paling sedikit" testId="price-minqty-input" value={form.min_qty} onChange={ubah("min_qty")} /></Isian>
+          <Isian label="Lama kirim, hari"><Angka penuh label="Lama kirim" testId="price-leadtime-input" value={form.lead_time_days} onChange={ubah("lead_time_days")} /></Isian>
+          <Isian label="Berlaku dari"><KNDatePicker data-testid="price-validfrom-input" value={form.valid_from} onChange={ubah("valid_from")} /></Isian>
+          <Isian label="Berlaku sampai"><KNDatePicker data-testid="price-validuntil-input" value={form.valid_until} onChange={ubah("valid_until")} /></Isian>
+        </div>
       </FormModal>
 
-      <div className="section-card">
-        <div className="overflow-hidden">
-          <div className="grid grid-cols-[1.4fr_110px_70px_80px_110px_70px] px-3 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-            <span>Produk</span><span className="text-right">Harga / Unit</span><span className="text-right">MOQ</span><span className="text-right">Lead</span><span>Berlaku</span><span className="text-right">Aksi</span>
-          </div>
-          {loading ? (
-            <div data-testid="price-list-loading" className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat harga...</div>
-          ) : error ? (
-            <div className="py-8 text-center"><AlertTriangle className="mx-auto mb-2 text-[#C62828]" size={24} />
-              <button data-testid="price-list-retry" onClick={load} className="secondary-button mx-auto"><RefreshCw size={13} /> Coba lagi</button></div>
-          ) : entries.length === 0 ? (
-            <div data-testid="price-list-empty" className="py-12 text-center text-[12px] text-[#6B6B73]">
-              <Tag className="mx-auto mb-2 text-gray-300" size={26} />
-              <p>Belum ada daftar harga. {canManage && "Tambah harga beli pertama."}</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-[#EFF0F2] max-h-[360px] overflow-y-auto">
-              {entries.map((en) => (
-                <div key={en.id} data-testid={`price-entry-${en.id}`}
-                  className={`grid grid-cols-[1.4fr_110px_70px_80px_110px_70px] items-center px-3 py-2.5 ${en.status === "inactive" ? "opacity-50" : ""}`}>
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-semibold truncate">{en.product_name}</p>
-                    <p className="text-[10.5px] text-[#6B6B73] truncate">{en.sku}{en.notes ? ` · ${en.notes}` : ""}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[12px] font-bold tabular-nums" data-testid={`price-entry-amount-${en.id}`}>{formatCurrency(en.price)}</p>
-                    <p className="text-[10px] text-[#6B6B73]">/ {en.unit}</p>
-                  </div>
-                  <span className="text-right text-[11.5px] tabular-nums">{en.min_qty > 0 ? formatQty(en.min_qty) : "—"}</span>
-                  <span className="text-right text-[11.5px] tabular-nums">{en.lead_time_days > 0 ? `${en.lead_time_days}h` : "—"}</span>
-                  <span className="text-[10.5px] text-[#6B6B73]">{fmtDate(en.valid_from)} – {fmtDate(en.valid_until)}</span>
-                  <div className="flex items-center justify-end gap-1">
-                    {canManage && (
-                      <>
-                        <button data-testid={`edit-price-${en.id}`} onClick={() => openEdit(en)} className="icon-button" title="Ubah"><Pencil size={13} /></button>
-                        {en.status === "active" && (
-                          <button data-testid={`deactivate-price-${en.id}`} onClick={() => handleDeactivate(en)} className="icon-button text-red-400 hover:text-red-600" title="Nonaktifkan"><Power size={13} /></button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <ConfirmModal
-        open={!!deactivateTarget}
-        title={`Nonaktifkan harga ${deactivateTarget?.sku || ""}`}
-        message="Entri harga ini tidak akan dipakai untuk auto-isi harga PO/PR. Bisa diaktifkan kembali nanti."
-        confirmLabel="Nonaktifkan"
-        danger
-        onConfirm={() => doDeactivate(deactivateTarget)}
-        onCancel={() => setDeactivateTarget(null)}
-        testId="pricelist-deactivate-modal"
-      />
+      <ResponsiveTable columns={columns} rows={entries} loading={loading} rowKey={(en) => en.id} rowTestId={(en) => `price-entry-${en.id}`} actions={aksi}
+        empty={canManage ? "Belum ada harga beli. Tekan Tambah harga untuk mengisi yang pertama." : "Belum ada harga beli."} testId="price-list-table" />
     </div>
   );
 }

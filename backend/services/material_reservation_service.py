@@ -147,15 +147,10 @@ async def reserve_for_pr(pr_id: str, actor_name: str = "Sistem") -> List[Dict[st
             doc_id = f"mres_{pr_id}_{line_no}_r{k}"
             k += 1
         lock_id = f"{pid}:{entity_id}"
-        for _ in range(50):
-            try:
-                await db.material_reservation_locks.insert_one({"_id": lock_id, "at": now_iso()})
-                break
-            except Exception:  # noqa: BLE001 — DuplicateKey: pemegang lain sedang menghitung
-                import asyncio as _aio
-                await _aio.sleep(0.05)
-        else:
-            raise SourcingError("Cadangan bahan sedang dihitung proses lain — coba lagi.")
+        try:   # G7-T — kunci yang sama dengan kunci roll: lepas sendiri bila pemegangnya mati (dulu tertahan selamanya)
+            await _lk._acquire(lock_id)
+        except RuntimeError:
+            raise SourcingError("Cadangan bahan sedang dihitung proses lain — coba lagi.") from None
         try:
             free = await free_for_commitment(pid, entity_id)
             qty = round(min(need, free), 3)
@@ -193,15 +188,10 @@ async def reserve_for_mko(mko: Dict[str, Any], actor_name: str = "Sistem") -> Op
     if not pid or need <= 0:
         return None
     lock_id = f"{pid}:{entity_id}"
-    for _ in range(50):
-        try:
-            await db.material_reservation_locks.insert_one({"_id": lock_id, "at": now_iso()})
-            break
-        except Exception:  # noqa: BLE001 — DuplicateKey: pemegang lain sedang menghitung
-            import asyncio as _aio
-            await _aio.sleep(0.05)
-    else:
-        raise ValueError("Cadangan bahan sedang dihitung proses lain — coba lagi.")
+    try:
+        await _lk._acquire(lock_id)   # G7-T — lihat cadangan PR di atas
+    except RuntimeError:
+        raise ValueError("Cadangan bahan sedang dihitung proses lain — coba lagi.") from None
     try:
         free = await free_for_commitment(pid, entity_id, exclude_ref_id=mko["id"])
         qty = round(max(0.0, min(need, free)), 3)
@@ -248,13 +238,21 @@ async def transfer_to_mko(pr_id: str, line_no: int, mko: Dict[str, Any]) -> None
         await _lk.relock_to_source(rid, "Sistem", f"cadangan pindah ke MKO {mko.get('mko_number') or mko['id']}")
 
 
-async def consume_for_issue(mko_id: str, product_id: str, issued_qty: float, actor_name: str = "Sistem") -> None:
+async def consume_for_issue(mko_id: str, product_id: str, issued_qty: float, actor_name: str = "Sistem",
+                            op: str = "") -> None:
     """Issue fisik memakai cadangan. Issue parsial: sisa cadangan tetap aktif (dilepas saat batal/selesai).
     FIX-9 — kunci di roll yang dikirim sudah dilepas oleh issue itu sendiri (atomik, `stock_bucket_service`); di sini
-    kunci yang MELEBIHI sisa cadangan dilepas (roll lain yang dikirim menggantikan kunci → kunci lama sejumlah itu)."""
+    kunci yang MELEBIHI sisa cadangan dilepas (roll lain yang dikirim menggantikan kunci → kunci lama sejumlah itu).
+    G7-T (KB-06) — `op` = id pengirimannya; yang sudah terhitung untuk `op` yang sama tidak dikurangi lagi."""
     left = round(float(issued_qty), 3)
-    async for r in db.material_reservations.find({"ref_id": mko_id, "product_id": product_id, "status": ACTIVE},
-                                                  {"_id": 0, "id": 1, "qty": 1, "consumed_qty": 1}):
+    q = {"ref_id": mko_id, "product_id": product_id}
+    q.update({"$or": [{"status": ACTIVE}, {"history.op": op}]} if op else {"status": ACTIVE})
+    async for r in db.material_reservations.find(q, {"_id": 0, "id": 1, "qty": 1, "consumed_qty": 1, "history": 1}):
+        lama = next((h for h in r.get("history") or [] if op and h.get("op") == op), None)
+        if lama:
+            left = round(left - float(lama.get("qty") or 0), 3)
+            await _lk.trim(r["id"], actor_name, "kunci melebihi sisa cadangan dilepas")
+            continue
         qty = round(float(r.get("qty") or 0), 3)
         use = round(min(qty, left), 3)
         left = round(left - use, 3)
@@ -263,7 +261,8 @@ async def consume_for_issue(mko_id: str, product_id: str, issued_qty: float, act
         upd.update({"qty": rest} if rest > 0 else {"status": "consumed", "qty": qty})
         await db.material_reservations.update_one(
             {"id": r["id"], "status": ACTIVE},
-            {"$set": upd, "$push": {"history": {"at": now_iso(), "event": "consumed", "qty": use, "remaining": rest}}})
+            {"$set": upd, "$push": {"history": {"at": now_iso(), "event": "consumed", "qty": use, "remaining": rest,
+                                                       **({"op": op} if op else {})}}})
         await _lk.trim(r["id"], actor_name, f"issue {use:g} — kunci melebihi sisa cadangan dilepas")
 
 

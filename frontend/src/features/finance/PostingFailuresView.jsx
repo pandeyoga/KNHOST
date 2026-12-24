@@ -5,10 +5,11 @@
  *
  * PK-18 (UX-04) — tiga keadaan dibedakan: memuat · galat (kotak merah + Coba lagi, TANPA teks kosong) · kosong (hanya
  * sesudah muat berhasil). Halaman & hitungan dari server (`02` D4/L4); nomor dokumen = tautan ke dokumennya (`02` L8).
+ * G7-T — baris `terhenti` (proses mati di tengah jalan) tidak berbunyi "gagal": tombolnya "Lanjutkan", warnanya tenang.
  * G7-L5 — tiap baris punya tombol "Buka dokumen" (yang harus diperbaiki) dan "Ulang posting"; klik baris = galat lengkapnya.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, RefreshCw, RotateCcw } from "lucide-react";
+import { ExternalLink, Play, RefreshCw, RotateCcw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
@@ -29,10 +30,12 @@ import { angkaRp } from "./ReportTable";
 import SubledgerCheckPanel from "./SubledgerCheckPanel";
 
 const PAGE_SIZE = 50;
-export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat. Perbaiki penyebabnya di dokumennya, lalu tekan “Ulang posting”.";
+export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat: perbaiki penyebabnya di dokumennya, lalu tekan “Ulang posting”. "
+  + "Dokumen yang prosesnya terhenti di tengah jalan: tekan “Lanjutkan”, langkah yang sudah tercatat tidak diulang.";
 export const TEKS_KOSONG = "Tidak ada dokumen dengan jurnal gagal. Semua posting tercatat.";
 export const TEKS_GALAT = "Daftar posting gagal tidak bisa dimuat.";
 const ALASAN_TANPA_IZIN = "Ulang posting butuh akses kelola Akuntansi.";
+const warnaSebab = (it) => (it.terhenti ? "text-kn-text-2" : "text-kn-danger-text");   // G7-T — terhenti bukan kesalahan pengguna
 
 export default function PostingFailuresView() {
   const { openDocument } = useAppNav();
@@ -73,7 +76,13 @@ export default function PostingFailuresView() {
 
   const retry = async (it) => {
     // G1-16 — Ulang Posting menerbitkan jurnal nyata → konfirmasi yang menyebut dokumen & nilai.
-    if (!(await askConfirm({
+    // G7-T — proses yang terhenti dilanjutkan dari langkah terakhirnya (server menolak bila ternyata masih berjalan).
+    if (!(await askConfirm(it.terhenti ? {
+      title: `Lanjutkan ${it.number}?`,
+      message: `${it.kind_label || "Proses"} senilai ${formatCurrency(Number(it.amount) || 0)} terhenti sebelum selesai. `
+        + "Langkah yang belum sempat berjalan akan dituntaskan. Yang sudah tercatat tidak dicatat dua kali.",
+      confirmLabel: "Lanjutkan",
+    } : {
       title: `Ulang posting ${it.number}?`,
       message: `${it.kind_label || "Dokumen"} senilai ${formatCurrency(Number(it.amount) || 0)} akan dicoba diposting ulang ke buku besar. `
         + "Pastikan penyebab galatnya sudah diperbaiki.",
@@ -83,10 +92,10 @@ export default function PostingFailuresView() {
     try {
       const r = await axios.post(`${API}/finance/posting-failures/${it.kind}/${encodeURIComponent(it.id)}/retry`);
       const st = r.data?.gl_status;
-      setMsg(`${it.number}: ${st === "posted" ? "jurnal terbit." : st === "not_required" ? "tidak memerlukan jurnal." : "status jurnal diperbarui."}`);
+      setMsg(`${it.number}: ${it.terhenti ? "proses dilanjutkan." : st === "posted" ? "jurnal terbit." : st === "not_required" ? "tidak memerlukan jurnal." : "status jurnal diperbarui."}`);
       await load();
       window.dispatchEvent(new CustomEvent("kn-posting-failures-changed"));
-    } catch (e) { setGagal(`${it.number}: ${apiErrorText(e) || "ulang posting gagal"}`); } finally { setBusy(""); }
+    } catch (e) { setGagal(`${it.number}: ${apiErrorText(e) || (it.terhenti ? "belum bisa dilanjutkan" : "ulang posting gagal")}`); } finally { setBusy(""); }
   };
 
   const counts = data.counts || {};
@@ -101,14 +110,14 @@ export default function PostingFailuresView() {
   const aksi = (it, akhiran = "") => (
     <span className="inline-flex flex-wrap gap-1.5">
       {it.link?.view && <Button kecil icon={ExternalLink} testId={`pf-open-${it.id}${akhiran}`} onClick={() => bukaDokumen(it)}>Buka dokumen</Button>}
-      <Button kecil icon={RotateCcw} testId={`pf-retry-${it.id}${akhiran}`} disabled={busy === it.id || !canRetry} onClick={() => retry(it)}
-        title={canRetry ? undefined : ALASAN_TANPA_IZIN}>{busy === it.id ? "Memproses…" : "Ulang posting"}</Button>
+      <Button kecil icon={it.terhenti ? Play : RotateCcw} testId={`pf-retry-${it.id}${akhiran}`} disabled={busy === it.id || !canRetry} onClick={() => retry(it)}
+        title={canRetry ? undefined : ALASAN_TANPA_IZIN}>{busy === it.id ? "Memproses…" : it.terhenti ? "Lanjutkan" : "Ulang posting"}</Button>
     </span>
   );
 
   return (
     <div data-testid="posting-failures-view">
-      <ListToolbar testId="pf-toolbar" count={state === "ready" ? <span data-testid="pf-total">{data.total || 0} dokumen dengan jurnal gagal</span> : null}
+      <ListToolbar testId="pf-toolbar" count={state === "ready" ? <span data-testid="pf-total">{data.total || 0} dokumen perlu ditindaklanjuti</span> : null}
         actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="pf-refresh" onClick={load} />}>
         <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor dokumen" testId="pf-search" />
         <FilterSelect testId="pf-filter" value={kind || "all"} onChange={(k) => pilihJenis(k || "all")} options={chips} ariaLabel="Jenis dokumen" />
@@ -128,17 +137,18 @@ export default function PostingFailuresView() {
             { key: "kind_label", header: "Jenis", mobile: "subtitle" },
             { key: "entity_id", header: "PT", priority: 2, render: (it) => (it.entity_id ? <EntityBadge entityId={it.entity_id} /> : "—") },
             { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (it) => angkaRp(Number(it.amount)) },
-            { key: "error", header: "Yang harus diperbaiki", lebar: 360, mobileWrap: true, priority: 1, render: (it) => <span className="text-kn-danger-text" title={it.error}>{it.error || "—"}</span> },
+            { key: "error", header: "Yang harus diperbaiki", lebar: 360, mobileWrap: true, priority: 1, render: (it) => <span className={warnaSebab(it)} title={it.error}>{it.error || "—"}</span> },
           ]}
           actions={(it) => aksi(it)} />
       )}
       {rinci && (
         <DetailPopup open onClose={() => setRinci(null)} testId="pf-detail" title={rinci.number} subtitle={rinci.kind_label}
-          badges={<StatusBadge tone="danger" icon="x" label="Jurnal gagal" />} footer={<div className="flex justify-end">{aksi(rinci, "-rinci")}</div>}>
+          badges={rinci.terhenti ? <StatusBadge tone="neutral" icon="clock" label="Terhenti" /> : <StatusBadge tone="danger" icon="x" label="Jurnal gagal" />}
+          footer={<div className="flex justify-end">{aksi(rinci, "-rinci")}</div>}>
           <dl className="grid gap-3 text-fs-13">
-            <div><dt className="text-kn-text-2">Yang harus diperbaiki</dt><dd className="font-semibold text-kn-danger-text">{rinci.error || "Penyebab tidak tercatat"}</dd></div>
+            <div><dt className="text-kn-text-2">{rinci.terhenti ? "Yang harus dilakukan" : "Yang harus diperbaiki"}</dt><dd className={`font-semibold ${warnaSebab(rinci)}`}>{rinci.error || "Penyebab tidak tercatat"}</dd></div>
             <div><dt className="text-kn-text-2">Nilai</dt><dd className="font-semibold">{formatCurrency(Number(rinci.amount) || 0)}</dd></div>
-            {rinci.failed_at && <div><dt className="text-kn-text-2">Gagal pada</dt><dd className="font-semibold">{formatDateTime(rinci.failed_at)}</dd></div>}
+            {rinci.failed_at && <div><dt className="text-kn-text-2">{rinci.terhenti ? "Terhenti pada" : "Gagal pada"}</dt><dd className="font-semibold">{formatDateTime(rinci.failed_at)}</dd></div>}
           </dl>
         </DetailPopup>
       )}

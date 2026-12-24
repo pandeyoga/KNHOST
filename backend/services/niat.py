@@ -1,0 +1,245 @@
+"""G7-T — tahan mati di tengah transaksi: niat ditulis dulu, langkahnya bisa diulang, dan yang terhenti dilanjutkan.
+
+MongoDB satu simpul tanpa transaksi: satu perbuatan menulis banyak dokumen, dan proses bisa mati di antaranya (server
+dinyalakan ulang, listrik padam). Dua bentuk niat, dua-duanya dilanjutkan oleh `sapu()` (saat menyala dan berkala) atau
+lewat tombol Lanjutkan:
+
+1. Perbuatan pada dokumen yang SUDAH ada (kirim, terima, tutup kedatangan, makloon) — niatnya di `saga_lock` dokumen itu
+   (`atomic_claim.claim(..., niat=…)`); aksi yang bisa dilanjutkan ada di `PELANJUT_KUNCI`.
+2. Perbuatan yang MELAHIRKAN dokumen (kwitansi, pesanan) — belum ada dokumen untuk dikunci, jadi niatnya satu baris di
+   koleksi `niat_transaksi`; pelanjutnya ada di `PELANJUT_NIAT`. Baris ini juga menyimpan kunci kirim ulang: permintaan
+   yang sama sesudah proses mati meneruskan dokumen pertama, bukan membuat dokumen kedua.
+
+Pelanjut menjalankan perbuatan yang sama dari awal; tiap langkahnya harus aman diulang (id tetap, `$setOnInsert`, tulisan
+bersyarat). Proses yang masih berjalan tidak disentuh: umur di bawah `BASI_MENIT` dianggap hidup.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from contextvars import ContextVar
+from datetime import datetime, timedelta, timezone
+from importlib import import_module
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import HTTPException
+from pymongo import ReturnDocument
+
+from core_utils import new_id, now_iso
+from db import db
+from idempotency import PUTUS_MENIT
+
+logger = logging.getLogger(__name__)
+COLL = "niat_transaksi"
+#: Permintaan web selesai jauh sebelum ini; yang lebih tua berarti prosesnya sudah tidak ada. Batas teknis, sama dengan
+#: kunci kirim ulang.
+BASI_MENIT = PUTUS_MENIT
+#: Yang lebih tua dari ini tidak dilanjutkan otomatis (keadaannya mungkin sudah dibereskan orang): tetap tampil di layar.
+OTOMATIS_HARI = 7
+
+#: aksi `saga_lock` → pelanjut `(dokumen, aktor)`.
+PELANJUT_KUNCI: Dict[str, str] = {
+    "dispatch": "services.shipment_service:lanjutkan_kirim",   # UANG-06
+    "inbound_complete": "services.inbound_complete_service:lanjutkan_terima",   # UANG-05
+    "grn_close": "services.goods_receipt_close_service:lanjutkan_tutup",   # KB-04
+    "mko_issue_step": "services.makloon_order_service:lanjutkan_kirim_bahan",   # KB-06
+    "makloon_receive_step": "services.makloon_order_service:lanjutkan_terima_hasil",   # KB-06
+    "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
+    "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
+    "cancel_request_submit": "services.so_cancel_service:lepas_pengajuan",
+    "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
+    "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
+    "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",
+    "reimburse_pay": "services.cash_advance_service:lanjutkan_reimburse",   # GJ-07
+    "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
+    "pr_realize_to_makloon": "services.pr_sourcing_service:lanjutkan_realisasi_makloon",
+    "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
+    "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
+    "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08
+    "variance_decide": "services.payment_variance_service:lanjutkan_keputusan",   # UANG-07, bagian selisih bayar
+    "variance_reverse": "services.payment_variance_service:lanjutkan_batal_keputusan",   # UANG-07, bagian batal kwitansi
+    "ar_receipt_void": "services.ar_receipt_service:lanjutkan_batal_kwitansi",   # UANG-07
+    **{f"interco_{a}": "services.interco_service:lanjutkan_pasangan"   # KB-09, kunci pasangan transaksi antar-PT
+       for a in ("confirm", "repost", "cancel", "cancel_repost", "ship", "receive", "invoice", "warehouse_task")},
+    "interco_return_approve": "services.interco_return_service:lanjutkan_kunci_retur",   # KB-09
+    "interco_return_repost": "services.interco_return_service:lanjutkan_kunci_retur",
+    "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
+}
+#: jenis niat → (sebutan di layar, pelanjut `(niat, aktor)`).
+PELANJUT_NIAT: Dict[str, tuple] = {
+    "ar_receipt": ("Penerimaan pembayaran", "services.ar_receipt_service:lanjutkan_kwitansi"),   # UANG-07
+    "sales_order": ("Pesanan", "services.sales_order_niat:lanjutkan_pesanan"),   # UANG-08
+}
+
+#: Kunci kirim ulang permintaan yang sedang berjalan: `{kunci, ke}` (diisi `idempotency.IdempotencyMiddleware`).
+KUNCI_KIRIM: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kunci_kirim", default=None)
+
+SISTEM = {"id": "system", "name": "System", "role": "system"}
+
+
+def batas_basi(menit: int = BASI_MENIT) -> str:
+    """Waktu ISO (UTC) sebelum yang dianggap terhenti; sebanding dengan `core_utils.now_iso()`."""
+    return (datetime.now(timezone.utc) - timedelta(minutes=menit)).isoformat()
+
+
+def _fungsi(alamat: str) -> Callable[..., Any]:
+    modul, nama = alamat.split(":")
+    return getattr(import_module(modul), nama)
+
+
+# ── Bentuk 2: niat dokumen yang baru lahir ───────────────────────────────────────────────────────────────────────────
+def kunci_niat(jenis: str, penanda: Any) -> str:
+    """Kunci satu dokumen di permintaan ini; "" bila permintaannya tanpa kunci kirim ulang. Satu permintaan bisa
+    melahirkan beberapa dokumen sejenis, jadi isinya (`penanda`) dan urutannya ikut. Panggil sekali per dokumen."""
+    k = KUNCI_KIRIM.get()
+    if not k:
+        return ""
+    sidik = hashlib.sha256(json.dumps(penanda, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    ke = k["ke"][(jenis, sidik)] = k["ke"].get((jenis, sidik), 0) + 1
+    return f"{k['kunci']}|{sidik}|{ke}"
+
+
+async def kiriman_ulang(jenis: str, kunci: str) -> Optional[Dict[str, Any]]:
+    """Niat dari permintaan yang SAMA (`kunci_niat` sama) yang tidak dibatalkan, bila ada."""
+    if not kunci:
+        return None
+    return await db[COLL].find_one({"kunci": kunci, "jenis": jenis, "gl_status": {"$ne": "not_required"}}, {"_id": 0},
+                                   sort=[("created_at", -1)])
+
+
+async def mulai(jenis: str, doc_id: str, *, entity_id: str, isi: Dict[str, Any], actor: Dict[str, Any],
+                number: str = "", amount: float = 0.0, kunci: str = "") -> Dict[str, Any]:
+    """Tulis niat SEBELUM efek pertama. `gl_status`: pending → posted (tuntas) | failed (gagal, menunggu) |
+    not_required (dibatalkan tanpa sisa) — nama yang sama dengan dokumen lain supaya terbaca panel Posting Gagal."""
+    n = {"id": new_id("niat"), "jenis": jenis, "label": PELANJUT_NIAT[jenis][0], "doc_id": doc_id, "number": number,
+         "entity_id": entity_id, "amount": amount, "isi": isi, "langkah": {}, "kunci": kunci,
+         "actor": {k: actor.get(k) for k in ("id", "name", "role") if actor.get(k)}, "gl_status": "pending",
+         "gl_error": "", "created_at": now_iso(), "updated_at": now_iso()}
+    await db[COLL].insert_one(dict(n))
+    return n
+
+
+def _milik(niat: Dict[str, Any]) -> Dict[str, Any]:
+    """Hanya percobaan ini: proses yang ternyata masih hidup sesudah niatnya diteruskan proses lain tidak ikut menulis."""
+    return {"id": niat["id"], "percobaan": niat.get("percobaan")}
+
+
+async def catat(niat: Dict[str, Any], **langkah: Any) -> None:
+    """Catat langkah yang sudah jalan (dibaca pelanjut dan layar). 409 bila niatnya sudah diteruskan proses lain."""
+    niat.setdefault("langkah", {}).update(langkah)
+    res = await db[COLL].update_one(_milik(niat), {"$set": {
+        **{f"langkah.{k}": v for k, v in langkah.items()}, "updated_at": now_iso()}})
+    if not res.matched_count:
+        raise HTTPException(status_code=409, detail="Proses ini sudah diteruskan proses lain. Muat ulang.")
+
+
+async def tutup(niat: Dict[str, Any], *, batal: bool = False) -> bool:
+    """→ False bila niatnya sudah diteruskan proses lain (yang menutupnya)."""
+    res = await db[COLL].update_one(_milik(niat), {"$set": {
+        "gl_status": "not_required" if batal else "posted", "gl_error": "", "updated_at": now_iso()}})
+    return bool(res.matched_count)
+
+
+async def gagal(niat: Dict[str, Any], galat: Any) -> None:
+    await db[COLL].update_one({**_milik(niat), "gl_status": "pending"}, {"$set": {   # yang sudah ditutup batal tetap batal
+        "gl_status": "failed", "gl_error": str(galat)[:300] or galat.__class__.__name__, "gl_failed_at": now_iso(),
+        "updated_at": now_iso()}})
+
+
+async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, paksa: bool = False) -> Any:
+    """Teruskan niat yang terhenti; tepat satu pemanggil. `paksa` = prosesnya sudah pasti mati (kunci kirim ulangnya
+    sudah dinyatakan terputus)."""
+    basi = [{"gl_status": "failed"}, {"gl_status": "pending", **({} if paksa else {"updated_at": {"$lt": batas_basi()}})}]
+    n = await db[COLL].find_one_and_update({"id": niat_id, "$or": basi}, {
+        "$set": {"gl_status": "pending", "updated_at": now_iso()}, "$inc": {"percobaan": 1}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not n:
+        raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau sudah tuntas. Muat ulang sebentar lagi.")
+    try:
+        return await _fungsi(PELANJUT_NIAT[n["jenis"]][1])(n, actor or n.get("actor") or SISTEM)
+    except Exception as exc:
+        await gagal(n, exc)
+        raise
+
+
+# ── Bentuk 1: niat di kunci dokumen ──────────────────────────────────────────────────────────────────────────────────
+def pelanjut_kunci(aksi: Any) -> str:
+    return PELANJUT_KUNCI.get(str(aksi or "").split(":")[0], "")
+
+
+async def lanjutkan_kunci(collection: str, doc_id: str, actor: Optional[Dict[str, Any]] = None) -> Any:
+    from services.atomic_claim import LOCK
+    doc = await db[collection].find_one({"id": doc_id, LOCK: {"$exists": True}}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Tidak ada proses tertahan pada dokumen ini.")
+    alamat = pelanjut_kunci(doc[LOCK].get("action"))
+    if not alamat:
+        raise HTTPException(status_code=409, detail="Proses ini tidak punya jalan lanjut. Periksa efeknya, lalu lepas kuncinya.")
+    hasil = await _fungsi(alamat)(doc, actor or {**SISTEM, "name": doc[LOCK].get("by") or SISTEM["name"]})
+    await _catat_status(collection, doc_id)
+    return hasil
+
+
+async def _catat_status(koleksi: str, doc_id: str) -> None:
+    """Prosesnya bisa mati di antara status dan catatan kejadiannya (`doc_events`, G2-B): yang hilang dicatat sekarang."""
+    import doc_status_registry as kamus
+    from services import doc_events
+    if koleksi not in kamus.KOLEKSI:
+        return
+    try:
+        await doc_events.selaraskan(koleksi, doc_id)
+    except Exception as exc:  # noqa: BLE001 — catatan kejadian tidak boleh menggagalkan kelanjutannya
+        logger.warning("[niat] kejadian %s %s belum tercatat: %s", koleksi, doc_id, exc)
+
+
+async def ambil_kunci(collection: str, doc: Dict[str, Any], aksi: str) -> Dict[str, Any]:
+    """Untuk pelanjut: ambil alih kunci terhenti `aksi`; kalah (masih berjalan / sudah tuntas) → 409."""
+    from services.atomic_claim import ambil_alih
+    lk = await ambil_alih(collection, doc["id"], aksi)
+    if not lk:
+        raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau sudah tuntas. Muat ulang sebentar lagi.")
+    return lk
+
+
+# ── Penyapu: saat menyala dan berkala ────────────────────────────────────────────────────────────────────────────────
+def _pesan(exc: Exception) -> str:
+    d = getattr(exc, "detail", None) or str(exc) or exc.__class__.__name__
+    return str(d.get("message") if isinstance(d, dict) else d)[:300]
+
+
+async def sapu() -> Dict[str, Any]:
+    """Lanjutkan semua yang terhenti lebih dari `BASI_MENIT` (dan belum lebih tua dari `OTOMATIS_HARI`). Hanya yang
+    TERHENTI: yang gagal karena ditolak aturan menunggu orang. Satu kegagalan tidak menghentikan sisanya."""
+    from routers.saga_locks import LOCKED_COLLECTIONS
+    from services import posting_registry as reg
+    from services.atomic_claim import LOCK
+    from services.roll_service import lanjutkan_belah
+    basi, tua = batas_basi(), batas_basi(OTOMATIS_HARI * 24 * 60)
+    jalan: List[tuple] = [("belah_roll", "", lanjutkan_belah)] if await db.inventory_rolls.find_one(
+        {"belah_tertunda.at": {"$lt": basi}}, {"_id": 1}) else []
+    for coll in LOCKED_COLLECTIONS:
+        async for d in db[coll].find({f"{LOCK}.started_at": {"$lt": basi, "$gt": tua}, f"{LOCK}.failed_at": None},
+                                     {"_id": 0, "id": 1, LOCK: 1}):
+            if "niat" in d[LOCK] and pelanjut_kunci(d[LOCK].get("action")):
+                jalan.append((coll, d["id"], lambda c=coll, i=d["id"]: lanjutkan_kunci(c, i)))
+    for kind, spec in reg.KINDS.items():
+        q = {"$and": [reg.terhenti(kind), reg.sesudah(kind, tua)]}
+        async for d in db[spec["collection"]].find(q, {"_id": 0}).limit(200):
+            for baris in reg.rows_of(kind, d):
+                if baris.get("terhenti"):
+                    jalan.append((kind, baris["id"], lambda s=spec, x=d, b=baris["id"]: s["retry"]({**x, "_baris": b}, SISTEM)))
+    beres, sisa = 0, []
+    for jenis, ref, kerja in jalan:
+        try:
+            await kerja()
+            beres += 1
+        except HTTPException as exc:
+            if exc.status_code == 404:   # sudah dituntaskan pelanjut lain di putaran yang sama
+                beres += 1
+                continue
+            sisa.append({"jenis": jenis, "id": ref, "galat": _pesan(exc)})
+        except Exception as exc:  # noqa: BLE001 — tetap tampil di layar untuk dilanjutkan orang
+            sisa.append({"jenis": jenis, "id": ref, "galat": _pesan(exc)})
+            logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
+    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa}

@@ -4,10 +4,9 @@
  */
 import KNDatePicker from "@/components/KNDatePicker";
 import { useState } from "react";
-import { CheckCircle2, Send } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
-import { Field, Footer, Hint } from "./RndField";
+import { Field, Footer } from "./RndField";
 import { DELIVER_LABEL } from "./sampleTypeMeta";
 import { todayWib } from "../../utils/formatters";
 
@@ -20,39 +19,32 @@ export default function SampleFinishModal({ mode = "finish", sample, targets, bu
   const [to, setTo] = useState("");
   const [toName, setToName] = useState("");
   const opts = targets && targets.length ? targets : Object.entries(DELIVER_LABEL).map(([value, label]) => ({ value, label }));
-  const options = [{ value: "", label: "— pilih tujuan pengiriman —" }, ...opts];
-
+  const options = [{ value: "", label: "Pilih penerima" }, ...opts];
+  const aksi = isFinish ? "Terima sample" : "Catat pengiriman";
   return (
-    <FormModal open onClose={onClose} size="md" testId={isFinish ? "sample-finish-modal" : "sample-deliver-modal"} icon={isFinish ? CheckCircle2 : Send} error={error}
-      // UAT 24 Okt (audit UI tahap 2) — G5-45: satu nama aksi dari tombol sampai pop-up ("Terima sampel fisik";
-      // dulu tombol "Terima sampel fisik" → pop-up "Tandai Sample Jadi" → tombol "Tandai Jadi").
-      title={isFinish ? "Terima sampel fisik" : "Catat Pengiriman Sample"} subtitle={sample?.number}
-      footer={<Footer onClose={onClose} busy={busy} disabled={!isFinish && !to} icon={isFinish ? CheckCircle2 : Send}
-        testId={isFinish ? "sample-finish-confirm" : "sample-deliver-confirm"} confirmLabel={isFinish ? "Terima sampel fisik" : "Catat Pengiriman"}
-        title={!isFinish && !to ? "Pilih tujuan pengiriman lebih dulu" : ""}
+    <FormModal open onClose={onClose} size="md" testId={isFinish ? "sample-finish-modal" : "sample-deliver-modal"} error={error}
+      // UAT 24 Okt (audit UI tahap 2) — G5-45: satu nama aksi dari tombol sampai jendela.
+      title={aksi} subtitle={sample?.number}
+      footer={<Footer onClose={onClose} busy={busy} disabled={!isFinish && !to}
+        testId={isFinish ? "sample-finish-confirm" : "sample-deliver-confirm"} confirmLabel={aksi}
+        title={!isFinish && !to ? "Pilih penerimanya dulu" : ""}
         onConfirm={() => onConfirm(isFinish ? { date, note } : { to, to_name: toName, date, note })} />}>
-      <div className="grid gap-3">
-        <Hint>
-          {isFinish
-            ? "Catat bahwa sampel fisik dari supplier pemenang sudah diterima — tanggal ini dipakai laporan sebagai bukti sample-nya sah."
-            : "Tujuan pengiriman WAJIB dipilih supaya laporan bisa menjawab: “sample untuk siapa yang belum kembali?”"}
-        </Hint>
+      <div className="grid gap-4">
         {!isFinish && (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Dikirim ke *">
               <KNSelect data-testid="sample-deliver-to" className="field" value={to} options={options} onValueChange={setTo} />
             </Field>
-            <Field label="Nama penerima (opsional)">
-              <input className="field" data-testid="sample-deliver-name" value={toName} onChange={(e) => setToName(e.target.value)} placeholder="mis. Ibu Komang — Butik Bali Indah" />
+            <Field label="Nama penerima">
+              <input className="field" data-testid="sample-deliver-name" value={toName} onChange={(e) => setToName(e.target.value)} placeholder="Boleh kosong" />
             </Field>
           </div>
         )}
-        <Field label={`Tanggal ${isFinish ? "diterima" : "kirim"} (kosong = hari ini)`}>
+        <Field label={isFinish ? "Tanggal diterima dari pemasok" : "Tanggal kirim"}>
           <KNDatePicker data-testid={isFinish ? "sample-finish-date" : "sample-deliver-date"} value={date} onChange={setDate} />
         </Field>
         <Field label="Catatan">
-          <textarea className="field" rows={2} data-testid={isFinish ? "sample-finish-note" : "sample-deliver-note"} value={note} onChange={(e) => setNote(e.target.value)}
-            placeholder={isFinish ? "mis. Swatch pemenang sudah dijilid & diberi label" : "mis. Dikirim bersama surat pengantar untuk persetujuan akhir"} />
+          <textarea className="field" rows={2} data-testid={isFinish ? "sample-finish-note" : "sample-deliver-note"} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Boleh kosong" />
         </Field>
       </div>
     </FormModal>

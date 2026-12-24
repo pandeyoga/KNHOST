@@ -28,7 +28,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   GeneralLedger, GroupConsolidationView, FinancialStatementsView, ClosingView, PeriodUnlockView,
   PostingFailuresView, BiFinanceView, FinanceTowerView, ProfitabilityView, CashFlowForecastView, BudgetView,
   TaxCenterView, ManagerDashboard, SalesHome, AdminHome, ManagerHome, ReturnDeskSummaryCard,
-  PurchaseOrderManagement, BlanketPOView, PoBoardView, InventoryStatusBoard, StockBucketsView, LotsView,
+  PurchaseOrderManagement, BlanketPOView, InventoryStatusBoard, StockBucketsView, LotsView,
   InterCompanyTransfers, EscalationManagement, TaxInvoices, TaxOutputRecon, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
@@ -362,9 +362,8 @@ export default function AppViewRouter(props) {
       {activeView === "settings-devices" && <DevicesView currentUser={user} selectedEntity={selectedEntity} only="rfid" />}
       {activeView === "settings-attendance-devices" && <DevicesView currentUser={user} selectedEntity={selectedEntity} only="absen" />}
       {activeView === "price-corrections" && <PriceCorrectionsView currentUser={user} selectedEntity={selectedEntity} />}
-      {activeView === "purchasing" && <PurchaseOrderManagement user={user} selectedEntity={selectedEntity} onApprovePO={approvePurchaseOrder} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} onSwitchEntity={props.onSelectEntity} buyerEntities={props.switcherEntities || entities} />}
-      {/* FASE P — papan PO per lini (kertas kerja MD: tahap · Nama Sales · qty terima) */}
-      {activeView === "po-board" && <PoBoardView currentUser={user} selectedEntity={selectedEntity} onOpenDocument={openDocument} />}
+      {/* G7-L2 — `po-board` (alias) = daftar yang sama; tahap per lini kini saringan & bagian jendela PO. */}
+      {(activeView === "purchasing" || activeView === "po-board") && <PurchaseOrderManagement user={user} selectedEntity={selectedEntity} onApprovePO={approvePurchaseOrder} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} onSwitchEntity={props.onSelectEntity} buyerEntities={props.switcherEntities || entities} />}
       {activeView === "blanket-po" && <BlanketPOView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "suppliers" && <SuppliersView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "makloons" && <MakloonsView currentUser={user} selectedEntity={selectedEntity} />}
