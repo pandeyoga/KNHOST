@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Receipt, AlertTriangle, PhoneCall, BellRing, BellOff, CheckCircle2, Wallet } from "lucide-react";
+import { BellRing, Loader2, PhoneCall, RefreshCw } from "lucide-react";
 import { formatCurrency, isMasked, sumMoney } from "../../utils/formatters";
+import Button, { IconButton } from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import { useAppNav } from "../../context/AppNavContext";
+import { canPreview } from "../documents/preview/docPreviewRegistry";
+import { Angka, useHalaman } from "../finance/tabelUang";
 import { apiErrorText } from "../../utils/apiError";
 import { can } from "../../config/roles";
-import { KpiTile, fmtDate } from "./crmUtils";
+import { fmtDate } from "./crmUtils";
 import ReceivePaymentModal from "../finance/payments/ReceivePaymentModal";   // MN-T3 — satu form terima pembayaran
 import { CustomerCardLink } from "../finance/cards/partyCards";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan membuka rincian barang
@@ -31,7 +42,10 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [mode, setMode] = useState("reminders"); // reminders (jatuh tempo<=60h) | overdue
+  const [mode, setMode] = useState("semua");   // semua (lewat tempo + jatuh tempo ≤ 60 hari) | lewat | ingatkan
+  const [q, setQ] = useState("");
+  const [sales, setSales] = useState("");
+  const nav = useAppNav();
   const [fu, setFu] = useState(null);
   const [marking, setMarking] = useState("");
   const [payRow, setPayRow] = useState(null);
@@ -69,7 +83,15 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
     } finally { setMarking(""); }
   }
 
-  const view = useMemo(() => (mode === "overdue" ? rows.filter((r) => r.overdue) : rows), [rows, mode]);
+  const salesOpts = useMemo(() => [...new Set(rows.map((r) => r.sales_name).filter(Boolean))].sort()
+    .map((n) => ({ key: n, label: n })), [rows]);
+  const view = useMemo(() => {
+    const kata = q.trim().toLowerCase();
+    return rows.filter((r) => (mode !== "lewat" || r.overdue) && (mode !== "ingatkan" || ((r.overdue || r.due_soon) && !r.reminded))
+      && (!sales || r.sales_name === sales) && (!kata || `${r.customer_name} ${r.order_number}`.toLowerCase().includes(kata)));
+  }, [rows, mode, q, sales]);
+  const h = useHalaman(view);
+  const filtered = mode !== "semua" || !!q.trim() || !!sales;
   const totals = useMemo(() => ({
     // Putaran susulan tinjauan G3 (M36 d) — sisa per pesanan tersamar ("••••") → total "Rp ••••", bukan "Rp 0" dari NaN.
     outstanding: sumMoney(rows.map((r) => r.outstanding)),
@@ -80,75 +102,71 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
   return (
     <div data-testid="collection-worklist">
       {notice && <div className="notice-bar success" data-testid="collection-notice"><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="collection-error" />
+      {rows.length > 0 && <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="collection-error" />}
       <FocusNotice {...fokus} testId="collection-focus-notice" />
 
-      <div className="grid grid-cols-3 gap-3 mb-3">
-        <KpiTile label="Total Tagihan (AR)" value={formatCurrency(totals.outstanding)} testId="collection-total" />
-        <KpiTile label="Jatuh Tempo (Lewat Tempo)" value={formatCurrency(totals.overdue)} tone="text-[#C0392B]" testId="collection-overdue" />
-        <KpiTile label="Perlu Diingatkan" value={totals.needReminder} sub={`${rows.length} tagihan aktif`} tone={totals.needReminder > 0 ? "text-[#B45309]" : ""} testId="collection-need-reminder" />
-      </div>
+      <MetricRow testId="collection-kpi" items={[
+        { label: "Perlu ditagih", value: formatCurrency(totals.outstanding), hint: `${rows.length} tagihan, sampai jatuh tempo 60 hari ke depan`,
+          testId: "collection-total", onClick: () => setMode("semua"), active: mode === "semua" },
+        { label: "Lewat jatuh tempo", value: formatCurrency(totals.overdue), hint: `${rows.filter((r) => r.overdue).length} tagihan`,
+          tone: "var(--kn-danger-text)", testId: "collection-overdue", onClick: () => setMode("lewat"), active: mode === "lewat" },
+        { label: "Belum diingatkan", value: String(totals.needReminder), hint: "lewat atau dekat jatuh tempo",
+          testId: "collection-need-reminder", onClick: () => setMode("ingatkan"), active: mode === "ingatkan" },
+      ]} />
 
-      <div className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2"><Receipt size={16} className="text-[#0058CC]" /><h2 data-testid="collection-title">Reminder Penagihan</h2></div>
-          <div className="tab-bar">
-            <button data-testid="collection-mode-reminders" className={`tab-button ${mode === "reminders" ? "active" : ""}`} onClick={() => setMode("reminders")}>Semua aktif</button>
-            <button data-testid="collection-mode-overdue" className={`tab-button ${mode === "overdue" ? "active" : ""}`} onClick={() => setMode("overdue")}>Lewat Jatuh Tempo</button>
-          </div>
-        </div>
-        <div className="section-body">
-          <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-            <div className="grid grid-cols-[1.2fr_92px_120px_104px_80px_120px] px-3 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-              <span>Pelanggan</span><span>Pesanan</span><span>Belum Lunas</span><span>Jatuh Tempo</span><span>Telat</span><span>Aksi</span>
-            </div>
-            {loading ? (
-              <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="collection-loading">Memuat...</div>
-            ) : view.length === 0 ? (
-              <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="collection-empty">Tidak ada tagihan {mode === "overdue" ? "overdue" : "aktif"}. 🎉</div>
-            ) : (
-              <div className="divide-y divide-[#EFF0F2] max-h-[540px] overflow-y-auto">
-                {view.map((r) => (
-                  <div key={r.order_id} data-testid={`collection-row-${r.order_id}`} className="grid grid-cols-[1.2fr_92px_120px_104px_80px_120px] items-center px-3 py-2.5 text-[11.5px]">
-                    <div className="min-w-0">
-                      <p className="font-semibold truncate"><CustomerCardLink id={r.customer_id} name={r.customer_name}
-                        perms={currentUser?.permissions} testId={`collection-card-${r.order_id}`} /></p>
-                      <p className="text-[10px] text-[#6B6B73]">{r.sales_name}{r.reminded && <span className="ml-1 text-[#1E8E5A]">· diingatkan</span>}</p>
-                      {r.peran_tagih === "co_sales" && <p className="text-fs-12 text-kn-text-2" data-testid={`collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</p>}
-                    </div>
-                    <span className="min-w-0 break-words font-semibold">
-                      <DocLink docType="sales_order" docId={r.order_id} number={r.order_number} entityId={r.entity_id}
-                        perms={currentUser?.permissions} testId={`collection-order-${r.order_id}`} />
-                    </span>
-                    <span className="tabular-nums font-semibold">{formatCurrency(r.outstanding)}</span>
-                    <span className="text-[#6B6B73]">{fmtDate(r.due_date)}</span>
-                    <span>{r.overdue ? (
-                      <span className="status-pill pill-danger inline-flex items-center gap-1"><AlertTriangle size={10} /> {r.days_late}h</span>
-                    ) : <span className="status-pill pill-muted">{Math.abs(r.days_late)}h lagi</span>}</span>
-                    <div className="flex gap-1">
-                      {r.reminded ? (
-                        <span className="icon-button text-[#1E8E5A]" title="Sudah diingatkan" data-testid={`collection-reminded-${r.order_id}`}><CheckCircle2 size={15} /></span>
-                      ) : canFollowUp && r.peran_tagih !== "co_sales" && (
-                        <button data-testid={`collection-mark-${r.order_id}`} disabled={marking === r.order_id}
-                          onClick={() => mark(r)} className="icon-button text-[#B45309]" title="Tandai sudah diingatkan">
-                          {marking === r.order_id ? <BellOff size={15} /> : <BellRing size={15} />}
-                        </button>
-                      )}
-                      {canTakeMoney && (
-                        <button data-testid={`collection-pay-${r.order_id}`} onClick={() => setPayRow(r)} className="icon-button text-[#1B7F4B]" title="Terima pembayaran" aria-label="Terima pembayaran"><Wallet size={14} /></button>
-                      )}
-                      {canFollowUp && r.peran_tagih !== "co_sales" && (
-                        <button data-testid={`collection-followup-${r.order_id}`} onClick={() => setFu(r)} className="icon-button text-[#0058CC]" title="Catat tindak lanjut" aria-label="Catat tindak lanjut"><PhoneCall size={14} /></button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+      <ListToolbar testId="collection-toolbar" count={`${view.length} tagihan`} actions={
+        <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="collection-refresh" onClick={load} />}>
+        <SearchInput testId="collection-search" placeholder="Cari pelanggan atau nomor pesanan" value={q} onChange={setQ} />
+        <FilterSelect testId="collection-mode" ariaLabel="Saring tagihan" value={mode} onChange={setMode} options={[
+          { key: "semua", label: "Semua tagihan" }, { key: "lewat", label: "Lewat jatuh tempo" }, { key: "ingatkan", label: "Belum diingatkan" }]} />
+        {salesOpts.length > 1 && <FilterSelect testId="collection-sales" ariaLabel="Sales" value={sales} onChange={setSales}
+          options={[{ key: "", label: "Semua sales" }, ...salesOpts]} />}
+      </ListToolbar>
+
+      <ResponsiveTable testId="collection-table" rows={h.pageRows} rowKey="order_id" rowTestId={(r) => `collection-row-${r.order_id}`}
+        loading={loading && rows.length === 0} error={rows.length === 0 ? error : null} onRetry={load} what="tagihan"
+        filtered={filtered} onReset={() => { setMode("semua"); setQ(""); setSales(""); }} cardFields={2} stickyActions
+        empty={filtered ? "Tidak ada tagihan yang cocok dengan saringan ini." : "Tidak ada tagihan yang perlu ditagih."}
+        onRowClick={nav.previewsEnabled && canPreview(currentUser?.permissions, "sales_order")
+          ? (r) => nav.openDocPreview({ docType: "sales_order", docId: r.order_id, number: r.order_number, entityId: r.entity_id }) : undefined}
+        columns={[
+          { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 240, render: (r) => (
+            <CustomerCardLink id={r.customer_id} name={r.customer_name} perms={currentUser?.permissions}
+              testId={`collection-card-${r.order_id}`} />) },
+          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => (
+            <DocLink docType="sales_order" docId={r.order_id} number={r.order_number} entityId={r.entity_id}
+              perms={currentUser?.permissions} testId={`collection-order-${r.order_id}`} />) },
+          { key: "sales_name", header: "Sales", priority: 2, lebar: 150 },
+          { key: "due_date", header: "Jatuh tempo", priority: 1, render: (r) => fmtDate(r.due_date) },
+          { key: "telat", header: "Umur", mobile: "badge", render: (r) => (r.overdue
+            ? <StatusBadge status="overdue" label={`Telat ${r.days_late} hari`} />
+            : <StatusBadge status="scheduled" tone="neutral" label={`${Math.abs(r.days_late)} hari lagi`} />) },
+          { key: "outstanding", header: "Belum lunas (Rp)", mobileLabel: "Belum lunas", align: "right", mobile: "amount",
+            render: (r) => <Angka v={r.outstanding} tebal /> },
+          { key: "ingat", header: "Pengingat", priority: 3, render: (r) => (r.peran_tagih === "co_sales"
+            ? <span className="text-kn-text-2" title={TEKS_CO_SALES} data-testid={`collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</span>
+            : r.reminded ? <span data-testid={`collection-reminded-${r.order_id}`}>Sudah</span> : "Belum") },
+        ]}
+        actions={canTakeMoney || canFollowUp ? (r) => (
+          <>
+            {canFollowUp && r.peran_tagih !== "co_sales" && !r.reminded && (
+              <IconButton kecil icon={marking === r.order_id ? Loader2 : BellRing} label="Tandai sudah diingatkan"
+                disabled={marking === r.order_id} testId={`collection-mark-${r.order_id}`} onClick={() => mark(r)} />
             )}
-          </div>
-          <p className="text-[10.5px] text-[#9A9BA3] mt-2">Menampilkan tagihan lewat tempo + akan jatuh tempo ≤ 60 hari. Pengingat bersifat sesuai permintaan (tanpa kirim ke luar).</p>
-        </div>
-      </div>
+            {canFollowUp && r.peran_tagih !== "co_sales" && (
+              <IconButton kecil icon={PhoneCall} label="Catat tindak lanjut" testId={`collection-followup-${r.order_id}`} onClick={() => setFu(r)} />
+            )}
+            {canTakeMoney && (
+              <Button kecil testId={`collection-pay-${r.order_id}`} title="Terima pembayaran"
+                aria-label={`Terima pembayaran ${r.customer_name || ""}`.trim()} onClick={() => setPayRow(r)}>Terima</Button>
+            )}
+          </>
+        ) : undefined}
+        footer={view.length > 0 ? <PaginationBar {...h.bar} testId="collection-pager" label="tagihan" exportConfig={{ columns: [
+          { key: "customer_name", header: "Pelanggan" }, { key: "order_number", header: "Pesanan" }, { key: "sales_name", header: "Sales" },
+          { key: "due_date", header: "Jatuh tempo", type: "date" }, { header: "Telat (hari)", get: (r) => (r.overdue ? r.days_late : 0), type: "num" },
+          { key: "outstanding", header: "Belum lunas", type: "num" }, { header: "Sudah diingatkan", get: (r) => (r.reminded ? "Ya" : "Belum") }],
+        ...h.unduh, filename: "penagihan" }} /> : null} />
 
       <ARReceiptsHistory refreshKey={receiptRefresh} selectedEntity={selectedEntity} currentUser={currentUser} focus={receiptFocus}
         onChanged={(m) => { setNotice(m); setReceiptRefresh((k) => k + 1); load(); }} />

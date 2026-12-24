@@ -126,7 +126,8 @@ test("U18c panel izin kredit: Lingkup, Sisa, Berlaku sampai, Alasan; konfirmasi 
   expect(q(host, "override-valid-co2").textContent).not.toBe("—");
   expect(q(host, "override-status-co1").textContent).toContain("Menunggu");
   expect(q(host, "override-status-co2").textContent).toContain("Disetujui");
-  await act(async () => { q(host, "override-approve-co1").click(); });
+  await act(async () => { q(host, "override-review-co1").click(); });       // G7-L4: memutus dari jendela "Tinjau"
+  await act(async () => { q(document.body, "override-approve-co1").click(); });
   const msg = q(host, "override-decision-confirm").textContent;
   expect(msg).toContain("Toko P");
   expect(msg).toContain("CV Kanda");

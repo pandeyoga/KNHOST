@@ -8,34 +8,34 @@
  *  · `GET /api/store-credit` (`ar_receipt.view`) → "Saldo kredit" per PT (buku saldo kredit, ada riwayat
  *    `GET /api/store-credit/ledger`).
  * Kolom yang sumbernya tidak boleh dibaca peran ini tidak ditampilkan (keterangan di atas tabel), bukan diisi 0.
- * Baris dibuka (tombol panah di sel Pelanggan): pesanan penyumbang uang muka + saldo kredit per PT beserta riwayatnya.
+ * Klik baris = jendela rincian: pesanan penyumbang uang muka, asal deposit (kwitansi yang uangnya menjadi titipan), dan
+ * saldo kredit per PT beserta riwayatnya.
  * Aksi saldo kredit — "Pakai saldo" (`ar_receipt.create`), "Sesuaikan" & "Balik" (`ar_receipt.void`) — per PT, pop-up
  * baku `StoreCreditModals.jsx`. Mode Semua PT: aksi mati dengan petunjuk "Pilih satu PT untuk mengubah saldo." (N3).
- *
- * Lebar tabel (cek layar MN-T2; kartu ±740 px di 1024 / ±1010 px di 1280): Pelanggan ±183 (≥ 1280 px ±223) · empat
- * kolom rupiah ±118 · Umur tertua ±84 (≥ 1280 px saja; di bawahnya ditulis di sel Pelanggan) → 1024: ±655 px · 1280:
- * ±779 px. Tanpa kolom aksi di baris utama (aksi per PT di rincian baris).
  */
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ArrowDownCircle, Ban, ChevronDown, ChevronRight, Clock3, Gift, History, PackageOpen, RefreshCw, RotateCcw, TicketPercent,
-  Wallet,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDownCircle, Loader2, RefreshCw, RotateCcw, TicketPercent } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
-import ErrorNotice from "../../components/ErrorNotice";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
-import KNPager from "../../components/KNPager";
-import { SearchBox } from "../../components/ListControls";
+import HelpTip from "../../components/HelpTip";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import EntityBadge from "../../components/EntityBadge";
-import EntityScopeBanner from "../../components/EntityScopeBanner";
 import useViewPreset from "../../hooks/useViewPreset";
+import DocLink from "../documents/preview/DocLink";
+import { Angka, useHalaman } from "./tabelUang";
 import { can } from "../../config/roles";
 import { AdjustModal, RedeemModal, ReverseModal } from "./StoreCreditModals";
 import { bucketForDays, bucketMeta } from "./agingBuckets";
 
-export const PAGE_SIZE = 25;
 export const TEKS_KOSONG = "Tidak ada titipan maupun saldo kredit.";
 export const PETUNJUK_SATU_PT = "Pilih satu PT untuk mengubah saldo.";
 export const SARINGAN = [
@@ -51,10 +51,8 @@ const STATUS_PESANAN = {
   partially_picked: "Sebagian diambil", picked: "Diambil", partially_shipped: "Dikirim sebagian",
 };
 const JENIS_MUTASI = {
-  issue: { label: "Terbit", cls: "status-done", icon: Gift },
-  redeem: { label: "Pakai", cls: "status-shipped", icon: ArrowDownCircle },
-  adjust: { label: "Sesuai", cls: "status-pending", icon: TicketPercent },
-  reversal: { label: "Pembalikan", cls: "status-draft", icon: RotateCcw },
+  issue: { label: "Terbit", tone: "success" }, redeem: { label: "Pakai", tone: "info" },
+  adjust: { label: "Sesuai", tone: "warning" }, reversal: { label: "Pembalikan", tone: "neutral" },
 };
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -98,9 +96,8 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
   const semuaPt = !selectedEntity || selectedEntity === "all";
 
   const [pilihan, setPilihan] = useState(null);
-  const [page, setPage] = useState(1);
   const preset = useViewPreset("customer-credit", (p) => {
-    if (p.saringan || p.bagian) { setPilihan(p.saringan || BAGIAN_KE_SARINGAN[p.bagian] || "semua"); setPage(1); }
+    if (p.saringan || p.bagian) { setPilihan(p.saringan || BAGIAN_KE_SARINGAN[p.bagian] || "semua"); }
   });
   const saringan = pilihan || preset?.saringan || BAGIAN_KE_SARINGAN[preset?.bagian] || saringanAwal || "semua";
   const [adv, setAdv] = useState(null);
@@ -108,7 +105,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
   const [state, setState] = useState("loading");
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState({});
+  const [open, setOpen] = useState("");       // pelanggan yang rinciannya terbuka
   const [redeemFor, setRedeemFor] = useState(null);
   const [adjustFor, setAdjustFor] = useState(null);
   const [reverseFor, setReverseFor] = useState(null);
@@ -152,8 +149,9 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
     [semua, cari]);
   const aturan = SARINGAN.find((x) => x.key === saringan) || SARINGAN[0];
   const rows = cocokCari.filter((r) => !aturan.test || aturan.test(r));
-  const halaman = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const total = (k) => r2(rows.reduce((s, r) => s + r[k], 0));
+  const h = useHalaman(rows);
+  const total = (k) => r2(cocokCari.reduce((s, r) => s + r[k], 0));
+  const banyak = (k) => cocokCari.filter((r) => r[k] > 0).length;
 
   if (!bacaTitipan && !bacaSaldo) {
     return (
@@ -164,122 +162,82 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
     );
   }
 
-  const toggle = (r) => {
-    const buka = !open[r.customer_id];
-    setOpen((s) => ({ ...s, [r.customer_id]: buka }));
-    if (buka) r.saldo_pt.forEach((p) => { if (!mutasi[`${p.customer_id}|${p.entity_id || ""}`]) muatMutasi(p); });
+  const buka = (r) => {
+    setOpen(r.customer_id);
+    r.saldo_pt.forEach((p) => { if (!mutasi[`${p.customer_id}|${p.entity_id || ""}`]) muatMutasi(p); });
   };
   const sesudahUbah = (row) => { load().then(() => row && muatMutasi(row)); };
-  const kolom = 1 + (bacaTitipan ? 2 : 0) + (bacaSaldo ? 1 : 0) + 1 + (bacaTitipan ? 1 : 0);
+  const rinci = semua.find((r) => r.customer_id === open) || null;
+  const saring = (k) => () => setPilihan(saringan === k ? "semua" : k);
+  const filtered = !!cari || saringan !== "semua";
+  const kartu = (label, k, testId) => ({ label, value: formatCurrency(total(k)), hint: `${banyak(k)} pelanggan`, testId,
+    onClick: saring(k), active: saringan === k });
 
   return (
-    <div className="grid gap-3" data-testid="customer-credit-view">
-      <EntityScopeBanner testId="cc-scope" />
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <Wallet size={15} aria-hidden="true" className="text-kn-action" />
-            <h2 data-testid="cc-title">Titipan &amp; Saldo Kredit</h2>
-          </div>
-          <button type="button" data-testid="cc-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-            <RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /></button>
-        </div>
-        <div className="section-body grid gap-3">
-          <p className="text-fs-12 text-kn-text-2">
-            Uang pelanggan yang dipegang perusahaan: uang muka pesanan yang barangnya belum dikirim, deposit (kelebihan
-            bayar yang belum dialokasikan), dan saldo kredit (mis. dari retur).</p>
-          {(!bacaTitipan || !bacaSaldo) && (
-            <p className="text-fs-12 text-kn-text-2" data-testid="cc-partial-note">
-              {!bacaTitipan ? "Kolom uang muka dan deposit tidak ditampilkan: butuh akses laporan piutang (akuntansi)."
-                : "Kolom saldo kredit tidak ditampilkan: butuh akses lihat penerimaan pembayaran."}</p>
-          )}
-          <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari pelanggan…" testId="cc-search" />
-          <FilterSelect testId="cc-filter" ariaLabel="Saring titipan" value={saringan}
-            onChange={(k) => { setPilihan(k); setPage(1); }}
-            options={SARINGAN.filter((x) => (x.key === "saldo_kredit" ? bacaSaldo : x.key === "semua" || bacaTitipan))
-              .map((x) => ({ key: x.key, label: x.label,
-                count: state === "ready" ? cocokCari.filter((r) => !x.test || x.test(r)).length : undefined }))} />
-        </div>
-      </section>
+    <div data-testid="customer-credit-view">
+      <MetricRow testId="cc-kpi" items={[
+        { label: "Uang pelanggan dipegang", value: formatCurrency(total("jumlah")), hint: `${cocokCari.length} pelanggan`,
+          testId: "cc-kpi-jumlah", onClick: () => setPilihan("semua"), active: saringan === "semua" },
+        bacaTitipan && kartu("Uang muka pesanan", "uang_muka", "cc-kpi-uang-muka"),
+        bacaTitipan && kartu("Deposit", "deposit", "cc-kpi-deposit"),
+        bacaSaldo && kartu("Saldo kredit", "saldo_kredit", "cc-kpi-saldo"),
+      ]} />
+      <ListToolbar testId="cc-toolbar" count={<span data-testid="cc-total">{rows.length} pelanggan</span>} actions={
+        <IconButton icon={state === "loading" ? Loader2 : RefreshCw} label="Muat ulang" testId="cc-refresh" onClick={load} />}>
+        <SearchInput value={q} onChange={setQ} placeholder="Cari pelanggan" testId="cc-search" />
+        <FilterSelect testId="cc-filter" ariaLabel="Saring titipan" value={saringan} onChange={setPilihan}
+          options={SARINGAN.filter((x) => (x.key === "saldo_kredit" ? bacaSaldo : x.key === "semua" || bacaTitipan))
+            .map((x) => ({ key: x.key, label: x.label,
+              count: state === "ready" ? cocokCari.filter((r) => !x.test || x.test(r)).length : undefined }))} />
+        <HelpTip testId="cc-help" text={"Uang pelanggan yang dipegang perusahaan: uang muka pesanan yang barangnya belum dikirim, deposit "
+          + "(kelebihan bayar yang belum dipakai), dan saldo kredit (misalnya dari retur)."} />
+      </ListToolbar>
+      {(!bacaTitipan || !bacaSaldo) && (
+        <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="cc-partial-note">
+          {!bacaTitipan ? "Kolom uang muka dan deposit tidak ditampilkan: butuh akses laporan piutang (akuntansi)."
+            : "Kolom saldo kredit tidak ditampilkan: butuh akses lihat penerimaan pembayaran."}</p>
+      )}
 
-      {state === "error" && <ErrorNotice testId="cc-error" message={error} onRetry={load} />}
-      {state === "loading" && !adv && !sc && (
-        <div className="section-card section-pad text-fs-13 text-kn-text-2" role="status" data-testid="cc-loading">Memuat…</div>
-      )}
-      {state === "ready" && rows.length === 0 && (
-        <div className="section-card section-pad text-center text-fs-13 text-kn-text-2" data-testid="cc-empty">
-          {cari || saringan !== "semua" ? "Tidak ada pelanggan yang cocok dengan saringan ini." : TEKS_KOSONG}</div>
-      )}
-      {state === "ready" && rows.length > 0 && (
-        <section className="section-card overflow-hidden" data-testid="cc-list">
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="cc-table">
-              <thead>
-                <tr>
-                  <th>Pelanggan</th>
-                  {bacaTitipan && <th className="text-right">Uang muka pesanan belum dikirim</th>}
-                  {bacaTitipan && (
-                    <th className="text-right">Deposit
-                      <span className="block font-normal normal-case tracking-normal text-kn-text-2" data-testid="cc-head-deposit">
-                        Satu angka per pelanggan, tanpa PT</span></th>)}
-                  {bacaSaldo && (
-                    <th className="text-right">Saldo kredit
-                      <span className="block font-normal normal-case tracking-normal text-kn-text-2" data-testid="cc-head-saldo">
-                        Per PT, ada riwayat</span></th>)}
-                  <th className="text-right">Jumlah</th>
-                  {bacaTitipan && <th className="hidden text-right xl:table-cell">Umur tertua</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {halaman.map((r) => (
-                  <Fragment key={r.customer_id}>
-                    <tr data-testid={`cc-row-${r.customer_id}`}>
-                      <td>
-                        <button type="button" className="link-button max-w-[160px] text-left font-semibold xl:max-w-[200px]"
-                          aria-expanded={!!open[r.customer_id]} data-testid={`cc-toggle-${r.customer_id}`}
-                          onClick={() => toggle(r)} title={r.customer_name}>
-                          {open[r.customer_id] ? <ChevronDown size={13} aria-hidden="true" className="shrink-0" />
-                            : <ChevronRight size={13} aria-hidden="true" className="shrink-0" />}
-                          <span className="truncate">{r.customer_name}</span>
-                        </button>
-                        {bacaTitipan && r.oldest_days > 0 && (
-                          <span className="block text-fs-12 text-kn-text-2 xl:hidden">tertua {r.oldest_days} hari</span>)}
-                      </td>
-                      {bacaTitipan && <td className="text-right tabular-nums" data-testid={`cc-advance-${r.customer_id}`}>{formatCurrency(r.uang_muka)}</td>}
-                      {bacaTitipan && <td className="text-right tabular-nums" data-testid={`cc-deposit-${r.customer_id}`}>{formatCurrency(r.deposit)}</td>}
-                      {bacaSaldo && <td className="text-right tabular-nums" data-testid={`cc-credit-${r.customer_id}`}>{formatCurrency(r.saldo_kredit)}</td>}
-                      <td className="text-right font-bold tabular-nums" data-testid={`cc-total-${r.customer_id}`}>{formatCurrency(r.jumlah)}</td>
-                      {bacaTitipan && (
-                        <td className="hidden text-right text-kn-text-2 xl:table-cell">{r.oldest_days > 0 ? `${r.oldest_days} hari` : (r.orders.length ? "< 1 hari" : "—")}</td>)}
-                    </tr>
-                    {open[r.customer_id] && (
-                      <tr data-testid={`cc-detail-${r.customer_id}`}>
-                        <td colSpan={kolom} className="bg-kn-neutral-soft">
-                          <div className="grid gap-3">
-                            {bacaTitipan && <PesananUangMuka orders={r.orders} batas={advBatas} onOpenDocument={onOpenDocument} />}
-                            {bacaSaldo && (
-                              <SaldoKreditPerPt baris={r.saldo_pt} mutasi={mutasi} semuaPt={semuaPt}
-                                bolehPakai={bolehPakai} bolehUbah={bolehUbah} onRetry={muatMutasi}
-                                onRedeem={setRedeemFor} onAdjust={setAdjustFor} onReverse={setReverseFor} />
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
+      <ResponsiveTable testId="cc-table" rows={h.pageRows} rowKey="customer_id" rowTestId={(r) => `cc-row-${r.customer_id}`}
+        onRowClick={buka} activeKey={open} loading={state === "loading" && !adv && !sc} error={state === "error" ? error : null}
+        onRetry={load} what="titipan" filtered={filtered} onReset={() => { setQ(""); setPilihan("semua"); }} cardFields={4}
+        empty={filtered ? "Tidak ada pelanggan yang cocok dengan saringan ini." : TEKS_KOSONG}
+        columns={[
+          { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 280,
+            render: (r) => <b className="font-semibold">{r.customer_name}</b> },
+          bacaTitipan && { key: "oldest_days", header: "Umur tertua", mobile: "subtitle", priority: 4,
+            render: (r) => (r.oldest_days > 0 ? `${r.oldest_days} hari` : r.orders.length ? "< 1 hari" : "") },
+          bacaTitipan && { key: "uang_muka", header: "Uang muka pesanan (Rp)", mobileLabel: "Uang muka", align: "right", priority: 1,
+            render: (r) => <Angka v={r.uang_muka} testId={`cc-advance-${r.customer_id}`} /> },
+          bacaTitipan && { key: "deposit", header: "Deposit (Rp)", mobileLabel: "Deposit", align: "right", priority: 2,
+            render: (r) => <Angka v={r.deposit} testId={`cc-deposit-${r.customer_id}`} /> },
+          bacaSaldo && { key: "saldo_kredit", header: "Saldo kredit (Rp)", mobileLabel: "Saldo kredit", align: "right", priority: 3,
+            render: (r) => <Angka v={r.saldo_kredit} testId={`cc-credit-${r.customer_id}`} /> },
+          { key: "jumlah", header: "Jumlah (Rp)", align: "right", mobile: "amount",
+            render: (r) => <Angka v={r.jumlah} tebal testId={`cc-total-${r.customer_id}`} /> },
+        ]}
+        footer={rows.length > 0 ? <PaginationBar {...h.bar} testId="cc-pager" label="pelanggan" exportConfig={{ columns: [
+          { key: "customer_name", header: "Pelanggan" }, ...(bacaTitipan ? [{ key: "uang_muka", header: "Uang muka pesanan", type: "num" },
+            { key: "deposit", header: "Deposit", type: "num" }, { key: "oldest_days", header: "Umur tertua (hari)", type: "num" }] : []),
+          ...(bacaSaldo ? [{ key: "saldo_kredit", header: "Saldo kredit", type: "num" }] : []), { key: "jumlah", header: "Jumlah", type: "num" }],
+        ...h.unduh, filename: "titipan-dan-saldo-kredit" }} /> : null} />
+
+      {rinci && (
+        <DetailPopup open onClose={() => setOpen("")} title={rinci.customer_name} testId="cc-detail" maxWidth="max-w-4xl"
+          subtitle={`Uang yang dipegang ${formatCurrency(rinci.jumlah)}`}>
+          <div className="grid gap-5" data-testid={`cc-detail-${rinci.customer_id}`}>
+            {bacaTitipan && <PesananUangMuka orders={rinci.orders} batas={advBatas} onOpenDocument={onOpenDocument} />}
+            {bacaTitipan && rinci.deposit > 0 && (
+              <AsalDeposit key={rinci.customer_id} customerId={rinci.customer_id} deposit={rinci.deposit} perms={perms}
+                params={semuaPt ? {} : { entity_id: selectedEntity }} bolehLihat={bacaSaldo} />
+            )}
+            {bacaSaldo && (
+              <SaldoKreditPerPt baris={rinci.saldo_pt} mutasi={mutasi} semuaPt={semuaPt}
+                bolehPakai={bolehPakai} bolehUbah={bolehUbah} onRetry={muatMutasi}
+                onRedeem={setRedeemFor} onAdjust={setAdjustFor} onReverse={setReverseFor} />
+            )}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-fs-12 text-kn-text-2">
-            <span data-testid="cc-total">
-              {rows.length} pelanggan
-              {bacaTitipan && ` · uang muka ${formatCurrency(total("uang_muka"))} · deposit ${formatCurrency(total("deposit"))}`}
-              {bacaSaldo && ` · saldo kredit ${formatCurrency(total("saldo_kredit"))}`}
-            </span>
-            <KNPager page={page} pageSize={PAGE_SIZE} total={rows.length} onChange={setPage} testId="cc-pager" />
-          </div>
-        </section>
+        </DetailPopup>
       )}
 
       {redeemFor && (
@@ -299,116 +257,118 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
   );
 }
 
+const Judul = ({ children }) => <h4 className="mb-2 text-fs-14 font-semibold">{children}</h4>;
+
 export function PesananUangMuka({ orders, batas, onOpenDocument }) {
   return (
-    <div className="grid gap-1" data-testid="cc-orders">
-      <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-text">
-        <PackageOpen size={13} aria-hidden="true" /> Pesanan penyumbang uang muka</p>
-      {orders.length === 0 ? (
-        <p className="text-fs-12 text-kn-text-2">Tidak ada pesanan belum dikirim yang sudah dibayar di muka.</p>
-      ) : (
-        <table className="data-table w-full bg-white">
-          <thead><tr><th>Pesanan</th><th className="text-right">Uang muka</th><th className="text-right">Umur</th></tr></thead>
-          <tbody>
-            {orders.map((o) => {
-              const b = bucketMeta(bucketForDays(o.age_days, batas), batas);
-              return (
-                <tr key={o.order_id} data-testid={`cc-order-${o.order_id}`}>
-                  <td>
-                    <button type="button" className="link-button font-semibold" data-testid={`cc-order-open-${o.order_id}`}
-                      onClick={() => onOpenDocument?.({ view: "orders", nav_id: "sales-orders", focus_type: "sales_order",
-                        focus_id: o.order_id, number: o.order_number })}>{o.order_number}</button>
-                    <span className="block text-fs-12 text-kn-text-2">
-                      {STATUS_PESANAN[o.status] || "Belum dikirim"} · pendapatan diakui {o.revenue_recognized_pct ?? 0}%
-                      {(o.receipts || []).length ? ` · kwitansi ${(o.receipts || []).map((x) => x.receipt_number).filter(Boolean).join(", ")}` : ""}</span>
-                  </td>
-                  <td className="text-right tabular-nums">{formatCurrency(o.advance_unrecognized)}
-                    <span className="block text-fs-12 text-kn-text-2">dari {formatCurrency(o.grand_total)}</span></td>
-                  <td className="text-right">
-                    <span className="status-pill" style={{ background: b.bg, color: b.tone }}><Clock3 size={12} aria-hidden="true" />{b.label}</span>
-                    <span className="block whitespace-nowrap text-fs-12 text-kn-text-2">{o.age_days} hari · sejak {formatDate(o.oldest_receipt_date) || "—"}</span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+    <div data-testid="cc-orders">
+      <Judul>Pesanan penyumbang uang muka</Judul>
+      <ResponsiveTable testId="cc-orders-table" rows={orders} rowKey="order_id" rowTestId={(o) => `cc-order-${o.order_id}`}
+        empty="Tidak ada pesanan belum dikirim yang sudah dibayar di muka."
+        columns={[
+          { key: "order_number", header: "Pesanan", mobile: "title", render: (o) => (
+            <button type="button" className="link-button !inline !px-0 !text-[length:inherit] text-left font-semibold" data-testid={`cc-order-open-${o.order_id}`}
+              title={(o.receipts || []).length ? `Kwitansi ${(o.receipts || []).map((x) => x.receipt_number).filter(Boolean).join(", ")}` : undefined}
+              onClick={() => onOpenDocument?.({ view: "orders", nav_id: "sales-orders", focus_type: "sales_order",
+                focus_id: o.order_id, number: o.order_number })}>{o.order_number}</button>) },
+          { key: "status", header: "Status", mobile: "subtitle", render: (o) => STATUS_PESANAN[o.status] || "Belum dikirim" },
+          { key: "receipts", header: "Kwitansi", lebar: 170, priority: 3,
+            render: (o) => (o.receipts || []).map((x) => x.receipt_number).filter(Boolean).join(", ") },
+          { key: "grand_total", header: "Nilai pesanan (Rp)", align: "right", priority: 2, render: (o) => <Angka v={o.grand_total} /> },
+          { key: "advance_unrecognized", header: "Uang muka (Rp)", align: "right", mobile: "amount",
+            render: (o) => <Angka v={o.advance_unrecognized} tebal /> },
+          { key: "age", header: "Umur", mobile: "badge", render: (o) => {
+            const b = bucketMeta(bucketForDays(o.age_days, batas), batas);
+            return <StatusBadge status="waiting" tone={o.age_days > 60 ? "danger" : o.age_days > 0 ? "warning" : "success"} label={b.label}
+              title={`${o.age_days} hari, sejak ${formatDate(o.oldest_receipt_date) || "—"}`} />;
+          } },
+        ]} />
+    </div>
+  );
+}
+
+/** Dari mana deposit pelanggan berasal: kwitansi yang kelebihan bayarnya (atau seluruhnya) menjadi titipan. */
+function AsalDeposit({ customerId, deposit, params, perms, bolehLihat }) {
+  const [data, setData] = useState({ state: "loading", rows: [] });
+  const muat = useCallback(async () => {
+    setData({ state: "loading", rows: [] });
+    try {
+      const r = await axios.get(`${API}/ar-receipts`, { params: { ...params, customer_id: customerId } });
+      const list = Array.isArray(r.data) ? r.data : (r.data?.items || []);
+      setData({ state: "ready", rows: list.filter((x) => x.status !== "void" && Math.abs(Number(x.deposit_delta || 0)) > 0.005) });
+    } catch (e) { setData({ state: "error", rows: [], error: apiErrorText(e, "Asal titipan tidak bisa dimuat.") }); }
+  }, [customerId, params.entity_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (bolehLihat) muat(); }, [muat, bolehLihat]);
+  if (!bolehLihat) return null;
+  return (
+    <div data-testid="cc-deposit-asal">
+      <Judul>Asal deposit {formatCurrency(deposit)}</Judul>
+      <ResponsiveTable testId="cc-deposit-table" rows={data.rows} loading={data.state === "loading"} error={data.error} onRetry={muat}
+        what="kwitansi" empty="Tidak ada kwitansi yang menambah deposit ini. Deposit berasal dari uang muka pesanan yang batal atau saldo awal."
+        columns={[
+          { key: "number", header: "Kwitansi", mobile: "title", render: (r) => (
+            <DocLink docType="ar_receipt" docId={r.id} number={r.number} entityId={r.entity_id} perms={perms} testId={`cc-deposit-asal-${r.id}`} />) },
+          { key: "receipt_date", header: "Tanggal", mobile: "subtitle", render: (r) => formatDate(r.receipt_date) },
+          { key: "amount", header: "Diterima (Rp)", align: "right", render: (r) => <Angka v={r.amount} /> },
+          { key: "deposit_delta", header: "Jadi deposit (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.deposit_delta} tebal /> },
+        ]} />
     </div>
   );
 }
 
 function SaldoKreditPerPt({ baris, mutasi, semuaPt, bolehPakai, bolehUbah, onRetry, onRedeem, onAdjust, onReverse }) {
   return (
-    <div className="grid gap-2" data-testid="cc-credit-detail">
-      <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-text">
-        <History size={13} aria-hidden="true" /> Saldo kredit per PT dan riwayatnya</p>
-      {baris.length === 0 && <p className="text-fs-12 text-kn-text-2">Pelanggan ini tidak punya saldo kredit.</p>}
+    <div data-testid="cc-credit-detail">
+      <Judul>Saldo kredit per PT dan riwayatnya</Judul>
+      {baris.length === 0 && <p className="text-fs-13 text-kn-text-2">Pelanggan ini tidak punya saldo kredit.</p>}
       {semuaPt && baris.length > 0 && (bolehPakai || bolehUbah) && (
-        <p className="text-fs-12 text-kn-text-2" data-testid="cc-one-pt-hint">{PETUNJUK_SATU_PT}</p>)}
+        <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="cc-one-pt-hint">{PETUNJUK_SATU_PT}</p>)}
       {baris.map((p) => {
-        const k = `${p.customer_id}|${p.entity_id || ""}`;
-        const m = mutasi[k] || { state: "loading", rows: [] };
+        const m = mutasi[`${p.customer_id}|${p.entity_id || ""}`] || { state: "loading", rows: [] };
+        const kosong = (Number(p.balance) || 0) <= 0;
         return (
-          <div key={k} className="rounded-md border border-kn-divider bg-white" data-testid={`cc-credit-pt-${p.entity_id || "x"}`}>
-            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+          <div key={p.entity_id || "x"} className="mb-3" data-testid={`cc-credit-pt-${p.entity_id || "x"}`}>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               {p.entity_id && <EntityBadge entityId={p.entity_id} />}
               <span className="text-fs-13">Saldo <b className="tabular-nums">{formatCurrency(p.balance)}</b></span>
-              <span className="text-fs-12 text-kn-text-2">{p.entries || 0} transaksi · terakhir {formatDateTime(p.last_at) || "—"}</span>
+              <span className="text-fs-13 text-kn-text-2">{p.entries || 0} transaksi, terakhir {formatDateTime(p.last_at) || "—"}</span>
               <span className="ml-auto inline-flex flex-wrap items-center gap-2">
-                {bolehPakai && (
-                  <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`cc-redeem-${p.customer_id}`}
-                    disabled={semuaPt || (Number(p.balance) || 0) <= 0}
-                    title={semuaPt ? PETUNJUK_SATU_PT : (Number(p.balance) || 0) <= 0 ? "Saldo kredit tidak positif." : undefined}
-                    onClick={() => onRedeem(p)}><ArrowDownCircle size={13} aria-hidden="true" /> Pakai saldo</button>)}
                 {bolehUbah && (
-                  <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`cc-adjust-${p.customer_id}`}
-                    disabled={semuaPt} title={semuaPt ? PETUNJUK_SATU_PT : undefined}
-                    onClick={() => onAdjust(p)}><TicketPercent size={13} aria-hidden="true" /> Sesuaikan</button>)}
+                  <Button icon={TicketPercent} testId={`cc-adjust-${p.customer_id}`} disabled={semuaPt}
+                    title={semuaPt ? PETUNJUK_SATU_PT : undefined} onClick={() => onAdjust(p)}>Sesuaikan</Button>)}
+                {bolehPakai && (
+                  <Button jenis="utama" icon={ArrowDownCircle} testId={`cc-redeem-${p.customer_id}`} disabled={semuaPt || kosong}
+                    title={semuaPt ? PETUNJUK_SATU_PT : kosong ? "Saldo kredit tidak positif." : undefined}
+                    onClick={() => onRedeem(p)}>Pakai saldo</Button>)}
               </span>
             </div>
-            {m.state === "loading" && <p className="px-3 pb-2 text-fs-12 text-kn-text-2">Memuat riwayat…</p>}
-            {m.state === "error" && <div className="px-3 pb-2"><ErrorNotice message={m.error} onRetry={() => onRetry(p)} /></div>}
-            {m.state === "ready" && m.rows.length === 0 && <p className="px-3 pb-2 text-fs-12 text-kn-text-2">Belum ada transaksi.</p>}
-            {m.state === "ready" && m.rows.length > 0 && (
-              <table className="data-table w-full" data-testid={`cc-ledger-${p.customer_id}`}>
-                <thead><tr><th>Waktu</th><th>Jenis</th><th className="text-right">Nilai</th><th className="text-right">Saldo</th>
-                  {bolehUbah && <th className="col-sticky-end text-right">Aksi</th>}</tr></thead>
-                <tbody>
-                  {m.rows.map((e) => {
-                    const j = JENIS_MUTASI[e.type] || { label: "Lainnya", cls: "status-draft", icon: History };
-                    const Icon = j.icon;
-                    const batal = e.status === "void" || e.reversed;
-                    const bisaBalik = ["adjust", "redeem"].includes(e.type) && !batal;
-                    return (
-                      <tr key={e.id} data-testid={`cc-ledger-row-${e.id}`} className={batal ? "opacity-60" : ""}>
-                        <td className="whitespace-nowrap text-kn-text-2">{formatDateTime(e.created_at)}</td>
-                        <td>
-                          <span className={`status-pill ${j.cls}`}><Icon size={12} aria-hidden="true" />{j.label}</span>
-                          {batal && <span className="status-pill status-cancelled ml-1"><Ban size={12} aria-hidden="true" />Dibatalkan</span>}
-                          <span className="block max-w-[200px] truncate text-fs-12 text-kn-text-2" title={e.note}>
-                            {[e.ref_number, e.note].filter(Boolean).join(" · ") || "—"}</span>
-                        </td>
-                        <td className={`text-right tabular-nums font-semibold ${batal ? "line-through" : ""}`}>
-                          {(Number(e.amount) || 0) >= 0 ? "+" : ""}{formatCurrency(e.amount)}</td>
-                        <td className="text-right tabular-nums">{formatCurrency(e.balance_after)}</td>
-                        {bolehUbah && (
-                          <td className="col-sticky-end text-right">
-                            {bisaBalik ? (
-                              <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`cc-reverse-${e.id}`}
-                                disabled={semuaPt} title={semuaPt ? PETUNJUK_SATU_PT : undefined}
-                                onClick={() => onReverse({ entry: e, row: p })}><RotateCcw size={13} aria-hidden="true" /> Balik</button>
-                            ) : e.type === "issue" && !batal ? (
-                              <span className="text-fs-12 text-kn-text-2">lewat retur</span>
-                            ) : <span className="text-fs-12 text-kn-text-2">—</span>}
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
+            <ResponsiveTable testId={`cc-ledger-${p.customer_id}`} rows={m.rows} rowTestId={(e) => `cc-ledger-row-${e.id}`}
+              loading={m.state === "loading"} error={m.state === "error" ? m.error : null} onRetry={() => onRetry(p)} what="riwayat"
+              empty="Belum ada transaksi." rowClassName={(e) => (e.status === "void" || e.reversed ? "opacity-60" : "")}
+              columns={[
+                { key: "created_at", header: "Waktu", mobile: "subtitle", render: (e) => formatDateTime(e.created_at) },
+                { key: "type", header: "Jenis", mobile: "title", render: (e) => {
+                  const j = JENIS_MUTASI[e.type] || { label: "Lainnya", tone: "neutral" };
+                  return (<>
+                    <StatusBadge status={e.type} label={j.label} tone={j.tone} />
+                    {(e.status === "void" || e.reversed) && <StatusBadge status="cancelled" className="ml-1" />}
+                  </>);
+                } },
+                { key: "note", header: "Keterangan", lebar: 220, priority: 1, render: (e) => [e.ref_number, e.note].filter(Boolean).join(" · ") },
+                { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (e) => (
+                  <span className={e.status === "void" || e.reversed ? "line-through" : ""}>
+                    {(Number(e.amount) || 0) >= 0 ? "+" : ""}<Angka v={e.amount} tebal /></span>) },
+                { key: "balance_after", header: "Saldo (Rp)", align: "right", priority: 2, render: (e) => <Angka v={e.balance_after} /> },
+              ]}
+              actions={bolehUbah ? (e) => {
+                const batal = e.status === "void" || e.reversed;
+                if (["adjust", "redeem"].includes(e.type) && !batal) {
+                  return (
+                    <Button kecil icon={RotateCcw} testId={`cc-reverse-${e.id}`} disabled={semuaPt}
+                      title={semuaPt ? PETUNJUK_SATU_PT : undefined} onClick={() => onReverse({ entry: e, row: p })}>Balik</Button>);
+                }
+                return e.type === "issue" && !batal ? <span className="text-fs-12 text-kn-text-2">lewat retur</span> : null;
+              } : undefined} />
           </div>
         );
       })}

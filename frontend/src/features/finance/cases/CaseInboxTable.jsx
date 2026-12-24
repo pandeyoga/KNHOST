@@ -2,114 +2,47 @@
  * FASE G-9 — CaseInboxTable: antrean kasus keuangan.
  *
  * Urutan datang dari backend (terlambat → prioritas tinggi → tertua) supaya layar
- * MENUNTUN, bukan sekadar menampilkan daftar acak.
+ * MENUNTUN, bukan sekadar menampilkan daftar acak. G7-L4: tabel baku satu baris per kasus, semua kolom terlihat.
  */
-import { AlertTriangle, ArrowUpRight, CheckCircle2, CircleDot, Clock3, Flame, XCircle } from "lucide-react";
-import { formatCurrency } from "../../../utils/formatters";
-import { STATUS_CLASS, STATUS_LABEL, humanAge, slaText } from "./caseApi";
+import { Flame } from "lucide-react";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { Angka, useHalaman } from "../tabelUang";
+import { STATUS_LABEL, STATUS_TAMPIL, humanAge, slaText } from "./caseApi";
 
-import PagedRows from "@/components/PagedRows";
-import useListSearch from "@/hooks/useListSearch";
-
-// Cek layar PK-25 (15 Nov): status wajib ikon + teks + warna (KN_37), bukan warna + teks saja.
-const STATUS_ICON = { open: CircleDot, in_progress: Clock3, resolved: CheckCircle2, rejected: XCircle };
-
-export default function CaseInboxTable({ cases, loading, activeId, onOpen }) {
-  const srch = useListSearch(cases, null, { testId: "case-inbox", placeholder: "Cari nomor / jenis / pihak…" });
-  if (loading) {
-    return (
-      <div className="rounded-lg border border-[#E5E5EA] bg-white p-4"
-        data-testid="case-table-loading">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="mb-2 h-9 animate-pulse rounded bg-[#F2F2F5]" />
-        ))}
-      </div>
-    );
-  }
-
-  if (!cases.length && !srch.q) {
-    return (
-      <div className="rounded-lg border border-[#E5E5EA] bg-white px-4 py-10 text-center"
-        data-testid="case-table-empty">
-        <p className="text-[13px] font-semibold text-[#1C1C1E]">
-          Tidak ada kasus pada saringan ini.
-        </p>
-        <p className="mt-1 text-[12px] text-[#6B6B73]">
-          Kasus muncul sendiri saat sistem menemukan dana titipan yang menganggur atau
-          pembayaran yang terlihat dobel — atau buat manual lewat tombol “Kasus baru”.
-        </p>
-      </div>
-    );
-  }
-
+export default function CaseInboxTable({ cases, activeId, onOpen, ...rest }) {
+  const h = useHalaman(cases);
   return (
-    // UAT 24 Okt (audit UI tahap 2) — G1-35: dulu `overflow-hidden` memotong kolom Penanggung jawab & aksi.
-    <div className="overflow-x-auto rounded-lg border border-[#E5E5EA] bg-white"
-      data-testid="case-table">
-      <table className="w-full min-w-[720px] text-[12px]">
-        <caption className="px-3 py-2 text-left">{srch.searchBox}</caption>
-        <thead>
-          <tr className="border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[10px] font-bold uppercase text-[#8E8E93]">
-            <th className="px-3 py-2">Nomor</th>
-            <th className="px-3 py-2">Jenis kasus</th>
-            <th className="px-3 py-2 text-right">Nominal</th>
-            <th className="px-3 py-2">Status</th>
-            <th className="px-3 py-2">Batas waktu</th>
-            <th className="px-3 py-2 whitespace-normal">Penanggung jawab</th>
-            <th className="px-3 py-2" />
-          </tr>
-        </thead>
-        <tbody>
-          <PagedRows rows={srch.shown} testId="case-inbox-pager">{(c) => (
-            <tr key={c.id} data-testid={`case-row-${c.id}`}
-              onClick={() => onOpen(c)}
-              className={`cursor-pointer border-b border-[#F4F4F6] last:border-0 hover:bg-[#FAFBFF] ${
-                activeId === c.id ? "bg-[#F2F7FF]" : ""}`}>
-              <td className="px-3 py-2">
-                <span className="whitespace-nowrap font-semibold text-[#0058CC]">{c.number}</span>
-                <p className="text-[10px] text-[#8E8E93]">{humanAge(c.age_hours)} lalu</p>
-              </td>
-              <td className="px-3 py-2">
-                <div className="flex items-center gap-1.5">
-                  {c.priority === "tinggi" && (
-                    <Flame size={12} className="text-[#C0392B]" title="Prioritas tinggi" />
-                  )}
-                  <span className="font-semibold text-[#1C1C1E]">{c.case_type_label}</span>
-                </div>
-                {c.title && c.title !== c.case_type_label && (
-                  <p className="max-w-[300px] truncate text-[11px] text-[#6B6B73]" title={c.title}>
-                    {c.title}
-                  </p>
-                )}
-              </td>
-              <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatCurrency(c.amount)}</td>
-              <td className="px-3 py-2">
-                <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                  STATUS_CLASS[c.status] || "bg-[#F2F2F5] text-[#6B6B73]"}`}
-                  data-testid={`case-status-${c.id}`}>
-                  {(() => { const Ic = STATUS_ICON[c.status] || CircleDot; return <Ic size={11} aria-hidden="true" />; })()}
-                  {STATUS_LABEL[c.status] || c.status}
-                </span>
-                {c.escalation_level > 0 && (
-                  <span className="ml-1 rounded-full bg-[#FDECEA] px-1.5 py-0.5 text-[10px] font-bold text-[#C0392B]">
-                    ESKALASI {c.escalation_level}
-                  </span>
-                )}
-              </td>
-              <td className={`px-3 py-2 ${
-                c.overdue ? "font-semibold text-[#C0392B]" : "text-[#6B6B73]"}`}>
-                <span className="inline-flex items-center gap-1">
-                  {c.overdue && <AlertTriangle size={11} />} {slaText(c)}
-                </span>
-              </td>
-              <td className="px-3 py-2 text-[#6B6B73]">{c.assignee || "—"}</td>
-              <td className="px-3 py-2 text-right">
-                <ArrowUpRight size={13} className="text-[#8E8E93]" />
-              </td>
-            </tr>
-          )}</PagedRows>
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId="case-table" rows={h.pageRows} rowTestId={(c) => `case-row-${c.id}`} onRowClick={onOpen} activeKey={activeId}
+      what="kasus keuangan" cardFields={2} {...rest}
+      empty={rest.filtered ? "Tidak ada kasus pada saringan ini."
+        : "Belum ada kasus. Kasus muncul sendiri saat ada dana titipan yang menganggur atau pembayaran yang terlihat dobel."}
+      columns={[
+        { key: "number", header: "Nomor", mobile: "subtitle", render: (c) => <b className="font-semibold">{c.number}</b> },
+        { key: "case_type_label", header: "Jenis kasus", mobile: "title", lebar: 230, render: (c) => (
+          <span title={c.title || undefined}>
+            {c.priority === "tinggi" && <Flame size={14} role="img" aria-label="Prioritas tinggi" className="mr-1 inline text-kn-danger-text" />}
+            {c.case_type_label}</span>) },
+        { key: "umur", header: "Umur", priority: 4, render: (c) => humanAge(c.age_hours) },
+        { key: "batas", header: "Batas waktu", priority: 1, render: (c) => {
+          const t = slaText(c);
+          if (t === "—") return "–";
+          return c.overdue ? <span className="font-semibold text-kn-danger-text">Terlambat</span> : t;
+        } },
+        { key: "status", header: "Status", mobile: "badge", render: (c) => (<>
+          <StatusBadge status={c.status} {...STATUS_TAMPIL[c.status]} label={STATUS_LABEL[c.status] || c.status} testId={`case-status-${c.id}`} />
+          {c.escalation_level > 0 && <StatusBadge status="overdue" className="ml-1" label={`Naik ke atasan ${c.escalation_level}`} />}
+        </>) },
+        { key: "assignee", header: "Penanggung jawab", priority: 2, lebar: 170 },
+        { key: "amount", header: "Nominal (Rp)", align: "right", mobile: "amount", render: (c) => <Angka v={c.amount} tebal /> },
+      ]}
+      footer={cases.length > 0 ? (
+        <PaginationBar {...h.bar} testId="case-inbox-pager" label="kasus" exportConfig={{ columns: [
+          { key: "number", header: "Nomor" }, { key: "case_type_label", header: "Jenis kasus" }, { key: "title", header: "Judul" },
+          { key: "status", header: "Status", get: (c) => STATUS_LABEL[c.status] || c.status },
+          { key: "sla", header: "Batas waktu", get: slaText }, { key: "assignee", header: "Penanggung jawab" },
+          { key: "amount", header: "Nominal", type: "num" }], ...h.unduh, filename: "kasus-keuangan" }} />
+      ) : null} />
   );
 }

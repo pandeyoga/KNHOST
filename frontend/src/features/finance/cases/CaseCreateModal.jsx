@@ -86,21 +86,21 @@ export default function CaseCreateModal({ playbooks, customers, suppliers, onClo
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="case-create-error" />}
       <div className="space-y-3">
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-            Jenis kasus <span className="text-[#C0392B]">*</span>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
+            Jenis kasus <span className="text-kn-danger-text">*</span>
           </label>
           <KNSelect data-testid="case-create-type" value={caseType}
             onValueChange={setCaseType} options={typeOptions} />
           {pb && (
-            <p className="mt-1 rounded-md bg-[#F2F7FF] px-2 py-1.5 text-[11px] text-[#1C1C1E]">
+            <p className="mt-1 rounded-md bg-kn-neutral-soft px-2 py-1.5 text-fs-12 text-kn-text">
               {pb.question}
             </p>
           )}
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-            Judul singkat <span className="font-normal text-[#8E8E93]">(opsional — bawaan: nama jenis kasus)</span>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
+            Judul singkat <span className="font-normal text-kn-text-2">(opsional — bawaan: nama jenis kasus)</span>
           </label>
           <input data-testid="case-create-title" className="input-field w-full"
             value={title} onChange={(e) => setTitle(e.target.value)}
@@ -108,27 +108,27 @@ export default function CaseCreateModal({ playbooks, customers, suppliers, onClo
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-            Nominal yang dipertaruhkan (Rp) <span className="font-normal text-[#8E8E93]">(opsional)</span>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
+            Nominal yang dipertaruhkan (Rp) <span className="font-normal text-kn-text-2">(opsional)</span>
           </label>
           <MoneyInput testId="case-create-amount" className="input-field w-full" value={amount} onChange={setAmount} placeholder="Boleh dikosongkan" />
-          <p className="mt-1 text-[10px] text-[#8E8E93]">
+          <p className="mt-1 text-fs-12 text-kn-text-2">
             Nominal menentukan batas waktu penyelesaian & apakah perlu persetujuan. Kosong = Rp 0 (batas waktu tingkat terendah).
           </p>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-              Pelanggan <span className="font-normal text-[#8E8E93]">(opsional)</span>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
+              Pelanggan <span className="font-normal text-kn-text-2">(opsional)</span>
             </label>
             <KNSelect data-testid="case-create-customer" value={customerId}
               onValueChange={setCustomerId} options={custOptions} searchable
               placeholder="Pilih pelanggan" />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-              Supplier <span className="font-normal text-[#8E8E93]">(opsional)</span>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
+              Supplier <span className="font-normal text-kn-text-2">(opsional)</span>
             </label>
             <KNSelect data-testid="case-create-supplier" value={supplierId}
               onValueChange={setSupplierId} options={supOptions} searchable
@@ -137,8 +137,8 @@ export default function CaseCreateModal({ playbooks, customers, suppliers, onClo
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
-            Ceritakan kejadiannya <span className="text-[#C0392B]">*</span>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
+            Ceritakan kejadiannya <span className="text-kn-danger-text">*</span>
           </label>
           <textarea data-testid="case-create-desc" className="textarea w-full" rows={3}
             value={description} onChange={(e) => setDescription(e.target.value)}

@@ -67,7 +67,7 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
     <div className="section-card mt-3" data-testid="ar-aging-detail">
       <div className="section-head flex-wrap items-start gap-x-2 gap-y-1.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <FileText size={15} className="flex-shrink-0 text-[#0058CC]" />
+          <FileText size={15} className="flex-shrink-0 text-kn-action" />
           <h2 className="min-w-0 normal-case break-words" data-testid="ar-aging-detail-customer">{detail?.customer_name || "Rincian Piutang"}</h2>
           <StoreCreditBadge customerId={customerId} testId="ar-aging-store-credit" />
         </div>
@@ -75,7 +75,7 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
         {(detail || canAccrue || canPay) && (
           <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1.5">
             {detail && (
-              <span className="min-w-0 text-[11px] text-[#6B6B73]" data-testid="ar-aging-detail-summary">
+              <span className="min-w-0 text-fs-12 text-kn-text-2" data-testid="ar-aging-detail-summary">
                 Belum lunas <b className="tabular-nums">{formatCurrency(t.total)}</b>{" "}
                 (tercatat <b className="tabular-nums" data-testid="ar-detail-ledger-total">{formatCurrency(t.ar_ledger || 0)}</b>
                 {" "}· belum dikirim <b className="tabular-nums" data-testid="ar-detail-exposure-total">{formatCurrency(t.exposure || 0)}</b>)
@@ -132,7 +132,7 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
           </p>
         )}
         {loading ? (
-          <div className="grid gap-2" data-testid="ar-aging-detail-loading">{[0, 1, 2].map((i) => <div key={i} className="h-9 bg-[#F5F5F7] rounded animate-pulse" />)}</div>
+          <div className="grid gap-2" data-testid="ar-aging-detail-loading">{[0, 1, 2].map((i) => <div key={i} className="h-9 bg-kn-neutral-soft rounded animate-pulse" />)}</div>
         ) : error ? (
           <div className="notice-bar danger flex flex-wrap items-center gap-2" role="alert" data-testid="ar-aging-detail-error">
             <AlertTriangle size={14} aria-hidden="true" />
@@ -140,7 +140,7 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
             {onRefresh && <button type="button" className="secondary-button btn-sm whitespace-nowrap" onClick={onRefresh}>Coba lagi</button>}
           </div>
         ) : !detail || (detail.items || []).length === 0 ? (
-          <div className="py-8 text-center text-[12px] text-[#8E8E93]" data-testid="ar-aging-detail-empty">Tidak ada pesanan terbuka.</div>
+          <div className="py-8 text-center text-fs-12 text-kn-text-2" data-testid="ar-aging-detail-empty">Tidak ada pesanan terbuka.</div>
         ) : (
           <>
             <div className="table-wrap">
@@ -172,28 +172,28 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
                         <DocLink docType="sales_order" docId={it.order_id} number={it.order_number} entityId={it.entity_id}
                           perms={perms} testId={`ar-aging-order-${it.order_id}`} />
                         {it.has_plan && (
-                          <span className="ml-1 rounded bg-[#EFF4FF] px-1 text-[9px] font-bold text-[#0058CC]"
+                          <span className="ml-1 rounded bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action"
                             title={`Rencana pembayaran ${it.plan_number}`}>RPB</span>
                         )}
                       </td>
                       {/* PK-41 — jatuh tempo surat jalan tertua yang masih bersisa (per surat jalan + termin) */}
-                      <td className="px-3 py-2 text-[#3C3C43]" data-testid={`ar-detail-due-${it.order_id}`}>
-                        {it.due_date ? fmtDate(it.due_date) : <span className="text-[#8E8E93]">belum dikirim</span>}
+                      <td className="px-3 py-2 text-kn-neutral" data-testid={`ar-detail-due-${it.order_id}`}>
+                        {it.due_date ? fmtDate(it.due_date) : <span className="text-kn-text-2">belum dikirim</span>}
                       </td>
                       <td className="px-3 py-2 text-center"><AgeStatus it={it} /></td>
                       <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(it.grand_total)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-[#1B7F4B]">{formatCurrency(it.paid_total)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-kn-success-text">{formatCurrency(it.paid_total)}</td>
                       <td className="px-3 py-2 text-right tabular-nums font-bold">{formatCurrency(it.outstanding)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-[11px]" data-testid={`ar-detail-split-${it.order_id}`}>
-                        <span className="text-[#0058CC]">{formatCurrency(it.ar_ledger || 0)}</span>
-                        <span className="text-[#9A9BA3]"> · {formatCurrency(it.exposure || 0)}</span>
+                      <td className="px-3 py-2 text-right tabular-nums text-fs-12" data-testid={`ar-detail-split-${it.order_id}`}>
+                        <span className="text-kn-action">{formatCurrency(it.ar_ledger || 0)}</span>
+                        <span className="text-kn-text-2"> · {formatCurrency(it.exposure || 0)}</span>
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums text-[#B45309]">{it.denda_estimate > 0 ? formatCurrency(it.denda_estimate) : "—"}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-kn-warning-text">{it.denda_estimate > 0 ? formatCurrency(it.denda_estimate) : "—"}</td>
                       <td className="px-3 py-2" data-testid={`ar-detail-penalties-${it.order_id}`}>
                         {(it.penalties || []).length === 0 ? (
                           it.denda_estimate > 0
-                            ? <span className="text-[10.5px] font-semibold text-[#9A9BA3]">belum jadi nota</span>
-                            : <span className="text-[#C7C7CC]">—</span>
+                            ? <span className="text-fs-12 font-semibold text-kn-text-2">belum jadi nota</span>
+                            : <span className="text-kn-text-2">—</span>
                         ) : (
                           <div className="flex flex-wrap items-center gap-1">
                             {(it.penalties || []).map((p) => {
@@ -203,7 +203,7 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
                                   data-testid={`ar-detail-penalty-${p.id}`}
                                   title={`${p.line_label || ""} · ${formatCurrency(p.amount)}${p.je_number ? ` · jurnal ${p.je_number}` : ""}`}
                                   onClick={() => openTrace({ docType: "penalty", docId: p.id, number: p.number })}
-                                  className="rounded px-1.5 py-0.5 text-[9.5px] font-bold hover:underline"
+                                  className="rounded px-1.5 py-0.5 text-fs-12 font-bold hover:underline"
                                   style={{ background: pm.bg, color: pm.fg }}>
                                   {p.number} · {formatCurrency(p.amount)}
                                 </button>
@@ -244,14 +244,14 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
             {/* Nota denda nyata + keputusannya (terbitkan / ubah / bebaskan / catat bayar) */}
             <div>
               <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                <BadgeDollarSign size={14} className="text-[#B45309]" />
-                <h3 className="text-[12px] font-bold text-[#1C1C1E]">Nota Denda Pelanggan Ini</h3>
-                <span className="text-[10.5px] text-[#6B6B73]">
+                <BadgeDollarSign size={14} className="text-kn-warning-text" />
+                <h3 className="text-fs-12 font-bold text-kn-text">Nota Denda Pelanggan Ini</h3>
+                <span className="text-fs-12 text-kn-text-2">
                   usulan {formatCurrency(t.penalty_draft)} · terbit belum dibayar{" "}
                   {formatCurrency(t.penalty_issued)} · dibebaskan {formatCurrency(t.penalty_waived)}
                 </span>
                 {(t.denda_undocumented || 0) > 0.01 && (
-                  <span className="rounded bg-[#FFF3CD] px-1.5 py-0.5 text-[9.5px] font-bold text-[#8A6D00]"
+                  <span className="rounded bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text"
                     data-testid="ar-aging-undocumented">
                     est. {formatCurrency(t.denda_undocumented)} belum jadi nota
                   </span>
@@ -392,7 +392,7 @@ function BillingSchedule({ items, perms }) {
     <div data-testid="ar-billing-schedule">
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
         <Receipt size={14} className="text-kn-text-2" aria-hidden="true" />
-        <h3 className="text-[12px] font-bold text-[#1C1C1E]">Jadwal Tagihan</h3>
+        <h3 className="text-fs-12 font-bold text-kn-text">Jadwal Tagihan</h3>
         {semua.length > 0 && <span className="text-fs-12 text-kn-text-2">{semua.length} tagihan terbuka</span>}
       </div>
       {semua.length > SCHEDULE_FILTER_FROM && (
@@ -406,9 +406,9 @@ function BillingSchedule({ items, perms }) {
         </div>
       )}
       {semua.length === 0 ? (
-        <div className="py-4 text-center text-[12px] text-[#8E8E93]" data-testid="ar-billing-schedule-empty">Tidak ada tagihan terbuka.</div>
+        <div className="py-4 text-center text-fs-12 text-kn-text-2" data-testid="ar-billing-schedule-empty">Tidak ada tagihan terbuka.</div>
       ) : rows.length === 0 ? (
-        <div className="py-4 text-center text-[12px] text-[#8E8E93]" data-testid="ar-billing-schedule-nomatch">Tidak ada tagihan yang cocok dengan saringan.</div>
+        <div className="py-4 text-center text-fs-12 text-kn-text-2" data-testid="ar-billing-schedule-nomatch">Tidak ada tagihan yang cocok dengan saringan.</div>
       ) : (
         <div className="table-wrap">
           <table className="data-table head-wrap" data-testid="ar-billing-schedule-table">

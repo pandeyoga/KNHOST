@@ -53,7 +53,7 @@ import ARReceiptsHistory from "../crm/ARReceiptsHistory";
 import CustomerBillingTab from "../crm/CustomerBillingTab";
 import CustomerStatementTab from "../crm/CustomerStatementTab";
 import TaxInvoices from "../finance/TaxInvoices";
-import PaymentVarianceQueue from "../finance/payments/PaymentVarianceQueue";
+import PaymentPlansView from "../finance/payments/PaymentPlansView";
 import { invalidatePaymentMethods } from "../../config/paymentMethods";
 /* eslint-enable import/first */
 
@@ -165,6 +165,7 @@ test("Kwitansi: nomor kwitansi & tiap pesanan teralokasi jadi DocLink sendiri; a
   expect(preview).toHaveBeenLastCalledWith({ docType: "sales_order", docId: "so1", number: "KSC/SO-1", entityId: "ent_ksc" });
   expect(norm(q("ar-history-allocs-r1").textContent)).toBe("KSC/SO-1, SO-LAMA");
   expect(document.body.querySelectorAll('button[data-testid^="ar-history-order-r1-"]').length).toBe(1);   // SO-LAMA = teks
+  await click(q("ar-history-row-r1"));                       // G7-L4: Jejak ada di jendela rincian kwitansi
   await click(q("ar-history-trace-r1"));
   expect(mockTrace).toHaveBeenCalledWith({ docType: "ar_receipt", docId: "r1", number: "AR-1" });
 });
@@ -233,7 +234,10 @@ test("Selisih bayar: nomor kwitansi membuka pratinjau; Jejak tetap", async () =>
   routeGet({ "/payment-variances/meta": { reasons: [] }, "/payment-variances": {
     items: [], stats: {}, pending: [{ receipt_id: "r1", number: "AR-1", customer_name: "Toko A", direction: "short", delta: -100,
       funds: 1000, entity_id: "ent_ksc", receipt_date: "2026-11-10" }] } });
-  await mount(<PaymentVarianceQueue currentUser={user({ ar_receipt: ["view"] })} selectedEntity="ent_ksc" />);
+  // G7-L4: selisih bayar satu tabel dengan denda & jadwal (Rencana & Denda); Jejak di jendela rinciannya.
+  await mount(<PaymentPlansView currentUser={user({ ar_receipt: ["view"] })} selectedEntity="ent_ksc" />);
+  await act(async () => { await new Promise((r) => { setTimeout(r, 350); }); });   // jeda ketik kotak cari
+  await click(q("pp-row-sp-r1"));
   await click(q("pv-pending-doc-r1"));
   expect(preview).toHaveBeenLastCalledWith({ docType: "ar_receipt", docId: "r1", number: "AR-1", entityId: "ent_ksc" });
   await click(q("pv-pending-trace-r1"));
