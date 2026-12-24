@@ -234,6 +234,11 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["sales_force", "credit_override"],
      # CR-T3 — izin kredit diajukan dari kartu pelanggan dan checkout (menu Pelanggan & CRM, `customers-crm`).
      "nav": ["settings-hub", "settings-sales", "incentive-rates", "customers-crm"]},
+    # Gelombang besar G5-A — angka penjualan (dulu tersebar di Pesanan, Ringkasan, dan beranda).
+    {"id": "sales_dashboard", "group": "Penjualan", "label": "Dasbor Penjualan",
+     "description": "Angka penjualan per tanggal, pelanggan, barang, kota, dan sales, berikut pembandingnya. Isinya mengikuti "
+                    "cakupan data peran (sales hanya melihat bagiannya); 'Unduh' membuat laporan Excel dan PDF.",
+     "resources": ["sales_dashboard"], "nav": ["penjualan", "sales-dashboard"]},
     {"id": "costing", "group": "Alat", "label": "HPP & Margin Produk",
      "description": "Harga pokok rata-rata (HPP) per produk dan kolom biaya/margin di layar lain. Tanpa izin ini kolom "
                     "biaya disembunyikan server.",
@@ -1234,3 +1239,8 @@ def module_of_link(link: str) -> str:
 # GRG (spec greige keluar per yard §6.3) — setujui kiriman bahan makloon di luar toleransi (modul Pemasok & Makloon,
 # sumber daya `makloon_order`; dibaca saat dipakai lewat `ACTION_LABEL`/`labels_dictionary`).
 ACTION_LABEL.update({"makloon_order.approve_issue_deviation": "Setujui kirim bahan di luar toleransi"})
+
+# Gelombang besar G5-A — modul "Dasbor Penjualan" (`/api/penjualan/*`).
+RESOURCE_LABEL["sales_dashboard"] = "Dasbor Penjualan"
+ACTION_LABEL.update({"sales_dashboard.view": "Lihat angka penjualan (menurut cakupan data perannya)",
+                     "sales_dashboard.export": "Unduh laporan penjualan (Excel dan PDF)"})

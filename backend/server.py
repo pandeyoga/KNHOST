@@ -441,6 +441,8 @@ from routers import tax_remittances as _tax_remittances  # noqa: E402 — G1-B S
 app.include_router(_tax_remittances.router)
 from routers import penjualan_saya as _penjualan_saya  # noqa: E402 — G4-E (N2-b) layar Penjualan Saya
 app.include_router(_penjualan_saya.router)
+from routers import dasbor_penjualan as _dasbor_penjualan  # noqa: E402 — G5-A Dasbor Penjualan
+app.include_router(_dasbor_penjualan.router)
 from routers import todo as _todo  # noqa: E402 — G4-E (N5-1) Tugas Saya (manual & berulang)
 app.include_router(_todo.router)
 from routers import expense_vendors as _expense_vendors  # noqa: E402 — G4-C (VB-1) vendor non-produk + ubah jenis

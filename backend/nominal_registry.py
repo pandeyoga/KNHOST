@@ -336,6 +336,9 @@ MEJA_KREDIT_BARIS_PELANGGAN = frozenset({"ubah_profil"})
 #: Penjualan Saya (G4-E, N2-b) — kunci uang layar "Penjualan Saya": total pesanan (harga jual) + outstanding/eksposur/total tagihan
 #: (piutang; M36 d: sisa tagihan satu rantai dengan harga jual). `jumlah` bukan uang (jumlah SO/pelanggan).
 KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
+#: Gelombang besar G5-A (`services/dasbor_penjualan.py`) — kunci uang di kartu, tren, rincian, dan daftar dokumen.
+KUNCI_DASBOR_PENJUALAN = frozenset({"nilai", "banding", "selisih", "pct", "porsi_pct", "pesanan", "terkirim", "rata_rata",
+                                    "jumlah_nilai", "sample_terkirim"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
@@ -442,6 +445,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
                                "stats", "orders", "recent_orders")},
     "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
     "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
+    # Gelombang besar G5-A — Dasbor Penjualan: uang, persen perubahan, dan porsi (hitungan berkunci `angka`/`jumlah_…`).
+    "dasbor_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_DASBOR_PENJUALAN, "pola": True, "teks": True},
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "perkiraan_hasil": {"kelompok": ("harga_pokok", "harga_beli"), "kunci": KUNCI_PERKIRAAN, "pola": False,
                         "teks": True},   # G5-D (O12-4)
@@ -566,6 +571,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/suppliers/[^/]+/card/penerimaan$", "kartu_penerimaan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
+    (r"^/api/penjualan(/|$)", "dasbor_penjualan"),   # Gelombang besar G5-A — Dasbor Penjualan
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/makloon-perkiraan(/|$)", "perkiraan_hasil"),   # G5-D (O12-4) — HPP perkiraan hasil jadi
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
