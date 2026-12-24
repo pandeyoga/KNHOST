@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 from core_utils import now_iso
 from db import db
 from services import price_approval_service as pas
+from services import return_state as st
 from services.return_compensation_service import _net_unit_price
 
 QC_UNIT = "yard"
@@ -45,13 +46,13 @@ async def _sold_grade(it: Dict[str, Any], return_id: str = "") -> str:
 
 def _exchange_rolls(ret: Dict[str, Any]) -> Dict[str, float]:
     """UAT 23 Okt — penyelesaian per roll: roll Tukar Barang yang BELUM dibuatkan pengganti → qty aktual QC."""
-    done = set(ret.get("replaced_roll_ids") or [])
+    menunggu = set(st.roll_menunggu_pengganti(ret))   # G6-C — satu arti dengan antrean meja
     out: Dict[str, float] = {}
     for it in ret.get("items", []):
         res = (it.get("inspection") or {}).get("roll_results") or {}
         for rid in it.get("roll_ids") or []:
-            o = (ret.get("roll_outcomes") or {}).get(rid) or {}
-            if o.get("outcome") == "exchange" and rid not in done:
+            if rid in menunggu:
+                o = ret["roll_outcomes"][rid]
                 out[rid] = float(o.get("qty_stock") or (res.get(rid) or {}).get("actual_qty") or 0)
     return out
 
@@ -102,7 +103,7 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
     from schemas import SalesOrderCreate
     per_roll = bool(ret.get("roll_outcomes"))
     if per_roll:   # UAT 23 Okt — penyelesaian per roll: roll Tukar Barang yang belum dibuatkan pengganti
-        if not ret.get("exchange_pending") or not _exchange_rolls(ret):
+        if not st.menunggu_pengganti(ret):
             raise ValueError("Tidak ada roll Tukar Barang yang menunggu pesanan pengganti.")
     else:
         if ret.get("return_type") != "penggantian":
@@ -250,7 +251,14 @@ async def on_replacement_cancelled(so: Dict[str, Any], actor: Dict[str, Any]) ->
         await sc.reverse_redemption(red["id"], reason=f"SO pengganti {so.get('number', '')} dibatalkan", actor=actor)
     if rid:
         ret = await db.sales_returns.find_one({"id": rid}, {"_id": 0, "roll_outcomes": 1, "replacement_orders": 1,
-                                                            "replaced_roll_ids": 1, "exchange_credit_open": 1}) or {}
+                                                            "replaced_roll_ids": 1, "exchange_credit_open": 1,
+                                                            "replacement_history": 1, "replacement_order_id": 1}) or {}
+        # G6-C — tukar bertahap: pengganti lain yang masih hidup tetap tertaut
+        tertaut = ret.get("replacement_orders") or []
+        if so["id"] not in {ret.get("replacement_order_id"), *(x.get("order_id") for x in tertaut)}:
+            return
+        batal = {so["id"], *(x.get("order_id") for x in ret.get("replacement_history") or [])}
+        sisa = next((x for x in reversed(tertaut) if x.get("order_id") not in batal), {})
         per_roll: Dict[str, Any] = {}
         if ret.get("roll_outcomes"):   # UAT 23 Okt — roll Tukar Barang kembali menunggu pengganti, saldo tukar pulih
             rep = next((x for x in ret.get("replacement_orders") or [] if x.get("order_id") == so["id"]), {})
@@ -259,8 +267,9 @@ async def on_replacement_cancelled(so: Dict[str, Any], actor: Dict[str, Any]) ->
             per_roll = {"exchange_pending": True,
                         "exchange_credit_open": round(float(ret.get("exchange_credit_open") or 0) + float(rep.get("credit_applied") or 0), 2),
                         "replaced_roll_ids": [r for r in ret.get("replaced_roll_ids") or [] if r not in set(obl_rolls)]}
-        await db.sales_returns.update_one({"id": rid, "replacement_order_id": so["id"]}, {
-            "$set": {"replacement_order_id": "", "replacement_order_number": "", "updated_at": now_iso(), **per_roll},
+        await db.sales_returns.update_one({"id": rid, "replacement_history.order_id": {"$ne": so["id"]}}, {
+            "$set": {"replacement_order_id": sisa.get("order_id") or "", "replacement_order_number": sisa.get("order_number") or "",
+                     "updated_at": now_iso(), **per_roll},
             "$unset": {"replacement_summary": ""},
             "$push": {"replacement_history": {"order_id": so["id"], "order_number": so.get("number", ""),
                                               "cancelled_at": now_iso(), "by": actor.get("name", "")}}})
