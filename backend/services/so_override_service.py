@@ -6,6 +6,7 @@ metode · tanggal · termin · cara bayar & rekening tujuan [PM-T2] · catatan) 
 diskon). Harga/diskon hanya bila datang bersama permintaan yang disetujui (`permintaan`).
 Reservasi mengikuti mesin yang ada (lepas sebagian / alokasi FEFO + backorder).
 """
+import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,6 +15,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import now_iso, safe_doc
+from services import atomic_claim as saga
 from services import so_approvals
 from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
@@ -398,44 +400,86 @@ def _per_roll(rolls: List[Dict[str, Any]]) -> Dict[str, float]:
 
 
 async def _pulihkan_stok(order: Dict[str, Any], pegang: Dict[str, Dict[str, float]]) -> None:
-    """G1-I — koreksi gagal di tengah: pesanan memegang lagi roll yang SAMA seperti semula (`pegang` = {barang: {roll:
-    panjang}}); lotnya sudah dipegang sebelumnya, jadi aturan lot toko tidak ditanyakan ulang. Roll yang sudah diambil
-    orang lain diganti menurut aturan lot, dan sisanya tercatat sebagai kekurangan. Gagal memulihkan dicatat di log
-    saja, supaya galat asalnya yang sampai ke pemakai."""
-    pulih, kurang_lagi = set(), set()
+    """G1-I — koreksi gagal di tengah: rollnya dikembalikan. Gagal memulihkan dicatat di log saja, supaya galat asalnya
+    yang sampai ke pemakai."""
     try:
-        ctx = await ap.dari_pesanan(order)
-        gudang = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
-        for pid, semula in pegang.items():
-            kini = _per_roll(await _held(order["id"], pid))
-            if kini == semula:
-                continue
-            pulih.add(pid)
-            if kini:
-                await _release(order["id"], pid, sum(kini.values()) + 1)
-            for rid, qty in semula.items():
-                try:
-                    rolls = await ap.cadangkan_roll(ctx, pid, [{"roll_id": rid, "take_qty": qty}], campur=True)
-                    await record_reservation_movements(pid, rolls, order["id"], gudang)
-                except HTTPException as exc:
-                    logger.warning("[so_override] roll %s tidak bisa dipegang lagi oleh %s: %s", rid,
-                                   order.get("number"), exc.detail)
-            kurang = round(sum(semula.values()) - _qty(await _held(order["id"], pid)), 2)
-            if kurang > EPS:
-                kurang_lagi.add(pid)
-                await _reserve(ctx, order, pid, kurang)
-        if not pulih:
-            return
-        if order["status"] in ("approved", "confirmed"):
-            from services.roll_service import set_order_rolls_status
-            await set_order_rolls_status(order["id"], "committed")
-        items = [dict(i) for i in order.get("items") or []]
-        await ap.simpan_pesanan({"id": order["id"]}, {"$set": {"items": items, **await _susun_alokasi(
-            ctx, order, items, pulih, "sistem (koreksi dibatalkan)", kurang_lagi)}})
-        if order["status"] == "confirmed":
-            await _regen_tasks(order["id"], "Sistem")
+        await _kembalikan_roll(order, pegang, set())
     except Exception as exc:  # noqa: BLE001
         logger.error("[so_override] stok %s tidak pulih sesudah koreksi gagal: %s", order.get("number"), exc)
+
+
+async def urungkan(order_id: str, amendment_id: str) -> None:
+    """G7-T — penerapan `amendment_id` mati sebelum pesanannya tersimpan: pesanan memegang lagi roll semula (dicatat di
+    kuncinya sebelum stok disentuh), saldo dihitung ulang, lalu kuncinya dilepas. Tidak ada peninggalan = tidak ada yang
+    dikerjakan; aman diulang."""
+    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or {}
+    kunci = order.get(saga.LOCK) or {}
+    if (kunci.get("niat") or {}).get("amendment_id") != amendment_id:
+        return
+    await _ke_semula(order, json.loads((kunci.get("langkah") or {}).get("pegang") or "{}"))
+
+
+async def pegangan(order_id: str, pid: str) -> str:
+    """Roll barang itu yang kini dipegang pesanan, untuk niat pekerjaan yang akan menukarnya."""
+    return json.dumps({pid: _per_roll(await _held(order_id, pid))})
+
+
+async def lanjutkan_ganti_roll(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — Ganti Roll yang mati di tengah belum mengubah pesanannya (kuncinya lepas pada tulisan yang sama): roll semula
+    dipegang lagi, dan orangnya tinggal memilih roll sekali lagi."""
+    from services import niat
+    async with kunci_pesanan(doc["id"], "ganti roll"):
+        order = safe_doc(await niat.ambil_kunci("sales_orders", doc, "so_line_reallocate"))
+        await _ke_semula(order, json.loads(order[saga.LOCK]["niat"]["pegang"]))
+    return {"id": doc["id"]}
+
+
+async def _ke_semula(order: Dict[str, Any], pegang: Dict[str, Dict[str, float]]) -> None:
+    """Pasangan `_kembalikan_roll` untuk proses yang mati: saldonya ikut dihitung ulang, lalu kunci pesanannya dilepas."""
+    if pegang:
+        await _kembalikan_roll(order, pegang, set(pegang))
+        from services.roll_service import rebuild_balance
+        for pid in pegang:
+            for wid in await db.inventory_rolls.distinct("warehouse_id", {"product_id": pid, "owner_entity_id": order["entity_id"]}):
+                await rebuild_balance(pid, wid, order["entity_id"])
+    await saga.release("sales_orders", order["id"], order[saga.LOCK]["token"])
+
+
+async def _kembalikan_roll(order: Dict[str, Any], pegang: Dict[str, Dict[str, float]], pulih: set) -> None:
+    """Pesanan memegang lagi roll yang SAMA seperti semula (`pegang` = {barang: {roll: panjang}}); lotnya sudah dipegang
+    sebelumnya, jadi aturan lot toko tidak ditanyakan ulang. Roll yang sudah diambil orang lain diganti menurut aturan lot,
+    dan sisanya tercatat sebagai kekurangan. `pulih` = barang yang alokasinya disusun ulang walau rollnya sudah sama."""
+    kurang_lagi = set()
+    ctx = await ap.dari_pesanan(order)
+    gudang = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    for pid, semula in pegang.items():
+        kini = _per_roll(await _held(order["id"], pid))
+        if kini == semula:
+            continue
+        pulih.add(pid)
+        if kini:
+            await _release(order["id"], pid, sum(kini.values()) + 1)
+        for rid, qty in semula.items():
+            try:
+                rolls = await ap.cadangkan_roll(ctx, pid, [{"roll_id": rid, "take_qty": qty}], campur=True)
+                await record_reservation_movements(pid, rolls, order["id"], gudang)
+            except HTTPException as exc:
+                logger.warning("[so_override] roll %s tidak bisa dipegang lagi oleh %s: %s", rid,
+                               order.get("number"), exc.detail)
+        kurang = round(sum(semula.values()) - _qty(await _held(order["id"], pid)), 2)
+        if kurang > EPS:
+            kurang_lagi.add(pid)
+            await _reserve(ctx, order, pid, kurang)
+    if not pulih:
+        return
+    if order["status"] in ("approved", "confirmed"):
+        from services.roll_service import set_order_rolls_status
+        await set_order_rolls_status(order["id"], "committed")
+    items = [dict(i) for i in order.get("items") or []]
+    await ap.simpan_pesanan({"id": order["id"]}, {"$set": {"items": items, **await _susun_alokasi(
+        ctx, order, items, pulih, "sistem (koreksi dibatalkan)", kurang_lagi)}})
+    if order["status"] == "confirmed":
+        await _regen_tasks(order["id"], "Sistem")
 
 
 async def _susun_alokasi(ctx: "ap.KonteksPesanan", order: Dict[str, Any], items: List[Dict[str, Any]], touched: set,
@@ -510,8 +554,10 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
                 can_loosen_term: bool = False, permintaan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Terapkan perubahan ke pesanan → `{order, changes, city_impact}`. `permintaan` (G6-B, dari `permintaan_perubahan_service.terapkan`):
     `updated_at` pesanan yang dinilai (berubah = 409, tidak ada yang ditulis), `kunci_nilai` (nilai/termin ikut berubah),
-    `order_discount_percent`, `lepas_kota` (kota tujuan kirim bila roll di luarnya dilepas), `header_tambahan`, `riwayat` (tulisan jejak yang ikut tersimpan bersama perubahan), dan dua kait:
-    `sesudah_klaim(dokumen_terkunci)` sesudah pesanan terkunci tetapi sebelum stok disentuh, `gagal()` bila sesudahnya tidak jadi tersimpan.
+    `order_discount_percent`, `lepas_kota` (kota tujuan kirim bila roll di luarnya dilepas), `header_tambahan`, `riwayat` (tulisan jejak yang ikut tersimpan bersama perubahan), dan tiga kait:
+    `sesudah_klaim(dokumen_terkunci)` sesudah pesanan terkunci tetapi sebelum stok disentuh, `sebelum_simpan(perubahan, dampak_kota)`
+    tepat sebelum pesanannya ditulis, `gagal()` bila sesudahnya tidak jadi tersimpan. `amendment_id` = niat di kunci
+    pesanannya (G7-T): prosesnya mati sebelum tersimpan → `urungkan`, sesudahnya → `rampungkan`.
 
     Kunci bersama pesanan dipegang sampai tugas gudang dan semua turunannya selesai: pindai, kirim, faktur, dan uang masuk
     menunggu, jadi tidak ada yang bekerja dengan angka separuh jadi."""
@@ -521,7 +567,6 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
 
 async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *, can_loosen_term: bool,
                     permintaan: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    from services import atomic_claim as saga
     minta = permintaan or {}
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
@@ -568,7 +613,7 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
     # lagi dengan isi yang dinilai pengusul.
     terkunci = await saga.claim_terbaca("sales_orders", order, "so_override", actor=actor.get("name", ""), precondition={
         "status": order["status"], **({"updated_at": minta["updated_at"]} if minta.get("updated_at") else {})},
-        detail=minta.get("bila_berubah") or "")
+        detail=minta.get("bila_berubah") or "", niat={"amendment_id": minta["amendment_id"]} if minta.get("amendment_id") else None)
     patch = dict(hdr_patch)
     pegang: Dict[str, Dict[str, float]] = {}
     try:
@@ -576,6 +621,8 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
             await minta["sesudah_klaim"](terkunci)
         for pid in {*qty_plan, *(i["product_id"] for i in baru), *(d["product_id"] for d in dampak), *hitung_ulang}:
             pegang[pid] = _per_roll(await _held(order_id, pid))
+        if pegang and minta.get("amendment_id"):   # sebelum stok disentuh; dibaca `urungkan`
+            await saga.catat("sales_orders", terkunci, pegang=json.dumps(pegang))
         if line_touch:
             items = [dict(i) for i in order.get("items") or []]
             by_pid = {i["product_id"]: i for i in items}
@@ -605,6 +652,8 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
         jejak = minta.get("riwayat") or {}
         ubah = saga.finish_set({**patch, **(jejak.get("$set") or {})})
         ubah.update({k: v for k, v in jejak.items() if k != "$set"})
+        if minta.get("sebelum_simpan"):
+            await minta["sebelum_simpan"](diff, dampak)
         await ap.simpan_pesanan({"id": order_id}, ubah)
     except Exception:
         # galat sesudah pesanan tersimpan (merapikan roll tahanan) = perubahannya sudah berlaku: stok dan notanya tetap
@@ -622,7 +671,8 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
                                              actor.get("name", ""))
     if line_touch and order["status"] == "confirmed":
         await _regen_tasks(order_id, actor.get("name", ""))
-    await _sesudah_ubah(order, actor)
+    from services.customer_service import _order_grand_total
+    await _sesudah_ubah(order_id, _order_grand_total(order), order.get("payment_term_code") or "", actor)
     return {"order": safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})), "changes": diff,
             "city_impact": dampak}
 
@@ -632,16 +682,26 @@ def _uang_masuk(order: Dict[str, Any]) -> bool:
     return _order_paid(order) > EPS
 
 
-async def _sesudah_ubah(order: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """Turunan sesudah perubahan tersimpan; `order` = pesanan sebelum diubah."""
-    order_id = order["id"]
+async def rampungkan(order_id: str, awal: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G7-T — perubahannya sudah tersimpan tetapi prosesnya mati: jalankan semua turunannya (tiap langkah aman diulang).
+    `awal` = `amendment_service.keadaan_awal`."""
+    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
+    await ap.rapikan(order)
+    gugur = [p for p in order.get("pending_approvals") or [] if p.get("type") == "special_price" and p.get("status") == "cancelled"]
+    await so_approvals.cancel_price_docs(db, gugur, "Baris dihapus saat pesanan diubah", actor.get("name", ""))
+    if order["status"] == "confirmed":
+        await _regen_tasks(order_id, actor.get("name", ""))
+    await _sesudah_ubah(order_id, awal["nilai_awal"], awal["termin_awal"], actor)
+
+
+async def _sesudah_ubah(order_id: str, nilai_lama: float, termin_lama: str, actor: Dict[str, Any]) -> None:
+    """Turunan sesudah perubahan tersimpan; `nilai_lama`/`termin_lama` = sebelum diubah."""
     from services import ar_allocation_service as _aas
     await _aas._segarkan(order_id)   # status bayar selalu dihitung lagi dari pesanan tersimpan, bukan dari uang yang terbaca tadi
     # CR-T3 — titik `pesanan_diubah` SESUDAH perubahan tersimpan, hanya bila nilai tagihan naik atau termin lebih
     # longgar: perubahan tetap berlaku; gagal diperiksa → "Tahan kredit".
     from services import credit_gate as _cg
-    from services.customer_service import _order_grand_total
-    await _cg.after_order_changed(order_id, _order_grand_total(order), order.get("payment_term_code") or "", actor)
+    await _cg.after_order_changed(order_id, nilai_lama, termin_lama, actor)
     # G2-A T2 (10-CC-02) — jadwal tagihan + kode bayar ikut nilai/termin baru, tahan bayar disegarkan (tidak melempar)
     from services import billing_schedule_service as _bss
     from services import pay_hold_service as _phs

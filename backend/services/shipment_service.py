@@ -60,6 +60,8 @@ async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: st
         raise HTTPException(status_code=400, detail="Task ini bukan outbound task")
     if task.get("status") in NON_DISPATCHABLE:
         raise HTTPException(status_code=400, detail=f"Task tidak bisa dispatch (status: {task.get('status')})")
+    from services import amendment_service   # G6-B — perubahan yang terhenti di tengah: nilainya belum tentu final
+    await amendment_service.tolak_bila_belum_tuntas(task.get("order_id") or "")
     # PK-37 (K-03) — PERIKSA periode buku hari ini (jurnal pendapatan & HPP PT pesanan) sebelum roll dipindah.
     from services.book_date import periksa_periode_dokumen_409
     _so = await db.sales_orders.find_one({"id": task.get("order_id")}, {"_id": 0, "entity_id": 1}) or {}

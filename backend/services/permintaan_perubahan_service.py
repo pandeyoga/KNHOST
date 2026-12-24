@@ -44,6 +44,7 @@ from core_utils import next_doc_number, now_iso, rupiah, safe_doc, timeline_entr
 from db import db
 from services import alokasi_pesanan as ap
 from services import amendment_service as amd_svc
+from services import atomic_claim as saga
 from services import pesanan_ganti_kota as ganti_kota
 from services import pintu_status
 from services import so_override_service as mesin
@@ -75,6 +76,8 @@ PESAN_DISIAPKAN = ("Barang pesanan ini sudah disiapkan gudang, jadi barang, juml
                    "Untuk menambah, buat kiriman susulan lewat pesanan baru. Untuk mengurangi atau menukar, ajukan retur "
                    "sesudah barangnya diterima.")
 LEPAS, PEGANG = "lepas", "pegang"
+#: perubahan yang terjadi sendiri karena koreksinya; ditambahkan ke daftar perubahan permintaan sesudah berlaku
+IKUTAN = ("special_price_cancelled", "city_release")
 HARGA_DISKON = (*mesin.PRICE_FIELDS, "order_discount_percent")
 
 
@@ -853,12 +856,7 @@ async def _ajukan(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str, 
     amd.update(isi)
     await db[amd_svc.AMD_COLL].insert_one(dict(amd))
     if not p["requires_approval"]:
-        try:
-            return await amd_svc._apply(amd, actor, auto=True)
-        except Exception:
-            if not await sudah_berlaku(amd):   # tidak jadi berlaku → tidak meninggalkan permintaan yatim
-                await _hapus(amd["id"])
-            raise
+        return await amd_svc.jalankan(amd, actor, auto=True)
     await _mengalah(amd)
     from services import doc_refs_service as _refs
     await _refs.safe_link(("doc_amendment", amd["id"]), ("sales_order", order["id"]), "amends", note=alasan["label"])
@@ -985,23 +983,40 @@ async def tutup_yang_mustahil(order_id: str) -> int:
 
 
 # ── Terapkan (dipanggil `amendment_service._apply`) ─────────────────────────────────────────────────────────────────
-async def sudah_berlaku(amd: Dict[str, Any]) -> bool:
-    """Perubahannya sudah tersimpan di pesanan? (ditulis bersama perubahannya, satu tulisan)"""
-    return bool(await db.sales_orders.find_one({"id": amd["doc_id"], "applied_change_ids": amd["id"]}, {"_id": 1}))
-
-
 async def terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Terapkan permintaan ke pesanan → `result_refs`. Semua syarat diperiksa lagi terhadap pesanan TERKINI; nota terbit
     sesudah pesanan terkunci dan sebelum stok disentuh, dan dibatalkan bila perubahannya tidak jadi tersimpan. Faktur dibaca
-    di dalam kunci bersama, dan penerbit faktur menunggu kunci yang sama, jadi keduanya tidak bisa saling melewatkan."""
+    di dalam kunci bersama, dan penerbit faktur menunggu kunci yang sama, jadi keduanya tidak bisa saling melewatkan.
+
+    Tahan mati (G7-T): batasnya satu tulisan pesanan (`applied_change_ids`). Mati sebelum itu → `urungkan`, lalu dinilai
+    dan diterapkan lagi; sesudahnya → tinggal turunannya (`mesin.rampungkan`, `_rampungkan`)."""
     async with kunci_pesanan(amd["doc_id"], "ubah pesanan"):
-        return await _terapkan(amd, actor)
+        if await amd_svc.sudah_berlaku(amd):   # diteruskan sesudah terhenti
+            await mesin.rampungkan(amd["doc_id"], amd[saga.LOCK]["langkah"], actor)
+        else:
+            await _ubah_pesanan(amd, actor)
+        return await _rampungkan(amd, actor)
 
 
-async def _terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
-    from services import atomic_claim as saga
+def ref_pesanan(amd: Dict[str, Any]) -> Dict[str, Any]:
+    return {"rel": "applied_to", "doc_type": "sales_order", "doc_id": amd["doc_id"], "doc_number": amd.get("doc_number", ""),
+            "note": "pesanan diperbarui"}
+
+
+async def urungkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Penerapan yang mati sebelum pesanannya tersimpan: notanya dibatalkan dan rollnya dikembalikan."""
+    await _batalkan_nota(amd, actor)
+    await mesin.urungkan(amd["doc_id"], amd["id"])
+
+
+async def _batalkan_nota(amd: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services import credit_note_service as cns
-    from services import doc_refs_service as _refs
+    nota = await amd_svc.nota_permintaan(amd["id"])
+    if nota:
+        await cns.void(nota["id"], "Perubahan pesanan tidak jadi tersimpan", actor)
+
+
+async def _ubah_pesanan(amd: Dict[str, Any], actor: Dict[str, Any]) -> None:
     order = await amd_svc._load_order(amd["doc_id"])
     asli = {k: v for k, v in copy.deepcopy(order).items() if k != saga.LOCK}
     minta = (amd.get("payload") or {}).get("permintaan") or {}
@@ -1023,9 +1038,10 @@ async def _terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str
                     "nilai_berbeda", 409)
     await _periksa_nilai(r)
     r["uang"] = await _dampak_uang(r)   # uang & faktur SAAT INI, bukan saat diajukan
-    kota = await _kota_lain(r, minta.get("other_city_rolls") or "")
+    kota = _pindah_kota(await _kota_lain(r, minta.get("other_city_rolls") or ""))
+    await amd_svc.keadaan_awal(amd, order, kini={
+        "payment_impact": r["uang"]["payment"], "invoice_impact": r["uang"]["invoice"], "method_label": _label_cara(r)})
     faktur = await _faktur(order["id"]) if r["bernilai"] and abs(r["delta"]) >= EPS else None
-    nota: Dict[str, Any] = {}
 
     async def _sesudah_klaim(terkunci: Dict[str, Any]) -> None:
         """Hitungan di atas hanya sah bila dokumen hasil klaim sama persis dengan yang dihitung; berbeda → 409, belum ada
@@ -1033,20 +1049,26 @@ async def _terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str
         if {k: v for k, v in safe_doc(terkunci).items() if k != saga.LOCK} != asli:
             raise tolak(PESAN_BERUBAH, "pesanan_berubah", 409)
         if faktur:
-            nota.update(await _terbitkan_nota(amd, order, r, faktur, actor))
+            await _terbitkan_nota(amd, order, r, faktur, actor)
+
+    async def _sebelum_simpan(diff: List[Dict[str, Any]], dampak: List[Dict[str, Any]]) -> None:
+        ikutan = [c for c in diff if c["field"] in IKUTAN]
+        if ikutan and saga.LOCK in amd:
+            await saga.catat(amd_svc.AMD_COLL, amd, ikutan=ikutan, hasil_kota=[
+                {k: v for k, v in d.items() if not isinstance(v, dict)} for d in dampak])
 
     async def _batalkan() -> None:
-        if nota:
-            await cns.void(nota["id"], "Perubahan pesanan tidak jadi tersimpan", actor)
+        await _batalkan_nota(amd, actor)
 
     body = {"header": minta.get("header") or {}, "lines": minta["lines"], "add_items": minta["add_items"],
             "note": amd.get("note") or amd["reason_label"]}
     try:
-        hasil = await mesin.apply(order["id"], body, actor, can_loosen_term=True, permintaan={
-            "updated_at": order.get("updated_at"), "bila_berubah": {"code": "pesanan_berubah", "message": PESAN_BERUBAH},
+        await mesin.apply(order["id"], body, actor, can_loosen_term=True, permintaan={
+            "amendment_id": amd["id"], "updated_at": order.get("updated_at"),
+            "bila_berubah": {"code": "pesanan_berubah", "message": PESAN_BERUBAH},
             "kunci_nilai": r["bernilai"] or r["termin_berubah"],
-            "order_discount_percent": minta.get("order_discount_percent"), "lepas_kota": _pindah_kota(kota).get("fulfillment_city", ""),
-            "header_tambahan": _pindah_kota(kota), "sesudah_klaim": _sesudah_klaim, "gagal": _batalkan,
+            "order_discount_percent": minta.get("order_discount_percent"), "lepas_kota": kota.get("fulfillment_city", ""),
+            "header_tambahan": kota, "sesudah_klaim": _sesudah_klaim, "sebelum_simpan": _sebelum_simpan, "gagal": _batalkan,
             "riwayat": {"$set": {"last_amendment_id": amd["id"], "last_amendment_number": amd["number"]},
                         "$inc": {"amendment_count": 1}, "$addToSet": {"applied_change_ids": amd["id"]},
                         "$push": {"timeline": timeline_entry(
@@ -1054,24 +1076,30 @@ async def _terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str
                             _ringkas(amd))}}})
     except mesin.OverrideError as exc:
         raise amd_svc.AmendmentError(str(exc)) from exc
-    refs = [{"rel": "applied_to", "doc_type": "sales_order", "doc_id": order["id"], "doc_number": order.get("number", ""),
-             "note": "pesanan diperbarui"}]
-    kini = {"payment_impact": r["uang"]["payment"], "invoice_impact": r["uang"]["invoice"], "method_label": _label_cara(r)}
+
+
+async def _rampungkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Sesudah pesanan tersimpan: isi dokumen permintaan, tautan, nota, dan kabar. Aman diulang."""
+    from services import credit_note_service as cns
+    from services import doc_refs_service as _refs
+    langkah = (amd.get(saga.LOCK) or {}).get("langkah") or {}
+    kini = dict(langkah.get("kini") or {})
+    if langkah.get("ikutan"):
+        kini["changes"] = [c for c in amd["changes"] if c.get("field") not in IKUTAN] + langkah["ikutan"]
+        kini["city_result"] = langkah.get("hasil_kota") or []
+    await db[amd_svc.AMD_COLL].update_one({"id": amd["id"]}, {"$set": {**kini, "updated_at": now_iso()}})
     amd = {**amd, **kini}
-    await db[amd_svc.AMD_COLL].update_one({"id": amd["id"]}, {"$set": kini})
-    tambahan = [c for c in hasil["changes"] if c["field"] in ("special_price_cancelled", "city_release")]
-    if tambahan:
-        await db[amd_svc.AMD_COLL].update_one({"id": amd["id"]}, {
-            "$push": {"changes": {"$each": tambahan}},
-            "$set": {"city_result": [{k: v for k, v in d.items() if not isinstance(v, dict)} for d in hasil["city_impact"]]}})
+    order = await amd_svc._load_order(amd["doc_id"])
+    refs = [ref_pesanan(amd)]
     await _refs.safe_link(("doc_amendment", amd["id"]), ("sales_order", order["id"]), "amends", note=amd["reason_label"])
+    nota = await amd_svc.nota_permintaan(amd["id"]) if amd.get("changes_value") else None
     if nota:
         await cns.settle(nota["id"], actor)
         await _refs.safe_link(("credit_note", nota["id"]), ("sales_order", order["id"]), "corrects", note=amd["reason_label"])
         await _refs.safe_link(("credit_note", nota["id"]), ("doc_amendment", amd["id"]), "issued_by", note=amd["reason_label"])
         refs.append({"rel": "issued", "doc_type": nota["kind"], "doc_id": nota["id"], "doc_number": nota["number"],
                      "note": rupiah(nota["gross_amount"])})
-    await _beri_tahu_finance(amd, order, faktur, nota)
+    await _beri_tahu_finance(amd, order, nota)
     await _kabari_sales(amd, order, actor)
     return refs
 
@@ -1119,11 +1147,11 @@ async def _beri_tahu_penyetuju(amd: Dict[str, Any], roles: List[str]) -> None:
                      action_type="amendment", action_id=amd["id"], action_role=role)
 
 
-async def _beri_tahu_finance(amd, order, faktur, nota) -> None:
+async def _beri_tahu_finance(amd, order, nota) -> None:
     bayar = amd.get("payment_impact") or {}
     pesan = []
     if nota:
-        pesan.append(f"Faktur Pajak {faktur.get('number', '')} perlu diganti: nilai {order.get('number')} berubah lewat "
+        pesan.append(f"Faktur Pajak {nota.get('tax_invoice_number', '')} perlu diganti: nilai {order.get('number')} berubah lewat "
                      f"{'Nota Debit' if nota['kind'] == 'debit_note' else 'Nota Kredit'} {nota['number']} "
                      f"({rupiah(nota['gross_amount'])}).")
     if float(bayar.get("overpaid_after") or 0) >= EPS:

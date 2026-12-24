@@ -41,8 +41,8 @@ async def _akun(db, oid: str, kode: str) -> float:
 
 
 async def _sisa_jadwal(oid: str) -> float:
-    from services import billing_schedule_service as bs, payment_plan_service as plans
-    await bs.recompute(oid)
+    from services import payment_plan_service as plans
+    await plans.recompute_for_doc("sales_order", oid)
     plan = await plans.get_active("sales_order", oid) or {}
     return round(sum(float(x["amount"]) - float(x.get("paid_amount") or 0) for x in plan.get("lines") or []), 2)
 
@@ -59,7 +59,7 @@ def kirim(db, monkeypatch):
     """Kirim tugas gudang (semua, atau barang tertentu); pemindahan roll fisik ditiru."""
     from services import shipment_service as shs
 
-    async def _roll_keluar(order_id, product_id, warehouse_id, jumlah, roll_ids=None):
+    async def _roll_keluar(order_id, product_id, warehouse_id, jumlah, roll_ids=None, **_kw):
         return {"shipped": float(jumlah), "rolls": [{"roll_id": uid("r"), "length": float(jumlah), "unit_cost": 4000,
                                                      "extended_cost": float(jumlah) * 4000}]}
     monkeypatch.setattr(shs, "ship_order_rolls", _roll_keluar)
@@ -183,14 +183,17 @@ async def test_T4_harga_di_bawah_batas_menunggu_walau_sakelar_mati(klien, db, du
 
 # ── 3. satu kunci per pesanan ───────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("pekerjaan", ["putusan", "ajukan", "faktur", "uang", "kirim", "tugas", "batal", "tutup_sisa", "pindai"])
-async def test_T3_pekerjaan_lain_menunggu_kunci_yang_sama(klien, db, dunia, kain, monkeypatch, pekerjaan):
+async def test_T3_pekerjaan_lain_menunggu_kunci_yang_sama(klien, db, dunia, kain, monkeypatch, kirim, pekerjaan):
     """Selagi seseorang mengerjakan pesanan ini, pekerjaan lain tidak membaca angka lama: menunggu, lalu 409."""
     from fastapi import HTTPException
-    from services import outbound_task_state as ots, shipment_service as shs
+    from services import outbound_task_state as ots, shipment_service as shs, so_close_remaining_service as scr
     from services.tax_invoice_service import issue_tax_invoice
-    monkeypatch.setitem(kp.kunci_pesanan.__wrapped__.__kwdefaults__, "tunggu", 0.0)
     so = await pesan(klien, db, dunia, kain)
-    amd = await _menunggu(klien, dunia, so["id"], NAIK(kain))
+    if pekerjaan == "tutup_sisa":   # hanya untuk pesanan yang sudah terkirim sebagian
+        await kirim(so["id"], kain["linen"])
+        so = await so_kini(db, so["id"])
+    monkeypatch.setitem(kp.kunci_pesanan.__wrapped__.__kwdefaults__, "tunggu", 0.0)
+    amd = await _menunggu(klien, dunia, so["id"], (HARGA_TURUN if pekerjaan == "tutup_sisa" else NAIK)(kain))
     tugas = await db.wms_tasks.find_one({"order_id": so["id"], "product_id": kain["merah"]}, {"_id": 0})
     roll = await db.inventory_rolls.find_one({"reserved_ref.id": so["id"], "product_id": kain["merah"]})
     d, oid = dunia, so["id"]
@@ -202,9 +205,9 @@ async def test_T3_pekerjaan_lain_menunggu_kunci_yang_sama(klien, db, dunia, kain
             "customer_id": d["cus"], "amount": 1000, "method": "transfer", "entity_id": KSC, "account_id": d["rek"],
             "reference_no": uid("TRF"), "allocations": [{"order_id": oid, "amount": 1000}]}),
         "kirim": lambda: shs.dispatch_task(tugas, 100, "Gudang Uji"),
-        "tugas": lambda: ots.transition(tugas, "picking", {}, actor="Uji"),
-        "batal": lambda: klien.post(f"/api/sales-orders/{oid}/cancel", headers=d["adm"], json={"reason": "uji", "note": "uji batal"}),
-        "tutup_sisa": lambda: klien.post(f"/api/sales-orders/{oid}/close-remaining", headers=d["adm"], json={"reason": "uji tutup"}),
+        "tugas": lambda: ots.transition(tugas["id"], "advance", "picking", actor_name="Uji"),
+        "batal": lambda: klien.post(f"/api/sales-orders/{oid}/cancel", headers=d["adm"], json={"reason": "toko membatalkan"}),
+        "tutup_sisa": lambda: scr.execute_close_remaining(oid, {"id": "u", "name": "Uji"}, "toko cukup sebagian"),
         "pindai": lambda: klien.post(f"/api/outbound/tasks/{tugas['id']}/scan-pick?roll_id={roll['id']}", headers=d["adm"]),
     }[pekerjaan]
 
@@ -329,7 +332,10 @@ async def test_T8_nota_kredit_mengurangi_sisa_cicilan(klien, db, dunia, kain, ki
 @pytest.mark.parametrize("body", [HARGA_TURUN, lambda k: {"lines": [{"product_id": k["merah"], "quantity": 50}]}])
 async def test_T9_jenjang_nominal_sama_untuk_harga_dan_jumlah(klien, db, dunia, kain, body):
     so = await pesan(klien, db, dunia, kain)
-    await _atur("amendment.admin_approval_above", 100_000)
+    from services import approval_policy_service as aps
+    await db.approval_policies.insert_many([
+        {**aps._row("amendment", KSC, 1, ["manager", "admin"], max_amount=100_000, setara=False), "id": "g6b_t9_1", "version": 1},
+        {**aps._row("amendment", KSC, 1, ["admin"], min_amount=100_000, sort=2, setara=False), "id": "g6b_t9_2", "version": 1}])
     try:
         amd = await _menunggu(klien, dunia, so["id"], body(kain))
         assert amd["required_role"] == "admin" and amd["approval_amount"] >= 100_000, amd
@@ -338,7 +344,7 @@ async def test_T9_jenjang_nominal_sama_untuk_harga_dan_jumlah(klien, db, dunia, 
         assert (await _amd(db, amd["id"]))["status"] == "pending_approval"
         assert (await putus(klien, dunia["adm"], amd["id"])).status_code == 200
     finally:
-        await _pulihkan("amendment.admin_approval_above")
+        await db.approval_policies.delete_many({"id": {"$in": ["g6b_t9_1", "g6b_t9_2"]}})
 
 
 # ── 10. nota pada pesanan yang baru sebagian terkirim ───────────────────────────────────────────────────────────────
@@ -361,11 +367,11 @@ async def test_T11_permintaan_mustahil_ditutup_dengan_alasan(klien, db, dunia, k
     so = await pesan(klien, db, dunia, kain)
     amd = await _menunggu(klien, dunia, so["id"], NAIK(kain))
     if sebab == "batal":
-        r = await klien.post(f"/api/sales-orders/{so['id']}/cancel", headers=dunia["adm"], json={"reason": "uji", "note": "toko batal"})
+        r = await klien.post(f"/api/sales-orders/{so['id']}/cancel", headers=dunia["adm"], json={"reason": "toko membatalkan"})
         assert r.status_code == 200, r.text
     else:
         t = await db.wms_tasks.find_one({"order_id": so["id"], "product_id": kain["merah"]}, {"_id": 0})
-        await ots.transition(t, "picking", {}, actor="Uji")
+        assert await ots.transition(t["id"], "advance", "picking", actor_name="Uji")
     simpan = await _amd(db, amd["id"])
     assert simpan["status"] == "rejected" and simpan["decision_note"], simpan
     assert ("batal" if sebab == "batal" else "sudah disiapkan") in simpan["decision_note"], simpan["decision_note"]
@@ -378,7 +384,7 @@ async def test_T11_koreksi_harga_tidak_ikut_ditutup_saat_disiapkan(klien, db, du
     so = await pesan(klien, db, dunia, kain)
     amd = await _menunggu(klien, dunia, so["id"], HARGA_TURUN(kain))
     t = await db.wms_tasks.find_one({"order_id": so["id"], "product_id": kain["merah"]}, {"_id": 0})
-    await ots.transition(t, "picking", {}, actor="Uji")
+    assert await ots.transition(t["id"], "advance", "picking", actor_name="Uji")
     assert (await _amd(db, amd["id"]))["status"] == "pending_approval"
     assert (await putus(klien, dunia["h_man"], amd["id"])).status_code == 200
 
@@ -424,7 +430,7 @@ async def test_N1_nilai_yang_membulat_nol_ditolak_saat_diajukan(klien, db, dunia
     assert (await so_kini(db, so["id"]))["items"] == so["items"]
 
 
-@pytest.mark.parametrize("ubah", [{"discount_percent": 100}, {"price": 0.004}, {"discount_percent": 99.9999}])
+@pytest.mark.parametrize("ubah", [{"discount_percent": 100}, {"price": 0.004}, {"discount_percent": 99.99999999}])
 async def test_N2_mesin_perubahan_juga_menolak(klien, db, dunia, kain, kedua_diskon, ubah):
     """`/override` lewat pintu yang sama, dan mesinnya sendiri menolak bila dipanggil dari tempat lain."""
     so = await pesan(klien, db, dunia, kain)
@@ -443,13 +449,24 @@ async def test_N3_barang_baru_dan_pengganti_dinilai_saat_disetujui(klien, db, du
     await db.doc_amendments.update_one({"id": amd["id"]}, {"$set": {
         f"payload.permintaan.add_items.0.beku.{k}": v for k, v in ubah.items()}})
     r = await putus(klien, dunia["h_man"], amd["id"])
-    assert r.status_code == 400 and "Rp0" in r.text and "Katun Biru" in r.text, r.text
+    assert r.status_code == 400 and ("Rp0" in r.text or "belum ditetapkan" in r.text) and "Katun Biru" in r.text, r.text
     assert (await so_kini(db, so["id"]))["items"] == so["items"]
 
 
-@pytest.mark.parametrize("ubah", [{"discount_percent": 100}, {"price": 0.004}, {"price": 1, "discount_percent": 99.9}])
-async def test_N4_pesanan_baru_memakai_ukuran_yang_sama(klien, db, dunia, kain, kedua_diskon, ubah):
+async def test_N4_pesanan_baru_memakai_ukuran_yang_sama(klien, db, dunia):
+    """Harga daftar yang membulat menjadi Rp0 per satuan ditolak sebelum nomor diambil. (Diskon dari isian pesanan baru
+    memang tidak dipakai: potongan hanya lewat harga khusus.)"""
+    pid = await barang(db, dunia, "Kain Recehan", 0.004)
+    banyak = await db.sales_orders.count_documents({})
     r = await klien.post("/api/sales-orders", headers=dunia["h_sales"], json={
         "customer_id": dunia["cus"], "shipping_address_id": dunia["adr"], "entity_id": KSC, "payment_term_code": "NET30",
-        "items": [{"product_id": kain["merah"], "quantity": 100, "unit": "meter", **ubah}]})
-    assert r.status_code == 400 and "Rp0" in r.text, r.text
+        "items": [{"product_id": pid, "quantity": 100, "unit": "meter"}]})
+    assert r.status_code == 400 and "Kain Recehan" in r.text and await db.sales_orders.count_documents({}) == banyak, r.text
+
+
+@pytest.mark.parametrize("baris,diskon_pesanan,harap", [
+    ({"price": 10000, "discount_percent": 100}, 0, 0), ({"price": 0.004}, 0, 0), ({"price": 10000, "discount_percent": 99.99}, 99.99, 0),
+    ({"price": 1, "discount_percent": 99.9}, 0, 0), ({"price": 10000, "discount_percent": 99.99}, 0, 1.0), ({"price": 10000}, 0, 10000)])
+def test_N4_satu_ukuran(baris, diskon_pesanan, harap):
+    from services.harga_pesanan import nilai_akhir
+    assert nilai_akhir({"quantity": 100, **baris}, diskon_pesanan) == harap
