@@ -34,6 +34,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+// G1-F — kunci kirim ulang di dalam isi juga dikirim sebagai header, dan keduanya harus sama.
+const berkepala = () => ({ headers: { "Idempotency-Key": mockPost.mock.calls[mockPost.mock.calls.length - 1][1].kunci } });
 const teks = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
 const flush = async (n = 4) => { for (let i = 0; i < n; i += 1) await act(async () => {}); };
 let roots = [];
@@ -183,7 +185,7 @@ describe("BSK-T9 — Terima karung", () => {
     await klik(kirim, 2);
     expect(mockPost).toHaveBeenCalledTimes(1);
     expect(mockPost).toHaveBeenCalledWith("/api/bs/karung", {
-      sumber: "makloon", mko_id: "mko1", warehouse_id: "wh1", karung: [{ berat_kg: 25.5, product_id: "p_campur" }], kunci: expect.any(String) });
+      sumber: "makloon", mko_id: "mko1", warehouse_id: "wh1", karung: [{ berat_kg: 25.5, product_id: "p_campur" }], kunci: expect.any(String) }, berkepala());
     expect(teks(q("bs-karung-nomor"))).toContain("KRG-00007");
     expect(q("bs-karung-label-actions")).not.toBeNull();
     expect(teks(q("bs-karung-label-popup"))).toContain("1 karung");
@@ -232,7 +234,7 @@ describe("BSK-T9 — Turunkan ke BS", () => {
     await ketik(q("bs-turun-alasan"), "cacat tenun parah");
     await klik(q("bs-turun-modal-submit"), 2);
     expect(mockPost).toHaveBeenCalledTimes(1);
-    expect(mockPost).toHaveBeenCalledWith("/api/bs/turunkan", { roll_ids: ["r2"], hasil: "roll", alasan: "cacat tenun parah", kunci: expect.any(String) });
+    expect(mockPost).toHaveBeenCalledWith("/api/bs/turunkan", { roll_ids: ["r2"], hasil: "roll", alasan: "cacat tenun parah", kunci: expect.any(String) }, berkepala());
   });
 
   test("U11 hasil karung menambah baris karung; tanpa costing.view ringkasan nilai tidak tampil", async () => {
@@ -245,7 +247,7 @@ describe("BSK-T9 — Turunkan ke BS", () => {
     await ketik(q("bs-turun-berat-0"), "12");
     await klik(q("bs-turun-modal-submit"));
     expect(mockPost).toHaveBeenCalledWith("/api/bs/turunkan", {
-      roll_ids: ["r2"], hasil: "karung", alasan: "sisa potongan", karung: [{ berat_kg: 12, product_id: "p_campur" }], kunci: expect.any(String) });
+      roll_ids: ["r2"], hasil: "karung", alasan: "sisa potongan", karung: [{ berat_kg: 12, product_id: "p_campur" }], kunci: expect.any(String) }, berkepala());
     expect(teks(q("bs-turun-karung"))).toContain("KRG-00009");
   });
 });
@@ -278,7 +280,7 @@ describe("BSK-T9 — Cetak label dan Turunkan nilai", () => {
     const opsi = mockAskReason.mock.calls[0][0];
     expect(opsi.message).toContain("1.500.000");
     expect(opsi.message).toContain("PT KSC");
-    expect(mockPost).toHaveBeenCalledWith("/api/bs/turunkan-nilai", { roll_ids: ["r2"], alasan: "nilai sisa sudah tidak laku", kunci: expect.any(String) });
+    expect(mockPost).toHaveBeenCalledWith("/api/bs/turunkan-nilai", { roll_ids: ["r2"], alasan: "nilai sisa sudah tidak laku", kunci: expect.any(String) }, berkepala());
   });
 });
 
