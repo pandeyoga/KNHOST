@@ -159,19 +159,22 @@ async def pakai_harga_beli(od_id: str, key: str, harga: float, nomor_po: List[st
 async def laba_nyata(od: Dict[str, Any]) -> Optional[Dict[str, float]]:
     """Nilai pesanan penjualannya (tanpa PPN) dikurangi HPP yang SUDAH dijurnal saat barangnya keluar gudang; bukan hitungan
     baru. None selama belum seluruh barang terkirim atau masih ada surat jalan yang HPP-nya belum dijurnal. Di luar retur."""
+    from services import gl_mapping_service as glm
     from services import gl_service as gl
     so = await db.sales_orders.find_one({"id": od.get("linked_sales_order_id") or "-", "status": {"$in": ["shipped", "done"]}},
-                                        {"_id": 0, "id": 1, "grand_total": 1, "ppn_amount": 1})
+                                        {"_id": 0, "id": 1, "entity_id": 1, "grand_total": 1, "ppn_amount": 1})
     if not so:
         return None
     jurnal = await db.journal_entries.find({"status": {"$ne": "void"}, "reversed_by_entry_id": {"$exists": False}, "$or": [
         {"source_type": "sales_cogs", "source_id": so["id"]}, {"source_type": "shipment_cogs", "ref.order_id": so["id"]}]},
-        {"_id": 0, "source_type": 1, "source_id": 1, "lines": 1}).to_list(500)
+        {"_id": 0, "source_type": 1, "source_id": 1, "entity_id": 1, "lines": 1}).to_list(500)
     kirim = {s["id"] async for s in db.shipments.find({"order_id": so["id"], "status": {"$nin": list(gl.SHIPMENT_DEAD)}}, {"_id": 0, "id": 1})}
     if not jurnal or (kirim - {j["source_id"] for j in jurnal} and not any(j["source_type"] == "sales_cogs" for j in jurnal)):
         return None
+    # Akun HPP menurut Pemetaan Akun PT jurnalnya, termasuk akun yang dipakai sebelum pemetaannya diganti (G1-F, SSOT-11).
+    akun = {e: set(await glm.known_codes("persediaan.hpp", e)) for e in {j.get("entity_id") or so.get("entity_id") for j in jurnal}}
     hpp = round(sum(float(ln.get("debit") or 0) - float(ln.get("credit") or 0) for j in jurnal for ln in j["lines"]
-                    if ln.get("account_code") == gl.ACC_HPP), 2)
+                    if ln.get("account_code") in akun[j.get("entity_id") or so.get("entity_id")]), 2)
     nilai = round(float(so.get("grand_total") or 0) - float(so.get("ppn_amount") or 0), 2)
     return {"revenue": nilai, "cogs": hpp, "profit": round(nilai - hpp, 2), "pct": round((nilai / hpp - 1) * 100, 2)} if hpp > 0 else None
 

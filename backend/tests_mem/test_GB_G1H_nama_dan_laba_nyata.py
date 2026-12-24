@@ -82,3 +82,41 @@ async def test_laba_nyata_dari_hpp_terjurnal(klien, kepala_admin, sales, db, d):
     assert await lihat(kepala_admin, jurnal=(1_200_000, 0)) is None           # HPP satu surat jalan belum ada: tidak ditebak
     assert await lihat(kepala_admin, dibalik=True) is None
     assert await lihat(sales) is None                                         # tanpa izin melihat HPP
+
+
+async def test_laba_nyata_ikut_pemetaan_akun_hpp(klien, kepala_admin, db, d):
+    """SSOT-11 — HPP 700.000 dijurnal di akun bawaan, lalu HPP dipetakan ke 5-1010 dan 1.200.000 berikutnya masuk ke sana:
+    HPP pesanan tetap 1.900.000, laba 600.000. Akun yang hanya menjadi HPP di PT lain (5-1020) tidak ikut."""
+    from services import gl_mapping_service as glm
+    from services import gl_service as gl
+    from test_GB_G1F_akun_pemetaan import KANDA, _kembalikan, _petakan
+    od = await pesanan(db, d, await warna(db, d))
+    await _terkirim(db, od, jurnal=(0, 0))
+    so = (await db.special_orders.find_one({"id": od["id"]}))["linked_sales_order_id"]
+    sj = [s["id"] async for s in db.shipments.find({"order_id": so})]
+
+    async def jurnal(sid, hpp, lain=0):
+        await gl._insert_entry(lines=[{"account_code": "5-1000", "debit": hpp, "credit": 0}, {"account_code": "1-1300", "debit": 0, "credit": hpp},
+                                      *([{"account_code": "5-1020", "debit": lain, "credit": 0}, {"account_code": "1-1300", "debit": 0, "credit": lain}] if lain else [])],
+                               description="HPP uji", date=now_iso(), source_type="shipment_cogs", source_id=sid, entity_id=KSC, created_by="uji",
+                               source_label="SJ-UJI", ref={"order_id": so})
+
+    async def laba():
+        r = await klien.get(f"/api/special-orders/{od['id']}/pricing", headers=kepala_admin)
+        assert r.status_code == 200, r.text
+        return r.json().get("actual_profit")
+
+    await jurnal(sj[0], 700_000)
+    await _petakan(db, "persediaan.hpp", "5-1010", "expense")
+    await _petakan(db, "persediaan.hpp", "5-1020", "expense", KANDA)
+    try:
+        await jurnal(sj[1], 1_200_000, lain=33_000)
+        baru = await db.journal_entries.find_one({"source_type": "shipment_cogs", "source_id": sj[1]})
+        assert baru["lines"][0]["account_code"] == "5-1010"   # penjurnalannya memang pindah akun
+        assert "5-1020" not in await glm.known_codes("persediaan.hpp", KSC)
+        benar = {"revenue": 2_500_000, "cogs": 1_900_000, "profit": 600_000, "pct": 31.58}
+        assert await laba() == benar
+    finally:
+        await _kembalikan("persediaan.hpp")
+        await _kembalikan("persediaan.hpp", KANDA)
+    assert await laba() == benar   # pemetaan dikembalikan: jurnal di akun lamanya tetap terbaca
