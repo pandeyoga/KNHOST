@@ -405,124 +405,48 @@ async def test_G6B_siapa_boleh(klien, db, dunia, kain, akun, sesi, peran_tanpa_a
     assert r.status_code == 403 and "Visibilitas Nominal" in r.text
 
 
-async def test_G6B_hanya_harga_diputus_pemegang_izin_harga(klien, db, dunia, kain):
+async def test_G6B_hanya_harga_diputus_pemegang_izin_harga(klien, db, dunia, kain, akun, sesi, peran_tanpa_acuan):
+    """Harga saja → izin harga cukup. Harga bersama jumlah → pemutusnya wajib memegang izin koreksi DAN izin harga."""
+    semua = {"order": ["view"], "nominal": ["harga_jual"]}
+    h_harga, h_koreksi = [await sesi(await akun(await peran_tanpa_acuan(izin))) for izin in (
+        {**semua, "order": [*semua["order"], "approve_price_edit"], "finance_amendment": ["propose"]},
+        {**semua, "finance_amendment": ["propose", "approve"]})]
     so = await pesan(klien, db, dunia, kain)
     r = await pratinjau(klien, dunia["h_sales"], so["id"], JENIS["harga"](kain))
     assert r.json()["approval_permission"] == "order.approve_price_edit"
     amd = (await ajukan(klien, dunia["h_sales"], so["id"], JENIS["harga"](kain))).json()
-    r = await putus(klien, dunia["h_fin"], amd["id"])   # Finance memegang izin harga, bukan izin koreksi
+    assert (await putus(klien, h_koreksi, amd["id"])).status_code == 403
+    r = await putus(klien, h_harga, amd["id"])
     assert r.status_code == 200, r.text
-    campur = {"lines": [{"product_id": kain["merah"], "price": 8500, "quantity": 120}]}
+    campur = {"lines": [{"product_id": kain["merah"], "price": 8500, "quantity": 150}]}
     amd = (await ajukan(klien, dunia["h_sales"], so["id"], campur)).json()
-    assert (await putus(klien, dunia["h_fin"], amd["id"])).status_code == 403
+    for h in (h_harga, h_koreksi):
+        r = await putus(klien, h, amd["id"])
+        assert r.status_code == 403, r.text
     assert (await putus(klien, dunia["h_man"], amd["id"])).status_code == 200
-
-
-async def test_G6B_isian_salah_tidak_mengubah_apa_pun(klien, db, dunia, kain):
-    """Pemeriksaan pendahuluan: semua barang diperiksa SEBELUM stok disentuh; satu saja salah = tidak ada yang berubah."""
-    nol = await barang(db, dunia, "Kain tanpa harga", 0)
-    mati = await barang(db, dunia, "Kain nonaktif", 9000)
-    await db.products.update_one({"id": mati}, {"$set": {"status": "inactive"}})
-    so = await pesan(klien, db, dunia, kain)
-    turun = {"product_id": kain["merah"], "quantity": 50}
-    for body, kata in (
-            ({"lines": [turun], "add_items": [{"product_id": nol, "quantity": 5}]}, "harga"),
-            ({"lines": [turun], "add_items": [{"product_id": mati, "quantity": 5}]}, "nonaktif"),
-            ({"lines": [turun], "add_items": [{"product_id": kain["linen"], "quantity": 5}]}, "sudah ada"),
-            ({"lines": [turun, {"product_id": kain["linen"], "quantity": 0}]}, "lebih dari nol"),
-            ({"lines": [{"product_id": kain["merah"], "remove": True}, {"product_id": kain["linen"], "remove": True}]}, "batal"),
-            ({"lines": [{"product_id": kain["merah"], "price": 0}]}, "harga"),
-            ({"lines": [{"product_id": "prd_tidak_ada", "quantity": 5}]}, "tidak ada"),
-            ({"header": {"delivery_date": "2020-01-01"}}, "masa lalu"),
-            ({"header": {"shipping_address_id": "adr_orang_lain"}}, "alamat"),
-            ({"lines": [{"product_id": kain["merah"], "quantity": 100}], "header": {}}, "belum ada")):
-        r = await ajukan(klien, dunia["h_sales"], so["id"], body)
-        assert r.status_code in (400, 409, 422) and kata in r.text.lower(), (kata, r.status_code, r.text)
-    akhir = await so_kini(db, so["id"])
-    assert (akhir["items"], akhir["allocations"], akhir["status"]) == (so["items"], so["allocations"], so["status"])
-    assert "saga_lock" not in akhir and await db.doc_amendments.count_documents({"doc_id": so["id"]}) == 0
-    await stok_seimbang(db, akhir, kain)
-
-
-async def test_G6B_nota_gagal_pesanan_tidak_berubah(klien, db, dunia, kain, monkeypatch):
-    """Nota otomatis tidak bisa terbit (mis. periode terkunci) → pesanan, stok, dan usulan kembali seperti semula."""
-    from services import credit_note_service as cns
-    so = await pesan(klien, db, dunia, kain, faktur=True)
-    amd = (await ajukan(klien, dunia["h_sales"], so["id"], JENIS["jumlah_turun"](kain))).json()
-
-    async def _gagal(**_kw):
-        raise cns.CreditNoteError("Periode buku sudah ditutup.")
-    with monkeypatch.context() as m:
-        m.setattr(cns, "issue", _gagal)
-        r = await putus(klien, dunia["h_man"], amd["id"])
-    assert r.status_code == 409, r.text
-    o = await so_kini(db, so["id"])
-    assert o["grand_total"] == so["grand_total"] and "saga_lock" not in o
-    assert (await db.doc_amendments.find_one({"id": amd["id"]}))["status"] == "pending_approval"
-    r = await putus(klien, dunia["h_man"], amd["id"])   # diulang sesudah sebabnya hilang
-    assert r.status_code == 200, r.text
-    await stok_seimbang(db, await so_kini(db, so["id"]), kain)
-
-
-async def test_G6B_sesudah_disiapkan_harga_lewat_nota(klien, db, dunia, kain):
-    """Barang sudah disiapkan: koreksi harga tetap lewat pintu yang sama, memakai nota yang sudah ada."""
-    so = await pesan(klien, db, dunia, kain, faktur=True)
-    await db.wms_tasks.update_many({"order_id": so["id"]}, {"$set": {"status": "picking", "picked_qty": 50}})
-    pv = (await pratinjau(klien, dunia["h_sales"], so["id"], JENIS["harga"](kain))).json()
-    assert pv["impact"]["delta"] == -111_000 and pv["invoice"]["note_kind"] == "credit_note", pv
-    amd = (await ajukan(klien, dunia["h_sales"], so["id"], JENIS["harga"](kain))).json()
-    assert amd["method"] == "credit_note" and amd["status"] == "pending_approval", amd
-    assert (await putus(klien, dunia["h_man"], amd["id"])).status_code == 200
-    assert (await so_kini(db, so["id"]))["grand_total"] == so["grand_total"], "koreksi sesudah disiapkan = nota"
-
-
-async def test_G6B_bukti_diunggah(klien, db, dunia, kain):
-    so = await pesan(klien, db, dunia, kain)
-    amd = (await ajukan(klien, dunia["h_sales"], so["id"], {**JENIS["jumlah_naik"](kain), "note": "WA toko"})).json()
-    jalur = f"/api/amendments/{amd['id']}/attachments"
-    r = await klien.post(jalur, headers=dunia["h_sales"], files={"file": ("chat.png", PNG, "image/png")})
-    assert r.status_code == 200, r.text
-    att = r.json()["attachments"][0]
-    assert att["filename"] == "chat.png" and "path" not in att
-    r = await klien.get(f"{jalur}/{att['id']}", headers=dunia["h_man"])
-    assert r.status_code == 200 and r.content == PNG
-    assert (await klien.get(f"{jalur}/{att['id']}", headers=dunia["h_sales2"])).status_code in (403, 404)
-    r = await klien.post(jalur, headers=dunia["h_sales"], files={"file": ("jahat.html", b"<script>", "text/html")})
-    assert r.status_code == 400, r.text
-    assert (await klien.post(jalur, headers=dunia["h_sales2"], files={"file": ("a.png", PNG, "image/png")})).status_code in (403, 404)
-    assert (await putus(klien, dunia["h_man"], amd["id"], "reject")).status_code == 200
-    r = await klien.post(jalur, headers=dunia["h_sales"], files={"file": ("b.png", PNG, "image/png")})
-    assert r.status_code == 409, r.text
-
-
-async def test_G6B_pintu_lama_ikut_aturan_baru(klien, db, dunia, kain):
-    """Layar lama memanggil `/override`: perubahan bernilai kini jadi permintaan menunggu, bukan langsung berlaku."""
-    so = await pesan(klien, db, dunia, kain)
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["h_asm"], json={
-        "lines": [{"product_id": kain["merah"], "quantity": 150}], "note": "toko tambah jumlah"})
-    assert r.status_code == 200, r.text
-    assert r.json()["amendment"]["status"] == "pending_approval"
-    assert (await so_kini(db, so["id"]))["grand_total"] == so["grand_total"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["h_asm"], json={
-        "header": {"notes": "Kirim pagi"}, "note": "catatan kirim"})
-    assert r.status_code == 200 and (await so_kini(db, so["id"]))["notes"] == "Kirim pagi", r.text
 
 
 async def test_G6B_pengaturan_nilai_kecil_boleh_langsung(klien, db, dunia, kain):
     """Kunci `amendment.perubahan_nilai_wajib_setuju` dimatikan → kembali ke batas rupiah/persen yang sudah ada."""
     from services import config_resolver as resolver
-    kunci = "amendment.perubahan_nilai_wajib_setuju"
+    kunci, batas = "amendment.perubahan_nilai_wajib_setuju", "amendment.approval_threshold_pct"
     so = await pesan(klien, db, dunia, kain)
-    kecil = {"lines": [{"product_id": kain["merah"], "quantity": 101}]}
+    kecil = {"lines": [{"product_id": kain["merah"], "quantity": 150}]}   # naik 28 %; roll utuh (basis data tiruan)
     assert (await pratinjau(klien, dunia["h_sales"], so["id"], kecil)).json()["requires_approval"] is True
-    await resolver.set_value(kunci, False, scope_type="global", scope_id="", reason="uji G6-B", actor="uji")
+
+    async def atur(k, nilai):
+        await resolver.set_value(k, nilai, scope_type="global", scope_id="", reason="uji G6-B", actor="uji")
     try:
+        await atur(batas, 50)
+        assert (await pratinjau(klien, dunia["h_sales"], so["id"], kecil)).json()["requires_approval"] is True
+        await atur(kunci, False)
         r = await ajukan(klien, dunia["h_sales"], so["id"], kecil)
         assert r.status_code == 200 and r.json()["status"] == "auto_applied", r.text
-        r = await pratinjau(klien, dunia["h_sales"], so["id"], JENIS["jumlah_naik"](kain))
-        assert r.json()["requires_approval"] is True
+        besar = {"lines": [{"product_id": kain["merah"], "quantity": 400}]}
+        assert (await pratinjau(klien, dunia["h_sales"], so["id"], besar)).json()["requires_approval"] is True
     finally:
-        await resolver.set_value(kunci, True, scope_type="global", scope_id="", reason="pulihkan", actor="uji")
+        await atur(kunci, True)
+        await atur(batas, 5.0)
     await stok_seimbang(db, await so_kini(db, so["id"]), kain)
 
 

@@ -187,6 +187,10 @@ def main() -> int:
 
     # ── TEST 4 ────────────────────────────────────────────────────────────
     head("TEST 4 — AMBANG DARI REGISTRY (G-0): dampak kecil langsung jalan, TETAP bernomor")
+    # G6-B (keputusan pemilik 6) — bawaan: perubahan nilai pesanan selalu menunggu persetujuan; dimatikan di sini supaya
+    # batas rupiah/persennya yang teruji
+    ok(cfg_set(admin, "amendment.perubahan_nilai_wajib_setuju", False),
+       "matikan 'Perubahan nilai pesanan wajib disetujui' lewat Pusat Pengaturan")
     ok(cfg_set(admin, "amendment.approval_threshold_amount", 5000000),
        "set ambang rupiah = Rp 5.000.000 lewat Pusat Pengaturan")
     ok(cfg_set(admin, "amendment.approval_threshold_pct", 90.0),
