@@ -307,6 +307,8 @@ Key Fields:
                          Jawaban GET/POST/PATCH memuat `kode2_kunci {terkunci, contoh, alasan}` (dihitung, tidak disimpan;
                          kalimat = penolakan 409) → layar menampilkan isian non-aktif + alasan (KODE Task 3).
   name          string   UNIQUE — nama kategori (mis. Batik) = nilai products.category
+  nama_lama     [string] nama-nama sebelum diganti (SSOT-09); dipakai `kategori_rujukan` supaya aturan komisi/retur dan data
+                         lama yang menyimpan nama tetap terbaca. Nama yang dipakai kategori lain = milik kategori itu.
   base_unit     string   default UOM kategori (meter|yard|kg|roll|pcs) → default produk baru
   description   string
   sort_order    int      urutan tampil
@@ -1316,6 +1318,9 @@ PK-06 — field tambahan: `interco_transactions` dan `interco_returns` (tiap dok
 `cash_in_id`, `idempotency_key`, `cancel_reason`, `applied[].applied_at`, `applied[].previous_status`. Jurnal kembar lewat
 `services/twin_journal.py` (`preflight_twin`, `post_twin`); panel Posting Gagal jenis `interco_transaction`,
 `interco_return`, `interco_settlement_payer`, `interco_settlement_payee`.
+G1-F — pembatalan transaksi terkonfirmasi: `interco_transactions.gl_status_batal` (`pending|posted|failed`), `gl_error_batal`,
+`gl_journal_id_batal` (jurnal pembalik `{pair}:{jenis}:reversal`; panel Posting Gagal jenis `interco_cancel`). Dokumen
+`gl_status: pending` yang berjurnal = prosesnya terhenti, ikut tampil di panel.
 PK-30 — field tambahan `interco_transactions` (kedua dokumen kembar): `items[].quantity_ordered` (jumlah pesanan semula,
 diisi saat penyesuaian panjang; `quantity`/`line_subtotal` = nilai aktual), `length_adjustment` `{transfer_id,
 from_subtotal, to_subtotal, delta_subtotal, delta_tax, delta_total, lines[{product_id, from_qty, to_qty}], by, at}` (ada =
@@ -2326,6 +2331,7 @@ Key Fields:
   dpp float   ppn_rate float   ppn_mode enum(excluded|included)   is_pkp bool
   ppn_amount float   grand_total float  (= yang dibayar customer)
   payment_term_code string   payment_term_name string   payment_status enum(pending|paid_partial|paid)
+  payment_term_days int      potret hari termin saat pesanan dibuat/diganti termin (SSOT-10); pesanan lama tanpa ini → master
   # PK-32 (K-14) — tagihan tambahan dari nota debit amandemen; `grand_total` dan `items[]` TIDAK diubah nota
   extra_billing_lines list [{id "xbl_", debit_note_id, debit_note_number, description, net, ppn, gross,
                           due_date (tanggal nota + hari termin pesanan), created_at}] — ditulis HANYA
@@ -5686,7 +5692,7 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 | crm_interactions | intx_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Interaksi/percakapan dengan lead atau pelanggan; `customer_id` + `lead_id`. |
 | customer_feedbacks | cf_ | services/customer_feedback_service.py, routers/customer_feedback.py | Umpan balik pelanggan per pesanan; potret `customer_name`, `sales_name` dari SO. |
 | customer_grade_rules | cgr_ | services/sales_p04_service.py, routers/sales_p04.py, services/grade_master_service.py | Aturan grade per pelanggan; TANPA indeks unik dan TANPA `entity_id` (global) — gabung wajib memilih satu aturan. |
-| store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. |
+| store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. Status `pending` (terhenti, dilanjutkan dari Posting Gagal jenis `store_credit_redeem`) → `posted` → `void`; `planned`, `chosen_orders`, `gl_status`. |
 | fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per (PT, pelanggan, sales, kelompok umur). PLG-AKHIR (R-T14d, KP-6): baris dari `analytics_snapshots.baris_piutang` — piutang per pesanan dibagi porsi atribusi pesanan; `sales_id` = pemilik angka pesanan (potret / rantai bertanggal), "" = tanpa sales; Σ semua sales per (pelanggan, kelompok) = Umur Piutang. Potret sebelum 13 Des 2026 (`sales_id` = pemegang toko kini) TIDAK diisi ulang. |
 | logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). |
 

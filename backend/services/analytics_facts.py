@@ -195,6 +195,8 @@ async def _write(orders: List[Dict[str, Any]], mode: str, gen: str = "") -> int:
     from pymongo import ReplaceOne
     from services.atribusi_sales import pemilik_tanggal_pesanan
     gen = gen or now_iso()
+    from services.kategori_rujukan import samakan_baris   # G1-F (SSOT-09) — kategori yang berganti nama = satu baris
+    await samakan_baris(orders)
     customers, products, users = await _maps(orders)
     pemilik = await pemilik_tanggal_pesanan(orders)   # PLG-T8 — pemilik toko pada tanggal pesanan (KP-2)
     rows: List[Dict[str, Any]] = []

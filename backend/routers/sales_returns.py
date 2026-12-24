@@ -350,16 +350,16 @@ async def submit_return(return_id: str, request: Request) -> Dict[str, Any]:
 
 # ─── APPROVE (manager) : pending_approval → approved ─────────────────────────
 
-def _nilai_retur(ret: Dict[str, Any]) -> float:
-    """KF-T6 — nilai retur untuk `kontrol.retur_penjualan.batas_nominal` (Σ nilai baris)."""
-    total = 0.0
-    for it in ret.get("items") or []:
-        try:
-            total += float(it.get("line_total") or (float(it.get("quantity") or 0)
-                                                    * float(it.get("unit_price") or it.get("price") or 0)))
-        except (TypeError, ValueError):
-            continue
-    return round(total, 2)
+async def _nilai_retur(ret: Dict[str, Any], roll_qty_overrides: Optional[Dict[str, float]] = None) -> float:
+    """KF-T6 — nilai retur untuk `kontrol.retur_penjualan.batas_nominal`. RT-03 (G1-F): baris retur tidak menyimpan harga,
+    jadi nilainya dihitung `return_service.nilai_retur` (nilai Nota Kredit termasuk PPN). Kalau penyetuju mengoreksi
+    panjang di langkah yang sama, yang dinilai angka terbesar dari keduanya."""
+    nilai = await return_service.nilai_retur(ret)
+    if roll_qty_overrides:
+        from services.return_qc2_approval import _perkiraan_baru, roll_numbers
+        items, _ = _perkiraan_baru(ret, roll_qty_overrides, await roll_numbers(ret, extra=roll_qty_overrides), "", "", "")
+        nilai = max(nilai, await return_service.nilai_retur({**ret, "items": items}))
+    return nilai
 
 
 @router.post("/sales-returns/{return_id}/approve")
@@ -380,7 +380,8 @@ async def approve_return(
     if existing.get("status") == st.PENDING_APPROVAL:
         from services import dual_control as _dc
         await _dc.tolak_bila_pelaku_sama("retur_penjualan", existing, user, existing.get("entity_id", ""),
-                                         nominal=_nilai_retur(existing),
+                                         nominal=await _nilai_retur(
+                                             existing, payload.roll_qty_overrides if qflow.is_qc2(existing) else None),
                                          pengaju=[existing.get("created_by_id"), existing.get("created_by")])
     await _need_evidence(existing, "approve")
     if payload.roll_decisions:   # terima/tolak per roll di langkah ACC yang sama

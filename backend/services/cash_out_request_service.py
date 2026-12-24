@@ -39,7 +39,7 @@ import hashlib
 import json
 import re
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
@@ -320,10 +320,27 @@ async def kas_keluar_langsung_sama(entity_id: str, kunci: str, sidik: str, *, am
     return kas.get("id") or ""
 
 
-def jawab_diajukan(req: Dict[str, Any]) -> JSONResponse:
+async def kiriman_berlaku(entity_id: str, kunci: str, sidik: str = "") -> Tuple[str, Optional[Dict[str, Any]]]:
+    """`(kunci yang dipakai, pengajuan lama | None)`. Pengajuan lamanya sudah dibatalkan → kiriman ini kiriman baru
+    (G1-F, tinjauan P1), dengan kunci pengganti yang tetap supaya kirim ulangnya kembali ke pengajuan yang sama."""
+    from idempotency import kunci_berikut
+    pakai, ke = kunci, 0
+    while (lama := await kiriman_ulang(entity_id, pakai, sidik)) and lama.get("status") == DIBATALKAN:
+        ke += 1
+        pakai = kunci_berikut(kunci, ke)
+    return pakai, lama
+
+
+def jawab_diajukan(req: Dict[str, Any], *, diputar: bool = False) -> JSONResponse:
     """202 `{request}` — tidak disimpan penyangga idempotensi (kiriman ulang dijawab `kiriman_ulang`, keadaan
-    terkini)."""
-    return JSONResponse(status_code=202, content={"request": safe_doc(req)}, headers=dict(HEADER_ULANG))
+    terkini). `diputar` = pengajuan yang sudah ada: layar menyebut nomornya, bukan "diajukan" biasa (G1-F)."""
+    kepala = dict(HEADER_ULANG)
+    if diputar:
+        from services import doc_refs_service as refs, idempotency_doc
+        kepala.update({"X-Idempotent-Replay": "true", **idempotency_doc.header({
+            "number": req.get("number") or "", "label": "Pengajuan kas keluar", "at": req.get("created_at") or "",
+            "link": refs.link_of("cash_out_request", req), "batal": False, "pada": False})})
+    return JSONResponse(status_code=202, content={"request": safe_doc(req)}, headers=kepala)
 
 
 async def ajukan(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, idem_key: str) -> Dict[str, Any]:

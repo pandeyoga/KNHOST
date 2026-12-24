@@ -54,6 +54,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: kunjungan sales. Bawaan: masuk lebih dari 300 m dari toko diberi tanda jauh, prospek diam 14 hari, toko lama tidak dikunjungi
   30 hari, belanja turun 30% dalam 60 hari, target kunjungan per minggu belum diatur. Semua bisa diubah di Pengaturan.
 - 24 Des: menu Kunjungan Sales dibuka lagi untuk Admin Sales, karena layar barunya cukup izin pelanggan.
+- 24 Des: pembayaran yang dikirim ulang dari formulir baru dengan isian yang sama tidak lagi ditulis berhasil diam-diam. Layar bertanya: buka
+  yang sudah ada, atau ini pembayaran lain. Kalau dokumen lamanya sudah batal, kiriman itu dicatat sebagai dokumen baru.
+- 24 Des: batal transaksi antar-PT ditolak bila bulannya sudah dikunci di salah satu PT, supaya jurnalnya tidak terbit di satu buku saja.
 
 ## Temuan di luar unit
 

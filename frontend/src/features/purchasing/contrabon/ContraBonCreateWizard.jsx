@@ -17,6 +17,7 @@ import MoneyInput from "@/components/MoneyInput";
 import { Plus, ChevronRight, ChevronLeft, Info, AlertTriangle, PackageSearch } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { moneyPost } from "../../../utils/moneyRequest";
+import { belumPasti } from "../../../utils/intentKeys";
 import useIntentKey from "../../../hooks/useIntentKey";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
@@ -33,7 +34,7 @@ const STEPS = [
 ];
 
 /** Koneksi putus (tanpa jawaban) atau server galat 5xx: jawaban tidak disimpan server, kirim ulang dengan kunci sama. */
-const isTransient = (e) => !e?.response || e.response.status >= 500;
+const isTransient = belumPasti;   // G1-F — termasuk 409 "masih diproses": rantai berhenti, kunci tiap langkah ditahan
 
 export default function ContraBonCreateWizard({ suppliers, presetSupplierId, selectedEntity,
   onClose, onCreated, onError }) {
@@ -145,7 +146,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
         const r = await moneyPost(`${API}/contra-bons`, body, createIntent.keyFor(body));
         made = r.data;
       } catch (e) {
-        if (!isTransient(e)) createIntent.done();   // server sudah memutus (4xx) → percobaan berikut = niat baru
+        createIntent.settle(e);   // server sudah memutus (4xx) → percobaan berikut = niat baru; belum pasti → kunci ditahan
         throw e;
       }
       const failed = [];
@@ -167,7 +168,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
           const d = await moneyPost(`${API}/contra-bons/${made.id}/deductions`, db, `${dedKey}-${i + 1}`);
           made = d.data;
         } catch (e) {
-          if (isTransient(e)) throw e;
+          if (isTransient(e)) { dedIntent.settle(e); throw e; }
           failed.push(`${c.ref_number || c.label}: ${apiErrorText(e)}`);
         }
       }
@@ -177,7 +178,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
             submitIntent.keyFor({ id: made.id, aksi: "submit" }));
           made = s.data;
         } catch (e) {
-          if (isTransient(e)) throw e;
+          if (isTransient(e)) { submitIntent.settle(e); throw e; }
           failed.push(`Pengajuan: ${apiErrorText(e)}`);
         }
       }

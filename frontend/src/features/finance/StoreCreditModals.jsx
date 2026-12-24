@@ -14,8 +14,17 @@ import axios, { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
+import useIntentKey from "../../hooks/useIntentKey";
+import { toast } from "../../hooks/use-toast";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
+import { moneyPost } from "../../utils/moneyRequest";
+
+/** Saldonya sudah berubah, tetapi jurnalnya tertahan: orang keuangan perlu tahu ke mana menuntaskannya. */
+const beriTahuJurnal = (d) => {
+  if (d?.gl_status === "failed") toast({ title: "Saldo sudah berubah, jurnalnya belum terbit",
+    description: "Buka Posting Gagal lalu tekan Ulangi untuk menerbitkan jurnalnya." });
+};
 
 function ErrBox({ testId, children }) {
   return (
@@ -45,6 +54,7 @@ export function RedeemModal({ row, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [ok, setOk] = useState("");
+  const intent = useIntentKey("sc-pakai");
 
   useEffect(() => {
     (async () => {
@@ -75,11 +85,10 @@ export function RedeemModal({ row, onClose, onDone }) {
     try {
       const body = { customer_id: row.customer_id, entity_id: row.entity_id || undefined, amount: amt };
       if (orderId) body.allocations = [{ order_id: orderId, amount: amt }];
-      const res = await axios.post(`${API}/store-credit/redeem`, body);
+      const res = await intent.send(body, (k) => moneyPost(`${API}/store-credit/redeem`, body, k));
       setOk(`Berhasil dipakai ${formatCurrency(res.data?.applied_amount)} (${res.data?.number}).`);
-      setTimeout(onDone, 900);
-    } catch (e) { setErr(apiErrorText(e, "Gagal memakai store credit.")); }
-    finally { setBusy(false); }
+      setTimeout(onDone, 900);   // tombol tetap terkunci sampai jendela tertutup
+    } catch (e) { setErr(apiErrorText(e, "Gagal memakai store credit.")); setBusy(false); }
   };
 
   return (
@@ -126,6 +135,7 @@ export function AdjustModal({ row, onClose, onDone }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const intent = useIntentKey("sc-sesuai");
 
   const submit = async () => {
     setErr("");
@@ -134,9 +144,9 @@ export function AdjustModal({ row, onClose, onDone }) {
     const signed = dir === "plus" ? amt : -amt;
     setBusy(true);
     try {
-      await axios.post(`${API}/store-credit/adjust`, {
-        customer_id: row.customer_id, entity_id: row.entity_id || undefined, amount: signed, note,
-      });
+      const body = { customer_id: row.customer_id, entity_id: row.entity_id || undefined, amount: signed, note };
+      const res = await intent.send(body, (k) => moneyPost(`${API}/store-credit/adjust`, body, k));
+      beriTahuJurnal(res?.data);
       setTimeout(onDone, 400);
     } catch (e) { setErr(apiErrorText(e, "Gagal menyesuaikan saldo.")); setBusy(false); }
   };
@@ -170,12 +180,15 @@ export function ReverseModal({ entry, typeLabel, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const isRedeem = entry.type === "redeem";
+  const intent = useIntentKey("sc-batal");
 
   const submit = async () => {
     setErr("");
     setBusy(true);
     try {
-      await axios.post(`${API}/store-credit/entries/${entry.id}/reverse`, { reason });
+      const res = await intent.send({ entry: entry.id, reason },
+        (k) => moneyPost(`${API}/store-credit/entries/${entry.id}/reverse`, { reason }, k));
+      beriTahuJurnal(res?.data);
       setTimeout(onDone, 400);
     } catch (e) {
       setErr(apiErrorText(e, "Gagal membatalkan entri store credit."));

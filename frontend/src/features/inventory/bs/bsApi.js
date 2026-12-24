@@ -3,6 +3,7 @@
  * `detail: {code, message}`; layar menampilkannya lewat `apiErrorText` (teks baku spec §14).
  */
 import axios, { API } from "../../../services/apiClient";
+import { withKey } from "../../../utils/moneyRequest";   // G1-F — kunci isian ikut sebagai header: putar ulang dikenali layar
 
 /** Saringan baku (label persis spec §13). Kunci `""` = tanpa saringan. */
 export const BENTUK_OPSI = [
@@ -42,15 +43,15 @@ export async function daftarGudang() {
 }
 
 export async function terimaKarung(body) {
-  return (await axios.post(`${API}/bs/karung`, body)).data;
+  return (await axios.post(`${API}/bs/karung`, body, withKey({}, body.kunci))).data;
 }
 
 export async function turunkanKeBs(body) {
-  return (await axios.post(`${API}/bs/turunkan`, body)).data;
+  return (await axios.post(`${API}/bs/turunkan`, body, withKey({}, body.kunci))).data;
 }
 
 export async function turunkanNilai(body) {
-  return (await axios.post(`${API}/bs/turunkan-nilai`, body)).data;
+  return (await axios.post(`${API}/bs/turunkan-nilai`, body, withKey({}, body.kunci))).data;
 }
 
 /** Pindai / ketik nomor roll → dokumen roll (tanpa mencatat jejak pindai). */
@@ -88,7 +89,7 @@ export async function buatPesananBs(payload, kunci) {
 }
 
 export async function ajukanHapus(body) {
-  return (await axios.post(`${API}/bs/penghapusan`, body)).data;
+  return (await axios.post(`${API}/bs/penghapusan`, body, withKey({}, body.kunci))).data;
 }
 
 export async function rincianHapus(id) {
