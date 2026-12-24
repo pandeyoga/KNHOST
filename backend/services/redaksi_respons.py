@@ -108,7 +108,7 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
                 if hidden_nom:
                     data = nominal.samarkan_jalur(data, jenis, hidden_nom, path=path)
                 if hpp:
-                    data = nominal.buang_hpp(data)
+                    data = nominal.buang_hpp(data, path)
                 content = json.dumps(data, ensure_ascii=False, default=str).encode()
             except Exception:  # noqa: BLE001 — apa pun galatnya, angka asli tidak boleh lolos
                 _log.exception("[redaksi] penyamaran %s gagal — respons ditahan", path)

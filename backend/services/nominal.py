@@ -193,7 +193,9 @@ def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
 
 # ─── Harga modal di semua respons (G1-E, O3-4) ─────────────────────────────────────────────────────────────────────
 _HPP_BEBAS = [re.compile(rx) for rx in reg.HPP_BELUM_DISARING]
-_HPP_BADAN = re.compile(('"(?:%s|floor_from)"\\s*:|biaya pokok|HPP' % "|".join(sorted(reg.KUNCI_HPP_RESPONS))).encode())
+_HPP_ARTI_LAIN = [(re.compile(rx), kunci) for rx, kunci in reg.HPP_ARTI_LAIN.items()]
+_HPP_BADAN = re.compile(('"(?:%s|floor_from)"\\s*:|"cost"\\s*:\\s*true|biaya pokok|HPP' % "|".join(sorted(
+    {*reg.KUNCI_HPP_RESPONS, *reg.KUNCI_HPP_DI_DALAM}))).encode())
 #: "biaya pokok Rp 31.680", "HPP: Rp 5.000" di dalam kalimat → angkanya saja yang disamarkan.
 _HPP_TEKS = re.compile(r"((?:biaya pokok|HPP)[^.;\d\n]{0,12}?)(?:Rp|IDR)\.?\s?-?\d[\d.,]*\d|((?:biaya pokok|HPP)[^.;\d\n]{0,12}?)Rp\s?\d")
 
@@ -215,16 +217,22 @@ def _kunci_hpp(k: Any, v: Any) -> bool:
     return k in reg.KUNCI_HPP_RESPONS and (v is None or _angka(v))
 
 
-def buang_hpp(o: Any) -> Any:
+def buang_hpp(o: Any, path: str = "") -> Any:
     """Buang harga modal dari badan respons. Kunci bernilai objek/teks bukan angka (mis. penjelasan rumus "margin_pct")
-    tetap ada dan isinya ikut diperiksa; batas bawah harga yang berasal dari modal dirapikan `price_guard_service`."""
+    tetap ada dan isinya ikut diperiksa; batas bawah harga yang berasal dari modal dirapikan `price_guard_service`.
+    G6-C — baris jurnal rencana ber-`cost: true` dibuang utuh; `path` = jalur, untuk nama yang berarti lain di sana."""
+    return _tanpa_hpp(o, "", frozenset().union(*(kunci for rx, kunci in _HPP_ARTI_LAIN if rx.search(path))))
+
+
+def _tanpa_hpp(o: Any, induk: str, tetap: FrozenSet[str]) -> Any:
     if isinstance(o, dict):
         if "floor_from" in o:
             from services.price_guard_service import tanpa_hpp
             o = tanpa_hpp(o)
-        return {k: buang_hpp(v) for k, v in o.items() if not _kunci_hpp(k, v)}
+        dalam = reg.KUNCI_HPP_DI_DALAM.get(induk, ())
+        return {k: _tanpa_hpp(v, k, tetap) for k, v in o.items() if k in tetap or not (_kunci_hpp(k, v) or k in dalam)}
     if isinstance(o, list):
-        return [buang_hpp(v) for v in o]
+        return [_tanpa_hpp(v, induk, tetap) for v in o if not (isinstance(v, dict) and v.get("cost") is True)]
     if isinstance(o, str) and ("biaya pokok" in o or "HPP" in o):
         return _HPP_TEKS.sub(lambda m: (m.group(1) or m.group(2)) + reg.MASK_RP, o)
     return o
