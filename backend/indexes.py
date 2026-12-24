@@ -556,6 +556,14 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("user_id", A)],
         [("timestamp", D)],
     ],
+    # G2-B — catatan kejadian dokumen: linimasa satu dokumen, sapuan per PT, dan riwayat satu toko. Tanpa indeks unik
+    # tambahan: kembar dicegah `_id` yang diturunkan dari dokumen + versinya (`services/doc_events.py`).
+    "doc_events": [
+        [("doc_type", A), ("doc_id", A), ("at", D)],
+        [("entity_id", A), ("at", D)],
+        [("customer_id", A), ("at", D)],
+        [("at", D)],
+    ],
     "notifications": [
         [("recipient_user", A), ("read", A)],
         [("recipient_role", A), ("read", A)],

@@ -447,6 +447,7 @@ EXCLUDED: Dict[str, str] = {
     "number_sequences": "Penomoran dokumen (teknis)", "counters": "Penomoran dokumen (teknis)",
     "migrations": "Catatan migrasi (teknis)", "sys_scheduler_runs": "Log penjadwal (teknis)",
     "sys_wa_outbox": "Antrean pesan WhatsApp (teknis)", "turn_marks": "Penanda notifikasi (teknis)",
+    "doc_events": "Catatan kejadian dokumen; dibaca di linimasa dokumennya",
     "notifications": "Pesan pribadi pengguna", "audit_logs": "Jejak audit — layar Jejak Audit (admin)",
     "export_jobs": "Pekerjaan export itu sendiri", "export_templates": "Template export pribadi pengguna", "material_reservation_locks": "Kunci transaksi (teknis)",
     "data_hygiene_runs": "Log job kebersihan data (teknis)", "ai_fact_state": "Status sinkron Tanya KN (teknis)",

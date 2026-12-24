@@ -19,6 +19,8 @@ Modul ini bebas-framework (tanpa FastAPI/Mongo) agar bisa diuji terisolasi.
 """
 from typing import Any, Dict, List, Optional
 
+import doc_status_registry
+
 
 class DomainValidationError(ValueError):
     """Pelanggaran aturan domain (dipetakan ke HTTP 400 oleh router)."""
@@ -1426,6 +1428,7 @@ def registry_snapshot() -> Dict[str, Any]:
             "D-22": "GSM+lebar wajib ≥ grey; yarn wajib yarn_count; knit tidak memblokir",
             "D-23": "Grade berubah via inspeksi QC atau override manager/admin beralasan",
         },
+        "doc_status": doc_status_registry.snapshot(),   # G2-B — jenis dokumen dan statusnya
     }
 
 

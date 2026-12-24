@@ -300,6 +300,7 @@ async def susun(lindungi_sejak: str) -> Rencana:
     # ── jejak dokumen generik (penanda giliran, matriks persetujuan, amandemen, dokumen cetak) ──
     del_list = list(r.del_ids)
     await r.tambah("turn_marks", {"doc_id": {"$in": del_list}}, id_key="doc_id_x", num_keys=())
+    await r.tambah("doc_events", {"doc_id": {"$in": del_list}}, num_keys=())   # G2-B
     await r.tambah("approval_matrix_log", {"doc_id": {"$in": del_list}}, num_keys=())
     await r.tambah("doc_amendments", {"doc_id": {"$in": del_list}})
     await r.tambah("generated_documents", {"source_id": {"$in": del_list}}, num_keys=())

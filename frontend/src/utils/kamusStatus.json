@@ -1,0 +1,304 @@
+{
+  "_catatan": "Dibangkitkan dari backend/doc_status_registry.py. Jangan disunting; jalankan `python scripts/buat_kamus_status.py`.",
+  "jenis": {
+    "sales_order": {
+      "label": "Pesanan",
+      "ranah": "sales_order"
+    },
+    "special_order": {
+      "label": "Pesanan khusus",
+      "ranah": "special_order"
+    },
+    "design_request": {
+      "label": "Permintaan desain",
+      "ranah": "design_request"
+    },
+    "md_sample": {
+      "label": "Labdip / sample",
+      "ranah": "md_sample"
+    },
+    "purchase_requisition": {
+      "label": "Permintaan beli",
+      "ranah": "purchase_requisition"
+    },
+    "purchase_order": {
+      "label": "Pesanan pembelian (PO)",
+      "ranah": "purchase_order"
+    },
+    "goods_receipt": {
+      "label": "Kedatangan barang",
+      "ranah": "grn"
+    },
+    "makloon_order": {
+      "label": "SPK makloon",
+      "ranah": "makloon_order"
+    },
+    "grn": {
+      "label": "Tugas terima barang",
+      "ranah": "task_in"
+    },
+    "picking_task": {
+      "label": "Tugas ambil barang",
+      "ranah": "task_out"
+    },
+    "shipment": {
+      "label": "Surat jalan",
+      "ranah": "shipment"
+    },
+    "logistics_delivery": {
+      "label": "Kiriman",
+      "ranah": "delivery"
+    },
+    "tax_invoice": {
+      "label": "Faktur pajak",
+      "ranah": "tax_invoice"
+    },
+    "input_tax_invoice": {
+      "label": "Faktur pajak masukan",
+      "ranah": "input_tax"
+    },
+    "ar_receipt": {
+      "label": "Kwitansi",
+      "ranah": "ar_receipt"
+    },
+    "sales_return": {
+      "label": "Retur jual",
+      "ranah": "sales_return"
+    },
+    "purchase_return": {
+      "label": "Retur beli",
+      "ranah": "purchase_return"
+    },
+    "doc_amendment": {
+      "label": "Koreksi dokumen",
+      "ranah": "doc_amendment"
+    },
+    "credit_note": {
+      "label": "Nota kredit",
+      "ranah": "credit_note"
+    },
+    "cycle_count": {
+      "label": "Opname",
+      "ranah": "cycle_count"
+    },
+    "inspection": {
+      "label": "Inspeksi & QC",
+      "ranah": "inspection"
+    },
+    "visit_plan": {
+      "label": "Rencana kunjungan",
+      "ranah": "visit_plan"
+    },
+    "visit": {
+      "label": "Kunjungan",
+      "ranah": "visit"
+    },
+    "lead": {
+      "label": "Prospek",
+      "ranah": "lead"
+    }
+  },
+  "ranah": {
+    "sales_order": {
+      "draft": "Draf",
+      "reserved": "Dipesan",
+      "waiting_approval": "Menunggu persetujuan",
+      "approved": "Disetujui",
+      "waiting_stock": "Menunggu stok",
+      "confirmed": "Terkonfirmasi",
+      "partially_picked": "Sebagian diambil",
+      "picked": "Sudah diambil",
+      "partially_shipped": "Sebagian dikirim",
+      "shipped": "Dikirim",
+      "done": "Selesai",
+      "delivered": "Selesai",
+      "expired": "Kedaluwarsa",
+      "rejected": "Ditolak",
+      "cancelled": "Dibatalkan"
+    },
+    "special_order": {
+      "draft": "Draf",
+      "pending_approval": "Menunggu persetujuan",
+      "confirmed": "Terkonfirmasi",
+      "in_production": "Dalam produksi",
+      "ready": "Siap",
+      "shipped": "Dikirim",
+      "done": "Selesai",
+      "rejected": "Ditolak",
+      "cancelled": "Dibatalkan"
+    },
+    "design_request": {
+      "draft": "Draf",
+      "submitted": "Menunggu penugasan",
+      "assigned": "Ditugaskan",
+      "in_progress": "Dikerjakan",
+      "delivered": "Menunggu keputusan",
+      "revision": "Minta revisi",
+      "approved": "Disetujui (ACC)",
+      "cancelled": "Dibatalkan"
+    },
+    "md_sample": {
+      "draft": "Draf",
+      "sent": "Terkirim ke supplier",
+      "in_progress": "Dikerjakan",
+      "assessed": "Ada yang ACC",
+      "pending_pic": "Gagal, menunggu PIC",
+      "decided": "Pemenang dipilih",
+      "cancelled": "Dibatalkan"
+    },
+    "purchase_requisition": {
+      "draft": "Draf",
+      "pending_approval": "Menunggu persetujuan",
+      "approved": "Disetujui",
+      "converted": "Jadi PO",
+      "rejected": "Ditolak",
+      "cancelled": "Dibatalkan"
+    },
+    "purchase_order": {
+      "draft": "Draf",
+      "waiting_approval": "Menunggu persetujuan",
+      "pending": "Menunggu barang",
+      "receiving": "Sedang diterima",
+      "partial": "Diterima sebagian",
+      "active": "Aktif (kontrak)",
+      "completed": "Selesai",
+      "closed_short": "Ditutup kurang",
+      "closed": "Ditutup",
+      "rejected": "Ditolak",
+      "cancelled": "Dibatalkan"
+    },
+    "grn": {
+      "draft": "Draf",
+      "reading": "Membaca SJ",
+      "review": "Tinjau SJ",
+      "counting": "Hitung fisik",
+      "reconcile": "Rekonsiliasi",
+      "closing": "Memposting",
+      "closed": "Ditutup",
+      "rejected": "Ditolak",
+      "cancelled": "Dibatalkan"
+    },
+    "makloon_order": {
+      "draft": "Draf",
+      "in_process": "Diproses",
+      "partially_received": "Diterima sebagian",
+      "completed": "Selesai",
+      "cancelled": "Dibatalkan"
+    },
+    "task_in": {
+      "waiting_goods": "Menunggu barang",
+      "receiving": "Sedang diterima",
+      "qc_check": "Cek QC",
+      "put_away": "Penempatan rak",
+      "escalated": "Dieskalasi",
+      "qc_pending": "Menunggu QC",
+      "completed": "Selesai",
+      "qc_rejected": "Ditolak QC",
+      "cancelled": "Dibatalkan",
+      "closed": "Ditutup"
+    },
+    "task_out": {
+      "scheduled": "Terjadwal",
+      "created": "Siap diambil",
+      "picking": "Pengambilan",
+      "packing": "Pengemasan",
+      "staging": "Siap muat",
+      "partially_shipped": "Terkirim sebagian",
+      "escalated": "Dieskalasi",
+      "dispatched": "Terkirim",
+      "completed": "Selesai",
+      "cancelled": "Dibatalkan"
+    },
+    "shipment": {
+      "dispatched": "Dikirim",
+      "void": "Dianulir",
+      "cancelled": "Dibatalkan"
+    },
+    "delivery": {
+      "prepared": "Disiapkan",
+      "loaded": "Dimuat",
+      "in_transit": "Dalam perjalanan",
+      "delivered": "Terkirim",
+      "failed": "Gagal kirim",
+      "completed": "Selesai"
+    },
+    "tax_invoice": {
+      "draf": "Draf",
+      "normal": "Normal",
+      "pengganti": "Pengganti",
+      "diganti": "Diganti",
+      "batal": "Batal"
+    },
+    "input_tax": {
+      "recorded": "Tercatat",
+      "cancelled": "Batal"
+    },
+    "ar_receipt": {
+      "posted": "Terposting",
+      "void": "Dianulir"
+    },
+    "sales_return": {
+      "draft": "Draf",
+      "pending_approval": "Menunggu persetujuan",
+      "approved": "Disetujui",
+      "inspecting": "Inspeksi",
+      "inspected": "Siap diselesaikan",
+      "refund_settled": "Selesai",
+      "credit_settled": "Selesai",
+      "nego_settled": "Selesai",
+      "settled": "Selesai",
+      "rejected": "Ditolak",
+      "cancelled": "Dibatalkan"
+    },
+    "purchase_return": {
+      "draft": "Draf",
+      "pending_approval": "Menunggu persetujuan",
+      "approved": "Disetujui",
+      "rejected": "Ditolak",
+      "cancelled": "Dibatalkan"
+    },
+    "doc_amendment": {
+      "pending_approval": "Menunggu persetujuan",
+      "approved": "Disetujui",
+      "applied": "Diterapkan",
+      "auto_applied": "Diterapkan otomatis",
+      "rejected": "Ditolak"
+    },
+    "credit_note": {
+      "pending_finance": "Menunggu Finance",
+      "issued": "Terbit",
+      "posted": "Selesai",
+      "void": "Batal"
+    },
+    "cycle_count": {
+      "open": "Terbuka",
+      "submitted": "Diajukan",
+      "approved": "Disetujui",
+      "approved_with_exceptions": "Disetujui, ada pengecualian",
+      "rejected": "Ditolak"
+    },
+    "inspection": {
+      "draft": "Draf (belum ditugaskan)",
+      "assigned": "Ditugaskan",
+      "in_progress": "Sedang diperiksa",
+      "done": "Selesai (sudah diputuskan)",
+      "closed": "Ditutup"
+    },
+    "visit_plan": {
+      "rencana": "Direncanakan",
+      "selesai": "Selesai",
+      "batal": "Batal"
+    },
+    "visit": {
+      "ongoing": "Sedang berlangsung",
+      "done": "Selesai"
+    },
+    "lead": {
+      "new": "Baru",
+      "qualified": "Kualifikasi",
+      "proposal": "Penawaran",
+      "won": "Menang",
+      "lost": "Kalah"
+    }
+  }
+}

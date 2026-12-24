@@ -196,6 +196,7 @@ SCOPED_COLLECTIONS = {
     # terdaftar (bukan SCOPED, bukan SHARED) sehingga lolos dari gate kepatuhan.
     # Keputusan per koleksi ditulis EKSPLISIT, tidak diam-diam.
     "notifications",                  # L1 — notifikasi milik entitas (global = entity_id None)
+    "doc_events",                     # G2-B — catatan kejadian dokumen, PT = PT dokumennya
     "audit_logs",                     # L7 — jejak audit per entitas (field scope_entity_id)
     "payment_plans",                  # L2 — rencana bayar = uang satu entitas
     "payment_variance_decisions",     # L3 — keputusan selisih bayar
