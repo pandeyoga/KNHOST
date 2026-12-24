@@ -1702,9 +1702,9 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await _flush_unabsorbed_service(order, label)
     order["updated_at"] = now_iso()
     order.pop("saga_lock", None)
+    await _release_leftover_reservation(order, actor_name)   # G7-T — sebelum kuncinya dilepas (tulisan akhir di bawah)
     await db.makloon_orders.update_one({"id": mko_id}, _tulisan_akhir_saga(order, tl_awal))   # G4 MT I-1 — terarah
     await _saga.release("makloon_orders", mko_id)   # tulisan akhir sudah mencabut kunci; jaga-jaga
-    await _release_leftover_reservation(order, actor_name)
     await _post_step_gl(order, step)
     return safe_doc(order)
 
@@ -2087,6 +2087,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     if rq["final"] and final_roll_ids and not prog.get("receipt_qc"):
         prog["receipt_qc"] = await mqc.open_receipt_tasks(order, step, rq, final_roll_ids, data, actor_name)
         await _save_prog()
+    if final_roll_ids and prog.get("receipt_qc"):   # G7-T — selagi kuncinya dipegang: yang mati di sini ikut diteruskan
+        prog["receipt_qc"] = await mqc.pastikan_inspeksi(prog["receipt_qc"], actor_name)
 
     # 4) GL terima: Dr Persediaan (output+sisa = wip_total) / Cr WIP (clear penuh). PK-18 — diterbitkan sesudah tulisan
     #    akhir lewat `_post_step_gl` dari nilai tersimpan di langkah (output_value + byproduct_value = wip_total).
@@ -2189,6 +2191,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     order.pop("saga_lock", None)
     step.pop("receive_progress", None)
     step["receive_op_id"] = prog.get("op_id", "")
+    await _release_leftover_reservation(order, actor_name)   # G7-T — sebelum kuncinya dilepas (tulisan akhir di bawah)
     if data.get("grn_id"):   # G7-T — tutup kedatangan yang diulang mengenali penerimaannya sendiri
         step["receive_grn_id"] = data["grn_id"]
     # CX-13 — tulisan terarah milik pemegang token (bukan replace_one seluruh dokumen dari snapshot).
@@ -2205,7 +2208,6 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                                      alasan="makloon_tutup_kiriman")
     await _post_step_gl(order, step)
     await _link_staged_receipts(pend, data.get("grn_id") or "", service_bill_id, seq)
-    await _release_leftover_reservation(order, actor_name)
     # KODE Task 7 (P-13) — roll hasil langkah terakhir (tanpa QC kedatangan) yang lahir ber-grade non-A pindah ke varian
     # grade-nya SESUDAH tulisan akhir, sebelum tag RFID otomatis (tag & label lahir dengan kode varian yang benar) dan
     # isi ulang backorder (roll BS/B tidak dialokasikan ke pesanan grade A). Mode kait: tidak menggagalkan penerimaan.

@@ -1,5 +1,5 @@
-"""Titik mati makloon (KB-06): kirim bahan (jumlah / roll terpilih), terima hasil, catat jasa.
-    makloon.py kirim|roll|terima [k,k,…]"""
+"""Titik mati makloon (KB-06): kirim bahan (jumlah / roll terpilih), terima hasil (kurang dari harapan / pas, order selesai).
+    makloon.py kirim|roll|terima|selesai [k,k,…]"""
 import sys
 import time
 
@@ -8,6 +8,7 @@ from mati import tiap_titik
 
 ks = [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] else None
 PT = "ent_47fee513bc4b"
+SELESAI = sys.argv[1] == "selesai"
 
 
 def _id(koleksi, **q):
@@ -35,6 +36,8 @@ def spk():
 def terkirim():
     c = spk()
     wajib(post(f"/makloon-orders/{c['id']}/issue", {"step_seq": 1, "from_warehouse_id": GD}, ent=PT), "kirim")
+    if SELESAI:   # cadangan yang tersisa: dilepas saat order selesai
+        mdb.material_reservations.update_one({"ref_id": c["id"]}, {"$set": {"status": "active", "qty": 3}})
     return c
 
 
@@ -54,7 +57,8 @@ def lihat(c):
             "kain": sorted((r["status"], r["length_remaining"], bool(r.get("lot_id"))) for r in kain),
             "nilai": (s.get("material_value"), s.get("output_value"), s.get("actual_output_qty")),
             "cadangan": sorted((r["status"], r.get("qty"), r.get("consumed_qty")) for r in mdb.material_reservations.find({"ref_id": c["id"]})),
-            "sj": mdb.makloon_shipments.count_documents({"mko_id": c["id"]}), "qc": mdb.wms_tasks.count_documents({"mko_id": c["id"]})}
+            "sj": mdb.makloon_shipments.count_documents({"mko_id": c["id"]}), "qc": mdb.wms_tasks.count_documents({"mko_id": c["id"]}),
+            "periksa": mdb.inspections.count_documents({"ref_doc_id": c["id"]})}
 
 
 if sys.argv[1] in ("kirim", "roll"):
@@ -62,6 +66,6 @@ if sys.argv[1] in ("kirim", "roll"):
         "step_seq": 1, "from_warehouse_id": GD, **({"roll_ids": c["roll"][:2], "deviation_reason": "uji titik mati"} if sys.argv[1] == "roll" else {})}, {"ent": PT}), lihat, ks)
 else:
     b = tiap_titik("terima hasil", terkirim, lambda c: ("POST", f"/makloon-orders/{c['id']}/receive", {
-        "step_seq": 1, "actual_output_qty": 24, "output_warehouse_id": GD, "supplier_dn": "SJ-UJI",
-        "rolls": [{"lot": "UJR1", "length": 14, "grade": "A", "dye_lot": ""}, {"lot": "UJR1", "length": 10, "grade": "A", "dye_lot": ""}]}, {"ent": PT}), lihat, ks)
+        "step_seq": 1, "actual_output_qty": 25 if SELESAI else 24, "output_warehouse_id": GD, "supplier_dn": "SJ-UJI",
+        "rolls": [{"lot": "UJR1", "length": 14, "grade": "A", "dye_lot": ""}, {"lot": "UJR1", "length": 11 if SELESAI else 10, "grade": "A", "dye_lot": ""}]}, {"ent": PT}), lihat, ks)
 sys.exit(bool(b))
