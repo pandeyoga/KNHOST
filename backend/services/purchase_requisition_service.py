@@ -42,7 +42,7 @@ async def _wh_name(warehouse_id: str) -> str:
     return (wh or {}).get("name", "")
 
 
-async def _enrich_items(raw_items: List[Any], entity_id: str = "") -> (List[Dict[str, Any]], float):
+async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = "") -> (List[Dict[str, Any]], float):
     """Bangun baris PR + subtotal. product_id opsional (non-katalog/special order).
 
     FASE B (D-07) — setiap baris berkatalog WAJIB membawa **jejak konversi**
@@ -129,10 +129,12 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "") -> (List[Dict
         items.append(row)
     # FASE F (PS-12) — barang yang BELUM sah (masih konsep/labdip/proofing/dihentikan)
     # tidak boleh masuk rencana pengadaan. Data lama (tanpa lifecycle) tetap lolos.
-    from services import rnd_gate
+    from services import rnd_gate, special_order_beli
+    dibeli = [products[i["product_id"]] for i in items if i["fulfillment_mode"] == "purchase" and i.get("product_id") in products]
+    bebas = await special_order_beli.bebas_rilis(dibeli, od_id)   # G1-H — SKU pesanan khusus yang jalurnya diputus beli
     await rnd_gate.assert_orderable(
         [products[i["product_id"]] for i in items
-         if i.get("product_id") and i["product_id"] in products],
+         if i.get("product_id") and i["product_id"] in products and i["product_id"] not in bebas],
         where="Purchase Requisition")
     return items, round(total, 2)
 
@@ -153,7 +155,8 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "") 
             raise ValueError(exc.detail)
         warehouse_id, site_id, site_name = dest["warehouse"]["id"], dest["site_id"], dest["site_name"]
 
-    items, total = await _enrich_items(payload.items, entity_id)
+    items, total = await _enrich_items(payload.items, entity_id, od_id=(getattr(payload, "source_ref_id", "") or "")
+                                       if getattr(payload, "source", "") == "special_order" else "")
     if not items:
         raise ValueError("Minimal satu item kebutuhan")
     # P05 DEC-07 — jalur restock per artikel (supplier/makloon/keduanya) divalidasi server.
@@ -400,7 +403,7 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
 
 async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", expected_delivery_date: str = "",
-                        notes: str = "") -> Dict[str, Any]:
+                        notes: str = "", *, supplier_reason: str = "", tautkan: bool = True) -> Dict[str, Any]:
     """Konversi PR approved → Purchase Order.
 
     FASE E: sejak routing per-baris diperkenalkan, fungsi ini **mendelegasikan** ke
@@ -413,7 +416,7 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
     try:
         return await realize_to_po(
             pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id,
-            expected_delivery_date=expected_delivery_date, notes=notes)
+            expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, tautkan=tautkan)
     except SourcingError as exc:
         raise ValueError(str(exc)) from exc
 

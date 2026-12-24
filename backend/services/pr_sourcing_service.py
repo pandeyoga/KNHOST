@@ -349,7 +349,8 @@ async def price_in_unit(prod: Dict[str, Any], price: float, price_unit: str, doc
 
 async def realize_to_po(pr_id: str, *, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", line_nos: Optional[List[int]] = None,
-                        expected_delivery_date: str = "", notes: str = "") -> Dict[str, Any]:
+                        expected_delivery_date: str = "", notes: str = "", supplier_reason: str = "",
+                        tautkan: bool = True) -> Dict[str, Any]:
     """Realisasikan baris PR ber-mode `purchase` menjadi **satu PO** (kasus satu PR dari `realize_many_to_po`).
 
     Baris `makloon` DIABAIKAN (dipenuhi via Order Makloon) sehingga PR campur tidak
@@ -357,7 +358,8 @@ async def realize_to_po(pr_id: str, *, supplier_id: str, actor: Dict[str, Any],
     """
     return await realize_many_to_po([{"pr_id": pr_id, "line_nos": line_nos or []}], supplier_id=supplier_id,
                                     actor=actor, warehouse_id=warehouse_id,
-                                    expected_delivery_date=expected_delivery_date, notes=notes)
+                                    expected_delivery_date=expected_delivery_date, notes=notes,
+                                    supplier_reason=supplier_reason, tautkan=tautkan)
 
 
 async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -442,9 +444,12 @@ async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor: Dict[str, Any],
                              warehouse_id: str = "", ship_to_site_id: str = "",
-                             expected_delivery_date: str = "", notes: str = "") -> Dict[str, Any]:
+                             expected_delivery_date: str = "", notes: str = "", supplier_reason: str = "",
+                             tautkan: bool = True) -> Dict[str, Any]:
     """UAT 24 Okt (P15.1) — GABUNG beberapa PR (badan usaha, lokasi tujuan & supplier sama) menjadi SATU PO.
 
+    G1-H — barang pesanan khusus: PO tertaut ke barangnya, pemasok yang bukan pemenang butuh `supplier_reason`, dan
+    peringatannya ikut dikembalikan (`warnings`). `tautkan=False` = tombol realisasi di pesanannya, yang menautkan sendiri.
     Baris SKU kembar dari PR berbeda dilebur menjadi SATU baris PO (KN-B15) ber-`pr_allocations[]`; tiap PR mencatat
     realisasinya sebesar alokasinya dan menaut ke PO. Semua PR diklaim atomik (gagal satu → semua dilepas).
     """
@@ -510,6 +515,9 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     # sampai ke pengguna; router hanya menangkap SourcingError.
     from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
     await _vk.assert_pemasok_produk(supplier, doc_label="Pesanan Pembelian (PO) hasil realisasi PR")
+    from services import special_order_beli as _odb
+    barang_od = [b for p in prs for b in await _odb.barang_dari_pr(p, [it.get("line_no") for it in lines_by_pr[p["id"]]])] if tautkan else []
+    _odb.periksa_pemasok(barang_od, supplier, supplier_reason)
     entity_id = pr.get("entity_id") or DEFAULT_ENTITY_ID
     # UAT 24 Okt (P9) — tujuan PO = lokasi PR (atau lokasi gudang pilihan) → gudang penerimaan aktif lokasi itu.
     from fastapi import HTTPException as _HE
@@ -760,7 +768,8 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
             "po_number": p.get("po_number") or po["po_number"],
             "converted_by": actor_name,
         }))
-    return {"pr": updated_all[0], "prs": updated_all, "po": safe_doc(po)}
+    peringatan = await _odb.tautkan_po(barang_od, po, supplier, supplier_reason, actor)
+    return {"pr": updated_all[0], "prs": updated_all, "po": safe_doc(po), "warnings": peringatan}
 
 
 # UAT 24 Okt (audit UI tahap 2) — G4-12: PO yang DIBATALKAN/DITOLAK dulu tidak mengembalikan baris PR-nya,

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { MergeModal, MergeSuggestions, canMerge } from "./PrMergePanel";
+import { denganPeringatan } from "./PemasokPesananKhusus";
 import axios, { API } from "../../services/apiClient";
 import {
   ClipboardList, Plus, CheckCircle2, RefreshCw, Clock, FileText, Loader2,
@@ -178,7 +179,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
         <MergeModal prs={items.filter((p) => picked.includes(p.id))} suppliers={suppliers} presetSupplier={merge.supplier} presetSupplierLabel={merge.label}
           onClose={() => setMerge(null)}
           onDone={(res) => { setMerge(null); setPicked([]); setMergeKey((k) => k + 1);
-            flash(`${res.po?.po_number} dibuat dari ${(res.prs || []).map((p) => p.number).join(", ")}.`); load(); }} />
+            flash(denganPeringatan(`${res.po?.po_number} dibuat dari ${(res.prs || []).map((p) => p.number).join(", ")}.`, res)); load(); }} />
       )}
 
       {loading ? (

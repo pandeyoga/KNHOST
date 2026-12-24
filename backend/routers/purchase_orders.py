@@ -110,18 +110,24 @@ async def recompute_po_status(po_id: str) -> None:
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
         await db.purchase_orders.update_one({"id": po_id}, update_ops)
-        if new_status == "completed" and po.get("special_order_id"):
+        from services import special_order_beli as _odb
+        for od_id in _odb.pesanan_po(po) if total_received > 0 else []:   # G1-H — biaya, laba, dan dasar margin = harga belinya
+            try:
+                await _odb.samakan_biaya(od_id, {"name": "Sistem (barang diterima)", "email": ""})
+            except Exception as exc:  # noqa: BLE001 — penerimaan barang tidak boleh gagal karena hitungan biaya pesanan
+                logger.warning("[recompute_po_status] biaya pesanan khusus %s belum disamakan: %s", od_id, exc)
+        for od_id in _odb.pesanan_po(po) if new_status == "completed" else []:
             # Fase 3/4 OD — barang pesanan khusus diterima gudang → OD Siap → SO OD dipenuhi & Surat Jalan (tugas outbound) lahir otomatis.
             try:
                 from services import special_order_phase2 as _p2r
-                await _p2r.mark_ready_if_all_received(po["special_order_id"])   # 23 Okt — semua PO/MKO OD, bukan PO ini saja
+                await _p2r.mark_ready_if_all_received(od_id)   # 23 Okt — semua PO/MKO OD, bukan PO ini saja
             except Exception as exc:  # noqa: BLE001
                 logger.warning("[recompute_po_status] efek samping gagal diabaikan: %s", exc)  # KN-C10
             try:
                 from services import special_order_phase2 as _p2
-                await _p2.on_goods_received(po["special_order_id"])
+                await _p2.on_goods_received(od_id)
             except Exception as exc:  # noqa: BLE001
-                await db.special_orders.update_one({"id": po["special_order_id"]}, {"$set": {"shipping_error": str(exc)}})
+                await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
 
 
 async def recompute_po_payment_status(po_id: str) -> None:

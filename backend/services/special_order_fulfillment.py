@@ -158,6 +158,8 @@ async def _doc_status(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def progress(od: Dict[str, Any]) -> Dict[str, Any]:
+    from services import rnd_revalidation_service as _rv
+    from services.special_order_beli import BELUM_RILIS
     rows = await needs(od)
     for n in rows:
         st = n["state"]
@@ -170,8 +172,10 @@ async def progress(od: Dict[str, Any]) -> Dict[str, Any]:
             pr = await db.purchase_requisitions.find_one({"id": st["pr_id"]}, {"_id": 0, "number": 1, "status": 1})
             n["pr"] = {"id": st["pr_id"], "number": (pr or {}).get("number", st.get("pr_number", "")), "status": (pr or {}).get("status", "missing")}
         n["blockers"] = await _blockers(od, n)
-        from services import rnd_revalidation_service as _rv
-        n["revalidation"] = await _rv.latest_for(n["product_id"], n["supplier_id"])
+        n["can_create_pr"] = bool(not n["active_docs"] and od.get("status") in ("confirmed", "in_production")
+                                  and (not needs_release(n) or (n["effective_route"] == "purchase" and n["product_lifecycle"] in BELUM_RILIS))
+                                  and not await _blockers(od, n, untuk_pr=True) and not await pr_barang(od, n))
+        n["revalidation"] = await _rv.latest_for(n["product_id"], (_pemasok_lain(n) or n)["supplier_id"])
         n["warnings"] = _warnings(n)
         n["status"] = _need_status(n)
         n["error"] = st.get("error", "")
@@ -181,14 +185,23 @@ async def progress(od: Dict[str, Any]) -> Dict[str, Any]:
             "routes": [{"value": k, "label": v} for k, v in ROUTE_LABEL.items()]}
 
 
+def _pemasok_lain(n: Dict[str, Any]) -> Dict[str, Any]:
+    """Catatan pemasok yang bukan pemenang, selama PO-nya masih hidup (`special_order_beli.tautkan_po`)."""
+    lain = (n.get("state") or {}).get("supplier_deviation") or {}
+    return lain if any(d.get("number") == lain.get("po_number") for d in n.get("active_docs") or []) else {}
+
+
 def _warnings(n: Dict[str, Any]) -> List[str]:
     """Forecast makloon < kebutuhan → sisa kebutuhan terlihat (tindak lanjut lewat amandemen/permintaan tambahan)."""
     out = []
+    lain = _pemasok_lain(n)
+    if lain:
+        out.append(f"{lain['po_number']} memakai pemasok yang bukan pemenang sample. Alasan: {lain['reason']}")
     if (n.get("state") or {}).get("eta_warning") and n.get("active_docs"):
         out.append(n["state"]["eta_warning"])
     rv = n.get("revalidation") or {}
     if (rv.get("state") or "").startswith("fail"):
-        out.append(f"Uji ulang terbaru {n['product_sku']} × {n['supplier_name']} ({rv.get('number')}): {rv.get('state_label')} — "
+        out.append(f"Uji ulang terbaru {n['product_sku']} × {lain.get('supplier_name') or n['supplier_name']} ({rv.get('number')}): {rv.get('state_label')} — "
                    "bukan bukti lulus untuk pengadaan baru; pekerjaan existing tidak dihentikan otomatis.")
     # G1-H (X1-03) — estimasi hasil order makloon = satuan dasar; kebutuhan dibandingkan di satuan yang sama.
     butuh, sat = n.get("quantity_base"), n.get("base_unit") or n["unit"]
@@ -215,7 +228,8 @@ def _need_status(n: Dict[str, Any]) -> str:
     return "ready"
 
 
-async def _blockers(od: Dict[str, Any], n: Dict[str, Any]) -> List[str]:
+async def _blockers(od: Dict[str, Any], n: Dict[str, Any], *, untuk_pr: bool = False) -> List[str]:
+    """`untuk_pr`: penghalang membuat PR; pemasoknya memang baru dipilih sesudah PR ada."""
     out: List[str] = []
     if not (od.get("pricing") or {}).get("locked"):
         out.append("Harga final belum dikunci (ACC pelanggan + margin).")
@@ -224,11 +238,11 @@ async def _blockers(od: Dict[str, Any], n: Dict[str, Any]) -> List[str]:
     if not n["effective_route"]:
         out.append("Jalur pemenuhan belum dipilih" + (" — sumber restock artikel belum diatur di master."
                                                       if n["source_mode"] == "unmapped" else " — artikel bisa supplier atau makloon."))
-    if n["effective_route"] == "purchase" and not n["supplier_id"]:
-        out.append("Supplier pemenang belum diketahui untuk jalur supplier.")
-    elif n["effective_route"] == "purchase" and n.get("partner_kind") == "makloon":
-        out.append(f"Pemenang sample item ini mitra makloon ({n['supplier_name'] or 'pencelup'}), belum ada pemasok barang "
-                   "jadinya. Pilih jalur makloon, atau buat PR lalu pilih pemasoknya di Permintaan Pembelian.")
+    if not untuk_pr and n["effective_route"] == "purchase" and (not n["supplier_id"] or n.get("partner_kind") == "makloon"):
+        pr = await pr_barang(od, n)
+        out.append(("Pemenang sample item ini mitra makloon, belum ada pemasok barang jadinya. " if n["supplier_id"] else "Pemasok pemenang belum diketahui. ")
+                   + (f"Pilih pemasoknya di PR {pr['number']}" if pr else "Tekan Buat PR di item ini, lalu pilih pemasoknya di Permintaan Pembelian")
+                   + (", atau pilih jalur makloon." if n["supplier_id"] else "."))
     from services import od_pricing_service as odp
     nego = await odp.nego_block(od)   # UAT 24 Okt (P2.4) — nego harga SO tertaut diputus dulu, baru PO/MKO
     if nego:
@@ -256,10 +270,11 @@ def denied_for(action: str):
 
 # ─── Pilih / ubah jalur ──────────────────────────────────────────────────────
 def _alasan_bawaan(n: Dict[str, Any], route: str) -> str:
-    """Jalur pemenang yang berbeda dari bawaan artikel: alasannya sudah ada (keputusan sample), tidak perlu diketik lagi."""
+    """Jalur pemenang yang berbeda dari bawaan artikel: alasannya sudah ada (keputusan sample), tidak perlu diketik lagi.
+    Nama mitranya tidak ditulis: teks ini dibaca juga oleh yang nama pemasoknya disamarkan."""
     if n.get("route_from") != "pemenang" or route != n["default_route"]:
         return ""
-    return f"Mengikuti pemenang sample {n.get('sample_number') or ''} ({n.get('supplier_name') or '-'})".replace("  ", " ")
+    return f"Mengikuti pemenang sample {n.get('sample_number') or ''}".strip()
 
 
 async def set_route(od: Dict[str, Any], key: str, route: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -274,7 +289,7 @@ async def set_route(od: Dict[str, Any], key: str, route: str, reason: str, actor
     if deviation:
         await _require(actor, "override_default", "menyimpang dari sumber default master")
         if not reason:
-            asal = (f"Pemenang sample item ini {n['supplier_name'] or n['product_sku']}, jalurnya" if n["route_from"] == "pemenang"
+            asal = ("Jalur pemenang sample item ini" if n["route_from"] == "pemenang"
                     else f"Default master artikel {n['article'] or n['product_sku']} adalah")
             raise FulfillmentError(f"{asal} {ROUTE_LABEL[n['default_route']]} — tulis alasan memilih {ROUTE_LABEL[route]}.")
     if n["source_mode"] in ("both", "unmapped") and not reason:
@@ -401,12 +416,27 @@ async def _find_pr(od_id: str, key: str, st: Dict[str, Any]) -> Optional[Dict[st
     return await db.purchase_requisitions.find_one(q, {"_id": 0})
 
 
+async def pr_barang(od: Dict[str, Any], n: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """PR yang masih berlaku untuk SATU barang. PR lama belum mencatat barangnya: mencakup barang yang kodenya sama, atau
+    satu-satunya barang di pesanan itu."""
+    pr = await _find_pr(od["id"], n["key"], n["state"])
+    if pr or not od.get("linked_pr_id"):
+        return pr
+    lama = await db.purchase_requisitions.find_one({"id": od["linked_pr_id"], "source_item_key": {"$in": [None, ""]},
+                                                    "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0}) or {}
+    tunggal = len(od.get("items") or []) <= 1
+    return lama if lama and (tunggal or any(i.get("product_id") and i["product_id"] == n["product_id"] for i in lama.get("items") or [])) else None
+
+
+async def butuh_pr(od: Dict[str, Any], key: str = "") -> List[Dict[str, Any]]:
+    """Barang yang belum punya PR maupun PO/order makloon berjalan (`key` = hanya barang itu)."""
+    return [n for n in await needs(od) if (not key or n["key"] == key) and not await _has_active_doc(n) and not await pr_barang(od, n)]
+
+
 async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Dict[str, Any], warehouse_id: str,
                     *, submit_now: bool = True, est_price: float = 0, notes: str = "", needed_by: str = "") -> Dict[str, Any]:
     await samakan_dengan_jalur(od["id"], n["key"], route, actor)   # bawaan yang baru dipastikan di sini ikut diperiksa
-    pr = await _find_pr(od["id"], n["key"], n["state"])
-    if not pr and n["key"] == LEGACY_KEY and od.get("linked_pr_id"):
-        pr = await db.purchase_requisitions.find_one({"id": od["linked_pr_id"], "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0})
+    pr = await pr_barang(od, n)
     from services import special_order_brief as brief_svc
     # G1-A — isi pesanan (catatan, spesifikasi, warna, foto) ikut ke PR; PO & order makloon mewarisinya dari PR.
     item = next((i for i in od.get("items") or [] if i.get("id") == n["item_id"]), None) if n["item_id"] else None
@@ -623,7 +653,7 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
         try:
             res = await pr_svc.convert_to_po(pr_id, n["supplier_id"], actor, warehouse_id=wh,
                                              expected_delivery_date=eta,
-                                             notes=f"Otomatis dari {_label(od)} · kontrak {n['contract_number'] or '-'}")
+                                             notes=f"Otomatis dari {_label(od)} · kontrak {n['contract_number'] or '-'}", tautkan=False)
         except ValueError as exc:
             raise FulfillmentError(str(exc)) from exc
         po = res.get("po") or {}
@@ -777,7 +807,7 @@ async def _realize_group(od: Dict[str, Any], group: List[Dict[str, Any]], actor:
             [{"pr_id": prs[n["key"]]["id"]} for n in group], supplier_id=group[0]["supplier_id"], actor=actor,
             warehouse_id=wh, expected_delivery_date=min(etas) if etas else "",
             notes=f"Otomatis dari {_label(od)} · gabungan {len(group)} item · kontrak "
-                  + ", ".join(sorted({n['contract_number'] or '-' for n in group})))
+                  + ", ".join(sorted({n['contract_number'] or '-' for n in group})), tautkan=False)
         po = res.get("po") or {}
         for n in group:
             await _fix_po_price(po["id"], n, od)

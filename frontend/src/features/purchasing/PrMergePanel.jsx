@@ -10,6 +10,7 @@ import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { isGroupEntityPartner } from "../../components/GroupEntityBadge";
+import { AlasanPemasok } from "./PemasokPesananKhusus";
 
 const openLines = (pr) => (pr.items || []).filter((it) => it.fulfillment_mode !== "makloon" && it.product_id
   && Number(it.quantity || 0) - Number(it.realized_qty || 0) > 0.0005);
@@ -60,6 +61,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
     return opts;
   }, [suppliers, presetSupplier, presetSupplierLabel]);
   const [busy, setBusy] = useState(false);
+  const [alasan, setAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [err, setErr] = useState("");
   const rows = useMemo(() => {
     const m = new Map();
@@ -79,7 +81,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
     setBusy(true); setErr("");
     try {
       const r = await axios.post(`${API}/purchase-requisitions/realize-many`, {
-        pr_refs: prs.map((p) => ({ pr_id: p.id, line_nos: [] })), supplier_id: supplierId });
+        pr_refs: prs.map((p) => ({ pr_id: p.id, line_nos: [] })), supplier_id: supplierId, supplier_reason: alasan.trim() });
       onDone?.(r.data);
     } catch (e) { setErr(e?.response?.data?.detail || "Gagal membuat PO gabungan."); }
     finally { setBusy(false); }
@@ -97,6 +99,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
         <KNSelect data-testid="pr-merge-supplier" className="field" value={supplierId} searchable onValueChange={setSupplierId}
           options={supplierOptions} placeholder="Pilih supplier" />
       </label>
+      <AlasanPemasok prs={prs} value={alasan} onChange={setAlasan} testId="pr-merge-supplier-reason" />
       <div className="max-h-[280px] overflow-auto rounded-lg border border-[#EFF0F2]">
         <table className="data-table text-[11.5px]" data-testid="pr-merge-preview">
           <thead><tr><th>Barang</th><th className="text-right">Qty PO</th><th>Dari PR</th></tr></thead>

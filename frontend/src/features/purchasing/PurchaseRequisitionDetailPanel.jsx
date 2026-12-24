@@ -17,6 +17,7 @@ import SiteSelect from "../../components/SiteSelect";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { SOURCE_LABEL, StatusPill, Field } from "./prConstants";
 import PrSourcingPanel from "./PrSourcingPanel";
+import { AlasanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
 import PrLineQtyModal from "./PrLineQtyModal";   // AS-02 — ubah qty beli baris
 import { FULFILLMENT_META } from "./supplier-items/supplierItemsApi";
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
@@ -30,6 +31,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, onB
   const [err, setErr] = useState("");
   const [showConvert, setShowConvert] = useState(false);
   const [convSupplier, setConvSupplier] = useState(pr.preferred_supplier_id || "");
+  const [convAlasan, setConvAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [convSite, setConvSite] = useState(pr.ship_to_site_id || "");
   const [convDate, setConvDate] = useState("");
   const [showReject, setShowReject] = useState(false);   // H3 — tangkap alasan tolak
@@ -93,9 +95,9 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, onB
     try {
       const res = await axios.post(`${API}/purchase-requisitions/${pr.id}/convert-to-po`, {
         supplier_id: convSupplier, ship_to_site_id: convSite, warehouse_id: convSite ? "" : (pr.warehouse_id || ""),
-        expected_delivery_date: convDate,
+        expected_delivery_date: convDate, supplier_reason: convAlasan.trim(),
       });
-      onChanged(`Dikonversi ke ${res.data.po.po_number}.`);
+      onChanged(denganPeringatan(`Dikonversi ke ${res.data.po.po_number}.`, res.data));
       setShowConvert(false);
       reload(pr.id);
     } catch (e) {
@@ -229,6 +231,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, onB
               options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
             />
           </div>
+          <AlasanPemasok prs={[pr]} value={convAlasan} onChange={setConvAlasan} testId="pr-convert-supplier-reason" />
           <div className="grid gap-1.5">
             <SiteSelect testId="pr-convert-site" value={convSite} onChange={setConvSite} entityId={pr.entity_id || ""} />
           </div>

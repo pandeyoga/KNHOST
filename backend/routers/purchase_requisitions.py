@@ -96,7 +96,8 @@ async def realize_many(payload: PRRealizeManyIn, request: Request) -> Dict[str, 
     try:
         result = await src.realize_many_to_po([r.model_dump() for r in payload.pr_refs], supplier_id=payload.supplier_id,
                                               actor=actor, ship_to_site_id=payload.ship_to_site_id,
-                                              expected_delivery_date=payload.expected_delivery_date, notes=payload.notes)
+                                              expected_delivery_date=payload.expected_delivery_date, notes=payload.notes,
+                                              supplier_reason=payload.supplier_reason)
     except src.SourcingError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "pr_realized_po_merged", "purchase_order", result["po"]["id"],
@@ -135,6 +136,8 @@ async def create_requisition(payload: PurchaseRequisitionCreate, request: Reques
                                            created_by_id=user.get("id", ""))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    from services import special_order_beli
+    await special_order_beli.tautkan_pr(doc)   # G1-H — barangnya SKU khusus sebuah pesanan → tercatat di pesanannya
     await audit(user.get("name", ""), "pr_created", "purchase_requisition", doc["id"],
                 {"number": doc["number"], "total": doc["total_est_amount"], "source": doc["source"]})
     return doc
@@ -263,7 +266,7 @@ async def convert_to_po(pr_id: str, payload: PurchaseRequisitionConvert, request
         result = await svc.convert_to_po(
             pr_id, supplier_id=payload.supplier_id, actor=actor,
             warehouse_id=payload.warehouse_id, expected_delivery_date=payload.expected_delivery_date,
-            notes=payload.notes)
+            notes=payload.notes, supplier_reason=payload.supplier_reason)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "pr_converted_to_po", "purchase_requisition", pr_id,
@@ -319,7 +322,7 @@ async def realize_po(pr_id: str, payload: PRRealizePoIn, request: Request) -> Di
         result = await src.realize_to_po(
             pr_id, supplier_id=payload.supplier_id, actor=actor,
             warehouse_id=payload.warehouse_id, line_nos=payload.line_nos,
-            expected_delivery_date=payload.expected_delivery_date, notes=payload.notes)
+            expected_delivery_date=payload.expected_delivery_date, notes=payload.notes, supplier_reason=payload.supplier_reason)
     except src.SourcingError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "pr_realized_po", "purchase_requisition", pr_id,

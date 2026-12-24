@@ -453,6 +453,14 @@ async def process_qc_decision(
     if set_fields.get("status") != "qc_pending":
         _fin["$push"]["status_history"] = _its.history_entry(set_fields["status"], actor.get("name", ""), "qc_decision")
     await db.wms_tasks.update_one({"id": task_id}, _fin)
+    # G1-H — barang yang ditahan QC belum "tersedia"; keputusan inilah yang bisa melengkapi pesanan khususnya.
+    from services.special_order_beli import pesanan_po
+    for _od_id in pesanan_po(po or {}) or ([task["special_order_id"]] if task.get("special_order_id") else []):
+        try:
+            from services.special_order_phase2 import mark_ready_if_all_received
+            await mark_ready_if_all_received(_od_id, "Sistem (lulus QC)")
+        except Exception as exc:  # noqa: BLE001 — keputusan QC sudah tersimpan
+            logger.warning("[process_qc_decision] status pesanan khusus %s belum diperbarui: %s", _od_id, exc)
     if bs_po_terima:   # BSK-T5 — roll BS yang diterima → `bs_po.keputusan = "terima"` (keputusan sudah tersimpan)
         try:
             await bs_po.tandai_qc(task, result.get("roll_ids") or [], actor, reason)
@@ -591,6 +599,11 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                         {"task_id": task.get("id"), "product_id": product_id},
                         {"$setOnInsert": {"task_id": task.get("id"), "product_id": product_id, "reason": "ambiguous_sku",
                                           "candidates": [c["id"] for c in _cands], "created_at": now_iso()}}, upsert=True)
+            for _lain in ((po or {}).get("special_order_ids") or [])[1:]:   # G1-H — satu PO untuk beberapa pesanan khusus
+                try:
+                    await _p2.on_goods_received(_lain)
+                except Exception as exc:  # noqa: BLE001 — satu pesanan yang belum lengkap tidak menahan yang lain
+                    await db.special_orders.update_one({"id": _lain}, {"$set": {"shipping_error": str(exc)}})
             if od:
                 await _p2.on_goods_received(od["id"])
         except Exception as exc:  # noqa: BLE001

@@ -16,6 +16,7 @@ import MakloonWizard from "./makloon/MakloonWizard";
 import {
   FULFILLMENT_META, makloonPrefill, prSourcing, realizePo, REALIZATION_META,
 } from "./supplier-items/supplierItemsApi";
+import { AlasanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
 import FormModal from "../../components/FormModal";
 import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel }
   from "../../components/GroupEntityBadge";
@@ -28,6 +29,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
   const [picked, setPicked] = useState([]);            // line_no baris purchase terpilih
   const [showPo, setShowPo] = useState(false);
   const [supplierId, setSupplierId] = useState(pr.preferred_supplier_id || "");
+  const [alasan, setAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [siteId, setSiteId] = useState(pr.ship_to_site_id || "");
   const [expDate, setExpDate] = useState("");
   const [wizard, setWizard] = useState(null);         // { lineNo, prefill }
@@ -64,9 +66,9 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
     try {
       const res = await realizePo(pr.id, {
         supplier_id: supplierId, ship_to_site_id: siteId, warehouse_id: siteId ? "" : (pr.warehouse_id || ""),
-        line_nos: picked, expected_delivery_date: expDate,
+        line_nos: picked, expected_delivery_date: expDate, supplier_reason: alasan.trim(),
       });
-      onChanged?.(`Direalisasikan ke ${res.po.po_number}.`);
+      onChanged?.(denganPeringatan(`Direalisasikan ke ${res.po.po_number}.`, res));
       setShowPo(false); setPicked([]);
       await load();
       reload?.(pr.id);
@@ -246,6 +248,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
               <GroupEntityNotice partner={selectedSupplier} docLabel="PO hasil realisasi PR" />
             )}
           </div>
+          <AlasanPemasok prs={[pr]} value={alasan} onChange={setAlasan} testId="pr-realize-supplier-reason" />
           <div className="grid gap-1.5">
             <SiteSelect testId="pr-realize-site" value={siteId} onChange={setSiteId} entityId={pr.entity_id || ""} />
           </div>

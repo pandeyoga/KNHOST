@@ -191,7 +191,9 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     # R-7 (FASE F / PS-12) — PO hasil award RFQ tunduk gerbang produk sah yang sama dengan PO standar.
     from services import rnd_gate
     _prods = await db.products.find({"id": {"$in": [ln["product_id"] for ln in lines]}}, {"_id": 0}).to_list(len(lines))
-    await rnd_gate.assert_orderable(_prods, entity_id=entity_id or "", where="PO dari RFQ")
+    from services import special_order_beli as _odb
+    _bebas = await _odb.bebas_rilis(_prods)   # G1-H — SKU pesanan khusus yang jalurnya diputus beli (sama dengan PR)
+    await rnd_gate.assert_orderable([p for p in _prods if p["id"] not in _bebas], entity_id=entity_id or "", where="PO dari RFQ")
 
     raw_items = [{
         "product_id": ln["product_id"], "sku": ln["sku"], "product_name": ln["product_name"],
@@ -280,6 +282,10 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
             await notify_po_awaiting_approval(po)
         except Exception as exc:
             logger.warning("[_create_po_from_lines] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    if _pr_doc:   # G1-H — PR pesanan khusus lewat RFQ: PO tetap tertaut ke barangnya
+        _pids = {ln["product_id"] for ln in lines}
+        await _odb.tautkan_po([b for b in await _odb.barang_dari_pr(_pr_doc) if b[1]["product_id"] in _pids], po, supplier,
+                              f"Pemenang permintaan penawaran {rfq['rfq_number']}", actor)
     return safe_doc(po)
 
 
