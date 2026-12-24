@@ -1,39 +1,27 @@
 /**
- * DomainRegistryParts — komponen pendukung layar Registry Domain (Fase A).
- * Dipisah agar `DomainRegistryView.jsx` tetap di bawah batas 500 baris.
+ * DomainRegistryParts — bagian layar Kamus Aturan Kain (Fase A · PS-01/02/03/09).
+ *
+ * G7-L6 — matriks lebar (tahap × 8 proses) diganti daftar perpindahan yang diperbolehkan, satu baris satu aturan, supaya
+ * tidak terpotong di komputer maupun HP. Kombinasi yang tidak ada di daftar ditolak server.
  */
+import { useMemo, useState } from "react";
+import { ArrowRight } from "lucide-react";
+import DetailPopup from "../../../components/DetailPopup";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import useListSearch from "../../../hooks/useListSearch";
 import { stripInternalCodes } from "../../../utils/cleanText";
-import { ArrowRight, Check, Minus } from "lucide-react";
 
-export function Kpi({ label, value, hint, icon: Icon, tone = "#0058CC", testId }) {
-  return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-body flex items-center gap-3 py-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg"
-          style={{ background: `${tone}14` }}>
-          {Icon ? <Icon size={17} style={{ color: tone }} /> : null}
-        </div>
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-          <p className="text-[16px] font-bold tabular-nums leading-tight">{value}</p>
-          {hint && <p className="truncate text-[10.5px] text-[#8E8E93]">{hint}</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Rantai stage visual: yarn → grey → pfd|pfp → finished (+ sisa/hasil samping). */
 // Audit UI 105 — layar ini untuk pemilik, bukan pengembang: kode enum/API diganti label.
-const PROC_LABEL = {
-  weaving: "tenun", knitting: "rajut", pre_treatment: "pra-proses", dyeing: "celup", printing: "printing",
-  finishing: "finishing", screen: "screen", other: "lainnya", lainnya: "lainnya",
-};
-const USE_LABEL = { dye: "untuk celup", print: "untuk printing" };
 const DEV_TERMS = [
   [/target_use\s*=\s*dye/g, "tujuan celup"], [/target_use\s*=\s*print/g, "tujuan printing"],
   [/`?fabric_type`?/g, "jenis kain"], [/`?pre_treatment`?/g, "pra-proses"], [/`?process_type`?/g, "jenis proses"],
-  [/`?target_use`?/g, "tujuan pra-proses"], [/`?tariff_basis`?/g, "basis tarif"], [/`([^`]+)`/g, "$1"],
+  [/`?target_use`?/g, "tujuan pra-proses"], [/`?tariff_basis`?/g, "basis tarif"], [/`?yarn_count`?/g, "nomor benang"], [/`([^`]+)`/g, "$1"],
+  [/\brank 1\.\.5\b/g, "urutan 1 sampai 5"], [/\bconfigurable: warn \(default\) \/ block, tanpa deploy/g, "bisa diatur: diperingatkan (bawaan) atau dicegah"],
+  [/\bstage\b/gi, "tahap"], [/\bdefault\b/g, "bawaan"], [/\boverride\b/g, "perubahan"], [/\s*→\s*/g, ", lalu "],
 ];
 export function cleanDevText(text) {
   const plain = DEV_TERMS.reduce((t, [re, to]) => t.replace(re, to), String(text || ""));
@@ -41,200 +29,106 @@ export function cleanDevText(text) {
     .replace(/[;,]?\s*(?:lihat\s+)?(?:GET|POST)\s+\/api\/[\w/.-]+/gi, "")
     .replace(/\s*\(HTTP\s*\d{3}\)/g, ""));
 }
+/** Catatan server yang masih memuat nama kolom data tidak ditampilkan (bukan bacaan pengguna). */
+export function catatanLayak(note) {
+  const t = cleanDevText(note);
+  return /[a-z]+_[a-z]+|\bINV-|\bwarn\b|\|/.test(t) ? "" : t;
+}
 
-export function StageChain({ stages, transitions }) {
-  const label = (v) => (stages.find((s) => s.value === v)?.label || v);
-  const procFor = (from, to) => transitions
-    .filter((t) => t.from_stage === from && t.to_stage === to)
-    .map((t) => (t.process_label || PROC_LABEL[t.process_type] || t.process_type)
-      + (t.target_use ? ` ${USE_LABEL[t.target_use] || t.target_use}` : ""))
-    .join(" / ");
-  const steps = [
-    { from: "yarn", to: "grey" },
-    { from: "grey", to: "pfd" },
-    { from: "pfd", to: "finished" },
-  ];
-  const alt = [{ from: "grey", to: "pfp" }, { from: "pfp", to: "finished" }];
-
-  const Node = ({ v }) => (
-    <span data-testid={`stage-node-${v}`}
-      className="rounded-md border border-[#DCE7FA] bg-[#F6F9FF] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#0058CC]">
-      {label(v)}
-    </span>
+/** Jalur utama bahan: benang → grey → PFD/PFP → kain jadi. */
+export function StageChain({ stages }) {
+  const label = (v) => stages.find((s) => s.value === v)?.label || v;
+  const Jalur = ({ nama, isi }) => (
+    <div className="flex flex-wrap items-center gap-1.5 text-fs-13">
+      <span className="w-24 shrink-0 text-kn-text-2">{nama}</span>
+      {isi.map((v, i) => (
+        <span key={v} className="flex items-center gap-1.5">
+          {i ? <ArrowRight size={14} className="text-kn-text-2" aria-label="lalu" /> : null}
+          <span data-testid={`stage-node-${v}`} className="rounded-md bg-kn-neutral-soft px-2.5 py-1 font-semibold">{label(v)}</span>
+        </span>
+      ))}
+    </div>
   );
-  const Arrow = ({ from, to }) => (
-    <span className="flex flex-col items-center px-1">
-      <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#6B219A]">
-        {procFor(from, to) || "—"}
-      </span>
-      <ArrowRight size={14} className="text-[#8E8E93]" />
-    </span>
-  );
-
   return (
     <div className="grid gap-2" data-testid="domain-stage-chain">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Node v="yarn" />
-        {steps.map((s) => (
-          <span key={`${s.from}-${s.to}`} className="flex items-center gap-1.5">
-            <Arrow from={s.from} to={s.to} /><Node v={s.to} />
-          </span>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 pl-6">
-        <span className="text-[10.5px] text-[#8E8E93]">jalur printing:</span>
-        <Node v="grey" />
-        {alt.map((s) => (
-          <span key={`${s.from}-${s.to}`} className="flex items-center gap-1.5">
-            <Arrow from={s.from} to={s.to} /><Node v={s.to} />
-          </span>
-        ))}
-      </div>
-      <p className="text-[10.5px] text-[#6B6B73]">
-        Aturan: satu proses <b>pra-proses</b> (scouring/bleaching) menghasilkan <b>PFD</b>
-        (tujuan celup) atau <b>PFP</b> (tujuan printing). Perpindahan tahap lain ditolak sistem.
-      </p>
+      <Jalur nama="Jalur celup" isi={["yarn", "grey", "pfd", "finished"]} />
+      <Jalur nama="Jalur printing" isi={["yarn", "grey", "pfp", "finished"]} />
     </div>
   );
 }
 
-/** Matriks transisi: baris = stage asal, kolom = proses. */
-// UAT 24 Okt (audit UI tahap 2) — G4-21: sel memakai label registri (sama dengan kepala baris), bukan kode
-// tahap mentah ("Grey · Woven", "Pfd · Dye"). `labelOf` = useDomainEnums().labelOf.
-export function TransitionMatrix({ matrix, loading = false, labelOf = (_n, v) => v }) {
-  if (loading) {
-    return (
-      <p data-testid="domain-matrix-loading" className="animate-pulse text-[11.5px] text-[#6B6B73]">
-        Memuat matriks transisi…
-      </p>
-    );
-  }
-  if (!matrix.length) {
-    return (
-      <p data-testid="domain-matrix-empty" className="text-[11.5px] text-[#6B6B73]">
-        Belum ada transisi terdaftar di registry.
-      </p>
-    );
-  }
-  const procs = matrix[0].cells.map((c) => ({ value: c.process_type, label: c.process_label }));
+/** Perpindahan tahap yang diperbolehkan: satu baris satu aturan. */
+export function TransitionList({ transitions, labelOf }) {
+  const [asal, setAsal] = useState("");
+  const rows = useMemo(() => (transitions || []).map((t, i) => ({ ...t, id: `${t.from_stage}-${t.process_type}-${t.target_use || i}`,
+    dari: labelOf("stage", t.from_stage), proses: labelOf("process_type", t.process_type), ke: labelOf("stage", t.to_stage),
+    syarat: [t.target_use && `tujuan ${labelOf("target_use", t.target_use)}`, t.fabric_type && `kain ${labelOf("fabric_type", t.fabric_type)}`].filter(Boolean).join(", ") })), [transitions, labelOf]);
+  const tahap = [...new Map(rows.map((r) => [r.from_stage, r.dari])).entries()];
+  const { q, setQ, shown, pageRows, pager } = useListSearch(rows.filter((r) => !asal || r.from_stage === asal), ["dari", "proses", "ke", "syarat"], { testId: "domain-transisi", pageSize: 25 });
   return (
-    <div className="overflow-x-auto" data-testid="domain-transition-matrix">
-      <table className="w-full min-w-[720px] border-collapse text-[11.5px]">
-        <thead>
-          <tr className="bg-[#FAFBFC] text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
-            <th className="border-b border-[#EFF0F2] px-2 py-1.5 text-left">Tahap asal</th>
-            {procs.map((p) => (
-              <th key={p.value} className="border-b border-[#EFF0F2] px-2 py-1.5 text-left">{p.label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {matrix.map((row) => (
-            <tr key={row.from_stage} data-testid={`matrix-row-${row.from_stage}`}>
-              <td className="border-b border-[#EFF0F2] px-2 py-1.5 font-semibold">{row.from_label}</td>
-              {row.cells.map((cell) => (
-                <td key={cell.process_type} className="border-b border-[#EFF0F2] px-2 py-1.5"
-                  data-testid={`matrix-cell-${row.from_stage}-${cell.process_type}`}>
-                  {cell.allowed ? (
-                    <span className="flex flex-wrap items-center gap-1">
-                      <Check size={11} className="text-[#1E7B34]" />
-                      {cell.targets.map((t, i) => (
-                        <span key={i} className="status-pill pill-success">
-                          {labelOf("stage", t.to_stage)}{t.target_use ? ` · ${labelOf("target_use", t.target_use)}` : ""}
-                          {t.fabric_type ? ` · ${labelOf("fabric_type", t.fabric_type)}` : ""}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    <Minus size={11} className="text-[#C7C7CC]" />
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <ListToolbar testId="domain-transisi-bilah" count={`${shown.length} perpindahan`}>
+        <SearchInput value={q} onChange={setQ} placeholder="Cari tahap atau proses" testId="domain-transisi-search" />
+        <FilterSelect testId="domain-transisi-asal" ariaLabel="Tahap asal" value={asal} onChange={setAsal} options={[{ key: "", label: "Semua tahap asal" }, ...tahap.map(([key, label]) => ({ key, label }))]} />
+      </ListToolbar>
+      <ResponsiveTable testId="domain-transition-matrix" rows={pageRows} footer={pager} what="perpindahan tahap" rowTestId={(r) => `matrix-row-${r.id}`}
+        filtered={!!(q.trim() || asal)} onReset={() => { setQ(""); setAsal(""); }}
+        columns={[
+          { key: "dari", header: "Dari tahap", mobile: "title", render: (r) => <span className="font-semibold">{r.dari}</span> },
+          { key: "proses", header: "Proses", mobile: "subtitle" },
+          { key: "ke", header: "Menjadi", mobile: "field" },
+          { key: "syarat", header: "Hanya bila", mobile: "field", wrap: true },
+        ]} empty={(q.trim() || asal) ? null : "Belum ada perpindahan tahap yang terdaftar."} />
+    </>
   );
 }
 
-/** Tabel aturan kelengkapan field per stage (woven vs knit — D-22). */
-export function FieldRuleTable({ stages, fieldRules, fieldLabels, loading = false }) {
-  const lbl = (f) => fieldLabels[f] || f;
-  if (loading) {
-    return (
-      <p data-testid="domain-field-rules-loading" className="animate-pulse text-[11.5px] text-[#6B6B73]">
-        Memuat aturan kelengkapan field…
-      </p>
-    );
-  }
-  if (!stages.length) {
-    return (
-      <p data-testid="domain-field-rules-empty" className="text-[11.5px] text-[#6B6B73]">
-        Belum ada stage terdaftar.
-      </p>
-    );
-  }
+/** Isian wajib per tahap (woven dan knit). */
+export function FieldRuleTable({ stages, fieldRules, fieldLabels }) {
+  const teks = (arr) => (arr.length ? arr.map((f) => stripInternalCodes(fieldLabels[f] || f).replace(/\s*\([^)]*\)$/, "")).join(", ") : "Tidak ada");
+  const rows = stages.map((s) => ({ id: s.value, label: s.label, woven: teks(fieldRules(s.value, "woven").required), knit: teks(fieldRules(s.value, "knit").required), saran: teks(fieldRules(s.value, "knit").recommended) }));
   return (
-    <div className="overflow-x-auto" data-testid="domain-field-rules">
-      <table className="w-full min-w-[620px] border-collapse text-[11.5px]">
-        <thead>
-          <tr className="bg-[#FAFBFC] text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
-            <th className="border-b border-[#EFF0F2] px-2 py-1.5 text-left">Stage</th>
-            <th className="border-b border-[#EFF0F2] px-2 py-1.5 text-left">Woven — wajib</th>
-            <th className="border-b border-[#EFF0F2] px-2 py-1.5 text-left">Knit — wajib</th>
-            <th className="border-b border-[#EFF0F2] px-2 py-1.5 text-left">Disarankan (knit)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {stages.map((s) => {
-            const w = fieldRules(s.value, "woven");
-            const k = fieldRules(s.value, "knit");
-            return (
-              <tr key={s.value} data-testid={`field-rule-row-${s.value}`}>
-                <td className="border-b border-[#EFF0F2] px-2 py-1.5 font-semibold">{s.label}</td>
-                <td className="border-b border-[#EFF0F2] px-2 py-1.5">
-                  {w.required.length ? w.required.map(lbl).join(", ") : "—"}
-                </td>
-                <td className="border-b border-[#EFF0F2] px-2 py-1.5">
-                  {k.required.length ? k.required.map(lbl).join(", ") : "—"}
-                </td>
-                <td className="border-b border-[#EFF0F2] px-2 py-1.5 text-[#8C4A00]">
-                  {k.recommended.length ? k.recommended.map(lbl).join(", ") : "—"}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId="domain-field-rules" rows={rows} what="tahap" rowTestId={(r) => `field-rule-row-${r.id}`} columns={[
+      { key: "label", header: "Tahap", mobile: "title", render: (r) => <span className="font-semibold">{r.label}</span> },
+      { key: "woven", header: "Wajib untuk kain woven", mobile: "field", wrap: true },
+      { key: "knit", header: "Wajib untuk kain knit", mobile: "field", wrap: true },
+      { key: "saran", header: "Disarankan untuk knit", mobile: "field", wrap: true },
+    ]} />
   );
 }
 
-/** Kartu satu enum + nilainya. */
-export function EnumCard({ name, meta }) {
-  const values = Array.isArray(meta?.values) ? meta.values : [];
+/** Daftar pilihan baku; klik satu daftar menampilkan semua isinya. */
+export function EnumList({ enums }) {
+  const [buka, setBuka] = useState("");
+  const rows = useMemo(() => Object.entries(enums || {}).map(([id, m]) => {
+    const values = (Array.isArray(m?.values) ? m.values : []).map((v) => ({ ...v, teks: stripInternalCodes(v.label) }));
+    return { id, label: cleanDevText(m?.label), inUse: !!m?.in_use, note: catatanLayak(m?.note), values, isi: values.map((v) => v.teks).join(", ") };
+  }), [enums]);
+  const { q, setQ, shown, pageRows, pager } = useListSearch(rows, ["label", "isi"], { testId: "domain-enum", pageSize: 25 });
+  const d = rows.find((r) => r.id === buka);
+  const Dipakai = ({ r }) => <StatusBadge tone={r.inUse ? "success" : "neutral"} label={r.inUse ? "Dipakai" : "Belum dipakai"} />;
   return (
-    <div className="rounded-md border border-[#EFF0F2] bg-white p-2.5" data-testid={`enum-card-${name}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-[12.5px] font-semibold" title={name}>{meta.label}</p>
-        <span className={`status-pill ${meta.in_use ? "pill-success" : "pill-muted"}`}>
-          {meta.in_use ? "dipakai" : "disiapkan"}
-        </span>
-        {/* Kode internal (meta.ps / meta.decision) sengaja tidak ditampilkan ke pengguna. 23 Okt — dulu ditulis
-            `{false && …}` sehingga lint seluruh proyek merah (no-constant-binary-expression). */}
-      </div>
-      {meta.note && <p className="mt-1 text-[11px] text-[#6B6B73]">{cleanDevText(meta.note)}</p>}
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {values.map((v) => (
-          <span key={v.value} data-testid={`enum-value-${name}-${v.value}`}
-            title={stripInternalCodes(v.description || v.label)}
-            className="rounded-full border border-[#E5E5EA] bg-[#FAFBFC] px-2 py-0.5 text-[11px]">
-            {v.rank ? <span className="mr-1 text-[#6B219A]">urutan {v.rank}</span> : null}
-            <span className="text-[#3A3A3C]">{stripInternalCodes(v.label)}</span>
-          </span>
-        ))}
-      </div>
-    </div>
+    <>
+      <ListToolbar testId="domain-enum-bilah" count={`${shown.length} daftar`}><SearchInput value={q} onChange={setQ} placeholder="Cari daftar atau isinya" testId="domain-enum-search" /></ListToolbar>
+      <ResponsiveTable testId="domain-enum" rows={pageRows} footer={pager} what="daftar" rowTestId={(r) => `enum-card-${r.id}`} onRowClick={(r) => setBuka(r.id)} activeKey={buka}
+        filtered={!!q.trim()} onReset={() => setQ("")} columns={[
+          { key: "label", header: "Daftar", mobile: "title", render: (r) => <span className="font-semibold">{r.label}</span> },
+          { key: "isi", header: "Isi", mobile: "field", wrap: true },
+          { key: "inUse", header: "Keadaan", mobile: "badge", render: (r) => <Dipakai r={r} /> },
+        ]} />
+      <DetailPopup open={!!d} onClose={() => setBuka("")} title={d?.label || ""} testId="domain-enum-rincian" maxWidth="max-w-xl" badges={d ? <Dipakai r={d} /> : null}>
+        {d ? (
+          <>
+            {d.note ? <p className="mb-3 text-fs-14 text-kn-text-2">{d.note}</p> : null}
+            <ol className="grid gap-2 text-fs-14">
+              {d.values.map((v) => {
+                const ket = catatanLayak(v.description);
+                return <li key={v.value} data-testid={`enum-value-${d.id}-${v.value}`}><span className="font-semibold">{v.rank ? `${v.rank}. ` : ""}{v.teks}</span>{ket && ket !== v.teks ? <span className="block text-fs-13 text-kn-text-2">{ket}</span> : null}</li>;
+              })}
+            </ol>
+          </>
+        ) : null}
+      </DetailPopup>
+    </>
   );
 }

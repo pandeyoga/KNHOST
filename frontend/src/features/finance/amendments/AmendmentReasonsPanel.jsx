@@ -1,33 +1,49 @@
 /**
- * AmendmentReasonsPanel — FASE G-1 · pengelolaan LABEL ALASAN koreksi (admin).
+ * AmendmentReasonsPanel (FASE G-1) — Pengaturan › Penjualan › Alasan Koreksi.
  *
- * Daftar alasan sengaja TIDAK di-hardcode: setiap perusahaan punya taksonomi
- * koreksinya sendiri. Admin bisa menambah, mengubah penjelasan, menandai alasan
- * yang menyangkut data master, atau menonaktifkan alasan yang tak dipakai lagi —
- * tanpa deploy. Alasan yang dinonaktifkan tidak hilang dari amandemen lama
- * (jejak audit tetap utuh), ia hanya tidak bisa dipilih lagi.
+ * Daftar alasan sengaja tidak ditulis di kode: tiap perusahaan punya daftarnya sendiri. Alasan yang dinonaktifkan tidak
+ * hilang dari koreksi lama, hanya tidak bisa dipilih lagi. Tulis = izin `finance_amendment.admin`
+ * (`PUT /amendment-reasons`, satu baris per simpan).
+ *
+ * G7-L6 — tiap alasan satu baris yang dibaca dulu; diubah lewat jendela (dulu 36 kotak isian terbuka sekaligus dan form
+ * tambah selalu tampil di bawah daftar).
  */
-import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, RefreshCw, Save, Tag } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Pencil, Plus, RefreshCw } from "lucide-react";
+import Button, { IconButton } from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
-import useListSearch from "@/hooks/useListSearch";
-import { errText, listReasons, upsertReason } from "./amendmentApi";
+import FilterSelect from "../../../components/FilterSelect";
+import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
-import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";   // fase 3 · P2 (L-04 kelas C)
+import ListToolbar from "../../../components/ListToolbar";
+import OkNotice from "../../../components/OkNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import useListSearch from "../../../hooks/useListSearch";
 import { can } from "../../../config/roles";
+import Rincian from "../../settings/Rincian";
+import { errText, listReasons, upsertReason } from "./amendmentApi";
 
 const BLANK = { code: "", label: "", help: "", affects_master: false, status: "active" };
+const aktif = (r) => (r.status || "active") === "active";
+const Status = ({ r }) => <StatusBadge tone={aktif(r) ? "success" : "neutral"} label={aktif(r) ? "Aktif" : "Nonaktif"} />;
 
 export default function AmendmentReasonsPanel({ currentUser }) {
   const [rows, setRows] = useState([]);
-  const srch = useListSearch(rows, null, { testId: "amd-reasons", pageSize: 15, placeholder: "Cari kode / nama alasan…" });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState("");
-  const [draft, setDraft] = useState(BLANK);
   const [ok, setOk] = useState("");
+  const [status, setStatus] = useState("");
+  const [buka, setBuka] = useState(null);     // alasan yang sedang dibaca
+  const [form, setForm] = useState(null);     // { baru, ...isian }
+  const [formErr, setFormErr] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const isAdmin = can(currentUser?.permissions, "finance_amendment", "admin");   // Sisir gerbang peran (2026-10-20) — PUT /amendment-reasons
+  const tersaring = useMemo(() => (status ? rows.filter((r) => (status === "active") === aktif(r)) : rows), [rows, status]);
+  const srch = useListSearch(tersaring, ["label", "help", "code"], { testId: "amd-reasons", pageSize: 20 });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,174 +51,103 @@ export default function AmendmentReasonsPanel({ currentUser }) {
       setRows(await listReasons("", true));
       setError("");
     } catch (e) {
-      setError(errText(e, "Gagal memuat label alasan."));
+      setError(errText(e, "Gagal memuat daftar alasan."));
     } finally {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => { load(); }, [load]);
 
-  async function save(payload, key) {
-    setSaving(key);
-    setOk("");
+  const bukaForm = (r) => { setFormErr(""); setBuka(null); setForm(r ? { ...BLANK, ...r, baru: false } : { ...BLANK, baru: true }); };
+  const isi = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  async function simpan() {
+    const code = form.baru ? form.code.trim().toLowerCase().replace(/\s+/g, "_") : form.code;
+    if (!code || !form.label.trim()) { setFormErr("Kode dan nama wajib diisi."); return; }
+    if (form.baru && rows.some((r) => r.code === code)) { setFormErr(`Kode “${code}” sudah dipakai alasan lain.`); return; }
+    setSaving(true); setFormErr(""); setOk("");
     try {
       await upsertReason({
-        code: payload.code,
-        label: payload.label,
-        help: payload.help || "",
-        applies_to: payload.applies_to && payload.applies_to.length ? payload.applies_to : ["sales_order"],
-        affects_master: !!payload.affects_master,
-        status: payload.status || "active",
+        code, label: form.label, help: form.help || "",
+        applies_to: form.applies_to && form.applies_to.length ? form.applies_to : ["sales_order"],
+        affects_master: !!form.affects_master, status: form.status || "active",
       });
-      setOk(`Label “${payload.label}” tersimpan.`);
-      setError("");
+      setOk(`Alasan “${form.label}” tersimpan.`);
+      setForm(null);
       await load();
-      return true;
     } catch (e) {
-      setError(errText(e, "Gagal menyimpan label alasan."));
-      return false;
+      setFormErr(errText(e, "Gagal menyimpan alasan."));
     } finally {
-      setSaving("");
+      setSaving(false);
     }
   }
 
-  async function addNew() {
-    if (!draft.code.trim() || !draft.label.trim()) {
-      setError("Kode dan nama label wajib diisi.");
-      return;
-    }
-    const done = await save({ ...draft, code: draft.code.trim().toLowerCase().replace(/\s+/g, "_") }, "new");
-    if (done) setDraft(BLANK);
-  }
+  const kolom = [
+    { key: "label", header: "Alasan", mobile: "title", render: (r) => <span className="font-semibold">{r.label}</span> },
+    { key: "help", header: "Penjelasan", mobile: "subtitle", wrap: true, render: (r) => r.help || "" },
+    { key: "affects_master", header: "Data master", mobile: "field", render: (r) => (r.affects_master ? "Ikut berubah" : "Tidak") },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <Status r={r} /> },
+  ];
 
   return (
-    <div className="section-card" data-testid="amd-reasons-panel">
-      <DesktopOnlyNotice testId="amd-reasons-desktop-notice" what="Label alasan amandemen" />
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <Tag size={15} className="text-[#0058CC]" />
-          <div>
-            <h3 className="text-[12.5px] font-bold">Label Alasan Amandemen (Koreksi)</h3>
-            <p className="text-[10.5px] text-[#6B6B73]">
-              Daftar alasan yang boleh dipilih pengusul koreksi/amandemen. Perubahan langsung berlaku.
-            </p>
-          </div>
-        </div>
-        <button className="secondary-button" data-testid="amd-reasons-refresh" onClick={load}>
-          <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-        </button>
-      </div>
+    <div data-testid="amd-reasons-panel">
+      <OkNotice message={ok} onDismiss={() => setOk("")} testId="amd-reasons-ok" />
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="amd-reasons-error" />
+      <ListToolbar testId="amd-reasons-bilah" count={loading ? "" : `${srch.shown.length} alasan`}
+        actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="amd-reasons-refresh" onClick={load} disabled={loading} />
+            {isAdmin && <Button jenis="utama" icon={Plus} testId="amd-reason-new" onClick={() => bukaForm(null)}>Tambah alasan</Button>}
+          </>
+        )}>
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari alasan" testId="amd-reasons-search" />
+        <FilterSelect testId="amd-reasons-status" ariaLabel="Status" value={status} onChange={setStatus}
+          options={[{ key: "", label: "Semua status" }, { key: "active", label: "Aktif" }, { key: "inactive", label: "Nonaktif" }]} />
+      </ListToolbar>
+      <ResponsiveTable testId="amd-reasons" rows={srch.pageRows} rowKey="code" columns={kolom} loading={loading} what="alasan"
+        rowTestId={(r) => `amd-reason-row-${r.code}`} onRowClick={setBuka} activeKey={buka?.code}
+        actions={isAdmin ? (r) => <Button kecil icon={Pencil} testId={`amd-reason-edit-${r.code}`} onClick={() => bukaForm(r)}>Ubah</Button> : undefined}
+        filtered={!!(srch.q.trim() || status)} onReset={() => { srch.setQ(""); setStatus(""); }} footer={srch.pager}
+        empty={(srch.q.trim() || status) ? null : "Belum ada alasan koreksi. Tanpa alasan, koreksi dokumen tidak bisa diajukan."} />
 
-      <div className="section-body space-y-2.5">
-        <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="amd-reasons-error" />
-        {ok && (
-          <p data-testid="amd-reasons-ok" className="rounded border border-[#CDEBD8] bg-[#EAF7EF] px-2.5 py-1.5 text-[11px] text-[#1B7A43]">
-            {ok}
-          </p>
-        )}
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.label || ""} testId="amd-reason-rincian"
+        badges={buka ? <Status r={buka} /> : null} maxWidth="max-w-lg"
+        footer={isAdmin && buka ? <Button jenis="utama" icon={Pencil} testId="amd-reason-rincian-ubah" onClick={() => bukaForm(buka)}>Ubah</Button>
+          : <span className="text-fs-13 text-kn-text-2" data-testid="amd-reasons-readonly">Anda dapat melihat daftar ini, tetapi tidak dapat mengubahnya.</span>}>
+        {buka ? (
+          <Rincian isi={[["Penjelasan", buka.help || "Belum ditulis"], ["Data master", buka.affects_master ? "Ikut berubah" : "Tidak ikut berubah"],
+            ["Kode", buka.code]]} />
+        ) : null}
+      </DetailPopup>
 
-        {loading ? (
-          <p className="py-6 text-center text-[12px] text-[#6B6B73]">
-            <Loader2 size={14} className="inline animate-spin" /> Memuat label…
-          </p>
-        ) : (
-          // Audit UI 110 (HP) — dulu kolom Nama menyusut jadi kotak kosong & Status terpotong "Akti":
-          // tabel kini punya lebar minimum dan digeser horizontal di layar sempit.
-          <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
-            <div className="min-w-[640px] grid grid-cols-[150px_1fr_110px_96px] gap-2 bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73] border-b border-[#EFF0F2]">
-              <span>Kode</span><span>Nama & penjelasan</span><span>Data master</span><span>Status</span>
+      <FormModal open={!!form} onClose={() => setForm(null)} testId="amd-reason-form" size="md" onSubmit={simpan} busy={saving}
+        title={form?.baru ? "Tambah alasan koreksi" : `Ubah alasan “${form?.label || ""}”`} error={formErr}
+        submitLabel="Simpan" submitTestId="amd-reason-save" cancelTestId="amd-reason-cancel">
+        {form ? (
+          <div className="grid gap-3">
+            <label className="grid gap-1"><span className="form-label">Nama yang dilihat pengguna <span className="text-kn-danger-text">*</span></span>
+              <input data-testid="amd-reason-label" className="field" placeholder="mis. Salah harga" value={form.label}
+                onChange={(e) => isi({ label: e.target.value })} /></label>
+            <label className="grid gap-1"><span className="form-label">Penjelasan</span>
+              <input data-testid="amd-reason-help" className="field" placeholder="Kapan alasan ini dipakai" value={form.help || ""}
+                onChange={(e) => isi({ help: e.target.value })} /></label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="grid content-start gap-1"><span className="form-label">Kode <span className="text-kn-danger-text">*</span></span>
+                <input data-testid="amd-reason-code" className="field" placeholder="mis. salah_harga" value={form.code} disabled={!form.baru}
+                  onChange={(e) => isi({ code: e.target.value })} />
+                <span className="text-fs-12 text-kn-text-2">Tersimpan di dokumen koreksi dan tidak bisa diganti lagi.</span></label>
+              <label className="grid content-start gap-1"><span className="form-label">Status</span>
+                <KNSelect data-testid="amd-reason-status" className="field" value={form.status || "active"} onValueChange={(v) => isi({ status: v })}
+                  options={[{ value: "active", label: "Aktif, bisa dipilih" }, { value: "inactive", label: "Nonaktif, tidak bisa dipilih lagi" }]} /></label>
             </div>
-            {srch.toolbar}
-            {srch.pageRows.map((r) => (
-              <ReasonRow key={r.code} row={r} isAdmin={isAdmin} saving={saving === r.code}
-                onSave={(payload) => save(payload, r.code)} />
-            ))}
-            {srch.shown.length === 0 && (
-              <p data-testid="amd-reasons-empty" className="px-2.5 py-6 text-center text-[11.5px] text-[#6B6B73]">
-                Belum ada label alasan.
-              </p>
-            )}
-          </div>
-        )}
-
-        {isAdmin && (
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5" data-testid="amd-reason-new">
-            <p className="mb-2 text-[10px] font-bold uppercase text-[#6B6B73]">Tambah label alasan</p>
-            {/* UAT 24 Okt (audit UI tahap 2) — G1-42: label di atas tiap isian (dulu placeholder sebagai label & terpotong). */}
-            <div className="grid gap-2 md:grid-cols-[180px_1fr_auto] md:items-end">
-              <label className="grid gap-1 text-[11px] font-semibold text-[#4A4B53]">
-                <span>Kode <span className="text-[#C0392B]">*</span></span>
-                <input data-testid="amd-reason-new-code" className="field" placeholder="mis. salah_harga" aria-label="Kode alasan"
-                  value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value })} />
-              </label>
-              <label className="grid gap-1 text-[11px] font-semibold text-[#4A4B53]">
-                <span>Nama <span className="text-[#C0392B]">*</span></span>
-                <input data-testid="amd-reason-new-label" className="field" placeholder="Nama yang dilihat pengguna" aria-label="Nama alasan"
-                  value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
-              </label>
-              <button data-testid="amd-reason-new-save" className="primary-button" onClick={addNew} disabled={saving === "new"}>
-                <Plus size={13} /> {saving === "new" ? "Menyimpan…" : "Tambah"}
-              </button>
-            </div>
-            <label className="mt-2 grid gap-1 text-[11px] font-semibold text-[#4A4B53]">
-              <span>Penjelasan <span className="font-normal text-[#8E8E93]">(opsional)</span></span>
-              <input data-testid="amd-reason-new-help" className="field" placeholder="Kapan alasan ini dipakai"
-                value={draft.help} onChange={(e) => setDraft({ ...draft, help: e.target.value })} />
-            </label>
-            <label className="mt-2 flex items-center gap-1.5 text-[11px] text-[#3C3C43]">
-              <input data-testid="amd-reason-new-master" type="checkbox" checked={draft.affects_master}
-                onChange={(e) => setDraft({ ...draft, affects_master: e.target.checked })} />
+            <label className="flex min-h-[44px] items-center gap-2 text-fs-13">
+              <input data-testid="amd-reason-master" type="checkbox" checked={!!form.affects_master}
+                onChange={(e) => isi({ affects_master: e.target.checked })} />
               Koreksi dengan alasan ini menyangkut data master
             </label>
           </div>
-        )}
-
-        {!isAdmin && (
-          <p data-testid="amd-reasons-readonly" className="text-[10.5px] text-[#6B6B73]">
-            Hanya admin yang dapat mengubah daftar label alasan.
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ReasonRow({ row, isAdmin, saving, onSave }) {
-  const [label, setLabel] = useState(row.label || "");
-  const [help, setHelp] = useState(row.help || "");
-  const [master, setMaster] = useState(!!row.affects_master);
-  const [status, setStatus] = useState(row.status || "active");
-
-  const dirty = label !== (row.label || "") || help !== (row.help || "")
-    || master !== !!row.affects_master || status !== (row.status || "active");
-
-  return (
-    <div data-testid={`amd-reason-row-${row.code}`}
-      className="min-w-[640px] grid grid-cols-[150px_1fr_110px_96px] items-start gap-2 px-2.5 py-2 border-b border-[#EFF0F2] last:border-0">
-      <span className="text-[10.5px] font-mono text-[#6B6B73] break-all">{row.code}</span>
-      <div className="space-y-1">
-        <input data-testid={`amd-reason-label-${row.code}`} className="field !py-1 text-[11.5px]" value={label} aria-label={`Nama alasan ${row.code}`}
-          disabled={!isAdmin} onChange={(e) => setLabel(e.target.value)} />
-        <input data-testid={`amd-reason-help-${row.code}`} className="field !py-1 text-[10.5px]" value={help} aria-label={`Penjelasan alasan ${row.code}`}
-          disabled={!isAdmin} onChange={(e) => setHelp(e.target.value)} placeholder="Penjelasan singkat" />
-        {isAdmin && dirty && (
-          <button data-testid={`amd-reason-save-${row.code}`} className="primary-button !py-1 !px-2 !text-[10.5px]"
-            disabled={saving}
-            onClick={() => onSave({ code: row.code, label, help, affects_master: master, status, applies_to: row.applies_to })}>
-            <Save size={11} /> {saving ? "Menyimpan…" : "Simpan"}
-          </button>
-        )}
-      </div>
-      <label className="flex items-center gap-1.5 text-[10.5px] text-[#3C3C43]">
-        <input data-testid={`amd-reason-master-${row.code}`} type="checkbox" checked={master} disabled={!isAdmin}
-          onChange={(e) => setMaster(e.target.checked)} />
-        Master
-      </label>
-      <KNSelect data-testid={`amd-reason-status-${row.code}`} className="field !py-1 !text-[10.5px]"
-        value={status} disabled={!isAdmin} onValueChange={setStatus}
-        aria-label={`Status alasan ${row.code}`}
-        options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }]} />
+        ) : null}
+      </FormModal>
     </div>
   );
 }

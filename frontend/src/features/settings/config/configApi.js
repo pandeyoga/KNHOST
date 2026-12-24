@@ -97,9 +97,11 @@ function itemLabel(entry, v) {
 /** Format nilai config menjadi teks yang dimengerti awam. */
 export function formatValue(entry, value) {
   if (value === null || value === undefined || value === "") return "—";
+  // G7-L6 — angka 0 yang artinya bukan nol ("Tanpa batas", "Tidak dipakai"; registri `zero_label`).
+  if (entry.zero_label && Number(value) === 0) return entry.zero_label;
   switch (entry.type) {
     case "bool":
-      return value ? "Ya / Aktif" : "Tidak / Mati";
+      return value ? "Ya" : "Tidak";
     case "pct":
       return `${idNum(value)}${entry.unit ? ` ${entry.unit}` : " %"}`;
     case "money":
@@ -121,7 +123,7 @@ export function formatValue(entry, value) {
     case "table":
       return Array.isArray(value)
         ? `${value.length} baris`
-        : `${Object.keys(value || {}).length} entri`;
+        : `${Object.keys(value || {}).length} isian`;
     default:
       return String(value);
   }

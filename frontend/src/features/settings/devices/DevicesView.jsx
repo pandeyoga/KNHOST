@@ -13,9 +13,7 @@
  * Alamat lama `?view=cs-rfid-devices` = alias ke tab RFID (`viewAliases.js`); Shift & Geofence menautkan ke sini.
  */
 import { useState } from "react";
-import { Cpu, Fingerprint, Wifi } from "lucide-react";
 import PageTabs from "../../../components/PageTabs";
-import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
 import useViewPreset from "../../../hooks/useViewPreset";
 import { roleCanSee } from "../../../config/roles";
 import AttendanceSetupView from "../../hr/AttendanceSetupView";
@@ -37,18 +35,11 @@ export default function DevicesView({ currentUser, selectedEntity, initialTab = 
 
   return (
     <div className="grid grid-cols-1 gap-3" data-testid="settings-devices-view">   {/* kolom minmax(0,1fr): baris panjang tidak melebarkan halaman di HP */}
-      <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
-      <p className="text-[12px] text-[#3C3C43]" data-testid="settings-devices-intro">
-        <Cpu size={13} className="mr-1 inline align-[-2px] text-[#0058CC]" aria-hidden="true" />
-        {part === "rfid" ? "Pembaca dan gerbang RFID gudang. Mesin absen karyawan diatur di Pengaturan › SDM › Mesin Absen."
-          : part === "absen" ? "Mesin absen karyawan. Pembaca dan gerbang RFID gudang diatur di Pengaturan › Sistem › Perangkat RFID."
-            : "Semua perangkat yang tersambung ke sistem di satu tempat: mesin absen karyawan dan pembaca/gerbang RFID gudang."}
-      </p>
       {!part && (
         <PageTabs testId="devices-tabs" value={tab} onChange={setTab} ariaLabel="Jenis perangkat"
           tabs={[
-            { key: "absen", label: "Mesin absen", icon: Fingerprint, hidden: !absenAllowed },
-            { key: "rfid", label: "RFID (pembaca/gerbang)", icon: Wifi, hidden: !rfidAllowed },
+            { key: "absen", label: "Mesin absen", hidden: !absenAllowed },
+            { key: "rfid", label: "Perangkat RFID", hidden: !rfidAllowed },
           ]} />
       )}
       {showRfid

@@ -1,5 +1,5 @@
 /**
- * HandheldDevicesPanel (RFID-C, rancangan paket C 20 Des 2026) — bagian **"Perangkat handheld (C5)"** di Pengaturan ›
+ * HandheldDevicesPanel (RFID-C, rancangan paket C 20 Des 2026) — bagian **"Pembaca genggam (C5)"** di Pengaturan ›
  * Sistem › Perangkat RFID. Layar provisioning C5 menunjuk ke sini ("Di ERP: menu Perangkat handheld → buat atau rotasi
  * key → QR tampil sekali"); palet Ctrl+K "Perangkat handheld" = alias `rfid-handheld` (viewAliases, gulir ke bagian ini).
  *
@@ -12,18 +12,26 @@
  * Kunci/QR hanya ada di `grant` selama pop-up QR terbuka (lihat HandheldQrModal).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ban, KeyRound, Plus, Power, RadioTower, RefreshCw, Smartphone } from "lucide-react";
+import { Ban, KeyRound, Plus, Power, RadioTower, RefreshCw } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import StatusBadge from "../../components/StatusBadge";
 import ErrorNotice from "../../components/ErrorNotice";
+import { HelpTip } from "../../components/ListPageParts";
+import ListToolbar from "../../components/ListToolbar";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
 import axios, { API, BACKEND_URL } from "../../services/apiClient";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
 import { canCurrent } from "../../config/roles";
 import useViewPreset from "../../hooks/useViewPreset";
 import usePolling from "./usePolling";
-import { EmptyBox, SectionCard, fmtTime } from "./rfidShared";
+import Rincian from "../settings/Rincian";
+import { fmtTime } from "./rfidShared";
 import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";
 import HandheldRadioModal from "./HandheldRadioModal";   // DS-T21 — layar Radio C5 (tetap)
 import HandheldQrModal from "./HandheldQrModal";
@@ -39,8 +47,8 @@ const defaultBaseUrl = () => apiBaseUrl(BACKEND_URL, typeof window !== "undefine
 function Field({ label, error, children, testId }) {
   return (
     <div>
-      <label className="text-fs-12 text-kn-text-2">{label}</label>
-      <div className="mt-1">{children}</div>
+      <span className="form-label mb-1 block">{label}</span>
+      {children}
       {error && <p data-testid={testId} className="mt-0.5 text-fs-12 text-kn-danger-text">{error}</p>}
     </div>
   );
@@ -63,6 +71,8 @@ export default function HandheldDevicesPanel({ whId = "", warehouses = [], onCha
   const [rotateErr, setRotateErr] = useState("");
   const [grant, setGrant] = useState(null);      // jawaban sekali tampil (QR + kunci) — dibuang saat pop-up ditutup
   const [radioDevice, setRadioDevice] = useState(null);
+  const [bukaId, setBukaId] = useState("");
+  const [cari, setCari] = useState("");
   const anchor = useRef(null);
 
   const ambil = useCallback(async () => {
@@ -155,159 +165,108 @@ export default function HandheldDevicesPanel({ whId = "", warehouses = [], onCha
     } catch (e) { setActionErr(apiErrorText(e, "Gagal mengaktifkan perangkat")); } finally { setBusy(false); }
   };
 
+  const keadaan = (d) => statusOf(d, { fetchedAt: meta.fetchedAt, now, staleAfterSec: meta.staleAfterSec });
+  const dicabut = (d) => keadaan(d).code === "revoked";
+  const Status = ({ d }) => { const st = keadaan(d); return <StatusBadge tone={st.tone} icon={st.icon} label={st.label} testId={`hh-status-${d.id}`} />; };
+  const profil = (d) => {
+    const pi = profileInfo(d);
+    return (
+      <span data-testid={`hh-profile-${d.id}`} className="inline-flex flex-wrap items-center gap-1.5">
+        <span>{pi.erp || "belum ada"} / {pi.device || "belum dilaporkan"}</span>
+        <StatusBadge tone={PROFILE_TONE[pi.state]} icon={pi.state === "same" ? "check" : pi.state === "different" ? "alert" : "circle"} label={pi.text} testId={`hh-profile-state-${d.id}`} />
+      </span>
+    );
+  };
+  const kolom = [
+    { key: "name", header: "Alat", mobile: "title", render: (d) => <><span className="font-semibold">{d.name || d.code}</span>{d.name ? <span className="text-kn-text-2"> {d.code}</span> : null}</> },
+    { key: "warehouse_name", header: "Gudang", mobile: "subtitle", render: (d) => <span data-testid={`hh-wh-${d.id}`}>{d.warehouse_name || "Gudang tanpa nama"}, {scopeText(d)}</span> },
+    { key: "operator", header: "Sedang dipakai", mobile: "field", render: (d) => <span data-testid={`hh-operator-${d.id}`}>{d.operator ? `${d.operator.user_name}, sejak ${fmtTime(d.operator.started_at)}` : "Tidak ada"}</span> },
+    { key: "last_batch", header: "Pekerjaan terakhir", mobile: "field", render: (d) => <span data-testid={`hh-batch-${d.id}`}>{d.last_batch ? `${lastBatchText(d.last_batch)}, ${fmtTime(d.last_batch.at)}` : "belum ada batch"}</span> },
+    { key: "app_version", header: "Versi aplikasi", mobile: "field", render: (d) => <span data-testid={`hh-app-${d.id}`}>{d.app_version || "belum dilaporkan"}</span> },
+    { key: "profile", header: "Setelan radio (ERP / alat)", mobile: "field", render: profil },
+    { key: "status", header: "Keadaan", mobile: "badge", render: (d) => (
+      <><Status d={d} />{dicabut(d) && d.revoked_reason ? <span className="text-kn-text-2" data-testid={`hh-revoked-${d.id}`}> {d.revoked_reason}</span> : null}</>) },
+  ];
+  const cocok = rows.filter((d) => `${d.code} ${d.name} ${d.warehouse_name}`.toLowerCase().includes(cari.trim().toLowerCase()));
+  const buka = rows.find((d) => d.id === bukaId);
+  const tutupLalu = (fn) => () => { setBukaId(""); fn(); };
+  const aksi = (d, di = "") => (
+    <>
+      {canConfigure && <Button kecil={!di} icon={RadioTower} testId={`rfid-radio-${d.id}${di}`} onClick={tutupLalu(() => setRadioDevice(d))}>Radio</Button>}
+      {canConfigure && d.enabled !== false && <Button kecil={!di} icon={KeyRound} testId={`hh-rotate-${d.id}${di}`} disabled={busy} onClick={tutupLalu(() => openRotate(d))}>{d.has_api_key === false ? "Buat kunci" : "Ganti kunci"}</Button>}
+      {canConfigure && d.enabled === false && <Button jenis="utama" kecil={!di} icon={Power} testId={`hh-enable-${d.id}${di}`} disabled={busy} onClick={tutupLalu(() => enable(d))}>Aktifkan kembali</Button>}
+      {canRevoke && !dicabut(d) && <Button jenis={di ? "bahaya" : "teks"} kecil={!di} icon={Ban} testId={`hh-revoke-${d.id}${di}`} disabled={busy} onClick={tutupLalu(() => revoke(d))}>Cabut</Button>}
+    </>
+  );
+
   return (
     <div ref={anchor} id="perangkat-handheld" data-testid="handheld-devices">
-      <SectionCard title="Perangkat handheld (C5)" testId="handheld-devices-card" right={(
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="secondary-button btn-sm" data-testid="hh-refresh" onClick={() => load()}>
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-          </button>
-          {canConfigure && (
-            <button type="button" className="primary-button btn-sm" data-testid="hh-register-open" onClick={openRegister}>
-              <Plus size={13} /> Daftarkan C5
-            </button>
-          )}
-        </div>
+      <h3 className="cfg-section-title">Pembaca genggam (C5)</h3>
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="hh-msg" />
+      <ErrorNotice message={actionErr} onDismiss={() => setActionErr(null)} testId="hh-action-error" />
+      {error && rows.length > 0 && <ErrorNotice message={error} onRetry={() => load()} testId="hh-load-error" />}
+      <ListToolbar testId="hh-bilah" count={loading ? "" : `${cocok.length} alat`} actions={(
+        <>
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="hh-refresh" onClick={() => load()} disabled={loading} />
+          {canConfigure && <Button jenis="utama" icon={Plus} testId="hh-register-open" onClick={openRegister}>Daftarkan C5</Button>}
+        </>
       )}>
-        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="hh-intro">
-          Pembaca genggam Chainway C5. Status dihitung dari laporan terakhir alat: tersambung bila melapor dalam
-          {" "}{Math.round(meta.staleAfterSec / 60)} menit terakhir. QR pemasangan hanya tampil sekali, saat C5 didaftarkan
-          atau kuncinya diganti.
-        </p>
-        {msg && <p data-testid="hh-msg" className="mb-2 rounded-lg bg-kn-success-soft px-3 py-2 text-fs-12 font-semibold text-kn-success-text">{msg}</p>}
-        {actionErr && <ErrorNotice message={actionErr} onDismiss={() => setActionErr(null)} testId="hh-action-error" />}
-        {error && rows.length > 0 && <ErrorNotice message={error} onRetry={() => load()} testId="hh-load-error" />}
-        {rows.length === 0 ? (
-          <EmptyBox icon={Smartphone} loading={loading} error={error} onRetry={() => load()} what="perangkat handheld"
-            text={canConfigure ? "Belum ada C5 terdaftar. Klik Daftarkan C5." : "Belum ada C5 terdaftar."} testId="hh-empty" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-fs-12" data-testid="hh-table">
-              <thead>
-                <tr className="border-b border-kn-divider text-left text-kn-text-2">
-                  <th className="py-1.5 pr-2">Kode</th><th className="pr-2">Gudang · jangkauan</th><th className="pr-2">Status</th>
-                  <th className="pr-2">Operator</th><th className="pr-2">Versi aplikasi</th><th className="pr-2">Batch terakhir</th>
-                  <th className="pr-2">Profil radio (ERP / alat)</th><th className="text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((d) => {
-                  const st = statusOf(d, { fetchedAt: meta.fetchedAt, now, staleAfterSec: meta.staleAfterSec });
-                  const pi = profileInfo(d);
-                  const revoked = st.code === "revoked";
-                  return (
-                    <tr key={d.id} data-testid={`hh-row-${d.id}`} className="border-b border-kn-divider align-top">
-                      <td className="py-2 pr-2">
-                        <p className="font-mono font-semibold">{d.code}</p>
-                        <p className="text-kn-text-2">{d.name}</p>
-                      </td>
-                      <td className="py-2 pr-2" data-testid={`hh-wh-${d.id}`}>
-                        <p>{d.warehouse_name || "Gudang tanpa nama"}</p>
-                        <p className="text-kn-text-2">{scopeText(d)}</p>
-                      </td>
-                      <td className="py-2 pr-2">
-                        <StatusBadge tone={st.tone} icon={st.icon} label={st.label} testId={`hh-status-${d.id}`} />
-                        {revoked ? (
-                          <p className="mt-0.5 text-kn-text-2" data-testid={`hh-revoked-${d.id}`}>
-                            {d.revoked_reason}{d.revoked_at ? ` · ${fmtTime(d.revoked_at)}` : ""}{d.revoked_by ? ` · ${d.revoked_by}` : ""}
-                          </p>
-                        ) : d.last_heartbeat ? <p className="mt-0.5 text-kn-text-2">laporan terakhir {fmtTime(d.last_heartbeat)}</p> : null}
-                      </td>
-                      <td className="py-2 pr-2" data-testid={`hh-operator-${d.id}`}>
-                        {d.operator ? (
-                          <><p>{d.operator.user_name}</p><p className="text-kn-text-2">sejak {fmtTime(d.operator.started_at)}</p></>
-                        ) : <span className="text-kn-text-2">—</span>}
-                      </td>
-                      <td className="py-2 pr-2" data-testid={`hh-app-${d.id}`}>
-                        {d.app_version ? <span className="font-mono">{d.app_version}</span> : <span className="text-kn-text-2">belum dilaporkan</span>}
-                      </td>
-                      <td className="py-2 pr-2" data-testid={`hh-batch-${d.id}`}>
-                        {d.last_batch ? (
-                          <><p>{fmtTime(d.last_batch.at)}</p><p className="text-kn-text-2">{lastBatchText(d.last_batch)}</p></>
-                        ) : <span className="text-kn-text-2">belum ada batch</span>}
-                      </td>
-                      <td className="py-2 pr-2" data-testid={`hh-profile-${d.id}`}>
-                        <p className="font-mono">{pi.erp || "—"} / {pi.device || "belum dilaporkan"}</p>
-                        <StatusBadge tone={PROFILE_TONE[pi.state]} icon={pi.state === "same" ? "check" : pi.state === "different" ? "alert" : "circle"}
-                          label={pi.text} testId={`hh-profile-state-${d.id}`} />
-                        {d.profile_seen?.at && <p className="mt-0.5 text-kn-text-2">diambil alat {fmtTime(d.profile_seen.at)}</p>}
-                      </td>
-                      <td className="py-2 text-right">
-                        <div className="flex flex-wrap justify-end gap-1">
-                          {canConfigure && (
-                            <button type="button" className="secondary-button btn-sm" data-testid={`rfid-radio-${d.id}`} onClick={() => setRadioDevice(d)}>
-                              <RadioTower size={12} /> Radio
-                            </button>
-                          )}
-                          {canConfigure && d.enabled !== false && (
-                            <button type="button" className="secondary-button btn-sm" data-testid={`hh-rotate-${d.id}`} disabled={busy}
-                              onClick={() => openRotate(d)} title="Terbitkan kunci baru + QR pemasangan; kunci lama langsung mati">
-                              <KeyRound size={12} /> {d.has_api_key === false ? "Buat kunci & QR" : "Ganti kunci & QR"}
-                            </button>
-                          )}
-                          {canConfigure && d.enabled === false && (
-                            <button type="button" className="secondary-button btn-sm" data-testid={`hh-enable-${d.id}`} disabled={busy}
-                              onClick={() => enable(d)}>
-                              <Power size={12} /> Aktifkan kembali
-                            </button>
-                          )}
-                          {canRevoke && !revoked && (
-                            <button type="button" className="danger-button btn-sm" data-testid={`hh-revoke-${d.id}`} disabled={busy}
-                              onClick={() => revoke(d)} title="Cabut akses perangkat (unit hilang/rusak)">
-                              <Ban size={12} /> Cabut
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="hh-profile-note">
-              Profil radio alat = versi yang terakhir diambil alat dari ERP (saat aplikasi dibuka, sesudah operator masuk,
-              dan saat layar pindai dibuka). Setelan lokal ber-PIN di alat tidak dilaporkan ke ERP; daya yang benar-benar
-              dipakai tercatat per batch.
-            </p>
-          </div>
-        )}
-      </SectionCard>
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari nama, kode, atau gudang" testId="hh-search" />
+        <HelpTip testId="hh-intro" label="Tentang pembaca genggam" text={`Keadaan dihitung dari laporan terakhir alat: tersambung bila melapor dalam ${Math.round(meta.staleAfterSec / 60)} menit terakhir. `
+          + "Kode QR pemasangan hanya tampil sekali, saat alat didaftarkan atau kuncinya diganti. Setelan radio alat adalah versi yang terakhir diambilnya dari ERP."} />
+      </ListToolbar>
+      <ResponsiveTable testId="hh-table" rows={cocok} columns={kolom} loading={loading && !rows.length} error={rows.length ? null : error} onRetry={() => load()}
+        what="pembaca genggam" rowTestId={(d) => `hh-row-${d.id}`} onRowClick={(d) => setBukaId(d.id)} activeKey={bukaId} stickyActions
+        actions={canConfigure || canRevoke ? (d) => aksi(d) : undefined} filtered={!!cari.trim()} onReset={() => setCari("")}
+        empty={cari.trim() ? null : <span data-testid="hh-empty">{canConfigure ? "Belum ada C5 terdaftar. Pakai Daftarkan C5 untuk mendapat kode QR pemasangannya." : "Belum ada C5 terdaftar."}</span>} />
 
-      <FormModal open={!!reg && canConfigure} onClose={() => !busy && setReg(null)} testId="hh-register" icon={Smartphone}
-        title="Daftarkan C5" subtitle="QR pemasangan langsung tampil sesudah disimpan — siapkan alatnya."
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.name || buka?.code || ""} subtitle={buka?.code} testId="hh-rincian" maxWidth="max-w-2xl"
+        badges={buka ? <StatusBadge tone={keadaan(buka).tone} icon={keadaan(buka).icon} label={keadaan(buka).label} /> : null} footer={buka ? aksi(buka, "-rincian") : null}>
+        {buka ? (
+          <Rincian isi={[["Gudang", buka.warehouse_name || "Gudang tanpa nama"], ["Jangkauan", scopeText(buka)],
+            ["Laporan terakhir", buka.last_heartbeat ? fmtTime(buka.last_heartbeat) : "Belum pernah"],
+            buka.revoked_reason ? ["Dicabut", `${buka.revoked_reason}${buka.revoked_by ? `, oleh ${buka.revoked_by}` : ""}${buka.revoked_at ? `, ${fmtTime(buka.revoked_at)}` : ""}`] : null,
+            ...kolom.slice(2, 5).map((k) => [k.header, k.render(buka)]),
+            ["Setelan radio di ERP", profileInfo(buka).erp || "Belum ada"],
+            ["Setelan radio di alat", `${profileInfo(buka).device || "Belum dilaporkan"}${buka.profile_seen?.at ? `, diambil ${fmtTime(buka.profile_seen.at)}` : ""}`]]} />
+        ) : null}
+      </DetailPopup>
+
+      <FormModal open={!!reg && canConfigure} onClose={() => !busy && setReg(null)} testId="hh-register"
+        title="Daftarkan C5" subtitle="Kode QR pemasangan langsung tampil sesudah disimpan. Siapkan alatnya."
         onSubmit={submitRegister} busy={busy} error={regErr} submitLabel="Daftarkan & tampilkan QR" submitTestId="hh-register-submit">
         {reg && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Nama *" error={regErr ? regErrors.name : ""} testId="hh-reg-name-err">
-              <input data-testid="hh-reg-name" className="field text-fs-12" value={reg.name} placeholder="mis. C5 Gudang Woven 1"
+              <input data-testid="hh-reg-name" className="field" value={reg.name} placeholder="mis. C5 Gudang Woven 1"
                 onChange={(e) => setReg({ ...reg, name: e.target.value })} />
             </Field>
             <Field label="Kode (opsional)">
-              <input data-testid="hh-reg-code" className="field text-fs-12" value={reg.code} placeholder="mis. C5-RCM-01"
+              <input data-testid="hh-reg-code" className="field" value={reg.code} placeholder="mis. C5-RCM-01"
                 onChange={(e) => setReg({ ...reg, code: e.target.value })} />
             </Field>
             <Field label="Gudang *" error={regErr ? regErrors.warehouse_id : ""} testId="hh-reg-wh-err">
               <KNSelect data-testid="hh-reg-wh" value={reg.warehouse_id} options={whOpts} placeholder="Pilih gudang"
-                onValueChange={(v) => setReg({ ...reg, warehouse_id: v })} className="field text-fs-12" />
+                onValueChange={(v) => setReg({ ...reg, warehouse_id: v })} className="field" />
             </Field>
             <Field label="Jangkauan gudang alat">
               <KNSelect data-testid="hh-reg-scope" value={reg.scope_level} options={SCOPE_OPTS}
-                onValueChange={(v) => setReg({ ...reg, scope_level: v })} className="field text-fs-12" />
+                onValueChange={(v) => setReg({ ...reg, scope_level: v })} className="field" />
             </Field>
             <div className="sm:col-span-2">
               <Field label="Alamat server untuk alat *" error={regErrors.base_url} testId="hh-reg-url-err">
-                <input data-testid="hh-reg-url" className="field font-mono text-fs-12" value={reg.base_url}
+                <input data-testid="hh-reg-url" className="field" value={reg.base_url}
                   onChange={(e) => setReg({ ...reg, base_url: e.target.value })} />
               </Field>
               <p className="mt-0.5 text-fs-12 text-kn-text-2">
-                Alamat ERP yang dibuka C5 lewat WiFi gudang. Ikut di QR; tidak disimpan di ERP.
+                Alamat ERP yang dibuka C5 lewat WiFi gudang. Ikut di kode QR, tidak disimpan di ERP.
               </p>
             </div>
           </div>
         )}
       </FormModal>
 
-      <FormModal open={!!rotate && canConfigure} onClose={() => !busy && setRotate(null)} testId="hh-rotate" icon={KeyRound}
+      <FormModal open={!!rotate && canConfigure} onClose={() => !busy && setRotate(null)} testId="hh-rotate"
         title={rotate?.afterEnable ? `${rotate?.device?.code} aktif — buat QR baru` : `Ganti kunci ${rotate?.device?.code || ""}`}
         subtitle="Kunci lama langsung tidak berlaku; alat harus memindai QR baru."
         onSubmit={submitRotate} busy={busy} error={rotateErr}
@@ -320,7 +279,7 @@ export default function HandheldDevicesPanel({ whId = "", warehouses = [], onCha
               </p>
             )}
             <Field label="Alamat server untuk alat *" error={rotateUrlErr} testId="hh-rotate-url-err">
-              <input data-testid="hh-rotate-url" className="field font-mono text-fs-12" value={rotate.base_url}
+              <input data-testid="hh-rotate-url" className="field" value={rotate.base_url}
                 onChange={(e) => setRotate({ ...rotate, base_url: e.target.value })} />
             </Field>
           </div>

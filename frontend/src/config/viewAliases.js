@@ -92,15 +92,16 @@ export const VIEW_ALIASES = {
     to: "rnd-samples", nav: "rnd-hub", preset: { mode: "gallery", type: "proofing", purpose: "all" },
     label: "Proofing", since: "D-24",
   },
-  // KF-T4 — dua kelompok registri (Dokumen, Notifikasi) pindah ke sub-judul kelompok Persetujuan; layarnya menjadi alias.
-  // Rute cadangan `activeView === "<id lama>"` tetap (SettingsGroupView `CFG_VIEW_ALIASES`); id tetap di access_modules.
-  "settings-cfg-documents": {
-    to: "settings-cfg-approval", nav: "settings-approval", preset: { section: "rujukan-dokumen" },
-    label: "Aturan Dokumen", since: "KF-T4",
-  },
+  // G7-L6 — "Pengingat & dokumen" kembali punya layar sendiri (`settings-cfg-documents`); Penerima Notifikasi = sub-judul
+  // di sana. Rute cadangan `activeView === "<id lama>"` tetap (SettingsGroupView `CFG_VIEW_ALIASES`).
   "settings-cfg-notify": {
-    to: "settings-cfg-approval", nav: "settings-approval", preset: { section: "pemberitahuan" },
+    to: "settings-cfg-documents", nav: "settings-documents", preset: { section: "pemberitahuan" },
     label: "Penerima Notifikasi", since: "KF-T4",
+  },
+  // G7-L6 — matriks penyetuju R&D dibaca dari tabel yang sama dengan Aturan Persetujuan: digabung ke kelompok R&D di sana.
+  "rnd-divisions": {
+    to: "approval-rules", nav: "settings-approval", preset: { bagian: "rnd" },
+    label: "Persetujuan R&D", since: "G7-L6",
   },
 
   // ── MN-T1 — menu keuangan & SDM dipindah dan dikelompokkan (docs/blueprint/unit/MN-T1.md). Layar lama dirender UTUH

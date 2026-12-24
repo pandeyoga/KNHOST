@@ -124,10 +124,11 @@ test("U16 (komponen): kartu Uang Muka PT Kanda — tiga jenjang berlabel, lencan
   expect(q("appol-issues-purchase_order").textContent).toContain("2 perlu dicek");   // 1 peringatan + 1 tanpa izin
   expect(q("appol-row-cash_advance-1")).toBeNull();
   for (const k of ["cash_advance", "purchase_order", "transfer"]) await click(q(`appol-toggle-${k}`));
+  // G7-L6 — tabel jenjang memakai tabel baku; nomor jenjang ditulis "1. " (dulu "1 · "), isinya sama.
   const rows = [1, 2, 3].map((n) => q(`appol-row-cash_advance-${n}`).textContent);
-  expect(rows[0]).toContain("1 · Atasan Langsung");
-  expect(rows[1]).toContain("2 · Pimpinan");
-  expect(rows[2]).toContain("3 · Bagian Keuangan");
+  expect(rows[0]).toContain("1. Atasan Langsung");
+  expect(rows[1]).toContain("2. Pimpinan");
+  expect(rows[2]).toContain("3. Bagian Keuangan");
   expect(rows[0]).toContain("Admin, Manajer");
   const head = q("appol-card-cash_advance").querySelector("thead").textContent;
   ["Jenjang", "Mulai dari (Rp)", "Sampai di bawah (Rp)", "Yang boleh menyetujui", "Siapa saja yang lolos"]

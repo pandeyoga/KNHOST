@@ -171,5 +171,6 @@ test("Z-M: form templat lama tidak menawarkan Surat Jalan (dipensiunkan)", async
   document.body.innerHTML = "";
   await mount(<DocTemplateForm values={{ document_type: "surat_jalan" }} setValues={() => {}} lockType />);
   const lama = [...q("admin-template-document_type-input").querySelectorAll("option")].map((o) => o.textContent);
-  expect(lama).toContain("Surat Jalan (dipensiunkan)");
+  // G7-L6 — satu nama jenis dokumen untuk tabel dan isian (`namaJenisDokumen`).
+  expect(lama).toContain("Surat Jalan (tidak dipakai lagi)");
 });

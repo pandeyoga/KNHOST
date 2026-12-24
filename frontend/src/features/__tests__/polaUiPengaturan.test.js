@@ -103,9 +103,9 @@ describe("Kontrol dua orang — baris padat", () => {
   test("isian Rp hanya bila berlaku (bernominal & cukup satu orang), tanpa gema 'Rp 0'; sumber = lencana", async () => {
     mockGet.mockResolvedValue({ data: DUAL() });
     await mount(<DualControlView selectedEntity="ent_ksc" entities={ENTS} />);
-    // Harus dua orang → batas tidak dipakai: "—", bukan isian.
+    // Selalu dua orang → batas tidak dipakai: kalimat, bukan isian (G7-L6: dulu garis "—" yang tidak menjawab apa pun).
     expect(q("dual-limit-setujui_po").tagName).toBe("SPAN");
-    expect(q("dual-limit-setujui_po").textContent).toBe("—");
+    expect(q("dual-limit-setujui_po").textContent).toBe("Orang lain, berapa pun nilainya");
     // Cukup satu orang + bernominal → isian, tanpa baris pratinjau di bawahnya; nilai terformat di tooltip.
     const input = q("dual-limit-tagihan_pemasok");
     expect(input.tagName).toBe("INPUT");
@@ -113,8 +113,9 @@ describe("Kontrol dua orang — baris padat", () => {
     expect(input.getAttribute("title")).toMatch(/^Rp\s5\.000\.000$/);   // formatCurrency memakai spasi tak-putus
     expect(q("dual-limit-tagihan_pemasok-preview")).toBeNull();
     expect(document.body.textContent).not.toMatch(/Rp\s?0\b/);
-    // Tanpa nominal → "—".
-    expect(q("dual-limit-transfer_gudang").textContent).toBe("—");
+    // Tanpa nominal → kalimat.
+    expect(q("dual-limit-transfer_gudang").textContent).toBe("Pengaju boleh memutuskan sendiri");
+    expect(q("dual-head-Pembelian & hutang").textContent).toContain("Siapa yang memutuskan");
     // Sumber berwarna lapisan (bawaan abu · grup biru · PT ungu).
     expect(q("dual-source-setujui_po").className).toBe("badge-muted");
     expect(q("dual-source-tagihan_pemasok").className).toBe("badge-purple");
@@ -130,7 +131,7 @@ describe("Kontrol dua orang — baris padat", () => {
     await mount(<DualControlView selectedEntity="ent_ksc" entities={ENTS} />);
     expect(q("dual-dirty-count")).toBeNull();
     await choose(q("dual-min-tagihan_pemasok"), "2");
-    expect(q("dual-limit-tagihan_pemasok").textContent).toBe("—");
+    expect(q("dual-limit-tagihan_pemasok").textContent).toBe("Orang lain, berapa pun nilainya");
     expect(q("dual-dirty-count").textContent).toBe("1 perubahan belum disimpan");
     await choose(q("dual-min-setujui_po"), "1");
     expect(q("dual-limit-setujui_po").tagName).toBe("INPUT");
@@ -152,7 +153,7 @@ describe("Kontrol dua orang — baris padat", () => {
   test("hanya-baca: batas tampil sebagai teks, satu baris keterangan (bukan bilah)", async () => {
     mockGet.mockResolvedValue({ data: DUAL({ can_edit: false }) });
     await mount(<DualControlView selectedEntity="ent_ksc" entities={ENTS} />);
-    expect(q("dual-limit-tagihan_pemasok").textContent).toMatch(/^dua orang di atas Rp\s5\.000\.000$/);
+    expect(q("dual-limit-tagihan_pemasok").textContent).toMatch(/^Dua orang bila di atas Rp\s5\.000\.000$/);
     expect(q("dual-readonly").tagName).toBe("P");
     expect(q("dual-savebar")).toBeNull();
   });
@@ -230,10 +231,13 @@ describe("Peran & Hak Akses — satu bilah daftar, daftar padat", () => {
     api.accessModules.mockResolvedValue({ modules: MODULES, resource_labels: {}, action_labels: {} });
     api.accessRolesFull.mockResolvedValue({ canEditAssignable: false, roles: [SALES, KUSTOM] });
     await mount(<RoleAccessPanel canManage={false} />);
-    expect(q("role-card-cr_tagih").className).toContain("cfg-row");
-    expect(q("role-card-kind-cr_tagih").textContent).toBe("Kustom");
+    expect(q("role-card-cr_tagih").tagName).toBe("TR");   // G7-L6 — baris tabel baku yang bisa diklik (dulu `cfg-row`)
+    expect(q("role-card-cr_tagih").className).toContain("rt-clickable");
+    // G7-L6 — peran buatan sendiri dan peran bawaan dua bagian berjudul (dulu lencana "Kustom"/"Bawaan" di tiap baris).
+    expect(q("role-custom-grid").contains(q("role-card-cr_tagih"))).toBe(true);
+    expect(q("role-builtin-grid").contains(q("role-card-sales"))).toBe(true);
     expect(q("role-card-sales").textContent).not.toContain("Tim penjualan lapangan");
-    expect(q("role-card-help-sales")).not.toBeNull();
+    expect(q("role-card-sales").querySelector("[title*='Tim penjualan lapangan']")).not.toBeNull();   // keterangan = petunjuk nama
     const search = q("role-search");
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(search, "tagih");

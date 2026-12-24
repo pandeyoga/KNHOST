@@ -22,6 +22,7 @@ export const OperationsView = lazy(() => import("./features/wms/OperationsView")
 export const QcHubView = lazy(() => import("./features/inspections/QcHubView"));
 export const InspectionsView = lazy(() => import("./features/inspections/InspectionsView"));
 export const AdminView = lazy(() => import("./features/admin/AdminView"));
+export const IntegrationsAuditView = lazy(() => import("./features/admin/IntegrationsAuditView"));   // G7-L6 — alamat `admin`
 export const CostingView = lazy(() => import("./features/costing/CostingView"));
 export const ARAgingView = lazy(() => import("./features/finance/ARAgingView"));
 export const BankAccountsView = lazy(() => import("./features/finance/BankAccountsView"));

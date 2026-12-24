@@ -58,14 +58,28 @@ async def list_holidays(request: Request, year: Optional[int] = Query(None)) -> 
 async def create_holiday(body: HolidayCreate, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "hr", "manage_attendance")
     ctx = await entity_ctx(request)
-    eid = assert_write_entity(ctx, "menambah hari libur")
-    try:
-        doc = await _wc.add_holiday(eid, body.model_dump(), actor)
-    except ValueError as e:
-        raise _http(e)
-    await audit(actor["name"], "hr_holiday_created", "hr_holidays", doc["id"],
-                {"date": doc["date"], "name": doc["name"], "kind": doc["kind"]}, scope_entity_id=eid)
-    return doc
+    # G7-L6 — PT yang disebut satu per satu boleh lebih dari satu (semuanya wajib dalam cakupan pelaku, diperiksa sebelum
+    # satu pun tersimpan); tanpa disebut = PT aktif, dan "Semua PT" tetap ditolak.
+    diminta = list(dict.fromkeys(e.strip() for e in body.entity_ids if e and e.strip()))
+    pts = [resolve_requested_entity(ctx, e) for e in diminta] if diminta and "all" not in diminta else [
+        assert_write_entity(ctx, "menambah hari libur")]
+    dibuat, dilewati = [], []
+    for eid in pts:
+        try:
+            doc = await _wc.add_holiday(eid, body.model_dump(), actor)
+        except _wc.HolidayConflict as e:
+            if len(pts) == 1:
+                raise _http(e)
+            dilewati.append({"entity_id": eid, "alasan": str(e)})
+            continue
+        except ValueError as e:
+            raise _http(e)
+        await audit(actor["name"], "hr_holiday_created", "hr_holidays", doc["id"],
+                    {"date": doc["date"], "name": doc["name"], "kind": doc["kind"]}, scope_entity_id=eid)
+        dibuat.append(doc)
+    if not dibuat:
+        raise HTTPException(status_code=409, detail="Semua PT yang dipilih sudah punya hari libur pada tanggal itu.")
+    return {**dibuat[0], "dibuat": dibuat, "dilewati": dilewati}
 
 
 @router.delete("/hr/holidays/{holiday_id}")

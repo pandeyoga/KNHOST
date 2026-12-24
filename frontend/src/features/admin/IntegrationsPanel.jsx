@@ -1,91 +1,67 @@
+/**
+ * IntegrationsPanel — FASE H5 · kunci Anthropic (tanda otomatis pada gambar galeri).
+ *
+ * Kunci TIDAK pernah ditampilkan kembali; layar hanya tahu "tersimpan". KP-T8 — wewenang = izin `integration.manage`
+ * (prop `canManage`). Hidup/mati dan model (KP-31) ada di Pusat Pengaturan (`integrations.anthropic.*`); layar ini
+ * menampilkan nilai yang dipakai mesin.
+ */
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Sparkles, KeyRound, CheckCircle2, AlertCircle, ShieldAlert } from "lucide-react";
+import Button from "../../components/Button";
 import LinkCard from "../../components/LinkCard";
+import { askConfirm } from "../../services/confirmService";
+import { apiErrorText } from "../../utils/apiError";
+import LayananBagian, { Isian } from "./LayananBagian";
 
-// FASE H5 — Panel Integrasi AI (Anthropic Claude). Keputusan 1a.
-// Key TIDAK pernah ditampilkan plaintext — hanya status has_key.
-// KP-T8 — wewenang = izin `integration.manage` (prop `canManage`, dihitung `can(...)` di pemanggil). Hidup/mati dan
-// model pengenal gambar (KP-31) pindah ke Pusat Pengaturan (`integrations.anthropic.*`); kartu ini menampilkan nilai
-// yang dipakai mesin + kunci penyedia. Peringatan bila kunci enkripsi server (`secrets_key_configured`) belum dipasang.
 export default function IntegrationsPanel({ canManage = true }) {
   const [cfg, setCfg] = useState(null);
   const [secretsOk, setSecretsOk] = useState(true);
-  const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const terima = (d) => { setCfg(d?.anthropic || {}); setSecretsOk(d?.secrets_key_configured !== false); setApiKey(""); };
 
-  useEffect(() => { load(); }, []); // eslint-disable-line
   async function load() {
-    setLoading(true);
-    try {
-      const r = await axios.get(`${API}/admin/integrations`);
-      setCfg(r.data?.anthropic || {}); setSecretsOk(r.data?.secrets_key_configured !== false); setApiKey("");
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal memuat konfigurasi."); }
-    finally { setLoading(false); }
+    setErr("");
+    try { terima((await axios.get(`${API}/admin/integrations`)).data); }
+    catch (e) { setErr(apiErrorText(e, "Gagal memuat kunci Anthropic.")); }
   }
+  useEffect(() => { load(); }, []);
 
   async function save({ clear = false } = {}) {
+    if (clear && !(await askConfirm({ title: "Hapus kunci Anthropic?", danger: true, confirmLabel: "Hapus kunci",
+      message: "Gambar galeri tidak lagi diberi tanda otomatis sampai kunci baru diisi." }))) return;
     setBusy(true); setErr(""); setMsg("");
-    const payload = {};
-    if (clear) payload.anthropic_clear_key = true;
-    else if (apiKey.trim()) payload.anthropic_api_key = apiKey.trim();
-    if (!Object.keys(payload).length) { setBusy(false); setErr("Isi API key dulu."); return; }
     try {
-      const r = await axios.put(`${API}/admin/integrations`, payload);
-      setCfg(r.data?.anthropic || {}); setSecretsOk(r.data?.secrets_key_configured !== false); setApiKey("");
-      setMsg(clear ? "API key dihapus." : "Konfigurasi tersimpan.");
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal menyimpan."); }
+      terima((await axios.put(`${API}/admin/integrations`, clear ? { anthropic_clear_key: true } : { anthropic_api_key: apiKey.trim() })).data);
+      setMsg(clear ? "Kunci Anthropic dihapus." : "Kunci Anthropic tersimpan.");
+    } catch (e) { setErr(apiErrorText(e, "Gagal menyimpan kunci Anthropic.")); }
     finally { setBusy(false); }
   }
 
-  const hasKey = !!cfg?.has_key;
-  const enabled = !!cfg?.enabled;
-  const active = hasKey && enabled;
-
+  const punya = !!cfg?.has_key;
+  const aktif = punya && !!cfg?.enabled;
   return (
-    <section className="section-card" data-testid="integrations-panel">
-      <div className="section-head flex items-center !justify-start gap-2"><Sparkles size={15} className="text-[#0058CC]" /><h2 className="text-[13px] font-bold">Integrasi AI — Anthropic Claude</h2></div>
-      <div className="section-body">
-        {loading ? (
-          <p className="text-[12px] text-[#6B6B73] py-4">Memuat…</p>
-        ) : (
-          <div className="grid gap-3 max-w-[560px]">
-            {!secretsOk && (
-              <div className="flex items-center gap-2 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 font-semibold text-kn-warning-text" data-testid="integrations-secrets-warning">
-                <ShieldAlert size={15} /> Kunci enkripsi server belum dipasang. Rahasia yang disimpan sekarang belum terenkripsi.
-              </div>
-            )}
-            <div className={`flex items-center gap-2 rounded-lg px-3 py-2 text-[12px] font-semibold ${active ? "bg-[#E7F5EC] text-[#1F7A45]" : "bg-[#FBF3E2] text-[#B7791F]"}`} data-testid="integrations-status">
-              {active ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
-              {active ? "AI aktif — auto-tag galeri tersedia." : hasKey ? "Key tersimpan, tetapi AI dinonaktifkan." : "AI nonaktif — belum ada API key. Galeri tetap berfungsi penuh."}
-            </div>
-
-            {err && <div className="notice-bar danger !py-1.5" data-testid="integrations-error"><span className="text-[11.5px]">{err}</span></div>}
-            {msg && <div className="notice-bar success !py-1.5" data-testid="integrations-msg"><span className="text-[11.5px]">{msg}</span></div>}
-
-            <div className="grid gap-1">
-              <label className="text-[11px] font-bold uppercase text-[#6B6B73] flex items-center gap-1"><KeyRound size={12} /> API Key</label>
-              <input data-testid="integrations-apikey" type="password" className="form-input" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-                placeholder={hasKey ? "•••• tersimpan — isi untuk mengganti" : "Masukkan Anthropic API key (sk-ant-…)"} />
-              <p className="text-[10.5px] text-[#9A9BA3]">Key disimpan aman di server & tidak pernah ditampilkan kembali.</p>
-            </div>
-
-            <p className="text-fs-12 text-kn-text-2" data-testid="integrations-model-used">Model dipakai: {cfg?.model || "—"}</p>
-            <LinkCard testId="integrations-registry-link" what="Hidup/mati dan model pengenal gambar"
-              where="Pengaturan › Sistem › AI & Tampilan" view="settings-cfg-system" />
-
-            {canManage && (
-              <div className="flex items-center gap-2 pt-1">
-                <button data-testid="integrations-save" className="btn-primary" onClick={() => save()} disabled={busy}>{busy ? "Menyimpan…" : "Simpan Kunci"}</button>
-                {hasKey && <button data-testid="integrations-clear" className="btn-secondary" onClick={() => save({ clear: true })} disabled={busy}>Hapus Key</button>}
-              </div>
-            )}
+    <LayananBagian testId="integrations-panel" judul="Anthropic" guna="Memberi tanda otomatis pada gambar galeri desain."
+      keadaan={aktif ? "Dipakai" : punya ? "Dimatikan di pengaturan" : "Kunci belum diisi"} tone={aktif ? "success" : "neutral"} keadaanTestId="integrations-status"
+      loading={!cfg} err={err} onRetry={!cfg ? load : undefined} onTutupErr={() => setErr("")} errTestId="integrations-error"
+      msg={msg} onTutupMsg={() => setMsg("")} msgTestId="integrations-msg">
+      {!secretsOk ? (
+        <p className="cfg-pita warn" data-testid="integrations-secrets-warning">Kunci enkripsi server belum dipasang. Rahasia yang disimpan sekarang belum terenkripsi.</p>
+      ) : null}
+      {canManage ? (
+        <Isian label="Kunci Anthropic" hint="Disimpan di server dan tidak pernah ditampilkan kembali.">
+          <div className="flex flex-wrap gap-2">
+            <input data-testid="integrations-apikey" type="password" autoComplete="new-password" className="field min-w-[220px] flex-1" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
+              placeholder={punya ? "Sudah tersimpan. Isi untuk mengganti." : "Tempel kunci dari Anthropic"} />
+            <Button jenis="utama" testId="integrations-save" sibuk={busy} disabled={!apiKey.trim()} onClick={() => save()}>Simpan kunci</Button>
+            {punya ? <Button jenis="bahaya" testId="integrations-clear" disabled={busy} onClick={() => save({ clear: true })}>Hapus kunci</Button> : null}
           </div>
-        )}
-      </div>
-    </section>
+        </Isian>
+      ) : null}
+      <LinkCard testId="integrations-registry-link" what="Hidup atau mati, dan model pengenal gambar" where="Pengaturan › Sistem › AI & Tampilan" view="settings-cfg-system"
+        summary={<span data-testid="integrations-model-used">model dipakai {cfg?.model || "belum dipilih"}</span>} />
+    </LayananBagian>
   );
 }

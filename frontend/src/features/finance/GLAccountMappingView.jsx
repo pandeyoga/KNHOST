@@ -1,28 +1,52 @@
-import { apiErrorText } from "../../utils/apiError";
+/**
+ * GLAccountMappingView (GL-01) — Pengaturan › Keuangan & Pajak › Pemetaan Akun: tiap kebutuhan → akun pembukuan, untuk semua
+ * PT atau satu PT. Fase 3 · P2 (D-02) — kategori pengeluaran kas kecil diatur di Kategori Beban (tautan di bawah tabel).
+ *
+ * G7-L6 — yang belum diatur atau akunnya nonaktif selalu paling atas; kartu angka = saringan; contoh jurnal & pemakainya
+ * pindah ke jendela rincian. Tulis tetap `gl_mapping.update` (`PUT /gl/account-mappings/{key}`).
+ */
 import { useEffect, useMemo, useState } from "react";
-import { BookKey, RefreshCw, Info, AlertTriangle } from "lucide-react";
+import { History, Pencil, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import KNSelect from "../../components/KNSelect";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { HelpTip } from "../../components/ListPageParts";
+import LinkCard from "../../components/LinkCard";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import { useEntityScope } from "../../context/EntityScopeContext";
-import { MappingRow } from "./glmapping/MappingRow";
+import { can } from "../../config/roles";
+import usePagedRows from "../../hooks/usePagedRows";
+import { apiErrorText } from "../../utils/apiError";
+import { MappingDetail } from "./glmapping/MappingDetail";
 import { MappingEditDialog } from "./glmapping/MappingEditDialog";
 import { MappingHistory } from "./glmapping/MappingHistory";
-import { can } from "../../config/roles";
-import LinkCard from "../../components/LinkCard";
-import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 
-// GL-01 — Pemetaan Akun terpusat: setiap fitur → akun pembukuan, Global atau per PT.
-// Fase 3 · P2 (D-02) — cakupannya pemetaan FITUR (bukan kategori LPJ); diberi tautan silang dua arah ke Kategori Beban.
+export const ASAL_AKUN = { default: ["Bawaan", "neutral"], global: ["Aturan semua PT", "info"], entity: ["Khusus PT", "special"] };
+export const STATUS_AKUN = { ok: ["Sudah diatur", "success"], unset: ["Belum diatur", "danger"], inactive: ["Akun nonaktif", "danger"] };
+const URUTAN = { unset: 0, inactive: 1 };
+/** Yang belum diatur paling atas, lalu akun nonaktif; selebihnya urutan dari server. */
+export const urutkanPemetaan = (rows) => [...(rows || [])].map((r, i) => [r, i])
+  .sort(([a, i], [b, j]) => (URUTAN[a.status] ?? 2) - (URUTAN[b.status] ?? 2) || i - j).map(([r]) => r);
+
+const Asal = ({ r }) => <StatusBadge testId={`glmap-source-${r.key}`} tone={(ASAL_AKUN[r.source] || ASAL_AKUN.default)[1]} label={(ASAL_AKUN[r.source] || ASAL_AKUN.default)[0]} />;
+const Status = ({ r }) => <StatusBadge testId={`glmap-status-${r.key}`} tone={(STATUS_AKUN[r.status] || STATUS_AKUN.ok)[1]} label={(STATUS_AKUN[r.status] || STATUS_AKUN.ok)[0]} />;
+
 export default function GLAccountMappingView({ currentUser }) {
   const { entities } = useEntityScope();
   const [scope, setScope] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [mod, setMod] = useState("all");
+  const [mod, setMod] = useState("");
   const [q, setQ] = useState("");
-  const [onlyUnset, setOnlyUnset] = useState(false);
+  const [saring, setSaring] = useState("");     // "" | unset | custom | entity (kartu angka)
+  const [buka, setBuka] = useState(null);
   const [editing, setEditing] = useState(null);
   const [histKey, setHistKey] = useState(null);
   const canEdit = can(currentUser?.permissions, "gl_mapping", "update");   // Sisir gerbang peran (2026-10-20) — PUT /gl/account-mappings/{key}
@@ -37,81 +61,68 @@ export default function GLAccountMappingView({ currentUser }) {
   };
   useEffect(() => { load(); }, [scope]); // eslint-disable-line
 
-  const rows = useMemo(() => (data?.rows || []).filter((r) =>
-    (mod === "all" || r.module === mod) && (!onlyUnset || r.status !== "ok")
-    && (!q || `${r.label} ${r.key} ${r.account_code} ${r.account_name} ${r.used_by.join(" ")}`.toLowerCase().includes(q.toLowerCase()))), [data, mod, q, onlyUnset]);
-  const scopeOpts = [{ value: "", label: "Global (semua PT)" }, ...(entities || []).filter((e) => e.id && e.id !== "all").map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name || e.id }))];
-  const modOpts = [{ value: "all", label: "Semua modul" }, ...(data?.modules || []).map((m) => ({ value: m.id, label: m.label }))];
+  const rows = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return urutkanPemetaan(data?.rows).filter((r) => (!mod || r.module === mod)
+      && (saring !== "unset" || r.status !== "ok") && (saring !== "custom" || r.source !== "default") && (saring !== "entity" || r.source === "entity")
+      && (!t || `${r.label} ${r.key} ${r.account_code} ${r.account_name} ${r.used_by.join(" ")}`.toLowerCase().includes(t)));
+  }, [data, mod, q, saring]);
+  const { pageRows, pager } = usePagedRows(rows, { pageSize: 25, testId: "glmap" });
+  const cakupan = [{ key: "", label: "Semua PT" }, ...(entities || []).filter((e) => e.id && e.id !== "all")
+    .map((e) => ({ key: e.id, label: e.short_name || e.legal_name || e.name || "PT tanpa nama" }))];
   const s = data?.summary || {};
+  const kartu = (key, label, value, testId, hint, tone) => ({ label, value: value ?? 0, testId, hint, tone, active: saring === key && key !== "",
+    onClick: value > 0 || saring === key || !key ? () => setSaring(saring === key ? "" : key) : undefined });
+  const tombol = (r, di = "") => (
+    <>
+      {canEdit && <Button jenis={di || r.status !== "ok" ? "utama" : "biasa"} kecil={!di} icon={Pencil} testId={`glmap-edit-${r.key}${di}`}
+        onClick={() => { setBuka(null); setEditing(r); }}>{r.status === "unset" ? "Pilih akun" : scope ? "Atur untuk PT" : "Ubah"}</Button>}
+      {di ? <Button icon={History} testId={`glmap-history-${r.key}${di}`} onClick={() => { setBuka(null); setHistKey(r); }}>Riwayat</Button>
+        : <IconButton kecil icon={History} label={`Riwayat ${r.label}`} testId={`glmap-history-${r.key}`} onClick={() => setHistKey(r)} />}
+    </>
+  );
+  const kolom = [
+    { key: "label", header: "Kebutuhan", mobile: "title", wrap: true, render: (r) => <span className="font-semibold">{r.label}</span> },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <Status r={r} /> },
+    // PK-28 — kebutuhan tanpa akun bawaan tampil "Belum dipilih", bukan kode kosong.
+    { key: "account_code", header: "Akun yang dipakai", mobile: "subtitle", wrap: true, render: (r) => (
+      <span data-testid={`glmap-account-${r.key}`}>{r.account_code ? <>{r.account_name || "Akun tanpa nama"} <span className="text-kn-text-2">{r.account_code}</span></> : <b>Belum dipilih</b>}
+        {r.source !== "default" ? <span className="ml-2"><Asal r={r} /></span> : null}</span>) },
+    { key: "used_when", header: "Dipakai saat", wrap: true, mobile: "field" },
+  ];
 
   return (
-    <div data-testid="gl-mapping-view" className="grid gap-4">
-      <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
+    <div data-testid="gl-mapping-view">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="glmap-error" />
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <BookKey size={15} className="text-[#0058CC]" />
-            <span className="kicker">Pengaturan · Keuangan</span>
-            <h2 data-testid="glmap-title">Pemetaan Akun</h2>
-          </div>
-          <button data-testid="glmap-refresh" className="icon-button" onClick={load} aria-label="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-        </div>
-        <div className="section-body grid gap-3">
-          <div className="flex items-start gap-2 rounded-md bg-[#F0F6FF] border border-[#D6E6FF] px-3 py-2 text-[11.5px] text-[#004099]" data-testid="glmap-notice">
-            <Info size={14} className="mt-0.5 shrink-0" />
-            <span>Tentukan akun pembukuan yang dipakai setiap fitur. {data?.notice} {canEdit ? "" : "Hanya Admin/Finance yang dapat mengubah."}</span>
-          </div>
-          <LinkCard testId="glmap-expense-link" what="Akun beban per kategori pengeluaran kas kecil (LPJ)"
-            where="Pengaturan › Keuangan & Pajak › Kategori Beban" view="expense-categories" hideWhenDenied />
-          <SummaryCards s={s} onlyUnset={onlyUnset} setOnlyUnset={setOnlyUnset} />
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-56"><KNSelect data-testid="glmap-scope" className="field text-xs" value={scope} options={scopeOpts} onValueChange={setScope} /></div>
-            <div className="w-44"><KNSelect data-testid="glmap-module" className="field text-xs" value={mod} options={modOpts} onValueChange={setMod} /></div>
-            <input data-testid="glmap-search" className="field text-xs w-64" placeholder="Cari kebutuhan / akun / fitur…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <span className="text-[11px] text-[#6B6B73]" data-testid="glmap-count">{rows.length} baris</span>
-          </div>
-          <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-            <div className="hidden md:grid grid-cols-[1.7fr_1.4fr_110px_110px_150px] bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">
-              <span>Kebutuhan</span><span>Akun dipakai</span><span>Sumber</span><span>Status</span><span className="text-right">Aksi</span>
-            </div>
-            {loading && !data ? <div className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat…</div>
-              : rows.length === 0 ? <div data-testid="glmap-empty" className="py-10 text-center text-[12px] text-[#6B6B73]">{onlyUnset && !q && mod === "all" ? "Semua kebutuhan sudah diatur." : "Tidak ada baris yang cocok."}</div>
-              : <div className="divide-y divide-[#EFF0F2]">{rows.map((r) => (
-                <MappingRow key={r.key} row={r} canEdit={canEdit} scoped={!!scope} onEdit={() => setEditing(r)} onHistory={() => setHistKey(r)} />))}</div>}
-          </div>
-        </div>
-      </section>
-      {editing && <MappingEditDialog row={editing} entityId={scope} scopeLabel={scopeOpts.find((o) => o.value === scope)?.label}
+      <MetricRow testId="glmap-angka" items={[
+        kartu("unset", "Belum diatur", s.unset, "glmap-kpi-unset", s.unset > 0 ? "Pilih akunnya dulu" : "Semua sudah diatur", "var(--kn-danger-text)"),
+        kartu("", "Semua kebutuhan", s.total, "glmap-kpi-total"),
+        kartu("custom", "Diubah dari bawaan", s.custom, "glmap-kpi-custom"),
+        scope ? kartu("entity", "Khusus PT ini", s.entity_override, "glmap-kpi-entity") : null,
+      ]} />
+      <ListToolbar testId="glmap-bilah" count={<span data-testid="glmap-count">{rows.length} baris</span>}
+        actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="glmap-refresh" onClick={load} disabled={loading} />}>
+        <FilterSelect testId="glmap-scope" ariaLabel="Berlaku untuk" value={scope} onChange={setScope} options={cakupan} />
+        <SearchInput value={q} onChange={setQ} placeholder="Cari kebutuhan, akun, atau fitur" testId="glmap-search" />
+        <FilterSelect testId="glmap-module" ariaLabel="Bagian" value={mod} onChange={setMod}
+          options={[{ key: "", label: "Semua bagian" }, ...(data?.modules || []).map((m) => ({ key: m.id, label: m.label }))]} />
+        <HelpTip testId="glmap-notice" label="Tentang pemetaan akun"
+          text={`Menentukan akun pembukuan yang dipakai tiap fitur. ${data?.notice || ""}${canEdit ? "" : " Anda dapat melihat, tetapi tidak dapat mengubahnya."}`.trim()} />
+      </ListToolbar>
+      <ResponsiveTable testId="glmap" rows={pageRows} rowKey="key" columns={kolom} loading={loading && !data} what="kebutuhan akun" stickyActions
+        rowTestId={(r) => `glmap-row-${r.key}`} onRowClick={setBuka} activeKey={buka?.key} actions={(r) => tombol(r)} footer={pager}
+        filtered={!!(q.trim() || mod || saring)} onReset={() => { setQ(""); setMod(""); setSaring(""); }}
+        empty={(q.trim() || mod || saring) ? null : <span data-testid="glmap-empty">Belum ada kebutuhan akun yang terdaftar.</span>} />
+      <LinkCard testId="glmap-expense-link" what="Akun beban per kategori pengeluaran kas kecil"
+        where="Pengaturan › Keuangan & Pajak › Kategori Beban" view="expense-categories" hideWhenDenied className="mt-3" />
+
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.label || ""} testId="glmap-rincian" maxWidth="max-w-xl"
+        badges={buka ? <><Status r={buka} /><Asal r={buka} /></> : null} footer={buka ? tombol(buka, "-rincian") : null}>
+        {buka ? <MappingDetail row={buka} /> : null}
+      </DetailPopup>
+      {editing && <MappingEditDialog row={editing} entityId={scope} scopeLabel={cakupan.find((o) => o.key === scope)?.label}
         onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
       {histKey && <MappingHistory mkey={histKey.key} label={histKey.label} entityId={scope} onClose={() => setHistKey(null)} />}
-    </div>
-  );
-}
-
-function SummaryCards({ s, onlyUnset, setOnlyUnset }) {
-  // UAT 24 Okt (audit UI tahap 2) — G1-47: kartu "Belum diatur 0" tidak bisa diklik (dulu → "Tidak ada baris yang cocok").
-  const none = !(s.unset > 0);
-  return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-      <Card testId="glmap-kpi-total" label="Kebutuhan akun" value={s.total} />
-      <button type="button" data-testid="glmap-kpi-unset" onClick={() => setOnlyUnset(!onlyUnset)} disabled={none && !onlyUnset}
-        className={`text-left rounded-md border px-3 py-2 transition-colors disabled:cursor-default ${onlyUnset ? "border-[#E5484D] bg-[#FFF1F1]" : none ? "border-[#EFF0F2] bg-white" : "border-[#EFF0F2] bg-white hover:bg-[#FFF7F7]"}`}>
-        <p className={`text-[10px] uppercase font-bold flex items-center gap-1 ${none ? "text-[#6B6B73]" : "text-[#B42318]"}`}><AlertTriangle size={11} /> Belum diatur</p>
-        <p className="text-lg font-semibold">{s.unset ?? 0}</p>
-        <p className="text-[10px] text-[#6B6B73]">{onlyUnset ? "Klik untuk tampilkan semua" : none ? "Semua kebutuhan sudah diatur" : "Klik untuk menyaring"}</p>
-      </button>
-      <Card testId="glmap-kpi-custom" label="Diubah dari bawaan" value={s.custom} />
-      <Card testId="glmap-kpi-entity" label="Khusus PT ini" value={s.entity_override} />
-    </div>
-  );
-}
-
-function Card({ testId, label, value }) {
-  return (
-    <div data-testid={testId} className="rounded-md border border-[#EFF0F2] bg-white px-3 py-2">
-      <p className="text-[10px] uppercase font-bold text-[#6B6B73]">{label}</p>
-      <p className="text-lg font-semibold">{value ?? 0}</p>
     </div>
   );
 }

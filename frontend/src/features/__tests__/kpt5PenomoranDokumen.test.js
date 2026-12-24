@@ -101,30 +101,61 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-test("tabel berkelompok: kolom spesifikasi, keterangan kepala, sumber, jenis terkunci tanpa tombol", async () => {
+// G7-L6 — delapan tabel per kelompok menjadi satu tabel ("Bagian" = kolom + saringan); yang tampil dulu hanya jenis yang
+// berbeda dari bawaan, awalan & lebar angka pindah ke rincian, keterangan jenis terkunci juga di rincian.
+const lihatSemua = async () => {
+  await act(async () => {
+    q("docnum-tampil").value = "semua";
+    q("docnum-tampil").dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await flush();
+};
+
+test("yang tampil dulu hanya yang berbeda dari bawaan; semua bawaan → satu tombol membuka semuanya", async () => {
   mockGet.mockResolvedValue({ data: DATA() });
   await mount();
+  expect(q("docnum-row-sret")).not.toBeNull();
+  expect(q("docnum-row-so")).toBeNull();
+  await lihatSemua();
+  expect(q("docnum-row-so")).not.toBeNull();
+  for (const r of roots) await act(async () => { r.unmount(); });
+  roots = []; document.body.innerHTML = "";
+  const d = DATA();
+  mockGet.mockResolvedValue({ data: { ...d, rows: d.rows.map((r) => ({ ...r, source: "bawaan" })) } });
+  await mount();
+  expect(q("docnum").querySelectorAll("th").length).toBeGreaterThan(6);     // kepala tabel tetap ada saat kosong
+  await click(q("docnum-lihat-semua"));
+  expect(q("docnum-row-so")).not.toBeNull();
+});
+
+test("satu tabel: kolom, keterangan, sumber, jenis terkunci tanpa tombol; klik baris membuka rincian", async () => {
+  mockGet.mockResolvedValue({ data: DATA() });
+  await mount();
+  await lihatSemua();
   expect(mockGet).toHaveBeenCalledWith("/api/doc-numbering", { params: { entity_id: "ent_ksc" } });
-  expect(q("docnum-head-note").textContent).toBe(HEAD_NOTE);
-  const head = [...q("docnum-group-Penjualan").querySelectorAll("th")].map((t) => t.textContent);
-  expect(head.slice(0, 8)).toEqual(["Jenis dokumen", "Contoh nomor berikutnya", "Awalan", "Lebar angka",
-    "Sisipan tanggal", "Mulai lagi dari 1", "Deret", "Sumber"]);
-  expect(q("docnum-group-Pembelian")).toBeNull();               // kelompok tanpa baris tidak tampil
+  await click(q("docnum-head-note").querySelector("button") || q("docnum-head-note"));
+  expect(document.body.textContent).toContain(HEAD_NOTE);
+  const head = [...q("docnum").querySelectorAll("th")].map((t) => t.textContent);
+  expect(head.slice(0, 7)).toEqual(["Jenis dokumen", "Contoh nomor berikutnya", "Bagian", "Sisipan tanggal", "Mulai lagi dari 1",
+    "Deret", "Sumber"]);
   expect(q("docnum-next-so").textContent).toBe("KSC/SO-00042");
   expect(q("docnum-source-sret").textContent).toBe("Khusus PT ini");
   expect(q("docnum-row-lot").textContent).toContain("Tahun dan bulan (2611)");
   expect(q("docnum-row-lot").textContent).toContain("Tiap bulan");
   expect(q("docnum-row-sret").textContent).toContain("Bersama semua PT");
-  expect(q("docnum-locked-sup").textContent).toBe("Tidak bisa diubah: dipakai bersama atau diturunkan dari dokumen lain.");
   expect(q("docnum-edit-sup")).toBeNull();
   expect(q("docnum-edit-so")).not.toBeNull();
   expect(q("docnum-reset-sret")).not.toBeNull();                // khusus PT ini → bisa dikembalikan
   expect(q("docnum-reset-so")).toBeNull();                      // masih bawaan
   expect(document.body.textContent).not.toContain("ent_ksc");
   expect(document.body.textContent).not.toContain("per_pt");
+  await click(q("docnum-row-sup"));
+  expect(q("docnum-rincian").textContent).toContain("Awalan");
+  expect(q("docnum-rincian").textContent).toContain("Lebar angka");
+  expect(q("docnum-locked-sup").textContent).toBe("Tidak bisa diubah: dipakai bersama atau diturunkan dari dokumen lain.");
 });
 
-test("cari: menyaring per nama jenis atau awalan; kelompok kosong hilang; tanpa hasil ada keterangan", async () => {
+test("cari: per nama jenis atau awalan, selalu mencakup semua jenis; tanpa hasil ada keterangan", async () => {
   // Cek visual 14 Nov: 66 jenis dalam 8 kelompok = halaman sangat panjang → kotak cari di atas tabel.
   mockGet.mockResolvedValue({ data: DATA() });
   await mount();
@@ -132,19 +163,19 @@ test("cari: menyaring per nama jenis atau awalan; kelompok kosong hilang; tanpa 
   await flush();
   expect(q("docnum-row-sret")).not.toBeNull();
   expect(q("docnum-row-so")).toBeNull();
-  expect(q("docnum-group-Gudang")).toBeNull();
-  expect(q("docnum-group-Penjualan").querySelector("h3").textContent).toContain("1 jenis");
+  expect(q("docnum-bilah").textContent).toContain("1 jenis");
   await type(q("docnum-search"), "lot-");                     // awalan juga dicari, tanpa peka huruf
   await flush();
   expect(q("docnum-row-lot")).not.toBeNull();
-  expect(q("docnum-group-Penjualan")).toBeNull();
+  expect(q("docnum-row-sret")).toBeNull();
   await type(q("docnum-search"), "tidak ada");
   await flush();
-  expect(q("docnum-search-empty").textContent).toContain("tidak ada");
+  expect(q("docnum-bilah").textContent).toContain("0 jenis");
+  expect(q("docnum-semua-bawaan")).toBeNull();                // bukan "semua memakai bentuk bawaan"
+  expect(document.body.textContent).toMatch(/[Tt]idak ada/);
   await type(q("docnum-search"), "");
   await flush();
-  expect(q("docnum-row-so")).not.toBeNull();
-  expect(q("docnum-search-empty")).toBeNull();
+  expect(q("docnum-row-sret")).not.toBeNull();
 });
 
 test("Ubah: pratinjau dari server saat mengetik, Deret mati di baris PT, alasan wajib → satu PUT", async () => {
@@ -153,6 +184,7 @@ test("Ubah: pratinjau dari server saat mengetik, Deret mati di baris PT, alasan 
     warnings: ["Sudah ada 7 dokumen bernomor format lama; nomor lama tidak berubah."] } });
   mockPut.mockResolvedValue({ data: { label: "Pesanan penjualan", warnings: [] } });
   await mount();
+  await lihatSemua();
   await click(q("docnum-edit-so"));
   expect(q("docnum-edit-scope").disabled).toBe(true);
   expect(q("docnum-edit-scope-note")).not.toBeNull();
@@ -162,7 +194,7 @@ test("Ubah: pratinjau dari server saat mengetik, Deret mati di baris PT, alasan 
   const [url, body] = mockPost.mock.calls[mockPost.mock.calls.length - 1];
   expect(url).toBe("/api/doc-numbering/preview");
   expect(body).toEqual({ kind: "so", entity_id: "ent_ksc", prefix: "SP-", width: 6, date_token: "", reset: "tidak" });
-  expect(q("docnum-edit-preview").textContent).toContain("KSC/SP-000042 · KSC/SP-000043 · KSC/SP-000044");
+  expect(q("docnum-edit-preview").textContent).toContain("KSC/SP-000042, KSC/SP-000043, KSC/SP-000044");
   expect(q("docnum-edit-warning").textContent).toContain("Sudah ada 7 dokumen");
   await click(q("docnum-edit-save"));
   expect(q("docnum-save-confirm-confirm").disabled).toBe(true);   // alasan wajib
@@ -183,6 +215,7 @@ test("Semua PT: baris grup, Deret aktif dan ikut dikirim; Kembalikan ke bawaan =
   mockDelete.mockResolvedValue({ data: {} });
   await mount({ selectedEntity: "all" });
   expect(mockGet).toHaveBeenCalledWith("/api/doc-numbering", { params: { entity_id: "all" } });
+  await lihatSemua();
   await click(q("docnum-edit-so"));
   expect(q("docnum-edit-scope").disabled).toBe(false);
   await act(async () => {
@@ -195,6 +228,7 @@ test("Semua PT: baris grup, Deret aktif dan ikut dikirim; Kembalikan ke bawaan =
   await click(q("docnum-save-confirm-confirm"));
   expect(mockPut.mock.calls[0][1]).toMatchObject({ entity_id: "all", scope: "bersama", expected_version: 3 });
   expect(q("docnum-warning").textContent).toContain("gabungan");
+  await flush();
   await click(q("docnum-reset-so"));
   await type(q("docnum-reset-confirm-reason"), "Kembali ke bawaan");
   await click(q("docnum-reset-confirm-confirm"));
@@ -204,19 +238,20 @@ test("Semua PT: baris grup, Deret aktif dan ikut dikirim; Kembalikan ke bawaan =
 test("tanpa izin kelola: tabel terbaca, tanpa tombol Ubah", async () => {
   mockGet.mockResolvedValue({ data: DATA() });
   await mount({ currentUser: PEMBACA });
+  await lihatSemua();
   expect(q("docnum-next-so")).not.toBeNull();
   expect(q("docnum-edit-so")).toBeNull();
   expect(q("docnum-reset-sret")).toBeNull();
 });
 
-test("memuat: kerangka abu-abu; galat tampil dengan Coba lagi", async () => {
+test("memuat: tanda sibuk di dalam tabel; galat tampil dengan Coba lagi", async () => {
   let selesai;
   mockGet.mockReturnValueOnce(new Promise((r) => { selesai = r; }));
   await mount();
-  expect(q("docnum-loading")).not.toBeNull();
+  expect(q("docnum").textContent).toContain("Memuat");
   await act(async () => { selesai({ data: DATA() }); });
   await flush();
-  expect(q("docnum-loading")).toBeNull();
+  expect(q("docnum").textContent).not.toContain("Memuat");
   for (const r of roots) await act(async () => { r.unmount(); });
   roots = [];
   document.body.innerHTML = "";
@@ -227,7 +262,7 @@ test("memuat: kerangka abu-abu; galat tampil dengan Coba lagi", async () => {
   expect(q("docnum-error")).not.toBeNull();
   await click(q("docnum-error").querySelector("button"));
   expect(q("docnum-error")).toBeNull();
-  expect(q("docnum-next-so")).not.toBeNull();
+  expect(q("docnum-next-sret")).not.toBeNull();
 });
 
 test("pembantu: label sisipan/pengulangan/deret dan isi permintaan", () => {

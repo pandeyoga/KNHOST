@@ -1,160 +1,203 @@
-import { useCallback, useEffect, useState } from "react";
-import { Download, FileUp, Loader2, RotateCcw, CheckCircle2 } from "lucide-react";
+/**
+ * ClientDatasetImportView — L01 LN-011 · Pengaturan › Sistem › Impor Data Awal: artikel, tahap, jenis kain, pemasok dan warnanya.
+ *
+ * G7-L6 — tiga langkah yang selalu tampak: pilih file → cek → terapkan. Datanya (artikel, SKU, peta warna pemasok) dipakai
+ * bersama semua PT, dan itu ditulis di langkah pertama dan di pertanyaan sebelum menerapkan. File selalu dicek dulu tanpa
+ * mengubah data; hasil impor bisa dibatalkan dari riwayat (termasuk impor yang gagal di tengah).
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, FileUp, RotateCcw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import AddFabricTypeInline from "./AddFabricTypeInline";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import OkNotice from "../../../components/OkNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
 import { invalidateDomainEnums } from "../../../hooks/useDomainEnums";
-import { formatDateTime } from "../../../utils/formatters";
-import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
+import useListSearch from "../../../hooks/useListSearch";
 import { askConfirm } from "../../../services/confirmService";
+import { apiErrorText } from "../../../utils/apiError";
+import { stripInternalCodes } from "../../../utils/cleanText";
+import { formatDateTime, formatQty } from "../../../utils/formatters";
+import Rincian from "../Rincian";
+import AddFabricTypeInline from "./AddFabricTypeInline";
 
-const ST = { ok: "Akan diubah", same: "Sudah sama", error: "Ditolak" };
-const ST_DONE = { ok: "Diubah", same: "Sudah sama", error: "Ditolak" };
-const BST = { dry_run: "Draf (belum diterapkan)", committed: "Diterapkan", rolled_back: "Dibatalkan", committing: "Diproses", rolling_back: "Membatalkan" };
+const ST = { ok: ["Akan diubah", "info"], same: ["Sudah sama", "neutral"], error: ["Ditolak", "danger"] };
+const BST = { dry_run: ["Belum diterapkan", "warning"], committed: ["Diterapkan", "success"], rolled_back: ["Dibatalkan", "neutral"], committing: ["Sedang diterapkan", "info"],
+  rolling_back: ["Sedang dibatalkan", "info"], failed: ["Gagal di tengah", "danger"] };
+const NAMA_NILAI = { tahap: "Tahap bahan", jenis_kain: "Jenis kain", supplier: "Pemasok" };
+export const BERLAKU = "Artikel, SKU, dan peta warna pemasok dipakai bersama semua PT, jadi impor ini berlaku untuk semua PT.";
+const Lencana = ({ peta, k }) => <StatusBadge tone={(peta[k] || [])[1] || "neutral"} label={(peta[k] || [])[0] || "Tidak dikenal"} />;
+const teks = (t) => stripInternalCodes(String(t || "")).replace(/\s*\(keputusan owner\)/gi, "").replace(/\s+—\s+/g, ", ").replace(/\bsupplier\b/g, "pemasok").replace(/\bdi master\b/g, "di data induk");
+const isiBaris = (r) => [r.input?.sku || r.input?.kode_artikel || r.input?.nama_artikel, r.input?.warna_internal].filter(Boolean).join(", ");
 
-/** L01 LN-011 — impor dataset client: artikel · tahap · jenis kain · supplier/warna (dry-run → terapkan → batalkan). */
+function Langkah({ no, judul, aktif, selesai, children }) {
+  return (
+    <section className="grid grid-cols-[28px_1fr] gap-x-3" data-testid={`cds-langkah-${no}`} aria-current={aktif ? "step" : undefined}>
+      <span className={`grid h-7 w-7 place-items-center rounded-full text-fs-13 font-bold ${aktif ? "bg-[var(--kn-action)] text-white" : selesai ? "bg-kn-neutral-soft text-kn-success-text" : "bg-kn-neutral-soft text-kn-text-2"}`}>{no}</span>
+      <div className="min-w-0 pb-6">
+        <h3 className={`mb-2 mt-0.5 text-fs-14 font-bold ${aktif || selesai ? "" : "text-kn-text-2"}`}>{judul}</h3>
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export default function ClientDatasetImportView() {
   const [file, setFile] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
   const [cur, setCur] = useState(null);
   const [batches, setBatches] = useState([]);
-  const [filter, setFilter] = useState("all");
+  const [bErr, setBErr] = useState("");
+  const [bLoad, setBLoad] = useState(true);
+  const [filter, setFilter] = useState("");
+  const [buka, setBuka] = useState(null);
 
   const loadBatches = useCallback(async () => {
-    try { const { data } = await axios.get(`${API}/client-dataset/batches`); setBatches(data || []); } catch { setBatches([]); }
+    try { const { data } = await axios.get(`${API}/client-dataset/batches`); setBatches(Array.isArray(data) ? data : []); setBErr(""); }
+    catch (e) { setBErr(apiErrorText(e, "Riwayat impor tidak bisa dimuat.")); }
+    finally { setBLoad(false); }
   }, []);
   useEffect(() => { loadBatches(); }, [loadBatches]);
 
-  const download = async () => {
+  const jalankan = async (nama, fn, gagal) => {
+    setBusy(nama); setErr(""); setMsg("");
+    try { await fn(); } catch (e) { setErr(apiErrorText(e, gagal)); } finally { setBusy(""); }
+  };
+  const ambil = async (id) => { const { data } = await axios.get(`${API}/client-dataset/batches/${id}`); setCur(data); setFilter(""); };
+  const download = () => jalankan("contoh", async () => {
     const { data } = await axios.get(`${API}/client-dataset/template`, { responseType: "blob" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(data); a.download = "template_dataset_client.csv"; a.click();
+    a.href = URL.createObjectURL(data); a.download = "contoh_impor_data_awal.csv"; a.click();
+  }, "File contoh gagal diunduh.");
+  const upload = () => jalankan("cek", async () => {
+    const fd = new FormData(); fd.append("file", file);
+    const { data } = await axios.post(`${API}/client-dataset/upload`, fd);
+    setCur(data); setFilter(""); loadBatches();
+  }, "File tidak bisa dibaca.");
+  const terapkan = async () => {
+    const s = cur.report.summary;
+    if (!(await askConfirm({ title: `Terapkan ${formatQty(s.ok)} baris?`, confirmLabel: "Terapkan", testId: "client-dataset-commit-confirm",
+      message: `${BERLAKU} ${s.error ? `${formatQty(s.error)} baris yang ditolak tidak ikut. ` : ""}Hasilnya bisa dibatalkan dari riwayat impor.` }))) return;
+    jalankan("terapkan", async () => {
+      await axios.post(`${API}/client-dataset/batches/${cur.id}/commit`);
+      setMsg(`${cur.filename} diterapkan: ${formatQty(s.ok)} baris diubah untuk semua PT.`);
+      setCur(null); setFile(null);
+    }, "Impor gagal diterapkan.").then(loadBatches);
   };
-  const upload = async () => {
-    if (!file) return;
-    setBusy(true); setErr("");
-    try {
-      const fd = new FormData(); fd.append("file", file);
-      const { data } = await axios.post(`${API}/client-dataset/upload`, fd);
-      setCur(data); loadBatches();
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal membaca file."); }
-    finally { setBusy(false); }
-  };
-  const act = async (id, kind) => {
-    if (kind === "rollback" && !(await askConfirm({
-      title: "Batalkan impor ini?", message: "Nilai sebelum impor dipulihkan.",
-      confirmLabel: "Batalkan impor", danger: true, testId: "client-dataset-rollback-confirm",
-    }))) return;
-    setBusy(true); setErr("");
-    try {
-      await axios.post(`${API}/client-dataset/batches/${id}/${kind}`);
-      if (cur?.id === id) setCur({ ...cur, status: kind === "commit" ? "committed" : "rolled_back" });
-      loadBatches();
-    } catch (e) { setErr(e.response?.data?.detail || "Gagal memproses batch."); }
-    finally { setBusy(false); }
+  const batalkan = async (b) => {
+    if (!(await askConfirm({ title: "Batalkan impor ini?", message: `Nilai sebelum impor ${b.filename} dipulihkan untuk semua PT.`, confirmLabel: "Batalkan impor", danger: true, testId: "client-dataset-rollback-confirm" }))) return;
+    jalankan(b.id, async () => {
+      const { data } = await axios.post(`${API}/client-dataset/batches/${b.id}/rollback`);
+      const lewat = data?.identitas_dilewati?.length || 0;
+      setBuka(null); setMsg(`Impor ${b.filename} dibatalkan.${lewat ? ` ${lewat} artikel yang kodenya sudah diganti tidak ikut dipulihkan sepenuhnya.` : ""}`);
+    }, "Impor gagal dibatalkan.").then(loadBatches);
   };
 
   const rep = cur?.report;
-  const rows = (rep?.rows || []).filter((r) => filter === "all" || r.status === filter);
-  const unk = rep?.unknown_values || {};
+  const s = rep?.summary;
+  const semua = useMemo(() => rep?.rows || [], [rep]);
+  const rows = useMemo(() => semua.filter((r) => !filter || r.status === filter), [semua, filter]);
+  const srch = useListSearch(rows, (r) => [isiBaris(r), ...(r.errors || []), ...(r.changes || [])], { testId: "cds-rows", pageSize: 25 });
+  const asing = Object.entries(rep?.unknown_values || {}).filter(([, v]) => Object.keys(v || {}).length);
+  const pilih = (k) => setFilter((f) => (f === k ? "" : k));
+  const bisaBatal = (b) => ["committed", "failed"].includes(b.status);
+  const aksiRiwayat = (b, di = "") => (b.status === "dry_run"
+    ? <Button kecil={!di} testId={`cds-open-${b.id}${di}`} disabled={!!busy} onClick={() => { setBuka(null); jalankan("buka", () => ambil(b.id), "Impor tidak bisa dibuka."); }}>Lanjutkan</Button>
+    : bisaBatal(b) ? <Button kecil={!di} jenis={di ? "bahaya" : "teks"} icon={RotateCcw} testId={`cds-rollback-${b.id}${di}`} disabled={!!busy} onClick={() => batalkan(b)}>Batalkan</Button> : null);
+
   return (
-    <section className="space-y-3" data-testid="client-dataset-import">
-      <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />
-      <div className="rounded-xl border border-[#E5E5EA] bg-white p-4">
-        <h2 className="text-[15px] font-bold">Impor Dataset Klien — artikel, tahap, jenis kain, supplier/warna</h2>
-        <p className="mt-1 text-[12px] text-[#6B6B73]">
-          Hanya memperbarui master yang sudah ada (artikel lewat kode/nama, SKU lewat kode SKU atau artikel + warna internal) dan peta warna supplier.
-          Artikel, SKU, supplier, tahap, atau jenis kain yang belum ada <b>tidak dibuat otomatis</b>; semuanya dilaporkan untuk diputuskan. File selalu dicek dulu (uji coba, belum mengubah data) dan hasil impor bisa dibatalkan.
-        </p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button className="secondary-button !py-1.5 text-[12px]" onClick={download} data-testid="cds-template"><Download size={13} /> Unduh template CSV</button>
-          {/* Audit UI 103 — tombol file bawaan peramban berbahasa Inggris ("Choose File / No file chosen") disembunyikan;
-              label berbahasa Indonesia memicu pemilih file yang sama. */}
-          <label className="secondary-button !py-1.5 text-[12px] cursor-pointer" data-testid="cds-file-label">
-            <FileUp size={13} /> {file ? "Ganti file" : "Pilih file (.csv / .xlsx)"}
-            <input type="file" accept=".csv,.xlsx" onChange={(e) => setFile(e.target.files?.[0] || null)} data-testid="cds-file" className="sr-only" />
+    <div data-testid="client-dataset-import">
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="cds-notice" />
+      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cds-error" />
+
+      <Langkah no={1} judul="Pilih file" aktif={!rep} selesai={!!rep}>
+        <p className="mb-2 text-fs-14" data-testid="cds-berlaku">{BERLAKU}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Audit UI 103 — tombol file bawaan peramban berbahasa Inggris disembunyikan; label memicu pemilih yang sama. */}
+          <label className="secondary-button cursor-pointer" data-testid="cds-file-label">
+            <FileUp size={16} aria-hidden="true" /> {file ? "Ganti file" : "Pilih file CSV atau Excel"}
+            <input type="file" accept=".csv,.xlsx" onChange={(e) => { setFile(e.target.files?.[0] || null); setCur(null); setErr(""); }} data-testid="cds-file" className="sr-only" />
           </label>
-          <span className="max-w-[260px] truncate text-[12px] text-[#6B6B73]" data-testid="cds-file-name">{file ? file.name : "Belum ada file dipilih"}</span>
-          <button className="primary-button !py-1.5 text-[12px]" disabled={!file || busy} onClick={upload} data-testid="cds-upload">
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <FileUp size={13} />} Cek file (uji coba)
-          </button>
+          {file ? <span className="max-w-[260px] truncate text-fs-14" title={file.name} data-testid="cds-file-name">{file.name}</span> : null}
+          <Button jenis={rep ? "biasa" : "utama"} testId="cds-upload" sibuk={busy === "cek"} disabled={!file || !!busy} onClick={upload}>Cek file</Button>
+          <Button jenis="teks" icon={Download} testId="cds-template" sibuk={busy === "contoh"} onClick={download}>Unduh file contoh</Button>
         </div>
-        {err && <p className="mt-2 text-[12px] text-[#C0392B]" data-testid="cds-error">{err}</p>}
-      </div>
+        <p className="mt-2 text-fs-13 text-kn-text-2">Memperbarui artikel dan SKU yang sudah ada saja. Yang belum terdaftar tidak dibuat, tetapi dilaporkan di langkah berikutnya.</p>
+      </Langkah>
 
-      {rep && (
-        <div className="rounded-xl border border-[#E5E5EA] bg-white p-4" data-testid="cds-report">
-          <div className="flex flex-wrap items-center gap-2 text-[12px]">
-            <b>{cur.filename}</b> · {BST[cur.status] || cur.status}
-            <span data-testid="cds-summary">· {rep.summary.rows} baris: {rep.summary.ok} diubah, {rep.summary.same} sama, {rep.summary.error} ditolak ·
-              artikel {rep.summary.templates}, SKU {rep.summary.products}, peta supplier {rep.summary.supplier_items}</span>
-            {cur.status === "dry_run" && (
-              <button className="primary-button ml-auto !py-1.5 text-[12px]" disabled={busy || !rep.summary.ok} onClick={() => act(cur.id, "commit")} data-testid="cds-commit">
-                <CheckCircle2 size={13} /> Terapkan {rep.summary.ok} baris
-              </button>
-            )}
-          </div>
-          {Object.entries(unk).some(([, v]) => Object.keys(v).length) && (
-            <div className="mt-2 rounded-lg bg-[#FFF5E5] p-2 text-[11.5px] text-[#8C4A00]" data-testid="cds-unknown">
-              <b>Nilai belum ada di master (perlu keputusan):</b>{" "}
-              {Object.entries(unk).filter(([, v]) => Object.keys(v).length).map(([k, v]) => (
-                <span key={k} className="mr-2">{k}: {Object.entries(v).map(([n, c]) => (
-                  <span key={n} className="mr-1">{n} ({c}){k === "jenis_kain" && cur.status === "dry_run" && (
-                    <AddFabricTypeInline value={n} onError={setErr} onAdded={async () => { invalidateDomainEnums(); const { data } = await axios.get(`${API}/client-dataset/batches/${cur.id}`); setCur(data); loadBatches(); }} />
-                  )}</span>
-                ))}</span>
-              ))}
-            </div>
-          )}
-          <div className="mt-2 flex gap-1.5 text-[11px]">
-            {["all", "ok", "same", "error"].map((f) => (
-              <button key={f} className={`rounded-full px-2.5 py-1 ${filter === f ? "bg-[#1C1C1E] text-white" : "bg-[#F2F2F7]"}`} onClick={() => setFilter(f)} data-testid={`cds-filter-${f}`}>
-                {f === "all" ? "Semua" : ST[f]}
-              </button>
-            ))}
-          </div>
-          <div className="mt-2 max-h-[420px] overflow-auto">
-            <table className="w-full text-[11.5px]" data-testid="cds-rows">
-              <thead className="sticky top-0 bg-[#F7F7F9] text-left text-[10.5px] uppercase text-[#8E8E93]">
-                <tr><th className="px-2 py-1.5">Baris</th><th className="px-2 py-1.5">Artikel / SKU</th><th className="px-2 py-1.5">Status</th><th className="px-2 py-1.5">Perubahan / alasan</th></tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.line} className="border-t border-[#F0F0F3] align-top" data-testid={`cds-row-${r.line}`}>
-                    <td className="px-2 py-1.5 tabular-nums">{r.line}</td>
-                    <td className="px-2 py-1.5">{r.input.sku || r.input.kode_artikel || r.input.nama_artikel} {r.input.warna_internal && `· ${r.input.warna_internal}`}</td>
-                    <td className={`px-2 py-1.5 font-semibold ${r.status === "error" ? "text-[#C0392B]" : r.status === "ok" ? "text-[#0A7A3B]" : "text-[#8E8E93]"}`}>{(cur.status === "committed" ? ST_DONE : ST)[r.status]}</td>
-                    <td className="px-2 py-1.5">
-                      {[...r.errors, ...r.changes, ...r.warnings].map((t, i) => <div key={i}>{t}</div>)}
-                    </td>
-                  </tr>
+      <Langkah no={2} judul={rep ? `Cek hasil ${cur.filename}` : "Cek hasil"} aktif={!!rep && !s.ok} selesai={!!rep && !!s.ok}>
+        {!rep ? <p className="text-fs-13 text-kn-text-2">Isi file diperiksa dulu tanpa mengubah data.</p> : (
+          <div data-testid="cds-report">
+            <MetricRow testId="cds-summary" items={[
+              { testId: "cds-filter-ok", label: "Akan diubah", value: formatQty(s.ok), hint: `${formatQty(s.templates)} artikel, ${formatQty(s.products)} SKU, ${formatQty(s.supplier_items)} warna pemasok`, active: filter === "ok", onClick: () => pilih("ok") },
+              { testId: "cds-filter-error", label: "Ditolak", value: formatQty(s.error), tone: s.error ? "var(--kn-danger-text)" : undefined, active: filter === "error", onClick: () => pilih("error") },
+              { testId: "cds-filter-same", label: "Sudah sama", value: formatQty(s.same), active: filter === "same", onClick: () => pilih("same") },
+            ]} />
+            {asing.length ? (
+              <div className="mb-3 grid gap-2 rounded-lg bg-kn-warning-soft p-3 text-fs-14" data-testid="cds-unknown">
+                <p className="font-bold">Isi yang belum terdaftar. Daftarkan dulu, atau perbaiki filenya.</p>
+                {asing.map(([k, v]) => (
+                  <div key={k} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-semibold">{NAMA_NILAI[k] || k}:</span>
+                    {Object.entries(v).map(([n, c]) => (
+                      <span key={n} className="inline-flex flex-wrap items-center gap-1">{n} ({formatQty(c)} baris)
+                        {k === "jenis_kain" && cur.status === "dry_run" ? <AddFabricTypeInline value={n} onError={setErr} onAdded={async () => { invalidateDomainEnums(); await ambil(cur.id); loadBatches(); }} /> : null}
+                      </span>
+                    ))}
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            ) : null}
+            <ListToolbar testId="cds-rows-bilah" count={`${formatQty(srch.shown.length)} dari ${formatQty(s.rows)} baris`}>
+              <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari artikel, SKU, atau alasan" testId="cds-rows-search" />
+              <FilterSelect testId="cds-rows-status" ariaLabel="Hasil cek" value={filter} onChange={setFilter} options={[{ key: "", label: "Semua baris" }, ...Object.entries(ST).map(([key, v]) => ({ key, label: v[0], count: s[key] }))]} />
+            </ListToolbar>
+            <ResponsiveTable testId="cds-rows" rows={srch.pageRows} rowKey="line" footer={srch.pager} what="baris" rowTestId={(r) => `cds-row-${r.line}`}
+              filtered={!!(srch.q.trim() || filter)} onReset={() => { srch.setQ(""); setFilter(""); }} columns={[
+                { key: "line", header: "Baris", align: "right", mobile: "subtitle", render: (r) => `Baris ${r.line}` },
+                { key: "isi", header: "Artikel atau SKU", mobile: "title", wrap: true, render: (r) => <span className="font-semibold">{isiBaris(r) || "Kosong"}</span> },
+                { key: "status", header: "Hasil cek", mobile: "badge", render: (r) => <Lencana peta={ST} k={r.status} /> },
+                { key: "ket", header: "Perubahan atau alasan", mobile: "field", wrap: true, render: (r) => [...(r.errors || []), ...(r.changes || []), ...(r.warnings || [])].map((t, i) => <span key={i} className="block">{teks(t)}</span>) },
+              ]} />
           </div>
-        </div>
-      )}
+        )}
+      </Langkah>
 
-      <div className="rounded-xl border border-[#E5E5EA] bg-white p-4">
-        <h3 className="text-[13px] font-bold">Riwayat impor</h3>
-        <table className="mt-2 w-full text-[11.5px]" data-testid="cds-batches">
-          <tbody>
-            {batches.map((b) => (
-              <tr key={b.id} className="border-t border-[#F0F0F3]" data-testid={`cds-batch-${b.id}`}>
-                <td className="px-2 py-1.5">{formatDateTime(b.created_at)}</td>
-                <td className="px-2 py-1.5">{b.filename}</td>
-                <td className="px-2 py-1.5">{BST[b.status] || b.status}</td>
-                <td className="px-2 py-1.5">{b.summary?.ok ?? 0} diubah · {b.summary?.error ?? 0} ditolak</td>
-                <td className="px-2 py-1.5 text-right">
-                  {b.status === "dry_run" && <button className="secondary-button !py-1 text-[11px]" onClick={async () => { const { data } = await axios.get(`${API}/client-dataset/batches/${b.id}`); setCur(data); }} data-testid={`cds-open-${b.id}`}>Buka</button>}
-                  {b.status === "committed" && <button className="secondary-button !py-1 text-[11px]" disabled={busy} onClick={() => act(b.id, "rollback")} data-testid={`cds-rollback-${b.id}`}><RotateCcw size={12} /> Batalkan</button>}
-                </td>
-              </tr>
-            ))}
-            {!batches.length && <tr><td className="px-2 py-3 text-[#8E8E93]">Belum ada impor.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <Langkah no={3} judul="Terapkan" aktif={!!rep && !!s.ok}>
+        {rep ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button jenis="utama" testId="cds-commit" sibuk={busy === "terapkan"} disabled={!!busy || !s.ok} onClick={terapkan}>{s.ok ? `Terapkan ${formatQty(s.ok)} baris` : "Terapkan"}</Button>
+            <span className="text-fs-13 text-kn-text-2">{!s.ok ? "Tidak ada baris yang bisa diubah." : s.error ? `${formatQty(s.error)} baris yang ditolak tidak ikut.` : "Bisa dibatalkan dari riwayat impor."}</span>
+          </div>
+        ) : <p className="text-fs-13 text-kn-text-2">Data baru berubah sesudah Anda menekan Terapkan. Hasilnya bisa dibatalkan.</p>}
+      </Langkah>
+
+      <h3 className="cfg-section-title">Riwayat impor</h3>
+      <ResponsiveTable testId="cds-batches" rows={batches} loading={bLoad} error={bErr} onRetry={loadBatches} what="impor" rowTestId={(b) => `cds-batch-${b.id}`} onRowClick={setBuka} activeKey={buka?.id}
+        actions={(b) => aksiRiwayat(b)} empty="Belum ada impor. Mulai dari langkah 1 di atas." columns={[
+          { key: "created_at", header: "Waktu", mobile: "subtitle", render: (b) => formatDateTime(b.created_at) },
+          { key: "filename", header: "File", mobile: "title", wrap: true, render: (b) => <span className="font-semibold">{b.filename}</span> },
+          { key: "created_by", header: "Oleh", mobile: "field" },
+          { key: "ok", header: "Diubah", align: "right", mobile: "field", render: (b) => formatQty(b.summary?.ok ?? 0) },
+          { key: "error", header: "Ditolak", align: "right", mobile: "field", render: (b) => formatQty(b.summary?.error ?? 0) },
+          { key: "status", header: "Keadaan", mobile: "badge", render: (b) => <Lencana peta={BST} k={b.status} /> },
+        ]} />
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.filename || ""} testId="cds-rincian" maxWidth="max-w-lg" badges={buka ? <Lencana peta={BST} k={buka.status} /> : null}
+        footer={buka ? aksiRiwayat(buka, "-rincian") : null}>
+        {buka ? <Rincian isi={[["Dicek", [formatDateTime(buka.created_at), buka.created_by].filter(Boolean).join(", ")],
+          buka.committed_at ? ["Diterapkan", [formatDateTime(buka.committed_at), buka.committed_by].filter(Boolean).join(", ")] : null,
+          buka.rolled_back_at ? ["Dibatalkan", [formatDateTime(buka.rolled_back_at), buka.rolled_back_by].filter(Boolean).join(", ")] : null,
+          ["Isi", `${formatQty(buka.summary?.rows ?? 0)} baris: ${formatQty(buka.summary?.ok ?? 0)} diubah, ${formatQty(buka.summary?.same ?? 0)} sudah sama, ${formatQty(buka.summary?.error ?? 0)} ditolak`],
+          ["Yang diubah", `${formatQty(buka.summary?.templates ?? 0)} artikel, ${formatQty(buka.summary?.products ?? 0)} SKU, ${formatQty(buka.summary?.supplier_items ?? 0)} warna pemasok`]]} /> : null}
+      </DetailPopup>
+    </div>
   );
 }

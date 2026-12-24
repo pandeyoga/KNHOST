@@ -141,10 +141,13 @@ test("kartu peran: semua aksi · sebagian · lihat · tidak ada", async () => {
     approval: { level: "view", partial: false }, accounts: { level: "none", partial: false } } }] });
   const { host, root } = await render(<RoleAccessPanel canManage={false} />);
   await act(async () => { await Promise.resolve(); });
-  expect(q(host, "role-card-count-manage-sales").textContent).toBe("1 semua aksi");
-  expect(q(host, "role-card-count-partial-sales").textContent).toBe("1 sebagian");
-  expect(q(host, "role-card-count-view-sales").textContent).toBe("1 lihat");
-  expect(q(host, "role-card-count-none-sales").textContent).toBe("1 tidak ada");
+  // G7-L6 — daftar peran jadi tabel: sel hanya angkanya, tulisannya di kepala kolom (dulu "1 semua aksi" di tiap kartu).
+  const kepala = [...host.querySelectorAll("thead th")].map((h) => h.textContent.trim());
+  for (const [kunci, judul] of [["manage", "Semua aksi"], ["partial", "Sebagian"], ["view", "Lihat saja"], ["none", "Tidak ada"]]) {
+    const sel = q(host, `role-card-count-${kunci}-sales`);
+    expect(sel.textContent).toBe("1");
+    expect(kepala[sel.closest("td").cellIndex]).toBe(judul);
+  }
   await act(async () => { root.unmount(); });
 });
 

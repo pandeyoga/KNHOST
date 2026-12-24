@@ -10,10 +10,14 @@
  *  · Mengubah peran/penugasan MENCABUT sesi — dikatakan sebelum disimpan supaya
  *    admin tidak bingung kenapa orangnya tiba-tiba diminta masuk lagi.
  */
-import { useEffect, useMemo, useState } from "react";
-import { X, Save, Loader2, UserCog, Info, Search, Link2, Star } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Save, UserCog, Info, Link2, Star } from "lucide-react";
 
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import SearchInput from "../../../components/SearchInput";
 import { AccountLocationScope } from "./AccountLocationScope";
 import AccountRoleSummary from "./AccountRoleSummary";
 import useDomainEnums from "../../../hooks/useDomainEnums";
@@ -54,6 +58,9 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
   const savedClasses = user?.ai_finance?.classes || [];
   const savedLevel = savedClasses.includes("C") ? "C" : savedClasses.includes("B") ? "B" : "";
   const [aiLevel, setAiLevel] = useState(savedLevel);
+  const awal = useRef(null);
+  if (awal.current === null) awal.current = JSON.stringify([form, savedAiFinance, savedLevel]);
+  const berubah = JSON.stringify([form, aiFinance, aiLevel]) !== awal.current;
   const [empQuery, setEmpQuery] = useState("");
   const [employees, setEmployees] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -127,7 +134,7 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
     if (form.password && form.password.length < 8) {
       out.push("Sandi minimal 8 karakter.");
     }
-    if (!effectiveHome) out.push("Badan usaha utama wajib dipilih.");
+    if (!effectiveHome) out.push("PT utama wajib dipilih.");
     return out;
   }, [form, editing, effectiveHome]);
 
@@ -205,7 +212,7 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
           // INV-UI-02 — nama badan usaha lewat helper bersama; id teknis (`ent_ksc`)
           // TIDAK BOLEH muncul ke pengguna walau sebagai cadangan.
           `Akun ${res.name} dibuat di ${entityFull(res.home_entity)}.`
-          + (res.home_from_hr ? " Badan usaha utamanya diambil dari data karyawan (HR)." : "")
+          + (res.home_from_hr ? " PT utamanya diambil dari data karyawan (HR)." : "")
         );
       }
     } catch (e) {
@@ -217,44 +224,35 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
   };
 
   return (
-    <div className="modal-overlay" data-testid="account-form-drawer"
-         onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-      <div className="modal-card" style={{ maxWidth: 620, width: "94vw" }}>
-        <div className="flex items-start gap-2 border-b border-[#EFF0F2] px-4 py-3">
-          <UserCog size={16} className="mt-0.5 text-[#0058CC]" />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-[13.5px] font-bold">
-              {editing ? `Ubah Akun · ${user.name}` : "Buat Akun Baru"}
-            </h3>
-            <p className="text-[11px] text-[#6B6B73]">
-              Akun menentukan data badan usaha mana yang boleh dilihat orang ini.
-            </p>
-          </div>
-          <button type="button" className="icon-button" aria-label="Tutup"
-                  data-testid="account-form-close" onClick={onClose}>
-            <X size={14} />
-          </button>
+    // G7-L6 — jendela form baku: layar penuh di HP, Esc menutup, isian yang belum disimpan ditanya dulu.
+    <FormModal open onClose={onClose} testId="account-form" icon={UserCog} busy={busy} dirty={berubah}
+      title={editing ? `Ubah akun ${user.name}` : "Tambah akun"} subtitle="Akun menentukan data PT mana yang boleh dilihat orang ini."
+      footer={({ tutup }) => (
+        <div className="kn-modal-actions">
+          <Button testId="account-form-cancel" onClick={tutup} disabled={busy}>Batal</Button>
+          <Button jenis="utama" icon={Save} sibuk={busy} testId="account-form-submit" onClick={submit}>
+            {editing ? "Simpan perubahan" : "Simpan akun"}</Button>
         </div>
-
-        <div className="space-y-2.5 p-4" style={{ maxHeight: "62vh", overflowY: "auto" }}>
-          <div className="grid gap-2.5 sm:grid-cols-2">
+      )}>
+        <div className="grid gap-3" data-testid="account-form-drawer">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="grid gap-1">
-              <label className="kicker">Nama <span className="text-[#C0392B]">*</span></label>
+              <label className="form-label">Nama <span className="text-kn-danger-text">*</span></label>
               <input className="field" data-testid="account-form-name"
                      value={form.name} onChange={(e) => set({ name: e.target.value })} />
             </div>
             <div className="grid gap-1">
-              <label className="kicker">Email untuk masuk <span className="text-[#C0392B]">*</span></label>
+              <label className="form-label">Email untuk masuk <span className="text-kn-danger-text">*</span></label>
               <input className="field" data-testid="account-form-email"
                      value={form.email} onChange={(e) => set({ email: e.target.value })} />
             </div>
             <div className="grid gap-1">
-              <label className="kicker">Telepon / WhatsApp (opsional)</label>
+              <label className="form-label">Telepon / WhatsApp (opsional)</label>
               <input className="field" data-testid="account-form-phone"
                      value={form.phone} onChange={(e) => set({ phone: e.target.value })} />
             </div>
             <div className="grid gap-1">
-              <label className="kicker">{editing ? "Sandi baru (opsional)" : <>Sandi awal <span className="text-[#C0392B]">*</span></>}</label>
+              <label className="form-label">{editing ? "Sandi baru (opsional)" : <>Sandi awal <span className="text-kn-danger-text">*</span></>}</label>
               <input className="field" type="password" data-testid="account-form-password"
                      placeholder={editing ? "biarkan kosong = tidak diubah" : "minimal 8 karakter"}
                      value={form.password}
@@ -263,16 +261,16 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
           </div>
 
           <div className="grid gap-1">
-            <label className="kicker">Peran <span className="text-kn-danger-text">*</span></label>
+            <label className="form-label">Peran <span className="text-kn-danger-text">*</span></label>
             <KNSelect className="field" data-testid="account-form-role" placeholder="Pilih peran…"
                       value={form.role} onValueChange={(v) => set({ role: v })} options={roleOptions} />
             {allowedRoles && (
-              <p className="text-[10px] text-[#8E8E93]" data-testid="account-form-role-limited">
+              <p className="text-fs-13 text-kn-neutral" data-testid="account-form-role-limited">
                 Hanya peran yang boleh Anda kelola yang ditampilkan.
               </p>
             )}
             {form.role && (
-              <p className="text-fs-12 text-kn-text-2" data-testid="account-form-cross">
+              <p className="text-fs-13 text-kn-text-2" data-testid="account-form-cross">
                 {isCross ? "Peran ini membuka semua PT aktif." : "Peran ini hanya membuka PT yang dicentang di bawah."}
               </p>
             )}
@@ -280,72 +278,68 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
           </div>
 
           {/* E2.1 — taut karyawan HR */}
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5"
+          <div className="rounded-md border border-kn-divider p-3"
                data-testid="account-form-hr">
             <div className="mb-1.5 flex items-center gap-1.5">
-              <Link2 size={13} className="text-[#0058CC]" />
-              <p className="kicker !mb-0">Tautkan ke karyawan (HR)</p>
+              <Link2 size={13} className="text-kn-action" />
+              <p className="form-label">Tautkan ke karyawan (HR)</p>
             </div>
-            <div className="relative mb-1.5">
-              <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input className="field !pl-7 !py-1 !text-[12px]" data-testid="account-form-hr-search"
-                     placeholder="Cari nama karyawan…" value={empQuery}
-                     onChange={(e) => setEmpQuery(e.target.value)} />
+            <div className="mb-1.5">
+              <SearchInput value={empQuery} onChange={setEmpQuery} placeholder="Cari nama karyawan" testId="account-form-hr-search" />
             </div>
-            <div className="max-h-28 overflow-auto">
+            <div className="max-h-48 overflow-auto">
               <button type="button" data-testid="account-form-hr-none"
                       onClick={() => chooseEmployee("")}
-                      className={`mb-1 w-full rounded-md border px-2 py-1 text-left text-[11px] ${
-                        !form.employee_id ? "border-[#0058CC] bg-[#EAF2FF] font-semibold"
-                          : "border-[#E5E5EA] bg-white"}`}>
-                Tidak ditautkan (isi badan usaha manual)
+                      className={`mb-1 w-full min-h-[40px] rounded-md border px-2.5 py-1 text-left text-fs-13 ${
+                        !form.employee_id ? "border-kn-action bg-kn-action-soft font-semibold"
+                          : "border-kn-field-border bg-white"}`}>
+                Tidak ditautkan (PT diisi sendiri)
               </button>
               {form.employee_id && linkedEmployee && !employees.some((e) => e.id === form.employee_id) && (
                 <button type="button" data-testid="account-form-hr-linked"
-                        className="mb-1 w-full rounded-md border border-[#0058CC] bg-[#EAF2FF] px-2 py-1 text-left text-[11px] font-semibold">
+                        className="mb-1 w-full rounded-md border border-kn-action bg-kn-action-soft px-2 py-1 text-left text-fs-13 font-semibold">
                   {[linkedEmployee.code, linkedEmployee.name].filter(Boolean).join(" · ")}
-                  <span className="ml-1 text-[10px] font-normal text-[#6B6B73]">(tertaut ke akun ini)</span>
+                  <span className="ml-1 text-fs-13 font-normal text-kn-text-2">(tertaut ke akun ini)</span>
                 </button>
               )}
               {employees.map((e) => (
                 <button key={e.id} type="button" data-testid={`account-form-hr-${e.id}`}
                         onClick={() => chooseEmployee(e.id)}
-                        className={`mb-1 w-full rounded-md border px-2 py-1 text-left text-[11px] ${
+                        className={`mb-1 w-full min-h-[40px] rounded-md border px-2.5 py-1 text-left text-fs-13 ${
                           form.employee_id === e.id
-                            ? "border-[#0058CC] bg-[#EAF2FF] font-semibold"
-                            : "border-[#E5E5EA] bg-white"}`}>
+                            ? "border-kn-action bg-kn-action-soft font-semibold"
+                            : "border-kn-field-border bg-white"}`}>
                   {e.code} · {e.name}
-                  <span className="ml-1 text-[10px] text-[#6B6B73]">({e.entity_name})</span>
+                  <span className="ml-1 text-fs-13 text-kn-text-2">({e.entity_name})</span>
                 </button>
               ))}
               {employees.length === 0 && (
-                <p className="text-[10.5px] text-[#8E8E93]" data-testid="account-form-hr-empty">
+                <p className="text-fs-13 text-kn-neutral" data-testid="account-form-hr-empty">
                   Tidak ada karyawan tanpa akun yang cocok. Tambahkan karyawan lewat menu SDM
                   bila perlu.
                 </p>
               )}
             </div>
             {!form.employee_id && (
-              <p className="mt-1 flex items-start gap-1 text-[10.5px] text-[#B45309]">
+              <p className="mt-1 flex items-start gap-1 text-fs-13 text-kn-warning-text">
                 <Info size={11} className="mt-0.5 shrink-0" />
-                Akun tanpa tautan HR berisiko: badan usaha akun bisa berbeda dari data
-                penggajian. Tautkan bila orangnya memang karyawan.
+                Tanpa tautan, PT akun bisa berbeda dari data penggajian. Tautkan bila orangnya memang karyawan.
               </p>
             )}
           </div>
 
           {/* Badan usaha utama */}
           <div className="grid gap-1" data-testid="account-form-home">
-            <label className="kicker">Badan usaha utama <span className="text-[#C0392B]">*</span></label>
+            <label className="form-label">PT utama <span className="text-kn-danger-text">*</span></label>
             {homeFromHr ? (
-              <div className="flex items-center gap-2 rounded-md border border-[#BFE3CC] bg-[#EEF9F1] px-2.5 py-1.5"
+              <div className="flex items-center gap-2 rounded-md border border-kn-success-text bg-kn-success-soft px-2.5 py-1.5"
                    data-testid="account-form-home-locked">
-                <Star size={12} className="text-[#1B7F4B]" />
-                <span className="text-[11.5px] font-semibold text-[#1C1C1E]">
+                <Star size={12} className="text-kn-success-text" />
+                <span className="text-fs-13 font-semibold text-kn-text">
                   {entities.find((x) => x.id === effectiveHome)?.legal_name || effectiveHome}
                 </span>
-                <span className="ml-auto text-[10px] text-[#1B7F4B]">
-                  diisi otomatis dari HR — tidak bisa diubah di sini
+                <span className="ml-auto text-fs-13 text-kn-success-text">
+                  diisi dari data karyawan, tidak bisa diubah di sini
                 </span>
               </div>
             ) : (
@@ -357,15 +351,15 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
                             new Set([...(form.allowed_entity_ids || []), v])) })}
                         options={entities.map((e) => ({
                           value: e.id, label: e.legal_name || e.short_name }))}
-                        placeholder="Pilih badan usaha…" />
+                        placeholder="Pilih PT" />
             )}
           </div>
 
           {/* Penugasan tambahan (hanya untuk peran non-lintas) */}
           {!isCross && (
-            <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5"
+            <div className="rounded-md border border-kn-divider p-3"
                  data-testid="account-form-allowed">
-              <p className="kicker mb-1">Badan usaha tambahan yang boleh diakses</p>
+              <p className="form-label mb-1">PT tambahan yang boleh diakses</p>
               <div className="flex flex-wrap gap-1.5">
                 {entities.map((e) => {
                   const isHome = e.id === effectiveHome;
@@ -375,18 +369,18 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
                             data-testid={`account-form-allowed-${e.id}`}
                             disabled={isHome}
                             onClick={() => toggleAllowed(e.id)}
-                            className={`rounded-md border px-2 py-1 text-[11px] font-semibold disabled:opacity-70 ${
-                              on ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]"
-                                 : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
+                            className={`min-h-[36px] rounded-md border px-3 py-1 text-fs-13 font-semibold disabled:opacity-70 ${
+                              on ? "border-kn-action bg-kn-action-soft text-kn-action"
+                                 : "border-kn-field-border bg-white text-kn-text-2"}`}>
                       {isHome && <Star size={9} className="mr-1 inline" />}
                       {e.short_name || e.legal_name}
                     </button>
                   );
                 })}
               </div>
-              <p className="mt-1 text-[10px] text-[#8E8E93]">
-                Badan usaha utama (★) selalu termasuk. Yang tidak dipilih benar-benar TIDAK
-                terlihat oleh orang ini — termasuk pesanan, pelanggan, stok, dan laporannya.
+              <p className="mt-1 text-fs-13 text-kn-neutral">
+                PT utama (★) selalu termasuk. Yang tidak dipilih tidak terlihat oleh orang ini, termasuk pesanan, pelanggan, stok,
+                dan laporannya.
               </p>
             </div>
           )}
@@ -394,21 +388,21 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
           {/* FASE L — LINI PRODUK yang boleh dikerjakan. Ditaruh SESUDAH penugasan
               badan usaha karena urutannya memang begitu di kepala admin: "orang ini
               di PT mana" → "mengerjakan lini apa". Kosong = SEMUA lini (bawaan). */}
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5"
+          <div className="rounded-md border border-kn-divider p-3"
                data-testid="account-form-lines">
-            <p className="kicker mb-1">Lini produk yang boleh diakses</p>
+            <p className="form-label mb-1">Lini produk yang boleh diakses</p>
             {lineOptions.length === 0 ? (
-              <p className="text-[10.5px] text-[#8E8E93]" data-testid="account-form-lines-empty">
-                Belum ada master Lini Produk. Tambahkan di Pengaturan → Master → Lini Produk.
+              <p className="text-fs-13 text-kn-neutral" data-testid="account-form-lines-empty">
+                Belum ada lini produk. Tambahkan di Pengaturan › Perusahaan (PT) › Master per PT.
               </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
                 <button type="button" data-testid="account-form-line-all"
                         onClick={() => set({ allowed_line_codes: [] })}
-                        className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                        className={`min-h-[36px] rounded-md border px-3 py-1 text-fs-13 font-semibold ${
                           (form.allowed_line_codes || []).length === 0
-                            ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]"
-                            : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
+                            ? "border-kn-action bg-kn-action-soft text-kn-action"
+                            : "border-kn-field-border bg-white text-kn-text-2"}`}>
                   Semua lini
                 </button>
                 {lineOptions.map((o) => {
@@ -417,37 +411,35 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
                     <button key={o.value} type="button"
                             data-testid={`account-form-line-${o.value}`}
                             onClick={() => toggleLine(o.value)}
-                            className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                              on ? "border-[#6B219A] bg-[#F3E9FA] text-[#6B219A]"
-                                 : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
+                            className={`min-h-[36px] rounded-md border px-3 py-1 text-fs-13 font-semibold ${
+                              on ? "border-kn-special-text bg-kn-special-soft text-kn-special-text"
+                                 : "border-kn-field-border bg-white text-kn-text-2"}`}>
                       {o.label}
                     </button>
                   );
                 })}
               </div>
             )}
-            <p className="mt-1 text-[10px] text-[#8E8E93]">
-              Kosong (<b>Semua lini</b>) adalah bawaannya. Bila dipilih, orang ini hanya
-              melihat produk, pesanan, roll, dan pekerjaan lini itu — dan ditolak saat
-              menambahkan kain lini lain ke dokumen. Data lama yang belum bergolong lini
-              tetap terlihat, jadi tidak ada layar yang mendadak kosong.
+            <p className="mt-1 text-fs-13 text-kn-neutral">
+              Bila sebuah lini dipilih, orang ini hanya melihat dan mengerjakan produk, pesanan, dan roll lini itu. Data lama yang belum
+              punya lini tetap terlihat.
             </p>
           </div>
 
           {editing && (
             // Cek layar 14 Nov — gaya blok sama dengan tetangganya (judul `kicker`, latar abu), tanpa hex baru.
             <div className="form-subsection" data-testid="account-form-ai-finance">
-              <p className="kicker mb-1">Asisten keuangan (Tanya KN)</p>
+              <p className="form-label mb-1">Asisten keuangan (Tanya KN)</p>
               <label className="flex items-center gap-2">
                 <input type="checkbox" role="switch" className="h-4 w-4" data-testid="account-form-ai-finance-switch"
                        checked={aiFinance} disabled={!canConfigureAi}
                        onChange={(e) => setAiFinance(e.target.checked)} />
                 <span className="text-fs-13 font-semibold text-kn-text">Boleh bertanya soal keuangan</span>
-                <span className="text-fs-12 text-kn-text-2" data-testid="account-form-ai-finance-state">
+                <span className="text-fs-13 text-kn-text-2" data-testid="account-form-ai-finance-state">
                   {aiFinance ? "Menyala" : "Mati"}
                 </span>
               </label>
-              <p className="mt-1 text-fs-12 text-kn-text-2">
+              <p className="mt-1 text-fs-13 text-kn-text-2">
                 Mati = akun ini tidak bisa bertanya soal keuangan lewat Tanya KN.
               </p>
               <fieldset className="mt-2" data-testid="account-form-ai-level" disabled={!canConfigureAi}>
@@ -463,14 +455,14 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
                   ))}
                 </div>
               </fieldset>
-              <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="account-form-ai-level-help">
+              <p className="mt-1 text-fs-13 text-kn-text-2" data-testid="account-form-ai-level-help">
                 Uang masuk: kwitansi, pencocokan bank, alokasi titipan, dan ulang jurnal yang disiapkan asisten (butuh akses
                 &apos;Siapkan dan setujui tindakan&apos;). Uang keluar dan jurnal: bayar tagihan pemasok, bayar kontrabon,
                 dan kas manual (butuh akses &apos;Tindakan uang keluar&apos;), jurnal manual dan balik jurnal (butuh akses
                 &apos;Tindakan jurnal&apos;). Keduanya juga butuh pengaturan PT yang menyala.
               </p>
               {!canConfigureAi && (
-                <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="account-form-ai-finance-readonly">
+                <p className="mt-1 text-fs-13 text-kn-text-2" data-testid="account-form-ai-finance-readonly">
                   Hanya-baca: yang bisa menyalakan adalah pemegang akses pengaturan asisten (Asisten Tanya KN).
                 </p>
               )}
@@ -481,41 +473,25 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
                                 warehouseIds={form.location_warehouse_ids || []} onChange={set} />
 
           {willRevoke && (
-            <div className="flex items-start gap-1.5 rounded-md border border-[#F0C88A] bg-[#FEF7EC] p-2.5"
+            <div className="flex items-start gap-1.5 rounded-md border border-kn-warning-text bg-kn-warning-soft p-2.5"
                  data-testid="account-form-revoke-warning">
-              <Info size={13} className="mt-0.5 shrink-0 text-[#8C4A00]" />
-              <p className="text-[11px] text-[#3C3C43]">
-                Perubahan ini <b>mencabut sesi</b> {user?.name} sehingga dia harus masuk lagi.
-                Ini disengaja: tanpa itu, tab yang masih terbuka tetap memakai hak akses lama.
+              <Info size={13} className="mt-0.5 shrink-0 text-kn-warning-text" />
+              <p className="text-fs-13 text-kn-text">
+                Sesudah disimpan, {user?.name} otomatis keluar dari semua perangkat dan harus masuk lagi supaya hak akses barunya berlaku.
               </p>
             </div>
           )}
 
           {tried && errors.length > 0 && (
-            <ul className="space-y-1 rounded-md border border-[#F0B5AE] bg-[#FCEBEA] p-2.5"
+            <ul className="space-y-1 rounded-md border border-kn-danger-text bg-kn-danger-soft p-2.5"
                 data-testid="account-form-errors">
               {errors.map((e, i) => (
-                <li key={i} className="text-[11px] text-[#A8221A]">• {e}</li>
+                <li key={i} className="text-fs-13 text-kn-danger-text">• {e}</li>
               ))}
             </ul>
           )}
-          {error && (
-            <div className="notice-bar danger !py-1.5" data-testid="account-form-error">
-              <span className="text-[11.5px]">{error}</span>
-            </div>
-          )}
+          <ErrorNotice message={error} testId="account-form-error" />
         </div>
-
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-          <button type="button" className="secondary-button" data-testid="account-form-cancel"
-                  onClick={onClose}>Batal</button>
-          <button type="button" className="primary-button" data-testid="account-form-submit"
-                  disabled={busy} onClick={submit}>
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-            {editing ? "Simpan Perubahan" : "Buat Akun"}
-          </button>
-        </div>
-      </div>
-    </div>
+    </FormModal>
   );
 }

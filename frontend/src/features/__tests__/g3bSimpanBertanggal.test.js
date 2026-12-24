@@ -255,7 +255,7 @@ test("B-M1 — kartu: jadwal bertanggal tertulis tanpa jam 07.00; nilai bertangg
   const jadwal = nb(q(`cfg-sched-row-${item.key}-0`).textContent);
   expect(jadwal).toContain("mulai 01 Jan 2027");
   expect(jadwal).not.toContain("07.00");
-  expect(nb(q(`cfg-value-sejak-${item.key}`).textContent)).toBe("sejak 20 Nov 2026");
+  expect(nb(q(`cfg-value-sejak-${item.key}`).textContent)).toBe("Berlaku sejak 20 Nov 2026");   // G7-L6 — kalimat utuh
 });
 
 test("B-I1 — riwayat kunci bertanggal: dari = nilai pada tanggal berlaku, rentang sampai titik ubah berikutnya", async () => {

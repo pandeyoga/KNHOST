@@ -1,226 +1,88 @@
 /**
- * DomainRegistryView (Fase A · PS-01/02/03/09 · R7) — “Registry Domain”.
+ * DomainRegistryView (Fase A · PS-01/02/03/09 · R7) — Pengaturan › Sistem › Kamus Aturan Kain. HANYA DIBACA.
  *
- * Layar rujukan tunggal untuk aturan domain tekstil yang DIKUNCI server:
- *   1. Rantai stage (yarn → grey → PFD|PFP → finished) + matriks transisi
- *   2. Simulator transisi (uji kombinasi stage × proses × tujuan × jenis kain)
- *   3. Aturan kelengkapan field per stage (woven vs knit — D-22)
- *   4. Daftar enum resmi + keputusan pemilik (D-01…D-23)
+ * Layar rujukan aturan kain yang dijaga server: jalur bahan + perpindahan tahap yang boleh, pemeriksa satu perpindahan, isian
+ * wajib per tahap (woven dan knit, D-22), daftar pilihan baku, dan aturan yang mengikat.
  *
- * Sumber data: `GET /api/enums` (satu pintu) & `POST /api/enums/stage-transitions/validate`.
+ * Sumber: `GET /api/enums` (satu pintu) & `POST /api/enums/stage-transitions/validate`.
  */
-import { stripInternalCodes } from "../../../utils/cleanText";
 import { useMemo, useState } from "react";
-import {
-  AlertTriangle, CheckCircle2, GitBranch, Layers3, RefreshCw, ShieldCheck, Workflow,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import ErrorNotice from "../../../components/ErrorNotice";
-import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";   // fase 3 · P2 (L-04 kelas C)
+import Button, { IconButton } from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
 import KNSelect from "../../../components/KNSelect";
+import StatusBadge from "../../../components/StatusBadge";
 import useDomainEnums from "../../../hooks/useDomainEnums";
-import {
-  EnumCard, FieldRuleTable, Kpi, StageChain, TransitionMatrix, cleanDevText,
-} from "./DomainRegistryParts";
+import { apiErrorText } from "../../../utils/apiError";
+import { EnumList, FieldRuleTable, StageChain, TransitionList, cleanDevText } from "./DomainRegistryParts";
+
+const Bagian = ({ judul, children, testId }) => <section className="mt-6" data-testid={testId}><h3 className="cfg-section-title">{judul}</h3>{children}</section>;
 
 export default function DomainRegistryView() {
-  const {
-    loading, error, reload, enums, items, options, fieldRules, fieldLabels, labelOf,
-    transitions, matrix, decisions,
-  } = useDomainEnums();
-
-  const [sim, setSim] = useState({
-    from_stage: "grey", process_type: "pre_treatment", target_use: "dye", fabric_type: "",
-  });
+  const { loading, error, reload, enums, items, options, fieldRules, fieldLabels, labelOf, transitions, decisions } = useDomainEnums();
+  const [sim, setSim] = useState({ from_stage: "grey", process_type: "pre_treatment", target_use: "dye", fabric_type: "" });
   const [simResult, setSimResult] = useState(null);
   const [simBusy, setSimBusy] = useState(false);
-
   const stages = items("stage");
-  const enumNames = useMemo(() => Object.keys(enums || {}), [enums]);
-  const activeEnums = enumNames.filter((n) => enums[n]?.in_use);
+  const ada = useMemo(() => Object.keys(enums || {}).length > 0, [enums]);
+  const ubah = (k) => (v) => { setSim((s) => ({ ...s, [k]: v })); setSimResult(null); };
 
   async function runSim() {
     setSimBusy(true); setSimResult(null);
     try {
-      const body = {
-        from_stage: sim.from_stage,
-        process_type: sim.process_type,
-        target_use: sim.target_use || null,
-        fabric_type: sim.fabric_type || null,
-      };
-      const res = await axios.post(`${API}/enums/stage-transitions/validate`, body);
+      const res = await axios.post(`${API}/enums/stage-transitions/validate`, { ...sim, target_use: sim.target_use || null, fabric_type: sim.fabric_type || null });
       setSimResult({ ok: true, ...res.data });
-    } catch (e) {
-      setSimResult({ ok: false, message: e.response?.data?.detail || "Transisi tidak sah." });
-    } finally { setSimBusy(false); }
+    } catch (e) { setSimResult({ ok: false, message: apiErrorText(e, "Perpindahan ini tidak diperbolehkan.") }); }
+    finally { setSimBusy(false); }
   }
 
-  if (loading) {
-    return (
-      <div data-testid="domain-registry-loading" className="section-card">
-        <div className="section-body py-10 text-center text-[12px] text-[#6B6B73]">
-          Memuat registri domain…
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <EmptyState kind="loading" what="aturan kain" testId="domain-registry-loading" />;
+  if (error) return <EmptyState kind="error" what="aturan kain" error={error} onRetry={reload} testId="domain-registry-error" />;
+  if (!ada) return <EmptyState title="Belum ada aturan kain." text="Muat ulang, atau hubungi admin bila tetap kosong." actionLabel="Muat ulang" onAction={reload} testId="domain-registry-empty" />;
 
-  if (error) {
-    return (
-      <div data-testid="domain-registry-error" className="grid gap-2">
-        <ErrorNotice message={error} onRetry={reload} />
-      </div>
-    );
-  }
-
-  if (!enumNames.length) {
-    return (
-      <div data-testid="domain-registry-empty" className="section-card">
-        <div className="section-body py-10 text-center text-[12px] text-[#6B6B73]">
-          Registri belum berisi daftar pilihan. Muat ulang, atau hubungi admin sistem bila tetap kosong.
-          <div className="mt-2">
-            <button data-testid="domain-registry-empty-reload" className="secondary-button" onClick={reload}>
-              <RefreshCw size={13} /> Muat ulang
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+  const pilih = (label, k, testId, opts) => (
+    <div className="grid min-w-[180px] flex-1 gap-1"><span className="form-label">{label}</span>
+      <KNSelect data-testid={testId} className="field" value={sim[k]} onValueChange={ubah(k)} options={opts} /></div>
+  );
+  const kosong = [{ value: "", label: "Tidak diisi" }];
   return (
-    <div data-testid="domain-registry-view" className="grid gap-3">
-      <DesktopOnlyNotice testId="settings-desktop-notice" what="Registri Domain" />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi testId="domain-kpi-enums" label="Daftar Pilihan Baku" value={enumNames.length}
-          hint={`${activeEnums.length} sudah dipakai sistem`} icon={Layers3} />
-        <Kpi testId="domain-kpi-stages" label="Tahap Bahan" value={stages.length}
-          hint="Benang → Grey → PFD/PFP → Kain jadi" icon={Workflow} tone="#6B219A" />
-        <Kpi testId="domain-kpi-transitions" label="Transisi Sah" value={transitions.length}
-          hint="kombinasi lain ditolak server" icon={GitBranch} tone="#1E7B34" />
-        <Kpi testId="domain-kpi-decisions" label="Aturan Mengikat" value={Object.keys(decisions).length}
-          hint="aturan yang dikunci sistem" icon={ShieldCheck} tone="#8C4A00" />
+    <div data-testid="domain-registry-view">
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge label="Hanya untuk dibaca" testId="domain-hanya-baca" />
+        <p className="text-fs-13 text-kn-text-2">Aturan ini dijaga sistem saat produk, pesanan makloon, dan penerimaan disimpan. Tidak diubah dari layar.</p>
+        <span className="ml-auto"><IconButton icon={RefreshCw} label="Muat ulang" testId="domain-registry-reload" onClick={reload} /></span>
       </div>
 
-      <section className="section-card">
-        <div className="section-head">
-          <div className="min-w-0">
-            <span className="kicker">Registri Domain</span>
-            <h2>Rantai Tahap Bahan & Matriks Transisi</h2>
-          </div>
-          <button data-testid="domain-registry-reload" className="secondary-button ml-auto" onClick={reload}>
-            <RefreshCw size={13} /> Muat Ulang Registri
-          </button>
-        </div>
-        <div className="section-body grid gap-3">
-          <StageChain stages={stages} transitions={transitions} />
-          <TransitionMatrix matrix={matrix} labelOf={labelOf} />
-        </div>
-      </section>
+      <Bagian judul="Jalur bahan"><StageChain stages={stages} /></Bagian>
+      <Bagian judul="Perpindahan tahap yang diperbolehkan"><TransitionList transitions={transitions} labelOf={labelOf} /></Bagian>
 
-      <section className="section-card">
-        <div className="section-head">
-          <div className="min-w-0">
-            <span className="kicker">Uji Aturan</span>
-            <h2>Simulasi Perpindahan Tahap</h2>
-          </div>
+      <Bagian judul="Periksa satu perpindahan">
+        <div className="flex flex-wrap items-end gap-3">
+          {pilih("Tahap asal", "from_stage", "sim-from-stage", options("stage"))}
+          {pilih("Proses", "process_type", "sim-process", options("process_type"))}
+          {pilih("Tujuan pra-proses", "target_use", "sim-target-use", options("target_use", kosong))}
+          {pilih("Jenis kain", "fabric_type", "sim-fabric", options("fabric_type", kosong))}
+          <Button testId="sim-run-button" sibuk={simBusy} onClick={runSim}>Periksa</Button>
         </div>
-        <div className="section-body grid gap-2">
-          <p className="text-[11px] text-[#6B6B73]">
-            Pilih kombinasi lalu uji — hasilnya berasal dari validasi server yang sama dipakai
-            saat membuat produk & order makloon (bukan simulasi di browser).
+        {simResult ? (
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-fs-14" role="status" data-testid={simResult.ok ? "sim-result-ok" : "sim-result-error"}>
+            <StatusBadge tone={simResult.ok ? "success" : "danger"} label={simResult.ok ? "Boleh" : "Tidak boleh"} />
+            {simResult.ok ? <span>Menjadi <b>{labelOf("stage", simResult.to_stage)}</b>.</span> : <span>{cleanDevText(simResult.message)}</span>}
           </p>
-          <div className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-            <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tahap asal</label>
-              <KNSelect data-testid="sim-from-stage" className="field" value={sim.from_stage}
-                onValueChange={(v) => setSim({ ...sim, from_stage: v })} options={options("stage")} />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Proses</label>
-              <KNSelect data-testid="sim-process" className="field" value={sim.process_type}
-                onValueChange={(v) => setSim({ ...sim, process_type: v })} options={options("process_type")} />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tujuan pre-treatment</label>
-              <KNSelect data-testid="sim-target-use" className="field" value={sim.target_use}
-                onValueChange={(v) => setSim({ ...sim, target_use: v })}
-                options={options("target_use", [{ value: "", label: "— tidak diisi —" }])} />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Jenis kain</label>
-              <KNSelect data-testid="sim-fabric" className="field" value={sim.fabric_type}
-                onValueChange={(v) => setSim({ ...sim, fabric_type: v })}
-                options={options("fabric_type", [{ value: "", label: "— tidak diisi —" }])} />
-            </div>
-            <div className="flex items-end">
-              <button data-testid="sim-run-button" className="primary-button" disabled={simBusy} onClick={runSim}>
-                {simBusy ? "Menguji…" : "Uji Transisi"}
-              </button>
-            </div>
-          </div>
-          {simResult && (
-            simResult.ok ? (
-              <p data-testid="sim-result-ok"
-                className="flex items-start gap-1.5 rounded-md border border-[#BBE9C8] bg-[#F0FCF3] p-2 text-[11.5px] font-semibold text-[#1E7B34]">
-                <CheckCircle2 size={13} className="mt-0.5 shrink-0" />
-                {cleanDevText(simResult.message)} — tahap tujuan: <b>{stages.find((x) => x.value === simResult.to_stage)?.label || simResult.to_stage}</b>
-              </p>
-            ) : (
-              <p data-testid="sim-result-error"
-                className="flex items-start gap-1.5 rounded-md border border-[#F5C2C0] bg-[#FEF3F2] p-2 text-[11.5px] font-semibold text-[#B3261E]">
-                <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-                {cleanDevText(simResult.message)}
-              </p>
-            )
-          )}
-        </div>
-      </section>
+        ) : null}
+      </Bagian>
 
-      <section className="section-card">
-        <div className="section-head">
-          <div className="min-w-0">
-            <span className="kicker">Kelengkapan data</span>
-            <h2>Kelengkapan Field Wajib per Tahap</h2>
-          </div>
-        </div>
-        <div className="section-body grid gap-2">
-          <FieldRuleTable stages={stages} fieldRules={fieldRules} fieldLabels={fieldLabels} />
-          <p className="text-[10.5px] text-[#6B6B73]">
-            <b>Woven</b> dikendalikan panjang → GSM & lebar wajib sejak <i>grey</i> agar konversi
-            kg↔meter dapat diaudit. <b>Knit</b> dikendalikan berat (kg) → field terukur hanya
-            disarankan (peringatan, tidak memblokir).
-          </p>
-        </div>
-      </section>
-
-      <section className="section-card">
-        <div className="section-head">
-          <div className="min-w-0">
-            <span className="kicker">Kamus data</span>
-            <h2>Daftar Pilihan Baku (Kamus Domain)</h2>
-          </div>
-        </div>
-        <div className="section-body grid gap-2">
-          {enumNames.map((name) => <EnumCard key={name} name={name} meta={enums[name]} />)}
-        </div>
-      </section>
-
-      <section className="section-card">
-        <div className="section-head">
-          <div className="min-w-0">
-            <span className="kicker">Aturan</span>
-            <h2>Aturan Domain yang Mengikat</h2>
-          </div>
-        </div>
-        <div className="section-body grid gap-1.5">
-          {Object.entries(decisions).map(([id, text], i) => (
-            <p key={id} data-testid={`decision-${id}`} className="text-[11.5px]">
-              <b className="text-[#0058CC]">{i + 1}.</b> {cleanDevText(text)}
-            </p>
-          ))}
-        </div>
-      </section>
+      <Bagian judul="Isian wajib per tahap">
+        <p className="mb-2 text-fs-13 text-kn-text-2">Kain woven dihitung dari panjang, jadi gramasi dan lebar wajib sejak grey supaya kilogram dan meter bisa dihitung bolak-balik. Kain knit dihitung dari berat, jadi keduanya hanya disarankan.</p>
+        <FieldRuleTable stages={stages} fieldRules={fieldRules} fieldLabels={fieldLabels} />
+      </Bagian>
+      <Bagian judul="Daftar pilihan baku"><EnumList enums={enums} /></Bagian>
+      <Bagian judul="Aturan yang mengikat">
+        <ol className="grid list-decimal gap-1.5 pl-5 text-fs-14">
+          {Object.entries(decisions).map(([id, text]) => <li key={id} data-testid={`decision-${id}`}>{cleanDevText(text)}</li>)}
+        </ol>
+      </Bagian>
     </div>
   );
 }
