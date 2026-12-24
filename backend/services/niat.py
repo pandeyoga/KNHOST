@@ -47,6 +47,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "makloon_receive_step": "services.makloon_order_service:lanjutkan_terima_hasil",   # KB-06
     "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
     "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
+    "rencana_ubah": "services.rencana_ubah:lanjutkan",   # G4-A
     "cancel_request_submit": "services.so_cancel_service:lepas_pengajuan",
     "amendment_apply": "services.amendment_service:lanjutkan_penerapan",   # G6-B, dari putusan sampai turunannya
     **{a: "services.amendment_service:lanjutkan_lewat_pesanan"   # G6-B, kunci pesanan milik penerapan yang sama
@@ -55,10 +56,13 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
+    "cycle_count_approve": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per barang
+    "cycle_count_roll_finalize": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per roll
     "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",
     "reimburse_pay": "services.cash_advance_service:lanjutkan_reimburse",   # GJ-07
     "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
     "pr_realize_to_makloon": "services.pr_sourcing_service:lanjutkan_realisasi_makloon",
+    "pr_pisah_baris": "services.pr_pisah_service:lanjutkan",   # G1-H
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08
@@ -81,6 +85,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
 PELANJUT_NIAT: Dict[str, tuple] = {
     "ar_receipt": ("Penerimaan pembayaran", "services.ar_receipt_service:lanjutkan_kwitansi"),   # UANG-07
     "sales_order": ("Pesanan", "services.sales_order_niat:lanjutkan_pesanan"),   # UANG-08
+    "terbit_sj": ("Surat jalan", "services.terbit_sj:lanjutkan"),   # G4-A
+    "batal_sj": ("Pembatalan surat jalan", "services.batal_sj:lanjutkan"),   # G4-A
 }
 
 #: Kunci kirim ulang permintaan yang sedang berjalan: `{kunci, ke}` (diisi `idempotency.IdempotencyMiddleware`).

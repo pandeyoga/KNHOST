@@ -752,7 +752,7 @@ async def _faktur_rujukan(note: Dict[str, Any], order_id: str, terbit: List[Dict
         for it in ret.get("items") or []:
             rids |= {r for r in ([it.get("roll_id")] + list(it.get("roll_ids") or [])) if r}
     if rids:
-        sh = await db.shipments.find_one({"order_id": order_id, "rolls.roll_id": {"$in": sorted(rids)}},
+        sh = await db.shipments.find_one({"order_id": order_id, "rolls.roll_id": {"$in": sorted(rids)}, "status": {"$nin": list(_SJ_MATI)}},
                                          {"_id": 0, "shipment_no": 1})
         cocok = [f for f in terbit if sh and f.get("trigger") == "surat_jalan"
                  and f.get("shipment_no") == sh.get("shipment_no")]

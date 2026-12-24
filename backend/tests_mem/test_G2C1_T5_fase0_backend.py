@@ -26,7 +26,7 @@ async def test_G2C1_T5_S4_pilih_sales_dari_izin(klien, akun, sesi, peran_tanpa_a
     sales = await akun("sales")
     dilihat = []
 
-    async def _palsu(target, eid, allowed, user):
+    async def _palsu(target, eid, allowed, user, bagian=""):
         dilihat.append(target)
         return {"sales_id": target}
     monkeypatch.setattr(home.home_service, "sales_home", _palsu)

@@ -233,6 +233,13 @@ DATA = [
                          {"roll_id": "roll_g1g_2", "roll_no": "RL-G1G-2", "article": "Katun Uji G1G", "qty_rolls": 1, "quantity": 60.0,
                           "unit": "yard", "grade_before": "A", "color_result": "sesuai"}],
                      "decision_label": "Diterima seluruhnya", "created_by": BY, "created_at": T0}),
+    ("perjalanan_kirim", {"id": "pjl_g1g", "number": "JLN-G1G", "entity_ids": [PT], "status": "disusun", "mode": "own_fleet",
+                          "tanggal": "2026-12-22", "vehicle_plate": "D 8451 XY", "driver_name": "Kurniawan", "catatan": "Lewat tol",
+                          "muatan": [{"id": "m1", "urut": 1, "order_id": "so_g1g_109", "order_number": "KSC/SO-109", "rencana_id": "rk1",
+                                      "customer_name": "Toko Mirna", "kota": "Kota Bandung", "entity_id": PT}],
+                          "jemput": [], "photos": [], "created_by": BY, "created_at": T0}),
+    ("shipments", _sj("shp_g1g_9", "KSC/SJ-G1G9", "so_g1g_109", perjalanan_id="pjl_g1g", rencana_id="rk1", order_number="KSC/SO-109",
+                      customer_name="Toko Mirna", ship_to=dict(ALAMAT))),
 ]
 
 #: jenis cetakan → (id dokumen, isi yang WAJIB tercetak: nomor · pihak/alamat · tanggal · nilai/jumlah).
@@ -259,6 +266,8 @@ KASUS = {
     "shipment": ("shp_g1g", ["KSC/SJ-G1G", "08 Des 2026", "Bu Mirna", ALAMAT_TEKS, "RL-G1G-1", "Merah Bata", "40 yard"]),
     "manual_issue": ("bkl_g1g", ["BKL-G1G-1", "17 Des 2026", "Toko Mirna", ALAMAT_TEKS, "6281311112222", "RL-G1G-1", "40 yard"]),
     "delivery_manifest": ("lgs_g1g", ["KSC/LG-G1G", "08 Des 2026", ALAMAT_TEKS, "JNE Trucking", "JTR-G1G", "RL-G1G-1", "40 yard"]),
+    "trip_recap": ("pjl_g1g", ["Surat Rekap Perjalanan", "JLN-G1G", "22 Des 2026", "D 8451 XY", "Kurniawan", "KSC/SJ-G1G9", "Toko Mirna",
+                               "Kota Bandung", "40 yard", "Lewat tol"]),
     "put_away": ("po_g1g_102", ["KSC/PO-102", "CV Pemasok G1G", "RL-G1G-2", "R1-07", "60 yard"]),
     "po_receipt": ("po_g1g_102", ["KSC/PO-102", "15 Des 2026", "CV Pemasok G1G", "60 yard"]),
     "goods_receipt": ("grn_g1g", ["KSC/GRN-G1G", "20 Des 2026", "CV Pemasok G1G", "SJP-77", "120", "118", "Eko, Sari"]),

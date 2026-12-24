@@ -130,7 +130,7 @@ async def test_barang_tiba_untuk_pesanan_yang_dijanjikan(klien, db, h, siap):
     b = await _pending(klien, h, siap["lain"], pid, 300)
     assert (a["pasokan"][0]["kedatangan"][0]["doc_id"], b["pasokan"][0]["kedatangan"][0]["doc_id"]) == (feb, jan)
     await db.purchase_orders.update_one({"id": jan}, {"$set": {"status": "completed", "items.0.received_qty": 400}})
-    await _masuk(db, pid, "J", 400)
+    await db.inventory_rolls.update_one({"id": (await _masuk(db, pid, "J", 400))["id"]}, {"$set": {"po_id": jan}})
     await auto_fulfill_backorders(pid, KSC)
     so = {x: await db.sales_orders.find_one({"id": y["id"]}) for x, y in (("a", a), ("b", b))}
     assert (so["b"]["items"][0]["reserved_qty"], so["a"]["items"][0]["reserved_qty"]) == (300, 100)

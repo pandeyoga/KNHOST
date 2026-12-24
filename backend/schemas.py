@@ -561,8 +561,27 @@ class LotApprovalIn(BaseModel):
     lots: List[str] = Field(default_factory=list, max_length=50)
 
 
+class BarisKiriman(BaseModel):
+    line_id: str
+    qty: float = Field(0, ge=0)            # satuan jual baris pesanan
+
+
+class RencanaKirimIn(BaseModel):
+    """G4-A — satu kiriman (`services/rencana_kirim.py`). `baris` kosong = semua barang (hanya bila kirimannya satu)."""
+    id: str = ""                           # kosong = kiriman baru
+    baris: List[BarisKiriman] = Field(default_factory=list, max_length=500)
+    cara: str = "kirim"                    # kirim | ambil
+    address_id: str = ""                   # kosong = alamat kirim utama toko
+    lokasi_ambil: str = ""                 # lokasi (warehouse_sites) tempat ambil sendiri
+    tanggal: str = ""                      # YYYY-MM-DD; wajib bila diambil sendiri
+    kurir: Dict[str, Any] = Field(default_factory=dict)    # {jenis, ekspedisi_id, layanan}
+    ongkir: Dict[str, Any] = Field(default_factory=dict)   # {perkiraan, ditanggung}
+    catatan: str = Field("", max_length=300)
+
+
 class SalesOrderCreate(BaseModel):
     customer_id: str
+    rencana_kirim: List[RencanaKirimIn] = Field(default_factory=list, max_length=50)   # G4-A — kosong = satu kiriman dari isian di bawah
     shipping_address_id: str = ""      # G2-A — kosong = alamat kirim utama; "ambil sendiri" tidak butuh alamat
     items: List[SalesOrderItemIn]
     sales_name: str = ""  # KN-E01 — diabaikan; server mengisi dari PIC tim / user login
@@ -1085,6 +1104,7 @@ class PurchaseRequisitionCreate(BaseModel):
     submit_now: bool = False          # True = langsung pending_approval (atau approved bila tak butuh approval)
     created_by: str = "Admin"
     route_reason: str = ""            # P05 DEC-07 — alasan jalur untuk artikel 'supplier atau makloon'
+    over_reason: str = ""             # G1-H — wajib bila melebihi kebutuhan pesanan khusus barang itu
 
 
 class PurchaseRequisitionDecision(BaseModel):
@@ -1117,11 +1137,13 @@ class PurchaseRequisitionConvert(BaseModel):
     expected_delivery_date: str = ""
     notes: str = ""
     supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
+    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
 
 
 class SpecialOrderToPR(BaseModel):
     """Jembatan Special Order → PR pengadaan (Depth #2c)."""
     item_key: str = ""                             # G1-H — satu barang saja; kosong = semua barang yang belum punya PR
+    route_reason: str = ""                         # G1-H — alasan jalur, diisi di samping tombolnya bila diminta
     est_price: float = Field(0.0, ge=0)            # estimasi biaya pengadaan per unit (default target_price)
     warehouse_id: str = ""
     needed_by_date: str = ""

@@ -119,7 +119,11 @@ async def _samakan_permintaan(ret: Dict[str, Any], actor: str) -> None:
     from services.pr_sourcing_service import samakan_realisasi_po
     from services.special_order_perkiraan import segarkan_dokumen
     await samakan_realisasi_po(ret["po_id"], actor_name=actor, alasan=f"Retur {ret.get('number', '')}")
-    await segarkan_dokumen(await db.purchase_orders.find_one({"id": ret["po_id"]}, {"_id": 0, "special_order_id": 1, "special_order_ids": 1}))
+    from services.alokasi_pesanan import kedatangan_berubah
+    po = await db.purchase_orders.find_one({"id": ret["po_id"]}, {
+        "_id": 0, "id": 1, "entity_id": 1, "items.product_id": 1, "special_order_id": 1, "special_order_ids": 1})
+    await segarkan_dokumen(po)
+    await kedatangan_berubah(po)   # G5-B — barang pengganti datang lagi, atau yang dikembalikan tidak diganti
 
 
 async def _reopen_for_replacement(ret: Dict[str, Any], ln: Dict[str, Any], actor: str) -> Dict[str, Any]:

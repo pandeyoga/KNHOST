@@ -34,6 +34,8 @@ import { apiErrorText } from "../../utils/apiError";
 import { alamatSiapKirim, alamatUtama } from "../../utils/alamatPelanggan";   // G2-A — alamat diminta di langkah kirim
 import { INTERNAL_REQUEST_REASON } from "../../components/FulfillmentInfo";
 import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
+import { barangKeranjang, isianServer, kurangKiriman, KURIR_KOSONG, mulaiPecah, ONGKIR_KOSONG } from "../../utils/rencanaKirim";   // G4-A
+import { useEkspedisi } from "./kiriman/KurirOngkir";
 
 const STEPS = [
   { n: 1, label: "Pelanggan", icon: Users },
@@ -76,6 +78,10 @@ export default function CheckoutDrawer({
   const tempatAmbil = useTempatAmbil(city, pickupPilih);   // G1-D — satu lokasi di kota itu, hanya untuk ambil sendiri
   const lokasiAmbil = fulfillmentMethod === "ambil" ? tempatAmbil.siteId : "";
   const [lotPilih, setLotPilih] = useState({});            // G1-D — {key, approved_by}
+  const [kurir, setKurir] = useState(KURIR_KOSONG);       // G4-A — kurir & penanggung ongkir yang diminta (satu kiriman)
+  const [ongkir, setOngkir] = useState(ONGKIR_KOSONG);
+  const [kiriman, setKiriman] = useState(null);           // G4-A — null = satu kiriman untuk semua; daftar = dipecah
+  const ekspedisi = useEkspedisi(open && step === 3);
   const [deliveryDate, setDeliveryDate] = useState("");   // F-SHIP — request tgl pengiriman (opsional, metode kirim)
   const [salesTeam, setSalesTeam] = useState([]);         // F-4c REVISI — tim sales PER ORDER (prefill dari customer)
   const teamRules = useSalesTeamRules(user);              // G2-B (M31) — batas anggota PT & izin atur tim
@@ -90,7 +96,9 @@ export default function CheckoutDrawer({
 
   const defaultTerm = settings?.finance?.default_payment_term_code || "";
   useEffect(() => { if (!paymentTerm && defaultTerm) setPaymentTerm(defaultTerm); }, [defaultTerm]); // eslint-disable-line
-  useEffect(() => { if (open) { setStep(1); setSpReq({}); setSampleBilling(""); setQcReq({ mode: "none", pct: 10 }); setPayDest({ method: "", account: "" }); setLotPilih({}); } }, [open]);
+  useEffect(() => { if (open) { setStep(1); setSpReq({}); setSampleBilling(""); setQcReq({ mode: "none", pct: 10 }); setPayDest({ method: "", account: "" }); setLotPilih({}); setKiriman(null); setKurir(KURIR_KOSONG); setOngkir(ONGKIR_KOSONG); } }, [open]);
+  // isi keranjang berubah → pembagian lama tidak berlaku lagi
+  useEffect(() => { setKiriman(null); }, [cart]);
   // F-4c REVISI — prefill tim sales dari default customer saat customer dipilih (boleh di-override per order).
   useEffect(() => { setSalesTeam(customerDefaultTeam(selectedCustomer)); }, [selectedCustomer?.id]); // eslint-disable-line
   // TX-T1 — pelanggan "Selalu minta faktur pajak" → permintaan faktur langsung tercentang (tetap bisa dilepas).
@@ -259,6 +267,14 @@ export default function CheckoutDrawer({
     return { ...it, is_sample: true, sample_kind: kind, quantity: clampSampleQty(it.product, it.quantity, kind) };
   }));
 
+  // G4-A — satu kiriman tetap memakai isian pesanan (kurir & ongkir ikut bila diisi); dipecah = daftar kiriman.
+  const barangKiriman = barangKeranjang(cart);
+  const kurangPecah = kiriman ? kurangKiriman(barangKiriman, kiriman, { customer: selectedCustomer, hariIni: todayWib() }) : [];
+  const adaPermintaanKurir = !sampleMode && fulfillmentMethod === "kirim" && (kurir.jenis || ongkir.ditanggung !== "kn");
+  const isianKiriman = kiriman ? isianServer(barangKiriman, kiriman) : adaPermintaanKurir
+    ? isianServer(barangKiriman, [{ cara: "kirim", address_id: selectedAddress, tanggal: deliveryDate, kurir, ongkir,
+      jumlah: Object.fromEntries(barangKiriman.map((b) => [b.line_id, String(b.jumlah)])) }]) : [];
+
   const doSubmit = (confirmMixed) => {
     onSubmitOrder({
       order_discount_percent: 0, payment_term_code: paymentTerm,
@@ -272,6 +288,7 @@ export default function CheckoutDrawer({
       fulfillment_site_id: lokasiAmbil,
       ...(requiresLotChoice ? isianLot(lotPilih) : {}),
       delivery_date: fulfillmentMethod === "kirim" ? deliveryDate : "",
+      rencana_kirim: isianKiriman,
       sales_team: salesTeam,
       order_type: sampleMode ? "sample" : "regular",
       sample_billing: sampleMode ? sampleBilling : "",
@@ -318,18 +335,18 @@ export default function CheckoutDrawer({
   );
   const pilihanLot = <PilihanLot lines={lotChoiceLines} options={lotPlan.options} note={lotPlan.note} value={lotPilih} onChange={setLotPilih} />;
   const canNext1 = !!selectedCustomer;   // G2-A — alamat baru diminta di langkah 3, hanya bila dikirim
-  const alamatKurang = fulfillmentMethod === "kirim" && !alamatSiapKirim(selectedCustomer, selectedAddress);
+  const alamatKurang = !kiriman && fulfillmentMethod === "kirim" && !alamatSiapKirim(selectedCustomer, selectedAddress);
   const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && !lotInvalid && (!sampleMode || !!sampleBilling);
   const billingInvalid = sampleMode && !sampleBilling;
   const hargaKosong = barangTanpaHarga(cart, linePrices, settings);   // G1-I (X1-18) — server menolak harga Rp0
-  const pickupInvalid = fulfillmentMethod === "ambil" && (!pickupDate || !tempatAmbil.siteId);
+  const pickupInvalid = !kiriman && fulfillmentMethod === "ambil" && (!pickupDate || !tempatAmbil.siteId);
   // G2-B putaran 1 (M7) — tanpa izin atur tim, tim terkunci (server memakai tim pelanggan): tidak memblokir checkout
   const teamInvalid = teamRules.can_set_team && !!salesTeamError(salesTeam, teamRules.max_members);
   const payMethodMissing = payMethodRequired && !payDest.method;   // PM-T2 — pengaturan PT mewajibkan cara bayar
   // Trial 22 Okt (E1) — banding dengan "hari ini" WIB; toISOString() = UTC → pagi hari "hari ini" dianggap lampau/kemarin.
   // 15 Nov: dulu memakai zona PERANGKAT (sama salahnya di perangkat berzona UTC) → kini todayWib().
   const todayLocal = todayWib();
-  const deliveryInvalid = fulfillmentMethod === "kirim" && !!deliveryDate && deliveryDate < todayLocal;
+  const deliveryInvalid = !kiriman && fulfillmentMethod === "kirim" && !!deliveryDate && deliveryDate < todayLocal;
 
   return (
     <div className="fixed inset-0 z-[110] flex justify-end bg-black/40" data-testid="checkout-drawer">
@@ -573,6 +590,10 @@ export default function CheckoutDrawer({
               spReq={spReq} requestedGrand={pReq?.grand ?? null}
               sampleCount={sampleCount} sampleMode={sampleMode} sampleBilling={sampleBilling}
               termInfo={paymentTerms.find((t) => t.code === paymentTerm) || null}
+              kirim={{ kurir, setKurir, ongkir, setOngkir, ekspedisi, barang: barangKiriman, kiriman, setKiriman, kurang: kurangPecah,
+                bisaPecah: !sampleMode && cart.length > 0, gabung: () => setKiriman(null),
+                mulai: () => setKiriman(mulaiPecah(barangKiriman, { cara: fulfillmentMethod, address_id: selectedAddress, lokasi_ambil: lokasiAmbil,
+                  tanggal: fulfillmentMethod === "ambil" ? pickupDate : deliveryDate, kurir, ongkir })) }}
             />
           )}
         </div>
@@ -594,8 +615,8 @@ export default function CheckoutDrawer({
                 Lanjut <ChevronRight size={14} />
               </button>
             ) : (
-              <button data-testid="checkout-submit" className={`primary-button ${sampleMode ? "!bg-[#9A5B00] hover:!bg-[#7A4700]" : ""}`} disabled={!canWrite || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError} title={priceError ? "Harga pelanggan gagal dimuat — muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>
-                <PackageCheck size={14} /> {!canWrite ? "Pilih Badan Usaha Dulu" : mixedCart ? "Pisahkan Sample & Ecer" : hargaKosong.length ? "Harga Belum Ditetapkan" : billingInvalid ? "Pilih Gratis/Berbayar" : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin Tidak Diizinkan" : "Kredit Tertahan") : alamatKurang ? "Lengkapi alamat kirim" : pickupInvalid ? (tempatAmbil.siteId ? "Pilih Tanggal Ambil" : "Pilih Tempat Ambil") : lotInvalid ? "Pilih Cara Penuhi Lot" : teamInvalid ? "Perbaiki Tim Sales" : nonPpnInvalid ? "Isi Alasan Tanpa PPN" : deliveryInvalid ? "Tanggal Kirim Tak Valid" : payMethodMissing ? "Pilih Cara Bayar" : requiresLotConfirmation ? "Tinjau Lot & Buat" : sampleMode ? `Buat Pesanan Sample (${sampleBilling === "free" ? "Gratis" : "Berbayar"})` : "Buat Sales Order"}
+              <button data-testid="checkout-submit" className={`primary-button ${sampleMode ? "!bg-[#9A5B00] hover:!bg-[#7A4700]" : ""}`} disabled={!canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError} title={priceError ? "Harga pelanggan gagal dimuat — muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>
+                <PackageCheck size={14} /> {!canWrite ? "Pilih Badan Usaha Dulu" : kurangPecah.length ? "Lengkapi kirimannya" : mixedCart ? "Pisahkan Sample & Ecer" : hargaKosong.length ? "Harga Belum Ditetapkan" : billingInvalid ? "Pilih Gratis/Berbayar" : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin Tidak Diizinkan" : "Kredit Tertahan") : alamatKurang ? "Lengkapi alamat kirim" : pickupInvalid ? (tempatAmbil.siteId ? "Pilih Tanggal Ambil" : "Pilih Tempat Ambil") : lotInvalid ? "Pilih Cara Penuhi Lot" : teamInvalid ? "Perbaiki Tim Sales" : nonPpnInvalid ? "Isi Alasan Tanpa PPN" : deliveryInvalid ? "Tanggal Kirim Tak Valid" : payMethodMissing ? "Pilih Cara Bayar" : requiresLotConfirmation ? "Tinjau Lot & Buat" : sampleMode ? `Buat Pesanan Sample (${sampleBilling === "free" ? "Gratis" : "Berbayar"})` : "Buat Sales Order"}
               </button>
             )}
           </div>

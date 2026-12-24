@@ -733,8 +733,9 @@ async def attach_document_refs(doc: dict, doc_type: str, source_id: str,
 
 async def build_document(doc_type: str, source_id: str, entity_id: str | None,
                          cfg_override: dict | None = None, public_base: str = "",
-                         override_layer: str = "") -> dict:
-    """Return {source, cfg, branding, doc} — dipakai render html/pdf.
+                         override_layer: str = "", pembaca: dict | None = None) -> dict:
+    """Return {source, cfg, branding, doc} — dipakai render html/pdf. `pembaca` = akun pencetak, untuk jenis yang isinya
+    disaring per pembaca (`argumen_pembaca`); kosong = pemanggil sistem, isinya utuh.
 
     FASE G-4 — `public_base` kosong (render dari job/penjadwal/WhatsApp/skrip) TIDAK
     boleh menghasilkan QR tanpa host: kertas yang dipegang orang jadi tidak bisa
@@ -755,6 +756,8 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     # G1-fix (Z-M2) — SJ dicetak lewat id anggota (kartu Jejak Dokumen) = SJ kepala: blok tanda tangan & rujukan kepala.
     source = await canonical_source(doc_type, source)
     source_id = source.get("id") or source_id
+    if pembaca and reg.get("untuk_pembaca"):
+        source = await reg["untuk_pembaca"](source, pembaca)
     alasan = not_printable_reason(doc_type, source)   # ADAPTASI P1b — mis. BKL belum diposting
     if alasan:
         raise ValueError(alasan)
@@ -798,10 +801,11 @@ async def assert_may_print(user: dict, doc_type: str) -> None:
     if not mods:
         return
     from dependencies import denied, has_permission
+    aksi = aksi_lihat(doc_type)
     for m in mods:
-        if await has_permission(user, m, "view"):
+        if await has_permission(user, m, aksi):
             return
-    raise denied([(m, "view") for m in mods])
+    raise denied([(m, aksi) for m in mods])
 
 
 # ─── G1-fix (Z-I1/Z-I2/Z-I4/Z-I5) — SATU predikat "boleh melihat/mencetak dokumen jenis X" ────────────────────────────
@@ -824,6 +828,17 @@ def modul_lihat(doc_type: str) -> tuple:
     return (m, *MODUL_PENGGANTI.get(doc_type, ())) if m else ()
 
 
+def aksi_lihat(doc_type: str) -> str:
+    """Izin yang membuka layar rincian jenis itu pada modulnya: `view`, kecuali registri menyebut lain (`aksi_lihat`)."""
+    return (DOC_REGISTRY.get(doc_type) or {}).get("aksi_lihat") or "view"
+
+
+def argumen_pembaca(user: dict | None, doc_type: str) -> dict:
+    """G3-A — argumen `render_document` untuk jenis yang satu dokumennya memuat barang beberapa PT (kait registri
+    `untuk_pembaca`): kertasnya disaring sama dengan layar pencetaknya. Jenis lain → kosong."""
+    return {"pembaca": user} if user and (DOC_REGISTRY.get(doc_type) or {}).get("untuk_pembaca") else {}
+
+
 def _ada(perms: dict, res: str, act: str) -> bool:
     acts = (perms or {}).get(res) or []
     return act in acts or "*" in acts
@@ -834,7 +849,7 @@ def boleh_lihat_jenis(perms: dict | None, doc_type: str) -> bool:
     if perms is None:
         return True
     mods = modul_lihat(doc_type)
-    return not mods or any(_ada(perms, m, "view") for m in mods)
+    return not mods or any(_ada(perms, m, aksi_lihat(doc_type)) for m in mods)
 
 
 def boleh_cetak(perms: dict | None, doc_type: str) -> bool:
@@ -883,6 +898,9 @@ async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
     if coll == "logistics_deliveries":
         from services import location_scope
         await location_scope.assert_delivery(user, source)
+    elif coll == "perjalanan_kirim":   # G4-A — satu truk boleh membawa barang beberapa PT
+        from services import perjalanan_service
+        await perjalanan_service.pastikan_boleh_dibuka(user, source)
     elif coll == "sales_orders":
         from services import sales_ownership
         sales_ownership.assert_may_open(source, user)
@@ -905,6 +923,9 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
         from services import location_scope
         clause = await location_scope.delivery_clause(warehouse_ids)
         return sales_ownership.merge(query, clause) if clause else query
+    if coll == "perjalanan_kirim":
+        from services import perjalanan_service
+        return sales_ownership.merge(query, await perjalanan_service.saring_akun(user, warehouse_ids))
     if coll == "sales_orders":
         return sales_ownership.apply_scope(query, user)
     if coll in OWNER_SCOPE:   # G1-E — retur, kwitansi, nota kredit, faktur, uang muka, …
@@ -919,8 +940,8 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
 async def render_document(doc_type: str, source_id: str, entity_id: str | None,
                           fmt: str = "pdf", cfg_override: dict | None = None, public_base: str = "",
                           hidden: set | None = None, override_layer: str = "",
-                          nominal_hidden: frozenset | None = None):
-    built = await build_document(doc_type, source_id, entity_id, cfg_override, public_base, override_layer)
+                          nominal_hidden: frozenset | None = None, pembaca: dict | None = None):
+    built = await build_document(doc_type, source_id, entity_id, cfg_override, public_base, override_layer, pembaca)
     if hidden:  # L01 LN-012 — atribut tersembunyi untuk peran pencetak diganti "—"
         from services.field_visibility import ensure_product_grades, redact
         await ensure_product_grades()

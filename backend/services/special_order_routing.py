@@ -330,7 +330,7 @@ async def chain_of(od: Dict[str, Any]) -> Dict[str, Any]:
         out["outbound_tasks"] = await db.wms_tasks.find({"order_id": od["linked_sales_order_id"], "flow_type": "outbound"},
                                                         {"_id": 0, "id": 1, "status": 1, "quantity": 1, "shipped_qty": 1, "warehouse_name": 1,
                                                          "product_name": 1, "product_sku": 1, "sku": 1, "unit": 1}).to_list(20)
-        out["shipments"] = await db.shipments.find({"order_id": od["linked_sales_order_id"]}, {"_id": 0, "id": 1, "shipment_no": 1, "status": 1, "logistics_status": 1, "created_at": 1}).to_list(20)
+        out["shipments"] = await db.shipments.find({"order_id": od["linked_sales_order_id"], "status": {"$nin": ["cancelled", "void"]}}, {"_id": 0, "id": 1, "shipment_no": 1, "status": 1, "logistics_status": 1, "created_at": 1}).to_list(20)
     if od.get("items"):
         from services import special_order_items as soi
         out["items"] = await soi.item_chain(od)

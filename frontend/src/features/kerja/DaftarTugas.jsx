@@ -17,7 +17,9 @@ const URUT = [
   { key: "-created_at", label: "Terbaru dulu" },
   { key: "priority_rank", label: "Prioritas tertinggi dulu" },
 ];
-const pelaksana = (t) => t.assignee_name || t.tim_nama || "Belum diambil";
+const pelaksana = (t) => (t.penerima_nonaktif
+  ? <span className="text-kn-danger-text" title="Penerimanya sudah tidak aktif. Teruskan ke orang lain.">{t.assignee_name}, sudah tidak aktif</span>
+  : t.assignee_name || t.tim_nama || "Belum diambil");
 
 export default function DaftarTugas({ tampil, selectedEntity, onBuka, aksi }) {
   const [cari, setCari] = useState("");
@@ -31,7 +33,7 @@ export default function DaftarTugas({ tampil, selectedEntity, onBuka, aksi }) {
   useLive(["todo", "kerja"], () => h.refresh());
   const rows = h.items || [];
   const kolom = [
-    { key: "title", header: "Tugas", mobile: "title", lebar: 300, render: (t) => <span className="font-semibold" title={t.title}>{t.title}</span> },
+    { key: "title", header: "Tugas", mobile: "title", lebar: 300, render: (t) => <span className="font-semibold max-sm:whitespace-normal" title={t.title}>{t.title}</span> },
     { key: "assignee_name", header: "Dikerjakan oleh", mobile: "subtitle", lebar: 200, render: pelaksana },
     { key: "created_by_name", header: "Dari", lebar: 180, render: (t) => (t.source === "otomatis" ? "Otomatis" : t.created_by_name) },
     { key: "doc", header: "Dokumen", render: (t) => t.doc_ref?.number || null },

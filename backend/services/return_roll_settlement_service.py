@@ -21,6 +21,7 @@ from services import pintu_status
 from services import gl_service
 from services import return_qc2_flow as qflow   # RQC-T4 — cabang retur pemeriksaan dua tahap (`flow="qc2"`)
 from services import return_state as st
+from services.doc_events import catat_dibuat
 from services.kunci_uang_retur import klaim_uang, terputus, uang_retur_terkunci
 
 OUTCOMES: Dict[str, Dict[str, Any]] = {
@@ -903,6 +904,7 @@ async def back_shipment(ret: Dict[str, Any], roll_ids: List[str], actor: Dict[st
                "ship_to": await potret_kiriman(ret.get("order_id", ""), ret.get("customer_id", "")),
                "status": "dispatched", "created_by": actor.get("name", ""), "created_at": now_iso(), "logistics_id": ""}
         await db.shipments.insert_one(dict(doc))
+        await catat_dibuat("shipments", doc, actor)
     except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (terlihat di Kunci Saga)
         await _saga.mark_failed("sales_returns", ret["id"], f"back_shipment: {exc}")
         raise

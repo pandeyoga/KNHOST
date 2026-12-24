@@ -11,6 +11,9 @@ import CreditGateBox from "./CreditGateBox";   // CR-T3 — hasil satu mesin ger
 import CheckoutNonPpn from "./CheckoutNonPpn";
 import TempatAmbil from "./TempatAmbil";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
+import Button from "../../components/Button";
+import KurirOngkir from "./kiriman/KurirOngkir";
+import PecahKiriman from "./kiriman/PecahKiriman";
 
 export default function CheckoutStep3({
   fulfillmentMethod, setFulfillmentMethod, pickupDate, setPickupDate,
@@ -19,6 +22,7 @@ export default function CheckoutStep3({
   needsTaxInvoice, setNeedsTaxInvoice, credit, creditBlocked, spReq = {}, requestedGrand = null,
   hasBackorderLine, allowBackorder, requiresLotConfirmation, mixedLotLines, sampleCount = 0,
   sampleMode = false, sampleBilling = "", termInfo = null, nonPpn = null, entityId = "", onRecheckCredit = null, barisKurang = [],
+  kirim = null,   // G4-A — {kurir, setKurir, ongkir, setOngkir, ekspedisi, barang, kiriman, setKiriman, kurang, mulai, gabung, bisaPecah}
 }) {
   const today = todayWib();   // batas bawah tanggal ambil/kirim = hari ini WIB (bukan zona perangkat)
   const [pickDate, setPickDate] = useState(!!deliveryDate);
@@ -29,8 +33,20 @@ export default function CheckoutStep3({
   const payFirstPct = !sampleMode ? Number(termInfo?.dp_percent || 0) : 0;
   return (
     <div data-testid="checkout-step-3" className="space-y-3">
+      {/* G4-A — pesanan dibagi ke beberapa kiriman: alamat, tanggal, dan kurir diisi per kiriman. */}
+      {kirim?.kiriman && (
+        <div data-testid="checkout-pecah" className="grid gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-fs-14 font-semibold text-kn-text">{kirim.kiriman.length} kiriman</h3>
+            <Button kecil testId="checkout-gabung" onClick={kirim.gabung}>Jadikan satu kiriman</Button>
+          </div>
+          <PecahKiriman barang={kirim.barang} kiriman={kirim.kiriman} setKiriman={kirim.setKiriman} customer={selectedCustomer}
+            onCustomer={setSelectedCustomer} lokasi={tempatAmbil.lokasi} ekspedisi={kirim.ekspedisi} kurang={kirim.kurang}
+            dasar={{ address_id: selectedAddress }} testId="checkout-kiriman" />
+        </div>
+      )}
       {/* Order Pengambilan — metode pemenuhan (Kirim / Ambil di Gudang) */}
-      <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
+      {!kirim?.kiriman && <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
         <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Metode Pemenuhan</p>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button type="button" data-testid="fulfillment-kirim"
@@ -53,8 +69,8 @@ export default function CheckoutStep3({
             <p className="mt-1 text-[10px] text-[#9A5B00]">Daftar pengambilan ditahan sampai tanggal ini — gudang baru menyiapkan barang pada/ setelah tanggal pengambilan.</p>
           </div>
         )}
-      </div>
-      {fulfillmentMethod === "kirim" ? (
+      </div>}
+      {kirim?.kiriman ? null : fulfillmentMethod === "kirim" ? (
         <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Kirim ke</p>
           <p className="text-[13px] font-semibold">{selectedCustomer?.name}</p>
@@ -84,12 +100,23 @@ export default function CheckoutStep3({
               ? "Tanggal kirim sample dijadwalkan oleh Admin Sample setelah sample dipotong."
               : "Kosongkan bila mengikuti jadwal gudang. Bila diisi: request tanggal kirim — tidak boleh tanggal yang sudah lewat."}</p>
           </div>
+          {kirim && !sampleMode && (
+            <div className="mt-2.5 border-t border-kn-divider pt-2.5">
+              <KurirOngkir kurir={kirim.kurir} ongkir={kirim.ongkir} onKurir={kirim.setKurir} onOngkir={kirim.setOngkir} ekspedisi={kirim.ekspedisi} testId="checkout-kurir" />
+            </div>
+          )}
         </div>
       ) : (
         <div className="rounded-md border border-[#EFF0F2] bg-white p-3">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Diambil oleh</p>
           <p className="text-[13px] font-semibold">{selectedCustomer?.name}</p>
           <p className="text-[11.5px] text-[#6B6B73]">Ambil di {tempatAmbil.siteName || "gudang"}{pickupDate ? ` · ${pickupDate}` : " · pilih tanggal dahulu"}</p>
+        </div>
+      )}
+      {kirim?.bisaPecah && !kirim.kiriman && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-kn-divider bg-white px-3 py-2" data-testid="checkout-satu-kiriman">
+          <span className="text-fs-13 text-kn-text">Satu kiriman untuk semua barang</span>
+          <Button kecil testId="checkout-pecah-buka" onClick={kirim.mulai}>Pecah kiriman</Button>
         </div>
       )}
       <div data-testid="checkout-ringkasan" className="rounded-lg border border-kn-divider p-3 text-kn-text">

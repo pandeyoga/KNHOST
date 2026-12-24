@@ -1340,6 +1340,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                 title=od.get("customer_name", "—"),
                                 subtitle=" · ".join(f"{n.get('description') or n['key']}: "
                                                     + ("pilih jalur" if not n.get("effective_route") else
+                                                       f"beli pengganti {_angka(n['pengganti'])} {n['unit']} (ditolak QC)" if n.get("pengganti") else
                                                        f"beli sisa {_angka(n['sisa_beli'])} {n['unit']}" if n.get("sisa_beli") else "realisasi")
                                                     for n in todo),
                                 value=0, age_days=_age_days((od.get("pricing") or {}).get("locked_at") or od.get("updated_at")), at=(od.get("pricing") or {}).get("locked_at") or od.get("updated_at"),
@@ -1540,12 +1541,12 @@ def _po_receive_subtitle(p: Dict[str, Any]) -> str:
 async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`perms` (izin pelaku) — G3-A: antrean disaring di server menurut `desk_queue_access.WAREHOUSE_ADMIN`."""
-    eq = _ent_q(scope)
+    from services.lingkup_gudang import saring_antrean   # G3-A — pekerjaan semua PT di gudang petugasnya
     queues: List[Dict[str, Any]] = []
 
     # 1 — SJ sudah dispatch gudang tetapi BELUM diangkut logistik (jembatan WMS→Logistik)
     sj = await db.shipments.find(
-        {**eq, "status": "dispatched", "$or": [{"logistics_id": {"$exists": False}}, {"logistics_id": {"$in": [None, ""]}}]},
+        {**await saring_antrean(scope, "shipments"), "status": "dispatched", "$or": [{"logistics_id": {"$exists": False}}, {"logistics_id": {"$in": [None, ""]}}]},
         {"_id": 0, "rolls": 0}).sort("created_at", 1).to_list(None)
     # Cek UI UAT v3 — dokumen SJ menyimpan qty di `qty` (bukan `quantity`) dan tidak menyimpan nama pelanggan:
     # dulu baris bernilai 0 dan berjudul nomor SO. Nama pelanggan diambil dari SO-nya.
@@ -1577,7 +1578,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 2 — tugas outbound belum tuntas
     tasks = await db.wms_tasks.find(
-        {**eq, "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]}},
+        {**await saring_antrean(scope, "wms_tasks"), "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]}},
         {"_id": 0}).to_list(None)
     # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" + kekurangannya.
     from services import dispatch_payment_gate as _gate
@@ -1594,7 +1595,8 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
               badge="tertahan bayar" if _gate.desk_note(holds.get(t.get("order_id"))) else t.get("status", ""),
               action="Buka WMS", action_kind="open",
-              extra={"order_id": t.get("order_id"), "unit": t.get("unit") or "yard",
+              extra={"order_id": t.get("order_id"), "unit": t.get("unit") or "yard", "status": t.get("status", ""),
+                     "warehouse_id": t.get("warehouse_id") or "",
                      "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks],
         action_label="Buka WMS", owner="warehouse_admin", value_kind="qty", value_label="Qty"))
 
@@ -1603,16 +1605,17 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     queues.append(await return_receipt_qc_queue(scope, owner="warehouse_admin"))
     # RQC-T10 — retur alur qc2 (spec §5.3, §5.5(2)/(4)): barang menunggu kiriman ke Rancamalang · kembalikan ke pelanggan
     from services import return_qc2_desk as _rqd
+    sq_retur = await saring_antrean(scope, "sales_returns")
     queues.append(_queue("retur_qc2_menunggu_kiriman", "Barang retur menunggu dikirim ke Rancamalang", _rqd.HINT_KIRIM,
-                         await _rqd.shipment_wait_rows(entity_ids), action_label="Buat kiriman", owner="warehouse_admin",
+                         await _rqd.shipment_wait_rows(sq_retur), action_label="Buat kiriman", owner="warehouse_admin",
                          value_kind="count", value_label="Retur"))
     queues.append(_queue("retur_qc2_kembalikan", "Retur ditolak — kembalikan barang ke pelanggan", _rqd.HINT_KEMBALI,
-                         await _rqd.return_back_rows(entity_ids), action_label="Kembalikan", owner="warehouse_admin",
+                         await _rqd.return_back_rows(sq_retur), action_label="Kembalikan", owner="warehouse_admin",
                          value_kind="count", value_label="Retur"))
 
     # 3 — PO menunggu penerimaan barang
     pos = await db.purchase_orders.find(
-        {**eq, "status": {"$in": ["pending", "receiving"]}}, {"_id": 0}).to_list(None)
+        {**await saring_antrean(scope, "purchase_orders"), "status": {"$in": ["pending", "receiving"]}}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "inbound", "PO menunggu penerimaan",
         "Barang supplier yang belum/baru sebagian diterima — siapkan inbound & inspeksi.",
@@ -1628,7 +1631,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 3b — Cek UI UAT v3 (S6): pesanan yang minta QC sebelum kirim tetapi belum punya SPK QC pesanan. Dulu Admin Gudang
     # baru tahu saat Kirim ditolak "menunggu SPK QC pesanan" — tidak ada pengingat untuk membuat SPK-nya.
     qso = await db.sales_orders.find(
-        {**_ent_q(scope), "qc_request.mode": {"$in": ["full", "sampling"]}, "qc_request.status": {"$ne": "passed"},
+        {**await saring_antrean(scope, "sales_orders"), "qc_request.mode": {"$in": ["full", "sampling"]}, "qc_request.status": {"$ne": "passed"},
          "status": {"$in": ["confirmed", "partially_picked", "picked", "packing", "packed", "partially_shipped"]}},
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "qc_request": 1, "created_at": 1, "grand_total": 1, "entity_id": 1}).to_list(None)
     open_spk = set(await db.inspections.distinct(
@@ -1647,7 +1650,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 4 — SPK inspeksi belum ditugaskan
     ins = await db.inspections.find(
-        {**eq, "status": "draft"}, {"_id": 0}).to_list(None)
+        {**await saring_antrean(scope, "inspections"), "status": "draft"}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "spk", "SPK inspeksi belum ditugaskan",
         "Tugaskan petugas inspect supaya barang tidak tertahan di karantina.",
@@ -1658,8 +1661,8 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Tugaskan", owner="warehouse_admin", value_kind="count", value_label="SPK"))
 
     # 5 — opname & transfer menunggu persetujuan
-    cc = await db.cycle_count_sessions.find({**eq, "status": "submitted"}, {"_id": 0}).to_list(None)
-    tr = await db.warehouse_transfers.find({**eq, "status": "waiting_approval"}, {"_id": 0}).to_list(None)
+    cc = await db.cycle_count_sessions.find({**await saring_antrean(scope, "cycle_count_sessions"), "status": "submitted"}, {"_id": 0}).to_list(None)
+    tr = await db.warehouse_transfers.find({**await saring_antrean(scope, "warehouse_transfers"), "status": "waiting_approval"}, {"_id": 0}).to_list(None)
     rows = [_row(ref_type="cycle_count", ref_id=c["id"], number=c.get("number", ""), title=c.get("name") or c.get("warehouse_name", "—"),
                  subtitle=f"{len(c.get('items') or [])} item dihitung · {len(c.get('discrepancies') or [])} selisih · menunggu ACC",
                  value=0, age_days=_age_days(c.get("created_at")), at=c.get("created_at"),
@@ -1678,7 +1681,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 6 — pengiriman gagal / terkirim belum ditutup
     lg = await db.logistics_deliveries.find(
-        {**eq, "status": {"$in": ["failed", "delivered"]}}, {"_id": 0}).to_list(None)
+        {**await saring_antrean(scope, "logistics_deliveries"), "status": {"$in": ["failed", "delivered"]}}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "logistik", "Pengiriman gagal / belum ditutup",
         "Jadwalkan ulang yang gagal; tutup (Selesaikan) yang sudah terkirim.",

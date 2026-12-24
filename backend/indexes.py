@@ -134,6 +134,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("created_at", A)],
         [("sales_id", A), ("created_at", A)],
         [("created_by", A), ("created_at", A)],
+        [("sales_team.sales_id", A)],   # G8-B — "pesanan saya" (pembuat / sales / anggota tim): ketiganya berindeks, tidak memindai semua
         [("items.product_id", A)],
         [("updated_at", A)],
         [("allocations.rolls.roll_id", A)],   # G5-D — pesanan pemegang satu roll
@@ -240,6 +241,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("created_at", D)],
         [("status", A), ("updated_at", D)],
     ],
+    # G4-A — perjalanan yang disusun (saringan status/tanggal) dan kiriman yang dibawanya
+    "perjalanan_kirim": [[("status", A), ("tanggal", D)], [("muatan.order_id", A)], [("driver_user_id", A), ("status", A)]],
+    "biaya_kirim": [[("entity_id", A), ("tanggal", D)], [("sumber.id", A)], [("rincian.order_id", A)]],
     "repair_orders": [[("entity_id", A), ("created_at", D)]],
     "rfid_print_jobs": [[("owner_entity_id", A), ("created_at", D)]],
     "rfid_cycle_counts": [[("warehouse_id", A), ("created_at", D)]],
@@ -796,6 +800,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     # dokumen order/mitra yang dibaca jalur gudang
     "sales_orders", "purchase_orders", "sales_returns", "purchase_returns", "special_orders",
     "interco_transactions", "interco_returns", "customers", "suppliers", "business_entities", "users",
+    # G4-A — id catatan ongkir diturunkan dari perjalanannya, jadi dua klik bertemu di dokumen yang sama
+    "biaya_kirim", "perjalanan_kirim", "ekspedisi",
     # PK-05 — id niat bayar = kunci idempotensi (turunan SHA-256): keunikannya dijaga database.
     "ap_payment_intents",
     # PK-06 — id settlement antar-PT turunan kunci idempotensi.
@@ -903,7 +909,8 @@ ID_INDEX_COLLECTIONS_MORE: List[str] = [
 # kueri `reserved_ref.id`). Parsial `$gt ""` → hanya roll yang punya rujukan itu yang masuk index (kecil).
 ROLL_REF_FIELDS = ("reserved_ref.id", "transfer_ref.id", "last_transfer.ref_id", "returned_from_transfer.ref_id",
                    "active_movement.id", "bucket_ref.id", "length_reservations.id", "length_reservations.ref.id",
-                   "earmarked_for.id", "acquired.ref_id")
+                   "earmarked_for.id", "acquired.ref_id",
+                   "return_id")   # G3-A — roll retur per gudang (meja petugas, `lingkup_gudang`)
 # Kas & Bank 1 (tinjauan akhir Minor 2, T2-M3) — kas yang menumpang jurnal dicari per id jurnal
 # (`gl_service.kas_jurnal`: `$or journal_entry_id | parent_journal`; dipanggil pindah saldo per jurnal non-kas yang
 # menyentuh akun kas lama, dan pembalik kas lama). Tiap cabang `$or` wajib ber-index agar bukan pindai penuh. Non-unik,

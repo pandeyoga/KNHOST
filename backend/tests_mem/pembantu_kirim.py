@@ -1,0 +1,156 @@
+"""G4-A — dunia uji rencana kirim: tiga artikel, toko dengan dua alamat, tempat ambil, sales, gudang, dan logistik.
+
+Pesanan lewat `POST /api/sales-orders` → verifikasi → setujui → konfirmasi; ambil lewat `scan-pick`. FIXTURE: pelanggan,
+barang, gudang, roll."""
+from __future__ import annotations
+
+import datetime as dt
+import itertools
+import uuid
+from typing import Any, Dict, Iterable, List
+
+from core_utils import now_iso
+
+KSC, KANDA = "ent_ksc", "ent_kanda"
+_n = itertools.count(1)
+
+
+def uid(awal: str) -> str:
+    return f"{awal}_g4a_{uuid.uuid4().hex[:8]}"
+
+
+def hari(n: int) -> str:
+    from services.book_date import tanggal_buku
+    return (dt.date.fromisoformat(tanggal_buku()) + dt.timedelta(days=n)).isoformat()
+
+
+async def buat_dunia(db, akun, sesi, kepala_admin) -> Dict[str, Any]:
+    from tests_mem.pembantu_plg import pelanggan
+    pt = (KSC, KANDA)
+    sales, sales2 = await akun("sales", entitas=pt), await akun("sales", entitas=pt)
+    gdg = await akun("warehouse", entitas=pt)
+    situs, wid = uid("site"), uid("wh")
+    await db.warehouse_sites.insert_one({"id": situs, "name": "Gudang Kopo", "city": "Bandung", "is_active": True})
+    await db.warehouses.insert_one({"id": wid, "name": "Gudang Kopo A", "entity_id": KSC, "city": "Bandung", "site_id": situs,
+                                    "is_active": True, "created_at": now_iso()})
+    toko = {}
+    for ent in pt:
+        cus = await pelanggan(db, nama=f"Toko Sinar {ent}", ent=ent, sales_id=sales["id"], npwp="82.613.905.4-441.000")
+        a2 = uid("adr")
+        await db.customers.update_one({"id": cus["id"]}, {"$push": {"addresses": {
+            "id": a2, "label": "Gudang Cimahi", "recipient_name": "Pak Dadang", "phone": "6281200000009",
+            "address": "Jl. Cimahi No. 9", "city": "Cimahi"}}})
+        toko[ent] = {"id": cus["id"], "a": cus["addresses"][0]["id"], "b": a2}
+    sopir, h_sopir = await akun("driver", entitas=(KSC,)), None
+    h_sopir = await sesi(sopir)
+    log = await akun("warehouse_admin", entitas=pt)
+    log2 = await akun("warehouse_admin", entitas=pt)
+    mobil = []
+    for i, plat in enumerate(("D 1234 AA", "D 5678 BB")):
+        mobil.append(uid("vhc"))
+        await db.fleet_vehicles.insert_one({"id": mobil[-1], "entity_id": KSC, "plate": f"{plat}{uuid.uuid4().hex[:3].upper()}",
+                                            "type": "truck", "name": f"Truk {i + 1}", "status": "available", "created_at": now_iso()})
+    return {"sopir": sopir, "h_sopir": h_sopir, "h_log": await sesi(log), "log": log, "h_log2": await sesi(log2), "mobil": mobil,
+            "wid": wid, "situs": situs, "toko": toko, "sales": sales, "h_sales": await sesi(sales),
+            "h_sales2": await sesi(sales2), "h_gdg": await sesi(gdg), "gdg": gdg, "adm": kepala_admin}
+
+
+async def barang(db, d: Dict[str, Any], nama: str, *, ent: str = KSC, rol: Iterable[float] = (50, 50), harga: float = 10000,
+                 lot: str = "") -> str:
+    pid = uid("prd")
+    await db.products.insert_one({"id": pid, "sku": pid.upper()[-12:], "name": nama, "price": harga, "base_unit": "meter",
+                                  "status": "active", "lifecycle": "produksi", "category": "uji", "is_active": True})
+    lot = lot or f"L-{next(_n)}"
+    for m in rol:
+        rid, tag = uid("roll"), uid("tag")
+        await db.rfid_tags.insert_one({"id": tag, "epc": uuid.uuid4().hex[:24].upper(), "status": "active", "roll_id": rid,
+                                       "owner_entity_id": ent})
+        await db.inventory_rolls.insert_one({
+            "id": rid, "roll_no": f"R-G4A-{next(_n)}", "product_id": pid, "owner_entity_id": ent, "rfid_tag_id": tag,
+            "warehouse_id": d["wid"], "status": "available", "active_movement": None, "length_remaining": float(m),
+            "length_initial": float(m), "length": float(m), "unit": "meter", "lot": lot, "unit_cost": 4000,
+            "grade": "A", "created_at": now_iso()})
+    return pid
+
+
+async def so_kini(db, oid: str) -> Dict[str, Any]:
+    return await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+
+
+async def buat(klien, d, items: List[tuple], *, ent: str = KSC, rencana=None, **kw):
+    """POST pesanan mentah (jawaban HTTP). `items` = [(barang, jumlah)]."""
+    t = d["toko"][ent]
+    body = {"customer_id": t["id"], "shipping_address_id": t["a"], "entity_id": ent, "payment_term_code": "NET30",
+            "items": [{"product_id": p, "quantity": q, "unit": "meter"} for p, q in items], **kw}
+    if rencana is not None:
+        body["rencana_kirim"] = rencana
+    return await klien.post("/api/sales-orders", headers=d["h_sales"], json=body)
+
+
+async def konfirmasi(klien, d, oid: str) -> None:
+    for langkah, isi in (("verify", {"note": "uji"}), ("approve", None), ("confirm", None)):
+        r = await klien.post(f"/api/sales-orders/{oid}/{langkah}", headers=d["adm"], **({"json": isi} if isi else {}))
+        assert r.status_code == 200, (langkah, r.text)
+
+
+async def pesan(klien, db, d, items: List[tuple], *, rencana=None, jadi: bool = True, **kw) -> Dict[str, Any]:
+    r = await buat(klien, d, items, rencana=rencana, **kw)
+    assert r.status_code == 200, r.text
+    if jadi:
+        await konfirmasi(klien, d, r.json()["id"])
+    return await so_kini(db, r.json()["id"])
+
+
+def abc(d, a: str, b: str, c: str, ent: str = KSC) -> List[Dict[str, Any]]:
+    """Contoh pemilik: A 50 ke alamat A tanggal A kurir A; B 50 ke alamat B tanggal B kurir B; C diambil sendiri."""
+    t = d["toko"][ent]
+    return [{"baris": [{"line_id": a, "qty": 50}], "cara": "kirim", "address_id": t["a"], "tanggal": hari(1),
+             "kurir": {"jenis": "armada"}},
+            {"baris": [{"line_id": b, "qty": 50}], "cara": "kirim", "address_id": t["b"], "tanggal": hari(3),
+             "kurir": {"jenis": "kurir_pelanggan"}},
+            {"baris": [{"line_id": c, "qty": 50}], "cara": "ambil", "lokasi_ambil": d["situs"], "tanggal": hari(0)}]
+
+
+async def tugas(db, oid: str) -> List[Dict[str, Any]]:
+    return [t async for t in db.wms_tasks.find({"order_id": oid, "flow_type": "outbound", "status": {"$ne": "cancelled"}},
+                                               {"_id": 0}).sort([("created_at", 1)])]
+
+
+async def ambil_semua(klien, db, d, oid: str, *, rencana_id: str = "", rencana=None) -> None:
+    """Gudang memindai semua roll milik tugas pesanan ini (atau satu kirimannya)."""
+    so = await so_kini(db, oid)
+    per = {a["id"]: a for a in so["allocations"]}
+    for t in await tugas(db, oid):
+        if rencana_id and t.get("rencana_id") != rencana_id:
+            continue
+        for e in per[t["allocation_id"]]["rolls"]:
+            r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=d["h_gdg"],
+                                 params={"roll_id": e["roll_id"]})
+            assert r.status_code == 200, r.text
+
+
+# ── logistik ────────────────────────────────────────────────────────────────────────────────────────────────────────
+PNG = b"\x89PNG\r\n\x1a\n" + b"foto uji"
+
+
+async def rencana(klien, d, oid: str) -> Dict[str, Any]:
+    r = await klien.get(f"/api/sales-orders/{oid}/rencana-kirim", headers=d["h_log"])
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def armada(d, i: int = 0, **kw) -> Dict[str, Any]:
+    return {"mode": "own_fleet", "vehicle_id": d["mobil"][i], "driver_user_id": d["sopir"]["id"], "tanggal": hari(1),
+            "alasan": "Ikut jadwal truk", **kw}
+
+
+async def perjalanan(klien, d, isi: Dict[str, Any], muatan: List[Dict[str, Any]], *, pid: str = "", status: int = 200) -> Dict[str, Any]:
+    r = await getattr(klien, "put" if pid else "post")("/api/logistics/perjalanan" + (f"/{pid}" if pid else ""), headers=d["h_log"],
+                                                       json={**isi, "muatan": muatan})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+async def sj(db, oid: str, *, hidup: bool = True) -> List[Dict[str, Any]]:
+    return [s async for s in db.shipments.find({"order_id": oid, **({"status": {"$ne": "cancelled"}} if hidup else {})}, {"_id": 0}).sort(
+        [("created_at", 1), ("shipment_no", 1)])]

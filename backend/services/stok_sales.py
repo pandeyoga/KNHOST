@@ -32,6 +32,12 @@ def _terdekat(tanggal: Iterable[str]) -> str:
     return next((t for t in ada if t >= hari), ada[-1] if ada else "")
 
 
+def _tahap(kedatangan: Iterable[Dict[str, Any]]) -> str:
+    """"periksa_mutu" bila semua yang akan datang sebenarnya sudah di gudang dan hanya menunggu periksa mutu."""
+    ada = {k["tahap"] for k in kedatangan}
+    return ada.pop() if len(ada) == 1 else ""
+
+
 async def _tersedia(product_id: str, entity_id: str, customer_id: str) -> Dict[str, Any]:
     """{"available", "by_warehouse", "rolls"} stok PT itu yang bisa dicadangkan pesanan baru."""
     from services import alokasi_pesanan as ap
@@ -58,7 +64,7 @@ async def tiga_angka(product_id: str, scope: Dict[str, Any], segs: List[Dict[str
     def slot(k: str) -> Dict[str, Any]:
         return per.setdefault(k, {"kota": k, "nama": _kota.nama_kota(k) or TANPA_KOTA, "dipilih": bool(k) and k == pilihan,
                                   "tersedia": 0.0, "roll": 0, "dipesan": 0.0, "untuk_makloon": 0.0, "di_gudang": 0.0,
-                                  "akan_datang": 0.0, "perkiraan": ""})
+                                  "akan_datang": 0.0, "perkiraan": "", "tahap": ""})
     if pilihan:
         slot(pilihan)
     bersaldo = sorted({s["owner_entity_id"] for s in segs if s["balance_available_qty"] > EPS})
@@ -94,12 +100,13 @@ async def tiga_angka(product_id: str, scope: Dict[str, Any], segs: List[Dict[str
         k["akan_datang"] += r["qty_bebas"]
         tgl = str(r.get("eta") or "")[:10]
         k["perkiraan"] = _terdekat((k["perkiraan"], tgl))
-        kedatangan.append({"sumber": r["source"], "keterangan": r["label"], "nomor": r.get("number") or "",
+        kedatangan.append({"sumber": r["source"], "keterangan": r["label"], "tahap": r.get("tahap") or "", "nomor": r.get("number") or "",
                            "kota": k["kota"], "nama_kota": k["nama"], "perkiraan": tgl,
                            "perkiraan_kasar": r.get("eta_basis") == "perkiraan_lead_time",   # belum ada janji/tenggat
                            "qty": r["qty"], "qty_bebas": r["qty_bebas"], "qty_terikat": r["qty_terikat"],
                            "pt": nama_pt.get(r["owner_entity_id"], "") if len(penjual) > 1 else ""})
     for k in per.values():
+        k["tahap"] = _tahap(d for d in kedatangan if d["kota"] == k["kota"])
         for f in _JUMLAH_KOTA[:-1]:
             k[f] = round(k[f], 2)
         k["tidak_bisa_dipesan"] = round(max(k["di_gudang"] - k["tersedia"] - k["dipesan"] - k["untuk_makloon"], 0.0), 2)
@@ -107,7 +114,8 @@ async def tiga_angka(product_id: str, scope: Dict[str, Any], segs: List[Dict[str
     urut = sorted(per.values(), key=lambda k: (not k["dipilih"], not k["kota"], -k["tersedia"], -k["akan_datang"], k["nama"]))
     return {"pt": [nama_pt.get(e, e) for e in penjual], "kota": pilihan, "definisi": DEFINISI,
             "tersedia": {"qty": round(tersedia, 2), "rolls": roll}, "dipesan": {"qty": round(dipesan, 2)},
-            "akan_datang": {"qty": round(sum(d["qty_bebas"] for d in kedatangan), 2), "perkiraan": _terdekat(d["perkiraan"] for d in kedatangan)},
+            "akan_datang": {"qty": round(sum(d["qty_bebas"] for d in kedatangan), 2), "perkiraan": _terdekat(d["perkiraan"] for d in kedatangan),
+                            "tahap": _tahap(kedatangan)},
             "per_kota": [k for k in urut if k["dipilih"] or k["akan_datang"] or k["di_gudang"]],
             "kedatangan": kedatangan, "pt_lain": {"tersedia": round(lain, 2), "akan_datang": round(datang_lain, 2)},
             "untuk_makloon": makloon, "di_gudang": di_gudang,
@@ -138,12 +146,15 @@ def gabung(daftar: List[Dict[str, Any]]) -> Dict[str, Any]:
         for f in ("roll", *_JUMLAH_KOTA):
             a[f] = round(a[f] + k[f], 2)
         a["perkiraan"] = _terdekat((a["perkiraan"], k["perkiraan"]))
+    kedatangan = [k for d in daftar for k in d["kedatangan"]]
+    for k in per.values():
+        k["tahap"] = _tahap(d for d in kedatangan if d["kota"] == k["kota"])
     return {**daftar[0],
             "tersedia": {"qty": jumlah("tersedia", "qty"), "rolls": int(jumlah("tersedia", "rolls"))},
             "dipesan": {"qty": jumlah("dipesan", "qty")},
             "akan_datang": {"qty": jumlah("akan_datang", "qty"),
-                            "perkiraan": _terdekat(d["akan_datang"]["perkiraan"] for d in daftar)},
+                            "perkiraan": _terdekat(d["akan_datang"]["perkiraan"] for d in daftar), "tahap": _tahap(kedatangan)},
             "per_kota": sorted(per.values(), key=lambda k: (not k["dipilih"], not k["kota"], -k["tersedia"], -k["akan_datang"], k["nama"])),
-            "kedatangan": [k for d in daftar for k in d["kedatangan"]],
+            "kedatangan": kedatangan,
             "pt_lain": {"tersedia": jumlah("pt_lain", "tersedia"), "akan_datang": jumlah("pt_lain", "akan_datang")},
             **{k: jumlah(k) for k in ("untuk_makloon", "di_gudang", "tidak_bisa_dipesan")}}

@@ -84,14 +84,14 @@ export function Kemajuan({ sudah, total, satuan = "", rinci = "", testId = "kema
   );
 }
 
-/** Kartu satu pekerjaan. `onBuka` = seluruh kartu bisa ditekan; `aksi` = tombol di dalamnya. */
-export function KartuKerja({ judul, lencana, pt, keterangan = [], onBuka, aksi, children, className = "", testId }) {
+/** Kartu satu pekerjaan. `onBuka` = seluruh kartu bisa ditekan; `aksi` = tombol di dalamnya. `namaPt` dari server, untuk PT di luar penugasan akun. */
+export function KartuKerja({ judul, lencana, pt, namaPt, keterangan = [], onBuka, aksi, children, className = "", testId }) {
   const isi = (
     <>
       <span className="flex items-start justify-between gap-2"><span className="kn-hp-title min-w-0 break-words">{judul}</span>
         <span className="flex shrink-0 items-center gap-1">{lencana}{onBuka && <ChevronRight size={18} className="text-kn-text-2" aria-hidden="true" />}</span></span>
       {keterangan.filter(Boolean).map((k, i) => <span key={i} className="block kn-hp-support">{k}</span>)}
-      {pt && <span className="mt-1 flex"><EntityBadge entityId={pt} /></span>}
+      {pt && <span className="mt-1 flex"><EntityBadge entityId={pt} entities={namaPt ? [{ id: pt, short_name: namaPt }] : undefined} /></span>}
       {children && <span className="mt-2 block">{children}</span>}
     </>
   );

@@ -18,7 +18,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate, formatQty } from "../../../utils/formatters";
-import OpnamePerPt from "../../inventory/OpnamePerPt";
+import OpnamePerPt, { CatatanOpname } from "../../inventory/OpnamePerPt";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -116,7 +116,7 @@ function Hitung({ awal, user, onTutup }) {
   };
   const jalan = async (kunci, fn) => {
     setSibuk(kunci); setGalat("");
-    try { const r = await fn(); sesi.muat({ quiet: true }); rec.muat({ quiet: true }); return r ?? true; } catch (e) { setGalat(apiErrorText(e, "Belum berhasil. Coba lagi.")); return null; } finally { setSibuk(""); }
+    try { return (await fn()) ?? true; } catch (e) { setGalat(apiErrorText(e, "Belum berhasil. Coba lagi.")); return null; } finally { sesi.muat({ quiet: true }); rec.muat({ quiet: true }); setSibuk(""); }
   };
   const cariLagi = (m) => jalan(`cari-${m.roll_id}`, () => axios.post(`${API}/cycle-count/sessions/${awal.id}/roll-missing-recount`, { roll_id: m.roll_id }));
   const kirim = async () => {
@@ -127,10 +127,14 @@ function Hitung({ awal, user, onTutup }) {
   const beda = baris.filter((l) => selisihBaris(l).length); const cocok = baris.filter((l) => !selisihBaris(l).length);
   const antre = pindai.antre;
   const daftar = bagian === "selisih" ? beda : bagian === "cocok" ? cocok : hilang;
-  const setujui = s.status === "submitted" && can(user?.permissions, "inventory", "approve_count");
+  const pemutus = can(user?.permissions, "inventory", "approve_count");
+  const putusan = pemutus && ["submitted", "rejected"].includes(s.status)
+    && <Putusan ditolak={s.status === "rejected"} sibuk={sibuk} putus={(v) => jalan("putus", () => putuskanOpname(awal.id, v))}
+      ulang={() => jalan("ulang", () => axios.post(`${API}/cycle-count/sessions/${awal.id}/reopen`))} />;
+  const keterangan = <><CatatanOpname session={s} testId="hp-opname-catatan" /><ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-opname-galat" /></>;
   if (rec.data && !d.enabled) {   // opname per barang (cara lama): dikerjakan di tampilan lengkap
     return <Subhalaman judul={s.name || "Opname"} onTutup={onTutup} testId="hp-opname-lama"><p className="notice-bar">Opname ini dihitung per barang, bukan per roll. {s.item_count ? `${s.item_count} barang. ` : ""}Buka lewat Tampilan lengkap.</p>
-      {setujui && <Putusan sibuk={sibuk} putus={(v) => jalan("putus", () => putuskanOpname(awal.id, v))} />}</Subhalaman>;
+      {keterangan}{putusan}</Subhalaman>;
   }
   return (
     <Subhalaman judul={s.name || "Opname"} onTutup={onTutup} testId="hp-opname-hitung">
@@ -147,7 +151,7 @@ function Hitung({ awal, user, onTutup }) {
         <Kemajuan sudah={d.scanned_rolls || 0} total={d.expected_rolls || 0} satuan="roll dihitung" testId="hp-opname-kemajuan" />
         {antre.length > 0 && <p className="flex items-center gap-2 kn-hp-support text-kn-warning-text" data-testid="hp-opname-antre"><CloudUpload size={16} aria-hidden="true" />{antre.length} roll belum terkirim dari HP ini</p>}
       </div>
-      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-opname-galat" />
+      {keterangan}
       <Keadaan muat={rec} apa="hasil hitung" testId="hp-opname-isi">
         {!buka && <OpnamePerPt rows={d.per_pt} testId="hp-opname-per-pt" />}
         <ChipSaring testId="hp-opname-bagian" nilai={bagian} onPilih={(k) => { setBagian(k); setTampil(HALAMAN); }} pilihan={[{ key: "selisih", label: "Selisih", n: beda.length }, { key: "hilang", label: "Belum ketemu", n: hilang.length }, { key: "cocok", label: "Cocok", n: cocok.length }]} />
@@ -169,16 +173,19 @@ function Hitung({ awal, user, onTutup }) {
       </Keadaan>
       {buka && <TombolBawah testId="hp-opname-bawah"><Button className="btn-touch" onClick={onTutup} testId="hp-opname-simpan">Simpan dulu</Button>
         <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Send} disabled={!d.scanned_rolls || antre.length > 0} sibuk={sibuk === "kirim"} onClick={kirim} testId="hp-opname-kirim">Kirim hasil</Button></TombolBawah>}
-      {setujui && <Putusan sibuk={sibuk} putus={(v) => jalan("putus", () => putuskanOpname(awal.id, v))} />}
-      {s.status === "rejected" && can(user?.permissions, "inventory", "approve_count") && <TombolBawah><Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "ulang"} onClick={() => jalan("ulang", () => axios.post(`${API}/cycle-count/sessions/${awal.id}/reopen`))} testId="hp-opname-ulang">Buka lagi untuk dihitung ulang</Button></TombolBawah>}
+      {putusan}
     </Subhalaman>
   );
 }
 
-const Putusan = ({ sibuk, putus }) => (
-  <TombolBawah testId="hp-opname-putus"><Button jenis="bahaya" className="btn-touch" disabled={sibuk === "putus"} onClick={() => putus(false)} testId="hp-opname-tolak">Tolak</Button>
-    <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "putus"} onClick={() => putus(true)} testId="hp-opname-setujui">Setujui</Button></TombolBawah>
-);
+/** Tolak · Hitung ulang · Setujui, sama dengan tombolnya di komputer; yang sudah ditolak tinggal bisa dihitung ulang. */
+const Putusan = ({ ditolak, sibuk, putus, ulang }) => {
+  const hitung = <Button jenis={ditolak ? "utama" : undefined} className={`btn-touch ${ditolak ? "btn-primary-cta" : "w-full"}`} disabled={sibuk === "putus"} sibuk={sibuk === "ulang"} onClick={ulang} testId="hp-opname-ulang">Hitung ulang</Button>;
+  if (ditolak) return <TombolBawah testId="hp-opname-putus">{hitung}</TombolBawah>;
+  return <>{hitung}
+    <TombolBawah testId="hp-opname-putus"><Button jenis="bahaya" className="btn-touch" disabled={!!sibuk} onClick={() => putus(false)} testId="hp-opname-tolak">Tolak</Button>
+      <Button jenis="utama" className="btn-touch btn-primary-cta" disabled={sibuk === "ulang"} sibuk={sibuk === "putus"} onClick={() => putus(true)} testId="hp-opname-setujui">Setujui</Button></TombolBawah></>;
+};
 
 const kelompok = (s) => (s.status === "open" ? "hitung" : s.status === "submitted" ? "setuju" : "selesai");
 

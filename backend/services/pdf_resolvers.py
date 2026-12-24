@@ -884,7 +884,9 @@ async def resolve_cycle_count(doc, db):
         "number": doc.get("number") or doc.get("session_number") or doc.get("name") or doc.get("id", "-"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
         "meta": [{"label": "Gudang", "value": doc.get("warehouse_name", doc.get("warehouse_id", "-"))},
-                 {"label": "Petugas", "value": doc.get("created_by", "-")}],
+                 {"label": "Petugas", "value": doc.get("created_by", "-")},
+                 *([{"label": "Keterangan", "value": f"{doc['barang_pt_lain']} barang milik badan usaha lain tidak ditampilkan"}]
+                   if doc.get("barang_pt_lain") else [])],   # G3-A — pencetak bekerja per PT (`opname_per_pt.untuk_cetak`)
         "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Produk"),
                     _col("sys", "Sistem", "num"), _col("count", "Fisik", "num"), _col("diff", "Selisih", "num")],
         "items": items, "notes": doc.get("notes"),
@@ -892,6 +894,11 @@ async def resolve_cycle_count(doc, db):
                        {"label": "Disetujui", "role": "Manager", "name": ""}],
         "_amount": 0,
     }
+
+
+async def _opname_untuk(session, user):
+    from services.opname_per_pt import untuk_cetak
+    return await untuk_cetak(session, user)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1242,6 +1249,9 @@ async def resolve_shipment(doc, db):
                  {"label": "Kendaraan / Pengangkut", "value": _carrier_text(lg)},
                  {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
                                                  else "-")},
+                 # G4-A — surat jalan batal dan penggantinya saling menyebut
+                 *([{"label": "Menggantikan", "value": head["menggantikan"].get("shipment_no") or "-"}] if head.get("menggantikan") else []),
+                 *([{"label": "Status", "value": _tanda_sj_batal(head)}] if _tanda_sj_batal(head) else []),
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],
         "columns": _kolom_barang_sj(),
         "items": items,
@@ -1255,6 +1265,11 @@ async def resolve_shipment(doc, db):
         "appendix": appendix,
         "_amount": 0,
     }
+
+
+def _tanda_sj_batal(sj) -> str:
+    from services.batal_sj import tanda_batal
+    return tanda_batal(sj)
 
 
 # ── ADAPTASI P1b — Surat Jalan Barang Keluar Manual (BKL, K-75): dicetak dengan TEMPLAT Surat Jalan (`shipment`; registri
@@ -1383,6 +1398,61 @@ async def resolve_delivery_manifest(doc, db):
                         "name": doc.get("driver_name") or doc.get("courier_name") or ""}],
         "_amount": 0,
     }
+
+
+# ── G4-A — Surat Rekap Perjalanan: satu truk (boleh barang beberapa PT) = semua surat jalannya + total ──────────────────
+async def resolve_trip_recap(doc, db):
+    """Angkanya dari surat jalan yang benar-benar terbit untuk perjalanan ini, bukan dari rencananya. Tanpa harga."""
+    from services import perjalanan_service, shipment_load_service as sls
+    ships = await db.shipments.find({"perjalanan_id": doc["id"], "status": {"$nin": list(sls.INACTIVE)}}, {"_id": 0}).to_list(2000)
+    pts = {e["id"]: e.get("short_name") or e.get("name") or "-" async for e in db.business_entities.find(
+        {"id": {"$in": list({s.get("entity_id") for s in ships})}}, {"_id": 0, "id": 1, "name": 1, "short_name": 1})}
+    urut = {(m["order_id"], m["rencana_id"]): m.get("urut") or 0 for m in doc.get("muatan") or []}
+    groups = sorted(sls.group_docs(ships), key=lambda g: (urut.get((g[0]["order_id"], g[0].get("rencana_id") or ""), 99),
+                                                          g[0].get("shipment_no", "")))
+    items, per = [], {}
+    for g in groups:
+        head, load = sls.head_of(g), sls.summarize(g)
+        tuju = head.get("ship_to") or {}
+        items.append({"no": len(items) + 1, "sj": load["shipment_no"] or "-", "pt": pts.get(head.get("entity_id"), "-"),
+                      "pelanggan": head.get("customer_name") or next((m["customer_name"] for m in doc.get("muatan") or [] if m["order_id"] == head["order_id"]), "-"),
+                      "pesanan": head.get("order_number") or "-",
+                      "tujuan": tuju.get("city") or next((m["kota"] for m in doc.get("muatan") or [] if m["order_id"] == head["order_id"]), "") or "-",
+                      "rolls": _rolls_cell(load["qty_rolls"]), "jumlah": load["qty_text"]})
+        for p in load["products"]:
+            b = per.setdefault((p.get("product_id"), p["unit"]), {"nama": p["product_name"] or "-", "kode": p["sku"] or "-", "rolls": [], "qty": 0.0})
+            b["rolls"].append(p["rolls"])
+            b["qty"] = round(b["qty"] + float(p["qty"] or 0), 2)
+    total: dict = {}
+    for (_, unit), b in per.items():
+        total[unit] = round(total.get(unit, 0.0) + b["qty"], 2)
+    pengangkut = ([{"label": "Ekspedisi", "value": " ".join(x for x in (doc.get("courier_name"), doc.get("service_level")) if x) or "-"},
+                   {"label": "No. Resi", "value": doc.get("tracking_no") or "-"}] if doc.get("mode") == "expedition" else
+                  [{"label": "Kendaraan", "value": doc.get("vehicle_plate") or "-"}, {"label": "Sopir", "value": doc.get("driver_name") or "-"}])
+    return {
+        "title": "Surat Rekap Perjalanan", "number": doc.get("number") or doc["id"], "date": fmt_date(doc.get("tanggal") or doc.get("created_at")),
+        "status": None,
+        "meta": [*pengangkut, {"label": "Perjalanan", "value": perjalanan_service.STATUS.get(doc.get("status"), "-")},
+                 {"label": "Catatan", "value": doc.get("catatan") or "-"}, {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+        "columns": [_col("no", "No", "num"), _col("sj", "No. Surat Jalan"), *([_col("pt", "Milik PT")] if len(pts) > 1 else []),
+                    _col("pelanggan", "Pelanggan"), _col("pesanan", "Pesanan"), _col("tujuan", "Tujuan"), _col_rolls(), _col("jumlah", "Jumlah", "num")],
+        "items": items,
+        "totals": [{"label": "Surat Jalan", "value": str(len(groups))}, {"label": "Pelanggan", "value": str(len({i["pelanggan"] for i in items}))},
+                   {"label": "Total Roll", "value": _sum_rolls([r for b in per.values() for r in b["rolls"]]) if per else "0"},
+                   {"label": "Total Kuantitas", "value": _unit_text(total), "strong": True}],
+        "extra_tables": [{"title": "Total per barang", "columns": [_col("nama", "Barang"), _col("kode", "Kode Brg"), _col_rolls(), _col("jumlah", "Jumlah", "num")],
+                          "items": [{"nama": b["nama"], "kode": b["kode"], "rolls": _rolls_cell(_sum_int(b["rolls"])),
+                                     "jumlah": f"{fmt_num(b['qty'])} {u}".strip()} for (_, u), b in per.items()]}],
+        "notes": "Rekap semua surat jalan yang dibawa kendaraan ini. Barang diserahkan menurut surat jalan masing-masing pelanggan.",
+        "signatures": [{"label": "Petugas Gudang", "role": "Gudang", "name": doc.get("created_by") or ""},
+                       {"label": "Sopir / Pengangkut", "role": "Sopir", "name": doc.get("driver_name") or doc.get("courier_name") or ""}],
+        "_amount": 0,
+    }
+
+
+def _sum_int(nilai):
+    """Jumlah roll; None bila ada muatan lama yang rollnya tidak tercatat."""
+    return None if any(n is None for n in nilai) else sum(nilai)
 
 
 async def _shipment_head(doc):
@@ -1666,6 +1736,12 @@ async def resolve_invoice(doc, db):
                       "total": fmt_rp(it.get("line_total", it.get("subtotal")))})
     grand = doc.get("grand_total", doc.get("total_amount"))
     totals = _total_rows(doc, grand=grand)   # K-03 — DPP · [DPP nilai lain] · PPN · Total (termasuk PPN)
+    # G4-A — ongkir yang ditagihkan sebelum fakturnya terbit menjadi baris faktur ini, bukan nota tersendiri
+    ongkir = [x for x in doc.get("extra_billing_lines") or [] if x.get("jenis") == "ongkir" and x.get("di_faktur")]
+    if ongkir:
+        totals += [{"label": x.get("description") or "Ongkos kirim", "value": fmt_rp(x.get("gross"))} for x in ongkir]
+        grand = round(_num(grand) + sum(_num(x.get("gross")) for x in ongkir), 2)
+        totals.append({"label": "Total tagihan", "value": fmt_rp(grand), "strong": True})
     tagihan = await _invoice_due_lines(doc, db)
     meta_due, extra = [], []
     if tagihan is not None:
@@ -1971,7 +2047,7 @@ async def resolve_inspection_spk(doc, db):
 # ── Nota Kredit / Nota Debit Penjualan (G3-D) — dari credit_notes ───────────────────────────────────────────────────
 _SUMBER_NOTA = {"sales_return": "Retur penjualan", "sales_return_roll": "Retur penjualan (per roll)",
                 "amendment": "Amandemen pesanan", "od_item_cancel": "Batal item pesanan khusus",
-                "perubahan_pesanan": "Permintaan perubahan pesanan"}
+                "perubahan_pesanan": "Permintaan perubahan pesanan", "ongkir_kirim": "Ongkos kirim"}
 
 
 async def resolve_credit_note(doc, db):
@@ -2221,7 +2297,10 @@ DOC_REGISTRY = {
                         "list_rows": _special_order_rows},
     "transfer":        {"label": "Surat Jalan Transfer","collection": "warehouse_transfers","module": "transfer",   "esignable": False, "resolver": resolve_transfer,
                         "list_rows": _transfer_list_rows},
-    "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count},
+    # G3-A — satu sesi memuat barang beberapa PT: izin lihatnya = layar opname (`aksi_lihat`), isinya disaring per pencetak
+    # (`untuk_pembaca`), sama dengan layarnya.
+    "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count,
+                        "aksi_lihat": "cycle_count", "untuk_pembaca": _opname_untuk},
     # ── GAP documents (ditambah 2026-07-21) ──────────────────────────────────
     "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
     # G1-E (SJ-1) — "Daftar Kemasan" tingkat SO dicabut: daftar roll kini lampiran tiap Surat Jalan per muatan dan tabel
@@ -2257,6 +2336,8 @@ DOC_REGISTRY = {
                           "tokens": {"ekspedisi": _tok("Ekspedisi (mode ekspedisi)", "Ekspedisi"),
                                      "kendaraan": _tok("Plat kendaraan (mode armada sendiri)", "Kendaraan"),
                                      "sopir": _tok("Sopir (mode armada sendiri)", "Sopir")}},
+    "trip_recap":      {"label": "Surat Rekap Perjalanan", "collection": "perjalanan_kirim", "module": "logistics", "esignable": True,   # G4-A
+                        "resolver": resolve_trip_recap},
     "put_away":        {"label": "Daftar Put-Away",     "collection": "purchase_orders", "module": "wms",            "esignable": False, "resolver": resolve_put_away},
     "md_sample_work_order": {"label": "Surat Perintah Kerja Sampel R&D", "collection": "md_samples", "module": "rnd",
                              "esignable": False, "resolver": resolve_md_sample_work_order},   # UAT 24 Okt (P3.1)

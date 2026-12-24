@@ -728,6 +728,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   .tab-bar::-webkit-scrollbar { display: none; }
   .tab-bar > * { flex-shrink: 0; }
   .tab-bar .tab-button { margin-bottom: 0; }
+  .page-tabs .tab-button { min-height: 44px; }
 }
 
 /* ── HubTabs = tab tingkat-1 baku: garis bawah, 13 px tebal (dulu pil hitam membungkus). ── */

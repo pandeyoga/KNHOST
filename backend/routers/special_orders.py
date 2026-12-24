@@ -22,7 +22,6 @@ from services.special_order_service import (
     create_sku_from_special_order,
 )
 from services import approval_policy_service as aps   # KP-T4 — ambang & penyetuju dari Aturan Persetujuan
-from services import purchase_requisition_service as pr_svc
 from services import approval_matrix_service as amx  # PS-20 — PO Custom 2 tingkat (Manager → Direksi)
 from services import special_order_routing as routing
 from services import special_order_perkiraan as perkiraan
@@ -30,6 +29,7 @@ from services import special_order_phase2 as p2
 from services import special_order_items as so_items
 from fastapi import UploadFile, File, Form
 from fastapi.responses import Response
+from services.doc_events import catat_tingkat
 from services.rnd_spec_service import RndError
 from schemas import (
     PurchaseRequisitionCreate, PurchaseRequisitionItem, SpecialOrderToPR,
@@ -795,6 +795,7 @@ class FulfillmentRouteBody(BaseModel):
 
 class FulfillmentRealizeBody(BaseModel):
     warehouse_id: str = ""
+    route_reason: str = ""   # G1-H — alasan jalur, diisi di samping tombolnya bila `butuh_alasan_jalur`
 
 
 def _ful_http(exc: Exception) -> HTTPException:
@@ -847,7 +848,7 @@ async def fulfillment_realize(order_id: str, item_key: str, payload: Fulfillment
     od = await _od_or_404(order_id, request)
     from services import special_order_fulfillment as ful
     try:
-        res = await ful.realize(od, item_key, user, payload.warehouse_id, beli_sisa=True)
+        res = await ful.realize(od, item_key, user, payload.warehouse_id, beli_sisa=True, route_reason=payload.route_reason)
     except (ValueError, PermissionError) as exc:
         raise _ful_http(exc) from exc
     except HTTPException:
@@ -872,8 +873,9 @@ async def fulfillment_cancel(order_id: str, item_key: str, payload: FulfillmentC
                                            "khusus. Minta Admin menambahkan akses 'Pesanan Penjualan'.")
     od = await _od_or_404(order_id, request)
     from services import special_order_fulfillment as ful
+    from services import special_order_permintaan as minta
     try:
-        n = ful._need((await ful.progress(od))["items"], item_key)  # noqa: SLF001
+        n = ful._need(await minta.nilai(od), item_key)  # noqa: SLF001
     except ValueError as exc:
         raise _ful_http(exc) from exc
     if not n["active_docs"]:
@@ -883,72 +885,117 @@ async def fulfillment_cancel(order_id: str, item_key: str, payload: FulfillmentC
     return {"cancelled": done, "fulfillment": await ful.progress(await _fresh(order_id))}
 
 
-def _shared_keys(od: Dict[str, Any], n: Dict[str, Any]) -> list:
-    """UAT 24 Okt (P15.4) — item LAIN (masih aktif) yang memakai PO gabungan yang sama dengan item ini."""
-    po_ids = {d["id"] for d in n.get("active_docs") or [] if d.get("type") == "po"}
-    out = []
-    for key, st in (od.get("fulfillment") or {}).items():
-        if key == n["key"] or not isinstance(st, dict):
-            continue
-        if any(d.get("type") == "po" and d.get("id") in po_ids for d in st.get("docs") or []):
-            out.append(key)
-    return out
+async def _rencana_batal(od: Dict[str, Any], n: Dict[str, Any]) -> tuple:
+    """(PO yang memuat barang di luar pesanan ini, barang LAIN pesanan ini yang ikut kehilangan PO-nya). G1-H — PO bercampur
+    tidak dibatalkan utuh: hanya baris barang ini yang dikeluarkan. PO gabungan yang seluruhnya milik pesanan ini (P15.4)
+    dibatalkan utuh, jadi barang lain di PO itu ikut kembali ke "direncanakan"."""
+    semua = {k: st.get("docs") or [] for k, st in (od.get("fulfillment") or {}).items() if isinstance(st, dict)}
+    campur, bersama = set(), []
+    for d in [x for x in n.get("active_docs") or [] if x.get("type") == "po"]:
+        po = await db.purchase_orders.find_one({"id": d["id"]}, {"_id": 0, "items.product_id": 1}) or {}
+        milik = {x.get("product_id") or n["product_id"] for docs in semua.values() for x in docs if x.get("id") == d["id"]}
+        if any(it.get("product_id") not in milik for it in po.get("items") or []):
+            campur.add(d["id"])
+        bersama += [k for k, docs in semua.items() if k != n["key"] and any(
+            x.get("id") == d["id"] and (d["id"] not in campur or x.get("product_id") == n["product_id"]) for x in docs)]
+    return campur, list(dict.fromkeys(bersama))
 
 
-async def _cancel_item_docs(od: Dict[str, Any], n: Dict[str, Any], reason: str, user: Dict[str, Any],
-                            request: Request, *, cascade_shared: bool = True) -> list:
-    """Batalkan PO/MKO aktif satu item lewat aturan modul asal; arsipkan dokumen & pensiunkan PR.
-    Dipakai batal dokumen pengadaan (LN-033 T08) dan batal item OD (FE-01 lanjutan).
-    UAT 24 Okt (P15.4) — PO gabungan beberapa item: batal dokumen pengadaan ikut mengembalikan item lain di PO itu
-    ke "direncanakan" (realisasi ulang); batal SATU item OD ditolak selama PO-nya masih dipakai item lain."""
-    from services.makloon_order_service import cancel_order as cancel_mko
-    from routers.purchase_orders_extra import cancel_purchase_order
-    order_id, item_key = od["id"], n["key"]
-    live = n["active_docs"]
-    shared = _shared_keys(od, n)
-    if shared and not cascade_shared:
+def _tolak_gabungan(od: Dict[str, Any], shared: list) -> None:
+    if shared:
         lines = ", ".join(str(i.get("line_no")) for i in od.get("items") or [] if i.get("id") in shared)
         raise HTTPException(status_code=409, detail=(
             f"PO item ini gabungan dengan item {lines or ', '.join(shared)} — batalkan dokumen pengadaan PO gabungan "
             "di panel Pemenuhan dulu (item lain akan direalisasi ulang), lalu batalkan item ini."))
-    done = []
-    for d in live:
+
+
+async def _keluarkan_dari_po(po_id: str, product_id: str, reason: str, request: Request) -> None:
+    """Amandemen PO tanpa baris barang ini; barang lainnya tetap dipesan (aturan amandemen & persetujuan ulangnya berlaku)."""
+    from routers.purchase_orders import amend_purchase_order
+    from schemas_purchasing import POItemCreate, PurchaseOrderAmend
+    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
+    if all(it.get("product_id") != product_id for it in po["items"]):   # sudah dikeluarkan sebelum prosesnya terputus
+        return
+    await amend_purchase_order(po_id, PurchaseOrderAmend(reason=reason, items=[
+        POItemCreate(**{k: it[k] for k in POItemCreate.model_fields if it.get(k) not in (None, "")})
+        for it in po["items"] if it.get("product_id") != product_id]), request)
+
+
+async def _cancel_item_docs(od: Dict[str, Any], n: Dict[str, Any], reason: str, user: Dict[str, Any],
+                            request: Request, *, cascade_shared: bool = True) -> list:
+    """Batalkan PO/MKO aktif satu item lewat aturan modul asal; arsipkan dokumen & pensiunkan PR-nya. Barang lain di PO atau PR
+    yang sama tidak tersentuh (G1-H). Dipakai batal dokumen pengadaan (LN-033 T08) dan batal item OD (FE-01 lanjutan;
+    `cascade_shared=False`): semua permintaan barang itu ikut dibatalkan, dan ditolak selama PO-nya masih dipakai item lain."""
+    from services import special_order_permintaan as minta
+    campur, shared = await _rencana_batal(od, n)
+    if not cascade_shared:
+        _tolak_gabungan(od, shared)
+    try:
+        async with minta.terkunci([(od["id"], k) for k in [n["key"], *shared]], user.get("name", "")):
+            kini = await _mentah(od["id"])
+            if _id_dokumen(kini, n["key"]) != _id_dokumen(od, n["key"]):
+                raise HTTPException(status_code=409, detail="Dokumen pengadaan item ini baru saja berubah. Muat ulang lalu coba lagi.")
+            done = await _batalkan_dokumen(kini, n, reason, user, request, campur=campur, semua_pr=not cascade_shared)
+            for other in await minta.nilai(await _mentah(od["id"])) if shared else []:
+                if other["key"] in shared:   # PO gabungannya sudah batal → dokumen barang lain tinggal diarsipkan
+                    await _batalkan_dokumen(await _mentah(od["id"]), {**other, "active_docs": []}, f"{reason} (PO gabungan dengan item lain dibatalkan)",
+                                            user, request)
+    except ValueError as exc:
+        raise _ful_http(exc) from exc
+    await audit(user.get("name", ""), "special_order_fulfillment_cancel", "special_order", od["id"],
+                {"item": n["key"], "docs": done, "shared_items": shared}, reason=reason)
+    return done
+
+
+async def _mentah(order_id: str) -> Dict[str, Any]:
+    return await db.special_orders.find_one({"id": order_id}, {"_id": 0})
+
+
+def _id_dokumen(od: Dict[str, Any], key: str) -> list:
+    return [d.get("id") for d in ((od.get("fulfillment") or {}).get(key) or {}).get("docs") or []]
+
+
+async def _batalkan_dokumen(od: Dict[str, Any], n: Dict[str, Any], reason: str, user: Dict[str, Any], request: Request,
+                            *, campur: Any = (), semua_pr: bool = False) -> list:
+    from services import special_order_permintaan as minta
+    from services.makloon_order_service import cancel_order as cancel_mko
+    from services.special_order_beli import segarkan_tautan_po
+    from routers.purchase_orders_extra import cancel_purchase_order
+    order_id, item_key, st = od["id"], n["key"], n["state"]
+    done, batal = [], set()
+    for d in n["active_docs"]:
         if d["type"] == "po" and float(d.get("received_qty") or 0) > 0:
             raise HTTPException(status_code=409, detail=f"{d.get('number') or d['id']} sudah ada penerimaan — gunakan amandemen/retur PO.")
-        if d["type"] == "po":
+    for d in n["active_docs"]:
+        if d["id"] in campur:
+            await _keluarkan_dari_po(d["id"], n["product_id"], reason, request)
+        elif d["type"] == "po":
             await cancel_purchase_order(d["id"], request)
         else:
             await cancel_mko(d["id"], reason=reason, actor_name=user.get("name", ""))
         done.append(d.get("number") or d["id"])
+        batal.add(d["id"])
+    # Dokumen item ini yang tidak ikut dibatalkan (PO lain untuk item yang ikut PO gabungan) tetap tercatat.
+    tetap = [] if semua_pr or n["active_docs"] else [d for d in n["docs"] if d.get("active")]
+    arsip = [d for d in n["docs"] if d["id"] not in {x["id"] for x in tetap}]
+    # Satu PO bisa lahir dari beberapa PR barang ini: semua PR-nya ikut, bukan hanya yang pertama.
+    ref = {d["id"] for d in arsip}
+    asal = {p["id"] for p, baris in n.get("prs_dok") or [] if any(r.get("ref_id") in ref for it in baris for r in it.get("realizations") or [])}
+    pr_ids = None if semua_pr else {*(d.get("pr_id") for d in arsip), *asal, *([] if tetap else [st.get("pr_id")])}
+    # Sama dengan ganti jalur: permintaannya dipensiunkan, realisasi ulang membuat PR baru.
     entry = {"at": now_iso(), "by": user.get("name", ""), "action": "cancel_docs", "docs": done, "reason": reason}
-    st = n["state"]
-    # Sama dengan ganti jalur: dokumen batal diarsip, PR lama dipensiunkan → realisasi ulang membuat PR baru.
-    archived = [{**d, "status": "cancelled" if (d.get("number") or d["id"]) in done else d.get("status"),
-                 "archived_at": entry["at"], "cancel_reason": reason} for d in n["docs"]]
-    if st.get("pr_id"):
-        archived.append({"type": "pr", "id": st["pr_id"], "number": st.get("pr_number", ""), "archived_at": entry["at"]})
+    dilepas = await minta.lepaskan(od, n, user.get("name", ""), reason, hanya=pr_ids)
+    sisa_pr = next((p for p in n["prs"] if p["id"] not in (pr_ids or ()) and not semua_pr), {})
+    asli = [d for d in st.get("docs") or [] if d["id"] in {x["id"] for x in tetap}]
     await db.special_orders.update_one({"id": order_id}, {
-        "$push": {f"fulfillment.{item_key}.history": entry, f"fulfillment.{item_key}.history_docs": {"$each": archived}},
-        "$set": {f"fulfillment.{item_key}.status": "planned", f"fulfillment.{item_key}.docs": [],
-                 f"fulfillment.{item_key}.pr_id": "", f"fulfillment.{item_key}.pr_number": "",
+        "$push": {f"fulfillment.{item_key}.history": entry, f"fulfillment.{item_key}.history_docs": {"$each": [
+            *({**d, "status": "cancelled" if d["id"] in batal else d.get("status"), "archived_at": entry["at"], "cancel_reason": reason} for d in arsip),
+            *dilepas]}},
+        "$set": {f"fulfillment.{item_key}.status": "realized" if asli else "planned", f"fulfillment.{item_key}.docs": asli,
+                 f"fulfillment.{item_key}.pr_id": sisa_pr.get("id", ""), f"fulfillment.{item_key}.pr_number": sisa_pr.get("number", ""),
                  f"fulfillment.{item_key}.error": "", "updated_at": now_iso()}})
-    if st.get("pr_id"):
-        await db.purchase_requisitions.update_one({"id": st["pr_id"]}, {"$set": {"source_item_key": f"{item_key}#retired"}})
-        try:
-            await pr_svc.cancel_requisition(st["pr_id"])
-        except ValueError:
-            pass   # PR sudah terminal (converted) — jejak tetap ada
-    await audit(user.get("name", ""), "special_order_fulfillment_cancel", "special_order", order_id,
-                {"item": item_key, "docs": done, "shared_items": shared}, reason=reason)
-    if shared:
-        from services import special_order_fulfillment as ful
-        fresh = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
-        for other in (await ful.progress(fresh))["items"]:
-            if other["key"] in shared:
-                # PO gabungan sudah batal → item lain tinggal diarsipkan (tanpa membatalkan dokumen dua kali).
-                await _cancel_item_docs(fresh, {**other, "active_docs": [d for d in other["active_docs"] if d.get("type") != "po"]},
-                                        f"{reason} (PO gabungan dengan item lain dibatalkan)", user, request, cascade_shared=False)
-                fresh = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
+    for po_id in campur:
+        await segarkan_tautan_po(po_id)
     return done
 
 
@@ -991,7 +1038,8 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
             await so_line.check(so, item_id)
         except so_line.SoLineError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-    need = next((r for r in (await ful.progress(od))["items"] if r["key"] == item_id), None)
+    from services import special_order_permintaan as minta
+    need = next((r for r in await minta.nilai(od) if r["key"] == item_id), None)
     live = (need or {}).get("active_docs") or []
     # Dokumen yang sudah ada penerimaan/bahan terkirim TIDAK dibatalkan (barang sudah datang/berjalan):
     # dibiarkan, dilaporkan, dan disebut di notifikasi MD untuk ditindaklanjuti di modul asalnya.
@@ -1000,8 +1048,8 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     if cancellable and not await ful._can(user, "cancel"):  # noqa: SLF001
         raise HTTPException(status_code=403, detail="Item punya PO/MKO aktif — membatalkannya butuh izin "
                                                     "od_fulfillment.cancel.")
-    if need and _shared_keys(od, {**need, "active_docs": cancellable}):   # P15.4 — cek sebelum apa pun diubah
-        await _cancel_item_docs(od, {**need, "active_docs": cancellable}, payload.reason, user, request, cascade_shared=False)
+    if need:   # P15.4 — cek sebelum apa pun diubah
+        _tolak_gabungan(od, (await _rencana_batal(od, {**need, "active_docs": cancellable}))[1])
     own_ids = [x for x in [item.get("rnd_sample_id")] + list(item.get("sample_ids") or []) if x]
     samples = await db.md_samples.find({"$or": [{"special_order_id": order_id, "special_order_item_id": item_id},
                                                 {"id": {"$in": own_ids}}],
@@ -1019,7 +1067,7 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
             raise HTTPException(status_code=409, detail=str(exc)) from exc
     # PO/MKO aktif dibatalkan; PR yang belum jadi PO ikut dipensiunkan (tanpa ini PR yatim tetap hidup).
     docs = await _cancel_item_docs(od, {**need, "active_docs": cancellable}, reason, user, request, cascade_shared=False) \
-        if (cancellable or ((need or {}).get("state") or {}).get("pr_id")) else []
+        if need and (cancellable or need["prs"]) else []
     why = f"Item OD {od.get('number')} dibatalkan: {reason}"
     cancelled_samples = []
     for s in samples:
@@ -1168,6 +1216,7 @@ async def approve_special_order_endpoint(
                           f"lanjut ke {nxt.get('label', '')}")}}})
         if not _cas_res:
             raise HTTPException(status_code=409, detail="Tingkat persetujuan sudah diputus pihak lain. Muat ulang.")
+        await catat_tingkat("special_orders", _cas_res, level, nxt, user)
         await amx.record(stage="po_custom", action="approve", actor=user, doc=special_order,
                          entity_id=entity_id, level=level["level"],
                          level_label=level.get("label", ""),
@@ -1322,6 +1371,7 @@ async def create_pr_from_special_order(
     cadangan = pr_price_locked or float(ci.get("target_price", 0) or 0)
     # L03 LN-033 — PR manual memakai layanan routing yang sama (jalur per item: purchase/makloon).
     from services import special_order_fulfillment as ful
+    from services import special_order_permintaan as minta
     satu_barang = len(await ful.needs(so)) == 1
     rows = await ful.butuh_pr(so, payload.item_key)   # G1-H — dinilai per barang: PR barang lain tidak lagi menahan
     if not rows:
@@ -1344,12 +1394,16 @@ async def create_pr_from_special_order(
                 n = {**n, "description": ci.get("description") or n["description"] or f"Custom item {so.get('number')}"}
             est = 0 if not satu_barang else payload.est_price if payload.est_price > 0 else (
                 0 if n["product_id"] and n["cost_price"] > 0 else cadangan)
-            prs.append(await ful.ensure_pr(so, n, n["effective_route"] or "purchase", user, wh_pr,
-                                           submit_now=payload.submit_now, est_price=est,
-                                           notes=payload.notes, needed_by=payload.needed_by_date))
+            async with minta.terkunci([(order_id, n["key"])], user.get("name", "")):   # PR manual untuk barang ini menunggu giliran
+                if not await ful.butuh_pr(so, n["key"]):   # baru saja diminta lewat Permintaan Pembelian
+                    continue
+                await ful.pastikan_alasan(so, n, payload.route_reason, user)
+                prs.append(await ful.ensure_pr(so, n, n["effective_route"] or "purchase", user, wh_pr,
+                                               submit_now=payload.submit_now, est_price=est, susulan=True,
+                                               notes=payload.notes, needed_by=payload.needed_by_date))
     except ValueError as e:   # PR yang sudah lahir tercatat di barangnya: mengulang tidak membuatnya dua kali
         await _saga.release("special_orders", order_id)
-        raise HTTPException(status_code=400, detail=str(e))
+        raise _ful_http(e) from e
     except Exception:
         await _saga.release("special_orders", order_id)
         raise

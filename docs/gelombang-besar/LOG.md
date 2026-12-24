@@ -201,6 +201,12 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 * **24 Des, integrator:** lebar kain satu satuan. Master menyimpan meter, layar dan rumus inspeksi memakai cm (`uom_service.lebar_meter/lebar_cm`). Dulu
   lebar standar meter dipakai seolah cm, sehingga poin per 100 yard persegi keliru sekitar 100 kali bila lebar tidak diukur; dan barang yang dibuat dengan
   memilih lebar "150 cm" di master tersimpan 150 meter. Nilai poin yang sudah tersimpan di SPK lama tidak diubah.
+- 24 Des malam: G5-B, G8-B, G2-B digabung sesudah diperbaiki; menunggu tinjauan ulang. Daftar Pesanan Pembelian dengan saringan tahap sempat gagal terbuka di cabang kerja akibat penggabungan (nama yang sudah dihapus masih dipakai); dibetulkan, dan pemeriksa nama yang tidak ada kini jalan di setiap penggabungan.
+- Janji barang dari makloon, antar-PT, dan pindah gudang disegarkan oleh tugas dua jam sekali "Barang Pending Siap", bukan saat dokumennya berubah.
+- G4-A digabung: satu pesanan bisa dipecah ke beberapa kiriman; tiap surat jalan punya baris tagihan dan jatuh tempo sendiri; batal surat jalan ditolak bila truk sudah berangkat, barang sudah diterima atau diretur, faktur pajak terbit, sudah dibayar, ada nota kredit koreksi, atau periode ditutup; pesanan sample tidak dipecah; penagihan ongkir per PT bawaan mati.
+- Tab lama "Picking & Trip" akan dilebur ke Rencana kirim dan Perjalanan (keputusan integrator), sesudah peninjau memastikan tidak ada kemampuan yang hilang.
+- G1-H putaran 4: membeli melebihi kebutuhan pesanan cukup dengan alasan tertulis, tanpa izin tambahan. Permintaan beli hasil pemisahan tetap atas nama pembuat asalnya.
+- G3-A putaran 3: opname yang sebagian sudah diterapkan boleh dibuka lagi lewat Hitung ulang, hanya untuk sisanya. Dokumen yang gudangnya belum diketahui tetap tampil di meja petugas PT-nya supaya tidak hilang dari semua orang.
 
 ## Temuan di luar unit
 

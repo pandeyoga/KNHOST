@@ -141,8 +141,9 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
     return items, round(total, 2)
 
 
-async def create_requisition(payload, created_by: str, created_by_id: str = "") -> Dict[str, Any]:
-    """Buat PR (draft/pending). Approval dievaluasi dari total_est (matriks)."""
+async def create_requisition(payload, created_by: str, created_by_id: str = "", tambahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Buat PR (draft/pending). Approval dievaluasi dari total_est (matriks). `tambahan` = kolom pemanggil yang harus ada sejak
+    PR lahir (mis. barang pesanan khususnya), supaya proses yang mati sesudahnya tidak meninggalkan PR tanpa pemilik."""
     entity_id = payload.entity_id or DEFAULT_ENTITY_ID
     warehouse_id = payload.warehouse_id or ""
     site_id = getattr(payload, "ship_to_site_id", "") or ""
@@ -229,7 +230,7 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "") 
         "created_by": created_by, "created_by_id": created_by_id,
         "approved_by": None, "approved_at": None,
         "rejected_by": None, "rejected_at": None, "reject_reason": None,
-        "created_at": now, "updated_at": now,
+        "created_at": now, "updated_at": now, **(tambahan or {}),
     }
     await db.purchase_requisitions.insert_one(dict(doc))
     if status == "approved":
@@ -246,6 +247,7 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
     """AS-02 — ubah qty satu baris PR. Qty boleh NAIK di atas kebutuhan pesanan (SO),
     tidak boleh turun di bawah kebutuhan pesanan (`order_qty`) atau yang sudah terealisasi."""
     from services.pr_sourcing_service import ensure_line_shape, compute_realization
+    from services.special_order_permintaan import lebih_dari_kenaikan
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
     if not pr:
         raise ValueError("PR tidak ditemukan")
@@ -282,7 +284,8 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
         line["quantity_base"] = round(float(line["quantity_base"]) * qty / old, 3)
     line.setdefault("qty_history", []).append({
         "from": old, "to": qty, "by": actor.get("name", ""), "by_id": actor.get("id", ""),
-        "at": now_iso(), "reason": reason.strip()})
+        "at": now_iso(), "reason": reason.strip(),
+        "lebih": await lebih_dari_kenaikan(pr, {**line, "quantity": old}, qty - old)})   # G1-H — bagian di atas kebutuhan pesanan khususnya
     total = round(sum(float(i.get("subtotal") or 0) for i in items), 2)
     upd: Dict[str, Any] = {"items": items, "total_est_amount": total, "updated_at": now_iso()}
     real = compute_realization({**pr, "items": items})
@@ -323,7 +326,8 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
     if new_status == "approved":
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets})
+    otomatis = {"aktor": "Sistem", "catatan": "Disetujui otomatis: tidak perlu persetujuan"} if new_status == "approved" else {}
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets}, **otomatis)
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07
@@ -415,7 +419,7 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
 
 async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", expected_delivery_date: str = "",
-                        notes: str = "", *, supplier_reason: str = "", dari_pesanan: bool = False,
+                        notes: str = "", *, supplier_reason: str = "", over_reason: str = "", dari_pesanan: bool = False,
                         line_nos: Optional[List[int]] = None) -> Dict[str, Any]:
     """Konversi PR approved → Purchase Order.
 
@@ -429,7 +433,8 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
     try:
         return await realize_to_po(
             pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id, line_nos=line_nos,
-            expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, dari_pesanan=dari_pesanan)
+            expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, over_reason=over_reason,
+            dari_pesanan=dari_pesanan)
     except SourcingError as exc:
         raise ValueError(str(exc)) from exc
 
@@ -483,6 +488,12 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             gap = po_open_base_qty(it)
             if gap > 0 and it.get("product_id"):
                 on_order[it["product_id"]] = on_order.get(it["product_id"], 0.0) + gap
+
+    # G5-B — yang sudah tiba dan menunggu periksa mutu belum "Tersedia" dan bukan lagi sisa PO: tetap barang yang sudah dibeli.
+    from services.pasokan_bebas import di_karantina
+    for r in await di_karantina():
+        if not entity_id or entity_id == "all" or r["owner_entity_id"] == entity_id:
+            on_order[r["product_id"]] = on_order.get(r["product_id"], 0.0) + r["qty"]
 
     # R1-05 — on_request per produk (Σ qty PR TERBUKA yang belum dikonversi ke PO),
     #   owner-scoped bila entity_id. Tanpa ini, item yang SUDAH punya PR tetap muncul

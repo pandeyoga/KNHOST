@@ -24,6 +24,7 @@ import PodProgressNote from "./PodProgressNote";
 import SoApprovalsPanel from "./SoApprovalsPanel";
 import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM-T2 — cara bayar, rekening, kode bayar
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
+import KirimanPesanan, { bisaAturKiriman } from "./kiriman/KirimanPesanan";   // G4-A — kiriman per pesanan
 import OrderLotApproval from "./OrderLotApproval";   // G1-D — persetujuan toko atas lot berbeda
 import PasokanPesanan from "./PasokanPesanan";   // G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
 // FASE E-9 (E9.2 · US23/US24) — pita "diambil dari PT lain lewat KSC/IC-000xx".
@@ -616,6 +617,7 @@ export function OrderDetailPanel({
         )}
 
         <OrderFulfillmentBadges order={sel} />
+        <KirimanPesanan key={`kiriman-${sel.id}`} order={sel} bolehUbah={bisaAturKiriman(perms, can, sel)} onChanged={onRefresh} />
 
         {/* F-06 — SO Dikirim: progres bukti terima (POD) per Surat Jalan; tertutup otomatis saat lengkap */}
         {sel.status === "shipped" && <PodProgressNote key={sel.id} orderId={sel.id} />}

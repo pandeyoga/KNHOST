@@ -657,6 +657,7 @@ class PRRealizeManyIn(BaseModel):
     expected_delivery_date: str = ""
     notes: str = ""
     supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
+    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
 
 
 class PRRealizePoIn(BaseModel):
@@ -671,6 +672,7 @@ class PRRealizePoIn(BaseModel):
     expected_delivery_date: str = ""
     notes: str = ""
     supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
+    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
 
 
 class PRRealizeMakloonIn(BaseModel):

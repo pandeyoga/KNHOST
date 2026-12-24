@@ -21,6 +21,7 @@ import StatusBadge from "../../components/StatusBadge";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { DaftarNilai, Isian, Samping } from "./daftarBagian";
 import { AlasanPemasok, PeringatanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
+import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 import PrLineQtyModal from "./PrLineQtyModal";   // AS-02 — ubah qty beli baris
 import PrSourcingPanel from "./PrSourcingPanel";
 import { SOURCE_LABEL } from "./prConstants";
@@ -32,6 +33,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
   const [err, setErr] = useState("");
   const [showConvert, setShowConvert] = useState(false);
   const [convSupplier, setConvSupplier] = useState(pr.preferred_supplier_id || "");
+  const lebih = useAlasanLebih();
   const [convAlasan, setConvAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [ingat, setIngat] = useState([]);             // G1-H — peringatan PO yang baru dibuat, tampil di jendela ini
   const [convSite, setConvSite] = useState(pr.ship_to_site_id || "");
@@ -99,13 +101,13 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
     try {
       const res = await axios.post(`${API}/purchase-requisitions/${pr.id}/convert-to-po`, {
         supplier_id: convSupplier, ship_to_site_id: convSite, warehouse_id: convSite ? "" : (pr.warehouse_id || ""),
-        expected_delivery_date: convDate, supplier_reason: convAlasan.trim(),
+        expected_delivery_date: convDate, supplier_reason: convAlasan.trim(), over_reason: lebih.kirim,
       });
       kabari(denganPeringatan(`${res.data.po.po_number} dibuat.`, res.data), res.data);
-      setShowConvert(false);
+      setShowConvert(false); lebih.kosongkan();
       reload(pr.id);
     } catch (e) {
-      setDlgErr(apiErrorText(e, "Konversi gagal."));
+      setDlgErr(lebih.galat(e, "Konversi gagal."));
     } finally { setBusy(false); }
   }
 
@@ -155,6 +157,8 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
             ["Persetujuan", pr.approval_required ? `Perlu ${roleLabel(pr.required_approval_role || "manager")}` : "Tidak perlu"],
             ["Perkiraan nilai", formatCurrency(pr.total_est_amount)],
             pr.po_number && ["PO", pr.po_number, "pr-linked-po"], pr.reason && ["Alasan", pr.reason],
+            pr.split_from?.number && ["Dipisah dari", pr.split_from.number, "pr-split-from"],
+            ...(pr.over_need || []).map((x, i) => ["Dibeli lebih", `${formatQty(x.lebih)} ${x.unit} di atas kebutuhan pesanan khusus. Alasan: ${x.reason}`, `pr-over-need-${i}`]),
           ]} />
           <DocumentActionsBar docType="purchase_requisition" sourceId={pr.id} entityId={pr.entity_id}
             number={pr.number} label="Permintaan Pembelian" currentUser={currentUser || { role: "admin" }} />
@@ -184,6 +188,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
               placeholder="Pilih pemasok" options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
           </Isian>
           <AlasanPemasok prs={[pr]} value={convAlasan} onChange={setConvAlasan} testId="pr-convert-supplier-reason" />
+          <AlasanLebih lebih={lebih} testId="pr-convert-over-reason" />
           <SiteSelect testId="pr-convert-site" value={convSite} onChange={setConvSite} entityId={pr.entity_id || ""} />
           <Isian label="Perkiraan tanggal terima"><KNDatePicker data-testid="pr-convert-date" value={convDate} onChange={setConvDate} /></Isian>
         </div>

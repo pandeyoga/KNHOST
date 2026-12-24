@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from pymongo.errors import DuplicateKeyError
 
+import request_context
 from db import db
 from core_utils import new_id, now_iso
 from services.book_date import awal_hari
@@ -60,6 +61,7 @@ from services import analytics_snapshots as _snaps       # Tanya KN F5 — snaps
 from services import ai_chat_service as _aichat          # Tanya KN §7.3 — prewarm cache prompt
 from services import ai_insights as _aiins               # Tanya KN — peringatan anomali harian
 from services import config_resolver as _cfgres          # KF-T3 — pengaturan terjadwal yang jatuh tempo
+from services.doc_events import oleh_sistem
 
 logger = logging.getLogger("scheduler")
 
@@ -684,6 +686,8 @@ async def run_job(job_id: str, trigger: str = "schedule",
     job = JOB_MAP.get(job_id)
     if not job:
         raise ValueError(f"Job '{job_id}' tidak dikenal.")
+    if trigger == "schedule":   # jadwal yang disetel ulang lewat layar mewarisi akun penyetelnya; ia bukan pelaku tugasnya
+        request_context.reset()
     started = time.perf_counter()
     doc: Dict[str, Any] = {
         "id": new_id("srun"), "job_id": job_id, "job_label": job["label"],
@@ -698,7 +702,8 @@ async def run_job(job_id: str, trigger: str = "schedule",
                 "detail": "Penjadwal sudah dijalankan proses lain."}
     wa_before = await db.sys_wa_outbox.count_documents({})
     try:
-        res = await job["fn"]()
+        with oleh_sistem(job["label"]):   # G2-B — "Jalankan sekarang": pelakunya Sistem, penekannya pemicu
+            res = await job["fn"]()
         wa_after = await db.sys_wa_outbox.count_documents({})
         gagal, galat = jumlah_gagal(res), str(res.get("semua_gagal") or "")
         doc.update({

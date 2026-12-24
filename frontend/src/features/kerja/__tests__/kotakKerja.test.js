@@ -216,3 +216,42 @@ test("tautan tugas dari notifikasi membuka jendelanya", async () => {
   await mount(SAYA, { focusDoc: { focus_type: "todo_task", focus_id: "tdo_1", nonce: 1 }, onClearFocus: () => {} });
   expect(q("todo-detail")).not.toBeNull();
 });
+
+test("meja peran yang lama dihitung menyusul: daftarnya tampil dulu, lalu dilengkapi", async () => {
+  let lepas;
+  const lengkap = new Promise((r) => { lepas = r; });
+  const biasa = mockGet.getMockImplementation();
+  const diminta = [];
+  mockGet.mockImplementation((url, cfg) => {
+    if (url !== "/api/kerja/kotak") return biasa(url, cfg);
+    diminta.push(cfg.params);
+    return cfg.params.tunggu_meja ? lengkap : Promise.resolve({ data: { ...GILIRAN, queues: GILIRAN.queues.slice(0, 2), meja_menyusul: true } });
+  });
+  await mount(SAYA);
+  expect(q("kotak-row-tdo_1")).not.toBeNull();
+  expect(q("kotak-meja-menyusul").textContent).toContain("sedang dimuat");
+  await act(async () => { lepas({ data: GILIRAN }); }); await flush();
+  expect(q("kotak-meja-menyusul")).toBeNull();
+  expect(q("kotak-row-finance-desk:tagih")).not.toBeNull();
+  expect(diminta.map((p) => !!p.tunggu_meja)).toEqual([false, true]);
+});
+
+test("penerima yang sudah tidak aktif ditandai; pilihan meneruskan hanya yang boleh mengerjakan tugas itu", async () => {
+  tugas = T({ assignee_id: "u7", assignee_name: "Hendra", penerima_nonaktif: true });
+  await mount({ task: ["view", "create", "assign", "view_team"] }, { id: "u2" });
+  await klik("kotak-tabs-tim");
+  expect(q("todo-row-tdo_1").textContent).toContain("Hendra, sudah tidak aktif");
+  await klik("todo-row-tdo_1");
+  expect(q("todo-detail-nonaktif").textContent).toContain("Serahkan tugas ini ke orang lain");
+  await klik("todo-act-lain");
+  await klik("todo-act-serah");
+  expect(mockGet).toHaveBeenCalledWith("/api/todo/people", { params: { tugas_id: "tdo_1" } });
+  expect(q("todo-alih")).not.toBeNull();
+});
+
+test("tugas yang ditutup sistem tidak disebut diselesaikan penerimanya", async () => {
+  tugas = T({ status: "selesai", source: "otomatis", done_by: "Ditutup sistem", done_at: "2026-12-24T03:00:00+00:00", lewat_tenggat: false });
+  await mount(SAYA);
+  await klik("kotak-row-tdo_1");
+  expect(q("todo-detail-ditutup").textContent).toMatch(/^Ditutup sistem /);
+});
