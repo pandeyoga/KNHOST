@@ -17,7 +17,7 @@ import { askChoice } from "./confirmService";
 
 export const EVENT_BUKA_DOKUMEN = "kn-buka-dokumen";
 const KUNCI = "Idempotency-Key";
-const PEMBAYARAN = /\/(ar-receipts|pay|bayar|pay-reimburse|pay-from-bank-line\/[^/]+|repay|settle|settlements|refunds|redeem|receipt|payment-reports|cash-deposits|return-remainder|remittances|simulate-payment)\/?$/;
+const PEMBAYARAN = /\/(ar-receipts|pay|bayar|pay-reimburse|pay-from-bank-line\/[^/]+|repay|settle|settlements|refunds|redeem|receipt|payment-reports|cash-deposits|return-remainder|remittances)\/?$/;
 const SEKALI_JADI = new RegExp("/(approve|reject|submit|submit-for-approval|verify|confirm|cancel|cancel-draft|batal|batal-ajuan|void|"
   + "void-receipt|anulir|ajukan|setujui|tolak|putuskan|decide|decision|post|post-gl|repost|issue|close|close-remaining|close-contract|"
   + "reopen|resume|retry|start|complete|finish-count|ship|receive|reverse|reverse-writeoff|waive|reset|pause|end|schedule|dispute|"

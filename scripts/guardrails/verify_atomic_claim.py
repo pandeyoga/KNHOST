@@ -44,6 +44,9 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     # ── Tanya KN F1 (2026-09-27) ────────────────────────────────────────────────────────
     ("ai_analytics.py", "POST /schedules/{schedule_id}/run"): ("none", "laporan terjadwal manual: hasil template (ai_results baru, id acak) + riwayat run append-only + notifikasi log + $set last_run_* satu dokumen jadwal; tidak ada saldo/status bisnis; ulangan hanya membuat run baru"),
     ("ai_analytics.py", "POST /facts/rebuild"): ("none", "bangun ulang tabel turunan fact_sales_lines (delete_many+insert_many per SO, idempoten; ulangan menghasilkan baris identik) + audit append-only; tidak menyentuh dokumen bisnis/saldo"),
+    # ── G6-D (2026-12-24) — kunjungan & prospek ─────────────────────────────────────────
+    ("hr_tracking.py", "POST /hr/visits/{visit_id}/check-out"): ("service_cas", "find_one_and_update hr_visits berprasyarat status ongoing (kalah → 409) SEBELUM rencana kunjungan ditutup; visit_plans juga bersyarat status rencana", "kunjungan_service.selesai"),
+    ("crm_omnichannel.py", "PATCH /crm/leads/{lead_id}"): ("none", "satu dokumen crm_leads ($set isian + $push riwayat tahap); catatan kegiatan memakai id tetap + $setOnInsert sehingga ulangan tidak menggandakan; tidak ada saldo/stok/jurnal"),
     # ── Audit 2026-09-22 — 2 endpoint baru ditinjau ─────────────────────────────────────
     ("data_hygiene.py", "POST /data-hygiene/run"): ("none", "pembersihan master (kota/provinsi) per dokumen: update_one $set nilai ternormalisasi + log append-only + ringkasan run; idempoten (ulangan menulis nilai sama), tidak ada saldo/status bersama"),
     ("settings.py", "DELETE /payment-terms/{term_id}"): ("none", "DELETE: satu find_one_and_update payment_terms $set active=False (idempoten) ATAU revert baris khusus PT lewat entity_master_service (satu dokumen); tidak ada koleksi kedua ber-saldo"),

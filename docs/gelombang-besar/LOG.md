@@ -73,6 +73,13 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 
 - 24 Des, ekspor prospek: nilai perkiraan prospek digolongkan sebagai angka harga jual, jadi peran tanpa izin harga jual tidak melihatnya.
 
+- 24 Des, stok per kota: roll dicari dari kota kirim, bukan kota toko. Dalam satu kota lot tertua dulu. Persetujuan toko untuk lot
+  campur dicatat siapa pun yang boleh mengubah pesanan, dan nama orang tokonya wajib diisi. Barang Keluar Manual untuk toko wajib
+  satu lot ditolak bila lotnya campur; dibuat dokumen terpisah per lot.
+
+- 24 Des, nama kota di dasbor penjualan dan Tanya KN diseragamkan ("Kota Bandung" dan "Bandung" satu baris). Jakarta Pusat, Barat,
+  dan seterusnya terbaca Jakarta, sama dengan pilihan kota saat memilih stok.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

@@ -114,7 +114,9 @@ def saluran(customer: Dict[str, Any]) -> str:
 
 
 def kota_pesanan(so: Dict[str, Any], customer: Dict[str, Any]) -> str:
-    return so.get("shipping_city") or so.get("customer_city") or (customer or {}).get("city") or ""
+    """Kota tujuan dengan nama yang seragam (`services/kota.py`): "Kota Bandung" dan "Bandung" satu baris di laporan."""
+    from services.kota import nama_kota
+    return nama_kota(so.get("shipping_city") or so.get("customer_city") or (customer or {}).get("city") or "")
 
 
 def build_rows(so: Dict[str, Any], customer: Dict[str, Any], products: Dict[str, Dict[str, Any]],

@@ -108,6 +108,9 @@ def _match_filters(src: str, filters: List[Dict[str, Any]], warnings: List[str])
             continue
         if dim == "line_code":
             vals = [v.lower() for v in vals]
+        if dim == "customer_city":   # nama kota di fakta sudah seragam (`analytics_facts.kota_pesanan`)
+            from services.kota import nama_kota
+            vals = [nama_kota(v) for v in vals]
         q.setdefault("$and", []).append({fmap[dim]: {"$in" if f.get("op") != "not_in" else "$nin": vals}})
     return q
 
