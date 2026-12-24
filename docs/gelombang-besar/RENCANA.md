@@ -1,4 +1,4 @@
-# Rencana besar: 8 gelombang
+# Rencana besar: 9 gelombang
 
 Dibuat 24 Des 2026 dari permintaan pemilik (sales 17, gudang 4, logistik, retur, lot, WorkHub), rencana tampilan komputer,
 rencana aplikasi HP, dan laporan audit Desember. Dasar kode `fab01541`. Keputusan: [`KEPUTUSAN.md`](KEPUTUSAN.md) ·
@@ -20,6 +20,7 @@ di komputer dan HP, supaya tidak dibuka dua kali.
 | 6 | Pesanan khusus, koreksi, retur, kunjungan | Form lebih pendek, dan sales tahu kapan pesanannya selesai. | Satu pesanan khusus bisa diikuti dari form sampai kirim, dengan perkiraan yang berubah sendiri. |
 | 7 | Sisa layar dan ketahanan | Layar yang belum tersentuh ikut dirapikan. Termasuk: Rencana tampilan komputer, 182 layar; Rencana aplikasi HP, 126 baris layar; Sisa temuan audit. | Semua layar komputer dan HP lolos pemeriksaan. Server dimatikan di tengah transaksi tanpa stok atau uang ganda. |
 | 8 | E-katalog dan WorkHub | Dibangun terakhir karena memakai semua yang di atas. | Tugas dari dokumen muncul dan selesai sendiri. Katalog bisa dibuka pelanggan tanpa akun. |
+| 9 | Penyimpanan foto di Cloudflare | Permintaan 24 Des: foto dan berkas besar tidak lagi memenuhi server. | Foto lama terpindah dan tetap terbuka, dan unggahan tetap berhasil saat Cloudflare tidak bisa dihubungi. |
 
 ## Kerusakan yang sudah dibuktikan (gelombang 1)
 
