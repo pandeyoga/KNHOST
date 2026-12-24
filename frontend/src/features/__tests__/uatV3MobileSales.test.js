@@ -14,6 +14,7 @@ jest.mock("../sales/mobile/MobilePendingQueue", () => () => null);
 jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);   // LB-T8: panel bayar HP punya ujinya sendiri (lb8MejaHp); di sini hanya persetujuan
 jest.mock("../tanya/TanyaKnView", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
 
 async function mount(el) {

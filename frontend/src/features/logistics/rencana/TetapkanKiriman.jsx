@@ -61,7 +61,7 @@ export default function TetapkanKiriman({ baris, canManage = false, onClose, onS
       {r && f && (
         <div className="grid gap-4">
           <div className="grid gap-2 border-b border-kn-divider pb-3">
-            <StatusBadge domain="kiriman" status={r.keadaan} testId="tetapkan-keadaan" />
+            <span className="justify-self-start"><StatusBadge domain="kiriman" status={r.keadaan} testId="tetapkan-keadaan" /></span>
             <RingkasKiriman r={r} testId="tetapkan-ringkas" />
             {r.catatan && <p className="text-fs-13 text-kn-text">Catatan sales: {r.catatan}</p>}
             {r.sales_name && <p className="text-fs-12 text-kn-text-2">Sales {r.sales_name}</p>}

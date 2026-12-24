@@ -76,7 +76,7 @@ export default function KirimanPesanan({ order, onChanged, bolehUbah = false, te
     catch (e) { setGalat(apiErrorText(e, "Alamat pelanggan belum bisa dimuat.")); }
   };
   if (galat) return <ErrorNotice message={galat} onRetry={muat} testId={`${testId}-galat`} />;
-  if (!data || order.order_type === "sample") return null;
+  if (!data?.rencana || order.order_type === "sample") return null;
   return (
     <section className="rounded-lg border border-kn-divider bg-white p-3" data-testid={testId} aria-label="Kiriman">
       <div className="flex items-center justify-between gap-2">
