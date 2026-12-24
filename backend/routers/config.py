@@ -16,6 +16,7 @@ Satu pintu API untuk seluruh konfigurasi sistem:
 KF-T1 — wewenang: UBAH = Admin atau izin `entry.permission` (`_may_edit`); BACA = Admin, `settings.view`, atau yang
 boleh mengubah kunci itu (`_may_read`). Tanpa satu pun kunci terbaca → 403 (B1); kunci/kelompok di luar → 403 (B2).
 """
+import asyncio
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
@@ -564,7 +565,7 @@ async def read_layers(request: Request, key: str = "", scope_type: str = "") -> 
 async def read_health(request: Request) -> Dict[str, Any]:
     """Kesehatan wiring: setiap setting aktif WAJIB punya kode pembaca yang nyata."""
     await require_permission(request, "settings", "view")
-    rep = config_health.report()
+    rep = await asyncio.to_thread(config_health.laporan_tersimpan)
     pending = await resolver.apply_due_values()
     return {**rep, "scheduled_applied": pending}
 

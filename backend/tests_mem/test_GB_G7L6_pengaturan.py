@@ -102,3 +102,19 @@ async def test_beberapa_kelompok_dan_tema_sekali_ambil(klien, kepala_admin):
     h = await klien.get("/api/config/history", params={"group": "persetujuan", "tema": "persetujuan"},
                         headers=kepala_admin)
     assert h.status_code == 200 and {x["key"] for x in h.json()["rows"]} <= set(kunci)
+
+
+def test_laporan_kesehatan_dipindai_sekali_dan_isinya_sama(monkeypatch):
+    """Membuka halaman Pengaturan tidak memindai ulang seluruh kode; isinya sama dengan pindai penuh."""
+    from services import config_health
+    contoh = registry.all_entries()[:3]
+    dihitung = []
+    asli = config_health.check_entry
+    monkeypatch.setattr(config_health, "_LAPORAN", {})
+    monkeypatch.setattr(config_health.registry, "all_entries", lambda: contoh)
+    monkeypatch.setattr(config_health, "check_entry", lambda e: dihitung.append(e["key"]) or asli(e))
+    satu, dua = config_health.laporan_tersimpan(), config_health.laporan_tersimpan()
+    assert dihitung == [e["key"] for e in contoh], "dipindai lebih dari sekali"
+    assert satu == dua == config_health.report()
+    satu["tambahan"] = 1                       # pemanggil menambah isi: simpanan tidak ikut berubah
+    assert "tambahan" not in config_health.laporan_tersimpan()
