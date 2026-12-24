@@ -22,6 +22,7 @@ PK-41 (RP-06) — metode langsung, digolongkan per JENIS TRANSAKSI: tiap jurnal 
 seluruh kasnya investasi; pinjaman antar-PT → pendanaan bagi peminjam, investasi bagi pemberi pinjaman); jurnal lain
 memakai aturan akun lawan di atas. Akun kas dari `report_basis.kode_kas` (pemetaan akun + tanda di bagan akun).
 """
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso
@@ -98,6 +99,42 @@ def _paksa_golongan(lines: List[Dict[str, Any]], cash: set, section: str,
     return [(code, c * v / base) for code, v in pilih.items()]
 
 
+async def _jurnal_kas(q: Dict[str, Any], cash: set, kas_inv: set) -> List[Dict[str, Any]]:
+    """G5-D — jurnal yang menyentuh akun kas, siap digolongkan. Jurnal dua baris yang seimbang (hampir semuanya: satu kas, satu
+    lawan) dijumlah di database per jenis dan pasangan akun, karena seluruh kasnya jatuh ke lawan yang sama; sisanya (lebih dari
+    dua baris, tidak seimbang, atau dari transaksi kas investasi) dibaca satu per satu."""
+    from db import db
+    kolom = {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}
+    q = {"$and": [q, {"lines.account_code": {"$in": sorted(cash)}}]}
+    biasa = {"source_id": {"$nin": sorted(kas_inv)}}
+
+    def bersih(i: int) -> Dict[str, Any]:
+        return {"$subtract": [{"$ifNull": [f"$l{i}.debit", 0]}, {"$ifNull": [f"$l{i}.credit", 0]}]}
+    jumlah = {"$add": ["$a", "$b"]}
+    pas = {"$and": [{"$eq": ["$n", 2]}, {"$lt": [jumlah, 1e-9]}, {"$gt": [jumlah, -1e-9]},
+                    {"$or": [{"$gt": ["$a", EPS]}, {"$lt": ["$a", -EPS]}]}]}
+    out: List[Dict[str, Any]] = []
+    async for g in db.journal_entries.aggregate([
+            {"$match": {"$and": [q, biasa]}},
+            {"$project": {"_id": 0, "s": "$source_type", "akun": "$lines.account_code", "n": {"$size": "$lines"},
+                          "l0": {"$arrayElemAt": ["$lines", 0]}, "l1": {"$arrayElemAt": ["$lines", 1]}}},
+            {"$project": {"s": 1, "akun": 1, "n": 1, "a": bersih(0), "b": bersih(1)}},
+            {"$group": {"_id": {"s": "$s", "akun": "$akun", "pas": pas}, "a": {"$sum": "$a"}, "b": {"$sum": "$b"}}}]):
+        k, akun = g["_id"], list(g["_id"].get("akun") or [])
+        if k["pas"] and len(akun) == 2 and all(akun):
+            out.append({"source_type": k.get("s"), "lines": [{"account_code": akun[0], "debit": g["a"], "credit": 0},
+                                                             {"account_code": akun[1], "debit": g["b"], "credit": 0}]})
+            continue
+        async for je in db.journal_entries.find({"$and": [q, biasa, {"source_type": k.get("s"), "lines.account_code": {"$all": akun}}]}, kolom):
+            net = [float(ln.get("debit") or 0) - float(ln.get("credit") or 0) for ln in je["lines"]]
+            seimbang = len(net) == 2 and abs(sum(net)) < 1e-9 and abs(net[0]) > EPS
+            if [ln["account_code"] for ln in je["lines"] if "account_code" in ln] == akun and seimbang == bool(k["pas"]):
+                out.append(je)
+    if kas_inv:
+        out += [je async for je in db.journal_entries.find({"$and": [q, {"source_id": {"$in": sorted(kas_inv)}}]}, kolom)]
+    return out
+
+
 async def cash_flow_statement(start: Optional[str] = None, end: Optional[str] = None,
                               scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """FN-04 — klasifikasi PER JURNAL: hanya jurnal yang menyentuh akun kas yang menghasilkan
@@ -107,19 +144,10 @@ async def cash_flow_statement(start: Optional[str] = None, end: Optional[str] = 
     PK-41 (RP-06) — tiap jurnal kas lebih dulu ditanya ke `report_basis.golongan_arus_kas`; kas jurnal saldo awal
     rekening yang bertanggal di periode ini = `opening_balance_additions` (menambah kas awal: `begin_cash_adjusted`),
     bukan arus pendanaan; `net_change` tidak memuatnya."""
-    from db import db
     from services import report_basis as rb
     amap = await fs._accounts_map(scope)
     cash = await rb.kode_kas(scope)
     kas_inv = await rb.kas_investasi(scope)   # G6-C putaran perbaikan 1 — pelunasan piutang pelepasan aset
-
-    begin_agg: Dict[str, Dict[str, float]] = {}
-    if start:
-        begin_agg = await fs._aggregate(scope, {"$lt": fs._day_start(start)}, include_closing=False)
-    end_filter = {"$lte": fs._day_end(end)} if end else None
-    end_agg = await fs._aggregate(scope, end_filter, include_closing=False)
-    begin_cash = sum(_raw(begin_agg, c) for c in cash)
-    end_cash = sum(_raw(end_agg, c) for c in cash)
 
     q: Dict[str, Any] = {"status": {"$ne": "void"}, "source_type": {"$ne": "closing"}, **(scope or {})}
     df: Dict[str, str] = {}
@@ -129,11 +157,27 @@ async def cash_flow_statement(start: Optional[str] = None, end: Optional[str] = 
         df["$lte"] = fs._day_end(end)
     if df:
         q["date"] = df
+
+    async def _kosong() -> Dict[str, Dict[str, float]]:
+        return {}
+    begin_agg, end_agg, jurnal = await asyncio.gather(
+        fs._aggregate(scope, {"$lt": fs._day_start(start)}, include_closing=False) if start else _kosong(),
+        fs._aggregate(scope, {"$lte": fs._day_end(end)} if end else None, include_closing=False),
+        _jurnal_kas(q, cash, kas_inv))
+    begin_cash = sum(_raw(begin_agg, c) for c in cash)
+    end_cash = sum(_raw(end_agg, c) for c in cash)
     buckets: Dict[str, Dict[str, float]] = {"pnl": {}, "operating": {}, "investing": {}, "financing": {}}
-    noncash: Dict[str, float] = {}
+    # G5-D — jurnal tanpa akun kas hanya menyumbang pengungkapan nonkas: gerak akun investasi & pendanaan seluruh periode
+    # (dari dua penjumlahan di atas) dikurangi gerak yang berasal dari jurnal kas.
+    noncash: Dict[str, float] = {
+        c: _raw(begin_agg, c) - _raw(end_agg, c) for c in {*begin_agg, *end_agg} - cash
+        if _section(amap.get(c, {}).get("type", ""), c) in ("investing", "financing")}
     opening_add = 0.0
-    async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}):
+    for je in jurnal:
         lines = [ln for ln in je.get("lines", []) if ln.get("account_code")]
+        for ln in lines:
+            if ln["account_code"] in noncash:
+                noncash[ln["account_code"]] += float(ln.get("debit", 0) or 0) - float(ln.get("credit", 0) or 0)
         kas_jurnal = sum(float(ln.get("debit", 0) or 0) - float(ln.get("credit", 0) or 0)
                          for ln in lines if ln["account_code"] in cash)
         gol = rb.golongan_arus_kas({**je, "lines": lines}, cash, amap, kas_inv) if abs(kas_jurnal) > EPS else None
