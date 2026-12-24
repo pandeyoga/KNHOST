@@ -56,6 +56,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
+    "cycle_count_approve": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per barang
+    "cycle_count_roll_finalize": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per roll
     "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",
     "reimburse_pay": "services.cash_advance_service:lanjutkan_reimburse",   # GJ-07
     "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
