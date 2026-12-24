@@ -76,7 +76,11 @@ def combination(template, product):
         elif key == "grade":
             product["grade"] = o["label"]
         elif key == "lebar":
-            product["lebar"] = finite_number(o.get("value") or str(o["label"]).replace("cm", ""), "Lebar")
+            from services.uom_service import lebar_meter
+            lebar = lebar_meter(o.get("value") or o["label"])   # pilihan ditulis cm, master produk menyimpan meter
+            if lebar is None:
+                raise ValueError(f"Lebar {o['label']} harus berupa angka, misalnya 150 cm.")
+            product["lebar"] = lebar
         elif key == "origin":
             product["origin"] = str(o.get("value") or o["label"]).strip().lower()
     unknown = (set(attrs) | set(raw_codes)) - {a['key'] for a in axes}

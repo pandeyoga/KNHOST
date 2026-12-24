@@ -125,3 +125,11 @@ async def test_akun_lain_tidak_berubah(klien, m):
     assert q["outbound"] == semua and q["persetujuan_gudang"] == semua and q["inbound"] == KODE
     q = await _antrean(klien, m["per_pt"], "/api/warehouse-admin/desk")
     assert q["outbound"] == {"k_a", "k_b"}, "peran per PT: PT penugasannya, gudang mana pun"
+
+
+async def test_isi_meja_tersimpan_dibedakan_gudangnya():
+    """Isi meja disimpan sebentar dengan kunci cakupannya: petugas yang pindah gudang tidak mendapat meja gudang lamanya."""
+    from types import SimpleNamespace
+    from services.lingkup_gudang import CakupanMeja
+    a, b = (CakupanMeja(SimpleNamespace(pt_tugas=["ent_ksc"], warehouse_ids=[w])) for w in ("wh_a", "wh_b"))
+    assert a == b and repr(a) != repr(b)

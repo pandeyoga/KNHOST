@@ -770,6 +770,9 @@ async def test_R10c_klaim_disalip_pekerja_hidup_tetap_satu_kwitansi(klien, db, s
     await db.payment_reports.update_one({"id": rep["id"]}, {"$set": {"claim.at": _klaim(prs.KLAIM_BASI_MENIT + 1)["at"]}})
     # G7-T — catatan niat kwitansinya lahir bersama klaim itu, jadi ikut menua.
     await db.niat_transaksi.update_many({}, {"$set": {"updated_at": _klaim(prs.KLAIM_BASI_MENIT + 1)["at"]}})
+    # G6-B — uang masuk memegang kunci pesanan (`services/kunci_pesanan.py`). Selama W1 hidup kuncinya diperpanjang dan W2
+    # menunggu; W1 yang benar-benar beku tidak memperpanjang, jadi kuncinya lepas sendiri 60 detik kemudian: ikut dituakan.
+    await db.order_work_locks.update_many({}, {"$set": {"sampai": _klaim(prs.KLAIM_BASI_MENIT + 1)["at"]}})
     w2 = await prs.terima(await _laporan(db, rep["id"]), await _so(db, so["id"]), _aktor_fin(siap))   # ambil alih
     assert w2["report"]["status"] == "diterima"
     bangun.set()

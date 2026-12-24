@@ -9,7 +9,8 @@ ISI per jenis (kunci = `doc_type` yang sama dengan `services/doc_refs_service.DO
 * `status` — kode → (label, selesai). `selesai` = tidak ada lagi yang harus dikerjakan pada dokumen itu;
 * `nomor`, `pic`, `tenggat`, `gudang` — kolom yang SUDAH ADA di dokumen (yang pertama berisi dipakai), tanpa menyalin nilai;
 * `pemilik` — "orang" atau "gudang". Tugas gudang dimiliki gudangnya, bukan orang (siapa pun di gudang itu boleh mengerjakan);
-* `ranah` — nama kelompok label di layar (`statusVocab.js`).
+* `ranah` — nama kelompok label di layar (`statusVocab.js`);
+* `lahir` — status saat dibuat, untuk surat yang selalu lahir langsung jadi (kwitansi, surat jalan); kosong = tidak tentu.
 
 Kode yang tidak ada di kamus tetap boleh tersimpan dan terbaca (dokumen lama): `label()` merapikan kodenya.
 Modul ini murni data: tidak mengimpor basis data atau layanan lain.
@@ -27,10 +28,10 @@ def _S(berjalan: Dict[str, str], selesai: Dict[str, str]) -> Dict[str, Tuple[str
 
 def _J(label: str, koleksi: str, ranah: str, status: Dict[str, Tuple[str, bool]], *, nomor: Iterable[str] = ("number",),
        field: str = "status", pic: Iterable[str] = (), tenggat: Iterable[str] = (), gudang: Iterable[str] = (),
-       pemilik: str = ORANG, saring: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+       pemilik: str = ORANG, saring: Optional[Dict[str, Any]] = None, lahir: str = "") -> Dict[str, Any]:
     return {"label": label, "koleksi": koleksi, "ranah": ranah, "status": status, "nomor": tuple(nomor), "field": field,
             "pic": ("pic_id", *pic), "tenggat": tuple(tenggat), "gudang": tuple(gudang), "pemilik": pemilik,
-            "saring": dict(saring or {})}
+            "saring": dict(saring or {}), "lahir": lahir}
 
 
 _BATAL = {"rejected": "Ditolak", "cancelled": "Dibatalkan"}
@@ -86,7 +87,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
         saring={"flow_type": "outbound"}),
     "shipment": _J("Surat jalan", "shipments", "shipment", _S(
         {}, {"dispatched": "Dikirim", "void": "Dianulir", "cancelled": "Dibatalkan"}),
-        nomor=("shipment_no",), gudang=("warehouse_id",), pemilik=GUDANG),
+        nomor=("shipment_no",), gudang=("warehouse_id",), pemilik=GUDANG, lahir="dispatched"),
     "logistics_delivery": _J("Kiriman", "logistics_deliveries", "delivery", _S(
         {"prepared": "Disiapkan", "loaded": "Dimuat", "in_transit": "Dalam perjalanan", "delivered": "Terkirim",
          "failed": "Gagal kirim"},
@@ -95,9 +96,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
         {"draf": "Draf"},
         {"normal": "Normal", "pengganti": "Pengganti", "diganti": "Diganti", "batal": "Batal"})),
     "input_tax_invoice": _J("Faktur pajak masukan", "tax_invoices_in", "input_tax", _S(
-        {}, {"recorded": "Tercatat", "cancelled": "Batal"})),
+        {}, {"recorded": "Tercatat", "cancelled": "Batal"}), lahir="recorded"),
     "ar_receipt": _J("Kwitansi", "ar_receipts", "ar_receipt", _S(
-        {}, {"posted": "Terposting", "void": "Dianulir"}), pic=("created_by_id",)),
+        {}, {"posted": "Terposting", "void": "Dianulir"}), pic=("created_by_id",), lahir="posted"),
     "sales_return": _J("Retur jual", "sales_returns", "sales_return", _S(
         {"draft": "Draf", "pending_approval": "Menunggu persetujuan", "approved": "Disetujui", "inspecting": "Inspeksi",
          "inspected": "Siap diselesaikan"},
@@ -154,6 +155,7 @@ TANPA_KEJADIAN: Dict[str, str] = {
 #: Nama kejadian baku. Kejadian lain boleh dicatat; layar menampilkan teksnya apa adanya.
 KEJADIAN: Dict[str, str] = {
     "dibuat": "Dibuat", "status": "Status berubah", "ditugaskan": "Ditugaskan", "tenggat": "Tenggat diubah",
+    "disetujui_tingkat": "Disetujui satu tingkat",   # persetujuan bertingkat: statusnya masih menunggu tingkat berikutnya
     "dihapus": "Dihapus",
 }
 

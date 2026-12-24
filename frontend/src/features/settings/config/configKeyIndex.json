@@ -988,6 +988,10 @@
    "kualitas",
    "inspeksi"
   ],
+  "qc.petugas_ambil_sendiri": [
+   "kualitas",
+   "inspeksi"
+  ],
   "qc.color_mismatch_action": [
    "kualitas",
    "tidak-sesuai"

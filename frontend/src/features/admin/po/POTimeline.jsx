@@ -1,3 +1,4 @@
+import { catatanRiwayat } from "../../../components/PerkiraanSelesai";
 import { Bagian, RiwayatDaftar } from "../../purchasing/daftarBagian";
 import { formatDateTime } from "../../../utils/formatters";
 
@@ -42,7 +43,7 @@ export default function POTimeline({ po }) {
 
   return (
     <Bagian judul="Riwayat" testId="po-timeline">
-      <RiwayatDaftar isi={[...entries].reverse().map((t) => ({ judul: t.label || t.event, catatan: t.note, oleh: t.actor || "Sistem", kapan: t.at ? formatDateTime(t.at) : "" }))} />
+      <RiwayatDaftar isi={[...entries].reverse().map((t) => ({ judul: t.label || t.event, catatan: catatanRiwayat(t), oleh: t.actor || "Sistem", kapan: t.at ? formatDateTime(t.at) : "" }))} />
     </Bagian>
   );
 }

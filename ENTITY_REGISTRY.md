@@ -3861,6 +3861,10 @@ lines[] {
   hold_released_by · hold_released_at · hold_release_reason
   inspected_by · inspected_at
   return_item_index                                (baris retur: menunjuk items[] retur)
+  qc_photos[] · md_photos[] {id, ref, filename, content_type, path, …}
+                                                   (G3-C — foto cacat QC dan foto kain MD Quality, paling banyak 6 per bagian; berkasnya lewat
+                                                   `storage_service`, dibuka lewat `GET /inspections/{id}/lines/{line}/photos/{foto}`; `ref` = tanda dari HP,
+                                                   kiriman ulang dengan `ref` yang sama tidak menyimpan foto dua kali)
 }
 ```
 
@@ -5581,10 +5585,14 @@ Aturan:      `sorotan` membaca tanda lama `products.is_featured*` sampai isinya 
 Indeks:      (entity_id, urutan); uq_id
 ```
 
-ℹ️ G5-B — `sales_orders.backorders[].kedatangan` = [{source (po | interco | transfer | makloon), doc_id, label, number, eta, qty, at}]:
-bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya oleh `alokasi_pesanan.ikat_kedatangan` (pembagian dari
-`pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. Yang belum ada
-pasokannya = `backorder_qty` dikurangi ini, dihitung `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`).
+ℹ️ G5-B — `sales_orders.backorders[].kedatangan` = [{source (po | interco | transfer | makloon), doc_id, label, number, eta, qty, at, dipegang}],
+satu per dokumen: bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya oleh `alokasi_pesanan._tulis_ikatan`
+(`ikat_kedatangan` saat pesanan disimpan, `kedatangan_berubah` saat PO disetujui/diubah/ditutup/batal atau hasil QC keluar; pembagian dari
+`pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. `dipegang` = roll
+dokumen itu yang sudah di tangan pesanan saat ditulis. Yang belum ada pasokannya = `backorder_qty` dikurangi ini, dihitung
+`pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`); kedatangannya bertanda `tahap` (hanya di jawaban):
+periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), setuju_ulang (PO diubah, menunggu persetujuan), atau kosong. Janji yang gugur →
+doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
 
 #### todo_tasks / todo_templates  [G4-E (N5-1), G8-B — Tugas manual, berulang, dan otomatis per staf]
 ```
@@ -6646,9 +6654,12 @@ Pesanan:     `special_orders.perkiraan` = {tanggal, tahap, nama_tahap, pemegang,
              `special_orders.arahan` = arahan untuk pembuat (tampil di desain, R&D, PO, makloon; tercetak di surat pemasok).
              `special_orders.notes` = catatan internal, tidak pernah tercetak.
 Isian divisi: `perkiraan_selesai`, `perkiraan_sebab` (kode dari daftar `SEBAB`; sales membaca labelnya), `perkiraan_alasan` (catatan
-             internal, tidak ikut ke sales), `perkiraan_at`, `perkiraan_oleh` di `design_requests`, `md_samples`,
+             internal, tidak ikut ke sales; di riwayat dokumennya tersimpan terpisah sebagai `catatan_internal`), `perkiraan_at`, `perkiraan_oleh` di `design_requests`, `md_samples`,
              `purchase_orders` lewat PATCH `/api/perkiraan-selesai/{desain|sample|po}/{id}`. Tanggal dokumennya sendiri (`due_date`,
              `target_date`, `expected_delivery_date`) TIDAK berubah; tanggal PO resmi tetap lewat amandemen.
+Sample:      setiap jawaban yang memuat `md_samples` (atau kabarnya di `design_gallery`) lewat `services/penyaji_sample.py`: catatan
+             divisi untuk pemegang `rnd.assess|decide|manage`; harga pemenang & biaya untuk `rnd.decide` / `od_pricing.view_cost`;
+             identitas pemasok mengikuti `field_visibility`. Rute baru yang mengirim sample wajib memanggil `sajikan(aktor, …)`.
 Baca:        GET `/api/special-orders/{id}/lacak` (tahap tiap barang) · GET `/api/special-orders?terlambat=true`.
 Pemberitahuan: `special_order_perkiraan` ke sales pemegang tokonya dan pembuat pesanan saat perkiraan mundur, beserta sebab umumnya.
 Realisasi PR: `services/pr_sourcing_service.py` satu-satunya penulis `purchase_requisitions.items[].realized_qty|realizations[]`: PO

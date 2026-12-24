@@ -41,7 +41,28 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
                       roll_ids: Optional[List[str]] = None, saring_lot: bool = False,
                       jatah: Optional[float] = None) -> Dict[str, Any]:
     """G3 D4-BACKORDER-01 — demand SO DIKLAIM (kunci saga) lalu dibaca ULANG sebelum reservasi, sehingga
-    dua pemenuhan bersamaan tidak sama-sama mereservasi kekurangan yang sama (80+80 > 100)."""
+    dua pemenuhan bersamaan tidak sama-sama mereservasi kekurangan yang sama (80+80 > 100). G6-B — menunggu kunci bersama
+    pesanannya juga: koreksi pesanan melepas klaimnya sebelum tugas gudangnya selesai disesuaikan."""
+    from fastapi import HTTPException as _HE
+    from services import atomic_claim as _saga
+    from services.kunci_pesanan import kunci_pesanan
+    try:
+        async with kunci_pesanan(order["id"], "isi kekurangan stok", tunggu=2.0):
+            return await _isi_terkunci(order, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot, jatah)
+    except _HE as exc:
+        if not _saga.sedang_dikunci(exc):
+            raise
+        return await _sedang_sibuk(order["id"], product_id, cap)
+
+
+async def _sedang_sibuk(order_id: str, product_id: str, cap: Optional[float]) -> Dict[str, Any]:
+    if cap is None:   # pengisian otomatis: masih terkunci sesudah ditunggu → dicoba lagi terjadwal (`isi_yang_tertunda`)
+        await db.sales_orders.update_one({"id": order_id}, {"$addToSet": {ISI_TERTUNDA: product_id}})
+    return {"got": 0.0, "exhausted": False, "completed": False, "busy": True}
+
+
+async def _isi_terkunci(order, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot,
+                        jatah) -> Dict[str, Any]:
     from fastapi import HTTPException as _HE
     from services import atomic_claim as _saga
     try:
@@ -56,9 +77,7 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
         st = (cur or {}).get("status")
         if st not in ACTIVE:
             return {"got": 0.0, "exhausted": False, "completed": False, "busy": False, "not_active": st or "?"}
-        if cap is None:   # pengisian otomatis: masih terkunci sesudah ditunggu → dicoba lagi terjadwal (`isi_yang_tertunda`)
-            await db.sales_orders.update_one({"id": order["id"]}, {"$addToSet": {ISI_TERTUNDA: product_id}})
-        return {"got": 0.0, "exhausted": False, "completed": False, "busy": True}
+        return await _sedang_sibuk(order["id"], product_id, cap)
     try:
         return await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot, jatah)
     finally:
@@ -74,7 +93,8 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
     `roll_ids` (Trial 22 Okt E5) = roll pilihan Admin Sales, dipakai berurutan (roll terakhir dipotong bila perlu).
     `saring_lot` (G1-D) = roll itu datang khusus pesanan ini tanpa dipilih orang (antar-PT): yang lotnya belum disetujui
     toko tidak dicadangkan, tetapi ditandai untuk pesanan ini.
-    `jatah` (G5-B) = batas pengisian otomatis: jumlah yang dijanjikan kedatangan yang barangnya baru diterima."""
+    `jatah` (G5-B) = batas pengisian otomatis: jumlah yang dijanjikan kedatangan yang barangnya sudah ada, atau stok yang
+    tersisa sesudah bagian pesanan yang sedang dikunci disisihkan."""
     batas = cap if cap is not None else jatah
     ctx = await ap.dari_pesanan(order)
     picked = list(roll_ids or [])
@@ -154,7 +174,8 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
                "has_backorder": still_bo, "status": new_status, "updated_at": now_iso()}
     from services.so_status import stage_fields
     _bo_set.update(stage_fields({**order, **_bo_set}))
-    await ap.simpan_pesanan({"id": order["id"]}, {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}})
+    await ap.simpan_pesanan({"id": order["id"]}, {"$set": _bo_set, "$push": {"allocations": {"$each": new_allocs}}},
+                            aktor=actor_name, catatan=reason)
     if prev_status == "waiting_stock" and new_status == "reserved":
         # Trial 22 Okt (E8) — SO backorder murni yang sudah diperiksa Admin Sales dilepas otomatis saat stok tiba.
         from services import so_release_service as _rel
@@ -197,27 +218,44 @@ async def auto_fulfill_backorders(product_id: str, owner_entity_id: str) -> Dict
         "product_id": product_id, "owner_entity_id": owner_entity_id,
         "orders_touched": 0, "orders_completed": 0, "qty_fulfilled": 0.0,
     }
-    # G5-B — yang dijanjikan kedatangan yang baru diterima dilayani dulu; sisanya antrean biasa, tertua dulu.
+    # G5-B — yang dijanjikan kedatangan yang barangnya sudah ada dilayani dulu; sisanya antrean biasa, tertua dulu. Pesanan yang
+    # dijanjikan tetapi sedang dikunci orang tidak kehilangan bagiannya: jumlah itu disisihkan dari antrean biasa, lalu
+    # diisi oleh `isi_yang_tertunda`.
     from services.pasokan_bebas import sudah_tiba
     dijanjikan = await sudah_tiba(product_id, owner_entity_id) if orders else {}
-    antre = [(o, dijanjikan[o["id"]]) for o in orders if o["id"] in dijanjikan] + [(o, None) for o in orders]
     tersentuh: set = set()
     selesai: set = set()
-    for order, jatah in antre:
-        if order["id"] in selesai:
-            continue
+    sibuk: Dict[str, float] = {}
+
+    async def isi(order: Dict[str, Any], jatah: Optional[float]) -> Dict[str, Any]:
         r = await _fill_order(order, product_id, owner_entity_id, jatah=jatah)
         if r["got"] > EPS:
             tersentuh.add(order["id"])
             result["qty_fulfilled"] += r["got"]
-            selesai |= {order["id"]} if r["completed"] else set()
-        if r["exhausted"]:
+            selesai.update({order["id"]} if r["completed"] else ())
+        return r
+
+    for order in (o for o in orders if o["id"] in dijanjikan):
+        if (await isi(order, dijanjikan[order["id"]])).get("busy"):
+            sibuk[order["id"]] = dijanjikan[order["id"]]
+    for order in (o for o in orders if o["id"] not in sibuk):
+        if order["id"] in selesai:
+            continue
+        jatah = round(await _stok_bebas(product_id, owner_entity_id) - sum(sibuk.values()), 2) if sibuk else None
+        if (jatah is not None and jatah <= EPS) or (await isi(order, jatah))["exhausted"]:
             break
     result["orders_touched"], result["orders_completed"] = len(tersentuh), len(selesai)
     result["qty_fulfilled"] = round(result["qty_fulfilled"], 2)
     if result["orders_touched"]:
         result["cross_dock_rolls"] = await mark_cross_dock(product_id, owner_entity_id)
     return result
+
+
+async def _stok_bebas(product_id: str, owner_entity_id: str) -> float:
+    from services.roll_service import free_length
+    return round(sum([max(free_length(r), 0.0) async for r in db.inventory_rolls.find(
+        {"product_id": product_id, "owner_entity_id": owner_entity_id, "status": "available", "earmarked_for": {"$in": [None, ""]}},
+        {"_id": 0, "length_remaining": 1, "length_reserved": 1})]), 2)
 
 
 async def isi_yang_tertunda() -> int:

@@ -407,6 +407,9 @@ class CakupanMeja(dict):
         self.saringan: Dict[str, Dict[str, Any]] = {}   # per koleksi, sekali hitung untuk satu permintaan
         super().__init__(entity_id={"$in": [e for e in ctx.pt_tugas if self.entity_id in (None, e)]})
 
+    def __repr__(self) -> str:   # kunci simpanan isi meja (`kotak_kerja_service`): gudang berganti = isi lain
+        return f"CakupanMeja({dict(self)}, gudang={sorted(self.ctx.warehouse_ids or [])}, pt={self.entity_id})"
+
 
 async def saring_antrean(scope: Optional[Dict[str, Any]], koleksi: str) -> Dict[str, Any]:
     """Saringan satu antrean gudang di meja kerja. Petugas yang dibatasi lokasi (`CakupanMeja`): pekerjaan PT mana pun di

@@ -73,6 +73,9 @@ export default function Obrolan({ tipe, id, penuh = false, bolehTulis = true, ju
   const pilihBerkas = useRef(null);
   const gulungan = useRef(null);
 
+  // Dokumen yang tidak boleh dibuka pemakai: obrolannya tidak ditampilkan sama sekali (jejaknya sendiri tetap terbaca).
+  const [tertutup, setTertutup] = useState(false);
+  const dokumen = tipe !== "tugas" && tipe !== "kanal";
   const sudahAda = useRef(false);
   const muat = useCallback(async () => {
     try {
@@ -80,9 +83,12 @@ export default function Obrolan({ tipe, id, penuh = false, bolehTulis = true, ju
       setItems((lama) => gabung(lama || [], j.items));
       if (!sudahAda.current) setMasihAda(j.masih_ada);   // sesudahnya hanya "Pesan sebelumnya" yang mengubahnya
       sudahAda.current = true; setAsisten(j.asisten || null); setJudulRuang(j.judul || ""); setErr("");
-    } catch (e) { setErr(apiErrorText(e, "Obrolan belum bisa dimuat.")); }
-  }, [tipe, id]);
-  useEffect(() => { sudahAda.current = false; setItems(null); setMasihAda(false); muat(); }, [muat]);
+    } catch (e) {
+      if (dokumen && [403, 404].includes(e?.response?.status)) setTertutup(true);
+      else setErr(apiErrorText(e, "Obrolan belum bisa dimuat."));
+    }
+  }, [tipe, id, dokumen]);
+  useEffect(() => { sudahAda.current = false; setTertutup(false); setItems(null); setMasihAda(false); muat(); }, [muat]);
   useLive(["kerja"], muat, { ids: [id], anyEntity: true });
 
   // Halaman kanal: tetap di pesan terbaru.
@@ -147,12 +153,13 @@ export default function Obrolan({ tipe, id, penuh = false, bolehTulis = true, ju
   }
 
   const memuat = items === null;
+  if (tertutup) return null;
   return (
     <section data-testid="obrolan" className={penuh ? "flex min-h-0 flex-1 flex-col" : "border-t border-kn-divider pt-3"}>
       {!penuh && <h4 className="text-fs-14 font-semibold">{judul}{items?.length ? ` (${items.length}${masihAda ? "+" : ""})` : ""}</h4>}
       {asisten && items?.length > 0 && (
         <div className="my-2"><AsistenObrolan key={`${tipe}:${id}`} tipe={tipe} id={id} bolehMenugaskan={asisten.boleh_menugaskan}
-          dokumen={tipe === "tugas" || tipe === "kanal" ? undefined : { type: tipe, id, number: judulRuang }} /></div>
+          dokumen={dokumen ? { type: tipe, id, number: judulRuang } : undefined} /></div>
       )}
       <div ref={gulungan} className={penuh ? "min-h-0 flex-1 overflow-y-auto" : ""}>
         {masihAda && <Button jenis="teks" kecil onClick={lebihLama} testId="obrolan-lama">Pesan sebelumnya</Button>}

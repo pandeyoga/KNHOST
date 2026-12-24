@@ -48,6 +48,11 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
     "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
     "cancel_request_submit": "services.so_cancel_service:lepas_pengajuan",
+    "amendment_apply": "services.amendment_service:lanjutkan_penerapan",   # G6-B, dari putusan sampai turunannya
+    **{a: "services.amendment_service:lanjutkan_lewat_pesanan"   # G6-B, kunci pesanan milik penerapan yang sama
+       for a in ("so_override", "so_amendment")},
+    "so_line_cancel": "services.so_line_cancel_service:lanjutkan_batal_baris",   # G6-B
+    "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
     "cycle_count_approve": "routers.cycle_count:lanjutkan_opname",   # G3-A — opname per barang

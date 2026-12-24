@@ -52,7 +52,31 @@ async def _kedaluwarsakan(order: Dict[str, Any], *, precondition: Dict[str, Any]
 
     Galat (R13, Minor-3) diteruskan ke penyapu, yang mencatatnya dan lanjut ke pesanan berikutnya: galat saat periksa
     ulang (belum ada tulisan) → kunci dilepas; galat saat roll dilepas / status ditulis → kunci DIBIARKAN bertanda gagal
-    (`atomic_claim.mark_failed`, pola saga: terlihat di Kunci Saga, tidak ditulis dua kali)."""
+    (`atomic_claim.mark_failed`, pola saga: terlihat di Kunci Saga, tidak ditulis dua kali).
+
+    G6-B — berjalan sambil memegang kunci pesanan; pesanan yang sedang dikerjakan orang dilewati seperti klaim kalah."""
+    from services.atomic_claim import sedang_dikunci
+    from services.kunci_pesanan import kunci_pesanan
+    dapat = False
+    try:
+        async with kunci_pesanan(order["id"], "pesanan kedaluwarsa", tunggu=1.0):
+            dapat = True
+            jadi = await _kedaluwarsakan_terkunci(
+                order, precondition=precondition, masih_kedaluwarsa=masih_kedaluwarsa, alasan=alasan,
+                aksi_audit=aksi_audit, catatan_audit=catatan_audit, catatan_batal=catatan_batal)
+            if jadi:
+                from services import permintaan_perubahan_service as pps
+                await pps.tutup_yang_mustahil(order["id"])
+            return jadi
+    except HTTPException as exc:
+        if not dapat and sedang_dikunci(exc):
+            return False
+        raise
+
+
+async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[str, Any],
+                                   masih_kedaluwarsa: Callable[[Dict[str, Any]], Awaitable[bool]], alasan: str,
+                                   aksi_audit: str, catatan_audit: str, catatan_batal: str) -> bool:
     from services.roll_service import release_order_rolls
     from services.so_status import stage_fields
     from services import so_approvals
@@ -82,7 +106,8 @@ async def _kedaluwarsakan(order: Dict[str, Any], *, precondition: Dict[str, Any]
         # F4 — stage/sub_status: expired → Cancelled/kedaluwarsa.
         _exp_set.update(stage_fields({**order, **_exp_set}))
         from services import alokasi_pesanan as ap
-        await ap.simpan_pesanan({"id": order["id"], "status": order["status"]}, _saga.finish_set(_exp_set))
+        await ap.simpan_pesanan({"id": order["id"], "status": order["status"]}, _saga.finish_set(_exp_set), aktor="Sistem",
+                                catatan=catatan_audit)
     except Exception as exc:
         await _saga.mark_failed("sales_orders", order["id"], f"Kedaluwarsa ({alasan}) gagal: {exc}")
         raise

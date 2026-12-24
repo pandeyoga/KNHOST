@@ -96,7 +96,7 @@ async def test_selesai_sendiri_saat_roll_terakhir_diambil(o, db):
     await db.wms_tasks.update_one({"id": "wt_1b"}, {"$set": {"status": "packing", "picked_qty": 100}})
     await o["oto"].selaras("ambil_barang", ["so_1"])
     t = await db.todo_tasks.find_one({"id": o["t_utama"]})
-    assert (t["status"], t["done_by"]) == ("selesai", o["gudang"]["name"])
+    assert (t["status"], t["done_by"]) == ("selesai", "Ditutup sistem")
     woven = next(x for x in await _tugas(db, "so_1") if x["tim_gudang_id"] == "wh_uji_woven")
     assert woven["status"] == "terbuka"
     # terkirim sebagian dan sisanya harus diambil lagi → tugas putaran berikutnya
@@ -152,9 +152,9 @@ async def test_perkiraan_mundur_ditandai_selesai_oleh_sales(klien, o, db):
     assert r.status_code == 200, r.text
     await o["oto"].selaras("perkiraan_mundur")
     assert len(await _tugas(db, "od_1")) == 1, "yang sudah ditandai selesai tidak dibuat lagi"
-    await db.special_orders.update_one({"id": "od_1"}, {"$set": {"perkiraan.mundur.ke": "2027-01-15"}})
+    await db.special_orders.update_one({"id": "od_1"}, {"$set": {"perkiraan.tanggal": "2027-01-15", "perkiraan.mundur.ke": "2027-01-15"}})
     await o["oto"].selaras("perkiraan_mundur", ["od_1"])
-    await db.special_orders.update_one({"id": "od_1"}, {"$set": {"perkiraan.mundur.ke": "2027-01-20"}})
+    await db.special_orders.update_one({"id": "od_1"}, {"$set": {"perkiraan.tanggal": "2027-01-20", "perkiraan.mundur.ke": "2027-01-20"}})
     await o["oto"].selaras("perkiraan_mundur", ["od_1"])
     assert [x["status"] for x in await _tugas(db, "od_1")] == ["selesai", "batal", "terbuka"], "mundur lagi: tugas lama digantikan"
 
