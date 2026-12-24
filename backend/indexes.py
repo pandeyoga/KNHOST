@@ -323,6 +323,25 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "todo_templates": [
         [("entity_id", A), ("active", A)],
     ],
+    # G6-D — rencana mingguan per sales; kunjungan per sales/toko; tindak lanjut terbuka per pemilik.
+    "visit_plans": [
+        [("sales_id", A), ("date", A), ("status", A)],
+        [("entity_id", A), ("date", A)],
+        [("lead_id", A)],
+    ],
+    "hr_visits": [
+        [("employee_id", A), ("date", D)],
+        [("customer_id", A), ("date", D)],
+        [("entity_id", A), ("date", D)],
+    ],
+    "crm_interactions": [
+        [("created_by_id", A), ("follow_up_date", A)],
+        [("customer_id", A), ("occurred_at", D)],
+        [("lead_id", A)],
+    ],
+    "crm_leads": [
+        [("entity_id", A), ("owner_id", A), ("updated_at", D)],
+    ],
     # G8-A — daftar e-katalog per PT & pemilik; kunjungan per katalog; token = pintu halaman umum.
     "ekatalog": [
         [("token", A)],
@@ -771,6 +790,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "cash_vouchers",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
+    # G6-D — rencana kunjungan: id turunan PT+sales+tanggal+toko (kirim ulang = satu baris).
+    "visit_plans",
     # G8-A — katalog (`ekt_…`) dan kunjungan (id turunan katalog + penanda pengunjung: kiriman bersamaan = satu baris).
     "ekatalog", "ekatalog_kunjungan",
     # G6-A (VB-3) — templat berulang (draf turunannya ber-id tetap di `vendor_bills` / `journal_proposals`).

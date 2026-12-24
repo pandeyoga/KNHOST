@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx
+from pagination import build_search, envelope, fetch_page, get_page_params, is_paged, merge_query
 from core_utils import DEFAULT_ENTITY_ID
 from schemas_crm import LeadConvert   # PLG-T5 — dipindah ke skema CRM (nama toko, alamat, kota)
 from services import crm_omnichannel_service as oc
@@ -43,7 +44,8 @@ class LeadPatch(BaseModel):
     est_value: Optional[float] = None
     owner_id: Optional[str] = None
     notes: Optional[str] = None
-    lost_reason: Optional[str] = None
+    lost_reason: Optional[str] = None      # enum domain `lead_lost_reason`
+    lost_note: Optional[str] = None
 
 
 class InteractionCreate(BaseModel):
@@ -90,9 +92,20 @@ async def _resolve_entity(request: Request, entity_id: Optional[str]) -> str:
 @router.get("/crm/leads")
 async def list_leads(request: Request, stage: Optional[str] = Query(None),
                      owner_id: Optional[str] = Query(None),
-                     entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
+                     entity_id: Optional[str] = Query(None), silent: bool = False):
+    """Daftar prospek; `silent=true` = hanya yang diam. Tanpa `page` → array (HP); dengan `page` → amplop + cari `q`."""
     actor = await require_permission(request, "customer", "view")
     scope = await _read_scope(request, entity_id, actor, owner_field="owner_id")
+    if silent:
+        pt = scope["entity_id"]
+        scope = merge_query(scope, await oc.klausa_diam(pt["$in"] if isinstance(pt, dict) else [pt]))
+    if is_paged(request):
+        page, page_size, cari, _ = get_page_params(request)
+        q = oc.saring_prospek(scope, stage, owner_id)
+        if cari:
+            q = merge_query(q, build_search(cari, ["name", "company", "phone"]))
+        items, total = await fetch_page(oc.db.crm_leads, q, page, page_size, sort_field="updated_at", sort_dir=-1)
+        return envelope(await oc.lengkapi(items), total, page, page_size)
     return await oc.list_leads(scope, stage=stage, owner_id=owner_id)
 
 
@@ -131,17 +144,24 @@ async def _guard_lead_owner(request: Request, lead_id: str, actor: Dict[str, Any
     return lead
 
 
+@router.get("/crm/leads/{lead_id}")
+async def lead_detail(lead_id: str, request: Request) -> Dict[str, Any]:
+    """Rincian prospek: riwayat tahap, catatan, kunjungan, rencana, dan tindak lanjut yang terbuka."""
+    actor = await require_permission(request, "customer", "view")
+    return await oc.rincian(await _guard_lead_owner(request, lead_id, actor))
+
+
 @router.patch("/crm/leads/{lead_id}")
 async def update_lead(lead_id: str, payload: LeadPatch, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "customer", "update")
     await _guard_lead_owner(request, lead_id, actor)
     try:
-        updated = await oc.update_lead(lead_id, {k: v for k, v in payload.model_dump().items() if v is not None})
+        updated = await oc.update_lead(lead_id, {k: v for k, v in payload.model_dump().items() if v is not None}, actor)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not updated:
         raise HTTPException(status_code=404, detail="Lead tidak ditemukan.")
-    await audit(actor["name"], "lead_updated", "crm_lead", lead_id, {"stage": updated.get("stage")})
+    await audit(actor["name"], "lead_updated", "crm_lead", lead_id, {"stage": updated.get("stage"), "lost_reason": updated.get("lost_reason")})
     return updated
 
 

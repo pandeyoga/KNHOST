@@ -45,12 +45,29 @@ async def _status_ekatalog(_user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
     return {"query": klausa_status(pilihan), "text": f"Status katalog: {pilihan}"}
 
 
+async def _prospek_diam(_user: Dict[str, Any], ctx, pilihan: str) -> Hasil:
+    from services.crm_omnichannel_service import klausa_diam
+    if pilihan:
+        raise KeyError(pilihan)
+    return {"query": await klausa_diam(ctx.allowed_entity_ids if ctx.view_all else [ctx.active_entity_id]), "text": "Prospek diam"}
+
+
+async def _kunjungan_sales(user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
+    from services.kunjungan_service import klausa_sales
+    from services.data_scope import owns
+    if not pilihan or not await owns(user, pilihan):
+        raise KeyError(pilihan)
+    return {"query": await klausa_sales([pilihan]), "text": "Satu sales"}
+
+
 #: (nama saringan, dataset) → pembangun kueri.
 SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
     ("penjualan_saya", "sales_orders"): _pesanan_saya,
     ("penjualan_saya", "sales_returns"): _retur_saya,
     ("belum_cocok_bank", "ar_receipts"): _kwitansi_belum_cocok,
     ("ekatalog_status", "ekatalog"): _status_ekatalog,   # G8-A
+    ("prospek_diam", "crm_leads"): _prospek_diam,        # G6-D
+    ("kunjungan_sales", "sales_visits"): _kunjungan_sales,   # G6-D
 }
 
 

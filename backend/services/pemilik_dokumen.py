@@ -53,6 +53,11 @@ def _atas(*, pesanan: Sequence[str] = (), akun: Sequence[str] = (),
     return klausa_
 
 
+async def _kunjungan(actor: Dict[str, Any]) -> Klausa:
+    from services.kunjungan_service import klausa_sales
+    return await klausa_sales(await owner_ids(actor) or [str(actor.get("id") or "")])
+
+
 #: Koleksi yang aturannya HANYA dipakai daftar & unduhan (belum punya pagar per dokumen di `OWNER_SCOPE`).
 ATURAN_SENDIRI: Dict[str, Callable[[Dict[str, Any]], Awaitable[Klausa]]] = {
     "return_grade_impairments": _atas(retur=("return_id",)),
@@ -62,6 +67,9 @@ ATURAN_SENDIRI: Dict[str, Callable[[Dict[str, Any]], Awaitable[Klausa]]] = {
     "sales_targets": _atas(akun=("sales_id",)),
     "design_requests": _atas(akun=("assigned_to",)),
     "ekatalog": _atas(akun=("sales_id",)),   # G8-A
+    "visit_plans": _atas(akun=("sales_id",)),   # G6-D
+    "crm_leads": _atas(akun=("owner_id",)),   # G6-D
+    "sales_visits": _kunjungan,   # G6-D: dataset atas `hr_visits`; kunjungan lama dikenali lewat karyawannya
 }
 #: Semua koleksi yang aturan pemiliknya sudah ditulis (registri bersama + `ATURAN_SENDIRI`).
 ATURAN: FrozenSet[str] = frozenset(OWNER_SCOPE) | frozenset(ATURAN_SENDIRI)

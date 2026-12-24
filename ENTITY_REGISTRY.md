@@ -80,6 +80,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Tugas Saya *(G4-E, N5-1)* | `todo_tasks` (tugas manual & berulang per PT; id `tdo_…`), `todo_templates` (templat tugas berulang; id `tdt_…`) | `routers/todo.py` (`/api/todo/tasks*`, `/api/todo/templates*`, `/api/todo/people`; izin `task.*`), `services/todo_service.py` (tugas manual), `services/todo_berulang_service.py` (templat, job `todo_recurring`, pemberitahuan lewat tenggat), `services/role_desk_service.py:tugas_queue` (antrean `tugas_saya` Meja Saya) | model di router (`TugasIn`, `TemplatIn`, `TemplatUbah`, `TeksIn`, `TugaskanIn`, `AlasanIn`) | `TodoView` (menu Tugas Saya: tab Tugas saya, Saya beri, Tim, Berulang), baris Meja Saya |
 | Penjualan Saya *(G4-E, N2-b)* | — (membaca `sales_orders`, `sales_returns`, daftar tagih; tanpa koleksi baru) | `routers/penjualan_saya.py` (`/api/penjualan-saya/{ringkasan,pesanan,retur,outstanding}`), `services/penjualan_saya_service.py` (kelompok status kerja; kepemilikan = `sales_ownership.owner_clause`, outstanding = `customer_service.collection_worklist`) | — | `PenjualanSayaView` (tab Pesanan › Penjualan Saya) |
 | E-katalog untuk pelanggan *(G8-A)* | `ekatalog` (katalog milik satu PT & satu pemilik; id `ekt_…`, `token` acak, `publik` = potret untuk umum), `ekatalog_kunjungan` (jejak dibuka per katalog × pengunjung) | `routers/ekatalog.py` (`/api/ekatalog*`, izin `ekatalog.view/create/update`), `routers/ekatalog_publik.py` (`/api/katalog/{token}`, `…/foto/{kunci}`, `…/jejak` — tanpa akun, berbatas laju), `services/ekatalog_service.py`, `ekatalog_barang.py` (barang yang boleh ditawarkan & penyusun potret), `ekatalog_publik.py`, `ekatalog_halaman.py`, `ekatalog_pdf.py` | model di router (`KatalogIn`, `BarangIn`) | `EkatalogView` (tab Pelanggan › E-katalog; aplikasi HP sales › E-katalog) |
+| Kunjungan & prospek sales *(G6-D gelombang besar)* | `visit_plans` (satu rencana = satu toko/prospek pada satu hari; id `vpl_…`), `hr_visits` (+ `user_id`, `lead_id`, `purpose`, `plan_id`, `check_in/out.{distance_m,far,limit_m}`, `photos[]`, `links[]`, `follow_up_date/_note`), `crm_interactions` (sumber tunggal tindak lanjut bertanggal), `crm_leads` (+ `stage_history[]`, `lost_reason`, `lost_note`) | `routers/visit_plans.py` (`/api/visit-plans*`, `/api/sales-visits*`, `/api/follow-ups*`; izin `customer.view/update` + cakupan data), `routers/hr_tracking.py` (`/api/hr/visits/*`: masuk, keluar, foto, dokumen), `routers/crm_omnichannel.py`, `services/kunjungan_service.py`, `services/kunjungan_rencana.py`, `services/kunjungan_usulan.py`, `services/tindak_lanjut.py` (job `sales_followup_reminder`) | model di router / `schemas_hr_tracking.py` | `VisitsView` (Kunjungan Sales), `LeadsPipeline` (CRM › Prospek), HP sales: Kunjungan, Prospek |
 | Setor Pajak *(G1-B, TAX-S)* | `tax_remittances` (nomor `STP-` per PT; kas keluar `ref_type: tax_remittance`) | `routers/tax_remittances.py` (`/api/tax/remittances*`, izin `tax_remittance.*`), `services/tax_remittance_service.py` | model di router (`SetorPajakInput`, `SetorPajakUbah`, `AlasanInput`) | `TaxCenterView` tab Setor pajak |
 | Kunci Masa Pajak *(PK-40)* | `tax_period_locks` | `routers/tax_center.py` (`/api/tax/periods*`), `services/tax_center_service.py` (`assert_masa_terbuka` dipanggil layanan faktur & PPh) | `TaxPeriodLockInput`, `TaxPeriodUnlockInput` | `TaxCenterView` (Akuntansi & Pajak › Pusat Pajak) |
 | Uang Muka Pemasok *(G5-B: E7, VB-4, O9-3)* | `supplier_prepayments` (nomor `UMP-` per PT; kas keluar `ref_type: supplier_prepayment`, kas masuk kembali `supplier_prepayment_return`), `uang_muka_pemakaian` (pemakaian bernama: potong saat bayar tagihan / faktur makloon, kembali, hangus), `uang_muka_kunci` (kunci kolam berversi per PT × pihak × jenis hutang) | `routers/supplier_prepayments.py` (`/api/supplier-prepayments*`, izin `supplier_prepayment.*` / `expense_bill.*` per jenis hutang), `services/supplier_prepayment_service.py`, `services/uang_muka_pemakaian_service.py`, `services/supplier_advance_service.py` (buku pembantu & `uang_muka_tersedia`), `ap_payment_service` (potong saat bayar, `potong_saat_faktur`) | model di router (`UangMukaIsi`, `_Bayar`, `_Kembali`, `_Hangus`, `_Alasan`) | `SupplierPrepaymentsPanel` (rincian Hutang per Pemasok, rincian Pemasok Non-produk, Makloon 360); potongan di `PaySupplierModal` |
@@ -5423,8 +5424,23 @@ Collection:  hr_visits         Prefix: visit_
 Router:      routers/hr_tracking.py
 Service:     services/tracking_service.py
 Key Fields:  id, employee_id, customer_id, date, check_in{ts,lat,lon,photo_url},
-             check_out{...}, notes, outcome (order|followup|none), linked_so_id,
+             check_out{...}, notes, outcome (enum visit_outcome), linked_so_id,
              status, duration_min, entity_id
+G6-D:        user_id, lead_id, purpose (enum visit_purpose), plan_id; check_in/check_out + accuracy, distance_m,
+             limit_m, far, store_located (peringatan jarak, bukan larangan); photos[]{id, content_type, size, at}
+             (jalur berkas tidak pernah keluar API); links[]{type, id, number}; follow_up_date, follow_up_note
+⚠️ entity_id = SCOPED (per-PT).
+```
+
+#### visit_plans  [G6-D — Rencana kunjungan sales]
+```
+Collection:  visit_plans       Prefix: vpl_ (turunan sales + hari + toko/prospek: kiriman ganda = satu baris)
+Router:      routers/visit_plans.py          Service: services/kunjungan_rencana.py, services/kunjungan_usulan.py
+Key Fields:  id, entity_id, sales_id/_name, customer_id/_name | lead_id, date, urutan, purpose, note, reason,
+             status (rencana|selesai|batal), moved_to, visit_id, created_by/_at
+Aturan:      selesai saat kunjungannya ditutup; pindah hari = baris baru, yang lama batal.
+             Tindak lanjut bertanggal TIDAK disimpan di sini → `crm_interactions` (`follow_up_date`, `follow_up_done_at`,
+             `owner_id`); kunjungan ber-tindak lanjut memakai id tetap `intx_<id kunjungan>`.
 ⚠️ entity_id = SCOPED (per-PT).
 ```
 
@@ -5666,7 +5682,7 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 
 | Collection | Prefix/ID | Penulis utama | Catatan |
 |-----------|-----------|---------------|---------|
-| crm_leads | lead_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Prospek; konversi ke pelanggan lewat pintu `customer_write_service` (kind riwayat `lead`); `customer_id` terisi setelah konversi. |
+| crm_leads | lead_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Prospek; konversi ke pelanggan lewat pintu `customer_write_service` (kind riwayat `lead`); `customer_id` terisi setelah konversi. G6-D: `stage_history[]` (tahap, alasan, siapa, kapan), `lost_reason` (enum `lead_lost_reason`) + `lost_note`. |
 | crm_interactions | intx_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Interaksi/percakapan dengan lead atau pelanggan; `customer_id` + `lead_id`. |
 | customer_feedbacks | cf_ | services/customer_feedback_service.py, routers/customer_feedback.py | Umpan balik pelanggan per pesanan; potret `customer_name`, `sales_name` dari SO. |
 | customer_grade_rules | cgr_ | services/sales_p04_service.py, routers/sales_p04.py, services/grade_master_service.py | Aturan grade per pelanggan; TANPA indeks unik dan TANPA `entity_id` (global) — gabung wajib memilih satu aturan. |
