@@ -31,7 +31,7 @@ async def list_tasks(request: Request, response: Response, line: str = "", entit
     """FIX-5 (B3b LST-01) — tugas AKTIF s.d. 2.000 + riwayat selesai 200 terbaru (aturan lama KN-E50) — kini
     jumlah sungguhan di header `X-Total-Count` (aktif + selesai) dan `X-Truncated` bila TUGAS AKTIF terpotong.
 
-    G3-A — `jenis` (inbound | outbound | sample_cut, dipakai HP gudang) = hanya tugas AKTIF jenis itu, membawa tanggal
+    G3-A — `jenis` (inbound | outbound | sample_cut | keluar, dipakai HP gudang) = hanya tugas AKTIF jenis itu, membawa tanggal
     kirim/datang, kota, dan pengantarnya, dengan saringan pekerjaan yang sama seperti layar komputer."""
     actor = await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)

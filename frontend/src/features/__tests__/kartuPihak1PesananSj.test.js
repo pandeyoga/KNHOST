@@ -178,8 +178,10 @@ test("tabel dokumen ≤ 7 kolom, barang di td[colspan] (halaman 686 px tanpa gul
   for (const t of ["customer-card-orders-table", "customer-card-shipments-table"]) {
     expect(q(t).querySelectorAll(":scope > thead > tr > th").length).toBeLessThanOrEqual(7);
   }
-  expect(q("customer-card-order-items-so1").querySelector("td").getAttribute("colspan")).toBe("7");
-  expect(q("customer-card-shipment-items-shp1").querySelector("td").getAttribute("colspan")).toBe("7");
+  // G5-C — tanggal dan pembayaran turun ke baris kedua: 5 dan 6 kolom. Barang tetap selebar tabelnya.
+  for (const [t, b] of [["customer-card-orders-table", "customer-card-order-items-so1"], ["customer-card-shipments-table", "customer-card-shipment-items-shp1"]]) {
+    expect(Number(q(b).querySelector("td").getAttribute("colspan"))).toBe(q(t).querySelectorAll(":scope > thead > tr > th").length);
+  }
 });
 
 test("galat satu blok tidak mengosongkan blok lain", async () => {
@@ -199,8 +201,7 @@ test("Semua PT: label PT di baris; tanpa entity_id di permintaan", async () => {
 test("PLG-AKHIR (M2): Riwayat Lain menyebut semua pesanan yang tidak dihitung, bukan hanya batal", async () => {
   routes({ "/customers/c1/360": { ...C360(["riwayat"]), stats: { total_orders: 2, lifetime_value: 150000, cancelled_orders: 5 } },
     "/pdf/doc-types": [] });
-  await mount(panel());
-  await click(q("customer-360-tab-riwayat"));
+  await mount(panel());   // G5-C — bagian pertama (di sini satu-satunya) sudah terbuka; menekannya melipatnya
   const teks = nbsp(q("customer-360-ltv").textContent);
   expect(teks).toContain("5 pesanan tidak dihitung (batal/draf/sampel/pengganti)");
   expect(teks).not.toContain("batal tidak dihitung");

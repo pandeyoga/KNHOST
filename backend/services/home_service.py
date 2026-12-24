@@ -359,6 +359,8 @@ async def warehouse_home(entity_id: Optional[Any] = None,
     """Papan antrean gudang — dipakai layar Operasi (WMS) di atas tab-tabnya.
     FIX-1 (UI-04) — `location_ids` = cakupan lokasi kerja aktif (None = semua lokasi)."""
     boards = await _waiting_boards(entity_id, WAREHOUSE_BOARD_KEYS, allowed, actor, location_ids)
+    from services.hp_gudang import lengkapi_papan_transfer
+    await lengkapi_papan_transfer(boards)
     return {"waiting_boards": boards,
             "total_waiting": sum(int(b.get("count") or 0) for b in boards)}
 

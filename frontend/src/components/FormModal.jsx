@@ -115,15 +115,18 @@ export default function FormModal({
     // Mengetik: potret diambil SEBELUM nilai berubah (beforeinput), ditandai saat berubah (input/change).
     const kartu = cardRef.current;
     const sebelum = () => potret();
+    // Pilihan (select tersembunyi milik pustaka) mengabari `change` juga saat nilainya diisi sistem; pilihan pengguna sendiri
+    // sudah tertangkap di `tekan`.
+    const berubah = (e) => { if (!e.target?.matches?.('select[aria-hidden="true"]')) sentuh(); };
     kartu?.addEventListener("beforeinput", sebelum, true);
     kartu?.addEventListener("focusin", sebelum, true);
     kartu?.addEventListener("input", sentuh, true);
-    kartu?.addEventListener("change", sentuh, true);
+    kartu?.addEventListener("change", berubah, true);
     return () => {
       kartu?.removeEventListener("beforeinput", sebelum, true);
       kartu?.removeEventListener("focusin", sebelum, true);
       kartu?.removeEventListener("input", sentuh, true);
-      kartu?.removeEventListener("change", sentuh, true);
+      kartu?.removeEventListener("change", berubah, true);
     };
   }, [open]);
 

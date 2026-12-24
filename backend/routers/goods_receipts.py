@@ -151,24 +151,38 @@ async def grn_save_catalog(grn_id: str, line_no: int, body: GRNCatalogIn, reques
     return await gs.save_line_to_catalog(grn_id, line_no, body, actor, ctx)
 
 
+def _pt_profil(ctx) -> List[str]:
+    """G3-B — PT yang profil bacanya boleh dilihat: orang gudang menerima barang semua PT di gudangnya, jadi profilnya
+    mengikuti PT surat jalannya; akun lain tetap PT yang sedang dipilih."""
+    return list(ctx.allowed_entity_ids) if ctx.lintas_pt_gudang else [ctx.active_entity_id or ""]
+
+
+def _satu_pt_profil(ctx, entity_id: str) -> str:
+    pt = (entity_id or "").strip() or ctx.active_entity_id or ""
+    if pt not in _pt_profil(ctx):
+        raise HTTPException(status_code=403, detail="Profil surat jalan PT ini di luar pekerjaan Anda.")
+    return pt
+
+
 @router.get("/goods-receipts/dn-profiles")
 async def grn_dn_profiles(request: Request) -> List[Dict[str, Any]]:
     _, ctx = await _act(request, "view")
-    return await sdp.list_profiles(ctx.active_entity_id or "")
+    return await sdp.list_profiles(_pt_profil(ctx))
 
 
 @router.get("/goods-receipts/dn-profiles/{partner_id}")
-async def grn_dn_profile(partner_id: str, request: Request) -> Dict[str, Any]:
+async def grn_dn_profile(partner_id: str, request: Request, entity_id: str = "") -> Dict[str, Any]:
     _, ctx = await _act(request, "view")
-    return await sdp.get_profile(ctx.active_entity_id or "", partner_id) or {}
+    return await sdp.get_profile(_satu_pt_profil(ctx, entity_id), partner_id) or {}
 
 
 @router.patch("/goods-receipts/dn-profiles/{partner_id}")
-async def grn_dn_profile_patch(partner_id: str, body: GRNProfilePatch, request: Request) -> Dict[str, Any]:
+async def grn_dn_profile_patch(partner_id: str, body: GRNProfilePatch, request: Request, entity_id: str = "") -> Dict[str, Any]:
     actor, ctx = await _act(request, "review")
-    res = await sdp.patch_profile(ctx.active_entity_id or "", partner_id, body)
+    pt = _satu_pt_profil(ctx, entity_id)
+    res = await sdp.patch_profile(pt, partner_id, body)
     await audit(actor["name"], "supplier_dn_profile_updated", "supplier_dn_profile", partner_id,
-                body.model_dump(exclude_none=True), scope_entity_id=ctx.active_entity_id)
+                body.model_dump(exclude_none=True), scope_entity_id=pt)
     return res
 
 

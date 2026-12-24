@@ -34,7 +34,9 @@ async def _pratinjau(klien, h, **spec):
 
 async def test_unduhan_penjualan_saya_mengikuti_kelompok_status(klien, db, data):
     r = (await klien.get("/api/penjualan-saya/ringkasan", headers=data["h1"])).json()
-    assert r["kelompok"]["semua"]["count"] == 5 and r["kelompok"]["keep"]["count"] == 3
+    # G5-C (keputusan pemilik) — Keep = barangnya ada dan ditahan: pesanan yang masih menunggu barang pindah ke Pending (dulu 3).
+    n = {k: r["kelompok"][k]["count"] for k in ("semua", "keep", "pending_stok", "belum_verifikasi")}
+    assert n == {"semua": 5, "keep": 2, "pending_stok": 1, "belum_verifikasi": 3}
     for k in r["urutan"]:
         layar = (await klien.get("/api/penjualan-saya/pesanan", headers=data["h1"],
                                  params={"kelompok": k, "page": 1, "page_size": 100})).json()

@@ -118,13 +118,15 @@ test("sukses → label perlu dicetak ulang + tombol Cetak ulang label (alasan da
   await setNilai(tid("roll-correction-reason"), "lot salah ketik");
   await klik(tid("roll-correction-next"));
   expect(tid("roll-correction-diff-lot").textContent).toBe("LotLOT 7LOT 8");
+  mockGet.mockImplementation(() => Promise.resolve({ data: { printers: [{ id: "prn_1", nama: "Printer RFID", lokasi: "Gudang", status: "siap", status_label: "Siap" }] } }));
   await klik(tid("roll-correction-save"));
   expect(tid("roll-correction-done").textContent).toContain("KOR-RL-00026-1");
+  expect(tid("roll-correction-printer")).not.toBeNull();                     // G3-B — printer tujuan bisa dipilih
   expect(tid("roll-correction-label-outdated")).not.toBeNull();
   mockPost.mockImplementationOnce(() => Promise.resolve({ data: { job_number: "PJ-2612-0009" } }));
   await klik(tid("roll-correction-reprint"));
   expect(mockPost.mock.calls[1]).toEqual(["/api/rfid/rolls/roll_1/reprint-label",
-    { reason_code: "data_changed", note: "Koreksi KOR-RL-00026-1" }]);
+    { reason_code: "data_changed", note: "Koreksi KOR-RL-00026-1", printer_id: "prn_1" }]);
   expect(tid("roll-correction-reprint-ok").textContent).toContain("PJ-2612-0009");
   await klik(tid("roll-correction-finish"));
   expect(done).toHaveBeenCalled();

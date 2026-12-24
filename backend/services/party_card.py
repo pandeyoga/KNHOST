@@ -24,11 +24,17 @@ Izin = Tuple[str, str]
 CUSTOMER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
     ("ringkasan", (("payment_plan", "view"), ("credit_profile", "view"))),   # kepala: eksposur, plafon, lewat tempo
     ("pesanan_sj", (("order", "view"), ("wms", "view"))),                     # G4-A — Pesanan & Surat Jalan berbarang
+    ("barang", (("order", "view"),)),                                        # G5-C (S15) — barang yang sering dibeli
+    ("faktur", (("order", "view"),)),                                        # G5-C (S15) — Faktur Komersial + faktur pajak
     ("tagihan", (("payment_plan", "view"),)),                                # Tagihan & Jadwal
     ("pembayaran", (("ar_receipt", "view"),)),                               # kwitansi, deposit, saldo kredit
     ("denda_kasus", (("penalty", "view"), ("finance_case", "view"))),        # Denda & Kasus
     ("tindak_lanjut", (("order", "view"),)),                                 # bagian tindak lanjut …/360
     ("rekening_koran", (("credit_profile", "view"), ("ar_receipt", "view"))),
+    ("harga", (("pricelist", "view"), ("price_approval", "view"))),          # G5-C (S15) — harga langganan & harga khusus
+    ("retur", (("sales_return", "view"),)),                                  # G5-C (S15) — retur toko ini
+    ("kunjungan", (("customer", "view"),)),                                  # G5-C (S15) — tanpa nominal
+    ("alamat", (("customer", "view"),)),                                     # G5-C (S15) — alamat & kontak, tanpa nominal
     ("riwayat", (("order", "view"),)),                                       # Riwayat Lain: pesanan, dokumen, harga, sample
 )
 

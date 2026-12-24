@@ -38,7 +38,7 @@ _BATAL = {"rejected": "Ditolak", "cancelled": "Dibatalkan"}
 JENIS: Dict[str, Dict[str, Any]] = {
     "sales_order": _J("Pesanan", "sales_orders", "sales_order", _S(
         {"draft": "Draf", "reserved": "Dipesan", "waiting_approval": "Menunggu persetujuan", "approved": "Disetujui",
-         "waiting_stock": "Menunggu stok", "confirmed": "Terkonfirmasi", "partially_picked": "Sebagian diambil",
+         "waiting_stock": "Pending (menunggu barang)", "confirmed": "Terkonfirmasi", "partially_picked": "Sebagian diambil",
          "picked": "Sudah diambil", "partially_shipped": "Sebagian dikirim", "shipped": "Dikirim"},
         {"done": "Selesai", "delivered": "Selesai", "expired": "Kedaluwarsa", **_BATAL}),
         pic=("sales_id",), tenggat=("delivery_date", "pickup_date"), gudang=("fulfillment_site_id",)),
@@ -132,6 +132,12 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "lead": _J("Prospek", "crm_leads", "lead", _S(
         {"new": "Baru", "qualified": "Kualifikasi", "proposal": "Penawaran"},
         {"won": "Menang", "lost": "Kalah"}), nomor=("name", "id"), field="stage", pic=("owner_id",)),
+}
+
+#: G5-C — keadaan BARANG sebuah pesanan (Keep / Pending) dan keadaan pemeriksaannya. Satu sumber nama untuk semua layar,
+#: pemberitahuan, dan unduhan; hitungannya di `services/keep_pending.py`.
+KEADAAN_BARANG: Dict[str, str] = {
+    "keep": "Keep", "pending": "Pending", "belum_verifikasi": "Belum diverifikasi Admin Sales",
 }
 
 #: Koleksi → jenis-jenisnya. Tugas gudang satu koleksi berisi dua jenis, dibedakan `saring`.
@@ -249,4 +255,5 @@ def kamus_layar() -> Dict[str, Any]:
     return {"_catatan": "Dibangkitkan dari backend/doc_status_registry.py. Jangan disunting; jalankan "
                         "`python scripts/buat_kamus_status.py`.",
             "jenis": {k: {"label": m["label"], "ranah": m["ranah"]} for k, m in JENIS.items()},
-            "ranah": {m["ranah"]: {s: t for s, (t, _b) in m["status"].items()} for m in JENIS.values()}}
+            "ranah": {**{m["ranah"]: {s: t for s, (t, _b) in m["status"].items()} for m in JENIS.values()},
+                      "keadaan_barang": dict(KEADAAN_BARANG)}}

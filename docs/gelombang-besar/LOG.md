@@ -170,6 +170,14 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des · **Pemilik:** semua foto ikut pindah ke Cloudflare, termasuk foto toko, kunjungan, absensi, dan bukti uang (G9-A).- 24 Des · G6-A: sales hanya membaca tanggal dan pilihan sebab mundur; alasan bebas (bisa memuat harga atau nama pemasok) tetap di riwayat dokumennya.
   Revisi PO pesanan khusus yang memundurkan tanggal wajib memilih sebabnya. Catatan internal tidak tercetak; yang tercetak "Arahan untuk pembuat".
 - 24 Des · Surat sample ke pemasok tetap mencetak nama pelanggan seperti selama ini; menunggu jawaban pemilik.
+- 24 Des · G8-B: Meja Saya dan Tugas Saya dilebur menjadi Kotak Kerja. Tugas dari dokumen selesai atau batal bersama dokumennya; yang ditutup orang tidak
+  dibuat ulang. Saat pertama jalan, hanya pekerjaan berumur paling lama 1 hari yang dikabarkan. Tugas menagih satu per toko tanpa nominal. Kanal hanya
+  terlihat anggotanya; yang membuat dan mengubahnya pemegang izin tugas berulang. Kabar obrolan tidak menyalin isi pesan.
+- 24 Des · G5-C: pesanan yang sebagian barangnya ada dan sebagian ditunggu tampil sekali di Pending pada daftar per pesanan; pada daftar per barang tiap jumlah
+  di tempatnya. "Pesan lagi" membuka kasir untuk toko itu; jumlahnya tetap diisi sales. Lepas barang tidak meminta alasan, sama seperti hari ini.
+- 24 Des · G3-B: retur yang semua barangnya tanpa nomor roll boleh dicatat "sudah sampai" oleh petugas gudang (izin pindai), sekali saja; retur campuran tetap dipindai
+  per roll. Roll yang menunggu periksa mutu tidak ditawari rak biasa. Roll belum bertag hanya bisa dilewati saat muat dengan alasan, oleh yang berizin.
+  Riwayat absen hanya sampai hari ini. iPhone sungguhan belum dicoba.
 
 ## Temuan di luar unit
 

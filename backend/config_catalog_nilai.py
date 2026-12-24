@@ -55,11 +55,12 @@ E("ar.default_credit_limit", group="uang-masuk", section="kredit", type="money",
 # ── Penjualan (#5, #6, #8, #9, #51) ────────────────────────────────────────────────────────────────────────────────
 E("sales.reservation_days", group="harga-diskon", section="alur-pesanan", type="duration", default=3, min=1, max=60,
   step=1, unit="hari", scopes=_GE,
-  label="Masa reservasi stok pesanan (hari)",
-  help="Pesanan yang belum disetujui melepas stok cadangannya setelah sekian hari.",
-  impact="Berlaku untuk pesanan yang dibuat sesudah perubahan; pesanan lama tetap memakai tanggal kedaluwarsanya.",
+  label="Lama barang ditahan, Keep (hari)",
+  help="Barang yang ditahan untuk pesanan yang belum disetujui dilepas setelah sekian hari. Tombol Perpanjang di layar "
+       "Keep & Pending menambah waktu sebanyak ini, dihitung dari saat ditekan.",
+  impact="Berlaku untuk pesanan dan perpanjangan sesudah perubahan; pesanan lama tetap memakai tanggalnya.",
   example="3 → pesanan dibuat Senin pukul 10.00 dan belum disetujui melepas stoknya Kamis pukul 10.00",
-  consumers=("services/inventory_service.py:reservation_expires_at",), **_P)
+  consumers=("services/inventory_service.py:reservation_expires_at", "services/keep_pending.py:batas_pt"), **_P)
 
 # LB-T1 — Lapor Bayar CBD & DP: lama pesanan yang wajib bayar dulu menunggu bukti bayar sebelum tahannya jatuh tempo.
 # Pembaca SATU-SATUNYA: `services/pay_hold_service.py:due_at` (dipanggil `start` saat tahan dimulai → `pay_hold.due_at`,
@@ -414,7 +415,7 @@ E("ar.meja_kredit_riwayat_hari", group="pembayaran-pelanggan", section="penagiha
 E("sales.meja_ditolak_hari", group="persetujuan", section="meja-kerja", type="duration", default=7, min=1, max=90,
   step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
   label="Meja Sales: pesanan ditolak tampil (hari)",
-  help="Pesanan sales yang ditolak atau dibatalkan tetap tampil di antrean \"Ditolak / dibatalkan\" Meja Saya selama "
+  help="Pesanan sales yang ditolak atau dibatalkan tetap tampil di antrean \"Ditolak / dibatalkan\" Kotak Kerja selama "
        "sekian hari sejak terakhir diubah.",
   impact="Judul dan isi antrean Ditolak / dibatalkan di meja sales mengikuti angka ini.",
   example="7 → pesanan ditolak 1 Desember tampil sampai 8 Desember",
@@ -423,7 +424,7 @@ E("desk.umur_jingga_hari", group="persetujuan", section="meja-kerja", type="dura
   step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
   label="Meja kerja: umur jingga mulai (hari)",
   help="Baris antrean di meja kerja yang sudah menunggu sekian hari ditulis jingga.",
-  impact=("Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
+  impact=("Warna umur baris antrean di Kotak Kerja, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
           "berubah. Meja potong dan Meja Admin Sample belum ikut (tetap 3 dan 7 hari)."),
   example="3 → dokumen menunggu 4 hari ditulis jingga",
   consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_merah_hari",), risk="low")
@@ -431,7 +432,7 @@ E("desk.umur_merah_hari", group="persetujuan", section="meja-kerja", type="durat
   step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
   label="Meja kerja: umur merah mulai (hari)",
   help="Baris antrean yang sudah menunggu sekian hari, atau yang sudah lewat jatuh tempo, ditulis merah.",
-  impact=("Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
+  impact=("Warna umur baris antrean di Kotak Kerja, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
           "berubah. Meja potong dan Meja Admin Sample belum ikut (tetap 3 dan 7 hari)."),
   example="7 → dokumen menunggu 8 hari ditulis merah",
   consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_jingga_hari",), risk="low")

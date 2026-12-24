@@ -287,9 +287,10 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              # grup induknya `settings-documents` sudah ditambahkan di bawah (KP-T5). `settings-cfg-notify` = alias.
              "settings-cfg-documents", "settings-cfg-notify"],
      "sensitive": True},
-    # G4-E (N5-1) — Tugas Saya: tugas manual & berulang per staf (menu `todo-tasks`; antrean `tugas_saya` di Meja Saya).
-    {"id": "tasks", "group": "Alat", "label": "Tugas Saya",
-     "description": "Daftar tugas pribadi: tugas manual (buat, tugaskan, tenggat, selesai, komentar) dan tugas berulang.",
+    # G4-E (N5-1), G8-B — tugas dan obrolan di Kotak Kerja. Menunya `my-desk` mengikuti izin Lihat tugas
+    # (`role_registry.apply_traits`); `todo-tasks` = id lamanya, kini alias ke sana.
+    {"id": "tasks", "group": "Alat", "label": "Tugas & Kotak Kerja",
+     "description": "Kotak Kerja: tugas manual, otomatis, dan berulang, delegasi, obrolan, dan kanal tim.",
      "resources": ["task"], "nav": ["todo-tasks"]},
     {"id": "scheduler", "group": "Organisasi", "label": "Penjadwal & Notifikasi Otomatis",
      "description": "Jadwal tugas otomatis (pengingat, ringkasan, sinkronisasi) dan saluran notifikasi otomatisnya.",
@@ -822,13 +823,13 @@ ACTION_LABEL.update({"cash_holding.view": "Lihat titipan tunai (milik sendiri; s
                      "cash_holding.create": "Ajukan setoran titipan sendiri",
                      "cash_holding.approve": "Terima atau tolak setoran titipan"})
 # LB-T1 — Lapor Bayar CBD & DP (modul Uang Masuk, Piutang & Faktur Pajak): melapor, memutus.
-# G4-E (N5-1) — Tugas Saya: tugas manual & berulang.
-RESOURCE_LABEL["task"] = "Tugas Saya"
-ACTION_LABEL.update({"task.view": "Lihat dan selesaikan tugas yang ditugaskan kepada saya atau saya buat; beri komentar",
+# G4-E (N5-1), G8-B — tugas di Kotak Kerja.
+RESOURCE_LABEL["task"] = "Tugas & Kotak Kerja"
+ACTION_LABEL.update({"task.view": "Buka Kotak Kerja: lihat dan selesaikan tugas saya, tulis di obrolan tugas dan kanal",
                      "task.create": "Buat tugas untuk diri sendiri",
                      "task.assign": "Tugaskan pekerjaan kepada orang lain di PT yang sama",
                      "task.view_team": "Lihat tugas orang lain dalam cakupan data peran (tim / semua)",
-                     "task.template_manage": "Kelola templat tugas berulang (jadwal dan penerima)"})
+                     "task.template_manage": "Kelola tugas berulang (jadwal dan penerima) dan kanal tim"})
 RESOURCE_LABEL["payment_report"] = "Lapor Bayar Pelanggan"
 ACTION_LABEL.update({"payment_report.create": "Laporkan pelanggan sudah bayar (CBD & DP) dan unggah bukti",
                      "payment_report.decide": "Terima atau tolak laporan bayar lalu catat uang masuk"})

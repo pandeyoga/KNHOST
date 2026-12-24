@@ -43,6 +43,7 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 
 | Hal | Pertanyaan | Sementara |
 |---|---|---|
+| Alasan saat Lepas barang | Apakah melepas barang Keep wajib menyebut alasan? | Tidak wajib, sama seperti hari ini |
 | PPN atas ongkir | Apakah ongkir yang ditagih ke pelanggan kena PPN? (konsultan pajak) | Tarif diambil dari pengaturan, bawaan tanpa PPN dan sakelar penagihan ongkir mati |
 | Pajak dari audit | Dua butir pajak (D15, D16) | Tidak diubah |
 | Cadangan di luar server | Lokasi salinan dan jam pengerjaan di server (D10) | Skrip dan petunjuk disiapkan, tidak dijalankan |

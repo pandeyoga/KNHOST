@@ -47,7 +47,7 @@ export const grnApi = {
   partners: (partner_type) => axios.get(`${GRN}/partners`, { params: { partner_type } }).then((r) => r.data),
   variance: (since) => axios.get(`${GRN}/supplier-variance`, { params: { since } }).then((r) => r.data),
   profiles: () => axios.get(`${GRN}/dn-profiles`).then((r) => r.data),
-  patchProfile: (partnerId, body) => axios.patch(`${GRN}/dn-profiles/${partnerId}`, body).then((r) => r.data),
+  patchProfile: (partnerId, body, entityId = "") => axios.patch(`${GRN}/dn-profiles/${partnerId}`, body, { params: entityId ? { entity_id: entityId } : {} }).then((r) => r.data),
   docVariance: (params) => axios.get(`${GRN}/doc-variance`, { params }).then((r) => r.data),
   saveCatalog: (id, lineNo, body) => axios.post(`${GRN}/${id}/lines/${lineNo}/save-catalog`, body).then((r) => r.data),
   usage: (month) => axios.get(`${GRN}/usage`, { params: { month } }).then((r) => r.data),

@@ -113,8 +113,8 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
                                                 "daftar pesanan hanya untuk pembuat permintaan (can design_request.create)",
                                                 salah_satu(("design_request", "create"))),
     ("design-requests", "/design/reports/by-designer"): Pagar(
-        "features/design/DesignRequestsView.jsx", 'const canReport = can(currentUser?.permissions, "design_request", "report");',
-        "tab 'Rapor Desainer' hanya bila can(design_request.report)", salah_satu(("design_request", "report"))),
+        "features/design/DesignRequestsView.jsx", 'const canReport = can(currentUser?.permissions, "design_request", "report") && canOpen("designer-kpi");',
+        "tombol 'Rapor desainer' (membuka layarnya) hanya bila can(design_request.report)", salah_satu(("design_request", "report"))),
     # ── Pembelian & hutang
     ("contra-bons", "/suppliers"): Pagar("features/purchasing/contrabon/ContraBonsView.jsx", "if (!canWrite) return;",
                                          "wizard Kontrabon baru hanya bila canWrite = can(contra_bon.create)",
@@ -131,7 +131,7 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
        for p in ("/finance/budget-keys", "/makloon-orders/claims", "/makloon-orders/claims/stats",
                  "/makloon-partners/scorecard", "/warehouses", "/supplier-contracts", "/supplier-contracts/policy",
                  "/supplier-contracts/stats", "/makloons", "/process-stages")},
-    ("purchasing", "/rfid/labels"): Pagar("features/admin/po/PODetailPanel.jsx", 'can(currentUser?.permissions, "wms", "view") && (',
+    ("purchasing", "/rfid/labels"): Pagar("features/admin/po/PODetailPanel.jsx", 'can(perms, "wms", "view") && <PrintPoLabelsButton',
                                           "PrintPoLabelsButton hanya bila can(wms.view)", salah_satu(("wms", "view"))),
     # ── Kas kecil
     **{("petty-cash", p): Pagar("features/pettycash/PettyCashView.jsx", 'const lihatDanaTetap = can(perms, "cash", "view");',
@@ -165,6 +165,20 @@ for (_v, _p), _pg in list(PAGAR_DI_KODE.items()):
         continue
     for _s in _SAUDARA_RD:
         PAGAR_DI_KODE.setdefault((_s, _p), _pg)
+# G8-B — hanya Kotak Kerja (sesudah penyalinan ke meja saudara di atas): pemuat formulir tugas & kanal berhenti sebelum
+# memanggil bila izinnya tidak dipegang.
+PAGAR_DI_KODE.update({
+    ("my-desk", "/todo/people"): Pagar(
+        "features/todo/TodoFormModal.jsx", "if (!bolehMenugaskan || tugas) return undefined;",
+        "daftar orang hanya dimuat bila can(task.assign)", salah_satu(("task", "assign"))),
+    **{("my-desk", p): Pagar("features/todo/TodoFormModal.jsx", "if (!bolehDokumen || tugas) return undefined;",
+                             "pencarian dokumen hanya bila can(document.view); jenis dokumen (Jejak Dokumen) tidak dipanggil di sini",
+                             salah_satu(("document", "view")))
+       for p in ("/documents/trace-search", "/documents/ref-types")},
+    ("my-desk", "/kerja/kanal/pilihan"): Pagar(
+        "features/kerja/KanalPanel.jsx", "const buatBaru = data?.boleh_kelola ?",
+        "formulir kanal hanya terbuka lewat tombol pengelola (`boleh_kelola` = task.template_manage)", salah_satu(("task", "template_manage"))),
+})
 for _p in ("/inspections/meta", "/inspections/meta/ref-docs", "/inspections/queue/qc-tasks"):
     PAGAR_DI_KODE[("warehouse-admin-desk", _p)] = Pagar(
         _RDA, 'return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row : { ...row, action_kind: "open" };',

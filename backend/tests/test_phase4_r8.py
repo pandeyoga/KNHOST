@@ -1,6 +1,6 @@
 """Fase 4 · R8 (26 Okt 2026) — sisa backend SO & QC. Uji tingkat layanan, TANPA HTTP.
 
-* Label status SO (keputusan pemilik #2) — `menunggu_stok` ("Menunggu stok (backorder)") HANYA status `waiting_stock`;
+* Label status SO (keputusan pemilik #2) — `menunggu_stok` ("Pending (menunggu barang)") HANYA status `waiting_stock`;
   SO tahap lain yang masih bersisa kurang stok = `sebagian_menunggu_stok`. `sub_status` tersimpan lama dibaca ulang.
 * SO MATI — `so_approvals.closed_order_message` (dasar 409 `SO_CLOSED` di `decide` & `approve`), `dead_order_patch`;
   `so_transition` ke `cancelled` & `expire_old_reservations` menutup entri `pending_approvals` yang masih menunggu,
@@ -92,8 +92,8 @@ def test_label_backorder_hanya_waiting_stock():
     assert derive_stage_substatus({"status": "partially_shipped", "backorders": [{"backorder_qty": 3}]})[1] == \
         ["sebagian_dikirim", "sebagian_menunggu_stok"]
     assert derive_stage_substatus({"status": "cancelled", "has_backorder": True}) == ("Cancelled", ["dibatalkan"])
-    assert SUBSTATUS_LABELS["menunggu_stok"] == "Menunggu stok (backorder)"
-    assert SUBSTATUS_LABELS["sebagian_menunggu_stok"] == "Sebagian menunggu stok"
+    assert SUBSTATUS_LABELS["menunggu_stok"] == "Pending (menunggu barang)"
+    assert SUBSTATUS_LABELS["sebagian_menunggu_stok"] == "Sebagian Pending"
 
 
 def test_sub_status_tersimpan_lama_dibaca_ulang():

@@ -26,7 +26,7 @@ export const salesAdminDesk = (params = {}) =>
 export const financeDesk = (params = {}) =>
   axios.get(`${API}/finance/desk`, { params }).then((r) => r.data);
 
-/** U-2 (2026-09) — Meja Saya: peran admin/manager/sales/warehouse/designer/driver. */
+/** U-2 (2026-09) — antrean pribadi per peran (bagian Kotak Kerja). */
 export const myDesk = (params = {}) =>
   axios.get(`${API}/desks/me`, { params }).then((r) => r.data);
 
@@ -134,7 +134,7 @@ const BADGE_LABEL = {
   draft: "Draf",
   reserved: "Dipesan",
   waiting_approval: "Menunggu persetujuan",
-  waiting_stock: "Menunggu stok",
+  waiting_stock: "Pending (menunggu barang)",
   approved: "Disetujui",
   confirmed: "Dikonfirmasi",
   partially_picked: "Sebagian diambil",
@@ -204,7 +204,8 @@ const BADGE_GROUP = {
          // F1 — kartu mutasi berkode: perlu dicek Finance
          "nominal_beda", "kode_ganda", "rekening_beda", "rekening_tolak_cara", "pesanan_mati", "sudah_lunas", "laporan_beda",
          "laporan_diproses", "laporan_dan_kwitansi", "periode_tutup", "pt_tidak_jelas", "selisih_perlu_putusan",
-         "otomatis_mati", "kemungkinan_ganda", "diajukan_batal", "mendekati tenggat"],
+         "otomatis_mati", "kemungkinan_ganda", "diajukan_batal", "mendekati tenggat",
+         "prioritas tinggi", "belum dijawab", "belum diambil", "perlu diperiksa"],   // G8-B — tugas
   ok: ["approved", "confirmed", "picked", "shipped", "dispatched", "done", "covered", "delivered", "terkirim", "packed", "loaded"],
   info: ["reserved", "submitted", "open", "partially_picked", "partially_shipped", "picking", "packing", "loading",
          "scheduled", "prepared", "in_transit", "receiving", "assigned", "in_progress", "kewajiban", "info", "low",
@@ -323,8 +324,8 @@ export const FINANCE_QUEUE_TARGET = {
 
 /** G3-A — antrean Meja Saya yang dibangun pembangun Meja Keuangan (dirakit dari izin): tujuan per antrean. */
 const ME_QUEUE_TARGET = {
-  // G4-E (N5-1) — baris "Tugas saya" membuka rincian tugas di layar Tugas Saya.
-  tugas_saya: { view: "todo-tasks", nav_id: "todo-tasks", focus_type: "todo_task" },
+  // G4-E (N5-1), G8-B — baris tugas membuka jendela tugasnya di Kotak Kerja.
+  tugas_saya: { view: "my-desk", nav_id: "my-desk", focus_type: "todo_task" },
   opname_kas_jatuh_tempo: FINANCE_QUEUE_TARGET.opname_kas_jatuh_tempo,
 };
 

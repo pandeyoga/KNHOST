@@ -89,7 +89,8 @@ test("R5 Pusat Persetujuan: entri SO mati & override tertaut SO tidak tampil; ov
   expect(queueLink({ key: "od_cancel_credit_note", view: "finance-desk" }, () => true)).toEqual({ view: "finance-desk" });
 });
 
-test("R5 Backorder = status Menunggu stok; sisa pendingan SO hidup = 'Sebagian menunggu stok'; SO batal tanpa penanda", async () => {
+// G5-C (keputusan pemilik Des 2026: satu kosakata) — "Backorder/Menunggu stok" kini "Pending", "Sebagian menunggu stok" = "Sebagian Pending".
+test("R5 Pending = status Menunggu stok; sisa SO hidup = 'Sebagian Pending'; SO batal tanpa penanda", async () => {
   expect(isBackorderSo({ status: "waiting_stock" })).toBe(true);
   expect(isBackorderSo({ status: "reserved", has_backorder: true })).toBe(false);
   expect(hasPartialBackorder({ status: "reserved", has_backorder: true })).toBe(true);
@@ -106,10 +107,10 @@ test("R5 Backorder = status Menunggu stok; sisa pendingan SO hidup = 'Sebagian m
   const { host } = await mount(<OrdersView orders={[]} user={{ role: "admin", permissions: {} }} />);
   expect(q(host, "order-backorder-chip-bo")).not.toBeNull();
   expect(q(host, "order-backorder-chip-pt")).toBeNull();
-  expect(q(host, "order-partial-stock-chip-pt").textContent).toBe("Sebagian menunggu stok");
+  expect(q(host, "order-partial-stock-chip-pt").textContent).toBe("Sebagian Pending");
   expect(q(host, "order-backorder-chip-cx")).toBeNull();
   expect(q(host, "order-partial-stock-chip-cx")).toBeNull();
-  expect(q(host, "orders-backorder-hint").textContent).toContain("1 SO lain (tahap lain) sebagian masih menunggu stok");
+  expect(q(host, "orders-backorder-hint").textContent).toContain("1 pesanan di tahap lain masih menunggu sebagian barangnya");
 });
 
 describe("R5 Pengaturan: /config/health hanya untuk pemegang settings.view", () => {

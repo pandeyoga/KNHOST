@@ -112,6 +112,12 @@ async def _todo_recurring_job():
     return await job_todo_recurring()
 
 
+async def _tugas_otomatis_job():
+    """G8-B — samakan tugas otomatis dengan pekerjaan dokumennya (impor tunda: tanpa siklus)."""
+    from services.tugas_otomatis import job_sapuan
+    return await job_sapuan()
+
+
 async def _sales_followup_job():
     """G6-D — pengingat tindak lanjut sales yang jatuh hari ini (impor tunda: tanpa siklus)."""
     from services.tindak_lanjut import job_pengingat
@@ -187,10 +193,10 @@ JOBS: List[Dict[str, Any]] = [
      "link": "operations"},
     # ── FIX-3b (B3a STK-11, B2b ANOM-06 / K-B2b-12) ─────────────────────────
     {"id": "reservation_expiry", "label": "Kedaluwarsa Reservasi Pesanan",
-     "description": "Pesanan yang BELUM disetujui (Dicadangkan / Menunggu persetujuan) dan masa reservasinya "
+     "description": "Pesanan yang BELUM disetujui (Dipesan / Menunggu persetujuan) dan masa reservasinya "
                     "(menurut pengaturan masa reservasi) "
                     "lewat dibuat Kedaluwarsa; roll yang dicadangkan dilepas kembali ke stok. Pesanan yang sudah "
-                    "disetujui atau menunggu barang (backorder) tidak kedaluwarsa karena masa reservasi; pesanan "
+                    "disetujui atau menunggu barang (Pending) tidak kedaluwarsa karena masa reservasi; pesanan "
                     "yang wajib bayar dulu kedaluwarsa bila batas bayarnya lewat (uang yang sudah masuk menjadi "
                     "titipan pelanggan). Pesanan dengan laporan bayar yang masih menunggu dicek Finance tidak "
                     "dikedaluwarsakan — Finance diberi tahu; laporan bayar yang tertinggal di pesanan batal/"
@@ -221,11 +227,11 @@ JOBS: List[Dict[str, Any]] = [
      "link": ""},
     # ── PS-21 (quick win operasional) ─────────────────────────────────────
     {"id": "po_arrival", "label": "Barang PO Datang",
-     "description": "Penerimaan barang PO (GR) yang selesai dalam jendela jam yang diatur (bawaan 24) → beri tahu MD/manager, gudang, dan sales yang punya pesanan pendingan atas produk itu.",  # KP-T7
+     "description": "Penerimaan barang PO (GR) yang selesai dalam jendela jam yang diatur (bawaan 24) → beri tahu MD/manager, gudang, dan sales yang pesanannya Pending atas barang itu.",  # KP-T7
      "kind": "interval", "interval_hours": 2, "fn": ops.job_po_arrival,
      "link": "purchasing"},
-    {"id": "backorder_ready", "label": "Barang Pendingan Siap",
-     "description": "Order dengan pendingan (backorder) yang stoknya sudah tersedia di gudang → beri tahu sales pemegang akun agar bisa follow-up pelanggan. Barang yang tiba saat pesanannya sedang disimpan orang lain juga dicoba diisi lagi di sini.",
+    {"id": "backorder_ready", "label": "Barang Pending Siap",
+     "description": "Pesanan Pending yang barangnya sudah ada di gudang → beri tahu sales pesanan dan pemegang tokonya agar bisa mengabari pelanggan. Barang yang tiba saat pesanannya sedang disimpan orang lain juga dicoba diisi lagi di sini.",
      "kind": "interval", "interval_hours": 2, "fn": ops.job_backorder_ready,
      "link": "orders"},
     {"id": "ar_due_soon", "label": "Piutang Mendekati Jatuh Tempo",   # KP-T7 — hari pengingat kini pengaturan
@@ -274,6 +280,13 @@ JOBS: List[Dict[str, Any]] = [
                     "tenggat bawaan, pemberitahuan lewat tenggat, harian hanya hari kerja). Idempotent: satu tugas per templat "
                     "per periode per penerima dan satu pemberitahuan per tugas, jadi boleh dijalankan berkali-kali.",
      "kind": "daily", "hour": 5, "minute": 35, "fn": _todo_recurring_job, "link": "todo-tasks"},
+    # ── G8-B ─────────────────────────────────────────────────────────────
+    {"id": "tugas_otomatis", "label": "Tugas Otomatis dari Dokumen",
+     "description": "Memastikan setiap pekerjaan dokumen (ambil barang, labdip ditolak, retur siap diperiksa, tagihan lewat jatuh "
+                    "tempo, dan lain-lain) punya tugas di Kotak Kerja, dan menutup tugas yang pekerjaannya sudah selesai. Tugas "
+                    "biasanya sudah dibuat seketika; sapuan ini menyusulkan yang terlewat. Aturannya di Pengaturan › Persetujuan, "
+                    "pengingat & dokumen › Meja kerja. Aman dijalankan berkali-kali.",
+     "kind": "interval", "interval_minutes": 5, "fn": _tugas_otomatis_job, "link": "my-desk"},
     # ── G6-D ─────────────────────────────────────────────────────────────
     {"id": "sales_followup_reminder", "label": "Pengingat Tindak Lanjut Sales",
      "description": "Memberi tahu sales tindak lanjut yang jatuh hari ini (dari kunjungan, prospek, dan catatan interaksi). "
@@ -543,6 +556,7 @@ JOB_THRESHOLDS: Dict[str, tuple] = {
     "lpj_tenggat_reminder": ("kas.lpj_tenggat_hari",),
     "makloon_tenggat_reminder": ("makloon.peringatan_sebelum_tenggat_hari",),   # G2-F
     "depreciation_auto": ("aset.tanggal_penyusutan_otomatis",),   # G3-E2 (O6-4)
+    "tugas_otomatis": ("tugas.aturan_otomatis",),   # G8-B
     "todo_recurring": ("tugas.berulang_hari_kerja", "tugas.lewat_tenggat_beri_tahu"),   # G4-E (N5-1)
 }
 

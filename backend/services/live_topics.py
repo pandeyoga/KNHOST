@@ -65,6 +65,7 @@ _EXCLUDE_PREFIX = ("/api/auth/", "/api/live", "/api/ai/", "/api/telemetry", "/ap
 _EXCLUDE_LAST = {"preview", "search", "export", "identify", "lookup",
                  "telemetry", "heartbeat",  # DS-T3 — detak/telemetri mesin berfrekuensi tinggi
                  "label-decode", "epc-check",  # ulasan akhir A1 — POST baca-saja registrasi (web & handheld)
+                 "asisten",   # G8-B — ringkasan obrolan (baca-saja)
                  "label-preview"}  # DS-T16 — pratinjau tata letak label printer (baca-saja)
 # DS-T3 — ingest mesin berfrekuensi tinggi (event pembaca U300, cek kesehatan berkala): path persis saja.
 # Ulasan akhir A1 — ingest gerbang/reader lama `/api/rfid/ingest`: bacaan mentah sejenis `/rfid/v2/events` (putusan 4/6:
