@@ -136,7 +136,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
       )}
 
       <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
-        <label className="flex items-center gap-1.5 text-[11px] text-[#6B6B73] cursor-pointer">
+        <label className="flex items-center gap-1.5 text-fs-12 text-kn-text-2 cursor-pointer">
           <input data-testid="price-list-show-inactive" type="checkbox" checked={showInactive}
             onChange={(e) => setShowInactive(e.target.checked)} />
           Tampilkan nonaktif
@@ -165,37 +165,37 @@ export default function SupplierPriceList({ supplierId, canManage }) {
       >
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2">
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Produk <span className="req">*</span></label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Produk <span className="req">*</span></label>
               <KNSelect data-testid="price-product-select" value={form.product_id} onValueChange={onSelectProduct}
                 disabled={!!editId} options={productOpts} placeholder="Pilih Produk" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Harga Beli (per unit) <span className="req">*</span></label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Harga Beli (per unit) <span className="req">*</span></label>
               <MoneyInput testId="price-amount-input" value={form.price}
                 onChange={(v) => setForm({ ...form, price: v })} className="field" placeholder="150000" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Unit (UOM)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Unit (UOM)</label>
               <input data-testid="price-unit-input" type="text" value={form.unit}
                 onChange={(e) => setForm({ ...form, unit: e.target.value })} className="field" placeholder="meter" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">MOQ (qty minimum)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">MOQ (qty minimum)</label>
               <input data-testid="price-minqty-input" type="number" value={form.min_qty}
                 onChange={(e) => setForm({ ...form, min_qty: e.target.value })} className="field" placeholder="0" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Lead Time (hari)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Lead Time (hari)</label>
               <input data-testid="price-leadtime-input" type="number" value={form.lead_time_days}
                 onChange={(e) => setForm({ ...form, lead_time_days: e.target.value })} className="field" placeholder="0 = pakai default" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Berlaku Dari</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Berlaku Dari</label>
               <KNDatePicker data-testid="price-validfrom-input" value={form.valid_from}
                 onChange={(v) => setForm({ ...form, valid_from: v })} />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Berlaku Sampai</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Berlaku Sampai</label>
               <KNDatePicker data-testid="price-validuntil-input" value={form.valid_until}
                 onChange={(v) => setForm({ ...form, valid_until: v })} />
             </div>
@@ -204,41 +204,41 @@ export default function SupplierPriceList({ supplierId, canManage }) {
 
       <div className="section-card">
         <div className="overflow-hidden">
-          <div className="grid grid-cols-[1.4fr_110px_70px_80px_110px_70px] px-3 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
+          <div className="grid grid-cols-[1.4fr_110px_70px_80px_110px_70px] px-3 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
             <span>Produk</span><span className="text-right">Harga / Unit</span><span className="text-right">MOQ</span><span className="text-right">Lead</span><span>Berlaku</span><span className="text-right">Aksi</span>
           </div>
           {loading ? (
-            <div data-testid="price-list-loading" className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat harga...</div>
+            <div data-testid="price-list-loading" className="py-10 text-center text-fs-12 text-kn-text-2">Memuat harga...</div>
           ) : error ? (
             <div className="py-8 text-center"><AlertTriangle className="mx-auto mb-2 text-[#C62828]" size={24} />
               <button data-testid="price-list-retry" onClick={load} className="secondary-button mx-auto"><RefreshCw size={13} /> Coba lagi</button></div>
           ) : entries.length === 0 ? (
-            <div data-testid="price-list-empty" className="py-12 text-center text-[12px] text-[#6B6B73]">
-              <Tag className="mx-auto mb-2 text-gray-300" size={26} />
+            <div data-testid="price-list-empty" className="py-12 text-center text-fs-12 text-kn-text-2">
+              <Tag className="mx-auto mb-2 text-kn-text-2" size={26} />
               <p>Belum ada daftar harga. {canManage && "Tambah harga beli pertama."}</p>
             </div>
           ) : (
-            <div className="divide-y divide-[#EFF0F2] max-h-[360px] overflow-y-auto">
+            <div className="divide-y divide-kn-divider max-h-[360px] overflow-y-auto">
               {entries.map((en) => (
                 <div key={en.id} data-testid={`price-entry-${en.id}`}
                   className={`grid grid-cols-[1.4fr_110px_70px_80px_110px_70px] items-center px-3 py-2.5 ${en.status === "inactive" ? "opacity-50" : ""}`}>
                   <div className="min-w-0">
-                    <p className="text-[12px] font-semibold truncate">{en.product_name}</p>
-                    <p className="text-[10.5px] text-[#6B6B73] truncate">{en.sku}{en.notes ? ` · ${en.notes}` : ""}</p>
+                    <p className="text-fs-12 font-semibold truncate">{en.product_name}</p>
+                    <p className="text-fs-12 text-kn-text-2 truncate">{en.sku}{en.notes ? ` · ${en.notes}` : ""}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[12px] font-bold tabular-nums" data-testid={`price-entry-amount-${en.id}`}>{formatCurrency(en.price)}</p>
-                    <p className="text-[10px] text-[#6B6B73]">/ {en.unit}</p>
+                    <p className="text-fs-12 font-bold tabular-nums" data-testid={`price-entry-amount-${en.id}`}>{formatCurrency(en.price)}</p>
+                    <p className="text-fs-12 text-kn-text-2">/ {en.unit}</p>
                   </div>
-                  <span className="text-right text-[11.5px] tabular-nums">{en.min_qty > 0 ? formatQty(en.min_qty) : "—"}</span>
-                  <span className="text-right text-[11.5px] tabular-nums">{en.lead_time_days > 0 ? `${en.lead_time_days}h` : "—"}</span>
-                  <span className="text-[10.5px] text-[#6B6B73]">{fmtDate(en.valid_from)} – {fmtDate(en.valid_until)}</span>
+                  <span className="text-right text-fs-12 tabular-nums">{en.min_qty > 0 ? formatQty(en.min_qty) : "—"}</span>
+                  <span className="text-right text-fs-12 tabular-nums">{en.lead_time_days > 0 ? `${en.lead_time_days}h` : "—"}</span>
+                  <span className="text-fs-12 text-kn-text-2">{fmtDate(en.valid_from)} – {fmtDate(en.valid_until)}</span>
                   <div className="flex items-center justify-end gap-1">
                     {canManage && (
                       <>
                         <button data-testid={`edit-price-${en.id}`} onClick={() => openEdit(en)} className="icon-button" title="Ubah"><Pencil size={13} /></button>
                         {en.status === "active" && (
-                          <button data-testid={`deactivate-price-${en.id}`} onClick={() => handleDeactivate(en)} className="icon-button text-red-400 hover:text-red-600" title="Nonaktifkan"><Power size={13} /></button>
+                          <button data-testid={`deactivate-price-${en.id}`} onClick={() => handleDeactivate(en)} className="icon-button text-kn-danger-text hover:text-kn-danger-text" title="Nonaktifkan"><Power size={13} /></button>
                         )}
                       </>
                     )}

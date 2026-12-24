@@ -115,6 +115,25 @@ export const DOMAIN_LABELS = {
     prepared: "Disiapkan", loaded: "Dimuat", in_transit: "Dalam perjalanan", delivered: "Terkirim",
     completed: "Selesai", failed: "Gagal kirim",
   },
+  // ── Pembelian & makloon (G7-L2) ──
+  purchase_requisition: {
+    draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", converted: "Jadi PO",
+    rejected: "Ditolak", cancelled: "Dibatalkan",
+  },
+  purchase_order: {
+    waiting_approval: "Menunggu persetujuan", pending: "Menunggu barang", receiving: "Sedang diterima", partial: "Diterima sebagian",
+    completed: "Selesai", closed_short: "Ditutup kurang", rejected: "Ditolak", cancelled: "Dibatalkan",
+  },
+  rfq: { draft: "Draf", open: "Berjalan", siap: "Siap diputuskan", awarded: "Pemenang dipilih", cancelled: "Dibatalkan" },
+  /** Kontrak pembelian bertahap (dulu "Blanket PO"); status dihitung server dari masa berlaku dan sisanya. */
+  kontrak_po: { active: "Aktif", exhausted: "Habis", expired: "Lewat masa berlaku", closed: "Ditutup" },
+  kontrak_harga: { draft: "Draf", active: "Aktif", expired: "Lewat masa berlaku", terminated: "Dihentikan" },
+  landed_cost: { draft: "Draf", pending_approval: "Menunggu persetujuan", applied: "Diterapkan", paid: "Lunas", cancelled: "Dibatalkan" },
+  makloon_order: {
+    draft: "Draf", in_process: "Diproses", partially_received: "Diterima sebagian", completed: "Selesai", cancelled: "Dibatalkan",
+  },
+  /** Master mitra/pemasok/resep. */
+  mitra: { active: "Aktif", inactive: "Nonaktif" },
 };
 
 // ── 2. Nada ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -157,6 +176,14 @@ export const DOMAIN_TONE = {
   sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
   payment: { unpaid: "neutral" },
   ekatalog: { aktif: "success", kedaluwarsa: "warning", dicabut: "danger" },
+  // G7-L2 — dokumen batal di Pembelian = abu (tidak perlu tindakan), hanya yang ditolak merah.
+  purchase_requisition: { approved: "info", converted: "success" },
+  purchase_order: { pending: "neutral", receiving: "info", partial: "info", closed_short: "neutral" },
+  rfq: { siap: "warning", awarded: "success" },
+  kontrak_po: { exhausted: "warning", expired: "warning", closed: "neutral" },
+  kontrak_harga: { expired: "warning", terminated: "neutral" },
+  landed_cost: { applied: "info", paid: "success" },
+  makloon_order: { in_process: "info", partially_received: "info" },
 };
 
 // ── 3. Ikon (nama ikon lucide; dipetakan ke komponen di `components/StatusBadge.jsx`) ─────────────────────────────

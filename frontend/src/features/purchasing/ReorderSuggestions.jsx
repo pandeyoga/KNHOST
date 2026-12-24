@@ -1,303 +1,199 @@
-import { useEffect, useMemo, useState } from "react";
-import axios, { API } from "../../services/apiClient";
-import {
-  Target, RefreshCw, ShoppingCart, AlertTriangle, TrendingDown, Save, CheckCircle2, Clock,
-} from "lucide-react";
-import { formatCurrency, formatQty } from "../../utils/formatters";
-import KNSelect from "../../components/KNSelect";
-import ErrorNotice from "../../components/ErrorNotice";
-import { SearchBox } from "../../components/ListControls";
-import usePagedRows from "../../hooks/usePagedRows";
-import { LIFECYCLE_LABEL } from "../../utils/lifecycle";
-
-// Kolom tabel saran: lebar tetap + wadah gulir samping (min-w) supaya kolom Produk tidak
-// terjepit habis di HP. Header pendek & tidak pecah baris.
-const COLS = "grid-cols-[28px_minmax(180px,1.3fr)_88px_96px_96px_88px_104px_96px_110px_140px]";
-
-function fmtEta(d) {
-  if (!d) return "";
-  try { return new Date(d).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }); }
-  catch { return d; }
-}
-
 /**
- * Reorder Suggestions / Replenishment (Depth #2b).
- * Saran beli untuk produk dengan proyeksi stok (available + on_order) <= reorder_point.
- * on_order diperhitungkan untuk mencegah double-order. Bisa langsung buat PR (source=reorder).
+ * Saran Beli — produk yang proyeksi stoknya (tersedia + dipesan + diminta) sudah di bawah titik restock.
+ * Kekurangan dan saran beli bersebelahan, semua jumlah bersatuan. Centang → bilah "Buat permintaan pembelian".
+ * Klik baris → rincian hitungan + ubah titik restock.
  */
-export default function ReorderSuggestions({ currentUser, selectedEntity = "all" }) {
+import { useEffect, useMemo, useState } from "react";
+import { RefreshCw, ShoppingCart } from "lucide-react";
+import axios, { API } from "../../services/apiClient";
+import { formatCurrency, formatDateShort, formatQty } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
+import { LIFECYCLE_LABEL } from "../../utils/lifecycle";
+import usePagedRows from "../../hooks/usePagedRows";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import KNSelect from "../../components/KNSelect";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
+import { Angka, CentangBaris, DaftarNilai, Isian, Samping, cakupan } from "./daftarBagian";
+
+const BANTUAN = "Proyeksi = tersedia + dipesan (PO terbuka) + diminta (permintaan terbuka). Tersedia sama dengan papan stok: roll siap "
+  + "jual di gudang terdaftar, dikurangi yang sudah dipesan pelanggan dan cadangan makloon. Produk muncul bila proyeksinya tidak "
+  + "melebihi titik restock, jadi barang yang sudah dipesan atau diminta tidak dibeli dua kali.";
+const kurang = (r) => Math.max(0, Number(r.reorder_point || 0) - Number(r.projected || 0));
+const dgSatuan = (n, r) => `${formatQty(n || 0)} ${r.unit || ""}`.trim();
+
+export default function ReorderSuggestions({ selectedEntity = "all" }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [galatAksi, setGalatAksi] = useState("");
   const [toast, setToast] = useState("");
   const [checked, setChecked] = useState({});       // product_id -> bool
-  const [editQty, setEditQty] = useState({});       // product_id -> suggested override
+  const [editQty, setEditQty] = useState({});       // product_id -> jumlah yang diubah
   const [warehouses, setWarehouses] = useState([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState(null);     // product_id being edited (reorder point)
-  const [rp, setRp] = useState({});                 // product_id -> {reorder_point, reorder_qty}
+  const [saring, setSaring] = useState("");         // "" | belum | pilih
+  const [rinci, setRinci] = useState(null);
 
-  useEffect(() => { loadWarehouses(); }, []);        // eslint-disable-line
-  useEffect(() => { load(); }, [selectedEntity]);    // eslint-disable-line
-
-  async function loadWarehouses() {
-    try {
-      const w = await axios.get(`${API}/warehouses`);
+  useEffect(() => {
+    axios.get(`${API}/warehouses`).then((w) => {
       const list = Array.isArray(w.data) ? w.data : (w.data?.items || []);
       setWarehouses(list);
       if (list[0]) setWarehouseId(list[0].id);
-    } catch (e) { /* ignore */ }
-  }
+    }).catch((e) => setGalatAksi(`Daftar gudang tidak bisa dimuat: ${apiErrorText(e)}`));
+  }, []);
+  useEffect(() => { load(); }, [selectedEntity]);    // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {
     setLoading(true);
     try {
-      const params = {};
-      if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
-      const res = await axios.get(`${API}/purchase-requisitions/reorder-suggestions`, { params });
+      const res = await axios.get(`${API}/purchase-requisitions/reorder-suggestions`, { params: cakupan(selectedEntity) });
       const items = res.data?.items || [];
       setRows(items);
-      const eq = {}; items.forEach((r) => { eq[r.product_id] = r.suggested_qty; });
-      setEditQty(eq);
+      setEditQty(Object.fromEntries(items.map((r) => [r.product_id, r.suggested_qty])));
       setChecked({});
       setError("");
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat saran reorder.");
+      setError(apiErrorText(e, "Gagal memuat saran beli."));
     } finally { setLoading(false); }
   }
 
-  function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 3500); }
-
-  const selectedRows = useMemo(() => rows.filter((r) => checked[r.product_id]), [rows, checked]);
-  const selectedTotal = useMemo(
-    () => selectedRows.reduce((s, r) => s + (Number(editQty[r.product_id]) || 0) * (r.est_price || 0), 0),
-    [selectedRows, editQty]
-  );
-
+  const diminta = (r) => Array.isArray(r.existing_prs) && r.existing_prs.length > 0;
+  const terpilih = useMemo(() => rows.filter((r) => checked[r.product_id]), [rows, checked]);
+  const nilai = terpilih.reduce((s, r) => s + (Number(editQty[r.product_id]) || 0) * (r.est_price || 0), 0);
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return t ? rows.filter((r) => `${r.sku} ${r.product_name} ${r.preferred_supplier_name || ""}`.toLowerCase().includes(t)) : rows;
-  }, [rows, q]);
+    return rows.filter((r) => (saring === "belum" ? !diminta(r) : saring === "pilih" ? checked[r.product_id] : true)
+      && (!t || `${r.sku} ${r.product_name} ${r.preferred_supplier_name || ""}`.toLowerCase().includes(t)));
+  }, [rows, q, saring, checked]);
   const { pageRows, pager } = usePagedRows(shown, { pageSize: 25, testId: "reorder-pager" });
-
-  function toggleAll() {
-    if (selectedRows.length === rows.length) setChecked({});
-    else { const all = {}; rows.forEach((r) => { all[r.product_id] = true; }); setChecked(all); }
-  }
+  const semua = shown.length > 0 && shown.every((r) => checked[r.product_id]);
+  const centangSemua = () => setChecked((c) => ({ ...c, ...Object.fromEntries(shown.map((r) => [r.product_id, !semua])) }));
 
   async function createPR() {
-    if (selectedRows.length === 0) { flash("Pilih minimal satu produk."); return; }
-    if (!warehouseId) { flash("Pilih gudang tujuan."); return; }
-    setBusy(true);
+    if (!warehouseId) { setGalatAksi("Pilih gudang tujuan dulu."); return; }
+    setBusy(true); setGalatAksi("");
     try {
-      // needed_by_date = ETA terjauh di antara item terpilih (lead-time supplier).
-      const etas = selectedRows.map((r) => r.expected_arrival_date).filter(Boolean).sort();
-      const neededBy = etas.length ? etas[etas.length - 1] : "";
-      // preferred_supplier_id bila semua item terpilih dari supplier yang sama.
-      const supIds = [...new Set(selectedRows.map((r) => r.preferred_supplier_id).filter(Boolean))];
-      const payload = {
-        items: selectedRows.map((r) => ({
-          product_id: r.product_id, quantity: Number(editQty[r.product_id]) || r.suggested_qty,
-          unit: r.unit, est_price: r.est_price,
+      // Tanggal dibutuhkan = perkiraan tiba terjauh di antara barang terpilih; pemasok diisi bila semuanya sama.
+      const tiba = terpilih.map((r) => r.expected_arrival_date).filter(Boolean).sort();
+      const pemasok = [...new Set(terpilih.map((r) => r.preferred_supplier_id).filter(Boolean))];
+      const res = await axios.post(`${API}/purchase-requisitions`, {
+        items: terpilih.map((r) => ({
+          product_id: r.product_id, quantity: Number(editQty[r.product_id]) || r.suggested_qty, unit: r.unit, est_price: r.est_price,
         })),
         warehouse_id: warehouseId,
         entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
-        needed_by_date: neededBy,
-        preferred_supplier_id: supIds.length === 1 ? supIds[0] : "",
+        needed_by_date: tiba.length ? tiba[tiba.length - 1] : "",
+        preferred_supplier_id: pemasok.length === 1 ? pemasok[0] : "",
         source: "reorder", reason: "Replenishment otomatis (di bawah reorder point)",
         submit_now: true,
-      };
-      const res = await axios.post(`${API}/purchase-requisitions`, payload);
-      flash(`${res.data.number} dibuat (${selectedRows.length} item). Lihat di tab Permintaan Pembelian.`);
+      });
+      setToast(`${res.data.number} dibuat (${terpilih.length} barang). Lihat di Permintaan Pembelian.`);
+      setSaring("");
       load();
     } catch (e) {
-      flash(e.response?.data?.detail || "Gagal membuat PR.");
+      setGalatAksi(apiErrorText(e, "Permintaan pembelian tidak bisa dibuat."));
     } finally { setBusy(false); }
   }
 
-  async function saveReorder(r) {
-    const v = rp[r.product_id] || {};
-    setBusy(true);
-    try {
-      await axios.patch(`${API}/products/${r.product_id}`, {
-        data: {
-          reorder_point: Number(v.reorder_point ?? r.reorder_point),
-          reorder_qty: Number(v.reorder_qty ?? r.reorder_qty),
-        },
-      });
-      flash(`Titik restock ${r.sku} diperbarui.`);
-      setEditing(null);
-      load();
-    } catch (e) {
-      flash(e.response?.data?.detail || "Gagal menyimpan titik restock.");
-    } finally { setBusy(false); }
-  }
+  const kolom = [
+    { key: "pilih", mobile: "amount",
+      header: <CentangBaris testId="reorder-check-all" label="Pilih semua" checked={semua} onChange={centangSemua} />,
+      render: (r) => <CentangBaris testId={`reorder-check-${r.product_id}`} label={`Pilih ${r.product_name}`}
+        checked={!!checked[r.product_id]} onChange={() => setChecked((c) => ({ ...c, [r.product_id]: !c[r.product_id] }))} /> },
+    { key: "product_name", header: "Produk", mobile: "title", lebar: 300,
+      render: (r) => <><b title={r.product_name}>{r.product_name}</b><span className="max-sm:hidden"><Samping>{r.sku}</Samping></span>
+        {r.lifecycle_warning && <Samping perlu testId={`reorder-lifecycle-badge-${r.product_id}`}>tahap {LIFECYCLE_LABEL[r.lifecycle] || r.lifecycle}</Samping>}</> },
+    { key: "available", header: "Tersedia", align: "right", priority: 3, render: (r) => dgSatuan(r.available, r) },
+    { key: "on_order", header: "Dipesan", align: "right", priority: 4, render: (r) => dgSatuan(r.on_order, r) },
+    { key: "on_request", header: "Diminta", align: "right", priority: 5,
+      render: (r) => <span data-testid={`reorder-onrequest-${r.product_id}`}>{dgSatuan(r.on_request, r)}
+        {diminta(r) && <Samping perlu testId={`reorder-pr-badge-${r.product_id}`}>{r.existing_prs.join(", ")}</Samping>}</span> },
+    { key: "kurang", header: "Kekurangan", align: "right", priority: 1, render: (r) => <b>{dgSatuan(kurang(r), r)}</b> },
+    { key: "saran", header: "Saran beli", align: "right", priority: 2,
+      render: (r) => (
+        <span className="inline-flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Angka testId={`reorder-qty-${r.product_id}`} label={`Jumlah beli ${r.product_name}`}
+            value={editQty[r.product_id] ?? r.suggested_qty} onChange={(v) => setEditQty((s) => ({ ...s, [r.product_id]: v }))} />
+          <span>{r.unit}</span>
+        </span>) },
+    { key: "eta", header: "Perkiraan tiba", align: "right", priority: 6,
+      render: (r) => <span data-testid={`reorder-eta-${r.product_id}`}>{r.expected_arrival_date
+        ? <>{formatDateShort(r.expected_arrival_date)}<Samping>{r.lead_time_days} hari</Samping></> : "—"}</span> },
+    { key: "preferred_supplier_name", header: "Pemasok", priority: 7, lebar: 160 },
+  ];
 
   return (
-    <div data-testid="reorder-suggestions-view" className="grid gap-4">
-      {toast && <div className="notice-bar success" data-testid="reorder-toast"><span>{toast}</span><button onClick={() => setToast("")}>×</button></div>}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="reorder-error" />
-
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <Target size={15} className="text-[#0058CC]" />
-            <span className="kicker">Pembelian</span>
-            <h2 data-testid="reorder-title">Saran Reorder (Restock)</h2>
-          </div>
-          <button data-testid="reorder-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-          </button>
-        </div>
-        <p className="px-4 py-2 text-[12px] text-[#6B6B73]">
-          Proyeksi = <b>Tersedia + Dipesan (PO terbuka) + Diminta (PR terbuka)</b>. <i>Tersedia</i> = sama dengan papan stok:
-          roll siap jual di gudang terdaftar (tidak diblokir, karantina, atau ditahan), dikurangi yang sudah dipesan
-          pelanggan &amp; cadangan makloon. Produk muncul
-          jika proyeksi ≤ titik restock. Barang yang sudah dipesan & diminta ikut dihitung agar tidak
-          terjadi <i>pesanan ganda / PR ganda</i>.
-        </p>
-
-        <section className="grid gap-3 sm:grid-cols-3 px-3 pb-3">
-          <Metric icon={TrendingDown} label="Produk Perlu Restock" value={rows.length} tone="rgba(255,59,48,.12)" testId="reorder-metric-count" />
-          <Metric icon={CheckCircle2} label="Dipilih" value={selectedRows.length} tone="rgba(0,122,255,.12)" testId="reorder-metric-selected" />
-          <Metric icon={ShoppingCart} label="Estimasi Pilihan" value={formatCurrency(selectedTotal)} tone="rgba(52,199,89,.15)" testId="reorder-metric-total" />
-        </section>
-      </section>
-
-      <section className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="text-[13px] font-bold">Daftar Saran</h2>
-            <SearchBox value={q} onChange={setQ} placeholder="Cari SKU / produk / supplier…" testId="reorder-search" />
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] px-2 py-1.5 sm:w-auto" data-testid="reorder-pr-target">
-            <span className="text-[11px] font-semibold text-[#6B6B73]">PR dikirim ke gudang:</span>
-            <div className="min-w-[160px] flex-1 sm:max-w-[200px]">
-              <KNSelect
-                data-testid="reorder-warehouse"
-                className="form-input"
-                value={warehouseId}
-                onValueChange={setWarehouseId}
-                placeholder="— Pilih gudang penerima PR —"
-                options={warehouses.map((w) => ({ value: w.id, label: w.name }))}
-              />
+    <div data-testid="reorder-suggestions-view" className="view-container">
+      <PageHeader title="Saran Beli" testId="reorder-header" help={BANTUAN} />
+      <MetricRow testId="reorder-angka" items={[
+        { label: "Perlu dibeli", value: rows.length, testId: "reorder-metric-count", active: !saring, onClick: () => setSaring("") },
+        { label: "Belum diminta", value: rows.filter((r) => !diminta(r)).length, testId: "reorder-metric-belum",
+          active: saring === "belum", onClick: () => setSaring(saring === "belum" ? "" : "belum") },
+        { label: "Dipilih", value: terpilih.length, hint: `Perkiraan ${formatCurrency(nilai)}`, testId: "reorder-metric-selected",
+          active: saring === "pilih", onClick: () => setSaring(saring === "pilih" ? "" : "pilih") },
+      ]} />
+      <OkNotice message={toast} onDismiss={() => setToast("")} testId="reorder-toast" />
+      <ErrorNotice message={galatAksi} onDismiss={() => setGalatAksi("")} testId="reorder-error" />
+      <ListToolbar testId="reorder-bilah" count={`${shown.length} produk`}
+          actions={terpilih.length === 0 ? <IconButton icon={RefreshCw} label="Muat ulang" testId="reorder-refresh" onClick={load} /> : (
+            <div className="flex flex-wrap items-center gap-2" data-testid="reorder-pr-target">
+              <span className="text-fs-13 text-kn-text-2">Kirim ke</span>
+              <KNSelect data-testid="reorder-warehouse" aria-label="Gudang tujuan" className="field w-auto" value={warehouseId}
+                onValueChange={setWarehouseId} placeholder="Pilih gudang" options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+              <Button jenis="utama" icon={ShoppingCart} testId="reorder-create-pr" sibuk={busy} onClick={createPR}>
+                Buat permintaan ({terpilih.length})
+              </Button>
             </div>
-            <button data-testid="reorder-create-pr" className="btn-primary" onClick={createPR} disabled={busy || selectedRows.length === 0}>
-              <ShoppingCart size={14} /> Buat PR dari Pilihan ({selectedRows.length})
-            </button>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <div className="min-w-[1060px]">
-          <div className={`grid ${COLS} gap-x-1 whitespace-nowrap px-3 py-1.5 bg-[#FAFBFC] text-[11px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]`}>
-            <span><input type="checkbox" aria-label="Pilih semua" data-testid="reorder-check-all" checked={rows.length > 0 && selectedRows.length === rows.length} onChange={toggleAll} /></span>
-            <span>Produk</span>
-            <span className="text-right" title="Sama dengan papan stok: roll siap jual di semua gudang terdaftar badan usaha ini (tidak diblokir/karantina/ditahan), dikurangi yang dipesan pelanggan & cadangan makloon">Tersedia</span>
-            <span className="text-right" title="Dalam pesanan — PO terbuka">Dipesan (PO)</span>
-            <span className="text-right" title="Dalam permintaan — PR terbuka">Diminta (PR)</span>
-            <span className="text-right">Proyeksi</span>
-            <span className="text-right" title="Reorder point — batas stok untuk mulai restock">Titik Restock</span>
-            <span className="text-right">Saran Qty</span>
-            <span>Lead / ETA</span>
-            <span>Supplier</span>
-          </div>
-
-          {loading ? (
-            <div data-testid="reorder-loading" className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat…</div>
-          ) : shown.length === 0 && rows.length > 0 ? (
-            <div data-testid="reorder-search-empty" className="py-10 text-center text-[12px] text-[#6B6B73]">Tidak ada saran yang cocok dengan pencarian.</div>
-          ) : rows.length === 0 ? (
-            <div data-testid="reorder-empty" className="flex flex-col items-center gap-2 py-12 text-center text-[12px] text-[#6B6B73]">
-              <CheckCircle2 size={28} className="text-[#16A34A]" />
-              <span>Semua stok di atas titik restock. Tidak ada saran restock.</span>
-            </div>
-          ) : (
-            <div className="divide-y divide-[#EFF0F2]">
-              {pageRows.map((r) => {
-                const below = r.projected < r.reorder_point;
-                const isEditing = editing === r.product_id;
-                return (
-                  <div key={r.product_id} data-testid={`reorder-row-${r.product_id}`} className={`grid ${COLS} gap-x-1 items-center px-3 py-2.5 hover:bg-[#FAFBFC]`}>
-                    <span><input type="checkbox" data-testid={`reorder-check-${r.product_id}`} checked={!!checked[r.product_id]} onChange={() => setChecked({ ...checked, [r.product_id]: !checked[r.product_id] })} /></span>
-                    <div className="min-w-0">
-                      <p className="truncate text-[11px] font-bold uppercase text-[#0058CC]">{r.sku}</p>
-                      <p className="text-[12px] font-semibold truncate">{r.product_name}</p>
-                      {Array.isArray(r.existing_prs) && r.existing_prs.length > 0 && (
-                        <span
-                          data-testid={`reorder-pr-badge-${r.product_id}`}
-                          title="Sudah ada Permintaan Pembelian terbuka untuk produk ini — hindari PR ganda"
-                          className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[11px] font-semibold text-[#8C4A00] border border-[#FFD9A8]"
-                        >
-                          <Clock size={9} /> Sudah ada PR: {r.existing_prs.join(", ")}
-                        </span>
-                      )}
-                      {r.lifecycle_warning && (
-                        <span
-                          data-testid={`reorder-lifecycle-badge-${r.product_id}`}
-                          title="Produk belum sampai tahap produksi (mode penegakan: peringatkan). PR tetap boleh dibuat, tetapi akan diberi peringatan."
-                          className="mt-0.5 ml-1 inline-flex items-center gap-1 rounded-full bg-[#FDECEC] px-2 py-0.5 text-[11px] font-semibold text-[#9B1C1C] border border-[#F5B5B5]"
-                        >
-                          Tahap: {LIFECYCLE_LABEL[r.lifecycle] || r.lifecycle}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[12px] tabular-nums text-right text-[#126E2C]">{formatQty(r.available)}</span>
-                    <span className="text-[12px] tabular-nums text-right text-[#8C4A00]">{formatQty(r.on_order)}</span>
-                    <span className={`text-[12px] tabular-nums text-right ${Number(r.on_request) > 0 ? "font-bold text-[#8C4A00]" : "text-[#9A9BA3]"}`} data-testid={`reorder-onrequest-${r.product_id}`}>{formatQty(r.on_request || 0)}</span>
-                    <span className={`text-[12px] tabular-nums text-right font-bold ${below ? "text-red-600" : ""}`}>
-                      {formatQty(r.projected)} {below && <AlertTriangle size={11} className="inline -mt-0.5 text-red-500" />}
-                    </span>
-                    <span className="text-right">
-                      {isEditing ? (
-                        <input type="number" data-testid={`reorder-rp-input-${r.product_id}`} className="form-input text-right" style={{ width: 80 }}
-                          defaultValue={r.reorder_point}
-                          onChange={(e) => setRp({ ...rp, [r.product_id]: { ...(rp[r.product_id] || {}), reorder_point: e.target.value } })} />
-                      ) : (
-                        <button className="text-[12px] tabular-nums underline decoration-dotted" data-testid={`reorder-rp-${r.product_id}`} onClick={() => setEditing(r.product_id)}>{formatQty(r.reorder_point)}</button>
-                      )}
-                    </span>
-                    <span className="text-right">
-                      <input type="number" data-testid={`reorder-qty-${r.product_id}`} className="form-input text-right" style={{ width: 84 }}
-                        value={editQty[r.product_id] ?? r.suggested_qty}
-                        onChange={(e) => setEditQty({ ...editQty, [r.product_id]: e.target.value })} />
-                    </span>
-                    <span className="min-w-0" data-testid={`reorder-eta-${r.product_id}`}>
-                      {r.lead_time_days > 0 ? (
-                        <>
-                          <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold"><Clock size={11} className="text-[#0058CC]" />{r.lead_time_days} hari</span>
-                          {r.expected_arrival_date && <p className="text-[11px] text-[#6B6B73]">≈ {fmtEta(r.expected_arrival_date)}</p>}
-                        </>
-                      ) : <span className="text-[11px] text-[#9A9BA3]">—</span>}
-                    </span>
-                    <span className="text-[11.5px] truncate flex items-center gap-1">
-                      {isEditing ? (
-                        <button className="btn-primary btn-xs" data-testid={`reorder-save-${r.product_id}`} onClick={() => saveReorder(r)} disabled={busy}><Save size={12} /> Simpan</button>
-                      ) : (r.preferred_supplier_name || "—")}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          </div>
-        </div>
-        {!loading && shown.length > 0 && <div className="px-3 py-2">{pager}</div>}
-      </section>
+          )}>
+          <SearchInput value={q} onChange={setQ} placeholder="Cari kode, produk, atau pemasok" testId="reorder-search" />
+      </ListToolbar>
+      <ResponsiveTable testId="reorder-tabel" columns={kolom} rows={pageRows} rowKey="product_id" loading={loading && !rows.length}
+        error={error} onRetry={load} onRowClick={setRinci} activeKey={rinci?.product_id} rowTestId={(r) => `reorder-row-${r.product_id}`}
+        what="saran beli" filtered={Boolean(q || saring)} onReset={() => { setQ(""); setSaring(""); }}
+        empty={q || saring ? "Tidak ada produk yang cocok." : "Semua stok masih di atas titik restock."} footer={shown.length > 0 && pager} />
+      {rinci && <RincianSaran r={rinci} onClose={() => setRinci(null)}
+        onSaved={(pesan) => { setRinci(null); setToast(pesan); load(); }} />}
     </div>
   );
 }
 
-function Metric({ icon: Icon, label, value, tone, testId }) {
+/** Rincian satu saran: dari mana kekurangannya, dan ubah titik restock serta jumlah pesan produk itu. */
+function RincianSaran({ r, onClose, onSaved }) {
+  const [titik, setTitik] = useState(r.reorder_point ?? 0);
+  const [pesan, setPesan] = useState(r.reorder_qty ?? 0);
+  const [sibuk, setSibuk] = useState(false);
+  const [galat, setGalat] = useState("");
+  async function simpan() {
+    setSibuk(true); setGalat("");
+    try {
+      await axios.patch(`${API}/products/${r.product_id}`, { data: { reorder_point: Number(titik), reorder_qty: Number(pesan) } });
+      onSaved(`Titik restock ${r.sku} diperbarui.`);
+    } catch (e) { setGalat(apiErrorText(e, "Titik restock tidak tersimpan.")); setSibuk(false); }
+  }
+  const berubah = Number(titik) !== Number(r.reorder_point) || Number(pesan) !== Number(r.reorder_qty);
   return (
-    <div data-testid={testId} className="metric-card">
-      <div className="metric-icon" style={{ background: tone }}><Icon size={16} className="text-[#1C1C1E]" /></div>
-      <div className="min-w-0">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-        <p className="text-[17px] font-bold tabular-nums">{value}</p>
+    <DetailPopup open onClose={onClose} title={r.product_name} subtitle={r.sku} testId="reorder-rincian" maxWidth="max-w-xl"
+      footer={<Button jenis="utama" testId={`reorder-save-${r.product_id}`} sibuk={sibuk} disabled={!berubah} onClick={simpan}>Simpan titik restock</Button>}>
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="reorder-rincian-galat" />
+      <DaftarNilai kolom={1} isi={[
+        ["Tersedia", dgSatuan(r.available, r)], ["Dipesan (PO terbuka)", dgSatuan(r.on_order, r)],
+        [`Diminta${r.existing_prs?.length ? ` (${r.existing_prs.join(", ")})` : ""}`, dgSatuan(r.on_request, r)],
+        ["Proyeksi stok", dgSatuan(r.projected, r)], ["Titik restock", dgSatuan(r.reorder_point, r), `reorder-rp-${r.product_id}`],
+        ["Kekurangan", dgSatuan(kurang(r), r)], ["Perkiraan harga", r.est_price ? `${formatCurrency(r.est_price)} / ${r.unit}` : ""],
+        ["Pemasok", r.preferred_supplier_name],
+      ]} />
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Isian label={`Titik restock (${r.unit})`}>
+          <Angka penuh testId={`reorder-rp-input-${r.product_id}`} label="Titik restock" value={titik} onChange={setTitik} /></Isian>
+        <Isian label={`Jumlah sekali pesan (${r.unit})`}>
+          <Angka penuh testId={`reorder-rq-input-${r.product_id}`} label="Jumlah sekali pesan" value={pesan} onChange={setPesan} /></Isian>
       </div>
-    </div>
+    </DetailPopup>
   );
 }

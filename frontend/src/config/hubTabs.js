@@ -56,17 +56,16 @@ export const HUB_TABS = {
     { view: "price-corrections", label: "Koreksi Harga",         roles: ["admin", "manager"] },
   ],
   "sourcing": [
-    { view: "reorder",               label: "Saran Reorder",     roles: ["admin", "manager"] },
+    { view: "reorder",               label: "Saran Beli",        roles: ["admin", "manager"] },
     { view: "purchase-requisitions", label: "Permintaan Pembelian", roles: ["admin", "manager", "warehouse"] },
     { view: "rfq",                   label: "RFQ / Penawaran",   roles: ["admin", "manager", "warehouse"] },
   ],
   "purchase-orders": [
     // MP-T5c (K-77) — MD membeli bahan greige/PFD/PFP (izin `purchase_order.create_bahan`; server membatasi tahap).
     { view: "purchasing",        label: "Pesanan Pembelian (PO)", roles: ["admin", "manager", "finance", "md"] },
-    // FASE P — papan PO per lini (kertas kerja MD): progres tahap · Nama Sales
-    // dirunut dari pesanan · tanggal masuk & qty terima dihitung sendiri.
-    { view: "po-board",          label: "Papan PO per Lini",     roles: ["admin", "manager"] },
-    { view: "blanket-po",        label: "Blanket / Kontrak",     roles: ["admin", "manager"] },
+    // G7-L2 — Papan PO per Lini (FASE P) digabung ke Pesanan Pembelian: saringan lini & tahap di daftar, tahap pengerjaan di
+    // jendela PO. Alamat lamanya = alias `po-board` di viewAliases.js.
+    { view: "blanket-po",        label: "Kontrak Pembelian",     roles: ["admin", "manager"] },
     // MP-T4a (K-66) — MD mencatat kain diteruskan antar-mitra (izin `makloon_order.forward`).
     { view: "makloon-orders",    label: "Order Makloon",         roles: ["admin", "manager", "warehouse", "sales", "md"] },
     // Fase 3 · P8 (D-22) — satu layar Kinerja Mitra Makloon (rekap susut & klaim + skor mitra). + warehouse: gudang dulu
@@ -75,15 +74,15 @@ export const HUB_TABS = {
     { view: "makloon-claims",    label: "Klaim Selisih Makloon", roles: ["admin", "manager", "warehouse"] },
     // MN-T1 — dari Hutang Pemasok: pembebanan biaya ke barang PO, bukan hutang (view sama). Hub ini 7 tab tampak —
     // tercatat di baseline INV-UI-13 (`scripts/guardrails/baselines/hub_tab_limit.json`), bukan pelonggaran.
-    { view: "landed-cost",       label: "Landed Cost",           roles: ["admin", "manager"] },
+    { view: "landed-cost",       label: "Biaya Masuk",           roles: ["admin", "manager"] },
   ],
   "master-pembelian": [
-    { view: "suppliers",         label: "Pemasok (Supplier)",    roles: ["admin", "manager"] },
+    { view: "suppliers",         label: "Pemasok",    roles: ["admin", "manager"] },
     { view: "makloons",          label: "Mitra Makloon",         roles: ["admin", "manager"] },
-    { view: "supplier-contracts", label: "Kontrak Mitra & Supplier", roles: ["admin", "manager", "warehouse"] },
-    { view: "supplier-items",    label: "Barang Supplier",       roles: ["admin", "manager", "warehouse"] },
+    { view: "supplier-contracts", label: "Kontrak Harga", roles: ["admin", "manager", "warehouse"] },
+    { view: "supplier-items",    label: "Barang Pemasok",       roles: ["admin", "manager", "warehouse"] },
     // Fase 3 · P8 (D-25) — nama diperjelas (beda dengan BOM Produksi In-House di Gudang).
-    { view: "process-recipes",   label: "Resep Proses Makloon",  roles: ["admin", "manager"] },
+    { view: "process-recipes",   label: "Resep Makloon",  roles: ["admin", "manager"] },
     // G5-D (MK-5; tambahan pemilik 3) — susut/sisa/hasil per tahap × artikel × mitra, bertanggal (6 tab tampak).
     // Server: lihat `makloon.view`/`makloon_order.view`, ubah `makloon.configure`.
     { view: "makloon-yield-rules", label: "Aturan Hasil Makloon", roles: ["admin", "manager"] },

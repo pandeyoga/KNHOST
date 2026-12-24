@@ -100,19 +100,19 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
             <Field label="Jenis Proses"><KNSelect data-testid="recipe-process-type" className="field" value={f.process_type} onValueChange={(v) => setF({ ...f, process_type: v })} options={PROC_OPTS} /></Field>
           </div>
 
-          <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3">
+          <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3">
             <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
               {/* UAT 24 Okt (audit UI tahap 2) — G4-23: satu label per pemilih (dulu dua pemilih di bawah satu
                   label MAJUSCULE); gaya label sama dengan isian lain. */}
               <div className="space-y-1.5">
-                <p className="text-[12px] font-semibold text-[#1C1C1E]">Bahan masuk</p>
+                <p className="text-fs-12 font-semibold text-kn-text">Bahan masuk</p>
                 <Field label="Tahap bahan"><KNSelect data-testid="recipe-input-stage" className="field" value={f.input_stage} onValueChange={(v) => setF({ ...f, input_stage: v })} options={STAGE_OPTS} /></Field>
                 <Field label="Produk bahan" req><ProductSelect triggerTestId="recipe-input-product" stage={f.input_stage} value={f.input_product_id} valueName={f.input_name}
                   onSelect={(p) => setF({ ...f, input_product_id: p.id, input_name: `${p.name} (${p.sku})` })} label="Pilih produk bahan…" /></Field>
               </div>
-              <ArrowRight size={18} className="mb-2 rotate-90 justify-self-center text-[#0058CC] sm:rotate-0" />
+              <ArrowRight size={18} className="mb-2 rotate-90 justify-self-center text-kn-action sm:rotate-0" />
               <div className="space-y-1.5">
-                <p className="text-[12px] font-semibold text-[#1C1C1E]">Hasil</p>
+                <p className="text-fs-12 font-semibold text-kn-text">Hasil</p>
                 <Field label="Tahap hasil"><KNSelect data-testid="recipe-output-stage" className="field" value={f.output_stage} onValueChange={(v) => setF({ ...f, output_stage: v })} options={STAGE_OPTS} /></Field>
                 <Field label="Produk hasil" req><ProductSelect triggerTestId="recipe-output-product" stage={f.output_stage} value={f.output_product_id} valueName={f.output_name}
                   onSelect={(p) => setF({ ...f, output_product_id: p.id, output_name: `${p.name} (${p.sku})` })} label="Pilih produk hasil…" /></Field>
@@ -141,29 +141,29 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
           </div>
 
           <Field label="Rumus perkiraan hasil (opsional — untuk pengguna lanjutan)">
-            <input data-testid="recipe-formula" className="field font-mono text-[11px]" value={f.formula} onChange={set("formula")}
+            <input data-testid="recipe-formula" className="field font-mono text-fs-12" value={f.formula} onChange={set("formula")}
               placeholder="Kosongkan untuk rumus baku: bahan × rendemen − susut" />
           </Field>
           {/* G4-23 — variabel rumus berlabel manusia (klik untuk menyisipkan; nama teknis di tooltip). */}
           <div className="-mt-1.5 flex flex-wrap items-center gap-1" data-testid="recipe-formula-vars">
-            <span className="text-[11px] text-[#8E8E93]">Kosong = jumlah bahan × rendemen × (1 − susut). Sisipkan:</span>
+            <span className="text-fs-12 text-kn-text-2">Kosong = jumlah bahan × rendemen × (1 − susut). Sisipkan:</span>
             {RECIPE_VARS.map((v) => (
               <button key={v.code} type="button" title={`Nama di rumus: ${v.code}`} data-testid={`recipe-formula-var-${v.code}`}
-                className="rounded-full border border-[#D9E8FF] bg-white px-2 py-[1px] text-[11px] font-semibold text-[#0058CC] hover:border-[#0058CC]"
+                className="rounded-full border border-kn-action bg-white px-2 py-[1px] text-fs-12 font-semibold text-kn-action hover:border-kn-action"
                 onClick={() => setF({ ...f, formula: `${(f.formula || "").trimEnd()}${f.formula?.trim() ? " " : ""}${v.code}` })}>
                 {v.label}
               </button>
             ))}
           </div>
           {/* Preview forecast inline */}
-          <div className="rounded-lg border border-dashed border-[#0058CC]/40 bg-[#EAF2FF]/40 p-3">
+          <div className="rounded-lg border border-dashed border-kn-action bg-kn-action-soft p-3">
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Uji jumlah bahan"><input data-testid="recipe-test-qty" type="number" className="field w-28" value={testQty} onChange={(e) => setTestQty(e.target.value)} /></Field>
               <button data-testid="recipe-forecast-btn" type="button" className="secondary-button mb-0.5" onClick={runForecast}><Calculator size={13} /> Hitung Estimasi</button>
               {preview && (
-                <div className="mb-0.5 flex-1 text-[11.5px]" data-testid="recipe-forecast-result">
-                  Output ≈ <b className="tabular-nums text-[#0058CC]">{formatQty(preview.expected_output)}</b> · Sisa ≈ <b className="tabular-nums">{formatQty(preview.expected_byproduct)}</b>
-                  {preview.warnings?.length > 0 && <span className="ml-1 text-[#B45309]">({preview.warnings[0]})</span>}
+                <div className="mb-0.5 flex-1 text-fs-12" data-testid="recipe-forecast-result">
+                  Output ≈ <b className="tabular-nums text-kn-action">{formatQty(preview.expected_output)}</b> · Sisa ≈ <b className="tabular-nums">{formatQty(preview.expected_byproduct)}</b>
+                  {preview.warnings?.length > 0 && <span className="ml-1 text-kn-warning-text">({preview.warnings[0]})</span>}
                 </div>
               )}
             </div>
@@ -178,7 +178,7 @@ export default function RecipeFormModal({ editTarget, makloons = [], selectedEnt
 function Field({ label, req, children }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">{label} {req && <span className="text-[#D14343]">*</span>}</span>
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label} {req && <span className="text-kn-danger-text">*</span>}</span>
       {children}
     </label>
   );

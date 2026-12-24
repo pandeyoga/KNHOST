@@ -166,8 +166,8 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
             Proses di mitra makloon (celup, printing, finishing) memakai{" "}
             {canOpen("process-recipes")
               ? <button type="button" className="link-button !p-0 font-semibold" data-testid="production-open-recipes"
-                  onClick={() => go("process-recipes")}>Resep Proses Makloon →</button>
-              : <b>Resep Proses Makloon</b>}.
+                  onClick={() => go("process-recipes")}>Resep Makloon →</button>
+              : <b>Resep Makloon</b>}.
           </p>
         </div>
         {/* UAT 24 Okt (audit UI tahap 2) — G4-22: tanpa BOM aktif tombol dulu membuka pop-up buntu

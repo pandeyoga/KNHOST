@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
-import { FileText, Plus, Save, Trash2 } from "lucide-react";
+import { FileText, Save, Trash2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
 import MakloonSelect from "../../../components/MakloonSelect";
@@ -179,9 +179,9 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
                   partner_id saat ubah); tampil hanya-baca supaya PT mitra kontrak internal
                   tidak tampil "Pilih…" karena bukan supplier. */}
               <Field label={f.contract_type === "internal" ? "PT penjual → PT pembeli" : f.contract_type === "makloon" ? "Mitra Makloon" : "Supplier"}>
-                <div className="field flex min-h-[38px] items-center gap-1.5 !bg-[#F7F8FA]" data-testid="contract-partner-readonly"
+                <div className="field flex min-h-[38px] items-center gap-1.5 !bg-kn-neutral-soft" data-testid="contract-partner-readonly"
                   title="Mitra tidak bisa diganti setelah kontrak dibuat — buat kontrak baru bila mitra berbeda.">
-                  {f.contract_type === "internal" && <><EntityBadge entityId={contract.entity_id} /><span className="text-[#8E8E93]">→</span></>}
+                  {f.contract_type === "internal" && <><EntityBadge entityId={contract.entity_id} /><span className="text-kn-text-2">→</span></>}
                   <span className="truncate font-semibold">{f.partner_name || "—"}</span>
                 </div>
               </Field>
@@ -235,20 +235,20 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
           </Field>
         </div>
         {!isEdit && (
-          <p className="text-[11px] text-[#8E8E93]" data-testid="contract-internal-hint">
+          <p className="text-fs-12 text-kn-text-2" data-testid="contract-internal-hint">
             Harga internal antar-PT tidak dibuat di sini — pakai tombol <b>Isi massal harga internal</b> di layar Kontrak
             atau menu Antar Entitas › Harga Internal.
           </p>
         )}
         {isEdit && f.contract_type === "internal" && (
-          <p className="rounded-lg border border-[#DCE9FF] bg-[#F5F9FF] px-3 py-2 text-[11px] text-[#3C3C43]" data-testid="contract-internal-note">
+          <p className="rounded-lg border border-kn-action bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-neutral" data-testid="contract-internal-note">
             Kontrak harga internal: <b>Tarif</b> = harga per satuan barang untuk transfer antar-PT ke {f.partner_name || "PT pembeli"}.
             Isian makloon (PPI, rumus, susut, rendemen) tidak dipakai.
           </p>
         )}
 
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-          <p className="mb-2 text-[11px] font-bold uppercase text-[#6B6B73]">Tarif (basis bebas)</p>
+        <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3">
+          <p className="mb-2 text-fs-12 font-bold text-kn-text-2">Tarif (basis bebas)</p>
           <div className="grid gap-2.5 md:grid-cols-4">
             <Field label="Basis tarif">
               <KNSelect data-testid="contract-basis" className="field" value={f.tariff_basis}
@@ -272,17 +272,17 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
               {/* UAT 24 Okt (audit UI tahap 2) — G4-07: variabel rumus berlabel manusia;
                   klik untuk menyisipkan ke rumus (nama teknis tetap terlihat di tooltip). */}
               <div className="mt-1 flex flex-wrap items-center gap-1" data-testid="contract-formula-vars">
-                <span className="text-[11px] text-[#8E8E93]">Sisipkan:</span>
+                <span className="text-fs-12 text-kn-text-2">Sisipkan:</span>
                 {FORMULA_VARS.map((v) => (
                   <button key={v.code} type="button" title={`Nama di rumus: ${v.code}`}
                     data-testid={`contract-formula-var-${v.code}`}
-                    className="rounded-full border border-[#D9E8FF] bg-white px-2 py-[1px] text-[11px] font-semibold text-[#0058CC] hover:border-[#0058CC]"
+                    className="rounded-full border border-kn-action bg-white px-2 py-[1px] text-fs-12 font-semibold text-kn-action hover:border-kn-action"
                     onClick={() => set({ tariff_formula: `${(f.tariff_formula || "").trimEnd()}${f.tariff_formula?.trim() ? " " : ""}${v.code}` })}>
                     {v.label}
                   </button>
                 ))}
               </div>
-              <p className="mt-1 text-[11px] text-[#8E8E93]">
+              <p className="mt-1 text-fs-12 text-kn-text-2">
                 Contoh: <i>Qty sesuai basis × Tarif + Jumlah warna × 150.000</i> ditulis <span className="font-mono">basis_qty * rate + colors * 150000</span>.
               </p>
             </div>
@@ -290,17 +290,17 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
 
           <div className="mt-2">
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#6B6B73]">Biaya tambahan (screen, repeat, dll)</span>
-              <button type="button" className="secondary-button !py-0.5 !px-2 text-[11px]" onClick={addAux} data-testid="contract-add-aux">+ Biaya</button>
+              <span className="text-fs-12 font-semibold text-kn-text-2">Biaya tambahan (screen, repeat, dll)</span>
+              <button type="button" className="secondary-button !py-0.5 !px-2 text-fs-12" onClick={addAux} data-testid="contract-add-aux">+ Biaya</button>
             </div>
             {(f.aux_fees || []).map((a, i) => (
               <div key={i} className="mb-1 grid grid-cols-[1.2fr_1fr_0.9fr_auto] items-center gap-1.5">
-                <input className="field !py-1.5 text-[11.5px]" placeholder="Nama biaya" value={a.label}
+                <input className="field !py-1.5 text-fs-12" placeholder="Nama biaya" value={a.label}
                   data-testid={`contract-aux-label-${i}`} onChange={(e) => updAux(i, "label", e.target.value)} />
-                <KNSelect className="field !py-1.5 text-[11.5px]" value={a.basis} onValueChange={(v) => updAux(i, "basis", v)} options={AUX_BASIS_OPTIONS} />
-                <input className="field !py-1.5 text-[11.5px]" placeholder="Rp" value={a.amount}
+                <KNSelect className="field !py-1.5 text-fs-12" value={a.basis} onValueChange={(v) => updAux(i, "basis", v)} options={AUX_BASIS_OPTIONS} />
+                <input className="field !py-1.5 text-fs-12" placeholder="Rp" value={a.amount}
                   data-testid={`contract-aux-amount-${i}`} onChange={(e) => updAux(i, "amount", e.target.value)} />
-                <button type="button" className="icon-button text-red-400" aria-label="Hapus biaya" onClick={() => set({ aux_fees: f.aux_fees.filter((_, x) => x !== i) })}>
+                <button type="button" className="icon-button text-kn-danger-text" aria-label="Hapus biaya" onClick={() => set({ aux_fees: f.aux_fees.filter((_, x) => x !== i) })}>
                   <Trash2 size={13} />
                 </button>
               </div>
@@ -309,13 +309,13 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
 
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <Field label="Simulasi qty">
-              <input data-testid="contract-sim-qty" className="field !py-1.5 !w-32 text-[11.5px]" value={simQty} onChange={(e) => setSimQty(e.target.value)} />
+              <input data-testid="contract-sim-qty" className="field !py-1.5 !w-32 text-fs-12" value={simQty} onChange={(e) => setSimQty(e.target.value)} />
             </Field>
-            <button type="button" className="secondary-button !py-1.5 text-[11.5px]" onClick={runSim} data-testid="contract-simulate">Simulasikan tarif</button>
+            <button type="button" className="secondary-button !py-1.5 text-fs-12" onClick={runSim} data-testid="contract-simulate">Simulasikan tarif</button>
             {sim && (
-              <div className="flex-1 rounded border border-[#DCE9FF] bg-[#F5F9FF] px-2.5 py-1.5 text-[11px]" data-testid="contract-sim-result">
+              <div className="flex-1 rounded border border-kn-action bg-kn-action-soft px-2.5 py-1.5 text-fs-12" data-testid="contract-sim-result">
                 <b>Hasil: Rp {Number(sim.amount || 0).toLocaleString("id-ID")}</b>
-                <ul className="mt-1 space-y-0.5 text-[11px] text-[#3C3C43]">
+                <ul className="mt-1 space-y-0.5 text-fs-12 text-kn-neutral">
                   {(sim.explain || []).map((l, i) => <li key={i}>• {l}</li>)}
                 </ul>
               </div>
@@ -364,7 +364,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
 function Field({ label, children }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">{label}</span>
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>
       {children}
     </label>
   );

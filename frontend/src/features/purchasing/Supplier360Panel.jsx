@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, Truck, Building2, Clock, MapPin, PhoneCall, Wallet, AlertTriangle, PiggyBank, FileText, Scale } from "lucide-react";
-import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
+import { Truck, Building2, Clock, Wallet, AlertTriangle, PiggyBank, FileText, Scale } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import RecordDetailModal from "../documents/RecordDetailModal";
 import SupplierPriceList from "./SupplierPriceList";
@@ -18,12 +17,12 @@ import { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 // G4-A (Kartu Bagian 1) — daftar kartu pemasok berhalaman di server, barang di baris.
 import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, SupplierPos, SupplierReceipts,
   SupplierReturns } from "./SupplierCardLists";
+import { DaftarNilai } from "./daftarBagian";
 import SupplierStatementTab from "./SupplierStatementTab";   // G5-A T7 — rekening koran pemasok (E5)
 
 /**
- * Kartu pemasok (dulu "Supplier 360°") — MN-T3.
- *  · `variant="card"`: dibuka dari baris mana pun lewat `openSupplierCard(id)` (pop-up rincian `PartyCardHost`).
- *  · `variant="page"` (bawaan): layar Pemasok — komponen sama, ditambah kolom profil & tombol Ubah.
+ * Kartu pemasok (dulu "Supplier 360°") — MN-T3: dibuka dari baris mana pun lewat `openSupplierCard(id)` (pop-up rincian
+ * `PartyCardHost`), termasuk dari menu Pemasok. Profil & kontak ada di Lainnya › Profil.
  * Kepala: nama, PT, tiga angka "Saldo hutang" · "Jatuh tempo 7 hari" · "Uang muka ke pemasok" (`payables` dari
  * `GET /suppliers/{id}/360`; Semua PT = angka per PT berlabel, tanpa dijumlah). Bagian (menurut `sections_allowed`):
  * Tagihan · Kontrabon · Pembayaran · Retur · PO & Biaya Masuk · Penerimaan · Lainnya (harga, dokumen, skor, riwayat).
@@ -53,6 +52,7 @@ const SECTIONS = [
 /** G5-A T7 — label jenis vendor (bawaan produk; isian `vendor_kind` lahir di paket vendor biaya). */
 const JENIS_VENDOR = { produk: "Pemasok produk", non_produk: "Vendor non-produk" };
 const OTHER = [
+  { key: "profil", label: "Profil" },
   { key: "prices", label: "Daftar harga" },
   { key: "documents", label: "Dokumen" },
   { key: "scorecard", label: "Skor" },
@@ -64,8 +64,7 @@ const CB_PAYABLE = new Set(["approved", "scheduled_payment", "verified"]);
 const money = (v) => formatCurrency(v === null || v === undefined || v === "" ? 0 : v);
 const fmtDate = (s) => (s ? formatDate(s) : "—");
 
-export default function Supplier360Panel({ supplierId, currentUser, selectedEntity, onBack, onEdit, onError, variant = "page" }) {
-  const isCard = variant === "card";
+export default function Supplier360Panel({ supplierId, currentUser, selectedEntity }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
@@ -102,8 +101,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
     setLoading(true);
     try { const r = await axios.get(`${API}/suppliers/${supplierId}/360`); setData(r.data); setLoadErr(""); }
     catch (e) {
-      const msg = e.response?.data?.detail || "Kartu pemasok belum bisa dimuat.";
-      if (isCard) setLoadErr(msg); else { onError?.(msg); onBack?.(); }
+      setLoadErr(e.response?.data?.detail || "Kartu pemasok belum bisa dimuat.");
     } finally { setLoading(false); }
   }
 
@@ -178,7 +176,6 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
             {data.lead_time_days > 0 && <span className="flex items-center gap-1"><Clock size={12} aria-hidden="true" />{data.lead_time_days} hari lead</span>}
           </p>
         </div>
-        {!isCard && canManage && <button data-testid="supplier-360-edit" onClick={() => onEdit?.(data)} className="secondary-button btn-sm whitespace-nowrap"><Edit3 size={13} /> Ubah</button>}
       </div>
       {allowed.has("ringkasan") && pay && (
         <div className="section-body pt-0" data-testid="supplier-card-head">
@@ -237,6 +234,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
           <div className="grid gap-2">
             <FilterChips testId="supplier-360-other" ariaLabel="Lainnya" value={other} onChange={setOther}
               options={[...OTHER, ...(canAudit ? [{ key: "changes", label: "Riwayat perubahan" }] : [])]} chipTestId={(k) => `supplier-360-other-${k}`} />
+            {other === "profil" && <ProfilPemasok data={data} />}
             {other === "prices" && (
               <div className="space-y-3" data-testid="supplier-360-prices">
                 <SupplierPriceList supplierId={data.id} canManage={canManage} />
@@ -254,20 +252,14 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   );
 
   return (
-    <div data-testid={isCard ? "supplier-card-panel" : "supplier-360-panel"}>
-      {!isCard && <DetailBack onBack={onBack} label="Kembali ke daftar" testId="supplier-360-back" className="secondary-button btn-sm mb-3" iconSize={13} />}
+    <div data-testid="supplier-card-panel">
       {notice && (
         <div className="notice-bar success mb-3" data-testid="supplier-360-notice">
           <span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Tutup">×</button>
         </div>
       )}
       {head}
-      {isCard ? body : (
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[320px_1fr]">
-          <ProfileCard data={data} />
-          {body}
-        </div>
-      )}
+      {body}
       <RecordDetailModal open={!!record} onClose={() => setRecord(null)} currentUser={currentUser} onChanged={load} {...(record || {})} />
       {payFor && (
         <PaySupplierModal target={payFor} onClose={() => setPayFor(null)}
@@ -277,25 +269,16 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   );
 }
 
-function ProfileCard({ data }) {
+/** Profil & kontak pemasok (dulu hanya ada di halaman rincian menu Pemasok; kini satu kartu untuk semua layar). */
+function ProfilPemasok({ data }) {
   const fin = data.finance || {};
   return (
-    <div className="section-card self-start">
-      <div className="section-head"><h3 className="text-fs-13 font-bold">Profil & Kontak</h3></div>
-      <div className="section-body space-y-2 text-fs-12">
-        <p className="flex items-center gap-2"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" /><span className="font-semibold">{data.pic_name || "—"}</span>{data.phone ? <span className="ml-auto text-kn-text-2">{data.phone}</span> : null}</p>
-        {data.email && <p className="pl-5 text-kn-text-2">{data.email}</p>}
-        <p className="flex items-start gap-2"><MapPin size={12} className="mt-0.5 text-kn-text-2" aria-hidden="true" /><span>{[data.address, data.city].filter(Boolean).join(", ") || "—"}</span></p>
-        <div className="space-y-1 border-t border-kn-divider pt-2">
-          {data.npwp && <p><span className="text-kn-text-2">NPWP:</span> {data.npwp}</p>}
-          <p><span className="text-kn-text-2">Jenis Barang:</span> {data.goods_type || "—"}</p>
-          <p><span className="text-kn-text-2">Termin Pembayaran:</span> {data.payment_term_code || fin.payment_term_code || "—"}</p>
-          <p><span className="text-kn-text-2">Lead time:</span> {fin.lead_time_days || 0} hari{fin.avg_lead_time_days != null ? ` (rata-rata ${fin.avg_lead_time_days})` : ""}</p>
-          {fin.rating != null && <p><span className="text-kn-text-2">Rating:</span> {fin.rating} / 5</p>}
-        </div>
-        {data.notes && <p className="border-t border-kn-divider pt-2">{data.notes}</p>}
-      </div>
-    </div>
+    <DaftarNilai testId="supplier-360-profil" isi={[
+      ["Kontak", data.pic_name], ["Telepon", data.phone], ["Email", data.email], ["Alamat", [data.address, data.city].filter(Boolean).join(", ")], ["NPWP", data.npwp],
+      ["Jenis barang", data.goods_type], ["Termin bayar", data.payment_term_code || fin.payment_term_code],
+      ["Lama kirim", `${fin.lead_time_days || data.lead_time_days || 0} hari${fin.avg_lead_time_days != null ? `, kenyataannya rata-rata ${fin.avg_lead_time_days} hari` : ""}`],
+      fin.rating != null && ["Penilaian", `${fin.rating} dari 5`], data.notes && ["Catatan", data.notes],
+    ]} />
   );
 }
 

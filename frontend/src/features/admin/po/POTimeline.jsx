@@ -64,12 +64,12 @@ export default function POTimeline({ po }) {
   const entries = raw.length > 0 ? raw : synthesize(po);
 
   return (
-    <div data-testid="po-timeline" className="rounded-md border border-[#EFF0F2] overflow-hidden">
-      <div className="px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2] flex items-center gap-1.5">
+    <div data-testid="po-timeline" className="rounded-md border border-kn-divider overflow-hidden">
+      <div className="px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider flex items-center gap-1.5">
         <History size={12} /> Riwayat / Jejak Persetujuan
       </div>
       {entries.length === 0 ? (
-        <div data-testid="po-timeline-empty" className="px-2.5 py-4 text-center text-[11px] text-[#6B6B73]">
+        <div data-testid="po-timeline-empty" className="px-2.5 py-4 text-center text-fs-12 text-kn-text-2">
           Belum ada riwayat untuk PO ini.
         </div>
       ) : (
@@ -91,13 +91,13 @@ export default function POTimeline({ po }) {
                 </div>
                 <div className={`min-w-0 flex-1 ${last ? "" : "pb-2.5"}`}>
                   <div className="flex items-baseline justify-between gap-2">
-                    <p data-testid={`po-timeline-label-${i}`} className="text-[11.5px] font-semibold text-[#1C1C1E] truncate">{t.label || t.event}</p>
-                    <span className="text-[10px] tabular-nums text-[#8E8E93] whitespace-nowrap">{fmtDateTime(t.at)}</span>
+                    <p data-testid={`po-timeline-label-${i}`} className="text-fs-12 font-semibold text-kn-text truncate">{t.label || t.event}</p>
+                    <span className="text-fs-12 tabular-nums text-kn-text-2 whitespace-nowrap">{fmtDateTime(t.at)}</span>
                   </div>
-                  <p className="text-[10.5px] text-[#6B6B73]">
-                    oleh <span className="font-medium text-[#3C3C43]">{t.actor || "Sistem"}</span>
+                  <p className="text-fs-12 text-kn-text-2">
+                    oleh <span className="font-medium text-kn-neutral">{t.actor || "Sistem"}</span>
                   </p>
-                  {t.note ? <p className="mt-0.5 text-[10.5px] text-[#6B6B73] italic">{t.note}</p> : null}
+                  {t.note ? <p className="mt-0.5 text-fs-12 text-kn-text-2 italic">{t.note}</p> : null}
                 </div>
               </li>
             );

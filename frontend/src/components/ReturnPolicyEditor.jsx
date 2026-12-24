@@ -50,14 +50,14 @@ export function ReturnPolicyEditor({ value, onChange, isImport = false }) {
   };
 
   return (
-    <div data-testid="return-policy-editor" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3 space-y-3">
+    <div data-testid="return-policy-editor" className="rounded-md border border-kn-divider bg-kn-neutral-soft p-3 space-y-3">
       <div className="flex items-center gap-2">
-        <ShieldCheck size={14} className="text-[#0058CC]" />
-        <span className="text-[12px] font-bold text-[#1A1A1F]">Kebijakan Retur ke Supplier</span>
+        <ShieldCheck size={14} className="text-kn-action" />
+        <span className="text-fs-12 font-bold text-kn-text">Kebijakan Retur ke Supplier</span>
       </div>
 
       {isImport && (
-        <div className="text-[10.5px] text-[#6B219A] bg-[#F5EDFB] rounded px-2 py-1">
+        <div className="text-fs-12 text-kn-special-text bg-kn-special-soft rounded px-2 py-1">
           Barang <b>impor</b>: bila "Bisa diretur ke supplier" dimatikan, sistem akan
           mengarahkan barang cacat ke <b>regrade + jual lokal</b> (bukan retur ke luar negeri).
         </div>
@@ -65,13 +65,13 @@ export function ReturnPolicyEditor({ value, onChange, isImport = false }) {
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Jendela Retur (hari)</label>
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Jendela Retur (hari)</label>
           <input data-testid="rp-window-days" type="number" min="0" className="field"
             value={p.window_days}
             onChange={(e) => set({ window_days: parseInt(e.target.value, 10) || 0 })} placeholder="mis. 30" />
         </div>
         <div>
-          <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Biaya Restocking (%)</label>
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Biaya Restocking (%)</label>
           <input data-testid="rp-restocking-fee" type="number" min="0" max="100" step="0.1" className="field tabular-nums"
             value={p.restocking_fee_pct}
             onChange={(e) => set({ restocking_fee_pct: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)) })} placeholder="0" />
@@ -79,10 +79,10 @@ export function ReturnPolicyEditor({ value, onChange, isImport = false }) {
       </div>
 
       <div>
-        <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1.5">Mode Pengembalian Dana yang Diizinkan</label>
+        <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1.5">Mode Pengembalian Dana yang Diizinkan</label>
         <div className="flex flex-wrap gap-3">
           {REFUND_MODES.map((m) => (
-            <label key={m.value} className="flex items-center gap-1.5 text-[11px] cursor-pointer" data-testid={`rp-mode-${m.value}-label`}>
+            <label key={m.value} className="flex items-center gap-1.5 text-fs-12 cursor-pointer" data-testid={`rp-mode-${m.value}-label`}>
               <input type="checkbox" data-testid={`rp-mode-${m.value}`}
                 checked={(p.refund_modes || []).includes(m.value)}
                 onChange={() => toggleMode(m.value)} />
@@ -93,13 +93,13 @@ export function ReturnPolicyEditor({ value, onChange, isImport = false }) {
       </div>
 
       <div className="flex flex-wrap gap-4">
-        <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+        <label className="flex items-center gap-1.5 text-fs-12 cursor-pointer">
           <input type="checkbox" data-testid="rp-returnable"
             checked={!!p.returnable_to_supplier}
             onChange={(e) => set({ returnable_to_supplier: e.target.checked })} />
           Bisa diretur ke supplier
         </label>
-        <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+        <label className="flex items-center gap-1.5 text-fs-12 cursor-pointer">
           <input type="checkbox" data-testid="rp-rma-required"
             checked={!!p.rma_required}
             onChange={(e) => set({ rma_required: e.target.checked })} />
@@ -108,7 +108,7 @@ export function ReturnPolicyEditor({ value, onChange, isImport = false }) {
       </div>
 
       <div>
-        <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Syarat Kondisi Barang</label>
+        <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Syarat Kondisi Barang</label>
         <input data-testid="rp-condition" className="field" value={p.condition_requirements}
           onChange={(e) => set({ condition_requirements: e.target.value })}
           placeholder="mis. Kemasan asli, belum dipotong" />
@@ -117,14 +117,14 @@ export function ReturnPolicyEditor({ value, onChange, isImport = false }) {
       {/* Custom fields extensible */}
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label className="text-[10.5px] font-semibold text-[#6B6B73]">Field Tambahan (custom)</label>
-          <button type="button" data-testid="rp-add-custom" className="link-button text-[11px]"
+          <label className="text-fs-12 font-semibold text-kn-text-2">Field Tambahan (custom)</label>
+          <button type="button" data-testid="rp-add-custom" className="link-button text-fs-12"
             onClick={() => syncRows([...rows, { k: "", v: "" }])}>
             <Plus size={12} /> Tambah Field
           </button>
         </div>
         {rows.length === 0 ? (
-          <p className="text-[10.5px] text-[#9A9BA3]">Belum ada field tambahan. Klik "Tambah Field" untuk menambah aturan sendiri.</p>
+          <p className="text-fs-12 text-kn-text-2">Belum ada field tambahan. Klik "Tambah Field" untuk menambah aturan sendiri.</p>
         ) : (
           <div className="space-y-1.5">
             {rows.map((row, i) => (

@@ -54,33 +54,33 @@ export default function POBudgetPanel({ formData, setFormData, dppAmount = 0, en
   const mode = check?.mode || "warn";
   const over = !!check?.over;
   const blocked = !!check?.blocked;
-  const tone = mode === "off" ? "border-[#EFF0F2] bg-[#FAFBFC] text-[#6B6B73]"
-    : blocked ? "border-[#F0B5AE] bg-[#FDECEC] text-[#A8221A]"
-    : over ? "border-[#F5D9A8] bg-[#FFFBF3] text-[#8A5A00]"
-    : "border-[#BFE3CC] bg-[#F4FBF6] text-[#1B7F4B]";
+  const tone = mode === "off" ? "border-kn-divider bg-kn-neutral-soft text-kn-text-2"
+    : blocked ? "border-kn-danger-text bg-kn-danger-soft text-kn-danger-text"
+    : over ? "border-kn-warning-text bg-[#FFFBF3] text-kn-warning-text"
+    : "border-kn-success-text bg-[#F4FBF6] text-kn-success-text";
   const Icon = mode === "off" ? ShieldOff : (over ? AlertTriangle : CheckCircle2);
 
   return (
-    <div className="rounded-md border border-[#EFF0F2] bg-[#FCFCFD] p-2.5" data-testid="po-budget-panel">
-      <p className="text-[10.5px] font-bold uppercase text-[#6B6B73] mb-2 flex items-center gap-1.5">
+    <div className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5" data-testid="po-budget-panel">
+      <p className="text-fs-12 font-bold text-kn-text-2 mb-2 flex items-center gap-1.5">
         <Target size={12} /> Kontrol Anggaran
       </p>
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="block text-[10px] font-semibold text-[#8E8E93] mb-1">Dimensi</label>
-          <KNSelect data-testid="po-budget-dimension" className="field py-1.5 text-[12px]" value={dim}
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Dimensi</label>
+          <KNSelect data-testid="po-budget-dimension" className="field py-1.5 text-fs-12" value={dim}
             onValueChange={(v) => setFormData({ ...formData, budget_dimension: v, budget_key: "" })}
             options={[{ value: "account", label: "Akun COA" }, { value: "category", label: "Kategori Beban" }]} />
         </div>
         <div>
-          <label className="block text-[10px] font-semibold text-[#8E8E93] mb-1">Kunci Anggaran</label>
-          <KNSelect data-testid="po-budget-key" className="field py-1.5 text-[12px]" value={key}
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Kunci Anggaran</label>
+          <KNSelect data-testid="po-budget-key" className="field py-1.5 text-fs-12" value={key}
             onValueChange={(v) => setFormData({ ...formData, budget_dimension: dim, budget_key: v })}
             options={opts} placeholder="Pilih…" />
         </div>
       </div>
       {check && (
-        <div className={`mt-2 rounded-md border px-2.5 py-2 text-[11px] ${tone}`} data-testid="po-budget-check">
+        <div className={`mt-2 rounded-md border px-2.5 py-2 text-fs-12 ${tone}`} data-testid="po-budget-check">
           <div className="flex items-center gap-1.5 font-bold mb-0.5">
             <Icon size={13} />
             {mode === "off" ? "Pemeriksaan anggaran mati — pemantauan saja"

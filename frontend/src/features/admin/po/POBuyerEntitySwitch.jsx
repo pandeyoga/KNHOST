@@ -24,13 +24,13 @@ export const POBuyerEntitySwitch = ({ selectedEntity, entities = [], formData, o
     onSwitch?.(id);
   };
   return (
-    <div data-testid="po-buyer-entity" className="flex flex-wrap items-center gap-2 rounded-md border border-[#DCE7F7] bg-[#F7FAFF] px-2.5 py-2 text-[11.5px]">
-      <Building2 size={14} className="text-[#0058CC]" />
-      <span className="text-[#6B6B73]">Entitas pembeli:</span>
+    <div data-testid="po-buyer-entity" className="flex flex-wrap items-center gap-2 rounded-md border border-[#DCE7F7] bg-kn-action-soft px-2.5 py-2 text-fs-12">
+      <Building2 size={14} className="text-kn-action" />
+      <span className="text-kn-text-2">Entitas pembeli:</span>
       <b data-testid="po-buyer-entity-name">{current ? (current.short_name || current.legal_name || current.name) : "Pilih badan usaha dulu"}</b>
       {onSwitch && options.length > 1 && (
         <KNSelect data-testid="po-buyer-entity-switch" value={current ? selectedEntity : ""} onValueChange={change} placeholder="— pilih —"
-          className="ml-auto !h-auto !w-auto rounded border border-[#DCE7F7] bg-white !px-2 !py-1 text-[11px]"
+          className="ml-auto !h-auto !w-auto rounded border border-[#DCE7F7] bg-white !px-2 !py-1 text-fs-12"
           options={options.map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name }))} />
       )}
     </div>

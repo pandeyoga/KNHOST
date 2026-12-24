@@ -1,6 +1,6 @@
 // KODE P-11 (22 Des, Task 6 — R-17 opsi B) — Master Mitra Makloon: isian "Pemasok untuk kode produk" (`supplier_id`,
 // tautan ke baris pemasok; pilihan = pemasok semua PT, satu baris per identitas) + kode singkatnya; daftar menampilkan
-// pemasok tertaut (`pemasok_tertaut`) atau "Belum tertaut ke pemasok".
+// pemasok tertaut (`pemasok_tertaut`) atau "Belum tertaut".
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import MakloonFormModal from "../MakloonFormModal";
@@ -47,6 +47,8 @@ const pilih = async (id, value) => {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
 };
+// G7-L2 — daftar mitra berhalaman di server: {items, total, by_status}.
+const halaman = (items) => ({ items, total: items.length, page: 1, page_size: 20, has_more: false, by_status: { active: items.length } });
 let akar = [];
 async function pasang(el) {
   const host = document.createElement("div");
@@ -63,8 +65,8 @@ const SALES = { role: "sales", permissions: { makloon: ["view", "update"], field
 
 beforeEach(() => {
   mockGet.mockImplementation((url, cfg) => Promise.resolve({ data: url === "/api/suppliers" && cfg?.params?.per_identitas ? PEMASOK
-    : url === "/api/makloons" ? [MITRA, { ...MITRA, id: "mak_2", name: "Celup Abadi", supplier_id: "sup_abc",
-      pemasok_tertaut: { id: "sup_abc", name: "ABC Textile", kode_singkat: "ABC" } }] : [] }));
+    : url === "/api/makloons" ? halaman([MITRA, { ...MITRA, id: "mak_2", name: "Celup Abadi", supplier_id: "sup_abc",
+      pemasok_tertaut: { id: "sup_abc", name: "ABC Textile", kode_singkat: "ABC" } }]) : [] }));
   mockPatch.mockImplementation(() => Promise.resolve({ data: {} }));
 });
 afterEach(async () => {
@@ -113,8 +115,8 @@ test("daftar pemasok gagal dimuat (mis. tanpa izin lihat pemasok) → pesan, isi
 
 test("daftar mitra makloon menampilkan pemasok tertaut & kode singkatnya", async () => {
   await pasang(<MakloonsView currentUser={ADMIN} selectedEntity="ent_ksc" />);
-  expect(q("makloon-pemasok-mak_1").textContent).toBe("Belum tertaut ke pemasok");
-  expect(q("makloon-pemasok-mak_2").textContent).toBe("Pemasok kode produk: ABC Textile · ABC");
+  expect(q("makloon-pemasok-mak_1").textContent).toBe("Belum tertaut");
+  expect(q("makloon-pemasok-mak_2").textContent).toBe("ABC Textile, ABC");
   await act(async () => { q("edit-makloon-mak_2").click(); });
   await tunggu();
   expect(q("makloon-supplier-select")).not.toBeNull();
@@ -123,11 +125,12 @@ test("daftar mitra makloon menampilkan pemasok tertaut & kode singkatnya", async
 test("tanpa hak lihat pemasok (sales): baris pemasok tidak tampil, isian tautan tidak ada & tidak dikirim", async () => {
   // server tidak mengirim `pemasok_tertaut`/`supplier_id` kepada peran tanpa visibilitas pemasok
   mockGet.mockImplementation((url) => Promise.resolve({ data: url === "/api/makloons"
-    ? [{ id: "mak_3", code: "MAK-00003", name: "Rajut Sentosa", entity_id: "ent_ksc", status: "active", process_types: [], tertaut: true }]
+    ? halaman([{ id: "mak_3", code: "MAK-00003", name: "Rajut Sentosa", entity_id: "ent_ksc", status: "active", process_types: [], tertaut: true }])
     : [] }));
   await pasang(<MakloonsView currentUser={SALES} selectedEntity="ent_ksc" />);
+  expect(q("makloon-row-mak_3")).not.toBeNull();
   expect(q("makloon-pemasok-mak_3")).toBeNull();
-  expect(document.body.textContent).not.toContain("Pemasok kode produk");
+  expect(document.body.textContent).not.toContain("Pemasok tertaut");
   for (const r of akar) await act(async () => { r.unmount(); });
   akar = [];
   document.body.innerHTML = "";

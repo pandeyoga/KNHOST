@@ -36,13 +36,13 @@ export default function POCreateMenu({ onPick }) {
       </button>
       {open && (
         <div data-testid="procure-mode-menu" role="menu"
-          className="absolute right-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#EFF0F2] bg-white py-1 shadow-2xl">
-          <p className="px-3 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">Cara pengadaan</p>
+          className="absolute right-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-kn-divider bg-white py-1 shadow-2xl">
+          <p className="px-3 pb-1 pt-1.5 text-fs-12 font-bold text-kn-text-2">Cara pengadaan</p>
           {MODES.map(({ key, testId, icon: Icon, title, hint }) => (
-            <button key={key} data-testid={testId} role="menuitem" className="flex w-full items-start gap-2.5 px-3 py-2 text-left hover:bg-[#F5F8FF]"
+            <button key={key} data-testid={testId} role="menuitem" className="flex w-full items-start gap-2.5 px-3 py-2 text-left hover:bg-kn-action-soft"
               onClick={() => { setOpen(false); onPick?.(key); }}>
-              <Icon size={15} className="mt-0.5 shrink-0 text-[#0058CC]" />
-              <span><span className="block text-[12.5px] font-semibold text-[#1B2733]">{title}</span><span className="block text-[11px] text-[#6B6B73]">{hint}</span></span>
+              <Icon size={15} className="mt-0.5 shrink-0 text-kn-action" />
+              <span><span className="block text-fs-13 font-semibold text-[#1B2733]">{title}</span><span className="block text-fs-12 text-kn-text-2">{hint}</span></span>
             </button>
           ))}
         </div>

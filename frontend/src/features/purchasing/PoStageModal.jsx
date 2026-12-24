@@ -73,25 +73,25 @@ export default function PoStageModal({ open, row, stage, onClose, onSaved }) {
       error={error}
     >
       <div className="grid gap-3">
-        <div className="rounded-lg border border-[#E5E5EA] bg-[#FAFBFC] px-3 py-2">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+        <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft px-3 py-2">
+          <p className="text-fs-12 font-bold text-kn-text-2">
             Status sekarang
           </p>
-          <p data-testid="po-stage-current" className="text-[12px] font-semibold">
+          <p data-testid="po-stage-current" className="text-fs-12 font-semibold">
             {STAGE_STATUS_LABEL[stage.status] || stage.status}
             {stage.by ? (
-              <span className="ml-1 font-normal text-[#6B6B73]">
+              <span className="ml-1 font-normal text-kn-text-2">
                 — {stage.by}{stage.at ? ` · ${longDateTime(stage.at)}` : ""}
               </span>
             ) : null}
           </p>
           {stage.note ? (
-            <p className="mt-0.5 text-[11px] text-[#6B6B73]">“{stage.note}”</p>
+            <p className="mt-0.5 text-fs-12 text-kn-text-2">“{stage.note}”</p>
           ) : null}
         </div>
 
         <label className="grid gap-1">
-          <span className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+          <span className="text-fs-12 font-bold text-kn-text-2">
             Status baru
           </span>
           <KNSelect
@@ -105,7 +105,7 @@ export default function PoStageModal({ open, row, stage, onClose, onSaved }) {
         </label>
 
         <label className="grid gap-1">
-          <span className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+          <span className="text-fs-12 font-bold text-kn-text-2">
             Keterangan (opsional)
           </span>
           <input
@@ -115,7 +115,7 @@ export default function PoStageModal({ open, row, stage, onClose, onSaved }) {
             onChange={(e) => setNote(e.target.value)}
             placeholder="mis. celup ulang karena warna terlalu tua"
           />
-          <span className="text-[10.5px] text-[#8E8E93]">
+          <span className="text-fs-12 text-kn-text-2">
             Keterangan ikut tercatat di riwayat PO bersama nama & waktu Anda.
           </span>
         </label>

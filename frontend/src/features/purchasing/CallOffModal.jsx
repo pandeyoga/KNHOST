@@ -2,21 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
-import { PackagePlus, AlertTriangle } from "lucide-react";
+import { PackagePlus } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { Angka, DaftarNilai, Isian, Samping } from "./daftarBagian";
 
-/**
- * CallOffModal (P2) — buat call-off (release) terhadap kontrak Blanket.
- *  - 2.a : call-off → PO anak normal (approval + receiving).
- *  - 3.b : harga boleh override (price ≠ contract_price) → alasan WAJIB.
- *  - 4.b : over-call (qty > sisa item ATAU nilai > sisa plafon) → diizinkan, tapi PO anak dipaksa approval.
- *
- * `blanket` = objek detail kontrak (berisi contract_items dgn remaining_qty,
- *  contract_price, unit, sku; value_remaining; warehouse_id/name).
- */
-export default function CallOffModal({ open, blanket, onClose, onCreated, onError }) {
+/** Tarik sebagian barang dari kontrak → menjadi PO biasa. Harga boleh beda dari kontrak asal beralasan; menarik lebih dari sisanya
+ *  boleh, tetapi PO-nya wajib disetujui dulu (server yang menegakkan). */
+export default function CallOffModal({ open, blanket, onClose, onCreated }) {
   const [rows, setRows] = useState({});           // product_id -> { qty, price }
   const [warehouseId, setWarehouseId] = useState("");
   const [eta, setEta] = useState("");
@@ -51,7 +46,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated, onErro
     setRows((rs) => ({ ...rs, [pid]: { ...(rs[pid] || {}), ...patch } }));
   }
 
-  // Derivasi: baris terisi, deteksi override harga & over-call (qty/nilai).
+  // Baris terisi, harga yang berbeda dari kontrak, dan penarikan yang melebihi sisa.
   const analysis = useMemo(() => {
     const picked = [];
     let hasOverride = false;
@@ -77,9 +72,9 @@ export default function CallOffModal({ open, blanket, onClose, onCreated, onErro
   }, [items, rows, blanket]);
 
   async function submit() {
-    if (analysis.picked.length === 0) { setErr("Isi qty > 0 pada minimal 1 item."); return; }
+    if (analysis.picked.length === 0) { setErr("Isi jumlah yang ditarik, minimal satu barang."); return; }
     if (analysis.hasOverride && !overrideReason.trim()) {
-      setErr("Override harga wajib menyertakan alasan (aturan 3.b)."); return;
+      setErr("Isi alasan harga berbeda dari kontrak."); return;
     }
     setBusy(true); setErr("");
     try {
@@ -95,93 +90,49 @@ export default function CallOffModal({ open, blanket, onClose, onCreated, onErro
       const r = await axios.post(`${API}/purchase-orders/${blanket.id}/call-off`, body);
       onCreated?.(r.data);
     } catch (e) {
-      setErr(e.response?.data?.detail || "Gagal membuat call-off.");
+      setErr(e.response?.data?.detail || "PO penarikan tidak bisa dibuat.");
     } finally { setBusy(false); }
   }
 
   if (!open || !blanket) return null;
 
-  // Fase 3 · P5 (L-03) — dulu `modal-overlay`/`modal-card` buatan sendiri (klik latar menutup & membuang isian);
-  // kini FormModal baku — layar penuh di HP, baris item 2 baris (produk · sisa / qty · harga). Isian sama.
+  const kolom = [
+    { key: "barang", header: "Barang", mobile: "title", lebar: 240, render: (it) => <><b>{it.product_name || it.sku}</b>{it.product_name && <Samping>{it.sku}</Samping>}</> },
+    { key: "sisa", header: "Sisa", align: "right", render: (it) => <span className={Number(it.remaining_qty ?? 0) <= 0 ? "text-kn-warning-text" : ""}>{formatQty(it.remaining_qty ?? 0)} {it.unit}</span> },
+    { key: "qty", header: "Ditarik", align: "right",
+      render: (it) => <span className="inline-flex items-center gap-1.5"><Angka testId={`calloff-qty-${it.product_id}`} label={`Jumlah ditarik ${it.sku || ""}`} placeholder="0"
+        value={rows[it.product_id]?.qty ?? ""} onChange={(v) => setRow(it.product_id, { qty: v })} />{it.unit}</span> },
+    { key: "harga", header: "Harga", align: "right",
+      render: (it) => <MoneyInput value={rows[it.product_id]?.price ?? it.contract_price} onChange={(v) => setRow(it.product_id, { price: v })}
+        className="field !w-32 text-right" placeholder={`${it.contract_price}`} testId={`calloff-price-${it.product_id}`} /> },
+  ];
+
   return (
-    <FormModal open={open} onClose={onClose} title="Buat Call-off" icon={PackagePlus} size="lg"
-      subtitle={`Kontrak ${blanket.po_number} · ${blanket.supplier_name}`}
-      testId="calloff-modal" onSubmit={submit} submitTestId="calloff-submit" cancelTestId="calloff-close"
-      submitLabel={busy ? "Memproses..." : "Buat Call-off"} busy={busy} error={err}>
-        <div className="space-y-3">
-          {/* Item kontrak → qty + harga (override 3.b) */}
-          <div>
-            <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Tarik dari Kontrak <span className="text-red-500">*</span></label>
-            <div className="hidden grid-cols-[1fr_84px_96px_110px] gap-2 px-1 mb-1 text-[10px] font-bold uppercase text-[#9A9BA3] sm:grid">
-              <span>Produk</span><span className="text-right">Sisa</span><span>Qty Tarik</span><span>Harga</span>
-            </div>
-            <div className="space-y-2">
-              {items.map((it) => {
-                const r = rows[it.product_id] || {};
-                const rem = Number(it.remaining_qty ?? 0);
-                const qty = Number(r.qty) || 0;
-                const over = qty > rem + 1e-6;
-                return (
-                  <div key={it.product_id} className="grid grid-cols-2 gap-2 items-center rounded-md border border-[#EFF0F2] p-2 sm:grid-cols-[1fr_84px_96px_110px] sm:border-0 sm:p-0" data-testid={`calloff-row-${it.product_id}`}>
-                    <div className="min-w-0">
-                      <p className="text-[11.5px] font-semibold truncate">{it.sku}</p>
-                      <p className="text-[10px] text-[#6B6B73] truncate">{it.product_name}</p>
-                    </div>
-                    <span className={`text-[11px] text-right tabular-nums ${rem <= 0 ? "text-[#B45309]" : "text-[#6B6B73]"}`}>{formatQty(rem)} {it.unit}</span>
-                    <input type="number" value={r.qty ?? ""} onChange={(e) => setRow(it.product_id, { qty: e.target.value })}
-                      className={`field ${over ? "!border-[#B45309]" : ""}`} placeholder="Qty tarik" aria-label={`Qty tarik ${it.sku || ""}`} data-testid={`calloff-qty-${it.product_id}`} />
-                    <MoneyInput value={r.price ?? it.contract_price} onChange={(v) => setRow(it.product_id, { price: v })}
-                      className="field" placeholder={`${it.contract_price}`} testId={`calloff-price-${it.product_id}`} />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Warning over-call (4.b) */}
-          {analysis.overCall && (
-            <div data-testid="calloff-overcall-warning" className="flex items-start gap-2 rounded-md border border-[#FFE2B8] bg-[#FFF7EC] px-2.5 py-2 text-[11px] text-[#9A5B00]">
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              <div>
-                <b>Over-call terdeteksi</b> — call-off ini melebihi sisa kontrak, sehingga PO anak akan <b>dipaksa melewati persetujuan</b> (aturan 4.b).
-                {analysis.qtyOverItems.length > 0 && <p className="mt-0.5">Qty: {analysis.qtyOverItems.join("; ")}</p>}
-                {analysis.valueOver && <p className="mt-0.5 tabular-nums">Nilai: minta {formatCurrency(analysis.totalValue)}, sisa plafon {formatCurrency(analysis.valueRemaining)}</p>}
-              </div>
-            </div>
-          )}
-
-          {/* Override harga (3.b) → alasan wajib */}
+    <FormModal open={open} onClose={onClose} title="Tarik barang dari kontrak" icon={PackagePlus} size="lg"
+      subtitle={`${blanket.po_number}, ${blanket.supplier_name}`} testId="calloff-modal" onSubmit={submit} submitTestId="calloff-submit" cancelTestId="calloff-close"
+      submitLabel={busy ? "Menyimpan…" : "Buat PO penarikan"} busy={busy} error={err}>
+      <div className="space-y-4">
+        <ResponsiveTable testId="calloff-items" rows={items} rowKey="product_id" columns={kolom} rowTestId={(it) => `calloff-row-${it.product_id}`} />
+        {analysis.overCall && (
+          <div data-testid="calloff-overcall-warning" className="notice-bar warning"><span>
+            Penarikan ini melebihi sisa kontrak, jadi PO-nya wajib disetujui dulu.
+            {analysis.qtyOverItems.length > 0 && ` Jumlah: ${analysis.qtyOverItems.join("; ")}.`}
+            {analysis.valueOver && ` Nilai: diminta ${formatCurrency(analysis.totalValue)}, sisa ${formatCurrency(analysis.valueRemaining)}.`}
+          </span></div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
           {analysis.hasOverride && (
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Alasan Override Harga <span className="text-red-500">*</span></label>
-              <input data-testid="calloff-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)}
-                className="field" placeholder="mis. harga spot naik / nego baru" />
-            </div>
+            <Isian label="Alasan harga berbeda dari kontrak (wajib)" className="sm:col-span-2">
+              <input data-testid="calloff-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} className="field w-full"
+                placeholder="mis. harga pasar naik, sudah dinego ulang" /></Isian>
           )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Gudang Terima</label>
-              <KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions}
-                className="field" placeholder="Ikut kontrak" data-testid="calloff-warehouse-select" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Perkiraan Tiba</label>
-              <KNDatePicker data-testid="calloff-eta" value={eta} onChange={setEta} />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Catatan</label>
-            <textarea data-testid="calloff-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field" rows="2" placeholder="Catatan call-off..." />
-          </div>
-
-          {/* Ringkasan nilai call-off */}
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 text-[11.5px]" data-testid="calloff-summary">
-            <div className="flex justify-between"><span className="text-[#6B6B73]">Nilai Call-off</span><span data-testid="calloff-total" className="tabular-nums font-bold text-[#007AFF]">{formatCurrency(analysis.totalValue)}</span></div>
-            <div className="flex justify-between mt-0.5"><span className="text-[#6B6B73]">Sisa Plafon</span><span className="tabular-nums">{formatCurrency(analysis.valueRemaining)}</span></div>
-          </div>
+          <Isian label="Gudang penerima"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field w-full"
+            placeholder="Sama dengan kontrak" data-testid="calloff-warehouse-select" /></Isian>
+          <Isian label="Perkiraan datang"><KNDatePicker data-testid="calloff-eta" value={eta} onChange={setEta} /></Isian>
+          <Isian label="Catatan" className="sm:col-span-2"><textarea data-testid="calloff-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" rows="2" /></Isian>
         </div>
+        <DaftarNilai testId="calloff-summary" isi={[["Nilai penarikan", formatCurrency(analysis.totalValue), "calloff-total"], ["Sisa nilai kontrak", formatCurrency(analysis.valueRemaining)]]} />
+      </div>
     </FormModal>
   );
 }

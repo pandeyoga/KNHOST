@@ -1,324 +1,129 @@
 /**
- * SupplierItemsView (FASE E · E-01/E-02/E-03)
- * Master **Barang Supplier** (`supplier_items`): peta KODE & NAMA versi supplier ↔ SKU KN,
- * konversi satuan supplier → satuan dasar KN, harga terakhir, MOQ, lead time & grade.
- * Termasuk **impor massal** CSV/XLSX dan **pencarian barang KN dari kode supplier**.
+ * SupplierItemsView (FASE E · E-01/E-02/E-03) — Barang Pemasok: kode & nama barang menurut pemasok ↔ barang kita, isi satuannya,
+ * dan harga terakhir. Kotak cari sekaligus menjawab "kode pemasok ini barang kita yang mana" (dulu kotak terpisah).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { PackageSearch, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, Upload } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import ErrorNotice from "../../../components/ErrorNotice";
-import KNSelect from "../../../components/KNSelect";
+import { can } from "../../../config/roles";
+import { askConfirm } from "../../../services/confirmService";
+import apiErrorText from "../../../utils/apiError";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";
+import OkNotice from "../../../components/OkNotice";
+import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { DaftarNilai, Samping, cakupan, useDaftarBerstatus } from "../daftarBagian";
 import SupplierItemFormModal from "./SupplierItemFormModal";
 import SupplierItemImportModal from "./SupplierItemImportModal";
-import usePagedRows from "../../../hooks/usePagedRows";
-import {
-  deleteSupplierItem, listSupplierItems, lookupSupplierSku, supplierItemStats,
-} from "./supplierItemsApi";
-import { can } from "../../../config/roles";
+import { deleteSupplierItem } from "./supplierItemsApi";
 
-// Kolom tabel — kepala & baris memakai string yang sama; wadah gulir samping (min-w) untuk HP.
-const COLS = "grid-cols-[minmax(150px,1.1fr)_minmax(190px,1.3fr)_minmax(170px,1.3fr)_130px_120px_90px_80px]";
+const larik = (d) => (Array.isArray(d) ? d : d?.items || []);
+/** Alasan barang ini perlu diperiksa: catatan impor dan/atau isi satuan yang janggal (dihitung server). */
+const alasanPeriksa = (r) => [...(r.review_status === "needs_review" ? r.review_reasons || ["Belum diperiksa sesudah impor."] : []), r.konversi_catatan].filter(Boolean);
 
 export default function SupplierItemsView({ currentUser, selectedEntity }) {
-  const [rows, setRows] = useState([]);
-  const [stats, setStats] = useState({});
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [toast, setToast] = useState("");
-  const [q, setQ] = useState("");
-  const [supplierFilter, setSupplierFilter] = useState("");
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [showImport, setShowImport] = useState(false);
-  const [lookupSku, setLookupSku] = useState("");
-  const [lookupResult, setLookupResult] = useState(null);
+  const [cari, setCari] = useState("");
+  const [pemasok, setPemasok] = useState("");
+  const [status, setStatus] = useState("");
+  const [rinci, setRinci] = useState(null);
+  const [form, setForm] = useState(null);     // null = tertutup · {barang}
+  const [impor, setImpor] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [galat, setGalat] = useState("");
+  const h = useDaftarBerstatus("/supplier-items", { params: { ...cakupan(selectedEntity), ...(pemasok ? { supplier_id: pemasok } : {}) }, status, search: cari });
 
   // Sisir gerbang peran (2026-10-20): impor = supplier_item.import, buat = .create, ubah/tinjau = .update, hapus = .delete.
-  const canImport = can(currentUser?.permissions, "supplier_item", "import");
-  const canCreate = can(currentUser?.permissions, "supplier_item", "create");
-  const canUpdate = can(currentUser?.permissions, "supplier_item", "update");
-  const canDelete = can(currentUser?.permissions, "supplier_item", "delete");
+  const boleh = (aksi) => can(currentUser?.permissions, "supplier_item", aksi);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = { limit: 300 };
-      if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
-      if (supplierFilter) params.supplier_id = supplierFilter;
-      const [list, st] = await Promise.all([
-        listSupplierItems(params),
-        supplierItemStats(params.entity_id ? { entity_id: params.entity_id } : {}).catch(() => ({})),
-      ]);
-      setRows(Array.isArray(list) ? list : (list?.items || []));
-      setStats(st || {});
-      setError("");
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat Barang Supplier.");
-    } finally { setLoading(false); }
-  }, [selectedEntity, supplierFilter]);
-
-  useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    (async () => {
-      const [s, p] = await Promise.all([
-        axios.get(`${API}/suppliers`).catch(() => ({ data: [] })),
-        axios.get(`${API}/products`).catch(() => ({ data: [] })),
-      ]);
-      setSuppliers(Array.isArray(s.data) ? s.data : (s.data?.items || []));
-      setProducts(Array.isArray(p.data) ? p.data : (p.data?.items || []));
-    })();
+    axios.get(`${API}/suppliers`).then((r) => setSuppliers(larik(r.data))).catch(() => {});
+    axios.get(`${API}/products`).then((r) => setProducts(larik(r.data))).catch(() => {});
   }, []);
 
-  function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 4000); }
-
-  const resolveReview = async (r) => {
-    try {
-      await axios.post(`${API}/supplier-items/${r.id}/resolve-review`, { note: "Ditinjau dari layar Barang Supplier" });
-      flash(`Pemetaan ${r.supplier_sku} ditandai benar.`);
-      load();
-    } catch (e) { setError(e.response?.data?.detail || "Gagal menandai tinjauan."); }
-  };
-
-  const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    if (!term) return rows;
-    return rows.filter((r) => [r.supplier_sku, r.supplier_item_name, r.sku, r.product_name, r.barcode, r.supplier_color_code, r.internal_color_code]
-      .some((v) => (v || "").toLowerCase().includes(term)));
-  }, [rows, q]);
-  const { pageRows, pager } = usePagedRows(filtered, { pageSize: 25, testId: "supplier-items-pager" });
-
-  async function doLookup() {
-    if (!lookupSku.trim()) return;
-    setLookupResult(null);
-    try {
-      const res = await lookupSupplierSku({
-        supplier_sku: lookupSku.trim(),
-        ...(supplierFilter ? { supplier_id: supplierFilter } : {}),
-        ...(selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {}),
-      });
-      setLookupResult({ ok: true, item: res.item });
-    } catch (e) {
-      setLookupResult({ ok: false, message: e.response?.data?.detail || "Kode supplier tidak ditemukan." });
-    }
+  async function tandaiBenar(r) {
+    try { await axios.post(`${API}/supplier-items/${r.id}/resolve-review`, { note: "Ditinjau dari layar Barang Pemasok" }); setNotice(`${r.supplier_sku} ditandai benar.`); setRinci(null); h.refresh(); }
+    catch (e) { setGalat(apiErrorText(e, "Tanda periksa tidak bisa disimpan.")); }
+  }
+  async function hapus(r) {
+    if (!(await askConfirm({ title: `Hapus ${r.supplier_sku}?`, message: `Kode ${r.supplier_sku} dari ${r.supplier_name || "pemasok ini"} tidak dikenali lagi saat membuat PO dan menerima barang.`,
+      confirmLabel: "Hapus", danger: true }))) return;
+    try { await deleteSupplierItem(r.id); setNotice(`${r.supplier_sku} dihapus.`); setRinci(null); h.refresh(); }
+    catch (e) { setGalat(apiErrorText(e, "Barang pemasok tidak bisa dihapus.")); }
   }
 
-  async function remove(row) {
-    try {
-      await deleteSupplierItem(row.id);
-      flash(`${row.supplier_sku} dihapus.`);
-      await load();
-    } catch (e) {
-      setError(e.response?.data?.detail || "Barang supplier tidak bisa dihapus.");
-    }
-  }
+  const isi = (r) => `1 ${r.supplier_uom} = ${formatQty(r.conv_factor)} ${r.base_unit}`;
+  const kolom = [
+    { key: "supplier_sku", header: "Kode di pemasok", mobile: "title", lebar: 170, render: (r) => <span className="font-semibold">{r.supplier_sku}</span> },
+    { key: "supplier_item_name", header: "Nama di pemasok", priority: 3, lebar: 190 },
+    { key: "supplier_name", header: "Pemasok", mobile: "subtitle", lebar: 190 },
+    { key: "product_name", header: "Barang kita", priority: 1, lebar: 240, render: (r) => r.product_name || r.sku },
+    { key: "isi", header: "Isi satuan", priority: 2, render: (r) => <>{isi(r)}{alasanPeriksa(r).length > 0 && <Samping perlu testId={`supplier-item-review-${r.id}`}>periksa</Samping>}</> },
+    { key: "last_price", header: "Harga terakhir", align: "right", mobile: "amount", render: (r) => (Number(r.last_price) > 0 ? <>{formatCurrency(r.last_price)}<Samping>/ {r.supplier_uom}</Samping></> : "—") },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge domain="mitra" status={r.status === "active" ? "active" : "inactive"} /> },
+  ];
+  const CSV = [
+    { key: "supplier_sku", header: "Kode di Pemasok" }, { key: "supplier_item_name", header: "Nama di Pemasok" }, { key: "supplier_name", header: "Pemasok" }, { key: "sku", header: "SKU" },
+    { key: "product_name", header: "Barang Kita" }, { key: "supplier_uom", header: "Satuan Pemasok" }, { header: "Isi", type: "num", get: (r) => r.conv_factor }, { key: "base_unit", header: "Satuan Kita" },
+    { header: "Harga Terakhir", type: "int", get: (r) => r.last_price || 0 }, { header: "Pesanan Paling Sedikit", type: "num", get: (r) => r.moq || 0 },
+    { header: "Lama Kirim (hari)", type: "int", get: (r) => r.lead_time_days || 0 }, { header: "Perlu Diperiksa", get: (r) => alasanPeriksa(r).join(" ") }, { header: "Status", get: (r) => (r.status === "active" ? "Aktif" : "Nonaktif") },
+  ];
+  const semua = h.jumlah("active,inactive");
+  const periksa = rinci ? alasanPeriksa(rinci) : [];
 
   return (
-    <div data-testid="supplier-items-view" className="grid gap-4">
-      {toast && (
-        <div className="notice-bar success" data-testid="supplier-items-toast">
-          <span>{toast}</span><button onClick={() => setToast("")}>×</button>
-        </div>
+    <div data-testid="supplier-items-view" className="view-container">
+      <PageHeader title="Barang Pemasok" help="Kode dan nama yang dipakai pemasok untuk barang kita, beserta isi satuannya. Dipakai saat membuat PO dan menerima barang." />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="supplier-items-toast" />
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="supplier-items-error" />
+      <ListToolbar testId="supplier-items-toolbar" count={`${h.total} barang`}
+        actions={<>
+          {boleh("import") && <Button icon={Upload} testId="supplier-items-import" onClick={() => setImpor(true)}>Impor</Button>}
+          {boleh("create") && <Button jenis="utama" icon={Plus} testId="supplier-items-create" onClick={() => setForm({ barang: null })}>Tambah barang</Button>}
+        </>}>
+        <SearchInput testId="supplier-items-search" placeholder="Cari kode pemasok, nama, SKU, atau warna" value={cari} onChange={setCari} />
+        <FilterSelect testId="supplier-items-supplier-filter" ariaLabel="Pemasok" value={pemasok} onChange={(v) => setPemasok(v || "")}
+          options={[{ key: "", label: "Semua pemasok" }, ...suppliers.map((s) => ({ key: s.id, label: s.name }))]} />
+        <FilterSelect testId="supplier-items-status" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")}
+          options={[{ key: "", label: "Semua status", count: semua }, { key: "perlu", label: "Perlu diperiksa", count: h.jumlah("perlu") },
+            { key: "active", label: "Aktif", count: h.jumlah("active") }, { key: "inactive", label: "Nonaktif", count: h.jumlah("inactive") }]} />
+      </ListToolbar>
+      <ResponsiveTable testId="supplier-items-list" what="barang pemasok" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh}
+        onRowClick={setRinci} activeKey={rinci?.id} rowTestId={(r) => `supplier-item-row-${r.id}`} filtered={Boolean(cari || pemasok || status)}
+        onReset={() => { setCari(""); setPemasok(""); setStatus(""); }}
+        empty="Belum ada barang pemasok. Tambah satu per satu atau impor dari berkas supaya PO memakai kode pemasok."
+        footer={<PaginationBar testId="supplier-items-pager" label="barang" {...propHalaman(h)} exportConfig={{ filename: "barang-pemasok", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
+
+      {rinci && (
+        <DetailPopup testId="supplier-item-detail" onClose={() => setRinci(null)} title={rinci.supplier_item_name || rinci.supplier_sku}
+          subtitle={[rinci.supplier_item_name && rinci.supplier_sku, rinci.supplier_name].filter(Boolean).join(", ")}
+          badges={<StatusBadge domain="mitra" status={rinci.status === "active" ? "active" : "inactive"} />}
+          footer={<div className="kn-modal-actions">
+            {boleh("delete") && <Button jenis="teks" testId={`supplier-item-delete-${rinci.id}`} onClick={() => hapus(rinci)}>Hapus</Button>}
+            {boleh("update") && rinci.review_status === "needs_review" && <Button testId={`supplier-item-resolve-${rinci.id}`} onClick={() => tandaiBenar(rinci)}>Tandai sudah benar</Button>}
+            {boleh("update") && <Button jenis="utama" testId={`supplier-item-edit-${rinci.id}`} onClick={() => setForm({ barang: rinci })}>Ubah</Button>}
+          </div>}>
+          {periksa.length > 0 && <div className="notice-bar warning mb-3" data-testid="supplier-item-periksa"><span>Perlu diperiksa: {periksa.join(" ")}</span></div>}
+          <DaftarNilai isi={[
+            ["Barang kita", rinci.product_name], ["SKU", rinci.sku], ["Isi satuan", isi(rinci)], ["Harga terakhir", Number(rinci.last_price) > 0 ? `${formatCurrency(rinci.last_price)} / ${rinci.supplier_uom}` : "—"],
+            ["Pesanan paling sedikit", Number(rinci.moq) > 0 ? `${formatQty(rinci.moq)} ${rinci.supplier_uom}` : "—"], ["Lama kirim", Number(rinci.lead_time_days) > 0 ? `${rinci.lead_time_days} hari` : "—"],
+            ["Grade", rinci.expected_grade], ["Barcode", rinci.barcode],
+            (rinci.supplier_color_code || rinci.supplier_color || rinci.internal_color_code) && ["Warna", `${rinci.supplier_color_code || rinci.supplier_color || "—"} di pemasok, ${rinci.internal_color_code || "belum diisi"} di kita`, `supplier-item-color-map-${rinci.id}`],
+            rinci.label_pattern && ["Pola label", rinci.label_pattern.format, `supplier-item-label-pattern-${rinci.id}`], rinci.notes && ["Catatan", rinci.notes],
+          ]} />
+        </DetailPopup>
       )}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="supplier-items-error" />
-
-      <section className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <PackageSearch size={15} className="shrink-0 text-[#0058CC]" />
-            <h2>Barang Supplier</h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button data-testid="supplier-items-refresh" className="btn-secondary btn-xs" onClick={load}>
-              <RefreshCw size={13} /> Muat ulang
-            </button>
-            {(canImport || canCreate) && (
-              <>
-                {canImport && <button data-testid="supplier-items-import" className="btn-secondary btn-xs"
-                  onClick={() => setShowImport(true)}>
-                  <Upload size={13} /> Impor Massal
-                </button>}
-                {canCreate && <button data-testid="supplier-items-create" className="btn-primary"
-                  onClick={() => { setEditing(null); setShowForm(true); }}>
-                  <Plus size={14} /> Barang Baru
-                </button>}
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="section-body grid gap-3">
-          <p className="text-[11.5px] text-[#6B6B73]">
-            Supplier menyebut barang dengan kode & nama sendiri. Peta ini membuat PO dan
-            penerimaan barang memakai <b>nama KN</b> dan <b>nama supplier</b> berdampingan —
-            termasuk konversi satuan supplier ke satuan dasar KN.
-          </p>
-
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {[
-              ["Total Barang", stats.total ?? 0, "supplier-items-kpi-total"],
-              ["Aktif", stats.active ?? 0, "supplier-items-kpi-active"],
-              ["Supplier Terpeta", stats.suppliers ?? 0, "supplier-items-kpi-suppliers"],
-              ["Produk Terpeta", stats.mapped_products ?? 0, "supplier-items-kpi-products"],
-              ["Perlu Ditinjau", stats.needs_review ?? 0, "supplier-items-kpi-review"],
-            ].map(([label, value, tid]) => (
-              <div key={tid} className="rounded-lg border border-[#EFF0F2] bg-white px-3 py-2">
-                <span className="block text-[11px] font-bold uppercase text-[#6B6B73]">{label}</span>
-                <b data-testid={tid} className="text-[18px] tabular-nums">{value}</b>
-              </div>
-            ))}
-          </div>
-
-          {/* Cari barang KN dari kode supplier */}
-          <div className="rounded-lg border border-[#E5F0FF] bg-[#F5F9FF] px-3 py-2.5 grid gap-2">
-            <span className="text-[11px] font-bold uppercase text-[#0058CC]">
-              Cari Barang KN dari Kode Supplier
-            </span>
-            <div className="flex flex-wrap gap-2">
-              <input data-testid="supplier-items-lookup-input" className="form-input flex-1 min-w-[180px]"
-                value={lookupSku} onChange={(e) => setLookupSku(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") doLookup(); }}
-                placeholder="Ketik kode supplier, mis. TX-COT-30S" />
-              <button data-testid="supplier-items-lookup-button" className="btn-secondary"
-                onClick={doLookup} disabled={!lookupSku.trim()}>
-                <Search size={14} /> Cari
-              </button>
-            </div>
-            {lookupResult?.ok && (
-              <p data-testid="supplier-items-lookup-hit" className="text-[11.5px] text-[#1B7F4B]">
-                <b>{lookupResult.item.supplier_sku}</b> ({lookupResult.item.supplier_item_name || "—"}) →{" "}
-                <b>{lookupResult.item.sku}</b> {lookupResult.item.product_name} · 1{" "}
-                {lookupResult.item.supplier_uom} = {formatQty(lookupResult.item.conv_factor)}{" "}
-                {lookupResult.item.base_unit}
-              </p>
-            )}
-            {lookupResult && !lookupResult.ok && (
-              <p data-testid="supplier-items-lookup-miss" className="text-[11.5px] text-[#C0392B]">
-                {lookupResult.message}
-              </p>
-            )}
-          </div>
-
-          {/* Filter */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex-1 min-w-[180px]">
-              <input data-testid="supplier-items-search" className="form-input" value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Cari kode / nama supplier / SKU KN…" />
-            </div>
-            <div className="min-w-[200px]">
-              <KNSelect data-testid="supplier-items-supplier-filter" className="form-input"
-                value={supplierFilter} onValueChange={setSupplierFilter}
-                placeholder="— Semua supplier —"
-                options={[{ value: "", label: "Semua supplier" },
-                  ...suppliers.map((s) => ({ value: s.id, label: s.name }))]} />
-            </div>
-          </div>
-
-          {/* Tabel */}
-          <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
-            <div className="min-w-[960px]">
-            <div className={`grid ${COLS} gap-x-2 whitespace-nowrap bg-[#FAFBFC] px-3 py-1.5 text-[11px] font-bold uppercase text-[#6B6B73]`}>
-              <span>Kode Supplier</span><span>Nama Supplier</span><span>Produk KN</span>
-              <span className="text-right">Konversi</span><span className="text-right">Harga Terakhir</span>
-              <span className="text-center">Status</span><span className="text-right">Aksi</span>
-            </div>
-            {loading && (
-              <div data-testid="supplier-items-loading" className="px-3 py-6 text-center text-[12px] text-[#9A9BA3]">
-                Memuat data…
-              </div>
-            )}
-            {!loading && filtered.length > 25 && <div className="px-3 py-1.5">{pager}</div>}
-            {!loading && pageRows.map((r) => (
-              <div key={r.id} data-testid={`supplier-item-row-${r.id}`}
-                className={`grid ${COLS} gap-x-2 items-center px-3 py-2 border-t border-[#F4F5F7]`}>
-                <div className="min-w-0">
-                  <p className="text-[12px] font-bold truncate">{r.supplier_sku}</p>
-                  <p className="text-[11px] text-[#8E8E93] truncate">{r.supplier_name}</p>
-                  {r.label_pattern && (
-                    <span data-testid={`supplier-item-label-pattern-${r.id}`} title="Pola label khusus barang ini (dicoba lebih dulu saat scan)"
-                      className="mt-0.5 inline-block rounded border border-[#CFE3FF] bg-[#F0F6FF] px-1 py-px text-[11px] font-semibold text-[#0058CC]">
-                      pola label: {r.label_pattern.format}
-                    </span>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11.5px] truncate">{r.supplier_item_name || "—"}</p>
-                  {(r.supplier_color_code || r.internal_color_code) && (
-                    <p data-testid={`supplier-item-color-map-${r.id}`} className="text-[11px] text-[#6B6B73] truncate">
-                      Warna supplier <b>{r.supplier_color_code || r.supplier_color || "—"}</b> → internal <b>{r.internal_color_code || "—"}</b>
-                    </p>
-                  )}
-                  {r.review_status === "needs_review" && (
-                    <div data-testid={`supplier-item-review-${r.id}`} className="mt-0.5 rounded border border-[#F0C88A] bg-[#FEF7EC] px-1.5 py-0.5 text-[11px] text-[#8C4A00]">
-                      Perlu ditinjau: {(r.review_reasons || []).join(" ")}
-                      {canUpdate && <button data-testid={`supplier-item-resolve-${r.id}`} className="ml-1 font-semibold underline" onClick={() => resolveReview(r)}>Tandai benar</button>}
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11.5px] font-semibold truncate">{r.product_name}</p>
-                  <p className="truncate text-[11px] text-[#8E8E93]">{r.sku}</p>
-                </div>
-                <span className="whitespace-nowrap text-[11px] tabular-nums text-right">
-                  1 {r.supplier_uom} = {formatQty(r.conv_factor)} {r.base_unit}
-                </span>
-                <span className="text-[11.5px] tabular-nums text-right font-semibold">
-                  {formatCurrency(r.last_price)}
-                </span>
-                <span className="text-center">
-                  <span className={`status-pill ${r.status === "active" ? "pill-success" : "pill-muted"}`}>
-                    {r.status === "active" ? "Aktif" : "Nonaktif"}
-                  </span>
-                </span>
-                <div className="flex justify-end gap-1">
-                  {(canUpdate || canDelete) && (
-                    <>
-                      {canUpdate && <button data-testid={`supplier-item-edit-${r.id}`} className="icon-button" title="Ubah" aria-label={`Ubah ${r.supplier_sku}`}
-                        onClick={() => { setEditing(r); setShowForm(true); }}>
-                        <Pencil size={13} />
-                      </button>}
-                      {canDelete && <button data-testid={`supplier-item-delete-${r.id}`} className="icon-button text-red-500" title="Hapus" aria-label={`Hapus ${r.supplier_sku}`}
-                        onClick={() => remove(r)}>
-                        <Trash2 size={13} />
-                      </button>}
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
-            {!loading && filtered.length === 0 && (
-              <div data-testid="supplier-items-empty" className="px-3 py-8 text-center text-[12px] text-[#9A9BA3]">
-                Belum ada Barang Supplier. Tambah manual atau pakai <b>Impor Massal</b> agar
-                PO & penerimaan bisa memakai kode/nama versi supplier.
-              </div>
-            )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {showForm && (
-        <SupplierItemFormModal editing={editing} suppliers={suppliers} products={products}
-          selectedEntity={selectedEntity}
-          onClose={() => { setShowForm(false); setEditing(null); }}
-          onSaved={(saved) => {
-            setShowForm(false); setEditing(null);
-            flash(`${saved.supplier_sku} disimpan.`); load();
-          }} />
-      )}
-
-      {showImport && (
-        <SupplierItemImportModal suppliers={suppliers} selectedEntity={selectedEntity}
-          onClose={() => setShowImport(false)}
-          onDone={(res) => {
-            flash(`Impor selesai: +${res.created || 0} baru · ${res.updated || 0} diperbarui.`);
-            load();
-          }} />
-      )}
+      {form && <SupplierItemFormModal editing={form.barang} suppliers={suppliers} products={products} selectedEntity={selectedEntity} onClose={() => setForm(null)}
+        onSaved={(s) => { setForm(null); setRinci(null); setNotice(`${s.supplier_sku} disimpan.`); h.refresh(); }} />}
+      {impor && <SupplierItemImportModal suppliers={suppliers} selectedEntity={selectedEntity} onClose={() => setImpor(false)}
+        onDone={(res) => { setNotice(`Impor selesai: ${res.created || 0} barang baru, ${res.updated || 0} diperbarui.`); h.refresh(); }} />}
     </div>
   );
 }

@@ -74,6 +74,11 @@ export const VIEW_ALIASES = {
     to: "profitability", nav: "fin-reports", preset: { tab: "katalog" },
     label: "Margin & HPP", since: "D-11",
   },
+  // G7-L2 — Papan PO per Lini = daftar Pesanan Pembelian (saringan lini & tahap), dibuka pada PO yang barangnya ditunggu.
+  "po-board": {
+    to: "purchasing", nav: "purchase-orders", preset: { status: "inbound" },
+    label: "Papan PO per Lini", since: "G7-L2",
+  },
   // D-16 — Transfer Antar-Entitas = daftar Transfer (Operasi Gudang) dengan saringan Jenis "Antar PT".
   "interco-transfers": {
     to: "operations", nav: "wms-operations", preset: { tab: "transfer", kind: "inter_entity" },

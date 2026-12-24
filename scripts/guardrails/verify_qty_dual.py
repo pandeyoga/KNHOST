@@ -96,7 +96,7 @@ MUST_USE_QTY_DUAL: Dict[str, str] = {
     "features/purchasing/RFQDetailPanel.jsx": "baris RFQ",
     "features/purchasing/ReturnDetailPanel.jsx": "baris retur beli",
     "features/purchasing/PurchaseApprovalView.jsx": "meja persetujuan pembelian",
-    "features/purchasing/PoBoardView.jsx": "papan PO per lini (dipesan vs diterima)",
+    "features/admin/po/POListTable.jsx": "daftar PO (dipesan vs diterima; papan per lini digabung ke sini, G7-L2)",
     "features/purchasing/MakloonOrderDetailPanel.jsx": "langkah SPK makloon (masuk & keluar)",
     "features/sales/ReturnDetail.jsx": "baris retur jual",
     "features/transfers/InterCompanyTransfers.jsx": "baris transfer antar-PT",
@@ -120,8 +120,7 @@ MUST_USE_QTY_DUAL: Dict[str, str] = {
 # supaya judul kolom & arti sel kosong tidak pernah berbeda antar layar.
 MUST_USE_QTY_DUAL_CSV: Dict[str, str] = {
     "features/orders/OrdersView.jsx": "unduhan daftar Pesanan Penjualan",
-    "features/admin/PurchaseOrderManagement.jsx": "unduhan papan PO (dipesan vs diterima)",
-    "features/purchasing/PoBoardView.jsx": "unduhan papan PO per lini (FASE P)",
+    "features/admin/PurchaseOrderManagement.jsx": "unduhan daftar PO + tahap per lini (dipesan vs diterima)",
     "features/sales/SalesReturns.jsx": "unduhan daftar retur jual",
     "features/purchasing/PurchaseReturns.jsx": "unduhan daftar retur beli",
     # ADAPTASI P2 — CSV mutasi pindah dari InventoryStockView ke Laporan Mutasi (kolom layar rincian). CSV daftar roll
@@ -604,7 +603,7 @@ def self_test() -> int:
     # (bug nyata sesi 2026-08-20: kotak "Roll" ada di form Buat PO, tetapi tabel
     #  item di form yang sama hanya menulis `540 yard`.)
     _base = {rel: "<QtyDual/>" for rel in MUST_USE_QTY_DUAL}
-    # Satu berkas boleh terdaftar di KEDUA daftar (mis. `PoBoardView.jsx` sejak FASE P:
+    # Satu berkas boleh terdaftar di KEDUA daftar (mis. `InspectionsView.jsx`:
     # layar wajib `<QtyDual/>` DAN unduhannya wajib `qtyDualCsv`). Versi lama fixture
     # ini memakai `dict.update` sehingga penanda kedua MENIMPA yang pertama —
     # self-test lalu menuduh kode fixture-nya sendiri dan 3 kasus memerah tanpa ada

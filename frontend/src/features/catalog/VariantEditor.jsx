@@ -51,7 +51,7 @@ export const VariantEditor = ({ product, template, onClose, onSaved }) => {
       <p className="text-[11px] font-bold uppercase text-[#8C4A00] sm:col-span-2">Versi supplier (nama &amp; warna asal pabrik)</p>
       <label className="text-xs font-semibold">Nama versi supplier<input data-testid="variant-source-name" className="field mt-1" value={f.source_name} onChange={e => set("source_name", e.target.value)} placeholder="mis. RAYON MILANO 3876" /></label>
       <label className="text-xs font-semibold">Warna versi supplier<input data-testid="variant-source-color" className="field mt-1" value={f.source_color} onChange={e => set("source_color", e.target.value)} placeholder="mis. 45 / Dusty Pink" /></label>
-      <p className="text-[11px] text-[#8C4A00] sm:col-span-2">Nama per supplier tertentu diatur di Master Pembelian → Barang Supplier; kolom ini dipakai bila belum ada.</p>
+      <p className="text-[11px] text-[#8C4A00] sm:col-span-2">Nama per supplier tertentu diatur di Master Pembelian → Barang Pemasok; kolom ini dipakai bila belum ada.</p>
     </div>
     {!product && (template.axes || []).map(a => <label className="block text-xs font-semibold" key={a.key}>{a.label} *<KNSelect data-testid={`variant-option-${a.key}`} className="field mt-1" value={options[a.key] || ""} options={a.options.map(o => ({ value: o.code, label: o.label }))} onValueChange={v => setOptions(p => ({ ...p, [a.key]: v }))} /></label>)}
     {product && <p data-testid="variant-identity" className="border-l-2 border-blue-200 pl-3 text-sm">{variantLabel(product)}<span className="block text-xs text-gray-500">{product.spec_id ? "Identitas terkait spesifikasi R&D" : "Identitas kombinasi tetap; SKU lain dibuat sebagai kombinasi baru"}</span></p>}

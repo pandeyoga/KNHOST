@@ -1,131 +1,120 @@
+/** ProcessRecipesView (M1) — Resep Makloon: bahan apa menjadi hasil apa, siapa yang biasa mengerjakan, dan berapa susutnya. */
 import { useEffect, useState } from "react";
+import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { GitBranch, Plus, Search, Pencil, Power, ArrowRight } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
-import ErrorNotice from "../../components/ErrorNotice";
-import ConfirmModal from "../../components/ConfirmModal";
-import RecipeFormModal from "./RecipeFormModal";
-import useProcessTypes from "../../hooks/useProcessTypes";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
+import useProcessTypes from "../../hooks/useProcessTypes";
+import { askConfirm } from "../../services/confirmService";
+import apiErrorText from "../../utils/apiError";
+import { formatCurrency, formatQty } from "../../utils/formatters";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import RecipeFormModal from "./RecipeFormModal";
+import { DaftarNilai, cakupan, useDaftarBerstatus } from "./daftarBagian";
 
-/** ProcessRecipesView (M1) — master resep konversi (input→output) + tarif + forecast. */
 export default function ProcessRecipesView({ currentUser, selectedEntity }) {
   const { go, canOpen } = useAppNav();
-  // FASE T (4a) — penyaring & lencana proses dibaca dari registry hidup.
-  const { options: processOptions, labelOf: processLabel } = useProcessTypes();
-  const PROC_FILTER = processOptions([{ value: "", label: "Semua Proses" }]);
-  const [rows, setRows] = useState([]);
+  const { options: pilihanProses, labelOf: namaProses } = useProcessTypes();   // FASE T (4a)
   const [makloons, setMakloons] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [procFilter, setProcFilter] = useState("");
-  const [showForm, setShowForm] = useState(false);
-  const [editTarget, setEditTarget] = useState(null);
-  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [cari, setCari] = useState("");
+  const [proses, setProses] = useState("");
+  const [status, setStatus] = useState("");
+  const [rinci, setRinci] = useState(null);
+  const [form, setForm] = useState(null);     // null = tertutup · {resep}
+  const [notice, setNotice] = useState("");
+  const [galat, setGalat] = useState("");
+  const h = useDaftarBerstatus("/process-recipes", { params: { ...cakupan(selectedEntity), ...(proses ? { process_type: proses } : {}) }, status, search: cari });
 
   // Sisir gerbang peran (2026-10-20): buat/ubah/nonaktif = process_recipe.create/update/delete.
-  const canManage = can(currentUser?.permissions, "process_recipe", "create");
-  const canUpdate = can(currentUser?.permissions, "process_recipe", "update");
-  const canDeactivate = can(currentUser?.permissions, "process_recipe", "delete");
-  useEffect(() => { loadAll(); }, [selectedEntity]); // eslint-disable-line
+  const boleh = (aksi) => can(currentUser?.permissions, "process_recipe", aksi);
+  useEffect(() => {
+    axios.get(`${API}/makloons`, { params: { ...cakupan(selectedEntity), status: "active" } }).then((r) => setMakloons(Array.isArray(r.data) ? r.data : [])).catch(() => {});
+  }, [selectedEntity]);
 
-  async function loadAll() {
-    setLoading(true);
-    try {
-      const params = (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity } : {};
-      const [rRes, mRes] = await Promise.all([
-        axios.get(`${API}/process-recipes`, { params }),
-        axios.get(`${API}/makloons`, { params: { status: "active" } }).catch(() => ({ data: [] })),
-      ]);
-      setRows(Array.isArray(rRes.data) ? rRes.data : []);
-      setMakloons(Array.isArray(mRes.data) ? mRes.data : []);
-      setError("");
-    } catch (e) { setError(e.response?.data?.detail || "Gagal memuat resep proses."); }
-    finally { setLoading(false); }
+  async function nonaktifkan(r) {
+    if (!(await askConfirm({ title: `Nonaktifkan ${r.name}?`, message: "Resep ini tidak muncul lagi saat membuat order makloon. Order yang sudah berjalan tidak berubah.", confirmLabel: "Nonaktifkan", danger: true }))) return;
+    try { await axios.delete(`${API}/process-recipes/${r.id}`); setRinci(null); setNotice(`${r.name} dinonaktifkan.`); h.refresh(); }
+    catch (e) { setGalat(apiErrorText(e, "Resep tidak bisa dinonaktifkan.")); }
   }
 
-  async function doDeactivate(r) {
-    try { await axios.delete(`${API}/process-recipes/${r.id}`); setDeactivateTarget(null); await loadAll(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal menonaktifkan resep."); setDeactivateTarget(null); }
-  }
-
-  const filtered = rows.filter((r) => {
-    if (procFilter && r.process_type !== procFilter) return false;
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return [r.name, r.input_sku, r.output_sku, r.default_makloon_name].some((v) => (v || "").toLowerCase().includes(q));
-  });
+  const bahan = (r) => r.input_name || r.input_sku || "—";
+  const hasil = (r) => r.output_name || r.output_sku || "—";
+  const jadi = (r) => `1 ${r.input_unit || "satuan"} jadi ${formatQty(r.yield_factor || 0)} ${r.output_unit || ""}`.trim();
+  const persen = (v) => `${formatQty(v || 0)}%`;
+  const kolom = [
+    { key: "name", header: "Resep", mobile: "title", lebar: 230, render: (r) => <span className="font-semibold">{r.name}</span> },
+    { key: "process_type", header: "Proses", mobile: "subtitle", render: (r) => namaProses(r.process_type) },
+    { key: "bahan", header: "Bahan", priority: 1, lebar: 190, render: bahan },
+    { key: "hasil", header: "Hasil", priority: 2, lebar: 190, render: hasil },
+    { key: "jadi", header: "Hasil per satuan bahan", priority: 3, render: jadi },
+    { key: "waste_pct", header: "Susut", align: "right", priority: 4, render: (r) => persen(r.waste_pct) },
+    { key: "default_makloon_name", header: "Biasa dikerjakan", priority: 5, lebar: 180 },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge domain="mitra" status={r.status} /> },
+  ];
+  const CSV = [
+    { key: "name", header: "Resep" }, { header: "Proses", get: (r) => namaProses(r.process_type) }, { key: "input_sku", header: "SKU Bahan" }, { header: "Bahan", get: bahan }, { key: "input_unit", header: "Satuan Bahan" },
+    { key: "output_sku", header: "SKU Hasil" }, { header: "Hasil", get: hasil }, { key: "output_unit", header: "Satuan Hasil" }, { header: "Rendemen", type: "num", get: (r) => r.yield_factor || 0 },
+    { header: "Susut (%)", type: "num", get: (r) => r.waste_pct || 0 }, { header: "Barang Sisa (%)", type: "num", get: (r) => r.byproduct_pct || 0 }, { key: "default_makloon_name", header: "Mitra" },
+    { header: "Status", get: (r) => (r.status === "active" ? "Aktif" : "Nonaktif") },
+  ];
+  const buat = boleh("create") && <Button jenis="utama" icon={Plus} testId="create-recipe-button" onClick={() => setForm({ resep: null })}>Buat resep</Button>;
+  const saring = Boolean(cari || proses || status);
+  const semua = h.jumlah("active,inactive");
+  const kosong = !h.loading && !h.error && h.total === 0 && !saring;
 
   return (
-    <div data-testid="process-recipes-view">
-      <ErrorNotice message={error} onRetry={loadAll} onDismiss={() => setError("")} testId="recipe-error" />
-      <div className="section-card mb-3">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex items-center gap-2 min-w-0"><GitBranch size={16} className="text-[#0058CC]" /><h2 data-testid="recipes-title">Resep Proses Makloon (konversi bahan → hasil)</h2></div>
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <div className="relative min-w-[180px]">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="recipe-search" value={search} onChange={(e) => setSearch(e.target.value)} className="field !pl-8" placeholder="Cari resep / SKU / makloon…" />
-            </div>
-            <KNSelect data-testid="recipe-proc-filter" className="field w-[150px]" value={procFilter} onValueChange={setProcFilter} options={PROC_FILTER} />
-            {canManage && <button data-testid="create-recipe-button" onClick={() => { setEditTarget(null); setShowForm(true); }} className="primary-button"><Plus size={13} /> Buat Resep</button>}
-          </div>
+    <div data-testid="process-recipes-view" className="view-container">
+      <PageHeader title={<span data-testid="recipes-title">Resep Makloon</span>}
+        help="Bahan apa menjadi hasil apa di mitra makloon, beserta susutnya. Dipakai mengisi order makloon."
+        // D-25 (B) — dua "resep" berbeda arti: makloon di sini, produksi di pabrik sendiri di layar Produksi.
+        actions={canOpen("production") && <Button testId="recipes-open-bom" onClick={() => go("production", { preset: { tab: "bom" } })}>Resep produksi sendiri</Button>} />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="recipe-notice" />
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="recipe-error" />
+      {kosong ? (
+        <div className="rounded-lg border border-kn-row bg-white px-4 py-10 text-center" data-testid="recipe-empty">
+          <p className="text-fs-14 font-semibold">Belum ada resep</p>
+          <p className="mx-auto mb-4 mt-1 max-w-md text-fs-14 text-kn-text-2">Dengan resep, order makloon cukup diisi bahannya: hasil, perkiraan jumlah jadi, dan mitranya terisi sendiri. Tanpa resep, semua isian itu diketik tiap kali.</p>
+          <div className="flex justify-center">{buat}</div>
         </div>
-        {/* Fase 3 · P5 — D-25 (B): dua "resep" berbeda arti (makloon vs BOM pabrik sendiri) dulu tanpa penjelas. */}
-        <p className="px-4 pb-3 text-[11.5px] text-[#6B6B73]" data-testid="recipes-crosslink">
-          Resep di sini untuk proses di <b>mitra makloon</b> (celup, printing, finishing…). Produksi di pabrik sendiri
-          (bahan + komponen → barang jadi lewat Perintah Kerja) memakai{" "}
-          {canOpen("production")
-            ? <button type="button" className="link-button !p-0 font-semibold" data-testid="recipes-open-bom"
-                onClick={() => go("production", { preset: { tab: "bom" } })}>BOM Produksi In-House →</button>
-            : <b>BOM Produksi In-House</b>}.
-        </p>
-      </div>
+      ) : (
+        <>
+          <ListToolbar testId="recipe-toolbar" count={`${h.total} resep`} actions={buat}>
+            <SearchInput testId="recipe-search" placeholder="Cari resep, SKU, atau mitra" value={cari} onChange={setCari} />
+            <FilterSelect testId="recipe-proc-filter" ariaLabel="Proses" value={proses} onChange={(v) => setProses(v || "")}
+              options={[{ key: "", label: "Semua proses" }, ...pilihanProses([]).map((o) => ({ key: o.value, label: o.label }))]} />
+            <FilterSelect testId="recipe-status-filter" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")}
+              options={[{ key: "", label: "Semua status", count: semua }, { key: "active", label: "Aktif", count: h.jumlah("active") }, { key: "inactive", label: "Nonaktif", count: h.jumlah("inactive") }]} />
+          </ListToolbar>
+          <ResponsiveTable testId="recipe-list" what="resep" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh} onRowClick={setRinci} activeKey={rinci?.id}
+            rowTestId={(r) => `recipe-row-${r.id}`} filtered={saring} onReset={() => { setCari(""); setProses(""); setStatus(""); }}
+            footer={<PaginationBar testId="recipe-pager" label="resep" {...propHalaman(h)} exportConfig={{ filename: "resep-makloon", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
+        </>
+      )}
 
-      <div className="section-card overflow-x-auto">
-        <div className="min-w-[820px]">
-        <div className="grid grid-cols-[1.4fr_1.6fr_1fr_190px_90px] gap-x-2 whitespace-nowrap px-3 py-1.5 bg-[#FAFBFC] text-[11px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-          <span>Resep / Proses</span><span>Bahan → Hasil</span><span>Makloon Default</span><span>Rendemen / Susut / Sisa</span><span className="text-right">Aksi</span>
-        </div>
-        {loading ? <div className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat resep…</div>
-         : filtered.length === 0 ? (
-          <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="recipe-empty">
-            <GitBranch className="mx-auto mb-2 text-gray-300" size={28} />
-            <p>{search || procFilter ? "Tidak ada resep cocok." : "Belum ada resep. Buat resep konversi pertama."}</p>
-          </div>
-        ) : (
-          <div className="divide-y divide-[#EFF0F2] max-h-[600px] overflow-y-auto">
-            {filtered.map((r) => (
-              <div key={r.id} data-testid={`recipe-row-${r.id}`} className="grid grid-cols-[1.4fr_1.6fr_1fr_190px_90px] gap-x-2 items-center px-3 py-2.5 hover:bg-[#FAFBFC]">
-                <div className="min-w-0"><p className="text-[12px] font-semibold truncate">{r.name}</p><span className="rounded bg-[#F3E9FA] px-1.5 text-[11px] font-bold text-[#6B219A]">{processLabel(r.process_type)}</span></div>
-                <div className="min-w-0 flex items-center gap-1.5 text-[11px]">
-                  <span className="truncate"><b>{r.input_sku || "?"}</b> <span className="text-[#9A9BA3]">{r.input_unit}</span></span>
-                  <ArrowRight size={12} className="shrink-0 text-[#0058CC]" />
-                  <span className="truncate"><b>{r.output_sku || "?"}</b> <span className="text-[#9A9BA3]">{r.output_unit}</span></span>
-                </div>
-                <p className="text-[11px] truncate">{r.default_makloon_name || "—"}</p>
-                <p className="text-[11px] tabular-nums text-[#3C3C43]" title="Rendemen · susut · barang sisa">×{Number(r.yield_factor || 0).toLocaleString("id-ID")} · susut {Number(r.waste_pct || 0).toLocaleString("id-ID")}% · sisa {Number(r.byproduct_pct || 0).toLocaleString("id-ID")}%</p>
-                <div className="flex items-center justify-end gap-1">
-                  {(canUpdate || canDeactivate) && <>
-                    {canUpdate && <button data-testid={`edit-recipe-${r.id}`} onClick={() => { setEditTarget(r); setShowForm(true); }} className="icon-button" title="Ubah" aria-label={`Ubah ${r.name}`}><Pencil size={13} /></button>}
-                    {canDeactivate && r.status === "active" && <button data-testid={`deactivate-recipe-${r.id}`} onClick={() => setDeactivateTarget(r)} className="icon-button text-red-400 hover:text-red-600" title="Nonaktifkan" aria-label={`Nonaktifkan ${r.name}`}><Power size={13} /></button>}
-                  </>}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        </div>
-      </div>
-
-      {showForm && <RecipeFormModal editTarget={editTarget} makloons={makloons} selectedEntity={selectedEntity}
-        onClose={() => { setShowForm(false); setEditTarget(null); }}
-        onSaved={() => { setShowForm(false); setEditTarget(null); loadAll(); }} onError={setError} />}
-      <ConfirmModal open={!!deactivateTarget} title={`Nonaktifkan resep "${deactivateTarget?.name || ""}"`}
-        message="Resep yang dinonaktifkan tidak muncul saat membuat order makloon." confirmLabel="Nonaktifkan" danger
-        onConfirm={() => doDeactivate(deactivateTarget)} onCancel={() => setDeactivateTarget(null)} testId="recipe-deactivate-modal" />
+      {rinci && (
+        <DetailPopup testId="recipe-detail" onClose={() => setRinci(null)} title={rinci.name} subtitle={namaProses(rinci.process_type)} badges={<StatusBadge domain="mitra" status={rinci.status} />}
+          footer={(boleh("update") || boleh("delete")) && <div className="kn-modal-actions">
+            {boleh("delete") && rinci.status === "active" && <Button jenis="teks" testId={`deactivate-recipe-${rinci.id}`} onClick={() => nonaktifkan(rinci)}>Nonaktifkan</Button>}
+            {boleh("update") && <Button jenis="utama" testId={`edit-recipe-${rinci.id}`} onClick={() => setForm({ resep: rinci })}>Ubah</Button>}
+          </div>}>
+          <DaftarNilai isi={[
+            ["Bahan", bahan(rinci)], ["SKU bahan", rinci.input_sku], ["Hasil", hasil(rinci)], ["SKU hasil", rinci.output_sku], ["Hasil per satuan bahan", jadi(rinci)], ["Susut", persen(rinci.waste_pct)],
+            ["Barang sisa", `${persen(rinci.byproduct_pct)}${rinci.byproduct_name ? `, ${rinci.byproduct_name}` : ""}`], ["Biasa dikerjakan", rinci.default_makloon_name],
+            Number(rinci.default_tariff) > 0 && ["Tarif biasa", `${formatCurrency(rinci.default_tariff)}${rinci.tariff_unit ? ` / ${rinci.tariff_unit}` : ""}`], Number(rinci.aux_cost_default) > 0 && ["Biaya tambahan", formatCurrency(rinci.aux_cost_default)],
+            rinci.formula && ["Rumus hasil", rinci.formula], rinci.notes && ["Catatan", rinci.notes],
+          ]} />
+        </DetailPopup>
+      )}
+      {form && <RecipeFormModal editTarget={form.resep} makloons={makloons} selectedEntity={selectedEntity} onClose={() => setForm(null)} onError={setGalat}
+        onSaved={() => { setNotice(form.resep ? `${form.resep.name} disimpan.` : "Resep dibuat."); setForm(null); setRinci(null); h.refresh(); }} />}
     </div>
   );
 }

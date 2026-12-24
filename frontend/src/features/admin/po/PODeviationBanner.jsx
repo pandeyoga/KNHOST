@@ -8,15 +8,15 @@ import { formatCurrency } from "../../../utils/formatters";
 export default function PODeviationBanner({ deviation }) {
   if (!deviation?.flagged) return null;
   return (
-    <div data-testid="po-price-deviation" className="rounded-md border border-[#FBD3D0] bg-[#FEF3F2] px-2.5 py-2 text-[11px] text-[#A8221A]">
+    <div data-testid="po-price-deviation" className="rounded-md border border-[#FBD3D0] bg-[#FEF3F2] px-2.5 py-2 text-fs-12 text-kn-danger-text">
       <div className="flex items-center gap-1.5 font-bold mb-1">
         <AlertCircle size={13} /> Harga di atas daftar harga supplier (+{deviation.max_deviation_pct}% &gt; batas {deviation.threshold_pct}%)
       </div>
       <div className="space-y-0.5">
         {(deviation.items || []).map((it, i) => (
-          <div key={i} data-testid={`po-deviation-item-${i}`} className="flex items-center justify-between gap-2 text-[10.5px]">
+          <div key={i} data-testid={`po-deviation-item-${i}`} className="flex items-center justify-between gap-2 text-fs-12">
             <span className="truncate">{it.sku || it.product_name}</span>
-            <span className="tabular-nums">{formatCurrency(it.price)} vs {formatCurrency(it.ref_price)} <b className="text-[#A8221A]">(+{it.deviation_pct}%)</b></span>
+            <span className="tabular-nums">{formatCurrency(it.price)} vs {formatCurrency(it.ref_price)} <b className="text-kn-danger-text">(+{it.deviation_pct}%)</b></span>
           </div>
         ))}
       </div>

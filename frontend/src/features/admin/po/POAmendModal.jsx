@@ -165,25 +165,25 @@ export default function POAmendModal({
         </div>
 
         {/* Peringatan re-approval (2.a) */}
-        <div data-testid="po-amend-reapproval-warning" className="mt-3 flex items-start gap-2 rounded-md border border-[#FFE2B8] bg-[#FFF7EC] px-2.5 py-2 text-[11.5px] text-[#9A5B00]">
+        <div data-testid="po-amend-reapproval-warning" className="mt-3 flex items-start gap-2 rounded-md border border-[#FFE2B8] bg-[#FFF7EC] px-2.5 py-2 text-fs-12 text-kn-warning-text">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
           <span>Setiap revisi <b>menilai ulang persetujuan dari awal</b> berdasarkan nilai baru: bila nilai baru perlu persetujuan, PO kembali menunggu persetujuan; bila tidak, revisi langsung berlaku. Tugas barang masuk yang belum menerima barang dibuat ulang sesudah revisi berlaku.</span>
         </div>
         {hasReceipt && (
-          <div data-testid="po-amend-receipt-note" className="mt-2 flex items-start gap-2 rounded-md border border-[#D6E4FF] bg-[#F5F9FF] px-2.5 py-2 text-[11.5px] text-[#0058CC]">
+          <div data-testid="po-amend-receipt-note" className="mt-2 flex items-start gap-2 rounded-md border border-[#D6E4FF] bg-kn-action-soft px-2.5 py-2 text-fs-12 text-kn-action">
             <Lock size={13} className="mt-0.5 shrink-0" />
             <span>PO ini sudah ada penerimaan barang. Gudang terkunci, dan <b>baris yang barangnya sudah diterima terkunci dari revisi</b> (satuan, harga, diskon tidak bisa diubah; baris tidak dapat dihapus). Qty baris itu hanya bisa diturunkan tepat ke qty diterima lewat <b>Tutup sisa</b> (perlu persetujuan ulang). Tambahkan baris baru untuk kebutuhan tambahan.</span>
           </div>
         )}
 
         {localErr && (
-          <div data-testid="po-amend-error" className="mt-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11.5px] text-red-600">{localErr}</div>
+          <div data-testid="po-amend-error" className="mt-2 rounded-md border border-kn-danger-text bg-kn-danger-soft px-2.5 py-2 text-fs-12 text-kn-danger-text">{localErr}</div>
         )}
 
         <div className="mt-3 space-y-3">
           {/* Alasan WAJIB */}
           <div>
-            <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Alasan Amandemen <span className="req">*</span></label>
+            <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Alasan Amandemen <span className="req">*</span></label>
             <textarea data-testid="po-amend-reason" value={reason} rows="2"
               onChange={(e) => setReason(e.target.value)} className="field"
               placeholder="Mis. revisi qty/harga sesuai konfirmasi supplier" />
@@ -192,72 +192,72 @@ export default function POAmendModal({
           {/* Supplier + gudang + tanggal */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Supplier (Master)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Supplier (Master)</label>
               <KNSelect data-testid="po-amend-supplier-select" value={supplierId || ""} onValueChange={handleSupplierSelect}
                 className="field" placeholder="Pilih master / isi manual"
                 options={[{ value: "", label: "— Isi manual / tanpa master —" },
                   ...activeSuppliers.map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` }))]} />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Nama Supplier {!supplierId && <span className="req">*</span>}</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Nama Supplier {!supplierId && <span className="req">*</span>}</label>
               <input data-testid="po-amend-supplier-name" type="text" value={supplierName} disabled={!!supplierId}
                 onChange={(e) => setSupplierName(e.target.value)}
-                className="field disabled:bg-gray-100 disabled:text-gray-500" placeholder="PT Supplier Textile" />
+                className="field disabled:bg-kn-neutral-soft disabled:text-kn-text-2" placeholder="PT Supplier Textile" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Kontak Supplier</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Kontak Supplier</label>
               <input data-testid="po-amend-supplier-contact" type="text" value={supplierContact}
                 onChange={(e) => setSupplierContact(e.target.value)} className="field" placeholder="081234567890" />
             </div>
             <div>
               <SiteSelect testId="po-amend-site" value={siteId} onChange={setSiteId} disabled={hasReceipt} required={false}
                 label={hasReceipt ? "Lokasi kirim (terkunci — barang sudah diterima)" : "Lokasi kirim"} />
-              {!po.ship_to_site_id && po.warehouse_name && <p className="mt-0.5 text-[10.5px] text-[#6B6B73]">Saat ini: {po.warehouse_name}</p>}
+              {!po.ship_to_site_id && po.warehouse_name && <p className="mt-0.5 text-fs-12 text-kn-text-2">Saat ini: {po.warehouse_name}</p>}
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Perkiraan Pengiriman</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Perkiraan Pengiriman</label>
               <KNDatePicker data-testid="po-amend-eta" value={eta || ""} onChange={setEta} />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Catatan</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Catatan</label>
               <input data-testid="po-amend-notes" type="text" value={notes || ""} onChange={(e) => setNotes(e.target.value)} className="field" placeholder="Catatan revisi…" />
             </div>
           </div>
 
           {/* Items editable */}
-          <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-            <div className="grid grid-cols-[1fr_84px_78px_96px_56px_64px_28px] px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
+          <div className="rounded-md border border-kn-divider overflow-hidden">
+            <div className="grid grid-cols-[1fr_84px_78px_96px_56px_64px_28px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
               <span>Produk</span><span>Qty</span><span>Unit</span><span>Harga</span><span>Disc%</span><span>Diterima</span><span></span>
             </div>
             {items.length === 0 ? (
-              <div data-testid="po-amend-items-empty" className="px-2.5 py-4 text-center text-[11px] text-[#6B6B73]">Belum ada item. Tambahkan di bawah.</div>
+              <div data-testid="po-amend-items-empty" className="px-2.5 py-4 text-center text-fs-12 text-kn-text-2">Belum ada item. Tambahkan di bawah.</div>
             ) : items.map((it, i) => {
               const prod = products.find((p) => p.id === it.product_id);
               const locked = Number(it.received_qty || 0) > 0;
               const recv = Number(it.received_qty || 0);
               const orig = Number((po.items || []).find((x) => x.product_id === it.product_id)?.quantity ?? it.quantity);
               return (
-                <div key={it.product_id} className="border-b border-[#EFF0F2] last:border-0">
+                <div key={it.product_id} className="border-b border-kn-divider last:border-0">
                 <div data-testid={`po-amend-item-${i}`}
-                  className="grid grid-cols-[1fr_84px_78px_96px_56px_64px_28px] items-center gap-1 px-2.5 py-1.5 text-[11.5px]">
-                  <span className="truncate" title={`${it.sku} — ${it.product_name}`}>{it.sku}<span className="text-[#9A9BA3]"> · {it.product_name}</span></span>
+                  className="grid grid-cols-[1fr_84px_78px_96px_56px_64px_28px] items-center gap-1 px-2.5 py-1.5 text-fs-12">
+                  <span className="truncate" title={`${it.sku} — ${it.product_name}`}>{it.sku}<span className="text-kn-text-2"> · {it.product_name}</span></span>
                   <input data-testid={`po-amend-item-qty-${i}`} type="number" min={it.received_qty || 0} value={it.quantity} disabled={locked}
                     title={locked ? "Sudah diterima — baris terkunci dari revisi" : undefined}
-                    onChange={(e) => updateItem(i, { quantity: parseFloat(e.target.value) || 0 })} className="field !py-1 !px-1.5 text-[11px] disabled:bg-gray-100 disabled:text-gray-500" />
+                    onChange={(e) => updateItem(i, { quantity: parseFloat(e.target.value) || 0 })} className="field !py-1 !px-1.5 text-fs-12 disabled:bg-kn-neutral-soft disabled:text-kn-text-2" />
                   <KNSelect data-testid={`po-amend-item-unit-${i}`} value={it.unit} disabled={locked} onValueChange={(v) => updateItem(i, { unit: v })}
-                    className="field !py-1 !px-1.5 text-[11px]" options={unitOptionsFor(prod, it.unit)} />
+                    className="field !py-1 !px-1.5 text-fs-12" options={unitOptionsFor(prod, it.unit)} />
                   <MoneyInput testId={`po-amend-item-price-${i}`} value={it.price} disabled={locked}
                     title={locked ? "Sudah diterima — baris terkunci dari revisi" : undefined}
-                    onChange={(v) => updateItem(i, { price: v })} className="field !py-1 !px-1.5 text-[11px] disabled:bg-gray-100 disabled:text-gray-500" />
+                    onChange={(v) => updateItem(i, { price: v })} className="field !py-1 !px-1.5 text-fs-12 disabled:bg-kn-neutral-soft disabled:text-kn-text-2" />
                   <input data-testid={`po-amend-item-disc-${i}`} type="number" min="0" max="100" value={it.discount_percent} disabled={locked}
                     title={locked ? "Sudah diterima — baris terkunci dari revisi" : undefined}
-                    onChange={(e) => updateItem(i, { discount_percent: parseFloat(e.target.value) || 0 })} className="field !py-1 !px-1.5 text-[11px] disabled:bg-gray-100 disabled:text-gray-500" />
-                  <span data-testid={`po-amend-item-received-${i}`} className="tabular-nums text-[10.5px] text-[#6B6B73] text-center inline-flex items-center justify-center gap-0.5">
+                    onChange={(e) => updateItem(i, { discount_percent: parseFloat(e.target.value) || 0 })} className="field !py-1 !px-1.5 text-fs-12 disabled:bg-kn-neutral-soft disabled:text-kn-text-2" />
+                  <span data-testid={`po-amend-item-received-${i}`} className="tabular-nums text-fs-12 text-kn-text-2 text-center inline-flex items-center justify-center gap-0.5">
                     {locked ? <><Lock size={9} /> {it.received_qty}</> : "—"}
                   </span>
                   <button data-testid={`po-amend-item-remove-${i}`} onClick={() => removeItem(i)} disabled={locked}
                     title={locked ? "Sudah diterima — tidak bisa dihapus" : "Hapus item"}
-                    className={`justify-self-end ${locked ? "text-gray-300 cursor-not-allowed" : "text-red-400 hover:text-red-600"}`}>
+                    className={`justify-self-end ${locked ? "text-kn-text-2 cursor-not-allowed" : "text-kn-danger-text hover:text-kn-danger-text"}`}>
                     {locked ? <Lock size={12} /> : <Trash2 size={12} />}
                   </button>
                 </div>
@@ -265,7 +265,7 @@ export default function POAmendModal({
                     (menutup sisa yang tidak dikirim, selalu persetujuan ulang). Dulu isian qty terkunci sehingga jalan ini
                     (juga "Amendment ke qty aktual" dari panel selisih penerimaan) buntu di layar. */}
                 {locked && orig > recv + 0.001 && (
-                  <div data-testid={`po-amend-item-close-${i}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 pb-1.5 text-[10.5px] text-[#6B6B73]">
+                  <div data-testid={`po-amend-item-close-${i}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 pb-1.5 text-fs-12 text-kn-text-2">
                     {Number(it.quantity) > recv + 0.001 ? (
                       <>
                         <span>Sisa {fq(orig - recv)} {it.unit} belum diterima.</span>
@@ -274,7 +274,7 @@ export default function POAmendModal({
                       </>
                     ) : (
                       <>
-                        <span className="font-semibold text-[#9A5B00]">Sisa {fq(orig - recv)} {it.unit} ditutup: qty {fq(orig)} → {fq(recv)} (perlu persetujuan ulang).</span>
+                        <span className="font-semibold text-kn-warning-text">Sisa {fq(orig - recv)} {it.unit} ditutup: qty {fq(orig)} → {fq(recv)} (perlu persetujuan ulang).</span>
                         <button type="button" data-testid={`po-amend-item-close-undo-${i}`} className="link-button"
                           onClick={() => updateItem(i, { quantity: orig })}>Urungkan</button>
                       </>
@@ -287,8 +287,8 @@ export default function POAmendModal({
           </div>
 
           {/* Add item */}
-          <div className="bg-[#FAFBFC] rounded-md border border-[#EFF0F2] p-2.5">
-            <p className="text-[10.5px] font-bold uppercase text-[#6B6B73] mb-2">Tambah Item</p>
+          <div className="bg-kn-neutral-soft rounded-md border border-kn-divider p-2.5">
+            <p className="text-fs-12 font-bold text-kn-text-2 mb-2">Tambah Item</p>
             <div className="grid grid-cols-[1fr_72px_70px_90px_52px_auto] gap-2">
               <KNSelect data-testid="po-amend-new-product" value={newItem.product_id} onValueChange={handleNewProductSelect}
                 className="field" placeholder="Pilih Produk"
@@ -308,24 +308,24 @@ export default function POAmendModal({
           {/* Diskon order + pajak + estimasi */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Diskon Pesanan (%)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Diskon Pesanan (%)</label>
               <input data-testid="po-amend-order-discount" type="number" min="0" max="100" value={orderDisc}
                 onChange={(e) => setOrderDisc(parseFloat(e.target.value) || 0)} className="field" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Pajak (PPN Masukan)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Pajak (PPN Masukan)</label>
               <KNSelect data-testid="po-amend-tax-mode" value={taxMode || ""} onValueChange={(v) => setTaxMode(v)}
                 className="field" placeholder="Ikut konfigurasi"
                 options={[{ value: "", label: "Ikut konfigurasi" }, { value: "non_ppn", label: "Non-PPN (supplier non-PKP)" }]} />
             </div>
           </div>
-          <div data-testid="po-amend-estimate" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 text-[11.5px] space-y-1">
-            <div className="flex justify-between"><span className="text-[#6B6B73]">Subtotal (sebelum diskon)</span><span data-testid="po-amend-est-gross" className="tabular-nums">{formatCurrency(est.gross)}</span></div>
-            {est.disc > 0 && <div className="flex justify-between"><span className="text-[#6B6B73]">Total Diskon</span><span data-testid="po-amend-est-disc" className="tabular-nums text-[#A8221A]">− {formatCurrency(est.disc)}</span></div>}
-            <div className="flex justify-between border-t border-[#E5E6E8] pt-1 mt-1 font-bold"><span>Subtotal Bersih (sebelum PPN)</span><span data-testid="po-amend-est-net" className="tabular-nums text-[#007AFF]">{formatCurrency(est.net)}</span></div>
-            {est.ppn > 0 && <div className="flex justify-between"><span className="text-[#6B6B73]">PPN Masukan</span><span data-testid="po-amend-est-ppn" className="tabular-nums">{formatCurrency(est.ppn)}</span></div>}
+          <div data-testid="po-amend-estimate" className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5 text-fs-12 space-y-1">
+            <div className="flex justify-between"><span className="text-kn-text-2">Subtotal (sebelum diskon)</span><span data-testid="po-amend-est-gross" className="tabular-nums">{formatCurrency(est.gross)}</span></div>
+            {est.disc > 0 && <div className="flex justify-between"><span className="text-kn-text-2">Total Diskon</span><span data-testid="po-amend-est-disc" className="tabular-nums text-kn-danger-text">− {formatCurrency(est.disc)}</span></div>}
+            <div className="flex justify-between border-t border-[#E5E6E8] pt-1 mt-1 font-bold"><span>Subtotal Bersih (sebelum PPN)</span><span data-testid="po-amend-est-net" className="tabular-nums text-kn-action">{formatCurrency(est.net)}</span></div>
+            {est.ppn > 0 && <div className="flex justify-between"><span className="text-kn-text-2">PPN Masukan</span><span data-testid="po-amend-est-ppn" className="tabular-nums">{formatCurrency(est.ppn)}</span></div>}
             <div className="flex justify-between font-bold"><span>Total</span><span data-testid="po-amend-est-grand" className="tabular-nums">{formatCurrency(est.grand)}</span></div>
-            {(!est.allowItem || !est.allowOrder) && <p className="text-[10.5px] text-amber-700 mt-1">Diskon {!est.allowItem ? "item" : ""}{!est.allowItem && !est.allowOrder ? " & " : ""}{!est.allowOrder ? "pesanan" : ""} dinonaktifkan di Pengaturan Pembelian — server mengabaikannya.</p>}
+            {(!est.allowItem || !est.allowOrder) && <p className="text-fs-12 text-kn-warning-text mt-1">Diskon {!est.allowItem ? "item" : ""}{!est.allowItem && !est.allowOrder ? " & " : ""}{!est.allowOrder ? "pesanan" : ""} dinonaktifkan di Pengaturan Pembelian — server mengabaikannya.</p>}
           </div>
         </div>
 

@@ -29,9 +29,9 @@ function fmtVal(field, v) {
 }
 
 function ChangeIcon({ field }) {
-  if (field === "item_add") return <PlusCircle size={12} className="text-green-600" />;
-  if (field === "item_remove") return <MinusCircle size={12} className="text-red-500" />;
-  return <Pencil size={11} className="text-[#6B219A]" />;
+  if (field === "item_add") return <PlusCircle size={12} className="text-kn-success-text" />;
+  if (field === "item_remove") return <MinusCircle size={12} className="text-kn-danger-text" />;
+  return <Pencil size={11} className="text-kn-special-text" />;
 }
 
 export default function POVersionHistory({ amendments = [], currentVersion = 1 }) {
@@ -41,10 +41,10 @@ export default function POVersionHistory({ amendments = [], currentVersion = 1 }
   const sorted = [...list].sort((a, b) => (b.version || 0) - (a.version || 0));
 
   return (
-    <div data-testid="po-version-history" className="rounded-md border border-[#EFF0F2] overflow-hidden">
-      <div className="px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2] flex items-center gap-1.5">
+    <div data-testid="po-version-history" className="rounded-md border border-kn-divider overflow-hidden">
+      <div className="px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider flex items-center gap-1.5">
         <History size={12} /> Riwayat Amandemen ({list.length})
-        <span className="ml-auto rounded bg-[#F3E8FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#6B219A] normal-case">v{currentVersion} aktif</span>
+        <span className="ml-auto rounded bg-[#F3E8FF] px-1.5 py-0.5 text-fs-12 font-semibold text-kn-special-text normal-case">v{currentVersion} aktif</span>
       </div>
       <div>
         {sorted.map((amd) => {
@@ -52,46 +52,46 @@ export default function POVersionHistory({ amendments = [], currentVersion = 1 }
           const changes = Array.isArray(amd.changes) ? amd.changes : [];
           const snap = amd.snapshot_before || {};
           return (
-            <div key={amd.version} data-testid={`po-amendment-${amd.version}`} className="border-b border-[#EFF0F2] last:border-0">
+            <div key={amd.version} data-testid={`po-amendment-${amd.version}`} className="border-b border-kn-divider last:border-0">
               <button data-testid={`po-amendment-toggle-${amd.version}`}
                 onClick={() => setOpenVer(isOpen ? null : amd.version)}
-                className="w-full flex items-start gap-2 px-2.5 py-2 text-left hover:bg-[#FAFBFC] transition-colors">
-                <span className="mt-0.5 text-[#6B6B73]">{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-                <span className="flex h-5 min-w-[34px] items-center justify-center rounded bg-[#F3E8FF] px-1 text-[10.5px] font-bold text-[#6B219A]">v{amd.version}</span>
+                className="w-full flex items-start gap-2 px-2.5 py-2 text-left hover:bg-kn-neutral-soft transition-colors">
+                <span className="mt-0.5 text-kn-text-2">{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+                <span className="flex h-5 min-w-[34px] items-center justify-center rounded bg-[#F3E8FF] px-1 text-fs-12 font-bold text-kn-special-text">v{amd.version}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11.5px] font-semibold text-[#1C1C1E] truncate">{amd.reason || "(tanpa alasan)"}</p>
-                  <p className="text-[10.5px] text-[#6B6B73]">
-                    oleh <span className="font-medium text-[#3C3C43]">{amd.amended_by || "—"}</span> · {fmtDateTime(amd.amended_at)} · {changes.length} perubahan
+                  <p className="text-fs-12 font-semibold text-kn-text truncate">{amd.reason || "(tanpa alasan)"}</p>
+                  <p className="text-fs-12 text-kn-text-2">
+                    oleh <span className="font-medium text-kn-neutral">{amd.amended_by || "—"}</span> · {fmtDateTime(amd.amended_at)} · {changes.length} perubahan
                   </p>
                 </div>
               </button>
               {isOpen && (
                 <div data-testid={`po-amendment-detail-${amd.version}`} className="px-3 pb-2.5 pt-0.5 space-y-2">
                   {changes.length === 0 ? (
-                    <p className="text-[10.5px] text-[#6B6B73] italic">Tidak ada perubahan tercatat.</p>
+                    <p className="text-fs-12 text-kn-text-2 italic">Tidak ada perubahan tercatat.</p>
                   ) : (
-                    <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
+                    <div className="rounded-md border border-kn-divider overflow-hidden">
                       {changes.map((c, j) => (
                         <div key={j} data-testid={`po-amendment-${amd.version}-change-${j}`}
-                          className="flex items-center gap-2 px-2 py-1 border-b border-[#F2F3F5] last:border-0 text-[11px]">
+                          className="flex items-center gap-2 px-2 py-1 border-b border-[#F2F3F5] last:border-0 text-fs-12">
                           <ChangeIcon field={c.field} />
-                          <span className="min-w-0 flex-1 truncate text-[#3C3C43]">{c.label}</span>
-                          <span className="tabular-nums text-[#9A9BA3] line-through">{fmtVal(c.field, c.from)}</span>
-                          <ArrowRight size={11} className="text-[#9A9BA3] shrink-0" />
-                          <span className="tabular-nums font-semibold text-[#1C1C1E]">{fmtVal(c.field, c.to)}</span>
+                          <span className="min-w-0 flex-1 truncate text-kn-neutral">{c.label}</span>
+                          <span className="tabular-nums text-kn-text-2 line-through">{fmtVal(c.field, c.from)}</span>
+                          <ArrowRight size={11} className="text-kn-text-2 shrink-0" />
+                          <span className="tabular-nums font-semibold text-kn-text">{fmtVal(c.field, c.to)}</span>
                         </div>
                       ))}
                     </div>
                   )}
                   {/* Snapshot ringkas sebelum revisi */}
-                  <div className="rounded-md bg-[#FAFBFC] border border-[#EFF0F2] px-2.5 py-1.5 text-[10.5px] text-[#6B6B73]">
-                    <p className="font-semibold text-[#3C3C43] mb-0.5">Isi sebelum revisi (v{snap.version ?? "—"})</p>
+                  <div className="rounded-md bg-kn-neutral-soft border border-kn-divider px-2.5 py-1.5 text-fs-12 text-kn-text-2">
+                    <p className="font-semibold text-kn-neutral mb-0.5">Isi sebelum revisi (v{snap.version ?? "—"})</p>
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5">
-                      <span>Supplier: <b className="text-[#3C3C43]">{snap.supplier_name || "—"}</b></span>
-                      <span>Gudang: <b className="text-[#3C3C43]">{snap.warehouse_name || "—"}</b></span>
-                      <span>Subtotal: <b className="tabular-nums text-[#3C3C43]">{formatCurrency(snap.total_amount || 0)}</b></span>
-                      <span>Grand Total: <b className="tabular-nums text-[#3C3C43]">{formatCurrency(snap.grand_total || 0)}</b></span>
-                      <span>Item: <b className="text-[#3C3C43]">{(snap.items || []).length}</b></span>
+                      <span>Supplier: <b className="text-kn-neutral">{snap.supplier_name || "—"}</b></span>
+                      <span>Gudang: <b className="text-kn-neutral">{snap.warehouse_name || "—"}</b></span>
+                      <span>Subtotal: <b className="tabular-nums text-kn-neutral">{formatCurrency(snap.total_amount || 0)}</b></span>
+                      <span>Grand Total: <b className="tabular-nums text-kn-neutral">{formatCurrency(snap.grand_total || 0)}</b></span>
+                      <span>Item: <b className="text-kn-neutral">{(snap.items || []).length}</b></span>
                     </div>
                   </div>
                 </div>

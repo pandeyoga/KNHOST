@@ -188,7 +188,7 @@ export default function POCreateForm({
     <div data-testid="create-po-form" className={isModal ? "" : "section-card mb-3"}>
       {!isModal && (
         <div className="section-head">
-          <h2 className="text-[13px] font-bold">Buat Pesanan Pembelian Baru</h2>
+          <h2 className="text-fs-13 font-bold">Buat Pesanan Pembelian Baru</h2>
         </div>
       )}
       <div className={isModal ? "space-y-3" : "section-body space-y-3"}>
@@ -201,7 +201,7 @@ export default function POCreateForm({
         {/* Header fields */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Supplier (Master)</label>
+            <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Supplier (Master)</label>
             <KNSelect data-testid="supplier-master-select" value={formData.supplier_id || ""}
               onValueChange={handleSupplierSelect}
               className="field" placeholder="Pilih dari master / isi manual"
@@ -220,16 +220,16 @@ export default function POCreateForm({
             )}
           </div>
           <div>
-            <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">
+            <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
               Nama Supplier {!formData.supplier_id && <span className="req">*</span>}
             </label>
             <input data-testid="supplier-name-input" type="text" value={formData.supplier_name}
               disabled={!!formData.supplier_id}
               onChange={(e) => setFormData({ ...formData, supplier_name: e.target.value })}
-              className="field disabled:bg-gray-100 disabled:text-gray-500" placeholder="PT Supplier Textile" />
+              className="field disabled:bg-kn-neutral-soft disabled:text-kn-text-2" placeholder="PT Supplier Textile" />
           </div>
           <div>
-            <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Kontak Supplier</label>
+            <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Kontak Supplier</label>
             <input data-testid="supplier-contact-input" type="text" value={formData.supplier_contact}
               onChange={(e) => setFormData({ ...formData, supplier_contact: e.target.value })}
               className="field" placeholder="081234567890" />
@@ -240,32 +240,32 @@ export default function POCreateForm({
               onChange={(v) => setFormData({ ...formData, ship_to_site_id: v, warehouse_id: "" })} />
           </div>
           <div>
-            <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Perkiraan Pengiriman</label>
+            <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Perkiraan Pengiriman</label>
             <KNDatePicker data-testid="delivery-date-input" value={formData.expected_delivery_date}
               onChange={(v) => setFormData({ ...formData, expected_delivery_date: v })} />
           </div>
         </div>
 
         <div>
-          <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Catatan</label>
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Catatan</label>
           <textarea data-testid="po-notes-input" value={formData.notes}
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
             className="field" rows="2" placeholder="Catatan tambahan..." />
         </div>
 
         <div>
-          <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Alasan jalur restock <span className="font-normal">(wajib bila artikel bisa supplier & makloon)</span></label>
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Alasan jalur restock <span className="font-normal">(wajib bila artikel bisa supplier & makloon)</span></label>
           <input data-testid="po-route-reason-input" value={formData.route_reason || ""}
             onChange={(e) => setFormData({ ...formData, route_reason: e.target.value })}
             className="field" placeholder="mis. makloon penuh, beli jadi lebih cepat" />
         </div>
 
         {/* Add Item row */}
-        <div className="bg-[#FAFBFC] rounded-md border border-[#EFF0F2] p-2.5">
-          <p className="text-[10.5px] font-bold uppercase text-[#6B6B73] mb-2">Tambah Item</p>
+        <div className="bg-kn-neutral-soft rounded-md border border-kn-divider p-2.5">
+          <p className="text-fs-12 font-bold text-kn-text-2 mb-2">Tambah Item</p>
           {/* Label kolom mini — dulu hanya placeholder, "Grade *" sering terlewat. */}
-          <div className="grid grid-cols-[1fr_68px_130px_56px_88px_52px_130px_auto] gap-2 mb-0.5 px-0.5 text-[9px] font-bold uppercase text-[#9A9BA3]">
-            <span>Produk</span><span>Qty</span><span>Satuan</span><span>Roll</span><span>Harga</span><span>Disc%</span><span>Grade <span className="text-red-500">*</span></span><span></span>
+          <div className="grid grid-cols-[1fr_68px_130px_56px_88px_52px_130px_auto] gap-2 mb-0.5 px-0.5 text-fs-12 font-bold text-kn-text-2">
+            <span>Produk</span><span>Qty</span><span>Satuan</span><span>Roll</span><span>Harga</span><span>Disc%</span><span>Grade <span className="text-kn-danger-text">*</span></span><span></span>
           </div>
           <div className="grid grid-cols-[1fr_68px_130px_56px_88px_52px_130px_auto] gap-2">
             <KNSelect data-testid="item-product-select" value={newItem.product_id}
@@ -319,33 +319,33 @@ export default function POCreateForm({
               masternya menandai "faktor per dokumen" (mis. panel). */}
           {perDocFactorUnits.includes(String(newItem.unit || selBaseUnit).toLowerCase()) && (
             <div className="mt-1.5 flex items-center gap-2">
-              <span className="text-[10.5px] font-semibold text-[#6B6B73]">
+              <span className="text-fs-12 font-semibold text-kn-text-2">
                 1 {newItem.unit || selBaseUnit} pada pesanan ini =
               </span>
               <DecimalInput data-testid="item-unit-factor-input" placeholder="mis. 1,6" min={0}
                 value={newItem.unit_factor}
                 onChange={(v) => setNewItem({ ...newItem, unit_factor: v })} />
-              <span className="text-[10.5px] text-[#6B6B73]">{selBaseUnit}</span>
+              <span className="text-fs-12 text-kn-text-2">{selBaseUnit}</span>
             </div>
           )}
           <UomConvertHint testId="po-uom-hint" productId={newItem.product_id}
             baseUnit={selBaseUnit} qty={newItem.quantity} unit={newItem.unit || selBaseUnit}
             suffix={num(newItem.price) > 0 ? ` · harga per ${newItem.unit || selBaseUnit}` : ""} />
           {priceHint && (
-            <p data-testid="po-price-hint" className={`mt-1.5 text-[10.5px] flex items-center gap-1 ${priceSource === "contract" ? "text-[#1B7F4B]" : "text-[#0058CC]"}`}>
+            <p data-testid="po-price-hint" className={`mt-1.5 text-fs-12 flex items-center gap-1 ${priceSource === "contract" ? "text-kn-success-text" : "text-kn-action"}`}>
               {priceSource === "contract"
-                ? <span className="text-[9px] font-bold rounded px-1 py-0.5 bg-[#E6F6EC] text-[#1B7F4B]">KONTRAK</span>
+                ? <span className="text-fs-12 font-bold rounded px-1 py-0.5 bg-kn-success-soft text-kn-success-text">KONTRAK</span>
                 : <Sparkles size={11} />}
               {priceHint}
             </p>
           )}
           {priceBelowMoq && (
-            <p data-testid="po-moq-warning" className="mt-1 text-[10.5px] text-[#B26A00] flex items-center gap-1">
+            <p data-testid="po-moq-warning" className="mt-1 text-fs-12 text-[#B26A00] flex items-center gap-1">
               <AlertTriangle size={11} /> Qty di bawah MOQ kontrak — cek minimum pesanan pemasok.
             </p>
           )}
           {priceRef > 0 && num(newItem.price) > priceRef && (
-            <p data-testid="po-price-warning" className="mt-1 text-[10.5px] text-[#A8221A] flex items-center gap-1">
+            <p data-testid="po-price-warning" className="mt-1 text-fs-12 text-kn-danger-text flex items-center gap-1">
               <AlertTriangle size={11} /> Harga di atas daftar harga ({formatCurrency(priceRef)}) — PO mungkin butuh persetujuan.
             </p>
           )}
@@ -354,14 +354,14 @@ export default function POCreateForm({
         {/* Items list + ringkasan pajak/diskon (P0-1) */}
         {formData.items.length > 0 && (
           <>
-          <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
+          <div className="rounded-md border border-kn-divider overflow-hidden">
             {/* FASE U — kolom QTY memuat DUA satuan lewat `<QtyDual/>`: jumlah roll yang
                 baru diketik admin HARUS terlihat sebelum PO disimpan. Sebelum ini kolom
                 itu merangkai sendiri `{item.quantity} {item.unit}`, jadi "12 roll" yang
                 diketik hilang dari layar sampai PO sudah jadi — tampilan PERTAMA dari
                 fakta itu justru yang tidak menyebutnya (ditemukan saat menjalankan
                 user story U.G1 sendiri di peramban). */}
-            <div className="grid grid-cols-[1fr_136px_84px_52px_56px_88px_28px] px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
+            <div className="grid grid-cols-[1fr_136px_84px_52px_56px_88px_28px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
               <span>Produk</span><span>Roll &amp; Qty</span><span>Harga</span><span>Disc</span><span>Grade</span><span className="text-right">Subtotal</span><span></span>
             </div>
             {formData.items.map((item, i) => {
@@ -370,18 +370,18 @@ export default function POCreateForm({
               const lt = round2(sub - (pricing.allowItem ? sub * clampPct(item.discount_percent) / 100 : 0));   // KN-D19
               return (
                 <div key={i} data-testid={`po-item-row-${i}`}
-                  className="grid grid-cols-[1fr_136px_84px_52px_56px_88px_28px] items-center px-2.5 py-1.5 border-b border-[#EFF0F2] last:border-0 text-[11.5px]">
+                  className="grid grid-cols-[1fr_136px_84px_52px_56px_88px_28px] items-center px-2.5 py-1.5 border-b border-kn-divider last:border-0 text-fs-12">
                   <span className="min-w-0 truncate">{p?.sku} — {p?.name}<ProductColorChip product={p} supplierId={formData.supplier_id} compact className="ml-1" />
                     {item.inspection_requested && <StatusBadge testId={`po-item-inspection-${i}`} className="ml-1" tone="special" icon="tag" label="Minta inspeksi" />}</span>
                   <QtyDual rolls={item.qty_rolls} measure={item.quantity} unit={item.unit}
                     factor={item.unit_factor} factorTo={item.unit_factor_to}
                     testId={`po-item-qty-${i}`} compact />
                   <span className="tabular-nums">{formatCurrency(item.price)}</span>
-                  <span data-testid={`po-item-disc-${i}`} className="tabular-nums text-[#6B6B73]">{clampPct(item.discount_percent) > 0 ? `${clampPct(item.discount_percent)}%` : "—"}</span>
+                  <span data-testid={`po-item-disc-${i}`} className="tabular-nums text-kn-text-2">{clampPct(item.discount_percent) > 0 ? `${clampPct(item.discount_percent)}%` : "—"}</span>
                   <span data-testid={`po-item-grade-${i}`} className="status-pill pill-muted">{item.expected_grade || "—"}</span>
                   <span data-testid={`po-item-linetotal-${i}`} className="tabular-nums text-right font-semibold">{formatCurrency(lt)}</span>
                   <button data-testid={`remove-item-${i}`} onClick={() => onRemoveItem(i)}
-                    className="text-red-400 hover:text-red-600 justify-self-end">
+                    className="text-kn-danger-text hover:text-kn-danger-text justify-self-end">
                     <XCircle size={13} />
                   </button>
                 </div>
@@ -392,7 +392,7 @@ export default function POCreateForm({
           {/* Diskon order + mode PPN Masukan */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Diskon Pesanan (%)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Diskon Pesanan (%)</label>
               <input data-testid="order-discount-input" type="number" min="0" max="100" placeholder="0"
                 disabled={!pricing.allowOrder}
                 title={pricing.allowOrder ? "" : "Diskon pesanan dinonaktifkan di Pengaturan Pembelian — server mengabaikannya"}
@@ -401,7 +401,7 @@ export default function POCreateForm({
                 className="field" />
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Pajak (PPN Masukan)</label>
+              <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">Pajak (PPN Masukan)</label>
               <KNSelect data-testid="po-tax-mode-select" value={formData.tax_mode || ""}
                 onValueChange={(v) => setFormData({ ...formData, tax_mode: v })}
                 className="field" placeholder="Ikut konfigurasi"
@@ -418,14 +418,14 @@ export default function POCreateForm({
             dppAmount={pricing.dpp} entityId={formData.entity_id || ""} />
 
           {/* Ringkasan estimasi harga PO */}
-          <div data-testid="po-pricing-summary" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3 text-[11.5px] space-y-1">
-            <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase text-[#6B6B73] mb-1.5"><Receipt size={12} /> Ringkasan (Estimasi)</p>
-            <div className="flex justify-between"><span className="text-[#6B6B73]">Subtotal</span><span data-testid="summary-subtotal" className="tabular-nums">{formatCurrency(pricing.gross)}</span></div>
-            {pricing.itemDisc > 0 && <div className="flex justify-between"><span className="text-[#6B6B73]">Diskon item</span><span data-testid="summary-item-discount" className="tabular-nums text-[#A8221A]">− {formatCurrency(pricing.itemDisc)}</span></div>}
-            {pricing.oda > 0 && <div className="flex justify-between"><span className="text-[#6B6B73]">Diskon pesanan</span><span data-testid="summary-order-discount" className="tabular-nums text-[#A8221A]">− {formatCurrency(pricing.oda)}</span></div>}
-            <div className="flex justify-between"><span className="text-[#6B6B73]">DPP</span><span data-testid="summary-dpp" className="tabular-nums">{formatCurrency(pricing.dpp)}</span></div>
-            <div className="flex justify-between"><span className="text-[#6B6B73]">PPN {pricing.rate > 0 ? `(${pricing.rate}%)` : ""}</span><span data-testid="summary-ppn" className="tabular-nums">{pricing.noTax ? "—" : formatCurrency(pricing.ppn)}</span></div>
-            <div className="flex justify-between pt-1.5 mt-1 border-t border-[#E5E6E8] font-bold text-[12.5px]"><span>Total</span><span data-testid="summary-grand-total" className="tabular-nums text-[#007AFF]">{formatCurrency(pricing.grand)}</span></div>
+          <div data-testid="po-pricing-summary" className="rounded-md border border-kn-divider bg-kn-neutral-soft p-3 text-fs-12 space-y-1">
+            <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-text-2 mb-1.5"><Receipt size={12} /> Ringkasan (Estimasi)</p>
+            <div className="flex justify-between"><span className="text-kn-text-2">Subtotal</span><span data-testid="summary-subtotal" className="tabular-nums">{formatCurrency(pricing.gross)}</span></div>
+            {pricing.itemDisc > 0 && <div className="flex justify-between"><span className="text-kn-text-2">Diskon item</span><span data-testid="summary-item-discount" className="tabular-nums text-kn-danger-text">− {formatCurrency(pricing.itemDisc)}</span></div>}
+            {pricing.oda > 0 && <div className="flex justify-between"><span className="text-kn-text-2">Diskon pesanan</span><span data-testid="summary-order-discount" className="tabular-nums text-kn-danger-text">− {formatCurrency(pricing.oda)}</span></div>}
+            <div className="flex justify-between"><span className="text-kn-text-2">DPP</span><span data-testid="summary-dpp" className="tabular-nums">{formatCurrency(pricing.dpp)}</span></div>
+            <div className="flex justify-between"><span className="text-kn-text-2">PPN {pricing.rate > 0 ? `(${pricing.rate}%)` : ""}</span><span data-testid="summary-ppn" className="tabular-nums">{pricing.noTax ? "—" : formatCurrency(pricing.ppn)}</span></div>
+            <div className="flex justify-between pt-1.5 mt-1 border-t border-[#E5E6E8] font-bold text-fs-13"><span>Total</span><span data-testid="summary-grand-total" className="tabular-nums text-kn-action">{formatCurrency(pricing.grand)}</span></div>
           </div>
           </>
         )}
@@ -436,7 +436,7 @@ export default function POCreateForm({
             yang seolah tidak melakukan apa-apa. */}
         {error && (
           <p data-testid="po-form-error" role="alert"
-            className="mb-2 rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#B91C1C]">
+            className="mb-2 rounded-md border border-kn-danger-text bg-kn-danger-soft px-2.5 py-1.5 text-fs-12 font-semibold text-kn-danger-text">
             {error}
           </p>
         )}

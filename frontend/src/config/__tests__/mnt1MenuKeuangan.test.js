@@ -58,7 +58,8 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 4],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
     // KA-9 — + Skema & Tarif.
-    ["hr-kpi-hub", 5], ["purchase-orders", 7],
+    // G7-L2 — Papan PO per Lini digabung ke Pesanan Pembelian (alamat lamanya tetap membuka daftar PO).
+    ["hr-kpi-hub", 5], ["purchase-orders", 6],
   ])("%s = %i tab", (hub, n) => {
     expect(hubTabsForRole(hub, "admin")).toHaveLength(n);
   });

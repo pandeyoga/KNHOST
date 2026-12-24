@@ -48,72 +48,72 @@ export default function SupplierLabelPatternEditor({ value, onChange }) {
   };
 
   return (
-    <div data-testid="supplier-label-pattern" className="rounded-lg border border-[#E5E5EA] p-3 space-y-2.5">
+    <div data-testid="supplier-label-pattern" className="rounded-lg border border-kn-divider p-3 space-y-2.5">
       <div className="flex items-center gap-2">
-        <ScanLine size={13} className="text-[#0058CC]" />
-        <p className="text-[11.5px] font-bold text-[#1C1C1E]">Pola Label Roll Supplier</p>
-        <span className="text-[10px] text-[#8E8E93]">— cara membaca barcode/QR di label pabrik saat penerimaan</span>
+        <ScanLine size={13} className="text-kn-action" />
+        <p className="text-fs-12 font-bold text-kn-text">Pola Label Roll Supplier</p>
+        <span className="text-fs-12 text-kn-text-2">— cara membaca barcode/QR di label pabrik saat penerimaan</span>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Format label</span>
+          <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Format label</span>
           <KNSelect data-testid="label-pattern-format" value={p.format} onValueChange={(v) => set({ format: v })} className="field" options={FORMATS} />
         </label>
         <label className="block">
-          <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Satuan panjang di label (bila tak tersurat)</span>
+          <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Satuan panjang di label (bila tak tersurat)</span>
           <KNSelect data-testid="label-pattern-unit" value={p.length_unit} onValueChange={(v) => set({ length_unit: v })} className="field"
             options={uomLengthOptions} />
         </label>
         {(p.format === "delimited" || p.format === "auto") && (
           <>
             <label className="block">
-              <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Pemisah</span>
+              <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Pemisah</span>
               <input data-testid="label-pattern-delimiter" value={p.delimiter} onChange={(e) => set({ delimiter: e.target.value })} className="field font-mono" maxLength={3} />
             </label>
             <label className="block">
-              <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Urutan kolom (pisahkan koma)</span>
+              <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Urutan kolom (pisahkan koma)</span>
               <input data-testid="label-pattern-fields" value={(p.fields || []).join(",")}
                 onChange={(e) => set({ fields: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })}
-                className="field font-mono text-[10.5px]" placeholder="supplier_sku,lot,roll_no,length,weight_kg,kode_warna" />
+                className="field font-mono text-fs-12" placeholder="supplier_sku,lot,roll_no,length,weight_kg,kode_warna" />
             </label>
           </>
         )}
         {p.format === "regex" && (
           <label className="col-span-2 block">
-            <span className="mb-0.5 block text-[10px] font-semibold text-[#6B6B73]">Regex dengan grup bernama (?P&lt;supplier_sku&gt;…) (?P&lt;lot&gt;…) (?P&lt;roll_no&gt;…) (?P&lt;length&gt;…)</span>
-            <input data-testid="label-pattern-regex" value={p.regex} onChange={(e) => set({ regex: e.target.value })} className="field font-mono text-[10.5px]" />
+            <span className="mb-0.5 block text-fs-12 font-semibold text-kn-text-2">Regex dengan grup bernama (?P&lt;supplier_sku&gt;…) (?P&lt;lot&gt;…) (?P&lt;roll_no&gt;…) (?P&lt;length&gt;…)</span>
+            <input data-testid="label-pattern-regex" value={p.regex} onChange={(e) => set({ regex: e.target.value })} className="field font-mono text-fs-12" />
           </label>
         )}
       </div>
       {(p.format === "gs1" || p.format === "auto") && (
         <div>
-          <p className="mb-1 text-[10px] font-semibold text-[#6B6B73]">Peta AI GS1 (kosongkan = baku)</p>
+          <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Peta AI GS1 (kosongkan = baku)</p>
           <div className="grid grid-cols-4 gap-1.5">
             {GS1_FIELDS.map((f) => (
               <label key={f.key} className="block">
-                <span className="block text-[9px] text-[#8E8E93]">{f.label}</span>
+                <span className="block text-fs-12 text-kn-text-2">{f.label}</span>
                 <input data-testid={`label-pattern-ai-${f.key}`} value={aiFor(f)} onChange={(e) => setAi(f, e.target.value)}
-                  className="field font-mono !py-1 text-[10.5px]" placeholder={f.def} />
+                  className="field font-mono !py-1 text-fs-12" placeholder={f.def} />
               </label>
             ))}
           </div>
         </div>
       )}
-      <div className="rounded-md bg-[#FAFBFC] p-2">
-        <p className="mb-1 text-[10px] font-semibold text-[#6B6B73]">Uji dengan scan contoh (tidak menyimpan apa pun)</p>
+      <div className="rounded-md bg-kn-neutral-soft p-2">
+        <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Uji dengan scan contoh (tidak menyimpan apa pun)</p>
         <div className="flex gap-1.5">
           <input data-testid="label-pattern-sample" value={sample} onChange={(e) => setSample(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); test(); } }}
-            className="field flex-1 font-mono text-[10.5px]" placeholder='(240)ABC-01(10)DL77(21)R0001(3230)00012000  atau  {"sku":"ABC-01","lot":"DL77","roll":"R1","yd":120}' />
+            className="field flex-1 font-mono text-fs-12" placeholder='(240)ABC-01(10)DL77(21)R0001(3230)00012000  atau  {"sku":"ABC-01","lot":"DL77","roll":"R1","yd":120}' />
           <button type="button" onClick={test} disabled={!sample.trim()} data-testid="label-pattern-test-btn"
-            className="rounded-md bg-[#0058CC] px-3 text-[11px] font-semibold text-white disabled:opacity-40">Uji</button>
+            className="rounded-md bg-kn-action px-3 text-fs-12 font-semibold text-white disabled:opacity-40">Uji</button>
         </div>
         {result && (
-          <div data-testid="label-pattern-test-result" className={`mt-1.5 rounded-md border p-2 text-[10.5px] ${result.ok ? "border-emerald-200 bg-emerald-50" : "border-red-200 bg-red-50 text-red-800"}`}>
+          <div data-testid="label-pattern-test-result" className={`mt-1.5 rounded-md border p-2 text-fs-12 ${result.ok ? "border-kn-success-text bg-kn-success-soft" : "border-kn-danger-text bg-kn-danger-soft text-kn-danger-text"}`}>
             {result.ok ? (
               <div className="grid grid-cols-3 gap-x-3 gap-y-0.5">
                 {Object.entries(result.decoded).filter(([k]) => k !== "raw").map(([k, v]) => (
-                  <span key={k}><span className="text-[#6B6B73]">{LABELS[k] || k}:</span> <b className="font-mono">{v === null || v === "" ? "—" : String(v)}</b></span>
+                  <span key={k}><span className="text-kn-text-2">{LABELS[k] || k}:</span> <b className="font-mono">{v === null || v === "" ? "—" : String(v)}</b></span>
                 ))}
               </div>
             ) : <span>{String(result.error)}</span>}

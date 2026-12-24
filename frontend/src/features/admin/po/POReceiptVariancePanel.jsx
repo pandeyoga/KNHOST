@@ -25,7 +25,7 @@ export default function POReceiptVariancePanel({ variances, testId = "po-receipt
   const list = Array.isArray(variances) ? variances : [];
   if (!list.length) return null;
   return (
-    <div data-testid={testId} className="rounded-md border border-[#F5D9A8] bg-[#FFFBF3] px-2.5 py-2 text-[11px] text-[#8A5A00]">
+    <div data-testid={testId} className="rounded-md border border-kn-warning-text bg-[#FFFBF3] px-2.5 py-2 text-fs-12 text-kn-warning-text">
       <div className="flex items-center gap-1.5 font-bold mb-1">
         <Scale size={13} /> Selisih Penerimaan vs PO ({list.length} catatan gudang)
       </div>
@@ -34,7 +34,7 @@ export default function POReceiptVariancePanel({ variances, testId = "po-receipt
           <div key={i} data-testid={`${testId}-item-${i}`} className="rounded border border-[#F1E3C4] bg-white/70 px-2 py-1">
             <p className="font-semibold">{v.note || "ada selisih"}</p>
             {!compact && (
-              <p className="text-[10px] text-[#9A7A3A] tabular-nums">
+              <p className="text-fs-12 text-[#9A7A3A] tabular-nums">
                 PO {fmt(v.expected_qty)} {v.unit} → diterima {fmt(v.received_qty)} {v.unit}
                 {v.diff_pct != null ? ` (${v.diff_pct > 0 ? "+" : ""}${v.diff_pct}%)` : ""}
                 {v.expected_rolls != null ? ` · roll ${v.received_rolls}/${v.expected_rolls}` : ""}

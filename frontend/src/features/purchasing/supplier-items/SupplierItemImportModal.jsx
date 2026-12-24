@@ -67,14 +67,14 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
       <div className="grid gap-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Supplier Tujuan *</label>
+            <label className="text-fs-12 font-bold text-kn-text-2">Supplier Tujuan *</label>
             <KNSelect data-testid="import-supplier" className="form-input" value={supplierId}
               onValueChange={(v) => { setSupplierId(v); setPreview(null); }}
               placeholder="— Pilih supplier —"
               options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
           </div>
           <div className="grid gap-1.5">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Cara Impor</label>
+            <label className="text-fs-12 font-bold text-kn-text-2">Cara Impor</label>
             <FilterChips value={mode} onChange={(m) => { setMode(m); setPreview(null); }} ariaLabel="Cara impor"
               chipTestId={(k) => `import-mode-${k}`}
               options={[{ key: "file", label: "Unggah Berkas" }, { key: "paste", label: "Tempel CSV" }]} />
@@ -86,7 +86,7 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
             onClick={() => downloadImportTemplate().catch(() => setErr("Gagal mengunduh template."))}>
             <Download size={13} /> Unduh Template CSV
           </button>
-          <span className="text-[10.5px] text-[#6B6B73]">
+          <span className="text-fs-12 text-kn-text-2">
             Kolom: supplier_sku, supplier_item_name, sku (SKU KN), supplier_uom, conv_factor,
             last_price, moq, lead_time_days, expected_grade, barcode, notes
           </span>
@@ -94,20 +94,20 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
 
         {mode === "file" ? (
           <div className="grid gap-1.5">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Berkas CSV / XLSX *</label>
+            <label className="text-fs-12 font-bold text-kn-text-2">Berkas CSV / XLSX *</label>
             <input ref={fileRef} type="file" accept=".csv,.xlsx" data-testid="import-file-input"
               className="form-input"
               onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); }} />
             {file && (
-              <p className="text-[10.5px] text-[#6B6B73] flex items-center gap-1">
+              <p className="text-fs-12 text-kn-text-2 flex items-center gap-1">
                 <FileSpreadsheet size={12} /> {file.name}
               </p>
             )}
           </div>
         ) : (
           <div className="grid gap-1.5">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Isi CSV *</label>
-            <textarea data-testid="import-csv-text" className="form-input font-mono text-[11px]" rows="6"
+            <label className="text-fs-12 font-bold text-kn-text-2">Isi CSV *</label>
+            <textarea data-testid="import-csv-text" className="form-input font-mono text-fs-12" rows="6"
               value={csvText} onChange={(e) => { setCsvText(e.target.value); setPreview(null); }}
               placeholder={"supplier_sku,supplier_item_name,sku,supplier_uom,conv_factor,last_price\nTX-COT-30S,Cotton Combed 30s,BNG-KTN-001,cone,1.89,94500"} />
           </div>
@@ -117,19 +117,19 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
           <div className="grid gap-2" data-testid="import-preview">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="metric-tile">
-                <span className="text-[10px] uppercase text-[#6B6B73]">Total Baris</span>
+                <span className="text-fs-12 text-kn-text-2">Total Baris</span>
                 <b data-testid="import-total" className="tabular-nums">{preview.total ?? 0}</b>
               </div>
               <div className="metric-tile">
-                <span className="text-[10px] uppercase text-[#6B6B73]">Valid</span>
-                <b data-testid="import-valid" className="tabular-nums text-[#1B7F4B]">{preview.valid ?? 0}</b>
+                <span className="text-fs-12 text-kn-text-2">Valid</span>
+                <b data-testid="import-valid" className="tabular-nums text-kn-success-text">{preview.valid ?? 0}</b>
               </div>
               <div className="metric-tile">
-                <span className="text-[10px] uppercase text-[#6B6B73]">Ditolak</span>
-                <b data-testid="import-invalid" className="tabular-nums text-[#C0392B]">{preview.invalid ?? 0}</b>
+                <span className="text-fs-12 text-kn-text-2">Ditolak</span>
+                <b data-testid="import-invalid" className="tabular-nums text-kn-danger-text">{preview.invalid ?? 0}</b>
               </div>
               <div className="metric-tile">
-                <span className="text-[10px] uppercase text-[#6B6B73]">
+                <span className="text-fs-12 text-kn-text-2">
                   {preview.dry_run ? "Rencana" : "Hasil"}
                 </span>
                 <b data-testid="import-effect" className="tabular-nums">
@@ -141,17 +141,17 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
             </div>
 
             {(preview.errors || []).length > 0 && (
-              <div className="rounded-md border border-[#FFE2B8] bg-[#FFF8EE] overflow-hidden">
-                <div className="px-3 py-1.5 text-[10px] font-bold uppercase text-[#8C4A00]">
+              <div className="rounded-md border border-kn-warning-text bg-kn-warning-soft overflow-hidden">
+                <div className="px-3 py-1.5 text-fs-12 font-bold text-kn-warning-text">
                   Baris ditolak — perbaiki lalu unggah ulang
                 </div>
                 <div className="max-h-[180px] overflow-y-auto">
                   {preview.errors.map((e, i) => (
                     <div key={i} data-testid={`import-error-${i}`}
-                      className="grid grid-cols-[70px_130px_1fr] gap-2 border-t border-[#FFE9CC] px-3 py-1.5 text-[11px]">
-                      <span className="text-[#8C4A00]">Baris {e.row}</span>
+                      className="grid grid-cols-[70px_130px_1fr] gap-2 border-t border-kn-row px-3 py-1.5 text-fs-12">
+                      <span className="text-kn-warning-text">Baris {e.row}</span>
                       <span className="font-semibold truncate">{e.supplier_sku || "—"}</span>
-                      <span className="text-[#6B6B73]">{e.error}</span>
+                      <span className="text-kn-text-2">{e.error}</span>
                     </div>
                   ))}
                 </div>
@@ -159,16 +159,16 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
             )}
 
             {(preview.preview || []).length > 0 && (
-              <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
+              <div className="rounded-md border border-kn-divider overflow-x-auto">
                 <div className="min-w-[560px]">
-                  <div className="grid grid-cols-[80px_1.2fr_1.2fr_110px_110px] bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">
+                  <div className="grid grid-cols-[80px_1.2fr_1.2fr_110px_110px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
                     <span>Aksi</span><span>Kode Supplier</span><span>Produk KN</span>
                     <span className="text-right">Konversi</span><span className="text-right">Harga</span>
                   </div>
                   <div className="max-h-[200px] overflow-y-auto">
                     {preview.preview.map((row, i) => (
                       <div key={i} data-testid={`import-row-${i}`}
-                        className="grid grid-cols-[80px_1.2fr_1.2fr_110px_110px] items-center border-t border-[#F4F5F7] px-3 py-1.5 text-[11px]">
+                        className="grid grid-cols-[80px_1.2fr_1.2fr_110px_110px] items-center border-t border-kn-row px-3 py-1.5 text-fs-12">
                         <span className={`status-pill ${row.action === "create" ? "pill-success" : "pill-info"}`}>
                           {row.action === "create" ? "Baru" : "Update"}
                         </span>
