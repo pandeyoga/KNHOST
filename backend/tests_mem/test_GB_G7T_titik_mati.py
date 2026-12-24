@@ -78,6 +78,24 @@ def _bekukan_jam():
             p.mono, p.jam, p.lahir = p.mono - 660, p.jam - 660, p.lahir - pegangan.DETAK_PALING_LAMA
 
 
+async def sampai_titik(mesin, jalan):
+    """Jalankan `jalan` sampai titiknya. → tugas yang sedang beku (bangunkan dengan `bangunkan`), atau None bila mati."""
+    if mesin["cara"] == "mati":
+        await jalan
+        return None
+    mesin.update(berhenti=asyncio.Event(), bangun=asyncio.Event())
+    tugas, berhenti = asyncio.create_task(jalan), asyncio.create_task(mesin["berhenti"].wait())
+    await asyncio.wait({tugas, berhenti}, return_when=asyncio.FIRST_COMPLETED)
+    berhenti.cancel()
+    _bekukan_jam()
+    return tugas
+
+
+async def bangunkan(mesin, tugas):
+    mesin["bangun"].set()
+    return await tugas
+
+
 async def _tiap_titik(db, klien, h, mesin, siapkan, aksi, lihat):
     from services import niat
 
@@ -103,21 +121,12 @@ async def _tiap_titik(db, klien, h, mesin, siapkan, aksi, lihat):
     rusak = []
     for k in range(1, banyak + 1):
         c = await siapkan()
-        if mesin["cara"] == "beku":
-            mesin.update(berhenti=asyncio.Event(), bangun=asyncio.Event())
-            jalan = asyncio.create_task(kirim(c, k))
-            berhenti = asyncio.create_task(mesin["berhenti"].wait())
-            await asyncio.wait({jalan, berhenti}, return_when=asyncio.FIRST_COMPLETED)
-            berhenti.cancel()
-            _bekukan_jam()
-        else:
-            await kirim(c, k)
+        beku = await sampai_titik(mesin, kirim(c, k))
         await _tuakan(db)
         await niat.sapu()
         sesudah = await lihat(c)
-        if mesin["cara"] == "beku":
-            mesin["bangun"].set()
-            bangun = (await jalan)[0]
+        if beku:
+            bangun = (await bangunkan(mesin, beku))[0]
             if await lihat(c) != sesudah and (sesudah == utuh or await lihat(c) != utuh):
                 rusak.append((k, sesudah, f"bangun={bangun}", await lihat(c)))
                 continue

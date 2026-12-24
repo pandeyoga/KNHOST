@@ -77,10 +77,16 @@ async def _tiap_titik(db, mesin, siapkan, aksi, titik=None):
     rusak = []
     for k in titik or range(1, banyak + 1):
         c = await siapkan()
-        await jalankan(c, k)
+        beku = await _g7t.sampai_titik(mesin, jalankan(c, k))
         await _tuakan(db)
         ringkas = await niat.sapu()
         sesudah = await _keadaan(db, c)
+        if beku:   # prosesnya bangun sesudah diteruskan: tidak boleh menambah atau mencabut apa pun
+            bangun, kini = await _g7t.bangunkan(mesin, beku), await _keadaan(db, c)
+            if kini != sesudah and (sesudah == utuh or kini != utuh):
+                rusak.append((k, {f: (sesudah[f], kini[f], utuh[f]) for f in utuh if sesudah[f] != kini[f]}, f"bangun={bangun}"[:200]))
+                continue
+            sesudah = kini
         st, teks = await jalankan(c)          # orangnya menekan lagi
         akhir = await _keadaan(db, c)
         if sesudah not in (utuh, belum) or akhir != utuh:
@@ -171,6 +177,7 @@ async def test_mati_saat_ganti_roll(klien, db, dunia, mesin, siapkan):
         json={"roll_lines": [{"roll_id": c["roll"], "take_qty": 50}]}))
 
 
+@pytest.mark.parametrize("mesin", ["mati"], indirect=True)
 async def test_terhenti_menahan_gudang_dan_diteruskan_penyetuju(klien, db, dunia, mesin, siapkan):
     """Belum 10 menit: pindai ditolak dengan sebabnya; sesudah itu menekan Setujui lagi meneruskan yang terhenti."""
     from fastapi import HTTPException
@@ -192,6 +199,7 @@ async def test_terhenti_menahan_gudang_dan_diteruskan_penyetuju(klien, db, dunia
     await _p.stok_seimbang(db, await _p.so_kini(db, c["so"]), c["kain"])
 
 
+@pytest.mark.parametrize("mesin", ["mati"], indirect=True)
 async def test_batal_pesanan_yang_koreksinya_terhenti(klien, db, dunia, mesin, siapkan):
     """Koreksi mati di titik mana pun lalu pesanannya dibatalkan: batalnya ditolak sementara sampai koreksinya tuntas, tidak
     pernah ada pesanan batal yang rollnya dipegang lagi, tugas gudangnya hidup, atau permintaannya menggantung."""

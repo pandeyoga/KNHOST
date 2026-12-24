@@ -59,6 +59,21 @@ def test_pemeriksa_mengenali_kesalahannya():
     assert periksa("def f():\n    from services import niat\n    niat.sapu()\n") == []
 
 
+def _tidak_dipegang(sumber: str) -> bool:
+    """Memasang `kunci_baru` sendiri (bukan lewat `claim`) tanpa mendaftarkannya: tidak didetakkan, dan `mark_failed` serta
+    `release` tanpa token tidak mengenainya, jadi proses yang gagal tidak pernah bertanda gagal."""
+    pakai = {n.func.attr for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    return "kunci_baru" in pakai and "pegang_kunci" not in pakai
+
+
+def test_kunci_yang_dipasang_sendiri_didaftarkan():
+    assert _tidak_dipegang("def f():\n    d['saga_lock'] = saga.kunci_baru('uji')\n")
+    assert not _tidak_dipegang("def f():\n    d['saga_lock'] = saga.kunci_baru('uji')\n    pegangan.pegang_kunci('x', d)\n")
+    lupa = [str(p.relative_to(BELAKANG)) for f in ("services", "routers") for p in sorted((BELAKANG / f).rglob("*.py"))
+            if _tidak_dipegang(p.read_text(encoding="utf-8"))]
+    assert not lupa, lupa
+
+
 @pytest.mark.parametrize("folder", ["services", "routers"])
 def test_tidak_ada_impor_lokal_yang_membayangi(folder):
     rusak = [f"{p.relative_to(BELAKANG)} {x}" for p in sorted((BELAKANG / folder).rglob("*.py"))

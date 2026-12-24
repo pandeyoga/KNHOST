@@ -36,6 +36,7 @@ from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entr
 from db import db
 from services import atomic_claim as saga
 from services import config_service
+from services import pegangan
 from services import pintu_status
 from services.config_resolver import resolve
 from services.kunci_pesanan import kunci_pesanan
@@ -742,6 +743,7 @@ async def _usulkan(doc_type, doc_id, reason_code, changes, actor, note, attachme
         from services import credit_note_service as cns   # PK-32 (FX-12) — batas total nota kredit (409)
         await cns.assert_cap(await _load_order(doc_id), abs(float(amd["impact"]["delta"] or 0)))
     await db[AMD_COLL].insert_one(dict(amd))
+    pegang_penerapan(amd)
     if amd["method"] in _NOTE_METHODS:
         await _yield_to_earlier_note(amd)
     # Tautkan amandemen ↔ dokumen yang diamandemen SEJAK DIUSULKAN (bukan setelah
@@ -796,6 +798,12 @@ async def _amd_doc(pv: Dict[str, Any], reason_code: str, reason_label: str, affe
 def _niat_terap(actor: Dict[str, Any], *, auto: bool) -> Dict[str, Any]:
     return saga.kunci_baru(AKSI_TERAP, actor.get("name", ""), niat={
         "auto": auto, "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+
+
+def pegang_penerapan(amd: Dict[str, Any]) -> None:
+    """Kunci penerapan lahir bersama statusnya, bukan lewat `claim`: daftarkan di sini, sesudah tulisannya berhasil."""
+    if saga.LOCK in amd:
+        pegangan.pegang_kunci(AMD_COLL, amd)
 
 
 PRICE_EDIT_PERMISSION = "order.approve_price_edit"
@@ -974,13 +982,15 @@ async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str) 
         from services import credit_note_service as cns
         await cns.assert_cap(await _load_order(amd["doc_id"]), abs(float(amd["impact"]["delta"] or 0)))
 
+    kunci = _niat_terap(actor, auto=False)
     res = await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "pending_approval"}, {"$set": {
         "status": "approved", "decided_by": actor.get("name", ""),
         "decided_by_id": actor.get("id", ""), "decided_at": now,
         "decision_note": note, "updated_at": now, "kontrol_dua_orang": kontrol,
-        saga.LOCK: _niat_terap(actor, auto=False)}}, aktor=actor)
+        saga.LOCK: kunci}}, aktor=actor)
     if not res.modified_count:   # KN-E04(c) — klik ganda / dua penyetuju
         raise AmendmentError(f"Amandemen {amd['number']} sudah diputus pihak lain.")
+    pegang_penerapan({"id": amd_id, saga.LOCK: kunci})
     return await jalankan(safe_doc(await db[AMD_COLL].find_one({"id": amd_id}, {"_id": 0})), actor, auto=False)
 
 
