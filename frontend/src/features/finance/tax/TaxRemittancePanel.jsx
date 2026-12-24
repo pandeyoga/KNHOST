@@ -72,7 +72,7 @@ function TabelKewajiban({ items, jenis, onSaring, canMap, onMap }) {
         { key: "disetor", header: "Sudah disetor", align: "right", render: siap((it) => <span data-testid={`setor-card-${it.jenis}-disetor`}>{rpSen(it.disetor)}</span>) },
         { key: "sisa", header: "Sisa", align: "right", mobile: "amount",
           render: siap((it) => <b className={lunas(it) ? "text-kn-success-text" : "text-kn-warning-text"} data-testid={`setor-card-${it.jenis}-sisa`}>{rpSen(it.sisa)}</b>) },
-        { key: "ket", header: "Keterangan", wrap: true, lebar: 380, mobile: "subtitle", render: (it) => {
+        { key: "ket", header: "Keterangan", wrap: true, lebar: 380, mobileWrap: true, render: (it) => {
           if (!it.akun_siap) {
             return (
               <span className="text-kn-warning-text" data-testid={`setor-card-${it.jenis}-belum`}>
