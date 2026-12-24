@@ -711,6 +711,7 @@ def _e(*kelompok: str, tunda: str = "") -> Dict[str, Any]:
 EKSPOR: Dict[str, Dict[str, Any]] = {
     # harga jual (rantai pesanan: retur, nota kredit, faktur pajak, selisih bayar ikut — M36 d)
     "sales_orders": _e("harga_jual"), "sales_order_items": _e("harga_jual"), "sales_returns": _e("harga_jual"),
+    "crm_leads": _e("harga_jual"),   # G6-D: nilai perkiraan prospek
     "special_orders": _e("harga_jual"), "sales_finance": _e("harga_jual", "piutang"), "sales_report": _e("harga_jual"),
     "tax_invoices": _e("harga_jual"), "credit_notes": _e("harga_jual"), "design_sales": _e("harga_jual"),
     "payment_variance_decisions": _e("harga_jual", "piutang"),
