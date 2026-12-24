@@ -109,7 +109,7 @@ async def jumlah_belum_diangkut(scope: Dict[str, Any]) -> int:
     def isi(kolom: str, lain: Any) -> Dict[str, Any]:
         return {"$cond": [{"$in": [{"$ifNull": [f"${kolom}", ""]}, [""]]}, lain, f"${kolom}"]}
     r = await db.shipments.aggregate([
-        {"$match": {**scope, "logistics_id": {"$in": [None, ""]}}},
+        {"$match": {**scope, "logistics_id": {"$in": [None, ""]}, "status": {"$nin": ["cancelled", "void"]}}},
         {"$group": {"_id": {"pt": {"$ifNull": ["$entity_id", ""]}, "no": isi("shipment_no", isi("batch_id", "$id"))}}},
         {"$count": "n"}]).to_list(1)
     return r[0]["n"] if r else 0
@@ -539,7 +539,8 @@ UPDATABLE = ("mode", "courier_name", "service_level", "tracking_no", "vehicle_pl
              "shipping_cost", "vehicle_id")
 
 
-async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
+async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: str, *, armada_bersama: bool = False) -> Dict[str, Any]:
+    """`armada_bersama` = sama dengan `create_delivery`: petugas gudang memakai kendaraan dan sopir PT mana pun."""
     doc = await _get(delivery_id)
     if doc.get("status") in ("delivered", "completed"):
         raise ValueError("Pengiriman yang sudah terkirim tidak bisa diubah datanya.")
@@ -564,10 +565,10 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     if not upd:
         raise ValueError("Tidak ada perubahan.")
     if upd.get("vehicle_id") and upd["vehicle_id"] != doc.get("vehicle_id"):
-        v = await kendaraan_service.boleh_dipakai(upd["vehicle_id"], doc.get("perjalanan_id") or "", "" if doc.get("perjalanan_id") else doc.get("entity_id", ""))
+        v = await kendaraan_service.boleh_dipakai(upd["vehicle_id"], doc.get("perjalanan_id") or "", "" if armada_bersama or doc.get("perjalanan_id") else doc.get("entity_id", ""))
         upd["vehicle_plate"] = v["plate"]
     if upd.get("driver_user_id") and upd["driver_user_id"] != doc.get("driver_user_id"):
-        await _assert_driver_valid(upd["driver_user_id"], doc.get("entity_id", ""))
+        await _assert_driver_valid(upd["driver_user_id"], "" if armada_bersama else doc.get("entity_id", ""))
         await _assert_driver_free(upd["driver_user_id"], delivery_id)
     _validate_mode_fields({**doc, **upd})
     upd["updated_at"] = now_iso()

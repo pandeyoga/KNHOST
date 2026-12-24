@@ -91,3 +91,12 @@ test("gagal kirim beralasan, dan barang retur dijemput dengan foto", async () =>
   const [url, isi] = mockPost.mock.calls[mockPost.mock.calls.length - 1];
   expect(url).toBe("/api/logistics/perjalanan/pjl1/jemput/ret1"); expect(isi.get("hasil")).toBe("dibawa"); expect(isi.get("file")).toBeTruthy();
 });
+
+test("barang PT lain: nama PT dari server, dan tugas tanpa perjalanan tampil untuk PT mana pun", async () => {
+  const p = jalan(); p.muatan[1].entity_name = "Kanda";
+  await pasang(p, { "/api/logistics/deliveries": [{ id: "lg9", number: "KANDA/LG-1", status: "prepared", customer_name: "Toko Kanda", destination: "Jl. Asia 9", shipment_nos: ["SJ-9"], work_entity_name: "Kanda" }] });
+  expect(teks("driver-task-pt-lg9")).toBe("Kanda");
+  expect(mockGet.mock.calls.find((c) => c[0] === "/api/logistics/deliveries")[1]).toEqual({ params: { mine: true } });
+  await klik("sopir-jalan-pjl1-buka");
+  expect(teks("sopir-muatan-m2")).toMatch(/Kanda/); expect(teks("sopir-muatan-m2")).not.toMatch(/ent_kanda/);
+});

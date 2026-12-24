@@ -189,8 +189,11 @@ async def lihat_foto(perjalanan_id: str, foto_id: str, request: Request):
     f = next((x for x in p.get("photos") or [] if x["id"] == foto_id), None)
     if not f:
         raise HTTPException(status_code=404, detail="Foto tidak ditemukan.")
-    data = await storage.get_object(f["path"])
-    return Response(content=data[0] if isinstance(data, tuple) else data, media_type=f["content_type"],
+    try:
+        data, _ = await storage.get_object(f["path"])
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Foto tidak ditemukan di penyimpanan.") from exc
+    return Response(content=data, media_type=f["content_type"],
                     headers={"Cache-Control": "private, max-age=300"})
 
 

@@ -109,7 +109,7 @@ async def lihat_bukti(biaya_id: str, bukti_id: str, request: Request):
         data, _ = await storage.get_object(a["path"])
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404, detail="Berkas bukti tidak ditemukan di penyimpanan.") from exc
-    return Response(content=data, media_type=a["content_type"], headers={"Cache-Control": "private, max-age=300"})
+    return Response(content=data, media_type=a["content_type"], headers=storage.TANPA_SIMPAN)
 
 
 # ── uang ────────────────────────────────────────────────────────────────────────────────────────────────────────────

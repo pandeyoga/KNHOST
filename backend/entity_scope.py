@@ -679,7 +679,12 @@ async def pastikan_akses(doc: Dict[str, Any], collection: str, ctx: EntityContex
             from services.lingkup_gudang import terkait_gudang
             if await terkait_gudang(ctx, collection, doc):
                 return
-    assert_entity_access(doc, collection, ctx)
+    try:
+        assert_entity_access(doc, collection, ctx)
+    except HTTPException:   # G4-A — sopir membuka kiriman yang ditugaskan kepadanya, PT dan gedung mana pun
+        from services.tugas_sopir import ditugaskan
+        if not await ditugaskan(ctx.user, collection, doc):
+            raise
 
 
 def assert_active_entity_access(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> None:

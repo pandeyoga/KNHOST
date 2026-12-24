@@ -4,17 +4,17 @@ import { listDeliveries, setMyRoute, STATUS_LABEL, STATUS_PILL, mapsUrl, telUrl,
 import { formatDateId } from "../../components/KNDatePicker";
 import { wibDate } from "../../utils/formatters";
 
-// Tugas sopir hari ini: pengiriman milik sopir yang login, berurutan tujuan (bisa disusun ulang).
+// Tugas sopir hari ini: pengiriman milik sopir yang login untuk PT mana pun, berurutan tujuan (bisa disusun ulang).
 const ACTIVE = ["prepared", "loaded", "in_transit"];
 
-export default function DriverTodayPanel({ params, onOpen, refreshKey, tanpaPerjalanan = false, sembunyiKosong = false }) {
+export default function DriverTodayPanel({ onOpen, refreshKey, tanpaPerjalanan = false, sembunyiKosong = false }) {
   const [rows, setRows] = useState([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const today = todayWib();
 
   async function load() {
-    try { setRows(await listDeliveries({ ...params, mine: true })); setErr(""); }
+    try { setRows(await listDeliveries({ mine: true })); setErr(""); }
     catch (e) { setErr(e.response?.data?.detail || "Gagal memuat tugas."); }
   }
   useEffect(() => { load(); }, [refreshKey]); // eslint-disable-line
@@ -66,6 +66,7 @@ export default function DriverTodayPanel({ params, onOpen, refreshKey, tanpaPerj
                   <div className="text-fs-12 text-kn-text-2 mt-0.5 flex items-center gap-2 flex-wrap">
                     <span className="flex items-center gap-1"><Clock size={10} /> ETA {d.eta ? formatDateId(d.eta, "dd MMM yyyy") : "—"}</span>
                     <span>SJ {uniqueNos(d).join(", ")}</span>
+                    {d.work_entity_name && <span data-testid={`driver-task-pt-${d.id}`}>{d.work_entity_name}</span>}
                     {d.vehicle_plate && <span>{d.vehicle_plate}</span>}
                     {d.last_position && <span>Posisi: {d.last_position.location}</span>}
                   </div>

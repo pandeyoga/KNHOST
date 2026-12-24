@@ -147,7 +147,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
           ? <button data-testid="logistics-create-button" className="primary-button" onClick={() => openCreate("")}><Plus size={14} /> Buat Pengiriman</button>
           : null} />
 
-      {isDriver && <DriverTodayPanel params={params} onOpen={setOpenId} refreshKey={tick} />}
+      {isDriver && <DriverTodayPanel onOpen={setOpenId} refreshKey={tick} />}
 
       {/* L-01 — dulu pil hitam buatan sendiri; kini PageTabs baku (testid lama dipertahankan). */}
       <PageTabs testId="logistics-tabs" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"

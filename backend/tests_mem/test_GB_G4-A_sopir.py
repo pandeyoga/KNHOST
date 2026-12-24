@@ -2,7 +2,7 @@
 import pytest
 
 from tests_mem import pembantu_kirim as pk
-from tests_mem.pembantu_kirim import KSC, ambil_semua, armada, barang, pesan
+from tests_mem.pembantu_kirim import KANDA, KSC, ambil_semua, armada, barang, pesan, sj
 
 pytestmark = pytest.mark.anyio
 PJ = "/api/logistics/perjalanan"
@@ -115,3 +115,48 @@ async def test_yang_tidak_perlu_dijemput_tidak_ditawarkan(klien, db, d):
     assert not ada & {a, b}
     assert (await pk.perjalanan(klien, d, {**armada(d), "jemput": [a]}, [], status=409))["detail"]["code"] == "JEMPUT_BERUBAH"
     assert (await klien.get("/api/logistics/retur-jemput", headers=d["h_sopir"])).status_code == 403
+
+
+async def test_sopir_melihat_semua_kirimannya_untuk_pt_mana_pun(klien, db, d, akun, sesi):
+    """Sopir yang akunnya di KSC mengantar kiriman KSC dan Kanda: keduanya tampil dan bisa diurus. Kiriman orang lain tidak."""
+    kirim = {}
+    for ent in (KSC, KANDA):
+        a = await barang(db, d, f"Katun Antar {ent}", ent=ent)
+        so = await pesan(klien, db, d, [(a, 50)], ent=ent)
+        await ambil_semua(klien, db, d, so["id"])
+        x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+        assert x.status_code == 200, x.text
+        s, = await sj(db, so["id"])
+        x = await klien.post("/api/logistics/deliveries", headers=d["h_log"], json={
+            "mode": "own_fleet", "shipment_ids": [s["id"]], "vehicle_id": d["mobil"][1], "driver_user_id": d["sopir"]["id"]})
+        assert x.status_code == 200, x.text
+        kirim[ent] = {**x.json(), "sj": s["id"]}
+    lain = await sesi(await akun("driver", entitas=(KSC,)))
+    for h, tampil in ((d["h_sopir"], True), (lain, False)):
+        for mine in (True, False):
+            ids = {r["id"] for r in (await klien.get("/api/logistics/deliveries", headers=h, params={"mine": mine})).json()}
+            assert (kirim[KANDA]["id"] in ids) is tampil, (mine, tampil)
+    semua = (await klien.get("/api/logistics/deliveries", headers=d["h_sopir"], params={"mine": True, "status": "prepared"})).json()
+    assert {kirim[KSC]["id"], kirim[KANDA]["id"]} == {r["id"] for r in semua} and all(r["work_entity_name"] for r in semua)
+    ids = {r["id"] for r in (await klien.get("/api/logistics/deliveries", headers=d["h_sopir"], params={"entity_id": KSC})).json()}
+    assert kirim[KSC]["id"] in ids and kirim[KANDA]["id"] not in ids
+    url = f"/api/logistics/deliveries/{kirim[KANDA]['id']}"
+    assert (await klien.get(url, headers=d["h_sopir"])).status_code == 200 and (await klien.get(url, headers=lain)).status_code == 404
+    x = await klien.post(f"{url}/photos", headers=d["h_sopir"], files={"file": ("muat.png", pk.PNG, "image/png")}, data={"kind": "load"})
+    assert x.status_code == 200 and (await klien.get(f"{url}/photos/{x.json()['id']}", headers=d["h_sopir"])).status_code == 200, x.text
+    for h, jadi in ((lain, 404), (d["h_sopir"], 200)):
+        x = await klien.post(f"{url}/transition", headers=h, json={"to": "loaded"})
+        assert x.status_code == jadi, x.text
+    x = await klien.post(f"{url}/positions", headers=d["h_sopir"], json={"location": "Tol Cipularang"})
+    assert x.status_code == 200, x.text
+    x = await klien.post(f"{url}/positions", headers=lain, json={"location": "Tol Cipularang"})
+    assert x.status_code == 404, x.text
+    # surat jalan yang dibawanya ikut terbuka; surat jalan lain PT itu tidak
+    from entity_scope import pastikan_akses
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(user=d["sopir"], allowed_entity_ids=[KSC], warehouse_ids=None, lintas_pt_gudang=False)
+    s = await db.shipments.find_one({"id": kirim[KANDA]["sj"]}, {"_id": 0})
+    await pastikan_akses(s, "shipments", ctx)
+    with pytest.raises(Exception) as galat:
+        await pastikan_akses({**s, "id": "sj_lain"}, "shipments", ctx)
+    assert galat.value.status_code == 404

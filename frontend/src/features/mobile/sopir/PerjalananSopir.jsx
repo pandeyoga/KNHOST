@@ -77,7 +77,7 @@ function Tujuan({ p, onKirim, onJemput }) {
 const IsiTruk = ({ p }) => (
   <section className="space-y-2"><Judul>Isi truk, urut tujuan</Judul>
     {p.muatan.map((m, i) => (
-      <KartuKerja key={m.id} testId={`sopir-muatan-${m.id}`} judul={`${i + 1}. ${m.customer_name}`} pt={m.entity_id}
+      <KartuKerja key={m.id} testId={`sopir-muatan-${m.id}`} judul={`${i + 1}. ${m.customer_name}`} pt={m.entity_id} namaPt={m.entity_name}
         lencana={m.surat_jalan.length ? null : <StatusBadge tone="warning" label="Belum siap" />} keterangan={[m.alamat_ringkas || m.tujuan, !m.surat_jalan.length && barangTeks(m.barang)]}>
         {m.surat_jalan.map((s) => <span key={s.id} className="mt-1 block border-t border-kn-divider pt-1" data-testid={`sopir-sj-${s.id}`}>
           <span className="block kn-hp-info font-semibold">{s.shipment_no}{s.qty_rolls ? `, ${s.qty_rolls} roll` : ""}</span>
