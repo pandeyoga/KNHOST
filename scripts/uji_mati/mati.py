@@ -231,6 +231,7 @@ def mundurkan(sejak, koleksi=(), menit=11):
             mdb[nama].update_one({"_id": x["_id"]}, {"$set": {"mulai": (datetime.fromisoformat(x["mulai"]) - d).isoformat()}})
     for x in mdb.inventory_rolls.find({"correction_op.at": {"$gt": sejak}}, {"correction_op": 1}):   # kunci ubah data roll: 2 menit
         mdb.inventory_rolls.update_one({"_id": x["_id"]}, {"$set": {"correction_op.at": (datetime.fromisoformat(x["correction_op"]["at"]) - d).isoformat()}})
+    mdb.material_reservation_locks.update_many({"exp": {"$gt": time.time()}}, {"$inc": {"exp": -60 * menit}})   # kedaluwarsa 60 detik
     mdb.idempotency_keys.update_many({"status": "in_progress"}, [{"$set": {"expires_at": {
         "$dateSubtract": {"startDate": "$expires_at", "unit": "minute", "amount": menit}}}}])
 
