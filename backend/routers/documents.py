@@ -180,8 +180,8 @@ _IZIN_LINIMASA = dokumen_kerja.IZIN_JENIS
 
 
 async def pagar_linimasa(request: Request, doc_type: str, doc_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Pagar linimasa satu dokumen → (pelaku, dokumen). Dipakai linimasa dan obrolan dokumen (G8-B), jadi siapa yang boleh
-    membaca obrolannya sama dengan siapa yang boleh membuka jejaknya."""
+    """Pagar linimasa satu dokumen → (pelaku, dokumen). Obrolan dokumennya (G8-B) memakai pintu dokumennya sendiri
+    (`dokumen_kerja.PINTU`), bukan pagar ini."""
     actor = await require_permission(request, *(_IZIN_LINIMASA.get(doc_type) or ("document", "view")))
     meta = kamus_status.JENIS.get(doc_type)
     if not meta:

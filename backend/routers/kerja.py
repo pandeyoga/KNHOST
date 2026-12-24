@@ -1,7 +1,8 @@
 """G8-B — Kotak Kerja: obrolan dokumen/tugas/kanal, berkasnya, kanal tim, dan asisten (`/api/kerja/*`).
 
-Setiap pintu obrolan melewati `_ruang`: tugas memakai pagar tugasnya, kanal memakai keanggotaannya, dan dokumen memakai pagar
-Jejak Dokumen (izin, PT, pemilik). Daftar pekerjaan = `GET /api/kerja/kotak`; tugasnya sendiri di `/api/todo/tasks`.
+Setiap pintu obrolan melewati `_ruang`: tugas memakai pagar tugasnya, kanal memakai keanggotaannya, dan dokumen memakai pintu
+dokumennya sendiri (`dokumen_kerja.PINTU`: izin, PT, pemilik, syarat khususnya). Daftar pekerjaan = `GET /api/kerja/kotak`;
+tugasnya sendiri di `/api/todo/tasks`.
 """
 import json
 from typing import Any, Dict, List, Optional
@@ -10,18 +11,16 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-import doc_status_registry as kamus
 from db import db
-from dependencies import audit, has_permission, require_permission
-from entity_scope import assert_active_entity_access, entity_ctx, resolve_list_scope, resolve_requested_entity
-from routers.documents import _assert_doc_entity, pagar_linimasa
+from dependencies import audit, has_permission, require_any_permission, require_permission
+from entity_scope import assert_active_entity_access, entity_ctx, pastikan_akses, resolve_list_scope, resolve_requested_entity
+from routers.documents import _assert_doc_entity
 from services import asisten_kerja
 from services import dokumen_kerja as dk
 from services import kanal_service as kanal_svc
 from services import obrolan_service as svc
 from services import storage_service as storage
 from services import todo_service as td
-from services.doc_refs_service import DOC_TYPES
 from services.return_attachment_service import disposition
 
 router = APIRouter(prefix="/api/kerja")
@@ -48,18 +47,20 @@ async def _ruang(request: Request, tipe: str, ruang_id: str):
     if tipe == svc.KANAL:
         actor, k = await _kanal(request, ruang_id)
         return actor, {"tipe": tipe, "id": ruang_id, "entity_id": k["entity_id"], "judul": f"kanal {k['nama']}", "sebutan": "kanal", "isi": k}
-    if tipe in kamus.JENIS:
-        label = kamus.JENIS[tipe]["label"]
-        actor, dok = await pagar_linimasa(request, tipe, ruang_id)
-    else:   # surat tanpa kamus status (mis. kwitansi tertentu): pagar Jejak Dokumen yang sama
-        actor = await require_permission(request, "document", "view")
-        dok = await dk.muat(tipe, ruang_id) if tipe in DOC_TYPES else None
-        if not dok:
-            raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
+    if not dk.terdaftar(tipe):
+        raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
+    actor = await require_any_permission(request, dk.izin(tipe))
+    dok = await dk.muat(tipe, ruang_id)
+    if not dok:
+        raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
+    if tipe in dk.IZIN_JENIS:
+        await pastikan_akses(dok, dk.koleksi(tipe), await entity_ctx(request))
+    else:
         await _assert_doc_entity(request, tipe, ruang_id)
-        label = DOC_TYPES[tipe]["label"]
+    if not await dk.boleh_isinya(actor, tipe, dok):
+        raise HTTPException(status_code=403, detail="Dokumen ini di luar wewenang Anda.")
     return actor, {"tipe": tipe, "id": ruang_id, "entity_id": dok.get("entity_id") or dok.get("source_entity_id") or "",
-                   "judul": f"{label} {dk.nomor(tipe, dok)}", "sebutan": "dokumen", "isi": dok}
+                   "judul": f"{dk.label(tipe)} {dk.nomor(tipe, dok)}", "sebutan": "dokumen", "isi": dok}
 
 
 @router.get("/obrolan/{tipe}/{ruang_id}")
@@ -69,7 +70,7 @@ async def baca_obrolan(tipe: str, ruang_id: str, request: Request, sebelum: str 
         return await svc.daftar(ruang, actor["id"], sebelum)
     if tipe == svc.KANAL:
         await kanal_svc.tandai_dibaca(actor["id"], ruang_id)
-    asisten = await has_permission(actor, "task", "create") and await asisten_kerja.siap(actor)
+    asisten = await has_permission(actor, "task", "create") and await asisten_kerja.siap(actor, ruang)
     return {**await svc.daftar(ruang, actor["id"]),
             "asisten": {"boleh_menugaskan": await has_permission(actor, "task", "assign")} if asisten else None}
 
@@ -149,8 +150,9 @@ async def _meja_peran(request: Request, actor: Dict[str, Any], entity_id: str) -
 
 
 @router.get("/kotak")
-async def kotak_kerja(request: Request, tab: str = "giliran", entity_id: str = "") -> Dict[str, Any]:
-    """Satu tab Kotak Kerja sebagai daftar antrean (bentuk yang sama dengan `/api/desks/me`)."""
+async def kotak_kerja(request: Request, tab: str = "giliran", entity_id: str = "", tunggu_meja: bool = False) -> Dict[str, Any]:
+    """Satu tab Kotak Kerja sebagai daftar antrean (bentuk yang sama dengan `/api/desks/me`). Meja peran yang lama dimuat
+    ditandai `meja_menyusul`; permintaan berikutnya dengan `tunggu_meja` memuatnya sampai lengkap."""
     from dependencies import current_user, permission_matrix
     from routers.work_desks import _scope
     from services import kotak_kerja_service as kotak, role_desk_service as rdesk
@@ -161,7 +163,7 @@ async def kotak_kerja(request: Request, tab: str = "giliran", entity_id: str = "
     if "view" not in (perms.get("task") or []) and not rdesk.rencana_meja(actor, perms)[0]:
         raise HTTPException(status_code=403, detail="Peran Anda belum diberi izin melihat tugas.")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await kotak.susun(actor, perms, scope, ids, tab, lambda: _meja_peran(request, actor, entity_id))
+    return await kotak.susun(actor, perms, scope, ids, tab, lambda: _meja_peran(request, actor, entity_id), tunggu_meja=tunggu_meja)
 
 
 # ── Kanal tim ─────────────────────────────────────────────────────────────────────────────────────────────────────
