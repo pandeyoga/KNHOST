@@ -22,16 +22,16 @@ export const CATEGORY_OPTIONS = [
   { value: "pengawas", label: "Pengawas" },
 ];
 export const CATEGORY_EFFECT = {
-  // G3-A (06-D1) — tanpa kategori, Meja Saya dirakit dari antrean yang izin kerjanya dipegang peran ini.
-  "": "Tidak ikut daftar pilih sales, sopir, maupun desainer; Meja Saya berisi antrean yang izin kerjanya dipegang peran ini.",
+  // G3-A (06-D1) — tanpa kategori, Kotak Kerja dirakit dari antrean yang izin kerjanya dipegang peran ini.
+  "": "Tidak ikut daftar pilih sales, sopir, maupun desainer; Kotak Kerja berisi antrean yang izin kerjanya dipegang peran ini.",
   sales: "Akun muncul di daftar pilih sales dan boleh menjadi penanggung jawab pelanggan; pesanan buatannya tercatat "
     + "atas namanya; ikut papan peringkat, komisi, dan akrual insentif; dibatasi produk eksklusif dan tahap "
-    + "tersembunyi; Meja Saya · Sales.",
-  sopir: "Akun bisa ditugaskan sebagai pengemudi; Meja Saya · Pengemudi.",
-  desainer: "Akun bisa ditugaskan permintaan desain; Meja Saya · Desainer.",
+    + "tersembunyi; Kotak Kerja · Sales.",
+  sopir: "Akun bisa ditugaskan sebagai pengemudi; Kotak Kerja · Pengemudi.",
+  desainer: "Akun bisa ditugaskan permintaan desain; Kotak Kerja · Desainer.",
   gudang: "Dibatasi lokasi kerja akun bila pengaturan lokasi kerja aktif; boleh meminta daftar seluruh gudang; "
-    + "dataset ekspor gudang; Meja Saya · Operator Gudang.",
-  pengawas: "Tidak menerima notifikasi giliran pelaksana; boleh meminta daftar seluruh gudang; Meja Saya · Manajer.",
+    + "dataset ekspor gudang; Kotak Kerja · Operator Gudang.",
+  pengawas: "Tidak menerima notifikasi giliran pelaksana; boleh meminta daftar seluruh gudang; Kotak Kerja · Manajer.",
 };
 export const TRAIT_LABEL = {
   data_scope: "Data yang terlihat", home_view: "Halaman awal", kategori_kerja: "Kategori kerja",
@@ -55,7 +55,7 @@ const holds = (perms, r, a) => ((perms || {})[r] || []).includes(a) || ((perms |
 export function homeAllowed(choice, perms, category) {
   if (!choice) return false;
   if (choice.needs_category && !category) return false;
-  // G3-A (06-D1) — Meja Saya: kategori kerja (tata letak bawaan) ATAU salah satu alternatif izin kerja (`requires_alt`:
+  // G3-A (06-D1) — Kotak Kerja: kategori kerja (tata letak bawaan) ATAU salah satu alternatif izin kerja (`requires_alt`:
   // semua pasangannya wajib) — predikat yang sama dengan server (`role_registry.home_allowed`, `/desks/me`).
   if (choice.or_category && category) return true;
   if (Array.isArray(choice.requires_alt) && choice.requires_alt.length) {

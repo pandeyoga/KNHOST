@@ -27,7 +27,7 @@ export const PAGE_META = {
   // Meja gelombang 1 (R4) — tab hub Pantau Meja Keuangan.
   "finance-desk-pantau":  { kicker: "Keuangan \u00b7 Beranda Keuangan", title: "Pantau \u00b7 Pelacak SO & Retur Internal" },
   "md-desk":              { kicker: "MD",             title: "Meja MD" },
-  "my-desk":              { kicker: "Kerja saya",     title: "Meja Saya" },
+  "my-desk":              { kicker: "Kerja saya",     title: "Kotak Kerja" },
   "tanya-kn":             { kicker: "Asisten analitik", title: "Tanya KN \u00b7 Laporan & Pertanyaan Data" },
   "warehouse-admin-desk": { kicker: "Admin Gudang",   title: "Meja Gudang" },
   "sample-admin-desk":    { kicker: "Admin Sample",   title: "Meja Sample" },
@@ -45,7 +45,7 @@ export const PAGE_META = {
   // FASE E-7 (E7d) — permintaan barang antar badan usaha. Tanpa baris ini judul layar
   // jatuh ke cadangan "Kain Nusantara" / kicker "Workspace" (pengguna kehilangan konteks).
   "internal-requests":    { kicker: "Antar-PT", title: "Permintaan Internal (PIN)" },
-  "todo-tasks":           { kicker: "Kerja saya",     title: "Tugas Saya · tugas manual & berulang" },
+  "todo-tasks":           { kicker: "Kerja saya",     title: "Kotak Kerja" },
   "sales-dashboard":      { kicker: "Penjualan",      title: "Dasbor Penjualan" },
   "ekatalog":             { kicker: "Penjualan",      title: "E-katalog untuk pelanggan" },   // G8-A
   "my-sales":             { kicker: "Penjualan",      title: "Penjualan Saya · pesanan, retur & outstanding" },

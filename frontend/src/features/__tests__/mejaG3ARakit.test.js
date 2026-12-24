@@ -6,7 +6,7 @@ import { CATEGORY_EFFECT, homeAllowed } from "../settings/entities/RoleTraitsPan
 import { badgeLabel, DEFAULT_QUEUE_META, queueMeta, rowLink } from "../sales_admin/workDeskApi";
 
 const MEJA_SAYA = {
-  view: "my-desk", label: "Meja Saya", requires: null, needs_category: false, or_category: true,
+  view: "my-desk", label: "Kotak Kerja", requires: null, needs_category: false, or_category: true,
   requires_alt: [[["purchase_order", "approve"], ["purchase_order", "view"]], [["design_request", "deliver"], ["design_request", "view"]]],
 };
 
@@ -27,9 +27,9 @@ test("pilihan lama ber-needs_category tetap dihormati", () => {
   expect(homeAllowed(lama, {}, "sales")).toBe(true);
 });
 
-test("kalimat akibat kategori 'Tidak ada' tidak lagi berkata 'tidak punya Meja Saya'", () => {
-  expect(CATEGORY_EFFECT[""]).not.toMatch(/tidak punya Meja Saya/);
-  expect(CATEGORY_EFFECT[""]).toMatch(/Meja Saya berisi antrean yang izin kerjanya dipegang/);
+test("kalimat akibat kategori 'Tidak ada' tidak berkata 'tidak punya Kotak Kerja' (G8-B: nama layarnya kini Kotak Kerja)", () => {
+  expect(CATEGORY_EFFECT[""]).not.toMatch(/tidak punya Kotak Kerja/);
+  expect(CATEGORY_EFFECT[""]).toMatch(/Kotak Kerja berisi antrean yang izin kerjanya dipegang/);
 });
 
 // G3-A T2 (M43 a) — antrean kasir di Meja Saya membuka layar yang sama dengan baris Meja Keuangan (Opname Kas tersaring

@@ -167,6 +167,9 @@ export const VIEW_ALIASES = {
   // dokumen dengan jendela "Buat label produk". Rute cadangan `activeView === "documents"` tetap; id lama tetap di access_modules
   // (hidden_views peran kustom menyembunyikan butirnya lewat `canOpen("documents")`).
   documents: { to: "document-center", nav: "document-center", preset: { section: "label" }, label: "Cetak PDF & Label", since: "G7-L7" },
+
+  // ── G8-B — Tugas Saya dilebur ke Kotak Kerja (satu daftar pekerjaan). Notifikasi & penanda lama tetap mendarat di sana.
+  "todo-tasks": { to: "my-desk", nav: "my-desk", label: "Tugas Saya", since: "G8-B" },
 };
 
 /** Alias untuk `view` → `{ from, to, nav, preset, label, since, legacy }`, atau null bila bukan alias. */

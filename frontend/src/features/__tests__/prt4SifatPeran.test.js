@@ -39,7 +39,7 @@ if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => 
 
 const CHOICES = [
   { view: "hr-my-profile", label: "Profil Saya", requires: null, needs_category: false },
-  { view: "my-desk", label: "Meja Saya", requires: null, needs_category: true },
+  { view: "my-desk", label: "Kotak Kerja", requires: null, needs_category: true },
   { view: "sales-home", label: "Performa Saya", requires: ["order", "view"], needs_category: false },
   { view: "finance-desk", label: "Meja Keuangan", requires: ["payment_variance", "decide"], needs_category: false },
 ];
@@ -119,7 +119,7 @@ test("halaman awal: pilihan tanpa izin tampil mati dengan petunjuk; kategori men
   expect([...home.options].find((o) => o.value === "sales-home").disabled).toBe(false);
   expect(q("role-traits-category-effect").textContent).toMatch(/daftar pilih sales/);
   await pick(q("role-traits-category-select"), "sopir");
-  expect(q("role-traits-category-effect").textContent).toBe("Akun bisa ditugaskan sebagai pengemudi; Meja Saya · Pengemudi.");
+  expect(q("role-traits-category-effect").textContent).toBe("Akun bisa ditugaskan sebagai pengemudi; Kotak Kerja · Pengemudi.");
 });
 
 test("peran terkunci (Admin) hanya-baca", async () => {
