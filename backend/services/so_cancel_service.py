@@ -731,9 +731,17 @@ async def submit(order_id: str, action: str, actor: Dict[str, Any], reason: str)
     """Jalur masuk batal/tutup sisa (izin, kepemilikan, dan alasan sudah diperiksa pemanggil).
 
     200 + hasil eksekusi (tanpa persetujuan, atau disetujui sendiri — tercatat `self_approved` di `cancel_requests[]`),
-    atau 202 + `{"request", "order_status", "message"}`."""
-    from dependencies import audit
+    atau 202 + `{"request", "order_status", "message"}`.
+    G6-B — nilai dan keadaan pesanan dibaca sesudah kunci pesanan dipegang: koreksi yang disetujui bersamaan sudah terhitung
+    (nominalnya menentukan jenjang penyetuju), atau baru dinilai sesudah pesanannya batal."""
+    from services.kunci_pesanan import kunci_pesanan
     a = _check_action(action)
+    async with kunci_pesanan(order_id, "ajukan pembatalan"):
+        return await _ajukan(order_id, a, actor, reason)
+
+
+async def _ajukan(order_id: str, a: str, actor: Dict[str, Any], reason: str) -> Tuple[int, Dict[str, Any]]:
+    from dependencies import audit
     order = await _load(order_id)
     cur = order.get("cancel_request") or {}
     if cur.get("status") == "pending":
@@ -780,9 +788,10 @@ async def submit(order_id: str, action: str, actor: Dict[str, Any], reason: str)
 
 async def decide(order_id: str, actor: Dict[str, Any], decision: str, note: str) -> Dict[str, Any]:
     """Setujui (`approve`) atau tolak (`reject`, alasan wajib) permintaan yang menunggu. Setujui menjalankan eksekutor
-    aksi (status & Faktur Pajak diperiksa lagi); eksekusi gagal → permintaan tetap menunggu, 409 berpesan."""
-    from dependencies import audit
+    aksi (status & Faktur Pajak diperiksa lagi); eksekusi gagal → permintaan tetap menunggu, 409 berpesan.
+    G6-B — seluruhnya sambil memegang kunci pesanan."""
     from input_rules import MAX_REASON_LEN, reason_problem
+    from services.kunci_pesanan import kunci_pesanan
     d = str(decision or "").strip().lower()
     if d not in ("approve", "reject"):
         raise HTTPException(status_code=422, detail="Keputusan harus 'approve' (setujui) atau 'reject' (tolak).")
@@ -793,6 +802,12 @@ async def decide(order_id: str, actor: Dict[str, Any], decision: str, note: str)
             raise HTTPException(status_code=422, detail=msg)
     elif len(note) > MAX_REASON_LEN:
         raise HTTPException(status_code=422, detail=f"Catatan terlalu panjang (maksimal {MAX_REASON_LEN} karakter).")
+    async with kunci_pesanan(order_id, "putusan pembatalan"):
+        return await _putus(order_id, actor, d, note)
+
+
+async def _putus(order_id: str, actor: Dict[str, Any], d: str, note: str) -> Dict[str, Any]:
+    from dependencies import audit
     order = await _load(order_id)
     req = order.get("cancel_request") or {}
     if req.get("status") != "pending":
@@ -837,6 +852,12 @@ async def decide(order_id: str, actor: Dict[str, Any], decision: str, note: str)
 
 async def withdraw(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Tarik permintaan yang menunggu (pengaju atau pemegang `order.cancel` atas pesanan itu — dijaga endpoint)."""
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(order_id, "tarik pembatalan"):
+        return await _tarik(order_id, actor)
+
+
+async def _tarik(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     from dependencies import audit
     order = await _load(order_id)
     req = order.get("cancel_request") or {}

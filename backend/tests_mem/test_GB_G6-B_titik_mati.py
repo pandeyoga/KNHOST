@@ -190,3 +190,41 @@ async def test_terhenti_menahan_gudang_dan_diteruskan_penyetuju(klien, db, dunia
     assert r.status_code == 200 and r.json()["status"] == "applied", r.text
     await amd_svc.tolak_bila_belum_tuntas(c["so"])
     await _p.stok_seimbang(db, await _p.so_kini(db, c["so"]), c["kain"])
+
+
+async def test_batal_pesanan_yang_koreksinya_terhenti(klien, db, dunia, mesin, siapkan):
+    """Koreksi mati di titik mana pun lalu pesanannya dibatalkan: batalnya ditolak sementara sampai koreksinya tuntas, tidak
+    pernah ada pesanan batal yang rollnya dipegang lagi, tugas gudangnya hidup, atau permintaannya menggantung."""
+    from services import niat
+
+    async def batal(oid):
+        return await klien.post(f"/api/sales-orders/{oid}/cancel", headers=dunia["adm"], json={"reason": "toko membatalkan"})
+    c = await siapkan(NAIK)
+    mesin.update(aktif=True, n=0, k=0)
+    assert (await _p.putus(klien, dunia["h_man"], c["amd"])).status_code == 200
+    mesin.update(aktif=False)
+    rusak, ditolak = [], 0
+    for k in range(1, mesin["n"] + 1):
+        c = await siapkan(NAIK)
+        mesin.update(aktif=True, n=0, k=k)
+        try:
+            await _p.putus(klien, dunia["h_man"], c["amd"])
+        except BaseException:  # noqa: BLE001 — proses mati
+            pass
+        mesin.update(aktif=False)
+        await db.order_work_locks.delete_many({})   # kunci pendek milik proses yang mati sudah lepas sendiri
+        r = await batal(c["so"])
+        ditolak += r.status_code == 409
+        await _tuakan(db)
+        await niat.sapu()
+        if r.status_code != 200:
+            r2 = await batal(c["so"])
+        akhir = await _keadaan(db, c)
+        baik = (r.status_code in (200, 409) and (r.status_code == 200 or r2.status_code == 200)
+                and akhir["pesanan"][:2] == ("cancelled", False) and not akhir["tugas"]
+                and all(not pegang for pegang, _panjang in akhir["roll"].values())
+                and [p[:2] for p in akhir["permintaan"]] in ([("applied", False)], [("rejected", False)]))
+        if not baik:
+            rusak.append((k, r.status_code, r.text[:160], akhir["pesanan"], akhir["tugas"], akhir["roll"], akhir["permintaan"]))
+    assert not rusak, f"{len(rusak)} titik\n" + "\n".join(map(str, rusak))
+    assert ditolak, "tidak satu pun titik menyentuh koreksi yang terhenti"

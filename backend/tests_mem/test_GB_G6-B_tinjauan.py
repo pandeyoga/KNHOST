@@ -388,7 +388,40 @@ async def test_T11_permintaan_mustahil_ditutup_dengan_alasan(klien, db, dunia, k
     assert simpan["status"] == "rejected" and simpan["decision_note"], simpan
     assert ("batal" if sebab == "batal" else "sudah disiapkan") in simpan["decision_note"], simpan["decision_note"]
     r = await putus(klien, dunia["h_man"], amd["id"])
-    assert r.status_code == 400 and "sudah ditutup" in r.text, r.text
+    assert r.status_code == 409 and "sudah ditutup" in r.json()["detail"], r.text
+
+
+@pytest.mark.parametrize("menang", ["batal", "setuju"])
+async def test_T11_batal_dan_setuju_bersamaan_satu_pemenang(klien, db, dunia, kain, menang):
+    """Koreksi harga disetujui bersamaan dengan pesanan dibatalkan. Batal dulu → persetujuannya 409 dan nilai pesanan batal
+    tidak berubah; setuju dulu → batalnya dinilai dengan nilai baru, dan tidak menulis apa pun sebelum gilirannya."""
+    so = await pesan(klien, db, dunia, kain)
+    await _uang_masuk(klien, dunia, so["id"], 500_000)   # sudah ada uang: pembatalannya lewat aturan persetujuan bernilai
+    amd = await _menunggu(klien, dunia, so["id"], HARGA_TURUN(kain))
+    jawab = {}
+
+    async def setuju():
+        jawab["setuju"] = await putus(klien, dunia["h_man"], amd["id"])
+
+    async def batal():
+        jawab["batal"] = await klien.post(f"/api/sales-orders/{so['id']}/cancel", headers=dunia["adm"],
+                                          json={"reason": "toko membatalkan"})
+
+    async def sela():
+        kini = await so_kini(db, so["id"])
+        assert kini.get("cancel_request") in (None, {}), "belum gilirannya, tetapi pesanannya sudah ditulisi"
+        await (batal if menang == "batal" else setuju)()
+    await _selagi_dipegang(so["id"], setuju if menang == "batal" else batal, sela)
+    kini, simpan = await so_kini(db, so["id"]), await _amd(db, amd["id"])
+    assert (jawab["batal"].status_code, kini["status"]) == (200, "cancelled"), jawab["batal"].text
+    dicatat = kini["cancel_requests"][-1]["amount"]
+    if menang == "batal":
+        assert jawab["setuju"].status_code == 409 and "sudah ditutup" in jawab["setuju"].json()["detail"], jawab["setuju"].text
+        assert simpan["status"] == "rejected" and "batal" in simpan["decision_note"], simpan
+        assert (kini["grand_total"], dicatat) == (1_942_500, 1_942_500), kini["cancel_requests"]
+    else:
+        assert jawab["setuju"].status_code == 200 and simpan["status"] == "applied", jawab["setuju"].text
+        assert (kini["grand_total"], dicatat) == (1_831_500, 1_831_500), kini["cancel_requests"]
 
 
 async def test_T11_koreksi_harga_tidak_ikut_ditutup_saat_disiapkan(klien, db, dunia, kain):

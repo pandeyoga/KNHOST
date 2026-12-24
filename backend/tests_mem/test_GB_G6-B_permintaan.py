@@ -349,18 +349,20 @@ async def test_G6B_sudah_disiapkan_ditolak_dengan_saran(klien, db, dunia, kain):
     assert await db.doc_amendments.count_documents({"doc_id": so["id"]}) == 0
 
 
-async def test_G6B_disiapkan_sesudah_diajukan_kembali_menunggu(klien, db, dunia, kain):
-    """Gudang mulai mengambil barang di antara usul dan persetujuan → persetujuan ditolak, usulan tetap menunggu."""
+async def test_G6B_disiapkan_sesudah_diajukan_ditutup_dengan_alasan(klien, db, dunia, kain):
+    """Gudang mulai mengambil barang di antara usul dan persetujuan → persetujuan ditolak, dan usulan yang tidak mungkin
+    berlaku lagi ditutup beserta sebabnya (butir 11 tinjauan; dulu dibiarkan menunggu selamanya)."""
     so = await pesan(klien, db, dunia, kain)
     amd = (await ajukan(klien, dunia["h_sales"], so["id"], JENIS["jumlah_naik"](kain))).json()
     await db.wms_tasks.update_one({"order_id": so["id"], "product_id": kain["merah"]},
                                   {"$set": {"status": "picking", "picked_qty": 50}})
     r = await putus(klien, dunia["h_man"], amd["id"])
     assert r.status_code == 409 and "sudah disiapkan" in r.text, r.text
-    assert (await db.doc_amendments.find_one({"id": amd["id"]}))["status"] == "pending_approval"
+    kini = await db.doc_amendments.find_one({"id": amd["id"]})
+    assert kini["status"] == "rejected" and "sudah disiapkan" in str(kini), kini
     assert (await so_kini(db, so["id"]))["items"] == so["items"]
-    r = await putus(klien, dunia["h_man"], amd["id"], "reject")
-    assert r.status_code == 200 and r.json()["status"] == "rejected"
+    r = await putus(klien, dunia["h_man"], amd["id"])
+    assert r.status_code == 409 and (await so_kini(db, so["id"]))["items"] == so["items"], r.text
 
 
 async def test_G6B_pesanan_berubah_sejak_diajukan(klien, db, dunia, kain):

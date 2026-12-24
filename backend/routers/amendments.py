@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api")
 
 
 def _err(exc: Exception) -> HTTPException:
-    return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=getattr(exc, "status_code", 400), detail=str(exc))
 
 
 #: G6-B — tanpa isian internal & jalur berkas; harga lama → baru disamarkan bagi yang tidak boleh melihatnya.

@@ -200,6 +200,12 @@ DEFAULT_REASONS: List[Dict[str, Any]] = [
 
 class AmendmentError(ValueError):
     """Kesalahan yang pesannya SIAP TAMPIL ke user (Bahasa Indonesia)."""
+    status_code = 400
+
+
+class PermintaanDitutup(AmendmentError):
+    """Permintaannya sudah ditutup karena keadaan pesanan berubah (batal, dikirim): kalah cepat, bukan salah isi."""
+    status_code = 409
 
 
 # ── Label alasan (configurable) ─────────────────────────────────────────────
@@ -914,8 +920,8 @@ async def _putuskan(amd_id: str, action: str, actor: Dict[str, Any], note: str) 
     if not amd:
         raise AmendmentError("Amandemen tidak ditemukan.")
     if amd.get("closed_by_system"):
-        raise AmendmentError(f"Permintaan {amd['number']} sudah ditutup. "
-                             + str(amd.get("decision_note") or "").replace("Ditutup sendiri: ", "", 1))
+        raise PermintaanDitutup(f"Permintaan {amd['number']} sudah ditutup. "
+                                + str(amd.get("decision_note") or "").replace("Ditutup sendiri: ", "", 1))
     if amd["status"] == "approved" and action == "approve" and saga.LOCK in amd:   # sudah disetujui, penerapannya belum tuntas
         await _wewenang(amd, actor, action)
         if saga.terhenti(amd[saga.LOCK]):
