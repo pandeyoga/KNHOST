@@ -150,6 +150,18 @@ async def open_receipt_tasks(order: Dict[str, Any], step: Dict[str, Any], policy
     return state
 
 
+async def pastikan_inspeksi(state: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
+    """SPK inspeksi per tugas QC keadaan ini (aman diulang) → keadaan yang menyebut nomornya."""
+    if not state.get("required"):
+        return dict(state)
+    found = []
+    for tid in state.get("task_ids") or []:
+        task = await db.wms_tasks.find_one({"id": tid}, {"_id": 0})
+        if task:
+            found.append({"task_id": tid, **await iqc.ensure_inspection(task, {"name": actor_name, "id": ""})})
+    return {**state, "inspections": found}
+
+
 async def after_receipt(order: Dict[str, Any], seq: int, roll_ids: List[str], actor_name: str, *,
                         state: Optional[Dict[str, Any]] = None, simpan: bool = True) -> Dict[str, Any]:
     """SESUDAH penerimaan tersimpan (best-effort, tidak membatalkan penerimaan): SPK inspeksi per tugas QC +
@@ -158,15 +170,7 @@ async def after_receipt(order: Dict[str, Any], seq: int, roll_ids: List[str], ac
     G6-B R1 (T5) — kiriman per kiriman memakai jalur yang SAMA: `state` = keadaan QC kiriman itu (tugas QC kiriman),
     `simpan=False` = tidak menulis `steps[].receipt_qc` langkah (pemanggil menyimpannya di entri kiriman)."""
     step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), {})
-    state = dict(state if state is not None else (step.get("receipt_qc") or {}))
-    actor = {"name": actor_name, "id": ""}
-    if state.get("required"):
-        found = []
-        for tid in state.get("task_ids") or []:
-            task = await db.wms_tasks.find_one({"id": tid}, {"_id": 0})
-            if task:
-                found.append({"task_id": tid, **await iqc.ensure_inspection(task, actor)})
-        state["inspections"] = found
+    state = await pastikan_inspeksi(state if state is not None else (step.get("receipt_qc") or {}), actor_name)
     try:
         from services.receiving_roll_service import receiving_cfg
         if roll_ids and bool(await receiving_cfg("auto_rfid_on_scan", order["entity_id"])):

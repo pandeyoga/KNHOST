@@ -70,8 +70,8 @@ export const realizeMakloon = (prId, body) =>
 
 // ── Label & meta ─────────────────────────────────────────────────────────────
 export const FULFILLMENT_OPTIONS = [
-  { value: "purchase", label: "Beli ke Supplier" },
-  { value: "makloon", label: "Proses via Makloon" },
+  { value: "purchase", label: "Beli ke pemasok" },
+  { value: "makloon", label: "Proses di makloon" },
 ];
 
 export const FULFILLMENT_META = {
@@ -88,7 +88,7 @@ export const REALIZATION_META = {
 export const PRICE_SOURCE_LABEL = {
   contract: "Kontrak pembelian",
   pr_estimate: "Estimasi PR",
-  supplier_item: "Harga terakhir barang supplier",
-  price_list: "Price-list supplier",
-  product_master: "Master produk",
+  supplier_item: "Harga terakhir di Barang Pemasok",
+  price_list: "Daftar harga pemasok",
+  product_master: "Data barang",
 };

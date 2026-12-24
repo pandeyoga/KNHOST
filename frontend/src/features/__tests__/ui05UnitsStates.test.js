@@ -53,7 +53,7 @@ test("FE-10: layar antrean & form keputusan memakai satuan sumber tugas", async 
   expect(total).toContain("kg");
   expect(total).not.toMatch(/ m$|\bm\b/);
   await act(async () => { q(host, "qc-inspect-btn-1").click(); });   // tugas kg
-  expect(q(host, "qc-inspect-modal").textContent).toContain("Diterima (kg)");
+  expect(q(host, "qc-inspect-modal").textContent).toContain("Diterima, kg");
   expect(q(host, "qc-unit-note")).not.toBeNull();                      // interval 4-Point tetap yard, dibedakan
   await act(async () => { root.unmount(); });
 });

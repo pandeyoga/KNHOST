@@ -114,6 +114,15 @@ def _rencana_konsumsi(rolls: List[Dict[str, Any]], f: float) -> List[Dict[str, A
     return out
 
 
+async def lanjutkan_kiriman(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T (KB-06) — kiriman sebagian yang prosesnya mati diteruskan dengan menutup lagi kedatangannya."""
+    from services.goods_receipt_close_service import lanjutkan_tutup
+    grn = await db.goods_receipts.find_one({"id": doc["saga_lock"]["niat"].get("grn_id")}, {"_id": 0})
+    if not grn:
+        raise HTTPException(status_code=409, detail="Kedatangan kiriman ini tidak ditemukan. Periksa efeknya, lalu lepas kuncinya.")
+    return await lanjutkan_tutup(grn, actor)
+
+
 async def _konsumsi(ref: str, rencana: List[Dict[str, Any]], f: float, op_id: str, gl_ref: str) -> Dict[str, Any]:
     """Kurangi bahan di mitra sesuai RENCANA yang sudah dipotret di kemajuan saga. f = 1 → tiap roll rencana di-retire
     (status `consumed`, panjang 0, `consumed_ref`) lewat penulis status roll bersyarat status + panjang lama. Selain itu
@@ -160,7 +169,7 @@ async def _konsumsi(ref: str, rencana: List[Dict[str, Any]], f: float, op_id: st
             "id": f"mov_{op_id}_{p['roll_id']}", "product_id": p["product_id"], "warehouse_id": p["warehouse_id"],
             "owner_entity_id": p["owner_entity_id"], "movement_type": "subcon_consume",
             "quantity": round(p["pakai"], 2), "unit": p["unit"], "lot": p.get("lot", ""), "lot_id": p.get("lot_id", ""),
-            "roll_id": p["roll_id"], "qty_rolls": None, "source_document": ref, "note": f"kiriman sebagian {gl_ref}",
+            "roll_id": p["roll_id"], "qty_rolls": None, "source_document": ref, "note": f"kiriman sebagian {gl_ref}" if gl_ref else "",
             "timestamp": now_iso()}}, upsert=True)
     for pid, w, o in segmen:
         await rebuild_balance(pid, w, o)
@@ -279,8 +288,8 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         # ── KLAIM saga berversi (satu kiriman per SPK pada satu saat; langkah yang dibaca = langkah yang ditulis) ──
         try:
             # I-2 — prasyarat juga: kemajuan kiriman yang tertinggal (bila ada) milik GRN INI (null = tidak ada).
-            order = await _saga.claim(
-                "makloon_orders", mko_id, "makloon_kiriman", actor=actor.get("name", ""),
+            order = await _saga.ambil_alih("makloon_orders", mko_id, "makloon_kiriman", grn_id=grn["id"]) or await _saga.claim(
+                "makloon_orders", mko_id, "makloon_kiriman", actor=actor.get("name", ""), niat={"grn_id": grn["id"]},
                 precondition={"status": {"$ne": "cancelled"},
                               "steps": {"$elemMatch": {"seq": int(seq), "status": "issued",
                                                        "partial_receipts.grn_id": {"$ne": grn["id"]},

@@ -38,7 +38,7 @@ export const INS_KIND_LABEL = {
   return_customer: "Inspeksi Retur Pelanggan",
   return_supplier: "Inspeksi Retur ke Supplier",
   replacement: "Inspeksi Barang Pengganti",
-  random_check: "Random Check Stok (QC)",
+  random_check: "Cek Acak Stok",
   sales_order: "QC Permintaan Pesanan (SO)",
   qc_4point: "SPK QC 4-point",
 };
@@ -50,7 +50,7 @@ export const INS_KIND_SHORT = {
   return_customer: "Retur Penjualan (dari pelanggan)",
   return_supplier: "Retur Pembelian (ke pemasok)",
   replacement: "Barang Pengganti",
-  random_check: "Random Check",
+  random_check: "Cek Acak",
   sales_order: "QC Pesanan",
   qc_4point: "QC 4-point",
 };

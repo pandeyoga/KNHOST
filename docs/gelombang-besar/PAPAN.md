@@ -33,9 +33,9 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G6-B | 6 | Koreksi pesanan satu pintu | diperbaiki sesudah ditinjau | [hasil](hasil/G6-B.md) |
 | G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
-| G7-T | 7 | Tahan mati di tengah transaksi | jalan | |
+| G7-T | 7 | Tahan mati di tengah transaksi | ditinjau | [hasil](hasil/G7-T.md) |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
-| G7-L2 | 7 | Layar pembelian, R&D, desain, MD | jalan | |
+| G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |
 | G7-L3 | 7 | Layar gudang dan logistik | antre | |
 | G7-L4 | 7 | Layar keuangan | tergabung | [hasil](hasil/G7-L4.md) |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | tergabung | [hasil](hasil/G7-L5.md) |

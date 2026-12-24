@@ -238,6 +238,7 @@ async def _tempelkan(*, kind: str, order_id: str, amount: float, source_id: str,
     pid = payment_id(kind, source_id, order_id, seq)
     ada = await db.sales_orders.find_one({"id": order_id, "payments.id": pid}, {"_id": 0})
     if ada:
+        await _segarkan(order_id, ada)   # G7-T — mati sesudah baris tertulis: status bayar & rencananya belum tentu ikut
         return _hasil(ada, _baris(ada, pid), replayed=True)
     [o] = await validate_targets(kind, [{"order_id": order_id, "amount": amt}],
                                  customer_id=customer_id, entity_id=entity_id)
@@ -346,6 +347,10 @@ async def reverse_check(source_id: str, order_ids: Optional[List[str]] = None) -
     if order_ids is not None:
         flt["id"] = {"$in": list(order_ids)}
     async for o in db.sales_orders.find(flt, {"_id": 0}):
+        # G7-T — pembalik yang sudah tertulis tetapi baris asalnya belum bertanda (proses mati) tidak dihitung dua kali.
+        sudah = {p.get("reverses") for p in o.get("payments") or [] if p.get("reverses")}
+        o = {**o, "payments": [{**p, "reversed_by": p.get("reversed_by") or "ada"} if p.get("id") in sudah else p
+                               for p in o.get("payments") or []]}
         asal, sesudah = _sisa_pembalik(o, source_id)
         if asal and sesudah < -EPS:
             raise HTTPException(status_code=409, detail=(

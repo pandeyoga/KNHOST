@@ -312,7 +312,9 @@ describe("M24 — SPK Inspeksi: chip jenis & status → dropdown, kartu angka = 
     expect(toolbarOrder("ins-filters")).toEqual(["ins-search", "ins-status-filter", "ins-kind-filter"]);
     expect(q("ins-filters").contains(q("ins-create-button"))).toBe(true);
     expect(q("ins-policy-note")).toBeNull();   // kebijakan di ? kepala, bukan paragraf permanen
-    expect([...q("ins-kind-filter").options].map((o) => o.textContent)).toEqual(["Semua jenis", "Penerimaan PO", "Random Check"]);
+    expect([...q("ins-kind-filter").options].map((o) => o.textContent)).toEqual(["Semua jenis", "Penerimaan PO", "Cek Acak"]);
+    // G7-L2 — bawaan layar = yang belum selesai (dulu semua status, SPK selesai menutupi yang masih harus dikerjakan).
+    expect(listCalls()[0].status).toBe("draft,assigned,in_progress");
     await pilih(q("ins-kind-filter"), "random_check");
     await pilih(q("ins-status-filter"), "assigned");
     await tick();
@@ -328,9 +330,10 @@ describe("M24 — SPK Inspeksi: chip jenis & status → dropdown, kartu angka = 
     expect(q("ins-status-filter").value).toBe("draft");
     await act(async () => { q("ins-kpi-hold").click(); });
     await tick();
-    expect(listCalls().some((p) => p.hold_only === true && p.status === "draft")).toBe(true);
-    await act(async () => { q("ins-kpi-total").click(); });
-    expect(q("ins-status-filter").value).toBe("");
+    // G7-L2 — barang ditahan bisa ada di SPK yang sudah ditutup, jadi statusnya dibuka ke semua.
+    expect(listCalls().some((p) => p.hold_only === true && !p.status)).toBe(true);
+    await act(async () => { q("ins-kpi-hold").click(); });
     expect(q("ins-kpi-hold").getAttribute("aria-pressed")).toBe("false");
+    expect(q("ins-status-filter").value).toBe("draft,assigned,in_progress");
   });
 });

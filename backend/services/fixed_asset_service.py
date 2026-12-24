@@ -1020,7 +1020,9 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
                 continue
             if st in (None, "", "posted", "not_required") and period not in (a.get("applied_periods") or []) \
                     and (float(done.get("amount") or 0) > EPS or st == "not_required") \
-                    and a.get("applied_periods") is not None:   # G3-E2 — entri nol unit produksi juga diterapkan
+                    and (a.get("applied_periods") is not None   # G3-E2 — entri nol unit produksi juga diterapkan
+                         # G7-T (GJ-08) — penyusutan pertama yang prosesnya mati sebelum masuk register
+                         or not (a.get("accumulated_depreciation") or a.get("depreciated_months"))):
                 await _apply_dep_to_register(a, period, float(done["amount"]), depreciable, life)
             lewati(a)
             continue

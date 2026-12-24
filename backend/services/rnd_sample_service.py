@@ -838,6 +838,11 @@ async def patch_sample(sample_id: str, payload: Dict[str, Any], actor: str = "")
         "$push": {"timeline": timeline_entry("updated", "Permintaan diperbarui", actor)}})
     if "target_date" in data:
         await segarkan_dokumen(cur)   # G6-A
+    if data.get("color_target") and cur.get("spec_id"):
+        # G7-L2 — warna yang baru diisi di sample ikut ke spesifikasinya bila di sana masih kosong (sama dengan saat dibuat).
+        kosong = {f"color_target.{k}": {"$in": [None, ""]} for k in ("color_id", "name", "hex", "pantone_code")}
+        await db.md_specs.update_one({"id": cur["spec_id"], "status": {"$in": ["draft", "review"]}, **kosong},
+                                     {"$set": {"color_target": data["color_target"], "updated_at": now_iso()}})
     if data.get("so_id"):
         await refs.safe_link(("md_sample", sample_id), ("sales_order", data["so_id"]),
                              "parent", note="permintaan pelanggan")

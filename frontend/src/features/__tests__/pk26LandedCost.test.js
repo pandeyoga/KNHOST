@@ -32,7 +32,7 @@ import LandedCostDetailPanel, { capitalizationRows, KALIMAT_KELUAR, PERLAKUAN } 
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+const q = (_host, id) => document.querySelector(`[data-testid="${id}"]`);   // rincian = jendela (di luar wadah uji)
 async function mount(voucher, props = {}) {
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -67,7 +67,7 @@ test("U14 — kolom Perlakuan tiga nilai + tiga baris ringkas Rp 100.000", async
   const host = await mount(DISETUJUI);
   expect([0, 1, 2].map((i) => q(host, `lc-detail-alloc-${i}-treatment`).textContent))
     .toEqual(["Persediaan", "Di makloon", "Sudah keluar"]);
-  expect(host.textContent).toContain("Perlakuan");
+  expect(document.body.textContent).toContain("Perlakuan");
   const baris = ["inventory", "wip", "expensed"].map((k) => q(host, `lc-cap-${k}`).textContent);
   expect(baris[0]).toMatch(/^Menambah nilai persediaan.*100\.000$/);
   expect(baris[1]).toMatch(/^Menambah nilai barang di makloon.*100\.000$/);

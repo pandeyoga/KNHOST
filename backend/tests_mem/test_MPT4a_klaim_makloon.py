@@ -96,5 +96,5 @@ def test_MPT4a_U5_keputusan_qc_memanggil_klaim():
     """Jalur QC hasil makloon memanggil `open_from_qc` (pemeriksaan kode; alur penuh diuji lapis A)."""
     import inspect
     from services import qc_service
-    src = inspect.getsource(qc_service.process_qc_decision)
-    assert "open_from_qc" in src
+    assert "_jalankan_qc" in inspect.getsource(qc_service.process_qc_decision)   # G7-T — tulisannya satu fungsi yang bisa diulang
+    assert "open_from_qc" in inspect.getsource(qc_service._jalankan_qc)

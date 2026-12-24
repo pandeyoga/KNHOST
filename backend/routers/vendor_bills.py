@@ -764,7 +764,7 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.vendor_bills.update_one(
-        {"id": bill_id},
+        {"id": bill_id, "status": "pending_approval"},
         {"$set": {"approval_status": "approved", "approved_by": actor["name"], "approved_at": now_iso(), **extra}})
     return await _post_bill(bill_id, actor, note=f"disetujui oleh {actor.get('role')}")
 
@@ -791,13 +791,15 @@ async def reject_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     from services import approval_policy_service as _aps   # KP-T4 (PR-05) — izin `vendor_bill.reject` + Aturan
     await _aps.assert_can_decide("vendor_bill", bill.get("entity_id"), float(bill.get("grand_total") or 0), actor,
                                  action="reject")
-    updated = await db.vendor_bills.find_one_and_update(
-        {"id": bill_id},
+    updated = await db.vendor_bills.find_one_and_update(   # G7-T (SKM-02) — kalah dari "setujui" bersamaan → 409
+        {"id": bill_id, "status": "pending_approval"},
         {"$set": {"status": "cancelled", "approval_status": "rejected",
                   "rejected_by": actor["name"], "rejection_reason": payload.notes,
                   "rejected_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry("rejected", "Tagihan ditolak", actor["name"], payload.notes or "")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not updated:
+        raise HTTPException(status_code=409, detail="Tagihan ini baru saja diputus orang lain. Muat ulang.")
     await audit(actor["name"], "vendor_bill_rejected", "vendor_bill", bill_id,
                 {"bill_number": bill.get("bill_number"), "reason": payload.notes})
     return _hydrate(safe_doc(updated))

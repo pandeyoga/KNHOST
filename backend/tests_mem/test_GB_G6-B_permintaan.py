@@ -285,7 +285,7 @@ async def test_G6B_kirim_sesudah_perubahan_membuku_nilai_baru(klien, db, dunia, 
     amd = (await ajukan(klien, dunia["h_sales"], so["id"], JENIS["jumlah_naik"](kain))).json()
     assert (await putus(klien, dunia["h_man"], amd["id"])).status_code == 200
 
-    async def _roll_keluar(order_id, product_id, warehouse_id, jumlah, roll_ids=None):
+    async def _roll_keluar(order_id, product_id, warehouse_id, jumlah, roll_ids=None, shipment_id=""):
         return {"shipped": float(jumlah), "rolls": [{"roll_id": uid("r"), "length": float(jumlah), "unit_cost": 4000,
                                                      "extended_cost": float(jumlah) * 4000}]}
     monkeypatch.setattr(shs, "ship_order_rolls", _roll_keluar)
