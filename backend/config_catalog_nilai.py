@@ -298,6 +298,14 @@ E("keamanan.lama_kunci_menit", group="keamanan", section="masuk", type="int", de
   example="15 → terkunci pukul 08.00, bisa masuk lagi pukul 08.15",
   consumers=_SANDI, related=("keamanan.maks_salah_sandi",), **_P)
 
+E("keamanan.panjang_sandi_min", group="keamanan", section="masuk", type="int", default=8, min=8, max=32, step=1,
+  unit="karakter", scopes=_G, risk="high", bertanggal=False,
+  label="Panjang kata sandi paling sedikit",
+  help="Berlaku saat akun dibuat, sandinya disetel ulang Admin, atau pemiliknya mengganti sendiri di Profil Saya.",
+  impact="Sandi yang sudah dipakai tetap berlaku; sandi baru yang lebih pendek ditolak.",
+  example="10 → sandi baru berisi 9 karakter ditolak",
+  consumers=("services/kata_sandi_service.py:panjang_minimal",), related=("keamanan.maks_salah_sandi",), **_P)
+
 E("keamanan.umur_sesi_jam", group="keamanan", section="masuk", type="int", default=24, min=1, max=720, step=1,
   unit="jam", scopes=_G, risk="high",
   label="Lama sesi masuk berlaku (jam)",
