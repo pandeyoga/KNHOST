@@ -135,3 +135,17 @@ async def test_retur_beli_mati_di_tengah_belah_roll_kainnya_tidak_hilang(aplikas
     rs = await db.inventory_rolls.find({"product_id": p["id"], "warehouse_id": "wh_g7t"}, {"_id": 0}).to_list(None)
     assert sorted((r["status"], r["length_remaining"]) for r in rs) == [("available", 70.0), ("returned_supplier", 30.0)]
     assert not next(r for r in rs if r["id"] == rid).get("belah_tertunda")
+
+
+async def test_kunci_hitung_cadangan_bahan_lepas_sendiri_bila_pemegangnya_mati(aplikasi, db):
+    """Dulu satu kematian di sini membuat SPK dan cadangan PR bahan itu ditolak selamanya, tanpa layar untuk melepasnya."""
+    from services import makloon_roll_lock as mrl
+    from services import material_reservation_service as mres
+    p, now = f"p_{uuid.uuid4().hex[:8]}", datetime.now(timezone.utc).timestamp()
+    for i, kunci in enumerate(({"at": now_iso()}, {"at": now_iso(), "exp": now - 1})):
+        await db.material_reservation_locks.insert_one({"_id": f"{p}:{KSC}", **kunci})
+        d = await mres.reserve_for_mko({"id": f"mko_{p}_{i}", "mode": "process_only", "material_product_id": p, "material_qty": 5, "entity_id": KSC})
+        assert d["shortage_qty"] == 5 and not await db.material_reservation_locks.find_one({"_id": f"{p}:{KSC}"})
+    await db.material_reservation_locks.insert_one({"_id": f"{p}:{KSC}", "exp": now + 60})   # masih dipegang: tidak direbut
+    with pytest.raises(RuntimeError):
+        await mrl._acquire(f"{p}:{KSC}")

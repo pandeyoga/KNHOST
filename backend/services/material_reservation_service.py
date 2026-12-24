@@ -147,15 +147,10 @@ async def reserve_for_pr(pr_id: str, actor_name: str = "Sistem") -> List[Dict[st
             doc_id = f"mres_{pr_id}_{line_no}_r{k}"
             k += 1
         lock_id = f"{pid}:{entity_id}"
-        for _ in range(50):
-            try:
-                await db.material_reservation_locks.insert_one({"_id": lock_id, "at": now_iso()})
-                break
-            except Exception:  # noqa: BLE001 — DuplicateKey: pemegang lain sedang menghitung
-                import asyncio as _aio
-                await _aio.sleep(0.05)
-        else:
-            raise SourcingError("Cadangan bahan sedang dihitung proses lain — coba lagi.")
+        try:   # G7-T — kunci yang sama dengan kunci roll: lepas sendiri bila pemegangnya mati (dulu tertahan selamanya)
+            await _lk._acquire(lock_id)
+        except RuntimeError:
+            raise SourcingError("Cadangan bahan sedang dihitung proses lain — coba lagi.") from None
         try:
             free = await free_for_commitment(pid, entity_id)
             qty = round(min(need, free), 3)
@@ -193,15 +188,10 @@ async def reserve_for_mko(mko: Dict[str, Any], actor_name: str = "Sistem") -> Op
     if not pid or need <= 0:
         return None
     lock_id = f"{pid}:{entity_id}"
-    for _ in range(50):
-        try:
-            await db.material_reservation_locks.insert_one({"_id": lock_id, "at": now_iso()})
-            break
-        except Exception:  # noqa: BLE001 — DuplicateKey: pemegang lain sedang menghitung
-            import asyncio as _aio
-            await _aio.sleep(0.05)
-    else:
-        raise ValueError("Cadangan bahan sedang dihitung proses lain — coba lagi.")
+    try:
+        await _lk._acquire(lock_id)   # G7-T — lihat cadangan PR di atas
+    except RuntimeError:
+        raise ValueError("Cadangan bahan sedang dihitung proses lain — coba lagi.") from None
     try:
         free = await free_for_commitment(pid, entity_id, exclude_ref_id=mko["id"])
         qty = round(max(0.0, min(need, free)), 3)
