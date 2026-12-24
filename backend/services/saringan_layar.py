@@ -38,11 +38,19 @@ async def _kwitansi_belum_cocok(_user: Dict[str, Any], ctx, pilihan: str) -> Has
             "text": "Belum dicocokkan dengan mutasi bank melewati batas wajar"}
 
 
+async def _status_ekatalog(_user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
+    from services.ekatalog_service import STATUS, klausa_status
+    if pilihan not in STATUS:
+        raise KeyError(pilihan)
+    return {"query": klausa_status(pilihan), "text": f"Status katalog: {pilihan}"}
+
+
 #: (nama saringan, dataset) → pembangun kueri.
 SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
     ("penjualan_saya", "sales_orders"): _pesanan_saya,
     ("penjualan_saya", "sales_returns"): _retur_saya,
     ("belum_cocok_bank", "ar_receipts"): _kwitansi_belum_cocok,
+    ("ekatalog_status", "ekatalog"): _status_ekatalog,   # G8-A
 }
 
 

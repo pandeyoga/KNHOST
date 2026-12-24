@@ -79,6 +79,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Templat Berulang *(G6-A, VB-3)* | `recurring_templates` (templat tagihan biaya & jurnal berulang per PT; id `rtpl_…`) (+ field draf `recurring_template_id`, `recurring_key`, `recurring_name`, `period`, `nominal_mode`, `dipindah_dari` di `vendor_bills` & `journal_proposals`; `journal_proposals.status = draft`, `editors`, `riwayat`) | `routers/recurring_templates.py` (`/api/recurring-bills*` izin `expense_bill.*`, `/api/recurring-journals*` izin `accounting.*`), `services/recurring_template_service.py` (templat, job `recurring_drafts` 06:40, pengingat akhir templat), `expense_bill_service.terbit_dari_templat`, `journal_proposal_service.draf_dari_templat`/`ubah_draf`; `PATCH /api/gl/journal-proposals/{id}` | `TemplatIn`, `AlasanIn` | `RecurringTemplatesView` (Hutang › Tagihan Berulang; Buku Besar › Jurnal Berulang), `RecurringTemplateModal`, `JournalDraftModal` |
 | Tugas Saya *(G4-E, N5-1)* | `todo_tasks` (tugas manual & berulang per PT; id `tdo_…`), `todo_templates` (templat tugas berulang; id `tdt_…`) | `routers/todo.py` (`/api/todo/tasks*`, `/api/todo/templates*`, `/api/todo/people`; izin `task.*`), `services/todo_service.py` (tugas manual), `services/todo_berulang_service.py` (templat, job `todo_recurring`, pemberitahuan lewat tenggat), `services/role_desk_service.py:tugas_queue` (antrean `tugas_saya` Meja Saya) | model di router (`TugasIn`, `TemplatIn`, `TemplatUbah`, `TeksIn`, `TugaskanIn`, `AlasanIn`) | `TodoView` (menu Tugas Saya: tab Tugas saya, Saya beri, Tim, Berulang), baris Meja Saya |
 | Penjualan Saya *(G4-E, N2-b)* | — (membaca `sales_orders`, `sales_returns`, daftar tagih; tanpa koleksi baru) | `routers/penjualan_saya.py` (`/api/penjualan-saya/{ringkasan,pesanan,retur,outstanding}`), `services/penjualan_saya_service.py` (kelompok status kerja; kepemilikan = `sales_ownership.owner_clause`, outstanding = `customer_service.collection_worklist`) | — | `PenjualanSayaView` (tab Pesanan › Penjualan Saya) |
+| E-katalog untuk pelanggan *(G8-A)* | `ekatalog` (katalog milik satu PT & satu pemilik; id `ekt_…`, `token` acak, `publik` = potret untuk umum), `ekatalog_kunjungan` (jejak dibuka per katalog × pengunjung) | `routers/ekatalog.py` (`/api/ekatalog*`, izin `ekatalog.view/create/update`), `routers/ekatalog_publik.py` (`/api/katalog/{token}`, `…/foto/{kunci}`, `…/jejak` — tanpa akun, berbatas laju), `services/ekatalog_service.py`, `ekatalog_barang.py` (barang yang boleh ditawarkan & penyusun potret), `ekatalog_publik.py`, `ekatalog_halaman.py`, `ekatalog_pdf.py` | model di router (`KatalogIn`, `BarangIn`) | `EkatalogView` (tab Pelanggan › E-katalog; aplikasi HP sales › E-katalog) |
 | Setor Pajak *(G1-B, TAX-S)* | `tax_remittances` (nomor `STP-` per PT; kas keluar `ref_type: tax_remittance`) | `routers/tax_remittances.py` (`/api/tax/remittances*`, izin `tax_remittance.*`), `services/tax_remittance_service.py` | model di router (`SetorPajakInput`, `SetorPajakUbah`, `AlasanInput`) | `TaxCenterView` tab Setor pajak |
 | Kunci Masa Pajak *(PK-40)* | `tax_period_locks` | `routers/tax_center.py` (`/api/tax/periods*`), `services/tax_center_service.py` (`assert_masa_terbuka` dipanggil layanan faktur & PPh) | `TaxPeriodLockInput`, `TaxPeriodUnlockInput` | `TaxCenterView` (Akuntansi & Pajak › Pusat Pajak) |
 | Uang Muka Pemasok *(G5-B: E7, VB-4, O9-3)* | `supplier_prepayments` (nomor `UMP-` per PT; kas keluar `ref_type: supplier_prepayment`, kas masuk kembali `supplier_prepayment_return`), `uang_muka_pemakaian` (pemakaian bernama: potong saat bayar tagihan / faktur makloon, kembali, hangus), `uang_muka_kunci` (kunci kolam berversi per PT × pihak × jenis hutang) | `routers/supplier_prepayments.py` (`/api/supplier-prepayments*`, izin `supplier_prepayment.*` / `expense_bill.*` per jenis hutang), `services/supplier_prepayment_service.py`, `services/uang_muka_pemakaian_service.py`, `services/supplier_advance_service.py` (buku pembantu & `uang_muka_tersedia`), `ap_payment_service` (potong saat bayar, `potong_saat_faktur`) | model di router (`UangMukaIsi`, `_Bayar`, `_Kembali`, `_Hangus`, `_Alasan`) | `SupplierPrepaymentsPanel` (rincian Hutang per Pemasok, rincian Pemasok Non-produk, Makloon 360); potongan di `PaySupplierModal` |
@@ -5479,6 +5480,26 @@ Aturan:      satu draf per templat × bulan (klaim CAS next_period → id tetap 
 ```
 Field baru lain G6-A: `cash_transactions.void_klaim` + `status_sebelum_void` (klaim batal kas kontrabon sebelum pembalik,
 sementara; `services/kas_void_klaim.py`).
+
+#### ekatalog / ekatalog_kunjungan  [G8-A — E-katalog untuk pelanggan]
+```
+Collection:  ekatalog             Prefix: ekt_
+             ekatalog_kunjungan   id = turunan katalog + penanda acak pengunjung (kiriman bersamaan = satu baris)
+Scope:       SCOPED (entity_id); pemilik = sales_id, dibatasi cakupan data peran (milik sendiri / tim / semua)
+Key Fields:  ekatalog — id, entity_id, judul, catatan, sales_id/_name, customer_id/_name, dengan_harga, kontak_nama, kontak_wa,
+             pilihan {barang[{artikel, warna[]}], bagian[], kategori[]}, token, berlaku_sampai, dicabut_at/_oleh, diperbarui_at,
+             jumlah_artikel, jumlah_warna, dibuka {kali, pengunjung, terakhir},
+             publik {judul, catatan, penjual, kontak_nama, kontak_wa, keadaan_per, berlaku_sampai, dengan_harga, catatan_harga,
+                     barang[{kunci, nama, kode, kategori, bagian, lebar, gramasi, satuan, harga, ada_foto, ilustrasi,
+                             warna[{kunci, nama, hex, kode, stok, harga}]}]},
+             dalam {kunci, foto} (peta dalam, tidak pernah dijawabkan)
+             ekatalog_kunjungan — id, ekatalog_id, entity_id, pertama, terakhir, kali, dilihat[], dipilih[], tanya
+Status:      dihitung: aktif · kedaluwarsa (lewat berlaku_sampai) · dicabut (dicabut_at terisi)
+Aturan:      halaman umum & PDF hanya membaca `publik`. Isian baru untuk umum ditambah di `ekatalog_barang.ISIAN_*` DAN uji
+             `tests_mem/test_GB_G8A_publik.py`. Pemasok, harga modal, kode asli, mutu, lot, angka stok, dan nama pelanggan tidak
+             pernah masuk `publik`.
+Indeks:      ekatalog (token) · (entity_id, sales_id, created_at) · ekatalog_kunjungan (ekatalog_id, terakhir); uq_id
+```
 
 #### todo_tasks / todo_templates  [G4-E (N5-1) — Tugas manual & berulang per staf]
 ```

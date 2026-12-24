@@ -453,6 +453,10 @@ from routers import supplier_prepayments as _supplier_prepayments  # noqa: E402 
 app.include_router(_supplier_prepayments.router)
 from routers import subledger_check as _subledger_check  # noqa: E402 — G6-D cek harian buku pembantu (E8)
 app.include_router(_subledger_check.router)
+from routers import ekatalog as _ekatalog  # noqa: E402 — G8-A e-katalog (susun, perbarui, cabut, PDF, jejak)
+app.include_router(_ekatalog.router)
+from routers import ekatalog_publik as _ekatalog_publik  # noqa: E402 — G8-A halaman e-katalog untuk pelanggan
+app.include_router(_ekatalog_publik.router)
 from routers import bs as _bs  # noqa: E402 — BSK-T3 Barang BS: Stok BS, karung kiloan, jenis
 app.include_router(_bs.router)
 # RQC — retur QC dua tahap

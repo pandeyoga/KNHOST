@@ -94,6 +94,7 @@ export default function MobileSalesApp(props) {
       entityId={selectedEntity} cart={cart} onOpenCart={() => setTab("cart")}
       allowRollPick={allowRollPick}
       selectedCustomer={selectedCustomer} siteId={siteId} siteName={siteName} onChangeContext={() => setGateForce(true)}
+      onShareCatalog={() => openSubWith("ekatalog", { customer: selectedCustomer })}
       onSelectCustomer={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); savePosCtx({ site_id: siteId, customer_id: c?.id || "" }); }} />
   )) };
   const tabs = susunTab(user, {

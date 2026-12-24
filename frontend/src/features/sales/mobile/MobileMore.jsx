@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect } from "react";
 import { useSubhalaman } from "./subpageBack";
 import MoreSection from "./MoreSection";
 import { menuLengkap } from "../../mobile/MenuHp";
+import { can } from "../../../config/roles";
 
 // Posisi scroll daftar Lainnya diingat selama aplikasi terbuka (kembali dari sub-halaman / pindah tab).
 const MORE_SCROLL = { y: 0 };
@@ -14,7 +15,7 @@ import MobileCustomers from "./MobileCustomers";
 import MobileLeads from "./MobileLeads";
 import { MobileReturns, MobileSpecialOrders, MobilePricelist } from "./MobileSalesNative";
 import MobilePendingQueue from "./MobilePendingQueue";
-import { BadgePercent, MapPin, Boxes, ArrowLeftRight, BadgeCheck, ShieldQuestion } from "lucide-react";
+import { BadgePercent, MapPin, Boxes, ArrowLeftRight, BadgeCheck, ShieldQuestion, Images } from "lucide-react";
 import { MobileSpecialPrice, MobileVisits } from "./MobileFieldViews";
 import MobileStockAtp from "./MobileStockAtp";
 import MobileCollectionTargets from "./MobileCollectionTargets";
@@ -23,6 +24,7 @@ import MobileInternalRequests from "./MobileInternalRequests";
 import MobileAccountMenu from "../../mobile/MobileAccountMenu";
 import { MobileSampleOrders, MobileApprovalWatch } from "./MobileExtraViews";
 import PriceApprovals from "../PriceApprovals";
+import EkatalogView from "../ekatalog/EkatalogView";
 
 const MENU = [
   { id: "tanya", label: "Tanya KN", desc: "Laporan instan & tanya data penjualan Anda", icon: Sparkles },
@@ -35,6 +37,7 @@ const MENU = [
   { id: "stock", label: "Stok & ATP", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
   { id: "order-dashboard", label: "Dasbor Pesanan", desc: "Omzet, status, tren 8 minggu, pelanggan teratas & butuh tindakan", icon: BarChart3 },
   { id: "collection", label: "Penagihan & Target", desc: "Pengingat tagih, follow-up, target, komisi & peringkat", icon: Wallet },
+  { id: "ekatalog", label: "E-katalog", desc: "Kirim pilihan kain ke pelanggan lewat tautan atau PDF", icon: Images, izin: ["ekatalog", "view"] },
   { id: "leads", label: "Prospek (Lead)", desc: "Catat calon pelanggan, geser tahap, jadikan pelanggan", icon: Target },
   { id: "crm", label: "Pelanggan (CRM)", desc: "Kelola pelanggan & insentif", icon: Users },
   { id: "returns", label: "Retur Penjualan", desc: "Pengajuan & status retur", icon: RotateCcw },
@@ -48,7 +51,7 @@ const GROUPS = [
   { id: "assist", label: "Asisten & laporan", items: ["tanya"], open: true },
   { id: "admin", label: "Admin Sales", items: ["approvals", "internal"], open: true, roles: ["sales_admin"] },
   { id: "orders", label: "Pesanan & harga", items: ["amendments", "special", "sample-orders", "returns", "special-price", "price-status", "pricelist"], open: true },
-  { id: "customers", label: "Pelanggan & lapangan", items: ["order-dashboard", "crm", "collection", "leads", "visits"], open: true },
+  { id: "customers", label: "Pelanggan & lapangan", items: ["order-dashboard", "crm", "ekatalog", "collection", "leads", "visits"], open: true },
   { id: "stock", label: "Stok & pemenuhan", items: ["stock", "internal"], open: true },
 ];
 // Menu & grup layar HP sales (MENU/GROUPS) tidak punya `nav` — cukup cek peran. Dulu ikut disaring `allowed`
@@ -59,12 +62,12 @@ const GROUPS = [
 const roleOk = (item, role) => !item.roles || item.roles.includes(salesMenuRole(role));   // tata-letak: menu HP sales per rancangan peran
 const TITLES = { tanya: "Tanya KN", amendments: "Koreksi & Amandemen", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan Khusus (OD)", pricelist: "Daftar Harga",
   "special-price": "Minta Harga Khusus", visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Pesanan", internal: "Permintaan Internal", "price-status": "Harga Khusus Saya",
-  "sample-orders": "Pesanan Sample", approvals: "Pantau Persetujuan" };
+  "sample-orders": "Pesanan Sample", approvals: "Pantau Persetujuan", ekatalog: "E-katalog" };
 
 // Fase 3 · P7 (D-26) — layar yang SUDAH punya layar HP di menu ini tidak diulang di daftar menu lengkap.
 // view hub → id layar HP (MENU) atau "tab" (tab bawah aplikasi HP); hanya dibuang bila layar HP itu tampil untuk peran.
 const HP_EQUIV = { orders: "tab", amendments: "amendments", "internal-requests": "internal", "customers-crm": "crm",
-  "hr-visits": "visits", "cs-price-list": "pricelist", "inventory-board": "stock", "stock-atp": "stock", "tanya-kn": "tanya" };
+  "hr-visits": "visits", "cs-price-list": "pricelist", "inventory-board": "stock", "stock-atp": "stock", "tanya-kn": "tanya", ekatalog: "ekatalog" };
 export const hasHpScreen = (view, role) => {
   const id = HP_EQUIV[view];
   if (!id) return false;
@@ -94,6 +97,7 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
   const kembali = () => setSub(null);
   const diKepala = useSubhalaman(TITLES[sub] || "", kembali, !!sub);   // judul & panah kembali di kepala layar HP
   const role = user?.role;
+  const berizin = (m) => !m.izin || can(user?.permissions, ...m.izin);
   const shownIds = new Set();
   if (sub) {
     return (
@@ -119,6 +123,7 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
           {sub === "price-status" && <div className="m-price-approvals"><PriceApprovals currentUser={user} /></div>}
           {sub === "sample-orders" && <MobileSampleOrders canCancel={(user?.permissions?.sample_order || []).includes("cancel")} />}
           {sub === "approvals" && <MobileApprovalWatch />}
+          {sub === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} bukaForm={subParam?.customer ? { customer: subParam.customer } : null} />}
           {sub === "special" && <MobileSpecialOrders focusId={subParam?.id || null} />}
           {sub === "pricelist" && <MobilePricelist selectedEntity={selectedEntity} />}
         </div>
@@ -131,11 +136,11 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
       {/* L-09 — menu lengkap, profil, push/pasang, SATU "Tampilan desktop" (D-26) & Keluar = MobileAccountMenu. */}
       <MobileAccountMenu user={user} onOpenFull={onOpenFull} onForceDesktop={onForceDesktop} onLogout={onLogout} header={<MobilePendingQueue />}
         kecuali={(v) => hasHpScreen(v, role)}
-        menuHp={MENU.filter((m) => roleOk(m, role)).map((m) => ({ id: m.id, label: m.label, onOpen: () => setSub(m.id) }))}
+        menuHp={MENU.filter((m) => roleOk(m, role) && berizin(m)).map((m) => ({ id: m.id, label: m.label, onOpen: () => setSub(m.id) }))}
         footer={`Kain Nusantara — Mobile ${isSalesAdminLayout(role) ? "Admin Sales" : "Sales"}`}>
         {GROUPS.filter((g) => roleOk(g, role)).map((g) => {
           // Satu menu hanya tampil sekali (grup pertama yang memuatnya) — testid tetap unik.
-          const items = g.items.map((id) => MENU.find((m) => m.id === id)).filter((m) => m && roleOk(m, role) && !shownIds.has(m.id));
+          const items = g.items.map((id) => MENU.find((m) => m.id === id)).filter((m) => m && roleOk(m, role) && berizin(m) && !shownIds.has(m.id));
           items.forEach((m) => shownIds.add(m.id));
           if (!items.length) return null;
           return (
