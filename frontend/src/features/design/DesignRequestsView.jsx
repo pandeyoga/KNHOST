@@ -242,7 +242,7 @@ export default function DesignRequestsView({ currentUser, selectedEntity = "all"
       <DesignRequestCreateModal open={showCreate} onClose={() => setShowCreate(false)} meta={meta} orders={orders} onCreated={() => { setShowCreate(false); muat(); }} />
       {detail && (
         <DetailModal framed onClose={() => setDetail(null)} label="Rincian permintaan desain" testId="dsr-detail-modal">
-          <DesignRequestDetailPanel doc={detail} meta={meta} onChanged={(fresh) => { if (fresh) setDetail(fresh); muat(); }} onClose={() => { setDetail(null); muat(); }} />
+          <DesignRequestDetailPanel doc={detail} meta={meta} onChanged={(fresh) => { if (fresh) setDetail(fresh); muat(); }} />
         </DetailModal>
       )}
     </div>

@@ -1,5 +1,5 @@
 /**
- * ReferenceGallery — gambar referensi brief pada Permintaan Desain.
+ * ReferenceGallery — gambar contoh pada Permintaan Desain.
  * Dipakai di modal buat (pratinjau lokal sebelum permintaan punya nomor) dan di panel
  * rincian (unggah/hapus ke server). Referensi ikut OTOMATIS ke tab Referensi desain Studio.
  */
@@ -8,7 +8,7 @@ import MediaLightbox from "../../components/MediaLightbox";
 import { AttachmentThumb } from "../../components/AttachmentThumb";
 import { kindOf } from "../../hooks/useBlobUrl";
 import { useEffect, useMemo, useState } from "react";
-import { Image as ImageIcon, Trash2, Upload } from "lucide-react";
+import { Trash2, Upload } from "lucide-react";
 import { referenceUrl } from "./designRequestsApi";
 
 export default function ReferenceGallery({ requestId, files = [], localFiles = [], canEdit, onPick, onRemove, busy, testId = "dsr-references" }) {
@@ -21,21 +21,17 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
   return (
     <div data-testid={testId}>
       <div className="mb-1.5 flex items-center justify-between">
-        <p className="text-fs-12 text-kn-text-2"><b>Gambar referensi</b> · inspirasi / acuan untuk desainer · {total} gambar</p>
+        <p className="text-fs-14 text-kn-text-2">{total ? `${total} gambar contoh` : "Belum ada gambar contoh"}</p>
         {canEdit && (
-          <label className={`secondary-button cursor-pointer !py-1 text-fs-12 ${busy ? "pointer-events-none opacity-60" : ""}`} data-testid={`${testId}-upload-label`}>
-            <Upload size={12} /> Tambah gambar
+          <label className={`secondary-button cursor-pointer ${busy ? "pointer-events-none opacity-60" : ""}`} data-testid={`${testId}-upload-label`}>
+            <Upload size={16} aria-hidden="true" /> Tambah gambar
             <input type="file" className="hidden" accept="image/*" multiple data-testid={`${testId}-upload`}
               onChange={(e) => { onPick?.(Array.from(e.target.files || [])); e.target.value = ""; }} />
           </label>
         )}
       </div>
       {view >= 0 && <MediaLightbox items={items} index={view} onClose={() => setView(-1)} testId={`${testId}-lightbox`} />}
-      {total === 0 ? (
-        <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-kn-divider text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>
-          <ImageIcon size={16} className="mb-0.5" /> belum ada gambar referensi
-        </div>
-      ) : (
+      {total > 0 && (
         <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
           {files.map((f) => (
             <figure key={f.id} className="group relative aspect-square overflow-hidden rounded-lg border border-kn-divider bg-kn-neutral-soft" data-testid={`${testId}-item-${f.id}`}>
@@ -54,9 +50,9 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
                 </>
               )}
               {canEdit && (
-                <button type="button" className="absolute right-1 top-1 hidden rounded bg-white/90 p-1 text-kn-danger-text shadow group-hover:block"
-                  data-testid={`${testId}-delete-${f.id}`} title="Hapus" onClick={() => onRemove?.(f)}>
-                  <Trash2 size={11} />
+                <button type="button" className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-md bg-white/90 text-kn-danger-text max-sm:h-9 max-sm:w-9"
+                  data-testid={`${testId}-delete-${f.id}`} title="Hapus" aria-label="Hapus gambar" onClick={() => onRemove?.(f)}>
+                  <Trash2 size={14} aria-hidden="true" />
                 </button>
               )}
             </figure>
@@ -66,9 +62,9 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
               <img src={p.url} alt={p.file.name} className="h-full w-full object-cover" />
               <span className="absolute bottom-1 left-1 rounded bg-white/90 px-1 text-fs-12 font-bold text-kn-action">baru</span>
               {canEdit && (
-                <button type="button" className="absolute right-1 top-1 hidden rounded bg-white/90 p-1 text-kn-danger-text shadow group-hover:block"
-                  data-testid={`${testId}-local-remove-${i}`} title="Buang" onClick={() => onRemove?.(null, i)}>
-                  <Trash2 size={11} />
+                <button type="button" className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-md bg-white/90 text-kn-danger-text max-sm:h-9 max-sm:w-9"
+                  data-testid={`${testId}-local-remove-${i}`} title="Buang" aria-label="Buang gambar" onClick={() => onRemove?.(null, i)}>
+                  <Trash2 size={14} aria-hidden="true" />
                 </button>
               )}
             </figure>

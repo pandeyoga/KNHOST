@@ -102,7 +102,7 @@ export function MobilePurchaseRequisitions({ focusId, selectedEntity, user }) {
           { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => <span data-testid={`m-pr-meta-${r.id}`}>{r.number}, {fmtTgl(r.created_at)}</span> },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge status={r.status} domain="purchase_requisition" /> },
         ]}
-        footer={<PaginationBar testId="m-pr-halaman" label="permintaan" {...propHalaman(h)} />} />
+        footer={h.total > 20 && <PaginationBar testId="m-pr-halaman" label="permintaan" {...propHalaman(h)} />} />
       {buka && masters && (
         <PrCreateModal products={masters.products} warehouses={masters.warehouses} suppliers={masters.suppliers} selectedEntity={selectedEntity}
           onCancel={() => setBuka(false)} onCreated={(pr) => { setBuka(false); setMsg({ ok: true, text: prCreatedText(pr) }); h.refresh(); }} />
@@ -142,10 +142,12 @@ export function MobilePoWatch({ selectedEntity, user }) {
         columns={[
           { key: "pemasok", header: "Pemasok", mobile: "title", render: (p) => p.supplier_name || "—" },
           { key: "nilai", header: "Total", mobile: "amount", align: "right", render: (p) => formatCurrency(p.grand_total) },
-          { key: "nomor", header: "Nomor", mobile: "subtitle", render: (p) => [p.po_number, p.expected_delivery_date && `tiba ${fmtDate(p.expected_delivery_date)}`].filter(Boolean).join(", ") },
+          { key: "nomor", header: "Nomor", mobile: "subtitle", render: (p) => p.po_number },
           { key: "status", header: "Status", mobile: "badge", render: (p) => getStatusBadge(p.status) },
+          { key: "barang", header: "Barang", render: (p) => (p.items?.[0]?.product_name || "—") + ((p.items || []).length > 1 ? ` +${p.items.length - 1}` : "") },
+          { key: "tiba", header: "Perkiraan tiba", render: (p) => (p.expected_delivery_date ? fmtDate(p.expected_delivery_date) : "Belum ada") },
         ]}
-        footer={<PaginationBar testId="m-po-halaman" label="PO" {...propHalaman(h)} />} />
+        footer={h.total > 20 && <PaginationBar testId="m-po-halaman" label="PO" {...propHalaman(h)} />} />
       {rinci && (
         <DetailPopup open onClose={() => setRinci(null)} title={rinci.po_number} subtitle={rinci.supplier_name} testId="m-po-detail" maxWidth="max-w-5xl"
           badges={getStatusBadge(rinci.status)}>

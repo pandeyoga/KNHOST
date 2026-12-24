@@ -24,7 +24,7 @@ import { usePagedList } from "../../../hooks/usePagedList";
 import usePagedRows from "../../../hooks/usePagedRows";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm, askReason } from "../../../services/confirmService";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, todayWib } from "../../../utils/formatters";
 import DesignRequestCreateModal from "../../design/DesignRequestCreateModal";
 import { referenceUrl } from "../../design/designRequestsApi";
 import { cakupan, DaftarNilai } from "../../purchasing/daftarBagian";
@@ -52,9 +52,9 @@ function BarisMeja({ q, rows, onOpenRow }) {
     <ResponsiveTable mode="cards" testId={`m-md-daftar-${q.id}`} what="pekerjaan" rows={rows} rowKey={(r) => `${r.ref_type}-${r.ref_id}`} rowTestId={(r) => `m-md-row-${r.antrean?.id || q.id}-${r.ref_id}`}
       onRowClick={(r) => onOpenRow(r, r.antrean || q)} empty="Antrean bersih."
       columns={[
-        { key: "title", header: "Pekerjaan", mobile: "title" },
+        { key: "title", header: "Pekerjaan", mobile: "title", render: (r) => (r.ref_type === "design_request" && r.subtitle) || r.title },   // permintaan desain: isinya, bukan "Internal · Motif"
         { key: "umur", header: "Umur", mobile: "amount", render: (r) => <span className={`font-semibold ${warnaUmur(r.age_days)}`}>{ageTone(r.age_days).label}</span> },
-        { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => [r.number, r.subtitle].filter(Boolean).join(", ") },
+        { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => r.number || r.subtitle },
         { key: "badge", header: "Posisi", mobile: "badge", render: (r) => (r.badge ? <StatusBadge tone={NADA[badgeGroup(r.badge)]} label={badgeLabel(r.badge)} /> : "") },
       ]} />
   );
@@ -216,10 +216,10 @@ export function MobileDesignRequests({ focusId, selectedEntity }) {
         columns={[
           { key: "brief", header: "Permintaan", mobile: "title", lebar: 320, render: (r) => r.brief || r.target_label },
           { key: "tenggat", header: "Tenggat", mobile: "amount", render: (r) => (r.due_date ? <span className={r.is_overdue ? "font-semibold text-kn-danger-text" : "text-kn-text-2"}>{fmtTgl(r.due_date)}{r.is_overdue ? " lewat" : ""}</span> : "") },
-          { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => [r.number, r.assigned_name || r.customer_name].filter(Boolean).join(", ") },
+          { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => r.number },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <Pill label={r.status_label || r.status} tone={DSR_TONE[r.status]} /> },
         ]}
-        footer={<PaginationBar testId="m-dsr-halaman" label="permintaan" {...propHalaman(h)} />} />
+        footer={h.total > 20 && <PaginationBar testId="m-dsr-halaman" label="permintaan" {...propHalaman(h)} />} />
       {/* D-27 — form yang sama dengan komputer (di HP tampil layar penuh satu kolom). */}
       <DesignRequestCreateModal open={create} meta={meta || undefined} testId="m-dsr-create" onClose={() => setCreate(false)}
         onCreated={(doc) => { setCreate(false); setMsg({ ok: true, text: `${doc?.number || "Permintaan desain"} diajukan.` }); h.refresh(); }} />
@@ -379,8 +379,8 @@ export function MobileRndSamples({ focusId, selectedEntity }) {
         filtered={Boolean(q || status !== PERLU)} onReset={() => { setQ(""); setStatus(PERLU); }} onRowClick={(r) => setSel(r.id)} empty="Tidak ada sample yang perlu ditindak. Draf ada di tombol Saring."
         columns={[
           { key: "title", header: "Judul", mobile: "title", lebar: 320 },
-          { key: "tenggat", header: "Tenggat", mobile: "amount", render: (r) => (adaTerlambat(r) ? <span className="font-semibold text-kn-danger-text">Terlambat</span> : <span className="text-kn-text-2">{fmtTgl(r.target_date)}</span>) },
-          { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => [r.number, r.decision?.supplier_name || ((r.participants || []).length ? `${r.participants.length} pemasok` : "belum dikirim")].join(", ") },
+          { key: "tenggat", header: "Tenggat", mobile: "amount", render: (r) => (adaTerlambat(r) ? <span className="font-semibold text-kn-danger-text">Terlambat</span> : <span className={r.target_date && r.target_date.slice(0, 10) < todayWib() ? "text-kn-warning-text" : "text-kn-text-2"}>{fmtTgl(r.target_date)}</span>) },
+          { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => r.number },
           { key: "status", header: "Status", mobile: "badge", render: (r) => { const m = sampleStatusMeta(r); return <StatusBadge status={r.status} tone={nadaPil(m.cls)} label={m.label} />; } },
         ]}
         footer={shown.length > 20 ? pager : null} />

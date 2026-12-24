@@ -81,7 +81,7 @@ test("tautkan mitra ke pemasok: pilihan per identitas, kode singkat tampil, PATC
   expect(mockGet.mock.calls.find(([u, c]) => u === "/api/suppliers")[1].params).toEqual({ per_identitas: true, pt: "ent_ksc" });
   expect(q("makloon-supplier-kode").textContent).toContain("Belum tertaut");
   const opsi = [...q("makloon-supplier-select").options].map((o) => o.textContent);
-  expect(opsi).toEqual(["— Belum tertaut ke pemasok —", "ABC Textile · ABC", "Kanda Fabric · KFB", "Tenun Belum Berkode · kode singkat belum diisi"]);
+  expect(opsi).toEqual(["Belum tertaut ke pemasok", "ABC Textile · ABC", "Kanda Fabric · KFB", "Tenun Belum Berkode · kode singkat belum diisi"]);
   await pilih("makloon-supplier-select", "sup_grp_ksc_kanda");
   expect(q("makloon-supplier-kode").textContent).toContain("KFB");
   await pilih("makloon-supplier-select", "sup_nok");

@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import useIsMobile from "../../hooks/useIsMobile";
 import { can } from "../../config/roles";
 import { toast } from "@/hooks/use-toast";
 import { apiErrorText } from "../../utils/apiError";
@@ -27,6 +29,8 @@ import { sampleDesk, confirmSampleOrder, cancelSampleOrder } from "./sampleApi";
 
 const DESK_KEY = "sample_admin";
 const P = "sample-desk";
+/** Nama pendek tahap di kotak pilihan HP; judul lengkapnya ada di kartu. */
+const TAHAP = { bayar_sampel: "Setujui bayar", siap_gudang: "Teruskan ke gudang", di_gudang: "Dipotong gudang", kirim_ambil: "Dikirim atau diambil", selesai: "Selesai" };
 const IN_PLACE = inPlaceOf(["approve_payment", "confirm"]);
 const HELP = (
   <>
@@ -61,6 +65,8 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
   const [tick, setTick] = useState(0);
   const [forwardRow, setForwardRow] = useState(null);
   const [payRow, setPayRow] = useState(null);
+  const hp = useIsMobile();
+  const [tahap, setTahap] = useState("");   // HP: satu daftar per tahap ("" = tahap berisi yang paling awal)
 
   // `quiet` — muat ulang sesudah aksi: halaman tidak dikosongkan, hanya kartu terkait bertanda (`refreshingId`).
   const load = useCallback(async ({ quiet = false } = {}) => {
@@ -131,12 +137,23 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
     <div className={DESK_GRID_CLASS}>{orderDeskQueues(split.antrean).map(card)}</div>
   );
 
+  // G7-L2 — di HP kelima tahap (setujui bayar sampai selesai) dipilih dari satu kotak dengan jumlahnya, bukan kartu bertumpuk
+  // yang terbagi dua tab. Pantau tinggal pelacak pesanan.
+  const tahapKini = queues.find((q) => q.id === tahap) || queues.find((q) => Number(q.count) > 0) || queues[0];
+  const antreanHp = tahapKini && (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      <FilterSelect testId={`${P}-tahap`} ariaLabel="Tahap pesanan sample" value={tahapKini.id} onChange={(v) => setTahap(v || "")}
+        options={queues.map((q) => ({ key: q.id, label: TAHAP[q.id] || q.label, count: Number(q.count) || 0 }))} />
+      {card(tahapKini)}
+    </div>
+  );
+
   const tracker = can(perms, "order", "view") && (
     <SoTrackerCard desk="sample_admin" selectedEntity={selectedEntity} testPrefix={P} refreshKey={tick} currentUser={currentUser}
       showRefresh={false}
       onOpen={(r) => open(soTrackerLink(r))} onOpenFull={(r) => open(soTrackerLink(r))} />
   );
-  const pantau = tracker || split.pantau.length > 0 ? (
+  const pantau = hp ? tracker || null : tracker || split.pantau.length > 0 ? (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {tracker}
       {split.pantau.length > 0 && <div className={DESK_GRID_CLASS}>{split.pantau.map(card)}</div>}
@@ -147,7 +164,7 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
     <div data-testid="sample-desk" className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <ErrorNotice message={error} onRetry={() => load()} onDismiss={() => setError("")} testId={`${P}-error`} />
       <DeskFrame deskKey={DESK_KEY} testPrefix={P} help={HELP} notMine={data?.not_my_desk || []}
-        antrean={antrean} pantau={pantau} ready={!loading} onReload={() => { load(); setTick((t) => t + 1); }} />
+        antrean={(hp && antreanHp) || antrean} pantau={pantau} ready={!loading} onReload={() => { load(); setTick((t) => t + 1); }} />
       {payRow && (
         <SamplePaymentApproveDialog order={payRow} onClose={() => setPayRow(null)}
           onDone={() => {

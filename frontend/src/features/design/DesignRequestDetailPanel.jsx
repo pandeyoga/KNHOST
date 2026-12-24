@@ -1,22 +1,24 @@
 /**
- * DesignRequestDetailPanel — isi pop-up rincian **Permintaan Desain**.
+ * DesignRequestDetailPanel — isi pop-up rincian permintaan desain (dipakai layar Permintaan Desain dan Meja MD).
  *
- * Tata letak dua kolom: kiri = brief, desain Studio yang tertaut (pintu kerja desainer),
- * riwayat; kanan = fakta + tindakan. Keputusan ACC/revisi untuk permintaan yang sudah
- * tertaut desain dilakukan DI HALAMAN DESAIN (dengan nilai 0–2) — status di sini mengikuti.
+ * G7-L2 — urutannya mengikuti pekerjaan: permintaannya, hasil desainnya (unggah dan ajukan langsung di sini), lalu keterangan
+ * dan riwayat. Tombol keputusan di kaki jendela. Permintaan yang sudah punya desain diputus di halaman desainnya (ada nilai 0–2).
  */
 import { useState } from "react";
-import {
-  Ban, CalendarClock, CheckCircle2, ClipboardList, ExternalLink, Play, RotateCcw, Save, User,
-} from "lucide-react";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
-import { designRequestRounds, RevisionBadge, RoundBoxes } from "../../components/RevisionProgress";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
+import { designRequestRounds, RevisionBadge, ROUND_RESULT_STYLE } from "../../components/RevisionProgress";
+import StatusBadge from "../../components/StatusBadge";
+import { canCurrent } from "../../config/roles";
 import { askReason } from "../../services/confirmService";
 import { notifySuccess } from "../../utils/feedback";
+import { formatDateTime } from "../../utils/formatters";
+import { Bagian, DaftarNilai, Isian, KakiPanel } from "../purchasing/daftarBagian";
 import { openRnd } from "../rnd/rndDeepLink";
+import { nadaPil } from "../rnd/rndMeta";
 import LinkedDesignsPanel from "./LinkedDesignsPanel";
 import ReferenceGallery from "./ReferenceGallery";
 import {
@@ -24,41 +26,23 @@ import {
   DSR_STATUS_LABEL, DSR_STEPS, getDesignRequest, rejectDesignRequest, startDesignRequest,
   submitDesignRequest, updateDesignRequest, uploadReference,
 } from "./designRequestsApi";
-import { canCurrent } from "../../config/roles";
-import { formatDateTime } from "../../utils/formatters";
 
-function Row({ label, children, testId }) {
+/** Tahap permintaan dalam satu baris; tahap sekarang tebal. */
+function Tahap({ status }) {
+  const kini = status === "revision" ? 2 : DSR_STEPS.findIndex((s) => s.key === status);
+  if (status === "cancelled") return null;
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-kn-neutral-soft py-1.5 last:border-0">
-      <span className="text-fs-12 text-kn-text-2">{label}</span>
-      <span data-testid={testId} className="text-right text-fs-12 font-semibold text-kn-text">{children}</span>
-    </div>
-  );
-}
-
-function Stepper({ status }) {
-  const idx = status === "revision" ? 2 : DSR_STEPS.findIndex((s) => s.key === status);
-  const cur = status === "draft" ? -1 : idx;
-  return (
-    <ol className="flex flex-wrap items-center gap-1" data-testid="dsr-stepper">
-      {DSR_STEPS.map((s, i) => {
-        const state = status === "cancelled" ? "todo" : status === "revision" && i === 2 ? "warn" : i < cur ? "done" : i === cur ? "cur" : "todo";
-        const cls = { done: "bg-kn-success-solid text-white", cur: "bg-kn-action text-white", warn: "bg-kn-danger text-white", todo: "bg-kn-neutral-soft text-kn-text-2" }[state];
-        return (
-          <li key={s.key} className="flex items-center gap-1" data-testid={`dsr-step-${s.key}`}>
-            <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-fs-12 font-semibold ${cls}`}>
-              {i + 1}. {state === "warn" ? "Revisi" : s.label}
-            </span>
-            {i < DSR_STEPS.length - 1 && <span className="h-px w-3 bg-kn-divider" />}
-          </li>
-        );
-      })}
-      {status === "cancelled" && <li className="rounded-full bg-kn-text-2 px-2.5 py-1 text-fs-12 font-semibold text-white">Dibatalkan</li>}
+    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-14 text-kn-text-2" data-testid="dsr-stepper">
+      {DSR_STEPS.map((s, i) => (
+        <li key={s.key} data-testid={`dsr-step-${s.key}`} aria-current={i === kini ? "step" : undefined} className={i === kini ? "font-semibold text-kn-text" : ""}>
+          {i > 0 && <span className="mr-2 font-normal text-kn-text-2" aria-hidden="true">›</span>}{i === 2 && status === "revision" ? "Revisi" : s.label}
+        </li>
+      ))}
     </ol>
   );
 }
 
-export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose }) {
+export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [assignee, setAssignee] = useState(doc.assigned_to || "");
@@ -107,179 +91,109 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
     await run(() => cancelDesignRequest(doc.id, alasan), "Permintaan dibatalkan.");
   }
 
+  const bukaDesain = () => openRnd({ view: "rnd-designs", designId: (designs.filter((x) => x.studio).pop() || designs[designs.length - 1]).id });
+  const bisaMulai = canWork && ["assigned", "revision"].includes(doc.status) && designs.length > 0;
+  const bisaAjukan = canSubmitReq && doc.status === "draft";
+  const putusDiSini = canDecide && doc.status === "delivered" && !doc.studio_linked;
+  const putusDiDesain = canDecide && doc.status === "delivered" && doc.studio_linked && designs.length > 0;
+  const adaTindakan = (canCancelReq && active) || bisaMulai || putusDiSini || putusDiDesain || bisaAjukan;
+
   return (
-    <div data-testid="dsr-detail-panel" className="grid gap-3">
-      {/* ── Kepala ── */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="kicker">Permintaan Desain</p>
-          <p data-testid="dsr-detail-number" className="text-fs-16 font-bold text-kn-text">{doc.number}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-fs-12 text-kn-text-2">
-            {hasCats ? (
-              <>
-                <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="dsr-detail-category">{doc.category_name || doc.category_code}</span>
-                <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="dsr-detail-dcategory">{doc.design_category_name || doc.design_category_code}</span>
-              </>
-            ) : <span className="rounded-full bg-kn-danger-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-danger-text">kategori belum diisi</span>}
-            <span>· {doc.source_label}</span>
-            {doc.so_number && <span>· pesanan <b>{doc.so_number}</b></span>}
-            {doc.customer_name && <span>· {doc.customer_name}</span>}
-          </p>
-        </div>
-        <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-          <span data-testid="dsr-detail-status" className={`status-pill ${DSR_STATUS_CLASS[doc.status] || "pill-muted"}`}>
-            {DSR_STATUS_LABEL[doc.status] || doc.status}
-          </span>
-          <RevisionBadge count={doc.revision_count} testId="dsr-detail-revision" />
-        </span>
-      </div>
-      <Stepper status={doc.status} />
+    <div data-testid="dsr-detail-panel" className="grid gap-5 px-0.5">
+      <header className="pr-12">
+        <h3 className="flex flex-wrap items-center gap-2 text-fs-16 font-semibold">
+          <span data-testid="dsr-detail-number">{doc.number}</span>
+          <span data-testid="dsr-detail-status"><StatusBadge status={doc.status} tone={nadaPil(DSR_STATUS_CLASS[doc.status])} label={DSR_STATUS_LABEL[doc.status] || doc.status} /></span>
+          {doc.revision_count > 0 && <RevisionBadge count={doc.revision_count} testId="dsr-detail-revision" />}
+        </h3>
+        <p className="mt-0.5 text-fs-14 text-kn-text-2">
+          {hasCats ? <><span data-testid="dsr-detail-category">{doc.category_name || doc.category_code}</span>, <span data-testid="dsr-detail-dcategory">{doc.design_category_name || doc.design_category_code}</span></>
+            : <span className="text-kn-warning-text">Kategori belum diisi</span>}
+          {[doc.source_label, doc.so_number && `pesanan ${doc.so_number}`, doc.customer_name].filter(Boolean).map((t) => <span key={t}>, {t}</span>)}
+        </p>
+        <div className="mt-2"><Tahap status={doc.status} /></div>
+      </header>
 
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="dsr-detail-error" />}
       {doc.status === "revision" && doc.reject_reason && (
-        <div className="rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text" data-testid="dsr-detail-revision-note">
-          <b>Catatan revisi:</b> {doc.reject_reason}
+        <p className="notice-bar warning" data-testid="dsr-detail-revision-note"><span>Diminta revisi: {doc.reject_reason}</span></p>
+      )}
+      {doc.cancelled_reason && <p className="notice-bar info" data-testid="dsr-detail-cancel-reason"><span>Dibatalkan: {doc.cancelled_reason}</span></p>}
+
+      <Bagian judul="Permintaan">
+        <p data-testid="dsr-detail-brief" className="whitespace-pre-wrap text-fs-14">{doc.brief}</p>
+        <WantedColors colors={doc.color_targets} testId="dsr-detail-colors" className="mt-2" />
+        <div className="mt-3">
+          <ReferenceGallery requestId={doc.id} files={doc.references || []} canEdit={canRefs} busy={busy}
+            onPick={(list) => run(async () => { for (const f of list) await uploadReference(doc.id, f); },
+              `${list.length} gambar contoh ditambahkan${designs.length ? ", ikut ke desainnya" : ""}.`)}
+            onRemove={(f) => run(() => deleteReference(doc.id, f.id), "Gambar contoh dihapus.")} />
         </div>
+      </Bagian>
+
+      <LinkedDesignsPanel doc={doc} canWork={canWork}
+        onChanged={async (fresh, pesan) => {
+          notifySuccess("Berhasil", pesan || "Desain ditautkan.");
+          onChanged?.(fresh || await getDesignRequest(doc.id));
+        }}
+        onError={(e) => setErr(typeof e === "string" ? e : apiText(e, "Belum berhasil. Coba lagi."))} />
+
+      {canAssign && active && (
+        <Bagian judul={doc.assigned_to ? "Penugasan" : "Tugaskan desainer"} testId="dsr-assign-box">
+          <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
+            <Isian label="Desainer"><KNSelect data-testid="dsr-assign-select" value={assignee} onValueChange={setAssignee}
+              options={(meta?.designers || []).map((d) => ({ value: d.id, label: d.has_account ? d.name : `${d.name} (belum punya akun)` }))}
+              className="field" placeholder="Pilih desainer" searchable /></Isian>
+            <Isian label="Tenggat"><KNDatePicker data-testid="dsr-assign-due" value={due} onChange={setDue} placeholder="Pilih tanggal" /></Isian>
+            <Button testId="dsr-assign-button" disabled={busy || !assignee} onClick={() => run(() => assignDesignRequest(doc.id, assignee, due), "Permintaan ditugaskan.")}>
+              {doc.assigned_to ? "Ubah penugasan" : "Tugaskan"}</Button>
+          </div>
+        </Bagian>
       )}
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
-        {/* ── Kiri ── */}
-        <div className="grid gap-3">
-          <div className="section-card section-pad">
-            <p className="text-fs-12 font-bold text-kn-text-2">Brief</p>
-            <p data-testid="dsr-detail-brief" className="mt-1 whitespace-pre-wrap text-fs-13 leading-relaxed text-kn-text">{doc.brief}</p>
-            <WantedColors colors={doc.color_targets} testId="dsr-detail-colors" className="mt-2" />
-            <div className="mt-3 border-t border-kn-neutral-soft pt-2.5">
-              <ReferenceGallery requestId={doc.id} files={doc.references || []} canEdit={canRefs} busy={busy}
-                onPick={(list) => run(async () => { for (const f of list) await uploadReference(doc.id, f); },
-                  `${list.length} gambar referensi ditambahkan${(doc.designs || []).length ? " — ikut ke desain tertaut." : "."}`)}
-                onRemove={(f) => run(() => deleteReference(doc.id, f.id), "Gambar referensi dihapus.")} />
-            </div>
+      {canEditCats && active && !hasCats && (
+        <Bagian judul="Lengkapi kategori" testId="dsr-category-box">
+          <p className="mb-2 text-fs-14 text-kn-text-2">Tanpa kategori, desainer belum bisa membuat desainnya karena kodenya dibentuk dari sini.</p>
+          <div className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+            <Isian label="Kategori pattern"><KNSelect data-testid="dsr-edit-category" value={cat} onValueChange={setCat} options={patternOpts} className="field" placeholder="Pilih" searchable /></Isian>
+            <Isian label="Kategori desain"><KNSelect data-testid="dsr-edit-dcategory" value={dcat} onValueChange={setDcat} options={designOpts} className="field" placeholder="Pilih" /></Isian>
+            <Button testId="dsr-save-category" disabled={busy || !cat || !dcat} onClick={() => run(() => updateDesignRequest(doc.id, { category_code: cat, design_category_code: dcat }), "Kategori disimpan.")}>Simpan kategori</Button>
           </div>
+        </Bagian>
+      )}
 
-          <LinkedDesignsPanel doc={doc} canWork={canWork}
-            onChanged={async (fresh, gotoDesignId) => {
-              notifySuccess("Berhasil", gotoDesignId ? "Desain dibuat — membuka Design Studio." : "Desain ditautkan.");
-              onChanged?.(fresh || await getDesignRequest(doc.id));
-              if (gotoDesignId) openRnd({ view: "rnd-designs", designId: gotoDesignId });
-            }}
-            onError={(e) => setErr(apiText(e, "Aksi gagal."))} />
+      <Bagian judul="Keterangan">
+        <DaftarNilai isi={[
+          ["Diminta oleh", doc.requested_by, "dsr-detail-requester"],
+          ["Desainer", doc.assigned_name || "Belum ditugaskan", "dsr-detail-assignee"],
+          ["Tenggat", doc.due_date && <span className={doc.is_overdue ? "text-kn-danger-text" : ""}>{formatDateId(doc.due_date, "dd MMM yyyy")}{doc.is_overdue ? " terlambat" : ""}</span>, "dsr-detail-due"],
+          ["Diminta revisi", doc.revision_count ? `${doc.revision_count} kali` : "Belum pernah", "dsr-detail-revisions"],
+          ...rounds.map((r) => [r.title, `${r.sub ? `${formatDateId(r.sub, "dd MMM yyyy")}, ` : ""}${(ROUND_RESULT_STYLE[r.result] || ROUND_RESULT_STYLE.draft).label}`, `dsr-round-${r.key}`]),
+        ]} testId="dsr-rounds-progress" />
+      </Bagian>
 
-          <div className="section-card section-pad">
-            <p className="text-fs-12 font-bold text-kn-text-2">Riwayat</p>
-            <div data-testid="dsr-detail-history" className="mt-1 grid gap-1">
-              {(doc.history || []).slice().reverse().map((h, i) => (
-                <div key={`${h.at}-${i}`} className="flex items-start gap-2 text-fs-12">
-                  <CalendarClock size={12} className="mt-0.5 shrink-0 text-kn-text-2" />
-                  <span className="text-kn-neutral">
-                    <strong>{h.label}</strong> · {h.actor} · {formatDateTime(h.at)}
-                    {h.note ? <span className="text-kn-text-2"> — {h.note}</span> : null}
-                  </span>
-                </div>
-              ))}
-              {(doc.history || []).length === 0 && <p className="text-fs-12 text-kn-text-2">Belum ada riwayat.</p>}
-            </div>
-          </div>
-        </div>
+      <Bagian judul="Riwayat">
+        <ol data-testid="dsr-detail-history" className="divide-y divide-kn-row text-fs-14">
+          {(doc.history || []).slice().reverse().map((h, i) => (
+            <li key={`${h.at}-${i}`} className="py-1.5">
+              {h.label}{h.note ? `: ${h.note}` : ""}
+              <span className="block text-fs-12 text-kn-text-2">{h.actor}, {formatDateTime(h.at)}</span>
+            </li>
+          ))}
+          {(doc.history || []).length === 0 && <li className="py-1.5 text-kn-text-2">Belum ada riwayat.</li>}
+        </ol>
+      </Bagian>
 
-        {/* ── Kanan ── */}
-        <div className="grid content-start gap-3">
-          <div className="section-card section-pad">
-            <Row label="Diminta oleh" testId="dsr-detail-requester">{doc.requested_by || "—"}</Row>
-            <Row label="Desainer" testId="dsr-detail-assignee">{doc.assigned_name || "Belum ditugaskan"}</Row>
-            <Row label="Tenggat" testId="dsr-detail-due">
-              <span className={doc.is_overdue ? "text-kn-danger-text" : ""}>{doc.due_date ? formatDateId(doc.due_date) : "—"}{doc.is_overdue ? " · lewat" : ""}</span>
-            </Row>
-            <Row label="Desain tertaut" testId="dsr-detail-versions">{designs.length || doc.versions || 0}</Row>
-            <Row label="Putaran revisi" testId="dsr-detail-revisions">{doc.revision_count || 0}</Row>
-            {rounds.length > 0 && (
-              <div className="pt-1.5">
-                <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Progres ronde</p>
-                <RoundBoxes items={rounds} testPrefix="dsr-round" testId="dsr-rounds-progress" />
-              </div>
-            )}
-            {doc.cancelled_reason && <Row label="Alasan pembatalan" testId="dsr-detail-cancel-reason">{doc.cancelled_reason}</Row>}
-          </div>
-
-          <div className="section-card grid gap-2 section-pad">
-            <p className="text-fs-12 font-bold text-kn-text-2">Tindakan</p>
-
-            {canDecide && doc.status === "delivered" && (
-              doc.studio_linked ? (
-                <div className="rounded-lg bg-kn-action-soft p-2.5 text-fs-12 text-kn-action" data-testid="dsr-decide-in-studio">
-                  Desain sudah diajukan desainer. Beri <b>nilai (0–2)</b> lalu <b>ACC</b> atau <b>minta revisi</b> di halaman desain — status permintaan mengikuti otomatis.
-                  <button type="button" data-testid="dsr-open-studio-button" className="primary-button mt-2 w-full"
-                    onClick={() => openRnd({ view: "rnd-designs", designId: (designs.filter((x) => x.studio).pop() || designs[designs.length - 1]).id })}>
-                    <ExternalLink size={13} /> Nilai & putuskan di Design Studio
-                  </button>
-                </div>
-              ) : (
-                <div className="grid gap-1.5">
-                  <button data-testid="dsr-approve-button" className="primary-button" disabled={busy}
-                    onClick={() => run(() => approveDesignRequest(doc.id, ""), "Desain disetujui.")}>
-                    <CheckCircle2 size={13} /> Setujui (ACC)
-                  </button>
-                  <button data-testid="dsr-reject-button" className="secondary-button" disabled={busy} onClick={mintaRevisi}>
-                    <RotateCcw size={13} /> Minta revisi
-                  </button>
-                </div>
-              )
-            )}
-
-            {canAssign && active && (
-              <div className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2" data-testid="dsr-assign-box">
-                <label className="block">
-                  <span className="field-label">Tugaskan ke desainer</span>
-                  <KNSelect data-testid="dsr-assign-select" value={assignee} onValueChange={setAssignee}
-                    options={(meta?.designers || []).map((d) => ({ value: d.id, label: d.has_account ? d.name : `${d.name} (belum punya akun)` }))}
-                    className="field" placeholder="Pilih desainer" searchable />
-                </label>
-                <label className="block">
-                  <span className="field-label">Tenggat</span>
-                  <KNDatePicker data-testid="dsr-assign-due" value={due} onChange={setDue} placeholder="Pilih tenggat" />
-                </label>
-                <button data-testid="dsr-assign-button" className="primary-button" disabled={busy || !assignee}
-                  onClick={() => run(() => assignDesignRequest(doc.id, assignee, due), "Permintaan ditugaskan.")}>
-                  <User size={13} /> {doc.assigned_to ? "Ubah penugasan" : "Tugaskan"}
-                </button>
-              </div>
-            )}
-
-            {canEditCats && active && !hasCats && (
-              <div className="grid gap-1.5 rounded-lg border border-kn-danger-text bg-kn-danger-soft p-2" data-testid="dsr-category-box">
-                <p className="text-fs-12 text-kn-danger-text">Lengkapi kategori agar desainer bisa membuat desain dengan kode otomatis.</p>
-                <KNSelect data-testid="dsr-edit-category" value={cat} onValueChange={setCat} options={patternOpts} className="field" placeholder="Kategori Pattern" searchable />
-                <KNSelect data-testid="dsr-edit-dcategory" value={dcat} onValueChange={setDcat} options={designOpts} className="field" placeholder="Kategori Design" />
-                <button data-testid="dsr-save-category" className="secondary-button" disabled={busy || !cat || !dcat}
-                  onClick={() => run(() => updateDesignRequest(doc.id, { category_code: cat, design_category_code: dcat }), "Kategori disimpan.")}>
-                  <Save size={13} /> Simpan kategori
-                </button>
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-1.5">
-              {canSubmitReq && doc.status === "draft" && (
-                <button data-testid="dsr-submit-button" className="secondary-button" disabled={busy}
-                  onClick={() => run(() => submitDesignRequest(doc.id), "Permintaan diajukan.")}>
-                  <ClipboardList size={13} /> Ajukan
-                </button>
-              )}
-              {canWork && ["assigned", "revision"].includes(doc.status) && designs.length > 0 && (
-                <button data-testid="dsr-start-button" className="secondary-button" disabled={busy}
-                  onClick={() => run(() => startDesignRequest(doc.id), "Ditandai sedang dikerjakan.")}>
-                  <Play size={13} /> Tandai dikerjakan
-                </button>
-              )}
-              {canCancelReq && active && (
-                <button data-testid="dsr-cancel-button" className="secondary-button" disabled={busy} onClick={batalkan}>
-                  <Ban size={13} /> Batalkan
-                </button>
-              )}
-              <button data-testid="dsr-detail-close" className="secondary-button" onClick={onClose}>Tutup</button>
-            </div>
-          </div>
-        </div>
-      </div>
+      {adaTindakan && <KakiPanel>
+        {canCancelReq && active && <Button jenis="teks" testId="dsr-cancel-button" disabled={busy} onClick={batalkan}>Batalkan permintaan</Button>}
+        {bisaMulai && (
+          <Button testId="dsr-start-button" disabled={busy} onClick={() => run(() => startDesignRequest(doc.id), "Ditandai sedang dikerjakan.")}>Tandai dikerjakan</Button>
+        )}
+        {putusDiSini && <Button testId="dsr-reject-button" disabled={busy} onClick={mintaRevisi}>Minta revisi</Button>}
+        {putusDiSini && <Button jenis="utama" testId="dsr-approve-button" disabled={busy} onClick={() => run(() => approveDesignRequest(doc.id, ""), "Desain disetujui.")}>Setujui desain</Button>}
+        {putusDiDesain && <Button jenis="utama" testId="dsr-open-studio-button" title="Setujui atau minta revisi di halaman desainnya; status permintaan mengikuti" onClick={bukaDesain}>Nilai desain</Button>}
+        {bisaAjukan && <Button jenis="utama" testId="dsr-submit-button" disabled={busy} onClick={() => run(() => submitDesignRequest(doc.id), "Permintaan diajukan.")}>Ajukan permintaan</Button>}
+      </KakiPanel>}
     </div>
   );
 }

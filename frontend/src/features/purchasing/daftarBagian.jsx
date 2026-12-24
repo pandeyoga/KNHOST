@@ -47,9 +47,9 @@ export function CentangBaris({ checked, onChange, label, testId }) {
   );
 }
 
-/** Kaki tombol di dalam isi jendela rincian (panel yang menyimpan aksinya sendiri): menempel di bawah, rupa kaki jendela. */
+/** Kaki tombol di dalam isi `DetailModal framed` (panel yang menyimpan aksinya sendiri): menempel di bawah, rupa kaki jendela. */
 export const KakiPanel = ({ children, testId }) => (
-  <div className="kn-modal-foot sticky bottom-0 z-10 -mx-[18px] -mb-4 mt-4" data-testid={testId}><div className="kn-modal-actions">{children}</div></div>
+  <div className="kn-modal-foot sticky -bottom-4 z-10 -mx-4 -mb-4 mt-4" data-testid={testId}><div className="kn-modal-actions">{children}</div></div>
 );
 
 /** Saring badan usaha untuk endpoint daftar ("all" = semua PT yang boleh dilihat). */
