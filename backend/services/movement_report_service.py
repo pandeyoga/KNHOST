@@ -19,7 +19,7 @@ Aturan (rencana Task 4, B-6):
     fisik (`movement_catalog.status_fisik`). |selisih| > 0,01 → peringatan `SELISIH_BUKU` (angka tidak disembunyikan).
     Barang dalam perjalanan (roll ber-kind `transit`) = kolom info `dalam_perjalanan`, bukan bagian saldo.
     Celah yang diketahui ikut tampil sebagai selisih: Perintah Simpan (PA) menulis mutasinya saat tiba (roll berangkat
-    tanpa mutasi keluar), "celup ulang" ganti SKU tanpa mutasi keluar roll asal.
+    tanpa mutasi keluar).
   * Jenis tak dikenal (data lama) dihitung menurut tanda qty + peringatan `JENIS_TAK_DIKENAL`.
   * KODE Task 7 — ganti grade roll = pindah varian (`ganti_varian_grade`, SEPASANG baris −/+ di produk lama/baru):
     saldo PER PRODUK berpindah (pemeriksaan diri tetap cocok), tetapi barang tidak masuk/keluar gudang → baris itu
@@ -52,6 +52,7 @@ BATAS_KARTU = 5000       # baris kartu stok per permintaan (lebih → `terpotong
 BATAS_SEGMEN = 20000     # segmen ringkasan per permintaan (lebih → peringatan `TERPOTONG`)
 BATAS_CARI_ROLL = 500    # roll yang cocok dengan kata cari (lebih → peringatan `CARI_TERPOTONG`)
 BATAS_LOT = 200          # kode lot ERP yang cocok dengan saringan lot (teks label / kode lama → lot ERP)
+BATAS_LOT_ROLL = 2000    # roll yang mutasinya tidak menyebut lot (lebih → sisanya tetap "tanpa lot")
 PER = ("produk", "gudang", "lot")
 ARAH = ("masuk", "keluar", "pindah", "non_fisik")
 #: KODE Task 7 — jenis pindah varian grade: saldo produk berpindah, bukan barang masuk/keluar gudang.
@@ -229,6 +230,8 @@ class Saringan:
     location_view: bool = False
     #: Uji pakai T1 — kode lot ERP yang cocok dengan `lot` (dihitung SEKALI per permintaan oleh `_kode_lot`).
     lot_kode: Optional[List[str]] = None
+    #: G1-I (X1-11) — lot roll untuk mutasi yang tidak menyebut lot (dihitung SEKALI per permintaan, `_lot_dari_roll`).
+    lot_roll: Optional[Dict[str, str]] = None
 
 
 def saringan(dari: str = "", sampai: str = "", **kw: Any) -> Saringan:
@@ -263,14 +266,33 @@ async def _cakupan(koleksi: str, ctx: Any, f: Saringan, *, segmen: bool = True) 
     for kunci in ("product_id", "warehouse_id") if segmen else ():
         if getattr(f, kunci):
             q[kunci] = getattr(f, kunci)
+    if segmen and koleksi == "inventory_movements" and (f.lot or f.per == "lot"):
+        await _lot_dari_roll(f, q)
     if segmen and f.lot:
         kode = await _kode_lot(ctx, f)
         cocok = kode[0] if len(kode) == 1 else {"$in": kode}
         if koleksi == "inventory_movements":   # B-8 — pindah lot ikut lot ASALNYA juga (dibelah `tahap_lot`)
-            q = {"$and": [q, {"$or": [{"lot": cocok}, {"from_lot_code": cocok}]}]}
+            ids = [r for r, lot in (f.lot_roll or {}).items() if lot in kode]
+            tanpa = [{"lot": {"$in": ["", None]}, "roll_id": {"$in": ids}}] if ids else []
+            q = {"$and": [q, {"$or": [{"lot": cocok}, {"from_lot_code": cocok}, *tanpa]}]}
         else:
             q["lot"] = cocok
     return q
+
+
+async def _lot_dari_roll(f: Saringan, q: Dict[str, Any]) -> None:
+    """G1-I (X1-11) — beberapa penulis mutasi tidak menyebut lot (penghapusan BS, retur, opname lama); di tingkat lot
+    barisnya jatuh ke "tanpa lot" padahal rollnya ber-lot, jadi dua baris tampil selisih. Mutasi fisik tanpa lot memakai
+    lot rollnya sekarang. `q` = cakupan mutasi (PT, lokasi, produk, gudang)."""
+    if f.lot_roll is not None:
+        return
+    nol = [k for k, v in mc.MOVEMENT_TYPES.items() if v["arah"] in ("pindah", "non_fisik")]
+    ids = [r["_id"] for r in await db.inventory_movements.aggregate([
+        {"$match": {"$and": [q, {"lot": {"$in": ["", None]}, "roll_id": {"$nin": ["", None]},
+                                 "movement_type": {"$nin": nol}}]}},
+        {"$group": {"_id": "$roll_id"}}, {"$limit": BATAS_LOT_ROLL}]).to_list(BATAS_LOT_ROLL)]
+    f.lot_roll = {r["id"]: r["lot"] async for r in db.inventory_rolls.find(
+        {"id": {"$in": ids}, "lot": {"$nin": ["", None]}}, {"_id": 0, "id": 1, "lot": 1})} if ids else {}
 
 
 async def _kode_lot(ctx: Any, f: Saringan) -> List[str]:
@@ -370,13 +392,24 @@ def tahap_lot(f: Saringan, per: str) -> List[Dict[str, Any]]:
     `lot_move_qty` (panjang yang pindah) + `from_lot_code`/`to_lot_code`. Di tingkat produk/gudang efeknya 0 (tahap ini
     tidak dipakai); di tingkat LOT (ringkasan per lot, saringan lot: rincian, kartu stok, jumlah roll, selisih buku)
     baris itu dibelah dua: −L "keluar" dari lot asal dan +L "masuk" ke lot tujuan. Sesudah `tahap_arah`. Tanpa array
-    literal ber-field (database tiruan uji tidak mengevaluasinya): pasangan kode dibentuk `$concat` lalu `$split`."""
+    literal ber-field (database tiruan uji tidak mengevaluasinya): pasangan kode dibentuk `$concat` lalu `$split`.
+    Mutasi tanpa lot memakai lot rollnya (`_lot_dari_roll`, sudah dibaca `_cakupan`)."""
     if not (per == "lot" or f.lot):
         return []
     pindah = {"$gt": [{"$ifNull": ["$lot_move_qty", 0]}, 0]}
     dua = {"$split": [{"$concat": [_teks("$from_lot_code"), _PISAH, _teks("$to_lot_code")]}, _PISAH]}
     sisi_asal = {"$eq": ["$_li", 0]}
-    tahap: List[Dict[str, Any]] = [
+    tahap: List[Dict[str, Any]] = []
+    if f.lot_roll:
+        kosong = {"$eq": [_teks("$lot"), ""]}
+        # Elemen penutup menjamin `$filter` selalu berhasil menemukan sesuatu.
+        peta = [{"r": r, "l": lot} for r, lot in f.lot_roll.items()] + [{"r": "", "l": ""}]
+        cocok = {"$filter": {"input": {"$literal": peta}, "as": "x",
+                             "cond": {"$or": [{"$eq": ["$$x.r", "$roll_id"]}, {"$eq": ["$$x.r", ""]}]}}}
+        tahap = [{"$addFields": {"_lr": {"$cond": [kosong, cocok, [{"r": "", "l": ""}]]}}},
+                 {"$addFields": {"_lr": {"$arrayElemAt": ["$_lr", 0]}}},
+                 {"$addFields": {"lot": {"$cond": [kosong, "$_lr.l", "$lot"]}}}]
+    tahap += [
         {"$addFields": {"_lm": {"$cond": [pindah, dua, {"$split": [_teks("$lot"), _PISAH]}]}}},
         {"$unwind": {"path": "$_lm", "includeArrayIndex": "_li"}},
         {"$addFields": {"lot": "$_lm",

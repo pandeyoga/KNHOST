@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request, HTTPException, Query
 from db import db
 from dependencies import require_permission, current_user, audit
 from core_utils import now_iso, safe_doc
+from services.book_date import tanggal_buku
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import (
     PurchaseRequisitionCreate, PurchaseRequisitionDecision, PurchaseRequisitionConvert,
@@ -110,7 +111,7 @@ async def eligible_suppliers(request: Request, product_ids: str = Query("")) -> 
     pids = [p for p in product_ids.split(",") if p]
     by_product: Dict[str, List[str]] = {p: [] for p in pids}
     if pids:
-        today = now_iso()[:10]
+        today = tanggal_buku()   # G1-I (X1-13) — tanggal WIB
         async for c in db.supplier_contracts.find({"product_id": {"$in": pids}, "status": "active", "partner_kind": {"$in": ["supplier", None, ""]}},
                                                   {"_id": 0, "product_id": 1, "partner_id": 1, "valid_to": 1}):
             if not c.get("valid_to") or c["valid_to"] >= today:

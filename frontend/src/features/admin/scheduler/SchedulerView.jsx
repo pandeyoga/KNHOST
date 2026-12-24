@@ -109,7 +109,8 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
       if (data.status === "failed") {
         flash(`Pengingat gagal: ${data.error || "sebabnya tidak tercatat"}`, "err");
       } else {
-        flash(`${data.job_label}: ${data.created} pemberitahuan baru.`);
+        flash(`${data.job_label}: ${data.created} pemberitahuan baru${data.gagal ? `, ${data.gagal} gagal. Rinciannya di Riwayat jalan` : ""}.`,
+          data.status === "sebagian" ? "err" : "ok");
       }
       await Promise.all([load(), loadOutbox()]);
     } catch (e) {
@@ -125,7 +126,8 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
     setRunningAll(true);
     try {
       const { data } = await axios.post(`${API}/scheduler/jobs/all/run`, {});
-      flash(`Semua pengingat dijalankan: ${data.created} pemberitahuan baru${data.failed ? `, ${data.failed} gagal` : ""}.`, data.failed ? "err" : "ok");
+      flash(`Semua pengingat dijalankan: ${data.created} pemberitahuan baru${data.failed ? `, ${data.failed} gagal` : ""}${data.partial ? `, ${data.partial} sebagian gagal` : ""}.`,
+        data.failed || data.partial ? "err" : "ok");
       await Promise.all([load(), loadOutbox()]);
     } catch (e) {
       flash(apiErrorText(e, "Gagal menjalankan semua pengingat."), "err");
@@ -227,6 +229,7 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
             { testId: "sched-kpi-jobs", label: "Pengingat aktif", value: `${summary?.jobs_enabled ?? 0} dari ${summary?.jobs_total ?? 0}`, active: tab === "jobs" && saring === "aktif",
               onClick: keTab("jobs", () => setSaring(tab === "jobs" && saring === "aktif" ? "" : "aktif")) },
             { testId: "sched-kpi-failed", label: "Gagal hari ini", value: summary?.failed_today ?? 0, tone: "var(--kn-danger-text)", active: tab === "runs" && runStatus === "failed",
+              hint: summary?.partial_today ? `${formatQty(summary.partial_today)} lagi gagal sebagian` : "",
               onClick: keTab("runs", () => setRunStatus("failed")) },
             { testId: "sched-kpi-runs", label: "Jalan hari ini", value: summary?.runs_today ?? 0, active: tab === "runs" && !runStatus,
               hint: `${formatQty(summary?.notifications_today ?? 0)} pemberitahuan dibuat, ${formatQty(summary?.notifications_unread ?? 0)} belum dibaca siapa pun`, onClick: keTab("runs", () => setRunStatus("")) },

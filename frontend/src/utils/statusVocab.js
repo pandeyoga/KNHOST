@@ -115,6 +115,11 @@ export const DOMAIN_LABELS = {
     prepared: "Disiapkan", loaded: "Dimuat", in_transit: "Dalam perjalanan", delivered: "Terkirim",
     completed: "Selesai", failed: "Gagal kirim",
   },
+  // G7-L5 — akuntansi, pajak, SDM
+  tax_invoice: { draf: "Draf", normal: "Normal", pengganti: "Pengganti", diganti: "Diganti", batal: "Batal" },
+  input_tax: { recorded: "Tercatat", cancelled: "Batal" },
+  journal: { posted: "Terposting", void: "Dianulir" },
+  recurring: { aktif: "Aktif", jeda: "Dijeda", selesai: "Selesai" },
 };
 
 // ── 2. Nada ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -157,6 +162,11 @@ export const DOMAIN_TONE = {
   sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
   payment: { unpaid: "neutral" },
   ekatalog: { aktif: "success", kedaluwarsa: "warning", dicabut: "danger" },
+  // G7-L5 — akuntansi, pajak, SDM
+  tax_invoice: { draf: "neutral", normal: "success", pengganti: "success", diganti: "neutral", batal: "danger" },
+  input_tax: { recorded: "success", cancelled: "danger" },
+  journal: { posted: "success", void: "danger" },
+  recurring: { aktif: "success", jeda: "warning", selesai: "neutral" },
 };
 
 // ── 3. Ikon (nama ikon lucide; dipetakan ke komponen di `components/StatusBadge.jsx`) ─────────────────────────────

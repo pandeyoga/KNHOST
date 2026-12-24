@@ -19,6 +19,7 @@ from dependencies import require_permission, current_user, audit
 from core_utils import safe_doc
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas_hr_leave import LeaveRequestInput, OvertimeInput, LeaveDecisionInput, LeaveBalanceAdjust
+from pagination import is_paged, paged_with_counts
 from services import hr_leave_service as lv
 
 router = APIRouter(prefix="/api")
@@ -85,10 +86,17 @@ async def leave_status_counts(request: Request, entity_id: Optional[str] = Query
 async def list_leave_requests(request: Request, entity_id: Optional[str] = Query(None),
                               status: Optional[str] = Query(None),
                               employee_id: Optional[str] = Query(None),
-                              month: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
+                              month: Optional[str] = Query(None)) -> Any:
+    """Pengajuan cuti. G7-L5 — dengan `page`: satu halaman, `q` (nama/alasan), `counts` per status, dan `saldo` cuti tahun itu
+    di tiap baris (dibaca saja, tidak dihitung ulang); tanpa `page` tetap array seperti dulu."""
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("hr_leave_requests", {}, ctx, entity_id)
+    if is_paged(request):
+        out = await paged_with_counts(request, db.hr_leave_requests, lv.saring(scope, employee_id, "date_from", month),
+                                      ("employee_name", "reason"), status or "")
+        await lv.sisipkan_saldo(out["items"])
+        return out
     return await lv.list_leaves(scope, status, employee_id, month)
 
 
@@ -220,10 +228,14 @@ async def submit_my_overtime(payload: OvertimeInput, request: Request) -> Dict[s
 async def list_overtime_requests(request: Request, entity_id: Optional[str] = Query(None),
                                  status: Optional[str] = Query(None),
                                  employee_id: Optional[str] = Query(None),
-                                 month: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
+                                 month: Optional[str] = Query(None)) -> Any:
+    """Pengajuan lembur. G7-L5 — dengan `page`: satu halaman, `q` (nama/alasan), dan `counts` per status."""
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("hr_overtime", {}, ctx, entity_id)
+    if is_paged(request):
+        return await paged_with_counts(request, db.hr_overtime, lv.saring(scope, employee_id, "period", month),
+                                       ("employee_name", "reason"), status or "", sort_field="date")
     return await lv.list_overtime(scope, status, employee_id, month)
 
 

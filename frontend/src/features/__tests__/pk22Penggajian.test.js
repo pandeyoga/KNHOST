@@ -34,7 +34,8 @@ if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => 
 
 const ENT = [{ id: "ent_ksc", legal_name: "PT Kain Suka Cita", short_name: "KSC" },
   { id: "ent_kanda", legal_name: "CV Kanda", short_name: "Kanda" }];
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// G7-L5 — rincian dan menu aksi tampil di jendela (di luar pohon layar), jadi dicari juga di badan halaman.
+const q = (host, id) => document.body.querySelector(`[data-testid="${id}"]`);
 async function settle() { for (let i = 0; i < 6; i += 1) await act(async () => {}); }
 async function mount(el, { entity = "ent_ksc" } = {}) {
   const host = document.createElement("div");
@@ -80,6 +81,7 @@ describe("Proses Gaji", () => {
     const { host } = await mount(<PayrollRunsView selectedEntity="ent_ksc" />);
     await click(q(host, "payroll-run-prun_draft"));
     expect(q(host, "payroll-submit")).not.toBeNull();
+    await click(q(host, "payroll-menu"));
     expect(q(host, "payroll-recalc")).not.toBeNull();
     expect(q(host, "payroll-cancel")).not.toBeNull();
     expect(q(host, "payroll-void")).toBeNull();
@@ -97,6 +99,7 @@ describe("Proses Gaji", () => {
     const { host } = await mount(<PayrollRunsView selectedEntity="ent_ksc" />);
     await click(q(host, "payroll-run-prun_posted"));
     expect(q(host, "payroll-pay")).not.toBeNull();
+    await click(q(host, "payroll-menu"));
     expect(q(host, "payroll-cancel")).toBeNull();
     mockReason.mockResolvedValue("salah tunjangan transport");
     mockPost.mockResolvedValue({ data: RUN("void", { void_reason: "salah tunjangan transport", voided_by: "Budi",
@@ -122,6 +125,7 @@ describe("Proses Gaji", () => {
     const { host } = await mount(<PayrollRunsView selectedEntity="ent_ksc" />);
     await click(q(host, "payroll-run-prun_pending_approval"));
     expect(q(host, "payroll-approve")).toBeNull();
+    expect(q(host, "payroll-menu")).toBeNull();     // tidak ada aksi lain bagi yang hanya menyiapkan
     expect(q(host, "payroll-cancel")).toBeNull();   // batal yang diajukan butuh payroll.approve
     expect(q(host, "payroll-next-hint").textContent).toBe("Mengesahkan penggajian butuh izin mengesahkan gaji.");
     expect(nextStepHint("draft", { create: true })).toBe("");

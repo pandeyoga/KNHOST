@@ -15,7 +15,7 @@ from db import db
 
 # Field PII yang diredaksi untuk pemirsa tanpa permission hr.view_pii.
 PII_FIELDS = [
-    "npwp", "ptkp_status", "bpjs_kes_no", "bpjs_tk_no", "jkk_risk_class",
+    "nik", "npwp", "ptkp_status", "bpjs_kes_no", "bpjs_tk_no", "jkk_risk_class",
     "bank_name", "bank_acc_no", "bank_acc_name", "base_salary", "allowances",
 ]
 
@@ -80,6 +80,12 @@ def redact_employee_pii(doc: Dict[str, Any]) -> Dict[str, Any]:
             out[f] = None
     out["pii_redacted"] = True
     return out
+
+
+def tanpa_isian_tersembunyi(updates: Dict[str, Any]) -> Dict[str, Any]:
+    """Buang isian data pribadi yang kosong dari perubahan orang yang tidak bisa melihatnya: formulirnya mengirim balik
+    kolom tersembunyi sebagai kosong, dan itu tidak boleh menghapus nilai yang tersimpan. Nilai baru yang diketik tetap ikut."""
+    return {k: v for k, v in updates.items() if k not in PII_FIELDS or v not in (None, "", [], {})}
 
 
 def deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:

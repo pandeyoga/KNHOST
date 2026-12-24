@@ -166,7 +166,8 @@ describe("panel Setor pajak", () => {
     mockPost.mockImplementation(() => Promise.reject({ response: { status: 409, data: { detail: "Kas setor pajak ini sudah dicocokkan dengan mutasi bank — lepaskan dulu di Rekonsiliasi Bank." } } }));
     const { host } = await mount(<TaxRemittancePanel period="2026-10" />);
     const sebelum = mockGet.mock.calls.filter(([u]) => u.endsWith("/tax/remittances")).length;
-    await click(q(host, "setor-void-trm_2"));
+    await click(q(host, "setor-menu-trm_2"));
+    await click(q(document.body, "setor-void-trm_2"));
     expect(teks(q(host, "setor-aksi-error"))).toMatch(/lepaskan dulu/);
     expect(mockGet.mock.calls.filter(([u]) => u.endsWith("/tax/remittances")).length).toBeGreaterThan(sebelum);
   });
@@ -227,7 +228,8 @@ describe("panel Setor pajak", () => {
 
   test("batalkan: alasan wajib, kirim ke /void", async () => {
     const { host } = await mount(<TaxRemittancePanel period="2026-10" />);
-    await click(q(host, "setor-void-trm_2"));
+    await click(q(host, "setor-menu-trm_2"));
+    await click(q(document.body, "setor-void-trm_2"));
     expect(mockReason.mock.calls[0][0].title).toBe("Batalkan setor pajak KSC/STP-00002?");
     const [url, body] = mockPost.mock.calls[0];
     expect(url).toBe("/api/tax/remittances/trm_2/void");

@@ -2,23 +2,25 @@
  * CashFlowForecastView (FINANCE) — Proyeksi Arus Kas (AR/AP jatuh tempo).
  * Sumber: /api/finance/cashflow-forecast.
  * PK-16 — banner PT (`scope_meta`); gagal memuat → data dikosongkan.
+ * G7-L5 — tabel per jatuh tempo (klik = saring daftar di bawahnya), tanggal tidak lagi terpotong, dan uang keluar diberi
+ * keterangan bahwa baru tagihan tercatat yang dihitung.
  */
-import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useState } from "react";
-import {
-  ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine,
-} from "recharts";
-import {
-  RefreshCw, Wallet, ArrowDownCircle, ArrowUpCircle, LineChart as LineIcon, Clock,
-} from "lucide-react";
+import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from "recharts";
+import { ArrowDownCircle, ArrowUpCircle, Info, LineChart as LineIcon, RefreshCw, Wallet } from "lucide-react";
+import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
+import { IconButton } from "../../components/Button";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { HelpTip, ListToolbar } from "../../components/ListPageParts";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import usePagedRows from "../../hooks/usePagedRows";
 import { formatDate } from "../../utils/formatters";
-import {
-  FC, compactIDR, entityParam, chartTooltip,
-  KpiCard, Panel, EmptyState, formatCurrency,
-} from "./financeShared";
+import { angkaRp } from "./ReportTable";
+import { FC, KpiCard, Panel, chartTooltip, compactIDR, entityParam, formatCurrency } from "./financeShared";
 
 /** FE-13 — tooltip mengikuti MAKNA seri: "Keluar (AP)" digambar negatif tetapi dibaca sebagai besaran
  *  (konvensi arus keluar); saldo kumulatif & arus masuk mempertahankan TANDA — defisit tetap negatif. */
@@ -45,7 +47,12 @@ export default function CashFlowForecastView({ selectedEntity }) {
 
   useEffect(() => { load(); }, [load]);
 
+  const [daftar, setDaftar] = useState("ar");   // ar = uang masuk, ap = uang keluar
+  const [waktu, setWaktu] = useState("");
   const buckets = data?.buckets || [];
+  const ar = data?.ar_items || [];
+  const ap = data?.ap_items || [];
+  const saring = (it) => !waktu || it.bucket === waktu;
   const chartData = buckets.map((b) => ({
     label: b.label, inflow: b.inflow, outflow: -Math.abs(b.outflow), cumulative: b.cumulative_cash,
   }));
@@ -53,91 +60,87 @@ export default function CashFlowForecastView({ selectedEntity }) {
 
   return (
     <div data-testid="cashflow-forecast-view">
+      <ListToolbar testId="fcst-toolbar" actions={(
+        <>
+          <HelpTip label="Proyeksi kas" text="Uang masuk = tagihan pelanggan yang belum lunas, jatuh tempo menurut termin pelanggan. Uang keluar = tagihan pemasok dan tagihan biaya yang sudah dicatat, menurut jatuh temponya. Kas awal = saldo buku besar akun kas dan bank." />
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="fcst-refresh" onClick={load} />
+        </>
+      )}>
+        <FilterSelect testId="fcst-daftar" ariaLabel="Daftar yang dilihat" value={daftar} onChange={setDaftar} options={[
+          { key: "ar", label: "Uang masuk", count: ar.length }, { key: "ap", label: "Uang keluar", count: ap.length }]} />
+        <FilterSelect testId="fcst-waktu" ariaLabel="Jatuh tempo" value={waktu} onChange={(v) => setWaktu(v || "")}
+          options={[{ key: "", label: "Semua jatuh tempo" }, ...buckets.map((b) => ({ key: b.key, label: b.label }))]} />
+      </ListToolbar>
       <EntityScopeBanner meta={data?.scope_meta} />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+      <div className="kn-metrics mb-3" data-jumlah="4">
         {/* K-02 (26 Okt) — label sumber: kas = saldo buku besar akun kas & bank (angka utama "Kas & Bank"). */}
-        <KpiCard testId="fcst-kpi-cash" label="Kas Saat Ini" value={formatCurrency(data?.cash_now)} icon={Wallet} accent={FC.cash} tone="text-[#0058CC]" sub="Saldo buku besar akun kas & bank" />
-        <KpiCard testId="fcst-kpi-inflow" label="Estimasi Masuk (AR)" value={formatCurrency(data?.total_inflow)} icon={ArrowDownCircle} accent={FC.revenue} tone="text-[#1B7F4B]" />
-        <KpiCard testId="fcst-kpi-outflow" label="Estimasi Keluar (AP)" value={formatCurrency(data?.total_outflow)} icon={ArrowUpCircle} accent={FC.expense} tone="text-[#C0392B]" />
-        <KpiCard testId="fcst-kpi-projected" label="Proyeksi Kas Akhir" value={formatCurrency(data?.projected_cash)} icon={LineIcon} accent={FC.purple} tone={(data?.projected_cash ?? 0) >= 0 ? "text-[#6B219A]" : "text-[#C0392B]"} />
+        <KpiCard testId="fcst-kpi-cash" label="Kas saat ini" value={formatCurrency(data?.cash_now)} icon={Wallet} sub="Saldo buku besar akun kas dan bank" />
+        <KpiCard testId="fcst-kpi-inflow" label="Perkiraan uang masuk" value={formatCurrency(data?.total_inflow)} icon={ArrowDownCircle} sub="Tagihan pelanggan yang belum lunas" />
+        <KpiCard testId="fcst-kpi-outflow" label="Perkiraan uang keluar" value={formatCurrency(data?.total_outflow)} icon={ArrowUpCircle} sub="Belum lengkap: hanya tagihan tercatat" />
+        <KpiCard testId="fcst-kpi-projected" label="Perkiraan kas akhir" value={formatCurrency(data?.projected_cash)} icon={LineIcon} tone={(data?.projected_cash ?? 0) >= 0 ? "" : "text-kn-danger-text"} />
       </div>
-
-      <div className="flex items-center justify-end mb-3">
-        <button data-testid="fcst-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
+      <div className="notice-bar info mb-3" role="note" data-testid="fcst-outflow-note">
+        <Info size={16} className="shrink-0" aria-hidden="true" />
+        <span>Uang keluar belum lengkap: gaji, pajak, insentif, dan biaya yang belum ditagih belum dihitung, jadi kas akhir bisa lebih kecil dari perkiraan ini.</span>
       </div>
-
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fcst-error" />
 
-      {loading ? (
-        <div className="h-[300px] bg-[#F5F5F7] rounded animate-pulse" data-testid="fcst-loading" />
-      ) : !data ? null : (
+      {(loading || data) && (
         <>
-          <Panel title="Proyeksi Likuiditas per Bucket Jatuh Tempo" icon={LineIcon} testId="fcst-chart" className="mb-3">
-            {!hasFlow ? (
-              <EmptyState icon={Clock} title="Tidak ada piutang/hutang terbuka" hint="Semua tagihan sudah lunas atau belum ada transaksi jatuh tempo." testId="fcst-empty" />
-            ) : (
-              <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveTable testId="fcst-table" rows={buckets} rowKey="key" loading={loading} what="proyeksi kas" activeKey={waktu || undefined}
+            onRowClick={(b) => setWaktu((w) => (w === b.key ? "" : b.key))}
+            columns={[
+              { key: "label", header: "Jatuh tempo", mobile: "title", render: (b) => <b>{b.label}</b> },
+              { key: "inflow", header: "Uang masuk (Rp)", align: "right", priority: 1, render: (b) => angkaRp(b.inflow) },
+              { key: "outflow", header: "Uang keluar (Rp)", align: "right", priority: 2, render: (b) => angkaRp(b.outflow) },
+              { key: "cumulative_cash", header: "Kas sesudahnya (Rp)", align: "right", mobile: "amount",
+                render: (b) => <b className={b.cumulative_cash < 0 ? "text-kn-danger-text" : ""}>{angkaRp(b.cumulative_cash)}</b> },
+            ]} />
+          <div className="mt-4">
+            {daftar === "ar"
+              ? <DueList judul="Tagihan pelanggan yang belum lunas" items={ar.filter(saring)} loading={loading} testId="fcst-ar" pihak="Pelanggan" penuh={ar.length >= 100} />
+              : <DueList judul="Tagihan yang harus dibayar" items={ap.filter(saring)} loading={loading} testId="fcst-ap" pihak="Pemasok" penuh={ap.length >= 100} />}
+          </div>
+          {hasFlow && (
+            <Panel title="Uang masuk, uang keluar, dan kas menurut jatuh tempo" icon={LineIcon} testId="fcst-chart" className="mt-4">
+              <ResponsiveContainer width="100%" height={280}>
                 <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-                  <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-                  <YAxis tick={{ fontSize: 10 }} tickFormatter={compactIDR} width={56} />
+                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                  <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={58} />
                   <Tooltip formatter={forecastTooltip} {...chartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <ReferenceLine y={0} stroke="#C7C7CC" />
-                  <Bar dataKey="inflow" name="Masuk (AR)" fill={FC.revenue} radius={[4, 4, 0, 0]} maxBarSize={30} />
-                  <Bar dataKey="outflow" name="Keluar (AP)" fill={FC.expense} radius={[0, 0, 4, 4]} maxBarSize={30} />
-                  <Line type="linear" dataKey="cumulative" name="Posisi Kas Kumulatif" stroke={FC.purple} strokeWidth={2.5} dot={{ r: 3 }} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <ReferenceLine y={0} stroke={FC.muted} />
+                  <Bar dataKey="inflow" name="Uang masuk" fill={FC.revenue} radius={[4, 4, 0, 0]} maxBarSize={30} />
+                  <Bar dataKey="outflow" name="Uang keluar" fill={FC.expense} radius={[0, 0, 4, 4]} maxBarSize={30} />
+                  <Line type="linear" dataKey="cumulative" name="Kas sesudahnya" stroke={FC.cash} strokeWidth={2.5} dot={{ r: 3 }} />
                 </ComposedChart>
               </ResponsiveContainer>
-            )}
-          </Panel>
-
-          <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-2 gap-3">
-            <DueList title="Piutang (AR) Jatuh Tempo" icon={ArrowDownCircle} items={data.ar_items} tone="in" testId="fcst-ar" />
-            <DueList title="Hutang (AP) Jatuh Tempo" icon={ArrowUpCircle} items={data.ap_items} tone="out" testId="fcst-ap" />
-          </div>
+            </Panel>
+          )}
         </>
       )}
-      <p className="mt-2 text-[11px] text-[#9A9BA3]">Jatuh tempo AR = tanggal pesanan + termin pelanggan; AP = tanggal jatuh tempo tagihan. Posisi kas awal = saldo GL Kas/Bank.</p>
     </div>
   );
 }
 
-function DueList({ title, icon: Icon, items, tone, testId }) {
-  const arr = items || [];
-  const color = tone === "in" ? "text-[#1B7F4B]" : "text-[#C0392B]";
+function DueList({ judul, items, loading, testId, pihak, penuh = false }) {
+  const { pageRows, pager } = usePagedRows(items, { pageSize: 25, testId: `${testId}-pager` });
   return (
-    <Panel title={title} icon={Icon} testId={testId}>
-      {arr.length === 0 ? (
-        <p className="text-[11px] text-[#9A9BA3] py-4 text-center">Tidak ada tagihan terbuka.</p>
-      ) : (
-        <div className="overflow-auto max-h-[320px] rounded-md border border-[#EFF0F2]">
-          {/* G1-21 — tanpa min-w 460px: 4 kolom muat di setengah lebar 1440 (kolom Jatuh Tempo dulu tersembunyi). */}
-          <table className="w-full text-[12px]">
-            <thead className="sticky top-0 bg-[#FAFBFC]">
-              <tr className="whitespace-nowrap text-left text-[11px] font-bold uppercase text-[#8E8E93] border-b border-[#EFF0F2]">
-                <th className="px-3 py-2">No</th><th className="px-3 py-2">Pihak</th>
-                <th className="px-3 py-2 text-right">Nilai</th><th className="px-3 py-2 text-right">Jatuh Tempo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {arr.map((it, i) => (
-                <tr key={`${it.number}-${i}`} data-testid={`${testId}-row-${i}`} className="border-b border-[#F5F5F7] last:border-0">
-                  <td className="whitespace-nowrap px-3 py-1.5 font-semibold text-[#1C1C1E]">{it.number}</td>
-                  <td className="px-3 py-1.5 text-[#6B6B73] max-w-[160px] truncate" title={it.party}>{it.party}</td>
-                  <td className={`px-3 py-1.5 text-right tabular-nums font-semibold ${color}`}>{formatCurrency(it.amount)}</td>
-                  <td className="px-3 py-1.5 text-right text-[11px]">
-                    {/* Audit UI 24 Okt (073): tanggal ISO "2026-11-22" → "22 Nov 2026". */}
-                    <span className={`whitespace-nowrap ${it.days_to_due < 0 ? "text-[#C0392B] font-semibold" : "text-[#6B6B73]"}`}>{it.due_date ? formatDate(it.due_date) : "—"}</span>
-                    {it.days_to_due < 0 && <span className="block text-[11px] text-[#C0392B]">telat {Math.abs(it.days_to_due)} hari</span>}
-                    {it.due_basis === "estimate_not_shipped" && <span className="block text-[11px] text-[#8E8E93]">perkiraan · belum dikirim</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Panel>
+    <section>
+      <h3 className="mb-2 text-fs-14 font-bold">{judul}{penuh ? <span className="ml-2 text-fs-12 font-normal text-kn-text-2">100 yang paling dekat jatuh temponya</span> : null}</h3>
+      <ResponsiveTable testId={testId} rows={pageRows} rowKey={(it, i) => `${it.number}-${it.ref_number || ""}-${i}`} rowTestId={(_, i) => `${testId}-row-${i}`} loading={loading}
+        empty="Tidak ada tagihan pada jatuh tempo ini." footer={pager}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (it) => <b>{it.number}</b> },
+          { key: "party", header: pihak, mobile: "subtitle", lebar: 300 },
+          { key: "amount", header: "Sisa tagihan (Rp)", align: "right", mobile: "amount", render: (it) => angkaRp(it.amount) },
+          /* Audit UI 24 Okt (073): tanggal ISO "2026-11-22" → "22 Nov 2026". */
+          { key: "due_date", header: "Jatuh tempo", priority: 1, render: (it) => (it.due_date ? formatDate(it.due_date) : "—") },
+          { key: "ket", header: "Keterangan", mobile: "badge", render: (it) => (it.days_to_due < 0
+            ? <StatusBadge tone="danger" icon="alert" label={`Telat ${Math.abs(it.days_to_due)} hari`} />
+            : it.due_basis === "estimate_not_shipped" ? <StatusBadge tone="neutral" icon="clock" label="Perkiraan, belum dikirim" /> : `${it.days_to_due} hari lagi`) },
+        ]} />
+    </section>
   );
 }

@@ -105,10 +105,15 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
     "repair_cancel": _j("Perbaikan Dibatalkan", N),
     "repair_loss": _j("Susut Perbaikan", K),
     "repair_receive": _j("Terima Hasil Perbaikan", N),
+    # G1-I — celup ulang ke barang lain: keluar dari barang asal, masuk ke barang tujuan (susutnya `repair_loss`)
+    "repair_ganti_keluar": _j("Celup Ulang Jadi Barang Lain", K),
+    "repair_ganti_masuk": _j("Hasil Celup Ulang dari Barang Lain", M),
     # ── Retur ─────────────────────────────────────────────────────────────────────────────────────────────────
     "return_out": _j("Retur Keluar", K),
     "return_out_reversal": _j("Pembalikan Retur", M),
-    "goods_back": _j("Barang Kembali", M),
+    # G1-I (X1-10) — barang yang ditolak pemasok kembali: roll tetap stok fisik (karantina) selama di pemasok dan
+    # pengirimannya tidak menulis mutasi keluar → kembalinya hanya catatan. Pindah gudang = pasangan transfer.
+    "goods_back": _j("Barang Kembali", N),
     "qc_return_rejected_back": _j("Retur Beli Ditolak, Kembali ke Gudang", M),
     "return_quarantine_in": _j("Retur Masuk Karantina", M),
     "return_quarantine_out": _j("Karantina Retur Dikirim", K),

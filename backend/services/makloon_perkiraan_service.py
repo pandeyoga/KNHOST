@@ -25,12 +25,12 @@ def _r(v: Optional[float], n: int = 2) -> Optional[float]:
     return None if v is None else round(float(v), n)
 
 
-async def _rantai(product_id: str, entity_id: str) -> Dict[str, Any]:
+async def _rantai(product_id: str, entity_id: str, kontrak_pilihan: str = "") -> Dict[str, Any]:
     """Rantai + faktor maju tiap langkah. Simpul k = bahan langkah k+1 (k < n) atau barang jadi (k = n); faktor simpul =
     Π faktor langkah k+1…n (None bila ada langkah yang tidak bisa dihitung)."""
     from services import product_route_service as prs
     from fastapi import HTTPException
-    rr = await prs.rantai_rute(product_id, entity_id)
+    rr = await prs.rantai_rute(product_id, entity_id, kontrak_pilihan)
     if rr["reason"]:
         return {"reason": rr["reason"], **rr}
     steps = rr["out_steps"]
@@ -78,7 +78,7 @@ async def _jasa_sisa(langkah: List[Dict[str, Any]], k: int, qty: float, entity_i
     from services import contract_service as cs
     from services import uom_rules_service as uomr
     engine = await uomr.load_engine(entity_id or "")
-    total, q = 0.0, float(qty)
+    total, q, borongan = 0.0, float(qty), set()
     for lg in langkah[k:]:
         fx = lg["_fx"]
         out_q = q * float(fx["est"].get("factor") or 0)
@@ -90,9 +90,38 @@ async def _jasa_sisa(langkah: List[Dict[str, Any]], k: int, qty: float, entity_i
                                            override={}, engine=engine, label="perkiraan")
         except (cs.ContractError, uomr.UomRuleError):
             return None
-        total += float(plan.get("amount") or 0)
         q = out_q
+        if (contract or {}).get("tariff_basis") == "lot":   # K-81 — kontrak borongan ditagih sekali untuk semua langkahnya
+            if contract["id"] in borongan:
+                continue
+            borongan.add(contract["id"])
+        total += float(plan.get("amount") or 0)
     return total
+
+
+async def biaya_per_satuan(product_id: str, qty: float, *, entity_id: str, kontrak_pilihan: str = "") -> Dict[str, Any]:
+    """G1-H (X1-04) — perkiraan biaya makloon per satuan jadi untuk `qty` hasil: bahan (qty bahan rencana order × biaya
+    rata-rata stok bahan, atau harga pokoknya) dan jasa (tarif kontrak tiap langkah; borongan dibagi `qty`).
+    `kurang` = bagian yang belum bisa dihitung beserta alasannya; bagian itu None, tidak pernah nol diam-diam."""
+    from services import costing_service as cost
+    from services import product_route_service as prs
+    plan = await prs.plan_makloon(product_id, qty, entity_id, kontrak_pilihan)
+    if not plan.get("ready"):
+        return {"bahan": None, "jasa": None, "kurang": [str(plan.get("reason") or "rute makloon belum ada").rstrip(".")]}
+    if not plan.get("qty_ready"):
+        return {"bahan": None, "jasa": None, "kurang": [w.rstrip(".") for w in plan.get("warnings") or []]
+                or ["jumlah bahan belum bisa dihitung dari rute"]}
+    p, kurang = plan["payload"], []
+    r = await _rantai(product_id, entity_id, kontrak_pilihan)
+    jasa = await _jasa_sisa(r["langkah"], 0, float(p["material_qty"]), entity_id)
+    tanpa = [str(lg["tahap"] or lg["seq"]) for lg in r["langkah"] if not lg["_fx"].get("contract")]
+    if jasa is None or tanpa:
+        kurang.append(f"tarif {', '.join(tanpa)} belum ada di kontrak" if tanpa else "tarif kontrak belum bisa dihitung")
+    wac = float((await cost.wac_for_product(p["material_product_id"], entity_id)).get("wac") or 0)
+    if wac <= 0:
+        kurang.append(f"harga pokok bahan {p.get('material_sku') or p.get('material_name') or ''} belum ada".replace("  ", " "))
+    return {"bahan": _r(wac * float(p["material_qty"]) / qty) if wac > 0 else None,
+            "jasa": _r(jasa / qty) if jasa is not None and not (tanpa and jasa <= 0) else None, "kurang": kurang}
 
 
 async def _harga_po(rows: List[Dict[str, Any]]) -> Dict[tuple, float]:

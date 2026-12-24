@@ -72,7 +72,7 @@ test("Bagan Akun: Tambah Akun membuka pop-up (dulu form inline), isian lengkap, 
   ["coa-form-code", "coa-form-name", "coa-form-type", "coa-form-parent", "coa-form-postable-true", "coa-form-postable-false"]
     .forEach((id) => expect(q(host, id)).not.toBeNull());
   expect(q(host, "coa-form-submit").disabled).toBe(true);       // kode & nama wajib
-  await click(q(host, "coa-detail-1-1000"));
+  await click(q(host, "coa-row-1-1000"));   // G7-L5: klik baris membuka rincian
   expect(q(host, "coa-detail-modal").getAttribute("role")).toBe("dialog");
   expect(q(host, "coa-detail-tab-history")).not.toBeNull();     // izin audit.view
 });

@@ -58,6 +58,7 @@ def _cleanup():
     DB.inventory_movements.delete_many({"source_document": {"$in": REPAIRS}})
     DB.journal_entries.delete_many({"source_type": "repair_order", "source_id": {"$in": REPAIRS}})
     DB.repair_orders.delete_many({"id": {"$in": REPAIRS}})
+    DB.inventory_lots.delete_many({"source_ref.id": {"$in": REPAIRS}})
     from services.roll_service import rebuild_balance
     for p, w, o in segs:
         run(rebuild_balance(p, w, o))
@@ -101,7 +102,10 @@ def test_p7_kirim_keluar_atp_terima_susut_grade_lot_baru_biaya_dikapitalisasi_be
     done = r.json()
     assert done["status"] == "done" and done["total_shrink"] == 3.0 and done["actual_cost"] == 196000
     ra = DB.inventory_rolls.find_one({"id": a["id"]}, {"_id": 0})
-    assert ra["status"] == "available" and ra["length_remaining"] == 98 and ra["grade"] == "B" and ra["lot"] == f"DL-{T}"
+    assert ra["status"] == "available" and ra["length_remaining"] == 98 and ra["grade"] == "B"
+    # G1-I (X1-11): isian penerima = teks dye lot; roll memakai lot sungguhan (dulu teks itu menjadi kode lot tanpa master)
+    lot = DB.inventory_lots.find_one({"id": ra["lot_id"]}, {"_id": 0})
+    assert ra["dye_lot"] == f"DL-{T}" == lot["dye_lot"] and ra["lot"] == lot["lot_number"]
     # P7-K1 — nilai lama (100 × 20.000) + alokasi biaya (196.000 × 98/147) dibagi qty hasil
     assert abs(ra["unit_cost"] - (100 * 20000 + 196000 * 98 / 147) / 98) < 0.01
     assert ra["repair_history"][-1]["number"] == done["number"]

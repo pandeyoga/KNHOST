@@ -32,9 +32,11 @@ def _weight(v: Any) -> float:
 
 
 
-def compute_score(target: float, actual: float, score: Optional[float] = None) -> float:
+def compute_score(target: float, actual: float, score: Optional[float] = None,
+                  direction: Optional[str] = None) -> float:
     """Skor 0–150. Bila `score` diisi eksplisit → pakai itu (clamp 0..150).
-    Bila None → auto: min(actual/target,1.5)*100 (guard target>0)."""
+    Bila None → auto: min(actual/target,1.5)*100 (guard target>0). `direction="down"` (makin kecil makin baik):
+    min(target/actual,1.5)*100; aktual 0 = skor tertinggi."""
     if score is not None:
         try:
             s = float(score)
@@ -49,6 +51,8 @@ def compute_score(target: float, actual: float, score: Optional[float] = None) -
         return 0.0
     if t <= 0 or not math.isfinite(t) or not math.isfinite(a):
         return 0.0
+    if direction == "down":
+        return 150.0 if a <= 0 else round(max(0.0, min(t / a, 1.5)) * 100, 1)
     # G3 D4-KPI-SCORE-01 — jalur otomatis dibatasi 0..150 sama dengan jalur manual.
     return round(max(0.0, min(a / t, 1.5)) * 100, 1)
 
@@ -62,7 +66,8 @@ async def submit_kpi(emp: Dict[str, Any], payload: Dict[str, Any], actor_name: s
         raise ValueError("Periode harus bulan kalender YYYY-MM (01–12).")
     target = float(payload.get("target") or 0)
     actual = float(payload.get("actual") or 0)
-    score = compute_score(target, actual, payload.get("score"))
+    direction = payload.get("direction") or ""
+    score = compute_score(target, actual, payload.get("score"), direction)
     entity_id = emp.get("entity_id", "")
     doc = {
         "id": new_id("hkpi"),
@@ -70,7 +75,7 @@ async def submit_kpi(emp: Dict[str, Any], payload: Dict[str, Any], actor_name: s
         "entity_id": entity_id, "period": period,
         "metric": metric, "target": round(target, 2), "actual": round(actual, 2),
         "score": score, "weight": _weight(payload.get("weight")),
-        "note": payload.get("note", ""), "status": "recorded",
+        "note": payload.get("note", ""), "direction": direction, "status": "recorded",
         "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
     }
     await db.hr_kpi.insert_one(doc)
@@ -100,13 +105,16 @@ async def update_kpi(kpi_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
             updates[f] = float(patch[f])
     if patch.get("weight") is not None:
         updates["weight"] = _weight(patch["weight"])
+    if patch.get("direction"):
+        updates["direction"] = patch["direction"]
+    arah = updates.get("direction", cur.get("direction"))
     # hitung ulang skor: pakai nilai baru bila ada, fallback ke tersimpan
     new_target = updates.get("target", cur.get("target"))
     new_actual = updates.get("actual", cur.get("actual"))
     if "score" in patch:  # explicit (boleh None → auto)
-        updates["score"] = compute_score(new_target, new_actual, patch.get("score"))
-    elif any(k in updates for k in ("target", "actual")):
-        updates["score"] = compute_score(new_target, new_actual, None)
+        updates["score"] = compute_score(new_target, new_actual, patch.get("score"), arah)
+    elif any(k in updates for k in ("target", "actual", "direction")):
+        updates["score"] = compute_score(new_target, new_actual, None, arah)
     if not updates:
         raise ValueError("Tidak ada field valid untuk diupdate.")
     updates["updated_at"] = now_iso()

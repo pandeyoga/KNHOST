@@ -283,7 +283,7 @@ export const ROLE_NAV = {
       // Keuangan: uang masuk, piutang, denda, kas, pajak keluaran
       "keuangan", "finance-tower", "ar-aging", "advance-report", "payment-plans", "finance-cases",
       "cash-bank", "cash-management",
-      "akuntansi", "tax-hub", "tax-invoices",
+      "akuntansi", "tax-hub", "tax-invoices", "tax-output-recon",
       "store-credit",
       // 2026-09 — hutang jatuh tempo (Meja Finance) → PO hanya-lihat
       "pembelian", "purchase-orders", "purchasing",
@@ -308,7 +308,7 @@ export const ROLE_NAV = {
       // organisasi, lacak lapangan, mesin absen, dan KPI karyawan tetap Admin/Manajer.
       "hr-people", "hr-employees",
       "hr-attendance-hub", "hr-attendance", "hr-leave", "hr-overtime",
-      "hr-payroll-runs", "hr-pay-components",
+      "hr-payroll-runs", "hr-pay-components", "hr-pay-inputs",
       "settings-hr", "settings-cfg-hr", "hr-attendance-setup", "hr-holidays",
     ],
     remove: [],

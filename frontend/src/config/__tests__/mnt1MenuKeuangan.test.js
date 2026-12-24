@@ -57,8 +57,8 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     // G6-A (VB-3) — Hutang + "Tagihan Berulang" (tab ke-6), Buku Besar + "Jurnal Berulang".
     ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 4],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
-    // KA-9 — + Skema & Tarif.
-    ["hr-kpi-hub", 5], ["purchase-orders", 7],
+    // KA-9 — + Skema & Tarif. G7-L5 — Target & Aturan dipisah: Target Sales · Aturan Insentif (batas enam tab).
+    ["hr-kpi-hub", 6], ["purchase-orders", 7],
   ])("%s = %i tab", (hub, n) => {
     expect(hubTabsForRole(hub, "admin")).toHaveLength(n);
   });
@@ -74,17 +74,17 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("closing")).toEqual(["Daftar Periksa & Tutup", "Buka Periode", "Posting Gagal"]);
     expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Akun per Rekening", "Jurnal Berulang"]);   // G4-B T5 · G6-A
     expect(labels("fin-reports")).toEqual(["Laba-Rugi, Neraca & Arus Kas", "Profitabilitas", "Proyeksi Kas", "Anggaran", "Konsolidasi"]);
-    expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "PPN & PPh"]);
+    expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "Pencocokan PPN", "PPN & PPh"]);
     // PK-22 (Setoran Kewajiban) · PY-T1 (Komponen & Masukan; tab Slip Gaji dihapus — panel "Cari slip" di Proses Gaji).
     // PY-T4 — tab setoran berlabel "Setoran & Pajak" (bayar gaji + setoran BPJS/PPh 21).
-    expect(labels("hr-payroll-hub")).toEqual(["Proses Gaji", "Setoran & Pajak", "Komponen & Masukan"]);
+    expect(labels("hr-payroll-hub")).toEqual(["Proses Gaji", "Setoran & Pajak", "Komponen Gaji", "Masukan Bulanan"]);
     // KM-T1 — tab Meja Insentif "Target & Aturan" (`incentive-setup`); tab lama `incentive-rates` berlabel "Komisi Otomatis".
     // KM-T2 — tab "Capaian" (`incentive-capaian`) di urutan pertama.
     // KM-T3 — tab "Lembar Insentif" (`incentive-sheets`) sesudah Capaian; "Skema (Arsip)" tersembunyi (batas enam tab L3,
     // layarnya tetap terbuka lewat tautan di Lembar Insentif).
     // KM-T5 — "Kinerja Sales", "Komisi Otomatis", dan "Skema (Arsip)" dicabut (alias ke Capaian / Target & Aturan).
     // KA-9 — tab "Skema & Tarif" (`incentive-scheme`) sesudah Lembar Insentif; Komisi Otomatis & Skema (Arsip) aliasnya.
-    expect(labels("hr-kpi-hub")).toEqual(["Capaian", "Lembar Insentif", "Skema & Tarif", "Target & Aturan", "KPI Karyawan"]);
+    expect(labels("hr-kpi-hub")).toEqual(["Capaian", "Lembar Insentif", "Skema & Tarif", "Target Sales", "Aturan Insentif", "KPI Karyawan"]);
     expect(HUB_TABS["purchase-orders"].map((t) => t.view)).toContain("landed-cost");
     expect(HUB_TABS["settings-sales"].map((t) => t.view)).not.toContain("incentive-rates");
     expect(HUB_TABS["petty-cash"]).toBeUndefined();
@@ -197,7 +197,7 @@ describe("U7–U10 — menu per peran", () => {
     expect(m.keuangan["finance-tower"]).toEqual(["finance-desk", "finance-desk-pantau", "finance-tower", "bi-finance"]);
     // KM-T1, KM-T2; KM-T3 — + Lembar Insentif; KM-T5 — Kinerja Sales, Komisi Otomatis, Skema (Arsip) dicabut; KA-9 — +
     // Skema & Tarif.
-    expect(m.hrd["hr-kpi-hub"]).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "cs-kpi"]);
+    expect(m.hrd["hr-kpi-hub"]).toEqual(["incentive-capaian", "incentive-sheets", "incentive-scheme", "incentive-setup", "incentive-rules", "cs-kpi"]);
     expect(m.akuntansi.closing).toEqual(["closing", "period-unlock", "posting-failures"]);
   });
 });

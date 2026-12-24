@@ -109,7 +109,7 @@ export default function HrAnalyticsView({ selectedEntity }) {
         { testId: "kpi-payroll-net", label: "Gaji bersih", value: gaji(pay.net), hint: memuat ? "" : hasPayroll ? `Bruto ${rupiah(pay.gross)}` : alasanGaji },
       ]} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Kotak judul="Karyawan per departemen" jumlah={hc.total}>{isi(departemen, "Belum ada data karyawan.", <BatangNama testId="hr-analytics-departemen" rows={departemen} satuan="orang" />)}</Kotak>
         <Kotak judul="Karyawan menurut status kerja">{isi(jenis, "Belum ada data karyawan.", <BatangNama testId="hr-analytics-jenis" rows={jenis} satuan="orang" />)}</Kotak>
         <Kotak judul={`Kehadiran ${namaBulan(bulan)}`} bantuan={`${att.total ?? 0} catatan absensi. Telat ikut dihitung hadir.`}>

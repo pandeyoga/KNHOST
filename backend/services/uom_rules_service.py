@@ -354,6 +354,24 @@ async def _resolve_line_factor(line: Any, src_unit: str, target: str,
 
 
 # ═══ Konversi + JEJAK (D-07) ════════════════════════════════════════════════
+async def jumlah_dasar(line: Dict[str, Any], product: Dict[str, Any], qty: Any = None,
+                       engine: Optional[Dict[str, Any]] = None) -> float:
+    """G1-H (X1-03) — jumlah satu baris dokumen dalam SATUAN DASAR barangnya; `qty` = sebagian dari baris itu (satuan
+    dokumen), kosong = seluruhnya. Satu-satunya cara membandingkan jumlah dokumen dengan stok/hasil makloon.
+
+    Faktor yang sudah tercatat di baris (`quantity_base`) didahulukan; baris tanpa catatan dikonversi dengan aturan satuan
+    barang. Aturannya tidak ada → `UomRuleError` (tidak pernah dianggap 1:1)."""
+    total = parse_decimal(line.get("quantity"))
+    q = total if qty is None else parse_decimal(qty)
+    dasar = normalize_unit(product.get("base_unit") or line.get("base_unit") or line.get("unit") or "")
+    if normalize_unit(line.get("unit") or "") in ("", dasar):
+        return round(q, 3)
+    tercatat = parse_decimal(line.get("quantity_base"))
+    if tercatat > 0 and total > 0 and normalize_unit(line.get("base_unit") or "") == dasar:
+        return round(q * tercatat / total, 3)
+    return float((await convert_with_trail(product, q, line["unit"], dasar, engine=engine, line=line))["base_qty"])
+
+
 async def convert_with_trail(product: Dict[str, Any], qty: Any, from_unit: str,
                              to_unit: str = "", engine: Optional[Dict[str, Any]] = None,
                              context: str = "", line: Any = None) -> Dict[str, Any]:

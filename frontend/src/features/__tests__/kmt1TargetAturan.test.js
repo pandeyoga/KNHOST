@@ -6,7 +6,8 @@
 //  · pencocokan: "Cocok" / "Selisih Rp …" berikon + daftar penyebab; definisi "Berlaku sejak … (versi n)".
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import IncentiveSetupView, { alasanTidakBisaAtur, barisTarget, KETERANGAN_TARGET, KOSONG_KOMPONEN, kosongBulan, labelPeriode, pilihanPeriode,
+import IncentiveRulesView, { KOSONG_KOMPONEN, kosongBulan } from "../incentive/IncentiveRulesView";
+import IncentiveSetupView, { alasanTidakBisaAtur, barisTarget, KETERANGAN_TARGET, labelPeriode, pilihanPeriode,
   TEKS_SEMUA_PT, TEKS_TANPA_IZIN } from "../incentive/IncentiveSetupView";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
@@ -38,7 +39,7 @@ async function mount({ entity = "ent_kanda" } = {}) {
   await act(async () => {
     root.render(
       <EntityScopeProvider selectedEntity={entity} entities={ENT} canSwitch>
-        <AppNavProvider role="manager"><IncentiveSetupView /></AppNavProvider>
+        <AppNavProvider role="manager"><IncentiveSetupView /><IncentiveRulesView /></AppNavProvider>
       </EntityScopeProvider>);
   });
   await settle();

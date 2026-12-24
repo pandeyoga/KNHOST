@@ -17,9 +17,12 @@
 import { useRef, useState } from "react";
 import { Calculator, Plus, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button, { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDecimal, formatPeriod } from "../../utils/formatters";
 import { bulanIni, pilihanBulan } from "./MyIncentiveCard";
@@ -127,15 +130,16 @@ export default function SchemeSimulation({ entityId, roster, rosterAlasan = "" }
   const rows = hasil ? gabungSimulasi(hasil.sekarang?.breakdown, hasil.dengan_perubahan?.breakdown) : [];
   const totA = Number(hasil?.sekarang?.total_incentive || 0);
   const totB = Number(hasil?.dengan_perubahan?.total_incentive || 0);
+  const adaBatas = rows.some((r) => r.a?.dibatasi || r.b?.dibatasi);
   const tanda = Array.isArray(hasil?.tanda) ? hasil.tanda : [];
   return (
     <div className="space-y-3" data-testid="scheme-sim">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="w-[220px]"><span className="field-label">Sales</span>
+        <div className="w-full sm:w-[220px]"><span className="field-label">Sales</span>
           {rosterAlasan ? <p className="text-fs-12 text-kn-text-2" data-testid="scheme-sim-sales-denied">{rosterAlasan}</p> : (
             <KNSelect data-testid="scheme-sim-sales" className="field" value={sales} placeholder="Pilih sales"
               options={(roster || []).map((x) => ({ value: x.id, label: x.name }))} onValueChange={(v) => setSales(v || "")} />)}</div>
-        <div className="w-[200px]"><span className="field-label">Bulan</span>
+        <div className="w-full sm:w-[200px]"><span className="field-label">Bulan</span>
           <KNSelect data-testid="scheme-sim-month" className="field" value={bulan} options={pilihanBulan(bulanIni())}
             onValueChange={(v) => v && setBulan(v)} /></div>
       </div>
@@ -147,18 +151,17 @@ export default function SchemeSimulation({ entityId, roster, rosterAlasan = "" }
           return (
           <div key={i} className="space-y-1">
           <div className="flex flex-wrap items-end gap-2">
-            <div className="w-[180px]"><KNSelect data-testid={`scheme-sim-draft-cat-${i}`} className="field" value={d.kategori}
+            <div className="w-full sm:w-[180px]"><KNSelect data-testid={`scheme-sim-draft-cat-${i}`} className="field" value={d.kategori}
               placeholder="Kategori" options={kategori || []} onValueChange={(v) => { ubahDraf(i, { kategori: v || "", artikel: "", cari: "", q: "" }); muatArtikel(v); }} /></div>
-            <div className="w-[240px]"><KNSelect data-testid={`scheme-sim-draft-art-${i}`} className="field" value={d.artikel}
+            <div className="w-full sm:w-[240px]"><KNSelect data-testid={`scheme-sim-draft-art-${i}`} className="field" value={d.artikel}
               placeholder="Seluruh kategori" disabled={!d.kategori}
               options={[{ value: "", label: "Seluruh kategori" }, ...(daftar?.items || [])]} onValueChange={(v) => ubahDraf(i, { artikel: v || "" })} /></div>
             <div className="w-[170px]"><MoneyInput testId={`scheme-sim-draft-rate-${i}`} className="field" value={d.tarif} showPreview={false}
               onChange={(v) => ubahDraf(i, { tarif: v })} aria-label="Tarif percobaan per satuan dasar" /></div>
-            <button type="button" className="icon-button" aria-label="Hapus tarif percobaan" data-testid={`scheme-sim-draft-remove-${i}`}
-              onClick={() => setDraf((x) => x.filter((_, k) => k !== i))}><Trash2 size={13} className="text-kn-danger-text" /></button>
+            <IconButton icon={Trash2} label="Hapus tarif percobaan" testId={`scheme-sim-draft-remove-${i}`} onClick={() => setDraf((x) => x.filter((_, k) => k !== i))} />
           </div>
           {(terpotong || d.q || d.cari) && (
-            <div className="flex flex-wrap items-center gap-2 pl-[188px] text-fs-12 text-kn-text-2">
+            <div className="flex flex-wrap items-center gap-2 sm:pl-[188px] text-fs-12 text-kn-text-2">
               {terpotong && <span data-testid={`scheme-sim-draft-capped-${i}`}>{TEKS_ARTIKEL_TERPOTONG}</span>}
               <input className="field w-[220px]" data-testid={`scheme-sim-draft-search-${i}`} value={d.cari}
                 placeholder="Cari artikel (nama atau kode), tekan Enter" aria-label="Cari artikel tarif percobaan"
@@ -169,12 +172,10 @@ export default function SchemeSimulation({ entityId, roster, rosterAlasan = "" }
           </div>
           );
         })}
-        <button type="button" className="secondary-button btn-sm" data-testid="scheme-sim-draft-add" onClick={tambahDraf}>
-          <Plus size={13} aria-hidden="true" />Tambah tarif percobaan</button>
+        <Button kecil icon={Plus} testId="scheme-sim-draft-add" onClick={tambahDraf}>Tambah tarif percobaan</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid="scheme-sim-run" disabled={!sales || busy}
-          onClick={hitung}><Calculator size={13} aria-hidden="true" />{busy ? "Menghitung…" : "Hitung simulasi"}</button>
+        <Button jenis="utama" icon={Calculator} testId="scheme-sim-run" disabled={!sales || busy} onClick={hitung}>{busy ? "Menghitung…" : "Hitung simulasi"}</Button>
         {!sales && !rosterAlasan && <span className="text-fs-12 text-kn-text-2" data-testid="scheme-sim-why">{!roster
           ? "Daftar sales belum bisa dimuat (lihat bagian 1)." : roster.length ? "Pilih sales dulu." : "Belum ada sales di PT ini."}</span>}
       </div>
@@ -197,35 +198,20 @@ export default function SchemeSimulation({ entityId, roster, rosterAlasan = "" }
             <p className="text-fs-12 text-kn-text-2" data-testid="scheme-sim-actual">
               {`${TEKS_INFO_POTRET} ${formatCurrency(Number(hasil.komisi_menurut_potret || 0))}`}</p>
           )}
-          {!busy && rows.length === 0 ? (
-            <p className="text-fs-13 text-kn-text-2" data-testid="scheme-sim-empty">Tidak ada baris komisi untuk sales ini pada bulan itu.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full" data-testid="scheme-sim-table">
-                <thead><tr><th>Artikel</th><th className="text-right">Yard / satuan dasar</th><th className="text-right">Tarif</th>
-                  <th>Pengali harga</th><th className="text-right">Pengali capaian</th><th className="text-right">Aturan sekarang</th>
-                  <th className="text-right">Dengan perubahan</th><th className="text-right">Selisih</th></tr></thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.kunci} data-testid={`scheme-sim-row-${r.kunci}`}>
-                      <td className="min-w-[150px] break-words"><span className="block font-semibold">{r.nama}</span>
-                        <span className="block font-mono text-fs-12 text-kn-text-2">{r.kode}</span></td>
-                      <td className="whitespace-nowrap text-right tabular-nums" data-testid={`scheme-sim-yard-${r.kunci}`}>{banding(teksYard(r.a), teksYard(r.b))}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums">{banding(teksTarif(r.a), teksTarif(r.b))}</td>
-                      <td className="min-w-[180px] text-fs-12">{banding(teksHarga(r.a), teksHarga(r.b))}</td>
-                      <td className="text-right tabular-nums">{banding(teksCapaian(r.a), teksCapaian(r.b))}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums">{r.a ? formatCurrency(r.a.komisi) : "—"}
-                        {r.a?.dibatasi && <span className="block text-fs-12 text-kn-text-2">dibatasi batas margin</span>}</td>
-                      <td className="whitespace-nowrap text-right font-semibold tabular-nums">{r.b ? formatCurrency(r.b.komisi) : "—"}
-                        {r.b?.dibatasi && <span className="block text-fs-12 font-normal text-kn-text-2">dibatasi batas margin</span>}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums" data-testid={`scheme-sim-diff-${r.kunci}`}>
-                        {teksSelisih(Number(r.b?.komisi || 0) - Number(r.a?.komisi || 0))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <ResponsiveTable testId="scheme-sim-table" rows={rows} rowKey="kunci" rowTestId={(r) => `scheme-sim-row-${r.kunci}`} what="baris komisi"
+            empty={<EmptyState compact testId="scheme-sim-empty" title="Sales ini tidak punya baris komisi pada bulan itu." />}
+            columns={[
+              { key: "nama", header: "Barang", mobile: "title", lebar: 200, render: (r) => <b title={r.kode ? `${r.nama} (${r.kode})` : r.nama}>{r.nama}</b> },
+              { key: "yard", header: "Yard", align: "right", priority: 1, render: (r) => <span data-testid={`scheme-sim-yard-${r.kunci}`}>{banding(teksYard(r.a), teksYard(r.b))}</span> },
+              { key: "tarif", header: "Tarif", align: "right", priority: 2, render: (r) => banding(teksTarif(r.a), teksTarif(r.b)) },
+              { key: "harga", header: "Pengali harga", priority: 4, lebar: 180, render: (r) => banding(teksHarga(r.a), teksHarga(r.b)) },
+              { key: "capaian", header: "Pengali capaian", align: "right", priority: 5, render: (r) => banding(teksCapaian(r.a), teksCapaian(r.b)) },
+              adaBatas && { key: "batas", header: "Batas margin", priority: 6, render: (r) => (r.a?.dibatasi && r.b?.dibatasi ? "Kena batas" : r.a?.dibatasi ? "Kena batas (sekarang)" : r.b?.dibatasi ? "Kena batas (perubahan)" : null) },
+              { key: "a", header: "Aturan sekarang", align: "right", priority: 0, render: (r) => (r.a ? formatCurrency(r.a.komisi) : null) },
+              { key: "b", header: "Dengan perubahan", mobile: "amount", align: "right", render: (r) => (r.b ? <b>{formatCurrency(r.b.komisi)}</b> : null) },
+              { key: "selisih", header: "Selisih", align: "right", priority: 3, render: (r) => (
+                <span data-testid={`scheme-sim-diff-${r.kunci}`}>{teksSelisih(Number(r.b?.komisi || 0) - Number(r.a?.komisi || 0))}</span>) },
+            ].filter(Boolean)} />
           {hasil.catatan && <p className="text-fs-12 text-kn-text-2" data-testid="scheme-sim-note">{hasil.catatan}</p>}
         </div>
       )}

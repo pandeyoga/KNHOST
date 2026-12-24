@@ -339,7 +339,7 @@ di bawah menu **Hutang**; label izin server `vendor_bill` tetap "Tagihan Supplie
 | **Laporan** › … · **Profitabilitas** · **Proyeksi Kas** · **Anggaran** · **Konsolidasi** | Profitabilitas & Margin · Proyeksi Arus Kas · Anggaran vs Realisasi · Konsolidasi Grup | Akuntansi & Pajak |
 | **Pajak** › … · **PPN & PPh** | Pajak (PPN & PPh) | Akuntansi & Pajak |
 | **Penggajian** › **Proses Gaji** | Payroll Run | SDM |
-| **Kinerja & Insentif** › **Kinerja Sales** · **Target & Aturan** · **Skema (Arsip)** · **KPI Karyawan** | SDM › KPI (KPI Karyawan (manual)); sub-tab CRM "Kinerja Sales" & "Skema (Arsip)"; Pengaturan › Penjualan › Komisi & Insentif | SDM |
+| **Kinerja & Insentif** › **Capaian** · **Lembar Insentif** · **Skema & Tarif** · **Target Sales** · **Aturan Insentif** · **KPI Karyawan** | SDM › KPI (KPI Karyawan (manual)); sub-tab CRM "Kinerja Sales" & "Skema (Arsip)"; Pengaturan › Penjualan › Komisi & Insentif | SDM |
 
 Nama lama tetap bisa dicari di palet Ctrl+K ("{nama lama} → kini di {menu} › {tab}", `config/viewAliases.js`).
 Jangan memakai "Dashboard", "BI", "Payroll Run", "Chart of Accounts", "Store Credit" pada label menu baru.
@@ -485,7 +485,7 @@ Istilah Keuangan › Kasus Keuangan, Antar Entitas › Pinjaman Antar-PT, dan Po
 
 ### 9.14 Meja Insentif: omzet terkirim, pencairan, harga acuan (KM-T1)
 
-Istilah SDM › Kinerja & Insentif › Target & Aturan (`docs/blueprint/unit/KM-T1.md`, keputusan K-19 … K-24).
+Istilah SDM › Kinerja & Insentif › Target Sales dan Aturan Insentif (dulu satu tab "Target & Aturan"; `docs/blueprint/unit/KM-T1.md`, keputusan K-19 … K-24).
 
 | Istilah | Teks layar | Arti |
 |---|---|---|
@@ -533,7 +533,7 @@ Istilah SDM › Penggajian (`docs/blueprint/unit/PY-T1.md`).
 | Istilah | Teks layar | Arti |
 |---|---|---|
 | **proses gaji** | Tab "Proses Gaji" · "Jenis proses: Reguler · THR · Susulan" | Satu kali penghitungan gaji satu PT untuk satu periode (dokumen "Penggajian", nomor `PAY-`). Reguler = gaji bulanan semua karyawan (satu per PT per periode); THR = hanya yang punya masukan THR; susulan = masukan yang belum terpakai sesudah proses reguler |
-| **komponen gaji** | Tab "Komponen & Masukan" › bagian "Komponen gaji" · tombol "Tambah komponen" | Satu jenis baris di slip gaji (gaji pokok, tunjangan, lembur, komisi, THR, BPJS, PPh 21, bonus, potongan) — daftarnya per PT. Komponen bawaan tidak bisa dihapus atau diganti jenisnya |
+| **komponen gaji** | Tab "Komponen Gaji" (G7-L5; dulu "Komponen & Masukan") · tombol "Tambah komponen" | Satu jenis baris di slip gaji (gaji pokok, tunjangan, lembur, komisi, THR, BPJS, PPh 21, bonus, potongan) — daftarnya per PT. Komponen bawaan tidak bisa dihapus atau diganti jenisnya |
 | **masukan** (gaji) | Bagian "Masukan" · tombol "Tambah masukan", "Sahkan", "Batalkan" · status "Menunggu disahkan · Disahkan · Terpakai · Dibatalkan" | Nilai satu komponen untuk satu karyawan pada satu periode bayar (mis. bonus Rp 2.000.000), dari isian manual atau modul lain. Ikut dihitung di proses gaji periode itu sesudah disahkan; "Terpakai" = sudah masuk sebuah proses gaji |
 | **tanggungan perusahaan** | Jenis komponen · bagian slip "Tanggungan perusahaan (informasi)" | Iuran yang dibayar perusahaan untuk karyawan (BPJS bagian perusahaan); tidak mengurangi gaji bersih |
 

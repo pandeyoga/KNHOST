@@ -649,6 +649,19 @@ def _docs_for(docs: List[Dict[str, Any]], month: int) -> List[Dict[str, Any]]:
     return sorted(pick, key=lambda d: -abs(float(d.get("amount") or 0)))[:8]
 
 
+def _tanpa_ganda(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """G7-L5 — jumlah satu dimensi tanpa menghitung belanja yang sama dua kali: akun yang punya pagu TAHUNAN dan bulanan
+    dihitung dari pagu tahunannya saja (pagu bulanan = bagian dari tahun yang sama, realisasinya sudah ada di baris tahunan)."""
+    tahunan = {(r["entity_id"], r["key"]) for r in rows if not r["month"]}
+    ikut = [r for r in rows if not r["month"] or (r["entity_id"], r["key"]) not in tahunan]
+    budget, committed, actual = (_r(sum(r[k] for r in ikut)) for k in ("budget", "committed", "actual"))
+    spent = round(actual + committed, 2)
+    return {"budget": budget, "committed": committed, "actual": actual, "spent": spent, "remaining": round(budget - spent, 2),
+            "used_pct": round(actual / budget * 100, 1) if budget > EPS else None,
+            "spent_pct": round(spent / budget * 100, 1) if budget > EPS else None,
+            "rows": len(ikut), "bulanan_termasuk": len(rows) - len(ikut)}
+
+
 async def budget_vs_actual(scope: Optional[Dict[str, Any]], year: int,
                            entity_id_for_rules: str = "") -> Dict[str, Any]:
     """PK-39 (FY-11) — realisasi & komitmen dihitung PER PT pemilik pagu (satu hitungan per PT, disimpan selama satu
@@ -733,6 +746,8 @@ async def budget_vs_actual(scope: Optional[Dict[str, Any]], year: int,
             d[k] = _r(d[k])
         d["spent"] = round(d["actual"] + d["committed"], 2)
         d["remaining"] = round(d["budget"] - d["spent"], 2)
+    for dim, d in per_dim.items():
+        d["tanpa_ganda"] = _tanpa_ganda([r for r in rows if r["dimension"] == dim])
     combined = len(ids) > 1
     return {
         "year": year,

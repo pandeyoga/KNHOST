@@ -34,7 +34,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const ENT = [{ id: "ent_kanda", legal_name: "CV Kanda", short_name: "Kanda" }];
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// G7-L5 — rincian dan menu aksi tampil di jendela (di luar pohon layar), jadi dicari juga di badan halaman.
+const q = (host, id) => document.body.querySelector(`[data-testid="${id}"]`);
 async function settle() { for (let i = 0; i < 6; i += 1) await act(async () => {}); }
 async function mount(el) {
   const host = document.createElement("div");
@@ -91,22 +92,25 @@ describe("menu", () => {
 describe("Proses Gaji", () => {
   beforeEach(() => setAccessContext({ role: "admin" }));
 
-  test("U17 — tabel slip lima kolom; baris E1 dibuka → dua bonus tampil terpisah, dikelompokkan", async () => {
+  test("U17 — tabel slip satu baris per karyawan; baris E1 dibuka → dua bonus tampil terpisah, dikelompokkan", async () => {
     api(RUN());
     const { host } = await mount(<PayrollRunsView selectedEntity="ent_kanda" />);
+    await click(q(host, "payroll-create-button"));
     expect(q(host, "payroll-create-type")).not.toBeNull();
+    await click(q(host, "payroll-create-form-close"));
+    expect(q(host, "payroll-create-type")).toBeNull();
+    expect(q(host, "payroll-run-karyawan-prun_nov").textContent).toBe("1");   // jumlah karyawan ditulis per proses
     await click(q(host, "payroll-run-prun_nov"));
     const heads = [...q(host, "payroll-payslips-table").querySelectorAll("thead th")].map((th) => th.textContent);
-    expect(heads).toEqual(["Karyawan", "Pendapatan", "Potongan", "PPh 21", "Gaji bersih"]);
-    expect(q(host, "payslip-detail-slip_e1")).toBeNull();
-    await click(q(host, "payslip-toggle-slip_e1"));
-    const pend = q(host, "payslip-group-slip_e1-pendapatan").textContent;
+    expect(heads).toEqual(["Karyawan", "Pendapatan", "Potongan", "PPh 21", "Tarif PPh 21", "Gaji bersih"]);
+    expect(q(host, "payslip-detail")).toBeNull();
+    await click(q(host, "payslip-slip_e1"));
+    const pend = q(host, "payslip-detail-group-pendapatan").textContent;
     expect(pend).toContain("Bonus A");
     expect(pend).toContain("Bonus B");
     expect(pend).toContain("Tunjangan — Transport");
-    expect(q(host, "payslip-group-slip_e1-potongan").textContent).toContain("PPh 21");
-    expect(q(host, "payslip-group-slip_e1-tanggungan_perusahaan")).not.toBeNull();
-    expect(q(host, "payroll-detail-empty")).toBeNull();
+    expect(q(host, "payslip-detail-group-potongan").textContent).toContain("PPh 21");
+    expect(q(host, "payslip-detail-group-tanggungan_perusahaan")).not.toBeNull();
   });
 
   test("teks konfirmasi sahkan sesuai spesifikasi", async () => {
@@ -118,6 +122,7 @@ describe("Proses Gaji", () => {
     expect(mockConfirm.mock.calls[0][0].message).toContain(TEKS_SAHKAN);
     expect(TEKS_KEMBALIKAN).toBe("Penggajian kembali menjadi draf dan bisa dihitung ulang. Alasannya tersimpan di dokumen.");
     mockReason.mockResolvedValue(null);
+    await click(q(host, "payroll-menu"));
     await click(q(host, "payroll-reject"));
     expect(mockReason.mock.calls[0][0].description).toBe(TEKS_KEMBALIKAN);
   });
@@ -141,6 +146,7 @@ describe("Proses Gaji", () => {
     const hint = q(host, "payroll-commission-error");
     expect(hint.textContent).toBe("Komisi E1 Uji gagal dihitung — perbaiki penyebabnya lalu hitung ulang sebelum diajukan.");
     expect(hint.textContent).toBe(teksGalatKomisi({ commission_errors: galat }));
+    await click(q(host, "payroll-menu"));
     expect(q(host, "payroll-recalc").disabled).toBe(false);
   });
 
@@ -155,7 +161,7 @@ describe("Proses Gaji", () => {
 
 describe("rincian slip", () => {
   test("SlipDetail menampilkan daftar komponen, bukan empat baris tetap", async () => {
-    const { host } = await mount(<SlipDetail slip={SLIP} busy={false} onPdf={() => {}} />);
+    const { host } = await mount(<SlipDetail slip={SLIP} />);
     const pend = q(host, "payslip-detail-group-pendapatan").textContent;
     expect(pend).toContain("Bonus A");
     expect(pend).toContain("Bonus B");

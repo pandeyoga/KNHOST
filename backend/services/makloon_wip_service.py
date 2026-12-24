@@ -1022,7 +1022,7 @@ async def job_tenggat_reminder() -> Dict[str, Any]:
             gagal += 1
             log.warning("[makloon_tenggat] pemberitahuan %s langkah %s gagal: %s", nomor, s.get("seq"), exc)
     detail = f"{dibuat} pemberitahuan tenggat makloon" + (f", {gagal} gagal (lihat log)" if gagal else "")
-    return {"created": dibuat, "scanned": len(calon), "detail": detail}
+    return {"created": dibuat, "scanned": len(calon), "gagal": gagal, "detail": detail}
 
 
 # ─── Antrean meja (G3-A, N10-04) ────────────────────────────────────────────────────────────────────────────────────

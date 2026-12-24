@@ -37,7 +37,7 @@ E("ops.scheduler_runs_retention_days", group="notifikasi", type="int", default=3
 E("ops.scheduler_runs_failed_retention_days", group="notifikasi", type="int", default=90, min=7, max=3650, step=1,
   unit="hari", scopes=_G,
   label="Masa simpan riwayat job gagal (hari)",
-  help="Baris riwayat job yang GAGAL disimpan lebih lama untuk penelusuran masalah, lalu dihapus sesudah batas ini.",
+  help="Baris riwayat job yang GAGAL (termasuk sebagian gagal) disimpan lebih lama untuk penelusuran masalah, lalu dihapus sesudah batas ini.",
   impact="Lebih pendek = jejak galat job lama hilang lebih cepat.",
   example="90 → galat job tiga bulan terakhir masih bisa dibaca",
   consumers=_C_HARI, risk="low", related=_REL)

@@ -76,20 +76,20 @@ test("U15 — U1: banner 2 PT belum sinkron (jumlah aljabar 0), lencana di kedua
   for (const id of ["ent_a", "ent_b"]) {
     const pil = q(host, `recon-sync-${id}`);
     expect(pil.textContent).toBe("Tidak sinkron");
-    expect(pil.className).toContain("status-pill");
+    expect(pil.dataset.tone).toBe("warning");
     expect(pil.querySelector("svg")).not.toBeNull();
     expect(q(host, `recon-explain-${id}`).textContent).toBe("Jelaskan selisih");
   }
   expect(q(host, "recon-accounts-ent_a").textContent).toBe("1-1300, 1-1301");
   const head = [...q(host, "recon-table").querySelectorAll("th")].map((t) => t.textContent);
-  expect(head).toEqual(["PT", "Akun", "Nilai fisik (roll × HPP)", "Saldo buku besar", "Selisih", "Status", "Penjelasan"]);
-  expect(q(host, "recon-table").className).toContain("head-wrap");
-  // angka rupiah tidak terpatah
-  expect(q(host, "recon-diff-ent_b").className).toContain("whitespace-nowrap");
+  expect(head).toEqual(["PT", "Akun", "Nilai fisik (Rp)", "Saldo buku besar (Rp)", "Selisih (Rp)", "Status", "Aksi"]);
+  // G7-L5 — satu baris teks per PT (tabel baku); angka tidak terpatah
+  expect(q(host, "recon-diff-ent_b").closest("table").className).toContain("data-table");
   expect(q(host, "recon-diff-ent_b").textContent).toContain("5.000");
   // tombol: PT A aktif, tidak sinkron, boleh → aktif tanpa alasan
   expect(q(host, "recon-post-opening").disabled).toBe(false);
   expect(q(host, "recon-post-reason")).toBeNull();
+  await click(q(host, "recon-help"));
   expect(q(host, "recon-footnote").textContent).toContain("tersedia, dalam transfer gudang");
   expect(host.textContent).not.toMatch(/in_transit_transfer|Kenapa berselisih/);
 });

@@ -2,7 +2,7 @@
 // eksklusif di katalog · P1.5 lencana kepemilikan desain.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { colorProblem, PANTONE_RE } from "../rnd/ColorTargetsEditor";
+import ColorTargetsEditor, { colorProblem, PANTONE_RE } from "../rnd/ColorTargetsEditor";
 import { newOptionCode } from "../catalog/SpecVariantFields";
 import { visibleToCustomer } from "../../utils/variants";
 import { OwnershipBadge } from "../hr/DesignOwnershipPanel";
@@ -19,6 +19,20 @@ test("P3.5/P4.4 — warna baru labdip wajib nama, hex, dan kode Pantone yang sah
   expect(colorProblem({ color_id: "col_1" })).toBe("");
   expect(PANTONE_RE.test("Cool Gray 11 C")).toBe(true);
   expect(PANTONE_RE.test("biru muda")).toBe(false);
+});
+
+test("G1-H — Pantone warna Pustaka tidak diketik di permintaan; yang belum punya diberi petunjuk ke Pustaka Warna", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const colors = [{ id: "a", code: "KN-A", name: "Hijau", hex: "#2E7D32", pantone_code: "" }, { id: "b", code: "KN-B", name: "Navy", hex: "#1F3A93", pantone_code: "19-4052 TCX" }];
+  await act(async () => root.render(<ColorTargetsEditor value={[{ color_id: "a" }, { color_id: "b" }, { color_id: "", name: "Baru", hex: "#111111", pantone_code: "" }]} onChange={() => {}} colors={colors} />));
+  const el = (id) => host.querySelector(`[data-testid="labdip-colors-${id}"]`);
+  expect(el("pantone-0").disabled && el("pantone-1").disabled).toBe(true);
+  expect(el("pantone-2").disabled).toBe(false);
+  expect(el("lib-pantone-0").textContent).toContain("Pustaka Warna");
+  expect(el("lib-pantone-1")).toBeNull();
+  await act(async () => root.unmount());
 });
 
 test("P5.1 — kode nilai sumbu baru 4 huruf, unik terhadap kode yang sudah ada", () => {

@@ -2,7 +2,7 @@
  * ClosingChecklistPanel — PK-43 (UX-16) · **Daftar Periksa Sebelum Tutup Buku** di layar Tutup Buku.
  *
  * Sumber: `GET /api/finance/closing/checklist` (`services/closing_checklist.py`) — angka diambil dari sistem untuk satu
- * PT + satu periode. Dimuat bersama tombol **Pratinjau** (dan sebelum konfirmasi Tutup Buku bila belum dimuat).
+ * PT + satu periode. G7-L5: dimuat sendiri begitu periode dipilih (langkah 1 layar Tutup Buku); butir yang belum beres tampil paling atas.
  * Tiap butir (`closing-check-{key}`): status ikon + teks + warna (`status-pill`), label, keterangan, nilai, dan tombol
  * **Buka** ke layar sumbernya (`go(link.view, { preset })`; layar tujuan menampilkan "← Kembali ke Tutup Buku").
  * MN-T2 — tautan ke layar ini sendiri (`link.view === "closing"` + `preset.seksi`: akun sementara, persediaan) membuka
@@ -14,21 +14,22 @@
  *   <ClosingChecklistPanel {...ceklis} />
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardCheck, ExternalLink, HelpCircle, Info, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import StatusBadge from "../../components/StatusBadge";
 import { useAppNav } from "../../context/AppNavContext";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 
 export const CHECK_STATUS = {
-  ok: { label: "Beres", cls: "status-done", Icon: CheckCircle2 },
-  warning: { label: "Perlu dilihat", cls: "status-pending", Icon: AlertTriangle },
-  blocking: { label: "Harus diselesaikan", cls: "status-rejected", Icon: XCircle },
-  unknown: { label: "Tidak terbaca", cls: "status-draft", Icon: HelpCircle },
+  ok: { label: "Beres", tone: "success", icon: "check", urut: 3 },
+  warning: { label: "Perlu dilihat", tone: "warning", icon: "alert", urut: 1 },
+  blocking: { label: "Harus diselesaikan", tone: "danger", icon: "x", urut: 0 },
+  unknown: { label: "Tidak terbaca", tone: "neutral", icon: "circle", urut: 2 },
   // ADAPTASI (B-5) — PT bermode adaptasi: butir `stok_cocok` = keterangan "Mode adaptasi — persediaan belum dibukukan …"
   // (rinciannya kalimat server), bukan peringatan dan bukan "Tidak terbaca".
-  info: { label: "Info", cls: "status-draft", Icon: Info },
+  info: { label: "Info", tone: "info", icon: "circle", urut: 2 },
 };
 export const CHECKLIST_ERROR = "Daftar periksa gagal dimuat.";
 
@@ -70,6 +71,13 @@ export function checklistSummary(items = []) {
   return parts.join(" · ");
 }
 
+/** Keadaan langkah "Periksa": merah bila ada yang harus diselesaikan, kuning bila perlu dilihat, hijau bila beres semua. */
+export function checklistTone(items = []) {
+  if (!items.length) return "";
+  if (items.some((it) => it.status === "blocking")) return "danger";
+  return items.some((it) => it.status === "warning" || it.status === "unknown") ? "warning" : "success";
+}
+
 /** Butir `warning` sebagai baris peringatan dialog konfirmasi tutup buku. Rincian server sudah berupa kalimat masalah
  *  ("Penggajian belum diposting: …"); nama butir berupa pernyataan yang belum terpenuhi ("… sudah diposting") sehingga
  *  hanya dipakai bila rincian kosong — digabung keduanya terbaca bertentangan. */
@@ -108,16 +116,11 @@ export const seksiOf = (link) => (link?.view === "closing" && link?.preset?.seks
 export default function ClosingChecklistPanel({ state, data, error, load, onOpenSection }) {
   const { go, canOpen } = useAppNav();
   if (state === "idle") return null;
-  const items = data?.items || [];
+  // Urutan: harus diselesaikan → perlu dilihat → tidak terbaca/info → beres (urutan server dipertahankan di dalamnya).
+  const urut = (it) => (CHECK_STATUS[it.status] || CHECK_STATUS.unknown).urut;
+  const items = (data?.items || []).map((it, i) => ({ it, i })).sort((a, b) => urut(a.it) - urut(b.it) || a.i - b.i).map(({ it }) => it);
   return (
-    <section className="mt-3 border-t border-kn-divider pt-3" data-testid="closing-checklist" aria-busy={state === "loading"}>
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <ClipboardCheck size={15} aria-hidden="true" className="text-kn-text-2" />
-        <h4 className="text-fs-13 font-bold text-kn-text">Daftar Periksa Sebelum Tutup Buku</h4>
-        {state === "ok" && items.length > 0 && (
-          <span className="text-fs-12 text-kn-text-2" data-testid="closing-checklist-summary">{checklistSummary(items)}</span>
-        )}
-      </div>
+    <section data-testid="closing-checklist" aria-busy={state === "loading"} aria-label="Daftar periksa sebelum tutup buku">
       {state === "loading" && (
         <div className="grid gap-2" data-testid="closing-checklist-loading">
           {[0, 1, 2, 3].map((i) => <div key={i} className="h-10 animate-pulse rounded bg-kn-neutral-soft" />)}
@@ -128,43 +131,42 @@ export default function ClosingChecklistPanel({ state, data, error, load, onOpen
           message={`${CHECKLIST_ERROR}${error ? ` ${error}` : ""} Tutup buku tetap bisa dilanjutkan menurut aturan server.`} />
       )}
       {state === "ok" && items.length === 0 && (
-        <p className="py-4 text-center text-fs-12 text-kn-text-2" data-testid="closing-checklist-empty">
+        <p className="py-2 text-fs-13 text-kn-text-2" data-testid="closing-checklist-empty">
           Tidak ada butir daftar periksa untuk periode ini.</p>
       )}
       {state === "ok" && items.length > 0 && (
-        <ul className="divide-y divide-kn-divider rounded-md border border-kn-divider" data-testid="closing-checklist-items">
-          {items.map((it) => {
-            const st = CHECK_STATUS[it.status] || CHECK_STATUS.unknown;
-            const { Icon } = st;
-            const nilai = checkValueText(it);
-            const seksi = seksiOf(it.link);
-            const bisaBuka = seksi ? typeof onOpenSection === "function" : Boolean(it.link?.view) && canOpen(it.link.view);
-            return (
-              <li key={it.key} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2" data-testid={`closing-check-${it.key}`}
-                data-status={it.status}>
-                <span className={`status-pill ${st.cls} mt-0.5 shrink-0`} data-testid={`closing-check-${it.key}-status`}>
-                  <Icon size={12} aria-hidden="true" /> {st.label}
-                </span>
-                <div className="min-w-[200px] flex-1">
-                  <p className="text-fs-13 font-semibold text-kn-text">{it.label}</p>
-                  {it.detail && it.key !== "antar_pt_cocok" && <p className="text-fs-12 text-kn-text-2">{it.detail}</p>}
-                  {nilai && <p className="text-fs-12 tabular-nums text-kn-text" data-testid={`closing-check-${it.key}-value`}>{nilai}</p>}
-                  {it.key === "antar_pt_cocok" && nilai && (
-                    <p className="text-fs-12 text-kn-text-2">Buku besar per {formatDate(data.end_date)}; sisa dokumen = keadaan hari ini.</p>
+        <>
+          <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="closing-checklist-summary">{checklistSummary(items)}</p>
+          <ul className="divide-y divide-kn-divider rounded-lg border border-kn-divider" data-testid="closing-checklist-items">
+            {items.map((it) => {
+              const st = CHECK_STATUS[it.status] || CHECK_STATUS.unknown;
+              const nilai = checkValueText(it);
+              const seksi = seksiOf(it.link);
+              const bisaBuka = seksi ? typeof onOpenSection === "function" : Boolean(it.link?.view) && canOpen(it.link.view);
+              const antarPt = it.key === "antar_pt_cocok";
+              return (
+                <li key={it.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-fs-13" data-testid={`closing-check-${it.key}`}
+                  data-status={it.status}>
+                  <span className="w-[150px] shrink-0"><StatusBadge testId={`closing-check-${it.key}-status`} tone={st.tone} icon={st.icon} label={st.label} /></span>
+                  <div className="min-w-[200px] flex-1">
+                    <p className="font-semibold text-kn-text">{it.label}</p>
+                    {it.status !== "ok" && it.detail && !antarPt && <p className="text-kn-text-2">{it.detail}</p>}
+                    {antarPt && nilai && it.status !== "ok" && (
+                      <p className="text-kn-text-2">Buku besar per {formatDate(data.end_date)}; sisa dokumen = keadaan hari ini.</p>
+                    )}
+                    {antarPt && nilai && <p className="tabular-nums" data-testid={`closing-check-${it.key}-value`}>{nilai}</p>}
+                  </div>
+                  {nilai && !antarPt && <span className="tabular-nums" data-testid={`closing-check-${it.key}-value`}>{nilai}</span>}
+                  {bisaBuka && (
+                    <Button kecil testId={`closing-check-${it.key}-open`} aria-label={`Buka ${it.label}`}
+                      onClick={() => (seksi ? onOpenSection(seksi)
+                        : go(it.link.view, { preset: { ...(it.link.preset || {}), from: { view: "closing" } } }))}>Buka</Button>
                   )}
-                </div>
-                {bisaBuka && (
-                  <button type="button" className="secondary-button btn-sm shrink-0 whitespace-nowrap"
-                    data-testid={`closing-check-${it.key}-open`}
-                    onClick={() => (seksi ? onOpenSection(seksi)
-                      : go(it.link.view, { preset: { ...(it.link.preset || {}), from: { view: "closing" } } }))}>
-                    <ExternalLink size={13} aria-hidden="true" /> Buka
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </section>
   );

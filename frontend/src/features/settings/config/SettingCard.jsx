@@ -271,6 +271,8 @@ export default function SettingCard({
       ) : null}
       {/* PY-T3 — catatan pengali tunggal saat mode bertingkat; "Lihat dampaknya" di bawah sumber lembur. */}
       <SettingKeyExtra item={item} peers={peers} scopeType={scopeType} scopeId={scopeId} />
+      {/* G1-I — keadaan data yang dipengaruhi kunci ini, dari server (mis. berapa barang ikut titik pesan bawaan). */}
+      {item.catatan ? <p className="cfg-hint-sm" data-testid={`cfg-catatan-${item.key}`}>{item.catatan}</p> : null}
 
       {notUsed ? (
         <div className="cfg-notused-box" data-testid={`cfg-notused-${item.key}`}>

@@ -82,12 +82,12 @@ export function DigestPreview({ data, role, onRole, loading }) {
       {loading ? <LoadingLine /> : null}
       {!loading && data ? (
         <>
-          <MetricRow items={[{ label: "Pemberitahuan hari ini", value: data.total ?? 0, testId: "digest-total" }, { label: "Belum dibaca", value: data.unread ?? 0, testId: "digest-unread" }]} />
+          <MetricRow items={[{ label: "Pemberitahuan sejak ringkasan terakhir", value: data.total ?? 0, testId: "digest-total" }, { label: "Belum dibaca", value: data.unread ?? 0, testId: "digest-unread" }]} />
           <ResponsiveTable testId="digest-groups" rows={data.groups || []} rowKey="type" rowTestId={(g) => `digest-group-${g.type}`} what="kelompok" columns={[
             { key: "label", header: "Jenis", mobile: "title" },
             { key: "severity", header: "Tingkat", mobile: "badge", render: (g) => <StatusBadge tone={(TINGKAT[g.severity] || TINGKAT.info)[1]} label={(TINGKAT[g.severity] || TINGKAT.info)[0]} /> },
             { key: "count", header: "Jumlah", align: "right", mobile: "amount" },
-          ]} empty={<span data-testid="digest-preview-empty">Belum ada pemberitahuan hari ini untuk peran ini, jadi ringkasannya tidak dikirim.</span>} />
+          ]} empty={<span data-testid="digest-preview-empty">Belum ada pemberitahuan baru sejak ringkasan terakhir untuk peran ini, jadi ringkasannya tidak dikirim.</span>} />
           {(data.groups || []).length ? (
             <div>
               <h4 className="cfg-section-title">Isi pesan WhatsApp</h4>

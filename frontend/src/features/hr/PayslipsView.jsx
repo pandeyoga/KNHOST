@@ -6,120 +6,107 @@
  * komponen disusun dari kolomnya. Cari per nama karyawan atau periode; saringan periode di server. Sumber:
  * GET /api/hr/payslips?entity_id&period · GET /api/hr/payslips/{id}/pdf.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { FileText, RefreshCw } from "lucide-react";
 import apiErrorText from "../../utils/apiError";
-import axios, { API } from "../../services/apiClient";
-import { Receipt, RefreshCw, FileText, Building2 } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
-import useListSearch from "@/hooks/useListSearch";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { usePagedList } from "../../hooks/usePagedList";
 import { rp, pct, recentMonths, openPayslipPdf, runTypeLabel, slipDeductions, slipGroups } from "./payrollUtils";
 import { formatPeriod } from "../../utils/formatters";
+import { CSV_SLIP, unduhExcel } from "./hrCsv";
+
+const ketPph = (slip, c) => {
+  if (c.code !== "PPH21") return "";
+  if (slip.pph21_method === "annual_pasal17") return " (hitung ulang tahunan)";
+  return c.rate != null ? ` (${pct(Number(c.rate) / 100)})` : "";
+};
 
 /** Rincian satu slip: komponen dikelompokkan, total, gaji bersih. Diekspor untuk uji. */
-export function SlipDetail({ slip, busy, onPdf }) {
+export function SlipDetail({ slip }) {
   const groups = slipGroups(slip);
   return (
-    <div data-testid="payslip-detail">
-      <div className="px-3 py-3 border-b border-kn-divider">
-        <p className="text-fs-14 font-bold flex items-center gap-1"><Building2 size={14} className="text-kn-text-2" aria-hidden="true" /> {slip.employee_name}</p>
-        <p className="text-fs-12 text-kn-text-2">{slip.number} · {formatPeriod(slip.period)} · {runTypeLabel(slip.run_type)} · PTKP {slip.ptkp_status}{slip.ter_category ? ` · kategori TER ${slip.ter_category}` : ""}</p>
-      </div>
-      <div className="px-3 py-2 space-y-2">
-        {groups.map((g) => (
-          <div key={g.key} data-testid={`payslip-detail-group-${g.key}`}>
-            <p className="text-fs-12 font-bold text-kn-text-2 mt-1">{g.label}</p>
-            {g.rows.length === 0 ? <p className="text-fs-12 text-kn-text-2">—</p> : g.rows.map((c, i) => (
-              <div key={`${c.code}-${i}`} className="flex items-start justify-between gap-2 py-0.5 text-fs-13">
-                <span className="min-w-0 break-words text-kn-text">{c.label}{c.code === "PPH21" && slip.pph21_method !== "annual_pasal17" && c.rate != null ? ` (${pct(Number(c.rate) / 100)})` : ""}{c.code === "PPH21" && slip.pph21_method === "annual_pasal17" ? " (hitung ulang tahunan)" : ""}</span>
-                <span className="tabular-nums whitespace-nowrap">{rp(c.amount)}</span>
-              </div>
-            ))}
-          </div>
-        ))}
-        <div className="flex items-center justify-between border-t border-kn-divider pt-2 text-fs-13 font-bold"><span>Penghasilan bruto</span><span className="tabular-nums text-kn-action">{rp(slip.gross)}</span></div>
-        <div className="rounded-lg bg-kn-action px-3 py-2 flex items-center justify-between">
-          <span className="text-fs-13 font-bold text-white">Gaji bersih diterima</span>
-          <span className="text-fs-14 font-bold text-white tabular-nums" data-testid="payslip-detail-net">{rp(slip.net)}</span>
-        </div>
-        <button type="button" data-testid="payslip-detail-pdf" disabled={busy} onClick={() => onPdf(slip.id)} className="primary-button btn-sm w-full justify-center whitespace-nowrap"><FileText size={13} /> {busy ? "Membuka..." : "Unduh / Lihat PDF"}</button>
+    <div data-testid="payslip-detail" className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      {groups.map((g) => (
+        <section key={g.key} data-testid={`payslip-detail-group-${g.key}`}>
+          <h4 className="mb-1 text-fs-14 font-bold">{g.label}</h4>
+          {g.rows.length === 0 ? <p className="text-fs-14 text-kn-text-2">—</p> : g.rows.map((c, i) => (
+            <div key={`${c.code}-${i}`} className="flex items-start justify-between gap-3 py-0.5 text-fs-14">
+              <span className="min-w-0 break-words text-kn-text">{c.label}{ketPph(slip, c)}</span>
+              <span className="whitespace-nowrap tabular-nums">{rp(c.amount)}</span>
+            </div>
+          ))}
+        </section>
+      ))}
+      <div className="border-t border-kn-divider pt-2 text-fs-14 md:col-span-3">
+        <div className="flex justify-between"><span>Penghasilan bruto</span><span className="tabular-nums">{rp(slip.gross)}</span></div>
+        <div className="mt-1 flex justify-between text-fs-16 font-bold"><span>Gaji bersih diterima</span><span className="tabular-nums" data-testid="payslip-detail-net">{rp(slip.net)}</span></div>
+        {slip.pph21_month_detail?.prior_pph21 > 0 && (
+          <p className="mt-2 text-fs-13 text-kn-text-2" data-testid={`payslip-pph-month-${slip.id}`}>
+            PPh 21 bulan ini {rp(slip.pph21_month)} atas bruto sebulan {rp(slip.pph21_month_detail.tax_gross_month)}, dikurangi {rp(slip.pph21_month_detail.prior_pph21)} yang sudah dipotong di proses sebelumnya.</p>
+        )}
       </div>
     </div>
   );
 }
 
-export default function PayslipsView({ selectedEntity, embedded = false }) {
-  const [rows, setRows] = useState([]);
-  const srch = useListSearch(rows, ["employee_name", "period", "number"], { testId: "payslips", placeholder: "Cari slip: nama karyawan atau periode (mis. 2026-10)…" });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+/** Jendela rincian slip: dipakai Proses Gaji dan Cari slip (satu jendela yang sama). */
+export function SlipPopup({ slip, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const pdf = async () => {
+    setBusy(true); setErr("");
+    try { await openPayslipPdf(slip.id); } catch (e) { setErr(apiErrorText(e, "PDF slip gagal dibuka.")); } finally { setBusy(false); }
+  };
+  return (
+    <DetailPopup open={Boolean(slip)} onClose={onClose} testId="payslip-window" maxWidth="max-w-4xl" title={slip?.employee_name || "Slip gaji"}
+      subtitle={slip ? [slip.number, formatPeriod(slip.period), runTypeLabel(slip.run_type), slip.ptkp_status && `PTKP ${slip.ptkp_status}`, slip.ter_category && `tarif efektif kategori ${slip.ter_category}`].filter(Boolean).join(", ") : ""}
+      actions={slip && <Button kecil icon={FileText} sibuk={busy} testId="payslip-detail-pdf" onClick={pdf}>Buka PDF</Button>}>
+      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="payslip-pdf-error" />
+      {slip && <SlipDetail slip={slip} />}
+    </DetailPopup>
+  );
+}
+
+export default function PayslipsView({ selectedEntity }) {
+  const semuaPt = !selectedEntity || selectedEntity === "all";
+  const [cari, setCari] = useState("");
   const [period, setPeriod] = useState("");
   const [sel, setSel] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  const params = useMemo(() => (selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {}), [selectedEntity]);
-
-  useEffect(() => { load(); }, [period, selectedEntity]); // eslint-disable-line
-  async function load() {
-    setLoading(true);
-    try { const r = await axios.get(`${API}/hr/payslips`, { params: { ...params, ...(period ? { period } : {}) } }); setRows(Array.isArray(r.data) ? r.data : []); setError(""); }
-    catch (e) { setError(apiErrorText(e, "Gagal memuat slip gaji.")); }
-    finally { setLoading(false); }
-  }
-  async function pdf(id) { setBusy(true); try { await openPayslipPdf(id); } catch (e) { setError(apiErrorText(e, "PDF slip gagal dibuka.")); } finally { setBusy(false); } }
-
-  const periodOpts = [{ value: "", label: "Semua periode" }, ...recentMonths().map((m) => ({ value: m, label: formatPeriod(m) }))];
+  const saring = useMemo(() => ({ ...(semuaPt ? {} : { entity_id: selectedEntity }), ...(period ? { period } : {}) }), [semuaPt, selectedEntity, period]);
+  const daftar = usePagedList("/hr/payslips", { params: saring, search: cari, pageSize: 20 });
+  const tersaring = Boolean(cari || period);
 
   return (
     <div data-testid="payslips-view">
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="payslips-error" />
-      <div className={`flex flex-wrap items-end gap-2 ${embedded ? "mb-2" : "section-card section-pad mb-3"}`}>
-        {!embedded && <h2 className="flex items-center gap-2 mr-auto" data-testid="payslips-title"><Receipt size={16} className="text-kn-action" aria-hidden="true" />Slip Gaji Karyawan</h2>}
-        <div className="w-[180px]"><label className="field-label">Periode</label>
-          <KNSelect data-testid="payslips-period" value={period} onValueChange={setPeriod} className="field" options={periodOpts} /></div>
-        <button type="button" data-testid="payslips-refresh" onClick={load} className="secondary-button btn-sm whitespace-nowrap"><RefreshCw size={13} /> Muat ulang</button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_340px]">
-        <div className="section-card min-w-0">
-          {srch.toolbar}
-          {loading ? (
-            <div className="section-pad text-center text-fs-12 text-kn-text-2" data-testid="payslips-loading" role="status">Memuat...</div>
-          ) : srch.shown.length === 0 ? (
-            <div className="section-pad text-center text-fs-12 text-kn-text-2" data-testid="payslips-empty"><Receipt className="mx-auto mb-2 text-kn-text-2" size={26} aria-hidden="true" />
-              <p>{rows.length === 0 ? "Belum ada slip gaji. Hitung penggajian dulu di atas." : "Tidak ada slip yang cocok dengan pencarian."}</p></div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full tabular-nums" data-testid="payslips-table">
-                <thead><tr>
-                  <th className="text-left">Karyawan</th><th className="text-left">Periode</th><th className="text-left">Jenis</th>
-                  <th className="text-right">Pendapatan</th><th className="text-right">Potongan + PPh 21</th><th className="text-right">Gaji bersih</th>
-                </tr></thead>
-                <tbody>
-                  {srch.pageRows.map((s) => (
-                    <tr key={s.id} data-testid={`payslip-row-${s.id}`} className={`cursor-pointer ${sel?.id === s.id ? "bg-kn-action-soft" : ""}`} onClick={() => setSel(s)}>
-                      <td className="text-left"><span className="flex items-center gap-1 min-w-0"><EntityBadge entityId={s.entity_id} /><button type="button" className="link-button text-left font-semibold break-words" onClick={(e) => { e.stopPropagation(); setSel(s); }}>{s.employee_name}</button></span></td>
-                      <td className="text-left whitespace-nowrap">{formatPeriod(s.period)}</td>
-                      <td className="text-left whitespace-nowrap">{runTypeLabel(s.run_type)}</td>
-                      <td className="text-right text-kn-action">{rp(s.gross)}</td>
-                      <td className="text-right text-kn-danger-text">{rp(slipDeductions(s) + Number(s.pph21 || 0))}</td>
-                      <td className="text-right font-bold text-kn-success-text">{rp(s.net)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {srch.pager && <div className="px-3 py-2 border-t border-kn-divider">{srch.pager}</div>}
-        </div>
-
-        <div className="section-card">
-          {!sel ? (
-            <div className="section-pad text-center text-fs-12 text-kn-text-2" data-testid="payslip-detail-empty"><FileText className="mx-auto mb-2 text-kn-text-2" size={26} aria-hidden="true" /><p>Pilih slip untuk melihat komponennya.</p></div>
-          ) : <SlipDetail slip={sel} busy={busy} onPdf={pdf} />}
-        </div>
-      </div>
+      <ListToolbar testId="payslips-bilah" count={daftar.raw ? `${daftar.total} slip` : null}
+        actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="payslips-refresh" onClick={daftar.refresh} />}>
+        <SearchInput testId="payslips-search" value={cari} onChange={setCari} placeholder="Cari nama karyawan atau nomor slip" />
+        <FilterSelect testId="payslips-period" ariaLabel="Periode" value={period} onChange={(v) => setPeriod(v || "")}
+          options={[{ key: "", label: "Semua periode" }, ...recentMonths().map((m) => ({ key: m, label: formatPeriod(m) }))]} />
+      </ListToolbar>
+      <ResponsiveTable testId="payslips-table" rows={daftar.items} loading={daftar.loading} error={daftar.error} onRetry={daftar.refresh} what="slip gaji"
+        rowTestId={(s) => `payslip-row-${s.id}`} onRowClick={setSel} filtered={tersaring} onReset={() => { setCari(""); setPeriod(""); }}
+        empty={tersaring ? "Tidak ada slip yang cocok." : <EmptyState compact testId="payslips-empty" title="Belum ada slip gaji." text="Slip terbentuk saat gaji satu periode dihitung." />}
+        columns={[
+          { key: "employee_name", header: "Karyawan", mobile: "title", render: (s) => <><b className="text-kn-action">{s.employee_name}</b> {semuaPt && <EntityBadge entityId={s.entity_id} />}</> },
+          { key: "period", header: "Periode", mobile: "subtitle", render: (s) => formatPeriod(s.period) },
+          { key: "run_type", header: "Jenis", mobile: "subtitle", render: (s) => runTypeLabel(s.run_type) },
+          { key: "gross", header: "Pendapatan", align: "right", mobile: "field", render: (s) => rp(s.gross) },
+          { key: "potongan", header: "Potongan + PPh 21", align: "right", mobile: "field", render: (s) => rp(slipDeductions(s) + Number(s.pph21 || 0)) },
+          { key: "net", header: "Gaji bersih", align: "right", mobile: "amount", render: (s) => <b>{rp(s.net)}</b> },
+        ]}
+        footer={<PaginationBar {...propHalaman(daftar)}
+          exportConfig={{ columns: CSV_SLIP, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "slip-gaji" }}
+          exportSpec={unduhExcel("hr_payslips", "slip-gaji", [period && ["period", "eq", period]], Boolean(cari))} testId="payslips-pager" label="slip" />} />
+      <SlipPopup slip={sel} onClose={() => setSel(null)} />
     </div>
   );
 }

@@ -104,7 +104,9 @@ export function MobileMdProducts({ canEdit }) {
             : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#F2F3F5]" title="Belum ada foto"><Package size={18} className="text-[#C7C7CC]" /></span>}
           <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{p.name}</p><p className="truncate text-[11px] m-muted">{p.sku} · {p.category || "-"}</p></div>
           <div className="shrink-0 text-right">
-            <p className="whitespace-nowrap text-[12.5px] font-bold tabular-nums">{formatCurrency(p.price)}<span className="text-[11px] font-normal m-muted">/{p.base_unit || "unit"}</span></p>
+            {/* G1-I (X1-18) — tanpa harga, barang tidak bisa dipesan: MD harus melihatnya di daftar. */}
+            {Number(p.price) === 0 ? <p className="whitespace-nowrap text-fs-12 font-bold text-kn-warning-text" data-testid={`m-md-product-tanpa-harga-${p.id}`}>Harga belum ada</p>
+              : <p className="whitespace-nowrap text-[12.5px] font-bold tabular-nums">{formatCurrency(p.price)}<span className="text-[11px] font-normal m-muted">/{p.base_unit || "unit"}</span></p>}
             <p className="whitespace-nowrap text-[11px] m-muted">tersedia {formatQty(p.available_qty)} {p.base_unit}</p>
           </div>
         </button>

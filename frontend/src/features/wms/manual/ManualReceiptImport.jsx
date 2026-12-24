@@ -127,6 +127,16 @@ export function tampilKode(kode, perkiraan, kodePemasok = "") {
 
 const perluIzin = (pr) => (pr?.pemasok || []).some((p) => p.butuh_izin)
   || (pr?.artikel || []).some((a) => a.butuh_izin || (a.varian || []).some((v) => v.butuh_izin));
+/** G1-I (X1-19) — baris yang akan masuk tetapi kolom Kemasannya menyebut satuan lain: "METER: Woven baris 5, 9". */
+export function kemasanLain(baris) {
+  const per = new Map();
+  (baris || []).filter((b) => b.kemasan_lain && b.status === "masuk").forEach((b) => {
+    const k = String(b.kemasan_lain).toUpperCase();
+    per.set(k, [...(per.get(k) || []), `${b.lembar || "Lembar"} baris ${b.baris}`]);
+  });
+  return [...per].map(([kemasan, tempat]) => ({ kemasan, jumlah: tempat.length,
+    tempat: tempat.slice(0, 5).join(", ") + (tempat.length > 5 ? `, dan ${tempat.length - 5} baris lain` : "") }));
+}
 const lebarPerkiraan = (a) => Boolean(a?.lebar_perkiraan || a?.gramasi_perkiraan);
 const yard = (n) => `${formatQty(Number(n) || 0)} yard`;
 /** Kartu ringkasan = lompatan ke bagian rinciannya (pola UI §1.5: kartu angka selalu bisa diklik). */
@@ -248,6 +258,7 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
   const artikel = pratinjau?.artikel || [];
   const nPerkiraan = artikel.filter(lebarPerkiraan).length;
   const butuhIzin = perluIzin(pratinjau);
+  const kemasan = kemasanLain(pratinjau?.baris);
   const namaGudang = pratinjau?.gudang?.nama || opsiGudang.find((o) => o.value === gudang)?.label || "";
   const namaPt = (id) => ptKode[id] || "";
   // alasan tombol "Buat draf BMM" mati (tertulis di kaki pop-up, bukan hanya tombol abu-abu)
@@ -414,6 +425,13 @@ export default function ManualReceiptImport({ warehouses = [], hidden = false, o
               Master baru yang ikut dibuat: {formatQty(r.pemasok_baru)} pemasok · {formatQty(r.induk_baru)} artikel (induk) ·{" "}
               {formatQty(r.varian_baru)} varian.
             </p>
+          )}
+          {kemasan.length > 0 && (
+            <div className="notice-bar warning items-start" role="status" data-testid="bmm-impor-kemasan">
+              <span><b>Kemasan bukan yard</b> — angka di berkas selalu dibaca sebagai yard.{" "}
+                {kemasan.map((k) => `${k.kemasan}: ${formatQty(k.jumlah)} baris (${k.tempat})`).join("; ")}. Bila angkanya
+                memang bukan yard, ubah dulu ke yard di Excel lalu periksa ulang.</span>
+            </div>
           )}
           {nPerkiraan > 0 && (
             <div className="notice-bar warning items-start" role="status" data-testid="bmm-impor-perkiraan">

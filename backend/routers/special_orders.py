@@ -143,7 +143,7 @@ async def list_special_orders(
     """List special orders with optional filters.
     
     Query params:
-    - status: Filter by status
+    - status: Filter by status (`partially_shipped` = baru sebagian terkirim)
     - customer_id: Filter by customer
     - entity_id: Filter by entity
     """
@@ -151,8 +151,6 @@ async def list_special_orders(
     ctx = await entity_ctx(request)
     
     query = {}
-    if status:
-        query["status"] = status
     if customer_id:
         query["customer_id"] = customer_id
     if origin == "redesign":
@@ -161,20 +159,19 @@ async def list_special_orders(
         query["origin"] = {"$ne": "redesign"}
     query = resolve_list_scope("special_orders", query, ctx, entity_id)
     from services import pemilik_dokumen   # G1-C — satu aturan pemilik untuk daftar, angka status, dan unduhan
+    from services import special_order_status as sos
     query = await pemilik_dokumen.saring("special_orders", query, user)
     
     special_orders = await db.special_orders.find(
-        query,
+        {"$and": [query, sos.saring(status)]} if status else query,
         {"_id": 0}
     ).sort("created_at", -1).to_list(500)
     
-    # Aggregate stats (ter-scope entitas, lepas dari filter status/customer)
-    stats_match = await pemilik_dokumen.saring("special_orders", resolve_list_scope("special_orders", {}, ctx, entity_id),
-                                               user)
+    # Angka tiap keadaan mengikuti saringan yang sama kecuali keadaannya sendiri → angka di pilihan = isi daftarnya.
     pipeline = [
-        {"$match": stats_match},
+        {"$match": query},
         {"$group": {
-            "_id": "$status",
+            "_id": sos.EKSPRESI,
             "count": {"$sum": 1},
             "total_amount": {"$sum": "$total_amount"}
         }}
@@ -939,23 +936,23 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     from services import rnd_sample_service as smp
     from services import design_request_service as dreq
     from services import so_line_cancel_service as so_line
+    so = await db.sales_orders.find_one({"id": od["linked_sales_order_id"]}, {"_id": 0}) if od.get("linked_sales_order_id") else None
+    if so and so.get("status") in ("cancelled", "expired"):
+        so = None
+    # G1-H — data lama: pesanan khusus telanjur "Dikirim" saat kiriman pertama, padahal pesanan penjualannya baru sebagian.
+    telanjur = od.get("status") == "shipped" and (so or {}).get("status") == "partially_shipped"
     try:
-        item = p2.check_item_cancellable(od, item_id)
+        item = p2.check_item_cancellable({**od, "status": "ready"} if telanjur else od, item_id)
     except p2.ODConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except p2.ODError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     reason = payload.reason.strip()
-    so = None
-    if od.get("linked_sales_order_id"):
-        so = await db.sales_orders.find_one({"id": od["linked_sales_order_id"]}, {"_id": 0})
-        if so and so.get("status") in ("cancelled", "expired"):
-            so = None
-        if so:
-            try:
-                await so_line.check(so, item_id)
-            except so_line.SoLineError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if so:
+        try:
+            await so_line.check(so, item_id)
+        except so_line.SoLineError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     need = next((r for r in (await ful.progress(od))["items"] if r["key"] == item_id), None)
     live = (need or {}).get("active_docs") or []
     # Dokumen yang sudah ada penerimaan/bahan terkirim TIDAK dibatalkan (barang sudah datang/berjalan):
@@ -1004,14 +1001,15 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     note = f"Item {item.get('line_no')} ({item.get('description', '')}) dibatalkan — {reason}"
     res = await db.special_orders.update_one(
         {"id": order_id, "items": {"$elemMatch": {"id": item_id, "status": {"$ne": "cancelled"}}}},
-        {"$set": {**sets, "items.$[it].status": "cancelled", "items.$[it].cancelled_at": stamp,
-                  "items.$[it].cancelled_by": user.get("name", ""), "items.$[it].cancel_reason": reason,
+        {"$set": {**sets, "items.$.status": "cancelled", "items.$.cancelled_at": stamp,
+                  "items.$.cancelled_by": user.get("name", ""), "items.$.cancel_reason": reason,
                   "updated_at": stamp},
          "$push": {"status_history": {"status": fresh.get("status"), "timestamp": stamp,
-                                      "user": user.get("email", ""), "note": note}}},
-        array_filters=[{"it.id": item_id}])
+                                      "user": user.get("email", ""), "note": note}}})
     if res.matched_count == 0:
         raise HTTPException(status_code=409, detail="Item ini baru saja dibatalkan pengguna lain. Muat ulang.")
+    if so:   # G1-H — angka sisa kiriman ikut turun; bila yang tersisa sudah terkirim semua, statusnya ikut "Dikirim"/"Selesai"
+        await p2.on_delivered(so["id"])
     await audit(user.get("name", ""), "special_order_item_cancelled", "special_order", order_id,
                 {"item": item_id, "line_no": item.get("line_no"), "docs": docs, "left_docs": left_docs,
                  "samples": cancelled_samples, "design_request": cancelled_request,
@@ -1271,7 +1269,9 @@ async def create_pr_from_special_order(
         await whscope.assert_usable(payload.warehouse_id, so.get("entity_id", ""),
                                    action="menerima barang di sini",
                                    field_label="Gudang tujuan")
-    est_price = payload.est_price if payload.est_price > 0 else (pr_price_locked or float(ci.get("target_price", 0) or 0))
+    # G1-H (X1-04) — estimasi per satuan dokumen dihitung layanan pemenuhan (kontrak, atau bahan + jasa makloon). Biaya
+    # terkunci per SATUAN DASAR; dulu dipakai mentah sebagai harga per satuan pesanan. Tanpa kontrak → harga terkunci/target.
+    cadangan = pr_price_locked or float(ci.get("target_price", 0) or 0)
     # L03 LN-033 — PR manual memakai layanan routing yang sama (jalur per item: purchase/makloon).
     from services import special_order_fulfillment as ful
     rows = await ful.needs(so)
@@ -1289,8 +1289,10 @@ async def create_pr_from_special_order(
         for n in rows:
             if not n["product_id"]:   # item non-katalog lama: deskripsi saja, hanya bisa dibeli
                 n = {**n, "description": ci.get("description") or n["description"] or f"Custom item {so.get('number')}"}
+            est = 0 if len(rows) != 1 else payload.est_price if payload.est_price > 0 else (
+                0 if n["product_id"] and n["cost_price"] > 0 else cadangan)
             prs.append(await ful.ensure_pr(so, n, n["effective_route"] or "purchase", user, wh_pr,
-                                           submit_now=payload.submit_now, est_price=est_price if len(rows) == 1 else 0,
+                                           submit_now=payload.submit_now, est_price=est,
                                            notes=payload.notes, needed_by=payload.needed_by_date))
     except ValueError as e:
         if not prs:

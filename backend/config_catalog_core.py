@@ -320,6 +320,17 @@ E("sales.allow_order_discount", sensitif_baca=False,  # KF-T1 — dibaca layar s
   consumers=("services/config_service.py:compute_order_pricing", "utils/pricing.js"),
   risk="medium")
 
+# G1-I (X1-18) — keputusan 24 Des 2026: bawaan TIDAK (dulu harga Rp0 lolos tanpa peringatan). Sample tidak terkena.
+E("sales.boleh_harga_nol", sensitif_baca=False,  # dibaca layar checkout semua sales
+  group="penjualan", section="harga", type="bool", default=False,
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Boleh menjual dengan harga nol",
+  help="Bila mati, barang yang belum punya harga jual tidak bisa masuk pesanan; MD mengisi harganya dulu. Pesanan "
+       "Sample tidak terkena aturan ini.",
+  impact="Menyala: pesanan bernilai Rp 0 bisa dibuat dan dikirim, harga pokoknya dibebankan tanpa pendapatan.",
+  example="Mati · kain hasil impor belum diberi harga → pesanan ditolak dengan nama kainnya",
+  consumers=("services/harga_pesanan.py:boleh_harga_nol",), risk="high", requires_reason=True)
+
 E("sales.keep_max_age_days", group="penjualan", section="alur-pesanan", type="int", default=0,
   scopes=("global", "entity"),
   label="Batas hari pesanan menunggu verifikasi",
@@ -979,6 +990,26 @@ E("inventory.reorder.safety_days", group="stok", section="laris-lambat", type="d
   impact="Menaikkan titik pesan ulang → stok lebih aman tapi modal tertahan lebih besar.",
   example="Jual 10 yard/hari · lead time 14 hari · safety 7 → titik pesan 210 yard",
   consumers=("services/purchase_requisition_service.py",), risk="medium")
+
+# ── G1-I (X1-12) — titik & jumlah pesan bawaan (dulu 300/500 ditulis ke setiap barang saat server menyala) ──
+E("inventory.reorder.titik_bawaan", group="stok", section="laris-lambat", type="decimal", default=300, min=0,
+  max=1000000, step=1, unit="satuan dasar", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Titik pesan ulang bawaan",
+  help="Dipakai hanya untuk barang yang titik pesannya belum pernah diisi. Barang masuk Saran Beli bila stoknya, "
+       "ditambah yang sedang dipesan, tinggal sebanyak ini atau kurang. Barang yang titik pesannya tersimpan 0 tidak "
+       "dipantau dan tidak memakai angka ini. Isi 0 di sini = barang yang belum diisi juga tidak dipantau.",
+  impact="Barang yang muncul di Saran Beli bertambah atau berkurang. Peringatan stok menipis punya batas sendiri.",
+  example="300 → kain yang titik pesannya belum diisi disarankan dibeli saat stoknya tinggal 300 yard",
+  consumers=("services/titik_pesan.py:bawaan",), risk="medium")
+
+E("inventory.reorder.jumlah_bawaan", group="stok", section="laris-lambat", type="decimal", default=500, min=0,
+  max=1000000, step=1, unit="satuan dasar", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Jumlah pesan ulang bawaan",
+  help="Jumlah yang diusulkan Saran Beli untuk barang yang titik pesannya belum pernah diisi. Barang bertitik pesan 0 "
+       "tidak dipantau, jadi tidak diusulkan. 0 = usulannya sebesar kekurangan stok terhadap titik pesan.",
+  impact="Mengubah jumlah usulan di Saran Beli untuk barang yang titik pesannya belum diisi.",
+  example="500 → kain yang perlu dibeli lagi diusulkan 500 yard",
+  consumers=("services/titik_pesan.py:bawaan",), risk="low")
 
 E("allocation.mode", group="stok", section="memilih-stok", type="enum", default="auto",
   options=({"value": "auto", "label": "Otomatis penuh"},

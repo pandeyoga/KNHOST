@@ -1,9 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import apiErrorText from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import { Users, Plus, Search, Pencil, Power, UserCheck, Building2, Briefcase, BarChart3 } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
-import { OptionTabs } from "../../components/ListControls";
+import { Plus, Power, RefreshCw } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import { usePagedList } from "../../hooks/usePagedList";
+import { StatusKaryawan, pilihanStatus } from "./hrShared";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import ConfirmModal from "../../components/ConfirmModal";
@@ -11,30 +19,12 @@ import { formatCurrency } from "../../utils/formatters";
 import { EmployeeFormDrawer } from "./EmployeeFormDrawer";
 import Employee360Panel from "./Employee360Panel";
 import { can, roleLabel } from "../../config/roles";
+import { CSV_KARYAWAN, unduhExcel } from "./hrCsv";
 
-const STATUS_PILL = {
-  active: { cls: "pill-success", label: "Aktif" },
-  inactive: { cls: "pill-muted", label: "Nonaktif" },
-  resigned: { cls: "pill-danger", label: "Keluar" },
-};
 const EMP_TYPE_LABEL = { tetap: "Tetap", kontrak: "Kontrak", harian: "Harian", borongan: "Borongan" };
 
-function Stat({ icon: Icon, label, value, testId }) {
-  return (
-    <div className="section-card !p-3 flex items-center gap-3" data-testid={testId}>
-      <div className="h-9 w-9 rounded-lg grid place-items-center" style={{ background: "rgba(0,88,204,.10)" }}>
-        <Icon size={16} className="text-[#0058CC]" />
-      </div>
-      <div className="min-w-0">
-        <p className="text-[10.5px] uppercase font-semibold text-[#6B6B73] truncate">{label}</p>
-        <p className="text-[16px] font-bold tabular-nums leading-tight">{value}</p>
-      </div>
-    </div>
-  );
-}
-
 export default function EmployeesView({ currentUser, selectedEntity }) {
-  const [employees, setEmployees] = useState([]);
+  const semuaPt = !selectedEntity || selectedEntity === "all";
   const [departments, setDepartments] = useState([]);
   const [positions, setPositions] = useState([]);
   const [entities, setEntities] = useState([]);
@@ -42,7 +32,6 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
   const [shifts, setShifts] = useState([]);
   const [settings, setSettings] = useState({});
   const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
@@ -58,14 +47,17 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
   const canUpdate = can(currentUser?.permissions, "hr", "update");
   const canDeactivate = can(currentUser?.permissions, "hr", "delete");
 
+  const saring = useMemo(() => ({ ...(semuaPt ? {} : { entity_id: selectedEntity }), ...(filterDept ? { department_id: filterDept } : {}), ...(filterStatus ? { status: filterStatus } : {}) }),
+    [semuaPt, selectedEntity, filterDept, filterStatus]);
+  const daftar = usePagedList("/hr/employees", { params: saring, search, pageSize: 50 });
+
   useEffect(() => { loadAll(); }, [selectedEntity]); // eslint-disable-line
 
+  // Daftar karyawannya sendiri berhalaman dari server (`daftar`); di sini pilihan untuk saringan dan formulir.
   async function loadAll() {
-    setLoading(true);
     try {
       const params = selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {};
-      const [empRes, orgRes, entRes, usrRes, setRes, sumRes, shiftRes] = await Promise.all([
-        axios.get(`${API}/hr/employees`, { params }),
+      const [orgRes, entRes, usrRes, setRes, sumRes, shiftRes] = await Promise.all([
         axios.get(`${API}/hr/org-units`, { params }),
         axios.get(`${API}/entities`).catch(() => ({ data: [] })),
         // K-SDM-01 — Finance kini membuka Karyawan tanpa izin akun pengguna: daftar akun (untuk "Tautkan ke Akun
@@ -76,7 +68,6 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
         axios.get(`${API}/hr/summary`, { params }).catch(() => ({ data: null })),
         axios.get(`${API}/hr/shifts`, { params }).catch(() => ({ data: [] })),
       ]);
-      setEmployees(Array.isArray(empRes.data) ? empRes.data : []);
       const org = Array.isArray(orgRes.data) ? orgRes.data : [];
       setDepartments(org.filter((u) => u.unit_type === "department" && u.status === "active"));
       setPositions(org.filter((u) => u.unit_type === "position" && u.status === "active"));
@@ -88,10 +79,9 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
       setError("");
     } catch (e) {
       setError(apiErrorText(e, "Gagal memuat data karyawan."));
-    } finally {
-      setLoading(false);
     }
   }
+  const muatUlang = () => { loadAll(); daftar.refresh(); };
 
   function openCreate() { setEditEmployee(null); setDrawerOpen(true); }
   function openEdit(emp) { setEditEmployee(emp); setDrawerOpen(true); }
@@ -101,130 +91,70 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
       await axios.delete(`${API}/hr/employees/${emp.id}`);
       setNotice(`${emp.name} ditandai keluar.`);
       setDeactivateTarget(null);
-      await loadAll();
+      muatUlang();
     } catch (e) {
       setError(apiErrorText(e, "Gagal menonaktifkan karyawan."));
       setDeactivateTarget(null);
     }
   }
 
-  const filtered = employees.filter((e) => {
-    if (filterDept && e.department_id !== filterDept) return false;
-    if (filterStatus && e.status !== filterStatus) return false;
-    if (search) {
-      const q = search.toLowerCase();
-      if (![e.name, e.code, e.nik, e.phone, e.email, e.position_name].some((v) => (v || "").toLowerCase().includes(q))) return false;
-    }
-    return true;
-  });
-
-  if (detailId) {
-    return <Employee360Panel employeeId={detailId} currentUser={currentUser} onError={setError}
-      onBack={() => { setDetailId(null); loadAll(); }}
-      onEdit={(e) => { setDetailId(null); openEdit(e); }} />;
-  }
+  const tersaring = Boolean(search || filterDept || filterStatus);
+  const reset = () => { setSearch(""); setFilterDept(""); setFilterStatus(""); };
 
   return (
     <div data-testid="employees-view">
-      {notice && (
-        <div className="notice-bar success" data-testid="employee-notice">
-          <span>{notice}</span><button onClick={() => setNotice("")}>×</button>
-        </div>
-      )}
-      <ErrorNotice message={error} onRetry={loadAll} onDismiss={() => setError("")} testId="employee-error" />
-
-      {/* Summary */}
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 mb-3">
-        <Stat icon={Users} label="Total Karyawan" value={summary?.total_employees ?? employees.length} testId="stat-total-employees" />
-        <Stat icon={UserCheck} label="Aktif" value={summary?.active ?? "-"} testId="stat-active-employees" />
-        <Stat icon={Building2} label="Departemen" value={summary?.departments ?? departments.length} testId="stat-departments" />
-        <Stat icon={Briefcase} label="Akun Ter-link" value={summary?.linked_accounts ?? "-"} testId="stat-linked-accounts" />
-      </div>
-
-      {/* Header + filters */}
-      <div className="section-card mb-3">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <Users size={16} className="text-[#0058CC]" />
-            <h2 data-testid="employees-title">Master Karyawan</h2>
-          </div>
-          {canManage && (
-            <button data-testid="create-employee-button" onClick={openCreate} className="primary-button">
-              <Plus size={13} /> Tambah Karyawan
-            </button>
-          )}
-        </div>
-        <div className="section-body grid grid-cols-1 gap-2 md:grid-cols-[1fr_220px]">
-          <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-            <input data-testid="employee-search" value={search} onChange={(e) => setSearch(e.target.value)} className="field !pl-8" placeholder="Cari nama / kode / NIK / jabatan..." />
-          </div>
-          <KNSelect data-testid="employee-filter-dept" value={filterDept} onValueChange={setFilterDept} className="field" placeholder="Semua Departemen"
-            options={[{ value: "", label: "Semua Departemen" }, ...departments.map((d) => ({ value: d.id, label: d.name }))]} />
-          <div className="md:col-span-2">
-            <OptionTabs testId="employee-filter-status" value={filterStatus} onChange={setFilterStatus}
-              countOf={(v) => employees.filter((e) => !v || e.status === v).length}
-              options={[{ value: "", label: "Semua Status" }, { value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }, { value: "resigned", label: "Keluar" }]} />
-          </div>
-        </div>
-      </div>
-
-      {/* Table */}
-      {/* Audit UI 24 Okt (076 HP): grid 7 kolom dulu dipaksa 390px → judul kolom bertumpuk &
-          nama hilang. Sekarang lebar minimum + gulir samping di dalam kartu. */}
-      <div className="section-card">
-       <div className="overflow-x-auto"><div className="min-w-[860px]">
-        <div className="grid grid-cols-[90px_1.5fr_1.1fr_120px_110px_110px_96px] whitespace-nowrap px-3 py-1.5 bg-[#FAFBFC] text-[11px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-          <span>Kode</span><span>Nama / Jabatan</span><span>Departemen / Akun</span><span>Tipe</span><span className="text-right">Gaji Pokok</span><span>Status</span><span className="text-right">Aksi</span>
-        </div>
-        {loading ? (
-          <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="employees-loading">Memuat karyawan...</div>
-        ) : filtered.length === 0 ? (
-          <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="employees-empty">
-            <Users className="mx-auto mb-2 text-gray-300" size={28} />
-            <p>{search || filterDept || filterStatus ? "Tidak ada karyawan cocok." : "Belum ada karyawan. Tambah karyawan pertama."}</p>
-          </div>
-        ) : (
-          <div className="divide-y divide-[#EFF0F2] max-h-[600px] overflow-y-auto">
-            {filtered.map((e) => {
-              const pill = STATUS_PILL[e.status] || STATUS_PILL.inactive;
-              return (
-                <div key={e.id} data-testid={`employee-row-${e.id}`} className="grid grid-cols-[90px_1.5fr_1.1fr_120px_110px_110px_96px] items-center px-3 py-2.5 hover:bg-[#FAFBFC]">
-                  <span className="text-[11.5px] font-bold text-[#0058CC]">{e.code}</span>
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-semibold truncate">{e.name}</p>
-                    <p className="text-[11px] text-[#6B6B73] truncate">{e.position_name || "—"}</p>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] truncate flex items-center gap-1"><EntityBadge entityId={e.entity_id} /><span className="truncate">{e.department_name || "—"}</span></p>
-                    <p className="text-[11px] text-[#6B6B73] truncate">{e.has_account ? `🔗 Akun ${roleLabel(e.user_role)}` : "tanpa akun"}</p>
-                  </div>
-                  <span className="text-[11px]">{EMP_TYPE_LABEL[e.employment_type] || e.employment_type || "—"}</span>
-                  <span className="text-[11.5px] tabular-nums text-right">{e.pii_redacted ? "•••" : formatCurrency(e.base_salary)}</span>
-                  <span><span data-testid={`employee-status-${e.id}`} className={`status-pill ${pill.cls}`}>{pill.label}</span></span>
-                  <div className="flex items-center justify-end gap-1">
-                    <button data-testid={`detail-employee-${e.id}`} onClick={() => setDetailId(e.id)} className="icon-button text-[#0058CC]" title="Karyawan 360°"><BarChart3 size={13} /></button>
-                    {(canUpdate || canDeactivate) && (
-                      <>
-                        {canUpdate && <button data-testid={`edit-employee-${e.id}`} onClick={() => openEdit(e)} className="icon-button" title="Ubah"><Pencil size={13} /></button>}
-                        {canDeactivate && e.status !== "resigned" && (
-                          <button data-testid={`deactivate-employee-${e.id}`} onClick={() => setDeactivateTarget(e)} className="icon-button text-red-400 hover:text-red-600" title="Tandai keluar"><Power size={13} /></button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="employee-notice" />
+      <ErrorNotice message={error} onRetry={muatUlang} onDismiss={() => setError("")} testId="employee-error" />
+      <ListToolbar testId="employee-bilah" count={daftar.raw ? (
+        <span data-testid="stat-total-employees">{daftar.total} karyawan{!tersaring && summary ? <span className="text-kn-text-2" data-testid="stat-linked-accounts">, {summary.linked_accounts ?? 0} punya akun</span> : null}</span>) : null}
+        actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="employee-refresh" onClick={muatUlang} />
+            {canManage && <Button jenis="utama" icon={Plus} testId="create-employee-button" onClick={openCreate}>Tambah karyawan</Button>}
+          </>
+        )}>
+        <SearchInput testId="employee-search" value={search} onChange={setSearch} placeholder="Cari nama, kode, NIK, atau jabatan" />
+        <FilterSelect testId="employee-filter-dept" ariaLabel="Departemen" value={filterDept} onChange={(v) => setFilterDept(v || "")}
+          options={[{ key: "", label: "Semua departemen" }, ...departments.map((d) => ({ key: d.id, label: d.name }))]} />
+        <FilterSelect testId="employee-filter-status" ariaLabel="Status" value={filterStatus} onChange={(v) => setFilterStatus(v || "")}
+          options={pilihanStatus({ active: "Aktif", inactive: "Nonaktif", resigned: "Keluar" }, daftar.raw)} />
+      </ListToolbar>
+      <ResponsiveTable testId="employees-table" rows={daftar.items} loading={daftar.loading} error={daftar.error} onRetry={daftar.refresh} what="karyawan"
+        rowTestId={(e) => `employee-row-${e.id}`} onRowClick={(e) => setDetailId(e.id)} filtered={tersaring} onReset={reset}
+        empty={tersaring ? "Tidak ada karyawan yang cocok." : <EmptyState compact testId="employees-empty" title="Belum ada karyawan di PT ini." text={canManage ? "Mulai dari tombol Tambah karyawan." : undefined} />}
+        columns={[
+          { key: "code", header: "Kode", mobile: "subtitle", render: (e) => <b className="text-kn-action">{e.code}</b> },
+          { key: "name", header: "Nama", mobile: "title", lebar: 195, render: (e) => <><b title={e.name}>{e.name}</b> {semuaPt && <EntityBadge entityId={e.entity_id} />}</> },
+          { key: "position_name", header: "Jabatan", mobile: "subtitle", lebar: 155 },
+          { key: "department_name", header: "Departemen", mobile: "field", priority: 2, lebar: 150 },
+          { key: "employment_type", header: "Tipe", priority: 3, render: (e) => EMP_TYPE_LABEL[e.employment_type] || e.employment_type || "—" },
+          { key: "akun", header: "Akun", mobile: "field", priority: 4, render: (e) => (e.has_account ? roleLabel(e.user_role) : <span className="text-kn-text-2">Tanpa akun</span>) },
+          { key: "base_salary", header: "Gaji pokok", align: "right", mobile: "amount", render: (e) => (e.pii_redacted ? "•••" : formatCurrency(e.base_salary)) },
+          { key: "status", header: "Status", mobile: "badge", render: (e) => <StatusKaryawan status={e.status} testId={`employee-status-${e.id}`} /> },
+        ]}
+        actions={(e) => (
+          <span className="inline-flex items-center gap-1.5">
+            {canUpdate && <Button kecil testId={`edit-employee-${e.id}`} onClick={() => openEdit(e)}>Ubah</Button>}
+            <RowMenu label={`Aksi lain ${e.name}`} testId={`employee-menu-${e.id}`} items={[
+              { key: "rincian", label: "Buka rincian", testId: `detail-employee-${e.id}`, onClick: () => setDetailId(e.id) },
+              canDeactivate && e.status !== "resigned" && { key: "keluar", label: "Tandai keluar", icon: Power, bahaya: true, testId: `deactivate-employee-${e.id}`, onClick: () => setDeactivateTarget(e) },
+            ]} />
+          </span>
         )}
-       </div></div>
-      </div>
+        footer={<PaginationBar {...propHalaman(daftar)}
+          exportConfig={{ columns: CSV_KARYAWAN, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "karyawan" }}
+          exportSpec={unduhExcel("hr_employees", "karyawan", [filterStatus && ["status", "eq", filterStatus]], Boolean(search || filterDept))} testId="employees-pager" label="karyawan" />} />
+
+      {detailId && (
+        <Employee360Panel employeeId={detailId} currentUser={currentUser} onError={setError}
+          onBack={() => { setDetailId(null); muatUlang(); }}
+          onEdit={(e) => { setDetailId(null); openEdit(e); }} />
+      )}
 
       <EmployeeFormDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        onSaved={(msg) => { setNotice(msg); loadAll(); }}
+        onSaved={(msg) => { setNotice(msg); muatUlang(); }}
         editEmployee={editEmployee}
         departments={departments}
         positions={positions}
@@ -237,9 +167,9 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
 
       <ConfirmModal
         open={!!deactivateTarget}
-        title={`Tandai keluar · ${deactivateTarget?.name || "Karyawan"}`}
+        title={`Tandai ${deactivateTarget?.name || "karyawan"} keluar?`}
         message="Karyawan akan ditandai Keluar dan tidak muncul di daftar aktif. Anda dapat mengubah statusnya kembali lewat Ubah."
-        confirmLabel="Tandai Keluar"
+        confirmLabel="Tandai keluar"
         danger
         onConfirm={() => doDeactivate(deactivateTarget)}
         onCancel={() => setDeactivateTarget(null)}

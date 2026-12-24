@@ -614,6 +614,12 @@ async def _pakai_bernama(entity_id: str, pihak_id: str, ledger: str) -> Tuple[Di
     return per, 0
 
 
+def _tgl(nilai: Any) -> str:
+    """Tanggal buku WIB sumber uang muka (dulu 10 huruf pertama stempel UTC)."""
+    from services.tanggal_hutang import tanggal
+    return tanggal(nilai) or str(nilai or "")[:10]
+
+
 async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[Dict[str, Any]]:
     """Dokumen sumber uang muka TERJURNAL pihak itu di PT itu (kolam jenis hutang), tertua dulu, TANPA jaminan:
     kas lebih bayar `ap_advance`, kasus "lebih bayar pemasok" (kolam usaha), UMP jenis uang muka yang dibayar. → `[{jenis,
@@ -629,7 +635,7 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
         # Kas lama tanpa `gl_status` (sebelum PK-20) = terjurnal seperti dibaca BASIS; `pending`/`failed` belum.
         if (t.get("gl_status") or "posted") == "posted":
             out.append({"jenis": "ap_advance", "id": t["id"], "nomor": t.get("number", ""),
-                        "tanggal": str(t.get("txn_date") or "")[:10], "total": to_cents(t.get("amount"))})
+                        "tanggal": _tgl(t.get("txn_date")), "total": to_cents(t.get("amount"))})
     if _lg(ledger) == USAHA:
         async for c in db.finance_cases.find({"entity_id": entity_id, "resolution.action": AKSI_UANG_MUKA,
                                               "$or": [{"supplier_id": pihak_id},
@@ -638,7 +644,7 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
             sen = await _total_kasus(entity_id, c["id"])
             if sen > 0:
                 out.append({"jenis": "kasus", "id": c["id"], "nomor": c.get("number", ""),
-                            "tanggal": str(c.get("resolved_at") or c.get("created_at") or "")[:10], "total": sen})
+                            "tanggal": _tgl(c.get("resolved_at") or c.get("created_at")), "total": sen})
     async for u in db.supplier_prepayments.find({"entity_id": entity_id, "pihak_id": pihak_id, "status": "paid",
                                                  "jenis": {"$ne": "jaminan"}, "ledger": _q_ledger(ledger)},
                                                 {"_id": 0, "id": 1, "number": 1, "amount": 1, "pembayaran": 1}):
@@ -646,7 +652,7 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
                                                     {"_id": 0, "gl_status": 1}) or {}
         if kas_u.get("gl_status") == "posted":
             out.append({"jenis": "ump", "id": u["id"], "nomor": u.get("number", ""),
-                        "tanggal": str((u.get("pembayaran") or {}).get("txn_date") or "")[:10],
+                        "tanggal": _tgl((u.get("pembayaran") or {}).get("txn_date")),
                         "total": to_cents(u.get("amount"))})
     out.sort(key=lambda x: (x["tanggal"], x["nomor"], x["id"]))
     return out
@@ -665,20 +671,23 @@ async def _total_kasus(entity_id: str, case_id: str) -> int:
 async def sumber_menurut_ref(ref_id: str) -> Optional[Dict[str, Any]]:
     """G5-B putaran 2 (OS-1) — dokumen sumber uang muka menurut `ref_id` potongan kontrabon `supplier_advance`: kas lebih
     bayar (`cash_transactions`, rujukan lama), Uang Muka Pemasok dibayar (`ump_…`, tanpa jaminan), atau kasus "lebih bayar
-    pemasok" (`fcs_…`). → `{jenis, id, nomor, total (sen)}` atau None (dokumennya tidak ada)."""
+    pemasok" (`fcs_…`). → `{jenis, id, nomor, total (sen), tanggal}` atau None (dokumennya tidak ada)."""
     if not ref_id:
         return None
-    t = await db.cash_transactions.find_one({"id": ref_id}, {"_id": 0, "amount": 1, "number": 1})
+    t = await db.cash_transactions.find_one({"id": ref_id}, {"_id": 0, "amount": 1, "number": 1, "txn_date": 1})
     if t:
-        return {"jenis": "ap_advance", "id": ref_id, "nomor": t.get("number", ""), "total": to_cents(t.get("amount"))}
+        return {"jenis": "ap_advance", "id": ref_id, "nomor": t.get("number", ""), "total": to_cents(t.get("amount")),
+                "tanggal": _tgl(t.get("txn_date"))}
     u = await db.supplier_prepayments.find_one({"id": ref_id, "status": "paid", "jenis": {"$ne": "jaminan"}},
-                                               {"_id": 0, "amount": 1, "number": 1})
+                                               {"_id": 0, "amount": 1, "number": 1, "pembayaran": 1})
     if u:
-        return {"jenis": "ump", "id": ref_id, "nomor": u.get("number", ""), "total": to_cents(u.get("amount"))}
+        return {"jenis": "ump", "id": ref_id, "nomor": u.get("number", ""), "total": to_cents(u.get("amount")),
+                "tanggal": _tgl((u.get("pembayaran") or {}).get("txn_date"))}
     c = await db.finance_cases.find_one({"id": ref_id, "resolution.action": AKSI_UANG_MUKA},
-                                        {"_id": 0, "number": 1, "entity_id": 1})
+                                        {"_id": 0, "number": 1, "entity_id": 1, "resolved_at": 1, "created_at": 1})
     if c:
         return {"jenis": "kasus", "id": ref_id, "nomor": c.get("number", ""),
+                "tanggal": _tgl(c.get("resolved_at") or c.get("created_at")),
                 "total": await _total_kasus(c.get("entity_id") or "", ref_id)}
     return None
 
@@ -715,10 +724,14 @@ async def _refund_kasus(entity_id: str, pihak_id: str) -> int:
     return sen
 
 
-async def uang_muka_tersedia(entity_id: str, pihak_id: str, ledger: str = USAHA) -> Dict[str, Any]:
+async def uang_muka_tersedia(entity_id: str, pihak_id: str, ledger: str = USAHA,
+                             per_tanggal: str = "") -> Dict[str, Any]:
     """Uang muka yang BOLEH dipotong ke tagihan pihak itu di PT itu (kolam jenis hutang). → `{versi, tersedia (rupiah),
     sumber: [{jenis, id, nomor, tanggal, total, dipakai, sisa}]}` (tertua dulu). Versi kunci kolam dibaca LEBIH DULU
-    (penulis pengurang menaikkannya bersyarat versi ini). Jaminan tidak pernah termasuk."""
+    (penulis pengurang menaikkannya bersyarat versi ini). Jaminan tidak pernah termasuk.
+
+    G1-I (X1-08) — `per_tanggal` (tanggal bayar): uang muka yang baru dibayar SESUDAH tanggal itu tidak dihitung dan
+    dilaporkan di `belum_berlaku` (`[{nomor, tanggal, sisa}]`)."""
     versi = await versi_kolam(entity_id, pihak_id, ledger)
     sumber = await sumber_uang_muka(entity_id, pihak_id, ledger)
     per, _ = await _pakai_bernama(entity_id, pihak_id, ledger)
@@ -732,10 +745,14 @@ async def uang_muka_tersedia(entity_id: str, pihak_id: str, ledger: str = USAHA)
         sisa -= ambil
         rows.append({**x, "dipakai": from_cents(x["total"] - sisa), "sisa": from_cents(sisa),
                      "total": from_cents(x["total"]), "_sisa": sisa})
+    nanti = [r for r in rows if per_tanggal and r["tanggal"] > per_tanggal]
+    rows = [r for r in rows if r not in nanti]
     tersedia = sum(r["_sisa"] for r in rows)
+    belum = [{"nomor": r.get("nomor", ""), "tanggal": r["tanggal"], "sisa": r["sisa"]} for r in nanti if r["_sisa"] > 0]
     for r in rows:
         r.pop("_sisa")
-    return {"versi": versi, "tersedia": from_cents(tersedia), "sumber": rows}
+    return {"versi": versi, "tersedia": from_cents(tersedia), "sumber": rows,
+            **({"belum_berlaku": belum} if per_tanggal else {})}
 
 
 def bagi_fifo(sumber: List[Dict[str, Any]], nominal: float) -> List[Dict[str, Any]]:

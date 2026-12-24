@@ -122,11 +122,14 @@ async def test_G5B_T8_U3_pengaturan_mati_tanpa_potongan(klien, kepala_admin, db,
 
 async def test_G5B_T8_U4_periode_tertutup_dilewati_tanpa_menggagalkan_faktur(klien, kepala_admin, db, siap,
                                                                             paksa_jurnal_gagal):
+    # G1-I (X1-08) — potongan bertanggal tidak sebelum uang mukanya dibayar (hari ini), bukan lagi tanggal faktur yang lebih
+    # awal → periode yang ditutup di uji ini = periode hari ini (dulu 2026-01 mengikuti `invoice_date`).
+    from services.book_date import periode_buku
     mko, bill = await _spk(db, net=50_000)
     from services import ap_payment_service as aps
     await db.vendor_bills.update_one({"id": bill}, {"$set": {"status": "posted", "grand_total": 50_000,
                                                              "invoice_date": "2026-01-15"}})
-    async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key="2026-01"):
+    async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=periode_buku()):
         hasil = await aps.potong_saat_faktur(bill, {"name": "Uji"})
     assert "dilewati" in hasil and "diusulkan lagi saat tagihan ini dibayar" in hasil["dilewati"]
     assert await jumlah("uang_muka_pemakaian", {"dokumen_id": bill}) == 0

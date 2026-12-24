@@ -1,38 +1,34 @@
 import { useEffect, useState } from "react";
 import apiErrorText from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, UserCircle, Building2, Briefcase, MapPin, PhoneCall,
-  CalendarCheck, CalendarDays, Wallet, ReceiptText, Target, Download, Loader2 } from "lucide-react";
-import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
-import { formatCurrency } from "../../utils/formatters";
-import RecordDetailModal from "../documents/RecordDetailModal";
+import { Download, Pencil } from "lucide-react";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import PageTabs from "../../components/PageTabs";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { formatCurrency, formatDate, formatDecimal, formatPeriod } from "../../utils/formatters";
 import EmployeeCompensationSection from "./EmployeeCompensationSection";
 import EmployeeTaxOpeningSection from "./EmployeeTaxOpeningSection";   // PY-T3 — saldo awal pajak
 import { can } from "../../config/roles";
+import { fmtMin, fmtTime } from "./AttendanceView";
+import { DaftarFakta, StatusGaji, StatusKaryawan, StatusKehadiran, StatusPengajuan } from "./hrShared";
+import { bacaSkor } from "./kpiUtils";
 
-const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const money = (v) => formatCurrency(Number(v || 0));
 // PY-T2 — tunjangan master berbentuk daftar [{name, amount}] (nilai turunan riwayat kompensasi); bentuk lama angka/objek tetap.
 const sumAllow = (a) => (typeof a === "number" ? a : Array.isArray(a) ? a.reduce((s, v) => s + (Number(v?.amount ?? v) || 0), 0)
   : (a && typeof a === "object" ? Object.values(a).reduce((s, v) => s + (Number(v) || 0), 0) : 0));
 
-const ATT_TONE = { hadir: "success", present: "success", wfh: "info", dinas: "info", cuti: "warning", izin: "warning", sakit: "warning", alfa: "danger", absent: "danger", mangkir: "danger" };
-const LEAVE_TONE = { approved: "success", pending: "warning", rejected: "danger", cancelled: "muted" };
-const tone = (map, s) => map[(s || "").toLowerCase()] || "muted";
+const TIPE = { tetap: "Tetap", kontrak: "Kontrak", harian: "Harian", borongan: "Borongan" };
+const periode = (p) => (/^\d{4}-\d{2}$/.test(p || "") ? formatPeriod(p) : p || "—");
 
-const TABS = [
-  { key: "attendance", label: "Absensi", icon: CalendarCheck },
-  { key: "leave", label: "Cuti/Izin", icon: CalendarDays },
-  { key: "payslips", label: "Slip Gaji", icon: ReceiptText },
-  { key: "kpi", label: "KPI", icon: Target },
-];
-
-/** Karyawan 360° — profil + ringkasan absensi + cuti + slip gaji + KPI + dokumen. */
+/** Rincian karyawan (jendela) — profil + ringkasan absensi + cuti + slip gaji + KPI + dokumen. */
 export default function Employee360Panel({ employeeId, currentUser, onBack, onEdit, onError }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("attendance");
-  const [record, setRecord] = useState(null);
+  const [slip, setSlip] = useState(null);
   const [dl, setDl] = useState("");
   const canManage = can(currentUser?.permissions, "hr", "update");   // Sisir gerbang peran (2026-10-20) — ubah karyawan
 
@@ -56,8 +52,11 @@ export default function Employee360Panel({ employeeId, currentUser, onBack, onEd
     finally { setDl(""); }
   }
 
-  if (loading && !data) return <div className="section-card py-12 text-center text-[12px] text-[#6B6B73]" data-testid="employee-360-loading">Memuat detail karyawan…</div>;
-  if (!data) return null;
+  if (!data) return (
+    <DetailPopup open onClose={onBack} title="Rincian karyawan" testId="employee-360-panel" maxWidth="max-w-5xl">
+      <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="employee-360-loading">{loading ? "Memuat rincian karyawan…" : "Rincian belum bisa dimuat."}</p>
+    </DetailPopup>
+  );
 
   const summ = data.attendance_summary || {};
   const attendance = data.attendance || [];
@@ -67,179 +66,114 @@ export default function Employee360Panel({ employeeId, currentUser, onBack, onEd
   const pii = data.can_view_pii;
   const totalAllow = sumAllow(data.allowances);
 
-  function openPayslip(p) {
-    setRecord({
-      icon: <ReceiptText size={17} className="text-[#0058CC]" />, title: `Slip ${p.period}`, code: p.number || p.period,
-      statusText: p.status, statusTone: tone(LEAVE_TONE, p.status),
-      meta: [
-        { label: "Periode", value: p.period },
-        { label: "Status", value: p.status },
-        { label: "Gaji Pokok", value: pii ? money(p.base_salary) : "•••" },
-        { label: "Tunjangan", value: pii ? money(sumAllow(p.allowances)) : "•••" },
-        { label: "Lembur", value: pii ? money(p.overtime) : "•••" },
-        { label: "Bruto", value: pii ? money(p.gross) : "•••" },
-        { label: "PPh21", value: pii ? money(p.pph21) : "•••", tone: "text-[#C0392B]" },
-        { label: "BPJS (Kry)", value: pii ? money(p.bpjs_emp_total ?? p.bpjs_emp) : "•••", tone: "text-[#C0392B]" },
-        { label: "Take Home (Net)", value: pii ? money(p.net) : "•••", tone: "text-[#0058CC]" },
-      ],
-      customActions: (
-        <button data-testid="employee-360-payslip-download" onClick={() => downloadPayslip(p)} disabled={dl === p.id}
-          className="flex items-center gap-1.5 rounded-md border border-[#EDEEF1] px-2.5 py-1.5 text-[12px] font-semibold text-[#4A4B52] hover:bg-[#F2F3F5]">
-          {dl === p.id ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Unduh Slip PDF
-        </button>
-      ),
-      note: pii ? undefined : "Nilai gaji disembunyikan (tanpa izin hr.view_pii).",
-    });
-  }
+  const rp = (v) => (pii ? money(v) : "•••");
+  const pribadi = (v, isi = v) => (pii ? isi || "—" : "•••");
+  const bpjs = (nyala, no) => (nyala ? (pii ? no || "Aktif" : "Aktif") : "—");
+  const tabs = [
+    { key: "attendance", label: "Kehadiran", count: attendance.length },
+    { key: "leave", label: "Cuti dan izin", count: leaves.length },
+    { key: "payslips", label: "Slip gaji", count: payslips.length },
+    { key: "kpi", label: "KPI", count: kpis.length },
+  ];
 
   return (
-    <div data-testid="employee-360-panel">
-      <DetailBack onBack={onBack} label="Kembali ke daftar" testId="employee-360-back" className="secondary-button mb-3" iconSize={13} />
-
-      {/* Header */}
-      <div className="section-card mb-3">
-        <div className="section-head">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <UserCircle size={18} className="text-[#0058CC]" />
-              <h2 className="truncate" data-testid="employee-360-name">{data.name}</h2>
-              <span className="text-[11px] font-bold text-[#0058CC]">{data.code}</span>
-              <span className={`status-pill ${data.status === "active" ? "pill-success" : data.status === "resigned" ? "pill-danger" : "pill-muted"}`}>{data.status === "active" ? "Aktif" : data.status === "resigned" ? "Keluar" : "Nonaktif"}</span>
-            </div>
-            <p className="text-[11px] text-[#6B6B73] mt-0.5 flex items-center gap-2 flex-wrap">
-              {data.position_name && <span className="flex items-center gap-1"><Briefcase size={10} />{data.position_name}</span>}
-              {data.department_name && <span className="flex items-center gap-1"><Building2 size={10} />{data.department_name}</span>}
-              <span className="capitalize">· {data.employment_type}</span>
-            </p>
-          </div>
-          {canManage && <button data-testid="employee-360-edit" onClick={() => onEdit?.(data)} className="secondary-button"><Edit3 size={13} /> Ubah</button>}
+    <>
+      <DetailPopup open onClose={onBack} testId="employee-360-panel" maxWidth="max-w-5xl"
+        title={data.name}
+        subtitle={[data.code, data.position_name, data.department_name].filter(Boolean).join(", ")}
+        badges={<StatusKaryawan status={data.status} />}
+        actions={canManage ? <Button kecil icon={Pencil} testId="employee-360-edit" onClick={() => onEdit?.(data)}>Ubah</Button> : null}>
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <section>
+            <h4 className="mb-1.5 text-fs-14 font-bold">Kepegawaian</h4>
+            <DaftarFakta rows={[
+              { label: "Tipe", value: TIPE[data.employment_type] || data.employment_type },
+              { label: "Tanggal masuk", value: data.join_date ? formatDate(data.join_date) : "" },
+              { label: "Gaji pokok", value: rp(data.base_salary), testId: "employee-360-salary" },
+              { label: "Total tunjangan", value: rp(totalAllow) },
+              { label: "PTKP", value: data.ptkp_status },
+              { label: "Bank", value: pribadi(data.bank_name, [data.bank_name, data.bank_acc_no].filter(Boolean).join(" ")) },
+            ]} />
+          </section>
+          <section>
+            <h4 className="mb-1.5 text-fs-14 font-bold">Data pribadi dan kontak</h4>
+            <DaftarFakta rows={[
+              { label: "Telepon", value: data.phone },
+              { label: "Surel", value: data.email },
+              { label: "Alamat", value: data.address },
+              { label: "NIK", value: pribadi(data.nik) },
+              { label: "NPWP", value: pribadi(data.npwp) },
+              { label: "BPJS Kesehatan", value: bpjs(data.bpjs_kes_enabled, data.bpjs_kes_no) },
+              { label: "BPJS Ketenagakerjaan", value: bpjs(data.bpjs_tk_enabled, data.bpjs_tk_no) },
+            ]} />
+          </section>
         </div>
-      </div>
+        <p className="mt-4 text-fs-14 text-kn-text-2" data-testid="employee-360-att-present">
+          30 hari terakhir: <b className="text-kn-text">{summ.present || 0} hadir</b>, {summ.late || 0} telat, {summ.leave || 0} cuti atau izin, {summ.absent || 0} alpa.
+        </p>
+        <PageTabs testId="employee-360-tabs" value={tab} onChange={setTab} ariaLabel="Riwayat karyawan" className="mb-2 mt-3"
+          tabs={tabs.map((t) => ({ ...t, showZero: true, testId: `employee-360-tab-${t.key}` }))} />
+        {tab === "attendance" && (
+          <ResponsiveTable testId="employee-360-list-attendance" rows={attendance} empty="Belum ada kehadiran."
+            columns={[
+              { key: "date", header: "Tanggal", mobile: "title", render: (a) => formatDate(a.date) },
+              { key: "clock_in", header: "Masuk", mobile: "field", render: (a) => fmtTime(a.clock_in) },
+              { key: "clock_out", header: "Keluar", mobile: "field", render: (a) => fmtTime(a.clock_out) },
+              { key: "late_min", header: "Telat", align: "right", mobile: "field", render: (a) => fmtMin(a.late_min) },
+              { key: "status", header: "Status", mobile: "badge", render: (a) => <StatusKehadiran status={a.status} /> },
+            ]} />
+        )}
+        {tab === "leave" && (
+          <ResponsiveTable testId="employee-360-list-leave" rows={leaves} empty="Belum ada pengajuan cuti atau izin."
+            columns={[
+              { key: "leave_type", header: "Jenis", mobile: "title", render: (l) => l.leave_label || l.leave_type },
+              { key: "date_from", header: "Tanggal", mobile: "subtitle", render: (l) => (l.date_from === l.date_to ? formatDate(l.date_from) : `${formatDate(l.date_from)} – ${formatDate(l.date_to)}`) },
+              { key: "days", header: "Hari", align: "right", mobile: "amount" },
+              { key: "reason", header: "Alasan", mobile: "field", lebar: 260 },
+              { key: "status", header: "Status", mobile: "badge", render: (l) => <StatusPengajuan status={l.status} /> },
+            ]} />
+        )}
+        {tab === "payslips" && (
+          <ResponsiveTable testId="employee-360-list-payslips" rows={payslips} empty="Belum ada slip gaji." rowTestId={(p) => `employee-360-payslip-${p.id}`} onRowClick={setSlip}
+            columns={[
+              { key: "period", header: "Periode", mobile: "title", render: (p) => <b className="text-kn-action">{periode(p.period)}</b> },
+              { key: "number", header: "Nomor", mobile: "subtitle" },
+              { key: "net", header: "Dibawa pulang", align: "right", mobile: "amount", render: (p) => rp(p.net) },
+              { key: "status", header: "Status", mobile: "badge", render: (p) => <StatusGaji status={p.status} /> },
+            ]} />
+        )}
+        {tab === "kpi" && (
+          <ResponsiveTable testId="employee-360-list-kpi" rows={kpis} rowKey={(k) => k.id || `${k.metric}-${k.period}`} empty="Belum ada KPI."
+            columns={[
+              { key: "metric", header: "Ukuran", mobile: "title", lebar: 320, render: (k) => k.metric || k.name || "—" },
+              { key: "period", header: "Periode", mobile: "subtitle", render: (k) => periode(k.period) },
+              { key: "score", header: "Skor", align: "right", mobile: "amount", render: (k) => (k.score ?? k.value) == null ? "—" : formatDecimal(k.score ?? k.value, 1) },
+              { key: "hasil", header: "Hasil", mobile: "badge", render: (k) => <StatusBadge {...bacaSkor(k)} /> },
+            ]} />
+        )}
+        {/* PY-T2 — Riwayat Kompensasi & Penugasan PT: hanya bagi pemegang izin melihat data pribadi (nilai gaji). */}
+        {pii && <div className="mt-4"><EmployeeCompensationSection employee={data} currentUser={currentUser} onChanged={load} /></div>}
+        {pii && <div className="mt-4"><EmployeeTaxOpeningSection employee={data} currentUser={currentUser} /></div>}
+      </DetailPopup>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[320px_1fr]">
-        {/* Left */}
-        <div className="space-y-3">
-          <div className="section-card">
-            <div className="section-head"><div className="flex items-center gap-2"><Wallet size={14} className="text-[#0058CC]" /><h3 className="text-[12.5px] font-bold">Ringkasan Kepegawaian</h3></div></div>
-            <div className="section-body grid grid-cols-2 gap-2">
-              <Kpi label="Gaji Pokok" value={pii ? money(data.base_salary) : "•••"} tone="#0058CC" testId="employee-360-salary" />
-              <Kpi label="Total Tunjangan" value={pii ? money(totalAllow) : "•••"} />
-              <Kpi label="Tipe" value={<span className="capitalize">{data.employment_type || "—"}</span>} />
-              <Kpi label="Tgl Masuk" value={fmtDate(data.join_date)} />
-              <Kpi label="PTKP" value={data.ptkp_status || "—"} />
-              <Kpi label="Bank" value={pii ? (data.bank_name || "—") : "•••"} sub={pii ? data.bank_acc_no : ""} />
-            </div>
-          </div>
-
-          <div className="section-card">
-            <div className="section-head"><div className="flex items-center gap-2"><CalendarCheck size={14} className="text-[#0058CC]" /><h3 className="text-[12.5px] font-bold">Absensi (30 hari terakhir)</h3></div></div>
-            <div className="section-body grid grid-cols-2 gap-2">
-              <Kpi label="Hadir" value={summ.present || 0} tone="#1F7A45" testId="employee-360-att-present" />
-              <Kpi label="Terlambat" value={summ.late || 0} tone={summ.late ? "#B45309" : "#1C1C1E"} />
-              <Kpi label="Cuti/Izin" value={summ.leave || 0} />
-              <Kpi label="Alfa" value={summ.absent || 0} tone={summ.absent ? "#C0392B" : "#1C1C1E"} />
-            </div>
-          </div>
-
-          <div className="section-card">
-            <div className="section-head"><h3 className="text-[12.5px] font-bold">Profil & Kontak</h3></div>
-            <div className="section-body space-y-2 text-[11.5px]">
-              <p className="flex items-center gap-2"><PhoneCall size={12} className="text-[#6B6B73]" />{data.phone || "—"}</p>
-              {data.email && <p className="pl-5 text-[#6B6B73]">{data.email}</p>}
-              <p className="flex items-start gap-2"><MapPin size={12} className="text-[#6B6B73] mt-0.5" /><span className="text-[#3C3C43]">{data.address || "—"}</span></p>
-              <div className="pt-2 border-t border-[#EFF0F2] space-y-1">
-                <p><span className="text-[#9A9BA3]">NIK:</span> {pii ? (data.nik || "—") : "•••"}</p>
-                <p><span className="text-[#9A9BA3]">NPWP:</span> {pii ? (data.npwp || "—") : "•••"}</p>
-                <p><span className="text-[#9A9BA3]">BPJS Kes:</span> {data.bpjs_kes_enabled ? (pii ? (data.bpjs_kes_no || "aktif") : "aktif") : "—"}</p>
-                <p><span className="text-[#9A9BA3]">BPJS TK:</span> {data.bpjs_tk_enabled ? (pii ? (data.bpjs_tk_no || "aktif") : "aktif") : "—"}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right */}
-        <div className="section-card self-start">
-          <div className="section-head"><div className="tab-bar">
-            {TABS.map((t) => { const Icon = t.icon; const n = { attendance: attendance.length, leave: leaves.length, payslips: payslips.length, kpi: kpis.length }[t.key];
-              return (
-                <button key={t.key} data-testid={`employee-360-tab-${t.key}`} className={`tab-button ${tab === t.key ? "active" : ""}`} onClick={() => setTab(t.key)}>
-                  <Icon size={13} /> {t.label}{n != null && <span className="tab-badge">{n}</span>}
-                </button>
-              ); })}
-          </div></div>
-          <div className="section-body">
-            {tab === "attendance" && (
-              attendance.length === 0 ? <Empty testId="employee-360-list-attendance-empty">Belum ada data absensi.</Empty> : (
-                <div className="divide-y divide-[#EFF0F2] max-h-[460px] overflow-y-auto" data-testid="employee-360-list-attendance">
-                  {attendance.map((a) => (
-                    <div key={a.id} className="flex items-center justify-between py-2 text-[11.5px]">
-                      <div><p className="font-semibold">{fmtDate(a.date)}</p><p className="text-[10px] text-[#6B6B73]">{a.clock_in || "—"} – {a.clock_out || "—"}{a.late_min ? ` · telat ${a.late_min}m` : ""}</p></div>
-                      <span className={`status-pill ${{ success: "pill-success", warning: "pill-warning", danger: "pill-danger", info: "status-receiving" }[tone(ATT_TONE, a.status)] || "pill-muted"}`}>{a.status || "—"}</span>
-                    </div>
-                  ))}
-                </div>
-              )
-            )}
-            {tab === "leave" && (
-              leaves.length === 0 ? <Empty testId="employee-360-list-leave-empty">Belum ada pengajuan cuti/izin.</Empty> : (
-                <div className="divide-y divide-[#EFF0F2] max-h-[460px] overflow-y-auto" data-testid="employee-360-list-leave">
-                  {leaves.map((l) => (
-                    <div key={l.id} className="flex items-center justify-between py-2 text-[11.5px]">
-                      <div className="min-w-0"><p className="font-semibold truncate">{l.leave_label || l.leave_type}</p><p className="text-[10px] text-[#6B6B73]">{fmtDate(l.date_from)} – {fmtDate(l.date_to)} · {l.days} hari</p></div>
-                      <span className={`status-pill ${{ success: "pill-success", warning: "pill-warning", danger: "pill-danger" }[tone(LEAVE_TONE, l.status)] || "pill-muted"}`}>{l.status}</span>
-                    </div>
-                  ))}
-                </div>
-              )
-            )}
-            {tab === "payslips" && (
-              payslips.length === 0 ? <Empty testId="employee-360-list-payslips-empty">Belum ada slip gaji.</Empty> : (
-                <div className="divide-y divide-[#EFF0F2] max-h-[460px] overflow-y-auto" data-testid="employee-360-list-payslips">
-                  {payslips.map((p) => (
-                    <button key={p.id} data-testid={`employee-360-payslip-${p.id}`} onClick={() => openPayslip(p)}
-                      className="flex w-full items-center justify-between py-2.5 px-1 text-left text-[11.5px] hover:bg-[#FAFBFC] rounded-md transition-colors">
-                      <div><p className="font-semibold text-[#0058CC]">Slip {p.period}</p><p className="text-[10px] text-[#6B6B73]">{p.number || "—"} · {p.status}</p></div>
-                      <span className="tabular-nums font-semibold">{pii ? money(p.net) : "•••"}</span>
-                    </button>
-                  ))}
-                </div>
-              )
-            )}
-            {tab === "kpi" && (
-              kpis.length === 0 ? <Empty testId="employee-360-list-kpi-empty">Belum ada entri KPI.</Empty> : (
-                <div className="divide-y divide-[#EFF0F2] max-h-[460px] overflow-y-auto" data-testid="employee-360-list-kpi">
-                  {kpis.map((k, i) => (
-                    <div key={k.id || i} className="flex items-center justify-between py-2 text-[11.5px]">
-                      <div className="min-w-0"><p className="font-semibold truncate">{k.metric || k.name || k.period}</p><p className="text-[10px] text-[#6B6B73]">{k.period || fmtDate(k.created_at)}</p></div>
-                      <span className="tabular-nums font-semibold">{k.score ?? k.value ?? "—"}</span>
-                    </div>
-                  ))}
-                </div>
-              )
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* PY-T2 — Riwayat Kompensasi & Penugasan PT: hanya bagi pemegang izin melihat data pribadi (nilai gaji). */}
-      {pii && <div className="mt-3"><EmployeeCompensationSection employee={data} currentUser={currentUser} onChanged={load} /></div>}
-      {pii && <div className="mt-3"><EmployeeTaxOpeningSection employee={data} currentUser={currentUser} /></div>}
-
-      <RecordDetailModal open={!!record} onClose={() => setRecord(null)} currentUser={currentUser} {...(record || {})} />
-    </div>
-  );
-}
-
-function Empty({ children, testId }) {
-  return <div className="py-8 text-center text-[11.5px] text-[#9A9BA3]" data-testid={testId}>{children}</div>;
-}
-
-function Kpi({ label, value, sub, tone = "#1C1C1E", testId }) {
-  return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2" data-testid={testId}>
-      <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="text-[14px] font-bold tabular-nums leading-tight" style={{ color: tone }}>{value}</p>
-      {sub && <p className="text-[9.5px] text-[#9A9BA3]">{sub}</p>}
-    </div>
+      <DetailPopup open={Boolean(slip)} onClose={() => setSlip(null)} testId="employee-360-slip" maxWidth="max-w-lg"
+        title={slip ? `Slip gaji ${periode(slip.period)}` : "Slip gaji"} subtitle={slip?.number || ""} badges={slip && <StatusGaji status={slip.status} />}
+        actions={slip && <Button kecil icon={Download} sibuk={dl === slip.id} testId="employee-360-payslip-download" onClick={() => downloadPayslip(slip)}>Unduh slip PDF</Button>}>
+        {slip && (
+          <>
+            <DaftarFakta rows={[
+              { label: "Gaji pokok", value: rp(slip.base_salary) },
+              { label: "Tunjangan", value: rp(sumAllow(slip.allowances)) },
+              { label: "Lembur", value: rp(slip.overtime) },
+              { label: "Bruto", value: rp(slip.gross) },
+              { label: "PPh 21", value: rp(slip.pph21) },
+              { label: "BPJS bagian karyawan", value: rp(slip.bpjs_emp_total ?? slip.bpjs_emp) },
+              { label: "Dibawa pulang", value: <b>{rp(slip.net)}</b> },
+            ]} />
+            {!pii && <p className="mt-3 text-fs-13 text-kn-text-2">Nilai gaji disembunyikan karena akun Anda tidak berizin melihat data pribadi karyawan.</p>}
+          </>
+        )}
+      </DetailPopup>
+    </>
   );
 }

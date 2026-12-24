@@ -38,7 +38,8 @@ jest.mock("../../components/KNDatePicker", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ENT = [{ id: "ent_kanda", legal_name: "CV Kanda Suka", short_name: "Kanda" }];
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// G7-L5 — rincian lembar memakai `DetailPopup` (menempel di <body>): dicari di wadah uji dulu, lalu di dokumen.
+const q = (host, id) => host.querySelector(`[data-testid="${id}"]`) || document.querySelector(`[data-testid="${id}"]`);
 const txt = (el) => (el?.textContent || "").replace(/ /g, " ");
 async function settle() { for (let i = 0; i < 8; i += 1) await act(async () => {}); }
 const klik = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await settle(); };
@@ -73,7 +74,7 @@ const LEMBAR = (over) => ({
   totals: { lines: 2, amount: 5500000 }, drift: [], ...over,
 });
 
-beforeEach(() => { mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset(); });
+beforeEach(() => { document.body.innerHTML = ""; mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset(); });
 
 test("teks bantu: konfirmasi Sahkan, selisih potret, isian nominal, alasan tombol", () => {
   const t = teksKonfirmasiSahkan(LEMBAR(), "CV Kanda Suka", 5500000).replace(/ /g, " ");
@@ -102,15 +103,15 @@ test("daftar: status berikon + teks, kosong satu kalimat, Buat lembar mati saat 
   const host = await mount(<IncentiveSheetsView />);
   const st = q(host, "isheets-row-status-isheet_1");
   expect(txt(st)).toBe("Disahkan");
-  expect(st.className).toContain("status-done");
+  expect(st.dataset.tone).toBe("success");
   expect(st.querySelector("svg")).not.toBeNull();
-  expect(q(host, "isheets-row-status-isheet_2").className).toContain("status-pending");
+  expect(q(host, "isheets-row-status-isheet_2").dataset.tone).toBe("warning");
   expect(txt(q(host, "isheets-count"))).toBe("2 dari 2 lembar");
   expect(q(host, "isheets-create").disabled).toBe(false);
 
   mockGet.mockResolvedValue({ data: { total: 0, items: [] } });
   const kosong = await mount(<IncentiveSheetsView />);
-  expect(txt(q(kosong, "isheets-empty"))).toBe(TEKS_KOSONG);
+  expect(txt(q(kosong, "isheets-empty"))).toContain(TEKS_KOSONG);
 
   const semua = await mount(<IncentiveSheetsView />, { entity: "all" });
   expect(q(semua, "isheets-create").disabled).toBe(true);
@@ -123,7 +124,7 @@ test("rincian disahkan: nominal terkunci, lencana Disahkan, tanpa tombol tulis",
   const host = await mount(<IncentiveSheetDetail sheetId="isheet_1" onClose={() => {}} />);
   expect(txt(q(host, "isheet-status"))).toBe("Disahkan");
   expect(q(host, "isheet-amount-l_andi")).toBeNull();
-  expect(txt(q(host, "isheet-amount-text-l_andi"))).toMatch(/Rp\s2\.000\.000/);
+  expect(txt(q(host, "isheet-amount-text-l_andi"))).toBe("2.000.000");   // satuan (Rp) di judul kolom
   expect(q(host, "isheet-submit")).toBeNull();
   expect(q(host, "isheet-approve")).toBeNull();
   expect(txt(q(host, "isheet-why"))).toMatch(/koreksi dibuat sebagai baris penyesuaian/);
@@ -136,6 +137,7 @@ test("rincian draf: isian nominal untuk penyiap; tanpa izin siapkan → teks + a
   expect(q(host, "isheet-amount-l_andi").value).toBe("2.000.000");
   expect(q(host, "isheet-submit").disabled).toBe(false);
   izin(["view"]);
+  document.body.innerHTML = "";
   const lihat = await mount(<IncentiveSheetDetail sheetId="isheet_1" onClose={() => {}} />);
   expect(q(lihat, "isheet-amount-l_andi")).toBeNull();
   expect(q(lihat, "isheet-submit").disabled).toBe(true);

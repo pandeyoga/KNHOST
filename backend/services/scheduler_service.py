@@ -21,8 +21,11 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from pymongo.errors import DuplicateKeyError
+
 from db import db
 from core_utils import new_id, now_iso
+from services.book_date import awal_hari
 from services import alert_service as alerts
 from services import export_schedule as _expsched   # L11 — export terjadwal
 from services import interco_service as _ic_remind   # LN-024 — pengingat bayar antar-PT
@@ -71,7 +74,9 @@ _scheduler = None          # AsyncIOScheduler | None
 
 async def _reservation_expiry_job():
     from services.inventory_service import expire_old_reservations   # FIX-3b — dulu dipicu GET (STK-11)
-    return {"expired": await expire_old_reservations()}
+    n = await expire_old_reservations()
+    return {"created": n, "scanned": n, "expired": n,   # G1-I (X1-15) — dulu tampil 0/0
+            "detail": f"{n} pesanan dilepas karena lewat batas" if n else "tidak ada pesanan yang lewat batas"}
 
 
 async def _supplier_deadline_job():
@@ -200,7 +205,7 @@ JOBS: List[Dict[str, Any]] = [
      "kind": "interval", "interval_minutes": 15, "fn": _mkt.job_content_reminder,
      "link": "mkt-calendar"},
     {"id": "daily_digest", "label": "Ringkasan Harian (WhatsApp)",
-     "description": "Gabungkan seluruh alert hari ini menjadi SATU pesan ringkas per penerima — mencegah staf kebanjiran notifikasi.",
+     "description": "Gabungkan seluruh alert sejak ringkasan terakhir menjadi SATU pesan ringkas per penerima — mencegah staf kebanjiran notifikasi.",
      "kind": "daily", "hour": 8, "minute": 30, "fn": digest.job_daily_digest,
      "link": ""},
     # ── PS-21 (quick win operasional) ─────────────────────────────────────
@@ -612,6 +617,18 @@ def schedule_label(job: Dict[str, Any], cfg: Dict[str, Any]) -> str:
 
 
 # ═══ Histori eksekusi ═══════════════════════════════════════════════════════
+def jumlah_gagal(res: Dict[str, Any]) -> int:
+    """G1-I (X1-15) — butir yang gagal menurut hasil tugas: `gagal` / `failed` / `errors` (angka atau daftar)."""
+    total = 0
+    for k in ("gagal", "failed", "errors"):
+        v = res.get(k)
+        if isinstance(v, (list, tuple, set, dict)):
+            total += len(v)
+        elif isinstance(v, (int, float)):
+            total += int(v)
+    return total
+
+
 async def run_job(job_id: str, trigger: str = "schedule",
                   actor: str = "System") -> Dict[str, Any]:
     """Jalankan 1 job + catat histori. Tidak pernah raise (kecuali job_id tak dikenal)."""
@@ -622,15 +639,18 @@ async def run_job(job_id: str, trigger: str = "schedule",
     doc: Dict[str, Any] = {
         "id": new_id("srun"), "job_id": job_id, "job_label": job["label"],
         "trigger": trigger, "actor": actor, "started_at": now_iso(),
-        "status": "running", "created": 0, "scanned": 0, "wa_queued": 0,
+        "status": "running", "created": 0, "scanned": 0, "gagal": 0, "wa_queued": 0,
         "detail": "", "error": "", "duration_ms": 0, "finished_at": "",
     }
     wa_before = await db.sys_wa_outbox.count_documents({})
     try:
         res = await job["fn"]()
         wa_after = await db.sys_wa_outbox.count_documents({})
+        gagal, galat = jumlah_gagal(res), str(res.get("semua_gagal") or "")
         doc.update({
-            "status": "success",
+            # G1-I (X1-15) — sebagian butir gagal (galatnya ditelan per butir supaya yang lain jalan) bukan "sukses";
+            # `semua_gagal` = pesan galat tugas yang tidak satu butir pun berhasil → "failed" (jumlahnya tetap ikut)
+            "status": "failed" if galat else "sebagian" if gagal else "success", "gagal": gagal, "error": galat,
             "created": int(res.get("created", 0) or 0),
             "scanned": int(res.get("scanned", 0) or 0),
             "detail": str(res.get("detail", "") or ""),
@@ -686,7 +706,18 @@ def _owner_alive(owner: str) -> bool:
 
 
 async def _try_acquire_lock() -> bool:
-    doc = await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "lock": 1}) or {}
+    """Ambil kunci penjadwal. G1-I (K4) — atomik: putusan dibuat dari kunci yang terbaca, lalu ditulis HANYA bila kunci
+    itu belum berubah; dari beberapa proses yang mulai bersamaan tepat satu yang mendapatkannya (dulu baca lalu tulis,
+    dua proses bisa sama-sama merasa mendapat kunci dan semua tugas jalan dua kali)."""
+    doc = await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "lock": 1})
+    if doc is None:
+        # `_id` tetap: dua proses di basis data baru tidak melahirkan dua dokumen pengaturan
+        try:
+            await db.system_settings.insert_one({"_id": f"system_settings:{SETTINGS_SCOPE}", "id": new_id("set"),
+                                                 "scope": SETTINGS_SCOPE, "created_at": now_iso()})
+        except DuplicateKeyError:
+            logger.info("[scheduler] dokumen pengaturan baru saja dibuat proses lain.")
+        doc = {}
     lock = doc.get("lock") or {}
     fresh = (_epoch() - float(lock.get("heartbeat", 0) or 0)) < LOCK_TTL_SECONDS
     owner = lock.get("owner") or ""
@@ -698,18 +729,28 @@ async def _try_acquire_lock() -> bool:
         # Heartbeat masih segar tetapi PROSES pemegangnya sudah mati (mis. akibat
         # hot-reload uvicorn) → ambil alih sekarang, jangan tunggu TTL habis.
         logger.info("[scheduler] lock basi (proses %s mati) — diambil alih %s.", owner, _OWNER)
-    await db.system_settings.update_one(
-        {"scope": SETTINGS_SCOPE},
-        {"$set": {"lock": {"owner": _OWNER, "heartbeat": _epoch(), "since": now_iso()}},
-         "$setOnInsert": {"id": new_id("set"), "scope": SETTINGS_SCOPE,
-                          "created_at": now_iso()}},
-        upsert=True)
-    return True
+    res = await db.system_settings.update_one(
+        {"scope": SETTINGS_SCOPE, "lock.owner": lock.get("owner"), "lock.heartbeat": lock.get("heartbeat")},
+        {"$set": {"lock": {"owner": _OWNER, "heartbeat": _epoch(), "since": now_iso()}}})
+    if not res.matched_count:
+        logger.info("[scheduler] lock baru saja diambil proses lain — instance ini tidak menjadwalkan job.")
+    return bool(res.matched_count)
 
 
 async def _heartbeat() -> None:
-    await db.system_settings.update_one(
-        {"scope": SETTINGS_SCOPE}, {"$set": {"lock.owner": _OWNER, "lock.heartbeat": _epoch()}})
+    """Perpanjang kunci milik sendiri. Kunci sudah pindah (proses ini sempat membeku melewati TTL) → berhenti
+    menjadwalkan dan antre lagi; dulu kuncinya direbut balik sehingga dua proses menjalankan semua tugas."""
+    global _owns_lock, _scheduler
+    res = await db.system_settings.update_one(
+        {"scope": SETTINGS_SCOPE, "lock.owner": _OWNER}, {"$set": {"lock.heartbeat": _epoch()}})
+    if res.matched_count:
+        return
+    logger.warning("[scheduler] lock tidak lagi dipegang %s — penjadwal proses ini dihentikan, antre lagi.", _OWNER)
+    _owns_lock = False
+    if _scheduler is not None and _scheduler.running:
+        _scheduler.pause()   # tugas yang sedang jalan dibiarkan selesai (`shutdown` memotongnya)
+    _scheduler = None
+    asyncio.create_task(_lock_retry_loop())  # noqa: RUF006 — task siklus hidup app
 
 
 # ═══ Start / reschedule ══════════════════════════════════════════════════
@@ -861,7 +902,7 @@ async def jobs_status(entity_id: str = "") -> Dict[str, Any]:
             "next_run": _next_run(jid),
             "last_run_at": last.get("started_at", ""),
             "last_status": last.get("status", ""),
-            "last_created": last.get("created", 0),
+            "last_created": last.get("created", 0), "last_gagal": last.get("gagal", 0),
             "last_detail": last.get("detail", ""),
             "last_error": last.get("error", ""),
             "last_duration_ms": last.get("duration_ms", 0),
@@ -878,10 +919,12 @@ async def jobs_status(entity_id: str = "") -> Dict[str, Any]:
 
 async def summary() -> Dict[str, Any]:
     """KPI ringkas untuk header view admin."""
-    day = now_iso()[:10]
+    day = awal_hari()   # G1-I (X1-13) — "hari ini" mulai 00.00 WIB, bukan 07.00 (dulu tanggal UTC)
     runs_today = await db.sys_scheduler_runs.count_documents({"started_at": {"$gte": day}})
     failed_today = await db.sys_scheduler_runs.count_documents(
         {"started_at": {"$gte": day}, "status": "failed"})
+    partial_today = await db.sys_scheduler_runs.count_documents(
+        {"started_at": {"$gte": day}, "status": "sebagian"})
     notif_today = await db.notifications.count_documents({"created_at": {"$gte": day}})
     unread = await db.notifications.count_documents(
         {"read": {"$ne": True}, "read_by.0": {"$exists": False}})
@@ -889,7 +932,7 @@ async def summary() -> Dict[str, Any]:
     enabled = sum(1 for c in cfg_all.values() if c.get("enabled", True))
     return {
         "jobs_total": len(JOBS), "jobs_enabled": enabled,
-        "runs_today": runs_today, "failed_today": failed_today,
+        "runs_today": runs_today, "failed_today": failed_today, "partial_today": partial_today,
         "notifications_today": notif_today, "notifications_unread": unread,
         "wa": await wa.outbox_stats(),
         "delivery_mode": (await wa.raw_settings())["wa"].get("delivery_mode", "instant"),
@@ -909,4 +952,5 @@ async def run_all(trigger: str = "manual", actor: str = "System") -> Dict[str, A
         results.append(await run_job(job["id"], trigger=trigger, actor=actor))
         await asyncio.sleep(0)  # beri ruang event loop
     return {"runs": results, "created": sum(r.get("created", 0) for r in results),
-            "failed": sum(1 for r in results if r.get("status") == "failed")}
+            "failed": sum(1 for r in results if r.get("status") == "failed"),
+            "partial": sum(1 for r in results if r.get("status") == "sebagian")}

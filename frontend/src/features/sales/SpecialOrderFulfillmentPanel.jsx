@@ -18,12 +18,12 @@ function Pill({ status, testId }) {
   return <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold" style={{ color: fg, background: bg }} data-testid={testId}>{label}</span>;
 }
 
-function DocRow({ d }) {
+function DocRow({ d, satuanDasar }) {
   return (
     <p className="text-[11px]" data-testid={`od-ful-doc-${d.id}`}>
       <b className="font-mono">{d.type === "po" ? "PO" : "MKO"} {d.number}</b> · {d.partner_name || "-"} · {docStatus(d.status)}
       {" · "}rencana {formatQty(d.quantity)} {d.unit}
-      {d.type === "mko" && d.expected_output_qty ? ` · estimasi hasil ${formatQty(d.expected_output_qty)}` : ""}
+      {d.type === "mko" && d.expected_output_qty ? ` · estimasi hasil ${formatQty(d.expected_output_qty)} ${satuanDasar || ""}` : ""}
       {` · diterima ${formatQty(d.received_qty || 0)}`}
       {d.type === "mko" && d.material_required ? ` · bahan dicadangkan ${formatQty(d.material_reserved)}/${formatQty(d.material_required)}` : ""}
       {d.material_shortage > 0 && <b className="text-[#B45309]"> · kurang bahan {formatQty(d.material_shortage)}</b>}
@@ -42,7 +42,7 @@ function RouteEditor({ n, can, busy, onSave }) {
       <KNSelect className="field !w-52 !py-1 text-[11px]" value={route} onValueChange={setRoute} disabled={locked || busy} placeholder="Pilih jalur"
         data-testid={`od-ful-route-select-${n.key}`} options={[{ value: "purchase", label: "Supplier (PR → PO)" }, { value: "makloon", label: "Makloon (PR → MKO)" }]} />
       {(deviation || ["both", "unmapped"].includes(n.source_mode)) && !locked && (
-        <input className="input !w-64 !py-1 text-[11px]" placeholder={deviation ? "alasan menyimpang dari default (wajib)" : "alasan memilih jalur"}
+        <input className="input !w-64 !py-1 text-[11px]" placeholder={deviation ? n.route_from === "pemenang" ? "alasan tidak memakai pemenang sample (wajib)" : "alasan menyimpang dari default (wajib)" : "alasan memilih jalur"}
           value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`od-ful-route-reason-${n.key}`} />
       )}
       {!locked && (
@@ -79,16 +79,16 @@ function NeedCard({ n, can, busy, onSave, onRealize, onCancel }) {
         <Pill status={n.status} testId={`od-ful-status-${n.key}`} />
       </div>
       <p className="mt-0.5 text-[11px] text-[#6B6B73]" data-testid={`od-ful-route-info-${n.key}`}>
-        {formatQty(n.quantity)} {n.unit} · sumber master <b>{MODE[n.source_mode] || n.source_mode}</b>
-        {" · "}jalur <b>{n.route ? (n.route === "purchase" ? "Supplier" : "Makloon") : n.default_route ? `${n.default_route === "purchase" ? "Supplier" : "Makloon"} (default)` : "belum dipilih"}</b>
-        {n.state?.deviation && <span className="text-[#B45309]"> · menyimpang dari default: {n.state.reason}</span>}
+        {formatQty(n.quantity)} {n.unit}{n.quantity_base && n.base_unit !== n.unit ? ` (= ${formatQty(n.quantity_base)} ${n.base_unit})` : ""} · sumber master <b>{MODE[n.source_mode] || n.source_mode}</b>
+        {" · "}jalur <b>{n.route ? (n.route === "purchase" ? "Supplier" : "Makloon") : n.default_route ? `${n.default_route === "purchase" ? "Supplier" : "Makloon"} (${n.route_from === "pemenang" ? "ikut pemenang sample" : "default"})` : "belum dipilih"}</b>
+        {n.state?.deviation && <span className="text-[#B45309]"> · menyimpang dari {n.route_from === "pemenang" ? "pemenang sample" : "default"}: {n.state.reason}</span>}
         {n.supplier_name && ` · supplier pemenang uji ${n.supplier_name}`}
       </p>
       {n.blockers.length > 0 && n.status !== "realized" && <ul className="mt-1 list-disc pl-4 text-[11px] text-[#8A5A00]" data-testid={`od-ful-blockers-${n.key}`}>{n.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
       {n.error && n.status !== "realized" && !(newSku && /tidak berwenang merilis/i.test(n.error)) && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid={`od-ful-error-${n.key}`}>{n.error}</p>}
       {(n.warnings || []).map((w) => <p key={w} className="mt-1 text-[11px] text-[#B45309]" data-testid={`od-ful-warning-${n.key}`}>{w}</p>)}
       {n.pr && <p className="mt-1 text-[11px]" data-testid={`od-ful-pr-${n.key}`}>PR <b className="font-mono">{n.pr.number}</b> · {docStatus(n.pr.status)}</p>}
-      {n.docs.map((d) => <DocRow key={d.id} d={d} />)}
+      {n.docs.map((d) => <DocRow key={d.id} d={d} satuanDasar={n.base_unit} />)}
       {n.history_docs.length > 0 && <p className="mt-1 text-[10.5px] text-[#9A9BA3]" data-testid={`od-ful-history-${n.key}`}>Riwayat: {n.history_docs.map((d) => `${d.type.toUpperCase()} ${d.number || d.id} (${docStatus(d.status || "cancelled")})`).join(", ")}</p>}
       <RouteEditor n={n} can={can} busy={busy} onSave={onSave} />
       <CancelDocs n={n} can={can} busy={busy} onCancel={onCancel} />

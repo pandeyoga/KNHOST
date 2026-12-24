@@ -183,12 +183,23 @@ async def apply(product_id: str, new_price: float, doc_ids: List[str], *,
         await _saga.release("products", product_id)
 
 
+async def _tanda_harga(product_id: str, new_price: float) -> Dict[str, Any]:
+    """G1-I (X1-18) — harga umum terisi dari sini → alasan "harga jual belum ada" dilepas (alasan lain tetap)."""
+    from domain_registry import ALASAN_HARGA_KOSONG
+    p = await db.products.find_one({"id": product_id}, {"_id": 0, "needs_review_reasons": 1}) or {}
+    alasan = list(p.get("needs_review_reasons") or [])
+    if float(new_price or 0) <= 0 or ALASAN_HARGA_KOSONG not in alasan:
+        return {}
+    sisa = [x for x in alasan if x != ALASAN_HARGA_KOSONG]
+    return {"needs_review_reasons": sisa, "needs_review": bool(sisa)}
+
+
 async def _apply_plan(product_id, new_price, old_price, plan, selected, before, update_master, reason, actor):
     changed = []
     if update_master:
         await db.products.update_one(
             {"id": product_id},
-            {"$set": {"price": new_price, "updated_at": now_iso()}})
+            {"$set": {"price": new_price, "updated_at": now_iso(), **await _tanda_harga(product_id, new_price)}})
         await audit(actor, "product_price_corrected", "products", product_id,
                     {"price_before": old_price, "price_after": new_price,
                      "documents_updated": sorted(selected)}, reason=reason)

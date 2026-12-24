@@ -10,8 +10,8 @@
  * `incentive.approve`). Dibuka dari Pusat Persetujuan (antrean "Lembar insentif menunggu pengesahan") dengan preset
  * `{status: "submitted"}`; dibuka dari Capaian dengan `focusDoc` lembar yang baru dibuat.
  *
- * Lebar tabel (kartu ±750 px di layar 1024): 7 kolom tanpa kolom aksi (nomor = tautan), judul kolom boleh dua baris,
- * total tanpa "Rp" (keterangan di atas tabel); nama penyiap/pemutus boleh turun baris.
+ * G7-L5 — tabel, saringan, dan tombol memakai komponen baku: satu baris teks per lembar, judul di kolomnya sendiri, klik baris
+ * membuka lembar.
  *
  * KM-T5 — tautan "Skema insentif lama (arsip)" dicabut: jenjang komisi otomatis kini di Target & Aturan › "Komisi otomatis
  * (cara lama)" (hanya PT yang belum beralih ke Lembar Insentif).
@@ -28,6 +28,10 @@ import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import KNPager from "../../components/KNPager";
 import KNSelect from "../../components/KNSelect";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import FilterSelect from "../../components/FilterSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
 import useIntentKey from "../../hooks/useIntentKey";
 import useViewPreset from "../../hooks/useViewPreset";
@@ -45,10 +49,8 @@ export const TEKS_SEMUA_PT = "Pilih satu PT dulu.";
 export const TEKS_TANPA_IZIN = "Membuat lembar butuh akses Siapkan lembar insentif di modul Kinerja & Insentif.";
 // Dulu paragraf di bawah judul kartu + kalimat di atas tabel (pola UI §1.4: penjelasan di ikon ?).
 export const TEKS_BANTU_LEMBAR = "Satu lembar per periode bayar berisi nominal insentif per sales dan komponen. Nominal "
-  + "diketik orang; angka dasar dipotret saat baris dibuat. Total dalam rupiah · klik nomor untuk membuka lembar.";
+  + "diketik orang; angka dasar dipotret saat baris dibuat. Klik baris untuk membuka lembar.";
 const UKURAN_HALAMAN = 25;
-// Dropdown bilah daftar selebar isinya — sama dengan contoh pola (Retur Pelanggan).
-const SELECT_CLS = "!h-auto !w-auto min-w-[150px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13";
 
 /** Alasan "Buat lembar" mati — ditulis di samping tombol. "" = boleh. */
 export function alasanBuat({ canWrite, canPrepare }) {
@@ -103,8 +105,8 @@ export default function IncentiveSheetsView({ focusDoc, onClearFocus }) {
 
   const alasan = alasanBuat({ canWrite, canPrepare });
   const items = data?.items || [];
-  const opsiPeriode = useMemo(() => [{ value: "", label: "Semua periode" }, ...pilihanPeriode("month", periodeBayarBawaan())], []);
-  const opsiStatus = [{ value: "", label: "Semua status" }, ...STATUS_PILIHAN.map((s) => ({ value: s, label: labelStatusLembar(s) }))];
+  const opsiPeriode = useMemo(() => [{ key: "", label: "Semua periode" }, ...pilihanPeriode("month", periodeBayarBawaan()).map((o) => ({ key: o.value, label: o.label }))], []);
+  const opsiStatus = [{ key: "", label: "Semua status" }, ...STATUS_PILIHAN.map((s) => ({ key: s, label: labelStatusLembar(s) }))];
   const simpan = async () => {
     if (!form.pay_period) { setFormErr("Pilih periode bayar."); return; }
     setBusy(true); setFormErr("");
@@ -115,8 +117,9 @@ export default function IncentiveSheetsView({ focusDoc, onClearFocus }) {
     } catch (e) { setFormErr(apiErrorText(e) || "Lembar gagal dibuat."); } finally { setBusy(false); }
   };
 
+  const saring = Boolean(periode || status || cariAktif);
   return (
-    <div className="space-y-3" data-testid="incentive-sheets-view">
+    <div data-testid="incentive-sheets-view">
       <PageHeader icon={ClipboardList} title="Lembar Insentif" help={TEKS_BANTU_LEMBAR} testId="isheets-header" />
       <EntityScopeBanner testId="isheets-scope" />
       <ListToolbar testId="isheets-filters"
@@ -125,57 +128,37 @@ export default function IncentiveSheetsView({ focusDoc, onClearFocus }) {
         actions={(
           <div className="flex flex-wrap items-center gap-2" data-testid="isheets-actions">
             {alasan && <span className="text-fs-12 text-kn-text-2" data-testid="isheets-create-why">{alasan}</span>}
-            <button type="button" className="primary-button whitespace-nowrap" data-testid="isheets-create" disabled={!!alasan}
-              onClick={() => { setForm({ pay_period: periodeBayarBawaan(), title: "" }); setFormErr(""); setBuat(true); }}>
-              <Plus size={14} aria-hidden="true" /> Buat lembar</button>
+            <Button jenis="utama" icon={Plus} testId="isheets-create" disabled={!!alasan}
+              onClick={() => { setForm({ pay_period: periodeBayarBawaan(), title: "" }); setFormErr(""); setBuat(true); }}>Buat lembar</Button>
           </div>
         )}>
-        <SearchInput testId="isheets-search" placeholder="Cari nomor atau judul" ariaLabel="Cari nomor atau judul" value={cari}
-          onChange={setCari} className="min-w-[200px] flex-1 sm:max-w-[280px]" />
-        <KNSelect data-testid="isheets-period" aria-label="Periode bayar" value={periode} className={SELECT_CLS}
-          options={opsiPeriode} onValueChange={(v) => { setPeriode(v || ""); setPage(1); }} />
-        <KNSelect data-testid="isheets-status" aria-label="Status" value={status} className={SELECT_CLS}
-          options={opsiStatus} onValueChange={(v) => { setStatus(v || ""); setPage(1); }} />
+        <SearchInput testId="isheets-search" placeholder="Cari nomor atau judul" ariaLabel="Cari nomor atau judul" value={cari} onChange={setCari} />
+        <FilterSelect testId="isheets-period" ariaLabel="Periode bayar" value={periode} options={opsiPeriode}
+          onChange={(v) => { setPeriode(v || ""); setPage(1); }} />
+        <FilterSelect testId="isheets-status" ariaLabel="Status" value={status} options={opsiStatus}
+          onChange={(v) => { setStatus(v || ""); setPage(1); }} />
       </ListToolbar>
-      <div className="section-card" data-testid="isheets-card">
-        {state === "loading" ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="isheets-loading">Memuat lembar insentif…</div>
-        ) : state === "error" ? (
-          <div className="section-pad"><ErrorNotice testId="isheets-error" message={`Lembar insentif gagal dimuat. ${err}`.trim()} onRetry={load} /></div>
-        ) : items.length === 0 ? (
-          <div className="section-pad text-center text-fs-13 text-kn-text-2" data-testid="isheets-empty">{TEKS_KOSONG}</div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full" data-testid="isheets-table">
-                <thead><tr>
-                  <th>Nomor</th><th>Periode bayar</th><th>Status</th><th className="text-right">Baris</th>
-                  <th className="text-right">Total (Rp)</th><th>Penyiap</th><th>Pemutus</th>
-                </tr></thead>
-                <tbody>
-                  {items.map((s) => (
-                    <tr key={s.id} data-testid={`isheets-row-${s.id}`}>
-                      <td className="min-w-[128px]">
-                        <button type="button" className="link-button font-mono text-left" data-testid={`isheets-open-${s.id}`}
-                          aria-label={`Buka lembar ${s.number}`} onClick={() => setOpenId(s.id)}>{s.number}</button>
-                        {s.title && <span className="block max-w-[200px] break-words text-fs-12 text-kn-text-2">{s.title}</span>}
-                        {data?.all_pt && <span className="block text-fs-12 text-kn-text-2">{entityFullById(entities, s.entity_id, "")}</span>}
-                      </td>
-                      <td className="whitespace-nowrap">{formatPeriod(s.pay_period, { short: true })}</td>
-                      <td><StatusLembar status={s.status} testId={`isheets-row-status-${s.id}`} /></td>
-                      <td className="text-right tabular-nums">{s.totals?.lines ?? (s.lines || []).length}</td>
-                      <td className="text-right tabular-nums">{angka(s.totals?.amount || 0)}</td>
-                      <td className="min-w-[96px] break-words">{s.prepared_by?.name || "—"}</td>
-                      <td className="min-w-[96px] break-words">{s.approved_by?.name || <span className="text-kn-text-2">—</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <KNPager page={page} pageSize={UKURAN_HALAMAN} total={data?.total || 0} onChange={setPage} testId="isheets-pager" />
-          </>
-        )}
-      </div>
+      {state === "error" && <ErrorNotice testId="isheets-error" message={`Lembar insentif gagal dimuat. ${err}`.trim()} onRetry={load} />}
+      {state !== "error" && (
+        <ResponsiveTable testId="isheets" rows={state === "ready" ? items : []} loading={state === "loading"} what="lembar insentif"
+          rowTestId={(s) => `isheets-row-${s.id}`} onRowClick={(s) => setOpenId(s.id)} activeKey={openId || undefined}
+          filtered={saring} onReset={() => { setPeriode(""); setStatus(""); setCari(""); setCariAktif(""); setPage(1); }}
+          empty={saring ? TEKS_KOSONG : <EmptyState compact title={TEKS_KOSONG} text={alasan || "Buat lembar pertama lewat tombol Buat lembar."} />}
+          footer={items.length > 0 ? <KNPager page={page} pageSize={UKURAN_HALAMAN} total={data?.total || 0} onChange={setPage} testId="isheets-pager" /> : null}
+          columns={[
+            { key: "number", header: "Nomor", mobile: "title", render: (s) => (
+              <button type="button" className="link-button" data-testid={`isheets-open-${s.id}`} aria-label={`Buka lembar ${s.number}`}
+                onClick={(e) => { e.stopPropagation(); setOpenId(s.id); }}>{s.number}</button>) },
+            { key: "title", header: "Judul", mobile: "subtitle", lebar: 240 },
+            data?.all_pt && { key: "entity_id", header: "PT", priority: 1, render: (s) => entityFullById(entities, s.entity_id, "") },
+            { key: "pay_period", header: "Periode bayar", priority: 2, render: (s) => formatPeriod(s.pay_period, { short: true }) },
+            { key: "lines", header: "Baris", align: "right", priority: 5, render: (s) => s.totals?.lines ?? (s.lines || []).length },
+            { key: "amount", header: "Total (Rp)", align: "right", mobile: "amount", render: (s) => <b>{angka(s.totals?.amount || 0)}</b> },
+            { key: "prepared_by", header: "Penyiap", priority: 3, render: (s) => s.prepared_by?.name },
+            { key: "approved_by", header: "Pemutus", priority: 4, render: (s) => s.approved_by?.name },
+            { key: "status", header: "Status", mobile: "badge", render: (s) => <StatusLembar status={s.status} testId={`isheets-row-status-${s.id}`} /> },
+          ]} />
+      )}
       <FormModal open={buat} onClose={() => setBuat(false)} title="Buat Lembar Insentif" subtitle={pt} icon={ClipboardList}
         testId="isheets-form" onSubmit={simpan} submitLabel="Buat Lembar" busy={busy} error={formErr}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

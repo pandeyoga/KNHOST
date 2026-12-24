@@ -80,6 +80,26 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des, nama kota di dasbor penjualan dan Tanya KN diseragamkan ("Kota Bandung" dan "Bandung" satu baris). Jakarta Pusat, Barat,
   dan seterusnya terbaca Jakarta, sama dengan pilihan kota saat memilih stok.
 
+- 24 Des, layar akuntansi, pajak, dan SDM: Konsolidasi tidak menulis "Total Beban" karena HPP dan beban operasional sudah tampil;
+  setoran gaji diurutkan belum disetor, siap dibayar, setoran per masa, rekap setahun; KPI bisa diberi arah "makin kecil makin baik"
+  tanpa mengubah skor lama. Faktur Keluaran dan Masukan sementara diunduh sebagai CSV.
+
+- 24 Des, formulir karyawan: isian yang tersembunyi bagi penggunanya tidak ikut disimpan kosong. NIK mengikuti izin data pribadi yang
+  sama dengan NPWP dan rekening.
+
+- 24 Des, tinjauan kedua stok per kota: pesanan yang diubah menjadi ambil sendiri melepas roll dari kota lain, mencari gantinya di kota
+  ambil, dan menyebut dampaknya sebelum disimpan. Orang kedua yang menyimpan pesanan yang sudah berubah diminta memuat ulang, supaya
+  perubahan orang pertama tidak hilang.
+
+- 24 Des, mode adaptasi: satu penentu "tanpa jurnal" untuk semua penyesuaian. Biaya celup ulang, perbaikan, makloon, dan biaya angkut
+  pembelian tetap berjurnal karena menyangkut pihak luar.
+
+- 24 Des, ringkasan WhatsApp: "Gagal" hanya bila tidak satu pun terkirim; bila sebagian, statusnya "Sebagian gagal" dan ulangannya hanya
+  mengirim yang gagal.
+
+- 24 Des, pesanan khusus: jalur mengikuti jenis pemenang sample; memilih yang bukan pemenang butuh alasan dan izin. Sisa pesanan tidak
+  bisa ditutup selama order makloon, produksi, atau PO-nya masih terbuka. Biaya yang belum lengkap: harga jual diisi petugas.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

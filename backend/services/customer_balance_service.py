@@ -322,9 +322,12 @@ async def job_refresh_overdue() -> Dict[str, Any]:
     hari = _hari()
     pasangan = [(b["customer_id"], b["entity_id"]) async for b in db[COLL].find(
         {"$or": [{"overdue_as_of": {"$ne": hari}}, {"stale": True}]}, {"_id": 0, "customer_id": 1, "entity_id": 1})]
+    gagal = 0
     for cid, eid in pasangan:   # daftar diambil dulu: kursor tidak membaca ulang baris yang baru ditulis
-        await refresh(cid, eid)
-    return {"refreshed": len(pasangan), "as_of": hari}
+        # G1-I (X1-15) — `refresh` menelan galat (baris ditandai `stale`, hasil None); dihitung supaya terlihat
+        gagal += int(await refresh(cid, eid) is None)
+    detail = f"{len(pasangan) - gagal} saldo pelanggan dihitung ulang" + (f", {gagal} gagal" if gagal else "")
+    return {"refreshed": len(pasangan), "as_of": hari, "scanned": len(pasangan), "gagal": gagal, "detail": detail}
 
 
 # ── Invarian (dipanggil `scripts/verify_data_integrity.py` lapisan `balance` dan uji) ───────────────────────────────

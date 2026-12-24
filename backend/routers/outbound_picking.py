@@ -449,6 +449,7 @@ async def resolve_outbound_escalation(
         new_status = _ots.derived_status(final_qty, picked, shipped)
     update_data: Dict[str, Any] = {"escalation": escalation}
 
+    baris_od: List[Dict[str, Any]] = []   # baris pesanan khusus yang jumlahnya turun di sini
     # S-6 (Gelombang 2) — penyesuaian qty oleh manager kini SINKRON penuh:
     # roll reservation dilepas parsial, allocation + item + pricing order dihitung ulang.
     if adjusted_qty is not None:
@@ -463,6 +464,13 @@ async def resolve_outbound_escalation(
                 raise HTTPException(
                     status_code=400,
                     detail="Pesanan sudah dibayar — tutup sisanya lewat tombol Tutup sisa di rincian pesanan.")
+            # G1-H — "tutup sisa" barang pesanan khusus: aturan yang sama dengan Tutup sisa di pesanan penjualan.
+            from services import special_order_tutup_sisa as _odk
+            baris_od = [i for i in order.get("items") or [] if i.get("product_id") == task.get("product_id") and _odk.baris_pesanan_khusus(i)]
+            if baris_od and (close_remainder or shipped > 0.01):
+                dok = (await _odk.dokumen_terbuka(order, [task["product_id"]]))[task["product_id"]]
+                if dok:
+                    raise HTTPException(status_code=409, detail=_odk.pesan_dokumen(task.get("product_name") or task["product_id"], dok))
             await _claim()
             # 1) Lepas selisih reservasi roll (parsial, per produk+gudang task ini). FIX-3b (STM-OUT-1) — roll yang
             #    sudah dipindai/terkirim di tugas ini dikecualikan; status `in_transit_sales` tidak pernah dilepas.
@@ -544,6 +552,8 @@ async def resolve_outbound_escalation(
     })
     if task.get("order_id"):
         await recompute_so_status(task["order_id"])
+        if baris_od:
+            await _odk.catat_ditutup(order, {task["product_id"]: delta}, actor["name"], resolution_notes)
 
     return safe_doc(updated_task)
 
