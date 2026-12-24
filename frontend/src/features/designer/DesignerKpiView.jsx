@@ -142,12 +142,14 @@ export default function DesignerKpiView({ currentUser, selectedEntity }) {
       const created = Number(run?.created || 0);
       setRunInfo({
         ok: run?.status === "success",
-        message: run?.status === "success"
-          ? (created > 0
-            ? `${created} peringatan terkirim — ${run?.detail || ""}`
-            : `Tidak ada peringatan baru: ${run?.detail || "semua sudah dikirim hari ini"}. `
-              + "Satu ronde hanya diperingatkan sekali per hari.")
-          : `Gagal menjalankan eskalasi: ${run?.error || "tidak diketahui"}`,
+        message: run?.status === "sebagian"
+          ? `${created} peringatan terkirim, ${run?.gagal || 0} gagal — ${run?.detail || ""}`
+          : run?.status === "success"
+            ? (created > 0
+              ? `${created} peringatan terkirim — ${run?.detail || ""}`
+              : `Tidak ada peringatan baru: ${run?.detail || "semua sudah dikirim hari ini"}. `
+                + "Satu ronde hanya diperingatkan sekali per hari.")
+            : `Gagal menjalankan eskalasi: ${run?.error || "tidak diketahui"}`,
       });
       await load();
     } catch (e) {

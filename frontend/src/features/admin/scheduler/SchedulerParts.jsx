@@ -343,7 +343,8 @@ export function JobDetail({ job, runs, onRun, busy, perms, onNavigate }) {
               <div key={r.id} className="flex items-center gap-2 rounded-lg border border-[#F2F2F5] px-2.5 py-1.5 text-[11.5px]">
                 {r.status === "success"
                   ? <CheckCircle2 size={13} className="text-[#1B7F4B]" />
-                  : <AlertTriangle size={13} className="text-[#C0392B]" />}
+                  : <AlertTriangle size={13}
+                      className={r.status === "sebagian" ? "text-[#B45309]" : "text-[#C0392B]"} />}
                 <span className="text-[#3A3A3C]">{fmtWaktu(r.started_at)}</span>
                 <span className="text-[#8E8E93]">· {r.created ?? 0} dibuat{r.gagal ? ` · ${r.gagal} gagal` : ""}</span>
                 <span className="ml-auto text-[10px] text-[#9A9BA3]">{r.duration_ms} ms</span>
