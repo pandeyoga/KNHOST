@@ -15,11 +15,14 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import {
-  CheckCircle2, Link2, Loader2, Scale, ShieldAlert, UserCheck, XCircle,
+  CheckCircle2, Loader2, Scale, ShieldAlert, UserCheck, XCircle,
 } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
 import { can, roleLabel } from "../../../config/roles";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";
+import DampakPerubahan from "../../orders/perubahan/DampakPerubahan";   // G6-B — dampak yang sama dengan yang dibaca pengusul
+import { BuktiPermintaan } from "../../orders/perubahan/BuktiUnggah";
+import { adalahPerubahan, daftarNama } from "../../orders/perubahan/perubahanApi";
 import AmendmentChangeList from "./AmendmentChangeList";
 import AmendmentImpactCard from "./AmendmentImpactCard";
 import { amendmentDetail, approverLabel, decideAmendment, errText, statusMeta } from "./amendmentApi";
@@ -134,7 +137,9 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
   // (= endpoint). G2-C1 Fase 0 (F7) — tanpa approval_permission, siapa yang memutus = jawaban server Aturan Persetujuan
   // (`dec.allowed`), bukan daftar nama peran; pengusul memutus sendiri = penilaian kontrol dua orang server
   // (`dec.kontrol`: izin putus sendiri / satu-satunya pemegang izin), cadangan `policy_snapshot.dual_control`.
-  const permDecide = can(currentUser?.permissions, ...(amd.approval_permission || "finance_amendment.approve").split("."));
+  // G6-B — permintaan yang juga mengubah harga menuntut izin harga di samping izin memutus (sama dengan server).
+  const permDecide = can(currentUser?.permissions, ...(amd.approval_permission || "finance_amendment.approve").split("."))
+    && (!amd.extra_permission || can(currentUser?.permissions, ...amd.extra_permission.split(".")));
   const roleOk = !!amd.approval_permission || !!dec?.allowed;
   const dualBlocked = isProposer && (dec?.kontrol ? !!dec.kontrol.ditolak : !!policy.dual_control);
   const canDecide = pending && permDecide && roleOk && !dualBlocked;
@@ -173,23 +178,17 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
           )}
         </div>
 
-        <AmendmentImpactCard data={amd} testId="amd-detail-impact" />
-        <AmendmentChangeList changes={amd.changes || []} testId="amd-detail-changes" />
+        {adalahPerubahan(amd) ? <DampakPerubahan data={amd} testId="amd-detail-dampak" /> : (<>
+          <AmendmentImpactCard data={amd} testId="amd-detail-impact" />
+          <AmendmentChangeList changes={amd.changes || []} testId="amd-detail-changes" />
+        </>)}
 
-        {(amd.attachments || []).length > 0 && (
-          <div data-testid="amd-detail-attachments" className="rounded-md border border-[#EFF0F2] p-2 space-y-1">
-            <p className="text-[10px] font-bold uppercase text-[#6B6B73]">Bukti terlampir</p>
-            {(amd.attachments || []).map((a, i) => (
-              <a key={i} href={a.url} target="_blank" rel="noopener noreferrer"
-                className="flex items-center gap-1 text-[10.5px] text-[#0058CC] hover:underline">
-                <Link2 size={10} /> {a.name || a.url}
-              </a>
-            ))}
-          </div>
-        )}
+        <BuktiPermintaan amd={amd} testId="amd-detail-attachments" onBerubah={(attachments) => setAmd((kini) => ({ ...kini, attachments }))}
+          bolehTambah={pending && can(currentUser?.permissions, "finance_amendment", "propose")} />
 
         {/* Ambang yang berlaku SAAT ITU — inti dari "keputusan bisa diaudit ulang" */}
-        <div data-testid="amd-detail-policy" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 space-y-1">
+        {/* G6-B — permintaan perubahan: siapa yang memutus sudah tampil di "Persetujuan", ambang lama tidak menentukan */}
+        {!adalahPerubahan(amd) && <div data-testid="amd-detail-policy" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 space-y-1">
           <p className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#6B6B73]">
             <Scale size={11} /> Ambang yang berlaku saat usulan dibuat
           </p>
@@ -200,7 +199,7 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
           <PolicyRow label="Wajib penjelasan di atas" value={formatCurrency(policy.require_note_above || 0)} />
           <PolicyRow label="Kontrol ganda" value={policy.dual_control ? "Aktif" : "Nonaktif"} />
           <PolicyRow label="Dokumen terbit" value={policy.issued_doc_policy === "note_only" ? "Hanya lewat nota" : "Boleh dihitung ulang"} />
-        </div>
+        </div>}
 
         {/* PK-32 — nota hasil amandemen: status seragam, lencana jurnal, bagian tertangguh / kelebihan bayar */}
         {(amd.notes || []).length > 0 && (
@@ -246,9 +245,9 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
         {pending && (
           <div data-testid="amd-decision-box" className="rounded-md border border-[#FFE2B8] bg-[#FFF7EC] p-2.5 space-y-2">
             <p className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#9A5B00]">
-              <ShieldAlert size={11} /> Keputusan diperlukan ({amd.approval_permission ? "Manajer / Admin / Finance" : approverLabel(amd.required_role)})
+              <ShieldAlert size={11} /> Keputusan diperlukan ({daftarNama(amd.approvers) || (amd.approval_permission ? "Manajer / Admin / Finance" : approverLabel(amd.required_role))})
             </p>
-            {dualBlocked && (
+            {dualBlocked && permDecide && (
               <p data-testid="amd-dual-control-warning" className="rounded bg-white px-2 py-1.5 text-[10.5px] text-[#9B1C1C]">
                 Kontrol ganda aktif: Anda pengusul amandemen ini, jadi tidak boleh menyetujuinya sendiri.
                 Minta rekan dengan wewenang yang sama untuk memutus.
@@ -263,12 +262,12 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
             )}
             {!permDecide && (
               <p data-testid="amd-noperm-warning" className="rounded bg-white px-2 py-1.5 text-[10.5px] text-[#6B6B73]">
-                Anda dapat memantau statusnya di sini, tetapi keputusan dilakukan oleh Manajer atau Admin.
+                Anda dapat memantau statusnya di sini, tetapi keputusan dilakukan oleh {daftarNama(amd.approvers) || "Manajer atau Admin"}.
               </p>
             )}
-            <textarea data-testid="amd-decision-note" rows="2" value={note} onChange={(e) => setNote(e.target.value)}
-              className="field" placeholder="Catatan keputusan (tersimpan permanen pada jejak audit)" />
-            <div className="flex gap-2">
+            {permDecide && <textarea data-testid="amd-decision-note" rows="2" value={note} onChange={(e) => setNote(e.target.value)}
+              className="field" placeholder="Catatan keputusan (tersimpan permanen pada jejak audit)" />}
+            {permDecide && <div className="flex gap-2">
               <button data-testid="amd-approve-btn" className="primary-button !py-1.5 flex-1 whitespace-nowrap" disabled={!canDecide || !!busy}
                 onClick={() => decide("approve")}>
                 <CheckCircle2 size={13} /> {busy === "approve" ? "Memproses…" : "Setujui & Terapkan"}
@@ -277,7 +276,7 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
                 onClick={() => decide("reject")}>
                 <XCircle size={13} /> {busy === "reject" ? "Memproses…" : "Tolak"}
               </button>
-            </div>
+            </div>}
           </div>
         )}
       </div>

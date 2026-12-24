@@ -144,3 +144,36 @@ test("pembantu murni — banner, keadaan tombol, teks dialog", () => {
   expect(trueupButtonState("all", U1.rows).reason).toBe(TEKS_PILIH_PT);
   expect(sp(trueupConfirmText(U1.rows[1]))).toContain("PT Uji B akan disamakan dengan nilai fisik roll (-Rp 5.000)");
 });
+
+// G1-I — saldo awal pertama sesudah mode adaptasi: rincian (stok, saldo buku per asal, yang dicatat) tampil dulu.
+const PERTAMA = { ...U1, rows: [{ ...U1.rows[0], saldo_awal_pertama: true }, U1.rows[1]] };
+const RINCI = { subledger_value: 10000000, gl_balance: 9995000, difference: 5000, gl_by_source: [
+  { source: "repair_cost", source_label: "Biaya perbaikan", net: 10015000 },
+  { source: "stock_count", source_label: "Selisih opname", net: -20000 }] };
+
+test("G1-I — saldo awal pertama: dialog memuat rincian sebelum disimpan", async () => {
+  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/gl/inventory-reconciliation") ? PERTAMA
+    : url.endsWith("/gl/inventory-drift-explain") ? RINCI : [] }));
+  mockAsk.mockResolvedValue(null);
+  const { host } = await mount(tab("ent_a"));
+  await click(q(host, "recon-post-opening"));
+  const isi = (await mount(<p>{mockAsk.mock.calls[0][0].message}</p>)).host;
+  expect(teks(isi, "recon-opening-detail")).toContain("PT Uji A akan disamakan dengan nilai fisik roll (Rp 5.000)");
+  expect(teks(isi, "recon-opening-stok")).toBe("Nilai stok sekarangRp 10.000.000");
+  expect(teks(isi, "recon-opening-buku")).toBe("Saldo buku sekarangRp 9.995.000");
+  expect(teks(isi, "recon-opening-sumber-repair_cost")).toBe("Biaya perbaikanRp 10.015.000");
+  expect(teks(isi, "recon-opening-sumber-stock_count")).toBe("Selisih opname-Rp 20.000");
+  expect(teks(isi, "recon-opening-dicatat")).toBe("Dicatat sebagai saldo awalRp 5.000");
+  expect(mockPost).not.toHaveBeenCalled();
+});
+
+test("G1-I — rincian gagal dibaca: tidak ada dialog dan tidak ada yang dicatat", async () => {
+  mockGet.mockImplementation((url) => (url.endsWith("/gl/inventory-drift-explain") ? Promise.reject(new Error("putus"))
+    : Promise.resolve({ data: url.endsWith("/gl/inventory-reconciliation") ? PERTAMA : [] })));
+  const galat = jest.fn();
+  const { host } = await mount(tab("ent_a", { onError: galat }));
+  await click(q(host, "recon-post-opening"));
+  expect(galat).toHaveBeenCalled();
+  expect(mockAsk).not.toHaveBeenCalled();
+  expect(mockPost).not.toHaveBeenCalled();
+});

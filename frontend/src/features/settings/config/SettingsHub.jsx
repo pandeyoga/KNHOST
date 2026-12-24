@@ -34,7 +34,7 @@ import SagaLocksPanel from "./SagaLocksPanel";
 import DataHygienePanel from "./DataHygienePanel";
 import LocationBacklogPanel from "./LocationBacklogPanel";
 import { ChangeHistoryInline } from "./ConfigDrawers";
-import { cleanCfgText, configApi, errMsg, formatValue } from "./configApi";
+import { cleanCfgText, configApi, errMsg, formatValue, peringatanUbah } from "./configApi";
 import { pesanTersimpanBertanggal } from "./BerlakuSejakModal";
 
 /** G3-B (P1-I3) — kalimat dialog kembalikan/cabut untuk kunci bertanggal (berlaku mulai hari ini). */
@@ -65,6 +65,7 @@ export const COMMISSION_LINK = {
  *  KF-T4 — `LEGACY_DEEPLINK` dihapus: kelompok kunci dibaca dari `configKeyIndex.json` (`configDeepLink.js`). */
 export { SettingsNotice, SettingsBrowser };
 
+const spasi = (teks) => (teks ? ` ${teks}` : "");
 const byPrefix = (list, key) => (list || []).some((p) => String(key || "").startsWith(p));
 
 /**
@@ -303,7 +304,8 @@ export function useSettingsBrowser({
         ? `Nilai bawaan sistem (${bawaan}) disimpan sebagai nilai khusus ${ptName(scopeId)}. Sesudah itu `
           + `${ptName(scopeId)} tidak lagi mengikuti perubahan nilai grup.`
         : `Nilai grup '${label}' kembali ke bawaan sistem (${bawaan}). Berlaku untuk semua PT yang tidak punya nilai `
-          + "sendiri.") + (item.bertanggal ? ` ${BERLAKU_HARI_INI}` : ""),
+          + "sendiri.") + (item.bertanggal ? ` ${BERLAKU_HARI_INI}` : "")
+        + spasi(peringatanUbah(item, item.default)),
       reasonLabel: "Alasan", reasonRequired: !!item.requires_reason,
       confirmLabel: "Pakai nilai bawaan", cancelLabel: "Batal", testId: "cfg-reset-confirm",
     });
@@ -320,9 +322,11 @@ export function useSettingsBrowser({
   const onClearEntity = async (item) => {
     if (!scopeId) return false;
     let grup = "";
+    let awas = "";   // G1-I
     try {
       const ex = await configApi.explain({ key: item.key });
       grup = formatValue(item, ex?.stored_value ?? ex?.value);
+      awas = peringatanUbah(item, ex?.stored_value ?? ex?.value);
     } catch (e) { grup = ""; }
     const label = cleanCfgText(item.label);
     const pt = ptName(scopeId);
@@ -330,7 +334,7 @@ export function useSettingsBrowser({
       title: "Ikuti nilai grup",
       message: `'${label}' untuk ${pt} kembali mengikuti nilai grup${grup ? ` (${grup})` : ""}. Nilai khusus ${pt} `
         + `(${formatValue(item, item.overridden_by ? item.stored_value : item.value)}) dicabut.`
-        + (item.bertanggal ? ` ${BERLAKU_HARI_INI}` : ""),
+        + (item.bertanggal ? ` ${BERLAKU_HARI_INI}` : "") + spasi(awas),
       reasonLabel: "Alasan", reasonRequired: !!item.requires_reason,
       confirmLabel: "Ikuti nilai grup", cancelLabel: "Batal", testId: "cfg-clear-confirm",
     });

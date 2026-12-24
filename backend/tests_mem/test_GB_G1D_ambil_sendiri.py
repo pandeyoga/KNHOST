@@ -14,6 +14,7 @@ from typing import Any, Dict
 
 import pytest
 
+from pembantu_ubah import nilai_langsung
 from test_GB_G1D_kota import KSC, _roll, gudang_kota  # noqa: F401 — fixture dipakai ulang
 from test_GB_G1D_lot import _toko
 
@@ -108,7 +109,8 @@ async def test_jadi_ambil_sekaligus_menambah_jumlah(klien, db, h, dikirim):
     x, g, pid = dikirim, dikirim["g"], dikirim["pid"]
     baris = [{"product_id": pid, "quantity": 100}]
     (p,) = (await _ubah(klien, h, x, "override-preview", lines=baris)).json()["city_impact"]
-    (d,) = (await _ubah(klien, h, x, lines=baris)).json()["city_impact"]
+    async with nilai_langsung():   # G6-B — rollnya yang diuji, bukan persetujuan perubahannya
+        (d,) = (await _ubah(klien, h, x, lines=baris)).json()["city_impact"]
     assert [(k["released_qty"], k["replaced_qty"], k["waiting_qty"]) for k in (p, d)] == [(60, 40, 60)] * 2
     assert await _per_gudang(db, x["id"], pid) == {g["w_rcm"]: 40}
 
@@ -120,7 +122,8 @@ async def test_tambah_jumlah_saat_jadi_ambil_memakai_kota_tempat_ambil(klien, db
     await _roll(db, pid, g["w_rcm"], 30)
     sid = (await _pesan(klien, db, h, pid, 30)).json()["id"]
     x = {"id": sid, "header": {"fulfillment_method": "ambil", "pickup_date": BESOK, "fulfillment_site_id": g["rcm"]}}
-    r = await _ubah(klien, h, x, lines=[{"product_id": pid, "quantity": 80}])
+    async with nilai_langsung():
+        r = await _ubah(klien, h, x, lines=[{"product_id": pid, "quantity": 80}])
     assert r.status_code == 200 and r.json()["city_impact"] == []
     assert await _per_gudang(db, sid, pid) == {g["w_rcm"]: 30}
 

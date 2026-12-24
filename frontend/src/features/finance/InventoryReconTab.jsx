@@ -62,6 +62,27 @@ export function trueupConfirmText(row) {
     + "dengan lawan akun Ekuitas Saldo Awal. Jurnalnya nyata dan masuk buku besar.";
 }
 
+/** G1-I — rincian saldo awal PERTAMA sebelum disimpan (PT yang pernah bermode adaptasi): nilai stok sekarang, saldo
+ * buku sekarang menurut asal jurnalnya, dan selisih yang dicatat. `rinci` = `/gl/inventory-drift-explain` PT itu. */
+export function RincianSaldoAwal({ row, rinci }) {
+  const Baris = ({ nama, nilai, tebal = false, masuk = false, testId }) => (
+    <span className={`flex justify-between gap-3 py-0.5 ${masuk ? "pl-3 text-fs-12" : ""} ${tebal ? "font-bold" : ""}`}
+      data-testid={testId}>
+      <span>{nama}</span><span className="tabular-nums">{formatCurrency(nilai)}</span>
+    </span>);
+  return (
+    <span className="block" data-testid="recon-opening-detail">
+      <span className="mb-2 block">{trueupConfirmText({ ...row, difference: rinci.difference })}</span>
+      <Baris nama="Nilai stok sekarang" nilai={rinci.subledger_value} testId="recon-opening-stok" />
+      <Baris nama="Saldo buku sekarang" nilai={rinci.gl_balance} testId="recon-opening-buku" />
+      {(rinci.gl_by_source || []).filter((s) => s.net).map((s) => (
+        <Baris key={s.source} masuk nama={s.source_label || sourceLabel(s.source)} nilai={s.net}
+          testId={`recon-opening-sumber-${s.source}`} />))}
+      <Baris tebal nama="Dicatat sebagai saldo awal" nilai={rinci.difference} testId="recon-opening-dicatat" />
+    </span>
+  );
+}
+
 /** Lencana per baris (ikon + teks + warna). */
 function SyncStatus({ row }) {
   return <StatusBadge testId={`recon-sync-${row.entity_id}`} tone={row.reconciled ? "success" : "warning"} icon={row.reconciled ? "check" : "alert"}
@@ -171,6 +192,17 @@ export default function InventoryReconTab({ refreshKey, onError, onNotice, onCha
     // `02` §3.4 N5 — dialog menyebut SATU PT dan nominalnya.
     if (!activeRow) return;
     const nama = activeRow.entity_name;
+    let message = trueupConfirmText(activeRow);
+    if (!includeRounding && activeRow.saldo_awal_pertama) {
+      try {   // rincian wajib terbaca dulu: tanpa rincian, saldo awal pertama tidak dicatat
+        const res = await axios.get(`${API}/gl/inventory-drift-explain`,
+          { params: { entity_id: activeRow.entity_id } });
+        message = <RincianSaldoAwal row={activeRow} rinci={res.data} />;
+      } catch (e) {
+        onError(apiErrorText(e, "Rincian saldo awal gagal dibaca. Coba lagi."));
+        return;
+      }
+    }
     const reason = await askReason({
       title: includeRounding
         ? `Rapikan sisa pembulatan ${nama}?`
@@ -178,7 +210,7 @@ export default function InventoryReconTab({ refreshKey, onError, onNotice, onCha
       message: includeRounding
         ? `Sisa pembulatan ${formatCurrency(activeRow.difference)} pada ${nama} akan dinolkan dengan jurnal kecil `
           + "terhadap Ekuitas Saldo Awal. Jurnalnya nyata dan masuk buku besar."
-        : trueupConfirmText(activeRow),
+        : message,
       reasonLabel: "Alasan / dasar penyesuaian",
       reasonPlaceholder: includeRounding
         ? "Contoh: merapikan sisa pembulatan sen warisan jurnal lama"

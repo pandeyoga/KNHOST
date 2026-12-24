@@ -250,6 +250,7 @@ app.include_router(_payment_reports.router)
 from routers import access_roles as _access_roles  # noqa: E402
 app.include_router(_access_roles.router)
 from routers import so_override as _so_override  # noqa: E402 — 2026-10 override SO Admin
+from routers import order_changes as _order_changes  # noqa: E402 — G6-B satu pintu "Permintaan perubahan" pesanan
 from routers import sales_p04 as _sales_p04  # noqa: E402 — P04 Keep/Pending, grade pelanggan
 app.include_router(_sales_p04.router)
 from routers import restock_sources as _restock_sources  # noqa: E402 — P05 sumber restock artikel
@@ -263,6 +264,7 @@ app.include_router(_movement_report.router)
 from routers import hp_gudang as _hp_gudang  # noqa: E402 — G3-B kartu roll & jumlah pekerjaan HP gudang
 app.include_router(_hp_gudang.router)
 app.include_router(_so_override.router)
+app.include_router(_order_changes.router)
 from routers import gl_mappings as _gl_mappings  # noqa: E402 — GL-01 pemetaan akun terpusat
 app.include_router(_gl_mappings.router)
 from routers import kontrol as _kontrol  # noqa: E402 — KF-T6 aturan kontrol "harus dua orang" per PT

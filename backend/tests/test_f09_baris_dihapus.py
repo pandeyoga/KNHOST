@@ -1,7 +1,7 @@
 """Lanjutan F-09 — keputusan owner 2026-10-21: baris dihapus dari pesanan → entri harga khusus produk itu
 (menunggu / ditolak) otomatis DIBATALKAN, riwayat tetap. Dulu: entri menunggu tak bisa disetujui ("produk sudah
 tidak ada") dan entri ditolak mengunci SO selamanya karena produknya tak bisa diajukan ulang.
-Jalur Override SO (Admin Sales) — proses bisnis lewat API, helper & akun tes F-09.
+Jalur Ubah pesanan (Admin Sales, disetujui Manajer) — proses bisnis lewat API, helper & akun tes F-09.
 Jalankan: cd /app/backend && python -m pytest tests/test_f09_baris_dihapus.py -p no:randomly -n 0 -q
 """
 import os
@@ -16,9 +16,13 @@ from test_f09_resubmit_after_reject import H  # noqa: E402,F401 — fixture modu
 BASE, DB = f9.BASE, f9.DB
 
 
-def _remove(h, sid, pid):
-    return requests.post(f"{BASE}/sales-orders/{sid}/override", headers=h, timeout=120,
-                         json={"note": "TEST_F09 pelanggan tidak jadi produk ini", "lines": [{"product_id": pid, "remove": True}]})
+def _remove(h, sid, pid, h_setuju):
+    """G6-B (keputusan pemilik 6) — menghapus baris mengubah nilai, jadi menunggu persetujuan dulu, lalu berlaku."""
+    r = requests.post(f"{BASE}/sales-orders/{sid}/override", headers=h, timeout=120,
+                      json={"note": "TEST_F09 pelanggan tidak jadi produk ini", "lines": [{"product_id": pid, "remove": True}]})
+    assert r.status_code == 200 and r.json()["amendment"]["status"] == "pending_approval", r.text[:300]
+    return requests.post(f"{BASE}/amendments/{r.json()['amendment']['id']}/decision", headers=h_setuju, timeout=120,
+                         json={"action": "approve", "note": "TEST_F09 setuju"})
 
 
 def _entry(sid, eid):
@@ -33,11 +37,11 @@ def test_hapus_baris_harga_khusus_ditolak_dibatalkan_so_bisa_disetujui(H):  # no
     f9._decide(H["mgr"], so["id"], e["id"], "reject", "terlalu rendah")
     blocked = f9._approve(H["mgr"], so["id"])
     assert blocked.status_code == 409 and f9._code(blocked) == "APPROVAL_REJECTED"
-    r = _remove(H["sadm"], so["id"], p1)
+    r = _remove(H["sadm"], so["id"], p1, H["mgr"])
     assert r.status_code == 200, r.text[:300]
     got = _entry(so["id"], e["id"])
     assert got["status"] == "cancelled" and got["previous_status"] == "rejected", got
-    assert got["decided_by"] and got["cancel_reason"].startswith("Baris dihapus lewat override SO")   # riwayat tetap
+    assert got["decided_by"] and got["cancel_reason"].startswith("Baris dihapus saat pesanan diubah")   # riwayat tetap
     assert DB.price_approvals.find_one({"id": e["ref_id"]})["status"] == "rejected"                # keputusan lama tetap
     assert any(c["field"] == "special_price_cancelled" for c in r.json()["changes"])
     ok = f9._approve(H["mgr"], so["id"])                                                            # tidak lagi terkunci
@@ -49,7 +53,7 @@ def test_hapus_baris_harga_khusus_menunggu_dokumen_harga_ikut_batal(H):  # noqa:
     so = f9._so(H["sales"], [p1, p2])
     _, e = f9._req_price(H["sales"], so["id"], p1, 11111)
     _, keep = f9._req_price(H["sales"], so["id"], p2, 22222)                 # baris lain tidak tersentuh
-    r = _remove(H["sadm"], so["id"], p1)
+    r = _remove(H["sadm"], so["id"], p1, H["mgr"])
     assert r.status_code == 200, r.text[:300]
     got = _entry(so["id"], e["id"])
     assert got["status"] == "cancelled" and got["previous_status"] == "pending"

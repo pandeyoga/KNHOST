@@ -39,7 +39,7 @@ function BarisDokumen({ node, isAnchor, onAnchor, onOpen }) {
           <button type="button" data-testid={`trace-anchor-${node.doc_id}`} onClick={() => onAnchor(node)} disabled={isAnchor}
             title={isAnchor ? undefined : "Telusuri dari dokumen ini"}
             className={`min-h-[28px] text-left text-fs-14 font-semibold ${isAnchor ? "text-kn-text" : "text-kn-action hover:underline"}`}>{nomorDok(node)}</button>
-          {node.status && <StatusBadge status={node.status} domain={ranahDokumen(node.doc_type)} />}
+          {node.status && <StatusBadge status={node.status} label={node.status_label} domain={ranahDokumen(node.doc_type)} />}
           {isAnchor && <span className="text-fs-12 font-semibold text-kn-action">Dokumen ini</span>}
         </p>
         <p className="truncate text-fs-12 text-kn-text-2">{[node.title, shortDate(node.date)].filter(Boolean).join(" · ")}</p>

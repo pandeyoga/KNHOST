@@ -29,6 +29,7 @@ tersimpan tidak tertinggal dari kenyataan.
 """
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import doc_status_registry as kamus_status
 from core_utils import now_iso, safe_doc
 from db import db
 from services.config_resolver import resolve
@@ -547,6 +548,7 @@ def link_of(doc_type: str, doc: Dict[str, Any]) -> Dict[str, Any]:
 
 def node_of(doc_type: str, doc: Dict[str, Any]) -> Dict[str, Any]:
     meta = DOC_TYPES.get(doc_type, {})
+    khusus = kamus_status.label_khusus(doc_type, doc.get("status"), doc)
     return {
         "key": f"{doc_type}:{doc.get('id')}",
         "doc_type": doc_type, "doc_id": doc.get("id"),
@@ -554,6 +556,7 @@ def node_of(doc_type: str, doc: Dict[str, Any]) -> Dict[str, Any]:
         "number": number_of(doc_type, doc),
         "title": _title_of(doc_type, doc),
         "status": doc.get("status") or doc.get("payment_status") or "",
+        **({"status_label": khusus} if khusus else {}),   # G2-B — status yang sama, arti berbeda (uji ulang kain)
         "date": _date_of(doc),
         "amount": _amount_of(doc),
         "entity_id": doc.get("entity_id") or "",
