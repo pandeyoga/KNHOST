@@ -6653,14 +6653,19 @@ Isian divisi: `perkiraan_selesai`, `perkiraan_sebab` (kode dari daftar `SEBAB`; 
              internal, tidak ikut ke sales; di riwayat dokumennya tersimpan terpisah sebagai `catatan_internal`), `perkiraan_at`, `perkiraan_oleh` di `design_requests`, `md_samples`,
              `purchase_orders` lewat PATCH `/api/perkiraan-selesai/{desain|sample|po}/{id}`. Tanggal dokumennya sendiri (`due_date`,
              `target_date`, `expected_delivery_date`) TIDAK berubah; tanggal PO resmi tetap lewat amandemen.
-Sample:      setiap jawaban yang memuat `md_samples` (atau kabarnya di `design_gallery`) lewat `services/penyaji_sample.py`: catatan
-             divisi untuk pemegang `rnd.assess|decide|manage`; harga pemenang & biaya untuk `rnd.decide` / `od_pricing.view_cost`;
-             identitas pemasok mengikuti `field_visibility`. Rute baru yang mengirim sample wajib memanggil `sajikan(aktor, …)`.
+Sample:      `services/penyaji_sample.py`, dipanggil `redaksi_respons` untuk SEMUA jawaban JSON (baca dan tulis): sample, spesifikasi, dan
+             kabarnya di dokumen lain dikenali dari bentuknya; rute tidak memanggil apa-apa. Catatan divisi untuk pemegang
+             `rnd.assess|decide|manage`; harga pemenang & biaya untuk `rnd.decide` / `od_pricing.view_cost`; pemasok mengikuti
+             `field_visibility.supplier`. Tanpa hak itu `supplier_id|supplier_name` berisi penanda netral, bukan kosong: `mitra-a` "Pemasok A"
+             = urutan peserta di satu sample; `mitra-1` "Pemasok 1" = urutan versi warna di satu warna. Server mengembalikannya ke pemasok asli
+             lewat `pemasok_asli(sample, id)` (ronde, kirim, keputusan, uji wajib, surat perintah kerja). Cetakan memakai `field_visibility.redact`.
 Baca:        GET `/api/special-orders/{id}/lacak` (tahap tiap barang) · GET `/api/special-orders?terlambat=true`.
 Pemberitahuan: `special_order_perkiraan` ke sales pemegang tokonya dan pembuat pesanan saat perkiraan mundur, beserta sebab umumnya.
 Realisasi PR: `services/pr_sourcing_service.py` satu-satunya penulis `purchase_requisitions.items[].realized_qty|realizations[]`: PO
              biasa, PO gabungan, PO dari RFQ (`kunci_pr_rfq` → `catat_po_rfq`), makloon. PO diamandemen, ditutup kurang, diretur,
              ditolak, atau batal → `samakan_realisasi_po` (`realizations[].qty_awal|disamakan_at|disamakan_oleh`).
+             PO yang berubah selagi PR-nya terkunci disamakan `sesudah_kunci_lepas` (semua PO milik PR) begitu kuncinya lepas; yang
+             masih tertinggal dibetulkan `sapu_realisasi` di pemeriksaan berkala `saga_lock_watch`.
              Status pemenuhan `partial` + `sisa_beli` = bagian yang masih perlu dibeli. `rfqs.items[].pr_line_no` = baris PR asalnya.
 Spesifikasi: `md_specs.jenis_kain_belum_tahu` = jenis kain di spesifikasi masih sementara; surat menulis "Belum ditentukan".
 ```

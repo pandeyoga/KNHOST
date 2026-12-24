@@ -17,7 +17,6 @@ from schemas import ColorCreate, ColorPatch
 from services import color_service as svc
 from services import color_lock_service as lock
 from services.color_card_pdf import render_customer_color_card
-from services.penyaji_sample import sajikan
 
 router = APIRouter(prefix="/api")
 
@@ -51,12 +50,12 @@ async def _visible_customers(request: Request, entity_id: Optional[str] = None) 
 @router.get("/color-library/customer-colors/{customer_id}/card")
 async def customer_color_card(customer_id: str, request: Request):
     """Kartu Warna Pelanggan (PDF): swatch, kode, versi supplier + kop badan usaha aktif."""
-    await require_permission(request, "color", "view")
+    actor = await require_permission(request, "color", "view")
     if customer_id not in await _visible_customers(request):
         raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan di badan usaha aktif")
     ctx = await entity_ctx(request)
     eid = ctx.active_entity_id if ctx.active_entity_id and ctx.active_entity_id != "all" else ""
-    pdf, filename = await render_customer_color_card(customer_id, eid)
+    pdf, filename = await render_customer_color_card(customer_id, eid, actor)
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
@@ -179,12 +178,11 @@ async def cocokkan_warna(payload: CocokIn, request: Request) -> Dict[str, Any]:
 @router.get("/color-library/{color_id}/links")
 async def color_links(color_id: str, request: Request) -> Dict[str, Any]:
     """Keterkaitan satu warna: warna internal ↔ versi supplier ↔ master produk (via spesifikasi) ↔ sample R&D."""
-    actor = await require_permission(request, "color", "view")
+    await require_permission(request, "color", "view")
     try:
-        out = await svc.color_links(color_id)
+        return await svc.color_links(color_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    return {**out, "samples": await sajikan(actor, out["samples"])}
 
 
 @router.post("/color-library")

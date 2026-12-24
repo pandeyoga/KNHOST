@@ -2,8 +2,11 @@
 Pesanan Khusus (P2.5 `od_pricing.view_cost`), dan visibilitas nominal (`services/nominal.py`). G1-E: harga modal dibuang
 dari SEMUA jalur untuk pembaca tanpa kelompok "harga pokok" (jalur yang belum disaring tertulis di `nominal_registry`).
 
+G6-A: catatan dalam, harga pemenang, dan nama pemasok di sample R&D (`services/penyaji_sample.py`), di semua jalur. Dijalankan
+sebelum atribut stok, selagi id pemasoknya masih ada untuk mencocokkan peserta dengan rondenya.
+
 Dulu dua middleware terpisah masing-masing membongkar dan menyusun ulang badan respons; nominal akan menjadi yang
-ketiga. Kini satu kali urai JSON, tiga langkah berurutan yang sama dengan urutan lama (atribut → biaya OD → nominal),
+ketiga. Kini satu kali urai JSON, langkah berurutan (biaya OD → sample → atribut → nominal → harga modal → gudang),
 header lama dipertahankan (`x-kn-fields-hidden`, `x-kn-od-cost-hidden`) + `X-KN-Nominal-Hidden`.
 
 Posisi di `server.py` sama dengan dua middleware lama: di LUAR `IdempotencyMiddleware`, sehingga balasan ulang dari
@@ -25,6 +28,7 @@ import nominal_registry as nreg
 from services import field_visibility as fv
 from services import nominal
 from services import od_pricing_service as odp
+from services import penyaji_sample as penyaji
 
 _log = logging.getLogger("redaksi")
 #: M-2 — kalimat bila penyamaran gagal (respons ditahan, bukan dikirim utuh).
@@ -85,28 +89,34 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         hpp = nominal.saring_hpp(path, tersembunyi)
         # ── uang di pintu gudang (G3-A) ────────────────────────────────────────────────────────────────────────
         gudang = nominal.saring_gudang(path) and await nominal.pembaca_gudang_token(token)
-        if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):
+        # ── sample R&D (G6-A) ──────────────────────────────────────────────────────────────────────────────────
+        hak = await penyaji.hak_untuk_token(token)
+        sampel = not all(hak)
+        if not (hidden_attr or od_redact or hidden_nom or hpp or gudang or sampel):
             return await call_next(request)
         response = await call_next(request)
         if "application/json" not in response.headers.get("content-type", ""):
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])
         hpp = hpp and nominal.mungkin_ada_hpp(body)
+        sampel = sampel and penyaji.mungkin_ada(body)
         data = None
         try:
-            data = json.loads(body) if (hidden_attr or od_redact or hidden_nom or hpp or gudang) else None
+            data = json.loads(body) if (hidden_attr or od_redact or hidden_nom or hpp or gudang or sampel) else None
         except ValueError:   # badan bukan JSON (berkas, teks) — diteruskan apa adanya, tidak ada yang disamarkan
             content = body
         else:
-            if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):   # tidak memuat harga modal → dikirim apa adanya
+            if not (hidden_attr or od_redact or hidden_nom or hpp or gudang or sampel):   # tidak ada yang perlu disaring → apa adanya
                 return _ulang(response, body)
             # Tinjauan akhir G3 (M-2) — galat di langkah penyamaran = GAGAL-TERTUTUP: badan asli tidak pernah dikirim
             # (dulu satu `try` membungkus urai + penyamaran, dan `ValueError` redaktor mengirim angka utuh).
             try:
-                if hidden_attr:
-                    data = fv.redact(data, hidden_attr)
                 if od_redact:
                     data = odp.redact_od(data, await odp.nama_mitra()) if is_od else odp.redact_so(data)
+                if sampel:
+                    data = penyaji.saring_jawaban(data, hak)
+                if hidden_attr:
+                    data = fv.redact(data, hidden_attr)
                 if hidden_nom:
                     data = nominal.samarkan_jalur(data, jenis, hidden_nom, path=path)
                 if hpp:

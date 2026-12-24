@@ -5,7 +5,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
 import { openRnd } from "../rnd/rndDeepLink";
-import { lifecycleMeta } from "../rnd/rndMeta";
+import { lifecycleMeta, pemasokDisamarkan } from "../rnd/rndMeta";
 
 const fmtAt = (iso) => (iso ? new Date(iso).toLocaleDateString("id-ID", { dateStyle: "medium" }) : "—");
 
@@ -25,7 +25,7 @@ export default function SupplierColorsTab({ onOpenLinks }) {
   useEffect(load, []);
 
   const suppliers = useMemo(() => {
-    const m = new Map(); rows.forEach((r) => m.set(r.supplier_id, r.supplier_name)); return [...m.entries()];
+    const m = new Map(); rows.forEach((r) => { if (!pemasokDisamarkan(r.supplier_id)) m.set(r.supplier_id, r.supplier_name); }); return [...m.entries()];
   }, [rows]);
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -41,15 +41,15 @@ export default function SupplierColorsTab({ onOpenLinks }) {
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
           <input data-testid="supplier-color-search" className="field w-full pl-8" placeholder="Cari nama/kode warna supplier, supplier, warna internal, SKU…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <KNSelect data-testid="supplier-color-supplier-filter" className="field w-[220px]" value={supplier} onValueChange={setSupplier}
-          options={[{ value: "", label: "Semua supplier" }, ...suppliers.map(([id, name]) => ({ value: id, label: name }))]} />
+        {suppliers.length > 0 && <KNSelect data-testid="supplier-color-supplier-filter" className="field w-[220px]" value={supplier} onValueChange={setSupplier}
+          options={[{ value: "", label: "Semua supplier" }, ...suppliers.map(([id, name]) => ({ value: id, label: name }))]} />}
         <KNSelect data-testid="supplier-color-linked-filter" className="field w-[190px]" value={linked} onValueChange={setLinked}
           options={[{ value: "", label: "Semua keterkaitan" }, { value: "yes", label: "Sudah jadi produk" }, { value: "no", label: "Belum jadi produk" }]} />
       </div>
       <div className="section-body">
         <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="supplier-color-error" />
         <p className="mb-2 text-[11px] text-[#6B6B73]" data-testid="supplier-color-count">
-          <b>{filtered.length}</b> versi warna supplier dari <b>{suppliers.length}</b> supplier. Setiap baris lahir otomatis saat labdip <b>ACC</b> (dialog Pilih pemenang) — bukan diketik manual.
+          <b>{filtered.length}</b> versi warna supplier{suppliers.length > 0 && <> dari <b>{suppliers.length}</b> supplier</>}. Setiap baris lahir otomatis saat labdip <b>ACC</b> (dialog Pilih pemenang) — bukan diketik manual.
         </p>
         {loading ? <div className="h-24 animate-pulse rounded-lg bg-[#F5F5F7]" /> : filtered.length === 0 ? (
           <div className="py-14 text-center text-[12px] text-[#8E8E93]" data-testid="supplier-color-empty"><Factory size={28} className="mx-auto mb-2 text-gray-300" />Belum ada warna supplier yang cocok.</div>

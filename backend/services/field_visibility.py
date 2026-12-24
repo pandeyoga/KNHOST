@@ -7,7 +7,7 @@ API langsung, detail dan ekspor tidak bisa lupa dipagari. PDF memakai `redact()`
 """
 import re
 import time
-from typing import Any, Dict, FrozenSet, Optional, Set
+from typing import Any, Dict, FrozenSet, List, Optional, Set
 from db import db
 from services import kode_produk_service as _kps
 
@@ -24,6 +24,7 @@ KEYS: Dict[str, FrozenSet[str]] = {
     # (`supplier_item_name`, `supplier_color`) bukan identitas.
     "supplier": frozenset({"supplier", "supplier_id", "supplier_name", "supplier_code", "kode_singkat",
                            "supplier_kode_singkat", "pemasok_artikel", "pemasok_artikel_id",   # + peringatan R-9
+                           "rnd_supplier",   # G6-A — pemasok pemenang sample di master barang
                            "pemasok_mitra", "pemasok_mitra_id"}),   # + peringatan makloon R-17
 }
 #: KODE — kunci yang disembunyikan HANYA di data produk/katalog: dict produk/induk/varian (atau ber-`product_id`/`sku`)
@@ -51,8 +52,13 @@ EXEMPT_PREFIXES = ("/api/enums", "/api/auth", "/api/access", "/api/permissions",
                    "/api/master/grades")
 
 _cache: Dict[str, Any] = {}
-_TTL = 15.0
+TTL = 15.0   # detik simpanan izin per sesi
 _version = {"n": 0}
+
+
+def versi() -> int:
+    """Nomor yang berubah setiap izin peran diubah; simpanan lain yang bergantung pada izin ikut menuakannya."""
+    return _version["n"]
 
 
 def invalidate() -> None:
@@ -83,7 +89,7 @@ async def hidden_for_token(token: str) -> Set[str]:
     if user:
         from dependencies import permission_matrix
         hidden = hidden_for((await permission_matrix()).get(user.get("role"), {}) or {})
-    _cache[token] = (now + _TTL, hidden, _version["n"])
+    _cache[token] = (now + TTL, hidden, _version["n"])
     return hidden
 
 
@@ -204,6 +210,52 @@ def _strip_variant_label(label: str, secrets: Dict[str, Set[str]], hidden: Set[s
     return _LABEL_SEP.join(parts)
 
 
+#: G6-A — penanda pengganti id pemasok untuk pembaca yang tidak boleh tahu namanya: urutan saja, tidak diturunkan dari id aslinya.
+#: Huruf (`mitra-a`, "Pemasok A") = peserta satu sample (`penyaji_sample`); angka (`mitra-1`, "Pemasok 1") = daftar lintas sample.
+KUNCI_NETRAL = "mitra-"
+CATATAN_PEMENANG = "Otomatis: pemenang sample"   # awal catatan sumber restock dari keputusan sample (`rnd_sample_service`)
+_NETRAL = re.compile(r"mitra-(?:[a-z]{1,2}|\d{1,3})")
+
+
+def netral(pemasok_id: Any) -> bool:
+    return bool(_NETRAL.fullmatch(str(pemasok_id or "")))
+
+
+def sebutan_netral(ke: int) -> Dict[str, str]:
+    return {"supplier_id": f"{KUNCI_NETRAL}{ke}", "supplier_name": f"Pemasok {ke}"}
+
+
+VERSI_WARNA = frozenset({"supplier_variants", "supplier_versions", "supplier_colors"})
+
+
+def _versi_warna(rows: List[Any], pasti: bool = False) -> List[Any]:
+    """Versi warna per pemasok tetap bisa dibedakan: nomor urut di warnanya, dari yang tercatat lebih dulu, sehingga sama di
+    daftar warna, rincian satu warna, dan master barang. `pasti` = daftarnya sudah dikenal dari nama isiannya."""
+    asal = {"supplier_id", "supplier_name", "sample_id", "sample_number"}
+    if not all(isinstance(r, dict) and (pasti or ("supplier_color_name" in r and asal & r.keys())) for r in rows):
+        return rows
+    out, ke = list(rows), {}
+    for i in sorted(range(len(rows)), key=lambda i: (str(rows[i].get("at") or ""), str(rows[i].get("sample_number") or ""))):
+        warna = str(rows[i].get("color_id") or "")
+        ke[warna] = ke.get(warna, 0) + 1
+        if not netral(rows[i].get("supplier_id")):
+            out[i] = {**rows[i], **sebutan_netral(ke[warna])}
+    return out
+
+
+def _artikel_tanpa_pemasok(o: Dict[str, Any]) -> Dict[str, Any]:
+    """Nama pemasok yang menyatu di rute artikel: langkah belinya dan nama rute "Beli dari <pemasok>". Id langkahnya tetap ada
+    supaya rute yang disimpan ulang tidak kehilangan pemasoknya."""
+    langkah = [s for s in o.get("steps") or [] if isinstance(s, dict) and s.get("kind") == "purchase" and s.get("partner_name")] \
+        if isinstance(o.get("steps"), list) else []
+    if langkah:
+        nama = str(o.get("name") or "")
+        for s in langkah:
+            nama = nama.replace(s["partner_name"], "pemasok")
+        o = {**o, "name": nama, "steps": [{**s, "partner_name": "pemasok"} if s in langkah else s for s in o["steps"]]}
+    return o
+
+
 def _variant_secrets(o: Dict[str, Any], grades: Set[str]) -> Dict[str, Set[str]]:
     va = o.get("variant_attrs")
     if not isinstance(va, dict):
@@ -236,9 +288,16 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
                         g_sku = _grade_sku(v)
                         if g_sku:
                             grade.add(g_sku)
+            if katalog and keys_katalog:
+                o = _artikel_tanpa_pemasok(o)
+            if keys_katalog and str(o.get("note") or "").startswith(CATATAN_PEMENANG):   # catatan lama menyebut pemasoknya
+                o = {**o, "note": o["note"].split(" — ")[0]}
+            if keys_katalog and isinstance(o.get("supplier_refs"), list):   # kode barang versi pemasok di pemilih roll
+                o = {**o, "supplier_refs": [{**r, "supplier_code": "", **sebutan_netral(i)} for i, r in enumerate(o["supplier_refs"], 1)]}
             out = {}
+            disebut_netral = netral(o.get("supplier_id"))   # G6-A — nama dan id-nya sudah pengganti
             for k, v in o.items():
-                if k in keys or (katalog and k in keys_katalog):
+                if k in keys or (katalog and k in keys_katalog and not (disebut_netral and k in ("supplier_id", "supplier_name"))):
                     if placeholder is not None:
                         out[k] = placeholder
                     continue
@@ -249,10 +308,10 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
                         v = _strip_name(v, grade, hidden)
                     out[k] = _mask_sku(v, hidden) if "-" in v else v
                 else:
-                    out[k] = walk(v, katalog)
+                    out[k] = walk(_versi_warna(v, True) if keys_katalog and k in VERSI_WARNA and isinstance(v, list) else v, katalog)
             return out
         if isinstance(o, list):
-            return [walk(v, katalog) for v in o]
+            return [walk(v, katalog) for v in (_versi_warna(o) if keys_katalog else o)]
         if isinstance(o, str) and "-" in o:
             return _mask_sku(o, hidden)
         return o

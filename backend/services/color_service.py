@@ -146,7 +146,8 @@ async def list_customer_colors(visible_customer_ids: Optional[set] = None, custo
             "general_products_count": len(u.get("general") or []),
             "supplier_variants_count": len(color.get("supplier_variants") or []),
             "supplier_versions": [{"supplier_name": v.get("supplier_name", ""), "supplier_color_name": v.get("supplier_color_name", ""),
-                                   "supplier_color_code": v.get("supplier_color_code", "")} for v in color.get("supplier_variants") or []],
+                                   "supplier_color_code": v.get("supplier_color_code", ""), "at": v.get("at", "")}
+                                  for v in color.get("supplier_variants") or []],
             "grants": [{"id": r["id"], "target_customer_id": r.get("target_customer_id", ""),
                         "target_customer_name": r.get("target_customer_name", "")} for r in reqs if r.get("status") == "approved"],
             "pending_requests_count": sum(1 for r in reqs if r.get("status") == "pending")})
@@ -163,7 +164,8 @@ async def list_customer_colors(visible_customer_ids: Optional[set] = None, custo
             row["products"].append({"id": p["id"], "sku": p.get("sku", ""), "name": p.get("name", ""),
                                     "lifecycle": p.get("lifecycle", ""), "special_order_number": p.get("special_order_number", ""),
                                     "supplier_colors": [{"supplier_name": s.get("supplier_name", ""), "supplier_color_name": s.get("supplier_color_name", ""),
-                                                         "supplier_color_code": s.get("supplier_color_code", "")} for s in p.get("supplier_colors") or []]})
+                                                         "supplier_color_code": s.get("supplier_color_code", ""), "at": s.get("at", "")}
+                                                        for s in p.get("supplier_colors") or []]})
     names = {x["id"]: x.get("name", "") async for x in db.customers.find({"id": {"$in": list(groups)}}, {"_id": 0, "id": 1, "name": 1})}
     out = []
     for cid, g in groups.items():
