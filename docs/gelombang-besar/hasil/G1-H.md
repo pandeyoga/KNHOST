@@ -13,8 +13,7 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1, 2, dan 3. Status: menungg
 ### Putaran 3 dan penggabungan (G7-L2, G7-T, G6-A, G3-B, G5-C, G8-B, G2-B)
 - **Satu nilai** (`special_order_nilai`) di layar, cetakan, unduhan, meja kerja, dan HP. **Jumlah terbeli satu sumber:** catatan realisasi di PR.
 - **Dari makloon ke beli tidak buntu;** biaya, tanda rugi, dan HPP mengikuti harga belinya. **"Siap"** hanya bila semua barang tersedia dan lulus QC.
-- **Pemasok bukan pemenang** wajib beralasan. **"Laba nyata"** dari HPP terjurnal tampil bila seluruhnya terkirim.
-- **Server mati di tengah:** PO dari PR tetap tertaut tepat sekali. Barang yang ditunggu pesanan penjualannya langsung terikat ke PO-nya (G5-C).
+- **Pemasok bukan pemenang** wajib beralasan. **Server mati di tengah:** PO dari PR tetap tertaut tepat sekali, dan langsung diikat ke yang menunggunya.
 
 ### Putaran 4
 - **Beli berlebih ketahuan.** Semua PR untuk barang yang sama, dari pintu mana pun, dihitung di panel dan di sisa beli. PR atau PO yang melebihi kebutuhan
@@ -39,9 +38,10 @@ ditekan bersamaan oleh empat orang, 7 putaran → tepat satu berhasil, lebih 0. 
 diganti jalurnya, atau direalisasikan → barang lain (20, 10, 7, dan 5 yard) tetap hidup. 60 yard ditolak QC → PO pengganti lahir. PR 60 + PR 40 digabung satu
 PO → tercatat 100 (dulu hanya jumlah PR pertama). Rantai makloon 100 yard dari sample sampai "Siap" diulang: utuh, jurnal seimbang.
 Uji: 22 uji baru dijalankan tanpa perbaikannya → 21 merah. Sesudahnya lulus, sedikit berkas sekali jalan: seluruh `test_GB_{G1H,G6-A}_*`, G7-T (titik mati,
-posting terhenti), G7-L2, G1-A, G5-B, G5-C, G8-B, rute makloon, PR; termasuk server mati di tiap tulisan saat PR dipisah. Uji layar 141 lulus, 9 penjaga lulus.
-Layar dilihat di 1366 dan 390 px (jadikan PO, gabung, rincian PR, panel): tidak melebar, tombol HP ≥ 44 px. Pembantu uji G7-T kini juga menuakan kunci
-barang pesanan khusus. Belum: `tests_mem` penuh, jest penuh, gate (integrator).
+posting terhenti), G7-L2, G1-A, G5-B, G5-C, G8-B, rute makloon, PR; termasuk server mati di tiap tulisan saat PR dipisah. 9 penjaga lulus. Uji layar 141
+lulus; sesudah G4-A digabung 140 (yang merah: kisi di `rencana/OngkirForm.jsx:64`, milik G4-A). Layar dilihat di 1366 dan 390 px (jadikan PO, gabung, rincian
+PR, panel): tidak melebar, tombol HP ≥ 44 px. Pembantu uji G7-T kini juga menuakan kunci barang pesanan khusus. Belum: `tests_mem` penuh, jest penuh, gate
+(integrator).
 
 ## Dampak ke fitur lain
 - Nilai PR jalur makloon = bahan + jasa: bisa melewati batas persetujuan. Data lama tidak diubah; nilai berlaku dihitung saat dibaca.
