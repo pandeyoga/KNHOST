@@ -204,11 +204,10 @@ def _route_template(app, scope) -> str:
 
 
 async def _gudang_tanpa_pt(request: Request) -> bool:
-    """G3-A — akun yang bekerja per gudang tidak memilih PT: di pintu gudang, PT dokumen diambil dari barang atau dokumen
-    sumbernya. Peran lain tetap wajib memilih satu PT."""
-    from services.lingkup_gudang import bekerja_per_gudang, pintu_gudang
-    if not pintu_gudang(request.url.path, request.method):
-        return False
+    """G3-A — akun yang bekerja per gudang tidak memilih PT (layarnya tidak punya pemilih PT): di pintu gudang, PT dokumen
+    diambil dari barang atau dokumen sumbernya; di luar itu (mis. permintaan pembelian) dokumennya milik PT utama akun, sama
+    seperti akun satu PT. Peran lain tetap wajib memilih satu PT."""
+    from services.lingkup_gudang import bekerja_per_gudang
     from db import db
     from dependencies import extract_token
     token = extract_token(request)

@@ -19,6 +19,7 @@ from schemas import (
 from services import contract_service as cs
 from services import makloon_claim_service as mclaim
 from services import master_registry as mreg
+from services.lingkup_gudang import pt_isian   # G3-A
 from services.makloon_order_service import (
     create_makloon_order, issue_step, receive_step, cancel_order, return_cancelled_material, partner_rolls,
     list_makloon_orders, makloon_order_detail, estimate_step_preview,
@@ -113,7 +114,9 @@ async def create_order(payload: MakloonOrderCreate, request: Request) -> Dict[st
     actor = await require_permission(request, "makloon_order", "create")
     ctx = await entity_ctx(request)
     data = payload.model_dump()
-    entity_id = data.get("entity_id") or ctx.active_entity_id
+    from entity_scope import resolve_requested_entity
+    entity_id = pt_isian(ctx, data.get("entity_id") or "", "Pilih dulu SPK ini untuk PT mana.") if ctx.lintas_pt_gudang \
+        else resolve_requested_entity(ctx, data.get("entity_id"))   # G3-A — PT isian diadu dengan PT penugasan
     # FASE D (PS-03) — pagar "override yield wajib beralasan" TIDAK lagi berdiri di sini.
     # Ia pindah ke `services/makloon_order_service.assert_yield_reason()` supaya SEMUA
     # penulis mematuhinya (API, seed, migrasi, realisasi PR), bukan hanya yang lewat
@@ -138,7 +141,8 @@ async def estimate_step(payload: MakloonEstimateIn, request: Request) -> Dict[st
     await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
     data = payload.model_dump()
-    data["entity_id"] = data.get("entity_id") or ctx.active_entity_id
+    from entity_scope import resolve_requested_entity
+    data["entity_id"] = resolve_requested_entity(ctx, data.get("entity_id"))
     return await estimate_step_preview(data)
 
 

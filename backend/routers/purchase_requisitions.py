@@ -129,6 +129,8 @@ async def create_requisition(payload: PurchaseRequisitionCreate, request: Reques
     user = await require_permission(request, "purchase_requisition", "create")
     if not payload.items:
         raise HTTPException(status_code=400, detail="Minimal satu item kebutuhan")
+    from entity_scope import resolve_requested_entity   # PT kosong = PT yang sedang dipakai (dulu PT utama grup)
+    payload.entity_id = resolve_requested_entity(await entity_ctx(request), payload.entity_id)
     try:
         doc = await svc.create_requisition(payload, created_by=user.get("name", "Admin"),
                                            created_by_id=user.get("id", ""))

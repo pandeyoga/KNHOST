@@ -19,11 +19,13 @@ import { supplierKeywords } from "../../utils/productSearch";   // MD-08
 import { DualName } from "../../components/DualName";
 import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel }
   from "../../components/GroupEntityBadge";
+import PemilikBarang, { usePemilikBarang } from "../../components/PemilikBarang";
 import { FULFILLMENT_OPTIONS } from "./supplier-items/supplierItemsApi";
 
 export default function PrCreateModal({ open = true, products, warehouses, suppliers, selectedEntity, onCancel, onCreated }) {
   const [lines, setLines] = useState([]);
   const [siteId, setSiteId] = useState("");
+  const pemilik = usePemilikBarang({ hanyaPenugasan: true });   // G3-A — akun gudang tidak memilih PT di bilah atas
   const [supplierId, setSupplierId] = useState("");
   const [reason, setReason] = useState("");
   const [routeReason, setRouteReason] = useState("");
@@ -70,7 +72,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
       product_id: p.id, sku: p.sku, product_name: p.name, supplier_alias: p.supplier_alias,
       kn_color: p.color_name || p.variant_attrs?.color || "",
       quantity: p.reorder_qty || 100, unit: p.base_unit || "meter",
-      est_price: p.harga_pokok || p.price || 0,
+      est_price: Number(p.harga_pokok) || Number(p.price) || 0,   // harga yang disembunyikan ("••••") = kosong
       fulfillment_mode: "purchase",
     }]);
     setPickProduct(""); setPickArticle(""); setErr("");
@@ -81,6 +83,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
   async function submit() {
     if (lines.length === 0) { setErr("Tambahkan minimal satu item."); return; }
     if (!siteId) { setErr("Pilih lokasi kirim."); return; }
+    if (pemilik.kurang) { setErr("Pilih dulu permintaan ini untuk PT mana."); return; }
     setBusy(true); setErr("");
     try {
       const payload = {
@@ -93,7 +96,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
             ? null : Math.max(0, parseInt(l.qty_rolls, 10) || 0),
         })),
         ship_to_site_id: siteId,   // UAT 24 Okt (P9) — gudang penerimaan diturunkan server
-        entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
+        entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : pemilik.nilai,
         preferred_supplier_id: supplierId,
         reason, route_reason: routeReason, needed_by_date: neededBy, source: "manual", submit_now: submitNow,
       };
@@ -122,6 +125,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
       )}>
     <div data-testid="pr-create-form" className="grid gap-4">
         <div className="grid gap-3">
+          <PemilikBarang pemilik={pemilik} label="Untuk PT" testId="pr-pemilik" className="grid gap-1.5" />
 
           {/* Item picker */}
           <div className="grid gap-1.5">

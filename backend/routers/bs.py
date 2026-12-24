@@ -24,6 +24,7 @@ from dependencies import audit, has_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_list_scope, resolve_requested_entity
 from services import bs_karung, bs_penghapusan, bs_penjualan, bs_regrade, bs_stok
 from services import warehouse_scope_service as whscope
+from services.lingkup_gudang import pt_isian   # G3-A
 
 router = APIRouter(prefix="/api/bs", tags=["bs"])
 
@@ -164,7 +165,8 @@ async def terima_karung(payload: TerimaKarungIn, request: Request) -> Dict[str, 
             raise bs_karung.galat(409, "SPK_BATAL", nomor=spk.get("mko_number") or spk["id"])
         entity_id = spk["entity_id"]
     else:
-        entity_id = resolve_requested_entity(ctx, payload.entity_id)
+        entity_id = pt_isian(ctx, payload.entity_id or "") if ctx.lintas_pt_gudang \
+            else resolve_requested_entity(ctx, payload.entity_id)   # G3-A — karung baru: PT-nya disebut di formulir
     await whscope.assert_usable(payload.warehouse_id, entity_id, action="menerima karung BS")
     rows = await bs_karung.terima_karung(
         entity_id=entity_id, sumber=payload.sumber, karung=[k.model_dump() for k in payload.karung],
