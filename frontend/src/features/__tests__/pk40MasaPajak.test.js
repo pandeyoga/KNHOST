@@ -158,13 +158,14 @@ describe("PK-40 — masa pajak di Pusat Pajak", () => {
     routeGet({ "/tax/summary": SUMMARY, "/tax/periods": [] });
     await mount(<TaxCenterView currentUser={MGR} selectedEntity="ent_ksc" />);
     const gl = q("tax-kpi-keluaran-gl").textContent.replace(/ /g, " ");
-    expect(gl).toContain("Menurut buku besar Rp 6.601.000");
-    expect(q("tax-kpi-keluaran-gl-selisih").textContent.replace(/ /g, " ")).toContain("Selisih -Rp 1.000");
+    expect(gl).toBe("Rp 6.601.000");
+    expect(q("tax-kpi-keluaran-gl-selisih").textContent.replace(/ /g, " ")).toBe("-Rp 1.000");
     expect(q("tax-kpi-keluaran-gl-selisih").getAttribute("title")).toBe(SUMMARY.ppn.selisih_note);
     expect(q("tax-kpi-masukan-gl")).not.toBeNull();
     expect(q("tax-kpi-masukan-gl-selisih")).toBeNull();
     await click(q("tax-tab-pph"));
-    expect(q("tax-pph-basis-pph21").textContent).toBe("Dasar (bruto kena pajak)");
-    expect(q("tax-pph-gl-pph21").textContent.replace(/ /g, " ")).toContain("Beda dengan buku besar Rp 10.000");
+    expect(q("tax-pph-basis-pph21").textContent).toMatch(/bruto kena pajak/);
+    expect(q("tax-pph-table").textContent).toContain("Beda dengan buku besar");
+    expect(q("tax-pph-gl-pph21").textContent.replace(/\s/g, " ")).toBe("Rp 10.000");
   });
 });

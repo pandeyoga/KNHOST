@@ -46,3 +46,19 @@ export function weightedAvg(rows) {
 }
 
 export const isCalendarMonth = (p) => /^\d{4}-(0[1-9]|1[0-2])$/.test(p || "");
+
+// G7-L5 — ukuran yang makin kecil makin baik. `direction` dipilih di isian KPI ("up" | "down"); baris lama belum punya
+// pilihan itu: bila nama ukurannya jelas soal selisih/keluhan/keterlambatan, skornya tidak ditulis "Kurang" sampai arahnya dipilih.
+const UKURAN_KECIL = /selisih|terlambat|keterlambatan|keluhan|komplain|cacat|rusak|retur|kesalahan|salah kirim/i;
+export const dugaanMakinKecil = (metric) => UKURAN_KECIL.test(String(metric || ""));
+export const arahBelumDipilih = (r) => !r?.direction && dugaanMakinKecil(r?.metric);
+
+/** Cara membaca skor satu baris: { tone, icon, label } untuk StatusBadge. */
+export function bacaSkor(r) {
+  if (arahBelumDipilih(r)) return { tone: "warning", icon: "alert", label: "Pilih arah ukuran" };
+  const v = Number(r?.score) || 0;
+  if (v >= 100) return { tone: "success", icon: "check", label: "Tercapai" };
+  if (v >= 80) return { tone: "info", icon: "dot", label: "Baik" };
+  if (v >= 60) return { tone: "warning", icon: "clock", label: "Cukup" };
+  return { tone: "danger", icon: "x", label: "Kurang" };
+}

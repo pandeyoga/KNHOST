@@ -116,18 +116,25 @@ describe("PK-39 — layar Anggaran", () => {
     expect(q("budget-actual-ent_kanda-6-2000")?.textContent).toContain("10");
     expect(q("budget-combined-note")?.textContent).toContain("belum dieliminasi");
     expect(q("budget-col-committed").getAttribute("title")).toBe("Sisa PO yang belum diterima + LPJ yang belum disetujui");
-    expect(q("budget-committed-hint")?.textContent).toContain("sisa PO yang belum diterima");
+    await click(q("budget-committed-hint"));
+    expect(q("budget-committed-hint-text")?.textContent).toContain("sisa PO yang belum diterima");
+    // G7-L5: dokumen penyumbang angka ada di rincian (klik baris)
+    await click(q("budget-row-ent_ksc-6-2000"));
     expect(q("budget-adocs-ent_ksc-6-2000")?.textContent).toContain("JU-ent_ksc");
+    await click(q("budget-detail-close"));
+    expect(q("budget-detail")).toBeNull();
     // status = ikon + teks + warna
     const st = q("budget-status-ent_ksc-6-2000");
-    expect(st.className).toContain("status-pill");
+    expect(st.className).toContain("kn-badge");
     expect(st.querySelector("svg")).not.toBeNull();
     // panel kebijakan: hanya-baca; Manajer tanpa budget.configure → tanpa tautan & tanpa tombol sakelar
     expect(q("budget-rules-mode").textContent).toContain("Tolak bila melampaui");
+    await click(q("budget-rules-panel").querySelector('[aria-label="Aturan anggaran"]'));
     expect(q("budget-rules-mode-source").textContent).toContain("Khusus PT");
     expect(q("budget-rules-open-config")).toBeNull();
     expect(q("budget-rules-mode-select")).toBeNull();
     // Riwayat
+    await click(q("budget-menu-ent_kanda-6-2000"));
     await click(q("budget-history-ent_kanda-6-2000"));
     expect(q("budget-history")).not.toBeNull();
     const rows = document.body.querySelectorAll("[data-testid^='budget-history-row-']");
@@ -144,7 +151,7 @@ describe("PK-39 — layar Anggaran", () => {
     await type(q("budget-search"), "tidak-ada");
     await flush();
     expect(q("budget-search-empty")?.textContent).toContain("Tidak ada pagu yang cocok");
-    expect(q("budget-table")).toBeNull();
+    expect(q("budget-row-ent_kanda-6-2000")).toBeNull();
   });
 
   test("Riwayat kosong → 'Belum ada perubahan.'", async () => {
@@ -154,6 +161,7 @@ describe("PK-39 — layar Anggaran", () => {
     await mount(<BudgetView selectedEntity="ent_ksc" currentUser={MANAJER} />, { selectedEntity: "ent_ksc" });
     expect(q("budget-col-entity")).toBeNull();
     expect(q("budget-combined-note")).toBeNull();
+    await click(q("budget-menu-6-2000"));
     await click(q("budget-history-6-2000"));
     expect(q("budget-history-empty")?.textContent).toContain("Belum ada perubahan.");
   });
@@ -169,6 +177,7 @@ describe("PK-39 — layar Anggaran", () => {
     expect(heard.mock.calls[0][0].detail.key).toBe("budget.mode");
     window.removeEventListener(CONFIG_EVENT, heard);
     // ubah
+    await click(q("budget-menu-6-2000"));
     await click(q("budget-edit-6-2000"));
     expect(q("budget-edit-form")).not.toBeNull();
     await type(q("budget-edit-reason"), "revisi triwulan");
@@ -177,6 +186,7 @@ describe("PK-39 — layar Anggaran", () => {
     expect(mockPatch.mock.calls[0][0]).toBe("/api/finance/budgets/b_ent_ksc");
     expect(mockPatch.mock.calls[0][1]).toEqual({ amount: 100, reason: "revisi triwulan" });
     // hapus: dialog beralasan (opsional)
+    await click(q("budget-menu-6-2000"));
     await click(q("budget-delete-6-2000"));
     expect(q("budget-delete-confirm")).not.toBeNull();
     const ta = q("budget-delete-confirm").querySelector("textarea");
@@ -185,6 +195,25 @@ describe("PK-39 — layar Anggaran", () => {
     await click(q("budget-delete-confirm-confirm"));
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockDelete.mock.calls[0][1]).toEqual({ params: { reason: "salah akun" } });
+  });
+
+  test("G7-L5 — kartu memakai jumlah dimensi yang dipilih tanpa hitung ganda; pos yang melampaui bisa disaring", async () => {
+    const lewat = { ...ROW("ent_ksc", "Sukacita", 160), id: "b_lewat", key: "6-3000", label: "Beban Utilitas", status: "over", remaining: -60 };
+    const kategori = { ...ROW("ent_ksc", "Sukacita", 80), id: "b_kat", dimension: "category", key: "sewa", label: "Sewa kantor" };
+    const rows = [ROW("ent_ksc", "Sukacita", 80), lewat, kategori];
+    routeGet({ "/finance/budget-vs-actual": { ...REPORT, is_combined: false, rows, alerts: [lewat],
+      totals: { budget: 300, actual: 320 },
+      by_dimension: { account: { budget: 230, actual: 250, tanpa_ganda: { budget: 200, actual: 240, committed: 0, remaining: -40, rows: 2, bulanan_termasuk: 1 } },
+        category: { budget: 100, actual: 80, tanpa_ganda: { budget: 100, actual: 80, committed: 0, remaining: 20, rows: 1, bulanan_termasuk: 0 } } } },
+      "/finance/budget-rules": RULES, "/finance/budget-keys": { accounts: [], categories: [] } });
+    await mount(<BudgetView selectedEntity="ent_ksc" currentUser={ADMIN} />, { selectedEntity: "ent_ksc" });
+    expect(q("budget-kpi-total-value").textContent).toMatch(/Rp\s?200$/);
+    expect(q("budget-kpi-total-sub").textContent).toContain("1 pagu bulanan sudah termasuk pagu tahunannya");
+    expect(q("budget-kpi-remaining-value").textContent).toMatch(/-Rp\s?40$/);
+    expect(q("budget-row-sewa")).toBeNull();              // dimensi lain tidak ikut tampil
+    await click(q("budget-alert-over"));
+    expect(q("budget-row-6-3000")).not.toBeNull();
+    expect(q("budget-row-6-2000")).toBeNull();
   });
 
   test("Simpan sakelar tidak mengirim mode", async () => {

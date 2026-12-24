@@ -38,7 +38,7 @@ export default function DetailPopup({
               data-testid={`${testId}-close`} onClick={onClose}><X size={16} /></button>
           </div>
         </div>
-        <div className="kn-sheet-body max-h-[calc(100dvh-9rem)] overflow-y-auto px-[18px] py-4" data-testid={`${testId}-body`}>
+        <div className={`kn-sheet-body ${footer ? "max-h-[calc(100dvh-12rem)]" : "max-h-[calc(100dvh-9rem)]"} overflow-y-auto px-[18px] py-4`} data-testid={`${testId}-body`}>
           {children}
         </div>
         {footer && <div className="kn-modal-foot sticky bottom-0"><div className="kn-modal-actions">{footer}</div></div>}

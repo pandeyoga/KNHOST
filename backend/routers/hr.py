@@ -14,6 +14,7 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, current_user, audit
 from core_utils import new_id, now_iso, safe_doc
+from pagination import get_page_params, is_paged, paginate_list
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import GenericPatch
 from schemas_hr import HrOrgUnitCreate, HrEmployeeCreate, HrSettingsUpdate
@@ -178,22 +179,21 @@ async def deactivate_org_unit(unit_id: str, request: Request) -> Dict[str, Any]:
 
 @router.get("/hr/employees")
 async def list_employees(request: Request, entity_id: str = None, department_id: str = None,
-                         status: str = None, search: str = None) -> List[Dict[str, Any]]:
-    """Daftar karyawan (scoped entitas). PII diredaksi tanpa hr.view_pii."""
+                         status: str = None, search: str = None) -> Any:
+    """Daftar karyawan (scoped entitas). PII diredaksi tanpa hr.view_pii.
+
+    G7-L5 — dengan `page`: satu halaman urut nama, `q`, dan `counts` per status. Pencarian halaman berjalan di atas baris
+    sesudah penyembunyian menurut izin."""
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = {}
     if department_id:
         query["department_id"] = department_id
-    if status:
+    halaman = is_paged(request)
+    if status and not halaman:
         query["status"] = status
     query = resolve_list_scope("hr_employees", query, ctx, entity_id)
     rows = await db.hr_employees.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
-    if search:
-        q = search.lower()
-        rows = [r for r in rows if any(
-            (str(r.get(k, "")) or "").lower().find(q) >= 0
-            for k in ("name", "code", "nik", "phone", "email"))]
     omap = await hr_service.org_unit_map(ctx.allowed_entity_ids)
     umap = await hr_service.user_map([r.get("user_id") for r in rows])
     can_pii = await _can_view_pii(request)
@@ -203,7 +203,23 @@ async def list_employees(request: Request, entity_id: str = None, department_id:
         if not can_pii:
             e = hr_service.redact_employee_pii(e)
         out.append(e)
-    return out
+    kolom_cari = ("name", "code", "nik", "phone", "email")   # dicari sesudah penyembunyian menurut izin
+    if search:
+        out = [e for e in out if any(search.lower() in str(e.get(k) or "").lower() for k in kolom_cari)]
+    if not halaman:
+        return out
+    page, page_size, q, _ = get_page_params(request)
+    if q:
+        kata = q.lower()
+        out = [e for e in out if any(kata in str(e.get(k) or "").lower()
+                                     for k in (*kolom_cari, "position_name", "department_name"))]
+    counts: Dict[str, int] = {}
+    for e in out:
+        counts[e.get("status") or "active"] = counts.get(e.get("status") or "active", 0) + 1
+    if status:
+        out = [e for e in out if (e.get("status") or "active") == status]
+    out.sort(key=lambda e: str(e.get("name") or "").lower())
+    return {**paginate_list(out, page, page_size), "counts": counts}
 
 
 @router.get("/hr/summary")
@@ -432,6 +448,8 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
     if any(k in (payload.data or {}) for k in EMP_HISTORY_FIELDS):
         raise HTTPException(status_code=400, detail=EMP_HISTORY_MSG)
     updates = {k: v for k, v in (payload.data or {}).items() if k in EMP_UPDATE_FIELDS}
+    if not await _can_view_pii(request):
+        updates = hr_service.tanpa_isian_tersembunyi(updates)
     if any(k in updates for k in LOCATION_KEYS):
         updates.update(normalize_location({**{k: emp.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
     if not updates:

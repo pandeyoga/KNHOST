@@ -2,27 +2,33 @@ import { apiErrorText } from "../../utils/apiError";
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
-import { FileText, RefreshCw, Search, Printer, Hash, Copy, Ban, Info, AlertTriangle, CheckCircle2, X, FilePen, History,
-  Send, Trash2 } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { Printer, Hash, Copy, Ban, AlertTriangle, Eye, Send, Trash2 } from "lucide-react";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { docDpp, usesDppNilaiLain, dppFactorText, taxRuleRows } from "../../utils/taxBreakdown";
-import DetailModal from "../../components/DetailModal";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import KNSelect from "../../components/KNSelect";
-import KNDatePicker from "../../components/KNDatePicker";
 import ErrorNotice from "../../components/ErrorNotice";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
+import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
+import ListToolbar from "../../components/ListToolbar";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { angkaRp } from "./ReportTable";
+import RowMenu from "../../components/RowMenu";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import { PageHeader } from "../../components/ListPageParts";
 import useIntentKey from "../../hooks/useIntentKey";
+import { usePagedList } from "../../hooks/usePagedList";
 import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
-import useFocusDoc, { gulirKe } from "../../hooks/useFocusDoc";
+import useFocusDoc from "../../hooks/useFocusDoc";
 import FocusNotice from "../../components/FocusNotice";
-import { useEntityScope } from "../../context/EntityScopeContext";
 import { useAppNav } from "../../context/AppNavContext";
 import { ROW_TARGET } from "../sales_admin/workDeskApi";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan membuka rincian barang
-import { PreviewLines } from "../documents/preview/previewParts";
-import TaxOutputRecon from "./TaxOutputRecon";
 import TaxIssueDialog from "./TaxIssueDialog";
 
 /**
@@ -40,10 +46,14 @@ import TaxIssueDialog from "./TaxIssueDialog";
  * TX-T2 (TX-05, K-32) — status Draf/Diganti + sakelar jenis Faktur · Dokumen retur; kolom "Sumber" (pesanan, surat
  * jalan, nota kredit — bisa dibuka, L8); baris draf: Terbitkan (pop-up tanggal faktur, kode transaksi, NSFP boleh
  * menyusul; konfirmasi menyebut PT dan PPN) dan Buang draf (alasan wajib); lencana data pajak belum lengkap membuka
- * kartu pelanggan; panel Pencocokan PPN keluaran per masa (`TaxOutputRecon`). Tabel tetap 8 kolom (status di bawah nomor).
+ * kartu pelanggan.
+ *
+ * G7-L5 — satu baris teks per faktur; klik baris = jendela rincian (barang, aturan pajak, pembeli, dokumen). Sembilan ikon per
+ * baris jadi satu tombol + menu (`RowMenu`). Halaman, pencarian, dan jumlah per status dari server. Pencocokan PPN keluaran
+ * (`TaxOutputRecon`) punya tab sendiri di hub Pajak.
  */
 const FILTERS = [
-  { id: "all", label: "Semua" },
+  { id: "all", label: "Semua status" },
   { id: "draf", label: "Draf" },
   { id: "normal", label: "Normal" },
   { id: "pengganti", label: "Pengganti" },
@@ -56,68 +66,51 @@ const KINDS = [
 ];
 const isRetur = (f) => f.doc_kind === "retur";
 
-// KN_37 §1.3 — status = ikon + teks + warna (token `kn-*`).
-const STATUS_META = {
-  draf: { label: "Draf", icon: FilePen, cls: "bg-kn-action-soft text-kn-action" },
-  normal: { label: "Normal", icon: CheckCircle2, cls: "bg-kn-success-soft text-kn-success-text" },
-  pengganti: { label: "Pengganti", icon: Copy, cls: "bg-kn-warning-soft text-kn-warning-text" },
-  diganti: { label: "Diganti", icon: History, cls: "bg-kn-neutral-soft text-kn-neutral" },
-  batal: { label: "Batal", icon: Ban, cls: "bg-kn-danger-soft text-kn-danger-text" },
-};
 const KURANG_LABEL = { identitas_pajak: "Identitas pajak (NPWP/NIK) belum diisi", alamat_pajak: "Alamat pajak belum diisi" };
 const ID_LABEL = { npwp: "NPWP", nik: "NIK" };
 
-function StatusPill({ status }) {
-  const m = STATUS_META[status] || { label: status, icon: Info, cls: "bg-kn-neutral-soft text-kn-neutral" };
-  const Icon = m.icon;
-  return <span className={`status-pill ${m.cls}`} data-testid="fkt-status"><Icon size={12} aria-hidden="true" />{m.label}</span>;
-}
+const StatusFaktur = ({ status }) => <StatusBadge domain="tax_invoice" status={status} testId="fkt-status" />;
 
-function IncompletePill({ fkt, onOpen }) {
+/** Data pajak pembeli belum lengkap — teks oranye di samping nama; membuka kartu pelanggan (lengkapi di sana). */
+function DataKurang({ fkt, onOpen, ringkas = false }) {
   if (!(fkt.data_incomplete || []).length) return null;
-  const teks = (fkt.data_incomplete || []).map((k) => KURANG_LABEL[k] || k).join(" · ");
-  const isi = <><AlertTriangle size={12} aria-hidden="true" />Data pajak belum lengkap</>;
-  // TX-T2 — lencana membuka kartu pelanggan (lengkapi data pajak di sana).
+  const teks = `Data pajak belum lengkap: ${(fkt.data_incomplete || []).map((k) => KURANG_LABEL[k] || k).join(", ")}`;
+  const isi = <><AlertTriangle size={12} aria-hidden="true" className="shrink-0" /><span className={ringkas ? "sr-only" : ""}>Data pajak belum lengkap</span></>;
   if (onOpen && fkt.customer_id) {
     return (
-      <button type="button" className="link-button" data-testid={`fkt-incomplete-${fkt.id}`}
-        title={`${teks} — buka kartu pelanggan`} onClick={() => onOpen(fkt)}>
-        <span className="status-pill bg-kn-warning-soft text-kn-warning-text whitespace-nowrap">{isi}</span>
-      </button>
+      <button type="button" className="kn-tanda-peringatan" data-testid={`fkt-incomplete-${fkt.id}`}
+        title={`${teks}. Klik untuk membuka kartu pelanggan.`} onClick={(e) => { e.stopPropagation(); onOpen(fkt); }}>{isi}</button>
     );
   }
+  return <span className="kn-tanda-peringatan" data-testid={`fkt-incomplete-${fkt.id}`} title={teks}>{isi}</span>;
+}
+
+/** TX-T2 — sumber faktur: pesanan (bisa dibuka) + surat jalan / nota kredit di belakangnya. */
+function SumberFaktur({ fkt, perms }) {
+  const ket = [fkt.trigger === "surat_jalan" && fkt.shipment_no && `surat jalan ${fkt.shipment_no}`,
+    isRetur(fkt) && `nota ${fkt.credit_note_number || "—"} atas ${fkt.ref_tax_invoice_number || "—"}`].filter(Boolean).join(" · ");
   return (
-    <span className="status-pill bg-kn-warning-soft text-kn-warning-text" data-testid={`fkt-incomplete-${fkt.id}`}
-      title={teks}>{isi}</span>
+    <span title={ket || undefined}>
+      <DocLink docType="sales_order" docId={fkt.order_id} number={fkt.order_number || "Pesanan"} entityId={fkt.entity_id}
+        perms={perms} testId={`fkt-source-${fkt.id}`}>{fkt.order_number || (fkt.order_id ? "Pesanan" : "—")}</DocLink>
+      {ket && <span className="text-kn-text-2"> · {ket}</span>}
+    </span>
   );
 }
 
-/** TX-T2 — kolom "Sumber": pesanan (bisa dibuka) + surat jalan / nota kredit di bawahnya. */
-function SourceCell({ fkt, perms }) {
-  return (
-    <div className="min-w-0">
-      <DocLink docType="sales_order" docId={fkt.order_id} number={fkt.order_number || "Pesanan"} entityId={fkt.entity_id}
-        perms={perms} className="whitespace-nowrap" testId={`fkt-source-${fkt.id}`}>{fkt.order_number || (fkt.order_id ? "Pesanan" : "—")}</DocLink>
-      {fkt.trigger === "surat_jalan" && fkt.shipment_no && (
-        <span className="block text-fs-12 text-kn-text-2">Surat jalan <span className="whitespace-nowrap">{fkt.shipment_no}</span></span>
-      )}
-      {isRetur(fkt) && (
-        <span className="block text-fs-12 text-kn-text-2">
-          <span className="whitespace-nowrap">Nota {fkt.credit_note_number || "—"}</span>{" "}
-          <span className="whitespace-nowrap">atas {fkt.ref_tax_invoice_number || "—"}</span>
-        </span>
-      )}
-    </div>
-  );
-}
+const CSV_FAKTUR = [
+  { key: "number", header: "Nomor" }, { key: "status", header: "Status" }, { key: "nsfp", header: "NSFP" },
+  { key: "faktur_date", header: "Tanggal faktur", type: "date" }, { key: "order_number", header: "Pesanan" },
+  { key: "customer_name", header: "Pembeli" }, { header: "NPWP/NIK", get: (f) => buyerId(f) },
+  { header: "DPP", type: "num", get: (f) => docDpp(f) }, { key: "ppn_amount", header: "PPN", type: "num" },
+  { key: "grand_total", header: "Total", type: "num" },
+];
 
 function buyerId(f) {
   const ct = f.customer_tax;
   if (ct && ct.id_number) return `${ID_LABEL[ct.id_type] || "NPWP"} ${ct.id_number}`;
   return f.customer_npwp ? `NPWP ${f.customer_npwp}` : "tanpa NPWP/NIK";
 }
-
-import PagedRows from "@/components/PagedRows";
 
 export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }) {
   // FASE E-8 (E8.10b#2) — pajak keluaran adalah wilayah peran `finance`. Daftar peran
@@ -129,14 +122,10 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
   const canReplace = can(perms, "tax_invoice", "replace");
   const canCancel = can(perms, "tax_invoice", "cancel");
   const canIssue = can(perms, "tax_invoice", "create");   // TX-T2 — terbitkan draf / bangun ulang draf
-  const { entities } = useEntityScope();
   const nav = useAppNav();
   const openCustomer = (f) => nav?.openDocument && nav.openDocument({ ...ROW_TARGET.customer, focus_id: f.customer_id,
     number: f.customer_name });
 
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
   const [kind, setKind] = useState("faktur");   // TX-T2 — sakelar jenis dokumen
   const [search, setSearch] = useState("");
@@ -150,7 +139,6 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 
   // modal: { type: 'nsfp'|'replace'|'cancel'|'issue'|'discard', fkt }
   const [modal, setModal] = useState(null);
-  const [dateVal, setDateVal] = useState("");   // TX-T2 — tanggal faktur saat menerbitkan draf
   const [nsfpVal, setNsfpVal] = useState("");
   const [kodeVal, setKodeVal] = useState("01");
   const [reasonVal, setReasonVal] = useState("");
@@ -175,48 +163,22 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
     return (all.length ? all : [fkt.kode_transaksi || kodeVal]).map((k) => ({ value: k, label: k }));
   };
 
-  const load = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const r = await axios.get(`${API}/tax-invoices`);
-      setRows(Array.isArray(r.data) ? r.data : []);
-    } catch (e) {
-      setError(apiErrorText(e, "Gagal memuat Faktur Pajak."));
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  const params = useMemo(() => ({ doc_kind: kind, ...(filter === "all" ? {} : { status: filter }) }), [kind, filter]);
+  const daftar = usePagedList("/tax-invoices", { params, search, pageSize: 20 });
+  const load = daftar.refresh;
+  const counts = daftar.raw?.counts || {};
+  const semua = Object.values(counts).reduce((n, x) => n + Number(x || 0), 0);
+  // Rincian yang sedang terbuka mengikuti data terbaru sesudah aksi (NSFP terisi, status berganti).
   useEffect(() => {
-    load();
-  }, []);
+    setDetail((d) => (d ? daftar.items.find((x) => x.id === d.id) || d : d));
+  }, [daftar.items]);
 
-  // PK-44 (IA-04) — tautan dokumen: saring ke nomor faktur + sorot barisnya (faktur tidak punya panel rincian).
-  const [sorot, setSorot] = useState("");
+  // PK-44 (IA-04) — tautan dokumen: saring ke nomor faktur dan buka rinciannya.
   const fokus = useFocusDoc(focusDoc, "tax_invoice", async (id) => {
     const r = await axios.get(`${API}/tax-invoices/${id}`);
     setFilter("all"); setKind(r.data?.doc_kind === "retur" ? "retur" : "faktur");
-    setSearch(r.data?.number || ""); setSorot(id);
-    gulirKe(`fkt-row-${id}`);
+    setSearch(r.data?.number || ""); setDetail(r.data || null);
   }, onClearFocus);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rows
-      .filter((f) => (kind === "retur" ? isRetur(f) : !isRetur(f)))
-      .filter((f) => filter === "all" || f.status === filter)
-      .filter((f) =>
-        !q ||
-        (f.number || "").toLowerCase().includes(q) ||
-        (f.order_number || "").toLowerCase().includes(q) ||
-        (f.customer_name || "").toLowerCase().includes(q) ||
-        (f.nsfp || "").toLowerCase().includes(q) ||
-        (f.shipment_no || "").toLowerCase().includes(q) ||
-        (f.credit_note_number || "").toLowerCase().includes(q)
-      );
-  }, [rows, filter, kind, search]);
-  const draftCount = rows.filter((f) => f.status === "draf" && (kind === "retur" ? isRetur(f) : !isRetur(f))).length;
 
   const openDoc = (id) => window.open(`/api/tax-invoices/${id}/document`, "_blank", "noopener,noreferrer");
 
@@ -225,7 +187,6 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
     if (type !== "cancel" && type !== "discard") loadKode(fkt.entity_id);
     setNsfpVal(fkt.nsfp || "");
     setKodeVal(fkt.kode_transaksi || "");
-    setDateVal(String(fkt.faktur_date || "").slice(0, 10));
     setReasonVal("");
     setModalErr("");
   };
@@ -265,166 +226,90 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
     }
   };
 
+  /** Aksi satu faktur menurut status & izin; yang pertama dipakai sebagai tombol di baris, sisanya di menu. */
+  const aksiFaktur = (f) => {
+    const draf = f.status === "draf";
+    const aktif = !["batal", "diganti", "draf"].includes(f.status) && !f.replaced_by_id;
+    const buka = (type) => () => openModal(type, f);
+    return [
+      draf && canIssue && { key: "issue", label: "Terbitkan", icon: Send, onClick: buka("issue") },
+      !draf && f.status !== "batal" && canSetNsfp && { key: "nsfp", label: f.nsfp ? "Ubah NSFP" : "Isi NSFP", icon: Hash, onClick: buka("nsfp") },
+      aktif && !isRetur(f) && canReplace && { key: "replace", label: "Terbitkan pengganti", icon: Copy, onClick: buka("replace") },
+      draf && canCancel && { key: "discard", label: "Buang draf", icon: Trash2, bahaya: true, onClick: buka("discard") },
+      !draf && f.status !== "batal" && canCancel && { key: "cancel", label: "Batalkan faktur", icon: Ban, bahaya: true, onClick: buka("cancel") },
+    ].filter(Boolean).map((a) => ({ ...a, testId: `fkt-${a.key}-${f.id}` }));
+  };
+  // Tombol di baris hanya untuk pekerjaan yang menunggu: terbitkan draf atau isi NSFP yang masih kosong.
+  const aksiBaris = (f) => {
+    const semuaAksi = aksiFaktur(f);
+    const utama = semuaAksi[0] && (semuaAksi[0].key === "issue" || (semuaAksi[0].key === "nsfp" && !f.nsfp)) ? semuaAksi[0] : null;
+    return (
+      <>
+        {utama && <Button kecil onClick={utama.onClick} testId={utama.testId}>{utama.label}</Button>}
+        <RowMenu label={`Aksi lain ${f.number}`} testId={`fkt-menu-${f.id}`} items={[
+          { key: "detail", label: "Lihat rincian", icon: Eye, onClick: () => setDetail(f), testId: `fkt-detail-${f.id}` },
+          ...semuaAksi.filter((a) => a !== utama),
+          { key: "cetak", label: "Cetak (format lama)", icon: Printer, onClick: () => openDoc(f.id), testId: `fkt-print-${f.id}` },
+        ]} />
+      </>
+    );
+  };
+
+  const columns = [
+    { key: "number", header: "Nomor", mobile: "subtitle", render: (f) => <b className="text-kn-action">{f.number}</b> },
+    { key: "customer_name", header: "Pembeli", mobile: "title", lebar: 230,
+      render: (f) => <span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate" title={f.customer_name}>{f.customer_name || "—"}</span><DataKurang fkt={f} onOpen={openCustomer} ringkas /></span> },
+    { key: "source", header: "Sumber", priority: 2, lebar: 190, render: (f) => <SumberFaktur fkt={f} perms={perms} /> },
+    { key: "nsfp", header: "NSFP", priority: 1,
+      render: (f) => <span data-testid={`fkt-nsfp-text-${f.id}`} className={f.nsfp ? "tabular-nums" : "text-kn-warning-text"}>{f.nsfp || "Belum diisi"}</span> },
+    // Keputusan pemilik K-03 (26 Okt) — DPP = harga sebelum PPN; DPP nilai lain (11/12) dibaca di rincian faktur.
+    { key: "dpp", header: "DPP (Rp)", align: "right", priority: 3, render: (f) => <span data-testid={`fkt-dpp-${f.id}`}>{angkaRp(docDpp(f))}</span> },
+    { key: "ppn", header: "PPN (Rp)", align: "right", priority: 4, render: (f) => <span data-testid={`fkt-ppn-${f.id}`}>{angkaRp(f.ppn_amount)}</span> },
+    { key: "total", header: "Total (Rp)", align: "right", mobile: "amount", render: (f) => <b data-testid={`fkt-total-${f.id}`}>{angkaRp(f.grand_total)}</b> },
+    { key: "status", header: "Status", mobile: "badge", render: (f) => <StatusFaktur status={f.status} /> },
+  ];
+  const disaring = Boolean(search || filter !== "all");
+  const bersihkan = () => { setSearch(""); setFilter("all"); };
+  const benda = kind === "retur" ? "dokumen retur" : "faktur";
+
   return (
-    <div data-testid="tax-invoices-view" className="space-y-4">
-      <div className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2">
-            <FileText size={16} className="text-[#0058CC]" />
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-[#0058CC]">Pajak · PPN Keluaran</p>
-              <h2 className="text-[15px] font-bold">Faktur Pajak Keluaran</h2>
-            </div>
-          </div>
-          <button data-testid="fkt-refresh" className="btn-secondary" onClick={load} disabled={loading}>
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-          </button>
-        </div>
-        <div className="section-body space-y-3">
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fkt-error" />
-          <FocusNotice {...fokus} testId="fkt-focus-notice" />
-          <p className="text-[11.5px] text-[#6B6B73]">
-            PT yang menerbitkan faktur <b>per pesanan</b>: faktur diterbitkan dari <b>detail Pesanan</b> (hanya PT PKP & transaksi ber-PPN).
-            PT yang memilih <b>per surat jalan</b>: draf muncul sendiri tiap barang keluar — periksa lalu Terbitkan di sini.
-            Di sini juga Anda mengisi NSFP resmi, menerbitkan faktur pengganti, atau membatalkan.
-          </p>
-          {/* Audit UI 24 Okt (066) → fase 4 · R2: saringan status = FilterChips (bukan tab; tab tingkat-2 milik Pusat Pajak). */}
-          <div className="flex flex-wrap items-end gap-2">
-            <FilterSelect testId="fkt-filter" ariaLabel="Saring status faktur" value={filter} onChange={setFilter}
-              options={FILTERS.map((f) => ({ key: f.id, label: f.label,
-                count: f.id === "draf" ? draftCount : undefined }))} />
-            <FilterSelect testId="fkt-kind" ariaLabel="Jenis dokumen pajak" value={kind} onChange={(k) => k && setKind(k)}
-              options={KINDS} />
-            <div className="relative ml-auto w-full sm:w-[300px]">
-              <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#8E8E93]" />
-              <input
-                data-testid="fkt-search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari nomor, pesanan, pelanggan, NSFP"
-                title="Cari nomor faktur, nomor pesanan, nama pelanggan, atau NSFP"
-                className="w-full rounded-md border border-[#E5E5EA] bg-white py-1.5 pl-7 pr-2 text-[12px]"
-              />
-            </div>
-          </div>
+    <div data-testid="tax-invoices-view">
+      <PageHeader title="Faktur Pajak Keluaran" testId="fkt-header"
+        help={"PT yang menerbitkan faktur per pesanan: faktur diterbitkan dari rincian Pesanan (hanya PT PKP dan transaksi ber-PPN). "
+          + "PT yang memilih per surat jalan: draf muncul sendiri tiap barang keluar, periksa lalu Terbitkan di sini. "
+          + "Di sini juga NSFP resmi diisi, faktur pengganti diterbitkan, dan faktur dibatalkan."} />
+      <FocusNotice {...fokus} testId="fkt-focus-notice" />
+      <ListToolbar testId="fkt-bilah" count={`${daftar.total} ${benda}`}>
+        <SearchInput testId="fkt-search" value={search} onChange={setSearch} placeholder="Cari nomor, pesanan, pembeli, atau NSFP" />
+        <FilterSelect testId="fkt-kind" ariaLabel="Jenis dokumen pajak" value={kind} onChange={(k) => k && setKind(k)} options={KINDS} />
+        <FilterSelect testId="fkt-filter" ariaLabel="Saring status faktur" value={filter} onChange={setFilter}
+          options={FILTERS.map((f) => ({ key: f.id, label: f.label, count: daftar.raw ? (f.id === "all" ? semua : counts[f.id] || 0) : undefined }))} />
+      </ListToolbar>
+      <ResponsiveTable testId="fkt-table" columns={columns} rows={daftar.items} loading={daftar.loading} error={daftar.error}
+        onRetry={load} filtered={disaring} onReset={bersihkan} what={benda} onRowClick={setDetail} activeKey={detail?.id}
+        rowTestId={(f) => `fkt-row-${f.id}`} actions={aksiBaris}
+        empty={filter === "draf" && !search ? "Tidak ada draf faktur." : disaring ? `Tidak ada ${benda} yang cocok.` : (
+          <EmptyState title={`Belum ada ${benda}.`} testId="fkt-kosong"
+            text={kind === "retur" ? "Dokumen retur dibuat dari nota kredit pelanggan." : "Faktur diterbitkan dari rincian Pesanan, atau muncul sebagai draf tiap surat jalan."} />
+        )}
+        footer={<PaginationBar {...propHalaman(daftar)} label={benda} testId="tax-invoices-pager"
+          exportConfig={{ columns: CSV_FAKTUR, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "faktur-keluaran" }} />} />
 
-          <div className="overflow-x-auto rounded-md border border-kn-divider">
-            {/* Cek layar KN_37 — 5 kolom agar muat di kartu 1024 px (±730 px) tanpa gulir: status & NSFP di bawah
-                nomor, DPP · PPN · total satu kolom berlabel, ikon aksi satu kisi 3 kolom, kolom aksi lekat di kanan.
-                Uji jalan TX-T2 (integrator): 8 kolom = 1069 px — DPP/PPN/total tertutup di 1024 px. */}
-            <table className="data-table head-wrap" data-testid="fkt-table">
-              <thead>
-                <tr>
-                  <th>No. Faktur · Status · NSFP</th>
-                  <th>Sumber</th>
-                  <th>Pembeli</th>
-                  <th className="text-right" data-testid="fkt-col-total">DPP · PPN · Total</th>
-                  <th className="col-sticky-end text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-kn-text-2">
-                      {loading ? "Memuat…" : filter === "draf" && !search.trim() ? "Tidak ada draf faktur."
-                        : (rows.length ? "Tidak ada faktur yang cocok dengan saringan." : "Belum ada Faktur Pajak.")}
-                    </td>
-                  </tr>
-                ) : (
-                  <PagedRows rows={filtered} testId="tax-invoices-pager">{(f) => {
-                    const isDraft = f.status === "draf";
-                    const isActive = !["batal", "diganti", "draf"].includes(f.status) && !f.replaced_by_id;
-                    return (
-                      <tr key={f.id} data-testid={`fkt-row-${f.id}`} className={f.id === sorot ? "row-focus" : undefined}>
-                        <td>
-                          <span className="block whitespace-nowrap font-bold text-kn-action">{f.number}</span>
-                          <span className="mt-1 inline-block"><StatusPill status={f.status} /></span>
-                          <span className="mt-1 block whitespace-nowrap text-fs-12" data-testid={`fkt-nsfp-text-${f.id}`}>
-                            <span className="text-kn-text-2">NSFP </span>
-                            {f.nsfp ? <span className="tabular-nums">{f.nsfp}</span>
-                              : <span className="text-kn-warning-text">belum diisi</span>}
-                          </span>
-                        </td>
-                        <td><SourceCell fkt={f} perms={perms} /></td>
-                        <td>
-                          <span className="block max-w-[150px] truncate" title={f.customer_name}>{f.customer_name}</span>
-                          <span className="block text-fs-12 text-kn-text-2">{buyerId(f)}</span>
-                          <IncompletePill fkt={f} onOpen={openCustomer} />
-                        </td>
-                        {/* Keputusan pemilik K-03 (26 Okt) — DPP = harga sebelum PPN; rezim 12% → baris DPP nilai lain.
-                            TX-T1 — pecahan dari potret pajak faktur (faktur lama: 11/12). */}
-                        <td className="text-right tabular-nums">
-                          <span className="block whitespace-nowrap" data-testid={`fkt-dpp-${f.id}`}>
-                            <span className="text-fs-12 text-kn-text-2">DPP </span>{formatCurrency(docDpp(f))}
-                          </span>
-                          {usesDppNilaiLain(f) && (
-                            <span className="block whitespace-normal text-fs-12 text-kn-text-2">
-                              <span className="whitespace-nowrap">nilai lain ({dppFactorText(f)})</span>{" "}
-                              <span className="whitespace-nowrap">{formatCurrency(f.dpp)}</span>
-                            </span>
-                          )}
-                          <span className="block whitespace-nowrap" data-testid={`fkt-ppn-${f.id}`}>
-                            <span className="text-fs-12 text-kn-text-2">PPN </span>{formatCurrency(f.ppn_amount)}
-                          </span>
-                          <span className="block whitespace-nowrap font-semibold" data-testid={`fkt-total-${f.id}`}>
-                            <span className="text-fs-12 font-normal text-kn-text-2">Total </span>{formatCurrency(f.grand_total)}
-                          </span>
-                        </td>
-                        <td className="col-sticky-end">
-                          {/* Satu kisi 3 kolom: rincian, aksi dokumen (`contents` → tombolnya ikut kisi), cetak, aksi faktur. */}
-                          <div className="grid grid-cols-[repeat(3,2rem)] justify-end gap-1">
-                            <button type="button" data-testid={`fkt-detail-${f.id}`} className="icon-button" title="Rincian faktur & aturan pajak"
-                              aria-label="Rincian faktur" onClick={() => setDetail(f)}>
-                              <Info size={13} />
-                            </button>
-                            <DocumentActionsBar docType="tax_invoice" sourceId={f.id} entityId={f.entity_id}
-                              number={f.number} label="Faktur Pajak" currentUser={currentUser}
-                              compact autoCheckSignature={false} className="contents" />
-                            <button data-testid={`fkt-print-${f.id}`} className="icon-button" title="Cetak Faktur (format lama)" onClick={() => openDoc(f.id)}>
-                              <Printer size={13} />
-                            </button>
-                            {isDraft && canIssue && (
-                              <button data-testid={`fkt-issue-${f.id}`} className="icon-button text-kn-action" title="Terbitkan draf"
-                                aria-label="Terbitkan draf" onClick={() => openModal("issue", f)}>
-                                <Send size={13} />
-                              </button>
-                            )}
-                            {isDraft && canCancel && (
-                              <button data-testid={`fkt-discard-${f.id}`} className="icon-button text-kn-danger-text" title="Buang draf"
-                                aria-label="Buang draf" onClick={() => openModal("discard", f)}>
-                                <Trash2 size={13} />
-                              </button>
-                            )}
-                            {canSetNsfp && !isDraft && f.status !== "batal" && (
-                              <button data-testid={`fkt-nsfp-${f.id}`} className="icon-button" title="Isi NSFP resmi" onClick={() => openModal("nsfp", f)}>
-                                <Hash size={13} />
-                              </button>
-                            )}
-                            {canReplace && isActive && !isRetur(f) && (
-                              <button data-testid={`fkt-replace-${f.id}`} className="icon-button" title="Terbitkan Pengganti" onClick={() => openModal("replace", f)}>
-                                <Copy size={13} />
-                              </button>
-                            )}
-                            {canCancel && !isDraft && f.status !== "batal" && (
-                              <button data-testid={`fkt-cancel-${f.id}`} className="icon-button text-kn-danger-text" title="Batalkan" onClick={() => openModal("cancel", f)}>
-                                <Ban size={13} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  }}</PagedRows>
-                )}
-              </tbody>
-            </table>
+      <DetailPopup open={Boolean(detail)} onClose={() => setDetail(null)} testId="fkt-detail"
+        title={detail?.number || ""} subtitle={[detail?.customer_name, detail?.order_number].filter(Boolean).join(" · ")}
+        badges={detail && <StatusFaktur status={detail.status} />}
+        footer={detail && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <RowMenu label={`Aksi lain ${detail.number}`} testId="fkt-detail-menu" items={[
+              ...aksiFaktur(detail).slice(1).map((a) => ({ ...a, testId: `fkt-detail-aksi-${a.key}` })),
+              { key: "cetak", label: "Cetak (format lama)", icon: Printer, onClick: () => openDoc(detail.id), testId: "fkt-detail-cetak" }]} />
+            {aksiFaktur(detail).slice(0, 1).map((a) => (
+              <Button key={a.key} jenis={a.bahaya ? "bahaya" : "utama"} icon={a.icon} onClick={a.onClick} testId={`fkt-detail-aksi-${a.key}`}>{a.label}</Button>
+            ))}
           </div>
-        </div>
-      </div>
-
-      <TaxOutputRecon canRebuild={canIssue} />
-
-      {detail && <TaxInvoiceDetail fkt={detail} onClose={() => setDetail(null)} />}
+        )}>
+        {detail && <IsiFaktur fkt={detail} currentUser={currentUser} perms={perms} onOpenCustomer={openCustomer} />}
+      </DetailPopup>
 
       {modal && modal.type === "issue" && (
         <TaxIssueDialog
@@ -442,20 +327,18 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
       {modal && modal.type !== "issue" && (
         <FormModal open onClose={closeModal} size="sm"
           icon={{ cancel: Ban, replace: Copy, discard: Trash2 }[modal.type] || Hash}
-          title={{ nsfp: "Isi NSFP Resmi", replace: "Terbitkan Faktur Pengganti", cancel: "Batalkan Faktur Pajak",
-            discard: "Buang Draf" }[modal.type]}
+          title={{ nsfp: "Isi NSFP resmi", replace: "Terbitkan faktur pengganti", cancel: "Batalkan faktur pajak",
+            discard: "Buang draf" }[modal.type]}
           subtitle={`${modal.fkt.number} · ${modal.fkt.order_number || "—"}`}
           testId="fkt-modal" busy={busyId === modal.fkt.id}
-          footer={(
-            <div className="flex justify-end gap-2">
-              <button type="button" className="secondary-button" onClick={closeModal} disabled={busyId === modal.fkt.id}>Batal</button>
-              <button type="button" data-testid="fkt-modal-submit"
-                className={["cancel", "discard"].includes(modal.type) ? "danger-button whitespace-nowrap" : "primary-button whitespace-nowrap"}
-                disabled={busyId === modal.fkt.id} onClick={submitModal}>
-                {busyId === modal.fkt.id ? "Memproses…"
-                  : { discard: "Buang Draf" }[modal.type] || "Konfirmasi"}
-              </button>
-            </div>
+          footer={({ tutup }) => (
+            <>
+              <Button onClick={tutup} disabled={busyId === modal.fkt.id}>Batal</Button>
+              <Button jenis={["cancel", "discard"].includes(modal.type) ? "bahaya" : "utama"} testId="fkt-modal-submit"
+                sibuk={busyId === modal.fkt.id} onClick={submitModal}>
+                {{ nsfp: "Simpan NSFP", replace: "Terbitkan pengganti", cancel: "Batalkan faktur", discard: "Buang draf" }[modal.type]}
+              </Button>
+            </>
           )}>
           <ErrorNotice message={modalErr} onDismiss={() => setModalErr("")} testId="fkt-modal-error" />
           {modal.type === "nsfp" && (
@@ -520,75 +403,72 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 }
 
 
-/** TX-T1 — rincian faktur: aturan pajak saat terbit (potret) + data pajak pembeli + kekurangannya. */
-function TaxInvoiceDetail({ fkt, onClose }) {
+const Fakta = ({ label, children, testId }) => (
+  <div className="contents" data-testid={testId}><dt className="text-kn-text-2">{label}</dt><dd className="min-w-0 break-words">{children}</dd></div>
+);
+const DAFTAR_FAKTA = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-x-3 gap-y-1 text-fs-13";
+const JudulBagian = ({ children }) => <h4 className="mb-1 text-fs-13 font-bold text-kn-text">{children}</h4>;
+
+/** Isi jendela rincian: dokumen, angka, barang, aturan pajak saat terbit (potret), data pajak pembeli + kekurangannya. */
+function IsiFaktur({ fkt, currentUser, perms, onOpenCustomer }) {
   const aturan = taxRuleRows(fkt);
   const ct = fkt.customer_tax || {};
   const kurang = fkt.data_incomplete || [];
   return (
-    <DetailModal open onClose={onClose} size="md" label={`Rincian Faktur Pajak ${fkt.number}`} testId="fkt-detail">
-      <div className="section-card">
-        <div className="section-head">
-          <div className="min-w-0">
-            <h2 className="text-fs-14 font-bold">Faktur Pajak {fkt.number}</h2>
-            <p className="text-fs-12 text-kn-text-2">{fkt.order_number || "—"} · kode transaksi {fkt.kode_transaksi || "—"}</p>
+    <div className="space-y-4">
+      <DocumentActionsBar docType="tax_invoice" sourceId={fkt.id} entityId={fkt.entity_id} number={fkt.number}
+        label="Faktur Pajak" currentUser={currentUser} status={fkt.status === "batal" ? "cancelled" : ""} />
+      <dl className={DAFTAR_FAKTA}>
+        <Fakta label="Sumber"><SumberFaktur fkt={{ ...fkt, id: `rincian-${fkt.id}` }} perms={perms} /></Fakta>
+        <Fakta label="NSFP">{fkt.nsfp ? <span className="tabular-nums">{fkt.nsfp}</span> : <span className="text-kn-warning-text">Belum diisi</span>}</Fakta>
+        <Fakta label="Kode transaksi">{fkt.kode_transaksi || "—"}</Fakta>
+        <Fakta label="Tanggal faktur">{formatDate(fkt.faktur_date)}</Fakta>
+        <Fakta label="DPP"><span className="tabular-nums">{formatCurrency(docDpp(fkt))}</span></Fakta>
+        {usesDppNilaiLain(fkt) && <Fakta label={`DPP nilai lain (${dppFactorText(fkt)})`}><span className="tabular-nums">{formatCurrency(fkt.dpp)}</span></Fakta>}
+        <Fakta label="PPN"><span className="tabular-nums">{formatCurrency(fkt.ppn_amount)}</span></Fakta>
+        <Fakta label="Total"><b className="tabular-nums">{formatCurrency(fkt.grand_total)}</b></Fakta>
+      </dl>
+      <section data-testid="fkt-detail-items">
+        <JudulBagian>Barang</JudulBagian>
+        <ResponsiveTable testId="fkt-detail-lines" rows={fkt.items || []} rowKey={(r, i) => r.id || r.line_id || `${r.product_id || "baris"}-${i}`}
+          empty="Faktur ini tidak membawa rincian barang."
+          columns={[
+            { key: "product_name", header: "Barang", mobile: "title", render: (r) => [r.product_name || "—", r.sku].filter(Boolean).join(" · ") },
+            { key: "quantity", header: "Jumlah", align: "right", mobile: "subtitle", render: (r) => `${formatQty(r.quantity)} ${r.unit || ""}`.trim() },
+            { key: "price", header: "Harga", align: "right", mobile: "subtitle", render: (r) => formatCurrency(r.price) },
+            { key: "line_total", header: "Subtotal", align: "right", mobile: "amount", render: (r) => formatCurrency(r.line_total ?? r.subtotal) },
+          ]} />
+      </section>
+      <section data-testid="fkt-detail-rules">
+        <JudulBagian>Aturan pajak saat terbit</JudulBagian>
+        {aturan ? (
+          <dl className={DAFTAR_FAKTA}>
+            {aturan.map((r) => <Fakta key={r.key} label={r.label} testId={`fkt-rule-${r.key}`}>{r.value}</Fakta>)}
+          </dl>
+        ) : (
+          <p className="text-fs-13 text-kn-text-2" data-testid="fkt-detail-rules-lama">
+            Faktur ini terbit sebelum aturan pajak disimpan bersama faktur: tarif {Number(fkt.ppn_rate || 0)}%,
+            DPP nilai lain {fkt.dpp_nilai_lain ? "11/12" : "tidak dipakai"}, dua angka di belakang koma.
+          </p>
+        )}
+        <p className="mt-1 text-fs-12 text-kn-text-2">Mengubah pengaturan pajak sesudahnya tidak mengubah faktur ini.</p>
+      </section>
+      <section data-testid="fkt-detail-buyer">
+        <JudulBagian>Pembeli menurut data pajak</JudulBagian>
+        <dl className={DAFTAR_FAKTA}>
+          <Fakta label="Identitas">{buyerId(fkt)}</Fakta>
+          <Fakta label="Nama">{ct.tax_name || fkt.customer_name || "—"}</Fakta>
+          <Fakta label="Alamat">{ct.tax_address || fkt.customer_address || "—"}</Fakta>
+          <Fakta label="Status PKP">{ct.is_pkp === true ? "PKP" : ct.is_pkp === false ? "Bukan PKP" : "Belum diisi"}</Fakta>
+        </dl>
+        {kurang.length > 0 && (
+          <div className="mt-2 text-fs-13 text-kn-warning-text" data-testid="fkt-detail-incomplete">
+            <ul className="list-disc pl-5">{kurang.map((k) => <li key={k}>{KURANG_LABEL[k] || k}</li>)}</ul>
+            <p className="mt-1 text-fs-12 text-kn-text-2">Lengkapi di data pelanggan (bagian Data pajak) lalu terbitkan pengganti bila perlu.</p>
+            {fkt.customer_id && <Button jenis="teks" kecil onClick={() => onOpenCustomer(fkt)}>Buka kartu pelanggan</Button>}
           </div>
-          <button type="button" className="icon-button" aria-label="Tutup" data-testid="fkt-detail-close" onClick={onClose}>
-            <X size={16} />
-          </button>
-        </div>
-        <div className="section-body space-y-3">
-          <div className="flex flex-wrap items-center gap-2"><StatusPill status={fkt.status} /><IncompletePill fkt={fkt} /></div>
-          <section data-testid="fkt-detail-items">
-            <h3 className="field-label">Barang</h3>
-            <PreviewLines testId="fkt-detail-lines" empty="Faktur ini tidak membawa rincian barang."
-              rows={fkt.items || []}
-              columns={[
-                { key: "product_name", label: "Barang", render: (r) => (
-                  <>{r.product_name || "—"}{r.sku ? <span className="block text-fs-12 text-kn-text-2">{r.sku}</span> : null}</>) },
-                { key: "quantity", label: "Jumlah", align: "right", render: (r) => `${Number(r.quantity || 0)} ${r.unit || ""}`.trim() },
-                { key: "price", label: "Harga", align: "right", render: (r) => formatCurrency(r.price) },
-                { key: "line_total", label: "Subtotal", align: "right", render: (r) => formatCurrency(r.line_total ?? r.subtotal) },
-              ]} />
-          </section>
-          <section data-testid="fkt-detail-rules">
-            <h3 className="field-label">Aturan pajak saat terbit</h3>
-            {aturan ? (
-              <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-x-3 gap-y-1 text-fs-13">
-                {aturan.map((r) => (
-                  <div key={r.key} className="contents" data-testid={`fkt-rule-${r.key}`}>
-                    <dt className="text-kn-text-2">{r.label}</dt><dd className="font-semibold">{r.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="text-fs-12 text-kn-text-2" data-testid="fkt-detail-rules-lama">
-                Faktur ini terbit sebelum aturan pajak disimpan bersama faktur: tarif {Number(fkt.ppn_rate || 0)}%,
-                DPP nilai lain {fkt.dpp_nilai_lain ? "11/12" : "tidak dipakai"}, dua angka di belakang koma.
-              </p>
-            )}
-            <p className="mt-1 text-fs-12 text-kn-text-2">Mengubah pengaturan pajak sesudahnya tidak mengubah faktur ini.</p>
-          </section>
-          <section data-testid="fkt-detail-buyer">
-            <h3 className="field-label">Pembeli menurut data pajak</h3>
-            <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-x-3 gap-y-1 text-fs-13">
-              <dt className="text-kn-text-2">Identitas</dt><dd className="font-semibold">{buyerId(fkt)}</dd>
-              <dt className="text-kn-text-2">Nama</dt><dd>{ct.tax_name || fkt.customer_name || "—"}</dd>
-              <dt className="text-kn-text-2">Alamat</dt><dd>{ct.tax_address || fkt.customer_address || "—"}</dd>
-              <dt className="text-kn-text-2">Status PKP</dt>
-              <dd>{ct.is_pkp === true ? "PKP" : ct.is_pkp === false ? "Bukan PKP" : "Belum diisi"}</dd>
-            </dl>
-            {kurang.length > 0 && (
-              <ul className="mt-2 list-disc pl-5 text-fs-12 text-kn-warning-text" data-testid="fkt-detail-incomplete">
-                {kurang.map((k) => <li key={k}>{KURANG_LABEL[k] || k}</li>)}
-              </ul>
-            )}
-            {kurang.length > 0 && (
-              <p className="mt-1 text-fs-12 text-kn-text-2">Lengkapi di data pelanggan (bagian Data pajak) lalu terbitkan pengganti bila perlu.</p>
-            )}
-          </section>
-        </div>
-      </div>
-    </DetailModal>
+        )}
+      </section>
+    </div>
   );
 }

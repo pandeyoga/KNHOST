@@ -38,7 +38,7 @@ const PILIHAN = [
 ];
 const CADANGAN_LABEL = { [MODE_OTOMATIS]: "Komisi otomatis", [MODE_LEMBAR]: "Lembar Insentif", [MODE_KEDUANYA]: "Keduanya dibayar" };
 
-export default function SchemeSourcePicker({ entityId, pt, mode, onSaved }) {
+export default function SchemeSourcePicker({ entityId, pt, mode, onSaved, onLabel }) {
   const [entry, setEntry] = useState(null);       // butir registri (options + can_edit); null = belum/tidak terbaca
   const [regErr, setRegErr] = useState("");       // galat selain 403 saat membaca registri (403 = tanpa izin ubah)
   const [muat, setMuat] = useState(0);
@@ -63,6 +63,8 @@ export default function SchemeSourcePicker({ entityId, pt, mode, onSaved }) {
   }, [muat]);
 
   const label = (m) => (entry?.options || []).find((o) => o.value === m)?.label || CADANGAN_LABEL[m] || "Diatur di Pusat Pengaturan";
+  const labelSekarang = label(mode);
+  useEffect(() => { if (onLabel) onLabel(labelSekarang); }, [labelSekarang]); // eslint-disable-line react-hooks/exhaustive-deps
   const bolehUbah = !!entry?.can_edit;
   const baru = modeDariPilihan(pilihan, mode);
   const berubah = pilihan !== "lain" && baru !== mode;

@@ -36,7 +36,7 @@ export function rencanaAkrual(st, bulan, bolehPosting) {
   return { label: `${koreksi ? "Bukukan koreksi akrual komisi" : "Bukukan akrual komisi"} ${nama}`, nilai, alasan };
 }
 
-export default function KartuAkrual({ canWrite, mode, pt }) {
+export default function KartuAkrual({ canWrite, mode, pt, onStatus }) {
   const [bulan, setBulan] = useState(bulanIni());
   const [st, setSt] = useState(null);
   const [state, setState] = useState("loading");
@@ -51,6 +51,9 @@ export default function KartuAkrual({ canWrite, mode, pt }) {
     catch (e) { setErr(apiErrorText(e) || ""); setState("error"); }
   }, [aktif, bulan]);
   useEffect(() => { load(); }, [load]);
+  // Nilai di baris aturan: "Desember 2026 belum dibukukan" (tab Skema & Tarif).
+  const status = !aktif ? "Tidak dipakai" : state === "ready" ? `${formatPeriod(bulan)} ${st?.posted ? "sudah" : "belum"} dibukukan` : "";
+  useEffect(() => { if (onStatus) onStatus(status); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!canWrite) return <p className="text-fs-13 text-kn-text-2" data-testid="ins-accrual-all">{TEKS_AKRUAL_SEMUA_PT}</p>;
   if (!MODE_AKRU.includes(mode)) return <p className="text-fs-13 text-kn-text-2" data-testid="ins-accrual-na">{TEKS_AKRUAL_TIDAK_DIPAKAI}</p>;
   const rencana = rencanaAkrual(st, bulan, canCurrent("sales_force", "post"));

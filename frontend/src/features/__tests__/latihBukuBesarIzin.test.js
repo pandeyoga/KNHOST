@@ -33,6 +33,11 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+/** G7-L5 — aksi baris ada di dalam satu menu: buka menunya, cari tombolnya, lalu tutup lagi. */
+async function diMenu(host, kode, id) {
+  await act(async () => { q(host, `coa-menu-${kode}`).click(); });
+  return document.body.querySelector(`[data-testid="${id}"]`);
+}
 async function flush() { for (let i = 0; i < 4; i += 1) { await act(async () => {}); } }   // eslint-disable-line no-await-in-loop
 async function mount(el) {
   const host = document.createElement("div");
@@ -106,11 +111,11 @@ describe("Bagan Akun", () => {
       selectedEntity="ent_ksc" />);
     expect(q(host, "coa-row-1-1200")).not.toBeNull();
     expect(!!q(host, "coa-add-toggle")).toBe(tampil);
-    expect(!!q(host, "coa-edit-1-1200")).toBe(tampil);
-    expect(!!q(host, "coa-delete-6-4950")).toBe(tampil);
-    expect(q(host, "coa-delete-1-1200")).toBeNull();               // warisan Template Global: tidak dihapus dari bagan PT
-    expect(q(host, "coa-detail-1-1200")).not.toBeNull();          // riwayat akun tetap bisa dibaca
-    const t = q(host, "coa-toggle-entity-active-1-1200");
-    if (t) expect(t.disabled).toBe(!tampil);
+    expect(!!(await diMenu(host, "6-4950", "coa-delete-6-4950"))).toBe(tampil);
+    expect(await diMenu(host, "1-1200", "coa-detail-1-1200")).not.toBeNull();          // riwayat akun tetap bisa dibaca
+    const badan = host.ownerDocument.body;
+    expect(!!q(badan, "coa-edit-1-1200")).toBe(tampil);
+    expect(!!q(badan, "coa-toggle-entity-active-1-1200")).toBe(tampil);
+    expect(q(badan, "coa-delete-1-1200")).toBeNull();              // warisan Template Global: tidak dihapus dari bagan PT
   });
 });

@@ -13,10 +13,13 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Scale, BookOpen } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
+import DateRangeFilter from "../../components/DateRangeFilter";
+import EmptyState from "../../components/EmptyState";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import JournalDetailModal from "./JournalDetailModal";
 import { TraceNotice, traceDecision } from "./traceLedger";
@@ -60,52 +63,33 @@ export function TrialBalanceTab({ refreshKey, onError, onDrill, selectedEntity, 
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
-  const asOfBar = (
-    <div className="mb-2 flex flex-wrap items-end gap-2" data-testid="gl-trial-asof-bar">
-      <div><label className="field-label">Per tanggal</label>
-        <KNDatePicker data-testid="gl-trial-asof" value={asOf} onChange={(v) => setAsOf(v || todayLocal())} clearable={false} /></div>
-    </div>
-  );
-  if (loading) return <>{asOfBar}<div className="grid gap-2" data-testid="gl-trial-loading">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-9 bg-[#F5F5F7] rounded animate-pulse" />)}</div></>;
-  if (failed) return asOfBar;
-  if (!tb || (tb.rows || []).length === 0) return <>{asOfBar}<div data-testid="gl-trial-empty" className="py-12 text-center text-[12px] text-[#8E8E93]"><Scale size={26} className="mx-auto mb-2 text-gray-300" />Belum ada saldo. Posting jurnal terlebih dahulu.</div></>;
-
+  const rows = tb?.rows || [];
   return (
     <div data-testid="gl-trial">
-      {asOfBar}
+      <ListToolbar testId="gl-trial-asof-bar" count={tb ? `${rows.length} akun` : ""}>
+        <span className="text-fs-13 text-kn-text-2">Per tanggal</span>
+        <KNDatePicker data-testid="gl-trial-asof" value={asOf} onChange={(v) => setAsOf(v || todayLocal())} clearable={false} className="w-[176px]" />
+      </ListToolbar>
       <TraceNotice notice={notice} onDismiss={() => setNotice("")} testId="gl-trial-trace-notice" />
-      <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-              <th className="px-3 py-2">Kode</th>
-              <th className="px-3 py-2">Nama Akun</th>
-              <th className="px-3 py-2">Tipe</th>
-              <th className="px-3 py-2 text-right">Debit</th>
-              <th className="px-3 py-2 text-right">Kredit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tb.rows.map((r) => (
-              <tr key={r.code} data-testid={`gl-trial-row-${r.code}`} onClick={() => drill(r.code)} className="border-b border-[#F5F5F7] last:border-0 cursor-pointer hover:bg-[#FBF8FE]">
-                <td className="px-3 py-2 font-mono font-semibold text-[#3C3C43] tabular-nums">{r.code}</td>
-                <td className="px-3 py-2 text-[#1C1C1E]">{r.name}</td>
-                <td className="px-3 py-2 text-[10px] text-[#9A9BA3]">{r.type_label}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{r.debit_balance > 0 ? formatCurrency(r.debit_balance) : "—"}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{r.credit_balance > 0 ? formatCurrency(r.credit_balance) : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="bg-[#FAFBFC] border-t-2 border-[#E4E4EA] font-bold">
-              <td className="px-3 py-2.5" colSpan={3}>TOTAL {tb.balanced ? "✓ Seimbang" : "⚠ Tidak Seimbang"}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums" data-testid="gl-trial-total-debit">{formatCurrency(tb.total_debit)}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums" data-testid="gl-trial-total-credit">{formatCurrency(tb.total_credit)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-      <p className="mt-2 text-fs-12 text-kn-text-2">Klik baris akun untuk melihat Buku Besar akun itu sampai tanggal neraca saldo.</p>
+      {failed ? null : (
+        <ResponsiveTable testId="gl-trial-table" rows={rows} rowKey="code" loading={loading} what="neraca saldo" onRowClick={(r) => drill(r.code)}
+          rowTestId={(r) => `gl-trial-row-${r.code}`}
+          empty={<EmptyState testId="gl-trial-empty" title="Belum ada saldo per tanggal ini." text="Saldo muncul sesudah ada jurnal terposting." />}
+          columns={[
+            { key: "code", header: "Kode", mobile: "subtitle", render: (r) => <b className="tabular-nums text-kn-action">{r.code}</b> },
+            { key: "name", header: "Nama akun", mobile: "title", lebar: 380 },
+            { key: "type_label", header: "Jenis" },
+            { key: "debit_balance", header: "Debit", align: "right", render: (r) => (r.debit_balance > 0 ? formatCurrency(r.debit_balance) : "—") },
+            { key: "credit_balance", header: "Kredit", align: "right", render: (r) => (r.credit_balance > 0 ? formatCurrency(r.credit_balance) : "—") },
+          ]}
+          footer={rows.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-3 py-2.5 text-fs-13">
+              <span className={tb.balanced ? "text-kn-success-text" : "text-kn-danger-text"}>{tb.balanced ? "Seimbang" : "Tidak seimbang"}. Klik akun untuk melihat buku besarnya.</span>
+              <span className="tabular-nums">Total debit <b data-testid="gl-trial-total-debit">{formatCurrency(tb.total_debit)}</b>
+                <span className="mx-3" />Total kredit <b data-testid="gl-trial-total-credit">{formatCurrency(tb.total_credit)}</b></span>
+            </div>
+          )} />
+      )}
     </div>
   );
 }
@@ -163,82 +147,40 @@ export function LedgerTab({ accounts, refreshKey, code, setCode, onError, range 
     return start ? [...ls].reverse() : ls;
   }, [ledger, start]);
   const hasOpening = Boolean(start && ledger && ledger.opening_balance !== undefined);
-  const setPart = (k) => (v) => setRange?.({ start, end, [k]: v || "" });
+  // Saldo awal = baris pertama tabel (bukan mutasi: tidak bisa dibuka).
+  const rows = [...(hasOpening ? [{ awal: true, date: start, description: "Saldo awal", running_balance: ledger.opening_balance }] : []), ...lines];
 
   return (
     <div data-testid="gl-ledger">
-      <div className="flex flex-wrap items-end gap-2 mb-3">
-        <label className="w-[320px] max-w-full">
-          <span className="field-label">Akun</span>
-          <KNSelect data-testid="gl-ledger-account" className="field py-1.5 text-fs-12" value={code || ""} onValueChange={setCode}
-            placeholder="Pilih akun untuk dilihat" options={postableOptions} searchable />
-        </label>
-        <label className="w-[170px]">
-          <span className="field-label">Dari</span>
-          <KNDatePicker data-testid="gl-ledger-start" value={start} max={end || undefined} onChange={setPart("start")} />
-        </label>
-        <label className="w-[170px]">
-          <span className="field-label">Sampai</span>
-          <KNDatePicker data-testid="gl-ledger-end" value={end} min={start || undefined} onChange={setPart("end")} />
-        </label>
-        {ledger && (
-          <span className="ml-auto pb-2 text-fs-12 text-kn-text-2" data-testid="gl-ledger-balance">
-            {hasOpening && <>Saldo awal <b className="tabular-nums text-kn-text">{formatCurrency(ledger.opening_balance)}</b> · </>}
-            Saldo akhir <b className="tabular-nums text-kn-text">{formatCurrency(ledger.balance)}</b>
-          </span>
-        )}
-      </div>
-
+      <ListToolbar testId="gl-ledger-bilah" count={ledger ? (
+        <span data-testid="gl-ledger-balance">
+          {hasOpening && <>Saldo awal <b className="tabular-nums text-kn-text">{formatCurrency(ledger.opening_balance)}</b> · </>}
+          Saldo akhir <b className="tabular-nums text-kn-text">{formatCurrency(ledger.balance)}</b>
+        </span>
+      ) : ""}>
+        <KNSelect data-testid="gl-ledger-account" aria-label="Akun" className="field !w-[320px] max-w-full" value={code || ""} onValueChange={setCode}
+          placeholder="Pilih akun" options={postableOptions} searchable />
+        <DateRangeFilter start={start} end={end} onChange={(r) => setRange?.(r)} startTestId="gl-ledger-start" endTestId="gl-ledger-end" />
+      </ListToolbar>
       {!code ? (
-        <div data-testid="gl-ledger-prompt" className="py-12 text-center text-fs-12 text-kn-text-2"><BookOpen size={26} className="mx-auto mb-2 text-kn-text-2" />Pilih akun untuk menampilkan buku besar.</div>
-      ) : loading ? (
-        <div className="grid gap-2" data-testid="gl-ledger-loading">{[0, 1, 2].map((i) => <div key={i} className="h-9 bg-kn-neutral-soft rounded animate-pulse" />)}</div>
-      ) : failed ? null : !ledger || (lines.length === 0 && !hasOpening) ? (
-        <div data-testid="gl-ledger-empty" className="py-10 text-center text-fs-12 text-kn-text-2">
-          {start || end ? "Tidak ada mutasi pada rentang ini." : "Belum ada mutasi pada akun ini."}
-        </div>
-      ) : (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Tanggal</th>
-                <th>No / Keterangan</th>
-                <th className="text-right">Debit</th>
-                <th className="text-right">Kredit</th>
-                <th className="text-right">Saldo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {hasOpening && (
-                <tr data-testid="gl-ledger-opening" className="bg-kn-neutral-soft">
-                  <td>{fmtDate(start)}</td>
-                  <td className="font-semibold">Saldo awal</td>
-                  <td className="text-right">—</td>
-                  <td className="text-right">—</td>
-                  <td className="text-right tabular-nums font-semibold">{formatCurrency(ledger.opening_balance)}</td>
-                </tr>
-              )}
-              {lines.map((l, i) => (
-                <tr key={`${l.entry_id}-${i}`} data-testid={`gl-ledger-row-${l.number}`} className="cursor-pointer"
-                  onClick={() => openEntry(l)} title="Buka rincian jurnal">
-                  <td>{fmtDate(l.date)}</td>
-                  <td>
-                    <button type="button" className="link-button font-mono" aria-label={`Buka rincian jurnal ${l.number}`}
-                      disabled={opening === l.entry_id} onClick={(e) => { e.stopPropagation(); openEntry(l); }}>{l.number}</button>
-                    <span className="block">{l.description}</span>
-                  </td>
-                  <td className="text-right tabular-nums text-kn-success-text">{l.debit > 0 ? formatCurrency(l.debit) : "—"}</td>
-                  <td className="text-right tabular-nums text-kn-danger-text">{l.credit > 0 ? formatCurrency(l.credit) : "—"}</td>
-                  <td className="text-right tabular-nums font-semibold">{formatCurrency(l.running_balance)}</td>
-                </tr>
-              ))}
-              {hasOpening && lines.length === 0 && (
-                <tr><td colSpan={5} className="py-6 text-center text-kn-text-2" data-testid="gl-ledger-empty">Tidak ada mutasi pada rentang ini.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <EmptyState testId="gl-ledger-prompt" title="Pilih akun dulu." text="Mutasi dan saldonya tampil sesudah akun dipilih." />
+      ) : failed ? null : (
+        <ResponsiveTable testId="gl-ledger-table" rows={rows} loading={loading} what="mutasi akun"
+          rowKey={(l, i) => (l.awal ? "awal" : `${l.entry_id}-${i}`)} rowTestId={(l) => (l.awal ? "gl-ledger-opening" : `gl-ledger-row-${l.number}`)}
+          rowClassName={(l) => (l.awal ? "bg-kn-neutral-soft font-bold" : opening === l.entry_id ? "opacity-60" : "")}
+          onRowClick={(l) => { if (!l.awal && !opening) openEntry(l); }}
+          empty={<EmptyState testId="gl-ledger-empty" title={start || end ? "Tidak ada mutasi pada rentang ini." : "Belum ada mutasi pada akun ini."} />}
+          columns={[
+            { key: "date", header: "Tanggal", mobile: "subtitle", render: (l) => fmtDate(l.date) },
+            { key: "number", header: "Nomor jurnal", render: (l) => (l.awal ? "—" : <b className="text-kn-action">{l.number}</b>) },
+            { key: "description", header: "Keterangan", mobile: "title", lebar: 400 },
+            { key: "debit", header: "Debit", align: "right", render: (l) => (l.debit > 0 ? formatCurrency(l.debit) : "—") },
+            { key: "credit", header: "Kredit", align: "right", render: (l) => (l.credit > 0 ? formatCurrency(l.credit) : "—") },
+            { key: "running_balance", header: "Saldo", align: "right", mobile: "amount", render: (l) => <b>{formatCurrency(l.running_balance)}</b> },
+          ]}
+          footer={hasOpening && lines.length === 0 && (
+            <p className="px-3 py-3 text-center text-fs-13 text-kn-text-2" data-testid="gl-ledger-empty">Tidak ada mutasi pada rentang ini.</p>
+          )} />
       )}
       {entry && <JournalDetailModal je={entry} sourceMeta={sourceMeta} entities={entities} selectedEntity={selectedEntity}
         onClose={() => setEntry(null)} onVoid={bolehBatal ? voidEntry : undefined} onReverse={bolehBatal ? reverseEntry : undefined} onOpenDocument={onOpenDocument} />}

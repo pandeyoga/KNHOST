@@ -84,6 +84,7 @@ test("daftar Tagihan Berulang: kolom, dan tombol menurut izin", async () => {
   expect(q("recurring-last-rtpl_1").textContent).toBe("VB-00012 · Nov 2026 · draf");
   expect(row.textContent).toContain("Des 2026");
   expect(q("recurring-add-tagihan")).toBeTruthy();
+  await act(async () => { q("recurring-menu-rtpl_1").click(); });   // G7-L5: aksi baris dalam satu menu
   expect(q("recurring-pause-rtpl_1")).toBeTruthy();
 });
 
@@ -93,6 +94,7 @@ test("tanpa izin ubah/buat: tombol tidak tampil (lihat saja)", async () => {
   await tunggu();
   expect(q("recurring-row-rtpl_1")).toBeTruthy();
   expect(q("recurring-add-tagihan")).toBeNull();
+  expect(q("recurring-menu-rtpl_1")).toBeNull();
   expect(q("recurring-edit-rtpl_1")).toBeNull();
 });
 

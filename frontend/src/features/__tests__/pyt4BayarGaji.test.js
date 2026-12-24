@@ -9,7 +9,7 @@
 //    setahun 12 masa per jenis; menu Finance: hub Penggajian hanya tab Setoran & Pajak (K-SDM-01: bila izin SDM dicabut).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import PayrollRemittancesView from "../hr/PayrollRemittancesView";
+import PayrollRemittancesView, { barisBelumDisetor } from "../hr/PayrollRemittancesView";
 import { alasanDialogBayar, alasanTidakBisaBayar, konfirmasiBayar, ringkasBayar, TEKS_PILIH_PT, TEKS_TANPA_REKENING_GAJI } from "../hr/PayrollPayPanel";
 import { kakiTransfer, TEKS_TUNAI } from "../hr/TransferListPanel";
 import { AppNavProvider } from "../../context/AppNavContext";
@@ -43,7 +43,8 @@ jest.mock("../../components/KNDatePicker", () => (p) => (
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ENT = [{ id: "ent_kanda", legal_name: "CV Kanda", short_name: "Kanda" }];
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// G7-L5 — rincian dan menu aksi tampil di jendela (di luar pohon layar), jadi dicari juga di badan halaman.
+const q = (host, id) => document.body.querySelector(`[data-testid="${id}"]`);
 const teks = (el) => (el?.textContent || "").replace(/ /g, " ");
 async function settle() { for (let i = 0; i < 8; i += 1) await act(async () => {}); }
 async function mount(el, { entity = "ent_kanda" } = {}) {
@@ -97,7 +98,9 @@ function api({ queue = [RUN], accounts = [R_GAJI], list = [] } = {}) {
     if (url === "/api/hr/payroll/pay-accounts") return Promise.resolve({ data: accounts });
     if (url === "/api/hr/payroll/runs/prun_nov/transfer-list") return Promise.resolve({ data: TRANSFER });
     if (url === "/api/hr/payroll/remittances/outstanding") {
-      return Promise.resolve({ data: cfg?.params?.year ? YEAR : OUT });
+      // Tahun berjalan berisi satu masa yang belum disetor per jenis; tahun lalu kosong.
+      if (!cfg?.params?.year) return Promise.resolve({ data: OUT });
+      return Promise.resolve({ data: cfg.params.year === new Date().getFullYear() ? YEAR : { ...YEAR, kinds: [] } });
     }
     if (url === "/api/hr/payroll/remittances") return Promise.resolve({ data: { items: list, total: list.length } });
     return Promise.resolve({ data: {} });
@@ -135,7 +138,6 @@ describe("Gaji siap dibayar", () => {
     const head = [...q(host, "pay-queue-table").querySelectorAll("thead th")].map((th) => th.textContent);
     expect(head).toEqual(["Nomor", "Periode", "Jenis", "Karyawan", "Total bersih", "Aksi"]);
     expect(teks(q(host, "pay-queue-row-prun_nov"))).toContain("Rp 12.750.000");
-    expect(q(host, "pay-queue-row-prun_nov").lastElementChild.className).toContain("col-sticky-end");
     await click(q(host, "pay-queue-pay-prun_nov"));
     const pilih = q(host, "pay-form-account");
     expect([...pilih.querySelectorAll("option")].map((o) => o.textContent).filter(Boolean)).toEqual(["R-GAJI BCA Kanda · BCA · 7001"]);
@@ -193,7 +195,7 @@ describe("Gaji siap dibayar", () => {
   test("antrean kosong satu kali; tanpa izin bayar bagian ini tidak tampil", async () => {
     api({ queue: [] });
     const { host } = await mount(<PayrollRemittancesView />);
-    expect(host.querySelectorAll("[data-testid='pay-queue-empty']").length).toBe(1);
+    expect(document.body.querySelectorAll("[data-testid='pay-queue-empty']").length).toBe(1);
     document.body.innerHTML = "";
     setAccessContext({ role: "cr_lihat", permissions: { hr: ["view"] } });
     api();
@@ -208,6 +210,25 @@ describe("Gaji siap dibayar", () => {
 });
 
 describe("Setoran BPJS dan PPh 21", () => {
+  test("setoran yang belum dibayar tampil paling atas, masa tertua dulu; tombolnya mengisi form dengan sisanya", async () => {
+    setAccessContext({ role: "admin" });
+    api();
+    const { host } = await mount(<PayrollRemittancesView />);
+    const isi = q(host, "remit-view").textContent;
+    expect(isi.indexOf("Belum disetor")).toBeLessThan(isi.indexOf("Gaji siap dibayar"));
+    const baris = [...document.body.querySelectorAll("[data-testid='remit-due-table'] tbody tr")].map((r) => r.dataset.testid);
+    expect(baris).toEqual(["remit-due-bpjs-2026-10", "remit-due-pph21-2026-10"]);
+    await click(q(host, "remit-due-pay-pph21-2026-10"));
+    expect(q(host, "remit-form-kind").value).toBe("pph21");
+    expect(q(host, "remit-form-period").value).toBe("2026-10");
+    expect(q(host, "remit-form-amount").value).toBe("900000");
+  });
+  test("urutan belum disetor: masa tertua dulu, yang lunas tidak ikut", () => {
+    const r = (period, sisa) => ({ period, kewajiban: 10, disetor: 10 - sisa, sisa });
+    expect(barisBelumDisetor([{ kinds: [{ kind: "bpjs", rows: [r("2026-02", 5), r("2026-01", 0)] }] },
+      { kinds: [{ kind: "pph21", rows: [r("2025-12", 1)] }] }, {}]).map((x) => x.id)).toEqual(["pph21-2025-12", "bpjs-2026-02"]);
+  });
+
   test("Finance (tanpa payroll.void): tanpa tombol Batalkan; rekap setahun 12 masa per jenis", async () => {
     expect(builtin.permissions.finance.payroll).toContain("void");   // K-FIN-01
     setAccessContext(FINANCE_TANPA_VOID);
@@ -255,11 +276,11 @@ describe("Setoran BPJS dan PPh 21", () => {
     expect(hubTabsForRole("hr-payroll-hub", "finance").map((t) => [t.view, t.label]))
       .toEqual([["hr-payroll-remittances", "Setoran & Pajak"]]);
   });
-  test("K-SDM-01 — menu Finance bawaan: Proses Gaji, Setoran & Pajak, Komponen & Masukan", () => {
+  test("K-SDM-01 — menu Finance bawaan: Proses Gaji, Setoran & Pajak, Komponen Gaji, Masukan Bulanan", () => {
     setAccessContext({ ...FINANCE, view_resources: builtin.view_resources, hidden_views: [], view_actions: builtin.view_actions });
     expect(hubTabsForRole("hr-payroll-hub", "finance").map((t) => [t.view, t.label]))
       .toEqual([["hr-payroll-runs", "Proses Gaji"], ["hr-payroll-remittances", "Setoran & Pajak"],
-        ["hr-pay-components", "Komponen & Masukan"]]);
+        ["hr-pay-components", "Komponen Gaji"], ["hr-pay-inputs", "Masukan Bulanan"]]);
   });
 });
 

@@ -29,17 +29,17 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   PostingFailuresView, BiFinanceView, FinanceTowerView, ProfitabilityView, CashFlowForecastView, BudgetView,
   TaxCenterView, ManagerDashboard, SalesHome, AdminHome, ManagerHome, ReturnDeskSummaryCard,
   PurchaseOrderManagement, BlanketPOView, PoBoardView, InventoryStatusBoard, StockBucketsView, LotsView,
-  InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
+  InterCompanyTransfers, EscalationManagement, TaxInvoices, TaxOutputRecon, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
   AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, DasborPenjualan, PenjualanSayaView, EkatalogView, TodoView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
-  AmendmentReasonsPanel, IncentiveSetupView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
+  AmendmentReasonsPanel, IncentiveSetupView, IncentiveRulesView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
   CashManagementView, PurchaseReturns, VendorBillsView, GrIrView, APBySupplierView, ExpenseVendorsView, RecurringTemplatesView, ContraBonsView, IntercoView, InternalRequestsView,
   KeepPendingPanel, RepairOrdersView, DesignRequestsView, LogisticsView, LandedCostView, InputTaxView, RFQView,
   PurchaseRequisitions, ReorderSuggestions, EmployeesView, OrgUnitsView, EmployeeSelfService, AttendanceView,
-  AttendanceSetupView, LiveTrackingView, VisitsView, PayrollRunsView, PayrollRemittancesView, PayComponentsView, HolidaysView, LeaveView, OvertimeView,
+  AttendanceSetupView, LiveTrackingView, VisitsView, PayrollRunsView, PayrollRemittancesView, PayComponentsView, PayInputsView, HolidaysView, LeaveView, OvertimeView,
   KpiView, DesignGalleryView, HrAnalyticsView, StockAnalyticsView, ExportCenterView, LocationPutawayView,
   GoodsReceiptsView, OutboundView, CuttingOpsView, ReceivingOcrSettings, RfidTagsView,
   RfidGateMonitorView, RfidLocationsView, ExpenseCategoriesView,
@@ -282,6 +282,7 @@ export default function AppViewRouter(props) {
       {activeView === "interco-transfers" && <InterCompanyTransfers currentUser={user} />}
       {activeView === "orders" && <OrdersView orders={data.orders || []} loading={loading} user={user} onRefresh={actions.loadAll} onShowDetail={setActiveDetail} onSubmitForApproval={(id) => mutateOrder(`/sales-orders/${id}/submit-for-approval`, (order) => order.status === "approved" ? `${order.number} auto-approved (di bawah threshold).` : `${order.number} dikirim untuk approval (butuh ${order.required_approval_role || "approver"}).`)} onApprove={(id) => mutateOrder(`/sales-orders/${id}/approve`, (order) => `${order.number} approved.`)} onConfirm={(id) => mutateOrder(`/sales-orders/${id}/confirm`, (order) => `${order.number} confirmed.`)} onCancel={(id) => mutateOrder(`/sales-orders/${id}/cancel`, (order) => (order?.request && order?.message ? `${order.message}` : `${order.number} dibatalkan, stok unlock.`))} onGenerateDocument={generateDocument} onReleaseReservation={releaseReservation} onMarkDelivered={markDelivered} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
       {activeView === "tax-invoices" && <TaxInvoices currentUser={user} {...focusDocProps} />}
+      {activeView === "tax-output-recon" && <TaxOutputRecon currentUser={user} />}
       {/* FASE E-8 — MEJA ADMIN SALES & MEJA FINANCE. `onOpenDocument` dipakai supaya
           satu baris antrean melompat ke layar yang menanganinya (navigasi + auto-buka). */}
       {activeView === "sales-admin-desk" && (
@@ -380,6 +381,7 @@ export default function AppViewRouter(props) {
       {/* KA-9 — tab Skema & Tarif; `incentive-rates` (Komisi Otomatis) & `incentive-schemes` (Skema Arsip) = aliasnya
           (KM-T5: dulu alias Target & Aturan); rute cadangan merender layar tujuan. Fokus kunci `commission.*` ikut. */}
       {activeView === "incentive-setup" && <IncentiveSetupView />}
+      {activeView === "incentive-rules" && <IncentiveRulesView />}
       {["incentive-scheme", "incentive-rates", "incentive-schemes"].includes(activeView) && <IncentiveSchemeView {...cfgFocus} />}
       {activeView === "incentive-capaian" && <CapaianView currentUser={user} />}
       {activeView === "incentive-sheets" && <IncentiveSheetsView currentUser={user} {...focusDocProps} />}
@@ -468,6 +470,7 @@ export default function AppViewRouter(props) {
       {activeView === "hr-payslips" && <PayrollRunsView currentUser={user} selectedEntity={selectedEntity} cariAwal {...focusDocProps} />}
       {activeView === "hr-payroll-remittances" && <PayrollRemittancesView />}
       {activeView === "hr-pay-components" && <PayComponentsView />}
+      {activeView === "hr-pay-inputs" && <PayInputsView />}
       {activeView === "hr-holidays" && <HolidaysView />}
       {activeView === "hr-leave" && <LeaveView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-overtime" && <OvertimeView currentUser={user} selectedEntity={selectedEntity} />}

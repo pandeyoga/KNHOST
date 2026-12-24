@@ -9,7 +9,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import IncentiveSheetDetail, { teksPitaGaji, teksSahkanGaji } from "../incentive/IncentiveSheetDetail";
-import IncentiveSetupView, { ButirKesiapan } from "../incentive/IncentiveSetupView";
+import IncentiveRulesView, { ButirKesiapan } from "../incentive/IncentiveRulesView";
 import IntercoChargesPanel, { alasanLunas, teksKonfirmasiLunas } from "../finance/interco/IntercoChargesPanel";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
@@ -38,7 +38,8 @@ jest.mock("../../components/KNDatePicker", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ENT = [{ id: "ent_kanda", legal_name: "CV Kanda Suka", short_name: "Kanda" }];
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// G7-L5 — rincian lembar memakai `DetailPopup` (menempel di <body>): dicari di wadah uji dulu, lalu di dokumen.
+const q = (host, id) => host.querySelector(`[data-testid="${id}"]`) || document.querySelector(`[data-testid="${id}"]`);
 const txt = (el) => (el?.textContent || "").replace(/\u00a0/g, " ");
 async function settle() { for (let i = 0; i < 8; i += 1) await act(async () => {}); }
 const klik = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await settle(); };
@@ -74,7 +75,7 @@ const LEMBAR = (over) => ({
   ...over,
 });
 
-beforeEach(() => { mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset(); dibuka.length = 0; });
+beforeEach(() => { document.body.innerHTML = ""; mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset(); dibuka.length = 0; });
 
 test("teks bantu: kalimat gaji di konfirmasi Sahkan, pita PT belum dialihkan, konfirmasi pelunasan, alasan tombol", () => {
   const s = LEMBAR();
@@ -118,7 +119,7 @@ test("U17 pengganti: lembar dibayar — lencana Dibayarkan, 'Dibayar lewat {nomo
     journal_entry_id: "je_1", journal_date: "2026-10-31", lines: LEMBAR().lines.map((x) => ({ ...x, ...bayar })) }) });
   const host = await mount(<IncentiveSheetDetail sheetId="isheet_1" onClose={() => {}} />);
   expect(txt(q(host, "isheet-status"))).toBe("Dibayarkan");
-  expect(q(host, "isheet-status").className).toContain("status-shipped");
+  expect(q(host, "isheet-status").dataset.tone).toBe("info");
   expect(txt(q(host, "isheet-paid-l_andi"))).toBe("Dibayar lewat KANDA/PAY-00007");
   expect(txt(q(host, "isheet-journal-row"))).toContain("per 31 Okt 2026");
   await klik(q(host, "isheet-journal-link"));
@@ -145,11 +146,11 @@ test("Target & Aturan: kartu Kesiapan — mode berlaku, butir ikon + teks, tauta
     }
     return Promise.resolve({ data: {} });
   });
-  const host = await mount(<IncentiveSetupView />);
+  const host = await mount(<IncentiveRulesView />);
   expect(txt(q(host, "ins-ready-mode"))).toBe("Cara insentif sales masuk penggajian di PT ini: Komisi otomatis: dicadangkan, dilunasi lewat gaji");
   expect(q(host, "ins-ready-pencocokan").getAttribute("data-ok")).toBe("1");
   expect(txt(q(host, "ins-ready-saldo_hutang"))).toBe("BelumSaldo hutang insentif PT ini masih Rp 1.500.000.");
-  expect(q(host, "ins-ready-saldo_hutang").querySelector(".status-pill.status-pending svg")).not.toBeNull();
+  expect(q(host, "ins-ready-saldo_hutang").querySelector(".kn-badge[data-tone='warning'] svg")).not.toBeNull();
   expect(txt(q(host, "ins-ready-summary"))).toBe("Selesaikan butir yang belum siap sebelum PT ini dialihkan.");
   expect(q(host, "ins-ready-open-config")).not.toBeNull();
   expect(host.querySelector("[data-testid^='ins-ready'] button.primary-button")).toBeNull();   // tidak ada tombol alih

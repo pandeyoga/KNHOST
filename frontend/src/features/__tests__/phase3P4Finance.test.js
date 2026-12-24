@@ -166,7 +166,7 @@ describe("D-10 — ringkasan laba-rugi tidak berulang", () => {
       <ViewPresetProvider preset={{ view: "financial-statements", nonce: 1, tab: "bs" }}>
         <FinancialStatementsView selectedEntity="ent_ksc" />
       </ViewPresetProvider>);
-    expect(q(host, "fs-tab-bs").getAttribute("aria-selected")).toBe("true");
+    expect(q(host, "fs-balance-sheet")).not.toBeNull();   // G7-L5: jenis laporan = satu pilihan di bilah atas
   });
 });
 
@@ -240,7 +240,7 @@ describe("L-08 & kepala panel piutang", () => {
   test("KpiCard: tanpa garis kiri warna, nilai nol netral", async () => {
     const host = await mount(<div><KpiCard testId="k0" label="Kas" value="Rp 0" tone="text-[#C0392B]" />
       <KpiCard testId="k1" label="Kas" value="Rp 5" tone="text-[#C0392B]" /></div>);
-    expect(q(host, "k0-value").className).toContain("text-[#8E8E93]");
+    expect(q(host, "k0-value").className).toContain("metric-zero");
     expect(q(host, "k1-value").className).toContain("text-[#C0392B]");
     expect(q(host, "k0").querySelector("span.absolute")).toBeNull();
   });

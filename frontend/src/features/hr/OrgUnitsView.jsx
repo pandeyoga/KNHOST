@@ -1,7 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import apiErrorText from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import { Network, Plus, Pencil, Power, Building2, Briefcase, Users } from "lucide-react";
+import { Network, Pencil, Plus, Power } from "lucide-react";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import { HelpTip, ListToolbar, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import TreeCell, { useTreeRows } from "../../components/TreeCell";
 import KNSelect from "../../components/KNSelect";
 import EntityBadge from "../../components/EntityBadge";
 import FormModal from "../../components/FormModal";
@@ -14,7 +21,7 @@ const EMPTY = { name: "", code: "", description: "", entity_id: "", parent_id: "
 function Field({ label, req, children }) {
   return (
     <div>
-      <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">{label} {req && <span className="req">*</span>}</label>
+      <label className="field-label">{label} {req && <span className="req">*</span>}</label>
       {children}
     </div>
   );
@@ -30,6 +37,7 @@ export default function OrgUnitsView({ currentUser, selectedEntity }) {
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [delTarget, setDelTarget] = useState(null);
+  const [cari, setCari] = useState("");
 
   const canManage = can(currentUser?.permissions, "hr", "manage_org");   // Sisir gerbang peran (2026-10-20) — /hr/org-units
 
@@ -103,40 +111,45 @@ export default function OrgUnitsView({ currentUser, selectedEntity }) {
     }
   }
 
+  // G7-L5 — departemen dan jabatannya jadi satu daftar bertingkat yang bisa dilipat dan dicari.
+  const semua = useMemo(() => tree.flatMap((d) => [{ ...d, induk: "" }, ...(d.children || []).map((p) => ({ ...p, induk: d.id }))]), [tree]);
+  const kata = cari.trim().toLowerCase();
+  const cocok = useMemo(() => {
+    if (!kata) return semua;
+    const kena = semua.filter((u) => `${u.name} ${u.code || ""}`.toLowerCase().includes(kata));
+    const id = new Set(kena.flatMap((u) => [u.id, u.induk]));
+    return semua.filter((u) => id.has(u.id));
+  }, [semua, kata]);
+  const pohon = useTreeRows(cocok, { idOf: (u) => u.id, parentOf: (u) => u.induk, all: semua });
+  const jabatan = semua.length - tree.length;
+  const semuaPt = !selectedEntity || selectedEntity === "all";
+
   return (
     <div data-testid="org-units-view">
-      {notice && (
-        <div className="notice-bar success" data-testid="org-notice"><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>
-      )}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="org-notice" />
       <ErrorNotice message={error} onRetry={loadAll} onDismiss={() => setError("")} testId="org-error" />
-
-      <div className="section-card mb-3">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <Network size={16} className="text-[#0058CC]" />
-            <h2 data-testid="org-units-title">Struktur Organisasi</h2>
-          </div>
-          {canManage && (
-            <button data-testid="create-department-button" onClick={openCreateDept} className="primary-button"><Plus size={13} /> Tambah Departemen</button>
-          )}
-        </div>
-        <div className="section-body text-[11.5px] text-[#6B6B73]">
-          Hierarki: <b>Perusahaan (Entitas)</b> &rsaquo; <b>Departemen</b> &rsaquo; <b>Jabatan</b>. Pilih entitas aktif di kanan atas untuk melihat strukturnya.
-        </div>
-      </div>
+      <ListToolbar testId="org-bilah" count={loading ? null : `${tree.length} departemen, ${jabatan} jabatan`} actions={(
+        <>
+          {pohon.adaInduk && <Button jenis="teks" testId="org-lipat-semua" onClick={pohon.gantiSemua}>{pohon.adaTerlipat ? "Buka semua" : "Lipat semua"}</Button>}
+          <HelpTip label="Struktur organisasi" text="Tiap PT punya departemen, dan tiap departemen punya jabatan. Pilih PT di kanan atas untuk melihat strukturnya." />
+          {canManage && <Button jenis="utama" icon={Plus} testId="create-department-button" onClick={openCreateDept}>Tambah departemen</Button>}
+        </>
+      )}>
+        <SearchInput testId="org-cari" value={cari} onChange={setCari} placeholder="Cari departemen atau jabatan" />
+      </ListToolbar>
 
       {/* FASE P4 — form unit organisasi menjadi POP-UP (dulu menyelip di atas pohon
           struktur sehingga hierarkinya terdorong ke bawah). Logika form tidak diubah. */}
       <FormModal
         open={showForm && canManage}
         onClose={() => { setShowForm(false); setEditId(null); }}
-        title={editId ? "Ubah Unit Organisasi" : form.unit_type === "department" ? "Tambah Departemen" : "Tambah Jabatan"}
-        subtitle="Perusahaan (Entitas) › Departemen › Jabatan"
+        title={editId ? "Ubah unit organisasi" : form.unit_type === "department" ? "Tambah departemen" : "Tambah jabatan"}
+        subtitle="PT, departemen, lalu jabatan"
         icon={Network}
         size="md"
         testId="org-form"
         onSubmit={submit}
-        submitLabel={editId ? "Simpan Perubahan" : "Simpan"}
+        submitLabel={editId ? "Simpan perubahan" : "Simpan"}
         submitTestId="submit-org-button"
         cancelTestId="cancel-org-button"
         error={error}
@@ -149,9 +162,9 @@ export default function OrgUnitsView({ currentUser, selectedEntity }) {
               <input data-testid="org-code-input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} className="field" placeholder="Otomatis bila kosong" />
             </Field>
             {!editId && (
-              <Field label="Entitas">
-                <KNSelect data-testid="org-entity-select" value={form.entity_id} onValueChange={(v) => setForm({ ...form, entity_id: v })} className="field" placeholder="Pilih entitas"
-                  options={[{ value: "", label: "— Entitas aktif —" }, ...entities.map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.id }))]} />
+              <Field label="PT">
+                <KNSelect data-testid="org-entity-select" value={form.entity_id} onValueChange={(v) => setForm({ ...form, entity_id: v })} className="field" placeholder="Pilih PT"
+                  options={[{ value: "", label: "PT yang sedang dipilih" }, ...entities.map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.id }))]} />
               </Field>
             )}
             <div className="col-span-2">
@@ -162,69 +175,31 @@ export default function OrgUnitsView({ currentUser, selectedEntity }) {
         </div>
       </FormModal>
 
-      <div className="section-card">
-        <div className="section-body">
-          {loading ? (
-            <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="org-loading">Memuat struktur...</div>
-          ) : tree.length === 0 ? (
-            <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="org-empty">
-              <Network className="mx-auto mb-2 text-gray-300" size={28} />
-              <p>Belum ada struktur organisasi untuk entitas ini.</p>
-            </div>
-          ) : (
-            <div className="space-y-3" data-testid="org-tree">
-              {tree.map((dept) => (
-                <div key={dept.id} className="rounded-lg border border-[#EFF0F2]" data-testid={`org-dept-${dept.id}`}>
-                  <div className="flex items-center gap-2 px-3 py-2.5 bg-[#FAFBFC] rounded-t-lg">
-                    <Building2 size={15} className="text-[#0058CC]" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[12.5px] font-bold truncate">{dept.name}</p>
-                      <p className="text-[10.5px] text-[#6B6B73] flex items-center gap-1"><EntityBadge entityId={dept.entity_id} /><span>{dept.code}</span></p>
-                    </div>
-                    <span className="text-[10.5px] text-[#6B6B73] flex items-center gap-1"><Users size={11} />{dept.employee_count || 0}</span>
-                    {canManage && (
-                      <div className="flex items-center gap-1">
-                        <button data-testid={`add-position-${dept.id}`} onClick={() => openCreatePosition(dept)} className="icon-button text-[#0058CC]" title="Tambah Jabatan"><Plus size={13} /></button>
-                        <button data-testid={`edit-org-${dept.id}`} onClick={() => openEdit(dept)} className="icon-button" title="Ubah"><Pencil size={12} /></button>
-                        <button data-testid={`delete-org-${dept.id}`} onClick={() => setDelTarget(dept)} className="icon-button text-red-400 hover:text-red-600" title="Nonaktifkan"><Power size={12} /></button>
-                      </div>
-                    )}
-                  </div>
-                  <div className="divide-y divide-[#F4F5F7]">
-                    {(dept.children || []).length === 0 ? (
-                      <p className="px-3 py-2 text-[11px] text-[#9A9BA3]">Belum ada jabatan.</p>
-                    ) : (
-                      (dept.children || []).map((pos) => (
-                        <div key={pos.id} className="flex items-center gap-2 px-3 py-2 pl-8" data-testid={`org-position-${pos.id}`}>
-                          <Briefcase size={13} className="text-[#0058CC]" />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[12px] font-medium truncate">{pos.name}</p>
-                            <p className="text-[10px] text-[#9A9BA3]">{pos.code}</p>
-                          </div>
-                          <span className="text-[10.5px] text-[#6B6B73] flex items-center gap-1"><Users size={11} />{pos.employee_count || 0}</span>
-                          {canManage && (
-                            <div className="flex items-center gap-1">
-                              <button data-testid={`edit-org-${pos.id}`} onClick={() => openEdit(pos)} className="icon-button" title="Ubah"><Pencil size={12} /></button>
-                              <button data-testid={`delete-org-${pos.id}`} onClick={() => setDelTarget(pos)} className="icon-button text-red-400 hover:text-red-600" title="Nonaktifkan"><Power size={12} /></button>
-                            </div>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <ResponsiveTable testId="org-tree" rows={pohon.rows} loading={loading} what="struktur organisasi" onRowClick={canManage ? openEdit : undefined}
+        rowTestId={(u) => `${u.induk ? "org-position" : "org-dept"}-${u.id}`} filtered={Boolean(kata)} onReset={() => setCari("")}
+        empty={kata ? "Tidak ada departemen atau jabatan yang cocok." : <EmptyState compact testId="org-empty" title="Belum ada struktur organisasi di PT ini." text="Mulai dari departemen, lalu tambahkan jabatannya." />}
+        columns={[
+          { key: "name", header: "Departemen dan jabatan", mobile: "title", lebar: 420, render: (u) => (
+            <TreeCell pohon={pohon} row={u} label={u.name} testId={`org-lipat-${u.id}`}>{u.induk ? u.name : <b>{u.name}</b>}</TreeCell>) },
+          { key: "code", header: "Kode", mobile: "subtitle" },
+          semuaPt && { key: "entity_id", header: "PT", render: (u) => <EntityBadge entityId={u.entity_id} /> },
+          { key: "description", header: "Deskripsi", priority: 3, lebar: 300 },
+          { key: "employee_count", header: "Karyawan", align: "right", priority: 1, render: (u) => u.employee_count || 0 },
+        ]}
+        actions={canManage ? (u) => (
+          <RowMenu label={`Aksi ${u.name}`} testId={`org-menu-${u.id}`} items={[
+            !u.induk && { key: "jabatan", label: "Tambah jabatan", icon: Plus, testId: `add-position-${u.id}`, onClick: () => openCreatePosition(u) },
+            { key: "ubah", label: "Ubah", icon: Pencil, testId: `edit-org-${u.id}`, onClick: () => openEdit(u) },
+            { key: "nonaktif", label: "Nonaktifkan", icon: Power, bahaya: true, testId: `delete-org-${u.id}`, onClick: () => setDelTarget(u) },
+          ]} />
+        ) : undefined} />
 
       {/* UAT 24 Okt (audit UI tahap 2) — G5-32: unit yang masih punya jabatan/karyawan aktif tidak bisa dicoba
           dinonaktifkan — dialog menyebut hambatannya & tidak menawarkan tombol merah (dulu kalimat umum + tombol merah
           yang pasti gagal). */}
       <ConfirmModal
         open={!!delTarget && !delBlocker}
-        title={`Nonaktifkan · ${delTarget?.name || "Unit"}`}
+        title={`Nonaktifkan ${delTarget?.name || "unit"}?`}
         message="Unit ini tidak dipakai lagi untuk penempatan karyawan baru."
         confirmLabel="Nonaktifkan"
         danger
@@ -234,7 +209,7 @@ export default function OrgUnitsView({ currentUser, selectedEntity }) {
       />
       <ConfirmModal
         open={!!delTarget && !!delBlocker}
-        title={`Belum bisa dinonaktifkan · ${delTarget?.name || "Unit"}`}
+        title={`${delTarget?.name || "Unit"} belum bisa dinonaktifkan`}
         message={`Unit ini masih punya ${delBlocker}. Pindahkan atau nonaktifkan dulu, lalu coba lagi.`}
         confirmLabel="Mengerti"
         cancelLabel="Tutup"
