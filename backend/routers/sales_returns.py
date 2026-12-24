@@ -10,7 +10,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, require_any_permission, audit, has_permission
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
-from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen, resolve_scope_ids
+from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen
 from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
                      ReturnInspectComplete, SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
@@ -18,6 +18,7 @@ from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisions
 # skema inspeksi (`schemas_inspection.py`), bukan disalin ke `schemas.py`.
 from schemas_inspection import ReturnComplaintInput, ReturnMilestoneInput
 from services import return_service, storage_service as storage
+from services.lingkup_gudang import pt_pembaca, wajib_barang_retur   # G3-A — petugas berlokasi: barangnya harus di gudangnya
 from services import owner_scope   # G1-E — PT + cakupan pemilik (toko & pesanan sendiri) satu pintu
 from services import return_evidence_service as evidence      # L08 LN-080-T03
 from services import return_journey_service as journey        # L08 LN-081
@@ -482,6 +483,7 @@ async def start_inspection(return_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     await owner_scope.pagari(existing, "sales_returns", ctx)
+    await wajib_barang_retur(ctx, existing, "memeriksa barang retur di gudang ini")   # G3-A
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     try:
         doc = await return_service.start_inspection(return_id, user.get("name", user.get("email", "")))
@@ -502,6 +504,7 @@ async def complete_inspection(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     await owner_scope.pagari(existing, "sales_returns", ctx)
+    await wajib_barang_retur(ctx, existing, "memeriksa barang retur di gudang ini")   # G3-A
     qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
     await _need_evidence(existing, "inspect")
     try:   # F-12 — gerbang penerimaan barang dijaga di service (mulai & selesai QC)
@@ -1090,7 +1093,9 @@ async def return_chain(doc_id: str, request: Request) -> Dict[str, Any]:
     if akar:
         await owner_scope.pagari_dokumen(user, "sales_returns", akar)
     try:
-        return await _chain.chain(doc_id, viewer_entity_ids=resolve_scope_ids(ctx, "all"),   # PT penugasan pembaca
+        beli = await db.purchase_returns.find_one({"id": doc_id}, {"_id": 0})
+        return await _chain.chain(doc_id, viewer_entity_ids=await pt_pembaca(   # PT penugasan pembaca; G3-A: + gudangnya
+            ctx, ("sales_returns", akar), ("purchase_returns", beli)),
                                   cross_entity=bool(ctx.is_cross_entity))
     except _chain.ChainForbidden as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -1362,13 +1367,19 @@ async def scan_return_journey(return_id: str, payload: JourneyScanPayload, reque
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
     await owner_scope.pagari(ret, "sales_returns", ctx)
     from services import warehouse_scope_service as whscope
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(ctx, payload.warehouse_id, "menscan barang retur di gudang ini")   # G3-A
     ent = "all" if ctx.lintas_pt_gudang else (ret.get("entity_id") or ctx.active_entity_id)
-    await whscope.assert_usable(payload.warehouse_id, ent, action="menscan barang retur di sini", field_label="Gudang scan")
+    if payload.stage == "dispatched":
+        await whscope.assert_usable(payload.warehouse_id, ent, action="menscan barang retur di sini", field_label="Gudang scan")
+    else:   # barang masuk: gudangnya harus melayani PT returnya
+        await whscope.assert_melayani(payload.warehouse_id, [ret.get("entity_id") or ctx.active_entity_id],
+                                      action="menscan barang retur di sini", field_label="Gudang scan")
     if payload.stage == "dispatched":
         if not payload.to_warehouse_id:
             raise HTTPException(status_code=400, detail="Pilih gudang tujuan pengiriman.")
-        await whscope.assert_usable(payload.to_warehouse_id, ent, action="mengirim barang retur ke sini",
-                                    field_label="Gudang tujuan")
+        await whscope.assert_melayani(payload.to_warehouse_id, [ret.get("entity_id") or ctx.active_entity_id],
+                                      action="mengirim barang retur ke sini", field_label="Gudang tujuan")
     try:
         res = await journey.scan(return_id, payload.stage, payload.codes, payload.warehouse_id,
                                  user.get("name", user.get("email", "")), payload.to_warehouse_id,

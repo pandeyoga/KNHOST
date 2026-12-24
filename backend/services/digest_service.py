@@ -151,6 +151,7 @@ async def summarize_for(user_id: Optional[str], role: str, sejak: str,
     user_doc = (await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
                 if user_id else None) or {"id": user_id, "role": role}
     # P20 DOC-05 — admin pun TIDAK menerima notifikasi pribadi orang lain (mis. laporan AI terjadwal).
+    from services.nominal import kabar_untuk
     from services.notification_scope import relevance_filter
     q = {"$and": [q, await relevance_filter(user_doc)]}
     if user_id:
@@ -176,7 +177,7 @@ async def summarize_for(user_id: Optional[str], role: str, sejak: str,
         g = groups.setdefault(key, {"type": key, "label": group_label(key), "count": 0,
                                     "rank": wa.SEVERITY_RANK.get(sev, 1), "severity": sev, "sample": ""})
         g["count"] += r["n"]
-        g["sample"] = g["sample"] or r.get("title") or ""
+        g["sample"] = g["sample"] or (await kabar_untuk(user_doc, {"title": r.get("title") or ""}))["title"]
     total = sum(g["count"] for g in groups.values())
     ordered = sorted(groups.values(), key=lambda g: (-g["rank"], -g["count"], g["label"]))
     return {"groups": ordered, "total": total, "unread": unread}

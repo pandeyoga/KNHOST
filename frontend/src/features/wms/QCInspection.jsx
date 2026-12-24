@@ -9,6 +9,7 @@ import useDomainEnums from "../../hooks/useDomainEnums";
 import RollInspectionModal from "./RollInspectionModal";
 import { apiText, createQc4point } from "../inspections/inspectionsApi";
 import QcPlanPanel from "./QcPlanPanel";
+import useIntentKey from "../../hooks/useIntentKey";
 import usePagedRows from "@/hooks/usePagedRows";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -58,6 +59,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
   const { options: enumOptions } = useDomainEnums();
   const gradeOptions = enumOptions("grade");
   const [rows, setRows] = useState([]);
+  const intentQc4 = useIntentKey("qc4");
   const [cari, setCari] = useState("");
   const [lihat, setLihat] = useState("");   // "" = yang masih ada barang ditahan; "kosong" = tugas tanpa barang ditahan
   const [loading, setLoading] = useState(true);
@@ -167,7 +169,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
   const cocok = rows.filter(LIHAT.find((l) => l.key === lihat).cocok)
     .filter((t) => !cari.trim() || [t.product_name, t.sku, t.po_number, t.supplier_name, t.warehouse_name, t.gr_number, t.inspection?.number, ...(t.roll_nos || [])].some((v) => String(v || "").toLowerCase().includes(cari.trim().toLowerCase())));
   const { pageRows, pager } = usePagedRows(cocok, { pageSize: 25, testId: "qc-queue-pager" });
-  const buatSpk = (t) => createQc4point({ task_id: t.id }).then((d) => { if (d) { setActive(null); onOpenSpk?.(d); } })
+  const buatSpk = (t) => intentQc4.send({ task_id: t.id }, (kunci) => createQc4point({ task_id: t.id }, kunci)).then((d) => { if (d) { setActive(null); onOpenSpk?.(d); } })
     .catch((e) => (active ? setFormErr : setError)(apiText(e, "SPK periksa 4 titik belum bisa dibuat.")));
   // F-14 (keputusan owner Q-03a) — satu keputusan: bila SPK-nya sudah ada, karantina diputuskan di SPK itu.
   const buka = (t) => (t.inspection ? onOpenSpk?.(t.inspection) : openInspect(t));

@@ -169,7 +169,6 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 
 - 24 Des · **Pemilik:** semua foto ikut pindah ke Cloudflare, termasuk foto toko, kunjungan, absensi, dan bukti uang (G9-A).- 24 Des · G6-A: sales hanya membaca tanggal dan pilihan sebab mundur; alasan bebas (bisa memuat harga atau nama pemasok) tetap di riwayat dokumennya.
   Revisi PO pesanan khusus yang memundurkan tanggal wajib memilih sebabnya. Catatan internal tidak tercetak; yang tercetak "Arahan untuk pembuat".
-- 24 Des · Surat sample ke pemasok tetap mencetak nama pelanggan seperti selama ini; menunggu jawaban pemilik.
 - 24 Des · G8-B: Meja Saya dan Tugas Saya dilebur menjadi Kotak Kerja. Tugas dari dokumen selesai atau batal bersama dokumennya; yang ditutup orang tidak
   dibuat ulang. Saat pertama jalan, hanya pekerjaan berumur paling lama 1 hari yang dikabarkan. Tugas menagih satu per toko tanpa nominal. Kanal hanya
   terlihat anggotanya; yang membuat dan mengubahnya pemegang izin tugas berulang. Kabar obrolan tidak menyalin isi pesan.
@@ -180,6 +179,12 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   Riwayat absen hanya sampai hari ini. iPhone sungguhan belum dicoba.
 - 24 Des · G2-B: riwayat dokumen hanya menyebut nama orang bila ada buktinya; selain itu tertulis "tidak tercatat siapa". Pekerjaan terhenti yang diteruskan
   dicatat atas nama yang memulainya. Semua penulisan status kini lewat satu pintu (garis dasar 40 → 0), jadi tulisan status di luar pintu langsung ketahuan.
+- 24 Des · G1-H: barang pesanan khusus baru "Siap" sesudah lulus periksa mutu. Tombol beli di pesanan khusus hanya membeli barang pesanan itu, bukan seluruh permintaan
+  belinya. Kontrak umum mitra pada rute menang atas kontrak barang itu di mitra lain, kecuali mitra lain itu pemenang sample. PO yang diketik tanpa permintaan beli
+  belum tertaut ke pesanan khusus.
+- 24 Des · Pemilik: nama pelanggan disembunyikan di surat ke pemasok. Dipasang di satu titik cetak (`services/cetak_pemasok.py`) untuk enam jenis surat, karena namanya masuk lewat judul sample, kepala catatan pesanan khusus, dan baris peruntukan surat jalan makloon. Yang dikenali nama lengkap; singkatan yang diketik sendiri di catatan masih tercetak.
+- 24 Des · G1-I: PT yang saldo awal persediaannya sudah dicatat tidak bisa menyalakan mode adaptasi lagi, kecuali jurnal saldo awalnya dibatalkan. Barang masuk/keluar manual yang masih "Sedang diposting" harus diselesaikan sebelum saldo awal dicatat.
+- 24 Des · G3-A: opname yang memuat barang beberapa PT hanya bisa ditutup orang yang berwenang di semua PT itu. Petugas gudang hanya bisa mengecek muatan dari gudangnya; Kepala Gudang dan Admin tetap boleh memeriksa seluruh pesanan.
 
 ## Temuan di luar unit
 
@@ -189,3 +194,5 @@ Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang 
 - Pesanan dalam meter dihitung sebagai yard, sehingga barang yang dipesan kurang sekitar 8,6 persen.
 - Laba pesanan makloon belum memasukkan biaya kain, sehingga pesanan rugi terlihat untung.
 - Pesanan biasa berharga Rp 0 lolos sampai terkirim.
+- 24 Des · Dari G1-I: jurnal ongkir retur (`return_logistics_service.sync_journals`) dan reklas saldo gantung (`gl_service.reclass_suspense`) belum tahan dua orang bersamaan; reklas juga belum memeriksa sisa saldonya. Masuk unit lanjutan G7-T2.
+- 24 Des · Dari G3-A: menutup opname aman diulang sesudah gagal di tengah, tetapi belum didaftarkan untuk dilanjutkan otomatis (`services/niat.py`); masuk G7-T2. Nama PT hasil baca surat jalan (`goods_receipt_ocr_service.py:260`) dibaca dari koleksi yang salah; masuk G2-C.

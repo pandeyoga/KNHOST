@@ -171,6 +171,7 @@ async def build_line(session: Dict[str, Any], body: Dict[str, Any], actor: Dict[
                      existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Validasi + susun dokumen baris (tambah & ubah memakai jalur yang sama)."""
     from services import placement_rules as pr
+    from services import warehouse_scope_service as whscope
     from services.receiving_roll_service import conv_qty, uom_engine
     import domain_registry as dr
     reg = session["registration"]
@@ -226,6 +227,10 @@ async def build_line(session: Dict[str, Any], body: Dict[str, Any], actor: Dict[
     if not st["ok"]:
         raise HTTPException(status_code=409, detail={"code": "EPC_CONFLICT", "message": st["message"]})
     matched, note_match = (st["matched_roll"], "") if st["matched_roll"] else await _match_old_no(session, str(cur.get("old_roll_no") or "").strip())
+    # G3-A — barang hanya masuk ke gudang yang melayani PT pemiliknya; roll lama yang memang tercatat di gudang ini milik PT
+    # itu tetap bisa didaftarkan apa adanya.
+    if not whscope.is_usable(wh, owner) and (matched or {}).get("owner_entity_id") != owner:
+        await whscope.assert_melayani(session["warehouse_id"], [owner], action="mendaftarkan rollnya di sini")
     mid = (matched or {}).get("id") or ""
     length_verified = bool(cur.get("length_from_label")) and qty_base is not None
     return {

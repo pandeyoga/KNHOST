@@ -12,6 +12,7 @@ import useFocusDoc from "../../hooks/useFocusDoc";
 import LineFilter from "../../components/LineFilter";   // FASE L
 import PaginationBar from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
+import useIntentKey from "../../hooks/useIntentKey";
 
 // FASE P6 — kolom Unduh CSV (mengikuti kolom tabel retur beli, termasuk jumlah roll
 // presisi yang di layar hanya tampil sebagai keterangan kecil di bawah nama supplier).
@@ -93,6 +94,7 @@ const SUP_LABEL = {
 
 export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
   const [suppliers, setSuppliers] = useState([]);
+  const intentBuat = useIntentKey("retur-beli");
   const [warehouses, setWarehouses] = useState([]);
   const [products, setProducts] = useState([]);
   const [pos, setPos] = useState([]);
@@ -227,7 +229,8 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     const rollErrs = form.items.filter((it) => (it.roll_ids || []).length).flatMap((it) => pickedClaimErrors(pickedRolls(it), it.claims || {}));
     if (rollErrs.length) { setError(`Periksa isian roll: ${rollErrs.join("; ")}`); return; }
     try {
-      const res = await axios.post(`${API}/purchase-returns`, { ...form, items });
+      const isi = { ...form, items };
+      const res = await intentBuat.send(isi, (kunci) => axios.post(`${API}/purchase-returns`, isi, { headers: { "Idempotency-Key": kunci } }));
       // Foto bukti per roll diunggah sesudah dokumen ada (membawa roll_id).
       const uploads = form.items.flatMap((it) => Object.entries(it.claims || {}).flatMap(([rid, c]) => (c.files || []).map((f) => [f, rid])));
       for (const [f, rid] of uploads) {

@@ -7,7 +7,7 @@ import AttachmentGallery from "../../components/AttachmentThumb";
 import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
-import { docStatus } from "./SpecialOrderShared";
+import { barisPesanan, docStatus } from "./SpecialOrderShared";
 import { TahapBarang, tahapDari } from "./LacakPesanan";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 
@@ -29,6 +29,7 @@ export default function SpecialOrderItemsPanel({ order, lacak = null, hp = false
   const items = order.chain?.items?.length ? order.chain.items : order.items || [];
   const legacyRedesign = !items.length && !!order.chain?.design;
   const ref = order.redesign_of || {};
+  const nilai = Object.fromEntries((order.nilai ? barisPesanan(order, { batal: true }) : []).map((b) => [b.item_id, b]));   // G1-H — jumlah & nilai yang berlaku, dihitung server
   const activeCount = items.filter((it) => it.status !== "cancelled").length;
   // Sama dengan aturan server: OD belum batal/terkirim/selesai dan masih ada item aktif lain. Sesudah SO pun boleh
   // (keputusan owner) — syarat baris SO (belum terbit/dipick) diperiksa server dan alasannya tampil di modal.
@@ -68,7 +69,7 @@ export default function SpecialOrderItemsPanel({ order, lacak = null, hp = false
       )}
       {batal > 0 && <p className="mb-2 text-fs-12 text-kn-text-2">{items.length - batal} aktif · {batal} batal</p>}
       <div className="divide-y divide-kn-divider">
-        {items.map((it, i) => <ItemLine key={it.id || i} it={it} order={order} tahap={it.status === "cancelled" ? null : tahapDari(lacak, it.id)}
+        {items.map((it, i) => <ItemLine key={it.id || i} it={it} order={order} nilai={nilai[it.id || ""]} tahap={it.status === "cancelled" ? null : tahapDari(lacak, it.id)}
           id={hp ? `m-od-item-${i}` : `special-order-item-${it.line_no}`} idWarna={hp ? `m-od-item-colors-${i}` : `special-order-item-colors-${it.line_no}`}
           canEdit={canEdit} onRedesign={() => { setDlg({ item_id: it.id, label: it.description }); setErr(""); }}
           canCancel={cancelOpen && it.status !== "cancelled"} onCancel={() => { setCancelDlg(it); setCancelReason(""); setErr(""); }} />)}
@@ -103,7 +104,7 @@ export default function SpecialOrderItemsPanel({ order, lacak = null, hp = false
   );
 }
 
-function ItemLine({ it, order, tahap, id, idWarna, canEdit, onRedesign, canCancel, onCancel }) {
+function ItemLine({ it, order, nilai, tahap, id, idWarna, canEdit, onRedesign, canCancel, onCancel }) {
   const dr = it.design_request;
   const off = it.status === "cancelled";
   const foto = fotoBarang(order, it.id);
@@ -116,7 +117,11 @@ function ItemLine({ it, order, tahap, id, idWarna, canEdit, onRedesign, canCance
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <div className="min-w-0 flex-1">
             <p className={`break-words text-fs-14 font-semibold ${off ? "text-kn-text-2 line-through" : "text-kn-text"}`}>{it.line_no ? `${it.line_no}. ` : ""}{it.description || "—"}</p>
-            <p className="text-fs-13 text-kn-text">{formatQty(it.quantity)} {it.unit}{minta && ` · ${minta}`}{Number(it.target_price) > 0 && ` · target ${formatCurrency(it.target_price)}/${it.unit}`}</p>
+            <p className="text-fs-13 text-kn-text">{formatQty(off ? it.quantity : nilai?.quantity ?? it.quantity)} {nilai?.unit || it.unit}{minta && ` · ${minta}`}{Number(it.target_price) > 0 && ` · target ${formatCurrency(it.target_price)}/${it.unit}`}</p>
+            {nilai && (off ? nilai.keterangan : nilai.line_total > 0) && (
+              <p className="break-words text-fs-13 tabular-nums text-kn-text" data-testid={`${id}-value`}>
+                {off ? nilai.keterangan : `${formatCurrency(nilai.line_total)}${nilai.keterangan ? ` · ${nilai.keterangan}` : ""}`}</p>
+            )}
             {(it.source_label || kain) && <p className="break-words text-fs-12 text-kn-text-2" data-testid={`${id}-source`}>{[it.source_label, kain].filter(Boolean).join(" · ")}</p>}
             {it.notes && <p className="break-words text-fs-12 text-kn-text-2">{it.notes}</p>}
             {off && (

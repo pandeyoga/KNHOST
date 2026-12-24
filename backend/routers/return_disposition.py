@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from db import db
 from core_utils import COST_SAFE_ROLES, new_id, now_iso
 from dependencies import audit, require_any_permission, require_permission
-from entity_scope import entity_ctx, resolve_scope_ids
+from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
 from services import interco_return_service as icret
 from services import owner_scope   # G1-E — cakupan pemilik satu pintu
 from services import return_disposition_service as rds
@@ -36,6 +36,10 @@ async def _ret(return_id: str, request: Request, owner_ids: List[str] = None) ->
     if not doc:
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
     ctx = await entity_ctx(request)
+    if ctx.warehouse_ids is not None:   # G3-A — petugas berlokasi: rollnya harus ada di gudang tempat kerjanya
+        from services.lingkup_gudang import wajib_barang_retur
+        await pastikan_akses(doc, "sales_returns", ctx)
+        await wajib_barang_retur(ctx, doc, "membuka barang retur di gudang ini")
     allowed = set(ctx.allowed_entity_ids)
     if doc.get("entity_id") in allowed:
         await owner_scope.pagari_dokumen(ctx.user, "sales_returns", doc)
@@ -50,16 +54,19 @@ async def _ret(return_id: str, request: Request, owner_ids: List[str] = None) ->
 
 async def _assert_owner(request: Request, roll_ids: List[str]) -> None:
     ctx = await entity_ctx(request)
-    owners = {r.get("owner_entity_id") for r in await db.inventory_rolls.find(
-        {"id": {"$in": roll_ids}}, {"_id": 0, "owner_entity_id": 1}).to_list(1000)}
-    if not owners <= set(ctx.allowed_entity_ids):
+    rolls = await db.inventory_rolls.find({"id": {"$in": roll_ids}},
+                                          {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1}).to_list(1000)
+    if not {r.get("owner_entity_id") for r in rolls} <= set(ctx.allowed_entity_ids):
         raise HTTPException(status_code=403, detail="Keputusan hanya boleh oleh PT pemilik roll.")
+    from services.lingkup_gudang import wajib_di_gudang
+    for wid in {r.get("warehouse_id") for r in rolls}:   # G3-A
+        await wajib_di_gudang(ctx, wid, "memutus barang retur di gudang ini")
 
 
 @router.get("/sales-returns/{return_id}/disposition")
 async def get_disposition(return_id: str, request: Request) -> Any:
     await require_any_permission(request, VIEW_PERMS)
-    return await rds.view(await _ret(return_id, request))
+    return await rds.view(await _ret(return_id, request), (await entity_ctx(request)).warehouse_ids)
 
 
 async def _decide(return_id: str, payload: DecisionIn, request: Request, stage: str) -> Any:
@@ -101,7 +108,8 @@ async def grade_impairments(return_id: str, request: Request) -> Any:
 async def disposition_inbox(request: Request, entity_id: str = "") -> Any:
     """Meja PT pemasok: retur internal wajib terima + roll menunggu keputusan tahap 2."""
     await require_any_permission(request, VIEW_PERMS)
-    return await rds.inbox(resolve_scope_ids(await entity_ctx(request), entity_id or None))
+    ctx = await entity_ctx(request)
+    return await rds.inbox(resolve_scope_ids(ctx, entity_id or None), ctx.warehouse_ids)
 
 
 @router.post("/sales-returns/{return_id}/disposition/photos")
@@ -137,4 +145,5 @@ async def download_disposition_photo(return_id: str, att_id: str, request: Reque
 async def disposition_summary(request: Request, entity_id: str = "") -> Any:
     """Kartu Beranda: angka retur internal masuk + roll menunggu keputusan + batas supplier ≤ N hari."""
     await require_any_permission(request, VIEW_PERMS)
-    return await rds.desk_summary(resolve_scope_ids(await entity_ctx(request), entity_id or None))
+    ctx = await entity_ctx(request)
+    return await rds.desk_summary(resolve_scope_ids(ctx, entity_id or None), ctx.warehouse_ids)

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import has_permission, require_permission
-from entity_scope import assert_entity_access, entity_ctx
+from entity_scope import assert_entity_access, entity_ctx, proyeksi_pagar
 
 router = APIRouter(prefix="/api")
 
@@ -34,7 +34,7 @@ class KirimDaftarIn(BaseModel):
 
 async def assert_akses_spk(mko_id: str, ctx) -> None:
     """Entitas SPK harus dalam cakupan pengguna (N1) — dipakai semua endpoint daftar kirim."""
-    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
+    doc = await db.makloon_orders.find_one({"id": mko_id}, proyeksi_pagar("makloon_orders"))
     if not doc:
         raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
     assert_entity_access(doc, "makloon_orders", ctx)

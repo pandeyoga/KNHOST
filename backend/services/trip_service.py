@@ -33,7 +33,9 @@ async def trip_candidates(entity_ids: List[str], warehouse_ids: Optional[List[st
     return sorted(out.values(), key=lambda r: r["order_number"])
 
 
-async def _orders_in_scope(order_ids: List[str], entity_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+async def _orders_in_scope(order_ids: List[str], entity_ids: List[str],
+                           warehouse_ids: Optional[List[str]] = None) -> Dict[str, Dict[str, Any]]:
+    """Pesanan yang dipilih, seluruhnya di PT dan (G3-A) gudang tempat kerja pemakainya. `warehouse_ids` None = semua."""
     ids = [o for o in dict.fromkeys(order_ids) if o]
     if not ids:
         raise HTTPException(status_code=400, detail="Pilih minimal 1 pesanan.")
@@ -46,12 +48,17 @@ async def _orders_in_scope(order_ids: List[str], entity_ids: List[str]) -> Dict[
         foreign = [s["number"] for s in sos.values() if s.get("entity_id") and s["entity_id"] not in entity_ids]
         if foreign:
             raise HTTPException(status_code=403, detail=f"Pesanan di luar badan usaha Anda: {', '.join(foreign)}")
+    if warehouse_ids is not None:
+        ada = set(await db.wms_tasks.distinct("order_id", {"order_id": {"$in": ids}, "flow_type": "outbound",
+                                                           "warehouse_id": {"$in": list(warehouse_ids)}}))
+        if set(ids) - ada:
+            raise HTTPException(status_code=403, detail="Barang pesanan yang dipilih tidak ada di gudang tempat kerja Anda.")
     return sos
 
 
-async def picking_list(order_ids: List[str], entity_ids: List[str]) -> Dict[str, Any]:
+async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Daftar ambil per gudang sumber; tiap roll tetap milik SO-nya (komitmen tidak digabung)."""
-    sos = await _orders_in_scope(order_ids, entity_ids)
+    sos = await _orders_in_scope(order_ids, entity_ids, warehouse_ids)
     tasks = await db.wms_tasks.find({"order_id": {"$in": list(sos)}, "flow_type": "outbound", "status": OPEN_TASK},
                                     {"_id": 0}).to_list(1000)
     picked = {rid for t in tasks for rid in picked_roll_ids(t)}
@@ -96,9 +103,9 @@ async def picking_list(order_ids: List[str], entity_ids: List[str]) -> Dict[str,
                      "(\"Kirim satu muatan\" di Ambil & Kirim).")}
 
 
-async def trip_check(order_ids: List[str], entity_ids: List[str]) -> Dict[str, Any]:
+async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Cek kesiapan berangkat per SO × gudang memakai pagar dispatch yang sama (multi-SO tidak melonggarkan)."""
-    sos = await _orders_in_scope(order_ids, entity_ids)
+    sos = await _orders_in_scope(order_ids, entity_ids, warehouse_ids)
     tasks = await db.wms_tasks.find({"order_id": {"$in": list(sos)}, "flow_type": "outbound", "status": OPEN_TASK},
                                     {"_id": 0, "order_id": 1, "warehouse_id": 1, "warehouse_name": 1}).to_list(1000)
     pairs = list(dict.fromkeys((t["order_id"], t["warehouse_id"], t.get("warehouse_name", "")) for t in tasks))

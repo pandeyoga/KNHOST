@@ -504,13 +504,17 @@ async def gl_inventory_opening_balance(request: Request,
     if ctx.view_all or ctx.active_entity_id in ("", "all"):
         raise HTTPException(status_code=400, detail="Pilih satu PT untuk memposting saldo awal persediaan.")
     eid = resolve_requested_entity(ctx, None)
-    try:
-        await gl_service.assert_trueup_allowed(eid)
-        await gl_service.preflight_posting(eid)
-    except (gl_service.TrueupNotAllowed, gl_service.ClosedPeriodError) as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    result = await gl_service.post_inventory_opening_balance(
-        actor.get("name", "system"), reason=dasar, include_rounding=include_rounding, entity_ids=[eid])
+    async with gl_service.kunci_saldo_awal_persediaan(eid):   # G1-I — satu pencatat per PT, pemeriksaan ikut terkunci
+        try:
+            await gl_service.assert_trueup_allowed(eid)
+            await gl_service.preflight_posting(eid)
+            result = await gl_service.post_inventory_opening_balance(
+                actor.get("name", "system"), reason=dasar, include_rounding=include_rounding, entity_ids=[eid])
+        except gl_service.JurnalSudahTercatat:
+            raise HTTPException(status_code=409, detail=(
+                "Saldo awal persediaan ini baru saja dicatat orang lain. Muat ulang, lalu periksa selisihnya."))
+        except (gl_service.TrueupNotAllowed, gl_service.ClosedPeriodError) as e:
+            raise HTTPException(status_code=409, detail=str(e))
     await audit(actor["name"], "inventory_opening_posted", "journal_entry", "batch",
                 {**result, "reason": dasar, "entity_id": eid})
     return result

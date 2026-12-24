@@ -439,7 +439,9 @@ HITUNGAN_DOKUMEN = "/status-counts"
 #: Jalur di luar pintu gudang yang hanya DIBACA orang gudang dan memuat harga: pesanan, data barang, kasir, pemasok. PT-nya
 #: tetap menurut penugasan. Permintaan pembelian, RFQ, antar-PT, dan produksi tidak ikut: harganya sebagian diisi di sana.
 UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
-                      "/api/pos/", "/api/supplier")
+                      "/api/pos/", "/api/supplier", "/api/return-dispositions")
+#: G3-A — layar tujuan kabar tentang uang penerimanya sendiri (uang muka, kas kecil): tidak disamarkan bagi orang gudang.
+KABAR_UANG_SENDIRI = ("petty-cash", "cash-management", "cash-counts", "cash-advance")
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
 UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$",
                      # G8-B — kalimat yang ditulis orang untuk rekannya di tugas ("ongkos bongkar Rp 50.000")
@@ -452,7 +454,7 @@ KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "s
                             "loss_lines", "revalidation_ref", "eta_warning",
                             # G1-H (X1-04) — rincian biaya jalur makloon (bahan + jasa) dan keterangannya
                             "cost_kind", "material_cost_unit", "service_cost_unit", "cost_incomplete", "cost_note",
-                            "cost_at_lock"})
+                            "cost_at_lock", "winner_name", "actual_profit"})
 KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: MN-T3 (K-18) — nominal kredit/piutang kartu pelanggan yang DIKOSONGKAN tanpa izin bagian ringkasan (kelompok piutang;
 #: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.

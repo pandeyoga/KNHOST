@@ -13,14 +13,16 @@ from contextlib import contextmanager
 import pytest
 
 from core_utils import now_iso
+from pembantu import pt_uji
 from services import handheld_tasks, notification_service
+from services.entity_context_service import all_active_entity_ids
 from services.handheld_core import HandheldCtx
 from services.live_bus import bus
 
 pytestmark = pytest.mark.anyio
 
-KSC, KANDA = "ent_ksc", "ent_kanda"
-GUDANG = "wh_uji_ds5"
+KSC, KANDA, PT_LAIN = "ent_ksc", "ent_kanda", "ent_uji_ds5"
+GUDANG, GUDANG_LAIN = "wh_uji_ds5", "wh_uji_ds5_lain"
 
 
 def _id(awal: str) -> str:
@@ -150,27 +152,39 @@ async def test_doc_entities_tanpa_dokumen_kosong(db):
 # ── Tanda di rute tulis handheld (§5.4a aturan 1) ───────────────────────────
 @pytest.fixture(scope="module")
 async def hh(klien, kepala_admin, akun, sesi, db):
-    """Perangkat handheld di GUDANG (bersama) + operator gudang ber-PT KSC & KANDA (PT rumah KSC) + operator KSC saja."""
-    await db.warehouses.insert_one({"id": GUDANG, "code": "DS5", "name": "Gudang Uji DS5", "sharing_mode": "shared",
-                                    "active": True})
+    """Perangkat handheld di GUDANG (bersama) + dua operator:
+    `kepala`     — petugas gudang. G3-A (keputusan pemilik: petugas gudang bekerja per gudang, bukan per PT): PT-nya =
+                   semua PT aktif walau penugasannya hanya KSC & KANDA; pagarnya gudang.
+    `kepala_ksc` — peran gudang yang disetel "per PT", PT-nya tetap penugasannya: KSC saja (aturan sebelum G3-A)."""
+    await db.warehouses.insert_many([
+        {"id": GUDANG, "code": "DS5", "name": "Gudang Uji DS5", "sharing_mode": "shared", "active": True},
+        {"id": GUDANG_LAIN, "code": "DS5L", "name": "Gudang Lain DS5", "sharing_mode": "shared", "active": True}])
     r = await klien.post("/api/handheld/devices", headers=kepala_admin,
                          json={"name": "C72 Uji DS5", "warehouse_id": GUDANG, "code": "C72-DS5",
                                "scope_level": "warehouse"})
     assert r.status_code == 200, r.text
+    peran = await klien.post("/api/access/roles", headers=kepala_admin, json={
+        "label": "Gudang Satu PT DS5", "base_role": "warehouse", "description": "peran uji", "traits": {"lingkup_kerja": "pt"}})
+    assert peran.status_code == 200, peran.text
+    satu_pt = (peran.json().get("role") or peran.json())["id"]
+    assert await pt_uji("DS5") == PT_LAIN   # PT ketiga: bukan penugasan operator mana pun
+    semua = sorted(await all_active_entity_ids())
+    assert {KSC, KANDA, PT_LAIN} <= set(semua), semua
     hasil = {}
-    for nama, entitas in (("", (KSC, KANDA)), ("_ksc", (KSC,))):
-        operator = await akun("warehouse", entitas=entitas)
+    for nama, jabatan, entitas, harap in (("", "warehouse", (KSC, KANDA), semua), ("_ksc", satu_pt, (KSC,), [KSC])):
+        operator = await akun(jabatan, entitas=entitas)
         kepala = {"Authorization": (await sesi(operator))["Authorization"], "X-Device-Key": r.json()["api_key"]}
         me = await klien.get("/api/handheld/me", headers=kepala)
-        assert me.status_code == 200 and sorted(me.json()["entity_ids"]) == sorted(entitas), me.text
+        assert me.status_code == 200 and sorted(me.json()["entity_ids"]) == harap, me.text
+        assert [w["id"] for w in me.json()["warehouses"]] == [GUDANG], me.text
         hasil.update({f"kepala{nama}": kepala, f"operator{nama}": operator})
     return hasil
 
 
-async def _pa(db, status: str = "open") -> str:
+async def _pa(db, status: str = "open", gudang: str = GUDANG, pemilik: str = KANDA) -> str:
     pa = _id("pa")
-    await db.putaway_orders.insert_one({"id": pa, "pa_number": f"PA-{pa[-8:]}", "owner_entity_id": KANDA,
-                                        "status": status, "to_warehouse_id": GUDANG, "items": [],
+    await db.putaway_orders.insert_one({"id": pa, "pa_number": f"PA-{pa[-8:]}", "owner_entity_id": pemilik,
+                                        "status": status, "to_warehouse_id": gudang, "items": [],
                                         "created_at": now_iso()})
     return pa
 
@@ -234,6 +248,28 @@ async def test_presence_dokumen_pt_di_luar_akses_operator_tetap_umum(klien, hh, 
     assert r.status_code == 200, r.text
     assert not [e for e in ekd if e["exact"] or e["ids"] or e["actor"]], ekd
     assert eks and _umum_saja(eks), eks
+
+
+async def test_presence_petugas_gudang_bertanda_pt_dokumen_mana_pun(klien, hh, db):
+    """G3-A — dokumen PT di luar penugasan petugas, tetapi di gudangnya: tetap bertanda PT DOKUMEN itu saja."""
+    pa = await _pa(db, pemilik=PT_LAIN)
+    with _langganan("usr_ds5_ln", [PT_LAIN]) as ln, _langganan("usr_ds5_kk", [KSC, KANDA]) as kk:
+        r, (eln, ekk) = await _sambil(lambda: klien.post("/api/handheld/presence", headers=hh["kepala"],
+                                                         json={"kind": "putaway_in", "doc_id": pa}), ln, kk)
+    assert r.status_code == 200, r.text
+    assert [(e["exact"], e["entity_ids"], e["ids"]) for e in eln] == [(True, [PT_LAIN], [pa])], eln
+    assert not [e for e in ekk if pa in e["ids"]], ekk
+
+
+async def test_presence_dokumen_gudang_lain_tetap_umum(klien, hh, db):
+    """G3-A — pasangan uji "PT di luar akses" untuk petugas gudang: pagarnya gudang, jadi dokumen yang barangnya di gudang
+    lain dan bukan PT penugasannya tidak ditandai (tidak ada sinyal ber-id dan ber-pelaku ke PT pemiliknya)."""
+    pa = await _pa(db, gudang=GUDANG_LAIN, pemilik=PT_LAIN)
+    with _langganan("usr_ds5_ln", [PT_LAIN]) as ln:
+        r, (eln,) = await _sambil(lambda: klien.post("/api/handheld/presence", headers=hh["kepala"],
+                                                     json={"kind": "putaway_in", "doc_id": pa}), ln)
+    assert r.status_code == 200, r.text
+    assert _umum_saja(eln), eln
 
 
 async def test_presence_transfer_antar_pt_menandai_kedua_pt(klien, hh, db):

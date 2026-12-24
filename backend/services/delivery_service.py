@@ -96,10 +96,10 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
             raise LookupError("Dokumen sumber tidak ditemukan")
         await pdfsvc.assert_doc_scope(user, doc_type, source)
         from services.field_visibility import hidden_for_user
-        from services.nominal import perlu_samar_cetak, tersembunyi_untuk
+        from services.nominal import samar_cetak_untuk
         hidden = await hidden_for_user(user)
         # G3-C (M37 a) — kirim WA manual = jalur cetak yang sama: nominal kelompok tersembunyi pelaku → "Rp ••••".
-        nominal_hidden = perlu_samar_cetak(doc_type, await tersembunyi_untuk(user))
+        nominal_hidden = await samar_cetak_untuk(user, doc_type)
     if not (to or "").strip():
         raise ValueError("Nomor WhatsApp tujuan wajib diisi")
     settings = await get_settings()

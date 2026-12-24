@@ -642,6 +642,13 @@ def stamp_entity(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> Di
     return doc
 
 
+def proyeksi_pagar(collection: str, *kolom: str) -> Dict[str, int]:
+    """Proyeksi untuk dokumen yang dibaca sebagian lalu dipagari (`assert_entity_access`, `pastikan_akses`, `guard_doc`): id,
+    kolom PT, dan kolom gudangnya selalu ikut. Tanpa kolom gudang, pagar tidak tahu barangnya ada di mana."""
+    from services.location_scope import WAREHOUSE_FIELDS
+    return {"_id": 0, **{k: 1 for k in ("id", field_for(collection) or "entity_id", *WAREHOUSE_FIELDS.get(collection, ()), *kolom)}}
+
+
 def assert_entity_access(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> None:
     """Cegah akses lintas-entitas (anti-IDOR) untuk GET/{id}."""
     from services.location_scope import doc_in_scope

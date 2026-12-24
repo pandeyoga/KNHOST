@@ -207,7 +207,7 @@ async def push_notification(notif: Dict[str, Any]) -> Dict[str, Any]:
         recipients = await resolve_recipients(notif, wa)
         if not recipients:
             return {"queued": 0, "skipped": "no_recipient_phone"}
-        text = compose_text(notif)
+        from services.nominal import kabar_untuk
         day = tanggal_buku()   # G1-I (X1-13) — tanggal WIB
         base_key = notif.get("dedupe_key") or f"{notif.get('type')}:{notif.get('ref')}:{day}"
         queued = 0
@@ -215,13 +215,15 @@ async def push_notification(notif: Dict[str, Any]) -> Dict[str, Any]:
             key = f"{base_key}|{r['phone']}"
             if await db.sys_wa_outbox.find_one({"dedupe_key": key}, {"_id": 1}):
                 continue
-            res = await _dispatch(wa, r["phone"], text, notif)
+            isi = await kabar_untuk({"role": r["role"]}, notif)   # G3-A — nominal disamarkan per penerima
+            text = compose_text(isi)
+            res = await _dispatch(wa, r["phone"], text, isi)
             await db.sys_wa_outbox.insert_one({
                 "id": new_id("waout"), "dedupe_key": key,
                 "to": r["phone"], "to_name": r["name"], "to_role": r["role"],
                 "notification_id": notif.get("id", ""), "notif_type": notif.get("type", ""),
                 "severity": notif.get("severity", "info"),
-                "title": notif.get("title", ""), "text": text,
+                "title": isi.get("title", ""), "text": text,
                 "provider": res["provider"], "status": res["status"],
                 "error": res["error"], "message_id": res["message_id"],
                 "entity_id": notif.get("entity_id"),
