@@ -644,10 +644,11 @@ async def run_job(job_id: str, trigger: str = "schedule",
     try:
         res = await job["fn"]()
         wa_after = await db.sys_wa_outbox.count_documents({})
-        gagal = jumlah_gagal(res)
+        gagal, galat = jumlah_gagal(res), str(res.get("semua_gagal") or "")
         doc.update({
-            # G1-I (X1-15) — sebagian butir gagal (galatnya ditelan per butir supaya yang lain jalan) bukan "sukses"
-            "status": "sebagian" if gagal else "success", "gagal": gagal,
+            # G1-I (X1-15) — sebagian butir gagal (galatnya ditelan per butir supaya yang lain jalan) bukan "sukses";
+            # `semua_gagal` = pesan galat tugas yang tidak satu butir pun berhasil → "failed" (jumlahnya tetap ikut)
+            "status": "failed" if galat else "sebagian" if gagal else "success", "gagal": gagal, "error": galat,
             "created": int(res.get("created", 0) or 0),
             "scanned": int(res.get("scanned", 0) or 0),
             "detail": str(res.get("detail", "") or ""),

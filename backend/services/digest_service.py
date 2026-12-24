@@ -13,7 +13,8 @@ DESAIN
   di-scope sesuai penerima (recipient_role ∈ {role, "all"} ATAU recipient_user == user.id)
   — identik dengan aturan scoping bell di `routers/notifications.py`.
 - Dedupe: `digest:<YYYY-MM-DD>|<nomor>` → maksimal **1 digest per nomor per hari**
-  (job boleh dijalankan berulang tanpa spam).
+  (job boleh dijalankan berulang tanpa spam). Yang GAGAL terkirim dihitung `gagal` dan boleh dikirim ulang pada hari
+  yang sama: baris kotak keluarnya diperbarui, bukan ditambah (G1-I putaran 2).
 - Digest TIDAK membuat notifikasi in-app baru: bell tetap menampilkan item individual
   (di sana detail & aksi inline berada). Digest murni kanal WhatsApp.
 - Mode `digest` (pengaturan `wa.delivery_mode`) menekan pengiriman per-alert; alert
@@ -22,8 +23,11 @@ DESAIN
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+
+from pymongo.errors import DuplicateKeyError
 
 from db import db
 from core_utils import new_id, now_iso
@@ -33,7 +37,6 @@ from services import wa_alert_service as wa
 logger = logging.getLogger("alerts.digest")
 
 MAX_GROUPS = 8          # maksimal kelompok yang ditulis di pesan (sisanya diringkas)
-MAX_SCAN = 1000         # pagar jumlah notifikasi yang dipindai per penerima
 JAM_PERTAMA = 24        # nomor yang belum pernah menerima ringkasan: alert 24 jam terakhir
 HARI_MUNDUR = 7         # ringkasan terakhir lebih lama dari ini (mis. baru kembali ke mode ringkasan) → 7 hari terakhir
 SEV_ICON = {"critical": "\U0001F534", "warning": "\U0001F7E0", "info": "\u2139\uFE0F"}
@@ -155,27 +158,26 @@ async def summarize_for(user_id: Optional[str], role: str, sejak: str,
         from entity_scope import allowed_entities_for
         ents = await allowed_entities_for(user_doc)
         q = {"$and": [q, {"entity_id": {"$in": list(ents) + [None, ""]}}]}
-    rows = await db.notifications.find(
-        q, {"_id": 0, "type": 1, "title": 1, "severity": 1, "read": 1, "read_by": 1}).to_list(MAX_SCAN)
+    if min_rank > 1:   # tingkat tak dikenal/kosong dianggap "info" (1)
+        q["$and"].append({"severity": {"$in": [s for s, r in wa.SEVERITY_RANK.items() if r >= min_rank]}})
+    # G1-I (K3) — dihitung di basis data, tanpa batas jumlah (dulu hanya 1.000 pertama yang terhitung). Baris hasil =
+    # jenis × tingkat; contoh judul = alert terbaru pada tingkat tertinggi kelompoknya.
+    rows = await db.notifications.aggregate([
+        {"$match": q}, {"$sort": {"created_at": -1}},
+        {"$group": {"_id": {"type": "$type", "severity": "$severity"}, "n": {"$sum": 1},
+                    "title": {"$first": "$title"}}},
+    ], allowDiskUse=True).to_list(None)
+    unread = await db.notifications.count_documents(
+        {"$and": [*q["$and"], {"read": {"$ne": True}}, *([{"read_by": {"$ne": user_id}}] if user_id else [])]})
 
     groups: Dict[str, Dict[str, Any]] = {}
-    total = unread = 0
-    for r in rows:
-        sev = r.get("severity", "info")
-        if wa.SEVERITY_RANK.get(sev, 1) < min_rank:
-            continue
-        total += 1
-        if not r.get("read") and user_id not in (r.get("read_by") or []):
-            unread += 1
-        key = r.get("type") or "lainnya"
+    for r in sorted(rows, key=lambda x: -wa.SEVERITY_RANK.get(x["_id"].get("severity") or "info", 1)):
+        key, sev = r["_id"].get("type") or "lainnya", r["_id"].get("severity") or "info"
         g = groups.setdefault(key, {"type": key, "label": group_label(key), "count": 0,
-                                    "rank": 0, "severity": "info", "sample": ""})
-        g["count"] += 1
-        rank = wa.SEVERITY_RANK.get(sev, 1)
-        if rank > g["rank"]:
-            g["rank"], g["severity"] = rank, sev
-        if not g["sample"]:
-            g["sample"] = r.get("title", "")
+                                    "rank": wa.SEVERITY_RANK.get(sev, 1), "severity": sev, "sample": ""})
+        g["count"] += r["n"]
+        g["sample"] = g["sample"] or r.get("title") or ""
+    total = sum(g["count"] for g in groups.values())
     ordered = sorted(groups.values(), key=lambda g: (-g["rank"], -g["count"], g["label"]))
     return {"groups": ordered, "total": total, "unread": unread}
 
@@ -200,8 +202,54 @@ def compose_digest(recipient: Dict[str, Any], summary: Dict[str, Any], day: str,
 
 
 # ═══ Job ═════════════════════════════════════════════════════════════════════
+async def _kirim_satu(cfg: Dict[str, Any], r: Dict[str, Any], day: str, min_rank: int) -> str:
+    """Kirim ringkasan hari itu ke satu penerima → `terkirim` · `gagal` · `dilewati` (sudah terkirim / sedang dikirim
+    proses lain) · `kosong`. Klaim per nomor per hari menjaga dua run bersamaan; klaim dilepas bila tidak jadi terkirim
+    supaya run berikutnya pada hari itu mencoba lagi."""
+    key = f"digest:{day}|{r['phone']}"
+    # P20 DOC-05 — klaim unik: dua run bersamaan (jadwal + manual) tidak mengirim ganda.
+    try:
+        await db.sys_digest_claims.insert_one({"key": key, "created_at": now_iso()})
+    except DuplicateKeyError:
+        return "dilewati"
+    lama = await db.sys_wa_outbox.find_one({"dedupe_key": key}, {"_id": 0, "status": 1})
+    if lama and lama.get("status") != "failed":
+        return "dilewati"
+    dikirim = False
+    try:
+        sampai = datetime.now(timezone.utc).isoformat()
+        sejak = await _sejak(r["phone"], sampai)
+        summary = await summarize_for(r.get("user_id"), r.get("role", ""), sejak, min_rank, sampai)
+        if summary["total"] == 0:
+            await db.sys_digest_claims.delete_one({"key": key})
+            return "kosong"
+        text = compose_digest(r, summary, day, sejak)
+        top_sev = summary["groups"][0]["severity"]
+        notif = {"id": "", "type": "daily_digest", "severity": top_sev,
+                 "title": f"Ringkasan harian {_fmt_tanggal(day)}", "body": text}
+        res = await wa._dispatch(cfg, r["phone"], text, notif)  # noqa: SLF001
+        dikirim = res["status"] in ("sent", "simulated")
+        await db.sys_wa_outbox.update_one({"dedupe_key": key}, {"$set": {
+            "to": r["phone"], "to_name": r["name"], "to_role": r.get("role", ""),
+            "notification_id": "", "notif_type": "daily_digest", "severity": top_sev,
+            "title": notif["title"], "text": text,
+            "provider": res["provider"], "status": res["status"],
+            "error": res["error"], "message_id": res["message_id"],
+            "entity_id": None, "sent_at": now_iso() if dikirim else "",
+            "digest_groups": len(summary["groups"]), "digest_alerts": summary["total"],
+            "digest_since": sejak, "digest_until": sampai, **({"retried_at": now_iso()} if lama else {}),
+        }, "$setOnInsert": {"id": new_id("waout"), "created_at": now_iso()}}, upsert=True)
+    except Exception as exc:  # noqa: BLE001 — satu penerima gagal tidak menghentikan penerima lain
+        logger.warning("[digest] ringkasan %s gagal: %s", key, exc)
+    if dikirim:
+        return "terkirim"
+    await db.sys_digest_claims.delete_one({"key": key})
+    return "gagal"
+
+
 async def job_daily_digest() -> Dict[str, Any]:
-    """Kirim 1 pesan ringkasan per penerima (dedupe harian). Tidak pernah raise."""
+    """Kirim 1 pesan ringkasan per penerima (dedupe harian). Yang gagal dihitung `gagal`; tidak satu pun terkirim →
+    `semua_gagal` (status tugas "Gagal"). Dijalankan ulang hari itu: hanya yang gagal yang dikirim lagi."""
     st = await wa.raw_settings()
     cfg = st["wa"]
     if not cfg.get("enabled"):
@@ -210,48 +258,16 @@ async def job_daily_digest() -> Dict[str, Any]:
     day = _today()
     min_rank = wa.SEVERITY_RANK.get(cfg.get("min_severity", "warning"), 2)
     recipients = await digest_recipients(cfg)
-    sent = skipped_empty = skipped_dupe = 0
-    from pymongo.errors import DuplicateKeyError
     await db.sys_digest_claims.create_index("key", unique=True, name="kn_digest_claim_key")
-    for r in recipients:
-        key = f"digest:{day}|{r['phone']}"
-        if await db.sys_wa_outbox.find_one({"dedupe_key": key}, {"_id": 1}):
-            skipped_dupe += 1
-            continue
-        # P20 DOC-05 — klaim unik: dua run bersamaan (jadwal + manual) tidak mengirim ganda.
-        try:
-            await db.sys_digest_claims.insert_one({"key": key, "created_at": now_iso()})
-        except DuplicateKeyError:
-            skipped_dupe += 1
-            continue
-        sampai = datetime.now(timezone.utc).isoformat()
-        sejak = await _sejak(r["phone"], sampai)
-        summary = await summarize_for(r.get("user_id"), r.get("role", ""), sejak, min_rank, sampai)
-        if summary["total"] == 0:
-            await db.sys_digest_claims.delete_one({"key": key})
-            skipped_empty += 1
-            continue
-        text = compose_digest(r, summary, day, sejak)
-        top_sev = summary["groups"][0]["severity"] if summary["groups"] else "info"
-        notif = {"id": "", "type": "daily_digest", "severity": top_sev,
-                 "title": f"Ringkasan harian {_fmt_tanggal(day)}", "body": text}
-        res = await wa._dispatch(cfg, r["phone"], text, notif)  # noqa: SLF001
-        await db.sys_wa_outbox.insert_one({
-            "id": new_id("waout"), "dedupe_key": key,
-            "to": r["phone"], "to_name": r["name"], "to_role": r.get("role", ""),
-            "notification_id": "", "notif_type": "daily_digest", "severity": top_sev,
-            "title": notif["title"], "text": text,
-            "provider": res["provider"], "status": res["status"],
-            "error": res["error"], "message_id": res["message_id"],
-            "entity_id": None, "created_at": now_iso(),
-            "sent_at": now_iso() if res["status"] in ("sent", "simulated") else "",
-            "digest_groups": len(summary["groups"]), "digest_alerts": summary["total"],
-            "digest_since": sejak, "digest_until": sampai,
-        })
-        sent += 1
-    detail = (f"{sent} ringkasan terkirim dari {len(recipients)} penerima "
-              f"(dilewati: {skipped_dupe} sudah dikirim hari ini, {skipped_empty} tanpa alert)")
-    return {"created": sent, "scanned": len(recipients), "detail": detail}
+    n = Counter([await _kirim_satu(cfg, r, day, min_rank) for r in recipients])
+    detail = (f"{n['terkirim']} ringkasan terkirim dari {len(recipients)} penerima "
+              f"(dilewati: {n['dilewati']} sudah dikirim hari ini, {n['kosong']} tanpa alert)")
+    if n["gagal"]:
+        detail += f" · {n['gagal']} gagal terkirim, dikirim lagi bila tugas ini dijalankan ulang hari ini"
+    out = {"created": n["terkirim"], "scanned": len(recipients), "gagal": n["gagal"], "detail": detail}
+    if n["gagal"] and not n["terkirim"]:
+        out["semua_gagal"] = f"{n['gagal']} ringkasan WhatsApp gagal terkirim, tidak ada yang berhasil."
+    return out
 
 
 async def preview_digest(role: str = "admin", user_id: Optional[str] = None) -> Dict[str, Any]:
