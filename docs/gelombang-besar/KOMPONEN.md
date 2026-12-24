@@ -67,6 +67,8 @@ Paling banyak **4** kartu, isinya hal yang perlu dikerjakan, dan diklik = menyar
 | Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD` |
 | Rupiah | `MoneyInput value onChange(teksKanonik)` | "3.374.122,50" terbaca benar |
 | Jumlah berdesimal | `DecimalInput` | meter/yard/kg |
+| Pemilik barang (PT) untuk orang gudang | `usePemilikBarang()` + `<PemilikBarang pemilik testId>` | tampil hanya bila akunnya bekerja per gudang dan PT-nya lebih dari satu; kirim `...pemilik.isian()` |
+| Saringan pekerjaan gudang | `useSaringanKerja("kirim" / "masuk")` + `<SaringanKerja kerja>` · `SaringanRoll` | disaring server; sama di komputer dan HP; pasang `params={{ ...kerja.param }}` |
 | Teks | `<input className="field">`, `<textarea className="textarea">` | selalu dengan `<label>` |
 Tinggi 36 px (HP 44 px, huruf 16 px) datang dari kelasnya; jangan menulis tinggi atau warna tepi sendiri.
 

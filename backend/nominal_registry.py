@@ -403,6 +403,8 @@ KUNCI_UANG_GUDANG = frozenset({
     "rate", "unit_value", "interco_unit_price", "unit_cost_snapshot", "transfer_price", "grade_impairment_amount",
     "shortfall_value", "output_unit_cost", "hpp_per_unit", "inventory_amount", "approved_amount", "net_amount",
     "credit_amount", "refund_amount", "compensation_amount", "impairment_amount", "nilai_buku", "nilai_barang", "stock_value",
+    "debit", "credit",   # rencana jurnal di rincian retur
+    "global_price", "customer_price", "min_price", "floor_price", "effective_price",
 })
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
 UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")

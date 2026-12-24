@@ -77,7 +77,7 @@ export default function AkanDatang({ onTerima, testId = "akan-datang" }) {
             render: (t) => `${formatQty(Math.max(0, Number(t.expected_qty || t.quantity || 0) - Number(t.received_qty || 0)))} ${t.unit || ""}` },
           { key: "po_number", header: "Nomor PO", render: (t) => (
             <span className="inline-flex flex-wrap items-center gap-1.5"><DocNumber number={t.po_number} entityId={docEntityId(t)} className="font-mono" />
-              <EntityBadge entityId={t.work_entity_id || t.entity_id} /></span>) },
+              <EntityBadge entityId={docEntityId(t)} /></span>) },
           { key: "warehouse_name", header: "Gudang" },
         ]}
         actions={onTerima ? (t) => <Button kecil testId={`${testId}-terima-${t.id}`} onClick={() => onTerima(t)}>Terima</Button> : undefined}

@@ -286,16 +286,21 @@ def buang_hpp(o: Any) -> Any:
 
 _GUDANG_BEBAS = [re.compile(rx) for rx in reg.UANG_GUDANG_BEBAS]
 _ATURAN_GUDANG = {"kunci": reg.KUNCI_UANG_GUDANG | reg.KUNCI_HPP_RESPONS, "teks": True}
+#: Gagal-tertutup: isian harga yang belum didaftarkan (`global_price`, `harga_kontrak`) tetap tertutup bagi petugas gudang;
+#: ongkos kirim bukan harga barang.
+_HARGA_GUDANG = re.compile(r"(^|_)(price|harga|hpp|cogs|margin)(_|$)")
+_BUKAN_HARGA = re.compile(r"(_count|_days|_qty|_id|_ids|_rolls)$")
 
 
 def _nilai_barang(o: Any) -> Any:
     """`value` di gudang biasanya jumlah atau pilihan formulir; yang berupa uang hanya nilai penyesuaian (`adjustment`) dan
-    antrean meja bertanda `value_kind: money`."""
+    antrean meja bertanda `value_kind: money`. Isian bernama harga ikut ditutup (`_HARGA_GUDANG`)."""
     if isinstance(o, list):
         return [_nilai_barang(x) for x in o]
     if not isinstance(o, dict):
         return o
-    out = {k: _nilai_barang(v) for k, v in o.items()}
+    out = {k: reg.MASK if (isinstance(k, str) and _angka(v) and _HARGA_GUDANG.search(k) and not _BUKAN_HARGA.search(k))
+           else _nilai_barang(v) for k, v in o.items()}
     adj = out.get("adjustment")
     if isinstance(adj, dict) and _angka(adj.get("value")):
         out["adjustment"] = {**adj, "value": reg.MASK}
