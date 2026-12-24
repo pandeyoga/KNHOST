@@ -459,7 +459,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
 
               <div className="bg-[#FAFBFC] rounded-lg p-2">
                 <p className="text-[11px] text-[#3C3C43] font-medium">{selectedTask.product_name}</p>
-                <p className="text-[10.5px] text-[#6B6B73]">SKU: {selectedTask.sku} · Pelanggan: {selectedTask.customer_name}</p>
+                <p className="text-[10.5px] text-[#6B6B73]">SKU: {selectedTask.sku} · Customer: {selectedTask.customer_name}</p>
                 <p className="text-fs-12 text-kn-text-2"><KeteranganKerja task={selectedTask} /></p>
               </div>
               {!["dispatched", "cancelled", "completed"].includes(selectedTask.status) && (

@@ -51,6 +51,7 @@ import { entityOptions } from "../../utils/entityLabel";
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";   // DS-T9 — data seketika
 import SaringanRoll, { useSaringanRoll } from "./inventory/SaringanRoll";
 import useStockBalances from "./inventory/useStockBalances";   // ulasan akhir B3 — saldo/peg + muat ulang per tab
+import { useEntityScope } from "../../context/EntityScopeContext";
 
 // FIX-8 (K-B4-12) — "Tampilan standar" tab Roll = tanpa saringan, mode Daftar, semua kolom.
 const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: [], mode: "list" };
@@ -89,6 +90,7 @@ const emptyForm = {
 
 export default function InventoryStockView({ warehouses = [], products = [], entities = [], customers = [], selectedEntity = "all", user,
   focusDoc = null, onClearFocus }) {
+  const { lingkupGudang } = useEntityScope() || {};
   // ADAPTASI (tinjauan akhir I2) — tautan Koreksi Data Roll (`focus_type` "inventory_roll", id = roll) → Jejak Barang
   // roll itu (tempat Ubah data & riwayat koreksinya).
   const [rollFokus, setRollFokus] = useState("");
@@ -269,7 +271,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
     <div data-testid="inventory-stock-view" className="flex flex-col gap-3">
 
       <ErrorNotice message={error} onRetry={fetchBalances} onDismiss={() => setError("")} testId="inventory-stock-error" />
-      <OpeningCostAlert refreshKey={balances} />
+      {!lingkupGudang && <OpeningCostAlert refreshKey={balances} />}   {/* G3-A — HPP bukan urusan orang gudang */}
 
       {balancesTotal.truncated && (
         <div data-testid="inventory-truncated-warning" className="rounded-lg bg-kn-warning-soft px-3 py-1.5 text-fs-12 text-kn-warning-text">
