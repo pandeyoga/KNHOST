@@ -57,13 +57,17 @@ export function prRealizationText(pr) {
   return makloonOnly ? " · nomor Order Makloon belum tercatat" : " · nomor PO belum tercatat";
 }
 
-function usePrMasters(wanted) {
+function usePrMasters(wanted, onGalat) {
   const [masters, setMasters] = useState(null);
   useEffect(() => {
     if (!wanted || masters) return;
-    Promise.all(["products", "warehouses", "suppliers"].map((p) => axios.get(`${API}/${p}`).catch(() => ({ data: [] }))))
-      .then(([p, w, s]) => setMasters({ products: list(p.data), warehouses: list(w.data), suppliers: list(s.data) }));
-  }, [wanted, masters]);
+    let gagal = false;   // 403 = memang bukan haknya; selain itu orangnya diberi tahu, bukan disuguhi pilihan kosong
+    const ambil = (p) => axios.get(`${API}/${p}`).then((r) => list(r.data)).catch((e) => { gagal = gagal || e?.response?.status !== 403; return []; });
+    Promise.all(["products", "warehouses", "suppliers"].map(ambil)).then(([products, warehouses, suppliers]) => {
+      setMasters({ products, warehouses, suppliers });
+      if (gagal) onGalat("Sebagian pilihan barang, gudang, atau pemasok belum bisa dimuat. Buka lagi halaman ini.");
+    });
+  }, [wanted, masters]);   // eslint-disable-line react-hooks/exhaustive-deps
   return masters;
 }
 
@@ -78,7 +82,7 @@ export function MobilePurchaseRequisitions({ focusId, selectedEntity, user }) {
   const params = useMemo(() => ({ ...cakupan(selectedEntity), ...(status ? { status } : {}) }), [selectedEntity, status]);
   const h = usePagedList("/purchase-requisitions", { params, search: cari, pageSize: 20 });
   const per = h.raw?.by_status || {};
-  const masters = usePrMasters(buka || !!rinci);
+  const masters = usePrMasters(buka || !!rinci, (text) => setMsg({ ok: false, text }));
   const muatRinci = (id) => axios.get(`${API}/purchase-requisitions/${id}`).then((r) => setRinci(r.data))
     .catch((e) => setMsg({ ok: false, text: errText(e, "Rincian permintaan belum bisa dimuat.") }));
   useEffect(() => { if (focusId) muatRinci(focusId); }, [focusId]);

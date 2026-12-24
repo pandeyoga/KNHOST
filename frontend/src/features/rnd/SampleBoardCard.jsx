@@ -2,6 +2,7 @@
  * SampleBoardCard — kartu papan **Permintaan Sample**: nomor + tenggat, judul, jenis & warna, pemasok & ronde.
  * Tenggat merah + "terlambat" = ada ronde yang lewat tenggat (hitungan server, sama dengan kartu angka Ronde terlambat).
  */
+import { wibDate } from "../../utils/formatters";
 import { formatDateId } from "../../components/KNDatePicker";
 import { RevisionBadge, sampleRevisionCount } from "../../components/RevisionProgress";
 import { sampleTypesOf, typeLabel } from "./sampleTypeMeta";
@@ -12,7 +13,7 @@ export function TypeBadge({ code, types, testId }) {
 
 export const adaTerlambat = (s) => (s.rounds || []).some((r) => r.overdue);
 /** Tenggat ronde terlambat yang paling lama ("" bila tidak ada; `true` bila tanggalnya tidak tercatat). */
-const sejakTerlambat = (s) => (adaTerlambat(s) ? (s.rounds || []).filter((r) => r.overdue && r.due_date).map((r) => String(r.due_date).slice(0, 10)).sort()[0] || true : "");
+const sejakTerlambat = (s) => (adaTerlambat(s) ? (s.rounds || []).filter((r) => r.overdue && r.due_date).map((r) => wibDate(r.due_date)).sort()[0] || true : "");
 
 export default function SampleBoardCard({ s, types, onOpen }) {
   const codes = sampleTypesOf(s);

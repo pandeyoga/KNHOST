@@ -7,11 +7,13 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import OkNotice from "../../../components/OkNotice";
 import StatusBadge from "../../../components/StatusBadge";
 import { badgeGroup } from "../../sales_admin/workDeskApi";
+import { formatDate, formatDateShort } from "../../../utils/formatters";
 import { useSubpageBack } from "./subpageBack";
 
 export const list = (d) => (Array.isArray(d) ? d : d?.items || []);
-export const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-");
-export const fmtTgl = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "");
+// Tanggal HP MD sama dengan layar komputer (WIB); dulu mengikuti jam perangkat.
+export const fmtDate = formatDate;
+export const fmtTgl = (s) => (s ? formatDateShort(s) : "");
 
 /** Kelompok nada meja kerja → nada lencana baku. */
 export const NADA = { danger: "danger", warn: "warning", ok: "success", info: "info", mute: "neutral" };

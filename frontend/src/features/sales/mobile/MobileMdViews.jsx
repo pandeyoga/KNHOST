@@ -24,7 +24,7 @@ import { usePagedList } from "../../../hooks/usePagedList";
 import usePagedRows from "../../../hooks/usePagedRows";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm, askReason } from "../../../services/confirmService";
-import { formatCurrency, formatQty, todayWib } from "../../../utils/formatters";
+import { formatCurrency, formatQty, todayWib, wibDate } from "../../../utils/formatters";
 import DesignRequestCreateModal from "../../design/DesignRequestCreateModal";
 import { referenceUrl } from "../../design/designRequestsApi";
 import { cakupan, DaftarNilai } from "../../purchasing/daftarBagian";
@@ -381,7 +381,7 @@ export function MobileRndSamples({ focusId, selectedEntity }) {
         filtered={Boolean(q || status !== PERLU)} onReset={() => { setQ(""); setStatus(PERLU); }} onRowClick={(r) => setSel(r.id)} empty="Tidak ada sample yang perlu ditindak. Draf ada di tombol Saring."
         columns={[
           { key: "title", header: "Judul", mobile: "title", lebar: 320 },
-          { key: "tenggat", header: "Tenggat", mobile: "amount", render: (r) => (adaTerlambat(r) ? <span className="font-semibold text-kn-danger-text">Terlambat</span> : <span className={r.target_date && r.target_date.slice(0, 10) < todayWib() ? "text-kn-warning-text" : "text-kn-text-2"}>{fmtTgl(r.target_date)}</span>) },
+          { key: "tenggat", header: "Tenggat", mobile: "amount", render: (r) => (adaTerlambat(r) ? <span className="font-semibold text-kn-danger-text">Terlambat</span> : <span className={r.target_date && wibDate(r.target_date) < todayWib() ? "text-kn-warning-text" : "text-kn-text-2"}>{fmtTgl(r.target_date)}</span>) },
           { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => r.number },
           { key: "status", header: "Status", mobile: "badge", render: (r) => { const m = sampleStatusMeta(r); return <StatusBadge status={r.status} tone={nadaPil(m.cls)} label={m.label} />; } },
         ]}
