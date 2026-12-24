@@ -18,6 +18,9 @@ from core_utils import now_iso, safe_doc
 from services.config_service import get_effective_settings
 
 VALID_POINTS = {1, 2, 3, 4}
+#: Arti tiap poin cacat (metode 4 poin) untuk layar, dikirim lewat `/inspections/meta`.
+ARTI_POIN = ({"point": 1, "label": "Sampai 3 inci"}, {"point": 2, "label": "3 sampai 6 inci"}, {"point": 3, "label": "6 sampai 9 inci"},
+             {"point": 4, "label": "Lebih dari 9 inci atau lubang"})
 
 
 async def grade_thresholds(entity_id: Optional[str] = None) -> Dict[str, float]:

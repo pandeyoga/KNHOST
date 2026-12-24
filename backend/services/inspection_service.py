@@ -1017,6 +1017,24 @@ async def assign(ins_id: str, payload: Dict[str, Any],
     return saved
 
 
+async def ambil(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G3-C — petugas mengambil sendiri SPK yang belum ditugaskan (pengaturan `qc.petugas_ambil_sendiri`, bawaan mati =
+    penugasan hanya oleh pemegang izin menugaskan). SPK yang sudah dipegang orang lain tidak bisa direbut."""
+    doc = await _load(ins_id)
+    if not await ambil_sendiri(doc.get("entity_id") or ""):
+        raise InspectionError(f"SPK {doc.get('number', '')} harus ditugaskan dulu oleh Manajer.")
+    if doc.get("status") != STATUS_DRAFT or doc.get("assigned_to"):
+        raise InspectionError(f"SPK {doc.get('number', '')} sudah dipegang {doc.get('assigned_name') or 'petugas lain'}.")
+    aid, aname, _div = await _resolve_assignee(str(actor.get("id") or ""), doc.get("entity_id") or "")
+    return await _save(doc, "taken", f"Diambil sendiri oleh {aname}", actor, assigned_to=aid, assigned_name=aname,
+                       spk_date=doc.get("spk_date") or _today(), status=STATUS_ASSIGNED)
+
+
+async def ambil_sendiri(entity_id: str) -> bool:
+    from services.config_resolver import value_of
+    return bool(await value_of("qc.petugas_ambil_sendiri", {"entity_id": entity_id or ""}))
+
+
 async def start(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _load(ins_id)
     _assert_status(doc, (STATUS_DRAFT, STATUS_ASSIGNED), "dimulai")
@@ -1029,6 +1047,23 @@ async def start(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
 
 async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
                        actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi hasil satu baris beserta fotonya (G3-C): foto diperiksa dan disimpan dulu, dibuang lagi bila hasilnya ditolak."""
+    from services import inspection_foto as foto
+    doc = await _load(ins_id)
+    bagian = "md_quality" if doc.get("md_only") else str(payload.get("part") or "").strip().lower()
+    try:
+        kolom, baru = await foto.simpan(_line_of(doc, line_id), bagian, payload.get("photos"), actor.get("name", ""))
+    except foto.FotoTidakSah as exc:
+        raise InspectionError(str(exc)) from exc
+    try:
+        return await _isi_baris(ins_id, line_id, payload, actor, kolom)
+    except Exception:
+        await foto.buang(baru)
+        raise
+
+
+async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
+                     foto: Dict[str, Any]) -> Dict[str, Any]:
     """Isi hasil SATU baris. Angka cacat & grade DIHITUNG mesin lama, bukan di sini.
     P05 IMP-16 — `part`: md_quality (warna/handfeel saja) · qc (4-point/ukur saja) · "" keduanya."""
     doc = await _load(ins_id)
@@ -1199,7 +1234,7 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
     ) if b]
     # P16f (QC-05) — tulis HANYA baris ini secara atomik (dulu seluruh array `lines` ditimpa dari
     # salinan basi → dua inspector bersamaan saling menghapus hasil). Status dicek ulang di filter.
-    sets = {f"lines.$[l].{k}": v for k, v in patch.items()}
+    sets = {f"lines.$[l].{k}": v for k, v in {**patch, **foto}.items()}
     sets["updated_at"] = now_iso()
     if not doc.get("started_at"):
         sets["started_at"] = now_iso()
@@ -1709,6 +1744,17 @@ async def create_qc_4point(payload: Dict[str, Any], actor: Dict[str, Any], entit
     return safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
 
 
+async def spk_qc_kedatangan(task_ids: List[str], spk_md: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
+    """G3-C — SPK QC 4 poin terbaru tiap kedatangan `{id tugas: SPK}`: dibuat dari tugasnya, atau dari SPK MD Quality tugas
+    itu (`spk_md` = {id SPK: id tugas})."""
+    out: Dict[str, Dict[str, Any]] = {}
+    async for d in db[COLL].find({"kind": KIND_QC_4POINT, "$or": [{"source_task_id": {"$in": task_ids}}, {"source_inspection_id": {"$in": list(spk_md)}}]},
+                                 {"_id": 0, "id": 1, "number": 1, "status": 1, "assigned_name": 1, "decision_label": 1, "summary": 1,
+                                  "source_task_id": 1, "source_inspection_id": 1}).sort("created_at", 1):
+        out[d.get("source_task_id") or spk_md.get(d.get("source_inspection_id") or "", "")] = d
+    return out
+
+
 async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any]) -> None:
     """Roll GAGAL (baris `tolak` / keputusan `tolak`) DITAHAN: tersedia → ditahan sekarang; masih karantina → ditahan
     saat SPK MD Quality melepas karantina; status lain (sudah terikat pesanan/terkirim) → ditandai gagal untuk
@@ -1897,8 +1943,9 @@ def saring_daftar(scope: Dict[str, Any], *, kind: str = "", assigned_to: str = "
         flt["assigned_to"] = assigned_to
     if q:
         rx = {"$regex": q.strip(), "$options": "i"}
-        flt["$or"] = [{"number": rx}, {"ref_doc_number": rx}, {"supplier_name": rx},
-                      {"customer_name": rx}, {"assigned_name": rx}]
+        cari = {"$or": [{"number": rx}, {"ref_doc_number": rx}, {"supplier_name": rx},
+                        {"customer_name": rx}, {"assigned_name": rx}, {"lines.roll_no": rx}]}   # G3-C — + nomor roll
+        flt = {"$and": [flt, cari]} if flt else cari
     return flt
 
 
@@ -1950,6 +1997,7 @@ async def meta(entity_id: str = "") -> Dict[str, Any]:
     from services import qc_inspection_service as _qc
     return {
         "defect_codes": await defect_codes(entity_id),
+        "defect_points": list(_qc.ARTI_POIN),   # G3-C — arti 1 sampai 4 poin
         # Trial 22 Okt (F5) — mati (bawaan) = grade roll diisi petugas QC; layar mewajibkan kolom grade.
         "grade_auto": await _qc.grade_auto(entity_id),
         "kinds": [{"value": k, "label": v} for k, v in KIND_LABEL.items() if k not in (KIND_RANDOM_CHECK, KIND_QC_4POINT)],
@@ -1977,5 +2025,6 @@ async def meta(entity_id: str = "") -> Dict[str, Any]:
             # B1 (26 Okt 2026) — "Diterima seluruhnya" saat masih ada roll ditahan: peringatan (bawaan) / blokir.
             "accept_all_with_hold_action": acc,
             "accept_all_with_hold_label": ACCEPT_ALL_HOLD_ACTIONS[acc],
+            "petugas_ambil_sendiri": await ambil_sendiri(entity_id),   # G3-C
         },
     }

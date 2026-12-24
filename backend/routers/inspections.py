@@ -19,7 +19,7 @@ Pagar yang ditegakkan DI SINI (bukan di layar):
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 import pagination as pg
@@ -79,6 +79,7 @@ async def meta(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
                         "group": "Petugas QC" if u.get("dedicated") else "Peran lain"}
                        for u in officers]
     out["role"] = (actor or {}).get("role", "")
+    out["can_assign"] = await has_permission(actor, "inspection", "assign")
     out["can_release_hold"] = await has_permission(actor, "inspection", "release")   # PR-T2 — sama dengan gerbang lepas
     out["can_md_quality"] = await has_permission(actor, "md_quality", "inspect")
     out["can_md_quality_decide"] = await has_permission(actor, "md_quality", "decide")
@@ -233,6 +234,77 @@ async def export_inspections(request: Request, entity_id: Optional[str] = Query(
     return StreamingResponse(
         iter([body]), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="inspeksi.csv"'})
+
+
+@router.get("/inspections/hp/ringkas")
+async def ringkas_hp(request: Request) -> Dict[str, Any]:
+    """G3-C — jumlah pekerjaan per menu aplikasi HP mutu (lencana tab, saringan, menu Lainnya)."""
+    actor = await require_any_permission(request, _VIEW_ANY)
+    from services import hp_mutu
+    return {"jumlah": await hp_mutu.ringkas(actor, await entity_ctx(request))}
+
+
+async def _berkas(isi: Any) -> Response:
+    try:
+        data, tipe = await isi
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Foto tidak ditemukan.") from exc
+    return Response(content=data, media_type=tipe, headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.get("/inspections/{ins_id}/acuan")
+async def acuan(ins_id: str, request: Request) -> Dict[str, Any]:
+    """G3-C — contoh yang disetujui untuk SPK ini, dengan fotonya, untuk dibandingkan dengan kain yang datang."""
+    actor = await require_any_permission(request, _VIEW_ANY)
+    from services import hp_mutu
+    return await hp_mutu.acuan(await _guarded(ins_id, request, actor))
+
+
+@router.get("/inspections/{ins_id}/acuan/{file_id}")
+async def berkas_acuan(ins_id: str, file_id: str, request: Request) -> Response:
+    actor = await require_any_permission(request, _VIEW_ANY)
+    from services import hp_mutu
+    return await _berkas(hp_mutu.berkas_acuan(await _guarded(ins_id, request, actor), file_id))
+
+
+def _baris(doc: Dict[str, Any], line_id: str) -> Dict[str, Any]:
+    ln = next((x for x in doc.get("lines") or [] if x.get("id") == line_id), None)
+    if not ln:
+        raise HTTPException(status_code=404, detail="Roll ini tidak ada di SPK.")
+    return ln
+
+
+@router.get("/inspections/{ins_id}/lines/{line_id}/photos/{foto_id}")
+async def foto_baris(ins_id: str, line_id: str, foto_id: str, request: Request) -> Response:
+    """G3-C — satu foto pemeriksaan (foto cacat atau foto kain) milik baris SPK."""
+    actor = await require_any_permission(request, _VIEW_ANY)
+    from services import inspection_foto
+    return await _berkas(inspection_foto.buka(_baris(await _guarded(ins_id, request, actor), line_id), foto_id))
+
+
+@router.get("/inspections/{ins_id}/lines/{line_id}/usulan-grade")
+async def usulan_grade(ins_id: str, line_id: str, request: Request, p1: int = Query(0, ge=0, le=9999), p2: int = Query(0, ge=0, le=9999),
+                       p3: int = Query(0, ge=0, le=9999), p4: int = Query(0, ge=0, le=9999)) -> Dict[str, Any]:
+    """G3-C — total poin dan grade usulan dari jumlah cacat per poin. Tidak menulis apa pun; petugas yang menetapkan."""
+    actor = await require_any_permission(request, _VIEW_ANY)
+    from services import hp_mutu
+    doc = await _guarded(ins_id, request, actor)
+    return await hp_mutu.usulan_grade(doc, _baris(doc, line_id), {1: p1, 2: p2, 3: p3, 4: p4})
+
+
+@router.post("/inspections/{ins_id}/ambil")
+async def ambil_inspeksi(ins_id: str, request: Request) -> Dict[str, Any]:
+    """G3-C — petugas mengambil sendiri SPK yang belum ditugaskan (pengaturan `qc.petugas_ambil_sendiri`)."""
+    actor = await require_any_permission(request, [("inspection", "inspect"), ("qc", "inspect"), ("md_quality", "inspect")])
+    doc = await _guarded(ins_id, request, actor)
+    if doc.get("md_only"):   # SPK warna dan handfeel hanya bisa diisi pemegang izin MD Quality
+        actor = await require_any_permission(request, [("inspection", "inspect"), ("md_quality", "inspect")])
+    try:
+        out = await svc.ambil(doc["id"], actor)
+    except svc.InspectionError as exc:
+        raise _fail(exc) from exc
+    await audit(actor["name"], "inspection_taken", "inspection", doc["id"], {"number": doc["number"]})
+    return out
 
 
 @router.get("/inspections/{ins_id}")
