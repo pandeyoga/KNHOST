@@ -1,5 +1,6 @@
 /** Potongan kecil yang dipakai bersama layar daftar Pembelian (G7-L2). */
 import { usePagedList } from "../../hooks/usePagedList";
+import { formatDatesInText } from "../../utils/formatters";
 
 /** Isian & angka di dalam tabel: satu gaya untuk teks keterangan di samping lencana. */
 export const Samping = ({ children, perlu = false, testId }) => (children
@@ -53,7 +54,7 @@ export const Tahapan = ({ langkah, kini, testId, awalan }) => (
 export const RiwayatDaftar = ({ isi, testId }) => (
   <ol data-testid={testId} className="divide-y divide-kn-row text-fs-14">
     {isi.map((h, i) => (
-      <li key={i} className="py-1.5">{h.judul}{h.catatan ? `: ${h.catatan}` : ""}<span className="block text-fs-12 text-kn-text-2">{[h.oleh, h.kapan].filter(Boolean).join(", ")}</span></li>
+      <li key={i} className="py-1.5">{formatDatesInText(h.judul)}{h.catatan ? <>: {formatDatesInText(h.catatan)}</> : ""}<span className="block text-fs-12 text-kn-text-2">{[h.oleh, h.kapan].filter(Boolean).join(", ")}</span></li>
     ))}
     {isi.length === 0 && <li className="py-1.5 text-kn-text-2">Belum ada riwayat.</li>}
   </ol>
