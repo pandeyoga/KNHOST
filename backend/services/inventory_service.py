@@ -119,6 +119,8 @@ async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[
         await _scs.void_pending(order["id"], catatan_batal)
     except Exception as exc:  # noqa: BLE001 — pesanan sudah kedaluwarsa; permintaan basi dicatat untuk ditindak
         logger.error("Permintaan batal order expired %s gagal ditutup: %s", order["id"], exc)
+    from services import turunan_pesanan   # SKM-16
+    await turunan_pesanan.tutup(order["id"], {"id": "", "name": "Sistem"}, "Reservasi pesanan kedaluwarsa")
     # G2-A T2 (10-CC-02) — kode bayar pesanan kedaluwarsa yang masih aktif → batal (tidak melempar)
     from services import payment_code_service as _pcs
     await _pcs.segarkan_aman(order["id"], alasan="pesanan kedaluwarsa")
