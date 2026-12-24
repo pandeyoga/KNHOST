@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: ca078206 pada 2026-12-24 -->
+<!-- Dihasilkan dari commit: d9ab311b pada 2026-12-24 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -14,7 +14,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 |---|---:|
 | Router (`backend/routers/*.py`) | 230 |
 | Endpoint (`@router.<method>`) | 2389 |
-| Service (`backend/services/*.py`) | 661 |
+| Service (`backend/services/*.py`) | 663 |
 | Koleksi MongoDB disentuh kode produksi | 247 |
 | Direktori fitur frontend (`src/features/*`) | 43 |
 
@@ -25,8 +25,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `server.py` | 595 |
 | `db.py` | 16 |
 | `core_utils.py` | 443 |
-| `schemas.py` | 1206 |
-| `schemas_purchasing.py` | 681 |
+| `schemas.py` | 1209 |
+| `schemas_purchasing.py` | 683 |
 | `dependencies.py` | 300 |
 | `permissions_config.py` | 1564 |
 | `entity_scope.py` | 991 |
@@ -297,7 +297,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `products.py` | 7 | 521 | `/products`, `/products/sales-owners`, `/products/{product_id}`, `/products/{product_id}/stock-breakdown` |
 | `purchase_orders.py` ⚠️>800 | 9 | 1183 | `/purchase-orders`, `/purchase-orders/resolve-sourcing`, `/purchase-orders/status-counts`, `/purchase-orders/{po_id}`, `/purchase-orders/{po_id}/amend`, `/purchase-orders/{po_id}/approve` … |
 | `purchase_orders_extra.py` | 11 | 331 | `/po-variance-tasks`, `/po-variance-tasks/{task_id}/decide`, `/purchase-orders/blanket`, `/purchase-orders/payables/summary`, `/purchase-orders/{blanket_id}/call-off`, `/purchase-orders/{blanket_id}/close-contract` … |
-| `purchase_requisitions.py` | 19 | 379 | `/material-reservations`, `/purchase-requisitions`, `/purchase-requisitions/eligible-suppliers`, `/purchase-requisitions/merge-suggestions`, `/purchase-requisitions/realize-many`, `/purchase-requisitions/reorder-suggestions` … |
+| `purchase_requisitions.py` | 19 | 378 | `/material-reservations`, `/purchase-requisitions`, `/purchase-requisitions/eligible-suppliers`, `/purchase-requisitions/merge-suggestions`, `/purchase-requisitions/realize-many`, `/purchase-requisitions/reorder-suggestions` … |
 | `purchase_returns.py` | 18 | 385 | `/purchase-returns`, `/purchase-returns/source-rolls`, `/purchase-returns/status-counts`, `/purchase-returns/{return_id}`, `/purchase-returns/{return_id}/approve`, `/purchase-returns/{return_id}/attachments` … |
 | `push.py` | 5 | 87 | `/push/public-key`, `/push/status`, `/push/subscribe`, `/push/test`, `/push/unsubscribe` |
 | `putaway_orders.py` | 15 | 292 | `/putaway-orders`, `/putaway-orders/auto-draft`, `/putaway-orders/suggest`, `/putaway-orders/verify-labels`, `/putaway-orders/{order_id}`, `/putaway-orders/{order_id}/arrival-trips` … |
@@ -336,7 +336,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `so_approvals.py` | 9 | 591 | `/approvals/backlog`, `/approvals/queue`, `/approvals/queue-board/{key}`, `/sales-orders/{order_id}/approvals/{approval_id}/decide`, `/sales-orders/{order_id}/approvals/{approval_id}/evidence`, `/sales-orders/{order_id}/approvals/{approval_id}/evidence/{att_id}/download` … |
 | `so_override.py` | 3 | 69 | `/sales-orders/{order_id}/override`, `/sales-orders/{order_id}/override-context`, `/sales-orders/{order_id}/override-preview` |
 | `so_release.py` | 3 | 61 | `/sales-orders/{order_id}/approvals/{approval_id}/continue-normal-price`, `/sales-orders/{order_id}/release`, `/sales-orders/{order_id}/review-release` |
-| `special_orders.py` ⚠️>800 | 31 | 1604 | `/special-orders`, `/special-orders/{order_id}`, `/special-orders/{order_id}/approve`, `/special-orders/{order_id}/convert-to-so`, `/special-orders/{order_id}/create-pr`, `/special-orders/{order_id}/create-sku` … |
+| `special_orders.py` ⚠️>800 | 31 | 1656 | `/special-orders`, `/special-orders/{order_id}`, `/special-orders/{order_id}/approve`, `/special-orders/{order_id}/convert-to-so`, `/special-orders/{order_id}/create-pr`, `/special-orders/{order_id}/create-sku` … |
 | `stock_buckets.py` | 9 | 119 | `/stock/atp`, `/stock/buckets`, `/stock/hold`, `/stock/hold/{hold_id}/release`, `/stock/holds`, `/stock/pending-so` … |
 | `stock_figures.py` | 4 | 128 | `/stock/figures`, `/stock/figures/{product_id}`, `/stock/my-site` |
 | `store_credit.py` | 7 | 146 | `/store-credit`, `/store-credit/adjust`, `/store-credit/balance`, `/store-credit/entries/{entry_id}/reverse`, `/store-credit/ledger`, `/store-credit/open-orders` … |
@@ -738,7 +738,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `movement_report_service.py` | 841 | ADAPTASI P2 (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §6.3, §6.8 B-6) — |
 | `movement_service.py` | 72 | ADAPTASI P0 (spec `docs/superpowers/specs/2026-12-20-mode-adaptasi-inventory-design.md` §5 butir 2, §6.1) — |
 | `muat_data.py` | 72 | Pembaca data untuk koleksi besar — satu tempat (G5-D): barang yang disebut dokumen, dan koleksi per kelompok. |
-| `niat.py` | 257 | G7-T — tahan mati di tengah transaksi: niat ditulis dulu, langkahnya bisa diulang, dan yang terhenti dilanjutk |
+| `niat.py` | 258 | G7-T — tahan mati di tengah transaksi: niat ditulis dulu, langkahnya bisa diulang, dan yang terhenti dilanjutk |
 | `nilai_pengaturan.py` | 25 | KF-T7 — pembaca SATU nilai pengaturan untuk mesin; galat baca = bawaan registry (`02_STANDAR.md` §2.2, KF-06). |
 | `nominal.py` | 767 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42). |
 | `notification_audience.py` | 231 | notification_audience — SATU penyelesai "siapa yang harus diberi tahu". |
@@ -801,7 +801,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `po_variance_task_service.py` | 194 | W2-REQ-06 — tugas keputusan MD atas selisih penerimaan PO (tunggu / amendment / short-close). |
 | `pos_recommendation_service.py` | 271 | F-4b — POS advanced recommendations, dihitung dari histori `sales_orders` (TANPA AI, TANPA koleksi baru). |
 | `posting_registry.py` | 1583 | PK-18 (GL-02, GL-12, IV-04) — registri jenis dokumen yang menjurnal: SATU tempat panel Posting Gagal membaca |
-| `pr_sourcing_service.py` | 1529 | FASE E — SOURCING PR: routing `purchase|makloon` + realisasi PR → PO / Order Makloon. |
+| `pr_pisah_service.py` | 122 | G1-H — keluarkan sebagian baris satu PR ke PR baru; baris lainnya tetap berjalan di PR asalnya. |
+| `pr_sourcing_service.py` | 1545 | FASE E — SOURCING PR: routing `purchase|makloon` + realisasi PR → PO / Order Makloon. |
 | `price_approval_service.py` | 270 | Sub-fase 1.7 + F1b — bagian **BERSAMA** alur Harga Khusus (`price_approvals`). |
 | `price_guard_service.py` | 199 | F1b — SATU definisi **batas bawah harga jual** (price floor) untuk seluruh sistem. |
 | `pricelist_service.py` | 448 | F1a — Pricelist per-entitas (harga jual per-PT) dengan histori & tanggal efektif. |
@@ -809,13 +810,13 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `process_recipe_service.py` | 114 | M1 — Process Recipe service: CRUD helper + forecast konversi (aman). |
 | `product_exclusivity.py` | 150 | PS-20 — Produk eksklusif per sales ("PO sendiri"). |
 | `product_media_service.py` | 111 | Media per SKU, lokal, ber-versi CAS. Foto nyata/mockup ditinjau sebelum sales melihat. |
-| `product_route_service.py` | 753 | MP-T1 — Rute Produk: urutan langkah dari bahan sampai barang, per artikel per PT. |
+| `product_route_service.py` | 760 | MP-T1 — Rute Produk: urutan langkah dari bahan sampai barang, per artikel per PT. |
 | `product_supersede.py` | 109 | PREP-A (K-OPN-06) — produk "digantikan oleh" (`superseded_by`). |
 | `product_template_service.py` | 786 | F1b — Product Templates & Variants (pendekatan ADDITIVE/non-destruktif). |
 | `product_variant_service.py` | 333 | Satu induk, SKU tetap: jalur bersama untuk seluruh penulis produk. |
 | `production_service.py` | 666 | R6.4 — Produksi In-House (BOM + Work Order). |
 | `profitability_service.py` | 445 | FINANCE — Analisis Profitabilitas / Margin (EPIC P0-2 · R5.6). |
-| `purchase_requisition_service.py` | 628 | Depth #2 — Purchase Requisition (PR) service + Reorder/Replenishment. |
+| `purchase_requisition_service.py` | 632 | Depth #2 — Purchase Requisition (PR) service + Reorder/Replenishment. |
 | `purchase_return_doc_state.py` | 64 | FIX-6 — TABEL TRANSISI status DOKUMEN Retur Beli (`purchase_returns.status`). |
 | `purchase_return_remedy.py` | 280 | FIX-6 (keputusan pemilik 10 Nov 2026, D2 · audit B2a FLW-IN-11) — TOLAK QC + RETUR KE SUPPLIER dipilih PER KAS |
 | `purchase_return_service.py` | 1307 | Depth #1 — Retur Beli (Purchase Return / Nota Debit). |
@@ -959,13 +960,14 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `so_status.py` | 232 | F4 — SSOT Status SO 2-level: STAGE (induk, linear) + SUB-STATUS (anak, kontekstual). |
 | `so_tracker_service.py` | 153 | Pelacak SO di setiap meja — pesanan aktif (baru muncul, hilang saat selesai/batal) beserta |
 | `so_verify_service.py` | 331 | FASE E-8 (E8.13) — **VERIFIKASI ADMINISTRATIF** pesanan oleh Admin Sales. |
-| `special_order_beli.py` | 202 | G1-H — barang pesanan khusus yang dipenuhi lewat PEMBELIAN, dari pintu mana pun PR dan PO-nya dibuat. |
+| `special_order_beli.py` | 244 | G1-H — barang pesanan khusus yang dipenuhi lewat PEMBELIAN, dari pintu mana pun PR dan PO-nya dibuat. |
 | `special_order_brief.py` | 220 | special_order_brief.py — SATU penyusun isi pesanan khusus untuk semua penerimanya (G1-A). |
-| `special_order_fulfillment.py` | 996 | L03 LN-033 — rute pemenuhan per item Pesanan Khusus: supplier (PR→PO) atau makloon (PR→MKO). |
+| `special_order_fulfillment.py` | 1104 | L03 LN-033 — rute pemenuhan per item Pesanan Khusus: supplier (PR→PO) atau makloon (PR→MKO). |
 | `special_order_items.py` | 211 | L03 LN-030 — item Pesanan Khusus: multi-produk, sumber desain per item, redesign. |
 | `special_order_link.py` | 80 | Tautan Pesanan Khusus (OD) ↔ SKU hasil R&D: SKU yang lahir dari OD otomatis jadi katalog eksklusif pelanggan. |
 | `special_order_nilai.py` | 150 | G1-H — nilai BERLAKU satu pesanan khusus: per barang dan totalnya. Satu aturan untuk layar rincian, daftar, pr |
 | `special_order_perkiraan.py` | 435 | G6-A — perkiraan selesai pesanan khusus: satu perhitungan untuk layar lacak, daftar, pemberitahuan sales, dan  |
+| `special_order_permintaan.py` | 444 | G1-H — semua permintaan pembelian (PR) sebuah barang pesanan khusus, dari pintu mana pun lahirnya. |
 | `special_order_phase2.py` | 1028 | special_order_phase2.py — Fase 2 Special Order (OD): |
 | `special_order_routing.py` | 366 | special_order_routing.py — Fase 1 Special Order (OD) terstruktur: |
 | `special_order_service.py` | 405 | Special Order Service - Sub-fase 1.12 |
@@ -1026,7 +1028,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `web_push_service.py` | 114 | Web Push (PWA) — kirim notifikasi lonceng ke HP walau aplikasi sedang ditutup. |
 | `wilayah_service.py` | 213 | Wilayah (2026-09) — registry wilayah Indonesia (Kepmendagri 300.2.2-2138/2025 + kode pos) dan |
 | `wms_health_service.py` | 125 | DASHBOARD KESEHATAN GUDANG — satu layar ringkas per gudang: |
-| `work_desk_service.py` | 1699 | FASE E-8 (E8.7/E8.15/E8.20) — **MEJA KERJA BERBASIS ANTREAN** (Admin Sales & Finance). |
+| `work_desk_service.py` | 1700 | FASE E-8 (E8.7/E8.15/E8.20) — **MEJA KERJA BERBASIS ANTREAN** (Admin Sales & Finance). |
 | `work_labels.py` | 59 | FIX-1 (K-B1-02, B2a FLW-IN-07) — label baris daftar PEKERJAAN FISIK lintas PT. |
 | `zpl_text.py` | 18 | RF-11 — teks bebas di label ZPL di-encode lewat ^FH (hex escape) sehingga ^ ~ _ tidak pernah |
 
@@ -1038,7 +1040,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 351 | 59901 |
+| `__tests__` | 352 | 60056 |
 | `admin` | 48 | 6682 |
 | `approvals` | 14 | 1804 |
 | `catalog` | 37 | 3050 |
@@ -1070,10 +1072,10 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pos` | 32 | 3230 |
 | `pricing` | 1 | 151 |
 | `production` | 3 | 772 |
-| `purchasing` | 127 | 20917 |
+| `purchasing` | 128 | 20967 |
 | `rfid` | 50 | 9579 |
 | `rnd` | 67 | 6324 |
-| `sales` | 153 | 20848 |
+| `sales` | 153 | 20880 |
 | `sales_admin` | 16 | 2702 |
 | `samples` | 12 | 1155 |
 | `settings` | 82 | 13997 |
@@ -1094,7 +1096,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Berkas | Baris | Batas |
 |---|---:|---:|
-| `backend/routers/special_orders.py` | 1604 | 800 |
+| `backend/routers/special_orders.py` | 1656 | 800 |
 | `backend/routers/sales_returns.py` | 1413 | 800 |
 | `backend/routers/purchase_orders.py` | 1183 | 800 |
 | `backend/routers/rnd.py` | 1089 | 800 |

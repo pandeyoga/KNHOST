@@ -26,6 +26,7 @@ import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel }
 import PemilikBarang, { usePemilikBarang } from "../../components/PemilikBarang";
 import { FULFILLMENT_OPTIONS } from "./supplier-items/supplierItemsApi";
 import ProductSelect from "../../components/ProductSelect";
+import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 
 export default function PrCreateModal({ open = true, warehouses, suppliers, selectedEntity, onCancel, onCreated }) {
   const [lines, setLines] = useState([]);
@@ -34,6 +35,7 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
   const [supplierId, setSupplierId] = useState("");
   const [reason, setReason] = useState("");
   const [routeReason, setRouteReason] = useState("");
+  const lebih = useAlasanLebih();   // G1-H — barang pesanan khusus yang diminta melebihi kebutuhannya
   const [neededBy, setNeededBy] = useState("");
   const [submitNow, setSubmitNow] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -107,12 +109,12 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
         ship_to_site_id: siteId,   // UAT 24 Okt (P9) — gudang penerimaan diturunkan server
         entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : pemilik.nilai,
         preferred_supplier_id: supplierId,
-        reason, route_reason: routeReason, needed_by_date: neededBy, source: "manual", submit_now: submitNow,
+        reason, route_reason: routeReason, over_reason: lebih.kirim, needed_by_date: neededBy, source: "manual", submit_now: submitNow,
       };
       const res = await axios.post(`${API}/purchase-requisitions`, payload);
       onCreated(res.data);
     } catch (e) {
-      setErr(apiErrorText(e, "Permintaan belum tersimpan."));
+      setErr(lebih.galat(e, "Permintaan belum tersimpan."));
     } finally { setBusy(false); }
   }
 
@@ -170,6 +172,7 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
           <p data-testid="pr-makloon-note" className="notice-bar info"><span>Barang yang diproses di makloon tidak masuk PO. Sesudah permintaan disetujui, buka rinciannya lalu tekan Buat order makloon.</span></p>
         )}
 
+        <AlasanLebih lebih={lebih} testId="pr-over-reason" />
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <SiteSelect testId="pr-site" value={siteId} onChange={setSiteId} entityId={selectedEntity !== "all" ? selectedEntity : ""} />
           <div>

@@ -61,7 +61,7 @@ export default function OngkirForm({ sumber, onClose, onSaved }) {
           <fieldset className="grid gap-3 border-t border-kn-divider pt-3 sm:col-span-2">
             <legend className="field-label">Untuk kiriman</legend>
             {baris.map((x) => (
-              <div key={x.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_190px] sm:items-end" data-testid={`ongkir-baris-${x.order_number}`}>
+              <div key={x.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_150px_190px] sm:items-end" data-testid={`ongkir-baris-${x.order_number}`}>
                 <p className="min-w-0 text-fs-13 text-kn-text"><b>{x.customer_name}</b><br /><span className="text-fs-12 text-kn-text-2">{[x.order_number, x.shipment_nos.join(", ")].join(" · ")}</span></p>
                 <MoneyInput value={x.amount} onChange={(v) => ubah(x.id, "amount", v)} aria-label={`Ongkir ${x.customer_name}`} testId={`ongkir-bagian-${x.order_number}`} />
                 <KNSelect className="field" value={x.ditanggung} onValueChange={(v) => ubah(x.id, "ditanggung", v)} options={PENANGGUNG} aria-label={`Penanggung ongkir ${x.customer_name}`} data-testid={`ongkir-penanggung-${x.order_number}`} />
