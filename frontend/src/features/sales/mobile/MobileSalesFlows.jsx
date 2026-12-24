@@ -131,7 +131,7 @@ export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved 
 export const OD_STATUS = {
   draft: ["Draf", "#6B6B73", "#F2F3F5"], pending_approval: ["Menunggu persetujuan", "#8A5300", "#FFF4E5"], approved: ["Disetujui", "#1B7F4B", "#E6F6EC"],
   confirmed: ["Terkonfirmasi", "#0058CC", "#EAF2FF"], in_production: ["Dalam produksi", "#6B219A", "#F3E8FA"], ready: ["Siap", "#1B7F4B", "#E6F6EC"],
-  partially_shipped: ["Dikirim sebagian", "#8A5300", "#FFF4E5"], shipped: ["Dikirim", "#0058CC", "#EAF2FF"], done: ["Selesai", "#1B7F4B", "#E6F6EC"], cancelled: ["Dibatalkan", "#C0392B", "#FDEDE7"], rejected: ["Ditolak", "#C0392B", "#FDEDE7"],
+  partially_shipped: ["Dikirim sebagian", "var(--kn-warning-text)", "var(--kn-warning-soft)"], shipped: ["Dikirim", "#0058CC", "#EAF2FF"], done: ["Selesai", "#1B7F4B", "#E6F6EC"], cancelled: ["Dibatalkan", "#C0392B", "#FDEDE7"], rejected: ["Ditolak", "#C0392B", "#FDEDE7"],
 };
 // 23 Okt — `phase` (fase OD terstruktur) mengganti "Terkonfirmasi" selama desain/sample/harga berjalan.
 export const OdStatus = ({ status, phase, testId }) => {

@@ -86,10 +86,10 @@ export function PartialShipping({ order, className = "text-[11px]" }) {
   if (!p && !tutup) return null;
   return (
     <>
-      {p && <p className={`mt-1 font-semibold text-[#8A5300] ${className}`} data-testid="od-shipping-partial">
+      {p && <p className={`mt-1 font-semibold text-[color:var(--kn-warning-text)] ${className}`} data-testid="od-shipping-partial">
         Dikirim sebagian: {formatQty(p.shipped_qty)} dari {formatQty(p.total_qty)} {p.unit}. Sisa {formatQty(p.remaining_qty)} {p.unit} belum dikirim.
       </p>}
-      {tutup && <p className={`mt-1 font-semibold text-[#8A5300] ${className}`} data-testid="od-shipping-closed">
+      {tutup && <p className={`mt-1 font-semibold text-[color:var(--kn-warning-text)] ${className}`} data-testid="od-shipping-closed">
         {tutup}.{order.closed_short.reason ? ` Alasan: ${order.closed_short.reason}` : ""}
       </p>}
     </>

@@ -58,7 +58,7 @@ export default function ColorTargetsEditor({ value = [], onChange, colors = [], 
             </label>
             <button type="button" className="mb-1 rounded p-1.5 text-[#A8221A] disabled:opacity-30" disabled={rows.length <= 1}
               data-testid={`${testId}-remove-${i}`} onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={`Hapus warna ${i + 1}`}><Trash2 size={14} /></button>
-            {fromLib && lib[r.color_id] && !lib[r.color_id].pantone_code && <p className="text-[10.5px] text-[#8A4B00] sm:col-span-5" data-testid={`${testId}-lib-pantone-${i}`}>Warna ini belum punya kode Pantone. Isi di Pustaka Warna sebelum labdip dikirim.</p>}
+            {fromLib && lib[r.color_id] && !lib[r.color_id].pantone_code && <p className="text-[10.5px] text-[color:var(--kn-warning-text)] sm:col-span-5" data-testid={`${testId}-lib-pantone-${i}`}>Warna ini belum punya kode Pantone. Isi di Pustaka Warna sebelum labdip dikirim.</p>}
             {prob && (r.name || r.pantone_code) && <p className="text-[10.5px] text-[#A8221A] sm:col-span-5" data-testid={`${testId}-problem-${i}`}>Lengkapi {prob}.</p>}
           </div>
         );

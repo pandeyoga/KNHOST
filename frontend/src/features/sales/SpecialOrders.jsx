@@ -319,7 +319,7 @@ function SpecialOrderList({ orders, onOpen }) {
                 </td>
                 <td>
                   <StatusPill status={order.status} phase={odPhaseOf(order)} />
-                  {sisaDitutup(order) && <div className="mt-0.5 text-[10.5px] text-[#8A5300]" data-testid={`special-order-closed-${order.id}`}>{sisaDitutup(order)}</div>}
+                  {sisaDitutup(order) && <div className="mt-0.5 text-[10.5px] text-[color:var(--kn-warning-text)]" data-testid={`special-order-closed-${order.id}`}>{sisaDitutup(order)}</div>}
                 </td>
                 <td className="whitespace-nowrap text-muted">
                   {order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "—"}
