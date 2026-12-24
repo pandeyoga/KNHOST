@@ -43,7 +43,7 @@ async def _wh_name(warehouse_id: str) -> str:
     return (wh or {}).get("name", "")
 
 
-async def _enrich_items(raw_items: List[Any], entity_id: str = "") -> (List[Dict[str, Any]], float):
+async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = "") -> (List[Dict[str, Any]], float):
     """Bangun baris PR + subtotal. product_id opsional (non-katalog/special order).
 
     FASE B (D-07) — setiap baris berkatalog WAJIB membawa **jejak konversi**
@@ -130,10 +130,12 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "") -> (List[Dict
         items.append(row)
     # FASE F (PS-12) — barang yang BELUM sah (masih konsep/labdip/proofing/dihentikan)
     # tidak boleh masuk rencana pengadaan. Data lama (tanpa lifecycle) tetap lolos.
-    from services import rnd_gate
+    from services import rnd_gate, special_order_beli
+    dibeli = [products[i["product_id"]] for i in items if i["fulfillment_mode"] == "purchase" and i.get("product_id") in products]
+    bebas = await special_order_beli.bebas_rilis(dibeli, od_id)   # G1-H — SKU pesanan khusus yang jalurnya diputus beli
     await rnd_gate.assert_orderable(
         [products[i["product_id"]] for i in items
-         if i.get("product_id") and i["product_id"] in products],
+         if i.get("product_id") and i["product_id"] in products and i["product_id"] not in bebas],
         where="Purchase Requisition")
     return items, round(total, 2)
 
@@ -154,7 +156,8 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "") 
             raise ValueError(exc.detail)
         warehouse_id, site_id, site_name = dest["warehouse"]["id"], dest["site_id"], dest["site_name"]
 
-    items, total = await _enrich_items(payload.items, entity_id)
+    items, total = await _enrich_items(payload.items, entity_id, od_id=(getattr(payload, "source_ref_id", "") or "")
+                                       if getattr(payload, "source", "") == "special_order" else "")
     if not items:
         raise ValueError("Minimal satu item kebutuhan")
     # P05 DEC-07 — jalur restock per artikel (supplier/makloon/keduanya) divalidasi server.
@@ -411,7 +414,8 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
 
 async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", expected_delivery_date: str = "",
-                        notes: str = "") -> Dict[str, Any]:
+                        notes: str = "", *, supplier_reason: str = "", dari_pesanan: bool = False,
+                        line_nos: Optional[List[int]] = None) -> Dict[str, Any]:
     """Konversi PR approved → Purchase Order.
 
     FASE E: sejak routing per-baris diperkenalkan, fungsi ini **mendelegasikan** ke
@@ -423,14 +427,21 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
     from services.pr_sourcing_service import SourcingError, realize_to_po
     try:
         return await realize_to_po(
-            pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id,
-            expected_delivery_date=expected_delivery_date, notes=notes)
+            pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id, line_nos=line_nos,
+            expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, dari_pesanan=dari_pesanan)
     except SourcingError as exc:
         raise ValueError(str(exc)) from exc
 
 
 
 # ─── Reorder Point / Replenishment (Depth #2b) ───────────────────────────────
+
+def _belum_jadi_po(it: Dict[str, Any]) -> float:
+    """Sisa baris PR yang belum dibeli. Yang sudah jadi PO sudah terhitung di `on_order` (atau di stok sesudah diterima); yang
+    menjadi order makloon tetap dihitung di sini karena `on_order` hanya membaca PO."""
+    makloon = sum(float(r.get("qty") or 0) for r in it.get("realizations") or [] if r.get("type") == "makloon_order" and not r.get("voided"))
+    return max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0) + makloon, 0.0)
+
 
 async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) -> Dict[str, Any]:
     """Saran replenishment: produk dgn titik pesan berlaku > 0 (`services/titik_pesan.py`) yang proyeksi stok
@@ -477,11 +488,8 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
     async for pr in db.purchase_requisitions.find(pr_q, {"_id": 0, "number": 1, "items": 1}):
         for it in pr.get("items", []):
             pid = it.get("product_id")
-            if not pid:
-                continue
-            # G6-A — hanya sisa yang belum dibeli: yang sudah jadi PO sudah terhitung di `on_order`.
-            sisa = max(float(it.get("quantity", 0) or 0) - float(it.get("realized_qty") or 0), 0.0)
-            if sisa <= 0:
+            sisa = _belum_jadi_po(it)
+            if not pid or sisa <= 0:
                 continue
             try:
                 jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, sisa, engine=mesin)

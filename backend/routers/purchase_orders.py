@@ -110,7 +110,13 @@ async def recompute_po_status(po_id: str) -> None:
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
         await pintu_status.tulis("purchase_orders", {"id": po_id}, update_ops)
+        from services.special_order_beli import samakan_biaya
         from services.special_order_fulfillment import pesanan_khusus_po
+        for od_id in pesanan_khusus_po(po) if total_received > 0 else []:   # G1-H — biaya, laba, dan dasar margin = harga belinya
+            try:
+                await samakan_biaya(od_id, {"name": "Sistem (barang diterima)", "email": ""})
+            except Exception as exc:  # noqa: BLE001 — penerimaan barang tidak boleh gagal karena hitungan biaya pesanan
+                logger.warning("[recompute_po_status] biaya pesanan khusus %s belum disamakan: %s", od_id, exc)
         for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya
             # Fase 3/4 OD — barang pesanan khusus diterima gudang → OD Siap → SO OD dipenuhi & Surat Jalan (tugas outbound) lahir otomatis.
             try:

@@ -15,19 +15,25 @@ import useDaftarLokal from "../../hooks/useDaftarLokal";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { PerkiraanTeks } from "./LacakPesanan";
-import { labelTahapPesanan, odPhaseOf, sisaDitutup, StatusPill, tahapOptions } from "./SpecialOrderShared";
+import { barisPesanan, labelTahapPesanan, nilaiPesanan, odPhaseOf, sisaDitutup, StatusPill, tahapOptions } from "./SpecialOrderShared";
 
 const aktif = (o) => (o.items || []).filter((i) => i.status !== "cancelled");
 const namaBarang = (o) => {
   const it = aktif(o);
   return `${it[0]?.description || o.title || o.custom_item?.description || "—"}${it.length > 1 ? ` +${it.length - 1} barang` : ""}`;
 };
-/** Satuan berbeda tidak dijumlah: "120 meter, 40 kg". */
+/** Satuan berbeda tidak dijumlah: "120 meter, 40 kg". Jumlah yang berlaku (sesudah batal atau sisa ditutup). */
 const jumlahBarang = (o) => {
-  const it = aktif(o).length ? aktif(o) : [o.custom_item || {}];
+  const it = (o.items || []).length || o.nilai ? barisPesanan(o) : [o.custom_item || {}];
   const per = it.reduce((m, i) => ({ ...m, [i.unit || "meter"]: (m[i.unit || "meter"] || 0) + Number(i.quantity || 0) }), {});
   return Object.entries(per).map(([u, n]) => `${formatQty(n)} ${u}`).join(", ");
 };
+/** Nilai yang berlaku; nilai awalnya disebut bila berbeda. */
+const nilaiTeks = (o) => (nilaiPesanan(o) > 0 || o.nilai?.grand_total_before ? (
+  <>
+    <span data-testid={`special-order-total-${o.id}`}>{formatCurrency(nilaiPesanan(o))}</span>
+    {o.nilai?.grand_total_before > 0 && <span className="block whitespace-nowrap text-fs-12 font-normal text-kn-text-2">Semula {formatCurrency(o.nilai.grand_total_before)}</span>}
+  </>) : "—");
 
 const kolom = (idDitutup) => [
   { key: "number", header: "Nomor", mobile: "subtitle", render: (o) => <><b className="text-kn-action">{o.number || "Tanpa nomor"}</b>{o.origin === "redesign" && <span className="ml-1.5 text-fs-12 text-kn-text-2" data-testid={`special-order-redesign-badge-${o.id}`}>ubah motif</span>}</> },
@@ -37,7 +43,7 @@ const kolom = (idDitutup) => [
   { key: "jumlah", header: "Jumlah", align: "right", priority: 2, className: "hidden 2xl:table-cell", headerClassName: "hidden 2xl:table-cell", render: jumlahBarang },
   { key: "perkiraan", header: "Perkiraan selesai", align: "right", priority: 0, render: (o) => <PerkiraanTeks order={o} /> },
   { key: "expected_delivery", header: "Dibutuhkan", align: "right", priority: 1, render: (o) => (o.expected_delivery ? formatDate(o.expected_delivery) : "—") },
-  { key: "total_amount", header: "Nilai", align: "right", mobile: "amount", render: (o) => (Number(o.total_amount) > 0 ? formatCurrency(o.total_amount) : "—") },
+  { key: "total_amount", header: "Nilai", align: "right", mobile: "amount", render: nilaiTeks },
   { key: "status", header: "Tahap", mobile: "badge", lebar: 280, render: (o) => (
     <span className="inline-flex flex-wrap items-center gap-x-1.5">
       <StatusPill status={o.status} phase={odPhaseOf(o)} />
@@ -47,7 +53,7 @@ const kolom = (idDitutup) => [
 const UNDUH = [
   { key: "number", header: "Nomor" }, { key: "customer_name", header: "Pelanggan" }, { key: "barang", header: "Barang", get: namaBarang },
   { key: "jumlah", header: "Jumlah", get: jumlahBarang }, { key: "perkiraan", header: "Perkiraan selesai", get: (o) => o.perkiraan?.tanggal || "" },
-  { key: "expected_delivery", header: "Dibutuhkan" }, { key: "total_amount", header: "Nilai", type: "number" },
+  { key: "expected_delivery", header: "Dibutuhkan" }, { key: "total_amount", header: "Nilai", type: "number", get: nilaiPesanan },
   { key: "status", header: "Tahap", get: (o) => labelTahapPesanan(o) },
 ];
 /** Nama uji komputer dan HP (dipertahankan dari layar lamanya). */
@@ -97,7 +103,7 @@ export default function DaftarPesananKhusus({ hp = false, tahap, onTahap, onBuka
         footer={<PaginationBar {...d.pager} label="pesanan" testId={`${id.tabel}-halaman`}
           exportConfig={{ columns: UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, filename: "pesanan-khusus" }}
           exportSpec={{ dataset: "special_orders", label: "pesanan-khusus", search: d.q, sort: [{ key: "created_at", dir: "desc" }],
-            filters: [...(tahap === "terlambat" ? [["terlambat", "eq", true], ["status", "ne", "done"], ["status", "ne", "cancelled"]] : [["status", "eq", tahap]]), ["origin", asal === "special_order" ? "ne" : "eq", asal && "redesign"]] }} />} />
+            filters: [...(tahap === "terlambat" ? [["terlambat", "eq", true], ["status", "ne", "shipped"], ["status", "ne", "done"], ["status", "ne", "cancelled"]] : [["status", "eq", tahap]]), ["origin", asal === "special_order" ? "ne" : "eq", asal && "redesign"]] }} />} />
     </div>
   );
 }
