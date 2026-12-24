@@ -101,7 +101,7 @@ async def test_G6C3_semua_pintu_uang_retur_memegang_kunci(klien, h_sales, kepala
     """Selagi orang lain mengerjakan pesanannya, uang retur menunggu lalu 409 dengan sebabnya, tanpa menulis apa pun."""
     from services import kunci_pesanan as kp
     so = {**await retur_dua(klien, h_sales, kepala_admin, db, dunia), "rekening": dunia["rekening"]}
-    monkeypatch.setattr(kp.kunci_pesanan.__wrapped__, "__kwdefaults__", {"tunggu": 0.2})
+    monkeypatch.setattr(kp, "TUNGGU", 0.2)
     assert (await uang(klien, kepala_admin, so, 0)).status_code == 200
     awal = await buku(db, so, so["retur"])
     sid = (await db.sales_returns.find_one({"id": so["retur"][0]}))["settlements"][0]["id"]

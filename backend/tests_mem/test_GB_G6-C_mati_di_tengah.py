@@ -329,7 +329,7 @@ async def test_G6C3_yang_masih_dikerjakan_tidak_diambil_alih(klien, h_sales, kep
     rid = so["retur"][0]
     lanjut = f"/api/saga-locks/sales_returns/{rid}/resume"
     d = await db.sales_returns.find_one({"id": rid})
-    monkeypatch.setattr(kp.kunci_pesanan.__wrapped__, "__kwdefaults__", {"tunggu": 0.2})
+    monkeypatch.setattr(kp, "TUNGGU", 0.2)
     await db[kp.KOLEKSI].insert_one({"_id": so["id"], "token": "orang-lain", "aksi": "proses uang retur", "sampai": "2999-01-01"})
     lama = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
     try:
