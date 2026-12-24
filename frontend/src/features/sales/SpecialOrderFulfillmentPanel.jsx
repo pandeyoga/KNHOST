@@ -60,7 +60,7 @@ function CancelDocs({ n, can, busy, onCancel }) {
   const [reason, setReason] = useState("");
   if (!can.cancel || n.active_docs.length === 0) return null;
   const submit = async () => { await onCancel(n.key, reason.trim()); setOpen(false); setReason(""); };
-  if (!open) return <button type="button" className="secondary-button mt-1.5 !py-1 text-[11px]" onClick={() => setOpen(true)} data-testid={`od-ful-cancel-open-${n.key}`}>Batalkan dokumen aktif</button>;
+  if (!open) return <button type="button" className="secondary-button mr-2 mt-1.5 !py-1 text-[11px]" onClick={() => setOpen(true)} data-testid={`od-ful-cancel-open-${n.key}`}>Batalkan dokumen aktif</button>;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-2">
       <input className="field w-64 text-[11px]" placeholder="Alasan pembatalan (min. 5 karakter)" value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`od-ful-cancel-reason-${n.key}`} />
