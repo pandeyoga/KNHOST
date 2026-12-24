@@ -7,9 +7,10 @@
  *
  * Tindakan datang dari server (`GET /wms/hp/kartu-roll`: izin + keadaan roll). Yang belum bisa dilakukan tetap tampil dengan
  * sebabnya. `utama` = kunci tindakan yang dijadikan tombol besar (bawaan: pekerjaan yang sedang menunggu roll ini).
+ * `useKartuRoll({ untuk: "mutu" })` = tindakan untuk pemeriksa mutu (buka SPK, periksa acak).
  */
 import { useCallback, useState } from "react";
-import { ArrowLeftRight, ChevronRight, ClipboardList, Hammer, Lock, MapPin, PackageCheck, PackageMinus, PencilLine, Printer, Route, Scissors, SearchCheck, Unlock } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, ClipboardCheck, ClipboardList, Hammer, Lock, MapPin, PackageCheck, PackageMinus, PencilLine, Printer, Route, Scissors, SearchCheck, Shuffle, Unlock } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
 import EntityBadge from "../../../components/EntityBadge";
@@ -21,18 +22,18 @@ import { tandaPindai } from "./tanda";
 
 const IKON = { ambil: ClipboardList, terima: PackageCheck, terima_transfer: PackageCheck, potong: Scissors, potong_sample: Scissors, rak: MapPin,
   transfer: ArrowLeftRight, periksa: SearchCheck, tahan: Lock, lepas: Unlock, bs: PackageMinus, perbaikan: Hammer, koreksi: PencilLine,
-  cetak: Printer, riwayat: Route };
+  cetak: Printer, riwayat: Route, spk: ClipboardCheck, cek_acak: Shuffle };
 /** Pekerjaan yang sedang menunggu roll ini = tombol paling atas. */
 export const TINDAKAN_KERJA = ["ambil", "terima", "terima_transfer", "potong", "potong_sample", "lepas"];
 
-export function useKartuRoll({ binId = "" } = {}) {
+export function useKartuRoll({ binId = "", untuk = "" } = {}) {
   const [kartu, setKartu] = useState(null);
   const [hasil, setHasil] = useState(null);
   const [sibuk, setSibuk] = useState(false);
   const muat = useCallback(async (kode, { catat = true, diam = false } = {}) => {
     if (!diam) { setSibuk(true); setHasil(null); }
     try {
-      const { data } = await axios.get(`${API}/wms/hp/kartu-roll`, { params: { code: kode, record: catat, ...(binId ? { bin_id: binId } : {}) } });
+      const { data } = await axios.get(`${API}/wms/hp/kartu-roll`, { params: { code: kode, record: catat, ...(binId ? { bin_id: binId } : {}), ...(untuk ? { untuk } : {}) } });
       rememberDocEntities((data.open_tasks || []).map((t) => ({ id: t.id, entity_id: t.entity_id })).filter((t) => t.entity_id));
       setKartu(data);
       if (!diam) { tandaPindai(true); setHasil({ jenis: "cocok", teks: `${data.roll?.roll_no || kode} ditemukan` }); }
@@ -49,7 +50,7 @@ export function useKartuRoll({ binId = "" } = {}) {
       }
       return null;
     } finally { if (!diam) setSibuk(false); }
-  }, [binId]);
+  }, [binId, untuk]);
   const kode = kartu?.roll?.id;   // server mengenali nomor, tag, dan id roll
   return { kartu, hasil, sibuk, setHasil, cari: muat, segarkan: useCallback(() => (kode ? muat(kode, { catat: false, diam: true }) : null), [kode, muat]),
     tutup: useCallback(() => { setKartu(null); setHasil(null); }, []) };

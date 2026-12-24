@@ -7,6 +7,7 @@
  *  · MD / Merchandiser → MobileMdApp (Meja MD, desain, sample, produk, PR);
  *  · bukan peran sales → gudang (warehouse, warehouse_admin) MobileWarehouseApp, sopir MobileDriverApp (FIX-1 UI-23:
  *    Pengiriman saja — dulu aplikasi gudang yang semua tabnya "Permission ditolak: wms.view"), selain itu MobileOpsApp;
+ *  · pemeriksa mutu (QC, MD Quality) → MobileQualityApp;
  *  · sales & Admin Sales (mewarisi wilayah sales) → MobileSalesApp.
  *
  * Fase 3 · P7 (L-09) — keempat aplikasi memakai `MobileShell` v2, jadi SEMUA menerima set props kerangka yang sama:
@@ -20,6 +21,7 @@ import MobileMdApp from "../sales/mobile/MobileMdApp";
 import MobileWarehouseApp from "./MobileWarehouseApp";
 import MobileDriverApp from "./MobileDriverApp";
 import MobileOpsApp from "./MobileOpsApp";
+import MobileQualityApp from "./MobileQualityApp";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { DocPreviewHost } from "../documents/preview/DocPreviewModal";
@@ -33,7 +35,7 @@ export default function MobileAppSwitch({
   actions, settings, data, loading, cart, setCart, selectedCustomer, setSelectedCustomer,
   selectedAddress, setSelectedAddress, notice, paymentTerms,
 }) {
-  // Props kerangka HP — identik untuk keempat aplikasi.
+  // Props kerangka HP — identik untuk semua aplikasi.
   const shell = {
     user, entities, lingkupGudang, selectedEntity, onSelectEntity,
     notifications, unreadCount, notifProps, onMarkAllRead, onMarkRead, onPollNotifications,
@@ -56,7 +58,7 @@ export default function MobileAppSwitch({
   if (kind === "md") return wrap(<MobileMdApp {...shell} />);
   if (kind !== "sales") {
     if (kind === "driver") return wrap(<MobileDriverApp {...shell} onNavigate={onNavigate} />);
-    const MobileApp = kind === "warehouse" ? MobileWarehouseApp : MobileOpsApp;
+    const MobileApp = { warehouse: MobileWarehouseApp, qc: MobileQualityApp }[kind] || MobileOpsApp;
     return wrap(<MobileApp {...shell} onNavigate={onNavigate}
       initialTab={wantsTanya && MobileApp === MobileOpsApp ? "tanya" : initialTab} />);
   }

@@ -1994,10 +1994,11 @@ async def meta(entity_id: str = "") -> Dict[str, Any]:
     """Kosakata + kebijakan yang BERLAKU — layar tidak boleh menebak keduanya."""
     pol = await _policy(entity_id)
     acc = await accept_all_hold_action(entity_id)
-    from services import qc_inspection_service as _qc
+    from services import inspection_foto, qc_inspection_service as _qc
     return {
         "defect_codes": await defect_codes(entity_id),
         "defect_points": list(_qc.ARTI_POIN),   # G3-C — arti 1 sampai 4 poin
+        "max_photos": inspection_foto.MAKS,
         # Trial 22 Okt (F5) — mati (bawaan) = grade roll diisi petugas QC; layar mewajibkan kolom grade.
         "grade_auto": await _qc.grade_auto(entity_id),
         "kinds": [{"value": k, "label": v} for k, v in KIND_LABEL.items() if k not in (KIND_RANDOM_CHECK, KIND_QC_4POINT)],
