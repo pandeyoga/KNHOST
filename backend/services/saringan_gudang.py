@@ -269,7 +269,8 @@ async def pilihan_datang(query: Dict[str, Any]) -> Dict[str, Any]:
 #: Jenis tugas di aplikasi HP → kueri tugasnya.
 JENIS: Dict[str, Dict[str, Any]] = {
     "inbound": {"flow_type": "inbound"}, "outbound": {"flow_type": "outbound", "task_subtype": {"$ne": "sample_cut"}},
-    "sample_cut": {"flow_type": "outbound", "task_subtype": "sample_cut"}}
+    "sample_cut": {"flow_type": "outbound", "task_subtype": "sample_cut"},
+    "keluar": {"flow_type": "outbound"}}   # G3-B — tab Keluar HP: barang pesanan dan potongan sample dalam satu muatan
 
 
 async def halaman(ids: List[str], skip: int, limit: int) -> List[Dict[str, Any]]:

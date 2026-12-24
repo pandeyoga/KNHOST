@@ -960,8 +960,12 @@ async def pending_cuts(order_id: Optional[str] = None, scope_ids: Optional[List[
     # Cek UI UAT v3 (S6) — kartu Antrean Potong menyebut nomor pesanan (dulu hanya no. roll, gudang menebak SO-nya).
     nums = {o["id"]: o.get("number", "") for o in await db.sales_orders.find(
         {"id": {"$in": list({x["order_id"] for x in out})}}, {"_id": 0, "id": 1, "number": 1}).to_list(len(out) or 1)}
+    # G3-B — nama barang di antrean potong HP (nomor roll saja tidak cukup untuk mencari kainnya).
+    names = {p["id"]: p.get("name", "") for p in await db.products.find(
+        {"id": {"$in": list({x["product_id"] for x in out})}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(out) or 1)}
     for x in out:
         x["order_number"] = nums.get(x["order_id"], "")
+        x["product_name"] = names.get(x["product_id"], "")
     return out
 
 

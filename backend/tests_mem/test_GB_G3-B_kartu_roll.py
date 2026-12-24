@@ -87,7 +87,7 @@ async def test_lepas_tahanan_hanya_yang_berizin(klien, uji):
     assert "lepas" in _kunci(await _kartu(klien, uji["admin"], "RL-TAHAN"))
 
 
-async def test_kode_rak_dikenali_dan_kode_asing_ditolak_dengan_jelas(klien, uji):
+async def test_kode_asing_ditolak_dengan_kalimat_jelas(klien, uji):
     r = await klien.get("/api/wms/hp/kartu-roll", params={"code": "XX-TIDAK-ADA"}, headers=uji["staf"])
     assert r.status_code == 404 and "tidak dikenal" in r.text
 
@@ -97,7 +97,7 @@ async def test_ringkas_menghitung_yang_perlu_dikerjakan(klien, uji):
     assert r.status_code == 200, r.text[:300]
     j = r.json()["jumlah"]
     dasar = (await klien.get("/api/wms/tasks", params={"jenis": "inbound"}, headers=uji["staf"])).json()
-    tunggu = [t for t in dasar if t["status"] not in ("qc_pending", "qc_check", "qc_rejected")]
+    tunggu = [t for t in dasar if t["status"] not in ("qc_pending", "qc_rejected", "escalated")]
     assert j["inbound"] == len(tunggu) >= 1
     assert j["outbound"] >= 1 and j["transfer"] >= 1
     assert "keluar_kas" not in j

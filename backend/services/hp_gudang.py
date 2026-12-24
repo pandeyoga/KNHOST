@@ -15,8 +15,8 @@ from typing import Any, Dict, List, Optional
 from db import db
 from dependencies import has_permission
 
-#: Tugas masuk yang menunggu keputusan pemeriksa mutu = bukan pekerjaan terima.
-TUNGGU_QC = ["qc_pending", "qc_check", "qc_rejected"]
+#: Tugas masuk yang menunggu keputusan orang lain (pemeriksa mutu, manajer) = bukan pekerjaan terima.
+TUNGGU_QC = ["qc_pending", "qc_rejected", "escalated"]
 TUGAS_SELESAI = ["completed", "cancelled", "dispatched"]
 TRANSFER_JALAN = ["waiting_approval", "approved", "picking", "staging", "dispatched", "partially_received", "returning"]
 KEDATANGAN_SELESAI = ["closed", "rejected", "cancelled"]
