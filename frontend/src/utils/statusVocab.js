@@ -24,6 +24,7 @@ export const TONES = ["neutral", "info", "success", "warning", "danger", "specia
 // ── 1. Label per ranah (dipindah 1:1 dari peta lama; istilah tidak diubah) ─────────────────────────────────────
 export const DOMAIN_LABELS = {
   /** G8-A — e-katalog untuk pelanggan (status dihitung server) */
+  etalase: { tampil: "Tampil", terjadwal: "Terjadwal", selesai: "Selesai", mati: "Dimatikan" },   // G5-B
   ekatalog: { aktif: "Aktif", kedaluwarsa: "Lewat masa berlaku", dicabut: "Dicabut" },
   /** dulu `features/wms/inventory/inventoryConstants.jsx` ROLL_STATUS_META */
   roll: {
@@ -126,6 +127,7 @@ export const DOMAIN_TONE = {
   sales_order: { reserved: "neutral", confirmed: "info", picked: "info", shipped: "info", cancelled: "danger" },
   sales_return: { inspecting: "info", inspected: "warning", refund_settled: "success", credit_settled: "success", nego_settled: "success" },
   payment: { unpaid: "neutral" },
+  etalase: { tampil: "success", terjadwal: "info", selesai: "neutral", mati: "neutral" },
   ekatalog: { aktif: "success", kedaluwarsa: "warning", dicabut: "danger" },
   // G2-B — status dokumen dari kamus server
   special_order: { confirmed: "info", in_production: "info", ready: "warning", cancelled: "neutral" },

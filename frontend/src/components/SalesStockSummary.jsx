@@ -6,7 +6,7 @@ import { formatQty } from "../utils/formatters";
  *  FIX-2 (B3a STK-6/SSOT-4) — angka server kini definisi tunggal (Fisik termasuk dialokasikan/proses; Bebas dikurangi
  *  cadangan makloon); cadangan makloon ditampilkan bila ada. Kosakata layar lama (Fisik/Dikunci/Bebas) tidak diubah
  *  (K-13, K-B4-06). Huruf 12 px (B4: ≥ 12 px desktop). */
-export default function SalesStockSummary({ productId, entityId }) {
+export default function SalesStockSummary({ productId, entityId, hanyaBs = false }) {
   const [data, setData] = useState(null);
   useEffect(() => {
     if (!productId) return;
@@ -14,11 +14,13 @@ export default function SalesStockSummary({ productId, entityId }) {
     if (entityId && entityId !== "all") params.entity_id = entityId;
     axios.get(`${API}/sales/stock-summary`, { params }).then((r) => setData(r.data)).catch(() => setData(null));
   }, [productId, entityId]);
-  if (!data?.rows?.length) return null;
+  // G5-B — di popup barang, stok reguler sudah tampil sebagai tiga angka (StokSales); di sini tinggal barang BS.
+  const rows = (data?.rows || []).filter((r) => !hanyaBs || (r.class === "bs" && Number(r.physical) > 0));
+  if (!rows.length) return null;
   const u = data.unit;
   return (
     <div data-testid="sales-stock-summary" className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2 text-[12px]">
-      {data.rows.map((r) => (
+      {rows.map((r) => (
         <div key={r.class} data-testid={`sales-stock-${r.class}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-0.5">
           <b className={r.class === "bs" ? "text-[#9A5B00]" : "text-[#1C1C1E]"}>{r.label}</b>
           <span>Fisik {formatQty(r.physical)} {u}</span>

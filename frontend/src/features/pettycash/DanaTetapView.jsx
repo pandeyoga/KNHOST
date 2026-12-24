@@ -14,21 +14,23 @@
  * (`alasan_isi_ulang`) bila isi ulang terbuka masih ada atau tidak perlu — satu isi ulang terbuka per rekening.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Coins, RefreshCcw, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
+import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import DetailModal from "../../components/DetailModal";
 import EntityBadge from "../../components/EntityBadge";
 import StatusBadge from "../../components/StatusBadge";
 import EmptyState from "../../components/EmptyState";
-import { HelpTip } from "../../components/ListPageParts";
+import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import DocLink from "../documents/preview/DocLink";
+import { Angka } from "../finance/tabelUang";
 import { statusPindahDana } from "../finance/fundtransfer/fundTransferShared";
 import IsiUlangModal from "./IsiUlangModal";
 
@@ -45,7 +47,7 @@ const tandaRp = (n) => `${Number(n) < 0 ? "−" : "+"}${formatCurrency(Math.abs(
 function PdnLink({ d, entityId, perms, testId }) {
   return (
     <DocLink docType="fund_transfer" docId={d.id} number={d.number} entityId={entityId} perms={perms}
-      className="font-mono font-semibold" testId={testId} />
+      className="tabular-nums font-semibold" testId={testId} />
   );
 }
 
@@ -86,78 +88,46 @@ export default function DanaTetapView({ currentUser, selectedEntity = "all" }) {
 
   return (
     <div className="grid gap-3" data-testid="dt-view">
-      <section className="section-card" data-testid="dt-list">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <Coins size={15} aria-hidden="true" className="text-kn-action" />
-            <h2 data-testid="dt-title">Dana tetap</h2>
-            <HelpTip text={TEKS_BANTU} testId="dt-help" />
-            {rows.length > 0 && <span className="text-fs-12 text-kn-text-2" data-testid="dt-count">{rows.length} rekening</span>}
-          </div>
-          <button type="button" data-testid="dt-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-            <RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /></button>
-        </div>
-        <div className="section-body grid gap-2">
-          {tanpa > 0 && (
-            <p className="text-fs-12 text-kn-text-2" data-testid="dt-none-note">
-              {tanpa} rekening kas kecil belum memakai dana tetap.{" "}
-              {keRekening && (
-                <button type="button" className="link-button" data-testid="dt-none-link" onClick={keRekening}>
-                  Atur di Rekening &amp; Saldo</button>
-              )}
-            </p>
+      <ListToolbar testId="dt-toolbar" count={rows.length > 0 ? <span data-testid="dt-count">{rows.length} rekening</span> : null}
+        actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="dt-refresh" onClick={load} />}>
+        <span className="inline-flex items-center gap-1.5">
+          <h2 className="text-fs-16 font-semibold" data-testid="dt-title">Dana tetap</h2>
+          <HelpTip text={TEKS_BANTU} testId="dt-help" />
+        </span>
+      </ListToolbar>
+      {tanpa > 0 && (
+        <p className="text-fs-13 text-kn-text-2" data-testid="dt-none-note">
+          {tanpa} rekening kas kecil belum memakai dana tetap.{" "}
+          {keRekening && (
+            <button type="button" className="link-button" data-testid="dt-none-link" onClick={keRekening}>
+              Atur di Rekening &amp; Saldo</button>
           )}
-          {state === "error" ? <ErrorNotice testId="dt-error" message={error} onRetry={load} /> : (
-            <ResponsiveTable testId="dt-table" rows={rows} rowKey="account_id" rowTestId={(r) => `dt-row-${r.account_id}`}
-              loading={state === "loading" && !data} empty={<span data-testid="dt-empty">{TEKS_KOSONG}</span>}
-              onRowClick={(r) => setRinci(r)} stickyActions
-              columns={[
-                { key: "account_name", header: "Rekening", mobile: "title", render: (r) => (
-                  <span className="block min-w-0">
-                    <button type="button" className="link-button text-left font-bold" data-testid={`dt-open-${r.account_id}`}
-                      onClick={(e) => { e.stopPropagation(); setRinci(r); }}>{r.account_name}</button>
-                    {!scoped && r.entity_id && <span className="mt-0.5 block"><EntityBadge entityId={r.entity_id} /></span>}
-                  </span>) },
-                { key: "dana_tetap", header: "Dana tetap", align: "right", priority: 1, render: (r) => (
-                  <span className="tabular-nums whitespace-nowrap" data-testid={`dt-dana-${r.account_id}`}>{formatCurrency(r.dana_tetap)}</span>) },
-                { key: "saldo_buku", header: "Saldo buku", align: "right", priority: 2, render: (r) => (
-                  <span className="tabular-nums whitespace-nowrap" data-testid={`dt-saldo-${r.account_id}`}>{formatCurrency(r.saldo_buku)}</span>) },
-                { key: "panjar_belum_lpj", header: "Sisa panjar", align: "right", priority: 3, render: (r) => (
-                  <span className="tabular-nums whitespace-nowrap" data-testid={`dt-panjar-${r.account_id}`}>{formatCurrency(r.panjar_belum_lpj)}</span>) },
-                { key: "usulan_isi_ulang", header: "Usulan isi ulang", align: "right", priority: 0, render: (r) => (
-                  <span className={`tabular-nums whitespace-nowrap font-bold ${Number(r.usulan_isi_ulang) > 0 ? "text-kn-text" : "text-kn-text-2"}`}
-                    data-testid={`dt-usulan-${r.account_id}`}>{formatCurrency(r.usulan_isi_ulang)}</span>) },
-                { key: "isi_ulang", header: "Isi ulang", mobile: "field", priority: 4, render: (r) => {
-                  const m = r.isi_ulang_menunggu;
-                  if (m) {
-                    const st = statusPindahDana(m.status);
-                    return (
-                      <span className="block min-w-0">
-                        <PdnLink d={m} entityId={r.entity_id} perms={perms} testId={`dt-pending-${r.account_id}`} />
-                        <span className="mt-0.5 block"><StatusBadge status={m.status} label={st.label} tone={st.tone} icon={st.icon} /></span>
-                      </span>);
-                  }
-                  if (r.sejak) {
-                    return <span className="whitespace-nowrap text-fs-12 text-kn-text-2">Terakhir {formatDate(r.sejak.tanggal || r.sejak.created_at)}</span>;
-                  }
-                  return <span className="text-fs-12 text-kn-text-2">Belum pernah</span>;
-                } },
-              ]}
-              actions={bolehIsi ? (r) => (
-                <div className="flex flex-col items-end gap-1">
-                  <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`dt-refill-${r.account_id}`}
-                    disabled={!r.bisa_isi_ulang} onClick={(e) => { e.stopPropagation(); setIsi(r); }}>
-                    <RefreshCcw size={13} aria-hidden="true" /> Isi ulang</button>
-                  {!r.bisa_isi_ulang && r.alasan_isi_ulang && (
-                    <span className="max-w-[240px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`dt-refill-reason-${r.account_id}`}>
-                      {r.alasan_isi_ulang}</span>
-                  )}
-                </div>
-              ) : undefined}
-            />
-          )}
-        </div>
-      </section>
+        </p>
+      )}
+      {state === "error" ? <ErrorNotice testId="dt-error" message={error} onRetry={load} /> : (
+        <ResponsiveTable testId="dt-table" rows={rows} rowKey="account_id" rowTestId={(r) => `dt-row-${r.account_id}`} what="dana tetap"
+          loading={state === "loading" && !data} empty={<span data-testid="dt-empty">{TEKS_KOSONG}</span>}
+          onRowClick={(r) => setRinci(r)} activeKey={rinci?.account_id}
+          columns={[
+            { key: "account_name", header: "Rekening", mobile: "title", lebar: 220, render: (r) => (
+              <button type="button" className="kn-tautan" data-testid={`dt-open-${r.account_id}`}
+                onClick={(e) => { e.stopPropagation(); setRinci(r); }}>{r.account_name}</button>) },
+            !scoped && { key: "entity_id", header: "PT", render: (r) => <EntityBadge entityId={r.entity_id} /> },
+            { key: "dana_tetap", header: "Dana tetap (Rp)", align: "right", render: (r) => <Angka v={r.dana_tetap} testId={`dt-dana-${r.account_id}`} /> },
+            { key: "saldo_buku", header: "Saldo buku (Rp)", align: "right", render: (r) => <Angka v={r.saldo_buku} testId={`dt-saldo-${r.account_id}`} /> },
+            { key: "panjar_belum_lpj", header: "Sisa panjar (Rp)", align: "right", render: (r) => <Angka v={r.panjar_belum_lpj} testId={`dt-panjar-${r.account_id}`} /> },
+            { key: "usulan_isi_ulang", header: "Usulan isi ulang (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.usulan_isi_ulang} tebal testId={`dt-usulan-${r.account_id}`} /> },
+            { key: "isi_ulang", header: "Isi ulang terakhir", render: (r) => {
+              const m = r.isi_ulang_menunggu;
+              if (m) return <span title={statusPindahDana(m.status).label}><PdnLink d={m} entityId={r.entity_id} perms={perms} testId={`dt-pending-${r.account_id}`} /></span>;
+              return <span className="text-kn-text-2">{r.sejak ? formatDate(r.sejak.tanggal || r.sejak.created_at) : "Belum pernah"}</span>;
+            } },
+          ]}
+          actions={bolehIsi ? (r) => (
+            <Button kecil jenis="biasa" testId={`dt-refill-${r.account_id}`} disabled={!r.bisa_isi_ulang}
+              title={(!r.bisa_isi_ulang && r.alasan_isi_ulang) || undefined} onClick={() => setIsi(r)}>Isi ulang</Button>) : undefined}
+        />
+      )}
 
       {rinci && (
         <DetailModal framed size="lg" label={`Dana tetap ${rinci.account_name}`} testId="dt-detail-modal" onClose={() => setRinci(null)}>
@@ -221,8 +191,8 @@ export function RincianDanaTetap({ pos, perms }) {
                     <td className="whitespace-nowrap">
                       {r.ref_type === "fund_transfer" && r.ref_id ? (
                         <DocLink docType="fund_transfer" docId={r.ref_id} number={r.nomor} entityId={pos.entity_id} perms={perms}
-                          className="font-mono" testId={`dt-detail-ref-${i}`} />
-                      ) : <span className="font-mono">{r.nomor || "—"}</span>}
+                          className="tabular-nums" testId={`dt-detail-ref-${i}`} />
+                      ) : <span className="tabular-nums">{r.nomor || "—"}</span>}
                     </td>
                     <td className="min-w-[160px]">
                       {r.keterangan || "—"}
@@ -259,7 +229,7 @@ export function RincianDanaTetap({ pos, perms }) {
               <li key={pj.kas_id || pj.cash_advance_id} className="flex flex-wrap justify-between gap-2 text-fs-13"
                 data-testid={`dt-detail-advance-${pj.cash_advance_id}`}>
                 <span className="min-w-0">
-                  <span className="font-mono font-semibold">{pj.nomor || "—"}</span> · {pj.kegiatan || "—"} · {pj.pemohon || "—"}
+                  <span className="tabular-nums font-semibold">{pj.nomor || "—"}</span> · {pj.kegiatan || "—"} · {pj.pemohon || "—"}
                   <span className="block text-fs-12 text-kn-text-2">
                     {pj.keadaan_label || "Belum LPJ"} · dicairkan {formatDate(pj.tanggal)}
                     {pj.lpj_nomor ? ` · ${pj.lpj_nomor}` : ""}

@@ -109,10 +109,10 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
   if (!rows.length) {
     return (
       <div data-testid="penalty-panel-empty"
-        className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3 text-center">
-        <BadgeDollarSign size={20} className="mx-auto mb-1 text-[#C4C5CC]" />
-        <p className="text-[11.5px] font-semibold text-[#3C3C43]">Belum ada denda keterlambatan.</p>
-        <p className="text-[10.5px] text-[#6B6B73]">
+        className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3 text-center">
+        <BadgeDollarSign size={20} className="mx-auto mb-1 text-kn-text-2" />
+        <p className="text-fs-12 font-semibold text-kn-neutral">Belum ada denda keterlambatan.</p>
+        <p className="text-fs-12 text-kn-text-2">
           Usulan denda dibuat otomatis saat baris jadwal melewati jatuh tempo + masa tenggang.
         </p>
       </div>
@@ -122,7 +122,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
   return (
     <div data-testid="penalty-panel" className="space-y-1.5">
       {err && !dialog && <div className="notice-bar danger !py-1.5" data-testid="penalty-error">
-        <span className="text-[11.5px]">{err}</span></div>}
+        <span className="text-fs-12">{err}</span></div>}
       {groupByCustomer(rows).map((g, gi, groups) => (
         <div key={g.key || `g${gi}`} className="space-y-1.5" data-testid={`penalty-group-${gi}`}>
           {groups.length > 1 && (
@@ -138,19 +138,19 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
             const asal = sourceText(p.policy_snapshot?.sources);
             return (
               <div key={p.id} data-testid={`penalty-row-${p.id}`}
-                className="rounded-md border border-[#EFF0F2] bg-white px-2.5 py-2">
+                className="rounded-md border border-kn-divider bg-white px-2.5 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <button type="button" data-testid={`penalty-trace-${p.id}`}
                         onClick={() => openTrace({ docType: "penalty", docId: p.id, number: p.number })}
-                        className="text-[11.5px] font-bold text-[#0058CC] hover:underline">
+                        className="text-fs-12 font-bold text-kn-action hover:underline">
                         {p.number}
                       </button>
-                      <span className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide"
+                      <span className="rounded px-1.5 py-0.5 text-fs-12 font-bold"
                         style={{ background: meta.bg, color: meta.fg }}>{meta.label}</span>
                     </div>
-                    <p className="truncate text-[10.5px] text-[#6B6B73]">
+                    <p className="truncate text-fs-12 text-kn-text-2">
                       {p.line_label} · jatuh tempo {(p.due_date || "").slice(0, 10)} · telat {p.days_late} hari
                       {Number(p.days_prior || 0) > 0 ? ` (${p.billable_days} hari di nota ini)` : ""}
                       {p.reason_label ? ` · ${p.reason_label}` : ""}
@@ -162,7 +162,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                       </p>
                     )}
                     {(p.explain || []).length > 0 && (
-                      <p className="truncate text-[9.5px] text-[#9A9BA3]" title={(p.explain || []).join(" · ")}>
+                      <p className="truncate text-fs-12 text-kn-text-2" title={(p.explain || []).join(" · ")}>
                         {(p.explain || [])[2] || (p.explain || [])[0]}
                       </p>
                     )}
@@ -171,29 +171,29 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[12.5px] font-bold tabular-nums" data-testid={`penalty-amount-${p.id}`}>
+                    <span className="text-fs-13 font-bold tabular-nums" data-testid={`penalty-amount-${p.id}`}>
                       {money(p.amount)}
                     </span>
                     {canIssue && p.status === "draft" && (
-                      <button type="button" className="secondary-button !py-1" data-testid={`penalty-issue-${p.id}`}
+                      <button type="button" className="secondary-button btn-sm" data-testid={`penalty-issue-${p.id}`}
                         disabled={busy === p.id} onClick={() => act("issue", p)}>
                         {busy === p.id ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Terbitkan
                       </button>
                     )}
                     {(canAdjust || canWaive) && ["draft", "issued", "adjusted"].includes(p.status) && (
                       <>
-                        {canAdjust && <button type="button" className="secondary-button !py-1" data-testid={`penalty-adjust-${p.id}`}
+                        {canAdjust && <button type="button" className="secondary-button btn-sm" data-testid={`penalty-adjust-${p.id}`}
                           onClick={() => { setErr(""); setDialog({ kind: "adjust", row: p }); setAmount(String(p.amount)); }}>
                           <PencilLine size={12} /> Ubah Nominal
                         </button>}
-                        {canWaive && <button type="button" className="secondary-button !py-1" data-testid={`penalty-waive-${p.id}`}
+                        {canWaive && <button type="button" className="secondary-button btn-sm" data-testid={`penalty-waive-${p.id}`}
                           onClick={() => { setErr(""); setDialog({ kind: "waive", row: p }); }}>
                           <Ban size={12} /> Bebaskan
                         </button>}
                       </>
                     )}
                     {canPay && ["issued", "adjusted"].includes(p.status) && (
-                      <button type="button" className="secondary-button !py-1" data-testid={`penalty-pay-${p.id}`}
+                      <button type="button" className="secondary-button btn-sm" data-testid={`penalty-pay-${p.id}`}
                         onClick={() => openPay(p)}>
                         <Receipt size={12} /> Catat Bayar
                       </button>
@@ -231,7 +231,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                 <label className="kicker">Nominal</label>
                 <MoneyInput testId="penalty-dialog-amount" className="field tabular-nums" value={amount} onChange={(v) => setAmount(v)} />
                 {dialog.kind === "pay" && (
-                  <p className="text-[10.5px] text-[#6B6B73]" data-testid="penalty-dialog-paid-info">
+                  <p className="text-fs-12 text-kn-text-2" data-testid="penalty-dialog-paid-info">
                     Sudah dibayar {money(dialog.row.paid_amount || 0)} · sisa {money(Math.max(0, Number(dialog.row.amount || 0) - Number(dialog.row.paid_amount || 0)))}
                   </p>
                 )}
@@ -244,7 +244,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                   data-testid="penalty-dialog-account" placeholder="Pilih rekening…"
                   options={accounts.map((a) => ({ value: a.id, label: `${a.name}${a.account_number ? ` · ${a.account_number}` : ""}` }))} />
                 {!accountId && (
-                  <p className="flex items-center gap-1 text-[10.5px] text-[#8C4A00]" data-testid="penalty-dialog-account-hint">
+                  <p className="flex items-center gap-1 text-fs-12 text-kn-warning-text" data-testid="penalty-dialog-account-hint">
                     <AlertTriangle size={11} /> Pilih rekening penerima dulu.
                   </p>
                 )}
@@ -266,9 +266,9 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                   placeholder="Mis. hasil pembicaraan dengan pelanggan…" />
               </div>
             )}
-            {err && <div className="notice-bar danger !py-1.5" data-testid="penalty-dialog-error"><span className="text-[11.5px]">{err}</span></div>}
+            {err && <div className="notice-bar danger !py-1.5" data-testid="penalty-dialog-error"><span className="text-fs-12">{err}</span></div>}
             {dialog.kind !== "pay" && !reasonCode && (
-              <p className="flex items-center gap-1 text-[10.5px] text-[#8C4A00]">
+              <p className="flex items-center gap-1 text-fs-12 text-kn-warning-text">
                 <AlertTriangle size={11} /> Pilih label alasan dulu — server akan menolak tanpa alasan.
               </p>
             )}

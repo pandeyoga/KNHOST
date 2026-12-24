@@ -425,7 +425,9 @@ test.each(Object.keys(BUILTIN.permissions))("U6 — titik masuk form, peran bawa
   // Rekonsiliasi: BankReconciliationView memberi `onRecordReceipt` hanya bila `ar_receipt.create` (dicek statik di bawah).
   await mount(<ReconLinesTable lines={LINES} busy="" onAction={() => {}} onOpenMatch={() => {}} onError={() => {}} onNotify={() => {}}
     onRecordReceipt={terima ? () => {} : null} perms={perms} />);
+  await act(async () => { q("recon-line-lin").click(); });   // G7-L4: tindakan ada di jendela rincian mutasi
   cek.push(["Rekonsiliasi (masuk)", Boolean(q("recon-record-receipt-lin")), terima]);
+  await act(async () => { q("recon-line-lout").click(); });
   cek.push(["Rekonsiliasi (keluar)", Boolean(q("recon-contrabon-lout")),
     (can(perms, "contra_bon", "pay") && can(perms, "contra_bon", "view")) || (can(perms, "vendor_bill", "pay") && can(perms, "vendor_bill", "view"))]);
   await act(async () => { roots[0].unmount(); }); roots = []; document.body.innerHTML = "";

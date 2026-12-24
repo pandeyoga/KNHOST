@@ -112,7 +112,9 @@ async def finance_tower(scope: Optional[Dict[str, Any]] = None,
     ar_rep = await ar.aging_report((scope or {}).get("entity_id")
                                    or (entity_id if entity_id and entity_id != "all" else None))
     ar_tot = ar_rep.get("totals", {})
-    bi_data = await bi.finance_bi(year, scope, entity_ids or ([entity_id] if entity_id else []))
+    # G7-L4 — tren, marjin, dan rasio dihitung SAMPAI HARI INI seperti laba-rugi di atas dan Laporan Keuangan. Dulu setahun
+    # penuh: jurnal bertanggal sesudah hari ini (mis. penyusutan akhir bulan) membuat marjin tidak cocok dengan labanya.
+    bi_data = await bi.finance_bi(year, scope, entity_ids or ([entity_id] if entity_id else []), sampai=today)
 
     # Pola UI 16 Nov (M32) — `customer_id` ikut dikirim: nama di "Piutang Terbesar" membuka kartu pelanggan (baca saja).
     ar_top = [
@@ -124,6 +126,7 @@ async def finance_tower(scope: Optional[Dict[str, Any]] = None,
 
     return {
         "period": {"month": ym, "year": year},
+        "as_of": today,
         "cash": cash,
         "ar": {
             "outstanding": ar_tot.get("total", 0),

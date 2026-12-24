@@ -1,8 +1,8 @@
 // G4-B T5 (keputusan pemilik B12, 29 Nov: "Peran kustom ber-Akuntansi tanpa Kas & Bank tidak sampai ke tab 'Akun per
-// rekening' — beri jalan dari menu Akuntansi? Ya") — tab "Akun per Rekening" di Akuntansi & Pajak › Buku Besar (view yang
-// SAMA `kas-per-rekening`; syarat server tetap `accounting.manage`, `access_modules.VIEW_ACTION_REQUIREMENTS`). Dibuka dari
-// Buku Besar, bilah tab Buku Besar yang tampil; dibuka dari Kas & Bank (tab tersembunyi), bilah Kas & Bank menyorot
-// Rekening & Saldo seperti dulu (`hubForView(view, role, menu aktif)`).
+// rekening' — beri jalan dari menu Akuntansi? Ya"). G7-L4 — alat sekali pakai itu kini satu tempat: Pengaturan › Keuangan &
+// Pajak › Akun per Rekening (view yang SAMA `kas-per-rekening`; syarat server tetap `accounting.manage`,
+// `access_modules.VIEW_ACTION_REQUIREMENTS`). Yang dijaga: peran Akuntansi tanpa Kas & Bank tetap sampai ke sana, dan tautan
+// lama (Rekening & Saldo, antrean persetujuan, Posting Gagal) membuka tempat barunya.
 import builtin from "./fixtures/access_builtin_fixture.json";
 import navFixture from "./fixtures/access_nav_fixture.json";
 import { HUB_TABS, hubForView, hubTabsForRole, resolveActiveNavId, resolveDeepLinkTarget } from "../navigationConfig";
@@ -13,42 +13,41 @@ const AKUNTANSI_KELOLA = { accounting: ["view", "create", "void", "manage"], per
 const login = (role, permissions) => setAccessContext({
   role, permissions, view_resources: builtin.view_resources, hidden_views: [], view_actions: builtin.view_actions,
 });
+const views = (tabs) => tabs.map((t) => t.view);
 
 beforeAll(() => { registerDynamicRoles(navFixture); });
 afterEach(() => setAccessContext(null));
 
-test("tab Akun per Rekening ada di Buku Besar dan tetap tab tersembunyi di Kas & Bank", () => {
-  expect(HUB_TABS.ledger.map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening",
-    "recurring-journals"]);   // G6-A (VB-3) — + Jurnal Berulang
-  expect(HUB_TABS.ledger.find((t) => t.view === "kas-per-rekening")).toMatchObject({ label: "Akun per Rekening" });
-  expect(HUB_TABS["cash-bank"].find((t) => t.view === "kas-per-rekening")).toMatchObject({ hidden: true, aliasOf: "bank-accounts" });
+test("Akun per Rekening dan Uang Muka Pemasok hanya di Pengaturan › Keuangan & Pajak", () => {
+  expect(views(HUB_TABS.ledger)).toEqual(["general-ledger", "chart-of-accounts", "recurring-journals"]);   // G6-A — + Jurnal Berulang
+  for (const id of ["kas-per-rekening", "uang-muka-pemasok"]) {
+    expect(Object.keys(HUB_TABS).filter((h) => views(HUB_TABS[h]).includes(id))).toEqual(["settings-finance"]);
+  }
 });
 
-test("peran Akuntansi (kelola) tanpa Kas & Bank: jalan dari menu Akuntansi › Buku Besar", () => {
+test("peran Akuntansi (kelola) tanpa Kas & Bank: tetap sampai ke alatnya", () => {
   login(ROLE, AKUNTANSI_KELOLA);
-  expect(hubTabsForRole("ledger", ROLE).map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening",
-    "recurring-journals"]);   // G6-A — Jurnal Berulang (`accounting.view`)
-  expect(hubTabsForRole("cash-bank", ROLE).map((t) => t.view)).not.toContain("bank-accounts");   // tanpa Rekening & Saldo
-  expect(resolveDeepLinkTarget("kas-per-rekening", ROLE)).toMatchObject({ navId: "ledger", view: "kas-per-rekening" });
-  const hub = hubForView("kas-per-rekening", ROLE, "ledger");
-  expect(hub).toMatchObject({ hubId: "ledger", activeTab: "kas-per-rekening" });
-  expect(hub.tabs.map((t) => t.view)).toContain("kas-per-rekening");
+  expect(views(hubTabsForRole("cash-bank", ROLE))).not.toContain("bank-accounts");   // tanpa Rekening & Saldo
+  expect(views(hubTabsForRole("settings-finance", ROLE))).toEqual(expect.arrayContaining(["kas-per-rekening", "uang-muka-pemasok"]));
+  for (const id of ["kas-per-rekening", "uang-muka-pemasok"]) {
+    expect(resolveDeepLinkTarget(id, ROLE)).toMatchObject({ navId: "settings-finance", view: id });
+    expect(hubForView(id, ROLE)).toMatchObject({ hubId: "settings-finance", activeTab: id });
+  }
 });
 
 test("tanpa izin kelola akuntansi: tab tidak tampil dan layar tidak bisa dituju", () => {
   login(ROLE, { accounting: ["view"], period: ["view"] });
-  expect(hubTabsForRole("ledger", ROLE).map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts",
-    "recurring-journals"]);   // G6-A — Jurnal Berulang butuh `accounting.view` saja
+  expect(views(hubTabsForRole("ledger", ROLE))).toEqual(["general-ledger", "chart-of-accounts", "recurring-journals"]);
+  expect(views(hubTabsForRole("settings-finance", ROLE))).not.toContain("kas-per-rekening");
   expect(resolveDeepLinkTarget("kas-per-rekening", ROLE)).toBeNull();
+  expect(resolveDeepLinkTarget("uang-muka-pemasok", ROLE)).toBeNull();
 });
 
-test("Admin: dari Kas & Bank tetap bilah Kas & Bank (sorot Rekening & Saldo); dari Buku Besar bilah Buku Besar", () => {
-  expect(hubForView("kas-per-rekening", "admin", "cash-bank")).toMatchObject({ hubId: "cash-bank", activeTab: "bank-accounts" });
-  expect(hubForView("kas-per-rekening", "admin", "ledger")).toMatchObject({ hubId: "ledger", activeTab: "kas-per-rekening" });
-  expect(hubForView("kas-per-rekening", "admin")).toMatchObject({ hubId: "cash-bank" });   // tanpa menu aktif: hub utama
-  // Sorotan menu mengikuti menu yang sedang dibuka bila view ada di keduanya.
-  expect(resolveActiveNavId("kas-per-rekening", "ledger", "admin")).toBe("ledger");
-  expect(resolveActiveNavId("kas-per-rekening", "cash-bank", "admin")).toBe("cash-bank");
+test("Admin: tautan lama dari Kas & Bank atau Buku Besar membuka tempat barunya, sorotan menu ikut", () => {
+  for (const menu of ["cash-bank", "ledger", undefined]) {
+    expect(hubForView("kas-per-rekening", "admin", menu)).toMatchObject({ hubId: "settings-finance", activeTab: "kas-per-rekening" });
+  }
+  expect(resolveActiveNavId("kas-per-rekening", "cash-bank", "admin")).toBe("settings-finance");
 });
 
 test("view lain yang hanya ada di satu hub tidak berubah", () => {

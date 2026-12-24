@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, resolve_scope_ids
+from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, resolve_scope_ids
 from services import makloon_wip_service as wip
 
 router = APIRouter(prefix="/api")
@@ -27,7 +27,7 @@ async def list_wip(request: Request, entity_id: Optional[str] = None, line: Opti
     (izin lihat HPP yang sudah ada); tanpa izin itu server tidak mengirim angkanya."""
     actor = await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
-    query = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    query = await cakupan_daftar("makloon_orders", {}, ctx, entity_id)
     from services import line_scope as _lines
     query = _lines.narrow(query, actor, line)   # FASE L — pagar & penyaring lini (sama dengan daftar Order Makloon)
     active = getattr(ctx, "active_entity_id", "") or ""
@@ -89,7 +89,7 @@ async def article_chain(product_id: str, request: Request, entity_id: Optional[s
     hanya untuk `costing.view`. Cakupan PT = sama dengan daftar posisi."""
     actor = await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
-    query = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    query = await cakupan_daftar("makloon_orders", {}, ctx, entity_id)
     from services import line_scope as _lines
     query = _lines.narrow(query, actor, None)
     out = await wip.rantai_artikel(

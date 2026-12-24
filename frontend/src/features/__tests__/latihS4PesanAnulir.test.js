@@ -54,7 +54,8 @@ test("penolakan anulir tetap tampil walau ringkasan selesai dimuat sesudahnya", 
     createRoot(host).render(<CashManagementView currentUser={{ role: "manager", permissions: { cash: ["*"] } }} selectedEntity="ent_ksc" />);
   });
   await flush();
-  const tombol = q(host, "void-cash-cash_1");
+  await act(async () => { q(host, "cash-row-cash_1").dispatchEvent(new MouseEvent("click", { bubbles: true })); });   // rincian baris
+  const tombol = q(document.body, "void-cash-cash_1");
   expect(tombol).not.toBeNull();
   await act(async () => { tombol.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   await flush();

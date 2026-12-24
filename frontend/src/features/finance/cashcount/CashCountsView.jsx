@@ -4,7 +4,7 @@
  *
  * Templat daftar (`04_POLA_UI` §2.A): judul satu baris (+ ?) · bilah daftar (cari · Status ▾ · Perlakuan ▾ · Rekening ▾ ·
  * jumlah · + Hitung) · tabel nomor, dihitung, rekening, saldo buku, uang fisik, selisih, status · aksi baris di kolom
- * kanan · halaman + Unduh CSV. Nomor = `DocLink` → pratinjau dokumen (registri `cash_count`, kaki: Jejak + Buka layar
+ * kanan · halaman + Unduh CSV. Klik baris = rincian (G7-L4: perlakuan, alasan, dan keterangan yang dulu bertumpuk di baris). Nomor = `DocLink` → pratinjau dokumen (registri `cash_count`, kaki: Jejak + Buka layar
  * penuh). Saringan Perlakuan "Piutang karyawan" = daftar piutang karyawan dari opname (§7.8.6; parameter server
  * `perlakuan`, ikut ke unduhan).
  *
@@ -22,13 +22,16 @@
  * (`focusDoc` `cash_count` → pratinjau), Meja Keuangan "Buka layar penuh" (`focusDoc` `bank_account` → saringan rekening).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Calculator, Check, Plus, RotateCw, XCircle } from "lucide-react";
+import { Calculator, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
 import FocusNotice from "../../../components/FocusNotice";
-import KNSelect from "../../../components/KNSelect";
+import FilterSelect from "../../../components/FilterSelect";
 import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
@@ -42,9 +45,10 @@ import { askConfirm, askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { entityShortById } from "../../../utils/entityLabel";
 import { notifySuccess } from "../../../utils/feedback";
-import { formatCurrency, formatDateTime } from "../../../utils/formatters";
+import { formatCurrency, formatDate, formatDateTime } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
 import DocLink from "../../documents/preview/DocLink";
+import { Angka } from "../tabelUang";
 import CashCountApproveModal from "./CashCountApproveModal";
 import CashCountForm from "./CashCountForm";
 import {
@@ -67,6 +71,8 @@ const CSV = [
   { key: "catatan", header: "Catatan" },
 ];
 
+const keOpsi = (list) => list.map((o) => ({ key: o.value, label: o.label }));
+
 export default function CashCountsView({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
   const perms = currentUser?.permissions;
   const nav = useAppNav();
@@ -80,6 +86,7 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
   const [hitung, setHitung] = useState(null);      // { accountId } — pop-up Hitung terbuka
   const [setujui, setSetujui] = useState(null);    // opname yang sedang disetujui
   const [rekening, setRekening] = useState([]);
+  const [rinciId, setRinciId] = useState("");
   const [err, setErr] = useState("");
   const [sibukId, setSibukId] = useState("");
   const intent = useIntentKey("opka");
@@ -106,6 +113,8 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
   }), [scoped, selectedEntity, status, perlakuan, rekeningId]);
   const paged = usePagedList("/cash-counts", { pageSize: 25, params, search: cari });
   const rows = paged.items || [];
+  const rinci = rows.find((d) => d.id === rinciId) || null;
+  const tersaring = Boolean(cari.trim() || status || perlakuan || rekeningId);
 
   const fokus = useFocusDoc(focusDoc, ["cash_count", "bank_account"], (id, fd) => {
     if (fd.focus_type === "bank_account") {   // Meja Keuangan "Buka layar penuh": riwayat opname rekening itu
@@ -181,122 +190,49 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
       <ListToolbar testId="opk-toolbar"
         count={paged.total > 0 ? <span data-testid="opk-count">{paged.total} opname</span> : null}
         actions={can(perms, "cash", "create") ? (
-          <button type="button" className="primary-button whitespace-nowrap" data-testid="opk-create"
-            onClick={() => setHitung({ accountId: rekeningId })}>
-            <Plus size={14} aria-hidden="true" /> Hitung kas
-          </button>
+          <Button jenis="utama" icon={Plus} testId="opk-create" onClick={() => setHitung({ accountId: rekeningId })}>Hitung kas</Button>
         ) : null}>
-        <SearchInput testId="opk-search" placeholder="Cari nomor, rekening, penghitung, karyawan" value={cari} onChange={setCari}
-          className="min-w-[200px] flex-1 sm:max-w-[300px]" />
-        <KNSelect data-testid="opk-status" aria-label="Status" className="field !w-auto min-w-[180px]" value={status}
-          options={PILIHAN_STATUS} onValueChange={(v) => setStatus(v || "")} />
-        <KNSelect data-testid="opk-treatment" aria-label="Perlakuan" className="field !w-auto min-w-[170px]" value={perlakuan}
-          options={PILIHAN_PERLAKUAN} onValueChange={(v) => setPerlakuan(v || "")} />
-        <KNSelect data-testid="opk-account" aria-label="Rekening" className="field !w-auto min-w-[200px]" value={rekeningId}
-          options={opsiRekening} onValueChange={(v) => setRekeningId(v || "")} />
+        <SearchInput testId="opk-search" placeholder="Cari nomor, rekening, penghitung, karyawan" value={cari} onChange={setCari} />
+        <FilterSelect testId="opk-status" ariaLabel="Status" value={status} onChange={setStatus} options={keOpsi(PILIHAN_STATUS)} />
+        <FilterSelect testId="opk-treatment" ariaLabel="Perlakuan" value={perlakuan} onChange={setPerlakuan} options={keOpsi(PILIHAN_PERLAKUAN)} />
+        <FilterSelect testId="opk-account" ariaLabel="Rekening" value={rekeningId} onChange={setRekeningId} options={keOpsi(opsiRekening)} />
       </ListToolbar>
 
-      <div className="section-card" data-testid="opk-list">
-        {paged.error ? (
-          <div className="section-pad"><ErrorNotice message={paged.error} onRetry={paged.refresh} testId="opk-list-error" /></div>
-        ) : paged.loading && rows.length === 0 ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="opk-loading">Memuat opname kas…</div>
-        ) : rows.length === 0 ? (
-          <div className="section-pad text-center text-fs-13 text-kn-text-2" data-testid="opk-empty">
-            {cari.trim() || status || perlakuan || rekeningId ? "Tidak ada opname yang cocok dengan saringan." : "Belum ada opname kas."}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="opk-table">
-              <thead><tr>
-                <th>Nomor</th><th>Dihitung</th><th>Rekening</th><th className="text-right">Saldo buku</th>
-                <th className="text-right">Uang fisik</th><th className="text-right">Selisih</th><th>Status</th>
-                <th className="col-sticky-end text-right">Aksi</th>
-              </tr></thead>
-              <tbody>
-                {rows.map((d) => {
-                  const st = statusOpname(d.status);
-                  return (
-                    <tr key={d.id} data-testid={`opk-row-${d.id}`} className={d.id === sorot ? "row-focus" : undefined}>
-                      <td className="whitespace-nowrap">
-                        <DocLink docType="cash_count" docId={d.id} number={d.number} entityId={d.entity_id} perms={perms}
-                          className="font-mono font-semibold" testId={`opk-open-${d.id}`} />
-                        {!scoped && <span className="block text-fs-12 text-kn-text-2">{entityShortById(entities, d.entity_id, "")}</span>}
-                      </td>
-                      <td className="whitespace-nowrap">
-                        {d.dihitung_pada ? formatDateTime(d.dihitung_pada) : "—"}
-                        <span className="block text-fs-12 text-kn-text-2">{d.penghitung?.name || d.created_by || ""}</span>
-                      </td>
-                      <td className="min-w-[180px]">
-                        {d.account_name}
-                        <span className="block text-fs-12 text-kn-text-2">{jenisKas(d)}</span>
-                      </td>
-                      <td className="text-right tabular-nums">{formatCurrency(d.saldo_buku)}</td>
-                      <td className="text-right tabular-nums">{formatCurrency(d.jumlah_fisik)}</td>
-                      <td className={`text-right tabular-nums font-semibold ${selisihNada(d)}`} data-testid={`opk-diff-${d.id}`}>
-                        {selisihTeks(d)}
-                      </td>
-                      <td>
-                        <StatusBadge status={d.status} label={st.label} tone={st.tone} icon={st.icon} testId={`opk-status-${d.id}`} />
-                        {d.perlakuan_label && (
-                          <span className="mt-0.5 block text-fs-12 text-kn-text-2" data-testid={`opk-treatment-${d.id}`}>
-                            {d.perlakuan_label}{d.karyawan_nama ? ` · ${d.karyawan_nama}` : ""}
-                          </span>
-                        )}
-                        {d.status === "ditolak" && d.alasan_tolak && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-text-2">{d.alasan_tolak}</span>
-                        )}
-                        {d.status === "batal" && d.alasan_batal && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-text-2" data-testid={`opk-cancel-note-${d.id}`}>
-                            {d.alasan_batal}
-                          </span>
-                        )}
-                        {/* G2-fix putaran 5 (N3) — pembalik belum tuntas: menahan opname lain di rekening ini. */}
-                        {ketBatalTertunda(d) && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-warning-text" data-testid={`opk-cancel-pending-${d.id}`}>
-                            {ketBatalTertunda(d)}
-                          </span>
-                        )}
-                        {d.terbit_error && d.status === "menunggu_persetujuan" && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-danger-text" data-testid={`opk-publish-error-${d.id}`}>
-                            Kas belum terbit: {d.terbit_error}
-                          </span>
-                        )}
-                        {/* G2-fix putaran 3 — keterangan (bukan kegagalan): mengapa tidak dibukukan sendiri. */}
-                        {d.alasan_menunggu && d.status === "menunggu_persetujuan" && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-text-2" data-testid={`opk-wait-note-${d.id}`}>
-                            {d.alasan_menunggu}
-                          </span>
-                        )}
-                        {d.potret_basi && d.status === "menunggu_persetujuan" && (
-                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-warning-text" data-testid={`opk-stale-${d.id}`}>
-                            {d.potret_basi}
-                          </span>
-                        )}
-                      </td>
-                      <td className="col-sticky-end text-right">
-                        <BarisAksi d={d} aksi={aksiOpname(d, perms, currentUser)} mati={sibukId === d.id}
-                          onSetujui={() => setSetujui(d)} onTolak={() => tolak(d)} onBatal={() => batal(d)}
-                          onTeruskan={() => teruskan(d)} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {!paged.error && paged.total > 0 && (
-          <div className="px-3 pb-3">
-            <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
-              loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="opk-pager" label="opname"
-              exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: "opname-kas" }}
-              exportSpec={{ dataset: "cash_counts", label: "opname-kas", search: cari,
-                filters: [["status", "eq", status], ["perlakuan", "eq", perlakuan], ["account_id", "eq", rekeningId]],
-                sort: [{ key: "dihitung_pada", dir: "desc" }] }} />
-          </div>
-        )}
-      </div>
+      <ResponsiveTable testId="opk-table" rows={rows} rowTestId={(d) => `opk-row-${d.id}`} what="opname kas" activeKey={rinciId || sorot || undefined}
+        onRowClick={(d) => setRinciId(d.id)} loading={paged.loading && rows.length === 0} error={paged.error || ""} onRetry={paged.refresh}
+        filtered={tersaring} onReset={() => { setCari(""); setStatus(""); setPerlakuan(""); setRekeningId(""); }}
+        empty={tersaring ? "Tidak ada opname yang cocok dengan saringan." : "Belum ada opname kas."}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (d) => (
+            <DocLink docType="cash_count" docId={d.id} number={d.number} entityId={d.entity_id} perms={perms}
+              className="font-semibold" testId={`opk-open-${d.id}`} />) },
+          !scoped && { key: "entity_id", header: "PT", render: (d) => entityShortById(entities, d.entity_id, "–") },
+          { key: "dihitung_pada", header: "Dihitung", mobile: "subtitle", render: (d) => formatDate(d.dihitung_pada) || "–" },
+          { key: "account_name", header: "Rekening", lebar: 210 },
+          { key: "saldo_buku", header: "Saldo buku (Rp)", align: "right", render: (d) => <Angka v={d.saldo_buku} /> },
+          { key: "jumlah_fisik", header: "Uang fisik (Rp)", align: "right", render: (d) => <Angka v={d.jumlah_fisik} /> },
+          { key: "selisih", header: "Selisih", align: "right", mobile: "amount", render: (d) => (
+            <span className={`tabular-nums font-semibold ${selisihNada(d)}`} data-testid={`opk-diff-${d.id}`}>{selisihTeks(d)}</span>) },
+          { key: "status", header: "Status", mobile: "badge", render: (d) => <StatusOpname d={d} testId={`opk-status-${d.id}`} /> },
+        ]}
+        actions={(d) => <BarisAksi d={d} aksi={aksiOpname(d, perms, currentUser)} mati={sibukId === d.id}
+          onSetujui={() => setSetujui(d)} onTolak={() => tolak(d)} onBatal={() => batal(d)} onTeruskan={() => teruskan(d)} />}
+        footer={!paged.error && paged.total > 0 ? (
+          <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
+            loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="opk-pager" label="opname"
+            exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: "opname-kas" }}
+            exportSpec={{ dataset: "cash_counts", label: "opname-kas", search: cari,
+              filters: [["status", "eq", status], ["perlakuan", "eq", perlakuan], ["account_id", "eq", rekeningId]],
+              sort: [{ key: "dihitung_pada", dir: "desc" }] }} />) : null} />
+
+      {rinci && (
+        <DetailPopup open onClose={() => setRinciId("")} testId="opk-detail" title={`Opname ${rinci.number || ""}`} subtitle={`${rinci.account_name} · ${jenisKas(rinci)}`}
+          badges={<StatusOpname d={rinci} />}
+          footer={<BarisAksi d={rinci} rincian aksi={aksiOpname(rinci, perms, currentUser)} mati={sibukId === rinci.id}
+            onSetujui={() => { setRinciId(""); setSetujui(rinci); }} onTolak={() => tolak(rinci)} onBatal={() => batal(rinci)} onTeruskan={() => teruskan(rinci)} />}>
+          <RincianOpname d={rinci} aksi={aksiOpname(rinci, perms, currentUser)} pt={entityShortById(entities, rinci.entity_id, "–")} />
+        </DetailPopup>
+      )}
 
       {hitung && (
         <CashCountForm open onClose={() => setHitung(null)} entityId={scoped ? selectedEntity : ""}
@@ -315,44 +251,52 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
   );
 }
 
-function BarisAksi({ d, aksi, mati, onSetujui, onTolak, onBatal, onTeruskan }) {
+function StatusOpname({ d, testId }) {
+  const st = statusOpname(d.status);
+  return <StatusBadge status={d.status} label={st.label} tone={st.tone} icon={st.icon} testId={testId} />;
+}
+
+/** Rincian satu opname: angka, siapa yang menghitung, perlakuan, lalu keterangan yang menahan atau menjelaskannya. */
+function RincianOpname({ d, aksi, pt }) {
   // Kalimat alasan tiap tombol nonaktif, tanpa kembar (sedang diproses = satu kalimat untuk semua tombol).
   const alasan = [...new Set([aksi.setujui, aksi.tolak, aksi.batal, aksi.teruskan].map((a) => a?.alasan).filter(Boolean))];
-  if (!aksi.setujui && !aksi.tolak && !aksi.batal && !aksi.teruskan) return null;
+  const menunggu = d.status === "menunggu_persetujuan";
+  const isi = [["PT", pt], ["Dihitung", d.dihitung_pada ? formatDateTime(d.dihitung_pada) : "–"], ["Penghitung", d.penghitung?.name || d.created_by || "–"],
+    ["Saldo buku", formatCurrency(d.saldo_buku)], ["Uang fisik", formatCurrency(d.jumlah_fisik)], ["Selisih", <span className={selisihNada(d)}>{selisihTeks(d)}</span>],
+    d.perlakuan_label && ["Perlakuan", <span data-testid={`opk-treatment-${d.id}`}>{d.perlakuan_label}{d.karyawan_nama ? ` · ${d.karyawan_nama}` : ""}</span>],
+    d.status === "ditolak" && d.alasan_tolak && ["Alasan ditolak", d.alasan_tolak],
+    d.status === "batal" && d.alasan_batal && ["Alasan batal", <span data-testid={`opk-cancel-note-${d.id}`}>{d.alasan_batal}</span>],
+    ["Catatan", d.catatan || "–"]].filter(Boolean);
+  const ket = [
+    // G2-fix putaran 5 (N3) — pembalik belum tuntas: menahan opname lain di rekening ini.
+    ketBatalTertunda(d) && ["cancel-pending", "text-kn-warning-text", ketBatalTertunda(d)],
+    menunggu && d.terbit_error && ["publish-error", "text-kn-danger-text", `Kas belum terbit: ${d.terbit_error}`],
+    // G2-fix putaran 3 — keterangan (bukan kegagalan): mengapa tidak dibukukan sendiri.
+    menunggu && d.alasan_menunggu && ["wait-note", "text-kn-text-2", d.alasan_menunggu],
+    menunggu && d.potret_basi && ["stale", "text-kn-warning-text", d.potret_basi],
+  ].filter(Boolean);
   return (
-    <div className="flex flex-col items-end gap-1" data-testid={`opk-actions-${d.id}`}>
-      <div className="flex flex-wrap justify-end gap-1.5">
-        {aksi.setujui && (
-          <button type="button" className="primary-button btn-sm" data-testid={`opk-approve-${d.id}`}
-            disabled={mati || Boolean(aksi.setujui.alasan)} title={aksi.setujui.alasan || undefined} onClick={onSetujui}>
-            <Check size={13} aria-hidden="true" />{aksi.setujui.label}
-          </button>
-        )}
-        {aksi.tolak && (
-          <button type="button" className="secondary-button btn-sm text-kn-danger-text" data-testid={`opk-reject-${d.id}`}
-            disabled={mati || Boolean(aksi.tolak.alasan)} title={aksi.tolak.alasan || undefined} onClick={onTolak}>
-            <XCircle size={13} aria-hidden="true" />{aksi.tolak.label}
-          </button>
-        )}
-        {aksi.batal && (
-          <button type="button" className="secondary-button btn-sm text-kn-danger-text" data-testid={`opk-cancel-${d.id}`}
-            disabled={mati || Boolean(aksi.batal.alasan)} title={aksi.batal.alasan || undefined} onClick={onBatal}>
-            <Ban size={13} aria-hidden="true" />{aksi.batal.label}
-          </button>
-        )}
-        {aksi.teruskan && (
-          <button type="button" className="secondary-button btn-sm" data-testid={`opk-continue-cancel-${d.id}`}
-            disabled={mati || Boolean(aksi.teruskan.alasan)} title={aksi.teruskan.alasan || undefined} onClick={onTeruskan}>
-            <RotateCw size={13} aria-hidden="true" />{aksi.teruskan.label}
-          </button>
-        )}
-      </div>
+    <div className="grid gap-3">
+      <dl className="grid gap-3 text-fs-14 sm:grid-cols-3">
+        {isi.map(([l, v]) => <div key={l} className="min-w-0"><dt className="text-fs-13 text-kn-text-2">{l}</dt><dd className="break-words font-semibold">{v}</dd></div>)}
+      </dl>
+      {ket.map(([id, nada, teks]) => <p key={id} className={`text-fs-13 ${nada}`} data-testid={`opk-${id}-${d.id}`}>{teks}</p>)}
       {alasan.length > 0 && (
-        // Sel aksi `text-right` mewarisi `white-space: nowrap` (kolom angka) — kalimat alasan dibungkus sendiri.
-        <span className="max-w-[260px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`opk-action-note-${d.id}`}>
-          {alasan.map((t) => <span key={t} className="block">{t}</span>)}
-        </span>
-      )}
+        <div className="grid gap-1 text-fs-13 text-kn-text-2" data-testid={`opk-action-note-${d.id}`}>{alasan.map((t) => <p key={t}>{t}</p>)}</div>)}
     </div>
+  );
+}
+
+/** Tombol satu opname: di baris (kecil) dan di kaki rincian. Tombol mati: alasannya tertulis di rincian. */
+function BarisAksi({ d, aksi, mati, rincian = false, onSetujui, onTolak, onBatal, onTeruskan }) {
+  const id = (n) => `opk-${rincian ? "rinci-" : ""}${n}-${d.id}`;
+  const prop = (a) => ({ kecil: !rincian, disabled: mati || Boolean(a.alasan), title: a.alasan || undefined });
+  return (
+    <>
+      {aksi.batal && <Button {...prop(aksi.batal)} jenis={rincian ? "bahaya" : "teks"} testId={id("cancel")} onClick={onBatal}>{aksi.batal.label}</Button>}
+      {aksi.tolak && <Button {...prop(aksi.tolak)} jenis={rincian ? "bahaya" : "teks"} testId={id("reject")} onClick={onTolak}>{aksi.tolak.label}</Button>}
+      {aksi.setujui && <Button {...prop(aksi.setujui)} jenis={rincian ? "utama" : "biasa"} testId={id("approve")} onClick={onSetujui}>{aksi.setujui.label}</Button>}
+      {aksi.teruskan && <Button {...prop(aksi.teruskan)} jenis={rincian ? "utama" : "biasa"} testId={id("continue-cancel")} onClick={onTeruskan}>{aksi.teruskan.label}</Button>}
+    </>
   );
 }

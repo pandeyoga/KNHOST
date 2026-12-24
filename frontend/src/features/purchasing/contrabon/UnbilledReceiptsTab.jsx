@@ -1,177 +1,86 @@
 /**
- * FASE G-7 · US3 — **GR BELUM DITAGIH**: barang sudah masuk gudang tetapi faktur
- * supplier belum datang. Tanpa layar ini tidak ada satu pun tempat di sistem yang
- * menjawab "penerimaan mana yang belum ditagih?" — sehingga hutang bisa lupa dicatat
- * dan supplier menagih belakangan tanpa pembanding.
+ * FASE G-7 · US3 — **BARANG DITERIMA BELUM DITAGIH**: barang sudah masuk gudang tetapi faktur pemasok belum datang.
+ * Tanpa layar ini tidak ada satu pun tempat di sistem yang menjawab "penerimaan mana yang belum ditagih?" — sehingga
+ * hutang bisa lupa dicatat dan pemasok menagih belakangan tanpa pembanding.
+ *
+ * Angka dihitung dari penerimaan gudang dikurangi yang sudah tertagih (bukan koleksi terpisah), sehingga tidak bisa
+ * berbeda dengan layar Gudang. G7-L4: klik baris = rincian barangnya.
  */
-import { useState, Fragment } from "react";
-import { PackageSearch, AlertTriangle, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { useState } from "react";
+import DetailPopup from "../../../components/DetailPopup";
+import MetricRow from "../../../components/MetricRow";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { docStatusLabel } from "../../../utils/docStatus";
+import { Angka, useHalaman } from "../../finance/tabelUang";
 import { fmtDate, humanDays } from "./contraBonApi";
 
 /** PK-17 — nilai `null` dari server = disembunyikan (peran tanpa izin lihat tagihan pemasok), bukan Rp 0. */
-const money = (v) => (v === null || v === undefined ? "—" : formatCurrency(v));
+const kosong = (v) => v === null || v === undefined;
+const money = (v) => (kosong(v) ? "—" : formatCurrency(v));
+const Nilai = ({ v, tebal }) => (kosong(v) ? "—" : <Angka v={v} tebal={tebal} />);
 
-export default function UnbilledReceiptsTab({ data, loading, canWrite = true, onCreateFor }) {
-  const [open, setOpen] = useState({});
-  const rows = data?.rows || [];
-
+export default function UnbilledReceiptsTab({ data, loading, canWrite = true }) {
+  const [buka, setBuka] = useState(null);
+  const [telat, setTelat] = useState(false);
+  const semua = data?.rows || [];
+  const rows = telat ? semua.filter((r) => r.overdue) : semua;
+  const h = useHalaman(rows);
+  // G1-24 — GR tanpa tagihan belum bisa dikontrabon (kontrabon butuh tagihan terposting): jalan keluarnya catat tagihannya dulu.
+  const catat = (r) => (canWrite ? (
+    <a className="secondary-button btn-sm" data-testid={`cb-unbilled-make-${r.po_id}`}
+      href={`?view=vendor-bills&po=${encodeURIComponent(r.po_number || r.po_id)}`}
+      title="Kontrabon baru bisa dibuat setelah tagihan pemasok dicatat dan diposting">Catat tagihan</a>
+  ) : null);
   return (
-    <div data-testid="cb-unbilled-tab">
-      <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="stat-card">
-          <p className="stat-label">Nilai belum ditagih</p>
-          <p className="stat-value text-[#0058CC]" data-testid="cb-unbilled-total">
-            {money(data?.total_value)}
-          </p>
-          <p className="text-[10px] text-[#8E8E93]">barang sudah diterima, faktur belum datang</p>
-        </div>
-        <div className="stat-card">
-          <p className="stat-label">Pesanan pembelian</p>
-          <p className="stat-value" data-testid="cb-unbilled-po-count">{data?.po_count || 0}</p>
-          <p className="text-[10px] text-[#8E8E93]">PO yang masih menyisakan penerimaan</p>
-        </div>
-        <div className={`stat-card ${data?.overdue_count ? "ring-1 ring-[#F3C9C7]" : ""}`}>
-          <p className="stat-label">Sudah tertunggak</p>
-          <p className={`stat-value ${data?.overdue_count ? "text-[#C0392B]" : "text-[#1B7F4B]"}`}
-            data-testid="cb-unbilled-overdue">{data?.overdue_count || 0}</p>
-          <p className="text-[10px] text-[#8E8E93]">
-            lewat {humanDays(data?.age_threshold_days)} sejak penerimaan terakhir
-          </p>
-        </div>
-        <div className="stat-card">
-          <p className="stat-label">Ambang tertunggak</p>
-          <p className="stat-value">{humanDays(data?.age_threshold_days)}</p>
-          <p className="text-[10px] text-[#8E8E93]">
-            diatur di Pengaturan → Kontrabon
-          </p>
-        </div>
-      </div>
+    <div className="[&>.kn-metrics]:mb-3" data-testid="cb-unbilled-tab">
+      <MetricRow testId="cb-unbilled-kpi" items={[
+        { label: "Nilai belum ditagih", value: <span data-testid="cb-unbilled-total">{money(data?.total_value)}</span>, hint: "barang diterima, faktur belum datang",
+          active: !telat, onClick: () => setTelat(false) },
+        { label: "Pesanan pembelian", value: <span data-testid="cb-unbilled-po-count">{data?.po_count || 0}</span>, hint: "masih menyisakan penerimaan",
+          active: !telat, onClick: () => setTelat(false) },
+        { label: "Sudah tertunggak", value: <span data-testid="cb-unbilled-overdue">{data?.overdue_count || 0}</span>,
+          tone: data?.overdue_count ? "var(--kn-danger-text)" : undefined, hint: `lewat ${humanDays(data?.age_threshold_days)} sejak penerimaan terakhir`,
+          active: telat, onClick: () => setTelat((v) => !v) },
+      ]} />
+      <ResponsiveTable testId="cb-unbilled-table" rows={h.pageRows} rowKey="po_id" rowTestId={(r) => `cb-unbilled-row-${r.po_id}`} loading={loading}
+        what="penerimaan belum ditagih" onRowClick={setBuka} activeKey={buka?.po_id} filtered={telat} onReset={() => setTelat(false)} cardFields={2}
+        empty={telat ? "Tidak ada yang tertunggak." : "Semua penerimaan barang sudah tertagih."}
+        columns={[
+          { key: "po_number", header: "Pesanan pembelian", mobile: "subtitle", render: (r) => <b className="font-semibold">{r.po_number || r.po_id}</b> },
+          { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 240 },
+          // UAT 24 Okt (audit UI tahap 2) — G1-23: status PO berbahasa Indonesia, bukan "status completed".
+          { key: "po_status", header: "Status PO", priority: 3, render: (r) => docStatusLabel(r.po_status) },
+          { key: "last_receipt_at", header: "Terakhir diterima", priority: 1, render: (r) => fmtDate(r.last_receipt_at) },
+          { key: "grn_number", header: "Dokumen terima", priority: 2, render: (r) => r.grn_number || (r.grn_task_id ? "Lewat tugas gudang" : "") },
+          { key: "age_days", header: "Umur", mobile: "badge", render: (r) => (r.overdue
+            ? <StatusBadge status="overdue" label={humanDays(r.age_days)} /> : humanDays(r.age_days)) },
+          { key: "unbilled_value", header: "Belum ditagih (Rp)", align: "right", mobile: "amount", render: (r) => <Nilai v={r.unbilled_value} tebal /> },
+        ]}
+        actions={canWrite ? catat : undefined}
+        footer={rows.length > 0 ? (
+          <PaginationBar {...h.bar} testId="cb-unbilled-pager" label="pesanan pembelian" exportConfig={{ columns: [
+            { key: "po_number", header: "Pesanan pembelian" }, { key: "supplier_name", header: "Pemasok" },
+            { key: "last_receipt_at", header: "Terakhir diterima", type: "date" }, { key: "age_days", header: "Umur (hari)", type: "int" },
+            { key: "unbilled_value", header: "Belum ditagih", type: "num" }], ...h.unduh, filename: "barang-belum-ditagih" }} />
+        ) : null} />
 
-      <div className="overflow-hidden rounded-lg border border-[#E5E5EA] bg-white">
-        <div className="max-h-[520px] overflow-auto">
-          <table className="data-table w-full text-[12px]">
-            <thead className="sticky top-0 z-10 bg-[#FAFBFC]">
-              <tr className="text-left text-[10.5px] uppercase tracking-wide text-[#8E8E93]">
-                <th className="px-3 py-2">Pesanan pembelian</th>
-                <th className="px-3 py-2">Supplier</th>
-                <th className="px-3 py-2">Penerimaan terakhir</th>
-                <th className="px-3 py-2 text-right">Nilai belum ditagih</th>
-                <th className="px-3 py-2">Umur</th>
-                <th className="px-3 py-2 text-right">Tindakan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr><td colSpan={6} className="px-3 py-8 text-center text-[#8E8E93]">
-                  Menghitung penerimaan yang belum tertagih…
-                </td></tr>
-              )}
-              {!loading && rows.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-8 text-center"
-                  data-testid="cb-unbilled-empty">
-                  <p className="text-[13px] font-semibold text-[#1B7F4B]">
-                    Semua penerimaan barang sudah tertagih.
-                  </p>
-                  <p className="mt-1 text-[11.5px] text-[#6B6B73]">
-                    Tidak ada barang masuk yang menggantung tanpa faktur supplier.
-                  </p>
-                </td></tr>
-              )}
-              {!loading && rows.map((r) => (
-                <Fragment key={r.po_id}>
-                  <tr data-testid={`cb-unbilled-row-${r.po_id}`}
-                    className="border-t border-[#F2F2F5] hover:bg-[#F7F9FC]">
-                    <td className="px-3 py-2">
-                      <button className="flex items-center gap-1 font-bold text-[#0058CC]"
-                        data-testid={`cb-unbilled-expand-${r.po_id}`}
-                        onClick={() => setOpen((o) => ({ ...o, [r.po_id]: !o[r.po_id] }))}>
-                        {open[r.po_id] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                        {r.po_number || r.po_id}
-                      </button>
-                      {/* UAT 24 Okt (audit UI tahap 2) — G1-23: status PO berbahasa Indonesia, bukan "status completed". */}
-                      <p className="pl-4 text-[10px] text-[#8E8E93]">PO {docStatusLabel(r.po_status).toLowerCase()}</p>
-                    </td>
-                    <td className="px-3 py-2 font-semibold">{r.supplier_name || "—"}</td>
-                    <td className="px-3 py-2">
-                      <p>{fmtDate(r.last_receipt_at)}</p>
-                      <p className="text-[10px] text-[#8E8E93]">
-                        {r.grn_number || (r.grn_task_id ? "lewat tugas gudang" : "tanpa dokumen penerimaan")}
-                      </p>
-                    </td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                      {money(r.unbilled_value)}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                        r.overdue ? "bg-[#FDE2E2] text-[#9B1C1C]" : "bg-[#F2F2F5] text-[#5A5A60]"}`}>
-                        {r.overdue && <AlertTriangle size={9} />} {humanDays(r.age_days)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {/* G1-24 — GR tanpa tagihan belum bisa dikontrabon (kontrabon butuh tagihan terposting):
-                          tombol dulu membuka wizard langkah 2 yang buntu. Jalan keluarnya: catat tagihan supplier. */}
-                      {canWrite ? (
-                        <a className="link-button" data-testid={`cb-unbilled-make-${r.po_id}`}
-                          href={`?view=vendor-bills&po=${encodeURIComponent(r.po_number || r.po_id)}`}
-                          title="Kontrabon baru bisa dibuat setelah tagihan supplier dicatat & diposting">
-                          <Plus size={11} /> Catat tagihan supplier
-                        </a>
-                      ) : (
-                        <span className="text-[10px] text-[#C7C7CC]">tagih lewat Keuangan</span>
-                      )}
-                    </td>
-                  </tr>
-                  {open[r.po_id] && (
-                    <tr className="bg-[#FAFBFC]">
-                      <td colSpan={6} className="px-6 py-2">
-                        <table className="w-full text-[11px]">
-                          <thead>
-                            <tr className="text-left text-[9.5px] uppercase text-[#8E8E93]">
-                              <th className="py-1">Barang</th>
-                              <th className="py-1 text-right">Diterima</th>
-                              <th className="py-1 text-right">Sudah ditagih</th>
-                              <th className="py-1 text-right">Belum ditagih</th>
-                              <th className="py-1 text-right">Nilai</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(r.items || []).map((it) => (
-                              <tr key={it.product_id} className="border-t border-[#EFF0F2]">
-                                <td className="py-1">
-                                  {it.product_name}
-                                  <span className="text-[#8E8E93]"> · {it.sku}</span>
-                                </td>
-                                <td className="py-1 text-right tabular-nums">
-                                  {formatQty(it.received_qty)} {it.unit}
-                                </td>
-                                <td className="py-1 text-right tabular-nums">{formatQty(it.billed_qty)} {it.unit}</td>
-                                <td className="py-1 text-right font-semibold tabular-nums">
-                                  {formatQty(it.unbilled_qty)} {it.unit}
-                                </td>
-                                <td className="py-1 text-right tabular-nums">
-                                  {money(it.unbilled_value)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <p className="mt-2 flex items-start gap-1 text-[11px] text-[#9A9BA3]">
-        <PackageSearch size={11} className="mt-[2px] shrink-0" />
-        Angka di sini dihitung dari penerimaan gudang dikurangi yang sudah tertagih —
-        bukan koleksi terpisah, sehingga tidak bisa berbeda dengan layar Gudang.
-      </p>
+      {buka && (
+        <DetailPopup open onClose={() => setBuka(null)} title={buka.po_number || "Pesanan pembelian"} testId="cb-unbilled-detail" maxWidth="max-w-4xl"
+          subtitle={`${buka.supplier_name || "Pemasok"} · belum ditagih ${money(buka.unbilled_value)}`} footer={catat(buka)}>
+          <ResponsiveTable testId="cb-unbilled-items" rows={buka.items || []} rowKey="product_id" empty="Tidak ada rincian barang." columns={[
+            { key: "product_name", header: "Barang", mobile: "title", lebar: 240 },
+            { key: "sku", header: "Kode", mobile: "subtitle" },
+            { key: "received_qty", header: "Diterima", align: "right", render: (it) => `${formatQty(it.received_qty)} ${it.unit || ""}` },
+            { key: "billed_qty", header: "Sudah ditagih", align: "right", render: (it) => `${formatQty(it.billed_qty)} ${it.unit || ""}` },
+            { key: "unbilled_qty", header: "Belum ditagih", align: "right", render: (it) => <b>{formatQty(it.unbilled_qty)} {it.unit}</b> },
+            { key: "unbilled_value", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (it) => <Nilai v={it.unbilled_value} tebal /> },
+          ]} />
+          {!canWrite && <p className="mt-3 text-fs-13 text-kn-text-2">Tagihannya dicatat bagian Keuangan.</p>}
+        </DetailPopup>
+      )}
     </div>
   );
 }

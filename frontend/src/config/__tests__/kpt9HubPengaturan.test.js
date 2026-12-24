@@ -23,7 +23,8 @@ const SEMBILAN = [
     ["settings-receiving-ocr", "Penerimaan Barang"], ["grade-master", "Grade Mutu"],
     ["settings-cfg-purchasing", "Aturan Pembelian & Makloon"], ["settings-cfg-rnd", "R&D & Desain"]]],
   ["settings-finance", "Keuangan & Pajak", [["settings-cfg-finance", "Aturan Keuangan & Pajak"],
-    ["gl-account-mappings", "Pemetaan Akun"], ["expense-categories", "Kategori Beban"], ["bank-recon-rules", "Bank"]]],
+    ["gl-account-mappings", "Pemetaan Akun"], ["expense-categories", "Kategori Beban"], ["bank-recon-rules", "Bank"],
+    ["kas-per-rekening", "Akun per Rekening"], ["uang-muka-pemasok", "Uang Muka Pemasok"]]],
   // PY-T3 — + tab Kalender Libur (hari libur PT; jenis hari lembur, hari kerja untuk prorata & potongan).
   ["settings-hr", "SDM", [["settings-cfg-hr", "Aturan SDM & Penggajian"], ["hr-attendance-setup", "Shift & Lokasi Absen"],
     ["settings-attendance-devices", "Mesin Absen"], ["hr-holidays", "Kalender Libur"]]],
@@ -44,13 +45,13 @@ describe("U3 — grup Pengaturan: sembilan hub berurutan, tanpa sub-judul", () =
     expect(g.items.find((i) => i.id === "settings-access").roles).toEqual(["admin", "manager"]);
   });
 
-  test("tab tiap hub persis tabel unit; 3–6 tab tampak per hub; 37 tab (PY-T3 + Kalender Libur; G7-L6 + Aturan Pengingat & Dokumen)", () => {
+  test("tab tiap hub persis tabel unit; 3–6 tab tampak per hub; 39 tab (PY-T3 + Kalender Libur; G7-L6 + Aturan Pengingat & Dokumen; G7-L4 + dua alat pindah saldo)", () => {
     for (const [hub, , tabs] of SEMBILAN) {
       expect([hub, tampak(hub).map((t) => [t.view, t.label])]).toEqual([hub, tabs]);
       expect(tampak(hub).length).toBeGreaterThanOrEqual(3);
       expect(tampak(hub).length).toBeLessThanOrEqual(6);
     }
-    expect(SEMBILAN.reduce((n, [hub]) => n + tampak(hub).length, 0)).toBe(37);
+    expect(SEMBILAN.reduce((n, [hub]) => n + tampak(hub).length, 0)).toBe(39);
     // hub lama hilang dari HUB_TABS (kini alias legacy)
     ["settings-purchasing", "settings-rnd", "settings-masters", "settings-notify"].forEach((h) => {
       expect(HUB_TABS[h]).toBeUndefined();
@@ -155,6 +156,9 @@ const POTRET = {
   finance: null,
   warehouse_admin: ["grade-master", "settings-receiving-ocr"],
 };
+// G7-L4 — dua alat pindah saldo pindah dari Kas & Bank dan Buku Besar ke Pengaturan; perannya sama dengan sebelum pindah
+// (admin, manajer, finance) dan syarat server tetap `accounting.manage`.
+for (const r of ["admin", "manager"]) POTRET[r] = [...POTRET[r], "kas-per-rekening", "uang-muka-pemasok"].sort();
 POTRET.finance = [...POTRET.manager];   // dulu: Pemetaan Akun, Aturan SDM & Penggajian, Shift & Lokasi Absen, Kalender Libur
 /** id tab baru → id wadah lama (layar yang dulu memuatnya). */
 const WADAH = {

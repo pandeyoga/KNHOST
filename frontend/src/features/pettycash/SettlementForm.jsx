@@ -156,12 +156,12 @@ export default function SettlementForm({ categories, preselectPd, selectedEntity
 
           {/* Expense lines */}
           {/* UAT 24 Okt (audit UI tahap 2) — G1-41: kolom tanggal 120→160px (dulu "Min, 25 Okt…" terpotong tanpa tahun). */}
-          <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
-            <div className="min-w-[640px] grid grid-cols-[160px_1.5fr_1fr_130px_36px] bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">
+          <div className="rounded-md border border-kn-divider overflow-x-auto">
+            <div className="min-w-[640px] grid grid-cols-[160px_1.5fr_1fr_130px_36px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
               <span>Tanggal</span><span>Uraian</span><span>Kategori</span><span className="text-right">Nominal</span><span></span>
             </div>
             {lines.map((l, i) => (
-              <div key={i} data-testid={`stl-line-${i}`} className="min-w-[640px] grid grid-cols-[160px_1.5fr_1fr_130px_36px] items-center gap-1 px-3 py-2 border-t border-[#F4F5F7]">
+              <div key={i} data-testid={`stl-line-${i}`} className="min-w-[640px] grid grid-cols-[160px_1.5fr_1fr_130px_36px] items-center gap-1 px-3 py-2 border-t border-kn-divider">
                 <KNDatePicker data-testid={`stl-line-date-${i}`} value={l.date} onChange={(v) => updLine(i, "date", v)} clearable={false} />
                 <input data-testid={`stl-line-desc-${i}`} className="form-input" value={l.description} onChange={(e) => updLine(i, "description", e.target.value)} placeholder="Uraian pengeluaran" />
                 <KNSelect data-testid={`stl-line-cat-${i}`} className="form-input" value={l.category} onValueChange={(v) => updLine(i, "category", v)} options={catOptions} />
@@ -169,27 +169,27 @@ export default function SettlementForm({ categories, preselectPd, selectedEntity
                 <button type="button" className="icon-button text-red-500" onClick={() => rmLine(i)} aria-label="Hapus"><Trash2 size={14} /></button>
               </div>
             ))}
-            <div className="px-3 py-2 border-t border-[#EFF0F2] bg-[#FAFBFC]">
+            <div className="px-3 py-2 border-t border-kn-divider bg-kn-neutral-soft">
               <button type="button" data-testid="stl-add-line" className="btn-secondary btn-xs" onClick={addLine}><Plus size={13} /> Tambah Baris</button>
             </div>
           </div>
 
           {/* Summary per category + sisa/kurang */}
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-md border border-[#EFF0F2] p-3">
-              <p className="text-[10px] font-bold uppercase text-[#6B6B73] mb-1.5">Ringkasan per Kategori</p>
-              {Object.keys(catTotals).length === 0 ? <p className="text-[11.5px] text-[#9A9BA3]">Belum ada pengeluaran.</p> : (
+            <div className="rounded-md border border-kn-divider p-3">
+              <p className="text-fs-12 font-bold text-kn-text-2 mb-1.5">Ringkasan per Kategori</p>
+              {Object.keys(catTotals).length === 0 ? <p className="text-fs-12 text-kn-text-2">Belum ada pengeluaran.</p> : (
                 <div className="space-y-1">
                   {Object.entries(catTotals).map(([c, a]) => (
-                    <div key={c} className="flex justify-between text-[11.5px]"><span className="text-[#3C3C43]">{catLabel(c)}</span><span className="font-semibold tabular-nums">{formatCurrency(a)}</span></div>
+                    <div key={c} className="flex justify-between text-fs-12"><span className="text-kn-neutral">{catLabel(c)}</span><span className="font-semibold tabular-nums">{formatCurrency(a)}</span></div>
                   ))}
                 </div>
               )}
             </div>
-            <div className="rounded-md border border-[#EFF0F2] p-3 space-y-1.5">
+            <div className="rounded-md border border-kn-divider p-3 space-y-1.5">
               <Row k="Total Pengeluaran" v={formatCurrency(totalPengeluaran)} testId="stl-total-pengeluaran" />
               <Row k="Dana Diterima" v={formatCurrency(danaDiterima)} />
-              <div className="border-t border-[#EFF0F2] pt-1.5">
+              <div className="border-t border-kn-divider pt-1.5">
                 {/* PK-24 (FY-19) — sisa baru menjadi kewajiban kembali sesudah LPJ disetujui. */}
                 <Row k={sisa >= 0 ? "Sisa Uang Muka (dikembalikan sesudah disetujui)" : "Kekurangan Dana"} v={formatCurrency(Math.abs(sisa))} strong tone={sisa >= 0 ? "text-kn-success-text" : "text-kn-danger-text"} testId="stl-sisa" />
               </div>
@@ -205,7 +205,7 @@ export default function SettlementForm({ categories, preselectPd, selectedEntity
 }
 
 function Field({ label, req, children }) {
-  return (<div className="grid gap-1.5"><label className="text-fs-12 font-bold uppercase text-kn-text-2">{label}{req && <span className="req"> *</span>}</label>{children}</div>);
+  return (<div className="grid gap-1.5"><label className="text-fs-12 font-bold text-kn-text-2">{label}{req && <span className="req"> *</span>}</label>{children}</div>);
 }
 function Row({ k, v, strong, tone, testId }) {
   return (<div className="flex justify-between gap-2 text-fs-12"><span className="text-kn-text">{k}</span><span data-testid={testId} className={`font-bold tabular-nums ${tone || ""}`}>{v}</span></div>);

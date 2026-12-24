@@ -92,7 +92,7 @@ function CardLink({ id, name, kind, perms, testId, className = "" }) {
     return <span className={className} data-testid={testId ? `${testId}-text` : undefined}>{name || "—"}</span>;
   }
   return (
-    <button type="button" className={`link-button text-left ${className}`.trim()} data-testid={testId}
+    <button type="button" className={`kn-tautan ${className}`.trim()} data-testid={testId}
       title={kind === "customer" ? "Buka kartu pelanggan" : "Buka kartu pemasok"}
       onClick={(e) => { e.stopPropagation(); open(id); }}>
       {name || "—"}

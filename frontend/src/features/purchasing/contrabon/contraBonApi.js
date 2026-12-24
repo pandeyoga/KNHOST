@@ -10,15 +10,11 @@ import { formatDate, formatDateTime } from "../../../utils/formatters";
 import { todayWib } from "../../../utils/formatters";
 
 /** Warna pil status — mengikuti bahasa visual pil status modul lain. */
-export const STATUS_CLASS = {
-  draft: "bg-[#F2F2F5] text-[#5A5A60]",
-  submitted: "bg-[#FFF4E5] text-[#B26A00]",
-  verified: "bg-[#EAF2FF] text-[#0058CC]",
-  approved: "bg-[#EDE7FB] text-[#6B219A]",
-  scheduled_payment: "bg-[#E6F7F1] text-[#0F6B52]",
-  paid: "bg-[#E8F6EE] text-[#1B7F4B]",
-  disputed: "bg-[#FDE2E2] text-[#9B1C1C]",
-  cancelled: "bg-[#F2F2F5] text-[#8E8E93]",
+/** Nada + ikon lencana status kontrabon (`<StatusBadge status {...STATUS_TAMPIL[s]} label />`). */
+export const STATUS_TAMPIL = {
+  draft: { tone: "neutral", icon: "draft" }, submitted: { tone: "warning", icon: "clock" }, verified: { tone: "info", icon: "check" },
+  approved: { tone: "special", icon: "check" }, scheduled_payment: { tone: "info", icon: "clock" }, paid: { tone: "success", icon: "check" },
+  disputed: { tone: "danger", icon: "alert" }, cancelled: { tone: "neutral", icon: "x" },
 };
 
 export const STATUS_FILTERS = [
@@ -83,8 +79,8 @@ export function humanDays(days) {
 export function slaText(cb) {
   const sla = cb?.sla || {};
   if (!sla.sla_days) return "—";
-  if (["paid", "cancelled"].includes(cb.status)) return "selesai";
-  if (sla.overdue) return `Terlambat · menunggu ${humanDays(sla.age_days)}`;
+  if (["paid", "cancelled"].includes(cb.status)) return "Selesai";
+  if (sla.overdue) return `Terlambat, sudah ${humanDays(sla.age_days)}`;
   const left = Math.max(0, Number(sla.sla_days || 0) - Number(sla.age_days || 0));
   return `Sisa ${humanDays(left)}`;
 }

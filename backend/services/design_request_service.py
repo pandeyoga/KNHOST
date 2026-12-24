@@ -131,6 +131,8 @@ async def _save(doc: Dict[str, Any], event: str, label: str, actor: Dict[str, An
     entry = timeline_entry(event, label, actor.get("name", ""), note)
     await pintu_status.tulis(COLL, {"id": doc["id"]},
                              {"$set": patch, "$push": {"history": entry}}, aktor=actor, catatan=note)
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(doc)   # G6-A — perkiraan pesanan khususnya ikut dihitung ulang
     return await get_one(doc["id"])  # type: ignore[return-value]
 
 

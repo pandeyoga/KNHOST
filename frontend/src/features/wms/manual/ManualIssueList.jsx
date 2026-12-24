@@ -18,6 +18,8 @@ import StatusBadge from "../../../components/StatusBadge";
 import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";
 import { formatDate, formatQty } from "../../../utils/formatters";
 import ListLimitNote from "../ListLimitNote";
+import { kalimatPecahan } from "../../../utils/pecahanPt";   // G3-A
+import { notifySuccess } from "../../../utils/feedback";
 import ManualIssueDetail from "./ManualIssueDetail";
 import ManualIssueForm from "./ManualIssueForm";
 import { PILIHAN_STATUS, statusDokumen, useDaftarDokumen } from "./manualShared";
@@ -88,7 +90,11 @@ export default function ManualIssueList({ user, selectedEntity, warehouses = [],
         <ManualIssueForm doc={form.doc} user={user} warehouses={warehouses} products={products} tujuan={tujuan}
           selectedEntity={selectedEntity}
           onClose={() => setForm(null)}
-          onSaved={(doc) => { setForm(null); setBuka(doc.id); daftar.reload(); }} />
+          onSaved={(doc) => {
+            const pecah = kalimatPecahan(doc, "Barang Keluar Manual");
+            if (pecah) notifySuccess("Draf tersimpan", pecah);
+            setForm(null); setBuka(doc.id); daftar.reload();
+          }} />
       )}
       {buka && (
         <ManualIssueDetail key={buka} id={buka} user={user} onClose={() => setBuka("")} onChanged={daftar.reload}

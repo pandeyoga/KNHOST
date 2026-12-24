@@ -152,7 +152,8 @@ async def _belum_berangkat(m: Dict[str, Any], rows: List[Dict[str, Any]]) -> Non
 
 # ─── Buat ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def create(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
-                 sekarang: Optional[str] = None) -> Dict[str, Any]:
+                 sekarang: Optional[str] = None, lintas_gudang: bool = False) -> Dict[str, Any]:
+    """`lintas_gudang` (G3-A) — pembuatnya orang gudang: gudang khusus PT lain tetap boleh menjadi asal/tujuan."""
     from services import warehouse_scope_service as whscope
     from services.warehouse_profile_service import QC_AREA_ROLES
     eid = entity_id if entity_id and entity_id != "all" else ""
@@ -161,13 +162,14 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str,
     o = dict(payload.get("origin") or {})
     if o.get("kind") not in ORIGINS:
         raise HTTPException(status_code=400, detail="Asal kiriman harus toko atau gudang.")
-    tujuan = await whscope.assert_usable(payload.get("destination_warehouse_id") or "", eid,
+    tujuan = await whscope.assert_usable(payload.get("destination_warehouse_id") or "", "all" if lintas_gudang else eid,
                                          action="menerima kiriman retur", field_label="Gudang tujuan")
     if not QC_AREA_ROLES & set(tujuan.get("roles") or []):
         raise galat(400, "TUJUAN_BUKAN_AREA_QC", PESAN_TUJUAN)
     origin = {"kind": o["kind"], "warehouse_id": "", "warehouse_name": "", "customer_id": "", "customer_name": ""}
     if o["kind"] == "gudang":
-        wh = await whscope.assert_usable(o.get("warehouse_id") or "", eid, action="mengirim barang retur dari sini",
+        wh = await whscope.assert_usable(o.get("warehouse_id") or "", "all" if lintas_gudang else eid,
+                                         action="mengirim barang retur dari sini",
                                          field_label="Gudang asal")
         if wh["id"] == tujuan["id"]:
             raise HTTPException(status_code=400, detail="Gudang asal sama dengan gudang tujuan.")

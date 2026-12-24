@@ -11,6 +11,7 @@
  */
 import { useState } from "react";
 import { ChevronRight, FileStack, ShoppingBag, Tags, BadgeCheck, Boxes } from "lucide-react";
+import { can } from "../../../config/roles";
 import { susunTab } from "../../mobile/mobileTabs";
 import { useSubhalaman } from "./subpageBack";
 import MobileShell from "../../mobile/MobileShell";
@@ -98,7 +99,7 @@ export default function MobileMdApp(props) {
     desk: { render: () => <MobileMdDesk selectedEntity={selectedEntity} onOpenRow={(r, q) => go(mdRowTarget(r, q))} /> },
     sample: { render: () => <MobileRndSamples focusId={focus.sample} /> },
     design: { render: () => <MobileDesignRequests focusId={focus.design} /> },
-    products: { render: () => <MobileMdProducts canEdit={canEditProduct} /> },
+    products: { render: () => <MobileMdProducts canEdit={canEditProduct} bolehSorot={can(user?.permissions, "etalase", "update")} /> },
   });
   const moreTab = { render: () => (
     <MdMore user={user} selectedEntity={selectedEntity} sub={sub} setSub={(s) => { setSubParam(null); setSub(s); }}

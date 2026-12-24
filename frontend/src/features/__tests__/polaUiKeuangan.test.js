@@ -126,10 +126,10 @@ describe("M32 — Beranda Keuangan: kartu angka bertujuan", () => {
     // Nama pelanggan/pemasok = pembuka kartu (bukan teks mati).
     expect(q(host, "tower-ar-card-0").tagName).toBe("BUTTON");
     expect(q(host, "tower-ap-card-0").tagName).toBe("BUTTON");
-    // Paragraf "Dashboard terpadu — …" tidak dipajang; isinya di ikon ?.
-    expect(host.textContent).not.toContain("Dashboard terpadu");
+    // Paragraf dasar angka tidak dipajang; isinya di ikon ?.
+    expect(host.textContent).not.toContain("tanpa jurnal penutup");
     await click(q(host, "tower-help"));
-    expect(q(host, "tower-help-text").textContent).toContain("Dashboard terpadu");
+    expect(q(host, "tower-help-text").textContent).toContain("sama seperti Laporan Keuangan");
   });
 
   test("peran yang tidak boleh membuka Laporan Keuangan → kartu rasio tanpa klik (bukan tombol mati)", async () => {

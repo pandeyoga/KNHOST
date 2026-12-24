@@ -25,7 +25,7 @@ from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
 from services import credit_gate as _cg   # CR-T3 — satu mesin gerbang kredit
-from entity_scope import entity_ctx, assert_entity_access
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses
 from services import costing_service
 from services import commission_rules   # KA-4 — potret aturan komisi per baris
 from services import pricelist_service
@@ -88,15 +88,18 @@ async def _validate_min_cut(items: List[Dict[str, Any]], entity_id: str) -> None
 
 async def _tempat_pesanan(payload, actor: Dict[str, Any], entity_id: str) -> Dict[str, str]:
     """G1-D — {"city", "site_id"}: kota pilihan sales; klien lama hanya mengirim lokasi (kotanya diturunkan); tanpa
-    keduanya = lokasi akun, lalu lokasi bawaan PT."""
+    keduanya = tempat roll yang dipilih (ambil sendiri, mis. Jual BS), lalu lokasi akun, lalu lokasi bawaan PT."""
     from services import kota as _kota, site_receiving_service as srs
     city, sid = (payload.fulfillment_city or "").strip(), (payload.fulfillment_site_id or "").strip()
+    ambil = (payload.fulfillment_method or "").strip().lower() == "ambil"
     if sid and not await db.warehouse_sites.find_one({"id": sid}, {"_id": 1}):
         sid = ""
+    if not (city or sid) and ambil:
+        sid = await _kota.lokasi_roll([rl.roll_id for it in payload.items for rl in it.roll_lines or []])
     if not (city or sid):
         sid = srs.default_site_for_user(actor) or await srs.default_site_for_entity(entity_id)
     try:
-        return await _kota.tempat_pesanan(city, sid, ambil=(payload.fulfillment_method or "").strip().lower() == "ambil")
+        return await _kota.tempat_pesanan(city, sid, ambil=ambil)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -862,7 +865,7 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
     # FASE E-8 (E8.4 · US11) — pagar PEMILIK. Tanpa ini pembatasan daftar hanya kosmetik:
     # nomor pesanan mudah diterka (`SO-0009`) dan detail pesanan rekan (termasuk harga
     # negosiasinya) tetap bisa dibuka langsung lewat URL/API. G2-B (O1-6) — + penanggung jawab tagih.

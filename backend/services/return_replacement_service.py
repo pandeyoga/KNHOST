@@ -148,6 +148,9 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
                                items=lines, entity_id=ret.get("entity_id", ""), qc_request=qc_mode,
                                qc_sample_pct=float((order.get("qc_request") or {}).get("sample_pct") or 10),
                                fulfillment_method=method,
+                               # G1-D — kota & tempat ambil pesanan asal ikut; dulu jatuh ke lokasi bawaan PT.
+                               fulfillment_city=order.get("fulfillment_city") or "",
+                               fulfillment_site_id=order.get("fulfillment_site_id") or "",
                                # Cek UI UAT v3 (S15) — SO asal "ambil sendiri": pengganti dulu gagal (tanggal ambil kosong).
                                pickup_date=(datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat() if method == "ambil" else "",
                                payment_term_code=term,

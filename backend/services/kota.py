@@ -143,6 +143,17 @@ async def kota_dari_lokasi(site_id: str) -> str:
     return kota_lokasi(s) if s else ""
 
 
+async def lokasi_roll(roll_ids: Iterable[str]) -> str:
+    """Id lokasi tempat roll-roll itu berada (terbanyak dulu); "" bila tidak ada rollnya atau gudangnya tanpa lokasi."""
+    ids = [x for x in roll_ids or [] if x]
+    gudang = [r.get("warehouse_id") async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "warehouse_id": 1})]
+    per: Dict[str, int] = {}
+    async for w in db.warehouses.find({"id": {"$in": gudang}}, {"_id": 0, "id": 1, "site_id": 1}):
+        if w.get("site_id"):
+            per[w["site_id"]] = per.get(w["site_id"], 0) + gudang.count(w["id"])
+    return min(per, key=lambda s: (-per[s], s)) if per else ""
+
+
 async def tempat_pesanan(kota: str, site_id: str, *, ambil: bool) -> Dict[str, str]:
     """Kota + lokasi satu pesanan → {"city", "site_id"}. Sales memilih KOTA; lokasi hanya terisi bila sudah pasti (dipilih,
     atau kota itu hanya punya satu lokasi). Ambil sendiri wajib satu lokasi. ValueError bila tidak bisa dipenuhi."""

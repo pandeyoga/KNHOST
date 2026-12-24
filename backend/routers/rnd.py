@@ -95,9 +95,9 @@ def _validate_spec_for_types(spec_body: Dict[str, Any], sample_types: List[str])
     if not (target.get("fabric_type") or "").strip():
         raise RndError("Spesifikasi: jenis kain (woven/knit) wajib diisi.")
     ct = spec_body.get("color_target") or {}
-    if "labdip" in types and not (ct.get("color_id") or (ct.get("name") and ct.get("hex"))):
-        raise RndError("Spesifikasi labdip: warna target wajib diisi — warna baru (nama, hex, Pantone) "
-                       "atau warna Pustaka yang sudah ada.")
+    if "labdip" in types and not any(ct.get(k) for k in ("color_id", "hex", "pantone_code")):
+        raise RndError("Spesifikasi labdip: warna target wajib diisi — pilih dari Pustaka, "
+                       "isi kode Pantone, atau pilih warnanya di pemilih warna.")
     if "proofing" in types and not spec_body.get("design_id"):
         raise RndError("Spesifikasi proofing: desain/pattern wajib dipilih.")
 

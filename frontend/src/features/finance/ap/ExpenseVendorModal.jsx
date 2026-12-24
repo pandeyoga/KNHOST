@@ -111,7 +111,7 @@ export default function ExpenseVendorModal({ open, vendor = null, onClose, onSav
       </div>
       <div className="mt-3">
         <Field label="Catatan">
-          <textarea className="field min-h-[64px]" data-testid="expense-vendor-notes" value={form.notes} onChange={set("notes")} />
+          <textarea className="field" data-testid="expense-vendor-notes" value={form.notes} onChange={set("notes")} />
         </Field>
       </div>
     </FormModal>

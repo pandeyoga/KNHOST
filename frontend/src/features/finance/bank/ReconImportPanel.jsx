@@ -125,14 +125,14 @@ export default function ReconImportPanel({ accountId, formats, onDone, onClose }
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="recon-import-error" />
       <div className="flex flex-wrap items-end gap-3 mb-2">
         <div className="w-full sm:w-auto sm:min-w-[260px]">
-          <label className="block text-[11px] font-semibold text-[#6B6B73] mb-1">
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
             Template bank
           </label>
           <KNSelect data-testid="recon-format-select" value={formatId}
             onValueChange={setFormatId} options={options} />
         </div>
         <div>
-          <label className="block text-[11px] font-semibold text-[#6B6B73] mb-1">
+          <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
             Unggah berkas
           </label>
           <label className="secondary-button cursor-pointer" data-testid="recon-file-label">
@@ -143,17 +143,17 @@ export default function ReconImportPanel({ accountId, formats, onDone, onClose }
         </div>
       </div>
       {fileB64 ? (
-        <p className="text-[12px] text-[#1C1C1E] rounded border border-[#E5E5EA] bg-[#F7F8FA] px-3 py-2"
+        <p className="text-fs-12 text-kn-text rounded border border-kn-divider bg-kn-neutral-soft px-3 py-2"
           data-testid="recon-file-excel">
           Berkas Excel <b>{fileName}</b> dipilih — tekan <b>Pratinjau</b> untuk melihat baris yang terbaca.{" "}
-          <button type="button" className="underline text-[#0058CC]" data-testid="recon-file-clear"
+          <button type="button" className="underline text-kn-action" data-testid="recon-file-clear"
             onClick={() => { setFileB64(""); setFileName(""); setPreview(null); }}>Batal pilih</button>
         </p>
       ) : (<>
-      <label className="block text-[11px] font-semibold text-[#6B6B73] mb-1">
+      <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
         Atau tempel isi rekening koran di sini
       </label>
-      <textarea data-testid="recon-raw" className="textarea font-mono text-[11px]" rows={5}
+      <textarea data-testid="recon-raw" className="textarea font-mono text-fs-12" rows={5}
         placeholder={"Tanggal,Keterangan,Cabang,Jumlah,DB/CR,Saldo\n"
           + "12/07,TRSF E-BANKING CR PT MAJU JAYA SO-0007,0000,\"12.500.000,00\",CR,..."}
         value={raw} onChange={(e) => { setRaw(e.target.value); setPreview(null); }} />
@@ -161,7 +161,7 @@ export default function ReconImportPanel({ accountId, formats, onDone, onClose }
 
       {preview && (
         <div className="mt-3" data-testid="recon-preview">
-          <p className="text-[12px] text-[#1C1C1E] mb-1">
+          <p className="text-fs-12 text-kn-text mb-1">
             Terbaca <b>{preview.total}</b> baris memakai template <b>{preview.format?.name}</b>
             {preview.detected ? " (dikenali otomatis)" : ""}
             {preview.source?.file_kind === "xlsx" && (
@@ -170,13 +170,13 @@ export default function ReconImportPanel({ accountId, formats, onDone, onClose }
                 {preview.source.header_row ? `, judul kolom di baris ${preview.source.header_row}` : ""}
               </span>
             )} · masuk{" "}
-            <b className="text-[#1B7F4B]">{formatCurrency(preview.sum_in)}</b> · keluar{" "}
-            <b className="text-[#C0392B]">{formatCurrency(preview.sum_out)}</b>
+            <b className="text-kn-success-text">{formatCurrency(preview.sum_in)}</b> · keluar{" "}
+            <b className="text-kn-danger-text">{formatCurrency(preview.sum_out)}</b>
           </p>
           {preview.error_count > 0 && (
             // Uji variasi isian (pelatihan 18 Nov) — dulu hanya contoh baris pertama; peserta tidak tahu baris mana lagi
             // yang dilewati. Kini setiap baris yang ditolak (≤ 10) disebut nomor & alasannya.
-            <div className="text-[11px] text-[#B26A00] mb-1" data-testid="recon-preview-errors">
+            <div className="text-fs-12 text-kn-warning-text mb-1" data-testid="recon-preview-errors">
               <p className="flex items-center gap-1">
                 <AlertTriangle size={12} /> {preview.error_count} baris tidak terbaca dan TIDAK akan diimpor:
               </p>
@@ -190,10 +190,10 @@ export default function ReconImportPanel({ accountId, formats, onDone, onClose }
               {preview.error_count > 10 && <p>… dan {preview.error_count - 10} baris lagi.</p>}
             </div>
           )}
-          <div className="overflow-x-auto rounded border border-[#E5E5EA] sm:max-h-[260px] sm:overflow-auto">
-            <table className="w-full text-[11px]">
+          <div className="overflow-x-auto rounded border border-kn-divider sm:max-h-[260px] sm:overflow-auto">
+            <table className="w-full text-fs-12">
               <thead>
-                <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#F7F8FA]">
+                <tr className="text-left text-fs-12 font-bold text-kn-text-2 bg-kn-neutral-soft">
                   <th className="px-2 py-1.5">Tanggal</th>
                   <th className="px-2 py-1.5">Keterangan</th>
                   <th className="px-2 py-1.5">Referensi</th>
@@ -203,17 +203,17 @@ export default function ReconImportPanel({ accountId, formats, onDone, onClose }
               </thead>
               <tbody>
                 {(preview.rows || []).map((r, i) => (
-                  <tr key={`${r.row}-${i}`} className="border-t border-[#F5F5F7]">
+                  <tr key={`${r.row}-${i}`} className="border-t border-kn-divider">
                     <td className="px-2 py-1.5 whitespace-nowrap">{fmtDate(r.stmt_date)}</td>
                     <td className="px-2 py-1.5 max-w-[320px] truncate" title={r.description}>
                       {r.description || "—"}
                     </td>
-                    <td className="px-2 py-1.5 text-[#6B6B73]">{r.ref || "—"}</td>
+                    <td className="px-2 py-1.5 text-kn-text-2">{r.ref || "—"}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">
                       {formatCurrency(r.amount)}
                     </td>
                     <td className={`px-2 py-1.5 font-semibold ${
-                      r.direction === "in" ? "text-[#1B7F4B]" : "text-[#C0392B]"}`}>
+                      r.direction === "in" ? "text-kn-success-text" : "text-kn-danger-text"}`}>
                       {r.direction === "in" ? "Masuk" : "Keluar"}
                     </td>
                   </tr>

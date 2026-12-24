@@ -10,6 +10,7 @@
  */
 import AttachmentGallery from "../../../components/AttachmentThumb";
 import OrderBriefPanel, { OrderBriefPhotos, WantedColors, sampleColors } from "../../../components/OrderBrief";   // G1-A
+import PerkiraanSelesai from "../../../components/PerkiraanSelesai";   // G6-A
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ClipboardList, Plus, RefreshCw, Search, Palette, FlaskConical, FileStack } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
@@ -137,6 +138,7 @@ function DesignDetail({ id, meta, onBack }) {
         <p className="mt-2 whitespace-pre-wrap text-[12.5px]">{d.brief || "-"}</p>
         <p className="mt-2 text-[11px] m-muted">Diminta {d.requested_by} · {fmtDate(d.requested_at)}{d.assigned_name ? ` · desainer ${d.assigned_name}` : ""}{d.due_date ? ` · tenggat ${fmtDate(d.due_date)}` : ""}{d.is_overdue ? " · TERLAMBAT" : ""}</p>
         {d.so_number && <p className="text-[11px] m-muted">Untuk pesanan {d.so_number}</p>}
+        <PerkiraanSelesai jenis="desain" dok={d} className="mt-1" testId="m-dsr-perkiraan" />
         {/* G1-A — warna lengkap (termasuk warna bebas) dan foto referensi tampil di HP (dulu hanya nama warna, tanpa foto). */}
         <WantedColors colors={d.color_targets} testId="m-dsr-colors" className="mt-2" />
         {(d.references || []).length > 0 && <div className="mt-2"><AttachmentGallery size={68} testId="m-dsr-ref"
@@ -291,6 +293,7 @@ function SampleDetail({ id, reasons, onBack }) {
         <p className="text-[12.5px] font-semibold">{s.title}</p>
         {s.spec_summary && <p className="text-[11.5px] m-muted">{typeof s.spec_summary === "string" ? s.spec_summary : JSON.stringify(s.spec_summary)}</p>}
         <p className="mt-1 text-[11px] m-muted">{s.qty_requested ? `${formatQty(s.qty_requested)} ${s.unit || ""} · ` : ""}target {fmtDate(s.target_date)}{s.design_code ? ` · desain ${s.design_code}` : ""}{s.cost_total ? ` · biaya ${formatCurrency(s.cost_total)}` : ""}</p>
+        <PerkiraanSelesai jenis="sample" dok={s} className="mt-1" testId="m-smp-perkiraan" />
         {/* G1-A — isi permintaan (brief, warna, foto pesanan) kini terbaca di HP. */}
         {s.brief && <p className="mt-2 whitespace-pre-wrap text-fs-13" data-testid="m-smp-brief">{s.brief}</p>}
         <WantedColors colors={sampleColors(s)} testId="m-smp-colors" className="mt-2" />
@@ -474,6 +477,7 @@ export function MobilePoWatch() {
           <div className="flex items-center justify-between gap-2"><span className="text-[12.5px] font-bold text-[#0058CC]">{p.po_number}</span><Pill label={badgeLabel(p.status || p.approval_status)} tone={p.status || p.approval_status} /></div>
           <p className="truncate text-[12px]">{p.supplier_name || "-"}{p.pr_number ? ` · dari ${p.pr_number}` : ""}</p>
           <p className="text-[10.5px] m-muted">{[`${(p.items || []).length} baris`, p.expected_delivery_date ? `kirim ${fmtDate(p.expected_delivery_date)}` : "", formatCurrency(p.grand_total)].filter(Boolean).join(" · ")}</p>
+          <PerkiraanSelesai jenis="po" dok={p} testId={`m-po-perkiraan-${p.id}`} />
           {(p.order_briefs || []).length > 0 && (
             <button className="secondary-button mt-2 min-h-[44px] w-full text-fs-13" aria-expanded={isi === p.id} onClick={() => setIsi(isi === p.id ? "" : p.id)}
               data-testid={`m-po-brief-open-${p.id}`}>{isi === p.id ? "Tutup isi pesanan khusus" : "Lihat isi pesanan khusus"}</button>

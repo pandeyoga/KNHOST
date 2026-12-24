@@ -29,13 +29,18 @@ SHIP_STAGES = ("confirmed", "partially_picked", "picked", "packing", "packed", "
 PRE_GUDANG = ("reserved", "waiting_approval", "waiting_stock", "approved")
 
 
+def sisa_tagihan(o: Dict[str, Any]) -> float:
+    """Sisa tagihan pesanan: nilai + tagihan tambahan nota debit (PK-32) dikurangi yang sudah dibayar."""
+    return (float(o.get("grand_total") or o.get("total_amount") or 0)
+            + sum(float(x.get("gross") or 0) for x in o.get("extra_billing_lines") or [])
+            - float(o.get("paid_total") or 0))
+
+
 def next_step(o: Dict[str, Any], hold: Optional[Dict[str, Any]] = None, lapor: bool = False) -> Dict[str, Any]:
     """Tahap berikutnya + peran pemiliknya, diturunkan dari status SO (+ gerbang termin CBD/DP, F-10)."""
     st = o.get("status") or ""
     verified = (o.get("verification") or {}).get("status") == "verified"
-    outstanding = (float(o.get("grand_total") or o.get("total_amount") or 0)   # PK-32 — + tagihan tambahan nota debit
-                   + sum(float(x.get("gross") or 0) for x in o.get("extra_billing_lines") or [])
-                   - float(o.get("paid_total") or 0))
+    outstanding = sisa_tagihan(o)
     if st in ("draft", "pending", ""):
         return {"step": "Dilengkapi & diajukan", "roles": ["sales"], "action": "Buka SO"}
     # Trial 22 Okt (E8/E10) — tahap mengikuti alur "Periksa & lepas ke gudang".
@@ -137,6 +142,7 @@ async def so_tracker(desk: str, actor: Dict[str, Any], scope: Dict[str, Any]) ->
             "owner_label": " / ".join(ROLE_LABEL.get(r, r) for r in ns["roles"]),
             "can_act": bool(roles & set(ns["roles"])), "action": ns["action"],
             "grand_total": float(o.get("grand_total") or o.get("total_amount") or 0),
+            "outstanding": round(max(sisa_tagihan(o), 0.0), 2),   # G7-L4 — Pantau Keuangan menampilkan sisa tagihan
             "created_at": o.get("created_at") or "", "updated_at": upd,
             "age_days": _age(o.get("created_at") or "", now), "idle_days": _age(upd, now),
         })

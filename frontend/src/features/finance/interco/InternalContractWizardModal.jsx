@@ -117,7 +117,7 @@ export default function InternalContractWizardModal({
               value={rate}
               onChange={(v) => setRate(v)}
               testId="interco-contract-rate"
-              className="w-full px-3 py-2 text-sm border border-[#E5E5EA] rounded-lg focus:outline-none focus:border-[#0058CC]"
+              className="w-full px-3 py-2 text-fs-13 border border-kn-divider rounded-lg focus:outline-none focus:border-kn-action"
             />
           </Field>
           <Field label="Berlaku sejak" required>
@@ -132,14 +132,14 @@ export default function InternalContractWizardModal({
           <input
             value={title} onChange={(e) => setTitle(e.target.value)}
             data-testid="interco-contract-title"
-            className="w-full px-3 py-2 text-sm border border-[#E5E5EA] rounded-lg"
+            className="w-full px-3 py-2 text-fs-13 border border-kn-divider rounded-lg"
           />
         </Field>
         <Field label="Catatan (opsional)">
           <textarea
             value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
             data-testid="interco-contract-notes"
-            className="w-full px-3 py-2 text-sm border border-[#E5E5EA] rounded-lg"
+            className="w-full px-3 py-2 text-fs-13 border border-kn-divider rounded-lg"
           />
         </Field>
       </div>
@@ -150,7 +150,7 @@ export default function InternalContractWizardModal({
 function Field({ label, required = false, children }) {
   return (
     <div>
-      <label className="block text-xs font-medium text-[#3C3C43] mb-1">{label}{required && <span className="text-[#C0392B]"> *</span>}</label>
+      <label className="block text-fs-12 font-medium text-kn-neutral mb-1">{label}{required && <span className="text-kn-danger-text"> *</span>}</label>
       {children}
     </div>
   );

@@ -45,7 +45,8 @@ async def pending_so(request: Request, owner_entity_id: Optional[str] = Query(No
     """F2b — Papan Pending SO: backorder aktif + pencocokan ke incoming PO (promise date)."""
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    scope = resolve_list_scope("sales_orders", {}, ctx, owner_entity_id)
+    from entity_scope import resolve_work_scope
+    scope = await resolve_work_scope("sales_orders", {}, ctx, owner_entity_id, cross_pt=ctx.view_all)
     return await svc.pending_so_board(scope)
 
 

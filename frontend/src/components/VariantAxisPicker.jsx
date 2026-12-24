@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from "react";
 import { Check } from "lucide-react";
 import { variantLabel, variantAttributes } from "../utils/variants";
+import TitikWarna from "./TitikWarna";
 
 /** Semua dimensi yang ada dipilih secara eksplisit; tidak pernah fallback ke SKU lain. */
 export default function VariantAxisPicker({ variants = [], selectedId, onSelect, testIdPrefix = "axis" }) {
@@ -28,7 +29,7 @@ export default function VariantAxisPicker({ variants = [], selectedId, onSelect,
         const sample = variants.find(v => String(variantAttributes(v)[a.key] ?? "") === value);
         return <button type="button" data-testid={`${testIdPrefix}-${a.key}-${i}`} key={value} onClick={() => pick(a.key, value)} aria-pressed={active}
           className={`min-h-10 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${active ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] hover:bg-gray-50"}`}>
-          {a.key === "color" && sample?.color_hex && <span className="h-4 w-4 rounded-full border" style={{ background: sample.color_hex }} />}
+          {a.key === "color" && <TitikWarna barang={sample} nama={value} ukuran={16} />}
           {value || "Standar"}{active && <Check size={12} />}
         </button>;
       })}</div>

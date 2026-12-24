@@ -14,6 +14,7 @@ import { designRequestRounds, RevisionBadge, RoundBoxes } from "../../components
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
+import PerkiraanSelesai from "../../components/PerkiraanSelesai";   // G6-A
 import { askReason } from "../../services/confirmService";
 import { notifySuccess } from "../../utils/feedback";
 import { openRnd } from "../rnd/rndDeepLink";
@@ -190,6 +191,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
             <Row label="Tenggat" testId="dsr-detail-due">
               <span className={doc.is_overdue ? "text-kn-danger-text" : ""}>{doc.due_date ? formatDateId(doc.due_date) : "—"}{doc.is_overdue ? " · lewat" : ""}</span>
             </Row>
+            <PerkiraanSelesai jenis="desain" dok={doc} className="border-b border-kn-neutral-soft py-1" onSaved={() => onChanged?.()} />
             <Row label="Desain tertaut" testId="dsr-detail-versions">{designs.length || doc.versions || 0}</Row>
             <Row label="Putaran revisi" testId="dsr-detail-revisions">{doc.revision_count || 0}</Row>
             {rounds.length > 0 && (

@@ -235,8 +235,8 @@ async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, requ
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas + task gudang dibatalkan
     # + jurnal dibalik (3 koleksi tanpa transaksi). Kunci dicabut oleh `so_transition`.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, "order_cancel",
-                      precondition={"status": order["status"]}, actor=actor["name"])
+    order = await _saga.claim("sales_orders", order_id, "order_cancel",
+                              precondition={"status": order["status"]}, actor=actor["name"])
     # FIX-3b — (STM-OUT-4) roll SELALU dilepas untuk status non-terminal mana pun, termasuk `draft` (Ganti Roll pada
     # draf dulu meninggalkan roll `reserved` untuk pesanan mati). (FLW-OUT-4) roll yang SUDAH diambil dari rak →
     # "kembalikan ke rak" (bin dikosongkan, antrean Penempatan Rak), bukan langsung tampil di bin asal yang kosong.

@@ -6,8 +6,7 @@
  * piutangnya dan bisa aksi bayar juga". Sisi piutang = Piutang › Saldo & Umur (`ARAgingView`); layar ini padanannya
  * untuk hutang.
  *
- * Pola UI §2.A: kepala satu baris (?) · kartu angka = saringan cepat · bilah daftar (cari · saringan · urutan · jumlah ·
- * Unduh) · tabel berhalaman. Satu baris = satu pemasok di satu PT: tagihan terbuka, kelompok umur (sama dengan Hutang ›
+ * Pola UI §2.A: kartu angka = saringan cepat · bilah daftar (cari · saringan · urutan · jumlah) · tabel baku berhalaman. Satu baris = satu pemasok di satu PT: tagihan terbuka, kelompok umur (sama dengan Hutang ›
  * Tagihan), sisa hutang, jatuh tempo terdekat, potongan belum dipakai. Klik baris / [Rincian] → pop-up rincian
  * (`APSupplierDetail`) dengan aksi Bayar per tagihan/kontrabon (`PaySupplierModal`) dan Bayar terpilih
  * (`PayManyBillsModal`). Sumber: `GET /vendor-bills/payables/by-supplier` (izin `vendor_bill.view`).
@@ -18,29 +17,34 @@
  * membuka rinciannya — panel Uang Muka di sana: buat, ajukan, bayar yang disetujui, catat pengembalian.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Building2, Download, HandCoins, Layers, PiggyBank, Truck, Wallet } from "lucide-react";
+import { HandCoins, Loader2, RefreshCw, Truck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
-import EmptyState, { listStateKind } from "../../../components/EmptyState";
+import Button, { IconButton } from "../../../components/Button";
+import FilterSelect from "../../../components/FilterSelect";
 import DetailModal from "../../../components/DetailModal";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
-import PagedRows from "../../../components/PagedRows";
+import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../../components/ListPageParts";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
-import { buildCsv, csvFilename, downloadCsv } from "../../../utils/csvExport";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import { entityShortById } from "../../../utils/entityLabel";
 import { SupplierCardLink } from "../cards/partyCards";
+import { Angka, KakiTotal, useHalaman } from "../tabelUang";
 import PaySupplierModal from "../payments/PaySupplierModal";
 import APSupplierDetail from "./APSupplierDetail";
 import { BIAYA, USAHA, bolehUmp } from "./supplierPrepaymentShared";
 import PayManyBillsModal from "./PayManyBillsModal";
 import { CSV_PEMASOK, URUTAN, apBucketColumns, filterSupplierRows, lewatLabel, potonganOf, saringanUntuk, sumSupplierRows } from "./apPartyApi";
 
-const sel = "!h-auto !w-auto min-w-[200px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13";
-const TONE = { "1-30": "text-kn-warning-text", "31-60": "text-kn-warning-text", "61-90": "text-kn-danger-text", ">90": "text-kn-danger-text" };
+const NADA_UMUR = { "1-30": "perhatian", "31-60": "perhatian", "61-90": "bahaya", ">90": "bahaya" };
+const kunci = (r) => `${r.supplier_id}:${r.entity_id}`;
+/** "2 tagihan · 1 di kontrabon · 1 uang muka dalam proses" */
+const ringkas = (r) => [r.bill_count ? `${r.bill_count} tagihan` : "tanpa tagihan terbuka", r.held_count > 0 && `${r.held_count} di kontrabon`,
+  r.ump_proses > 0 && `${r.ump_proses} uang muka dalam proses`].filter(Boolean).join(" · ");
 
 /** G5 perbaikan akhir (I-3) — pilih pemasok (produk atau non-produk yang boleh dilihat) untuk membuka panel Uang Muka. */
 export function PilihPemasokUmp({ onClose, onPilih }) {
@@ -69,11 +73,6 @@ export function PilihPemasokUmp({ onClose, onPilih }) {
       </label>
     </FormModal>
   );
-}
-
-function Cell({ v, k }) {
-  const n = Number(v || 0);
-  return <td className={`whitespace-nowrap text-right tabular-nums ${n > 0.005 ? TONE[k] || "" : "text-kn-text-2"}`}>{n > 0.005 ? formatCurrency(n) : "—"}</td>;
 }
 
 export default function APBySupplierView({ currentUser, selectedEntity }) {
@@ -132,116 +131,65 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
   const foot = useMemo(() => sumSupplierRows(rows), [rows]);
   const tot = data?.totals || {};
   const disaring = Boolean(q.trim()) || saring !== "semua";
-  // Memuat / galat / kosong / tidak cocok saringan dibedakan (EmptyState); galat tetap tampil juga di bilah atas.
-  const keadaan = listStateKind({ loading: loading && !data, error: data ? null : error, count: rows.length, filtered: disaring });
+  const h = useHalaman(rows);
+  const bersihkan = () => { setQ(""); setSaring("semua"); };
 
   const kartu = [
-    { k: "semua", label: "Total hutang", value: formatCurrency(tot.outstanding), icon: Wallet, hint: `${tot.supplier_count || 0} pemasok · ${tot.bill_count || 0} tagihan`, testId: "ap-party-kpi-total" },
-    { k: "lewat", label: "Lewat jatuh tempo", value: formatCurrency(tot.overdue), icon: AlertTriangle, tone: "var(--kn-danger-text)", testId: "ap-party-kpi-overdue" },
-    { k: "lewat60", label: lewatLabel(data?.aging_batas), value: formatCurrency(Number(tot.aging?.["61-90"] || 0) + Number(tot.aging?.[">90"] || 0)), icon: AlertTriangle, tone: "var(--kn-danger-text)", testId: "ap-party-kpi-60" },
-    { k: "potongan", label: "Potongan belum dipakai", value: formatCurrency(Number(tot.advance || 0) + Number(tot.debit_notes || 0)), icon: PiggyBank, hint: "nota debit + uang muka", testId: "ap-party-kpi-credit" },
+    { k: "semua", label: "Total hutang", value: formatCurrency(tot.outstanding), hint: `${tot.supplier_count || 0} pemasok · ${tot.bill_count || 0} tagihan`, testId: "ap-party-kpi-total" },
+    { k: "lewat", label: "Lewat jatuh tempo", value: formatCurrency(tot.overdue), tone: "var(--kn-danger-text)", testId: "ap-party-kpi-overdue" },
+    { k: "lewat60", label: lewatLabel(data?.aging_batas), value: formatCurrency(Number(tot.aging?.["61-90"] || 0) + Number(tot.aging?.[">90"] || 0)), tone: "var(--kn-danger-text)", testId: "ap-party-kpi-60" },
+    { k: "potongan", label: "Potongan belum dipakai", value: formatCurrency(Number(tot.advance || 0) + Number(tot.debit_notes || 0)), hint: "nota debit + uang muka", testId: "ap-party-kpi-credit" },
   ].map(({ k, ...c }) => ({ ...c, active: saring === k, onClick: () => setSaring(saring === k ? "semua" : k) }));
-
-  function unduh() {
-    downloadCsv(csvFilename("hutang-per-pemasok", "all"), buildCsv(rows, CSV_PEMASOK));
-  }
 
   return (
     <div data-testid="ap-party-view" className="view-container">
       <PageHeader icon={Truck} title={<span data-testid="ap-party-title">Hutang per Pemasok</span>} testId="ap-party-header"
         help="Semua tagihan pemasok yang belum lunas dikelompokkan per pemasok. Klik baris untuk melihat tagihan, kontrabon, dan potongan pemasok itu, lalu bayar satu tagihan atau beberapa sekaligus. Umur = hari lewat jatuh tempo (sama dengan Hutang › Tagihan)." />
-      {data && (
-        <p className={`mb-2 flex items-center gap-1.5 text-fs-12 ${data.combined ? "text-kn-warning-text" : "text-kn-text-2"}`} data-testid="ap-party-entity">
-          <Building2 size={13} aria-hidden="true" />
-          {data.combined ? "Semua PT: satu baris per pemasok per PT (tidak dijumlah lintas PT). Pilih satu PT untuk membayar." : `PT ${ptName}: angka milik PT ini saja.`}
-        </p>
+      {data?.combined && (
+        <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="ap-party-entity">
+          Semua PT: satu baris per pemasok per PT. Pilih satu PT untuk membayar.</p>
       )}
       <MetricRow testId="ap-party-kpi" items={kartu} />
       <ErrorNotice message={data ? error : ""} onRetry={load} onDismiss={() => setError("")} testId="ap-party-error" />
 
-      <div className="mt-3">
-        <ListToolbar testId="ap-party-toolbar" count={`${rows.length} pemasok`}
-          actions={(
-            <>
-              {bisaBeriUmp && (
-                <button type="button" className="secondary-button btn-sm whitespace-nowrap" onClick={() => setPilihUmp(true)}
-                  data-testid="ap-party-ump-new"><HandCoins size={13} aria-hidden="true" /> Beri uang muka</button>
-              )}
-              <button type="button" className="secondary-button btn-sm whitespace-nowrap" disabled={!rows.length} onClick={unduh}
-                data-testid="ap-party-download"><Download size={13} aria-hidden="true" /> Unduh</button>
-            </>
-          )}>
-          <SearchInput testId="ap-party-search" placeholder="Cari pemasok / PT…" value={q} onChange={setQ}
-            className="min-w-[200px] flex-1 sm:max-w-[300px]" />
-          <KNSelect data-testid="ap-party-filter" aria-label="Saringan" value={saring} onValueChange={(v) => setSaring(v || "semua")}
-            options={saringanUntuk(data?.aging_batas)} className={sel} />
-          <KNSelect data-testid="ap-party-sort" aria-label="Urutan" value={urut} onValueChange={(v) => setUrut(v || "telat")}
-            options={URUTAN} className={sel} />
-        </ListToolbar>
-      </div>
+      <ListToolbar testId="ap-party-toolbar" count={`${rows.length} pemasok`} actions={(<>
+        <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="ap-party-refresh" onClick={load} />
+        {bisaBeriUmp && <Button icon={HandCoins} testId="ap-party-ump-new" onClick={() => setPilihUmp(true)}>Beri uang muka</Button>}
+      </>)}>
+        <SearchInput testId="ap-party-search" placeholder="Cari pemasok atau PT" value={q} onChange={setQ} />
+        <FilterSelect testId="ap-party-filter" ariaLabel="Saringan" value={saring} onChange={(v) => setSaring(v || "semua")}
+          options={saringanUntuk(data?.aging_batas).map((o) => ({ key: o.value, label: o.label }))} />
+        <FilterSelect testId="ap-party-sort" ariaLabel="Urutan" value={urut} onChange={(v) => setUrut(v || "telat")}
+          options={URUTAN.map((o) => ({ key: o.value, label: o.label }))} />
+      </ListToolbar>
 
-      {keadaan ? (
-        <EmptyState kind={keadaan} what="hutang pemasok" error={error || null} onRetry={load}
-          title={keadaan === "empty" ? "Tidak ada hutang pemasok yang belum lunas." : undefined}
-          onReset={() => { setQ(""); setSaring("semua"); }} icon={Layers}
-          testId={keadaan === "loading" ? "ap-party-loading" : keadaan === "empty" || keadaan === "filtered" ? "ap-party-empty" : "ap-party-state"} />
-      ) : (
-        <div className="table-wrap">
-          <table className="data-table head-wrap min-w-[980px]" data-testid="ap-party-table">
-            <thead>
-              <tr>
-                <th>Pemasok</th>
-                {cols.map((b) => <th key={b.key} className="text-right" data-testid={`ap-party-col-${b.key}`}>{b.label}</th>)}
-                <th className="text-right">Sisa hutang</th>
-                <th>Jatuh tempo terdekat</th>
-                <th className="text-right" title="Nota debit + uang muka ke pemasok yang belum dipotong lewat kontrabon">Potongan</th>
-                <th className="col-sticky-end text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              <PagedRows rows={rows} pageSize={25} testId="ap-party-pager">{(r) => {
-                const key = `${r.supplier_id}:${r.entity_id}`;
-                const aktif = open && `${open.supplier_id}:${open.entity_id}` === key;
-                return (
-                  <tr key={key} data-testid={`ap-party-row-${r.supplier_id}`} onClick={() => buka(r)}
-                    className={`cursor-pointer ${aktif ? "bg-kn-action-soft" : ""}`}>
-                    <td className="max-w-[300px]">
-                      <p className="truncate font-semibold"><SupplierCardLink id={r.supplier_id} name={r.supplier_name}
-                        perms={currentUser?.permissions} testId={`ap-party-card-${r.supplier_id}`} /></p>
-                      <p className="truncate text-fs-12 text-kn-text-2">
-                        PT {r.entity_label} · {r.bill_count ? `${r.bill_count} tagihan` : "tanpa tagihan terbuka"}
-                        {r.max_days_past_due > 0 ? ` · telat ${r.max_days_past_due} hari` : ""}
-                        {r.held_count > 0 ? ` · ${r.held_count} di kontrabon` : ""}
-                        {r.ump_proses > 0 ? ` · ${r.ump_proses} uang muka dalam proses` : ""}
-                      </p>
-                    </td>
-                    {cols.map((b) => <Cell key={b.key} k={b.key} v={r.aging?.[b.key]} />)}
-                    <td className="whitespace-nowrap text-right font-bold tabular-nums" data-testid={`ap-party-total-${r.supplier_id}`}>{formatCurrency(r.outstanding)}</td>
-                    <td className="whitespace-nowrap">{r.nearest_due ? formatDate(r.nearest_due) : "—"}</td>
-                    <td className="whitespace-nowrap text-right tabular-nums">{potonganOf(r) > 0.005 ? formatCurrency(potonganOf(r)) : "—"}</td>
-                    <td className="col-sticky-end text-right">
-                      <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`ap-party-open-${r.supplier_id}`}
-                        onClick={(e) => { e.stopPropagation(); buka(r); }}>Rincian & bayar</button>
-                    </td>
-                  </tr>
-                );
-              }}</PagedRows>
-            </tbody>
-            <tfoot>
-              <tr className="font-bold">
-                <td className="text-fs-12 uppercase text-kn-text-2" data-testid="ap-party-foot-label">
-                  {disaring ? `Total yang tampil (${rows.length} pemasok)` : "Total"}
-                </td>
-                {cols.map((b) => <td key={b.key} className="whitespace-nowrap text-right tabular-nums">{formatCurrency(foot.aging[b.key])}</td>)}
-                <td className="whitespace-nowrap text-right tabular-nums" data-testid="ap-party-foot-total">{formatCurrency(foot.outstanding)}</td>
-                <td />
-                <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(foot.potongan)}</td>
-                <td className="col-sticky-end" />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
+      <ResponsiveTable testId="ap-party-table" rows={h.pageRows} rowKey={kunci} rowTestId={(r) => `ap-party-row-${r.supplier_id}`}
+        loading={loading && !data} error={data ? null : error} onRetry={load} what="hutang pemasok" onRowClick={buka}
+        activeKey={open ? kunci(open) : undefined} filtered={disaring} onReset={bersihkan} cardFields={3}
+        empty={disaring ? "Tidak ada pemasok yang cocok dengan saringan ini." : "Tidak ada hutang pemasok yang belum lunas."}
+        columns={[
+          { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 190, render: (r) => (
+            <SupplierCardLink id={r.supplier_id} name={r.supplier_name} perms={perms} testId={`ap-party-card-${r.supplier_id}`} />) },
+          allPt && { key: "entity_label", header: "PT", priority: 2 },
+          { key: "bill_count", header: "Tagihan", mobile: "subtitle", align: "right", priority: 3, render: (r) => (<>
+            <span className="sm:hidden">{ringkas(r)}</span><span className="hidden sm:inline" title={ringkas(r)}>{r.bill_count || "–"}</span></>) },
+          ...cols.map((b) => ({ key: b.key, header: <span className="inline-block min-w-[42px] max-w-[84px] whitespace-normal leading-tight" data-testid={`ap-party-col-${b.key}`}>{b.label}</span>, align: "right", mobileLabel: b.label,
+            priority: b.key === "31-60" || b.key === "61-90" ? 1 : undefined,
+            render: (r) => <Angka v={r.aging?.[b.key]} nada={NADA_UMUR[b.key]} /> })),
+          { key: "outstanding", header: "Sisa hutang (Rp)", align: "right", mobile: "amount",
+            render: (r) => <Angka v={r.outstanding} tebal testId={`ap-party-total-${r.supplier_id}`} /> },
+          { key: "nearest_due", header: "Jatuh tempo", priority: 1, render: (r) => (r.nearest_due ? (
+            <span className={r.max_days_past_due > 0 ? "text-kn-danger-text" : ""} title={r.max_days_past_due > 0 ? `Terlama lewat ${r.max_days_past_due} hari` : undefined}>
+              {formatDate(r.nearest_due)}</span>) : null) },
+          { key: "potongan", header: "Potongan (Rp)", align: "right", priority: 4, render: (r) => <Angka v={potonganOf(r)} title="Nota debit dan uang muka yang belum dipotong" /> },
+        ]}
+        actions={(r) => <Button kecil testId={`ap-party-open-${r.supplier_id}`} onClick={() => buka(r)}>{r.bill_count ? "Bayar" : "Buka"}</Button>}
+        footer={rows.length > 0 ? (<>
+          <KakiTotal testId="ap-party-foot" labelTestId="ap-party-foot-label" label={disaring ? `Total yang tampil (${rows.length} pemasok)` : "Total"} butir={[
+            ...cols.map((b) => ({ label: b.label, nilai: foot.aging[b.key] })),
+            { label: "Potongan", nilai: foot.potongan }, { label: "Sisa hutang", nilai: foot.outstanding, testId: "ap-party-foot-total" }]} />
+          <PaginationBar {...h.bar} testId="ap-party-pager" label="pemasok" exportConfig={{ columns: CSV_PEMASOK, ...h.unduh, filename: "hutang-per-pemasok" }} />
+        </>) : null} />
 
       {open && (
         <DetailModal onClose={tutup} label="Rincian hutang pemasok" testId="ap-party-detail-modal">

@@ -5,7 +5,7 @@
  * Akses: mengikuti izin `color.*` (admin/manager penuh; MD tambah+ubah; sales tambah).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Palette, Search, Plus, RefreshCw, Pencil, Ban, X, Save, Layers, History, AlertTriangle, Users } from "lucide-react";
+import { Palette, Search, Plus, RefreshCw, Pencil, Ban, X, Save, Layers, History, AlertTriangle, Pipette, Users } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import usePagedRows from "../../hooks/usePagedRows";
 import KNSelect from "../../components/KNSelect";
@@ -19,6 +19,7 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import ColorLinksModal from "./ColorLinksModal";
 import SupplierColorsTab from "./SupplierColorsTab";
 import CustomerColorsTab from "./CustomerColorsTab";
+import CocokkanWarnaTab from "./CocokkanWarnaTab";   // G5-B (S16)
 import { askConfirm } from "@/services/confirmService";
 import { can } from "../../config/roles";
 
@@ -48,7 +49,8 @@ export default function ColorLibraryView({ currentUser }) {
   const [modal, setModal] = useState(null); // {mode, color}
   const [history, setHistory] = useState(null); // MD-06 — {colorId, label}
   const [variants, setVariants] = useState(null); // {colorId, supplierId} → modal keterkaitan
-  const [tab, setTab] = useState("internal"); // internal | customer | supplier
+  const [tab, setTab] = useState("internal"); // internal | customer | supplier | cocok
+  const [belumCocok, setBelumCocok] = useState(null);   // jumlah nama warna tanpa padanan; terisi sesudah tabnya dibuka
   const [reloadKey, setReloadKey] = useState(0);
   // UAT 24 Okt (audit UI tahap 2) — G2-12: "Buat Labdip" membuka pop-up Sample Labdip DI LAYAR INI dengan warna
   // terisi (dulu pindah ke halaman R&D dan membuka pop-up berjudul "R&D Produk Baru").
@@ -122,19 +124,21 @@ export default function ColorLibraryView({ currentUser }) {
 
       <div className="section-card">
         <div className="flex flex-wrap items-center gap-1.5 border-b border-[#EFF0F2] px-3 pt-2.5" data-testid="color-subtabs">
-          {[["internal", "Warna Internal", Palette, activeInternalCount], ["customer", "Warna Pelanggan", Users, customerCount], ["supplier", "Warna Supplier", Layers, activeColors.reduce((n, c) => n + (c.supplier_variants || []).length, 0)]].map(([k, label, Icon, n]) => (
+          {[["internal", "Warna Internal", Palette, activeInternalCount], ["customer", "Warna Pelanggan", Users, customerCount], ["supplier", "Warna Supplier", Layers, activeColors.reduce((n, c) => n + (c.supplier_variants || []).length, 0)], ["cocok", "Cocokkan Warna", Pipette, belumCocok]].map(([k, label, Icon, n]) => (
             <button key={k} type="button" data-testid={`color-subtab-${k}`} onClick={() => setTab(k)}
               className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[12px] font-semibold transition-colors ${tab === k ? "border-[#0058CC] text-[#0058CC]" : "border-transparent text-[#6B6B73] hover:text-[#1C1C1E]"}`}>
-              <Icon size={13} /> {label} <span className="rounded bg-[#F5F5F7] px-1.5 text-[11px] text-[#6B6B73]">{n}</span>
+              <Icon size={13} /> {label} {n !== null && <span className="rounded bg-[#F5F5F7] px-1.5 text-[11px] text-[#6B6B73]">{n}</span>}
             </button>
           ))}
           <p className="ml-auto hidden pb-2 text-[11px] text-[#8E8E93] md:block">
             {tab === "internal" ? "Warna standar KN (Pantone-style) — acuan produk & labdip."
               : tab === "customer" ? "Warna milik pelanggan & warna produk eksklusif — dipisah per pelanggan."
-                : "Nama/kode warna versi tiap supplier — lahir dari labdip ACC, tertaut ke warna internal & produk."}
+                : tab === "supplier" ? "Nama/kode warna versi tiap supplier — lahir dari labdip ACC, tertaut ke warna internal & produk."
+                  : "Nama warna di barang yang belum punya warna. Pilih padanannya supaya titik warnanya tampil."}
           </p>
         </div>
-        {tab === "supplier" ? <SupplierColorsTab onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} />
+        {tab === "cocok" ? <CocokkanWarnaTab bolehUbah={canEdit} onRingkas={(r) => setBelumCocok(r.belum)} />
+          : tab === "supplier" ? <SupplierColorsTab onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} />
           : tab === "customer" ? <CustomerColorsTab reloadKey={reloadKey} canApprove={can(perms, "color", "approve")} onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} /> : (<>
         <div className="section-head flex-wrap gap-2">
           <div className="relative min-w-[180px] flex-1">
