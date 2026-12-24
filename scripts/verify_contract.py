@@ -179,7 +179,7 @@ CANONICAL_COLLECTIONS = {
     "sales_return_policies",
     # ── PK-18 — koleksi dokumen yang menjurnal, terdaftar di registri posting (ENTITY_REGISTRY.md sudah memuatnya) ──
     "contra_bons", "interco_transactions", "interco_returns", "interco_settlements",
-    "credit_notes", "store_credit_ledger", "fin_fixed_assets",
+    "credit_notes", "store_credit_ledger", "store_credit_redemptions", "fin_fixed_assets",
     # ── PK-23 — entri penyusutan menjurnal (jenis `asset_depreciation` registri posting) ──
     "fin_depreciation_entries",
     # ── PK-19 — keputusan selisih bayar menjurnal lewat pintu tahan-gagal (jenis registri `payment_variance`) ──

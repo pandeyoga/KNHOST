@@ -463,9 +463,12 @@ async def _tuntaskan_tebus(doc: Dict[str, Any], actor: Any) -> Dict[str, Any]:
                 advance = round(advance + amt_al, 2)
                 adv_orders.append(oid)
                 await gl_service.tag_advance_payment(oid, redemption_id)
-        await gl_service.post_store_credit_redemption(
-            redemption_id=redemption_id, entity_id=entity_id, amount=applied_total,
-            customer_label=label, date=now, advance=advance, customer_id=customer_id)   # G6-D — ID pihak jurnal
+        await gl_service.post_durable(
+            "store_credit_redemptions", redemption_id,
+            lambda: gl_service.post_store_credit_redemption(
+                redemption_id=redemption_id, entity_id=entity_id, amount=applied_total,
+                customer_label=label, date=now, advance=advance, customer_id=customer_id),   # G6-D — ID pihak jurnal
+            source_type="store_credit_redeem", source_id=redemption_id, raise_on_fail=True)
     except Exception as exc:
         if await gl_service._already_posted("store_credit_redeem", redemption_id):   # jurnalnya hidup: jangan diurungkan
             raise HTTPException(status_code=409, detail=f"Pemakaian saldo kredit {number} belum tuntas: {exc}. Ulangi dari "
