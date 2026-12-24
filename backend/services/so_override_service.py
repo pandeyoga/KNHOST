@@ -5,6 +5,7 @@ langsung berlaku dan tercatat sebagai amandemen `auto_applied`. Harga/diskon TID
 langsung berlaku: lahir amandemen menunggu pemegang izin `order.approve_price_edit`.
 Reservasi mengikuti mesin yang ada (lepas sebagian / alokasi FEFO + backorder).
 """
+import logging
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
@@ -29,6 +30,7 @@ HEADER_LABEL = {"shipping_address_id": "Alamat kirim", "fulfillment_method": "Me
 BAYAR_FIELDS = ("payment_method_code", "receiving_account_id")
 PRICE_FIELDS = ("price", "discount_percent")
 EPS = 0.01
+logger = logging.getLogger(__name__)
 
 
 class OverrideError(Exception):
@@ -243,6 +245,8 @@ async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str,
         cost = 0.0
     unit = prod.get("base_unit", "meter")
     qty = round(float(add["quantity"]), 2)
+    if qty <= 0:
+        raise OverrideError(f"{prod.get('name') or pid}: jumlah harus lebih dari nol.")
     harga = round(float(rp.get("price", prod.get("price", 0)) or 0), 2)
     if order.get("order_type") != "sample":   # G1-I (X1-18) — sama dengan membuat pesanan
         from services import harga_pesanan
@@ -340,7 +344,63 @@ async def _regen_tasks(order_id: str, actor_name: str) -> None:
         await create_outbound_tasks_for_order(order_id, actor_name, only_alloc_ids=new_ids)
 
 
-async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dict[str, Any]:
+async def _barang_baru(order: Dict[str, Any], qty_plan: Dict[str, Any], adds: List[Dict[str, Any]],
+                       actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G1-I — susun dan periksa SEMUA barang tambahan (ada, tidak kembar, jumlah, harga) serta harga pesanan sesudah
+    koreksi, sebelum klaim dan sebelum stok disentuh. Dulu diperiksa satu per satu sesudah stok dilepas/dipesan: barang
+    berharga nol membuat koreksi ditolak tetapi stok pesanan sudah terlepas atau terpesan tanpa baris pesanan."""
+    if not (qty_plan or adds):
+        return []
+    items = [{**i, **({"quantity": qty_plan[i["product_id"]]} if qty_plan.get(i["product_id"]) else {})}
+             for i in order.get("items") or [] if qty_plan.get(i["product_id"], 1) is not None]
+    baru: List[Dict[str, Any]] = []
+    for add in adds:
+        baru.append(await _new_item({**order, "items": items + baru}, add, actor))
+    await _hitung_harga(order, [dict(i) for i in items + baru])
+    return baru
+
+
+async def _hitung_harga(order: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    # TX-T1 — hitung ulang DARI potret pajak pesanan (aturan saat pesanan dibuat), bukan aturan hari ini.
+    return await compute_order_pricing(items, entity_id=order.get("entity_id") or "",
+                                       order_discount_percent=float(order.get("order_discount_percent") or 0),
+                                       tax_override=(order.get("tax_override") or None), snapshot=potret_dokumen(order))
+
+
+async def _pulihkan_stok(order: Dict[str, Any], pegang: Dict[str, float]) -> None:
+    """G1-I — koreksi gagal di tengah: stok yang dipegang pesanan per barang dikembalikan ke jumlah semula (`pegang`)
+    dan alokasinya menunjuk roll yang kini dipegang. Gagal memulihkan dicatat di log saja, supaya galat asalnya yang
+    sampai ke pemakai."""
+    pulih = set()
+    try:
+        customer = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0}) or {}
+        policy = await get_allocation_policy(order["entity_id"], customer)
+        for pid, semula in pegang.items():
+            beda = round(_qty(await _held(order["id"], pid)) - semula, 2)
+            if abs(beda) > EPS:
+                pulih.add(pid)
+            if beda > EPS:
+                await _release(order["id"], pid, beda)
+            elif beda < -EPS:
+                await _reserve(order, pid, -beda, policy)
+        if not pulih:
+            return
+        if order["status"] in ("approved", "confirmed"):
+            from services.roll_service import set_order_rolls_status
+            await set_order_rolls_status(order["id"], "committed")
+        gudang = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+        alokasi = [a for a in order.get("allocations") or [] if a.get("product_id") not in pulih]
+        for it in order.get("items") or []:
+            if it["product_id"] in pulih:
+                alokasi += await _sync_line(order, dict(it), gudang, "sistem (koreksi dibatalkan)")
+        await db.sales_orders.update_one({"id": order["id"]}, {"$set": {"allocations": alokasi}})
+        if order["status"] == "confirmed":
+            await _regen_tasks(order["id"], "Sistem")
+    except Exception as exc:  # noqa: BLE001
+        logger.error("[so_override] stok %s tidak pulih sesudah koreksi gagal: %s", order.get("number"), exc)
+
+
+async def _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff) -> Dict[str, Any]:
     customer = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0}) or {}
     policy = await get_allocation_policy(order["entity_id"], customer)
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
@@ -362,8 +422,7 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
                 await _reserve(order, pid, nb - held - pend_ic, policy)
             it["quantity"], it["base_quantity"] = q, nb
         touched.add(pid)
-    for add in adds:
-        it = await _new_item({**order, "items": items}, add, actor)
+    for it in baru:
         items.append(it)
         await _reserve(order, it["product_id"], it["base_quantity"], policy)
         touched.add(it["product_id"])
@@ -386,11 +445,7 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
                                "requested_qty": it["base_quantity"], "reserved_qty": it["reserved_qty"],
                                "backorder_qty": it["backorder_qty"], "status": "waiting_stock",
                                "created_at": now_iso(), "updated_at": now_iso()})
-    # TX-T1 — hitung ulang DARI potret pajak pesanan (aturan saat pesanan dibuat), bukan aturan hari ini.
-    priced = await compute_order_pricing(items, entity_id=order.get("entity_id") or "",
-                                         order_discount_percent=float(order.get("order_discount_percent") or 0),
-                                         tax_override=(order.get("tax_override") or None),
-                                         snapshot=potret_dokumen(order))
+    priced = await _hitung_harga(order, items)
     patch = {k: v for k, v in priced.items() if k != "settings"}
     patch.update({"allocations": allocations, "backorders": backorders,
                   "has_backorder": any(float(b.get("backorder_qty") or 0) > EPS for b in backorders),
@@ -436,6 +491,7 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         await nominal.wajib_lihat(actor, "harga_jual", "mengubah harga atau diskon baris pesanan")
         await amd_svc.preview("sales_order", order_id, price_changes, "admin_override_price")
 
+    baru = await _barang_baru(order, qty_plan, adds, actor)
     if hdr_patch.get("shipping_address"):
         # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat di bawah.
         hdr_patch["shipping_city"] = hdr_patch["shipping_address"].get("city") or order.get("customer_city", "")
@@ -445,12 +501,15 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
     if hdr_patch or line_touch:
         await saga.claim("sales_orders", order_id, "so_override",
                          precondition={"status": order["status"]}, actor=actor.get("name", ""))
+        pegang: Dict[str, float] = {}
         try:
+            for pid in {*qty_plan, *(i["product_id"] for i in baru)}:
+                pegang[pid] = _qty(await _held(order_id, pid))
             patch = dict(hdr_patch)
             if line_touch:
                 items = [dict(i) for i in order.get("items") or []]
                 by_pid = {i["product_id"]: i for i in items}
-                patch.update(await _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff))
+                patch.update(await _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff))
                 removed = [p for p, q in qty_plan.items() if q is None]
                 if removed:   # keputusan owner 2026-10-21 — entri harga khusus produk yang dihapus ikut batal
                     pa = [dict(p) for p in order.get("pending_approvals") or []]
@@ -468,6 +527,7 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
             patch.update(stage_fields({**order, **patch}))
             await db.sales_orders.update_one({"id": order_id}, saga.finish_set(patch))
         except Exception:
+            await _pulihkan_stok(order, pegang)
             await saga.release("sales_orders", order_id)
             raise
         if dropped_sp:
