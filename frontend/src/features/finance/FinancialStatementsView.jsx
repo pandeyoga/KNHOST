@@ -228,12 +228,12 @@ function BalanceSheetTab({ selectedEntity, drill, restore, pemilih }) {
       )}>
         {pemilih}
         <span className="inline-flex items-center gap-2 text-fs-13"><span className="text-kn-text-2">Per tanggal</span>
-          <KNDatePicker data-testid="fs-bs-asof" className="w-[164px]" clearable={false} value={asOf} onChange={setAsOf} /></span>
+          <KNDatePicker tanpaHari data-testid="fs-bs-asof" className="w-[164px]" clearable={false} value={asOf} onChange={setAsOf} /></span>
         <label className="inline-flex cursor-pointer select-none items-center gap-2 text-fs-13" data-testid="fs-bs-compare-toggle">
           <input type="checkbox" className="h-4 w-4 accent-kn-action" checked={comparative} onChange={(e) => setComparative(e.target.checked)} />
           Bandingkan dengan
         </label>
-        {comparative && <KNDatePicker data-testid="fs-bs-compare-asof" className="w-[164px]" clearable={false} value={compareAsOf} onChange={setCompareAsOf} />}
+        {comparative && <KNDatePicker tanpaHari data-testid="fs-bs-compare-asof" className="w-[164px]" clearable={false} value={compareAsOf} onChange={setCompareAsOf} />}
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
       <div className="mb-3"><MetricRow testId="fs-bs-angka" items={[

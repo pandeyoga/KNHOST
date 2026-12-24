@@ -62,7 +62,7 @@ export default function TreeCell({ pohon, row, children, testId, label = "baris 
   const { tingkat, jumlah, terlipat } = pohon.infoOf(row);
   const Ikon = terlipat ? ChevronRight : ChevronDown;
   return (
-    <span className="inline-flex max-w-full items-center" style={{ paddingLeft: tingkat * 18 }}>
+    <span className="inline-flex max-w-full items-center align-middle" style={{ paddingLeft: tingkat * 18 }}>
       {jumlah > 0 ? (
         <button type="button" className="kn-tree-toggle" data-testid={testId} aria-expanded={!terlipat}
           aria-label={`${terlipat ? "Buka" : "Lipat"} ${label}`} title={`${terlipat ? "Buka" : "Lipat"} (${jumlah})`}

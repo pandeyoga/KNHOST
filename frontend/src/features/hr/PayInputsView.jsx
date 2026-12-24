@@ -173,8 +173,8 @@ export default function PayInputsView() {
         columns={[
           { key: "employee_name", header: "Karyawan", mobile: "title", lebar: 170, render: (d) => <b className="text-kn-action">{d.employee_name || "—"}</b> },
           { key: "component", header: "Komponen", mobile: "subtitle", lebar: 170, render: (d) => d.component_name || d.component_code },
-          { key: "label", header: "Keterangan", mobile: "field", mobileWrap: true, lebar: 180, priority: 1 },
-          { key: "pay_period", header: "Periode bayar", mobile: "subtitle", priority: 2, render: (d) => (d.pay_period ? formatPeriod(d.pay_period, { short: true }) : "—") },
+          { key: "label", header: "Keterangan", mobile: "field", mobileWrap: true, lebar: 165, priority: 1 },
+          { key: "pay_period", header: "Periode", mobile: "subtitle", priority: 2, render: (d) => (d.pay_period ? formatPeriod(d.pay_period, { short: true }) : "—") },
           { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (d) => <b>{formatCurrency(d.amount)}</b> },
           { key: "source_type", header: "Sumber", mobile: "field", render: (d) => SOURCE_LABEL[d.source_type] || "—" },
           { key: "status", header: "Status", mobile: "badge", render: (d) => <InputStatus status={d.status} testId={`payinput-status-${d.id}`} /> },

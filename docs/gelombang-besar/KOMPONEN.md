@@ -67,7 +67,7 @@ Paling banyak **4** kartu, isinya hal yang perlu dikerjakan, dan diklik = menyar
 | Pilih satu | `KNSelect value onValueChange options=[{value,label}]` | 6 pilihan atau lebih otomatis bisa dicari |
 | Pilih saringan | `FilterSelect options=[{key,label,count}] onChange ariaLabel` | di dalam `ListToolbar`; lini barang = `LineFilter` |
 | Cari di daftar | `SearchInput value onChange(teks) placeholder testId` | isian cari di dalam form tidak dihitung "sudah diisi" |
-| Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD` |
+| Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD`; `KNDatePicker tanpaHari` untuk isian sempit |
 | Rentang tanggal | `DateRangeFilter start end onChange({start,end}) testId` | dua `KNDatePicker` yang saling membatasi; di dalam `ListToolbar` |
 | Rupiah | `MoneyInput value onChange(teksKanonik)` | "3.374.122,50" terbaca benar |
 | Jumlah berdesimal | `DecimalInput` | meter/yard/kg |
