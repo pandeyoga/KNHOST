@@ -6,6 +6,7 @@ hanya lewat `inbound_complete_service.complete_task` (dan `receive_step` untuk m
 """
 import hashlib
 import io
+import logging
 import re
 from typing import Any, Callable, Dict, List, Optional
 
@@ -20,6 +21,7 @@ from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_active_entity_access
 from services.config_resolver import value_of
 
+log = logging.getLogger(__name__)
 COLL = "goods_receipts"
 ACTIVE_TASK = ["waiting_goods", "receiving", "qc_check", "put_away"]
 OPEN_GRN = ["draft", "reading", "review", "counting", "reconcile", "closing"]
@@ -444,8 +446,8 @@ async def delete_file(grn_id: str, page: int, expected_version: int, actor: Dict
     gone = next(f for f in grn.get("files") or [] if f["page"] == page)
     try:
         await st.delete_object(gone["path"])   # KN-E30 — berkas fisik ikut dihapus
-    except (OSError, ValueError):
-        pass
+    except Exception as exc:  # noqa: BLE001 — halamannya sudah dilepas dari dokumen; berkas tertinggal tidak menggagalkannya
+        log.warning("[grn] berkas halaman %s tidak terhapus dari penyimpanan: %s", grn_id, type(exc).__name__)
     await audit(actor["name"], "grn_file_deleted", "goods_receipt", grn_id, {"page": page},
                 scope_entity_id=grn["entity_id"])
     return doc

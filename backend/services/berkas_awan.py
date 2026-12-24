@@ -313,7 +313,11 @@ async def _hapus_satu(cfg: Dict[str, Any], baris: Dict[str, Any]) -> None:
         await awan.buang(cfg, kunci)
     if lokal:
         await asyncio.to_thread(_hapus_lokal_bila_sama, kunci, lokal[1])
-    await _tutup(baris, {"status": "dihapus", "dihapus_pada": now_iso(), "di_server": False, "galat": "", "percobaan": 0})
+    # G2-D — ukuran arsipnya dicatat (0 = memang tidak ada arsipnya): acuan saat bucket diganti dan yang lama tak terbaca.
+    isi_arsip = await awan.kepala(cfg, arsip, pasti=True)
+    await _tutup(baris, {"status": "dihapus", "dihapus_pada": now_iso(), "di_server": False, "galat": "", "percobaan": 0,
+                         "ukuran": isi_arsip.ukuran if isi_arsip else 0,
+                         "md5": isi_arsip.etag if isi_arsip and re.fullmatch(r"[0-9a-f]{32}", isi_arsip.etag) else ""})
 
 
 def _siap(cfg: Dict[str, Any]) -> Dict[str, Any]:
