@@ -774,6 +774,8 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     doc = await reg["resolver"](source, db)
     if doc_type in DOKUMEN_PELANGGAN:   # KODE (R-10) — kode format baru tersamar di dokumen pelanggan (cetak/WA/e-sign)
         doc = samarkan_kode_pelanggan(doc)
+    from services.cetak_pemasok import sembunyikan_pelanggan
+    doc = await sembunyikan_pelanggan(doc, doc_type, source, db)   # surat ke pemasok menyebut nomor pesanan, bukan nama pelanggan
     chash = content_hash(doc)  # CX-10 — hash isi sebelum template/branding/esign/refs
     snapshot = canonical_content(doc)
     tokens = await token_values(cfg, eid, doc, doc_type)   # KP-T6 — sebelum naskah diisi
