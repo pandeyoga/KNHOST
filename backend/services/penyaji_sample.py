@@ -13,7 +13,7 @@ dan catatan lama (alasan bebas yang dulu menyatu di kalimat riwayat) ikut terpis
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional, Tuple
 
 SEBUTAN_MITRA = "mitra"
 #: Riwayat yang catatannya memang untuk semua pembaca; kejadian yang tidak disebut di sini tampil tanpa catatan.
@@ -82,8 +82,9 @@ def _tanpa_nama(s: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(o, dict):
             return {k: ganti(v) for k, v in o.items()}
         return pola.sub(SEBUTAN_MITRA, o) if isinstance(o, str) else o
-    return _tanpa_identitas({k: [{kk: ganti(vv) if kk in KALIMAT[k] else vv for kk, vv in b.items()} for b in v] if k in KALIMAT and isinstance(v, list) else v
-            for k, v in s.items()})
+    kalimat = {bagian: [{k: ganti(v) if k in isian else v for k, v in b.items()} for b in s[bagian]]
+               for bagian, isian in KALIMAT.items() if isinstance(s.get(bagian), list)}
+    return _tanpa_identitas({**s, **kalimat})
 
 
 def saring(s: Dict[str, Any], hak: Hak) -> Dict[str, Any]:
