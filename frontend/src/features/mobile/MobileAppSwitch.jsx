@@ -22,6 +22,7 @@ import MobileDriverApp from "./MobileDriverApp";
 import MobileOpsApp from "./MobileOpsApp";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import { AppNavProvider } from "../../context/AppNavContext";
+import { DocPreviewHost } from "../documents/preview/DocPreviewModal";
 import { mobileAppKind } from "./mobileLayout";
 
 export default function MobileAppSwitch({
@@ -42,7 +43,11 @@ export default function MobileAppSwitch({
   };
   const wrap = (app) => (
     <EntityScopeProvider selectedEntity={selectedEntity} entities={entities} canSwitch pickEntity={onSelectEntity}>
-      <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={onOpenDocument}>{app}</AppNavProvider>
+      <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={onOpenDocument}>
+        {app}
+        {/* G5-C — nomor dokumen di dalam aplikasi HP (rincian pelanggan) membuka ringkasannya; dulu tidak ada yang menggambarnya. */}
+        <DocPreviewHost currentUser={user} />
+      </AppNavProvider>
     </EntityScopeProvider>
   );
   // PR-T7 (#24) — aplikasi dipilih dari halaman awal peran (`mobileLayout.js`), bukan id peran: Admin Sales mewarisi

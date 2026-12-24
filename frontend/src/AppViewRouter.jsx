@@ -16,6 +16,8 @@ import { defaultNavIdForRole, defaultViewForRole } from "./config/navigationConf
 // Fase 3 · P1 — preset layar (alias/tautan) & jalur navigasi bersama untuk LinkCard/tombol tautan.
 import { ViewPresetProvider } from "./context/ViewPresetContext";
 import { AppNavProvider } from "./context/AppNavContext";
+import { loadPosCtx, savePosCtx } from "./features/pos/PosStartGate";
+import { alamatUtama } from "./utils/alamatPelanggan";
 // MN-T3 — kartu pelanggan & kartu pemasok dibuka dari baris mana pun (`useAppNav().openCustomerCard/openSupplierCard`).
 import { PartyCardHost } from "./features/finance/cards/partyCards";
 import { DocPreviewHost } from "./features/documents/preview/DocPreviewModal";
@@ -133,8 +135,17 @@ export default function AppViewRouter(props) {
   // PK-44 (IA-04) — pembaca fokus dokumen layar tujuan peta `doc_refs_service` (hooks/useFocusDoc).
   const focusDocProps = { focusDoc, onClearFocus: () => setFocusDoc(null) };
 
+  // G5-C (S15) — "Pesan lagi" di rincian pelanggan: Kasir untuk toko itu, barangnya sudah dicari; jumlahnya tetap diisi sales.
+  const pesanLagi = (pelanggan, barang) => {
+    setSelectedCustomer(pelanggan);
+    setSelectedAddress(alamatUtama(pelanggan)?.id || "");
+    savePosCtx({ ...loadPosCtx(), customer_id: pelanggan.id });
+    setSearch(barang?.product_name || barang?.sku || "");   // nama dulu: kode barang bisa tersamar untuk sales
+    onNavigateTo("sales");
+  };
+
   return (
-    <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={openDocument} origin={backTo} onGoBack={onBack}>
+    <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={openDocument} origin={backTo} onGoBack={onBack} onPesanLagi={pesanLagi}>
     <ViewPresetProvider preset={viewPreset}>
     <div>
       {hubInfo && (
@@ -444,7 +455,7 @@ export default function AppViewRouter(props) {
       {activeView === "my-sales" && <PenjualanSayaView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "etalase" && <EtalaseView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} />}
-      {activeView === "keep-pending" && <KeepPendingPanel selectedEntity={selectedEntity} onOpenDocument={openDocument} testPrefix="kp-page" />}
+      {activeView === "keep-pending" && <KeepPendingPanel halaman selectedEntity={selectedEntity} onOpenDocument={openDocument} testPrefix="kp-page" />}
       {activeView === "internal-requests" && <InternalRequestsView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "design-requests" && <DesignRequestsView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "logistics" && <LogisticsView currentUser={user} selectedEntity={selectedEntity} focusDelivery={logisticsFocus} onFocusConsumed={onLogisticsFocusConsumed} />}

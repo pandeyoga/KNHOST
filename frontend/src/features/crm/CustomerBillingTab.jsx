@@ -20,20 +20,17 @@ import { can } from "../../config/roles";
 import { openTrace } from "../documents/trace/traceDeepLink";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan membuka rincian barang
 import PenaltyPanel from "../finance/payments/PenaltyPanel";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { SCOPE_LABEL } from "./creditOverrideUi";   // CR-T3 — lingkup izin kredit
 import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance/cards/cardListParts";   // G4-A
 
 const Money = ({ v, strong }) => <span className={`whitespace-nowrap tabular-nums ${strong ? "font-semibold" : ""}`}>{formatCurrency(v)}</span>;
 
-function Late({ days }) {
+function Telat({ days }) {
   if (days > 0) {
-    return (
-      <span className="status-pill status-rejected inline-flex items-center gap-1 whitespace-nowrap">
-        <AlertTriangle size={12} aria-hidden="true" />{days}
-      </span>
-    );
+    return <span className="flex items-center gap-1 whitespace-nowrap text-fs-12 font-semibold text-kn-danger-text"><AlertTriangle size={12} aria-hidden="true" />telat {days} hari</span>;
   }
-  return <span className="whitespace-nowrap text-kn-text-2">{days === 0 ? "0" : `${-days} lagi`}</span>;
+  return <span className="block whitespace-nowrap text-fs-12 text-kn-text-2">{days === 0 ? "hari ini" : `${-days} hari lagi`}</span>;
 }
 
 export default function CustomerBillingTab({ customer, currentUser, selectedEntity, show = "both" }) {
@@ -66,46 +63,36 @@ function ScheduleSection({ customer, perms, entityId }) {
       {/* Jadwal tagihan tidak punya pencarian di server — bilah hanya saringan Tampilkan + jumlah. */}
       <CardListBar testId="customer-billing" label="tagihan" total={list.total} tampil={list.tampil} onTampil={list.setTampil} />
       <CardListBody list={list} testId="customer-billing" empty="Belum ada tagihan." emptyOpen="Tidak ada tagihan terbuka.">
-        <div className="table-wrap">
-          <table className="data-table head-wrap" data-testid="customer-billing-table">
-            <thead>
-              <tr>
-                <th>Pesanan</th><th>Tagihan</th><th>Jatuh tempo</th><th className="text-right">Nilai</th>
-                <th className="text-right">Dibayar</th><th className="text-right">Sisa</th>
-                <th className="text-right col-sticky-end">Telat (hari)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.items.map((ln) => (
-                <tr key={`${ln.order_id}:${ln.line_id || ln.seq}`} data-testid={`customer-billing-row-${ln.order_id}-${ln.seq}`}>
-                  <td className="whitespace-nowrap">
-                    <DocLink docType="sales_order" docId={ln.order_id} number={ln.order_number} entityId={entityId}
-                      perms={perms} className="font-semibold" testId={`customer-billing-doc-${ln.order_id}-${ln.seq}`} />
-                    <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
-                      aria-label={`Jejak dokumen ${ln.order_number}`} data-testid={`customer-billing-trace-${ln.order_id}-${ln.seq}`}
-                      onClick={() => openTrace({ docType: "sales_order", docId: ln.order_id, number: ln.order_number })}>
-                      <Route size={13} aria-hidden="true" />
+        <ResponsiveTable testId="customer-billing-table" rows={list.items} rowKey={(ln) => `${ln.order_id}:${ln.line_id || ln.seq}`}
+          rowTestId={(ln) => `customer-billing-row-${ln.order_id}-${ln.seq}`} columns={[
+            { key: "order_number", header: "Pesanan", mobile: "title", render: (ln) => (
+              <span className="whitespace-nowrap">
+                <DocLink docType="sales_order" docId={ln.order_id} number={ln.order_number} entityId={entityId}
+                  perms={perms} className="font-semibold" testId={`customer-billing-doc-${ln.order_id}-${ln.seq}`} />
+                <span className="max-sm:hidden">
+                  <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
+                    aria-label={`Jejak dokumen ${ln.order_number}`} data-testid={`customer-billing-trace-${ln.order_id}-${ln.seq}`}
+                    onClick={() => openTrace({ docType: "sales_order", docId: ln.order_id, number: ln.order_number })}>
+                    <Route size={13} aria-hidden="true" />
+                  </button>
+                </span>
+              </span>) },
+            { key: "kind_label", header: "Tagihan", mobile: "subtitle", render: (ln) => (
+              <span>{ln.kind_label}{ln.label && ln.label !== ln.kind_label ? ` · ${ln.label}` : ""}
+                {(ln.journal_ids || [])[0] && (
+                  <span className="block max-sm:hidden">
+                    <button type="button" className="link-button text-fs-12"
+                      onClick={() => openTrace({ docType: "journal_entry", docId: ln.journal_ids[0], number: (ln.journal_numbers || [])[0] })}>
+                      Jurnal {(ln.journal_numbers || [])[0] || ""}
                     </button>
-                  </td>
-                  <td className="min-w-[110px]">
-                    <span className="font-medium">{ln.kind_label}{ln.label && ln.label !== ln.kind_label ? ` · ${ln.label}` : ""}</span>
-                    {(ln.journal_ids || [])[0] && (
-                      <button type="button" className="link-button block text-fs-12"
-                        onClick={() => openTrace({ docType: "journal_entry", docId: ln.journal_ids[0], number: (ln.journal_numbers || [])[0] })}>
-                        Jurnal {(ln.journal_numbers || [])[0] || ""}
-                      </button>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">{ln.due_date ? formatDate(ln.due_date) : "—"}</td>
-                  <td className="text-right"><Money v={ln.amount} /></td>
-                  <td className="text-right"><Money v={ln.paid_amount} /></td>
-                  <td className="text-right"><Money v={ln.outstanding} strong /></td>
-                  <td className="text-right col-sticky-end"><Late days={ln.days_late} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </span>
+                )}
+              </span>) },
+            { key: "due_date", header: "Jatuh tempo", render: (ln) => (ln.due_date ? <span className="block">{formatDate(ln.due_date)}<Telat days={ln.days_late} /></span> : "") },
+            { key: "amount", header: "Nilai", align: "right", render: (ln) => <Money v={ln.amount} /> },
+            { key: "paid_amount", header: "Dibayar", align: "right", render: (ln) => <Money v={ln.paid_amount} /> },
+            { key: "outstanding", header: "Sisa", align: "right", mobile: "amount", render: (ln) => <Money v={ln.outstanding} strong /> },
+          ]} />
       </CardListBody>
       <CardListFoot list={list} testId="customer-billing" label="tagihan" />
     </section>
