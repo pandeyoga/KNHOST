@@ -88,18 +88,39 @@ def _sees_entity(user: Dict[str, Any], entity_id: Optional[str]) -> bool:
     return entity_id in assigned
 
 
+#: G3-A — peristiwa berizin ini pekerjaan gudang: penerimanya yang bekerja per gudang tidak disaring PT.
+_MODUL_GUDANG = frozenset({"wms", "inventory", "transfer", "goods_receipt", "inspection", "qc", "md_quality", "logistics",
+                           "bs", "repair_order", "rfid_device"})
+
+
 async def _users_by_roles(roles: Sequence[str],
-                          entity_id: Optional[str]) -> List[Dict[str, Any]]:
+                          entity_id: Optional[str], gudang: bool = False,
+                          warehouse_id: str = "") -> List[Dict[str, Any]]:
     if not roles:
         return []
     rows = await db.users.find(
         {"role": {"$in": list(roles)}},
         {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1,
-         "status": 1, "home_entity_id": 1, "allowed_entity_ids": 1},
+         "status": 1, "home_entity_id": 1, "allowed_entity_ids": 1,
+         "location_site_ids": 1, "location_warehouse_ids": 1},
     ).to_list(500)
-    return [u for u in rows
-            if str(u.get("status") or "active") == "active"
-            and _sees_entity(u, entity_id)]
+    aktif = [u for u in rows if str(u.get("status") or "active") == "active"]
+    return [u for u in aktif if _sees_entity(u, entity_id) or (gudang and await _gudangnya(u, warehouse_id))]
+
+
+def _per_gudang(user: Dict[str, Any]) -> bool:
+    from services.lingkup_gudang import bekerja_per_gudang
+    return bekerja_per_gudang(user)
+
+
+async def _gudangnya(user: Dict[str, Any], warehouse_id: str) -> bool:
+    """Petugas gudang untuk peristiwa PT lain: gudang peristiwanya tempat kerjanya (peristiwa tanpa gudang = pengawas
+    semua gudang saja)."""
+    from services.lingkup_gudang import lingkup_gudang
+    if not _per_gudang(user):
+        return False
+    ids = await lingkup_gudang(user)
+    return ids is None or bool(warehouse_id and warehouse_id in ids)
 
 
 async def _users_in_division(division: str,
@@ -134,7 +155,8 @@ async def _users_in_division(division: str,
     rows = await db.users.find(
         {"id": {"$in": uids}},
         {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1,
-         "status": 1, "home_entity_id": 1, "allowed_entity_ids": 1},
+         "status": 1, "home_entity_id": 1, "allowed_entity_ids": 1,
+         "location_site_ids": 1, "location_warehouse_ids": 1},
     ).to_list(500)
     return [u for u in rows
             if str(u.get("status") or "active") == "active"
@@ -148,6 +170,7 @@ async def resolve_recipients(
     roles: Sequence[str] = (),
     entity_id: Optional[str] = None,
     also_users: Sequence[str] = (),
+    warehouse_id: str = "",
 ) -> List[Dict[str, Any]]:
     """Kumpulkan penerima dari GABUNGAN sumber, lalu dedupe per orang.
 
@@ -167,7 +190,8 @@ async def resolve_recipients(
     if permission:
         role_set = sorted(set(role_set) |
                           set(await roles_with_permission(permission[0], permission[1])))
-    for u in await _users_by_roles(role_set, entity_id):
+    for u in await _users_by_roles(role_set, entity_id, bool(permission and permission[0] in _MODUL_GUDANG),
+                                   warehouse_id):
         found[str(u["id"])] = u
     for u in await _users_in_division(division, entity_id):
         found.setdefault(str(u["id"]), u)
@@ -177,13 +201,14 @@ async def resolve_recipients(
         rows = await db.users.find(
             {"id": {"$in": extra}},
             {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1,
-             "status": 1, "home_entity_id": 1, "allowed_entity_ids": 1},
+             "status": 1, "home_entity_id": 1, "allowed_entity_ids": 1,
+         "location_site_ids": 1, "location_warehouse_ids": 1},
         ).to_list(200)
         for u in rows:
             # Orang yang DISEBUT namanya (pemohon, petugas yang ditugaskan) tetap
             # diberi tahu walau perannya tidak memegang izin peristiwa itu —
             # ia memang pihak dalam dokumen tersebut. Pagar entitas tetap berlaku.
-            if str(u.get("status") or "active") == "active" and _sees_entity(u, entity_id):
+            if str(u.get("status") or "active") == "active" and (_sees_entity(u, entity_id) or _per_gudang(u)):
                 found.setdefault(str(u["id"]), u)
 
     return [found[k] for k in sorted(found)]

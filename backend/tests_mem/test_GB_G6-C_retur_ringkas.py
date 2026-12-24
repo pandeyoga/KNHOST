@@ -61,7 +61,7 @@ async def test_G6C_form_sekali_ambil(klien, h_sales, dunia):
         dunia["rolls"]["R1"]["roll_no"]: 100, dunia["rolls"]["R2"]["roll_no"]: 80}
     assert {"warna_beda", "salah_pesan"} <= {a["value"] for a in j["reasons"]}
     assert [a["value"] for a in j["reasons"] if a["butuh_catatan"]] == ["lain"]
-    assert [w["value"] for w in j["wishes"]] == ["ganti_barang", "nota_kredit", "perbaikan"]
+    assert [w["value"] for w in j["wishes"]] == ["ganti_barang", "nota_kredit"]   # "Perbaikan" belum punya jalur
     assert [c["value"] for c in j["methods"]] == ["dijemput", "dikirim_toko", "diantar_sales"]
     assert {c["value"]: c["date"] for c in j["methods"]} == {
         "dijemput": hari(1), "dikirim_toko": hari(0), "diantar_sales": hari(0)}
@@ -205,10 +205,10 @@ async def test_G6C_katup_per_pt_alur_lama(klien, h_sales, db, dunia):
     from services import config_resolver
     await config_resolver.set_value("returns.alur_dua_tahap", False, scope_type="entity", scope_id=KSC, reason="uji G6-C")
     try:
-        r = await klien.post(FORM, headers=h_sales, json=badan(dunia, [baris(dunia, "B2", 4)], so="B", wish="perbaikan"))
+        r = await klien.post(FORM, headers=h_sales, json=badan(dunia, [baris(dunia, "B2", 4)], so="B", wish="nota_kredit"))
         assert r.status_code == 200, r.text
         doc = await db.sales_returns.find_one({"id": r.json()["id"]}, {"_id": 0})
-        assert "flow" not in doc and doc["status"] == "pending_approval" and doc["return_type"] == "garansi"
+        assert "flow" not in doc and doc["status"] == "pending_approval" and doc["return_type"] == "retur"
         det = doc["items"][0]["roll_details"][dunia["rolls"]["B2"]["id"]]
         assert det["cut_by_customer"] and "scan_method" not in det and det["reason"] == "Warna tidak sesuai"
     finally:

@@ -92,7 +92,7 @@ async def _notify_incident(read: Dict[str, Any], inc_id: str) -> None:
                   f"Segera acknowledge di layar Alarm & Keamanan."),
             severity="critical", link="cs-rfid-gate",
             entity_id=read.get("owner_entity_id"),
-            recipient_role="warehouse", ref=inc_id, dedupe=True,
+            recipient_role="warehouse", ref=inc_id, dedupe=True, warehouse_id=read.get("warehouse_id") or "",
         )
     except Exception as exc:
         logger.warning("[create_from_read] efek samping gagal diabaikan: %s", exc)  # KN-C10

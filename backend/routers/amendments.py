@@ -8,6 +8,8 @@
   GET  /api/amendments/stats/summary   — ringkasan untuk badge & dashboard
   GET  /api/amendments/{id}            — detail satu amandemen
   POST /api/amendments/{id}/decision   — approve / reject
+  POST /api/amendments/{id}/attachments        — unggah bukti (G6-B: foto/berkas, bukan alamat web)
+  GET  /api/amendments/{id}/attachments/{att}  — buka bukti
   GET  /api/amendments/doc/{type}/{id} — amandemen + nota milik satu dokumen
 
 RBAC memakai modul izin baru `finance_amendment`:
@@ -15,17 +17,19 @@ RBAC memakai modul izin baru `finance_amendment`:
   * `approve` — memutus koreksi (admin, manager)
   * `admin`   — mengelola label alasan (admin)
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
-from dependencies import audit, require_permission
+from dependencies import audit, denied, has_permission, require_any_permission, require_permission
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from entity_scope import entity_ctx, guard_doc, pt_dokumen
 from services import owner_scope   # G1-E — PT + cakupan pemilik (pesanan sendiri) satu pintu
 from schemas_amendment import (AmendmentDecisionIn, AmendmentPreviewIn, AmendmentProposeIn,
                                AmendmentReasonIn)
 from services import amendment_service as amd_svc
+from services import permintaan_perubahan_service as pps   # G6-B
+from services import return_attachment_service as lampiran   # satu cara simpan bukti (sama dengan retur)
 
 router = APIRouter(prefix="/api")
 
@@ -34,9 +38,11 @@ def _err(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
-def _clean(row: Dict[str, Any]) -> Dict[str, Any]:
-    """Buang payload internal (item hasil hitung ulang) dari respons publik."""
-    return {k: v for k, v in (row or {}).items() if k != "payload"}
+#: G6-B — tanpa isian internal & jalur berkas; harga lama → baru disamarkan bagi yang tidak boleh melihatnya.
+_clean = pps.untuk_layar
+#: Yang boleh membuka satu permintaan: pengusul (dua pintu pengajuan) dan pemutus harga (Finance/peran khusus).
+IZIN_MEMBUKA = [("finance_amendment", "propose"), ("finance_amendment", "approve"), ("order", "override"),
+                ("order", "approve_price_edit")]
 
 
 # ── Label alasan ─────────────────────────────────────────────────────────────
@@ -98,7 +104,7 @@ async def propose(payload: AmendmentProposeIn, request: Request) -> Dict[str, An
                 row["id"], {"number": row["number"], "doc": row["doc_number"],
                             "reason": row["reason_code"], "impact": row["impact"],
                             "status": row["status"]}, reason=row.get("note", ""))
-    return _clean(row)
+    return await _clean(row, actor)
 
 
 # ── Daftar & detail ──────────────────────────────────────────────────────────
@@ -106,7 +112,7 @@ async def propose(payload: AmendmentProposeIn, request: Request) -> Dict[str, An
 async def list_amendments(request: Request, status: str = "", doc_type: str = "",
                           doc_id: str = "", entity_id: Optional[str] = None,
                           limit: int = 200) -> List[Dict[str, Any]]:
-    await require_permission(request, "finance_amendment", "propose")
+    actor = await require_any_permission(request, IZIN_MEMBUKA)
     ctx = await entity_ctx(request)
     flt: Dict[str, Any] = await owner_scope.saring_daftar("doc_amendments", {}, ctx,
                                                          pt_dokumen(entity_id, doc_id))
@@ -114,7 +120,7 @@ async def list_amendments(request: Request, status: str = "", doc_type: str = ""
         if val:
             flt[key] = val
     rows = await amd_svc.list_amendments(flt, limit)
-    return [_clean(r) for r in rows]
+    return [await _clean(r, actor) for r in rows]
 
 
 @router.get("/amendments/stats/summary")
@@ -126,24 +132,55 @@ async def summary(request: Request, entity_id: Optional[str] = None) -> Dict[str
 
 @router.get("/amendments/doc/{doc_type}/{doc_id}")
 async def by_document(doc_type: str, doc_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "finance_amendment", "propose")
+    actor = await require_any_permission(request, IZIN_MEMBUKA)
     await _guard_doc(request, actor, doc_type, doc_id)
     # Dokumennya sudah diketahui: riwayatnya dibaca di semua PT penugasan, bukan hanya PT aktif.
     flt = await owner_scope.saring_daftar("doc_amendments", {}, await entity_ctx(request), "all")
     rows = await amd_svc.list_amendments({**flt, "doc_type": doc_type, "doc_id": doc_id}, 200)
-    return {"amendments": [_clean(r) for r in rows],
+    return {"amendments": [await _clean(r, actor) for r in rows],
             "notes": await amd_svc.notes_for_order(doc_id)}
+
+
+async def _satu(amd_id: str, request: Request) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(pelaku, dokumen) — pagar PT + pemilik pesanannya."""
+    actor = await require_any_permission(request, IZIN_MEMBUKA)
+    row = await amd_svc.get_amendment(amd_id)
+    await guard_doc(request, "doc_amendments", row, strict=False, not_found="Permintaan perubahan tidak ditemukan")
+    await _guard_doc(request, actor, row.get("doc_type", ""), row.get("doc_id", ""))
+    return actor, row
 
 
 @router.get("/amendments/{amd_id}")
 async def detail(amd_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "finance_amendment", "propose")
-    row = await amd_svc.get_amendment(amd_id)
-    await guard_doc(request, "doc_amendments", row, strict=False, not_found="Amandemen tidak ditemukan")
-    await _guard_doc(request, actor, row.get("doc_type", ""), row.get("doc_id", ""))
-    out = _clean(row)
+    actor, row = await _satu(amd_id, request)
+    out = await _clean(row, actor)
     out["notes"] = await amd_svc.notes_for_amendment(amd_id)   # PK-32 — nota hasil: status, jurnal, tangguh
     return out
+
+
+# ── Bukti (G6-B) ─────────────────────────────────────────────────────────────
+@router.post("/amendments/{amd_id}/attachments")
+async def add_evidence(amd_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Foto atau berkas bukti permintaan toko. Boleh menyusul sesudah berlaku; yang ditolak tidak menerima bukti lagi."""
+    actor, row = await _satu(amd_id, request)
+    if row.get("status") == "rejected":
+        raise HTTPException(status_code=409, detail="Permintaan ini sudah ditolak. Ajukan permintaan baru beserta buktinya.")
+    try:
+        att = await lampiran.store(amd_svc.AMD_COLL, row, file, "", actor.get("name", ""))
+    except ValueError as exc:
+        raise _err(exc) from exc
+    await audit(actor.get("name", ""), "amendment_evidence_added", "doc_amendments", amd_id,
+                {"number": row.get("number"), "filename": att["filename"]})
+    return {"attachments": (await _clean(await amd_svc.get_amendment(amd_id), actor))["attachments"]}
+
+
+@router.get("/amendments/{amd_id}/attachments/{att_id}")
+async def open_evidence(amd_id: str, att_id: str, request: Request, download: bool = False):
+    _actor, row = await _satu(amd_id, request)
+    try:
+        return await lampiran.download(row, att_id, download)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # ── Putusan ──────────────────────────────────────────────────────────────────
@@ -170,6 +207,10 @@ async def decide(amd_id: str, payload: AmendmentDecisionIn,
     perm = (existing or {}).get("approval_permission") or "finance_amendment.approve"
     module, _, action = perm.partition(".")
     actor = await require_permission(request, module, action)
+    # G6-B — permintaan yang juga mengubah harga: pemutusnya harus boleh menyetujui harga
+    tambahan = (existing or {}).get("extra_permission") or ""
+    if payload.action == "approve" and tambahan and not await has_permission(actor, *tambahan.split(".", 1)):
+        raise denied([tuple(tambahan.split(".", 1))])
     if existing:
         await owner_scope.pagari(existing, "doc_amendments", await entity_ctx(request))
         await _guard_doc(request, actor, existing.get("doc_type", ""), existing.get("doc_id", ""))
@@ -181,4 +222,4 @@ async def decide(amd_id: str, payload: AmendmentDecisionIn,
                 amd_id, {"number": row["number"], "status": row["status"],
                          "impact": row["impact"], "result_refs": row.get("result_refs")},
                 reason=payload.note)
-    return _clean(row)
+    return await _clean(row, actor)

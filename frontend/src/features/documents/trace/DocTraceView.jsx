@@ -110,7 +110,7 @@ export default function DocTraceView({ currentUser, selectedEntity, anchor, anch
       {cur && (
         <DetailPopup open onClose={tutup} title={`Jejak ${nomor}`} testId="trace-detail" maxWidth="max-w-4xl"
           subtitle={a ? [a.label, a.title, shortDate(a.date)].filter(Boolean).join(" · ") : ""}
-          badges={a ? <>{a.status ? <StatusBadge status={a.status} domain={ranahDokumen(a.doc_type)} /> : null}<EntityBadge entityId={a.entity_id} /></> : null}
+          badges={a ? <>{a.status ? <StatusBadge status={a.status} label={a.status_label} domain={ranahDokumen(a.doc_type)} /> : null}<EntityBadge entityId={a.entity_id} /></> : null}
           footer={<>
             {history.length > 0 && <Button icon={ArrowLeft} onClick={back} testId="trace-back">Kembali</Button>}
             <Button icon={Copy} onClick={copyLink} testId="trace-copy-link">Salin tautan</Button>

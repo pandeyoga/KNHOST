@@ -1,7 +1,7 @@
 // PK-38 — layar (U18 bagian komponen; uji jalan peramban terpisah):
 //  * Order Makloon › Catat Jasa / Terima Hasil: tanpa wewenang nilai jasa (`service_value_editable` salah) isian Ongkos
 //    Jasa, Biaya Lain, PPN, No. Faktur Mitra tidak tampil; ada satu keterangan; tombol tetap; isi kirim tanpa nilai.
-//  * Pesanan › Koreksi Pesanan: termin lebih longgar dari termin sekarang mati dengan petunjuk bila `can_loosen_term`
+//  * Pesanan › Ubah pesanan: termin lebih longgar dari termin sekarang mati dengan petunjuk bila `can.loosen_term`
 //    salah; bila benar dan dipilih → peringatan.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,12 +24,14 @@ jest.mock("../../components/KNSelect", () => {
   return { __esModule: true, default: Sel, KNSelect: Sel };
 });
 jest.mock("../../components/KNDatePicker", () => () => null);
-jest.mock("../orders/OverrideLinesEditor", () => ({ OverrideLinesEditor: () => null }));
+jest.mock("../../components/ProductSelect", () => ({ __esModule: true, default: () => null }));
 
 // eslint-disable-next-line import/first
 import { RecordServiceModal, ReceiveModal, KETERANGAN_NILAI_JASA, nilaiJasaBolehDiisi } from "../purchasing/makloon/MkoStepModals";
 // eslint-disable-next-line import/first
-import SalesOrderOverrideDialog, { PERINGATAN_TERMIN_LONGGAR, PETUNJUK_TERMIN_MATI, terminLebihLonggar } from "../orders/SalesOrderOverrideDialog";
+import PermintaanPerubahan from "../orders/perubahan/PermintaanPerubahan";   // G6-B — pengganti jendela lama
+// eslint-disable-next-line import/first
+import { PERINGATAN_TERMIN_LONGGAR, PETUNJUK_TERMIN_MATI, terminLebihLonggar } from "../orders/perubahan/termin";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
@@ -99,17 +101,19 @@ const TERMS = [
   { code: "NET30", name: "Kredit NET 30 Hari", dp_percent: 0, net_days: 30 },
 ];
 const ORDER = { id: "so_1", number: "SO-1", customer_name: "Toko", payment_term_code: "CBD", items: [] };
+const BOLEH = { mode: "semua", blocked: null, pending: null, reasons: [], variants: {}, customer: { id: "c1", addresses: [] },
+  can: { terms: true, loosen_term: true, price: true, line_discount: false, order_discount: false } };
 
 function stubApi(ctx) {
   mockGet.mockImplementation((url) => {
-    if (url.endsWith("/override-context")) return Promise.resolve({ data: ctx });
+    if (url.endsWith("/change-context")) return Promise.resolve({ data: ctx });
     if (url.endsWith("/payment-terms")) return Promise.resolve({ data: TERMS });
     return Promise.resolve({ data: {} });
   });
 }
-const opsi = (code) => q("override-term").querySelector(`option[value="${code}"]`);
+const opsi = (code) => q("ubah-termin").querySelector(`option[value="${code}"]`);
 
-describe("PK-38 — ganti termin di Koreksi Pesanan", () => {
+describe("PK-38 — ganti termin di Ubah pesanan", () => {
   test("arah termin sama dengan server", () => {
     const t = Object.fromEntries(TERMS.map((x) => [x.code, x]));
     expect(terminLebihLonggar(t.CBD, t.NET30)).toBe(true);
@@ -121,27 +125,27 @@ describe("PK-38 — ganti termin di Koreksi Pesanan", () => {
   });
 
   test("tanpa izin: termin lebih longgar mati dengan petunjuk; yang lebih ketat tetap bisa dipilih", async () => {
-    stubApi({ locked_reason: "", addresses: [], can_loosen_term: false,
+    stubApi({ ...BOLEH, can: { ...BOLEH.can, loosen_term: false },
       current_term: { code: "CBD", dp_percent: 100, net_days: 0 } });
-    await mount(<SalesOrderOverrideDialog order={ORDER} onClose={() => {}} onDone={() => {}} />);
+    await mount(<PermintaanPerubahan order={ORDER} onClose={() => {}} onDone={() => {}} />);
     expect(opsi("NET30").disabled).toBe(true);
     expect(opsi("NET30").textContent).toContain(PETUNJUK_TERMIN_MATI);
     expect(opsi("DP50").disabled).toBe(true);
     expect(opsi("CBD").disabled).toBe(false);
-    expect(q("override-term-loosen-warning")).toBeNull();
+    expect(q("ubah-termin-longgar")).toBeNull();
   });
 
   test("dengan izin: termin lebih longgar bisa dipilih dan peringatan tampil", async () => {
-    stubApi({ locked_reason: "", addresses: [], can_loosen_term: true,
+    stubApi({ ...BOLEH,
       current_term: { code: "CBD", dp_percent: 100, net_days: 0 } });
-    await mount(<SalesOrderOverrideDialog order={ORDER} onClose={() => {}} onDone={() => {}} />);
+    await mount(<PermintaanPerubahan order={ORDER} onClose={() => {}} onDone={() => {}} />);
     expect(opsi("NET30").disabled).toBe(false);
-    const sel = q("override-term");
+    const sel = q("ubah-termin");
     await act(async () => {
       sel.value = "NET30";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await flush();
-    expect(q("override-term-loosen-warning").textContent).toBe(PERINGATAN_TERMIN_LONGGAR);
+    expect(q("ubah-termin-longgar").textContent).toBe(PERINGATAN_TERMIN_LONGGAR);
   });
 });

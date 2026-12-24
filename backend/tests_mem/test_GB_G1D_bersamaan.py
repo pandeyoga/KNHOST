@@ -18,6 +18,7 @@ from typing import Any, Dict
 import pytest
 from fastapi import HTTPException
 
+from pembantu_ubah import nilai_langsung
 from test_GB_G1D_lot import KSC, _kain, _masuk, _pegang, _so, _toko
 
 pytestmark = pytest.mark.anyio
@@ -68,8 +69,9 @@ async def _baris(db, siap, pid: str) -> tuple:
 async def _tolak(klien, h, siap, jalur: str) -> tuple:
     """Orang kedua mengubah barang Q lewat `jalur` → (kode, isi jawaban)."""
     if jalur == "ubah_pesanan":
-        r = await klien.post(f"/api/sales-orders/{siap['id']}/override", headers=h, json={
-            "note": "toko menambah barang kedua", "lines": [{"product_id": siap["q"], "quantity": 40}]})
+        async with nilai_langsung():   # G6-B — kuncinya yang diuji, bukan persetujuan perubahannya
+            r = await klien.post(f"/api/sales-orders/{siap['id']}/override", headers=h, json={
+                "note": "toko menambah barang kedua", "lines": [{"product_id": siap["q"], "quantity": 40}]})
     elif jalur == "ganti_roll":
         r = await klien.post(f"/api/sales-orders/{siap['id']}/items/{siap['q']}/reallocate", headers=h,
                              json={"roll_lines": [{"roll_id": siap["roll_lain"], "take_qty": 20}]})

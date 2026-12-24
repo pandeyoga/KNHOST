@@ -40,7 +40,7 @@ jest.mock("../finance/amendments/AmendmentTrailPanel", () => () => null);
 jest.mock("../orders/OrderFeedbackPanel", () => () => null);
 
 import AmendmentImpactCard from "../finance/amendments/AmendmentImpactCard";
-import { AmendmentResult } from "../finance/amendments/AmendmentProposeModal";
+import DampakPerubahan from "../orders/perubahan/DampakPerubahan";
 import { OrderDetailPanel } from "../orders/OrderDetailPanel";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,20 +70,14 @@ test("S1 (a): kartu dampak & kartu hasil amandemen menyebut peran penyetuju dan 
   expect(badge).toContain("Butuh persetujuan Manajer");
   expect(badge).not.toMatch(/manager/);
 
-  const menunggu = await mount(<AmendmentResult testId="amd-propose-modal" onClose={() => {}} result={{
-    number: "KSC/AMD-00006", doc_number: "KSC/SO-00077", reason_label: "Negosiasi pelanggan", status: "pending_approval",
-    required_role: "manager", impact: { delta: -127761 }, result_refs: [] }} />);
-  const pesan = q(menunggu, "amd-result-message").textContent;
-  expect(pesan).toContain("menunggu persetujuan Manajer");
-  expect(pesan).not.toMatch(/manager|MENUNGGU/);
-
-  const debit = await mount(<AmendmentResult testId="amd-propose-modal-2" onClose={() => {}} result={{
-    number: "KSC/AMD-00010", doc_number: "KSC/SO-00076", reason_label: "Koreksi harga", status: "auto_applied",
-    method_label: "Terbit Nota Debit (nilai naik) — dokumen asal tidak diubah", impact: { delta: 138395 },
-    result_refs: [{ rel: "issued", doc_type: "debit_note", doc_number: "KSC/DN-00002", note: "Rp 138.395" }] }} />);
-  const refs = q(debit, "amd-result-refs").textContent;
-  expect(refs).toContain("KSC/DN-00002 · Nota Debit");
-  expect(refs).not.toContain("debit_note");
+  // G6-B — kartu hasil lama diganti hasil "Permintaan perubahan"; penyetuju tetap ditulis sebagai label peran, dan nota yang akan
+  // terbit ditulis dengan namanya.
+  const dampak = await mount(<DampakPerubahan testId="dampak" data={{ lines: [], changes: [], before: { grand_total: 5875563 },
+    after: { grand_total: 5747802 }, impact: { delta: -127761 }, requires_approval: true, approvers: ["Manajer"], changes_value: true,
+    invoice: { number: "KSC/INV-00076", note_kind: "credit_note", note_amount: 127761 } }} />);
+  expect(q(dampak, "dampak-persetujuan").textContent).toContain("Disetujui oleh Manajer");
+  expect(q(dampak, "dampak-faktur").textContent.replace(/\u00a0/g, " ")).toContain("Nota Kredit Rp 127.761 terbit otomatis untuk faktur KSC/INV-00076");
+  expect(dampak.textContent).not.toMatch(/manager|credit_note/);
 });
 
 test("S1 (a2): rincian amandemen di Pusat Amandemen menyebut penyetuju dengan label peran", async () => {

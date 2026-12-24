@@ -12,12 +12,15 @@ oleh `entity_scope.entity_ctx()`. `audit()` cukup membacanya.
 ContextVar aman untuk asyncio: nilainya per-task, tidak bocor antar request.
 """
 from contextvars import ContextVar
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import live_context
 
 _active_entity: ContextVar[Optional[str]] = ContextVar("kn_active_entity", default=None)
 _actor: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_actor", default=None)
+#: Akun yang bekerja per gudang, selama permintaan ke pintu gudang: (id akun, PT yang boleh). Diisi
+#: `services/lingkup_gudang.siapkan` lewat `dependencies.current_user`; kosong untuk permintaan lain.
+_pt_gudang: ContextVar[Tuple[str, Optional[List[str]]]] = ContextVar("kn_pt_gudang", default=("", None))
 
 
 def set_active_entity(entity_id: Optional[str]) -> None:
@@ -40,10 +43,22 @@ def get_actor() -> Optional[Dict[str, Any]]:
     return _actor.get()
 
 
+def set_pt_gudang(user_id: str, entity_ids: Optional[List[str]]) -> None:
+    _pt_gudang.set((user_id, list(entity_ids) if user_id and entity_ids else None))
+
+
+def pt_gudang(user: Optional[Dict[str, Any]]) -> Optional[List[str]]:
+    """PT yang boleh dikerjakan AKUN INI pada permintaan ini karena ia bekerja per gudang; None = aturan PT biasa
+    (termasuk untuk akun lain yang kebetulan dinilai dalam permintaan yang sama, mis. calon penyetuju)."""
+    uid, ids = _pt_gudang.get()
+    return list(ids) if ids and uid and (user or {}).get("id") == uid else None
+
+
 def reset() -> None:
     """Dipakai skrip/test agar konteks tidak menular antar skenario."""
     _active_entity.set(None)
     _actor.set(None)
+    _pt_gudang.set(("", None))
 
 
 def resolve_from_user(user: Dict[str, Any], header_entity: str = "") -> Optional[str]:
@@ -54,7 +69,7 @@ def resolve_from_user(user: Dict[str, Any], header_entity: str = "") -> Optional
     entitas home supaya tidak ada baris audit tanpa pemilik.
     """
     home = user.get("home_entity_id") or ""
-    allowed = user.get("allowed_entity_ids") or ([home] if home else [])
+    allowed = pt_gudang(user) or user.get("allowed_entity_ids") or ([home] if home else [])
     req = (header_entity or "").strip()
     if req and req != "all" and req in allowed:
         return req

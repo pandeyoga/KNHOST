@@ -52,6 +52,10 @@ async def _scope_query(request: Request, entity_id: Optional[str] = None) -> Dic
                      # jadi pengguna satu badan usaha tidak berubah perilakunya.
                      {"severity": "critical",
                       "entity_id": {"$in": list(ctx.allowed_entity_ids)}}]}
+    from services.lingkup_gudang import klausa_kabar
+    gudang = await klausa_kabar(user)   # G3-A — kabar pekerjaan gudang dari PT mana pun, sepanjang gudangnya
+    if gudang:
+        scope["$or"].append(gudang)
     return {"$and": [audience, scope]}
 
 

@@ -4,11 +4,20 @@
  */
 import { alamatSiapKirim } from "../../../utils/alamatPelanggan";
 import { parseDecimal, toDecimalText } from "../../../utils/decimalInput";
+import { formatQty } from "../../../utils/formatters";
 import { shrinkImage } from "../../wms/grn/grnApi";
 
 export const ISIAN_KOSONG = { pilih: {}, alasanSama: true, alasan: "", alasanProduk: {}, foto: [], wish: "", cara: "", address_id: "", date: "", notes: "" };
 
-/** Pilihan satu roll: jumlah terisi seluruh sisanya; dikurangi bila sebagian sudah dipotong toko. */
+/**
+ * Barang di form: roll bernomor + barang lama yang kirimannya tidak mencatat nomor roll (`lepas`, diisi jumlahnya saja). Bentuk
+ * barisnya sama supaya pilih, jumlah, alasan, dan yang masih kurang memakai satu aturan.
+ */
+export const barangForm = (data) => [...(data.rolls || []), ...(data.unnumbered || []).map((p) => ({
+  ...p, roll_id: `produk:${p.product_id}`, roll_no: "", shipped_qty: p.remaining, lepas: true }))];
+export const namaBaris = (r) => (r.lepas ? r.product_name : `roll ${r.roll_no}`);
+
+/** Pilihan satu roll: jumlah terisi seluruh sisanya; dikurangi bila sebagian sudah dipotong toko. `alasan` hanya bila berbeda. */
 export const pilihanRoll = (r, cara = "pilih") => ({ qty: toDecimalText(r.remaining), cara, hilang: false });
 
 export function perProduk(rolls = []) {
@@ -20,25 +29,38 @@ export const produkDipilih = (f, form) => perProduk(form?.rolls).filter((p) => p
 
 const jumlah = (f, r) => parseDecimal(f.pilih[r.roll_id]?.qty);
 export const jumlahSalah = (f, r) => !(jumlah(f, r) > 0 && jumlah(f, r) <= Number(r.remaining) + 1e-6);
-export const terpotong = (f, r) => !jumlahSalah(f, r) && jumlah(f, r) < Number(r.shipped_qty) - 1e-6;
+export const terpotong = (f, r) => !r.lepas && !jumlahSalah(f, r) && jumlah(f, r) < Number(r.shipped_qty) - 1e-6;
 
 export const alasanUntuk = (f, form, produk) =>
   (f.alasanSama || produkDipilih(f, form).length < 2 ? f.alasan : (f.alasanProduk[produk] || ""));
 
+/** Alasan satu roll: miliknya sendiri bila diisi, selain itu mengikuti barangnya. */
+export const alasanRoll = (f, form, r) => f.pilih[r.roll_id]?.alasan || alasanUntuk(f, form, r.product_id);
+
+const rollDipilih = (f, form) => form.rolls.filter((r) => f.pilih[r.roll_id]);
+
 /** Alasan penampung ("Lain-lain") baru berarti bila ditulis di catatan. */
-export const butuhCatatan = (f, form) => produkDipilih(f, form).some((p) =>
-  form.reasons.find((a) => a.value === alasanUntuk(f, form, p.product_id))?.butuh_catatan);
+export const butuhCatatan = (f, form) => rollDipilih(f, form).some((r) =>
+  form.reasons.find((a) => a.value === alasanRoll(f, form, r))?.butuh_catatan);
+
+/** Roll ini sudah punya retur yang berjalan: peringatan saja (sisanya memang boleh diretur lagi). */
+export function sudahDiretur(f, r) {
+  if (!r.returns?.length) return "";
+  const sama = r.returns.find((x) => Math.abs(Number(x.quantity) - (jumlah(f, r) || 0)) < 1e-6);
+  return `Sudah ada retur ${r.returns.map((x) => `${x.number} (${formatQty(x.quantity)} ${r.unit})`).join(", ")} untuk roll ini.`
+    + (sama ? " Jumlahnya sama, pastikan bukan retur yang sama." : "");
+}
 
 /** Yang masih harus diisi, dalam kata pengguna; kosong = siap dikirim. */
 export function kekurangan(f, form, toko) {
   if (!form) return ["pesanan"];
-  const roll = form.rolls.filter((r) => f.pilih[r.roll_id]);
+  const roll = rollDipilih(f, form);
   const cara = f.cara === "dijemput" && !alamatSiapKirim(toko, f.address_id) ? "alamat penjemputan" : "";
   const min = Number(form.photo_min || 0);
   return [
     !roll.length && "barang",
-    ...roll.filter((r) => jumlahSalah(f, r)).map((r) => `jumlah roll ${r.roll_no}`),
-    (!roll.length ? !f.alasan : produkDipilih(f, form).some((p) => !alasanUntuk(f, form, p.product_id))) && "alasan",
+    ...roll.filter((r) => jumlahSalah(f, r)).map((r) => `jumlah ${namaBaris(r)}`),
+    (!roll.length ? !f.alasan : roll.some((r) => !alasanRoll(f, form, r))) && "alasan",
     f.foto.length < min && (min > 1 ? `foto (minimal ${min})` : "foto"),
     !f.wish && "permintaan toko",
     !f.cara ? "cara barang kembali" : cara,
@@ -49,18 +71,18 @@ export function kekurangan(f, form, toko) {
 
 /** Bentuk kirim + nama tiap baris untuk antrean HP. */
 export function susunIsi(f, form) {
-  const roll = form.rolls.filter((r) => f.pilih[r.roll_id]);
+  const roll = rollDipilih(f, form);
   return {
     isi: {
       order_id: form.order.id,
-      items: roll.map((r) => ({ roll_id: r.roll_id, quantity: jumlah(f, r), unit: r.unit, reason: alasanUntuk(f, form, r.product_id),
-        scan_method: f.pilih[r.roll_id].cara, label_missing: f.pilih[r.roll_id].hilang })),
+      items: roll.map((r) => ({ ...(r.lepas ? { product_id: r.product_id } : { roll_id: r.roll_id }), quantity: jumlah(f, r), unit: r.unit,
+        reason: alasanRoll(f, form, r), scan_method: f.pilih[r.roll_id].cara, label_missing: f.pilih[r.roll_id].hilang })),
       wish: f.wish,
       return_plan: { cara: f.cara, address_id: f.cara === "dijemput" ? f.address_id : "", date: f.date },
       photos: f.foto.map(({ name, type, data }) => ({ name, type, data })),
       notes: f.notes.trim(),
     },
-    baris: roll.map((r) => `${r.product_name}, roll ${r.roll_no}`),
+    baris: roll.map((r) => (r.lepas ? r.product_name : `${r.product_name}, roll ${r.roll_no}`)),
   };
 }
 

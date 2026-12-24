@@ -25,7 +25,7 @@ import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
 import { RETURN_TYPE_LABEL, ReturnStatusPill } from "./ReturnShared";
-import { goodsStageText } from "./returns/qc2Labels";   // RQC-T12 — kolom "Barang"
+import { goodsStageText, isQc2 } from "./returns/qc2Labels";   // RQC-T12 — kolom "Barang"
 import { formatCurrency, formatDateShort } from "../../utils/formatters";
 import ReturnDetail from "./ReturnDetail";
 import AjukanRetur from "./retur/AjukanRetur";
@@ -169,10 +169,10 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
     try { const r = await axios.get(`${API}/sales-returns/${doc.id}`); setSelected(r.data); } catch { /* respons aksi tetap tampil */ }
   }
 
-  function handleApprove(ret, qc2) {   // RQC-T12 — `qc2` = {ack_flags, ack_note, roll_qty_overrides} (retur lama: kosong)
+  function handleApprove(ret, qc2) {   // RQC-T12 — `qc2` = {ack_flags, ack_note, roll_qty_overrides, window_reason} (yang dibutuhkan saja)
     return runAction("approve", "Gagal menyetujui", async () => {
       const res = await axios.post(`${API}/sales-returns/${ret.id}/approve`, { notes: "", ...(qc2 || {}) });
-      setNotice(`${ret.number} disetujui.${qc2 ? "" : " Lanjut ke inspeksi."}`);
+      setNotice(`${ret.number} disetujui.${isQc2(ret) ? "" : " Lanjut ke inspeksi."}`);
       showFresh(res.data); load();
     });
   }
@@ -340,7 +340,7 @@ const kolomRetur = (operator) => [
   { key: "order_number", header: "Pesanan", mobile: "hidden" },
   { key: "return_type", header: "Tipe", mobile: "hidden",
     render: (r) => <span data-testid={`return-type-badge-${r.return_type}`}>{RETURN_TYPE_LABEL[r.return_type] || r.return_type}</span> },
-  { key: "status", header: "Status", mobile: "badge", render: (r) => <ReturnStatusPill status={r.status} flow={r.flow} /> },
+  { key: "status", header: "Status", mobile: "badge", render: (r) => <ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /> },
   { key: "goods", header: "Barang", mobile: "hidden", lebar: 170, render: (r) => <span data-testid={`return-goods-${r.id}`} title={goodsStageText(r) || undefined}>{goodsStageText(r) || "—"}</span> },
   // Nilai resmi = Nota Kredit; sebelum terbit = perkiraan dari harga pesanan (abu, "± "), supaya terbaca sebelum disetujui.
   !operator && { key: "value", header: "Nilai", align: "right", mobile: "amount",

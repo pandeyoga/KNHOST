@@ -1293,6 +1293,17 @@ E("returns.pemeriksaan_foto_min_per_roll", group="retur-koreksi", section="retur
   example="1 → retur tiga roll cukup satu foto; 2 → minimal dua foto",
   consumers=("services/return_qc2_precheck.py:foto_minimal",))
 
+# G6-C — di alur dua tahap uang pelanggan bisa keluar sebelum barangnya kembali; bawaan 7 hari = keputusan 24 Des 2026.
+E("returns.barang_kembali_terlambat_hari", group="retur-koreksi", section="retur-qc", type="int", default=7,
+  min=1, max=90, step=1, unit="hari", scopes=("global", "entity"), permission=("sales_return", "policy"),
+  bertanggal=False, risk="low",
+  label="Barang retur terlambat kembali sesudah",
+  help="Dihitung sejak tanggal rencana barang kembali, atau sejak retur disetujui bila itu lebih akhir.",
+  impact="Barang yang belum tiba di gudang sesudah hari ini ditandai terlambat di meja kerja Admin Sales dan sales pemilik "
+         "pelanggannya. Tidak mengubah uang retur.",
+  example="7 → rencana dijemput tanggal 1, mulai tanggal 9 barisnya bertanda terlambat",
+  consumers=("services/return_qc2_desk.py:not_back_rows",))
+
 # RQC-T6 — ongkir kiriman retur tanggungan pelanggan (alasan pelanggan, RQ-3c) dipotong dari pengembalian (RQ-3d); bawaan
 # nyala = keputusan pemilik 16 Des (P16).
 E("returns.ongkir_pelanggan_potong_retur", group="retur-koreksi", section="retur-qc", type="bool", default=True,

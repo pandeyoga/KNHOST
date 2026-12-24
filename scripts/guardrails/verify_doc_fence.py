@@ -68,6 +68,8 @@ PAGAR_PT = PAGAR_PEMILIK | {
     CTX,
     "assert_entity_access", "assert_active_entity_access", "resolve_list_scope", "resolve_list_scope_inherit",
     "resolve_work_scope", "resolve_scope_ids", "resolve_requested_entity", "can_access",
+    # G3-A — `assert_entity_access` + kaitan fisik gudang (entity_scope.pastikan_akses)
+    "pastikan_akses",
 }
 #: Parameter jalur yang selalu id dokumen ber-pemilik, walau dokumennya dimuat di layanan.
 PARAM_PEMILIK = {"order_id": "sales_orders", "customer_id": "customers"}

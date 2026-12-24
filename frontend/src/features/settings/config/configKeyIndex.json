@@ -1623,6 +1623,10 @@
    "retur-koreksi",
    "retur-qc"
   ],
+  "returns.barang_kembali_terlambat_hari": [
+   "retur-koreksi",
+   "retur-qc"
+  ],
   "returns.ongkir_pelanggan_potong_retur": [
    "retur-koreksi",
    "retur-qc"
@@ -1632,6 +1636,10 @@
    "koreksi"
   ],
   "amendment.approval_threshold_pct": [
+   "retur-koreksi",
+   "koreksi"
+  ],
+  "amendment.perubahan_nilai_wajib_setuju": [
    "retur-koreksi",
    "koreksi"
   ],

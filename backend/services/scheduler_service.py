@@ -654,9 +654,19 @@ def jumlah_gagal(res: Dict[str, Any]) -> int:
     return total
 
 
+async def _kunci_milik_lain() -> str:
+    """Pemegang kunci penjadwal bila bukan proses ini (kosong = milik proses ini / belum ada kunci)."""
+    doc = await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "lock.owner": 1}) or {}
+    owner = (doc.get("lock") or {}).get("owner") or ""
+    return owner if owner != _OWNER else ""
+
+
 async def run_job(job_id: str, trigger: str = "schedule",
                   actor: str = "System") -> Dict[str, Any]:
-    """Jalankan 1 job + catat histori. Tidak pernah raise (kecuali job_id tak dikenal)."""
+    """Jalankan 1 job + catat histori. Tidak pernah raise (kecuali job_id tak dikenal).
+
+    G1-I — tugas TERJADWAL hanya jalan di proses yang masih memegang kunci: proses yang sempat membeku melewati masa
+    kunci tidak menjalankan tugas yang sudah dijalankan pemegang barunya (`status: "dilewati"`, tanpa histori)."""
     job = JOB_MAP.get(job_id)
     if not job:
         raise ValueError(f"Job '{job_id}' tidak dikenal.")
@@ -667,6 +677,11 @@ async def run_job(job_id: str, trigger: str = "schedule",
         "status": "running", "created": 0, "scanned": 0, "gagal": 0, "wa_queued": 0,
         "detail": "", "error": "", "duration_ms": 0, "finished_at": "",
     }
+    lain = await _kunci_milik_lain() if trigger == "schedule" else ""
+    if lain:
+        logger.warning("[scheduler] job %s dilewati — kunci penjadwal dipegang %s.", job_id, lain)
+        return {**doc, "status": "dilewati", "finished_at": now_iso(),
+                "detail": "Penjadwal sudah dijalankan proses lain."}
     wa_before = await db.sys_wa_outbox.count_documents({})
     try:
         res = await job["fn"]()

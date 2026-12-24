@@ -52,6 +52,7 @@ class BmmIn(BaseModel):
     supplier_dn_number: str = Field("", max_length=80)
     note: str = Field("", max_length=500)
     lines: List[BarisIn] = Field(default_factory=list, max_length=svc.MAKS_BARIS)
+    owner_entity_id: str = Field("", max_length=80)   # G3-A — pemilik barang (hanya dipakai saat membuat, orang gudang)
 
 
 class BatalIn(BaseModel):
@@ -106,11 +107,13 @@ async def create_manual_receipt(payload: BmmIn, request: Request) -> Dict[str, A
     """Buat draf Barang Masuk Manual untuk PT aktif."""
     user = await require_permission(request, "inventory", "manual_in")
     ctx = await entity_ctx(request)
-    if ctx.view_all or not ctx.active_entity_id:
+    if not ctx.lintas_pt_gudang and (ctx.view_all or not ctx.active_entity_id):
         raise HTTPException(status_code=400, detail="Pilih satu PT di bilah atas sebelum mencatat Barang Masuk Manual.")
-    await _pagar_tulis(user, ctx.active_entity_id, payload.warehouse_id)
+    from services.lingkup_gudang import pt_isian   # G3-A — petugas gudang menyebut pemilik barangnya di formulir
+    ent = pt_isian(ctx, payload.owner_entity_id) if ctx.lintas_pt_gudang else ctx.active_entity_id
+    await _pagar_tulis(user, ent, payload.warehouse_id)
     _tolak_hpp_tanpa_izin(user, payload)
-    doc = await svc.create(payload.model_dump(), user, ctx.active_entity_id)
+    doc = await svc.create(payload.model_dump(exclude={"owner_entity_id"}), user, ent)
     await _jejak(user, "created", doc)
     return _keluar(await svc.tampil(doc), user)
 

@@ -14,6 +14,8 @@ import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { entityShortFromCtx } from "../../utils/entityLabel";
 import { apiErrorText } from "../../utils/apiError";
 import RollCountPanel from "./RollCountPanel";
+import OpnamePerPt, { AdjustmentLine } from "./OpnamePerPt";   // G3-A — hasil satu sesi per PT
+import { useEntityScope } from "../../context/EntityScopeContext";
 import BinSelect from "../../components/BinSelect";
 import { can } from "../../config/roles";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
@@ -31,6 +33,7 @@ const storedPerms = () => { try { return JSON.parse(localStorage.getItem("kn_use
 const fmt = new Intl.NumberFormat("id-ID");
 
 export default function CycleCount({ token, warehouses, products, userRole, focusSessionId = "", onFocusConsumed }) {
+  const { lingkupGudang } = useEntityScope() || {};
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -244,7 +247,7 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
                   } ${freshClass(freshIds, s.id)}`}
                   onClick={() => { loadSession(s.id); setView("detail"); setErr(""); setMsg(""); }}>
                   <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-bold truncate">{s.name}{s.work_entity_id && <span className="ml-1.5"><EntityBadge entityId={s.work_entity_id} /></span>}</span>
+                    <span className="text-[12px] font-bold truncate">{s.name}{!lingkupGudang && s.work_entity_id && <span className="ml-1.5"><EntityBadge entityId={s.work_entity_id} /></span>}</span>
                     <StatusBadge status={s.status} domain="cycle_count" />
                   </div>
                   <p className="text-[11px] text-[#6B6B73] mt-0.5">{s.warehouse_name}</p>
@@ -404,6 +407,8 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
                   </div>
                 )}
 
+                {!selectedSession.roll_count && <OpnamePerPt rows={selectedSession.per_pt} testId="cc-per-pt" />}
+
                 {(selectedSession.exceptions || []).length > 0 && (
                   <p data-testid="cc-exceptions" className="rounded-md border border-orange-200 bg-orange-50 p-2.5 text-[12px] font-semibold text-orange-800">
                     {selectedSession.exceptions.length} baris belum sepenuhnya diterapkan — tindak lanjuti manual (lihat "belum terterapkan" per item).
@@ -477,22 +482,3 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
   );
 }
 
-
-const rp = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-
-function AdjustmentLine({ adj, itemId }) {
-  if (!adj) return null;
-  const ok = adj.status === "applied";
-  return (
-    <div data-testid={`cc-adj-${itemId}`}
-      className={`mt-1.5 rounded border px-2 py-1 text-[11px] ${ok ? "border-green-200 bg-white text-green-800" : "border-orange-300 bg-orange-50 text-orange-800"}`}>
-      Diminta {fmt.format(adj.requested)} · diterapkan {fmt.format(adj.applied)}
-      {!ok && <b> · belum terterapkan {fmt.format(adj.unresolved)}</b>}
-      {" · "}nilai Rp {rp.format(Math.abs(adj.value || 0))}
-      {adj.cost_basis && adj.unit_cost !== undefined && <span> (HPP {fmt.format(adj.unit_cost)}/unit · {adj.cost_basis})</span>}
-      {adj.journal_id ? <span data-testid={`cc-adj-journal-${itemId}`}> · jurnal tercatat</span>
-        : <span> · tanpa jurnal ({adj.tanpa_jurnal ? "mode adaptasi" : "nilai 0"})</span>}
-      {adj.zero_cost_reason && <span> · alasan biaya nol: {adj.zero_cost_reason}</span>}
-    </div>
-  );
-}

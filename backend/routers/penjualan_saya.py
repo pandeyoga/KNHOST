@@ -1,4 +1,4 @@
-"""G4-E (N2-b) — layar "Penjualan Saya": `/api/penjualan-saya/{ringkasan,pesanan,retur,outstanding}`.
+"""G4-E (N2-b) — layar "Penjualan Saya": `/api/penjualan-saya/{ringkasan,pesanan,retur,retur-belum-kembali,outstanding}`.
 
 Pintu = izin yang sudah ada (`order.view`; retur: + `sales_return.view`). Pagar = kepemilikan pelaku (`sales_ownership`,
 `penanggung_tagih`) — bukan nama peran. Isi uang dilewatkan redaktor nominal (`nominal_registry.JALUR`).
@@ -83,8 +83,17 @@ async def retur(request: Request, status: str = "", entity_id: Optional[str] = N
     rows = [{"id": r.get("id"), "number": r.get("number"), "order_id": r.get("order_id"),
              "order_number": r.get("order_number"), "customer_name": r.get("customer_name", ""),
              "status": r.get("status"), "return_type": r.get("return_type"),
+             "flow": r.get("flow") or "", "goods_stage": r.get("goods_stage") or "",   # G6-C — uang selesai ≠ barang kembali
              "created_at": r.get("created_at"), "updated_at": r.get("updated_at")} for r in map(safe_doc, items)]
     return {**envelope(rows, total, page, page_size), "sort": f"{'-' if arah < 0 else ''}{field}"}
+
+
+@router.get("/retur-belum-kembali")
+async def retur_belum_kembali(request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """G6-C — beranda HP sales: barang retur pelanggannya yang belum tiba di gudang (baris = antrean Meja Saya)."""
+    from services.return_qc2_desk import not_back_rows
+    actor = await _pintu(request, ("sales_return", "view"))
+    return {"items": await not_back_rows(await _retur_query(request, actor, entity_id, ""))}
 
 
 @router.get("/outstanding")

@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses
 from routers.rfid_v2 import _operator_device, _payload
 from services import gate_review_actions as act
 from services import gate_review_service as rv
@@ -24,11 +24,11 @@ async def _case_access(case: Dict[str, Any], ctx, write: bool = False) -> None:
     assert_entity_access({'warehouse_id': case.get('warehouse_id')}, 'inventory_rolls', ctx)
     if write and case.get('warehouse_id'):
         from services.warehouse_scope_service import assert_usable
-        await assert_usable(case['warehouse_id'], ctx.active_entity_id, action='menindaklanjuti antrean periksa gate')
+        await assert_usable(case['warehouse_id'], ctx.pt_izin_gudang, action='menindaklanjuti antrean periksa gate')
     for ref in case.get('sources') or []:
         name, doc = await sources.source_document(ref)
         if doc:
-            assert_entity_access(doc, name, ctx)
+            await pastikan_akses(doc, name, ctx)
 
 
 async def _visible(rows, ctx):
@@ -160,7 +160,7 @@ async def _source_access(request: Request, ref: Any):
     name, doc = await sources.source_document(ref)
     if not doc:
         fail(404, 'SOURCE_NOT_FOUND', 'Dokumen tidak ditemukan.')
-    assert_entity_access(doc, name, ctx)
+    await pastikan_akses(doc, name, ctx)
     return {'source_type': ref['source_type'], 'source_id': ref['source_id'],
             **({'doc_id': ref['doc_id']} if ref.get('doc_id') else {})}, doc
 

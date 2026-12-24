@@ -32,6 +32,7 @@ KATEGORI_BAWAAN = {"sales": "sales", "driver": "sopir", "designer": "desainer", 
                    "admin": "pengawas", "manager": "pengawas",
                    "finance": "pengawas"}   # K-FIN-01 (pemilik 17 Nov 2026 malam) — Finance setara Manajer
 MILIK_SENDIRI_BAWAAN = {"sales", "driver", "designer"}
+PER_GUDANG_BAWAAN = {"warehouse", "warehouse_admin", "qc", "md_quality"}   # G3-A
 
 
 def _detail(r) -> str:
@@ -90,8 +91,10 @@ async def test_PRT4_U1_sifat_bawaan_13_peran(klien, kepala_admin):
     assert set(HOME_BAWAAN) <= set(roles)
     for rid, home in HOME_BAWAAN.items():
         t = roles[rid].get("traits")
+        # G3-A (keputusan pemilik: gudang bekerja per gudang, bukan per PT) menambah sifat ke-5 `lingkup_kerja`.
         assert t == {"data_scope": "milik_sendiri" if rid in MILIK_SENDIRI_BAWAAN else "semua", "home_view": home,
-                     "kategori_kerja": KATEGORI_BAWAAN.get(rid, ""), "notify_like": []}, (rid, t)
+                     "kategori_kerja": KATEGORI_BAWAAN.get(rid, ""), "notify_like": [],
+                     "lingkup_kerja": "gudang" if rid in PER_GUDANG_BAWAAN else "pt"}, (rid, t)
         assert roles[rid]["traits_default"] == t, rid
         assert roles[rid]["traits_overridden"] == [], rid
         assert roles[rid].get("home_view_fallback") is False, rid

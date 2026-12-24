@@ -63,7 +63,8 @@ test("M10 + M11 — kain dasar hanya kain jadi; satuan mengikutinya", async () =
   await mount();
   expect(q("od-item-source-1")).toBeNull();
   expect(opsi(q("od-item-template-1"))).toEqual(["t_jadi", "t_lama"]);   // greige & benang tidak ditawarkan
-  expect(opsi(q("od-item-unit-1"))).toEqual(["meter", "yard", "kg"]);    // tanpa kain dasar: panjang + kg saja
+  expect(opsi(q("od-item-unit-1")).filter((u) => u !== "kg")).toEqual(["meter", "yard"]);   // tanpa kain dasar: panjang + kg saja
+  expect(opsi(q("od-item-unit-1"))).toContain("kg");
   expect(q("od-item-gramasi-1")).not.toBeNull();
   await pilih(q("od-item-template-1"), "t_jadi");
   expect(q("od-item-unit-1").value).toBe("yard");                       // satuan ikut satuan dasar kain

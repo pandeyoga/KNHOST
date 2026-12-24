@@ -45,7 +45,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { openConfig } from "./configDeepLink";
 import { HelpTip } from "../../../components/ListPageParts";
 import {
-  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, SCOPE_CAN,
+  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, peringatanUbah, SCOPE_CAN,
   WIRING_LABEL, WIRING_TONE,
 } from "./configApi";
 
@@ -142,11 +142,12 @@ export default function SettingCard({
     // G3-B (P1-I3, keputusan lead) — kunci BERTANGGAL (berisiko apa pun): selalu lewat dialog "Berlaku sejak" (bawaan hari
     // ini) yang menulis bahwa dokumen bertanggal sebelum tanggal itu tetap memakai nilai lama.
     if (item.bertanggal) { setTanyaTanggal(true); return; }
-    if (item.risk === "high") {
+    const awas = peringatanUbah(item, draft);   // G1-I
+    if (item.risk === "high" || awas) {
       const ok = await askConfirm({
-        title: "Ubah pengaturan berisiko tinggi?",
+        title: item.risk === "high" ? "Ubah pengaturan berisiko tinggi?" : "Ubah pengaturan?",
         message: `Ubah '${cleanCfgText(item.label)}'? Dari ${formatValue(item, baseValue)} menjadi `
-          + `${formatValue(item, draft)} untuk ${scopeName}. ${cleanCfgText(item.impact)}`,
+          + `${formatValue(item, draft)} untuk ${scopeName}. ${awas || cleanCfgText(item.impact)}`,
         confirmLabel: "Ubah", cancelLabel: "Batal", danger: true, testId: `cfg-confirm-save-${item.key}`,
       });
       if (!ok) return;
@@ -273,6 +274,12 @@ export default function SettingCard({
       <SettingKeyExtra item={item} peers={peers} scopeType={scopeType} scopeId={scopeId} />
       {/* G1-I — keadaan data yang dipengaruhi kunci ini, dari server (mis. berapa barang ikut titik pesan bawaan). */}
       {item.catatan ? <p className="cfg-hint-sm" data-testid={`cfg-catatan-${item.key}`}>{item.catatan}</p> : null}
+      {item.catatan_aksi && nav.canOpen(item.catatan_aksi.view) ? (
+        <button type="button" className="cfg-link-btn" data-testid={`cfg-catatan-aksi-${item.key}`}
+          onClick={() => nav.go(item.catatan_aksi.view, { preset: item.catatan_aksi.preset || undefined })}>
+          {item.catatan_aksi.label}
+        </button>
+      ) : null}
 
       {notUsed ? (
         <div className="cfg-notused-box" data-testid={`cfg-notused-${item.key}`}>

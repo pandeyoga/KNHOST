@@ -327,19 +327,27 @@ def apply_cross_entity(overrides: Optional[Dict[str, Any]]) -> None:
 # `ROLES[rid]` oleh `apply_traits` (dipanggil `custom_role_service.sync_registry`). Kunci yang tidak disimpan =
 # nilai TURUNAN: peran bawaan → `PRT4_BUILTIN_TRAITS`/registry (= perilaku sebelum PR-T4); peran kustom → nilai
 # efektif peran dasarnya; tanpa peran dasar → "semua" / Profil Saya / tanpa kategori / tanpa alamat tambahan.
-TRAIT_KEYS = ("data_scope", "home_view", "kategori_kerja", "notify_like")
+TRAIT_KEYS = ("data_scope", "home_view", "kategori_kerja", "notify_like", "lingkup_kerja")
 DATA_SCOPES = ("milik_sendiri", "tim", "semua")   # urutan = makin luas (`02` §3.3 E3)
 DATA_SCOPE_LABEL = {"milik_sendiri": "Milik sendiri", "tim": "Milik sendiri dan timnya",
                     "semua": "Semua di PT yang boleh dibuka"}
 WORK_CATEGORIES = ("", "sales", "sopir", "desainer", "gudang", "pengawas")
 WORK_CATEGORY_LABEL = {"": "Tidak ada", "sales": "Sales", "sopir": "Sopir", "desainer": "Desainer",
                        "gudang": "Petugas gudang", "pengawas": "Pengawas"}
-#: Nilai bawaan sistem peran bawaan (sebelum pengaturan admin); yang tidak disebut: "semua" dan tanpa kategori.
+#: Keputusan pemilik (unit "gudang bekerja per gudang") — "gudang" = pekerjaan di layar gudang mencakup barang SEMUA PT
+#: yang ada di gudangnya (PT jadi keterangan, bukan pagar) dan harga jual/harga modal tidak ditampilkan; "pt" = mengikuti
+#: PT yang ditugaskan, seperti biasa. Aturannya di `services/lingkup_gudang.py`.
+WORK_SCOPES = ("pt", "gudang")
+WORK_SCOPE_LABEL = {"pt": "Per PT yang ditugaskan", "gudang": "Per gudang, semua PT"}
+#: Nilai bawaan sistem peran bawaan (sebelum pengaturan admin); yang tidak disebut: "semua", "pt", dan tanpa kategori.
 PRT4_BUILTIN_TRAITS: Dict[str, Dict[str, str]] = {
     "sales": {"data_scope": "milik_sendiri", "kategori_kerja": "sales"},
     "driver": {"data_scope": "milik_sendiri", "kategori_kerja": "sopir"},
     "designer": {"data_scope": "milik_sendiri", "kategori_kerja": "desainer"},
-    "warehouse": {"kategori_kerja": "gudang"},
+    "warehouse": {"kategori_kerja": "gudang", "lingkup_kerja": "gudang"},
+    "warehouse_admin": {"lingkup_kerja": "gudang"},
+    "qc": {"lingkup_kerja": "gudang"},
+    "md_quality": {"lingkup_kerja": "gudang"},
     "admin": {"kategori_kerja": "pengawas"},
     "manager": {"kategori_kerja": "pengawas"},
     # K-FIN-01 — Finance setara Manajer: Meja Saya = Meja Manajer, lokasi jualan & daftar gudang seperti pengawas, dan
@@ -380,6 +388,10 @@ HOME_CHOICES: List[Dict[str, Any]] = [
     {"view": "inspections", "nav_id": "quality-hub", "label": "SPK Inspeksi", "requires": ("inspection", "view")},
 ]
 HOME_BY_VIEW: Dict[str, Dict[str, Any]] = {c["view"]: c for c in HOME_CHOICES}
+#: Nilai turunan peran tanpa peran dasar (peran kustom baru).
+TRAIT_BLANK: Dict[str, Any] = {"data_scope": "semua", "home_view": PROFILE_HOME[0], "kategori_kerja": "",
+                               "notify_like": [], "lingkup_kerja": "pt"}
+_BUILTIN_BLANK = {"data_scope": "semua", "lingkup_kerja": "pt"}
 #: Nilai yang DISIMPAN Admin (`permission_settings.role_traits`); diisi `apply_traits`.
 TRAIT_OVERRIDES: Dict[str, Dict[str, Any]] = {}
 
@@ -415,13 +427,13 @@ def _derived_trait(rid: str, key: str, depth: int = 0) -> Any:
             return BUILTIN_HOME[rid][0]
         if key == "notify_like":
             return []
-        return (PRT4_BUILTIN_TRAITS.get(rid) or {}).get(key, "semua" if key == "data_scope" else "")
+        return (PRT4_BUILTIN_TRAITS.get(rid) or {}).get(key, _BUILTIN_BLANK.get(key, ""))
     base = entry.get("base_role") or ""
     if key == "notify_like":
         return [base] if base in BUILTIN_HOME else []
     if base and base != rid and base in ROLES and depth < 5:
         return _effective_trait(base, key, depth + 1)
-    return {"data_scope": "semua", "home_view": PROFILE_HOME[0], "kategori_kerja": ""}[key]
+    return TRAIT_BLANK[key]
 
 
 def _effective_trait(rid: str, key: str, depth: int = 0) -> Any:
@@ -442,14 +454,14 @@ def _home_nav(rid: str, view: str, depth: int = 0) -> str:
 
 
 def trait_defaults(rid: str) -> Dict[str, Any]:
-    """Nilai turunan keempat sifat (yang berlaku bila Admin tidak menyimpan apa pun untuk peran ini)."""
+    """Nilai turunan semua sifat (yang berlaku bila Admin tidak menyimpan apa pun untuk peran ini)."""
     return {k: (list(v) if isinstance(v, list) else v) for k, v in
             ((k, _derived_trait(rid, k)) for k in TRAIT_KEYS)}
 
 
 def apply_traits(overrides: Optional[Dict[str, Dict[str, Any]]],
                  matrix: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
-    """Isi `ROLES[rid]` dengan sifat EFEKTIF: `data_scope`, `kategori_kerja`, `notify_like`, `home_view`,
+    """Isi `ROLES[rid]` dengan sifat EFEKTIF: `data_scope`, `kategori_kerja`, `lingkup_kerja`, `notify_like`, `home_view`,
     `home_nav_id`, `home_view_fallback`. `matrix` (izin efektif per peran) dipakai memeriksa halaman awal yang
     DISIMPAN: syaratnya tidak lagi terpenuhi → Profil Saya + `home_view_fallback`."""
     TRAIT_OVERRIDES.clear()
@@ -461,6 +473,7 @@ def apply_traits(overrides: Optional[Dict[str, Dict[str, Any]]],
         entry = ROLES[rid]
         entry["data_scope"] = _effective_trait(rid, "data_scope")
         entry["kategori_kerja"] = _effective_trait(rid, "kategori_kerja")
+        entry["lingkup_kerja"] = _effective_trait(rid, "lingkup_kerja")
         entry["notify_like"] = list(_effective_trait(rid, "notify_like") or [])
         view = _effective_trait(rid, "home_view")
         fallback = False
@@ -490,7 +503,16 @@ def traits_of(rid: str) -> Dict[str, Any]:
     return {"data_scope": entry.get("data_scope") or _effective_trait(rid, "data_scope"),
             "home_view": entry.get("home_view") or PROFILE_HOME[0],
             "kategori_kerja": entry.get("kategori_kerja", _effective_trait(rid, "kategori_kerja")) or "",
-            "notify_like": list(entry.get("notify_like", _effective_trait(rid, "notify_like")) or [])}
+            "notify_like": list(entry.get("notify_like", _effective_trait(rid, "notify_like")) or []),
+            "lingkup_kerja": entry.get("lingkup_kerja") or _effective_trait(rid, "lingkup_kerja")}
+
+
+def lingkup_kerja_of(role: Optional[str]) -> str:
+    """`"gudang"` = peran ini bekerja per gudang untuk semua PT; `"pt"` = per PT yang ditugaskan (bawaan)."""
+    r = role or ""
+    if r not in ROLES:
+        return "pt"
+    return ROLES[r].get("lingkup_kerja") or _effective_trait(r, "lingkup_kerja")
 
 
 def data_scope_of(role: Optional[str]) -> str:
@@ -679,6 +701,7 @@ def public_list() -> List[Dict[str, Any]]:
             # PR-T4 — sifat efektif (halaman awal di atas sudah efektif).
             "data_scope": data_scope_of(rid),
             "kategori_kerja": category_of(rid),
+            "lingkup_kerja": lingkup_kerja_of(rid),
             "notify_like": notify_addresses(rid),
         }
         for rid in role_ids()

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import PemilikBarang, { usePemilikBarang } from "../../../components/PemilikBarang";   // G3-A
 import { formatQty } from "../../../utils/formatters";
 import { errText, lotApi } from "./lotApi";
 import { RollStatusBadge } from "../../wms/inventory/inventoryConstants";
@@ -298,11 +299,13 @@ export function CreateLotModal({ products = [], warehouses = [], sourceOptions, 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const pemilik = usePemilikBarang();
 
   async function submit() {
+    if (pemilik.kurang) { setErr(pemilik.kurang); return; }
     setBusy(true); setErr("");
     try {
-      const out = await lotApi.create(form);
+      const out = await lotApi.create({ ...form, ...pemilik.isian() });
       onDone(`Lot ${out.lot_number} dibuat.`, out.id);
     } catch (e) { setErr(errText(e, "Gagal membuat lot.")); } finally { setBusy(false); }
   }
@@ -328,6 +331,7 @@ export function CreateLotModal({ products = [], warehouses = [], sourceOptions, 
             options={products.slice(0, 400).map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` }))}
             onValueChange={(v) => set("product_id", v)} />
         </label>
+        <PemilikBarang pemilik={pemilik} testId="lot-create-pemilik" className="grid gap-1" labelClassName="text-fs-12 font-semibold text-kn-text-2" />
         <label className="grid gap-1">
           <span className="text-[11px] font-semibold text-[#3C3C43]">Gudang</span>
           <KNSelect data-testid="lot-create-warehouse" className="field" value={form.warehouse_id}

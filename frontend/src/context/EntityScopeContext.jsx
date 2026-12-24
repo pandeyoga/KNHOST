@@ -20,21 +20,24 @@ const EntityScopeContext = createContext({
   canWrite: true,
   writeBlockHint: "",
   pickEntity: () => {},
+  lingkupGudang: false,
 });
 
-export function EntityScopeProvider({ selectedEntity, entities, canSwitch, pickEntity, children }) {
+export function EntityScopeProvider({ selectedEntity, entities, canSwitch, lingkupGudang = false, pickEntity, children }) {
   const value = useMemo(() => {
     // Pengguna yang terkunci di satu badan usaha tidak pernah berada di mode
     // gabungan — jangan pernah mematikan tombolnya karena alasan ini.
-    const canWrite = canSwitch === false ? true : canWriteInScope(selectedEntity);
+    // G3-A — akun yang bekerja per gudang juga tidak: PT dokumennya diambil dari barang atau dokumen sumbernya.
+    const canWrite = canSwitch === false || lingkupGudang ? true : canWriteInScope(selectedEntity);
     return {
       selectedEntity: selectedEntity || "all",
       entities: entities || [],
       canWrite,
       writeBlockHint: canWrite ? "" : WRITE_BLOCK_HINT,
       pickEntity: pickEntity || (() => {}),
+      lingkupGudang: Boolean(lingkupGudang),
     };
-  }, [selectedEntity, entities, canSwitch, pickEntity]);
+  }, [selectedEntity, entities, canSwitch, lingkupGudang, pickEntity]);
 
   return (
     <EntityScopeContext.Provider value={value}>{children}</EntityScopeContext.Provider>

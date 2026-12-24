@@ -8,6 +8,7 @@ import { entityShortById } from "../../../../utils/entityLabel";
 import { formatDate, formatDecimal } from "../../../../utils/formatters";
 import { DocPill } from "../../../finance/cards/partyCards";
 import { PreviewFacts, PreviewLines } from "../previewParts";
+import OpnamePerPt from "../../../inventory/OpnamePerPt";   // G3-A
 
 const BATAS = 0.001;
 const sudahDihitung = (it) => it.actual_qty !== null && it.actual_qty !== undefined && it.actual_qty !== "";
@@ -25,6 +26,10 @@ export default function CycleCountPreview({ doc }) {
     .sort((a, b) => peringkat(a.it) - peringkat(b.it)
       || (peringkat(a.it) === 0 ? Math.abs(selisihBaris(b.it)) - Math.abs(selisihBaris(a.it)) : 0) || a.i - b.i)
     .map((x) => x.it);
+  // G3-A — sesi satu gudang bisa berisi barang beberapa PT: sebut semuanya, bukan hanya PT pencatat sesinya.
+  const perPt = Array.isArray(doc.per_pt) ? doc.per_pt : [];
+  const pt = perPt.length > 1 ? perPt.map((p) => entityShortById(entities, p.entity_id, "")).filter(Boolean).join(", ")
+    : (doc.entity_id ? entityShortById(entities, doc.entity_id, "") : "");
   const jumlahSelisih = items.filter(berselisih).length;
   const kolom = [
     { key: "product", label: "Barang", render: (it) => (
@@ -46,13 +51,14 @@ export default function CycleCountPreview({ doc }) {
         { key: "warehouse", label: "Gudang", content: [doc.warehouse_name, doc.warehouse_city].filter(Boolean).join(" · ") },
         { key: "name", label: "Sesi", content: doc.name },
         { key: "status", label: "Status", content: doc.status ? <DocPill status={doc.status} testId="doc-preview-status" /> : "" },
-        { key: "entity", label: "PT", content: doc.entity_id ? entityShortById(entities, doc.entity_id, "") : "" },
+        { key: "entity", label: "PT", content: pt },
         { key: "by", label: "Pencacah", content: doc.created_by },
         { key: "submitted", label: "Diajukan oleh", content: doc.submitted_by },
         { key: "date", label: "Dibuat", content: doc.created_at ? formatDate(doc.created_at) : "" },
         { key: "notes", label: "Catatan", content: doc.notes },
         { key: "diffs", label: "Selisih", strong: true, content: items.length ? `${jumlahSelisih} baris berselisih dari ${items.length}` : "" },
       ]} />
+      <OpnamePerPt rows={perPt} testId="doc-preview-per-pt" />
       <PreviewLines columns={kolom} rows={urut} empty="Belum ada barang yang dihitung." />
     </div>
   );

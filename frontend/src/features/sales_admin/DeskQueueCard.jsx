@@ -73,6 +73,7 @@ const FOOT_PAGER = "[&_.kn-pager-wrap]:shrink-0 [&_.kn-pager]:flex-nowrap [&_.kn
 const kosong = (v) => v === null || v === undefined || v === "";
 
 export function rowValueText(row, kind) {
+  if (row.value_text) return row.value_text;   // G6-C — antrean tanpa nilai uang boleh memberi keterangan singkat (mis. "Dijemput, 26 Des 2026")
   if (kind === "count" || kosong(row.value)) return "";
   if (kind === "qty") return `${formatQty(row.value)} ${row.unit || ""}`.trim();
   return formatCurrency(isMasked(row.value) ? row.value : Number(row.value) || 0);   // G3-C — "Rp ••••", bukan "Rp 0"
