@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import domain_registry as dr
 from db import db
+from pagination import halaman_berstatus, is_paged
 from dependencies import audit, current_user, has_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from schemas_rnd import (IssueMaterialBody, ReasonBody, ReleaseBody, RoundAssessBody, RoundOpenBody,
@@ -212,6 +213,9 @@ async def list_specs(request: Request, entity_id: Optional[str] = Query(None),
     # daftar tidak pernah bercerita beda).
     from services import line_scope as _lines
     scope = _lines.narrow(scope, actor, line)
+    if is_paged(request):
+        return await halaman_berstatus(request, db.md_specs, {**scope, **({"lifecycle": lifecycle} if lifecycle else {})}, status=status,
+                                       cari=("number", "title", "sku_hint", "product_sku", "color_target.name", "color_target.code"))
     rows = await spec_svc.list_specs(scope, q=q, status=status, lifecycle=lifecycle, limit=limit)
     return {"count": len(rows), "items": rows, "stats": await spec_svc.stats(scope)}
 

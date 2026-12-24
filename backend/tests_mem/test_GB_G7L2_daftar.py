@@ -105,3 +105,131 @@ async def test_order_makloon_mitra_dan_tenggat(klien, db, kepala_admin):
                             headers=kepala_admin)).json()
     assert grup["total"] == 1
     assert isinstance((await klien.get("/api/makloon-orders", headers=kepala_admin)).json(), list)
+
+
+async def test_pesanan_pembelian_membawa_tahap(klien, db, kepala_admin):
+    """Papan PO per lini digabung ke Pesanan Pembelian: tahap pengerjaan, sales, dan warna ikut di daftar PO."""
+    from services import po_board_service as papan
+    urutan, kode = ["tenun_uji", "celup_uji", "inspect"], "lini_uji"
+    await db.product_lines.insert_one({"code": kode, "name": "Lini Uji", "stage_sequence": urutan, "active": True})
+    await db.process_stages.insert_many([{"code": c, "name": c.title()} for c in urutan[:2]])
+
+    def po(n, status, tahap, eta, **lain):
+        return {"id": f"po_u{n}", "po_number": f"PO-U{n}", "entity_id": PT, "status": status, "supplier_name": "Pemasok Uji",
+                "line_codes": [kode], "expected_delivery_date": eta, "stage_progress": tahap, "created_at": f"2026-12-0{n}",
+                "items": [{"product_id": "p", "product_name": f"Kain Papan {n}", "quantity": 5, "unit": "kg", "received_qty": 0}], **lain}
+    selesai = [{"stage_code": s, "status": "done", "by": "x"} for s in urutan if s not in papan.DERIVED_STAGES]
+    await db.purchase_orders.insert_many([
+        po(1, "pending", [], _hari(-3), sales_name="Sari Sales"),
+        po(2, "pending", [{"stage_code": urutan[0], "status": "in_progress", "by": "x"}], _hari(5)),
+        po(3, "receiving", selesai, _hari(-3))])
+    d = (await klien.get("/api/purchase-orders", params={"page": 1, "q": "kain papan"}, headers=kepala_admin)).json()
+    baris = {x["po_number"]: x for x in d["items"]}
+    assert set(baris) == {"PO-U1", "PO-U2", "PO-U3"}
+    assert baris["PO-U2"]["papan"]["current_stage"]["status"] == "in_progress"
+    assert baris["PO-U1"]["papan"]["sales_name"] == "Sari Sales"
+    d = (await klien.get("/api/purchase-orders", params={"page": 1, "q": "kain papan", "tahap": "berjalan"}, headers=kepala_admin)).json()
+    assert [x["po_number"] for x in d["items"]] == ["PO-U3", "PO-U2"]   # U1 belum mulai; U3 tinggal inspeksi
+    # telat = barangnya memang belum datang; yang sedang diterima di gudang tidak dihitung telat
+    d = (await klien.get("/api/purchase-orders", params={"page": 1, "q": "kain papan", "late": "1"}, headers=kepala_admin)).json()
+    assert [x["po_number"] for x in d["items"]] == ["PO-U1"]
+    n = (await klien.get("/api/purchase-orders/status-counts", params={"q": "kain papan"}, headers=kepala_admin)).json()
+    assert n["telat"] == 1 and n["total"] == 3   # kartu "Telat datang" = isi daftarnya
+    r = (await klien.get("/api/purchase-orders/po_u2", headers=kepala_admin)).json()
+    assert [s["code"] for s in r["papan"]["stages"]] == urutan
+
+
+async def test_kontrak_terbuka_pada_kontrak_nyata(klien, db, kepala_admin):
+    """Harga antar-PT disimpan sebagai kontrak juga; daftar membawa hitungan per jenis supaya layar bisa terbuka pada yang nyata."""
+    def kontrak(n, jenis, **lain):
+        return {"id": f"sct_u{n}", "contract_number": f"SCT-U{n}", "entity_id": PT, "contract_type": jenis, "partner_name": "Mitra Kontrak Uji",
+                "status": "active", "valid_to": "", "created_at": f"2026-12-0{n}", **lain}
+    await db.supplier_contracts.insert_many([
+        kontrak(1, "makloon", valid_to=_hari(10), process_type="celup_uji"), kontrak(2, "purchase", valid_to=_hari(90)),
+        kontrak(3, "internal", valid_to=_hari(5)), kontrak(4, "internal"), kontrak(5, "purchase", status="terminated", valid_to=_hari(3))])
+    p = {"page": 1, "q": "mitra kontrak uji"}
+    d = (await klien.get("/api/supplier-contracts", params={**p, "contract_type": "makloon,purchase"}, headers=kepala_admin)).json()
+    assert [x["contract_number"] for x in d["items"]] == ["SCT-U5", "SCT-U2", "SCT-U1"] and d["total"] == 3
+    assert d["by_status"] == {"makloon": 1, "purchase": 2, "internal": 2}      # hitungan per jenis
+    assert d["segera_berakhir"] == 1                                             # aktif, jenis yang tampil, 30 hari lagi
+    s = (await klien.get("/api/supplier-contracts", params={**p, "contract_type": "makloon,purchase", "segera": "1"}, headers=kepala_admin)).json()
+    assert [x["contract_number"] for x in s["items"]] == ["SCT-U1"]
+    c = (await klien.get("/api/supplier-contracts", params={"page": 1, "q": "celup_uji"}, headers=kepala_admin)).json()
+    assert c["total"] == 1
+
+
+async def test_barang_pemasok_konversi_janggal(klien, db, kepala_admin):
+    """Konversi satuan yang tidak masuk akal ditandai dan bisa disaring; angkanya sendiri tidak diubah."""
+    def brg(n, dari, isi, ke, **lain):
+        return {"id": f"sit_u{n}", "supplier_sku": f"BPU-{n}", "entity_id": PT, "supplier_name": "Pemasok Janggal Uji", "product_name": f"Kain {n}",
+                "supplier_uom": dari, "conv_factor": isi, "base_unit": ke, "status": "active", "created_at": f"2026-12-0{n}", **lain}
+    await db.supplier_items.insert_many([
+        brg(1, "yard", 1, "kg"), brg(2, "yard", 1, "yard"), brg(3, "yard", 0.9144, "meter"), brg(4, "yard", 1, "meter"),
+        brg(5, "yard", 3, "yard"), brg(6, "roll", 1, "kg"), brg(7, "yard", 0.35, "kg", review_status="needs_review")])
+    p = {"page": 1, "page_size": 50, "q": "pemasok janggal uji"}
+    d = (await klien.get("/api/supplier-items", params=p, headers=kepala_admin)).json()
+    tanda = {x["supplier_sku"]: bool(x["konversi_catatan"]) for x in d["items"]}
+    assert tanda == {"BPU-1": True, "BPU-2": False, "BPU-3": False, "BPU-4": True, "BPU-5": True, "BPU-6": True, "BPU-7": False}
+    assert d["total"] == 7 and d["by_status"] == {"active": 7, "perlu": 5}
+    perlu = (await klien.get("/api/supplier-items", params={**p, "status": "perlu", "page_size": 2}, headers=kepala_admin)).json()
+    assert perlu["total"] == 5 and perlu["has_more"]
+
+
+async def test_spesifikasi_berhalaman(klien, db, kepala_admin):
+    await db.md_specs.insert_many([{"id": f"spc_u{n}", "number": f"SPEC-UJI-{n}", "title": "Katun spesifikasi uji", "entity_id": PT, "status": s,
+                                    "product_sku": "SKU-UJI-9" if n == 2 else "", "created_at": f"2026-12-0{n}"}
+                                   for n, s in ((1, "draft"), (2, "review"), (3, "draft"))])
+    d = (await klien.get("/api/rnd/specs", params={"page": 1, "page_size": 1, "status": "draft", "q": "spesifikasi uji"}, headers=kepala_admin)).json()
+    assert [x["number"] for x in d["items"]] == ["SPEC-UJI-3"] and d["total"] == 2 and d["by_status"] == {"draft": 2, "review": 1}
+    assert (await klien.get("/api/rnd/specs", params={"page": 1, "q": "sku-uji-9"}, headers=kepala_admin)).json()["total"] == 1
+    assert "stats" in (await klien.get("/api/rnd/specs", headers=kepala_admin)).json()
+
+
+async def test_permintaan_desain_lewat_tenggat(klien, db, kepala_admin):
+    await db.design_requests.insert_many([{"id": f"dsr_u{n}", "number": f"DSR-UJI-{n}", "brief": "Motif uji saring", "entity_id": PT, "status": s, "due_date": due,
+                                           "created_at": f"2026-12-0{n}"}
+                                          for n, (s, due) in enumerate((("assigned", "2020-01-01"), ("approved", "2020-01-01"), ("in_progress", "2999-01-01"), ("draft", "")), 1)])
+    async def nomor(**p):
+        d = (await klien.get("/api/design-requests", params={"page": 1, "q": "uji saring", **p}, headers=kepala_admin)).json()
+        return [x["number"] for x in d["items"]], d["summary"]
+    semua, ringkas = await nomor()
+    assert len(semua) == 4 and ringkas["overdue"] == 1 and ringkas["open"] == 3
+    assert (await nomor(overdue=1))[0] == ["DSR-UJI-1"]
+    assert (await nomor(status="assigned,in_progress"))[0] == ["DSR-UJI-3", "DSR-UJI-1"]
+
+
+async def test_spk_inspeksi_kartu_menghitung_isi_daftar(klien, db, kepala_admin):
+    await db.inspections.insert_many([{"id": f"ins_u{n}", "number": f"INS-UJI-{n}", "supplier_name": "Pemasok uji hitung", "entity_id": PT, "kind": k, "status": s, "lines": [],
+                                       "created_at": f"2026-12-0{n}"}
+                                      for n, (k, s) in enumerate((("po_receipt", "draft"), ("po_receipt", "done"), ("random_check", "in_progress"), ("po_receipt", "assigned")), 1)])
+    async def ambil(**p):
+        return (await klien.get("/api/inspections", params={"page": 1, "q": "uji hitung", **p}, headers=kepala_admin)).json()
+    d = await ambil(status="draft,assigned,in_progress")
+    assert [x["number"] for x in d["items"]] == ["INS-UJI-4", "INS-UJI-3", "INS-UJI-1"] and d["total"] == 3 and d["stats"]["total"] == 4
+    d = await ambil(kind="po_receipt")
+    assert d["total"] == 3 and d["stats"]["total"] == 3 and d["stats"]["draft"] == 1 and d["stats"]["in_progress"] == 0
+
+
+async def test_pantau_po_hanya_dari_permintaan_saya(klien, db, kepala_admin):
+    saya = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    dasar = {"entity_id": PT, "status": "pending", "items": [], "created_at": "2026-12-01T00:00:00+00:00"}
+    await _pr(db, 5, "converted", created_by_id=saya["id"], po_ids=["po_uji_b"])
+    await _pr(db, 6, "converted", created_by=saya["name"])                    # permintaan lama tanpa id pembuat
+    await _pr(db, 7, "converted", created_by_id="orang_lain", created_by=saya["name"], po_ids=["po_uji_d"])
+    await db.purchase_orders.insert_many([
+        {**dasar, "id": "po_uji_a", "po_number": "PO-MILIK-A", "pr_id": "pr_uji_5"}, {**dasar, "id": "po_uji_b", "po_number": "PO-MILIK-B"},
+        {**dasar, "id": "po_uji_c", "po_number": "PO-MILIK-C", "pr_ids": ["pr_uji_6"]}, {**dasar, "id": "po_uji_d", "po_number": "PO-MILIK-D", "pr_id": "pr_uji_7"},
+        {**dasar, "id": "po_uji_e", "po_number": "PO-MILIK-E"}])
+    d = (await klien.get("/api/purchase-orders", params={"page": 1, "q": "PO-MILIK", "permintaan": "saya"}, headers=kepala_admin)).json()
+    assert sorted(x["po_number"] for x in d["items"]) == ["PO-MILIK-A", "PO-MILIK-B", "PO-MILIK-C"] and d["total"] == 3
+    semua = (await klien.get("/api/purchase-orders", params={"page": 1, "q": "PO-MILIK"}, headers=kepala_admin)).json()
+    assert semua["total"] == 5
+
+
+async def test_pemilih_toko_satu_toko_terpilih(klien, db, kepala_admin):
+    await db.customers.insert_many([
+        {"id": f"toko_uji_{i}", "name": f"Toko Uji Pilih {i}", "entity_id": PT, "status": "active", "assigned_sales_id": "", "addresses": []}
+        for i in (1, 2)])
+    d = (await klien.get("/api/customer-picker", params={"id": "toko_uji_2", "entity_id": PT}, headers=kepala_admin)).json()
+    assert [x["id"] for x in d["items"]] == ["toko_uji_2"] and d["items"][0]["bisa_pilih"]
+    assert (await klien.get("/api/customer-picker", params={"id": "tidak_ada", "entity_id": PT}, headers=kepala_admin)).json()["total"] == 0

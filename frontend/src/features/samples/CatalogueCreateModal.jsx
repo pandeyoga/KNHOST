@@ -28,7 +28,12 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
     if (!open) return;
     setErr(""); setPreview(null);
     if (initialTemplateId || initialCustomerId) setForm((f) => ({ ...f, template_id: initialTemplateId || f.template_id, customer_id: initialCustomerId || f.customer_id, soft: "" }));
-    if (initialCustomerId) axios.get(`${API}/customers/${initialCustomerId}`).then((r) => setCustomer(r.data || null)).catch(() => {});
+    // G7-L2 — toko dari keranjang dibaca lewat pemilih toko (dulu alamat yang tidak ada: gagal diam-diam, pelanggan kosong).
+    if (initialCustomerId) {
+      axios.get(`${API}/customer-picker`, { params: { id: initialCustomerId, page: 1, page_size: 1, ...(entityId && entityId !== "all" ? { entity_id: entityId } : {}) } })
+        .then((r) => { const toko = rows(r.data)[0]; if (toko?.bisa_pilih) setCustomer(toko); else { setForm((f) => ({ ...f, customer_id: "" })); setErr("Pelanggan dari keranjang tidak bisa dipakai di PT ini. Pilih pelanggan."); } })
+        .catch((e) => setErr(apiErrorText(e, "Pelanggan dari keranjang belum bisa dimuat. Pilih pelanggan.")));
+    }
     catalogueTemplates(entityId ? { entity_id: entityId } : {}).then((r) => setTemplates(rows(r))).catch(() => setTemplates([]));
   }, [open, entityId, initialTemplateId, initialCustomerId]);
   useEffect(() => {

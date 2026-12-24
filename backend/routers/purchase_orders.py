@@ -8,7 +8,7 @@ from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + 
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
+from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, paginate_list
 from schemas import PurchaseOrderCreate, PurchaseOrderAmend
 from services.config_service import build_approval_chain, current_pending_level, get_effective_settings, compute_order_pricing
 from services.po_amendment_service import amend_po as amend_po_service
@@ -249,6 +249,9 @@ async def _create_inbound_tasks_for_po(po: Dict[str, Any]) -> None:
                               "parent", note=f"penerimaan {item.get('product_name', '')}".strip())
 
 
+PO_CARI = ["po_number", "supplier_name", "warehouse_name", "sales_name", "pr_number", "items.product_name", "items.sku"]
+
+
 async def _po_list_query(request: Request, actor: Dict[str, Any], entity_id: str, line: str, late: str) -> Dict[str, Any]:
     ctx = await entity_ctx(request)
     query = {"po_type": {"$ne": "blanket"}}  # blanket punya daftar terpisah (GET /purchase-orders/blanket)
@@ -259,12 +262,23 @@ async def _po_list_query(request: Request, actor: Dict[str, Any], entity_id: str
         from datetime import datetime, timezone
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         query = merge_query(query, {
-            "status": {"$in": ["pending", "receiving", "partial"]},
+            # G7-L2 — "sedang diterima" berarti barangnya sudah datang: bukan telat lagi.
+            "status": {"$in": ["pending", "partial"]},
             "expected_delivery_date": {"$gt": "", "$lt": today},
         })
     # FASE L — pagar lini + chip `?line=` (pemilik: "berlaku di semua tempat, bukan
     # hanya saat membuat PO").
     return line_scope.narrow(query, actor, line, field=line_scope.LINES_FIELD)
+
+
+async def _dari_permintaan_saya(actor: Dict[str, Any]) -> Dict[str, Any]:
+    """PO yang tercatat pada permintaan pembelian buatan `actor`. Permintaan lama tanpa id pembuat dikenali dari namanya."""
+    milik = {"$or": [{"created_by_id": actor.get("id") or "-"},
+                     {"created_by_id": {"$in": [None, ""]}, "created_by": actor.get("name") or "-"}]}
+    pr = await db.purchase_requisitions.find(milik, {"_id": 0, "id": 1, "po_ids": 1}).to_list(5000)
+    nomor = [p["id"] for p in pr]
+    po = [x for p in pr for x in (p.get("po_ids") or [])]
+    return {"$or": [{"pr_id": {"$in": nomor}}, {"pr_ids": {"$in": nomor}}, {"id": {"$in": po}}]}
 
 
 PO_PAYMENT_FILTERS = ("unpaid", "partial", "paid", "settled_by_return")
@@ -288,7 +302,7 @@ async def purchase_order_status_counts(request: Request, entity_id: str = None, 
     actor = await require_permission(request, "purchase_order", "view")
     query = await _po_list_query(request, actor, entity_id, line, late)
     if q:
-        query = merge_query(query, build_search(q, ["po_number", "supplier_name", "warehouse_name"]))
+        query = merge_query(query, build_search(q, PO_CARI))
     # Audit UI tahap 2 (G4-30) — chip status bayar tidak menghitung PO batal/ditolak ("Belum Bayar 30" vs 26).
     pay_rows = await db.purchase_orders.aggregate(
         [{"$match": merge_query(query, {"status": {"$nin": ["cancelled", "rejected"]}})},
@@ -300,23 +314,40 @@ async def purchase_order_status_counts(request: Request, entity_id: str = None, 
     query = merge_query(query, _payment_filter(payment))
     rows = await db.purchase_orders.aggregate([{"$match": query}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]).to_list(50)
     by_status = {r["_id"] or "": r["n"] for r in rows}
-    return {"by_status": by_status, "by_payment": by_payment, "total": sum(by_status.values())}
+    # G7-L2 — hitungan "Telat datang" (saringan & kata cari sama; syaratnya satu tempat: `_po_list_query(late)`).
+    telat = merge_query(await _po_list_query(request, actor, entity_id, line, "1"), _payment_filter(payment))
+    if q:
+        telat = merge_query(telat, build_search(q, PO_CARI))
+    return {"by_status": by_status, "by_payment": by_payment, "total": sum(by_status.values()),
+            "telat": await db.purchase_orders.count_documents(telat)}
 
 
 @router.get("/purchase-orders")
 async def list_purchase_orders(request: Request, entity_id: str = None,
-                               line: str = "", late: str = "", status: str = "", payment: str = "") -> Any:
-    """List all purchase orders. Opt-in paginasi (?page/?page_size). `status`/`payment` boleh dipisah koma."""
+                               line: str = "", late: str = "", status: str = "", payment: str = "", tahap: str = "",
+                               permintaan: str = "") -> Any:
+    """List all purchase orders. Opt-in paginasi (?page/?page_size). `status`/`payment` boleh dipisah koma.
+    `?permintaan=saya` = hanya PO yang lahir dari permintaan pembelian buatan pengguna ini (Pantau PO bahan di HP).
+    Berhalaman: tiap PO membawa `papan` (tahap pengerjaan, sales, warna) dan bisa disaring `?tahap=belum|berjalan|selesai`."""
     actor = await require_permission(request, "purchase_order", "view")
     query = merge_query(await _po_list_query(request, actor, entity_id, line, late), _payment_filter(payment))
+    if permintaan == "saya":
+        query = merge_query(query, await _dari_permintaan_saya(actor))
     if status:
         query = merge_query(query, {"status": {"$in": [x for x in status.split(",") if x]}})
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
-            query = merge_query(query, build_search(q, ["po_number", "supplier_name", "warehouse_name"]))
+            query = merge_query(query, build_search(q, PO_CARI))
+        if tahap in _po_board.TAHAP_KELOMPOK:   # tahap diturunkan dari master lini + bukti, jadi disaring sesudah dihitung
+            pos = await db.purchase_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(_po_board.MAX_ENRICH)
+            papan = await _po_board.baris_papan(pos)
+            pos = [{**p, "papan": papan.get(p["id"])} for p in pos
+                   if _po_board.kelompok_tahap((papan.get(p["id"]) or {}).get("stages") or []) == tahap]
+            return paginate_list(pos, page, page_size)
         items, total = await fetch_page(db.purchase_orders, query, page, page_size, sort_field="created_at", sort_dir=-1)
-        return envelope(items, total, page, page_size)
+        papan = await _po_board.baris_papan(items)
+        return envelope([{**p, "papan": papan.get(p.get("id"))} for p in items], total, page, page_size)
     pos = await db.purchase_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
     return pos
 
@@ -1118,7 +1149,7 @@ async def get_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     po["financials"] = _po_financials(po)
     rets = await db.purchase_returns.find({"po_id": po_id}, {"_id": 0}).sort("created_at", -1).to_list(50)
     po["returns"] = rets
-
+    po["papan"] = (await _po_board.baris_papan([po])).get(po_id)   # G7-L2 — tahap pengerjaan di jendela rincian
     return po
 
 

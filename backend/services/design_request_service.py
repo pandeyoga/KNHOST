@@ -750,6 +750,11 @@ def overdue(doc: Dict[str, Any], today: str = "") -> bool:
     return due < (today or _today())
 
 
+def lewat_tenggat_query() -> Dict[str, Any]:
+    """Saringan basis data yang sama artinya dengan `overdue()` (kartu angka dan daftarnya tidak boleh berbeda)."""
+    return {"due_date": {"$gt": "", "$lt": _today()}, "status": {"$nin": list(TERMINAL_STATUSES)}}
+
+
 def shape(doc: Dict[str, Any], today: str = "") -> Dict[str, Any]:
     """Bentuk baris untuk layar: field turunan dihitung SERVER (INV-UI-04 — layar
     tidak boleh menghitung sendiri lalu berbeda dengan papan)."""

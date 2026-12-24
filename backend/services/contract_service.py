@@ -299,6 +299,16 @@ def _rx(term: str) -> Dict[str, Any]:
     return {"$regex": re.escape(term.strip()), "$options": "i"}
 
 
+#: Isian yang dicari kotak cari layar Kontrak Harga.
+CARI = ("contract_number", "partner_name", "title", "product_sku", "product_name", "process_type")
+
+
+def segera_berakhir(hari: int = 30) -> Dict[str, Any]:
+    """Saringan kontrak aktif yang masa berlakunya habis dalam `hari` hari (hitungan yang sama dengan `stats`)."""
+    today = _today()
+    return {"status": "active", "valid_to": {"$gte": today, "$lte": _plus_days(today, hari)}}
+
+
 async def list_contracts(query: Dict[str, Any], *, q: str = "", limit: int = 200,
                          skip: int = 0, sort: str = "-created_at") -> List[Dict[str, Any]]:
     flt = dict(query or {})

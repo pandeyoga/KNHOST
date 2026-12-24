@@ -16,7 +16,8 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from dependencies import audit, current_user, require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
-from pagination import envelope, get_page_params, is_paged
+from core_utils import safe_doc
+from pagination import build_search, halaman_berstatus, is_paged, merge_query
 from schemas_contracts import (ContractStatusIn, MakloonPolicyIn, SupplierContractCreate,
                                SupplierContractPatch, TariffPreviewIn)
 from services import contract_service as cs
@@ -42,7 +43,9 @@ async def _pagari(contract_id: str, request: Request) -> Dict[str, Any]:
 async def list_contracts(request: Request, q: str = "", contract_type: str = "",
                          partner_id: str = "", process_type: str = "", product_id: str = "",
                          status: str = "", entity_id: Optional[str] = None,
-                         limit: int = 200) -> Any:
+                         segera: str = "", limit: int = 200) -> Any:
+    """Berhalaman: `contract_type` boleh beberapa (dipisah koma), `by_status` = jumlah per JENIS kontrak, `segera_berakhir` =
+    kontrak aktif jenis itu yang berakhir dalam 30 hari (`?segera=1` menampilkannya)."""
     await require_permission(request, "supplier_contract", "view")
     ctx = await entity_ctx(request)
     flt: Dict[str, Any] = resolve_list_scope("supplier_contracts", {}, ctx, entity_id)
@@ -52,12 +55,16 @@ async def list_contracts(request: Request, q: str = "", contract_type: str = "",
         if val:
             flt[key] = val
     if is_paged(request):
-        page, size, term, sort = get_page_params(request)
-        rows = await cs.list_contracts(flt, q=q or term, limit=size, skip=(page - 1) * size,
-                                       sort=sort or "-created_at")
-        total = await cs.count_contracts(flt) if not (q or term) else len(
-            await cs.list_contracts(flt, q=q or term, limit=1000))
-        return envelope(rows, total, page, size)
+        flt.pop("contract_type", None)
+        dekat = merge_query(flt, cs.segera_berakhir())
+        hal = await halaman_berstatus(request, db.supplier_contracts, dekat if segera else flt, cari=cs.CARI,
+                                      status=contract_type, status_field="contract_type")
+        if segera:   # hitungan per jenis tetap untuk daftar utuhnya, bukan yang segera berakhir saja
+            hal["by_status"] = (await halaman_berstatus(request, db.supplier_contracts, flt, cari=cs.CARI, status_field="contract_type"))["by_status"]
+        jenis = [x for x in contract_type.split(",") if x]
+        dekat = merge_query(merge_query(dekat, build_search(q, cs.CARI)), {"contract_type": {"$in": jenis}} if jenis else {})
+        return {**hal, "items": [safe_doc(r) for r in hal["items"]],
+                "segera_berakhir": await db.supplier_contracts.count_documents(dekat)}
     return await cs.list_contracts(flt, q=q, limit=limit)
 
 

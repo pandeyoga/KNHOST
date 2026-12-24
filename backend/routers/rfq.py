@@ -58,7 +58,7 @@ async def get_rfq(rfq_id: str, request: Request) -> Dict[str, Any]:
     ctx = await entity_ctx(request)
     rfq = await _get(rfq_id)
     assert_entity_access(rfq, "rfqs", ctx)
-    return rfq
+    return {**rfq, **ringkas_rfq(rfq)}
 
 
 @router.get("/rfqs/{rfq_id}/compare")
