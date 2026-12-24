@@ -22,8 +22,8 @@ const KOLOM_ISI = [
   { key: "kategori", header: "Kategori", mobile: "subtitle" },
   { key: "warna", header: "Warna", render: (b) => `${b.warna.length} warna`, priority: 1 },
   { key: "tersedia", header: "Tersedia", render: (b) => `${b.warna.filter((w) => w.stok === "Tersedia").length} warna`, priority: 2 },
-  { key: "dilihat", header: "Dilihat", align: "right", render: (b) => `${b.dilihat} orang`, mobile: "amount" },
-  { key: "dipilih", header: "Dipilih", align: "right", render: (b) => `${b.dipilih} orang`, priority: 3 },
+  { key: "dilihat", header: "Dilihat", align: "right", render: (b) => `${b.dilihat} orang`, priority: 3 },
+  { key: "dipilih", header: "Dipilih", align: "right", render: (b) => `${b.dipilih} orang`, priority: 4 },
 ];
 const KOLOM_HARGA = { key: "harga", header: "Harga", align: "right", priority: 0 };
 

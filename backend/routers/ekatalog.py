@@ -91,7 +91,7 @@ async def pilihan(request: Request, customer_id: str = "") -> Dict[str, Any]:
     return {"kategori": [{"kode": k, "label": k, "jumlah": n} for k, n in sorted(kategori.items())], "bagian": bagian,
             "berlaku_sampai": await svc.batas_berlaku(ent), "berlaku_hari": int(await svc.nilai("ekatalog.berlaku_hari", ent)),
             "maks_artikel": await svc.maks_artikel(ent), "boleh_harga": await svc.boleh_harga(actor),
-            "kontak": {"nama": u.get("name") or "", "wa": u.get("phone") or ""}}
+            "kontak": {"nama": u.get("name") or "", "wa": u.get("phone") or await svc.wa_terakhir(actor["id"])}}
 
 
 @router.get("/barang")

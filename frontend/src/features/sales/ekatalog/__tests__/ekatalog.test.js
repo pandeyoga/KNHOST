@@ -145,6 +145,8 @@ test("form tanpa pelanggan memberi tahu syarat harga, dan bertanya sebelum isian
   await mount(<EkatalogView currentUser={pengguna(SEMUA)} selectedEntity="ent_ksc" />);
   await klik("ekatalog-buat");
   expect(q("ekatalog-form").textContent).toContain("Pilih pelanggan dulu untuk menampilkan harga.");
+  // Dialog tidak boleh menjadi anak pembungkus daftar yang berjarak: lapisan penuhnya ikut bergeser 12 px.
+  expect(q("ekatalog-view").contains(q("ekatalog-form"))).toBe(false);
   await klik("ekatalog-kategori-Woven");
   mockTanya.mockResolvedValueOnce(false);
   await act(async () => { [...q("ekatalog-form").querySelectorAll("button")].find((b) => b.textContent.trim() === "Batal").click(); });

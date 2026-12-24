@@ -88,6 +88,12 @@ def _nomor_wa(teks: str) -> str:
     return wa
 
 
+async def wa_terakhir(sales_id: str) -> str:
+    """Nomor WhatsApp di katalog terakhir sales ini, untuk isian awal bila akunnya belum bernomor."""
+    d = await db[KOLEKSI].find_one({"sales_id": sales_id}, {"_id": 0, "kontak_wa": 1}, sort=[("created_at", -1)])
+    return (d or {}).get("kontak_wa") or ""
+
+
 def _pilihan(isi: Dict[str, Any]) -> Dict[str, Any]:
     return {"barang": [{"artikel": str(b.get("artikel") or ""), "warna": [str(w) for w in b.get("warna") or [] if w]}
                        for b in isi.get("barang") or [] if b.get("artikel")],

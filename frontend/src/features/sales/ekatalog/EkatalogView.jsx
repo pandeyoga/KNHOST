@@ -32,7 +32,7 @@ const KOLOM = [
   { key: "customer_name", header: "Pelanggan", render: (r) => r.customer_name || "Umum", mobile: "subtitle" },
   { key: "dengan_harga", header: "Harga", render: (r) => (r.dengan_harga ? "Dengan harga" : "Tanpa harga"), priority: 3 },
   { key: "jumlah_artikel", header: "Artikel", align: "right", mobile: "hidden" },
-  { key: "dibuka", header: "Dibuka", align: "right", render: (r) => `${r.dibuka?.kali || 0} kali`, mobile: "amount" },
+  { key: "dibuka", header: "Dibuka", align: "right", render: (r) => `${r.dibuka?.kali || 0} kali`, priority: 0 },
   { key: "terakhir", header: "Terakhir dibuka", render: (r) => (r.dibuka?.terakhir ? formatDate(r.dibuka.terakhir) : "Belum dibuka"), priority: 1 },
   { key: "berlaku_sampai", header: "Berlaku sampai", render: (r) => formatDate(r.berlaku_sampai), priority: 2 },
   { key: "sales_name", header: "Sales", mobile: "hidden" },
@@ -63,21 +63,24 @@ export default function EkatalogView({ currentUser, selectedEntity, bukaForm = n
   const h = usePagedList("/ekatalog", { params, search: cari, pageSize: 20 });
 
   return (
-    <div className="space-y-3" data-testid="ekatalog-view">
-      <EntityScopeBanner testId="ekatalog-scope" />
-      <ListToolbar testId="ekatalog-bilah" count={`${h.total} katalog`}
-        actions={bolehBuat && <Button jenis="utama" icon={Plus} onClick={() => setBuat({ customer: null })} testId="ekatalog-buat">Buat katalog</Button>}>
-        <SearchInput value={cari} onChange={setCari} placeholder="Cari judul atau pelanggan" testId="ekatalog-cari" />
-        <FilterSelect value={status} onChange={setStatus} ariaLabel="Status katalog" options={STATUS} testId="ekatalog-status" />
-      </ListToolbar>
-      <ResponsiveTable testId="ekatalog" columns={KOLOM} rows={h.items} rowKey="id" what="katalog"
-        loading={h.loading} error={h.error} onRetry={h.refresh} filtered={Boolean(cari || status)}
-        onReset={() => { setCari(""); setStatus(""); }} onRowClick={(r) => setTerbuka(r.id)} activeKey={terbuka}
-        empty="Belum ada katalog. Pilih kain yang mau ditawarkan, lalu kirim tautannya ke pelanggan."
-        footer={<PaginationBar {...propHalaman(h)} label="katalog" testId="ekatalog-halaman"
-          exportConfig={{ columns: CSV, rows: h.items, fetchAll: h.fetchAll, filename: "e-katalog" }}
-          exportSpec={{ dataset: "ekatalog", label: "e-katalog", search: cari, sort: [{ key: "created_at", dir: "desc" }],
-            screenFilter: status ? `ekatalog_status:${status}` : "" }} />} />
+    <>
+      <div className="space-y-3" data-testid="ekatalog-view">
+        <EntityScopeBanner testId="ekatalog-scope" />
+        <ListToolbar testId="ekatalog-bilah" count={`${h.total} katalog`}
+          actions={bolehBuat && <Button jenis="utama" icon={Plus} onClick={() => setBuat({ customer: null })} testId="ekatalog-buat">Buat katalog</Button>}>
+          <SearchInput value={cari} onChange={setCari} placeholder="Cari judul atau pelanggan" testId="ekatalog-cari" />
+          <FilterSelect value={status} onChange={setStatus} ariaLabel="Status katalog" options={STATUS} testId="ekatalog-status" />
+        </ListToolbar>
+        <ResponsiveTable testId="ekatalog" columns={KOLOM} rows={h.items} rowKey="id" what="katalog"
+          loading={h.loading} error={h.error} onRetry={h.refresh} filtered={Boolean(cari || status)}
+          onReset={() => { setCari(""); setStatus(""); }} onRowClick={(r) => setTerbuka(r.id)} activeKey={terbuka}
+          empty="Belum ada katalog. Pilih kain yang mau ditawarkan, lalu kirim tautannya ke pelanggan."
+          footer={<PaginationBar {...propHalaman(h)} label="katalog" testId="ekatalog-halaman"
+            exportConfig={{ columns: CSV, rows: h.items, fetchAll: h.fetchAll, filename: "e-katalog" }}
+            exportSpec={{ dataset: "ekatalog", label: "e-katalog", search: cari, sort: [{ key: "created_at", dir: "desc" }],
+              screenFilter: status ? `ekatalog_status:${status}` : "" }} />} />
+      </div>
+      {/* Dialog di luar pembungkus berjarak: di dalamnya, lapisan penuh ikut mendapat jarak atas. */}
       {buat && bolehBuat && (
         <EkatalogForm selectedEntity={selectedEntity} customerAwal={buat.customer} onClose={() => setBuat(null)}
           onSaved={(d) => { setBuat(null); h.refresh(); setTerbuka(d.id); notifySuccess("Katalog siap dibagikan."); }} />
@@ -85,6 +88,6 @@ export default function EkatalogView({ currentUser, selectedEntity, bukaForm = n
       {terbuka && (
         <EkatalogDetail id={terbuka} currentUser={currentUser} onClose={() => setTerbuka("")} onChanged={() => h.refresh({ quiet: true })} />
       )}
-    </div>
+    </>
   );
 }

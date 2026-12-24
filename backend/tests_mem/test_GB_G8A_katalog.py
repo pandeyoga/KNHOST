@@ -260,3 +260,14 @@ async def test_unduhan_daftar_sama_dengan_layar_dan_tanpa_tautan(klien, sesi, da
     dicabut = await unduh(screen_filter="ekatalog_status:dicabut")
     assert "Ani dicabut" in dicabut and "Milik Ani" not in dicabut
     assert aktif["status"] == "aktif"
+
+
+async def test_nomor_wa_diingat_dari_katalog_terakhir(klien, sesi, db, data):
+    """Akun tanpa nomor telepon: form berikutnya sudah terisi nomor yang dipakai sales itu sendiri di katalog terakhirnya."""
+    u = data["budi"]
+    await db.users.update_one({"id": u["id"]}, {"$unset": {"phone": ""}})
+    await _buat(klien, sesi, u, kontak_wa="0813 2222 3333")
+    r = await klien.get("/api/ekatalog/pilihan", headers=await sesi(u))
+    assert r.status_code == 200 and r.json()["kontak"]["wa"].endswith("81322223333")
+    r = await klien.get("/api/ekatalog/pilihan", headers=await sesi(data["ani"]))
+    assert not r.json()["kontak"]["wa"].endswith("81322223333"), "nomor sales lain tidak ikut"
