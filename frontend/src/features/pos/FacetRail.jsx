@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { SlidersHorizontal, RotateCcw, Building2, X } from "lucide-react";
+import { SlidersHorizontal, RotateCcw, X } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
+import HelpTip from "../../components/HelpTip";
+import TitikWarna, { hexBarang } from "../../components/TitikWarna";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 
@@ -40,7 +42,7 @@ export function FacetRail({ products = [], facets, setFacets, selectedEntity = "
     categories: uniq(products.map((p) => p.category)),
     grades: uniq(products.map((p) => p.grade)),
     colors: uniq(products.map((p) => p.color)),
-    colorHex: products.reduce((m, p) => { if (p.color && p.color_hex && !m[p.color]) m[p.color] = p.color_hex; return m; }, {}),
+    colorHex: products.reduce((m, p) => { if (p.color && !m[p.color]) m[p.color] = hexBarang(p); return m; }, {}),
     designCodes: uniq(products.map((p) => p.design_code)),
     patternCats: uniq(products.map((p) => p.pattern_category_name)),
     designCats: uniq(products.map((p) => p.design_category_name)),
@@ -121,12 +123,13 @@ export function FacetRail({ products = [], facets, setFacets, selectedEntity = "
           </button>
         )}
 
-        <div data-testid="facet-entity" className="rounded-md border border-[#E5E5EA] bg-[#FAFBFC] p-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]"><Building2 size={12} /> Entitas</div>
-          <p className="mt-1 text-[12px] font-semibold text-[#1C1C1E]" data-testid="facet-entity-name">
-            {selectedEntity === "all" ? "Semua entitas" : (entityName || "Entitas aktif")}
-          </p>
-          <p data-testid="facet-stock-scope-note" className="text-[10px] text-[#9A9BA3]">Stok tersedia = stok global semua entitas. Pemenuhan (transfer antar-entitas / PO supplier) diatur admin. "Datang restock" boleh dijanjikan; "Datang utk SO" sudah terikat pesanan.</p>
+        <div data-testid="facet-entity" className="flex items-center justify-between gap-2 border-t border-kn-divider pt-3 text-fs-12">
+          <span className="min-w-0 truncate">
+            <span className="text-kn-text-2">Dijual oleh </span>
+            <b className="font-semibold text-kn-text" data-testid="facet-entity-name">{selectedEntity === "all" ? "semua PT" : (entityName || "PT aktif")}</b>
+          </span>
+          <HelpTip testId="facet-stock-scope-note" label="Tentang angka stok"
+            text="Angka di kartu: stok PT ini di lokasi jualan Anda, lalu total semua PT. Stok PT lain dipenuhi lewat Admin Sales. Buka barangnya untuk melihat yang tersedia, dipesan, dan akan datang per kota." />
         </div>
       </div>
 
@@ -252,11 +255,10 @@ function Chips({ options, selected, onToggle, group, hexMap = {}, limit = 0, onM
     <div className="flex flex-wrap gap-1.5">
       {shown.map((o) => {
         const on = selected.includes(o);
-        const hex = group.endsWith("color") ? hexMap[o] : null;
         return (
           <button key={o} data-testid={`facet-${group}-${o}`} onClick={() => onToggle(o)}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#0058CC]"}`}>
-            {hex && <span className="h-3 w-3 rounded-full border border-black/10" style={{ backgroundColor: hex }} />}
+            {group.endsWith("color") && <TitikWarna hex={hexMap[o] || ""} nama={o} ukuran={12} />}
             {o}
           </button>
         );

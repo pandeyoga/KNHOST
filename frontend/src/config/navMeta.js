@@ -62,6 +62,7 @@ export const PAGE_META = {
   "inspections":          { kicker: "Kualitas",       title: "SPK Inspeksi & QC (INS)" },
   "pricelist":            { kicker: "Produk & Harga", title: "Harga per PT" },
   "color-library":        { kicker: "Produk & Harga", title: "Pustaka Warna" },
+  "etalase":              { kicker: "Penjualan", title: "Sorotan Etalase" },   // G5-B
   "domain-registry":      { kicker: "Pengaturan · Sistem", title: "Kamus Aturan Kain" },
   "product-templates":    { kicker: "Produk & Harga", title: "Produk & Varian" },
   "approval-inbox":       { kicker: "Persetujuan",      title: "Pusat Persetujuan" },

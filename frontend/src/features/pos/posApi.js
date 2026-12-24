@@ -1,16 +1,12 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 
-/** F-4b — POS advanced recommendation API helpers (dihitung dari histori sales_orders).
- *  UAT 24 Okt (P12) — terlaris berjendela waktu & disaring untuk pelanggan aktif; unggulan; rekomendasi per pelanggan. */
-export async function fetchBestSellers(entityId, limit = 10, customerId = "") {
-  const { data } = await axios.get(`${API}/pos/best-sellers`, { params: { entity_id: entityId || undefined, limit, customer_id: customerId || undefined } });
-  return Array.isArray(data) ? data : [];
-}
-
-export async function fetchFeatured(entityId, customerId = "", limit = 12) {
-  const { data } = await axios.get(`${API}/pos/featured`, { params: { entity_id: entityId || undefined, customer_id: customerId || undefined, limit } });
-  return Array.isArray(data) ? data : [];
+// F-4b — deretan & rekomendasi kasir (dihitung dari riwayat pesanan). Setiap baris membawa harga yang berlaku untuk
+// pelanggan yang dipilih (`harga`).
+/** G5-B (S5) — semua deretan etalase PT itu, berurutan: [{id, jenis, nama, selesai, barang[]}]. */
+export async function fetchSections(entityId, customerId = "") {
+  const { data } = await axios.get(`${API}/pos/sections`, { params: { entity_id: entityId || undefined, customer_id: customerId || undefined } });
+  return Array.isArray(data?.bagian) ? data.bagian : [];
 }
 
 export async function fetchRecommendations(customerId, entityId, limit = 10) {
@@ -36,15 +32,15 @@ export function usePosHighlights(entityId) {
   return cfg;
 }
 
-export async function fetchFrequentlyBoughtTogether(productId, entityId, limit = 6) {
+export async function fetchFrequentlyBoughtTogether(productId, entityId, limit = 6, customerId = "") {
   if (!productId) return [];
-  const { data } = await axios.get(`${API}/pos/frequently-bought-together`, { params: { product_id: productId, entity_id: entityId || undefined, limit } });
+  const { data } = await axios.get(`${API}/pos/frequently-bought-together`, { params: { product_id: productId, entity_id: entityId || undefined, customer_id: customerId || undefined, limit } });
   return Array.isArray(data) ? data : [];
 }
 
-export async function fetchSubstitutes(productId, entityId, limit = 6) {
+export async function fetchSubstitutes(productId, entityId, limit = 6, customerId = "") {
   if (!productId) return [];
-  const { data } = await axios.get(`${API}/pos/substitutes`, { params: { product_id: productId, entity_id: entityId || undefined, limit } });
+  const { data } = await axios.get(`${API}/pos/substitutes`, { params: { product_id: productId, entity_id: entityId || undefined, customer_id: customerId || undefined, limit } });
   return Array.isArray(data) ? data : [];
 }
 
@@ -59,6 +55,7 @@ export function recToProduct(r) {
     base_unit: r.base_unit,
     category: r.category,
     color: r.color,
+    warna_hex: r.warna_hex,
     grade: r.grade,
     available_qty: r.available_qty,
   };

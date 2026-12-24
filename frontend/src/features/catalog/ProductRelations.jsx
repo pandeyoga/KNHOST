@@ -1,3 +1,4 @@
+import TitikWarna from "../../components/TitikWarna";
 import { useEffect, useState } from "react";
 import { FlaskConical, ArrowUpRight, GitBranch, Palette } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
@@ -27,7 +28,7 @@ export const ProductRelations = ({ product, caps, onCreate }) => {
       <dl className="spec-list">
         <div className="spec-row"><dt>Desain sumber</dt><dd>{product.design_id ? <code>{product.design_id}</code> : "Belum ditautkan ke Design Studio"}</dd></div>
         <div className="spec-row"><dt>Motif</dt><dd>{product.motif || "—"}</dd></div>
-        <div className="spec-row"><dt>Warna master</dt><dd className="flex items-center gap-2">{product.color_hex && <i className="inline-block h-3 w-3 rounded-full border" style={{ background: product.color_hex }} />}{product.color_name || product.color || "—"}{product.color_code && <code>{product.color_code}</code>}</dd></div>
+        <div className="spec-row"><dt>Warna master</dt><dd className="flex items-center gap-2"><TitikWarna barang={product} ukuran={12} />{product.color_name || product.color || "—"}{product.color_code && <code>{product.color_code}</code>}</dd></div>
         <div className="spec-row"><dt>Siklus hidup</dt><dd>{product.lifecycle || "produksi"}</dd></div>
       </dl>
       {artworks.length ? <div className="artwork-strip" data-testid="relations-artworks">{artworks.map(a => <figure key={a.id}><img src={`${API.replace(/\/api$/, "")}${a.url}`} alt={a.filename} /><figcaption>{a.filename}</figcaption></figure>)}</div> : <p className="relation-empty">Belum ada artwork disetujui pada varian ini.</p>}

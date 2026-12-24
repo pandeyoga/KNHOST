@@ -19,6 +19,7 @@ import { ChevronRight, Info, MapPin, Globe2 } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import DetailModal from "./DetailModal";
 import QtyDual from "./QtyDual";
+import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
 
 const STATE_TEXT = { habis: "Habis", rendah: "Stok rendah", ada: "Tersedia" };
@@ -98,13 +99,14 @@ function FigureLine({ kind, fig, unit, label, big, testId }) {
   const Icon = kind === "local" ? MapPin : Globe2;
   const state = fig?.state || stateOf(fig?.qty);
   return (
-    <div className="flex items-baseline justify-between gap-2" data-testid={testId}>
-      <span className={`inline-flex min-w-0 items-center gap-1 ${big ? "text-[14px]" : "text-[12px]"} text-[#6B6B73]`}
+    // Kartu HP sempit: bila label dan angka tidak muat sebaris, angkanya turun ke baris sendiri — tidak pernah terpotong.
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2" data-testid={testId}>
+      <span className={`inline-flex min-w-0 max-w-full items-center gap-1 ${big ? "text-[14px]" : "text-[12px]"} text-[#6B6B73]`}
         title={FIGURE_HINTS[kind]}>
         <Icon size={big ? 14 : 12} className="shrink-0" aria-hidden="true" />
         <span className="truncate">{label}</span>
       </span>
-      <span className={`shrink-0 text-right ${big ? "text-[16px]" : "text-[13px]"} ${kind === "local" ? STATE_CLS[state] : "text-[#1C1C1E]"}`}>
+      <span className={`ml-auto min-w-0 max-w-full text-right ${big ? "text-[16px]" : "text-[13px]"} ${kind === "local" ? STATE_CLS[state] : "text-[#1C1C1E]"}`}>
         {fig ? <QtyDual rolls={fig.rolls ?? null} measure={fig.qty ?? 0} unit={unit} testId={testId ? `${testId}-qty` : ""} />
           : <span className="text-[#6B6B73]">—</span>}
       </span>
@@ -230,6 +232,13 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
                 <p className="text-[12px] text-[#6B6B73]">Stok Fisik <Qty rolls={data.on_hand?.global?.rolls} qty={data.on_hand?.global?.qty} unit={unit} /></p>
               </div>
             </div>
+
+            {/* G5-B (S11) — jawaban singkat untuk yang berjualan; rincian gudang di bawahnya tetap ada. */}
+            {data.sales && (
+              <Section title={`Untuk dijual ${(data.sales.pt || []).join(", ")}`.trim()} testId={`${testId}-sales`}>
+                <StokSales stok={{ sales: data.sales, unit }} rincian testId={`${testId}-stok`} />
+              </Section>
+            )}
 
             <Section title="Per status" hint={data.definitions?.on_hand} testId={`${testId}-status`}>
               <table className="w-full">

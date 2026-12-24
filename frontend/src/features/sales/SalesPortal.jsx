@@ -11,8 +11,7 @@ import TokoPicker from "../crm/picker/TokoPicker";
 import { FacetRail, DEFAULT_FACETS } from "../pos/FacetRail";
 import { PosProductCard } from "../pos/PosProductCard";
 import { ReorderStrip } from "../pos/ReorderStrip";
-import { PosBestSellers } from "../pos/PosBestSellers";
-import { PosFeatured, PosRecommended } from "../pos/PosHighlightStrips";   // UAT 24 Okt (P12)
+import { DeretanEtalase, PosRecommended } from "../pos/PosHighlightStrips";
 import CheckoutDrawer from "../pos/CheckoutDrawer";
 import CreateCustomerModal from "../pos/CreateCustomerModal";
 import PosStartGate, { loadPosCtx, savePosCtx } from "../pos/PosStartGate";
@@ -94,7 +93,10 @@ export function SalesPortal({
   // dari angka yang tersimpan di pesanan.
   const catalogEntityId = selectedEntity && selectedEntity !== "all"
     ? selectedEntity : (selectedCustomer?.entity_id || "");
-  const catalogIds = useMemo(() => allProducts.slice(0, 60).map((p) => p.id), [allProducts]);
+  // Barang di keranjang ikut ditanya: yang ditambahkan dari deretan sorotan bisa berada di luar 60 barang pertama.
+  const cartIds = cart.map((i) => i.product.id).join(",");
+  const catalogIds = useMemo(() => [...new Set([...allProducts.slice(0, 60).map((p) => p.id), ...cartIds.split(",").filter(Boolean)])],
+    [allProducts, cartIds]);
   const { priceMap: specialMap } = useEffectivePrices({
     customerId: selectedCustomer?.id || "",
     entityId: catalogEntityId,
@@ -292,11 +294,9 @@ export function SalesPortal({
 
           <ReorderStrip customer={selectedCustomer} products={allProducts} onAdd={onAdd} priceMap={specialMap} entityId={selectedEntity} />
 
-          <PosRecommended entityId={selectedEntity} customer={selectedCustomer} onAdd={onAdd} priceMap={specialMap} />
+          <PosRecommended entityId={selectedEntity} customer={selectedCustomer} onAdd={onAdd} />
 
-          <PosFeatured entityId={selectedEntity} customerId={selectedCustomer?.id || ""} onAdd={onAdd} priceMap={specialMap} />
-
-          <PosBestSellers entityId={selectedEntity} onAdd={onAdd} priceMap={specialMap} customerId={selectedCustomer?.id || ""} />
+          <DeretanEtalase entityId={selectedEntity} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
 
           <div data-testid="product-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {loading && <div className="col-span-full animate-pulse py-10 text-center text-[13px] text-[#6B6B73]">Memuat katalog produk…</div>}

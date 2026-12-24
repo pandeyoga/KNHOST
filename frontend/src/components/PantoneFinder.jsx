@@ -1,7 +1,7 @@
 /**
  * PantoneFinder (M0) — pemilih warna master bergaya Pantone (reusable lintas menu).
  * Trigger (field) → modal: search, filter family/sistem, cari-terdekat by hex,
- * grid swatch, dan quick-create warna baru. Single-select: onSelect({code,name,hex}).
+ * grid swatch, dan quick-create warna baru. Single-select: onSelect({id,code,name,hex}).
  *
  * Kontrak API: GET/POST ${API}/color-library (+ /nearest). Respons ARRAY telanjang.
  *
@@ -202,7 +202,7 @@ function PantonePickerModal({ selectedCode, allowCreate, onClose, onPick }) {
                 const active = c.code === selectedCode;
                 const isNearest = c.id === nearestTopId;
                 return (
-                  <button key={c.id} data-testid={`pantone-finder-swatch-${c.id}`} onClick={() => onPick({ code: c.code, name: c.name, hex: c.hex })}
+                  <button key={c.id} data-testid={`pantone-finder-swatch-${c.id}`} onClick={() => onPick({ id: c.id, code: c.code, name: c.name, hex: c.hex })}
                     className={`group relative flex flex-col items-center rounded-[10px] border bg-white p-2 text-center transition-shadow hover:shadow-[0_6px_16px_rgba(0,88,204,0.10)] ${active ? "border-[#0058CC] ring-2 ring-[#0058CC]/30" : isNearest ? "border-dashed border-[#0058CC]" : "border-[#E5E5EA]"}`}
                     aria-label={`Pilih warna ${c.code} ${c.name}`}>
                     {active && <Check size={12} className="absolute right-1 top-1 text-[#0058CC]" />}

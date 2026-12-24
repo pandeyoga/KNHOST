@@ -4,7 +4,7 @@ import { X, Plus, Minus, ShoppingBag, Scissors } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { convFactor } from "../../../utils/uom";
 import { pickPrice } from "../../../hooks/useEffectivePrices";
-import { variantLabel, mergedLineTotal, ownStockText } from "../../../utils/variants";
+import { variantLabel, mergedLineTotal } from "../../../utils/variants";
 import VariantAxisPicker from "../../../components/VariantAxisPicker";
 import { ProductGallery } from "../../../components/ProductGallery";
 import RollPicker from "../../../components/RollPicker";
@@ -12,10 +12,11 @@ import RollReconcileSheet from "../../../components/RollReconcileSheet";
 import { blocksOrder, lifecycleLabel, notOrderableReason } from "../../../utils/lifecycle";
 import { sampleLimit, clampSampleQty, canSample } from "../../../utils/sampleOrder";
 import SampleKindChooser from "../../../components/SampleKindChooser";
-import StockFigures from "../../../components/StockFigures";
+import StokSales, { bisaPesanDatang, useAngkaStok } from "../../../components/StokSales";
+import SalesStockSummary from "../../../components/SalesStockSummary";
 
 /** EPIC-VAR — bottom-sheet detail produk + pemilih varian (versi MOBILE).
- * SALES REVAMP V2: mode "Per yard" / "Beli per Roll"; inventory = total global saja.
+ * SALES REVAMP V2: mode "Per yard" / "Beli per Roll". G5-B: stok = tiga angka PT penjual (StokSales), sama dengan komputer.
  * FASE F: varian yang belum dirilis ke produksi tidak bisa ditambahkan. */
 export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose, entityId = "",
   rndEnforcement = "block", allowRollPick = true, customerId = "", city = "" }) {
@@ -40,6 +41,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const axisMode = variants.length > 1;
   useEffect(() => { if (selected) setUnit(selected.base_unit || "meter"); }, [selectedId]); // eslint-disable-line
 
+  const stok = useAngkaStok(selected, { city, customerId, entityId });
+
   if (!group || !variants.length) return null;
   const special = selected ? pickPrice(specialMap[selected.id], qty) : null;
   const isSpecial = !!(special && special.has_special);
@@ -51,7 +54,6 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const baseUnitPrice = effBase;
   const avail = Number(selected?.available_qty || 0);
   const rollCount = Number(selected?.roll_count || 0);
-  const ownName = selected?.stock_entity_name || "";
   const lineTotal = special ? unitPrice * (Number(qty) || 0) : mergedLineTotal(selected, qty, unitPrice);
   const step = (d) => setQty((q) => (kind === "sample" && selected
     ? Math.max(0.5, Math.min(sampleLimit(selected, sampleKind).max_qty, Number(q || 0) + d * 0.5))
@@ -62,6 +64,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const limit = selected ? sampleLimit(selected, sampleKind) : null;
   const chooseSampleKind = (k) => { setSampleKind(k); if (selected) setQty(sampleLimit(selected, k).max_qty); };
   const isSample = kind === "sample";
+  const dariDatang = !blocked && !isSample && bisaPesanDatang(stok, (Number(qty) || 0) * factor);   // G5-B — lihat ProductQuickView
+  const pesanDatang = () => { onAdd(selected, qty, unit); onClose(); };
   const chooseKind = (k) => { setKind(k); setMode("qty"); if (k === "sample" && selected) { setQty(sampleLimit(selected, sampleKind).max_qty); setUnit(selected.base_unit || "meter"); } else setQty(1); };
 
   return (
@@ -80,24 +84,9 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
           <ProductGallery product={selected} testId="mobile-quickview-gallery" compact />
           <div className="mt-2 flex items-end justify-between">
             <p data-testid="mobile-quickview-price" className="text-[20px] font-bold tabular-nums">{selected ? formatCurrency(unitPrice) : "—"}{selected && <span className="text-[11px] font-medium text-[#8E8E93]">/{unit}</span>}</p>
-            {/* Trial 22 Okt (B6) — stok PT penjual dulu; angka grup (semua PT) di bawahnya.
-                FIX-2 — bila server mengirim dua angka, keduanya tampil di bawah harga (StockFigures, ketuk → rincian). */}
-            <div className={`text-right ${selected?.stock_figures ? "hidden" : ""}`}>
-              {ownName && (
-                <p data-testid="mobile-quickview-own-stock" className="text-[12px] m-muted">{ownName}: <b className={Number(selected.entity_available_qty || 0) > 0 ? "text-[#126E2C]" : "text-[#A8221A]"}>{ownStockText(selected.entity_available_qty, selected.entity_roll_count, baseUnit)}</b></p>
-              )}
-              <p data-testid="mobile-quickview-stock" className={ownName ? "text-[10.5px] m-muted" : "text-[12px] m-muted"}>{ownName ? "Grup " : "Stok "}<b className={ownName ? "" : "text-[#126E2C]"}>{selected ? formatQty(avail) : "—"}</b> {baseUnit}{selected ? ` · ${rollCount} roll` : ""}</p>
-            </div>
           </div>
-          {selected?.stock_figures && (
-            <StockFigures size="lg" className="mt-2" testId="mobile-quickview-stock-figures"
-              unit={selected.stock_figures.unit || baseUnit} local={selected.stock_figures.local}
-              global={selected.stock_figures.global} localLabel={selected.stock_scope_label || ownName || "Cakupan saya"}
-              globalLabel="Total grup (semua PT)" productIds={[selected.id]} />
-          )}
-          {ownName && avail > Number(selected.entity_available_qty || 0) && (
-            <p data-testid="mobile-quickview-group-note" className="mt-1 text-[10.5px] leading-snug text-[#8C4A00]">Sebagian stok ada di PT lain di grup — tetap bisa dipesan, pemenuhannya diatur Admin Sales.</p>
-          )}
+          {selected && <StokSales key={selected.id} stok={stok} className="mt-2" testId="mobile-quickview-stok" onPesanDatang={dariDatang ? pesanDatang : undefined} />}
+          {selected && <div className="mt-2 empty:hidden"><SalesStockSummary productId={selected.id} entityId={entityId} hanyaBs /></div>}
           {isSpecial && <p className="mt-1 inline-block rounded-full bg-[#F3E9FA] px-2 py-0.5 text-[10.5px] font-bold text-[#6B219A]">Harga khusus · normal {formatCurrency(special.normal_price)}</p>}
           {selected?.base_fabric_name && <p data-testid="mobile-quickview-base-fabric" className="mt-1 text-[11px] m-muted">Kain dasar: <b className="text-[#1C1C1E]">{selected.base_fabric_name}</b></p>}
 
@@ -202,15 +191,15 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               <Scissors size={16} /> {avail <= 0 ? "Stok Habis" : `Tambah Sample (${qty} ${baseUnit})`}
             </button>
             ) : (
-            <button data-testid="mobile-quickview-add" disabled={avail <= 0 || blocked}
+            <button data-testid="mobile-quickview-add" disabled={(avail <= 0 && !dariDatang) || blocked}
               className="primary-button w-full justify-center py-3 text-[14px]"
               onClick={() => {
-                if (blocked || avail <= 0) return;
-                if (rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+                if (blocked || (avail <= 0 && !dariDatang)) return;
+                if (avail > 0 && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
                 else { onAdd(selected, qty, unit); onClose(); }
               }}>
               <ShoppingBag size={16} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual"
-                : avail <= 0 ? "Stok Habis" : `Tambah ${qty} ${unit} · ${formatCurrency(lineTotal)}`}
+                : avail > 0 ? `Tambah ${qty} ${unit}, ${formatCurrency(lineTotal)}` : dariDatang ? "Pesan dari yang akan datang" : "Stok Habis"}
             </button>
             )}
           </div>
