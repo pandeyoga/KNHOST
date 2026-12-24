@@ -35,7 +35,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G6-D | 6 | Kunjungan dan prospek | jalan | |
 | G7-T | 7 | Tahan mati di tengah transaksi | antre | |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
-| G7-L2 | 7 | Layar pembelian, R&D, desain, MD | antre | |
+| G7-L2 | 7 | Layar pembelian, R&D, desain, MD | jalan | |
 | G7-L3 | 7 | Layar gudang dan logistik | antre | |
 | G7-L4 | 7 | Layar keuangan | antre | |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | jalan | |
