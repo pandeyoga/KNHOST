@@ -168,7 +168,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
           const d = await moneyPost(`${API}/contra-bons/${made.id}/deductions`, db, `${dedKey}-${i + 1}`);
           made = d.data;
         } catch (e) {
-          if (isTransient(e)) throw e;
+          if (isTransient(e)) { dedIntent.settle(e); throw e; }
           failed.push(`${c.ref_number || c.label}: ${apiErrorText(e)}`);
         }
       }
@@ -178,7 +178,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
             submitIntent.keyFor({ id: made.id, aksi: "submit" }));
           made = s.data;
         } catch (e) {
-          if (isTransient(e)) throw e;
+          if (isTransient(e)) { submitIntent.settle(e); throw e; }
           failed.push(`Pengajuan: ${apiErrorText(e)}`);
         }
       }
