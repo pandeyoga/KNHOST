@@ -540,10 +540,13 @@ async def test_KMT4_U13_pelunasan_dan_invarian(klien, db, f4, capsys):
     await vdi.layer_incentive_invariants(db)
     keluar = capsys.readouterr().out
     assert vdi.results["fail"] == gagal and re.search(r"PASS.*INV-KM-5", keluar), keluar
-    # sudah dilunasi → anulir proses ent_ksc ditolak (pesan spesifikasi)
+    # sudah dilunasi → anulir proses ent_ksc ditolak. G1-I (X1-09): pesan spesifikasi menyuruh membatalkan pelunasan,
+    # aksi yang tidak ada di layar mana pun; kini menunjuk jalan koreksi yang ada.
     r = await klien.post(f"/api/hr/payroll/runs/{K['run_ksc']}/void", headers=f4["h_ksc"], json={"reason": "uji tolak"})
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == (f"Tagihan antar-PT {c['number']} sudah dilunasi sebagian. Batalkan pelunasannya dulu.")
+    assert r.json()["detail"] == (
+        f"Tagihan antar-PT {c['number']} sudah dibayar, jadi penggajian ini tidak bisa dianulir. Betulkan selisihnya "
+        "lewat penggajian Susulan, atau baris penyesuaian di Lembar Insentif bulan berikutnya.")
     # lunas → pelunasan kedua ditolak
     r = await klien.post(f"/api/interco/charges/{c['id']}/settle", headers=f4["h"], json=body)
     assert r.status_code == 409, r.text
