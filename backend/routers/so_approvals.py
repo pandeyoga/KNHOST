@@ -260,7 +260,7 @@ async def request_credit_approval(order_id: str, payload: SoCreditApprovalReques
     # bersamaan tidak boleh sama-sama lolos cek "belum ada entri kredit pending".
     from services import atomic_claim as _saga
     from services import credit_override_service as _cos
-    await _saga.claim("sales_orders", order_id, "so_request_credit_approval", actor=actor["name"])
+    await _saga.claim_terbaca("sales_orders", order, "so_request_credit_approval", actor=actor["name"])
     try:
         izin = await _cos.create(customer, order.get("entity_id", DEFAULT_ENTITY_ID), scope="pesanan", amount=amount,
                                  reason_code=(payload.reason_code or "").strip() or "cr_lain",
@@ -356,9 +356,9 @@ async def decide_approval(order_id: str, approval_id: str, payload: SoApprovalDe
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO atas entri approval INI: dua penyetuju yang
     # menekan bersamaan tidak boleh sama-sama menulis harga/kredit + memutuskan entri.
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order_id, f"so_approval_decide:{approval_id}",
-                      precondition={"pending_approvals": {"$elemMatch": {"id": approval_id, "status": "pending"}}},
-                      actor=actor["name"], detail="Entri approval sudah diputuskan pihak lain. Muat ulang layar.")
+    await _saga.claim_terbaca("sales_orders", order, f"so_approval_decide:{approval_id}",
+                              precondition={"pending_approvals": {"$elemMatch": {"id": approval_id, "status": "pending"}}},
+                              actor=actor["name"], detail="Entri approval sudah diputuskan pihak lain. Muat ulang layar.")
     try:
         return await _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor)
     finally:
