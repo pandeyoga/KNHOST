@@ -168,4 +168,19 @@ describe("PK-40 — masa pajak di Pusat Pajak", () => {
     expect(q("tax-pph-table").textContent).toContain("Beda dengan buku besar");
     expect(q("tax-pph-gl-pph21").textContent.replace(/\s/g, " ")).toBe("Rp 10.000");
   });
+
+  test("Masa yang sudah dilaporkan: angkanya tetap, hitungan sekarang yang berbeda disebut (G2-C)", async () => {
+    const beku = { ...SUMMARY.pph, dibekukan: true };
+    routeGet({ "/tax/summary": { ...SUMMARY, pph: beku }, "/tax/periods": [] });
+    await mount(<TaxCenterView currentUser={MGR} selectedEntity="ent_ksc" />);
+    await click(q("tax-tab-pph"));
+    expect(q("tax-pph-beku").textContent.trim()).toBe("Masa ini sudah ditandai dilaporkan, jadi angka PPh-nya tetap seperti saat dilaporkan.");
+    for (const r of roots) await act(async () => { r.unmount(); });
+    roots = [];
+    document.body.innerHTML = "";
+    routeGet({ "/tax/summary": { ...SUMMARY, pph: { ...beku, hitungan_kini: 300000 } }, "/tax/periods": [] });
+    await mount(<TaxCenterView currentUser={MGR} selectedEntity="ent_ksc" />);
+    await click(q("tax-tab-pph"));
+    expect(q("tax-pph-beku").textContent.replace(/\s/g, " ")).toContain("sekarang hasilnya Rp 300.000. Buka masa ini");
+  });
 });

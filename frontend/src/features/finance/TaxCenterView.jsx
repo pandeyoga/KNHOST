@@ -392,7 +392,10 @@ function PphTab({ pph, entSpecific, canManage, onRecord, entityId, period, onRel
           </div>
         )} />
       {pph?.dibekukan && (
-        <p className="text-fs-13 text-kn-text-2" data-testid="tax-pph-beku">Masa ini sudah ditandai dilaporkan, jadi angka PPh-nya tetap seperti saat dilaporkan.</p>
+        <p className="text-fs-13 text-kn-text-2" data-testid="tax-pph-beku">
+          Masa ini sudah ditandai dilaporkan, jadi angka PPh-nya tetap seperti saat dilaporkan.
+          {pph.hitungan_kini != null && ` Dihitung lagi dengan data dan aturan sekarang hasilnya ${rupiahText(pph.hitungan_kini)}. Buka masa ini bila laporannya perlu dibetulkan.`}
+        </p>
       )}
       {items.filter((it) => it.keterangan).map((it) => (
         <p key={it.code} className="text-fs-13 text-kn-text-2" data-testid={`tax-pph-ket-${it.code}`}><b>{it.name}:</b> {it.keterangan}</p>

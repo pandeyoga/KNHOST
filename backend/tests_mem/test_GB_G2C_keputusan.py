@@ -33,7 +33,7 @@ PINTU = {
                                              scope="standing", requested_by=""),
                      "/price-approvals/{id}/revoke", {"decision_notes": "uji akhiri"}, {"status": "superseded"}),
     "harga_ajukan": ("price_approvals", dict(status="draft", customer_id="c1", product_id="p1", requested_price=1000, unit="meter",
-                                             scope="standing", requested_by=AKTOR_UJI["id"]),
+                                             scope="standing", requested_by=AKTOR_UJI["id"], attachments=[{"id": "bukti"}]),
                      "/price-approvals/{id}/submit", {}, {"status": "approved"}),
     "rfq_kirim": ("rfqs", dict(status="draft", suppliers=[{"supplier_id": "s1", "supplier_name": "P1"}], items=[]),
                   "/rfqs/{id}/send", {}, {"status": "cancelled"}),
@@ -121,7 +121,7 @@ async def test_dua_penawaran_pemasok_sama_sama_tersimpan(klien, db, kepala_admin
     """Dulu seluruh daftar pemasok ditimpa: penawaran pemasok A yang masuk sepersekian detik lebih dulu hilang."""
     kolom = {"supplier_name": "", "lines": [], "total": 0, "status": "invited"}
     await db.rfqs.insert_one(_dok("rfq_dua", status="open", suppliers=[{"supplier_id": "A", **kolom}, {"supplier_id": "B", **kolom}],
-                                  items=[{"line_id": "l1", "product_id": "p1", "qty": 1, "unit": "meter"}]))
+                                  items=[{"line_id": "l1", "product_id": "p1", "quantity": 1, "unit": "meter"}]))
     didahului("rfqs", "rfq_dua", {"suppliers.0.total": 777})
     r = await klien.post("/api/rfqs/rfq_dua/quote", headers=kepala_admin, json={
         "supplier_id": "B", "lines": [{"line_id": "l1", "price": 500, "available": True}], "lead_time_days": 3})
@@ -133,8 +133,8 @@ async def test_dua_penawaran_pemasok_sama_sama_tersimpan(klien, db, kepala_admin
 async def test_denda_dilepas_bila_jurnalnya_ditolak(klien, db, kepala_admin, paksa_jurnal_gagal):
     await db.penalties.insert_one(_dok("den_gagal", status="draft", amount=10000.0, paid_amount=0.0, payments=[]))
     async with paksa_jurnal_gagal("sisip", entity_id=E, source_type="penalty"):
-        with pytest.raises(RuntimeError):
-            await klien.post("/api/penalties/den_gagal/issue", json={}, headers=kepala_admin)
+        r = await klien.post("/api/penalties/den_gagal/issue", json={}, headers=kepala_admin)
+        assert r.status_code >= 400
     d = await db.penalties.find_one({"id": "den_gagal"}, {"_id": 0})
     assert d["status"] == "draft" and "saga_lock" not in d
     r = await klien.post("/api/penalties/den_gagal/issue", json={}, headers=kepala_admin)

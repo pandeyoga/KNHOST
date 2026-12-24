@@ -196,7 +196,10 @@ async def pph_masa(scope: Any, period: str, pph_items: List[Dict[str, Any]]) -> 
     if not beku:
         return await compute_pph(scope, period, pph_items)
     if isinstance(scope, str) and scope in beku:
-        return {**beku[scope], "dibekukan": True, "items": [{**it, "editable": False} for it in beku[scope]["items"]]}
+        out = {**beku[scope], "dibekukan": True, "items": [{**it, "editable": False} for it in beku[scope]["items"]]}
+        # Yang dilaporkan tidak berubah, tetapi yang menyusul sesudahnya (mis. gaji bulan itu) tidak disembunyikan.
+        kini = (await compute_pph(scope, period, pph_items))["total"]
+        return out if abs(kini - float(out["total"])) < 0.5 else {**out, "hitungan_kini": kini}
     ids = scope if isinstance(scope, list) else [e["id"] async for e in db.business_entities.find({}, {"_id": 0, "id": 1})]
     lain = [e for e in ids if e not in beku]
     out = await compute_pph(lain, period, pph_items) if lain else {"items": [], "total": 0.0}

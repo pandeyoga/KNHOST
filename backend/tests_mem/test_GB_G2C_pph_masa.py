@@ -63,7 +63,9 @@ async def test_masa_dilaporkan_tidak_berubah(klien, db, kepala_admin, monkeypatc
     await _tarif(db, monkeypatch, 15.0, aktif=False)
     await db.sales_orders.insert_one({"id": "so_pph_b", "entity_id": E, "status": "confirmed", "order_date": "2026-10-11",
                                       "net_subtotal": 90_000_000})
-    assert await _rekap(klien, kepala_admin) == awal
+    kini = await _rekap(klien, kepala_admin)
+    assert kini.pop("hitungan_kini") != awal["total"] and "hitungan_kini" not in awal   # selisihnya disebut, bukan disembunyikan
+    assert kini == awal
     # Semua PT = angka beku PT ini + hitungan PT yang belum melaporkan.
     semua = await _rekap(klien, kepala_admin, "all")
     assert _butir(semua)["amount"] >= _butir(awal)["amount"]
