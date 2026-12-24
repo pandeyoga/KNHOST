@@ -64,7 +64,7 @@ export default function ReconRulesPanel({ rules, onReload, onError, onNotify }) 
   async function decide(rule, action, label) {
     setBusy(rule.id + action);
     try {
-      await axios.post(`${API}/bank-reconciliation/rules/${rule.id}/decide`, { action });
+      await axios.post(`${API}/bank-reconciliation/rules/${rule.id}/decide`, { action, dari: rule.status });
       onNotify(`Aturan “${rule.counterparty || pola(rule)}” ${label}.`);
       setBukaId("");
       await onReload();

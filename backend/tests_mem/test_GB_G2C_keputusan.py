@@ -139,3 +139,15 @@ async def test_denda_dilepas_bila_jurnalnya_ditolak(klien, db, kepala_admin, pak
     assert d["status"] == "draft" and "saga_lock" not in d
     r = await klien.post("/api/penalties/den_gagal/issue", json={}, headers=kepala_admin)
     assert r.status_code == 200 and r.json()["status"] == "issued"
+
+
+async def test_SKM15_aturan_bank_diputus_dari_status_yang_tampil(klien, db, kepala_admin):
+    """Aturan boleh berpindah bolak-balik, jadi yang dibandingkan adalah status yang dilihat pemutusnya."""
+    await db.bank_match_rules.insert_one(_dok("bmr_g2c_layar", status="suggested", name="Uji"))
+
+    async def putus(action, dari):
+        r = await klien.post("/api/bank-reconciliation/rules/bmr_g2c_layar/decide", headers=kepala_admin, json={"action": action, "dari": dari})
+        return r.status_code, (await db.bank_match_rules.find_one({"id": "bmr_g2c_layar"}))["status"]
+    assert await putus("activate", "suggested") == (200, "active")
+    assert await putus("reject", "suggested") == (409, "active")   # layarnya masih menampilkan "diusulkan"
+    assert await putus("reject", "active") == (200, "rejected")
