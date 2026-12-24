@@ -106,9 +106,9 @@ async def test_G1I_P3_1_U2_batal_scrap_tetap_tanpa_jurnal(db, saldo_awal_dulu):
     await roll(db, ent, length=50)
     ret = await kej._retur(db, ent)
     r = await kej._roll_retur(db, ent, ret)
-    if saldo_awal_dulu:
-        await _saldo_awal(ent)
     await _mode(ent, True)
+    if saldo_awal_dulu:         # putaran 4: dicatat selagi mode menyala (sesudahnya mode tidak bisa dinyalakan lagi)
+        await _saldo_awal(ent)
     await rs.release_quarantine(ret["id"], "uji", [{"roll_id": r["id"], "action": "scrap"}], "kain sobek")
     await _mode(ent, False)
     n = await db.journal_entries.count_documents({"entity_id": ent})
@@ -216,7 +216,7 @@ async def test_G1I_P3_2_U4_penjelas_dan_pemantau_menyebut_mode_adaptasi(db):
 
 async def test_G1I_P3_2_U5_peringatan_saat_mematikan_mode(klien, db, sesi):
     """Kartu pengaturan: selama saldo awal belum dicatat, mematikan mode diberi peringatan + layar pencatatannya (tidak
-    ditahan). Sesudah saldo awal dicatat peringatannya hilang."""
+    ditahan). Sesudah saldo awal dicatat peringatan itu hilang; yang tinggal alasan mode tidak bisa dinyalakan lagi."""
     ent = await _pt()
 
     async def butir():
@@ -235,7 +235,7 @@ async def test_G1I_P3_2_U5_peringatan_saat_mematikan_mode(klien, db, sesi):
     assert "saldo awal" in (await butir())["catatan"].lower()   # sudah dimatikan: kartunya tetap mengingatkan
     await _saldo_awal(ent)
     b = await butir()
-    assert not b.get("peringatan_ubah") and not b.get("catatan")
+    assert b["peringatan_ubah"]["nilai"] is True and not b.get("catatan")   # putaran 4 butir 2
 
 
 # ── Butir 4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────

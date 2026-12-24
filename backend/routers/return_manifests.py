@@ -192,6 +192,8 @@ async def dispatch_manifest(manifest_id: str, payload: DispatchIn, request: Requ
 async def receive_manifest(manifest_id: str, payload: ReceiveIn, request: Request) -> Dict[str, Any]:
     user, m = await _pintu(request, manifest_id)
     from services import warehouse_scope_service as whscope
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "menerima kiriman retur di gudang ini")   # G3-A
     # RQC-T14 — pagar E4.1: gudang penerima (= tujuan kiriman, dicek di layanan) masih boleh dipakai PT kiriman saat ini.
     await whscope.assert_usable(payload.warehouse_id, m.get("entity_id"), action="menerima kiriman retur",
                                 field_label="Gudang tujuan")

@@ -88,11 +88,16 @@ async def _buat_per_pt(payload: BklIn, user: Dict[str, Any], ctx: Any) -> Dict[s
     for pt in per_pt:
         await _pagar_tulis(user, pt, payload.warehouse_id)
     dokumen = []
-    for pt, rolls in per_pt.items():
-        baris = [ln for ln in isi["lines"] if ln["roll_id"] in rolls] if len(per_pt) > 1 else isi["lines"]
-        doc = await svc.create({**isi, "lines": baris}, user, pt)
-        await _jejak(user, "created", doc)
-        dokumen.append(await svc.tampil(doc))
+    try:
+        for pt, rolls in per_pt.items():
+            baris = [ln for ln in isi["lines"] if ln["roll_id"] in rolls] if len(per_pt) > 1 else isi["lines"]
+            doc = await svc.create({**isi, "lines": baris}, user, pt)
+            await _jejak(user, "created", doc)
+            dokumen.append(await svc.tampil(doc))
+    except Exception:
+        for d in dokumen:   # satu catatan petugas: draf PT sebelumnya tidak ditinggal sebagian
+            await svc.cancel(d["id"], "Catatan untuk beberapa PT gagal dibuat utuh", user)
+        raise
     return {**dokumen[0], "pecahan": [{k: d.get(k) for k in ("id", "number", "entity_id", "line_count")} for d in dokumen]}
 
 

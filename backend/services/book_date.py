@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Iterable, Union
+from typing import Any, Iterable, Optional, Union
 
 WIB = timezone(timedelta(hours=7))
 
@@ -88,11 +88,12 @@ def tanggal_panjang(tanggal: str) -> str:
     return f"{d.day} {_BULAN[d.month]} {d.year}"
 
 
-async def periksa_periode_dokumen(entity_id: str, tanggal: Any, *, jenis: str) -> None:
+async def periksa_periode_dokumen(entity_id: str, tanggal: Any, *, jenis: str, sebut_pt: bool = False) -> None:
     """Langkah PERIKSA: tolak dokumen yang tanggal bukunya di periode tertutup PT itu (`ClosedPeriodError`).
 
     Sakelar `periode.kunci_dokumen` mati untuk PT itu → kembali tanpa memeriksa (jurnalnya tetap dijaga
-    `_insert_entry`). Jendela Buka Periode yang aktif meloloskan. `jenis` = teks Indonesia jenis dokumen pada pesan.
+    `_insert_entry`). Jendela Buka Periode yang aktif meloloskan. `jenis` = teks Indonesia jenis dokumen pada pesan;
+    `sebut_pt` = pesannya menyebut PT-nya (dokumen yang menyangkut beberapa PT, G3-A).
     """
     from core_utils import DEFAULT_ENTITY_ID
     from services import gl_service as gl
@@ -108,16 +109,22 @@ async def periksa_periode_dokumen(entity_id: str, tanggal: Any, *, jenis: str) -
         st = await cs.status_for_date(tgl, eid)
         periode = cs._period_label(st.get("period_type") or "month", st.get("period_key") or tgl[:7]) \
             if st.get("closed") else tgl[:7]
+        if sebut_pt:
+            from services.work_labels import entity_names
+            periode = f"{periode} untuk {(await entity_names([eid])).get(eid) or eid}"
         raise gl.ClosedPeriodError(PESAN_TERTUTUP.format(periode=periode, jenis=jenis,
                                                          tanggal=tanggal_panjang(tgl))) from exc
 
 
-async def periksa_periode_dokumen_409(entity_ids: Union[str, Iterable[str]], tanggal: Any, *, jenis: str) -> None:
+async def periksa_periode_dokumen_409(entity_ids: Union[str, Iterable[str]], tanggal: Any, *, jenis: str,
+                                      sebut_pt: Optional[bool] = None) -> None:
     """`periksa_periode_dokumen` untuk tiap PT yang terlibat (urutan tetap, tanpa kembar); periode tertutup →
-    `HTTPException(409, detail=<pesan>)`. Untuk router dan layanan yang galatnya HTTP (pola `routers/cash.py`)."""
+    `HTTPException(409, detail=<pesan>)`. Untuk router dan layanan yang galatnya HTTP (pola `routers/cash.py`).
+    `sebut_pt` kosong = PT disebut bila yang diperiksa lebih dari satu."""
     from fastapi import HTTPException
     from services import gl_service as gl
     daftar = [entity_ids] if isinstance(entity_ids, str) or entity_ids is None else list(entity_ids)
+    sebut = len({x or "" for x in daftar}) > 1 if sebut_pt is None else sebut_pt
     dilihat: set = set()
     for eid in daftar:
         eid = eid or ""
@@ -125,6 +132,6 @@ async def periksa_periode_dokumen_409(entity_ids: Union[str, Iterable[str]], tan
             continue
         dilihat.add(eid)
         try:
-            await periksa_periode_dokumen(eid, tanggal, jenis=jenis)
+            await periksa_periode_dokumen(eid, tanggal, jenis=jenis, sebut_pt=sebut)
         except gl.ClosedPeriodError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc

@@ -360,6 +360,8 @@ async def labels_for_document(request: Request, po_id: Optional[str] = None, lot
     ctx = await entity_ctx(request)
     scope = resolve_scope_ids(ctx, "all")   # PO / lot / tugasnya disebut: PT penugasan, bukan PT aktif
     q: Dict[str, Any] = {"owner_entity_id": {"$in": scope}} if scope else {}
+    if ctx.warehouse_ids is not None:   # G3-A — label hanya untuk roll di gudang tempat kerjanya
+        q["warehouse_id"] = {"$in": list(ctx.warehouse_ids)}
     if po_id:
         q["po_id"] = po_id
     if lot_id:

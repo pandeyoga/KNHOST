@@ -93,6 +93,15 @@ _MODUL_GUDANG = frozenset({"wms", "inventory", "transfer", "goods_receipt", "ins
                            "bs", "repair_order", "rfid_device"})
 
 
+#: Izin di luar modul gudang yang peristiwanya tetap pekerjaan gudang.
+_IZIN_GUDANG = frozenset({("purchase_return", "create")})   # kirim barang retur ke pemasok
+
+
+def pekerjaan_gudang(permission: Optional[Tuple[str, str]]) -> bool:
+    """Peristiwa berizin ini dikerjakan di gudang (penerimanya dipilih dari gudangnya)?"""
+    return bool(permission) and (permission[0] in _MODUL_GUDANG or tuple(permission) in _IZIN_GUDANG)
+
+
 async def _users_by_roles(roles: Sequence[str],
                           entity_id: Optional[str], gudang: bool = False,
                           warehouse_id: str = "") -> List[Dict[str, Any]]:
@@ -105,7 +114,15 @@ async def _users_by_roles(roles: Sequence[str],
          "location_site_ids": 1, "location_warehouse_ids": 1},
     ).to_list(500)
     aktif = [u for u in rows if str(u.get("status") or "active") == "active"]
-    return [u for u in aktif if _sees_entity(u, entity_id) or (gudang and await _gudangnya(u, warehouse_id))]
+    return [u for u in aktif if await _tugasnya(u, entity_id, gudang, warehouse_id)]
+
+
+async def _tugasnya(user: Dict[str, Any], entity_id: Optional[str], gudang: bool, warehouse_id: str) -> bool:
+    """PT penugasannya; atau, untuk pekerjaan gudang, gudangnya. Yang bekerja per gudang dinilai HANYA dari gudangnya bila
+    gudang peristiwanya diketahui: barang PT-nya di gudang lain bukan pekerjaannya."""
+    if gudang and warehouse_id and _per_gudang(user):
+        return await _gudangnya(user, warehouse_id)
+    return _sees_entity(user, entity_id) or (gudang and await _gudangnya(user, warehouse_id))
 
 
 def _per_gudang(user: Dict[str, Any]) -> bool:
@@ -171,6 +188,7 @@ async def resolve_recipients(
     entity_id: Optional[str] = None,
     also_users: Sequence[str] = (),
     warehouse_id: str = "",
+    kerja_gudang: bool = False,
 ) -> List[Dict[str, Any]]:
     """Kumpulkan penerima dari GABUNGAN sumber, lalu dedupe per orang.
 
@@ -190,8 +208,7 @@ async def resolve_recipients(
     if permission:
         role_set = sorted(set(role_set) |
                           set(await roles_with_permission(permission[0], permission[1])))
-    for u in await _users_by_roles(role_set, entity_id, bool(permission and permission[0] in _MODUL_GUDANG),
-                                   warehouse_id):
+    for u in await _users_by_roles(role_set, entity_id, kerja_gudang or pekerjaan_gudang(permission), warehouse_id):
         found[str(u["id"])] = u
     for u in await _users_in_division(division, entity_id):
         found.setdefault(str(u["id"]), u)

@@ -753,6 +753,11 @@ async def _resolve_assignee(user_id: str, entity_id: str = "") -> Tuple[str, str
     return u.get("id", ""), u.get("name", ""), u.get("division", "") or ""
 
 
+async def periksa_petugas(user_id: str, entity_id: str) -> None:
+    """InspectionError bila petugas itu tidak bisa ditugasi SPK PT ini (tanpa menulis apa pun)."""
+    await _resolve_assignee(str(user_id or ""), entity_id)
+
+
 #: Jenis SPK → koleksi dokumen yang diperiksa (`ref_doc_id`).
 KOLEKSI_SUMBER = {KIND_RETURN_CUSTOMER: "sales_returns", KIND_REPLACEMENT: "sales_returns",
                   KIND_SALES_ORDER: "sales_orders", KIND_RETURN_SUPPLIER: "purchase_returns",
@@ -1609,6 +1614,9 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], en
         [{"$match": flt}, {"$sample": {"size": count}}, {"$project": {"_id": 0}}]).to_list(count)
     if not picked:
         raise InspectionError("Tidak ada roll bebas di gudang itu yang bisa dicek acak.")
+    from services.lingkup_gudang import pisah_per_pt
+    for pt in pisah_per_pt(picked):   # G3-A — petugasnya diperiksa untuk semua PT dulu, sebelum satu roll pun ditahan
+        await _resolve_assignee(str(payload.get("assigned_to") or actor.get("id") or ""), pt)
     held: List[Dict[str, Any]] = []
     for r in picked:
         try:
@@ -1617,8 +1625,22 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], en
             continue
     if not held:
         raise InspectionError("Roll terpilih berubah status bersamaan — coba lagi.")
-    from services.lingkup_gudang import pisah_per_pt
-    docs = [await _spk_random_check(rolls, pt, wh_id, scan, payload, actor) for pt, rolls in pisah_per_pt(held).items()]
+    docs: List[Dict[str, Any]] = []
+    per_pt = list(pisah_per_pt(held).items())
+    try:
+        for pt, rolls in per_pt:
+            docs.append(await _spk_random_check(rolls, pt, wh_id, scan, payload, actor))
+    except Exception as exc:
+        for _pt, rolls in per_pt[len(docs):]:   # roll tanpa SPK tidak ditinggal tertahan
+            for r in rolls:
+                try:
+                    await rh.release_roll(r, "SPK cek acak gagal dibuat, tahanan dilepas", actor)
+                except ValueError as galat:
+                    logger.warning("[inspection.random] tahanan roll %s belum lepas: %s", r.get("roll_no"), galat)
+        if docs:
+            raise InspectionError(f"SPK {', '.join(d['number'] for d in docs)} sudah terbit, tetapi SPK untuk PT berikutnya "
+                                  f"gagal dibuat: {exc}. Rollnya sudah dilepas; ulangi untuk barang PT itu.") from exc
+        raise
     return {**docs[0], **({"pecahan": [{k: d.get(k) for k in ("id", "number", "entity_id")} for d in docs]}
                           if len(docs) > 1 else {})}
 

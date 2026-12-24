@@ -2833,11 +2833,12 @@ async def supplier_refs_for_products(product_ids: List[str]) -> Dict[str, List[D
 async def list_available_rolls(product_id: str, owner_entity_id: str = "",
                                all_entities: bool = False, sort: str = "fefo",
                                skip: int = 0, limit: int = 0, warehouse_id: str = "",
-                               visible_entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                               visible_entity_ids: Optional[List[str]] = None,
+                               warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Daftar roll available untuk PICKER (paginasi + FEFO). all_entities=True → lintas-entitas.
     Mengembalikan {items, total} (objek, bukan array telanjang) — khusus picker.
     `visible_entity_ids` (FIX-9, B3a #7) = PT yang boleh dilihat dokumennya; nomor MKO/PR kunci makloon hanya untuk
-    roll milik PT itu (None = semua)."""
+    roll milik PT itu (None = semua). `warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua)."""
     from services import makloon_roll_lock as _mlk
     q: Dict[str, Any] = {"product_id": product_id, "status": "available", "length_remaining": {"$gt": 0},
                          "active_movement": None}
@@ -2845,6 +2846,8 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
         q["owner_entity_id"] = owner_entity_id
     if warehouse_id:
         q["warehouse_id"] = warehouse_id          # picker transfer/outbound: hanya roll di gudang sumber
+    elif warehouse_ids is not None:
+        q["warehouse_id"] = {"$in": list(warehouse_ids)}
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(20000)
     # singkirkan roll yang di-earmark untuk demand lain (tetap tampil bila tak di-earmark)
     rolls = [r for r in rolls if not (isinstance(r.get("earmarked_for"), dict) and r["earmarked_for"].get("id"))]

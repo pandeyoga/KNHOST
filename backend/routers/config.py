@@ -391,6 +391,26 @@ async def _sim_facts(ctx: Dict[str, Any]) -> Dict[str, Any]:
     return {"is_pkp": is_pkp}
 
 
+async def _periksa_mode_adaptasi(request: Request, payload: ConfigBulkValuesIn, actor: Dict[str, Any],
+                                 perms: Any) -> None:
+    """G1-I — mode adaptasi dinyalakan untuk beberapa PT dalam satu kiriman: semua PT yang menahan disebut, dan tidak
+    ada satu butir pun yang tersimpan. Wewenang diperiksa lebih dulu supaya alasannya tidak terbaca orang yang tidak
+    berhak."""
+    nyala = [it for it in payload.items if it.key == adaptasi_service.KUNCI_MODE and it.value is True]
+    if not nyala:
+        return
+    entry = registry.require(adaptasi_service.KUNCI_MODE)
+    if not _may_edit(entry, actor, perms):
+        raise HTTPException(status_code=403, detail=_perm_error(entry))
+    for it in nyala:
+        await _assert_scope_write(request, entry, it.scope_type, it.scope_id)
+    semua = any(it.scope_type != "entity" for it in nyala)
+    try:
+        await adaptasi_service.periksa_nyala(None if semua else [it.scope_id for it in nyala])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.put("/values")
 async def write_values(payload: ConfigBulkValuesIn, request: Request) -> Dict[str, Any]:
     """Simpan perubahan (bisa beberapa sekaligus). Append-only + langsung aktif di mesin."""
@@ -398,6 +418,7 @@ async def write_values(payload: ConfigBulkValuesIn, request: Request) -> Dict[st
     perms = await _allowed(actor)
     if not payload.items:
         raise HTTPException(status_code=400, detail="Tidak ada perubahan yang dikirim")
+    await _periksa_mode_adaptasi(request, payload, actor, perms)
     saved: List[Dict[str, Any]] = []
     for item in payload.items:
         entry = registry.get(item.key)

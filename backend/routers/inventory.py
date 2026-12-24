@@ -131,6 +131,8 @@ async def roll_cost_history_endpoint(roll_id: str, request: Request) -> Dict[str
     owner = roll.get("owner_entity_id") or roll.get("entity_id") or ""
     if owner and not ctx.can_access(owner):
         raise HTTPException(status_code=403, detail="Roll ini milik badan usaha lain.")
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(ctx, roll.get("warehouse_id"), "membuka roll di gudang ini")   # G3-A
     rows = await _roll_cost_history.history(roll_id)
     return {"roll_id": roll_id, "roll_no": roll.get("roll_no", ""),
             "unit_cost": float(roll.get("unit_cost") or 0),
@@ -702,12 +704,15 @@ async def list_rolls_available(
     selling_entity = (entity_id or getattr(ctx, "active_entity_id", "") or "").strip()
     if ctx.lintas_pt_gudang and not entity_id:   # G3-A — pemilih roll gudang: semua PT, tanpa "lintas PT"
         selling_entity, all_entities = "", True
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(ctx, (warehouse_id or "").strip(), "memilih roll di gudang ini")
     owner_scope = "" if all_entities else (selling_entity or "")
     _allowed = list(getattr(ctx, "allowed_entity_ids", None) or [])
     data = await roll_service.list_available_rolls(
         product_id=product_id, owner_entity_id=owner_scope, all_entities=all_entities,
         sort=sort, skip=max(0, skip), limit=max(0, limit), warehouse_id=(warehouse_id or "").strip(),
         visible_entity_ids=_allowed or None,   # FIX-9 (B3a #7) — nomor MKO/PR kunci makloon hanya PT yang diizinkan
+        warehouse_ids=ctx.warehouse_ids,       # G3-A — petugas berlokasi: roll di gudangnya; peran lain tanpa batas
     )
     for it in data["items"]:
         it["is_cross_entity"] = bool(selling_entity and it.get("owner_entity_id") != selling_entity)
@@ -777,6 +782,8 @@ async def rolls_without_cost(request: Request, limit: int = 50) -> Dict[str, Any
     q = {"acquired.via": {"$in": list(OPENING_COST_VIA)}, "status": {"$nin": ["sold", "retired", "consumed"]},
          "$or": [{"unit_cost": None}, {"unit_cost": {"$exists": False}}, {"cost_missing": True}],
          "owner_entity_id": {"$in": list(ctx.allowed_entity_ids or [])}}
+    from services import location_scope   # G3-A — petugas gudang: roll di gudang tempat kerjanya
+    q = location_scope.narrow("inventory_rolls", q, getattr(ctx, "warehouse_ids", None))
     total = await db.inventory_rolls.count_documents(q)
     rows = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,
                                              "length_remaining": 1, "unit": 1, "owner_entity_id": 1,
@@ -843,8 +850,7 @@ async def add_initial_stock(payload: RollPayload, request: Request) -> Dict[str,
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     # E4.1 — stok awal tidak boleh mendarat di gudang khusus badan usaha lain.
     from services import warehouse_scope_service as whscope
-    _wh = await whscope.assert_usable(payload.warehouse_id, _ctx.pt_izin_gudang if _ctx.lintas_pt_gudang else owner,
-                                     action="menaruh stok awal di sini")
+    _wh = await whscope.assert_melayani(payload.warehouse_id, [owner], action="menaruh stok awal di sini")
     lot = payload.lot or "LOT-MANUAL"
     _prod = await db.products.find_one({"id": payload.product_id}, {"_id": 0}) or {}
     # FIX-3a (B3b INP-05) — satuan, grade, dan bin divalidasi terhadap master (dulu "hasta"/"ZZ"/bin fiktif tersimpan).

@@ -738,6 +738,12 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
     eff = (effective_from or "").strip() or _iso_now()
     if _as_dt(eff) is None:
         raise ConfigWriteError("Tanggal 'berlaku sejak' tidak valid (pakai format ISO).")
+    if key == "inventory.mode_adaptasi" and clean:   # G1-I — ditahan sesudah saldo awal persediaan PT itu dicatat
+        from services.adaptasi_service import periksa_nyala
+        try:
+            await periksa_nyala([scope_id], terjadwal=_as_dt(eff) > datetime.now(timezone.utc))
+        except ValueError as exc:
+            raise ConfigWriteError(str(exc)) from exc
 
     prev = await resolve(key, {**(ctx or {}), **_ctx_for(scope_type, scope_id)})
     # Tinjauan akhir G3 (B-I1) — kunci bertanggal: nilai yang berlaku PADA tanggal berlaku baris ini sebelum ditulis

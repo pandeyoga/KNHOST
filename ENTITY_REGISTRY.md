@@ -3166,6 +3166,10 @@ Collection:  order_work_locks   `_id` = id pesanan (satu kunci per pesanan)
 Service:     services/kunci_pesanan.py (`kunci_pesanan`, `dipegang`)
   _id · token · aksi · sejak · sampai — diperpanjang tiap 15 dtk selama pemiliknya hidup, lepas sendiri 60 dtk sesudah
   servernya mati; penunggu menunggu 8 dtk lalu 409 sementara. Bukan `saga_lock` (tidak tampil di Kunci Saga).
+Dipakai juga (G1-I) untuk pencatat yang membaca saldo lalu menulis selisihnya: `saldo_awal_persediaan:<PT>` dan
+`rekening:<id rekening>`. Jurnalnya ber-`_id` tetap (`inventory_opening:<PT>:<urutan>`,
+`bank_opening_adjustment:<rekening>:<urutan>`, `advance_reclass:<source_id>`) sehingga penulis kedua ditolak walau
+kuncinya sudah kedaluwarsa.
 Bukan dokumen bisnis.
 ```
 

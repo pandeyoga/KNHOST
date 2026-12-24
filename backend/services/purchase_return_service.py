@@ -127,6 +127,13 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
                 {"id": {"$in": roll_ids}, "product_id": it.product_id}, {"_id": 0}).to_list(1000)
             if not sel:
                 raise ValueError(f"Roll asal untuk {prod.get('sku')} tidak ditemukan.")
+            asing = {r["owner_entity_id"] for r in sel if r.get("owner_entity_id")} - {entity_id}
+            if asing:   # G3-A — nota debit & jurnal PT ini tidak boleh mengeluarkan stok PT lain
+                from services.work_labels import entity_names
+                nama = await entity_names([*asing, entity_id])
+                rolls = ", ".join(str(r.get("roll_no") or r["id"]) for r in sel if r.get("owner_entity_id") in asing)
+                raise ValueError(f"Roll {rolls} milik {', '.join(sorted(nama.get(x) or x for x in asing))}, bukan "
+                                 f"{nama.get(entity_id) or entity_id}. Buat returnya atas nama PT pemilik rollnya.")
             roll_qty = round(sum(float(r.get("length_remaining", 0) or 0) for r in sel), 2)
             if qty > 0:   # P18 PRET-05 — jangan diam-diam memotong qty yang diminta ke panjang roll
                 if qty > roll_qty + 0.01:
@@ -821,12 +828,13 @@ async def goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] =
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
-async def delete_purchase_return(return_id: str) -> Dict[str, Any]:
-    """Hapus retur — HANYA status draft (belum ada dampak stok/AP)."""
+async def delete_purchase_return(return_id: str, *, boleh: Tuple[str, ...] = ("draft",)) -> Dict[str, Any]:
+    """Hapus retur — HANYA status draft (belum ada dampak stok/AP). `boleh` diperluas hanya untuk mengurungkan retur yang
+    baru saja dibuat permintaan yang sama."""
     ret = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise ValueError("Retur tidak ditemukan")
-    if ret.get("status") != "draft":
+    if ret.get("status") not in boleh:
         raise ValueError(f"Hanya retur draft yang bisa dihapus (status saat ini: {ret.get('status')}).")
     # INV-REF-04 — retur draf sudah menaut PO/GRN-nya sejak lahir (`reverses`).
     # Tanpa sapuan ini, PO yang MASIH HIDUP memegang ref `reversed_by` ke retur

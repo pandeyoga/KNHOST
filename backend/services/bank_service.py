@@ -9,7 +9,8 @@ PK-21 (SL-10) — status "terekonsiliasi" punya SATU sumber: alokasi mutasi bank
 `reconciled_amount`). Saldo terekonsiliasi & jumlah "belum dicocokkan" diturunkan dari angka itu
 (`bank_recon_service.txn_reconciled`); tanda manual `reconciled` ya/tidak sudah dihapus (endpoint → 410).
 """
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
@@ -792,11 +793,11 @@ async def create_account(payload, actor: Dict[str, Any], bidang: Optional[Dict[s
 OPENING_EQUITY_ACC = "3-2900"
 
 
-async def _post_opening(acc: Dict[str, Any], amount: float, source_type: str, source_id: str):
+async def _post_opening(acc: Dict[str, Any], amount: float, source_type: str, source_id: str, **sekali: Any):
     """FN-08 — saldo awal rekening terikat GL: Dr Kas/Bank ↔ Cr Ekuitas Saldo Awal (tanda dibalik bila negatif).
     Kas & Bank 1 — akun kas lewat `gl_service.akun_kas`: sub-akun rekening di PT yang sudah memakai akun per rekening,
     selain itu akun menurut JENIS REKENING seperti dulu (tunai → 1-1110, bank → 1-1100); rekening kas kasir → 1-1105
-    (Kas & Bank 3)."""
+    (Kas & Bank 3). `sekali` (G1-I) = `sekali`/`isi` untuk `_insert_entry`."""
     from services import gl_service as _gl
     amt = round(float(amount or 0), 2)
     if abs(amt) <= 0.005:
@@ -812,7 +813,21 @@ async def _post_opening(acc: Dict[str, Any], amount: float, source_type: str, so
                {"account_code": cr, "debit": 0.0, "credit": abs(amt), "description": f"Saldo awal {acc['name']}"}],
         description=f"Saldo awal rekening {acc['name']}", date=now_iso(), source_type=source_type,
         source_id=source_id, entity_id=acc.get("entity_id") or DEFAULT_ENTITY_ID, created_by="system",
-        source_label=acc["name"])
+        source_label=acc["name"], **sekali)
+
+
+async def _jurnal_saldo_awal(account_id: str) -> Tuple[int, Dict[str, Any]]:
+    """G1-I — urutan jurnal penyesuaian saldo awal berikutnya, dan jurnal terakhirnya bila masih berlaku."""
+    js = await db.journal_entries.find(
+        {"source_type": "bank_opening_adjustment", "source_id": {"$regex": f"^{re.escape(account_id)}:"}},
+        {"_id": 0, "id": 1, "source_id": 1, "status": 1, "reversed": 1, "saldo_awal_rekening": 1}).to_list(None)
+
+    def ke(j: Dict[str, Any]) -> int:
+        ekor = str(j["source_id"]).rsplit(":", 1)[-1]
+        return int(ekor) if ekor.isdigit() else 0
+    akhir = max(js, key=ke, default={})
+    berlaku = akhir and akhir.get("status") != "void" and not akhir.get("reversed")
+    return max([len(js), *map(ke, js)]) + 1, akhir if berlaku else {}
 
 
 class RekeningBerubah(ValueError):
@@ -822,7 +837,17 @@ class RekeningBerubah(ValueError):
 async def update_account(account_id: str, patch: Dict[str, Any], syarat: Optional[Dict[str, Any]] = None,
                          actor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """`syarat` (PM-T1) = nilai lama yang harus masih tersimpan (persetujuan perubahan) — beda → `RekeningBerubah`.
-    `actor` = pelaku penetapan kas lama (temuan tangkapan A) bila perubahan ini membuat rekening aktif kedua sejenis."""
+    `actor` = pelaku penetapan kas lama (temuan tangkapan A) bila perubahan ini membuat rekening aktif kedua sejenis.
+    G1-I — satu pengubah per rekening, dipegang sejak sebelum saldo awal lamanya dibaca: dua perubahan bersamaan dulu
+    sama-sama menjurnal selisih dari saldo awal yang sama."""
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(f"rekening:{account_id}", "mengubah rekening", sebutan="Rekening ini"):
+        return await _ubah_rekening(account_id, patch, syarat, actor)
+
+
+async def _ubah_rekening(account_id: str, patch: Dict[str, Any], syarat: Optional[Dict[str, Any]],
+                         actor: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    urutan, terjurnal = await _jurnal_saldo_awal(account_id)   # sebelum rekening dibaca: menjadi `_id` jurnalnya
     acc = await db.bank_accounts.find_one({"id": account_id, **(syarat or {})}, {"_id": 0})
     if not acc:
         if syarat and await db.bank_accounts.find_one({"id": account_id}, {"_id": 0, "id": 1}):
@@ -842,7 +867,10 @@ async def update_account(account_id: str, patch: Dict[str, Any], syarat: Optiona
             upd["cash_type_source"] = "explicit"
     if "opening_balance" in upd:
         upd["opening_balance"] = round(float(upd["opening_balance"]), 2)
-        delta = round(upd["opening_balance"] - float(acc.get("opening_balance") or 0), 2)
+        # Yang sudah dibukukan menang atas isi rekening: jurnal yang tertulis lalu putus sebelum rekeningnya ikut
+        # berubah tidak dijurnal dua kali saat diulang.
+        tersimpan = float(acc.get("opening_balance") or 0)
+        delta = round(upd["opening_balance"] - float(terjurnal.get("saldo_awal_rekening", tersimpan)), 2)
         if abs(delta) > 0.005:
             # FN-08 — saldo awal terkunci pada jurnal; koreksi = jurnal penyesuaian selisih (bukan edit diam-diam).
             if not acc.get("opening_je_id") and float(acc.get("opening_balance") or 0):
@@ -850,11 +878,16 @@ async def update_account(account_id: str, patch: Dict[str, Any], syarat: Optiona
                                  "(Dr/Cr Kas-Bank ↔ 3-2900) oleh Keuangan, bukan edit saldo awal.")
             from services import gl_service as _gl
             await _gl.preflight_posting(acc.get("entity_id") or DEFAULT_ENTITY_ID, now_iso())
-            n = await db.journal_entries.count_documents({"source_type": "bank_opening_adjustment",
-                                                          "source_id": {"$regex": f"^{account_id}:"}})
-            je = await _post_opening({**acc, **upd}, delta, "bank_opening_adjustment", f"{account_id}:{n + 1}")
+            try:
+                je = await _post_opening({**acc, **upd}, delta, "bank_opening_adjustment", f"{account_id}:{urutan}",
+                                         sekali=f"bank_opening_adjustment:{account_id}:{urutan}",
+                                         isi={"saldo_awal_rekening": upd["opening_balance"]})
+            except _gl.JurnalSudahTercatat as exc:
+                raise RekeningBerubah("Saldo awal rekening ini baru saja diubah orang lain. Muat ulang.") from exc
             if not acc.get("opening_je_id") and je:
                 upd["opening_je_id"] = je["id"]
+        elif abs(upd["opening_balance"] - tersimpan) > 0.005:      # jurnalnya sudah ada: tinggal isi rekeningnya
+            upd["opening_je_id"] = acc.get("opening_je_id") or terjurnal["id"]
         else:
             upd.pop("opening_balance")
     if "name" in upd:

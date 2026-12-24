@@ -202,10 +202,12 @@ async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, A
     return out
 
 
-async def karung_per_spk(mko_id: str, scope_ids: List[str]) -> List[Dict[str, Any]]:
-    """Karung BS yang dicatat ke SPK `mko_id` (hanya PT dalam `scope_ids`), berurut nomor."""
+async def karung_per_spk(mko_id: str, scope_ids: List[str], gudang: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Karung BS yang dicatat ke SPK `mko_id` (hanya PT dalam `scope_ids` dan, bila diisi, gudang dalam `gudang`), berurut
+    nomor."""
     rows = await db.inventory_rolls.find(
-        {"bs_asal.ref_id": mko_id, "bentuk": BENTUK_KARUNG, "owner_entity_id": {"$in": list(scope_ids)}},
+        {"bs_asal.ref_id": mko_id, "bentuk": BENTUK_KARUNG, "owner_entity_id": {"$in": list(scope_ids)},
+         **({} if gudang is None else {"warehouse_id": {"$in": list(gudang)}})},
         {"_id": 0}).to_list(2000)
     pids = list({r.get("product_id") for r in rows})
     nama = {p["id"]: p.get("name", "") for p in await db.products.find(
