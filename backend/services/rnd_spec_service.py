@@ -33,6 +33,11 @@ class RndError(ValueError):
     """Kesalahan alur R&D dengan pesan siap tampil (Bahasa Indonesia)."""
 
 
+class SkuBentrok(RndError):
+    """G1-H — kode SKU yang diminta sudah menjadi milik produk lain. Bukan data yang belum lengkap: keputusan sample yang
+    sekaligus meng-ACC ditolak di muka, sebelum kontrak lahir."""
+
+
 class IndukWajib(RndError):
     """KODE (R-12) — ACC spesifikasi tanpa induk artikel → 400 `INDUK_WAJIB`. Turunan `RndError` supaya keputusan sample
     yang sekaligus meng-ACC tetap tercatat (pesannya masuk `master_error`); router memakai `detail` berkode."""
@@ -436,11 +441,11 @@ async def _rancang_produk(cur: Dict[str, Any], payload: Dict[str, Any], actor: D
             raise RndError(f"Induk {parent.get('name') or tid} masih berkode format lama — isi Kode SKU, atau pilih induk "
                            "artikel berkode baru (kode produk dibuat otomatis).")
         if await db.products.find_one({"sku": sku}, {"_id": 0, "id": 1}):
-            raise RndError(f"SKU '{sku}' sudah dipakai produk lain. Isi kode SKU yang berbeda.")
+            raise SkuBentrok(f"SKU '{sku}' sudah dipakai produk lain. Isi kode SKU yang berbeda.")
         from services import kode_produk_service as _kps   # KODE (Task 4) — kode lama produk lain bukan SKU baru
         _lama = await _kps.pemilik_kode_lama(sku)
         if _lama:
-            raise RndError(_kps.pesan_kode_lama(sku, _lama))
+            raise SkuBentrok(_kps.pesan_kode_lama(sku, _lama))
     opsi_baru = opsi_sumbu_baru(parent, cur["new_axis_values"]) if cur.get("new_axis_values") else {}
     prod = _product_draft(cur, sku, name, payload.get("price") or cur.get("target_price") or 0)
     prod["template_id"] = tid

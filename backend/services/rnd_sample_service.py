@@ -42,7 +42,7 @@ from services import master_registry as mreg        # FASE S — satu pembaca ma
 from services import rnd_spec_service as specs
 from services import storage_service as storage
 from services import supplier_item_service
-from services.rnd_spec_service import RndError
+from services.rnd_spec_service import RndError, SkuBentrok
 from config_registry import default_of as _bawaan   # G2-D (05-A5-3) — cadangan kode = bawaan registry (`02` §2.2)
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import rnd_required_tests as rtests  # W2-REQ-03
@@ -1371,8 +1371,8 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
         product_id = (spec or {}).get("product_id") or ""
     contract, item = None, None
     mk_process = await _winner_process(cur, supplier_id) if is_makloon else ""
-    # G1-H (X1-05) — periksa dulu semuanya. ACC spesifikasi yang pasti ditolak (satuan beda dengan induk, warna sudah ada)
-    # menghentikan keputusan SEBELUM kontrak lahir dan sample terkunci. Data spesifikasi yang belum lengkap (`RndError`)
+    # G1-H (X1-05) — periksa dulu semuanya. ACC spesifikasi yang pasti ditolak (satuan beda dengan induk, warna sudah ada,
+    # kode SKU milik produk lain) menghentikan keputusan SEBELUM kontrak lahir dan sample terkunci. Data spesifikasi yang belum lengkap (`RndError`)
     # tetap tidak membatalkan pemenang: dicatat di `master_error` seperti sebelumnya.
     acc_isi = {"sku": payload.get("product_sku") or "", "name": payload.get("product_name") or "",
                "price": 0, "note": f"ACC bersama keputusan sample {cur.get('number')}",
@@ -1380,16 +1380,18 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
     if payload.get("approve_spec") and cur.get("spec_id") and cur.get("purpose") != "revalidation" and \
             await db.md_specs.find_one({"id": cur["spec_id"], "status": {"$in": ["draft", "review"]}}, {"_id": 1}):
         from services import rnd_flow_service as _flow
+        saran = "Perbaiki spesifikasinya dulu, atau pilih pemenang tanpa ACC spesifikasi. Belum ada yang disimpan."
         try:
             await specs.periksa_persetujuan(cur["spec_id"], acc_isi, actor,
                                             await _flow.warna_labdip_nanti(cur) if "labdip" in types_of(cur) else None)
+        except SkuBentrok as exc:
+            raise RndError(f"{exc} {saran}") from exc
         except RndError:
             pass
         except HTTPException as exc:
             if not isinstance(exc.detail, str):
                 raise
-            raise HTTPException(exc.status_code, f"{exc.detail} Perbaiki spesifikasinya dulu, atau pilih pemenang tanpa ACC "
-                                                 "spesifikasi. Belum ada yang disimpan.") from exc
+            raise HTTPException(exc.status_code, f"{exc.detail} {saran}") from exc
     # INV-ATOMIC-01 — klaim atomik md_samples (status in_progress|assessed) sebelum warna,
     # kontrak, produk, dan OD disentuh; dua keputusan paralel → satu 409.
     from services import atomic_claim as _saga

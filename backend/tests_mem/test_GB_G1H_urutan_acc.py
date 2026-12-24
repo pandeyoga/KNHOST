@@ -78,6 +78,21 @@ async def test_kombinasi_warna_sudah_ada_ditolak_di_muka(klien, kepala_admin, db
     assert await _keadaan(db, s) == {**BELUM, "produk": 1}
 
 
+@pytest.mark.parametrize("bentrok", ["sku", "kode_lama"])
+async def test_sku_bentrok_ditolak_di_muka(klien, kepala_admin, db, d, bentrok):
+    """Dulu 200: pemenang tercatat dan kontrak aktif, tetapi barangnya tidak pernah lahir."""
+    s = await _sample(db, d)
+    sku = f"PAKAI-{s['spec'][-6:].upper()}"
+    await db.products.insert_one({"id": uid("v"), "name": "Produk lain", "stage": "finished", "base_unit": "yard", "status": "active",
+                                  "created_at": now_iso(), **({"sku": sku} if bentrok == "sku" else {"sku": uid("BARU"), "kode_lama": [sku]})})
+    r = await _putus(klien, kepala_admin, s, d, product_sku=sku)
+    assert r.status_code == 400 and sku in r.json()["detail"] and "Belum ada yang disimpan" in r.json()["detail"], r.text
+    assert await _keadaan(db, s) == BELUM
+    r = await _putus(klien, kepala_admin, s, d, product_sku=f"{sku}-2")   # kode lain → langsung bisa diputus
+    assert r.status_code == 200 and not r.json()["decision"].get("master_error"), r.text
+    assert (await _keadaan(db, s))["produk"] == 1
+
+
 async def test_kontrak_gagal_melepas_kunci(klien, kepala_admin, db, d):
     s = await _sample(db, d)
     r = await _putus(klien, kepala_admin, s, d, valid_to="2020-01-01")   # masa berlaku kontrak sudah lewat
