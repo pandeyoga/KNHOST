@@ -1,4 +1,5 @@
 import { ExternalLink } from "lucide-react";
+import Button from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
@@ -28,10 +29,10 @@ export default function DeskRowDetail({ row, queue: queueProp, testPrefix = "des
   const more = Array.isArray(row._moreActions) ? row._moreActions : [];
 
   return (
-    <DetailModal framed size="md" testId={`${p}-detail`} label={`Rincian ${row.number}`} onClose={onClose}>
+    <DetailModal framed size="md" testId={`${p}-detail`} label={`Rincian ${row.number || row.title || ""}`} onClose={onClose}>
       <div className="grid gap-3">
         <div className="pr-6">
-          <h2 data-testid={`${p}-detail-title`} className="text-fs-16 font-semibold text-kn-text break-words">{`${row.number} · ${row.title}`}</h2>
+          <h2 data-testid={`${p}-detail-title`} className="text-fs-16 font-semibold text-kn-text break-words">{[row.number, row._judulUtuh || row.title].filter(Boolean).join(" · ")}</h2>
           {sub && <p data-testid={`${p}-detail-subtitle`} className="text-fs-12 text-kn-text-2">{sub}</p>}
         </div>
         {Panel
@@ -39,17 +40,17 @@ export default function DeskRowDetail({ row, queue: queueProp, testPrefix = "des
           : <GenericPanel row={row} queue={queue} p={p} pt={ptShown} />}
         <div className="flex flex-wrap items-center gap-2 border-t border-kn-divider pt-3">
           {actionLabel && (
-            <button type="button" className="primary-button btn-sm" data-testid={`${p}-detail-action`} onClick={() => run(row)}>
+            <Button jenis="utama" testId={`${p}-detail-action`} onClick={() => run(row)}>
               {actionLabel}
               {!inPlace(row) && <ExternalLink size={14} className="ml-1" data-testid={`${p}-detail-action-nav`} title="Pindah ke layar lain" aria-hidden="true" />}
-            </button>
+            </Button>
           )}
           {more.map((a, i) => (
-            <button key={i} type="button" className="secondary-button btn-sm" data-testid={`${p}-detail-action-${i}`} onClick={() => run(a.row)}>{a.label}</button>
+            <Button key={i} testId={`${p}-detail-action-${i}`} onClick={() => run(a.row)}>{a.label}</Button>
           ))}
           {onOpenFull && (!canOpenFull || canOpenFull(row, queue)) && (
-            <button type="button" className="link-button" data-testid={`${p}-detail-open-full`}
-              onClick={() => { onClose && onClose(); onOpenFull(row, queue); }}>{row._openFullLabel || "Buka layar penuh"}</button>
+            <Button jenis="teks" testId={`${p}-detail-open-full`}
+              onClick={() => { onClose && onClose(); onOpenFull(row, queue); }}>{row._openFullLabel || "Buka layar penuh"}</Button>
           )}
         </div>
       </div>

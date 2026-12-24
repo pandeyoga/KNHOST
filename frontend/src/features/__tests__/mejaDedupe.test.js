@@ -103,5 +103,5 @@ test("RoleDesk: satu dokumen hanya sekali", async () => {
   await mount(<RoleDesk desk="me" currentUser={{ permissions: {} }} onOpenDocument={() => {}} />);
   expect(document.body.querySelectorAll('[data-testid="my-desk-row-so_1"]')).toHaveLength(1);
   expect(teks(q("my-desk-count-giliran_saya"))).toBe("0");
-  expect(q("my-desk-queue-giliran_saya").className).toContain("sm:h-[412px]");
+  expect(q("my-desk-queue-giliran_saya").className).toContain("sm:h-[440px]");
 });

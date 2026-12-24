@@ -38,10 +38,36 @@ export const deskNumber = (row) => {
   return "";
 };
 
+/** "Giliran Anda — Setujui pesanan: SO-1" → kerja "Setujui pesanan"; kosong bila judulnya bukan kalimat giliran. */
+const kerjaGiliran = (title) => /^Giliran Anda\s*[—–-]\s*([^:]+?)\s*(?::.*)?$/.exec(title || "")?.[1] || "";
+/** "Jakarta · Gudang Sukacita → Rancamalang · Gudang Woven" → "Gudang Sukacita → Gudang Woven" (muat sebaris; utuhnya di rincian). */
+const ruteGudang = (title) => {
+  const sisi = String(title || "").split(" → ");
+  if (sisi.length !== 2) return title;
+  const pendek = sisi.map((x) => x.split(" · ").pop());
+  return pendek[0] === pendek[1] ? title : pendek.join(" → ");
+};
+
+/** Satu baris: nomor, judul, keterangan, dan nama tombol yang terbaca tanpa membuka dokumennya. */
+function rapikanBaris(r, queueId) {
+  const title = humanizeStage(r.title);
+  const subtitle = humanizeSubtitle(r.subtitle);
+  const base = { ...r, number: deskNumber(r), title, subtitle, _raw: r };
+  if (queueId === "giliran_saya") {
+    const kerja = kerjaGiliran(title);
+    if (!kerja) return base;
+    // Judul = pihaknya, tombol = pekerjaannya; keterangan (nilai, tahap) tetap utuh di jendela rincian.
+    const pihak = String(subtitle || "").split(" · ")[0];
+    const adaPihak = pihak && !/^(tahap|status):/.test(pihak);
+    return { ...base, title: adaPihak ? pihak : kerja, _judulUtuh: adaPihak ? `${pihak} · ${kerja}` : kerja,
+      action: !r.action || r.action === "Buka" ? kerja : r.action };
+  }
+  if (r.ref_type === "warehouse_transfer") return { ...base, title: ruteGudang(title), _judulUtuh: title };
+  return base;
+}
+
 /** Rapikan seluruh baris antrean (judul, subjudul, nomor). Baris asli tetap di `_raw` — aksi (buka dokumen,
  *  saring layar tujuan) memakai nomor/id apa adanya dari server, bukan teks tampilan. */
 export const humanizeQueueRows = (queues = []) => queues.map((q) => ({
-  ...q,
-  rows: (q.rows || []).map((r) => ({ ...r, number: deskNumber(r), title: humanizeStage(r.title),
-    subtitle: humanizeSubtitle(r.subtitle), _raw: r })),
+  ...q, rows: (q.rows || []).map((r) => rapikanBaris(r, q.id)),
 }));

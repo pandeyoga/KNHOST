@@ -13,7 +13,7 @@
  * memilih penangannya per `action_kind` (satu switch).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Inbox } from "lucide-react";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
@@ -40,13 +40,14 @@ import { askReason } from "../../services/confirmService";
 import DeskQueueCard, { DeskQueueCardSkeleton } from "../sales_admin/DeskQueueCard";
 import SoTrackerCard from "../sales_admin/SoTrackerCard";
 import ReturnDeskSummaryCard, { returnSummaryHasContent, useReturnDeskSummary } from "../home/ReturnDeskSummaryCard";
-import { orderDeskQueues, splitPantau } from "../sales_admin/deskQueueOrder";
+import { splitPantau } from "../sales_admin/deskQueueOrder";
 import { mdDesk, warehouseAdminDesk, myDesk, rowLink, soTrackerLink } from "../sales_admin/workDeskApi";
 import { resolveView } from "../../utils/viewAlias";
 import { humanizeQueueRows } from "./deskText";
 import { dedupeTurnQueue } from "./deskDedupe";
 import { openLogistics } from "../logistics/logisticsDeepLink";
 import DeskFrame, { DESK_GRID_CLASS } from "./DeskFrame";
+import DeskQueueGrid from "./DeskQueueGrid";
 import { markDeskReturn } from "./deskSession";
 import { permsOf } from "./deskPerms";
 import { approvalItemOf, approvalMetaOf, inPlaceRoleDesk, prApprovalItemOf, roleDeskQueues } from "./roleDeskActions";
@@ -295,18 +296,13 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       {[0, 1, 2, 3].map((i) => <DeskQueueCardSkeleton key={i} testPrefix={p} index={i} />)}
     </div>
   ) : split.antrean.length === 0 ? (
-    <div className="section-card section-pad text-center text-fs-13 text-kn-text-2" data-testid={`${p}-empty`}>
-      <Inbox size={24} className="mx-auto mb-2 text-kn-neutral" aria-hidden="true" />
-      Belum ada antrean untuk PT yang sedang Anda lihat.
-    </div>
+    <EmptyState testId={`${p}-empty`} title="Belum ada antrean" text="Tidak ada pekerjaan untuk PT yang sedang Anda lihat." />
   ) : (
-    <div className={DESK_GRID_CLASS}>
-      {orderDeskQueues(split.antrean).map((q) => (
-        <DeskQueueCard key={q.id} queue={q} loading={loading} testPrefix={p} stateKey={`${deskKey}:${q.id}`}
-          inPlace={inPlaceRoleDesk} currentUser={currentUser} onAction={onAction}
-          onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} />
-      ))}
-    </div>
+    <DeskQueueGrid queues={split.antrean} testPrefix={p} kartu={(q) => (
+      <DeskQueueCard key={q.id} queue={q} loading={loading} testPrefix={p} stateKey={`${deskKey}:${q.id}`}
+        inPlace={inPlaceRoleDesk} currentUser={currentUser} onAction={onAction}
+        onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} />
+    )} />
   );
 
   // FIX-1 (audit B1b UI-56) — pelacak SO (nilai Rupiah) hanya untuk pemegang izin pesanan; sopir/desainer tidak.

@@ -44,8 +44,9 @@ test("R10 — tinggi kartu = kepala + bilah saring + 5 baris + kaki (tinggi nyat
   expect(PAGE_ROWS).toBe(5);
   expect(DESK_ROW_CLASS).toBe("sm:h-14");                               // 56 px
   expect(TINGGI).toBeDefined();
-  // bingkai 2 · kepala h-11 44 · garis 1 + bilah saring py-2 (16) + kontrol h-8 (32) · garis 1 + 5 × 56 · kaki h-9 36
-  expect(Number(TINGGI.match(/\d+/)[0])).toBe(2 + 44 + (1 + 16 + 32) + (1 + PAGE_ROWS * 56) + 36);
+  // G7-L7: kepala dua baris (64) dan kaki 44 px supaya judul antrean tidak terpotong; tetap satu tinggi untuk semua kartu.
+  // bingkai 2 · kepala 64 · garis 1 + bilah saring py-2 (16) + kontrol h-8 (32) · garis 1 + 5 × 56 · kaki h-11 44
+  expect(Number(TINGGI.match(/\d+/)[0])).toBe(2 + 64 + (1 + 16 + 32) + (1 + PAGE_ROWS * 56) + 44);
 });
 
 test("RF#2 — tinggi tetap di semua keadaan; catatan & muat ulang di kaki", async () => {
@@ -77,7 +78,7 @@ test("RF#2 — tinggi tetap di semua keadaan; catatan & muat ulang di kaki", asy
   // kaki satu baris: pager + catatan berdampingan di kaki setinggi tetap
   expect(q("g-pager-q1").closest('[data-testid="g-foot-q1"]')).not.toBeNull();
   expect(q("g-truncated-q1").closest('[data-testid="g-foot-q1"]')).not.toBeNull();
-  expect(q("g-foot-q1").className).toContain("h-9");
+  expect(q("g-foot-q1").className).toContain("h-11");
   expect(q("g-truncated-q1").className).toContain("max-sm:whitespace-normal"); expect(q("g-truncated-q1").className).toContain("sm:truncate");
   for (const p of ["a", "b", "c", "d", "e", "g"]) expect(q(`${p}-foot-q1`)).not.toBeNull();
   // bilah saring tidak membungkus di kartu (≥ 640 px)
