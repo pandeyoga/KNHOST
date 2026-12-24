@@ -14,6 +14,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
 | Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
+| Pemulihan cadangan server | Perintah pulihkan mengembalikan data, tetapi tidak mengembalikan foto dan lampiran. Boleh dibetulkan? Ini berkas jalur produksi | Ya, dibetulkan dan dicoba di salinan. Belum disentuh |
 
 ## Diputuskan pelaksana
 
@@ -47,6 +48,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   ada lagi order makloon, produksi, atau pembelian yang masih terbuka untuk barang itu. Sebelumnya tidak ada jalan menutupnya.
 - 24 Des: laba pesanan khusus jalur makloon = harga jual dikurangi bahan dan jasa. Bila harga pokok bahan belum ada, laba dikosongkan beserta
   alasannya. Nilai permintaan pembeliannya jadi bahan + jasa, sehingga bisa butuh persetujuan yang lebih tinggi.
+- 24 Des: penghapusan BS di mode adaptasi juga tanpa jurnal, sama dengan pendaftaran awal, turun mutu, dan opname.
+- 24 Des: tagihan pemasok yang belum dibukukan tidak bisa dibayar. Uang yang keluar lebih dulu dicatat sebagai Uang Muka Pemasok.
+- 24 Des: barang pengganti retur dikecualikan dari aturan harga nol. Barang bertanda titik pesan lama 300/500 mengikuti bawaan PT.
 
 ## Temuan di luar unit
 
