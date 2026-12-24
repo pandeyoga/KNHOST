@@ -14,7 +14,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G1-G | 1 | Cetakan, retur beli, umpan balik desain, skrip luar | tergabung | [hasil](hasil/G1-G.md) |
 | U1 | 2 | Komponen tampilan baku komputer dan HP | tergabung | [hasil](hasil/U1.md) |
 | X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
-| T0 | 1 | 11 uji yang sudah merah di `main` | jalan | |
+| T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
 | G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | jalan | |
 | G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | jalan | |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | jalan | |
