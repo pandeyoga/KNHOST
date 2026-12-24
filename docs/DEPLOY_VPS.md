@@ -76,6 +76,12 @@ bash /opt/kainnusantara/deploy/backup.sh                     # backup manual (ot
 bash /opt/kainnusantara/deploy/backup.sh restore deploy/backups/kainnusantara-YYYY-MM-DD_HHMM.archive.gz
 ```
 
+**Cadangan dan pemulihan.** Satu cadangan = dua berkas bercap waktu sama: data (`…archive.gz`) dan foto/lampiran
+(`uploads-….tar.gz`). `restore` cukup diberi berkas datanya; fotonya ikut dipulihkan. Bila salah satu berkas tidak ada atau
+rusak, pemulihan berhenti sebelum mengubah apa pun (`--tanpa-foto` di akhir perintah = data saja). Foto yang diunggah
+sesudah cadangan tidak dihapus. Cadangan yang gagal menulis `GAGAL` di `/var/log/kainnusantara-backup.log`, tidak membuang
+arsip lama, dan terlihat di `bash deploy/cek_vps.sh`. Latihan di salinan: `bash scripts/uji_cadangan_pulih.sh`.
+
 SSL: Caddy memperbarui sertifikat otomatis; mode nginx memakai `certbot.timer`. Email notifikasi
 Let's Encrypt: `pk.yogaswastika@gmail.com`.
 

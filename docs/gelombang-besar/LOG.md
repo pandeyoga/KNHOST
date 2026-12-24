@@ -14,7 +14,6 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
 | Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
-| Pemulihan cadangan server | Perintah pulihkan mengembalikan data, tetapi tidak mengembalikan foto dan lampiran. Boleh dibetulkan? Ini berkas jalur produksi | Ya, dibetulkan dan dicoba di salinan. Belum disentuh |
 
 ## Diputuskan pelaksana
 
@@ -106,6 +105,18 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des, retur: satu form untuk komputer dan HP, dan pemeriksaan dua tahap menjadi bawaan (keputusan 8 dan RQ-1 sampai RQ-6). Artinya
   uang retur baru diproses Finance sesudah disetujui, sebelum QC, di PT yang belum mengatur sendiri. Bisa dimatikan per PT, dan retur
   yang sudah berjalan tidak berpindah alur. Satu retur untuk satu pesanan; lewat batas hari retur hanya diberi tahu.
+
+- 24 Des, pesanan khusus: laba di layar diberi label "Perkiraan laba"; "Laba nyata" muncul di sebelahnya sesudah semua barang terkirim,
+  hanya untuk yang berizin melihat HPP. Nilai pesanan sesudah barang batal atau sisa ditutup mengikuti SO dan tagihannya, juga di cetakan.
+
+- 24 Des, cadangan server: pemilik mengizinkan perbaikan. `deploy/backup.sh` kini memulihkan data beserta foto, berhenti sebelum
+  mengubah apa pun bila salah satu arsip rusak, dan cadangan foto yang gagal bersuara tanpa membuang arsip lama. Terbukti dengan
+  `scripts/uji_cadangan_pulih.sh` (22 pemeriksaan) di wadah sekali pakai. Server produksi belum disentuh.
+
+- 24 Des, retur sesudah ditinjau: pilihan "Perbaikan" disembunyikan sampai ada alurnya; retur yang lewat batas hari disetujui sekaligus
+  dengan pengecualiannya dalam satu langkah (alasan wajib); barang yang belum kembali diingatkan ke Admin Sales dan sales, terlambat
+  sesudah 7 hari (pengaturan per PT); barang lama tanpa nomor roll tetap bisa diretur dengan mengisi jumlah, uangnya sesudah QC.
+- 24 Des, perbaikan cadangan masuk ke `main` atas izin pemilik (`1c123ad6`), tanpa pekerjaan gelombang.
 
 ## Temuan di luar unit
 
