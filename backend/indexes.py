@@ -135,6 +135,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("items.product_id", A)],
         [("updated_at", A)],
         [("allocations.rolls.roll_id", A)],   # G5-D — pesanan pemegang satu roll
+        [("cancel_request.status", A), ("entity_id", A)],   # G5-D — antrean permintaan pembatalan di beranda (hampir selalu kosong)
         # G5-D — uang masuk & komisi satu periode (`komisi_kb0.saring_periode`): 25.006 → ±5.000 pesanan dibaca
         [("payments.date", A)], [("payments.created_at", A)], [("payments.recorded_at", A)],
         [("closed_short", A)], [("advance_to_deposit", A)],
@@ -450,6 +451,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("updated_at", A)], [("created_at", A)], [("voided_at", A)],   # G5-A — penyusulan fakta insentif
         # LB-T4 — kwitansi dari laporan bayar (rujukan balik `payment_report_id`): unik parsial di REQUIRED_UNIQUE_INDEXES.
         [("allocations.order_id", A)],   # G5-D — kwitansi yang membayar satu pesanan
+        [("variance.needs_decision", A), ("entity_id", A)],   # G5-D — antrean selisih bayar di beranda dan meja keuangan
     ],
     "tax_invoices": [
         [("entity_id", A), ("status", A)],
