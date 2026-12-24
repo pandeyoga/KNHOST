@@ -131,7 +131,8 @@ async def _rinci(actor: Dict[str, Any], t: Dict[str, Any]) -> Dict[str, Any]:
 async def _muat(request: Request, tugas_id: str):
     actor = await require_permission(request, "task", "view")
     view_team = await has_permission(actor, "task", "view_team")
-    return actor, await svc.ambil(actor, tugas_id, view_team=view_team, ctx=await entity_ctx(request))
+    ctx = await entity_ctx(request)
+    return actor, await svc.ambil(actor, tugas_id, view_team=view_team, ctx=ctx)   # pagar PT & pemilik di `svc.ambil`
 
 
 @router.get("/tasks/{tugas_id}")
