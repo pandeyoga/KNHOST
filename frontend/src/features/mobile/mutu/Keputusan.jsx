@@ -31,37 +31,38 @@ export default function Keputusan({ doc, meta, aturan, bagian, antrean, onTutup,
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const tahanan = tahananSpk(doc, meta);
-  const putusan = tolak ? "tolak" : cara;
-  const adaRollTolak = isPoReceipt && ["tolak", "terima_sebagian"].includes(putusan);
+  const putusan = tolak ? "tolak" : cara;                // yang sedang ditampilkan; `tolak` = langkah kedua penerimaan (roll dikembalikan atau rusak)
+  const berRollTolak = (k) => isPoReceipt && ["tolak", "terima_sebagian"].includes(k);
+  const adaRollTolak = berRollTolak(putusan);
   const semuaGagal = menahan && lines.length > 0 && gagal.length === lines.length;
   const kataTolak = menahan ? "Tahan" : "Tolak";
   const caraTerima = (meta?.decisions || []).filter((d) => d.value !== "tolak" && !(d.value === "terima_sebagian" && menahan && !gagal.length));
 
-  const kurang = () => {
-    if (adaRollTolak && putusan === "terima_sebagian" && (!rollTolak.length || rollTolak.length >= lines.length)) return "Pilih roll yang ditolak, paling sedikit satu dan tidak semuanya.";
-    if (adaRollTolak && !disposisi) return "Pilih dulu roll yang ditolak dikembalikan atau dicatat rusak.";
-    if (adaRollTolak && disposisi === "return") return remedyProblem(ganti, alasanGanti);
-    if (putusan === "terima" && tahanan.rolls.length && tahanan.blokir) return `${tahanan.rolls.length} roll masih ditahan (${tahanan.nomor}). Pilih diterima sebagian, atau putuskan roll itu dulu.`;
+  const kurang = (jadi) => {
+    if (berRollTolak(jadi) && jadi === "terima_sebagian" && (!rollTolak.length || rollTolak.length >= lines.length)) return "Pilih roll yang ditolak, paling sedikit satu dan tidak semuanya.";
+    if (berRollTolak(jadi) && !disposisi) return "Pilih dulu roll yang ditolak dikembalikan atau dicatat rusak.";
+    if (berRollTolak(jadi) && disposisi === "return") return remedyProblem(ganti, alasanGanti);
+    if (jadi === "terima" && tahanan.rolls.length && tahanan.blokir) return `${tahanan.rolls.length} roll masih ditahan (${tahanan.nomor}). Pilih diterima sebagian, atau putuskan roll itu dulu.`;
     return "";
   };
-  const kirim = async () => {
-    const k = kurang();
+  const kirim = async (jadi) => {
+    const k = kurang(jadi);
     if (k) { setGalat(k); return; }
     setGalat("");
     let alasan = "";
-    if (putusan === "terima" && tahanan.rolls.length) {
+    if (jadi === "terima" && tahanan.rolls.length) {
       if (!(await askConfirm({ title: "Terima semua walau ada roll ditahan?", message: `${tahanan.rolls.length} roll masih ditahan: ${tahanan.nomor}. Roll itu tetap ditahan sampai dilepas atau ditolak satu per satu.`,
         confirmLabel: "Tetap terima semua", cancelLabel: "Kembali" }))) return;
-    } else if (putusan === "tolak") {
+    } else if (jadi === "tolak") {
       alasan = await askReason({ title: menahan ? "Tahan semua roll di SPK ini?" : "Tolak hasil pemeriksaan ini?", reasonMinLength: minAlasan, confirmLabel: `${kataTolak} dan tutup SPK`,
         message: menahan ? "Semua roll di SPK ini ditahan dan tidak bisa dijual. Tulis sebabnya." : "Alasannya dibaca pemasok, mitra, atau penjualan dan jadi dasar klaim." });
       if (!alasan) return;
-    } else if (!(await askConfirm({ title: `Tutup ${doc.number}?`, message: `Keputusan: ${caraTerima.find((d) => d.value === putusan)?.label || putusan}.`, confirmLabel: "Terima dan tutup SPK" }))) return;
+    } else if (!(await askConfirm({ title: `Tutup ${doc.number}?`, message: `Keputusan: ${caraTerima.find((d) => d.value === jadi)?.label || jadi}.`, confirmLabel: "Terima dan tutup SPK" }))) return;
     setSibuk(true);
     try {
-      await finishInspection(doc.id, putusan, alasan, isPoReceipt ? { reject_disposition: adaRollTolak ? disposisi : "", rejected_roll_ids: putusan === "terima_sebagian" ? rollTolak : [],
-        ...(adaRollTolak && disposisi === "return" ? { return_remedy: ganti, return_remedy_reason: alasanGanti } : {}) } : {});
-      notifySuccess(tolak ? (menahan ? "Semua roll ditahan" : "Hasil ditolak") : "SPK selesai", doc.number);
+      await finishInspection(doc.id, jadi, alasan, isPoReceipt ? { reject_disposition: berRollTolak(jadi) ? disposisi : "", rejected_roll_ids: jadi === "terima_sebagian" ? rollTolak : [],
+        ...(berRollTolak(jadi) && disposisi === "return" ? { return_remedy: ganti, return_remedy_reason: alasanGanti } : {}) } : {});
+      notifySuccess(jadi === "tolak" ? (menahan ? "Semua roll ditahan" : "Hasil ditolak") : "SPK selesai", doc.number);
       onSelesai();
     } catch (e) { setGalat(apiErrorText(e, "Keputusan belum tersimpan. Coba lagi.")); setSibuk(false); }
   };
@@ -89,9 +90,9 @@ export default function Keputusan({ doc, meta, aturan, bagian, antrean, onTutup,
       {isPoReceipt && <p className="kn-hp-support" data-testid="hp-putus-karantina">Keputusan ini langsung berlaku: yang diterima jadi stok, yang ditolak dikembalikan atau dicatat rusak.</p>}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-putus-galat" />
       <TombolBawah testId="hp-putus-bawah">
-        {tolak || semuaGagal ? <Button jenis="bahaya" className="btn-touch btn-primary-cta" sibuk={sibuk} testId="hp-putus-tolak-kirim" onClick={() => (tolak ? kirim() : setTolak(true))}>{`${kataTolak} semua roll`}</Button> : <>
-          <Button className="btn-touch btn-primary-cta" disabled={sibuk} onClick={() => { setTolak(true); setGalat(""); }} testId="hp-putus-tolak">{kataTolak}</Button>
-          <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} onClick={kirim} testId="hp-putus-terima">Terima</Button></>}
+        {tolak || semuaGagal ? <Button jenis="bahaya" className="btn-touch btn-primary-cta" sibuk={sibuk} testId="hp-putus-tolak-kirim" onClick={() => kirim("tolak")}>{`${kataTolak} semua roll`}</Button> : <>
+          <Button className="btn-touch btn-primary-cta" disabled={sibuk} onClick={() => { setGalat(""); if (isPoReceipt) setTolak(true); else kirim("tolak"); }} testId="hp-putus-tolak">{kataTolak}</Button>
+          <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} onClick={() => kirim(cara)} testId="hp-putus-terima">Terima</Button></>}
       </TombolBawah>
     </Subhalaman>
   );

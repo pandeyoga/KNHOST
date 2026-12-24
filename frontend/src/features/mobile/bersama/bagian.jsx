@@ -108,7 +108,7 @@ export function ChipSaring({ pilihan, nilai, onPilih, testId = "saring", label =
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label={label} data-testid={testId}>
       {pilihan.filter(Boolean).map((p) => (
-        <button key={p.key} type="button" className="kn-chip-touch" aria-pressed={nilai === p.key} onClick={() => onPilih(p.key)} data-testid={`${testId}-${p.key}`}>
+        <button key={p.key} type="button" className="kn-chip-touch min-w-touch" aria-pressed={nilai === p.key} onClick={() => onPilih(p.key)} data-testid={`${testId}-${p.key}`}>
           {p.label}{p.n !== undefined ? ` ${p.n}` : ""}</button>
       ))}
     </div>

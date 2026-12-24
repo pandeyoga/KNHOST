@@ -7,7 +7,7 @@ import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import DecimalInput from "../../../components/DecimalInput";
 import ErrorNotice from "../../../components/ErrorNotice";
-import useGrades, { GradeLoadNote } from "../../../hooks/useGrades";
+import { GradeLoadNote } from "../../../hooks/useGrades";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 import Qc2FateFields, { qc2Problem, useQc2Spk } from "../../inspections/Qc2FateFields";
@@ -62,11 +62,10 @@ const Ukuran = ({ label, akhir, nilai, onUbah, contoh, testId }) => (
     <DecimalInput className="kn-input-touch" value={nilai} onChange={onUbah} placeholder={contoh} suffix={akhir} data-testid={testId} /></label>
 );
 
-export default function PeriksaRoll({ user, doc, line, meta, aturan, urut, tombol, antre, onTersimpan, onTutup, pemilih = null }) {
+export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut, tombol, antre, onTersimpan, onTutup, pemilih = null }) {
   const f = useIsianRoll({ user, doc, line, bagian: "qc" });
   const { isi, ubah } = f;
   const { usulan, putus } = useUsulan(doc, line, isi.cacat);
-  const { grades, error: galatGrade } = useGrades();
   const dua = useQc2Spk(doc, true, line);
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
@@ -74,7 +73,7 @@ export default function PeriksaRoll({ user, doc, line, meta, aturan, urut, tombo
   const retur = aturan.isReturnCustomer;
   const berposisi = isi.cacat.filter((d) => d.interval !== undefined || d.code).length;
   const klaim = retur && line.claim ? [line.claim.reason, line.claim.condition === "damaged" && "dilaporkan rusak", line.claim.hangtag_missing && "hangtag hilang", line.claim.cut_by_customer && "sudah dipotong"].filter(Boolean).join(", ") : "";
-  const pilihanGrade = grades.map((g) => ({ key: g.code, label: usulan?.grade === g.code ? `${g.code}, usulan` : g.code }));
+  const pilihanGrade = grade.grades.map((g) => ({ key: g.code, label: usulan?.grade === g.code ? `${g.code}, usulan` : g.code }));
 
   const simpan = async () => {
     setGalat("");
@@ -111,7 +110,7 @@ export default function PeriksaRoll({ user, doc, line, meta, aturan, urut, tombo
       {retur && <div><p className="field-label">Keadaan barang</p><ChipSaring label="Keadaan barang" testId="hp-periksa-keadaan" pilihan={KEADAAN} nilai={isi.kondisi} onPilih={(v) => ubah({ kondisi: v })} /></div>}
       <div><p className="field-label">Grade{meta?.grade_auto ? ", kosong berarti mengikuti usulan" : ""}</p>
         <ChipSaring label="Grade" testId="hp-periksa-grade" pilihan={pilihanGrade} nilai={isi.grade} onPilih={(v) => ubah((x) => ({ grade: x.grade === v && meta?.grade_auto ? "" : v }))} />
-        <GradeLoadNote error={galatGrade} testId="hp-periksa-grade-galat" /></div>
+        <GradeLoadNote error={grade.error} testId="hp-periksa-grade-galat" /></div>
       {berputusan && <div><p className="field-label">Hasil roll ini</p><ChipSaring label="Hasil roll ini" testId="hp-periksa-putusan" pilihan={PUTUSAN} nilai={isi.putusan} onPilih={(v) => ubah({ putusan: v })} /></div>}
       {dua && <div className="m-card p-3"><Qc2FateFields value={isi.nasib} onChange={(v) => ubah({ nasib: v })} actualQty={String(isi.jumlah).replace(",", ".")} /></div>}
       <label className="block"><span className="field-label">Catatan</span>

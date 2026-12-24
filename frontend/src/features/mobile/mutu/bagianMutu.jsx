@@ -16,7 +16,8 @@ import { KartuKerja, useMuat } from "../bersama/bagian";
 const JENIS = { po_receipt: "Penerimaan PO", makloon_output: "Hasil makloon", return_customer: "Retur pelanggan", return_supplier: "Retur ke pemasok",
   replacement: "Barang pengganti", random_check: "Periksa acak", sales_order: "Permintaan pesanan", qc_4point: "Cacat 4 poin" };
 export const jenisSpk = (d) => JENIS[d.kind] || INS_KIND_LABEL[d.kind] || d.kind;
-export const pihakSpk = (d) => d.customer_name || d.supplier_name || (d.kind === "random_check" ? "Stok gudang" : d.ref_doc_number) || jenisSpk(d);
+/** Judul kartu: pihaknya; pemeriksaan cacat dan periksa acak tidak punya pihak, jadi barangnya. */
+export const pihakSpk = (d) => d.customer_name || d.supplier_name || (["qc_4point", "random_check"].includes(d.kind) && (d.lines || [])[0]?.article) || d.ref_doc_number || jenisSpk(d);
 export const jumlahRoll = (d) => `${d.summary?.lines || (d.lines || []).length} roll`;
 
 /** Kosakata, aturan, dan hak akun ini untuk SPK satu badan usaha (`.data`). */
@@ -91,7 +92,7 @@ export function DeretFoto({ judul, doc, line, foto, maks, onTambah, onHapus, onG
           {foto.map((f) => (
             <div key={f.id} className="relative aspect-square overflow-hidden rounded-xl border border-kn-divider" data-testid={`${testId}-isi`}>
               <Foto doc={doc} line={line} foto={f} onBuka={() => setBuka(server.indexOf(f))} />
-              <IconButton icon={X} label="Hapus foto ini" className="btn-touch absolute right-1 top-1 !rounded-full" onClick={() => onHapus(f.id)} testId={`${testId}-hapus`} />
+              <IconButton icon={X} label="Hapus foto ini" className="btn-touch absolute right-0 top-0 !border-0 !bg-transparent [&>svg]:!h-7 [&>svg]:!w-7 [&>svg]:rounded-full [&>svg]:bg-white [&>svg]:p-1.5" onClick={() => onHapus(f.id)} testId={`${testId}-hapus`} />
             </div>))}
         </div>
       )}

@@ -8,6 +8,7 @@ import { layarHpUntuk } from "../../layarHp";
 import { cacatPerPoin, isianAwal, kirimanQc, ubahCacat } from "../isiRoll";
 import { pending } from "../../../../utils/offlineQueue";
 import { setAccessContext } from "../../../../config/roles";
+import useTampilanHp from "../../../../hooks/useTampilanHp";
 
 const mockGet = jest.fn(); const mockPost = jest.fn();
 jest.mock("../../../../services/apiClient", () => ({ __esModule: true, API: "/api", setLocationScope: () => {},
@@ -145,7 +146,15 @@ test("roll terakhir selesai → layar keputusan: hasil per roll, Terima dan Taha
   await bukaRoll(); await klik("hp-periksa-grade-C"); await klik("hp-periksa-putusan-tolak"); await klik("hp-periksa-simpan");
   expect(teks("hp-putus-roll")).toContain("grade A, 3 poin"); expect(teks("hp-putus-sebagian")).toContain("RL-2"); expect(teks("hp-putus-bawah")).toBe("TahanTerima");
   await klik("hp-putus-terima");
-  expect(mockPost.mock.calls.pop()[0]).toBe("/api/inspections/s1/finish");
+  expect(mockPost.mock.calls.pop().slice(0, 2)).toEqual(["/api/inspections/s1/finish", expect.objectContaining({ decision: "terima_sebagian" })]);
+});
+
+test("semua roll tidak lolos: satu ketukan menahan, alasannya diminta, dan tidak ada pilihan Terima", async () => {
+  dok = spk({ lines: [roll(1, { qc_at: "x", inspected_at: "x", decision: "tolak" }), roll(2)], sampling: { part: "qc", checked: 1, total: 2, required: 2 }, status: "in_progress" });
+  mockPost.mockResolvedValue({ data: {} });
+  await bukaRoll(); await klik("hp-periksa-grade-C"); await klik("hp-periksa-putusan-tolak"); await klik("hp-periksa-simpan");
+  expect(q("hp-putus-terima")).toBeNull(); await klik("hp-putus-tolak-kirim");
+  expect(mockPost.mock.calls.pop().slice(0, 2)).toEqual(["/api/inspections/s1/finish", expect.objectContaining({ decision: "tolak", remark: "warna belang di tepi" })]);
 });
 
 test("tugas saya lebih dulu; kosong menunjuk yang belum ditugaskan; ambil tugas hanya bila diizinkan pengaturan", async () => {
@@ -166,4 +175,10 @@ test("Kedatangan: Periksa membuka SPK cacat yang ada, atau membuatnya sekali lal
   await pasang(qc); expect(teks("hp-kedatangan-t1")).toContain("Cacat 4 poin: belum mulai");
   await klik("hp-kedatangan-periksa-t1");
   expect(mockPost.mock.calls.map((c) => [c[0], c[1]])).toEqual([["/api/inspections/qc-4point", { task_id: "t1" }]]); expect(teks("hp-periksa-urut")).toBe("Roll 1 dari 2");
+});
+
+test("masuk dari HP: pemeriksa mutu langsung di aplikasinya; akun lain yang membuka SPK inspeksi tetap di layar bersama", async () => {
+  const Layar = ({ user }) => <p data-testid="tampil">{String(useTampilanHp({ user, rolesVersion: 1, activeView: "inspections", activeNavId: "quality-hub", handleNavSelect: () => {} }).tampilApp)}</p>;
+  const tampil = async (user) => { setAccessContext(user); host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); await act(async () => { root.render(<Layar user={user} />); }); const t = teks("tampil"); await lepas(); return t; };
+  expect(await tampil(qc)).toBe("true"); expect(await tampil(md)).toBe("true"); expect(await tampil({ ...qc, id: "u3", role: "manager", permissions: { inspection: ["*"], qc: ["*"] } })).toBe("false");
 });

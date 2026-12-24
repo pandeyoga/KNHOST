@@ -11,6 +11,7 @@ import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import StatusBadge from "../../../components/StatusBadge";
+import useGrades from "../../../hooks/useGrades";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate } from "../../../utils/formatters";
@@ -54,6 +55,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
   const muatMeta = useMeta(doc?.entity_id);
   const meta = muatMeta.data;
   const antrean = useAntrean();
+  const grade = useGrades();                              // dimuat sekali di sini supaya roll berikutnya tetap bisa dinilai tanpa sinyal
   const [layar, setLayar] = useState(null);               // { roll: idBaris, bagian } | { putus: true }
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
@@ -99,7 +101,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
       notifySuccess(antre ? `${nomor} tersimpan di HP` : `${nomor} tersimpan`, antre ? "Dikirim begitu ada sinyal." : ln?.hold && doc.kind !== "random_check" ? "Roll ini ditahan sampai tahanannya dilepas." : ln?.grade_after ? `Grade ${ln.grade_after}` : "");
       if (berikut) buka(berikut, bagian); else setLayar(diperiksa && !antre && !adaAntreanSpk(antrean, id) ? { putus: true } : null);
     };
-    return <Layar key={`${kini.id}:${bagian}`} user={user} doc={doc} line={kini} meta={meta} aturan={aturan} urut={`Roll ${lines.indexOf(kini) + 1} dari ${lines.length}`}
+    return <Layar key={`${kini.id}:${bagian}`} user={user} doc={doc} line={kini} meta={meta} grade={grade} aturan={aturan} urut={`Roll ${lines.indexOf(kini) + 1} dari ${lines.length}`}
       tombol={berikut ? "Simpan, lanjut roll berikutnya" : "Simpan hasil"} antre={antreanRoll(antrean, id, kini.id, bagian)} onTersimpan={tersimpan} onTutup={() => setLayar(null)}
       pemilih={boleh.length > 1 ? <ChipSaring label="Bagian yang diisi" testId="hp-periksa-bagian" nilai={bagian} onPilih={(b) => buka(kini, b)} pilihan={boleh.map((b) => ({ key: b, label: namaBagian(b) }))} /> : null} />;
   }
