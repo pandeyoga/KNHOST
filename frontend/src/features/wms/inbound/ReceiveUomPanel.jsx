@@ -140,7 +140,7 @@ export default function ReceiveUomPanel({
       {opt && !opt.supplier_item && opt.mode !== "off" && (
         <p data-testid="receive-uom-no-supplier-item" className="mt-1.5 text-[10px] text-[#8E8E93]">
           Barang ini belum punya katalog supplier — daftarkan di <b>Pembelian → Master
-          Pembelian → Barang Supplier</b> agar qty bisa diketik dalam satuan supplier.
+          Pembelian → Barang Pemasok</b> agar qty bisa diketik dalam satuan supplier.
         </p>
       )}
     </div>

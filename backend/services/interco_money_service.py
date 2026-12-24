@@ -21,6 +21,8 @@ Ditambah dua hal yang membuat angkanya JUJUR di laporan grup:
 """
 from typing import Any, Dict, List, Optional
 
+from pymongo.errors import DuplicateKeyError
+
 from db import db
 from core_utils import new_id, now_iso, rupiah, safe_doc
 from services import gl_service
@@ -203,12 +205,11 @@ async def sync_non_trade_elimination(*, source_key: str, pair_id: str, from_enti
     berpindah tangan di dalam grup.
     """
     outstanding = round(float(outstanding or 0), 2)
+    if outstanding <= EPS:
+        await db.intercompany_eliminations.delete_many({"source_non_trade_key": source_key})
+        return None
     prev = await db.intercompany_eliminations.find_one(
         {"source_non_trade_key": source_key}, {"_id": 0})
-    if outstanding <= EPS:
-        if prev:
-            await db.intercompany_eliminations.delete_one({"id": prev["id"]})
-        return None
     debit_acc, credit_acc = accounts or (gl_service.ACC_IC_AP, gl_service.ACC_IC_AR)
     names: Dict[str, str] = {}
     async for a in db.gl_accounts.find(
@@ -222,7 +223,10 @@ async def sync_non_trade_elimination(*, source_key: str, pair_id: str, from_enti
          "debit": 0.0, "credit": outstanding,
          "description": f"Eliminasi {kind_note or 'piutang antar-PT'} · {label}"},
     ]
+    from services import consolidation_service as _kon
     payload = {
+        # G7-T (UANG-11) — ringkasan konsolidasi menjumlah `impact`; tanpa ini pinjaman antar-PT tidak pernah dieliminasi.
+        "impact": await _kon._compute_impact(lines, await _kon._accounts_lookup()),
         "name": f"Auto E-7: Eliminasi {label}",
         "entity_from": from_entity, "entity_to": to_entity,
         "effective_date": tanggal_buku(),   # PK-37 — tanggal buku WIB (dulu tanggal UTC)
@@ -235,9 +239,13 @@ async def sync_non_trade_elimination(*, source_key: str, pair_id: str, from_enti
         "source_non_trade_key": source_key, "source_non_trade_pair_id": pair_id,
         "updated_at": now_iso(),
     }
-    if prev:
-        await db.intercompany_eliminations.update_one({"id": prev["id"]}, {"$set": payload})
-        return safe_doc({**prev, **payload})
-    doc = {"id": new_id("icelim"), **payload, "created_by": "system", "created_at": now_iso()}
-    await db.intercompany_eliminations.insert_one(dict(doc))
-    return safe_doc(doc)
+    if not prev:
+        doc = {"id": new_id("icelim"), **payload, "created_by": "system", "created_at": now_iso()}
+        try:   # G7-T (UANG-11) — `_id` tetap per sumber: dua sinkron bersamaan = satu entri
+            await db.intercompany_eliminations.insert_one({"_id": f"icelim:{source_key}", **doc})
+            return safe_doc(doc)
+        except DuplicateKeyError:
+            prev = await db.intercompany_eliminations.find_one({"source_non_trade_key": source_key}, {"_id": 0}) or doc
+    await db.intercompany_eliminations.update_one({"id": prev["id"]}, {"$set": payload})
+    await db.intercompany_eliminations.delete_many({"source_non_trade_key": source_key, "id": {"$ne": prev["id"]}})   # kembar lama
+    return safe_doc({**prev, **payload})

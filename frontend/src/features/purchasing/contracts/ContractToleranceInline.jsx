@@ -23,10 +23,10 @@ export default function ContractToleranceInline({ contract, canEdit, onSaved, on
   };
   if (!edit) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11.5px] tabular-nums" data-testid={`contract-tol-${contract.id}`}>
+      <span className="inline-flex items-center gap-1 text-fs-12 tabular-nums" data-testid={`contract-tol-${contract.id}`}>
         {formatQty(contract.shrinkage_pct || 0)}% / {shown}
         {canEdit && (
-          <button type="button" className="icon-button text-[#0058CC]" title="Ubah toleransi susut"
+          <button type="button" className="icon-button text-kn-action" title="Ubah toleransi susut"
             data-testid={`contract-tol-edit-${contract.id}`}
             onClick={(e) => { e.stopPropagation(); setVal(contract.tolerance_pct ?? ""); setEdit(true); }}><Pencil size={11} /></button>
         )}
@@ -35,11 +35,11 @@ export default function ContractToleranceInline({ contract, canEdit, onSaved, on
   }
   return (
     <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-      <input className="field !w-16 !py-0.5 text-[11px]" autoFocus value={val} inputMode="decimal" placeholder="global"
+      <input className="field !w-16 !py-0.5 text-fs-12" autoFocus value={val} inputMode="decimal" placeholder="global"
         data-testid={`contract-tol-input-${contract.id}`} onChange={(e) => setVal(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEdit(false); }} />
-      <span className="text-[11px]">%</span>
-      <button type="button" disabled={busy} className="icon-button text-[#1F7A3A]" data-testid={`contract-tol-save-${contract.id}`} onClick={save}><Check size={12} /></button>
+      <span className="text-fs-12">%</span>
+      <button type="button" disabled={busy} className="icon-button text-kn-success-text" data-testid={`contract-tol-save-${contract.id}`} onClick={save}><Check size={12} /></button>
       <button type="button" className="icon-button" data-testid={`contract-tol-cancel-${contract.id}`} onClick={() => setEdit(false)}><X size={12} /></button>
     </span>
   );

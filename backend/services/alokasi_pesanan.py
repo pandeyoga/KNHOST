@@ -17,10 +17,13 @@ sampai toko menyetujui (`sales_orders.lot_approvals`: siapa di toko, siapa yang 
   baris_kekurangan, tahanan_lot, penanda_lama, penanda_segar   baris kekurangan pesanan + `lot_hold`/`lot_wait`.
   simpan_pesanan               SATU pintu tulis `sales_orders.backorders`: roll yang ditahan menunggu persetujuan toko
                                dilepas begitu kekurangannya hilang atau mengecil (dijaga penjaga yang sama).
+  ikat_kedatangan              kekurangan yang bisa ditutup barang yang akan datang diikat ke dokumennya (G5-B).
 Pilihan saat checkout ada di `services/lot_checkout.py`; pencatatan persetujuan toko di `backorder_service.setujui_lot`.
 """
 from __future__ import annotations
 
+import logging
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -32,6 +35,7 @@ from services import pintu_status
 from services import roll_service
 from services.kota import kota_dari_lokasi, nama_kota, sama_kota
 
+logger = logging.getLogger(__name__)
 EPS = 0.01
 #: Pilihan saat tidak ada satu lot yang cukup (keputusan pemilik: tunggu, bagi kiriman per lot, atau minta persetujuan).
 PILIHAN: Tuple[Tuple[str, str, str], ...] = (
@@ -371,9 +375,9 @@ def tahanan_lot(info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 async def penanda_segar(ctx: KonteksPesanan, order: Dict[str, Any], product_id: str, kurang: float) -> Dict[str, Any]:
-    """Penanda baris kekurangan sesudah roll pesanan diubah orang (Ganti Roll, lepas sebagian): `lot_wait` dibawa,
-    `lot_hold` dihitung ulang dari stok sekarang."""
-    out = {k: v for k, v in penanda_lama(order, product_id).items() if k == "lot_wait"}
+    """Penanda baris kekurangan sesudah roll pesanan diubah orang (Ganti Roll, lepas sebagian): `lot_wait` dan kedatangan
+    yang sudah dijanjikan dibawa, `lot_hold` dihitung ulang dari stok sekarang."""
+    out = {k: v for k, v in penanda_lama(order, product_id).items() if k != "lot_hold"}
     tahan = tahanan_lot(await pratinjau(ctx, product_id, kurang)) if ctx.wajib_satu and kurang > EPS else None
     return {**out, **({"lot_hold": tahan} if tahan else {})}
 
@@ -389,10 +393,10 @@ def baris_kekurangan(item: Dict[str, Any], entity_id: str, kota: str, dicadangka
 
 
 def penanda_lama(order: Dict[str, Any], product_id: str) -> Dict[str, Any]:
-    """`lot_wait`/`lot_hold` baris kekurangan yang masih terbuka — dibawa saat baris itu disusun ulang."""
+    """`lot_wait`/`lot_hold`/`kedatangan` baris kekurangan yang masih terbuka — dibawa saat baris itu disusun ulang."""
     b = next((x for x in order.get("backorders") or [] if x.get("product_id") == product_id
               and x.get("status") != "fulfilled"), None) or {}
-    return {k: b[k] for k in ("lot_wait", "lot_hold") if b.get(k)}
+    return {k: b[k] for k in ("lot_wait", "lot_hold", "kedatangan") if b.get(k)}
 
 
 async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -405,7 +409,62 @@ async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Option
     if order and ({"backorders", "fulfillment_method", "fulfillment_site_id"} & isi.keys()
                   or isi.get("status") in DEAD_TRANSITIONS):
         await rapikan_tahanan(order)
+    if order and "backorders" in isi:
+        await ikat_kedatangan(order)
     return order
+
+
+@asynccontextmanager
+async def _kunci_kedatangan(entity_id: str, product_ids: Iterable[str]):
+    """Satu per satu per barang × PT (mutex yang sama dengan cadangan makloon, kedaluwarsa sendiri)."""
+    from services.makloon_roll_lock import _acquire, _release_mutex
+    pegang: List[str] = []
+    try:
+        for pid in sorted(set(product_ids)):
+            await _acquire(f"datang:{entity_id}:{pid}")
+            pegang.append(f"datang:{entity_id}:{pid}")
+        yield
+    finally:
+        for k in pegang:
+            await _release_mutex(k)
+
+
+async def ikat_kedatangan(order: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G5-B — ikat bagian kekurangan pesanan ini yang bisa ditutup barang yang akan datang, supaya barang yang sama tidak
+    dijanjikan dua kali. Pembagiannya dari `pasokan_bebas.baris` (satu hitungan); di sini hanya dicatat di baris
+    kekurangannya (`kedatangan`: [{source, doc_id, label, number, eta, qty, at}]), di bawah kunci per barang × PT: dua
+    pesanan bersamaan dilayani bergiliran dan yang kedua hanya mendapat sisanya. Ikut hilang bersama baris itu (batal,
+    dilepas, terisi). Selebihnya tetap Pending "belum ada pasokan". Tidak pernah menggagalkan pesanan: kalau tidak
+    sempat mengikat, kekurangannya tetap di antrean. → `pasokan_bebas.pasokan_pesanan`; `order["backorders"]` diperbarui."""
+    from services import pasokan_bebas as pb
+    if not pb.kekurangan_pesanan(order):
+        return []
+    try:
+        async with _kunci_kedatangan(order.get("entity_id") or "", pb.kekurangan_pesanan(order)):
+            order["backorders"] = (await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "backorders": 1}) or {}
+                                   ).get("backorders") or []
+            pasokan = await pb.pasokan_pesanan(order)
+            sisa = {p["product_id"]: [dict(k) for k in p["kedatangan"]] for p in pasokan}
+            for b in order["backorders"]:
+                butuh = float(b.get("backorder_qty") or 0)
+                if b.get("status") == "fulfilled" or butuh <= EPS or not b.get("id"):
+                    continue
+                lama = {(k["source"], k["doc_id"]): k.get("at") for k in b.get("kedatangan") or []}
+                baru = []
+                for k in sisa.get(b.get("product_id")) or []:
+                    n = round(min(k["qty"], butuh), 2)
+                    if n > EPS:
+                        baru.append({**k, "qty": n, "at": lama.get((k["source"], k["doc_id"])) or now_iso()})
+                        k["qty"], butuh = round(k["qty"] - n, 2), round(butuh - n, 2)
+                if baru != (b.get("kedatangan") or []):
+                    await db.sales_orders.update_one(
+                        {"id": order["id"], "backorders": {"$elemMatch": {"id": b["id"], "backorder_qty": b["backorder_qty"]}}},
+                        {"$set": {"backorders.$.kedatangan": baru}})
+                    b["kedatangan"] = baru
+            return pasokan
+    except Exception as exc:  # noqa: BLE001 — pesanan sudah tersimpan
+        logger.warning("[alokasi] kedatangan untuk %s belum terikat: %s", order.get("number"), exc)
+        return []
 
 
 async def rapikan_tahanan(order: Dict[str, Any]) -> int:

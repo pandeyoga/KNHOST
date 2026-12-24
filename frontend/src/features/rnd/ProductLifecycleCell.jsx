@@ -18,11 +18,11 @@ export default function ProductLifecycleCell({ product, canManage, onPatch, onDo
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const life = lifecycleMeta(product?.lifecycle);
-  const REASON = "Dirilis dari Master Produk — sample & harga sudah beres";
+  const REASON = "Dirilis dari daftar barang, sample dan harga sudah beres";
 
   const release = async (e) => {
     e.stopPropagation();
-    const ov = product.spec_id ? await specOverride(product.spec_id, "Rilis produk") : "";
+    const ov = product.spec_id ? await specOverride(product.spec_id, "Rilis barang") : "";
     if (ov === null) return;
     setBusy(true); setErr("");
     try {
@@ -30,7 +30,7 @@ export default function ProductLifecycleCell({ product, canManage, onPatch, onDo
       else await onPatch?.(product.id, { lifecycle: "produksi" });
       await onDone?.();
     } catch (ex) {
-      setErr(ex?.response?.data?.detail || "Gagal merilis produk ke produksi.");
+      setErr(ex?.response?.data?.detail || "Barang belum bisa dirilis. Coba lagi.");
     } finally { setBusy(false); }
   };
 
@@ -38,21 +38,21 @@ export default function ProductLifecycleCell({ product, canManage, onPatch, onDo
     <span className="inline-flex flex-wrap items-center gap-1"
       data-testid={`product-lifecycle-${product?.id}`}>
       <span className="status-pill" title={life.sellable
-        ? "Produk sah dipesan & dijual" : "Produk BELUM boleh masuk SO/PR/PO"}
+        ? "Boleh dipesan dan dijual" : "Belum boleh dipesan atau dijual"}
         style={{ background: `${life.tone}1A`, color: life.tone }}>
         {life.label}
       </span>
       {!life.sellable && canManage && (
-        <button className="secondary-button !px-1.5 !py-0.5 text-[10px]" disabled={busy}
+        <button className="secondary-button !px-1.5 !py-0.5 text-fs-12" disabled={busy}
           data-testid={`product-release-${product?.id}`} onClick={release}
           title={product?.spec_id
-            ? "Rilis lewat spesifikasi R&D asalnya (berjejak)"
-            : "Ubah tahap produk menjadi produksi"}>
+            ? "Rilis lewat spesifikasi asalnya"
+            : "Ubah tahap barang menjadi produksi"}>
           <Rocket size={10} /> {busy ? "…" : "Rilis ke produksi"}
         </button>
       )}
       {err && (
-        <span className="text-[10px] font-semibold text-[#C0392B]"
+        <span className="text-fs-12 font-semibold text-kn-danger-text"
           data-testid={`product-release-error-${product?.id}`}>{err}</span>
       )}
     </span>

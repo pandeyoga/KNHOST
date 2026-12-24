@@ -284,9 +284,10 @@ TRANSITION_STAMPS = {"approved": (("approved_at", "approved_by"),),
 
 async def so_transition(
     order_id: str, expected_from: List[str], new_status: str,
-    actor_name: str, action: str, extra_data: Dict[str, Any] = {}
+    actor_name: str, action: str, extra_data: Dict[str, Any] = {}, *, lepas_kunci: bool = True
 ) -> Dict[str, Any]:
-    """Transisi status SO terkontrol + audit. 409 yang MEMANDU bila status tak sesuai."""
+    """Transisi status SO terkontrol + audit. 409 yang MEMANDU bila status tak sesuai.
+    `lepas_kunci=False` (G7-T): kunci saga pemanggil dibiarkan, langkahnya masih ada sesudah status berganti."""
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
@@ -328,7 +329,7 @@ async def so_transition(
     # mencabut `saga_lock` bila endpoint pemanggil mengklaimnya (T-01 Opsi B).
     from services import alokasi_pesanan as ap   # G1-D — batal / tutup sisa: roll tahanan lot ikut dilepas
     order = await ap.simpan_pesanan({"id": order_id, "status": {"$in": expected_from}},
-                                    {"$set": update_data, "$unset": {"saga_lock": ""}})
+                                    {"$set": update_data, **({"$unset": {"saga_lock": ""}} if lepas_kunci else {})})
     if not order:
         raise HTTPException(status_code=409, detail={
             "code": "INVALID_TRANSITION",

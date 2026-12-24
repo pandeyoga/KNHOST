@@ -212,6 +212,7 @@ SCOPED_COLLECTIONS = {
     "fact_sales_lines",               # Tanya KN F1.1 — fakta baris penjualan per PT pesanan (turunan)
     "material_reservations",          # FIX-9 — cadangan bahan makloon per roll (field `owner_entity_id`)
     # Data latihan keuangan 18 Nov (sapuan statik baca-saja ke DB bersama): enam koleksi uang/buku ber-entitas lagi.
+    "niat_transaksi",                 # G7-T — niat dokumen yang sedang lahir (kwitansi, pesanan), milik PT dokumennya
     "store_credit_redemptions",       # pemakaian saldo kredit pelanggan (uang satu PT)
     "collection_followups",           # tindak lanjut penagihan per PT
     "credit_overrides",               # izin lewat batas kredit per pesanan (PT pesanan)

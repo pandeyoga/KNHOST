@@ -22,6 +22,11 @@ export const TEKS_AKRUAL_SEMUA_PT = "Pilih satu PT untuk membukukan akrual komis
 export const TEKS_AKRUAL_TIDAK_DIPAKAI = "PT ini mengakui beban komisi saat gaji diposting, jadi akrual bulanan tidak dipakai.";
 export const TEKS_AKRUAL_IZIN = "Membukukan akrual butuh akses Posting di modul Pengawasan Tim Sales & Kredit.";
 
+/** G7-T (SSOT-21) — akrual menutup bulan itu: komisi dari pesanan yang lunas sesudahnya pindah ke bulan berikutnya. */
+export function peringatanBulanBerjalan(bulan, kini = bulanIni()) {
+  return bulan >= kini ? `${formatPeriod(bulan)} belum berakhir. Setelah dibukukan, komisi dari pesanan yang lunas sesudah ini masuk ke bulan berikutnya.` : "";
+}
+
 /** Tombol akrual: { label, nilai, alasan } — alasan "" = boleh. */
 export function rencanaAkrual(st, bulan, bolehPosting) {
   const nama = formatPeriod(bulan);
@@ -37,7 +42,7 @@ export function rencanaAkrual(st, bulan, bolehPosting) {
 }
 
 export default function KartuAkrual({ canWrite, mode, pt, onStatus }) {
-  const [bulan, setBulan] = useState(bulanIni());
+  const [bulan, setBulan] = useState(() => pilihanBulan(bulanIni())[1].value);   // bawaan: bulan terakhir yang sudah selesai
   const [st, setSt] = useState(null);
   const [state, setState] = useState("loading");
   const [err, setErr] = useState("");
@@ -57,9 +62,10 @@ export default function KartuAkrual({ canWrite, mode, pt, onStatus }) {
   if (!canWrite) return <p className="text-fs-13 text-kn-text-2" data-testid="ins-accrual-all">{TEKS_AKRUAL_SEMUA_PT}</p>;
   if (!MODE_AKRU.includes(mode)) return <p className="text-fs-13 text-kn-text-2" data-testid="ins-accrual-na">{TEKS_AKRUAL_TIDAK_DIPAKAI}</p>;
   const rencana = rencanaAkrual(st, bulan, canCurrent("sales_force", "post"));
+  const berjalan = st?.posted ? "" : peringatanBulanBerjalan(bulan);
   const bukukan = async () => {
     const ok = await askConfirm({ title: `${rencana.label}?`,
-      message: `Beban komisi ${formatCurrency(rencana.nilai)} dibukukan ke buku ${pt}: Dr Beban Insentif Penjualan / Cr Hutang Insentif Penjualan.`,
+      message: `Beban komisi ${formatCurrency(rencana.nilai)} dibukukan ke buku ${pt}: Dr Beban Insentif Penjualan / Cr Hutang Insentif Penjualan.${berjalan ? ` ${berjalan}` : ""}`,
       confirmLabel: "Ya, bukukan" });
     if (!ok) return;
     setBusy(true); setMsg("");
@@ -86,6 +92,7 @@ export default function KartuAkrual({ canWrite, mode, pt, onStatus }) {
             {st?.posted ? <>Sudah dibukukan <span className="whitespace-nowrap">{formatCurrency(st.amount)}</span> (jurnal {st.journal_number || "—"}). Komisi otomatis saat ini <span className="whitespace-nowrap">{formatCurrency(st.estimate)}</span>.</>
               : <>Komisi otomatis {formatPeriod(bulan)} di {pt}: <span className="whitespace-nowrap font-semibold">{formatCurrency(st?.estimate)}</span>.</>}
           </p>
+          {berjalan && <div className="notice-bar warning" data-testid="ins-accrual-running"><span className="text-fs-12">{berjalan}</span></div>}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" data-testid="ins-accrual-post" className="primary-button btn-sm whitespace-nowrap"
               disabled={!!rencana.alasan || busy} onClick={bukukan}>{busy ? "Membukukan…" : rencana.label}</button>

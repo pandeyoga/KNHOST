@@ -23,29 +23,6 @@ export const STAGE_STATUS_LABEL = {
   done: "Selesai",
 };
 
-/** Kelas chip per status. Memakai palet yang SUDAH ada (kontrak UI/UX §4). */
-export const STAGE_STATUS_CLASS = {
-  pending: "border-[#E5E5EA] bg-white text-[#8E8E93]",
-  in_progress: "border-[#F0B429] bg-[#FFF8E6] text-[#8A5B00]",
-  done: "border-[#1F9D55] bg-[#E9F7EF] text-[#166534]",
-};
-
-/** Penyaring status PO di papan (nilai `?status=`). */
-export const PO_STATUS_TABS = [
-  { key: "open", label: "PO aktif" },
-  { key: "", label: "Semua" },
-  { key: "pending", label: "Menunggu kirim" },
-  { key: "receiving", label: "Sedang diterima" },
-  { key: "partial", label: "Diterima sebagian" },
-  { key: "completed", label: "Selesai" },
-];
-
-/** Ambil satu halaman papan (dipakai `usePagedList` untuk baris + ringkasan). */
-export async function fetchBoard(params = {}) {
-  const r = await axios.get(`${API}/purchase-orders/board`, { params });
-  return r.data || {};
-}
-
 /**
  * Tandai satu tahap PO. Mengembalikan **baris papan yang sudah diperbarui**
  * sehingga layar menyegarkan satu baris — bukan memuat ulang seluruh papan
@@ -60,14 +37,6 @@ export async function setStage(poId, { stage_code, status, note = "" }) {
 /** Pesan galat yang bisa dibaca manusia (detail dari server diutamakan). */
 export function apiText(e, fallback) {
   return e?.response?.data?.detail || e?.message || fallback;
-}
-
-/** Tanggal ISO → `21 Agu 2026` (kosong → "—"). */
-export function shortDate(value) {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 /** Tanggal + jam untuk tooltip jejak tahap ("siapa & kapan"). */

@@ -1,44 +1,34 @@
 /**
- * InspectionDetailPanel — FASE I · isi pop-up rincian **SPK Inspeksi & QC**.
+ * InspectionDetailPanel — FASE I · isi jendela SPK inspeksi: keterangan, barang yang diperiksa, penugasan, keputusan, lalu
+ * riwayat. Tombol langkah berikutnya (mulai, tutup, buka kembali) di kaki jendela.
  *
- * Semua aksi hidup di sini supaya daftar tetap sederhana: menugaskan petugas,
- * memulai pemeriksaan, mengisi hasil per baris, MELEPAS TAHANAN (manajer),
- * menutup dengan keputusan, dan membuka kembali — dua yang terakhir wajib ber-alasan.
- *
- * Tombol yang bukan wewenang peran ini **tidak dirender** — bukan dirender lalu
- * ditolak server (pelajaran “layar mati” dari `audit_sales_roles_ux`).
- *
- * Angka yang ditampilkan di sini adalah RINGKASAN dari dokumen; poin cacat & grade
- * dihitung mesin 4-point di server (§3.4 rencana MD-ERP) dan tidak pernah dihitung
- * ulang di layar — dua angka untuk satu fakta adalah kelas cacat yang paling sering
- * menipu di repo ini.
+ * Tombol yang bukan wewenang akun ini tidak ditampilkan. Angkanya ringkasan dari dokumen; poin cacat dan grade dihitung
+ * server, tidak dihitung ulang di layar.
  */
 import { useState } from "react";
 import { can } from "../../config/roles";
-import {
-  CheckCircle2, FlaskConical, Play, RotateCcw, User,
-} from "lucide-react";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
 import KNSelect from "../../components/KNSelect";
 import QtyDual from "../../components/QtyDual";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { notifySuccess } from "../../utils/feedback";
-import { formatDate } from "../../utils/formatters";
+import { formatDate, formatQty } from "../../utils/formatters";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import InspectLineModal from "./InspectLineModal";
 import InspectSheetGrid from "./InspectSheetGrid";
 import ReturnRemedyChoice, { remedyProblem } from "../wms/ReturnRemedyChoice";   // FIX-6 (D2)
-// Fase 4 · R3 — panel ini dipecah (658 → <500 baris) tanpa mengubah perilaku: tabel baris + bagian tanpa aksi.
 import InspectionLinesTable from "./InspectionLinesTable";
-import { InspectionHistory, localTs, Qc4Picker, Row } from "./InspectionDetailParts";
+import { InspectionHistory, localTs, Qc4Picker } from "./InspectionDetailParts";
+import { Bagian, DaftarNilai, Isian, KakiPanel } from "../purchasing/daftarBagian";
 import {
   apiText, assignInspection, finishInspection, INS_DECISION_LABEL,
   INS_KIND_LABEL, MD_QUALITY_KINDS,
   createQc4point, rejectHold, releaseHold, reopenInspection, startInspection,
 } from "./inspectionsApi";
 
-export default function InspectionDetailPanel({ doc, meta, currentUser, onChanged, onClose }) {
+export default function InspectionDetailPanel({ doc, meta, currentUser, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [assignee, setAssignee] = useState(doc.assigned_to || "");
@@ -95,7 +85,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
       onChanged?.(fresh);
       return fresh;
     } catch (e) {
-      setErr(apiText(e, "Aksi gagal."));
+      setErr(apiText(e, "Belum berhasil. Coba lagi."));
       return null;
     } finally { setBusy(false); }
   }
@@ -121,18 +111,18 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
 
   async function tutupDenganKeputusan() {
     if (!decision) return;
-    if (needsDisposition && !disposition) { setErr("Pilih tindakan untuk roll yang ditolak: retur ke supplier atau barang rusak."); return; }
+    if (needsDisposition && !disposition) { setErr("Pilih dulu roll yang ditolak dikembalikan atau dicatat rusak."); return; }
     if (needsRemedy && remedyProblem(remedy, remedyReason)) { setErr(remedyProblem(remedy, remedyReason)); return; }
-    if (partialMissing) { setErr("Diterima sebagian: centang roll yang DITOLAK (minimal satu, tidak semuanya)."); return; }
+    if (partialMissing) { setErr("Centang roll yang ditolak, paling sedikit satu dan tidak semuanya."); return; }
     if (acceptAllWithHeld) {
       if (acceptHoldBlocked) {
-        setErr(`${heldRolls.length} roll masih ditahan (${heldNos}) — pengaturan QC memblokir "Diterima seluruhnya". Pilih "Diterima sebagian"/"Ditolak" atau putus tahanannya dulu.`);
+        setErr(`${heldRolls.length} roll masih ditahan (${heldNos}). Pilih Diterima sebagian atau Ditolak, atau putuskan roll itu dulu.`);
         return;
       }
       const ok = await askConfirm({
-        title: "Terima seluruhnya walau ada roll ditahan?",
-        message: `${heldRolls.length} roll masih ditahan/gagal QC: ${heldNos}. Keputusan "Diterima seluruhnya" TIDAK melepas tahanan itu — roll tetap ditahan sampai diputus (lepas/tolak) di rincian SPK atau antrean barang ditahan. Jumlahnya dicatat di SPK.`,
-        confirmLabel: "Tetap terima seluruhnya",
+        title: "Terima semua walau ada roll ditahan?",
+        message: `${heldRolls.length} roll masih ditahan: ${heldNos}. Roll itu tetap ditahan sampai dilepas atau ditolak satu per satu.`,
+        confirmLabel: "Tetap terima semua",
         cancelLabel: "Kembali",
       });
       if (!ok) return;
@@ -142,8 +132,8 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
     if (decision === "tolak") {
       const alasan = await askReason({
         title: "Tolak hasil inspeksi",
-        message: `Sebutkan alasan penolakan ${doc.number}. Alasan ini dibaca supplier/mitra dan menjadi dasar klaim.`,
-        confirmLabel: "Tolak & tutup SPK",
+        message: `Mengapa ${doc.number} ditolak? Alasannya dibaca pemasok atau mitra dan jadi dasar klaim.`,
+        confirmLabel: "Tolak dan tutup SPK",
         reasonMinLength: minAlasan,
       });
       if (!alasan) return;
@@ -156,8 +146,8 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
 
   async function bukaKembali() {
     const alasan = await askReason({
-      title: "Buka kembali SPK inspeksi",
-      message: `Mengapa keputusan pada ${doc.number} dianulir? Alasan wajib — keputusan yang dibatalkan tanpa alasan menghapus jejak tanggung jawab.`,
+      title: `Buka kembali ${doc.number}?`,
+      message: "Keputusan sebelumnya dibatalkan. Tulis alasannya.",
       confirmLabel: "Buka kembali",
       reasonMinLength: minAlasan,
     });
@@ -168,7 +158,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
   async function lepasTahanan(line) {
     const alasan = await askReason({
       title: "Lepas tahanan barang",
-      message: `Barang ${line.roll_no || line.sku || "ini"} ditahan karena ${line.hold_reason || "selisih terhadap sample"}. Sebutkan dasar keputusan Anda — inilah satu-satunya catatan mengapa barang yang menyimpang tetap masuk gudang.`,
+      message: `${line.roll_no || line.sku || "Barang ini"} ditahan karena ${line.hold_reason || "berbeda dari sample"}. Tulis mengapa tetap boleh masuk gudang.`,
       confirmLabel: "Lepas tahanan",
       reasonMinLength: minAlasan,
     });
@@ -179,7 +169,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
   async function tolakBarang(line) {
     const alasan = await askReason({
       title: "Tolak barang yang ditahan",
-      message: `Barang ${line.roll_no || line.sku || "ini"} DITOLAK MD Quality dan tetap ditahan. Sebutkan alasannya — dibaca supplier/mitra sebagai dasar klaim.`,
+      message: `${line.roll_no || line.sku || "Barang ini"} ditolak dan tetap ditahan. Alasannya dibaca pemasok atau mitra dan jadi dasar klaim.`,
       confirmLabel: "Tolak barang",
       reasonMinLength: minAlasan,
     });
@@ -192,279 +182,147 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
     setLineOpen(ln);
   }
 
+  const sumber = [INS_KIND_LABEL[doc.kind] || doc.kind, doc.ref_doc_number && `dari ${doc.ref_doc_number}`, doc.supplier_name, doc.customer_name].filter(Boolean).join(", ");
+  const bisaMulai = canInspect && ["draft", "assigned"].includes(doc.status);
+  const bisaTutup = canDecide && ["assigned", "in_progress"].includes(doc.status);
+  const bisaBuka = canDecide && doc.status === "done" && !isRandom && !doc.quarantine_result;
+  const h = doc.quarantine_result;
+
   return (
-    <div data-testid="ins-detail-panel" className="grid gap-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p data-testid="ins-detail-number" className="text-fs-14 font-bold text-kn-text">
-            {doc.number}
-          </p>
-          <p className="text-fs-12 text-kn-text-2">
-            {INS_KIND_LABEL[doc.kind] || doc.kind}
-            {doc.ref_doc_number ? ` · sumber ${doc.ref_doc_number}` : ""}
-            {doc.supplier_name ? ` · ${doc.supplier_name}` : ""}
-            {doc.customer_name ? ` · ${doc.customer_name}` : ""}
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-1">
+    <div data-testid="ins-detail-panel" className="grid gap-5 px-0.5">
+      <header className="pr-12">
+        <h3 className="flex flex-wrap items-center gap-2 text-fs-16 font-semibold">
+          <span data-testid="ins-detail-number">{doc.number}</span>
           <StatusBadge status={doc.status} domain="inspection" testId="ins-detail-status" />
-          {summary.hold ? (
-            <StatusBadge status="hold" tone="danger" icon="lock" testId="ins-detail-hold-badge">{summary.hold} barang ditahan</StatusBadge>
-          ) : null}
-        </div>
-      </div>
+          {summary.hold ? <StatusBadge status="hold" tone="danger" icon="lock" testId="ins-detail-hold-badge">{summary.hold} barang ditahan</StatusBadge> : null}
+        </h3>
+        <p className="mt-0.5 text-fs-14 text-kn-text-2">{sumber}</p>
+      </header>
 
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="ins-detail-error" />}
-
+      {doc.status === "draft" && (canMdq || canInspect) && (
+        <p className="notice-bar warning" data-testid="ins-draft-hint"><span>SPK ini belum ditugaskan. Hasilnya baru bisa diisi sesudah petugasnya dipilih.</span></p>
+      )}
+      {doc.reject_reason && <p className="notice-bar warning"><span data-testid="ins-detail-reject-reason">Ditolak: {doc.reject_reason}</span></p>}
+      {h && (
+        <p className="notice-bar success"><span data-testid="ins-quarantine-result">
+          Diterima {formatQty(h.accepted_qty)}{h.rejected_qty > 0 && `, ditolak ${formatQty(h.rejected_qty)} ${h.purchase_return?.number ? `lewat retur ${h.purchase_return.number}` : "sebagai barang rusak"}`}
+        </span></p>
+      )}
       {mdOnly && (
-        <div data-testid="ins-md-only-note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5DDF3] bg-[#F7F2FF] px-3 py-2 text-fs-12 text-[#4B2A7A]">
-          <span>SPK ini khusus <b>MD Quality</b> (warna & handfeel). <b>QC 4-point</b> dikerjakan di SPK tersendiri — boleh kapan
-            saja; roll yang ditolak QC ditahan.</span>
+        <div data-testid="ins-md-only-note" className="notice-bar info flex-wrap justify-between gap-2">
+          <span>SPK ini untuk MD Quality: warna dan handfeel. Pemeriksaan 4 titik punya SPK sendiri dan boleh kapan saja.</span>
           {canQc && qc4Pick === null && (
-            <button data-testid="ins-create-qc4" className="secondary-button !h-8" disabled={busy}
-              onClick={() => setQc4Pick(lines.filter((ln) => ln.roll_id).map((ln) => ln.roll_id))}>
-              Buat SPK QC 4-point
-            </button>
+            <Button testId="ins-create-qc4" disabled={busy} onClick={() => setQc4Pick(lines.filter((ln) => ln.roll_id).map((ln) => ln.roll_id))}>Buat SPK 4 titik</Button>
           )}
         </div>
       )}
       {mdOnly && canQc && qc4Pick !== null && (
         <Qc4Picker lines={lines} pick={qc4Pick} setPick={setQc4Pick} busy={busy}
           onSubmit={async () => {
-            const fresh = await run(() => createQc4point({ inspection_id: doc.id, roll_ids: qc4Pick }),
-              `SPK QC 4-point dibuat untuk ${qc4Pick.length} roll.`);
+            const fresh = await run(() => createQc4point({ inspection_id: doc.id, roll_ids: qc4Pick }), `SPK 4 titik dibuat untuk ${qc4Pick.length} roll.`);
             if (fresh) setQc4Pick(null);
           }} />
       )}
+
+      <Bagian judul="Keterangan">
+        <DaftarNilai isi={[
+          ["Tanggal SPK", doc.spk_date && formatDate(doc.spk_date), "ins-detail-spk-date"],
+          ["Barang diperiksa", <QtyDual rolls={summary.rolls} measure={summary.measure} unit={summary.unit} testId="ins-detail-qty-dual" />, "ins-detail-qty"],
+          ["Petugas", doc.assigned_name || "Belum ditugaskan", "ins-detail-officer"],
+          ["Sudah diperiksa", `${summary.inspected || 0} dari ${summary.lines || 0}`, "ins-detail-inspected"],
+          ["Bagian", doc.bagian === "Bagian Inspect" ? "Bagian Inspeksi" : doc.bagian, "ins-detail-bagian"],
+          ["Total poin cacat", summary.points_total ? formatQty(summary.points_total) : "", "ins-detail-points"],
+          ["Mulai diperiksa", localTs(doc.started_at), "ins-detail-started"],
+          ["Beda warna, beda handfeel", `${summary.color_mismatch || 0}, ${summary.handfeel_mismatch || 0}`, "ins-detail-mismatch"],
+          ["Selesai", localTs(doc.finished_at), "ins-detail-finished"],
+          ["Keputusan", doc.decision_label || "Belum diputuskan", "ins-detail-decision"],
+          sampling.part && [sampling.part === "md_quality" ? "Dicek MD Quality" : "Diperiksa 4 titik",
+            <span className={sampling.checked >= sampling.required ? "" : "text-kn-warning-text"}>{sampling.checked} dari {sampling.total} roll, wajib {sampling.required}</span>, "ins-detail-sampling"],
+          ["Sample acuan", doc.baseline_sample_number ? `${doc.baseline_sample_number}${doc.baseline_color ? `, ${doc.baseline_color}` : ""}` : "Belum ada", "ins-detail-baseline"],
+        ]} />
+        {sampling.part && sampling.total > sampling.checked && (
+          <p className="mt-1.5 text-fs-12 text-kn-text-2">{sampling.part === "md_quality" ? "Roll yang tidak dicek diloloskan dengan tanda sampling." : "Roll yang tidak dicek dikeluarkan dari SPK saat ditutup."}</p>
+        )}
+        {!doc.baseline_sample_number && <p className="mt-1.5 text-fs-12 text-kn-text-2">Belum ada sample ACC untuk barang ini, jadi warna dan handfeel dicatat sebagai pengamatan, bukan perbandingan.</p>}
+      </Bagian>
+
       {(isQc4 || isRandom) && canQc && (
         <InspectSheetGrid doc={doc} meta={meta} editable={["assigned", "in_progress"].includes(doc.status)}
-          onSaved={(fresh) => { notifySuccess("Berhasil", "Lembar inspect tersimpan."); onChanged?.(fresh); }} />
+          onSaved={(fresh) => { notifySuccess("Berhasil", "Lembar inspeksi tersimpan."); onChanged?.(fresh); }} />
       )}
 
-      {/* Acuan penilaian — tanpa menyebut NAMA sample-nya, kolom “warna sesuai?”
-          hanya berisi pendapat yang tidak bisa diperiksa ulang siapa pun. */}
-      <div className="section-card section-pad">
-        <div className="flex items-start gap-2">
-          <FlaskConical size={14} className="mt-0.5 shrink-0 text-kn-special-text" />
-          <div>
-            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">
-              Acuan penilaian
-            </p>
-            <p data-testid="ins-detail-baseline" className="mt-0.5 text-fs-12 text-kn-neutral">
-              {doc.baseline_sample_number
-                ? `Sample ${doc.baseline_sample_number}${doc.baseline_color ? ` · ${doc.baseline_color}` : ""}`
-                : "Belum ada sample yang di-ACC untuk barang ini — hasil warna & handfeel dicatat sebagai pengamatan, bukan pembandingan."}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-2">
-        <div className="section-card section-pad">
-          <Row label="Tanggal SPK" testId="ins-detail-spk-date">{doc.spk_date ? formatDate(doc.spk_date) : "—"}</Row>
-          <Row label="Petugas inspect" testId="ins-detail-officer">
-            {doc.assigned_name || "Belum ditugaskan"}
-          </Row>
-          <Row label="Bagian" testId="ins-detail-bagian">{doc.bagian === "Bagian Inspect" ? "Bagian Inspeksi" : (doc.bagian || "—")}</Row>
-          <Row label="Mulai diperiksa" testId="ins-detail-started">
-            {localTs(doc.started_at) || "—"}
-          </Row>
-          <Row label="Selesai" testId="ins-detail-finished">
-            {localTs(doc.finished_at) || "—"}
-          </Row>
-        </div>
-        <div className="section-card section-pad">
-          <Row label="Barang diperiksa" testId="ins-detail-qty">
-            <QtyDual rolls={summary.rolls} measure={summary.measure} unit={summary.unit}
-              testId="ins-detail-qty-dual" />
-          </Row>
-          <Row label="Baris sudah diperiksa" testId="ins-detail-inspected">
-            {summary.inspected || 0} dari {summary.lines || 0}
-          </Row>
-          {sampling.part && (
-            <Row label={sampling.part === "md_quality" ? "Dicek MD Quality" : "Diperiksa QC 4-point"} testId="ins-detail-sampling">
-              <span className={sampling.checked >= sampling.required ? "text-kn-success-solid" : "text-[#8A5300]"}>
-                {sampling.checked}/{sampling.total} roll dicek (wajib {sampling.required})
-              </span>
-              {sampling.part === "md_quality" && sampling.total > sampling.checked && (
-                <span className="block text-fs-12 font-normal text-kn-text-2">roll yang tidak dicek lolos bertanda “MDQ sampling”</span>
-              )}
-              {sampling.part === "qc" && sampling.total > sampling.checked && (
-                <span className="block text-fs-12 font-normal text-kn-text-2">roll yang tidak dicek dikeluarkan dari SPK saat ditutup</span>
-              )}
-            </Row>
-          )}
-          <Row label="Total poin cacat" testId="ins-detail-points">
-            {summary.points_total ? summary.points_total : "—"}
-          </Row>
-          <Row label="Selisih warna / handfeel" testId="ins-detail-mismatch">
-            {summary.color_mismatch || 0} / {summary.handfeel_mismatch || 0}
-          </Row>
-          <Row label="Keputusan" testId="ins-detail-decision">
-            {doc.decision_label || "Belum diputuskan"}
-          </Row>
-        </div>
-      </div>
-
-      {doc.reject_reason ? (
-        <div className="section-card section-pad border-l-2 border-l-[#FF3B30]">
-          <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">
-            Alasan penolakan
-          </p>
-          <p data-testid="ins-detail-reject-reason" className="mt-0.5 text-fs-12 text-kn-neutral">
-            {doc.reject_reason}
-          </p>
-        </div>
-      ) : null}
-
-      {/* ── BARIS PEMERIKSAAN ── */}
       <InspectionLinesTable doc={doc} lines={lines} open={open} busy={busy} mdOnly={mdOnly} isMdKind={isMdKind}
         isRandom={isRandom} isQc4={isQc4} canMdq={canMdq} canQc={canQc} canInspectAll={canInspectAll}
         canReleaseHold={canReleaseHold} onOpenLine={bukaBaris} onRelease={lepasTahanan} onReject={tolakBarang} />
 
-      {/* ── AKSI ── */}
-      <div className="section-card section-pad grid gap-2">
-        <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Tindakan</p>
-
-        {canAssign && open && (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_160px_auto] sm:items-end">
-            <label className="block">
-              <span className="field-label">Tugaskan ke petugas inspect</span>
-              <KNSelect data-testid="ins-assign-select" value={assignee}
-                onValueChange={setAssignee} options={meta?.officers || []}
-                className="field" placeholder="Pilih petugas" />
-            </label>
-            <label className="block">
-              <span className="field-label">Bagian</span>
-              <input data-testid="ins-assign-bagian" className="field" value={bagian}
-                onChange={(e) => setBagian(e.target.value)} placeholder="mis. Bagian Inspeksi" />
-            </label>
-            <button data-testid="ins-assign-button" className="primary-button"
-              disabled={busy || !assignee}
-              onClick={() => run(() => assignInspection(doc.id, assignee, bagian),
-                                 "SPK ditugaskan.")}>
-              <User size={13} /> Tugaskan
-            </button>
+      {canAssign && open && (
+        <Bagian judul="Penugasan">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
+            <Isian label="Petugas"><KNSelect data-testid="ins-assign-select" value={assignee} onValueChange={setAssignee} options={meta?.officers || []} className="field" placeholder="Pilih petugas" /></Isian>
+            <Isian label="Bagian"><input data-testid="ins-assign-bagian" className="field" value={bagian} onChange={(e) => setBagian(e.target.value)} placeholder="Contoh: Bagian Inspeksi" /></Isian>
+            <Button jenis={doc.status === "draft" ? "utama" : undefined} testId="ins-assign-button" disabled={busy || !assignee}
+              onClick={() => run(() => assignInspection(doc.id, assignee, bagian), "SPK ditugaskan.")}>{doc.assigned_to ? "Ubah penugasan" : "Tugaskan"}</Button>
           </div>
-        )}
+        </Bagian>
+      )}
 
-        {doc.status === "draft" && (canMdq || canInspect) && (
-          <p className="rounded-md bg-[#FFF7EC] px-2 py-1 text-fs-12 text-kn-warning-text" data-testid="ins-draft-hint">
-            SPK belum ditugaskan — tugaskan petugas inspect dulu; hasil MD Quality / QC baru bisa diisi sesudahnya.
-          </p>
-        )}
-        <div className="flex flex-wrap items-end gap-2">
-          {/* UAT 24 Okt (audit UI tahap 2) — dulu aktif pada SPK draf tanpa petugas lalu ditolak server. */}
-          {canInspect && ["draft", "assigned"].includes(doc.status) && (
-            <button data-testid="ins-start-button" className="secondary-button" disabled={busy || !doc.assigned_to}
-              title={!doc.assigned_to ? "Tugaskan petugas inspect dulu" : undefined}
-              onClick={() => run(() => startInspection(doc.id), "Pemeriksaan dimulai.")}>
-              <Play size={13} /> Mulai periksa
-            </button>
+      {bisaTutup && (
+        <Bagian judul="Keputusan akhir">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Isian label="Keputusan"><KNSelect data-testid="ins-decision-select" value={decision} onValueChange={setDecision} options={decisionOptions} className="field" placeholder="Pilih keputusan" /></Isian>
+            {needsDisposition && (
+              <Isian label="Roll yang ditolak"><KNSelect data-testid="ins-reject-disposition" value={disposition} onValueChange={setDisposition}
+                options={isMakloonQc   // hasil makloon: tuntutan ke mitra lewat Klaim Selisih MKO, bukan Nota Debit
+                  ? [{ value: "damaged", label: "Simpan sebagai barang rusak, klaim di order makloon" }]
+                  : [{ value: "return", label: "Kembalikan ke pemasok (nota debit)" }, { value: "damaged", label: "Simpan sebagai barang rusak" }]}
+                className="field" placeholder="Pilih tindakan" /></Isian>
+            )}
+          </div>
+          {isPoReceipt && decision === "terima_sebagian" && (
+            <div className="mt-3" data-testid="ins-reject-rolls">
+              <p className="field-label">Centang roll yang ditolak</p>
+              <div className="flex flex-wrap gap-x-5">
+                {lines.filter((ln) => ln.roll_id).map((ln) => (
+                  <label key={ln.id} className="inline-flex min-h-touch cursor-pointer items-center gap-2 text-fs-14">
+                    <input type="checkbox" className="h-4 w-4 accent-kn-action" data-testid={`ins-reject-roll-${ln.id}`} checked={rejectedRolls.includes(ln.roll_id)} onChange={() => toggleRejected(ln.roll_id)} />
+                    {ln.roll_no}, {formatQty(ln.quantity)} {ln.unit}{ln.grade_after ? `, grade ${ln.grade_after}` : ""}
+                  </label>
+                ))}
+              </div>
+            </div>
           )}
-
-          {canDecide && ["assigned", "in_progress"].includes(doc.status) && (
-            <>
-              <label className="block w-60">
-                <span className="field-label">Keputusan akhir</span>
-                <KNSelect data-testid="ins-decision-select" value={decision}
-                  onValueChange={setDecision} options={decisionOptions}
-                  className="field" placeholder="Pilih keputusan" />
-              </label>
-              {needsDisposition && (
-                <label className="block w-64">
-                  <span className="field-label">Roll ditolak dijadikan</span>
-                  <KNSelect data-testid="ins-reject-disposition" value={disposition} onValueChange={setDisposition}
-                    options={isMakloonQc   // hasil makloon: tuntutan ke mitra lewat Klaim Selisih MKO, bukan Nota Debit
-                      ? [{ value: "damaged", label: "Barang rusak (simpan di gudang · klaim ke mitra di Order Makloon)" }]
-                      : [{ value: "return", label: "Retur ke supplier (Nota Debit)" },
-                         { value: "damaged", label: "Barang rusak (simpan di gudang)" }]}
-                    className="field" placeholder="Pilih tindakan" />
-                </label>
-              )}
-              {needsRemedy && (
-                <div className="w-full max-w-md">
-                  <ReturnRemedyChoice testId="ins-return-remedy" value={remedy} reason={remedyReason}
-                    onChange={setRemedy} onReason={setRemedyReason} />
-                </div>
-              )}
-              <button data-testid="ins-finish-button" className="primary-button"
-                disabled={busy || !decision || (needsDisposition && !disposition) || partialMissing
-                  || (needsRemedy && !!remedyProblem(remedy, remedyReason))
-                  || (acceptAllWithHeld && acceptHoldBlocked)}
-                title={acceptAllWithHeld && acceptHoldBlocked ? "Pengaturan QC memblokir 'Diterima seluruhnya' selama masih ada roll ditahan" : undefined}
-                onClick={tutupDenganKeputusan}>
-                <CheckCircle2 size={13} /> Tutup SPK
-              </button>
-              {acceptAllWithHeld && (
-                <p data-testid="ins-held-warning"
-                  className={`w-full rounded-md px-2 py-1 text-fs-12 ${acceptHoldBlocked ? "bg-[#FDECEA] text-[#9B1C1C]" : "bg-[#FFF7EC] text-kn-warning-text"}`}>
-                  {heldRolls.length} roll masih ditahan/gagal QC ({heldNos}). “Diterima seluruhnya” tidak melepas tahanannya
-                  {acceptHoldBlocked ? " — diblokir pengaturan QC: pilih “Diterima sebagian”/“Ditolak” atau putus tahanannya dulu."
-                    : " — Anda akan diminta konfirmasi."}
-                </p>
-              )}
-              {isPoReceipt && (
-                <p className="w-full text-fs-12 text-[#4A4A52]" data-testid="ins-quarantine-note">
-                  Keputusan ini langsung memutus karantina: roll diterima → stok tersedia (grade hasil 4-point),
-                  roll ditolak → retur ke supplier atau barang rusak. Tidak ada keputusan kedua di antrean karantina.
-                </p>
-              )}
-              {isPoReceipt && decision === "terima_sebagian" && (
-                <div className="w-full rounded-md border border-[#EFF0F2] p-2" data-testid="ins-reject-rolls">
-                  <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Centang roll yang DITOLAK:</p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1">
-                    {lines.filter((ln) => ln.roll_id).map((ln) => (
-                      <label key={ln.id} className="inline-flex items-center gap-1 text-fs-12">
-                        <input type="checkbox" data-testid={`ins-reject-roll-${ln.id}`}
-                          checked={rejectedRolls.includes(ln.roll_id)} onChange={() => toggleRejected(ln.roll_id)} />
-                        {ln.roll_no} · {ln.quantity} {ln.unit}{ln.grade_after ? ` · grade ${ln.grade_after}` : ""}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {doc.quarantine_result && (
-            <p className="w-full rounded-md bg-[#F1FBF4] px-2 py-1 text-fs-12 text-kn-success-text" data-testid="ins-quarantine-result">
-              Karantina diputus: diterima {doc.quarantine_result.accepted_qty}
-              {doc.quarantine_result.rejected_qty > 0 && <> · ditolak {doc.quarantine_result.rejected_qty}
-                {doc.quarantine_result.purchase_return?.number ? ` → retur ${doc.quarantine_result.purchase_return.number}` : " (barang rusak)"}</>}
+          {needsRemedy && <div className="mt-3"><ReturnRemedyChoice testId="ins-return-remedy" value={remedy} reason={remedyReason} onChange={setRemedy} onReason={setRemedyReason} /></div>}
+          {acceptAllWithHeld && (
+            <p data-testid="ins-held-warning" className={`notice-bar mt-3 ${acceptHoldBlocked ? "danger" : "warning"}`}>
+              <span>{heldRolls.length} roll masih ditahan ({heldNos}) dan tetap ditahan walau diterima seluruhnya.
+                {acceptHoldBlocked ? " Pengaturan QC tidak membolehkannya. Pilih Diterima sebagian atau Ditolak, atau putuskan roll itu dulu." : " Anda akan diminta memastikan."}</span>
             </p>
           )}
+          {isPoReceipt && <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="ins-quarantine-note">Keputusan ini langsung berlaku untuk barang yang ditahan: yang diterima jadi stok, yang ditolak dikembalikan atau dicatat rusak.</p>}
+        </Bagian>
+      )}
 
-          {canDecide && doc.status === "done" && !isRandom && !doc.quarantine_result && (
-            <button data-testid="ins-reopen-button" className="secondary-button" disabled={busy}
-              onClick={bukaKembali}>
-              <RotateCcw size={13} /> Buka kembali
-            </button>
-          )}
+      {/* Cetak / tanda tangan lewat PLATFORM DOKUMEN (G-4). SPK draf (belum ada petugas) belum bisa dicetak. */}
+      {doc.status !== "draft" && (
+        <Bagian judul="Dokumen"><DocumentActionsBar docType="inspection_spk" sourceId={doc.id} entityId={doc.entity_id} number={doc.number} currentUser={currentUser} /></Bagian>
+      )}
 
-        </div>
-
-        {/* Cetak / tanda tangan lewat PLATFORM DOKUMEN (G-4) — bukan mesin PDF sendiri.
-            UAT 24 Okt (audit UI tahap 2): SPK draf (belum ada petugas) belum bisa dicetak/ditandatangani/dikirim. */}
-        <div className="border-t border-[#EFF0F2] pt-2">
-          {doc.status === "draft" ? (
-            <p data-testid="ins-doc-actions-draft" className="text-fs-12 text-[#8E8E93]">
-              Cetak, tanda tangan, dan kirim SPK tersedia setelah petugas ditugaskan.
-            </p>
-          ) : (
-            <DocumentActionsBar docType="inspection_spk" sourceId={doc.id}
-              entityId={doc.entity_id} number={doc.number} currentUser={currentUser} />
-          )}
-        </div>
-        <div className="flex justify-end border-t border-[#EFF0F2] pt-2">
-          <button data-testid="ins-detail-close" className="secondary-button" onClick={onClose}>
-            Tutup
-          </button>
-        </div>
-      </div>
-
-      {/* ── RIWAYAT ── */}
       <InspectionHistory doc={doc} />
+
+      {(bisaMulai || bisaTutup || bisaBuka) && (
+        <KakiPanel>
+          {bisaBuka && <Button testId="ins-reopen-button" disabled={busy} onClick={bukaKembali}>Buka kembali</Button>}
+          {bisaMulai && <Button testId="ins-start-button" disabled={busy || !doc.assigned_to} title={!doc.assigned_to ? "Tugaskan petugasnya dulu" : undefined}
+            onClick={() => run(() => startInspection(doc.id), "Pemeriksaan dimulai.")}>Mulai periksa</Button>}
+          {bisaTutup && (
+            <Button jenis="utama" testId="ins-finish-button" onClick={tutupDenganKeputusan}
+              disabled={busy || !decision || (needsDisposition && !disposition) || partialMissing
+                || (needsRemedy && !!remedyProblem(remedy, remedyReason)) || (acceptAllWithHeld && acceptHoldBlocked)}
+              title={!decision ? "Pilih keputusan akhirnya dulu" : acceptAllWithHeld && acceptHoldBlocked ? "Masih ada roll yang ditahan" : undefined}>Tutup SPK</Button>
+          )}
+        </KakiPanel>
+      )}
 
       <InspectLineModal
         open={Boolean(lineOpen)} onClose={() => setLineOpen(null)}

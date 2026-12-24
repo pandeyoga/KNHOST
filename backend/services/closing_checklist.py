@@ -112,7 +112,7 @@ async def _posting_gagal(k: Konteks) -> Dict[str, Any]:
     from services import posting_registry as reg
     per_jenis: Dict[str, int] = {}
     for kind, spec in reg.KINDS.items():
-        q = {**spec["failed_query"], spec["entity_field"]: k.entity_id}
+        q = {"$and": [reg.panel_query(kind), {spec["entity_field"]: k.entity_id}]}   # G7-T — juga proses yang terhenti
         proj = {"_id": 0, **{f: 1 for f in FIELD_TANGGAL}}
         if spec.get("per_step"):
             proj[spec.get("items_field") or "steps"] = 1
@@ -122,7 +122,7 @@ async def _posting_gagal(k: Konteks) -> Dict[str, Any]:
             if tgl and tgl[:10] > k.end:
                 continue   # dokumen sesudah periode ini
             if spec.get("per_step"):
-                n += sum(1 for st in d.get(spec.get("items_field") or "steps") or [] if st.get("gl_status") == "failed")
+                n += len(reg.rows_of(kind, d))
             else:
                 n += 1
         if n:

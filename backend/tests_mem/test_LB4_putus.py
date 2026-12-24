@@ -768,6 +768,8 @@ async def test_R10c_klaim_disalip_pekerja_hidup_tetap_satu_kwitansi(klien, db, s
     w1 = asyncio.create_task(prs.terima(await _laporan(db, rep["id"]), await _so(db, so["id"]), _aktor_fin(siap)))
     await asyncio.wait_for(macet.wait(), 10)
     await db.payment_reports.update_one({"id": rep["id"]}, {"$set": {"claim.at": _klaim(prs.KLAIM_BASI_MENIT + 1)["at"]}})
+    # G7-T — catatan niat kwitansinya lahir bersama klaim itu, jadi ikut menua.
+    await db.niat_transaksi.update_many({}, {"$set": {"updated_at": _klaim(prs.KLAIM_BASI_MENIT + 1)["at"]}})
     w2 = await prs.terima(await _laporan(db, rep["id"]), await _so(db, so["id"]), _aktor_fin(siap))   # ambil alih
     assert w2["report"]["status"] == "diterima"
     bangun.set()
