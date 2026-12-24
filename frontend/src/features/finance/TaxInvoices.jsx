@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { Printer, Hash, Copy, Ban, AlertTriangle, Eye, Send, Trash2 } from "lucide-react";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { docDpp, usesDppNilaiLain, dppFactorText, taxRuleRows } from "../../utils/taxBreakdown";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
@@ -434,7 +434,7 @@ function IsiFaktur({ fkt, currentUser, perms, onOpenCustomer }) {
           empty="Faktur ini tidak membawa rincian barang."
           columns={[
             { key: "product_name", header: "Barang", mobile: "title", render: (r) => [r.product_name || "—", r.sku].filter(Boolean).join(" · ") },
-            { key: "quantity", header: "Jumlah", align: "right", mobile: "subtitle", render: (r) => `${Number(r.quantity || 0)} ${r.unit || ""}`.trim() },
+            { key: "quantity", header: "Jumlah", align: "right", mobile: "subtitle", render: (r) => `${formatQty(r.quantity)} ${r.unit || ""}`.trim() },
             { key: "price", header: "Harga", align: "right", mobile: "subtitle", render: (r) => formatCurrency(r.price) },
             { key: "line_total", header: "Subtotal", align: "right", mobile: "amount", render: (r) => formatCurrency(r.line_total ?? r.subtotal) },
           ]} />
