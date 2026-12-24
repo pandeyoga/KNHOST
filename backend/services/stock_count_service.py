@@ -42,6 +42,13 @@ async def scope_qty(product_id: str, warehouse_id: str, owner: str, bin_id: str 
     return round(float(rows[0]["q"]) if rows else 0.0, 2)
 
 
+async def owners_in_scope(product_id: str, warehouse_id: str, bin_id: str = "") -> List[str]:
+    """G3-A — PT yang memiliki barang ini secara fisik di tempat hitung (gudang, atau satu rak bila `bin_id` diisi)."""
+    q = _scope_q(product_id, warehouse_id, "", bin_id)
+    q.pop("owner_entity_id")
+    return sorted(o for o in await db.inventory_rolls.distinct("owner_entity_id", q) if o)
+
+
 def valid_qty(v: Any) -> float:
     try:
         f = float(v)

@@ -10,7 +10,8 @@ Opname (item & roll) — `mode` ∈ {item (kosong), roll}:
     (buat) ─▶ open ─kirim─▶ submitted ─setujui─▶ approved | approved_with_exceptions
                ▲              └─tolak─▶ rejected
                └── buka kembali (hitung ulang) ── submitted | rejected
-    open (mode roll) ─finalisasi─▶ approved | approved_with_exceptions          (sesi tindak lanjut lahir `open`)
+    open | submitted (mode roll) ─finalisasi─▶ approved | approved_with_exceptions   (sesi tindak lanjut lahir `open`;
+                                  G3-A — aturan persetujuan & kontrol dua orangnya sama dengan "setujui")
 
 Pendaftaran awal — `mode=registration` (endpoint opname biasa menolak sesi ini, FIX-3a STM-IN-03):
     (buat) ─▶ draft ─mulai (beku)─▶ running ─ajukan─▶ pending_approval ─setujui semua kelompok─▶ approved[_with_exceptions]
@@ -43,7 +44,7 @@ OPNAME: Dict[str, Dict[str, tuple]] = {
     "reopen": {"from": ("submitted", "rejected"), "to": ("open",)},
     "approve": {"from": ("submitted",), "to": FINAL},
     "reject": {"from": ("submitted",), "to": ("rejected",)},
-    "roll_finalize": {"from": ("open",), "to": FINAL},
+    "roll_finalize": {"from": ("open", "submitted"), "to": FINAL},
 }
 REGISTRATION: Dict[str, Dict[str, tuple]] = {
     "reg_create": {"from": ("",), "to": ("draft",)},
