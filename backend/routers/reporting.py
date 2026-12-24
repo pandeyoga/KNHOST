@@ -40,7 +40,7 @@ async def stock_aging(request: Request, days_threshold: int = 30,
                       entity_id: Optional[str] = Query(None)) -> Any:
     """Products with no inventory movement in last N days (per entitas pemilik stok).
     G5-D — semua saldo diperiksa (dulu 1.000 saldo pertama). `page`/`page_size`/`q` = satu halaman (`items`, `total`)."""
-    await require_permission(request, "reports", "view")   # PR-T5 — dulu `product.view`; pemanggilnya layar Ringkasan
+    actor = await require_permission(request, "reports", "view")   # PR-T5 — dulu `product.view`; pemanggilnya layar Ringkasan
     ctx = await entity_ctx(request)
     bal_scope = resolve_list_scope("inventory_balances", {"on_hand_qty": {"$gt": 0}}, ctx, entity_id)
     balances = await db.inventory_balances.find(bal_scope, {
@@ -96,8 +96,10 @@ async def stock_aging(request: Request, days_threshold: int = 30,
     hal = result
     if is_paged(request):
         page, page_size, q, _ = get_page_params(request)
-        if q:
-            result = [r for r in result if q.lower() in f"{r['product_name']} {r['sku']} {r['warehouse_name']}".lower()]
+        if q.strip():   # barangnya dicari dengan aturan katalog (kode dan nama seperti yang terlihat), atau nama gudangnya
+            from services.katalog_service import lewat_cari
+            cocok = {p["id"] async for p in db.products.find(await lewat_cari({"id": {"$in": pids}}, q.strip(), actor), {"_id": 0, "id": 1})}
+            result = [r for r in result if r["product_id"] in cocok or q.strip().lower() in r["warehouse_name"].lower()]
         jawab = paginate_list(result, page, page_size)
         hal = jawab["items"]
     satuan = await _satuan_produk(list({r["product_id"] for r in hal}))   # G7-L7 — stok fisik ditulis bersama satuannya

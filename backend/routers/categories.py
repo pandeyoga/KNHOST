@@ -19,6 +19,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from db import db
+from services import master_status
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 
@@ -150,6 +151,7 @@ async def update_category(category_id: str, payload: GenericPatch, request: Requ
     actor = await require_permission(request, "product", "update")
     allowed = ["code", "kode2", "name", "base_unit", "description", "sort_order", "status"]
     data = {k: v for k, v in payload.data.items() if k in allowed}
+    await master_status.periksa("product_categories", data, category_id)
     if "name" in data:
         data["name"] = (data["name"] or "").strip()
         if not data["name"]:

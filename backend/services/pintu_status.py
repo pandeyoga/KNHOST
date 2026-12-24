@@ -8,6 +8,13 @@ Pengganti langsung untuk `db.<koleksi>.update_one(...)` / `find_one_and_update(.
     r = await pintu_status.tulis_banyak("sales_orders", saring, ubah)                                    # satu kejadian per dokumen
     r = await pintu_status.ganti("makloon_orders", saring, dokumen)                                      # `replace_one`
 
+KEPUTUSAN HANYA BERHASIL SEKALI (G2-C, SKM-15). Setujui, tolak, batal, kirim, dan sejenisnya menyebut status yang tadi
+diperiksa: `hanya_dari=doc["status"]` (satu status, daftar status, atau syarat lain berbentuk saringan). Tulisannya terjadi
+hanya bila dokumen masih begitu DAN tidak sedang dipegang proses lain (`saga_lock`); yang kalah mendapat 409 dan tidak
+mengubah apa pun. Tulis dulu keputusannya, baru efek sampingnya (notifikasi, dokumen turunan), supaya yang kalah tidak
+meninggalkan jejak. Keputusan yang harus menulis dokumen lain LEBIH DULU memakai `atomic_claim.claim`.
+    await pintu_status.tulis("rfqs", {"id": rid}, {"$set": {"status": "cancelled"}}, hanya_dari=rfq["status"])
+
 Tanpa `aktor`, pelakunya = pengguna permintaan yang sedang berjalan. Pekerjaan otomatis yang kebetulan berjalan di permintaan
 seseorang menyebut `aktor="Sistem"` (atau dibungkus `doc_events.oleh_sistem()`); orangnya tertulis di catatannya sebagai
 pemicu ("dipicu oleh …").
@@ -27,11 +34,13 @@ from pymongo import ReturnDocument
 
 import doc_status_registry as kamus
 from db import db
+from services.atomic_claim import LOCK, tolak_kalah
 from services.doc_events import catat_kejadian, catat_tenggat, keterangan, sedang_ditulis
 
 log = logging.getLogger("pintu_status")
 
 _BANYAK = 5000
+_BEBAS: Any = object()   # `hanya_dari` tidak diisi: tulisan biasa, bukan keputusan
 
 
 def _field(koleksi: str) -> str:
@@ -50,6 +59,23 @@ def _status_baru(koleksi: str, ubah: Any) -> Optional[str]:
     return str(isi[f] or "") if f in isi else None
 
 
+def _bersyarat(koleksi: str, saring: Dict[str, Any], hanya_dari: Any) -> Dict[str, Any]:
+    """Saringan keputusan: keadaan yang tadi diperiksa pemanggil, dan dokumennya tidak sedang dipegang proses lain. Pemilik
+    kunci menyebut kuncinya sendiri di `saring` (`saga_lock.token`)."""
+    if hanya_dari is _BEBAS:
+        return saring
+    if not isinstance(hanya_dari, dict):
+        hanya_dari = {_field(koleksi) or "status": {"$in": list(hanya_dari)} if isinstance(hanya_dari, (list, tuple, set, frozenset))
+                      else hanya_dari}
+    bebas = {} if any(k.split(".")[0] == LOCK for k in saring) else {LOCK: {"$exists": False}}
+    return {**saring, **bebas, **hanya_dari}
+
+
+async def _kalah(koleksi: str, saring: Dict[str, Any], hanya_dari: Any) -> None:
+    if hanya_dari is not _BEBAS:
+        await tolak_kalah(koleksi, saring.get("id"), field=_field(koleksi) or "status")
+
+
 def _sesudah(sebelum: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
     return {**sebelum, **{k: v for k, v in (ubah.get("$set") or {}).items() if "." not in k}}
 
@@ -66,13 +92,18 @@ async def _catat(koleksi: str, dok: Dict[str, Any], dari: Any, ke: Any, aktor: A
 
 
 async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
-                **opsi: Any) -> Any:
+                hanya_dari: Any = _BEBAS, **opsi: Any) -> Any:
     """`update_one` + kejadian. Status lama diambil pada tulisan yang sama (bukan dibaca terpisah), jadi tidak bisa basi;
     kecuali tulisan ber-`array_filters` (baris di dalam dokumen), yang status lamanya dibaca tepat sebelumnya.
-    Hasil: `.matched_count` / `.modified_count` seperti `update_one`."""
+    Hasil: `.matched_count` / `.modified_count` seperti `update_one`. `hanya_dari` = keputusan sekali jadi (lihat atas):
+    kalah → 409."""
     ke = _status_baru(koleksi, ubah)
+    asli, saring = saring, _bersyarat(koleksi, saring, hanya_dari)
     if ke is None or opsi.get("upsert"):
-        return await db[koleksi].update_one(saring, ubah, **opsi)
+        r = await db[koleksi].update_one(saring, ubah, **opsi)
+        if not r.matched_count and not opsi.get("upsert"):
+            await _kalah(koleksi, asli, hanya_dari)
+        return r
     kolom = {"_id": 0, **{k: 1 for k in kamus.kolom_koleksi(koleksi)}}
     with sedang_ditulis(koleksi, saring):
         if opsi.get("array_filters"):
@@ -80,20 +111,25 @@ async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
             r = await db[koleksi].update_one(saring, ubah, **opsi)
             if lama and r.modified_count:
                 await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan, lama)
+            if not r.matched_count:
+                await _kalah(koleksi, asli, hanya_dari)
             return r
         lama = await db[koleksi].find_one_and_update(saring, ubah, projection=kolom, return_document=ReturnDocument.BEFORE,
                                                      **opsi)
         if lama is None:
+            await _kalah(koleksi, asli, hanya_dari)
             return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=None)
         await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan, lama)
         return SimpleNamespace(matched_count=1, modified_count=1, upserted_id=None)
 
 
 async def ambil(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
-                dari: Optional[str] = None, **opsi: Any) -> Optional[Dict[str, Any]]:
+                dari: Optional[str] = None, hanya_dari: Any = _BEBAS, **opsi: Any) -> Optional[Dict[str, Any]]:
     """`find_one_and_update` yang mengembalikan dokumen SESUDAH tulis + kejadian. `dari` = status lama bila pemanggil sudah
-    tahu; tanpa itu diambil dari saringan, dan bila saringannya mengizinkan beberapa status dibaca dulu sebentar."""
+    tahu; tanpa itu diambil dari saringan, dan bila saringannya mengizinkan beberapa status dibaca dulu sebentar.
+    `hanya_dari` = keputusan sekali jadi (lihat atas): kalah → 409, jadi hasilnya selalu dokumen."""
     f, ke = _field(koleksi), _status_baru(koleksi, ubah)
+    asli, saring = saring, _bersyarat(koleksi, saring, hanya_dari)
     if ke is not None and dari is None:
         s = saring.get(f)
         dari = s if isinstance(s, str) else str((await db[koleksi].find_one(saring, {"_id": 0, f: 1}) or {}).get(f) or "")
@@ -102,6 +138,8 @@ async def ambil(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
                                                     **{"projection": {"_id": 0}, **opsi})
         if dok and ke is not None:
             await _catat(koleksi, dok, dari, ke, aktor, catatan)
+    if dok is None:
+        await _kalah(koleksi, asli, hanya_dari)
     return dok
 
 

@@ -222,7 +222,7 @@ describe("Keuangan", () => {
     expect(q("recon-rule-contoh-jumlah").textContent).toContain("2 mutasi menunggu dicocokkan di BCA KSC");
     expect(q("recon-rule-contoh-tabel").textContent).toContain("TRF WIJAYA 01");
     await click("recon-rule-activate-r1");
-    expect(mockKirim).toHaveBeenCalledWith("post", "/api/bank-reconciliation/rules/r1/decide", { action: "activate" });
+    expect(mockKirim).toHaveBeenCalledWith("post", "/api/bank-reconciliation/rules/r1/decide", { action: "activate", dari: "suggested" });
   });
 });
 

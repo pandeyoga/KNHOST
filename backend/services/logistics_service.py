@@ -828,7 +828,7 @@ async def _notify_sales(doc: Dict[str, Any], to: str, note: str, actor_name: str
         await notif.create_addressed(
             roles=("sales", "sales_admin"), entity_id=doc.get("entity_id"),
             notif_type=f"logistics_{to}", title=f"Pengiriman {label}: {doc.get('order_number')}",
-            body=body, severity="success" if to == "delivered" else "warning",
+            body=body, severity="info" if to == "delivered" else "warning",
             link="orders", ref=f"{doc.get('id')}:{to}")
     except Exception as exc:  # noqa: BLE001
         print(f"[logistics] notifikasi {to} gagal: {exc}")

@@ -20,6 +20,7 @@ import KNSelect from "../../../components/KNSelect";
 import SearchInput from "../../../components/SearchInput";
 import { AccountLocationScope } from "./AccountLocationScope";
 import AccountRoleSummary from "./AccountRoleSummary";
+import useAturanSandi from "../../../hooks/useAturanSandi";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { entityFull } from "../../../utils/entityLabel";
 import { askConfirm } from "../../../services/confirmService";
@@ -34,6 +35,7 @@ const AI_LEVEL_CLASSES = { "": [], B: ["B"], C: ["B", "C"] };
 export default function AccountFormDrawer({ user, entities = [], selectedEntity,
   onClose, onSaved, onError, canViewRoles = false, canConfigureAi = false }) {
   const editing = Boolean(user?.id);
+  const minimalSandi = useAturanSandi();
   const [form, setForm] = useState(() => ({
     name: user?.name || "",
     email: user?.email || "",
@@ -131,12 +133,12 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
     if (!form.email.trim()) out.push("Email wajib diisi (dipakai untuk masuk).");
     if (!form.role) out.push("Peran wajib dipilih.");
     if (!editing && !form.password) out.push("Sandi awal wajib diisi.");
-    if (form.password && form.password.length < 8) {
-      out.push("Sandi minimal 8 karakter.");
+    if (form.password && form.password.length < minimalSandi) {
+      out.push(`Sandi minimal ${minimalSandi} karakter.`);
     }
     if (!effectiveHome) out.push("PT utama wajib dipilih.");
     return out;
-  }, [form, editing, effectiveHome]);
+  }, [form, editing, effectiveHome, minimalSandi]);
 
   // PR-T6 — melepas / mengganti tautan karyawan yang sudah tersimpan meminta konfirmasi.
   const chooseEmployee = async (id) => {
@@ -254,7 +256,7 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
             <div className="grid gap-1">
               <label className="form-label">{editing ? "Sandi baru (opsional)" : <>Sandi awal <span className="text-kn-danger-text">*</span></>}</label>
               <input className="field" type="password" data-testid="account-form-password"
-                     placeholder={editing ? "biarkan kosong = tidak diubah" : "minimal 8 karakter"}
+                     placeholder={editing ? "biarkan kosong = tidak diubah" : `minimal ${minimalSandi} karakter`}
                      value={form.password}
                      onChange={(e) => set({ password: e.target.value })} />
             </div>

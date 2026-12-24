@@ -132,19 +132,26 @@ export function useBarangPerId(ids = [], params = {}) {
 /**
  * Barang yang sudah dikenal sebuah formulir: yang dipilih lewat `ProductSelect` (`ingat(barang)`) + barang pada baris yang
  * baru membawa id (`ids`, ditanyakan ke server). Pengganti "muat semua barang lalu cari di dalamnya".
+ * Isi ketiga `{ gagal, cobaLagi }`: `gagal` = permintaan terakhir tidak sampai; `cobaLagi()` menanyakan lagi barang yang belum
+ * terbaca tanpa mengubah isian formulirnya.
  */
 export function useBarangDikenal(ids = []) {
   const [barang, setBarang] = useState([]);
+  const [gagal, setGagal] = useState(false);
+  const [ulang, setUlang] = useState(0);
   const diminta = useRef(new Set());
+  const terbaca = useRef(new Set());
+  terbaca.current = new Set(barang.map((p) => p.id));
   const ingat = useCallback((p) => { if (p?.id) { diminta.current.add(p.id); setBarang((c) => [p, ...c.filter((x) => x.id !== p.id)]); } }, []);
   const kunci = [...new Set(ids.filter(Boolean))].sort().join(",");
+  const cobaLagi = useCallback(() => { diminta.current = new Set(terbaca.current); setGagal(false); setUlang((n) => n + 1); }, []);
   useEffect(() => {
     const kurang = kunci.split(",").filter((id) => id && !diminta.current.has(id));
     if (!kurang.length) return;
     kurang.forEach((id) => diminta.current.add(id));
     ambilBarang(kurang, { jalur: "/products" })
-      .then((rows) => setBarang((c) => [...c, ...rows.filter((r) => !c.some((x) => x.id === r.id))]))
-      .catch(() => kurang.forEach((id) => diminta.current.delete(id)));   // gagal → ditanyakan lagi saat baris berubah
-  }, [kunci]);
-  return [barang, ingat];
+      .then((rows) => { setGagal(false); setBarang((c) => [...c, ...rows.filter((r) => !c.some((x) => x.id === r.id))]); })
+      .catch(() => { kurang.forEach((id) => diminta.current.delete(id)); setGagal(true); });   // ditanyakan lagi lewat `cobaLagi` atau saat baris berubah
+  }, [kunci, ulang]);
+  return [barang, ingat, { gagal, cobaLagi }];
 }

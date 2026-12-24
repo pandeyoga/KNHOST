@@ -118,7 +118,7 @@ class TestConsolidation:
                       "assets", "liabilities", "equity_total", "cash", "ar",
                       "ap", "journal_count", "balanced"]:
                 assert k in e, f"missing field {k} in entity {e.get('entity_id')}"
-        cons = data["consolidated"]
+        cons = data["gross"]   # G2-C (SSOT-17): `consolidated` = sesudah eliminasi antar-PT; jumlah baris ada di `gross`
         # sum check
         for f in ["revenue", "cogs", "opex", "net_income", "assets", "liabilities",
                   "equity_total", "cash", "ar", "ap", "journal_count"]:

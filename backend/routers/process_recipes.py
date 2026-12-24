@@ -13,6 +13,7 @@ from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope_inherit, resolve_requested_entity
 from pagination import halaman_baris, is_paged
+from services import master_status
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from schemas import ProcessRecipeCreate, ForecastPreviewIn, GenericPatch
 from services.process_recipe_service import compute_forecast
@@ -111,6 +112,7 @@ async def update_recipe(recipe_id: str, payload: GenericPatch, request: Request)
     actor = await require_permission(request, "process_recipe", "update")
     await owner_scope.ambil_dokumen(request, "process_recipes", recipe_id, tidak_ada="Resep tidak ditemukan")
     updates = {k: v for k, v in (payload.data or {}).items() if k in _ALLOWED}
+    await master_status.periksa("process_recipes", updates, recipe_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     for numf in ("yield_factor", "waste_pct", "byproduct_pct", "default_tariff", "aux_cost_default"):

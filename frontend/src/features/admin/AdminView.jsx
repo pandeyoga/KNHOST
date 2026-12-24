@@ -110,13 +110,10 @@ export default function AdminView({
       .catch(() => {});
     return () => { live = false; };
   }, [tab, showCreateForm, scopeEntityId]);
-  // Opsi dropdown kategori (aktif saja) untuk form produk; fallback 7 kategori baku.
-  const categoryOptions = (categories.length
-    ? categories.filter((c) => c.status === "active")
-    : ["Batik", "Tenun", "Lurik", "Songket", "Ulos", "Jumputan", "Endek"].map((n) => ({ name: n })))
-    .map((c) => ({ value: c.name, label: c.name }));
+  // Opsi kategori form produk = Master Kategori yang aktif (SSOT-20: dulu tujuh nama tetap muncul bila masternya gagal dimuat).
+  const categoryOptions = categories.filter((c) => c.status === "active").map((c) => ({ value: c.name, label: c.name }));
   // Fase A (PS-01/02/03/09) — field domain tekstil wajib ada di state form.
-  const emptyProduct = { sku: "", name: "", category: "Batik", variant: "Regular", color: "", color_code: "", color_name: "", color_hex: "", stage: "finished", fabric_type: "woven", line_code: "", yarn_count: "", yarn_count_system: "", motif: "", grade: "A", supplier: "", base_unit: "meter", price: 0, gramasi: 0, lebar: 0, image: "", description: "", uom_conversions: [], exclusivity: "umum", owner_sales_ids: [] };
+  const emptyProduct = { sku: "", name: "", category: "", variant: "Regular", color: "", color_code: "", color_name: "", color_hex: "", stage: "finished", fabric_type: "woven", line_code: "", yarn_count: "", yarn_count_system: "", motif: "", grade: "A", supplier: "", base_unit: "meter", price: 0, gramasi: 0, lebar: 0, image: "", description: "", uom_conversions: [], exclusivity: "umum", owner_sales_ids: [] };
   const [product, setProduct] = useState(emptyProduct);
   const [savingProduct, setSavingProduct] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);

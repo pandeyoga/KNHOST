@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import new_id, now_iso
 from db import db
+from services import pintu_status
 
 QC_UNIT = "yard"
 
@@ -140,16 +141,23 @@ async def decide(ret: Dict[str, Any], lines: List[Dict[str, Any]], note: str, ac
     comp = {"status": "decided", "lines": out, "total": round(sum(x["amount"] for x in out), 2),
             "note": note.strip(), "decided_by": actor.get("name", ""), "decided_by_id": actor.get("id", ""),
             "decided_at": now_iso()}
-    await db.sales_returns.update_one({"id": ret["id"]}, {"$set": {"compensation": comp, "updated_at": now_iso()}})
+    await pintu_status.tulis("sales_returns", {"id": ret["id"]}, {"$set": {"compensation": comp, "updated_at": now_iso()}},
+                             hanya_dari=_seperti_dibaca(ret))
     return comp
+
+
+def _seperti_dibaca(ret: Dict[str, Any]) -> Dict[str, Any]:
+    """Dua orang Keuangan memutus bersamaan: hanya keputusan pertama yang tersimpan, yang kedua diminta memuat ulang."""
+    lama = ret.get("compensation") or {}
+    return {"status": ret.get("status"), "compensation.status": lama.get("status"), "compensation.decided_at": lama.get("decided_at")}
 
 
 async def revoke(ret: Dict[str, Any], actor: Dict[str, Any]) -> None:
     if ret.get("status") in ("nego_settled", "settled") or any(x.get("used_by") for x in (ret.get("compensation") or {}).get("lines") or [])             or any((o or {}).get("outcome") in ("cutloss", "discount") for o in (ret.get("roll_outcomes") or {}).values()):
         raise ValueError("Retur sudah diselesaikan — gunakan koreksi (reverse) penyelesaian")
-    await db.sales_returns.update_one({"id": ret["id"]}, {"$set": {
+    await pintu_status.tulis("sales_returns", {"id": ret["id"]}, {"$set": {
         "compensation.status": "revoked", "compensation.revoked_by": actor.get("name", ""),
-        "compensation.revoked_at": now_iso()}})
+        "compensation.revoked_at": now_iso()}}, hanya_dari=_seperti_dibaca(ret))
 
 
 def settle_items(ret: Dict[str, Any]) -> List[Dict[str, Any]]:

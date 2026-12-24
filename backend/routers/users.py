@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from db import db
 from dependencies import require_permission, audit
 from core_utils import safe_doc
+from pagination import search_pattern
 from pagination import (build_search, envelope, fetch_page, get_page_params,
                        is_paged, merge_query)
 from schemas import GenericPatch, UserCreate, UserResetPasswordBody
@@ -113,7 +114,7 @@ async def available_employees(request: Request,
                             "$or": [{"user_id": ""}, {"user_id": None},
                                     {"user_id": {"$exists": False}}]}
     if q:
-        base["name"] = {"$regex": q, "$options": "i"}
+        base["name"] = {"$regex": search_pattern(q), "$options": "i"}
     query = resolve_list_scope("hr_employees", base, ctx,
                                entity_id_param=(entity_id or "all"))
     rows = await db.hr_employees.find(

@@ -287,7 +287,7 @@ async def overtime_events(emp_id: str, period: str, entity_id: str, cfg: Optiona
                                   "minutes": int(r.get("minutes") or 0), "rate_basis": r.get("rate_basis") or "normal"}
     if rl.get("lembur_sumber") == "absensi":
         ambang = int(rl.get("lembur_ambang_menit") or 0)
-        async for a in db.hr_attendance.find({"employee_id": emp_id, "date": {"$regex": f"^{period}"},
+        async for a in db.hr_attendance.find({"employee_id": emp_id, "date": {"$regex": f"^{re.escape(period)}"},
                                               "overtime_min": {"$gt": 0}, "approved": True,
                                               "method": {"$ne": "leave"}, **scope},
                                              {"_id": 0, "id": 1, "date": 1, "overtime_min": 1}):

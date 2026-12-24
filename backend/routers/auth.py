@@ -14,7 +14,7 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import current_user, audit, extract_token, session_expiry, SESSION_COOKIE, permission_matrix
 from core_utils import hash_password, verify_password, is_legacy_hash, new_id, now_iso, safe_doc
-from schemas import LoginRequest
+from schemas import GantiSandiBody, LoginRequest
 from services.entity_context_service import build_entity_context
 from role_registry import role_label
 
@@ -85,7 +85,7 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-async def _check_lockout(identifier: str) -> None:
+async def _check_lockout(identifier: str, apa: str = "percobaan login gagal") -> None:
     rec = await db.login_attempts.find_one({"identifier": identifier})
     if not rec:
         return
@@ -96,7 +96,7 @@ async def _check_lockout(identifier: str) -> None:
         sisa = int((locked_until - datetime.now(timezone.utc)).total_seconds() // 60) + 1
         raise HTTPException(
             status_code=429,
-            detail=f"Terlalu banyak percobaan login gagal. Coba lagi dalam {sisa} menit.")
+            detail=f"Terlalu banyak {apa}. Coba lagi dalam {sisa} menit.")
 
 
 async def _register_failure(identifier: str) -> None:
@@ -221,3 +221,29 @@ async def logout(request: Request, response: Response) -> Dict[str, str]:
         await db.sessions.delete_many({"token": {"$in": list(tokens)}})
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"message": "Keluar berhasil"}
+
+
+@router.get("/auth/password")
+async def password_rule(request: Request) -> Dict[str, int]:
+    """Aturan kata sandi untuk formulir (Profil Saya, Akun): panjang paling sedikit dari pengaturan."""
+    await current_user(request)
+    from services.kata_sandi_service import panjang_minimal
+    return {"min_length": await panjang_minimal()}
+
+
+@router.post("/auth/password")
+async def change_own_password(payload: GantiSandiBody, request: Request) -> Dict[str, Any]:
+    """G2-C (D9) — ganti sandi akun SENDIRI dari Profil Saya. Sandi lama wajib benar (salah berturut-turut dikunci dengan
+    aturan yang sama dengan halaman masuk), sesi di perangkat lain dikeluarkan, dan kejadiannya tercatat."""
+    from services import kata_sandi_service as sandi
+    user = await current_user(request)
+    pengenal = f"ganti-sandi:{user['id']}"
+    await _check_lockout(pengenal, "kata sandi lama yang salah")
+    sesi_ini = (extract_token(request), request.cookies.get(SESSION_COOKIE) or "")
+    hasil = await sandi.ganti_sendiri(user["id"], payload.current_password, payload.new_password, sesi_ini)
+    if hasil is None:
+        await _register_failure(pengenal)
+        raise HTTPException(status_code=400, detail="Kata sandi lama tidak sesuai.")
+    await db.login_attempts.delete_one({"identifier": pengenal})
+    await audit(user["name"], "user_password_changed", "user", user["id"], hasil, scope_entity_id=user.get("home_entity_id") or "")
+    return {**hasil, "message": "Kata sandi berhasil diganti."}

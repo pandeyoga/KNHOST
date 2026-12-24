@@ -436,6 +436,8 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
     for k in allowed:
         if k in patch and patch[k] is not None:
             upd[k] = patch[k]
+    from services import master_status   # SEK-11
+    await master_status.periksa("product_templates", upd, template_id)
     if "axes" in patch and patch["axes"] is not None:
         upd["axes"] = _normalize_axes(patch["axes"])
     if patch.get("base_fabric_template_id") is not None:
@@ -536,17 +538,26 @@ async def _variant_counts() -> Dict[str, int]:
 
 
 async def _induk_terlihat(search: str, actor, manage: bool, filters, kolom):
-    """Induk yang boleh dilihat pelaku menurut saringan, terbaru dulu (satu aturan untuk daftar dan pilihan formulir)."""
+    """Induk yang boleh dilihat pelaku menurut saringan, terbaru dulu (satu aturan untuk daftar dan pilihan formulir).
+    Kode induk dicari seperti yang terlihat oleh pelaku (`cocok_cari_produk`)."""
     from services.catalog_access import visible_query
+    from services.field_visibility import hidden_for_user
+    from services.kode_produk_service import cocok_cari_produk, pola_cari_luas
     f = filters or {}
     q = visible_query(actor, {"status": "archived"} if f.get("lifecycle") == "archived" else {"status": {"$ne": "archived"}})
     extra = await _template_filters(f)
     if extra:
         q = {"$and": [q, extra]}
-    if search:
-        rx = {"$regex": re.escape(search.strip()), "$options": "i"}
-        q = {"$and": [q, {"$or": [{"name": rx}, {"category": rx}, {"sku_prefix": rx}]}]}
+    teks = search.strip()
+    if teks:
+        rx = {"$regex": re.escape(teks), "$options": "i"}
+        q = {"$and": [q, {"$or": [{"name": rx}, {"category": rx}, {"sku_prefix": {"$regex": pola_cari_luas(teks), "$options": "i"}}]}]}
+        kolom = {*kolom, "name", "category", "sku_prefix"}
     rows = [t async for t in db.product_templates.find(q, {"_id": 0, "id": 1, **{k: 1 for k in kolom}}).sort([("created_at", -1), ("id", 1)])]
+    tersembunyi = await hidden_for_user(actor) if teks else set()
+    if tersembunyi:
+        rows = [t for t in rows if teks.lower() in str(t.get("category") or "").lower()
+                or cocok_cari_produk({"sku": t.get("sku_prefix"), "name": t.get("name")}, teks, tersembunyi)]
     if not manage:   # tanpa izin kelola, induk tanpa varian terlihat tidak ditampilkan
         punya = set(await db.products.distinct("template_id", visible_query(actor, {"template_id": {"$nin": [None, ""]}})))
         rows = [t for t in rows if t["id"] in punya]

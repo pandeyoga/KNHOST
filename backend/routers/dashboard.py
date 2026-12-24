@@ -109,8 +109,9 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # BUKAN dari window 20 order terakhir (yang membuat KPI salah saat >20 order).
     # E8.4 — ikut `order_scope` supaya kartu "Pesanan Aktif" tidak pernah lebih besar
     # dari daftar di bawahnya (angka yang tak cocok = pengguna berhenti percaya).
+    # G2-C — tanpa pesanan sample, sama dengan daftar Pesanan (`GET /sales-orders`) dan kartu persetujuan.
     active_orders = await db.sales_orders.count_documents(
-        {**order_scope, "status": {"$nin": ["done", "cancelled", "expired"]}}
+        {**order_scope, "status": {"$nin": ["done", "cancelled", "expired"]}, "order_type": {"$ne": "sample"}}
     ) if may["order"] else 0
     total_products = await db.products.count_documents({}) if may["product"] else 0
     total_warehouses = await db.warehouses.count_documents(wh_filter) if may["warehouse"] else 0

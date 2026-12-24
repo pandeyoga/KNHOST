@@ -280,7 +280,7 @@ async def purchase_return_partial_goods_back(return_id: str, request: Request,
         doc = await svc.supplier_rejected_goods_back(
             return_id, actor=user.get("name", "Admin"),
             regrade=[{"roll_id": g.roll_id, "grade": g.grade} for g in (payload.regrade or [])],
-            warehouse_id=payload.warehouse_id, notes=payload.notes)
+            warehouse_id=payload.warehouse_id, notes=payload.notes, pelaku=user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_partial_goods_back", "purchase_return", return_id, {})
@@ -341,7 +341,7 @@ async def goods_back_purchase_return(return_id: str, request: Request,
         await whscope.assert_melayani(payload.warehouse_id, [doc_kini.get("entity_id")], action="menerima barang kembali di sini")
     try:
         doc = await svc.goods_back(return_id, actor=user.get("name", "Admin"), regrade=regrade,
-                                   warehouse_id=payload.warehouse_id, notes=payload.notes)
+                                   warehouse_id=payload.warehouse_id, notes=payload.notes, pelaku=user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_goods_back", "purchase_return", return_id,

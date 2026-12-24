@@ -367,7 +367,14 @@ async def test_PK40_U14_dasar_pph21_bruto_kena_pajak_dan_buku_besar(klien, db, u
     je = await gl.post_payroll_run(run, [slip])
     # PK-22 (FY-06) — kunci jurnal gaji = id proses (dulu "{PT}:{periode}"); rekap pajak mencari lewat kunci yang sama.
     assert je and je["source_id"] == run["id"]
-    r = await klien.get("/api/tax/summary", params={"period": "2026-10", "entity_id": ENT}, headers=uji["adm"])
+    # G2-C (SSOT-13) — Oktober sudah ditandai dilaporkan (U13), jadi rekapnya tetap; gaji yang menyusul disebut di samping.
+    baca = {"params": {"period": "2026-10", "entity_id": ENT}, "headers": uji["adm"]}
+    beku = (await klien.get("/api/tax/summary", **baca)).json()["pph"]
+    assert beku["dibekukan"] and _butir_pph21({"pph": beku})["amount"] == 0
+    assert beku["hitungan_kini"] == beku["total"] + 150_000
+    r = await klien.post("/api/tax/periods/2026-10/unlock", headers=uji["adm"], json={"entity_id": ENT, "reason": "gaji menyusul"})
+    assert r.status_code == 200, r.text
+    r = await klien.get("/api/tax/summary", **baca)
     assert r.status_code == 200, r.text
     b = _butir_pph21(r.json())
     # Sebelum unit ini: dpp 10.000.000 (`totals.gross`), tanpa `gl_amount`.
@@ -377,6 +384,8 @@ async def test_PK40_U14_dasar_pph21_bruto_kena_pajak_dan_buku_besar(klien, db, u
     assert b["selisih"] == 0
     assert b["count"] == 1
     assert b["source"] == "1 penggajian terjurnal · dasar = penghasilan bruto kena pajak slip"
+    r = await klien.post("/api/tax/periods/2026-10/lock", headers=uji["adm"], json={"entity_id": ENT})   # dipakai uji berikutnya
+    assert r.status_code == 200, r.text
 
 
 async def test_PK40_U15_penggajian_belum_terjurnal_tidak_dihitung(klien, db, uji):

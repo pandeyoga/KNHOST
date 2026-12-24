@@ -110,7 +110,11 @@ async def request(ret: Dict[str, Any], kind: str, reason: str, attachment_ids, a
            "requested_by": actor.get("name", ""), "requested_by_id": actor.get("id", ""), "requested_at": now_iso(),
            # tanggal histori TIDAK diubah — hanya potret kondisi saat pengajuan
            "eligibility_snapshot": {k: elig.get(k) for k in ("decision", "deadline", "reference_source", "pending_decisions")}}
-    await db.sales_returns.update_one({"id": ret["id"]}, {"$push": {"exceptions": exc}, "$set": {"updated_at": now_iso()}})
+    r = await db.sales_returns.update_one(   # dua pengajuan bersamaan: hanya satu yang menunggu per jenis
+        {"id": ret["id"], "exceptions": {"$not": {"$elemMatch": {"kind": kind, "status": "pending"}}}},
+        {"$push": {"exceptions": exc}, "$set": {"updated_at": now_iso()}})
+    if not r.matched_count:
+        raise ValueError("Masih ada pengajuan pengecualian jenis ini yang menunggu keputusan")
     return exc
 
 
