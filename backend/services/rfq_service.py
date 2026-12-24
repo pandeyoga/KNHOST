@@ -135,6 +135,7 @@ def build_compare(rfq: Dict[str, Any]) -> Dict[str, Any]:
             "supplier_id": s["supplier_id"], "supplier_name": s["supplier_name"],
             "total": supplier_total(rfq, s), "complete": complete,
             "lead_time_days": s.get("lead_time_days", 0), "valid_until": s.get("valid_until", ""),
+            "quoted_by_id": s.get("quoted_by_id", ""),
         })
 
     complete_totals = [t for t in totals if t["complete"]]

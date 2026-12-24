@@ -188,7 +188,8 @@ async def submit_quote(rfq_id: str, payload: RFQQuoteSubmit, request: Request) -
 
     sup.update({"lines": lines, "valid_until": payload.valid_until or "",
                 "lead_time_days": int(payload.lead_time_days or 0), "note": payload.note or "",
-                "quote_status": "quoted", "quoted_at": now_iso()})
+                "quote_status": "quoted", "quoted_at": now_iso(),
+                "quoted_by": actor.get("name", ""), "quoted_by_id": actor.get("id", "")})
     sup["total"] = supplier_total(rfq, sup)
     new_status = "open" if rfq["status"] == "draft" else rfq["status"]
     await db.rfqs.update_one({"id": rfq_id}, {
