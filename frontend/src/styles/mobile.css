@@ -146,7 +146,7 @@ body:has(.modal-overlay) .m-back-float { display: none; }
 .hp-layar-bersama { overflow-wrap: anywhere; }
 .hp-layar-bersama :is(p, span, td, th, label, li, div) { font-size: max(12px, 1em); }
 .hp-layar-bersama :is(button, input, textarea, [role="combobox"]):not([type="checkbox"]):not([type="radio"]) { min-height: var(--touch-min); font-size: 16px; }
-.hp-layar-bersama button[aria-label="Hapus tanggal"] { right: 0; display: grid; place-items: center; width: var(--touch-min); }
+.m-shell button:is([aria-label="Hapus tanggal"], [aria-label="Hapus tanggal & jam"]) { right: 0; display: grid; place-items: center; width: var(--touch-min); height: var(--touch-min); }
 
 /* Chip di jendela isian dan kotak cari di daftar pilihan (jendela terpisah dari kerangka HP): cukup besar untuk jari. */
 .m-shell :is(.modal-card, .kn-modal-card) .filter-chip { min-height: var(--touch-min); font-size: 14px; }
