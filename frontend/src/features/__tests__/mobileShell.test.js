@@ -193,7 +193,7 @@ test("R5 HP: antrean lintas tahap hanya butir yang BISA diputus peran ini (can_d
   expect(q(host, "mo-queue-pr2")).toBeNull();
   // G7-L7: jenisnya kini judul kelompok (dulu tertulis di tiap baris), jumlahnya di sebelah judul itu.
   expect(q(host, "mo-jenis-purchase_request").textContent).toContain("Permintaan Pembelian");   // label Matriks divisi desktop
-  expect(q(host, "mo-jenis-jumlah-purchase_request").textContent).toBe("1");
+  expect(q(host, "mo-jenis-jumlah-purchase_request").textContent).toBe("(1)");
   expect(q(host, "mobile-tab-btn-queue-badge").textContent).toBe("1");
   expect(q(host, "mo-inbox-total").textContent).toContain("1");         // jumlah yang menunggu Anda pindah ke judul layar
   expect(q(host, "mo-queue-note").textContent).toContain("2 dokumen lintas tahap menunggu peran lain");

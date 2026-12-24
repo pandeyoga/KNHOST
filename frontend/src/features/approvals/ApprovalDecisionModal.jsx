@@ -22,6 +22,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
 import { Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
 import { formatCurrency, formatPct } from "../../utils/formatters";
+import { RETURN_TYPE_LABEL } from "../sales/ReturnShared";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
 import { can, roleLabel } from "../../config/roles";
@@ -85,7 +86,7 @@ function MiniTable({ cols, rows, testId, max = 8 }) {
   return (
     <ResponsiveTable testId={testId} rows={rows.slice(0, max)} rowKey={(r, i) => i} cardFields={4}
       columns={cols.map((c, i) => ({ key: c.h, header: c.h, align: c.right ? "right" : undefined, mobile: i === 0 ? "title" : "field",
-        lebar: c.right ? undefined : 280, render: (r) => c.render(r) }))}
+        lebar: c.right ? undefined : c.lebar || 280, wrap: c.wrap, render: (r) => c.render(r) }))}
       footer={rows.length > max && (
         <p className="pt-1.5 text-fs-12 text-kn-text-2">{rows.length - max} baris lagi ada di layar penuh.</p>
       )} />
@@ -133,7 +134,7 @@ function DetailBody({ item, doc }) {
         )}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.name || "—" },
-          { h: "Qty", right: true, render: qty },
+          { h: "Jumlah", right: true, render: qty },
           { h: "Harga", right: true, render: (r) => formatCurrency(r.price ?? r.unit_price) },
           { h: "Subtotal", right: true,
             render: (r) => formatCurrency(r.line_total ?? r.subtotal ?? (Number(r.qty || r.quantity || 0) * Number(r.price ?? r.unit_price ?? 0))) },
@@ -154,7 +155,7 @@ function DetailBody({ item, doc }) {
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.name || "—" },
-          { h: "Qty", right: true, render: qty },
+          { h: "Jumlah", right: true, render: qty },
           { h: "Harga", right: true, render: (r) => formatCurrency(r.unit_price ?? r.price) },
           { h: "Subtotal", right: true,
             render: (r) => formatCurrency(r.subtotal ?? (Number(r.qty || 0) * Number(r.unit_price ?? r.price ?? 0))) },
@@ -185,7 +186,7 @@ function DetailBody({ item, doc }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Info label={isSell ? "Pelanggan" : "Supplier"}>{doc?.customer_name || doc?.supplier_name}</Info>
           <Info label="Dokumen Sumber">{doc?.order_number || doc?.po_number || "—"}</Info>
-          <Info label="Tipe">{doc?.return_type || "retur"}</Info>
+          <Info label="Jenis retur">{RETURN_TYPE_LABEL[doc?.return_type] || doc?.return_type || "Retur"}</Info>
           <Info label={isSell ? "Estimasi Nilai" : "Total"}>
             {formatCurrency(doc?.estimated_value ?? doc?.total_amount)}
             {isSell && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">(dari harga SO)</span>}
@@ -194,9 +195,9 @@ function DetailBody({ item, doc }) {
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.product_id || "—" },
-          { h: "Qty", right: true, render: qty },
+          { h: "Jumlah", right: true, render: qty },
           { h: "Kondisi", render: (r) => (r.condition === "ok" ? "Baik" : (r.condition ? "Rusak" : "—")) },
-          { h: "Alasan", render: (r) => r.reason || "—" },
+          { h: "Alasan", lebar: 190, wrap: true, render: (r) => r.reason || "—" },
           ...(isSell ? [{ h: "Nilai", right: true, render: (r) => formatCurrency(r.line_total_est) }] : []),
         ]} />
       </>

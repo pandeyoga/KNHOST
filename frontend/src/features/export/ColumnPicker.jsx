@@ -25,7 +25,7 @@ export default function ColumnPicker({ dataset, selected, onChange }) {
           <div key={g}>
             <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">{g}</p>
             {/* Urutan kolom di berkas = urutan dicentang: chip yang berubah di-toggle satu per satu. */}
-            <FilterChips multiple className="!flex-wrap" ariaLabel={`Kolom ${g}`} value={terpilih}
+            <FilterChips multiple className="!flex-wrap max-sm:[&_button]:min-h-touch max-sm:[&_button]:text-fs-14" ariaLabel={`Kolom ${g}`} value={terpilih}
               onChange={(next) => {
                 const k = next.find((x) => !terpilih.includes(x)) || terpilih.find((x) => !next.includes(x));
                 if (k) toggle(k);

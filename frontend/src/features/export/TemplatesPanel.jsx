@@ -51,18 +51,18 @@ export default function TemplatesPanel({ onUse, onRan, refreshKey, siap = true }
       <ResponsiveTable testId="export-templates" rows={d.pageRows} rowKey="id" what="template" loading={!items && !gagal} error={gagal} onRetry={load}
         rowTestId={(t) => `export-template-${t.id}`} empty="Belum ada template. Buat berkas, lalu tekan Simpan template di langkah Unduh."
         columns={[
-          { key: "name", header: "Nama", mobile: "title", render: (t) => <span className="font-semibold">{t.name}</span> },
-          { key: "dataset_label", header: "Data", mobile: "subtitle" },
+          { key: "name", header: "Nama", mobile: "title", lebar: 210, render: (t) => <span className="font-semibold" title={t.name}>{t.name}</span> },
+          { key: "dataset_label", header: "Data", mobile: "subtitle", lebar: 160 },
           { key: "format", header: "Berkas", render: (t) => (t.format === "csv" ? "CSV" : "Excel") },
-          { key: "kolom", header: "Kolom", align: "right", render: (t) => t.spec?.columns?.length || 0 },
+          { key: "kolom", header: "Kolom", align: "right", render: (t) => t.spec?.columns?.length || "Bawaan" },
           { key: "run_count", header: "Dipakai", align: "right", render: (t) => `${t.run_count || 0} kali` },
-          { key: "schedule", header: "Jadwal", lebar: 300, render: (t) => (t.schedule ? <span data-testid={`export-template-schedule-${t.id}`}>{scheduleLabel(t.schedule)}</span> : null) },
+          { key: "schedule", header: "Jadwal", lebar: 210, render: (t) => (t.schedule ? <span title={scheduleLabel(t.schedule)} data-testid={`export-template-schedule-${t.id}`}>{scheduleLabel(t.schedule)}</span> : null) },
           { key: "next", header: "Berikutnya", render: (t) => {
             if (t.last_schedule_error) return <span className="text-kn-danger-text" title={t.last_schedule_error} data-testid={`export-template-schedule-error-${t.id}`}>Jadwal terakhir gagal: {t.last_schedule_error}</span>;
             return t.schedule?.active && t.schedule.next_run_at ? formatDateTime(t.schedule.next_run_at) : null;
           } },
         ]}
-        actions={(t) => <>
+        stickyActions actions={(t) => <>
           <Button kecil icon={PlayCircle} testId={`export-template-run-${t.id}`} onClick={() => run(t)}>Jalankan</Button>
           <RowMenu label={`Aksi lain ${t.name}`} testId={`export-template-menu-${t.id}`} items={[
             { key: "buka", label: "Buka dan ubah", icon: FolderOpen, disabled: !siap, testId: `export-template-use-${t.id}`, onClick: () => onUse(t) },

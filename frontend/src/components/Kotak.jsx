@@ -63,7 +63,7 @@ export function BilahMaju({ persen, baik = true, className = "h-2" }) {
 /** Pasangan nama–nilai sebaris rapat (angka pendukung yang tidak perlu kartu sendiri). */
 export function AngkaPendukung({ items, testId }) {
   return (
-    <dl data-testid={testId} className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-4 gap-y-3">
+    <dl data-testid={testId} className="grid grid-cols-[repeat(auto-fit,minmax(135px,1fr))] gap-x-4 gap-y-3">
       {items.filter(Boolean).map((x) => (
         <div key={x.nama} data-testid={x.testId} className="min-w-0">
           <dt className="text-fs-12 text-kn-text-2">{x.nama}</dt>

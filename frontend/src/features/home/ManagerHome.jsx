@@ -22,7 +22,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatPct, formatPeriod, formatQty } from "../../utils/formatters";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { queueLink } from "../approvals/inboxTabs";
-import { lamaTunggu, nadaTunggu } from "../approvals/queueActions";
+import { lamaTunggu, nadaTunggu, namaAntrean } from "../approvals/queueActions";
 import { gradeMeta, num } from "../designer/designerMeta";
 import FinanceHomeCard from "./FinanceHomeCard";   // MN-T2 — satu kartu Keuangan (angka = Beranda Keuangan › Posisi)
 import HomeWaitingBoards from "./HomeWaitingBoards";
@@ -122,7 +122,7 @@ export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
               {(approvals.oldest || []).map((o) => (
                 /* G6-B R3 (b) — baris bertautan sendiri dari server (`o.link`) membuka dokumennya. */
                 <BarisKerja key={`${o.key}-${o.id}`} testId={`manager-home-oldest-${o.id || o.number}`} nama={`${o.number} · ${o.title}`}
-                  ket={o.queue_label.replace(" menunggu ACC", "")} nilai={lamaTunggu(o.days_waiting)} nada={nadaTunggu(o.days_waiting)}
+                  ket={namaAntrean(o.queue_label)} nilai={lamaTunggu(o.days_waiting)} nada={nadaTunggu(o.days_waiting)}
                   onClick={() => (o.link?.view && nav.openDocument ? nav.openDocument(o.link) : go(o.view))} />
               ))}
             </div>

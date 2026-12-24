@@ -178,7 +178,7 @@ test("jatuh tempo: sudah diingatkan atau tanpa order.update → tetap tindak lan
   await act(async () => { q("desk-detail-close-x").click(); });
   for (const r of roots) await act(async () => r.unmount()); roots = [];
   await mount(<SalesAdminDesk currentUser={TANPA_IZIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  expect(teks(q("desk-action-so1"))).toBe("Follow-up");
+  expect(teks(q("desk-action-so1"))).toBe("Tindak lanjuti");
 });
 
 test("jatuh tempo: galat catat tampil di kotak galat meja, tanpa toast", async () => {

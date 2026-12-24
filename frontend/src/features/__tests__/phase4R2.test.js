@@ -267,15 +267,17 @@ test("Dokumen: Pengaturan WA = FormModal + PageTabs; rincian rekaman & pratinjau
   const { host: h2 } = await mount(<RecordDetailModal open onClose={() => {}} title="Faktur INV-1" code="INV-1"
     itemColumns={[{ key: "a", label: "A" }]} items={[{ a: "x" }]} />);
   expect(q(h2, "record-detail-modal").getAttribute("role")).toBe("dialog");
-  expect(q(h2, "record-detail-items").classList.contains("data-table")).toBe(true);
+  // G7-L7: tabelnya kini tabel bersama; testid ada di bingkainya, tabel bakunya di dalam.
+  expect(q(h2, "record-detail-items").querySelector("table.data-table")).not.toBeNull();
   document.body.innerHTML = "";
 
   mockGet.mockImplementation(() => Promise.resolve({ data: "<p>doc</p>" }));
   const { host: h3 } = await mount(<DocumentActionsBar docType="sales_order" sourceId="so1" label="SO" esignable={false}
     currentUser={{ role: "admin" }} autoCheckSignature={false} />);
   await click(q(h3, "doc-act-preview"));
-  expect(q(h3, "doc-act-preview-modal").getAttribute("role")).toBe("dialog");
-  expect(q(h3, "doc-act-preview-close")).not.toBeNull();
+  // G7-L7: pratinjau memakai jendela rincian bersama, yang digambar di atas halaman (bukan di dalam kotaknya).
+  expect(q(document, "doc-act-preview-modal").getAttribute("role")).toBe("dialog");
+  expect(q(document, "doc-act-preview-modal-close")).not.toBeNull();
 });
 
 test("Kontrabon: PageHeader, PageTabs (cb-tab-*), saringan status = FilterChips berhitung", async () => {

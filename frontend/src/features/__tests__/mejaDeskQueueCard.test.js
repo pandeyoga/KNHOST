@@ -210,7 +210,7 @@ test("antrean uang: urut nilai tersedia; total bertitle label nilai, tanpa label
   expect(q("t-total-q1").getAttribute("title")).toBe("Sisa tagihan");
   expect(q("t-total-q1").className).toMatch(/text-fs-13/);
   expect(q("t-queue-q1").querySelector(".uppercase")).toBeNull();
-  expect(teks(q("t-oldest-q1"))).toMatch(/tertua/);
+  expect(teks(q("t-oldest-q1"))).toMatch(/^Tertua /);   // G7-L7: ditulis di awal ("Tertua 3 hari")
   expect(teks(q("t-count-q1"))).toBe("2");
 });
 

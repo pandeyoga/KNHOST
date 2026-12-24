@@ -213,10 +213,8 @@ export default function ExportCenterView({ selectedEntity }) {
               </Isian>
             </>}
             {langkah === 2 && <ColumnPicker dataset={ds} selected={spec.columns} onChange={(columns) => set({ columns })} />}
-            {langkah === 3 && <>
-              <SusunanBerkas ds={ds} cols={baseCols} spec={spec} set={set} rowsPerSheet={rowsPerSheet} setRowsPerSheet={setRowsPerSheet} />
-              <PreviewTable data={preview} loading={memuat} datasetId={spec.dataset} scopeText={selectedEntity === "all" ? "semua PT" : "PT yang sedang dipilih"} />
-            </>}
+            {langkah === 3 && <SusunanBerkas ds={ds} cols={baseCols} spec={spec} set={set} rowsPerSheet={rowsPerSheet} setRowsPerSheet={setRowsPerSheet} />}
+            {/* Di langkah Unduh tombolnya di atas contoh isi, supaya tidak perlu menggulir 50 baris dulu. */}
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kn-divider pt-4">
               {langkah > 1 && <Button icon={ArrowLeft} testId="export-back" className="mr-auto" onClick={() => setLangkah(langkah - 1)}>Kembali</Button>}
               {langkah < 3 ? (
@@ -227,6 +225,7 @@ export default function ExportCenterView({ selectedEntity }) {
                 <Button jenis="utama" icon={FileDown} testId="export-xlsx-button" sibuk={busy === "xlsx"} disabled={!!busy || !siap} onClick={() => runExport("xlsx")}>Unduh Excel</Button>
               </>}
             </div>
+            {langkah === 3 && <PreviewTable data={preview} loading={memuat} datasetId={spec.dataset} scopeText={selectedEntity === "all" ? "semua PT" : "PT yang sedang dipilih"} />}
           </div>
         </section>
       )}

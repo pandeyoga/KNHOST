@@ -4,6 +4,7 @@
  */
 import ErrorNotice from "../../components/ErrorNotice";
 import { BarisKerja, Kotak, Pesan } from "../../components/Kotak";
+import { namaAntrean } from "../approvals/queueActions";
 
 const PALING_BANYAK = 12;
 
@@ -29,7 +30,7 @@ export default function JenisMenunggu({
       ) : (
         <div className={`grid gap-x-6 ${kolom}`} data-testid={listTestId}>
           {tampil.map((a) => (
-            <BarisKerja key={a.key} testId={`${rowTestId}-${a.key}`} title={`Buka ${a.label}`} nama={a.label.replace(" menunggu ACC", "")}
+            <BarisKerja key={a.key} testId={`${rowTestId}-${a.key}`} title={`Buka ${a.label}`} nama={namaAntrean(a.label)}
               nilai={a.count} onClick={() => onBuka(a)} />
           ))}
         </div>

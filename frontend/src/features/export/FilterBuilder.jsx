@@ -1,4 +1,5 @@
 /** FilterBuilder — syarat baris yang ikut di berkas: beberapa syarat digabung DAN/ATAU, bisa berkelompok sampai tiga tingkat. */
+import { createElement } from "react";
 import { Brackets, Plus, X } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import FilterSelect from "../../components/FilterSelect";
@@ -61,7 +62,9 @@ export default function FilterGroup({ node, cols, labels, onChange, onRemove, de
         </div>
       )}
       {node.items.map((it, i) => (it.items
-        ? <FilterGroup key={i} node={it} cols={cols} labels={labels} depth={depth + 1} path={`${path}-${i}`} onChange={(c) => set(i, c)} onRemove={() => drop(i)} />
+        /* Kelompok di dalam kelompok: ditulis dengan createElement karena penanda layar saat pengembangan dan uji menelusuri
+           tag JSX sampai asalnya, dan komponen yang memuat dirinya sendiri membuatnya berputar tanpa henti. */
+        ? createElement(FilterGroup, { key: i, node: it, cols, labels, depth: depth + 1, path: `${path}-${i}`, onChange: (c) => set(i, c), onRemove: () => drop(i) })
         : <Condition key={i} node={it} cols={cols} labels={labels} path={`${path}-${i}`} onChange={(c) => set(i, c)} onRemove={() => drop(i)} />))}
       <div className="flex flex-wrap gap-2">
         <Button kecil icon={Plus} testId={`export-add-cond-${path}`} onClick={addCond} disabled={!cols.length}>Tambah syarat</Button>

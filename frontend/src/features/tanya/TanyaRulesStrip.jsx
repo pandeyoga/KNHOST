@@ -2,7 +2,7 @@ import { Settings2 } from "lucide-react";
 import Button from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
 import { openConfig } from "../settings/config/configDeepLink";
-import { ATTRIBUTION_LABELS, SALES_DEF_LABELS } from "./tanyaFormat";
+import { ATTRIBUTION_LABELS, SALES_DEF_LABELS, fmtUsd } from "./tanyaFormat";
 
 /** Keterangan aturan yang dipakai jawaban, satu baris kecil di bawah bidang tanya: arti "penjualan", pembagian tim, keadaan
  *  layanan jawaban, dan pemakaian bulan ini (hanya pemegang izin mengubah aturannya). */
@@ -22,7 +22,7 @@ export function TanyaRulesStrip({ status }) {
       {status.can_edit_rules && status.budget && (
         <span className="tanya-rule">Biaya AI bulan ini:
           <span className={`tanya-rule-value ${status.budget.exceeded ? "tanya-over" : ""}`} data-testid="tanya-budget">
-            ${Number(status.budget.spent_usd || 0).toFixed(2)} dari ${Number(status.budget.limit_usd || 0).toFixed(0)}{status.budget.exceeded ? " (habis)" : ""}
+            {fmtUsd(status.budget.spent_usd)} dari {fmtUsd(status.budget.limit_usd)}{status.budget.exceeded ? " (habis)" : ""}
           </span>
         </span>
       )}

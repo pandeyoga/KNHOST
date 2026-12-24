@@ -10,7 +10,7 @@ import StatusBadge from "../../components/StatusBadge";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { formatDateTime } from "../../utils/formatters";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
-import { errText } from "./exportTeks";
+import { errText, pilihanBawaan } from "./exportTeks";
 
 const STATUS = { queued: ["Antre", "neutral"], running: ["Diproses", "warning"], done: ["Siap", "success"], failed: ["Gagal", "danger"], expired: ["Kedaluwarsa", "neutral"] };
 const angka = (v) => (v || 0).toLocaleString("id-ID");
@@ -71,8 +71,8 @@ export default function JobsPanel({ refreshKey }) {
             return <StatusBadge tone={tone} label={label} title={j.error || undefined} testId={`export-job-status-${j.id}`} />;
           } },
           { key: "total_rows", header: "Baris", align: "right", render: (j) => (["done", "expired"].includes(j.status) ? angka(j.total_rows) : `${angka(j.written_rows)} dari ${angka(j.total_rows)}`) },
-          { key: "date_text", header: "Periode", render: (j) => j.date_text },
-          { key: "filter_text", header: "Saringan atau keterangan", render: (j) => j.error || j.filter_text, lebar: 300 },
+          { key: "date_text", header: "Periode", render: (j) => pilihanBawaan(j.date_text) },
+          { key: "filter_text", header: "Saringan atau keterangan", render: (j) => j.error || pilihanBawaan(j.filter_text), lebar: 300 },
           { key: "created_at", header: "Dibuat", mobile: "subtitle", render: (j) => formatDateTime(j.created_at) },
         ]}
         actions={(j) => <>

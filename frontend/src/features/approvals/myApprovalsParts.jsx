@@ -32,14 +32,6 @@ const DECISION_REASON_LABEL = {
 };
 const noteLabel = (n) => DECISION_REASON_LABEL[String(n || "").trim()] || n;
 
-export function fmtDate(iso) {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("id-ID",
-      { day: "2-digit", month: "short", year: "2-digit" });
-  } catch { return "—"; }
-}
-
 function fmtWaktu(iso) {
   if (!iso) return "—";
   try {

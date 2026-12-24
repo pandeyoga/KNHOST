@@ -47,7 +47,7 @@ const DOK = [{ doc_type: "invoice", label: "Faktur", can_print: true }];
 const FAKTUR = { source_id: "so1", number: "INV-1", date: "2026-12-01", party: "Toko Uji", amount: 111000, amount_dpp: 100000, amount_includes_ppn: true, status: "approved", esignable: true };
 const pusatDokumen = (rows) => mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/pdf/doc-types") ? DOK
   : url.includes("/pdf/documents/") ? { documents: rows } : url.includes("/pdf/render/") ? "<p>isi faktur</p>" : [] }));
-const ADMIN = { role: "admin", permissions: { "*": ["*"] } };
+const ADMIN = { role: "admin", permissions: { "*": ["*"], document: ["view", "print"], esign: ["view", "sign"], document_delivery: ["send"] } };
 
 test("Pusat Dokumen kosong: kepala tabel tetap ada dan alasannya tertulis", async () => {
   pusatDokumen([]);
@@ -61,7 +61,7 @@ test("Pusat Dokumen: klik baris membuka rincian dengan isi dokumen; tanda tangan
   pusatDokumen([FAKTUR]);
   await mount(<DocumentCenter currentUser={ADMIN} selectedEntity="ent_ksc" entities={[]} products={[]} />);
   await tunggu(420); await tunggu();
-  await click(q("dc-row-so1"));
+  await click(q("dc-row-so1")); await tunggu();
   expect(q("dc-preview-modal").getAttribute("role")).toBe("dialog");
   expect(q("dc-dpp-so1").textContent).toContain("100.000");
   expect(q("dc-rinci-pdf")).not.toBeNull();
@@ -76,7 +76,7 @@ test("Alamat lama 'Cetak PDF & Label' sampai ke Pusat Dokumen dengan jendela lab
 });
 
 test("Pusat Export: tiga langkah berurutan, unduh hanya di langkah terakhir", async () => {
-  const ds = { id: "sales_orders", label: "Pesanan", group: "Penjualan", rows: 3, columns: [{ key: "number", label: "Nomor", type: "text", source: "base", filterable: true }] };
+  const ds = { id: "sales_orders", label: "Pesanan", group: "Penjualan", grain: "1 baris = 1 pesanan", date_fields: [], hidden_columns: [], rows: 3, columns: [{ key: "number", label: "Nomor", type: "text", source: "base", filterable: true }] };
   mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/export-center/datasets") ? { datasets: [ds], unavailable: [], comparators: {} } : {} }));
   mockPost.mockResolvedValue({ data: { rows: [], total: 0, columns: [{ key: "number", label: "Nomor" }] } });
   await mount(<ExportCenterView selectedEntity="all" />);
@@ -95,7 +95,7 @@ test("Formulir tugas yang sudah diisi bertanya dulu sebelum ditutup", async () =
   mockConfirm.mockResolvedValue(false);
   const onClose = jest.fn();
   await mount(<TodoFormModal onClose={onClose} onDone={() => {}} />);
-  await isiKolom(q("todo-form-title"), "Cek kain masuk");
+  await isiKolom(document.querySelector('input[data-testid="todo-form-title"]'), "Cek kain masuk");
   await click(q("todo-form-close"));
   expect(mockConfirm).toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();

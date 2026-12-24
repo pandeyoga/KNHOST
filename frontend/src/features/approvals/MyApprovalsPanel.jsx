@@ -31,7 +31,7 @@ import SearchInput from "../../components/SearchInput";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { lamaTunggu, nadaTunggu } from "./queueActions";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDate } from "../../utils/formatters";
 import { actorLabel } from "../../utils/actorLabel";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
@@ -39,7 +39,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { approveSpecialOrder, rejectSpecialOrder, decisionErrorText } from "../../services/approvalDecisions";
 import { apiErr, approvalMatrixLog, myApprovalQueue } from "./approvalsMatrixApi";
-import { STAGE_META, ChainPills, EnforcementPills, ApprovalLogSection, fmtDate } from "./myApprovalsParts";
+import { STAGE_META, ChainPills, EnforcementPills, ApprovalLogSection } from "./myApprovalsParts";
 import MyApprovalDecisionModal from "./MyApprovalDecisionModal";
 
 /** Baris PO Custom matriks → bentuk pesanan yang dipakai dialog bersama. */
@@ -154,9 +154,9 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
   const kolom = [
     { key: "number", header: "Dokumen", mobile: "title",
       render: (it) => <><span className="font-semibold">{it.number}</span>{it.step_seq ? <span className="ml-1 text-kn-text-2">langkah {it.step_seq}</span> : null}</> },
-    { key: "stage", header: "Tahap", mobile: "badge", lebar: 150, render: tahap },
-    { key: "title", header: "Keterangan", mobile: "subtitle", lebar: 230, render: (it) => [it.title, it.customer_name].filter(Boolean).join(" · ") },
-    { key: "requester", header: "Pengaju", lebar: 130, render: pengaju },
+    { key: "stage", header: "Tahap", mobile: "badge", lebar: 130, render: (it) => <span title={tahap(it)}>{tahap(it)}</span> },
+    { key: "title", header: "Keterangan", mobile: "subtitle", lebar: 180, render: (it) => { const t = [it.title, it.customer_name].filter(Boolean).join(" · "); return <span title={t}>{t}</span>; } },
+    { key: "requester", header: "Pengaju", lebar: 110, render: pengaju },
     { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (it) => (it.amount ? formatCurrency(it.amount) : null) },
     { key: "days_waiting", header: "Menunggu", align: "right",
       render: (it) => <span className={nadaTunggu(it.days_waiting)}>{lamaTunggu(it.days_waiting)}</span> },
@@ -186,7 +186,7 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
             ...(data?.stages || []).map((s) => ({ key: s.stage, label: STAGE_META[s.stage]?.label || s.stage, count: counts[s.stage] || 0 }))]} />
       </ListToolbar>
       <ResponsiveTable testId="my-approvals-list" columns={kolom} rows={d.pageRows} rowKey={kunci} rowTestId={(it) => `my-approvals-row-${it.id}`}
-        loading={loading && !data} what="dokumen" activeKey={bukaId || undefined} onRowClick={(it) => setBukaId(kunci(it))} actions={aksiBaris}
+        loading={loading && !data} what="dokumen" activeKey={bukaId || undefined} onRowClick={(it) => setBukaId(kunci(it))} actions={aksiBaris} stickyActions
         empty={(
           <EmptyState compact testId="my-approvals-empty" title="Tidak ada yang menunggu keputusan di pilihan ini."
             actionLabel={stage || d.q ? "Tampilkan semua" : undefined} onAction={stage || d.q ? () => { setStage(""); d.setQ(""); } : undefined} />
@@ -209,7 +209,7 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
         {dibuka && (
           <div className="grid gap-3">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-fs-13">
-              {[["Keterangan", dibuka.title], ["Pelanggan", dibuka.customer_name], ["Pengaju", personText(dibuka.requester)], ["Diajukan", fmtDate(dibuka.created_at)],
+              {[["Keterangan", dibuka.title], ["Pelanggan", dibuka.customer_name], ["Pengaju", personText(dibuka.requester)], ["Diajukan", formatDate(dibuka.created_at)],
                 ["Nilai", dibuka.amount ? formatCurrency(dibuka.amount) : ""], ["Menunggu", lamaTunggu(dibuka.days_waiting)],
                 ["Tingkat", <ChainPills key="t" chain={dibuka.approval_chain} level={dibuka.level} total={dibuka.levels_total} label={dibuka.level_label} />],
                 ["Pemutus", dibuka.required_roles_label]].filter(([, v]) => v).map(([k, v]) => (

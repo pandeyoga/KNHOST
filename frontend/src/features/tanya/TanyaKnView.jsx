@@ -193,12 +193,15 @@ export default function TanyaKnView({ selectedEntity, entities }) {
       finance={status?.finance_enabled ? financeScope : null} />}
     {view === "insights" && <TanyaInsights canScan={!!status?.can_edit_rules} onAsk={ask} refreshKey={selectedEntity} />}
     {view === "cost" && <TanyaBudgetCard budget={status?.budget} />}
-    {view === "actions" && (
-      <p className="tanya-action-hint" data-testid="tanya-actions-side">
-        Kartu tindakan yang disiapkan asisten untuk Anda. Tidak ada yang dijalankan sebelum Anda menyetujui kartunya.
-      </p>
-    )}
   </>);
+  // Tab Tindakan tidak punya isi panel kiri: petunjuknya di atas daftarnya, bidangnya selebar layar.
+  const tindakan = (<>
+    <p className="mb-3 text-fs-13 text-kn-text-2" data-testid="tanya-actions-side">
+      Kartu tindakan yang disiapkan asisten untuk Anda. Tidak ada yang dijalankan sebelum Anda menyetujui kartunya.
+    </p>
+    <TanyaActions key={`${actionsBox.box}-${actionsBox.nonce}`} refreshKey={selectedEntity} initialBox={actionsBox.box} />
+  </>);
+  const adaPanel = view !== "actions";
   const scrollKey = `${chat.thread.length}|${lastEntry?.pending}|${(lastEntry?.streamText || "").length >> 7}|${!!lastEntry?.answer}|${lastEntry?.error || ""}|${tplAnswer ? 1 : 0}|${tplBusy}|${pack?.status || ""}`;
   // Cek layar 14 Nov — mode Keuangan: saran pembuka berupa pertanyaan keuangan (bukan laporan umum gudang/penjualan).
   // AG-T3 — dibuka dari "Tanya soal layar ini" di layar keuangan: saran pembuka = pertanyaan untuk konteks itu.
@@ -234,7 +237,7 @@ export default function TanyaKnView({ selectedEntity, entities }) {
         {tabBar}
         {view === "chat" && <div className="tanya-main">{chatMain}</div>}
         {view === "cost" && <div className="tanya-main"><div className="section-card tanya-side">{side}</div><TanyaCostView /></div>}
-        {view === "actions" && <div className="tanya-main"><div className="section-card section-pad"><TanyaActions key={`${actionsBox.box}-${actionsBox.nonce}`} refreshKey={selectedEntity} initialBox={actionsBox.box} /></div></div>}
+        {view === "actions" && <div className="tanya-main"><div className="section-card section-pad">{tindakan}</div></div>}
         {view !== "chat" && view !== "cost" && view !== "actions" && <div className="section-card tanya-side">{side}</div>}
         {view !== "chat" && <TanyaRulesStrip status={status} />}
         {dialogs}
@@ -245,15 +248,14 @@ export default function TanyaKnView({ selectedEntity, entities }) {
   return (
     <div className="tanya-page full" data-testid="tanya-kn-page">
       <div className="flex items-start gap-2">
-        <IconButton icon={sideOpen ? PanelLeftClose : PanelLeftOpen} onClick={toggleSide} testId="tanya-side-toggle" aria-expanded={sideOpen}
-          label={sideOpen ? "Sembunyikan panel kiri" : "Tampilkan panel kiri"} />
+        {adaPanel && <IconButton icon={sideOpen ? PanelLeftClose : PanelLeftOpen} onClick={toggleSide} testId="tanya-side-toggle" aria-expanded={sideOpen}
+          label={sideOpen ? "Sembunyikan panel kiri" : "Tampilkan panel kiri"} />}
         <div className="min-w-0 flex-1">{tabBar}</div>
       </div>
-      <div className={`tanya-layout${sideOpen ? "" : " side-hidden"}`} data-testid="tanya-layout">
-        {sideOpen && <aside ref={sideRef} className="tanya-side" data-testid="tanya-side">{side}</aside>}
-        <main className="tanya-main">{view === "cost" ? <TanyaCostView />
-          : view === "actions" ? <div className="section-card section-pad"><TanyaActions key={`${actionsBox.box}-${actionsBox.nonce}`} refreshKey={selectedEntity} initialBox={actionsBox.box} /></div>
-            : chatMain}</main>
+      <div className={`tanya-layout${sideOpen && adaPanel ? "" : " side-hidden"}`} data-testid="tanya-layout">
+        {sideOpen && adaPanel && <aside ref={sideRef} className="tanya-side" data-testid="tanya-side">{side}</aside>}
+        <main className="tanya-main">{view === "cost" ? <div className="p-4"><TanyaCostView /></div>
+          : view === "actions" ? <div className="p-4">{tindakan}</div> : chatMain}</main>
       </div>
       <TanyaRulesStrip status={status} />
       {dialogs}

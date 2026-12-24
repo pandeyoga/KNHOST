@@ -28,7 +28,7 @@ export function BingkaiCetak({ doc, testId }) {
   }
   return (
     <iframe title="Pratinjau dokumen" srcDoc={isi} sandbox="allow-same-origin" data-testid={testId}
-      className="w-full rounded-lg border border-kn-divider bg-white" style={{ minHeight: "60vh" }} />
+      className="w-full rounded-lg border border-kn-divider bg-white p-4 max-sm:p-2" style={{ minHeight: "60vh" }} />
   );
 }
 
