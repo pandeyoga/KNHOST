@@ -187,7 +187,7 @@ async def create_customer_price(payload: CustomerPriceCreate,
     ctx = await entity_ctx(request)
     eid = (payload.entity_id or "").strip() or ctx.active_entity_id
     _assert_entity(eid, ctx)
-    await owner_scope.pagari_pelanggan(actor, payload.customer_id)
+    await owner_scope.pagari_pelanggan(actor, payload.customer_id, ubah=True)
     try:
         rec = await svc.create_price(payload.model_dump(), eid, actor)
     except ValueError as e:
@@ -208,7 +208,7 @@ async def import_customer_prices(payload: CustomerPriceImportIn,
     ctx = await entity_ctx(request)
     eid = (payload.entity_id or "").strip() or ctx.active_entity_id
     _assert_entity(eid, ctx)
-    await owner_scope.pagari_pelanggan(actor, payload.customer_id)
+    await owner_scope.pagari_pelanggan(actor, payload.customer_id, ubah=True)
     rows = [r.model_dump() for r in payload.rows]
     parse_errors: List[str] = []
     if not rows and payload.csv_text:

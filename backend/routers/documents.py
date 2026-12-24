@@ -177,9 +177,11 @@ async def document_trace_search(request: Request, q: str = Query("", min_length=
     ids = resolve_scope_ids(ctx, entity_id or None)
     perms = await _viewer_perms(actor)
     # Pencarian lintas-jenis hanya di dalam entitas yang boleh dilihat (FASE E-0/L19).
+    from services.data_scope import sekali_hitung
     out = []
-    for eid in ids:
-        out.extend(await refs_svc.search(q, limit=limit, entity_id=eid, viewer_perms=perms, pembaca=actor))
+    with sekali_hitung():   # G1-E — id pesanan & toko milik pembaca dibaca sekali untuk ±20 jenis dokumen
+        for eid in ids:
+            out.extend(await refs_svc.search(q, limit=limit, entity_id=eid, viewer_perms=perms, pembaca=actor))
     if len((q or "").strip()) < 2:   # M42 — daftar terbaru lintas PT diurut tanggal
         out.sort(key=lambda n: str(n.get("date") or ""), reverse=True)
     return out[:limit]

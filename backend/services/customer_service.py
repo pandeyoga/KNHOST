@@ -459,15 +459,29 @@ async def can_collect_customer(user: Dict[str, Any], customer: Dict[str, Any]) -
     return any(penilai.peran(o, ids) == ptg.PERAN_PJ for o in terbuka)
 
 
+async def can_read_customer_orders(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
+    """G1-E (O1-6) — MEMBACA tagihan & kredit satu toko: yang menagihnya (`can_collect_customer`) ATAU yang punya pesanan
+    di toko itu menurut aturan "Pesanan Saya" (`sales_ownership.owner_clause`), termasuk co-sales pesanan: ia melihat,
+    tidak menagih. Menagih dan mencatat tetap `can_collect_customer`."""
+    if await can_collect_customer(user, customer):
+        return True
+    pts = _pt_pengguna(user)
+    if not own_scoped(user) or not customer.get("id") or not pts:
+        return False
+    from services.sales_ownership import merge, owner_clause
+    return bool(await db.sales_orders.find_one(
+        merge({"customer_id": customer["id"], "entity_id": {"$in": pts}}, owner_clause(user)), {"_id": 1}))
+
+
 async def can_view_credit(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
     """Plafon, eksposur, saldo piutang, dan aturan denda satu pelanggan. G1-E — peran bercakupan terbatas (bawaan Sales):
-    toko yang ia pegang / pernah ia pesankan / ia tagih (`can_collect_customer`); toko sales lain "terkunci" tanpa
+    toko yang ia pegang / ia tagih / yang punya pesanannya (`can_read_customer_orders`); toko sales lain "terkunci" tanpa
     piutang dan harga (rancangan toko §6.4, 11 Des; sejak itu checkout toko sales lain memang ditolak). Peran lain:
     PT pengelola, seperti sebelumnya."""
     if user.get("role") in CROSS_ENTITY_ROLES:   # PR-T6
         return True
     if own_scoped(user):
-        return await can_collect_customer(user, customer)
+        return await can_read_customer_orders(user, customer)
     return _entity_allowed(user, customer)
 
 

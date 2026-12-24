@@ -27,7 +27,7 @@ from entity_scope import (
     EntityContext, OWNER_SCOPE, assert_active_entity_access, assert_entity_access, entity_ctx, resolve_list_scope,
 )
 from services import sales_ownership as so
-from services.data_scope import in_clause, own_scoped, owner_ids
+from services.data_scope import hitung, in_clause, own_scoped, owner_ids
 
 PESAN_DOKUMEN = ("Dokumen ini bukan milik Anda. Peran Anda hanya membuka dokumen toko dan pesanannya sendiri — minta "
                  "Admin Sales bila Anda perlu melihatnya.")
@@ -87,6 +87,25 @@ async def _klausa_toko(aktor: Dict[str, Any], *, umum: bool) -> Dict[str, Any]:
     if umum:
         ors.append({"shared_walk_in": True})
     return {"$or": ors}
+
+
+async def pesanan_saya(aktor: Dict[str, Any]) -> List[str]:
+    """Id pesanan milik pelaku ("Pesanan Saya"); sekali baca per blok `data_scope.sekali_hitung`."""
+    return await hitung("pesanan", aktor, lambda: db.sales_orders.distinct("id", so.owner_clause(aktor)))
+
+
+async def toko_saya(aktor: Dict[str, Any]) -> List[str]:
+    """Id toko yang dipegang pelaku / timnya, TANPA pelanggan umum PT."""
+    async def baca() -> List[str]:
+        return await db.customers.distinct("id", await _klausa_toko(aktor, umum=False))
+    return await hitung("toko", aktor, baca)
+
+
+async def _toko_umum(aktor: Dict[str, Any]) -> List[str]:
+    """Id pelanggan umum PT (dipakai semua sales) yang tidak dipegang pelaku."""
+    milik_ = set(await toko_saya(aktor))
+    umum = await hitung("toko_umum", aktor, lambda: db.customers.distinct("id", {"shared_walk_in": True}))
+    return [i for i in umum if i not in milik_]
 
 
 async def milik(aktor: Optional[Dict[str, Any]], koleksi: str, doc: Optional[Dict[str, Any]]) -> bool:
@@ -163,6 +182,14 @@ IKUT_PESANAN: Dict[str, str] = {"shipments": "order_id", "wms_tasks": "order_id"
 IKUT_RETUR: Dict[str, tuple] = {"inspections": ("ref_doc_type", "sales_return", "ref_doc_id")}
 
 
+async def _surat_jalan_tugas(aktor: Dict[str, Any], sj_id: Optional[str] = None) -> List[str]:
+    """Id surat jalan di pengiriman yang ditugaskan ke pelaku (sopir): ia mengantar barangnya, jadi boleh membukanya
+    walau pesanannya milik sales."""
+    ids = in_clause(await owner_ids(aktor) or [TIDAK_ADA["id"]])
+    q: Dict[str, Any] = {"driver_user_id": ids, **({"shipment_ids": sj_id} if sj_id else {})}
+    return [str(i) for i in await db.logistics_deliveries.distinct("shipment_ids", q) if i]
+
+
 async def milik_jejak(aktor: Optional[Dict[str, Any]], koleksi: str, doc: Optional[Dict[str, Any]]) -> bool:
     """`milik` + dokumen turunan pesanan & retur (`IKUT_PESANAN`, `IKUT_RETUR`) — untuk Jejak Dokumen, cari nomor, dan
     cetakan lama."""
@@ -179,7 +206,9 @@ async def milik_jejak(aktor: Optional[Dict[str, Any]], koleksi: str, doc: Option
         if not order_id:
             return True
         o = await db.sales_orders.find_one({"id": order_id}, _PROYEKSI_PESANAN)
-        return not o or await so.boleh_tagih(o, aktor)
+        if not o or await so.boleh_tagih(o, aktor):
+            return True
+        return koleksi == "shipments" and doc.get("id") in await _surat_jalan_tugas(aktor, doc.get("id") or "")
     return await milik(aktor, koleksi, doc)
 
 
@@ -210,19 +239,18 @@ async def klausa_pemilik(aktor: Optional[Dict[str, Any]], koleksi: str) -> Optio
         ors += [{f: aktor["name"]} for f in aturan.get("penerima_nama") or ()]
     bila = aturan.get("pesanan_bila")
     if aturan.get("pesanan") or bila:
-        pesanan = await db.sales_orders.distinct("id", so.owner_clause(aktor))
+        pesanan = await pesanan_saya(aktor)
         ors += [{f: {"$in": pesanan}} for f in aturan.get("pesanan") or ()]
         if bila:
             ors.append({bila[0]: bila[1], bila[2]: {"$in": pesanan}})
     if aturan.get("toko"):
-        toko = await db.customers.distinct("id", await _klausa_toko(aktor, umum=False))
-        umum = await db.customers.distinct("id", {"shared_walk_in": True, "id": {"$nin": toko}})
+        toko, umum = await toko_saya(aktor), await _toko_umum(aktor)
         ors += [{f: {"$in": toko}} for f in aturan["toko"]]
         if umum:   # pelanggan umum PT: hanya dokumen yang tidak merujuk pesanan (selain itu ikut pemilik pesanannya)
-            tanpa: Dict[str, Any] = {f: {"$in": [None, "", []]} for f in aturan.get("pesanan") or ()}
-            if bila:
-                tanpa[bila[0]] = {"$ne": bila[1]}
-            ors += [{f: {"$in": umum}, **tanpa} for f in aturan["toko"]]
+            # "Tidak ada satu pun id pesanan yang terisi". `$in: [null]` tidak dipakai: di MongoDB ia melewatkan
+            # `allocations: []` (kwitansi yang belum dialokasikan) dan meloloskan larik yang sebagian saja kosong.
+            merujuk = [{f: {"$gt": ""}} for f in aturan.get("pesanan") or ()] + ([{bila[0]: bila[1]}] if bila else [])
+            ors += [{f: {"$in": umum}, **({"$nor": merujuk} if merujuk else {})} for f in aturan["toko"]]
     return {"$or": ors} if ors else dict(TIDAK_ADA)
 
 
@@ -240,8 +268,11 @@ async def saring_jejak(aktor: Optional[Dict[str, Any]], koleksi: str, kueri: Opt
         return so.merge(kueri or {}, {"$or": [{jenis: {"$ne": nilai}}, {f: {"$in": [*retur, None, ""]}}]})
     if koleksi in IKUT_PESANAN and own_scoped(aktor):
         f = IKUT_PESANAN[koleksi]
-        pesanan = await db.sales_orders.distinct("id", so.owner_clause(aktor))
-        return so.merge(kueri or {}, {"$or": [{f: {"$in": pesanan}}, {f: {"$in": [None, ""]}}]})
+        ors: List[Dict[str, Any]] = [{f: {"$in": await pesanan_saya(aktor)}}, {f: {"$in": [None, ""]}}]
+        tugas = await _surat_jalan_tugas(aktor) if koleksi == "shipments" else []
+        if tugas:
+            ors.append({"id": {"$in": tugas}})
+        return so.merge(kueri or {}, {"$or": ors})
     return await saring(aktor, koleksi, kueri)
 
 
@@ -261,17 +292,17 @@ def pagari_angka_pt(aktor: Optional[Dict[str, Any]], apa: str) -> None:
 # ─── Pintu yang hanya menerima id pelanggan / turunan pesanan ────────────────────────────────────────────────────────
 async def pagari_pelanggan(aktor: Optional[Dict[str, Any]], customer_id: Optional[str], *, ubah: bool = False,
                            pesan: str = PESAN_PELANGGAN) -> None:
-    """403 bila pelaku bercakupan terbatas memakai id toko yang bukan urusannya. Baca: toko yang ia pegang, atau toko
-    yang pesanannya ia buat/tagih (`can_collect_customer`). `ubah=True` (mencatat atas nama toko): `can_access_customer`
+    """403 bila pelaku bercakupan terbatas memakai id toko yang bukan urusannya. Baca: toko yang ia pegang, ia tagih, atau
+    yang punya pesanannya — termasuk sebagai co-sales (`can_read_customer_orders`). `ubah=True` (mencatat atas nama toko): `can_access_customer`
     tujuan `UBAH`. Id kosong / toko tak ada = tanpa pagar (pemanggil yang menjawab 400/404)."""
     if not customer_id or not own_scoped(aktor):
         return
-    from services.customer_service import UBAH, can_access_customer, can_collect_customer
+    from services.customer_service import UBAH, can_access_customer, can_read_customer_orders
     c = await db.customers.find_one({"id": customer_id}, {"_id": 0, "id": 1, "entity_id": 1, "assigned_sales_id": 1,
                                                           "sales_team": 1, "shared_walk_in": 1})
     if not c:
         return
-    boleh = await can_access_customer(aktor, c, untuk=UBAH) if ubah else await can_collect_customer(aktor, c)
+    boleh = await can_access_customer(aktor, c, untuk=UBAH) if ubah else await can_read_customer_orders(aktor, c)
     if not boleh:
         raise HTTPException(status_code=403, detail=pesan)
 
@@ -296,6 +327,16 @@ async def saring_baris_pesanan(aktor: Optional[Dict[str, Any]], customer_id: str
         return baris
     boleh = set(await db.sales_orders.distinct("id", await saring_pesanan(aktor, customer_id)))
     return [b for b in baris if b.get(kunci) in boleh]
+
+
+async def tagihan_dipegang_lain(aktor: Optional[Dict[str, Any]], customer_id: str, semua: List[Dict[str, Any]],
+                                terlihat: List[Dict[str, Any]]) -> int:
+    """Berapa tagihan toko pelaku yang tidak tampil karena masih dipegang sales sebelumnya — jumlahnya saja, tanpa nomor
+    dan nilai. 0 untuk cakupan "semua", toko yang bukan miliknya, dan pelanggan umum PT."""
+    selisih = len(semua) - len(terlihat)
+    if selisih <= 0 or not own_scoped(aktor) or not await _toko_milik(aktor, [customer_id], umum=False):
+        return 0
+    return selisih
 
 
 async def pesanan_di_luar_cakupan(aktor: Optional[Dict[str, Any]], order_ids: Iterable[str]) -> Optional[Dict[str, Any]]:
@@ -335,8 +376,8 @@ async def _klausa_pesanan(aktor: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _milik_pelanggan(aktor: Dict[str, Any], doc: Dict[str, Any]) -> bool:
-    from services.customer_service import can_collect_customer
-    return await can_collect_customer(aktor, doc)
+    from services.customer_service import can_read_customer_orders
+    return await can_read_customer_orders(aktor, doc)
 
 
 async def _klausa_pelanggan(aktor: Dict[str, Any]) -> Dict[str, Any]:
