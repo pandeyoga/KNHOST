@@ -19,27 +19,27 @@ export default function WizardCreditPicker({ credits, picked, amounts, onToggleP
   onChangeAmount }) {
   if (!credits.length) return null;
   return (
-    <div className="overflow-hidden rounded-lg border border-[#CBDCF7]"
+    <div className="overflow-hidden rounded-lg border border-kn-divider"
       data-testid="cb-create-credits">
-      <div className="flex items-center justify-between bg-[#F2F7FF] px-3 py-1.5">
-        <p className="text-[11px] font-bold text-[#0058CC]">
+      <div className="flex items-center justify-between bg-kn-neutral-soft px-3 py-1.5">
+        <p className="text-fs-12 font-bold text-kn-action">
           Potongan tersedia untuk supplier ini ({credits.length})
         </p>
-        <span className="text-[10.5px] text-[#1C1C1E]">
+        <span className="text-fs-12 text-kn-text">
           Centang untuk langsung dipotong di kontrabon ini
         </span>
       </div>
       {credits.map((c) => (
         <div key={c.ref_id} data-testid={`cb-create-cred-row-${c.ref_id}`}
-          className="flex items-center justify-between gap-3 border-t border-[#EFF0F2] bg-white px-3 py-1.5">
+          className="flex items-center justify-between gap-3 border-t border-kn-divider bg-white px-3 py-1.5">
           <label className="flex min-w-0 items-start gap-2">
             <input type="checkbox" className="mt-[3px]"
               data-testid={`cb-create-cred-${c.ref_id}`}
               checked={!!picked[c.ref_id]}
               onChange={(e) => onTogglePick(c.ref_id, e.target.checked)} />
             <span className="min-w-0">
-              <span className="block text-[11.5px] font-semibold text-[#1C1C1E]">{c.label}</span>
-              <span className="block text-[10px] text-[#8E8E93]">
+              <span className="block text-fs-12 font-semibold text-kn-text">{c.label}</span>
+              <span className="block text-fs-12 text-kn-text-2">
                 {KIND_HINT[c.kind] || "Dokumen potongan"}
                 {c.po_number ? ` · ${c.po_number}` : ""}
                 {c.date ? ` · ${fmtDate(c.date)}` : ""}
@@ -47,12 +47,12 @@ export default function WizardCreditPicker({ credits, picked, amounts, onToggleP
             </span>
           </label>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="text-[10.5px] text-[#8E8E93] tabular-nums">sisa {formatCurrency(c.amount)}</span>
+            <span className="text-fs-12 text-kn-text-2 tabular-nums">sisa {formatCurrency(c.amount)}</span>
             <MoneyInput testId={`cb-create-cred-amount-${c.ref_id}`} className="input-field w-[130px] text-right" value={amounts[c.ref_id] ?? ""} placeholder={String(Math.round(Number(c.amount || 0)))} disabled={!picked[c.ref_id]} onChange={(v) => onChangeAmount(c.ref_id, v)} />
           </div>
         </div>
       ))}
-      <p className="border-t border-[#EFF0F2] bg-[#FAFBFC] px-3 py-1.5 text-[10.5px] text-[#6B6B73]">
+      <p className="border-t border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12 text-kn-text-2">
         Satu nota debit / uang muka hanya boleh dipotong SEKALI — yang sudah
         terpakai di kontrabon lain tidak muncul di sini. Denda supplier & selisih 3-way
         ditambahkan dari panel detail setelah kontrabon terbit.

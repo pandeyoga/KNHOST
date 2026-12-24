@@ -107,7 +107,7 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
           testId="recon-match-error" />
       )}
       {data && (
-        <p className="text-[11px] text-[#8E8E93]">
+        <p className="text-fs-12 text-kn-text-2">
           Ambang otomatis {Number(data.auto_min).toFixed(0)} · ambang usulan{" "}
           {Number(data.suggest_min).toFixed(0)}
           {data.rule_applied ? " · aturan tersimpan ikut menambah poin" : ""}
@@ -121,11 +121,11 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
         ]} />
 
       {mode === "split" && (
-        <div className="mt-2 rounded border border-[#CBDCF7] bg-[#F2F7FF] px-3 py-2 text-[11px]"
+        <div className="mt-2 rounded border border-kn-divider bg-kn-neutral-soft px-3 py-2 text-fs-12"
           data-testid="recon-split-info">
           Isi nominal pada transaksi yang dilunasi transfer ini. Total alokasi tidak boleh
           melebihi nominal mutasi. Sisa belum dialokasikan:{" "}
-          <b className={remaining < -0.01 ? "text-[#C0392B]" : "text-[#1B7F4B]"}>
+          <b className={remaining < -0.01 ? "text-kn-danger-text" : "text-kn-success-text"}>
             {formatCurrency(remaining)}
           </b>
         </div>
@@ -135,7 +135,7 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
           satu klik mengisi alokasinya, orang tetap memeriksa lalu menekan Simpan pemecahan. */}
       {mode === "split" && (data?.combos || []).map((c, i) => (
         <div key={c.txn_ids.join("-")} data-testid={`recon-split-combo-${i}`}
-          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#BFE5CC] bg-[#EAF7EE] px-3 py-2 text-[11px]">
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-kn-divider bg-kn-neutral-soft px-3 py-2 text-fs-12">
           <span>
             <b>Kombinasi pas:</b>{" "}
             {c.numbers.map((n, j) => `${n} (${formatCurrency(c.amounts[j])})`).join(" + ")}
@@ -148,13 +148,13 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
         </div>
       ))}
 
-      <div className="mt-2 rounded border border-[#EFF0F2] sm:max-h-[340px] sm:overflow-auto">
+      <div className="mt-2 rounded border border-kn-divider sm:max-h-[340px] sm:overflow-auto">
         {busy === "load" ? (
-          <div className="p-4 text-center text-[12px] text-[#8E8E93]">
+          <div className="p-4 text-center text-fs-12 text-kn-text-2">
             <RefreshCw size={14} className="spin inline" /> Menghitung kandidat…
           </div>
         ) : cands.length === 0 ? (
-          <div className="p-4 text-center text-[12px] text-[#8E8E93]" data-testid="recon-cand-empty">
+          <div className="p-4 text-center text-fs-12 text-kn-text-2" data-testid="recon-cand-empty">
             Tidak ada transaksi buku yang layak (arah dana, nominal, atau tanggalnya terlalu jauh).
             {mode === "single"
               ? " Bila satu transfer ini melunasi beberapa transaksi, pilih “Pecah ke beberapa transaksi”."
@@ -163,22 +163,22 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
           </div>
         ) : cands.map((t) => (
           <div key={t.id} data-testid={`recon-cand-${t.id}`}
-            className="px-3 py-2 border-b border-[#F5F5F7] last:border-0">
+            className="px-3 py-2 border-b border-kn-divider last:border-0">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
               <div className="min-w-0">
-                <p className="text-[12px] truncate">
+                <p className="text-fs-12 truncate">
                   <b>{t.number}</b> · {fmtDate(t.txn_date)}{" "}
-                  <span className="text-[#8E8E93]">{t.description || ""}</span>
+                  <span className="text-kn-text-2">{t.description || ""}</span>
                 </p>
-                <p className="text-[10px] text-[#8E8E93]">
+                <p className="text-fs-12 text-kn-text-2">
                   Nominal {formatCurrency(t.amount)} · sisa {formatCurrency(t.outstanding)}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                  t.score >= (data?.auto_min || 80) ? "bg-[#EAF7EE] text-[#1B7F4B]"
-                    : t.score >= (data?.suggest_min || 60) ? "bg-[#FFF4E5] text-[#B26A00]"
-                      : "bg-[#F0F0F2] text-[#8E8E93]"}`}>
+                <span className={`rounded px-1.5 py-0.5 text-fs-12 font-bold ${
+                  t.score >= (data?.auto_min || 80) ? "bg-kn-neutral-soft text-kn-success-text"
+                    : t.score >= (data?.suggest_min || 60) ? "bg-kn-warning-soft text-kn-warning-text"
+                      : "bg-kn-neutral-soft text-kn-text-2"}`}>
                   skor {Number(t.score).toFixed(0)}
                 </span>
                 {mode === "single" ? (
@@ -197,7 +197,7 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
               </div>
             </div>
             {(t.explain || []).length > 0 && (
-              <p className="mt-1 flex items-start gap-1 text-[10px] text-[#6B6B73]">
+              <p className="mt-1 flex items-start gap-1 text-fs-12 text-kn-text-2">
                 <Info size={10} className="mt-0.5 shrink-0" />
                 {(t.explain || []).map((e) => `${e.label} (+${Number(e.points).toFixed(0)})`)
                   .join(" · ")}

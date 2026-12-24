@@ -16,7 +16,9 @@ import {
 import axios, { API } from "../../../services/apiClient";
 import { moneyDelete, moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import { IconButton } from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency } from "../../../utils/formatters";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
@@ -30,7 +32,7 @@ import DecisionModal from "./DecisionModal";
 import PaySupplierModal from "../../finance/payments/PaySupplierModal";   // MN-T3 — satu form Bayar pemasok (dulu PayModal)
 import PaymentScheduleModal from "./PaymentScheduleModal";
 import ReasonNoteModal from "./ReasonNoteModal";
-import { STATUS_CLASS, fmtDate, nextStep, pendingExceptions, slaText } from "./contraBonApi";
+import { STATUS_TAMPIL, fmtDate, nextStep, pendingExceptions, slaText } from "./contraBonApi";
 import { can } from "../../../config/roles";
 import { askReason } from "../../../services/confirmService";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";   // KP-T4
@@ -144,37 +146,31 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
   }
 
   return (
-    <div className="rounded-lg border border-[#E5E5EA] bg-white" data-testid="cb-detail-panel">
-      <div className="flex items-start justify-between gap-2 border-b border-[#EFF0F2] px-3 py-2.5">
+    <div className="bg-white" data-testid="cb-detail-panel">
+      <div className="flex items-start justify-between gap-2 border-b border-kn-divider px-3 py-2.5">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[14px] font-bold text-[#1C1C1E]" data-testid="cb-detail-number">
+            <span className="text-fs-14 font-bold text-kn-text" data-testid="cb-detail-number">
               {cb.number}
             </span>
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-              STATUS_CLASS[cb.status] || "bg-[#F2F2F5] text-[#5A5A60]"}`}
-              data-testid="cb-detail-status">
-              {cb.status_label || cb.status}
-            </span>
+            <StatusBadge status={cb.status} {...STATUS_TAMPIL[cb.status]} label={cb.status_label || cb.status} testId="cb-detail-status" />
             {entityLabel && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F2F5] px-2 py-0.5 text-[9.5px] font-semibold text-[#5A5A60]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-kn-neutral-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-text-2">
                 <Building2 size={9} /> {entityLabel}
               </span>
             )}
           </p>
-          <p className="text-[11.5px] text-[#6B6B73]">
+          <p className="text-fs-12 text-kn-text-2">
             {cb.supplier_name} · tukar faktur {fmtDate(cb.cycle_date)}
             {cb.due_date ? ` · jatuh tempo ${fmtDate(cb.due_date)}` : ""}
           </p>
-          <p className={`flex items-center gap-1 text-[10.5px] ${
-            cb.sla?.overdue ? "font-semibold text-[#C0392B]" : "text-[#8E8E93]"}`}>
-            <Clock size={10} /> {slaText(cb)}
-            {cb.sla?.sla_days ? ` · batas ${cb.sla.sla_days} hari` : ""}
+          <p className={`flex items-center gap-1 text-fs-12 ${
+            cb.sla?.overdue ? "font-semibold text-kn-danger-text" : "text-kn-text-2"}`}>
+            <Clock size={12} aria-hidden="true" /> Batas proses: {slaText(cb).toLowerCase()}
+            {cb.sla?.sla_days ? ` (dari ${cb.sla.sla_days} hari)` : ""}
           </p>
         </div>
-        <button className="icon-button" data-testid="cb-detail-close" onClick={onClose}>
-          <X size={15} />
-        </button>
+        <IconButton icon={X} label="Tutup" testId="cb-detail-close" onClick={onClose} />
       </div>
 
       <div className="space-y-3 px-3 py-3">
@@ -190,7 +186,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         <div className="flex flex-wrap items-center gap-2" data-testid="cb-detail-actions">
           {step && can(currentUser?.permissions, "contra_bon", STEP_PERM[step.action] || "update") && approveWait
             && decide && !decide.loading && (
-            <span className="text-[11px] text-[#6B6B73]" data-testid="cb-decide-hint">
+            <span className="text-fs-12 text-kn-text-2" data-testid="cb-decide-hint">
               {decide.message || "Menunggu persetujuan pemegang wewenang."}
             </span>
           )}
@@ -216,7 +212,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
           )}
           {canWrite && ["draft", "submitted", "verified", "disputed"].includes(cb.status) && (
             <button className="secondary-button" data-testid="cb-action-cancel"
-              style={{ color: "#B4231F" }} onClick={() => setModal("cancel")}>
+              style={{ color: "var(--kn-danger-text)" }} onClick={() => setModal("cancel")}>
               <Ban size={14} /> Batalkan
             </button>
           )}
@@ -224,19 +220,19 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
               … keputusan atas uang ada di Keuangan" padahal dialah Keuangan yang membayar. Pemegang izin bayar kini diberi
               tahu langkah berikutnya & kapan ia bisa membayar; teks lama tetap untuk peran pemantau (mis. Gudang). */}
           {!canWrite && (canPayCb ? (step && step.action !== "pay" && (
-            <p className="text-[11px] text-[#6B6B73]" data-testid="cb-detail-readonly">
+            <p className="text-fs-12 text-kn-text-2" data-testid="cb-detail-readonly">
               Langkah berikutnya — {step.label} — dikerjakan pemegang izin kontrabon (bawaan: Manajer). Anda mencatat
               pembayaran sesudah status kontrabon Dijadwalkan bayar.
             </p>
           )) : (
-            <p className="text-[11px] text-[#8E8E93]" data-testid="cb-detail-readonly">
+            <p className="text-fs-12 text-kn-text-2" data-testid="cb-detail-readonly">
               Peran Anda hanya bisa memantau kontrabon — keputusan atas uang ada di Keuangan.
             </p>
           ))}
         </div>
 
         {pending.length > 0 && (
-          <p className="flex items-start gap-1 rounded-md border border-[#FFE0B2] bg-[#FFFBF3] px-2 py-1.5 text-[11px] text-[#8C4A00]"
+          <p className="flex items-start gap-1 rounded-md border border-kn-divider bg-kn-neutral-soft px-2 py-1.5 text-fs-12 text-kn-warning-text"
             data-testid="cb-pending-warning">
             <AlertTriangle size={11} className="mt-[2px] shrink-0" />
             {pending.length} selisih 3-way di luar toleransi belum diputus — verifikasi akan
@@ -245,7 +241,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         )}
 
         {cb.policy_snapshot_live && (
-          <p className="text-[10.5px] text-[#9A9BA3]" data-testid="cb-detail-policy">
+          <p className="text-fs-12 text-kn-text-2" data-testid="cb-detail-policy">
             Toleransi berlaku {cb.policy_snapshot_live.qty_tolerance_percent}% /{" "}
             {formatCurrency(cb.policy_snapshot_live.value_tolerance_rupiah)} · ambang persetujuan{" "}
             {formatCurrency(cb.policy_snapshot_live.approval_threshold)} (di atasnya butuh peran{" "}
@@ -265,12 +261,12 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         <ReceiptSection receipt={receipt} loading={loadingReceipt} />
 
         <div>
-          <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
+          <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
             Tanda Terima Kontrabon
           </p>
           <DocumentActionsBar docType="contra_bon" sourceId={cb.id} entityId={cb.entity_id}
             number={cb.number} currentUser={currentUser} />
-          <p className="mt-1 text-[10.5px] text-[#9A9BA3]">
+          <p className="mt-1 text-fs-12 text-kn-text-2">
             Tanda terima memuat seluruh faktur, PO, penerimaan barang, potongan, dan nilai bersih
             — supplier bisa menandatanganinya secara elektronik.
           </p>

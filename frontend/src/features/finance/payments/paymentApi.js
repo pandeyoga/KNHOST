@@ -13,21 +13,21 @@ import { moneyPatch, moneyPost } from "../../../utils/moneyRequest";
  * `previewPlan` & `assessVariance` hanya menghitung (tanpa efek): lewat pintu yang sama, pemanggil tidak wajib berkunci. */
 
 export const PENALTY_STATUS_META = {
-  draft: { label: "Usulan (belum berjurnal)", fg: "#8A6D00", bg: "#FFF3CD" },
-  issued: { label: "Terbit (berjurnal)", fg: "#0058CC", bg: "#EFF4FF" },
-  adjusted: { label: "Nominal diubah", fg: "#6B219A", bg: "#F3EAFB" },
-  waived: { label: "Dibebaskan", fg: "#6B6B73", bg: "#F2F2F7" },
-  paid: { label: "Sudah dibayar", fg: "#1B7A43", bg: "#E5F6EC" },
+  draft: { label: "Usulan (belum berjurnal)", fg: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  issued: { label: "Terbit (berjurnal)", fg: "var(--kn-action)", bg: "var(--kn-action-soft)" },
+  adjusted: { label: "Nominal diubah", fg: "var(--kn-action)", bg: "var(--kn-special-soft)" },
+  waived: { label: "Dibebaskan", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" },
+  paid: { label: "Sudah dibayar", fg: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
 };
 
 export function penaltyMeta(status) {
-  return PENALTY_STATUS_META[status] || { label: status || "—", fg: "#6B6B73", bg: "#F2F2F7" };
+  return PENALTY_STATUS_META[status] || { label: status || "—", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" };
 }
 
 export const LINE_STATUS_META = {
-  open: { label: "Belum dibayar", fg: "#8A6D00", bg: "#FFF3CD" },
-  partial: { label: "Sebagian", fg: "#0058CC", bg: "#EFF4FF" },
-  paid: { label: "Lunas", fg: "#1B7A43", bg: "#E5F6EC" },
+  open: { label: "Belum dibayar", fg: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  partial: { label: "Sebagian", fg: "var(--kn-action)", bg: "var(--kn-action-soft)" },
+  paid: { label: "Lunas", fg: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
 };
 
 export function lineMeta(status) {
@@ -122,30 +122,30 @@ export async function penaltyAccounts(entityId) {
  * dipakai dialog di layar kwitansi maupun antrean "Selisih Bayar" di Keuangan.
  */
 export const VARIANCE_KIND_META = {
-  outstanding: { label: "Sisa tetap jadi piutang", fg: "#0058CC", bg: "#EFF4FF" },
-  reschedule: { label: "Jadwal diubah", fg: "#6B219A", bg: "#F3EAFB" },
-  writeoff: { label: "Sisa dihapus", fg: "#9B1C1C", bg: "#FDE2E2" },
-  deposit: { label: "Jadi deposit pelanggan", fg: "#1B7A43", bg: "#E5F6EC" },
-  allocate: { label: "Dialokasikan ke pesanan lain", fg: "#0058CC", bg: "#EFF4FF" },
-  refund: { label: "Dana dikembalikan", fg: "#8A6D00", bg: "#FFF3CD" },
-  rounding_writeoff: { label: "Pembulatan — sisa dihapus", fg: "#6B6B73", bg: "#F2F2F7" },
-  rounding_deposit: { label: "Pembulatan — jadi deposit", fg: "#6B6B73", bg: "#F2F2F7" },
-  ap_outstanding: { label: "Sisa tetap hutang supplier", fg: "#0058CC", bg: "#EFF4FF" },
-  ap_writeoff: { label: "Sisa hutang ditutup", fg: "#9B1C1C", bg: "#FDE2E2" },
-  ap_advance: { label: "Jadi uang muka supplier", fg: "#1B7A43", bg: "#E5F6EC" },
-  ap_rounding_writeoff: { label: "Pembulatan — hutang ditutup", fg: "#6B6B73", bg: "#F2F2F7" },
-  ap_rounding_advance: { label: "Pembulatan — uang muka", fg: "#6B6B73", bg: "#F2F2F7" },
+  outstanding: { label: "Sisa tetap jadi piutang", fg: "var(--kn-action)", bg: "var(--kn-action-soft)" },
+  reschedule: { label: "Jadwal diubah", fg: "var(--kn-action)", bg: "var(--kn-special-soft)" },
+  writeoff: { label: "Sisa dihapus", fg: "var(--kn-danger-text)", bg: "var(--kn-danger-soft)" },
+  deposit: { label: "Jadi deposit pelanggan", fg: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
+  allocate: { label: "Dialokasikan ke pesanan lain", fg: "var(--kn-action)", bg: "var(--kn-action-soft)" },
+  refund: { label: "Dana dikembalikan", fg: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  rounding_writeoff: { label: "Pembulatan — sisa dihapus", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" },
+  rounding_deposit: { label: "Pembulatan — jadi deposit", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" },
+  ap_outstanding: { label: "Sisa tetap hutang supplier", fg: "var(--kn-action)", bg: "var(--kn-action-soft)" },
+  ap_writeoff: { label: "Sisa hutang ditutup", fg: "var(--kn-danger-text)", bg: "var(--kn-danger-soft)" },
+  ap_advance: { label: "Jadi uang muka supplier", fg: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
+  ap_rounding_writeoff: { label: "Pembulatan — hutang ditutup", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" },
+  ap_rounding_advance: { label: "Pembulatan — uang muka", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" },
 };
 
 export function varianceKindMeta(kind) {
-  return VARIANCE_KIND_META[kind] || { label: kind || "—", fg: "#6B6B73", bg: "#F2F2F7" };
+  return VARIANCE_KIND_META[kind] || { label: kind || "—", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" };
 }
 
 export const DIRECTION_META = {
-  under: { label: "Kurang bayar", fg: "#9B1C1C", bg: "#FDE2E2" },
-  over: { label: "Lebih bayar", fg: "#8A6D00", bg: "#FFF3CD" },
-  rounding: { label: "Pembulatan", fg: "#6B6B73", bg: "#F2F2F7" },
-  none: { label: "Pas", fg: "#1B7A43", bg: "#E5F6EC" },
+  under: { label: "Kurang bayar", fg: "var(--kn-danger-text)", bg: "var(--kn-danger-soft)" },
+  over: { label: "Lebih bayar", fg: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  rounding: { label: "Pembulatan", fg: "var(--kn-text-2)", bg: "var(--kn-neutral-soft)" },
+  none: { label: "Pas", fg: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
 };
 
 export function directionMeta(dir) {

@@ -14,41 +14,41 @@ export function TotalsGrid({ totals }) {
   // Kartu di panel detail lebih sempit daripada kartu KPI layar induk, jadi angkanya
   // memakai ukuran kompak sendiri (bukan `.stat-value` 19px) supaya nominal besar
   // seperti "Rp 17.662.320" tidak terpotong di tengah — sempat terlihat terpotong.
-  const cell = "rounded-md border border-[#EFF0F2] bg-white px-2 py-1.5";
-  const lbl = "text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]";
+  const cell = "rounded-md border border-kn-divider bg-white px-2 py-1.5";
+  const lbl = "text-fs-12 font-bold text-kn-text-2";
   // Pelatihan 18 Nov (F12): `break-words` memotong nominal di tengah ("Rp 1.287.60" + "0"). Nominal tidak boleh
   // terbelah: satu baris, dan lima kartu sejajar baru di layar sangat lebar (panel rincian sempit).
-  const val = "mt-0.5 whitespace-nowrap text-[13px] font-bold tabular-nums leading-tight";
+  const val = "mt-0.5 whitespace-nowrap text-fs-13 font-bold tabular-nums leading-tight";
   return (
     <div className="grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-5"
       data-testid="cb-detail-totals">
       <div className={cell}>
         <p className={lbl}>Nilai faktur</p>
-        <p className={`${val} text-[#1C1C1E]`} data-testid="cb-total-bills">
+        <p className={`${val} text-kn-text`} data-testid="cb-total-bills">
           {formatCurrency(t.bills_total)}
         </p>
       </div>
       <div className={cell}>
         <p className={lbl}>Potongan</p>
-        <p className={`${val} text-[#B26A00]`} data-testid="cb-total-deductions">
+        <p className={`${val} text-kn-warning-text`} data-testid="cb-total-deductions">
           {formatCurrency(t.deductions_total)}
         </p>
       </div>
       <div className={cell}>
         <p className={lbl}>Nilai bersih</p>
-        <p className={`${val} text-[#0058CC]`} data-testid="cb-total-net">
+        <p className={`${val} text-kn-action`} data-testid="cb-total-net">
           {formatCurrency(t.net_payable)}
         </p>
       </div>
       <div className={cell}>
         <p className={lbl}>Sudah dibayar</p>
-        <p className={`${val} text-[#1B7F4B]`} data-testid="cb-total-paid">
+        <p className={`${val} text-kn-success-text`} data-testid="cb-total-paid">
           {formatCurrency(t.paid_total)}
         </p>
       </div>
       <div className={cell}>
         <p className={lbl}>Sisa</p>
-        <p className={`${val} ${Number(t.outstanding) > 0 ? "text-[#C0392B]" : "text-[#1B7F4B]"}`}
+        <p className={`${val} ${Number(t.outstanding) > 0 ? "text-kn-danger-text" : "text-kn-success-text"}`}
           data-testid="cb-total-outstanding">
           {formatCurrency(t.outstanding)}
         </p>
@@ -61,13 +61,13 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
   const decided = new Set((cb.decisions || []).map((d) => d.exception_key));
   return (
     <div data-testid="cb-detail-bills">
-      <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
         Faktur yang ditukar ({(cb.bills || []).length})
       </p>
-      <div className="overflow-hidden rounded-lg border border-[#EFF0F2]">
-        <table className="w-full text-[11.5px]">
-          <thead className="bg-[#FAFBFC]">
-            <tr className="text-left text-[9.5px] uppercase tracking-wide text-[#8E8E93]">
+      <div className="overflow-hidden rounded-lg border border-kn-divider">
+        <table className="w-full text-fs-12">
+          <thead className="bg-kn-neutral-soft">
+            <tr className="text-left text-fs-12 text-kn-text-2">
               <th className="px-2 py-1.5">Tagihan</th>
               <th className="px-2 py-1.5">PO</th>
               <th className="px-2 py-1.5">Jatuh tempo</th>
@@ -79,18 +79,18 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
             {(cb.bills || []).map((b) => {
               const exc = (b.match || {}).exceptions || [];
               return (
-                <tr key={b.bill_id} className="border-t border-[#F2F2F5] align-top"
+                <tr key={b.bill_id} className="border-t border-kn-divider align-top"
                   data-testid={`cb-bill-${b.bill_id}`}>
                   <td className="px-2 py-1.5">
                     <p className="font-bold">
                       <DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={cb.entity_id} perms={perms}
                         testId={`cb-bill-doc-${b.bill_id}`} />
                     </p>
-                    <p className="text-[9.5px] text-[#8E8E93]">
+                    <p className="text-fs-12 text-kn-text-2">
                       faktur supplier {b.supplier_invoice_no || "—"}
                     </p>
                     {Number(b.claim_deduction_info) > 0 && (
-                      <p className="text-[9.5px] text-[#B26A00]">
+                      <p className="text-fs-12 text-kn-warning-text">
                         potongan makloon {formatCurrency(b.claim_deduction_info)} sudah menempel
                       </p>
                     )}
@@ -99,14 +99,14 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
                   <td className="px-2 py-1.5">{fmtDate(b.due_date)}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">
                     <p className="font-semibold">{formatCurrency(b.applied_amount)}</p>
-                    <p className="text-[9.5px] text-[#8E8E93]">
+                    <p className="text-fs-12 text-kn-text-2">
                       dari {formatCurrency(b.grand_total)}
                     </p>
                   </td>
                   <td className="px-2 py-1.5">
                     {exc.length === 0
                       ? (
-                        <span className="rounded bg-[#E8F6EE] px-1.5 py-0.5 text-[9.5px] font-bold text-[#1B7F4B]">
+                        <span className="rounded bg-kn-neutral-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-success-text">
                           cocok
                         </span>
                       )
@@ -115,15 +115,15 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
                           {exc.map((e) => (
                             <div key={e.key}
                               className={`rounded border px-1.5 py-1 ${decided.has(e.key)
-                                ? "border-[#D8E6D9] bg-[#F4FAF5]" : "border-[#FFE0B2] bg-[#FFFBF3]"}`}
+                                ? "border-kn-divider bg-kn-neutral-soft" : "border-kn-divider bg-kn-neutral-soft"}`}
                               data-testid={`cb-exception-${e.key}`}>
-                              <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8C4A00]">
+                              <p className="text-fs-12 font-bold text-kn-warning-text">
                                 {EXCEPTION_TYPE_LABEL[e.type] || "Selisih"}
                               </p>
-                              <p className="text-[10.5px] text-[#1C1C1E]">{e.detail}</p>
+                              <p className="text-fs-12 text-kn-text">{e.detail}</p>
                               {decided.has(e.key)
                                 ? (
-                                  <p className="text-[9.5px] font-semibold text-[#1B7F4B]">
+                                  <p className="text-fs-12 font-semibold text-kn-success-text">
                                     sudah diputus
                                   </p>
                                 )
@@ -153,7 +153,7 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
   return (
     <div data-testid="cb-detail-deductions">
       <div className="mb-1 flex items-center justify-between">
-        <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
+        <p className="text-fs-12 font-bold text-kn-text-2">
           Potongan ({rows.length})
         </p>
         {canEdit && (
@@ -164,7 +164,7 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
       </div>
       {rows.length === 0
         ? (
-          <p className="rounded-md border border-dashed border-[#E5E5EA] px-2 py-2 text-[11px] text-[#8E8E93]"
+          <p className="rounded-md border border-dashed border-kn-divider px-2 py-2 text-fs-12 text-kn-text-2"
             data-testid="cb-deductions-empty">
             Belum ada potongan. Retur beli, uang muka, denda supplier, dan selisih 3-way bisa
             dipotong di sini — semuanya menunjuk dokumen nyata.
@@ -174,20 +174,20 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
           <div className="space-y-1">
             {rows.map((d) => (
               <div key={d.id} data-testid={`cb-deduction-${d.id}`}
-                className="flex items-start justify-between gap-2 rounded-md border border-[#EFF0F2] bg-white px-2 py-1.5">
+                className="flex items-start justify-between gap-2 rounded-md border border-kn-divider bg-white px-2 py-1.5">
                 <div className="min-w-0">
-                  <p className="text-[11.5px] font-semibold text-[#1C1C1E]">
+                  <p className="text-fs-12 font-semibold text-kn-text">
                     {d.label} · {formatCurrency(d.amount)}
                   </p>
-                  <p className="text-[9.5px] text-[#8E8E93]">
+                  <p className="text-fs-12 text-kn-text-2">
                     {d.ref_number ? `${d.ref_number} · ` : ""}
                     {d.posts_gl ? "berjurnal saat dibayar" : "tanpa jurnal baru (sudah ada di sumber)"}
                     {d.applied_at ? " · sudah diterapkan" : ""}
                   </p>
-                  {d.note && <p className="text-[9.5px] text-[#6B6B73]">{d.note}</p>}
+                  {d.note && <p className="text-fs-12 text-kn-text-2">{d.note}</p>}
                 </div>
                 {canEdit && !d.applied_at && (
-                  <button className="link-button" style={{ color: "#B4231F" }}
+                  <button className="link-button" style={{ color: "var(--kn-danger-text)" }}
                     data-testid={`cb-remove-deduction-${d.id}`}
                     disabled={busy === `ded-${d.id}`} onClick={() => onRemove(d.id)}>
                     <Trash2 size={11} /> Hapus
@@ -206,24 +206,24 @@ export function DecisionsSection({ cb }) {
   if (!rows.length) return null;
   return (
     <div data-testid="cb-detail-decisions">
-      <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
         Keputusan selisih ({rows.length})
       </p>
       <div className="space-y-1">
         {rows.map((d, i) => (
           <div key={`${d.exception_key}-${i}`}
-            className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2 py-1.5"
+            className="rounded-md border border-kn-divider bg-kn-neutral-soft px-2 py-1.5"
             data-testid={`cb-decision-row-${d.exception_key}`}>
-            <p className="text-[11px] font-semibold text-[#1C1C1E]">
+            <p className="text-fs-12 font-semibold text-kn-text">
               {d.action === "accept" ? "Selisih diterima"
                 : d.action === "deduct" ? "Selisih dipotong" : "Disengketakan"}
               {" · "}{formatCurrency(d.amount)}
             </p>
-            <p className="text-[9.5px] text-[#8E8E93]">
+            <p className="text-fs-12 text-kn-text-2">
               {d.reason_label || d.reason_code} · {d.by} · {fmtDateTime(d.at)}
             </p>
             {d.exception_detail && (
-              <p className="text-[9.5px] text-[#6B6B73]">{d.exception_detail}</p>
+              <p className="text-fs-12 text-kn-text-2">{d.exception_detail}</p>
             )}
           </div>
         ))}
@@ -239,11 +239,11 @@ export function PaymentsSection({ cb, canVoid = false, onVoid = null, busy = "" 
   const sch = cb.schedule || {};
   return (
     <div data-testid="cb-detail-payments">
-      <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
         Pembayaran ({rows.length})
       </p>
       {sch.planned_payment_date && (
-        <p className="mb-1 rounded-md bg-[#F2F7FF] px-2 py-1.5 text-[11px] text-[#1C1C1E]"
+        <p className="mb-1 rounded-md bg-kn-neutral-soft px-2 py-1.5 text-fs-12 text-kn-text"
           data-testid="cb-detail-schedule">
           Dijadwalkan {fmtDate(sch.planned_payment_date)} · {sch.method || "transfer"}
           {sch.notes ? ` · ${sch.notes}` : ""}
@@ -251,7 +251,7 @@ export function PaymentsSection({ cb, canVoid = false, onVoid = null, busy = "" 
       )}
       {rows.length === 0
         ? (
-          <p className="rounded-md border border-dashed border-[#E5E5EA] px-2 py-2 text-[11px] text-[#8E8E93]">
+          <p className="rounded-md border border-dashed border-kn-divider px-2 py-2 text-fs-12 text-kn-text-2">
             Belum ada pembayaran. Satu kontrabon dibayar SEKALI untuk seluruh fakturnya.
           </p>
         )
@@ -259,10 +259,10 @@ export function PaymentsSection({ cb, canVoid = false, onVoid = null, busy = "" 
           <div className="space-y-1">
             {rows.map((p) => (
               <div key={p.id} data-testid={`cb-payment-${p.id}`}
-                className="rounded-md border border-[#EFF0F2] bg-white px-2 py-1.5">
-                <p className="flex flex-wrap items-center gap-1 text-[11.5px] font-semibold text-[#1C1C1E]">
-                  <Banknote size={11} className="text-[#1B7F4B]" />
-                  <span className={p.voided ? "line-through text-[#8E8E93]" : ""}>{formatCurrency(p.amount)} · {p.method}</span>
+                className="rounded-md border border-kn-divider bg-white px-2 py-1.5">
+                <p className="flex flex-wrap items-center gap-1 text-fs-12 font-semibold text-kn-text">
+                  <Banknote size={11} className="text-kn-success-text" />
+                  <span className={p.voided ? "line-through text-kn-text-2" : ""}>{formatCurrency(p.amount)} · {p.method}</span>
                   {p.voided && (
                     <span className="status-pill bg-kn-danger-soft text-kn-danger-text" data-testid={`cb-payment-voided-${p.id}`}>
                       <Ban size={11} aria-hidden="true" /> Dibatalkan
@@ -276,16 +276,16 @@ export function PaymentsSection({ cb, canVoid = false, onVoid = null, busy = "" 
                   )}
                 </p>
                 {p.voided && (
-                  <p className="text-[9.5px] text-[#6B6B73]" data-testid={`cb-payment-void-reason-${p.id}`}>
+                  <p className="text-fs-12 text-kn-text-2" data-testid={`cb-payment-void-reason-${p.id}`}>
                     {p.void_reason}{p.voided_by ? ` · ${p.voided_by}` : ""}
                   </p>
                 )}
-                <p className="text-[9.5px] text-[#8E8E93]">
+                <p className="text-fs-12 text-kn-text-2">
                   kas {p.cash_txn_number || "—"} · {fmtDateTime(p.paid_at)} · oleh {p.paid_by}
                   {p.bank_line_id ? " · dari mutasi bank" : ""}
                 </p>
                 {(p.allocations || []).length > 0 && (
-                  <p className="text-[9.5px] text-[#6B6B73]">
+                  <p className="text-fs-12 text-kn-text-2">
                     melunasi {(p.allocations || []).map((a) => `${a.bill_number} `
                       + `${formatCurrency(a.amount)}`).join(" · ")}
                   </p>
@@ -302,12 +302,12 @@ export function ReceiptSection({ receipt, loading }) {
   const rows = receipt?.goods_receipts || [];
   return (
     <div data-testid="cb-detail-grn">
-      <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
         Penerimaan barang terkait ({rows.length})
       </p>
-      {loading && <p className="text-[11px] text-[#8E8E93]">Memuat penerimaan barang…</p>}
+      {loading && <p className="text-fs-12 text-kn-text-2">Memuat penerimaan barang…</p>}
       {!loading && rows.length === 0 && (
-        <p className="rounded-md border border-dashed border-[#E5E5EA] px-2 py-2 text-[11px] text-[#8E8E93]">
+        <p className="rounded-md border border-dashed border-kn-divider px-2 py-2 text-fs-12 text-kn-text-2">
           Tidak ada tugas penerimaan gudang yang tercatat untuk PO di kontrabon ini.
         </p>
       )}
@@ -315,11 +315,11 @@ export function ReceiptSection({ receipt, loading }) {
         <div className="space-y-1">
           {rows.map((g) => (
             <p key={`${g.grn_task_id}-${g.bill_number}`}
-              className="flex items-center gap-1 rounded-md border border-[#EFF0F2] bg-white px-2 py-1 text-[11px]">
-              <PackageCheck size={11} className="text-[#0058CC]" />
+              className="flex items-center gap-1 rounded-md border border-kn-divider bg-white px-2 py-1 text-fs-12">
+              <PackageCheck size={11} className="text-kn-action" />
               {/* Pelatihan 18 Nov (F12): dulu "tugas 945058 · completed" (potongan id & status mentah). */}
               {g.po_number} · penerimaan gudang · {docStatusLabel(g.status)}
-              <span className="text-[#8E8E93]">
+              <span className="text-kn-text-2">
                 {g.completed_at ? ` · ${fmtDate(g.completed_at)}` : ""}
               </span>
             </p>
@@ -334,24 +334,24 @@ export function TimelineSection({ cb }) {
   const rows = [...(cb.timeline || [])].reverse();
   return (
     <div data-testid="cb-detail-timeline">
-      <p className="mb-1 flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
+      <p className="mb-1 flex items-center gap-1 text-fs-12 font-bold text-kn-text-2">
         <History size={11} /> Jejak waktu ({rows.length})
       </p>
       {rows.length === 0
-        ? <p className="text-[11px] text-[#8E8E93]">Belum ada jejak.</p>
+        ? <p className="text-fs-12 text-kn-text-2">Belum ada jejak.</p>
         : (
           <div className="space-y-1">
             {rows.map((e, i) => (
               <div key={`${e.at}-${i}`} className="flex gap-2">
-                <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#0058CC]" />
+                <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-kn-action" />
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-[#1C1C1E]">
+                  <p className="text-fs-12 font-semibold text-kn-text">
                     {e.label || EVENT_LABEL[e.event] || e.event}
                   </p>
-                  <p className="text-[9.5px] text-[#8E8E93]">
+                  <p className="text-fs-12 text-kn-text-2">
                     {fmtDateTime(e.at)}{e.actor ? ` · ${e.actor}` : ""}
                   </p>
-                  {e.note && <p className="text-[9.5px] text-[#6B6B73]">{e.note}</p>}
+                  {e.note && <p className="text-fs-12 text-kn-text-2">{e.note}</p>}
                 </div>
               </div>
             ))}
@@ -364,10 +364,10 @@ export function TimelineSection({ cb }) {
 export function DisputeBanner({ cb }) {
   if (cb.status !== "disputed") return null;
   return (
-    <div className="flex items-start gap-1.5 rounded-md border border-[#F5C2C7] bg-[#FDE2E2] px-2 py-1.5"
+    <div className="flex items-start gap-1.5 rounded-md border border-kn-divider bg-kn-danger-soft px-2 py-1.5"
       data-testid="cb-dispute-banner">
-      <AlertTriangle size={12} className="mt-[2px] shrink-0 text-[#9B1C1C]" />
-      <p className="text-[11px] text-[#9B1C1C]">
+      <AlertTriangle size={12} className="mt-[2px] shrink-0 text-kn-danger-text" />
+      <p className="text-fs-12 text-kn-danger-text">
         Kontrabon disengketakan{cb.dispute_note ? ` — ${cb.dispute_note}` : ""}. Setelah supplier
         mengoreksi fakturnya, ajukan ulang dari tombol di atas.
       </p>

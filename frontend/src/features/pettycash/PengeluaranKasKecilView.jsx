@@ -15,15 +15,17 @@
  * `statusAwal` = preset navigasi (Pusat Persetujuan → "Menunggu persetujuan").
  */
 import { useCallback, useEffect, useState } from "react";
-import { Ban, CheckCircle2, FolderOpen, Pencil, Plus, ReceiptText, RefreshCw, RotateCcw, Send, XCircle } from "lucide-react";
+import { Ban, CheckCircle2, Pencil, Plus, ReceiptText, RefreshCw, RotateCcw, Send, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import OkNotice from "../../components/OkNotice";
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import FilterSelect from "../../components/FilterSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import KNPager from "../../components/KNPager";
-import { SearchBox } from "../../components/ListControls";
 import DetailModal from "../../components/DetailModal";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
@@ -39,6 +41,7 @@ import { confirmMoney, reasonMoney, rupiahText } from "../../utils/moneyConfirm"
 import { askReason } from "../../services/confirmService";
 import { entityShortById } from "../../utils/entityLabel";
 import { can } from "../../config/roles";
+import { Angka } from "../finance/tabelUang";
 import BuktiKasModal from "../finance/buktikas/BuktiKasModal";   // G5-C (BK-1) — bukti kas kas yang terbit
 import { DokumenStatus, KasTerbit, LampiranBagian, Meta, PE_STATUS, butuhOrangKedua, opsiKategori, useKategori } from "./kasKecilDokumenParts";
 
@@ -73,6 +76,7 @@ export default function PengeluaranKasKecilView({ currentUser, selectedEntity = 
   const [state, setState] = useState("loading");
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const [galatBuka, setGalatBuka] = useState("");
   const [rincian, setRincian] = useState(null);
   const [form, setForm] = useState(null);   // { record? }
 
@@ -97,7 +101,7 @@ export default function PengeluaranKasKecilView({ currentUser, selectedEntity = 
   function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 4000); }
   const buka = useCallback(async (id) => {
     try { setRincian((await axios.get(`${DASAR}/${id}`)).data); }
-    catch (e) { flash(apiErrorText(e, "Rincian pengeluaran tidak bisa dimuat.")); }
+    catch (e) { setGalatBuka(apiErrorText(e, "Rincian pengeluaran tidak bisa dimuat.")); }
   }, []);
 
   const counts = data?.status_counts || {};
@@ -109,75 +113,46 @@ export default function PengeluaranKasKecilView({ currentUser, selectedEntity = 
 
   return (
     <div className="grid gap-3" data-testid="pe-view">
-      {toast && <div className="notice-bar success" data-testid="pe-toast"><span>{toast}</span><button type="button" onClick={() => setToast("")} aria-label="Tutup">×</button></div>}
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <ReceiptText size={15} aria-hidden="true" className="text-kn-action" />
-            <h2 data-testid="pe-title">Pengeluaran kas kecil</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" data-testid="pe-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /></button>
+      <OkNotice message={toast} onDismiss={() => setToast("")} testId="pe-toast" />
+      <ErrorNotice message={galatBuka} onDismiss={() => setGalatBuka("")} testId="pe-open-error" />
+      <h2 className="sr-only" data-testid="pe-title">Pengeluaran kas kecil</h2>
+      <ListToolbar testId="pe-toolbar" count={data ? <span data-testid="pe-total">{data.total || 0} pengeluaran</span> : null}
+        actions={(
+          <>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="pe-refresh" onClick={load} />
             {canCreate && (
               <EntityGatedButton selectedEntity={selectedEntity} what="mencatat pengeluaran" hint={false}
                 aria-describedby="pe-create-scope-note" data-testid="pe-create-btn"
-                className="primary-button btn-sm whitespace-nowrap" onClick={() => setForm({})}>
-                <Plus size={14} aria-hidden="true" /> Catat pengeluaran</EntityGatedButton>
+                className="primary-button whitespace-nowrap" onClick={() => setForm({})}>
+                <Plus size={16} aria-hidden="true" /> Catat pengeluaran</EntityGatedButton>
             )}
-          </div>
-        </div>
-        <div className="section-body grid gap-3">
-          {canCreate && <EntityGateNote selectedEntity={selectedEntity} what="mencatat pengeluaran" testId="pe-create-scope-note" />}
-          <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor, uraian, kategori, pengaju…"
-            testId="pe-search" />
-          <FilterSelect testId="pe-status" ariaLabel="Status pengeluaran" value={status || "all"}
-            onChange={(k) => { setStatus(k === "all" ? "" : k); setPage(1); }}
-            options={[{ key: "all", label: "Semua", count: data ? semua : undefined },
-              ...URUT_STATUS.map((k) => ({ key: k, label: PE_STATUS[k].label, count: data ? Number(counts[k]) || 0 : undefined }))]} />
-        </div>
-      </section>
+          </>)}>
+        <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor, uraian, kategori, pengaju" testId="pe-search" />
+        <FilterSelect testId="pe-status" ariaLabel="Status pengeluaran" value={status || "all"}
+          onChange={(k) => { setStatus(k === "all" ? "" : k); setPage(1); }}
+          options={[{ key: "all", label: "Semua", count: data ? semua : undefined },
+            ...URUT_STATUS.map((k) => ({ key: k, label: PE_STATUS[k].label, count: data ? Number(counts[k]) || 0 : undefined }))]} />
+      </ListToolbar>
+      {canCreate && <EntityGateNote selectedEntity={selectedEntity} what="mencatat pengeluaran" testId="pe-create-scope-note" />}
 
-      {state === "error" && <ErrorNotice testId="pe-error" message={error} onRetry={load} />}
-      {state !== "error" && (
-        <section className="section-card" data-testid="pe-list">
-          <ResponsiveTable testId="pe-table" rows={rows} rowKey="id" rowTestId={(r) => `pe-row-${r.id}`}
-            loading={state === "loading" && !data} empty={<span data-testid="pe-empty">{kosong}</span>}
-            onRowClick={(r) => buka(r.id)} stickyActions
-            columns={[
-              { key: "number", header: "Nomor", mobile: "title", render: (r) => (
-                <span className="block min-w-0">
-                  <span className="block whitespace-nowrap font-bold text-kn-action">{r.number}</span>
-                  <span className="block whitespace-nowrap text-fs-12 text-kn-text-2">{formatDate(r.tanggal) || "—"}</span>
-                  {showEntity && r.entity_id && <span className="mt-0.5 block"><EntityBadge entityId={r.entity_id} /></span>}
-                </span>) },
-              { key: "uraian", header: "Uraian · Kategori", mobile: "field", render: (r) => (
-                <span className="block min-w-0">
-                  <span className="block max-w-[220px] truncate font-semibold text-kn-text" title={r.uraian}>{r.uraian || "—"}</span>
-                  <span className="block max-w-[220px] truncate text-fs-12 text-kn-text-2">
-                    {r.category_label || r.category || "—"}{r.pengaju?.name ? ` · ${r.pengaju.name}` : ""}</span>
-                </span>) },
-              { key: "amount", header: "Jumlah", align: "right", mobile: "field", priority: 1,
-                render: (r) => <span className="tabular-nums font-semibold whitespace-nowrap">{formatCurrency(r.amount)}</span> },
-              { key: "status", header: "Status", mobile: "badge", render: (r) => (
-                <span className="block">
-                  <DokumenStatus status={r.status} map={PE_STATUS} testId={`pe-row-status-${r.id}`} />
-                  {r.cash_number && <span className="mt-0.5 block whitespace-nowrap text-fs-12 text-kn-text-2">{r.cash_number}</span>}
-                </span>) },
-            ]}
-            actions={(r) => (
-              <button type="button" data-testid={`pe-open-${r.id}`} className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => buka(r.id)}><FolderOpen size={13} aria-hidden="true" /> Buka</button>
-            )}
-            footer={data && data.total > 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-fs-12 text-kn-text-2">
-                <span data-testid="pe-total">{data.total} pengeluaran</span>
-                <KNPager page={page} pageSize={PE_PAGE_SIZE} total={data.total} onChange={setPage} testId="pe-pager" />
-              </div>
-            ) : null}
-          />
-        </section>
-      )}
+      <ResponsiveTable testId="pe-table" rows={rows} rowKey="id" rowTestId={(r) => `pe-row-${r.id}`} what="pengeluaran kas kecil"
+        loading={state === "loading" && !data} error={state === "error" ? error : ""} onRetry={load} activeKey={rincian?.id}
+        filtered={Boolean(qDebounced || status)} onReset={() => { setQ(""); setStatus(""); setPage(1); }}
+        empty={<span data-testid="pe-empty">{kosong}</span>} onRowClick={(r) => buka(r.id)}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-semibold text-kn-action">{r.number}</span> },
+          showEntity && { key: "entity_id", header: "PT", render: (r) => <EntityBadge entityId={r.entity_id} /> },
+          { key: "tanggal", header: "Tanggal", render: (r) => formatDate(r.tanggal) || "–" },
+          { key: "uraian", header: "Uraian", mobile: "subtitle", lebar: 230, render: (r) => r.uraian || "–" },
+          { key: "category", header: "Kategori", lebar: 150, render: (r) => r.category_label || r.category || "–" },
+          { key: "pengaju", header: "Pengaju", lebar: 130, render: (r) => r.pengaju?.name || "–" },
+          { key: "amount", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.amount} tebal /> },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => (
+            <span title={r.cash_number || undefined}><DokumenStatus status={r.status} map={PE_STATUS} testId={`pe-row-status-${r.id}`} /></span>) },
+        ]}
+        actions={(r) => <Button kecil jenis="teks" testId={`pe-open-${r.id}`} onClick={() => buka(r.id)}>Buka</Button>}
+        footer={data && data.total > 0
+          ? <KNPager page={page} pageSize={PE_PAGE_SIZE} total={data.total} onChange={setPage} testId="pe-pager" label="pengeluaran" /> : null} />
 
       {rincian && (
         <DetailModal framed size="lg" label={`Rincian ${rincian.number || "pengeluaran"}`} testId="pe-detail-modal"
@@ -250,33 +225,33 @@ export function PengeluaranForm({ record = null, selectedEntity, onCancel, onSav
       submitDisabled={cashAccountBlocked(accState, accountId) || kat.state === "galat"} onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Tanggal</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Tanggal</label>
           <KNDatePicker data-testid="pe-form-date" value={tanggal} onChange={setTanggal} clearable={false} />
         </div>
         <CashAccountField entityId={entityId} cashType="kas_kecil" value={accountId} onChange={setAccountId}
           onState={setAccState} label="Rekening kas kecil" testId="pe-form-account" />
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Kategori</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Kategori</label>
           <KNSelect data-testid="pe-form-category" className="field" value={category} onValueChange={setCategory}
             options={opsi} placeholder={kat.state === "memuat" ? "Memuat kategori…" : "Pilih kategori"} />
           {kat.state === "galat" && <p className="text-fs-12 text-kn-danger-text" data-testid="pe-form-category-error">{kat.error}</p>}
         </div>
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Nominal</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Nominal</label>
           <MoneyInput value={amount} onChange={setAmount} testId="pe-form-amount" />
         </div>
         <div className="grid gap-1.5 sm:col-span-2">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Uraian</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Uraian</label>
           <input className="field" data-testid="pe-form-uraian" value={uraian} maxLength={300}
             onChange={(e) => setUraian(e.target.value)} placeholder="mis. Bensin antar sample ke pelanggan" />
         </div>
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Dibayar ke (opsional)</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">Dibayar ke (opsional)</label>
           <input className="field" data-testid="pe-form-pihak" value={pihak} maxLength={120}
             onChange={(e) => setPihak(e.target.value)} placeholder="mis. SPBU Jl. Sudirman" />
         </div>
         <div className="grid gap-1.5">
-          <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">PPN di nota (opsional)</label>
+          <label className="text-fs-12 font-bold text-kn-text-2">PPN di nota (opsional)</label>
           <MoneyInput value={ppn} onChange={setPpn} testId="pe-form-ppn" />
           <p className="text-fs-12 text-kn-text-2">Ditandai saja; nominal penuh tetap dicatat sebagai beban.</p>
         </div>

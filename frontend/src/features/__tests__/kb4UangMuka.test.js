@@ -191,7 +191,7 @@ describe("Kas Kecil — Uang muka terbuka", () => {
     // Nomor PD = DocLink jenis `cash_advance` (belum di registri pratinjau → teks biasa, bukan tautan mati).
     expect(q(host, "umt-pd-number-ca1")).toBeNull();
     expect(teks(q(host, "umt-pd-number-ca1-text"))).toBe("KSC/PD-0001");
-    expect(teks(q(host, "umt-holder-total-usr_sari"))).toContain(`Jumlah Sari Staf${rp(1100000)}`);
+    expect(teks(q(host, "umt-holder-total-usr_sari"))).toContain(`Jumlah Sari Staf ${rp(1100000)}`);
     expect(teks(q(host, "umt-employee-total"))).toBe(rp(1100000));
     const alfa = teks(q(host, "umt-supplier-row-sup_a"));
     expect(alfa).toContain("Pemasok Alfa");
@@ -388,7 +388,7 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     expect(q(host, "pum-approve-pum_ent_ksc_001").disabled).toBe(true);
     const why = q(host, "pum-approve-why-pum_ent_ksc_001");
     expect(teks(why)).toBe(pesan);
-    expect(why.closest("td").classList.contains("text-right")).toBe(true);
+    expect(why.closest("td").className).toMatch(/text-right|rt-actions/);
     expect(why.className).toContain("whitespace-normal");
     expect(teks(q(host, "pum-history-0"))).toMatch(/^Disiapkan · Sinta · .* — Total dipindah Rp 2\.700\.000$/);
     await click(q(host, "pum-reject-pum_ent_ksc_001"));
@@ -489,11 +489,13 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
 
 // ── Pendaftaran layar ────────────────────────────────────────────────────────────────────────────────────────────────
 describe("Pendaftaran: tab tersembunyi, antrean, butir tutup buku, label jurnal", () => {
-  test("tab hub Kas & Bank tetap enam tampak; Pindah saldo uang muka pemasok tersembunyi menyorot Kas Kecil", () => {
+  test("tab hub Kas & Bank tetap enam tampak; Pindah saldo uang muka pemasok di Pengaturan Keuangan", () => {
     const tabs = HUB_TABS["cash-bank"];
     expect(tabs.filter((t) => !t.hidden).map((t) => t.label)).toEqual(
       ["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales", "Pindah Dana"]);
-    expect(tabs.find((t) => t.view === "uang-muka-pemasok")).toMatchObject({ hidden: true, aliasOf: "petty-cash" });
+    // G7-L4 — alat sekali pakai pindah ke Pengaturan › Keuangan & Pajak.
+    expect(tabs.find((t) => t.view === "uang-muka-pemasok")).toBeUndefined();
+    expect(HUB_TABS["settings-finance"].find((t) => t.view === "uang-muka-pemasok")).toMatchObject({ label: "Uang Muka Pemasok" });
   });
 
   test("antrean persetujuan membuka layarnya; butir tutup buku bersatuan; label sumber jurnal; alasan bawaan tanpa izin", () => {

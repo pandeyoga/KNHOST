@@ -20,16 +20,21 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshCw, Plus, Landmark, Wallet, CheckCircle2, X, Banknote, ArrowDownLeft, ArrowUpRight, ListChecks, ArrowRight, Pencil,
-} from "lucide-react";
+import { ArrowRight, Landmark, ListChecks, Loader2, Pencil, Plus, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityGatedButton from "../../components/EntityGatedButton";   // PK-42 (UX-05)
 import EntityScopeBanner from "../../components/EntityScopeBanner";
-import useListSearch from "@/hooks/useListSearch";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import DetailModal from "../../components/DetailModal";
+import Button, { IconButton } from "../../components/Button";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import PageTabs from "../../components/PageTabs";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
@@ -40,12 +45,22 @@ import BankAccountForm from "./BankAccountForm";
 import BankAccountChangesPanel from "./BankAccountChangesPanel";
 import KasLamaPanel from "./KasLamaPanel";
 // Kas & Bank 3 — kaki kartu `RekeningKartuAksi` memuat Isi ulang (4a) DAN Opname (4b, `cashcount/OpnameKartuAksi`).
-import { JenisKasPill, RekeningKartuAksi, RekeningKasInfo } from "./RekeningKasParts";
+import { pakaiDanaTetap } from "./jenisKas";
+import { JenisKasPill, RekeningKartuAksi, RekeningKasInfo, tampilJenisKas } from "./RekeningKasParts";
 import IsiUlangModal from "../pettycash/IsiUlangModal";
 import { statusPindahDana } from "./fundtransfer/fundTransferShared";
+import { Angka, KakiTotal, useHalaman } from "./tabelUang";
 
-// UAT 24 Okt (audit UI tahap 2) — G1-15: tanggal tampilan satu format ("25 Okt 2026", WIB) via formatDate.
-const fmtDate = (iso) => formatDate(iso);
+const JENIS = [{ key: "", label: "Semua jenis" }, { key: "bank", label: "Bank" }, { key: "cash", label: "Kas" }, { key: "belum", label: "Ada mutasi belum dicocokkan" }];
+const tanpaPt = (a) => ["all", "", null, undefined].includes(a.entity_id);
+const nomorBank = (a) => (a.account_type === "bank" ? [a.bank_name || "Bank", a.account_number].filter(Boolean).join(" · ") : "");
+const CSV = [
+  { header: "Rekening", get: (a) => a.name }, { header: "PT", get: (a) => a.pt }, { header: "Jenis", get: (a) => (a.account_type === "bank" ? "Bank" : "Kas") },
+  { header: "Bank", get: (a) => a.bank_name }, { header: "Nomor rekening", get: (a) => a.account_number }, { header: "Atas nama", get: (a) => a.holder_name },
+  { header: "Lokasi", get: (a) => a.location_name }, { header: "Masuk", type: "num", get: (a) => a.inflow }, { header: "Keluar", type: "num", get: (a) => a.outflow },
+  { header: "Belum dicocokkan", type: "num", get: (a) => a.unreconciled_count }, { header: "Saldo", type: "num", get: (a) => a.balance },
+];
+const TEKS_BANTU = "Saldo tiap rekening = saldo awal ditambah mutasi yang tertaut ke rekening itu. Transaksi kas yang dicatat tanpa memilih rekening hanya terhitung di Transaksi Kas dan buku besar. Klik baris untuk melihat mutasi dan keterangan rekening.";
 
 export default function BankAccountsView({ selectedEntity, currentUser }) {
   const canAudit = can(currentUser?.permissions, "audit", "view");
@@ -61,7 +76,8 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
   const { go, canOpen } = useAppNav();
   const [detailTab, setDetailTab] = useState("ledger");
   const [accounts, setAccounts] = useState([]);
-  const srch = useListSearch(accounts, null, { testId: "bank-accounts", pageSize: 24, placeholder: "Cari nama / bank / nomor rekening…" });
+  const [cari, setCari] = useState("");
+  const [jenis, setJenis] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
@@ -149,145 +165,112 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
   const bukaAlat = canCutover && scoped && canOpen("kas-per-rekening") ? () => go("kas-per-rekening") : null;
   const unlinked = position?.unlinked || { count: 0, net: 0 };
 
+  // Satu baris per rekening, berurut PT (lintas PT) lalu nama. Saringan di layar: datanya sudah termuat utuh.
+  const allPt = !scoped;
+  const kata = cari.trim().toLowerCase();
+  const rows = useMemo(() => accounts
+    .filter((a) => (!jenis || (jenis === "belum" ? a.unreconciled_count > 0 : a.account_type === jenis))
+      && (!kata || `${a.name || ""} ${a.bank_name || ""} ${a.account_number || ""} ${a.holder_name || ""} ${a.location_name || ""}`.toLowerCase().includes(kata)))
+    .map((a) => ({ ...a, pt: entityShortById(entities, a.entity_id, "") }))
+    .sort((a, b) => String(a.pt).localeCompare(String(b.pt), "id")), [accounts, entities, jenis, kata]);
+  const h = useHalaman(rows, { pageSize: 25 });
+  const jumlah = (list) => list.reduce((s, a) => s + (a.balance || 0), 0);
+  const perPt = allPt ? [...new Set(rows.map((a) => a.pt).filter(Boolean))].map((pt) => ({ label: pt, nilai: jumlah(rows.filter((a) => a.pt === pt)) })) : [];
+  const disaring = Boolean(kata || jenis);
+  const akun = accounts.find((x) => x.id === selected);
+  const bukaCocok = (preset) => go("bank-reconciliation", preset ? { preset } : undefined);
+  const tutupRincian = () => { setSelected(null); setLedger(null); };
+
   return (
-    <div data-testid="bank-accounts-view">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="bank-accounts-view">
+      <PageHeader icon={Landmark} title={<span data-testid="bank-title">Rekening & Saldo</span>} help={TEKS_BANTU} testId="bank-header" />
       <EntityScopeBanner />
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-1.5">
-        {/* K-02 — angka utama: saldo buku besar akun kas & bank (= Dasbor Keuangan & Proyeksi Arus Kas). */}
-        <Kpi testId="bank-kpi-gl" label="Kas & Bank (buku besar)" value={position ? formatCurrency(position.gl_total) : "—"}
-          icon={Banknote} tone="text-[#0058CC]" sub="Angka utama · saldo buku besar akun kas & bank" />
-        <Kpi testId="bank-kpi-total" label="Total Saldo Rekening" value={formatCurrency(summary.total)} icon={Landmark}
-          sub="Rincian per rekening di bawah" />
-        <Kpi testId="bank-kpi-bank" label="Saldo Bank" value={formatCurrency(summary.bank)} icon={Landmark} tone="text-[#0058CC]" sub="Rekening bank" />
-        <Kpi testId="bank-kpi-cash" label="Saldo Kas" value={formatCurrency(summary.cash)} icon={Wallet} tone="text-[#1B7F4B]" sub="Kas tunai" />
-        <Kpi testId="bank-kpi-unrec" label="Mutasi Belum Dicocokkan" value={summary.unrec} icon={ListChecks} tone={summary.unrec > 0 ? "text-[#B45309]" : ""} />
-      </div>
+      {/* K-02 — angka utama: saldo buku besar akun kas & bank (= Dasbor Keuangan & Proyeksi Arus Kas). Saldo bank, kas, dan
+          jumlah seluruh rekening ada di kaki tabel, tepat di bawah baris yang dijumlahkan. */}
+      <MetricRow testId="bank-kpi" items={[
+        { label: "Kas & Bank", value: <span data-testid="bank-kpi-gl-value">{position ? formatCurrency(position.gl_total) : "—"}</span>,
+          hint: <span data-testid="bank-kpi-gl-sub">saldo buku besar</span>, testId: "bank-kpi-gl" },
+        { label: "Mutasi belum dicocokkan", value: summary.unrec, icon: ListChecks, tone: "var(--kn-warning-text)", testId: "bank-kpi-unrec",
+          hint: "klik untuk melihat rekeningnya", active: jenis === "belum", onClick: () => setJenis(jenis === "belum" ? "" : "belum") },
+      ]} />
       {position && Math.abs(gap) >= 1 && (
-        <p className="mb-1.5 rounded-md border border-[#F0D9B8] bg-[#FDF6EC] px-3 py-2 text-[11.5px] text-[#8A4B08]" data-testid="bank-gap-label">
-          Selisih buku besar vs total saldo rekening: <b className="tabular-nums">{formatCurrency(gap)}</b>.
-          {unlinked.count > 0
-            ? <> {unlinked.count} transaksi kas belum tertaut ke rekening mana pun (bersih <b className="tabular-nums">{formatCurrency(unlinked.net)}</b>) — tercatat di buku besar & Transaksi Kas, tidak di kartu rekening.</>
-            : null}
-          {" "}Sisa selisih (bila ada) berasal dari jurnal kas manual atau saldo awal buku besar yang tidak tercatat sebagai mutasi rekening.
+        <p className="notice-bar warning mb-3 text-fs-13" data-testid="bank-gap-label">
+          <span>Buku besar berselisih <b className="tabular-nums">{formatCurrency(gap)}</b> dari jumlah saldo rekening.
+            {unlinked.count > 0
+              ? <> {unlinked.count} transaksi kas belum tertaut ke rekening mana pun (bersih <b className="tabular-nums">{formatCurrency(unlinked.net)}</b>).</>
+              : null}
+            {" "}Sisanya, bila ada, berasal dari jurnal kas manual atau saldo awal buku besar.</span>
         </p>
       )}
-      {/* Audit UI 24 Okt (060↔061): angka di sini = saldo awal + mutasi yang TERTAUT ke
-          rekening. Transaksi kas yang dicatat tanpa rekening hanya muncul di Transaksi Kas,
-          jadi kedua layar bisa berbeda — dijelaskan terang-terangan, bukan disamarkan. */}
-      <p className="mb-3 text-[11px] text-[#6B6B73]" data-testid="bank-balance-basis">
-        Saldo per akun = saldo awal + mutasi yang tertaut ke akun tersebut. Transaksi kas yang
-        dicatat tanpa memilih rekening hanya terhitung di tab Transaksi Kas.
-      </p>
 
-      {notice && (
-        <div className="notice-bar info mb-3" role="status" data-testid="bank-notice">
-          <CheckCircle2 size={14} aria-hidden="true" /><span>{notice}</span>
-          <button type="button" onClick={() => setNotice("")} aria-label="Tutup pemberitahuan"><X size={13} /></button>
-        </div>
-      )}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="bank-notice" />
       <BankAccountChangesPanel entityParam={selectedEntity} canApprove={canApprove} reloadKey={changesKey}
         onDecided={async (msg) => { setNotice(msg); await load(); }} />
       {/* G4-B T4 (B5) — kas lama tanpa rekening di PT yang punya dua rekening sejenis: Finance memilih rekeningnya. */}
       <KasLamaPanel entityId={scoped ? selectedEntity : ""} canConfigure={canConfigure} reloadKey={changesKey}
         onDone={async (msg) => { setNotice(msg); setChangesKey((k) => k + 1); await load(); }} />
+      <ErrorNotice message={loadFailed ? "" : error} onRetry={load} onDismiss={() => setError("")} testId="bank-error" />
 
-      <div className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2"><Landmark size={16} className="text-[#0058CC]" /><h2 data-testid="bank-title">Akun Kas & Bank</h2></div>
-          <div className="flex items-center gap-2 ml-auto">
-            {canConfigure && (
-              <EntityGatedButton selectedEntity={selectedEntity} what="menambah rekening" data-testid="bank-add-toggle"
-                className="primary-button" onClick={() => { setEditing(null); setShowForm(true); }}>
-                <Plus size={14} /> Tambah Akun
-              </EntityGatedButton>
-            )}
-            <button data-testid="bank-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-          </div>
-        </div>
-        <div className="section-body">
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="bank-error" />
+      {/* Audit UI 24 Okt (060): form → FormModal standar. PM-T1 — satu form buat & ubah. */}
+      <BankAccountForm open={showForm} account={editing} onClose={closeForm} onSaved={onFormSaved}
+        entityId={selectedEntity && selectedEntity !== "all" ? selectedEntity : ""}
+        rekeningPt={accounts.filter((x) => x.entity_id === (editing?.entity_id || selectedEntity))}
+        entityLabel={entityShortById(entities, editing?.entity_id || selectedEntity, "")} />
 
-          {/* Audit UI 24 Okt (060): form inline + segmented ungu → FormModal standar. PM-T1 — satu form buat & ubah. */}
-          <BankAccountForm open={showForm} account={editing} onClose={closeForm} onSaved={onFormSaved}
-            entityId={selectedEntity && selectedEntity !== "all" ? selectedEntity : ""}
-            rekeningPt={accounts.filter((x) => x.entity_id === (editing?.entity_id || selectedEntity))}
-            entityLabel={entityShortById(entities, editing?.entity_id || selectedEntity, "")} />
-
-          {srch.toolbar}
-          {!loading && !loadFailed && (ptBelumAktif || bukaAlat) && (
-            <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="bank-gl-mode">
-              {ptBelumAktif ? "PT belum memakai akun per rekening — saldo kas semua rekening masih di akun kas bersama. " : ""}
-              {bukaAlat && (
-                <button type="button" className="link-button" data-testid="bank-gl-mode-link" onClick={bukaAlat}>
-                  {ptBelumAktif ? "Siapkan pindah saldo" : "Akun per rekening"}
-                </button>
-              )}
-            </p>
+      <ListToolbar testId="bank-toolbar" count={`${rows.length} rekening`} actions={(<>
+        <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="bank-refresh" onClick={load} />
+        {canConfigure && (
+          <EntityGatedButton selectedEntity={selectedEntity} what="menambah rekening" data-testid="bank-add-toggle"
+            className="primary-button" onClick={() => { setEditing(null); setShowForm(true); }}>
+            <Plus size={14} /> Rekening
+          </EntityGatedButton>
+        )}
+      </>)}>
+        <SearchInput testId="bank-accounts-search" placeholder="Cari nama, bank, atau nomor rekening" value={cari} onChange={setCari} />
+        <FilterSelect testId="bank-type-filter" ariaLabel="Jenis rekening" value={jenis} onChange={(v) => setJenis(v || "")} options={JENIS} />
+      </ListToolbar>
+      {!loading && !loadFailed && (ptBelumAktif || bukaAlat) && (
+        <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="bank-gl-mode">
+          {ptBelumAktif ? "PT belum memakai akun per rekening: saldo kas semua rekening masih di akun kas bersama. " : ""}
+          {bukaAlat && (
+            <button type="button" className="link-button" data-testid="bank-gl-mode-link" onClick={bukaAlat}>
+              {ptBelumAktif ? "Siapkan pindah saldo" : "Akun per rekening"}
+            </button>
           )}
-          {loading ? (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3" data-testid="bank-loading">{[0, 1, 2].map((i) => <div key={i} className="h-28 bg-[#F5F5F7] rounded-lg animate-pulse" />)}</div>
-          ) : loadFailed ? null /* PK-16 — gagal memuat: hanya galat + "Coba lagi", bukan "belum ada akun" */
-            : srch.shown.length === 0 ? (
-            <div data-testid="bank-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">
-              <Landmark size={26} className="mx-auto mb-2 text-gray-300" />Belum ada akun.{canConfigure ? " Klik “Tambah Akun”." : ""}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="bank-cards">
-              {srch.pageRows.map((a) => (
-                // Kas & Bank 3 — kotak kartu = tombol kartu (buka buku rekening) + kaki aksi di luar tombol.
-                <div key={a.id} data-testid={`bank-card-box-${a.id}`}
-                  className={`flex flex-col rounded-xl border transition-all hover:shadow-md ${selected === a.id ? "border-[#0058CC] ring-1 ring-[#0058CC]/30 bg-[#F5F9FF]" : "border-[#EFF0F2] bg-white"} ${a.is_active === false ? "opacity-60" : ""}`}>
-                <button
-                  type="button"
-                  data-testid={`bank-card-${a.id}`}
-                  onClick={() => openLedger(a.id)}
-                  className="flex-1 rounded-xl p-3.5 text-left"
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center ${a.account_type === "bank" ? "bg-[#E7F0FF] text-[#0058CC]" : "bg-[#E6F6EC] text-[#1B7F4B]"}`}>
-                      {a.account_type === "bank" ? <Landmark size={15} /> : <Wallet size={15} />}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-bold text-[13px] text-[#1C1C1E] truncate">{a.name}</p>
-                      {/* G1-48 — bagian kosong tidak ditulis "-"; akun nonaktif diredupkan & berlabel. */}
-                      <p className="text-[11px] text-[#9A9BA3] truncate">{a.account_type === "bank" ? [a.bank_name || "Bank", a.account_number].filter(Boolean).join(" · ") : "Kas tunai"}{a.is_active === false ? " · nonaktif" : ""}</p>
-                      <JenisKasPill a={a} />
-                      {a.holder_name && (
-                        <p className="text-fs-12 text-kn-text-2 truncate" data-testid={`bank-holder-${a.id}`}>a.n. {a.holder_name}</p>
-                      )}
-                      <AkunBukuBesar a={a} />
-                      <RekeningKasInfo a={a} />
-                      {(a.default_receiving_methods || []).length > 0 && (
-                        <span data-testid={`bank-default-${a.id}`} className="status-pill mt-0.5 bg-kn-success-soft text-kn-success-text">
-                          <CheckCircle2 size={12} aria-hidden="true" />Bawaan: {(a.default_receiving_methods || []).map(pm.labelOf).join(", ")}
-                        </span>
-                      )}
-                      {/* FASE E-7 (E7.4) — rekening tingkat grup sudah tidak sah lagi.
-                          Ditandai TERANG-TERANGAN supaya dipetakan, bukan dipakai lagi. */}
-                      {["all", "", null, undefined].includes(a.entity_id) && (
-                        <span data-testid={`bank-group-flag-${a.id}`}
-                          title="Rekening tingkat grup — setiap rekening wajib milik satu badan usaha (jalankan scripts/migrate_e7_group_cash.py)"
-                          className="mt-0.5 inline-block rounded border border-[#F5D9A8] bg-[#FFF4E5] px-1.5 py-[1px] text-[9.5px] font-bold text-[#8A5300]">
-                          KAS GRUP — perlu dipetakan
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <p className="text-[20px] font-bold tabular-nums text-[#1C1C1E] mt-1">{formatCurrency(a.balance)}</p>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#6B6B73] mt-1.5">
-                    <span className="inline-flex items-center gap-1 text-[#1B7F4B]"><ArrowDownLeft size={12} />{formatCurrency(a.inflow)}</span>
-                    <span className="inline-flex items-center gap-1 text-[#C0392B]"><ArrowUpRight size={12} />{formatCurrency(a.outflow)}</span>
-                    <span className="ml-auto">{a.txn_count} transaksi{a.unreconciled_count > 0 ? ` · ${a.unreconciled_count} belum dicocokkan` : ""}</span>
-                  </div>
-                </button>
-                {/* Satu kaki kartu: Isi ulang (kas kecil berdana tetap) + Opname (rekening tunai) — tinjauan akhir Minor 1. */}
-                <RekeningKartuAksi a={a} perms={currentUser?.permissions} onIsiUlang={setIsiUlang} />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+        </p>
+      )}
+
+      {/* PK-16 — gagal memuat: hanya galat + "Coba lagi", bukan "belum ada akun". */}
+      <ResponsiveTable testId="bank-table" rows={h.pageRows} rowTestId={(a) => `bank-row-${a.id}`} loading={loading && !accounts.length}
+        error={loadFailed ? error : null} onRetry={load} what="rekening" onRowClick={(a) => openLedger(a.id)}
+        activeKey={selected} filtered={disaring} onReset={() => { setCari(""); setJenis(""); }} cardFields={3}
+        rowClassName={(a) => (a.is_active === false ? "opacity-60" : "")}
+        empty={disaring ? "Tidak ada rekening yang cocok dengan saringan ini." : canConfigure ? "Belum ada rekening. Tambahkan lewat tombol Rekening." : "Belum ada rekening."}
+        columns={[
+          { key: "name", header: "Rekening", mobile: "title", lebar: 220, render: (a) => (
+            <span data-testid={`bank-card-${a.id}`} title={a.name}>
+              <b className="font-semibold">{a.name}</b>{a.is_active === false ? " (nonaktif)" : ""}</span>) },
+          allPt && { key: "pt", header: "PT", priority: 1, render: (a) => (tanpaPt(a) ? (
+            // FASE E-7 (E7.4) — rekening tingkat grup sudah tidak sah lagi: ditandai terang supaya dipetakan.
+            <StatusBadge status="warning" tone="warning" icon="alert" label="Belum milik PT" testId={`bank-group-flag-${a.id}`} />) : a.pt) },
+          { key: "account_type", header: "Jenis", mobile: "badge", render: (a) => (a.account_type === "bank" && !tampilJenisKas(a)
+            ? <StatusBadge status="bank" tone="neutral" icon="tag" label="Bank" /> : <JenisKasPill a={a} />) },
+          { key: "account_number", header: "Nomor rekening", mobile: "subtitle", lebar: 200, render: (a) => nomorBank(a) || null },
+          { key: "info", header: "Keterangan", lebar: 230, priority: 2, render: (a) => (a.location_id || pakaiDanaTetap(a) ? <RekeningKasInfo a={a} /> : "–") },
+          { key: "unreconciled_count", header: "Belum dicocokkan", align: "right", priority: 1, render: (a) => (a.unreconciled_count > 0
+            ? <span className="tabular-nums text-kn-warning-text">{a.unreconciled_count} mutasi</span> : "–") },
+          { key: "balance", header: "Saldo (Rp)", align: "right", mobile: "amount", render: (a) => <Angka v={a.balance} tebal testId={`bank-balance-${a.id}`} /> },
+        ]}
+        /* Isi ulang (kas kecil berdana tetap) + Opname (rekening tunai): satu wadah per baris. */
+        actions={(a) => <RekeningKartuAksi a={a} perms={currentUser?.permissions} onIsiUlang={setIsiUlang} />}
+        footer={rows.length > 0 ? (<>
+          <KakiTotal testId="bank-total" label={disaring ? `Yang tampil (${rows.length} rekening)` : "Jumlah saldo rekening"} butir={[
+            ...perPt,
+            { label: "Bank", nilai: jumlah(rows.filter((a) => a.account_type === "bank")), testId: "bank-kpi-bank" },
+            { label: "Kas", nilai: jumlah(rows.filter((a) => a.account_type === "cash")), testId: "bank-kpi-cash" },
+            { label: "Total", nilai: jumlah(rows), testId: "bank-kpi-total-value" }]} />
+          <PaginationBar {...h.bar} testId="bank-pager" label="rekening" exportConfig={{ columns: CSV, ...h.unduh, filename: "rekening-kas-bank" }} />
+        </>) : null} />
 
       {isiUlang && (
         <IsiUlangModal open accountId={isiUlang.id} accountName={isiUlang.name} onClose={() => setIsiUlang(null)}
@@ -295,27 +278,16 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
       )}
 
       {selected && (
-        <DetailModal onClose={() => { setSelected(null); setLedger(null); }}
-          label="Mutasi rekening bank" testId="bank-ledger-modal">
-          {/* UAT 24 Okt (audit UI tahap 2) — G1-04: tab Mutasi/Riwayat dulu melayang di atas latar buram (di luar
-              kartu putih) dan tab Riwayat tidak punya tombol tutup. Sekarang kepala + tab + isi satu kartu. */}
-          <LedgerPanel
-            ledger={ledger}
-            loading={ledgerLoading}
-            onClose={() => { setSelected(null); setLedger(null); }}
-            onMatch={canMatch && canOpen("bank-reconciliation")
-              ? () => go("bank-reconciliation", { preset: { bank_account_id: selected } }) : null}
-            onEdit={canConfigure ? () => {
-              const acc = accounts.find((x) => x.id === selected);
-              if (acc) { setEditing(acc); setShowForm(true); }
-            } : null}
+        <DetailModal onClose={tutupRincian} label="Mutasi rekening bank" testId="bank-ledger-modal">
+          {/* UAT 24 Okt (audit UI tahap 2) — G1-04: kepala + tab + isi satu kartu. */}
+          <LedgerPanel ledger={ledger} loading={ledgerLoading} akun={akun} caraBayar={pm} onClose={tutupRincian}
+            onMatch={canMatch && canOpen("bank-reconciliation") ? () => bukaCocok({ bank_account_id: selected }) : null}
+            onEdit={canConfigure && akun ? () => { setEditing(akun); setShowForm(true); } : null}
             tabs={canAudit ? (
-              <div className="tab-bar px-3" data-testid="bank-detail-tabs">
-                <button data-testid="bank-detail-tab-ledger" className={`tab-button ${detailTab === "ledger" ? "active" : ""}`} onClick={() => setDetailTab("ledger")}>Mutasi</button>
-                <button data-testid="bank-detail-tab-history" className={`tab-button ${detailTab === "history" ? "active" : ""}`} onClick={() => setDetailTab("history")}>Riwayat Perubahan</button>
-              </div>
-            ) : null}
-          >
+              <PageTabs testId="bank-detail-tabs" value={detailTab} onChange={setDetailTab} tabs={[
+                { key: "ledger", label: "Mutasi", testId: "bank-detail-tab-ledger" },
+                { key: "history", label: "Riwayat Perubahan", testId: "bank-detail-tab-history" }]} />
+            ) : null}>
             {detailTab === "history" && canAudit
               ? <AuditHistoryPanel entityType="bank_account" entityId={selected} testIdPrefix="bank-history" />
               : null}
@@ -347,109 +319,65 @@ export function AkunBukuBesar({ a }) {
 // PK-21 — lencana baca-saja; status diturunkan server dari angka pencocokan (`reconciled`, `reconciled_amount`).
 function ReconBadge({ txn }) {
   const rec = Number(txn?.reconciled_amount || 0);
-  if (txn?.reconciled) {
-    return (
-      <span data-testid={`bank-recon-status-${txn.id}`} data-status="full"
-        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-kn-success-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-success-text">
-        <CheckCircle2 size={12} aria-hidden="true" />Terekonsiliasi
-      </span>
-    );
-  }
-  if (rec > 0 && rec < Number(txn?.amount || 0)) {
-    return (
-      <span data-testid={`bank-recon-status-${txn.id}`} data-status="partial"
-        title={`Sudah dicocokkan ${formatCurrency(rec)} dari ${formatCurrency(txn.amount)}`}
-        className="inline-flex items-center whitespace-nowrap rounded-full bg-kn-warning-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-warning-text tabular-nums">
-        Sebagian {formatCurrency(rec)}
-      </span>
-    );
-  }
+  const sebagian = !txn?.reconciled && rec > 0 && rec < Number(txn?.amount || 0);
+  const [status, tone, label] = txn?.reconciled ? ["full", "success", "Terekonsiliasi"]
+    : sebagian ? ["partial", "warning", `Sebagian ${formatCurrency(rec)}`] : ["none", "neutral", "Belum"];
   return (
-    <span data-testid={`bank-recon-status-${txn?.id}`} data-status="none"
-      className="inline-flex items-center whitespace-nowrap rounded-full bg-kn-neutral-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-text-2">
-      Belum
+    <span data-testid={`bank-recon-status-${txn?.id}`} data-status={status}
+      title={sebagian ? `Sudah dicocokkan ${formatCurrency(rec)} dari ${formatCurrency(txn.amount)}` : undefined}>
+      <StatusBadge status={status} tone={tone} icon={status === "full" ? "check" : "circle"} label={label} />
     </span>
   );
 }
 
-function LedgerPanel({ ledger, loading, onClose, onMatch = null, onEdit = null, tabs = null, children = null }) {
+const Butir = ({ label, children }) => (children ? (
+  <div className="min-w-0"><p className="text-fs-12 text-kn-text-2">{label}</p><div className="text-fs-14">{children}</div></div>) : null);
+
+/** Keterangan rekening di jendela rincian: yang dulu ditulis di kartu (atas nama, bawaan penerimaan, akun buku besar, masuk/keluar). */
+function KeteranganRekening({ a, pm }) {
+  const bawaan = (a.default_receiving_methods || []).map(pm.labelOf).join(", ");
   return (
-    <div className="section-card" data-testid="bank-ledger">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <Banknote size={15} className="text-[#0058CC]" />
-          <h2>{ledger?.name || "Buku Akun"}</h2>
-          {ledger && <span className="text-[11px] text-[#6B6B73]">· Saldo <b className="tabular-nums">{formatCurrency(ledger.balance)}</b> · Terekonsiliasi <b className="tabular-nums">{formatCurrency(ledger.reconciled_balance)}</b></span>}
-        </div>
-        <button data-testid="bank-ledger-close" className="icon-button ml-auto" onClick={onClose} aria-label="Tutup"><X size={14} /></button>
-      </div>
-      {tabs}
-      <div className="section-body">
-        {!children && (onMatch || onEdit) && (
-          <div className="mb-2 flex flex-wrap justify-end gap-2">
-            {onEdit && (
-              <button type="button" data-testid="bank-ledger-edit" className="secondary-button btn-sm" onClick={onEdit}>
-                <Pencil size={13} aria-hidden="true" /> Ubah rekening
-              </button>
-            )}
-            {onMatch && (
-              <button type="button" data-testid="bank-ledger-match-link" className="secondary-button btn-sm" onClick={onMatch}>
-                Cocokkan di Rekonsiliasi Bank <ArrowRight size={13} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        )}
-        {children || (loading ? (
-          <div className="grid gap-2" data-testid="bank-ledger-loading">{[0, 1, 2].map((i) => <div key={i} className="h-9 bg-[#F5F5F7] rounded animate-pulse" />)}</div>
-        ) : !ledger || (ledger.transactions || []).length === 0 ? (
-          <div className="py-8 text-center text-[12px] text-[#8E8E93]" data-testid="bank-ledger-empty">Belum ada transaksi pada akun ini.</div>
-        ) : (
-          <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-            <table className="w-full min-w-[620px] text-[12px]">
-              <thead>
-                <tr className="whitespace-nowrap text-left text-[11px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                  <th className="px-3 py-2">Tanggal</th>
-                  <th className="px-3 py-2">No / Deskripsi</th>
-                  <th className="px-3 py-2 text-right">Masuk</th>
-                  <th className="px-3 py-2 text-right">Keluar</th>
-                  <th className="px-3 py-2 text-right">Saldo</th>
-                  <th className="px-3 py-2 text-center">Rekonsiliasi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ledger.transactions.map((t) => (
-                  <tr key={t.id} data-testid={`bank-ledger-row-${t.id}`} className="border-b border-[#F5F5F7] last:border-0">
-                    <td className="px-3 py-2 text-[#3C3C43]">{fmtDate(t.txn_date)}</td>
-                    <td className="px-3 py-2"><span className="font-mono text-[11px] text-[#9A9BA3]">{t.number}</span><br />{t.description}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-[#1B7F4B]">{t.direction === "in" ? formatCurrency(t.amount) : "—"}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-[#C0392B]">{t.direction === "out" ? formatCurrency(t.amount) : "—"}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{formatCurrency(t.running_balance)}</td>
-                    <td className="px-3 py-2 text-center"><ReconBadge txn={t} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
-      </div>
+    <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="bank-detail-info">
+      <Butir label="Nomor rekening">{nomorBank(a)}</Butir>
+      <Butir label="Atas nama">{a.holder_name && <span data-testid={`bank-holder-${a.id}`}>{a.holder_name}</span>}</Butir>
+      <Butir label="Bawaan penerimaan">{bawaan && <span data-testid={`bank-default-${a.id}`}>{bawaan}</span>}</Butir>
+      <Butir label="Masuk"><span className="tabular-nums">{formatCurrency(a.inflow)}</span></Butir>
+      <Butir label="Keluar"><span className="tabular-nums">{formatCurrency(a.outflow)}</span></Butir>
+      <Butir label="Transaksi">{a.txn_count ? `${a.txn_count} transaksi${a.unreconciled_count > 0 ? `, ${a.unreconciled_count} belum dicocokkan` : ""}` : ""}</Butir>
+      <div className="col-span-2"><AkunBukuBesar a={a} /></div>
     </div>
   );
 }
 
-function Kpi({ label, value, icon: Icon, tone = "", testId, sub = "" }) {
-  // Audit UI 24 Okt (060 HP): nilai dulu `truncate` → "Rp 775.00…". Di HP ikon disembunyikan
-  // dan angka boleh turun baris, tidak pernah dipotong. K-02 — `sub` = label sumber/cakupan angka.
-  // Cek visual 14 Nov: `break-words` memotong DI TENGAH angka di 1280 px ("Rp 146.625.6" / "88"). Kini angka tidak pindah
-  // baris; di lebar menengah (lima kartu sebaris, lg–2xl) ikon disembunyikan agar angka 17 px muat utuh.
+function LedgerPanel({ ledger, loading, akun = null, caraBayar, onClose, onMatch = null, onEdit = null, tabs = null, children = null }) {
   return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-body flex items-center gap-3 py-3">
-        <div className="hidden w-9 h-9 flex-shrink-0 rounded-lg bg-[#EFF4FF] items-center justify-center sm:flex lg:hidden 2xl:flex"><Icon size={17} className="text-[#0058CC]" /></div>
+    <div className="section-card" data-testid="bank-ledger">
+      <div className="section-head">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-          <p className={`text-[15px] sm:text-[17px] font-bold tabular-nums whitespace-nowrap ${tone || "text-[#1C1C1E]"}`} data-testid={`${testId}-value`}>{value}</p>
-          {sub && <p className="text-[10.5px] leading-tight text-[#8E8E93]" data-testid={`${testId}-sub`}>{sub}</p>}
+          <h2>{ledger?.name || akun?.name || "Rekening"}</h2>
+          {ledger && <p className="text-fs-13 text-kn-text-2">Saldo <b className="tabular-nums">{formatCurrency(ledger.balance)}</b> · Terekonsiliasi <b className="tabular-nums">{formatCurrency(ledger.reconciled_balance)}</b></p>}
         </div>
+        <div className="ml-auto flex items-center gap-2">
+          {!children && onEdit && <Button kecil icon={Pencil} testId="bank-ledger-edit" onClick={onEdit}>Ubah rekening</Button>}
+          {!children && onMatch && <Button kecil icon={ArrowRight} testId="bank-ledger-match-link" onClick={onMatch}>Cocokkan di Rekonsiliasi Bank</Button>}
+          <button type="button" data-testid="bank-ledger-close" className="icon-button" onClick={onClose} aria-label="Tutup">×</button>
+        </div>
+      </div>
+      {tabs}
+      <div className="section-body">
+        {children || (<>
+          {akun && <KeteranganRekening a={akun} pm={caraBayar} />}
+          <ResponsiveTable testId="bank-ledger-table" rows={ledger?.transactions || []} rowTestId={(t) => `bank-ledger-row-${t.id}`}
+            loading={loading} what="mutasi" empty="Belum ada transaksi pada rekening ini." cardFields={3} columns={[
+              { key: "txn_date", header: "Tanggal", mobile: "subtitle", render: (t) => formatDate(t.txn_date) },
+              { key: "number", header: "Nomor", priority: 2 },
+              { key: "description", header: "Keterangan", mobile: "title", lebar: 320 },
+              { key: "masuk", header: "Masuk (Rp)", align: "right", priority: 1, render: (t) => (t.direction === "in" ? <Angka v={t.amount} nada="beres" /> : "–") },
+              { key: "keluar", header: "Keluar (Rp)", align: "right", priority: 1, render: (t) => (t.direction === "out" ? <Angka v={t.amount} nada="bahaya" /> : "–") },
+              { key: "running_balance", header: "Saldo (Rp)", align: "right", mobile: "amount", render: (t) => <Angka v={t.running_balance} tebal /> },
+              { key: "recon", header: "Rekonsiliasi", mobile: "badge", render: (t) => <ReconBadge txn={t} /> },
+            ]} />
+        </>)}
       </div>
     </div>
   );

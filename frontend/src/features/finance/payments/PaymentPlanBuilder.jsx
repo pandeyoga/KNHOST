@@ -103,7 +103,7 @@ export default function PaymentPlanBuilder({
   };
 
   return (
-    <div data-testid="payment-plan-builder" className="rounded-lg border border-[#EDEEF1] bg-white p-2.5">
+    <div data-testid="payment-plan-builder" className="rounded-lg border border-kn-divider bg-white p-2.5">
       <div className="mb-2 flex flex-wrap items-end gap-2">
         <div className="grid gap-1">
           <label className="kicker">Titik awal</label>
@@ -151,14 +151,14 @@ export default function PaymentPlanBuilder({
 
       {err && (
         <div className="notice-bar danger !py-1.5" data-testid="ppb-error">
-          <span className="text-[11.5px]">{err}</span>
+          <span className="text-fs-12">{err}</span>
         </div>
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full text-[11.5px]" data-testid="ppb-table">
+        <table className="w-full text-fs-12" data-testid="ppb-table">
           <thead>
-            <tr className="border-b border-[#EDEEF1] text-left text-[9.5px] uppercase tracking-wide text-[#8E8E93]">
+            <tr className="border-b border-kn-divider text-left text-fs-12 text-kn-text-2">
               <th className="px-1 py-1">#</th><th className="px-1 py-1">Jenis</th>
               <th className="px-1 py-1">Keterangan</th><th className="px-1 py-1">Aturan</th>
               <th className="px-1 py-1">Jatuh tempo</th>
@@ -167,42 +167,42 @@ export default function PaymentPlanBuilder({
           </thead>
           <tbody>
             {lines.length === 0 && (
-              <tr><td colSpan={7} className="py-6 text-center text-[11.5px] text-[#6B6B73]"
+              <tr><td colSpan={7} className="py-6 text-center text-fs-12 text-kn-text-2"
                 data-testid="ppb-empty">Belum ada baris — pilih titik awal lalu tekan “Bentuk jadwal”.</td></tr>
             )}
             {lines.map((l, i) => (
-              <tr key={i} className="border-b border-[#F5F5F7]" data-testid={`ppb-row-${i}`}>
-                <td className="px-1 py-1 text-[#8E8E93]">{i + 1}</td>
+              <tr key={i} className="border-b border-kn-divider" data-testid={`ppb-row-${i}`}>
+                <td className="px-1 py-1 text-kn-text-2">{i + 1}</td>
                 <td className="px-1 py-1">
                   <KNSelect value={l.kind} onValueChange={(v) => patch(i, "kind", v)}
-                    className="field !w-[130px] !py-0.5" data-testid={`ppb-kind-${i}`} options={KIND_OPTS} />
+                    className="field !w-[130px]" data-testid={`ppb-kind-${i}`} options={KIND_OPTS} />
                 </td>
                 <td className="px-1 py-1">
-                  <input className="field !py-0.5" value={l.label || ""} data-testid={`ppb-label-${i}`}
+                  <input className="field" value={l.label || ""} data-testid={`ppb-label-${i}`}
                     onChange={(e) => patch(i, "label", e.target.value)} />
                 </td>
                 <td className="px-1 py-1">
                   <KNSelect value={l.due_rule || "fixed_date"} onValueChange={(v) => patch(i, "due_rule", v)}
-                    className="field !w-[150px] !py-0.5" data-testid={`ppb-rule-${i}`} options={RULE_OPTS} />
+                    className="field !w-[150px]" data-testid={`ppb-rule-${i}`} options={RULE_OPTS} />
                 </td>
                 <td className="px-1 py-1">
-                  <KNDatePicker className="w-[160px] text-[11px]" clearable={false} value={(l.due_date || "").slice(0, 10)}
+                  <KNDatePicker className="w-[160px] text-fs-12" clearable={false} value={(l.due_date || "").slice(0, 10)}
                     data-testid={`ppb-due-${i}`} onChange={(v) => patch(i, "due_date", v)} />
                 </td>
                 <td className="px-1 py-1 text-right">
-                  <MoneyInput testId={`ppb-amount-${i}`} className="field !py-0.5 !w-[130px] text-right tabular-nums" value={l.amount} onChange={(v) => patch(i, "amount", v)} />
+                  <MoneyInput testId={`ppb-amount-${i}`} className="field !w-[130px] text-right tabular-nums" value={l.amount} onChange={(v) => patch(i, "amount", v)} />
                 </td>
                 <td className="px-1 py-1">
                   <div className="flex items-center gap-1">
                     {!balanced && (
                       <button type="button" title="Bebankan sisa ke baris ini" data-testid={`ppb-fill-${i}`}
                         onClick={() => fillRest(i)}
-                        className="rounded border border-[#BBD3FF] bg-[#EAF2FF] px-1 text-[9px] font-bold text-[#0058CC]">
+                        className="rounded border border-kn-divider bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action">
                         sisa
                       </button>
                     )}
                     <button type="button" title="Hapus baris" data-testid={`ppb-del-${i}`}
-                      onClick={() => removeLine(i)} className="text-[#9B1C1C] hover:opacity-70">
+                      onClick={() => removeLine(i)} className="text-kn-danger-text hover:opacity-70">
                       <Trash2 size={13} />
                     </button>
                   </div>
@@ -231,23 +231,23 @@ export default function PaymentPlanBuilder({
         </button>
         <div className="flex items-center gap-3">
           <div className="text-right">
-            <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Nilai dokumen</p>
-            <p className="text-[12px] font-bold tabular-nums">{money(total)}</p>
+            <p className="text-fs-12 font-bold text-kn-text-2">Nilai dokumen</p>
+            <p className="text-fs-12 font-bold tabular-nums">{money(total)}</p>
           </div>
           <div className="text-right" data-testid="ppb-sum">
-            <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Σ jadwal</p>
-            <p className={`text-[12px] font-bold tabular-nums ${balanced ? "text-[#1B7A43]" : "text-[#9B1C1C]"}`}>
+            <p className="text-fs-12 font-bold text-kn-text-2">Σ jadwal</p>
+            <p className={`text-fs-12 font-bold tabular-nums ${balanced ? "text-kn-success-text" : "text-kn-danger-text"}`}>
               {money(sum)}
             </p>
           </div>
           {balanced ? (
             <span data-testid="ppb-balanced"
-              className="inline-flex items-center gap-1 rounded-full bg-[#E5F6EC] px-2 py-0.5 text-[10.5px] font-semibold text-[#1B7A43]">
+              className="inline-flex items-center gap-1 rounded-full bg-kn-success-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-success-text">
               <CheckCircle2 size={12} /> Sudah pas
             </span>
           ) : (
             <span data-testid="ppb-unbalanced"
-              className="rounded-full bg-[#FDE2E2] px-2 py-0.5 text-[10.5px] font-semibold text-[#9B1C1C]">
+              className="rounded-full bg-kn-danger-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-danger-text">
               Selisih {money(diff)}
             </span>
           )}

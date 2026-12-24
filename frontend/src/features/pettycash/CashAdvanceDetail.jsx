@@ -112,7 +112,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
       <section className="section-card">
         <div className="section-head">
           <div className="flex items-center gap-2 min-w-0">
-            <FileText size={15} className="text-[#0058CC]" />
+            <FileText size={15} className="text-kn-action" />
             <h2 data-testid="ca-detail-number">{ca.number}</h2>
             <StatusPill status={ca.status} testId="ca-detail-status" />
           </div>
@@ -140,11 +140,11 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
         {tertahan && <p id="ca-submit-reason" className="text-fs-12 text-kn-text-2 mx-3 mb-2" data-testid="ca-submit-reason">{ca.alasan_ajukan}</p>}
         {stageHint && <p className="text-fs-12 text-kn-text-2 mx-3 mb-2" data-testid="ca-decide-hint">{stageHint}</p>}
         {err && <div className="notice-bar danger mx-3 mb-3" data-testid="ca-detail-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
-        {busy && <div data-testid="ca-detail-loading" className="mx-3 mb-2 h-1 rounded bg-[#E7F0FF] overflow-hidden"><div className="h-full w-1/3 bg-[#0058CC] animate-pulse" /></div>}
+        {busy && <div data-testid="ca-detail-loading" className="mx-3 mb-2 h-1 rounded bg-kn-action-soft overflow-hidden"><div className="h-full w-1/3 bg-kn-action animate-pulse" /></div>}
 
         <div className="section-body grid gap-4">
           {/* Meta */}
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-[12px]">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-fs-12">
             <Meta icon={Building2} k="Entitas" v={entityName} />
             <Meta k="Divisi" v={ca.divisi || "—"} />
             <Meta k="Tanggal" v={fmtDate(ca.tanggal_pengajuan)} />
@@ -171,13 +171,13 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
           </div>
 
           {/* Lines */}
-          <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
-            <div className="grid grid-cols-[1.6fr_90px_100px_130px_130px] bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">
+          <div className="rounded-md border border-kn-divider overflow-hidden">
+            <div className="grid grid-cols-[1.6fr_90px_100px_130px_130px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
               <span>Uraian</span><span className="text-right">Qty</span><span>Satuan</span><span className="text-right">Harga</span><span className="text-right">Jumlah</span>
             </div>
             {(ca.lines || []).map((l, i) => (
-              <div key={i} className="grid grid-cols-[1.6fr_90px_100px_130px_130px] items-center px-3 py-2 border-t border-[#F4F5F7] text-[12px]">
-                <div className="min-w-0"><p className="font-semibold truncate">{l.description || "—"}</p>{l.catatan && <p className="text-[10.5px] text-[#9A9BA3] truncate">{l.catatan}</p>}</div>
+              <div key={i} className="grid grid-cols-[1.6fr_90px_100px_130px_130px] items-center px-3 py-2 border-t border-kn-divider text-fs-12">
+                <div className="min-w-0"><p className="font-semibold truncate">{l.description || "—"}</p>{l.catatan && <p className="text-fs-12 text-kn-text-2 truncate">{l.catatan}</p>}</div>
                 <span className="text-right tabular-nums">{l.qty}</span>
                 <span className="capitalize">{l.satuan}</span>
                 <span className="text-right tabular-nums">{formatCurrency(l.unit_price)}</span>
@@ -185,24 +185,24 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
               </div>
             ))}
             {(ca.lines || []).length === 0 && (
-              <div data-testid="ca-detail-lines-empty" className="px-3 py-4 text-center text-[12px] text-[#9A9BA3] border-t border-[#F4F5F7]">Belum ada rincian pada PD ini.</div>
+              <div data-testid="ca-detail-lines-empty" className="px-3 py-4 text-center text-fs-12 text-kn-text-2 border-t border-kn-divider">Belum ada rincian pada PD ini.</div>
             )}
-            <div className="flex justify-between items-center px-3 py-2 border-t border-[#EFF0F2] bg-[#FAFBFC]">
-              <span className="text-[11px] font-bold uppercase text-[#6B6B73]">Total Pengajuan</span>
-              <span data-testid="ca-detail-total" className="text-[16px] font-bold tabular-nums text-[#0058CC]">{formatCurrency(ca.total_amount)}</span>
+            <div className="flex justify-between items-center px-3 py-2 border-t border-kn-divider bg-kn-neutral-soft">
+              <span className="text-fs-12 font-bold text-kn-text-2">Total Pengajuan</span>
+              <span data-testid="ca-detail-total" className="text-fs-16 font-bold tabular-nums text-kn-action">{formatCurrency(ca.total_amount)}</span>
             </div>
           </div>
 
-          {ca.catatan && <p className="text-[12px] text-[#3C3C43]"><b>Catatan:</b> {ca.catatan}</p>}
+          {ca.catatan && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {ca.catatan}</p>}
         </div>
       </section>
 
       {/* Timeline approval */}
       <section className="section-card" data-testid="ca-timeline">
-        <div className="section-head"><div className="flex items-center gap-2"><Clock size={14} className="text-[#0058CC]" /><h2 className="text-[13px]">Riwayat Persetujuan</h2></div></div>
+        <div className="section-head"><div className="flex items-center gap-2"><Clock size={14} className="text-kn-action" /><h2 className="text-fs-13">Riwayat Persetujuan</h2></div></div>
         <div className="section-body">
           {(ca.approvals || []).length === 0 ? (
-            <p className="text-[12px] text-[#9A9BA3]">Belum ada aktivitas persetujuan. Status: <b>{CA_STATUS[ca.status]?.label || ca.status}</b>.</p>
+            <p className="text-fs-12 text-kn-text-2">Belum ada aktivitas persetujuan. Status: <b>{CA_STATUS[ca.status]?.label || ca.status}</b>.</p>
           ) : (
             <div className="space-y-2.5">
               {ca.approvals.map((a, i) => (
@@ -211,8 +211,8 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
                     ? <XCircle size={16} className="text-red-500 mt-0.5 shrink-0" />
                     : <CheckCircle2 size={16} className="text-green-600 mt-0.5 shrink-0" />}
                   <div className="min-w-0">
-                    <p className="text-[12px] font-semibold">{a.label} — {a.decision === "rejected" ? "Ditolak" : "Disetujui"}</p>
-                    <p className="text-[10.5px] text-[#6B6B73]">oleh {a.by} ({a.role}) · {fmtDate(a.at)}{a.note ? ` · "${a.note}"` : ""}</p>
+                    <p className="text-fs-12 font-semibold">{a.label} — {a.decision === "rejected" ? "Ditolak" : "Disetujui"}</p>
+                    <p className="text-fs-12 text-kn-text-2">oleh {a.by} ({a.role}) · {fmtDate(a.at)}{a.note ? ` · "${a.note}"` : ""}</p>
                   </div>
                 </div>
               ))}
@@ -251,7 +251,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
               `${ca.number} dicairkan (${formatCurrency(ca.total_amount)}).`);
           }}>
           <div className="grid gap-1.5">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Sumber Kas</label>
+            <label className="text-fs-12 font-bold text-kn-text-2">Sumber Kas</label>
             <KNSelect data-testid="ca-disburse-cashtype" className="form-input" value={cashType} onValueChange={setCashType}
               options={[{ value: "kas_kecil", label: "Kas Kecil (tunai)" }, { value: "kas_besar", label: "Bank (transfer)" }]} />
             <CashAccountField entityId={ca.entity_id} cashType={cashType} value={accountId} onChange={setAccountId}
@@ -271,8 +271,8 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
 function Meta({ icon: Icon, k, v, danger, testId }) {
   return (
     <div className="flex gap-2">
-      <span className="text-[#8E8E93] w-24 shrink-0 flex items-center gap-1">{Icon && <Icon size={12} />}{k}</span>
-      <span className={`font-semibold min-w-0 break-words ${danger ? "text-red-600" : ""}`} data-testid={testId}>{v}</span>
+      <span className="text-kn-text-2 w-24 shrink-0 flex items-center gap-1">{Icon && <Icon size={12} />}{k}</span>
+      <span className={`font-semibold min-w-0 break-words ${danger ? "text-kn-danger-text" : ""}`} data-testid={testId}>{v}</span>
     </div>
   );
 }

@@ -448,25 +448,36 @@ describe("Rekonsiliasi Bank — F1", () => {
   test("kartu: alasan tampil; lencana Kwitansi otomatis untuk auto_receipt; tanda dibatalkan", async () => {
     routeRecon();
     await mount(<BankReconciliationView user={RECON_VOID} />);
+    await klik("recon-line-k1");
     expect(teks(q("recon-f1-reason-k1"))).toContain(ALASAN);
+    await klik("recon-line-o1");
     expect(teks(q("recon-f1-auto-o1"))).toBe("Kwitansi otomatis");
+    await klik("recon-line-a1");
     expect(q("recon-f1-auto-a1")).toBeNull();                                // jalur A: kwitansi lama, bukan lahir dari mutasi
+    await klik("recon-line-o1");
     expect(q("recon-f1-reason-o1")).toBeNull();
+    await klik("recon-line-d1");
     expect(teks(q("recon-f1-voided-d1"))).toContain("dibatalkan");
   });
 
   test("Batalkan kwitansi hanya untuk kwitansi yang lahir dari mutasi (R8) dan pemegang ar_receipt.void", async () => {
     routeRecon();
     await mount(<BankReconciliationView user={RECON_VOID} />);
+    await klik("recon-line-o1");
     expect(q("recon-f1-void-o1")).not.toBeNull();
+    await klik("recon-line-m1");
     expect(q("recon-f1-void-m1")).not.toBeNull();                            // dicatat dari mutasi (match_type manual)
+    await klik("recon-line-a1");
     expect(q("recon-f1-void-a1")).toBeNull();
+    await klik("recon-line-k1");
     expect(q("recon-f1-void-k1")).toBeNull();
     for (const r of roots) await act(async () => r.unmount());
     roots = []; document.body.innerHTML = "";
     routeRecon();
     await mount(<BankReconciliationView user={{ permissions: { cash: ["view", "create"], ar_receipt: ["create"] } }} />);
+    await klik("recon-line-o1");
     expect(q("recon-f1-void-o1")).toBeNull();
+    await klik("recon-line-m1");
     expect(q("recon-f1-void-m1")).toBeNull();
   });
 
@@ -478,6 +489,7 @@ describe("Rekonsiliasi Bank — F1", () => {
     await mount(<BankReconciliationView user={RECON_VOID} />);
     const n = () => mockGet.mock.calls.filter(([u]) => u.endsWith("/bank-reconciliation/lines")).length;
     const awal = n();
+    await klik("recon-line-o1");
     await klik("recon-f1-void-o1");
     expect(askReason).toHaveBeenCalledWith(expect.objectContaining({ reasonMinLength: 5, testId: "recon-f1-void-reason" }));
     expect(mockPost).toHaveBeenCalledTimes(1);
@@ -494,6 +506,7 @@ describe("Rekonsiliasi Bank — F1", () => {
     routeRecon();
     askReason.mockResolvedValue(null);
     await mount(<BankReconciliationView user={RECON_VOID} />);
+    await klik("recon-line-o1");
     await klik("recon-f1-void-o1");
     expect(mockPost).not.toHaveBeenCalled();
   });
@@ -512,6 +525,7 @@ describe("Rekonsiliasi Bank — F1", () => {
     askConfirm.mockResolvedValue(true);
     mockPost.mockResolvedValue({ data: { receipt: { id: "arc6", number: "KSC/KW-6", amount: 1500000 }, line: {}, released_order_ids: [] } });
     await mount(<BankReconciliationView user={RECON_VOID} />);
+    await klik("recon-line-k1");
     await klik("recon-record-receipt-k1");
     expect(teks(q("ar-receipt-line-note"))).toContain(ALASAN);
     await klik("ar-receipt-submit");
