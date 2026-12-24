@@ -32,7 +32,7 @@ const ketPph = (slip, c) => {
 export function SlipDetail({ slip }) {
   const groups = slipGroups(slip);
   return (
-    <div data-testid="payslip-detail" className="grid gap-4 md:grid-cols-3">
+    <div data-testid="payslip-detail" className="grid grid-cols-1 gap-4 md:grid-cols-3">
       {groups.map((g) => (
         <section key={g.key} data-testid={`payslip-detail-group-${g.key}`}>
           <h4 className="mb-1 text-fs-14 font-bold">{g.label}</h4>

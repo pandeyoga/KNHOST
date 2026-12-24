@@ -86,7 +86,7 @@ export default function EquityChangesTab({ selectedEntity, pemilih = null }) {
         <HelpTip label="Perubahan Ekuitas" text="Diturunkan dari neraca. Ekuitas akhir = ekuitas awal + pergerakan modal + laba periode berjalan." />
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
-      <div className="kn-metrics" data-jumlah="4">
+      <div className="kn-metrics mb-3" data-jumlah="4">
         <KpiCard testId="eq-kpi-begin" label="Ekuitas awal" value={formatCurrency(data?.begin_total)} icon={Landmark} />
         <KpiCard testId="eq-kpi-netincome" label="Laba periode berjalan" value={formatCurrency(data?.net_income)} icon={TrendingUp} tone={(data?.net_income ?? 0) >= 0 ? "" : "text-kn-danger-text"} />
         <KpiCard testId="eq-kpi-movement" label="Total pergerakan" value={formatCurrency(data?.movement_total)} icon={ArrowRightLeft} tone={(data?.movement_total ?? 0) >= 0 ? "" : "text-kn-danger-text"} />

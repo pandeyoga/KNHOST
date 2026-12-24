@@ -164,7 +164,6 @@ function BagianLanjutan({ entityId, entities, grup, strategi, labelStrategi, str
     <>
       <AturanBaris testId="scheme-advanced" judul="Cara menghitung komisi" help={TEKS_STRATEGI_LANJUTAN} nilai={(strategi && labelStrategi) || "—"}
         buka={buka} onBuka={setBuka} malas>
-        <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="scheme-advanced-help">{TEKS_STRATEGI_LANJUTAN}</p>
         <PengaturanStrategi entityId={entityId} entities={entities} grup={grup} onStrategi={onStrategi} cfgFocus={cfgFocus} />
       </AturanBaris>
       {stratErr && (

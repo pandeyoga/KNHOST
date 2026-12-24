@@ -206,11 +206,11 @@ export default function ChartOfAccounts({ entities = [], currentUser, selectedEn
       <PageHeader icon={BookOpen} testId="coa-header" help={teksLingkup(scopeEntityId, scopeLabel)}
         title={<span data-testid="coa-title">Bagan Akun <span className="font-normal text-kn-text-2">· {scopeLabel}</span></span>} />
 
-      <MetricRow testId="coa-kpis" items={cards.map((c) => ({
+      <div className="mb-3"><MetricRow testId="coa-kpis" items={cards.map((c) => ({
         label: c.label, value: c.value, icon: c.icon, testId: `coa-kpi-${c.k}`,
         active: Boolean(c.kind) && kind === c.kind,
         onClick: () => setKind(kind === c.kind ? "" : c.kind),
-      }))} />
+      }))} /></div>
 
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="coa-notice" />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="coa-error" />

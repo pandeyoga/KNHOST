@@ -279,7 +279,8 @@ test("KA9 R15 Lanjutan: commission.strategy di bagian tertutup (Per SKU); jenjan
   expect(lanjut[0].includeKeys).toEqual(["commission.strategy"]);
   expect(lanjut[0].selectedEntity).toBe("ent_kanda");
   expect(q(host, "scheme-advanced").querySelector('[data-testid="cfg-browser-scheme-advanced-cfg"]')).not.toBeNull();
-  expect(txt(q(host, "scheme-advanced-help"))).toContain("Per SKU");
+  await klik(q(host, "scheme-advanced-help"));   // G7-L5 — penjelasan dibuka lewat ikon "?"
+  expect(txt(q(host, "scheme-advanced-help-text"))).toContain("Per SKU");
   expect(mockSettings.map((o) => (o.includeKeys || []).join(",")).join(",")).not.toMatch(/incentive_unit/);
   expect(q(host, "legacy-scheme-editor")).toBeNull();
   expect(q(host, "scheme-rates-strategy")).toBeNull();

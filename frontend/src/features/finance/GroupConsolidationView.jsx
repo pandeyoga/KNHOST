@@ -251,7 +251,7 @@ export default function GroupConsolidationView({ entities = [] }) {
 
       {(loading || data) && (tab !== "elim" ? (
         <>
-          <MetricRow testId="cons-angka" items={kartu} />
+          <div className="mb-3"><MetricRow testId="cons-angka" items={kartu} /></div>
           <ReportTable testId={`cons-matrix-${tab}`} kepala={tab === "pnl" ? `Laba Rugi ${year} (Rp)` : `Neraca per ${formatDate(asOf)} (Rp)`} loading={loading}
             rows={loading ? [] : barisMatriks(tab === "pnl" ? PNL_ROWS : BS_ROWS)} kolom={kolomMatriks} what="konsolidasi" />
           {!loading && <OwnershipShare data={data} year={year} asOf={asOf} />}

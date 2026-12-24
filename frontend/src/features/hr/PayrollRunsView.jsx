@@ -358,7 +358,7 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
                 <span><b>Dianulir</b>{sel.voided_by ? ` oleh ${sel.voided_by}` : ""}{sel.void_journal_number ? `, jurnal pembalik ${sel.void_journal_number}` : ""}: {sel.void_reason}</span>
               </div>
             )}
-            <div className="grid gap-x-8 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
               <DaftarFakta rows={[
                 { label: "Karyawan", value: `${sel.totals?.employees ?? 0} orang` },
                 { label: "Pendapatan", value: rp(sel.totals?.gross) },

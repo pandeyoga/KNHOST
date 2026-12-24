@@ -40,14 +40,14 @@ const PK28_GRIR = ["gr-ir"];
 // PK-22 (FY-07) — layar BARU SDM › Penggajian › Setoran Kewajiban (tab ketiga hub Penggajian): admin, manajer.
 const PK22_SETORAN = ["hr-payroll-remittances"];
 // KM-T1 — layar BARU SDM › Kinerja & Insentif › Target & Aturan (Meja Insentif; `incentive.view`): admin, manajer, Finance.
-const KMT1_TARGET_ATURAN = ["incentive-setup"];
+const KMT1_TARGET_ATURAN = ["incentive-setup", "incentive-rules"];   // G7-L5 — aturan punya tab sendiri, izin sama
 // KM-T2 — layar BARU SDM › Kinerja & Insentif › Capaian (Meja Insentif; `incentive.view`): admin, manajer, Finance.
 const KMT2_CAPAIAN = ["incentive-capaian"];
 // KM-T3 — layar BARU SDM › Kinerja & Insentif › Lembar Insentif (penyiap `incentive.prepare`: admin, manajer, Finance,
 // Admin Sales; pemutus `incentive.approve`: admin, manajer).
 const KMT3_LEMBAR = ["incentive-sheets"];
 // PY-T1 (K-37) — layar BARU SDM › Penggajian › Komponen & Masukan (tab hub Penggajian): admin, manajer.
-const PYT1_KOMPONEN = ["hr-pay-components"];
+const PYT1_KOMPONEN = ["hr-pay-components", "hr-pay-inputs"];   // G7-L5 — masukan bulanan punya tab sendiri, izin sama
 // PM-T4 (K-36) — layar BARU Keuangan › Kas & Bank › Titipan Sales (setoran titipan tunai; `cash_holding.approve`): admin,
 // manajer, Finance.
 const PMT4_TITIPAN = ["cash-holdings"];
@@ -58,7 +58,7 @@ const PYT4_SETORAN_FINANCE = ["hr-payroll-remittances"];
 // Karyawan, Presensi, Cuti & Izin, Lembur, Proses Gaji (+ alias Cari slip), Komponen & Masukan, dan Pengaturan › SDM
 // (Aturan SDM & Penggajian, Shift & Lokasi Absen, Kalender Libur). Izin `permissions_config.KSDM01_DEFAULT_PAIRS`.
 const KSDM01_SDM_FINANCE = ["hr-employees", "hr-attendance", "hr-leave", "hr-overtime", "hr-payroll-runs",
-  "hr-pay-components", "settings-cfg-hr", "hr-attendance-setup", "hr-holidays"];
+  "hr-pay-components", "hr-pay-inputs", "settings-cfg-hr", "hr-attendance-setup", "hr-holidays"];
 // PY-T3 — layar BARU Pengaturan › SDM › Kalender Libur (tab hub SDM; lihat `hr.view`, ubah `hr.manage_attendance`): admin, manajer.
 const PYT3_LIBUR = ["hr-holidays"];
 // KP-T9 — id layar BARU untuk bagian layar yang SUDAH ADA: layar wadah Badan Usaha & Akses, Perangkat, dan Penjadwal &
@@ -112,17 +112,19 @@ const BSK9_BARANG_BS = ["stock-bs"];
 // gudang + Admin Gudang) dan Klaim Pemasok (`sales_return.view`: admin, manajer, sales, Admin Sales; Finance mewarisi manajer).
 const RQC13_KIRIMAN = ["return-manifests"];
 const RQC13_KLAIM = ["return-claims"];
+// G7-L5 — tab Pajak › Pencocokan PPN (dulu tab di dalam Faktur Keluaran, `tax_invoice.view`): pemegang Faktur Keluaran.
+const G7L5_PENCOCOKAN = ["tax-output-recon"];
 export const ROLE_REACH_ADDITIONS = {
   admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G8A_EKATALOG, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
-    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
+    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L5_PENCOCOKAN],
   manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G8A_EKATALOG, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
-    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM,
+    ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L5_PENCOCOKAN,
     "finance-desk",       // MN-T1 — Beranda Keuangan › Perlu Tindakan (Meja Finance; manajer memegang payment_variance.decide)
     "approval-rules",     // D-04 — manajer membaca aturan (dulu lewat Master per Badan Usaha), tulis tetap settings.manage
     "pdf-templates",      // D-01 — tab "Kop & tata letak dasar" (dulu Master per BU kind document-templates); Desainer PDF tetap admin
@@ -154,7 +156,7 @@ export const ROLE_REACH_ADDITIONS = {
   finance: ["bank-accounts", "bank-reconciliation", "petty-cash", "general-ledger", "chart-of-accounts",
     "vendor-bills", "contra-bons", "bi-finance", "gl-account-mappings", "collection-worklist", "credit-overrides",
     ...PK28_GRIR, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PMT4_TITIPAN, ...PYT4_SETORAN_FINANCE, ...KMT3_LEMBAR,
-    ...KSDM01_SDM_FINANCE, ...S5_HUTANG_PEMASOK],
+    ...KSDM01_SDM_FINANCE, ...S5_HUTANG_PEMASOK, ...G7L5_PENCOCOKAN],
 };
 // G4-E (N5-1, 29 Nov) — layar BARU Tugas Saya (`todo-tasks`, menu lepas "Kerja saya"): `task.view/create` bawaan SEMUA peran
 // bawaan (daftar tugas pribadi tiap staf); antrean "Tugas saya" ikut di Meja Saya.

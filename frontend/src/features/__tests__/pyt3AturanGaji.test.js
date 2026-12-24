@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import HolidaysView, { alasanTambahLibur, galatLibur, JENIS, KETERANGAN, KOSONG } from "../hr/HolidaysView";
 import EmployeeTaxOpeningSection, { alasanSimpanSaldo, galatSaldoAwal, KETERANGAN_SALDO } from "../hr/EmployeeTaxOpeningSection";
 import SettingKeyExtra, { CATATAN_PENGALI, catatanPengali } from "../settings/config/SettingKeyExtra";
-import { CALC_BARU, CALC_LABEL, galatKomponen, teksNilai } from "../hr/PayComponentsView";
+import { CALC_BARU, CALC_LABEL, galatKomponen, teksNilai } from "../hr/payComponentUtils";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import { setAccessContext } from "../../config/roles";
 

@@ -86,12 +86,12 @@ export default function CostingView({ selectedEntity }) {
   const pilih = (k) => setMasalah((m) => (m === k ? "" : k));
   return (
     <div data-testid="costing-view">
-      <MetricRow testId="costing-kpi" items={[
+      <div className="mb-3"><MetricRow testId="costing-kpi" items={[
         { label: "Semua produk", value: summary.products, icon: Layers, onClick: () => setMasalah(""), active: !masalah },
         { label: "Rata-rata margin", value: summary.avgMargin != null ? formatPct(summary.avgMargin, 1, { trim: true }) : "—", icon: TrendingUp },
         { label: `Margin rendah (di bawah ${LOW_MARGIN_PCT}%)`, value: summary.lowMargin, icon: AlertTriangle, tone: "var(--kn-danger-text)", onClick: () => pilih("rendah"), active: masalah === "rendah" },
         { label: "Belum ada biaya", value: summary.noCost, icon: CircleSlash, tone: "var(--kn-warning-text)", onClick: () => pilih("tanpa"), active: masalah === "tanpa" },
-      ]} />
+      ]} /></div>
       <ListToolbar testId="costing-toolbar" count={loading ? null : `${view.length} produk`}
         actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="costing-refresh" onClick={load} />}>
         <SearchInput testId="costing-search" placeholder="Cari nama, SKU, atau kategori" value={q} onChange={setQ} />

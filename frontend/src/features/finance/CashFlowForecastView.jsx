@@ -68,7 +68,7 @@ export default function CashFlowForecastView({ selectedEntity }) {
         <HelpTip label="Proyeksi kas" text="Uang masuk = tagihan pelanggan yang belum lunas, jatuh tempo menurut termin pelanggan. Uang keluar = tagihan pemasok dan tagihan biaya yang sudah dicatat, menurut jatuh temponya. Kas awal = saldo buku besar akun kas dan bank." />
       </ListToolbar>
       <EntityScopeBanner meta={data?.scope_meta} />
-      <div className="kn-metrics" data-jumlah="4">
+      <div className="kn-metrics mb-3" data-jumlah="4">
         {/* K-02 (26 Okt) — label sumber: kas = saldo buku besar akun kas & bank (angka utama "Kas & Bank"). */}
         <KpiCard testId="fcst-kpi-cash" label="Kas saat ini" value={formatCurrency(data?.cash_now)} icon={Wallet} sub="Saldo buku besar akun kas dan bank" />
         <KpiCard testId="fcst-kpi-inflow" label="Perkiraan uang masuk" value={formatCurrency(data?.total_inflow)} icon={ArrowDownCircle} sub="Tagihan pelanggan yang belum lunas" />

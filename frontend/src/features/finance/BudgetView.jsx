@@ -182,7 +182,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
     <div data-testid="budget-view">
       <DesktopOnlyNotice testId="budget-desktop-notice" what="Anggaran vs Realisasi" />
       <EntityScopeBanner meta={data?.scope_meta} />
-      <div className="kn-metrics" data-jumlah="4">
+      <div className="kn-metrics mb-3" data-jumlah="4">
         <KpiCard testId="budget-kpi-total" label={`Anggaran ${year} ${dimLabel}`} value={formatCurrency(tot.budget)} icon={Target}
           sub={`${tot.rows || 0} pos${tot.bulanan_termasuk ? `; ${tot.bulanan_termasuk} pagu bulanan sudah termasuk pagu tahunannya` : ""}`} />
         <KpiCard testId="budget-kpi-actual" label="Realisasi" value={formatCurrency(tot.actual)} icon={Wallet} sub={`Terpakai ${fmtPct(tot.used_pct)}`} />

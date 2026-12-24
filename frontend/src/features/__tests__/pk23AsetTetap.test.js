@@ -79,6 +79,7 @@ function ketik(el, v) {
 }
 async function klik(el) {
   await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });   // menu yang ditutup mengembalikan fokus lewat pewaktu
   await flush();
 }
 

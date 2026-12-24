@@ -38,7 +38,8 @@ jest.mock("../../components/KNDatePicker", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ENT = [{ id: "ent_kanda", legal_name: "CV Kanda Suka", short_name: "Kanda" }];
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// G7-L5 — rincian lembar memakai `DetailPopup` (menempel di <body>): dicari di wadah uji dulu, lalu di dokumen.
+const q = (host, id) => host.querySelector(`[data-testid="${id}"]`) || document.querySelector(`[data-testid="${id}"]`);
 const txt = (el) => (el?.textContent || "").replace(/\u00a0/g, " ");
 async function settle() { for (let i = 0; i < 8; i += 1) await act(async () => {}); }
 const klik = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await settle(); };
@@ -74,7 +75,7 @@ const LEMBAR = (over) => ({
   ...over,
 });
 
-beforeEach(() => { mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset(); dibuka.length = 0; });
+beforeEach(() => { document.body.innerHTML = ""; mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset(); dibuka.length = 0; });
 
 test("teks bantu: kalimat gaji di konfirmasi Sahkan, pita PT belum dialihkan, konfirmasi pelunasan, alasan tombol", () => {
   const s = LEMBAR();
@@ -118,7 +119,7 @@ test("U17 pengganti: lembar dibayar — lencana Dibayarkan, 'Dibayar lewat {nomo
     journal_entry_id: "je_1", journal_date: "2026-10-31", lines: LEMBAR().lines.map((x) => ({ ...x, ...bayar })) }) });
   const host = await mount(<IncentiveSheetDetail sheetId="isheet_1" onClose={() => {}} />);
   expect(txt(q(host, "isheet-status"))).toBe("Dibayarkan");
-  expect(q(host, "isheet-status").className).toContain("status-shipped");
+  expect(q(host, "isheet-status").dataset.tone).toBe("info");
   expect(txt(q(host, "isheet-paid-l_andi"))).toBe("Dibayar lewat KANDA/PAY-00007");
   expect(txt(q(host, "isheet-journal-row"))).toContain("per 31 Okt 2026");
   await klik(q(host, "isheet-journal-link"));

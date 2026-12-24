@@ -139,7 +139,7 @@ function RealisasiPanel({ selectedEntity }) {
         <HelpTip label="Realisasi" text="Dihitung dari barang yang sudah dikirim; HPP dicatat saat kirim." />
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
-      <div className="kn-metrics" data-jumlah="4">
+      <div className="kn-metrics mb-3" data-jumlah="4">
         <KpiCard testId="prof-kpi-revenue" label="Pendapatan barang terkirim" value={formatCurrency(tot.revenue)} icon={TrendingUp} sub={`sesudah nota kredit ${formatCurrency(tot.credit_notes || 0)} · estimasi nilai pesanan ${compactIDR(est.revenue || 0)}`} />
         <KpiCard testId="prof-kpi-cogs" label="HPP barang terkirim" value={formatCurrency(tot.cogs)} icon={Coins} sub={tot.landed_included ? `termasuk biaya masuk (landed) ${compactIDR(tot.cogs_landed || 0)}` : "belum ada biaya masuk (landed) yang dibebankan"} />
         <KpiCard testId="prof-kpi-margin" label="Marjin kotor" value={formatCurrency(tot.margin)} icon={Boxes} tone={(tot.margin ?? 0) >= 0 ? "" : "text-kn-danger-text"} />

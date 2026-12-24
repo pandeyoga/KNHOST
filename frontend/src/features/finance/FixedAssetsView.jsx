@@ -281,7 +281,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
       <span className="inline-flex items-center gap-1.5">
         {at2.tombol(a)}
         {a.status === "transferred" && tr.to_entity_id && !tr.settled && (
-          <Button kecil testId={`settle-transfer-${a.id}`} disabled={busy === `settle-${a.id}`} onClick={() => settleTransfer(a)}>Catat pembayaran</Button>
+          <Button kecil testId={`settle-transfer-${a.id}`} disabled={busy === `settle-${a.id}`} onClick={() => settleTransfer(a)}>Catat bayar</Button>
         )}
         <RowMenu label={`Aksi ${a.number}`} testId={`asset-menu-${a.id}`} items={[
           { key: "jadwal", label: "Rincian dan jadwal penyusutan", icon: CalendarClock, onClick: () => openSchedule(a), testId: `schedule-btn-${a.id}` },
@@ -298,7 +298,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
     <div data-testid="fixed-assets-view">
       {/* Fase 3 · P4 (L-04 kelas C) — akuntansi aset: cukup pemberitahuan di HP, layar tetap bisa dipakai. */}
       <DesktopOnlyNotice testId="fa-desktop-notice" what="Aset Tetap" />
-      <div className="kn-metrics" data-jumlah="4">
+      <div className="kn-metrics mb-3" data-jumlah="4">
         <KpiCard testId="summary-count" label="Jumlah aset" icon={Layers3} value={`${s.count || 0}`}
           sub={`${s.active || 0} dimiliki, ${s.transferred || 0} pindah PT, ${s.disposed || 0} dilepas`} />
         <KpiCard testId="summary-gross-cost" label="Harga perolehan" icon={Building2} value={formatCurrency(s.gross_cost)} sub="aset yang masih dimiliki" />
@@ -349,9 +349,9 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
             : <EmptyState compact testId="fa-empty" title="Belum ada aset tetap." text="Daftarkan aset pertama lewat tombol Tambah aset." />}
           columns={[
             { key: "number", header: "Nomor", mobile: "subtitle", render: (a) => a.number },
-            { key: "name", header: "Nama aset", mobile: "title", lebar: 280, render: (a) => <b title={a.name}>{a.name}</b> },
+            { key: "name", header: "Nama aset", mobile: "title", lebar: 220, render: (a) => <b title={a.name}>{a.name}</b> },
             !entParam && { key: "entity_id", header: "PT", priority: 3, render: (a) => entityName(a.entity_id) },
-            { key: "category", header: "Kategori", priority: 2, lebar: 170 },
+            { key: "category", header: "Kategori", priority: 2, lebar: 135 },
             { key: "acquisition_cost", header: "Perolehan (Rp)", align: "right", priority: 4, render: (a) => angkaRp(a.acquisition_cost) },
             { key: "accumulated_depreciation", header: "Penyusutan (Rp)", align: "right", priority: 5,
               render: (a) => <span title={`${a.depreciated_months || 0} dari ${a.useful_life_months} bulan sudah disusutkan`}>{angkaRp(a.accumulated_depreciation)}</span> },

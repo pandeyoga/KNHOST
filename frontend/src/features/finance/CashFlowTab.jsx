@@ -106,7 +106,7 @@ export default function CashFlowTab({ selectedEntity, pemilih = null }) {
           label={data.reconciled ? "Cocok dengan saldo kas" : "Ada selisih dengan saldo kas"} />}
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
-      <div className="kn-metrics" data-jumlah="4">
+      <div className="kn-metrics mb-3" data-jumlah="4">
         <KpiCard testId="cf-kpi-begin" label="Kas awal periode" value={formatCurrency(data?.begin_cash)} icon={Wallet}
           sub={(data?.opening_balance_additions || 0) !== 0 ? `ditambah saldo awal rekening baru ${formatCurrency(data.opening_balance_additions)}` : undefined} />
         <KpiCard testId="cf-kpi-operating" label="Kas bersih operasi" value={formatCurrency(op.total)} icon={TrendingUp} tone={(op.total ?? 0) >= 0 ? "" : "text-kn-danger-text"} />

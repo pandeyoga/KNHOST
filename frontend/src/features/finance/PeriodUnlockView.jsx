@@ -40,7 +40,7 @@ export function sisaWaktu(secs) {
 }
 
 const STATUS = {
-  pending: { label: "Menunggu persetujuan", tone: "warning", icon: "clock" },
+  pending: { label: "Menunggu", tone: "warning", icon: "clock" },
   approved: { label: "Sedang dibuka", tone: "success", icon: "check" },
   reclosed: { label: "Sudah tertutup lagi", tone: "neutral", icon: "lock" },
   expired: { label: "Lewat batas waktu", tone: "neutral", icon: "clock" },
@@ -197,9 +197,9 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
   const punyaSendiri = (r) => Boolean(currentUser?.id && currentUser.id === r.requested_by_id);
   const aksi = (r, akhiran = "") => (r.status === "pending" && canManage ? (
     <span className="inline-flex gap-1.5">
-      <Button kecil icon={CheckCircle2} testId={`plu-approve-${r.id}${akhiran}`} disabled={busy || punyaSendiri(r)} onClick={() => { setRinci(null); doApprove(r); }}
+      <Button kecil testId={`plu-approve-${r.id}${akhiran}`} disabled={busy || punyaSendiri(r)} onClick={() => { setRinci(null); doApprove(r); }}
         title={punyaSendiri(r) ? "Harus disetujui orang lain, bukan yang mengajukan" : undefined}>Setujui</Button>
-      <Button kecil icon={XCircle} testId={`plu-reject-${r.id}${akhiran}`} disabled={busy} onClick={() => { setRinci(null); doReject(r); }}>Tolak</Button>
+      <Button kecil testId={`plu-reject-${r.id}${akhiran}`} disabled={busy} onClick={() => { setRinci(null); doReject(r); }}>Tolak</Button>
     </span>
   ) : null);
   const adaPending = requests.some((r) => r.status === "pending");
@@ -213,11 +213,11 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
         </div>
       ) : (
         <>
-          <MetricRow testId="plu-kpi" items={[
+          <div className="mb-3"><MetricRow testId="plu-kpi" items={[
             { label: "Menunggu persetujuan", value: pendingCount, icon: Clock, testId: "plu-kpi-pending", onClick: () => saring("pending"), active: status === "pending" },
             { label: "Sedang dibuka", value: activeCount, icon: Unlock, testId: "plu-kpi-active", onClick: () => saring("aktif"), active: status === "aktif" },
             { label: "Periode tertutup", value: closedOptions.length, icon: Lock, testId: "plu-kpi-closed", hint: "bisa diajukan untuk dibuka" },
-          ]} />
+          ]} /></div>
           <ListToolbar testId="plu-toolbar" count={loading ? null : `${tampil.length} pengajuan`} actions={(
             <>
               <IconButton icon={RefreshCw} label="Muat ulang" testId="plu-refresh" onClick={load} />

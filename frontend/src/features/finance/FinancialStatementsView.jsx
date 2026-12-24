@@ -153,14 +153,14 @@ function IncomeStatementTab({ selectedEntity, drill, restore, pemilih }) {
         <HelpTip label="Laba Rugi" text="Diturunkan dari jurnal yang tidak dianulir. Laba bersih = pendapatan dikurangi HPP dan beban operasional. Klik nama akun untuk melihat mutasinya di buku besar." />
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
-      <MetricRow testId="fs-pl-angka" items={[
+      <div className="mb-3"><MetricRow testId="fs-pl-angka" items={[
         { label: "Pendapatan", value: formatCurrency(data?.revenue_total), icon: TrendingUp, testId: "fs-pl-kpi-revenue",
           hint: `${formatDate(effRange.start)} s/d ${formatDate(effRange.end)}` },
         { label: "Laba kotor", value: formatCurrency(data?.gross_profit), icon: Layers, testId: "fs-pl-kpi-gross", hint: `Marjin ${formatPct(Number(data?.gross_margin ?? 0))}` },
         { label: "Beban operasional", value: formatCurrency(beban?.total), icon: Receipt, testId: "fs-pl-kpi-opex", hint: terbesar ? `Terbesar: ${terbesar.name}` : undefined },
         { label: rugi ? "Rugi bersih" : "Laba bersih", value: formatCurrency(data?.net_income), icon: rugi ? TrendingDown : PiggyBank, testId: "fs-pl-kpi-net",
           tone: rugi ? "var(--kn-danger-text)" : undefined, hint: `Marjin bersih ${formatPct(Number(data?.net_margin ?? 0))}` },
-      ]} />
+      ]} /></div>
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fs-pl-error" />
       {(loading || data) && (
         <ReportTable testId="fs-pl-table" loading={loading} rows={loading ? [] : barisLabaRugi(data)} what="laba rugi"
@@ -236,12 +236,12 @@ function BalanceSheetTab({ selectedEntity, drill, restore, pemilih }) {
           + "(termasuk pesanan yang belum dikirim), jadi angkanya bisa lebih besar. Kas dan setara kas = saldo buku besar akun kas dan bank."} />
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
-      <MetricRow testId="fs-bs-angka" items={[
+      <div className="mb-3"><MetricRow testId="fs-bs-angka" items={[
         { label: "Total aset", value: formatCurrency(data?.assets_total), icon: Building2, testId: "fs-bs-kpi-assets", hint: `Per ${formatDate(asOf)}` },
         { label: "Total kewajiban", value: formatCurrency(data?.liabilities_total), icon: Wallet, testId: "fs-bs-kpi-liab" },
         { label: "Total ekuitas", value: formatCurrency(data?.equity_total), icon: PiggyBank, testId: "fs-bs-kpi-equity" },
         { label: "Status neraca", value: status.teks, icon: Scale, tone: status.warna, testId: "fs-bs-kpi-balanced" },
-      ]} />
+      ]} /></div>
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fs-bs-error" />
       {(loading || data) && (
         <ReportTable testId="fs-bs-table" loading={loading} rows={loading ? [] : barisNeraca(data)} onAkun={onLine} what="neraca"

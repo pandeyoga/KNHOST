@@ -477,6 +477,7 @@ describe("U11 — Anggaran: hapus baris (A9)", () => {
       "/finance/budget-keys": { accounts: [], categories: [] } });
     await mount(<BudgetView selectedEntity="ent_ksc" currentUser={{ role: "admin", permissions: { budget: ["*"] } }} />);
 
+    await click(q("budget-menu-6-1000"));   // G7-L5 — Hapus pagu di menu baris
     await click(q("budget-delete-6-1000"));
     expect(mockDelete).not.toHaveBeenCalled();
     expect(q("budget-delete-confirm")).not.toBeNull();
@@ -487,6 +488,7 @@ describe("U11 — Anggaran: hapus baris (A9)", () => {
     await click(q("budget-delete-confirm-cancel"));
     expect(mockDelete).not.toHaveBeenCalled();
 
+    await click(q("budget-menu-6-1000"));   // G7-L5 — Hapus pagu di menu baris
     await click(q("budget-delete-6-1000"));
     await click(q("budget-delete-confirm-confirm"));
     expect(mockDelete).toHaveBeenCalledTimes(1);

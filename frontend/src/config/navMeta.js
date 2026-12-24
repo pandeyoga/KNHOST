@@ -221,7 +221,7 @@ export const PAGE_META = {
   "consolidation":        { kicker: "Keuangan",       title: "Konsolidasi Grup · Eliminasi Intercompany" },
   "closing":              { kicker: "Keuangan",       title: "Tutup Buku · Closing Bulanan & Tahunan" },
   "posting-failures":     { kicker: "Keuangan · Kendali", title: "Posting Gagal · Dokumen dengan Jurnal Gagal" },
-  "period-unlock":        { kicker: "Keuangan · Kendali", title: "Buka Periode (Unlock) · Kontrol Ganda & Jendela Waktu" },
+  "period-unlock":        { kicker: "Keuangan · Kendali", title: "Buka Periode" },
   "hr-employees":         { kicker: "SDM (HRD)",      title: "Karyawan" },
   "hr-org-units":         { kicker: "SDM (HRD)",      title: "Struktur Organisasi" },
   "hr-my-profile":        { kicker: "SDM (HRD)",      title: "Profil Saya (ESS)" },
@@ -237,8 +237,8 @@ export const PAGE_META = {
   "hr-pay-components":    { kicker: "SDM (HRD)",      title: "Penggajian \u00b7 Komponen Gaji" },   // PY-T1
   "hr-pay-inputs":        { kicker: "SDM (HRD)",      title: "Penggajian \u00b7 Masukan Bulanan" },   // G7-L5
   "hr-leave":             { kicker: "SDM (HRD)",      title: "Cuti & Izin" },
-  "hr-overtime":          { kicker: "SDM (HRD)",      title: "Lembur (Overtime)" },
-  "cs-kpi":               { kicker: "SDM (HRD)",      title: "KPI Karyawan (input manual per periode)" },
+  "hr-overtime":          { kicker: "SDM (HRD)",      title: "Lembur" },
+  "cs-kpi":               { kicker: "SDM (HRD)",      title: "KPI Karyawan" },
   "cs-design-gallery":    { kicker: "Desainer",       title: "Galeri Desain (Showcase)" },
   "cs-bi-sales":          { kicker: "Analitik (BI)",  title: "Dasbor Penjualan (Business Intelligence)" },
   "cs-bi-stock":          { kicker: "Analitik (BI)",  title: "Dasbor Stok (Business Intelligence)" },

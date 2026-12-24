@@ -151,7 +151,7 @@ describe("layar Capaian", () => {
     api();
     const host = await mount();
     await klik(q(host, "cap-drill-uang_masuk-u_budi"));
-    expect(txt(q(document.body, "cap-src-title"))).toBe("Uang masuk — Budi — Oktober 2026");
+    expect(txt(q(document.body, "cap-src-modal-title"))).toBe("Uang masuk — Budi — Oktober 2026");
     const [url, cfg] = mockGet.mock.calls[mockGet.mock.calls.length - 1];
     expect(url).toBe("/api/incentive/achievement/sources");
     expect(cfg.params).toMatchObject({ metric: "uang_masuk", sales_id: "u_budi", period_type: "month", period: "2026-10" });

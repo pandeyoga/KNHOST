@@ -127,11 +127,11 @@ export default function PayComponentsView() {
           error={compState === "error" ? `Komponen gaji tidak bisa dimuat. ${compErr}`.trim() : ""} onRetry={loadComps}
           filtered={Boolean(cari || jenis)} onReset={() => { setCari(""); setJenis(""); }} empty={cari || jenis ? "Tidak ada komponen yang cocok." : "Belum ada komponen gaji."}
           columns={[
-            { key: "name", header: "Nama di slip", mobile: "title", lebar: 240, render: (c) => <b className="text-kn-action">{c.name}</b> },
+            { key: "name", header: "Nama di slip", mobile: "title", lebar: 200, render: (c) => <b className="text-kn-action">{c.name}</b> },
             { key: "kind", header: "Jenis", mobile: "subtitle", render: (c) => KIND_LABEL[c.kind] || "—" },
             { key: "calc", header: "Cara hitung", mobile: "field", render: (c) => <span data-testid={teksNilai(c) ? `paycomp-rate-${c.code}` : undefined}>{teksNilai(c) || CALC_LABEL[c.calc] || "—"}</span> },
             { key: "taxable", header: "Kena pajak", mobile: "field", render: (c) => (c.taxable ? "Ya" : "Tidak") },
-            { key: "tanda", header: "Ikut dasar", mobile: "field", priority: 1, lebar: 220, render: (c) => <span data-testid={`paycomp-flags-${c.code}`}>{tandaKomponen(c)}</span> },
+            { key: "tanda", header: "Ikut dasar", mobile: "field", priority: 1, lebar: 180, render: (c) => <span data-testid={`paycomp-flags-${c.code}`}>{tandaKomponen(c)}</span> },
             { key: "account_code", header: "Akun", priority: 2, render: (c) => c.account_code || "Bawaan" },
             { key: "is_active", header: "Status", mobile: "badge", render: (c) => <StatusKomponen c={c} /> },
           ]}

@@ -3,6 +3,7 @@ import apiErrorText from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
 import { Plus, RefreshCw, Target, Trash2 } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import EmptyState from "../../components/EmptyState";
 import FilterSelect from "../../components/FilterSelect";
 import RowMenu from "../../components/RowMenu";
@@ -14,6 +15,7 @@ import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar } from "../../components/ListPageParts";
 import { formatDecimal, formatPeriod } from "../../utils/formatters";
+import { DaftarFakta } from "./hrShared";
 import { activeEmployees } from "./leaveUtils";
 import { arahBelumDipilih, bacaSkor, curMonth, dugaanMakinKecil, isCalendarMonth, lastMonths, weightedAvg } from "./kpiUtils";
 import { can } from "../../config/roles";
@@ -34,6 +36,7 @@ export default function KpiView({ currentUser, selectedEntity }) {
   const [busy, setBusy] = useState(false);
   const [fErr, setFErr] = useState("");
   const [delTarget, setDelTarget] = useState(null);
+  const [detail, setDetail] = useState(null);
 
   const params = useMemo(
     () => (selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {}),
@@ -123,10 +126,10 @@ export default function KpiView({ currentUser, selectedEntity }) {
       {error && <ErrorNotice message={error} onRetry={load} testId="kpi-error" />}
       {!loading && tanpaArah > 0 && canManage && (
         <div className="notice-bar warning mb-3" data-testid="kpi-arah-notice">
-          <span>{tanpaArah} ukuran tampaknya makin kecil makin baik (mis. selisih), tetapi skornya masih dihitung makin besar makin baik. Buka barisnya, pilih arahnya, lalu simpan.</span>
+          <span>{tanpaArah} ukuran tampaknya makin kecil makin baik (mis. selisih), tetapi skornya masih dihitung makin besar makin baik. Tekan Ubah di barisnya, pilih arahnya, lalu simpan.</span>
         </div>
       )}
-      <ResponsiveTable testId="kpi-table" rows={rows} loading={loading} what="KPI" rowTestId={(r) => `kpi-row-${r.id}`} onRowClick={canManage ? openEdit : undefined}
+      <ResponsiveTable testId="kpi-table" rows={rows} loading={loading} what="KPI" rowTestId={(r) => `kpi-row-${r.id}`} onRowClick={setDetail}
         filtered={Boolean(empFilter)} onReset={() => setEmpFilter("")}
         empty={empFilter ? "Karyawan ini belum punya KPI di periode ini."
           : <EmptyState compact testId="kpi-empty" title={`Belum ada KPI untuk ${formatPeriod(period)}.`} text={canManage ? "Isi KPI pertama lewat tombol Tambah KPI." : undefined} />}
@@ -134,7 +137,6 @@ export default function KpiView({ currentUser, selectedEntity }) {
           { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <b>{r.employee_name}</b> },
           { key: "metric", header: "Ukuran", mobile: "subtitle", lebar: 300, render: (r) => (
             <span title={r.note || r.metric}>{r.metric}{r.direction === "down" ? <span className="text-kn-text-2"> (makin kecil makin baik)</span> : null}</span>) },
-          { key: "note", header: "Catatan", priority: 4, lebar: 180 },
           { key: "target", header: "Target", align: "right", priority: 2, render: (r) => formatDecimal(r.target) },
           { key: "actual", header: "Aktual", align: "right", priority: 1, render: (r) => formatDecimal(r.actual) },
           { key: "weight", header: "Bobot", align: "right", priority: 3, render: (r) => formatDecimal(r.weight) },
@@ -148,6 +150,21 @@ export default function KpiView({ currentUser, selectedEntity }) {
               { key: "hapus", label: "Hapus KPI", icon: Trash2, bahaya: true, testId: `kpi-delete-${r.id}-button`, onClick: () => setDelTarget(r) }]} />
           </span>
         ) : undefined} />
+
+      <DetailPopup open={Boolean(detail)} onClose={() => setDetail(null)} testId="kpi-detail" maxWidth="max-w-xl" title={detail?.employee_name || "KPI"} subtitle={detail ? `${detail.metric}, ${formatPeriod(detail.period)}` : ""}
+        badges={detail && <StatusBadge {...bacaSkor(detail)} />}
+        actions={detail && canManage && <Button kecil testId="kpi-detail-edit" onClick={() => { const r = detail; setDetail(null); openEdit(r); }}>Ubah</Button>}>
+        {detail && (
+          <DaftarFakta rows={[
+            { label: "Target", value: formatDecimal(detail.target) },
+            { label: "Aktual", value: formatDecimal(detail.actual) },
+            { label: "Skor", value: <b>{formatDecimal(detail.score, 1)}</b> },
+            { label: "Bobot", value: formatDecimal(detail.weight) },
+            { label: "Arah ukuran", value: detail.direction === "down" ? "Makin kecil makin baik" : detail.direction === "up" ? "Makin besar makin baik" : "Belum dipilih (dihitung makin besar makin baik)" },
+            { label: "Catatan", value: detail.note, testId: "kpi-detail-note" },
+          ]} />
+        )}
+      </DetailPopup>
 
       {/* Modal create/edit — G5-35: FormModal standar (× , deskripsi, kaki) & judul "Ubah KPI" (dulu `.modal-card`
           polos & "Edit KPI"). Fase 3 · P6 (L-03): label membungkus isiannya (crawl: "isian tanpa label"). */}

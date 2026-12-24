@@ -123,9 +123,9 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
         empty={tersaring ? "Tidak ada karyawan yang cocok." : <EmptyState compact testId="employees-empty" title="Belum ada karyawan di PT ini." text={canManage ? "Mulai dari tombol Tambah karyawan." : undefined} />}
         columns={[
           { key: "code", header: "Kode", mobile: "subtitle", render: (e) => <b className="text-kn-action">{e.code}</b> },
-          { key: "name", header: "Nama", mobile: "title", lebar: 230, render: (e) => <><b title={e.name}>{e.name}</b> {semuaPt && <EntityBadge entityId={e.entity_id} />}</> },
-          { key: "position_name", header: "Jabatan", mobile: "subtitle", lebar: 170 },
-          { key: "department_name", header: "Departemen", mobile: "field", priority: 2, lebar: 170 },
+          { key: "name", header: "Nama", mobile: "title", lebar: 195, render: (e) => <><b title={e.name}>{e.name}</b> {semuaPt && <EntityBadge entityId={e.entity_id} />}</> },
+          { key: "position_name", header: "Jabatan", mobile: "subtitle", lebar: 155 },
+          { key: "department_name", header: "Departemen", mobile: "field", priority: 2, lebar: 150 },
           { key: "employment_type", header: "Tipe", priority: 3, render: (e) => EMP_TYPE_LABEL[e.employment_type] || e.employment_type || "—" },
           { key: "akun", header: "Akun", mobile: "field", priority: 4, render: (e) => (e.has_account ? roleLabel(e.user_role) : <span className="text-kn-text-2">Tanpa akun</span>) },
           { key: "base_salary", header: "Gaji pokok", align: "right", mobile: "amount", render: (e) => (e.pii_redacted ? "•••" : formatCurrency(e.base_salary)) },

@@ -319,14 +319,14 @@ function PpnTab({ ppn, isPkp, entity, period }) {
 
   return (
     <div data-testid="tax-ppn-tab">
-      <MetricRow testId="tax-kpi" items={[
+      <div className="mb-3"><MetricRow testId="tax-kpi" items={[
         { label: "PPN keluaran", value: formatCurrency(keluaran.ppn), icon: TrendingUp, testId: "tax-kpi-keluaran",
           hint: `${keluaran.count || 0} faktur` },
         { label: "PPN masukan", value: formatCurrency(masukan.ppn), icon: TrendingDown, testId: "tax-kpi-masukan",
           hint: `${masukan.count || 0} faktur` },
         { label: ppn?.position_label || "PPN nihil", value: formatCurrency(Math.abs(net)), icon: Wallet, testId: "tax-kpi-net",
           hint: "PPN keluaran dikurangi PPN masukan" },
-      ]} />
+      ]} /></div>
       <div className="mt-3">
         <ResponsiveTable testId="tax-ppn-table" rowKey="key" cardFields={5}
           rows={[
