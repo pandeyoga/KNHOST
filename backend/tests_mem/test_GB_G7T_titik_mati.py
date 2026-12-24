@@ -70,11 +70,11 @@ async def _tuakan(db):
 
 
 def _bekukan_jam():
-    """Pegangan yang sedang dipegang tidak berdetak selama 11 menit."""
+    """Pegangan yang sedang dipegang tidak berdetak selama 11 menit, dan tidak berdetak lagi selama uji ini menunggu."""
     from services import pegangan
     for lk in list(pegangan._semua):
         for p in lk.isi:
-            p.mono, p.jam = p.mono - 660, p.jam - 660
+            p.mono, p.jam, p.lahir = p.mono - 660, p.jam - 660, p.lahir - pegangan.DETAK_PALING_LAMA
 
 
 async def _tiap_titik(db, klien, h, mesin, siapkan, aksi, lihat):

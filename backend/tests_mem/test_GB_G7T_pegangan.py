@@ -28,7 +28,7 @@ async def _tugas(db, **k):
 
 def _bekukan(lk, menit=11):
     for p in lk.isi:
-        p.mono, p.jam = p.mono - menit * 60, p.jam - menit * 60
+        p.mono, p.jam, p.lahir = p.mono - menit * 60, p.jam - menit * 60, p.lahir - pegangan.DETAK_PALING_LAMA
 
 
 async def _kunci(db, i):
