@@ -651,7 +651,7 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
         grade = tpl.get("grade", "A")
         color_code = ""
         color_hex = ""
-        lebar = float(tpl.get("lebar", 0) or 0)
+        lebar = lebar_meter(tpl.get("lebar")) or 0   # induk lama bisa tersimpan dalam cm
         for (ax, _), opt in zip(axis_lists, combo):
             codes.append(opt["code"])
             labels.append(opt["label"])
