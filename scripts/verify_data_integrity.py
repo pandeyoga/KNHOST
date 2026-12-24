@@ -287,6 +287,11 @@ async def layer2_db_invariants(db):
     for o in pos:
         num = o.get("po_number", o.get("id"))
         items = o.get("items", [])
+        # G2-C (SKM-17) — kontrak payung adalah perjanjian harga: barisnya di `contract_items`, totalnya batas nilai kontrak.
+        if o.get("po_type") == "blanket" and not items:
+            if not o.get("contract_items") or abs(float(o.get("total_amount") or 0) - float(o.get("contract_value_cap") or 0)) > 0.01:
+                po_tot_viol.append(num)
+            continue
         # DASAR (SEMUA PO): total_amount == Σ subtotal & subtotal item == price×qty.
         #   Fallback basis = price×qty bila subtotal item belum tersimpan (PO legacy).
         ssum = 0.0

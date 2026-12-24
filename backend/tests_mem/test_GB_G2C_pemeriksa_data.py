@@ -151,3 +151,18 @@ async def test_SKM17_baris_sample_belum_dipotong_bukan_backorder(aplikasi, db, p
                                        so(5, is_sample=True, sample_cut_status="cut")])
     await v.layer_backorder_invariants(db)
     assert len(merah) == 1 and all(f"SOS-{n}" in merah[0] for n in (3, 4, 5)) and "3 item" in merah[0], merah
+
+
+async def test_SKM17_kontrak_payung_dinilai_dari_batas_nilainya(aplikasi, db, pemeriksa):
+    v, merah = pemeriksa
+
+    def po(n, **k):
+        return {"id": f"po{n}", "po_number": f"PO-{n}", "po_type": "blanket", "status": "active", "total_amount": 500.0, "grand_total": 500.0,
+                "contract_items": [{"product_id": "p1", "contract_qty": 5}], "contract_value_cap": 500.0, **k}
+    await db.purchase_orders.insert_one(po(1))
+    await v.layer2_db_invariants(db)
+    assert not [m for m in merah if m.startswith("PO:")], merah
+    await db.purchase_orders.insert_many([po(2, contract_value_cap=400.0), po(3, contract_items=[]), po(4, po_type="")])
+    await v.layer2_db_invariants(db)
+    total = [m for m in merah if m.startswith("PO:") and "total_amount" in m]
+    assert len(total) == 1 and all(f"PO-{n}" in total[0] for n in (2, 3, 4)) and "PO-1" not in total[0], merah
