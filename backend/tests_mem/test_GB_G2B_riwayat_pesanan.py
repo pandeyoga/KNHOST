@@ -88,7 +88,7 @@ async def test_baris_palsu_yang_telanjur_tersimpan_tidak_tampil(aplikasi):
 async def test_perpanjang_batas_tahan_sekali_dan_dibuat_paling_awal(aplikasi, sebagai):
     from services import keep_pending
     for sudah_dicatat in (True, False):
-        i = await _isi("sales_orders", id=_id("so"), number="SO-4", status="reserved", created_by="Rina", reservation_expires_at=_kini(-60),
+        i = await _isi("sales_orders", id=_id("so"), number=f"SO-4{int(sudah_dicatat)}", status="reserved", created_by="Rina", reservation_expires_at=_kini(-60),
                        created_at=_kini() if sudah_dicatat else LAMA)
         if sudah_dicatat:
             await doc_events.catat_dibuat("sales_orders", await _db.sales_orders.find_one({"id": i}, {"_id": 0}), "Rina")
@@ -252,8 +252,8 @@ async def test_terbit_yang_terhenti_lalu_diteruskan_tetap_sekali(klien, db, d, m
         raise RuntimeError("server mati")
     monkeypatch.setattr(niat, "tutup", putus)
     kirim = {"headers": d["h_gdg"], "params": {"warehouse_id": d["wid"]}}
-    with pytest.raises(RuntimeError):
-        await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", **kirim)
+    x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", **kirim)
+    assert x.status_code == 500, x.text
     monkeypatch.setattr(niat, "tutup", asli)
     x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", **kirim)
     assert x.status_code == 200, x.text
@@ -294,7 +294,7 @@ async def test_ongkir_dicatat_ditagih_dan_dibatalkan(klien, db, d):
         baris = o["rincian"][0]["id"]
         x = await klien.post(f"{url}/{o['id']}/tagih", headers=d["adm"], json={"baris_id": baris})
         assert x.status_code == 200, x.text
-        nota = x.json()["nota"]["number"]
+        nota = x.json()["rincian"][0]["nota"]["number"]
         x = await klien.post(f"{url}/{o['id']}/tagih/batal", headers=d["adm"], json={"baris_id": baris, "alasan": "Salah tagih toko"})
         assert x.status_code == 200, x.text
     finally:
