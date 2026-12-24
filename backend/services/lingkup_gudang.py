@@ -124,9 +124,13 @@ def pintu_gudang(path: str, method: str = "GET") -> bool:
 async def siapkan(request: Any, user: Dict[str, Any]) -> None:
     """Dipanggil `dependencies.current_user` satu kali per permintaan: akun yang bekerja per gudang di pintu gudang boleh
     membaca dan menulis untuk semua PT aktif selama permintaan ini (dibaca `entity_scope.allowed_entities_for` dan
-    penjaga PT lain lewat `request_context.pt_gudang`). Selain itu catatannya dikosongkan."""
+    penjaga PT lain lewat `request_context.pt_gudang`). Selain itu catatannya dikosongkan.
+
+    Obrolan dokumen (`dokumen_kerja.konteks_sesi`) menaruh alamat pintu DOKUMENNYA di `request.state.pintu_dokumen`: yang
+    dinilai lalu pintu itu."""
     import request_context
-    if bekerja_per_gudang(user) and pintu_gudang(request.url.path, request.method):
+    dokumen = getattr(getattr(request, "state", None), "pintu_dokumen", "")
+    if bekerja_per_gudang(user) and (pintu_gudang(dokumen) if dokumen else pintu_gudang(request.url.path, request.method)):
         from services.entity_context_service import all_active_entity_ids
         request_context.set_pt_gudang(user.get("id") or "", await all_active_entity_ids())
     else:
