@@ -15,10 +15,10 @@ import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 
 // UAT 23 Okt — "Tukar Barang" jadi pilihan keputusan sendiri (dulu hanya lewat tipe pengajuan "Penggantian"):
-// di server = Store Credit + retur menjadi tipe penggantian → Admin Sales membuat pesanan pengganti.
+// di server = Saldo pelanggan + retur menjadi tipe penggantian → Admin Sales membuat pesanan pengganti.
 const OUTCOMES = [
   { value: "refund", label: "Pengembalian Dana", desc: "Kembalikan dana (tunai/piutang) + barang masuk stok", icon: Wallet },
-  { value: "store_credit", label: "Store Credit", desc: "Tambah saldo pelanggan (potong bon) + barang masuk stok", icon: Coins },
+  { value: "store_credit", label: "Saldo pelanggan", desc: "Nilainya memotong pesanan atau tagihan berikutnya (potong bon) + barang masuk stok", icon: Coins },
   { value: "exchange", label: "Tukar Barang", desc: "Nilai jadi saldo untuk pesanan pengganti (barang sama) + barang masuk stok", icon: Repeat },
   { value: "nego", label: "Nego (Diskon)", desc: "Nota Kredit cutloss/diskon tanpa gerak stok", icon: Percent },
 ];
@@ -78,7 +78,7 @@ export function SettleValuePanel({ pv, err, busy }) {
 }
 
 export default function ReturnSettleModal({ ret, open, onClose, onSettle }) {
-  // Cek UI UAT v3 (S15) — retur Penggantian (tukar barang) = Store Credit: nilainya jadi saldo yang dipakai pesanan
+  // Cek UI UAT v3 (S15) — retur Penggantian (tukar barang) = Saldo pelanggan: nilainya jadi saldo yang dipakai pesanan
   // pengganti (panel "Pesanan pengganti"). Dulu default Pengembalian Dana tanpa petunjuk → pengguna mencari outcome "Tukar".
   const isSwap = ret.return_type === "penggantian";
   const [outcome, setOutcome] = useState(isSwap ? "exchange" : "refund");

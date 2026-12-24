@@ -19,7 +19,7 @@ const STAGE_LABEL = {
   // UAT 24 Okt (audit UI tahap 2, G5-10) — tahap giliran yang dulu tetap mentah ("tahap: shipped").
   waiting_approval: "menunggu persetujuan", confirmed: "dikonfirmasi", picked: "sudah diambil", shipped: "dikirim",
   partially_shipped: "dikirim sebagian", receiving: "sedang diterima", partial: "diterima sebagian",
-  inspected: "selesai inspeksi", refund_settled: "selesai · pengembalian dana", credit_settled: "selesai · store credit",
+  inspected: "selesai inspeksi", refund_settled: "selesai · pengembalian dana", credit_settled: "selesai · saldo pelanggan",
   nego_settled: "selesai · nego", settled: "selesai · per roll (campuran)",
 };
 const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
