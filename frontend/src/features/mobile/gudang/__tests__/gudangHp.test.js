@@ -114,3 +114,19 @@ test("Meja Gudang: transfer, opname, dan barang ditahan diputuskan langsung di k
   await klik("hp-meja-setujui-tr1"); await klik("hp-meja-setujui-cc1"); await klik("hp-meja-setujui-ins1");
   expect(mockPost.mock.calls.map(([u]) => u)).toEqual(["/api/transfers/tr1/approve", "/api/cycle-count/sessions/cc1/approve", "/api/inspections/ins1/lines/l1/release-hold"]);
 });
+
+test("terima retur: roll dalam kiriman dicatat tiba; barang lama tanpa nomor roll diterima sekali ketuk", async () => {
+  const r1 = { id: "rt1", number: "SRET-1", status: "approved", customer_name: "Toko A", items: [{ product_name: "Katun", unit: "yard", roll_ids: ["r1"], roll_nos: { r1: "RL-1" }, roll_qtys: { r1: 20 } }],
+    roll_locations: { r1: { stage: "in_transit", to_warehouse_id: "w1" } } };
+  const r2 = { id: "rt2", number: "SRET-2", status: "approved", customer_name: "Toko B", items: [{ product_name: "Voile", unit: "yard", quantity_returned: 12 }] };
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Gudang Retur" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1"] };
+  jawab["/api/sales-returns"] = [r1, r2]; jawab["/api/sales-returns/rt1"] = r1; jawab["/api/sales-returns/rt2"] = r2;
+  const kirim = []; http.defaults.adapter = async (c) => { kirim.push([c.url, JSON.parse(c.data)]); return { data: {}, status: 200, statusText: "OK", headers: {}, config: c }; };
+  mockPost.mockResolvedValue({ data: {} });
+  await pasang({ ...staf, permissions: { ...IZIN, sales_return: ["view", "update"] } }, { initialTab: "terima-retur" });
+  expect(teks("hp-retur-rt2")).toContain("12 yard Voile, tanpa nomor roll");
+  await klik("hp-retur-terima-rt1"); await klik("hp-retur-roll-RL-1");
+  expect(kirim.map(([u, d]) => [u, d.stage, d.warehouse_id])).toEqual([["/api/sales-returns/rt1/journey/scan", "arrived", "w1"]]);
+  await klik("mobile-sub-back"); await klik("hp-retur-terima-rt2"); await klik("hp-retur-sampai");
+  expect(mockPost.mock.calls.map(([u, d]) => [u, d.milestone])).toEqual([["/api/sales-returns/rt2/milestone", "shipped_to_store"], ["/api/sales-returns/rt2/milestone", "goods_arrived"]]);
+});

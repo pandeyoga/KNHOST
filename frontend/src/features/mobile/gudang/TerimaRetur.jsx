@@ -4,11 +4,15 @@
  */
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle } from "lucide-react";
-import { API } from "../../../services/apiClient";
+import axios, { API } from "../../../services/apiClient";
 import { askConfirm } from "../../../services/confirmService";
+import { can } from "../../../config/roles";
 import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
+import { apiErrorText } from "../../../utils/apiError";
+import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -29,9 +33,15 @@ export function rollRetur(r) {
     qty: (it.roll_qtys || {})[id], unit: it.unit, tahap: lokasi[id]?.stage || "", tempat: lokasi[id]?.warehouse_name || lokasi[id]?.holder?.name || "" })));
 }
 export const sudahDiGudang = (x) => DI_GUDANG.includes(x.tahap);
-const ditunggu = (r) => rollRetur(r).some((x) => !sudahDiGudang(x) && !LEWAT.includes(x.tahap));
+/** Barang lama yang kirimannya tidak mencatat nomor roll: tidak ada yang bisa dipindai, kedatangannya dicatat sekaligus. */
+const tanpaNomor = (r) => (r?.items || []).filter((it) => !(it.roll_ids || []).length);
+const tanpaNomorDitunggu = (r) => tanpaNomor(r).length > 0 && !r.goods_arrived_at;
+const kalimatTanpaNomor = (r) => tanpaNomor(r).map((it) => `${formatQty(it.quantity_returned)} ${it.unit || ""} ${it.product_name || ""}, tanpa nomor roll`).join("; ");
+const ditunggu = (r) => tanpaNomorDitunggu(r) || rollRetur(r).some((x) => !sudahDiGudang(x) && !LEWAT.includes(x.tahap));
 
-function Rincian({ awal, buka, onTutup }) {
+function Rincian({ awal, user, buka, onTutup }) {
+  const [galat, setGalat] = useState("");
+  const [sibuk, setSibuk] = useState(false);
   const m = useMuat(`/sales-returns/${awal.id}`, { topik: ["sales-returns"] });
   const kerja = useGudangKerja();
   const r = m.data || awal;
@@ -43,7 +53,7 @@ function Rincian({ awal, buka, onTutup }) {
     kirim: (kode) => {
       const x = rolls.find((y) => samaKode(y.no, kode) || y.id === kode);
       return { url: `${API}/sales-returns/${awal.id}/journey/scan`, label: `Terima retur ${awal.number}: ${kode}`,
-        data: { stage: x?.tahap === "dispatched" ? "arrived" : "received", codes: [x?.id || kode], warehouse_id: kerja.id, nomor: kode } };
+        data: { stage: x?.tahap === "in_transit" ? "arrived" : "received", codes: [x?.id || kode], warehouse_id: kerja.id, nomor: kode } };
     },
     berhasil: (_d, kode) => { m.muat({ quiet: true }); return { teks: `${kode} diterima`, rinci: `Di ${kerja.nama(kerja.id)}` }; },
   });
@@ -51,16 +61,31 @@ function Rincian({ awal, buka, onTutup }) {
     if (sudahDiGudang(x)) { if (x.no) buka("scan", { kode: x.no }); return; }
     if (await askConfirm({ title: `Terima ${x.no || "roll ini"} tanpa dipindai?`, message: "Pakai ini hanya bila labelnya hilang atau rusak.", confirmLabel: "Terima roll" })) pindai.terima(x.no || x.id);
   };
+  const barangSampai = async () => {
+    if (!(await askConfirm({ title: "Barang ini sudah di gudang?", message: `${kalimatTanpaNomor(r)}. Sesudah dicatat, petugas mutu bisa memeriksanya.`, confirmLabel: "Sudah di gudang" }))) return;
+    setSibuk(true); setGalat("");
+    const catat = (milestone) => axios.post(`${API}/sales-returns/${awal.id}/milestone`, { milestone, note: "Dicatat gudang saat barang tiba" });
+    try {
+      if (!r.shipped_to_store_at && !(r.journey_events || []).length) await catat("shipped_to_store");   // barang yang tiba pasti sudah dikirim balik
+      await catat("goods_arrived"); notifySuccess("Barang retur dicatat sampai", r.number); m.muat({ quiet: true });
+    } catch (e) { setGalat(apiErrorText(e, "Belum tercatat. Coba lagi.")); } finally { setSibuk(false); }
+  };
   return (
     <Subhalaman judul="Terima retur" onTutup={onTutup} testId="hp-retur-rinci">
       {sampai.length < rolls.length && kerja.id && <KotakPindai testId="hp-retur-pindai" terus onKode={pindai.terima} sibuk={pindai.sibuk} hasil={pindai.hasil} />}
       <KartuKerja judul={r.customer_name} pt={r.entity_id} lencana={<StatusBadge status={r.status} domain="sales_return" />}>
         <Rinci isi={[["Retur", r.number], ["Pesanan", r.order_number], ["Alasan", r.items?.[0]?.reason]]} />
-        <div className="mt-2"><Kemajuan sudah={sampai.length} total={rolls.length} satuan="roll" testId="hp-retur-kemajuan" /></div>
+        {rolls.length > 0 && <div className="mt-2"><Kemajuan sudah={sampai.length} total={rolls.length} satuan="roll" testId="hp-retur-kemajuan" /></div>}
       </KartuKerja>
       {sampai.length < rolls.length && kerja.gudang.length > 1 && <PilihGudang label="Diterima di gudang" nilai={kerja.id} onPilih={kerja.pilih} gudang={kerja.gudang} testId="hp-retur-gudang" />}
-      <Keadaan muat={m} apa="roll retur" jumlah={rolls.length} kosong="Retur ini tidak menyebut nomor roll. Terima lewat Tampilan lengkap." testId="hp-retur-roll">
-        <div className="m-card px-3" data-testid="hp-retur-rolls">
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-retur-galat" />
+      {tanpaNomor(r).length > 0 && (
+        <div className="m-card space-y-3 p-3" data-testid="hp-retur-tanpa-nomor"><p className="kn-hp-info">{kalimatTanpaNomor(r)}</p>
+          {r.goods_arrived_at ? <p className="kn-hp-support">Sudah dicatat sampai di gudang.</p>
+            : can(user?.permissions, "sales_return", "update") ? <Button jenis="utama" className="btn-touch btn-primary-cta w-full" sibuk={sibuk} onClick={barangSampai} testId="hp-retur-sampai">Barang sudah sampai</Button>
+              : <p className="kn-hp-support">Belum dicatat sampai. Minta Admin Gudang mencatatnya.</p>}</div>)}
+      <Keadaan muat={m} apa="roll retur" jumlah={rolls.length + tanpaNomor(r).length} kosong="Retur ini tidak punya barang yang harus diterima." testId="hp-retur-roll">
+        {rolls.length > 0 && <div className="m-card px-3" data-testid="hp-retur-rolls">
           {rolls.map((x) => {
             const ada = sudahDiGudang(x); const antre = pindai.belumTerkirim(x.no);
             const Ikon = ada ? CheckCircle2 : Circle;
@@ -68,24 +93,24 @@ function Rincian({ awal, buka, onTutup }) {
               <button key={x.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" onClick={() => tanpaPindai(x)} data-testid={`hp-retur-roll-${x.no || x.id}`} data-tanda={ada ? "sudah" : antre ? "antre" : "belum"}>
                 <Ikon size={22} className={`shrink-0 ${ada ? "text-kn-success-text" : antre ? "text-kn-warning-text" : "text-kn-text-2"}`} aria-hidden="true" />
                 <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{x.no || "Roll tanpa nomor"}</span>
-                  <span className="block kn-hp-support">{ada ? `Di ${x.tempat || "gudang"}` : antre ? "Belum terkirim dari HP ini" : x.tahap === "with_holder" ? `Dibawa ${x.tempat}` : x.tahap === "dispatched" ? "Dalam kiriman" : x.produk}</span></span>
+                  <span className="block kn-hp-support">{ada ? `Di ${x.tempat || "gudang"}` : antre ? "Belum terkirim dari HP ini" : x.tahap === "with_holder" ? `Dibawa ${x.tempat}` : x.tahap === "in_transit" ? "Dalam kiriman" : x.produk}</span></span>
                 {x.qty ? <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(x.qty)} {x.unit}</span> : null}
               </button>);
           })}
-        </div>
+        </div>}
       </Keadaan>
       {rolls.length > 0 && sampai.length === rolls.length && <p className="notice-bar success" data-testid="hp-retur-lengkap">Semua roll sudah di gudang. Berikutnya petugas mutu yang memeriksa.</p>}
     </Subhalaman>
   );
 }
 
-export default function TerimaRetur({ buka, muatan, selesaiMuatan }) {
+export default function TerimaRetur({ user, buka, muatan, selesaiMuatan }) {
   const daftar = useMuat("/sales-returns", { topik: ["sales-returns"] });
   const [q, setQ] = useState("");
   const [bagian, setBagian] = useState("tunggu");
   const [pilih, setPilih] = useState(null);
   useEffect(() => { if (muatan?.ref?.id) { setPilih(muatan.ref); selesaiMuatan?.(); } }, [muatan]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (pilih) return <Rincian awal={pilih} buka={buka} onTutup={() => { setPilih(null); daftar.muat({ quiet: true }); }} />;
+  if (pilih) return <Rincian awal={pilih} user={user} buka={buka} onTutup={() => { setPilih(null); daftar.muat({ quiet: true }); }} />;
   const berjalan = daftar.baris.filter(berjalanDiGudang);
   const tunggu = berjalan.filter(ditunggu);
   const tampil = (q.trim() ? berjalan : bagian === "tunggu" ? tunggu : berjalan.filter((r) => !ditunggu(r))).filter((r) => cocokCari(q, r.number, r.customer_name, r.order_number, r.items?.[0]?.product_name));
@@ -100,9 +125,9 @@ export default function TerimaRetur({ buka, muatan, selesaiMuatan }) {
             const rolls = rollRetur(r).filter((x) => !LEWAT.includes(x.tahap)); const ada = rolls.filter(sudahDiGudang).length;
             return (
               <KartuKerja key={r.id} testId={`hp-retur-${r.id}`} className={daftar.segar(r.id)} judul={r.customer_name} pt={r.entity_id}
-                keterangan={[`${rolls.length} roll ${r.items?.[0]?.product_name || ""}`, [r.number, r.order_number].filter(Boolean).join(" · "), r.items?.[0]?.reason]}
-                aksi={ada < rolls.length ? <Button jenis="utama" className="btn-touch" onClick={() => setPilih(r)} testId={`hp-retur-terima-${r.id}`}>Terima</Button> : null}
-                onBuka={ada < rolls.length ? undefined : () => setPilih(r)}>
+                keterangan={[rolls.length > 0 && `${rolls.length} roll ${r.items?.[0]?.product_name || ""}`, tanpaNomor(r).length > 0 && kalimatTanpaNomor(r), [r.number, r.order_number].filter(Boolean).join(" · "), r.items?.[0]?.reason]}
+                aksi={ditunggu(r) ? <Button jenis="utama" className="btn-touch" onClick={() => setPilih(r)} testId={`hp-retur-terima-${r.id}`}>Terima</Button> : null}
+                onBuka={ditunggu(r) ? undefined : () => setPilih(r)}>
                 {ada > 0 && <Kemajuan sudah={ada} total={rolls.length} satuan="roll" />}
               </KartuKerja>);
           })}
