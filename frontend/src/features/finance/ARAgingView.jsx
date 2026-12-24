@@ -184,7 +184,7 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
   const pilih = (k) => () => setKartu((x) => (x === k ? "semua" : k));
 
   const kolom = [
-    { key: "customer_name", header: "Pelanggan", lebar: 220, mobile: "title", render: (c) => (
+    { key: "customer_name", header: "Pelanggan", lebar: 190, mobile: "title", render: (c) => (
       <span title={[c.customer_name, c.assigned_sales_name && `sales ${c.assigned_sales_name}`,
         c.oldest_days > 0 && `telat paling lama ${c.oldest_days} hari`].filter(Boolean).join(" · ")}>
         <CustomerCardLink id={c.customer_id} name={c.customer_name} perms={currentUser?.permissions}
@@ -196,15 +196,14 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
       const [label, tone] = KREDIT[c.credit_status] || KREDIT.active;
       return <StatusBadge status={c.credit_status} label={label} tone={tone} testId={`ar-credit-${c.customer_id}`} />;
     } },
-    ...cols.map((b, i) => ({ key: b.key, header: <span data-testid={`ar-aging-col-${b.key}`}>{b.label}</span>, align: "right",
+    ...cols.map((b, i) => ({ key: b.key, header: <span className="inline-block max-w-[84px] whitespace-normal leading-tight" data-testid={`ar-aging-col-${b.key}`}>{b.label}</span>, align: "right",
       priority: i, render: (c) => <Angka v={c[b.key]} nada={NADA_UMUR[b.key]} /> })),
-    { key: "outstanding", header: "Belum lunas", align: "right", mobile: "amount", render: (c) => <Angka v={c.outstanding} tebal /> },
-    { key: "denda", header: "Denda", align: "right", priority: 9, render: (c) => <DendaSel c={c} /> },
+    { key: "outstanding", header: "Belum lunas (Rp)", mobileLabel: "Belum lunas", align: "right", mobile: "amount", render: (c) => <Angka v={c.outstanding} tebal /> },
+    { key: "denda", header: "Denda", align: "right", priority: 9, render: (c) => <DendaSel c={c} sibuk={accruing === c.customer_id} onBuat={canAccrue ? accrue : undefined} /> },
   ];
-  const adaAksi = canReceive || canAccrue;
 
   return (
-    <div data-testid="ar-aging-view">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="ar-aging-view">
       {/* FASE E-0 (L9 · user story 10) — laporan piutang WAJIB menyebut entitasnya; mode gabungan diberi peringatan. */}
       {data?.is_consolidated && (
         <div data-testid="ar-aging-entity-banner" className="notice-bar warning mb-2 text-fs-13">
@@ -249,18 +248,10 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
         rows={h.pageRows} columns={kolom} cardFields={2} onRowClick={(c) => openDetail(c.customer_id)} activeKey={selected}
         loading={loading} error={error} onRetry={load} what="piutang" filtered={filtered} onReset={resetSaringan}
         empty={filtered ? "Tidak ada pelanggan yang cocok dengan saringan ini." : "Semua pelanggan sudah lunas."} stickyActions
-        actions={adaAksi ? (c) => (
-          <>
-            {canAccrue && !(c.penalty_docs > 0) && (c.denda || 0) > 0.01 && (
-              <Button kecil testId={`ar-denda-accrue-${c.customer_id}`} sibuk={accruing === c.customer_id}
-                title={`Taksiran denda ${formatCurrency(c.denda)} belum jadi nota`} onClick={() => accrue(c.customer_id)}>Buat nota</Button>
-            )}
-            {canReceive && (
-              <Button kecil disabled={allPt} testId={`ar-aging-receive-${c.customer_id}`} title="Terima pembayaran"
-                aria-label={`Terima pembayaran ${c.customer_name || ""}`.trim()}
-                onClick={() => setRowPay({ id: c.customer_id, name: c.customer_name })}>Terima</Button>
-            )}
-          </>
+        actions={canReceive ? (c) => (
+          <Button kecil disabled={allPt} testId={`ar-aging-receive-${c.customer_id}`} title="Terima pembayaran"
+            aria-label={`Terima pembayaran ${c.customer_name || ""}`.trim()}
+            onClick={() => setRowPay({ id: c.customer_id, name: c.customer_name })}>Terima</Button>
         ) : undefined}
         footer={rows.length > 0 ? (<>
           <KakiTotal testId="ar-aging-totals" labelTestId="ar-aging-total-label"
@@ -327,12 +318,20 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
 }
 
 /** Denda satu pelanggan dalam satu baris teks: nota yang sudah ada, atau taksiran yang belum jadi nota. */
-function DendaSel({ c }) {
+function DendaSel({ c, sibuk, onBuat }) {
   if ((c.penalty_docs || 0) > 0) {
     const sisa = (c.denda_undocumented || 0) > 0.01 ? ` · taksiran ${formatCurrency(c.denda_undocumented)} belum jadi nota` : "";
     return <Angka v={c.penalty_actual} tebal testId={`ar-denda-cell-${c.customer_id}`} title={`${c.penalty_docs} nota denda${sisa}`} />;
   }
   if ((c.denda || 0) <= 0.01) return <Angka v={0} testId={`ar-denda-cell-${c.customer_id}`} />;
+  if (onBuat) {
+    return (
+      <span className="inline-block" data-testid={`ar-denda-cell-${c.customer_id}`} onClick={(e) => e.stopPropagation()}>
+        <Button kecil testId={`ar-denda-accrue-${c.customer_id}`} sibuk={sibuk} title={`Taksiran denda ${formatCurrency(c.denda)} belum jadi nota`}
+          onClick={() => onBuat(c.customer_id)}>Buat nota <Angka v={c.denda} nada="perhatian" /></Button>
+      </span>
+    );
+  }
   return (
     <span className="whitespace-nowrap text-kn-text-2" data-testid={`ar-denda-cell-${c.customer_id}`} title="Taksiran, belum jadi nota denda">
       taksiran <Angka v={c.denda} nada="perhatian" />

@@ -37,7 +37,7 @@ export default function ExchangeSchedulesTab({ data, loading, onEdit, onCreateFo
   const jumlah = (k) => formatCurrency(semua.reduce((a, r) => a + Number(r[k] || 0), 0));
   const kartu = (k) => ({ active: saring === k, onClick: () => setSaring((v) => (v === k ? "" : k)) });
   return (
-    <div data-testid="cb-schedules-tab">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="cb-schedules-tab">
       <MetricRow testId="cb-sched-kpi" items={[
         { label: "Pemasok terjadwal", value: <span data-testid="cb-sched-count">{data?.scheduled_count || 0}</span>,
           hint: `${data?.unscheduled_count || 0} belum punya jadwal`, ...kartu("terjadwal") },

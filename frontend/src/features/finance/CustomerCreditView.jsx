@@ -174,7 +174,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
     onClick: saring(k), active: saringan === k });
 
   return (
-    <div data-testid="customer-credit-view">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="customer-credit-view">
       <MetricRow testId="cc-kpi" items={[
         { label: "Uang pelanggan dipegang", value: formatCurrency(total("jumlah")), hint: `${cocokCari.length} pelanggan`,
           testId: "cc-kpi-jumlah", onClick: () => setPilihan("semua"), active: saringan === "semua" },

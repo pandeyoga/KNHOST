@@ -35,7 +35,7 @@ export default function UnbilledReceiptsTab({ data, loading, canWrite = true }) 
       title="Kontrabon baru bisa dibuat setelah tagihan pemasok dicatat dan diposting">Catat tagihan</a>
   ) : null);
   return (
-    <div data-testid="cb-unbilled-tab">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="cb-unbilled-tab">
       <MetricRow testId="cb-unbilled-kpi" items={[
         { label: "Nilai belum ditagih", value: <span data-testid="cb-unbilled-total">{money(data?.total_value)}</span>, hint: "barang diterima, faktur belum datang",
           active: !telat, onClick: () => setTelat(false) },

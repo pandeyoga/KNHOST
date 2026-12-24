@@ -20,6 +20,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { can } from "../../config/roles";
 import { fmtDate } from "./crmUtils";
 import ReceivePaymentModal from "../finance/payments/ReceivePaymentModal";   // MN-T3 — satu form terima pembayaran
+import PintuUangMasukHp from "../finance/PintuUangMasukHp";
 import { CustomerCardLink } from "../finance/cards/partyCards";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan membuka rincian barang
 import ARReceiptsHistory from "./ARReceiptsHistory";
@@ -100,10 +101,12 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
   }), [rows]);
 
   return (
-    <div data-testid="collection-worklist">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="collection-worklist">
       {notice && <div className="notice-bar success" data-testid="collection-notice"><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>}
       {rows.length > 0 && <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="collection-error" />}
       <FocusNotice {...fokus} testId="collection-focus-notice" />
+
+      <PintuUangMasukHp perms={currentUser?.permissions || {}} selectedEntity={selectedEntity} />
 
       <MetricRow testId="collection-kpi" items={[
         { label: "Perlu ditagih", value: formatCurrency(totals.outstanding), hint: `${rows.length} tagihan, sampai jatuh tempo 60 hari ke depan`,
@@ -130,13 +133,13 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
         onRowClick={nav.previewsEnabled && canPreview(currentUser?.permissions, "sales_order")
           ? (r) => nav.openDocPreview({ docType: "sales_order", docId: r.order_id, number: r.order_number, entityId: r.entity_id }) : undefined}
         columns={[
-          { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 240, render: (r) => (
+          { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 215, render: (r) => (
             <CustomerCardLink id={r.customer_id} name={r.customer_name} perms={currentUser?.permissions}
               testId={`collection-card-${r.order_id}`} />) },
           { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => (
             <DocLink docType="sales_order" docId={r.order_id} number={r.order_number} entityId={r.entity_id}
               perms={currentUser?.permissions} testId={`collection-order-${r.order_id}`} />) },
-          { key: "sales_name", header: "Sales", priority: 2, lebar: 150 },
+          { key: "sales_name", header: "Sales", priority: 2, lebar: 125 },
           { key: "due_date", header: "Jatuh tempo", priority: 1, render: (r) => fmtDate(r.due_date) },
           { key: "telat", header: "Umur", mobile: "badge", render: (r) => (r.overdue
             ? <StatusBadge status="overdue" label={`Telat ${r.days_late} hari`} />
@@ -148,7 +151,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
             : r.reminded ? <span data-testid={`collection-reminded-${r.order_id}`}>Sudah</span> : "Belum") },
         ]}
         actions={canTakeMoney || canFollowUp ? (r) => (
-          <>
+          <div className="flex flex-wrap justify-end gap-2 sm:flex-nowrap">
             {canFollowUp && r.peran_tagih !== "co_sales" && !r.reminded && (
               <IconButton kecil icon={marking === r.order_id ? Loader2 : BellRing} label="Tandai sudah diingatkan"
                 disabled={marking === r.order_id} testId={`collection-mark-${r.order_id}`} onClick={() => mark(r)} />
@@ -160,7 +163,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
               <Button kecil testId={`collection-pay-${r.order_id}`} title="Terima pembayaran"
                 aria-label={`Terima pembayaran ${r.customer_name || ""}`.trim()} onClick={() => setPayRow(r)}>Terima</Button>
             )}
-          </>
+          </div>
         ) : undefined}
         footer={view.length > 0 ? <PaginationBar {...h.bar} testId="collection-pager" label="tagihan" exportConfig={{ columns: [
           { key: "customer_name", header: "Pelanggan" }, { key: "order_number", header: "Pesanan" }, { key: "sales_name", header: "Sales" },

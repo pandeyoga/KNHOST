@@ -130,7 +130,7 @@ export default function PaymentPlansView({ currentUser, selectedEntity, onOpenDo
   const jumlahStatusDenda = (s) => (pen.items || []).filter((p) => p.status === s).length;
 
   return (
-    <div data-testid="payment-plans-view">
+    <div className="[&>.kn-metrics]:mb-3" data-testid="payment-plans-view">
       <ErrorNotice message={actionError} onDismiss={() => setActionError("")} testId="pp-action-error" />
       <MetricRow testId="pp-kpis" items={[
         { label: "Usulan denda", value: money(stats.draft_amount), hint: "belum masuk pembukuan", testId: "pp-kpi-draft",

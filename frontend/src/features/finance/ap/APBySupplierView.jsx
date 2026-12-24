@@ -168,11 +168,11 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
         activeKey={open ? kunci(open) : undefined} filtered={disaring} onReset={bersihkan} cardFields={3}
         empty={disaring ? "Tidak ada pemasok yang cocok dengan saringan ini." : "Tidak ada hutang pemasok yang belum lunas."}
         columns={[
-          { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 230, render: (r) => (
+          { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 215, render: (r) => (
             <SupplierCardLink id={r.supplier_id} name={r.supplier_name} perms={perms} testId={`ap-party-card-${r.supplier_id}`} />) },
           allPt && { key: "entity_label", header: "PT", priority: 2 },
-          { key: "bill_count", header: "Tagihan", mobile: "subtitle", lebar: 150, priority: 3, render: (r) => <span title={ringkas(r)}>{ringkas(r)}</span> },
-          ...cols.map((b) => ({ key: b.key, header: <span data-testid={`ap-party-col-${b.key}`}>{b.label}</span>, align: "right", mobileLabel: b.label,
+          { key: "bill_count", header: "Tagihan", mobile: "subtitle", lebar: 100, priority: 3, render: (r) => <span title={ringkas(r)}>{ringkas(r)}</span> },
+          ...cols.map((b) => ({ key: b.key, header: <span className="inline-block max-w-[84px] whitespace-normal leading-tight" data-testid={`ap-party-col-${b.key}`}>{b.label}</span>, align: "right", mobileLabel: b.label,
             priority: b.key === "31-60" || b.key === "61-90" ? 1 : undefined,
             render: (r) => <Angka v={r.aging?.[b.key]} nada={NADA_UMUR[b.key]} /> })),
           { key: "outstanding", header: "Sisa hutang (Rp)", align: "right", mobile: "amount",
