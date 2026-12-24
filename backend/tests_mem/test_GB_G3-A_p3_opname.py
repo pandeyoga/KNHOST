@@ -70,7 +70,7 @@ async def _akhir(db, barang: dict, akhir: dict, awal: dict) -> None:
         mut = await db.inventory_movements.find({"product_id": barang["prod"], "owner_entity_id": e}, {"_id": 0}).to_list(None)
         assert [m["quantity"] for m in mut] == ([beda] if beda else []), (e, mut)
         je = [j for j in await db.journal_entries.find({"source_type": "cycle_count_variance", "entity_id": e}, {"_id": 0}).to_list(None)
-              if barang["prod"].upper() in str(j).upper()]
+              if barang["prod"].upper() in str(j).upper() or barang["no"][e] in str(j)]   # opname per roll menyebut nomor rollnya
         assert [sum(x["debit"] for x in j["lines"]) for j in je] == ([abs(beda) * p2.MODAL] if beda else []), (e, je)
         assert all(sum(x["debit"] for x in j["lines"]) == sum(x["credit"] for x in j["lines"]) for j in je)
 
