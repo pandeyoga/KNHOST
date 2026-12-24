@@ -9,6 +9,7 @@ import GrnCreateWizard from "./GrnCreateWizard";
 import GrnDetail from "./GrnDetail";
 import SupplierVariancePanel from "./SupplierVariancePanel";
 import InboundScanInterface from "../InboundScanInterface";
+import AkanDatang from "../inbound/AkanDatang";   // G3-A — barang yang ditunggu, semua PT di gudangnya
 import useReceivingMode from "../../../hooks/useReceivingMode";
 import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";   // pola UI 16 Nov
 import { STATUS, errText, grnApi } from "./grnApi";
@@ -26,7 +27,7 @@ const mkoPreset = () => {
   return q.get("mko") ? { partner_type: "makloon", partner_id: q.get("makloon") || "", warehouse_id: q.get("wh") || "", po_ids: [q.get("mko")] } : null;
 };
 
-/** Operasi Gudang → Barang Masuk: Kedatangan (SJ & OCR) · Selisih Supplier · Scan Terima PO (mode lama). */
+/** Operasi Gudang → Barang Masuk: Kedatangan (SJ & OCR) · Akan datang · Selisih Supplier · Scan Terima PO (mode lama). */
 export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDoc, onClearFocus, onOpenPO, onOpenDocument }) {
   const [tab, setTab] = useState("list");
   const [rows, setRows] = useState(null);   // 23 Okt — null = sedang dimuat (dulu [] → "Belum ada kedatangan" saat memuat)
@@ -41,13 +42,16 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
   const [legacyPo, setLegacyPo] = useState("");
   const [err, setErr] = useState("");
   const [loadErr, setLoadErr] = useState(null);   // FIX-8 (B1b UI-49) — galat muat daftar (403 ≠ "belum ada")
-  const { isGrn, entityOf } = useReceivingMode();
-  const grnOnly = selectedEntity && selectedEntity !== "all" && isGrn(selectedEntity) && !(entityOf(selectedEntity)?.legacy_in_flight || []).length;
+  const { isGrn, entityOf, data: modeData } = useReceivingMode();
+  // G3-A — "Semua PT" (termasuk akun gudang, yang tidak memilih PT): cara lama hilang bila tidak ada PT yang memakainya lagi.
+  const ptDilihat = selectedEntity && selectedEntity !== "all" ? [selectedEntity] : (modeData?.entities || []).map((e) => e.entity_id);
+  const grnOnly = ptDilihat.length > 0 && ptDilihat.every((id) => isGrn(id) && !(entityOf(id)?.legacy_in_flight || []).length);
   // PR-T7 (#20) — tab "Scan Terima per PO" (mode lama) = `wms.update` (POST /inbound/tasks/* — pemindaian terima);
   // pintasan Pengaturan OCR = boleh membuka salah satu tab layar tujuannya (`ReceivingOcrSettings`): goods_receipt.review
   // (Profil SJ, Sample Uji OCR) · .approve (Biaya OCR) · .configure (Mode Penerimaan). Dulu daftar nama peran.
   const showLegacy = can(currentUser?.permissions, "wms", "update") && !grnOnly;
   const canOcrSettings = ["review", "approve", "configure"].some((a) => can(currentUser?.permissions, "goods_receipt", a));
+  const bolehLihatTugas = can(currentUser?.permissions, "wms", "view");   // GET /inbound/tasks
   const canCreateGrn = can(currentUser?.permissions, "goods_receipt", "create");   // FE-04 — POST /goods-receipts
   // FIX-1 (K-B1-02) — kedatangan lintas PT di gedung lokasi kerja: buka/aksi GRN dikirim atas nama PT GRN.
   // FIX-5 (B3b LST-01) — dulu 100 kedatangan terbaru dipotong diam-diam (angka chip = baris termuat): kini jumlah
@@ -91,8 +95,15 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
     onClearFocus?.();
   }, [focusDoc, onClearFocus]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Barang yang tiba dibuka di cara terima yang dipakai PT-nya; tugas yang sedang dihitung → kedatangannya.
+  const terima = (t) => {
+    if (t.grn_active_id) setOpenId(t.grn_active_id);
+    else if (showLegacy && (!isGrn(t.entity_id) || t.legacy_in_flight)) { setLegacyPo(t.po_id || ""); setTab("legacy"); }
+    else setWizard({ partner_type: "supplier", partner_id: t.supplier_id || "", warehouse_id: t.warehouse_id || "", po_ids: [t.po_id].filter(Boolean) });
+  };
+
   if (openId) return <div className="p-4 pb-28 lg:p-0 lg:pb-4"><GrnDetail grnId={openId} user={currentUser} onBack={() => setOpenId("")} /></div>;
-  const tabs = [["list", "Kedatangan (SJ & OCR)"], ["variance", "Selisih Supplier"], ...(showLegacy ? [["legacy", "Scan Terima per PO"]] : [])];
+  const tabs = [["list", "Kedatangan (SJ & OCR)"], ...(bolehLihatTugas ? [["datang", "Akan datang"]] : []), ["variance", "Selisih Supplier"], ...(showLegacy ? [["legacy", "Scan Terima per PO"]] : [])];
   const clientFilter = Boolean(kindF || whF);
   const listKind = rows && !visible.length
     ? (loadErr ? (isForbidden(loadErr) ? "forbidden" : "error") : (status || q || clientFilter) ? "filtered" : "empty")
@@ -102,7 +113,7 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
       {/* Pola UI gelombang Gudang (M26, pemilik 16 Nov) — kepala satu baris + ? (keterangan tidak dipajang); tombol
           "Kedatangan baru" pindah ke ujung kanan bilah daftar (dekat daftarnya), satu tombol buat per layar. */}
       <PageHeader icon={PackageOpen} title="Barang Masuk" testId="grn-header"
-        help="Kedatangan: foto Surat Jalan dibaca otomatis (OCR), lalu hitung fisik & rekonsiliasi dengan PO. Selisih Supplier: rekap selisih kedatangan per pemasok. Scan Terima per PO: penerimaan mode lama (scan per PO) untuk PT yang belum memakai Kedatangan."
+        help="Kedatangan: foto Surat Jalan dibaca otomatis (OCR), lalu hitung fisik & rekonsiliasi dengan PO. Akan datang: barang yang sudah dipesan dan ditunggu gudang. Selisih Supplier: rekap selisih kedatangan per pemasok. Scan Terima per PO: penerimaan mode lama (scan per PO) untuk PT yang belum memakai Kedatangan."
         actions={canOcrSettings && (
           <a data-testid="grn-open-ocr-settings" href="?view=settings-receiving-ocr" title="Profil SJ, Sample Uji OCR, Biaya OCR & Mode Penerimaan ada di Pengaturan › Gudang, Pembelian & Produksi › Penerimaan Barang"
             className="secondary-button btn-sm"><Settings size={14} /> Pengaturan OCR</a>
@@ -112,7 +123,9 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
       <PageTabs className="!mb-0" value={tab} onChange={setTab} ariaLabel="Tab Barang Masuk"
         tabs={tabs.map(([k, l]) => ({ key: k, label: l, testId: `grn-view-tab-${k}` }))} />
       <ErrorBox text={err} />
-      {tab === "variance" ? <SupplierVariancePanel onOpenGrn={setOpenId} /> : tab === "legacy" ? (
+      {tab === "variance" ? <SupplierVariancePanel onOpenGrn={setOpenId} /> : tab === "datang" ? (
+        <AkanDatang onTerima={canCreateGrn || showLegacy ? terima : undefined} />
+      ) : tab === "legacy" ? (
         <div data-testid="grn-legacy-inbound">
           <InboundScanInterface user={currentUser} focusPoId={legacyPo} onFocusConsumed={() => setLegacyPo("")} onOpenPO={onOpenPO}
             onOpenDocument={onOpenDocument} />

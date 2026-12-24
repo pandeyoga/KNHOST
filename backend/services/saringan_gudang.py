@@ -2,8 +2,8 @@
 
 Petugas gudang melihat pekerjaan semua PT di gudangnya, jadi yang ia butuhkan adalah saringan menurut pekerjaannya:
 
-* **Barang mau dikirim** — tanggal kirim (terlambat, hari ini, besok, …), kota tujuan, kurir atau armada, ambil sendiri,
-  dan tahap (ambil, kemas, siap muat = kolom `status` tugas).
+* **Barang mau dikirim** — tanggal kirim (terlambat, hari ini, besok, …), kota tujuan, pengantar (kurir, armada, ambil
+  sendiri), dan tahap (ambil, kemas, siap muat = kolom `status` tugas).
 * **Barang mau datang** — tanggal datang dan pemasok.
 * **Roll** — barang, warna, lot, grade, status, rak (`routers/inventory.py`; pilihannya dari `pilihan_roll`).
 
@@ -39,13 +39,12 @@ class SaringKirim:
     dari: str = ""           # YYYY-MM-DD
     sampai: str = ""
     kota: str = ""           # nama kota tujuan
-    cara: str = ""           # "kirim" | "ambil"
-    pengantar: str = ""      # "kurir:<nama>" | "armada:<plat>" | "belum"
+    pengantar: str = ""      # "kurir:<nama>" | "armada:<plat>" | "ambil" (ambil sendiri) | "belum" (belum ditentukan)
     cari: str = ""
     urut: str = ""           # "tanggal" = paling mendesak di atas
 
     def aktif(self) -> bool:
-        return any((self.kapan, self.dari, self.sampai, self.kota, self.cara, self.pengantar, self.cari, self.urut))
+        return any((self.kapan, self.dari, self.sampai, self.kota, self.pengantar, self.cari, self.urut))
 
 
 @dataclass(frozen=True)
@@ -122,7 +121,7 @@ async def info_kirim(order_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
             "tanggal_kirim": _tgl(o.get("pickup_date") if ambil else o.get("delivery_date")) or _tgl(o.get("delivery_date")),
             "kota_tujuan": "" if ambil else str(o.get("shipping_city") or (o.get("shipping_address") or {}).get("city")
                                                 or o.get("customer_city") or "").strip(),
-            "pengantar": antar.get(o["id"], ""), "customer_name": o.get("customer_name") or ""}
+            "pengantar": "ambil" if ambil else antar.get(o["id"], "belum"), "customer_name": o.get("customer_name") or ""}
     return out
 
 
@@ -130,12 +129,14 @@ def _lengkap(task: Dict[str, Any], info: Optional[Dict[str, Any]], kini: str) ->
     i = info or {}
     tgl = i.get("tanggal_kirim") or ""
     task.update({"tanggal_kirim": tgl, "cara_kirim": i.get("cara_kirim") or "kirim", "kota_tujuan": i.get("kota_tujuan") or "",
-                 "pengantar": label_pengantar(i.get("pengantar") or ""),
+                 "pengantar": label_pengantar(i["pengantar"]) if i.get("pengantar", "belum") not in ("ambil", "belum") else "",
                  "terlambat": bool(tgl and tgl < kini and task.get("status") not in SELESAI_KELUAR)})
     return task
 
 
 def label_pengantar(kunci: str) -> str:
+    if kunci in ("ambil", "belum"):
+        return AMBIL_SENDIRI if kunci == "ambil" else "Belum ditentukan"
     jenis, _, nama = (kunci or "").partition(":")
     return f"Armada {nama}" if jenis == "armada" and nama else nama
 
@@ -165,8 +166,6 @@ async def saring_kirim(query: Dict[str, Any], s: SaringKirim) -> Optional[List[s
             continue
         if not cocok_tanggal(tgl, s.kapan, s.dari, s.sampai, kini):
             continue
-        if s.cara and (i.get("cara_kirim") or "kirim") != s.cara:
-            continue
         if s.kota and (i.get("kota_tujuan") or "").lower() != s.kota.strip().lower():
             continue
         if s.pengantar and (i.get("pengantar") or "belum") != s.pengantar:
@@ -187,7 +186,6 @@ async def pilihan_kirim(query: Dict[str, Any]) -> Dict[str, Any]:
     info, kini = await info_kirim(t.get("order_id") for t in tasks), hari_ini()
     kota: Dict[str, int] = {}
     antar: Dict[str, int] = {}
-    cara: Dict[str, int] = {}
     kapan = {k: 0 for k in KAPAN}
     for t in tasks:
         i = info.get(t.get("order_id") or "") or {}
@@ -195,14 +193,11 @@ async def pilihan_kirim(query: Dict[str, Any]) -> Dict[str, Any]:
             kota[i["kota_tujuan"]] = kota.get(i["kota_tujuan"], 0) + 1
         a = i.get("pengantar") or "belum"
         antar[a] = antar.get(a, 0) + 1
-        c = i.get("cara_kirim") or "kirim"
-        cara[c] = cara.get(c, 0) + 1
         for k in KAPAN:
             kapan[k] += cocok_tanggal(i.get("tanggal_kirim") or "", k, kini=kini)
     return {"total": len(tasks), "hari_ini": kini, "kapan": _pilihan_kapan(kapan),
             "kota": [{"key": k, "label": k, "count": n} for k, n in sorted(kota.items())],
-            "cara": [{"key": k, "label": lb, "count": cara.get(k, 0)} for k, lb in (("kirim", "Dikirim"), ("ambil", AMBIL_SENDIRI))],
-            "pengantar": [{"key": k, "label": label_pengantar(k) if k != "belum" else "Belum ditentukan", "count": n}
+            "pengantar": [{"key": k, "label": label_pengantar(k), "count": n}
                           for k, n in sorted(antar.items(), key=lambda x: (x[0] == "belum", x[0]))]}
 
 
@@ -269,6 +264,12 @@ async def pilihan_datang(query: Dict[str, Any]) -> Dict[str, Any]:
             kapan[k] += cocok_tanggal(i.get("tanggal_datang") or "", k, kini=kini)
     return {"total": len(tasks), "hari_ini": kini, "kapan": _pilihan_kapan(kapan),
             "pemasok": sorted(pemasok.values(), key=lambda x: x["label"].lower())}
+
+
+#: Jenis tugas di aplikasi HP → kueri tugasnya.
+JENIS: Dict[str, Dict[str, Any]] = {
+    "inbound": {"flow_type": "inbound"}, "outbound": {"flow_type": "outbound", "task_subtype": {"$ne": "sample_cut"}},
+    "sample_cut": {"flow_type": "outbound", "task_subtype": "sample_cut"}}
 
 
 async def halaman(ids: List[str], skip: int, limit: int) -> List[Dict[str, Any]]:

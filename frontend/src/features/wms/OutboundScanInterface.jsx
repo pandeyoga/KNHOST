@@ -35,6 +35,7 @@ import { ROLE_OPTIONS } from "../../config/roles";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import SaringanKerja, { KeteranganKerja, useSaringanKerja } from "./SaringanKerja";   // G3-A — tanggal kirim, kota, pengantar
 
 const BASE_OUT_VIEW = { filters: {}, sort: null, columns: [], mode: "" };
 
@@ -53,11 +54,13 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   const [kind, setKind] = useState("all");
   const [whFilter, setWhFilter] = useState("");
   const [loadErr, setLoadErr] = useState(null);   // FIX-8 (UI-49) — galat muat (403 ≠ "tidak ada tugas")
+  const kerja = useSaringanKerja("keluar");
   // FIX-8 (K-B4-12) — tampilan tersimpan daftar tugas keluar: status, gudang, jenis (SO/Sample). Cakupan tidak ikut.
   const outViewHook = useSavedViews("wms.outbound_tasks", {
-    state: { filters: { status: filterStatus, warehouse_id: whFilter, kind }, sort: null, columns: [], mode: "" },
+    state: { filters: { status: filterStatus, warehouse_id: whFilter, kind, ...kerja.nilai }, sort: null, columns: [], mode: "" },
     base: BASE_OUT_VIEW,
-    apply: (st) => { setFilterStatus(st.filters.status || "all"); setWhFilter(st.filters.warehouse_id || ""); setKind(st.filters.kind || "all"); },
+    apply: (st) => { setFilterStatus(st.filters.status || "all"); setWhFilter(st.filters.warehouse_id || ""); setKind(st.filters.kind || "all");
+      kerja.ubah(Object.fromEntries(Object.keys(kerja.nilai).map((k) => [k, st.filters[k] || ""]))); },
   });
 
   const [cameraActive, setCameraActive] = useState(false);
@@ -104,7 +107,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   const [shipQty, setShipQty] = useState("");          // Sub-fase 1.8 — qty kirim parsial
   const [lastShipment, setLastShipment] = useState(null);
 
-  useEffect(() => { fetchTasks(); }, [filterStatus]);
+  useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Deep-link dari Meja Admin Gudang ("Buka WMS") — sorot & buka tugas yang diklik.
   useEffect(() => {
@@ -138,7 +141,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     if (!turn.quiet) setLoading(true);
     try {
       const lim = turn.quiet ? liveLimit(tasks.length, 200).limit : 0;
-      const params = [filterStatus !== "all" && `status=${filterStatus}`, lim && `limit=${lim}`].filter(Boolean).join("&");
+      const params = [filterStatus !== "all" && `status=${filterStatus}`, lim && `limit=${lim}`,
+        kerja.aktif && new URLSearchParams(kerja.param).toString()].filter(Boolean).join("&");
       const res = await axios.get(`${API}/outbound/tasks${params ? `?${params}` : ""}`);
       if (!turn.current()) return;
       if (turn.quiet) markFrom(tasks, res.data);
@@ -158,7 +162,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     setMoreBusy(true);
     try {
       const res = await axios.get(`${API}/outbound/tasks`, {
-        params: { ...(filterStatus !== "all" ? { status: filterStatus } : {}), skip: tasks.length } });
+        params: { ...(filterStatus !== "all" ? { status: filterStatus } : {}), ...kerja.param, skip: tasks.length } });
       const seen = new Set(tasks.map((t) => t.id));
       const next = [...tasks, ...rememberDocEntities(res.data || []).filter((t) => !seen.has(t.id))];
       setTasks(next);
@@ -328,7 +332,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   const FILTERS = ["all", "scheduled", "created", "picking", "packing", "staging", "partially_shipped", "escalated"];
   const FILTER_LABELS = { all: "Semua", scheduled: "Terjadwal (Ambil)", created: "Siap diambil", picking: "Pengambilan", packing: "Pengemasan", staging: "Siap muat", partially_shipped: "Parsial", escalated: "Dieskalasi" };
 
-  const filtered = filterStatus !== "all" || kind !== "all" || Boolean(whFilter) || Boolean(q.trim());
+  const filtered = kerja.aktif || filterStatus !== "all" || kind !== "all" || Boolean(whFilter) || Boolean(q.trim());
   const listKind = listStateKind({ loading: loading || !fetched, error: loadErr, count: visibleTasks.length, filtered });
   return (
     <div data-testid="outbound-scan-panel" className="flex flex-col gap-3">
@@ -342,6 +346,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
             data-testid="outbound-refresh"><RefreshCw size={14} /></button>
           <SavedViewsMenu sv={outViewHook} testId="outbound-views" shareRoles={ROLE_OPTIONS} />
           <ExportMenu dataset="wms_tasks" label="tugas-barang-keluar" scope="work" testId="outbound-export" search={q}
+            unsupported={kerja.aktif ? "Saringan tanggal kirim, kota, dan pengantar belum diikuti berkas Excel. Kosongkan dulu saringan itu." : ""}
             filters={[["flow_type", "eq", "outbound"], filterStatus !== "all" && ["status", "eq", filterStatus],
               whFilter && ["warehouse_id", "eq", whFilter],
               kind === "so" ? ["task_subtype", "ne", "sample_cut"]
@@ -358,6 +363,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           options={[{ value: "all", label: "Semua jenis" }, { value: "so", label: "Pesanan (SO)" }, { value: "sample", label: "Sample" }]} />
         <OpsSelect testId="outbound-wh" label="Gudang" value={whFilter} onChange={setWhFilter}
           width="min-w-[170px]" searchable={warehousesInList.length > 9} options={warehousesInList} />
+        <SaringanKerja kerja={kerja} testId="outbound-kerja" />
         <OpsCount testId="outbound-task-count">{fetched ? `${visibleTasks.length} tugas` : "Memuat…"}</OpsCount>
       </ListToolbar>
 
@@ -372,7 +378,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           {listKind ? (
             <EmptyState compact what="tugas barang keluar" icon={Truck} error={loadErr} onRetry={fetchTasks} kind={listKind}
               title={listKind === "empty" ? "Tidak ada tugas barang keluar" : undefined}
-              onReset={() => { setFilterStatus("all"); setKind("all"); setWhFilter(""); setQ(""); }} testId="outbound-list-state" />
+              onReset={() => { setFilterStatus("all"); setKind("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); }} testId="outbound-list-state" />
           ) : visibleTasks.map((task) => {
             const pct = task.quantity ? Math.min((task.picked_qty || 0) / task.quantity * 100, 100) : 0;
             return (
@@ -388,6 +394,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
                 status={<Badge status={task.status} />}
                 lines={[
                   task.customer_name,
+                  <KeteranganKerja task={task} />,
                   task.sku,
                   task.warehouse_name,
                   task.held_reason && <HeldMark task={task} />,
@@ -452,7 +459,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
 
               <div className="bg-[#FAFBFC] rounded-lg p-2">
                 <p className="text-[11px] text-[#3C3C43] font-medium">{selectedTask.product_name}</p>
-                <p className="text-[10.5px] text-[#6B6B73]">SKU: {selectedTask.sku} · Customer: {selectedTask.customer_name}</p>
+                <p className="text-[10.5px] text-[#6B6B73]">SKU: {selectedTask.sku} · Pelanggan: {selectedTask.customer_name}</p>
+                <p className="text-fs-12 text-kn-text-2"><KeteranganKerja task={selectedTask} /></p>
               </div>
               {!["dispatched", "cancelled", "completed"].includes(selectedTask.status) && (
                 <TaskTakeoverButton task={selectedTask} scope={locScope} onDone={fetchTasks} />
