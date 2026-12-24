@@ -747,6 +747,12 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     from services.pasokan_bebas import dijanjikan
     diikat = await dijanjikan(sorted({bo.get("product_id") for so in sos for bo in so.get("backorders") or []
                                                if bo.get("product_id")}))
+    # G5-B — barang PO dan makloon yang sudah tiba dan menunggu periksa mutu: pasokan paling awal, tanpa tanggal.
+    from services.pasokan_bebas import di_karantina
+    mutu: Dict[str, List[Dict[str, Any]]] = {}
+    for r in await di_karantina({bo.get("product_id") for so in sos for bo in so.get("backorders") or []}) if sos else []:
+        mutu.setdefault(f"{r['product_id']}|{r['owner_entity_id']}", []).append(
+            {"source": r["source"], "po_number": r["number"], "doc_id": r["doc_id"], "tahap": r["tahap"], "qty": r["qty"], "eta": ""})
     # cache incoming per (product, entity) agar tak query berulang
     incoming_cache: Dict[str, List[Dict[str, Any]]] = {}
     # G3 D4-PLAN-05 — pasokan masuk = PERKIRAAN (tidak dicadangkan). Dibagi FIFO: SO tertua
@@ -762,16 +768,23 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
             pid = bo.get("product_id")
             ck = f"{pid}|{ent}"
             if ck not in incoming_cache:
-                incoming_cache[ck] = await _incoming_supply(pid, ent)
+                incoming_cache[ck] = mutu.get(ck, []) + await _incoming_supply(pid, ent)
                 remaining[ck] = [dict(i) for i in incoming_cache[ck]]
             punya = diikat.get((pid, ent)) or {}
-            milik = {k["doc_id"]: k for k in punya.pop(so["id"], [])}
+            milik: Dict[str, Dict[str, Any]] = {}
+            for k in punya.pop(so["id"], []):   # satu dokumen bisa sebagian sudah tiba, sebagian masih di jalan
+                milik[k["doc_id"]] = {**k, "qty": round(k["qty"] + (milik.get(k["doc_id"]) or {}).get("qty", 0.0), 2)}
             lain: Dict[str, float] = {}
             for k in (k for ks in punya.values() for k in ks):
                 lain[k["doc_id"]] = lain.get(k["doc_id"], 0.0) + k["qty"]
-            ada = {_doc_masuk(i) for i in remaining[ck]}
-            tambahan = [{"qty": k["qty"], "eta": k["eta"], "source": k["source"], "doc_id": d}   # makloon, pindahan
-                        for d, k in milik.items() if d not in ada]
+            ada: Dict[str, float] = {}
+            for i in remaining[ck]:
+                ada[_doc_masuk(i)] = ada.get(_doc_masuk(i), 0.0) + i["qty"]
+            tambahan = []   # bagian yang tidak ada di daftar di atas: makloon, pindahan, dan yang rollnya menunggu dibagikan
+            for d, k in milik.items():
+                n = round(k["qty"] - max(ada.get(d, 0.0) - lain.get(d, 0.0), 0.0), 2)
+                if n > 0.01:
+                    tambahan.append({"qty": n, "eta": k["eta"], "source": k["source"], "doc_id": d})
             incoming_cache[ck] += [dict(i) for i in tambahan]
             remaining[ck] += tambahan
             left = []

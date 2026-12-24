@@ -163,6 +163,17 @@ async def test_katalog_sales_memakai_jumlah_bebas(dunia):
     assert p["entity_incoming_qty"] == 1400 and p["entity_incoming_free_qty"] == 930
 
 
+async def test_katalog_semua_pt_membawa_yang_bebas_per_pt(dunia):
+    """"Semua PT": kartu menulis angka PT pelanggannya, jadi yang bebas dikirim per PT, dan hanya PT dalam cakupan pengguna."""
+    from services.sales_stock_service import apply_global
+    p, q, r = {"id": P}, {"id": P}, {"id": P}
+    await apply_global([p], "", scope={"entity_ids": [KSC, KANDA], "label": "Semua PT"})
+    await apply_global([q], "", scope={"entity_ids": [KSC], "label": "KSC"})
+    await apply_global([r], KSC, scope={"entity_ids": [KSC, KANDA], "label": "KSC"})
+    assert p["incoming_free_by_entity"] == {KSC: 930, KANDA: 500} and q["incoming_free_by_entity"] == {KSC: 930}
+    assert "incoming_free_by_entity" not in r and r["entity_incoming_free_qty"] == 930, "satu PT dipilih = angka PT itu"
+
+
 async def test_ekatalog_memakai_yang_masih_bebas(dunia):
     """E-katalog hanya memakai kedatangan yang masih punya sisa bebas (tanpa angka stok)."""
     from services.ekatalog_barang import stok_teks

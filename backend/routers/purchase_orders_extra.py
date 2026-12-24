@@ -17,6 +17,7 @@ from pagination import halaman_baris, is_paged
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest
 from services import blanket_po_service
+from services.alokasi_pesanan import kedatangan_berubah
 from routers.purchase_orders import _po_financials, _create_po_core, AP_LIABILITY_STATUSES
 
 router = APIRouter(prefix="/api")
@@ -174,6 +175,7 @@ async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str)
     from services.special_order_perkiraan import segarkan_dokumen
     await samakan_realisasi_po(po_id, actor_name=actor["name"], alasan=reason or "")
     await segarkan_dokumen(updated)
+    await kedatangan_berubah(updated)   # G5-B — yang tidak jadi datang bukan lagi janji ke pesanan yang menunggu
     return safe_doc(updated)
 
 
@@ -321,5 +323,6 @@ async def cancel_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
         logging.getLogger(__name__).warning("[cancel_purchase_order] PR tidak dilepas: %s", exc)
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(updated_po)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
+    await kedatangan_berubah(updated_po)   # G5-B
 
     return safe_doc(updated_po)

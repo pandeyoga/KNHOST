@@ -549,6 +549,8 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
             result.get("roll_ids"), {"type": "qc_decision", "id": task_id, "number": doc_ref}, actor.get("name", ""))
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(po or task)   # G6-A — tahap QC pesanan khususnya selesai
+    from services.alokasi_pesanan import kedatangan_berubah   # G5-B — yang ditolak bukan lagi janji ke pesanan yang menunggu
+    await kedatangan_berubah(po or {"id": task.get("mko_id") or "", "entity_id": owner}, task["product_id"])
     return result
 
 

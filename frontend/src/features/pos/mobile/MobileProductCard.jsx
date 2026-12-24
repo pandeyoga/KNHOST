@@ -6,10 +6,11 @@ import { variantLabel } from "../../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../../components/TitikWarna";
 import { displaySku, maskedSkuTitle } from "../skuDisplay";
 import { hargaKartu } from "../hargaKartu";
+import { datangKartu } from "../datangKartu";
 import StockFigures, { figuresForGroup } from "../../../components/StockFigures";
 
 /** EPIC-VAR — Kartu produk MOBILE (group-aware, kompak). Klik membuka MobileQuickView. */
-export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforcement = "block", siteStock = null, siteName = "", city = "" }) {
+export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforcement = "block", siteStock = null, siteName = "", city = "", entityId = "" }) {
   const rep = group.base;
   // FIX-2 (B1 UI-06 "kartu HP sales angka besar salah konteks", B3a STK-10/STK-13) — dua angka {LOKAL, GLOBAL}:
   // angka pertama = lokasi jualan × PT penjual, kedua = semua PT; ambang stok rendah dari server (dulu ≤ 40 di sini).
@@ -19,7 +20,7 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
   const availPill = fig.badge.pill;
   const anySpecial = group.variants.some((v) => specialMap[v.id]?.has_special);
   const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
-  const datangBebas = group.variants.reduce((s, v) => s + Number(v.entity_incoming_free_qty ?? v.incoming_restock_qty ?? 0), 0);   // G5-B (S11) — belum terikat pesanan
+  const datangBebas = datangKartu(group, entityId);   // G5-B (S11) — belum terikat pesanan
   const blockedVariants = group.variants.filter((v) => blocksOrder(v, rndEnforcement));
   const allBlocked = blockedVariants.length > 0 && blockedVariants.length === group.variants.length;
   const { effMin, effMax, kosong } = hargaKartu(group, specialMap);

@@ -10,6 +10,7 @@ import MobileCatalog from "../sales/mobile/MobileCatalog";
 import MobileCart from "../sales/mobile/MobileCart";
 import { SalesPortal } from "../sales/SalesPortal";
 import PasokanPesanan from "../orders/PasokanPesanan";
+import { datangKartu } from "../pos/datangKartu";
 import { bagiPasokan, kalimatPasokan, kalimatTerikat } from "../../utils/pasokan";
 
 jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api",
@@ -70,6 +71,8 @@ describe("pembagian jumlah yang dipesan", () => {
     const p = { product_name: "Rayon", unit: "yard", kurang: 600, dari_kedatangan: 400, belum_ada_pasokan: 200, kedatangan: [{ number: "PO-1", eta: "2099-01-05", qty: 400 }] };
     expect(kalimatTerikat([p])).toMatch(/^Rayon: 400 yard dari kedatangan PO-1 \(.+\), 200 yard belum ada pasokannya$/);
     expect(kalimatTerikat([{ ...p, dari_kedatangan: 0, belum_ada_pasokan: 600, kedatangan: [] }])).toBe("Rayon: 600 yard belum ada pasokannya");
+    expect(kalimatTerikat([{ ...p, belum_ada_pasokan: 0, kedatangan: [{ number: "PO-1", eta: "2099-01-05", qty: 400, tahap: "periksa_mutu" }] }]))
+      .toBe("Rayon: 400 yard dari kedatangan PO-1 (sudah tiba, menunggu periksa mutu)");
     expect(kalimatTerikat([])).toBe("");
     expect(kalimatTerikat(undefined)).toBe("");
   });
@@ -135,6 +138,15 @@ test("rincian pesanan: Pending dibagi menjadi dari kedatangan yang mana dan yang
   expect(q("pas-p1").textContent).toMatch(/200 yard belum ada pasokannya/);
 });
 
+test("barang yang sedang diperiksa mutunya tetap milik pesanannya, bukan 'perlu dibeli'", async () => {
+  const pasokan = [{ product_id: "p1", product_name: "Rayon", unit: "yard", kurang: 300, dari_kedatangan: 300, belum_ada_pasokan: 0,
+    kedatangan: [{ source: "po", number: "PO-1", eta: "", tahap: "periksa_mutu", qty: 300 }] }];
+  axios.get.mockImplementation(async () => ({ data: { id: "so1", pasokan } }));
+  await pasang(<PasokanPesanan order={{ id: "so1", has_backorder: true, backorders: [{ product_id: "p1", backorder_qty: 300 }] }} testId="pas" />);
+  expect(q("pas-p1").textContent).toMatch(/300 yard dari PO-1, sudah tiba, menunggu periksa mutu/);
+  expect(q("pas-kosong-p1")).toBeNull();
+});
+
 describe("katalog: harga dan PT", () => {
   const barang = Array.from({ length: 70 }, (_, i) => ({ id: `b${i + 1}`, name: `Kain nomor ${i + 1}.`, sku: `S${i + 1}`, category: "Batik",
     color: "Hitam", grade: "A", price: 1000, base_unit: "yard", available_qty: 5 }));
@@ -164,5 +176,19 @@ describe("katalog: harga dan PT", () => {
       <MobileCart cart={[{ product: BARANG, quantity: 1, unit: "yard" }]} setCart={kosong} onAdd={kosong} selectedCustomer={PELANGGAN} setSelectedCustomer={kosong}
         setSelectedAddress={kosong} customers={[PELANGGAN]} entityId="all" /></>);
     ["sorotan", "rekomendasi", "ulang", "bersama"].forEach((n) => expect([n, q(`pt-${n}`).textContent]).toEqual([n, "ent_kanda"]));
+  });
+
+  test("'Semua PT': kartu menulis yang akan datang di PT pelanggan, bukan jumlah grup; PT dipilih = angka PT itu", async () => {
+    harga();
+    const kosong = () => {};
+    const grup = { ...BARANG, incoming_restock_qty: 1100, incoming_free_by_entity: { ent_ksc: 400, ent_kanda: 700 } };
+    await pasang(<><SalesPortal data={{ products: [grup], customers: [PELANGGAN], orders: [] }} cart={[]} setCart={kosong} onAdd={kosong} selectedCustomer={PELANGGAN}
+      setSelectedCustomer={kosong} selectedAddress="" setSelectedAddress={kosong} search="" setSearch={kosong} selectedEntity="all" />
+      <MobileCatalog data={{ products: [grup] }} onAdd={kosong} entityId="all" cart={[]} selectedCustomer={PELANGGAN} city="bandung" /></>);
+    ["product-incoming-restock-p1", "mobile-product-incoming-restock-p1"].forEach((id) => expect([id, q(id)?.textContent]).toEqual([id, "Akan datang, masih bebas: 700 yard"]));
+    const kartu = (v, pt) => datangKartu({ variants: [v] }, pt);
+    expect(kartu({ ...grup, incoming_free_by_entity: { ent_ksc: 1100 } }, "ent_kanda")).toBe(0);
+    expect(kartu({ ...grup, incoming_free_by_entity: undefined, entity_incoming_free_qty: 700 }, "ent_kanda")).toBe(700);
+    expect(kartu(grup, "")).toBe(1100);
   });
 });

@@ -67,11 +67,16 @@ async def apply_global(products: List[Dict[str, Any]], entity_id: str = "",
     inc_rs: Dict[str, float] = {}
     inc_ent: Dict[str, float] = {}
     bebas_ent: Dict[str, float] = {}
+    bebas_per_pt: Dict[str, Dict[str, float]] = {}   # "Semua PT": kartu memakai angka PT pelanggannya
+    gabungan = scope is not None and entity_id in ("", "all")
     from services import pasokan_bebas
     for r in await pasokan_bebas.baris(ids):   # G5-B — terikat/bebas per JUMLAH (dulu satu PO terikat seluruhnya)
         pid = r["product_id"]
         if entity_id and r["owner_entity_id"] == entity_id and pasokan_bebas.bisa_dijanjikan(r):
             bebas_ent[pid] = bebas_ent.get(pid, 0.0) + r["qty_bebas"]   # = "Akan datang bebas" di `stok_sales`
+        if gabungan and r["owner_entity_id"] in (scope.get("entity_ids") or []) and pasokan_bebas.bisa_dijanjikan(r):
+            d = bebas_per_pt.setdefault(pid, {})
+            d[r["owner_entity_id"]] = round(d.get(r["owner_entity_id"], 0.0) + r["qty_bebas"], 2)
         if r["source"] not in ("po", "interco"):
             continue
         if r["in_global"]:
@@ -92,6 +97,8 @@ async def apply_global(products: List[Dict[str, Any]], entity_id: str = "",
             p["entity_incoming_free_qty"] = round(bebas_ent.get(p["id"], 0.0), 2)
             if ent_name:
                 p["stock_entity_name"] = ent_name
+        if gabungan:
+            p["incoming_free_by_entity"] = bebas_per_pt.get(p["id"], {})
         p.update({
             "available_qty": g["available_qty"],
             "reserved_qty": round(g["reserved_qty"], 2),

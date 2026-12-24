@@ -17,6 +17,7 @@ from services import grade_service          # Fase A · PS-09/D-19
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import pr_sourcing_service as _pr_sourcing  # P-0 — asal dokumen PO
 from services import po_board_service as _po_board       # FASE P — papan PO per lini
+from services.alokasi_pesanan import kedatangan_berubah  # G5-B — ikatan pesanan yang menunggu barang PO
 # FASE E/F-1 — katalog barang supplier (nama/kode + satuan supplier) untuk baris PO
 from services import supplier_item_service as _sis
 from domain_registry import DomainValidationError
@@ -837,6 +838,7 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
     # Inbound task dibuat hanya bila PO TIDAK butuh approval (atau nanti setelah approve)
     if not needs_approval:
         await _create_inbound_tasks_for_po(po)
+        await kedatangan_berubah(po)   # G5-B — pesanan yang menunggu barangnya langsung terikat ke PO ini
 
     await audit(actor["name"], "po_created", "purchase_order", po["id"], {
         "po_number": po_number,
@@ -898,7 +900,9 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
         await sync_po_billing(po_id)   # S2 — ringkasan tagihan mengikuti nilai versi baru
         return await _attach_peringatan(safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})), actor)
     await _create_inbound_tasks_for_po(updated)
-    return await _attach_peringatan(safe_doc(await _settle_after_revision(po_id)), actor)
+    out = safe_doc(await _settle_after_revision(po_id))
+    await kedatangan_berubah(out)   # G5-B — jumlah atau tanggalnya berubah → ikatan pesanan yang menunggu ikut
+    return await _attach_peringatan(out, actor)
 
 
 async def _assert_fresh_decision(po: Dict[str, Any], request: Request, body: Optional[Dict[str, Any]] = None) -> None:
@@ -1055,6 +1059,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     await _create_inbound_tasks_for_po(updated)
     if any(float(it.get("received_qty") or 0) > 0 for it in updated.get("items") or []):
         updated = await _settle_after_revision(po_id)   # S2 — amandemen sesudah penerimaan: status & tagihan terkini
+    await kedatangan_berubah(updated)   # G5-B — pesanan yang menunggu barangnya langsung terikat ke PO ini
     from services import po_variance_task_service as _pvt
     await _pvt.close_amendment_tasks(po_id, actor["name"])  # G3 V3-PO-03 — baru selesai SESUDAH approval
     try:
@@ -1114,6 +1119,7 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
         logger.warning("[reject_po] PR tidak dilepas: %s", exc)
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(updated)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
+    await kedatangan_berubah(updated)   # G5-B — PO yang diubah lalu ditolak: janji ke pesanan yang menunggu gugur
     try:
         from services.notification_service import resolve_action
         await resolve_action("po_approve", po_id, outcome="ditolak", actor=actor["name"])

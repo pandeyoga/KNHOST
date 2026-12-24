@@ -307,7 +307,7 @@ export function SalesPortal({
             {!loading && groups.length === 0 && <div data-testid="products-empty" className="col-span-full py-10 text-center text-[13px] text-[#6B6B73]">Tidak ada produk yang cocok dengan filter/pencarian.</div>}
             {!loading && groups.slice(0, visibleCount).map((group) => (
               <PosProductCard key={group.key} group={group} specialMap={specialMap} onOpen={openQuickView}
-                rndEnforcement={rndEnforcement} siteStock={siteStock} siteName={cityName} city={city} />
+                rndEnforcement={rndEnforcement} siteStock={siteStock} siteName={cityName} city={city} entityId={catalogEntityId} />
             ))}
           </div>
 

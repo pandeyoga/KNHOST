@@ -166,7 +166,7 @@ async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, flo
         rows = [r for p in kurang[o["id"]] for r in per_barang.get(p, [])]
         for p in await pb.pasokan_pesanan(o, rows):
             sumber = [r for r in per_barang.get(p["product_id"], []) if pb.bagian(r, o["id"]) > pb.EPS]
-            datang = [{k: d[k] for k in ("source", "label", "number", "eta", "qty")} | {"terikat": round(min(d["qty"], sum(
+            datang = [{k: d[k] for k in ("source", "label", "tahap", "number", "eta", "qty")} | {"terikat": round(min(d["qty"], sum(
                 j["qty"] for j in r.get("dijanjikan") or [] if j["so_id"] == o["id"])), 2)} for d, r in zip(p["kedatangan"], sumber)]
             ikat = round(sum(d["terikat"] for d in datang), 2)
             out[(o["id"], p["product_id"])] = {
@@ -175,6 +175,13 @@ async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, flo
         for pid, n in kurang[o["id"]].items():   # pesanan yang belum masuk antrean (draf lama): belum ada yang menutupnya
             out.setdefault((o["id"], pid), {**dict.fromkeys(PASOKAN, 0.0), "belum_ada_pasokan": n, "kedatangan": []})
     return out
+
+
+def _tahap(asal: Iterable[Dict[str, Any]]) -> str:
+    """Keadaan yang mendahului tanggal: barang yang ditunggu sudah di gudang (diperiksa, atau menunggu dibagikan)."""
+    from services.pasokan_bebas import PERIKSA_MUTU, SIAP
+    ada = {k["tahap"] for a in asal for k in a["kedatangan"]}
+    return next((t for t in (SIAP, PERIKSA_MUTU) if t in ada), "")
 
 
 # ── Isi layar ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -255,7 +262,8 @@ async def isi(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
         sejak = min((r["sejak"] for r in ada.values() if r["sejak"]), default="")
         if kur:
             eta = min((x["eta"] for pid in kur for x in asal[(o["id"], pid)]["kedatangan"] if x["eta"]), default="")
-            per_pesanan["pending"].append({**baris, "barang": isi_barang, "sejak": sejak, "eta": eta})
+            per_pesanan["pending"].append({**baris, "barang": isi_barang, "sejak": sejak, "eta": eta,
+                                           "tahap": _tahap(asal[(o["id"], pid)] for pid in kur)})
         elif ada and o["status"] in BELUM_JALAN:
             per_pesanan["keep"].append({**baris, "barang": isi_barang, "sejak": sejak})
 
@@ -268,6 +276,7 @@ async def isi(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     for p in pending.values():
         p["so_count"] = len(p["orders"])
         p["eta"] = min((x["eta"] for r in p["orders"] for x in r["kedatangan"] if x["eta"]), default="")
+        p["tahap"] = _tahap(p["orders"])
         p["supply_unknown_eta"] = any(not s.get("eta") for r in p["orders"] for s in r["supply"])
     keep_products = sorted((k for k in keep.values() if k["orders"]), key=lambda k: dekat(k["orders"][0]))
     pend_list = sorted(pending.values(), key=lambda p: -p["so_count"])
