@@ -1,162 +1,53 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Star, Clock, TrendingUp, CheckCircle2, AlertTriangle, Wallet, PackageCheck, RefreshCw } from "lucide-react";
+import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { formatCurrency, formatQty } from "../../utils/formatters";
+import { Bagian, DaftarNilai } from "./daftarBagian";
 
-/**
- * SupplierScorecard (Depth #3) — metrik performa supplier dari data NYATA
- * (purchase_orders + penerimaan + purchase_returns). Read-only.
- */
-const pct = (v) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`);
-
-function Stars({ rating }) {
-  if (rating === null || rating === undefined) {
-    return <span data-testid="scorecard-rating-value" className="text-kn-text-2 text-fs-13">Belum dinilai</span>;
-  }
-  const full = Math.round(rating);
-  return (
-    <div className="flex items-center gap-1" data-testid="scorecard-rating-value">
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} size={16} className={n <= full ? "text-[#F5A623]" : "text-[#D6D7DC]"}
-          fill={n <= full ? "#F5A623" : "none"} />
-      ))}
-      <span className="ml-1 text-fs-14 font-bold tabular-nums">{rating.toFixed(1)}</span>
-      <span className="text-fs-12 text-kn-text-2">/ 5</span>
-    </div>
-  );
-}
-
-function Tile({ testId, icon: Icon, label, value, tone, sub }) {
-  return (
-    <div className="metric-tile" data-testid={testId}>
-      <div className="flex items-center gap-1.5">
-        <Icon size={13} style={{ color: tone || "#0058CC" }} />
-        <span className="metric-label">{label}</span>
-      </div>
-      <div className="metric-value tabular-nums" data-testid={`${testId}-value`}>{value}</div>
-      {sub && <div className="text-fs-12 text-kn-text-2 mt-0.5">{sub}</div>}
-    </div>
-  );
-}
+/** SupplierScorecard — tab "Skor" di kartu pemasok, dihitung dari PO, penerimaan, dan retur yang sebenarnya (hanya dibaca). */
+const pct = (v) => (v === null || v === undefined ? "—" : `${(v * 100).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
 
 export default function SupplierScorecard({ supplierId }) {
   const [card, setCard] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try { const res = await axios.get(`${API}/suppliers/${supplierId}/scorecard`); setCard(res.data); setError(""); }
+    catch (e) { setError(e.response?.data?.detail || "Skor pemasok belum bisa dimuat."); }
+  }, [supplierId]);
+  useEffect(() => { setCard(null); load(); }, [load]);
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [supplierId]);
-
-  async function load() {
-    setLoading(true);
-    try {
-      const res = await axios.get(`${API}/suppliers/${supplierId}/scorecard`);
-      setCard(res.data);
-      setError("");
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat scorecard supplier.");
-    } finally {
-      setLoading(false);
-    }
+  if (error) return <ErrorNotice message={error} onRetry={load} testId="scorecard-error" />;
+  if (!card) return <p data-testid="scorecard-loading" className="py-6 text-fs-14 text-kn-text-2">Memuat</p>;
+  // G4-C R2 — pemasok non-produk tidak dinilai skor: kalimat dari server, bukan ajakan menunggu PO.
+  if (!card.has_data) {
+    return <p data-testid="scorecard-empty" className="py-6 text-fs-14 text-kn-text-2">{card.applicable === false ? card.message : "Belum ada PO untuk pemasok ini. Skor terisi sesudah ada barang yang diterima."}</p>;
   }
-
-  if (loading) {
-    return <div data-testid="scorecard-loading" className="py-10 text-center text-fs-12 text-kn-text-2">Memuat scorecard...</div>;
-  }
-  if (error) {
-    return (
-      <div data-testid="scorecard-error" className="py-8 text-center">
-        <AlertTriangle className="mx-auto mb-2 text-[#C62828]" size={26} />
-        <p className="text-fs-12 text-[#C62828] mb-2">{error}</p>
-        <button data-testid="scorecard-retry" onClick={load} className="secondary-button mx-auto"><RefreshCw size={13} /> Coba lagi</button>
-      </div>
-    );
-  }
-
-  const m = card?.metrics || {};
-  if (!card?.has_data) {
-    // G4-C R2 — pemasok non-produk tidak dinilai skor: kalimat dari server, bukan ajakan menunggu PO.
-    const tidakBerlaku = card?.applicable === false;
-    return (
-      <div data-testid="scorecard-empty" className="py-12 text-center text-fs-12 text-kn-text-2">
-        <TrendingUp className="mx-auto mb-2 text-kn-text-2" size={28} />
-        <p>{tidakBerlaku ? card.message : "Belum ada transaksi PO untuk supplier ini."}</p>
-        {!tidakBerlaku && (
-          <p className="text-fs-12 text-kn-text-2 mt-1">Scorecard akan terisi otomatis setelah ada PO & penerimaan.</p>
-        )}
-      </div>
-    );
-  }
-
+  const m = card.metrics || {};
+  const lama = m.avg_lead_time_days;
   return (
-    <div data-testid="supplier-scorecard">
-      {/* Rating header */}
-      <div className="section-card mb-3">
-        <div className="section-body flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <p className="text-fs-12 font-bold text-kn-text-2 mb-1">Rating Keseluruhan</p>
-            <Stars rating={m.rating} />
-          </div>
-          <div className="text-right">
-            <p className="text-fs-12 text-kn-text-2">Lead-time default</p>
-            <p className="text-fs-14 font-bold tabular-nums" data-testid="scorecard-leadtime-default">{card.lead_time_days_default || 0} hari</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Metric grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 mb-3">
-        <Tile testId="scorecard-ontime" icon={Clock} tone="#0058CC" label="Ketepatan Pengiriman"
-          value={pct(m.on_time_rate)} sub={`${m.delivered_pos || 0} PO dievaluasi`} />
-        <Tile testId="scorecard-quality" icon={CheckCircle2} tone="#1A7A3A" label="Quality Rate"
-          value={pct(m.quality_rate)} sub={`Reject ${pct(m.reject_rate)}`} />
-        <Tile testId="scorecard-fill" icon={PackageCheck} tone="#6B219A" label="Fill Rate"
-          value={pct(m.fill_rate)} sub={`${formatQty(m.received_qty)} / ${formatQty(m.ordered_qty)}`} />
-        <Tile testId="scorecard-leadtime" icon={TrendingUp} tone="#A05000" label="Avg Lead Time"
-          value={m.avg_lead_time_days === null || m.avg_lead_time_days === undefined ? "—" : `${m.avg_lead_time_days} hari`} />
-        <Tile testId="scorecard-spend" icon={Wallet} tone="#0B0B0F" label="Total Spend"
-          value={formatCurrency(m.total_spend)} sub={`${m.total_pos || 0} PO`} />
-        <Tile testId="scorecard-reject" icon={AlertTriangle} tone="#C62828" label="Qty Reject"
-          value={formatQty(m.rejected_qty)} sub={`${m.return_count || 0} retur`} />
-      </div>
-
-      {/* PO breakdown */}
-      <div className="section-card">
-        <div className="section-head"><h2 className="text-fs-13 font-bold">Rincian Pesanan Pembelian</h2></div>
-        <div className="overflow-hidden">
-          <div className="grid grid-cols-[90px_1fr_90px_90px_70px] px-3 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
-            <span>Nomor</span><span>Status / Terima</span><span className="text-right">Qty</span><span className="text-right">Nilai</span><span className="text-center">On-Time</span>
-          </div>
-          {(card.purchase_orders || []).length === 0 ? (
-            <div className="py-8 text-center text-fs-12 text-kn-text-2">Belum ada PO.</div>
-          ) : (
-            <div className="divide-y divide-kn-divider max-h-[280px] overflow-y-auto">
-              {card.purchase_orders.map((po) => (
-                <div key={po.po_id} data-testid={`scorecard-po-${po.po_id}`}
-                  className="grid grid-cols-[90px_1fr_90px_90px_70px] items-center px-3 py-2 text-fs-12">
-                  <span className="font-bold text-kn-action">{po.po_number}</span>
-                  <div className="min-w-0">
-                    <span className={`status-pill status-${po.status}`}>{String(po.status).replaceAll("_", " ")}</span>
-                    {po.lead_time_days !== null && po.lead_time_days !== undefined && (
-                      <span className="ml-1 text-fs-12 text-kn-text-2">· {po.lead_time_days} hari</span>
-                    )}
-                  </div>
-                  <span className="text-right tabular-nums">{formatQty(po.received_qty)}/{formatQty(po.ordered_qty)}</span>
-                  <span className="text-right tabular-nums">{formatCurrency(po.total_amount)}</span>
-                  <span className="text-center">
-                    {po.on_time === null || po.on_time === undefined ? (
-                      <span className="text-kn-text-2">—</span>
-                    ) : po.on_time ? (
-                      <span className="pill-success status-pill" data-testid={`scorecard-po-ontime-${po.po_id}`}>Tepat</span>
-                    ) : (
-                      <span className="pill-warning status-pill" data-testid={`scorecard-po-late-${po.po_id}`}>Telat</span>
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+    <div data-testid="supplier-scorecard" className="grid gap-5">
+      <DaftarNilai isi={[
+        ["Penilaian", m.rating === null || m.rating === undefined ? "Belum dinilai" : `${m.rating.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dari 5`, "scorecard-rating-value"],
+        ["Datang tepat waktu", `${pct(m.on_time_rate)} dari ${m.delivered_pos || 0} PO`, "scorecard-ontime"],
+        ["Barang bagus", `${pct(m.quality_rate)}, ditolak ${pct(m.reject_rate)}`, "scorecard-quality"],
+        ["Jumlah terpenuhi", `${pct(m.fill_rate)} (${formatQty(m.received_qty)} dari ${formatQty(m.ordered_qty)})`, "scorecard-fill"],
+        ["Lama kirim", `${lama === null || lama === undefined ? "—" : `rata-rata ${lama} hari`}, janjinya ${card.lead_time_days_default || 0} hari`, "scorecard-leadtime"],
+        ["Total belanja", `${formatCurrency(m.total_spend)} dari ${m.total_pos || 0} PO`, "scorecard-spend"],
+        ["Jumlah ditolak", `${formatQty(m.rejected_qty)}, ${m.return_count || 0} retur`, "scorecard-reject"],
+      ]} />
+      <Bagian judul="Pesanan pembelian">
+        <ResponsiveTable testId="scorecard-pos" what="PO" rows={card.purchase_orders || []} rowKey="po_id" rowTestId={(po) => `scorecard-po-${po.po_id}`} columns={[
+          { key: "po_number", header: "Nomor", mobile: "title", render: (po) => <b>{po.po_number}</b> },
+          { key: "status", header: "Status", mobile: "badge", render: (po) => <StatusBadge status={po.status} domain="purchase_order" /> },
+          { key: "received", header: "Diterima", align: "right", render: (po) => `${formatQty(po.received_qty)} dari ${formatQty(po.ordered_qty)}` },
+          { key: "total_amount", header: "Nilai", align: "right", render: (po) => formatCurrency(po.total_amount) },
+          { key: "lead", header: "Lama kirim", align: "right", render: (po) => (po.lead_time_days === null || po.lead_time_days === undefined ? "—" : `${po.lead_time_days} hari`) },
+          { key: "on_time", header: "Tepat waktu", render: (po) => (po.on_time === null || po.on_time === undefined ? "—"
+            : <span data-testid={`scorecard-po-${po.on_time ? "ontime" : "late"}-${po.po_id}`} className={po.on_time ? "" : "text-kn-warning-text"}>{po.on_time ? "Tepat" : "Telat"}</span>) },
+        ]} />
+      </Bagian>
     </div>
   );
 }

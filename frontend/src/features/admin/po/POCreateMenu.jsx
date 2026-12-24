@@ -42,7 +42,7 @@ export default function POCreateMenu({ onPick }) {
             <button key={key} data-testid={testId} role="menuitem" className="flex w-full items-start gap-2.5 px-3 py-2 text-left hover:bg-kn-action-soft"
               onClick={() => { setOpen(false); onPick?.(key); }}>
               <Icon size={15} className="mt-0.5 shrink-0 text-kn-action" />
-              <span><span className="block text-fs-13 font-semibold text-[#1B2733]">{title}</span><span className="block text-fs-12 text-kn-text-2">{hint}</span></span>
+              <span><span className="block text-fs-14 font-semibold text-kn-text">{title}</span><span className="block text-fs-12 text-kn-text-2">{hint}</span></span>
             </button>
           ))}
         </div>

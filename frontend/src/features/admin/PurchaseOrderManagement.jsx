@@ -352,10 +352,8 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
             exportConfig={{ columns: CSV_COLUMNS, rows: pos, fetchAll: paged.fetchAll, filename: "pesanan-pembelian" }} />
         )} />
 
-      <FormModal open={showCreateForm} onClose={handleCloseForm} title="Buat Pesanan Pembelian Baru"
-        subtitle="Pilih pemasok dan lokasi kirim, lalu tambahkan barang yang dibeli" icon={Plus} size="xl" testId="po-create-modal">
+      <FormModal open={showCreateForm} onClose={handleCloseForm} title="Buat pesanan pembelian" size="xl" testId="po-create-modal">
         <POCreateForm
-          variant="modal"
           formData={formData} setFormData={setFormData}
           newItem={newItem} setNewItem={setNewItem}
           products={canCreateBahan ? products.filter((p) => ["yarn", "grey", "pfd", "pfp"].includes(p.stage)) : products}

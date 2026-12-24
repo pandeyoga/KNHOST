@@ -7,17 +7,18 @@ import SupplierPriceList from "./SupplierPriceList";
 import SupplierScorecard from "./SupplierScorecard";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
 import FilterChips from "../../components/FilterChips";
-import PagedRows from "../../components/PagedRows";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import usePagedRows from "../../hooks/usePagedRows";
 import { MetricRow } from "../../components/ListPageParts";
 import { can } from "../../config/roles";
 import { docStatusLabel } from "../../utils/docStatus";
-import { DocPill, SectionState } from "../finance/cards/partyCards";
+import { DocPill } from "../finance/cards/partyCards";
 import PaySupplierModal from "../finance/payments/PaySupplierModal";
 import { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 // G4-A (Kartu Bagian 1) — daftar kartu pemasok berhalaman di server, barang di baris.
 import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, SupplierPos, SupplierReceipts,
   SupplierReturns } from "./SupplierCardLists";
-import { DaftarNilai } from "./daftarBagian";
+import { Bagian, DaftarNilai } from "./daftarBagian";
 import SupplierStatementTab from "./SupplierStatementTab";   // G5-A T7 — rekening koran pemasok (E5)
 
 /**
@@ -66,6 +67,7 @@ const fmtDate = (s) => (s ? formatDate(s) : "—");
 
 export default function Supplier360Panel({ supplierId, currentUser, selectedEntity }) {
   const [data, setData] = useState(null);
+  const dokumen = usePagedRows(data?.documents, { pageSize: 10, testId: "supplier-360-list-documents-pager" });
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
   const [section, setSection] = useState("");
@@ -118,7 +120,6 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const allowed = new Set(data.sections_allowed || []);
   const pay = data.payables;
   const entityId = data.entity_id;
-  const docs = data.documents || [];
   const counts = data.counts || {};
   const canPo = can(perms, "purchase_order", "view");          // = GET /suppliers/{id}/card/po
   const canLanded = can(perms, "landed_cost", "view");         // = GET /suppliers/{id}/card/biaya_masuk
@@ -241,8 +242,14 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
                 <PriceHistory history={data.price_history || []} />
               </div>
             )}
-            {other === "documents" && <RowList testId="supplier-360-list-documents" rows={docs} onClick={openDoc}
-              render={(d) => ({ id: d.source_id, title: `${d.label} · ${d.number}`, sub: `${fmtDate(d.date)} · ${docStatusLabel(d.status)}`, amount: money(d.amount) })} />}
+            {other === "documents" && (
+              <ResponsiveTable testId="supplier-360-list-documents" what="dokumen" rows={dokumen.pageRows} rowKey="source_id" rowTestId={(d) => `supplier-360-list-documents-row-${d.source_id}`} onRowClick={openDoc} columns={[
+                { key: "number", header: "Nomor", mobile: "title", render: (d) => <b>{d.number}</b> },
+                { key: "label", header: "Jenis", mobile: "subtitle" },
+                { key: "date", header: "Tanggal", render: (d) => fmtDate(d.date) },
+                { key: "amount", header: "Nilai", align: "right", render: (d) => money(d.amount) },
+                { key: "status", header: "Status", mobile: "badge", render: (d) => docStatusLabel(d.status) },
+              ]} footer={dokumen.pager} />)}
             {other === "scorecard" && <SupplierScorecard supplierId={data.id} />}
             {other === "changes" && canAudit && <AuditHistoryPanel entityType="supplier" entityId={data.id} testIdPrefix="supplier-360-changes" />}
           </div>
@@ -282,51 +289,16 @@ function ProfilPemasok({ data }) {
   );
 }
 
-function RowList({ rows, render, onClick, testId }) {
-  if (!rows.length) return <p className="py-4 text-center text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>Belum ada data.</p>;
-  return (
-    <div data-testid={testId}>
-      <table className="w-full"><tbody className="divide-y divide-kn-divider">
-        <PagedRows rows={rows} pageSize={10} testId={`${testId}-pager`}>{(row, i) => {
-          const r = render(row);
-          return (
-            <tr key={r.id || i}><td>
-              <button type="button" data-testid={`${testId}-row-${r.id || i}`} onClick={() => onClick(row)}
-                className="ghost-button flex w-full items-center justify-between gap-2 text-left text-fs-12">
-                <span className="min-w-0"><span className="block truncate font-semibold text-kn-action">{r.title}</span><span className="block text-kn-text-2">{r.sub}</span></span>
-                <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{r.amount}</span>
-              </button>
-            </td></tr>
-          );
-        }}</PagedRows>
-      </tbody></table>
-      <p className="mt-1 text-fs-12 text-kn-text-2">{rows.length} baris</p>
-    </div>
-  );
-}
-
+/** Riwayat harga dari PO: satu baris per barang, harga terbaru dulu. */
 function PriceHistory({ history }) {
   if (!history.length) return null;
   return (
-    <div className="section-card" data-testid="supplier-360-price-history">
-      <div className="section-head"><h3 className="text-fs-13 font-bold">Riwayat Harga (dari PO)</h3></div>
-      <div className="section-body space-y-2">
-        {history.map((h) => (
-          <div key={h.product_id} className="rounded-lg border border-kn-divider p-2">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <p className="text-fs-12 font-semibold">{h.product_name}</p>
-              <span className="text-fs-12 text-kn-text-2">terakhir <b className="text-kn-action">{money(h.last_price)}</b> · {h.points} titik</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {h.entries.slice(0, 8).map((e, i) => (
-                <span key={i} className="status-pill status-draft" title={`${e.po_number} · ${fmtDate(e.date)}`}>
-                  {money(e.price)} · {fmtDate(e.date)}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+    <Bagian judul="Riwayat harga dari PO" testId="supplier-360-price-history">
+      <ResponsiveTable testId="supplier-360-price-history-table" what="barang" rows={history} rowKey="product_id" columns={[
+        { key: "product_name", header: "Barang", mobile: "title", lebar: 260, render: (h) => <b>{h.product_name}</b> },
+        { key: "last_price", header: "Harga terakhir", align: "right", render: (h) => money(h.last_price) },
+        { key: "entries", header: "Sebelumnya", lebar: 420, render: (h) => h.entries.slice(1, 5).map((e) => `${money(e.price)} (${fmtDate(e.date)})`).join(", ") || "—" },
+      ]} />
+    </Bagian>
   );
 }
