@@ -404,8 +404,19 @@ KUNCI_UANG_GUDANG = frozenset({
     "shortfall_value", "output_unit_cost", "hpp_per_unit", "inventory_amount", "approved_amount", "net_amount",
     "credit_amount", "refund_amount", "compensation_amount", "impairment_amount", "nilai_buku", "nilai_barang", "stock_value",
     "debit", "credit",   # rencana jurnal di rincian retur
+    "ordered_value", "received_value", "returned_value", "cancelled_value", "payable_value", "estimated_value",   # rincian pesanan beli
+    "gross_total", "net_total", "net_ppn", "billed_total", "unbilled_total", "total_outstanding", "grir_balance",
+    "advance_balance", "total_spend", "po_total_value",   # kartu pemasok
+    "credit_limit", "revenue",
     "global_price", "customer_price", "min_price", "floor_price", "effective_price",
 })
+#: Akhir jalur yang isinya hitungan dokumen per status untuk lencana tab (`paid`, `credit_settled` = berapa dokumen), bukan
+#: uang: tidak pernah disamarkan.
+HITUNGAN_DOKUMEN = "/status-counts"
+#: Jalur di luar pintu gudang yang hanya DIBACA orang gudang dan memuat harga: pesanan, data barang, kasir, pemasok. PT-nya
+#: tetap menurut penugasan. Permintaan pembelian, RFQ, antar-PT, dan produksi tidak ikut: harganya sebagian diisi di sana.
+UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
+                      "/api/pos/", "/api/supplier")
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
 UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")
 #: UAT 24 Okt (P2.5) — biaya kontrak/margin/pemasok Pesanan Khusus yang dibuang tanpa `od_pricing.view_cost` (kelompok

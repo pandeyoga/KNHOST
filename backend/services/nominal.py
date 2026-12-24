@@ -102,9 +102,12 @@ async def pembaca_gudang_token(token: str) -> bool:
 
 
 def saring_gudang(path: str) -> bool:
-    """Respons jalur ini dibersihkan dari uang bagi pembaca gudang: pintu gudang + pesanan (jual & beli) + barang."""
+    """Respons jalur ini dibersihkan dari uang bagi pembaca gudang: pintu gudang + pesanan (jual & beli) + data barang dan
+    pemasok yang hanya ia baca (`nominal_registry.UANG_GUDANG_BACAAN`)."""
     from services.lingkup_gudang import pintu_gudang
-    return pintu_gudang(path) or path.startswith(("/api/sales-orders", "/api/purchase-orders", "/api/products"))
+    if path.endswith(reg.HITUNGAN_DOKUMEN):
+        return False
+    return pintu_gudang(path) or path.startswith(reg.UANG_GUDANG_BACAAN)
 
 
 # ─── Penyamaran ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -286,21 +289,30 @@ def buang_hpp(o: Any) -> Any:
 
 _GUDANG_BEBAS = [re.compile(rx) for rx in reg.UANG_GUDANG_BEBAS]
 _ATURAN_GUDANG = {"kunci": reg.KUNCI_UANG_GUDANG | reg.KUNCI_HPP_RESPONS, "teks": True}
-#: Gagal-tertutup: isian harga yang belum didaftarkan (`global_price`, `harga_kontrak`) tetap tertutup bagi petugas gudang;
-#: ongkos kirim bukan harga barang.
-_HARGA_GUDANG = re.compile(r"(^|_)(price|harga|hpp|cogs|margin)(_|$)")
-_BUKAN_HARGA = re.compile(r"(_count|_days|_qty|_id|_ids|_rolls)$")
+#: Gagal-tertutup: isian harga atau jumlah uang yang belum didaftarkan (`global_price`, `harga_kontrak`, `net_subtotal`)
+#: tetap tertutup bagi petugas gudang; `total`, `sisa`, dan `value` tidak ikut karena di gudang berarti jumlah barang.
+_HARGA_GUDANG = re.compile(r"(^|_)(price|harga|hpp|cogs|margin|subtotal|amount|nilai|dpp)(_|$)")
+_BUKAN_HARGA = re.compile(r"(_count|_days|_qty|_id|_ids|_rolls|_pct|_percent|_persen|_rate)$")
 
 
 def _nilai_barang(o: Any) -> Any:
     """`value` di gudang biasanya jumlah atau pilihan formulir; yang berupa uang hanya nilai penyesuaian (`adjustment`) dan
-    antrean meja bertanda `value_kind: money`. Isian bernama harga ikut ditutup (`_HARGA_GUDANG`)."""
+    antrean meja bertanda `value_kind: money`. Isian bernama harga ikut ditutup (`_HARGA_GUDANG`), kecuali `nilai` di
+    peringatan laporan mutasi (ber-`kode`, isinya selisih jumlah). Catatan kerja penutupan opname (`roll_count.ops`, memuat
+    jurnalnya) tidak dikirim dan nilai roll hilangnya ditutup."""
     if isinstance(o, list):
         return [_nilai_barang(x) for x in o]
     if not isinstance(o, dict):
         return o
-    out = {k: reg.MASK if (isinstance(k, str) and _angka(v) and _HARGA_GUDANG.search(k) and not _BUKAN_HARGA.search(k))
+    jumlah = {"nilai"} if "kode" in o else ()
+    out = {k: reg.MASK if (isinstance(k, str) and _angka(v) and _HARGA_GUDANG.search(k) and not _BUKAN_HARGA.search(k)
+                           and k not in jumlah)
            else _nilai_barang(v) for k, v in o.items()}
+    if isinstance(out.get("roll_count"), dict):
+        out["roll_count"].pop("ops", None)
+        for x in (out["roll_count"].get("missing_adjustments") or {}).values():   # nilai roll yang tidak ditemukan
+            if isinstance(x, dict) and _angka(x.get("value")):
+                x["value"] = reg.MASK
     adj = out.get("adjustment")
     if isinstance(adj, dict) and _angka(adj.get("value")):
         out["adjustment"] = {**adj, "value": reg.MASK}
@@ -566,6 +578,8 @@ _JALUR = [(re.compile(rx), jenis) for rx, jenis in reg.JALUR]
 def jalur_untuk(path: str) -> Optional[str]:
     """Jenis nominal jalur API ini (`meja:<meja>`, `cetak_daftar:<jenis cetak>`, `papan_setuju[:<antrean>]`, atau kunci
     `JENIS`), None = jalur tidak terdaftar."""
+    if (path or "").endswith(reg.HITUNGAN_DOKUMEN):
+        return None
     for rx, jenis in _JALUR:
         m = rx.search(path or "")
         if m:
