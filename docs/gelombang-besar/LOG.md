@@ -40,6 +40,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   retur dan koreksi. Pesanan yang dibagi beberapa sales dihitung menurut bagiannya. Beranda, laporan penjualan, rincian toko, analitik,
   dan Tanya KN ikut definisi ini, jadi angkanya bisa berbeda dari sebelumnya. KPI, komisi, dan insentif nilainya tidak berubah.
   Finance dan Admin Sales ikut mendapat izin dasbor.
+- 24 Des: syarat mengirim barang = jalan, kota, nama penerima, dan HP penerima. Kecamatan dan kode pos tidak wajib. Alamat tidak dihapus
+  dari layar, hanya diarsipkan. Kota toko tidak ikut berubah saat alamat kirim diganti. Faktur memakai alamat faktur; bila belum lengkap,
+  Admin Sales diberi tahu tetapi tidak ditahan.
 
 ## Temuan di luar unit
 

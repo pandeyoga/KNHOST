@@ -12,6 +12,7 @@ import { susunTab } from "../../mobile/mobileTabs";
 import PosStartGate, { loadPosCtx, savePosCtx } from "../../pos/PosStartGate";
 import CreateCustomerModal from "../../pos/CreateCustomerModal";
 import { useSites } from "../../../components/SiteSelect";
+import { alamatUtama } from "../../../utils/alamatPelanggan";
 
 /**
  * Aplikasi HP Sales & Admin Sales. Fase 3 · P7 (L-09) — memakai kerangka bersama `MobileShell` v2 (app bar, lonceng
@@ -82,7 +83,7 @@ export default function MobileSalesApp(props) {
         initialCustomerId={selectedCustomer?.id || loadPosCtx().customer_id || ""} testPrefix="m-pos-gate"
         onCreateCustomer={onCreateCustomer ? () => setNewCustOpen(true) : null}
         onStart={({ siteId: sid, customer }) => {
-          setSiteId(sid); setSelectedCustomer?.(customer); setSelectedAddress?.(customer?.addresses?.[0]?.id || "");
+          setSiteId(sid); setSelectedCustomer?.(customer); setSelectedAddress?.(alamatUtama(customer)?.id || "");
           savePosCtx({ site_id: sid, customer_id: customer.id }); setGateForce(false);
         }} />
       {/* D-05 — form pelanggan LENGKAP (CustomerFormModal lewat CreateCustomerModal), layar penuh di HP. */}
@@ -95,7 +96,7 @@ export default function MobileSalesApp(props) {
       allowRollPick={allowRollPick}
       selectedCustomer={selectedCustomer} siteId={siteId} siteName={siteName} onChangeContext={() => setGateForce(true)}
       onShareCatalog={() => openSubWith("ekatalog", { customer: selectedCustomer })}
-      onSelectCustomer={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); savePosCtx({ site_id: siteId, customer_id: c?.id || "" }); }} />
+      onSelectCustomer={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || ""); savePosCtx({ site_id: siteId, customer_id: c?.id || "" }); }} />
   )) };
   const tabs = susunTab(user, {
     home,
@@ -116,7 +117,7 @@ export default function MobileSalesApp(props) {
     <MobileMore onOpenOrder={openOrder} user={user} selectedEntity={selectedEntity} entities={entities} orders={data?.orders || []} onRefresh={onRefresh}
       onLogout={onLogout} onForceDesktop={onForceDesktop} sub={moreSub} setSub={(s) => { setSubParam(null); setMoreSub(s); }} onOpenFull={onOpenFull}
       subParam={subParam}
-      onStartOrder={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); setTab("catalog"); }} />) };
+      onStartOrder={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || ""); setTab("catalog"); }} />) };
   const topSlot = notice && !/^(Sistem siap|Login berhasil)/.test(notice)
     ? <div data-testid="mobile-sales-notice" className="mb-2 rounded-lg border border-[#CBDFFF] bg-[#F2F7FF] px-3 py-2 text-[11.5px] text-[#31465F]">{notice}</div> : null;
 

@@ -64,11 +64,13 @@ from schemas_integrations import (  # noqa: F401 — re-export H5 (Integrasi AI)
 class CustomerAddress(BaseModel):
     id: str = Field(default_factory=lambda: new_id("addr"))
     label: str = "Alamat Utama"
-    recipient_name: str
+    recipient_name: str = ""   # kosong = PIC pelanggan
     phone: PhoneStr = ""
     city: str
     address: str
-    is_primary: bool = False
+    notes: str = ""            # G2-A — catatan untuk pengirim
+    is_primary: bool = False   # utama untuk kirim
+    is_billing: bool = False   # G2-A — utama untuk tagih (tanpa tanda = alamat kirim utama)
     # Lokasi tervalidasi (2026-09) — negara → provinsi → kota/kab → kecamatan → kode pos (services/wilayah_service)
     country: str = ""
     country_code: str = ""
@@ -86,7 +88,7 @@ class CustomerCreate(BaseModel):
     phone: PhoneStr
     email: str = ""
     city: str = ""            # boleh kosong bila city_code/postal_code dikirim (lokasi tervalidasi 2026-09)
-    address: str
+    address: str = ""         # G2-A — boleh menyusul: daftar cukup sampai kota (domisili)
     # Lokasi tervalidasi (2026-09) — negara → provinsi → kota/kab → kecamatan → kode pos (services/wilayah_service)
     country: str = ""
     country_code: str = ""
@@ -547,7 +549,7 @@ class CatalogueSpecIn(BaseModel):
 
 class SalesOrderCreate(BaseModel):
     customer_id: str
-    shipping_address_id: str
+    shipping_address_id: str = ""      # G2-A — kosong = alamat kirim utama; "ambil sendiri" tidak butuh alamat
     items: List[SalesOrderItemIn]
     sales_name: str = ""  # KN-E01 — diabaikan; server mengisi dari PIC tim / user login
     shipment_policy: str = "allow_partial_shipment"

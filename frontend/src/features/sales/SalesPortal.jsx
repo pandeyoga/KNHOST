@@ -6,6 +6,7 @@ import { convFactor } from "../../utils/uom";
 import { formatCurrency } from "../../utils/formatters";
 import { designSearchText, groupByTemplate, jualReguler, visibleToCustomer } from "../../utils/variants";
 import { entityFullById } from "../../utils/entityLabel";
+import { alamatUtama } from "../../utils/alamatPelanggan";
 import TokoPicker from "../crm/picker/TokoPicker";
 import { FacetRail, DEFAULT_FACETS } from "../pos/FacetRail";
 import { PosProductCard } from "../pos/PosProductCard";
@@ -156,14 +157,14 @@ export function SalesPortal({
     return s + unit * (item.quantity || 0);
   }, 0);
 
-  // Pilihan pelanggan untuk bilah atas (sekalian set alamat pertama supaya checkout
+  // Pilihan pelanggan untuk bilah atas (sekalian set alamat utama supaya checkout
   // tidak membuka dengan alamat kosong).
   // PLB-T3 — `row` = baris pemilih server (sudah membawa alamat/tim/pajak); tanpa `row` dicari di daftar dasbor.
   const pickCustomer = (id, row = null) => {
     const c = row || (data.customers || []).find((x) => x.id === id) || null;
     setSelectedCustomer(c);
     if (typeof setSelectedAddress === "function") {
-      setSelectedAddress(c?.addresses?.[0]?.id || "");
+      setSelectedAddress(alamatUtama(c)?.id || "");
     }
   };
 

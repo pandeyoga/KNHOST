@@ -2062,8 +2062,12 @@ Key Fields:
                        Jawaban API (GET dan kedua POST) = metadata tanpa `photo.path`. Indeks (verification.status, entity_id).
   addresses   list     [{id, label, recipient_name, phone, city, address, lat, lng, is_primary}] — ditulis per alamat lewat
                        `routers/customer_addresses.py` (POST/PATCH/DELETE/set-primary); PATCH customers dengan `addresses` → 400 LEWAT_ALAMAT
+                       G2-A: + notes, is_billing (utama tagih; kosong = utama kirim), archived_at ("" = dipakai) · rute …/billing, /archive,
+                       /restore · boleh [] (daftar cukup sampai kota; `city` + wilayah = DOMISILI, tidak ditimpa alamat kirim) · dipilih
+                       HANYA lewat `customer_identity.alamat_utama/kirim/tagih` & `utils/alamatPelanggan.js` (INV-ALAMAT-01)
   addresses_rev int    CAS larik alamat (ALAMAT_SIBUK bila berubah di tengah jalan); INV: TEPAT SATU alamat is_primary
-  city, location      TURUNAN dari alamat utama (disalin saat alamat utama berubah; bukan isian langsung — PATCH city → LEWAT_ALAMAT)
+  city + wilayah      DOMISILI toko (G2-A, keputusan S2): isian langsung di pendaftaran/PATCH pelanggan, wajib, dipakai cek kembar;
+                       alamat kirim tidak menimpanya (dulu TURUNAN dari alamat utama)
   contacts    list     [{name, role, phone, email, is_primary}] kontak tambahan; pembaca "kontak penerima" = satu fungsi (PIC dulu)
   created_by_id / created_by_name  string  pembuat (mengganti `created_by` campur id/nama/email; skrip rapikan mengonversi lalu membuang `created_by`)
   created_at, updated_at
@@ -2275,6 +2279,8 @@ Key Fields:
                        & belanja pertama per toko asal
   shipping_address_id  string  SELALU id alamat pelanggan yang dipakai (bukan teks bebas); alamat dipakai pesanan tak bisa dihapus (ALAMAT_DIPAKAI)
   shipping_address     {recipient_name, phone, city, address,…} POTRET saat buat · customer_city / shipping_city potret kota
+  billing_address      {…} POTRET alamat tagih bila lengkap saat pesanan dibuat (G2-A); {} = dibaca dari pelanggan saat cetak.
+                       Pesanan lama tanpa kunci ini memakai shipping_address. `shipping_address` boleh {} untuk ambil sendiri
   created_at           cap waktu; tanggal "belanja" = book_date.tanggal_buku(created_at) (WIB)
   # Definisi BELANJA (satu fungsi: services/customer_activity.saring_belanja / adalah_belanja): status ∉ {cancelled, draft, expired,
   # rejected}, order_type ≠ "sample", replacement_for_return kosong, pelanggan bukan shared_walk_in.

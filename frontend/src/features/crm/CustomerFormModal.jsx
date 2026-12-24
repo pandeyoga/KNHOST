@@ -31,7 +31,7 @@ function paymentProfileOf(f, methods) {
     dp_percent: usesDp ? Number(f.dp_percent) || 0 : 0, installment_count: 0, installment_interval_days: 30,
   };
 }
-// PLG-T4 — isian PATCH = field `CustomerPatch` saja (alamat/lokasi lewat endpoint alamat; PT/sales lewat Pindah Sales).
+// PLG-T4 — isian PATCH = field `CustomerPatch` saja (alamat kirim lewat pengelola alamat; PT/sales lewat Pindah Sales).
 // Yang dikirim hanya yang BERUBAH dari isian awal: data lama yang belum rapi (HP 08…, segmen lama) tidak ikut dikirim
 // ulang, jadi tidak memicu aturan server untuk isian yang tidak disentuh.
 function patchFields(f, methods, salesTeam) {
@@ -52,8 +52,9 @@ const toLimit = (v) => { const n = parseDecimal(v); return Number.isFinite(n) ? 
  * CustomerFormModal — SATU-SATUNYA form pelanggan (CRM-lite KN_17; fase 3 · P3 D-05).
  *
  * Keputusan pemilik D-05: tiga form pelanggan (CRM, POS "Pelanggan Baru", HP) → form ini, isian LENGKAP di semua
- * tempat (segmen, sales penanggung jawab & tim, kebijakan lot, metode bayar/termin/DP, limit kredit, NPWP, alamat
- * terstruktur). Dibangun di atas `FormModal` (layar penuh 1 kolom di HP) + `FormSection` bernomor (L-03/L-10).
+ * tempat (segmen, sales penanggung jawab & tim, kebijakan lot, metode bayar/termin/DP, limit kredit, NPWP). G2-A (keputusan
+ * pemilik S2): yang wajib cukup nama toko, PIC, HP, dan KOTA; alamat kirim ditambah belakangan dan boleh lebih dari satu
+ * (`alamat/AlamatPelanggan`), diminta saat pertama kali mengirim. Dibangun di atas `FormModal` (layar penuh 1 kolom di HP) + `FormSection` bernomor (L-03/L-10).
  *
  * Props: `open` · `editTarget` (null = buat baru) · `currentUser` · `salesUsers` · `selectedEntity` · `onClose`
  *   · `onSaved(customer, isEdit)` · `variant` ("crm" bawaan | "pos": urutan seksi untuk kasir — Profil pembayaran
@@ -94,16 +95,10 @@ export default function CustomerFormModal({
 
   function blank() {
     return { name: "", segment: "Retail", assigned_sales_id: "", pic_name: "", phone: "", email: "",
-      city: "", address: "", npwp: "", credit_limit: "", tags: "", status: "active",
+      city: "", npwp: "", credit_limit: "", tags: "", status: "active",
       enforce_single_dye_lot: false, lot_policy: "",
       default_method: "tempo", term_days: 30, dp_percent: 30, ...TAX_FORM_BLANK };
   }
-
-  // UAT 24 Okt (audit UI tahap 2) — G2-09: form ubah kini juga memuat "Alamat toko" (alamat UTAMA pelanggan).
-  const primaryAddr = useMemo(() => {
-    const list = editTarget?.addresses || [];
-    return list.find((a) => a.is_primary) || list[0] || null;
-  }, [editTarget]);
 
   useEffect(() => {
     if (!open) return;
@@ -118,7 +113,7 @@ export default function CustomerFormModal({
         name: editTarget.name || "", segment: editTarget.segment || "Retail",
         assigned_sales_id: editTarget.assigned_sales_id || "", pic_name: editTarget.pic_name || "",
         phone: editTarget.phone || "", email: editTarget.email || "", city: editTarget.city || "", ...pickLoc(editTarget),
-        address: primaryAddr?.address || "", npwp: editTarget.npwp || "",
+        npwp: editTarget.npwp || "",
         credit_limit: "", tags: (editTarget.tags || []).join(", "),
         status: editTarget.status || "active",
         enforce_single_dye_lot: !!editTarget.enforce_single_dye_lot, lot_policy: editTarget.lot_policy || "",
@@ -130,13 +125,13 @@ export default function CustomerFormModal({
       setF(awal);
       setMethods(metode);
       setSalesTeam(tim);
-      awalRef.current = patchFields(awal, metode, tim);
+      awalRef.current = { ...patchFields(awal, metode, tim), ...pickLoc(awal) };
     } else {
       setF(blank());
       setMethods(["tunai", "tempo"]);
       setSalesTeam([]);
     }
-  }, [open, editTarget, primaryAddr]);
+  }, [open, editTarget]);
 
   // TX-T1 — pilihan "Kode transaksi bawaan" = daftar kode PT pelanggan (Pengaturan › Keuangan & Pajak) + "Ikut PT".
   const taxEntity = (editTarget?.entity_id) || ((selectedEntity && selectedEntity !== "all") ? selectedEntity : "");
@@ -185,7 +180,8 @@ export default function CustomerFormModal({
   }
   const usesTempo = methods.includes("tempo");
   const usesDp = methods.includes("dp");
-  const addressRequired = !isEdit || !!primaryAddr;
+  // G2-A — kota toko: pelanggan lama yang kotanya belum dari daftar tetap bisa disimpan selama kotanya tidak diubah.
+  const kotaTetap = isEdit && !!f.city && LOC_KEYS.every((k) => (f[k] || "") === (awalRef.current[k] || ""));
   // CR-T1 — status Aktif/Nonaktif lewat PATCH (hanya bila diubah); status lama "blocked" tidak dikirim balik.
   const initialStatus = isEdit ? (editTarget?.status || "active") : "active";
   const statusChanged = isEdit && f.status !== initialStatus && CUSTOMER_STATUS.some((o) => o.value === f.status);
@@ -195,8 +191,7 @@ export default function CustomerFormModal({
     !f.name.trim() && "nama toko",
     !f.pic_name.trim() && "nama PIC",
     !f.phone.trim() && "No. HP",
-    !!locationIncomplete(pickLoc(f)) && "wilayah alamat",
-    addressRequired && f.address.trim().length < 3 && "jalan/nomor",
+    !kotaTetap && !!locationIncomplete(pickLoc(f), { sampaiKota: true }) && "kota",
     !isEdit && isManager && !f.assigned_sales_id && "sales penanggung jawab",
     f.id_type === "nik" && !f.nik.trim() && "NIK (identitas pajak)",
   ].filter(Boolean);
@@ -205,24 +200,10 @@ export default function CustomerFormModal({
   async function patchCustomer(extra) {
     const body = { data: {
       ...changedOnly(patchFields(f, methods, salesTeam), awalRef.current),
+      ...(kotaTetap ? {} : pickLoc(f)),   // G2-A — kota toko; alamat kirim tidak ikut berubah
       ...(statusChanged ? { status: f.status } : {}), ...extra,
     }};
-    // PLG-T3 — alamat & lokasi diubah → alamat UTAMA diubah lewat endpoint alamat (bukan `addresses` di PATCH
-    // pelanggan); alamat lain tidak disentuh. Dipanggil sebelum PATCH pelanggan.
-    const loc = pickLoc(f);
-    const addrChanged = primaryAddr && (f.address.trim() !== (primaryAddr.address || "")
-      || LOC_KEYS.some((k) => (loc[k] || "") !== (primaryAddr[k] || "")));
-    if (addrChanged) {
-      await axios.patch(`${API}/customers/${editTarget.id}/addresses/${primaryAddr.id}`, {
-        ...loc, address: f.address.trim(), city: loc.city || primaryAddr.city });
-    }
-    const r = await axios.patch(`${API}/customers/${editTarget.id}`, body);
-    if (!primaryAddr && f.address.trim().length >= 3) {
-      await axios.post(`${API}/customers/${editTarget.id}/addresses`, {
-        label: "Alamat Utama", recipient_name: f.pic_name, phone: f.phone, city: loc.city || f.city,
-        address: f.address.trim(), is_primary: true, ...loc });
-    }
-    return r.data;
+    return (await axios.patch(`${API}/customers/${editTarget.id}`, body)).data;
   }
 
   // PLB-T10 — sesudah toko dibuat: unggah bukti (bila ada). Gagal → toko TETAP tersimpan; pesan menyebut jalur kirim ulang.
@@ -259,7 +240,7 @@ export default function CustomerFormModal({
         const ownTeam = !isSales || salesTeam.every((m) => m.role !== "pic" || m.sales_id === currentUser?.id);
         const body = {
           name: f.name, pic_name: f.pic_name, phone: f.phone, email: f.email,
-          segment: f.segment, ...pickLoc(f), address: f.address,
+          segment: f.segment, ...pickLoc(f),
           // CR-T1 — usulan plafon: server menyimpan pelanggan dengan plafon 0 dan membuat pengajuan perubahan kredit.
           npwp: f.npwp, tax_profile: taxProfileFromForm(f), credit_limit: canProposeCredit ? toLimit(f.credit_limit) : 0,
           assigned_sales_id: isSales ? (currentUser?.id || "") : f.assigned_sales_id,
@@ -341,7 +322,7 @@ export default function CustomerFormModal({
   return (<>
     <FormModal open onClose={tutupForm} size="md" testId={testId} busy={busy} error={error}
       icon={isEdit ? Edit3 : UserPlus} title={isEdit ? "Ubah Pelanggan" : "Pelanggan Baru"}
-      subtitle={isEdit ? "" : "Data lengkap sama dengan Manajemen Pelanggan — bisa langsung dipakai di pesanan."}
+      subtitle={isEdit ? "" : "Cukup nama toko, PIC, HP, dan kota. Isian lain boleh menyusul."}
       onSubmit={() => submit()}
       footer={(
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -369,10 +350,11 @@ export default function CustomerFormModal({
             <KNSelect value={f.segment} onValueChange={(v) => set("segment", v)} className="field"
               data-testid="customer-segment" options={SEGMENTS.map((s) => ({ value: s, label: s }))} />
           </Field>
-          <LocationFields testId="customer-loc" showErrors={tried} value={pickLoc(f)} onChange={(patch) => setF((p) => ({ ...p, ...patch }))} />
-          <Field label="Alamat toko" req={addressRequired} hint={isEdit ? "Alamat utama pelanggan (alamat kirim lain tidak berubah)." : "Jalan, nomor, RT/RW, patokan."}>
-            <input data-testid="customer-address" value={f.address} onChange={(e) => set("address", e.target.value)} className="field" placeholder="Jalan, nomor, RT/RW, patokan" />
-          </Field>
+          <LocationFields testId="customer-loc" sampaiKota luarNegeri showErrors={tried && !kotaTetap} value={pickLoc(f)} onChange={(patch) => setF((p) => ({ ...p, ...patch }))} />
+          <p className="sm:col-span-2 text-fs-12 text-kn-text-2" data-testid="customer-alamat-catatan">
+            {isEdit && f.city && !f.city_code ? `Kota tercatat: ${f.city}. ` : ""}
+            {isEdit ? "Alamat kirim diatur di bagian Alamat pada kartu pelanggan." : "Alamat lengkap diminta saat pertama kali mengirim barang."}
+          </p>
           <Field label="Email toko" optional>
             <input data-testid="customer-email" value={f.email} onChange={(e) => set("email", e.target.value)} className="field" placeholder="email@..." />
           </Field>

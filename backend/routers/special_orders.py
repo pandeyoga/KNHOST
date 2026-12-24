@@ -232,14 +232,8 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
     
     # Get shipping address
-    address = {}
-    if payload.shipping_address_id:
-        address = next(
-            (a for a in customer.get("addresses", []) if a["id"] == payload.shipping_address_id),
-            customer.get("addresses", [{}])[0] if customer.get("addresses") else {}
-        )
-    else:
-        address = customer.get("addresses", [{}])[0] if customer.get("addresses") else {}
+    from services.customer_identity import alamat_kirim   # G2-A — dulu alamat PERTAMA, bukan alamat utama
+    address = alamat_kirim(customer, payload.shipping_address_id) or {}
     
     entity_id = payload.entity_id or customer.get("entity_id") or ctx.active_entity_id
     from services.customer_order_guard import periksa_pelanggan_pesanan   # PLG-T10 (KP-5)

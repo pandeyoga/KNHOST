@@ -23,6 +23,8 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso, safe_doc
+from services.alamat_cetak import alamat_faktur
+from services.customer_identity import kekurangan_alamat
 
 #: Status pesanan yang masih pantas diverifikasi (belum jalan ke gudang).
 VERIFIABLE_STATUSES = ("draft", "reserved", "waiting_stock", "waiting_approval", "approved")
@@ -50,11 +52,19 @@ async def _config_bool(key: str, entity_id: str) -> bool:
         return False
 
 
-def _addr_gaps(order: Dict[str, Any]) -> List[str]:
-    addr = order.get("shipping_address") or {}
-    perlu = (("address", "alamat jalan"), ("city", "kota"),
-             ("recipient_name", "nama penerima"), ("phone", "telepon penerima"))
-    return [label for field, label in perlu if not str(addr.get(field) or "").strip()]
+def _periksa_alamat_kirim(order: Dict[str, Any]) -> Dict[str, Any]:
+    """Baris "alamat": wajib hanya untuk pesanan yang dikirim (G2-A — ambil sendiri tidak butuh alamat)."""
+    baris = {"id": "alamat", "label": "Alamat & penerima lengkap", "blocking": True, "ok": True, "detail": "Lengkap",
+             "hint": "Surat jalan tanpa nama penerima & telepon membuat kurir menelepon sales."}
+    if (order.get("fulfillment_method") or "kirim").strip().lower() == "ambil":
+        return {**baris, "detail": "Ambil sendiri, tidak butuh alamat"}
+    alamat = order.get("shipping_address") or {}
+    kurang = kekurangan_alamat(alamat)
+    if not kurang:
+        return baris
+    ada = any(str(alamat.get(k) or "").strip() for k in ("address", "city"))
+    return {**baris, "ok": False, "detail": "Belum ada: " + ", ".join(kurang) if ada else "Belum ada alamat kirim",
+            "hint": "Buka pesanannya, tekan Ubah Pesanan, lalu pilih atau tambah alamat kirim."}
 
 
 async def build_checklist(order: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -63,15 +73,7 @@ async def build_checklist(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     Setiap baris memakai bahasa yang bisa ditindak petugas ("Isi nama penerima &
     telepon"), bukan nama kolom basis data.
     """
-    checks: List[Dict[str, Any]] = []
-
-    gaps = _addr_gaps(order)
-    checks.append({
-        "id": "alamat", "label": "Alamat & penerima lengkap", "blocking": True,
-        "ok": not gaps,
-        "detail": "Lengkap" if not gaps else "Belum ada: " + ", ".join(gaps),
-        "hint": "Surat jalan tanpa nama penerima & telepon membuat kurir menelepon sales.",
-    })
+    checks: List[Dict[str, Any]] = [_periksa_alamat_kirim(order)]
 
     term = str(order.get("payment_term_code") or "").strip()
     checks.append({
@@ -131,11 +133,18 @@ async def build_checklist(order: Dict[str, Any]) -> List[Dict[str, Any]]:
             "hint": "Salah perlakuan PPN baru ketahuan saat faktur pajak ditolak Coretax.",
         })
 
-    npwp = ""
+    cust: Dict[str, Any] = {}
     if order.get("customer_id"):
-        cust = safe_doc(await db.customers.find_one(
-            {"id": order["customer_id"]}, {"_id": 0, "npwp": 1})) or {}   # CR-T1 — plafon tidak dibaca di sini
-        npwp = str(cust.get("npwp") or "").strip()
+        cust = safe_doc(await db.customers.find_one(      # CR-T1 — plafon tidak dibaca di sini
+            {"id": order["customer_id"]}, {"_id": 0, "npwp": 1, "addresses": 1, "city": 1})) or {}
+    npwp = str(cust.get("npwp") or "").strip()
+    # G2-A — alamat tagih boleh menyusul: diberi tahu, tidak menahan. Syarat faktur pajak tidak berubah (baris di bawah).
+    tagih = alamat_faktur(order, cust)
+    checks.append({
+        "id": "alamat_tagih", "label": "Alamat tagih untuk faktur", "blocking": False, "ok": tagih["lengkap"],
+        "detail": tagih["alamat"] or "Belum ada alamat",
+        "hint": "Faktur baru mencetak kotanya saja. Lengkapi di Alamat pelanggan.",
+    })
     minta_faktur = bool(order.get("needs_tax_invoice"))
     checks.append({
         "id": "npwp", "label": "NPWP pelanggan (bila minta Faktur Pajak)",

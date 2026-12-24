@@ -18,7 +18,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | jalan | |
 | G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | jalan | |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | ditinjau | |
-| G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | jalan | |
+| G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | antre | |
 | G2-C | 2 | Sisa satu-sumber, ganti sandi sendiri, penjaga | antre | |
 | G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | antre | |

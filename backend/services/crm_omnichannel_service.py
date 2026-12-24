@@ -181,7 +181,7 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
         periksa_nama_toko(nama, pic)                                      # 400 NAMA_TOKO_KOSONG / NAMA_SAMA_PIC
         alamat = (isian.get("address") or lead.get("address") or "").strip()
         if not any((x or "").strip() for x in (isian.get("city"), isian.get("city_code"), lead.get("city"))):
-            raise cws._galat(400, "KOTA_WAJIB", "Pilih kota toko lebih dulu. Alamat lengkapnya boleh menyusul.")
+            raise cws._galat(400, "KOTA_WAJIB", cws.PESAN_KOTA_WAJIB)
         await co.periksa_daftar_sales([lead.get("owner_id") or ""], ent)    # 400 SALES_BUKAN_DAFTAR
         data = {**{k: v for k, v in isian.items() if k not in ("name", "address", "alasan_kembar") and v},
                 "name": nama, "pic_name": pic, "phone": (isian.get("phone") or "").strip() or lead.get("phone") or "",

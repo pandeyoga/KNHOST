@@ -65,7 +65,7 @@ const KARUNG1 = { id: "k1", nomor: "KRG-00001", bentuk: "karung", product_id: "p
 const KARUNG2 = { ...KARUNG1, id: "k2", nomor: "KRG-00002", qty: 10 };
 const ROLL = { id: "r2", nomor: "R-0042", bentuk: "roll", product_id: "p_katun", produk: "Katun Combed", qty: 100, unit: "yard",
   owner_entity_id: "ent_ksc", pt: "PT KSC", keadaan: "tersedia" };
-const TOKO = { id: "c1", name: "Toko Bima", city: "Bandung", bisa_pilih: true, relasi: "milik", addresses: [{ id: "a1", label: "Utama", address: "Jl. A", city: "Bandung" }] };
+const TOKO = { id: "c1", name: "Toko Bima", pic_name: "Bima", phone: "62811", city: "Bandung", bisa_pilih: true, relasi: "milik", addresses: [{ id: "a1", label: "Utama", address: "Jl. A", city: "Bandung" }] };
 const HARGA = { harga: {
   p_campur: { product_id: "p_campur", nama: "BS Kiloan Campur", satuan: "kg", harga: 4000, kosong: false },
   p_katun: { product_id: "p_katun", nama: "Katun Combed", satuan: "yard", harga: 12000, kosong: false },
@@ -203,6 +203,26 @@ describe("BSK-T11 — Jual BS (Pesanan BS)", () => {
     await klik(q("bs-jual-simpan"));
     expect(teks(q("bs-jual-modal"))).toContain(teksServer);
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test("G2-A: toko tanpa alamat, kirim terkunci sampai alamat diisi; ambil sendiri tidak butuh alamat", async () => {
+    const asli = TOKO.addresses;
+    TOKO.addresses = [];
+    try {
+      mockPost.mockResolvedValue({ data: { id: "so1", number: "SO-1" } });
+      await mount(<BsJualModal open onClose={() => {}} entityId="ent_ksc" items={[KARUNG1]} onDone={() => {}} />);
+      await pilihToko();
+      expect(teks(q("bs-jual-kirim"))).toContain("belum punya alamat kirim");
+      expect(q("bs-jual-simpan").disabled).toBe(true);
+      await klik(q("bs-jual-cara-ambil"));
+      expect(q("bs-jual-kirim")).toBeNull();
+      await ketik(q("bs-jual-tgl"), "2099-01-02");
+      expect(q("bs-jual-simpan").disabled).toBe(false);
+      await klik(q("bs-jual-simpan"));
+      const [, body] = posts("/api/sales-orders")[0];
+      expect(body.fulfillment_method).toBe("ambil");
+      expect(body.shipping_address_id).toBe("");
+    } finally { TOKO.addresses = asli; }
   });
 
   test("U6 konfirmasi ditolak = tidak ada pesanan; barang dari dua PT diblokir", async () => {

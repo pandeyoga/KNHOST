@@ -9,6 +9,8 @@
  *
  * `touch` = isian ukuran jari (HP).
  * `sampaiKota` (G1-C, keputusan S2 "cukup sampai kota") — hanya Provinsi + Kota/Kabupaten; kecamatan & kode pos menyusul.
+ * `luarNegeri` (G2-A, bersama `sampaiKota`) — tombol kecil "Toko di luar negeri" membuka pilihan negara.
+ * `kodePosOpsional` (G2-A, alamat kirim) — kecamatan & kode pos tampil tetapi tidak wajib; yang wajib sampai kota.
  *
  * UAT 24 Okt (audit UI tahap 2) — G0-08 · P-11:
  *  · Label kalimat biasa + * (wajib) seperti form induknya (`labelStyle="caps"` untuk gaya lama MAJUSCULE 10px).
@@ -36,18 +38,21 @@ export function locationSummary(v = {}) {
   return [v.district, v.city, v.province, v.postal_code].filter(Boolean).join(", ") || v.city || "";
 }
 
-export function locationIncomplete(v = {}, { sampaiKota = false } = {}) {
-  if ((v.country_code || "ID") !== "ID") return !v.postal_code ? "Kode pos wajib diisi." : "";
+export function locationIncomplete(v = {}, { sampaiKota = false, kodePosOpsional = false } = {}) {
+  if ((v.country_code || "ID") !== "ID") {
+    if (sampaiKota || kodePosOpsional) return !v.city ? "Isi kota." : "";
+    return !v.postal_code ? "Kode pos wajib diisi." : "";
+  }
   if (!v.province_code) return "Pilih provinsi.";
   if (!v.city_code) return "Pilih kota/kabupaten.";
-  if (sampaiKota) return "";
+  if (sampaiKota || kodePosOpsional) return "";
   if (!v.postal_code) return "Pilih kode pos.";
   return "";
 }
 
 /** Isian mana yang dimaksud pesan `locationIncomplete` — supaya galat ditempel di dekat isiannya. */
-function incompleteField(v = {}) {
-  if ((v.country_code || "ID") !== "ID") return v.postal_code ? "" : "postal";
+function incompleteField(v = {}, cukupKota = false) {
+  if ((v.country_code || "ID") !== "ID") return cukupKota ? "city" : v.postal_code ? "" : "postal";
   if (!v.province_code) return "province";
   if (!v.city_code) return "city";
   if (!v.postal_code) return "postal";
@@ -56,7 +61,7 @@ function incompleteField(v = {}) {
 
 export default function LocationFields({
   value = {}, onChange, testId = "loc", required = true, compact = false,
-  labelStyle = "sentence", showErrors = false, sampaiKota = false, touch = false,
+  labelStyle = "sentence", showErrors = false, sampaiKota = false, touch = false, kodePosOpsional = false, luarNegeri = false,
 }) {
   const [countries, setCountries] = useState([]);
   const [provinces, setProvinces] = useState([]);
@@ -68,6 +73,9 @@ export default function LocationFields({
   // Mode isian kode pos: ketik (cari wilayah dari kode pos) vs pilih dari daftar kode pos kecamatan.
   const [typing, setTyping] = useState(!value.city_code);
   const cc = value.country_code || "ID";
+  const [pilihNegara, setPilihNegara] = useState(false);
+  const cukupKota = sampaiKota || kodePosOpsional;
+  const negaraTampil = !sampaiKota || cc !== "ID" || (luarNegeri && pilihNegara);
 
   useEffect(() => { fetchCached(`${API}/wilayah/countries`).then(setCountries); fetchCached(`${API}/wilayah/provinces`).then(setProvinces); }, []);
   useEffect(() => { if (value.province_code) fetchCached(`${API}/wilayah/regencies?province_code=${value.province_code}`).then(setRegencies); else setRegencies([]); }, [value.province_code]);
@@ -107,8 +115,8 @@ export default function LocationFields({
   // Pesan kurang lengkap baru tampil setelah pengguna mengubah isian di blok ini, atau induk meminta (submit).
   // Submit tetap ditolak lewat `locationIncomplete` di induk.
   const typingNow = typing || !value.city_code;
-  const err = required && (touched || showErrors) ? locationIncomplete(value, { sampaiKota }) : "";
-  const errAt = err ? incompleteField(value) : "";
+  const err = required && (touched || showErrors) ? locationIncomplete(value, { sampaiKota, kodePosOpsional }) : "";
+  const errAt = err ? incompleteField(value, cukupKota) : "";
   const kelas = touch ? "field field-touch" : "field";
   const grid = compact ? "grid gap-2 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2";
   const L = ({ children, req = required }) => (labelStyle === "caps"
@@ -120,12 +128,12 @@ export default function LocationFields({
 
   return (
     <div data-testid={`${testId}-fields`} className="col-span-full space-y-2">
-      {!sampaiKota && <div className={grid}>
+      {negaraTampil && <div className={grid}>
         <div><L>Negara</L>
           <KNSelect data-testid={`${testId}-country`} className={kelas} value={cc} onValueChange={setCountry}
             options={countries.map((c) => ({ value: c.code, label: c.name }))} placeholder="Negara" /></div>
         {cc !== "ID" && (
-          <div><L>Kode pos</L><input data-testid={`${testId}-postal-foreign`} className={kelas} value={value.postal_code || ""} onChange={(e) => change({ postal_code: e.target.value })} placeholder="Kode pos" />
+          <div><L req={required && !cukupKota}>Kode pos</L><input data-testid={`${testId}-postal-foreign`} className={kelas} value={value.postal_code || ""} onChange={(e) => change({ postal_code: e.target.value })} placeholder="Kode pos" />
             <Err at="postal" /></div>
         )}
       </div>}
@@ -144,7 +152,7 @@ export default function LocationFields({
               options={districts.map((d) => ({ value: d.code, label: d.name }))} placeholder={value.city_code ? "Pilih kecamatan" : "Pilih kota dahulu"} /></div>}
           {!sampaiKota && <div>
             <div className="flex items-baseline justify-between gap-2">
-              <L>Kode pos</L>
+              <L req={required && !kodePosOpsional}>Kode pos</L>
               {value.city_code && (
                 <button type="button" data-testid={`${testId}-postal-mode`} className={toggleCls}
                   onClick={() => { setTyping((t) => !t); setQuickMsg(""); }}>
@@ -165,11 +173,14 @@ export default function LocationFields({
             {quickMsg && <p data-testid={`${testId}-postal-quick-msg`} className="mt-0.5 text-[10.5px] text-[#6B6B73]">{quickMsg}</p>}
             <Err at="postal" />
           </div>}
+          {luarNegeri && !negaraTampil && (
+            <button type="button" className="ghost-button btn-sm col-span-full justify-self-start" data-testid={`${testId}-luar-negeri`} onClick={() => setPilihNegara(true)}>Toko di luar negeri</button>)}
         </div>
       ) : (
         <div className={grid}>
           <div><L req={false}>Provinsi / Negara bagian</L><input data-testid={`${testId}-province-foreign`} className={kelas} value={value.province || ""} onChange={(e) => change({ province: e.target.value })} /></div>
-          <div><L req={false}>Kota</L><input data-testid={`${testId}-city-foreign`} className={kelas} value={value.city || ""} onChange={(e) => change({ city: e.target.value })} /></div>
+          <div><L req={required && cukupKota}>Kota</L><input data-testid={`${testId}-city-foreign`} className={kelas} value={value.city || ""} onChange={(e) => change({ city: e.target.value })} />
+            <Err at="city" /></div>
         </div>
       )}
     </div>
