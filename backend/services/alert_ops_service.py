@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from db import db
 from services.notification_service import create_notification
@@ -274,10 +274,48 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
     return created
 
 
+async def notify_pasokan_gugur(order: Dict[str, Any], product_id: str, qty: float, dari: List[str],
+                               pengganti: List[Dict[str, Any]]) -> int:
+    """G5-B — kedatangan yang sudah dijanjikan ke pesanan ini berkurang, batal, ditutup kurang, atau ditolak periksa mutu:
+    tercatat di riwayat pesanannya, dan sales pesanan (salinan: penerima "Barang Pending siap") diberi tahu."""
+    from core_utils import now_iso
+    from services.digest_service import _fmt_tanggal
+    from services.doc_events import catat_kejadian
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1, "sku": 1, "base_unit": 1}) or {}
+    unit, asal = prod.get("base_unit") or "", " dan ".join(dict.fromkeys(dari)) or "kedatangan sebelumnya"
+    ganti = ", ".join(f"{_qty(k['qty'])} {unit} dari {k['number'] or k['label']}"
+                      + (f" (perkiraan {_fmt_tanggal(k['eta'])})" if k["eta"] else "") for k in pengganti)
+    kurang = round(qty - sum(k["qty"] for k in pengganti), 2)
+    isi = (f"{prod.get('name') or prod.get('sku') or product_id} {_qty(qty)} {unit} tidak jadi dipenuhi dari {asal}."
+           + (f" Penggantinya {ganti}." if ganti else "")
+           + (f" {_qty(kurang)} {unit} belum ada pasokannya: perlu dibeli." if kurang > EPS else ""))
+    await catat_kejadian("sales_order", {**order, "updated_at": now_iso()}, "Pasokan berkurang", aktor="Sistem", catatan=isi)
+    kw = {"notif_type": "pasokan_gugur", "title": f"Pasokan pesanan {order.get('number', '')} berkurang",
+          "body": f"{isi} Kabari {order.get('customer_name') or 'pelanggan'} bila tanggalnya berubah."}
+    ref = f"pasokan_gugur:{order.get('id')}:{product_id}:{asal}:{qty:g}"
+    n = await _kabari_sales(order, ref, severity="warning", **kw)
+    return n + len(await policy.notify("backorder_ready", order.get("entity_id"), ref=f"{ref}:mgr", severity="info",
+                                       link="orders", dedupe_scope="day", doc_type="sales_order", doc_id=order.get("id") or "", **kw))
+
+
+async def _segarkan_ikatan() -> None:
+    """G5-B — pengaman: pasokan yang berubah tanpa memanggil `kedatangan_berubah` (makloon, antar-PT, pindah gudang, atau
+    proses yang mati) tetap sampai ke pesanan yang menunggunya."""
+    from services import alokasi_pesanan as ap
+    per: Dict[str, set] = {}
+    async for o in db.sales_orders.find(pending_stock_query(), {"_id": 0, "entity_id": 1, "backorders.product_id": 1}):
+        per.setdefault(o.get("entity_id") or "", set()).update(b.get("product_id") for b in o.get("backorders") or [])
+    for ent, pids in per.items():
+        urut = sorted(p for p in pids if p)
+        for i in range(0, len(urut), 25):
+            await ap.segarkan_ikatan(ent, urut[i:i + 25])
+
+
 async def job_backorder_ready() -> Dict[str, Any]:
     """Pesanan Pending yang barangnya sudah ada di gudang (siap dibagikan)."""
     from services.backorder_service import isi_yang_tertunda
     tertunda = await isi_yang_tertunda()   # G1-D — pesanan yang terkunci saat barangnya tiba diisi lagi lebih dulu
+    await _segarkan_ikatan()
     orders = await db.sales_orders.find(
         pending_stock_query(),   # R5 — dulu SO kedaluwarsa/selesai ber-penanda basi ikut dipindai
         {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,

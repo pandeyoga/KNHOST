@@ -2,7 +2,8 @@ import { formatCurrency, formatDate, formatDateShort, formatDateTime, formatQty 
 import { docStatusLabel } from "../../utils/docStatus";
 import { sisaWaktu, teksBatas } from "../../utils/keepPending";
 import StatusBadge from "../../components/StatusBadge";
-import { teksPerkiraan } from "../../components/StokSales";
+import { teksKapan, teksPerkiraan } from "../../components/StokSales";
+import { TEKS_TAHAP } from "../../utils/pasokan";
 
 /** Definisi kolom Keep & Pending: per barang, per pesanan, dan siapa saja di balik satu barang. */
 const NADA = { danger: "font-semibold text-kn-danger-text", warning: "font-semibold text-kn-warning-text", "": "" };
@@ -19,7 +20,7 @@ const TANPA_PASOKAN = "belum ada pasokannya";
 /** Dari mana barang yang ditunggu satu pesanan: terikat ke kedatangan, perkiraan menurut antrean, lot lain, atau belum ada. */
 const asalBarang = (o, unit) => [
   ...(o.kedatangan || []).flatMap((a) => {
-    const dok = [DARI[a.source] || a.label, a.number].filter(Boolean).join(" "), kapan = teksPerkiraan(a.eta), kira = Math.round((a.qty - a.terikat) * 100) / 100;
+    const dok = [DARI[a.source] || a.label, a.number].filter(Boolean).join(" "), kapan = teksKapan(a), kira = Math.round((a.qty - a.terikat) * 100) / 100;
     return [a.terikat > 0 && { teks: `${jumlah(a.terikat, unit)} terikat ke ${dok}, ${kapan}` }, kira > 0 && { teks: `${jumlah(kira, unit)} perkiraan dari ${dok}, ${kapan}` }];
   }),
   o.ditahan_lot > 0 && { teks: `${jumlah(o.ditahan_lot, unit)} ${LOT_LAIN}` },
@@ -80,7 +81,7 @@ export const kolomKeepBarang = (rows) => [
 
 const duaBaris = (atas, bawah) => <span className="block">{atas}{bawah && <span className="block text-fs-12 font-normal text-kn-text-2">{bawah}</span>}</span>;
 const dariKedatangan = (b) => {
-  const kira = b.perkiraan > 0 && `${jumlah(b.perkiraan, b.unit)} perkiraan`, kapan = teksPerkiraan(b.eta), dekat = b.eta && (kapan.startsWith("terlambat") ? kapan : `terdekat ${kapan}`);
+  const kira = b.perkiraan > 0 && `${jumlah(b.perkiraan, b.unit)} perkiraan`, kapan = teksPerkiraan(b.eta), dekat = TEKS_TAHAP[b.tahap] || (b.eta && (kapan.startsWith("terlambat") ? kapan : `terdekat ${kapan}`));
   if (!(b.terikat > 0)) return kira ? duaBaris(kira, dekat) : "Belum ada";
   return duaBaris(`${jumlah(b.terikat, b.unit)} terikat`, [kira, dekat].filter(Boolean).join(", "));
 };
@@ -117,7 +118,7 @@ export const kolomPesanan = (keadaan, tp, rows) => [
   { key: "barang", header: "Barang", priority: 1, wrap: true, mobileWrap: true, lebar: 240, render: (r) => <IsiBarang r={r} /> },
   keadaan === "keep"
     ? { key: "sampai", header: "Ditahan sampai", priority: 2, render: (r) => duaBaris(<Sisa r={r} testId={`${tp}-sisa-${r.order_id}`} />, `sejak ${formatDateShort(r.sejak)}`) }
-    : { key: "eta", header: "Perkiraan datang", priority: 2, render: (r) => duaBaris(r.eta ? teksPerkiraan(r.eta) : "Belum ada", `dipesan ${formatDateShort(r.created_at)}`) },
+    : { key: "eta", header: "Perkiraan datang", priority: 2, render: (r) => duaBaris(TEKS_TAHAP[r.tahap] || (r.eta ? teksPerkiraan(r.eta) : "Belum ada"), `dipesan ${formatDateShort(r.created_at)}`) },
   STATUS,
 ];
 
@@ -164,4 +165,4 @@ export const UNDUH_PESANAN = [
 ];
 export const barisUnduhPesanan = (rows, keadaan) => rows.map((r) => ({
   nomor: r.number, pelanggan: r.customer_name, sales: r.sales_name, status: docStatusLabel(r.status), isi: isiBarang(r), umur: r.age_days,
-  ket: keadaan === "pending" ? (r.eta ? formatDate(r.eta) : "Belum ada kedatangan") : teksBatas(r), nilai: r.grand_total }));
+  ket: keadaan === "pending" ? (TEKS_TAHAP[r.tahap] || (r.eta ? formatDate(r.eta) : "Belum ada kedatangan")) : teksBatas(r), nilai: r.grand_total }));

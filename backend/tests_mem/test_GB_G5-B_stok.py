@@ -163,6 +163,19 @@ async def test_katalog_sales_memakai_jumlah_bebas(dunia):
     assert p["entity_incoming_qty"] == 1400 and p["entity_incoming_free_qty"] == 930
 
 
+async def test_katalog_semua_pt_menulis_yang_bebas_di_pt_pelanggan(klien, sesi, dunia):
+    """"Semua PT" + pelanggan Kanda: katalog diminta untuk PT pelanggan, jadi yang akan datang = angka PT itu, bukan grup."""
+    h = {**await sesi("admin@kainnusantara.id"), "X-Entity-Id": "all"}
+
+    async def bebas(**par):
+        r = await klien.get("/api/products/katalog", headers=h, params={"ids": P, "per": "barang", **par})
+        assert r.status_code == 200, r.text
+        [x] = r.json()["items"]
+        return x.get("entity_incoming_free_qty"), x["incoming_restock_qty"]
+    assert (await bebas(entity_id=KANDA), await bebas(entity_id=KSC)) == ((500, 1350), (930, 1350))
+    assert await bebas() == (None, 1350), "tanpa pelanggan = jumlah grup"
+
+
 async def test_ekatalog_memakai_yang_masih_bebas(dunia):
     """E-katalog hanya memakai kedatangan yang masih punya sisa bebas (tanpa angka stok)."""
     from services.ekatalog_barang import stok_teks

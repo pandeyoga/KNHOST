@@ -4,6 +4,7 @@ import { blocksOrder, lifecycleLabel } from "../../utils/lifecycle";
 import { onImageError, productImage } from "../../utils/productImage";
 import { displaySku, maskedSkuTitle } from "./skuDisplay";
 import { hargaKartu } from "./hargaKartu";
+import { datangKartu } from "./datangKartu";
 import StockFigures, { figuresForGroup } from "../../components/StockFigures";
 import { variantLabel } from "../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../components/TitikWarna";
@@ -21,7 +22,7 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
   const rep = group.base;
   const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
   // G5-B (S11) — hanya bagian yang belum terikat pesanan; yang terikat ada di rincian stok.
-  const datangBebas = group.variants.reduce((s, v) => s + Number(v.entity_incoming_free_qty ?? v.incoming_restock_qty ?? 0), 0);
+  const datangBebas = datangKartu(group);
   // FIX-2 (B1 UI-06/UI-40, B3a STK-10/STK-13) — dua angka {LOKAL, GLOBAL} dari satu layanan; ambang "stok rendah"
   // dari server (dulu ≤ 40 diketik di sini, server < 100). Tombol jual mati hanya bila GLOBAL habis.
   const fig = figuresForGroup(group, { siteStock, siteName, entityName: group.stockEntityName });

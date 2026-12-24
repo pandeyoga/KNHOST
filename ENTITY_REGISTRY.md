@@ -5585,10 +5585,14 @@ Aturan:      `sorotan` membaca tanda lama `products.is_featured*` sampai isinya 
 Indeks:      (entity_id, urutan); uq_id
 ```
 
-ℹ️ G5-B — `sales_orders.backorders[].kedatangan` = [{source (po | interco | transfer | makloon), doc_id, label, number, eta, qty, at}]:
-bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya oleh `alokasi_pesanan.ikat_kedatangan` (pembagian dari
-`pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. Yang belum ada
-pasokannya = `backorder_qty` dikurangi ini, dihitung `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`).
+ℹ️ G5-B — `sales_orders.backorders[].kedatangan` = [{source (po | interco | transfer | makloon), doc_id, label, number, eta, qty, at, dipegang}],
+satu per dokumen: bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya oleh `alokasi_pesanan._tulis_ikatan`
+(`ikat_kedatangan` saat pesanan disimpan, `kedatangan_berubah` saat PO disetujui/diubah/ditutup/batal atau hasil QC keluar; pembagian dari
+`pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. `dipegang` = roll
+dokumen itu yang sudah di tangan pesanan saat ditulis. Yang belum ada pasokannya = `backorder_qty` dikurangi ini, dihitung
+`pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`); kedatangannya bertanda `tahap` (hanya di jawaban):
+periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), setuju_ulang (PO diubah, menunggu persetujuan), atau kosong. Janji yang gugur →
+doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
 
 #### todo_tasks / todo_templates  [G4-E (N5-1), G8-B — Tugas manual, berulang, dan otomatis per staf]
 ```

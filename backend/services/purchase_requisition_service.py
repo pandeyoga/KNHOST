@@ -484,6 +484,12 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             if gap > 0 and it.get("product_id"):
                 on_order[it["product_id"]] = on_order.get(it["product_id"], 0.0) + gap
 
+    # G5-B — yang sudah tiba dan menunggu periksa mutu belum "Tersedia" dan bukan lagi sisa PO: tetap barang yang sudah dibeli.
+    from services.pasokan_bebas import di_karantina
+    for r in await di_karantina():
+        if not entity_id or entity_id == "all" or r["owner_entity_id"] == entity_id:
+            on_order[r["product_id"]] = on_order.get(r["product_id"], 0.0) + r["qty"]
+
     # R1-05 — on_request per produk (Σ qty PR TERBUKA yang belum dikonversi ke PO),
     #   owner-scoped bila entity_id. Tanpa ini, item yang SUDAH punya PR tetap muncul
     #   di saran reorder → risiko PR ganda (bug R1-05). Sekaligus kumpulkan nomor PR

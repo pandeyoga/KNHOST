@@ -18,6 +18,8 @@ sampai toko menyetujui (`sales_orders.lot_approvals`: siapa di toko, siapa yang 
   simpan_pesanan               SATU pintu tulis `sales_orders.backorders`: roll yang ditahan menunggu persetujuan toko
                                dilepas begitu kekurangannya hilang atau mengecil (dijaga penjaga yang sama).
   ikat_kedatangan              kekurangan yang bisa ditutup barang yang akan datang diikat ke dokumennya (G5-B).
+  kedatangan_berubah           PO lahir, disetujui, berubah, atau batal: ikatan semua pesanan yang menunggu barangnya
+                               dihitung ulang, dan sales pesanan yang janjinya gugur diberi tahu.
 Pilihan saat checkout ada di `services/lot_checkout.py`; pencatatan persetujuan toko di `backorder_service.setujui_lot`.
 """
 from __future__ import annotations
@@ -438,10 +440,10 @@ async def _kunci_kedatangan(entity_id: str, product_ids: Iterable[str]):
 async def ikat_kedatangan(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     """G5-B — ikat bagian kekurangan pesanan ini yang bisa ditutup barang yang akan datang, supaya barang yang sama tidak
     dijanjikan dua kali. Pembagiannya dari `pasokan_bebas.baris` (satu hitungan); di sini hanya dicatat di baris
-    kekurangannya (`kedatangan`: [{source, doc_id, label, number, eta, qty, at}]), di bawah kunci per barang × PT: dua
-    pesanan bersamaan dilayani bergiliran dan yang kedua hanya mendapat sisanya. Ikut hilang bersama baris itu (batal,
-    dilepas, terisi). Selebihnya tetap Pending "belum ada pasokan". Tidak pernah menggagalkan pesanan: kalau tidak
-    sempat mengikat, kekurangannya tetap di antrean. → `pasokan_bebas.pasokan_pesanan`; `order["backorders"]` diperbarui."""
+    kekurangannya (`kedatangan`, lihat `_tulis_ikatan`), di bawah kunci per barang × PT: dua pesanan bersamaan dilayani
+    bergiliran dan yang kedua hanya mendapat sisanya. Ikut hilang bersama baris itu (batal, dilepas, terisi). Selebihnya
+    tetap Pending "belum ada pasokan". Tidak pernah menggagalkan pesanan: kalau tidak sempat mengikat, kekurangannya tetap
+    di antrean. → `pasokan_bebas.pasokan_pesanan`; `order["backorders"]` diperbarui."""
     from services import pasokan_bebas as pb
     if not pb.kekurangan_pesanan(order):
         return []
@@ -450,27 +452,112 @@ async def ikat_kedatangan(order: Dict[str, Any]) -> List[Dict[str, Any]]:
             order["backorders"] = (await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "backorders": 1}) or {}
                                    ).get("backorders") or []
             pasokan = await pb.pasokan_pesanan(order)
-            sisa = {p["product_id"]: [dict(k) for k in p["kedatangan"]] for p in pasokan}
-            for b in order["backorders"]:
-                butuh = float(b.get("backorder_qty") or 0)
-                if b.get("status") == "fulfilled" or butuh <= EPS or not b.get("id"):
-                    continue
-                lama = {(k["source"], k["doc_id"]): k.get("at") for k in b.get("kedatangan") or []}
-                baru = []
-                for k in sisa.get(b.get("product_id")) or []:
-                    n = round(min(k["qty"], butuh), 2)
-                    if n > EPS:
-                        baru.append({**k, "qty": n, "at": lama.get((k["source"], k["doc_id"])) or now_iso()})
-                        k["qty"], butuh = round(k["qty"] - n, 2), round(butuh - n, 2)
-                if baru != (b.get("kedatangan") or []):
-                    await db.sales_orders.update_one(
-                        {"id": order["id"], "backorders": {"$elemMatch": {"id": b["id"], "backorder_qty": b["backorder_qty"]}}},
-                        {"$set": {"backorders.$.kedatangan": baru}})
-                    b["kedatangan"] = baru
-            return pasokan
+            gugur = await _tulis_ikatan([(order, pasokan)])
+        await _kabari_gugur(gugur)
+        return pasokan
     except Exception as exc:  # noqa: BLE001 — pesanan sudah tersimpan
         logger.warning("[alokasi] kedatangan untuk %s belum terikat: %s", order.get("number"), exc)
         return []
+
+
+async def kedatangan_berubah(dok: Optional[Dict[str, Any]], *product_ids: str) -> None:
+    """Pasokan sebuah dokumen berubah (PO lahir, disetujui, naik, mundur, ditutup kurang, batal, atau hasil periksa mutunya
+    keluar) → ikatan pesanan yang menunggu barangnya mengikuti saat itu juga, menurut antrean yang berlaku. Dulu PO yang
+    dibuat sesudah pesanan disimpan tetap "perkiraan" sampai pesanannya disimpan lagi. Tidak pernah menggagalkan aksinya."""
+    if not dok:
+        return
+    ids = {*product_ids, *(i.get("product_id") for i in dok.get("items") or [])}
+    async for so in db.sales_orders.find({"has_backorder": True, "backorders.kedatangan.doc_id": dok["id"]},
+                                         {"_id": 0, "backorders.product_id": 1, "backorders.kedatangan.doc_id": 1}):
+        ids |= {b["product_id"] for b in so["backorders"] if any(k["doc_id"] == dok["id"] for k in b.get("kedatangan") or [])}
+    await segarkan_ikatan(dok.get("entity_id") or "", ids)
+
+
+async def segarkan_ikatan(entity_id: str, product_ids: Iterable[str]) -> None:
+    """Hitung ulang ikatan SEMUA pesanan PT itu yang menunggu barang-barang ini, sekali jalan di bawah kunci yang sama
+    dengan simpan pesanan."""
+    from services import pasokan_bebas as pb
+    from services.backorder_service import ACTIVE
+
+    async def menunggu(pids: List[str]) -> List[Dict[str, Any]]:
+        return await db.sales_orders.find(
+            {"has_backorder": True, "status": {"$in": ACTIVE}, "entity_id": entity_id, "backorders.product_id": {"$in": pids}},
+            {"_id": 0, "id": 1, "number": 1, "status": 1, "entity_id": 1, "customer_id": 1, "customer_name": 1, "sales_id": 1,
+             "sales_team": 1, "backorders": 1}).sort([("created_at", 1), ("id", 1)]).to_list(None)
+    ids = [p for p in dict.fromkeys(product_ids) if p]
+    try:
+        kurang = {p for o in await menunggu(ids) for p in pb.kekurangan_pesanan(o)} if ids else set()
+        ids = [p for p in ids if p in kurang]
+        if not ids:
+            return
+        async with _kunci_kedatangan(entity_id, ids):
+            rows = await pb.baris(ids)
+            gugur = await _tulis_ikatan([(o, [p for p in await pb.pasokan_pesanan(o, rows) if p["product_id"] in ids])
+                                         for o in await menunggu(ids)])
+        await _kabari_gugur(gugur)
+    except Exception as exc:  # noqa: BLE001 — dokumennya sudah tersimpan; job "Barang Pending Siap" mengulang
+        logger.warning("[alokasi] ikatan kedatangan PT %s belum disegarkan: %s", entity_id, exc)
+
+
+async def _tulis_ikatan(daftar: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]) -> List[Dict[str, Any]]:
+    """Satu-satunya penulis `sales_orders.backorders[].kedatangan`, dipanggil di bawah `_kunci_kedatangan`:
+    [{source, doc_id, label, number, eta, qty, at, dipegang}] satu per dokumen. `dipegang` = roll dokumen itu yang sudah di
+    tangan pesanan saat ditulis; yang bertambah sesudahnya berarti janjinya dipenuhi, bukan gugur. → janji yang gugur."""
+    from services import pasokan_bebas as pb
+    dok = {(k["source"], k["doc_id"]) for o, pasokan in daftar for k in
+           [*(k for b in o["backorders"] for k in b.get("kedatangan") or []), *(k for p in pasokan for k in p["kedatangan"])]}
+    pegang = await pb.dipegang(dok, {p["product_id"] for _, ps in daftar for p in ps}, [o["id"] for o, _ in daftar]) if dok else {}
+    gugur: List[Dict[str, Any]] = []
+    for order, pasokan in daftar:
+        for p in pasokan:
+            pid, sisa = p["product_id"], [dict(k) for k in p["kedatangan"]]
+            lama: Dict[Tuple[str, str], Dict[str, Any]] = {}
+            baru: Dict[Tuple[str, str], Dict[str, Any]] = {}
+            for b in order["backorders"]:
+                butuh = float(b.get("backorder_qty") or 0)
+                if b.get("product_id") != pid or b.get("status") == "fulfilled" or butuh <= EPS or not b.get("id"):
+                    continue
+                dulu = {(k["source"], k["doc_id"]): k for k in b.get("kedatangan") or []}
+                isi: Dict[Tuple[str, str], Dict[str, Any]] = {}
+                for k in sisa:
+                    n, d = round(min(k["qty"], butuh), 2), (k["source"], k["doc_id"])
+                    if n <= EPS:
+                        continue
+                    k["qty"], butuh = round(k["qty"] - n, 2), round(butuh - n, 2)
+                    x = isi.setdefault(d, {**{f: k[f] for f in ("source", "doc_id", "label", "number", "eta")}, "qty": 0.0,
+                                           "at": (dulu.get(d) or {}).get("at") or now_iso(),
+                                           "dipegang": round(pegang.get((order["id"], pid, d), 0.0), 2)})
+                    x.update(qty=round(x["qty"] + n, 2), **({f: k[f] for f in ("label", "eta")} if k["eta"] else {}))
+                if list(isi.values()) != (b.get("kedatangan") or []):
+                    res = await db.sales_orders.update_one(
+                        {"id": order["id"], "backorders": {"$elemMatch": {"id": b["id"], "backorder_qty": b["backorder_qty"]}}},
+                        {"$set": {"backorders.$.kedatangan": list(isi.values())}})
+                    if not res.matched_count:   # pesanannya baru saja diubah: penyimpannya sendiri yang mengikat
+                        continue
+                    b["kedatangan"] = list(isi.values())
+                for semua, bagian in ((lama, dulu), (baru, isi)):
+                    for d, k in bagian.items():
+                        semua[d] = {**k, "qty": round((semua.get(d) or {}).get("qty", 0.0) + k["qty"], 2)}
+            for d, k in lama.items():   # yang sudah sampai ke tangan pesanan bukan janji lagi
+                k["qty"] = round(k["qty"] - max(pegang.get((order["id"], pid, d), 0.0) - float(k.get("dipegang") or 0), 0.0), 2)
+            masih = sum(min(max(k["qty"], 0.0), (baru.get(d) or {}).get("qty", 0.0)) for d, k in lama.items())
+            hilang = round(min(sum(max(k["qty"], 0.0) for k in lama.values()), p["kurang"] - p["ditahan_lot"]) - masih, 2)
+            if hilang > EPS:
+                beda = {d: round((baru.get(d) or {}).get("qty", 0.0) - (lama.get(d) or {}).get("qty", 0.0), 2) for d in {**lama, **baru}}
+                gugur.append({"order": order, "product_id": pid, "qty": hilang,
+                              "dari": [k["number"] or k["label"] for d, k in lama.items() if beda[d] < -EPS],
+                              "pengganti": [{**k, "qty": min(beda[d], hilang)} for d, k in baru.items() if beda[d] > EPS]})
+    return gugur
+
+
+async def _kabari_gugur(gugur: List[Dict[str, Any]]) -> None:
+    """Di luar kunci: pemberitahuan tidak boleh menahan pesanan lain."""
+    from services import alert_ops_service as ops
+    for g in gugur:
+        try:
+            await ops.notify_pasokan_gugur(**g)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[alokasi] kabar pasokan %s gagal diabaikan: %s", g["order"].get("number"), exc)
 
 
 async def rapikan_tahanan(order: Dict[str, Any]) -> int:

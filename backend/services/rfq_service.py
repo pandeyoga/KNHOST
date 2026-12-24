@@ -280,6 +280,8 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
                               note="realisasi permintaan pembelian lewat RFQ")
     if not needs_approval:
         await _create_inbound_tasks_for_po(po)
+        from services.alokasi_pesanan import kedatangan_berubah
+        await kedatangan_berubah(po)   # G5-B — sama dengan PO dari pintu lain
     else:
         try:
             from services.notification_service import notify_po_awaiting_approval
