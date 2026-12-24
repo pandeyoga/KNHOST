@@ -813,6 +813,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if _pesanan_bs:   # BSK — penanda Pesanan BS (spec §6.6); tanpa field = pesanan reguler
         order["quality_class"] = "bs"
     await db.sales_orders.insert_one(order)
+    pasokan = await ap.ikat_kedatangan(order)   # G5-B — yang benar-benar terikat; sisanya Pending "belum ada pasokan"
     await customer_balance_service.refresh_safe(order["customer_id"], order["entity_id"])   # PLG-T6
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):
         from services import sample_sale_service as _smpi   # L06 LN-061-T01 — ownership dulu
@@ -853,7 +854,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         **({"tax_override": tax_mode, "tax_override_reason": tax_reason,
             "tax_override_by": order["tax_override_by"]} if tax_mode else {}),
     })
-    return strip_cost_fields(safe_doc(order), actor.get("role"))
+    return {**strip_cost_fields(safe_doc(order), actor.get("role")), "pasokan": pasokan}
 
 
 @router.get("/sales-orders/{order_id}")
@@ -880,6 +881,8 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
         logging.getLogger(__name__).warning(
             "E9.2 janji pasokan antar-PT gagal dimuat utk order %s: %s", order_id, exc)
         doc["interco_supply"] = []
+    from services.pasokan_bebas import pasokan_pesanan
+    doc["pasokan"] = await pasokan_pesanan(order)   # G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
     return doc
 
 
