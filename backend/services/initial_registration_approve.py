@@ -84,7 +84,8 @@ def _roll_stamp(session: Dict[str, Any], line: Dict[str, Any], actor: str) -> Di
             "updated_at": now_iso()}
 
 
-async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, Any], actor: str) -> Dict[str, Any]:
+async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, Any], actor: str,
+                 tanda: Dict[str, Any]) -> Dict[str, Any]:
     from services import stock_count_roll_service as rcs
     key, ref = f"reg_{old['id']}", f"{session['id']}:reg:{old['id']}"
     out = await rcs.resume_roll_op(session, key, CONFLICT)
@@ -105,7 +106,7 @@ async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, A
         if line["bin_id"] != old.get("bin_id"):
             moves.append({"qty": 0.0, "type": "cycle_count_relocation", "extra": {"from_bin_id": old.get("bin_id"), "to_bin_id": line["bin_id"]}})
         if abs(diff) > EPS:
-            moves.append({"qty": diff, "type": "cycle_count_adjustment", "extra": {}})
+            moves.append({"qty": diff, "type": "cycle_count_adjustment", "extra": dict(tanda)})
         roll = {k: old.get(k) for k in rcs.ROLL_FIELDS if k != "_id"}
         result = {"status": "applied", "roll_id": old["id"], "roll_no": old.get("roll_no"), "reused": True,
                   "old_qty": float(old["length_remaining"]), "qty": new_qty, "qty_diff": diff,
@@ -116,14 +117,16 @@ async def _reuse(session: Dict[str, Any], line: Dict[str, Any], old: Dict[str, A
     return out
 
 
-async def _create(session: Dict[str, Any], line: Dict[str, Any], cost: float, actor: str) -> Dict[str, Any]:
+async def _create(session: Dict[str, Any], line: Dict[str, Any], cost: float, actor: str,
+                  tanda: Dict[str, Any]) -> Dict[str, Any]:
     from services.roll_service import create_inbound_roll
     rid = new_roll_id(session["id"], line["id"])
     roll = await create_inbound_roll(
         line["product_id"], session["warehouse_id"], line["owner_entity_id"], round(float(line["qty"]), 4), roll_id=rid,
         bin_id=line["bin_id"], acquired_via="initial_registration", ref_id=session["id"], created_by=actor, unit_cost=cost,
         lot=line.get("lot") or f"REG-{session['id'][-8:].upper()}", dye_lot=line.get("dye_lot") or "", lot_source="adjustment",
-        lot_source_ref={"type": "initial_registration", "session_id": session["id"], "line_id": line["id"]})
+        lot_source_ref={"type": "initial_registration", "session_id": session["id"], "line_id": line["id"]},
+        movement_meta=tanda or None)
     await db.inventory_rolls.update_one({"id": rid}, {"$set": {**_roll_stamp(session, line, actor),
                                                                "bin_code": line.get("bin_code", "")}})
     return {"status": "applied", "roll_id": rid, "roll_no": roll.get("roll_no"), "reused": False,
@@ -137,16 +140,17 @@ async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, ac
     from services.roll_service import rebuild_balance
     sid = session["id"]
     old_ids = {r["id"] for r in g["old"]}
-    # G1-I (X1-17) — PT mode adaptasi, dibaca sebelum menulis
+    # G1-I (X1-17) — PT mode adaptasi: dibaca sebelum menulis; mutasinya bertanda `adaptasi`, sama dengan opname
     tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(g["owner_entity_id"])
+    tanda = {"adaptasi": True} if tanpa else {}
     lines_out: List[Dict[str, Any]] = []
     exceptions: List[Dict[str, Any]] = []
     for ln in g["lines"]:
         if ln.get("status") == "applied":
             lines_out.append(ln.get("result") or {})
             continue
-        r = await (_reuse(session, ln, ln["reuse_roll"], actor) if ln.get("reuse_roll")
-                   else _create(session, ln, float(g["unit_cost"] or 0), actor))
+        r = await (_reuse(session, ln, ln["reuse_roll"], actor, tanda) if ln.get("reuse_roll")
+                   else _create(session, ln, float(g["unit_cost"] or 0), actor, tanda))
         if r.get("status") == "applied":
             t = await link_tag(session, r["roll_id"], ln, actor, old_ids)
             r = {**r, "tag_id": t.get("tag_id")} if t["ok"] else {**r, "status": "exception", "message": t["message"]}
