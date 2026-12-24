@@ -610,6 +610,23 @@ async def repost_gl(return_pair_id: str, actor: str = "") -> Dict[str, Dict[str,
                                  sides=_return_sides(returner, receiver), created_by=actor or "system")
 
 
+async def lanjutkan_setuju(return_pair_id: str, actor: str = "") -> Dict[str, Dict[str, str]]:
+    """Posting Gagal (`interco_return`) — retur yang sudah disetujui tetapi jurnalnya gagal, atau prosesnya mati sebelum
+    jurnal: terbitkan sisi yang kurang, lalu nilai retur di transaksi asal, saldo, dan eliminasi dihitung ulang. Kunci yang
+    sama dengan `approve`: yang masih berjalan (atau kuncinya belum dilepas) → 409."""
+    from services import atomic_claim as _saga
+    returner, _ = await _pair_docs(return_pair_id)
+    terkunci = await _saga.claim(COLL, returner["id"], "interco_return_repost",
+                                 precondition={"status": {"$in": list(COUNTED)}}, actor=actor)
+    try:
+        async with ics.kunci_pasangan(returner["origin_pair_id"], "interco_return_repost", actor):
+            res = await repost_gl(return_pair_id, actor)
+            await _refresh_origin(returner)
+    finally:
+        await _saga.release(COLL, returner["id"], terkunci[_saga.LOCK]["token"])
+    return res
+
+
 async def _post_doc_gl(return_pair_id: str, actor: str) -> Dict[str, Any]:
     """Pemanggil lama → `repost_gl` (PK-06: per sisi, tanpa penjaga "penjual ATAU pembeli")."""
     res = await repost_gl(return_pair_id, actor)

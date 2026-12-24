@@ -126,8 +126,13 @@ async def _retry_contra_bon(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
 
 
 async def _retry_interco_transaction(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    from services.interco_service import repost_gl
-    _gagal_dari(await repost_gl(doc["pair_id"], actor["name"]))
+    from services.interco_service import lanjutkan_konfirmasi
+    _gagal_dari(await lanjutkan_konfirmasi(doc["pair_id"], actor["name"]))
+
+
+async def _retry_interco_cancel(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    from services.interco_service import lanjutkan_batal
+    _gagal_dari(await lanjutkan_batal(doc["pair_id"], actor["name"]))
 
 
 async def _retry_interco_adj(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
@@ -136,8 +141,8 @@ async def _retry_interco_adj(doc: Dict[str, Any], actor: Dict[str, Any]) -> None
 
 
 async def _retry_interco_return(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    from services.interco_return_service import repost_gl
-    _gagal_dari(await repost_gl(doc["return_pair_id"], actor["name"]))
+    from services.interco_return_service import lanjutkan_setuju
+    _gagal_dari(await lanjutkan_setuju(doc["return_pair_id"], actor["name"]))
 
 
 async def _retry_interco_settlement(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
@@ -765,6 +770,12 @@ async def _retry_store_credit(doc: Dict[str, Any], actor: Dict[str, Any]) -> Non
     await ulang_jurnal(doc["id"], actor)
 
 
+async def _retry_store_credit_redeem(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G1-F putaran 2 (K1) — pemakaian saldo kredit yang prosesnya mati di tengah: langkah yang kurang saja."""
+    from services.store_credit_service import lanjutkan_tebus
+    await lanjutkan_tebus(doc["id"], actor)
+
+
 async def _retry_finance_case(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """PK-25 — kasus keuangan yang penyelesaiannya tersimpan (niat `pending`) tetapi jurnalnya gagal: `resolve` dipanggil
     lagi dengan isi niat yang tersimpan — efek yang sudah jadi dipakai ulang (id tetap), jurnal ber-kunci per kejadian
@@ -925,13 +936,23 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "contra_bon", "posters": ("post_contra_bon_deduction",), "retry": _retry_contra_bon},
     # PK-06 — jurnal kembar antar-PT, satu baris per SISI (PT) yang gagal; jurnalnya lewat `twin_journal.post_twin`
+    # G1-F putaran 2 — `pending` ikut tampil: status sudah berubah tetapi prosesnya mati sebelum jurnalnya terbit. Selagi
+    # masih diproses, Ulang ditolak kunci dokumennya (409).
     "interco_transaction": {
-        "label": "Transaksi Antar-PT", "collection": "interco_transactions", "failed_query": {"gl_status": "failed"},
+        "label": "Transaksi Antar-PT", "collection": "interco_transactions",
+        "failed_query": {"gl_status": {"$in": ["failed", "pending"]}},
         "entity_field": "entity_id", "number_field": "number", "amount_field": _NOMINAL_LAMA,
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "interco_transaction", "posters": (), "retry": _retry_interco_transaction},
+    "interco_cancel": {   # jurnal pembalik transaksi antar-PT yang dibatalkan, per sisi
+        "label": "Batal Transaksi Antar-PT", "collection": "interco_transactions",
+        "failed_query": {"status": "cancelled", "gl_status_batal": {"$in": ["failed", "pending"]}},
+        "entity_field": "entity_id", "number_field": "number", "amount_field": _NOMINAL_LAMA,
+        "status_field": "gl_status_batal", "error_field": "gl_error_batal", "failed_at_field": "updated_at",
+        "doc_type": "interco_transaction", "posters": (), "retry": _retry_interco_cancel},
     "interco_return": {
-        "label": "Retur Antar-PT", "collection": "interco_returns", "failed_query": {"gl_status": "failed"},
+        "label": "Retur Antar-PT", "collection": "interco_returns",
+        "failed_query": {"gl_status": {"$in": ["failed", "pending"]}},
         "entity_field": "entity_id", "number_field": "number", "amount_field": _NOMINAL_LAMA,
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "interco_return", "posters": (), "retry": _retry_interco_return},
@@ -965,6 +986,12 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "retry": _retry_credit_note},
     # G1-F (UANG-01) — baris buku ditulis sebelum jurnalnya; `pending` ikut tampil karena hanya tersisa bila prosesnya
     # terhenti di antara keduanya.
+    "store_credit_redeem": {   # niat ditulis sebelum pesanan pertama berkurang; `pending` = belum tuntas
+        "label": "Pemakaian Saldo Kredit", "collection": "store_credit_redemptions",
+        "failed_query": {"status": "pending"}, "entity_field": "entity_id", "number_field": "number",
+        "amount_field": "requested_amount", "status_field": "gl_status", "error_field": "gl_error",
+        "failed_at_field": "updated_at", "doc_type": "", "posters": ("post_store_credit_redemption",),
+        "retry": _retry_store_credit_redeem},
     "store_credit_adjust": {
         "label": "Penyesuaian Saldo Kredit", "collection": "store_credit_ledger",
         "failed_query": {"type": {"$in": ["adjust", "reversal"]}, "gl_status": {"$in": ["failed", "pending"]}},
@@ -1344,6 +1371,10 @@ def _link(spec: Dict[str, Any], doc: Dict[str, Any], number: str) -> Dict[str, A
     return {}
 
 
+#: Baris tanpa galat yang statusnya masih `pending`: prosesnya mati di tengah, bukan ditolak.
+PESAN_TERHENTI = "Prosesnya terhenti sebelum jurnalnya terbit. Tekan Ulang untuk melanjutkan."
+
+
 def rows_of(kind: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Baris panel untuk dokumen gagal `doc` jenis `kind` (`02` L8: `link` = tujuan tautan dokumennya). Jenis
     `per_step`: satu baris per langkah yang gagal, id baris `<id dokumen>:<seq>`."""
@@ -1358,7 +1389,8 @@ def rows_of(kind: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
                  "failed_at": st.get("gl_failed_at") or base["updated_at"]}
                 for st in doc.get(_items_field(spec)) or [] if st.get("gl_status") == "failed"]
     return [{**base, "id": doc["id"], "number": number, "amount": _amount(spec, doc),
-             "error": pick(doc, spec["error_field"]) or doc.get("gl_error") or doc.get("reversal_gl_error") or "",
+             "error": pick(doc, spec["error_field"]) or doc.get("gl_error") or doc.get("reversal_gl_error")
+             or (PESAN_TERHENTI if "pending" in (pick(doc, spec["status_field"]), doc.get("status")) else ""),
              "failed_at": pick(doc, spec["failed_at_field"]) or base["updated_at"]}]
 
 
