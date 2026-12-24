@@ -162,8 +162,8 @@ function Summary({ d, canEdit, canAssess, canPaper, onDone, onError }) {
         <Bagian judul="Keterangan" testId="design-detail-meta">
           <DaftarNilai kolom={1} isi={[
             ["Desainer", d.created_by || "—"],
-            ["Pattern", d.category_name || d.category_code || "—"],
-            ["Design", d.design_category_name || d.design_category_code || "—"],
+            ["Kategori motif", d.category_name || d.category_code || "—"],
+            ["Kategori desain", d.design_category_name || d.design_category_code || "—"],
             ["Lini", d.line_code || "Semua lini"],
             ["Tag", (d.tags || []).join(", ") || "—", "design-detail-tags"],
             accDone && ["Nilai akhir", d.final_score !== null && d.final_score !== undefined ? `${fmtScore(d.final_score)} dari 2` : "—", "design-detail-score"],
