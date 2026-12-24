@@ -580,6 +580,9 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
     cost = float(dec.get("price") or 0)
     saved = od.get("pricing") or {}
     if saved.get("locked"):
+        if not saved.get("base_unit"):   # G1-H — biaya tersimpan per satuan dasar; harga lama belum menyimpan satuannya
+            p = await db.products.find_one({"id": saved.get("product_id") or ""}, {"_id": 0, "base_unit": 1}) or {}
+            saved = {**saved, "base_unit": p.get("base_unit") or saved.get("unit", "")}
         return {**saved, "target_price": float((od.get("custom_item") or {}).get("target_price") or 0),
                 "default_margin_pct": await default_margin_pct(od.get("entity_id")), "customer_decision": od.get("customer_decision", "")}
     margin = float(margin_pct) if margin_pct is not None else float(saved.get("margin_pct") if saved.get("margin_pct") is not None else await default_margin_pct(od.get("entity_id")))
@@ -609,7 +612,8 @@ async def pricing_preview(od: Dict[str, Any], margin_pct: Optional[float] = None
                                  pic_unit_price=float(pic) if pic else None, cost_incomplete=biaya["cost_incomplete"])
     unit = basis["final_unit_price"] if (cost or basis["basis"] != "cost_margin") else 0.0
     return {"cost_price": cost, "margin_pct": margin, "final_unit_price": unit, "quantity": qty,
-            "unit": unit_name, "total": round(round(unit * factor, 2) * qty, 2),
+            "unit": unit_name, "base_unit": (prod or {}).get("base_unit") or unit_name,
+            "total": round(round(unit * factor, 2) * qty, 2),
             "target_price": float(ci.get("target_price") or 0),
             "supplier_id": dec.get("supplier_id", ""), "supplier_name": dec.get("supplier_name", ""),
             "contract_number": dec.get("contract_number", ""), "sample_number": (winner or {}).get("number", ""),
@@ -686,7 +690,7 @@ async def lock_price(od: Dict[str, Any], payload: Dict[str, Any], actor: Dict[st
     if pv["final_unit_price"] <= 0:
         raise ODError("Harga jual belum ada: biaya bahannya belum lengkap, jadi harga diisi PIC Special Order dulu.")
     _assert_pic([{**pv, "line_no": 1}], payload)
-    pricing = {**{k: pv[k] for k in ("cost_price", "margin_pct", "final_unit_price", "quantity", "unit", "total",
+    pricing = {**{k: pv[k] for k in ("cost_price", "margin_pct", "final_unit_price", "quantity", "unit", "base_unit", "total",
                                      "supplier_id", "supplier_name", "contract_number", "sample_number", "product_id", "product_sku",
                                      "unit_factor", "price_per_unit", "basis", "basis_label", "basis_note", "ref_sku",
                                      "ref_product_id", "ref_price", "ref_unit", "pic_unit_price", "comparator_unit_price",

@@ -85,6 +85,7 @@ async def test_harga_ditulis_per_satuan_pesanan(klien, kepala_admin, db, d, monk
     od = await pesanan(db, d, d["lot"], unit="meter", kunci=False)
     r = await klien.get(f"/api/special-orders/{od['id']}/pricing", headers=kepala_admin)
     assert r.status_code == 200, r.text
+    assert (r.json()["unit"], r.json()["base_unit"]) == ("meter", "yard")   # biaya ditulis /yard, harga jual /meter
     baris = {**od, "pricing_preview": {"cost_price": 20000, "final_unit_price": 25000, "unit": "meter", "unit_factor": 1.0936, "cost_kind": "makloon"}}
 
     async def _desk_rows(_scope):
@@ -100,6 +101,10 @@ async def test_harga_ditulis_per_satuan_pesanan(klien, kepala_admin, db, d, monk
     assert per_meter == pytest.approx(kini["pricing"]["final_unit_price"] * 1.0936, rel=0.001)
     from core_utils import rupiah
     assert f"{rupiah(per_meter)}/meter" in kini["status_history"][-1]["note"]
+    for _ in ("baru", "terkunci sebelum satuan dasarnya disimpan"):
+        terkunci = (await klien.get(f"/api/special-orders/{od['id']}/pricing", headers=kepala_admin)).json()
+        assert terkunci["locked"] is True and terkunci["base_unit"] == "yard"
+        await db.special_orders.update_one({"id": od["id"]}, {"$unset": {"pricing.base_unit": ""}})
 
 
 async def test_kunci_harga_dua_barang_menyimpan_biaya_dan_harga_pokok(klien, kepala_admin, db, d):
