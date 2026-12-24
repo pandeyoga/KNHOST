@@ -711,6 +711,8 @@
 "GET /sales-returns-claims": {"salah_satu": [], "semua": [["sales_return", "view"]]},
 "GET /sales-returns-claims/*": {"salah_satu": [], "semua": [["sales_return", "view"]]},
 "GET /sales-returns-findings": {"salah_satu": [], "semua": [["customer", "view"]]},
+"GET /sales-returns-form/pesanan/*": {"salah_satu": [], "semua": [["sales_return", "create"]]},
+"GET /sales-returns-form/roll": {"salah_satu": [], "semua": [["sales_return", "create"]]},
 "GET /sales-returns-precheck/lookup": {"salah_satu": [], "semua": [["sales_return", "create"]]},
 "GET /sales-returns-precheck/meta": {"salah_satu": [], "semua": [["sales_return", "create"]]},
 "GET /sales-returns/*/compensation": {"salah_satu": [], "semua": [["sales_return", "view"]]},
