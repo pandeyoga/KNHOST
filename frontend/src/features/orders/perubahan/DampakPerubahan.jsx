@@ -56,13 +56,13 @@ function kalimatStok(b) {
   return bagian.length ? bagian.join(", ") : `tetap ${formatQty(b.held_after)} ${s}`;
 }
 
-const barisPesan = (baris) => baris.map((b) => <p key={b.product_id}>{b.message}</p>);
+const barisPesan = (baris, saran = {}) => baris.map((b) => <p key={b.product_id}>{b.message}{saran[b.product_id] ? ` ${saran[b.product_id]}` : ""}</p>);
 
 /** Roll yang dipegang di kota lain sesudah alamat/cara kirim berubah. Diambil sendiri: pasti dilepas, jadi diperingatkan
  *  sebelum disimpan (kalimatnya dari server). Dikirim: pengguna yang memilih. Sesudah berlaku: yang benar-benar terjadi. */
-function KotaLain({ k, hasil, onPilih }) {
+function KotaLain({ k, hasil, saran, onPilih }) {
   if (hasil.length > 0) return <div data-testid="dampak-kota-hasil">{barisPesan(hasil)}</div>;
-  if (k.pickup) return <div className="notice-bar warning" role="status" data-testid="dampak-kota-lain"><div className="space-y-1">{barisPesan(k.lines)}</div></div>;
+  if (k.pickup) return <div className="notice-bar warning" role="status" data-testid="dampak-kota-lain"><div className="space-y-1">{barisPesan(k.lines, saran)}</div></div>;
   const isi = k.lines.map((b) => `${b.product_name} ${formatQty(b.quantity)} ${b.unit} di ${b.cities.join(", ")}`).join("; ");
   return (
     <div data-testid="dampak-kota-lain">
@@ -81,8 +81,10 @@ export default function DampakPerubahan({ data, onPilihKota, testId = "dampak" }
   if (!data) return null;
   const d = dampakOf(data);
   const kota = d.stok.other_city;
-  // jadi ambil sendiri: angka barang itu sudah disebut lengkap di peringatan kota lain
-  const stok = (d.stok.lines || []).filter((b) => !(kota?.pickup && kota.lines.some((x) => x.product_id === b.product_id)));
+  // jadi ambil sendiri: angka barang itu sudah disebut lengkap di peringatan kota lain; saran kotanya ikut ke sana
+  const diKota = (b) => Boolean(kota?.pickup) && kota.lines.some((x) => x.product_id === b.product_id);
+  const stok = (d.stok.lines || []).filter((b) => !diKota(b));
+  const saran = Object.fromEntries((d.stok.lines || []).filter(diKota).map((b) => [b.product_id, b.city_note]));
   return (
     <div data-testid={testId}>
       <ul data-testid={`${testId}-perubahan`}>
@@ -103,7 +105,7 @@ export default function DampakPerubahan({ data, onPilihKota, testId = "dampak" }
       <dl>
         {stok.length > 0 && <Fakta judul="Stok" testId={`${testId}-stok`}>
           {stok.map((b) => <p key={b.product_id}>{b.product_name}: {kalimatStok(b)}{b.city_note ? <span className="text-kn-text-2">. {b.city_note}</span> : null}</p>)}</Fakta>}
-        {kota && <Fakta judul="Barang di kota lain" testId={`${testId}-kota`}><KotaLain k={kota} hasil={d.hasilKota} onPilih={onPilihKota} /></Fakta>}
+        {kota && <Fakta judul="Barang di kota lain" testId={`${testId}-kota`}><KotaLain k={kota} hasil={d.hasilKota} saran={saran} onPilih={onPilihKota} /></Fakta>}
         {d.nota && <Fakta judul="Faktur" testId={`${testId}-faktur`}>
           <p>{NOTA[d.nota.note_kind] || "Nota"} {formatCurrency(d.nota.note_amount)} terbit otomatis{d.nota.number ? ` untuk faktur ${d.nota.number}` : ""}.</p></Fakta>}
         {d.nilai && d.bayar && (Number(d.bayar.paid) > 0 || isMasked(d.bayar.paid)) && <Fakta judul="Pembayaran" testId={`${testId}-bayar`}>

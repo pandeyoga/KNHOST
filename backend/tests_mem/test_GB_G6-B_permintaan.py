@@ -762,7 +762,21 @@ async def test_G6B_dilepas_tetapi_kota_tujuan_kosong(klien, db, dunia, kain, jak
     assert r.status_code == 200 and not r.json().get("city_result"), r.text
     assert not any(c["field"] == "city_release" for c in r.json()["changes"])
     assert await di_gudang(db, so["id"], kain["merah"], dunia["wid"]) == 100
-    await stok_seimbang(db, await so_kini(db, so["id"]), {"merah": kain["merah"]}, 300.0)
+    await stok_seimbang(db, await so_kini(db, so["id"]), {"merah": kain["merah"]}, 200.0)
+
+
+def test_G6B_hasil_ganti_kota_menyebut_yang_terjadi():
+    """Dikirim ke Jakarta, 100 dari Bandung dilepas: 40 dapat di Jakarta, 30 kembali diambil di Bandung (gudang lain), 20 dari
+    Surabaya, 10 menunggu. Yang benar-benar dilepas dari Bandung hanya 70."""
+    from services.pesanan_ganti_kota import hasil
+    d = {"product_id": "p", "product_name": "Kain", "unit": "yard", "city": "Jakarta", "from_cities": {"Bandung": 100},
+         "released_qty": 100, "needed_qty": 100, "kept_qty": 0, "other_lot_qty": 0, "warehouses": {"b1": 100}, "blocked": False,
+         "warehouse_cities": {"b1": "Bandung", "b2": "Bandung", "s1": "Surabaya"}}
+    alokasi = [{"product_id": "p", "warehouse_id": w, "quantity": q} for w, q in (("j1", 40), ("b2", 30), ("s1", 20))]
+    (h,) = hasil([d], [{"product_id": "p", "reserved_qty": 90}], alokasi)
+    assert (h["released_qty"], h["replaced_qty"], h["elsewhere_qty"], h["waiting_qty"]) == (70, 40, 20, 10)
+    assert h["message"] == ("Kain: 70 yard dari Bandung dilepas, 40 diganti dari Jakarta, 20 diambil dari kota lain, "
+                            "10 menunggu barang.")
 
 
 async def test_G6B_konteks_varian_dan_harga_tersamar(klien, db, dunia, kain, akun, sesi, peran_tanpa_acuan):
