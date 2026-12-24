@@ -1,5 +1,7 @@
 import MobilePendingQueue from "./MobilePendingQueue";
-import MobileAmendSheet from "./MobileAmendSheet";
+import PermintaanPerubahan from "../../orders/perubahan/PermintaanPerubahan";   // G6-B — jendela yang sama dengan komputer
+import { bolehAjukanPerubahan } from "../../orders/perubahan/perubahanApi";
+import AmendmentTrailPanel from "../../finance/amendments/AmendmentTrailPanel";
 import MobileOrderJourney from "./MobileOrderJourney";
 import MobileArReceipt from "./MobileArReceipt";
 import SoApprovalsPanel from "../../orders/SoApprovalsPanel";
@@ -41,6 +43,7 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState(focusId || null);
   const [amend, setAmend] = useState(null);
+  const [putaranJejak, setPutaranJejak] = useState(0);
   const [verify, setVerify] = useState(null);
   const [fulfill, setFulfill] = useState(null);
   const [pay, setPay] = useState(null);
@@ -174,9 +177,9 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                       </div>
                     )}
                     <div className="mt-2 grid grid-cols-2 gap-2">
-                      {!["cancelled", "expired"].includes(o.status) && (o.items || []).length > 0 && (
+                      {bolehAjukanPerubahan(user?.permissions, o) && (o.items || []).length > 0 && (
                         <button className="secondary-button flex items-center justify-center gap-1.5 py-2.5 text-[12px]" onClick={() => setAmend(o)} data-testid={`mobile-order-amend-${o.id}`}>
-                          <FileEdit size={14} /> Ajukan koreksi
+                          <FileEdit size={14} /> Ubah pesanan
                         </button>
                       )}
                       {o.payment_status !== "paid" && !isFreeSample(o) && !["cancelled", "expired"].includes(o.status) && (
@@ -205,6 +208,9 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                           customerName={o.customer_name} testPrefix={`m-gate-${o.id}`} camera onChanged={onRefresh} />
                       </div>
                     )}
+                    {bolehAjukanPerubahan(user?.permissions, o) && (
+                      <div className="mt-2"><AmendmentTrailPanel key={`${o.id}-${putaranJejak}`} order={o} currentUser={user} onRefresh={onRefresh} /></div>
+                    )}
                     <MobileOrderJourney orderId={o.id} />
                   </div>
                 )}
@@ -213,7 +219,8 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
           })}
         </div>
       )}
-      {amend && <MobileAmendSheet order={amend} user={user} onClose={(done) => { setAmend(null); if (done) onRefresh?.(); }} />}
+      {amend && <PermintaanPerubahan order={amend} onClose={() => setAmend(null)}
+        onDone={() => { setPutaranJejak((n) => n + 1); onRefresh?.(); }} />}
       {verify && <VerifyOrderDialog orderId={verify.id} orderNumber={verify.number} customerName={verify.customer_name}
         onClose={() => setVerify(null)} onVerified={(m) => { setVerify(null); flash(true, m); }} />}
       {release && <ReleaseToWarehouseDialog

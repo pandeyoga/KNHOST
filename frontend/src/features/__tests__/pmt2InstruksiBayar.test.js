@@ -1,4 +1,4 @@
-// PM-T2 — cara bayar & rekening tujuan di checkout, kartu "Instruksi Pembayaran" di detail pesanan, dua isian override.
+// PM-T2 — cara bayar & rekening tujuan di checkout, kartu "Instruksi Pembayaran" di detail pesanan, dua isian ubah pesanan.
 // Uji komponen (U16 bagian layar; uji jalan peramban terpisah): pilihan cara bayar dari daftar induk (PM-T1) dengan
 // "Belum ditentukan" kecuali diwajibkan; rekening dari GET /bank-accounts/receiving PT pesanan, terisi bawaan, terkunci
 // bila satu (dengan alasan tertulis), tersembunyi untuk tunai, kalimat kosong bila tidak ada; tombol "Salin instruksi
@@ -31,7 +31,7 @@ jest.mock("../../components/KNDatePicker", () => ({ __esModule: true, default: (
 
 import CheckoutPaymentDestination, { PESAN_REKENING_KOSONG } from "../pos/CheckoutPaymentDestination";
 import OrderPaymentInstructionCard, { PESAN_DISALIN } from "../orders/OrderPaymentInstructionCard";
-import SalesOrderOverrideDialog from "../orders/SalesOrderOverrideDialog";
+import PermintaanPerubahan from "../orders/perubahan/PermintaanPerubahan";   // G6-B — pengganti jendela lama
 import { invalidatePaymentMethods } from "../../config/paymentMethods";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -172,30 +172,32 @@ describe("PM-T2 detail pesanan — kartu Instruksi Pembayaran", () => {
   });
 });
 
-describe("PM-T2 override pesanan — dua isian yang sama", () => {
-  test("cara bayar dari konteks override; ganti cara bayar → rekening bawaan; dikirim di header", async () => {
+describe("PM-T2 ubah pesanan — dua isian yang sama", () => {
+  test("cara bayar dari konteks pesanan; ganti cara bayar → rekening bawaan; dikirim di header", async () => {
     routeGet({
-      "/override-context": { locked_reason: "", addresses: [], can_loosen_term: true, current_term: null,
+      "/change-context": { mode: "semua", blocked: null, pending: null, reasons: [], variants: {}, customer: { id: "c1", addresses: [] },
+        can: { terms: true, loosen_term: true, price: true }, current_term: null,
         payment_methods: MASUK, receiving_accounts: { transfer: [A, D], giro: [], cash: [] } },
       "/payment-terms": [],
     });
-    mockPost.mockResolvedValue({ data: { changes: [{}], price_amendment: null } });
+    mockPost.mockResolvedValue({ data: { id: "amd1", number: "AMD-1", status: "auto_applied", changes: [], lines: [], requires_approval: false } });
     const selesai = jest.fn();
-    await mount(<SalesOrderOverrideDialog order={{ ...ORDER, payment_method_code: "", receiving_account_id: "" }}
+    await mount(<PermintaanPerubahan order={{ ...ORDER, payment_method_code: "", receiving_account_id: "" }}
       onClose={() => {}} onDone={selesai} />);
-    expect(q("override-account-none").textContent).toContain("Pilih cara bayar dulu");
-    await pilih(q("override-payment-method"), "transfer");
-    expect(q("override-receiving-account").value).toBe("bank_a");
-    await pilih(q("override-receiving-account"), "bank_d");
-    await pilih(q("override-payment-method"), "giro");
-    expect(q("override-account-empty").textContent).toContain(PESAN_REKENING_KOSONG);
-    await pilih(q("override-payment-method"), "transfer");
-    const alasan = q("override-reason");
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-    await act(async () => { setter.call(alasan, "ganti rekening tujuan"); alasan.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(q("ubah-rekening-tidak-perlu").textContent).toContain("Pilih cara bayar dulu");
+    await pilih(q("ubah-cara-bayar"), "transfer");
+    expect(q("ubah-rekening").value).toBe("bank_a");
+    await pilih(q("ubah-rekening"), "bank_d");
+    await pilih(q("ubah-cara-bayar"), "giro");
+    expect(q("ubah-rekening-kosong").textContent).toContain(PESAN_REKENING_KOSONG);
+    await pilih(q("ubah-cara-bayar"), "transfer");
+    await act(async () => { await new Promise((r) => setTimeout(r, 520)); });   // pratinjau 450 ms
     await flush();
-    await click(q("so-override-submit"));
-    expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so_1/override", expect.objectContaining({
-      header: expect.objectContaining({ payment_method_code: "transfer", receiving_account_id: "bank_a" }) }));
+    await click(q("ubah-kirim"));
+    await flush();
+    expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so_1/changes", expect.objectContaining({
+      header: expect.objectContaining({ payment_method_code: "transfer", receiving_account_id: "bank_a" }) }),
+    expect.objectContaining({ headers: { "Idempotency-Key": expect.any(String) } }));
+    expect(selesai).toHaveBeenCalled();
   });
 });

@@ -15,11 +15,14 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import {
-  CheckCircle2, Link2, Loader2, Scale, ShieldAlert, UserCheck, XCircle,
+  CheckCircle2, Loader2, Scale, ShieldAlert, UserCheck, XCircle,
 } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
 import { can, roleLabel } from "../../../config/roles";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";
+import DampakPerubahan from "../../orders/perubahan/DampakPerubahan";   // G6-B — dampak yang sama dengan yang dibaca pengusul
+import { BuktiPermintaan } from "../../orders/perubahan/BuktiUnggah";
+import { adalahPerubahan, daftarNama } from "../../orders/perubahan/perubahanApi";
 import AmendmentChangeList from "./AmendmentChangeList";
 import AmendmentImpactCard from "./AmendmentImpactCard";
 import { amendmentDetail, approverLabel, decideAmendment, errText, statusMeta } from "./amendmentApi";
@@ -134,7 +137,9 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
   // (= endpoint). G2-C1 Fase 0 (F7) — tanpa approval_permission, siapa yang memutus = jawaban server Aturan Persetujuan
   // (`dec.allowed`), bukan daftar nama peran; pengusul memutus sendiri = penilaian kontrol dua orang server
   // (`dec.kontrol`: izin putus sendiri / satu-satunya pemegang izin), cadangan `policy_snapshot.dual_control`.
-  const permDecide = can(currentUser?.permissions, ...(amd.approval_permission || "finance_amendment.approve").split("."));
+  // G6-B — permintaan yang juga mengubah harga menuntut izin harga di samping izin memutus (sama dengan server).
+  const permDecide = can(currentUser?.permissions, ...(amd.approval_permission || "finance_amendment.approve").split("."))
+    && (!amd.extra_permission || can(currentUser?.permissions, ...amd.extra_permission.split(".")));
   const roleOk = !!amd.approval_permission || !!dec?.allowed;
   const dualBlocked = isProposer && (dec?.kontrol ? !!dec.kontrol.ditolak : !!policy.dual_control);
   const canDecide = pending && permDecide && roleOk && !dualBlocked;
@@ -173,20 +178,13 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
           )}
         </div>
 
-        <AmendmentImpactCard data={amd} testId="amd-detail-impact" />
-        <AmendmentChangeList changes={amd.changes || []} testId="amd-detail-changes" />
+        {adalahPerubahan(amd) ? <DampakPerubahan data={amd} testId="amd-detail-dampak" /> : (<>
+          <AmendmentImpactCard data={amd} testId="amd-detail-impact" />
+          <AmendmentChangeList changes={amd.changes || []} testId="amd-detail-changes" />
+        </>)}
 
-        {(amd.attachments || []).length > 0 && (
-          <div data-testid="amd-detail-attachments" className="rounded-md border border-[#EFF0F2] p-2 space-y-1">
-            <p className="text-[10px] font-bold uppercase text-[#6B6B73]">Bukti terlampir</p>
-            {(amd.attachments || []).map((a, i) => (
-              <a key={i} href={a.url} target="_blank" rel="noopener noreferrer"
-                className="flex items-center gap-1 text-[10.5px] text-[#0058CC] hover:underline">
-                <Link2 size={10} /> {a.name || a.url}
-              </a>
-            ))}
-          </div>
-        )}
+        <BuktiPermintaan amd={amd} testId="amd-detail-attachments" onBerubah={(attachments) => setAmd((kini) => ({ ...kini, attachments }))}
+          bolehTambah={pending && can(currentUser?.permissions, "finance_amendment", "propose")} />
 
         {/* Ambang yang berlaku SAAT ITU — inti dari "keputusan bisa diaudit ulang" */}
         <div data-testid="amd-detail-policy" className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 space-y-1">
@@ -246,7 +244,7 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
         {pending && (
           <div data-testid="amd-decision-box" className="rounded-md border border-[#FFE2B8] bg-[#FFF7EC] p-2.5 space-y-2">
             <p className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#9A5B00]">
-              <ShieldAlert size={11} /> Keputusan diperlukan ({amd.approval_permission ? "Manajer / Admin / Finance" : approverLabel(amd.required_role)})
+              <ShieldAlert size={11} /> Keputusan diperlukan ({daftarNama(amd.approvers) || (amd.approval_permission ? "Manajer / Admin / Finance" : approverLabel(amd.required_role))})
             </p>
             {dualBlocked && (
               <p data-testid="amd-dual-control-warning" className="rounded bg-white px-2 py-1.5 text-[10.5px] text-[#9B1C1C]">
