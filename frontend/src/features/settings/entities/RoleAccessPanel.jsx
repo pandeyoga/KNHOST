@@ -4,12 +4,14 @@
  *
  * Pola UI 16 Nov (`docs/blueprint/04_POLA_UI.md`, pemilik M43): SATU bilah daftar (cari · jumlah · (?) · muat ulang ·
  * + Buat Peran Baru) — dua bilah penjelasan panjang pindah ke ikon ?, tombol muat ulang tidak lagi sendirian di satu
- * baris. Daftar padat: satu baris per peran (nama (?) · lencana · jumlah akun & tingkat · aksi), bukan kartu bertumpuk.
+ * baris. G7-L6 — tabel: jumlah modul per tingkat akses sejajar di kolomnya, tiap baris punya tombol Ubah.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Lock, Users, Pencil, Copy, RefreshCw } from "lucide-react";
+import { Plus, Lock, Pencil, Copy, RefreshCw } from "lucide-react";
 
 import RoleEditorDrawer from "./RoleEditorDrawer";
+import Button, { IconButton } from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { HelpTip, ListToolbar, SearchInput } from "../../../components/ListPageParts";
 import { accessModules, accessRolesFull, errText } from "./entityApi";
 
@@ -20,52 +22,52 @@ const BANTUAN = "Peran menentukan modul mana yang boleh dilihat dan dikelola. Ti
   + "pemberitahuan untuk layar yang boleh dibukanya. Buat peran kustom bila peran bawaan tidak pas — misalnya \"Staf "
   + "Penagihan\" yang hanya butuh piutang & pelanggan.";
 
-function RoleRow({ role, onOpen, onDuplicate, reserveAction = false }) {
+/** Jumlah modul per tingkat akses. PR-T5 — tingkat yang hanya sebagian dihitung terpisah. */
+export function hitungTingkat(role) {
   const lv = Object.values(role.levels || {});
-  const n = (k) => lv.filter((x) => x.level === k && !x.partial).length;   // PR-T5 — sebagian dihitung terpisah
-  const partial = lv.filter((x) => x.partial).length;
-  const open = () => onOpen(role);
+  const n = (k) => lv.filter((x) => x.level === k && !x.partial).length;
+  return { manage: n("manage"), partial: lv.filter((x) => x.partial).length, view: n("view"), none: n("none") };
+}
+
+/** Tabel peran (G7-L6): angka akses sejajar di kolomnya, tombol Ubah & Duplikat di tiap baris; klik baris = membuka peran. */
+function TabelPeran({ rows, testId, onOpen, duplicate, canManage, empty, filtered, onReset }) {
+  const angka = (kunci, header) => ({ key: kunci, header, align: "right", priority: 3, render: (r) => (
+    <span data-testid={`role-card-count-${kunci}-${r.id}`} title={`${hitungTingkat(r)[kunci]} modul`}>{hitungTingkat(r)[kunci]}</span>
+  ) });
   return (
-    <div role="button" tabIndex={0} data-testid={`role-card-${role.id}`} onClick={open}
-         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
-         className="cfg-row cfg-row-wrap cursor-pointer hover:bg-kn-neutral-soft">
-      <span className="cfg-row-name">
-        <span className="cfg-row-title" data-testid={`role-card-label-${role.id}`}>{role.label}</span>
-        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} role="presentation">
-          <HelpTip text={role.description || ""} testId={`role-card-help-${role.id}`} label={`Tentang peran ${role.label}`} />
+    <ResponsiveTable testId={testId} rows={rows} rowKey="id" rowTestId={(r) => `role-card-${r.id}`} what="peran" empty={filtered ? null : empty}
+      filtered={filtered} onReset={onReset} onRowClick={onOpen}
+      columns={[
+        { key: "label", header: "Peran", mobile: "title", render: (r) => (
+          <span className="inline-flex flex-wrap items-center gap-1.5" title={r.description || undefined}>
+            <b data-testid={`role-card-label-${r.id}`}>{r.label}</b>
+            {r.locked && <span className="badge-red"><Lock size={11} /> dikunci</span>}
+            {r.modified && <span className="badge-orange" data-testid={`role-card-modified-${r.id}`}>diubah dari bawaan</span>}
+            {r.can_manage === false && !r.locked && (
+              <span className="badge-muted" title={NO_MANAGE_HINT} data-testid={`role-card-no-manage-${r.id}`}>hanya baca</span>
+            )}
+          </span>
+        ) },
+        { key: "jangkauan", header: "Melihat data", mobile: "subtitle", priority: 2, render: (r) => (
+          <>
+            {r.cross_entity ? <span data-testid={`role-card-cross-${r.id}`}>Semua PT</span> : "PT yang ditugaskan"}
+            {r.base_role_label ? ` · peran dasar ${r.base_role_label}` : ""}
+          </>
+        ) },
+        { key: "users", header: "Akun", align: "right", mobile: "amount", render: (r) => (
+          <span data-testid={`role-card-users-${r.id}`}>{r.users}<span className="sm:hidden"> akun</span></span>
+        ) },
+        angka("manage", "Semua aksi"), angka("partial", "Sebagian"), angka("view", "Lihat saja"), angka("none", "Tidak ada"),
+      ]}
+      actions={(r) => (
+        <span className="inline-flex items-center gap-1.5">
+          <Button kecil icon={canManage && r.can_manage !== false && !r.locked ? Pencil : null} testId={`role-card-edit-${r.id}`}
+            onClick={() => onOpen(r)}>{canManage && r.can_manage !== false && !r.locked ? "Ubah" : "Lihat"}</Button>
+          {duplicate && !r.locked ? (
+            <IconButton kecil icon={Copy} label={`Duplikat ${r.label}`} testId={`role-card-duplicate-${r.id}`} onClick={() => duplicate(r)} />
+          ) : null}
         </span>
-        <span className={role.custom ? "badge-purple" : "badge-muted"} data-testid={`role-card-kind-${role.id}`}>
-          {role.custom ? "Kustom" : "Bawaan"}
-        </span>
-        {role.locked && <span className="badge-red"><Lock size={11} /> dikunci</span>}
-        {role.modified && <span className="badge-orange" data-testid={`role-card-modified-${role.id}`}><Pencil size={11} /> diubah dari bawaan</span>}
-        {role.cross_entity && <span className="badge-blue" data-testid={`role-card-cross-${role.id}`}>Semua PT</span>}
-        {role.base_role_label && <span className="text-fs-12 text-kn-text-2">peran dasar: {role.base_role_label}</span>}
-        {role.can_manage === false && !role.locked && (
-          <span className="text-fs-12 text-kn-text-2" data-testid={`role-card-no-manage-${role.id}`}>· {NO_MANAGE_HINT}</span>
-        )}
-      </span>
-      <span className="cfg-role-meta">
-        <span className="inline-flex items-center gap-1 text-kn-text" data-testid={`role-card-users-${role.id}`}>
-          <Users size={12} aria-hidden="true" /> {role.users} akun
-        </span>
-        <span className="text-kn-success-text" data-testid={`role-card-count-manage-${role.id}`}>{n("manage")} semua aksi</span>
-        <span className="text-kn-warning-text" data-testid={`role-card-count-partial-${role.id}`}>{partial} sebagian</span>
-        <span className="text-kn-action" data-testid={`role-card-count-view-${role.id}`}>{n("view")} lihat</span>
-        <span className="text-kn-text-2" data-testid={`role-card-count-none-${role.id}`}>{n("none")} tidak ada</span>
-      </span>
-      <span className="cfg-row-tags">
-        {onDuplicate && (
-          <button type="button" className="icon-button btn-sm" title="Duplikat peran ini" aria-label={`Duplikat ${role.label}`}
-                  data-testid={`role-card-duplicate-${role.id}`}
-                  onClick={(e) => { e.stopPropagation(); onDuplicate(role); }}>
-            <Copy size={13} />
-          </button>
-        )}
-        {/* Kolom aksi tetap selebar tombol supaya angka baris lain sejajar (mis. Admin yang tidak bisa diduplikat). */}
-        {!onDuplicate && reserveAction && <span className="cfg-row-spacer" aria-hidden="true" />}
-      </span>
-    </div>
+      )} />
   );
 }
 
@@ -111,45 +113,28 @@ export default function RoleAccessPanel({ canManage, onChanged, onError, onOpenA
       <ListToolbar testId="role-toolbar" count={loading ? null : `${shown.length} peran`}
         actions={(
           <>
-            <button type="button" className="icon-button" data-testid="role-access-refresh" aria-label="Muat ulang daftar peran"
-                    title="Muat ulang" onClick={() => load()}>
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
+            <IconButton icon={RefreshCw} label="Muat ulang" testId="role-access-refresh" disabled={loading} onClick={() => load()} />
             {canManage && (
-              <button type="button" className="primary-button btn-sm" data-testid="role-create-button" onClick={() => setEditor({})}>
-                <Plus size={14} /> Buat Peran Baru
-              </button>
+              <Button jenis="utama" icon={Plus} testId="role-create-button" onClick={() => setEditor({})}>Buat Peran Baru</Button>
             )}
           </>
         )}>
-        <SearchInput value={q} onChange={setQ} placeholder="Cari peran…" testId="role-search" />
+        <SearchInput value={q} onChange={setQ} placeholder="Cari peran" testId="role-search" />
         <HelpTip text={BANTUAN} testId="role-access-help" label="Tentang peran & hak akses" />
       </ListToolbar>
 
-      {loading && <p className="text-fs-12 text-kn-text-2" data-testid="role-access-loading">Memuat peran…</p>}
-
-      {!loading && (
+      {loading ? <p className="cfg-hint" data-testid="role-access-loading">Memuat peran…</p> : (
         <>
-          <section className="cfg-section">
-            <h4 className="cfg-section-title">Peran kustom ({customs.length})</h4>
-            {customs.length === 0 ? (
-              <p className="cfg-readonly-line" data-testid="role-custom-empty">
-                {term ? "Tidak ada peran kustom yang cocok." : "Belum ada peran kustom — klik \"Buat Peran Baru\", salin dari peran bawaan yang paling mirip, lalu sesuaikan modulnya."}
-              </p>
-            ) : (
-              <div className="cfg-rows" data-testid="role-custom-grid">
-                {customs.map((r) => <RoleRow key={r.id} role={r} onOpen={setEditor} onDuplicate={duplicate} />)}
-              </div>
-            )}
+          <section className="cfg-section" data-testid="role-custom-grid">
+            <h4 className="cfg-section-title">Peran buatan sendiri ({customs.length})</h4>
+            <TabelPeran testId="role-custom" rows={customs} onOpen={setEditor} duplicate={duplicate} canManage={canManage}
+              filtered={!!term} onReset={() => setQ("")}
+              empty="Belum ada peran buatan sendiri. Salin peran bawaan yang paling mirip, lalu sesuaikan modulnya." />
           </section>
-          <section className="cfg-section">
-            <h4 className="cfg-section-title">
-              Peran bawaan sistem ({builtins.length}) <span className="font-normal text-kn-text-2">· hak aksesnya bisa disesuaikan</span>
-            </h4>
-            <div className="cfg-rows" data-testid="role-builtin-grid">
-              {builtins.map((r) => <RoleRow key={r.id} role={r} onOpen={setEditor} onDuplicate={r.locked ? null : duplicate}
-                                            reserveAction={Boolean(duplicate)} />)}
-            </div>
+          <section className="cfg-section" data-testid="role-builtin-grid">
+            <h4 className="cfg-section-title">Peran bawaan ({builtins.length})</h4>
+            <TabelPeran testId="role-builtin" rows={builtins} onOpen={setEditor} duplicate={duplicate} canManage={canManage}
+              filtered={!!term} onReset={() => setQ("")} empty="Tidak ada peran bawaan." />
           </section>
         </>
       )}

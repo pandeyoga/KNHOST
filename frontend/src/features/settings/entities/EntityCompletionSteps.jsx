@@ -14,7 +14,9 @@
  * `WizardCompletionStep` = isi langkah ke-5 wizard Tambah Badan Usaha untuk PT yang baru tersimpan.
  */
 import { useEffect, useState } from "react";
-import { CheckCircle2, XCircle, ExternalLink, ListChecks, Loader2, RotateCcw } from "lucide-react";
+import { CheckCircle2, XCircle, ArrowRight, RotateCcw } from "lucide-react";
+
+import Button from "../../../components/Button";
 
 import { useAppNav } from "../../../context/AppNavContext";
 import { useEntityScope } from "../../../context/EntityScopeContext";
@@ -40,7 +42,7 @@ export function completionPreset(item, entityId) {
 }
 
 export default function EntityCompletionSteps({ entityId, data, loading = false, error = "", canRetry = false,
-  onUpdated, onNavigated, testId = "entity-completion" }) {
+  onUpdated, onNavigated, testId = "entity-completion", tanpaKepala = false }) {
   const { go } = useAppNav();
   const { selectedEntity, pickEntity } = useEntityScope();
   const [busy, setBusy] = useState(false);
@@ -72,8 +74,8 @@ export default function EntityCompletionSteps({ entityId, data, loading = false,
 
   return (
     <div data-testid={testId}>
+      {tanpaKepala ? null : (
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <ListChecks size={15} className="text-kn-special-text" />
         <h3 className="text-fs-14 font-bold text-kn-text" data-testid={`${testId}-title`}>Lengkapi PT</h3>
         {data && (
           <span className="ml-auto text-fs-12 font-bold tabular-nums text-kn-text-2" data-testid={`${testId}-summary`}>
@@ -81,6 +83,7 @@ export default function EntityCompletionSteps({ entityId, data, loading = false,
           </span>
         )}
       </div>
+      )}
 
       {error && <p className="mb-2 text-fs-12 text-kn-danger-text" data-testid={`${testId}-error`}>{error}</p>}
       {retryError && (
@@ -106,23 +109,23 @@ export default function EntityCompletionSteps({ entityId, data, loading = false,
                 ? <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-kn-success-text" aria-label="Siap" />
                 : <XCircle size={14} className="mt-0.5 shrink-0 text-kn-danger-text" aria-label="Belum siap" />}
               <div className="min-w-0 flex-1">
-                <p className="text-fs-13 font-bold text-kn-text">{it.label}</p>
+                {/* G7-L6 — tombol Lengkapi hanya di baris yang belum; baris yang sudah siap dibuka lewat namanya. */}
+                {it.ready && it.view ? (
+                  <button type="button" className="text-left text-fs-13 font-bold text-kn-text hover:underline"
+                          title="Buka layarnya" data-testid={`${testId}-buka-${it.key}`} onClick={() => open(it)}>{it.label}</button>
+                ) : <p className="text-fs-13 font-bold text-kn-text">{it.label}</p>}
                 <p className="text-fs-12 text-kn-text" data-testid={`${testId}-detail-${it.key}`}>{it.detail}</p>
                 {!it.ready && it.how_to && (
                   <p className="text-fs-12 text-kn-text-2" data-testid={`${testId}-howto-${it.key}`}>{it.how_to}</p>
                 )}
               </div>
               {it.key === "provisioning" && !it.ready && canRetry && (
-                <button type="button" className="secondary-button" data-testid={`${testId}-retry`}
-                        disabled={busy} onClick={retry}>
-                  {busy ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} Ulangi penyiapan
-                </button>
+                <Button kecil icon={RotateCcw} testId={`${testId}-retry`} sibuk={busy} onClick={retry}>Ulangi penyiapan</Button>
               )}
-              {it.view && (
-                <button type="button" className="link-button" data-testid={`${testId}-goto-${it.key}`}
-                        onClick={() => open(it)}>
-                  Lengkapi <ExternalLink size={12} />
-                </button>
+              {it.view && !it.ready && (
+                <Button kecil testId={`${testId}-goto-${it.key}`} onClick={() => open(it)}>
+                  Lengkapi <ArrowRight size={13} aria-hidden="true" />
+                </Button>
               )}
             </li>
           ))}
@@ -154,7 +157,7 @@ export function WizardCompletionStep({ created, canManage = false }) {
       <EntityCompletionSteps entityId={created?.id} data={readiness} loading={!readiness && !error} error={error}
         canRetry={canManage} onUpdated={(r) => { if (r) setReadiness(r); }} testId="entity-wizard-completion" />
       <p className="text-fs-12 text-kn-text-2" data-testid="entity-wizard-later">
-        Langkah ini bisa dilanjutkan kapan saja dari tab Kesiapan.
+        Langkah ini bisa dilanjutkan kapan saja dari tab Kesiapan PT.
       </p>
     </div>
   );

@@ -99,13 +99,13 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
     <div className="modal-overlay" data-testid="entity-archive-dialog"
          onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
       <div className="modal-card" style={{ maxWidth: 640, width: "94vw" }}>
-        <div className="flex items-start gap-2 border-b border-[#EFF0F2] px-4 py-3">
-          <Archive size={16} className="mt-0.5 text-[#8C4A00]" />
+        <div className="flex items-start gap-2 border-b border-kn-divider px-4 py-3">
+          <Archive size={16} className="mt-0.5 text-kn-warning-text" />
           <div className="min-w-0 flex-1">
-            <h3 className="text-[13.5px] font-bold">
+            <h3 className="text-fs-14 font-bold">
               Arsipkan “{entity.legal_name || entity.short_name}”?
             </h3>
-            <p className="text-[11px] text-[#6B6B73]">
+            <p className="text-fs-13 text-kn-text-2">
               Badan usaha yang diarsipkan <b>tidak bisa lagi menerima transaksi baru</b>.
               Data lamanya tetap tersimpan dan bisa dibaca, jadi ini bukan penghapusan.
             </p>
@@ -120,7 +120,7 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
           {loading ? (
             <div className="grid gap-2" data-testid="entity-archive-loading">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="h-9 animate-pulse rounded bg-[#F5F5F7]" />
+                <div key={i} className="h-9 animate-pulse rounded bg-kn-neutral-soft" />
               ))}
             </div>
           ) : (
@@ -128,10 +128,10 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
               <div
                 data-testid="entity-archive-verdict"
                 className={`rounded-md border px-3 py-2 ${
-                  clean ? "border-[#BFE3CC] bg-[#EEF9F1]" : "border-[#F0C88A] bg-[#FEF7EC]"
+                  clean ? "border-kn-success-text bg-kn-success-soft" : "border-kn-warning-text bg-kn-warning-soft"
                 }`}
               >
-                <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#1C1C1E]">
+                <p className="flex items-center gap-1.5 text-fs-13 font-bold text-kn-text">
                   {clean ? "Aman diarsipkan — tidak ada yang tertinggal."
                          : "Belum bisa diarsipkan — masih ada yang belum beres (lihat daftar di bawah)."}
                 </p>
@@ -161,14 +161,14 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
                 </ul>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5"
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5"
                      data-testid="entity-archive-users">
                   <p className="kicker">Pengguna aktif</p>
-                  <p className="text-[15px] font-bold tabular-nums">
+                  <p className="text-fs-16 font-bold tabular-nums">
                     {(impact?.active_users || []).length}
                   </p>
-                  <p className="text-[10px] text-[#6B6B73]">
+                  <p className="text-fs-12 text-kn-text-2">
                     {(impact?.home_users || []).length} di antaranya berbadan-usaha utama di sini
                     {(impact?.home_users || []).length > 0
                       ? " — sesinya akan dicabut dan mereka tidak bisa masuk lagi"
@@ -184,7 +184,7 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
               </div>
 
               {impact?.first_document && (
-                <p className="text-[10.5px] text-[#6B6B73]" data-testid="entity-archive-first-doc">
+                <p className="text-fs-12 text-kn-text-2" data-testid="entity-archive-first-doc">
                   Badan usaha ini sudah menerbitkan dokumen — yang pertama:{" "}
                   <b>{impact.first_document.number}</b> ({impact.first_document.label}).
                   Karena itu kode dokumennya tidak bisa diubah lagi.
@@ -192,8 +192,8 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
               )}
 
               {!clean && (
-                <div className="rounded-md border border-[#F0B5AE] bg-[#FCEBEA] p-2.5">
-                  <label className="flex items-start gap-2 text-[11.5px] font-semibold text-[#A8221A]">
+                <div className="rounded-md border border-kn-danger-text bg-kn-danger-soft p-2.5">
+                  <label className="flex items-start gap-2 text-fs-13 font-semibold text-kn-danger-text">
                     <input
                       type="checkbox"
                       data-testid="entity-archive-force"
@@ -221,13 +221,13 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
 
               {error && (
                 <div className="notice-bar danger !py-1.5" data-testid="entity-archive-error">
-                  <span className="text-[11.5px]">{error}</span>
+                  <span className="text-fs-13">{error}</span>
                 </div>
               )}
               {blockers.length > 0 && (
                 <ul className="space-y-1" data-testid="entity-archive-error-blockers">
                   {blockers.map((b, i) => (
-                    <li key={i} className="text-[11px] text-[#A8221A]">• {b}</li>
+                    <li key={i} className="text-fs-13 text-kn-danger-text">• {b}</li>
                   ))}
                 </ul>
               )}
@@ -235,7 +235,7 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
+        <div className="flex justify-end gap-2 border-t border-kn-divider px-4 py-3">
           <button type="button" className="secondary-button"
                   data-testid="entity-archive-cancel" onClick={onClose}>
             Batal

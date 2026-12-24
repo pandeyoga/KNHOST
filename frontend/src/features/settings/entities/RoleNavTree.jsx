@@ -65,19 +65,19 @@ export default function RoleNavTree({ module, hidden, original, disabled, off, o
         const shown = m.tabs.filter((t) => !hidden.has(t.id) && !inheritedHiddenBy(t.id, hidden)).length;
         const state = shown === 0 ? "none" : shown === m.tabs.length ? "all" : "partial";
         return (
-          <div key={m.id} className="rounded-md border border-[#EFF0F2] bg-white px-2.5 py-1.5" data-testid={`role-nav-menu-${module.id}-${m.id}`}>
-            <label className="flex items-center gap-1.5 text-[11px] font-bold">
+          <div key={m.id} className="rounded-md border border-kn-divider bg-white px-2.5 py-1.5" data-testid={`role-nav-menu-${module.id}-${m.id}`}>
+            <label className="flex items-center gap-1.5 text-fs-13 font-bold">
               <input type="checkbox" disabled={disabled || off} data-testid={`role-nav-menu-check-${module.id}-${m.id}`}
                      checked={state === "all"} ref={(el) => { if (el) el.indeterminate = state === "partial"; }}
                      onChange={() => onSetMany(m.tabs.map((t) => t.id), state !== "all")} />
-              {m.label} <span className="font-normal text-[#8E8E93]">{shown}/{m.tabs.length} tab</span>
+              {m.label} <span className="font-normal text-kn-neutral">{shown}/{m.tabs.length} tab</span>
             </label>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 pl-5">
               {m.tabs.map((t) => {
                 const changed = original.has(t.id) !== hidden.has(t.id);
                 const ikut = inheritedHiddenBy(t.id, hidden);
                 return (
-                  <label key={t.id} className={`flex items-center gap-1 text-[10.5px] ${changed ? "font-semibold text-[#8C4A00]" : "text-[#3C3C43]"}`}>
+                  <label key={t.id} className={`flex items-center gap-1 text-fs-12 ${changed ? "font-semibold text-kn-warning-text" : "text-kn-text"}`}>
                     <input type="checkbox" disabled={disabled || off || !!ikut} data-testid={`role-nav-tab-${module.id}-${t.id}`}
                            checked={!hidden.has(t.id) && !ikut} onChange={() => onToggle(t.id)} />
                     {t.label}
