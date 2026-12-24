@@ -129,14 +129,17 @@ export async function rejectHold(id, lineId, reason) {
   return r.data || null;
 }
 
+/** G3-A — kunci kirim ulang (`useIntentKey`): SPK yang sama tidak terbit dua kali saat jaringan putus. */
+const kepalaKunci = (kunci) => (kunci ? [{ headers: { "Idempotency-Key": kunci } }] : []);
+
 /** Trial 22 Okt (E9) — SPK QC 4-point tersendiri: { inspection_id } | { task_id } | { roll_ids }. */
-export async function createQc4point(payload) {
-  const r = await axios.post(`${API}/inspections/qc-4point`, payload);
+export async function createQc4point(payload, kunci) {
+  const r = await axios.post(`${API}/inspections/qc-4point`, payload, ...kepalaKunci(kunci));
   return r.data || null;
 }
 
-export async function createRandomCheck(payload) {
-  const r = await axios.post(`${API}/inspections/random-check`, payload);
+export async function createRandomCheck(payload, kunci) {
+  const r = await axios.post(`${API}/inspections/random-check`, payload, ...kepalaKunci(kunci));
   return r.data || null;
 }
 

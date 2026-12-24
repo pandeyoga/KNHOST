@@ -1,6 +1,7 @@
 """L11 LN-110/LN-113 — mesin Pusat Export: validasi kolom/filter, kueri ber-scope, join to-one,
 preview dan penulisan file (XLSX berpartisi / CSV) yang aman dari formula injection."""
 import csv
+import io
 import re
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -480,15 +481,20 @@ def _filter_keys(node: Any) -> List[str]:
 
 async def _kolom_tersamar(user: Dict[str, Any], ds: Dict[str, Any], cols: List[Dict[str, Any]]) -> set:
     """G3-C — kunci kolom `money` (bukan kolom biaya `cost=True`, yang tetap ditolak `_col_denied`) milik dataset yang
-    kelompok nominalnya (`nominal_registry.EKSPOR`) tersembunyi untuk pengguna; dataset bertanda `tunda` dilewati."""
+    kelompok nominalnya (`nominal_registry.EKSPOR`) tersembunyi untuk pengguna; dataset bertanda `tunda` dilewati.
+    G3-A — bagi yang bekerja per gudang tanda `tunda` tidak berlaku (harga jual & modal sudah diputus tertutup baginya), dan
+    dataset beruang yang belum terdaftar ikut tertutup."""
     import nominal_registry as nreg
+    from services.lingkup_gudang import bekerja_per_gudang
     from services.nominal import kena, tersembunyi_untuk
+    uang = {c["key"] for c in cols if c.get("type") == "money" and not c.get("cost")}
     ent = nreg.EKSPOR.get(ds.get("id") or "")
-    if not ent or ent.get("tunda"):
+    gudang = bekerja_per_gudang(user)
+    if not ent:
+        return uang if gudang else set()
+    if (ent.get("tunda") and not gudang) or not kena(ent["kelompok"], await tersembunyi_untuk(user)):
         return set()
-    if not kena(ent["kelompok"], await tersembunyi_untuk(user)):
-        return set()
-    return {c["key"] for c in cols if c.get("type") == "money" and not c.get("cost")}
+    return uang
 
 
 def _samar_baris(plan: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -828,3 +834,26 @@ async def _write(job, plan, path, rows_per_sheet, rows_iter, name, snapshot_at) 
     wb._sheets.insert(0, wb._sheets.pop())
     wb.save(path)
     return {"written_rows": written, "partitions": partitions}
+
+
+def xlsx_tabel(kolom: List[str], baris: List[List[Any]], ringkasan: List[List[Any]]) -> bytes:
+    """G5-D — tabel jadi (tanpa dataset) → berkas .xlsx: lembar Ringkasan dan Data. Tulisan selalu disimpan sebagai tulisan."""
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    wb = Workbook(write_only=True)
+    for nama, isi in (("Ringkasan", ringkasan), ("Data", [kolom, *baris])):
+        ws = wb.create_sheet(nama)
+        for r in isi:
+            sel = []
+            for v in r:
+                if isinstance(v, str):
+                    v = ILLEGAL_CHARACTERS_RE.sub("", v)
+                cell = WriteOnlyCell(ws, value=("Ya" if v else "Tidak") if isinstance(v, bool) else v)
+                if isinstance(v, str):
+                    cell.data_type = "s"
+                sel.append(cell)
+            ws.append(sel)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

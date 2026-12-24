@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/product-templates")
-async def list_templates(request: Request, search: str = Query(""), offset: int = Query(0, ge=0), limit: int = Query(500, ge=1, le=500), paginate: bool = False,
+async def list_templates(request: Request, search: str = Query(""), offset: int = Query(0, ge=0), limit: int = Query(500, ge=1, le=500), paginate: bool = False, ringkas: bool = False,
                          stage: str = "", fabric_type: str = "", line_code: str = "", color: str = "",
                          supplier_id: str = "", lifecycle: str = ""):
     actor = await require_permission(request, "product", "view")
@@ -26,6 +26,8 @@ async def list_templates(request: Request, search: str = Query(""), offset: int 
     manage = 'update' in matrix.get(actor.get('role'), {}).get('product', [])
     filters = {"stage": stage, "fabric_type": fabric_type, "line_code": line_code, "color": color,
                "supplier_id": supplier_id, "lifecycle": lifecycle}
+    if ringkas:   # G5-D — pilihan "induk artikel" di formulir: SEMUA induk, kolom seperlunya
+        return await svc.pilihan_induk(search=search, actor=actor, manage=manage, filters=filters)
     return await svc.list_templates(search=search, actor=actor, manage=manage, offset=offset, limit=limit, paginate=paginate, filters=filters)
 
 

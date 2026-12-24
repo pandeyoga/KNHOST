@@ -4,6 +4,7 @@ import TokoPicker from "../crm/picker/TokoPicker";
 import KotaSelect, { daftarKota, kotaDariLokasi, kotaDikenal } from "../../components/KotaSelect";
 import { useSites } from "../../components/SiteSelect";
 import axios, { API } from "../../services/apiClient";
+import { ambilPelanggan } from "../../hooks/useKatalog";
 
 const KEY = "kn_pos_ctx";
 /** Konteks jualan (kota + pelanggan) per sesi tab — bertahan saat muat ulang, hilang saat tab ditutup. Isi lama yang
@@ -40,8 +41,13 @@ export default function PosStartGate({ user, customers = [], initialCity = "", i
   // PLB-T3 — pelanggan dipilih lewat pemilih server (pemegang + belanja terakhir); `customer` = baris pemilih.
   const [customer, setCustomer] = useState(() => customers.find((c) => c.id === initialCustomerId) || null);
   useEffect(() => {
-    if (initialCustomerId) setCustomer((cur) => (cur?.id === initialCustomerId ? cur : customers.find((c) => c.id === initialCustomerId) || cur));
-  }, [initialCustomerId, customers]);
+    if (!initialCustomerId || customer?.id === initialCustomerId) return undefined;
+    const ada = customers.find((c) => c.id === initialCustomerId);
+    if (ada) { setCustomer(ada); return undefined; }
+    let live = true;   // G5-D — dasbor tidak memuat semua toko: pelanggan awal diambil per id
+    ambilPelanggan(initialCustomerId).then((c) => { if (live && c) setCustomer((cur) => cur || c); });
+    return () => { live = false; };
+  }, [initialCustomerId, customers]); // eslint-disable-line react-hooks/exhaustive-deps
   const walkIn = customers.find((c) => c.shared_walk_in);
   return (
     <section className="section-card mb-3" data-testid={`${testPrefix}`}>

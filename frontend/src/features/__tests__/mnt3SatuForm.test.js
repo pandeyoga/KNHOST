@@ -37,6 +37,13 @@ jest.mock("../../components/KNDatePicker", () => ({
     onChange={(e) => p.onChange?.(e.target.value)} />,
   formatDateId: (v) => String(v || ""),
 }));
+const mockPelanggan = [{ id: "c1", name: "Toko C" }, { id: "c2", name: "Toko D" }];
+// G5-D — pelanggan dicari di server (`PelangganSelect`); di sini <select> polos dengan pelanggan uji.
+jest.mock("../crm/picker/PelangganSelect", () => ({ __esModule: true, pelangganPerId: async () => [],
+  default: (p) => (
+    <select data-testid={p.testId} value={p.value || ""} disabled={!!p.disabled} onChange={(e) => p.onSelect(mockPelanggan.find((c) => c.id === e.target.value) || null)}>
+      <option value="">-</option>{mockPelanggan.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>) }));
 jest.mock("../../components/AskKnButton", () => ({ __esModule: true, AskKnButton: () => null, PENDING_KEY: "x" }));
 jest.mock("../finance/payments/paymentApi", () => ({
   assessVariance: () => Promise.resolve({ direction: "none" }),

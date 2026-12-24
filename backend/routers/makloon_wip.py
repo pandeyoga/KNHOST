@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_permission
-from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, resolve_scope_ids
+from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, proyeksi_pagar, resolve_scope_ids
 from services import makloon_wip_service as wip
 
 router = APIRouter(prefix="/api")
@@ -42,7 +42,7 @@ async def chain(mko_id: str, request: Request) -> Dict[str, Any]:
     ini, ditelusuri dari roll hasil yang dikirim ke SPK berikutnya."""
     await require_permission(request, "makloon_order", "view")
     ctx = await entity_ctx(request)
-    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
+    doc = await db.makloon_orders.find_one({"id": mko_id}, proyeksi_pagar("makloon_orders"))
     if not doc:
         raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
     assert_entity_access(doc, "makloon_orders", ctx)
@@ -62,7 +62,7 @@ async def record_progress(mko_id: str, seq: int, payload: ProgressIn, request: R
     sedang di mitra. Tercatat di Riwayat SPK. Tanpa jurnal. Jawaban = ringkasan langkah tanpa nilai uang."""
     actor = await require_permission(request, "makloon_order", "update")
     ctx = await entity_ctx(request)
-    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
+    doc = await db.makloon_orders.find_one({"id": mko_id}, proyeksi_pagar("makloon_orders"))
     if not doc:
         raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
     assert_entity_access(doc, "makloon_orders", ctx)
@@ -76,7 +76,7 @@ async def record_progress(mko_id: str, seq: int, payload: ProgressIn, request: R
 async def _dokumen_terbaca(mko_id: str, request: Request) -> None:
     """Entitas dokumen SPK harus dalam cakupan pelaku (404 bila SPK tidak ada)."""
     ctx = await entity_ctx(request)
-    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
+    doc = await db.makloon_orders.find_one({"id": mko_id}, proyeksi_pagar("makloon_orders"))
     if not doc:
         raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
     assert_entity_access(doc, "makloon_orders", ctx)
@@ -128,6 +128,6 @@ async def get_progress_attachment(mko_id: str, note_id: str, att_id: str, reques
     await require_permission(request, "makloon_order", "view")
     await _dokumen_terbaca(mko_id, request)
     att, data = await wip.ambil_lampiran(mko_id, note_id, att_id)
-    from services.return_attachment_service import disposition
+    from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers={"Content-Disposition": disposition(att, download)})
+                    headers=kepala_berkas(att, download))

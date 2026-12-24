@@ -63,7 +63,15 @@ def admin():
     r = requests.get(f"{BASE}/inventory/adaptasi/status", headers=h, timeout=30)
     assert r.status_code == 200, r.text
     semula = bool(r.json()["aktif"])
-    _mode(h, True)
+    # G1-I putaran 4 — mode tidak bisa dinyalakan di PT yang sudah bersaldo awal persediaan (data acuan sudah): selama
+    # penyalaannya saja, saldo awal PT uji ditandai batal lalu dikembalikan.
+    saldo_awal = {"entity_id": ENT, "source_type": "inventory_opening", "status": {"$ne": "void"}}
+    ditandai = [j["id"] for j in DB.journal_entries.find({**saldo_awal, "reversed": {"$ne": True}}, {"id": 1})]
+    DB.journal_entries.update_many({"id": {"$in": ditandai}}, {"$set": {"reversed": True}})
+    try:
+        _mode(h, True)
+    finally:
+        DB.journal_entries.update_many({"id": {"$in": ditandai}}, {"$unset": {"reversed": ""}})
     yield h
     _mode(h, semula)
 

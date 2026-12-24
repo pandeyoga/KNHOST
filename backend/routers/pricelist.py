@@ -14,10 +14,12 @@ from fastapi import APIRouter, HTTPException, Request, Query, Response
 
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from pagination import envelope, get_page_params, is_paged
 from schemas import EntityPriceCreate, EntityPriceImportIn, EntityPricePatch
 from services import pricelist_service as svc
 
 router = APIRouter(prefix="/api")
+BATAS_TANPA_HALAMAN = 1000
 
 
 def _assert_entity(eid: str, ctx) -> None:
@@ -27,15 +29,23 @@ def _assert_entity(eid: str, ctx) -> None:
 
 @router.get("/pricelist")
 async def pricelist_grid(request: Request, entity_id: Optional[str] = Query(None),
-                         search: str = "") -> Dict[str, Any]:
-    """Grid pricelist: satu baris per produk (harga global + harga entitas + efektif)."""
-    await require_permission(request, "pricelist", "view")
+                         search: str = "", only_with_price: bool = False) -> Dict[str, Any]:
+    """Grid pricelist: satu baris per produk (harga global + harga entitas + efektif).
+
+    G5-D — `page`/`page_size` = satu halaman (`items`, `total`); tanpa keduanya paling banyak `BATAS_TANPA_HALAMAN` baris
+    pada `rows` dan `truncated` menandai sisanya. `summary` selalu atas semua barang yang cocok."""
+    actor = await require_permission(request, "pricelist", "view")
     ctx = await entity_ctx(request)
     eid = entity_id or ctx.active_entity_id
     _assert_entity(eid, ctx)
-    rows = await svc.pricelist_grid(eid, search=search)
-    return {"entity_id": eid, "rows": rows, "count": len(rows),
-            "summary": await svc.grid_summary(eid, rows)}
+    page, size, q, _ = get_page_params(request)
+    paged = is_paged(request)
+    skip, limit = ((page - 1) * size, size) if paged else (0, BATAS_TANPA_HALAMAN)
+    out = await svc.daftar_harga(eid, search=search or q, actor=actor, hanya_khusus=only_with_price, skip=skip, limit=limit)
+    if paged:
+        return {**envelope(out["rows"], out["total"], page, size), "entity_id": eid, "summary": out["summary"]}
+    return {"entity_id": eid, "rows": out["rows"], "count": out["total"], "summary": out["summary"],
+            "truncated": out["total"] > len(out["rows"])}
 
 
 @router.get("/pricelist/records")

@@ -38,7 +38,8 @@ class EarmarkIn(BaseModel):
 
 async def _enrich(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk((r.get("product_id") for r in rolls), ("sku", "name"))
     entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(100)}
     for r in rolls:
         wh = warehouses.get(r.get("warehouse_id"), {})

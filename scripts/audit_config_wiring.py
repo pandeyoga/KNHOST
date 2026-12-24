@@ -579,7 +579,8 @@ def classify(consumers: List[str], ui: List[str]) -> str:
 # config lama): kunci-kuncinya rahasia (API key) sehingga sengaja tidak masuk hub
 # generik. Berkas di sini dihitung sebagai UI resmi scope tersebut.
 DEDICATED_UI = {
-    "integrations": ("features/admin/IntegrationsPanel.jsx", "features/admin/GeminiIntegrationPanel.jsx"),
+    "integrations": ("features/admin/IntegrationsPanel.jsx", "features/admin/GeminiIntegrationPanel.jsx",
+                     "features/admin/PenyimpananFotoPanel.jsx"),
 }
 
 

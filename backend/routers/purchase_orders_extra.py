@@ -221,9 +221,12 @@ async def payables_summary(request: Request, entity_id: str = None) -> Dict[str,
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {"status": {"$in": list(AP_LIABILITY_STATUSES)}}
     q = resolve_list_scope("purchase_orders", q, ctx, entity_id)
-    pos = await db.purchase_orders.find(q, {"_id": 0}).to_list(1000)
     from services.vendor_bill_service import hutang_per_po
-    hutang = await hutang_per_po([p["id"] for p in pos])
+    # G5-D — semua PO ikut (dulu 1.000 PO pertama, sisanya hilang dari total hutang); yang dibaca lengkap hanya PO yang
+    # tagihannya masih bersisa.
+    hutang = await hutang_per_po([p["id"] async for p in db.purchase_orders.find(q, {"_id": 0, "id": 1})])
+    bersisa = [i for i, h in hutang.items() if h["outstanding"] > 0.01]
+    pos = await db.purchase_orders.find({"id": {"$in": bersisa}}, {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None)
     now = datetime.now(timezone.utc)
     by_supplier: Dict[str, Dict[str, Any]] = {}
     aging = {"0-30": 0.0, "31-60": 0.0, "61-90": 0.0, ">90": 0.0}

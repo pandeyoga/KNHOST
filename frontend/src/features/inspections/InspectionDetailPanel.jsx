@@ -27,10 +27,12 @@ import {
   INS_KIND_LABEL, MD_QUALITY_KINDS,
   createQc4point, rejectHold, releaseHold, reopenInspection, startInspection,
 } from "./inspectionsApi";
+import useIntentKey from "../../hooks/useIntentKey";
 
 export default function InspectionDetailPanel({ doc, meta, currentUser, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const intentQc4 = useIntentKey("qc4");
   const [assignee, setAssignee] = useState(doc.assigned_to || "");
   const [bagian, setBagian] = useState(doc.bagian && doc.bagian !== "Bagian Inspect" ? doc.bagian : "Bagian Inspeksi");
   const [decision, setDecision] = useState("");
@@ -220,7 +222,9 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
       {mdOnly && canQc && qc4Pick !== null && (
         <Qc4Picker lines={lines} pick={qc4Pick} setPick={setQc4Pick} busy={busy}
           onSubmit={async () => {
-            const fresh = await run(() => createQc4point({ inspection_id: doc.id, roll_ids: qc4Pick }), `SPK 4 titik dibuat untuk ${qc4Pick.length} roll.`);
+            const isi = { inspection_id: doc.id, roll_ids: qc4Pick };
+            const fresh = await run(() => intentQc4.send(isi, (kunci) => createQc4point(isi, kunci)),
+              `SPK 4 titik dibuat untuk ${qc4Pick.length} roll.`);
             if (fresh) setQc4Pick(null);
           }} />
       )}

@@ -154,24 +154,24 @@ async def recall(lot_id: str, *, include_descendants: bool = True) -> Dict[str, 
     movs = await db.inventory_movements.find(
         {"roll_id": {"$in": roll_ids}},
         {"_id": 0, "movement_type": 1, "source_document": 1, "roll_id": 1,
-         "quantity": 1, "timestamp": 1, "lot": 1}).sort("timestamp", -1).to_list(20000)
+         "quantity": 1, "timestamp": 1, "lot": 1}).sort("timestamp", -1).to_list(None)
     dispatch_docs = {m.get("source_document") for m in movs
                      if m.get("movement_type") == "outbound_dispatch" and m.get("source_document")}
     shipments = await db.shipments.find(
         {"$or": [{"rolls": {"$in": roll_ids}}, {"order_id": {"$in": list(order_ids)}}]},
-        {"_id": 0}).to_list(5000)
+        {"_id": 0}).to_list(None)
     order_ids.update({s.get("order_id") for s in shipments if s.get("order_id")})
     lot_numbers = [l.get("lot_number") for l in lots.values()]
     legacy_codes = [c for l in lots.values() for c in (l.get("legacy_lot_codes") or [])]
     by_alloc = await db.sales_orders.find(
         {"allocations.lots": {"$in": [*lot_numbers, *legacy_codes]}},
-        {"_id": 0, "id": 1}).to_list(5000)
+        {"_id": 0, "id": 1}).to_list(None)
     order_ids.update({o["id"] for o in by_alloc})
     orders = await db.sales_orders.find(
         {"id": {"$in": list(order_ids)}},
         {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,
          "customer_city": 1, "status": 1, "sub_status": 1, "grand_total": 1,
-         "entity_id": 1, "created_at": 1, "dispatched_at": 1}).to_list(5000)
+         "entity_id": 1, "created_at": 1, "dispatched_at": 1}).to_list(None)
     customers: Dict[str, Dict[str, Any]] = {}
     for o in orders:
         cid = o.get("customer_id") or o.get("customer_name") or "?"
@@ -184,7 +184,7 @@ async def recall(lot_id: str, *, include_descendants: bool = True) -> Dict[str, 
     cust_ids = [c["customer_id"] for c in customers.values() if c.get("customer_id")]
     contacts = {c["id"]: c for c in await db.customers.find(
         {"id": {"$in": cust_ids}},
-        {"_id": 0, "id": 1, "phone": 1, "pic_name": 1, "contacts": 1, "email": 1}).to_list(5000)}
+        {"_id": 0, "id": 1, "phone": 1, "pic_name": 1, "contacts": 1, "email": 1}).to_list(None)}
     from services.customer_identity import kontak_penerima   # PLG-T3 — PIC dulu; tanpa `contact_person`
     for c in customers.values():
         info = contacts.get(c.get("customer_id"), {})

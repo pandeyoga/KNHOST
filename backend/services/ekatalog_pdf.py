@@ -12,6 +12,7 @@ from services.ekatalog_publik import foto_kecil
 from services.pdf_engine import render_pdf
 from services.pdf_resolvers import fmt_date
 from services.pdf_service import get_branding
+from services.penyimpanan_awan import PenyimpananTakTerhubung
 
 _env = Environment(autoescape=True)
 _TMPL = _env.from_string("""<!doctype html><html lang="id"><head><meta charset="utf-8"><style>
@@ -50,7 +51,10 @@ async def pdf(d: Dict[str, Any]) -> Tuple[bytes, str]:
     """(isi PDF, nama berkas) dari potret katalog `d`."""
     p, foto = d["publik"], {}
     for kunci, jalan in ((d.get("dalam") or {}).get("foto") or {}).items():
-        data = await foto_kecil(jalan)
+        try:
+            data = await foto_kecil(jalan)
+        except PenyimpananTakTerhubung:   # G9-A — katalog tetap terbit; barangnya tampil tanpa foto
+            data = None
         if data:
             foto[kunci] = "data:image/jpeg;base64," + base64.b64encode(data).decode()
     html = _TMPL.render(p=p, rak=rak(p["barang"]), spek=spek, foto=foto, branding=await get_branding(d["entity_id"]),

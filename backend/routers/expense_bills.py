@@ -99,9 +99,9 @@ async def upload_expense_bill_attachment(bill_id: str, request: Request, file: U
 async def get_expense_bill_attachment(bill_id: str, att_id: str, request: Request, download: bool = False) -> Response:
     await require_permission(request, "expense_bill", "view")
     att, data = await ebs.ambil_lampiran(await _tagihan(request, bill_id), att_id)
-    from services.return_attachment_service import disposition
+    from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers={"Content-Disposition": disposition(att, download)})
+                    headers=kepala_berkas(att, download))
 
 
 @router.delete("/expense-bills/{bill_id}/attachments/{att_id}")

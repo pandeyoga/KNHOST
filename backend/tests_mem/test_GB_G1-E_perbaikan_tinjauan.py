@@ -33,11 +33,15 @@ async def _sisip(db, koleksi: str, awal: str, **kw) -> str:
 
 
 @pytest.fixture(scope="module")
-async def u(db, akun, sesi):
+async def u(db, akun, sesi, klien, kepala_admin):
     ayu, bima, jaya = await akun("sales"), await akun("sales"), await akun("sales")
     mgr = await akun("manager", entitas=(KSC, KANDA))
     dua = {f"h_{p}2": await sesi(await akun(p, entitas=(KSC, KANDA))) for p in ("sales_admin", "md")}   # tugas dua PT
     satu = {f"h_{p}1": await sesi(await akun(p)) for p in ("sales_admin", "md", "warehouse")}              # hanya KSC
+    peran = await klien.post("/api/access/roles", headers=kepala_admin, json={
+        "label": "Gudang Satu PT P2", "base_role": "warehouse", "description": "peran uji", "traits": {"lingkup_kerja": "pt"}})
+    assert peran.status_code == 200, peran.text
+    satu["h_gudang_per_pt"] = await sesi(await akun((peran.json().get("role") or peran.json())["id"]))
     return {"ayu": ayu, "bima": bima, "jaya": jaya, "h_ayu": await sesi(ayu), "h_bima": await sesi(bima),
             "h_jaya": await sesi(jaya), "h_mgr": await sesi(mgr), **dua, **satu}
 
@@ -98,11 +102,23 @@ async def test_riwayat_dokumen_pt_lain_tampil(klien, u, kanda, pola):
     assert kanda[RIWAYAT[pola]] in r.text, r.text[:300]
 
 
+#: G3-A (keputusan pemilik: petugas gudang bekerja per gudang, bukan per PT) — riwayat yang isinya barang di gudang terbuka
+#: bagi petugas gudang untuk PT mana pun (pagarnya gudang, diuji di `test_GB_G3-A_p2_gudang.py`); peran gudang yang disetel
+#: per PT tetap tertutup, sama seperti sebelumnya.
+BARANG_GUDANG = ("/api/rfid/labels?po_id={po}", "/api/goods-receipts/doc-variance?po_id={po}")
+
+
 @pytest.mark.parametrize("pola", list(RIWAYAT))
 async def test_riwayat_dokumen_di_luar_penugasan_tetap_tertutup(klien, u, kanda, pola):
-    for siapa in ("h_sales_admin1", "h_md1", "h_warehouse1"):
+    for siapa in ("h_sales_admin1", "h_md1", "h_gudang_per_pt", *(() if pola in BARANG_GUDANG else ("h_warehouse1",))):
         r = await klien.get(pola.format(**kanda), headers=u[siapa])
         assert r.status_code < 500 and kanda[RIWAYAT[pola]] not in r.text, (siapa, r.text[:300])
+
+
+@pytest.mark.parametrize("pola", BARANG_GUDANG)
+async def test_riwayat_barang_gudang_terbuka_bagi_petugas_gudang(klien, u, kanda, pola):
+    r = await klien.get(pola.format(**kanda), headers=u["h_warehouse1"])
+    assert r.status_code == 200 and kanda[RIWAYAT[pola]] in r.text, r.text[:300]
 
 
 async def test_riwayat_dokumen_dua_pt_bukan_hanya_peran_lintas(klien, u, kanda):

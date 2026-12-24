@@ -158,5 +158,8 @@ async def test_PRT3_U14_kode_jawaban_peran_bawaan(klien, akun, sesi):
 async def test_PRT3_U15_dasbor_manajer_sama(klien, sesi, db):
     await _fixture_u5(db)
     sebelum = json.loads(BERKAS_SEBELUM.read_text())["dasbor_manajer"]
-    assert await _dasbor_manajer(klien, sesi) == sebelum
+    # G5-D — daftar barang tidak lagi ikut dasbor; barang yang sama dibaca dari katalog per halaman
+    assert await _dasbor_manajer(klien, sesi) == {**sebelum, "products": 0}
+    k = await klien.get("/api/products/katalog?per=barang", headers=await sesi("manager@kainnusantara.id"))
+    assert k.status_code == 200 and k.json()["total"] == sebelum["products"], k.text
     assert sebelum["orders"] >= 1 and sebelum["customers"] >= 1   # fixture U5 ikut terhitung

@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import axios, { API } from "../../services/apiClient";
+import { useState } from "react";
 import { can } from "../../config/roles";
 import {
   Boxes, Search, ChevronDown, ChevronRight, ArrowLeftRight,
@@ -11,8 +10,11 @@ import { formatQty } from "../../utils/formatters";
 import InternalRequestCreateModal from "../internal_requests/InternalRequestCreateModal";
 import { SearchBox } from "../../components/ListControls";
 import { MetricRow } from "../../components/ListPageParts";
-import usePagedRows from "@/hooks/usePagedRows";
-import StockFigures, { figureState } from "../../components/StockFigures";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import { usePagedList } from "../../hooks/usePagedList";
+import { useRingkas } from "../../hooks/useRingkas";
+import ErrorNotice from "../../components/ErrorNotice";
+import StockFigures from "../../components/StockFigures";
 import { useEntityScope } from "../../context/EntityScopeContext";
 
 // Audit UI 057 — { kg: 120, yard: 1500 } → "120 kg · 1.500 yard" (nilai negatif ikut tampil; ATP bisa minus).
@@ -35,23 +37,25 @@ const grp = (row, k) => (row.global_total ? Number(row.global_total[k] || 0) : N
  * Ringkasan per produk: on_hand / available / reserved / incoming / ATP,
  * breakdown per entitas pemilik & gudang, plus indikator peluang inter-entitas.
  */
-const localState = (r) => figureState(r, "local", r.total_available);
-const globalState = (r) => figureState(r, "global", grp(r, "available"));
+// G5-D — aturan tiap tab dan hitungannya ada di server (`services/papan_stok.py`), satu untuk komputer dan HP. FIX-2 (B1 UI-40):
+// "Habis" menyebut cakupannya.
 const STOCK_TABS = [
   { key: "", label: "Semua" },
-  // FIX-2 (B1 UI-40) — "Habis" dihitung dari angka LOKAL/GLOBAL server yang sama dengan HP & menyebut cakupannya
-  // (dulu desktop 292 = PT, HP 128 = grup, dua-duanya berlabel "Stok Habis").
-  { key: "empty", label: "Habis di cakupan saya", test: (r) => localState(r) === "habis" },
-  { key: "empty_global", label: "Habis di grup", test: (r) => globalState(r) === "habis" },
-  { key: "short", label: "ATP Kurang", test: (r) => (pv(r, "atp") || 0) < 0 || (r.total_pending_demand || 0) > 0 },
-  { key: "incoming", label: "Ada Barang Masuk", test: (r) => (pv(r, "incoming") || 0) > 0 },
-  { key: "interco", label: "Peluang Antar-PT", test: (r) => !!r.has_intercompany_opportunity },
+  { key: "empty", label: "Habis di cakupan saya" },
+  { key: "empty_global", label: "Habis di grup" },
+  { key: "short", label: "ATP Kurang" },
+  { key: "incoming", label: "Ada Barang Masuk" },
+  { key: "interco", label: "Peluang Antar-PT" },
+];
+
+const KOLOM_UNDUH = [
+  { key: "product_name", header: "Produk" }, { key: "sku", header: "SKU" }, { key: "unit", header: "Satuan" },
+  { header: "Stok Fisik", type: "num", get: (r) => pv(r, "on_hand") }, { header: "Tersedia", type: "num", get: (r) => pv(r, "available") },
+  { header: "Dipesan", type: "num", get: (r) => pv(r, "reserved") }, { header: "Barang Masuk", type: "num", get: (r) => pv(r, "incoming") },
+  { header: "ATP", type: "num", get: (r) => pv(r, "atp") }, { header: "Tersedia (semua PT)", type: "num", get: (r) => grp(r, "available") },
 ];
 
 export default function InventoryStatusBoard({ currentUser, selectedEntity = "all", entities = [] }) {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [stockTab, setStockTab] = useState("");
   const [expanded, setExpanded] = useState({});
@@ -64,48 +68,16 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
   const canRequest = can(currentUser?.permissions || {}, "internal_request", "create")
     && selectedEntity && selectedEntity !== "all";
 
-  const load = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const params = selectedEntity && selectedEntity !== "all" ? { owner_entity_id: selectedEntity } : {};
-      const res = await axios.get(`${API}/inventory/status-board`, { params });
-      setRows(Array.isArray(res.data) ? res.data : []);
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat Inventory Status Board.");
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [selectedEntity]);
-
-  const filtered = useMemo(
-    () => rows.filter((r) => `${r.product_name} ${r.sku}`.toLowerCase().includes(search.toLowerCase())
-      && (STOCK_TABS.find((t) => t.key === stockTab)?.test || (() => true))(r)),
-    [rows, search, stockTab]
-  );
-  const pgInv = usePagedRows(filtered, { pageSize: 25, testId: "inventory-board-pager" });
-  const tabCounts = useMemo(() => Object.fromEntries(STOCK_TABS.map((t) => [t.key, t.test ? rows.filter(t.test).length : rows.length])), [rows]);
-
+  const pt = selectedEntity && selectedEntity !== "all" ? { owner_entity_id: selectedEntity } : {};
+  const daftar = usePagedList("/inventory/status-board", { pageSize: 25, search,
+    params: { ...pt, ...(stockTab ? { tab: stockTab } : {}) } });
+  const { items: rows, loading, error } = daftar;
+  const semua = useRingkas("/inventory/status-board", pt, "Jumlah di kartu dan tab tidak bisa dimuat.");
+  const ringkas = semua.ringkas || {};
+  const hitungan = (k) => (semua.ringkas ? ringkas.tab?.[k] || 0 : "…");   // "…" = masih dihitung, bukan nol
   // UAT 24 Okt (audit UI 057) — total PER SATUAN (kg & yard tidak dijumlahkan jadi satu angka tanpa satuan).
-  const totals = useMemo(() => {
-    const byUnit = (k, f = pv) => rows.reduce((m, r) => {
-      const u = r.unit || "meter";
-      m[u] = (m[u] || 0) + (f(r, k) || 0);
-      return m;
-    }, {});
-    const anyOwn = rows.some((r) => r.detail_scope === "own_entity");
-    return {
-      products: rows.length,
-      interco: rows.filter((r) => r.has_intercompany_opportunity).length,
-      atp: byUnit("atp"),
-      incoming: byUnit("incoming"),
-      atpGroup: anyOwn ? byUnit("atp", grp) : null,
-    };
-  }, [rows]);
+  const totals = { products: hitungan(""), interco: hitungan("interco"), atp: ringkas.atp, incoming: ringkas.incoming,
+    atpGroup: ringkas.atp_grup || null };
 
   const toggle = (id) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
   const { lingkupGudang } = useEntityScope() || {};   // G3-A — orang gudang melihat stok semua PT di gudangnya
@@ -125,7 +97,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
           </div>
           <div className="flex items-center gap-2">
             <SearchBox value={search} onChange={setSearch} testId="status-board-search" placeholder="Cari SKU / produk..." />
-            <button data-testid="status-board-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
+            <button data-testid="status-board-refresh" className="icon-button" onClick={() => { semua.muat(true); daftar.refresh(); }} aria-label="Muat ulang">
               <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
             </button>
           </div>
@@ -142,17 +114,19 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
       {/* Fase 4 · R3 (L-08) — KPI = MetricRow baku (nilai 0 netral, ikon tanpa latar warna-warni/ungu). */}
       <MetricRow testId="status-board-metrics" items={[
         { icon: Boxes, label: "Produk", value: totals.products, testId: "sb-metric-products" },
-        { icon: Truck, label: "Total Barang Masuk (Incoming)", value: formatUnitTotals(totals.incoming), testId: "sb-metric-incoming" },
-        { icon: PackageCheck, label: `Total ATP · ${entityName}`, value: formatUnitTotals(totals.atp), testId: "sb-metric-atp",
+        { icon: Truck, label: "Total Barang Masuk (Incoming)", value: semua.ringkas ? formatUnitTotals(totals.incoming) : "…", testId: "sb-metric-incoming" },
+        { icon: PackageCheck, label: `Total ATP · ${entityName}`, value: semua.ringkas ? formatUnitTotals(totals.atp) : "…", testId: "sb-metric-atp",
           hint: totals.atpGroup ? `Total grup (semua PT): ${formatUnitTotals(totals.atpGroup)}` : undefined },
         { icon: ArrowLeftRight, label: "Peluang Antar-PT", value: totals.interco, testId: "sb-metric-interco" },
       ]} />
+
+      <ErrorNotice message={semua.galat} onRetry={() => semua.muat(true)} onDismiss={semua.tutupGalat} testId="status-board-summary-error" />
 
       <div className="tab-bar" data-testid="status-board-tabs">
         {STOCK_TABS.map((t) => (
           <button key={t.key || "all"} data-testid={`status-board-tab-${t.key || "all"}`}
             className={`tab-button ${stockTab === t.key ? "active" : ""}`} onClick={() => setStockTab(t.key)}>
-            {t.label}<span className="tab-badge">{tabCounts[t.key] || 0}</span>
+            {t.label}<span className="tab-badge">{hitungan(t.key)}</span>
           </button>
         ))}
       </div>
@@ -170,12 +144,12 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
               {error}
             </div>
           )}
-          {!loading && !error && filtered.length === 0 && (
+          {!loading && !error && rows.length === 0 && (
             <div data-testid="status-board-empty" className="py-10 text-center text-[13px] text-[#6B6B73]">
               Tidak ada produk yang cocok.
             </div>
           )}
-          {!loading && !error && filtered.length > 0 && (
+          {!loading && !error && rows.length > 0 && (
             <>
             <p data-testid="status-board-formula" className="mb-2 text-[11px] text-[#6B6B73]">
               Rumus: <b>ATP = Tersedia + Barang Masuk (PO terbuka, roll menuju gudang, antar-PT dikonfirmasi — dalam horizon)
@@ -194,9 +168,11 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
                   <th className="px-2">Entitas</th>
                 </tr>
               </thead>
-              <caption className="caption-bottom px-3 py-2">{filtered.length > 25 && pgInv.pager}</caption>
+              <caption className="caption-bottom px-3 py-2">{daftar.total > 25 && (
+                <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="inventory-board-pager"
+                  exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "papan-stok" }} />)}</caption>
               <tbody>
-                {pgInv.pageRows.map((r) => (
+                {rows.map((r) => (
                   <RowGroup key={r.product_id} row={r} open={!!expanded[r.product_id]}
                             onToggle={() => toggle(r.product_id)}
                             canRequest={canRequest}

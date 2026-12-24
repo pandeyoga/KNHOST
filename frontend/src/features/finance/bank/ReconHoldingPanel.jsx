@@ -11,7 +11,7 @@
  *
  * G7-L4 — daftar memakai tabel baku; klik baris = rincian titipan (Buka kasus, Batalkan titipan, Alokasikan).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PiggyBank } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { KNSelect } from "../../../components/KNSelect";
@@ -31,6 +31,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { openFinanceCase, caseNumberFromText } from "../cases/caseDeepLink";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPost } from "../../../utils/moneyRequest";
+import PelangganSelect from "../../crm/picker/PelangganSelect";
 
 // PK-42 (UX-18) — satu pemformat tanggal WIB bersama ("23 Okt 2026"); dulu zona perangkat & tahun dua angka.
 const fmtDate = (s) => formatDate(s);
@@ -55,7 +56,6 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
   onNotify, canEdit = true }) {   // uji peran kustom 18 Nov (agen A): alokasi & batal titipan = `cash.create`
   const [bukaId, setBukaId] = useState("");        // titipan yang rinciannya terbuka
   const [target, setTarget] = useState(null);      // baris titipan yang sedang dialokasikan
-  const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState("");
   const [orders, setOrders] = useState([]);
   const [alloc, setAlloc] = useState({});
@@ -69,16 +69,6 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
   // INV-UI-03 — modal WAJIB menampilkan penolakannya sendiri: bilah error layar
   // induk berada di belakang lapisan modal ini, jadi tak terlihat pengguna.
   const [mErr, setMErr] = useState("");
-
-  const loadCustomers = useCallback(async () => {
-    try {
-      const r = await axios.get(`${API}/customers`);
-      const list = Array.isArray(r.data) ? r.data : (r.data?.items || []);
-      setCustomers(list);
-    } catch (e) { setMErr(apiErrorText(e)); onError?.(e); }
-  }, [onError]);
-
-  useEffect(() => { if (target) loadCustomers(); }, [target, loadCustomers]);
 
   useEffect(() => {
     if (!customerId) { setOrders([]); return; }
@@ -95,10 +85,6 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
   // KN-G8-ALLOC-CROSSPT: titipan pada rekening satu PT hanya boleh melunasi pesanan PT yang
   // sama (backend menolak 403). Daftar pelanggan disaring ke entitas baris titipannya supaya
   // pengguna tidak ditawari pilihan yang pasti gagal.
-  const customerOptions = useMemo(() => customers
-    .filter((c) => !target?.entity_id || !c.entity_id || c.entity_id === "all"
-      || c.entity_id === target.entity_id)
-    .map((c) => ({ value: c.id, label: c.name || c.id })), [customers, target]);
   const allocTotal = useMemo(
     () => Object.values(alloc).reduce((a, v) => a + amt(v), 0), [alloc]);
   const remaining = (Number(target?.remaining || 0) - allocTotal);
@@ -264,9 +250,8 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
                 Pelanggan <span className="font-normal text-kn-text-2">
                   (hanya pelanggan pada entitas rekening ini)</span>
               </label>
-              <KNSelect data-testid="recon-allocate-customer" value={customerId}
-                onValueChange={setCustomerId} placeholder="Pilih pelanggan"
-                options={customerOptions} />
+              <PelangganSelect testId="recon-allocate-customer" value={customerId} label="Pilih pelanggan"
+                daftar={target?.entity_id ? { entity_id: target.entity_id } : undefined} onSelect={(c) => setCustomerId(c?.id || "")} />
             </div>
             <div>
               <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">

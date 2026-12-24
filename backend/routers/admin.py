@@ -474,14 +474,15 @@ async def _visible_fields(actor, fields):
 async def export_products(request: Request) -> Response:
     actor = await require_permission(request, "product", "export")
     from services.catalog_access import visible_query
-    products = await db.products.find(visible_query(actor), {"_id": 0}).to_list(10000)
     fields = ["id", "sku", "name", "category", "variant", "color", "motif", "grade",
               "supplier", "base_unit", "price", "status"]
     fields = await _visible_fields(actor, fields)
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
-    writer.writerows(_sanitize_rows(products, fields))
+    # G5-D — semua barang, ditulis mengalir dengan kolom seperlunya (dulu berhenti di 10.000 tanpa pemberitahuan).
+    async for p in db.products.find(visible_query(actor), {"_id": 0, **{f: 1 for f in fields}}):
+        writer.writerows(_sanitize_rows([p], fields))
     return Response(content=out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": "attachment; filename=products.csv"})
 
@@ -492,7 +493,7 @@ async def export_yarn(request: Request) -> Response:
     actor = await require_permission(request, "product", "export")
     from services.supplier_item_service import attach_supplier_codes
     from services.catalog_access import visible_query
-    rows = await db.products.find(visible_query(actor, {"stage": "yarn"}), {"_id": 0}).to_list(10000)
+    rows = await db.products.find(visible_query(actor, {"stage": "yarn"}), {"_id": 0}).to_list(None)
     await attach_supplier_codes(rows)
     for r in rows:
         r["supplier_skus"] = " | ".join(c.get("supplier_sku", "") for c in r.get("supplier_codes", []) if c.get("supplier_sku"))

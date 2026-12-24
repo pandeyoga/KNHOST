@@ -572,6 +572,7 @@ async def registration_session(ctx: HandheldCtx, sid: str) -> Dict[str, Any]:
 
 async def _exp_registration(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, Any]:
     from services.location_service import flatten_bins
+    from services import warehouse_scope_service as whscope
     s = await registration_session(ctx, doc_id)
     reg = s.get("registration") or {}
     wh = await db.warehouses.find_one({"id": s["warehouse_id"]}, {"_id": 0}) or {}
@@ -583,15 +584,16 @@ async def _exp_registration(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[st
                                                       "matched_roll_id": 1}).to_list(20000)
     rows = [_row(ln.get("matched_roll_id") or "", "", ln["epc"], "done", line_id=ln["id"], bin_code=ln.get("bin_code"),
                  sku=ln.get("sku"), tag_state=ln.get("tag_state")) for ln in lines]
-    owners = [{"id": e["id"], "name": e.get("name") or e.get("short_name") or e["id"]} async for e in db.entities.find(
-        {"id": {"$in": ctx.entity_ids}}, {"_id": 0, "id": 1, "name": 1, "short_name": 1})] or [{"id": e, "name": e} for e in ctx.entity_ids]
+    dilayani = [e for e in ctx.entity_ids if whscope.is_usable(wh, e)]   # G3-A — barang hanya masuk ke gudang yang melayani PT pemiliknya
+    nama = await whscope.entity_name_map()
+    owners = [{"id": e, "name": nama.get(e) or e} for e in dilayani]
     units = [u.get("aliases", [u.get("code", "").lower()])[0] async for u in db.uoms.find(
         {"status": {"$ne": "inactive"}, "base_type": {"$in": ["length", "weight"]}}, {"_id": 0, "aliases": 1, "code": 1})]
     return {"rows": rows, "number": s.get("number"), "title": s.get("name") or "Daftar Awal", "status": s.get("status"),
             "status_label": label(s.get("status")), "warehouse_id": s["warehouse_id"], "closed": s.get("status") != "running",
             "labels_allowed": False,
             "registration": {"epc_mode": reg.get("epc_mode"), "freeze_mode": reg.get("freeze_mode"), "bins": bins,
-                             "owners": owners, "default_owner": s.get("entity_id") or (ctx.entity_ids[0] if ctx.entity_ids else ""),
+                             "owners": owners, "default_owner": s.get("entity_id") or (dilayani[0] if dilayani else ""),
                              "units": units or ["meter", "yard", "kg"], "grades": ["A", "B", "BS", "C"],
                              "racks_done": sorted((reg.get("rack_marks") or {}).keys())}}
 
@@ -654,3 +656,23 @@ async def doc_entities(ctx: HandheldCtx, kind: str, doc_id: str) -> List[str]:
     coll, extra, fields = spec
     d = await db[coll].find_one({"id": doc_id, **extra}, {"_id": 0, **{f: 1 for f in fields}}) or {}
     return list(dict.fromkeys(v for v in (d.get(f) for f in fields) if isinstance(v, str) and v))
+
+
+#: G3-A — kolom gudang tempat dokumen tiap jenis dikerjakan (kolom yang sama dengan pemeriksaan `assert_warehouse` per jenis).
+_WAREHOUSE_FIELD = {"putaway_in": "to_warehouse_id", "transfer_in": "dest_warehouse_id"}
+
+
+async def dalam_jangkauan(ctx: HandheldCtx, kind: str, doc_id: str, pemilik: List[str]) -> bool:
+    """Dokumen milik PT `pemilik` ini ada dalam jangkauan operator? PT penugasannya: ya. PT lain (petugas gudang yang bekerja
+    untuk semua PT): hanya bila barangnya di gudang perangkat dan lokasi kerjanya."""
+    if set(pemilik) & set(ctx.pt_tugas):
+        return True
+    if not set(pemilik) & set(ctx.entity_ids):
+        return False
+    if kind in ("outbound_so", "outbound_sample"):
+        return doc_id.rpartition("~")[2] in ctx.warehouse_ids
+    if kind == "cycle_count":
+        return doc_id in ctx.warehouse_ids
+    coll, kolom = ("makloon_issue_plans" if kind == "outbound_makloon" else _OWNER_FIELDS[kind][0]), _WAREHOUSE_FIELD.get(kind, "warehouse_id")
+    d = await db[coll].find_one({"id": doc_id}, {"_id": 0, kolom: 1}) or {}
+    return d.get(kolom) in ctx.warehouse_ids

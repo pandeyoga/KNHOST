@@ -101,7 +101,8 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
     existing = await db.wms_tasks.count_documents({"order_id": order_id, "flow_type": "outbound"})
     if existing > 0 and not (only_products or only_alloc_ids):
         return []
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(a.get("product_id") for a in order.get("allocations") or [])
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     stages = ["created", "picking", "packing", "staging", "dispatched"]
     # Order Pengambilan (pickup) terjadwal → HOLD task picking sampai pickup_date tiba.

@@ -779,15 +779,33 @@ async def _candidate_txns(bank_account_id: str, entity_ids: Optional[List[str]],
     acc = await db.bank_accounts.find_one({"id": bank_account_id}, {"_id": 0})
     if not acc:
         return []
-    rows = await db.cash_transactions.find(await _book_query(acc, entity_ids), {"_id": 0}).to_list(20000)
     out = []
-    for t in rows:
+    # G5-D — tanpa batas: dulu berhenti di 20.000 kas pertama, sisanya tidak pernah bisa dicocokkan.
+    async for t in db.cash_transactions.find(await _book_query(acc, entity_ids), {"_id": 0}):
         # PK-21 — dari angka, bukan tanda `reconciled` tersimpan (tanda manual lama tidak menyembunyikan/menampilkan).
         if txn_reconciled(t) or (not include_partial and _round(t.get("reconciled_amount")) > EPS):
             continue
         out.append(t)
     await _tandai_pesanan_kwitansi(out)   # PM-T3 — bahan langkah kode bayar
     return out
+
+
+async def _hitung_buku(acc: Dict[str, Any], entity_ids: Optional[List[str]], start: Optional[str] = None,
+                       end: Optional[str] = None) -> Dict[str, Any]:
+    """G5-D — sisi BUKU satu rekening pada periode itu: masuk, keluar, dan banyak kas yang belum cocok. Dibaca mengalir dengan
+    kolom seperlunya, tanpa batas baris (dulu 20.000 kas pertama: buku satu rekening besar tertulis kurang)."""
+    masuk = keluar = 0.0
+    belum = 0
+    async for t in db.cash_transactions.find(await _book_query(acc, entity_ids), {
+            "_id": 0, "amount": 1, "direction": 1, "reconciled_amount": 1, "txn_date": 1, "created_at": 1}):
+        if not _dalam_periode(t, start, end):
+            continue
+        if t.get("direction") == "in":
+            masuk += _round(t.get("amount"))
+        else:
+            keluar += _round(t.get("amount"))
+        belum += not txn_reconciled(t)
+    return {"in": _round(masuk), "out": _round(keluar), "belum_cocok": belum}
 
 
 async def _active_rules(bank_account_id: str, entity_ids: Optional[List[str]]) -> Dict[str, Dict[str, Any]]:
@@ -1220,7 +1238,7 @@ async def auto_match(bank_account_id: str, entity_ids: Optional[List[str]] = Non
     # G3-E1 — baris yang punya pengajuan "catat dari mutasi" menunggu orang kedua tidak dicocokkan otomatis.
     lines = await db.bank_statement_lines.find(
         {"bank_account_id": bank_account_id, "status": "unmatched", **TERTAHAN_Q, **_scope_q(entity_ids)},
-        {"_id": 0}).to_list(20000)
+        {"_id": 0}).to_list(None)
     await _isi_hits(lines)   # PM-T3 — mutasi lama tanpa `pay_code_hits` dihitung di memori
     txns = await _candidate_txns(bank_account_id, entity_ids)
     rules = await _active_rules(bank_account_id, entity_ids)
@@ -1279,7 +1297,7 @@ async def auto_match(bank_account_id: str, entity_ids: Optional[List[str]] = Non
                 "updated_at": now_iso()}})
     remaining_lines = await db.bank_statement_lines.count_documents(
         {"bank_account_id": bank_account_id, "status": "unmatched", **_scope_q(entity_ids)})
-    remaining_txns = len(await _candidate_txns(bank_account_id, entity_ids))
+    remaining_txns = (await _hitung_buku(acc, entity_ids))["belum_cocok"]
     return {"matched": matched, "suggested": suggested, "unmatched_lines": remaining_lines,
             "unmatched_txns": remaining_txns, "auto_min": cfg["auto_min"],
             "suggest_min": cfg["suggest_min"], "window_days": cfg["window_days"],
@@ -2015,7 +2033,7 @@ async def holding_summary(entity_ids: Optional[List[str]] = None,
     q: Dict[str, Any] = {"status": "holding", **_scope_q(entity_ids)}
     if bank_account_id:
         q["bank_account_id"] = bank_account_id
-    rows = await db.bank_statement_lines.find(q, {"_id": 0}).sort("stmt_date", 1).to_list(5000)
+    rows = await db.bank_statement_lines.find(q, {"_id": 0}).sort("stmt_date", 1).to_list(None)
     cfg = await load_cfg((entity_ids or [""])[0] if entity_ids else "")
     # Hari ini = tanggal buku WIB (stmt_date bertanggal WIB). Dulu tanggal UTC: pukul 00.00–07.00 WIB mutasi hari itu
     # berumur "-1" (dijepit 0) dan titipan yang genap N hari belum ditandai perlu tindakan.
@@ -2069,13 +2087,13 @@ async def list_lines(bank_account_id: str, entity_ids: Optional[List[str]] = Non
             rng["$lte"] = end[:10]
         q["stmt_date"] = rng
     # F1 — dokumen utuh: penanda `f1` (otomatis / kartu + alasan / dibatalkan, `pernah_otomatis`) ikut apa adanya.
-    lines = await db.bank_statement_lines.find(q, {"_id": 0}).sort("stmt_date", -1).to_list(20000)
+    lines = await db.bank_statement_lines.find(q, {"_id": 0}).sort("stmt_date", -1).to_list(None)
     await _isi_hits(lines)   # PM-T3 — tiap mutasi memuat `pay_code_hits`
     await _lengkapi_hits(lines)
     tids = [a["txn_id"] for l in lines for a in (l.get("allocations") or [])]
     tmap: Dict[str, Dict[str, Any]] = {}
     if tids:
-        for t in await db.cash_transactions.find({"id": {"$in": tids}}, {"_id": 0}).to_list(20000):
+        async for t in db.cash_transactions.find({"id": {"$in": tids}}, {"_id": 0}):
             tmap[t["id"]] = t
     # G3-E1 putaran 2 (R-2) — baris belum cocok yang menyimpan kas catat-langsung hidup (jurnal gagal): layar
     # menguncinya seperti server (`alasan_tertahan`).
@@ -2126,17 +2144,9 @@ async def summary(bank_account_id: str, entity_ids: Optional[List[str]] = None,
     suggested = sum(1 for l in lines if l["status"] == "unmatched" and (l.get("suggestions") or []))
     # Pelatihan 18 Nov — sisi BUKU ikut periode yang dipilih (layar menulis "kartu ringkasan mengikuti periode yang
     # dipilih"); dulu hanya mutasi yang disaring, buku tetap seluruh riwayat → selisih periode tidak bermakna.
-    unrec_txns = len([t for t in await _candidate_txns(bank_account_id, entity_ids) if _dalam_periode(t, start, end)])
-    book_in = book_out = 0.0
+    buku = await _hitung_buku(acc, entity_ids, start, end)
+    book_in, book_out, unrec_txns = buku["in"], buku["out"], buku["belum_cocok"]
     bq = await _book_query(acc, entity_ids)
-    for t in await db.cash_transactions.find(bq, {"_id": 0}).to_list(20000):
-        if not _dalam_periode(t, start, end):
-            continue
-        amt = _round(t.get("amount"))
-        if t.get("direction") == "in":
-            book_in += amt
-        else:
-            book_out += amt
     stmt_net, book_net = _round(stmt_in - stmt_out), _round(book_in - book_out)
     hold = await holding_summary(entity_ids, bank_account_id)
     # M38 — asal mutasi: berapa baris dari berkas/tempel pengguna, berapa data contoh / tanpa catatan unggahan.
@@ -2160,7 +2170,7 @@ async def summary(bank_account_id: str, entity_ids: Optional[List[str]] = None,
                       "last_import": ({"source": last.get("import_source"), "by": last.get("imported_by", ""),
                                        "file": last.get("import_file", ""), "at": last.get("created_at", "")}
                                       if last else None)},
-        "book": {"in": _round(book_in), "out": _round(book_out), "net": book_net},
+        "book": {"in": book_in, "out": book_out, "net": book_net},
         "matched": matched, "unmatched_lines": unmatched, "ignored": ignored,
         "suggested": suggested,
         "holding": {"count": len(holding), "balance": hold["balance"],

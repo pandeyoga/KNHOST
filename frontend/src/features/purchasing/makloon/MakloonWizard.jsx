@@ -18,6 +18,7 @@ import { MATERIAL_FLOW_BADGE, NEXT_ACTION_LABELS } from "../../../constants/makl
 import FormModal from "../../../components/FormModal";
 import { canCurrent } from "../../../config/roles";
 import MakloonChainCheck from "./MakloonChainCheck";   // G2-E — rantai artikel di ringkasan
+import PelangganSelect from "../../crm/picker/PelangganSelect";
 
 const MODE_OPTS = [
   { value: "process_only", label: "Proses Saja (bahan dari stok)" },
@@ -55,15 +56,8 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
     // MP-T5b (K-74) — peruntukan bahan (wajib untuk greige/PFD/PFP; server menegakkan dari pengaturan)
     purpose_kind: "", purpose_customer_id: "", purpose_store: "",
   });
-  const [customers, setCustomers] = useState([]);
   // Daftar pelanggan hanya untuk pemegang izin lihat pelanggan (peran gudang tidak) — pilihan "Untuk pelanggan" disembunyikan.
   const canPickCustomer = canCurrent("customer", "view");
-  useEffect(() => {
-    if (!canPickCustomer || head.purpose_kind !== "pelanggan" || customers.length) return;
-    axios.get(`${API}/customers`, { params: { limit: 500 } })
-      .then((r) => setCustomers(Array.isArray(r.data) ? r.data : r.data?.items || []))
-      .catch((e) => setErr(e.response?.data?.detail || "Daftar pelanggan gagal dimuat — pilih peruntukan lain atau coba lagi."));
-  }, [head.purpose_kind]); // eslint-disable-line
   const [steps, setSteps] = useState([emptyStep()]);
   const [materialProduct, setMaterialProduct] = useState(null);
   // G1-H (X1-01) — jumlah bahan hasil hitungan rute sudah membawa alasannya sendiri. Begitu jumlahnya diubah orang,
@@ -508,12 +502,9 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
               </Field>
             )}
             {head.purpose_kind === "pelanggan" && (
-              <Field label="Pelanggan *">
-                <select data-testid="wizard-purpose-customer" className="field" value={head.purpose_customer_id}
-                  onChange={(e) => setHead((p) => ({ ...p, purpose_customer_id: e.target.value }))}>
-                  <option value="">Pilih pelanggan…</option>
-                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+              <Field label="Pelanggan *" wadah="div">
+                <PelangganSelect testId="wizard-purpose-customer" value={head.purpose_customer_id} label="Pilih pelanggan…" wajib
+                  onSelect={(c) => setHead((p) => ({ ...p, purpose_customer_id: c.id }))} />
               </Field>
             )}
             {head.purpose_kind === "toko" && (
@@ -661,12 +652,12 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   );
 }
 
-function Field({ label, children }) {
+function Field({ label, children, wadah: Wadah = "label" }) {   // wadah="div" untuk pemilih yang berisi tombol
   return (
-    <label className="block">
+    <Wadah className="block">
       <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">{label}</span>
       {children}
-    </label>
+    </Wadah>
   );
 }
 function Kpi({ label, value, tone = "#1C1C1E" }) {

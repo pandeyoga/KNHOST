@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { SlidersHorizontal, RotateCcw, X } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import HelpTip from "../../components/HelpTip";
-import TitikWarna, { hexBarang } from "../../components/TitikWarna";
+import TitikWarna from "../../components/TitikWarna";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 
@@ -33,24 +33,12 @@ const AVAIL_OPTIONS = [
 // rel-nya sendiri harus di-scroll. Selebihnya dibuka lewat pop-up "Semua Filter".
 const CHIP_PREVIEW = 8;
 
-function uniq(arr) { return [...new Set(arr.filter(Boolean))].sort(); }
+//: Pilihan diisi server (`useSaringanKatalog`, G5-D) — dulu dihitung dari semua barang di peramban. Warna yang dikenal didahulukan.
+const OPSI_KOSONG = { categories: [], grades: [], colors: [], colorHex: {}, designCodes: [], patternCats: [], designCats: [] };
 
 /** EPIC5 — facet rail Discover: Kategori/Grade/Warna/Harga/Ketersediaan/Entitas + sort. */
-export function FacetRail({ products = [], facets, setFacets, selectedEntity = "all", entityName, loading = false }) {
+export function FacetRail({ opts = OPSI_KOSONG, facets, setFacets, selectedEntity = "all", entityName, loading = false }) {
   const [showAll, setShowAll] = useState(false);
-  const opts = useMemo(() => {
-    const colorHex = products.reduce((m, p) => { if (p.color && !m[p.color]) m[p.color] = hexBarang(p); return m; }, {});
-    return {
-      categories: uniq(products.map((p) => p.category)),
-      grades: uniq(products.map((p) => p.grade)),
-      // Warna yang sudah dikenal didahulukan; nomor warna pemasok ("01", "02") menyusul.
-      colors: uniq(products.map((p) => p.color)).sort((a, b) => Number(!colorHex[a]) - Number(!colorHex[b])),
-      colorHex,
-      designCodes: uniq(products.map((p) => p.design_code)),
-      patternCats: uniq(products.map((p) => p.pattern_category_name)),
-      designCats: uniq(products.map((p) => p.design_category_name)),
-    };
-  }, [products]);
 
   const toggle = (key, val) => setFacets((f) => {
     const set = new Set(f[key]);

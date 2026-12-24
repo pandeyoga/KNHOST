@@ -6,12 +6,11 @@ kedaluwarsa). Dedupe berbasis `ref` agar tidak menumpuk duplikat.
 """
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime, timezone, timedelta
 from db import db
 from core_utils import new_id, now_iso, safe_doc, rupiah
 from services.book_date import tanggal_buku
-from services.inventory_service import product_summary
 logger = logging.getLogger(__name__)
 
 # KF-T7 (#45, #47) — batas stok menipis barang tanpa titik pesan ulang (dulu 100) dan jendela "reservasi mendekati
@@ -26,7 +25,8 @@ async def _has_unread(notif_type: str, ref: str) -> bool:
 
 async def create_addressed(
     *, permission: Optional[tuple] = None, division: str = "",
-    roles: tuple = (), also_users: tuple = (), exclude_users: tuple = (), **kw: Any,
+    roles: tuple = (), also_users: tuple = (), exclude_users: tuple = (),
+    kerja_gudang: bool = False, nominal: tuple = (), **kw: Any,
 ) -> List[Dict[str, Any]]:
     """FASE N — kirim notifikasi ke ORANG yang berwenang, satu per orang.
 
@@ -44,15 +44,21 @@ async def create_addressed(
     `exclude_users` (KB-2 T3) — orang yang TIDAK diberi tahu walau memegang izinnya (mis. pengaju yang peristiwanya
     sedang diberitakan kepada pemegang izin persetujuan).
 
+    `kerja_gudang` (G3-A) — peristiwanya pekerjaan gudang `warehouse_id`: petugas yang bekerja per gudang dipilih dari
+    gudangnya, bukan PT-nya (otomatis bila `permission` izin gudang). `nominal` = kelompok nominal angka di judul/isinya
+    (mis. `("harga_jual",)`); disamarkan per penerima, sama dengan layarnya (`nominal.kabar_untuk`).
+
     Return: daftar notifikasi yang BENAR-BENAR dibuat (yang ter-dedupe tidak masuk).
     Daftar KOSONG berarti tidak ada penerima berwenang — pemanggil yang memutuskan
     apakah itu wajar. Sengaja TIDAK ada jalan mundur ke `recipient_role="all"`.
     """
     from services import notification_audience as aud
+    from services.nominal import kabar_untuk
 
     people = await aud.resolve_recipients(
         permission=permission, division=division, roles=roles,
-        entity_id=kw.get("entity_id"), also_users=also_users, warehouse_id=kw.get("warehouse_id") or "")
+        entity_id=kw.get("entity_id"), also_users=also_users, warehouse_id=kw.get("warehouse_id") or "",
+        kerja_gudang=kerja_gudang)
     base_ref = str(kw.pop("ref", "") or "")
     skip = {str(x) for x in exclude_users if x}
     out: List[Dict[str, Any]] = []
@@ -61,7 +67,7 @@ async def create_addressed(
         if not uid or uid in skip:
             continue
         note = await create_notification(
-            **{**kw, "recipient_role": "", "recipient_user": uid,
+            **{**await kabar_untuk(person, kw, tuple(nominal)), "recipient_role": "", "recipient_user": uid,
                "ref": f"{base_ref}#{uid}" if base_ref else ""})
         if note:
             out.append(note)
@@ -205,6 +211,28 @@ async def notify_po_awaiting_approval(po: Dict[str, Any]) -> Optional[Dict[str, 
     )
 
 
+#: Barang menipis yang diberi pemberitahuan sendiri-sendiri; selebihnya satu pemberitahuan ringkasan (G5-D). Di data besar
+#: puluhan ribu barang berada di bawah ambang: satu pesan per barang menenggelamkan seluruh kotak masuk.
+MENIPIS_SATUAN = 30
+
+
+async def _barang_menipis(bawaan_qty: float) -> List[Tuple[Dict[str, Any], float, float]]:
+    """SEMUA barang aktif yang tersedianya di bawah ambang → [(barang, tersedia, ambang)], yang paling perlu lebih dulu:
+    ambangnya diisi sendiri, lalu yang pernah punya stok, lalu yang paling jauh di bawah ambang.
+    G5-D — stok dijumlah sekaligus di database; dulu hanya 300 barang pertama yang diperiksa, satu kueri per barang."""
+    stok = {r["_id"]: float(r["q"] or 0) async for r in db.inventory_balances.aggregate([
+        {"$group": {"_id": "$product_id", "q": {"$sum": "$available_qty"}}}])}
+    out = []
+    async for p in db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {
+            "_id": 0, "id": 1, "name": 1, "base_unit": 1, "reorder_point": 1, "entity_id": 1}):
+        ambang = float(p.get("reorder_point") or 0) or bawaan_qty
+        tersedia = stok.get(p["id"], 0.0)
+        if tersedia < ambang:
+            out.append((p, tersedia, ambang))
+    out.sort(key=lambda x: (not x[0].get("reorder_point"), x[0]["id"] not in stok, x[1] / x[2]))
+    return out
+
+
 async def generate_system_notifications() -> int:
     """Pindai kondisi nyata sistem & buat notifikasi. Return jumlah yang dibuat.
 
@@ -227,22 +255,25 @@ async def generate_system_notifications() -> int:
     division = str(await value_of("notif.low_stock_division", {"entity_id": ""}) or "").strip()
     bawaan_qty = float(await nilai("inventory.low_stock_default_qty"))   # KF-T7 — barang tanpa titik pesan ulang
     # G1-I (X1-12) — BS kiloan tidak pernah dibeli ulang, jadi tidak diperingatkan
-    products = await db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {"_id": 0}).to_list(300)
-    for product in products:
-        summary = await product_summary(product["id"])
-        threshold = float(product.get("reorder_point") or 0) or bawaan_qty
-        if summary["available_qty"] < threshold:
-            notes = await create_addressed(
-                permission=("purchase_order", "create"), division=division,
-                notif_type="low_stock", ref=f"low_stock:{product['id']}",
-                title=f"Stok menipis: {product['name']}",
-                body=(f"Available {summary['available_qty']:.0f} "
-                      f"{product.get('base_unit', 'meter')} (< ambang {threshold:.0f}). "
-                      f"Pertimbangkan buat PO ulang."),
-                severity="warning", link="reorder", entity_id=product.get("entity_id"),
-                dedupe_scope="day",
-            )
-            created += len(notes)
+    kurang = await _barang_menipis(bawaan_qty)
+    for product, tersedia, threshold in kurang[:MENIPIS_SATUAN]:
+        notes = await create_addressed(
+            permission=("purchase_order", "create"), division=division,
+            notif_type="low_stock", ref=f"low_stock:{product['id']}",
+            title=f"Stok menipis: {product['name']}",
+            body=(f"Available {tersedia:.0f} "
+                  f"{product.get('base_unit', 'meter')} (< ambang {threshold:.0f}). "
+                  f"Pertimbangkan buat PO ulang."),
+            severity="warning", link="reorder", entity_id=product.get("entity_id"),
+            dedupe_scope="day",
+        )
+        created += len(notes)
+    if len(kurang) > MENIPIS_SATUAN:
+        sisa = f"{len(kurang) - MENIPIS_SATUAN:,}".replace(",", ".")
+        created += len(await create_addressed(
+            permission=("purchase_order", "create"), division=division, notif_type="low_stock", ref="low_stock:ringkasan",
+            title=f"Stok menipis: {sisa} barang lain", body="Daftar lengkapnya ada di Saran Pesan Ulang.",
+            severity="warning", link="reorder", entity_id=None, dedupe_scope="day"))
 
     # 2) Reservasi mendekati kedaluwarsa (<= `notif.reservation_expiry_warn_hours`, bawaan 24 jam) dari sales_orders
     #    ALAMAT: yang boleh MENGONFIRMASI pesanan (`order.confirm`) + sales pemegang

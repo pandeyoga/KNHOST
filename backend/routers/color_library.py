@@ -145,10 +145,17 @@ class CocokIn(BaseModel):
 
 @router.get("/color-library/pencocokan")
 async def daftar_pencocokan(request: Request, tampil: str = Query("belum", description="belum | cocok")) -> Dict[str, Any]:
-    """G5-B (S16) — tab "Cocokkan Warna": nama warna di barang yang belum punya padanan di pustaka, beserta sarannya."""
+    """G5-B (S16) — tab "Cocokkan Warna": nama warna di barang yang belum punya padanan di pustaka, beserta sarannya.
+    G5-D — dengan `page`: satu halaman (cari lewat `q`); tanpa `page` semua baris seperti dulu."""
     await require_permission(request, "color", "view")
+    from pagination import envelope, get_page_params
     from services import warna_varian
-    return await warna_varian.pencocokan(tampil)
+    page, page_size, q, _ = get_page_params(request)
+    isi = await warna_varian.pencocokan(tampil, q)
+    if "page" not in request.query_params:
+        return isi
+    rows = isi["items"]
+    return {**isi, **envelope(rows[(page - 1) * page_size:page * page_size], len(rows), page, page_size)}
 
 
 @router.post("/color-library/pencocokan")

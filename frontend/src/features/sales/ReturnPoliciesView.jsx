@@ -27,6 +27,7 @@ import { apiErrorText } from "../../utils/apiError";
 import Rincian from "../settings/Rincian";
 import ReturnGeneralLimits from "./ReturnGeneralLimits";   // KF-T2 — pengganti panel "Asumsi retur" (PUT /api/settings)
 import CutlossSimulator from "./CutlossSimulator";
+import PelangganSelect, { pelangganPerId } from "../crm/picker/PelangganSelect";
 
 const RETURN_TYPES = [
   { value: "retur", label: "Retur" }, { value: "bs", label: "Barang sisa" },
@@ -89,16 +90,13 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
     } finally { setLoading(false); }
   }
   async function loadMeta() {
-    const [c, cu, st] = await Promise.all([
+    const [c, st] = await Promise.all([
       axios.get(`${API}/product-categories`).catch(() => ({ data: [] })),
-      axios.get(`${API}/customers`).catch(() => ({ data: [] })),
       axios.get(`${API}/settings/effective`).catch(() => ({ data: {} })),
     ]);
     const win = parseInt(st.data?.returns?.customer_window_days, 10);
     if (win > 0) setDefaultWindow(win);
     setCats(Array.isArray(c.data) ? c.data : []);
-    const cud = Array.isArray(cu.data) ? cu.data : (cu.data?.items || []);
-    setCustomers(cud);
   }
 
   const scopeRefOptions = useMemo(() => {
@@ -106,12 +104,15 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
       return [{ value: "", label: "Pilih kategori" },
         ...cats.map((c) => ({ value: c.name || c.id, label: c.name || c.id }))];
     }
-    if (form.scope === "customer") {
-      return [{ value: "", label: "Pilih pelanggan" },
-        ...customers.map((c) => ({ value: c.id, label: `${c.name}${c.code ? ` (${c.code})` : ""}` }))];
-    }
     return [];
-  }, [form.scope, cats, customers]);
+  }, [form.scope, cats]);
+
+  // G5-D — nama pelanggan pada kebijakan ditanyakan per id (dulu dicari di 500 pelanggan pertama).
+  const idPelanggan = rows.filter((p) => p.scope === "customer").map((p) => p.scope_ref).filter(Boolean).sort().join(",");
+  useEffect(() => {
+    if (!idPelanggan) return;
+    pelangganPerId(idPelanggan.split(",")).then(setCustomers).catch(() => setCustomers([]));
+  }, [idPelanggan]);
 
   function openCreate() { setFormErr(""); setEditId(null); setForm({ ...EMPTY, window_days: defaultWindow }); setShowForm(true); }
   function openEdit(p) {
@@ -252,9 +253,14 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
               </Field>
               {form.scope !== "global" && (
                 <Field label={form.scope === "category" ? "Kategori" : "Pelanggan"} req>
-                  <KNSelect data-testid="policy-scoperef-select" value={form.scope_ref} className="field"
-                    onValueChange={(v) => setForm({ ...form, scope_ref: v })}
-                    placeholder="Pilih..." options={scopeRefOptions} />
+                  {form.scope === "customer" ? (
+                    <PelangganSelect testId="policy-scoperef-customer" value={form.scope_ref} label="Pilih pelanggan" wajib
+                      onSelect={(c) => setForm({ ...form, scope_ref: c.id })} />
+                  ) : (
+                    <KNSelect data-testid="policy-scoperef-select" value={form.scope_ref} className="field"
+                      onValueChange={(v) => setForm({ ...form, scope_ref: v })}
+                      placeholder="Pilih..." options={scopeRefOptions} />
+                  )}
                 </Field>
               )}
               <Field label="Batas waktu retur (hari)">

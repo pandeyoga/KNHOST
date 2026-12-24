@@ -236,10 +236,13 @@ class HandheldCtx:
     """Satu permintaan kerja: perangkat, pengguna, PT dalam cakupan, gudang efektif."""
 
     def __init__(self, device: Dict[str, Any], user: Dict[str, Any], entity_ids: List[str], warehouses: List[Dict[str, Any]],
-                 user_warehouse_ids: Optional[List[str]]):
+                 user_warehouse_ids: Optional[List[str]], pt_tugas: Optional[List[str]] = None):
         self.device = device
         self.user = user
         self.entity_ids = entity_ids
+        # G3-A — petugas gudang bekerja per gudang: `entity_ids` = semua PT aktif, pagarnya `warehouse_ids`; `pt_tugas` = PT
+        # penugasan akunnya (sama dengan `entity_ids` untuk peran yang bekerja per PT).
+        self.pt_tugas = list(entity_ids if pt_tugas is None else pt_tugas)
         self.warehouses = warehouses
         self.warehouse_ids = [w["id"] for w in warehouses]
         self.user_warehouse_ids = user_warehouse_ids
@@ -276,7 +279,7 @@ async def context(request: Request, perm: Optional[tuple] = None) -> HandheldCtx
     user_ids = await location_scope.warehouse_ids_for(user)
     whs = dev_whs if user_ids is None else [w for w in dev_whs if w["id"] in set(user_ids)]
     await touch_device(device)
-    return HandheldCtx(device, user, entity_ids, whs, user_ids)
+    return HandheldCtx(device, user, entity_ids, whs, user_ids, ectx.pt_tugas if ectx.lintas_pt_gudang else None)
 
 
 async def kind_context(request: Request, kind: str) -> HandheldCtx:

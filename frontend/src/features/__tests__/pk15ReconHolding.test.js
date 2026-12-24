@@ -24,6 +24,11 @@ jest.mock("../../components/KNSelect", () => {
   );
   return { __esModule: true, default: Pilih, KNSelect: Pilih };
 });
+// G5-D — pelanggan dicari di server (`PelangganSelect`); di sini <select> polos dengan satu pelanggan.
+jest.mock("../crm/picker/PelangganSelect", () => (p) => (
+  <select data-testid={p.testId} value={p.value || ""} onChange={(e) => p.onSelect({ id: e.target.value, name: "Toko X" })}>
+    <option value="">-</option><option value="cus_x">Toko X</option>
+  </select>));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 

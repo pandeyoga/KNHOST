@@ -56,7 +56,7 @@ async def store(product, data, filename, kind, actor, *, source=None, ai=None):
     except Exception:
         # No published reference yet; failed CAS must not leave an orphan file.
         try:
-            storage._abs_path(path).unlink(missing_ok=True)
+            await storage.delete_object(path)
         except OSError as exc:
             logger.warning("[store] efek samping gagal diabaikan: %s", exc)  # KN-C10
         raise

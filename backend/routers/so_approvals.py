@@ -154,9 +154,8 @@ async def request_special_price(order_id: str, payload: SoSpecialPriceRequest, r
         raise HTTPException(status_code=400, detail="Item tidak ditemukan pada pesanan.")
     item = items[idx]
     normal_price = float(item.get("price", 0) or 0)
-    req_price = float(payload.requested_price or 0)
-    if req_price <= 0:
-        raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0.")
+    from services.harga_pesanan import harga_khusus
+    req_price = harga_khusus(payload.requested_price)
     # UAT 24 Okt (P2.2, P2-K3) — nego baris pesanan khusus: lantai = harga kontrak supplier.
     from services import od_pricing_service as odp
     try:
@@ -345,6 +344,9 @@ async def decide_approval(order_id: str, approval_id: str, payload: SoApprovalDe
                                  action="approve" if decision == "approve" else "reject")
     new_status = "approved" if decision == "approve" else "rejected"
     if entry.get("type") == "special_price":
+        if new_status == "approved" and entry.get("requested_price") is not None:   # G1-I — permintaan lama < 1 sen
+            from services.harga_pesanan import harga_khusus
+            harga_khusus(entry["requested_price"])
         # KF-T6 — pengaju ≠ pemutus dari `kontrol.harga_khusus.*` (satu pembantu, 403).
         from services import dual_control
         pra_doc = await db.price_approvals.find_one({"id": entry.get("ref_id")}, {"_id": 0}) or {}
@@ -442,10 +444,8 @@ async def upload_evidence(order_id: str, approval_id: str, request: Request, fil
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     path = storage.build_path(f"so_approvals/{order_id}/{approval_id}", storage.ext_of(file.filename))
-    try:
-        res = await storage.put_object(path, data, content_type)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Gagal mengunggah file: {e}")
+    from services.return_attachment_service import simpan_berkas
+    res = await simpan_berkas(path, data, content_type)
     att = {
         "id": new_id("att"), "storage_path": res.get("path", path), "original_filename": file.filename,
         "content_type": content_type, "size": res.get("size", len(data)),
@@ -481,13 +481,11 @@ async def download_evidence(order_id: str, approval_id: str, att_id: str, reques
     att = next((a for a in (entry.get("evidence") or []) if a.get("id") == att_id and not a.get("is_deleted")), None)
     if not att:
         raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan.")
-    try:
-        content, ctype = await storage.get_object(att["storage_path"])
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Gagal mengambil file: {e}")
+    from services.return_attachment_service import isi_berkas
+    content, ctype = await isi_berkas(att["storage_path"])
     return Response(
         content=content, media_type=att.get("content_type", ctype),
-        headers={"Content-Disposition": f'inline; filename="{att.get("original_filename", "file")}"'},
+        headers={"Content-Disposition": f'inline; filename="{att.get("original_filename", "file")}"', **storage.TANPA_SIMPAN},
     )
 
 

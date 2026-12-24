@@ -93,7 +93,7 @@ async def foto_bukti(customer_id: str, request: Request):
     except (ValueError, FileNotFoundError):
         raise HTTPException(status_code=404, detail="Foto verifikasi tidak ditemukan.")
     return Response(content=data, media_type=foto.get("content_type") or ct,
-                    headers={"Cache-Control": "private, max-age=300"})
+                    headers=st.TANPA_SIMPAN)
 
 
 @router.post("/customers/{customer_id}/verification/decide")

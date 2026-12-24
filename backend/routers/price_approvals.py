@@ -33,6 +33,7 @@ def _pengaju_harga(doc: Dict[str, Any]) -> List[str]:
     return [doc.get("requested_by_id") or "", doc.get("requested_by") or ""]
 from services import price_approval_service as pas
 from services import price_guard_service as guard
+from services.harga_pesanan import harga_khusus   # G1-I — satu pemeriksaan harga khusus (sen, > 0)
 
 router = APIRouter(prefix="/api")
 
@@ -240,9 +241,7 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
     product = safe_doc(await db.products.find_one({"id": payload.product_id}, {"_id": 0}))
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
-    req_price = round(float(payload.requested_price or 0), 2)
-    if req_price <= 0:
-        raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0")
+    req_price = harga_khusus(payload.requested_price)
     entity_id = await _resolve_entity(payload.entity_id, customer)
     # Cek UI UAT v3 (S4) — lingkup "pesanan" tanpa SO tidak pernah bisa dipakai (SO lain menolaknya), jadi pengajuan
     # sebelum SO ada = harga langganan. Harga untuk satu pesanan diajukan dari SO-nya.
@@ -319,10 +318,7 @@ async def patch_price_approval(approval_id: str, payload: GenericPatch, request:
         if k not in allowed:
             continue
         if k == "requested_price":
-            rp = round(float(v or 0), 2)
-            if rp <= 0:
-                raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0")
-            data[k] = rp
+            data[k] = harga_khusus(v)
         elif k == "min_quantity":
             data[k] = round(float(v or 0), 2)
         elif k == "valid_until":
@@ -575,10 +571,8 @@ async def upload_attachment(approval_id: str, request: Request, file: UploadFile
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     path = storage.build_path(f"price_approvals/{approval_id}", storage.ext_of(file.filename))
-    try:
-        result = await storage.put_object(path, data, content_type)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Gagal mengunggah file: {e}")
+    from services.return_attachment_service import simpan_berkas
+    result = await simpan_berkas(path, data, content_type)
     att = {
         "id": new_id("att"),
         "storage_path": result.get("path", path),
@@ -606,13 +600,11 @@ async def download_attachment(approval_id: str, att_id: str, request: Request):
     att = next((a for a in (doc.get("attachments") or []) if a.get("id") == att_id and not a.get("is_deleted")), None)
     if not att:
         raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan")
-    try:
-        content, ctype = await storage.get_object(att["storage_path"])
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Gagal mengambil file: {e}")
+    from services.return_attachment_service import isi_berkas
+    content, ctype = await isi_berkas(att["storage_path"])
     return Response(
         content=content, media_type=att.get("content_type", ctype),
-        headers={"Content-Disposition": f'inline; filename="{att.get("original_filename", "file")}"'},
+        headers={"Content-Disposition": f'inline; filename="{att.get("original_filename", "file")}"', **storage.TANPA_SIMPAN},
     )
 
 

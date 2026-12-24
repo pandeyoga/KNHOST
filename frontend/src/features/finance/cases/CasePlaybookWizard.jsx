@@ -27,9 +27,10 @@ import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { roleLabel } from "../../../config/roles";
+import PelangganSelect from "../../crm/picker/PelangganSelect";
 
-export default function CasePlaybookWizard({ caseData, reasons, entities, customers,
-  suppliers, accounts, policy, onClose, onDone, onError }) {
+export default function CasePlaybookWizard({ caseData, reasons, entities, suppliers,
+  accounts, policy, onClose, onDone, onError }) {
   const actions = caseData.actions || [];
   const [actionCode, setActionCode] = useState(
     (caseData.resolution || {}).next_action || actions[0]?.code || "");
@@ -86,8 +87,6 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
     const fit = allow.length ? reasons.filter((r) => allow.includes(r.code)) : reasons;
     return (fit.length ? fit : reasons).map((r) => ({ value: r.code, label: r.label }));
   }, [reasons, caseData.reason_codes]);
-  const custOptions = useMemo(
-    () => customers.map((c) => ({ value: c.id, label: c.name || c.id })), [customers]);
   const supOptions = useMemo(
     () => suppliers.map((s) => ({ value: s.id, label: s.name || s.id })), [suppliers]);
   const orderOptions = useMemo(() => orders.map((o) => ({
@@ -226,9 +225,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           {need("customer_id") && (
             <div className="sm:col-span-2">
               <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Pelanggan</label>
-              <KNSelect data-testid="case-field-customer" value={customerId}
-                onValueChange={setCustomerId} options={custOptions}
-                placeholder="Pilih pelanggan" />
+              <PelangganSelect testId="case-field-customer" value={customerId} label="Pilih pelanggan" onSelect={(c) => setCustomerId(c?.id || "")} />
             </div>
           )}
           {need("supplier_id") && (

@@ -150,8 +150,6 @@ export const uploadDesignKindFile = (id, kind, file, params = {}) => {
   fd.append("file", file);
   return axios.post(`${API}/design-gallery/${id}/files-kind/${kind}`, fd, { params }).then((r) => r.data);
 };
-export const listProductsLite = () =>
-  axios.get(`${API}/products`).then((r) => (Array.isArray(r.data) ? r.data : r.data?.items || []));
 
 // ── Master pendukung ─────────────────────────────────────────────────────────
 export const listColors = () => axios.get(`${API}/color-library`).then((r) => r.data);

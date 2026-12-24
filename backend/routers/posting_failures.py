@@ -5,6 +5,7 @@ PK-18 (GL-02, IV-04) — jenis dokumen, saringan, nomor, nominal, dan jalur ulan
 jalur idempotent masing-masing jenis (tidak menggandakan jurnal). Daftar berhalaman dari server; `counts`/`total` dari
 `count_documents` atas semua jenis, bukan dari daftar yang dipotong (`02_STANDAR.md` D4).
 """
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -42,6 +43,11 @@ async def _count(kind: str, scope: List[str], q: str = "") -> int:
     return await coll.count_documents(_query(kind, scope, q=q))
 
 
+async def _semua(scope: List[str], q: str = "") -> Dict[str, int]:
+    """Jumlah semua jenis, diminta bersamaan (G5-D: dulu 60 hitungan berurutan di setiap layar)."""
+    return dict(zip(reg.KINDS, await asyncio.gather(*(_count(k, scope, q) for k in reg.KINDS))))
+
+
 async def _top(kind: str, scope: List[str], n: int, q: str = "") -> List[Dict[str, Any]]:
     cur = db[reg.KINDS[kind]["collection"]].find(_query(kind, scope, q=q), {"_id": 0}).sort(reg.sort_spec(kind))
     return await cur.limit(n).to_list(n)
@@ -55,7 +61,7 @@ async def list_posting_failures(request: Request, kind: str = Query(""), page: i
     if kind and kind not in reg.KINDS:
         raise HTTPException(status_code=400, detail="Jenis dokumen tidak dikenal")
     scope = resolve_scope_ids(await entity_ctx(request))
-    counts = {k: await _count(k, scope, q) for k in reg.KINDS}
+    counts = await _semua(scope, q)
     start = (page - 1) * page_size
     # Cukup ambil `start + page_size` dokumen teratas tiap jenis (urutan kueri = urutan gabung; satu dokumen bisa
     # berbaris banyak, jadi baris yang terambil tidak pernah kurang dari yang dibutuhkan halaman ini).
@@ -113,5 +119,5 @@ async def count_posting_failures(request: Request) -> Dict[str, Any]:
     """Lencana menu Keuangan — jumlah dokumen dengan jurnal gagal (terbatas entitas pengguna)."""
     await require_permission(request, "accounting", "view")
     scope = resolve_scope_ids(await entity_ctx(request))
-    counts = {k: await _count(k, scope) for k in reg.KINDS}
+    counts = await _semua(scope)
     return {"total": sum(counts.values()), "counts": counts}

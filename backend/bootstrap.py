@@ -1103,30 +1103,45 @@ async def backfill_incentive_rate_key() -> None:
         await db.incentive_rates.update_one({"id": r["id"]}, {"$set": {"rate_key": rate_key(r)}})
 
 
+def _baris(order: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Baris pesanan yang berbentuk objek (data luar kadang memuat isi lain; satu baris rusak tidak menghentikan proses awal)."""
+    items = order.get("items")
+    return [it for it in items if isinstance(it, dict)] if isinstance(items, list) else []
+
+
 async def backfill_so_line_category() -> None:
     """Backfill snapshot kategori (+base_unit/base_quantity) ke SO line — idempotent.
 
     Order historis (mis. hasil seed) belum punya `category` per item. Isi dari
     produk terkait. Hanya menyentuh order yang punya minimal satu line tanpa
     `category` agar aman dijalankan berulang.
+
+    G5-D — satuan dasar dan jumlah dasar diambil dari barangnya sendiri. Dulu hanya 2.000 barang pertama yang dikenal
+    dan sisanya ditulis `yard` tanpa kategori, termasuk barang kiloan. Barang yang tidak ada di master tidak ditulis.
     """
-    products = {p["id"]: p for p in await db.products.find(
-        {}, {"_id": 0, "id": 1, "category": 1, "base_unit": 1}).to_list(2000)}
-    cursor = db.sales_orders.find(
-        {"items.category": {"$exists": False}}, {"_id": 0, "id": 1, "items": 1})
-    async for order in cursor:
-        items = order.get("items") or []
-        changed = False
-        for it in items:
-            if "category" in it:
-                continue
-            prod = products.get(it.get("product_id"), {})
-            it["category"] = prod.get("category", "")
-            it.setdefault("base_unit", prod.get("base_unit", "yard"))
-            it.setdefault("base_quantity", float(it.get("quantity", 0) or 0))
-            changed = True
-        if changed:
-            await db.sales_orders.update_one({"id": order["id"]}, {"$set": {"items": items}})
+    from services.muat_data import per_kelompok, produk_untuk
+    from services.uom_service import load_fixed_factors, to_base
+    faktor = await load_fixed_factors()
+    kurang = {"items": {"$elemMatch": {"category": {"$exists": False}}}}
+    async for kelompok in per_kelompok(db.sales_orders.find(kurang, {"_id": 0, "id": 1, "items": 1}), 500):
+        products = await produk_untuk(it.get("product_id") for o in kelompok for it in _baris(o))
+        for order in kelompok:
+            items = order.get("items") or []
+            changed = False
+            for it in _baris(order):
+                prod = products.get(it.get("product_id"))
+                if "category" in it or not prod:   # G5-D — barang tak dikenal dibiarkan kosong, tidak ditebak
+                    continue
+                it["category"] = prod.get("category", "")
+                satuan = it.setdefault("base_unit", prod.get("base_unit", "yard"))
+                if "base_quantity" not in it:
+                    try:
+                        it["base_quantity"] = to_base(prod, float(it.get("quantity") or 0), it.get("unit") or satuan, faktor)
+                    except Exception as exc:  # noqa: BLE001 — satuan tanpa faktor: dibiarkan kosong (pembaca memakai `quantity`)
+                        print(f"[bootstrap] jumlah dasar pesanan {order['id']} dilewati: {exc}")
+                changed = True
+            if changed:
+                await db.sales_orders.update_one({"id": order["id"]}, {"$set": {"items": items}})
 
 
 # Rasio HPP per kategori (proxy biaya bila harga_pokok belum diisi). Margin realistis.
@@ -1158,17 +1173,6 @@ async def backfill_costing_data() -> None:
     (atau null), dan roll yang nilainya keputusan orang (`cost_basis`, `writeoff_*`,
     kondisi `damaged`) tidak pernah disentuh.
     """
-    prods = await db.products.find({}, {"_id": 0}).to_list(2000)
-    pmap = {}
-    for p in prods:
-        hpp = float(p.get("harga_pokok") or 0)
-        if hpp <= 0:
-            # S#096 — proxy HANYA untuk roll demo yang lahir tanpa PO; TIDAK lagi ditulis ke
-            # products.harga_pokok (HPP produk harus datang dari PO/penerimaan nyata).
-            ratio = _HPP_RATIO.get(p.get("category"), 0.66)
-            hpp = round(float(p.get("price", 0) or 0) * ratio, -2)  # bulat ratusan
-        pmap[p["id"]] = hpp
-
     belum_dinilai = {
         "$and": [
             {"$or": [{"base_unit_cost": None}, {"base_unit_cost": {"$exists": False}}]},
@@ -1180,23 +1184,37 @@ async def backfill_costing_data() -> None:
             {"condition": {"$ne": "damaged"}},
         ]
     }
+    from services.muat_data import per_kelompok, produk_untuk
+    contoh = _contoh_on()
+
+    def _hpp(p: Dict[str, Any]) -> float:
+        hpp = float(p.get("harga_pokok") or 0)
+        if hpp <= 0 and contoh:
+            # S#096 — proxy HANYA untuk roll demo yang lahir tanpa PO; TIDAK lagi ditulis ke
+            # products.harga_pokok (HPP produk harus datang dari PO/penerimaan nyata). G5-D — di luar mode contoh roll
+            # tanpa biaya dibiarkan tanpa biaya, tidak diisi taksiran dari harga jual.
+            hpp = round(float(p.get("price", 0) or 0) * _HPP_RATIO.get(p.get("category"), 0.66), -2)  # bulat ratusan
+        return hpp
+
     cursor = db.inventory_rolls.find(
         belum_dinilai, {"_id": 0, "id": 1, "product_id": 1, "landed_cost_total": 1,
                         "roll_no": 1, "unit_cost": 1, "base_unit_cost": 1,
                         "length_remaining": 1, "owner_entity_id": 1})
-    async for r in cursor:
-        base = round(pmap.get(r.get("product_id"), 0.0), 4)
-        if base <= 0:
-            continue
-        landed = float(r.get("landed_cost_total") or 0)
-        await roll_cost_history.record(
-            r, round(base + landed, 4), "startup_backfill", actor="sistem (migrasi startup)",
-            note="roll belum pernah dinilai — HPP diisi dari harga pokok produk")
-        await db.inventory_rolls.update_one(
-            {"id": r["id"]},
-            {"$set": {"base_unit_cost": base, "unit_cost": round(base + landed, 4),
-                      "cost_basis": "proxy_demo",   # transparan: bukan biaya PO nyata
-                      "cost_backfilled_at": now_iso()}})
+    async for kelompok in per_kelompok(cursor):
+        prods = await produk_untuk((r.get("product_id") for r in kelompok), ("harga_pokok", "price", "category"))
+        for r in kelompok:
+            base = round(_hpp(prods.get(r.get("product_id")) or {}), 4)
+            if base <= 0:
+                continue
+            landed = float(r.get("landed_cost_total") or 0)
+            await roll_cost_history.record(
+                r, round(base + landed, 4), "startup_backfill", actor="sistem (migrasi startup)",
+                note="roll belum pernah dinilai — HPP diisi dari harga pokok produk")
+            await db.inventory_rolls.update_one(
+                {"id": r["id"]},
+                {"$set": {"base_unit_cost": base, "unit_cost": round(base + landed, 4),
+                          "cost_basis": "proxy_demo",   # transparan: bukan biaya PO nyata
+                          "cost_backfilled_at": now_iso()}})
 
 
 # Rate insentif default per kategori (Rp per meter) — EPIC4.
@@ -1211,32 +1229,29 @@ async def backfill_so_line_cost() -> None:
     Prioritas: WAC saat ini (per entitas) → products.harga_pokok.
     """
     from services import costing_service
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
-    cost_cache: dict = {}
-    cursor = db.sales_orders.find(
-        {"items.unit_cost": {"$exists": False}}, {"_id": 0, "id": 1, "items": 1, "entity_id": 1})
-    async for order in cursor:
-        items = order.get("items") or []
-        ent = order.get("entity_id")
-        changed = False
-        for it in items:
-            if "unit_cost" in it:
-                continue
-            pid = it.get("product_id")
-            key = (pid, ent)
-            if key not in cost_cache:
-                try:
-                    w = await costing_service.wac_for_product(pid, entity_id=ent, product=products.get(pid))
-                    c = float(w.get("wac") or 0)
-                except Exception:
-                    c = 0.0
-                if c <= 0:
-                    c = float((products.get(pid) or {}).get("harga_pokok") or 0)
-                cost_cache[key] = round(c, 2)
-            it["unit_cost"] = cost_cache[key]
-            changed = True
-        if changed:
-            await db.sales_orders.update_one({"id": order["id"]}, {"$set": {"items": items}})
+    from services.muat_data import per_kelompok, produk_untuk
+    kurang = {"items": {"$elemMatch": {"unit_cost": {"$exists": False}}}}
+    async for kelompok in per_kelompok(db.sales_orders.find(
+            kurang, {"_id": 0, "id": 1, "items": 1, "entity_id": 1}), 500):
+        products = await produk_untuk(it.get("product_id") for o in kelompok for it in _baris(o))
+        per_pt: Dict[Any, set] = {}
+        for o in kelompok:
+            per_pt.setdefault(o.get("entity_id"), set()).update(
+                it.get("product_id") for it in _baris(o) if "unit_cost" not in it and it.get("product_id") in products)
+        wac = {ent: await costing_service.wac_for_products([products[p] for p in sorted(pids)], entity_id=ent)
+               for ent, pids in per_pt.items()}
+        for order in kelompok:
+            items = order.get("items") or []
+            changed = False
+            for it in _baris(order):
+                prod = products.get(it.get("product_id"))
+                if "unit_cost" in it or not prod:   # G5-D — barang tak dikenal tidak diberi biaya 0
+                    continue
+                c = float((wac[order.get("entity_id")].get(prod["id"]) or {}).get("wac") or 0)
+                it["unit_cost"] = round(c if c > 0 else float(prod.get("harga_pokok") or 0), 2)
+                changed = True
+            if changed:
+                await db.sales_orders.update_one({"id": order["id"]}, {"$set": {"items": items}})
 
 
 async def backfill_so_line_commission_rule(kelompok: int = 200) -> None:
@@ -1331,6 +1346,38 @@ async def backfill_so_line_commission_rule(kelompok: int = 200) -> None:
         log.info("[KA-4] potret komisi isi awal: %d pesanan ditulis, %d dilewati", hitung["pesanan"], hitung["dilewati"])
 
 
+async def _sekali(kode: str, fungsi: Any) -> None:
+    """Pengisian data lama yang cukup berjalan sekali per basis data, bertanda di `migrations` (G5-D). Dulu diulang setiap
+    aplikasi dinyalakan: makin lama makin lambat, dan dokumen yang masuk belakangan ikut ditulisi tebakan."""
+    if await db.migrations.find_one({"id": kode}, {"_id": 1}):
+        return
+    await fungsi()
+    await db.migrations.insert_one({"id": kode, "applied_at": now_iso()})
+
+
+async def isi_ulang_jurnal() -> None:
+    """Jaring jurnal saat aplikasi menyala: dokumen yang tersimpan tetapi jurnalnya belum sempat terbit.
+
+    Yang diperiksa hanya dokumen yang dibuat sejak pemeriksaan sebelumnya (dikurangi 7 hari); pertama kali semuanya.
+    Pesanan tanpa surat jalan (riwayat bawaan dari luar) tidak dijurnal di sini karena nilainya sudah ada di saldo awal —
+    kecuali benih data contoh pada start pertama. Isi ulang seluruh dokumen tetap ada di Jurnal & Buku Besar."""
+    import logging
+    from datetime import datetime, timedelta, timezone
+    from services import gl_service
+    log = logging.getLogger("bootstrap")
+    kini = datetime.now(timezone.utc)
+    lalu = await db.migrations.find_one({"id": "gl_isi_ulang"}, {"_id": 0, "sejak": 1}) or {}
+    try:   # F-02 (audit 2026-09-02) — isi ulang TIDAK boleh mematikan startup (periode tertutup dsb).
+        hasil = await gl_service.backfill_journals(sejak=lalu.get("sejak", ""), tanpa_surat_jalan=not lalu and _contoh_on())
+        if hasil.get("skipped_closed") or hasil.get("errors"):
+            log.warning("[gl] backfill: %d dokumen dilewati (periode tertutup), %d error",
+                        len(hasil.get("skipped_closed") or []), len(hasil.get("errors") or []))
+        await db.migrations.update_one({"id": "gl_isi_ulang"}, {"$set": {
+            "sejak": (kini - timedelta(days=7)).isoformat(), "applied_at": kini.isoformat()}}, upsert=True)
+    except Exception as exc:  # noqa: BLE001
+        log.error("[gl] backfill_journals gagal: %s", exc)
+
+
 async def backfill_ar_cash_postings() -> None:
     """P0-1 — pastikan tiap AR receipt (posted, kas baru>0) punya cash_transaction in.
 
@@ -1341,18 +1388,18 @@ async def backfill_ar_cash_postings() -> None:
     # lama tanpa kas (sebelum P0-1) tetap memakai jenis dari cara bayar seperti dulu; rekeningnya diisi lewat
     # `scripts/backfill_receipt_accounts.py` (H3).
     from services.payment_method_service import is_cash
-    receipts = await db.ar_receipts.find(
-        {"status": {"$ne": "void"}}, {"_id": 0}).to_list(5000)
-    for r in receipts:
+    from services.muat_data import per_kelompok
+    belum: List[Dict[str, Any]] = []   # G5-D — kas dicocokkan per kelompok (dulu 5.000 kwitansi pertama, satu kueri tiap kwitansi)
+    async for kelompok in per_kelompok(db.ar_receipts.find(
+            # PM-T4 — kwitansi titipan tunai sales SENGAJA tanpa kas sampai setorannya diterima
+            {"status": {"$ne": "void"}, "amount": {"$gt": 0.01}, "cash_holding_id": {"$in": [None, ""]}},
+            {"_id": 0, "id": 1, "number": 1, "amount": 1, "method": 1, "entity_id": 1, "customer_name": 1, "receipt_date": 1})):
+        ada = {c["ref_id"] async for c in db.cash_transactions.find(
+            {"ref_type": "ar_receipt", "ref_id": {"$in": [r["id"] for r in kelompok]}, "status": {"$ne": "void"}},
+            {"_id": 0, "ref_id": 1})}
+        belum += [r for r in kelompok if r["id"] not in ada]
+    for r in belum:
         amt = round(float(r.get("amount", 0) or 0), 2)
-        if amt <= 0.01:
-            continue
-        if r.get("cash_holding_id"):
-            continue   # PM-T4 — kwitansi titipan tunai sales: SENGAJA tanpa kas sampai setorannya diterima
-        exists = await db.cash_transactions.count_documents(
-            {"ref_type": "ar_receipt", "ref_id": r["id"], "status": {"$ne": "void"}})
-        if exists:
-            continue
         cash_type = "kas_kecil" if await is_cash(r.get("entity_id") or "", r.get("method", "")) else "kas_besar"
         # FASE E-7 (E7.4) — backfill ikut aturan baru: kas selalu milik satu badan usaha.
         entity_id = r.get("entity_id") or DEFAULT_ENTITY_ID
@@ -1383,10 +1430,17 @@ async def backfill_epic6_pr_po_links() -> None:
     async for pr in db.purchase_requisitions.find({"po_id": {"$nin": ["", None]}}, {"_id": 0, "po_id": 1}):
         if pr.get("po_id"):
             claimed.add(pr["po_id"])
-    pos = await db.purchase_orders.find({}, {"_id": 0}).sort("created_at", 1).to_list(2000)
     unlinked = await db.purchase_requisitions.find(
         {"$or": [{"po_id": {"$in": ["", None]}}, {"po_id": {"$exists": False}}]}, {"_id": 0}
-    ).to_list(2000)
+    ).to_list(None)
+    if not unlinked:
+        return
+    # G5-D — hanya PO badan usaha & gudang yang dipunyai PR tanpa tautan, dan hanya kolom yang dibandingkan
+    pos = await db.purchase_orders.find(
+        {"entity_id": {"$in": list({pr.get("entity_id") for pr in unlinked})},
+         "warehouse_id": {"$in": list({pr.get("warehouse_id") for pr in unlinked})}},
+        {"_id": 0, "id": 1, "po_number": 1, "entity_id": 1, "supplier_id": 1, "warehouse_id": 1, "items.product_id": 1},
+    ).sort("created_at", 1).to_list(None)
     for pr in unlinked:
         pr_prods = {i.get("product_id") for i in pr.get("items", []) if i.get("product_id")}
         sup = pr.get("preferred_supplier_id")
@@ -1810,7 +1864,7 @@ async def seed_hr_tracking_foundation() -> None:
     # 2) Visits (kunjungan) — hanya bila kosong
     if await db.hr_visits.count_documents({}) == 0:
         custs = await db.customers.find(
-            {}, {"_id": 0, "id": 1, "name": 1}).to_list(4)
+            {}, {"_id": 0, "id": 1, "name": 1}).limit(4).to_list(4)
         if custs:
             visits = []
             for ei, emp in enumerate(field_emps[:2]):
@@ -2320,8 +2374,8 @@ async def run_bootstrap() -> None:
     await backfill_incentive_rate_key()   # KA-2 — sebelum `assert_required_indexes` (indeks unik `uq_incentive_rate_key`)
     await backfill_costing_data()
     await backfill_so_line_cost()
-    await backfill_ar_cash_postings()
-    await backfill_epic6_pr_po_links()
+    await _sekali("g5d:kas_kwitansi_lama", backfill_ar_cash_postings)
+    await _sekali("g5d:taut_pr_po_lama", backfill_epic6_pr_po_links)
     await seed_incentive_rates()
     # KA-4 — sesudah tarif ber-`rate_key`, biaya baris, DAN tarif bawaan (basis data baru: potret memakai tarif seed)
     await backfill_so_line_commission_rule()
@@ -2361,17 +2415,7 @@ async def run_bootstrap() -> None:
     await gl_service.seed_default_coa()
     from services import bs_karung as _bs_karung   # BSK-T3 — jenis BS kiloan bawaan (upsert per SKU)
     await _bs_karung.pastikan_jenis_bawaan()
-    # F-02 (audit 2026-09-02) — backfill TIDAK boleh mematikan startup (periode tertutup dsb).
-    try:
-        _bf = await gl_service.backfill_journals()
-        if _bf.get("skipped_closed") or _bf.get("errors"):
-            import logging
-            logging.getLogger("bootstrap").warning(
-                "[gl] backfill: %d dokumen dilewati (periode tertutup), %d error",
-                len(_bf.get("skipped_closed") or []), len(_bf.get("errors") or []))
-    except Exception as exc:  # noqa: BLE001
-        import logging
-        logging.getLogger("bootstrap").error("[gl] backfill_journals gagal: %s", exc)
+    await isi_ulang_jurnal()
     # Digitalisasi Formulir Sukacita — kategori pengeluaran petty cash → akun COA
     from services import cash_advance_service
     await cash_advance_service.seed_expense_categories()

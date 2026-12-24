@@ -58,10 +58,9 @@ POLICY_KEYS = (
 async def policy(entity_id: str = "") -> Dict[str, Any]:
     """Seluruh kebijakan R&D yang BERLAKU (registry FASE G-0, berlapis per entitas)."""
     ctx = {"entity_id": entity_id or ""}
-    out: Dict[str, Any] = {}
-    for key in POLICY_KEYS:
-        out[key.split(".", 1)[1]] = await value_of(key, ctx)
-    return out
+    from services.config_resolver import resolve_keys
+    nilai = await resolve_keys(list(POLICY_KEYS), ctx)   # G5-D — sekali muat; dibaca di setiap buka aplikasi (dulu 57 kueri)
+    return {key.split(".", 1)[1]: nilai[key]["value"] for key in POLICY_KEYS}
 
 
 async def enforcement_mode(entity_id: str = "") -> str:
@@ -100,6 +99,16 @@ def menunggu_harga_grade(product: Optional[Dict[str, Any]]) -> bool:
 def is_orderable(product: Optional[Dict[str, Any]]) -> bool:
     """Boleh dipesan/dijual: dirilis (`dirilis`) DAN bukan varian grade otomatis yang harganya belum ditinjau (I-3)."""
     return dirilis(product) and not menunggu_harga_grade(product)
+
+
+def kueri_orderable() -> Dict[str, Any]:
+    """Saringan Mongo yang sama dengan `is_orderable` (G5-D — daftar berhalaman menghitung di server)."""
+    return {"$and": [
+        {"status": {"$in": ["active", None]}},
+        {"$or": [{"lifecycle": {"$in": [None, ""]}}, {"lifecycle": {"$regex": r"^\s*(" + "|".join(sorted(ORDERABLE)) + r")\s*$",
+                                                                    "$options": "i"}}]},
+        {"$nor": [{"dibuat_dari.sebab": SEBAB_VARIAN_GRADE, "needs_review": True,
+                   "needs_review_reasons": {"$regex": HARGA_GRADE_PENANDA}}]}]}
 
 
 def _label_harga(product: Dict[str, Any]) -> str:
