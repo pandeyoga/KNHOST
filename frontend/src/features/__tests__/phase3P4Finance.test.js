@@ -147,7 +147,7 @@ describe("D-10 — ringkasan laba-rugi tidak berulang", () => {
     expect(host.textContent.match(/Marjin Bersih/g)).toHaveLength(1);
     expect(q(host, "tower-cash-total")).toBeNull();
     expect(host.textContent.match(/913\.600\.000/g)).toHaveLength(2);   // kartu KPI + baris akun (rincian), bukan total kedua
-    expect(q(host, "tower-kpi-rev-mtd-value").className).toContain("metric-zero");   // Rp 0 netral (L-08)
+    expect(q(host, "tower-kpi-rev-mtd-value").className).toContain("text-[#8E8E93]");   // Rp 0 netral (L-08)
   });
 
   test("BI Keuangan: kartu KPI atas dihapus, rasio Marjin Bersih tetap sekali + tautan", async () => {

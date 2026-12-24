@@ -133,11 +133,9 @@ function BelumDisetor({ rows, state, err, onRetry, alasan, onSetor }) {
   return (
     <section data-testid="remit-due">
       <JudulBagian judul="Belum disetor" testId="remit-title" bantuan="Hutang BPJS dan PPh 21 dari gaji yang sudah diposting dan belum disetor penuh, tahun ini dan tahun lalu. Setoran mengurangi hutangnya lewat kas keluar." />
-      {state === "ready" && rows.length === 0 ? (
-        <p className="text-fs-14 text-kn-text-2" data-testid="remit-due-empty">Tidak ada BPJS atau PPh 21 yang menunggu disetor.</p>
-      ) : (
-        <ResponsiveTable testId="remit-due-table" rows={rows} loading={state === "loading"} what="kewajiban" rowTestId={(r) => `remit-due-${r.id}`}
+      <ResponsiveTable testId="remit-due-table" rows={rows} loading={state === "loading"} what="kewajiban" rowTestId={(r) => `remit-due-${r.id}`}
           error={state === "error" ? `Kewajiban yang belum disetor tidak bisa dimuat. ${err}`.trim() : ""} onRetry={onRetry}
+          empty={<p className="py-3 text-fs-14 text-kn-text-2" data-testid="remit-due-empty">Tidak ada BPJS atau PPh 21 yang menunggu disetor.</p>}
           columns={[
             { key: "kind", header: "Jenis", mobile: "title", render: (r) => <b>{KIND_LABEL[r.kind] || r.kind}</b> },
             { key: "period", header: "Masa", mobile: "subtitle", render: (r) => formatPeriod(r.period) },
@@ -146,8 +144,7 @@ function BelumDisetor({ rows, state, err, onRetry, alasan, onSetor }) {
             { key: "sisa", header: "Sisa", align: "right", mobile: "amount", render: (r) => <b className="text-kn-warning-text">{rpSen(r.sisa)}</b> },
           ]}
           actions={(r) => <Button kecil testId={`remit-due-pay-${r.id}`} disabled={!!alasan} title={alasan || undefined} onClick={() => onSetor(r)}>Catat setoran</Button>}
-          footer={<p className="text-fs-14 text-kn-text-2" data-testid="remit-due-total">{rows.length} setoran menunggu, jumlah sisa <b className="text-kn-text">{rpSen(total)}</b></p>} />
-      )}
+          footer={rows.length > 0 ? <p className="text-fs-14 text-kn-text-2" data-testid="remit-due-total">{rows.length} setoran menunggu, jumlah sisa <b className="text-kn-text">{rpSen(total)}</b></p> : null} />
     </section>
   );
 }
@@ -365,12 +362,10 @@ export default function PayrollRemittancesView() {
 
         {canVoid && !canWrite && rows.length > 0 && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="remit-void-why">Batalkan: {TEKS_SEMUA_PT}.</p>}
         <ErrorNotice testId="remit-void-error" message={aksiErr} onDismiss={() => setAksiErr("")} />
-        {listState === "ready" && rows.length === 0 ? (
-          <p className="text-fs-14 text-kn-text-2" data-testid="remit-list-empty">
-            {kind !== "semua" ? `Belum ada setoran ${KIND_LABEL[kind]} untuk masa ini.` : "Belum ada setoran untuk masa ini."}</p>
-        ) : (
-          <ResponsiveTable testId="remit-table" rows={rows} loading={listState === "loading"} what="riwayat setoran" rowTestId={(d) => `remit-row-${d.id}`} onRowClick={setDetail}
+        <ResponsiveTable testId="remit-table" rows={rows} loading={listState === "loading"} what="riwayat setoran" rowTestId={(d) => `remit-row-${d.id}`} onRowClick={setDetail}
             error={listState === "error" ? `Riwayat setoran tidak bisa dimuat. ${listErr}`.trim() : ""} onRetry={loadList}
+            empty={<p className="py-3 text-fs-14 text-kn-text-2" data-testid="remit-list-empty">
+              {kind !== "semua" ? `Belum ada setoran ${KIND_LABEL[kind]} untuk masa ini.` : "Belum ada setoran untuk masa ini."}</p>}
             columns={[
               { key: "number", header: "Nomor", mobile: "subtitle", render: (d) => <b className="text-kn-action">{d.number}</b> },
               { key: "kind", header: "Jenis", mobile: "title", render: (d) => KIND_LABEL[d.kind] || "—" },
@@ -381,7 +376,6 @@ export default function PayrollRemittancesView() {
             ]}
             actions={canVoid ? (d) => bisaBatal(d) && <Button kecil jenis="bahaya" testId={`remit-void-${d.id}`} disabled={busy || !canWrite} onClick={() => batalkan(d)}>Batalkan</Button> : null}
             footer={<KNPager page={page} pageSize={PAGE_SIZE} total={list.total || 0} onChange={setPage} testId="remit-pager" />} />
-        )}
       </section>
 
       <RekapSetahun canWrite={canWrite} refreshKey={refreshKey} />

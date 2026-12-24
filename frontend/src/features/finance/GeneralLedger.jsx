@@ -206,7 +206,7 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
           tabs={TABS.map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `gl-tab-${t.id}` }))} />
         {/* MN-T2 — dua tab lama kini di Tutup Buku (tautan hanya bila peran boleh membukanya). */}
         {bukaTutupBuku && (
-          <button type="button" className="link-button inline-flex min-w-0 flex-1 items-center gap-1 text-left text-fs-12 md:flex-none" data-testid="gl-moved-link"
+          <button type="button" className="link-button order-last inline-flex w-full min-w-0 items-center gap-1 text-left text-fs-12 md:order-none md:w-auto" data-testid="gl-moved-link"
             onClick={() => go("closing")}>{TEKS_PINDAH} <ArrowRight size={12} aria-hidden="true" /></button>
         )}
         <IconButton icon={RefreshCw} label="Muat ulang" testId="gl-refresh" onClick={refreshAll} />

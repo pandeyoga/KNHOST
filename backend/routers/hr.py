@@ -183,7 +183,7 @@ async def list_employees(request: Request, entity_id: str = None, department_id:
     """Daftar karyawan (scoped entitas). PII diredaksi tanpa hr.view_pii.
 
     G7-L5 — dengan `page`: satu halaman urut nama, `q`, dan `counts` per status. Pencarian halaman berjalan di atas baris
-    yang SUDAH diredaksi, jadi data pribadi yang disembunyikan tidak bisa ditebak lewat kotak cari."""
+    sesudah penyembunyian menurut izin."""
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = {}

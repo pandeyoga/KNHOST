@@ -994,7 +994,7 @@ button.kn-tanda-peringatan:hover, button.kn-tanda-peringatan:focus-visible { tex
 .kn-tree-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: 4px; border: 0; border-radius: 6px; background: none; color: var(--kn-text-2); }
 button.kn-tree-toggle { cursor: pointer; }
 button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: var(--kn-side); color: var(--kn-text); outline: none; }
-@media (max-width: 640px) { .kn-tree-toggle { width: 28px; height: 44px; } }
+@media (max-width: 640px) { .kn-tree-toggle { width: 28px; } button.kn-tree-toggle { height: 44px; } }
 
 /* ── Langkah bernomor (LangkahList): angka → centang hijau bila beres, tanda seru bila perlu dilihat. ── */
 .kn-langkah { list-style: none; margin: 0; padding: 0; }

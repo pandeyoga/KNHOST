@@ -157,7 +157,7 @@ export default function LeaveView({ currentUser, selectedEntity }) {
   const resetSaring = () => { setQ(""); setStatus(""); setMonth(""); };
   const saldoCari = useMemo(() => {
     const kata = q.trim().toLowerCase();
-    const nama = (b) => empName[b.employee_id] || b.employee_name || b.employee_id;
+    const nama = (b) => empName[b.employee_id] || b.employee_name || "—";
     return balances.filter((b) => !kata || nama(b).toLowerCase().includes(kata)).sort((x, y) => nama(x).localeCompare(nama(y), "id"));
   }, [balances, empName, q]);
   const halSaldo = usePagedRows(saldoCari, { pageSize: 50, testId: "leave-balance-pager" });
@@ -220,7 +220,7 @@ export default function LeaveView({ currentUser, selectedEntity }) {
             columns={[
               { key: "employee_name", header: "Karyawan", mobile: "title", render: (r) => <><b>{r.employee_name}</b> {semuaPt && <EntityBadge entityId={r.entity_id} />}</> },
               { key: "leave_type", header: "Jenis", mobile: "subtitle", render: jenisCuti },
-              { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: tanggalCuti },
+              { key: "tanggal", header: "Tanggal", mobile: "field", mobileWrap: true, priority: 0, render: tanggalCuti },
               { key: "days", header: "Hari kerja", align: "right", mobile: "amount", render: (r) => <>{r.days}<span className="md:hidden"> hari</span></> },
               { key: "reason", header: "Alasan", mobile: "field", mobileWrap: true, priority: 1, lebar: 240, render: (r) => <span title={r.reason}>{r.reason || "—"}</span> },
               { key: "saldo", header: "Sisa cuti", align: "right", mobile: "field", priority: 2, render: (r) => <span data-testid={`leave-sisa-${r.id}`}>{sisaCuti(r)}</span> },
@@ -280,7 +280,7 @@ export default function LeaveView({ currentUser, selectedEntity }) {
             filtered={Boolean(q)} onReset={() => setQ("")} footer={halSaldo.pager}
             empty={q ? "Tidak ada karyawan yang cocok." : <EmptyState compact testId="leave-balance-empty" title="Belum ada saldo cuti." text="Saldo terisi saat karyawan pertama kali mengajukan cuti." />}
             columns={[
-              { key: "employee_id", header: "Karyawan", mobile: "title", render: (b) => <><b>{empName[b.employee_id] || b.employee_name || b.employee_id}</b> {semuaPt && <EntityBadge entityId={b.entity_id} />}</> },
+              { key: "employee_id", header: "Karyawan", mobile: "title", render: (b) => <><b>{empName[b.employee_id] || b.employee_name || "—"}</b> {semuaPt && <EntityBadge entityId={b.entity_id} />}</> },
               { key: "entitlement", header: "Jatah (hari)", align: "right", mobile: "field" },
               // Angka 0 netral; hanya "Menunggu" yang berisi ditandai.
               { key: "used", header: "Terpakai (hari)", align: "right", mobile: "field", render: (b) => <span data-testid={`leave-balance-used-${b.employee_id}`} className={Number(b.used) > 0 ? "" : "text-kn-text-2"}>{b.used}</span> },

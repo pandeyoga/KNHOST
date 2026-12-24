@@ -338,7 +338,7 @@ export default function ArticleRatesTable({ entityId, pt, ptPendek, bawaanBatas,
           columns={[
             { key: "nama", header: term ? "Artikel" : "Kategori, artikel, varian", mobile: "title", lebar: 520,
               render: (r) => (r.catatan ? <span className="text-fs-13 text-kn-text-2" style={{ paddingLeft: r.tingkat * 18 + 28 }}>{r.catatan}</span> : r.nama) },
-            { key: "tarif", header: "Tarif per satuan dasar", align: "right", mobile: "amount", lebar: 380,
+            { key: "tarif", header: "Tarif per satuan dasar", align: "right", mobile: "field", mobileWrap: true, priority: 0, lebar: 380,
               render: (r) => (r.catatan ? " " : <SelTarif r={r.info} testId={`${r.prefix}-rate-${r.kunci}`} />) },
             { key: "batas", header: "Batas margin", align: "right",
               render: (r) => (r.catatan ? " " : <span className={r.info.adaDiTingkat ? "" : "text-kn-text-2"}>{teksBatas(r.rate)}</span>) },

@@ -90,7 +90,7 @@ export default function PayInputsView() {
     setInpForm({ employee_id: "", component_code: masukanOpts[0]?.value || "", pay_period: period || curMonth(), amount: "", label: "", basis_period: "", reason: "" });
     try {
       const r = await axios.get(`${API}/hr/employees`, { params: { status: "active" } });
-      setEmps((Array.isArray(r.data) ? r.data : []).map((e) => ({ value: e.id, label: e.name || e.code || e.id })));
+      setEmps((Array.isArray(r.data) ? r.data : []).map((e) => ({ value: e.id, label: e.name || e.code || "—" })));
     } catch (e) { setFormErr(`Daftar karyawan tidak bisa dimuat. ${apiErrorText(e) || ""}`.trim()); }
   }
   const ubahInp = (patch) => setInpForm((f) => ({ ...f, ...patch }));
@@ -171,10 +171,10 @@ export default function PayInputsView() {
         error={listState === "error" ? `Masukan tidak bisa dimuat. ${listErr}`.trim() : ""} onRetry={loadList}
         empty={<span data-testid="payinput-empty">{period ? "Belum ada masukan untuk periode ini." : "Belum ada masukan."}</span>}
         columns={[
-          { key: "employee_name", header: "Karyawan", mobile: "title", lebar: 180, render: (d) => <b className="text-kn-action">{d.employee_name || "—"}</b> },
+          { key: "employee_name", header: "Karyawan", mobile: "title", lebar: 170, render: (d) => <b className="text-kn-action">{d.employee_name || "—"}</b> },
           { key: "component", header: "Komponen", mobile: "subtitle", lebar: 170, render: (d) => d.component_name || d.component_code },
           { key: "label", header: "Keterangan", mobile: "field", mobileWrap: true, lebar: 180, priority: 1 },
-          { key: "pay_period", header: "Periode bayar", mobile: "subtitle", priority: 2, render: (d) => (d.pay_period ? formatPeriod(d.pay_period) : "—") },
+          { key: "pay_period", header: "Periode bayar", mobile: "subtitle", priority: 2, render: (d) => (d.pay_period ? formatPeriod(d.pay_period, { short: true }) : "—") },
           { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (d) => <b>{formatCurrency(d.amount)}</b> },
           { key: "source_type", header: "Sumber", mobile: "field", render: (d) => SOURCE_LABEL[d.source_type] || "—" },
           { key: "status", header: "Status", mobile: "badge", render: (d) => <InputStatus status={d.status} testId={`payinput-status-${d.id}`} /> },

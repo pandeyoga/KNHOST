@@ -14,7 +14,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import ErrorNotice from "../../components/ErrorNotice";
 import useViewPreset from "../../hooks/useViewPreset";
+import { apiErrorText } from "../../utils/apiError";
 import InventoryReconTab from "./InventoryReconTab";
 import MakloonWipReconPanel from "./MakloonWipReconPanel";
 import SuspensePanel from "./SuspensePanel";
@@ -31,6 +33,7 @@ const KEYS = CLOSING_SECTIONS.map((x) => x.key);
 export function useClosingSections(entityId) {
   const [terbuka, setTerbuka] = useState({});
   const [accounts, setAccounts] = useState([]);
+  const [akunGagal, setAkunGagal] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const refs = useRef({});
   const buka = useCallback((key) => {
@@ -41,12 +44,14 @@ export function useClosingSections(entityId) {
   const toggle = useCallback((key) => setTerbuka((s) => ({ ...s, [key]: !s[key] })), []);
   useViewPreset("closing", (p) => { if (p.seksi) buka(p.seksi); });   // navigasi ber-preset (juga saat layar dipasang)
   const akunTerbuka = !!terbuka["akun-sementara"];
-  useEffect(() => {
-    if (!akunTerbuka || !entityId) return;
-    axios.get(`${API}/gl/accounts`, { params: { entity_id: entityId } })
-      .then((r) => setAccounts(Array.isArray(r.data) ? r.data : [])).catch(() => setAccounts([]));
-  }, [akunTerbuka, entityId]);
-  return { terbuka, buka, toggle, accounts, refreshKey, bump: () => setRefreshKey((k) => k + 1), refs };
+  const muatAkun = useCallback(async () => {
+    try {
+      const r = await axios.get(`${API}/gl/accounts`, { params: { entity_id: entityId } });
+      setAccounts(Array.isArray(r.data) ? r.data : []); setAkunGagal("");
+    } catch (e) { setAccounts([]); setAkunGagal(`Pilihan akun tidak bisa dimuat. ${apiErrorText(e) || ""}`.trim()); }
+  }, [entityId]);
+  useEffect(() => { if (akunTerbuka && entityId) muatAkun(); }, [akunTerbuka, entityId, muatAkun]);
+  return { terbuka, buka, toggle, accounts, akunGagal, muatAkun, refreshKey, bump: () => setRefreshKey((k) => k + 1), refs };
 }
 
 export default function ClosingSections({ ctl, entityId, entities = [], onError, onNotice }) {
@@ -70,8 +75,11 @@ export default function ClosingSections({ ctl, entityId, entities = [], onError,
                 ) : sx.key === "wip-makloon" ? (
                   <MakloonWipReconPanel selectedEntity={entityId} refreshKey={ctl.refreshKey} />
                 ) : (
-                  <SuspensePanel refreshKey={ctl.refreshKey} accounts={ctl.accounts} entities={entities}
-                    selectedEntity={entityId} onNotice={onNotice} onChanged={ctl.bump} />
+                  <>
+                    <ErrorNotice testId="closing-akun-error" message={ctl.akunGagal} onRetry={ctl.muatAkun} />
+                    <SuspensePanel refreshKey={ctl.refreshKey} accounts={ctl.accounts} entities={entities}
+                      selectedEntity={entityId} onNotice={onNotice} onChanged={ctl.bump} />
+                  </>
                 )}
               </div>
             )}

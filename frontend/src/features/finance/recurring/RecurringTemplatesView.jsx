@@ -100,8 +100,8 @@ export default function RecurringTemplatesView({ kind = "tagihan", currentUser, 
             text="Dari templat, draf lahir sendiri tiap bulan; tidak ada yang tercatat sebelum diajukan dan disetujui." />
         )}
         columns={[
-          { key: "name", header: "Templat", mobile: "title", lebar: 230, render: (t) => <b className="text-kn-action">{t.name}</b> },
-          { key: "uraian", header: kind === "tagihan" ? "Pemasok" : "Uraian", mobile: "subtitle", lebar: 300, render: uraian },
+          { key: "name", header: "Templat", mobile: "title", lebar: 210, render: (t) => <b className="text-kn-action">{t.name}</b> },
+          { key: "uraian", header: kind === "tagihan" ? "Pemasok" : "Uraian", mobile: "subtitle", lebar: 180, render: uraian },
           { key: "total", header: "Nominal tiap bulan", align: "right", mobile: "amount",
             render: (t) => <><b>{formatCurrency(t.total)}</b>{t.nominal_mode === "perkiraan" ? " perkiraan" : ""}</> },
           { key: "hari_terbit", header: "Terbit tiap", render: (t) => `Tanggal ${t.hari_terbit}` },

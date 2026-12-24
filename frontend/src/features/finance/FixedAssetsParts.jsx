@@ -99,7 +99,7 @@ export function ScheduleDialog({ asset, loading, onClose, canEdit = false, metho
     asset?.method === "declining_balance" && `${asset?.declining_rate_pct}% per tahun`,
     asset?.method === "units_of_production" && `kapasitas ${asset?.units_total} ${asset?.unit_label || ""}`,
     asset?.method_source === "aset" ? "khusus aset ini" : asset?.method_source && "bawaan kategori",
-    asset?.depreciation_start_period && `mulai ${asset.depreciation_start_period}`].filter(Boolean).join(", ");
+    asset?.depreciation_start_period && `mulai ${formatPeriod(asset.depreciation_start_period)}`].filter(Boolean).join(", ");
   const isi = [
     ["Harga perolehan", formatCurrency(asset?.acquisition_cost)], ["Akumulasi penyusutan", formatCurrency(asset?.accumulated_depreciation)],
     ["Nilai buku", formatCurrency(asset?.book_value)], ["Nilai sisa", formatCurrency(asset?.salvage_value)],

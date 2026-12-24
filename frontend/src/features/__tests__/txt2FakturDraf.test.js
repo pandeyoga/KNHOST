@@ -136,7 +136,7 @@ test("Draf: status ikon+teks, kolom Sumber, saringan Draf/Diganti, sakelar jenis
   await mount(wrap(<TaxInvoices currentUser={{ role: "admin", permissions: { ...PERMS, order: ["view"] } }} />, { onOpen: buka }));
   // G7-L5 — satu baris teks per faktur, tiap angka punya kolomnya sendiri.
   expect([...q("fkt-table").querySelectorAll("thead th")].map((t) => t.textContent)).toEqual([
-    "Nomor", "Pembeli", "Sumber", "NSFP", "DPP", "PPN", "Total", "Status", "Aksi"]);
+    "Nomor", "Pembeli", "Sumber", "NSFP", "DPP (Rp)", "PPN (Rp)", "Total (Rp)", "Status", "Aksi"]);
   expect(q("fkt-nsfp-text-d1").textContent).toBe("Belum diisi");
   expect(q("fkt-ppn-d1").textContent).toMatch(/440\.000/);
   expect(q("fkt-total-d1").textContent).toMatch(/4\.440\.000/);

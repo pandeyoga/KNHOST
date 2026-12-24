@@ -158,18 +158,18 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
   const saatPo = [cur.enforce_po_create !== false && "dibuat", cur.enforce_po_approve !== false && "disetujui"].filter(Boolean).join(" dan ");
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-fs-13 text-kn-text-2" data-testid="budget-rules-panel">
+    <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-fs-13 text-kn-text-2" data-testid="budget-rules-panel">
       <StatusBadge testId="budget-rules-mode" tone={meta.tone} icon={meta.icon} title={meta.hint}
         label={`Bila melampaui: ${cur.mode_label || MODE_LABEL[cur.mode] || MODE_LABEL.warn}`} />
-      <span data-testid="budget-rules-other">
+      <span className="text-fs-12" data-testid="budget-rules-other">
         Mendekati batas mulai {cur.warn_threshold_pct ?? 85}%. Tanpa pagu: {UNBUDGETED_LABEL[cur.unbudgeted_action || "allow"] || cur.unbudgeted_action}.
         {" "}{saatPo ? `Pesanan beli diperiksa saat ${saatPo}.` : "Pesanan beli tidak diperiksa."}
       </span>
       <HelpTip label="Aturan anggaran" text={<span data-testid="budget-rules-mode-source">{`${meta.hint} Aturan ini dari ${cur.mode_source || "Pusat Pengaturan"}.`}</span>} />
       {isAdmin && (
         <span className="ml-auto inline-flex flex-wrap items-center gap-2">
-          <Button jenis="teks" testId="budget-rules-open-config" onClick={() => openConfig({ key: "budget.mode" })}>Ubah di Pusat Pengaturan</Button>
-          <Button jenis="teks" testId="budget-rules-toggle" onClick={() => { setDraft(null); setOpen(true); }}>Atur pemeriksaan</Button>
+          <Button jenis="teks" kecil testId="budget-rules-open-config" onClick={() => openConfig({ key: "budget.mode" })}>Ubah di Pusat Pengaturan</Button>
+          <Button jenis="teks" kecil testId="budget-rules-toggle" onClick={() => { setDraft(null); setOpen(true); }}>Atur pemeriksaan</Button>
         </span>
       )}
       <FormModal open={open && isAdmin} onClose={tutup} size="md" title="Atur pemeriksaan anggaran" testId="budget-rules-form" onSubmit={simpan} busy={busy}
