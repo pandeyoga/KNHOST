@@ -187,8 +187,16 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
 
     `ctx` WAJIB dikirim oleh router (F0-C). Tanpa ctx, roll lintas-entitas bisa
     ikut terpilih untuk diretur — retur PT A memotong stok PT B.
+
+    G1-I (X1-20) — dengan `po_id`, roll PO itu yang grade-nya turun (tercatat di varian grade lain) ikut tampil; tiap
+    roll menyebut produknya (`product_id`, `sku`) karena menjadi baris retur sendiri.
     """
-    q: Dict[str, Any] = {"product_id": product_id, "status": "available", "length_remaining": {"$gt": 0}}
+    prods = {product_id: await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1}) or {}}
+    if po_id:
+        from services.grade_variant_service import saudara_grade
+        prods.update({p["id"]: p for p in await saudara_grade(product_id)})
+    q: Dict[str, Any] = {"product_id": {"$in": list(prods)} if len(prods) > 1 else product_id,
+                         "status": "available", "length_remaining": {"$gt": 0}}
     # FASE E-9 (E9.5) — penyaring asal barang dilonggarkan. Roll yang pernah melewati
     # RETUR PELANGGAN dan PERPINDAHAN KEPEMILIKAN antar-PT dulu tidak pernah muncul di
     # sini: `acquired` ditimpa menjadi `{"via":"transfer"}` sehingga jejak PO-nya hilang,
@@ -224,6 +232,8 @@ async def build_returnable_rolls(product_id, supplier_id=None, po_id=None, wareh
         po = po_idx.get(r.get("po_id") or (r.get("acquired") or {}).get("ref_id") or "", {})
         items.append({
             "roll_id": r.get("id"), "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""),
+            "product_id": r.get("product_id", ""), "sku": prods[r["product_id"]].get("sku", ""),
+            "product_name": prods[r["product_id"]].get("name", ""),
             "dye_lot": r.get("dye_lot", ""), "qty_remaining": _fnum(r.get("length_remaining")),
             "unit": r.get("unit", "meter"), "unit_cost": _fnum(r.get("unit_cost") or r.get("base_unit_cost")),
             "grade": r.get("grade", ""), "warehouse_id": r.get("warehouse_id", ""),
