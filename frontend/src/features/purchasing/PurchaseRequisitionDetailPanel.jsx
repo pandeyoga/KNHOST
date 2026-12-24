@@ -24,7 +24,7 @@ import { AlasanPemasok, PeringatanPemasok, denganPeringatan } from "./PemasokPes
 import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 import PrLineQtyModal from "./PrLineQtyModal";   // AS-02 — ubah qty beli baris
 import PrSourcingPanel from "./PrSourcingPanel";
-import { SOURCE_LABEL } from "./prConstants";
+import { SOURCE_LABEL, kabarSetujuPr, tingkatPr } from "./prConstants";
 import { FULFILLMENT_META } from "./supplier-items/supplierItemsApi";
 
 /** Jendela rincian PR + tindakannya (ajukan, setujui, tolak, batalkan, jadikan PO). */
@@ -52,8 +52,8 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
   async function act(path, body) {
     setBusy(true); setErr("");
     try {
-      await axios.post(`${API}/purchase-requisitions/${pr.id}${path}`, body || {});
-      onChanged("Tindakan berhasil.");
+      const res = await axios.post(`${API}/purchase-requisitions/${pr.id}${path}`, body || {});
+      onChanged(path === "/approve" ? kabarSetujuPr(res?.data) : "Tindakan berhasil.");
       reload(pr.id);
     } catch (e) {
       setErr(apiErrorText(e, "Tindakan gagal."));
@@ -154,7 +154,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
             ["Dikirim ke", [pr.ship_to_site_name, pr.warehouse_name].filter(Boolean).join(" · ")],
             ["Dibutuhkan", pr.needed_by_date ? formatDate(pr.needed_by_date) : ""],
             ["Pemasok pilihan", pr.preferred_supplier_name], ["Peminta", actorLabel(pr.created_by)],
-            ["Persetujuan", pr.approval_required ? `Perlu ${roleLabel(pr.required_approval_role || "manager")}` : "Tidak perlu"],
+            ["Persetujuan", tingkatPr(pr) || (pr.approval_required ? `Perlu ${roleLabel(pr.required_approval_role || "manager")}` : "Tidak perlu"), "pr-approval-levels"],
             ["Perkiraan nilai", formatCurrency(pr.total_est_amount)],
             pr.po_number && ["PO", pr.po_number, "pr-linked-po"], pr.reason && ["Alasan", pr.reason],
             pr.split_from?.number && ["Dipisah dari", pr.split_from.number, "pr-split-from"],
