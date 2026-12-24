@@ -63,9 +63,6 @@ export function resultDocLabel(docType) {
   return RESULT_DOC_LABEL[docType] || "Dokumen";
 }
 
-/** Field baris dokumen yang boleh dikoreksi (cermin EDITABLE_FIELDS backend). */
-export const EDITABLE_FIELDS = ["quantity", "price", "discount_percent"];
-
 export const FIELD_LABEL = {
   quantity: "Jumlah",
   price: "Harga satuan",
@@ -77,6 +74,7 @@ export const FIELD_LABEL = {
 export function errText(e, fallback = "Terjadi kesalahan.") {
   const d = e?.response?.data?.detail;
   if (typeof d === "string" && d.trim()) return d;
+  if (typeof d?.message === "string" && d.message.trim()) return d.message;
   if (Array.isArray(d) && d.length) {
     return d.map((x) => x?.msg || JSON.stringify(x)).join(" · ");
   }
@@ -97,16 +95,7 @@ export async function upsertReason(payload) {
   return r.data;
 }
 
-// ── Pratinjau & usul ────────────────────────────────────────────────────────
-export async function previewAmendment(body) {
-  const r = await axios.post(`${API}/amendments/preview`, body);
-  return r.data;
-}
-
-export async function proposeAmendment(body) {
-  const r = await axios.post(`${API}/amendments`, body);
-  return r.data;
-}
+// Pratinjau & usul pindah ke satu pintu "Permintaan perubahan" (G6-B): `features/orders/perubahan/perubahanApi.js`.
 
 // ── Daftar, detail & putusan ────────────────────────────────────────────────
 export async function listAmendments(params = {}) {

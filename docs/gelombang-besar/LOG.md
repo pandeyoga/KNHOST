@@ -137,6 +137,22 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   PT; selisih, persetujuan, dan jurnalnya tetap per PT, dan penyetujunya harus berwenang di semua PT yang ada di sesi itu. Pindah gudang,
   barang keluar manual, SPK QC, cek acak, dan retur beli dipecah otomatis per PT. Satu surat jalan tetap untuk satu PT.
 
+- 24 Des, etalase sesudah ditinjau: memesan melebihi barang yang akan datang tidak ditolak, tetapi yang dijanjikan dari kedatangan diikat
+  ke PO-nya, dan sisanya ditulis "belum ada pasokannya" sebelum pesanan disimpan. Barang yang sama tidak dijanjikan dua kali.
+- 24 Des, pesanan khusus sesudah ditinjau: kotak "Arahan untuk pembuat" tercetak di surat pemasok; catatan internal dipisah dan tidak
+  pernah tercetak. Sales menerima tanggal baru dan sebab umum bila PO mundur, bukan catatan pembeliannya.
+
+- 24 Des, retur satu alur: bawaan dua tahap berarti uang retur keluar sebelum barangnya diperiksa QC, di semua PT (keputusan pemilik
+  tentang retur; bisa dikembalikan per PT di pengaturan `returns.alur_dua_tahap`). Barang yang tidak kembali dalam 7 hari sesudah
+  tanggal rencana atau tanggal disetujui (mana yang lebih akhir) ditandai terlambat; harinya diatur per PT. Retur yang memuat barang
+  tanpa nomor roll memakai alur lama. Retur lewat batas waktu butuh minimal satu foto.
+- 24 Des, saldo awal saat mode adaptasi: saldo awal pertama hanya sekali, dan sesudah itu terkunci juga bila mode adaptasi dinyalakan
+  lagi. Boleh dicatat walau sudah ada jurnal opname atau perbaikan, dan rinciannya tampil sebelum disimpan.
+- 24 Des, koreksi pesanan: perubahan yang mengubah nilai selalu menunggu persetujuan (pengaturan baru, bawaan menyala, keputusan 6),
+  juga lewat rute lama. Hanya harga atau diskon: cukup izin menyetujui harga. Satu permintaan bernilai yang menunggu per pesanan.
+  Sesudah faktur, nota debit atau kredit terbit sendiri sebagai dokumen selisih. Faktur Pajak yang sudah dibuat tidak diganti otomatis;
+  Finance diberi tahu.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

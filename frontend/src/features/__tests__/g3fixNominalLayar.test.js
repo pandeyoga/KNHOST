@@ -3,7 +3,7 @@
 //         nominal per pembaca), bukan `documents/generate|preview` (mesin lama yang mencetak harga utuh); tombol tampil
 //         bagi pemegang `document.print` (izin yang sama dengan server).
 //   I-2 — Jejak Dokumen: simpul bernominal tersamar ("••••") menulis "Rp ••••" (bukan hilang) dan tetap bisa dibuka.
-//   I-4 — editor override: harga tersamar → isian harga "Rp ••••" (tidak bisa diubah), diskon terkunci, qty tetap bisa
+//   I-4 — ubah pesanan: harga tersamar → isian harga "Rp ••••" (tidak bisa diubah), diskon terkunci, qty tetap bisa
 //         diubah; penanda tidak pernah masuk ke baris yang dikirim.
 //   I-5 — ringkasan "Sebelum masuk gudang" (rincian SO, HP sales, meja): total harga normal & total bila disetujui
 //         menulis "Rp ••••", bukan "Rp 0" palsu dari `formatCurrency(NaN)`.
@@ -13,7 +13,7 @@ import { OrderDetailPanel } from "../orders/OrderDetailPanel";
 import { useAppActions } from "../../hooks/useAppActions";
 import TraceGraph from "../documents/trace/TraceGraph";
 import { hasAmount } from "../documents/trace/traceApi";
-import { OverrideLinesEditor } from "../orders/OverrideLinesEditor";
+import BarisPesananUbah from "../orders/perubahan/BarisPesananUbah";   // G6-B — pengganti editor baris lama
 import OrderReleaseSummary from "../orders/OrderReleaseSummary";
 
 const mockGet = jest.fn();
@@ -131,27 +131,27 @@ test("I-2 — Jejak: simpul SO bernilai tersamar menulis 'Rp ••••' dan t
   expect(hasAmount({ amount: MASK }) && hasAmount({ amount: 5 }) && !hasAmount({ amount: 0 })).toBe(true);
 });
 
-test("I-4 — editor override: harga tersamar terkunci 'Rp ••••', qty tetap bisa diubah tanpa mengirim penanda", async () => {
+test("I-4 — ubah pesanan: harga tersamar terkunci 'Rp ••••', qty tetap bisa diubah tanpa mengirim penanda", async () => {
   let lines = {};
   const setLines = (f) => { lines = typeof f === "function" ? f(lines) : f; };
   const items = [{ product_id: "p1", product_name: "Kain A", sku: "A", quantity: 10, unit: "yard", price: MASK,
     discount_percent: 0 }];
-  const host = await mount(<OverrideLinesEditor items={items} lines={lines} setLines={setLines} adds={[]} setAdds={() => {}} />);
-  const harga = host.querySelector('[data-testid="override-price-p1"]');
+  const host = await mount(<BarisPesananUbah items={items} baris={lines} setBaris={setLines} tambah={[]} setTambah={() => {}} can={{ price: true, line_discount: true }} />);
+  const harga = host.querySelector('[data-testid="ubah-harga-p1"]');
   expect(harga.tagName).not.toBe("INPUT");
   expect(harga.textContent).toBe("Rp ••••");
-  expect(host.querySelector('[data-testid="override-disc-p1"]').disabled).toBe(true);
-  expect(host.querySelector('[data-testid="override-price-locked-p1"]').textContent).toMatch(/Harga disembunyikan/);
-  const qty = host.querySelector('[data-testid="override-qty-p1"]');
+  expect(host.querySelector('[data-testid="ubah-diskon-p1"]').disabled).toBe(true);
+  expect(host.querySelector('[data-testid="ubah-harga-tersamar"]').textContent).toMatch(/Harga disembunyikan/);
+  const qty = host.querySelector('[data-testid="ubah-jumlah-p1"]');
   expect(qty.disabled).toBe(false);
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
   await act(async () => { setter.call(qty, "12"); qty.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(lines).toEqual({ p1: { quantity: "12" } });
   expect(JSON.stringify(lines)).not.toContain(MASK);
   // harga terlihat (pemegang izin) → isian harga tetap bisa diubah
-  const host2 = await mount(<OverrideLinesEditor items={[{ ...items[0], price: 111043 }]} lines={{}} setLines={() => {}}
-    adds={[]} setAdds={() => {}} />);
-  expect(host2.querySelector('[data-testid="override-price-p1"]').tagName).toBe("INPUT");
+  const host2 = await mount(<BarisPesananUbah items={[{ ...items[0], price: 111043 }]} baris={{}} setBaris={() => {}}
+    tambah={[]} setTambah={() => {}} can={{ price: true, line_discount: true }} />);
+  expect(host2.querySelector('[data-testid="ubah-harga-p1"]').tagName).toBe("INPUT");
 });
 
 const tanpaAngkaPalsu = (txt) => { expect(txt).not.toMatch(/Rp\s?0(?![\d.])/); expect(txt).not.toMatch(/NaN/); };

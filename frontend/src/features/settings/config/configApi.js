@@ -80,6 +80,11 @@ export const errMsg = (e, fallback = "Terjadi kesalahan.") => apiErrorText(e, fa
 
 // UAT 24 Okt (audit UI tahap 2, G5-61) — teks bantu registri memuat backtick markdown literal (`rnd.x`) dan kode
 // keputusan "(KN-D16)"; dibersihkan sebelum tampil. Setting "(Lama) … TIDAK DIPAKAI LAGI" dikenali sebagai usang.
+/** G1-I — akibat memilih `nilai` pada data PT ini, dari server (`item.peringatan_ubah` {nilai, teks}); "" = tidak ada.
+ *  Ditulis di setiap dialog yang mengubah nilainya (Simpan, Ikuti nilai grup, Pakai nilai bawaan); tidak menahan. */
+export const peringatanUbah = (item, nilai) => (item?.peringatan_ubah
+  && JSON.stringify(item.peringatan_ubah.nilai) === JSON.stringify(nilai) ? item.peringatan_ubah.teks : "");
+
 export const cleanCfgText = (t) => stripInternalCodes(String(t || "").replace(/`([^`]+)`/g, "$1"));
 export const isDeprecatedSetting = (item) => item?.status === "not_used"
   || /\(lama\)|tidak dipakai lagi/i.test(`${item?.label || ""} ${item?.help || ""}`);

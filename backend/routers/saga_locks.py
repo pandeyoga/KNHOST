@@ -42,7 +42,9 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G5-C (KK-1) — klaim reimbursement: Bayar mengklaim dokumennya.
                       "reimbursement_claims",
                       # G7-T (KB-08, KB-06) — kunci yang dulu tidak terlihat di sini.
-                      "supplier_prepayments", "return_supplier_claims", "return_manifests"]
+                      "supplier_prepayments", "return_supplier_claims", "return_manifests",
+                      # G1-I — terima hasil perbaikan / celup ulang (`repair_order_service.receive`).
+                      "repair_orders"]
 
 
 @router.get("/saga-locks")

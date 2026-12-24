@@ -976,7 +976,9 @@ retur `flow = "qc2"` (pengaturan `returns.alur_dua_tahap` nyala); retur lama tet
   pelanggan", "Ongkir retur perlu ditagih", "Draf klaim pemasok menunggu diperiksa"; **Meja Gudang**: antrean barang retur qc2.
 - **Pengaturan › Penjualan › Retur & koreksi dokumen** (`settings-sales`, kelompok `retur-koreksi`, sub-judul baru "Retur: pemeriksaan & kiriman"):
   `returns.alur_dua_tahap` (bawaan **nyala** sejak G6-C), `returns.pemeriksaan_foto_min_per_roll` (1), `returns.ongkir_pelanggan_potong_retur`
-  (nyala); ubah = `sales_return.policy`.
+  (nyala), `returns.barang_kembali_terlambat_hari` (7); ubah = `sales_return.policy`.
+- **Barang retur belum kembali** (G6-C): antrean di **Meja Admin Sales** dan **Meja Saya** (sales pemilik pelanggan), kartu di
+  **Beranda HP sales**; berisi retur qc2 yang sudah disetujui dan barangnya belum tiba di gudang, bertanda terlambat menurut pengaturan di atas.
 
 **Izin baru `sales_return.post`** ("Proses uang retur ke pelanggan (nota kredit, refund, saldo) dan periksa klaim pemasok"):
 bawaan `admin`, `manager`, `finance` (K-FIN-01, ditulis eksplisit); migrasi sekali jalan `rqc:izin-proses-uang-retur` memberi

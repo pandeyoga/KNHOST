@@ -111,8 +111,11 @@ async def gudang_luar(ctx: KonteksPesanan) -> Dict[str, str]:
     beli per roll) dan untuk melepas roll saat pesanan jadi ambil sendiri; pencadangan otomatis menyaringnya di
     `roll_service._build_allocation_plan`."""
     kota = await kota_ambil(ctx)
-    if not kota:
-        return {}
+    return await gudang_di_luar(kota) if kota else {}
+
+
+async def gudang_di_luar(kota: str) -> Dict[str, str]:
+    """{id gudang: nama kotanya} untuk gudang di luar `kota`."""
     return {wid: nama_kota(w.get("_kota")) or w.get("name") or "kota lain"
             for wid, w in (await roll_service._gudang_alokasi()).items() if not sama_kota(w.get("_kota"), kota)}
 

@@ -397,6 +397,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     elif not is_sample_order:   # G1-I (X1-18) — barang tanpa harga jual tidak masuk pesanan
         from services import harga_pesanan
         await harga_pesanan.periksa(raw_items, entity_id)
+    elif sample_billing == "paid":
+        from services import harga_pesanan
+        harga_pesanan.periksa_sample_berbayar(raw_items)
     number = await next_doc_number("sales_orders", "number", "SOS-" if is_sample_order else "SO-", entity_id=entity_id)
     customer_city = address.get("city") or customer.get("city") or ""
     from services.alamat_cetak import potret_tagih   # G2-A — alamat faktur saat pesanan dibuat

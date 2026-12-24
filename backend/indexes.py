@@ -1556,6 +1556,9 @@ ADP_INDEXES: List[Dict[str, Any]] = [
     # ADAPTASI P2 — penyaring periode Laporan Mutasi / Kartu Stok / Pusat Export (`movement_report_service.saring_periode`):
     # cabang `book_date` (tanggal buku WIB) per PT. Belum ada index ber-`book_date` (diperiksa: `INDEX_SPECS`, indeks bernama).
     {"collection": "inventory_movements", "name": "ix_adp_mov_book", "keys": [("owner_entity_id", A), ("book_date", A)]},
+    # G1-I — mutasi mode adaptasi per PT (`adaptasi_service.saldo_awal_pertama`, penjelas selisih persediaan).
+    {"collection": "inventory_movements", "name": "ix_g1i_mov_adaptasi",
+     "keys": [("owner_entity_id", A), ("timestamp", A)], "partial": {"adaptasi": True}},
 ]
 
 

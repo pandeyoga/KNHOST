@@ -450,10 +450,12 @@ async def start_roll_op(session: Dict[str, Any], key: str, cas_fields: Dict[str,
 
 
 async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: str, *,
-                            post_journal: bool = True, label: str = "hilang") -> Dict[str, Any]:
+                            post_journal: bool = True, label: str = "hilang",
+                            tanpa_jurnal: Optional[bool] = None) -> Dict[str, Any]:
     """OPS-01 — roll hilang yang SUDAH dihitung ulang → keluar stok + jurnal kerugian (sekali per roll).
     AUD-WMS-01: memakai catatan operasi bertahap yang sama dengan `apply_scan`.
-    PREP-B: `post_journal=False` → nilai dikembalikan tetapi jurnal diposting pemanggil (per produk, pendaftaran awal)."""
+    PREP-B: `post_journal=False` → nilai dikembalikan tetapi jurnal diposting pemanggil (per produk, pendaftaran awal);
+    `tanpa_jurnal` = keputusan mode adaptasi yang sudah diambil pemanggil itu (G1-I)."""
     ref = f"{session['id']}:missing:{e['roll_id']}"
     key = f"missing_{e['roll_id']}"
     resumed = await _resume_op(session, key, "Roll berubah sejak snapshot — tidak dihapus, hitung ulang.")
@@ -473,7 +475,7 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
     value = plan["value"]
     upd = {**plan["upd"], "updated_at": now_iso(),
            "lost_in_count": {"session_id": session["id"], "qty": e["qty"], "by": actor, "at": now_iso()}}
-    tanpa = await _adaptasi(roll)
+    tanpa = await _adaptasi(roll) if tanpa_jurnal is None else ({"adaptasi": True} if tanpa_jurnal else {})
     op = {"ref": ref, "roll": roll, "rebuild": True,
           "qty": {"new": 0.0, "expected": float(e["qty"]), "type": "cycle_count_write_off"} if plan["changed"] else None,
           "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off",
@@ -498,8 +500,11 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
         return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
     # AUD-WMS-01 — identitas roll deterministik per (sesi, baris scan): retry sesudah gangguan (mis. jurnal gagal)
     # mengembalikan roll yang SAMA, bukan membuat roll kedua; jurnal idempoten per source_id.
-    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
     rid = "roll_" + hashlib.sha1(f"{session['id']}:found:{scan['id']}".encode()).hexdigest()[:12]
+    # G1-I — mutasi roll itu sudah ada (percobaan sebelumnya) → keputusan berjurnalnya dibaca dari tandanya
+    lama = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1})
+    tanpa = bool(lama.get("adaptasi")) if lama is not None else \
+        await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
     roll = await create_inbound_roll(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"], round(qty, 2),
                                      roll_id=rid, bin_id=scan["bin_id"], acquired_via="cycle_count_found", ref_id=session["id"],
                                      created_by=actor, unit_cost=cost, lot=f"OPN-{session['id'][-8:].upper()}",

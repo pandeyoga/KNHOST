@@ -2607,13 +2607,18 @@ async def reverse_document(source_type: str, source_id: str, *, reason: str = ""
                            actor_name: str = "system",
                            extra_source_types: Optional[List[str]] = None,
                            rev_suffix: str = "_reversal",
-                           date: str = "") -> List[Dict[str, Any]]:
+                           date: str = "", tanpa_asal: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """R5.4 — Reversal generik: balik SEMUA JE non-void utk (source_type[+extra], source_id)
     dengan reversing entry (Dr↔Cr). Append-only (JE asal tetap 'posted', ditandai reversed=True)
     agar audit trail utuh. Idempotent per (f'{type}{rev_suffix}', source_id).
 
     Dipakai R5.4 untuk membatalkan settle retur, redeem/adjust store credit, dll. tanpa
-    menghapus data — trial balance otomatis nol (asal + reversal saling meniadakan)."""
+    menghapus data — trial balance otomatis nol (asal + reversal saling meniadakan).
+
+    `tanpa_asal` = `{entity_id, lines, label}` — dokumennya dicatat TANPA jurnal (mode adaptasi) tetapi pembatalannya
+    harus berjurnal (`adaptasi_service.pembatalan_tanpa_jurnal`): `lines` (sudah dibalik,
+    `baris_batal_hapus_persediaan`) diterbitkan sebagai jurnal pembaliknya, sekali per (`{source_type}{rev_suffix}`,
+    `source_id`)."""
     out: List[Dict[str, Any]] = []
     if not source_id:
         return out
@@ -2630,6 +2635,14 @@ async def reverse_document(source_type: str, source_id: str, *, reason: str = ""
             source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
         if rev and rev not in out:
             out.append(rev)
+    if tanpa_asal and not entries:
+        rev_type = f"{source_type}{rev_suffix}"
+        ada = await db.journal_entries.find_one(
+            {"source_type": rev_type, "source_id": source_id, "status": {"$ne": "void"}}, {"_id": 0})
+        out.append(ada or await _insert_entry(
+            lines=tanpa_asal["lines"], date=date or now_iso(), source_type=rev_type, source_id=source_id,
+            description=f"Reversal {tanpa_asal['label']} — {reason or 'koreksi/pembatalan'}",
+            entity_id=tanpa_asal["entity_id"], created_by=actor_name, source_label=tanpa_asal["label"]))
     return out
 
 
@@ -3278,14 +3291,6 @@ async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
         source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
     return rev if created else None
 
-async def _lewati_penyesuaian(source_type: str, source_id: str, entity_id: str) -> bool:
-    """Penjaga pemosting penyesuaian nilai persediaan: sudah terbit, atau PT-nya bermode adaptasi (tanpa jurnal;
-    `adaptasi_service.penyesuaian_tanpa_jurnal`)."""
-    if await _already_posted(source_type, source_id):
-        return True
-    from services.adaptasi_service import penyesuaian_tanpa_jurnal
-    return await penyesuaian_tanpa_jurnal(entity_id or "")
-
 
 async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_signed: float,
                                     label: str = "") -> Optional[Dict[str, Any]]:
@@ -3293,7 +3298,7 @@ async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_si
       amount_signed < 0 (kurang) → Dr 5-9500 Beban Kerugian Persediaan / Cr 1-1300 Persediaan.
       amount_signed > 0 (lebih)  → Dr 1-1300 Persediaan / Cr 4-9000 Pendapatan Lain-lain."""
     amount = round(abs(float(amount_signed or 0)), 2)
-    if not source_id or amount <= EPS or await _lewati_penyesuaian("cycle_count_variance", source_id, entity_id):
+    if not source_id or amount <= EPS or await _already_posted("cycle_count_variance", source_id):
         return None
     await seed_default_coa()
     lbl = label or source_id
@@ -3319,7 +3324,7 @@ async def post_inventory_writeoff(*, roll_id: str, entity_id: str, amount: float
     `amount` = length_remaining * unit_cost roll yang di-scrap."""
     amount = round(float(amount or 0), 2)
     sid = source_id or roll_id
-    if not sid or amount <= EPS or await _lewati_penyesuaian("inventory_writeoff", sid, entity_id):
+    if not sid or amount <= EPS or await _already_posted("inventory_writeoff", sid):
         return None
     await seed_default_coa()
     lbl = label or roll_id or sid
@@ -3336,12 +3341,23 @@ async def post_inventory_writeoff(*, roll_id: str, entity_id: str, amount: float
         source_id=sid, entity_id=entity_id or "", created_by="system", source_label=lbl)
 
 
+async def baris_batal_hapus_persediaan(entity_id: str, amount: float, label: str) -> List[Dict[str, Any]]:
+    """Kebalikan baris `post_inventory_writeoff` pada akun pemetaan PT itu (jenis `…_reversal` tidak dipetakan ulang
+    `remap_lines`). Dipakai batal scrap yang aslinya tanpa jurnal: PERIKSA (`preflight_entry`) dan terbitnya."""
+    from services import gl_mapping_service as _glm
+    return await _glm.remap_lines([
+        {"account_code": ACC_PERSEDIAAN, "debit": amount, "credit": 0.0,
+         "description": f"Reversal: Penghapusan stok {label}"},
+        {"account_code": ACC_WRITEOFF, "debit": 0.0, "credit": amount,
+         "description": f"Reversal: Write-off persediaan {label}"}], entity_id or "", "inventory_writeoff")
+
+
 async def post_return_grade_impairment(*, source_id: str, entity_id: str, amount: float,
                                        label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
     """LN-091-T02 — penurunan nilai roll retur yang turun grade (terpisah dari kredit pelanggan).
       Dr 5-9500 Beban Kerugian Persediaan / Cr 1-1300 Persediaan. Idempotent per source_id."""
     amount = round(float(amount or 0), 2)
-    if not source_id or amount <= EPS or await _lewati_penyesuaian("return_grade_impairment", source_id, entity_id):
+    if not source_id or amount <= EPS or await _already_posted("return_grade_impairment", source_id):
         return None
     await seed_default_coa()
     lines = [
@@ -3370,7 +3386,7 @@ async def post_bs_penurunan_mutu(*, doc_id: str, entity_id: str, amount: float, 
     """BSK — Dr Beban penurunan mutu (`persediaan.penurunan_mutu`) / Cr Persediaan sebesar `amount`. Idempoten per
     dokumen penurunan nilai (`source_type="bs_penurunan_mutu"`, `source_id=doc_id`)."""
     amount = round(float(amount or 0), 2)
-    if not doc_id or amount <= EPS or await _lewati_penyesuaian("bs_penurunan_mutu", doc_id, entity_id):
+    if not doc_id or amount <= EPS or await _already_posted("bs_penurunan_mutu", doc_id):
         return None
     await seed_default_coa()
     return await _insert_entry(
@@ -3394,7 +3410,7 @@ async def post_bs_penghapusan(*, doc_id: str, entity_id: str, amount: float, lab
     barang yang dihapus). Satu jurnal per dokumen penghapusan (`source_type="bs_penghapusan"`, `source_id=doc_id`);
     nominal 0 → None (tanpa jurnal)."""
     amount = round(float(amount or 0), 2)
-    if not doc_id or amount <= EPS or await _lewati_penyesuaian("bs_penghapusan", doc_id, entity_id):
+    if not doc_id or amount <= EPS or await _already_posted("bs_penghapusan", doc_id):
         return None
     await seed_default_coa()
     return await _insert_entry(
@@ -3414,7 +3430,7 @@ async def post_sample_material_issue(*, movement_id: str, entity_id: str, amount
     1-1300 tidak — memunculkan drift INV-GL-DRIFT (uang "hilang" tanpa jejak beban).
     Idempotent per `movement_id` (source_type='rnd_sample_issue')."""
     amount = round(float(amount or 0), 2)
-    if not movement_id or amount <= EPS or await _lewati_penyesuaian("rnd_sample_issue", movement_id, entity_id):
+    if not movement_id or amount <= EPS or await _already_posted("rnd_sample_issue", movement_id):
         return None
     await seed_default_coa()
     lbl = label or movement_id
@@ -4394,7 +4410,7 @@ async def post_return_qc_qty_adjust(*, fate: Dict[str, Any]) -> Optional[Dict[st
     `post_durable` (`return_qc2_nasib.post_adjust`)."""
     fid = fate.get("id") or ""
     amount = round(float(fate.get("adjust_amount") or 0), 2)
-    if not fid or amount <= EPS or await _lewati_penyesuaian("return_qc_qty_adjust", fid, fate.get("entity_id", "")):
+    if not fid or amount <= EPS or await _already_posted("return_qc_qty_adjust", fid):
         return None
     await seed_default_coa()
     kurang = float(fate.get("adjust_qty") or 0) < 0
@@ -5716,6 +5732,7 @@ async def assert_trueup_allowed(entity_id: str, *, entity_name: Optional[str] = 
                                 codes: Optional[List[str]] = None) -> None:
     """PK-29 (K-06) — bila `inventory.trueup_hanya_saldo_awal` benar untuk PT ini DAN PT sudah punya jurnal persediaan
     selain saldo awal → `TrueupNotAllowed` (pesan siap tampil). Pengaturan salah → lolos (perilaku sebelum PK-29).
+    G1-I — PT yang pernah bermode adaptasi dan belum bersaldo awal tetap boleh SEKALI (`saldo_awal_pertama`).
     Dipanggil endpoint true-up dan baris rekonsiliasi (`trueup_allowed`); `post_inventory_opening_balance` (skrip impor
     stok awal, seed) tidak menegakkannya. `entity_name`/`codes` opsional (sudah dibaca pemanggil)."""
     from services.config_resolver import value_of
@@ -5724,6 +5741,9 @@ async def assert_trueup_allowed(entity_id: str, *, entity_name: Optional[str] = 
     if codes is None:
         codes = await _inventory_codes(entity_id)
     if not await _has_inventory_transactions(entity_id, codes):
+        return
+    from services.adaptasi_service import saldo_awal_pertama
+    if await saldo_awal_pertama(entity_id):   # G1-I — keluar dari mode adaptasi: saldo awal pertama selalu boleh
         return
     if entity_name is None:
         ent = await db.business_entities.find_one({"id": entity_id}, {"_id": 0, "name": 1, "legal_name": 1}) or {}
@@ -5756,6 +5776,7 @@ async def inventory_reconciliation(entity_ids: Optional[List[str]] = None) -> Di
     dan PT B kurang dengan jumlah sama tidak lagi "sinkron". `total_difference` (jumlah aljabar) dipertahankan;
     `total_abs_difference` = Σ |selisih|. `trueup_allowed`/`trueup_blocked_reason` = aturan K-06 (`assert_trueup_allowed`).
     """
+    from services.adaptasi_service import saldo_awal_pertama
     from services.nilai_pengaturan import nilai
     toleransi = float(await nilai("finance.rounding_tolerance_rupiah"))   # KF-T7
     tol_cents = to_cents(toleransi)
@@ -5775,6 +5796,7 @@ async def inventory_reconciliation(entity_ids: Optional[List[str]] = None) -> Di
                      "rounding_only": bool(0 < abs(diff_cents) <= tol_cents),
                      "reconciled": abs(diff_cents) <= tol_cents,
                      "inventory_accounts": codes,
+                     "saldo_awal_pertama": await saldo_awal_pertama(e["id"]),   # G1-I — keluar dari mode adaptasi
                      "trueup_allowed": not alasan, "trueup_blocked_reason": alasan})
     out_of_sync = sum(1 for r in rows if not r["reconciled"])
     return {"rows": rows,
@@ -5788,8 +5810,9 @@ async def inventory_reconciliation(entity_ids: Optional[List[str]] = None) -> Di
 
 
 #: PK-27 — roll yang sudah dihapus-buku (scrap retur, jurnal `inventory_writeoff` belum dibalik) memang bernilai 0;
-#: bukan "roll berbiaya 0" yang perlu diperbaiki datanya.
-WRITEOFF_ACTIVE: Dict[str, Any] = {"writeoff_je_id": {"$nin": [None, ""]}, "writeoff_reversed": {"$ne": True}}
+#: bukan "roll berbiaya 0" yang perlu diperbaiki datanya. G1-I — scrap di PT mode adaptasi (tanpa jurnal) sama.
+WRITEOFF_ACTIVE: Dict[str, Any] = {"$or": [{"writeoff_je_id": {"$nin": [None, ""]}}, {"writeoff_tanpa_jurnal": True}],
+                                   "writeoff_reversed": {"$ne": True}}
 ZERO_COST: Dict[str, Any] = {"unit_cost": {"$in": [0, None]}, "base_unit_cost": {"$in": [0, None]}}
 
 
@@ -5874,6 +5897,7 @@ ROLL_ORIGIN_LABEL: Dict[str, str] = {
     "subcon_receipt_byproduct": "Hasil sampingan makloon", "return": "Retur penjualan",
     "cycle_count_found": "Temuan stock opname", "cut": "Hasil potong roll", "split": "Pecahan roll",
     "pod_auto": "Konfirmasi terima otomatis", "tidak tercatat": "Asal tidak tercatat",
+    "manual_receipt": "Barang Masuk Manual",
 }
 JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "inventory_opening": "Saldo Awal Persediaan", "goods_receipt": "Penerimaan Barang", "landed_cost": "Biaya Masuk",
@@ -5909,6 +5933,10 @@ JOURNAL_SOURCE_LABEL["return_transit_loss_reversal"] = "Pembalik Retur Hilang di
 # RQC-T6 — biaya kiriman retur ke Rancamalang (manifes) + pembaliknya saat biaya diubah
 JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
 JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
+# G1-I — sumber jurnal yang menyentuh akun persediaan, tampil di rincian saldo awal dan penjelas selisih
+JOURNAL_SOURCE_LABEL.update({
+    "repair_order": "Perbaikan", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
+    "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS"})
 # RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
 JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
 
@@ -5952,7 +5980,7 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
     roll_q = {"owner_entity_id": entity_id, "status": {"$in": OWNED_ROLL_STATUSES}}
     roll_fields = {"_id": 0, "id": 1, "roll_no": 1, "length_remaining": 1, "unit_cost": 1,
                    "base_unit_cost": 1, "acquired": 1, "origin_type": 1, "writeoff_je_id": 1,
-                   "writeoff_reversed": 1}
+                   "writeoff_tanpa_jurnal": 1, "writeoff_reversed": 1}
 
     per_origin: Dict[str, Dict[str, Any]] = {}
     zero_cost: Dict[str, Any] = {"count": 0, "length": 0.0, "examples": []}
@@ -5984,7 +6012,8 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
         slot["value"] = from_cents(slot["value_cents"])
         if value > float((biggest_per_origin.get(via) or {}).get("value") or 0):
             biggest_per_origin[via] = {"roll": r, "value": value}
-        if cost <= 0 and not (r.get("writeoff_je_id") and not r.get("writeoff_reversed")):   # PK-27 — scrap
+        dihapus = (r.get("writeoff_je_id") or r.get("writeoff_tanpa_jurnal")) and not r.get("writeoff_reversed")
+        if cost <= 0 and not dihapus:   # PK-27 — scrap (`WRITEOFF_ACTIVE`)
             zero_cost["count"] += 1
             zero_cost["length"] = round(zero_cost["length"] + length, 2)
             if len(zero_cost["examples"]) < 5:
@@ -6022,8 +6051,24 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
         "subcon_receipt": ("subcon_receipt",),
         "subcon_receipt_byproduct": ("subcon_receipt",),
         "return": ("sales_return", "interco_return"),
+        "manual_receipt": ("inventory_opening",),   # G1-I — Barang Masuk Manual hanya ada di mode adaptasi
     }
     suspects: List[Dict[str, Any]] = []
+    # G1-I — stok yang dicatat dalam mode adaptasi sejak saldo awal terakhir memang belum masuk buku: disebut pertama.
+    saldo_awal = await db.journal_entries.find_one(
+        {"entity_id": entity_id, "source_type": "inventory_opening", "status": {"$ne": "void"},
+         "reversed": {"$ne": True}}, {"_id": 0, "created_at": 1}, sort=[("created_at", -1)]) or {}
+    q_adaptasi = {"owner_entity_id": entity_id, "adaptasi": True,
+                  **({"timestamp": {"$gt": saldo_awal["created_at"]}} if saldo_awal.get("created_at") else {})}
+    n_adaptasi = await db.inventory_movements.count_documents(q_adaptasi) if abs(difference) > toleransi else 0
+    if n_adaptasi:
+        from services import adaptasi_service as _ads
+        suspects.append({
+            "kind": "mode_adaptasi", "value": difference,
+            "label": f"{n_adaptasi} mutasi stok dicatat dalam mode adaptasi (tanpa jurnal)",
+            "hint": (_ads.SALDO_AWAL_BELUM if not saldo_awal else
+                     "Mutasi itu dicatat sesudah saldo awal persediaan, jadi nilainya belum masuk buku. Bahas "
+                     "koreksinya dengan akuntan.")})
     #: Roll yang nilainya PERSIS sebesar selisih adalah petunjuk terkuat yang bisa
     #: diberikan tanpa menebak: ia menunjuk satu dokumen untuk diperiksa, bukan kategori.
     if abs(difference) > 1:
@@ -6031,6 +6076,9 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
             cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
             nilai = round(float(r.get("length_remaining", 0) or 0) * cost, 2)
             if nilai <= 0 or abs(nilai - abs(difference)) > 1:
+                continue
+            if n_adaptasi and await db.inventory_movements.find_one({**q_adaptasi, "roll_id": r["id"]},
+                                                                    {"_id": 0, "id": 1}):
                 continue
             acq = r.get("acquired") or {}
             suspects.append({
@@ -6101,7 +6149,7 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
             "hint": "Tidak perlu true-up; ambang peringatan sudah menyaringnya."})
     # Selisih yang MASIH belum tertunjuk tidak boleh berakhir tanpa arah: sebutkan
     # roll yang paling baru masuk supaya ada dokumen konkret untuk diperiksa.
-    tertunjuk = {"tanpa_jurnal", "nilai_cocok_selisih", "roll_tanpa_hpp", "pembulatan"}
+    tertunjuk = {"tanpa_jurnal", "nilai_cocok_selisih", "roll_tanpa_hpp", "pembulatan", "mode_adaptasi"}
     if abs(difference) > toleransi and not any(s["kind"] in tertunjuk for s in suspects):
         terbaru_rolls = [r for _, _, r in terbaru_rolls]
         terbaru = [{"roll_no": r.get("roll_no") or "(tanpa nomor)",

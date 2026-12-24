@@ -12,6 +12,7 @@
  */
 import axios, { API } from "../../services/apiClient";
 import { docStatusLabel } from "../../utils/docStatus";
+import { formatDate } from "../../utils/formatters";
 import {
   AlertTriangle, ArrowLeftRight, BadgeCheck, CalendarClock, CheckCircle2,
   ClipboardCheck, FileSignature, PackageSearch, Printer, RotateCcw, Scale,
@@ -250,6 +251,7 @@ export function ageText(row) {
 /** Tanggal + jam WIB ringkas, mis. "06 Okt 14.05". */
 export function fmtWhen(iso) {
   if (!iso) return "-";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return formatDate(iso);   // tanggal saja (jatuh tempo): tanpa jam karangan
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
   return d.toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });

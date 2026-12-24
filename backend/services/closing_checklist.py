@@ -157,6 +157,8 @@ async def _stok_cocok(k: Konteks) -> Dict[str, Any]:
         return _hasil("unknown", None, "PT ini tidak ditemukan di rekonsiliasi persediaan.")
     teks = (f"Nilai stok {rupiah(row['subledger_value'])} · akun persediaan {rupiah(row['gl_balance'])} · selisih "
             f"{rupiah(row['difference'])} (keadaan hari ini).")
+    if row.get("saldo_awal_pertama") and not row.get("reconciled"):   # G1-I — pernah bermode adaptasi
+        teks = f"{teks} {adaptasi_service.SALDO_AWAL_BELUM}"
     return _hasil("ok" if row.get("reconciled") else "warning", row.get("difference"), teks)
 
 

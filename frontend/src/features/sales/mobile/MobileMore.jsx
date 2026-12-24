@@ -45,7 +45,7 @@ const MENU = [
   { id: "special", label: "Pesanan khusus", desc: "Warna, motif, atau kain yang belum ada di katalog", icon: FileStack },
   // UAT 24 Okt (audit UI tahap 2) — G2-30: deskripsi sesuai isi layar (pilih pelanggan → harga efektif).
   { id: "pricelist", label: "Daftar Harga", desc: "Harga efektif per pelanggan", icon: Tags },
-  { id: "amendments", label: "Koreksi & Amandemen", desc: "Koreksi jumlah / harga pesanan dalam dua ketukan", icon: FileEdit },
+  { id: "amendments", label: "Ubah pesanan", desc: "Ganti barang, warna, jumlah, alamat, atau tanggal, dan lihat riwayatnya", icon: FileEdit },
 ];
 
 const GROUPS = [
@@ -61,7 +61,7 @@ const GROUPS = [
 // PR-T7 — `roles:` di MENU/GROUPS = rancangan menu HP (seperti navStructure), dicocokkan dengan peran
 // RANCANGAN dari halaman awal peran (Admin Sales / Sales), supaya peran kustom berperan dasar ikut mendapat menunya.
 const roleOk = (item, role) => !item.roles || item.roles.includes(salesMenuRole(role));   // tata-letak: menu HP sales per rancangan peran
-const TITLES = { tanya: "Tanya KN", amendments: "Koreksi & Amandemen", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan khusus", pricelist: "Daftar Harga",
+const TITLES = { tanya: "Tanya KN", amendments: "Ubah pesanan", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan khusus", pricelist: "Daftar Harga",
   "special-price": "Minta Harga Khusus", visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Penjualan", internal: "Permintaan Internal", "price-status": "Harga Khusus Saya",
   "sample-orders": "Pesanan Sample", approvals: "Pantau Persetujuan", ekatalog: "E-katalog" };
 

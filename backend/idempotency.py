@@ -38,6 +38,7 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/rfid/lookup", "/api/rfid/roll-scans", "/api/rfid/print-jobs",
                        # G6-D — rencana kunjungan, tindak lanjut, dan prospek dari HP: kirim ulang sesudah sinyal kembali = satu tulisan.
                        "/api/hr/visits", "/api/visit-plans", "/api/follow-ups", "/api/crm/leads", "/api/sales-orders", "/api/price-approvals",
+                       "/api/amendments",   # G6-B — putusan & bukti permintaan perubahan: kirim ulang = satu tulisan
                        "/api/ar-receipts", "/api/sales-returns", "/api/special-orders",
                        "/api/marketing/campaigns/", "/api/goods-receipts/",
                        # PK-05 (SL-02) — bayar hutang: kirim ulang tidak boleh menggandakan kas keluar.
