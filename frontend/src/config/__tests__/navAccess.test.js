@@ -90,7 +90,8 @@ test("Pengaturan untuk peran kustom: modul Admin = kelompok umum; tanpa kebijaka
   // KF-T4 — "Aturan Dokumen" & "Penerima Notifikasi" kini sub-judul di Persetujuan (alias viewAliases); PR-T5 —
   // Template Dokumen milik modul Dokumen → tidak ikut modul Pusat Pengaturan/Penjadwal. KP-T5 — Penomoran Dokumen milik
   // modul Pusat Pengaturan; KP-T9 — Pengingat Otomatis & WhatsApp milik modul Penjadwal.
-  expect(s["settings-documents"]).toEqual(["scheduler", "settings-whatsapp", "settings-doc-numbering"]);
+  // G7-L6 — Aturan Pengingat & Dokumen kembali jadi tab sendiri di Dokumen & Notifikasi.
+  expect(s["settings-documents"]).toEqual(["scheduler", "settings-whatsapp", "settings-doc-numbering", "settings-cfg-documents"]);
   expect(s["settings-system"]).toEqual(["admin", "domain-registry", "settings-cfg-system", "settings-config"]);   // tanpa Perangkat RFID
   ["settings-sales", "settings-finance", "settings-hr", "settings-masters", "settings-notify"].forEach((id) => expect(s[id]).toBeUndefined());
 });

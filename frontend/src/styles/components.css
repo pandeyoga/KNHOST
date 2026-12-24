@@ -836,6 +836,7 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 .link-card-readonly .link-card-icon { color: #8E8E93; }
 @media (max-width: 640px) {
   .link-card { flex-wrap: wrap; }
+  .link-card-text { flex-basis: 200px; min-width: 200px; }
   .link-card-open { margin-left: auto; }
 }
 
@@ -956,6 +957,17 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
   .kn-toolbar-actions { margin-left: 0; width: 100%; }
   .kn-toolbar-actions > .primary-button { flex: 1; }
 }
+
+/* ── Menu aksi lain satu baris (RowMenu). ── */
+.kn-menu-item {
+  display: flex; width: 100%; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px;
+  background: none; text-align: left; font-size: 13px; line-height: 18px; color: var(--kn-text); cursor: pointer;
+}
+.kn-menu-item:hover, .kn-menu-item:focus-visible { background: var(--kn-side); outline: none; }
+.kn-menu-item:disabled { color: var(--kn-text-2); cursor: not-allowed; opacity: .6; }
+.kn-menu-item.kn-menu-bahaya { color: var(--kn-danger-text); }
+.kn-menu-item > svg { flex-shrink: 0; }
+@media (max-width: 640px) { .kn-menu-item { min-height: 44px; font-size: 14px; line-height: 20px; } }
 
 /* ── Baris kartu angka: tinggi sama, 2 kolom di HP. ── */
 .kn-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }

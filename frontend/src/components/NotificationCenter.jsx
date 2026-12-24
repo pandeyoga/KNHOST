@@ -46,6 +46,8 @@ export const TYPE_LABEL = {
   inspection_assigned: "SPK inspeksi untuk Anda",
   po_stage_stuck: "Tahap PO macet",
   internal_request_decided: "Permintaan internal diputuskan",
+  internal_request_submitted: "Permintaan internal diajukan",
+  internal_request: "Permintaan internal",
   // 2026-08-30 — alarm gate MERAH bersirine (sirenAlarm.js)
   rfid_gate_alarm: "Alarm gate MERAH",
   // 2026-09 — giliran Anda: dokumen berpindah tahap → peran berikutnya diberi tahu

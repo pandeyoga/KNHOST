@@ -1,35 +1,44 @@
 /**
- * AttendanceSetupView — Pengaturan › SDM › **Shift & Lokasi Absen** (+ mesin absen di tab Mesin Absen).
+ * AttendanceSetupView — Pengaturan › SDM › **Shift & Lokasi Absen**, dan (`only="device"`) **Mesin Absen**.
  *
- * Fase 3 · P2:
- *  · D-29 — "Perangkat" (mesin absen) tidak lagi tab di sini: satu layar Perangkat memuat mesin absen + RFID;
- *    KP-T9: bagiannya kini dua tab — Pengaturan › SDM › Mesin Absen dan Pengaturan › Sistem › Perangkat RFID. Layar Perangkat merender komponen ini dengan `only="device"`; di Shift &
- *    Geofence tersisa kartu TAUTAN ke sana (keputusan pemilik: duplikat = tautan, fitur & hak tetap).
- *  · L-01 — tab buatan sendiri (`TabBtn`) → `PageTabs` baku; L-03 — laci (Sheet) → `FormModal` baku (di HP
- *    layar penuh, isian tetap lengkap).
- *  · KP-T8 (KP-14) — token mesin absen tidak lagi ikut daftar: tombol "Salin token perangkat" dibuang. Token tampil
- *    SEKALI di pop-up "Token perangkat" setelah buat / Ganti token (`POST /hr/devices/{id}/rotate-token`); baris hanya
- *    menulis "Token berakhiran …{hint}" dan tanda "Disarankan ganti" untuk token lama yang pernah tampil di layar.
+ *  · D-29 / KP-T9 — mesin absen punya tabnya sendiri; di layar ini tersisa tautan ke sana.
+ *  · KP-T8 (KP-14) — kunci mesin absen tidak pernah ikut daftar. Kunci tampil SEKALI di jendela "Kunci mesin absen" sesudah
+ *    mesin dibuat atau kuncinya diganti (`POST /hr/devices/{id}/rotate-token`); baris hanya menulis akhirannya dan tanda
+ *    "Perlu diganti" untuk kunci lama yang pernah terlihat di layar.
+ *  · G7-L6 — daftar berkepala kolom dan aksinya bernama; klik baris membuka rincian. Kata teknis diganti kata sehari-hari:
+ *    geofence → lokasi absen, token → kunci, sync → terakhir mengirim absen.
  */
 import { useEffect, useMemo, useState } from "react";
-import apiErrorText from "../../utils/apiError";
-import axios, { API } from "../../services/apiClient";
+import { AlertTriangle, CheckCircle2, Copy, Cpu, Crosshair, KeyRound, Pencil, Plus, Power } from "lucide-react";
 import KNTimePicker from "@/components/KNTimePicker";
-import { Clock, MapPin, Cpu, Plus, Pencil, Power, Crosshair, Copy, CheckCircle2, KeyRound, AlertTriangle } from "lucide-react";
+import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import ConfirmModal from "../../components/ConfirmModal";
+import DetailPopup from "../../components/DetailPopup";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
-import ConfirmModal from "../../components/ConfirmModal";
+import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
-import PageTabs from "../../components/PageTabs";
 import LinkCard from "../../components/LinkCard";
-import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
+import ListToolbar from "../../components/ListToolbar";
+import OkNotice from "../../components/OkNotice";
+import PageTabs from "../../components/PageTabs";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import { can } from "../../config/roles";
+import useListSearch from "../../hooks/useListSearch";
+import apiErrorText from "../../utils/apiError";
+import { formatDateTime, formatQty } from "../../utils/formatters";
+import Rincian from "../settings/Rincian";
 
 const DAYS = [[1, "Sen"], [2, "Sel"], [3, "Rab"], [4, "Kam"], [5, "Jum"], [6, "Sab"], [7, "Min"]];
-const KIND = {
-  shift: { ep: "shifts", label: "Shift", icon: Clock },
-  geofence: { ep: "geofences", label: "Geofence", icon: MapPin },
-  device: { ep: "devices", label: "Mesin Absen", icon: Cpu },
+const KIND = { shift: "shift", geofence: "lokasi absen", device: "mesin absen" };
+const CARI = { shift: "Cari nama shift", geofence: "Cari nama atau alamat", device: "Cari nama, nomor seri, atau lokasi" };
+const KOSONG = {
+  shift: "Belum ada shift. Tambahkan jam kerja pertama supaya keterlambatan bisa dihitung.",
+  geofence: "Belum ada lokasi absen. Tanpa lokasi, absen dari HP tidak dibatasi tempatnya.",
+  device: "Belum ada mesin absen. Tambahkan mesinnya untuk mendapat kunci yang dipasang di aplikasi penghubung.",
 };
 // Literal endpoint paths (statically verifiable FE↔BE contract — verify_api_contract gate)
 const ENDPOINTS = {
@@ -44,10 +53,52 @@ const EMPTY = {
   device: { name: "", code: "", location: "" },
 };
 
+const aktif = (r) => r.status !== "inactive";
+/** Hari kerja sebagai kalimat pendek: "Sen sampai Jum" bila berurutan, selain itu disebut satu per satu. */
+export function hariKerja(list) {
+  const h = [...new Set(list || [])].sort((a, b) => a - b);
+  if (!h.length) return "Belum dipilih";
+  const nama = (d) => DAYS.find((x) => x[0] === d)?.[1] || "";
+  const urut = h.length > 2 && h.every((d, i) => i === 0 || d === h[i - 1] + 1);
+  return urut ? `${nama(h[0])} sampai ${nama(h[h.length - 1])}` : h.map(nama).join(", ");
+}
+const petaUrl = (r) => `https://www.google.com/maps?q=${Number(r.lat)},${Number(r.lon)}`;
+
 // UAT 24 Okt (audit UI tahap 2) — G5-28: penanda wajib (*) / "(opsional)" seragam.
 function Field({ label, required = false, optional = false, children }) {
-  return (<div><label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">{label}{required && <span className="text-[#C0392B]"> *</span>}{optional && <span className="font-normal text-[#9A9BA3]"> (opsional)</span>}</label>{children}</div>);
+  return (
+    <div>
+      <span className="form-label mb-1 block">{label}{required && <span className="text-kn-danger-text"> *</span>}{optional && <span className="font-normal text-kn-text-2"> (opsional)</span>}</span>
+      {children}
+    </div>
+  );
 }
+const Status = ({ r }) => <StatusBadge testId={`setup-status-${r.id}`} tone={aktif(r) ? "success" : "neutral"} label={aktif(r) ? "Aktif" : "Nonaktif"} />;
+const Kunci = ({ r }) => (
+  <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span data-testid={`device-token-${r.id}`}>{r.device_token_hint ? `Berakhiran …${r.device_token_hint}` : "Belum ada kunci"}</span>
+    {r.token_rotation_required && <StatusBadge testId={`device-token-warn-${r.id}`} tone="warning" label="Perlu diganti" title="Kunci lama pernah terlihat di layar." />}
+  </span>
+);
+
+const KOLOM = {
+  shift: [
+    { key: "jam_in", header: "Jam kerja", mobile: "field", render: (r) => `${r.jam_in} sampai ${r.jam_out}` },
+    { key: "work_days", header: "Hari kerja", mobile: "field", render: (r) => hariKerja(r.work_days) },
+    { key: "grace_late_min", header: "Toleransi telat", align: "right", mobile: "field", render: (r) => `${r.grace_late_min ?? 0} menit` },
+    { key: "break_min", header: "Istirahat", align: "right", mobile: "field", render: (r) => `${r.break_min ?? 0} menit` },
+  ],
+  geofence: [
+    { key: "address", header: "Alamat", wrap: true, mobile: "field", render: (r) => r.address || "Belum diisi" },
+    { key: "radius_m", header: "Jarak yang diizinkan", align: "right", mobile: "field", render: (r) => `${formatQty(r.radius_m)} meter` },
+  ],
+  device: [
+    { key: "code", header: "Nomor seri", mobile: "field", render: (r) => r.code || "Belum diisi" },
+    { key: "location", header: "Dipasang di", mobile: "field", render: (r) => r.location || "Belum diisi" },
+    { key: "last_sync", header: "Terakhir mengirim absen", mobile: "field", render: (r) => (r.last_sync ? formatDateTime(r.last_sync) : "Belum pernah") },
+    { key: "device_token_hint", header: "Kunci", mobile: "field", render: (r) => <Kunci r={r} /> },
+  ],
+};
 
 export default function AttendanceSetupView({ currentUser, selectedEntity, only = "" }) {
   const canManage = can(currentUser?.permissions, "hr", "manage_attendance");   // Sisir gerbang peran (2026-10-20) — endpoint absensi/cuti/lembur/KPI
@@ -58,34 +109,37 @@ export default function AttendanceSetupView({ currentUser, selectedEntity, only 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [status, setStatus] = useState("");
+  const [bukaId, setBukaId] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [form, setForm] = useState(EMPTY[deviceOnly ? "device" : "shift"]);
   const [editId, setEditId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deactivate, setDeactivate] = useState(null);
   const [copied, setCopied] = useState(false);
-  const [rotate, setRotate] = useState(null);          // KP-T8 — perangkat yang akan diganti tokennya
+  const [rotate, setRotate] = useState(null);          // KP-T8 — mesin yang akan diganti kuncinya
   const [shownToken, setShownToken] = useState(null);  // KP-T8 — {name, token} tampil sekali
   const [formErr, setFormErr] = useState("");
-  const cfg = KIND[tab];
+  const jenis = KIND[tab];
   // G5-28: tombol simpan nonaktif sampai isian wajib terisi; galat simpan tampil DI DALAM pop-up.
   const missing = !form.name?.trim() ? "Nama"
-    : tab === "shift" && (!form.jam_in || !form.jam_out) ? "Jam masuk & jam keluar"
-      : tab === "geofence" && (String(form.lat ?? "").trim() === "" || String(form.lon ?? "").trim() === "") ? "Latitude & longitude"
+    : tab === "shift" && (!form.jam_in || !form.jam_out) ? "Jam masuk dan jam keluar"
+      : tab === "geofence" && (String(form.lat ?? "").trim() === "" || String(form.lon ?? "").trim() === "") ? "Titik lokasi"
         : "";
 
-  useEffect(() => { load(); }, [tab, selectedEntity]); // eslint-disable-line
+  useEffect(() => { setItems([]); setBukaId(""); load(); }, [tab, selectedEntity]); // eslint-disable-line
 
   async function load() {
     setLoading(true);
     try {
       const r = await axios.get(ENDPOINTS[tab].list, { params });
       setItems(Array.isArray(r.data) ? r.data : []); setError("");
-    } catch (e) { setError(apiErrorText(e, `Gagal memuat ${cfg.label}.`)); }
+    } catch (e) { setError(apiErrorText(e, `Gagal memuat ${jenis}.`)); }
     finally { setLoading(false); }
   }
   function openCreate() { setEditId(null); setForm({ ...EMPTY[tab] }); setFormErr(""); setDrawerOpen(true); }
   function openEdit(it) {
+    setBukaId("");
     setEditId(it.id);
     setForm({ ...EMPTY[tab], ...it, lat: it.lat != null ? String(it.lat) : "", lon: it.lon != null ? String(it.lon) : "" });
     setFormErr("");
@@ -95,10 +149,10 @@ export default function AttendanceSetupView({ currentUser, selectedEntity, only 
   const toggleDay = (d) => set("work_days", (form.work_days || []).includes(d) ? form.work_days.filter((x) => x !== d) : [...(form.work_days || []), d].sort());
 
   function useMyLocation() {
-    if (!navigator.geolocation) { setError("Browser tidak mendukung geolokasi."); return; }
+    if (!navigator.geolocation) { setFormErr("Peramban ini tidak bisa membaca lokasi."); return; }
     navigator.geolocation.getCurrentPosition(
       (pos) => setForm((f) => ({ ...f, lat: pos.coords.latitude.toFixed(6), lon: pos.coords.longitude.toFixed(6) })),
-      () => setError("Gagal mengambil lokasi. Pastikan izin lokasi aktif."), { enableHighAccuracy: true, timeout: 10000 });
+      () => setFormErr("Lokasi tidak terbaca. Pastikan izin lokasi menyala."), { enableHighAccuracy: true, timeout: 10000 });
   }
 
   async function submit() {
@@ -114,155 +168,140 @@ export default function AttendanceSetupView({ currentUser, selectedEntity, only 
         const r = await axios.post(ENDPOINTS[tab].list, payload);
         if (tab === "device" && r.data?.device_token) showToken(r.data.name, r.data.device_token);
       }
-      setNotice(editId ? `${cfg.label} diperbarui.` : `${cfg.label} baru dibuat.`); setDrawerOpen(false); load();
-    } catch (e) { setFormErr(apiErrorText(e, `Gagal menyimpan ${cfg.label}.`)); }
+      setNotice(editId ? `${form.name} disimpan.` : `${form.name} ditambahkan.`); setDrawerOpen(false); load();
+    } catch (e) { setFormErr(apiErrorText(e, `Gagal menyimpan ${jenis}.`)); }
     finally { setSaving(false); }
   }
   async function doDeactivate(it) {
-    try { await axios.delete(ENDPOINTS[tab].item(it.id)); setNotice(`${it.name} dinonaktifkan.`); setDeactivate(null); load(); }
-    catch (e) { setError(apiErrorText(e, "Gagal menonaktifkan.")); setDeactivate(null); }
+    try { await axios.delete(ENDPOINTS[tab].item(it.id)); setNotice(`${it.name} dinonaktifkan.`); setBukaId(""); load(); }
+    catch (e) { setError(apiErrorText(e, "Gagal menonaktifkan.")); }
+    finally { setDeactivate(null); }
   }
   function showToken(name, token) { setCopied(false); setShownToken({ name, token }); }
   function copyToken() { navigator.clipboard?.writeText(shownToken?.token || ""); setCopied(true); }
   async function doRotate(it) {
     try {
       const r = await axios.post(ENDPOINTS.device.rotate(it.id));
-      setRotate(null); showToken(it.name, r.data.device_token); load();
-    } catch (e) { setError(apiErrorText(e, "Gagal mengganti token.")); setRotate(null); }
+      setBukaId(""); showToken(it.name, r.data.device_token); load();
+    } catch (e) { setError(apiErrorText(e, "Gagal mengganti kunci.")); }
+    finally { setRotate(null); }
   }
+
+  const tersaring = useMemo(() => items.filter((r) => !status || (status === "aktif") === aktif(r)), [items, status]);
+  const srch = useListSearch(tersaring, ["name", "code", "address", "location"], { testId: "setup" });
+  const buka = items.find((r) => r.id === bukaId);
+  const semuaPt = !selectedEntity || selectedEntity === "all";
+  const kolom = [
+    { key: "name", header: "Nama", mobile: "title", wrap: true, render: (r) => <span className="font-semibold">{r.name}</span> },
+    ...(semuaPt ? [{ key: "entity_id", header: "PT", mobile: "field", render: (r) => <EntityBadge entityId={r.entity_id} /> }] : []),
+    ...KOLOM[tab],
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <Status r={r} /> },
+  ];
+  const tombol = (r, di = "") => canManage && (
+    <>
+      <Button kecil={!di} icon={Pencil} testId={`setup-edit-${r.id}${di}`} onClick={() => openEdit(r)}>Ubah</Button>
+      {tab === "device" && <Button kecil={!di} icon={KeyRound} testId={`device-rotate-${r.id}${di}`} onClick={() => setRotate(r)}>{r.device_token_hint ? "Ganti kunci" : "Buat kunci"}</Button>}
+      {/* Mesin absen: kolomnya banyak, jadi Nonaktifkan cukup di rincian. */}
+      {aktif(r) && (di || tab !== "device") && <Button jenis={di ? "bahaya" : "teks"} kecil={!di} icon={Power} testId={`setup-deactivate-${r.id}${di}`} onClick={() => setDeactivate(r)}>Nonaktifkan</Button>}
+    </>
+  );
 
   return (
     <div data-testid={deviceOnly ? "attendance-devices-view" : "attendance-setup-view"}>
-      {!deviceOnly && <DesktopOnlyNotice testId="settings-desktop-notice" what="Pengaturan" />}
-      {notice && (<div className="notice-bar success" data-testid="setup-notice"><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>)}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="setup-notice" />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="setup-error" />
-
       {!deviceOnly && (
-        <div className="mb-3 grid gap-2">
-          <PageTabs testId="setup-tabs" tabTestId={(k) => `setup-tab-${k}`} value={tab} onChange={setTab}
-            ariaLabel="Shift & Lokasi Absen"
-            tabs={[{ key: "shift", label: "Shift", icon: Clock }, { key: "geofence", label: "Geofence", icon: MapPin }]} />
-          {/* D-29 — mesin absen dikelola di layar Perangkat (bersama pembaca/gerbang RFID). */}
-          <LinkCard testId="setup-devices-link" icon={Cpu} what="Mesin absen"
-            where="Pengaturan › SDM › Mesin Absen" view="settings-attendance-devices" />
-        </div>
+        <PageTabs testId="setup-tabs" tabTestId={(k) => `setup-tab-${k}`} value={tab} onChange={setTab} ariaLabel="Shift dan lokasi absen"
+          tabs={[{ key: "shift", label: "Shift" }, { key: "geofence", label: "Lokasi absen" }]} />
       )}
+      <ListToolbar testId="setup-bilah" count={loading ? "" : `${srch.shown.length} ${jenis}`}
+        actions={canManage ? <Button jenis="utama" icon={Plus} testId="setup-create-button" onClick={openCreate}>Tambah {jenis}</Button> : null}>
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder={CARI[tab]} testId="setup-search" />
+        <FilterSelect testId="setup-status-filter" ariaLabel="Status" value={status} onChange={setStatus}
+          options={[{ key: "", label: "Semua status" }, { key: "aktif", label: "Aktif" }, { key: "nonaktif", label: "Nonaktif" }]} />
+      </ListToolbar>
+      <ResponsiveTable testId="setup" rows={srch.pageRows} columns={kolom} loading={loading && !items.length} what={jenis}
+        rowTestId={(r) => `setup-row-${r.id}`} onRowClick={(r) => setBukaId(r.id)} activeKey={bukaId} footer={srch.pager}
+        actions={canManage ? (r) => tombol(r) : undefined}
+        filtered={!!(srch.q.trim() || status)} onReset={() => { srch.setQ(""); setStatus(""); }}
+        empty={(srch.q.trim() || status) ? null : <span data-testid="setup-empty">{KOSONG[tab]}</span>} />
+      {/* D-29 — mesin absen dikelola di tab Mesin Absen. */}
+      {!deviceOnly && <LinkCard testId="setup-devices-link" icon={Cpu} what="Mesin absen" className="mt-3"
+        where="Pengaturan › SDM › Mesin Absen" view="settings-attendance-devices" />}
 
-      <div className="section-card">
-        <div className="section-head">
-          <h3 className="text-[12px] font-bold" data-testid="setup-title">Daftar {cfg.label}</h3>
-          {canManage && <button data-testid="setup-create-button" onClick={openCreate} className="primary-button"><Plus size={13} /> Tambah {cfg.label}</button>}
-        </div>
-        {loading ? (
-          <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="setup-loading">Memuat {cfg.label}...</div>
-        ) : items.length === 0 ? (
-          <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="setup-empty"><cfg.icon className="mx-auto mb-2 text-gray-300" size={28} /><p>Belum ada {cfg.label}. Tambah {cfg.label} pertama.</p></div>
-        ) : (
-          <div className="divide-y divide-[#EFF0F2]">
-            {items.map((it) => (
-              <div key={it.id} data-testid={`setup-row-${it.id}`} className="flex items-center justify-between px-3 py-2.5 hover:bg-[#FAFBFC] gap-3">
-                <div className="min-w-0 flex items-center gap-2">
-                  <EntityBadge entityId={it.entity_id} />
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-semibold truncate">{it.name} {it.status === "inactive" && <span className="status-pill pill-muted ml-1">Nonaktif</span>}</p>
-                    <p className="text-[10.5px] text-[#6B6B73] truncate">
-                      {tab === "shift" && `${it.jam_in}–${it.jam_out} · toleransi ${it.grace_late_min} mnt · ${(it.work_days || []).map((d) => DAYS.find((x) => x[0] === d)?.[1]).join(",")}`}
-                      {tab === "geofence" && `${Number(it.lat).toFixed(5)}, ${Number(it.lon).toFixed(5)} · radius ${it.radius_m}m${it.address ? ` · ${it.address}` : ""}`}
-                      {tab === "device" && `${it.code || "—"}${it.location ? ` · ${it.location}` : ""} · sync: ${it.last_sync ? it.last_sync.slice(0, 16).replace("T", " ") : "belum pernah"}`}
-                    </p>
-                    {tab === "device" && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span data-testid={`device-token-${it.id}`} className="inline-flex items-center gap-1 text-fs-12 text-kn-text-2">
-                          <KeyRound size={12} aria-hidden="true" />
-                          {it.device_token_hint ? <>Token berakhiran …{it.device_token_hint}</> : "Belum ada token — tekan Ganti token."}
-                        </span>
-                        {it.token_rotation_required && (
-                          <span data-testid={`device-token-warn-${it.id}`} className="inline-flex flex-wrap items-center gap-1 text-fs-12 text-kn-warning-text">
-                            <span className="status-pill pill-warning !normal-case"><AlertTriangle size={12} aria-hidden="true" /> Disarankan ganti</span>
-                            {" — token lama pernah tampil di layar."}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                {canManage && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    {tab === "device" && <button data-testid={`device-rotate-${it.id}`} onClick={() => setRotate(it)} className="secondary-button btn-sm"><KeyRound size={13} /> Ganti token</button>}
-                    <button data-testid={`setup-edit-${it.id}`} onClick={() => openEdit(it)} className="icon-button" title="Ubah" aria-label="Ubah"><Pencil size={13} /></button>
-                    {it.status !== "inactive" && <button data-testid={`setup-deactivate-${it.id}`} onClick={() => setDeactivate(it)} className="icon-button text-red-400 hover:text-red-600" title="Nonaktifkan" aria-label="Nonaktifkan"><Power size={13} /></button>}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.name || ""} testId="setup-rincian" maxWidth="max-w-xl"
+        badges={buka ? <Status r={buka} /> : null} footer={buka ? tombol(buka, "-rincian") : null}>
+        {buka ? (
+          <>
+            <Rincian isi={[["PT", <EntityBadge key="pt" entityId={buka.entity_id} />],
+              ...KOLOM[tab].map((k) => [k.header, k.render(buka)]),
+              tab === "geofence" ? ["Titik di peta", <a key="peta" className="cfg-link-btn" data-testid="setup-peta" href={petaUrl(buka)} target="_blank" rel="noreferrer">{Number(buka.lat).toFixed(5)}, {Number(buka.lon).toFixed(5)}</a>] : null]} />
+            {tab === "device" && buka.token_rotation_required ? (
+              <p className="cfg-pita mt-3"><AlertTriangle size={14} className="shrink-0 text-kn-warning-text" aria-hidden="true" /><span>Kunci mesin ini pernah terlihat di layar. Ganti kuncinya, lalu pasang kunci baru di aplikasi penghubung.</span></p>
+            ) : null}
+          </>
+        ) : null}
+      </DetailPopup>
 
-      <FormModal open={drawerOpen} onClose={() => setDrawerOpen(false)} testId="setup-drawer" size="sm"
-        icon={cfg.icon} title={editId ? `Ubah ${cfg.label}` : `Tambah ${cfg.label}`}
+      <FormModal open={drawerOpen} onClose={() => setDrawerOpen(false)} testId="setup-drawer" size="md"
+        title={editId ? `Ubah ${form.name || jenis}` : `Tambah ${jenis}`}
         onSubmit={submit} busy={saving} error={formErr} submitDisabled={!!missing}
-        submitLabel={saving ? "Menyimpan..." : editId ? "Simpan Perubahan" : `Buat ${cfg.label}`}
-        submitTestId="setup-save" cancelTestId="setup-cancel">
-        <div className="space-y-3">
+        submitLabel="Simpan" submitTestId="setup-save" cancelTestId="setup-cancel">
+        <div className="grid gap-3">
           <Field label="Nama" required><input data-testid="setup-name" value={form.name} onChange={(e) => set("name", e.target.value)} className="field" placeholder={tab === "shift" ? "mis. Shift Pagi" : tab === "geofence" ? "mis. Kantor Pusat" : "mis. Mesin absen pintu utama"} /></Field>
 
           {tab === "shift" && (<>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Jam Masuk" required><KNTimePicker data-testid="setup-jam-in" clearable={false} value={form.jam_in} onChange={(v) => set("jam_in", v)} /></Field>
-              <Field label="Jam Keluar" required><KNTimePicker data-testid="setup-jam-out" clearable={false} value={form.jam_out} onChange={(v) => set("jam_out", v)} /></Field>
-              <Field label="Toleransi Telat (menit)"><input data-testid="setup-grace" type="number" value={form.grace_late_min} onChange={(e) => set("grace_late_min", e.target.value)} className="field tabular-nums" /></Field>
-              <Field label="Istirahat (menit)"><input data-testid="setup-break" type="number" value={form.break_min} onChange={(e) => set("break_min", e.target.value)} className="field tabular-nums" /></Field>
+              <Field label="Jam masuk" required><KNTimePicker data-testid="setup-jam-in" clearable={false} value={form.jam_in} onChange={(v) => set("jam_in", v)} /></Field>
+              <Field label="Jam keluar" required><KNTimePicker data-testid="setup-jam-out" clearable={false} value={form.jam_out} onChange={(v) => set("jam_out", v)} /></Field>
+              <Field label="Toleransi telat (menit)"><input data-testid="setup-grace" type="number" min="0" value={form.grace_late_min} onChange={(e) => set("grace_late_min", e.target.value)} className="field tabular-nums" /></Field>
+              <Field label="Istirahat (menit)"><input data-testid="setup-break" type="number" min="0" value={form.break_min} onChange={(e) => set("break_min", e.target.value)} className="field tabular-nums" /></Field>
             </div>
-            <Field label="Hari Kerja">
-              <div className="flex flex-wrap gap-1">
-                {DAYS.map(([d, lbl]) => (
-                  <button key={d} type="button" data-testid={`setup-day-${d}`} onClick={() => toggleDay(d)} aria-pressed={(form.work_days || []).includes(d)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${(form.work_days || []).includes(d) ? "bg-[#0058CC] text-white border-[#0058CC]" : "bg-white text-[#6B6B73] border-[#E2E4E8]"}`}>{lbl}</button>
-                ))}
+            <Field label="Hari kerja">
+              <div className="flex flex-wrap gap-1.5">
+                {DAYS.map(([d, lbl]) => {
+                  const on = (form.work_days || []).includes(d);
+                  return <Button key={d} kecil jenis={on ? "utama" : "biasa"} testId={`setup-day-${d}`} onClick={() => toggleDay(d)} aria-pressed={on}>{lbl}</Button>;
+                })}
               </div>
             </Field>
           </>)}
 
           {tab === "geofence" && (<>
+            <Button icon={Crosshair} testId="setup-use-location" onClick={useMyLocation}>Pakai lokasi saya sekarang</Button>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Latitude" required><input data-testid="setup-lat" value={form.lat} onChange={(e) => set("lat", e.target.value)} className="field tabular-nums" placeholder="mis. -6.9" /></Field>
-              <Field label="Longitude" required><input data-testid="setup-lon" value={form.lon} onChange={(e) => set("lon", e.target.value)} className="field tabular-nums" placeholder="mis. 107.6" /></Field>
+              <Field label="Garis lintang" required><input data-testid="setup-lat" inputMode="decimal" value={form.lat} onChange={(e) => set("lat", e.target.value)} className="field tabular-nums" placeholder="mis. -6.9" /></Field>
+              <Field label="Garis bujur" required><input data-testid="setup-lon" inputMode="decimal" value={form.lon} onChange={(e) => set("lon", e.target.value)} className="field tabular-nums" placeholder="mis. 107.6" /></Field>
             </div>
-            <button type="button" data-testid="setup-use-location" onClick={useMyLocation} className="secondary-button"><Crosshair size={13} /> Gunakan Lokasi Saya</button>
-            <Field label="Radius (meter)"><input data-testid="setup-radius" type="number" value={form.radius_m} onChange={(e) => set("radius_m", e.target.value)} className="field tabular-nums" /></Field>
+            <Field label="Jarak yang diizinkan (meter)"><input data-testid="setup-radius" type="number" min="1" value={form.radius_m} onChange={(e) => set("radius_m", e.target.value)} className="field tabular-nums" /></Field>
             <Field label="Alamat" optional><input data-testid="setup-address" value={form.address} onChange={(e) => set("address", e.target.value)} className="field" placeholder="mis. Jl. Asia Afrika No. 1" /></Field>
           </>)}
 
           {tab === "device" && (<>
-            <Field label="Nomor seri / kode" optional><input data-testid="setup-code" value={form.code} onChange={(e) => set("code", e.target.value)} className="field" placeholder="mis. nomor seri di label mesin" /></Field>
-            <Field label="Lokasi pemasangan" optional><input data-testid="setup-location" value={form.location} onChange={(e) => set("location", e.target.value)} className="field" placeholder="mis. Lobi kantor pusat" /></Field>
-            <p className="text-fs-12 text-kn-text-2">Setelah dibuat, <b>token perangkat</b> tampil sekali untuk dipasang di aplikasi penghubung mesin absen.</p>
+            <Field label="Nomor seri" optional><input data-testid="setup-code" value={form.code} onChange={(e) => set("code", e.target.value)} className="field" placeholder="Lihat label di mesin" /></Field>
+            <Field label="Dipasang di" optional><input data-testid="setup-location" value={form.location} onChange={(e) => set("location", e.target.value)} className="field" placeholder="mis. Lobi kantor pusat" /></Field>
+            {!editId && <p className="text-fs-13 text-kn-text-2">Sesudah disimpan, kunci mesin tampil sekali untuk dipasang di aplikasi penghubung mesin absen.</p>}
           </>)}
         </div>
       </FormModal>
 
-      <ConfirmModal open={!!deactivate} title={`Nonaktifkan ${cfg.label} · ${deactivate?.name || ""}`}
-        message={`${cfg.label} akan dinonaktifkan dan tidak dipakai untuk absensi baru.`} confirmLabel="Nonaktifkan" danger
+      <ConfirmModal open={!!deactivate} title={`Nonaktifkan ${deactivate?.name || ""}?`}
+        message={`Tidak dipakai lagi untuk absen baru. Catatan absen yang sudah ada tidak berubah.`} confirmLabel="Nonaktifkan" danger
         onConfirm={() => doDeactivate(deactivate)} onCancel={() => setDeactivate(null)} testId="setup-deactivate-modal" />
 
-      {/* KP-T8 — ganti token: token lama langsung tidak berlaku. */}
-      <ConfirmModal open={!!rotate} title={`Ganti token ${rotate?.name || ""}?`}
-        message="Mesin yang masih memakai token lama berhenti mengirim absen sampai diisi token baru." confirmLabel="Ganti token"
+      {/* KP-T8 — ganti kunci: kunci lama langsung tidak berlaku. */}
+      <ConfirmModal open={!!rotate} title={`Ganti kunci ${rotate?.name || ""}?`}
+        message="Mesin yang masih memakai kunci lama berhenti mengirim absen sampai diisi kunci baru." confirmLabel="Ganti kunci"
         onConfirm={() => doRotate(rotate)} onCancel={() => setRotate(null)} testId="device-rotate-modal" />
 
-      {/* KP-T8 — token tampil sekali (server hanya menyimpan hash-nya). */}
-      <FormModal open={!!shownToken} onClose={() => setShownToken(null)} testId="device-token-modal" size="sm" icon={KeyRound}
-        title="Token perangkat" subtitle={shownToken?.name || ""}
-        footer={<button type="button" className="primary-button" data-testid="device-token-done" onClick={() => setShownToken(null)}>Selesai</button>}>
-        <div className="grid gap-2">
-          <code data-testid="device-token-value" className="block break-all rounded-md bg-kn-neutral-soft px-2 py-2 text-fs-13 text-kn-text">{shownToken?.token}</code>
-          <button type="button" data-testid="device-token-copy" onClick={copyToken} className="secondary-button">
-            {copied ? <><CheckCircle2 size={13} /> Token disalin</> : <><Copy size={13} /> Salin</>}
-          </button>
-          <p className="flex items-center gap-1.5 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 font-semibold text-kn-warning-text">
-            <AlertTriangle size={14} aria-hidden="true" /> Token hanya ditampilkan sekali. Simpan sekarang.
-          </p>
+      {/* KP-T8 — kunci tampil sekali (server hanya menyimpan sidik jarinya). */}
+      <FormModal open={!!shownToken} onClose={() => setShownToken(null)} testId="device-token-modal" size="sm" dirty={false}
+        title="Kunci mesin absen" subtitle={shownToken?.name || ""}
+        footer={<div className="kn-modal-actions"><Button jenis="utama" testId="device-token-done" onClick={() => setShownToken(null)}>Selesai</Button></div>}>
+        <div className="grid gap-3">
+          <p className="cfg-pita"><AlertTriangle size={14} className="shrink-0 text-kn-warning-text" aria-hidden="true" /><b>Kunci hanya ditampilkan sekali. Simpan sekarang.</b></p>
+          <code data-testid="device-token-value" className="block break-all rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-13 text-kn-text">{shownToken?.token}</code>
+          <Button icon={copied ? CheckCircle2 : Copy} testId="device-token-copy" onClick={copyToken}>{copied ? "Kunci disalin" : "Salin kunci"}</Button>
         </div>
       </FormModal>
     </div>

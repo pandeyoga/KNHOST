@@ -2,14 +2,15 @@
 // akhir di server; tombol hanya mengikuti siapa pelaksana/pemberi dan izin `task.assign`.
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import KNSelect from "../../components/KNSelect";
 import StatusBadge from "../../components/StatusBadge";
 import { askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
 import { formatDate, formatDateTime } from "../../utils/formatters";
 import DocLink from "../documents/preview/DocLink";
-import { aksiTugas, daftarOrang, rincianTugas, STATUS_TUGAS } from "./todoApi";
-import KNSelect from "../../components/KNSelect";
+import { aksiTugas, daftarOrang, PRIORITAS, rincianTugas, STATUS_TUGAS } from "./todoApi";
 
 export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan, onChanged }) {
   const [t, setT] = useState(null);
@@ -67,7 +68,7 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
             <div><dt className="text-fs-12 text-kn-text-2">Tenggat</dt>
               <dd data-testid="todo-detail-due">{t.due_date ? formatDate(t.due_date) : "Tanpa tenggat"}
                 {t.lewat_tenggat && <span className="ml-1 text-kn-danger-text"> · lewat tenggat</span>}</dd></div>
-            <div><dt className="text-fs-12 text-kn-text-2">Prioritas</dt><dd>{t.priority}</dd></div>
+            <div><dt className="text-fs-12 text-kn-text-2">Prioritas</dt><dd>{PRIORITAS.find((p) => p.value === t.priority)?.label || t.priority}</dd></div>
             {t.doc_ref?.id && (
               <div className="col-span-2"><dt className="text-fs-12 text-kn-text-2">Dokumen terkait</dt>
                 <dd><DocLink docType={t.doc_ref.type} docId={t.doc_ref.id} number={t.doc_ref.number || "Dokumen"}
@@ -79,24 +80,19 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
 
           <div className="flex flex-wrap gap-2" data-testid="todo-detail-actions">
             {pelaksana && t.status === "terbuka" && (
-              <button type="button" className="primary-button" disabled={busy} data-testid="todo-act-selesai"
-                onClick={() => jalan("selesai")}>Tandai selesai</button>
+              <Button jenis="utama" disabled={busy} testId="todo-act-selesai" onClick={() => jalan("selesai")}>Tandai selesai</Button>
             )}
             {pemberi && t.status === "menunggu_periksa" && (
               <>
-                <button type="button" className="primary-button" disabled={busy} data-testid="todo-act-setujui"
-                  onClick={() => jalan("setujui")}>Setujui selesai</button>
-                <button type="button" className="secondary-button" disabled={busy} data-testid="todo-act-kembalikan"
-                  onClick={() => denganAlasan("kembalikan", "Kembalikan tugas", "Yang perlu diperbaiki")}>Kembalikan</button>
+                <Button jenis="utama" disabled={busy} testId="todo-act-setujui" onClick={() => jalan("setujui")}>Setujui selesai</Button>
+                <Button disabled={busy} testId="todo-act-kembalikan" onClick={() => denganAlasan("kembalikan", "Kembalikan tugas", "Yang perlu diperbaiki")}>Kembalikan</Button>
               </>
             )}
             {(pelaksana || pemberi) && (t.status === "selesai" || t.status === "batal") && (
-              <button type="button" className="secondary-button" disabled={busy} data-testid="todo-act-buka"
-                onClick={() => jalan("buka-lagi")}>Buka lagi</button>
+              <Button disabled={busy} testId="todo-act-buka" onClick={() => jalan("buka-lagi")}>Buka lagi</Button>
             )}
             {pemberi && aktif && (
-              <button type="button" className="secondary-button" disabled={busy} data-testid="todo-act-batal"
-                onClick={() => denganAlasan("batal", "Batalkan tugas", "Alasan pembatalan")}>Batalkan</button>
+              <Button disabled={busy} testId="todo-act-batal" onClick={() => denganAlasan("batal", "Batalkan tugas", "Alasan pembatalan")}>Batalkan</Button>
             )}
           </div>
 
@@ -107,8 +103,7 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
                   options={[{ value: "", label: "Pilih orang" }, ...orang.map((o) => ({ value: o.id, label: o.name }))]}
                   onValueChange={(v) => setAlih(v || "")} />
               </div>
-              <button type="button" className="secondary-button" disabled={busy || !alih} data-testid="todo-alih-simpan"
-                onClick={() => jalan("tugaskan", { assignee_id: alih }, () => setAlih(""))}>Tugaskan</button>
+              <Button disabled={busy || !alih} testId="todo-alih-simpan" onClick={() => jalan("tugaskan", { assignee_id: alih }, () => setAlih(""))}>Tugaskan</Button>
             </div>
           )}
 
@@ -126,8 +121,7 @@ export default function TodoDetailPopup({ tugasId, currentUser, bolehMenugaskan,
               <div className="mt-2 flex gap-2">
                 <input className="field flex-1" maxLength={1000} data-testid="todo-komentar-isi" value={teks}
                   onChange={(e) => setTeks(e.target.value)} placeholder="Tulis komentar…" />
-                <button type="button" className="secondary-button" disabled={busy || !teks.trim()} data-testid="todo-komentar-kirim"
-                  onClick={() => jalan("komentar", { text: teks.trim() }, () => setTeks(""))}>Kirim</button>
+                <Button disabled={busy || !teks.trim()} testId="todo-komentar-kirim" onClick={() => jalan("komentar", { text: teks.trim() }, () => setTeks(""))}>Kirim</Button>
               </div>
             )}
           </section>

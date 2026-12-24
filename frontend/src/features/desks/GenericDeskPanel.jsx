@@ -2,6 +2,7 @@
  * Panel umum baris meja (gelombang 1): bidang ringkas baris + barang pesanan/kurang. Dipisah dari `DeskRowDetail` agar
  * `DeskDocPanel` memakai pembangun bidang yang sama (tanpa siklus impor `DeskRowDetail` ↔ `deskPanels`).
  */
+import ResponsiveTable from "../../components/ResponsiveTable";
 import DeskBadge from "./DeskBadge";
 import { formatCurrency, formatQty, formatDate, formatDateTime, isMasked } from "../../utils/formatters";
 import { ageText, fmtWhen } from "../sales_admin/workDeskApi";
@@ -37,8 +38,15 @@ export function buildFields(row, queue, pt) {
   return f;
 }
 
-const TH = "px-2 py-1 text-left text-fs-12 font-semibold text-kn-text-2";
-const TD = "px-2 py-1 text-fs-13 text-kn-text align-top";
+const KOLOM_BARANG = [
+  { key: "product_name", header: "Barang", mobile: "title", wrap: true, render: (l) => `${l.product_name}${l.sku ? ` · ${l.sku}` : ""}` },
+  { key: "quantity", header: "Jumlah", align: "right", mobile: "amount", render: (l) => `${formatQty(l.quantity)} ${l.unit || ""}`.trim() },
+  { key: "warehouse", header: "Gudang" },
+];
+const KOLOM_KURANG = [
+  { key: "product_name", header: "Barang kurang", mobile: "title", wrap: true },
+  { key: "backorder_qty", header: "Jumlah", align: "right", mobile: "amount", render: (l) => `${formatQty(l.backorder_qty)} ${l.unit || ""}`.trim() },
+];
 
 /** Daftar bidang (dl). `except` = kunci bidang yang disembunyikan. */
 export function FieldList({ row, queue, p, pt, except = [] }) {
@@ -63,35 +71,12 @@ export function GenericPanel({ row, queue, p = "desk", pt = "", except = [], wit
     <div className="grid gap-3">
       <FieldList row={row} queue={queue} p={p} pt={pt} except={except} />
       {orderLines.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full" data-testid={`${p}-detail-lines`}>
-            <thead><tr><th className={TH}>Barang</th><th className={TH}>Jumlah</th><th className={TH}>Gudang</th></tr></thead>
-            <tbody>
-              {orderLines.map((l, i) => (
-                <tr key={i} data-testid={`${p}-detail-line-${i}`} className="border-t border-kn-divider">
-                  <td className={`${TD} break-words`}>{l.product_name}{l.sku ? ` · ${l.sku}` : ""}</td>
-                  <td className={`${TD} tabular-nums`}>{`${formatQty(l.quantity)} ${l.unit || ""}`.trim()}</td>
-                  <td className={TD}>{l.warehouse || ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId={`${p}-detail-lines`} columns={KOLOM_BARANG} rows={orderLines} rowKey={(_, i) => i}
+          rowTestId={(_, i) => `${p}-detail-line-${i}`} empty="Tidak ada barang." />
       )}
       {lines.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full" data-testid={`${p}-detail-shortage`}>
-            <thead><tr><th className={TH}>Barang kurang</th><th className={TH}>Jumlah</th></tr></thead>
-            <tbody>
-              {lines.map((l, i) => (
-                <tr key={i} data-testid={`${p}-detail-shortage-${i}`} className="border-t border-kn-divider">
-                  <td className={`${TD} break-words`}>{l.product_name}</td>
-                  <td className={`${TD} tabular-nums`}>{`${formatQty(l.backorder_qty)} ${l.unit || ""}`.trim()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId={`${p}-detail-shortage`} columns={KOLOM_KURANG} rows={lines} rowKey={(_, i) => i}
+          rowTestId={(_, i) => `${p}-detail-shortage-${i}`} empty="Tidak ada kekurangan." />
       )}
     </div>
   );

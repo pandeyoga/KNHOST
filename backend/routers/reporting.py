@@ -27,6 +27,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 
+async def _satuan_produk(pids: List[str]) -> Dict[str, str]:
+    """Satuan dasar tiap produk (aturan yang sama dengan kartu angka dasbor) → {produk: "yard" / "kg" / keterangan kosong}."""
+    from routers.dashboard import _units_for_products
+    unit_of, tanpa = await _units_for_products(pids)
+    return {**tanpa, **{p: u for p, u in unit_of.items() if u}}
+
+
 @router.get("/reports/stock-aging")
 async def stock_aging(request: Request, days_threshold: int = 30,
                       entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
@@ -38,6 +45,7 @@ async def stock_aging(request: Request, days_threshold: int = 30,
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     pids = list({b["product_id"] for b in balances})
     products = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0}).to_list(len(pids) + 1)}
+    satuan = await _satuan_produk(pids)   # G7-L7 — stok fisik ditulis bersama satuannya
     # T-04: mutasi terakhir per (produk, gudang) dalam SATU agregasi, bukan find_one per saldo.
     mv_scope = resolve_list_scope("inventory_movements", {"product_id": {"$in": pids}}, ctx, entity_id)
     last_by_key = {
@@ -72,6 +80,7 @@ async def stock_aging(request: Request, days_threshold: int = 30,
                 "warehouse_id": balance["warehouse_id"],
                 "warehouse_name": warehouse.get("name") or "Gudang tidak terdaftar",
                 "warehouse_city": warehouse.get("city", ""),
+                "unit": satuan.get(balance["product_id"], ""),
                 "on_hand_qty": balance.get("on_hand_qty", 0),
                 "available_qty": balance.get("available_qty", 0),
                 "reserved_qty": balance.get("reserved_qty", 0),
@@ -224,6 +233,7 @@ async def warehouse_utilization(request: Request,
     ctx = await entity_ctx(request)
     warehouses = await db.warehouses.find({}, {"_id": 0}).to_list(100)
     result = []
+    satuan: Dict[str, str] = {}
     for warehouse in warehouses:
         total_capacity = 0.0
         for zone in warehouse.get("zones", []):
@@ -236,6 +246,12 @@ async def warehouse_utilization(request: Request,
             "inventory_balances", {"warehouse_id": warehouse["id"]}, ctx, entity_id)
         balances = await db.inventory_balances.find(bal_scope, {"_id": 0}).to_list(None)
         on_hand_total = sum(float(b.get("on_hand_qty", 0)) for b in balances)
+        baru = {b["product_id"] for b in balances} - satuan.keys()
+        satuan.update(await _satuan_produk(list(baru)) if baru else {})
+        per_satuan: Dict[str, float] = {}   # G7-L7 — yard dan kg tidak ditulis sebagai satu angka
+        for b in balances:
+            u = satuan.get(b["product_id"], "")
+            per_satuan[u] = round(per_satuan.get(u, 0.0) + float(b.get("on_hand_qty", 0)), 2)
         reserved_total = sum(float(b.get("reserved_qty", 0)) for b in balances)
         available_total = sum(float(b.get("available_qty", 0)) for b in balances)
         # Product count
@@ -250,6 +266,7 @@ async def warehouse_utilization(request: Request,
             "warehouse_city": warehouse.get("city", ""),
             "total_capacity": total_capacity,
             "on_hand_qty": on_hand_total,
+            "on_hand_by_unit": {u: q for u, q in per_satuan.items() if q > 0.004},
             "reserved_qty": reserved_total,
             "available_qty": available_total,
             "utilization_pct": utilization_pct,

@@ -176,7 +176,9 @@ describe("Tabel 2 — panggilan kerangka aplikasi dijaga izin", () => {
   test("Profil Saya: akun tanpa employee_id → tidak memanggil /hr/employees/me dan memberi petunjuk", async () => {
     const host = await mount(<EmployeeSelfService currentUser={{ id: "u1", role: "cr_tagih", employee_id: "" }} />);
     expect(calledPaths()).not.toContain("/hr/employees/me");
-    expect(host.textContent).toContain("Akun ini belum ditautkan ke data karyawan. Minta Admin menautkannya di Akun & Akses.");
+    // G7-L7: petunjuknya kini judul dan keterangan (dua bagian); kalimatnya sama.
+    expect(host.textContent).toContain("Akun ini belum ditautkan ke data karyawan.");
+    expect(host.textContent).toContain("Minta Admin menautkannya di Akun & Akses.");
   });
   test("Profil Saya: akun tertaut → memanggil /hr/employees/me", async () => {
     mockGet.mockImplementation(() => Promise.resolve({ data: { id: "emp_1", name: "Rina", allowances: [] } }));

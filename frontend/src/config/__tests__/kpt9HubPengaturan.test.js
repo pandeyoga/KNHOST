@@ -7,14 +7,16 @@ import { ROLE_IDS, registerDynamicRoles, setAccessContext } from "../roles";
 import { resolveAlias } from "../viewAliases";
 
 /** Tabel "Layar" unit (sembilan hub) — id hub · label · [id tab, label tab]. Hub 4 tanpa Komisi & Insentif (pindah ke
- *  SDM › Kinerja & Insentif oleh MN-T1); hub 3 + Kontrol dua orang (KF-T6); hub 8 + Penomoran Dokumen (KP-T5). */
+ *  SDM › Kinerja & Insentif oleh MN-T1); hub 3 + Kontrol dua orang (KF-T6); hub 8 + Penomoran Dokumen (KP-T5).
+ *  G7-L6 — Persetujuan R&D digabung ke Aturan Persetujuan (alamat lama = alias); penempatan tim jadi tab Tim R&D di hub 2;
+ *  aturan pengingat & dokumen keluar dari hub 3 ke hub 8; "Cari Semua Pengaturan" berganti nama (kotak cari ada di semua halaman). */
 const SEMBILAN = [
   ["settings-company", "Perusahaan (PT)", [["settings-pt-profile", "Profil PT"], ["settings-pt-readiness", "Kesiapan PT"],
     ["entity-masters", "Master per PT"]]],
   ["settings-access", "Pengguna & Hak Akses", [["settings-accounts", "Akun"], ["permission-matrix", "Peran & Hak Akses"],
-    ["settings-role-check", "Cek Peran"]]],
-  ["settings-approval", "Persetujuan", [["approval-rules", "Aturan Persetujuan"], ["rnd-divisions", "Persetujuan R&D"],
-    ["settings-cfg-approval", "Ketegasan, Pengingat & Dokumen"], ["settings-dual-control", "Kontrol dua orang"]]],
+    ["settings-role-check", "Cek Peran"], ["settings-rnd-team", "Tim R&D"]]],
+  ["settings-approval", "Persetujuan", [["approval-rules", "Aturan Persetujuan"],
+    ["settings-cfg-approval", "Kapan Perlu Persetujuan"], ["settings-dual-control", "Kontrol dua orang"]]],
   ["settings-sales", "Penjualan", [["settings-cfg-sales", "Aturan Penjualan"], ["return-policies", "Kebijakan Retur"],
     ["amendment-reasons", "Alasan Koreksi"]]],
   ["settings-warehouse", "Gudang, Pembelian & Produksi", [["settings-cfg-warehouse", "Aturan Gudang & Mutu"],
@@ -26,10 +28,11 @@ const SEMBILAN = [
   ["settings-hr", "SDM", [["settings-cfg-hr", "Aturan SDM & Penggajian"], ["hr-attendance-setup", "Shift & Lokasi Absen"],
     ["settings-attendance-devices", "Mesin Absen"], ["hr-holidays", "Kalender Libur"]]],
   ["settings-documents", "Dokumen & Notifikasi", [["pdf-templates", "Template Dokumen"], ["scheduler", "Pengingat Otomatis"],
-    ["settings-whatsapp", "WhatsApp"], ["settings-doc-numbering", "Penomoran Dokumen"]]],
+    ["settings-whatsapp", "WhatsApp"], ["settings-doc-numbering", "Penomoran Dokumen"],
+    ["settings-cfg-documents", "Aturan Pengingat & Dokumen"]]],
   ["settings-system", "Sistem", [["admin", "Integrasi & Audit"], ["settings-devices", "Perangkat RFID"],
     ["domain-registry", "Kamus Aturan Kain"], ["client-dataset-import", "Impor Data Awal"],
-    ["settings-cfg-system", "AI & Tampilan"], ["settings-config", "Cari Semua Pengaturan"]]],
+    ["settings-cfg-system", "AI & Tampilan"], ["settings-config", "Riwayat & Kesehatan"]]],
 ];
 const tampak = (hub) => (HUB_TABS[hub] || []).filter((t) => !t.hidden);
 
@@ -41,13 +44,13 @@ describe("U3 — grup Pengaturan: sembilan hub berurutan, tanpa sub-judul", () =
     expect(g.items.find((i) => i.id === "settings-access").roles).toEqual(["admin", "manager"]);
   });
 
-  test("tab tiap hub persis tabel unit; 3–6 tab tampak per hub; 36 tab (PY-T3 + Kalender Libur)", () => {
+  test("tab tiap hub persis tabel unit; 3–6 tab tampak per hub; 37 tab (PY-T3 + Kalender Libur; G7-L6 + Aturan Pengingat & Dokumen)", () => {
     for (const [hub, , tabs] of SEMBILAN) {
       expect([hub, tampak(hub).map((t) => [t.view, t.label])]).toEqual([hub, tabs]);
       expect(tampak(hub).length).toBeGreaterThanOrEqual(3);
       expect(tampak(hub).length).toBeLessThanOrEqual(6);
     }
-    expect(SEMBILAN.reduce((n, [hub]) => n + tampak(hub).length, 0)).toBe(36);
+    expect(SEMBILAN.reduce((n, [hub]) => n + tampak(hub).length, 0)).toBe(37);
     // hub lama hilang dari HUB_TABS (kini alias legacy)
     ["settings-purchasing", "settings-rnd", "settings-masters", "settings-notify"].forEach((h) => {
       expect(HUB_TABS[h]).toBeUndefined();
@@ -71,7 +74,7 @@ const ALAMAT = {
   "entities-access": ["settings-pt-profile", "settings-company"],
   "permission-matrix": ["permission-matrix", "settings-access"],
   "approval-rules": ["approval-rules", "settings-approval"],
-  "rnd-divisions": ["rnd-divisions", "settings-approval"],
+  "rnd-divisions": ["approval-rules", "settings-approval"],
   "settings-cfg-approval": ["settings-cfg-approval", "settings-approval"],
   "settings-dual-control": ["settings-dual-control", "settings-approval"],
   "settings-cfg-sales": ["settings-cfg-sales", "settings-sales"],
@@ -108,8 +111,8 @@ const ALAMAT = {
   "settings-hub": ["grade-master", "settings-warehouse"],
   "doc-templates-basic": ["pdf-templates", "settings-documents"],
   "cs-rfid-devices": ["settings-devices", "settings-system"],
-  "settings-cfg-documents": ["settings-cfg-approval", "settings-approval"],
-  "settings-cfg-notify": ["settings-cfg-approval", "settings-approval"],
+  "settings-cfg-documents": ["settings-cfg-documents", "settings-documents"],
+  "settings-cfg-notify": ["settings-cfg-documents", "settings-documents"],
   // id hub yang bertahan / baru → tab pertama
   "settings-company": ["settings-pt-profile", "settings-company"],
   "settings-access": ["settings-accounts", "settings-access"],
@@ -127,6 +130,7 @@ test("U4 — 44 alamat (31 tab lama, 4 hub hilang, 5 alias, 4 hub) mendarat di l
   expect(resolveDeepLinkTarget("doc-templates-basic", "admin").preset).toEqual({ tab: "dasar" });
   expect(resolveDeepLinkTarget("cs-rfid-devices", "admin").preset).toEqual({ tab: "rfid" });
   expect(resolveDeepLinkTarget("settings-cfg-notify", "admin").preset).toEqual({ section: "pemberitahuan" });
+  expect(resolveDeepLinkTarget("rnd-divisions", "admin").preset).toEqual({ bagian: "rnd" });
 });
 
 // ── U5 — jangkauan tab Pengaturan per peran bawaan = potret awal (id baru dipetakan ke wadah lamanya) ───────────────
@@ -157,6 +161,8 @@ const WADAH = {
   "settings-pt-profile": "entities-access", "settings-pt-readiness": "entities-access", "settings-accounts": "entities-access",
   "permission-matrix": "entities-access", "settings-role-check": "entities-access",
   "settings-attendance-devices": "settings-devices", "settings-whatsapp": "scheduler",
+  // G7-L6 — Tim R&D dulu bagian "tim" di layar divisi R&D; pengingat & dokumen dulu sub-judul di aturan persetujuan.
+  "settings-rnd-team": "rnd-divisions", "settings-cfg-documents": "settings-cfg-approval",
 };
 const BAWAAN = ROLE_IDS.filter((r) => !String(r).startsWith("cr_") && r !== "__preview");
 const jangkauan = (role) => {
@@ -181,7 +187,7 @@ test("U5 — manajer dengan izin server: tab Peran & Hak Akses / Cek Peran terse
   setAccessContext({ role: "manager", permissions: builtin.permissions.manager, view_resources: builtin.view_resources,
     hidden_views: [], view_actions: builtin.view_actions });
   try {
-    expect(hubTabsForRole("settings-access", "manager").map((t) => t.view)).toEqual(["settings-accounts"]);
+    expect(hubTabsForRole("settings-access", "manager").map((t) => t.view)).toEqual(["settings-accounts", "settings-rnd-team"]);
     expect(hubTabsForRole("settings-hr", "manager").map((t) => t.view))
       .toEqual(["settings-cfg-hr", "hr-attendance-setup", "settings-attendance-devices", "hr-holidays"]);
     expect(hubTabsForRole("settings-system", "manager").map((t) => t.view))

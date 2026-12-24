@@ -246,8 +246,8 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
     <div className="modal-overlay" data-testid="role-editor-drawer"
          onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
       {/* Pola UI 16 Nov — kepala, tab, dan kaki tetap; hanya isi yang bergulir (dulu dua bilah gulir bertumpuk). */}
-      <div className="modal-card flex flex-col" style={{ maxWidth: 1080, width: "96vw", overflow: "hidden" }}>
-        <div className="flex items-center gap-2 border-b border-kn-divider px-4 py-2.5">
+      <div className="modal-card cfg-role-editor flex flex-col" style={{ maxWidth: 1080, width: "96vw", overflow: "hidden" }}>
+        <div className="cfg-role-editor-kepala flex items-center gap-2 border-b border-kn-divider px-4 py-2.5">
           <ShieldCheck size={16} className="shrink-0 text-kn-action" aria-hidden="true" />
           <h3 className="min-w-0 text-fs-14 font-bold" data-testid="role-editor-title">{title}</h3>
           {editing && !custom && <span className="badge-muted" data-testid="role-editor-builtin-badge">bawaan sistem</span>}

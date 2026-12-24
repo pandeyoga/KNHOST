@@ -32,37 +32,37 @@ export default function RoleAccountsList({ role, roles, canMove, onMoved, onErro
 
   return (
     <details className="mt-1.5" data-testid="role-editor-accounts" open={count > 0 && count <= 5}>
-      <summary className="inline-flex cursor-pointer items-center gap-1 text-[10.5px] font-semibold text-[#3A3A3C]" data-testid="role-editor-users">
+      <summary className="inline-flex cursor-pointer items-center gap-1 text-fs-12 font-semibold text-kn-text" data-testid="role-editor-users">
         <Users size={10} /> {count} akun memakai peran ini
       </summary>
-      {accounts === null && <p className="mt-1 pl-3 text-[10px] text-[#8E8E93]">Memuat akun…</p>}
+      {accounts === null && <p className="mt-1 pl-3 text-fs-12 text-kn-neutral">Memuat akun…</p>}
       {accounts && accounts.length === 0 && (
-        <p className="mt-1 pl-3 text-[10px] text-[#8E8E93]" data-testid="role-editor-accounts-empty">
+        <p className="mt-1 pl-3 text-fs-12 text-kn-neutral" data-testid="role-editor-accounts-empty">
           Belum ada akun. Berikan lewat tab Akun & Akses.
         </p>
       )}
       {accounts && accounts.length > 0 && (
         <ul className="mt-1 max-h-40 space-y-1 overflow-auto pl-3">
           {accounts.map((a) => (
-            <li key={a.id} className="text-[10px] leading-tight" data-testid={`role-editor-account-${a.id}`}>
-              <span className="font-semibold text-[#1C1C1E]">{a.name}</span>
-              {a.status !== "active" && <span className="ml-1 rounded-full bg-[#F2F2F7] px-1.5 text-[9px] text-[#6B6B73]">nonaktif</span>}
+            <li key={a.id} className="text-fs-12 leading-tight" data-testid={`role-editor-account-${a.id}`}>
+              <span className="font-semibold text-kn-text">{a.name}</span>
+              {a.status !== "active" && <span className="ml-1 rounded-full bg-kn-neutral-soft px-1.5 text-fs-12 text-kn-text-2">nonaktif</span>}
               <br />
-              <span className="text-[#6B6B73]">{a.email}{a.entity_name ? ` · ${a.entity_name}` : ""}</span>
+              <span className="text-kn-text-2">{a.email}{a.entity_name ? ` · ${a.entity_name}` : ""}</span>
             </li>
           ))}
         </ul>
       )}
       {canMove && accounts && accounts.length > 0 && (
-        <div className="mt-2 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2" data-testid="role-editor-move">
-          <p className="mb-1 text-[10px] font-semibold text-[#3A3A3C]">Pindahkan semua akun ke peran lain</p>
+        <div className="mt-2 rounded-md border border-kn-divider bg-kn-neutral-soft p-2" data-testid="role-editor-move">
+          <p className="mb-1 text-fs-12 font-semibold text-kn-text">Pindahkan semua akun ke peran lain</p>
           <div className="flex items-center gap-1.5">
             <div className="min-w-0 flex-1">
-              <KNSelect className="field !py-1 text-[11px]" data-testid="role-editor-move-target" value={target} placeholder="pilih peran tujuan…"
+              <KNSelect className="field !py-1 text-fs-13" data-testid="role-editor-move-target" value={target} placeholder="pilih peran tujuan…"
                         onValueChange={setTarget}
                         options={roles.filter((r) => r.id !== role.id && r.id !== "admin").map((r) => ({ value: r.id, label: r.label }))} />
             </div>
-            <button type="button" className="secondary-button !py-1 text-[10.5px]" data-testid="role-editor-move-button"
+            <button type="button" className="secondary-button !py-1 text-fs-12" data-testid="role-editor-move-button"
                     disabled={!target || busy} onClick={() => setConfirm(true)}>
               {busy ? <Loader2 size={12} className="animate-spin" /> : <ArrowRightLeft size={12} />} Pindahkan {accounts.length}
             </button>

@@ -67,7 +67,7 @@ test("ditimpa pengaturan lain: tautan membuka kartu kuncinya", async () => {
   window.addEventListener(CONFIG_EVENT, terima);
   const host = await pasang(item);
   expect(q(host, "cfg-override-note-allocation.allow_intercompany").textContent).toContain(
-    "Nilai yang tersimpan (Ya / Aktif) tidak dipakai.");
+    "Nilai yang tersimpan (Ya) tidak dipakai.");
   await act(async () => { q(host, "cfg-override-open-allocation.allow_intercompany").click(); });
   expect(terima).toHaveBeenCalledTimes(1);
   expect(terima.mock.calls[0][0].detail.key).toBe("inventory.intercompany_transfer_required");

@@ -516,15 +516,17 @@ async def timpa_bertanggal(doc: Dict[str, Any], legacy_scope: str, ctx: Optional
 
 
 async def resolve_group(group_id: Optional[str] = None, ctx: Optional[Dict[str, Any]] = None,
-                        term: str = "") -> List[Dict[str, Any]]:
-    """Nilai efektif untuk sekumpulan setting (satu grup / hasil pencarian) — hemat query.
+                        term: str = "", entries: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Nilai efektif untuk sekumpulan setting (satu grup / hasil pencarian) — hemat query. `entries` = butir registri yang
+    sudah dipilih pemanggil (G7-L6: beberapa kelompok atau satu tema sekaligus).
 
     KF-T4 — tiap butir juga memuat sub-judul (`section`), tema lintas kelompok (`themes`), isi daftar (`items`,
     `ordered`), rujukan master (`ref`, `ref_options`), layar pengubah lain (`edit_at`), izin pengubah + nama modulnya
     (`permission`, `permission_label`), dan `never_changed` (belum pernah diubah: tanpa baris riwayat dan nilai =
     bawaan). `group_id` boleh id kelompok lama (`GROUP_ALIASES`)."""
-    entries = registry.search(term) if term else (
-        registry.by_group(group_id) if group_id else registry.all_entries())
+    if entries is None:
+        entries = registry.search(term) if term else (
+            registry.by_group(group_id) if group_id else registry.all_entries())
     if not entries:
         return []
     keys = [e["key"] for e in entries]
@@ -554,7 +556,9 @@ async def resolve_group(group_id: Optional[str] = None, ctx: Optional[Dict[str, 
             "risk", "requires_reason", "status", "not_used_reason", "simulate", "related",
             "row_shape", "columns", "editable", "bertanggal",
             # KF-T4 — sub-judul, isi daftar, rujukan, layar lain, format nilai, izin pengubah
-            "section", "items", "ordered", "lengkap", "ref", "edit_at", "value_format", "permission")},
+            "section", "items", "ordered", "lengkap", "ref", "edit_at", "value_format", "permission",
+            # G7-L6 — kalimat pengganti angka 0 dan tanda risiko di daftar
+            "zero_label", "tanda_risiko")},
             "themes": registry.themes_for(e["key"]),
             "permission_label": permission_label(e),
             # KF-T4 — pilihan editor: rujukan master (`ref`) atau daftar peran (`items: "roles"`, kolom ber-`ref: "role"`).

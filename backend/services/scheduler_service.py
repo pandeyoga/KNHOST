@@ -824,6 +824,19 @@ def _next_run(job_id: str) -> str:
     return j.next_run_time.isoformat()
 
 
+async def engine_state() -> Dict[str, Any]:
+    """G7-L6 — keadaan mesin pengingat yang sebenarnya. `running` hanya melihat proses INI; di server berproses banyak
+    pengingat bisa dipegang proses lain, jadi layar membaca tanda hidup di `lock`. `last_auto_run_at` = terakhir kali
+    pengingat jalan sendiri (bukan lewat tombol)."""
+    here = bool(_scheduler is not None and _scheduler.running)
+    lock = (await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "lock": 1}) or {}).get("lock") or {}
+    beat = float(lock.get("heartbeat", 0) or 0)
+    other = (_epoch() - beat) < LOCK_TTL_SECONDS and _owner_alive(lock.get("owner") or "")
+    last = await db.sys_scheduler_runs.find_one({"trigger": {"$ne": "manual"}}, {"_id": 0, "started_at": 1}, sort=[("started_at", -1)])
+    return {"engine_alive": here or other, "engine_seen_at": datetime.fromtimestamp(beat, timezone.utc).isoformat() if beat else "",
+            "last_auto_run_at": (last or {}).get("started_at", "")}
+
+
 async def jobs_status(entity_id: str = "") -> Dict[str, Any]:
     """Status lengkap untuk UI admin: jadwal, on/off, run terakhir, run berikutnya.
 
@@ -856,6 +869,7 @@ async def jobs_status(entity_id: str = "") -> Dict[str, Any]:
     return {
         "running": bool(_scheduler is not None and _scheduler.running),
         "owner": _OWNER if _owns_lock else "",
+        **(await engine_state()),
         "timezone": TZ,
         "jobs": rows,
         "generated_at": now_iso(),

@@ -1,29 +1,41 @@
 /**
- * ReturnPoliciesView (R0) — Master Kebijakan Retur Jual.
- * CRUD kebijakan retur jual dengan scope global / kategori / customer + eligibility fields.
- * Koleksi kanonik: sales_return_policies (prefix srp_). Endpoint: /api/sales-return-policies.
+ * ReturnPoliciesView (R0) — Pengaturan › Penjualan › Kebijakan Retur.
+ * Kebijakan retur jual per cakupan (semua transaksi / kategori / pelanggan). Koleksi `sales_return_policies` (`srp_`),
+ * endpoint `/api/sales-return-policies`.
+ *
+ * G7-L6 — daftar kebijakan di atas; contoh hitung potongan (dulu enam isian terbuka di atas daftar) dibuka lewat tombol;
+ * batas retur umum di bawah daftar. Klik baris membuka rinciannya. Izin tulis tetap `sales_return.policy`.
  */
 import { useEffect, useMemo, useState } from "react";
+import { Calculator, Pencil, Plus, Power, ShieldCheck } from "lucide-react";
+import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import ConfirmModal from "../../components/ConfirmModal";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import FormModal from "../../components/FormModal";
+import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import useListSearch from "../../hooks/useListSearch";
+import { can } from "../../config/roles";
+import { apiErrorText } from "../../utils/apiError";
+import Rincian from "../settings/Rincian";
 import ReturnGeneralLimits from "./ReturnGeneralLimits";   // KF-T2 — pengganti panel "Asumsi retur" (PUT /api/settings)
 import CutlossSimulator from "./CutlossSimulator";
-import axios, { API } from "../../services/apiClient";
-import { ScrollText, Plus, X, Pencil, Power, ShieldCheck } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
-import ErrorNotice from "../../components/ErrorNotice";
-import useListSearch from "@/hooks/useListSearch";
-import FormModal from "../../components/FormModal";
-import ConfirmModal from "../../components/ConfirmModal";
-import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
-import { can } from "../../config/roles";
 
 const RETURN_TYPES = [
-  { value: "retur", label: "Retur" }, { value: "bs", label: "Barang Sisa" },
+  { value: "retur", label: "Retur" }, { value: "bs", label: "Barang sisa" },
   { value: "penggantian", label: "Penggantian" }, { value: "komplain", label: "Komplain" },
   { value: "garansi", label: "Garansi" },
 ];
 const OUTCOMES = [
-  { value: "refund", label: "Pengembalian Dana Tunai" }, { value: "store_credit", label: "Store Credit" },
-  { value: "nego", label: "Nego (Diskon)" }, { value: "reject", label: "Tolak" },
+  { value: "refund", label: "Pengembalian dana tunai" }, { value: "store_credit", label: "Saldo kredit pelanggan" },
+  { value: "nego", label: "Nego (diskon)" }, { value: "reject", label: "Tolak" },
 ];
 const EMPTY = {
   name: "", scope: "global", scope_ref: "", window_days: 30,
@@ -33,17 +45,25 @@ const EMPTY = {
   link_to_supplier_window: false, condition_requirements: "", notes: "",
 };
 
-function ScopePill({ scope }) {
-  const map = { global: "pill-success", category: "pill-warning", customer: "pill-muted" };
-  const label = { global: "Umum", category: "Kategori", customer: "Pelanggan" };
-  return <span className={`status-pill ${map[scope] || "pill-muted"}`} data-testid={`policy-scope-${scope}`}>{label[scope] || scope}</span>;
+const CAKUPAN = { global: "Semua transaksi", category: "Kategori", customer: "Pelanggan" };
+const TONE_CAKUPAN = { global: "success", category: "info", customer: "special" };
+const namaDari = (daftar, nilai) => daftar.filter((x) => (nilai || []).includes(x.value)).map((x) => x.label).join(", ") || "Tidak ada";
+
+/** "Semua transaksi" · "Kategori Katun" · "Pelanggan Toko Maju" (dulu id pelanggan tampil mentah). */
+export function berlakuUntuk(p, customers = []) {
+  if (p.scope === "customer") return customers.find((c) => c.id === p.scope_ref)?.name || "Pelanggan tertentu";
+  return p.scope === "category" ? p.scope_ref || "Kategori" : CAKUPAN.global;
 }
 
 export default function ReturnPoliciesView({ currentUser, selectedEntity, entities = [] }) {
   const [rows, setRows] = useState([]);
-  const srch = useListSearch(rows, null, { testId: "policy", placeholder: "Cari kebijakan…" });
   const [cats, setCats] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [cakupan, setCakupan] = useState("");
+  const [buka, setBuka] = useState(null);        // kebijakan yang rinciannya terbuka
+  const [hitung, setHitung] = useState(false);   // jendela "Coba hitung potongan"
+  const [formErr, setFormErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -65,7 +85,7 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
       const res = await axios.get(`${API}/sales-return-policies`);
       setRows(Array.isArray(res.data) ? res.data : []);
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat kebijakan retur.");
+      setError(apiErrorText(e, "Gagal memuat kebijakan retur."));
     } finally { setLoading(false); }
   }
   async function loadMeta() {
@@ -83,19 +103,19 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
 
   const scopeRefOptions = useMemo(() => {
     if (form.scope === "category") {
-      return [{ value: "", label: "— Pilih Kategori —" },
+      return [{ value: "", label: "Pilih kategori" },
         ...cats.map((c) => ({ value: c.name || c.id, label: c.name || c.id }))];
     }
     if (form.scope === "customer") {
-      return [{ value: "", label: "— Pilih Pelanggan —" },
+      return [{ value: "", label: "Pilih pelanggan" },
         ...customers.map((c) => ({ value: c.id, label: `${c.name}${c.code ? ` (${c.code})` : ""}` }))];
     }
     return [];
   }, [form.scope, cats, customers]);
 
-  function openCreate() { setEditId(null); setForm({ ...EMPTY, window_days: defaultWindow }); setShowForm(true); }
+  function openCreate() { setFormErr(""); setEditId(null); setForm({ ...EMPTY, window_days: defaultWindow }); setShowForm(true); }
   function openEdit(p) {
-    setEditId(p.id);
+    setFormErr(""); setBuka(null); setEditId(p.id);
     setForm({ ...EMPTY, ...p, window_days: p.window_days ?? defaultWindow });
     setShowForm(true);
   }
@@ -106,15 +126,16 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
   });
 
   async function submit() {
-    if (!form.name.trim()) { setError("Nama kebijakan wajib diisi."); return; }
+    if (!form.name.trim()) { setFormErr("Nama kebijakan wajib diisi."); return; }
     if ((form.scope === "category" || form.scope === "customer") && !form.scope_ref) {
-      setError("Pilih kategori/pelanggan untuk cakupan kebijakan ini terlebih dahulu."); return;
+      setFormErr("Pilih dulu kategori atau pelanggannya."); return;
     }
     const payload = {
       ...form,
       window_days: parseInt(form.window_days, 10) || 0,
       restocking_fee_pct: parseFloat(form.restocking_fee_pct) || 0,
     };
+    setBusy(true); setFormErr("");
     try {
       if (editId) {
         await axios.patch(`${API}/sales-return-policies/${editId}`, { data: payload });
@@ -125,69 +146,109 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
       }
       setShowForm(false); setEditId(null); setForm(EMPTY); await load();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal menyimpan kebijakan.");
-    }
+      setFormErr(apiErrorText(e, "Gagal menyimpan kebijakan."));
+    } finally { setBusy(false); }
   }
 
   async function doDelete(p) {
     try {
       await axios.delete(`${API}/sales-return-policies/${p.id}`);
       setNotice(`Kebijakan "${p.name}" dinonaktifkan.`); setDelTarget(null); await load();
-    } catch (e) { setError(e.response?.data?.detail || "Gagal menonaktifkan."); setDelTarget(null); }
+    } catch (e) { setError(apiErrorText(e, "Gagal menonaktifkan.")); setDelTarget(null); }
   }
 
+  const tersaring = useMemo(() => (cakupan ? rows.filter((p) => p.scope === cakupan) : rows), [rows, cakupan]);
+  const srch = useListSearch(tersaring, (p) => `${p.name} ${berlakuUntuk(p, customers)} ${p.notes || ""}`, { testId: "policy" });
+  const saringanAktif = !!(srch.q.trim() || cakupan);
+  const lepasSaringan = () => { srch.setQ(""); setCakupan(""); };
+  const tombol = (p, di = "") => (canManage ? (
+    <>
+      <Button kecil={!di} icon={Pencil} testId={`edit-policy-${p.id}${di}`} onClick={() => openEdit(p)}>Ubah</Button>
+      <Button jenis={di ? "bahaya" : "teks"} kecil={!di} icon={Power} testId={`delete-policy-${p.id}${di}`}
+        onClick={() => { setBuka(null); setDelTarget(p); }}>Nonaktifkan</Button>
+    </>
+  ) : null);
+  const kolom = [
+    { key: "name", header: "Kebijakan", mobile: "title", render: (p) => <span className="font-semibold">{p.name}</span> },
+    { key: "scope", header: "Berlaku untuk", mobile: "subtitle", render: (p) => berlakuUntuk(p, customers) },
+    { key: "window_days", header: "Batas waktu", align: "right", mobile: "amount", render: (p) => `${p.window_days ?? 0} hari` },
+    { key: "enforce_window", header: "Lewat batas", mobile: "field",
+      render: (p) => (p.enforce_window ? "Ditolak" : "Diperingatkan") },
+    { key: "require_inspection", header: "Pemeriksaan", mobile: "badge",
+      render: (p) => <StatusBadge tone={p.require_inspection ? "info" : "neutral"} label={p.require_inspection ? "Wajib diperiksa" : "Boleh dilewati"} /> },
+    { key: "restocking_fee_pct", header: "Biaya restok", align: "right", mobile: "field",
+      render: (p) => `${Number(p.restocking_fee_pct || 0).toLocaleString("id-ID")}%` },
+  ];
+
   return (
-    <div data-testid="return-policies-view" className="view-container">
-      {/* Fase 3 · P3 (L-04 kelas C, permintaan P2) — layar Pengaturan › Penjualan: cukup banner "paling nyaman di desktop". */}
-      <DesktopOnlyNotice what="Kebijakan Retur" testId="return-policies-desktop-notice" className="mb-3" />
-      <div className="view-header">
-        <div>
-          <h1 className="view-title">Kebijakan Retur Jual</h1>
-          <p className="view-subtitle">Aturan retur per cakupan (umum / kategori / pelanggan): jendela hari, jenis retur, inspeksi wajib, biaya restok.</p>
-        </div>
-        {canManage && (
-          <button data-testid="create-policy-button" onClick={openCreate} className="primary-button">
-            <Plus size={13} /> Buat Kebijakan
-          </button>
-        )}
-      </div>
-
-      {notice && (
-        <div className="notice-bar success" data-testid="policy-notice">
-          <span>{notice}</span><button onClick={() => setNotice("")}><X size={13} /></button>
-        </div>
-      )}
+    <div data-testid="return-policies-view">
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="policy-notice" />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="policy-error" />
+      <ListToolbar testId="policy-bilah" count={loading ? "" : `${srch.shown.length} kebijakan`}
+        actions={(
+          <>
+            <Button icon={Calculator} testId="cutloss-open" onClick={() => setHitung(true)}>Coba hitung potongan</Button>
+            {canManage && <Button jenis="utama" icon={Plus} testId="create-policy-button" onClick={openCreate}>Buat kebijakan</Button>}
+          </>
+        )}>
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari kebijakan" testId="policy-search" />
+        <FilterSelect testId="policy-scope-filter" ariaLabel="Berlaku untuk" value={cakupan} onChange={setCakupan}
+          options={[{ key: "", label: "Semua cakupan" }, ...Object.entries(CAKUPAN).map(([key, label]) => ({ key, label }))]} />
+      </ListToolbar>
+      <ResponsiveTable testId="policy" rows={srch.pageRows} rowKey="id" columns={kolom} loading={loading} what="kebijakan"
+        rowTestId={(p) => `policy-row-${p.id}`} onRowClick={setBuka} activeKey={buka?.id} actions={canManage ? (p) => tombol(p) : undefined}
+        filtered={saringanAktif} onReset={lepasSaringan} footer={srch.pager}
+        empty={saringanAktif ? null : "Belum ada kebijakan retur. Selama kosong, semua retur memakai batas umum di bawah."} />
       <ReturnGeneralLimits selectedEntity={selectedEntity} entities={entities} />
-      <CutlossSimulator />
 
-      {/* FASE P4 — form kebijakan retur menjadi POP-UP (dulu form panjang ini menyelip
-          di atas daftar kebijakan). Logika form tidak diubah. */}
+      <DetailPopup open={hitung} onClose={() => setHitung(false)} title="Coba hitung potongan" testId="cutloss-jendela"
+        subtitle="Contoh saja, tidak ada yang disimpan" maxWidth="max-w-2xl">
+        <CutlossSimulator />
+      </DetailPopup>
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.name || ""} testId="policy-rincian"
+        badges={buka ? <StatusBadge tone={TONE_CAKUPAN[buka.scope]} label={CAKUPAN[buka.scope] || buka.scope} testId={`policy-scope-${buka.scope}`} /> : null}
+        maxWidth="max-w-xl" footer={buka && canManage ? tombol(buka, "-rincian") : null}>
+        {buka ? (
+          <Rincian isi={[
+            ["Berlaku untuk", berlakuUntuk(buka, customers)],
+            ["Batas waktu", `${buka.window_days ?? 0} hari sejak surat jalan`],
+            ["Lewat batas waktu", buka.enforce_window ? "Retur ditolak" : "Hanya diperingatkan"],
+            ["Batas pemasok", buka.link_to_supplier_window ? "Disamakan dengan batas retur pemasok" : "Tidak disamakan"],
+            ["Pemeriksaan barang", buka.require_inspection ? "Wajib" : "Boleh dilewati"],
+            ["Biaya restok", `${Number(buka.restocking_fee_pct || 0).toLocaleString("id-ID")}%`],
+            ["Jenis retur", namaDari(RETURN_TYPES, buka.allowed_return_types)],
+            ["Penyelesaian", namaDari(OUTCOMES, buka.allowed_outcomes)],
+            ["Syarat kondisi barang", buka.condition_requirements || "Tidak ditulis"],
+            ["Catatan", buka.notes || "Tidak ada"],
+          ]} />
+        ) : null}
+      </DetailPopup>
+
       <FormModal
         open={showForm && canManage}
         onClose={() => { setShowForm(false); setEditId(null); }}
-        title={editId ? "Ubah Kebijakan Retur" : "Kebijakan Retur Baru"}
-        subtitle="Jendela retur, biaya restok, jenis retur & penyelesaian yang diizinkan"
+        title={editId ? "Ubah kebijakan retur" : "Kebijakan retur baru"}
         icon={ShieldCheck}
         size="lg"
         testId="policy-form"
         onSubmit={submit}
-        submitLabel={editId ? "Simpan Perubahan" : "Buat Kebijakan"}
+        submitLabel={editId ? "Simpan perubahan" : "Buat kebijakan"}
         submitTestId="submit-policy-button"
         cancelTestId="cancel-policy-button"
-        error={error}
+        error={formErr}
+        busy={busy}
       >
         <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Nama Kebijakan" req>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Nama kebijakan" req>
                 <input data-testid="policy-name-input" value={form.name} className="field"
                   onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="mis. Retur Standar 30 Hari" />
               </Field>
-              <Field label="Cakupan">
+              <Field label="Berlaku untuk">
                 <KNSelect data-testid="policy-scope-select" value={form.scope} className="field"
                   onValueChange={(v) => setForm({ ...form, scope: v, scope_ref: "" })}
-                  options={[{ value: "global", label: "Umum (semua transaksi)" },
-                    { value: "category", label: "Per Kategori" }, { value: "customer", label: "Per Pelanggan" }]} />
+                  options={[{ value: "global", label: "Semua transaksi" },
+                    { value: "category", label: "Satu kategori" }, { value: "customer", label: "Satu pelanggan" }]} />
               </Field>
               {form.scope !== "global" && (
                 <Field label={form.scope === "category" ? "Kategori" : "Pelanggan"} req>
@@ -196,22 +257,22 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
                     placeholder="Pilih..." options={scopeRefOptions} />
                 </Field>
               )}
-              <Field label="Jendela Retur (hari)">
+              <Field label="Batas waktu retur (hari)">
                 <input data-testid="policy-window-input" type="number" min="0" className="field"
                   value={form.window_days} onChange={(e) => setForm({ ...form, window_days: e.target.value })} placeholder={String(defaultWindow)} />
-                <p className="mt-1 text-[11px] text-[#6B6B73]" data-testid="policy-window-hint">Batas umum saat ini {defaultWindow} hari dari Surat Jalan — isi angka lain bila kebijakan ini berbeda.</p>
+                <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="policy-window-hint">Batas umum saat ini {defaultWindow} hari sejak surat jalan.</p>
               </Field>
-              <Field label="Biaya Restok (%)">
+              <Field label="Biaya restok (%)">
                 <input data-testid="policy-restocking-input" type="number" min="0" max="100" step="0.1" className="field tabular-nums"
                   value={form.restocking_fee_pct} onChange={(e) => setForm({ ...form, restocking_fee_pct: e.target.value })} placeholder="0" />
               </Field>
             </div>
 
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1.5">Jenis Retur yang Diizinkan</label>
+              <span className="form-label mb-1.5 block">Jenis retur yang boleh</span>
               <div className="flex flex-wrap gap-3">
                 {RETURN_TYPES.map((t) => (
-                  <label key={t.value} className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                  <label key={t.value} className="flex min-h-[32px] cursor-pointer items-center gap-2 text-fs-13">
                     <input type="checkbox" data-testid={`policy-type-${t.value}`}
                       checked={form.allowed_return_types.includes(t.value)} onChange={() => toggle("allowed_return_types", t.value)} />
                     {t.label}
@@ -220,10 +281,10 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
               </div>
             </div>
             <div>
-              <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1.5">Penyelesaian yang Diizinkan</label>
+              <span className="form-label mb-1.5 block">Penyelesaian yang boleh</span>
               <div className="flex flex-wrap gap-3">
                 {OUTCOMES.map((o) => (
-                  <label key={o.value} className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                  <label key={o.value} className="flex min-h-[32px] cursor-pointer items-center gap-2 text-fs-13">
                     <input type="checkbox" data-testid={`policy-outcome-${o.value}`}
                       checked={form.allowed_outcomes.includes(o.value)} onChange={() => toggle("allowed_outcomes", o.value)} />
                     {o.label}
@@ -233,89 +294,38 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
             </div>
 
             <div className="flex flex-wrap gap-4 pt-1">
-              <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+              <label className="flex min-h-[32px] cursor-pointer items-center gap-2 text-fs-13">
                 <input type="checkbox" data-testid="policy-require-inspection"
                   checked={form.require_inspection} onChange={(e) => setForm({ ...form, require_inspection: e.target.checked })} />
-                Inspeksi wajib
+                Barang wajib diperiksa
               </label>
-              <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+              <label className="flex min-h-[32px] cursor-pointer items-center gap-2 text-fs-13">
                 <input type="checkbox" data-testid="policy-enforce-window"
                   checked={form.enforce_window} onChange={(e) => setForm({ ...form, enforce_window: e.target.checked })} />
-                Tolak bila di luar jendela retur (bukan hanya peringatan)
+                Tolak bila lewat batas waktu (bukan hanya peringatan)
               </label>
-              <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+              <label className="flex min-h-[32px] cursor-pointer items-center gap-2 text-fs-13">
                 <input type="checkbox" data-testid="policy-link-supplier"
                   checked={form.link_to_supplier_window} onChange={(e) => setForm({ ...form, link_to_supplier_window: e.target.checked })} />
-                Samakan tenggat dengan batas retur supplier
+                Samakan batas waktu dengan batas retur pemasok
               </label>
             </div>
 
-            <Field label="Syarat Kondisi Barang">
+            <Field label="Syarat kondisi barang">
               <input data-testid="policy-condition-input" className="field" value={form.condition_requirements}
                 onChange={(e) => setForm({ ...form, condition_requirements: e.target.value })} placeholder="mis. kondisi asli, sertakan bukti foto" />
             </Field>
             <Field label="Catatan">
               <textarea data-testid="policy-notes-input" className="field" rows="2" value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Catatan kebijakan..." />
+                onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="mis. disepakati bersama tim penjualan" />
             </Field>
         </div>
       </FormModal>
 
-      {/* Audit UI 24 Okt (037) — tabel grid buatan sendiri → .table-container + .data-table: di HP kepala kolom
-          tidak lagi bertumpuk ("NAMA / / SCOPE"), tabel digeser horizontal dan tombol aksi tetap terjangkau. */}
-      <div className="section-card">
-        {srch.toolbar}
-        {loading ? (
-          <div className="py-10 text-center text-[12px] text-[#6B6B73]">Memuat kebijakan...</div>
-        ) : srch.shown.length === 0 ? (
-          <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="policy-empty">
-            <ScrollText className="mx-auto mb-2 text-gray-300" size={28} />
-            <p>Belum ada kebijakan retur. {canManage ? "Buat kebijakan pertama." : ""}</p>
-          </div>
-        ) : (
-          <div className="table-container !rounded-none !border-x-0 !border-b-0">
-            <table className="data-table" style={{ minWidth: 640 }}>
-              <thead>
-                <tr className="whitespace-nowrap">
-                  <th>Nama / Cakupan</th><th>Jendela</th><th>Inspeksi</th><th>Jenis / Restok</th><th className="text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {srch.pageRows.map((p) => (
-                  <tr key={p.id} data-testid={`policy-row-${p.id}`}>
-                    <td>
-                      <p className="text-[12px] font-semibold flex flex-wrap items-center gap-1.5">{p.name} <ScopePill scope={p.scope} /></p>
-                      <p className="text-[11px] text-[#6B6B73]">{p.scope_ref || "semua transaksi"}</p>
-                    </td>
-                    <td className="text-[11.5px] tabular-nums whitespace-nowrap">{p.window_days} hari</td>
-                    <td>{p.require_inspection
-                      ? <span className="status-pill pill-success"><ShieldCheck size={9} className="inline" /> Wajib</span>
-                      : <span className="status-pill pill-muted">Opsional</span>}</td>
-                    <td>
-                      <p className="text-[11px] text-[#6B6B73]">{(p.allowed_return_types || []).length} jenis · restok {Number(p.restocking_fee_pct || 0)}%</p>
-                      {p.enforce_window && <p className="text-[11px] text-[#A05000]">di luar jendela ditolak</p>}
-                    </td>
-                    <td className="text-right whitespace-nowrap">
-                      {canManage && (
-                        <span className="inline-flex items-center justify-end gap-1">
-                          <button data-testid={`edit-policy-${p.id}`} onClick={() => openEdit(p)} className="icon-button" title="Ubah"><Pencil size={13} /></button>
-                          <button data-testid={`delete-policy-${p.id}`} onClick={() => setDelTarget(p)} className="icon-button text-red-400 hover:text-red-600" title="Nonaktifkan"><Power size={13} /></button>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {srch.pager}
-      </div>
-
       <ConfirmModal
         open={!!delTarget}
-        title={`Nonaktifkan "${delTarget?.name || "Kebijakan"}"`}
-        message="Kebijakan yang dinonaktifkan tidak lagi dipakai untuk evaluasi retur baru."
+        title={`Nonaktifkan "${delTarget?.name || "Kebijakan"}"?`}
+        message="Retur baru tidak lagi memakai kebijakan ini dan kembali ke kebijakan yang lebih umum. Retur yang sudah ada tidak berubah."
         confirmLabel="Nonaktifkan" danger
         onConfirm={() => doDelete(delTarget)} onCancel={() => setDelTarget(null)}
         testId="policy-delete-modal"
@@ -327,9 +337,7 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
 function Field({ label, req, children }) {
   return (
     <div>
-      <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">
-        {label} {req && <span className="req">*</span>}
-      </label>
+      <span className="form-label mb-1 block">{label} {req && <span className="text-kn-danger-text">*</span>}</span>
       {children}
     </div>
   );

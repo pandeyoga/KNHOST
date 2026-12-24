@@ -16,6 +16,7 @@ Satu pintu API untuk seluruh konfigurasi sistem:
 KF-T1 — wewenang: UBAH = Admin atau izin `entry.permission` (`_may_edit`); BACA = Admin, `settings.view`, atau yang
 boleh mengubah kunci itu (`_may_read`). Tanpa satu pun kunci terbaca → 403 (B1); kunci/kelompok di luar → 403 (B2).
 """
+import asyncio
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
@@ -175,6 +176,15 @@ def _assert_any_readable(user: Dict[str, Any], perms: Dict[str, List[str]]) -> L
     return groups
 
 
+def _kumpulan(group: str, tema: str) -> List[Dict[str, Any]]:
+    """G7-L6 — butir untuk satu layar pengaturan: beberapa kelompok sekaligus (`group` dipisah koma) dan/atau satu tema
+    lintas kelompok (`persetujuan` · `pengingat` · `toleransi`), tanpa butir ganda, urut katalog."""
+    pilih = {e["key"] for g in group.split(",") if g.strip() for e in registry.by_group(g.strip())}
+    if tema:
+        pilih |= {e["key"] for e in registry.all_entries() if tema in registry.themes_for(e["key"])}
+    return [e for e in registry.all_entries() if e["key"] in pilih]
+
+
 async def _global_write_allowed(request: Request) -> bool:
     from entity_scope import entity_ctx
     return (await entity_ctx(request)).is_cross_entity
@@ -231,8 +241,10 @@ async def read_registry(request: Request, group: str = "", q: str = "") -> Dict[
 async def read_effective(request: Request, group: str = "", q: str = "",
                          entity_id: str = "", customer_id: str = "", supplier_id: str = "",
                          product_id: str = "", document_id: str = "", scope: str = "",
-                         location_id: str = "") -> Dict[str, Any]:
+                         location_id: str = "", tema: str = "") -> Dict[str, Any]:
     """Nilai efektif + lapisan asal untuk satu grup (atau hasil pencarian).
+
+    G7-L6 — `group` boleh beberapa id dipisah koma, `tema` menambah semua kunci bertema itu dari kelompok lain.
 
     KF-T5 — `scope` (`customer` · `product`): hanya kunci yang bisa dibedakan per pelanggan/barang, tiap butir ditambah
     `layer_value` (nilai milik `customer_id`/`product_id` itu, atau `null`) dan `inherited_value` (nilai PT/grup).
@@ -242,7 +254,11 @@ async def read_effective(request: Request, group: str = "", q: str = "",
     user = await current_user(request)
     perms = await _allowed(user)
     groups = _assert_any_readable(user, perms)
-    if group and not q and not any(_may_read(e, user, perms) for e in registry.by_group(group)):
+    isi = _kumpulan(group, tema) if (tema or "," in group) and not q else None   # G7-L6
+    if isi is not None:
+        if not any(_may_read(e, user, perms) for e in isi):
+            raise _deny_group(group.split(",")[0])
+    elif group and not q and not any(_may_read(e, user, perms) for e in registry.by_group(group)):
         raise _deny_group(group)
     group = registry.resolve_group_id(group)[0] if group else ""
     lihat_pt: List[str] = []
@@ -272,7 +288,7 @@ async def read_effective(request: Request, group: str = "", q: str = "",
     await resolver.apply_due_values()      # aktifkan perubahan berjadwal yang jatuh tempo
     ctx = {"entity_id": entity_id, "customer_id": customer_id, "supplier_id": supplier_id,
            "product_id": product_id, "document_id": document_id, "location_id": location_id}
-    items = await resolver.resolve_group(group or None, ctx, term=q)
+    items = await resolver.resolve_group(group or None, ctx, term=q, entries=isi)
     items = [it for it in items if _may_read(registry.get(it["key"]), user, perms)]
     for it in items:
         it["can_edit"] = _can_edit(registry.get(it["key"]) or it, user, perms)
@@ -496,8 +512,8 @@ async def cancel_scheduled_value(payload: ConfigCancelScheduledIn, request: Requ
 @router.get("/history")
 async def read_history(request: Request, key: str = "", scope_type: str = "",
                        scope_id: str = "", limit: int = 100, group: str = "", changed_by: str = "",
-                       date_from: str = "", date_to: str = "", offset: int = 0) -> Dict[str, Any]:
-    """Riwayat perubahan konfigurasi (append-only, terbaru dulu).
+                       date_from: str = "", date_to: str = "", offset: int = 0, tema: str = "") -> Dict[str, Any]:
+    """Riwayat perubahan konfigurasi (append-only, terbaru dulu). `group`/`tema` = saringan yang sama dengan `/effective`.
 
     KF-T4 (KF-UX-19) — saringan `group` (id baru atau lama), `changed_by`, `date_from`/`date_to` (WIB), halaman `offset`;
     `total` = jumlah sebelum dipotong halaman."""
@@ -512,8 +528,8 @@ async def read_history(request: Request, key: str = "", scope_type: str = "",
         _assert_any_readable(user, perms)
     full = _full_reader(user, perms)
     keys: Optional[List[str]] = None
-    if group:
-        keys = [e["key"] for e in registry.by_group(group)]
+    if group or tema:
+        keys = [e["key"] for e in (_kumpulan(group, tema) if tema or "," in group else registry.by_group(group))]
     if not full:
         # KF-T1 — pembaca terbatas hanya melihat riwayat setting yang boleh dibacanya (disaring di kueri, jadi `total`
         # dan halaman tetap jujur).
@@ -549,7 +565,7 @@ async def read_layers(request: Request, key: str = "", scope_type: str = "") -> 
 async def read_health(request: Request) -> Dict[str, Any]:
     """Kesehatan wiring: setiap setting aktif WAJIB punya kode pembaca yang nyata."""
     await require_permission(request, "settings", "view")
-    rep = config_health.report()
+    rep = await asyncio.to_thread(config_health.laporan_tersimpan)
     pending = await resolver.apply_due_values()
     return {**rep, "scheduled_applied": pending}
 

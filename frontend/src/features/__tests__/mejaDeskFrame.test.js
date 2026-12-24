@@ -112,7 +112,9 @@ test("urutan kartu: berisi paling mendesak dulu, lalu kosong; grid tidak meregan
   await mount(<SalesAdminDesk currentUser={USER} onOpenDocument={() => {}} />);
   const ids = [...document.body.querySelectorAll('[data-testid^="desk-queue-"]')].map((e) => e.getAttribute("data-testid"));
   expect(ids).toEqual(["desk-queue-jatuh_tempo", "desk-queue-siap_dikonfirmasi", "desk-queue-perlu_verifikasi"]);
-  expect(q("desk-antrean").firstElementChild.className).toContain("items-start");
+  // G7-L7: antrean berisi tetap di grid yang tidak meregang; yang kosong dilipat jadi satu kotak di bawahnya.
+  expect(q("desk-queue-jatuh_tempo").parentElement.className).toContain("items-start");
+  expect(q("desk-kosong").textContent).toContain("Sudah bersih (");
   expect(q("so-tracker-stub")).toBeNull();
   await klik("desk-tabs-pantau");
   expect(q("desk-antrean")).toBeNull();                              // hanya panel aktif yang dirender

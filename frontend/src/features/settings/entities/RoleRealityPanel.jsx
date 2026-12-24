@@ -1,121 +1,85 @@
 /**
- * RoleRealityPanel — **CEK PERAN** (utang migrasi (ii) FASE E-8).
+ * RoleRealityPanel — Cek Peran (utang migrasi (ii) FASE E-8): akun mana yang perannya tidak cocok dengan pekerjaannya,
+ * dihitung dari kegiatan yang benar-benar tercatat, bukan dari jabatan.
  *
- * Menjawab pertanyaan pemilik: *"akun mana yang berperan Manajer padahal
- * pekerjaannya Admin Sales atau Finance?"* — dengan BUKTI, bukan tebakan.
- *
- * Kenapa layarnya begini:
- *  · **Kesimpulan dulu, bukti menyusul.** Baris ringkas menyebut kesimpulan +
- *    usulan; buktinya dibuka saat diminta. Daftar 40 kegiatan langsung terbuka
- *    membuat temuan yang penting tenggelam.
- *  · **Konfirmasi INLINE, bukan modal.** Mengubah wewenang orang adalah keputusan;
- *    tetapi memindahkannya ke jendela terpisah memutus bukti dari keputusannya.
- *    Di sini tombol "Yakin" muncul TEPAT di bawah buktinya.
- *  · **Label peran selalu dari registry** (`config/roles.js`) — id teknis seperti
- *    `sales_admin` tidak pernah sampai ke mata pengguna (INV-ROLE-01).
- *  · Nama badan usaha datang dari server sebagai NAMA SINGKAT saja (INV-UI-02).
+ * G7-L6 — hasilnya ditulis sebagai PETUNJUK beserta dasarnya ("Bisa dipertimbangkan jadi Finance: 141 kegiatannya semua
+ * bisa dilakukan peran itu"), bukan perintah. Klik baris membuka buktinya; di sana pula peran bisa diubah, sesudah
+ * ditanya. Akun tanpa kegiatan tidak dinilai. Label peran selalu dari registri (INV-ROLE-01).
  */
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { ShieldAlert, ShieldCheck, SplitSquareHorizontal, UserCog, ChevronDown,
-  ChevronRight, Loader2, Info, ArrowDownRight, CircleSlash } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import MetricRow from "../../../components/MetricRow";
+import OkNotice from "../../../components/OkNotice";
 import ErrorNotice from "../../../components/ErrorNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import { HelpTip } from "../../../components/ListPageParts";
 import { roleLabel, ROLE_OPTIONS } from "../../../config/roles";
 import { moduleLabel, actionLabel } from "../../../config/auditLabels";
+import { formatDate } from "../../../utils/formatters";
+import { askConfirm } from "@/services/confirmService";
+import useListSearch from "@/hooks/useListSearch";
 import { roleReality, applyRoleReality, errText } from "./entityApi";
 
 const VERDICTS = {
-  kuasa_berlebih: {
-    label: "Kuasa berlebih", icon: ShieldAlert,
-    fg: "#B45309", bg: "#FEF3C7",
-    hint: "Peran sekarang lebih tinggi daripada yang dibutuhkan pekerjaannya.",
-  },
-  pisah_tugas: {
-    label: "Perlu pisah tugas", icon: SplitSquareHorizontal,
-    fg: "#9A2222", bg: "#FDE8E8",
-    hint: "Mengerjakan dua wilayah yang sengaja dipisah — sebaiknya dua akun.",
-  },
-  di_luar_peran: {
-    label: "Di luar peran", icon: CircleSlash,
-    fg: "#6B219A", bg: "#F3E8FF",
-    hint: "Ada kegiatan yang peran sekarang tidak boleh lakukan.",
-  },
-  sesuai: {
-    label: "Sesuai", icon: ShieldCheck,
-    fg: "#1B7F4B", bg: "#E6F6EC",
-    hint: "Peran sudah pas dengan kegiatannya.",
-  },
-  tanpa_jejak: {
-    label: "Tanpa jejak", icon: Info,
-    fg: "#6B6B73", bg: "#F2F2F7",
-    hint: "Belum ada kegiatan tercatat — sengaja tidak dinilai.",
-  },
+  kuasa_berlebih: { label: "Kuasa berlebih", tone: "warning", icon: "alert",
+    hint: "Peran sekarang lebih tinggi daripada yang dibutuhkan pekerjaannya." },
+  pisah_tugas: { label: "Dua tugas yang dipisah", tone: "danger", icon: "alert",
+    hint: "Mengerjakan dua wilayah yang sengaja dipisah; sebaiknya dua akun." },
+  di_luar_peran: { label: "Di luar peran", tone: "special", icon: "alert",
+    hint: "Ada kegiatan yang tidak boleh dilakukan peran sekarang." },
+  sesuai: { label: "Sesuai", tone: "success", icon: "check", hint: "Peran sudah pas dengan kegiatannya." },
+  tanpa_jejak: { label: "Belum dinilai", tone: "neutral", icon: "dot", hint: "Belum ada kegiatan tercatat, jadi tidak dinilai." },
 };
+const PERLU = ["kuasa_berlebih", "pisah_tugas", "di_luar_peran"];
 
-const FILTERS = [
-  { key: "temuan", label: "Perlu ditinjau" },
-  { key: "", label: "Semua akun" },
-  { key: "sesuai", label: "Sesuai" },
-  { key: "tanpa_jejak", label: "Tanpa jejak" },
-];
+/** Kalimat petunjuk satu akun beserta dasarnya (murni, diuji). */
+export function petunjuk(r) {
+  const n = Number(r.activity_total || 0);
+  const usul = r.suggested_role ? roleLabel(r.suggested_role) : "";
+  if (r.verdict === "tanpa_jejak") return "Belum ada kegiatan tercatat, jadi tidak dinilai.";
+  if (r.verdict === "pisah_tugas") return `Sebaiknya dua akun: ${n} kegiatannya mencakup dua tugas yang sengaja dipisah.`;
+  if (r.verdict === "kuasa_berlebih" && usul) return `Bisa dipertimbangkan jadi ${usul}: ${n} kegiatannya semua bisa dilakukan peran itu.`;
+  if (r.verdict === "di_luar_peran") {
+    const luar = (r.evidence || []).filter((e) => e.beyond_current_role).length;
+    return `Periksa dulu: ${luar || "ada"} jenis kegiatannya di luar peran sekarang.`
+      + (usul ? ` Bila memang tugasnya, peran ${usul} mencakup semuanya.` : "");
+  }
+  return `Tidak perlu diubah: ${n} kegiatannya sesuai peran sekarang.`;
+}
 
-// UAT 24 Okt (audit UI tahap 2, G5-02) — "Lihat bukti" dulu memuat izin mentah ("wms.update/order.deliver") dan id
-// teknis contoh dokumen ("wms_d67d0d53980b · so_854aa6b2bc83"). Izin → label modul/aksi; id teknis disembunyikan
-// (nomor dokumen seperti KSC/SO-00505 tetap tampil).
+// UAT 24 Okt (G5-02) — izin ditulis dengan label modul/aksi; id teknis contoh dokumen disembunyikan.
 const permText = (perm) => String(perm || "").split("/").filter(Boolean).map((p) => {
   const [m, a] = p.split(".");
   return a ? `${moduleLabel(m)}: ${actionLabel(a, m)}` : moduleLabel(m);   // PR-T5 — label khusus pasangan
 }).join(" · ") || "—";
 const isTechId = (v) => /^[a-z][a-z0-9]*_[a-z0-9_]+$/.test(String(v || ""));
 
-function fmtDate(iso) {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("id-ID",
-      { day: "2-digit", month: "short", year: "2-digit" });
-  } catch { return "—"; }
-}
-
-function VerdictPill({ verdict, testId }) {
+function Kesimpulan({ verdict, testId }) {
   const v = VERDICTS[verdict] || VERDICTS.tanpa_jejak;
-  const Icon = v.icon;
-  return (
-    <span className="status-pill inline-flex items-center gap-1" data-testid={testId}
-          style={{ background: v.bg, color: v.fg }} title={v.hint}>
-      <Icon size={11} /> {v.label}
-    </span>
-  );
+  return <StatusBadge tone={v.tone} icon={v.icon} label={v.label} title={v.hint} testId={testId} />;
 }
 
-function SummaryChip({ label, value, tone, testId }) {
-  return (
-    <div className="rounded-md border px-2.5 py-1.5" data-testid={testId}
-         style={{ borderColor: tone.bg, background: tone.bg }}>
-      <p className="text-[9.5px] font-bold uppercase tracking-wide" style={{ color: tone.fg }}>
-        {label}
-      </p>
-      <p className="text-[15px] font-extrabold tabular-nums" style={{ color: tone.fg }}>
-        {value}
-      </p>
-    </div>
-  );
-}
-
-export default function RoleRealityPanel({ canManage = false, onChanged, onError }) {
+export default function RoleRealityPanel({ canManage = false, onChanged, onError, bantuan = null, muatUlang = null, versi = 0 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [ok, setOk] = useState("");
   const [filter, setFilter] = useState("temuan");
   const [roleFilter, setRoleFilter] = useState("");
   const [open, setOpen] = useState("");        // user_id yang buktinya dibuka
-  const [confirming, setConfirming] = useState("");  // `${userId}:${role}`
   const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await roleReality(roleFilter ? { role: roleFilter } : {});
-      setData(res);
+      setData(await roleReality(roleFilter ? { role: roleFilter } : {}));
       setError("");
     } catch (e) {
       setError(errText(e, "Gagal memuat hasil cek peran."));
@@ -124,32 +88,32 @@ export default function RoleRealityPanel({ canManage = false, onChanged, onError
     }
   }, [roleFilter]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, versi]);
 
   const rows = useMemo(() => {
     const all = Array.isArray(data?.rows) ? data.rows : [];
-    if (filter === "temuan") {
-      return all.filter((r) => ["kuasa_berlebih", "pisah_tugas", "di_luar_peran"]
-        .includes(r.verdict));
-    }
-    if (!filter) return all;
-    return all.filter((r) => r.verdict === filter);
+    if (filter === "temuan") return all.filter((r) => PERLU.includes(r.verdict));
+    return filter ? all.filter((r) => r.verdict === filter) : all;
   }, [data, filter]);
+  const daftar = useListSearch(rows, (r) => `${r.name} ${r.email} ${roleLabel(r.role)} ${r.home_entity_name || ""}`,
+    { testId: "role-reality", pageSize: 20 });
+  const baris = (data?.rows || []).find((r) => r.user_id === open) || null;
 
   const summary = data?.summary || {};
-  // G5-02 — cakupan penilaian ditampilkan DI ATAS kartu vonis (dulu hanya paragraf kecil di bawah tabel).
+  // G5-02 — cakupan penilaian selalu terlihat: kesimpulan hanya sejauh kegiatan yang sudah dikenali izinnya.
   const unmapped = Array.isArray(data?.unmapped_actions) ? data.unmapped_actions : [];
-  const coverage = unmapped.length ? {
-    mapped: Number(data?.activities_mapped || 0), unmapped: unmapped.length,
-    total: Number(data?.activities_mapped || 0) + unmapped.length,
-  } : null;
+  const dikenali = Number(data?.activities_mapped || 0);
 
-  const apply = async (row, targetRole) => {
+  const apply = async (row) => {
+    const jadi = roleLabel(row.suggested_role);
+    if (!(await askConfirm({ title: `Ubah peran ${row.name} menjadi ${jadi}?`,
+      message: "Menu dan hak aksesnya mengikuti peran baru. Semua sesinya dicabut dan ia harus masuk lagi.",
+      confirmLabel: "Ya, ubah peran", testId: "role-reality-confirm" }))) return;
     setBusy(row.user_id);
     try {
-      const res = await applyRoleReality(row.user_id, targetRole);
-      setConfirming("");
+      const res = await applyRoleReality(row.user_id, row.suggested_role);
       setOpen("");
+      setOk(onChanged ? "" : res.message);
       onChanged?.(res.message);
       await load();
     } catch (e) {
@@ -160,352 +124,109 @@ export default function RoleRealityPanel({ canManage = false, onChanged, onError
     }
   };
 
+  const rincianTemuan = [["kuasa berlebih", summary.kuasa_berlebih], ["dua tugas", summary.pisah_tugas],
+    ["di luar peran", summary.di_luar_peran]].filter(([, n]) => n > 0).map(([l, n]) => `${n} ${l}`).join(" · ");
+  const kartu = (key, label, value, hint, testId, tone) => ({ label, value: value || 0, hint, testId, tone,
+    active: filter === key, onClick: () => setFilter(filter === key ? "" : key) });
+
   return (
-    <div className="section-card" data-testid="role-reality-card">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <h2 data-testid="role-reality-title">Cek Peran</h2>
-          <span className="text-[10.5px] text-[#9A9BA3] tabular-nums"
-                data-testid="role-reality-count">
-            {summary.accounts || 0} akun diperiksa
-          </span>
-        </div>
+    <div data-testid="role-reality-card">
+      <OkNotice message={ok} onDismiss={() => setOk("")} />
+      <MetricRow testId="role-reality-summary" items={[
+        kartu("temuan", "Perlu ditinjau", summary.perlu_ditinjau, rincianTemuan, "role-reality-stat-review", "var(--kn-warning-text)"),
+        kartu("sesuai", "Sesuai", summary.sesuai, "", "role-reality-stat-ok"),
+        kartu("tanpa_jejak", "Belum dinilai", summary.tanpa_jejak, "belum ada kegiatan", "role-reality-stat-none"),
+      ]} />
+      <div className="mt-2">
+        <ListToolbar testId="role-reality-bilah" actions={muatUlang}
+          count={data ? `${daftar.shown.length} dari ${summary.accounts || 0} akun` : ""}>
+          <SearchInput value={daftar.q} onChange={daftar.setQ} placeholder="Cari nama akun" testId="role-reality-search" />
+          <FilterSelect testId="role-reality-filters" ariaLabel="Kesimpulan" value={filter} onChange={(v) => setFilter(v || "")}
+            options={[{ key: "temuan", label: "Perlu ditinjau" }, { key: "", label: "Semua akun" },
+              ...Object.entries(VERDICTS).map(([k, v]) => ({ key: k, label: v.label }))]} />
+          <FilterSelect testId="role-reality-role" ariaLabel="Peran" value={roleFilter} onChange={(v) => setRoleFilter(v || "")}
+            options={[{ key: "", label: "Semua peran" }, ...ROLE_OPTIONS.map((r) => ({ key: r.value, label: roleLabel(r.value) }))]} />
+          <HelpTip testId="role-reality-method" label="Cara peran diperiksa"
+            text={`Peran diperiksa dari pekerjaan yang benar-benar tercatat, bukan dari jabatan. ${data?.method || ""} Akun tanpa `
+              + "kegiatan tidak dinilai."} />
+          {bantuan}
+        </ListToolbar>
       </div>
+      {unmapped.length > 0 ? (
+        <p className="cfg-pita mb-2" data-testid="role-reality-coverage">
+          <span>Ini petunjuk, bukan keputusan: baru <b>{dikenali}</b> dari <b>{dikenali + unmapped.length}</b> jenis kegiatan yang
+            sudah dikenali izinnya, sisanya belum ikut menilai.</span>
+        </p>
+      ) : null}
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="role-reality-error" />
 
-      <div className="section-body">
-        {/* Penjelas metode — supaya angka di layar tidak terasa turun dari langit. */}
-        <div className="mb-3 flex flex-wrap items-start gap-2 rounded-md border border-[#C9DBF7] bg-[#F2F7FF] px-3 py-2"
-             data-testid="role-reality-method">
-          <UserCog size={14} className="mt-0.5 text-[#0058CC]" />
-          <div className="min-w-0">
-            <p className="text-[11.5px] font-bold text-[#1C1C1E]">
-              Peran diperiksa dari pekerjaan yang benar-benar tercatat, bukan dari jabatan.
+      <ResponsiveTable testId="role-reality-table" rows={daftar.pageRows} rowKey="user_id" what="akun"
+        rowTestId={(r) => `role-reality-row-${r.user_id}`} loading={loading && !data} onRowClick={(r) => setOpen(r.user_id)}
+        activeKey={open} footer={daftar.pager}
+        filtered={!!daftar.q.trim() || !!roleFilter || (filter !== "temuan" && filter !== "")}
+        onReset={() => { daftar.setQ(""); setRoleFilter(""); setFilter(""); }}
+        empty={(daftar.q.trim() || roleFilter || (filter !== "temuan" && filter !== "")) ? null : "Tidak ada akun yang perlu ditinjau. Semua peran sudah sepadan dengan pekerjaan yang tercatat."}
+        columns={[
+          { key: "name", header: "Akun", mobile: "title", render: (r) => <b title={r.email}>{r.name}</b> },
+          { key: "role", header: "Peran sekarang", mobile: "subtitle",
+            render: (r) => <span data-testid={`role-reality-current-${r.user_id}`}>{roleLabel(r.role)}</span> },
+          { key: "verdict", header: "Kesimpulan", mobile: "badge",
+            render: (r) => <Kesimpulan verdict={r.verdict} testId={`role-reality-verdict-${r.user_id}`} /> },
+          { key: "petunjuk", header: "Petunjuk dan dasarnya", wrap: true, priority: 1,
+            render: (r) => <span data-testid={`role-reality-suggest-${r.user_id}`}>{petunjuk(r)}</span> },
+          { key: "home_entity_name", header: "PT utama", priority: 3,
+            render: (r) => <span data-testid={`role-reality-entity-${r.user_id}`}
+              title={(r.entity_names || []).join(", ")}>{r.home_entity_name || "—"}</span> },
+        ]} />
+
+      {/* G5-02 — daftar kode kegiatan yang belum dikenali: rincian teknis, terlipat. */}
+      {unmapped.length > 0 && (
+        <details className="mt-2 text-fs-12 text-kn-text-2" data-testid="role-reality-unmapped">
+          <summary className="cursor-pointer">Daftar teknis kegiatan yang belum dikenali ({unmapped.length})</summary>
+          <p className="mt-1 break-words">{unmapped.map((u) => u.action).join(", ")}</p>
+        </details>
+      )}
+
+      <DetailPopup open={!!baris} onClose={() => setOpen("")} title={baris?.name || ""} testId="role-reality-rincian"
+        maxWidth="max-w-4xl" badges={baris ? <Kesimpulan verdict={baris.verdict} /> : null}
+        subtitle={baris ? [roleLabel(baris.role), baris.email, baris.home_entity_name].filter(Boolean).join(" · ") : ""}
+        footer={baris && canManage && baris.suggested_role ? (
+          <Button icon={ShieldCheck} sibuk={busy === baris.user_id} testId={`role-reality-apply-${baris.user_id}`}
+            onClick={() => apply(baris)}>Ubah peran jadi {roleLabel(baris.suggested_role)}</Button>
+        ) : null}>
+        {baris ? (
+          <div className="grid gap-3">
+            <p className="text-fs-14" data-testid={`role-reality-headline-${baris.user_id}`}>{petunjuk(baris)}</p>
+            <p className="text-fs-13 text-kn-text-2" data-testid={`role-reality-domains-${baris.user_id}`}>
+              Yang dikerjakan: {(baris.domains || []).map((d) => d.label).join(" · ") || "belum ada kegiatan"}
             </p>
-            <p className="text-[10.5px] text-[#6B6B73]">
-              {data?.method
-                || "Jejak diambil dari catatan audit dan pembuat dokumen, lalu diterjemahkan "
-                   + "ke izin yang dibutuhkan."}{" "}
-              Akun tanpa jejak <strong>tidak</strong> dinilai — sistem tidak menebak.
-            </p>
-          </div>
-        </div>
-
-        {coverage && (
-          <div className="mb-2 flex items-start gap-2 rounded-md border border-[#F5D9A8] bg-[#FFF8EC] px-3 py-2 text-[11.5px] text-[#8C4A00]"
-               data-testid="role-reality-coverage">
-            <Info size={14} className="mt-0.5 shrink-0" />
-            <span>
-              Kesimpulan dihitung dari <b className="tabular-nums">{coverage.mapped}</b> dari{" "}
-              <b className="tabular-nums">{coverage.total}</b> jenis kegiatan yang tercatat;{" "}
-              {coverage.unmapped} jenis lainnya belum dipetakan ke izin sehingga belum ikut menilai.
-            </span>
-          </div>
-        )}
-
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
-             data-testid="role-reality-summary">
-          <SummaryChip label="Perlu ditinjau" value={summary.perlu_ditinjau || 0}
-                       tone={{ fg: "#9A2222", bg: "#FDE8E8" }}
-                       testId="role-reality-stat-review" />
-          <SummaryChip label="Kuasa berlebih" value={summary.kuasa_berlebih || 0}
-                       tone={VERDICTS.kuasa_berlebih}
-                       testId="role-reality-stat-over" />
-          <SummaryChip label="Pisah tugas" value={summary.pisah_tugas || 0}
-                       tone={VERDICTS.pisah_tugas}
-                       testId="role-reality-stat-split" />
-          <SummaryChip label="Di luar peran" value={summary.di_luar_peran || 0}
-                       tone={VERDICTS.di_luar_peran}
-                       testId="role-reality-stat-beyond" />
-          <SummaryChip label="Sesuai" value={summary.sesuai || 0}
-                       tone={VERDICTS.sesuai} testId="role-reality-stat-ok" />
-          <SummaryChip label="Tanpa jejak" value={summary.tanpa_jejak || 0}
-                       tone={VERDICTS.tanpa_jejak} testId="role-reality-stat-none" />
-        </div>
-
-        <div className="mb-2 flex flex-wrap items-center gap-1.5"
-             data-testid="role-reality-filters">
-          {FILTERS.map((f) => (
-            <button key={f.key || "all"} type="button"
-                    data-testid={`role-reality-filter-${f.key || "all"}`}
-                    onClick={() => setFilter(f.key)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                      filter === f.key ? "bg-[#0058CC] text-white"
-                        : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-              {f.label}
-            </button>
-          ))}
-          <span className="mx-1 h-4 w-px bg-[#E5E5EA]" />
-          <button type="button" data-testid="role-reality-role-all"
-                  onClick={() => setRoleFilter("")}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                    !roleFilter ? "bg-[#0058CC] text-white"
-                      : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-            Semua peran
-          </button>
-          {ROLE_OPTIONS.map((r) => (
-            <button key={r.value} type="button"
-                    data-testid={`role-reality-role-${r.value}`}
-                    onClick={() => setRoleFilter(r.value)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                      roleFilter === r.value ? "bg-[#0058CC] text-white"
-                        : "border border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-              {roleLabel(r.value)}
-            </button>
-          ))}
-        </div>
-
-        <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
-                     testId="role-reality-error" />
-
-        {loading ? (
-          <div className="grid gap-2" data-testid="role-reality-loading">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-14 animate-pulse rounded bg-[#F5F5F7]" />
-            ))}
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="py-10 text-center" data-testid="role-reality-empty">
-            <ShieldCheck size={22} className="mx-auto mb-2 text-[#1B7F4B]" />
-            <p className="text-[12.5px] font-semibold text-[#1C1C1E]">
-              {filter === "temuan"
-                ? "Tidak ada akun yang perlu ditinjau."
-                : "Tidak ada akun pada saringan ini."}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#8E8E93]">
-              {filter === "temuan"
-                ? "Semua peran sudah sepadan dengan pekerjaan yang tercatat."
-                : "Ubah saringan di atas untuk melihat akun lain."}
-            </p>
-            {filter === "temuan" && (
-              <button type="button" className="secondary-button mt-3 !text-[11px]"
-                      data-testid="role-reality-empty-showall"
-                      onClick={() => setFilter("")}>
-                Lihat semua akun
-              </button>
+            {(baris.split || []).length > 0 && (
+              <div data-testid={`role-reality-split-${baris.user_id}`}>
+                <p className="text-fs-13 font-semibold">Pembagian tugas yang disarankan</p>
+                {baris.split.map((s) => (
+                  <p key={s.domain} className="text-fs-13">
+                    {s.domain_label}: <b>{s.suggested_role ? roleLabel(s.suggested_role) : "perlu peran khusus"}</b>{" "}
+                    <span className="text-kn-text-2">({(s.activities || []).join(", ")})</span>
+                  </p>
+                ))}
+              </div>
             )}
+            <ResponsiveTable testId={`role-reality-evidence-${baris.user_id}`} rows={baris.evidence || []} rowKey="key"
+              rowTestId={(e) => `role-reality-ev-${baris.user_id}-${e.key}`}
+              empty="Tidak ada kegiatan tercatat, jadi tidak ada saran perubahan peran."
+              columns={[
+                { key: "label", header: "Kegiatan", mobile: "title", wrap: true, render: (e) => (
+                  <>{e.label}{e.beyond_current_role ? <span className="badge-purple ml-1">di luar peran sekarang</span> : null}</>
+                ) },
+                { key: "count", header: "Kali", align: "right", mobile: "amount" },
+                { key: "last_at", header: "Terakhir", mobile: "subtitle", render: (e) => formatDate(e.last_at) },
+                { key: "permission", header: "Izin yang dipakai", wrap: true, render: (e) => permText(e.permission) },
+                { key: "samples", header: "Contoh dokumen", wrap: true,
+                  render: (e) => (e.samples || []).filter((x) => !isTechId(x)).join(" · ") || "—" },
+              ]} />
           </div>
-        ) : (
-          <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-            <table className="w-full text-[12px]" data-testid="role-reality-table">
-              <thead>
-                <tr className="border-b border-[#EFF0F2] bg-[#FAFBFC] text-left text-[10px] font-bold uppercase text-[#8E8E93]">
-                  <th className="px-3 py-2">Akun</th>
-                  <th className="px-3 py-2">Peran sekarang</th>
-                  <th className="px-3 py-2">Yang ia kerjakan</th>
-                  <th className="px-3 py-2">Kesimpulan</th>
-                  <th className="px-3 py-2">Usulan</th>
-                  <th className="px-3 py-2 text-right">Bukti</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const expanded = open === r.user_id;
-                  const confirmKey = `${r.user_id}:${r.suggested_role}`;
-                  return (
-                    <Fragment key={r.user_id}>
-                      <tr data-testid={`role-reality-row-${r.user_id}`}
-                          className="border-b border-[#F5F5F7] hover:bg-[#FAFBFF]">
-                        <td className="px-3 py-2">
-                          <p className="font-semibold text-[#1C1C1E]">{r.name}</p>
-                          <p className="text-[10px] text-[#9A9BA3]">{r.email}</p>
-                          <p className="text-[9.5px] text-[#9A9BA3]"
-                             data-testid={`role-reality-entity-${r.user_id}`}>
-                            {r.home_entity_name}
-                            {(r.entity_names || []).length > 1
-                              && ` · ditugaskan: ${r.entity_names.join(", ")}`}
-                          </p>
-                        </td>
-                        <td className="px-3 py-2 font-semibold text-[#3C3C43]"
-                            data-testid={`role-reality-current-${r.user_id}`}>
-                          {roleLabel(r.role)}
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="flex flex-wrap gap-1"
-                               data-testid={`role-reality-domains-${r.user_id}`}>
-                            {(r.domains || []).length === 0 ? (
-                              <span className="text-[10.5px] text-[#9A9BA3]">
-                                belum ada kegiatan
-                              </span>
-                            ) : r.domains.map((d) => (
-                              <span key={d.key}
-                                    className="rounded bg-[#F2F2F7] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#3C3C43]">
-                                {d.label}
-                              </span>
-                            ))}
-                          </div>
-                          <p className="mt-0.5 text-[9.5px] text-[#9A9BA3] tabular-nums">
-                            {r.activity_total} kegiatan tercatat
-                          </p>
-                        </td>
-                        <td className="px-3 py-2">
-                          <VerdictPill verdict={r.verdict}
-                                       testId={`role-reality-verdict-${r.user_id}`} />
-                        </td>
-                        <td className="px-3 py-2" data-testid={`role-reality-suggest-${r.user_id}`}>
-                          {r.suggested_role ? (
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#0058CC]">
-                              <ArrowDownRight size={12} /> {roleLabel(r.suggested_role)}
-                            </span>
-                          ) : r.verdict === "pisah_tugas" ? (
-                            <span className="text-[10.5px] font-semibold text-[#9A2222]">
-                              dua akun
-                            </span>
-                          ) : (
-                            <span className="text-[10.5px] text-[#9A9BA3]">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <button type="button"
-                                  className="secondary-button !py-1 !px-2 !text-[10.5px]"
-                                  data-testid={`role-reality-toggle-${r.user_id}`}
-                                  onClick={() => setOpen(expanded ? "" : r.user_id)}>
-                            {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                            {expanded ? "Tutup" : "Lihat bukti"}
-                          </button>
-                        </td>
-                      </tr>
-
-                      {expanded && (
-                        <tr className="border-b border-[#F5F5F7] bg-[#FCFCFD]">
-                          <td colSpan={6} className="px-3 py-3">
-                            <p className="mb-2 text-[11.5px] font-semibold text-[#1C1C1E]"
-                               data-testid={`role-reality-headline-${r.user_id}`}>
-                              {r.headline}
-                            </p>
-
-                            {(r.evidence || []).length === 0 ? (
-                              <p className="text-[11px] text-[#8E8E93]"
-                                 data-testid={`role-reality-evidence-empty-${r.user_id}`}>
-                                Tidak ada jejak kegiatan untuk akun ini, jadi tidak ada
-                                usulan perubahan peran.
-                              </p>
-                            ) : (
-                              <div className="overflow-hidden rounded border border-[#EFF0F2]">
-                                <table className="w-full text-[11px]"
-                                       data-testid={`role-reality-evidence-${r.user_id}`}>
-                                  <thead>
-                                    <tr className="bg-[#F7F8FA] text-left text-[9.5px] font-bold uppercase text-[#8E8E93]">
-                                      <th className="px-2 py-1.5">Kegiatan</th>
-                                      <th className="px-2 py-1.5">Wilayah kerja</th>
-                                      <th className="px-2 py-1.5">Izin yang dipakai</th>
-                                      <th className="px-2 py-1.5 text-right">Kali</th>
-                                      <th className="px-2 py-1.5">Terakhir</th>
-                                      <th className="px-2 py-1.5">Contoh dokumen</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {r.evidence.map((e) => (
-                                      <tr key={e.key}
-                                          className="border-t border-[#F5F5F7]"
-                                          data-testid={`role-reality-ev-${r.user_id}-${e.key}`}>
-                                        <td className="px-2 py-1.5 font-semibold text-[#1C1C1E]">
-                                          {e.label}
-                                          {e.beyond_current_role && (
-                                            <span className="ml-1 rounded bg-[#F3E8FF] px-1 text-[9px] font-bold text-[#6B219A]">
-                                              di luar peran sekarang
-                                            </span>
-                                          )}
-                                        </td>
-                                        <td className="px-2 py-1.5 text-[#6B6B73]">
-                                          {e.domain_label}
-                                        </td>
-                                        <td className="px-2 py-1.5 text-[#8E8E93]" title={e.permission}>
-                                          {permText(e.permission)}
-                                        </td>
-                                        <td className="px-2 py-1.5 text-right tabular-nums text-[#3C3C43]">
-                                          {e.count}
-                                        </td>
-                                        <td className="px-2 py-1.5 tabular-nums text-[#6B6B73]">
-                                          {fmtDate(e.last_at)}
-                                        </td>
-                                        <td className="px-2 py-1.5 text-[#6B6B73]">
-                                          {(e.samples || []).filter((x) => !isTechId(x)).join(" · ") || "—"}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-
-                            {(r.split || []).length > 0 && (
-                              <div className="mt-2 rounded border border-[#F5D6D6] bg-[#FFF8F8] px-2.5 py-2"
-                                   data-testid={`role-reality-split-${r.user_id}`}>
-                                <p className="text-[11px] font-bold text-[#9A2222]">
-                                  Usulan pemisahan tugas
-                                </p>
-                                {r.split.map((s) => (
-                                  <p key={s.domain} className="text-[10.5px] text-[#6B6B73]">
-                                    <strong>{s.domain_label}</strong> →{" "}
-                                    {s.suggested_role
-                                      ? roleLabel(s.suggested_role)
-                                      : "perlu peran khusus"}{" "}
-                                    <span className="text-[#9A9BA3]">
-                                      ({(s.activities || []).join(", ")})
-                                    </span>
-                                  </p>
-                                ))}
-                              </div>
-                            )}
-
-                            {canManage && r.suggested_role && (
-                              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                                {confirming === confirmKey ? (
-                                  <>
-                                    <span className="text-[11px] font-semibold text-[#9A2222]"
-                                          data-testid={`role-reality-confirm-text-${r.user_id}`}>
-                                      Ubah peran {r.name} menjadi{" "}
-                                      {roleLabel(r.suggested_role)}? Semua sesinya
-                                      dicabut dan ia harus masuk lagi.
-                                    </span>
-                                    <button type="button" className="primary-button !py-1 !text-[11px]"
-                                            disabled={busy === r.user_id}
-                                            data-testid={`role-reality-confirm-${r.user_id}`}
-                                            onClick={() => apply(r, r.suggested_role)}>
-                                      {busy === r.user_id
-                                        ? <Loader2 size={12} className="animate-spin" />
-                                        : null}
-                                      Ya, ubah peran
-                                    </button>
-                                    <button type="button" className="secondary-button !py-1 !text-[11px]"
-                                            data-testid={`role-reality-cancel-${r.user_id}`}
-                                            onClick={() => setConfirming("")}>
-                                      Batal
-                                    </button>
-                                  </>
-                                ) : (
-                                  <button type="button" className="primary-button !py-1 !text-[11px]"
-                                          data-testid={`role-reality-apply-${r.user_id}`}
-                                          onClick={() => setConfirming(confirmKey)}>
-                                    Terapkan usulan: {roleLabel(r.suggested_role)}
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* G5-02 — daftar kode kegiatan (±280 kode snake_case) dulu tampil sebagai dinding teks 10px di SEMUA saringan;
-            kini terlipat sebagai rincian teknis untuk admin. */}
-        {unmapped.length > 0 && (
-          <details className="mt-2 text-[10.5px] text-[#6B6B73]" data-testid="role-reality-unmapped">
-            <summary className="cursor-pointer font-semibold">
-              Lihat daftar teknis kegiatan yang belum dipetakan ({unmapped.length})
-            </summary>
-            <p className="mt-1 break-words font-mono text-[10px] text-[#9A9BA3]">
-              {unmapped.map((u) => u.action).join(", ")}
-            </p>
-          </details>
-        )}
-      </div>
+        ) : null}
+      </DetailPopup>
     </div>
   );
 }

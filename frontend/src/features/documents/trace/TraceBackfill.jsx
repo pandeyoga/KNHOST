@@ -1,98 +1,50 @@
 /**
- * TraceBackfill — FASE G-4 · **Susun Ulang Relasi** untuk dokumen lama (admin).
- *
- * Data yang lahir sebelum fase ini tidak menyimpan `refs[]`. Alat ini membentuk
- * relasi dari kolom penghubung yang MEMANG sudah ada (mis. `shipments.order_id`) —
- * tidak mengarang relasi.
- *
- * UX yang disengaja: tombol pertama adalah **Periksa dulu (dry-run)** yang tidak
- * mengubah satu pun dokumen. Tombol terapkan baru muncul setelah user melihat
- * berapa relasi yang akan ditambahkan — supaya tidak ada aksi tulis "tak terlihat".
+ * TraceBackfill — "Susun ulang relasi dokumen lama" (alat admin, `pdf_template.manage`; M42: di luar kolom kerja, kini jendela
+ * dari menu Lainnya). Membentuk tautan dari kolom penghubung yang MEMANG sudah ada; tidak mengarang relasi.
+ * Periksa dulu tidak mengubah data; tombol terapkan baru muncul sesudah jumlah tautannya terlihat.
  */
 import { useState } from "react";
-import { CheckCircle2, Database, Loader2, PlayCircle, SearchCheck } from "lucide-react";
+import { CheckCircle2, SearchCheck } from "lucide-react";
+import Button from "../../../components/Button";
+import FormModal from "../../../components/FormModal";
+import OkNotice from "../../../components/OkNotice";
 import { errText, runBackfill } from "./traceApi";
 
-export default function TraceBackfill({ onDone }) {
+export default function TraceBackfill({ onDone, onClose }) {
   const [busy, setBusy] = useState("");
   const [dry, setDry] = useState(null);
   const [applied, setApplied] = useState(null);
   const [err, setErr] = useState("");
 
-  const check = async () => {
-    setBusy("dry"); setErr(""); setApplied(null);
-    try { setDry(await runBackfill(true)); }
-    catch (e) { setErr(errText(e, "Gagal memeriksa relasi.")); }
-    finally { setBusy(""); }
+  const jalankan = async (nama, kerja, gagal) => {
+    setBusy(nama); setErr("");
+    try { await kerja(); } catch (e) { setErr(errText(e, gagal)); } finally { setBusy(""); }
   };
-
-  const apply = async () => {
-    setBusy("apply"); setErr("");
-    try {
-      const res = await runBackfill(false);
-      setApplied(res);
-      setDry(await runBackfill(true));
-      if (onDone) onDone(res);
-    } catch (e) { setErr(errText(e, "Gagal menyusun relasi.")); }
-    finally { setBusy(""); }
-  };
+  const check = () => jalankan("dry", async () => { setApplied(null); setDry(await runBackfill(true)); }, "Gagal memeriksa relasi.");
+  const apply = () => jalankan("apply", async () => {
+    const res = await runBackfill(false);
+    setApplied(res);
+    setDry(await runBackfill(true));
+    if (onDone) onDone(res);
+  }, "Gagal menyusun relasi.");
+  const ada = Number(dry?.would_add) > 0;
 
   return (
-    <section className="section-card" data-testid="trace-backfill">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <Database size={14} className="text-[#0058CC]" />
-          <h3 className="text-[12.5px] font-bold">Susun Ulang Relasi Dokumen Lama</h3>
+    <FormModal open onClose={onClose} size="sm" title="Susun ulang relasi dokumen lama" testId="trace-backfill" busy={!!busy} error={err}
+      footer={(
+        <div className="flex justify-end gap-2">
+          <Button jenis={ada ? "biasa" : "utama"} icon={SearchCheck} sibuk={busy === "dry"} disabled={!!busy} onClick={check} testId="trace-backfill-dry">Periksa dulu</Button>
+          {ada && <Button jenis="utama" icon={CheckCircle2} sibuk={busy === "apply"} disabled={!!busy} onClick={apply} testId="trace-backfill-apply">Terapkan {dry.would_add} tautan</Button>}
         </div>
-      </div>
-      <div className="section-body space-y-2">
-        <p className="text-[11px] text-[#6B6B73]">
-          Membentuk referensi dua arah untuk dokumen yang lahir sebelum fitur ini ada.
-          Aman diulang (tidak menduplikasi). <b>Periksa dulu</b> tidak mengubah data.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="secondary-button" onClick={check}
-            disabled={busy !== ""} data-testid="trace-backfill-dry">
-            {busy === "dry" ? <Loader2 size={13} className="animate-spin" /> : <SearchCheck size={13} />}
-            Periksa dulu (tanpa mengubah)
-          </button>
-          {dry && Number(dry.would_add) > 0 && (
-            <button type="button" className="primary-button" onClick={apply}
-              disabled={busy !== ""} data-testid="trace-backfill-apply">
-              {busy === "apply" ? <Loader2 size={13} className="animate-spin" /> : <PlayCircle size={13} />}
-              Terapkan {dry.would_add} tautan
-            </button>
-          )}
+      )}>
+      <p className="text-fs-13 text-kn-text-2">Menautkan dokumen yang dibuat sebelum jejak dokumen ada. Memeriksa tidak mengubah data, dan alat ini aman dijalankan berulang.</p>
+      {dry && (
+        <div className="mt-3" data-testid="trace-backfill-result">
+          <p className="text-fs-14 font-semibold">{ada ? `${dry.would_add} tautan belum tercatat.` : "Semua relasi sudah lengkap."}</p>
+          <p className="text-fs-13 text-kn-text-2">{dry.candidates} hubungan diperiksa, {dry.skipped} dilewati karena dokumennya sudah tidak ada atau kembar.</p>
         </div>
-
-        {err && (
-          <div className="notice-bar danger !py-1.5" data-testid="trace-backfill-error">
-            <span className="text-[11.5px]">{err}</span>
-          </div>
-        )}
-
-        {dry && (
-          <div data-testid="trace-backfill-result"
-            className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2 text-[11px]">
-            <p className="font-semibold text-[#1C1C1E]">
-              {Number(dry.would_add) === 0
-                ? "Semua relasi sudah lengkap — tidak ada yang perlu ditambahkan."
-                : `${dry.would_add} tautan belum tercatat dari ${dry.candidates} kandidat.`}
-            </p>
-            <p className="text-[10.5px] text-[#6B6B73]">
-              Kandidat diperiksa: {dry.candidates} · dilewati (dokumen sudah hilang/duplikat): {dry.skipped}
-            </p>
-          </div>
-        )}
-
-        {applied && (
-          <div data-testid="trace-backfill-applied"
-            className="flex items-center gap-1.5 rounded-lg border border-[#BFE6CE] bg-[#E7F8EE] p-2 text-[11px] text-[#146c38]">
-            <CheckCircle2 size={13} />
-            <span><b>{applied.written}</b> tautan ditulis. Jalankan lagi kapan pun — hasilnya tetap sama.</span>
-          </div>
-        )}
-      </div>
-    </section>
+      )}
+      {applied && <div className="mt-3"><OkNotice message={`${applied.written} tautan ditulis.`} testId="trace-backfill-applied" /></div>}
+    </FormModal>
   );
 }

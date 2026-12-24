@@ -8,6 +8,8 @@
 import { roleLabel } from "../../config/roles";
 import { docStatusLabel } from "../../utils/docStatus";
 import { resolveView } from "../../utils/viewAlias";
+import { resolveDeepLinkTarget } from "../../config/navigationConfig";
+import { notifDocTarget } from "../notifications/notifDocTarget";
 
 // Audit UI HP (manager) — status/tahap mentah di teks notifikasi ("tahap: pending_approval") → label Indonesia.
 const STAGE_LABEL = {
@@ -39,6 +41,15 @@ export function NoBreakNumbers({ text }) {
 export const notifLink = (n) => String(n?.link || "").replace(/^\/?(\?view=)?/, "");
 export const linkView = (n) => { const l = notifLink(n); return l ? resolveView(l) : ""; };
 
+/** Dokumen yang ditunjuk notifikasi dibuka langsung, bukan hanya layarnya. `false` = tidak menunjuk dokumen, atau layarnya
+ *  tidak termasuk menu akun ini (pemanggil lalu membuka layar tautannya). */
+export function bukaDokumenNotif(n, { role, onOpenDocument }) {
+  const link = notifDocTarget(n)?.link;
+  if (!link || !onOpenDocument || !resolveDeepLinkTarget(link.view, role)) return false;
+  onOpenDocument(link);
+  return true;
+}
+
 // UAT 24 Okt (audit UI tahap 2, G5-09) — lencana "Putuskan di HP" hanya bila dokumennya BENAR-BENAR ada di daftar
 // Persetujuan HP (harga khusus via action_id, PO custom via ref/nomor) — dulu dari regex teks dan membuka tab kosong.
 const sordIdOf = (n) => (String(n.ref || "").match(/so_custom_appr:([A-Za-z0-9_]+)/) || [])[1] || "";
@@ -69,4 +80,20 @@ export function groupNotifications(rows) {
     byKey.set(k, g); groups.push(g);
   });
   return groups;
+}
+
+/** Kartu notifikasi menurut waktunya: yang bisa diputus lebih dulu, lalu Hari ini, Kemarin, Tujuh hari terakhir, Sebelumnya. */
+export function kelompokNotif(groups, perluPutus = () => false, kini = new Date()) {
+  const awalHari = new Date(kini.getFullYear(), kini.getMonth(), kini.getDate()).getTime();
+  const HARI = 86400000;
+  const kel = [
+    { id: "putuskan", judul: "Perlu Anda putuskan", isi: [] }, { id: "hari-ini", judul: "Hari ini", isi: [] }, { id: "kemarin", judul: "Kemarin", isi: [] },
+    { id: "minggu", judul: "Tujuh hari terakhir", isi: [] }, { id: "lama", judul: "Sebelumnya", isi: [] },
+  ];
+  (groups || []).forEach((g) => {
+    const t = new Date(g.n.created_at || 0).getTime();
+    const i = !g.n.read && perluPutus(g.n) ? 0 : t >= awalHari ? 1 : t >= awalHari - HARI ? 2 : t >= awalHari - 6 * HARI ? 3 : 4;
+    kel[i].isi.push(g);
+  });
+  return kel.filter((k) => k.isi.length);
 }
