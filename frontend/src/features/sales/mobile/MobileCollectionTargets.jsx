@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useEscapeClose } from "../../../utils/escapeLayers";
 import { AlertTriangle, BellRing, CheckCircle2, PhoneCall, Trophy, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
@@ -135,6 +136,7 @@ function FollowupSheet({ row, onClose, onDone }) {
       onDone(`Follow-up untuk ${row.customer_name} dicatat.`);
     } catch (e) { setErr(errOf(e, "Gagal menyimpan.")); setBusy(false); }
   };
+  useEscapeClose(true, onClose, busy);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
   return (
     <div className="m-sheet-wrap" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} data-testid="m-collection-fu-sheet">
       <div className="m-sheet">

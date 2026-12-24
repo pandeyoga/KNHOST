@@ -138,7 +138,7 @@ export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
                   Posisi Beranda Keuangan; K-01 piutang semua pelanggan tetap berlaku di sumbernya). */}
               <div className="grid grid-cols-2 gap-2 md:grid-cols-3"
                 data-testid="manager-home-kpi">
-                <Kpi label="Penjualan tim (bulan ini)" value={formatCurrency(totals.total_sales || 0)} />
+                <Kpi label="Pesanan tim bulan ini, termasuk PPN" value={formatCurrency(totals.total_sales || 0)} />
                 <Kpi label="Menunggu tanda tangan"
                   value={boardsUnreadable ? "—" : String(approvals.total ?? 0)}
                   tone={boardsUnreadable ? "#C0392B"

@@ -1631,8 +1631,11 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                  subtitle=f"{len(c.get('items') or [])} item dihitung · {len(c.get('discrepancies') or [])} selisih · menunggu ACC",
                  value=0, age_days=_age_days(c.get("created_at")), at=c.get("created_at"),
                  badge="opname", action="Setujui", action_kind="open", entity_id=c.get("entity_id", "")) for c in cc]
+    from services.handheld_tasks import wh_names   # nama gudang tidak tersimpan di dokumen transfer
+    nama_wh = await wh_names([t.get(k) for t in tr for k in ("source_warehouse_id", "dest_warehouse_id")])
     rows += [_row(ref_type="warehouse_transfer", ref_id=t["id"], number=t.get("code", ""),
-                  title=f"{t.get('source_warehouse_name', '')} → {t.get('dest_warehouse_name', '')}",
+                  title=(f"{nama_wh.get(t.get('source_warehouse_id')) or 'Gudang asal'} → "
+                         f"{nama_wh.get(t.get('dest_warehouse_id')) or 'Gudang tujuan'}"),
                   subtitle=f"{len(t.get('items') or [])} baris", value=0, age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
                   badge="transfer", action="Setujui", action_kind="open", entity_id=t.get("entity_id", "")) for t in tr]
     queues.append(_queue(

@@ -8,7 +8,13 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Hal | Pertanyaan | Yang dipakai sementara |
 |---|---|---|
 | Titik pesan bawaan | Setiap produk baru otomatis diberi titik pesan 300 dan jumlah pesan 500. Masih diinginkan? | Dijadikan pengaturan per PT, bawaan tetap 300/500 |
+| Dokumen bertanda tangan elektronik | Cetakan yang isinya salah kini benar, jadi tanda tangan elektronik pada dokumen lama itu akan terbaca "tidak berlaku untuk versi ini". Tanda tangan ulang, atau dibiarkan? | Dibiarkan. Hitung dulu berapa dokumennya di data nyata sebelum masuk produksi |
+| Rekaman sesi di pihak luar | Halaman dulu memuat perekam sesi pihak luar untuk semua pengguna. Minta rekaman lama dihapus? | Perekam sudah dicabut dari kode, rekaman lama belum disentuh |
+| Batas klaim di surat jalan | Surat jalan mencetak "maksimal 7 hari", aturan retur di sistem 21 hari. Mana yang benar? | Tidak diubah |
+| Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
+| Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
+| Pemulihan cadangan server | Perintah pulihkan mengembalikan data, tetapi tidak mengembalikan foto dan lampiran. Boleh dibetulkan? Ini berkas jalur produksi | Ya, dibetulkan dan dicoba di salinan. Belum disentuh |
 
 ## Diputuskan pelaksana
 
@@ -16,6 +22,44 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   stok per kota (sales 8) dan aturan lot dikerjakan bersama perbaikannya di gelombang 1.
 
 - 24 Des: pesanan berharga Rp 0 ditolak kecuali sample. Ada sakelar per PT, bawaannya tidak boleh.
+- 24 Des: catatan pesanan khusus dianggap internal: tampil di layar, tidak tercetak di surat kerja ke pemasok.
+- 24 Des: labdip ke pemasok wajib punya acuan warna (Pantone, Pustaka, warna pilihan, atau foto), tidak harus Pantone. Dikerjakan di G6-A.
+- 24 Des: batas nominal retur jual sekarang benar-benar berlaku (dulu nilainya selalu terbaca nol). PT yang mengisi batas itu akan mulai
+  diminta persetujuan orang kedua. PT tanpa batas tidak berubah.
+- 24 Des: data uang yang terlanjur salah (uang muka macet, saldo kredit minus) tidak diperbaiki otomatis. Skrip pemeriksanya dibuat di G7-T
+  dan hanya melihat dulu, tidak menulis tanpa perintah.
+- 24 Des: rincian pesanan, retur, dan kartu stok sekarang dibuka sebagai jendela, bukan panel di samping. Form panjang di HP tetap layar
+  penuh. Tanya KN dan tombol muat ulang keluar dari bilah atas; pilihan gudang masuk ke tombol PT. Tab HP disusun dari izin.
+- 24 Des: daftar retur menampilkan perkiraan nilai bertanda ± sebelum nota kredit terbit.
+- 24 Des: pemilihan roll otomatis mendahulukan kota pilihan, baru umur lot. Kalau diambil sendiri, barang tidak pernah diam-diam diambil
+  dari kota lain. Kalau dikirim ke toko yang wajib satu lot dan kotanya tidak punya lot yang cukup, lot utuh dari kota lain dipakai
+  menurut urutan kota, dan sales diberi tahu.
+- 24 Des: e-katalog hanya menawarkan mutu A. Barang BS, pesanan khusus, barang yang sudah diganti, dan barang eksklusif toko lain tidak
+  ikut. Katalog berharga wajib memilih pelanggan. Bila stok kosong dan belum ada perkiraan datang, tertulis "Tanya ketersediaan".
+  "Perbarui isi" memakai tautan yang sama dan memulai lagi masa berlakunya. Yang boleh membuat: Admin, Manajer, Finance, Admin Sales, Sales.
+- 24 Des: Dasbor Penjualan memakai dua angka. Pesanan = nilai pesanan tanpa PPN, tanpa batal dan sample. Terkirim = kiriman dikurangi
+  retur dan koreksi. Pesanan yang dibagi beberapa sales dihitung menurut bagiannya. Beranda, laporan penjualan, rincian toko, analitik,
+  dan Tanya KN ikut definisi ini, jadi angkanya bisa berbeda dari sebelumnya. KPI, komisi, dan insentif nilainya tidak berubah.
+  Finance dan Admin Sales ikut mendapat izin dasbor.
+- 24 Des: syarat mengirim barang = jalan, kota, nama penerima, dan HP penerima. Kecamatan dan kode pos tidak wajib. Alamat tidak dihapus
+  dari layar, hanya diarsipkan. Kota toko tidak ikut berubah saat alamat kirim diganti. Faktur memakai alamat faktur; bila belum lengkap,
+  Admin Sales diberi tahu tetapi tidak ditahan.
+- 24 Des: pesanan khusus yang hasil makloonnya kurang boleh ditutup sisanya lewat "Tutup sisa" dengan persetujuan yang sama, asal tidak
+  ada lagi order makloon, produksi, atau pembelian yang masih terbuka untuk barang itu. Sebelumnya tidak ada jalan menutupnya.
+- 24 Des: laba pesanan khusus jalur makloon = harga jual dikurangi bahan dan jasa. Bila harga pokok bahan belum ada, laba dikosongkan beserta
+  alasannya. Nilai permintaan pembeliannya jadi bahan + jasa, sehingga bisa butuh persetujuan yang lebih tinggi.
+- 24 Des: penghapusan BS di mode adaptasi juga tanpa jurnal, sama dengan pendaftaran awal, turun mutu, dan opname.
+- 24 Des: tagihan pemasok yang belum dibukukan tidak bisa dibayar. Uang yang keluar lebih dulu dicatat sebagai Uang Muka Pemasok.
+- 24 Des: barang pengganti retur dikecualikan dari aturan harga nol. Barang bertanda titik pesan lama 300/500 mengikuti bawaan PT.
+- 24 Des: kunjungan sales. Bawaan: masuk lebih dari 300 m dari toko diberi tanda jauh, prospek diam 14 hari, toko lama tidak dikunjungi
+  30 hari, belanja turun 30% dalam 60 hari, target kunjungan per minggu belum diatur. Semua bisa diubah di Pengaturan.
+- 24 Des: menu Kunjungan Sales dibuka lagi untuk Admin Sales, karena layar barunya cukup izin pelanggan.
+- 24 Des: pembayaran yang dikirim ulang dari formulir baru dengan isian yang sama tidak lagi ditulis berhasil diam-diam. Layar bertanya: buka
+  yang sudah ada, atau ini pembayaran lain. Kalau dokumen lamanya sudah batal, kiriman itu dicatat sebagai dokumen baru.
+- 24 Des: batal transaksi antar-PT ditolak bila bulannya sudah dikunci di salah satu PT, supaya jurnalnya tidak terbit di satu buku saja.
+- 24 Des: koreksi nilai atas barang yang belum terkirim baru masuk angka Terkirim bersama kirimannya, sama dengan pembukuan. Koreksi naik
+  masuk Terkirim tetapi tidak menambah dasar insentif.
+- 24 Des: dasbor penjualan dibuka juga untuk Finance dan Admin Sales. MD dan gudang tidak. Bisa diubah di Peran & Akses.
 
 ## Temuan di luar unit
 

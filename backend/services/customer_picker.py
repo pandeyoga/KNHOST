@@ -2,7 +2,7 @@
 
 Sales mencari toko dan langsung melihat pemegang + belanja terakhirnya. Toko milik sales lain tetap MUNCUL (baris
 terkunci, supaya sales tahu siapa pemegangnya) tetapi tanpa HP, alamat, tim, segmen, piutang, atau harga: field
-rincian ringkas untuk checkout (phone, addresses, sales_team, segment, status, shared_walk_in, tax_profile) hanya dibawa baris yang `bisa_pilih`.
+rincian ringkas untuk checkout (phone, addresses, wilayah, sales_team, segment, status, shared_walk_in, tax_profile) hanya dibawa baris yang `bisa_pilih`.
 
 Halaman dihitung di server: toko dikelompokkan menurut `relasi` (urutan milik < tim < akses < umum < lepas < lain),
 tiap kelompok dihitung dan dibaca per halaman (skip/limit) — tidak memuat semua toko lalu memotong.
@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from db import db
 from pagination import envelope
 from services.customer_identity import kunci_nama, phone_baku, status_verifikasi
+from services.wilayah_service import LOCATION_KEYS
 
 #: Urutan relasi pada daftar (juga urutan kelompok baca).
 URUTAN_RELASI = ("milik", "tim", "akses", "umum", "lepas", "lain")
@@ -21,7 +22,7 @@ _KUNCI = {"lepas": "TOKO_LEPAS", "lain": "TOKO_SALES_LAIN"}
 _MIN_ANGKA_HP = 6
 _PROYEKSI = {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "entity_id": 1, "assigned_sales_id": 1,
              "assigned_sales_name": 1, "sales_team": 1, "shared_walk_in": 1, "pic_name": 1, "phone": 1, "addresses": 1,
-             "segment": 1, "status": 1, "tax_profile": 1, "verification": 1}
+             "segment": 1, "status": 1, "tax_profile": 1, "verification": 1, **{k: 1 for k in LOCATION_KEYS}}
 
 
 def saring_nama(q: str) -> List[Dict[str, Any]]:
@@ -130,7 +131,8 @@ def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[s
         baris.update(pic_name=c.get("pic_name") or "", phone=c.get("phone") or "", addresses=c.get("addresses") or [],
                      sales_team=c.get("sales_team") or [], segment=c.get("segment") or "",
                      status=c.get("status") or "", shared_walk_in=bool(c.get("shared_walk_in")),
-                     tax_profile={"always_tax_invoice": bool((c.get("tax_profile") or {}).get("always_tax_invoice"))})
+                     tax_profile={"always_tax_invoice": bool((c.get("tax_profile") or {}).get("always_tax_invoice"))},
+                     **{k: c.get(k) or "" for k in LOCATION_KEYS})   # G2-A: alamat pertama terisi kota pendaftaran
     return baris
 
 

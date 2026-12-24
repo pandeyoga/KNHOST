@@ -321,7 +321,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                 onClick={() => { setError(""); setRetagOpen(true); }} className="secondary-button text-[11px]"
                 title={untaggedSel > 0
                   ? `${untaggedSel} roll terpilih belum bertag — roll tanpa tag dicetak lewat "Cetak label RFID", bukan Ganti tag`
-                  : "EPC baru ditulis ke chip untuk semua roll terpilih dalam SATU job; tag lama dipensiunkan, label lama dicabut"}>
+                  : "EPC baru ditulis ke chip untuk semua roll terpilih dalam SATU job; tag lama berlaku sampai label barunya tercetak"}>
                 <span className="flex items-center gap-1"><Tag size={12} /> Ganti tag (EPC baru) ({selected.length})</span>
               </button>)}
             {qrKodeIds.size > 0 && (

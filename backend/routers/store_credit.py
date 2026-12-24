@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from dependencies import require_permission
 from entity_scope import entity_ctx, resolve_scope_ids
+from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 from services import store_credit_service as sc
 from services.ar_receipt_service import list_open_orders
 
@@ -71,14 +72,16 @@ async def _write_entity(request: Request, entity_id: Optional[str]) -> str:
 @router.get("/store-credit")
 async def list_summary(request: Request, entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
     """Ringkasan saldo store credit per (pelanggan, entitas) yang != 0."""
-    await require_permission(request, "ar_receipt", "view")
-    return await sc.summary(entity_id, scope_ids=await _scope(request, entity_id))
+    actor = await require_permission(request, "ar_receipt", "view")
+    return await sc.summary(entity_id, scope_ids=await _scope(request, entity_id),
+                            pemilik=await owner_scope.klausa_pemilik(actor, "store_credit_ledger"))
 
 
 @router.get("/store-credit/balance")
 async def get_balance(request: Request, customer_id: str = Query(...),
                       entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
-    await require_permission(request, "ar_receipt", "view")
+    actor = await require_permission(request, "ar_receipt", "view")
+    await owner_scope.pagari_pelanggan(actor, customer_id)
     scope = await _scope(request, entity_id)
     bal = await sc.balance(customer_id, entity_id, scope_ids=scope)
     by_entity = await sc.balances_by_entity(customer_id, scope_ids=scope)
@@ -89,17 +92,19 @@ async def get_balance(request: Request, customer_id: str = Query(...),
 @router.get("/store-credit/ledger")
 async def get_ledger(request: Request, customer_id: Optional[str] = Query(None),
                      entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
-    await require_permission(request, "ar_receipt", "view")
-    return await sc.ledger(customer_id, entity_id,
-                           scope_ids=await _scope(request, entity_id))
+    actor = await require_permission(request, "ar_receipt", "view")
+    return await sc.ledger(customer_id, entity_id, scope_ids=await _scope(request, entity_id),
+                           pemilik=await owner_scope.klausa_pemilik(actor, "store_credit_ledger"))
 
 
 @router.get("/store-credit/open-orders")
 async def open_orders(request: Request, customer_id: str = Query(...)) -> List[Dict[str, Any]]:
     """Order AR terbuka customer (untuk alokasi redeem store credit)."""
-    await require_permission(request, "ar_receipt", "view")
+    actor = await require_permission(request, "ar_receipt", "view")
     from entity_scope import entity_ctx, resolve_scope_ids  # CX-02
-    return await list_open_orders(customer_id, resolve_scope_ids(await entity_ctx(request), None))
+    await owner_scope.pagari_pelanggan(actor, customer_id)
+    rows = await list_open_orders(customer_id, resolve_scope_ids(await entity_ctx(request), None))
+    return await owner_scope.saring_baris_pesanan(actor, customer_id, rows)
 
 
 @router.post("/store-credit/redeem")
@@ -107,6 +112,7 @@ async def redeem(payload: RedeemPayload, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "ar_receipt", "create")
     body = payload.model_dump()
     target = await _write_entity(request, body.get("entity_id"))
+    await owner_scope.pagari_uang_toko(actor, body["customer_id"], body.get("allocations"))   # G1-E — sama dgn kwitansi
     return await sc.redeem(
         customer_id=body["customer_id"], entity_id=target,
         amount=body["amount"], allocations=body.get("allocations") or [],
@@ -120,7 +126,8 @@ async def adjust(payload: AdjustPayload, request: Request) -> Dict[str, Any]:
     target = await _write_entity(request, body.get("entity_id"))
     return await sc.adjust(
         customer_id=body["customer_id"], entity_id=target,
-        amount_signed=body["amount"], note=body.get("note", ""), actor=actor)
+        amount_signed=body["amount"], note=body.get("note", ""), actor=actor,
+        kunci=(request.headers.get("Idempotency-Key") or "").strip()[:120])
 
 
 @router.post("/store-credit/entries/{entry_id}/reverse")

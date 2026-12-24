@@ -113,7 +113,7 @@ export default function LineFilter({
     <span data-testid={testId} className={`inline-flex items-center gap-1.5 ${className}`}>
       <KNSelect data-testid={`${testId}-select`} aria-label={label} value={multi ? "__multi" : (selected[0] || "")}
         onValueChange={(v) => v !== "__multi" && setValue(v || "")}
-        className="!h-auto !w-auto min-w-[140px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
+        className="field !w-auto min-w-[120px]"
         options={[{ value: "", label: `Semua ${label.toLowerCase()}` },
           ...(multi ? [{ value: "__multi", label: `${selected.length} ${label.toLowerCase()} dipilih` }] : []),
           ...lines.map((o) => ({ value: o.value, label: `${label}: ${o.label}` }))]} />

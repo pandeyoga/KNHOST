@@ -101,6 +101,7 @@ async def recompute_po_status(po_id: str) -> None:
     if new_status != po.get("status"):
         update_ops: Dict[str, Any] = {"$set": {"status": new_status, "updated_at": now_iso()}}
         if new_status == "completed":
+            update_ops["$set"]["completed_at"] = now_iso()   # dibaca Performa Pemasok & bukti terima barang
             update_ops["$push"] = {"timeline": timeline_entry(
                 "completed", "Penerimaan barang selesai", "Sistem",
                 f"Total diterima {total_received:g}")}
@@ -1074,6 +1075,19 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         logger.warning("[reject_purchase_order] efek samping gagal diabaikan: %s", exc)  # KN-C10
     return safe_doc(updated)
+
+
+@router.get("/purchase-orders/{po_id}/order-references/{file_id}")
+async def get_order_reference(po_id: str, file_id: str, request: Request):
+    """G1-A — foto dari pesanan khusus yang ikut ke PO ini (berkas yang sama dengan di pesanannya)."""
+    await require_permission(request, "purchase_order", "view")
+    ctx = await entity_ctx(request)
+    doc = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    assert_entity_access(doc, "purchase_orders", ctx)
+    from services.special_order_brief import jawab_foto
+    return await jawab_foto(doc, file_id)
 
 
 @router.get("/purchase-orders/{po_id}")

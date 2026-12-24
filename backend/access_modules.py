@@ -234,6 +234,11 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["sales_force", "credit_override"],
      # CR-T3 — izin kredit diajukan dari kartu pelanggan dan checkout (menu Pelanggan & CRM, `customers-crm`).
      "nav": ["settings-hub", "settings-sales", "incentive-rates", "customers-crm"]},
+    # Gelombang besar G5-A — angka penjualan (dulu tersebar di Pesanan, Ringkasan, dan beranda).
+    {"id": "sales_dashboard", "group": "Penjualan", "label": "Dasbor Penjualan",
+     "description": "Angka penjualan per tanggal, pelanggan, barang, kota, dan sales, berikut pembandingnya. Isinya mengikuti "
+                    "cakupan data peran (sales hanya melihat bagiannya); 'Unduh' membuat laporan Excel dan PDF.",
+     "resources": ["sales_dashboard"], "nav": ["penjualan", "sales-dashboard"]},
     {"id": "costing", "group": "Alat", "label": "HPP & Margin Produk",
      "description": "Harga pokok rata-rata (HPP) per produk dan kolom biaya/margin di layar lain. Tanpa izin ini kolom "
                     "biaya disembunyikan server.",
@@ -491,6 +496,14 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
     # G6-A (VB-3) — + tab Hutang › Tagihan Berulang (templat tagihan biaya berulang, `expense_bill.view`).
     "resources": ["vendor_biaya", "expense_bill"], "nav": ["keuangan", "accounts-payable", "expense-vendors",
                                                            "vendor-bills", "recurring-bills"]})
+
+# G8-A — modul "E-katalog" di grup Penjualan (sesudah Pelanggan & CRM): tab Pelanggan › E-katalog (`ekatalog`).
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "customer") + 1, {
+    "id": "ekatalog", "group": "Penjualan", "label": "E-katalog",
+    "description": ("Menyusun pilihan barang untuk pelanggan menjadi tautan dan PDF: buat, perbarui isi, cabut tautan, dan "
+                    "lihat kapan dibuka serta barang apa yang dilihat."),
+    # Tab di menu Pelanggan; menunya sendiri tetap menuntut `customer.view` (VIEW_RESOURCE_OVERRIDES di bawah).
+    "resources": ["ekatalog"], "nav": ["penjualan", "customers-crm", "ekatalog"]})
 
 # BSK (Barang BS, spec §12) — modul "Barang BS": Stok BS, karung kiloan, jenis BS (sumber daya `bs`).
 MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
@@ -763,6 +776,10 @@ ACTION_LABEL.update({"sales_return.post": "Proses uang retur ke pelanggan (nota 
 # CR-T1 — profil kredit pelanggan (modul Uang Masuk, Piutang & Faktur Pajak).
 RESOURCE_LABEL["credit_profile"] = "Profil Kredit Pelanggan"
 RESOURCE_LABEL["bs"] = "Barang BS"   # BSK
+RESOURCE_LABEL["ekatalog"] = "E-katalog"   # G8-A
+ACTION_LABEL.update({"ekatalog.view": "Lihat e-katalog, jejak dibuka, dan PDF-nya",
+                     "ekatalog.create": "Buat e-katalog dan tautannya untuk pelanggan",
+                     "ekatalog.update": "Perbarui isi dan cabut tautan e-katalog"})
 # BSK-T4 (spec §12) — aksi berisiko `bs.approve`.
 SENSITIVE_ACTIONS[("bs", "approve")] = ("menyetujui penghapusan BS, menerima BS dari PO, dan menurunkan nilai barang — "
                                         "membebankan nilai persediaan")
@@ -1046,6 +1063,7 @@ VIEW_RESOURCE_OVERRIDES["gr-ir"] = ["vendor_bill"]
 VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
 # BSK-T9 — tab Stok & ATP › Barang BS dibuka izin `bs` (GET /api/bs/stok = `bs.view`).
 VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
+VIEW_RESOURCE_OVERRIDES["ekatalog"] = ["ekatalog"]   # G8-A
 # G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]
@@ -1234,3 +1252,8 @@ def module_of_link(link: str) -> str:
 # GRG (spec greige keluar per yard §6.3) — setujui kiriman bahan makloon di luar toleransi (modul Pemasok & Makloon,
 # sumber daya `makloon_order`; dibaca saat dipakai lewat `ACTION_LABEL`/`labels_dictionary`).
 ACTION_LABEL.update({"makloon_order.approve_issue_deviation": "Setujui kirim bahan di luar toleransi"})
+
+# Gelombang besar G5-A — modul "Dasbor Penjualan" (`/api/penjualan/*`).
+RESOURCE_LABEL["sales_dashboard"] = "Dasbor Penjualan"
+ACTION_LABEL.update({"sales_dashboard.view": "Lihat angka penjualan (menurut cakupan data perannya)",
+                     "sales_dashboard.export": "Unduh laporan penjualan (Excel dan PDF)"})

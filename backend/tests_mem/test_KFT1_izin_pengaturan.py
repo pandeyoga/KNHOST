@@ -298,6 +298,10 @@ ADP_KUNCI_KONTROL = 1
 # G1-I — `sales.boleh_harga_nol` (X1-18), `inventory.reorder.titik_bawaan` & `jumlah_bawaan` (X1-12), berizin
 # `settings.manage`: U02 + U04.
 GB1I_KUNCI = 3
+# G8-A — e-katalog: masa berlaku, batas artikel, batas buka per menit (izin `settings.manage`).
+G8A_KUNCI = 3
+# G6-D (gelombang besar) — target, jarak, usulan kunjungan, dan prospek diam (izin `settings.manage`).
+KUNJUNGAN_KUNCI = 6
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -342,7 +346,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
-        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + GB1I_KUNCI
+        + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -390,7 +394,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + BSK1_KUNCI + BSK8_KUNCI + BSK10_KUNCI_KONTROL \
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
-        + ADP_KUNCI + ADP_KUNCI_KONTROL + GB1I_KUNCI
+        + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import { Boxes, FileSignature, Package, Palette, Trophy } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import { colorText, sampleColors } from "../../components/OrderBrief";   // G1-A
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency } from "../../utils/formatters";
 import { Field, Footer, Hint } from "./RndField";
@@ -192,7 +193,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
                     {supplierSku || "kode otomatis dari SKU produk"}{moq ? ` · MOQ ${moq}` : ""}{lead ? ` · ${lead} hari` : ""}
                   </Impact>
                   <Impact icon={Palette} title="Warna versi supplier → Pustaka Warna" on={hasColor && (colorName || colorCode)}>
-                    {hasColor ? (colorName || colorCode ? `${sample.color_target.code}: ${colorName}${colorCode ? ` (${colorCode})` : ""}` : "isi nama/kode warna supplier") : "permintaan tanpa warna target"}
+                    {hasColor ? (colorName || colorCode ? `${sample.color_target.code}: ${colorName}${colorCode ? ` (${colorCode})` : ""}` : "isi nama/kode warna supplier") : sampleColors(sample).length && sampleTypesOf(sample).includes("labdip") ? `warna "${colorText(sampleColors(sample)[0])}" masuk Pustaka Warna saat labdip di-ACC` : "permintaan tanpa warna target"}
                   </Impact>
                   <Impact icon={Package} title="Produk (SKU) di master" on={spec && specOpen && approveSpec}>
                     {isRevalidation ? <span data-testid="decide-revalidation-sku">uji ulang SKU existing {sample.product_sku || ""} — SKU & spesifikasi tidak berubah, hasil dicatat ke riwayat uji</span> : !spec ? "tidak ada spesifikasi — buat lewat form permintaan" : specOpen ? (approveSpec ? `${skuLahir} — ${productName || spec.title}` : "tidak di-ACC sekarang") : `sudah ada: ${spec.product_sku || spec.status}`}

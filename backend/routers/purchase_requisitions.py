@@ -23,6 +23,14 @@ from services import line_scope                      # FASE L — pagar & penyar
 router = APIRouter(prefix="/api")
 
 
+async def _pagari_pt(pr_id: str, request: Request) -> None:
+    """G1-E — PR milik PT di luar penugasan pengguna: 404 di semua aksi (dulu hanya rincian & sebagian aksi). PR yang tidak
+    ada dijawab layanannya seperti sebelumnya."""
+    pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "id": 1, "entity_id": 1})
+    if pr:
+        assert_entity_access(pr, "purchase_requisitions", await entity_ctx(request))
+
+
 async def _site_dest(payload, pr_id: str) -> None:
     """UAT 24 Okt (P9) — `ship_to_site_id` → gudang penerimaan lokasi itu untuk PT PR (ditulis ke payload)."""
     if getattr(payload, "ship_to_site_id", ""):
@@ -169,6 +177,7 @@ async def update_line_qty(pr_id: str, line_no: int, payload: PRLineQtyIn,
 @router.post("/purchase-requisitions/{pr_id}/submit")
 async def submit_requisition(pr_id: str, request: Request) -> Dict[str, Any]:
     user = await require_permission(request, "purchase_requisition", "update")
+    await _pagari_pt(pr_id, request)
     try:
         doc = await svc.submit_requisition(pr_id)
     except ValueError as e:
@@ -182,6 +191,7 @@ async def approve_requisition(pr_id: str, request: Request,
                               payload: PurchaseRequisitionDecision = PurchaseRequisitionDecision()) -> Dict[str, Any]:
     await require_permission(request, "purchase_requisition", "approve")
     actor = await current_user(request)
+    await _pagari_pt(pr_id, request)
     cur = safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
     if not cur:
         raise HTTPException(status_code=404, detail="Purchase Requisition tidak ditemukan")
@@ -205,6 +215,7 @@ async def reject_requisition(pr_id: str, request: Request,
                              payload: PurchaseRequisitionDecision = PurchaseRequisitionDecision()) -> Dict[str, Any]:
     await require_permission(request, "purchase_requisition", "reject")
     actor = await current_user(request)
+    await _pagari_pt(pr_id, request)
     cur = safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
     if not cur:
         raise HTTPException(status_code=404, detail="Purchase Requisition tidak ditemukan")
@@ -226,6 +237,7 @@ async def reject_requisition(pr_id: str, request: Request,
 async def cancel_requisition(pr_id: str, request: Request,
                              payload: PurchaseRequisitionDecision = PurchaseRequisitionDecision()) -> Dict[str, Any]:
     user = await require_permission(request, "purchase_requisition", "update")
+    await _pagari_pt(pr_id, request)
     reason = (payload.notes or "").strip()   # Audit UI tahap 2 (G4-11) — alasan dari dialog layar ikut tercatat
     try:
         doc = await svc.cancel_requisition(pr_id, reason=reason, actor_name=user.get("name", ""))
@@ -239,6 +251,7 @@ async def cancel_requisition(pr_id: str, request: Request,
 async def convert_to_po(pr_id: str, payload: PurchaseRequisitionConvert, request: Request) -> Dict[str, Any]:
     await require_permission(request, "purchase_order", "create")
     actor = await current_user(request)
+    await _pagari_pt(pr_id, request)
     await _site_dest(payload, pr_id)
     if payload.warehouse_id:   # E4.1 — gudang penerimaan PO hasil konversi PR
         from services import warehouse_scope_service as whscope
@@ -261,6 +274,19 @@ async def convert_to_po(pr_id: str, payload: PurchaseRequisitionConvert, request
 # ═══════════════════════════════════════════════════════════════════════════
 # FASE E — Sourcing: routing per baris + realisasi PR → PO / Order Makloon
 # ═══════════════════════════════════════════════════════════════════════════
+@router.get("/purchase-requisitions/{pr_id}/order-references/{file_id}")
+async def get_order_reference(pr_id: str, file_id: str, request: Request):
+    """G1-A — foto dari pesanan khusus yang ikut ke PR ini (berkas yang sama dengan di pesanannya)."""
+    await require_permission(request, "purchase_requisition", "view")
+    ctx = await entity_ctx(request)
+    doc = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="PR tidak ditemukan")
+    assert_entity_access(doc, "purchase_requisitions", ctx)
+    from services.special_order_brief import jawab_foto
+    return await jawab_foto(doc, file_id)
+
+
 @router.get("/purchase-requisitions/{pr_id}/sourcing")
 async def pr_sourcing(pr_id: str, request: Request) -> Dict[str, Any]:
     """Ringkasan realisasi per baris + aksi yang tersedia (panel detail PR)."""
@@ -281,6 +307,7 @@ async def realize_po(pr_id: str, payload: PRRealizePoIn, request: Request) -> Di
     """Realisasi baris ber-mode `purchase` (boleh sebagian) menjadi satu PO."""
     await require_permission(request, "purchase_order", "create")
     actor = await current_user(request)
+    await _pagari_pt(pr_id, request)
     await _site_dest(payload, pr_id)
     if payload.warehouse_id:   # E4.1 — gudang penerimaan PO hasil realisasi PR
         from services import warehouse_scope_service as whscope
@@ -305,6 +332,7 @@ async def realize_po(pr_id: str, payload: PRRealizePoIn, request: Request) -> Di
 async def makloon_prefill(pr_id: str, request: Request, line_no: int = Query(...)) -> Dict[str, Any]:
     """Payload Wizard Makloon ter-prefill dari baris PR (1 klik dari PR)."""
     await require_permission(request, "makloon_order", "view")
+    await _pagari_pt(pr_id, request)
     try:
         return await src.makloon_prefill(pr_id, line_no)
     except src.SourcingError as e:
@@ -317,6 +345,7 @@ async def realize_makloon(pr_id: str, payload: PRRealizeMakloonIn,
     """Realisasi satu baris ber-mode `makloon` menjadi Order Makloon (draft)."""
     await require_permission(request, "makloon_order", "create")
     actor = await current_user(request)
+    await _pagari_pt(pr_id, request)
     try:
         result = await src.realize_to_makloon(pr_id, payload.line_no, payload.payload, actor)
     except src.SourcingError as e:

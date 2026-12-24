@@ -73,6 +73,11 @@
 }
 @media (max-width: 1180px) { .location-scope-unset { display: none; } }
 
+/* Baris daftar yang seluruhnya bisa ditekan (isi teks bebas, bukan tombol berkotak). */
+.kn-row-button { display: block; width: 100%; min-width: 0; min-height: 44px; border-radius: 6px; text-align: left; }
+.kn-row-button:hover:not(:disabled) { background: var(--kn-neutral-soft); }
+.kn-row-button:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: 1px; }
+
 /* Penanda "minta inspeksi" di panel tugas penerimaan (keputusan pemilik 10 Nov, FIX-6). */
 .kn-inspect-row {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
@@ -125,6 +130,12 @@
 
 /* — Bilah alat daftar (judul → cakupan → cari/saring → Unduh) — */
 .kn-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* — G5-A: baris daftar yang seluruhnya bisa diklik (bukan tabel) — */
+.kn-baris-klik { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 36px; padding: 4px; border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--kn-text); text-align: left; cursor: pointer; }
+.kn-baris-klik:hover, .kn-baris-klik:focus-visible { background: var(--kn-action-soft); }
+@media (max-width: 640px) { .kn-baris-klik { min-height: 44px; } }
 
 /* — PK-44 (IA-04): baris yang dibuka lewat tautan dokumen (Jejak Dokumen / Dokumen Terkait) — latar aksi lembut + garis
      kiri (bukan warna saja). Dipasang layar lewat `rowClassName`/`className` selama baris itu sedang disorot. — */
@@ -208,3 +219,6 @@
 
 /* — Kepala detail sebaris baku (`DetailParts.DetailHeader`, B1b UI-60, B4 §3.7): aksi merusak dipisah di ujung — */
 .kn-detail-danger { display: inline-flex; flex-wrap: wrap; gap: 8px; padding-left: 12px; border-left: 1px solid var(--kn-divider); }
+/* Kotak cari sentuh (HP): 48 px, huruf 16 px supaya layar tidak membesar sendiri saat diketik. */
+.search-box.kn-search-touch { min-height: var(--touch-min); padding: 0 12px; }
+.search-box.kn-search-touch input { font-size: var(--fs-16); }

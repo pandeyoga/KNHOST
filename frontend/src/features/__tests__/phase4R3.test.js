@@ -6,6 +6,7 @@ import fs from "fs";
 import path from "path";
 import { createRoot } from "react-dom/client";
 
+import ConfirmHost from "../../components/ConfirmHost";
 import PurchaseRequisitionDetailPanel from "../purchasing/PurchaseRequisitionDetailPanel";
 import { IssueModal, ReceiveModal } from "../purchasing/makloon/MkoStepModals";
 import GrnCreateWizard from "../wms/grn/GrnCreateWizard";
@@ -78,8 +79,8 @@ describe("L-03 — PR: Konversi & Tolak = FormModal; galat di DALAM pop-up; alas
   test("Tolak: tombol mati sampai 5 huruf, galat server tampil di pop-up (bukan bilah panel)", async () => {
     axios.get.mockResolvedValue({ data: [] });
     axios.post.mockRejectedValue({ response: { status: 400, data: { detail: "PR sudah diproses." } } });
-    await mount(<PurchaseRequisitionDetailPanel pr={PR} canApprove suppliers={[]} warehouses={[]}
-      onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
+    await mount(<><ConfirmHost /><PurchaseRequisitionDetailPanel pr={PR} canApprove suppliers={[]} warehouses={[]}
+      onBack={() => {}} onChanged={() => {}} reload={() => {}} /></>);
     await act(async () => { q("pr-action-reject").click(); });
     expect(isFormModal("pr-reject-modal")).toBe(true);
     expect(q("pr-reject-confirm").disabled).toBe(true);
@@ -92,8 +93,10 @@ describe("L-03 — PR: Konversi & Tolak = FormModal; galat di DALAM pop-up; alas
     expect(q("pr-reject-modal-error").textContent).toContain("PR sudah diproses.");
     expect(q("pr-reject-modal").contains(q("pr-reject-modal-error"))).toBe(true);
     expect(q("pr-detail-error")).toBeNull();
-    // Batal (× baku) menutup pop-up
+    // Tutup (× baku): alasan sudah diketik → ditanya dulu (Des 2026, isian form tidak boleh hilang diam-diam), lalu tertutup
     await act(async () => { q("pr-reject-modal-close").click(); });
+    expect(q("pr-reject-modal")).not.toBeNull();
+    await act(async () => { q("buang-isian-confirm").click(); });
     expect(q("pr-reject-modal")).toBeNull();
   });
 

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, CalendarClock, CheckCircle2, GitBranch, History, PackageMinus, Send, Trophy } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
+import { OrderBriefPhotos, WantedColors, sampleColors } from "../../components/OrderBrief";   // G1-A
 import { RevisionBadge, sampleRevisionCount } from "../../components/RevisionProgress";
 import { formatDateId } from "../../components/KNDatePicker";
 import { formatCurrency, formatQty, wibDate, formatDateTime } from "../../utils/formatters";
@@ -238,17 +239,16 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
           <div className="section-card section-pad">
             <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Brief untuk supplier</p>
             <p data-testid="sample-detail-brief" className="mt-1 whitespace-pre-wrap text-fs-13 leading-relaxed text-kn-text">{sample.brief || "— tanpa brief —"}</p>
+            {(sample.order_briefs || []).some((b) => (b.notes || []).some((n) => n.internal)) && (
+              <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="sample-detail-brief-internal">"Catatan pesanan" hanya untuk orang dalam — tidak tercetak di surat ke supplier.</p>
+            )}
+            <WantedColors colors={sampleColors(sample)} testId="sample-detail-color" className="mt-2" />
             <div className="mt-2 flex flex-wrap gap-1.5 text-fs-12">
-              {sample.color_target?.name && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#EFF0F2] px-2 py-0.5" data-testid="sample-detail-color">
-                  <span className="inline-block h-3 w-3 rounded-full border border-kn-divider" style={{ background: sample.color_target.hex || "#fff" }} />
-                  {sample.color_target.code ? `${sample.color_target.code} · ` : ""}{sample.color_target.name}
-                </span>
-              )}
               {sample.design_code && <span className="rounded-full border border-[#EFF0F2] px-2 py-0.5" data-testid="sample-detail-design">Desain {sample.design_code} v{sample.design_version || 1}</span>}
               {sample.so_number && <span className="rounded-full border border-[#EFF0F2] px-2 py-0.5" data-testid="sample-detail-order">Pesanan {sample.so_number}</span>}
               {!!Number(sample.qty_requested) && <span className="rounded-full border border-[#EFF0F2] px-2 py-0.5">{formatQty(sample.qty_requested)} {sample.unit}</span>}
             </div>
+            <div className="mt-2"><OrderBriefPhotos briefs={sample.order_briefs} testId="sample-order-photos" fileUrl={(id) => `${API}/rnd/samples/${sample.id}/order-references/${id}`} /></div>
           </div>
 
           {!isReval && <SampleSpecPanel sample={sample} canEdit={canEdit} types={types} onChanged={() => { load(); onChanged?.(); }} />}

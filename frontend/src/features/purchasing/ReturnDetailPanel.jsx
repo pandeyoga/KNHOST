@@ -13,6 +13,7 @@ import DetailModal from "../../components/DetailModal";
 import FormModal from "../../components/FormModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening penerima refund pemasok
 import ReturnBookValue from "./ReturnBookValue";
+import { shipFacts, shipMethodLabel } from "./shipToSupplier";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";   // 23 Okt — detail & keputusan PER ROLL (sama dgn retur jual)
 
 const STATUS_PILL = {
@@ -63,7 +64,7 @@ function buildTimeline(r) {
     out.push({ icon: CheckCircle2, tone: "#15803D", bg: "#E9F7EF", label: "Disetujui", actor: r.approved_by || "", at: r.approved_at, note: r.decision_notes || "" });
   }
   // R4 — supplier RMA milestones
-  if (r.shipped_at) out.push({ icon: Truck, tone: "#0058CC", bg: "#EFF4FF", label: "Dikirim ke supplier", actor: r.shipped_by || "", at: r.shipped_at, note: [r.carrier, r.tracking_no].filter(Boolean).join(" · ") });
+  if (r.shipped_at) out.push({ icon: Truck, tone: "#0058CC", bg: "#EFF4FF", label: "Dikirim ke supplier", actor: r.shipped_by || "", at: r.shipped_at, note: [shipMethodLabel(r.ship_method), r.carrier, r.tracking_no].filter(Boolean).join(" · ") });
   if (r.supplier_status === "accepted_supplier" && r.accepted_at) out.push({ icon: PackageCheck, tone: "#15803D", bg: "#E9F7EF", label: `Supplier terima (${r.supplier_outcome === "refund" ? "refund" : "potong hutang"})`, actor: r.accepted_by || "", at: r.accepted_at, note: r.debit_note_number ? `Nota debit ${r.debit_note_number}` : "" });
   if (r.supplier_status === "rejected_supplier" || r.supplier_rejected_at) out.push({ icon: XCircle, tone: "#B91C1C", bg: "#FEF3F2", label: "Supplier tolak retur", actor: r.supplier_rejected_by || "", at: r.supplier_rejected_at, note: r.supplier_reject_reason || "" });
   if (r.goods_back_at) out.push({ icon: Undo2, tone: "#6B219A", bg: "#FBF5FF", label: "Barang kembali ke gudang", actor: r.goods_back_by || "", at: r.goods_back_at, note: r.goods_back_regraded ? `${r.goods_back_regraded} roll di-regrade` : "" });
@@ -185,6 +186,21 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
         {ret.notes ? <div className="col-span-2"><Meta label="Catatan" value={ret.notes} /></div> : null}
       </div>
 
+      {/* G1-G — barangnya di mana: cara kirim, kurir, resi, tanggal (kosong bila belum dikirim). */}
+      {shipFacts(ret).length > 0 && (
+        <Panel icon={Truck} title="Kiriman ke pemasok" className="mb-2.5">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-fs-12 sm:grid-cols-4" data-testid="return-shipping">
+            {shipFacts(ret).map((f) => (
+              <div key={f.key} data-testid={`return-shipping-${f.key}`}
+                className={`min-w-0 ${f.key === "ship_notes" ? "col-span-2 sm:col-span-4" : ""}`}>
+                <dt className="text-kn-text-2">{f.label}</dt>
+                <dd className="break-words font-semibold">{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Panel>
+      )}
+
       <DocumentActionsBar docType="purchase_return" sourceId={ret.id} entityId={ret.entity_id}
         number={ret.number} label="Nota Retur Beli" esignable={false} currentUser={currentUser}
         className="mb-2.5 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-2" />
@@ -243,7 +259,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
           <p className="text-[10px] font-bold uppercase text-[#1B4F9C] mb-1.5">Alur RMA Supplier</p>
 
           {ss === "requested_supplier" && (
-            <button data-testid="rma-ship-btn" className="primary-button w-full justify-center" onClick={() => onShip && onShip(ret)}>
+            <button data-testid="rma-ship-btn" className="primary-button w-full justify-center max-sm:min-h-[44px]" onClick={() => onShip && onShip(ret)}>
               <Truck size={13} /> Kirim ke Supplier
             </button>
           )}

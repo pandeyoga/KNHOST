@@ -1,27 +1,31 @@
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "react";
 
 /**
- * Tombol "Kembali" tunggal untuk subhalaman HP (menu Lainnya).
+ * Tombol "Kembali" tunggal aplikasi HP — milik kepala layar (`MobileShell`).
  *
- * 23 Okt — rincian di dalam subhalaman (OD, retur, pelanggan, prospek) dulu menampilkan DUA tombol kembali
- * bertumpuk: "← Kembali" milik kepala halaman (ke menu Lainnya) dan "← Pesanan khusus" milik rincian (ke daftar).
- * Kini rincian mendaftarkan aksi kembalinya ke kepala halaman; selama rincian terbuka, "Kembali" di kepala
- * halaman kembali ke daftar, dan rincian tidak menggambar tombol keduanya.
+ * 23 Okt — rincian di dalam subhalaman (OD, retur, pelanggan, prospek) dulu menampilkan DUA tombol kembali bertumpuk.
+ * Des 2026 — subhalaman dan rincian mendaftarkan judul & aksi kembalinya ke kepala layar: panah di kepala dan tombol
+ * Kembali HP menjalankan aksi yang sama, lapisan demi lapisan.
  */
 export const SubpageBackContext = createContext(null);
 
-/** Daftarkan `onBack` ke kepala subhalaman. Mengembalikan `true` bila kepala halaman mengambil alih
- *  (tombol kembali milik rincian tidak perlu digambar). Di luar subhalaman → `false`.
- *  `active=false` → tidak mendaftar (mis. daftar yang rinciannya belum dibuka). */
-export function useSubpageBack(onBack, active = true) {
+function useDaftar(jalan, active, judul, useEfek) {
   const ctx = useContext(SubpageBackContext);
-  const ref = useRef(onBack);
-  ref.current = onBack;
-  useEffect(() => {
+  const ref = useRef(jalan);
+  ref.current = jalan;
+  useEfek(() => {
     if (!ctx || !active) return undefined;
-    const fn = () => ref.current?.();
-    ctx.push(fn);
-    return () => ctx.pop(fn);
-  }, [ctx, active]);
+    const lapis = { jalan: () => ref.current?.(), judul };
+    ctx.push(lapis);
+    return () => ctx.pop(lapis);
+  }, [ctx, active, judul]);
   return !!ctx;
 }
+
+/** Daftarkan `onBack` (dan judul, bila ada) ke kepala layar. Mengembalikan `true` bila kepala mengambil alih (tombol
+ *  kembali milik rincian tidak perlu digambar). Di luar kerangka HP → `false`.
+ *  `active=false` → tidak mendaftar (mis. daftar yang rinciannya belum dibuka). */
+export const useSubpageBack = (onBack, active = true, judul = "") => useDaftar(onBack, active, judul, useEffect);
+
+/** Untuk subhalaman (induk rincian): terdaftar LEBIH DULU daripada rincian di dalamnya walau dipasang bersamaan. */
+export const useSubhalaman = (judul, onBack, active = true) => useDaftar(onBack, active, judul, useLayoutEffect);

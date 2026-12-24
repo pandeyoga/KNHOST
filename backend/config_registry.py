@@ -215,6 +215,10 @@ _sisip_sub_kft7("retur-koreksi", _S("retur-qc", "Retur: pemeriksaan & kiriman"),
 # ── akhir blok KF-T7 ──
 # BSK (Barang BS, spec §11) — nilai barang BS: makloon dinilai nol & persen nilai sesudah turun mutu (`config_catalog_bs.py`).
 _sisip_sub_kft7("stok", _S("bs", "Barang BS (sortir)"))
+# G8-A — tautan & PDF katalog untuk pelanggan: masa berlaku, batas artikel, batas buka (`config_catalog_ekatalog.py`).
+_sisip_sub_kft7("penjualan", _S("ekatalog", "E-katalog untuk pelanggan"))
+# G6-D — target & jarak kunjungan sales, usulan toko, prospek diam (`config_catalog_kunjungan.py`).
+_sisip_sub_kft7("penjualan", _S("kunjungan", "Kunjungan sales & prospek"))
 GROUP_IDS = {g["id"] for g in GROUPS}
 SECTION_IDS: Dict[str, Dict[str, Dict[str, Any]]] = {g["id"]: {x["id"]: x for x in g["sections"]} for g in GROUPS}
 
@@ -1091,4 +1095,6 @@ import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan bi
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
 import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)
 import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar: HP & NPWP)
+import config_catalog_kunjungan  # noqa: E402,F401  (G6-D — kunjungan sales: target, jarak, usulan toko; prospek diam)
+import config_catalog_ekatalog  # noqa: E402,F401  (G8-A — e-katalog: masa berlaku, batas artikel, batas buka)
 import config_catalog_bs  # noqa: E402,F401  (BSK — nilai barang BS: makloon dinilai nol, nilai sesudah turun mutu)

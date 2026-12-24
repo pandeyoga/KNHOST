@@ -641,10 +641,11 @@ async def unbilled_receipts(entity_ids: Optional[List[str]] = None, supplier_id:
         # Penerimaan terakhir (untuk umur tertunggak) dari tugas gudang inbound PO ini.
         last = await db.wms_tasks.find_one(
             {"po_id": po["id"], "flow_type": "inbound"},
-            {"_id": 0, "id": 1, "completed_at": 1, "updated_at": 1, "created_at": 1},
+            {"_id": 0, "id": 1, "completed_at": 1, "updated_at": 1, "created_at": 1, "scan_log.timestamp": 1},
             sort=[("updated_at", -1)])
-        ref = (last or {}).get("completed_at") or (last or {}).get("updated_at") \
-            or po.get("updated_at") or po.get("created_at") or ""
+        # Umur dihitung dari hari barang tiba (sama dengan Papan PO), bukan dari sentuhan terakhir tugasnya.
+        from services.po_board_service import waktu_terima
+        ref = waktu_terima(last or {}) or po.get("updated_at") or po.get("created_at") or ""
         age = 0
         try:
             d = datetime.fromisoformat(str(ref).replace("Z", "+00:00"))
@@ -965,8 +966,35 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
     return await decorate(doc, pol)
 
 
+async def kontrabon_pemotong(ref_id: str) -> Optional[Dict[str, Any]]:
+    """G1-F (KB-01, KB-14) — kontrabon tidak batal yang sudah memotong nota retur ini, atau None."""
+    return await db[COLL].find_one(
+        {"deductions.ref_id": ref_id, "status": {"$in": list(HOLDING_STATUSES)}},
+        {"_id": 0, "id": 1, "number": 1, "status": 1}) if ref_id else None
+
+
 async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
                         entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Tambah potongan. G1-F (KB-01) — potongan nota retur memegang kunci NOTA RETURNYA selama pemeriksaan "belum
+    dipakai" sampai kontrabon tersimpan: dua kontrabon yang memotong nota yang sama bersamaan → satu berhasil, sisanya
+    409. Uang muka pemasok sudah dijaga kunci kolamnya sendiri."""
+    ref_id = (payload.get("ref_id") or "").strip()
+    spec = KIND_MAP.get((payload.get("kind") or "").strip()) or {}
+    if not ref_id or spec.get("ref_type") != "purchase_return":
+        return await _add_deduction(cb_id, payload, actor, entity_ids)
+    await _get(cb_id, entity_ids)   # kontrabon di luar jangkauan akun ditolak sebelum nota dikunci
+    if not await db.purchase_returns.find_one({"id": ref_id}, {"_id": 0, "id": 1}):
+        return await _add_deduction(cb_id, payload, actor, entity_ids)   # pesan "dokumen tidak tersedia"
+    from services import atomic_claim as _saga
+    nota = await _saga.claim("purchase_returns", ref_id, "contra_bon_deduction", actor=actor.get("name", ""))
+    try:
+        return await _add_deduction(cb_id, payload, actor, entity_ids)
+    finally:
+        await _saga.release("purchase_returns", ref_id, nota[_saga.LOCK]["token"])
+
+
+async def _add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
+                         entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
         raise ContraBonError(

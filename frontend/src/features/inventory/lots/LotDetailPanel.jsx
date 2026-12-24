@@ -4,14 +4,15 @@
  * Dipisah dari view utama agar tiap file di bawah batas guardrail (<500 baris).
  */
 import { useEffect, useState } from "react";
-import { AlertTriangle, GitBranch, Layers3, ListOrdered, Printer, RefreshCw, Save, Scissors,
+import { AlertTriangle, GitBranch, Layers3, Printer, RefreshCw, Save, Scissors,
          Merge, Repeat, ShieldCheck, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
 import { RollStatusBadge } from "../../wms/inventory/inventoryConstants";
 import { reprintRollLabel, printRollLabelsBulk } from "../../../utils/rollLabels";
-import { queuedLabelText } from "../../../utils/labelQueue";
+import KirimLabelQrButton from "../../rfid/KirimLabelQr";
+import { CetakUlangButton } from "../../rfid/CetakUlangDialog";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari lot
 import LotGenealogyTree from "./LotGenealogyTree";
 import LotRecallPanel from "./LotRecallPanel";
@@ -60,16 +61,6 @@ export default function LotDetailPanel({
   onSaveIdentity, onSplit, onMerge, onRework, onStatus, onLabel, savingIdentity, saveMsg,
 }) {
   const [draft, setDraft] = useState({ supplier_lot: "", dye_lot: "", shade_ref: "", note: "", internal_alias: "", reason: "" });
-  const [queueBusy, setQueueBusy] = useState(false);
-  const [queueInfo, setQueueInfo] = useState("");
-  const queueLabels = async () => {
-    setQueueBusy(true); setQueueInfo("");
-    try {
-      const { data } = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: (lot?.rolls || []).map((r) => r.id), kind: "qr_label", source: `lot:${lot?.id}` });
-      setQueueInfo(queuedLabelText(data, "."));   // PRN-ERP M14
-    } catch (e) { const d = e.response?.data?.detail; setQueueInfo((d && (d.message || d)) || "Gagal mengantrekan."); }
-    finally { setQueueBusy(false); }
-  };
 
   // UAT 24 Okt (audit UI tahap 2) — gudang/bin tampil sebagai id teknis ("wh_jakarta", "bin_sim_wh_jkt_w11_l1_01").
   // Nama gudang dari daftar yang sudah dimuat; kode bin dari peta lokasi gudang (dimuat sekali per gudang lot ini).
@@ -161,12 +152,9 @@ export default function LotDetailPanel({
           title="Cetak label QR semua roll di lot ini (58×40 mm per roll)">
           <span className="flex items-center gap-1"><Printer size={11} /> Label {rolls.length} roll</span>
         </button>
-        <button data-testid="lot-action-queue-roll-labels" className="btn-secondary !px-2 !py-1 !text-[10.5px]"
-          disabled={rolls.length === 0 || queueBusy} onClick={queueLabels}
-          title="Kirim label QR semua roll ke antrean printer gudang">
-          <span className="flex items-center gap-1"><ListOrdered size={11} /> {queueBusy ? "Mengantrekan…" : "Antrean printer"}</span>
-        </button>
-        {queueInfo && <span className="text-[10.5px] text-[#6B6B73]" data-testid="lot-action-queue-info">{queueInfo}</span>}
+        <KirimLabelQrButton rolls={rolls} source={`lot:${lot.id}`} testId="lot-action-queue-roll-labels" infoTestId="lot-action-queue-info"
+          className="btn-secondary btn-sm" disabled={rolls.length === 0} label="Antrean printer" />
+        {rolls.length > 0 && <CetakUlangButton source={`lot:${lot.id}`} testId="lot-action-cetak-ulang" ikon={11} className="btn-secondary btn-sm" />}
         {rolls.length > 0 && <PrintRfidButton source={`lot:${lot.id}`} testId="lot-action-print-rfid"
           className="btn-secondary !px-2 !py-1 !text-[10.5px]" title={`Cetak label RFID — Lot ${lot.lot_number || ""}`.trim()} />}
       </div>

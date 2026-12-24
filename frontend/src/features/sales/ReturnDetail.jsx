@@ -38,6 +38,7 @@ import { DetailHeader, Panel, Cell } from "../../components/DetailParts";
 import { NoteStatusPill } from "../finance/amendments/CreditNoteBadges";   // PK-32 — status nota seragam
 import JournalStatusBadge from "../../components/JournalStatusBadge";       // PK-18 — lencana jurnal di samping nomor
 import ReturnRollsPanel from "./ReturnRollsPanel";
+import { useAppNav } from "../../context/AppNavContext";
 import { AttachmentThumb } from "../../components/AttachmentThumb";   // UAT 24 Okt (P17) — pratinjau tanpa unduh
 import MediaLightbox from "../../components/MediaLightbox";   // 23 Okt — detail & keputusan PER ROLL
 import Qc2ApprovalFields, { useQc2Approval } from "./returns/Qc2ApprovalFields";   // RQC-T12 — tanda & perkiraan ikut ACC
@@ -51,8 +52,9 @@ export default function ReturnDetail({
   ret, token, canApprove, currentUser,
   onApprove, onReject, onSubmit, onCancelDraft, onSettle, onReverse, onBack, onOpenDocument,
   onAttachmentUploaded, notice, onClearNotice, onNavigate, onReturnChanged,
-  error = null, onClearError, busyAction = "",
+  error = null, onClearError, busyAction = "", dalamJendela = false,
 }) {
+  const { origin } = useAppNav();
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [showSettleModal, setShowSettleModal] = useState(false);
   const [showReverseModal, setShowReverseModal] = useState(false);
@@ -202,7 +204,8 @@ export default function ReturnDetail({
         </div>
       )}
 
-      <DetailHeader onBack={onBack} backLabel="Kembali ke Daftar Retur" backTestId="return-back-btn"
+      {/* Di dalam jendela: tombol × sudah menutup; baris kembali hanya bila datang dari layar lain ("Kembali ke Meja …"). */}
+      <DetailHeader onBack={dalamJendela && !origin ? undefined : onBack} backLabel="Kembali ke Daftar Retur" backTestId="return-back-btn"
         icon={RotateCcw} title={ret.number} titleTestId="return-number"
         badges={<><ReturnTypeBadge type={ret.return_type} /><ReturnStatusPill status={ret.status} flow={ret.flow} /><Qc2GoodsStagePill ret={ret} /></>}
         subtitle={<>

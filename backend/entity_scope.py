@@ -172,6 +172,8 @@ SCOPED_COLLECTIONS = {
     "fleet_vehicles",         # Armada internal (master kendaraan per badan usaha)
     "tax_pph_records",
     "tax_period_locks",               # PK-40 — kunci masa pajak per PT (dilaporkan / dibuka lagi)
+    "visit_plans",                    # G6-D — rencana kunjungan mingguan sales, milik satu PT
+    "ekatalog", "ekatalog_kunjungan",   # G8-A — e-katalog untuk pelanggan dan jejak dibukanya, milik satu PT
     "todo_tasks", "todo_templates",   # G4-E (N5-1) — tugas manual & templat berulang milik satu PT
     "recurring_templates",            # G6-A (VB-3) — templat tagihan & jurnal berulang milik satu PT
     "tax_remittances",                # G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)) milik satu PT
@@ -366,6 +368,9 @@ INHERITED_GLOBAL_VALUES: Dict[str, List[Any]] = {
     # UAT 24 Okt (audit UI 027) — mitra makloon milik grup (`entity_id="all"`) dipakai semua PT; dulu daftar Mitra
     # Makloon & pemilih mitra di resep proses kosong padahal kontrak menyebut mitra itu.
     "makloons": ["all"],
+    # G1-E — resep proses & harga beli lama ada yang bertanda "all" (berlaku semua PT): tetap bisa dibuka lewat id.
+    "process_recipes": ["all"],
+    "supplier_price_lists": ["all"],
     "expense_categories": ["all", "", None],
     "document_templates": ["all", "", None],
     "sales_return_policies": ["all", "", None],
@@ -388,6 +393,56 @@ INHERITED_GLOBAL_VALUES: Dict[str, List[Any]] = {
     # badan usaha. Tanpa baris ini, form retur tidak menawarkan satu sebab pun dan
     # lembar retur kembali menjadi "barang kembali" tanpa alasan yang bisa dihitung.
     "complaint_reasons": ["all", "", None],
+}
+
+
+# ─── CAKUPAN PEMILIK (G1-E) ──────────────────────────────────────────────────
+#: Koleksi ber-PEMILIK → field mana yang menunjukkan pemiliknya. Dibaca pelaksananya `services/owner_scope.py`
+#: (`saring_daftar`, `ambil_dokumen`, `pagari_dokumen`) dan `guard_doc` di bawah; berlaku hanya untuk peran yang sifat
+#: `data_scope`-nya bukan "semua" (PR-T4). Keputusan pemilik E8.10: sales melihat toko dan pesanannya sendiri.
+#:
+#: Dokumen terlihat bila SALAH SATU jejak menunjuk pelaku (atau timnya):
+#:   toko          field id pelanggan → toko yang ia pegang / ia anggota timnya
+#:   pesanan       field id pesanan (boleh bertitik, boleh daftar) → pesanan miliknya (`sales_ownership.owns`)
+#:   pesanan_bila  (field jenis, nilai, field id) → rujukan pesanan hanya bila jenisnya cocok
+#:   pembuat       field id akun pembuat / pengaju / penanggung jawab tindak lanjut
+#:   pembuat_nama  (field nama, field id) → nama pembuat, HANYA untuk data lama yang field id-nya kosong
+#:   penerima_nama field nama orang yang ditugasi (dokumen yang hanya menyimpan namanya)
+#:   aturan        nama aturan khusus di `owner_scope` (pesanan, pelanggan, pemegang uang muka, pertanggungjawaban)
+OWNER_SCOPE: Dict[str, Dict[str, Any]] = {
+    "sales_orders": {"aturan": "pesanan"},
+    "customers": {"aturan": "pelanggan"},
+    # Retur jual: aturan lama "pesanan saya atau saya yang membuat" (`sales_ownership.return_clause`) — tanpa jejak toko.
+    "sales_returns": {"pesanan": ("order_id",), "pembuat": ("created_by_id",)},
+    "ar_receipts": {"toko": ("customer_id",), "pesanan": ("allocations.order_id",), "pembuat": ("created_by",)},
+    "credit_notes": {"toko": ("customer_id",), "pesanan": ("order_id",)},
+    "credit_overrides": {"toko": ("customer_id",), "pesanan": ("order_id", "consumed_order_id"),
+                         "pembuat": ("requested_by_id",)},
+    "credit_gate_rejections": {"toko": ("customer_id",), "pesanan": ("order_id",), "pembuat": ("actor_id",)},
+    "customer_feedbacks": {"toko": ("customer_id",), "pesanan": ("order_id",),
+                           "pembuat": ("created_by_id", "assignee_id")},
+    "customer_prices": {"toko": ("customer_id",)},
+    "doc_amendments": {"pesanan_bila": ("doc_type", "sales_order", "doc_id"), "pembuat": ("proposed_by_id",)},
+    "finance_cases": {"toko": ("customer_id",), "pesanan": ("order_ids",), "pembuat": ("created_by_id",),
+                      "pembuat_nama": ("created_by", "created_by_id"), "penerima_nama": ("assignee",)},
+    "payment_plans": {"toko": ("customer_id",), "pesanan_bila": ("doc_type", "sales_order", "doc_id")},
+    "penalties": {"toko": ("customer_id",), "pesanan_bila": ("doc_type", "sales_order", "doc_id")},
+    "payment_variance_decisions": {"toko": ("customer_id",), "pesanan": ("target_order_ids",)},
+    "store_credit_ledger": {"toko": ("customer_id",)},
+    "store_credit_redemptions": {"toko": ("customer_id",), "pesanan": ("allocations.order_id",)},
+    "tax_invoices": {"toko": ("customer_id",), "pesanan": ("order_id",)},
+    # Uang muka karyawan: pembuat atau pemegang uangnya; pertanggungjawaban ikut uang mukanya.
+    "cash_advances": {"aturan": "uang_muka"},
+    "cash_advance_settlements": {"aturan": "pertanggungjawaban"},
+}
+#: Koleksi ber-pemilik yang cakupannya BELUM diputuskan pemilik: terdaftar supaya kelihatan, tetapi tidak disaring.
+#: Begitu diputuskan, pindahkan barisnya ke `OWNER_SCOPE` (pintunya sudah memakai pengambil/penyaring yang sama atau
+#: dilaporkan `scripts/guardrails/verify_doc_fence.py`).
+OWNER_SCOPE_MENUNGGU: Dict[str, str] = {
+    "special_orders": "Pesanan Khusus sales lain (dilihat/ditindak) belum diputuskan",
+    "logistics_deliveries": "pengiriman pesanan sales lain di layar Kirim Barang belum diputuskan",
+    "inventory_movements": "pergerakan stok yang menyebut pesanan sales lain belum diputuskan",
+    "inventory_rolls": "roll yang dipesan untuk pesanan sales lain belum diputuskan",
 }
 
 
@@ -570,6 +625,8 @@ async def guard_doc(request: Request, collection: str, doc: Optional[Dict[str, A
 
     Dokumen wajib milik badan usaha aktif (`strict=True`, sama ketatnya dengan daftar)
     atau minimal berada di penugasan akun (`strict=False`). 404 bila dokumen tak ada.
+
+    G1-E — koleksi ber-pemilik (`OWNER_SCOPE`) sekaligus dipagari pemiliknya (403) untuk peran bercakupan terbatas.
     """
     if not doc:
         raise HTTPException(status_code=404, detail=not_found)
@@ -578,6 +635,9 @@ async def guard_doc(request: Request, collection: str, doc: Optional[Dict[str, A
         assert_active_entity_access(doc, collection, ctx)
     else:
         assert_entity_access(doc, collection, ctx)
+    if collection in OWNER_SCOPE:
+        from services.owner_scope import pagari_dokumen
+        await pagari_dokumen(ctx.user, collection, doc)
     return ctx
 
 
@@ -728,6 +788,15 @@ def resolve_scope_ids(ctx: EntityContext, entity_id_param: Optional[str] = None)
     if getattr(ctx, "view_all", False):
         return list(ctx.allowed_entity_ids)
     return [ctx.active_entity_id]
+
+
+def pt_dokumen(entity_id_param: Optional[str], *doc_ids: Optional[str]) -> Optional[str]:
+    """G1-E — PT untuk riwayat SATU dokumen (koreksi, faktur, nota, umpan balik … atas pesanan/retur/PO yang disebut).
+
+    Dokumennya sudah diketahui, jadi PT-nya ikut dokumen itu, bukan bilah PT: tanpa ini riwayat pesanan yang dibuka dari
+    kabar atau pencarian tampil KOSONG begitu PT aktif bukan PT pesanannya. Pagarnya tetap penugasan
+    (`allowed_entity_ids`). `entity_id` yang diminta eksplisit menang; tanpa dokumen → PT aktif seperti biasa."""
+    return entity_id_param or ("all" if any(doc_ids) else None)
 
 
 # ─── FASE E-0 — helper baru ──────────────────────────────────────────────────

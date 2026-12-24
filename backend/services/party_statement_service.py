@@ -229,13 +229,13 @@ def _kalimat(bersih_sen: int, positif: str, negatif: str) -> str:
 
 
 async def _uang_muka_pesanan_sen(customer_id: str, entity_id: str) -> int:
-    """Uang muka pesanan pelanggan di PT itu yang belum menjadi pengurang piutang (pesanan hidup; aturan yang sama dengan
-    Laporan Uang Muka Pelanggan, `advance_report_service`)."""
+    """Uang muka pesanan pelanggan di PT itu yang belum menjadi pengurang piutang (saringan yang sama dengan Laporan Uang
+    Muka Pelanggan, `advance_report_service.saringan_uang_muka`)."""
     from services import gl_service as gl
+    from services.advance_report_service import saringan_uang_muka
     sen = 0
     async for o in db.sales_orders.find({"customer_id": customer_id, "entity_id": entity_id,
-                                         "payments.gl_bucket": gl.ADVANCE_BUCKET,
-                                         "status": {"$nin": list(gl.DEAD_STATUSES)}}, {"_id": 0, "items": 0}):
+                                         **saringan_uang_muka()}, {"_id": 0, "items": 0}):
         sen += to_cents(await gl.order_advance_unrecognized(o))
     return sen
 

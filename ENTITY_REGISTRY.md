@@ -79,6 +79,8 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Templat Berulang *(G6-A, VB-3)* | `recurring_templates` (templat tagihan biaya & jurnal berulang per PT; id `rtpl_…`) (+ field draf `recurring_template_id`, `recurring_key`, `recurring_name`, `period`, `nominal_mode`, `dipindah_dari` di `vendor_bills` & `journal_proposals`; `journal_proposals.status = draft`, `editors`, `riwayat`) | `routers/recurring_templates.py` (`/api/recurring-bills*` izin `expense_bill.*`, `/api/recurring-journals*` izin `accounting.*`), `services/recurring_template_service.py` (templat, job `recurring_drafts` 06:40, pengingat akhir templat), `expense_bill_service.terbit_dari_templat`, `journal_proposal_service.draf_dari_templat`/`ubah_draf`; `PATCH /api/gl/journal-proposals/{id}` | `TemplatIn`, `AlasanIn` | `RecurringTemplatesView` (Hutang › Tagihan Berulang; Buku Besar › Jurnal Berulang), `RecurringTemplateModal`, `JournalDraftModal` |
 | Tugas Saya *(G4-E, N5-1)* | `todo_tasks` (tugas manual & berulang per PT; id `tdo_…`), `todo_templates` (templat tugas berulang; id `tdt_…`) | `routers/todo.py` (`/api/todo/tasks*`, `/api/todo/templates*`, `/api/todo/people`; izin `task.*`), `services/todo_service.py` (tugas manual), `services/todo_berulang_service.py` (templat, job `todo_recurring`, pemberitahuan lewat tenggat), `services/role_desk_service.py:tugas_queue` (antrean `tugas_saya` Meja Saya) | model di router (`TugasIn`, `TemplatIn`, `TemplatUbah`, `TeksIn`, `TugaskanIn`, `AlasanIn`) | `TodoView` (menu Tugas Saya: tab Tugas saya, Saya beri, Tim, Berulang), baris Meja Saya |
 | Penjualan Saya *(G4-E, N2-b)* | — (membaca `sales_orders`, `sales_returns`, daftar tagih; tanpa koleksi baru) | `routers/penjualan_saya.py` (`/api/penjualan-saya/{ringkasan,pesanan,retur,outstanding}`), `services/penjualan_saya_service.py` (kelompok status kerja; kepemilikan = `sales_ownership.owner_clause`, outstanding = `customer_service.collection_worklist`) | — | `PenjualanSayaView` (tab Pesanan › Penjualan Saya) |
+| E-katalog untuk pelanggan *(G8-A)* | `ekatalog` (katalog milik satu PT & satu pemilik; id `ekt_…`, `token` acak, `publik` = potret untuk umum), `ekatalog_kunjungan` (jejak dibuka per katalog × pengunjung) | `routers/ekatalog.py` (`/api/ekatalog*`, izin `ekatalog.view/create/update`), `routers/ekatalog_publik.py` (`/api/katalog/{token}`, `…/foto/{kunci}`, `…/jejak` — tanpa akun, berbatas laju), `services/ekatalog_service.py`, `ekatalog_barang.py` (barang yang boleh ditawarkan & penyusun potret), `ekatalog_publik.py`, `ekatalog_halaman.py`, `ekatalog_pdf.py` | model di router (`KatalogIn`, `BarangIn`) | `EkatalogView` (tab Pelanggan › E-katalog; aplikasi HP sales › E-katalog) |
+| Kunjungan & prospek sales *(G6-D gelombang besar)* | `visit_plans` (satu rencana = satu toko/prospek pada satu hari; id `vpl_…`), `hr_visits` (+ `user_id`, `lead_id`, `purpose`, `plan_id`, `check_in/out.{distance_m,far,limit_m}`, `photos[]`, `links[]`, `follow_up_date/_note`), `crm_interactions` (sumber tunggal tindak lanjut bertanggal), `crm_leads` (+ `stage_history[]`, `lost_reason`, `lost_note`) | `routers/visit_plans.py` (`/api/visit-plans*`, `/api/sales-visits*`, `/api/follow-ups*`; izin `customer.view/update` + cakupan data), `routers/hr_tracking.py` (`/api/hr/visits/*`: masuk, keluar, foto, dokumen), `routers/crm_omnichannel.py`, `services/kunjungan_service.py`, `services/kunjungan_rencana.py`, `services/kunjungan_usulan.py`, `services/tindak_lanjut.py` (job `sales_followup_reminder`) | model di router / `schemas_hr_tracking.py` | `VisitsView` (Kunjungan Sales), `LeadsPipeline` (CRM › Prospek), HP sales: Kunjungan, Prospek |
 | Setor Pajak *(G1-B, TAX-S)* | `tax_remittances` (nomor `STP-` per PT; kas keluar `ref_type: tax_remittance`) | `routers/tax_remittances.py` (`/api/tax/remittances*`, izin `tax_remittance.*`), `services/tax_remittance_service.py` | model di router (`SetorPajakInput`, `SetorPajakUbah`, `AlasanInput`) | `TaxCenterView` tab Setor pajak |
 | Kunci Masa Pajak *(PK-40)* | `tax_period_locks` | `routers/tax_center.py` (`/api/tax/periods*`), `services/tax_center_service.py` (`assert_masa_terbuka` dipanggil layanan faktur & PPh) | `TaxPeriodLockInput`, `TaxPeriodUnlockInput` | `TaxCenterView` (Akuntansi & Pajak › Pusat Pajak) |
 | Uang Muka Pemasok *(G5-B: E7, VB-4, O9-3)* | `supplier_prepayments` (nomor `UMP-` per PT; kas keluar `ref_type: supplier_prepayment`, kas masuk kembali `supplier_prepayment_return`), `uang_muka_pemakaian` (pemakaian bernama: potong saat bayar tagihan / faktur makloon, kembali, hangus), `uang_muka_kunci` (kunci kolam berversi per PT × pihak × jenis hutang) | `routers/supplier_prepayments.py` (`/api/supplier-prepayments*`, izin `supplier_prepayment.*` / `expense_bill.*` per jenis hutang), `services/supplier_prepayment_service.py`, `services/uang_muka_pemakaian_service.py`, `services/supplier_advance_service.py` (buku pembantu & `uang_muka_tersedia`), `ap_payment_service` (potong saat bayar, `potong_saat_faktur`) | model di router (`UangMukaIsi`, `_Bayar`, `_Kembali`, `_Hangus`, `_Alasan`) | `SupplierPrepaymentsPanel` (rincian Hutang per Pemasok, rincian Pemasok Non-produk, Makloon 360); potongan di `PaySupplierModal` |
@@ -305,6 +307,8 @@ Key Fields:
                          Jawaban GET/POST/PATCH memuat `kode2_kunci {terkunci, contoh, alasan}` (dihitung, tidak disimpan;
                          kalimat = penolakan 409) → layar menampilkan isian non-aktif + alasan (KODE Task 3).
   name          string   UNIQUE — nama kategori (mis. Batik) = nilai products.category
+  nama_lama     [string] nama-nama sebelum diganti (SSOT-09); dipakai `kategori_rujukan` supaya aturan komisi/retur dan data
+                         lama yang menyimpan nama tetap terbaca. Nama yang dipakai kategori lain = milik kategori itu.
   base_unit     string   default UOM kategori (meter|yard|kg|roll|pcs) → default produk baru
   description   string
   sort_order    int      urutan tampil
@@ -1314,6 +1318,9 @@ PK-06 — field tambahan: `interco_transactions` dan `interco_returns` (tiap dok
 `cash_in_id`, `idempotency_key`, `cancel_reason`, `applied[].applied_at`, `applied[].previous_status`. Jurnal kembar lewat
 `services/twin_journal.py` (`preflight_twin`, `post_twin`); panel Posting Gagal jenis `interco_transaction`,
 `interco_return`, `interco_settlement_payer`, `interco_settlement_payee`.
+G1-F — pembatalan transaksi terkonfirmasi: `interco_transactions.gl_status_batal` (`pending|posted|failed`), `gl_error_batal`,
+`gl_journal_id_batal` (jurnal pembalik `{pair}:{jenis}:reversal`; panel Posting Gagal jenis `interco_cancel`). Dokumen
+`gl_status: pending` yang berjurnal = prosesnya terhenti, ikut tampil di panel.
 PK-30 — field tambahan `interco_transactions` (kedua dokumen kembar): `items[].quantity_ordered` (jumlah pesanan semula,
 diisi saat penyesuaian panjang; `quantity`/`line_subtotal` = nilai aktual), `length_adjustment` `{transfer_id,
 from_subtotal, to_subtotal, delta_subtotal, delta_tax, delta_total, lines[{product_id, from_qty, to_qty}], by, at}` (ada =
@@ -2061,8 +2068,12 @@ Key Fields:
                        Jawaban API (GET dan kedua POST) = metadata tanpa `photo.path`. Indeks (verification.status, entity_id).
   addresses   list     [{id, label, recipient_name, phone, city, address, lat, lng, is_primary}] — ditulis per alamat lewat
                        `routers/customer_addresses.py` (POST/PATCH/DELETE/set-primary); PATCH customers dengan `addresses` → 400 LEWAT_ALAMAT
+                       G2-A: + notes, is_billing (utama tagih; kosong = utama kirim), archived_at ("" = dipakai) · rute …/billing, /archive,
+                       /restore · boleh [] (daftar cukup sampai kota; `city` + wilayah = DOMISILI, tidak ditimpa alamat kirim) · dipilih
+                       HANYA lewat `customer_identity.alamat_utama/kirim/tagih` & `utils/alamatPelanggan.js` (INV-ALAMAT-01)
   addresses_rev int    CAS larik alamat (ALAMAT_SIBUK bila berubah di tengah jalan); INV: TEPAT SATU alamat is_primary
-  city, location      TURUNAN dari alamat utama (disalin saat alamat utama berubah; bukan isian langsung — PATCH city → LEWAT_ALAMAT)
+  city + wilayah      DOMISILI toko (G2-A, keputusan S2): isian langsung di pendaftaran/PATCH pelanggan, wajib, dipakai cek kembar;
+                       alamat kirim tidak menimpanya (dulu TURUNAN dari alamat utama)
   contacts    list     [{name, role, phone, email, is_primary}] kontak tambahan; pembaca "kontak penerima" = satu fungsi (PIC dulu)
   created_by_id / created_by_name  string  pembuat (mengganti `created_by` campur id/nama/email; skrip rapikan mengonversi lalu membuang `created_by`)
   created_at, updated_at
@@ -2274,6 +2285,8 @@ Key Fields:
                        & belanja pertama per toko asal
   shipping_address_id  string  SELALU id alamat pelanggan yang dipakai (bukan teks bebas); alamat dipakai pesanan tak bisa dihapus (ALAMAT_DIPAKAI)
   shipping_address     {recipient_name, phone, city, address,…} POTRET saat buat · customer_city / shipping_city potret kota
+  billing_address      {…} POTRET alamat tagih bila lengkap saat pesanan dibuat (G2-A); {} = dibaca dari pelanggan saat cetak.
+                       Pesanan lama tanpa kunci ini memakai shipping_address. `shipping_address` boleh {} untuk ambil sendiri
   created_at           cap waktu; tanggal "belanja" = book_date.tanggal_buku(created_at) (WIB)
   # Definisi BELANJA (satu fungsi: services/customer_activity.saring_belanja / adalah_belanja): status ∉ {cancelled, draft, expired,
   # rejected}, order_type ≠ "sample", replacement_for_return kosong, pelanggan bukan shared_walk_in.
@@ -2318,6 +2331,7 @@ Key Fields:
   dpp float   ppn_rate float   ppn_mode enum(excluded|included)   is_pkp bool
   ppn_amount float   grand_total float  (= yang dibayar customer)
   payment_term_code string   payment_term_name string   payment_status enum(pending|paid_partial|paid)
+  payment_term_days int      potret hari termin saat pesanan dibuat/diganti termin (SSOT-10); pesanan lama tanpa ini → master
   # PK-32 (K-14) — tagihan tambahan dari nota debit amandemen; `grand_total` dan `items[]` TIDAK diubah nota
   extra_billing_lines list [{id "xbl_", debit_note_id, debit_note_number, description, net, ppn, gross,
                           due_date (tanggal nota + hari termin pesanan), created_at}] — ditulis HANYA
@@ -5416,8 +5430,23 @@ Collection:  hr_visits         Prefix: visit_
 Router:      routers/hr_tracking.py
 Service:     services/tracking_service.py
 Key Fields:  id, employee_id, customer_id, date, check_in{ts,lat,lon,photo_url},
-             check_out{...}, notes, outcome (order|followup|none), linked_so_id,
+             check_out{...}, notes, outcome (enum visit_outcome), linked_so_id,
              status, duration_min, entity_id
+G6-D:        user_id, lead_id, purpose (enum visit_purpose), plan_id; check_in/check_out + accuracy, distance_m,
+             limit_m, far, store_located (peringatan jarak, bukan larangan); photos[]{id, content_type, size, at}
+             (jalur berkas tidak pernah keluar API); links[]{type, id, number}; follow_up_date, follow_up_note
+⚠️ entity_id = SCOPED (per-PT).
+```
+
+#### visit_plans  [G6-D — Rencana kunjungan sales]
+```
+Collection:  visit_plans       Prefix: vpl_ (turunan sales + hari + toko/prospek: kiriman ganda = satu baris)
+Router:      routers/visit_plans.py          Service: services/kunjungan_rencana.py, services/kunjungan_usulan.py
+Key Fields:  id, entity_id, sales_id/_name, customer_id/_name | lead_id, date, urutan, purpose, note, reason,
+             status (rencana|selesai|batal), moved_to, visit_id, created_by/_at
+Aturan:      selesai saat kunjungannya ditutup; pindah hari = baris baru, yang lama batal.
+             Tindak lanjut bertanggal TIDAK disimpan di sini → `crm_interactions` (`follow_up_date`, `follow_up_done_at`,
+             `owner_id`); kunjungan ber-tindak lanjut memakai id tetap `intx_<id kunjungan>`.
 ⚠️ entity_id = SCOPED (per-PT).
 ```
 
@@ -5479,6 +5508,26 @@ Aturan:      satu draf per templat × bulan (klaim CAS next_period → id tetap 
 ```
 Field baru lain G6-A: `cash_transactions.void_klaim` + `status_sebelum_void` (klaim batal kas kontrabon sebelum pembalik,
 sementara; `services/kas_void_klaim.py`).
+
+#### ekatalog / ekatalog_kunjungan  [G8-A — E-katalog untuk pelanggan]
+```
+Collection:  ekatalog             Prefix: ekt_
+             ekatalog_kunjungan   id = turunan katalog + penanda acak pengunjung (kiriman bersamaan = satu baris)
+Scope:       SCOPED (entity_id); pemilik = sales_id, dibatasi cakupan data peran (milik sendiri / tim / semua)
+Key Fields:  ekatalog — id, entity_id, judul, catatan, sales_id/_name, customer_id/_name, dengan_harga, kontak_nama, kontak_wa,
+             pilihan {barang[{artikel, warna[]}], bagian[], kategori[]}, token, berlaku_sampai, dicabut_at/_oleh, diperbarui_at,
+             jumlah_artikel, jumlah_warna, dibuka {kali, pengunjung, terakhir},
+             publik {judul, catatan, penjual, kontak_nama, kontak_wa, keadaan_per, berlaku_sampai, dengan_harga, catatan_harga,
+                     barang[{kunci, nama, kode, kategori, bagian, lebar, gramasi, satuan, harga, ada_foto, ilustrasi,
+                             warna[{kunci, nama, hex, kode, stok, harga}]}]},
+             dalam {kunci, foto} (peta dalam, tidak pernah dijawabkan)
+             ekatalog_kunjungan — id, ekatalog_id, entity_id, pertama, terakhir, kali, dilihat[], dipilih[], tanya
+Status:      dihitung: aktif · kedaluwarsa (lewat berlaku_sampai) · dicabut (dicabut_at terisi)
+Aturan:      halaman umum & PDF hanya membaca `publik`. Isian baru untuk umum ditambah di `ekatalog_barang.ISIAN_*` DAN uji
+             `tests_mem/test_GB_G8A_publik.py`. Pemasok, harga modal, kode asli, mutu, lot, angka stok, dan nama pelanggan tidak
+             pernah masuk `publik`.
+Indeks:      ekatalog (token) · (entity_id, sales_id, created_at) · ekatalog_kunjungan (ekatalog_id, terakhir); uq_id
+```
 
 #### todo_tasks / todo_templates  [G4-E (N5-1) — Tugas manual & berulang per staf]
 ```
@@ -5596,6 +5645,16 @@ rfid_print_jobs (PRN-ERP) — status job + `cancelled`; items[].status + `cancel
              diganti; pratinjau `blocked` / baris `printer_tidak_siap`); batal item → jawaban & audit `restored_epcs`. C5 "Cek label cetak"
              (`handheld_tasks._list_print`): job yang SEMUA label-nya bertag mati tidak tampil, job campuran hanya label hidup
              (`dead_tag_ids`, `verify_targets`); data job tidak dihapus.
+             **G1-B (pemilik 23 Des) menggantikan aturan I-1 di atas**: printer mana pun boleh dipilih semua gudang
+             (`target_device_id/_name`, `target_warehouse_id` pada job = printer tujuan; kosong = printer gudang roll) dan
+             printer mati tidak menolak — label menunggu. Tag lama TETAP berlaku sampai label baru terkonfirmasi tercetak:
+             `rfid_tags.replacement_tag_id/replacement_at` (tag lama → calon pengganti, klaim atom), `rfid_tags.replaces_tag_id`,
+             `items[].replaces_tag_id/replaces_epc`; ditukar saat item `confirmed` (atau EPC terbaca di verifikasi bila
+             ditandai manual). Batal/gagal → `kept_epcs`; `restored_epcs` hanya untuk job sebelum G1-B. + `created_by_user_id`
+             (pembuat boleh membatalkan), `inventory_rolls.label_qr_job {id, at}` (klaim label QR, basi 60 detik),
+             `users.printer_tujuan {rfid_tag, qr_label, terakhir}` (printer terakhir dipilih). Endpoint: `GET
+             /api/rfid/printers/tujuan`, `POST /api/rfid/print-jobs/ulang` + `/ulang/preview` `{roll_ids, printer_id?, kind?,
+             reason_code, note}`, `POST /api/rfid/print-jobs/{id}/pindah-printer` `{printer_id}`.
              Endpoint KODE Task 8: `POST /api/rfid/rolls/replace-tag` `{roll_ids, reason_code, note}` · `POST
              /api/rfid/rolls/replace-tag/preview` (`rfid_print_plan.preview_retag`, `mode: "retag"`) · `GET
              /api/rfid/retag-candidates?warehouse_id=&q=&entity_id=&limit≤500` (roll stok fisik ber-tag hidup, pagar PT &
@@ -5629,11 +5688,11 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 
 | Collection | Prefix/ID | Penulis utama | Catatan |
 |-----------|-----------|---------------|---------|
-| crm_leads | lead_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Prospek; konversi ke pelanggan lewat pintu `customer_write_service` (kind riwayat `lead`); `customer_id` terisi setelah konversi. |
+| crm_leads | lead_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Prospek; konversi ke pelanggan lewat pintu `customer_write_service` (kind riwayat `lead`); `customer_id` terisi setelah konversi. G6-D: `stage_history[]` (tahap, alasan, siapa, kapan), `lost_reason` (enum `lead_lost_reason`) + `lost_note`. |
 | crm_interactions | intx_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Interaksi/percakapan dengan lead atau pelanggan; `customer_id` + `lead_id`. |
 | customer_feedbacks | cf_ | services/customer_feedback_service.py, routers/customer_feedback.py | Umpan balik pelanggan per pesanan; potret `customer_name`, `sales_name` dari SO. |
 | customer_grade_rules | cgr_ | services/sales_p04_service.py, routers/sales_p04.py, services/grade_master_service.py | Aturan grade per pelanggan; TANPA indeks unik dan TANPA `entity_id` (global) — gabung wajib memilih satu aturan. |
-| store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. |
+| store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. Status `pending` (terhenti, dilanjutkan dari Posting Gagal jenis `store_credit_redeem`) → `posted` → `void`; `planned`, `chosen_orders`, `gl_status`. |
 | fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per (PT, pelanggan, sales, kelompok umur). PLG-AKHIR (R-T14d, KP-6): baris dari `analytics_snapshots.baris_piutang` — piutang per pesanan dibagi porsi atribusi pesanan; `sales_id` = pemilik angka pesanan (potret / rantai bertanggal), "" = tanpa sales; Σ semua sales per (pelanggan, kelompok) = Umur Piutang. Potret sebelum 13 Des 2026 (`sales_id` = pemegang toko kini) TIDAK diisi ulang. |
 | logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). |
 
@@ -6035,6 +6094,14 @@ dengan `period_type = "month"` dan PT konteks; **KM-T5: `GET`/`POST /api/sales-t
 
 Tanda air kedua fakta: `ai_fact_state` id `fact_shipment_sales` / `fact_collections` (`watermark`, `last_sync_at`,
 `last_rebuild_at`, `build_lock_until` = satu pembangun pada satu waktu).
+
+**G5-A — field tambahan fakta penjualan (turunan; sumber angka Dasbor Penjualan, `services/definisi_penjualan.py`):** `fact_sales_lines`
++ `is_replacement` (pengganti retur, tidak dihitung), `channel` (golongan pelanggan), `tanpa_rincian` (pesanan tanpa baris barang), `skema`;
+`fact_shipment_sales` + `product_category`, `product_name`, `color`, `customer_city`, `channel`, `is_sample`, `base_unit` (`category` tetap
+penyaring insentif), `untuk` (kosong = insentif dan dasbor; `insentif` = nota utuh, hanya dasar insentif; `dasbor` = pecahan nota per
+barang menurut tanggal pengakuan buku besar, hanya angka Terkirim). `source_kind` baru `koreksi_naik` (nota debit `amendment_debit_note`,
+selalu `untuk="dasbor"`). Pembaca wajib memilih: `definisi_penjualan.saring_fakta_terkirim()` atau `incentive_facts.BACA_INSENTIF`.
+`ai_fact_state.cocok_bulan` = bulan terakhir yang selesai dicocokkan tugas malam. `ai_fact_state.skema` = bentuk baris; berbeda dari kode → dicocokkan/dibangun ulang sekali oleh tugas 5 menit.
 
 **KM-T1 (b) — field baru pesanan (`routers/sales_orders.py:create_order`, semua pesanan baru):**
 
@@ -6450,4 +6517,21 @@ Label:       `rfid_label_template.TEMPLATE_VERSION` 7 — "Grade X" disembunyika
              `frontend/src/utils/rollLabels.js` (`gradeTertulis`) mencerminkan aturan yang sama dan mencetak kode produk.
 Ganti tag:   KODE Task 8 — lihat `rfid_print_jobs` (PRN-ERP), `rfid_tags`, `inventory_rolls.label_cetak_ulang`, `audit_logs`
              `rfid_tags_replaced`.
+```
+
+### Isi pesanan khusus sampai ke penerima — G1-A (24 Des 2026)
+
+```
+Penyusun:    `services/special_order_brief.py` — `susun_brief(od, item)` SATU pintu untuk semua jalur (permintaan desain, spesifikasi &
+             sample R&D, proofing, revisi, PR → PO, order makloon). Jangan merangkai brief pesanan khusus di tempat lain.
+Pesanan:     `special_orders.items[].color_targets[]` dan `special_orders.spec.color_targets[]`
+             = {color_id, code, name, hex, pantone_code, family, new_color, note}; `color_id` kosong = warna bebas (belum ada di
+             Pustaka). `items[].color_id` = warna Pustaka pertama (layar & data lama). Labdip: satu warna per item.
+             `special_orders.references[].item_id` — foto milik satu item; kosong = milik seluruh pesanan.
+Penerima:    `order_briefs[]` di `md_samples`, `purchase_requisitions`, `purchase_orders`, `makloon_orders` = potret
+             {special_order_id, special_order_number, special_order_item_id, line_no, customer_name, title,
+             notes[{key,label,text,internal}], specs[{label,value}], colors[], quantity, unit, target_date, references[]}.
+             Foto = RUJUKAN `path` yang sama, bukan salinan; harga target tidak ikut. `notes[].internal` tidak keluar ke supplier.
+             `design_requests` memakai kolomnya sendiri; `color_targets[]` + `pantone_code`, `note`.
+Foto:        GET `/api/rnd/samples|purchase-requisitions|purchase-orders|makloon-orders/{id}/order-references/{file_id}`.
 ```

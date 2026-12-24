@@ -1,19 +1,20 @@
 /**
  * Alur penjualan HP yang melengkapi versi web:
- *  - Manajemen pelanggan : kredit, kontak (telepon/WA), ubah data, tambah alamat, catat tindak lanjut.
+ *  - Manajemen pelanggan : kredit, kontak (telepon/WA), ubah data, catat tindak lanjut (alamat: `crm/alamat/AlamatPelanggan`).
  *  - Detail Pesanan Khusus (OD): tahapan, spesifikasi, harga final, ajukan draf, keputusan pelanggan
  *    (ACC / minta revisi / tolak) + foto bukti.
  *  - Aksi retur: ajukan draf + unggah foto bukti.
  * Endpoint & wewenang sama dengan layar desktop (Customer360Panel, SpecialOrderDetail, SalesReturns).
  */
 import AttachmentGallery from "../../../components/AttachmentThumb";
+import { WantedColors } from "../../../components/OrderBrief";   // G1-A
 import { useEffect, useState } from "react";
-import { ArrowLeft, Camera, Check, ClipboardPen, MapPin, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, ClipboardPen, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import LocationFields, { locationIncomplete } from "../../../components/LocationFields";
-import { diffMoney, formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
+import { formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
 import { odPhaseOf, PHASE_LABEL } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
+import { sisaPesanan } from "./tagihanPelanggan";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
 import FormModal from "../../../components/FormModal";
@@ -75,36 +76,6 @@ export function CustomerContactBar({ customer }) {
 // Fase 3 · P7 (D-05 HP) — lembar "Ubah Data Pelanggan" 5 isian dihapus: "Ubah" di HP memakai form LENGKAP
 // `crm/CustomerFormModal` lewat `MobileCustomerForm` (keputusan pemilik: form input HP tidak diringkas).
 
-export function CustomerAddressSheet({ customer, onClose, onSaved }) {
-  const [f, setF] = useState({ label: "Gudang / Cabang", recipient_name: customer.pic_name || "", phone: customer.phone || "", address: "", city: "", is_primary: false });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
-  const valid = f.recipient_name.trim() && f.address.trim().length >= 3 && !locationIncomplete(f);
-  const save = async () => {
-    setBusy(true); setErr("");
-    try { const r = await axios.post(`${API}/customers/${customer.id}/addresses`, { ...f, city: f.city || f.regency || "" }); onSaved?.(r.data); }
-    catch (e) { setErr(errText(e, "Alamat gagal disimpan.")); } finally { setBusy(false); }
-  };
-  // Fase 4 · R1 — lembar buatan sendiri (overlay layar penuh) → FormModal baku (layar penuh di HP, galat di kaki pop-up).
-  // Isian = semua isian alamat kirim server (`CustomerAddress`): label, penerima, HP, lokasi tervalidasi, alamat, utama.
-  // Desktop tidak punya form "tambah alamat kirim" terpisah (CustomerFormModal hanya alamat utama) — tidak ada selisih.
-  return (
-    <FormModal open onClose={onClose} title="Tambah Alamat Kirim" subtitle={customer.name} icon={MapPin} testId="m-address-form"
-      onSubmit={save} submitLabel={busy ? "Menyimpan…" : "Simpan alamat"} submitTestId="m-address-form-save"
-      submitDisabled={!valid} busy={busy} error={err}>
-      <div className="space-y-2.5">
-        <Field label="Label alamat"><input className="field" value={f.label} onChange={set("label")} data-testid="m-address-form-label" /></Field>
-        <Field label="Nama penerima" req><input className="field" value={f.recipient_name} onChange={set("recipient_name")} data-testid="m-address-form-recipient" /></Field>
-        <Field label="No. HP penerima"><input className="field" inputMode="tel" value={f.phone} onChange={set("phone")} data-testid="m-address-form-phone" /></Field>
-        <LocationFields testId="m-address-form-loc" compact value={f} onChange={(patch) => setF((x) => ({ ...x, ...patch }))} />
-        <Field label="Alamat lengkap" req><input className="field" value={f.address} onChange={set("address")} placeholder="Jalan, nomor, patokan" data-testid="m-address-form-address" /></Field>
-        <label className="flex items-center gap-2 text-[12px]"><input type="checkbox" checked={f.is_primary} onChange={set("is_primary")} data-testid="m-address-form-primary" /> Jadikan alamat utama</label>
-      </div>
-    </FormModal>
-  );
-}
-
 const OUTCOMES = [["contacted", "Sudah dihubungi"], ["promised", "Janji bayar"], ["paid", "Sudah bayar"], ["no_response", "Tidak merespons"], ["escalated", "Eskalasi ke manajer"]];
 export const outcomeLabel = (o) => (OUTCOMES.find(([k]) => k === o) || [o, o])[1];
 
@@ -145,7 +116,7 @@ export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved 
         {orders.length > 0 && (
           <Field label="Untuk pesanan (opsional)">
             <KNSelect className="field" value={f.order_id} onValueChange={(v) => setF({ ...f, order_id: v })} data-testid="m-followup-order" aria-label="Pesanan"
-              options={[{ value: "", label: "— Umum —" }, ...orders.map((o) => ({ value: o.id, label: `${o.number} · sisa ${formatCurrency(diffMoney(o.grand_total || 0, o.paid || 0))}` }))]} />
+              options={[{ value: "", label: "— Umum —" }, ...orders.map((o) => ({ value: o.id, label: `${o.number} · sisa ${formatCurrency(sisaPesanan(o))}` }))]} />
           </Field>
         )}
         <Field label="Catatan" req><textarea className="field" rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Hasil pembicaraan, janji bayar, dll." data-testid="m-followup-note" /></Field>
@@ -288,6 +259,7 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
                 <p className="font-semibold">{i + 1}. {it.description || "-"}</p>
                 <p className="m-muted">{formatQty(it.quantity)} {it.unit}{it.target_price ? ` · target ${formatCurrency(it.target_price)}/${it.unit}` : ""}{(it.request_types || []).length ? ` · ${it.request_types.join(", ")}` : ""}</p>
                 {it.notes && <p className="m-muted">{it.notes}</p>}
+                <WantedColors colors={it.color_targets} testId={`m-od-item-colors-${i}`} className="mt-1" />
               </div>
             ))}
             <p className="text-[11px] m-muted">Target kirim {fmtDate(od.expected_delivery)}</p>
@@ -296,10 +268,11 @@ export function MobileSpecialOrderDetail({ id, onBack }) {
           <p className="mt-1 text-[13px] font-semibold">{item.description || item.name}</p>
           <p className="text-[11.5px] m-muted">{formatQty(item.quantity)} {item.unit} · target kirim {fmtDate(od.expected_delivery)}{item.target_price ? ` · target ${formatCurrency(item.target_price)}/${item.unit}` : ""}</p>
         </>)}
-        {od.spec && Object.values(od.spec).some((v) => v) && (
+        {od.spec && Object.values(od.spec).some((v) => (Array.isArray(v) ? v.length : v)) && (
           <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl bg-[#F7F8FA] p-2.5 text-[11px]" data-testid="m-od-spec">
             {[["fabric_type", "Jenis kain"], ["gramasi", "Gramasi"], ["lebar", "Lebar"], ["color_new_note", "Warna"], ["sku_hint", "Petunjuk SKU"], ["notes", "Catatan"]]
               .filter(([k]) => od.spec[k]).map(([k, l]) => <p key={k}><span className="m-muted">{l}: </span>{String(od.spec[k])}</p>)}
+            <WantedColors colors={od.spec.color_targets} testId="m-od-spec-colors" className="col-span-2" />
           </div>
         )}
         {item.specifications && Object.keys(item.specifications).length > 0 && (

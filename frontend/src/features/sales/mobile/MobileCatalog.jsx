@@ -9,9 +9,10 @@ import MobileQuickView from "./MobileQuickView";
 import { formatCurrency } from "../../../utils/formatters";
 import { useEffectivePrices, pickPrice } from "../../../hooks/useEffectivePrices";
 import MobileCustomerBar from "./MobileCustomerBar";
+import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
-  selectedCustomer = null, allowRollPick = true, onSelectCustomer, siteId = "", siteName = "", onChangeContext }) {
+  selectedCustomer = null, allowRollPick = true, onSelectCustomer, siteId = "", siteName = "", onChangeContext, onShareCatalog }) {
   const [search, setSearch] = useState("");
   // UAT 24 Okt (P8) — stok per lokasi pilihan (gerbang "Mulai jualan").
   const [siteStock, setSiteStock] = useState(null);
@@ -78,6 +79,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
           <MobileCustomerBar selectedCustomer={selectedCustomer} entityId={entityId}
             onSelect={onSelectCustomer} amount={cartSubtotal} />
         )}
+        {onShareCatalog && <div className="mt-2 flex"><TombolEkatalog onOpen={onShareCatalog} /></div>}
         <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
           {categories.map((c) => (
             <button key={c} data-testid={`mobile-cat-${c}`} onClick={() => setCat(c)}

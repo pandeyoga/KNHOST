@@ -72,7 +72,10 @@ def test_followup_denied_for_unrelated_customer(ayu):
 
 
 def test_credit_status_same_entity_ok_cross_entity_denied(ayu):
-    c = DB.customers.find_one({"entity_id": "ent_ksc"})
+    # G1-E — dulu toko sales lain se-PT ikut terbuka untuk checkout; sejak rancangan toko 11 Des sales tidak lagi membuat
+    # pesanan atas toko rekan, jadi yang dibuka hanya toko yang ia pegang.
+    u = DB.users.find_one({"email": "sales@kainnusantara.id"})
+    c = DB.customers.find_one({"entity_id": "ent_ksc", "assigned_sales_id": u["id"]})
     assert requests.get(f"{BASE}/customers/{c['id']}/credit-status", params={"amount": 1000}, headers=ayu, timeout=30).status_code == 200
     k = DB.customers.find_one({"entity_id": "ent_kanda"})
     if k:

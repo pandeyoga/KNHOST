@@ -144,6 +144,9 @@ async def contra_bon_bank_candidates(line_id: str, request: Request,
                                      entity_id: str = "") -> Dict[str, Any]:
     """US8 — kontrabon yang pantas dilunasi oleh satu baris mutasi bank keluar."""
     await require_permission(request, "contra_bon", "view")
+    from services import owner_scope   # G1-E — baris mutasi bank milik PT yang ditugaskan ke pengguna
+    await owner_scope.ambil_dokumen(request, "bank_statement_lines", line_id,
+                                    tidak_ada="Baris mutasi bank tidak ditemukan.")
     try:
         return await cbs.bank_line_candidates(line_id, await _scope(request, entity_id))
     except cbs.ContraBonError as exc:

@@ -17,6 +17,7 @@ import useIntentKey from "./useIntentKey";
 import { loadWmsSlice } from "./appSliceLoaders";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
+import { alamatUtama } from "../utils/alamatPelanggan";
 
 // G0-11 — nama resource API → kata benda Indonesia untuk dialog & pesan Master Data.
 const RESOURCE_LABEL = {
@@ -264,7 +265,7 @@ export function useAppActions(state) {
         const c = ctxId && (dash.data.customers || []).find((x) => x.id === ctxId);
         if (c) {
           setSelectedCustomer(c);
-          setSelectedAddress(c.addresses?.[0]?.id || "");
+          setSelectedAddress(alamatUtama(c)?.id || "");
         }
       }
     } catch (error) {
@@ -426,7 +427,8 @@ export function useAppActions(state) {
           return base;
         }),
       };
-      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)` });
+      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)`,
+        baris: cart.map((i) => i.product.name) });
       if (r.queued) {
         // Offline (HP sales): pesanan antre dengan Idempotency-Key — dikirim sekali saat sinyal kembali.
         setNotice("Offline — pesanan tersimpan di HP dan akan dikirim otomatis saat sinyal kembali (tanpa dobel).");

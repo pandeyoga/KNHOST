@@ -13,6 +13,7 @@ import { formatQty } from "../../utils/formatters";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "../rfid/useRfidLive";   // DS-T17 — data seketika
 import { PrintRfidButton } from "../rfid/PrintRfidDialog";   // Paket B — label RFID roll anak hasil potong
+import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 
 const nf = new Intl.NumberFormat("id-ID");
 
@@ -157,6 +158,7 @@ export default function PendingCutsPanel({ whId }) {
             <button data-testid="label-print-all-btn" onClick={() => printCutChildLabels(kids)}
               className="inline-flex items-center gap-1 rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-[11px] font-semibold">
               <Printer size={12} /> Cetak semua label</button>)}
+          <CetakUlangButton rolls={kids.map((k) => ({ ...k, qty: k.length_remaining }))} judulDokumen="Roll hasil potong" testId="cut-cetak-ulang" ikon={12} />
         </div>
         <p className="text-[11px] text-[#6B7280]">Gudang dengan RFID: cetak tag & selesaikan sesi verifikasi. Tanpa RFID: pindai label/QR roll (berisi nomor roll).</p>
         {kids.map((k) => (

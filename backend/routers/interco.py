@@ -183,7 +183,7 @@ async def cancel_ict(interco_id: str, payload: IntercoActionIn,
     await guard_party(request, await ics.get_one(interco_id), label="Transaksi antar-PT")
     try:
         res = await ics.cancel(interco_id, actor.get("name", ""), payload.note)
-    except ics.IntercoError as exc:
+    except _biz_errors() as exc:
         raise _fail(exc) from exc
     await audit(actor.get("name", ""), "interco_transaction_cancelled",
                 "interco_transaction", interco_id, {"reason": payload.note})
@@ -216,7 +216,7 @@ async def warehouse_task_ict(interco_id: str, payload: IntercoActionIn,
     await guard_party(request, await ics.get_one(interco_id), label="Transaksi antar-PT")
     try:
         res = await ics.create_warehouse_task(interco_id, actor.get("name", ""))
-    except ics.IntercoError as exc:
+    except _biz_errors() as exc:
         raise _fail(exc) from exc
     await audit(actor.get("name", ""), "interco_warehouse_task_created",
                 "warehouse_transfer", res.get("id", ""),
@@ -485,7 +485,7 @@ async def approve_interco_return(ret_id: str, payload: IntercoActionIn,
     from services.twin_journal import TwinJournalError
     try:
         res = await icret.approve(ret_id, actor)
-    except TwinJournalError as exc:
+    except (TwinJournalError, ics.IntercoConflict) as exc:   # G1-F (KB-02) — sisa barang sudah diretur draf lain
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except icret.IntercoReturnError as exc:
         code = 409 if "jurnal yang gagal terbit" in str(exc) else 400

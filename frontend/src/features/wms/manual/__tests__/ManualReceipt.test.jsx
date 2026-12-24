@@ -333,7 +333,7 @@ test("HPP rupiah \"45.000\" = 45000 (MoneyInput); input cepat \"3 roll x 52,5 yd
     expect(mockPut.mock.calls[1][1]).toMatchObject({ supplier_id: "", supplier_name: "Toko Kain Lain" });
   });
 
-test("tinjauan akhir m6: Esc / ✕ pada formulir BMM berisi → 'Buang perubahan?'; I2: tautan dokumen membuka rinciannya", async () => {
+test("tinjauan akhir m6: Esc / ✕ pada formulir BMM berisi → 'Buang isian?'; I2: tautan dokumen membuka rinciannya", async () => {
   rute({
     "/api/inventory/manual-receipts/bmm1": () => ok(POSTED),
     "/api/inventory/manual-receipts": () => ok({ items: [BARIS_DAFTAR], total: 1, skip: 0, limit: 50, truncated: false,
@@ -346,7 +346,8 @@ test("tinjauan akhir m6: Esc / ✕ pada formulir BMM berisi → 'Buang perubahan
   await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   await flush();
   expect(mockConfirm).toHaveBeenCalledTimes(1);
-  expect(mockConfirm.mock.calls[0][0].title).toBe("Buang perubahan?");
+  // Des 2026 (U1) — satu pertanyaan yang sama untuk semua form: "Buang isian?" (dulu "Buang perubahan?" khusus formulir ini).
+  expect(mockConfirm.mock.calls[0][0].title).toBe("Buang isian?");
   expect(q("bmm-form")).not.toBeNull();
   mockConfirm.mockResolvedValueOnce(true);
   await klik(q("bmm-form-close"));

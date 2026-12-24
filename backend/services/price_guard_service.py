@@ -164,6 +164,33 @@ async def evaluate(price: float, entity_id: str, product: Optional[Dict[str, Any
     }
 
 
+#: Isian batas bawah yang SAMA DENGAN modal bila dasar batasnya HPP (`floor_from == "hpp"`).
+_TURUNAN_BATAS = ("floor", "floor_price", "threshold", "gap", "gap_pct")
+
+
+def tanpa_hpp(info: Dict[str, Any]) -> Dict[str, Any]:
+    """G1-E (O3-4) — hasil penjaga harga untuk pembaca tanpa izin lihat harga pokok: keputusannya (di bawah batas? butuh
+    persetujuan?) tetap ada, angka modal dan turunannya tidak. Batas yang berasal dari harga jual PT tidak berubah."""
+    out = {k: v for k, v in info.items() if k not in ("hpp", "margin_pct")}
+    dari_modal = info.get("floor_from") == "hpp"
+    if dari_modal:
+        out = {k: v for k, v in out.items() if k not in _TURUNAN_BATAS}
+        out["floor_from"] = ""
+    alasan = info.get("reasons")
+    if isinstance(alasan, list):
+        jual = [r for r in alasan if "biaya pokok" not in str(r)]
+        if len(jual) < len(alasan):
+            jual.append("Harga berada di bawah batas perusahaan.")
+        out["reasons"] = jual
+    if "summary" in info and (dari_modal or "biaya pokok" in str(info.get("summary") or "")):
+        out["summary"] = ("Harga aman: tidak di bawah batas perusahaan." if not info.get("below_floor") else
+                          "Harga di bawah batas perusahaan — perlu persetujuan manajer sebelum berlaku."
+                          if info.get("needs_approval") else
+                          "Harga di bawah batas perusahaan, tetapi penjagaan persetujuan sedang DIMATIKAN "
+                          "di Pusat Pengaturan.")
+    return out
+
+
 async def evaluate_product_id(price: float, entity_id: str, product_id: str,
                               cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Versi praktis bila pemanggil hanya punya `product_id`."""

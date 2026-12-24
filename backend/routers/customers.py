@@ -14,18 +14,17 @@ from services.customer_service import enrich_customer, scope_query
 from entity_scope import assert_write_entity, entity_ctx, resolve_list_scope
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, paginate_list
 from request_context import active_entity_or
-from services.wilayah_service import LOCATION_KEYS
 
 router = APIRouter(prefix="/api")
 
 #: PLG-T4 — kunci PATCH yang punya jalur sendiri / sudah tidak dipakai → galat berkalimat (bukan 422 skema).
 _KUNCI_PINDAH_SALES = ("entity_id", "assigned_sales_id", "assigned_sales_name", "sales_pic")
-_KUNCI_ALAMAT = ("addresses", "city", *LOCATION_KEYS)
+_KUNCI_ALAMAT = ("addresses",)   # G2-A — kota & wilayah = domisili, diubah di sini; alamat kirim lewat daftar alamat
 _KUNCI_USANG = ("type", "customer_group_id", "allocation_policy", "credit_limit")
 
 
 def _patch_bertipe(data: Dict[str, Any]) -> CustomerPatch:
-    """Isian `data` PATCH → `CustomerPatch`. Kunci PT/sales → 400 `LEWAT_PINDAH_SALES`; alamat/lokasi → 400
+    """Isian `data` PATCH → `CustomerPatch`. Kunci PT/sales → 400 `LEWAT_PINDAH_SALES`; daftar alamat → 400
     `LEWAT_ALAMAT`; isian usang → 400 `FIELD_USANG`; isian tak dikenal/nilai tak sah → 422."""
     from services.customer_write_service import PESAN_PINDAH
     for k in data:

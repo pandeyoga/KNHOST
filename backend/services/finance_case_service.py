@@ -219,8 +219,10 @@ async def get(case_id: str, entity_ids: Optional[List[str]] = None) -> Dict[str,
 
 async def list_cases(entity_ids: Optional[List[str]] = None, status: str = "",
                      case_type: str = "", assignee: str = "", overdue_only: bool = False,
-                     limit: int = 200, customer_id: str = "") -> List[Dict[str, Any]]:
-    q: Dict[str, Any] = {**_scope_q(entity_ids)}
+                     limit: int = 200, customer_id: str = "",
+                     pemilik: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """`pemilik` = klausa cakupan pemilik pemanggil (`owner_scope.klausa_pemilik`; `None` = tanpa saringan)."""
+    q: Dict[str, Any] = {**_scope_q(entity_ids), **({"$and": [pemilik]} if pemilik else {})}
     if customer_id:   # MN-T3 — kartu pelanggan › Denda & Kasus
         q["customer_id"] = customer_id
     if status:
@@ -241,8 +243,9 @@ async def list_cases(entity_ids: Optional[List[str]] = None, status: str = "",
     return out
 
 
-async def stats(entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    rows = await list_cases(entity_ids, limit=2000)
+async def stats(entity_ids: Optional[List[str]] = None,
+                pemilik: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    rows = await list_cases(entity_ids, limit=2000, pemilik=pemilik)
     open_rows = [r for r in rows if r["status"] in OPEN_STATUSES]
     return {
         "total": len(rows),
@@ -321,7 +324,8 @@ async def create_case(payload: Dict[str, Any], actor: Dict[str, Any],
                             + (f" (otomatis · {auto})" if auto else ""),
                             actor.get("name", ""), (payload.get("description") or "")[:200])],
         "refs": [],
-        "created_by": actor.get("name", ""), "created_at": now, "updated_at": now,
+        "created_by": actor.get("name", ""), "created_by_id": actor.get("id", ""),   # G1-E — jejak pemilik lewat id
+        "created_at": now, "updated_at": now,
     }
     try:
         await db[COLL].insert_one(dict(doc))

@@ -3,6 +3,7 @@ special_order_routing.py — Fase 1 Special Order (OD) terstruktur:
 intake tipe permintaan + spesifikasi + referensi pelanggan, lalu ROUTING otomatis saat disetujui:
   printing → Permintaan Desain (Desainer) [+ sample proofing dibuat MD setelah desain ACC]
   labdip / handfeel → Permintaan Sample R&D dengan spesifikasi diwarisi.
+Isi yang dibawa ke penerima (catatan, spesifikasi, warna, jumlah, tenggat, foto) disusun SATU pintu: `special_order_brief`.
 Rantai dokumen (OD ↔ Permintaan Desain ↔ Sample ↔ SKU ↔ PR/PO ↔ SO) dibaca lewat `chain_of`.
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ from services import storage_service as storage
 from services import design_request_service as dreq
 from services import rnd_sample_service as smp
 from services import rnd_spec_service as spec_svc
+from services import special_order_brief as brief_svc
 logger = logging.getLogger(__name__)
 
 
@@ -28,24 +30,25 @@ PHASES = [
 ]
 
 
-def _label(od: Dict[str, Any]) -> str:
-    return f"Pesanan khusus {od.get('number')} · {od.get('customer_name', '')}"
+_label = brief_svc.label_pesanan
 
 
 async def add_reference(od: Dict[str, Any], actor: str, filename: str, content_type: str,
-                        data: bytes, caption: str = "") -> Dict[str, Any]:
+                        data: bytes, caption: str = "", item_id: str = "") -> Dict[str, Any]:
+    """Foto/berkas referensi pesanan; `item_id` = milik satu item saja (kosong = berlaku untuk semua item)."""
+    if item_id and all(i.get("id") != item_id for i in od.get("items") or []):
+        raise ValueError("Item untuk foto ini tidak ada di pesanan.")
     ct = storage.validate_upload(filename, content_type, len(data), data[:16])
     path = storage.build_path("special_orders", storage.ext_of(filename))
     await storage.put_object(path, data, ct)
-    meta = {"id": new_id("odref"), "filename": filename, "content_type": ct, "size": len(data),
-            "path": path, "caption": caption, "uploaded_by": actor, "uploaded_at": now_iso()}
+    meta = {"id": new_id("odref"), "filename": filename, "content_type": ct, "size": len(data), "path": path,
+            "caption": caption, "item_id": item_id, "uploaded_by": actor, "uploaded_at": now_iso()}
     await db.special_orders.update_one({"id": od["id"]}, {"$push": {"references": meta}, "$set": {"updated_at": now_iso()}})
-    # referensi menyusul → ikut ke permintaan desain yang sudah lahir
-    if od.get("design_request_id"):
-        try:
-            await dreq.add_reference(od["design_request_id"], {"name": actor}, filename, ct, data, caption or _label(od))
-        except Exception as exc:  # noqa: BLE001 — referensi OD tetap tersimpan walau salin gagal
-            logger.warning("[add_reference] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    # referensi menyusul → ikut ke SEMUA dokumen turunan yang sudah lahir (G1-A; dulu hanya permintaan desain pertama)
+    try:
+        await brief_svc.sebarkan_foto(od["id"], {"name": actor})
+    except Exception as exc:  # noqa: BLE001 — referensi OD tetap tersimpan walau penerusannya gagal
+        logger.warning("[add_reference] efek samping gagal diabaikan: %s", exc)  # KN-C10
     return meta
 
 
@@ -59,21 +62,24 @@ async def reference_bytes(od: Dict[str, Any], file_id: str):
     return data, meta.get("content_type", "application/octet-stream"), meta.get("filename", file_id)
 
 
-def _spec_from_od(od: Dict[str, Any], types: List[str]) -> Dict[str, Any]:
+async def spec_dari_pesanan(od: Dict[str, Any], types: List[str], item: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Badan spesifikasi R&D dari pesanan (per item, atau seluruh pesanan lama). Isi catatan & warna dari `susun_brief`."""
     sp = od.get("spec") or {}
-    item = od.get("custom_item") or {}
-    body = {
-        "title": od.get("title") or item.get("description") or od.get("number"),
-        "base_unit": item.get("unit") or "meter", "customer_id": od.get("customer_id", ""),
-        "template_id": sp.get("template_id") or "", "sku_hint": sp.get("sku_hint") or "",
+    butir = item if item is not None else (od.get("custom_item") or {})
+    isi = await brief_svc.susun_brief(od, item)
+    judul = od.get("title") or butir.get("description") or od.get("number")
+    if item is not None:
+        judul = f"{item.get('description') or judul} — {od.get('number')} item {item.get('line_no')}"
+    return {
+        "title": judul, "base_unit": butir.get("unit") or "meter", "customer_id": od.get("customer_id", ""),
+        "template_id": butir.get("source_template_id") or sp.get("template_id") or "", "sku_hint": sp.get("sku_hint") or "",
         "sample_type_hint": types[0] if types else "labdip",
         "target": {"fabric_type": sp.get("fabric_type") or "woven", "gramasi": sp.get("gramasi"), "lebar": sp.get("lebar")},
-        "color_target": {"color_id": sp["color_id"]} if sp.get("color_id") else {},
-        "target_price": item.get("target_price") or 0,
-        "notes": " · ".join(x for x in [sp.get("color_new_note"), sp.get("notes"), f"Sumber: {_label(od)}"] if x),
+        "color_target": isi["colors"][0] if isi["colors"] else {},
+        "target_price": butir.get("target_price") or 0,
+        "notes": brief_svc.teks_brief(isi, "Sumber:"),
         "exclusive_customer_id": od.get("customer_id", ""),
     }
-    return body
 
 
 async def _categories(od: Dict[str, Any]) -> tuple:
@@ -89,26 +95,46 @@ async def _categories(od: Dict[str, Any]) -> tuple:
     return cat, dcat
 
 
-def _spec_from_item(od: Dict[str, Any], item: Dict[str, Any], types: List[str]) -> Dict[str, Any]:
-    body = _spec_from_od(od, types)
-    body["title"] = f"{item.get('description') or body['title']} — {od.get('number')} item {item.get('line_no')}"
-    body["base_unit"] = item.get("unit") or body["base_unit"]
-    body["target_price"] = item.get("target_price") or 0
-    if item.get("source_template_id"):
-        body["template_id"] = item["source_template_id"]
-    if item.get("color_id"):
-        body["color_target"] = {"color_id": item["color_id"]}
-    body["notes"] = " · ".join(x for x in [item.get("source_label"), item.get("notes"), f"Sumber: {_label(od)} item {item.get('line_no')}"] if x)
-    return body
-
-
-async def _stamp_sample(sample: Dict[str, Any], od: Dict[str, Any], item: Dict[str, Any]) -> None:
-    from services import special_order_items as soi
+async def buat_sample(od: Dict[str, Any], item: Optional[Dict[str, Any]], isi_sample: Dict[str, Any], *, entity_id: str,
+                      actor: str, awalan: str = "", cap: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Satu pintu sample R&D dari pesanan khusus: brief, warna, potret isi, foto, dan cap pesanannya selalu lengkap."""
+    isi = await brief_svc.susun_brief(od, item)
+    butir = item if item is not None else (od.get("custom_item") or {})
+    sample = await smp.create_sample({
+        "brief": brief_svc.teks_brief(isi, awalan), "color_target": isi["colors"][0] if isi["colors"] else {},
+        "customer_id": od.get("customer_id", ""), "special_order_id": od["id"], "special_order_number": od.get("number", ""),
+        "target_date": od.get("expected_delivery", ""), "qty_requested": 3, "unit": butir.get("unit") or "meter",
+        **isi_sample}, entity_id=entity_id, actor=actor)
     await db.md_samples.update_one({"id": sample["id"]}, {"$set": {
         "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-        "special_order_item_id": item["id"], "customer_name": od.get("customer_name", ""),
-        "exclusive_customer_id": od.get("customer_id", "")}})
-    await soi.set_item_links(od["id"], item["id"], sample_id=sample["id"])
+        "special_order_item_id": (item or {}).get("id", ""), "customer_name": od.get("customer_name", ""),
+        "exclusive_customer_id": od.get("customer_id", ""), "order_briefs": [isi], **(cap or {})}})
+    if item is not None:
+        from services import special_order_items as soi
+        await soi.set_item_links(od["id"], item["id"], sample_id=sample["id"])
+    return sample
+
+
+async def _buat_permintaan_desain(od: Dict[str, Any], item: Optional[Dict[str, Any]], actor: Dict[str, Any],
+                                  entity_id: str) -> Dict[str, Any]:
+    """Permintaan desain dari pesanan khusus (per item atau seluruh pesanan lama) dengan isi & foto yang utuh."""
+    cat, dcat = await _categories(od)
+    isi = await brief_svc.susun_brief(od, item)
+    awalan = ""
+    if (item or {}).get("source_type") == "redesign":
+        awalan = f"REDESIGN dari {item.get('source_design_code') or ''} ({(od.get('redesign_of') or {}).get('number', '')})."
+    req = await dreq.create({"source": "customer", "customer_id": od.get("customer_id", ""),
+                             "category_code": cat, "design_category_code": dcat, "brief": brief_svc.teks_brief(isi, awalan),
+                             "due_date": await _design_due(od, entity_id), "submit_now": True,
+                             "color_targets": isi["colors"]}, actor, entity_id)
+    await db.design_requests.update_one({"id": req["id"]}, {"$set": {
+        "special_order_id": od["id"], "special_order_number": od.get("number", ""),
+        "exclusive_customer_id": od.get("customer_id", ""), "exclusive_customer_name": od.get("customer_name", ""),
+        **({"special_order_item_id": item["id"], "origin": od.get("origin") or "special_order",
+            "parent_design_id": item.get("source_design_id", ""), "parent_design_code": item.get("source_design_code", "")}
+           if item is not None else {})}})
+    await dreq.tempel_referensi(req["id"], isi["references"], actor)
+    return req
 
 
 async def _route_item(od: Dict[str, Any], item: Dict[str, Any], actor: Dict[str, Any], entity_id: str,
@@ -118,21 +144,8 @@ async def _route_item(od: Dict[str, Any], item: Dict[str, Any], actor: Dict[str,
     types = item.get("request_types") or []
     tag = f"item {item.get('line_no')}"
     if "printing" in types and item.get("source_type") != "approved_artwork" and not item.get("design_request_id"):
-        cat, dcat = await _categories(od)
-        brief = f"{_label(od)} · {tag}: {item.get('description', '')}\n{od.get('reference_notes') or ''}\n{item.get('notes') or ''}".strip()
-        if item.get("source_type") == "redesign":
-            brief = f"REDESIGN dari {item.get('source_design_code') or ''} ({(od.get('redesign_of') or {}).get('number', '')}). {brief}"
         try:
-            req = await dreq.create({"source": "customer", "customer_id": od.get("customer_id", ""),
-                                     "category_code": cat, "design_category_code": dcat, "brief": brief,
-                                     "due_date": await _design_due(od, entity_id), "submit_now": True,
-                                     "color_targets": [{"color_id": item["color_id"]}] if item.get("color_id") else []},
-                                    actor, entity_id)
-            await db.design_requests.update_one({"id": req["id"]}, {"$set": {
-                "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-                "special_order_item_id": item["id"], "origin": od.get("origin") or "special_order",
-                "parent_design_id": item.get("source_design_id", ""), "parent_design_code": item.get("source_design_code", ""),
-                "exclusive_customer_id": od.get("customer_id", ""), "exclusive_customer_name": od.get("customer_name", "")}})
+            req = await _buat_permintaan_desain(od, item, actor, entity_id)
             await soi.set_item_links(od["id"], item["id"], design_request_id=req["id"])
             links.setdefault("design_request_ids", []).append(req["id"])
             links.setdefault("design_request_id", req["id"])
@@ -142,14 +155,12 @@ async def _route_item(od: Dict[str, Any], item: Dict[str, Any], actor: Dict[str,
     if "printing" in types and item.get("source_type") == "approved_artwork" and not item.get("proofing_sample_id"):
         try:
             await soi.assert_artwork_usable(item["source_design_id"], entity_id)
-            spec_doc = await spec_svc.create_spec(_spec_from_item(od, item, ["proofing"]), entity_id=entity_id, actor=actor.get("name", ""))
-            sample = await smp.create_sample({
+            spec_doc = await spec_svc.create_spec(await spec_dari_pesanan(od, ["proofing"], item), entity_id=entity_id, actor=actor.get("name", ""))
+            sample = await buat_sample(od, item, {
                 "spec_id": spec_doc["id"], "sample_types": ["proofing"], "design_id": item["source_design_id"],
-                "title": f"Proofing {item.get('source_design_code') or ''} — {od.get('customer_name', '')} ({tag})",
-                "brief": f"Artwork ACC {item.get('source_design_code')} dipakai tanpa master produk. {_label(od)}.",
-                "customer_id": od.get("customer_id", ""), "target_date": od.get("expected_delivery", ""),
-                "qty_requested": 3, "unit": item.get("unit") or "meter"}, entity_id=entity_id, actor=actor.get("name", ""))
-            await _stamp_sample(sample, od, item)
+                "title": f"Proofing {item.get('source_design_code') or ''} — {od.get('customer_name', '')} ({tag})"},
+                entity_id=entity_id, actor=actor.get("name", ""),
+                awalan=f"Artwork ACC {item.get('source_design_code')} dipakai tanpa master produk.")
             await db.special_orders.update_one({"id": od["id"], "items.id": item["id"]},
                                                {"$set": {"items.$.proofing_sample_id": sample["id"]}})
             links.setdefault("sample_ids", []).append(sample["id"])
@@ -159,16 +170,11 @@ async def _route_item(od: Dict[str, Any], item: Dict[str, Any], actor: Dict[str,
     rnd_types = [t for t in types if t in ("labdip", "handfeel")]
     if rnd_types and not item.get("rnd_sample_id"):
         try:
-            spec_doc = await spec_svc.create_spec(_spec_from_item(od, item, rnd_types), entity_id=entity_id, actor=actor.get("name", ""))
-            sample = await smp.create_sample({
+            spec_doc = await spec_svc.create_spec(await spec_dari_pesanan(od, rnd_types, item), entity_id=entity_id, actor=actor.get("name", ""))
+            sample = await buat_sample(od, item, {
                 "spec_id": spec_doc["id"], "sample_types": rnd_types,
-                "title": f"{item.get('description') or 'Sample'} — {od.get('customer_name', '')} ({tag})",
-                "brief": f"{_label(od)} · {tag}. {item.get('source_label') or ''} {item.get('notes') or ''}".strip(),
-                "color_target": {"color_id": item["color_id"]} if item.get("color_id") else {},
-                "customer_id": od.get("customer_id", ""), "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-                "target_date": od.get("expected_delivery", ""), "qty_requested": 3, "unit": item.get("unit") or "meter",
-            }, entity_id=entity_id, actor=actor.get("name", ""))
-            await _stamp_sample(sample, od, item)
+                "title": f"{item.get('description') or 'Sample'} — {od.get('customer_name', '')} ({tag})"},
+                entity_id=entity_id, actor=actor.get("name", ""))
             await db.special_orders.update_one({"id": od["id"], "items.id": item["id"]},
                                                {"$set": {"items.$.rnd_sample_id": sample["id"], "items.$.spec_id": spec_doc["id"]}})
             links.setdefault("sample_ids", []).append(sample["id"])
@@ -210,6 +216,18 @@ async def _requester(od: Dict[str, Any], fallback: Dict[str, Any]) -> Dict[str, 
 
 async def route_on_approve(od: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     """Dipanggil sekali saat OD disetujui penuh. Idempoten (tidak menggandakan dokumen turunan)."""
+    links = await _rutekan(od, actor, entity_id)
+    if od.get("routing_errors") and not links.get("routing_errors"):   # rute ulang berhasil → galat lama tidak lagi tampil
+        await db.special_orders.update_one({"id": od["id"]}, {"$set": {"routing_errors": []}})
+    # G1-A — foto yang diunggah selagi rute berjalan, atau yang belum sampai di dokumen lama (rute ulang), disusulkan.
+    try:
+        await brief_svc.sebarkan_foto(od["id"], actor)
+    except Exception as exc:  # noqa: BLE001 — dokumen turunan sudah lahir; foto bisa disusulkan lagi
+        logger.warning("[route_on_approve] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    return links
+
+
+async def _rutekan(od: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     actor = await _requester(od, actor)
     # UAT 24 Okt (P1.6, P1-K3) — artwork KN yang dipakai OD menjadi customer label pemesan sejak OD disetujui.
     from services import design_ownership_service as _own
@@ -230,55 +248,20 @@ async def route_on_approve(od: Dict[str, Any], actor: Dict[str, Any], entity_id:
     types = [t for t in (od.get("request_types") or []) if t in REQUEST_TYPES]
     links: Dict[str, Any] = {}
     if "printing" in types and not od.get("design_request_id"):
-        sp = od.get("spec") or {}
-        from services import design_studio_service as _studio
-        cat = (od.get("pattern_category_code") or "").strip().upper()
-        dcat = (od.get("design_category_code") or "").strip().upper()
-        if not cat:
-            rows = await _studio.list_categories("pattern")
-            cat = (rows[0] or {}).get("code", "") if rows else ""
-        if not dcat:
-            rows = await _studio.list_categories("design")
-            dcat = (rows[0] or {}).get("code", "") if rows else ""
-        payload = {"source": "customer", "customer_id": od.get("customer_id", ""),
-                   "category_code": cat, "design_category_code": dcat,
-                   "brief": f"{_label(od)}\n{od.get('reference_notes') or ''}\n{(od.get('custom_item') or {}).get('description', '')}".strip(),
-                   "due_date": await _design_due(od, entity_id), "submit_now": True,
-                   "color_targets": [{"color_id": sp["color_id"]}] if sp.get("color_id") else [],
-                   "special_order_id": od["id"], "special_order_number": od.get("number", "")}
         try:
-            req = await dreq.create(payload, actor, entity_id)
-            await db.design_requests.update_one({"id": req["id"]}, {"$set": {
-                "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-                "exclusive_customer_id": od.get("customer_id", ""), "exclusive_customer_name": od.get("customer_name", "")}})
+            req = await _buat_permintaan_desain(od, None, actor, entity_id)
             links["design_request_id"] = req["id"]
             links["design_request_number"] = req.get("number", "")
-            for r in od.get("references") or []:
-                try:
-                    data = await storage.get_object(r["path"])
-                    if isinstance(data, tuple):
-                        data = data[0]
-                    await dreq.add_reference(req["id"], actor, r["filename"], r["content_type"], data, r.get("caption") or _label(od))
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("[route_on_approve] efek samping gagal diabaikan: %s", exc)  # KN-C10
         except Exception as exc:  # noqa: BLE001
             links["routing_errors"] = (links.get("routing_errors") or []) + [f"Permintaan desain: {exc}"]
     rnd_types = [t for t in types if t in ("labdip", "handfeel")]
     if rnd_types and not od.get("sample_ids"):
         try:
-            spec_doc = await spec_svc.create_spec(_spec_from_od(od, rnd_types), entity_id=entity_id, actor=actor.get("name", ""))
-            item = od.get("custom_item") or {}
-            sample = await smp.create_sample({
+            spec_doc = await spec_svc.create_spec(await spec_dari_pesanan(od, rnd_types), entity_id=entity_id, actor=actor.get("name", ""))
+            sample = await buat_sample(od, None, {
                 "spec_id": spec_doc["id"], "sample_types": rnd_types,
-                "title": f"{od.get('title') or item.get('description') or 'Sample'} — {od.get('customer_name', '')}",
-                "brief": f"{_label(od)}. {od.get('reference_notes') or ''} {item.get('notes') or ''}".strip(),
-                "color_target": {"color_id": (od.get("spec") or {}).get("color_id")} if (od.get("spec") or {}).get("color_id") else {},
-                "customer_id": od.get("customer_id", ""), "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-                "target_date": od.get("expected_delivery", ""), "qty_requested": 3, "unit": item.get("unit") or "meter",
-            }, entity_id=entity_id, actor=actor.get("name", ""))
-            await db.md_samples.update_one({"id": sample["id"]}, {"$set": {
-                "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-                "customer_name": od.get("customer_name", ""), "exclusive_customer_id": od.get("customer_id", "")}})
+                "title": f"{od.get('title') or (od.get('custom_item') or {}).get('description') or 'Sample'} — {od.get('customer_name', '')}"},
+                entity_id=entity_id, actor=actor.get("name", ""))
             links["sample_ids"] = [sample["id"]]
             links["sample_numbers"] = [sample.get("number", "")]
             links["spec_id"] = spec_doc["id"]

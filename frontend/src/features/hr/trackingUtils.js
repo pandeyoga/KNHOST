@@ -1,18 +1,12 @@
-// HRD H2 — util bersama untuk Live Tracking + Kunjungan (Visits).
+// HRD H2 — util Live Tracking (kunjungan sales: `features/kunjungan/kunjunganApi.js`).
 // Mengikuti konvensi nyata FE (KODE MENANG). Lihat memory/PLAN_HRD.md §H2.
 import { BACKEND_URL } from "../../services/apiClient";
 
 export const WIB_OFFSET_MS = 7 * 3600 * 1000;
 export const todayStr = () => new Date(Date.now() + WIB_OFFSET_MS).toISOString().slice(0, 10);
-export const monthStr = () => new Date(Date.now() + WIB_OFFSET_MS).toISOString().slice(0, 7);
 
 export const fmtTime = (iso) => (iso && iso.length >= 16 ? iso.slice(11, 16) : "\u2014");
 export const fmtDate = (iso) => (iso && iso.length >= 10 ? iso.slice(0, 10) : "\u2014");
-export const fmtMin = (m) => {
-  m = Number(m) || 0;
-  if (m <= 0) return "\u2014";
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}j ${m % 60 ? `${m % 60}m` : ""}`.trim();
-};
 
 // "2 mnt lalu" — untuk last-seen posisi GPS.
 export function timeAgo(iso) {
@@ -27,34 +21,6 @@ export function timeAgo(iso) {
   if (hr < 24) return `${hr} jam lalu`;
   return `${Math.floor(hr / 24)} hari lalu`;
 }
-
-// Durasi berjalan (untuk kunjungan ongoing) dari ts check-in.
-export function elapsedMin(iso) {
-  if (!iso) return 0;
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return 0;
-  return Math.max(0, Math.floor((Date.now() - t) / 60000));
-}
-
-export const VISIT_STATUS_PILL = {
-  ongoing: { cls: "pill-warning", label: "Berjalan" },
-  done: { cls: "pill-success", label: "Selesai" },
-};
-
-export const OUTCOME_PILL = {
-  order: { cls: "pill-success", label: "Pesanan" },
-  followup: { cls: "pill-info", label: "Follow-up" },
-  no_order: { cls: "pill-danger", label: "Tanpa Pesanan" },
-  other: { cls: "pill-muted", label: "Lainnya" },
-  "": { cls: "pill-muted", label: "\u2014" },
-};
-
-export const OUTCOME_OPTS = [
-  { value: "order", label: "Pesanan / Penutupan" },
-  { value: "followup", label: "Follow-up" },
-  { value: "no_order", label: "Tanpa Pesanan" },
-  { value: "other", label: "Lainnya" },
-];
 
 // URL WebSocket realtime tracking (wss lewat ingress publik). Mode subscribe = manager Live Map.
 // Fallback polling /hr/field-tracks/latest tetap ada di view (anti-blank bila WS gagal).

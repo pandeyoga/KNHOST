@@ -167,7 +167,7 @@ export default function JournalProposalsPanel({ refreshKey, entities = [], onCha
             exportConfig={{ columns: PROPOSAL_CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll,
               filename: "usulan-jurnal-manual" }}
             exportSpec={{ dataset: "journal_proposals", label: "usulan-jurnal-manual",
-              filters: [["status", "eq", "pending"]], sort: [{ key: "proposed_at", dir: "desc" }] }} />
+              filters: [["status", "in", ["pending", "draft"]]], sort: [{ key: "proposed_at", dir: "desc" }] }} />
         </div>
       )}
     </div>

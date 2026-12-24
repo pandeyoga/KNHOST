@@ -106,7 +106,7 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
       try {
         r = await moneyPost(`${API}/interco/returns`, body, retIntent.keyFor(body));
       } catch (e) {
-        if (e?.response && e.response.status < 500) retIntent.done();   // ditolak server → niat berikutnya kunci baru
+        retIntent.settle(e);   // ditolak pasti → niat berikutnya kunci baru; belum pasti → kunci ditahan
         throw e;
       }
       // Foto bukti per roll diunggah sesudah dokumen kembar ada (tersimpan di keduanya).

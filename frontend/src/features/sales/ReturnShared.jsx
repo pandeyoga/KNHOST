@@ -1,4 +1,5 @@
 /** Shared components for the Returns feature. */
+import StatusBadge from "../../components/StatusBadge";
 import { docStatusLabel } from "../../utils/docStatus";
 import { MONEY_SETTLED, UANG_SELESAI_LABEL } from "./returns/qc2Labels";   // RQC-T12
 export const RETURN_TYPE_LABEL = {
@@ -34,16 +35,15 @@ export function fmtNum(n, d = 1) {
 }
 // 23 Okt — tanggal retur memakai formatter baku berzona WIB (dulu zona perangkat → tenggat beda sehari antar-layar).
 export { formatDate as fmtDate, formatDateTime as fmtDateTime } from "../../utils/formatters";
+/** Lencana status retur (bentuk & warna dari `StatusBadge`, kosakata `sales_return`); cara penyelesaian = teks di sampingnya. */
 export function ReturnStatusPill({ status, flow }) {
-  const base = STATUS_STYLE[status] || { cls: "pill-muted", label: docStatusLabel(status) };
-  // RQC-T12 — retur qc2: "selesai" = uang pelanggan; barangnya bisa masih berjalan (pil tahap barang di sebelahnya).
-  const s = flow === "qc2" && MONEY_SETTLED.includes(status) ? { ...base, label: UANG_SELESAI_LABEL, kind: undefined } : base;
+  const base = STATUS_STYLE[status] || { label: docStatusLabel(status) };
+  // RQC-T12 — retur qc2: "selesai" = uang pelanggan; barangnya bisa masih berjalan (tahap barang ditulis di sebelahnya).
+  const s = flow === "qc2" && MONEY_SETTLED.includes(status) ? { label: UANG_SELESAI_LABEL } : base;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <span className={`status-pill ${s.cls}`} data-testid={`return-status-pill-${status}`}>{s.label}</span>
-      {s.kind && (
-        <span className="rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#3C3C43]" data-testid={`return-settle-kind-${status}`}>{s.kind}</span>
-      )}
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <StatusBadge domain="sales_return" status={status} label={s.label} testId={`return-status-pill-${status}`} />
+      {s.kind && <span className="text-fs-12 text-kn-text-2" data-testid={`return-settle-kind-${status}`}>{s.kind}</span>}
     </span>
   );
 }

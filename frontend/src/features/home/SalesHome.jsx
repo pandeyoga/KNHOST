@@ -10,7 +10,7 @@ import {
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import KeepPendingPanel from "../sales_admin/KeepPendingPanel";
-import { selectWaitingBoards } from "../../config/waitingBoards";
+import { boardTitle, selectWaitingBoards } from "../../config/waitingBoards";
 import HomeWaitingBoards from "./HomeWaitingBoards";
 import MyIncentiveCard from "../incentive/MyIncentiveCard";
 import { MODE_TANPA_MESIN } from "../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
@@ -25,9 +25,9 @@ const CREDIT_TONE = {
   blocked: { label: "Blokir", cls: "text-red-600 bg-red-50" },
 };
 
-function KPICard({ icon: Icon, label, value, sub, color = "#007AFF", loading }) {
+function KPICard({ icon: Icon, label, value, sub, color = "#007AFF", loading, testId }) {
   return (
-    <div data-testid={`kpi-${label.toLowerCase().replace(/\s+/g, "-")}`}
+    <div data-testid={testId || `kpi-${label.toLowerCase().replace(/\s+/g, "-")}`}
       className="rounded-xl border border-[#EFF0F2] bg-white p-4 flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <div className="rounded-lg p-1.5" style={{ background: `${color}18` }}>
@@ -108,10 +108,10 @@ export default function SalesHome({ token, user, onNavigate, onOpenDocument }) {
           onRetry={load} onActed={load} onNavigate={onNavigate} onOpenDocument={onOpenDocument}
           testId="sales-home-boards" className="mb-3 grid gap-2"
           ids={(b) => ({ testIdBase: `sales-home-board-${b.key}`, rowTestIdBase: `sales-home-board-${b.key}-row` })}
-          /* K-11 (permintaan D3) — papan PO Custom yang disaring server ke pelanggan sales ini diberi label cakupan. */
+          /* K-11 (permintaan D3), E8.10 — papan yang disaring server ke sales ini diberi label cakupannya. */
           look={(b, look) => ({
             emptyText: b.owner_scoped && b.key === "special_order" ? "Tidak ada PO custom pelanggan Anda yang menunggu keputusan" : look.empty,
-            title: b.owner_scoped ? `${look.title} · pelanggan Anda` : look.title,
+            title: boardTitle(b, look),
           })} />
 
         {/* KPI */}
@@ -121,7 +121,7 @@ export default function SalesHome({ token, user, onNavigate, onOpenDocument }) {
             <KPICard icon={TrendingUp} label="Proyeksi Bulan" value={fmtCur(comm.projection_month_end)} sub="Estimasi akhir bulan" color="#007AFF" loading={loading} />
             <KPICard icon={Target} label="Capaian Target Penagihan" value={`${target.achievement_pct || 0}%`} sub={`dari ${fmtCur(target.amount)}`} color="#5856D6" loading={loading} />
           </>}
-          <KPICard icon={Banknote} label="Penjualan MTD" value={fmtCur(kpi.total_sales)} sub={target.sales_amount ? `${target.sales_pct || 0}% dari target ${fmtCur(target.sales_amount)}` : `${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
+          <KPICard icon={Banknote} testId="kpi-penjualan-mtd" label="Pesanan Bulan Ini, Termasuk PPN" value={fmtCur(kpi.total_sales)} sub={target.sales_amount ? `${target.sales_pct || 0}% dari target ${fmtCur(target.sales_amount)}` : `${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
           <KPICard icon={ArrowUpRight} label="Tertagih" value={fmtCur(kpi.total_collected)} sub={`${Math.round((kpi.collection_rate || 0) * 1000) / 10}% dari penjualan`} color="#30D158" loading={loading} />
           {/* K-01 (26 Okt) — label cakupan: Performa Saya = pelanggan milik sales ini saja (bukan semua pelanggan). */}
           <KPICard icon={Receipt} label="Belum Lunas" value={fmtCur(kpi.ar_outstanding)} sub={`Pelanggan saya · sub-buku · piutang ledger ${fmtCur(kpi.ar_ledger)} · eksposur ${fmtCur(kpi.exposure)}`} color="#007AFF" loading={loading} />

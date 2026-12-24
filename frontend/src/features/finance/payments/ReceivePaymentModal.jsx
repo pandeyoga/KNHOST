@@ -45,6 +45,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { offlinePost } from "../../../utils/offlineQueue";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import { belumPasti } from "../../../utils/intentKeys";
 import { receiptFromLine } from "../bank/bankLineReceiptApi";
 import PaymentVarianceDialog from "./PaymentVarianceDialog";
 import { assessVariance, directionMeta, varianceMeta } from "./paymentApi";
@@ -166,6 +167,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const hintAmount = amountHint ?? preset?.amount;
   const lineAmount = fromLine ? Math.round((Number(hintAmount) || 0) * 100) / 100 : 0;
   const [openOrders, setOpenOrders] = useState([]);
+  const [dipegangLain, setDipegangLain] = useState(0);   // tagihan toko ini yang masih dipegang sales sebelumnya (jumlah saja)
   const [loading, setLoading] = useState(Boolean(customerId));
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -201,6 +203,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const intent = useIntentKey("arrc");
+  const belumTentu = useRef(null);   // isi kiriman terakhir yang hasilnya belum pasti
   const [deposit, setDeposit] = useState(0);   // G5-A R1 (T2 I-1) — titipan SIAP PAKAI di PT kwitansi
   const [depositWait, setDepositWait] = useState({ menunggu: 0, sebab: [] });
   const [lapTitipan, setLapTitipan] = useState({ items: [], bisa: false });   // G5-A R1 (T2 I-2)
@@ -223,6 +226,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
           .catch(() => ({ data: {} })),
       ]);
       const list = Array.isArray(ro.data) ? ro.data : [];
+      setDipegangLain(Number(ro.headers?.["x-held-by-others"]) || 0);
       const pre = preselectOrderId && list.find((o) => o.order_id === preselectOrderId);
       setOpenOrders(pre ? [pre, ...list.filter((o) => o !== pre)] : list);
       const tt = titipanSiap(rd.data);
@@ -373,16 +377,21 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
     if (allPt) { setError(TEKS_PILIH_PT); return; }
     if (totalFunds <= 0) { setError("Nominal diterima harus lebih dari 0."); return; }
     const vp = vpayload || variance;
-    if (assessment?.needs_decision && !vp) { setShowVariance(true); return; }
     const allocations = mode === "manual" ? Object.entries(alloc).filter(([, v]) => Number(v) > 0)
       .map(([order_id, v]) => ({ order_id, amount: Number(v) })) : null;
-    if (mode === "manual" && !allocations.length) { setError("Isi alokasi minimal satu tagihan."); return; }
-    const body = receiptBody({
+    const susun = (v) => receiptBody({
       customerId, amount: effectiveAmount, method, date, notes, depositUse, accountId: pay.accountId,
       reference: pay.reference, giroDue: pay.giroDue, proofUrl: pay.proofUrl, mismatchNote: pay.mismatchNote,
       mismatch: (payState?.mismatch || []).length > 0, needsAccount, needsDueDate: Boolean(methodRow?.needs_due_date),
-      allocations, variance: vp || null, jadikanTitipan: titipanMode,
+      allocations, variance: v, jadikanTitipan: titipanMode,
     });
+    // G1-F — ditekan ulang sesudah hasilnya belum pasti (jaringan putus): kirim isi yang SAMA, walau hitungan selisih baru
+    // tiba. Isi yang berubah berarti kunci baru, dan server yang ternyata sudah mencatat akan mencatat kwitansi kedua.
+    const pokok = JSON.stringify(susun(null));
+    const ulang = !vp && belumTentu.current?.pokok === pokok ? belumTentu.current.body : null;
+    if (assessment?.needs_decision && !vp && !ulang) { setShowVariance(true); return; }
+    if (mode === "manual" && !allocations.length) { setError("Isi alokasi minimal satu tagihan."); return; }
+    const body = ulang || susun(vp || null);
     const rek = titipan ? "titipan tunai di tangan Anda (belum masuk kas)"
       : needsAccount ? (payState?.accountLabel || "rekening bawaan PT") : "titipan pelanggan (tanpa uang baru)";
     inFlight.current = true;
@@ -406,8 +415,10 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
         bank = ` Dari mutasi bank — kwitansi terverifikasi bank.${lepas}`;
       } else if (offline) {
         const r = await offlinePost(`${API}/ar-receipts`, body,
-          { idempotencyKey: intent.keyFor(body), label: `Kwitansi ${customerName} ${formatCurrency(totalFunds)}` });
+          { idempotencyKey: intent.keyFor(body), label: `Kwitansi ${customerName} ${formatCurrency(totalFunds)}` })
+          .catch((e) => { intent.settle(e); throw e; });   // ditolak pasti → kunci baru; belum pasti → ditahan
         if (r.queued) {
+          intent.done();   // kuncinya kini milik antrean HP
           onDone?.("Offline — kwitansi tersimpan di HP, dikirim saat sinyal kembali (tanpa dobel).", null);
           return;
         }
@@ -435,6 +446,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
       }
       onDone?.(`Kwitansi ${data?.number || ""} (${formatCurrency(diterima)}) dicatat untuk ${customerName}.${rinci}${extra}${bank}`, data);
     } catch (e) {
+      belumTentu.current = belumPasti(e) ? { pokok, body } : null;
       const msg = apiErrorText(e, "Kwitansi belum bisa disimpan.");
       setError(msg); onError?.(msg);
     } finally { setBusy(false); inFlight.current = false; }
@@ -586,6 +598,12 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                   options={ALOKASI} chipTestId={(k) => `ar-receipt-mode-${k}`} />
                 {mode === "auto" && <p className="mt-1 text-fs-12 text-kn-text-2">Dialokasikan ke tagihan terbuka tertua lebih dulu.</p>}
               </div>
+              {dipegangLain > 0 && (
+                <p className="notice-bar info text-fs-12" data-testid="ar-receipt-held-by-others">
+                  Toko ini punya {dipegangLain} tagihan yang masih dipegang sales sebelumnya, jadi tidak ada di daftar ini.
+                  Dengan “Tertua dulu”, uang yang dicatat melunasi tagihan paling lama lebih dulu, termasuk tagihan itu.
+                </p>
+              )}
               <div className="overflow-hidden rounded-md border border-kn-divider">
                 <div className="flex justify-between border-b border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-semibold text-kn-text-2">
                   <span>Tagihan terbuka</span><span>{openOrders.length} pesanan</span>
@@ -593,7 +611,9 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                 {loading ? (
                   <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="ar-receipt-loading">Memuat…</div>
                 ) : openOrders.length === 0 ? (
-                  <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="ar-receipt-no-orders">Belum ada tagihan terbuka.</div>
+                  <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="ar-receipt-no-orders">
+                    {dipegangLain > 0 ? "Tidak ada tagihan terbuka atas nama Anda." : "Belum ada tagihan terbuka."}
+                  </div>
                 ) : (
                   <div className="max-h-[240px] divide-y divide-kn-divider overflow-y-auto">
                     {openOrders.map((o) => (

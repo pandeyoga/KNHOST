@@ -200,7 +200,7 @@ MASTER_TEMPLATE = r"""
     {% endif %}
     {% if cfg.footer_mode == 'image' and branding.footer_image_src %}<div class="footer-image"><img src="{{ branding.footer_image_src }}"/></div>{% endif %}
     <div class="doctitle">{{ doc.title }}</div>
-    <div class="docno">No. <b>{{ doc.number }}</b>{% if doc.date %} · {{ doc.date }}{% endif %}{% if doc.status %} · <span class="status-chip">{{ doc.status }}</span>{% endif %}</div>
+    <div class="docno">{% if doc.number %}No. <b>{{ doc.number }}</b>{% endif %}{% if doc.date %}{% if doc.number %} · {% endif %}{{ doc.date }}{% endif %}{% if doc.status %} · <span class="status-chip">{{ doc.status }}</span>{% endif %}</div>
 
     {% if doc.refs_block and doc.refs_block['items'] %}
     <div class="refs">
@@ -356,7 +356,7 @@ _tmpl = _env.from_string(MASTER_TEMPLATE)
 # "settled_by_return") dulu tercetak apa adanya di chip status & baris meta "Status …". Peta ini sejalan dengan
 # `frontend/src/utils/docStatus.js`; kode tak dikenal dirapikan ("some_code" → "Some code").
 PAYMENT_STATUS_LABEL = {
-    "unpaid": "Belum dibayar", "pending": "Belum dibayar", "partial": "Dibayar sebagian",
+    "unbilled": "Belum ditagih", "unpaid": "Belum dibayar", "pending": "Belum dibayar", "partial": "Dibayar sebagian",
     "partially_paid": "Dibayar sebagian", "paid": "Lunas", "overpaid": "Lebih bayar", "overdue": "Lewat tempo",
     "settled_by_return": "Lunas via retur", "refunded": "Dikembalikan", "void": "Batal",
 }

@@ -147,10 +147,10 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
 
         {/* Fase 3 · P3 (L-04) — 2 kolom juga di HP 390 px (dulu 1 kolom: 8 kartu = 2+ layar gulir). */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3" data-testid="admin-home-kpis">
-          <KPICard icon={Banknote} label="Penjualan Hari Ini" value={fmtCur(sales.today)} sub={`${sales.today_orders || 0} pesanan`} color="#007AFF" loading={loading}
-            onClick={tujuan("orders")} />
-          <KPICard icon={TrendingUp} label="Penjualan Bulan Ini" value={fmtCur(sales.mtd)} sub="Bulan berjalan" color="#34C759" loading={loading}
-            onClick={tujuan("orders")} />
+          <KPICard icon={Banknote} label="Pesanan Hari Ini" value={fmtCur(sales.today)} sub={`${sales.today_orders || 0} pesanan, tanpa PPN`} color="#007AFF" loading={loading}
+            onClick={tujuan("sales-dashboard")} />
+          <KPICard icon={TrendingUp} label="Pesanan Bulan Ini" value={fmtCur(sales.mtd)} sub="Tanpa PPN dan pesanan batal" color="#34C759" loading={loading}
+            onClick={tujuan("sales-dashboard")} />
           {/* AUDIT PERAN 2026-08-15 — KPI ini dulu SELALU 0 (menghitung koleksi
               `approval_requests` yang tak pernah diisi siapa pun), padahal 16 dokumen
               memang menunggu keputusan. Sekarang angkanya = antrean nyata, `sub`

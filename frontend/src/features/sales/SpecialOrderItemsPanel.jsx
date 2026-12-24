@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Ban, GitBranch, Layers } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
+import { WantedColors } from "../../components/OrderBrief";   // G1-A
 import { docStatus } from "./SpecialOrderShared";
 import { formatDate } from "../../utils/formatters";
 
@@ -109,6 +110,7 @@ function ItemLine({ it, canEdit, onRedesign, canCancel, onCancel }) {
         <p className="text-[10.5px] text-[#6B6B73]" data-testid={`special-order-item-source-${it.line_no}`}>
           {it.source_type_label}{it.source_label ? ` — ${it.source_label}` : ""} · {(it.request_types || []).join(", ")}
         </p>
+        <WantedColors colors={it.color_targets} testId={`special-order-item-colors-${it.line_no}`} className="my-1" />
         <p className="text-[10.5px] text-[#6B6B73]" data-testid={`special-order-item-links-${it.line_no}`}>
           {dr ? `Desain ${dr.number} (${docStatus(dr.status)})` : ""}{dr && (it.samples || []).length ? " · " : ""}
           {(it.samples || []).map((s) => `${s.number} ${(s.sample_types || []).join("/")}`).join(" · ")}

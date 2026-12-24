@@ -866,19 +866,6 @@ async def canonical_source(doc_type: str, source: dict | None) -> dict | None:
     return await hook(source) or source
 
 
-async def _retur_milik(ret: dict, user: dict) -> bool:
-    """Retur atas pesanan milik pelaku atau dibuat pelaku — sama dengan rincian retur (`routers/sales_returns.
-    _own_returns`, lewat `sales_ownership.return_clause`)."""
-    from services import sales_ownership
-    if not sales_ownership.is_owner_locked(user):
-        return True
-    if (ret or {}).get("created_by_id") and ret["created_by_id"] == (user or {}).get("id"):
-        return True
-    order = await db.sales_orders.find_one({"id": (ret or {}).get("order_id") or "__none__"},
-                                           {"_id": 0, "created_by": 1, "sales_id": 1, "sales_team": 1})
-    return bool(order) and sales_ownership.owns(order, user)
-
-
 async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
     """Cakupan per dokumen yang SAMA dengan rincian dokumennya (dipanggil sesudah pagar PT `assert_entity_access`):
 
@@ -886,7 +873,9 @@ async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
       (`location_scope.assert_delivery`, 404);
     * `sales_orders` (Pesanan, Penawaran, Faktur Komersial, Rekap Pengiriman, Surat Pengambilan; Z-I5) — "pesanan saya"
       (`sales_ownership.assert_may_open`, 403 = rincian pesanan);
-    * `sales_returns` (Nota Retur Jual) — retur atas pesanan saya (403 = rincian retur)."""
+    * G1-E — koleksi ber-pemilik lain (`entity_scope.OWNER_SCOPE`: retur, kwitansi, nota kredit, faktur, rencana bayar,
+      uang muka, …) — pagar pemilik yang sama dengan rinciannya (`owner_scope.pagari_dokumen`, 403)."""
+    from entity_scope import OWNER_SCOPE
     from fastapi import HTTPException
     coll = (DOC_REGISTRY.get(doc_type) or {}).get("collection")
     if coll == "logistics_deliveries":
@@ -895,8 +884,9 @@ async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
     elif coll == "sales_orders":
         from services import sales_ownership
         sales_ownership.assert_may_open(source, user)
-    elif coll == "sales_returns" and not await _retur_milik(source, user):
-        raise HTTPException(status_code=403, detail=f"Retur {source.get('number') or ''} bukan atas pesanan Anda.")
+    elif coll in OWNER_SCOPE:
+        from services.owner_scope import pagari_dokumen
+        await pagari_dokumen(user, coll, source)
     elif coll == "vendor_bills":   # G4-C R1 (I8-2) — jenis hutang tak terlihat = 404 (sama dengan rincian tagihan)
         from services import vendor_kind as vk
         if vk.ledger_tagihan(source) not in await vk.jenis_terlihat(user):
@@ -906,6 +896,7 @@ async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
 async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None) -> dict:
     """Saringan daftar Pusat Dokumen yang sama dengan `assert_doc_scope` (`warehouse_ids` = pagar lokasi pelaku,
     `EntityContext.warehouse_ids`)."""
+    from entity_scope import OWNER_SCOPE
     from services import sales_ownership
     coll = (DOC_REGISTRY.get(doc_type) or {}).get("collection")
     if coll == "logistics_deliveries":
@@ -914,9 +905,9 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
         return sales_ownership.merge(query, clause) if clause else query
     if coll == "sales_orders":
         return sales_ownership.apply_scope(query, user)
-    if coll == "sales_returns":
-        clause = await sales_ownership.return_clause(user)
-        return sales_ownership.merge(query, clause) if clause else query
+    if coll in OWNER_SCOPE:   # G1-E — retur, kwitansi, nota kredit, faktur, uang muka, …
+        from services.owner_scope import saring
+        return await saring(user, coll, query)
     if coll == "vendor_bills":   # G4-C R1 (I8-2) — per jenis hutang yang terlihat pelaku
         from services import vendor_kind as vk
         return vk.saring_tagihan(query, await vk.jenis_terlihat(user))

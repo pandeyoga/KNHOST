@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, ChevronRight, ArrowLeft, Phone, MapPin, Wallet, Receipt, UserPlus, Pencil, ShoppingCart, Plus, ClipboardPen } from "lucide-react";
-import { CustomerAddressSheet, CustomerContactBar, CustomerCreditCard, CustomerFollowupSheet, outcomeLabel } from "./MobileSalesFlows";
+import { Search, ChevronRight, ArrowLeft, Phone, MapPin, Wallet, Receipt, UserPlus, Pencil, ShoppingCart, ClipboardPen } from "lucide-react";
+import { CustomerContactBar, CustomerCreditCard, CustomerFollowupSheet, outcomeLabel } from "./MobileSalesFlows";
 import axios, { API } from "../../../services/apiClient";
-import { diffMoney, formatCurrency, isMasked, sumMoney } from "../../../utils/formatters";
+import { formatCurrency, sumMoney } from "../../../utils/formatters";
+import { docStatusLabel } from "../../../utils/docStatus";
+import { pisahTagihan, sisaPesanan } from "./tagihanPelanggan";
 import MobileArReceipt from "./MobileArReceipt";
 import MobileCustomerForm from "./MobileCustomerForm";
+import AlamatPelanggan from "../../crm/alamat/AlamatPelanggan";   // G2-A — sama dengan kartu pelanggan di komputer
 import { useSubpageBack } from "./subpageBack";
 
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "2-digit" }) : "-");
-const STATUS_ID = { unpaid: "Belum bayar", partial: "Sebagian", paid: "Lunas", overdue: "Jatuh tempo" };
+const STATUS_ID = { pending: "Belum bayar", unpaid: "Belum bayar", partial: "Sebagian", paid: "Lunas", overdue: "Jatuh tempo" };
 
 /** Pelanggan versi HP: daftar kartu + detail 360 satu layar (piutang, pesanan, kwitansi, sample). */
 export default function MobileCustomers({ selectedEntity, user, onRefresh, onStartOrder }) {
@@ -65,12 +68,21 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
   const load = () => axios.get(`${API}/customers/${base.id}/360`).then((r) => setD(r.data)).catch((e) => setErr(e.response?.data?.detail || "Gagal memuat detail."));
   useEffect(() => { load(); }, [base.id]); // eslint-disable-line
   const saved = (text) => { setSheet(""); setNote(text); load(); };
-  // Tinjauan akhir G3 (M-7) — sisa tersamar ("••••"): pesanan belum lunas dibaca dari status bayar, total "Rp ••••"
-  // (dulu NaN → "Tidak ada tagihan terbuka" dan "Rp 0" palsu).
-  const sisaOf = (o) => diffMoney(o.grand_total || o.total_amount || 0, o.paid || 0);
-  const open = (d?.order_history || []).filter((o) => (isMasked(sisaOf(o)) ? o.payment_status !== "paid" : sisaOf(o) > 0.01));
-  const outstanding = sumMoney(open.map(sisaOf));
-  const overdue = open.filter((o) => o.payment_status === "overdue" || (o.due_date && new Date(o.due_date) < new Date()));
+  // G1-C — "Belum lunas" = sisa piutang resmi pelanggan (`credit.ar_outstanding`, sama dengan kartu di komputer): tanpa
+  // pesanan batal dan tanpa pesanan tunai. Pesanan tunai yang belum dibayar ditulis terpisah, tetap bisa dicatat bayar.
+  // Tinjauan akhir G3 (M-7) — sisa tersamar ("••••") tetap terdaftar dan totalnya "Rp ••••".
+  const { piutang, tunai } = pisahTagihan(d?.order_history);
+  const open = [...piutang, ...tunai];
+  const outstanding = d?.credit?.ar_outstanding ?? sumMoney(piutang.map(sisaPesanan));
+  // Angka resmi = PT pengelola toko; pesanan PT lain (toko yang pernah pindah PT) ditulis terpisah, tidak dijumlahkan.
+  const milikPt = (o) => !o.entity_id || !customer.entity_id || o.entity_id === customer.entity_id;
+  const piutangLain = piutang.filter((o) => !milikPt(o));
+  const telat = Number(d?.credit?.max_overdue_days || 0);
+  const barisTagihan = (o) => { const late = o.payment_status === "overdue"; return (
+    <div key={o.id || o.order_id} className={`m-card p-3 ${late ? "border-[#C0392B]/40" : ""}`} data-testid={`m-customer-ar-${o.id || o.order_id}`}>
+      <div className="flex justify-between text-[12.5px]"><b>{o.number}</b><span className={late ? "text-[#C0392B] font-semibold" : "m-muted"}>{late ? "Jatuh tempo" : STATUS_ID[o.payment_status] || o.payment_status}</span></div>
+      <div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}</span><span className="tabular-nums font-bold text-[#1B1B1F]">sisa {formatCurrency(sisaPesanan(o))}</span></div>
+    </div>); };
   return (
     <div className="space-y-2 p-3" data-testid="m-customer-detail">
       {!headerBack && <button className="m-subpage-back" onClick={onBack} data-testid="m-customer-back"><ArrowLeft size={17} /> Pelanggan</button>}
@@ -82,7 +94,7 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
         {customer.pic_name && <p className="text-[11.5px] m-muted">PIC {customer.pic_name}{customer.assigned_sales_name ? ` · Sales ${customer.assigned_sales_name}` : ""}</p>}
         <p className="text-[11.5px] m-muted flex items-center gap-1"><MapPin size={11} /> {customer.city || "-"} · <Phone size={11} /> {customer.phone || "-"}</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-[#FFF4E5] p-2.5" data-testid="m-customer-outstanding"><p className="text-[10px] m-muted">Belum lunas</p><p className="text-[14px] font-bold tabular-nums">{formatCurrency(outstanding)}</p><p className="text-[10px] m-muted">{open.length} pesanan{overdue.length ? ` · ${overdue.length} jatuh tempo` : ""}</p>{d?.credit && <p className="text-[10px] m-muted" data-testid="m-customer-ar-split">Ledger {formatCurrency(d.credit.ar_ledger || 0)} · eksposur {formatCurrency(d.credit.exposure || 0)}</p>}</div>
+          <div className="rounded-xl bg-[#FFF4E5] p-2.5" data-testid="m-customer-outstanding"><p className="text-[10px] m-muted">Belum lunas</p><p className="text-[14px] font-bold tabular-nums">{formatCurrency(outstanding)}</p><p className="text-[10px] m-muted">{piutang.length - piutangLain.length} pesanan{telat > 0 ? ` · lewat tempo ${telat} hari` : ""}</p>{piutangLain.length > 0 && <p className="text-fs-12 m-muted" data-testid="m-customer-other-pt">Di PT lain {formatCurrency(sumMoney(piutangLain.map(sisaPesanan)))} · {piutangLain.length} pesanan</p>}{tunai.length > 0 && <p className="text-fs-12 m-muted" data-testid="m-customer-cash-open">Tunai belum dibayar {formatCurrency(sumMoney(tunai.map(sisaPesanan)))}</p>}{d?.credit && <p className="text-fs-12 m-muted" data-testid="m-customer-ar-split">Tercatat {formatCurrency(d.credit.ar_ledger || 0)} · belum dikirim {formatCurrency(d.credit.exposure || 0)}</p>}</div>
           <div className="rounded-xl bg-[#EAF2FF] p-2.5"><p className="text-[10px] m-muted">Total pesanan</p><p className="text-[14px] font-bold tabular-nums">{d?.stats?.total_orders ?? (d?.order_history || []).length}</p></div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -103,13 +115,13 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
       </div>
       {!d && !err && <p className="text-xs m-muted">Memuat…</p>}
       {d && tab === "ar" && (open.length === 0 ? <p className="text-xs m-muted p-2" data-testid="m-customer-ar-empty">Tidak ada tagihan terbuka.</p> :
-        open.map((o) => { const sisa = sisaOf(o); const late = o.payment_status === "overdue" || (o.due_date && new Date(o.due_date) < new Date()); return (
-          <div key={o.id || o.order_id} className={`m-card p-3 ${late ? "border-[#C0392B]/40" : ""}`} data-testid={`m-customer-ar-${o.id || o.order_id}`}>
-            <div className="flex justify-between text-[12.5px]"><b>{o.number}</b><span className={late ? "text-[#C0392B] font-semibold" : "m-muted"}>{late ? "Jatuh tempo" : STATUS_ID[o.payment_status] || o.payment_status}</span></div>
-            <div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}{o.due_date ? ` · tempo ${fmtDate(o.due_date)}` : ""}</span><span className="tabular-nums font-bold text-[#1B1B1F]">sisa {formatCurrency(sisa)}</span></div>
-          </div>); }))}
+        <>
+          {piutang.map(barisTagihan)}
+          {tunai.length > 0 && <p className="px-1 pt-1 text-fs-12 m-muted" data-testid="m-customer-cash-title">Pesanan tunai yang belum dibayar</p>}
+          {tunai.map(barisTagihan)}
+        </>)}
       {d && tab === "orders" && (d.order_history || []).slice(0, 30).map((o) => (
-        <div key={o.id || o.order_id} className="m-card p-3 text-[12px]" data-testid={`m-customer-order-${o.id || o.order_id}`}><div className="flex justify-between"><b>{o.number}</b><span className="tabular-nums">{formatCurrency(o.grand_total || o.total_amount)}</span></div><div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}</span><span>{o.status} · {STATUS_ID[o.payment_status] || o.payment_status || "-"}</span></div></div>
+        <div key={o.id || o.order_id} className="m-card p-3 text-[12px]" data-testid={`m-customer-order-${o.id || o.order_id}`}><div className="flex justify-between"><b>{o.number}</b><span className="tabular-nums">{formatCurrency(o.grand_total || o.total_amount)}</span></div><div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}</span><span>{docStatusLabel(o.status)} · {STATUS_ID[o.payment_status] || o.payment_status || "-"}</span></div></div>
       ))}
       {d && tab === "receipts" && ((d.payments || []).length === 0 ? <p className="text-xs m-muted p-2">Belum ada kwitansi.</p> : (d.payments || []).slice(0, 30).map((p) => (
         <div key={p.id} className="m-card p-3 text-[12px] flex items-center gap-2" data-testid={`m-customer-receipt-${p.id}`}><Receipt size={14} className="text-[#1B7F4B]" /><div className="flex-1"><b>{p.number}</b><p className="text-[11px] m-muted">{fmtDate(p.created_at)} · {p.method || ""}</p></div><span className="tabular-nums font-bold">{formatCurrency(p.amount)}</span></div>
@@ -131,14 +143,7 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
       )}
       {d && tab === "addresses" && (
         <div className="space-y-2" data-testid="m-customer-addresses">
-          <button className="secondary-button flex w-full items-center justify-center gap-1.5 py-2.5 text-[12px]" onClick={() => setSheet("address")} data-testid="m-customer-address-add"><Plus size={14} /> Tambah alamat kirim</button>
-          {(d.addresses || []).map((a) => (
-            <div key={a.id} className="m-card p-3 text-[12px]" data-testid={`m-customer-address-${a.id}`}>
-              <div className="flex justify-between"><b>{a.label}</b>{a.is_primary && <span className="rounded bg-[#EAF2FF] px-1.5 text-[10px] font-bold text-[#0058CC]">Utama</span>}</div>
-              <p className="text-[11.5px]">{a.recipient_name}{a.phone ? ` · ${a.phone}` : ""}</p>
-              <p className="text-[11px] m-muted">{a.address}{a.district ? `, ${a.district}` : ""}{a.city ? `, ${a.city}` : ""}{a.postal_code ? ` ${a.postal_code}` : ""}</p>
-            </div>
-          ))}
+          <AlamatPelanggan customer={customer} onUbah={(_, pesan) => saved(pesan)} testId="m-customer-alamat" />
           {(d.contacts || []).length > 0 && <p className="px-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Kontak</p>}
           {(d.contacts || []).map((c, i) => (
             <div key={i} className="m-card flex items-center gap-2 p-3 text-[12px]" data-testid={`m-customer-contact-${i}`}>
@@ -152,7 +157,6 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
       {/* D-05 HP — "Ubah" memakai form LENGKAP desktop (dulu lembar 5 isian: nama, PIC, HP, email, kota). */}
       {sheet === "edit" && <MobileCustomerForm user={user} selectedEntity={selectedEntity} customer={customer} onClose={() => setSheet("")}
         onSaved={(c) => { saved("Data pelanggan diperbarui."); onUpdated?.(c); }} />}
-      {sheet === "address" && <CustomerAddressSheet customer={customer} onClose={() => setSheet("")} onSaved={() => saved("Alamat kirim ditambahkan.")} />}
       {sheet === "followup" && <CustomerFollowupSheet customer={customer} orders={open} onClose={() => setSheet("")} onSaved={() => { saved("Tindak lanjut tercatat."); setTab("followups"); }} />}
     </div>
   );

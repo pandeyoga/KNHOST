@@ -277,7 +277,10 @@ class TestCustomerImportExport:
 # ══════════════════════════════════════════════════════════════════════════
 # 4. REPORTS: monthly_revenue net, orders_today WIB
 # ══════════════════════════════════════════════════════════════════════════
-NOT_SOLD = {"draft", "reserved", "waiting_approval", "rejected", "cancelled", "expired"}
+# G5-A (keputusan pemilik Des 2026) — "Pesanan" menghitung semua pesanan yang tidak batal, draf, kedaluwarsa, atau ditolak
+# (yang ditahan & menunggu persetujuan ikut), tanpa sample dan tanpa pengganti retur.
+NOT_SOLD = {"draft", "rejected", "cancelled", "expired"}
+BUKAN_SAMPLE = {"order_type": {"$ne": "sample"}, "replacement_for_return": {"$in": [None, False, ""]}}
 
 
 def _wib_start_utc(days_ago: int = 0):
@@ -294,7 +297,7 @@ class TestReports:
         month_ago_utc = _wib_start_utc(29).isoformat()
         expected = 0.0
         for so in db.sales_orders.find(
-            {"entity_id": ENT, "created_at": {"$gte": month_ago_utc}, "status": {"$nin": list(NOT_SOLD)}},
+            {"entity_id": ENT, "created_at": {"$gte": month_ago_utc}, "status": {"$nin": list(NOT_SOLD)}, **BUKAN_SAMPLE},
             {"_id": 0, "grand_total": 1, "total_amount": 1, "ppn_amount": 1},
         ):
             gt = float(so.get("grand_total") or so.get("total_amount") or 0)
@@ -303,7 +306,7 @@ class TestReports:
         # manager sees all entities → recompute across all
         expected_all = 0.0
         for so in db.sales_orders.find(
-            {"created_at": {"$gte": month_ago_utc}, "status": {"$nin": list(NOT_SOLD)}},
+            {"created_at": {"$gte": month_ago_utc}, "status": {"$nin": list(NOT_SOLD)}, **BUKAN_SAMPLE},
             {"_id": 0, "grand_total": 1, "total_amount": 1, "ppn_amount": 1},
         ):
             gt = float(so.get("grand_total") or so.get("total_amount") or 0)

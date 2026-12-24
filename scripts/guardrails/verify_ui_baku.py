@@ -48,7 +48,7 @@ SARAN = {
 }
 RE_TABEL = re.compile(r"<table\b")
 RE_PILIHAN = re.compile(r"<select\b|\btype=\{?[\"'](?:date|month|week|time|datetime-local)[\"']")
-RE_POPUP = re.compile(r"(?<![\w-])modal-card(?![\w-])|(?<![\w.-])fixed\s+inset-0(?![\w-])|\brole=[\"']dialog[\"']|\bcreatePortal\(")
+RE_POPUP = re.compile(r"(?<![\w-])modal-card(?![\w-])|(?<![\w.-])fixed\s+inset-0(?![\w-])|\b(?<!\[)role=[\"']dialog[\"']|\bcreatePortal\(")
 RE_HEX = re.compile(r"(?<![\w&/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![\w-])")
 RE_TOMBOL = re.compile(r"<button\b")
 RE_WARNA_LATAR = re.compile(
@@ -139,6 +139,7 @@ def self_test() -> int:
     cek("tabel mentah terhitung", count('<table className="data-table">')["tabel"] == 1)
     cek("select & tanggal bawaan terhitung", count('<select/><input type="date"/><input type={"month"}/>')["pilihan"] == 3)
     cek("isian teks biasa tidak dihitung", count('<input type="text" /><KNSelect />')["pilihan"] == 0)
+    cek("pemilih CSS bukan pop-up", count("const P = '[role=\"dialog\"], .modal-overlay';")["popup"] == 0)
     cek("pop-up sendiri terhitung", count('<div className="fixed inset-0"><div role="dialog" className="modal-card" />')["popup"] == 3)
     cek("tombol berwarna sendiri terhitung", count('<button onClick={() => a > b} className="bg-[#0058CC] p-2">x</button>')["tombol"] == 1)
     cek("tombol bergaya latar lewat style terhitung", count('<button style={{ background: warna }}>x</button>')["tombol"] == 1)

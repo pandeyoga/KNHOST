@@ -11,8 +11,8 @@
  * Fase 4 · R3 (L-03) — DetailModal (framed; kepala & × sendiri, Esc berlapis, layar penuh di HP).
  * Testid `roll-journey-popup`, `roll-journey-close`, `roll-journey-head`, `roll-journey-events` tetap.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { X, Route, Pencil, Printer } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { X, Route, Pencil } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
 import PageTabs from "../../components/PageTabs";
@@ -21,8 +21,8 @@ import EmptyState from "../../components/EmptyState";
 import DocLink from "../documents/preview/DocLink";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import { formatQty } from "./inventory/inventoryConstants";
-import RollCorrectionDialog, { cetakUlangLabel } from "./inventory/RollCorrectionDialog";
-import { apiErrorText } from "../../utils/apiError";
+import { CetakUlangButton } from "../rfid/CetakUlangDialog";
+import RollCorrectionDialog from "./inventory/RollCorrectionDialog";
 
 /** Warna titik linimasa per jenis kejadian (token `kn-*`). */
 const KIND_DOT = {
@@ -135,7 +135,6 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
   const [error, setError] = useState(null);
   const [tab, setTab] = useState("riwayat");
   const [editing, setEditing] = useState(false);
-  const [cetak, setCetak] = useState({ busy: false, text: "", error: "" });
 
   const load = useCallback(() => {
     setError(null);
@@ -144,19 +143,6 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
       .catch((e) => setError(e));
   }, [rollId]);
   useEffect(() => { load(); }, [load]);
-
-  const jalanCetak = useRef(false);   // tinjauan akhir m7 — klik ganda tidak membuat job kedua
-  const cetakUlang = async () => {
-    if (jalanCetak.current) return;
-    jalanCetak.current = true;
-    setCetak({ busy: true, text: "", error: "" });
-    try {
-      const job = await cetakUlangLabel(rollId);
-      setCetak({ busy: false, text: `Job cetak ${job.job_number} dibuat — label baru menunggu di printer gudang.`, error: "" });
-    } catch (e) {
-      setCetak({ busy: false, text: "", error: apiErrorText(e, "Gagal membuat job cetak ulang label.") });
-    } finally { jalanCetak.current = false; }
-  };
 
   return (
     <DetailModal onClose={onClose} size="md" framed showClose={false} label="Jejak Barang" testId="roll-journey-popup">
@@ -183,15 +169,9 @@ export const RollJourneyPopup = ({ rollId, onClose }) => {
                       onClick={() => setEditing(true)} data-testid="roll-journey-edit"><Pencil size={13} /> Ubah data</button>
                   );
                 })()}
-                {data.can_reprint && (
-                  <button type="button" className="secondary-button" disabled={!data.roll.epc_tail || cetak.busy}
-                    title={data.roll.epc_tail ? undefined : "Roll belum punya tag RFID aktif — cetak tag dulu (Cetak & Verifikasi)."}
-                    onClick={cetakUlang} data-testid="roll-journey-reprint">
-                    <Printer size={13} /> {cetak.busy ? "Membuat job…" : "Cetak ulang label"}
-                  </button>
-                )}
-                {cetak.text && <span className="text-fs-12 text-kn-success-text" data-testid="roll-journey-reprint-ok">{cetak.text}</span>}
-                {cetak.error && <span className="text-fs-12 text-kn-danger-text" role="alert" data-testid="roll-journey-reprint-error">{cetak.error}</span>}
+                {/* G1-B — roll tanpa tag pun bisa dicetak ulang; printer, alasan, dan akibatnya ada di dialog */}
+                {data.can_reprint && <CetakUlangButton testId="roll-journey-reprint" className="secondary-button"
+                  rolls={[{ ...data.roll, qty: data.roll.length_remaining }]} onDone={load} />}
               </div>
             )}
             {editing ? (

@@ -22,7 +22,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import useUomConversions from "../../../hooks/useUomConversions";
 import { formatQty, todayWib } from "../../../utils/formatters";
 import { unitOptions } from "../../../utils/uom";
-import { denganKunci, ringkasPanjang, teksGalat, useTutupAman } from "./manualShared";
+import { denganKunci, ringkasPanjang, teksGalat, useIsianBerubah } from "./manualShared";
 import { lengthsText, parseLengths } from "./parseLengths";
 
 let nomorBaris = 0;
@@ -49,7 +49,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
   const [baris, setBaris] = useState(() => (doc?.lines?.length ? doc.lines.map(dariDokumen) : [barisBaru()]));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const tutup = useTutupAman({ kepala, baris }, onClose);   // tinjauan akhir m6
+  const berubah = useIsianBerubah({ kepala, baris });   // tinjauan akhir m6
 
   const produkById = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
   const opsiProduk = useMemo(() => products.map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` })), [products]);
@@ -111,7 +111,7 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
   }
 
   return (
-    <FormModal open onClose={tutup} size="lg" icon={PackagePlus} testId="bmm-form"
+    <FormModal open onClose={onClose} dirty={berubah} size="lg" icon={PackagePlus} testId="bmm-form"
       title={doc ? `Ubah draf ${doc.number}` : "Barang Masuk Manual baru"}
       subtitle="Barang datang tanpa PO · stok masuk saat diposting (tanpa jurnal, mode adaptasi)"
       onSubmit={simpan} submitLabel="Simpan draf" submitTestId="bmm-form-submit" busy={busy} error={err}>

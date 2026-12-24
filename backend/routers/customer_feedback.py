@@ -6,8 +6,9 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, guard_doc, pt_dokumen
 from services import customer_feedback_service as svc
+from services import owner_scope   # G1-E — PT + cakupan pemilik (toko & pesanan sendiri) satu pintu
 
 router = APIRouter(prefix="/api", tags=["customer-feedback"])
 
@@ -47,7 +48,7 @@ async def feedback_meta(request: Request) -> Dict[str, Any]:
 async def feedback_summary(request: Request, entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
-    return await svc.summary(resolve_list_scope(svc.COLL, {}, ctx, entity_id))
+    return await svc.summary(await owner_scope.saring_daftar(svc.COLL, {}, ctx, entity_id))
 
 
 @router.get("/customer-feedback")
@@ -56,7 +57,7 @@ async def list_feedback(request: Request, entity_id: Optional[str] = Query(None)
                         customer_id: str = Query(""), assignee_id: str = Query("")) -> Dict[str, Any]:
     await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
-    scope = resolve_list_scope(svc.COLL, {}, ctx, entity_id)
+    scope = await owner_scope.saring_daftar(svc.COLL, {}, ctx, pt_dokumen(entity_id, order_id))
     rows = await svc.list_feedback(scope, order_id=order_id, status=status,
                                    customer_id=customer_id, assignee_id=assignee_id)
     return {"count": len(rows), "items": rows}
@@ -65,10 +66,8 @@ async def list_feedback(request: Request, entity_id: Optional[str] = Query(None)
 @router.post("/customer-feedback")
 async def create_feedback(payload: FeedbackCreate, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "order", "update")
-    order = await db.sales_orders.find_one({"id": payload.order_id}, {"_id": 0})
-    if not order:
-        raise HTTPException(status_code=404, detail="Pesanan (SO) tidak ditemukan.")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.ambil_dokumen(request, "sales_orders", payload.order_id, aktor=actor,
+                                    tidak_ada="Pesanan (SO) tidak ditemukan.")
     try:
         doc = await svc.create_feedback(payload.model_dump(), actor)
     except svc.FeedbackError as exc:
@@ -82,9 +81,7 @@ async def create_feedback(payload: FeedbackCreate, request: Request) -> Dict[str
 async def update_feedback(fb_id: str, payload: FeedbackUpdate, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "order", "update")
     doc = await db[svc.COLL].find_one({"id": fb_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Feedback tidak ditemukan.")
-    assert_entity_access(doc, svc.COLL, await entity_ctx(request))
+    await guard_doc(request, svc.COLL, doc, strict=False, not_found="Feedback tidak ditemukan.")
     try:
         updated = await svc.update_feedback(fb_id, payload.model_dump(exclude_none=True) | {"note": payload.note}, actor)
     except svc.FeedbackError as exc:

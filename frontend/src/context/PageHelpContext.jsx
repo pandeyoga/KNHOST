@@ -12,17 +12,33 @@
  * berbuat apa-apa dan tombolnya tidak tampil.
  */
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { HelpTip } from "../components/ListPageParts";
+import HelpTip from "../components/HelpTip";
 
 // Dua konteks: penyetel (stabil) dan isi. Layar yang menyetel tidak ikut dirender ulang saat isinya berubah.
 const SetHelpContext = createContext(null);
 const HelpContext = createContext(null);
+const JudulContext = createContext("");   // judul yang sedang tertulis di bilah atas
 
-export function PageHelpProvider({ children }) {
+/** Judul pendek untuk bilah atas & kepala HP: tanpa keterangan sesudah " · " ("Barang Masuk · Surat Jalan …" → "Barang Masuk"). */
+export const judulPendek = (title) => String(title || "").split(/\s+[·—]\s+/)[0].trim();
+
+/** Teks di dalam judul yang dikirim sebagai elemen (`title={<span data-testid=…>Tagihan Supplier</span>}`). */
+export const teksDari = (n) => (n == null || typeof n === "boolean" ? "" : Array.isArray(n) ? n.map(teksDari).join("")
+  : typeof n === "object" ? teksDari(n.props?.children) : String(n));
+
+const rata = (t) => judulPendek(t).toLowerCase().replace(/\s*\([^)]*\)/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+/** `true` bila judul layar sudah tertulis di bilah atas (sama, atau salah satunya kelanjutan yang lain). */
+export function useJudulDiBilah(title) {
+  const a = rata(useContext(JudulContext));
+  const b = rata(teksDari(title));
+  return Boolean(a && b) && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `));
+}
+
+export function PageHelpProvider({ children, judul = "" }) {
   const [help, setHelp] = useState(null);   // { token, node } | null
   return (
     <SetHelpContext.Provider value={setHelp}>
-      <HelpContext.Provider value={help}>{children}</HelpContext.Provider>
+      <HelpContext.Provider value={help}><JudulContext.Provider value={judul}>{children}</JudulContext.Provider></HelpContext.Provider>
     </SetHelpContext.Provider>
   );
 }
@@ -33,7 +49,7 @@ export function usePageHelp(node, key) {
   const nodeRef = useRef(node);
   nodeRef.current = node;
   useEffect(() => {
-    if (!setHelp) return undefined;
+    if (!setHelp || nodeRef.current == null) return undefined;
     const token = {};
     setHelp({ token, node: nodeRef.current });
     // Hanya melepas isi miliknya sendiri — layar lain yang sudah memasang isinya tidak terhapus.

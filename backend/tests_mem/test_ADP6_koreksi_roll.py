@@ -265,7 +265,7 @@ async def test_handheld_correct_luar_cakupan_404(klien, hh, db):
 
 async def test_handheld_reprint_buat_job(klien, hh, db):
     """KODE Task 8 (ruling R-T8a) — Cetak ulang label C5 untuk roll ber-tag RFID hidup = GANTI TAG (EPC baru ditulis &
-    diverifikasi, tag lama pensiun), bukan label teks di stok berchip. Kontrak jawaban C5 0.5.0-lab tetap."""
+    diverifikasi, lalu tag lama pensiun), bukan label teks di stok berchip. Kontrak jawaban C5 0.5.0-lab tetap."""
     from pembantu_prn import larik_tapis
 
     async def _bertag():
@@ -275,19 +275,16 @@ async def test_handheld_reprint_buat_job(klien, hh, db):
                                        "owner_entity_id": KSC, "warehouse_id": roll["warehouse_id"]})
         await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"rfid_tag_id": tag}})
         return roll, tag, epc
-    from pembantu_prn import printer_siap
+    from pembantu_prn import cetak, printer_siap
+    # G1-B (pemilik 23 Des) — printer mati/belum ada tidak lagi menolak cetak ulang: label menunggu, tag lama tetap
+    # berlaku, dan C5 menampilkan peringatannya (dulu 409 PRINTER_TIDAK_SIAP). Bentuk jawaban C5 tidak berubah.
+    awal, tag0, _ = await _bertag()
+    with larik_tapis():
+        r = await klien.post(f"/api/handheld/rolls/{awal['id']}/reprint-label", headers=hh["kepala"], json={})
+    assert r.status_code == 200 and r.json()["printer_state"] != "ready" and r.json()["printer_warning"], r.text
+    assert (await db.rfid_tags.find_one({"id": tag0}, {"_id": 0}))["status"] == "active"
     roll, tag, epc = await _bertag()
-    # KODE perbaikan I-1 — printer RFID gudang belum siap → DITOLAK sebelum tag lama dipensiunkan (galat terstruktur C5
-    # `{detail: {code, message, retryable}}`, penolakan final: kunci baru saat ditekan lagi)
-    for kepala in (hh["kepala"], {**hh["kepala"], "Idempotency-Key": f"rpl-{uuid.uuid4()}"}):
-        with larik_tapis():
-            r = await klien.post(f"/api/handheld/rolls/{roll['id']}/reprint-label", headers=kepala, json={})
-        assert r.status_code == 409, r.text
-        d = r.json()["detail"]
-        assert (d["code"], d["retryable"]) == ("PRINTER_TIDAK_SIAP", False) and "Tag lama TIDAK diganti" in d["message"], d
-        assert (await db.rfid_tags.find_one({"id": tag}, {"_id": 0}))["status"] == "active"
-        assert await db.rfid_print_jobs.count_documents({"items.roll_id": roll["id"]}) == 0
-    await printer_siap(db, hh["wh"]["id"])
+    dev = await printer_siap(db, hh["wh"]["id"])
     with larik_tapis():
         r = await klien.post(f"/api/handheld/rolls/{roll['id']}/reprint-label", headers=hh["kepala"], json={})
     assert r.status_code == 200, r.text
@@ -298,6 +295,9 @@ async def test_handheld_reprint_buat_job(klien, hh, db):
     job = await db.rfid_print_jobs.find_one({"id": out["job_id"]}, {"_id": 0})
     assert (job["kind"], job["source"], job["reason_code"]) == ("rfid_tag", "retag", "data_changed")
     assert job["items"][0]["epc"] != epc and job["items"][0]["tag_born"] is True
+    assert (await db.rfid_tags.find_one({"id": tag}, {"_id": 0}))["status"] == "active"   # sampai label baru keluar
+    with larik_tapis():
+        assert out["job_id"] in await cetak(db, dev)
     lama = await db.rfid_tags.find_one({"id": tag}, {"_id": 0})
     assert (lama["status"], lama["retire_reason"]) == ("retired", "replaced:data_changed")
     assert await db.rfid_print_jobs.count_documents({"kind": "text_reprint", "items.roll_id": roll["id"]}) == 0

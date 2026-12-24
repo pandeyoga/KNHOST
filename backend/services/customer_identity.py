@@ -78,12 +78,52 @@ async def assert_customer_usable(customer: dict) -> None:
                      f"Pelanggan {customer.get('name') or '-'} nonaktif. Aktifkan dulu di CRM & Pelanggan.")
 
 
+# ── Alamat (G2-A) — SATU pemilih untuk semua pemakai; `addresses[0]` bukan alamat utama (dijaga
+#    `scripts/guardrails/verify_pemilih_alamat.py`). Padanan di layar: `frontend/src/utils/alamatPelanggan.js`.
+#    Kota pelanggan (`customers.city` + wilayah) = DOMISILI, bukan alamat kirim.
+def alamat_aktif(customer: dict) -> list:
+    """Alamat yang masih dipakai. Yang diarsipkan (`archived_at`) tetap tersimpan untuk pesanan lama."""
+    return [a for a in customer.get("addresses") or [] if not a.get("archived_at")]
+
+
 def alamat_utama(customer: dict) -> dict | None:
-    alamat = customer.get("addresses") or []
-    for a in alamat:
-        if a.get("is_primary"):
-            return a
-    return alamat[0] if alamat else None
+    """Alamat kirim utama: bertanda `is_primary`, selain itu yang pertama."""
+    alamat = alamat_aktif(customer)
+    return next((a for a in alamat if a.get("is_primary")), alamat[0] if alamat else None)
+
+
+def alamat_kirim(customer: dict, address_id: str = "") -> dict | None:
+    """Alamat kirim yang dipilih; tanpa pilihan (atau pilihannya sudah tidak dipakai) → alamat kirim utama."""
+    return next((a for a in alamat_aktif(customer) if address_id and a.get("id") == address_id), None) \
+        or alamat_utama(customer)
+
+
+def alamat_tagih(customer: dict) -> dict | None:
+    """Alamat untuk faktur: bertanda `is_billing`, selain itu sama dengan alamat kirim utama."""
+    return next((a for a in alamat_aktif(customer) if a.get("is_billing")), None) or alamat_utama(customer)
+
+
+def _terisi(nilai) -> bool:
+    return len(str(nilai or "").strip().strip("-").strip()) >= 3
+
+
+def kekurangan_alamat(alamat: dict | None, customer: dict | None = None) -> list:
+    """Yang masih kurang supaya barang bisa dikirim, dalam kata sehari-hari; kosong = lengkap. Nama & telepon penerima
+    boleh diambil dari PIC pelanggan. Kecamatan dan kode pos tidak wajib."""
+    a, kontak = alamat or {}, kontak_penerima(customer or {})
+    return [kata for kata, ada in (
+        ("alamat jalan", _terisi(a.get("address"))), ("kota", bool(str(a.get("city") or "").strip())),
+        ("nama penerima", bool(str(a.get("recipient_name") or kontak["name"]).strip())),
+        ("telepon penerima", bool(str(a.get("phone") or kontak["phone"]).strip()))) if not ada]
+
+
+def berpenerima(alamat: dict | None, customer: dict) -> dict:
+    """Potret alamat untuk disimpan di pesanan: nama & telepon penerima yang kosong diisi PIC pelanggan saat itu."""
+    if not alamat:
+        return {}
+    kontak = kontak_penerima(customer)
+    return {**alamat, "recipient_name": alamat.get("recipient_name") or kontak["name"],
+            "phone": alamat.get("phone") or kontak["phone"]}
 
 
 def kontak_penerima(customer: dict) -> dict:
@@ -97,11 +137,29 @@ def kontak_penerima(customer: dict) -> dict:
     return {"name": "", "phone": customer.get("phone") or ""}
 
 
-def alamat_pesanan(customer: dict, address_id: str = "") -> dict:
-    """Alamat kirim pesanan: alamat yang dipilih (`address_id`) bila ada pada pelanggan, selain itu alamat utama.
-    Pelanggan tanpa alamat → 409 `ALAMAT_KOSONG` (bukan KeyError/500)."""
+def alamat_pesanan(customer: dict, address_id: str = "", *, metode: str = "kirim", lanjutan: bool = False) -> dict:
+    """Potret alamat untuk pesanan baru: alamat yang dipilih (`address_id`), selain itu alamat kirim utama.
+
+    `metode="ambil"` tidak butuh alamat → alamat yang ada, atau `{}`. `lanjutan` (pesanan khusus yang jadi pesanan,
+    pengganti retur) tidak diputus di tengah jalan → yang kurang ditahan verifikasi Admin Sales. Selain itu: pelanggan
+    tanpa alamat → 409 `ALAMAT_KOSONG`; alamat kurang → 409 `ALAMAT_BELUM_LENGKAP` (`kurang`, `address_id`); alamat yang
+    sudah diarsipkan → 409 `ALAMAT_DIARSIPKAN` (bukan diam-diam dikirim ke alamat lain)."""
+    longgar = lanjutan or metode == "ambil"
     pilihan = next((a for a in customer.get("addresses") or [] if address_id and a.get("id") == address_id), None)
+    if pilihan and pilihan.get("archived_at") and not longgar:
+        raise _galat(409, "ALAMAT_DIARSIPKAN", "Alamat yang dipilih sudah diarsipkan. Pilih alamat lain.")
     alamat = pilihan or alamat_utama(customer)
-    if not alamat:
-        raise _galat(409, "ALAMAT_KOSONG", "Lengkapi alamat pelanggan dulu.")
-    return alamat
+    if not longgar:
+        if not alamat:
+            raise _galat(409, "ALAMAT_KOSONG", "Lengkapi alamat pelanggan dulu.")
+        kurang = kekurangan_alamat(alamat, customer)
+        if kurang:
+            raise galat_alamat_kurang(alamat, kurang)
+    return berpenerima(alamat, customer)
+
+
+def galat_alamat_kurang(alamat: dict, kurang: list, status: int = 409) -> HTTPException:
+    nama = str(alamat.get("label") or "").strip() or "kirim"
+    return HTTPException(status_code=status, detail={
+        "code": "ALAMAT_BELUM_LENGKAP", "message": f"Alamat {nama} belum lengkap. Isi dulu: {', '.join(kurang)}.",
+        "kurang": kurang, "address_id": alamat.get("id") or ""})

@@ -17,7 +17,6 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso, parse_decimal, rupiah
 from services import storage_service as storage
-from services import rnd_sample_service as smp
 from services import rnd_spec_service as spec_svc
 from services import special_order_routing as routing
 from services.book_date import tanggal_buku
@@ -243,12 +242,13 @@ async def _spawn_revision_sample(od: Dict[str, Any], actor: Dict[str, Any], enti
     proofing = "proofing" in types
     spec_id = row.get("spec_id") or od.get("spec_id") or ""
     if not spec_id:
-        spec_doc = await spec_svc.create_spec(routing._spec_from_od(od, types), entity_id=entity_id, actor=actor.get("name", ""))  # noqa: SLF001
+        spec_doc = await spec_svc.create_spec(await routing.spec_dari_pesanan(od, types), entity_id=entity_id, actor=actor.get("name", ""))
         spec_id = spec_doc["id"]
         await db.special_orders.update_one({"id": od["id"]}, {"$set": {"spec_id": spec_id}})
     # M13 — item OD yang sedang direvisi (multi-item), cadangan `custom_item` (item pertama / OD lama).
-    item = next((i for i in (od.get("items") or []) if row.get("special_order_item_id")
-                 and i.get("id") == row.get("special_order_item_id")), None) or od.get("custom_item") or {}
+    od_item = next((i for i in (od.get("items") or []) if row.get("special_order_item_id")
+                    and i.get("id") == row.get("special_order_item_id")), None)
+    item = od_item or od.get("custom_item") or {}
     rev_no = len([d for d in (od.get("customer_decisions") or []) if d.get("decision") == "revisi"]) + 1
     design = ready.get("design") or {}
     # Reproofing memakai artwork sama dengan ronde sebelumnya; ganti motif = permintaan baru.
@@ -259,22 +259,16 @@ async def _spawn_revision_sample(od: Dict[str, Any], actor: Dict[str, Any], enti
     p_round = (await db.md_samples.count_documents({"special_order_id": od["id"], "sample_types": "proofing",
                                                     "status": {"$ne": "cancelled"}, **scope_q}) + 1) if proofing else None
     label = f"reproofing ronde {p_round}" if proofing else f"revisi pelanggan #{rev_no}"
-    sample = await smp.create_sample({
+    # G1-A — isi (catatan, warna item atau cadangan warna pesanan lama, foto) dari satu penyusun yang sama dengan sample pertama.
+    sample = await routing.buat_sample(od, od_item, {
         "spec_id": spec_id, "sample_types": types,
         "title": f"{od.get('title') or item.get('description') or 'Sample'} — {label}",
-        "brief": f"{label.upper()} atas {prev.get('number') or 'sample'}: {note}. {_label(od)}",
-        # M13 (pemilik 16 Nov) — warna diisi sekali di ITEM; `spec.color_id` hanya cadangan OD lama.
-        "color_target": ({"color_id": _clr} if (_clr := (item.get("color_id") or (od.get("spec") or {}).get("color_id"))) else {}),
-        "customer_id": od.get("customer_id", ""), "target_date": od.get("expected_delivery", ""),
-        "qty_requested": 3, "unit": item.get("unit") or "meter",
         **({"design_id": art_id, "design_version": art_ver} if (proofing and art_id) else {}),
-    }, entity_id=entity_id, actor=actor.get("name", ""))
-    await db.md_samples.update_one({"id": sample["id"]}, {"$set": {
-        "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-        "customer_name": od.get("customer_name", ""), "exclusive_customer_id": od.get("customer_id", ""),
-        "special_order_item_id": row.get("special_order_item_id", ""),
-        **({"proofing_round": p_round} if proofing else {}),
-        "revision_of_sample_id": prev.get("id", ""), "customer_revision_note": note}})
+    }, entity_id=entity_id, actor=actor.get("name", ""),
+        awalan=f"{label.upper()} atas {prev.get('number') or 'sample'}: {note}.",
+        cap={**({"proofing_round": p_round} if proofing else {}),
+             "special_order_item_id": row.get("special_order_item_id", ""),
+             "revision_of_sample_id": prev.get("id", ""), "customer_revision_note": note})
     try:
         from services import notification_service as notif
         await notif.create_addressed(roles=("md", "manager"), entity_id=entity_id, notif_type="special_order_revision",
@@ -947,27 +941,16 @@ async def on_design_approved(design: Dict[str, Any], actor: Dict[str, Any]) -> O
     # L03 LN-030 — OD multi-item: proofing memakai spesifikasi item-nya sendiri, bukan spec OD.
     spec_id = (od_item or {}).get("spec_id") or "" if od_item else od.get("spec_id") or ""
     if not spec_id:
-        body = (routing._spec_from_item(od, od_item, ["proofing"]) if od_item  # noqa: SLF001
-                else routing._spec_from_od(od, ["proofing"]))  # noqa: SLF001
+        body = await routing.spec_dari_pesanan(od, ["proofing"], od_item)
         spec_doc = await spec_svc.create_spec(body, entity_id=entity_id, actor=owner.get("name", ""))
         spec_id = spec_doc["id"]
         if od_item:
             await db.special_orders.update_one({"id": od_id, "items.id": od_item["id"]}, {"$set": {"items.$.spec_id": spec_id}})
-    item = od_item or od.get("custom_item") or {}
-    sample = await smp.create_sample({
+    sample = await routing.buat_sample(od, od_item, {
         "spec_id": spec_id, "sample_types": ["proofing"], "design_id": design["id"], "design_version": design.get("version"),
         "title": f"Proofing {design.get('code') or ''} — {od.get('customer_name', '')}",
-        "brief": f"Otomatis: desain {design.get('code')} di-ACC. {_label(od)}. {od.get('reference_notes') or ''}".strip(),
-        "customer_id": od.get("customer_id", ""), "target_date": od.get("expected_delivery", ""),
-        "qty_requested": 3, "unit": item.get("unit") or "meter",
-    }, entity_id=entity_id, actor=owner.get("name", ""))
-    await db.md_samples.update_one({"id": sample["id"]}, {"$set": {
-        "special_order_id": od_id, "special_order_number": od.get("number", ""),
-        "customer_name": od.get("customer_name", ""), "exclusive_customer_id": od.get("customer_id", ""),
-        "special_order_item_id": (od_item or {}).get("id", ""), "proofing_round": 1}})
-    if od_item:
-        from services import special_order_items as soi
-        await soi.set_item_links(od_id, od_item["id"], sample_id=sample["id"])
+    }, entity_id=entity_id, actor=owner.get("name", ""), awalan=f"Otomatis: desain {design.get('code')} di-ACC.",
+        cap={"proofing_round": 1})
     await db.special_orders.update_one({"id": od_id}, {
         "$set": {**({} if od_item else {"spec_id": spec_id}), "updated_at": now_iso()},
         "$push": {"sample_ids": sample["id"], "sample_numbers": sample.get("number", ""),

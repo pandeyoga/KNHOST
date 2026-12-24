@@ -20,6 +20,7 @@ import { askConfirm, askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
+import { CetakUlangButton } from "../../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 import { denganKunci, perluLabelRfid, ringkasPanjang, statusDokumen, teksGalat } from "./manualShared";
 
 const URL_BMM = `${API}/inventory/manual-receipts`;
@@ -190,6 +191,7 @@ export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChang
                   Cetak label RFID butuh izin pindai gudang — minta petugas gudang yang berizin mencetaknya dari dokumen ini.</p>
               </>
             )}
+            <span className="ml-2"><CetakUlangButton source={`manual_receipt:${doc.id}`} testId="bmm-cetak-ulang" className="secondary-button" onDone={muat} /></span>
           </Bagian>
         )}
         <Bagian title={`Barang (${(doc.lines || []).length})`} testId="bmm-detail-lines">

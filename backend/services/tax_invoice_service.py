@@ -181,14 +181,6 @@ def format_nsfp_display(fkt: Dict[str, Any]) -> str:
     return f"{kode}{scode}.___-__.________ (NSFP belum diisi)"
 
 
-def _primary_address(customer: Dict[str, Any]) -> Dict[str, Any]:
-    addrs = customer.get("addresses", []) or []
-    for a in addrs:
-        if a.get("is_primary"):
-            return a
-    return addrs[0] if addrs else {}
-
-
 def _build_items(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     out = []
     for it in order.get("items", []):
@@ -207,9 +199,9 @@ def _build_items(order: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _snapshot_from_order(order: Dict[str, Any], entity: Dict[str, Any],
                         customer: Dict[str, Any]) -> Dict[str, Any]:
-    addr = _primary_address(customer)
+    from services.alamat_cetak import alamat_pelanggan   # G1-G — satu pengambil alamat untuk semua cetakan
     seller_addr = f"{entity.get('address','')}, {entity.get('city','')}".strip(", ")
-    cust_addr = f"{addr.get('address','')}, {addr.get('city','')}".strip(", ")
+    cust_addr = alamat_pelanggan(customer)
     return {
         "entity_id": order.get("entity_id"),
         "seller_name": entity.get("legal_name", "Kain Nusantara"),

@@ -110,6 +110,12 @@ async def _todo_recurring_job():
     return await job_todo_recurring()
 
 
+async def _sales_followup_job():
+    """G6-D — pengingat tindak lanjut sales yang jatuh hari ini (impor tunda: tanpa siklus)."""
+    from services.tindak_lanjut import job_pengingat
+    return await job_pengingat()
+
+
 async def _recurring_drafts_job():
     """G6-A (VB-3) — draf tagihan & jurnal berulang (impor tunda: layanan memuat tagihan biaya & usulan jurnal)."""
     from services.recurring_template_service import job_recurring_drafts
@@ -255,6 +261,12 @@ JOBS: List[Dict[str, Any]] = [
                     "tenggat bawaan, pemberitahuan lewat tenggat, harian hanya hari kerja). Idempotent: satu tugas per templat "
                     "per periode per penerima dan satu pemberitahuan per tugas, jadi boleh dijalankan berkali-kali.",
      "kind": "daily", "hour": 5, "minute": 35, "fn": _todo_recurring_job, "link": "todo-tasks"},
+    # ── G6-D ─────────────────────────────────────────────────────────────
+    {"id": "sales_followup_reminder", "label": "Pengingat Tindak Lanjut Sales",
+     "description": "Memberi tahu sales tindak lanjut yang jatuh hari ini (dari kunjungan, prospek, dan catatan interaksi). "
+                    "Satu pemberitahuan per tindak lanjut per tanggal; bila tanggalnya diundur, pengingat baru terbit pada "
+                    "harinya. Idempotent: boleh dijalankan berkali-kali.",
+     "kind": "daily", "hour": 7, "minute": 10, "fn": _sales_followup_job, "link": "hr-visits"},
     # ── G6-A (VB-3; keputusan F7, M23) ───────────────────────────────────────────────────────────────────────────
     {"id": "recurring_drafts", "label": "Draf Tagihan & Jurnal Berulang",
      "description": "Melahirkan DRAF tagihan biaya dan usulan jurnal dari templat berulang yang tanggal terbitnya sudah "
@@ -403,7 +415,9 @@ JOBS: List[Dict[str, Any]] = [
                     "ditandai basi, supaya angka lewat jatuh tempo di kartu kredit dan daftar tagih mengikuti hari ini.",
      "kind": "daily", "hour": 0, "minute": 10, "fn": _cbal.job_refresh_overdue, "link": "ar-aging"},
     {"id": "incentive_fact_nightly", "label": "Fakta Insentif (bangun ulang 90 hari)",
-     "description": "Membangun ulang fakta insentif 90 hari terakhir setiap malam sebagai jaring pengaman.",
+     "description": "Membangun ulang fakta insentif 90 hari terakhir setiap malam sebagai jaring pengaman, lalu mencocokkan "
+                    "tiga bulan pesanan secara bergiliran sampai seluruh riwayat diperiksa. Dipakai juga angka Terkirim di "
+                    "Dasbor Penjualan.",
      "kind": "daily", "hour": 2, "minute": 30, "fn": _incentive_facts.job_incentive_fact_nightly,
      "link": "notifications"},
     {"id": "ai_schedule_dispatch", "label": "Laporan Terjadwal Tanya KN",

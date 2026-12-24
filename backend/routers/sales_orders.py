@@ -167,12 +167,13 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # eliminasi margin, jadi laba grup akan terlihat lebih besar dari kenyataan.
     from services import group_partner_service as _grp
     await _grp.assert_customer_not_group_entity(customer, doc_label="Pesanan Penjualan (SO)")
-    from services.customer_identity import alamat_pesanan   # PLG-T3 — alamat pilihan, bila tak ada → alamat utama
-    address = alamat_pesanan(customer, payload.shipping_address_id)
     # S-3 (Gelombang 2) — validasi Order Pengambilan di API (bukan hanya FE):
     # method 'ambil' WAJIB punya pickup_date valid (ISO, tidak di masa lalu).
     from services.analytics_time import now_wib
     fulfillment_method = (getattr(payload, "fulfillment_method", "kirim") or "kirim").strip().lower()
+    # G2-A — alamat lengkap baru diminta di sini, saat barangnya dikirim; "ambil sendiri" tidak butuh alamat.
+    from services.customer_identity import alamat_pesanan
+    address = alamat_pesanan(customer, payload.shipping_address_id, metode=fulfillment_method, lanjutan=lanjutan_berjalan())
     if fulfillment_method == "ambil":
         pd = (getattr(payload, "pickup_date", "") or "").strip()
         if not pd:
@@ -381,7 +382,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         from services import harga_pesanan
         await harga_pesanan.periksa(raw_items, entity_id)
     number = await next_doc_number("sales_orders", "number", "SOS-" if is_sample_order else "SO-", entity_id=entity_id)
-    customer_city = address.get("city", customer.get("city", ""))
+    customer_city = address.get("city") or customer.get("city") or ""
+    from services.alamat_cetak import potret_tagih   # G2-A — alamat faktur saat pesanan dibuat
     # Fase 1B — pricing engine (diskon item/order + PPN, ikut PKP entitas). INVARIAN-SAFE.
     pricing = await compute_order_pricing(raw_items, entity_id, 0, tax_override=tax_mode or None)
     items = pricing["items"]
@@ -440,7 +442,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # FASE E-4 (E4.3) — syarat bayar BERLAPIS: override badan usaha menang atas global.
     # Tanpa ini pesanan CV Kanda Suka bisa memakai net_days milik baris global.
     from services import entity_master_service as _ems
-    term = await _ems.resolve_row("payment-terms", term_code, entity_id)
+    term = (await _ems.resolve_row("payment-terms", term_code, entity_id)
+            or await _ems.resolve_row("payment-terms", term_code, entity_id, include_inactive=True))
+    if not term:   # G1-F (SSOT-10) — sama dengan PO: kode yang tidak dikenal dulu diam-diam menjadi tempo 30 hari
+        raise HTTPException(status_code=400, detail=f"Termin pembayaran '{term_code}' tidak ada di master Syarat Bayar.")
     # Fase 1B — kebutuhan approval dinamis dari approval_rules (basis grand_total)
     appr = await evaluate_approval("sales_order", pricing["grand_total"], entity_id)
     # CR-T3 — titik periksa `pesanan_dibuat` (`ar.periksa_kredit_pesanan_dibuat`, bawaan menyala): satu mesin gerbang kredit
@@ -715,7 +720,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "customer_id": customer["id"], "customer_name": customer["name"],
         "customer_city": customer.get("city") or address.get("city"),
         "shipping_address": address, "shipping_address_id": address.get("id") or payload.shipping_address_id,
-        "shipping_city": address.get("city") or customer.get("city"),
+        "shipping_city": address.get("city") or customer.get("city"), "billing_address": potret_tagih(customer),
         "items": items, "allocations": all_allocations, "total_amount": total_amount,
         # FASE L — turunan dari baris (bukan diketik): dipakai chip penyaring lini &
         # papan PO. Dihitung sekali di sini supaya daftar tidak perlu membongkar items.
@@ -743,7 +748,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "tax_mode": "non_ppn" if not pricing["is_pkp"] else "ppn",
         # Term pembayaran
         "payment_term_code": term_code,
-        "payment_term_name": (term or {}).get("name", term_code),
+        "payment_term_name": term.get("name", term_code),
+        # G1-F (SSOT-10) — potret hari termin saat pesanan dibuat: jatuh tempo tidak bergeser bila master berubah
+        "payment_term_days": _ems.hari_termin_dari(term),
         "payment_status": "pending",
         # PM-T2 — cara bayar, rekening tujuan + potretnya (D3); kode bayar lahir saat pesanan bayar-dulu dikonfirmasi.
         **tujuan_bayar, "payment_code": "",

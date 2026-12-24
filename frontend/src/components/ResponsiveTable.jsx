@@ -19,9 +19,10 @@
  *     empty="Belum ada RFQ." footer={<KNPager … />} />
  *
  * Kolom: `{ key, header, render?(row, i), value?(row), align?: "left"|"right"|"center", className?,
- *   headerClassName?, wrap?, mobile?: "title"|"subtitle"|"amount"|"badge"|"field"|"hidden", mobileLabel?, priority? }`.
+ *   headerClassName?, wrap?, lebar?, mobile?: "title"|"subtitle"|"amount"|"badge"|"field"|"hidden", mobileLabel?, priority? }`.
  *   `align: "right"` untuk SEMUA kolom angka (angka sejajar). Isi sel satu baris teks; terlalu panjang = "…" (teks utuh saat
- *   disorot); `wrap: true` hanya untuk kolom keterangan yang memang harus turun baris.
+ *   disorot); `wrap: true` hanya untuk kolom keterangan yang memang harus turun baris; `lebar: 200` = lebar paling
+ *   besar (px) kolom itu (bawaan 260).
  *   Bawaan `mobile`: kolom pertama "title", sisanya "field". Baris HP = dua baris teks: judul + nominal (`amount`),
  *   lalu sub-judul + lencana. Kartu menampilkan `cardFields` isian (bawaan 4)
  *   dengan `priority` terkecil lebih dulu; sisanya di balik tombol "+N lainnya" — tidak ada kolom yang hilang.
@@ -187,7 +188,7 @@ export default function ResponsiveTable({
                 onKeyDown={clickable ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row); } : undefined}>
                 {cols.map((c) => {
                   const isi = cellOf(c, row, i);
-                  return <td key={c.key} title={tipOf(isi)} className={colCls(c, c.className)}>{isi}</td>;
+                  return <td key={c.key} title={tipOf(isi)} className={colCls(c, c.className)} style={c.lebar ? { maxWidth: c.lebar } : undefined}>{isi}</td>;
                 })}
                 {actions && <td className={aksiCls} onClick={(e) => e.stopPropagation()}>{actions(row)}</td>}
               </tr>

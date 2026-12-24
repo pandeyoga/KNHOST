@@ -113,14 +113,23 @@ async def untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str],
 
 
 async def encode_tag(roll_id: str, scope_ids: List[str], epc: Optional[str] = None,
-                     actor_name: str = "System", status: str = "active") -> Dict[str, Any]:
-    """`status="pending_print"` (RF-14) — tag lahir dari print job; aktif baru saat printer ack."""
+                     actor_name: str = "System", status: str = "active", *,
+                     pengganti_dari: Optional[Dict[str, Any]] = None,
+                     extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`status="pending_print"` (RF-14) — tag lahir dari print job; aktif baru saat printer ack.
+
+    G1-B — `pengganti_dari` (tag lama roll yang MASIH hidup): tag baru lahir sebagai CALON pengganti — roll tetap
+    memegang tag lama sampai label baru terkonfirmasi tercetak (`rfid_print_service._tautkan_pengganti`). Tag lama
+    diklaim atomik (`replacement_tag_id` kosong → tag ini): dua permintaan bersamaan hanya melahirkan satu pengganti.
+    `extra` = field tambahan tag (mis. pesanan job) yang ikut tersimpan sejak lahir."""
     roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
     if not roll:
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
     if roll.get("owner_entity_id") not in scope_ids:
         raise HTTPException(status_code=403, detail="Roll di luar entitas Anda")
-    if roll.get("rfid_tag_id"):
+    if pengganti_dari and roll.get("rfid_tag_id") != pengganti_dari["id"]:
+        raise HTTPException(status_code=409, detail="Tag lama roll ini baru saja berubah — muat ulang.")
+    if roll.get("rfid_tag_id") and not pengganti_dari:
         raise HTTPException(status_code=400, detail="Roll sudah memiliki tag RFID")
     if roll.get("status") not in PHYSICAL_STATUSES or (roll.get("length_remaining") or 0) <= 0:
         raise HTTPException(status_code=400, detail="Roll tidak dalam kondisi fisik untuk di-tag")
@@ -159,12 +168,23 @@ async def encode_tag(roll_id: str, scope_ids: List[str], epc: Optional[str] = No
         "last_seen_at": None, "last_seen_device_id": None, "last_seen_device_name": None,
         "last_seen_location": None, "last_seen_warehouse_id": None,
         "encoded_at": now_iso(), "encoded_by": actor_name,
+        **({"replaces_tag_id": pengganti_dari["id"]} if pengganti_dari else {}), **(extra or {}),
     }
     from pymongo.errors import DuplicateKeyError
     try:
         await db.rfid_tags.insert_one(tag)
     except DuplicateKeyError:  # RF-01 — indeks unik EPC hidup (balapan dua encode EPC sama)
         raise HTTPException(status_code=409, detail="EPC sudah dipakai tag aktif lain")
+    if pengganti_dari:
+        won = await db.rfid_tags.update_one(
+            {"id": pengganti_dari["id"], "status": {"$in": list(LIVE_TAG_STATUSES)},
+             "replacement_tag_id": {"$in": [None, ""]}},
+            {"$set": {"replacement_tag_id": tag["id"], "replacement_at": now_iso()}})
+        if won.modified_count != 1:
+            await db.rfid_tags.delete_one({"id": tag["id"]})
+            raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED", "message": (
+                "Label pengganti roll ini baru saja diminta di permintaan lain — cukup satu label. Muat ulang daftar.")})
+        return safe_doc(tag)
     # Sesi 13 — CAS: roll harus MASIH tanpa tag saat ditulis; kalah → tag yang baru lahir dihapus (kompensasi).
     upd = await db.inventory_rolls.find_one_and_update(
         {"id": roll_id, "rfid_tag_id": {"$in": [None, ""]}},

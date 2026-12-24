@@ -48,17 +48,6 @@ def _indeks_cetak_per_modul():
     rps._IDX_DONE = False
 
 
-@pytest.fixture(autouse=True)
-def _printer_siap_ganti_tag(monkeypatch):
-    """KODE perbaikan I-1 — gerbang kesiapan printer ganti tag (`galat_printer_ganti_tag`) diuji di
-    `test_KODE9_ganti_tag_aman.py`; uji di modul ini memeriksa isi ganti tag di gudang uji tanpa printer."""
-    from services import rfid_print_service as rps
-
-    async def _siap(*_a, **_k):
-        return None
-    monkeypatch.setattr(rps, "galat_printer_ganti_tag", _siap)
-
-
 @pytest.fixture(scope="module")
 async def master(db):
     for i, (nama, kode) in enumerate(KATEGORI.items()):
@@ -452,7 +441,7 @@ async def test_label_ditandai_cetak_ulang(db, master, tmp_path, klien, kepala_ad
         ("rfid_tag", "retag", "kode_berubah", "roll_k4_lbl1", baru), job
     assert it["epc"] != epc and it["tag_born"] is True
     tag = await db.rfid_tags.find_one({"id": "rtag_k4_lbl1"}, {"_id": 0})
-    assert (tag["status"], tag["retire_reason"], tag["sku"]) == ("retired", "replaced:kode_berubah", baru)
+    assert (tag["status"], tag["sku"]) == ("active", baru)                # G1-B — berlaku sampai label barunya tercetak
     r = await klien.get("/api/rfid/print-candidates", headers=kepala_admin)
     assert "roll_k4_lbl1" not in {x["id"] for x in r.json()["rolls"]}, "roll di antrean tidak ditawarkan lagi"
     # label berkode baru terkonfirmasi tercetak (efek item antrean) → tanda padam; label berkode LAMA tidak memadamkan
@@ -461,6 +450,8 @@ async def test_label_ditandai_cetak_ulang(db, master, tmp_path, klien, kepala_ad
                                                                      "items.0.effects": "pending"}})
     with larik_tapis():   # array_filters (mongomock) — pola uji cetak RFID
         assert (await rps.apply_item_effects(job["id"]))["applied"] == 1
+    tag = await db.rfid_tags.find_one({"id": "rtag_k4_lbl1"}, {"_id": 0})
+    assert (tag["status"], tag["retire_reason"]) == ("retired", "replaced:kode_berubah")
     r1 = await db.inventory_rolls.find_one({"id": "roll_k4_lbl1"}, {"_id": 0})
     assert "label_cetak_ulang" not in r1 and not (await rps.roll_print_history(r1))["label_outdated"]
 

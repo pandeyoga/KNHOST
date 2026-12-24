@@ -34,8 +34,5 @@ export const isSalesAdminLayout = (role) => homeViewOf(role) === "sales-admin-de
 /** Peran rancangan menu HP sales (`roles:` pada MENU/GROUPS) yang dipakai peran ini: "sales_admin" / "sales" / id sendiri. */
 export const salesMenuRole = (role) => ({ "sales-admin-desk": "sales_admin", "sales-home": "sales" })[homeViewOf(role)] || role;
 
-/** Tab "Pintasan" aplikasi umum (rancangan HP Admin, Manajer, MD). Isi tiap tombol tetap dari izin. */
-export const hasShortcutTab = (role) => ["admin-home", "manager-home", "md-desk"].includes(homeViewOf(role));
-
 /** Ringkasan HP per peran (K-12): "designer" | "sample_admin" | "" (panel umum). */
 export const summaryKindOf = (role) => ({ "design-requests": "designer", "sample-admin-desk": "sample_admin" })[homeViewOf(role)] || "";

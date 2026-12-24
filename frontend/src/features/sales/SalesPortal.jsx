@@ -6,6 +6,7 @@ import { convFactor } from "../../utils/uom";
 import { formatCurrency } from "../../utils/formatters";
 import { designSearchText, groupByTemplate, jualReguler, visibleToCustomer } from "../../utils/variants";
 import { entityFullById } from "../../utils/entityLabel";
+import { alamatUtama } from "../../utils/alamatPelanggan";
 import TokoPicker from "../crm/picker/TokoPicker";
 import { FacetRail, DEFAULT_FACETS } from "../pos/FacetRail";
 import { PosProductCard } from "../pos/PosProductCard";
@@ -19,6 +20,7 @@ import { idHargaKatalog } from "../pos/hargaKartu";
 import { useSites } from "../../components/SiteSelect";
 import { LOCATION_SCOPE_KEY } from "../../components/LocationScopeBar";
 import { useCreditStatus } from "./mobile/MobileCustomerBar";
+import TombolEkatalog from "./ekatalog/TombolEkatalog";   // G8-A
 import ProductQuickView from "../../components/ProductQuickView";
 import { SupersedeHintList, localSupersedeHints } from "../../components/SupersedeHint";   // PREP-A
 import { useEffectivePrices, pickPrice } from "../../hooks/useEffectivePrices";
@@ -161,14 +163,14 @@ export function SalesPortal({
     return s + unit * (item.quantity || 0);
   }, 0);
 
-  // Pilihan pelanggan untuk bilah atas (sekalian set alamat pertama supaya checkout
+  // Pilihan pelanggan untuk bilah atas (sekalian set alamat utama supaya checkout
   // tidak membuka dengan alamat kosong).
   // PLB-T3 — `row` = baris pemilih server (sudah membawa alamat/tim/pajak); tanpa `row` dicari di daftar dasbor.
   const pickCustomer = (id, row = null) => {
     const c = row || (data.customers || []).find((x) => x.id === id) || null;
     setSelectedCustomer(c);
     if (typeof setSelectedAddress === "function") {
-      setSelectedAddress(c?.addresses?.[0]?.id || "");
+      setSelectedAddress(alamatUtama(c)?.id || "");
     }
   };
 
@@ -236,6 +238,7 @@ export function SalesPortal({
             <MapPin size={12} /> {siteName || "Lokasi"}
           </span>
           <button type="button" className="secondary-button !py-1 text-[11.5px]" data-testid="pos-context-change" onClick={() => setGateForce(true)}>Ganti lokasi / pelanggan</button>
+          <TombolEkatalog customer={selectedCustomer} />
           <label className="inline-flex items-center gap-1 text-[11.5px]" data-testid="pos-only-site-label">
             <input type="checkbox" checked={onlySite} onChange={(e) => setOnlySite(e.target.checked)} data-testid="pos-only-site" /> Hanya yang ada di {siteName || "lokasi ini"}
           </label>

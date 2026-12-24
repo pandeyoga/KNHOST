@@ -930,9 +930,9 @@ async def test_PRN_salinan_epc_roll_ikut_tag(db):
     → salinan = EPC tag baru, bukan EPC lama yang sudah pensiun (dulu tertinggal sesudah cetak ulang EPC baru)."""
     from services import rfid_print_service as rps
     from services import rfid_service
-    from pembantu_prn import printer_siap
+    from pembantu_prn import cetak, printer_siap
     wh = await gudang(db)
-    await printer_siap(db, wh)            # KODE perbaikan I-1 — ganti tag hanya bila printer RFID gudang siap
+    dev = await printer_siap(db, wh)
     r = await roll(db, wh, KSC)
     tag = await rfid_service.encode_tag(r["id"], [KSC], epc=await rps.allocate_epc(), actor_name="Uji PRN")
     assert (await db.inventory_rolls.find_one({"id": r["id"]}))["rfid_epc"] == tag["epc"]
@@ -942,6 +942,9 @@ async def test_PRN_salinan_epc_roll_ikut_tag(db):
     tag2 = await rfid_service.encode_tag(r["id"], [KSC], epc=await rps.allocate_epc(), actor_name="Uji PRN")
     with larik_tapis():
         await rps.replace_tag(r["id"], [KSC], "Uji PRN", sorted(rps.REPLACE_REASONS)[0], "label rusak saat uji")
+        # G1-B — salinan tetap EPC lama sampai label barunya terkonfirmasi tercetak
+        assert (await db.inventory_rolls.find_one({"id": r["id"]}))["rfid_epc"] == tag2["epc"]
+        await cetak(db, dev)
     doc = await db.inventory_rolls.find_one({"id": r["id"]})
     baru = await db.rfid_tags.find_one({"id": doc["rfid_tag_id"]})
     assert baru and baru["epc"] != tag2["epc"] and doc["rfid_epc"] == baru["epc"]

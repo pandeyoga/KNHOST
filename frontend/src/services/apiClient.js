@@ -2,7 +2,9 @@ import axios from "axios";
 
 import { toast } from "../hooks/use-toast";
 import { isScopeBlockedError, WRITE_BLOCK_TITLE } from "../utils/writeScope";
+import { kodeGalat } from "../utils/intentKeys";
 import { docEntityFor, allowedEntityIds } from "./docEntityRegistry";
+import { periksaPutarUlang } from "./putarUlang";
 import { LIVE_TAB_ID } from "./live/liveTab";
 
 // SEC-2 — kirim/terima HttpOnly session cookie (same-origin via ingress)
@@ -53,6 +55,22 @@ axios.interceptors.response.use(
     return Promise.reject(err);
   },
 );
+
+/* ── G1-F (UANG-02) — "masih diproses" ditunggu, bukan dilempar ke pengguna ───────────────────────────────────────
+ * Tekan simpan → jaringan putus → tekan lagi: server masih mengerjakan yang pertama dan menjawab 409
+ * IDEMPOTENT_IN_PROGRESS. Permintaan yang SAMA (kunci sama) dicoba lagi dengan jeda sampai ±20 detik, sehingga layar
+ * menerima hasil yang sebenarnya. Lewat dari itu galatnya diteruskan; kuncinya tetap ditahan `useIntentKey`. */
+export const JEDA_TUNGGU_MS = [1000, 1000, 2000, 2000, 3000, 3000, 4000, 4000];
+axios.interceptors.response.use((res) => res, async (err) => {
+  const cfg = err?.config;
+  const ke = cfg?.knTunggu || 0;
+  if (kodeGalat(err) !== "IDEMPOTENT_IN_PROGRESS" || !cfg || ke >= JEDA_TUNGGU_MS.length) return Promise.reject(err);
+  await new Promise((r) => { setTimeout(r, JEDA_TUNGGU_MS[ke]); });
+  if (cfg.signal?.aborted) return Promise.reject(err);
+  return axios({ ...cfg, knTunggu: ke + 1 });
+});
+// G1-F (tinjauan P1) — jawaban lama yang diputar ulang di form yang dibuka baru: tanya dulu, jangan tulis "dicatat".
+axios.interceptors.response.use((res) => periksaPutarUlang(res, axios));
 
 /* ── FIX-1 (audit WMS-RFID 9 Nov, K-B1-01) — cakupan LOKASI KERJA ───────────────────────────────────────────────
  * Bilah cakupan ("Lokasi: Soreang ▾") menyetel header `X-Location-Scope` untuk SEMUA permintaan: '' = lokasi kerja

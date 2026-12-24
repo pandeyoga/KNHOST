@@ -569,6 +569,54 @@ ENTITY_TYPE_VALUES = [t["value"] for t in ENTITY_TYPES]
 PERSONAL_ENTITY_TYPES = {t["value"] for t in ENTITY_TYPES if not t["legal_person"]}
 
 
+# G1-C — prospek & kunjungan sales. SATU sumber untuk server, komputer, dan HP (dulu HP menawarkan tahap yang ditolak
+# server). `closed` = prospek sudah selesai, tidak tampil di daftar prospek berjalan.
+LEAD_STAGES: List[Dict[str, Any]] = [
+    {"value": "new", "label": "Baru"},
+    {"value": "qualified", "label": "Kualifikasi"},
+    {"value": "proposal", "label": "Penawaran"},
+    {"value": "won", "label": "Menang", "closed": True},
+    {"value": "lost", "label": "Kalah", "closed": True},
+]
+LEAD_SOURCES: List[Dict[str, Any]] = [
+    {"value": "walk_in", "label": "Datang langsung"},
+    {"value": "referral", "label": "Referensi"},
+    {"value": "whatsapp", "label": "WhatsApp"},
+    {"value": "instagram", "label": "Instagram"},
+    {"value": "phone", "label": "Telepon"},
+    {"value": "email", "label": "Email"},
+    {"value": "web", "label": "Situs web"},
+    {"value": "exhibition", "label": "Pameran"},
+    {"value": "other", "label": "Lainnya"},
+]
+# `pill` = warna lencana layar; `asks_order` = layar menanyakan pesanan yang dihasilkan; `asks_follow_up` = tanggalnya wajib di layar.
+VISIT_OUTCOMES: List[Dict[str, Any]] = [
+    {"value": "order", "label": "Pesanan", "tone": "success", "asks_order": True},
+    {"value": "followup", "label": "Perlu ditindaklanjuti", "tone": "info", "lama": ["follow_up"], "asks_follow_up": True},
+    {"value": "no_order", "label": "Tanpa pesanan", "tone": "danger"},
+    {"value": "other", "label": "Lainnya", "tone": "neutral"},
+]
+# G6-D — tujuan kunjungan (rencana mingguan & saat masuk) dan alasan prospek gagal.
+VISIT_PURPOSES: List[Dict[str, Any]] = [
+    {"value": "tawar", "label": "Tawarkan barang"},
+    {"value": "tagih", "label": "Tagih pembayaran"},
+    {"value": "sample", "label": "Antar atau ambil sample"},
+    {"value": "keluhan", "label": "Tangani keluhan"},
+    {"value": "hubungan", "label": "Jaga hubungan"},
+    {"value": "lainnya", "label": "Lainnya"},
+]
+LEAD_LOST_REASONS: List[Dict[str, Any]] = [
+    {"value": "harga", "label": "Harga tidak cocok"},
+    {"value": "stok", "label": "Barang atau warna tidak tersedia"},
+    {"value": "mutu", "label": "Mutu tidak cocok"},
+    {"value": "pesaing", "label": "Memilih pemasok lain"},
+    {"value": "syarat_bayar", "label": "Syarat bayar tidak cocok"},
+    {"value": "belum_butuh", "label": "Belum butuh"},
+    {"value": "tanpa_kabar", "label": "Tidak ada kabar"},
+    {"value": "lainnya", "label": "Lainnya"},
+]
+
+
 ENUMS: Dict[str, Dict[str, Any]] = {
     "grade": {"label": "Grade Mutu", "ps": "PS-09", "decision": "D-01", "ordered_by": "rank",
               "note": "Urutan terbaik→terburuk memakai rank 1..5 (BS = barang sortir)",
@@ -686,6 +734,21 @@ ENUMS: Dict[str, Dict[str, Any]] = {
                       "note": "moves = kain dikirim & kembali · service_only = jasa murni "
                               "(kain tidak bergerak) · either = dipilih per langkah SPK",
                       "values": MATERIAL_FLOWS, "in_use": True},
+    "lead_stage": {"label": "Tahap Prospek", "ps": "G1-C", "decision": "—",
+                   "note": "Dipakai papan prospek komputer & HP; penulisan ditegakkan `crm_omnichannel_service`",
+                   "values": LEAD_STAGES, "in_use": True},
+    "lead_source": {"label": "Asal Prospek", "ps": "G1-C", "decision": "—",
+                    "note": "Pilihan layar; nilai lama di luar daftar tetap terbaca",
+                    "values": LEAD_SOURCES, "in_use": True},
+    "visit_outcome": {"label": "Hasil Kunjungan Sales", "ps": "G1-C", "decision": "—",
+                      "note": "`hr_visits.outcome`; kosong (antrean HP lama) = other",
+                      "values": VISIT_OUTCOMES, "in_use": True},
+    "visit_purpose": {"label": "Tujuan Kunjungan Sales", "ps": "G6-D", "decision": "—",
+                      "note": "`visit_plans.purpose` dan `hr_visits.purpose`; kosong = tidak disebutkan",
+                      "values": VISIT_PURPOSES, "in_use": True},
+    "lead_lost_reason": {"label": "Alasan Prospek Gagal", "ps": "G6-D", "decision": "—",
+                         "note": "`crm_leads.lost_reason`; layar mewajibkan saat tahap Kalah, antrean lama boleh kosong",
+                         "values": LEAD_LOST_REASONS, "in_use": True},
 }
 
 
@@ -817,9 +880,16 @@ def is_valid(name: str, value: Any) -> bool:
     return str(value or "") in values_of(name)
 
 
+def kanon(name: str, value: Any) -> str:
+    """Kode baku sebuah nilai: ejaan lama yang tersimpan (`lama` di butir enum) → kode sekarang; asing → apa adanya."""
+    v = str(value or "")
+    return next((x["value"] for x in enum_items(name) if v in (x.get("lama") or ())), v)
+
+
 def label_of(name: str, value: Any) -> str:
+    kode = kanon(name, value)
     for item in enum_items(name):
-        if item["value"] == value:
+        if item["value"] == kode:
             return item["label"]
     return str(value or "")
 

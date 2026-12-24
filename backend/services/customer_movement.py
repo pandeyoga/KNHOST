@@ -12,8 +12,8 @@ yang tanpa belanja, siapa yang menambah toko baru, dan toko mana berpindah.
 * `toko_tanpa_belanja` — pembaca Tanya KN (`inactive_customers`, kartu tindak lanjut).
 
 Tidak ada hitungan baru: hari/ambang tanpa belanja = `customer_dormancy` (SATU hitungan); belanja = `customer_activity`
-(`saring_belanja`, `aktivitas_toko`, `pelanggan_baru`); nilai belanja = ekspresi bersih laporan top pelanggan
-(`routers.reporting.NET_EXPR`, `grand_total` − PPN); pindah = baris riwayat pemilik. Tanggal = tanggal buku WIB
+(`saring_belanja`, `aktivitas_toko`, `pelanggan_baru`); nilai belanja = Pesanan menurut
+`services.definisi_penjualan` (tanpa PPN); pindah = baris riwayat pemilik. Tanggal = tanggal buku WIB
 `YYYY-MM-DD`; "hari ini" disuntik lewat `hari_ini` (None = `tanggal_buku()`). Toko dibaca per kelompok 1.000 lewat kursor.
 Pindah sales/PT dihitung dari peralihan baris riwayat yang sales atau PT-nya berbeda dari baris sebelumnya; baris pertama toko
 (buat, isi awal, impor, lead) tidak dihitung; pindah PT dengan sales yang sama tidak menambah masuk/keluar.
@@ -83,13 +83,10 @@ async def _nama_pt(ids: Iterable[str]) -> Dict[str, str]:
 
 async def _nilai_belanja(ids: List[str], entity_ids: List[str], a: str, z: str) -> Dict[str, float]:
     """customer_id → Σ nilai bersih pesanan BELANJA berumur buku dalam [a, z] di PT cakupan (ekspresi top pelanggan)."""
-    from routers.reporting import NET_EXPR   # satu ekspresi nilai dengan laporan top pelanggan (impor ditunda: tanpa siklus)
-    from services.customer_activity import saring_belanja
+    from services.definisi_penjualan import nilai_per_pelanggan   # G5-A — angka Pesanan, sama dengan dasbor penjualan
     awal, akhir = _batas_utc(a, z)
-    pipa = [{"$match": saring_belanja({"customer_id": {"$in": ids}, "entity_id": {"$in": entity_ids},
-                                       "created_at": {"$gte": awal, "$lt": akhir}})},
-            {"$group": {"_id": "$customer_id", "v": {"$sum": NET_EXPR}}}]
-    return {r["_id"]: round(float(r["v"] or 0), 2) async for r in db.sales_orders.aggregate(pipa)}
+    return {r["customer_id"]: r["nilai"] for r in await nilai_per_pelanggan(
+        {"customer_id": {"$in": ids}, "entity_id": {"$in": entity_ids}, "created_at": {"$gte": awal, "$lt": akhir}})}
 
 
 async def _kasus_terbuka(ids: List[str]) -> Dict[str, str]:

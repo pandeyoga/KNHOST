@@ -7,10 +7,11 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from services.analytics_time import now_wib
+from services.definisi_penjualan import NILAI_FAKTA_PESANAN, saring_fakta_pesanan
 
 WEEKS_HISTORY = 12
 OPEN_PO = ["pending", "approved", "receiving", "partially_received", "sent", "waiting_approval"]
-_QTY = {"$multiply": ["$qty_base", {"$ifNull": ["$split", 1]}]}
+_QTY = "$qty_base"   # G5-A — sudah bagian tiap sales (dikali `split` saat fakta dibangun); jumlah baris = qty pesanan
 
 
 async def _incoming(entity_ids: List[str]) -> Dict[str, float]:
@@ -51,8 +52,7 @@ async def demand_rows(entity_ids: List[str], line_q: Dict[str, Any], horizon_wee
     horizon_weeks = max(1, min(int(horizon_weeks or 6), 12))
     today = now_wib().date()
     start, recent = (today - timedelta(weeks=WEEKS_HISTORY)).isoformat(), (today - timedelta(weeks=4)).isoformat()
-    match: Dict[str, Any] = {"entity_id": {"$in": entity_ids}, "is_live": True, "is_sample": False,
-                             "date_wib": {"$gte": start}, **line_q}
+    match: Dict[str, Any] = saring_fakta_pesanan({"entity_id": {"$in": entity_ids}, "date_wib": {"$gte": start}, **line_q})
     if product_ids:
         match["product_id"] = {"$in": product_ids}
     agg = [r async for r in db.fact_sales_lines.aggregate([
@@ -96,15 +96,15 @@ def _risk(ratio: float) -> Dict[str, Any]:
 async def churn_rows(entity_ids: List[str], customer_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Jarak antar-pesanan tiap pelanggan (≥3 pesanan, 12 bulan) vs hari sejak pesanan terakhir."""
     today = now_wib().date()
-    match: Dict[str, Any] = {"entity_id": {"$in": entity_ids}, "is_live": True, "is_sample": False,
-                             "date_wib": {"$gte": (today - timedelta(days=365)).isoformat()}}
+    match: Dict[str, Any] = saring_fakta_pesanan({"entity_id": {"$in": entity_ids},
+                                                  "date_wib": {"$gte": (today - timedelta(days=365)).isoformat()}})
     if customer_ids is not None:
         match["customer_id"] = {"$in": customer_ids}
     per: Dict[str, Dict[str, Any]] = {}
     async for r in db.fact_sales_lines.aggregate([
         {"$match": match},
         {"$group": {"_id": {"c": "$customer_id", "so": "$so_id"}, "name": {"$first": "$customer_name"},
-                    "d": {"$min": "$date_wib"}, "v": {"$sum": {"$multiply": ["$net_alloc", {"$ifNull": ["$split", 1]}]}}}}]):
+                    "d": {"$min": "$date_wib"}, "v": {"$sum": NILAI_FAKTA_PESANAN}}}]):
         c = per.setdefault(r["_id"]["c"], {"name": r.get("name"), "dates": [], "value": 0.0})
         c["dates"].append(r["d"])
         c["value"] += float(r.get("v") or 0)

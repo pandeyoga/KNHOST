@@ -2,7 +2,8 @@ import { useLiveStatus } from "../hooks/useLive";
 
 /**
  * LiveStatusDot — penanda koneksi "data seketika" di bilah atas (DS-T7, spec §5.6-6, §11-7).
- * "Langsung" (titik hijau) saat tersambung; "Menyambung ulang…" (titik abu-abu) saat saluran putus dan layar memakai
+ * Rancangan Des 2026: saat tersambung penanda tidak dipajang (hanya terbaca pembaca layar); yang tampak hanya bila putus.
+ * "Langsung" saat tersambung; "Menyambung ulang…" (titik abu-abu) saat saluran putus dan layar memakai
  * polling cadangan; tidak merender apa pun saat saluran mati. Tidak berbunyi, tidak menghalangi; perubahan status
  * diumumkan sopan ke pembaca layar.
  */
@@ -17,14 +18,15 @@ export default function LiveStatusDot({ className = "" }) {
   if (!t) return null;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-kn-text-2 ${className}`}
+      className={status === "live" ? "sr-only" : `inline-flex items-center gap-1.5 whitespace-nowrap text-fs-12 text-kn-text-2 ${className}`}
       role="status"
       aria-live="polite"
       data-testid="live-status"
       data-status={status}
+      title={status === "live" ? undefined : t.teks}
     >
       <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${t.titik}`} />
-      {t.teks}
+      <span className="live-teks">{t.teks}</span>
     </span>
   );
 }

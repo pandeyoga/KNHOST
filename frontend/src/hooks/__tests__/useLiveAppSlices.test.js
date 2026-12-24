@@ -52,7 +52,7 @@ jest.mock("../../services/live/liveClient", () => {
   };
   return { __esModule: true, liveClient };
 });
-jest.mock("../../features/sales/mobile/MobilePwa", () => ({ syncPushSubscription: () => {} }));
+jest.mock("../../features/sales/mobile/MobilePwa", () => ({ MobilePushCard: () => null, MobileInstallCard: () => null, syncPushSubscription: () => {} }));
 jest.mock("../../features/sales/mobile/MobileNotifSheet", () => ({ NotifSheet: () => null }));
 jest.mock("../../features/mobile/MobileAccountMenu", () => () => null);
 jest.mock("../../features/mobile/OfflineBanner", () => () => null);

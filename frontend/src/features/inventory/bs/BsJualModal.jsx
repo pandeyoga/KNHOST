@@ -15,7 +15,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ShoppingCart } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import FilterChips from "../../../components/FilterChips";
-import KNSelect from "../../../components/KNSelect";
 import TokoPicker from "../../crm/picker/TokoPicker";
 import CheckoutPaymentDestination from "../../pos/CheckoutPaymentDestination";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -23,6 +22,8 @@ import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty, todayWib } from "../../../utils/formatters";
 import { can } from "../../../config/roles";
+import PilihAlamatKirim from "../../crm/alamat/PilihAlamatKirim";
+import { alamatSiapKirim } from "../../../utils/alamatPelanggan";
 import { TEKS_BEDA_PT, buatPesananBs, hargaBs, ptTunggal } from "./bsApi";
 
 const CARA = [{ key: "kirim", label: "Kirim" }, { key: "ambil", label: "Ambil sendiri" }];
@@ -77,13 +78,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
     return () => { batal = true; };
   }, [open, kunciHarga]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const alamatToko = toko?.addresses || [];
-  useEffect(() => {
-    if (!toko) { setAlamat(""); return; }
-    const utama = alamatToko.find((a) => a.is_primary || a.is_default) || alamatToko[0];
-    setAlamat(utama?.id || "");
-  }, [toko?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
-
+  const alamatKurang = cara === "kirim" && Boolean(toko) && !alamatSiapKirim(toko, alamat);   // G2-A — ambil sendiri tidak butuh alamat
   const grup = useMemo(() => kelompokkan(items, bolehPotong ? yard : {}), [items, yard, bolehPotong]);
   const hargaSiap = Boolean(kunciHarga) && harga.key === kunciHarga && !harga.galat;
   const hargaDari = (pid) => (hargaSiap ? harga.peta[pid] : null);
@@ -92,7 +87,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
   const salahYard = grup.some((g) => g.rows.some((x) => x.salah));
   const adaKosong = grup.some((g) => kosong(g.product_id));
   const tglLalu = cara === "kirim" && tgl && tgl < todayWib();
-  const bisa = Boolean(pt) && items.length > 0 && Boolean(toko) && hargaSiap && !adaKosong && !salahYard && (cara === "kirim" || Boolean(tgl)) && !tglLalu;
+  const bisa = Boolean(pt) && items.length > 0 && Boolean(toko) && !alamatKurang && hargaSiap && !adaKosong && !salahYard && (cara === "kirim" || Boolean(tgl)) && !tglLalu;
 
   async function simpan() {
     if (jalan.current) return;
@@ -108,7 +103,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
     });
     if (!ya) return;
     const payload = {
-      customer_id: toko.id, shipping_address_id: alamat, shipment_policy: "allow_partial_shipment", entity_id: pt,
+      customer_id: toko.id, shipping_address_id: cara === "kirim" ? alamat : "", shipment_policy: "allow_partial_shipment", entity_id: pt,
       order_discount_percent: 0, quality_class: "bs", order_type: "regular",
       fulfillment_method: cara, pickup_date: cara === "ambil" ? tgl : "", delivery_date: cara === "kirim" ? tgl : "",
       payment_method_code: bayar.method, receiving_account_id: bayar.method ? bayar.account : "",
@@ -141,11 +136,6 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
           <h3 className="text-fs-13 font-bold">1. Pelanggan</h3>
           {pt ? <TokoPicker entityId={pt} value={toko} onPick={setToko} onClear={() => setToko(null)} testId="bs-jual-toko" />
             : <p className="text-fs-12 text-kn-text-2">Pelanggan dipilih setelah barang berasal dari satu PT.</p>}
-          {toko && alamatToko.length > 1 && (
-            <label className="grid gap-1 text-fs-12">Alamat kirim
-              <KNSelect value={alamat} onValueChange={setAlamat} data-testid="bs-jual-alamat"
-                options={alamatToko.map((a) => ({ value: a.id, label: `${a.label || "Alamat"} — ${a.address ? `${a.address}, ` : ""}${a.city || ""}` }))} />
-            </label>)}
         </section>
 
         <section className="grid gap-1.5" data-testid="bs-jual-langkah-2">
@@ -187,6 +177,10 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
           <label className="grid gap-1 text-fs-12">{cara === "ambil" ? "Tanggal ambil (wajib)" : "Tanggal kirim (boleh kosong)"}
             <input type="date" className="field" value={tgl} min={cara === "kirim" ? todayWib() : undefined} data-testid="bs-jual-tgl" onChange={(e) => setTgl(e.target.value)} />
           </label>
+          {cara === "kirim" && toko && (
+            <div className="grid gap-1"><span className="text-fs-12">Alamat kirim</span>
+              <PilihAlamatKirim customer={toko} value={alamat} onChange={setAlamat} onCustomer={setToko} testId="bs-jual-kirim" selectTestId="bs-jual-alamat" />
+            </div>)}
           {tglLalu && <p className="text-fs-12 text-[#B91C1C]" role="alert">Tanggal kirim tidak boleh di masa lalu.</p>}
         </section>
       </div>

@@ -14,10 +14,11 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from dependencies import audit, require_permission
-from entity_scope import entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
 from pagination import envelope, get_page_params, is_paged
 from schemas_supplier_items import (SupplierItemCreate, SupplierItemImportIn,
                                     SupplierItemPatch)
+from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from services import supplier_item_service as sis
 
 router = APIRouter(prefix="/api")
@@ -25,6 +26,11 @@ router = APIRouter(prefix="/api")
 
 def _err(exc: Exception, code: int = 400) -> HTTPException:
     return HTTPException(status_code=code, detail=str(exc))
+
+
+async def _pagari(sid: str, request: Request) -> Dict[str, Any]:
+    """Barang supplier ada dan milik PT yang ditugaskan ke pengguna — sama dengan daftarnya (404)."""
+    return await owner_scope.ambil_dokumen(request, "supplier_items", sid, tidak_ada="Barang supplier tidak ditemukan")
 
 
 def _scope_entity(ctx: Any, entity_id: Optional[str]) -> str:
@@ -35,7 +41,7 @@ def _scope_entity(ctx: Any, entity_id: Optional[str]) -> str:
     if not ent or ent == "all":
         raise HTTPException(status_code=400,
                             detail="Pilih ENTITAS spesifik (bukan 'Semua Entitas') untuk menyimpan barang supplier.")
-    return ent
+    return resolve_requested_entity(ctx, ent)
 
 
 # ── Daftar · statistik · template ────────────────────────────────────
@@ -150,6 +156,7 @@ async def import_supplier_items_file(request: Request, file: UploadFile = File(.
 @router.get("/supplier-items/{sid}")
 async def get_supplier_item(request: Request, sid: str) -> Dict[str, Any]:
     await require_permission(request, "supplier_item", "view")
+    await _pagari(sid, request)
     row = await sis.get_item(sid)
     if not row:
         raise HTTPException(status_code=404, detail="Barang supplier tidak ditemukan")
@@ -175,6 +182,7 @@ async def create_supplier_item(request: Request, payload: SupplierItemCreate) ->
 async def patch_supplier_item(request: Request, sid: str,
                               payload: SupplierItemPatch) -> Dict[str, Any]:
     actor = await require_permission(request, "supplier_item", "update")
+    await _pagari(sid, request)
     body = {k: v for k, v in payload.model_dump().items() if v is not None}
     try:
         row = await sis.patch_item(sid, body, actor=actor.get("name", ""))
@@ -187,6 +195,7 @@ async def patch_supplier_item(request: Request, sid: str,
 @router.delete("/supplier-items/{sid}")
 async def delete_supplier_item(request: Request, sid: str) -> Dict[str, Any]:
     actor = await require_permission(request, "supplier_item", "delete")
+    await _pagari(sid, request)
     try:
         out = await sis.delete_item(sid)
     except sis.SupplierItemError as exc:
@@ -200,6 +209,7 @@ async def delete_supplier_item(request: Request, sid: str) -> Dict[str, Any]:
 async def resolve_supplier_item_review(request: Request, sid: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """IMP-13 — pemetaan ambigu dinyatakan benar setelah ditinjau (alasan lama disimpan)."""
     actor = await require_permission(request, "supplier_item", "update")
+    await _pagari(sid, request)
     try:
         row = await sis.resolve_review(sid, actor=actor.get("name", ""), note=str((payload or {}).get("note") or ""))
     except sis.SupplierItemError as exc:

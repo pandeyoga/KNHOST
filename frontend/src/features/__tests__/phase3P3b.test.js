@@ -3,12 +3,12 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import OrdersView from "../orders/OrdersView";
-import OrderDashboard from "../orders/OrderDashboard";
 import ManagerDashboard from "../manager/ManagerDashboard";
 import PricelistView from "../sales/PricelistView";
 import CuttingDesk from "../samples/CuttingDesk";
 import MyApprovalsPanel from "../approvals/MyApprovalsPanel";
 import { AppNavProvider } from "../../context/AppNavContext";
+import { ViewPresetProvider } from "../../context/ViewPresetContext";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import { askReason } from "../../services/confirmService";
 
@@ -87,8 +87,7 @@ test("D-17: satu kontrol status — tab tahap ber-nilai Rp, tanpa kartu pipeline
     reserved: { count: 2, grand_total: 200000 }, waiting_approval: { count: 1, grand_total: 100000 } } } });
   const { host } = await mount(<OrdersView orders={[]} user={{ role: "admin", permissions: {} }} />);
   expect(q(host, "orders-pipeline")).toBeNull();
-  expect(q(host, "tab-dashboard").getAttribute("role")).toBe("tab");
-  expect(q(host, "tab-list").getAttribute("aria-selected")).toBe("true");
+  expect(q(host, "tab-list")).toBeNull();                             // rancangan Des 2026: bukan deret tab
   // M17 — tahap = dropdown "Tahap" (nilai di label opsi), bukan deret tab.
   expect([...q(host, "orders-stage").options].find((o) => o.value.startsWith("reserved")).textContent).toContain("300.000");
   expect(q(host, "orders-status-detail")).toBeNull();                 // "Semua tahap" tidak punya sub-status
@@ -100,32 +99,30 @@ test("D-17: satu kontrol status — tab tahap ber-nilai Rp, tanpa kartu pipeline
   expect(q(host, "orders-status-detail")).toBeNull();
 });
 
-test("D-17 + R5: Dasbor Pesanan memuat corong; kecepatan untuk sales HANYA dari server yang menyaring kepemilikan", async () => {
-  // Server lama (tanpa `owner_scoped`) → sales tidak diberi angka kecepatan seluruh PT.
-  routeGet({ "/reports/reservation-funnel": { funnel: [{ status: "reserved", count: 2 }], total_orders: 2, sample_excluded: 1 },
-    "/reports/order-velocity": { velocity: [], period_days: 7, total_orders: 0 } });
-  const sales = await mount(
-    <AppNavProvider role="sales" onNavigateTo={() => {}} onOpenDocument={() => {}}><OrderDashboard orders={[]} /></AppNavProvider>);
-  expect(q(sales.host, "order-analytics-funnel-scope").textContent).toContain("1 dikecualikan");
-  expect(q(sales.host, "order-analytics-velocity")).toBeNull();
-  expect(q(sales.host, "dashboard-top-customers")).not.toBeNull();     // tur tetap menemukan widget
-  // Server baru: kecepatan milik sales sendiri + label cakupan dari server.
-  routeGet({ "/reports/reservation-funnel": { funnel: [], total_orders: 0 },
-    "/reports/order-velocity": { velocity: [{ date: "2026-10-26", count: 1, done: 0 }], period_days: 7, total_orders: 1,
-      owner_scoped: true, scope_label: "Pesanan milik Anda (pelanggan & tim Anda) · termasuk sample" } });
-  const sales2 = await mount(
-    <AppNavProvider role="sales" onNavigateTo={() => {}} onOpenDocument={() => {}}><OrderDashboard orders={[]} /></AppNavProvider>);
-  expect(q(sales2.host, "order-analytics-velocity")).not.toBeNull();
-  expect(q(sales2.host, "order-analytics-velocity-scope").textContent).toContain("Pesanan milik Anda");
-  // Admin (peran Analitik) tetap melihat panel walau server lama.
-  routeGet({ "/reports/reservation-funnel": { funnel: [], total_orders: 0 },
-    "/reports/order-velocity": { velocity: [], period_days: 7, total_orders: 0 } });
-  const admin = await mount(
-    <AppNavProvider role="admin" onNavigateTo={() => {}} onOpenDocument={() => {}}><OrderDashboard orders={[]} /></AppNavProvider>);
-  expect(q(admin.host, "order-analytics-velocity")).not.toBeNull();
+// G5-A (keputusan pemilik Des 2026: satu dasbor penjualan) — tab "Dasbor & Analitik" beserta corong & kecepatannya digabung ke
+// layar Dasbor Penjualan (uji isinya: features/sales/dashboard/__tests__/dasborPenjualan.test.js). Yang dijaga di sini: jalan
+// ke sana dari Pesanan ada untuk peran yang boleh, dan tautan lama ber-preset `tab: "dashboard"` tetap sampai.
+test("D-17 → G5-A: Pesanan menunjuk satu Dasbor Penjualan; tautan lama tetap sampai; preset tahap membuka daftarnya", async () => {
+  routeGet({ "/sales-orders/stats/summary": { total_orders: 3, by_status: { done: { count: 3 } } } });
+  const go = jest.fn();
+  const layar = (preset, role = "sales") => (
+    <AppNavProvider role={role} onNavigateTo={go} onOpenDocument={() => {}}>
+      <ViewPresetProvider preset={preset}><OrdersView orders={[]} user={{ role, permissions: {} }} /></ViewPresetProvider>
+    </AppNavProvider>);
+  const a = await mount(layar(null));
+  expect(q(a.host, "tab-dashboard").textContent).toContain("Analitik");   // rancangan Des 2026: tombol di bilah daftar
+  await click(q(a.host, "tab-dashboard"));
+  expect(go).toHaveBeenCalledWith("sales-dashboard", expect.anything());
+  go.mockClear();
+  await mount(layar({ view: "orders", nonce: 1, tab: "dashboard" }));
+  expect(go).toHaveBeenCalledWith("sales-dashboard", expect.anything());
+  const c = await mount(layar({ view: "orders", nonce: 2, stage: "done" }));
+  expect(q(c.host, "orders-stage").value).toBe("done");
+  const d = await mount(layar(null, "sample_admin"));                 // peran tanpa Dasbor Penjualan: tanpa tombol
+  expect(q(d.host, "tab-dashboard")).toBeNull();
 });
 
-test("D-17: Analitik › Ringkasan tanpa widget pesanan ganda — kartu tautan ke Dasbor Pesanan", async () => {
+test("D-17: Analitik › Ringkasan tanpa widget pesanan ganda — kartu tautan ke Dasbor Penjualan", async () => {
   routeGet({ "/reports/summary": { orders_today: 1 } });
   const { host } = await mount(
     <AppNavProvider role="manager" onNavigateTo={() => {}} onOpenDocument={() => {}}><ManagerDashboard token="t" selectedEntity="all" /></AppNavProvider>);

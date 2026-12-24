@@ -15,8 +15,9 @@ from pydantic import BaseModel, Field
 
 from dependencies import audit, require_any_permission, require_permission
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from entity_scope import assert_entity_access, entity_ctx, guard_doc, resolve_requested_entity, scope_value
+from entity_scope import entity_ctx, guard_doc, resolve_requested_entity, scope_value
 from services import payment_variance_service as pvs
+from services.owner_scope import klausa_pemilik
 
 router = APIRouter(prefix="/api")
 
@@ -101,11 +102,12 @@ async def list_decisions(request: Request, entity_id: str = Query(""),
     await require_permission(request, "payment_variance", "view")
     ctx = await entity_ctx(request)
     scope = scope_value(ctx, entity_id or None)
+    pemilik = await klausa_pemilik(ctx.user, pvs.COLL)   # G1-E — keputusan atas toko & pesanan sendiri
     rows = await pvs.list_decisions(entity_id=scope, side=side, kind=kind,
-                                    direction=direction, q=q, limit=limit)
+                                    direction=direction, q=q, limit=limit, pemilik=pemilik)
     return {"count": len(rows), "items": rows, "entity_id": ctx.active_entity_id,
-            "pending": await pvs.pending(scope),
-            "stats": await pvs.stats(scope)}
+            "pending": await pvs.pending(scope, pemilik=await klausa_pemilik(ctx.user, "ar_receipts")),
+            "stats": await pvs.stats(scope, pemilik)}
 
 
 @router.get("/payment-variances/pending")
@@ -113,7 +115,8 @@ async def list_pending(request: Request, entity_id: str = Query("")) -> Dict[str
     """Antrean kwitansi yang selisihnya belum diputus (tidak ada yang senyap)."""
     await require_permission(request, "payment_variance", "view")
     ctx = await entity_ctx(request)
-    rows = await pvs.pending(scope_value(ctx, entity_id or None))
+    rows = await pvs.pending(scope_value(ctx, entity_id or None),
+                             pemilik=await klausa_pemilik(ctx.user, "ar_receipts"))
     return {"count": len(rows), "items": rows, "entity_id": ctx.active_entity_id}
 
 
@@ -124,9 +127,7 @@ async def by_receipt(receipt_id: str, request: Request) -> Dict[str, Any]:
     from db import db
     from core_utils import safe_doc
     r = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0})
-    if not r:
-        raise HTTPException(status_code=404, detail="Kwitansi tidak ditemukan")
-    assert_entity_access(r, "ar_receipts", await entity_ctx(request))   # FASE E-0 (L3/L17)
+    await guard_doc(request, "ar_receipts", r, strict=False, not_found="Kwitansi tidak ditemukan")   # FASE E-0 (L3/L17)
     r = safe_doc(r)
     v = r.get("variance") or {}
     decision = await pvs.get(v.get("decision_id")) if v.get("decision_id") else None
@@ -192,9 +193,8 @@ async def decide(receipt_id: str, body: DecideBody, request: Request) -> Dict[st
 async def get_decision(decision_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "payment_variance", "view")
     row = await pvs.get(decision_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Keputusan selisih tidak ditemukan")
-    assert_entity_access(row, "payment_variance_decisions", await entity_ctx(request))
+    await guard_doc(request, "payment_variance_decisions", row, strict=False,
+                    not_found="Keputusan selisih tidak ditemukan")
     return row
 
 
