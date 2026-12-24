@@ -15,7 +15,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { AlertCircle, CheckCircle2, Clock, Loader2, Package, Plus, Sparkles, X } from "lucide-react";
 import CreateSpecialOrderForm from "./CreateSpecialOrderForm";
 import SpecialOrderDetail from "./SpecialOrderDetail";
-import { StatusPill, fmtDay, odPhaseOf } from "./SpecialOrderShared";
+import { StatusPill, fmtDay, odPhaseOf, sisaDitutup, tahapLabel, tahapOptions } from "./SpecialOrderShared";
 import { SearchBox } from "../../components/ListControls";
 import { ListToolbar, MetricRow, PageHeader } from "../../components/ListPageParts";   // pola UI 16 Nov
 import usePagedRows from "../../hooks/usePagedRows";
@@ -110,20 +110,6 @@ export default function SpecialOrders({ currentUser, focusDoc = null, onClearFoc
     );
   });
 
-  // Status tabs
-  const statusTabs = [
-    { key: "", label: "Semua" },
-    { key: "draft", label: "Draf" },
-    { key: "pending_approval", label: "Menunggu Persetujuan" },
-    // 23 Okt — status "confirmed" berlaku sejak OD disetujui (desain/sample/harga masih berjalan; lencana baris
-    // menyebut fasenya) → tab berlabel "Disetujui", bukan "Terkonfirmasi" yang terbaca seolah harga sudah final.
-    { key: "confirmed", label: "Disetujui" },
-    { key: "in_production", label: "Produksi" },
-    { key: "ready", label: "Siap" },
-    { key: "shipped", label: "Dikirim" },
-    { key: "done", label: "Selesai" },
-  ];
-
   // FE-04 — tombol mengikuti izin efektif server (POST /special-orders → order.create).
   const canCreate = can(currentUser?.permissions, "order", "create");
   const soTotal = Object.values(stats).reduce((s, v) => s + (v.count || 0), 0);
@@ -199,7 +185,7 @@ export default function SpecialOrders({ currentUser, focusDoc = null, onClearFoc
             placeholder="Cari nomor / pelanggan / keterangan…" />
           <KNSelect data-testid="special-order-status-filter" aria-label="Tahap" className="field !w-auto"
             value={statusFilter} onValueChange={setStatusFilter}
-            options={statusTabs.map((t) => ({ value: t.key, label: `${t.key ? t.label : "Semua tahap"} (${t.key ? soCnt(t.key) : soTotal})` }))} />
+            options={tahapOptions(stats)} />
           <KNSelect data-testid="special-order-origin-filter" className="field !w-auto" value={originFilter}
             options={[{ value: "", label: "Label: semua" }, { value: "special_order", label: "Pesanan Khusus" }, { value: "redesign", label: "Redesign" }]}
             onValueChange={setOriginFilter} />
@@ -215,7 +201,7 @@ export default function SpecialOrders({ currentUser, focusDoc = null, onClearFoc
       ) : filteredOrders.length === 0 ? (
         <div className="empty-state" data-testid="special-order-empty">
           <Sparkles size={32} style={{ opacity: 0.3 }} />
-          <p className="font-semibold">Belum ada pesanan khusus {statusFilter ? `dengan status ${statusTabs.find(t => t.key === statusFilter)?.label}` : ""}.</p>
+          <p className="font-semibold">Belum ada pesanan khusus {statusFilter ? `dengan status ${tahapLabel(statusFilter)}` : ""}.</p>
           <p className="text-sm text-muted" style={{ maxWidth: 460, margin: "4px auto 0" }}>
             Pesanan Khusus (OD) dipakai untuk produk custom yang belum ada di katalog — mis. kain motif khusus, warna Pantone, atau bordir seragam. Alur: buat OD → menunggu approval bila nilainya besar → produksi → kirim.
           </p>
@@ -257,7 +243,7 @@ function SpecialOrderList({ orders, onOpen }) {
               {order.custom_item?.description || "-"}{(order.items || []).length > 1 ? ` · ${order.items.length} item` : ""}
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px]">
-              <span className="text-muted">{order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "Tenggat —"}</span>
+              <span className="text-muted">{order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "Tenggat —"}{sisaDitutup(order) ? ` · ${sisaDitutup(order)}` : ""}</span>
               <b className="tabular-nums">{formatCurrency(order.total_amount)}</b>
             </div>
           </button>
@@ -333,6 +319,7 @@ function SpecialOrderList({ orders, onOpen }) {
                 </td>
                 <td>
                   <StatusPill status={order.status} phase={odPhaseOf(order)} />
+                  {sisaDitutup(order) && <div className="mt-0.5 text-[10.5px] text-[color:var(--kn-warning-text)]" data-testid={`special-order-closed-${order.id}`}>{sisaDitutup(order)}</div>}
                 </td>
                 <td className="whitespace-nowrap text-muted">
                   {order.expected_delivery ? <><Clock size={11} className="mr-1 inline" />{fmtDay(order.expected_delivery)}</> : "—"}

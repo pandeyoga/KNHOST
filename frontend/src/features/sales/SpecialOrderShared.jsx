@@ -1,6 +1,6 @@
 /** Shared helpers & components for the Special Order feature. */
 import { CheckCircle2, Clock, Package, XCircle } from "lucide-react";
-import { formatDate, formatDateTime } from "../../utils/formatters";
+import { formatDate, formatDateTime, formatQty } from "../../utils/formatters";
 
 export function fmtNum(n, d = 0) {
   return new Intl.NumberFormat("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d }).format(n || 0);
@@ -20,6 +20,7 @@ const DOC_STATUS = {
   assigned: "Ditugaskan", in_progress: "Dikerjakan", revision: "Minta revisi", done: "Selesai",
   shipped: "Dikirim", delivered: "Diterima pelanggan", ready: "Siap", in_production: "Produksi",
   pending: "Belum diterima", partial: "Diterima sebagian", completed: "Diterima lengkap",   // status PO
+  partially_shipped: "Dikirim sebagian", partially_picked: "Diambil sebagian", picked: "Sudah diambil",
   waiting_stock: "Menunggu stok", reserved: "Dicadangkan", waiting_approval: "Menunggu persetujuan",
 };
 export const docStatus = (s) => DOC_STATUS[s] || (s ? String(s).replace(/_/g, " ") : "—");
@@ -46,18 +47,57 @@ const PHASE_STYLE = {
   pricing: { cls: "pill-warning", label: "Harga final", icon: Clock },
   approved: { cls: "pill-info", label: "Disetujui", icon: CheckCircle2 },
   development: { cls: "pill-info", label: "Desain & sample", icon: Clock },
+  partially_shipped: { cls: "pill-warning", label: "Dikirim sebagian", icon: Package },
 };
 
 /** Fase tampilan OD: dari `chain.phase` (rincian) atau diturunkan ringan dari field daftar (tanpa chain). */
 export function odPhaseOf(o) {
+  // G1-H (X1-07) — sebagian barangnya sudah dikirim: status tetap "Siap"/"Dalam Produksi", lencananya "Dikirim sebagian".
+  if (o?.shipping_progress && ["in_production", "ready"].includes(o.status)) return "partially_shipped";
   if (o?.chain?.phase) return o.chain.phase;
   if (o?.status !== "confirmed" || !(o?.request_types || []).length || (o?.pricing || {}).locked) return "";
   return o.customer_decision === "acc" ? "pricing" : "development";
 }
 export const PHASE_LABEL = Object.fromEntries(Object.entries(PHASE_STYLE).map(([k, v]) => [k, v.label]));
 
+/** Fase mengganti label status: selama "Terkonfirmasi" (desain/sample/harga) dan saat baru sebagian terkirim. */
+export const phaseLabelOf = (status, phase) => (status === "confirmed" || phase === "partially_shipped" ? PHASE_LABEL[phase] : undefined);
+
+// Pilihan saringan tahap daftar (komputer & HP); jumlahnya = isi daftarnya (`GET /special-orders` → `by_status`).
+// 23 Okt — status "confirmed" berlaku sejak pesanan disetujui (desain/sample/harga masih berjalan; lencana baris menyebut
+// fasenya) → pilihannya berlabel "Disetujui", bukan "Terkonfirmasi" yang terbaca seolah harga sudah final.
+const TAHAP = [["draft"], ["pending_approval"], ["confirmed", "Disetujui"], ["in_production", "Produksi"], ["ready"],
+  ["partially_shipped", PHASE_LABEL.partially_shipped], ["shipped"], ["done"]].map(([value, label]) => ({ value, label: label || STATUS_STYLE[value].label }));
+export const tahapOptions = (stats = {}) => [
+  { value: "", label: `Semua tahap (${Object.values(stats).reduce((n, v) => n + (v.count || 0), 0)})` },
+  ...TAHAP.map((t) => ({ value: t.value, label: `${t.label} (${stats[t.value]?.count || 0})` }))];
+export const tahapLabel = (value) => TAHAP.find((t) => t.value === value)?.label || "";
+
+/** Keterangan sisa yang ditutup: "Ditutup, kurang 13,36 yard" ("" = tidak ada sisa yang ditutup). */
+export const sisaDitutup = (order) => {
+  const c = order?.closed_short;
+  return c ? `Ditutup, kurang ${`${formatQty(c.qty)} ${c.unit || ""}`.trim()}` : "";
+};
+
+/** Jumlah terkirim & sisa pesanan khusus yang baru sebagian dikirim, dan sisa yang sudah ditutup (komputer & HP). */
+export function PartialShipping({ order, className = "text-[11px]" }) {
+  const p = odPhaseOf(order) === "partially_shipped" ? order.shipping_progress : null;
+  const tutup = sisaDitutup(order);
+  if (!p && !tutup) return null;
+  return (
+    <>
+      {p && <p className={`mt-1 font-semibold text-[color:var(--kn-warning-text)] ${className}`} data-testid="od-shipping-partial">
+        Dikirim sebagian: {formatQty(p.shipped_qty)} dari {formatQty(p.total_qty)} {p.unit}. Sisa {formatQty(p.remaining_qty)} {p.unit} belum dikirim.
+      </p>}
+      {tutup && <p className={`mt-1 font-semibold text-[color:var(--kn-warning-text)] ${className}`} data-testid="od-shipping-closed">
+        {tutup}.{order.closed_short.reason ? ` Alasan: ${order.closed_short.reason}` : ""}
+      </p>}
+    </>
+  );
+}
+
 export function StatusPill({ status, phase }) {
-  const s = (status === "confirmed" && PHASE_STYLE[phase]) || STATUS_STYLE[status] || { cls: "pill-muted", label: status, icon: Clock };
+  const s = (phaseLabelOf(status, phase) && PHASE_STYLE[phase]) || STATUS_STYLE[status] || { cls: "pill-muted", label: status, icon: Clock };
   const Icon = s.icon;
   return (
     <span className={`status-pill ${s.cls}`} data-testid={`so-status-pill-${status}`}>

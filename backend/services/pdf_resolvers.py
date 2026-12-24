@@ -703,7 +703,8 @@ def _spesifikasi_khusus(ci: dict) -> str:
 async def resolve_special_order(doc, db):
     """G1-G — semua barang pesanan dicetak (`items[]`); dulu hanya barang pertama dari ringkasan `custom_item`, dan
     kolom spesifikasi selalu "-" karena dibaca dari kolom yang tidak pernah ditulis."""
-    ci = doc.get("custom_item") or {}
+    from services import special_order_status as sos
+    ci, kiriman = doc.get("custom_item") or {}, sos.keterangan_kiriman(doc)
     baris = doc.get("items") or [{"description": ci.get("description") or ci.get("name"), "notes": ci.get("notes"),
                                   "quantity": ci.get("quantity"), "unit": ci.get("unit"),
                                   "subtotal": doc.get("total_amount")}]
@@ -724,11 +725,12 @@ async def resolve_special_order(doc, db):
                       "total": fmt_rp(subs[i - 1]) if cocok else "-"})
     return {
         "title": "Pesanan Khusus", "number": doc.get("number"),
-        "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
+        "date": fmt_date(doc.get("created_at")), "status": sos.label(doc),
         "party_to": _pihak("Pelanggan", doc, doc.get("customer_name")),
         "meta": [{"label": "Judul", "value": doc.get("title") or ci.get("description") or "-"},
                  {"label": "Email", "value": doc.get("customer_email") or "-"},
                  {"label": "Estimasi Kirim", "value": fmt_date(doc.get("expected_delivery")) or "-"},
+                 *([{"label": "Pengiriman", "value": kiriman}] if kiriman else []),
                  {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
         "columns": [_col("no", "No", "num"), _col("desc", "Barang"), _col("spec", "Spesifikasi"),
                     _col("qty", "Jumlah", "num"), _col("total", "Nilai", "num")],

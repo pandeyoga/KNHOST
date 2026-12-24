@@ -6,6 +6,7 @@ ditampilkan sebagai "belum dipetakan" (LN-110-T02), tidak diam-diam hilang.
 """
 from typing import Any, Dict, List, Optional
 
+from services.special_order_status import EKSPRESI as _KEADAAN_PESANAN_KHUSUS
 
 # UAT 24 Okt (audit UI tahap 2, G5-14) — kolom kode (status, status bayar, jenis pesanan) dulu tercetak mentah di
 # pratinjau & berkas ("shipped", "waiting_stock", "regular"). Kolom ber-`enum` dilabeli Indonesia oleh export_engine
@@ -145,7 +146,9 @@ DATASETS: List[Dict[str, Any]] = [
     {"id": "special_orders", "label": "Pesanan Khusus", "group": "Penjualan", "collection": "special_orders",
      "grain": "1 baris = 1 pesanan khusus", "key": "id", "perm": ("order", "view"),
      "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
-     "columns": [C("number", "No."), C("status", "Status"), C("customer_name", "Pelanggan"),
+     # G1-H — status = keadaan yang tampil di layar ("Dikirim sebagian" bukan "Siap"), juga saat disaring/diurutkan.
+     "stages": [{"$addFields": {"status_tampil": _KEADAAN_PESANAN_KHUSUS}}],
+     "columns": [C("number", "No."), C("status", "Status", path="status_tampil"), C("customer_name", "Pelanggan"),
                  C("total_amount", "Nilai", "money"), C("expected_delivery", "Perkiraan kirim", "date"),
                  C("created_at", "Dibuat", "datetime"), C("entity_id", "ID badan usaha")],
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},

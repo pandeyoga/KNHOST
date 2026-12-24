@@ -66,6 +66,12 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   }, [head.purpose_kind]); // eslint-disable-line
   const [steps, setSteps] = useState([emptyStep()]);
   const [materialProduct, setMaterialProduct] = useState(null);
+  // G1-H (X1-01) — jumlah bahan hasil hitungan rute sudah membawa alasannya sendiri. Begitu jumlahnya diubah orang,
+  // alasan otomatis itu tidak lagi benar: dikosongkan supaya pengubahnya menulis alasannya.
+  const [alasanRute, setAlasanRute] = useState("");
+  const ubahJumlahBahan = (v) => setHead((p) => ({
+    ...p, material_qty: v,
+    manual_material_reason: alasanRute && p.manual_material_reason === alasanRute ? "" : p.manual_material_reason }));
 
   useEffect(() => {
     (async () => {
@@ -110,7 +116,9 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
       supplier_id: p.supplier_id || prev.supplier_id,
       supplier_name: p.supplier_id ? (suppliers.find((x) => x.id === p.supplier_id)?.name || prev.supplier_name) : prev.supplier_name,
       route_id: p.route_id || "",
+      manual_material_reason: p.manual_material_reason || prev.manual_material_reason,
     }));
+    setAlasanRute(p.manual_material_reason || "");
     if (p.material_product_id) {
       setMaterialProduct({
         id: p.material_product_id, sku: p.material_sku || "",
@@ -465,7 +473,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
             </Field>
             <Field label={`Qty Bahan (${head.material_unit || "unit"}) *`}>
               <input data-testid="wizard-material-qty" className="field" value={head.material_qty}
-                onChange={(e) => setHead((p) => ({ ...p, material_qty: e.target.value }))} placeholder="mis. 200" />
+                onChange={(e) => ubahJumlahBahan(e.target.value)} placeholder="mis. 200" />
             </Field>
             <Field label="Gudang Sumber Bahan *">
               <KNSelect data-testid="wizard-from-wh" className="field" value={head.from_warehouse_id}

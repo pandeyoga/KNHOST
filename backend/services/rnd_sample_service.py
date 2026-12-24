@@ -29,6 +29,7 @@ Yang dijamin di sini:
 """
 import logging
 
+from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -41,7 +42,7 @@ from services import master_registry as mreg        # FASE S — satu pembaca ma
 from services import rnd_spec_service as specs
 from services import storage_service as storage
 from services import supplier_item_service
-from services.rnd_spec_service import RndError
+from services.rnd_spec_service import RndError, SkuBentrok
 from config_registry import default_of as _bawaan   # G2-D (05-A5-3) — cadangan kode = bawaan registry (`02` §2.2)
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import rnd_required_tests as rtests  # W2-REQ-03
@@ -779,7 +780,7 @@ async def patch_sample(sample_id: str, payload: Dict[str, Any], actor: str = "")
     if payload.get("qty_requested") is not None:
         data["qty_requested"] = parse_decimal(payload["qty_requested"])
     if payload.get("color_target") is not None:
-        data["color_target"] = await specs._color_snapshot(payload["color_target"])  # noqa: SLF001
+        data["color_target"] = await specs.warna_diubah(payload["color_target"], cur.get("color_target"))
     if payload.get("design_id") is not None:
         data.update(await specs._design_snapshot(  # noqa: SLF001
             payload["design_id"], int(payload.get("design_version") or 0)))
@@ -1369,13 +1370,34 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
         spec = await db.md_specs.find_one({"id": cur["spec_id"]}, {"_id": 0, "product_id": 1})
         product_id = (spec or {}).get("product_id") or ""
     contract, item = None, None
+    mk_process = await _winner_process(cur, supplier_id) if is_makloon else ""
+    # G1-H (X1-05) — periksa dulu semuanya. ACC spesifikasi yang pasti ditolak (satuan beda dengan induk, warna sudah ada,
+    # kode SKU milik produk lain) menghentikan keputusan SEBELUM kontrak lahir dan sample terkunci. Data spesifikasi yang belum lengkap (`RndError`)
+    # tetap tidak membatalkan pemenang: dicatat di `master_error` seperti sebelumnya.
+    acc_isi = {"sku": payload.get("product_sku") or "", "name": payload.get("product_name") or "",
+               "price": 0, "note": f"ACC bersama keputusan sample {cur.get('number')}",
+               "override_reason": payload.get("override_reason") or ""}
+    if payload.get("approve_spec") and cur.get("spec_id") and cur.get("purpose") != "revalidation" and \
+            await db.md_specs.find_one({"id": cur["spec_id"], "status": {"$in": ["draft", "review"]}}, {"_id": 1}):
+        from services import rnd_flow_service as _flow
+        saran = "Perbaiki spesifikasinya dulu, atau pilih pemenang tanpa ACC spesifikasi. Belum ada yang disimpan."
+        try:
+            await specs.periksa_persetujuan(cur["spec_id"], acc_isi, actor,
+                                            await _flow.warna_labdip_nanti(cur) if "labdip" in types_of(cur) else None)
+        except SkuBentrok as exc:
+            raise RndError(f"{exc} {saran}") from exc
+        except RndError:
+            pass
+        except HTTPException as exc:
+            if not isinstance(exc.detail, str):
+                raise
+            raise HTTPException(exc.status_code, f"{exc.detail} {saran}") from exc
     # INV-ATOMIC-01 — klaim atomik md_samples (status in_progress|assessed) sebelum warna,
     # kontrak, produk, dan OD disentuh; dua keputusan paralel → satu 409.
     from services import atomic_claim as _saga
-    await _saga.claim(COLL, sample_id, "sample_decide",
-                      precondition={"status": {"$in": ["in_progress", "assessed"]}},
-                      actor=actor.get("name", ""))
-    mk_process = await _winner_process(cur, supplier_id) if is_makloon else ""
+    kunci = await _saga.claim(COLL, sample_id, "sample_decide",
+                              precondition={"status": {"$in": ["in_progress", "assessed"]}},
+                              actor=actor.get("name", ""))
     if bool(pol.get("auto_contract_on_decide", True)):
         prod = await db.products.find_one({"id": product_id}, {"_id": 0}) if product_id else None
         basis = (prod or {}).get("base_unit") or cur.get("unit") or "meter"
@@ -1383,7 +1405,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
             basis = "lumpsum"
         if is_makloon and (payload.get("tariff_mode") or "").strip().lower() == "borongan":
             basis = "lot"   # K-68 — tarif borongan: satu harga per lot/SPK
-        contract = await contract_service.create_contract({
+        isi_kontrak = {
             "contract_type": "makloon" if is_makloon else "purchase", "partner_id": supplier_id,
             **({"process_type": mk_process} if is_makloon else {}),
             "title": f"Hasil {' + '.join(types_of(cur)) or 'sample'} "
@@ -1395,7 +1417,12 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
             "valid_to": (payload.get("valid_to") or "")[:10],
             "sample_ref": cur.get("number", ""),
             "notes": payload.get("note") or "",
-        }, entity_id=entity_id, actor=name)
+        }
+        try:
+            contract = await contract_service.create_contract(isi_kontrak, entity_id=entity_id, actor=name)
+        except contract_service.ContractError as exc:   # belum ada yang tersimpan → kunci dilepas, bisa diperbaiki & diulang
+            await _saga.release(COLL, sample_id, (kunci.get(_saga.LOCK) or {}).get("token", ""))
+            raise RndError(str(exc)) from exc
         if product_id and not is_makloon:   # barang supplier hanya untuk pemasok (MP-T3)
             sku_sup = (payload.get("supplier_sku") or "").strip() or \
                 f"{(prod or {}).get('sku', 'ITEM')}-{supplier_id[-4:].upper()}"
@@ -1465,14 +1492,14 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
         spec_doc = await db.md_specs.find_one({"id": cur["spec_id"]}, {"_id": 0, "status": 1, "product_id": 1, "product_sku": 1})
         if spec_doc and spec_doc.get("status") in ("draft", "review"):
             try:
-                res = await specs.approve_spec(cur["spec_id"], {
-                    "sku": payload.get("product_sku") or "", "name": payload.get("product_name") or "",
-                    "price": 0, "note": f"ACC bersama keputusan sample {cur.get('number')}",
-                    "override_reason": payload.get("override_reason") or ""}, actor)
+                res = await specs.approve_spec(cur["spec_id"], acc_isi, actor)
                 decision["product_id"] = (res.get("product") or {}).get("id", "")
                 decision["product_sku"] = (res.get("product") or {}).get("sku", "")
             except RndError as exc:
                 decision["master_error"] = str(exc)
+            except HTTPException as exc:   # berubah sejak diperiksa: kontrak sudah lahir, jadi keputusan dituntaskan
+                d = exc.detail
+                decision["master_error"] = d if isinstance(d, str) else str((d or {}).get("message") or d)
         elif spec_doc:
             decision["product_id"] = spec_doc.get("product_id", "")
             decision["product_sku"] = spec_doc.get("product_sku", "")

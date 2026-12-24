@@ -504,12 +504,17 @@ async def test_BTP4_tolak_produk_sama_dua_baris(klien, db, siap, monkeypatch):
     await _ditolak(klien, db, siap, k["so"], "lebih dari satu baris")
 
 
-async def test_BTP4_tolak_pesanan_khusus_belum_terkirim_penuh(klien, db, siap, monkeypatch):
-    baris = [{"product_id": siap["pid"], "product_name": "Kain Uji BTP4", "sku": "SKU-BTP4", "quantity": 100.0,
+async def test_BTP4_pesanan_khusus_yang_belum_terkirim_sama_sekali_ditolak(klien, db, siap, monkeypatch):
+    """G1-H (keputusan Des 2026) — baris Pesanan Khusus yang sudah terkirim sebagian boleh ditutup sisanya (rinci di
+    `test_GB_G1H_tutup_sisa`); yang belum terkirim sama sekali tetap lewat Batal item."""
+    baris = [{"product_id": pid, "product_name": f"Kain Uji BTP4 {n}", "sku": f"SKU-BTP4-{n}", "quantity": 100.0,
               "base_quantity": 100.0, "unit": "meter", "base_unit": "meter", "price": HARGA,
-              "special_order_item_id": _id("odi")}]
+              "special_order_item_id": _id("odi")} for n, pid in enumerate((siap["pid"], _id("prd")), 1)]
     k = await _kirim_sebagian(klien, db, siap, monkeypatch, items=baris)
-    await _ditolak(klien, db, siap, k["so"], "Batal item Pesanan Khusus")
+    await _ditolak(klien, db, siap, k["so"], "Batal item di Pesanan Khusus")
+    k = await _kirim_sebagian(klien, db, siap, monkeypatch, items=baris[:1])
+    r = await _tutup(klien, siap["hs"], k["so"])
+    assert r.status_code == 200, r.text
 
 
 async def test_BTP4_tolak_status_bukan_terkirim_sebagian(klien, db, siap):
