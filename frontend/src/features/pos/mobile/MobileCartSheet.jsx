@@ -136,7 +136,7 @@ export function MobileCartSheet({
               </div>
               <label className="flex items-center gap-2 text-[12px]">
                 <input type="checkbox" data-testid="mobile-allow-backorder" checked={allowBackorder} onChange={(e) => setAllowBackorder(e.target.checked)} />
-                Izinkan backorder (stok kurang tetap dipesan)
+                Tetap pesan; yang kurang menjadi Pending
               </label>
               <div data-testid="mobile-delivery-date" className="mt-1">
                 <label className="mb-1 block text-[12px] font-semibold">Tanggal Pengiriman (opsional)</label>

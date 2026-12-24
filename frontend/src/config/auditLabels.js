@@ -35,7 +35,7 @@ export const AUDIT_ACTION_LABEL = {
   ESCALATE: "Dieskalasi", RESOLVE_ESCALATION: "Eskalasi diselesaikan",
   order_created: "Pesanan dibuat", order_verified: "Pesanan diverifikasi", order_confirmed: "Pesanan dikonfirmasi",
   order_auto_approved: "Pesanan disetujui otomatis", sales_order_verified: "Pesanan diverifikasi",
-  outbound_tasks_auto_created: "Tugas outbound dibuat otomatis", backorder_auto_fulfilled: "Backorder terpenuhi otomatis",
+  outbound_tasks_auto_created: "Tugas outbound dibuat otomatis", backorder_auto_fulfilled: "Pending terisi otomatis",
   inbound_scan_receive: "Scan penerimaan barang", inbound_completed: "Penerimaan selesai", restock_requested: "Permintaan restock",
   roll_grade_changed: "Grade roll diubah", qc_decision: "Keputusan QC",
   po_created: "PO dibuat", vendor_bill_created: "Tagihan supplier dibuat", vendor_bill_posted: "Tagihan supplier diposting",

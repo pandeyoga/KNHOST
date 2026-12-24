@@ -1,6 +1,7 @@
 /**
  * G1-B (keputusan pemilik 23 Des) — "Kirim ke antrean printer" untuk label QR: pilih dulu printer tujuannya (gudang mana
- * pun), lalu label masuk antrean printer itu. Dipakai daftar label roll, rincian lot, dan rincian PO.
+ * pun), lalu label masuk antrean printer itu. Dipakai daftar label roll, rincian lot, rincian PO, stok BS,
+ * dan daftar cetak label.
  *
  * `rolls` = roll yang dilabeli, atau `ambilRolls()` untuk layar yang baru memuat rollnya saat tombol ditekan.
  */
@@ -13,7 +14,8 @@ import { apiErrorText } from "../../utils/apiError";
 import { queuedLabelText } from "../../utils/labelQueue";
 import PilihPrinter, { usePrinterTujuan } from "./PilihPrinter";
 
-function KirimLabelQrModal({ rolls, source, onClose, onSent }) {
+/** Jendela pilih printer untuk label QR; dibuka sendiri oleh layar yang sudah punya tombolnya (stok BS, daftar cetak label). */
+export function KirimLabelQrModal({ rolls, source, onClose, onSent }) {
   const tujuan = usePrinterTujuan({ warehouseId: rolls[0]?.warehouse_id || "", kind: "qr_label" });
   const [sibuk, setSibuk] = useState(false);
   const [err, setErr] = useState("");

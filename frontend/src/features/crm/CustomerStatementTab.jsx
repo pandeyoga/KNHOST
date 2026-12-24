@@ -29,7 +29,8 @@ import { openTrace } from "../documents/trace/traceDeepLink";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan / kwitansi membuka rincian
 import { copyText } from "../finance/creditDeskParts";
 import { OPSI_TANGGAL_PILIHAN, RENTANG_BAWAAN, RENTANG_OPSI, RENTANG_PILIHAN, rentangRekening } from "./statementRange";
-import PartyStatementTable from "../finance/cards/partyStatement";   // G5-A T7 — rekening koran gabungan
+import PartyStatementTable, { KartuRekening } from "../finance/cards/partyStatement";   // G5-A T7 — rekening koran gabungan
+import useIsMobile from "../../hooks/useIsMobile";
 
 /** G5-A T7 — pilihan tampilan rekening koran pelanggan. */
 export const TAMPILAN_RK = [{ value: "gabungan", label: "Gabungan" }, { value: "piutang", label: "Piutang saja" }];
@@ -48,6 +49,14 @@ const PREVIEW_TYPES = ["sales_order", "ar_receipt"];
  * pemasok, label kolom lewat `labelDebit`/`labelCredit`). */
 export function StatementTable({ part, from, to, testId, perms, entityId, labelDebit = "Tagihan",
   labelCredit = "Pembayaran / Kredit" }) {
+  const hp = useIsMobile(640);
+  if (hp) {
+    return (
+      <KartuRekening testId={testId} rows={part.rows} dari={from} sampai={to} awal={part.opening_balance} akhir={part.closing_balance}
+        gerak={(r) => [[labelDebit, r.debit], [labelCredit, r.credit]]} saldo={(r) => r.balance} labelSaldo="Saldo" perms={perms} entityId={entityId}
+        previewTypes={PREVIEW_TYPES} />
+    );
+  }
   return (
     <div className="table-wrap">
       <table className="data-table head-wrap" data-testid={testId}>

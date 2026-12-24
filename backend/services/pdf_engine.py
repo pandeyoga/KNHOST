@@ -154,7 +154,7 @@ MASTER_TEMPLATE = r"""
   .totals .row span + span { white-space:nowrap; text-align:right; }
   .totals .row.strong { border-top:2px solid #333; font-weight:800; font-size:11pt; margin-top:3px; padding-top:5px; color:{{ cfg.color_primary }}; }
   .terbilang { font-style:italic; color:#444; margin:8px 0; font-size:9pt; }
-  .notes { margin-top:8px; font-size:9pt; color:#444; border-left:3px solid {{ cfg.color_primary }}44; padding-left:8px; }
+  .notes { margin-top:8px; font-size:9pt; color:#444; border-left:3px solid {{ cfg.color_primary }}44; padding-left:8px; white-space:pre-line; }
   .signs { display:flex; justify-content:space-around; gap:12px; margin-top:34px; page-break-inside:avoid; }
   .sign { text-align:center; font-size:8.5pt; flex:1; }
   .sign .role { font-weight:700; margin-bottom:2px; }
@@ -262,7 +262,7 @@ MASTER_TEMPLATE = r"""
     {% endif %}
 
     {% for im in doc.images or [] %}
-    <div style="margin-top:10px;text-align:center;page-break-inside:avoid"><img src="{{ im.src }}" style="max-width:100%;max-height:150mm;border:1px solid #ddd"/><div style="font-size:9px;color:#555;margin-top:2px">{{ im.caption }}</div></div>
+    <div style="margin-top:10px;text-align:center;page-break-inside:avoid{% if im.kecil %};display:inline-block;vertical-align:top;width:48%{% endif %}"><img src="{{ im.src }}" style="max-width:100%;max-height:{{ '65mm' if im.kecil else '150mm' }};border:1px solid #ddd"/><div style="font-size:9px;color:#555;margin-top:2px">{{ im.caption }}</div></div>
     {% endfor %}
 
     {% for xt in doc.extra_tables or [] %}
@@ -364,7 +364,7 @@ DOC_STATUS_LABEL = {
     "draft": "Draf", "pending": "Menunggu", "pending_approval": "Menunggu persetujuan",
     "waiting_approval": "Menunggu persetujuan", "approved": "Disetujui", "rejected": "Ditolak",
     "cancelled": "Dibatalkan", "confirmed": "Terkonfirmasi", "processing": "Diproses",
-    "waiting_stock": "Menunggu stok", "ready_to_ship": "Siap kirim", "picking": "Sedang dipick", "picked": "Sudah dipick",
+    "waiting_stock": "Pending (menunggu barang)", "ready_to_ship": "Siap kirim", "picking": "Sedang dipick", "picked": "Sudah dipick",
     "packed": "Dikemas", "dispatched": "Dikirim", "shipped": "Dikirim", "in_transit": "Dalam perjalanan",
     "delivered": "Terkirim", "received": "Diterima", "partially_received": "Diterima sebagian",
     "inspecting": "Sedang diinspeksi", "inspected": "Selesai inspeksi", "in_progress": "Sedang berjalan",

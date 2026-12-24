@@ -116,6 +116,31 @@ async def _sales_owner(customer_id: str) -> Dict[str, str]:
     return {"id": sid, "name": (user or {}).get("name", "")}
 
 
+async def _sales_pesanan(order: Dict[str, Any]) -> List[str]:
+    """G5-C — sales yang perlu tahu kabar barang pesanan ini: sales pesanannya, anggota timnya, dan pemegang tokonya.
+    Dulu hanya pemegang toko, sehingga sales yang membuat pesanan tidak pernah dikabari bila tokonya dipegang orang lain."""
+    if "sales_id" not in order or "sales_team" not in order:
+        order = {**(await db.sales_orders.find_one({"id": order.get("id")}, {
+            "_id": 0, "sales_id": 1, "sales_team.sales_id": 1, "customer_id": 1}) or {}), **order}
+    ids = [order.get("sales_id"), *[t.get("sales_id") for t in order.get("sales_team") or []],
+           (await _sales_owner(order.get("customer_id", ""))).get("id")]
+    ids = [i for i in dict.fromkeys(ids) if i]
+    aktif = {u["id"] async for u in db.users.find({"id": {"$in": ids}, "status": {"$in": ["active", None]}},
+                                                  {"_id": 0, "id": 1})} if ids else set()
+    return [i for i in ids if i in aktif]
+
+
+async def _kabari_sales(order: Dict[str, Any], ref: str, **kw: Any) -> int:
+    """Satu pemberitahuan pribadi per sales pesanan (FASE N, K2: tidak disiarkan ke seluruh peran sales)."""
+    n = 0
+    for uid in await _sales_pesanan(order):
+        if await create_notification(ref=f"{ref}#{uid}", recipient_role="", recipient_user=uid, link="orders",
+                                     entity_id=order.get("entity_id"), dedupe_scope="day",
+                                     doc_type="sales_order", doc_id=order.get("id") or "", **kw):
+            n += 1
+    return n
+
+
 async def _available_qty(product_id: str, entity_id: str) -> float:
     """Stok tersedia untuk produk × entitas — FIX-2: definisi tunggal `stock_figures` (dulu Σ saldo `to_list(200)`
     tanpa cadangan makloon)."""
@@ -140,7 +165,7 @@ async def notify_po_arrival(task: Dict[str, Any]) -> int:
     wh = task.get("warehouse_name") or task.get("warehouse_id") or ""
     body = (f"{prod_name} {_qty(qty)} {unit} diterima di {wh}"
             + (f" (PO {po_number})." if po_number else ".")
-            + " Cek kualitas/putaway & lanjutkan alokasi order pendingan.")
+            + " Cek kualitas dan simpan ke rak; pesanan Pending terisi sesudahnya.")
     created = 0
     ref = f"po_arrival:{task.get('id', '')}"
     created += len(await policy.notify(   # KP-T7 — penerima per PT (bawaan Manajer)
@@ -156,31 +181,24 @@ async def notify_po_arrival(task: Dict[str, Any]) -> int:
         body=body, severity="info", link="operations", dedupe_scope="day", warehouse_id=task.get("warehouse_id") or "",
     ))
 
-    # Sales yang punya order pendingan atas produk ini perlu tahu barang sudah masuk.
+    # Sales yang pesanannya Pending atas barang ini perlu tahu barangnya sudah tiba. Yang benar-benar terisi dikabari
+    # terpisah oleh `notify_backorder_ready` (kind "fulfilled").
     pid = task.get("product_id") or ""
     if pid:
         orders = await db.sales_orders.find(
             {**pending_stock_query(), "backorders.product_id": pid},   # R5 — SO batal/selesai tidak diberi tahu
             {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,
-             "entity_id": 1}).to_list(50)
+             "entity_id": 1, "sales_id": 1, "sales_team": 1}).to_list(50)
         for o in orders:
-            owner = await _sales_owner(o.get("customer_id", ""))
-            note_s = await create_notification(
+            created += await _kabari_sales(
+                o, f"po_arrival_so:{task.get('id', '')}:{o.get('id')}",
                 notif_type="po_arrival",
-                ref=f"po_arrival_so:{task.get('id', '')}:{o.get('id')}",
-                title=f"Barang pendingan {o.get('number', '')} sudah datang",
-                body=(f"{prod_name} {_qty(qty)} {unit} masuk gudang {wh}"
-                      + (f" via PO {po_number}" if po_number else "")
-                      + f" — order {o.get('number', '')} ({o.get('customer_name', '')}) "
-                      "bisa dilanjutkan."),
-                severity="warning", link="orders", entity_id=o.get("entity_id"),
-                # FASE N (K2): alamat PRIBADI — pemegang akun saja. Menulis
-                # `recipient_role="sales"` di sini menyiarkannya ke SEMUA sales.
-                recipient_role="", recipient_user=owner.get("id") or None,
-                dedupe_scope="day",
-            )
-            if note_s:
-                created += 1
+                title=f"Barang Pending {o.get('number', '')} sudah tiba di gudang",
+                body=(f"{prod_name} {_qty(qty)} {unit} tiba di {wh}"
+                      + (f" (PO {po_number})" if po_number else "")
+                      + f". Pesanan {o.get('number', '')} ({o.get('customer_name', '')}) menunggu barang ini; "
+                      "Anda dikabari lagi begitu pesanannya terisi."),
+                severity="info")
     return created
 
 
@@ -216,19 +234,24 @@ async def job_po_arrival() -> Dict[str, Any]:
 async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
                                  kind: str = "stock_available",
                                  qty: float = 0.0) -> int:
-    """Notifikasi pendingan: `stock_available` (stok sudah ada) / `fulfilled` (sudah
-    ter-reservasi, siap lanjut kirim)."""
+    """Kabar pesanan Pending: `fulfilled` (barang datang dan sudah ditahan untuk pesanan ini → Keep), `stock_available`
+    (barangnya ada di gudang tetapi belum dibagikan), `lot` (ada, tetapi lotnya perlu disetujui toko)."""
     if not order:
         return 0
-    owner = await _sales_owner(order.get("customer_id", ""))
     prod = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1, "sku": 1, "base_unit": 1, "unit": 1}) or {}
     pname = prod.get("name") or prod.get("sku") or product_id
     unit = prod.get("base_unit") or prod.get("unit") or ""
     qty_txt = f"{_qty(qty)} {unit}".strip()
+    tanda = ""
     if kind == "fulfilled":
-        title = f"Pendingan siap kirim: {order.get('number', '')}"
-        body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} sudah "
-                "ter-reservasi dari stok yang baru masuk. Lanjutkan proses kirim.")
+        sisa = round(sum(float(b.get("backorder_qty") or 0) for b in order.get("backorders") or []
+                         if b.get("product_id") == product_id and b.get("status") != "fulfilled"), 2)
+        title = (f"Pending terisi sebagian: {order.get('number', '')}" if sisa > EPS
+                 else f"Pending terisi: {order.get('number', '')}")
+        body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} sudah datang dan ditahan untuk pesanan ini"
+                + (f"; masih menunggu {_qty(sisa)} {unit}".rstrip() if sisa > EPS else "")
+                + ". Kabari pelanggan, lalu lanjutkan pesanannya.")
+        tanda = f":{sisa:g}"   # terisi lagi di hari yang sama = kabar baru
         sev = "warning"
     elif kind == "lot":   # G1-D — stoknya ada, tetapi dari lot lain; toko "wajib satu lot" harus setuju dulu
         title = f"Tanyakan ke toko soal beda lot: {order.get('number', '')}"
@@ -236,40 +259,29 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
                 "sebelumnya. Buka pesanan, lalu catat persetujuan toko supaya kainnya dicadangkan.")
         sev = "warning"
     else:
-        title = f"Stok pendingan tersedia: {order.get('number', '')}"
-        body = (f"{pname} sudah tersedia {qty_txt} di gudang — order "
-                f"{order.get('number', '')} ({order.get('customer_name', '')}) menunggu "
-                "alokasi. Buka order untuk melanjutkan.")
+        title = f"Barang untuk pesanan Pending sudah ada: {order.get('number', '')}"
+        body = (f"{pname} {qty_txt} sudah ada di gudang, tetapi belum ditahan untuk pesanan "
+                f"{order.get('number', '')} ({order.get('customer_name', '')}). Buka pesanannya untuk melanjutkan.")
         sev = "warning"
-    created = 0
-    note = await create_notification(
-        notif_type="backorder_ready",
-        ref=f"backorder_{kind}:{order.get('id')}:{product_id}",
-        title=title, body=body, severity=sev, link="orders",
-        entity_id=order.get("entity_id"),
-        # FASE N (K2): hanya sales pemegang akunnya.
-        recipient_role="",
-        recipient_user=owner.get("id") or None, dedupe_scope="day",
-    )
-    if note:
-        created += 1
+    created = await _kabari_sales(order, f"backorder_{kind}:{order.get('id')}:{product_id}{tanda}",
+                                  notif_type="backorder_ready", title=title, body=body, severity=sev)
     created += len(await policy.notify(   # KP-T7 — penerima per PT (bawaan Manajer)
         "backorder_ready", order.get("entity_id"),
         notif_type="backorder_ready",
-        ref=f"backorder_{kind}_mgr:{order.get('id')}:{product_id}",
+        ref=f"backorder_{kind}_mgr:{order.get('id')}:{product_id}{tanda}",
         title=title, body=body, severity="info", link="orders", dedupe_scope="day",
     ))
     return created
 
 
 async def job_backorder_ready() -> Dict[str, Any]:
-    """Pendingan yang stoknya sudah tersedia (siap dialokasikan)."""
+    """Pesanan Pending yang barangnya sudah ada di gudang (siap dibagikan)."""
     from services.backorder_service import isi_yang_tertunda
     tertunda = await isi_yang_tertunda()   # G1-D — pesanan yang terkunci saat barangnya tiba diisi lagi lebih dulu
     orders = await db.sales_orders.find(
         pending_stock_query(),   # R5 — dulu SO kedaluwarsa/selesai ber-penanda basi ikut dipindai
         {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,
-         "entity_id": 1, "backorders": 1, "status": 1}).to_list(2000)
+         "entity_id": 1, "backorders": 1, "status": 1, "sales_id": 1, "sales_team": 1}).to_list(2000)
     created, scanned = 0, 0
     maks = int(await policy.threshold("notif.max_alerts_per_run"))
     for o in orders:
@@ -287,7 +299,7 @@ async def job_backorder_ready() -> Dict[str, Any]:
             created += await notify_backorder_ready(
                 o, pid, kind="stock_available", qty=min(avail, need))
     return {"created": created, "scanned": scanned,
-            "detail": f"{scanned} baris pendingan dipindai · {created} notifikasi stok tersedia"
+            "detail": f"{scanned} barang Pending dipindai · {created} pemberitahuan barang sudah ada"
                       + (f" · {tertunda} barang dicoba diisi lagi" if tertunda else "")}
 
 

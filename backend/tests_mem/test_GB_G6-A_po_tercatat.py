@@ -5,53 +5,20 @@ penerimaan barangnya tidak pernah menandai Siap, dan surat jalannya tidak lahir.
 import pytest
 
 from core_utils import now_iso
-from pembantu_g1h import KSC, _kain, buat_dunia, pesanan, tanpa_rujukan_roll, uid
+from pembantu_g1h import KSC, tanpa_rujukan_roll, uid
+from pembantu_g6a import dunia_beli, pesanan_beli, pr_siap as _pr_siap, segar as _segar, warna_beli
 
 pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture(scope="module")
 async def d(db):
-    d = await buat_dunia(db)
-    d["sup"] = uid("sup")
-    await db.suppliers.insert_one({"id": d["sup"], "name": "Pemasok Uji G6-A", "code": "PUG6", "entity_id": KSC,
-                                   "status": "active", "lead_time_days": 7, "created_at": now_iso()})
-    return d
+    return await dunia_beli(db)
 
 
 @pytest.fixture(autouse=True)
 def _tanpa_roll(monkeypatch):
     tanpa_rujukan_roll(monkeypatch)
-
-
-async def warna_beli(db) -> str:
-    """Satu warna yang dibeli jadi dari pemasok (artikelnya bukan artikel makloon)."""
-    v, tpl = uid("v"), uid("tplb")
-    await db.product_templates.insert_one({"id": tpl, "name": f"Artikel beli {tpl[-4:]}", "stage": "finished", "fabric_type": "woven",
-                                           "base_unit": "yard", "status": "active", "restock_source": {"mode": "supplier"},
-                                           "created_at": now_iso()})
-    await db.products.insert_one(_kain(v, "finished", tpl))
-    return v
-
-
-async def pesanan_beli(db, d):
-    """Pesanan khusus satu barang; pemenang sample-nya pemasok, bukan mitra makloon."""
-    od = await pesanan(db, d, {"v": await warna_beli(db), "k": "", "mitra": d["sup"], "tarif": 9000})
-    await db.md_samples.update_one({"special_order_id": od["id"]}, {"$set": {
-        "decision.partner_kind": "supplier", "decision.supplier_name": "Pemasok Uji G6-A", "decision.process_type": ""}})
-    return od
-
-
-async def _pr_siap(db, d, od):
-    """PR jalur beli milik pesanan khusus, sudah disetujui, menunggu dibuatkan PO di halaman Permintaan Pembelian."""
-    from services import special_order_fulfillment as ful
-    pr = await ful.ensure_pr(od, (await ful.needs(od))[0], "purchase", {"name": "Uji"}, d["wh"], est_price=9000)
-    await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"status": "approved"}})
-    return pr
-
-
-async def _segar(db, od):
-    return await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
 
 
 async def test_po_dari_halaman_pr_tercatat_di_pesanan(klien, kepala_admin, db, d):

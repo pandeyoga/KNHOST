@@ -43,7 +43,7 @@ export default function PendingSoTab({ rows = [], entities = [], loading = false
             <th className="px-3 py-2">SO / Pelanggan</th>
             <th className="px-3 py-2">Produk</th>
             <th className="px-3 py-2">Pemilik</th>
-            <th className="px-3 py-2 text-right">Backorder</th>
+            <th className="px-3 py-2 text-right">Pending</th>
             <th className="px-3 py-2">Suplai (Incoming)</th>
             <th className="px-3 py-2">Janji (ETA)</th>
           </tr>

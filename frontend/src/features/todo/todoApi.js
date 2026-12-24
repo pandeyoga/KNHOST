@@ -1,4 +1,4 @@
-// G4-E (N5-1) — klien API Tugas Saya (`/api/todo/*`). Wewenang dijaga server (izin `task.*`); layar hanya menyembunyikan tombol.
+// G4-E (N5-1) — klien API tugas (Kotak Kerja) (`/api/todo/*`). Wewenang dijaga server (izin `task.*`); layar hanya menyembunyikan tombol.
 import axios, { API } from "../../services/apiClient";
 
 export const PRIORITAS = [
@@ -26,6 +26,8 @@ const data = (r) => r.data;
 export const buatTugas = (body) => axios.post(`${API}/todo/tasks`, body).then(data);
 export const rincianTugas = (id) => axios.get(`${API}/todo/tasks/${id}`).then(data);
 export const aksiTugas = (id, aksi, body = {}) => axios.post(`${API}/todo/tasks/${id}/${aksi}`, body).then(data);
+export const ubahTugas = (id, body) => axios.patch(`${API}/todo/tasks/${id}`, body).then(data);
+export const centangButir = (id, butirId, selesai) => axios.post(`${API}/todo/tasks/${id}/periksa/${butirId}`, { selesai }).then(data);
 export const daftarOrang = (q = "") => axios.get(`${API}/todo/people`, { params: q ? { q } : {} }).then(data);
 export const buatTemplat = (body) => axios.post(`${API}/todo/templates`, body).then(data);
 export const ubahTemplat = (id, body) => axios.patch(`${API}/todo/templates/${id}`, body).then(data);

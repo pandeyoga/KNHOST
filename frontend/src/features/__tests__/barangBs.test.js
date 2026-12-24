@@ -68,6 +68,7 @@ const USER = (permissions) => ({ id: "u1", name: "Sari", role: "warehouse", perm
 function sediakan({ stok = [KARUNG, ROLL], stokError = false } = {}) {
   mockGet.mockImplementation((url) => {
     if (url === "/api/bs/stok") return stokError ? Promise.reject({ response: { status: 500, data: { detail: "boom" } } }) : Promise.resolve(amplop(stok));
+    if (url === "/api/rfid/printers/tujuan") return Promise.resolve({ data: { printers: [{ id: "prn_bs", nama: "Printer QR", lokasi: "Gudang A", status: "siap", status_label: "Siap" }] } });
     if (url === "/api/bs/jenis") return Promise.resolve({ data: [{ id: "p_campur", name: "BS Kiloan Campur" }] });
     if (url === "/api/makloon-orders") return Promise.resolve({ data: [{ id: "mko1", mko_number: "SPK-1", status: "open" }, { id: "mko2", mko_number: "SPK-2", status: "cancelled" }] });
     if (url === "/api/warehouses") return Promise.resolve({ data: [{ id: "wh1", name: "Gudang A" }] });
@@ -253,14 +254,18 @@ describe("BSK-T9 — Turunkan ke BS", () => {
 });
 
 describe("BSK-T9 — Cetak label dan Turunkan nilai", () => {
-  test("U12 Cetak label memanggil /rfid/print-jobs dengan id terpilih", async () => {
+  test("U12 Cetak label: pilih printer dulu, lalu /rfid/print-jobs dengan id terpilih dan printernya (G3-B)", async () => {
     mockPost.mockResolvedValue({ data: { job_number: "PJ-1", item_count: 2 } });
     await mount(<BsStokList entityId="ent_ksc" perms={IZIN_BUAT} />);
     expect(q("bs-cetak")).toBeNull();            // belum ada yang dipilih
     await klik(q("bs-pilih-r1"));
     await klik(q("bs-pilih-r2"));
     await klik(q("bs-cetak"));
-    expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs", { roll_ids: ["r1", "r2"], kind: "qr_label", source: "stok_bs" });
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(q("kirim-label-qr-printer")).not.toBeNull();
+    await klik(q("kirim-label-qr-kirim"));
+    expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs", { roll_ids: ["r1", "r2"], kind: "qr_label", source: "stok_bs", printer_id: "prn_bs" },
+      { headers: { "Idempotency-Key": expect.any(String) } });
     expect(teks(q("bs-info"))).toContain("PJ-1");
   });
 

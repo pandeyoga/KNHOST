@@ -15,7 +15,7 @@ from core_utils import new_id, now_iso, safe_doc
 from schemas import BarcodeGenerate, DocumentGenerate, GenericPatch, TemplatePayload
 from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
-from services import doc_events, doc_refs_service as refs_svc
+from services import doc_events, doc_refs_service as refs_svc, dokumen_kerja
 from services.data_scope import own_scoped, owner_ids
 from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
@@ -176,23 +176,16 @@ async def document_refs(doc_type: str, doc_id: str, request: Request) -> Dict[st
 
 
 #: G2-B — jenis yang punya linimasa tetapi tidak ada di Jejak Dokumen: dibaca dengan izin modulnya sendiri.
-_IZIN_LINIMASA = {"logistics_delivery": ("logistics", "view"), "visit_plan": ("customer", "view"),
-                  "visit": ("customer", "view"), "lead": ("customer", "view")}
+_IZIN_LINIMASA = dokumen_kerja.IZIN_JENIS
 
 
-@router.get("/documents/kejadian/{doc_type}/{doc_id}")
-async def document_events(doc_type: str, doc_id: str, request: Request) -> Dict[str, Any]:
-    """G2-B — linimasa satu dokumen: status dari/ke, kapan, oleh siapa, serta pemegang dan tenggatnya sekarang.
-
-    Pagar sama dengan Jejak Dokumen (`document.view`, PT, pemilik). Jenis di luar Jejak Dokumen memakai izin modulnya, dan
-    peran bercakupan sendiri hanya membuka yang ia pegang. Catatan mengikuti aturan nominal jejak."""
-    izin = _IZIN_LINIMASA.get(doc_type) or ("document", "view")
-    actor = await require_permission(request, *izin)
-    if doc_type not in kamus_status.JENIS:   # jenis tanpa status terdaftar: tidak ada linimasa, bukan kesalahan
-        if doc_type not in refs_svc.DOC_TYPES:
-            raise HTTPException(status_code=404, detail="Jenis dokumen tidak dikenal")
-        return {"doc_type": doc_type, "doc_id": doc_id, "kejadian": []}
-    meta = kamus_status.JENIS[doc_type]
+async def pagar_linimasa(request: Request, doc_type: str, doc_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Pagar linimasa satu dokumen → (pelaku, dokumen). Dipakai linimasa dan obrolan dokumen (G8-B), jadi siapa yang boleh
+    membaca obrolannya sama dengan siapa yang boleh membuka jejaknya."""
+    actor = await require_permission(request, *(_IZIN_LINIMASA.get(doc_type) or ("document", "view")))
+    meta = kamus_status.JENIS.get(doc_type)
+    if not meta:
+        raise HTTPException(status_code=404, detail="Jenis dokumen tidak dikenal")
     doc = await db[meta["koleksi"]].find_one({"id": doc_id, **meta["saring"]}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
@@ -202,6 +195,21 @@ async def document_events(doc_type: str, doc_id: str, request: Request) -> Dict[
             raise HTTPException(status_code=403, detail="Dokumen ini dipegang orang lain")
     else:
         await _assert_doc_entity(request, doc_type, doc_id)
+    return actor, doc
+
+
+@router.get("/documents/kejadian/{doc_type}/{doc_id}")
+async def document_events(doc_type: str, doc_id: str, request: Request) -> Dict[str, Any]:
+    """G2-B — linimasa satu dokumen: status dari/ke, kapan, oleh siapa, serta pemegang dan tenggatnya sekarang.
+
+    Pagar sama dengan Jejak Dokumen (`document.view`, PT, pemilik). Jenis di luar Jejak Dokumen memakai izin modulnya, dan
+    peran bercakupan sendiri hanya membuka yang ia pegang. Catatan mengikuti aturan nominal jejak."""
+    if doc_type not in kamus_status.JENIS:   # jenis tanpa status terdaftar: tidak ada linimasa, bukan kesalahan
+        await require_permission(request, "document", "view")
+        if doc_type not in refs_svc.DOC_TYPES:
+            raise HTTPException(status_code=404, detail="Jenis dokumen tidak dikenal")
+        return {"doc_type": doc_type, "doc_id": doc_id, "kejadian": []}
+    actor, doc = await pagar_linimasa(request, doc_type, doc_id)
     out = await doc_events.linimasa(doc_type, doc)
     perms = await _viewer_perms(actor)
     for k in out["kejadian"]:

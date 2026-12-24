@@ -72,7 +72,7 @@ async def reference_bytes(od: Dict[str, Any], file_id: str):
 async def spec_dari_pesanan(od: Dict[str, Any], types: List[str], item: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Badan spesifikasi R&D dari pesanan (per item, atau seluruh pesanan lama). Isi catatan & warna dari `susun_brief`."""
     butir = item if item is not None else (od.get("custom_item") or {})
-    sp = brief_svc.spek_butir(od, butir)
+    sp = await brief_svc.spek_butir(od, butir)
     isi = await brief_svc.susun_brief(od, item)
     judul = od.get("title") or butir.get("description") or od.get("number")
     if item is not None:
@@ -81,25 +81,14 @@ async def spec_dari_pesanan(od: Dict[str, Any], types: List[str], item: Optional
         "title": judul, "base_unit": butir.get("unit") or "meter", "customer_id": od.get("customer_id", ""),
         "template_id": butir.get("source_template_id") or sp.get("template_id") or "", "sku_hint": sp.get("sku_hint") or "",
         "sample_type_hint": types[0] if types else "labdip",
+        # Spesifikasi R&D wajib berjenis; yang belum diketahui ditandai supaya surat tidak menulisnya sebagai fakta.
+        "jenis_kain_belum_tahu": not sp.get("fabric_type"),
         "target": {"fabric_type": sp.get("fabric_type") or "woven", "gramasi": sp.get("gramasi"), "lebar": sp.get("lebar")},
         "color_target": isi["colors"][0] if isi["colors"] else {},
         "target_price": butir.get("target_price") or 0,
         "notes": brief_svc.teks_brief(isi, "Sumber:"),
         "exclusive_customer_id": od.get("customer_id", ""),
     }
-
-
-async def _categories(od: Dict[str, Any]) -> tuple:
-    from services import design_studio_service as _studio
-    cat = (od.get("pattern_category_code") or "").strip().upper()
-    dcat = (od.get("design_category_code") or "").strip().upper()
-    if not cat:
-        rows = await _studio.list_categories("pattern")
-        cat = (rows[0] or {}).get("code", "") if rows else ""
-    if not dcat:
-        rows = await _studio.list_categories("design")
-        dcat = (rows[0] or {}).get("code", "") if rows else ""
-    return cat, dcat
 
 
 async def buat_sample(od: Dict[str, Any], item: Optional[Dict[str, Any]], isi_sample: Dict[str, Any], *, entity_id: str,
@@ -128,13 +117,14 @@ async def buat_sample(od: Dict[str, Any], item: Optional[Dict[str, Any]], isi_sa
 async def _buat_permintaan_desain(od: Dict[str, Any], item: Optional[Dict[str, Any]], actor: Dict[str, Any],
                                   entity_id: str) -> Dict[str, Any]:
     """Permintaan desain dari pesanan khusus (per item atau seluruh pesanan lama) dengan isi & foto yang utuh."""
-    cat, dcat = await _categories(od)
     isi = await brief_svc.susun_brief(od, item)
     awalan = ""
     if (item or {}).get("source_type") == "redesign":
         awalan = f"REDESIGN dari {item.get('source_design_code') or ''} ({(od.get('redesign_of') or {}).get('number', '')})."
     req = await dreq.create({"source": "customer", "customer_id": od.get("customer_id", ""),
-                             "category_code": cat, "design_category_code": dcat, "brief": brief_svc.teks_brief(isi, awalan),
+                             # Kosong = tim desain yang menentukan (layar permintaannya memintanya); dulu selalu kategori pertama.
+                             "category_code": od.get("pattern_category_code") or "",
+                             "design_category_code": od.get("design_category_code") or "", "brief": brief_svc.teks_brief(isi, awalan),
                              "due_date": await _design_due(od, entity_id), "submit_now": True,
                              "color_targets": isi["colors"]}, actor, entity_id)
     await db.design_requests.update_one({"id": req["id"]}, {"$set": {
