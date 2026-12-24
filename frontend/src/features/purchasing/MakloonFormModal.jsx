@@ -107,17 +107,17 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
   return (
     <FormModal open={open} onClose={onClose} size="lg" testId="makloon-form-modal"
       title={isEdit ? `Ubah ${editTarget.name}` : "Tambah mitra makloon"} busy={saving} error={modalErr}
-      footer={<>
+      footer={<div className="kn-modal-actions">
         <Button onClick={onClose} disabled={saving} testId="makloon-form-cancel">Batal</Button>
         <Button jenis="utama" testId="makloon-form-save" sibuk={saving} onClick={save}>{isEdit ? "Simpan" : "Tambah mitra"}</Button>
-      </>}>
+      </div>}>
         <div className="grid gap-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Nama mitra"><input data-testid="makloon-name-input" className="field" value={form.name} onChange={set("name")} placeholder="Contoh: PT Tenun Nusantara" /></Isian>
+            <Isian label="Nama mitra *"><input data-testid="makloon-name-input" className="field" value={form.name} onChange={set("name")} placeholder="Contoh: PT Tenun Nusantara" /></Isian>
             <Isian label="NPWP"><input data-testid="makloon-npwp-input" className="field" value={form.npwp} onChange={set("npwp")} placeholder="00.000.000.0-000.000" /></Isian>
             <Isian label="Nama kontak"><input data-testid="makloon-pic-input" className="field" value={form.pic_name} onChange={set("pic_name")} /></Isian>
-            <Isian label="Telepon"><input data-testid="makloon-phone-input" className="field" value={form.phone} onChange={set("phone")} placeholder="0812xxxx" /></Isian>
-            <Isian label="Email"><input data-testid="makloon-email-input" className="field" value={form.email} onChange={set("email")} placeholder="pic@makloon.co.id" /></Isian>
+            <Isian label="Telepon"><input data-testid="makloon-phone-input" className="field" value={form.phone} onChange={set("phone")} placeholder="Contoh: 081234567890" /></Isian>
+            <Isian label="Email"><input data-testid="makloon-email-input" className="field" value={form.email} onChange={set("email")} placeholder="Contoh: nama@mitra.co.id" /></Isian>
             <LocationFields testId="makloon-loc" value={pickLoc(form)} showErrors={tried} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
           </div>
           <PilihBanyak label="Mengerjakan" testId="makloon-process-types" awalan="makloon-proc" value={form.process_types} onToggle={toggleProc}

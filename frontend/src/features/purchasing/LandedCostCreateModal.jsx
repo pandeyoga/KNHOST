@@ -155,11 +155,11 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   return (
     <FormModal open={open} onClose={onClose} size="lg" busy={busy} testId="landed-cost-create-modal" title="Buat biaya masuk"
       subtitle="Dibebankan ke nilai roll sesudah disetujui." error={err}
-      footer={<>
+      footer={<div className="kn-modal-actions">
         <Button testId="lc-create-close" onClick={onClose} disabled={busy}>Batal</Button>
         <Button testId="lc-save-draft" onClick={() => submit(false)} disabled={busy}>Simpan draf</Button>
         <Button jenis="utama" testId="lc-submit-now" onClick={() => submit(true)} sibuk={busy}>Kirim untuk disetujui</Button>
-      </>}>
+      </div>}>
       <div className="space-y-4">
         <Bagian judul="PO yang menanggung biaya" kanan={selectedPoIds.length > 0 && <span className="text-fs-14 text-kn-text-2">{selectedPoIds.length} dipilih</span>}>
           {pos.length > 6 && <input data-testid="lc-po-search" className="field mb-1.5 w-full" value={poQ} onChange={(e) => setPoQ(e.target.value)} placeholder="Cari nomor PO atau pemasok" aria-label="Cari PO" />}

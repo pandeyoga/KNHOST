@@ -157,9 +157,9 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
       ) : (
         <div className="space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Isian label="Nama pemasok">
+          <Isian label="Nama pemasok *">
             <input data-testid="supplier-name-input" value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })} className="field" placeholder="PT Pemasok Benang" />
+              onChange={(e) => setForm({ ...form, name: e.target.value })} className="field" placeholder="Contoh: PT Benang Jaya" />
           </Isian>
           {kodeSingkatField}
           <Isian label="NPWP">
@@ -172,11 +172,11 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
           </Isian>
           <Isian label="Telepon">
             <input data-testid="supplier-phone-input" value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })} className="field" placeholder="0812xxxx" />
+              onChange={(e) => setForm({ ...form, phone: e.target.value })} className="field" placeholder="Contoh: 081234567890" />
           </Isian>
           <Isian label="Email">
             <input data-testid="supplier-email-input" value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })} className="field" placeholder="sales@pemasok.co.id" />
+              onChange={(e) => setForm({ ...form, email: e.target.value })} className="field" placeholder="Contoh: nama@pemasok.co.id" />
           </Isian>
           <LocationFields testId="supplier-loc" value={pickLoc(form)} showErrors={tried} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
           <Isian label="Jenis barang">
