@@ -144,7 +144,7 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
          "$or": [{"source": "amendment"}, {"amendment_id": {"$nin": [None, ""]}}]}, {"_id": 0, "number": 1})
     if nota:
         out.append(PESAN_NOTA.format(nomor=nota.get("number") or "-"))
-    if any(isinstance(x, dict) for x in order.get("extra_billing_lines") or []):
+    if any(isinstance(x, dict) and x.get("jenis") != "ongkir" for x in order.get("extra_billing_lines") or []):   # G4-A — ongkir tetap ditagih
         out.append(PESAN_TAGIHAN_TAMBAHAN)
     if await db.journal_entries.find_one({"source_type": "sales_order", "source_id": oid, "status": {"$ne": "void"}},
                                          {"_id": 0, "id": 1}):
@@ -268,7 +268,8 @@ async def _rencana(order: Dict[str, Any]) -> Dict[str, Any]:
     before = round(float(order.get("grand_total") or 0), 2)
     after = round(float(booked["revenue"]) + float(booked["ppn"]), 2)
     paid = round(order_paid(order), 2)
-    excess = round(max(0.0, min(await gl.order_advance_unrecognized(order), paid - after)), 2)
+    ongkir = sum(float(x.get("gross") or 0) for x in order.get("extra_billing_lines") or [] if isinstance(x, dict) and x.get("jenis") == "ongkir")
+    excess = round(max(0.0, min(await gl.order_advance_unrecognized(order), paid - after - ongkir)), 2)
     plan: Dict[str, Any] = {"blockers": blockers, "lines": lines, "tasks": tasks, "shipped": shipped,
                             "booked": booked, "totals": None, "closed": [],
                             "grand_total_before": before, "grand_total_after": after,
