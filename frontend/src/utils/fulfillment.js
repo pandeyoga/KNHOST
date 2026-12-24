@@ -21,10 +21,10 @@ export const FULFILLMENT_MODES = {
     desc: "Dipenuhi dari stok entitas lain (perlu transfer).",
   },
   backorder: {
-    label: "Backorder",
-    short: "Backorder",
+    label: "Pending",
+    short: "Pending",
     cls: "fmode-backorder",
-    desc: "Tidak ada sumber \u2192 menunggu stok.",
+    desc: "Tidak ada sumber \u2192 menunggu barang datang.",
   },
 };
 

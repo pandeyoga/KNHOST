@@ -8,14 +8,16 @@ SATU definisi "milik saya" (tidak ada definisi ketiga):
 Layar ini bernama "Saya": peran bercakupan data "semua" pun hanya melihat miliknya di sini (pemantauan seluruh tim tetap di
 daftar pesanan dan laporan).
 
-Kelompok status kerja (arti sistem, O1-1): Keep = SO belum diverifikasi Admin Sales (`sales_p04_service`); Pending stok =
-sisa backorder aktif; Menunggu ACC = sub-status approval; Menunggu bayar = `pay_hold`; Tahan kredit = `credit_hold`.
+Kelompok status kerja (G5-C, menggantikan arti O1-1): Keep = barangnya ada dan ditahan, pesanan belum jalan, tidak ada
+yang ditunggu; Pending = masih ada barang yang ditunggu; Belum diverifikasi Admin Sales = keadaan pesanannya
+(`services/keep_pending.py`, definisi yang sama); Menunggu ACC = sub-status approval; Menunggu bayar = `pay_hold`; Tahan kredit = `credit_hold`.
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
+from doc_status_registry import KEADAAN_BARANG
 from services import sales_ownership
 from services.so_status import SUBSTATUS_LABELS
 
@@ -31,13 +33,15 @@ BUKAN_SAMPLE = {"order_type": {"$ne": "sample"}}
 #: kunci kelompok -> (label, saringan Mongo tambahan). Urutan = urutan kartu di layar.
 KELOMPOK_STATUS: Dict[str, Tuple[str, Dict[str, Any]]] = {
     "semua": ("Semua", {}),
-    "keep": ("Keep (belum diverifikasi)", {
+    "keep": (KEADAAN_BARANG["keep"], {"status": {"$in": ["reserved", "waiting_approval", "pending_approval", "approved"]},
+                                      "has_backorder": {"$ne": True}}),
+    "belum_verifikasi": (KEADAAN_BARANG["belum_verifikasi"], {
         "status": {"$in": ["draft", "reserved", "waiting_approval", "pending_approval", "approved", "waiting_stock", "confirmed"]},
         "verification.status": {"$ne": "verified"}, "admin_verified": {"$ne": True}}),
     "menunggu_acc": ("Menunggu ACC", {"status": {"$in": TERBUKA}, "sub_status": {"$in": list(SUB_ACC)}}),
     "menunggu_bayar": ("Menunggu bayar", {"pay_hold": True, "status": "approved"}),
     "tahan_kredit": ("Tahan kredit", {"credit_hold": True, "status": {"$in": TERBUKA}}),
-    "pending_stok": ("Pending stok", {"status": {"$in": TERBUKA}, "$or": [
+    "pending_stok": (KEADAAN_BARANG["pending"], {"status": {"$in": TERBUKA}, "$or": [
         {"status": "waiting_stock"}, {"has_backorder": True}, {"sub_status": {"$in": ["menunggu_stok", "sebagian_menunggu_stok"]}}]}),
     "kirim_sebagian": ("Dikirim sebagian", {"status": "partially_shipped"}),
     "selesai": ("Terkirim / selesai", {"status": {"$in": SELESAI}}),

@@ -42,7 +42,7 @@ export default function ReleaseRollsModal({ order, item, onClose, onDone }) {
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="modal-title flex items-center gap-2"><Unlock size={15} className="text-[#B26A00]" /> Lepas Reservasi Sebagian</p>
-            <p className="modal-subtitle">{item.product_name} · {order.number} — pilih roll yang dilepas; status pesanan tetap, kekurangan tercatat sebagai backorder.</p>
+            <p className="modal-subtitle">{item.product_name} · {order.number} — pilih roll yang dilepas; status pesanan tetap, kekurangannya menjadi Pending.</p>
           </div>
           <button className="icon-button" onClick={onClose} data-testid="release-rolls-close"><X size={16} /></button>
         </div>
@@ -59,7 +59,7 @@ export default function ReleaseRollsModal({ order, item, onClose, onDone }) {
         </div>
         <div className="mt-2 flex items-center justify-between text-[11.5px]">
           <span className="text-[#6B6B73]">Dilepas: <b data-testid="release-rolls-qty">{formatQty(relQty)} {item.unit}</b> dari {formatQty(item.reserved_qty)} ter-reserve</span>
-          {sel.length > 0 && <span className="flex items-center gap-1 text-[#B26A00]"><AlertTriangle size={12} /> sisa jadi backorder {formatQty(Math.max(0, (item.backorder_qty || 0) + relQty))}</span>}
+          {sel.length > 0 && <span className="flex items-center gap-1 text-[#B26A00]"><AlertTriangle size={12} /> sisanya Pending {formatQty(Math.max(0, (item.backorder_qty || 0) + relQty))}</span>}
         </div>
         <div className="mt-3 grid gap-1.5">
           <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Alasan (wajib, min. 5 huruf)</label>

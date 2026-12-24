@@ -43,9 +43,9 @@ const CSV_COLUMNS = [
   { key: "payment_status", header: "Status Bayar" },
   { key: "stage", header: "Tahap" },
   { key: "status", header: "Status" },
-  // R5 (keputusan pemilik #2) — Backorder = status Menunggu stok; sisa pendingan SO hidup di tahap lain = kolom sendiri.
-  { header: "Backorder", get: (r) => isBackorderSo(r) },
-  { header: "Sebagian menunggu stok", get: (r) => hasPartialBackorder(r) },
+  // R5 (keputusan pemilik #2) — Pending = status Menunggu stok; sisa di SO tahap lain = kolom sendiri.
+  { header: "Pending", get: (r) => isBackorderSo(r) },
+  { header: "Sebagian Pending", get: (r) => hasPartialBackorder(r) },
 ];
 
 /**
@@ -152,7 +152,7 @@ export default function OrdersView({
     ? Number(summary.partial_backorder_count || 0)
     : Math.max(0, Number(summary?.backorder_count || 0) - sCnt(["waiting_stock"]));
   const backorderHint = partialBo > 0
-    ? `Selain yang bertahap Menunggu stok, ${partialBo} SO lain (tahap lain) sebagian masih menunggu stok.` : "";
+    ? `Selain yang Pending, ${partialBo} pesanan di tahap lain masih menunggu sebagian barangnya.` : "";
   const subOptions = subStatusOptions(stage, byStatus);
 
   /** Sesudah aksi yang mengubah status, HALAMAN yang sedang dibuka ikut dimuat ulang. */

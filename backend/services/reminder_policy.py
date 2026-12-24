@@ -46,7 +46,7 @@ PENGINGAT: Dict[str, str] = {
     "ops_stalled": "Tugas gudang tertunda",
     "po_arrival": "Barang PO datang (salinan manajer)",
     "po_arrival_gudang": "Barang PO datang (salinan gudang)",
-    "backorder_ready": "Barang pendingan siap (salinan manajer)",
+    "backorder_ready": "Barang Pending siap (salinan manajer)",
     "makloon_tenggat": "Makloon mendekati / lewat tenggat",   # G2-F (O10-1)
 }
 MODE_LABEL = {"peran": "Peran yang dipilih", "izin": "Semua pemegang izin"}
@@ -188,8 +188,14 @@ def _periksa_nomor_pic(value: Any) -> str:
     return wa.format_id_phone(nomor)
 
 
+def _periksa_tugas_otomatis(value: Any) -> List[Dict[str, Any]]:
+    from services.tugas_otomatis import periksa_aturan   # G8-B
+    return periksa_aturan(value)
+
+
 PEMERIKSA = {
     KUNCI_PENERIMA: _periksa_penerima,
+    "tugas.aturan_otomatis": _periksa_tugas_otomatis,
     "notif.escalation_chain": _periksa_eskalasi,
     "notif.wa_broadcast_roles": _periksa_peran_siaran,
     "notif.ar_due_soon_offsets": _periksa_hari_piutang,

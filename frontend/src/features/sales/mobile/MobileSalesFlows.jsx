@@ -11,7 +11,7 @@ import { WantedColors } from "../../../components/OrderBrief";   // G1-A
 import { useEffect, useState } from "react";
 import { ArrowLeft, Camera, Check, ClipboardPen, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { diffMoney, formatCurrency, formatDate, todayWib } from "../../../utils/formatters";
+import { formatCurrency, formatDate, todayWib } from "../../../utils/formatters";
 import { docStatus, odPhaseOf, PartialShipping, STATUS_STYLE, StatusPill } from "../SpecialOrderShared";
 import SpecialOrderItemsPanel, { alamatFoto, fotoLain } from "../SpecialOrderItemsPanel";
 import { RingkasLacak, useLacak } from "../LacakPesanan";
@@ -40,32 +40,6 @@ const Field = ({ label, req, children }) => (
 
 /* ───────────────────────── Pelanggan ───────────────────────── */
 
-const CREDIT = { ok: ["Aman", "#1B7F4B", "#E6F6EC"], warning: ["Waspada", "#8A5300", "#FFF4E5"], blocked: ["Diblokir", "#C0392B", "#FDEDE7"] };
-
-export function CustomerCreditCard({ credit }) {
-  if (!credit) return null;
-  const [label, fg, bg] = CREDIT[credit.status] || CREDIT.ok;
-  const limit = Number(credit.credit_limit || 0);
-  const used = Number(credit.ar_outstanding || 0);
-  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-  return (
-    <div className="m-card p-3" data-testid="m-customer-credit">
-      <div className="flex items-center justify-between">
-        <p className="text-[12px] font-bold">Kredit pelanggan</p>
-        <span className="rounded px-1.5 py-0.5 text-[10px] font-bold" style={{ color: fg, background: bg }} data-testid="m-customer-credit-status">{label}</span>
-      </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EFF0F2]"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: fg }} /></div>
-      <div className="mt-2 grid grid-cols-3 gap-2 text-[10.5px]">
-        <div><p className="m-muted">Limit</p><p className="font-bold tabular-nums text-[12px]">{limit ? formatCurrency(limit) : "Tanpa limit"}</p></div>
-        <div><p className="m-muted">Tersedia</p><p className="font-bold tabular-nums text-[12px] text-[#1B7F4B]" data-testid="m-customer-credit-available">{formatCurrency(credit.available_credit)}</p></div>
-        <div><p className="m-muted">Lewat tempo</p><p className="font-bold tabular-nums text-[12px] text-[#C0392B]">{formatCurrency(credit.overdue_amount)}</p></div>
-      </div>
-      {credit.max_overdue_days > 0 && <p className="mt-1 text-[10.5px] text-[#C0392B]">Tunggakan terlama {credit.max_overdue_days} hari · {credit.open_orders || 0} pesanan terbuka</p>}
-      {credit.status === "blocked" && <p className="mt-1 text-[10.5px] text-[#8A5300]">Pesanan baru akan tertahan sampai tunggakan dibayar atau manajer memberi izin kredit.</p>}
-    </div>
-  );
-}
-
 export function CustomerContactBar({ customer }) {
   const phone = customer?.phone || customer?.contacts?.[0]?.phone;
   if (!phone) return null;
@@ -81,7 +55,6 @@ export function CustomerContactBar({ customer }) {
 // `crm/CustomerFormModal` lewat `MobileCustomerForm` (keputusan pemilik: form input HP tidak diringkas).
 
 const OUTCOMES = [["contacted", "Sudah dihubungi"], ["promised", "Janji bayar"], ["paid", "Sudah bayar"], ["no_response", "Tidak merespons"], ["escalated", "Eskalasi ke manajer"]];
-export const outcomeLabel = (o) => (OUTCOMES.find(([k]) => k === o) || [o, o])[1];
 
 export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved }) {
   const [f, setF] = useState({ note: "", outcome: "contacted", next_action_date: "", order_id: "" });

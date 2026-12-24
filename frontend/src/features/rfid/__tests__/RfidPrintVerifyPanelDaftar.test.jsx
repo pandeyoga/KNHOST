@@ -81,11 +81,12 @@ const groupIdx = (label) => [...document.querySelectorAll('[data-testid^="rfid-p
   .find((el) => el.getAttribute("data-source-label") === label).getAttribute("data-testid").replace("rfid-print-group-", "");
 const orderBadge = (id) => $(`rfid-print-cand-${id}`).textContent.match(/#(\d+)/)?.[1];
 
-function rute({ untagged = UNTAGGED, tagged = TAGGED, total } = {}) {
+function rute({ untagged = UNTAGGED, tagged = TAGGED, total, printerQr = false } = {}) {
   mockGet.mockImplementation((url) => {
     if (url === "/api/rfid/untagged-rolls") return ok({ rolls: untagged, total: total ?? untagged.length });
     if (url === "/api/rfid/print-candidates") return ok({ rolls: tagged, truncated: false, limit: 500 });
     if (url === "/api/rfid/print-jobs") return ok({ jobs: [], total: 0 });
+    if (url === "/api/rfid/printers/tujuan" && printerQr) return ok({ printers: [{ id: "prn_qr", nama: "Printer QR", lokasi: "Gudang", status: "siap", status_label: "Siap" }] });
     return ok({});
   });
 }
@@ -306,7 +307,7 @@ test("KODE perbaikan (i) — roll berlabel QR saja yang kodenya berubah: tampil 
     kode_lama: "KNWVN0012-L-NVYX-XA-XX-XX", lot: "LOT 2", length_remaining: 40, unit: "yard", print_state: "kode_berubah",
     label_jenis: "qr", ...NONE };
   const { print_state: _p, label_jenis: _l, kode_lama: _k, ...polos } = qr;   // roll yang sama di daftar "tanpa tag"
-  rute({ untagged: [...UNTAGGED, polos], tagged: [...TAGGED, qr] });
+  rute({ untagged: [...UNTAGGED, polos], tagged: [...TAGGED, qr], printerQr: true });
   mockPost.mockImplementation((url) => (url === "/api/rfid/print-jobs"
     ? ok({ id: "job_q", job_number: "PJ00090", item_count: 1, kind: "qr_label" }) : ok({})));
   await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
@@ -321,7 +322,12 @@ test("KODE perbaikan (i) — roll berlabel QR saja yang kodenya berubah: tampil 
   expect($("rfid-print-retag").disabled).toBe(true);                     // tanpa tag → bukan Ganti tag
   await click(tombol);
   await flush();
-  expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs", { roll_ids: ["q1"], kind: "qr_label", source: "rfid_screen" });
+  expect(mockPost.mock.calls.filter(([u]) => u === "/api/rfid/print-jobs")).toEqual([]);   // G3-B — printer dipilih dulu
+  expect($("kirim-label-qr-printer")).not.toBeNull();
+  await click($("kirim-label-qr-kirim"));
+  await flush();
+  expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs", { roll_ids: ["q1"], kind: "qr_label", source: "rfid_screen", printer_id: "prn_qr" },
+    { headers: { "Idempotency-Key": expect.any(String) } });
   expect($("rfid-print-msg").textContent).toContain("PJ00090");
 });
 

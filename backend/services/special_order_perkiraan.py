@@ -45,7 +45,7 @@ SEBAB: Dict[str, Dict[str, str]] = {
 }
 BELUM_JALAN = ("draft", "pending_approval")
 LEWAT_HARGA = ("in_production", "ready", "shipped", "done")
-SELESAI = ("done", "cancelled")
+SELESAI = ("shipped", "done", "cancelled")   # sudah dikirim semua: tidak dikejar, tidak bisa mundur lagi (G1-H)
 MUNDUR_TANPA_SEBAB = "Tanggalnya mundur. Pilih sebabnya supaya sales bisa menjelaskan ke pelanggan."
 
 
@@ -282,7 +282,7 @@ async def hitung(od: Dict[str, Any]) -> Dict[str, Any]:
     butuh = _tgl(od.get("expected_delivery"))
     lewat = max((_dt.date.fromisoformat(lambat["perkiraan"]) - _dt.date.fromisoformat(butuh)).days, 0) if butuh else 0
     tertunda = [t for b in barang for t in b["tahap"] if t["terlambat"]]
-    aktif = od.get("status") not in ("shipped", *SELESAI, *BELUM_JALAN)   # yang sudah dikirim semua tidak perlu dikejar lagi
+    aktif = od.get("status") not in (*SELESAI, *BELUM_JALAN)
     return {"tanggal": lambat["perkiraan"], "dibutuhkan": butuh, "lewat_hari": lewat, "tahap": kini["tahap"], "nama_tahap": kini["nama"],
             "pemegang": kini["pemegang"], "tahap_terlambat": [t["nama"] for t in tertunda] if aktif else [],
             "terlambat": aktif and bool(lewat or tertunda), "barang": barang, "rencana": rencana}
@@ -335,11 +335,17 @@ async def segarkan(od_id: str) -> Optional[Dict[str, Any]]:
         ringkas = {k: baru[k] for k in ("tanggal", "tahap", "nama_tahap", "pemegang", "terlambat", "lewat_hari", "tahap_terlambat")}
         # `sebab_umum` menggantikan `sebab` (dulu memuat teks bebas divisi; tidak dibaca lagi).
         ringkas["sebab_umum"] = sebab.get("teks") or (lama.get("sebab_umum") or "" if baru["terlambat"] else "")
+        # G8-B — kemunduran terakhir yang belum pulih: bahan tugas "kabari pelanggan" di Kotak Kerja
+        m = ({"dari": lama["tanggal"], "ke": baru["tanggal"], "at": now_iso(), "sebab": sebab.get("teks") or ""} if mundur
+             else lama.get("mundur") or {})
+        ringkas["mundur"] = m if m and baru["tanggal"] > m["dari"] and od.get("status") not in SELESAI else {}
         ringkas["rinci"] = {f"{b['id'] or 'main'}:{t['tahap']}": t["perkiraan"] for b in baru["barang"] for t in b["tahap"]}
         await db.special_orders.update_one({"id": od_id}, {"$set": {
             "perkiraan": {**ringkas, "dihitung_at": now_iso()}, "rencana_tahap": baru["rencana"]}})
         if mundur:
             await _beri_tahu(od, baru, sebab)
+            from services import doc_events
+            doc_events._kabari_pendengar("special_orders", od_id)   # noqa: SLF001 — statusnya tetap, jadi tidak ada kejadian
         return ringkas
     except Exception as exc:  # noqa: BLE001 — perkiraan tidak boleh menggagalkan pekerjaan divisi; job harian mengulang
         logger.warning("[perkiraan] %s gagal dihitung ulang: %s", od_id, exc)

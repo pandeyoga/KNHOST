@@ -364,7 +364,7 @@ DOC_STATUS_LABEL = {
     "draft": "Draf", "pending": "Menunggu", "pending_approval": "Menunggu persetujuan",
     "waiting_approval": "Menunggu persetujuan", "approved": "Disetujui", "rejected": "Ditolak",
     "cancelled": "Dibatalkan", "confirmed": "Terkonfirmasi", "processing": "Diproses",
-    "waiting_stock": "Menunggu stok", "ready_to_ship": "Siap kirim", "picking": "Sedang dipick", "picked": "Sudah dipick",
+    "waiting_stock": "Pending (menunggu barang)", "ready_to_ship": "Siap kirim", "picking": "Sedang dipick", "picked": "Sudah dipick",
     "packed": "Dikemas", "dispatched": "Dikirim", "shipped": "Dikirim", "in_transit": "Dalam perjalanan",
     "delivered": "Terkirim", "received": "Diterima", "partially_received": "Diterima sebagian",
     "inspecting": "Sedang diinspeksi", "inspected": "Selesai inspeksi", "in_progress": "Sedang berjalan",

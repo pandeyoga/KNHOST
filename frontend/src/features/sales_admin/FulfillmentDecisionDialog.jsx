@@ -1,7 +1,7 @@
 /**
  * FulfillmentDecisionDialog — 2026-10 · RENCANA PEMENUHAN per baris (keputusan pemilik).
  * Admin Sales membagi kekurangan tiap baris: stok sendiri · transfer dari PT lain (bisa >1) ·
- * PO ke supplier (lewat PR) · tunggu barang datang. Penuh atau sebagian; sisa tetap backorder.
+ * PO ke supplier (lewat PR) · tunggu barang datang. Penuh atau sebagian; sisanya tetap Pending.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, PackageSearch } from "lucide-react";
@@ -124,7 +124,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
     <>
       <FormModal open onClose={onClose} size="xl" icon={PackageSearch} testId="fulfill-dialog"
         title={`Rencana pemenuhan ${orderNumber}`}
-        subtitle={`${customerName} · entitas penjual ${data?.entity_name || "—"}. Bagi kekurangan tiap baris — penuh atau sebagian; sisa tetap backorder.`}
+        subtitle={`${customerName} · entitas penjual ${data?.entity_name || "—"}. Bagi kekurangan tiap baris — penuh atau sebagian; sisanya tetap Pending.`}
         busy={busy} footer={footer}>
         {onOpenFull && (
           <div className="flex justify-end">

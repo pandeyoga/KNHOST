@@ -221,7 +221,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
           </div>
           {plan.shortage > 0.01 && (
             <p className="mb-2 rounded-md bg-[#FFF7EF] px-2 py-1.5 text-[10.5px] text-[#8C4A00]">
-              Kurang <b>{formatQty(plan.shortage)}</b> — sisanya akan tercatat sebagai <b>backorder</b> (menunggu stok).
+              Kurang <b>{formatQty(plan.shortage)}</b> — sisanya menjadi <b>Pending</b> (menunggu barang).
             </p>
           )}
           {plan.excess > 0.01 && (

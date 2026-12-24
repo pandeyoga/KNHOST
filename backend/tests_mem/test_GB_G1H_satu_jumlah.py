@@ -121,5 +121,8 @@ async def test_tahap_kirim_selesai_saat_pesanan_dikirim(db, d):  # noqa: F811
     j = await svc.hitung(od)
     kirim = j["barang"][0]["tahap"][-1]
     assert (kirim["tahap"], kirim["keadaan"], kirim["perkiraan"], j["terlambat"]) == ("kirim", "selesai", "2026-01-04", False)
+    await db.special_orders.update_one({"id": od["id"]}, {"$set": {"perkiraan": {"tanggal": "2026-01-03", "mundur": {"dari": "2026-01-02", "ke": "2026-01-03"}}}})
+    ringkas = await svc.segarkan(od["id"])   # dikirim lewat dari perkiraan: bukan "mundur" lagi, sales tidak dikabari
+    assert (ringkas["mundur"], ringkas["terlambat"], await db.notifications.count_documents({"ref": {"$regex": od["id"]}})) == ({}, False, 0)
     belum = await svc.hitung({**od, "status": "ready", "status_history": od["status_history"][:1]})
     assert belum["barang"][0]["tahap"][-1]["keadaan"] == "berjalan" and belum["terlambat"]

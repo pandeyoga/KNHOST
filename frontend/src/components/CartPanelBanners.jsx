@@ -23,7 +23,7 @@ export default function CartPanelBanners({
                 <input data-testid="allow-backorder-checkbox" type="checkbox" className="h-3.5 w-3.5 accent-[#0058CC]"
                   checked={allowBackorder} onChange={(e) => setAllowBackorder(e.target.checked)} />
                 <span className="text-[11.5px] font-medium text-[#1C1C1E]">
-                  Izinkan backorder (reservasi stok tersedia sekarang, sisanya menunggu barang masuk)
+                  Tetap pesan: yang ada ditahan (Keep), sisanya Pending menunggu barang datang
                 </span>
               </label>
             </div>

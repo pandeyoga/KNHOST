@@ -62,8 +62,8 @@ test("Gudang: Kinerja Mitra Makloon (D-22) terbuka dengan izin server", () => {
  *    mendarat di bagian Badan Usaha. Kini tab sendiri milik modul Peran & Hak Akses (`view_resources` = permission).
  */
 const SERVER_GATED = { sales: ["inventory-lots"], manager: ["permission-matrix"] };
-// FIX-1 (audit B1b UI-48) — pencabutan sah yang tercatat di roleReach.test.js (ROLE_REACH_REMOVALS).
-const REMOVED = { warehouse_admin: ["my-desk"], sales_admin: ["my-desk"] };
+// Pencabutan sah yang tercatat di roleReach.test.js (ROLE_REACH_REMOVALS); kosong sejak Kotak Kerja melayani semua peran (G8-B).
+const REMOVED = {};
 // MN-T1 — id menu/hub yang kini mendarat di tab pertama lain di hub yang sama (tercatat di roleReach.test.js
 // `ROLE_REACH_RELANDED`); layar lamanya tetap diperiksa terjangkau.
 // KM-T2 — tab pertama SDM › Kinerja & Insentif kini Capaian (`incentive-capaian`).

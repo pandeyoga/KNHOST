@@ -36,7 +36,7 @@ test("stempel riwayat: ISO UTC → jam lokal; teks tanpa zona waktu apa adanya",
 });
 
 test("status dokumen tertaut OD tidak tampil sebagai kode mentah", () => {
-  expect(docStatus("waiting_stock")).toBe("Menunggu stok");
+  expect(docStatus("waiting_stock")).toBe("Pending (menunggu barang)");
   expect(docStatus("pending")).toBe("Belum diterima");
   expect(docStatus("approved")).toBe("Disetujui");
 });

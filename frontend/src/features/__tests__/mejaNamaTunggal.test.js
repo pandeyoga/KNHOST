@@ -4,7 +4,7 @@ import { PAGE_META, breadcrumbFor } from "../../config/navigationConfig";
 import { HUB_TABS } from "../../config/hubTabs";
 
 test.each([["sales-admin-desk", "Meja Admin Sales"], ["finance-desk", "Meja Keuangan"], ["md-desk", "Meja MD"],
-  ["my-desk", "Meja Saya"], ["warehouse-admin-desk", "Meja Gudang"], ["sample-admin-desk", "Meja Sample"]])("%s → %s", (v, nama) => {
+  ["my-desk", "Kotak Kerja"], ["warehouse-admin-desk", "Meja Gudang"], ["sample-admin-desk", "Meja Sample"]])("%s → %s", (v, nama) => {
   expect(PAGE_META[v].title).toBe(nama);
 });
 test("breadcrumb Meja Keuangan = judul = tab hub", () => {

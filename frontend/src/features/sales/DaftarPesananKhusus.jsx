@@ -103,7 +103,7 @@ export default function DaftarPesananKhusus({ hp = false, tahap, onTahap, onBuka
         footer={<PaginationBar {...d.pager} label="pesanan" testId={`${id.tabel}-halaman`}
           exportConfig={{ columns: UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, filename: "pesanan-khusus" }}
           exportSpec={{ dataset: "special_orders", label: "pesanan-khusus", search: d.q, sort: [{ key: "created_at", dir: "desc" }],
-            filters: [...(tahap === "terlambat" ? [["terlambat", "eq", true], ["status", "ne", "done"], ["status", "ne", "cancelled"]] : [["status", "eq", tahap]]), ["origin", asal === "special_order" ? "ne" : "eq", asal && "redesign"]] }} />} />
+            filters: [...(tahap === "terlambat" ? [["terlambat", "eq", true], ["status", "ne", "shipped"], ["status", "ne", "done"], ["status", "ne", "cancelled"]] : [["status", "eq", tahap]]), ["origin", asal === "special_order" ? "ne" : "eq", asal && "redesign"]] }} />} />
     </div>
   );
 }
