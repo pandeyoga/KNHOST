@@ -468,6 +468,11 @@
      "advanced": false
     },
     {
+     "id": "penyimpanan-foto",
+     "label": "Penyimpanan foto",
+     "advanced": false
+    },
+    {
      "id": "tanya-kn-teknis",
      "label": "Tanya KN: model & anggaran",
      "advanced": true
@@ -2239,6 +2244,10 @@
    "pengingat-dokumen",
    "pemberitahuan"
   ],
+  "ops.deleted_photo_retention_days": [
+   "sistem",
+   "penyimpanan-foto"
+  ],
   "rnd.lifecycle_enforcement": [
    "rnd",
    "boleh-dijual"
@@ -2780,6 +2789,38 @@
    "pesanan-khusus"
   ],
   "sales.special_order_multi_item_min": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_desain": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_labdip": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_sample": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_acc": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_bahan": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_makloon": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_qc": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_lama_kirim": [
    "penjualan",
    "pesanan-khusus"
   ],

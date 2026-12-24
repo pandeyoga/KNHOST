@@ -177,6 +177,8 @@ KA1_KUNCI = 6
 # BTP-1 — `sales.cancel_approval_when` (kapan pembatalan pesanan perlu persetujuan; izin bawaan `settings.manage`).
 BTP_KUNCI = 1
 LBT1_KUNCI = 1   # LB-T1 — sales.batas_bayar_hari
+# G9-A — `ops.deleted_photo_retention_days` (masa simpan foto terhapus di Cloudflare), berizin `integration.manage` (U04 saja).
+G9A_KUNCI = 1
 LB_R18_KUNCI = 1   # Lapor Bayar R18-c — sales.tenggang_sesudah_putusan_jam
 F1_KUNCI = 1   # F1 — sakelar kwitansi otomatis dari mutasi (bank.kwitansi_otomatis_mutasi)
 # G2-E (MK-3) — `makloon.rantai_artikel` + `makloon.tolak_produk_tanpa_tahap`, berizin modul makloon (U04 saja).
@@ -405,7 +407,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
         + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
-        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI
+        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + G9A_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

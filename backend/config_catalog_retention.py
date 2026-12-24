@@ -59,3 +59,14 @@ E("ops.digest_claims_retention_days", group="notifikasi", type="int", default=30
   impact="Tidak terlihat pengguna; hanya menjaga koleksi teknis tetap kecil.",
   example="30 → klaim lebih dari sebulan dihapus",
   consumers=_C_HARI, risk="low", related=_REL)
+
+# G9-A — Cloudflare R2 tidak punya "batal hapus": foto yang dihapus dipindah dulu, dibuang sesudah masa ini. Batas bawah
+# 14 hari = umur cadangan harian; di bawah itu, memulihkan cadangan bisa memunculkan foto yang berkasnya sudah tidak ada.
+E("ops.deleted_photo_retention_days", group="sistem", section="penyimpanan-foto", type="int", default=30, min=14, max=3650, step=1,
+  unit="hari", scopes=_G, permission=("integration", "manage"), bertanggal=False,
+  label="Masa simpan foto terhapus (hari)",
+  help="Foto yang dihapus pengguna tidak langsung hilang dari Cloudflare. Fotonya disimpan dulu selama sekian hari, lalu "
+       "dibuang otomatis tiap malam.",
+  impact="Lebih pendek = tempat di Cloudflare lebih cepat kosong, tetapi foto yang terhapus tanpa sengaja lebih cepat hilang.",
+  example="30 → foto yang dihapus 1 Maret masih bisa dikembalikan sampai 31 Maret",
+  consumers=("services/penyimpanan_foto.py",), risk="medium")
