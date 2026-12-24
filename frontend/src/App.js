@@ -214,7 +214,7 @@ function App() {
   });
   // Klasifikasi view (SSOT di navigationConfig): coming-soon & halaman landing role.
   const isComingSoon = isComingSoonView(activeView);
-  const showHomeWidgets = isHomeView(activeView);
+  const showHomeWidgets = isHomeView(activeView) && activeView !== "reports";   // G7-L7 — Analitik memuat angka ini di layarnya sendiri
 
   const nav = navGroups; // passed to new Sidebar (groups prop)
   // Poin 11 — highlight sidebar SELALU turunan dari activeView (cegah desync saat navigasi non-sidebar).

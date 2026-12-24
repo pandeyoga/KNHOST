@@ -17,10 +17,21 @@
  *   · `embedded` (di dalam tab inbox: judul "Matriks divisi").
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, Check, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { Check, ExternalLink, X } from "lucide-react";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
-import useListSearch from "@/hooks/useListSearch";
-import { formatCurrency } from "../../utils/formatters";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import ListToolbar from "../../components/ListToolbar";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
+import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
+import { lamaTunggu, nadaTunggu } from "./queueActions";
+import { formatCurrency, formatDate } from "../../utils/formatters";
 import { actorLabel } from "../../utils/actorLabel";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
@@ -28,7 +39,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { approveSpecialOrder, rejectSpecialOrder, decisionErrorText } from "../../services/approvalDecisions";
 import { apiErr, approvalMatrixLog, myApprovalQueue } from "./approvalsMatrixApi";
-import { STAGE_META, StageCard, ChainPills, EnforcementPills, ApprovalLogSection, fmtDate } from "./myApprovalsParts";
+import { STAGE_META, ChainPills, EnforcementPills, ApprovalLogSection } from "./myApprovalsParts";
 import MyApprovalDecisionModal from "./MyApprovalDecisionModal";
 
 /** Baris PO Custom matriks → bentuk pesanan yang dipakai dialog bersama. */
@@ -49,6 +60,7 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
   const [msg, setMsg] = useState(null);
   const [modal, setModal] = useState(null);   // {item, action:'approve'|'reject'}
   const [busyId, setBusyId] = useState("");
+  const [bukaId, setBukaId] = useState("");
 
   const params = useMemo(() => {
     const p = {};
@@ -73,7 +85,11 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
     }
   }, [params, onlyViolations]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    window.addEventListener(MUAT_ULANG_EVENT, load);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, load);
+  }, [load]);
 
   // G5-22 — pengaju dulu tampil sebagai email mentah ("admin@kainnusantara.id"); kini nama (email di tooltip).
   const [userNames, setUserNames] = useState({});
@@ -93,8 +109,10 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
   };
 
   const items = (data?.items || []).filter((it) => !stage || it.stage === stage);
-  const srch = useListSearch(items, (it) => [it.number, it.title, it.doc_number, it.label, it.summary, it.requester_name, it.stage_label],
-    { testId: "my-approvals", placeholder: "Cari nomor / judul / pengaju…" });
+  const d = useDaftarLokal(items, (it) => [it.number, it.title, it.customer_name, it.doc_number, it.label, it.summary, it.requester_name, it.stage_label],
+    { reset: stage });
+  const kunci = (it) => `${it.stage}-${it.id}-${it.step_seq || 0}`;
+  const dibuka = (data?.items || []).find((it) => kunci(it) === bukaId) || null;
   const counts = data?.counts || {};
 
   async function decide(item, action) {
@@ -112,195 +130,101 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
     } finally { setBusyId(""); }
   }
 
-  const renderActions = (it, sfx = "") => {
-    const isSample = it.stage === "sample_acc";
-    return (
-      <>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!isSample && (
-            <>
-              <button className="primary-button !h-7 !px-2 !text-[11px]"
-                disabled={!it.can_decide || busyId === it.id}
-                data-testid={`my-approvals-approve-${sfx}${it.id}`}
-                onClick={() => decide(it, "approve")}>
-                <Check size={12} /> Setujui
-              </button>
-              <button className="danger-button !h-7 !px-2 !text-[11px]"
-                disabled={!it.can_decide || busyId === it.id}
-                data-testid={`my-approvals-reject-${sfx}${it.id}`}
-                onClick={() => decide(it, "reject")}>
-                <X size={12} /> Tolak
-              </button>
-            </>
-          )}
-          <button className="secondary-button !h-7 !px-2 !text-[11px]"
-            data-testid={`my-approvals-open-${sfx}${it.id}`}
-            onClick={() => openView(it.view)}>
-            Buka <ArrowRight size={12} />
-          </button>
-        </div>
-        {isSample && (
-          <p className="mt-1 max-w-[240px] text-[11px] text-[#8E8E93]">
-            Keputusan sample memilih pemenang + harga — dilakukan di layar Permintaan Sample.
-          </p>
-        )}
-        {!it.can_decide && (it.block_reasons || []).length > 0 && (
-          <p className="mt-1 max-w-[260px] text-[11px] font-medium text-[#C0392B]"
-            data-testid={`my-approvals-blocked-${sfx}${it.id}`}>
-            <AlertTriangle size={10} className="mr-1 inline" />
-            {it.block_reasons[0]}
-          </p>
-        )}
-      </>
-    );
-  };
+  const alasan = (it) => (!it.can_decide && (it.block_reasons || [])[0]) || "";
+  const tombolPutusan = (it, sfx = "", kecil = true) => (
+    <>
+      <Button kecil={kecil} jenis={kecil ? "biasa" : "bahaya"} icon={kecil ? null : X} disabled={!it.can_decide || busyId === it.id} title={alasan(it) || undefined}
+        testId={`my-approvals-reject-${sfx}${it.id}`} onClick={() => decide(it, "reject")}>Tolak</Button>
+      <Button kecil={kecil} jenis={kecil ? "biasa" : "utama"} icon={kecil ? null : Check} sibuk={busyId === it.id} disabled={!it.can_decide} title={alasan(it) || undefined}
+        testId={`my-approvals-approve-${sfx}${it.id}`} onClick={() => decide(it, "approve")}>Setujui</Button>
+    </>
+  );
+  // ACC Sample memilih pemenang + harga → selalu di layar Permintaan Sample. Yang tidak boleh diputus menulis alasannya.
+  const aksiBaris = (it) => (it.stage === "sample_acc" ? (
+    <Button kecil testId={`my-approvals-open-${it.id}`} onClick={() => openView(it.view)}>Pilih pemenang</Button>
+  ) : it.can_decide ? <span className="inline-flex items-center gap-1.5">{tombolPutusan(it)}</span> : (
+    <span className="inline-block max-w-[190px] truncate align-middle text-fs-12 text-kn-danger-text" title={alasan(it)}
+      data-testid={`my-approvals-blocked-${it.id}`}>{alasan(it) || "Belum bisa diputus"}</span>
+  ));
+  const pengaju = (it) => (
+    <span title={it.requester_account || (String(it.requester || "").includes("@") ? it.requester : undefined)}
+      data-testid={`my-approvals-requester-${it.id}`}>{personText(it.requester)}</span>
+  );
+  const tahap = (it) => STAGE_META[it.stage]?.label || it.stage_label || it.stage;
+  const kolom = [
+    { key: "number", header: "Dokumen", mobile: "title",
+      render: (it) => <><span className="font-semibold">{it.number}</span>{it.step_seq ? <span className="ml-1 text-kn-text-2">langkah {it.step_seq}</span> : null}</> },
+    { key: "stage", header: "Tahap", mobile: "badge", lebar: 130, render: (it) => <span title={tahap(it)}>{tahap(it)}</span> },
+    { key: "title", header: "Keterangan", mobile: "subtitle", lebar: 180, render: (it) => { const t = [it.title, it.customer_name].filter(Boolean).join(" · "); return <span title={t}>{t}</span>; } },
+    { key: "requester", header: "Pengaju", lebar: 110, render: pengaju },
+    { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (it) => (it.amount ? formatCurrency(it.amount) : null) },
+    { key: "days_waiting", header: "Menunggu", align: "right",
+      render: (it) => <span className={nadaTunggu(it.days_waiting)}>{lamaTunggu(it.days_waiting)}</span> },
+  ];
+  const CSV = [{ key: "number", header: "Dokumen" }, { header: "Tahap", get: tahap }, { key: "title", header: "Keterangan" },
+    { key: "customer_name", header: "Pelanggan" }, { header: "Pengaju", get: (it) => personText(it.requester) },
+    { key: "amount", header: "Nilai", type: "num" }, { key: "days_waiting", header: "Menunggu (hari)", type: "num" },
+    { key: "required_roles_label", header: "Pemutus" }];
 
   return (
-    <div className="grid gap-3" data-testid="my-approvals-view">
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
-        testId="my-approvals-error" />
+    <div data-testid="my-approvals-view">
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="my-approvals-error" />
+      <div className="mb-1 flex items-center gap-1">
+        <h2 className="text-fs-14 font-semibold text-kn-text" data-testid="my-approvals-title">{embedded ? "Matriks divisi" : "Persetujuan Saya"}</h2>
+        <HelpTip text="Dokumen yang menunggu keputusan menurut matriks persetujuan divisi: ACC desain, ACC sample, PO custom, permintaan pembelian, dan klaim selisih makloon. Setiap keputusan tercatat di jejak persetujuan." />
+      </div>
+      <EnforcementPills cfg={data?.config || {}} actorRole={data?.actor?.role_label || currentUser?.role} />
+      {msg && (
+        <div data-testid="my-approvals-msg" role="status" className={`notice-bar mb-2 ${msg.ok ? "success" : "danger"}`}><span>{msg.text}</span></div>
+      )}
 
-      {/* ── Kepala + status penegakan ──────────────────────────────── */}
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={16} className="text-[#1B7F4B]" />
-            <h2 data-testid="my-approvals-title">{embedded ? "Matriks divisi" : "Persetujuan Saya"}</h2>
-          </div>
-          <button className="secondary-button shrink-0 whitespace-nowrap" onClick={load} data-testid="my-approvals-refresh">
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-          </button>
-        </div>
-        <div className="section-body">
-          <p className="text-[11.5px] text-[#6B6B73]">
-            Dokumen yang menunggu keputusan Anda menurut <strong>matriks persetujuan
-            divisi</strong> — ACC desain, ACC sample, PO custom, permintaan pembelian, dan klaim
-            selisih makloon. Keputusan tercatat di jejak persetujuan.
-          </p>
-          <EnforcementPills cfg={data?.config || {}} actorRole={data?.actor?.role_label || currentUser?.role} />
-          {msg && (
-            <p data-testid="my-approvals-msg"
-              className={`mt-2 rounded-md px-2.5 py-1.5 text-[11.5px] font-medium ${
-                msg.ok ? "bg-[#E9F7EF] text-[#1B7F4B]" : "bg-[#FDECEA] text-[#C0392B]"}`}>
-              {msg.text}
-            </p>
-          )}
-        </div>
-      </section>
-
-      {/* ── Kartu per tahap (saringan) ─────────────────────────────── */}
-      <section className="section-card">
-        <div className="section-head">
-          <h2>Antrean per Tahap</h2>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-[#6B6B73]" data-testid="my-approvals-summary">
-              {data?.total || 0} menunggu · {data?.actionable || 0} bisa Anda putuskan
-            </span>
-            {stage && (
-              <button className="secondary-button" data-testid="my-approvals-clear-filter"
-                onClick={() => setStage("")}>Tampilkan semua</button>
-            )}
-          </div>
-        </div>
-        <div className="section-body">
-          <div className="grid gap-2.5 grid-cols-2 lg:grid-cols-5">
-            {(data?.stages || []).map((s) => (
-              <StageCard key={s.stage} stage={s.stage} count={counts[s.stage] || 0}
-                active={stage === s.stage}
-                onClick={() => setStage(stage === s.stage ? "" : s.stage)} />
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Daftar antrean ─────────────────────────────────────── */}
-      <section className="section-card">
-        <div className="section-head"><h2>Dokumen Menunggu ({items.length})</h2></div>
-        <div className="section-body">
-          {srch.toolbar}
-          {loading && !data ? (
-            <p className="py-8 text-center text-[12px] text-[#6B6B73]">Memuat antrean…</p>
-          ) : srch.shown.length === 0 ? (
-            <p className="py-8 text-center text-[12px] text-[#9A9BA3]"
-              data-testid="my-approvals-empty">
-              Tidak ada dokumen yang menunggu keputusan pada saringan ini. 🎉
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-[12px] sm:min-w-[980px]"
-                data-testid="my-approvals-list">
-                <thead>
-                  <tr className="text-[10px] uppercase text-[#8E8E93]">
-                    <th className="py-1.5 pr-3 font-bold">Tahap</th>
-                    <th className="py-1.5 pr-3 font-bold">Dokumen</th>
-                    <th className="py-1.5 pr-3 font-bold">Pengaju</th>
-                    <th className="py-1.5 pr-3 text-right font-bold">Nilai</th>
-                    <th className="py-1.5 pr-3 font-bold">Menunggu</th>
-                    <th className="py-1.5 pr-3 font-bold">Tingkat</th>
-                    <th className="hidden py-1.5 font-bold sm:table-cell">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F4F5F7]">
-                  {srch.pageRows.map((it) => {
-                    const meta = STAGE_META[it.stage] || {};
-                    const Icon = meta.icon || ShieldCheck;
-                    return (
-                      <tr key={`${it.stage}-${it.id}-${it.step_seq || 0}`} data-testid={`my-approvals-row-${it.id}`}
-                        className="align-top">
-                        <td className="py-2 pr-3">
-                          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold"
-                            style={{ background: meta.bg, color: meta.fg }}>
-                            <Icon size={11} /> {meta.label || it.stage}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3">
-                          <div className="font-semibold text-[#1C1C1E]">{it.number}{it.step_seq ? <span className="ml-1 text-[10px] font-normal text-[#8E8E93]">langkah {it.step_seq}</span> : null}</div>
-                          <div className="text-[11px] text-[#6B6B73]">{it.title}</div>
-                          {it.customer_name && (
-                            <div className="text-[11px] text-[#8E8E93]">{it.customer_name}</div>
-                          )}
-                          {/* Audit UI 24 Okt (001, HP) — di HP aksi tampil di bawah dokumen; kolom Aksi hanya ≥ sm. */}
-                          <div className="mt-1.5 sm:hidden" data-testid={`my-approvals-actions-m-${it.id}`}>{renderActions(it, "m-")}</div>
-                        </td>
-                        <td className="py-2 pr-3 text-[11.5px] text-[#4A4B52]">
-                          {/* Fase 4 · R5 — server kini mengirim NAMA (`requester`) + akun asli (`requester_account`). */}
-                          <span title={it.requester_account || (String(it.requester || "").includes("@") ? it.requester : undefined)}
-                            data-testid={`my-approvals-requester-${it.id}`}>{personText(it.requester)}</span>
-                          <div className="text-[11px] text-[#9A9BA3]">{fmtDate(it.created_at)}</div>
-                        </td>
-                        <td className="py-2 pr-3 text-right font-semibold text-[#1C1C1E]">
-                          {it.amount ? formatCurrency(it.amount) : "—"}
-                        </td>
-                        <td className="py-2 pr-3">
-                          <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
-                            it.days_waiting >= 3 ? "bg-[#FDECEA] text-[#C0392B]"
-                              : "bg-[#EEF1F5] text-[#4A4B52]"}`}>
-                            {it.days_waiting > 0 ? `${it.days_waiting} hari` : "< 1 hari"}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3">
-                          <ChainPills chain={it.approval_chain} level={it.level}
-                            total={it.levels_total} label={it.level_label} />
-                          <div className="mt-1 text-[10px] text-[#8E8E93]">
-                            perlu: {it.required_roles_label}
-                          </div>
-                        </td>
-                        <td className="hidden py-2 sm:table-cell">{renderActions(it)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </section>
+      <ListToolbar testId="my-approvals-bar"
+        count={<span data-testid="my-approvals-summary">{data?.total || 0} menunggu, {data?.actionable || 0} bisa Anda putuskan</span>}>
+        <SearchInput value={d.q} onChange={d.setQ} placeholder="Cari nomor, judul, atau pengaju" testId="my-approvals-search" />
+        <FilterSelect testId="my-approvals-stage" ariaLabel="Tahap" value={stage} onChange={setStage}
+          options={[{ key: "", label: "Semua tahap", count: data?.total || 0 },
+            ...(data?.stages || []).map((s) => ({ key: s.stage, label: STAGE_META[s.stage]?.label || s.stage, count: counts[s.stage] || 0 }))]} />
+      </ListToolbar>
+      <ResponsiveTable testId="my-approvals-list" columns={kolom} rows={d.pageRows} rowKey={kunci} rowTestId={(it) => `my-approvals-row-${it.id}`}
+        loading={loading && !data} what="dokumen" activeKey={bukaId || undefined} onRowClick={(it) => setBukaId(kunci(it))} actions={aksiBaris} stickyActions
+        empty={(
+          <EmptyState compact testId="my-approvals-empty" title="Tidak ada yang menunggu keputusan di pilihan ini."
+            actionLabel={stage || d.q ? "Tampilkan semua" : undefined} onAction={stage || d.q ? () => { setStage(""); d.setQ(""); } : undefined} />
+        )}
+        footer={d.shown.length > 0 && (
+          <PaginationBar {...d.pager} testId="my-approvals-pager" label="dokumen"
+            exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: "matriks-divisi" }} />
+        )} />
 
       <ApprovalLogSection rows={logRows} onlyViolations={onlyViolations} onToggleViolations={setOnlyViolations} />
 
+      <DetailPopup open={!!dibuka && !modal} onClose={() => setBukaId("")} testId="my-approvals-detail" maxWidth="max-w-xl"
+        title={dibuka?.number} subtitle={dibuka ? tahap(dibuka) : ""}
+        footer={dibuka && (
+          <>
+            <Button icon={ExternalLink} testId={`my-approvals-open-d-${dibuka.id}`} onClick={() => openView(dibuka.view)}>Buka layarnya</Button>
+            {dibuka.stage !== "sample_acc" && tombolPutusan(dibuka, "d-", false)}
+          </>
+        )}>
+        {dibuka && (
+          <div className="grid gap-3">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-fs-13">
+              {[["Keterangan", dibuka.title], ["Pelanggan", dibuka.customer_name], ["Pengaju", personText(dibuka.requester)], ["Diajukan", formatDate(dibuka.created_at)],
+                ["Nilai", dibuka.amount ? formatCurrency(dibuka.amount) : ""], ["Menunggu", lamaTunggu(dibuka.days_waiting)],
+                ["Tingkat", <ChainPills key="t" chain={dibuka.approval_chain} level={dibuka.level} total={dibuka.levels_total} label={dibuka.level_label} />],
+                ["Pemutus", dibuka.required_roles_label]].filter(([, v]) => v).map(([k, v]) => (
+                <div key={k}><dt className="text-fs-12 text-kn-text-2">{k}</dt><dd className="text-kn-text">{v}</dd></div>
+              ))}
+            </dl>
+            {dibuka.stage === "sample_acc" && <p className="text-fs-13 text-kn-text-2">Keputusan sample memilih pemenang dan harga, dilakukan di layar Permintaan Sample.</p>}
+            {!dibuka.can_decide && (dibuka.block_reasons || []).map((r) => <p key={r} className="notice-bar danger">{r}</p>)}
+          </div>
+        )}
+      </DetailPopup>
+
       <MyApprovalDecisionModal modal={modal} requesterText={personText}
         onClose={() => setModal(null)}
-        onDone={async (text) => { setModal(null); setMsg({ ok: true, text }); await load(); }} />
+        onDone={async (text) => { setModal(null); setBukaId(""); setMsg({ ok: true, text }); await load(); }} />
     </div>
   );
 }

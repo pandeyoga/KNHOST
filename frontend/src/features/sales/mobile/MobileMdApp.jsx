@@ -15,7 +15,7 @@ import { susunTab } from "../../mobile/mobileTabs";
 import { useSubhalaman } from "./subpageBack";
 import MobileShell from "../../mobile/MobileShell";
 import MobileAccountMenu from "../../mobile/MobileAccountMenu";
-import { notifLink } from "../../mobile/notifText";
+import { notifLink, bukaDokumenNotif } from "../../mobile/notifText";
 import { MobileDesignRequests, MobileMdDesk, MobileMdProducts, MobilePoWatch, MobilePurchaseRequisitions, MobileRndSamples, mdRowTarget } from "./MobileMdViews";
 import { MobilePricelist } from "./MobileSalesNative";
 import { MobilePriceStatus } from "./MobileExtraViews";
@@ -91,7 +91,7 @@ export default function MobileMdApp(props) {
     if (!link) return false;
     if (link === "purchase-requisitions") go({ sub: "pr", id: n.action_id });
     else if (NOTIF_TAB[link]) go({ tab: NOTIF_TAB[link], id: n.action_id || null });
-    else onOpenFull?.(link, link);
+    else if (!bukaDokumenNotif(n, { role: user?.role, onOpenDocument: props.onOpenDocument })) onOpenFull?.(link, link);
     return true;
   };
   const tabs = susunTab(user, {

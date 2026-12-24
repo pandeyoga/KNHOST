@@ -13,6 +13,7 @@
  *   · `ids(board)` → `{ testIdBase, rowTestIdBase, gotoTestId }` · `look(board, look)` → `{ title, emptyText }`
  *   (penimpa teks per beranda, mis. "· pelanggan Anda") · `className`.
  */
+import { CheckCircle2 } from "lucide-react";
 import WaitingQueueBoard from "../../components/WaitingQueueBoard";
 import { useAppNav } from "../../context/AppNavContext";
 import { boardLook, boardRowLink, isLinkBoard, LINK_BOARD_PRESET } from "../../config/waitingBoards";
@@ -23,9 +24,15 @@ export default function HomeWaitingBoards({
 }) {
   const nav = useAppNav();
   const openDoc = onOpenDocument || nav.openDocument;
+  // Papan kosong cukup namanya dalam satu baris; papan yang belum/tidak terbaca tetap digambar utuh (B5: bukan kabar baik).
+  const terbaca = !loading && !unreadable;
+  const berisi = terbaca ? boards.filter((b) => (b.count ?? (b.rows || []).length) > 0) : boards;
+  const kosong = terbaca ? boards.filter((b) => !berisi.includes(b)) : [];
+  const judulPapan = (b) => { const l = boardLook(b.key); return (lookOverride ? lookOverride(b, l).title : "") || l.title || b.label; };
+  if (boards.length === 0) return null;
   return (
     <div className={className} data-testid={testId}>
-      {boards.map((b) => {
+      {berisi.map((b) => {
         const look = boardLook(b.key);
         const asLink = isLinkBoard(b.key);
         const own = ids ? ids(b) : {};
@@ -48,6 +55,12 @@ export default function HomeWaitingBoards({
             testIdBase={own.testIdBase} rowTestIdBase={own.rowTestIdBase} gotoTestId={own.gotoTestId} />
         );
       })}
+      {kosong.length > 0 && (
+        <p className="flex items-start gap-1.5 text-fs-13 text-kn-text-2" data-testid={testId ? `${testId}-kosong` : undefined}>
+          <CheckCircle2 size={16} className="mt-px shrink-0 text-kn-success-text" aria-hidden="true" />
+          <span>Tidak ada yang menunggu: {kosong.map(judulPapan).join(", ")}.</span>
+        </p>
+      )}
     </div>
   );
 }

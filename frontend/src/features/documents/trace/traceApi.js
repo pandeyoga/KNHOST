@@ -17,12 +17,8 @@ export const UPSTREAM_RELS = [
   "replaces", "journal_of",
 ];
 
-/** Nada warna per keluarga relasi — memakai palet yang sudah dipakai repo. */
-export const REL_TONE = {
-  upstream: { fg: "#0058CC", bg: "#EFF4FF", label: "Asal-usul" },
-  downstream: { fg: "#1B7A43", bg: "#E5F6EC", label: "Turunan" },
-  correction: { fg: "#9B1C1C", bg: "#FDE2E2", label: "Koreksi" },
-};
+/** Nada lencana per keluarga relasi (`StatusBadge tone`): asal-usul = info, turunan = hijau, koreksi = merah. */
+const REL_TONE = { upstream: "info", downstream: "success", correction: "danger" };
 
 export function relFamily(rel) {
   if (["corrects", "corrected_by", "reverses", "reversed_by", "amends", "amended_by",
@@ -33,6 +29,9 @@ export function relFamily(rel) {
 export function relTone(rel) {
   return REL_TONE[relFamily(rel)] || REL_TONE.downstream;
 }
+
+/** Nomor yang layak dibaca: dokumen lama tanpa nomor dijawab server dengan kode acaknya → tulis "Tanpa nomor". */
+export const nomorDok = (n) => (n?.number && n.number !== n.doc_id ? n.number : "Tanpa nomor");
 
 /**
  * PK-17 (K-18) — server mengosongkan nominal dokumen yang modul sumbernya tidak boleh dilihat peran pembaca

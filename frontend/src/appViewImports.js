@@ -21,7 +21,6 @@ export const OperationsView = lazy(() => import("./features/wms/OperationsView")
 // atas tetap ada sebagai antrean karantina; dokumennya hidup di layar ini.
 export const QcHubView = lazy(() => import("./features/inspections/QcHubView"));
 export const InspectionsView = lazy(() => import("./features/inspections/InspectionsView"));
-export const DocumentsView = lazy(() => import("./features/documents/DocumentsView"));
 export const AdminView = lazy(() => import("./features/admin/AdminView"));
 export const CostingView = lazy(() => import("./features/costing/CostingView"));
 export const ARAgingView = lazy(() => import("./features/finance/ARAgingView"));

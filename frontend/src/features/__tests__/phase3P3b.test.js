@@ -131,7 +131,7 @@ test("D-17: Analitik › Ringkasan tanpa widget pesanan ganda — kartu tautan k
   expect(host.textContent).not.toContain("Pelanggan Teratas");
   const urls = mockGet.mock.calls.map(([u]) => u);
   expect(urls.some((u) => /reservation-funnel|top-customers|order-velocity/.test(u))).toBe(false);
-  expect(host.textContent).toContain("Utilisasi Gudang");
+  expect(host.textContent).toContain("Isi gudang");   // G7-L7: judulnya bahasa sehari-hari, isinya sama
 });
 
 // ── D-14 ────────────────────────────────────────────────────────────────────

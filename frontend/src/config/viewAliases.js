@@ -161,6 +161,11 @@ export const VIEW_ALIASES = {
   // KA-9 — tarif, bawaan komisi, dan jenjang kini di tab Skema & Tarif (`incentive-scheme`), bukan Target & Aturan.
   "incentive-rates": { to: "incentive-scheme", nav: "hr-kpi-hub", label: "Komisi Otomatis", since: "KA-9" },
   "incentive-schemes": { to: "incentive-scheme", nav: "hr-kpi-hub", label: "Skema Insentif (Arsip)", since: "KA-9" },
+
+  // ── G7-L7 — Cetak PDF & Label dilebur ke Pusat Dokumen (docs/gelombang-besar/hasil/G7-L7.md): alamat lama membuka daftar
+  // dokumen dengan jendela "Buat label produk". Rute cadangan `activeView === "documents"` tetap; id lama tetap di access_modules
+  // (hidden_views peran kustom menyembunyikan butirnya lewat `canOpen("documents")`).
+  documents: { to: "document-center", nav: "document-center", preset: { section: "label" }, label: "Cetak PDF & Label", since: "G7-L7" },
 };
 
 /** Alias untuk `view` → `{ from, to, nav, preset, label, since, legacy }`, atau null bila bukan alias. */

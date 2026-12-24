@@ -141,3 +141,17 @@ async def test_T7_U5_meja_sales_ditolak_dan_kartu_pemasok():
         assert {r["entity_id"]: r["due_soon_days"] for r in dua["payables"]["by_entity"]} == {eid: 10, lain: 7}
     finally:
         await _pulih("sales.meja_ditolak_hari")
+
+
+async def test_T7_U6_sisa_pembulatan_tidak_ditagih():
+    """Sisa Rp 0,50 atau Rp 1 bukan pekerjaan penagihan Meja Admin Sales; batasnya pengaturan pembulatan yang sudah ada."""
+    from services import work_desk_service as wd
+    eid = await pt_uji(f"G2DT7F{next(_urut)}")
+    rows = [{"order_id": o, "entity_id": eid, "outstanding": v} for o, v in
+            (("setengah", 0.5), ("satu", 1), ("dua", 2), ("besar", 250000), ("nol", None))]
+    assert [r["order_id"] for r in await wd._tanpa_sisa_pembulatan(rows)] == ["dua", "besar"]
+    await _atur("finance.rounding_tolerance_rupiah", 0)
+    try:
+        assert [r["order_id"] for r in await wd._tanpa_sisa_pembulatan(rows)] == ["setengah", "satu", "dua", "besar"]
+    finally:
+        await _pulih("finance.rounding_tolerance_rupiah")

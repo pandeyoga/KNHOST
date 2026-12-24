@@ -6,7 +6,7 @@ import MobileCart from "./MobileCart";
 import MobileOrders from "./MobileOrders";
 import MobileMore from "./MobileMore";
 import MobileShell from "../../mobile/MobileShell";
-import { notifLink } from "../../mobile/notifText";
+import { notifLink, bukaDokumenNotif } from "../../mobile/notifText";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
 import { susunTab } from "../../mobile/mobileTabs";
 import PosStartGate, { loadPosCtx, savePosCtx } from "../../pos/PosStartGate";
@@ -55,10 +55,12 @@ export default function MobileSalesApp(props) {
   // Lonceng (kerangka v2): tautan notifikasi → layar HP bila ada, selain itu tampilan penuh. false = lembar tetap.
   const openNotif = (n) => {
     const link = notifLink(n);
-    if (!link) return false;
+    if (n.doc?.ref_type === "sales_order" && n.doc.ref_id) { openOrder(n.doc.ref_id); return true; }
+    if (!link) return bukaDokumenNotif(n, { role: user?.role, onOpenDocument: props.onOpenDocument });
     if (n.type === "turn" && isAdmin) { setTab("home"); return true; }
     if (NOTIF_ORDERS.includes(link)) { if (String(n.action_id || "").startsWith("so_")) openOrder(n.action_id); else setTab("orders"); return true; }
     if (NOTIF_SUB[link]) { openSubWith(NOTIF_SUB[link], n.action_id ? { id: n.action_id } : null); return true; }
+    if (bukaDokumenNotif(n, { role: user?.role, onOpenDocument: props.onOpenDocument })) return true;
     onOpenFull?.(link, link);
     return true;
   };

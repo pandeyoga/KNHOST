@@ -18,8 +18,9 @@ export const ketKosong = (since) => (since === "disahkan"
   ? "Slip muncul setelah penggajian disahkan." : "Slip muncul setelah gaji dibayar.");
 
 const GRUP_SLIP = ["pendapatan", "potongan"];
+// Lebar kolom terakhir tetap (dua tombol) supaya judul kolom segaris dengan isinya.
 const BARIS = "grid-cols-2 gap-x-3 gap-y-1 items-center "
-  + "sm:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto]";
+  + "sm:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.1fr)_minmax(0,1fr)_184px]";
 
 function StatusBayar({ slip, testId }) {
   if (slip.paid_date || slip.status === "paid") {
@@ -45,7 +46,7 @@ export function SlipRincian({ slip, testId }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {groups.map((g) => (
           <div key={g.key} data-testid={`${testId}-${g.key}`}>
-            <p className="text-fs-12 font-bold uppercase text-kn-text-2 mb-1">{g.label}</p>
+            <p className="text-fs-12 font-semibold text-kn-text-2 mb-1">{g.label}</p>
             {g.rows.length === 0 ? (
               <p className="text-fs-13 text-kn-text-2">—</p>
             ) : g.rows.map((c, i) => (
@@ -133,7 +134,7 @@ export function MyPayslipCard() {
                   Periode {formatPeriod(latest.period)}{latest.run_type && latest.run_type !== "regular" ? ` · ${runTypeLabel(latest.run_type)}` : ""}
                 </p>
                 <p className="text-fs-12 text-kn-text-2 mt-1">Gaji bersih diterima</p>
-                <p className="text-fs-24 font-bold tabular-nums text-kn-action" data-testid="ess-payslip-latest-net">{rp(latest.net)}</p>
+                <p className="text-fs-20 font-semibold tabular-nums text-kn-text" data-testid="ess-payslip-latest-net">{rp(latest.net)}</p>
                 <p className="text-fs-13 text-kn-text-2 mt-0.5" data-testid="ess-payslip-latest-paid">
                   {latest.paid_date ? `Dibayar ${formatDate(latest.paid_date)}` : "Belum dibayar"}
                 </p>
@@ -151,7 +152,7 @@ export function MyPayslipCard() {
                   onChange={(y) => y && y !== year && load(y)}
                   options={years.map((y) => ({ key: y, label: String(y) }))} />
               </div>
-              <div className={`hidden sm:grid ${BARIS} text-fs-12 font-bold uppercase text-kn-text-2 pb-1 border-b border-kn-divider`}>
+              <div className={`hidden sm:grid ${BARIS} text-fs-12 font-semibold text-kn-text-2 pb-1 border-b border-kn-divider`}>
                 <span>Periode</span><span>Jenis</span><span>Dibayar</span><span className="text-right">Gaji bersih</span><span className="sr-only">Aksi</span>
               </div>
               {loading ? (

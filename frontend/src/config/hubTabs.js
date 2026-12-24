@@ -303,8 +303,7 @@ export const HUB_TABS = {
   "document-center": [
     { view: "document-center", label: "Daftar Dokumen",  roles: ["admin", "sales", "manager", "warehouse"] },
     { view: "doc-trace",       label: "Jejak Dokumen",   roles: ["admin", "sales", "manager", "warehouse"] },
-    // 2026-10 — "Pusat Cetak" (menu terpisah) digabung ke sini: satu pintu dokumen.
-    { view: "documents",       label: "Cetak PDF & Label", roles: ["admin", "sales", "manager", "warehouse"] },
+    // G7-L7 — tab "Cetak PDF & Label" (`documents`) dilebur ke Daftar Dokumen: menu Lainnya › Buat label produk (alias viewAliases).
   ],
   // IA 2026-10 (B11) — dua dasbor keuangan dalam satu pintu. MN-T1 — "Beranda Keuangan": + Meja Keuangan sebagai tab
   // pertama "Meja Keuangan" (dulu menu lepas & butir Meja Peran). Finance lewat ROLE_NAV.

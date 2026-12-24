@@ -22,7 +22,7 @@ import { configDeepLinkTarget } from "./hooks/useDeepLinks";
 
 // ── Lazy views (dipisah per chunk) — daftar di ./appViewImports.js (fase 3 · P1, batas 500 baris) ──
 import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView, OperationsView, QcHubView, InspectionsView,
-  DocumentsView, AdminView, CostingView, ARAgingView, BankAccountsView,
+  AdminView, CostingView, ARAgingView, BankAccountsView,
   BankReconciliationView, FinanceCasesView, FixedAssetsView, ProductionView, SchedulerView, ChartOfAccounts,
   GeneralLedger, GroupConsolidationView, FinancialStatementsView, ClosingView, PeriodUnlockView,
   PostingFailuresView, BiFinanceView, FinanceTowerView, ProfitabilityView, CashFlowForecastView, BudgetView,
@@ -90,7 +90,6 @@ export default function AppViewRouter(props) {
     rndFocus, onRndFocusConsumed,
     caseFocus, onCaseFocusConsumed,
     logisticsFocus, onLogisticsFocusConsumed,
-    lastDocument, lastLabel,
   } = props;
   const [catalogFocus, setCatalogFocus] = useState(null);
   useEffect(() => {
@@ -175,7 +174,8 @@ export default function AppViewRouter(props) {
           `doc-templates-basic` = alias (viewAliases.js); rute cadangan tetap merender layar utama tab dasar. */}
       {activeView === "doc-templates-basic" && <DocTemplatesView {...docTplProps} initialTab="dasar" />}
       {activeView === "pdf-templates" && <DocTemplatesView {...docTplProps} />}
-      {activeView === "document-center" && <DocumentCenter currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
+      {/* G7-L7 — alamat lama `documents` (Cetak PDF & Label) = Pusat Dokumen dengan jendela "Buat label produk" terbuka. */}
+      {(activeView === "document-center" || activeView === "documents") && <DocumentCenter currentUser={user} selectedEntity={selectedEntity} entities={entities} products={data.products || []} bukaLabel={activeView === "documents"} />}
       {activeView === "doc-trace" && (
         <DocTraceView
           currentUser={user}
@@ -196,7 +196,7 @@ export default function AppViewRouter(props) {
       {activeView === "md-warehouses" && (
         <WarehouseMasterView entities={entities} selectedEntity={selectedEntity} currentUser={user} />
       )}
-      {activeView === "reports" && <ManagerDashboard token={token} selectedEntity={selectedEntity} />}
+      {activeView === "reports" && <ManagerDashboard token={token} selectedEntity={selectedEntity} metrics={data.metrics} />}
       {/* Fase 3 · P8 (D-11) — `costing` = alias ke Profitabilitas & Margin tab katalog; rute cadangan = panel yang sama. */}
       {activeView === "costing" && <CostingView selectedEntity={selectedEntity} />}
       {activeView === "ar-aging" && <ARAgingView selectedEntity={selectedEntity} currentUser={user} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
@@ -488,7 +488,6 @@ export default function AppViewRouter(props) {
       {activeView === "cs-rfid-lokasi" && <RfidLocationsView currentUser={user} selectedEntity={selectedEntity} />}
       {isComingSoon && <ComingSoon title={pageMeta.title} kicker={pageMeta.kicker} onBack={() => onNavSelect(defaultNavIdForRole(user?.role), defaultViewForRole(user?.role))} />}
       {activeView === "escalations" && <EscalationManagement user={user} />}
-      {activeView === "documents" && <DocumentsView templates={templates} loading={loading} lastDocument={lastDocument} lastLabel={lastLabel} onGenerateLabel={generateLabel} products={data.products || []} />}
       </Suspense>
       <PartyCardHost currentUser={user} selectedEntity={selectedEntity} />
       <DocPreviewHost currentUser={user} />

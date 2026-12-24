@@ -1,41 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  PieChart, Pie, Cell, BarChart, Bar,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-} from "recharts";
-import {
-  TrendingUp, TrendingDown, Minus, Boxes, Snowflake, Flame, Clock, RefreshCw, Search, Layers, Sparkles,
-  Activity, Info,
-} from "lucide-react";
-import KNSelect from "../../components/KNSelect";
-import ErrorNotice from "../../components/ErrorNotice";
-import ResponsiveTable from "../../components/ResponsiveTable";
-import { PageHeader } from "../../components/ListPageParts";
-import EmptyState from "../../components/EmptyState";   // FIX-8 — memuat ≠ kosong
+/**
+ * StockAnalyticsView — Analitik Stok: ringkasan di atas (nilai, kelas laju jual, umur), lalu semua barang dalam tabel berhalaman.
+ * Klik satu kelas = saring tabelnya; klik satu barang = rinciannya. Kelas dihitung server (K-05) dari moving average penjualan,
+ * diperingkat per satuan. 07-G1 — nilai persediaan (turunan harga pokok) disembunyikan server untuk yang tanpa izinnya.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Info, Minus, TrendingDown, TrendingUp } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { AngkaPendukung, BilahMaju, Kotak, Pesan, angka } from "../../components/Kotak";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
+import { formatCurrency, formatQty } from "../../utils/formatters";
+import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 
 const fmt = new Intl.NumberFormat("id-ID");
-const fmtQty = (v) => fmt.format(Math.round((v || 0) * 100) / 100);
-function fmtShort(v) {
-  const n = Math.round(v || 0);
-  // Audit UI 24 Okt (088): desimal koma ("Rp 22,4 M"), bukan titik.
-  const d1 = (x) => x.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  if (n >= 1e9) return `Rp ${d1(n / 1e9)} M`;
-  if (n >= 1e6) return `Rp ${d1(n / 1e6)} jt`;
-  if (n >= 1e3) return `Rp ${(n / 1e3).toFixed(0)} rb`;
-  return `Rp ${n}`;
-}
-const fmtCur = (v) => `Rp ${fmt.format(Math.round(v || 0))}`;
-// UAT 24 Okt (audit UI tahap 2) — sumbu Y grafik umur dulu "Rp 24,0 M" sehingga patah dua baris di lebar 60px.
-// Sumbu cukup angka + skala (Rp disebut di judul panel).
-function fmtAxis(v) {
-  const n = Math.round(v || 0);
-  const d = (x) => x.toLocaleString("id-ID", { maximumFractionDigits: 1 });
-  if (n >= 1e9) return `${d(n / 1e9)} M`;
-  if (n >= 1e6) return `${d(n / 1e6)} jt`;
-  if (n >= 1e3) return `${d(n / 1e3)} rb`;
-  return `${n}`;
-}
+const fmtQty = formatQty;
+const rupiah = (v) => formatCurrency(Math.round(v || 0));
 // K-05 (keputusan pemilik 26 Okt) — coverage TIDAK menentukan kelas; nilai ekstrem dibatasi tampilannya
 // (angka hari asli tetap di tooltip). Dulu "2.708.316,9 hr" ditulis apa adanya.
 export function fmtCoverage(days, cap = 365) {
@@ -58,63 +45,58 @@ function fmtSinceSale(days) {
 }
 const unitText = (u) => u || "(satuan belum diisi)";
 
-// K-05 — lima kelas laju jual (label dari server bila ada; ini cadangan & warna).
+// K-05 — lima kelas laju jual (label dari server bila ada; ini cadangan & nadanya).
 export const CLASS_META = {
-  best: { label: "Best seller", color: "#1E9E4A", icon: Flame },
-  normal: { label: "Normal", color: "#0058CC", icon: Activity },
-  slow: { label: "Slow moving", color: "#D97706", icon: Clock },
-  dead: { label: "Tidak bergerak", color: "#C0341D", icon: Snowflake },
-  new: { label: "Baru", color: "#7A5AF8", icon: Sparkles },
+  best: { label: "Best seller", tone: "success" },
+  normal: { label: "Normal", tone: "info" },
+  slow: { label: "Slow moving", tone: "warning" },
+  dead: { label: "Tidak bergerak", tone: "danger" },
+  new: { label: "Baru", tone: "special" },
 };
 const CLASS_KEYS = ["best", "normal", "slow", "dead", "new"];
 const TREND_META = {
-  naik: { label: "naik", icon: TrendingUp, color: "#1E9E4A" },
-  turun: { label: "turun", icon: TrendingDown, color: "#C0341D" },
-  stabil: { label: "stabil", icon: Minus, color: "#6B6B73" },
+  naik: { label: "Naik", icon: TrendingUp, kelas: "text-kn-success-text" },
+  turun: { label: "Turun", icon: TrendingDown, kelas: "text-kn-danger-text" },
+  stabil: { label: "Tetap", icon: Minus, kelas: "text-kn-text-2" },
 };
-
-function KPICard({ icon: Icon, label, value, sub, color = "#0058CC", loading, testId, active, onClick, title }) {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      title={title}
-      className={`text-left rounded-xl border bg-white p-4 flex flex-col gap-2 transition-all ${
-        active ? "border-[#0058CC] ring-2 ring-[#0058CC]/20" : "border-[#EFF0F2] hover:border-[#D0D0D5]"
-      } ${onClick ? "cursor-pointer" : "cursor-default"}`}
-    >
-      <div className="flex items-center gap-2">
-        <div className="rounded-lg p-1.5" style={{ background: `${color}18` }}><Icon size={16} style={{ color }} /></div>
-        <span className="text-[12px] font-semibold text-[#6B6B73]">{label}</span>
-      </div>
-      {loading ? <div className="h-7 bg-[#F5F5F7] rounded animate-pulse" />
-        : <p className="text-[22px] font-bold text-[#1C1C1E] tabular-nums leading-tight">{value}</p>}
-      {sub && <p className="text-[11px] text-[#6B6B73]">{sub}</p>}
-    </button>
-  );
-}
-
-// Fase 4 · R3 (L-02) — kartu panel = `.section-card` + `.section-head` baku (dulu kartu `rounded-xl p-4` sendiri).
-function Panel({ title, right, children }) {
-  return (
-    <section className="section-card min-w-0">
-      <div className="section-head flex-wrap">
-        <h2>{title}</h2>
-        {right}
-      </div>
-      <div className="section-body">{children}</div>
-    </section>
-  );
-}
 
 function ClassBadge({ cls, labels }) {
   const m = CLASS_META[cls] || CLASS_META.normal;
+  return <StatusBadge tone={m.tone} label={labels?.[cls] || m.label} testId={`sa-class-${cls}`} />;
+}
+
+function Tren({ r }) {
+  const tm = TREND_META[r.trend];
+  if (!tm) return "—";
+  return <span className={`inline-flex items-center gap-1 ${tm.kelas}`} data-testid={`sa-trend-${r.product_id}`}><tm.icon size={14} aria-hidden="true" /> {tm.label}</span>;
+}
+
+const lajuJual = (r) => <span data-testid={`sa-ma-${r.product_id}`}>{fmtMa(r.ma_daily)} {unitText(r.unit)}/hari</span>;
+const cukupUntuk = (r, capDays) => (r.days_of_supply == null ? <span className="text-kn-text-2">tanpa penjualan</span>
+  : <span data-testid={`sa-cover-${r.product_id}`} title={`${fmtQty(r.days_of_supply)} hari`}>{fmtCoverage(r.days_of_supply, capDays)}</span>);
+const terjualTerakhir = (r) => (r.days_since_sale == null ? <span className="text-kn-text-2">belum pernah</span> : fmtSinceSale(r.days_since_sale));
+
+/** Jendela rincian satu barang: semua angka laju jual, peringkat, dan gudangnya. */
+function RincianBarang({ r, labels, w, th, capDays, hideValue, onClose }) {
+  const hariTren = th.trend_window_days ?? 30;
   return (
-    <span data-testid={`sa-class-${cls}`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold"
-          style={{ background: `${m.color}18`, color: m.color }}>
-      <m.icon size={11} /> {(labels && labels[cls]) || m.label}
-    </span>
+    <DetailPopup open onClose={onClose} title={r.product_name} subtitle={r.sku} badges={<ClassBadge cls={r.classification} labels={labels} />} testId="sa-detail">
+      <AngkaPendukung items={[
+        { nama: "Stok fisik", nilai: r.stock_out ? "Stok habis" : `${fmtQty(r.on_hand_qty)} ${unitText(r.unit)}` },
+        !hideValue && { nama: "Nilai persediaan", nilai: rupiah(r.value) },
+        { nama: "Cukup untuk", nilai: cukupUntuk(r, capDays) },
+        { nama: `Terjual ${w} hari`, nilai: `${fmtQty(r.sold_qty_window)} ${unitText(r.unit)}` },
+        { nama: `Rata-rata ${w} hari`, nilai: `${fmtMa(r.ma_daily)} ${unitText(r.unit)}/hari` },
+        { nama: `Rata-rata ${hariTren} hari`, nilai: `${fmtMa(r.ma_trend_daily)} ${unitText(r.unit)}/hari` },
+        { nama: "Peringkat laju jual", testId: `sa-pct-${r.product_id}`, nilai: r.percentile == null
+          ? (r.classification === "new" ? "Belum diperingkat" : "—") : `P${fmt.format(Math.round(r.percentile))} dari ${fmt.format(r.rank_group_size || 0)} SKU ${unitText(r.unit)}`,
+        ket: r.percentile == null ? "" : "100 = paling laku di antara barang bersatuan sama" },
+        { nama: "Terjual terakhir", nilai: terjualTerakhir(r) },
+        r.category && { nama: "Kategori", nilai: r.category },
+      ]} />
+      <p className="mt-4 text-fs-12 text-kn-text-2">Gudang</p>
+      <p className="text-fs-14">{r.warehouses?.length ? r.warehouses.join(", ") : "Tidak ada stok di gudang mana pun"}</p>
+    </DetailPopup>
   );
 }
 
@@ -123,25 +105,25 @@ export function MethodNote({ th = {}, method = {} }) {
   const w = th.velocity_window_days ?? 90;
   const groups = method.rank_groups || [];
   return (
-    <details data-testid="sa-method" className="rounded-xl border border-[#E1E8F5] bg-[#F7FAFF] px-4 py-3 text-[12px] text-[#3C3C43]">
-      <summary className="cursor-pointer select-none font-semibold text-[#0058CC] flex items-center gap-1.5">
-        <Info size={14} /> Dasar kelas: moving average penjualan {w} hari, peringkat persentil per satuan
+    <details data-testid="sa-method" className="section-card px-4 py-3 text-fs-13 text-kn-text">
+      <summary className="flex cursor-pointer select-none items-center gap-1.5 font-semibold text-kn-action">
+        <Info size={14} aria-hidden="true" /> Cara menentukan kelas: rata-rata penjualan {w} hari, dibandingkan antarbarang bersatuan sama
       </summary>
       <ul className="mt-2 list-disc space-y-1 pl-5" data-testid="sa-method-body">
-        <li><b>Ukuran laju jual</b> = rata-rata bergerak (moving average) qty terjual per hari selama {w} hari terakhir,
-          dalam satuan dasar produk, dari pesanan penjualan yang hidup (tanpa batal, draf, kedaluwarsa, ditolak, dan
-          tanpa pesanan sample). MA {th.trend_window_days ?? 30} hari ditampilkan untuk arah tren (naik/turun bila
+        <li><b>Ukuran laju jual</b> = rata-rata jumlah terjual per hari selama {w} hari terakhir,
+          dalam satuan dasar barang, dari pesanan penjualan yang berjalan (tanpa batal, draf, kedaluwarsa, ditolak, dan
+          tanpa pesanan sample). Rata-rata {th.trend_window_days ?? 30} hari ditampilkan untuk arah tren (naik/turun bila
           berbeda lebih dari {th.trend_band_pct ?? 10}%).</li>
-        <li><b>Peringkat</b> = persentil di antara SKU yang terjual <b>pada satuan yang sama</b> — yard, meter, dan kg
+        <li><b>Peringkat</b> = urutan di antara SKU yang terjual <b>pada satuan yang sama</b> — yard, meter, dan kg
           tidak dibandingkan. <b>Best seller</b> = {th.best_seller_pct ?? 20}% teratas, <b>Slow moving</b> = {th.slow_moving_pct ?? 20}% terbawah,
           sisanya <b>Normal</b>.</li>
-        <li><b>Tidak bergerak</b> (dead stock) = punya stok tetapi tidak terjual sama sekali dalam {w} hari.
+        <li><b>Tidak bergerak</b> = punya stok tetapi tidak terjual sama sekali dalam {w} hari.
           <b> Baru</b> = SKU berumur kurang dari {th.new_sku_age_days ?? 90} hari (sejak produk dibuat, roll pertama, atau
           penjualan pertama — mana yang paling awal); tidak diperingkat supaya tidak dinilai tidak adil.</li>
-        <li><b>Cukup untuk</b> (coverage) = stok fisik ÷ moving average harian — ditampilkan terpisah dan <b>tidak</b> menentukan
+        <li><b>Cukup untuk</b> = stok fisik dibagi rata-rata terjual per hari — ditampilkan terpisah dan <b>tidak</b> menentukan
           kelas; di atas {th.coverage_cap_days ?? 365} hari ditulis “&gt; {th.coverage_cap_days ?? 365} hari”.</li>
         <li><b>Dasar metode:</b> analisis ABC/Pareto (sebagian kecil SKU menyumbang sebagian besar penjualan) dan
-          klasifikasi FSN (Fast / Slow / Non-moving) yang baku dalam manajemen persediaan; moving average dipakai
+          pengelompokan cepat, lambat, dan tidak bergerak (FSN) yang baku dalam pengelolaan persediaan; rata-rata dipakai
           sebagai ukuran laju permintaan karena meredam lonjakan pesanan harian.</li>
         <li><b>Cakupan:</b> kelas dihitung atas seluruh SKU badan usaha; saringan gudang & kategori hanya menyaring
           tampilan.{groups.length > 0 && <> Diperingkat: {groups.map((g) => `${unitText(g.unit)} ${fmt.format(g.ranked)} SKU`).join(" · ")}.</>}
@@ -151,87 +133,33 @@ export function MethodNote({ th = {}, method = {} }) {
   );
 }
 
-/** Kolom tabel "Rincian per SKU" (Fase 4 · R3 · L-07) — isi sel sama dengan tabel lama. */
-function saColumns({ labels, w, th, capDays, hideValue = false }) {
-  const num = "tabular-nums whitespace-nowrap";
-  return [
-    { key: "classification", header: "Kelas", mobile: "badge", render: (r) => <ClassBadge cls={r.classification} labels={labels} /> },
-    { key: "sku", header: "SKU / Produk", mobile: "title", render: (r) => (
-      <>
-        <p className="font-semibold text-[#1C1C1E]">{r.sku}</p>
-        <p className="text-[11px] text-[#6B6B73]">{r.product_name}</p>
-      </>
-    ) },
-    { key: "warehouses", header: "Gudang", priority: 6, className: "text-[11px] text-[#6B6B73]", render: (r) => r.warehouses?.join(", ") || "—" },
-    { key: "on_hand", header: "Stok fisik", align: "right", priority: 1, className: num, render: (r) => (r.stock_out
-      ? <span className="rounded bg-[#FDECEA] px-1.5 py-0.5 text-[11px] font-semibold text-[#C0341D]" data-testid={`sa-stockout-${r.product_id}`}>stok habis</span>
-      : `${fmtQty(r.on_hand_qty)} ${unitText(r.unit)}`) },
-    // UAT 24 Okt (audit UI tahap 2) — satu skala Rupiah di kolom (dulu "Rp 1,4 M" bercampur "Rp 928,8 jt").
-    ...(hideValue ? [] : [{ key: "value", header: "Nilai", align: "right", priority: 2, className: `${num} font-semibold`, render: (r) => fmtCur(r.value) }]),
-    { key: "ma", header: <span title={`Moving average qty terjual per hari, ${w} hari terakhir (pesanan hidup)`}>MA {w} hari</span>,
-      mobileLabel: `MA ${w} hari`, align: "right", priority: 3, className: num, render: (r) => (
-        <span data-testid={`sa-ma-${r.product_id}`}>
-          {fmtMa(r.ma_daily)} {unitText(r.unit)}/hari
-          <span className="block text-[10.5px] text-[#8E8E93]">terjual {fmtQty(r.sold_qty_window)} {unitText(r.unit)}</span>
-        </span>
-      ) },
-    { key: "trend", header: <span title={`Moving average ${th.trend_window_days ?? 30} hari terakhir dibanding MA ${w} hari`}>Tren {th.trend_window_days ?? 30} hari</span>,
-      mobileLabel: `Tren ${th.trend_window_days ?? 30} hari`, align: "right", priority: 5, className: num, render: (r) => {
-        const tm = TREND_META[r.trend];
-        return (
-          <>
-            {tm ? (
-              <span className="inline-flex items-center gap-1" style={{ color: tm.color }} data-testid={`sa-trend-${r.product_id}`}>
-                <tm.icon size={12} /> {tm.label}
-              </span>
-            ) : <span className="text-[#8E8E93]">—</span>}
-            <span className="block text-[10.5px] text-[#8E8E93]">{fmtMa(r.ma_trend_daily)} {unitText(r.unit)}/hari</span>
-          </>
-        );
-      } },
-    { key: "percentile", header: <span title="Persentil laju jual di antara SKU terjual bersatuan sama (100 = paling laku)">Persentil</span>,
-      mobileLabel: "Persentil", align: "right", priority: 4, className: num, render: (r) => (
-        <span data-testid={`sa-pct-${r.product_id}`}>
-          {r.percentile == null ? (
-            <span className="text-[#8E8E93]">{r.classification === "new" ? "belum diperingkat" : "—"}</span>
-          ) : (
-            <span title={`Laju jualnya di atas ±${fmt.format(Math.round(r.percentile))}% SKU bersatuan ${unitText(r.unit)} yang terjual`}>
-              P{fmt.format(Math.round(r.percentile))}
-              <span className="block text-[10.5px] text-[#8E8E93]">dari {fmt.format(r.rank_group_size || 0)} SKU {unitText(r.unit)}</span>
-            </span>
-          )}
-        </span>
-      ) },
-    { key: "cover", header: <span title="Stok fisik ÷ moving average harian — tidak menentukan kelas">Cukup untuk</span>,
-      mobileLabel: "Cukup untuk", align: "right", priority: 7, className: num, render: (r) => (r.days_of_supply == null
-        ? <span className="text-[#8E8E93]" title={`Tidak ada penjualan dalam ${w} hari terakhir`}>tanpa penjualan</span>
-        : <span data-testid={`sa-cover-${r.product_id}`} title={`${fmtQty(r.days_of_supply)} hari`}>{fmtCoverage(r.days_of_supply, capDays)}</span>) },
-    { key: "last_sale", header: "Terjual terakhir", align: "right", priority: 8, className: num,
-      render: (r) => (r.days_since_sale == null ? <span className="text-[#8E8E93]">belum pernah</span> : fmtSinceSale(r.days_since_sale)) },
-  ];
-}
+const kolomCsv = (labels, tanpaNilai) => [
+  { key: "sku", header: "SKU" }, { key: "product_name", header: "Barang" }, { key: "category", header: "Kategori" }, { header: "Kelas", get: (r) => labels[r.classification] || CLASS_META[r.classification]?.label || "" },
+  { key: "on_hand_qty", header: "Stok fisik", type: "num" }, { key: "unit", header: "Satuan" }, !tanpaNilai && { key: "value", header: "Nilai", type: "num" },
+  { key: "ma_daily", header: "Terjual rata-rata per hari", type: "num" }, { key: "trend", header: "Tren" }, { key: "days_of_supply", header: "Cukup untuk (hari)", type: "num" },
+  { key: "days_since_sale", header: "Terjual terakhir (hari lalu)", type: "num" }, { header: "Gudang", get: (r) => (r.warehouses || []).join(", ") },
+].filter(Boolean);
 
-export default function StockAnalyticsView({ currentUser, selectedEntity }) {
+export default function StockAnalyticsView({ selectedEntity }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
   const [warehouses, setWarehouses] = useState([]);
   const [warehouseId, setWarehouseId] = useState("all");
   const [category, setCategory] = useState("all");
   const [classFilter, setClassFilter] = useState("all");
-  const [search, setSearch] = useState("");
+  const [buka, setBuka] = useState(null);
 
   useEffect(() => {
-    axios.get(`${API}/warehouses`).then((r) => setWarehouses(r.data || [])).catch(() => {});
+    axios.get(`${API}/warehouses`).then((r) => setWarehouses(Array.isArray(r.data) ? r.data : [])).catch(() => {});
   }, []);
 
-  const load = async () => {
-    setLoading(true); setError(null);
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
     try {
-      const ent = selectedEntity && selectedEntity !== "all" ? selectedEntity : "all";
-      const params = { entity_id: ent };
-      if (warehouseId && warehouseId !== "all") params.warehouse_id = warehouseId;
-      if (category && category !== "all") params.category = category;
+      const params = { entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "all" };
+      if (warehouseId !== "all") params.warehouse_id = warehouseId;
+      if (category !== "all") params.category = category;
       const r = await axios.get(`${API}/inventory/stock-analytics`, { params });
       setData(r.data);
     } catch (e) {
@@ -239,165 +167,114 @@ export default function StockAnalyticsView({ currentUser, selectedEntity }) {
     } finally {
       setLoading(false);
     }
-  };
-  useEffect(() => { load(); }, [selectedEntity, warehouseId, category]); // eslint-disable-line
+  }, [selectedEntity, warehouseId, category]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    window.addEventListener(MUAT_ULANG_EVENT, load);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, load);
+  }, [load]);
 
+  const memuat = loading && !data;
   const summary = data?.summary || {};
   const byClass = summary.by_class || {};
-  const rows = data?.rows || [];
+  const rows = useMemo(() => data?.rows || [], [data]);
   const th = data?.thresholds || {};
   const method = data?.method || {};
   const labels = method.class_labels || {};
   const w = th.velocity_window_days ?? 90;
   const capDays = th.coverage_cap_days ?? 365;
-  const whFiltered = warehouseId && warehouseId !== "all";
-  // 07-G1 — server membuang nilai persediaan (turunan harga pokok) untuk peran tanpa izin HPP (`summary.value_hidden`):
-  // kartu/kolom/grafik nilai disembunyikan, bukan ditulis "Rp 0".
   const valueHidden = summary.value_hidden === true;
 
-  const categoryOpts = useMemo(() => {
-    const set = new Set(rows.map((r) => r.category).filter(Boolean));
-    return [{ value: "all", label: "Semua Kategori" }, ...[...set].sort().map((c) => ({ value: c, label: c }))];
-  }, [rows]);
-  const warehouseOpts = [{ value: "all", label: "Semua Gudang" },
-    ...warehouses.map((wh) => ({ value: wh.id, label: wh.name }))];
+  // Pilihan kategori diingat dari muatan tanpa saringan kategori, supaya tetap lengkap sesudah satu kategori dipilih.
+  const [kategori, setKategori] = useState([]);
+  useEffect(() => { if (category === "all" && data) setKategori([...new Set(rows.map((r) => r.category).filter(Boolean))].sort()); }, [rows, category, data]);
 
-  const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rows.filter((r) =>
-      (classFilter === "all" || r.classification === classFilter) &&
-      (!q || `${r.sku} ${r.product_name}`.toLowerCase().includes(q))
-    );
-  }, [rows, classFilter, search]);
+  const terpilih = useMemo(() => (classFilter === "all" ? rows : rows.filter((r) => r.classification === classFilter)), [rows, classFilter]);
+  const d = useDaftarLokal(terpilih, ["sku", "product_name"], { pageSize: 25, reset: `${classFilter}|${warehouseId}|${category}|${selectedEntity}` });
+  const saring = classFilter !== "all" || !!d.q;
 
-  const pieData = CLASS_KEYS
-    .map((c) => ({ name: labels[c] || CLASS_META[c].label, key: c, value: byClass[c]?.value || 0, color: CLASS_META[c].color }))
-    .filter((d) => d.value > 0);
-  const agingData = (summary.aging_buckets || []).map((b) => ({ name: b.bucket, value: b.value || 0 }));
-  const hasAgingValue = agingData.some((a) => a.value > 0);
-  const classSub = (c) => {
-    const v = byClass[c] || {};
-    if (valueHidden) return c === "best" && summary.stock_out_skus ? "ada SKU stok habis" : "";
-    if (c === "best" && summary.stock_out_skus) return `${fmtShort(v.value)} · ada SKU stok habis`;
-    return fmtShort(v.value);
-  };
-  const classTitle = {
-    best: `${th.best_seller_pct ?? 20}% teratas laju jual di satuannya`,
+  const arti = {
+    best: `${th.best_seller_pct ?? 20}% teratas di satuannya`,
     normal: "Di antara Best seller dan Slow moving",
-    slow: `${th.slow_moving_pct ?? 20}% terbawah di antara SKU yang terjual (per satuan)`,
-    dead: `Punya stok, tidak terjual dalam ${w} hari`,
-    new: `SKU berumur < ${th.new_sku_age_days ?? 90} hari — belum diperingkat`,
+    slow: `${th.slow_moving_pct ?? 20}% terbawah yang masih terjual`,
+    dead: `Ada stok, tidak terjual ${w} hari`,
+    new: `Berumur di bawah ${th.new_sku_age_days ?? 90} hari`,
   };
+  const kelas = CLASS_KEYS.map((c) => ({ key: c, nama: labels[c] || CLASS_META[c].label, count: byClass[c]?.count ?? 0, value: byClass[c]?.value || 0 }));
+  const umur = summary.aging_buckets || [];
+  const puncakUmur = Math.max(...umur.map((b) => b.value || 0), 0);
 
   return (
-    <div data-testid="stock-analytics-view" className="space-y-4">
-      {/* Fase 4 · R3 (L-02) — kepala halaman = PageHeader baku (dulu kicker "ANALITIK" + h1 20 px buatan sendiri;
-          lokasi kini dibaca dari breadcrumb menu). */}
-      <PageHeader icon={TrendingUp} title="Analitik Stok — Kelas Laju Jual" testId="sa-header"
-        subtitle={(
-          <span data-testid="sa-subtitle">
-            Kelas per SKU dari moving average penjualan {w} hari (pesanan hidup), diperingkat per satuan:
-            Best seller {th.best_seller_pct ?? 20}% teratas · Slow moving {th.slow_moving_pct ?? 20}% terbawah ·
-            Tidak bergerak = ada stok, tak terjual · Baru = umur &lt; {th.new_sku_age_days ?? 90} hari.
-          </span>
+    <div data-testid="stock-analytics-view" className="view-container">
+      <ErrorNotice message={error} onRetry={load} testId="sa-error" />
+      <MetricRow testId="sa-angka" items={[
+        { testId: "sa-kpi-total-value", label: "Nilai persediaan", value: angka(memuat, valueHidden ? "—" : rupiah(summary.total_on_hand_value)),
+          hint: valueHidden ? "Hanya untuk pemegang akses harga pokok" : memuat ? "" : `Termasuk biaya angkut dan impor ${rupiah(summary.total_landed_value)}` },
+        { testId: "sa-kpi-sku", label: "Barang dianalisis", value: angka(memuat, fmt.format(summary.sku_count ?? 0)), hint: "SKU yang punya stok atau pernah terjual" },
+        { testId: "sa-kpi-stockout", label: "Stok habis", value: angka(memuat, fmt.format(summary.stock_out_skus ?? 0)), hint: `SKU laku dalam ${w} hari, stoknya nol` },
+        { testId: "sa-kpi-never", label: "Belum pernah terjual", value: angka(memuat, fmt.format(summary.never_sold_skus ?? 0)), hint: "SKU" },
+      ]} />
+
+      <div className={`mb-4 grid gap-4 ${valueHidden ? "" : "lg:grid-cols-[3fr_2fr]"}`}>
+        <Kotak judul="Kelas laju jual" testId="sa-kelas" buka={classFilter !== "all" ? { label: "Tampilkan semua kelas", testId: "sa-kelas-semua", onClick: () => setClassFilter("all") } : undefined}>
+          <ResponsiveTable testId="sa-kelas-tabel" rows={memuat ? [] : kelas} loading={memuat} rowKey="key" what="kelas" activeKey={classFilter} rowTestId={(c) => `sa-kpi-${c.key}`}
+            onRowClick={(c) => setClassFilter(classFilter === c.key ? "all" : c.key)}
+            columns={[
+              { key: "nama", header: "Kelas", mobile: "title", render: (c) => <StatusBadge tone={CLASS_META[c.key].tone} label={c.nama} /> },
+              { key: "arti", header: "Artinya", mobile: "subtitle", render: (c) => <span className="text-kn-text-2">{arti[c.key]}</span> },
+              { key: "count", header: "Barang", align: "right", mobile: "badge", render: (c) => `${fmt.format(c.count)} SKU` },
+              !valueHidden && { key: "value", header: "Nilai", align: "right", mobile: "amount", render: (c) => <span className="font-semibold">{rupiah(c.value)}</span> },
+            ].filter(Boolean)} />
+        </Kotak>
+        {!valueHidden && (
+          <Kotak judul="Umur persediaan" testId="sa-umur" bantuan="Dihitung dari hari sejak barang masuk gudang.">
+            {memuat ? <Pesan>Memuat umur persediaan…</Pesan> : puncakUmur === 0 ? <Pesan>Belum ada nilai persediaan untuk dihitung umurnya.</Pesan> : (
+              <ul className="grid gap-3">
+                {umur.map((b) => (
+                  <li key={b.bucket} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-3 text-fs-13">
+                    <span>{b.bucket} hari</span>
+                    <BilahMaju persen={puncakUmur ? ((b.value || 0) / puncakUmur) * 100 : 0} />
+                    <span className="min-w-[112px] text-right font-semibold tabular-nums">{rupiah(b.value)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Kotak>
         )}
-        actions={(
-          <>
-            <KNSelect data-testid="sa-warehouse-filter" value={warehouseId} onValueChange={setWarehouseId}
-              options={warehouseOpts} className="field !py-1 !px-2 text-[12px] w-auto" placeholder="Gudang" />
-            <KNSelect data-testid="sa-category-filter" value={category} onValueChange={setCategory}
-              options={categoryOpts} className="field !py-1 !px-2 text-[12px] w-auto" placeholder="Kategori" />
-            <button type="button" data-testid="sa-refresh" onClick={load} className="secondary-button">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Muat ulang
-            </button>
-          </>
-        )} />
-
-      <MethodNote th={th} method={method} />
-
-      {error && <ErrorNotice message={error} onRetry={load} />}
-
-      {/* KPI row (klik untuk filter kelas) */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <KPICard testId="sa-kpi-total-value" icon={Boxes} label="Nilai Persediaan" color="#0058CC" loading={loading}
-          value={valueHidden ? "—" : fmtShort(summary.total_on_hand_value)}
-          sub={valueHidden ? `${summary.sku_count ?? 0} SKU · nilai persediaan hanya untuk pemegang akses harga pokok`
-            : `${summary.sku_count ?? 0} SKU · biaya penuh, termasuk biaya angkut/impor ${fmtShort(summary.total_landed_value || 0)}`}
-          active={classFilter === "all"} onClick={() => setClassFilter("all")} />
-        {CLASS_KEYS.map((c) => (
-          <KPICard key={c} testId={`sa-kpi-${c}`} icon={CLASS_META[c].icon} label={labels[c] || CLASS_META[c].label}
-            color={CLASS_META[c].color} loading={loading} value={byClass[c]?.count ?? 0} sub={classSub(c)}
-            title={classTitle[c]} active={classFilter === c} onClick={() => setClassFilter(c)} />
-        ))}
       </div>
 
-      {/* Charts — nilai Rp: tidak digambar bila nilainya disembunyikan server (07-G1) */}
-      {!valueHidden && (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Panel title="Distribusi Nilai per Kelas">
-          {pieData.length === 0 ? (
-            <EmptyBox icon={Layers} loading={loading} text="Belum ada data persediaan untuk ditampilkan." />
-          ) : (
-            <ResponsiveContainer width="100%" height={240}>
-              <PieChart>
-                <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} label={(e) => e.name}>
-                  {pieData.map((d) => <Cell key={d.key} fill={d.color} />)}
-                </Pie>
-                <Tooltip formatter={(v) => fmtCur(v)} />
-              </PieChart>
-            </ResponsiveContainer>
-          )}
-        </Panel>
-        <Panel title="Umur Persediaan (nilai Rp per umur)" right={<span className="text-[11px] text-[#6B6B73]">hari sejak masuk gudang</span>}>
-          {!hasAgingValue ? (
-            <EmptyBox icon={Clock} loading={loading} text="Belum ada nilai persediaan untuk dihitung umurnya." />
-          ) : (
-            <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={agingData} margin={{ top: 8, right: 8, left: 8, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#F0F0F2" />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis tickFormatter={fmtAxis} tick={{ fontSize: 10 }} width={52} />
-                <Tooltip formatter={(v) => fmtCur(v)} />
-                <Bar dataKey="value" fill="#0058CC" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-        </Panel>
-      </div>
+      <ListToolbar testId="sa-toolbar" count={data ? `${fmt.format(d.shown.length)} barang` : null}>
+        <SearchInput testId="sa-search" value={d.q} onChange={d.setQ} placeholder="Cari SKU atau nama barang" />
+        <FilterSelect testId="sa-class-filter" ariaLabel="Kelas" value={classFilter} onChange={setClassFilter}
+          options={[{ key: "all", label: "Semua kelas" }, ...kelas.map((c) => ({ key: c.key, label: c.nama, count: c.count }))]} />
+        <FilterSelect testId="sa-warehouse-filter" ariaLabel="Gudang" value={warehouseId} onChange={setWarehouseId}
+          options={[{ key: "all", label: "Semua gudang" }, ...warehouses.map((g) => ({ key: g.id, label: g.name }))]} />
+        <FilterSelect testId="sa-category-filter" ariaLabel="Kategori" value={category} onChange={setCategory}
+          options={[{ key: "all", label: "Semua kategori" }, ...kategori.map((c) => ({ key: c, label: c }))]} />
+      </ListToolbar>
+      {warehouseId !== "all" && (
+        <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="sa-wh-note">
+          Stok, nilai, dan "cukup untuk" memakai stok gudang ini; laju jual dan kelas tetap dari penjualan seluruh PT. Barang yang stoknya habis hanya tampil tanpa saringan gudang.
+        </p>
       )}
+      <ResponsiveTable testId="sa" rowKey="product_id" rows={d.pageRows} loading={memuat} what="barang" onRowClick={setBuka} activeKey={buka?.product_id}
+        filtered={saring} onReset={() => { d.setQ(""); setClassFilter("all"); }}
+        empty={saring ? "Tidak ada barang sesuai kelas atau pencarian ini." : "Belum ada barang untuk dianalisis."}
+        columns={[
+          { key: "product_name", header: "Barang", mobile: "title", lebar: 210, render: (r) => <span className="font-semibold" title={r.product_name}>{r.product_name}</span> },
+          { key: "sku", header: "SKU", mobile: "subtitle", lebar: 170, render: (r) => <span title={r.sku}>{r.sku}</span> },
+          { key: "classification", header: "Kelas", mobile: "badge", render: (r) => <ClassBadge cls={r.classification} labels={labels} /> },
+          { key: "on_hand", header: "Stok fisik", align: "right", render: (r) => (r.stock_out ? <span className="font-semibold text-kn-danger-text" data-testid={`sa-stockout-${r.product_id}`}>stok habis</span> : `${fmtQty(r.on_hand_qty)} ${unitText(r.unit)}`) },
+          !valueHidden && { key: "value", header: "Nilai", align: "right", mobile: "amount", render: (r) => <span className="font-semibold">{rupiah(r.value)}</span> },
+          { key: "ma", header: `Terjual per hari (${w} hari)`, align: "right", render: lajuJual },
+          { key: "trend", header: "Tren", render: (r) => <Tren r={r} /> },
+          { key: "cover", header: "Cukup untuk", align: "right", render: (r) => cukupUntuk(r, capDays) },
+        ].filter(Boolean)}
+        footer={d.shown.length > 0 && <PaginationBar {...d.pager} label="barang" testId="sa-pager"
+            exportConfig={{ columns: kolomCsv(labels, valueHidden), rows: d.pageRows, fetchAll: async () => d.shown, filename: "analitik-stok" }} />} />
 
-      {/* Table */}
-      <Panel
-        title="Rincian per SKU"
-        right={
-          <div className="relative">
-            <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#8E8E93]" />
-            <input data-testid="sa-search" value={search} onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari SKU / nama…" aria-label="Cari SKU atau nama produk"
-              className="field !py-1 !pl-7 !text-[12px] w-44 max-w-full" />
-          </div>
-        }
-      >
-        {whFiltered && (
-          <p className="mb-2 text-[11px] text-[#6B6B73]" data-testid="sa-wh-note">
-            Saringan gudang: stok, nilai, dan “cukup untuk” memakai stok gudang ini; laju jual & kelas tetap dari
-            penjualan seluruh badan usaha (pesanan tidak tercatat per gudang). SKU yang stoknya habis hanya tampil tanpa saringan gudang.
-          </p>
-        )}
-        {/* Fase 4 · R3 (L-07) — `<table>` mentah min 1080 px → ResponsiveTable: `.data-table` di desktop (gulir di
-            dalam wadahnya), kartu di HP 390 px (Kelas = lencana, SKU = judul; semua kolom tetap ada). Testid
-            `sa-row-<id>`, `sa-ma-`, `sa-trend-`, `sa-pct-`, `sa-cover-`, `sa-stockout-` tetap. */}
-        <ResponsiveTable testId="sa" rowKey="product_id" rows={loading ? [] : filteredRows} loading={loading}
-          empty={classFilter !== "all" || search ? "Tidak ada SKU sesuai saringan kelas/pencarian." : "Tidak ada SKU sesuai filter."}
-          filtered={classFilter !== "all" || Boolean(search)} what="SKU"
-          columns={saColumns({ labels, w, th, capDays, hideValue: valueHidden })} />
-      </Panel>
+      <div className="mt-4"><MethodNote th={th} method={method} /></div>
+      {buka && <RincianBarang r={buka} labels={labels} w={w} th={th} capDays={capDays} hideValue={valueHidden} onClose={() => setBuka(null)} />}
     </div>
   );
-}
-
-// FIX-8 (B1b UI-50) — keadaan kosong = EmptyState baku; selama memuat "Memuat …" (dulu "Belum ada data persediaan…"
-// tampil sebelum data datang).
-function EmptyBox({ icon, text, loading = false }) {
-  return <EmptyState kind={loading ? "loading" : "empty"} icon={icon} title={loading ? undefined : text} what="analitik stok" />;
 }
