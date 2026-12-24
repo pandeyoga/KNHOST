@@ -9,10 +9,8 @@
  * G7-L5 — kartu "Margin rendah" dan "Tanpa biaya" = saringan cepat, jadi barang bermasalah langsung terlihat; pilihan
  * yang sama ada di bilah daftar bersama kategori.
  */
-import { apiErrorText } from "../../utils/apiError";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { AlertTriangle, CircleSlash, Layers, RefreshCw, TrendingUp } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
 import { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
@@ -21,6 +19,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
+import { useRingkas } from "../../hooks/useRingkas";
 import { angkaRp } from "../finance/ReportTable";
 import { formatPct, formatQty } from "../../utils/formatters";
 
@@ -31,35 +30,32 @@ const LOW_MARGIN_PCT = 15;
 const SOURCE_LABEL = {
   roll: "Biaya roll", roll_partial: "Biaya roll (sebagian)", harga_pokok: "Harga pokok diisi manual", none: "Belum ada biaya",
 };
+const KOLOM_UNDUH = [
+  { key: "name", header: "Produk" }, { key: "sku", header: "SKU" }, { key: "category", header: "Kategori" },
+  { key: "qty_on_hand", header: "Stok", type: "num" }, { key: "base_unit", header: "Satuan" },
+  { key: "wac", header: "HPP rata-rata (Rp)", type: "num" }, { key: "price", header: "Harga jual (Rp)", type: "num" },
+  { key: "margin_amount", header: "Margin (Rp)", type: "num" }, { key: "margin_pct", header: "Margin (%)", type: "num" },
+  { header: "Asal HPP", get: (r) => SOURCE_LABEL[r.source] || r.source },
+];
 const rendah = (r) => r.margin_pct != null && r.margin_pct < LOW_MARGIN_PCT;
 const KOSONG = { products: 0, avg_margin: null, rendah: 0, tanpa: 0, kategori: [] };
 
 export default function CostingView({ selectedEntity }) {
-  const [ringkas, setRingkas] = useState(null);
-  const [galatRingkas, setGalatRingkas] = useState("");
   const [q, setQ] = useState("");
   const [masalah, setMasalah] = useState("");
   const [kategori, setKategori] = useState("");
   const pt = selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {};
-  const kunciPt = pt.entity_id || "";
 
   // G5-D — barisnya sehalaman demi sehalaman dari server; kartu angka (semua barang) menyusul lewat permintaan sendiri, jadi
   // daftar tidak menunggu hitungan puluhan ribu barang.
   const daftar = usePagedList("/costing/wac", { pageSize: 25, search: q,
     params: { ...pt, batas_rendah: LOW_MARGIN_PCT, ...(kategori ? { kategori } : {}), ...(masalah ? { masalah } : {}) } });
   const { items: rows, loading, refresh } = daftar;
-  const urutan = useRef(0);   // jawaban PT sebelumnya yang datang terlambat diabaikan
-  const muatRingkas = useCallback((segar) => {
-    const ke = ++urutan.current;
-    return axios.get(`${API}/costing/wac`, {
-      params: { ringkas: true, batas_rendah: LOW_MARGIN_PCT, ...(segar ? { segar: true } : {}), ...(kunciPt ? { entity_id: kunciPt } : {}) } })
-      .then((r) => { if (ke === urutan.current) { setRingkas({ ...KOSONG, ...(r.data || {}) }); setGalatRingkas(""); } })
-      .catch((e) => { if (ke === urutan.current) setGalatRingkas(apiErrorText(e, "Ringkasan margin tidak bisa dimuat.")); });
-  }, [kunciPt]);
-  useEffect(() => { setRingkas(null); muatRingkas(false); }, [muatRingkas]);
+  const { ringkas, galat: galatRingkas, muat: muatRingkas, tutupGalat } = useRingkas("/costing/wac", { ...pt, batas_rendah: LOW_MARGIN_PCT },
+    "Ringkasan margin tidak bisa dimuat.");
   const load = () => { refresh(); muatRingkas(true); };
 
-  const summary = ringkas || KOSONG;
+  const summary = { ...KOSONG, ...(ringkas || {}) };
   const kategoris = summary.kategori || [];
   const angka = (n) => (ringkas ? n : "…");
   const error = daftar.error || galatRingkas;
@@ -83,7 +79,7 @@ export default function CostingView({ selectedEntity }) {
           options={[{ key: "", label: "Semua kategori" }, ...kategoris.map((k) => ({ key: k, label: k }))]} />}
         <HelpTip label="Margin katalog" text="HPP rata-rata = rata-rata tertimbang biaya roll (termasuk biaya masuk) per satuan, bobot panjang sisa. Margin = harga jual katalog dikurangi HPP rata-rata, belum memperhitungkan diskon atau harga khusus pelanggan. Margin sebenarnya ada di tab Realisasi." />
       </ListToolbar>
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setGalatRingkas("")} testId="costing-error" />
+      <ErrorNotice message={error} onRetry={load} onDismiss={tutupGalat} testId="costing-error" />
       <ResponsiveTable testId="costing-table" rows={rows} rowKey="product_id" rowTestId={(r) => `costing-row-${r.product_id}`} loading={loading}
         what="produk" filtered={disaring} onReset={() => { setQ(""); setKategori(""); setMasalah(""); }} empty={disaring ? undefined : "Belum ada produk."}
         columns={[
@@ -100,7 +96,8 @@ export default function CostingView({ selectedEntity }) {
           { key: "source", header: "Asal HPP", mobile: "badge", render: (r) => (r.source === "none"
             ? <StatusBadge tone="warning" icon="alert" label={SOURCE_LABEL.none} /> : SOURCE_LABEL[r.source] || r.source) },
         ]}
-        footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="costing-pager" />} />
+        footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="costing-pager"
+          exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "margin-katalog" }} />} />
     </div>
   );
 }

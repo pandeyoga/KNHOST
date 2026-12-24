@@ -35,13 +35,33 @@ async def test_papan_stok_sehalaman_sama_dengan_papan_lengkap(isi, klien, kepala
     milik = [r for r in semua if r["sku"].startswith("PAPN-")]
     hal = await _papan(klien, kepala_admin, page=2, page_size=15, q="papn-")
     assert hal["total"] == len(milik) == 40 and hal["items"] == milik[15:30]
-    tab = hal["ringkas"]["tab"]
+    ringkas = await _papan(klien, kepala_admin, ringkas=True, segar=True)
+    tab = ringkas["tab"]
     habis = [r for r in semua if r["stock_figures"]["local"]["state"] == "habis"]
     assert tab[""] == len(semua) and tab["empty"] == len(habis) >= 20      # hitungan tab tidak ikut pencarian
     kosong = await _papan(klien, kepala_admin, page=1, page_size=200, q="PAPN-", tab="empty")
     assert [r["product_id"] for r in kosong["items"]] == [r["product_id"] for r in habis if r["sku"].startswith("PAPN-")]
     for satuan in ("kg", "yard"):
-        assert hal["ringkas"]["atp"].get(satuan, 0) == round(sum(r["total_atp"] for r in semua if r["unit"] == satuan), 2)
+        assert ringkas["atp"].get(satuan, 0) == round(sum(r["total_atp"] for r in semua if r["unit"] == satuan), 2)
+
+
+async def test_membuka_papan_stok_hanya_menghitung_barang_di_halaman_itu(isi, klien, kepala_admin, monkeypatch):
+    """Dulu 25 baris pertama menunggu hitungan semua barang (35.740 barang di data besar)."""
+    from routers import inventory as rute
+    asli, diminta = rute._status_board, []
+
+    async def catat(*a, **k):
+        rows = await asli(*a, **k)
+        diminta.append(len(rows))
+        return rows
+    monkeypatch.setattr(rute, "_status_board", catat)
+    hal = await _papan(klien, kepala_admin, page=1, page_size=10)
+    assert len(hal["items"]) == 10 and hal["total"] > 40 and diminta == [10]
+    assert (await _papan(klien, kepala_admin, page=1, page_size=10, q="tidak ada barang ini"))["items"] == []
+    diminta.clear()
+    a = await _papan(klien, kepala_admin, ringkas=True, segar=True)
+    b = await _papan(klien, kepala_admin, ringkas=True)
+    assert a == b and len(diminta) == 1      # angka tab disimpan sebentar, dan Muat ulang (`segar`) menghitung baru
 
 
 async def test_kain_dasar_lolos_sama_dengan_aturan_satu_per_satu(aplikasi, db):

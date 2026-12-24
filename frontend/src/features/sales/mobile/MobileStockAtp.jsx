@@ -6,6 +6,7 @@ import InternalRequestCreateModal from "../../internal_requests/InternalRequestC
 import { displaySku, maskedSkuTitle } from "../../pos/skuDisplay";
 import StockFigures from "../../../components/StockFigures";
 import { useDaftarLanjut } from "../../../hooks/useKatalog";
+import { useRingkas } from "../../../hooks/useRingkas";
 
 // Tab dan hitungannya dari server, sama dengan papan di komputer (`services/papan_stok.py`). FIX-2 (B1b UI-45, UI-40): angka = PT
 // saya, grup hanya angka kedua; "Habis" menyebut cakupannya.
@@ -26,23 +27,24 @@ export default function MobileStockAtp({ user, selectedEntity = "all" }) {
   const [requestFor, setRequestFor] = useState(null);
   const [toast, setToast] = useState("");
   const canRequest = can(user?.permissions || {}, "internal_request", "create") && selectedEntity && selectedEntity !== "all";
-  const daftar = useDaftarLanjut({ jalur: "/inventory/status-board", pageSize: PAGE,
-    params: { q, tab, ...(selectedEntity && selectedEntity !== "all" ? { owner_entity_id: selectedEntity } : {}) } });
+  const pt = selectedEntity && selectedEntity !== "all" ? { owner_entity_id: selectedEntity } : {};
+  const daftar = useDaftarLanjut({ jalur: "/inventory/status-board", pageSize: PAGE, params: { q, tab, ...pt } });
+  const semua = useRingkas("/inventory/status-board", pt);
   const rows = daftar.items;
   const memuat = daftar.loading && !rows.length;
-  const counts = daftar.ringkas?.tab || {};
+  const hitungan = (k) => (semua.ringkas ? semua.ringkas.tab?.[k] || 0 : "…");
 
   return (
     <div className="space-y-2 p-3" data-testid="m-stock">
       <div className="flex gap-2">
         <input className="min-w-0 flex-1 rounded-lg border border-[#E5E5EA] p-2.5 text-sm" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-stock-search" />
-        <button className="rounded-lg border border-[#E5E5EA] px-3" onClick={daftar.muatUlang} aria-label="Muat ulang" data-testid="m-stock-refresh"><RefreshCw size={15} /></button>
+        <button className="rounded-lg border border-[#E5E5EA] px-3" onClick={() => { semua.muat(true); daftar.muatUlang(); }} aria-label="Muat ulang" data-testid="m-stock-refresh"><RefreshCw size={15} /></button>
       </div>
       <div className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3" data-testid="m-stock-tabs">
         {TABS.map((t) => (
           <button key={t.key || "all"} onClick={() => setTab(t.key)} data-testid={`m-stock-tab-${t.key || "all"}`}
             className={`min-h-[48px] shrink-0 rounded-full border px-3 py-1.5 text-[14px] font-semibold ${tab === t.key ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3C3C43]"}`}>
-            {t.label} <span className="opacity-70">{counts[t.key] ?? 0}</span>
+            {t.label} <span className="opacity-70">{hitungan(t.key)}</span>
           </button>
         ))}
       </div>

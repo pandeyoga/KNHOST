@@ -22,6 +22,12 @@ import { notifySuccess } from "../../utils/feedback";
 const TAMPIL = [{ key: "belum", label: "Belum cocok" }, { key: "cocok", label: "Sudah cocok" }];
 const SUMBER = { barang: "Diisi di barangnya", pustaka: "Kode warna barang", dicocokkan: "Dicocokkan", nama: "Nama sama dengan pustaka" };
 
+const KOLOM_UNDUH = [
+  { key: "nama", header: "Warna di barang" }, { key: "artikel_nama", header: "Artikel" }, { key: "jumlah_barang", header: "Jumlah barang", type: "int" },
+  { header: "Saran dari pustaka", get: (x) => (x.saran || []).map((s) => s.nama).join(", ") },
+  { header: "Warna pustaka", get: (x) => x.warna?.nama || x.warna?.name || "" }, { header: "Asal padanan", get: (x) => SUMBER[x.sumber] || "" },
+];
+
 export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas }) {
   const [tampil, setTampil] = useState("belum");
   const [cari, setCari] = useState("");
@@ -71,7 +77,8 @@ export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas }) {
       </ListToolbar>
       <ErrorNotice message={gagal} onDismiss={() => setGagal("")} testId="cocok-gagal" />
       <ResponsiveTable testId="cocok" columns={kolom} rows={daftar.items} rowKey="kunci" what="warna" loading={daftar.loading} error={daftar.error} onRetry={() => daftar.refresh()}
-        footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="warna" testId="cocok-halaman" />}
+        footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="warna" testId="cocok-halaman"
+          exportConfig={{ columns: KOLOM_UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "cocokkan-warna" }} />}
         filtered={Boolean(cari)} onReset={() => setCari("")}
         empty={cari ? "Tidak ada nama warna yang sesuai pencarian." : tampil === "belum" ? "Semua warna barang sudah punya padanan di Pustaka Warna." : "Belum ada warna yang cocok."}
         actions={bolehUbah ? (x) => (tampil === "belum" ? lain(x) : x.sumber === "dicocokkan"

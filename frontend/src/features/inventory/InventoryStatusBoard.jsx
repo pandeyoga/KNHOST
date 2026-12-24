@@ -12,6 +12,8 @@ import { SearchBox } from "../../components/ListControls";
 import { MetricRow } from "../../components/ListPageParts";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
+import { useRingkas } from "../../hooks/useRingkas";
+import ErrorNotice from "../../components/ErrorNotice";
 import StockFigures from "../../components/StockFigures";
 import { useEntityScope } from "../../context/EntityScopeContext";
 
@@ -46,6 +48,13 @@ const STOCK_TABS = [
   { key: "interco", label: "Peluang Antar-PT" },
 ];
 
+const KOLOM_UNDUH = [
+  { key: "product_name", header: "Produk" }, { key: "sku", header: "SKU" }, { key: "unit", header: "Satuan" },
+  { header: "Stok Fisik", type: "num", get: (r) => pv(r, "on_hand") }, { header: "Tersedia", type: "num", get: (r) => pv(r, "available") },
+  { header: "Dipesan", type: "num", get: (r) => pv(r, "reserved") }, { header: "Barang Masuk", type: "num", get: (r) => pv(r, "incoming") },
+  { header: "ATP", type: "num", get: (r) => pv(r, "atp") }, { header: "Tersedia (semua PT)", type: "num", get: (r) => grp(r, "available") },
+];
+
 export default function InventoryStatusBoard({ currentUser, selectedEntity = "all", entities = [] }) {
   const [search, setSearch] = useState("");
   const [stockTab, setStockTab] = useState("");
@@ -59,13 +68,15 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
   const canRequest = can(currentUser?.permissions || {}, "internal_request", "create")
     && selectedEntity && selectedEntity !== "all";
 
+  const pt = selectedEntity && selectedEntity !== "all" ? { owner_entity_id: selectedEntity } : {};
   const daftar = usePagedList("/inventory/status-board", { pageSize: 25, search,
-    params: { ...(selectedEntity && selectedEntity !== "all" ? { owner_entity_id: selectedEntity } : {}), ...(stockTab ? { tab: stockTab } : {}) } });
+    params: { ...pt, ...(stockTab ? { tab: stockTab } : {}) } });
   const { items: rows, loading, error } = daftar;
-  const ringkas = daftar.raw?.ringkas || {};
-  const tabCounts = ringkas.tab || {};
+  const semua = useRingkas("/inventory/status-board", pt, "Jumlah di kartu dan tab tidak bisa dimuat.");
+  const ringkas = semua.ringkas || {};
+  const hitungan = (k) => (semua.ringkas ? ringkas.tab?.[k] || 0 : "…");   // "…" = masih dihitung, bukan nol
   // UAT 24 Okt (audit UI 057) — total PER SATUAN (kg & yard tidak dijumlahkan jadi satu angka tanpa satuan).
-  const totals = { products: tabCounts[""] || 0, interco: tabCounts.interco || 0, atp: ringkas.atp, incoming: ringkas.incoming,
+  const totals = { products: hitungan(""), interco: hitungan("interco"), atp: ringkas.atp, incoming: ringkas.incoming,
     atpGroup: ringkas.atp_grup || null };
 
   const toggle = (id) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
@@ -86,7 +97,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
           </div>
           <div className="flex items-center gap-2">
             <SearchBox value={search} onChange={setSearch} testId="status-board-search" placeholder="Cari SKU / produk..." />
-            <button data-testid="status-board-refresh" className="icon-button" onClick={() => daftar.refresh()} aria-label="Muat ulang">
+            <button data-testid="status-board-refresh" className="icon-button" onClick={() => { semua.muat(true); daftar.refresh(); }} aria-label="Muat ulang">
               <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
             </button>
           </div>
@@ -103,17 +114,19 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
       {/* Fase 4 · R3 (L-08) — KPI = MetricRow baku (nilai 0 netral, ikon tanpa latar warna-warni/ungu). */}
       <MetricRow testId="status-board-metrics" items={[
         { icon: Boxes, label: "Produk", value: totals.products, testId: "sb-metric-products" },
-        { icon: Truck, label: "Total Barang Masuk (Incoming)", value: formatUnitTotals(totals.incoming), testId: "sb-metric-incoming" },
-        { icon: PackageCheck, label: `Total ATP · ${entityName}`, value: formatUnitTotals(totals.atp), testId: "sb-metric-atp",
+        { icon: Truck, label: "Total Barang Masuk (Incoming)", value: semua.ringkas ? formatUnitTotals(totals.incoming) : "…", testId: "sb-metric-incoming" },
+        { icon: PackageCheck, label: `Total ATP · ${entityName}`, value: semua.ringkas ? formatUnitTotals(totals.atp) : "…", testId: "sb-metric-atp",
           hint: totals.atpGroup ? `Total grup (semua PT): ${formatUnitTotals(totals.atpGroup)}` : undefined },
         { icon: ArrowLeftRight, label: "Peluang Antar-PT", value: totals.interco, testId: "sb-metric-interco" },
       ]} />
+
+      <ErrorNotice message={semua.galat} onRetry={() => semua.muat(true)} onDismiss={semua.tutupGalat} testId="status-board-summary-error" />
 
       <div className="tab-bar" data-testid="status-board-tabs">
         {STOCK_TABS.map((t) => (
           <button key={t.key || "all"} data-testid={`status-board-tab-${t.key || "all"}`}
             className={`tab-button ${stockTab === t.key ? "active" : ""}`} onClick={() => setStockTab(t.key)}>
-            {t.label}<span className="tab-badge">{tabCounts[t.key] || 0}</span>
+            {t.label}<span className="tab-badge">{hitungan(t.key)}</span>
           </button>
         ))}
       </div>
@@ -156,7 +169,8 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
                 </tr>
               </thead>
               <caption className="caption-bottom px-3 py-2">{daftar.total > 25 && (
-                <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="inventory-board-pager" />)}</caption>
+                <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="inventory-board-pager"
+                  exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: "papan-stok" }} />)}</caption>
               <tbody>
                 {rows.map((r) => (
                   <RowGroup key={r.product_id} row={r} open={!!expanded[r.product_id]}

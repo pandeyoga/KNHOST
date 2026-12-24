@@ -3,7 +3,7 @@
 Akses: izin `costing.view` (PR-T2; bawaan admin + manager — sales tidak melihat HPP/biaya, konsisten EPIC1).
 Respons: ARRAY/OBJEK telanjang (kontrak KN3).
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Request, Query
 

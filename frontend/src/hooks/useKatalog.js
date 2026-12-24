@@ -51,7 +51,6 @@ export function useDaftarLanjut({ jalur, params = {}, pageSize = 12, aktif = tru
       terbuka.current = Math.max(1, Math.round((hal * ukuran) / pageSize));
       setHasil((h) => ({
         items: hal === 1 ? baru : [...h.items, ...baru], total: d.total || 0, totalVarian: d.total_varian || 0,
-        ringkas: d.ringkas || null,
         siteStock: d.site_stock ? { ...(hal === 1 ? {} : h.siteStock || {}), ...d.site_stock } : null, hasMore: Boolean(d.has_more) }));
       setError("");
     } catch (e) {

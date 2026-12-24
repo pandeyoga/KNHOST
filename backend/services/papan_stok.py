@@ -5,9 +5,11 @@ layar komputer dan HP; barisnya tetap dari `fulfillment_service.status_board` + 
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+import time
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from pagination import envelope
+from db import db
+from pagination import build_search, merge_query
 
 
 def _habis(r: Dict[str, Any], cakupan: str) -> bool:
@@ -41,9 +43,29 @@ def ringkas(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
             "atp_grup": _per_satuan(rows, lambda r: r["global_total"]["atp"]) if milik else None}
 
 
-def halaman(rows: List[Dict[str, Any]], tab: str, cari: str, page: int, page_size: int) -> Dict[str, Any]:
-    """Amplop satu halaman + `ringkas`."""
-    kata = (cari or "").strip().lower()
-    uji = TAB.get(tab)
-    pilih = [r for r in rows if (not kata or kata in f"{r['product_name']} {r['sku']}".lower()) and (uji is None or uji(r))]
-    return {**envelope(pilih[(page - 1) * page_size:page * page_size], len(pilih), page, page_size), "ringkas": ringkas(rows)}
+#: Hitungan tab per cakupan pembaca: (berlaku sampai, isi). Isinya angka dan id barang saja, bukan baris papannya.
+_SIMPAN: Dict[tuple, tuple] = {}
+_LAMA = 60.0
+
+
+async def angka_tab(kunci: tuple, baris: Callable[[], Awaitable[List[Dict[str, Any]]]], segar: bool = False) -> Dict[str, Any]:
+    """`{ringkas, id: {tab: [id barang]}}` untuk semua barang. Disimpan sebentar supaya membalik halaman dan berpindah tab tidak
+    menghitung ulang semua barang; angka di tiap baris selalu dihitung baru."""
+    ada = _SIMPAN.get(kunci)
+    if ada and not segar and ada[0] > time.monotonic():
+        return ada[1]
+    rows = await baris()
+    isi = {"ringkas": ringkas(rows), "id": {k: [r["product_id"] for r in rows if f(r)] for k, f in TAB.items()}}
+    for k in [k for k, v in _SIMPAN.items() if v[0] <= time.monotonic()]:
+        _SIMPAN.pop(k, None)
+    _SIMPAN[kunci] = (time.monotonic() + _LAMA, isi)
+    return isi
+
+
+async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_size: int) -> Tuple[List[str], int]:
+    """Id barang satu halaman (urut nama; nama kembar menurut id) dan jumlah semuanya. `hanya` = isi tab yang dipilih."""
+    saring = merge_query({"id": {"$in": hanya}} if hanya is not None else {}, build_search(cari, ("name", "sku")))
+    total = await db.products.count_documents(saring)
+    rows = await db.products.find(saring, {"_id": 0, "id": 1}).sort([("name", 1), ("id", 1)]).skip(
+        (page - 1) * page_size).limit(page_size).to_list(page_size)
+    return [r["id"] for r in rows], total

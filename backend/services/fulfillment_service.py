@@ -16,6 +16,7 @@ Klasifikasi dipakai oleh preview-allocation (POS) & Inventory Status Board agar
 Sales tahu risiko pemenuhan SEBELUM order dibuat. Reservasi nyata tetap di
 roll_service.allocate_and_reserve_rolls (owner-scoped) saat order dibuat.
 """
+import asyncio
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import DEFAULT_ENTITY_ID
@@ -318,6 +319,7 @@ async def status_board(
     cross_entity_detail: bool = True,
     registered_only: bool = False,
     segs: Optional[List[Dict[str, Any]]] = None,
+    product_ids: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Inventory Status Board: ringkasan per produk (on_hand/available/reserved/
     incoming/atp) + breakdown per entitas & gudang + indikator peluang inter-entitas.
@@ -333,17 +335,28 @@ async def status_board(
         isyarat "tersedia di PT lain" tetap ada tanpa membocorkan angka per gudang.
       * `cross_entity_detail=True` (admin/manager) → rincian penuh seperti sebelumnya.
     """
-    product_ids = [product_id] if product_id else None
-    products_cur = await db.products.find(
-        {"id": product_id} if product_id else {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "image": 1}).to_list(None)
+    if product_id:
+        product_ids = [product_id]
+    if product_ids is not None and not product_ids:
+        return []
+    products_cur = await db.products.find(   # G5-D — `product_ids` = barang di satu halaman
+        {"id": {"$in": product_ids}} if product_ids else {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "image": 1}).to_list(None)
     products = {p["id"]: p for p in products_cur}
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
     entities = await _entity_map()
     supply = await build_supply_index(product_ids, registered_only=registered_only, segs=segs)
 
     rows: List[Dict[str, Any]] = []
-    for pid, prod in products.items():
+    kosong: Optional[Dict[str, Any]] = None   # G5-D — baris barang tanpa stok dan tanpa barang datang; isinya sama untuk semua
+    for i, (pid, prod) in enumerate(products.items()):
+        if i % 500 == 499:
+            await asyncio.sleep(0)   # puluhan ribu barang: permintaan lain tetap dilayani di sela hitungan
         ents = supply.get(pid, {})
+        if not ents and kosong:
+            rows.append({**kosong, "product_id": pid, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
+                         "unit": prod.get("base_unit", "meter"), "image": prod.get("image", ""),
+                         "global_total": dict(kosong["global_total"]), "by_entity": []})
+            continue
         by_entity: List[Dict[str, Any]] = []
         totals = {"on_hand": 0.0, "available": 0.0, "reserved": 0.0, "incoming": 0.0, "atp": 0.0,
                   "committed": 0.0, "makloon_reserved": 0.0, "available_rolls": 0}
@@ -432,5 +445,7 @@ async def status_board(
             "detail_scope": "group" if cross_entity_detail else "own_entity",
             "by_entity": by_entity,
         })
+        if not ents:
+            kosong = rows[-1]
     rows.sort(key=lambda r: r["product_name"])
     return rows
