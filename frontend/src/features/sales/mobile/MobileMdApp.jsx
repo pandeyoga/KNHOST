@@ -22,8 +22,8 @@ import { MobilePriceStatus } from "./MobileExtraViews";
 import MobileStockAtp from "./MobileStockAtp";
 
 const SUBS = [
-  { id: "pr", label: "Permintaan Pembelian (PR)", desc: "Ajukan bahan untuk sample & produksi", icon: FileStack },
-  { id: "po", label: "Pantau PO Bahan", desc: "Status PO dari PR Anda (hanya-lihat)", icon: ShoppingBag },
+  { id: "pr", label: "Permintaan pembelian", desc: "Ajukan bahan untuk sample dan produksi", icon: FileStack },
+  { id: "po", label: "Pantau PO bahan", desc: "PO dari permintaan Anda", icon: ShoppingBag },
   { id: "pricelist", label: "Daftar Harga", desc: "Harga efektif per pelanggan", icon: Tags },
   { id: "price-status", label: "Pengajuan Harga Khusus", desc: "Status harga khusus yang diajukan", icon: BadgeCheck },
   // D-28 — satu layar stok HP (sama dengan Sales): judul mengikuti layar utama "Stok & ATP".
@@ -48,8 +48,8 @@ function MdMore({ user, selectedEntity, sub, setSub, subParam, onOpenFull, onLog
   if (sub) {
     return (
       <div className="space-y-2" data-testid={`m-md-sub-${sub}`}>
-        {sub === "pr" && <MobilePurchaseRequisitions focusId={subParam?.id} selectedEntity={selectedEntity} />}
-        {sub === "po" && <MobilePoWatch />}
+        {sub === "pr" && <MobilePurchaseRequisitions focusId={subParam?.id} selectedEntity={selectedEntity} user={user} />}
+        {sub === "po" && <MobilePoWatch selectedEntity={selectedEntity} user={user} />}
         {sub === "pricelist" && <MobilePricelist selectedEntity={selectedEntity} />}
         {sub === "price-status" && <MobilePriceStatus />}
         {sub === "stock" && <MobileStockAtp user={user} selectedEntity={selectedEntity} />}
@@ -96,8 +96,8 @@ export default function MobileMdApp(props) {
   };
   const tabs = susunTab(user, {
     desk: { render: () => <MobileMdDesk selectedEntity={selectedEntity} onOpenRow={(r, q) => go(mdRowTarget(r, q))} /> },
-    sample: { render: () => <MobileRndSamples focusId={focus.sample} /> },
-    design: { render: () => <MobileDesignRequests focusId={focus.design} /> },
+    sample: { render: () => <MobileRndSamples focusId={focus.sample} selectedEntity={selectedEntity} /> },
+    design: { render: () => <MobileDesignRequests focusId={focus.design} selectedEntity={selectedEntity} /> },
     products: { render: () => <MobileMdProducts canEdit={canEditProduct} /> },
   });
   const moreTab = { render: () => (
