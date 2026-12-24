@@ -27,7 +27,7 @@ export default function DetailPopup({
         <div className="kn-modal-head sticky top-0 z-10">
           <div className="min-w-0">
             <h3 className="kn-modal-title flex flex-wrap items-center gap-2" data-testid={`${testId}-title`}>
-              <span className="min-w-0 truncate">{title}</span>{badges}
+              <span className="min-w-0 truncate max-sm:whitespace-normal">{title}</span>{badges}
             </h3>
             {subtitle && <p className="kn-modal-subtitle">{subtitle}</p>}
           </div>

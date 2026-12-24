@@ -117,3 +117,13 @@ test("asisten: tombolnya hanya bila server menyatakan hidup; usulan membuka form
   expect(mockPost).toHaveBeenCalledTimes(1);
   expect(Array.from(document.body.querySelectorAll("input")).some((x) => x.value === "Hitung rak 3")).toBe(true);
 });
+
+test("obrolan dokumen yang tidak boleh dibuka tidak tampil; tugas dan kanal menjelaskan galatnya", async () => {
+  mockGet.mockRejectedValue({ response: { status: 403, data: { detail: "Akses ditolak" } } });
+  await mount();
+  expect(q("obrolan")).toBeNull();
+  expect(q("obrolan-error")).toBeNull();
+  await act(async () => root.unmount());
+  await mount({ tipe: "tugas", id: "tdo_1" });
+  expect(q("obrolan-error")).not.toBeNull();
+});
