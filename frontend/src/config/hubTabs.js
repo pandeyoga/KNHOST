@@ -225,6 +225,8 @@ export const HUB_TABS = {
   "tax-hub": [
     { view: "tax-invoices",      label: "Faktur Keluaran",       roles: ["admin", "manager"] },
     { view: "input-tax",         label: "Faktur Masukan",        roles: ["admin", "manager"] },
+    // G7-L5 — pencocokan PPN keluaran per masa (dulu tab di dalam Faktur Keluaran); tersembunyi bila Faktur Keluaran disembunyikan.
+    { view: "tax-output-recon",  label: "Pencocokan PPN",        roles: ["admin", "manager"], inheritsHiddenFrom: "tax-invoices" },
     { view: "cs-pajak",          label: "PPN & PPh",             roles: ["admin", "manager"] },
   ],
   "ledger": [
@@ -265,7 +267,9 @@ export const HUB_TABS = {
     { view: "hr-payroll-remittances", label: "Setoran & Pajak", roles: ["admin", "manager", "finance"] },
     // PY-T1 (K-37) — komponen gaji per PT + antrean masukan (lihat `hr.view`; ubah komponen `hr.manage_payroll`;
     // masukan `payroll.create` / sahkan & batal `payroll.approve`).
-    { view: "hr-pay-components", label: "Komponen & Masukan", roles: ["admin", "manager"] },
+    { view: "hr-pay-components", label: "Komponen Gaji", roles: ["admin", "manager"] },
+    // G7-L5 — antrean masukan bulanan (bonus, THR, potongan) dipisah dari daftar komponen; izin lihat sama.
+    { view: "hr-pay-inputs",     label: "Masukan Bulanan", roles: ["admin", "manager"], inheritsHiddenFrom: "hr-pay-components" },
     // FASE G-0 — "Setup Penggajian" DIHAPUS. Semua aturan BPJS/PPh21/lembur kini
     // hanya ada di Pusat Pengaturan (kelompok "SDM & Penggajian"). Manager tetap
     // berwenang mengubahnya lewat izin hr.manage_payroll — tidak ada wewenang hilang.
@@ -288,7 +292,9 @@ export const HUB_TABS = {
     // `sales_force.view` (katalog akses: modul Pengawasan Tim Sales & Kredit); alias `incentive-rates`/`incentive-schemes`.
     { view: "incentive-scheme",  label: "Skema & Tarif",         roles: ["admin", "manager", "finance"] },
     // KM-T1 — Meja Insentif: target per PT per jenis periode, komponen, definisi angka, pencocokan (`incentive.*`).
-    { view: "incentive-setup",   label: "Target & Aturan",       roles: ["admin", "manager", "finance"] },
+    // G7-L5 — target per sales dipisah dari aturannya (komponen, definisi angka, pencocokan); izin lihat sama.
+    { view: "incentive-setup",   label: "Target Sales",          roles: ["admin", "manager", "finance"] },
+    { view: "incentive-rules",   label: "Aturan Insentif",       roles: ["admin", "manager", "finance"], inheritsHiddenFrom: "incentive-setup" },
     { view: "cs-kpi",            label: "KPI Karyawan",          roles: ["admin", "manager"] },
   ],
   "analytics": [

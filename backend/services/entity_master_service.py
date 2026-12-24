@@ -108,7 +108,7 @@ MASTERS: Dict[str, MasterSpec] = {
         # Fase 3 · P2 (D-03) — dulu menunjuk "CRM › Tarif Insentif" () padahal layarnya di Pengaturan.
         manage=False, screen="incentive-rates",
         hint="Tarif komisi per kategori produk + bawaan komisi. Dikelola di "
-             "SDM › Kinerja & Insentif › Target & Aturan.",
+             "SDM › Kinerja & Insentif › Skema & Tarif.",
     ),
     "approval-rules": MasterSpec(
         kind="approval-rules", collection="approval_rules", label="Aturan Persetujuan",

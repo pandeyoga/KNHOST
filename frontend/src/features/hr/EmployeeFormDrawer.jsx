@@ -34,7 +34,7 @@ const EMPTY = {
 function Field({ label, req, children }) {
   return (
     <div>
-      <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">
+      <label className="block text-fs-12 font-semibold text-kn-text-2 mb-1">
         {label} {req && <span className="req">*</span>}
       </label>
       {children}
@@ -220,9 +220,9 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
               </Field>
             </div>
             {toggles.bpjs_kesehatan !== false && (
-              <div className="rounded-lg border border-[#EFF0F2] p-3 space-y-2">
+              <div className="rounded-lg border border-kn-divider p-3 space-y-2">
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-semibold">BPJS Kesehatan</span>
+                  <span className="text-fs-12 font-semibold">BPJS Kesehatan</span>
                   <Switch data-testid="employee-bpjs-kes-switch" checked={!!form.bpjs_kes_enabled} onCheckedChange={(v) => set("bpjs_kes_enabled", v)} />
                 </label>
                 {form.bpjs_kes_enabled && (
@@ -233,9 +233,9 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
               </div>
             )}
             {toggles.bpjs_ketenagakerjaan !== false && (
-              <div className="rounded-lg border border-[#EFF0F2] p-3 space-y-2">
+              <div className="rounded-lg border border-kn-divider p-3 space-y-2">
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-semibold">BPJS Ketenagakerjaan (JHT/JP/JKK/JKM)</span>
+                  <span className="text-fs-12 font-semibold">BPJS Ketenagakerjaan (JHT/JP/JKK/JKM)</span>
                   <Switch data-testid="employee-bpjs-tk-switch" checked={!!form.bpjs_tk_enabled} onCheckedChange={(v) => set("bpjs_tk_enabled", v)} />
                 </label>
                 {form.bpjs_tk_enabled && (
@@ -280,17 +280,17 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
             ) : (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-[#6B6B73]">Tunjangan</span>
-                <button type="button" data-testid="employee-add-allowance" onClick={addAllowance} className="icon-button text-[#0058CC]" title="Tambah tunjangan"><Plus size={14} /></button>
+                <span className="text-fs-12 font-semibold text-kn-text-2">Tunjangan</span>
+                <button type="button" data-testid="employee-add-allowance" onClick={addAllowance} className="icon-button text-kn-action" title="Tambah tunjangan"><Plus size={14} /></button>
               </div>
               {(form.allowances || []).map((a, i) => (
                 <div key={i} className="grid grid-cols-[1.4fr_1fr_36px] gap-2 items-center" data-testid={`allowance-row-${i}`}>
                   <input data-testid={`allowance-name-${i}`} value={a.name} onChange={(e) => updAllowance(i, "name", e.target.value)} className="field" placeholder="mis. Tunjangan transport" />
                   <MoneyInput testId={`allowance-amount-${i}`} value={a.amount} onChange={(v) => updAllowance(i, "amount", v)} className="field tabular-nums" placeholder="0" />
-                  <button type="button" data-testid={`allowance-del-${i}`} onClick={() => delAllowance(i)} className="icon-button text-red-400 hover:text-red-600"><Trash2 size={13} /></button>
+                  <button type="button" data-testid={`allowance-del-${i}`} onClick={() => delAllowance(i)} className="icon-button text-kn-danger-text hover:text-kn-danger-text"><Trash2 size={13} /></button>
                 </div>
               ))}
-              {(form.allowances || []).length === 0 && <p className="text-[11px] text-[#9A9BA3]">Belum ada tunjangan tambahan.</p>}
+              {(form.allowances || []).length === 0 && <p className="text-fs-12 text-kn-text-2">Belum ada tunjangan tambahan.</p>}
             </div>
             )}
           </Section>

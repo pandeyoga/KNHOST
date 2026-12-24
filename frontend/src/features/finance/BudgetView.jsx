@@ -94,7 +94,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
       && (!k || [r.key, r.label, r.entity_name].some((v) => String(v || "").toLowerCase().includes(k))));
   }, [tabRows, search, status]);
   // Angka kartu = dimensi yang dilihat saja, tanpa hitung ganda (server); jawaban lama tanpa `tanpa_ganda` → jumlah dimensi itu.
-  const dim = data?.by_dimension?.[tab] || {};
+  const dim = data?.by_dimension?.[tab] || data?.totals || {};
   const tot = dim.tanpa_ganda || dim;
   const unbudgeted = useMemo(
     () => (data?.unbudgeted_commitments || []).filter((u) => u.dimension === tab), [data, tab]);

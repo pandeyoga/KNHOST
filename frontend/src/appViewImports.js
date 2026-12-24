@@ -60,6 +60,7 @@ export const LotsView = lazy(() => import("./features/inventory/lots/LotsView"))
 export const InterCompanyTransfers = lazy(() => import("./features/transfers/InterCompanyTransfers"));
 export const EscalationManagement = lazy(() => import("./features/manager/EscalationManagement"));
 export const TaxInvoices = lazy(() => import("./features/finance/TaxInvoices"));
+export const TaxOutputRecon = lazy(() => import("./features/finance/TaxOutputRecon"));   // G7-L5
 export const SalesReturns = lazy(() => import("./features/sales/SalesReturns"));
 export const ReturnManifestsTab = lazy(() => import("./features/sales/returns/ReturnManifestsTab"));   // RQC-T13
 export const ReturnClaimsTab = lazy(() => import("./features/sales/returns/ReturnClaimsTab"));
@@ -125,6 +126,7 @@ export const ContractsView = lazy(() => import("./features/purchasing/contracts/
 export const InternalPricesView = lazy(() => import("./features/interco_prices/InternalPricesView"));
 export const AmendmentReasonsPanel = lazy(() => import("./features/finance/amendments/AmendmentReasonsPanel"));
 export const IncentiveSetupView = lazy(() => import("./features/incentive/IncentiveSetupView"));   // KM-T1
+export const IncentiveRulesView = lazy(() => import("./features/incentive/IncentiveRulesView"));   // G7-L5
 export const IncentiveSchemeView = lazy(() => import("./features/incentive/IncentiveSchemeView"));   // KA-9
 export const CapaianView = lazy(() => import("./features/incentive/CapaianView"));   // KM-T2
 export const IncentiveSheetsView = lazy(() => import("./features/incentive/IncentiveSheetsView"));   // KM-T3
@@ -167,6 +169,7 @@ export const VisitsView = lazy(() => import("./features/hr/VisitsView"));
 export const PayrollRunsView = lazy(() => import("./features/hr/PayrollRunsView"));
 export const PayrollRemittancesView = lazy(() => import("./features/hr/PayrollRemittancesView"));   // PK-22
 export const PayComponentsView = lazy(() => import("./features/hr/PayComponentsView"));   // PY-T1
+export const PayInputsView = lazy(() => import("./features/hr/PayInputsView"));   // G7-L5
 export const HolidaysView = lazy(() => import("./features/hr/HolidaysView"));   // PY-T3
 export const LeaveView = lazy(() => import("./features/hr/LeaveView"));
 export const OvertimeView = lazy(() => import("./features/hr/OvertimeView"));

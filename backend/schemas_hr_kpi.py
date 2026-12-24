@@ -3,7 +3,7 @@
 Di-re-export via `schemas.py` (pola sama schemas_hr_leave). Koleksi `hr_kpi`
 (entity-scoped). Lihat ENTITY_REGISTRY.md + memory/PLAN_HRD.md §H5 (keputusan 2a).
 """
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -18,6 +18,8 @@ class KpiInput(BaseModel):
     score: Optional[float] = None    # 0–150; kosong = auto-hitung
     weight: float = Field(1, ge=0)                # bobot (untuk rekap tertimbang)
     note: str = ""
+    # G7-L5 — "down" = makin kecil makin baik (mis. selisih opname): skor otomatis = target ÷ aktual. Kosong/"up" = cara lama.
+    direction: Optional[Literal["up", "down"]] = None
 
 
 class KpiUpdate(BaseModel):
@@ -29,3 +31,4 @@ class KpiUpdate(BaseModel):
     score: Optional[float] = None
     weight: Optional[float] = Field(None, ge=0)
     note: Optional[str] = None
+    direction: Optional[Literal["up", "down"]] = None
