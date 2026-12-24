@@ -43,14 +43,14 @@ Cabang `kerja/G3-A`, dua putaran (yang kedua sesudah ditinjau). Rincian akses ad
 
 ## Bukti uji
 * Tiap temuan dibuktikan dengan uji yang merah di kode sebelumnya, lalu hijau.
-* Pohon gabungan dengan ujung `1a980395`: lingkup gudang, pagar pintu gudang, lintas PT, riwayat dokumen, dan alat pindai 213 lulus;
-  opname, saringan, terima, kirim, retur, dan transaksi putus 125 lulus, 2 gagal. Keduanya juga gagal di dasarnya, bukan dari unit ini:
-  `test_KFT4_registry` (indeks kunci pengaturan belum memuat delapan kunci pesanan khusus) dan `test_PRT4_sapuan::U13` (jumlah antrean
-  Meja Saya sales sesudah antrean retur ditambahkan).
-* Layar: 12 berkas uji layar (gudang, QC, SPK, retur, sifat peran) 123 lulus.
-* Penjaga `scripts/guardrails/`: tidak ada yang lebih buruk daripada dasarnya. `audit_warehouse_scope` 12 pelanggaran, sama dengan dasarnya.
+* Pohon gabungan dengan ujung `16af0992`: pagar gudang, opname, data HP, kartu roll, riwayat dokumen, terima dan kirim 108 lulus. Satu gabungan
+  sebelumnya (`980e1fdf`): 274 lulus (lintas PT, opname, saringan, alat pindai, giliran, sifat peran, tugas dan obrolan, info roll).
+* Layar: 64 lulus sesudah gabungan `980e1fdf`, 123 lulus sesudah `1a980395`. Tidak ada layar yang diubah unit ini sesudahnya.
+* Penjaga `verify_pintu_status` 0 pelanggaran. `scripts/guardrails/` lainnya: enam merah, isinya sama persis dengan dasarnya; tiga (antrean
+  persetujuan, jurnal pihak, lepas rujukan) habis waktu tanpa database di pohon akhir, terakhir dibandingkan sebelum gabung.
+  `audit_warehouse_scope` 12 pelanggaran, sama dengan dasarnya.
 * Aplikasi sungguhan (salinan data latihan): tiga akun gudang di tiga lokasi, kepala gudang, dan MD; terima, QC, potong, retur, serah ke
-  sopir, opname, pendaftaran awal, label, dan cek berangkat.
+  sopir, opname, pendaftaran awal, label, cek muat, dan cek berangkat.
 
 ## Belum
 * Angka uang masih tampil bagi peran gudang di permintaan pembelian, RFQ, antar-PT, produksi, tarif makloon, kontra bon, dan R&D, menurut izin
