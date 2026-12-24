@@ -60,6 +60,7 @@ async def test_G6C_form_sekali_ambil(klien, h_sales, dunia):
     assert {x["roll_no"]: x["remaining"] for x in j["rolls"]} == {
         dunia["rolls"]["R1"]["roll_no"]: 100, dunia["rolls"]["R2"]["roll_no"]: 80}
     assert {"warna_beda", "salah_pesan"} <= {a["value"] for a in j["reasons"]}
+    assert [a["value"] for a in j["reasons"] if a["butuh_catatan"]] == ["lain"]
     assert [w["value"] for w in j["wishes"]] == ["ganti_barang", "nota_kredit", "perbaikan"]
     assert [c["value"] for c in j["methods"]] == ["dijemput", "dikirim_toko", "diantar_sales"]
     assert {c["value"]: c["date"] for c in j["methods"]} == {
@@ -94,6 +95,7 @@ async def test_G6C_isian_kurang_tidak_menyimpan_apa_pun(klien, h_sales, db, duni
         (badan(dunia, r1, photos=[]), "Foto"),
         (badan(dunia, [baris(dunia, "R1", 100, alasan="")]), "alasan"),
         (badan(dunia, [baris(dunia, "R1", 100, alasan="tidak_ada")]), "alasan"),
+        (badan(dunia, [baris(dunia, "R1", 100, alasan="lain")]), "catatan"),   # "Lain-lain (tulis di catatan)"
         (badan(dunia, [baris(dunia, "R1", 101)]), "100"),
         (badan(dunia, [baris(dunia, "R1", 0)]), dunia["rolls"]["R1"]["roll_no"]),
         (badan(dunia, [baris(dunia, "R1", 100), baris(dunia, "R1", 100)]), "dua kali"),

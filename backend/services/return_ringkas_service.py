@@ -50,6 +50,8 @@ CARA_KEMBALI: Dict[str, Tuple[str, int]] = {
 FOTO_MAKS = 10
 #: kiriman dari antrean HP bisa sampai beberapa hari sesudah diisi; lewat dari ini = salah isi
 HARI_MUNDUR = 7
+#: alasan penampung ("Lain-lain (tulis di catatan)"): tanpa catatan, penyetuju tidak tahu sebabnya
+ALASAN_LAIN = "lain"
 _NAMA_BERKAS = re.compile(r"[^\w.\-]+")
 
 
@@ -99,7 +101,8 @@ async def isi_form(order: Dict[str, Any], ctx: EntityContext) -> Dict[str, Any]:
         "customer": {**{k: toko.get(k) or "" for k in ("id", "name", "pic_name", "phone", "city")}, "addresses": alamat},
         "address_id": asal if any(a.get("id") == asal for a in alamat) else "",
         "rolls": rolls,
-        "reasons": [{"value": a["value"], "label": a["label"], "ongkir_ditanggung": a["ongkir_ditanggung"]}
+        "reasons": [{"value": a["value"], "label": a["label"], "ongkir_ditanggung": a["ongkir_ditanggung"],
+                     "butuh_catatan": a["value"] == ALASAN_LAIN}
                     for a in await mr.complaint_reason_options(pt)],
         "wishes": [{"value": k, "label": PERMINTAAN[k][0]} for k in _permintaan_boleh(kebijakan)],
         "methods": [{"value": k, "label": label, "date": (_hari_ini() + timedelta(days=n)).isoformat()}
@@ -257,6 +260,8 @@ async def ajukan(isi: Dict[str, Any], order: Dict[str, Any], aktor: Dict[str, An
     if not items:
         raise _tolak("Centang minimal satu barang yang dikembalikan.")
     alasan = await _alasan_sah(items, pt)
+    if any(x["reason"] == ALASAN_LAIN for x in items) and not str(isi.get("notes") or "").strip():
+        raise _tolak("Tulis alasannya di catatan.")
     minta = isi.get("wish") or ""
     if minta not in PERMINTAAN:
         raise _tolak("Pilih yang diminta toko: ganti barang, nota kredit, atau perbaikan.")
