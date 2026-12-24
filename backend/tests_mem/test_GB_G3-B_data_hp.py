@@ -49,6 +49,28 @@ async def test_antrean_potong_menyebut_nama_barang(klien, db, uji):
     assert baris and baris[0]["product_name"] == "Kain HPD 1" and baris[0]["order_number"] == "SO-HPD"
 
 
+async def test_antrean_keluar_menyebut_pelanggannya(klien, db, uji):
+    await db.sales_orders.insert_one({"id": "so_hpd2", "number": "SO-HPD2", "entity_id": KSC, "status": "confirmed", "items": [],
+                                      "customer_name": "Toko HPD Solo"})
+    await db.wms_tasks.insert_one({"id": "wms_hpd2", "entity_id": KSC, "flow_type": "outbound", "order_id": "so_hpd2", "order_number": "SO-HPD2",
+                                   "product_id": "prod_hpd1", "product_name": "Kain HPD 1", "quantity": 5.0, "picked_qty": 0.0, "unit": "yard",
+                                   "warehouse_id": WH, "status": "created", "created_at": now_iso(), "updated_at": now_iso()})
+    baris = (await klien.get("/api/wms/tasks", params={"jenis": "keluar"}, headers=uji["staf"])).json()
+    assert [t["customer_name"] for t in baris if t["id"] == "wms_hpd2"] == ["Toko HPD Solo"]
+
+
+async def test_papan_meja_gudang_menyebut_asal_tujuan_dan_isi_transfer(klien, db, uji):
+    await db.warehouses.insert_one({"id": WH + "2", "name": "Gudang HP Tujuan", "code": WH + "2", "active": True, "sharing_mode": "shared",
+                                    "entity_ids": [], "zones": []})
+    await db.warehouse_transfers.insert_one({"id": "trn_hpd", "code": "TRF-HPD", "entity_id": KSC, "status": "waiting_approval", "notes": "",
+                                             "source_warehouse_id": WH, "dest_warehouse_id": WH + "2", "requested_by": "Budi",
+                                             "items": [{"product_id": "prod_hpd1", "qty": 20.0, "unit": "yard", "roll_ids": ["a", "b"]}],
+                                             "created_at": now_iso(), "updated_at": now_iso()})
+    papan = (await klien.get("/api/home/warehouse", headers=uji["admin"])).json()["waiting_boards"]
+    baris = next(r for b in papan if b["key"] == "transfer" for r in b["rows"] if r["id"] == "trn_hpd")
+    assert baris["rute"] == "Gudang HP Data ke Gudang HP Tujuan" and baris["jumlah_roll"] == 2
+
+
 async def test_profil_surat_jalan_mengikuti_pt_dokumen(klien, db, uji):
     daftar = (await klien.get("/api/goods-receipts/dn-profiles", headers=uji["admin"])).json()
     assert {p["entity_id"] for p in daftar if p["partner_id"] == "sup_hpd"} == {KSC, CST}

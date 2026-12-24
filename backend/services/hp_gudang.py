@@ -155,3 +155,19 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
         from services.todo_service import STATUS_TERBUKA
         await hitung("tugas", "todo_tasks", {"assignee_id": actor.get("id"), "status": STATUS_TERBUKA})
     return out
+
+
+async def lengkapi_papan_transfer(papan: List[Dict[str, Any]]) -> None:
+    """Baris transfer di papan "menunggu keputusan" membawa `rute` (asal ke tujuan) dan `jumlah_roll`, supaya bisa diputuskan
+    tanpa membuka dokumennya."""
+    baris = {r["id"]: r for b in papan if b.get("key") == "transfer" for r in b.get("rows") or [] if r.get("id")}
+    if not baris:
+        return
+    dok = await db.warehouse_transfers.find({"id": {"$in": list(baris)}}, {"_id": 0, "id": 1, "source_warehouse_id": 1, "dest_warehouse_id": 1,
+                                                                           "items.roll_ids": 1, "items.roll_id": 1}).to_list(len(baris))
+    ids = {d.get(k) for d in dok for k in ("source_warehouse_id", "dest_warehouse_id")} - {None, ""}
+    nama = {w["id"]: w.get("name") or "" async for w in db.warehouses.find({"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "name": 1})}
+    for d in dok:
+        dari, ke = (nama.get(d.get(k) or "", "") for k in ("source_warehouse_id", "dest_warehouse_id"))
+        baris[d["id"]].update({"rute": f"{dari} ke {ke}" if dari and ke else "",
+                               "jumlah_roll": sum(len(i.get("roll_ids") or ([i["roll_id"]] if i.get("roll_id") else [])) for i in d.get("items") or [])})
