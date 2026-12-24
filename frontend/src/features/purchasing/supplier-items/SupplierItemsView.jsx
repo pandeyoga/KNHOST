@@ -102,7 +102,7 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
         footer={<PaginationBar testId="supplier-items-pager" label="barang" {...propHalaman(h)} exportConfig={{ filename: "barang-pemasok", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
-        <DetailPopup testId="supplier-item-detail" onClose={() => setRinci(null)} title={rinci.supplier_item_name || rinci.supplier_sku}
+        <DetailPopup open testId="supplier-item-detail" onClose={() => setRinci(null)} title={rinci.supplier_item_name || rinci.supplier_sku}
           subtitle={[rinci.supplier_item_name && rinci.supplier_sku, rinci.supplier_name].filter(Boolean).join(", ")}
           badges={<StatusBadge domain="mitra" status={rinci.status === "active" ? "active" : "inactive"} />}
           footer={<div className="kn-modal-actions">

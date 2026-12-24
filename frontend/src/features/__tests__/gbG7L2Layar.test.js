@@ -24,7 +24,10 @@ jest.mock("../../components/KNSelect", () => ({
 import SaringHp from "../../components/SaringHp";
 import { POVarianceTasksPanel } from "../admin/po/POVarianceTasksPanel";
 import POVersionHistory from "../admin/po/POVersionHistory";
+import ProcessRecipesView from "../purchasing/ProcessRecipesView";
 import PrSourcingPanel from "../purchasing/PrSourcingPanel";
+import ContractsView from "../purchasing/contracts/ContractsView";
+import SupplierItemsView from "../purchasing/supplier-items/SupplierItemsView";
 import SupplierItemImportModal from "../purchasing/supplier-items/SupplierItemImportModal";
 import { DaftarNilai } from "../purchasing/daftarBagian";
 import FilesPanel from "../rnd/design/FilesPanel";
@@ -168,4 +171,18 @@ test("permintaan yang baru dijadikan PO: bagian pemenuhan ikut dimuat ulang", as
   await act(async () => { roots[roots.length - 1].render(<PrSourcingPanel pr={{ ...pr, status: "converted", po_number: "PO-1" }} suppliers={[]} warehouses={[]} />); });
   await tunggu();
   expect(mockApi.get.mock.calls.length).toBeGreaterThan(awal);
+});
+
+const IZIN = { role: "admin", permissions: { supplier_contract: ["view", "update"], supplier_item: ["view", "update"], process_recipe: ["view", "update"] } };
+test.each([
+  ["kontrak harga", ContractsView, "/api/supplier-contracts", "contract-row-x1", "contract-detail", { contract_number: "SCT-1", contract_type: "purchase", partner_name: "PT A", tariff_rate: 100 }],
+  ["barang pemasok", SupplierItemsView, "/api/supplier-items", "supplier-item-row-x1", "supplier-item-detail", { supplier_sku: "TX-1", supplier_item_name: "Katun", conversion_factor: 1 }],
+  ["resep proses", ProcessRecipesView, "/api/process-recipes", "recipe-row-x1", "recipe-detail", { name: "Tenun 30s", process_type: "weaving" }],
+])("klik baris %s membuka jendela rinciannya", async (_, Layar, url, baris, jendela, isiBaris) => {
+  mockApi.get.mockImplementation((u) => Promise.resolve({ data: u === url
+    ? { items: [{ id: "x1", status: "active", entity_id: "ent_ksc", ...isiBaris }], total: 1, page: 1, page_size: 20, has_more: false, by_status: { active: 1 } } : [] }));
+  await mount(<Layar currentUser={IZIN} selectedEntity="ent_ksc" />);
+  expect(q(jendela)).toBeNull();
+  await klik(baris);
+  expect(q(jendela)).not.toBeNull();
 });

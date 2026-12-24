@@ -144,7 +144,7 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
         footer={<PaginationBar testId="contracts-pager" label="kontrak" {...propHalaman(h)} exportConfig={{ filename: "kontrak-harga", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
-        <DetailPopup testId="contract-detail" onClose={() => setRinci(null)} title={rinci.partner_name || rinci.contract_number}
+        <DetailPopup open testId="contract-detail" onClose={() => setRinci(null)} title={rinci.partner_name || rinci.contract_number}
           subtitle={[rinci.contract_number, rinci.title].filter(Boolean).join(", ")} badges={<StatusBadge domain="kontrak_harga" status={rinci.status} />}
           footer={<div className="kn-modal-actions">
             {can(perms, "supplier_contract", "delete") && <Button jenis="teks" testId={`contract-delete-${rinci.id}`} onClick={() => hapus(rinci)}>Hapus</Button>}

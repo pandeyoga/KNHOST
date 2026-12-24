@@ -100,7 +100,7 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
       )}
 
       {rinci && (
-        <DetailPopup testId="recipe-detail" onClose={() => setRinci(null)} title={rinci.name} subtitle={namaProses(rinci.process_type)} badges={<StatusBadge domain="mitra" status={rinci.status} />}
+        <DetailPopup open testId="recipe-detail" onClose={() => setRinci(null)} title={rinci.name} subtitle={namaProses(rinci.process_type)} badges={<StatusBadge domain="mitra" status={rinci.status} />}
           footer={(boleh("update") || boleh("delete")) && <div className="kn-modal-actions">
             {boleh("delete") && rinci.status === "active" && <Button jenis="teks" testId={`deactivate-recipe-${rinci.id}`} onClick={() => nonaktifkan(rinci)}>Nonaktifkan</Button>}
             {boleh("update") && <Button jenis="utama" testId={`edit-recipe-${rinci.id}`} onClick={() => setForm({ resep: rinci })}>Ubah</Button>}
