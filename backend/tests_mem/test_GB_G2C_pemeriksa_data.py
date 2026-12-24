@@ -15,8 +15,10 @@ def _mutasi(i: str, **lain) -> dict:
             "quantity": 20.0, "timestamp": SAAT, **lain}
 
 
-async def test_SKM18_mutasi_dihitung_semua(aplikasi, db):
+async def test_SKM18_mutasi_dihitung_semua(aplikasi):
     from integrity_gudang import periksa_mutasi
+    from mongomock_motor import AsyncMongoMockClient
+    db = AsyncMongoMockClient()["mutasi"]   # terpisah dari data awal aplikasi, yang punya mutasinya sendiri
     await db.products.insert_one({"id": "p1"})
     await db.warehouses.insert_one({"id": "w1"})
     await db.inventory_movements.insert_many(
@@ -142,7 +144,7 @@ async def test_SKM17_baris_sample_belum_dipotong_bukan_backorder(aplikasi, db, p
     dasar = {"sku": "S1", "base_quantity": 5.0, "reserved_qty": 0.0, "backorder_qty": 0.0}
 
     def so(n, **baris):
-        return {"id": f"so{n}", "number": f"SOS-{n}", "status": "approved", "entity_id": "ent_ksc", "items": [{**dasar, **baris}]}
+        return {"id": f"so_sample{n}", "number": f"SOS-{n}", "status": "approved", "entity_id": "ent_ksc", "items": [{**dasar, **baris}]}
     await db.sales_orders.insert_one(so(1, is_sample=True, sample_cut_status="requested"))
     await db.sales_orders.insert_one(so(2, is_sample=True, sample_cut_status="cut", reserved_qty=5.0))
     await v.layer_backorder_invariants(db)
