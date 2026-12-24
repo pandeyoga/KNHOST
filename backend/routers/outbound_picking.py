@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, audit
-from entity_scope import entity_ctx, resolve_work_scope, assert_entity_access
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_work_scope
 from core_utils import new_id, now_iso, safe_doc
 from services.shipment_service import dispatch_task
 from services.fulfillment_status import recompute_so_status
@@ -31,7 +31,9 @@ OUTBOUND_LIST_DEFAULT, OUTBOUND_LIST_MAX = 200, 500
 @router.get("/outbound/tasks")
 async def list_outbound_tasks(request: Request, status: str = None, warehouse_id: str = None,
                               entity_id: str = None, task_subtype: str = None, exclude_status: str = "",
-                              limit: int = OUTBOUND_LIST_DEFAULT, skip: int = 0) -> Any:
+                              limit: int = OUTBOUND_LIST_DEFAULT, skip: int = 0, kapan: str = "", dari: str = "",
+                              sampai: str = "", kota: str = "", cara: str = "", pengantar: str = "", cari: str = "",
+                              urut: str = "", terbuka: bool = False) -> Any:
     """List all outbound picking tasks, optionally filtered.
 
     W-1 (Gelombang 2) — ter-scope entitas aktif (X-Entity-Id / ?entity_id), konsisten
@@ -44,8 +46,11 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     await require_permission(request, "wms", "view")
     await _auto_release_due_scheduled()
 
+    from services import saringan_gudang as sg
     query: Dict[str, Any] = {"flow_type": "outbound", "source_type": "sales_order"}
     excl = [s for s in (exclude_status or "").split(",") if s.strip()]
+    if terbuka:   # G3-A — "barang mau dikirim": yang barangnya masih di gudang
+        excl += [s for s in sg.SELESAI_KELUAR if s not in excl]
     if status:
         query["status"] = status if status not in excl else {"$in": []}
     else:
@@ -62,9 +67,17 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     from pagination import clamp_limit, window_meta, window_headers
     lim = clamp_limit(limit, OUTBOUND_LIST_DEFAULT, OUTBOUND_LIST_MAX)
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    total = await db.wms_tasks.count_documents(query)
-    tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort("created_at", -1)
-                   .skip(sk).limit(lim).to_list(lim))
+    # G3-A (G2 pemilik) — saringan tanggal kirim, kota tujuan, kurir/armada, ambil sendiri, dan kata cari dikerjakan
+    # server (sama di komputer dan HP); setiap tugas membawa tanggal kirimnya.
+    ids = await sg.saring_kirim(query, sg.SaringKirim(kapan=kapan, dari=dari, sampai=sampai, kota=kota, cara=cara,
+                                                      pengantar=pengantar, cari=cari, urut=urut))
+    if ids is not None:
+        total, tasks = len(ids), await sg.halaman(ids, sk, lim)
+    else:
+        total = await db.wms_tasks.count_documents(query)
+        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort("created_at", -1)
+                       .skip(sk).limit(lim).to_list(lim))
+    await sg.lengkapi_kirim(tasks)
     
     # Enrich with SO info
     so_ids = list(set(t.get("order_id") for t in tasks if t.get("order_id")))
@@ -93,6 +106,18 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse
     return JSONResponse(jsonable_encoder(tasks), headers=window_headers(window_meta(total, len(tasks), sk, lim)))
+
+
+@router.get("/outbound/filter-options")
+async def outbound_filter_options(request: Request, entity_id: str = None, warehouse_id: str = "") -> Dict[str, Any]:
+    """G3-A — isi saringan "barang mau dikirim" (tanggal, kota tujuan, cara kirim, kurir/armada) + jumlahnya, untuk gudang
+    tempat kerja pembaca."""
+    await require_permission(request, "wms", "view")
+    from services import saringan_gudang as sg
+    query: Dict[str, Any] = {"flow_type": "outbound", "source_type": "sales_order", "status": {"$ne": "scheduled"}}
+    if warehouse_id:
+        query["warehouse_id"] = warehouse_id
+    return await sg.pilihan_kirim(await resolve_work_scope("wms_tasks", query, await entity_ctx(request), entity_id))
 
 
 @router.get("/outbound/tasks/{task_id}/pick-list")
@@ -359,7 +384,8 @@ async def escalate_outbound_task(
                 notif_type="outbound_escalation", ref=f"outbound_escalation:{task_id}:{role}",
                 title=f"Eskalasi tugas ambil {task.get('order_number', '')}",
                 body=f"{task.get('product_name', '')} · {task.get('warehouse_name', '')} — {reason}"[:400],
-                severity="warning", link="outbound", entity_id=task.get("entity_id") or None, recipient_role=role)
+                severity="warning", link="outbound", entity_id=task.get("entity_id") or None, recipient_role=role,
+                warehouse_id=task.get("warehouse_id") or "")
     except Exception:  # noqa: BLE001 — notifikasi tidak boleh menggagalkan eskalasi
         pass
     
@@ -608,7 +634,7 @@ async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: st
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "entity_id": 1, "number": 1}))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     from services import loading_check_service as lc
     await lc.dispatch_guard(order_id, warehouse_id)
     from services.shipment_service import dispatch_order_batch as _batch
@@ -685,7 +711,7 @@ async def override_loading_check(order_id: str, payload: Dict[str, Any], request
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not so:
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
-    assert_entity_access(so, "sales_orders", await entity_ctx(request))
+    await pastikan_akses(so, "sales_orders", await entity_ctx(request))
     lc = await _lc.override(order_id, str(payload.get("reason") or ""), actor["name"],
                             payload.get("warehouse_id") or None)
     await audit(actor["name"], "loading_check_override", "sales_order", order_id,
@@ -701,7 +727,7 @@ async def simulate_tags_for_order(order_id: str, payload: Dict[str, Any], reques
     if not so:
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     ctx = await entity_ctx(request)
-    assert_entity_access(so, "sales_orders", ctx)
+    await pastikan_akses(so, "sales_orders", ctx)
     out = await _lc.simulate_tags(order_id, (payload or {}).get("warehouse_id") or None, _resolve_scope_ids(ctx), actor["name"])
     if out["count"]:
         await audit(actor["name"], "rfid_simulated_tags", "sales_order", order_id,
@@ -728,5 +754,5 @@ async def get_loading_check(order_id: str, request: Request, warehouse_id: Optio
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if not so:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    assert_entity_access(so, "sales_orders", await entity_ctx(request))
+    await pastikan_akses(so, "sales_orders", await entity_ctx(request))
     return await _lc.status_for_order(order_id, warehouse_id)
