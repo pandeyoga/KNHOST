@@ -30,5 +30,5 @@ class VisitCheckOut(BaseModel):
     lat: Optional[float] = None
     lon: Optional[float] = None
     notes: str = ""
-    outcome: str = ""          # order | followup | no_order | other
-    linked_so_id: str = ""
+    outcome: str = ""          # enum domain `visit_outcome`; kosong (antrean HP lama) = other
+    linked_so_id: str = ""     # id ATAU nomor pesanan pelanggan yang dikunjungi (hanya untuk hasil "order")

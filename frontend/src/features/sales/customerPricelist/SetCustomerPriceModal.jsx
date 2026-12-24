@@ -94,10 +94,12 @@ export default function SetCustomerPriceModal({
           {floor && (
             <div data-testid="cpl-floor-info"
               className="grid grid-cols-3 gap-2 rounded-md border border-[#E5E5EA] px-3 py-2">
-              <Fact label="Batas bawah" value={floor.floor > 0 ? formatCurrency(floor.floor) : "—"}
+              {/* G1-E — tanpa izin lihat harga pokok server tidak mengirim HPP dan batas yang berasal darinya. */}
+              <Fact label="Batas bawah" value={floor.floor > 0 ? formatCurrency(floor.floor)
+                : floor.floor === undefined ? "Diperiksa saat harga diisi" : "—"}
                 tone="#0058CC" testId="cpl-floor-value" />
-              <Fact label="Biaya pokok (HPP)"
-                value={floor.hpp > 0 ? formatCurrency(floor.hpp) : "belum ada"} />
+              {floor.hpp !== undefined && <Fact label="Biaya pokok (HPP)"
+                value={floor.hpp > 0 ? formatCurrency(floor.hpp) : "belum ada"} />}
               <Fact label="Dasar batas" value={floor.basis_label} small />
             </div>
           )}

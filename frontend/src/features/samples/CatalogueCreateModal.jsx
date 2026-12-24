@@ -5,6 +5,8 @@ import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { KNSelect } from "../../components/KNSelect";
 import TokoPicker from "../crm/picker/TokoPicker";
+import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
+import { alamatSiapKirim } from "../../utils/alamatPelanggan";
 import { cataloguePreview, catalogueTemplates, createCatalogueOrder } from "./sampleApi";
 
 const rows = (d) => (Array.isArray(d) ? d : d?.items || []);
@@ -14,6 +16,7 @@ const rows = (d) => (Array.isArray(d) ? d : d?.items || []);
  *  "Sample Catalogue" bertombol "Buat Pesanan Catalogue"); * pada Pelanggan/Artikel; pilihan skema standar. */
 export default function CatalogueCreateModal({ open, onClose, entityId, onCreated, initialTemplateId = "", initialCustomerId = "" }) {
   const [customer, setCustomer] = useState(null);   // PLB-T3 — baris pemilih toko (server)
+  const [alamat, setAlamat] = useState("");         // G2-A — alamat kirim sample
   const [templates, setTemplates] = useState([]);
   const [form, setForm] = useState({ customer_id: "", template_id: "", soft: "", billing: "free" });
   const [preview, setPreview] = useState(null);
@@ -40,10 +43,11 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
   const submit = async () => {
     const cust = customer;
     if (!cust || !preview?.soft) { setErr("Pilih pelanggan, artikel, dan warna soft."); return; }
+    if (!alamatSiapKirim(cust, alamat)) { setErr("Lengkapi alamat kirim pelanggan dulu."); return; }
     setBusy(true);
     try {
       const so = await createCatalogueOrder({
-        customer_id: cust.id, shipping_address_id: cust.addresses?.[0]?.id || "", entity_id: entityId,
+        customer_id: cust.id, shipping_address_id: alamat, entity_id: entityId,
         order_type: "sample", sample_billing: form.billing, items: [],
         catalogue: { template_id: form.template_id, soft_product_id: form.soft } });
       onCreated?.(so); onClose();
@@ -57,6 +61,9 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
         <div className="grid gap-1"><span className="field-label">Pelanggan <span className="text-red-500">*</span></span>
           <TokoPicker testId="catalogue-customer" entityId={entityId} value={customer}
             onPick={(row) => { setCustomer(row); set("customer_id", row.id); }} /></div>
+        {customer && (
+          <div className="grid gap-1"><span className="field-label">Alamat kirim</span>
+            <PilihAlamatKirim customer={customer} value={alamat} onChange={setAlamat} onCustomer={setCustomer} testId="catalogue-alamat" /></div>)}
         <label className="grid gap-1"><span className="field-label">Artikel (woven, yard) <span className="text-red-500">*</span></span>
           <KNSelect data-testid="catalogue-template" aria-label="Artikel" placeholder={templates.length ? "— Pilih artikel —" : "Tidak ada artikel ber-stok di badan usaha ini"}
             value={form.template_id} onValueChange={(v) => { if (v) setForm((f) => ({ ...f, template_id: v, soft: "" })); }}

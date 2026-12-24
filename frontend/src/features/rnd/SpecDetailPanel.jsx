@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
+import { colorText } from "../../components/OrderBrief";   // G1-A
 import { CheckCircle2, FlaskConical, Rocket, Send, X, XCircle } from "lucide-react";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";
 import { formatCurrency, formatQty, formatDateTime } from "../../utils/formatters";
@@ -100,7 +101,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
 
           <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
             <Box label="Warna target"
-              value={`${spec?.color_target?.name || "—"}${spec?.color_target?.code ? ` (${spec.color_target.code})` : ""}`}
+              value={colorText(spec?.color_target)}
               swatch={spec?.color_target?.hex} />
             <Box label="Desain / pattern"
               value={spec?.design_code ? `${spec.design_code} v${spec.design_version || 1}` : "—"} />

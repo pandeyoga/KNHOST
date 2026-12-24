@@ -766,7 +766,8 @@ def due_now_amount(plan: Dict[str, Any], today: Optional[str] = None) -> float:
 
 
 async def list_plans(entity_id: str = "", status: str = "", q: str = "",
-                     limit: int = 100) -> List[Dict[str, Any]]:
+                     limit: int = 100, pemilik: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """`pemilik` = klausa cakupan pemilik pemanggil (`owner_scope.klausa_pemilik`; `None` = tanpa saringan)."""
     flt: Dict[str, Any] = {"origin": {"$ne": ORIGIN_TERM}}   # CR-T2 — jadwal tagihan mesin punya layarnya sendiri
     # FASE E-0 (L2) — `entity_id` boleh berupa dict `{"$in": [...]}` dari
     # `entity_scope.scope_value()` sehingga isolasi ditegakkan di lapisan query.
@@ -780,6 +781,8 @@ async def list_plans(entity_id: str = "", status: str = "", q: str = "",
         import re as _re
         rx = _re.compile(_re.escape(q), _re.I)
         flt["$or"] = [{"number": rx}, {"doc_number": rx}, {"customer_name": rx}]
+    if pemilik:
+        flt["$and"] = [pemilik]
     rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(int(limit))
     out = []
     for r in rows:

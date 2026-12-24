@@ -220,7 +220,7 @@ async def customer_exposure(customer_id: str, request: Request, entity_id: Optio
     actor = await require_any_permission(request, [("customer", "view"), ("credit_profile", "view")],
                                          detail=PESAN_EKSPOSUR)
     customer = await _pelanggan(customer_id)
-    if not can_view_credit(actor, customer):
+    if not await can_view_credit(actor, customer):
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     ctx = await entity_ctx(request)
     req = (entity_id or "").strip()

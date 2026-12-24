@@ -11,6 +11,8 @@ from schemas import SoOverrideIn
 from services import amendment_service as amd_svc
 from services import payment_code_service as _pcs
 from services import so_override_service as svc
+from services.customer_identity import alamat_aktif
+from services.wilayah_service import LOCATION_KEYS
 
 router = APIRouter(prefix="/api")
 
@@ -27,8 +29,10 @@ async def _order(order_id: str, request: Request) -> Dict[str, Any]:
 async def override_context(order_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "order", "override")
     order = await _order(order_id, request)
-    cust = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0, "addresses": 1}) or {}
-    return {"locked_reason": await svc.lock_reason(order), "addresses": cust.get("addresses") or [],
+    cust = await db.customers.find_one({"id": order.get("customer_id")}, {
+        "_id": 0, "id": 1, "name": 1, "pic_name": 1, "phone": 1, "addresses": 1, **{k: 1 for k in LOCATION_KEYS}}) or {}
+    return {"locked_reason": await svc.lock_reason(order), "addresses": alamat_aktif(cust),
+            "customer": cust,   # G2-A — tambah alamat di tempat: penerima & kota bawaan dari pelanggan
             # G2-A T3 (M4) — harga, jumlah, dan termin terkunci selama instruksi bayar berlaku / laporan bayar menunggu
             "value_locked_reason": await _pcs.alasan_kunci_ubah(order),
             # PK-38 (FX-16) — layar mematikan pilihan termin yang lebih longgar bila pelaku tidak berizin.

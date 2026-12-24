@@ -17,7 +17,8 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from core_utils import safe_doc
 from dependencies import require_any_permission, require_permission, permission_matrix, audit
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, resolve_list_scope
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import fulfillment_decision_service as fds
 from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
@@ -75,7 +76,7 @@ async def _order_in_scope(request: Request, order_id: str) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request))
     return order
 
 
@@ -218,6 +219,7 @@ async def desk_so_tracker(request: Request, desk: str = Query("me"), entity_id: 
     if not await has_permission(actor, "order", "view"):   # PR-T2 — tanpa jalan pintas nama peran Admin
         raise HTTPException(status_code=403, detail="Pelacak SO hanya untuk peran yang berizin melihat pesanan.")
     _, scope, _ = await _scope(request, entity_id or None)
+    scope = await owner_scope.saring(actor, "sales_orders", scope)   # G1-E — cakupan yang sama dengan daftar pesanan
     return await sot.so_tracker(sot.desk_for(desk), actor, scope)
 
 

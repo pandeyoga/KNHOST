@@ -852,10 +852,10 @@ async def pihak_milik_pt(party_type: str, party_id: str, entity_id: str) -> Opti
         from services.cash_count_service import KARYAWAN_KELUAR
         from services.reimbursement_service import _karyawan_di_pt
         e = await db.hr_employees.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "full_name": 1,
-                                                         "employee_code": 1, "entity_id": 1, "status": 1})
+                                                         "code": 1, "entity_id": 1, "status": 1})
         if not e or (e.get("status") or "") in KARYAWAN_KELUAR or not await _karyawan_di_pt(e, entity_id):
             return None
-        return {"id": pid, "name": e.get("name") or e.get("full_name") or "", "code": e.get("employee_code") or "",
+        return {"id": pid, "name": e.get("name") or e.get("full_name") or "", "code": e.get("code") or "",
                 "jenis": "karyawan"}
     return None
 
@@ -927,11 +927,11 @@ async def pilihan_pihak(party_type: str, entity_id: str, q: str = "", batas: int
         flt = {"status": {"$nin": list(KARYAWAN_KELUAR)},
                "$or": [{"entity_id": entity_id}, {"id": {"$in": sorted(set(tugas))}}]}
         if rx:
-            flt = {"$and": [flt, {"$or": [{"name": rx}, {"full_name": rx}, {"employee_code": rx}]}]}
-        async for e in db.hr_employees.find(flt, {"_id": 0, "id": 1, "name": 1, "full_name": 1, "employee_code": 1}) \
+            flt = {"$and": [flt, {"$or": [{"name": rx}, {"full_name": rx}, {"code": rx}]}]}
+        async for e in db.hr_employees.find(flt, {"_id": 0, "id": 1, "name": 1, "full_name": 1, "code": 1}) \
                 .sort("name", 1).limit(batas):
             out.append({"id": e["id"], "name": e.get("name") or e.get("full_name") or "",
-                        "code": e.get("employee_code") or "", "jenis": "karyawan"})
+                        "code": e.get("code") or "", "jenis": "karyawan"})
         return out
     raise ValueError("Jenis pihak tidak dikenal (pelanggan, pemasok, atau karyawan).")
 

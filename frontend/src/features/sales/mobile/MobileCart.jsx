@@ -6,9 +6,10 @@ import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { onImageError, productImage } from "../../../utils/productImage";
 import { useEffectivePrices, pickPrice, sourceMeta } from "../../../hooks/useEffectivePrices";
 import { clampSampleQty, isSampleCart } from "../../../utils/sampleOrder";
+import { alamatUtama } from "../../../utils/alamatPelanggan";
 import MobileCustomerBar, { useCreditStatus } from "./MobileCustomerBar";
 
-/** Keranjang HP — checkout memakai CheckoutDrawer desktop (3 langkah: pelanggan & alamat → termin & lot → review)
+/** Keranjang HP — checkout memakai CheckoutDrawer desktop (3 langkah: pelanggan → termin & lot → review & alamat kirim)
  * supaya HP setara desktop: kirim/ambil sendiri, faktur pajak, gate kredit, lot campur, sample gratis/berbayar, minta harga khusus per baris. */
 export default function MobileCart({
   cart, setCart, data, selectedCustomer, setSelectedCustomer,
@@ -36,7 +37,7 @@ export default function MobileCart({
   // sejak keranjang, bukan baru ketahuan di langkah akhir. Sample bukan transaksi kredit.
   const credit = useCreditStatus(sampleCart ? "" : selectedCustomer?.id, subtotal);
   const creditBlocked = !!credit?.blocked && !credit?.has_approved_override;
-  const selectCustomer = (c) => { setSelectedCustomer?.(c); setSelectedAddress?.(c?.addresses?.[0]?.id || ""); };
+  const selectCustomer = (c) => { setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || ""); };
 
   if (cart.length === 0) {
     return (

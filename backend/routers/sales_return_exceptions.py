@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx
+from entity_scope import entity_ctx
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import return_exception_service as rex
 from services import return_compensation_service as comp
 from services import return_settlement_policy as rsp
@@ -27,11 +28,7 @@ class DecideIn(BaseModel):
 
 
 async def _ret(return_id: str, request: Request) -> Dict[str, Any]:
-    doc = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
-    assert_entity_access(doc, "sales_returns", await entity_ctx(request))
-    return doc
+    return await owner_scope.ambil_dokumen(request, "sales_returns", return_id, tidak_ada="Retur tidak ditemukan")
 
 
 @router.post("/sales-returns/{return_id}/exceptions")

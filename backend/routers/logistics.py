@@ -219,6 +219,8 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
     loc = await location_scope.delivery_clause((await location_scope.view_for(ctx)).get("ids"))
     if loc:
         scope = {"$and": [scope, loc]}
+    from services import pemilik_dokumen   # G1-C — satu aturan pemilik dengan unduhannya
+    scope = await pemilik_dokumen.saring(lg.COLL, scope, actor)
     from pagination import clamp_limit, window_meta, window_headers
     lim = clamp_limit(limit, lg.LIST_DEFAULT, lg.LIST_MAX)
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)

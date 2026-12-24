@@ -124,9 +124,9 @@ async def _supply_refs(o: Dict[str, Any], product_id: str) -> List[Dict[str, Any
                     ref["mode"] = "makloon"
                 if pr.get("po_id"):
                     po = await db.purchase_orders.find_one({"id": pr["po_id"]}, {"_id": 0, "po_number": 1, "status": 1,
-                                                                               "expected_date": 1}) or {}
+                                                                               "expected_delivery_date": 1}) or {}
                     ref.update(po_id=pr["po_id"], po_number=po.get("po_number") or pr.get("po_number") or "",
-                               po_status=po.get("status", ""), eta=po.get("expected_date") or ref["eta"])
+                               po_status=po.get("status", ""), eta=po.get("expected_delivery_date") or ref["eta"])
                 elif ref["mode"] == "makloon":
                     ref["note"] = "PR makloon belum menjadi Order Makloon"
                 else:

@@ -23,10 +23,11 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, resolve_list_scope
 from schemas_customer_price import (CustomerPriceCreate, CustomerPriceImportIn,
                                     CustomerPricePatch)
 from services import customer_price_service as svc
+from services import owner_scope   # G1-E — harga toko hanya untuk pemegang tokonya (peran bercakupan terbatas)
 from services import price_guard_service as guard
 
 router = APIRouter(prefix="/api")
@@ -45,7 +46,8 @@ def _assert_entity(eid: str, ctx) -> None:
 async def customer_price_grid(request: Request, customer_id: str = Query(...),
                               entity_id: Optional[str] = Query(None),
                               search: str = "") -> Dict[str, Any]:
-    await require_permission(request, "pricelist", "view")
+    actor = await require_permission(request, "pricelist", "view")
+    await owner_scope.pagari_pelanggan(actor, customer_id)
     ctx = await entity_ctx(request)
     eid = _eid(entity_id, ctx)
     _assert_entity(eid, ctx)
@@ -60,9 +62,13 @@ async def customer_price_records(request: Request, customer_id: Optional[str] = 
                                  product_id: Optional[str] = Query(None),
                                  status: Optional[str] = Query(None),
                                  entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
-    await require_permission(request, "pricelist", "view")
+    actor = await require_permission(request, "pricelist", "view")
     ctx = await entity_ctx(request)
-    scope = resolve_list_scope("customer_prices", {}, ctx, entity_id)
+    if customer_id:
+        await owner_scope.pagari_pelanggan(actor, customer_id)
+        scope = resolve_list_scope("customer_prices", {}, ctx, entity_id)
+    else:
+        scope = await owner_scope.saring_daftar("customer_prices", {}, ctx, entity_id)
     return await svc.list_records(scope, customer_id=customer_id, product_id=product_id,
                                   status=status)
 
@@ -74,7 +80,8 @@ async def customer_purchase_history(request: Request, customer_id: str = Query(.
     """M21 (pemilik 16 Nov) — harga yang BENAR-BENAR dibeli pelanggan untuk satu barang: tanggal, pesanan, qty, harga,
     dan asal harganya (harga khusus / harga pelanggan / harga PT / umum / pesanan khusus). Pesanan batal & sample
     tidak dihitung. Lingkup PT sama dengan daftar harga pelanggan."""
-    await require_permission(request, "pricelist", "view")
+    actor = await require_permission(request, "pricelist", "view")
+    await owner_scope.pagari_pelanggan(actor, customer_id)
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("sales_orders", {}, ctx, entity_id)
     from db import db
@@ -82,6 +89,7 @@ async def customer_purchase_history(request: Request, customer_id: str = Query(.
     PRICE_SOURCE_LABEL = {**_LBL, "special_order_contract": "Kontrak pesanan khusus"}
     q = {**scope, "customer_id": customer_id, "items.product_id": product_id,
          "status": {"$nin": ["cancelled", "rejected", "expired", "draft"]}, "is_sample": {"$ne": True}}
+    q = await owner_scope.saring_pesanan(actor, customer_id, q)
     rows: List[Dict[str, Any]] = []
     async for so in db.sales_orders.find(q, {"_id": 0, "id": 1, "number": 1, "status": 1, "created_at": 1,
                                             "order_date": 1, "items": 1}).sort("created_at", -1).limit(limit):
@@ -112,9 +120,11 @@ async def customer_price_quote(request: Request, customer_id: str = Query(...),
     `/price-approvals/effective`) supaya harga di layar SAMA dengan harga yang
     disimpan pesanan.
     """
-    await require_permission(request, "pricelist", "view")
+    actor = await require_permission(request, "pricelist", "view")
+    await owner_scope.pagari_pelanggan(actor, customer_id)
     ctx = await entity_ctx(request)
     eid = _eid(entity_id, ctx)
+    _assert_entity(eid, ctx)
     ids = [p.strip() for p in (product_ids or "").split(",") if p.strip()]
     if not ids:
         return {"customer_id": customer_id, "entity_id": eid, "prices": {}, "count": 0,
@@ -157,9 +167,11 @@ async def customer_price_floor(request: Request, product_id: str = Query(...),
 async def customer_price_export(request: Request, customer_id: str = Query(...),
                                 only_with_price: bool = Query(False),
                                 entity_id: Optional[str] = Query(None)) -> Response:
-    await require_permission(request, "pricelist", "view")
+    actor = await require_permission(request, "pricelist", "view")
+    await owner_scope.pagari_pelanggan(actor, customer_id)
     ctx = await entity_ctx(request)
     eid = _eid(entity_id, ctx)
+    _assert_entity(eid, ctx)
     try:
         content, fname = await svc.export_csv(eid, customer_id, only_with_price)
     except ValueError as e:
@@ -175,6 +187,7 @@ async def create_customer_price(payload: CustomerPriceCreate,
     ctx = await entity_ctx(request)
     eid = (payload.entity_id or "").strip() or ctx.active_entity_id
     _assert_entity(eid, ctx)
+    await owner_scope.pagari_pelanggan(actor, payload.customer_id, ubah=True)
     try:
         rec = await svc.create_price(payload.model_dump(), eid, actor)
     except ValueError as e:
@@ -195,6 +208,7 @@ async def import_customer_prices(payload: CustomerPriceImportIn,
     ctx = await entity_ctx(request)
     eid = (payload.entity_id or "").strip() or ctx.active_entity_id
     _assert_entity(eid, ctx)
+    await owner_scope.pagari_pelanggan(actor, payload.customer_id, ubah=True)
     rows = [r.model_dump() for r in payload.rows]
     parse_errors: List[str] = []
     if not rows and payload.csv_text:
@@ -223,7 +237,7 @@ async def patch_customer_price(price_id: str, payload: CustomerPricePatch,
     rec = await svc.get_record(price_id)
     if not rec:
         raise HTTPException(status_code=404, detail="Harga pelanggan tidak ditemukan")
-    assert_entity_access(rec, "customer_prices", ctx)
+    await owner_scope.pagari(rec, "customer_prices", ctx)
     try:
         updated = await svc.patch_price(price_id, payload.model_dump(exclude_none=True))
     except ValueError as e:
@@ -240,7 +254,7 @@ async def delete_customer_price(price_id: str, request: Request) -> Dict[str, An
     rec = await svc.get_record(price_id)
     if not rec:
         raise HTTPException(status_code=404, detail="Harga pelanggan tidak ditemukan")
-    assert_entity_access(rec, "customer_prices", ctx)
+    await owner_scope.pagari(rec, "customer_prices", ctx)
     try:
         res = await svc.deactivate_price(price_id, actor)
     except ValueError as e:

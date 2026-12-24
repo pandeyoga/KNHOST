@@ -516,6 +516,7 @@ async def export_customers(request: Request) -> Response:
     ctx = await entity_ctx(request)   # hanya pelanggan PT yang berhak (dulu lintas-PT)
     # PLG-T10 — cakupan baris sama dengan daftar CRM (`scope_query`: sales = tokonya + pelanggan umum PT); toko yang
     # sudah digabung tidak ikut. Kursor tanpa batas (RP-01: dulu 20.000 baris pertama, sisanya hilang diam-diam).
+    from services.customer_identity import alamat_utama
     from services.customer_service import scope_query
     q = scope_query(actor, {"entity_id": {"$in": list(ctx.allowed_entity_ids or [])}, "status": {"$ne": "merged"}})
     customers = [c async for c in db.customers.find(q, {"_id": 0})]
@@ -524,7 +525,7 @@ async def export_customers(request: Request) -> Response:
     for c in customers:   # kolom sama dengan format impor → ekspor bisa langsung diimpor ulang
         u = users.get(c.get("assigned_sales_id") or "") or {}
         c["sales_email"], c["sales_name"] = u.get("email", ""), c.get("assigned_sales_name") or u.get("name", "")
-        c["address"] = next((a.get("address", "") for a in c.get("addresses") or [] if a.get("is_primary")), "")
+        c["address"] = (alamat_utama(c) or {}).get("address", "")
         c["segment"] = c.get("segment") or c.get("type") or ""   # data belum dirapikan: `type` lama (impor memetakannya)
     # PLG-AKHIR (M4) — kolom `segment` (dulu `type`, dibuang skrip perapian langkah `segmen`); impor membaca `segment`
     fields = ["id", "code", "name", "pic_name", "phone", "email", "segment", "city", "address", "status",

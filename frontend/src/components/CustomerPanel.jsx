@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import LocationFields from "./LocationFields";
 import { Users, UserPlus } from "lucide-react";
 import KNSelect from "./KNSelect";
+import { alamatAktif, alamatUtama } from "../utils/alamatPelanggan";
 
 // P0-4 — kebijakan lot/dye-lot per customer (KN_15 / textile traceability)
 const LOT_POLICY_OPTIONS = [
@@ -30,11 +31,11 @@ export function CustomerPanel({
     lot_policy: "",
   });
   
-  const addresses = selectedCustomer?.addresses || [];
+  const addresses = alamatAktif(selectedCustomer);
   
   useEffect(() => {
     if (selectedCustomer && !selectedAddress) {
-      setSelectedAddress(selectedCustomer.addresses?.[0]?.id || "");
+      setSelectedAddress(alamatUtama(selectedCustomer)?.id || "");
     }
   }, [selectedCustomer, selectedAddress, setSelectedAddress]);
   

@@ -610,12 +610,12 @@ async def create_sample(payload: Dict[str, Any], *, entity_id: str,
         raise RndError("Judul permintaan sample wajib diisi.")
     if doc["so_id"]:
         so = await db.sales_orders.find_one({"id": doc["so_id"]},
-                                            {"_id": 0, "id": 1, "order_number": 1,
+                                            {"_id": 0, "id": 1, "number": 1,
                                              "customer_id": 1})
         if not so:
             raise RndError("Pesanan yang ditautkan tidak ditemukan. Pilih pesanan dari "
                            "daftar, jangan diketik.")
-        doc["so_number"] = so.get("order_number", "")
+        doc["so_number"] = so.get("number", "")
         # Pelanggan diturunkan dari pesanan, bukan diketik ulang — kalau dua-duanya
         # bisa diisi tangan, laporan "sample untuk pelanggan X" akan bercabang.
         doc["customer_id"] = doc["customer_id"] or so.get("customer_id", "")
@@ -818,12 +818,12 @@ async def patch_sample(sample_id: str, payload: Dict[str, Any], actor: str = "")
         so_id = str(payload["so_id"] or "").strip()
         if so_id:
             so = await db.sales_orders.find_one({"id": so_id},
-                                                {"_id": 0, "order_number": 1,
+                                                {"_id": 0, "number": 1,
                                                  "customer_id": 1})
             if not so:
                 raise RndError("Pesanan yang ditautkan tidak ditemukan.")
             data["so_id"] = so_id
-            data["so_number"] = so.get("order_number", "")
+            data["so_number"] = so.get("number", "")
             if not cur.get("customer_id"):
                 data["customer_id"] = so.get("customer_id", "")
         else:

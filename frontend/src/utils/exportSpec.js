@@ -10,7 +10,10 @@
  *  3. Cakupan: `work` (daftar pekerjaan fisik FIX-1: lokasi tampilan + semua PT ditugaskan), `active` (PT aktif),
  *     `all` (semua PT ditugaskan); `locationView` menambah saringan tampilan lokasi (layar stok, FIX-1 K-I3).
  *     Pilihan lokasi sendiri ikut header `X-Location-Scope` yang sudah dipasang `apiClient` — tidak diulang di sini.
+ *  4. `screenFilter` (G1-C) = nama saringan layar yang aturannya dihitung server ("penjualan_saya:keep"); dipakai bila
+ *     saringannya tidak bisa ditulis sebagai kondisi kolom. Server memakai kueri yang sama dengan daftarnya.
  *
+ * Layar yang mengirim `filters: []` padahal punya saringan = berkas lebih luas daripada yang dilihat — jangan.
  * Sengaja TANPA import supaya murah diuji.
  */
 export const QUICK_MAX_ROWS = 50000;
@@ -48,7 +51,7 @@ export function buildExportFilter({ filters = [] } = {}) {
 /** Badan permintaan `POST /export-center/quick`. */
 export function buildExportSpec({
   dataset, format = "xlsx", label = "", scope = "active", filters, search, sort, dateRange, entityId,
-  locationView = false, columns,
+  locationView = false, columns, screenFilter,
 } = {}) {
   const body = { dataset, format, label: String(label || "").slice(0, 60), entity_scope: scope || "active" };
   const filter = buildExportFilter({ filters });
@@ -64,7 +67,14 @@ export function buildExportSpec({
   }
   if (entityId && entityId !== "all") body.entity_id = entityId;
   if (locationView) body.location_view = true;
+  if (screenFilter) body.screen_filter = screenFilter;
   return body;
+}
+
+/** Nilai `sort` daftar server ("-created_at") → urutan berkas; kosong = tanpa urutan. */
+export function sortFromParam(raw) {
+  const t = String(raw || "").trim();
+  return t ? [{ key: t.replace(/^-/, ""), dir: t.startsWith("-") ? "desc" : "asc" }] : [];
 }
 
 /** Nama berkas cadangan bila server tidak mengirim Content-Disposition: `kedatangan_20261109_1405.xlsx` (WIB). */

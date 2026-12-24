@@ -84,7 +84,7 @@ async def test_PLG4_U1_sales_seed_membuat_toko(klien, db, uji):
     assert [(m["sales_id"], m["role"], m["split_pct"]) for m in c["sales_team"]] == [(s1["id"], "pic", 100.0)]
     utama = [a for a in c["addresses"] if a["is_primary"]]
     assert len(c["addresses"]) == 1 and len(utama) == 1 and utama[0]["address"] == "Jl. Braga 1"
-    assert c["city"] == utama[0]["city"]      # tingkat atas = turunan alamat utama
+    assert c["city"] == utama[0]["city"]      # mendaftar dengan alamat: domisili dan alamat pertama sekota
     rows = await riwayat(db, c["id"])
     assert [(b["kind"], b["sales_id"], b["entity_id"], b["terbuka"]) for b in rows] == [("buat", s1["id"], KSC, True)]
     jejak = await db.audit_logs.find_one({"action": "customer_created", "entity_id": c["id"]}, {"_id": 0})
@@ -246,8 +246,8 @@ async def test_PLG4_U7_patch_field_terlarang(klien, db, uji):
     for isi in ({"entity_id": KANDA}, {"assigned_sales_id": uji["s2"]["id"]}, {"assigned_sales_name": "X"},
                 {"sales_pic": "X"}):
         _galat(await klien.patch(url, headers=uji["adm"], json={"data": isi}), "LEWAT_PINDAH_SALES", 400)
-    for isi in ({"addresses": []}, {"city": "X"}, {"postal_code": "40111"}):
-        _galat(await klien.patch(url, headers=uji["adm"], json={"data": isi}), "LEWAT_ALAMAT", 400)
+    # G2-A (keputusan pemilik S2): kota & wilayah = domisili dan diubah di sini; yang lewat daftar alamat hanya alamat kirim.
+    _galat(await klien.patch(url, headers=uji["adm"], json={"data": {"addresses": []}}), "LEWAT_ALAMAT", 400)
     for f in ("type", "customer_group_id", "allocation_policy", "credit_limit"):
         r = await klien.patch(url, headers=uji["adm"], json={"data": {f: "Retail"}})
         assert r.status_code == 400 and r.json()["detail"] == {

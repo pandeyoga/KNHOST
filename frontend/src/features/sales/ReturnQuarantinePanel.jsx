@@ -264,7 +264,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                       {r.landed_included && (
                         <span data-testid={`roll-cost-basis-${r.id}`}
                           className="ml-1 inline-flex items-center gap-0.5 rounded border border-[#CBD9F2] bg-[#F0F5FF] px-1 py-0 text-[9px] font-semibold text-[#1B4F9C] align-middle"
-                          title={`Basis nilai (R5.5): WAC Rp${Number(r.unit_cost || 0).toLocaleString("id-ID")}/unit = dasar Rp${Number(r.base_unit_cost || 0).toLocaleString("id-ID")} + landed Rp${Number(r.landed_per_unit || 0).toLocaleString("id-ID")} (freight/duty/handling).`}>
+                          title={r.unit_cost === undefined ? "Nilai barang sudah termasuk biaya masuk (freight/duty/handling)." : `Basis nilai (R5.5): WAC Rp${Number(r.unit_cost || 0).toLocaleString("id-ID")}/unit = dasar Rp${Number(r.base_unit_cost || 0).toLocaleString("id-ID")} + landed Rp${Number(r.landed_per_unit || 0).toLocaleString("id-ID")} (freight/duty/handling).`}>
                           incl. landed
                         </span>
                       )}

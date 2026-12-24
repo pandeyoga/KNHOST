@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft } from "lucide-react";
 import axios, { API } from "../../../../services/apiClient";
 import { apiErrorText } from "../../../../utils/apiError";
 import MobileTokoPicker from "../MobileTokoPicker";
@@ -9,6 +8,7 @@ import KNSelect from "../../../../components/KNSelect";
 import PrecheckRollCard from "./PrecheckRollCard";
 import PrecheckResult from "./PrecheckResult";
 import { estBatasText, rollIssues } from "./qc2Text";
+import { Back } from "../mdMobileParts";
 
 /** Pemeriksaan awal retur di HP (spec §5.5(1)): toko → tempat → alasan → pindai roll → kartu roll → ajukan.
  *  Foto disimpan lokal; retur dibuat per pesanan, foto diunggah per roll, lalu tiap retur diajukan.
@@ -80,7 +80,7 @@ export default function MobileReturnPrecheck({ meta: metaProp = null, entityId =
   if (result) return <PrecheckResult returns={result} place={place} warehouseId={wh} onDone={onDone} />;
   return (
     <div className="space-y-2 p-3" data-testid="m-rqc-precheck">
-      <button type="button" className="m-subpage-back" onClick={onBack} data-testid="m-rqc-back"><ArrowLeft size={17} /> Retur</button>
+      <Back label="Retur" onClick={onBack} testId="m-rqc-back" />
       <div className="m-card space-y-2 p-3">
         <p className="text-[13px] font-bold">1. Toko dan tempat pemeriksaan</p>
         {locked ? <p className="text-[12.5px]" data-testid="m-rqc-cust">{cust?.name}</p>

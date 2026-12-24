@@ -44,6 +44,12 @@ CACHE_PROSES = [
     ("services.config_health", "_TREES"),            # KF-T3 — pohon sintaks berkas pemakai (pemeriksa kesehatan)
     ("services.payment_method_service", "_KAMUS"),   # PM-T1 — kamus kata lama → kode cara bayar
 ]
+# Tanda "indeks sudah dibuat" per proses. Koleksi dihapus tiap modul, jadi tandanya ikut dipadamkan: kalau tidak, modul yang
+# kebetulan berjalan sesudah modul lain di pekerja yang sama tidak mendapat indeksnya (uji PRN M10 merah hanya di suite penuh).
+BENDERA_PROSES = [
+    ("services.rfid_print_service", "_IDX_DONE"), ("services.rfid_incident_service", "_DEDUPE_INDEX_READY"),
+    ("services.initial_registration_service", "_INDEX_READY"),
+]
 _AWAL: Dict[tuple, Any] = {}
 for _m, _n in CACHE_PROSES:
     _obj = getattr(importlib.import_module(_m), _n)
@@ -55,6 +61,10 @@ def _pulihkan_cache() -> None:
         obj = getattr(importlib.import_module(m), n)
         obj.clear()
         obj.update(copy.deepcopy(awal))
+    for m, n in BENDERA_PROSES:
+        modul = importlib.import_module(m)
+        assert isinstance(getattr(modul, n), bool), f"{m}.{n} bukan tanda ya/tidak lagi"
+        setattr(modul, n, False)
 
 
 def pytest_sessionstart(session):

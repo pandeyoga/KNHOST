@@ -44,16 +44,17 @@ async def test_PLG3_U1_tambah_utama_melepas_lama(klien, db, uji):
     baru = next(a for a in out["addresses"] if a["is_primary"])
     assert baru["city"] == "Kota Surabaya" and baru["recipient_name"] == "Pak Joko" and baru["phone"] == "6281355550000"
     c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
-    assert c["city"] == "Kota Surabaya"     # tingkat atas = turunan alamat utama
+    # G2-A (keputusan pemilik S2, 22 Des 2026): kota pelanggan = domisili, bukan alamat kirim (dulu ikut tertimpa).
+    assert c["city"] == "Bandung"
     assert await db.audit_logs.find_one({"action": "customer_address_changed", "entity_id": cus["id"]})
     # alamat bukan-utama tidak mengubah utama & tingkat atas
     r = await klien.post(f"/api/customers/{cus['id']}/addresses", headers=uji["adm"],
                          json=_alamat(label="Cabang", city="Malang"))
     assert r.status_code == 200 and len(_utama(r.json())) == 1
-    assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["city"] == "Kota Surabaya"
+    assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["city"] == "Bandung"
 
 
-async def test_PLG3_U1b_ubah_alamat_utama_menyalin_lokasi(klien, db, uji):
+async def test_PLG3_U1b_ubah_alamat_utama_domisili_tetap(klien, db, uji):
     cus = await pelanggan(db, nama="Toko Ubah PLG3", sales_id=uji["s1"]["id"])
     aid = cus["addresses"][0]["id"]
     r = await klien.patch(f"/api/customers/{cus['id']}/addresses/{aid}", headers=uji["adm"],
@@ -61,7 +62,7 @@ async def test_PLG3_U1b_ubah_alamat_utama_menyalin_lokasi(klien, db, uji):
     assert r.status_code == 200, r.text
     c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
     assert c["addresses"][0]["address"] == "Jl. Cimahi 9" and c["addresses"][0]["recipient_name"] == "Bu Rina"
-    assert c["city"] == c["addresses"][0]["city"]
+    assert c["addresses"][0]["city"] == "Kota Cimahi" and c["city"] == "Bandung"      # G2-A — domisili tetap
     r = await klien.patch(f"/api/customers/{cus['id']}/addresses/{aid}", headers=uji["adm"], json={"is_primary": False})
     assert r.status_code == 422      # extra="forbid"
 
@@ -74,7 +75,7 @@ async def test_PLG3_U2_jadikan_utama(klien, db, uji):
     r = await klien.post(f"/api/customers/{cus['id']}/addresses/{kedua}/primary", headers=uji["adm"])
     assert r.status_code == 200, r.text
     assert _utama(r.json()) == [kedua]      # tepat satu, yaitu alamat kedua
-    assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["city"] == "Kota Surabaya"
+    assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["city"] == "Bandung"      # G2-A — domisili tetap
     assert (await klien.post(f"/api/customers/{cus['id']}/addresses/tidak_ada/primary",
                              headers=uji["adm"])).status_code == 404
 
@@ -226,7 +227,7 @@ async def test_PLG3_U8b_ubah_disela_jadikan_utama(klien, db, uji, monkeypatch):
     c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
     assert len(c["addresses"]) == 2 and _utama(c) == [kedua]      # tepat 1 utama
     assert next(a for a in c["addresses"] if a["id"] == pertama)["address"] == "Jl. Ubah Disela 7"   # perubahan tidak hilang
-    assert c["city"] == next(a for a in c["addresses"] if a["id"] == kedua)["city"]
+    assert c["city"] == "Bandung"      # G2-A — domisili tidak ikut alamat kirim utama
 
 
 async def test_PLG3_U8c_tambah_disela_tambah_lain(klien, db, uji, monkeypatch):

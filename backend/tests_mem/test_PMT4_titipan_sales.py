@@ -38,6 +38,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu import jumlah, tutup_periode
+from services.book_date import tanggal_buku
 
 pytestmark = pytest.mark.anyio
 
@@ -104,6 +105,7 @@ async def siap(klien, db, kepala_admin, sesi, akun):
 async def _sales(akun, sesi, ent=KANDA):
     """FIXTURE: akun sales baru (tanpa `cash.create`) — satu per uji supaya titipannya terpisah."""
     u = await akun("sales", entitas=(KANDA, KSC))
+    SIMPAN["sales_id"] = u["id"]   # G1-E — sales hanya mencatat uang atas pesanannya sendiri: tagihan berikutnya miliknya
     return u, await sesi(u, entitas=ent)
 
 
@@ -115,7 +117,7 @@ async def _tagihan(db, siap, *, ent=KANDA, total: float = 1_000_000) -> dict:
           "customer_id": siap["P"] if ent == KANDA else siap["Q"], "customer_name": "Toko", "status": "shipped",
           "grand_total": float(total), "ppn_amount": 0.0, "payments": [], "paid_total": 0, "payment_status": "unpaid",
           "payment_term_code": "NET30", "items": [], "created_at": now_iso(), "payment_method_code": "",
-          "receiving_account_id": "", "receiving_account": {}}
+          "receiving_account_id": "", "receiving_account": {}, "sales_id": SIMPAN.get("sales_id", "")}
     await db.sales_orders.insert_one(dict(so))
     je = await gl.post_sales_order(so)
     assert je and je["total_debit"] == total, je
@@ -361,7 +363,7 @@ async def test_PMT4_U12_terima_periode_tertutup_lalu_jurnal_gagal_diulang(klien,
     so = await _tagihan(db, siap)
     hid = (await _kwitansi(klien, h, so, 300_000)).json()["cash_holding_id"]
     dep = (await _setor(klien, h, 300_000)).json()
-    c = await tutup_periode(KANDA, now_iso()[:7])
+    c = await tutup_periode(KANDA, tanggal_buku()[:7])
     try:
         r = await _terima(klien, siap["h_fin"], dep["id"], siap["K"])
         assert r.status_code == 409, r.text

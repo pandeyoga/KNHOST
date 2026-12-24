@@ -109,7 +109,7 @@ test("dialog Ganti tag massal: pratinjau tanpa efek, catatan EPC baru/label lama
   expect(mockPost).not.toHaveBeenCalledWith("/api/rfid/print-jobs/preview", expect.anything());
   expect($("print-rfid-confirm").textContent).toContain("Ganti tag (EPC baru)");
   expect($("print-rfid-summary").textContent).toContain("3 roll · 2 label RFID akan dicetak");
-  expect($("print-rfid-retag-summary").textContent).toContain("2 tag lama dipensiunkan → EPC baru ditulis ke chip");
+  expect($("print-rfid-retag-summary").textContent).toContain("2 roll mendapat tag baru; tag lamanya berlaku sampai label barunya tercetak");   // G1-B — aturan pemilik 23 Des
   expect($("print-rfid-retag-summary").textContent).toContain("satu job, satu tugas cek di C5");
   expect($("print-rfid-skip-bergerak").textContent).toContain("RL-103");
   expect($("print-rfid-printer-state").textContent).toContain("Printer siap");

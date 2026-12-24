@@ -1,17 +1,18 @@
 /**
  * orderListParts — definisi tahap (tab status) & kolom daftar Pesanan Penjualan (fase 3 · P3, D-17 + L-04).
  *
- * D-17 (keputusan pemilik): SATU kontrol filter status = tab tahap (hitungan + nilai Rp per tab); kartu pipeline
- * yang bisa diklik dihapus; dropdown "Sub-status" hanya memuat status rinci tab aktif. Kolom dipakai
- * `ResponsiveTable` (tabel di desktop, kartu di HP 390 px — L-04).
+ * D-17 (keputusan pemilik): SATU kontrol saringan status = dropdown tahap (hitungan + nilai Rp per tahap); dropdown
+ * "Sub-status" hanya memuat status rinci tahap aktif. Kolom dipakai `ResponsiveTable` (tabel di komputer, kartu di HP).
  */
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDateShort } from "../../utils/formatters";
 // Keputusan pemilik K-03 (26 Okt) — "Total" dokumen = termasuk PPN; DPP (harga sebelum PPN) = rincian.
 import { docDpp, docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import PaymentBadge from "../../components/PaymentBadge";
 import EntityBadge from "../../components/EntityBadge";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { formatQtyByUnit } from "../../utils/qtyByUnit";
+import { subStatusLabel } from "../../utils/soStatus";
+import { sumRolls } from "../../utils/qtyDualCsv";
 import { hasPartialBackorder, isBackorderSo, visibleSubs } from "./soStatusView";
 
 /** Tahap = tab status. `statuses` = status server di tahap itu (multi-status dikirim berkoma). */
@@ -57,68 +58,56 @@ export function subStatusOptions(stageKey, byStatus = {}) {
   ];
 }
 
-/** Kolom daftar pesanan. Testid lama baris/sel dipertahankan (tur `order-card-*`, uji K-03). */
-export function orderColumns() {
+/**
+ * Kolom daftar pesanan (rancangan Des 2026): satu baris teks per pesanan, angka rata kanan, satu lencana (tahap) dengan alasannya
+ * sebagai teks di samping. `semuaPt` → kolom PT hanya saat melihat lebih dari satu PT. Testid lama baris/sel dipertahankan.
+ */
+export function orderColumns({ semuaPt = false } = {}) {
   return [
-    { key: "number", header: "Pesanan", mobile: "title", render: (order) => (
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span data-testid={`order-number-${order.id}`} className="text-[12px] font-bold text-[#007AFF]">{order.number}</span>
-          <EntityBadge entityId={order.entity_id} />
-          {/* R5 — Backorder = status Menunggu stok; sisa pendingan di tahap lain = "Sebagian menunggu stok". */}
-          {isBackorderSo(order) && (
-            <span data-testid={`order-backorder-chip-${order.id}`}
-              className="rounded-sm bg-[#FFF1EA] px-1 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#B23B14]">Backorder</span>
-          )}
-          {hasPartialBackorder(order) && (
-            <span data-testid={`order-partial-stock-chip-${order.id}`} title="Sebagian qty pesanan ini menunggu barang masuk"
-              className="rounded-sm bg-[#FFF7EF] px-1 py-0.5 text-[10px] font-semibold text-[#8C4A00]">Sebagian menunggu stok</span>
-          )}
-          {order.has_sample && (
-            <span data-testid={`order-sample-chip-${order.id}`}
-              className="rounded-sm bg-[#FFF3D6] px-1 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#9A5B00]">Sample</span>
-          )}
-        </div>
-        <span className="block text-[11px] font-normal text-[#6B6B73]">
-          {(order.items || []).length} item · <PaymentBadge order={order} showRemaining testId={`order-payment-${order.id}`} />
+    { key: "number", header: "Nomor", mobile: "subtitle", render: (order) => (
+      <span data-testid={`order-number-${order.id}`} className="font-bold text-kn-action">{order.number}</span>
+    ) },
+    semuaPt && { key: "entity", header: "PT", mobile: "hidden", render: (order) => <EntityBadge entityId={order.entity_id} /> },
+    { key: "customer", header: "Pelanggan", mobile: "title", lebar: 220, value: (order) => order.customer_name,
+      render: (order) => (
+        <span data-testid={`order-customer-${order.id}`} title={order.customer_name}>
+          {order.customer_name}
+          {order.has_sample && <span data-testid={`order-sample-chip-${order.id}`} className="ml-1.5 text-kn-text-2">(ada sample)</span>}
         </span>
-      </div>
+      ) },
+    { key: "qty", header: "Jumlah", align: "right", mobile: "hidden", render: (order) => {
+      const jumlah = formatQtyByUnit((order.items || []).map((it) => ({ ...it, roll_lines: [], qty_rolls: 0 })), " + ");
+      return <span data-testid={`order-qty-${order.id}`} title={`${(order.items || []).length} barang · ${formatQtyByUnit(order.items || [])}`}>{jumlah}</span>;
+    } },
+    { key: "rolls", header: "Roll", align: "right", mobile: "hidden", value: (order) => sumRolls(order.items) },
+    { key: "total", header: <span data-testid="orders-col-total" title="Total dokumen termasuk PPN, sesudah diskon. Harga sebelum PPN (DPP) ada di rincian pesanan.">Total + PPN</span>,
+      align: "right", mobile: "amount", render: (order) => {
+        const dpp = docPpn(order) > 0 ? `DPP ${formatCurrency(docDpp(order))}` : "";
+        return (
+          <span title={dpp || undefined}>
+            <b data-testid={`order-total-${order.id}`}>{formatCurrency(docGrandTotal(order))}</b>
+            {dpp && <span className="sr-only" data-testid={`order-dpp-${order.id}`}>{dpp}</span>}
+          </span>
+        );
+      } },
+    { key: "payment", header: "Pembayaran", mobile: "hidden", render: (order) => <PaymentBadge order={order} teks testId={`order-payment-${order.id}`} /> },
+    { key: "date", header: "Tanggal", align: "right", mobile: "subtitle", render: (order) => (
+      <span className="text-kn-text-2" data-testid={`order-date-${order.id}`}>{formatDateShort(order.created_at)}</span>
     ) },
-    { key: "customer", header: "Pelanggan", mobile: "subtitle", render: (order) => (
-      <span data-testid={`order-customer-${order.id}`} className="text-[11px] text-[#3C3C43]">{order.customer_name}</span>
-    ) },
-    { key: "qty", header: "Qty Pesan", priority: 2, render: (order) => {
-      const its = order.items || [];
-      const units = [...new Set(its.map((it) => it.unit).filter(Boolean))];
+    // R5 — Backorder = status Menunggu stok; sisa pendingan di tahap lain = "Sebagian menunggu stok" (dari alasan tahap).
+    { key: "stage", header: "Tahap", mobile: "badge", lebar: 250, render: (order) => {
+      const alasan = visibleSubs(order);
+      const sebagian = hasPartialBackorder(order) && !alasan.includes("sebagian_menunggu_stok");
       return (
-        <div className="text-[11px] tabular-nums" data-testid={`order-qty-cell-${order.id}`}>
-          <p className="font-semibold" data-testid={`order-qty-${order.id}`}>{formatQtyByUnit(its)}</p>
-          <p className="text-[10px] text-[#6B6B73]">{its.length} item{units.length > 1 ? " · campuran" : ""}</p>
-        </div>
+        <span title={[...alasan.map(subStatusLabel), sebagian && "Sebagian menunggu stok"].filter(Boolean).join(" · ") || undefined}>
+          <StagePill order={order} testId={`order-status-${order.id}`} />
+          {/* R5 — "Menunggu stok (backorder)" hanya untuk status Menunggu stok. */}
+          <span data-testid={isBackorderSo(order) ? `order-backorder-chip-${order.id}` : undefined}>
+            <SubStatusChips subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
+          </span>
+          {sebagian && <span data-testid={`order-partial-stock-chip-${order.id}`} className="ml-1.5 text-fs-12 text-kn-warning-text">Sebagian menunggu stok</span>}
+        </span>
       );
     } },
-    { key: "total", align: "right", priority: 1, mobileLabel: "Total (termasuk PPN)",
-      header: (
-        <span data-testid="orders-col-total" title="Total dokumen termasuk PPN (setelah diskon). Baris kecil = DPP (harga sebelum PPN); rincian lengkap di detail pesanan.">Total (termasuk PPN)</span>
-      ),
-      render: (order) => (
-        <div className="text-right tabular-nums">
-          <p data-testid={`order-total-${order.id}`} className="text-[11.5px] font-bold">{formatCurrency(docGrandTotal(order))}</p>
-          {docPpn(order) > 0 && (
-            <p data-testid={`order-dpp-${order.id}`} className="text-[10px] text-[#6B6B73]">DPP {formatCurrency(docDpp(order))}</p>
-          )}
-        </div>
-      ) },
-    { key: "date", header: "Tanggal", priority: 3, render: (order) => (
-      <span className="text-[10.5px] text-[#6B6B73]" data-testid={`order-date-${order.id}`}>
-        {order.created_at ? new Date(order.created_at).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "—"}
-      </span>
-    ) },
-    { key: "stage", header: "Tahap", mobile: "badge", render: (order) => (
-      <div className="flex flex-col items-start gap-0.5 min-w-0">
-        <StagePill order={order} testId={`order-status-${order.id}`} />
-        <SubStatusChips subs={visibleSubs(order)} testIdPrefix={`order-row-substatus-${order.id}`} />
-      </div>
-    ) },
   ];
 }

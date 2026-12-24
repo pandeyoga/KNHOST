@@ -899,6 +899,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         po_id, po_number = await _spawn_material_po(payload, mat_snap, material_qty,
                                                     entity_id, actor_name, mko_id, from_wh)
 
+    from services.special_order_brief import isi_dari_pr
+    isi_pesanan = await isi_dari_pr(payload.get("pr_id") or "")
     order = {
         "id": mko_id, "mko_number": await _next_mko_number(entity_id), "entity_id": entity_id,
         "mode": mode,
@@ -927,6 +929,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "pr_id": payload.get("pr_id") or "", "pr_number": payload.get("pr_number") or "",
         "pr_line_no": payload.get("pr_line_no") or None,
         **(pesanan_khusus or {}),   # G1-H (X1-01) — QC, status Siap, dan surat jalan membaca `special_order_id` SPK
+        **({"order_briefs": isi_pesanan} if isi_pesanan else {}),   # G1-A — isi pesanan khusus dari PR
         "claim_summary": {"open": 0, "pending_approval": 0, "approved": 0, "rejected": 0,
                           "approved_amount": 0.0, "needs_action": 0},
         # FASE T — biaya jasa langkah "jasa murni" yang BELUM menempel ke kain.

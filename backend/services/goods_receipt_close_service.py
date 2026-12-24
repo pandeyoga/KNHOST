@@ -568,8 +568,8 @@ async def doc_variance(ctx: EntityContext, po_id: str = "", mko_id: str = "", st
     if not po_id and not mko_id:
         raise HTTPException(status_code=400, detail="Isi po_id atau mko_id.")
     key = {"lines.target.po_id": po_id} if po_id else {"lines.target.mko_id": mko_id}
-    flt = {"status": "closed", **key,
-           "entity_id": {"$in": ctx.allowed_entity_ids} if ctx.view_all else ctx.active_entity_id}
+    # PO / MKO-nya disebut: penerimaannya dibaca di PT penugasan, bukan hanya PT aktif.
+    flt = {"status": "closed", **key, "entity_id": {"$in": ctx.allowed_entity_ids}}
     rows: List[Dict[str, Any]] = []
     for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", 1).to_list(500):
         res = {}

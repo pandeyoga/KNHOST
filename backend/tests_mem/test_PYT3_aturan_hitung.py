@@ -46,8 +46,14 @@ async def _pt(kode: str) -> str:
 
 
 async def _atur(key, value, eid, alasan="uji PY-T3"):
+    """Pengaturan PT itu. G3-B (4d) — kunci bertanggal (`hr.overtime.*`) dibaca pada AKHIR periode gaji, jadi ditulis
+    berlaku sejak awal November: yang berlaku sejak "sekarang" tidak ikut slip November begitu November lewat. Kunci
+    lain dibaca sekarang, jadi ditulis berlaku sekarang."""
+    import config_registry as registry
     from services import config_resolver as resolver
-    await resolver.set_value(key, value, scope_type="entity", scope_id=eid, actor="uji", reason=alasan)
+    sejak = f"{NOV}-01" if registry.require(key).get("bertanggal") else ""
+    await resolver.set_value(key, value, scope_type="entity", scope_id=eid, actor="uji", reason=alasan,
+                             effective_from=sejak)
 
 
 async def _pulihkan(key, eid):

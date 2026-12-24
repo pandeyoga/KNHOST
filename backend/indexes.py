@@ -321,6 +321,14 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "todo_templates": [
         [("entity_id", A), ("active", A)],
     ],
+    # G8-A — daftar e-katalog per PT & pemilik; kunjungan per katalog; token = pintu halaman umum.
+    "ekatalog": [
+        [("token", A)],
+        [("entity_id", A), ("sales_id", A), ("created_at", D)],
+    ],
+    "ekatalog_kunjungan": [
+        [("ekatalog_id", A), ("terakhir", D)],
+    ],
     # G6-A (VB-3) — templat tagihan & jurnal berulang per PT (job memindai `status`; daftar per PT × jenis)
     "recurring_templates": [
         [("status", A), ("next_period", A)],
@@ -760,6 +768,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "cash_vouchers",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
+    # G8-A — katalog (`ekt_…`) dan kunjungan (id turunan katalog + penanda pengunjung: kiriman bersamaan = satu baris).
+    "ekatalog", "ekatalog_kunjungan",
     # G6-A (VB-3) — templat berulang (draf turunannya ber-id tetap di `vendor_bills` / `journal_proposals`).
     "recurring_templates",
     # G5-B — uang muka pemasok (dicari per `id` di setiap aksi; kas menunjuknya lewat `ref_id`). Pemakaiannya dan kunci

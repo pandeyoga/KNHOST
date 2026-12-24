@@ -12,7 +12,7 @@
  * `kind` langsung. `asRow` + `colSpan` → dibungkus `<tr><td>` untuk tabel mentah.
  *
  * Props: kind · what (kata benda, mis. "transfer") · title · text · error (objek/teks galat) · onRetry · onReset ·
- * actionLabel + onAction (aksi utama keadaan kosong) · icon (ikon keadaan kosong) · compact · asRow · colSpan · testId ·
+ * actionLabel + onAction (satu tombol biasa untuk keadaan kosong) · icon (ikon keadaan kosong) · compact · asRow · colSpan · testId ·
  * children (isi tambahan).
  */
 import { AlertTriangle, Inbox, Loader2, Lock, SearchX } from "lucide-react";
@@ -81,15 +81,15 @@ export default function EmptyState({
       {(k === "error" && onRetry) || (k === "filtered" && onReset) || (k === "empty" && onAction && actionLabel) ? (
         <div className="kn-empty-actions">
           {k === "error" && onRetry && (
-            <button type="button" className="secondary-button btn-sm" onClick={onRetry}
+            <button type="button" className="secondary-button" onClick={onRetry}
               data-testid={testId ? `${testId}-retry` : undefined}>Coba lagi</button>
           )}
           {k === "filtered" && onReset && (
-            <button type="button" className="secondary-button btn-sm" onClick={onReset}
+            <button type="button" className="secondary-button" onClick={onReset}
               data-testid={testId ? `${testId}-reset` : undefined}>Reset saringan</button>
           )}
           {k === "empty" && onAction && actionLabel && (
-            <button type="button" className="primary-button btn-sm" onClick={onAction}
+            <button type="button" className="secondary-button" onClick={onAction}
               data-testid={testId ? `${testId}-action` : undefined}>{actionLabel}</button>
           )}
         </div>

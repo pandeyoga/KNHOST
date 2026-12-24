@@ -288,7 +288,7 @@ export default function ARReceiptsHistory({ refreshKey, selectedEntity, currentU
               loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="ar-history-pager" label="penerimaan"
               exportConfig={{ columns: receiptCsvColumns(pm.labelOf, pm.isCash), rows: rows, fetchAll: paged.fetchAll,
                 filename: "riwayat-penerimaan" }}
-              exportSpec={{ dataset: "ar_receipts", label: "riwayat-penerimaan", search,
+              exportSpec={{ dataset: "ar_receipts", label: "riwayat-penerimaan", search, screenFilter: unverified ? "belum_cocok_bank" : "",
                 sort: [{ key: "receipt_date", dir: "desc" }] }} />
           </div>
         )}

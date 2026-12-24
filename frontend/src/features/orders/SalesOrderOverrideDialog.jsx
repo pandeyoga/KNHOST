@@ -6,6 +6,8 @@ import { apiErrorText } from "../../utils/apiError";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
 import { OverrideLinesEditor } from "./OverrideLinesEditor";
+import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
+import { alamatAktif, kekuranganAlamat } from "../../utils/alamatPelanggan";
 import { accountText, PESAN_REKENING_KOSONG } from "../pos/CheckoutPaymentDestination";
 
 const num = (v) => (v === "" || v == null ? null : Number(v));
@@ -44,6 +46,13 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
   const hv = (k) => header[k] ?? order[k] ?? "";
   const setH = (k, v) => setHeader((cur) => ({ ...cur, [k]: v }));
   const locked = ctx?.locked_reason;
+  // G2-A — alamat diminta hanya bila dikirim. Alamat pesanan yang baru dilengkapi di sini ikut dikirim walau pilihannya sama.
+  const dikirim = (hv("fulfillment_method") || "kirim") !== "ambil";
+  const pelanggan = { ...(ctx?.customer || {}), addresses: ctx?.customer?.addresses || ctx?.addresses || [] };
+  const alamatId = hv("shipping_address_id");
+  const dipilih = alamatAktif(pelanggan).find((a) => a.id === alamatId);
+  const alamatDisusulkan = dikirim && dipilih && kekuranganAlamat(order.shipping_address).length > 0 && kekuranganAlamat(dipilih, pelanggan).length === 0
+    ? { shipping_address_id: alamatId } : {};
   // PK-38 — termin yang lebih longgar dari termin pesanan sekarang mati bila server bilang pelaku tidak berizin.
   const termNow = ctx?.current_term || null;
   const longgar = (t) => Boolean(termNow) && t.code !== termNow.code && terminLebihLonggar(termNow, t);
@@ -68,7 +77,7 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
     try {
       const body = {
         note,
-        header: Object.fromEntries(Object.entries(header).map(([k, v]) => [k, v ?? ""])),
+        header: Object.fromEntries(Object.entries({ ...alamatDisusulkan, ...header }).map(([k, v]) => [k, v ?? ""])),
         lines: Object.entries(lines).map(([product_id, v]) => ({
           product_id, remove: !!v.remove, quantity: num(v.quantity), price: num(v.price), discount_percent: num(v.discount_percent),
         })),
@@ -102,11 +111,12 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
         {ctx && !locked && (
           <div className="mt-3 space-y-3">
             <div className="grid gap-2 sm:grid-cols-2" data-testid="so-override-header">
-              <div>
-                <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Alamat kirim</label>
-                <KNSelect data-testid="override-address" className="field" value={hv("shipping_address_id")} onValueChange={(v) => setH("shipping_address_id", v)}
-                  options={(ctx.addresses || []).map((a) => ({ value: a.id, label: `${a.label} — ${a.city || ""}` }))} />
-              </div>
+              {dikirim && (
+                <div data-testid="override-address">
+                  <span className="field-label">Alamat kirim</span>
+                  <PilihAlamatKirim customer={pelanggan} value={alamatId} otomatis={!order.shipping_address_id} testId="override-alamat"
+                    onChange={(v) => setH("shipping_address_id", v)} onCustomer={(c) => setCtx((x) => ({ ...x, customer: c }))} />
+                </div>)}
               <div>
                 <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Termin bayar</label>
                 <KNSelect data-testid="override-term" className="field" value={hv("payment_term_code")} onValueChange={(v) => setH("payment_term_code", v)}

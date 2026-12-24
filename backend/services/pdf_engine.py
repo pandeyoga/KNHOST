@@ -356,7 +356,7 @@ _tmpl = _env.from_string(MASTER_TEMPLATE)
 # "settled_by_return") dulu tercetak apa adanya di chip status & baris meta "Status …". Peta ini sejalan dengan
 # `frontend/src/utils/docStatus.js`; kode tak dikenal dirapikan ("some_code" → "Some code").
 PAYMENT_STATUS_LABEL = {
-    "unpaid": "Belum dibayar", "pending": "Belum dibayar", "partial": "Dibayar sebagian",
+    "unbilled": "Belum ditagih", "unpaid": "Belum dibayar", "pending": "Belum dibayar", "partial": "Dibayar sebagian",
     "partially_paid": "Dibayar sebagian", "paid": "Lunas", "overpaid": "Lebih bayar", "overdue": "Lewat tempo",
     "settled_by_return": "Lunas via retur", "refunded": "Dikembalikan", "void": "Batal",
 }

@@ -27,13 +27,14 @@ class SalesTeamMember(BaseModel):
 
 class CustomerAddressPatch(BaseModel):
     """PLG-T3 — ubah satu alamat pelanggan (`PATCH /customers/{id}/addresses/{address_id}`). Semua opsional; field yang
-    tidak dikenal (mis. `is_primary`, `id`) ditolak 422 — jadikan utama lewat `POST …/primary`."""
+    tidak dikenal (mis. `is_primary`, `id`) ditolak 422 — utama kirim lewat `POST …/primary`, utama tagih `…/billing`."""
     model_config = ConfigDict(extra="forbid")
     label: Optional[str] = None
     recipient_name: Optional[str] = None
     phone: PhoneStr = ""
     city: Optional[str] = None
     address: Optional[str] = None
+    notes: Optional[str] = None
     country: Optional[str] = None
     country_code: Optional[str] = None
     province: Optional[str] = None
@@ -57,7 +58,7 @@ class PaymentProfile(BaseModel):
 class CustomerPatch(BaseModel):
     """PLG-T4 — isian `PATCH /customers/{id}` (`data`), diolah `customer_write_service.update_customer`. Semua opsional;
     aturan hanya diperiksa untuk isian yang BERUBAH. Isian lain ditolak 422 (`extra="forbid"`); kunci yang punya jalur
-    sendiri (PT/sales → Pindah Sales, alamat/lokasi → daftar alamat, isian usang) dijawab router dengan galat berkalimat
+    sendiri (PT/sales → Pindah Sales, alamat → daftar alamat, isian usang) dijawab router dengan galat berkalimat
     sebelum model ini dibaca. `phone` sengaja teks biasa: dibakukan pintu hanya bila berubah (data lama `08…` tidak
     dipaksa rapi)."""
     model_config = ConfigDict(extra="forbid")
@@ -75,6 +76,16 @@ class CustomerPatch(BaseModel):
     enforce_single_dye_lot: Optional[bool] = None
     sales_team: Optional[List[SalesTeamMember]] = None
     status: Optional[Literal["active", "inactive"]] = None
+    # G2-A — DOMISILI toko (kota, dipakai cek kembar), bukan alamat kirim (`…/addresses`).
+    city: Optional[str] = None
+    city_code: Optional[str] = None
+    province: Optional[str] = None
+    province_code: Optional[str] = None
+    district: Optional[str] = None
+    district_code: Optional[str] = None
+    postal_code: Optional[str] = None
+    country: Optional[str] = None
+    country_code: Optional[str] = None
     alasan_kembar: str = ""
 
 
@@ -173,10 +184,12 @@ class CollectionFollowupCreate(BaseModel):
 class LeadConvert(BaseModel):
     """PLG-T5 — konversi lead → pelanggan (`POST /crm/leads/{id}/convert`). `customer_id` = tautkan ke toko yang ada
     (pemegang tidak diubah); kosong = buat toko baru lewat pintu tulis pelanggan: `name` (bawaan nama perusahaan lead),
-    `address` + `city` (+ `LOCATION_KEYS`) dari layar bila lead tidak punya."""
+    `pic_name` + `phone` (bawaan kontak lead), `city` (+ `LOCATION_KEYS`) wajib, `address` boleh menyusul (S2)."""
     model_config = ConfigDict(extra="forbid")
     customer_id: Optional[str] = None
     name: str = ""
+    pic_name: str = ""
+    phone: str = ""
     address: str = ""
     city: str = ""
     country: str = ""

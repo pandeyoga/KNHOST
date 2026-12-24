@@ -1,9 +1,8 @@
 /**
  * PaginationBar — SATU-SATUNYA pager aplikasi (FIX-8: `KNPager`, `PagedRows`, `usePagedRows` kini merender komponen
  * ini; dulu tiga gaya pager) — kontrol paginasi reusable (P2) + **Unduh CSV** (P6).
- * Menampilkan rentang "X–Y dari N", tombol Prev/Next, indikator halaman,
- * pemilih ukuran halaman berbasis tombol (lolos ux_audit — tanpa dropdown bawaan),
- * dan tombol Unduh CSV bila `exportConfig` diberikan.
+ * Satu baris (rancangan Des 2026): "1–20 dari 95 pesanan" di kiri; di kanan Unduh (bila ada), pilihan
+ * "20 per halaman" (KNSelect, `${testId}-sizes`), ‹ "Halaman 1 dari 5" ›.
  *
  * Props:
  *  - page, pageSize, total, hasMore, loading
@@ -45,11 +44,18 @@
 import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Loader2 } from "lucide-react";
 import ErrorNotice from "./ErrorNotice";
+import KNSelect from "./KNSelect";
 import { askChoice } from "../services/confirmService";
 import { notifySuccess } from "../utils/feedback";
 import { apiErrorText } from "../utils/apiError";
 import { buildCsv, csvFilename, downloadCsv } from "../utils/csvExport";
 import ExportMenu from "./ExportMenu";
+
+/** Hasil `usePagedList` → prop pager: `<PaginationBar {...propHalaman(h)} label="pesanan" testId="…" />`. */
+export const propHalaman = (h) => ({
+  page: h.page, pageSize: h.pageSize, total: h.total, hasMore: h.hasMore, loading: h.loading,
+  onPrev: h.prev, onNext: h.next, onPageSize: h.setPageSize,
+});
 
 export default function PaginationBar({
   page = 1,
@@ -148,11 +154,11 @@ export default function PaginationBar({
             "Tidak ada …" (dulu Lot & Silsilah "Tidak ada lot" sebelum data tiba). */}
         <span data-testid={`${testId}-info`} className="kn-pager-info" data-loading={loading && total === 0 ? "1" : undefined}>
           {total === 0 && loading ? `Memuat ${label}…` : total === 0 ? `Tidak ada ${label}` : (
-            <>Menampilkan <strong>{from}–{to}</strong> dari <strong>{total}</strong> {label}</>
+            <><span className="sr-only">Menampilkan </span>{from}–{to} dari {total} {label}</>
           )}
         </span>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="kn-pager-tools">
           {exportSpec ? (
             <ExportMenu {...exportSpec} label={exportSpec.label || label} testId={`${testId}-export`}
               disabled={loading || exporting || total === 0}
@@ -176,22 +182,9 @@ export default function PaginationBar({
           )}
 
           {onPageSize && (
-            <div className="flex items-center gap-1" data-testid={`${testId}-sizes`}>
-              <span className="kn-pager-label">Per halaman</span>
-              {sizeOptions.map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  data-testid={`${testId}-size-${sz}`}
-                  onClick={() => onPageSize(sz)}
-                  disabled={loading}
-                  aria-pressed={Number(pageSize) === sz}
-                  className={`kn-pager-btn${Number(pageSize) === sz ? " is-active" : ""}`}
-                >
-                  {sz}
-                </button>
-              ))}
-            </div>
+            <KNSelect data-testid={`${testId}-sizes`} aria-label="Jumlah baris per halaman" className="field kn-pager-size"
+              value={String(pageSize)} disabled={loading} onValueChange={(v) => onPageSize(Number(v))}
+              options={sizeOptions.map((n) => ({ value: String(n), label: `${n} per halaman` }))} />
           )}
 
           <div className="flex items-center gap-1">
@@ -205,7 +198,7 @@ export default function PaginationBar({
                 aria-label="Halaman pertama"
                 className="kn-pager-btn"
               >
-                <ChevronsLeft size={14} />
+                <ChevronsLeft size={16} />
               </button>
             )}
             <button
@@ -213,21 +206,25 @@ export default function PaginationBar({
               data-testid={`${testId}-prev`}
               onClick={onPrev}
               disabled={page <= 1 || loading}
+              title="Halaman sebelumnya"
+              aria-label="Halaman sebelumnya"
               className="kn-pager-btn"
             >
-              <ChevronLeft size={14} /> Sebelumnya
+              <ChevronLeft size={16} />
             </button>
-            <span data-testid={`${testId}-page`} className="kn-pager-info px-2 font-semibold whitespace-nowrap">
-              Hal {page} / {totalPages}
+            <span data-testid={`${testId}-page`} className="kn-pager-info px-1">
+              Halaman {page} dari {totalPages}
             </span>
             <button
               type="button"
               data-testid={`${testId}-next`}
               onClick={onNext}
               disabled={!hasMore || loading}
+              title="Halaman berikutnya"
+              aria-label="Halaman berikutnya"
               className="kn-pager-btn"
             >
-              Berikutnya <ChevronRight size={14} />
+              <ChevronRight size={16} />
             </button>
             {onLast && (
               <button
@@ -239,7 +236,7 @@ export default function PaginationBar({
                 aria-label="Halaman terakhir"
                 className="kn-pager-btn"
               >
-                <ChevronsRight size={14} />
+                <ChevronsRight size={16} />
               </button>
             )}
           </div>

@@ -167,7 +167,7 @@ async def _sales_order_stages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
             type="sales_return", id=x["id"], number=x.get("number"),
             title=x.get("customer_name") or "Retur Jual",
             status=x.get("status"), date=x.get("created_at"),
-            amount=x.get("total_amount") or x.get("grand_total"),
+            amount=x.get("credit_note_amount"),   # nilai yang benar-benar dikreditkan; belum selesai = kosong
             link=_link("sales_return", x),
         ) for x in rets],
     })
@@ -228,7 +228,7 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
         "key": "grn", "label": "Penerimaan Barang (GRN)",
         "empty_hint": "Belum ada penerimaan barang.",
         "docs": [_node(
-            type="grn", id=tk["id"], number=(tk.get("id") or "")[:14],
+            type="grn", id=tk["id"], number=refs.number_of("grn", tk),
             title=f"{tk.get('product_name') or tk.get('sku') or 'Item'} · {tk.get('warehouse_name') or ''}".strip(" ·"),
             status=tk.get("status"), date=tk.get("completed_at") or tk.get("created_at"),
             meta=f"Diterima {tk.get('received_qty', 0)}/{tk.get('expected_qty', tk.get('quantity', 0))} {tk.get('unit') or ''}".strip(),
@@ -243,9 +243,9 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
         "empty_hint": "Belum ada biaya masuk.",
         "docs": [_node(
             type="landed_cost", id=v["id"], number=v.get("number") or v.get("voucher_number"),
-            title=v.get("description") or "Biaya Masuk",
+            title=v.get("provider_name") or "Biaya Masuk",
             status=v.get("status"), date=v.get("created_at"),
-            amount=v.get("total_amount"),
+            amount=v.get("total_cost"),
             link=_link("landed_cost", v),
         ) for v in vouchers],
     })
@@ -259,7 +259,7 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
             type="vendor_bill", id=b["id"], number=b.get("number") or b.get("bill_number"),
             title=b.get("supplier_name") or "Tagihan Pemasok",
             status=b.get("status") or b.get("payment_status"), date=b.get("created_at"),
-            amount=b.get("total_amount") or b.get("amount"),
+            amount=b.get("grand_total") or b.get("total_amount") or b.get("amount"),   # termasuk PPN, sama dgn rincian
             link=_link("vendor_bill", b),
         ) for b in bills],
     })

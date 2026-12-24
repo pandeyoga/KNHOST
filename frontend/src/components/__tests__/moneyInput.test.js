@@ -84,7 +84,7 @@ test("pola A · minus diterima sebagai angka negatif dan kotak bergaris merah", 
   await mount(<PegangTeks />);
   await ketik(q("m"), "-100");
   expect(q("held").textContent).toBe("-100");
-  expect(q("m").className).toContain("border-[#D14343]");
+  expect(q("m").className).toContain("border-kn-danger");
 });
 
 test("pola B · nilai dibatasi pemanggil → kotak menampilkan batasnya", async () => {

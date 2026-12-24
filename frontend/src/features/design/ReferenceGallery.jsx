@@ -5,6 +5,8 @@
  */
 import DesignImage from "../rnd/design/DesignImage";
 import MediaLightbox from "../../components/MediaLightbox";
+import { AttachmentThumb } from "../../components/AttachmentThumb";
+import { kindOf } from "../../hooks/useBlobUrl";
 import { useEffect, useMemo, useState } from "react";
 import { Image as ImageIcon, Trash2, Upload } from "lucide-react";
 import { referenceUrl } from "./designRequestsApi";
@@ -39,10 +41,18 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
             <figure key={f.id} className="group relative aspect-square overflow-hidden rounded-lg border border-[#E5E5EA] bg-[#F5F5F7]" data-testid={`${testId}-item-${f.id}`}>
               {/* UAT 24 Okt (P17) — dimuat lewat axios (header badan usaha) + lightbox; dulu <img src> polos (403 di PT lain).
                   Audit UI tahap 2 (G5-05): gagal muat → ikon + teks "Gambar tidak dapat dimuat" (dulu kotak abu kosong). */}
-              <button type="button" className="block h-full w-full" title={f.filename || "Gambar referensi"}
-                data-testid={`${testId}-open-${f.id}`} data-url={items[files.indexOf(f)]?.url || ""} onClick={() => setView(files.indexOf(f))}>
-                <DesignImage src={items[files.indexOf(f)]?.url} alt={f.filename || ""} loading="lazy" className="h-full w-full object-cover" />
-              </button>
+              {/* G1-A — referensi pesanan khusus boleh PDF: tampil sebagai berkas + namanya (dulu "Gambar tidak dapat dimuat"). */}
+              {kindOf(items[files.indexOf(f)]) === "image" ? (
+                <button type="button" className="block h-full w-full" title={f.filename || "Gambar referensi"}
+                  data-testid={`${testId}-open-${f.id}`} data-url={items[files.indexOf(f)]?.url || ""} onClick={() => setView(files.indexOf(f))}>
+                  <DesignImage src={items[files.indexOf(f)]?.url} alt={f.filename || ""} loading="lazy" className="h-full w-full object-cover" />
+                </button>
+              ) : (
+                <>
+                  <AttachmentThumb item={items[files.indexOf(f)]} fill testId={`${testId}-open-${f.id}`} onOpen={() => setView(files.indexOf(f))} />
+                  <span className="pointer-events-none absolute inset-x-1 bottom-1 truncate text-center text-fs-12 text-kn-text-2">{f.filename}</span>
+                </>
+              )}
               {canEdit && (
                 <button type="button" className="absolute right-1 top-1 hidden rounded bg-white/90 p-1 text-red-500 shadow group-hover:block"
                   data-testid={`${testId}-delete-${f.id}`} title="Hapus" onClick={() => onRemove?.(f)}>

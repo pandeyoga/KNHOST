@@ -221,6 +221,8 @@ async def po_origin_from_pr(pr: Optional[Dict[str, Any]], *,
         "pr_id": pr.get("id", ""), "pr_number": pr.get("number", ""),
         "source": source, "source_so_ids": so_ids,
         **await _sales_of_so_ids(so_ids),
+        # G1-A — PR dari pesanan khusus: isi pesanannya (catatan, spesifikasi, warna, foto) ikut ke PO.
+        **({"order_briefs": list(pr["order_briefs"])} if pr.get("order_briefs") else {}),
     }
 
 
@@ -631,6 +633,8 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     so_union = sorted({s for p in prs for s in _so_ids_of_pr(p)})
     if multi:
         _origin.update({"source_so_ids": so_union, **await _sales_of_so_ids(so_union)})
+        _briefs = [b for p in prs for b in p.get("order_briefs") or []]   # G1-A — isi semua pesanan yang digabung
+        _origin.update({"order_briefs": _briefs} if _briefs else {})
     numbers = [p["number"] for p in prs]
     po = {
         "id": new_id("po"),

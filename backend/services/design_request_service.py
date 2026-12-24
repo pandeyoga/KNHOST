@@ -88,17 +88,23 @@ def _today() -> str:
     return now_iso()[:10]
 
 
-def _clean_colors(rows: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+async def _clean_colors(rows: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Warna target untuk disimpan. G1-A — baris yang hanya ber-id Pustaka dulu DIBUANG diam-diam (permintaan dari
+    pesanan khusus selalu datang tanpa warna); kini dilengkapi lewat `color_service.warna_target`."""
+    from services.color_service import warna_target
     out: List[Dict[str, Any]] = []
     for r in rows or []:
-        row = dict(r or {})
-        code = (row.get("code") or "").strip()
-        name = (row.get("name") or "").strip()
-        if not (code or name):
-            continue
-        out.append({"color_id": (row.get("color_id") or "").strip(),
-                    "code": code, "name": name,
-                    "hex": (row.get("hex") or "").strip()})
+        row = {k: str((r or {}).get(k) or "").strip() for k in ("color_id", "code", "name", "hex", "pantone_code", "note")}
+        # Baris berkode + bernama dari pemilih warna dipakai apa adanya; id saja / warna bebas lewat satu pintu.
+        if not row["code"] and not (row["color_id"] and row["name"]):
+            try:
+                lengkap = await warna_target(row)
+            except ValueError as exc:
+                raise DesignRequestError(str(exc)) from exc
+            if not lengkap:
+                continue
+            row.update({k: lengkap.get(k, "") for k in row})
+        out.append(row)
     return out
 
 
@@ -305,7 +311,7 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
         "due_date": (payload.get("due_date") or "").strip(),
         "brief": brief, "target_type": target,
         **cats,
-        "color_targets": _clean_colors(payload.get("color_targets")),
+        "color_targets": await _clean_colors(payload.get("color_targets")),
         "status": status,
         "gallery_ids": [], "references": [], "delivered_at": "",
         "decided_by": "", "decided_at": "",
@@ -356,7 +362,7 @@ async def update(req_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) ->
     if payload.get("line_code") is not None:
         fields["line_code"] = line_scope.norm(payload["line_code"])
     if payload.get("color_targets") is not None:
-        fields["color_targets"] = _clean_colors(payload["color_targets"])
+        fields["color_targets"] = await _clean_colors(payload["color_targets"])
     if not fields:
         return safe_doc(doc)
     return await _save(doc, "updated", "Permintaan diperbarui", actor,
@@ -493,7 +499,8 @@ async def create_design_from_request(req_id: str, actor: Dict[str, Any], entity_
     doc = await _load(req_id)
     _assert_status(doc, (STATUS_ASSIGNED, STATUS_IN_PROGRESS, STATUS_REVISION),
                    "dijadikan desain baru")
-    judul = (title or "").strip() or (doc.get("brief") or "")[:80].strip()
+    # Judul bawaan = baris PERTAMA brief (brief pesanan khusus berbaris-baris: catatan, spesifikasi, jumlah — G1-A).
+    judul = (title or "").strip() or next(iter((doc.get("brief") or "").strip().splitlines()), "")[:80].strip()
     if not judul:
         raise DesignRequestError("Judul desain wajib diisi.")
     if not doc.get("category_code") or not doc.get("design_category_code"):
@@ -621,6 +628,26 @@ async def add_reference(req_id: str, actor: Dict[str, Any], filename: str, conte
                                                   "$set": {"updated_at": now_iso()}})
     await _propagate_references(await _load(req_id), actor)
     return safe_doc(fmeta)
+
+
+async def tempel_referensi(req_id: str, berkas: List[Dict[str, Any]], actor: Dict[str, Any]) -> int:
+    """G1-A — tempelkan foto pesanan khusus sebagai RUJUKAN berkas yang sama (`path` sama, bukan salinan). Aman diulang:
+    berkas yang sudah ada (id sama, atau nama + ukuran sama pada data lama hasil salinan) dilewati."""
+    doc = await db[COLL].find_one({"id": req_id}, {"_id": 0})
+    if not doc or doc.get("status") not in REFERENCE_EDITABLE:
+        return 0
+    ada = {f.get("id") for f in doc.get("references") or []}
+    lama = {(f.get("filename"), f.get("size")) for f in doc.get("references") or [] if str(f.get("id")).startswith("file")}
+    baru = 0
+    for f in berkas:
+        if f.get("id") in ada or (f.get("filename"), f.get("size")) in lama:
+            continue
+        res = await db[COLL].update_one({"id": req_id, "references.id": {"$ne": f["id"]}},
+                                        {"$push": {"references": dict(f)}, "$set": {"updated_at": now_iso()}})
+        baru += res.modified_count
+    if baru:
+        await _propagate_references(await _load(req_id), actor)
+    return baru
 
 
 async def delete_reference(req_id: str, actor: Dict[str, Any], file_id: str) -> Dict[str, Any]:

@@ -16,6 +16,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
+from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
 from services.supplier_service import resolve_price, compute_scorecard, supplier_360
@@ -418,9 +419,8 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch,
                                 request: Request) -> Dict[str, Any]:
     """Update entri price-list (whitelist field)."""
     actor = await require_permission(request, "supplier", "update")
-    entry = await db.supplier_price_lists.find_one({"id": entry_id}, {"_id": 0})
-    if not entry:
-        raise HTTPException(status_code=404, detail="Entri price-list tidak ditemukan")
+    entry = await owner_scope.ambil_dokumen(request, "supplier_price_lists", entry_id,
+                                            tidak_ada="Entri price-list tidak ditemukan")
     allowed = {"price", "unit", "min_qty", "lead_time_days", "valid_from",
                "valid_until", "currency", "notes", "status"}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
@@ -448,9 +448,8 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch,
 async def deactivate_supplier_price(entry_id: str, request: Request) -> Dict[str, Any]:
     """Nonaktifkan entri price-list (soft delete → status inactive)."""
     actor = await require_permission(request, "supplier", "update")
-    entry = await db.supplier_price_lists.find_one({"id": entry_id}, {"_id": 0})
-    if not entry:
-        raise HTTPException(status_code=404, detail="Entri price-list tidak ditemukan")
+    entry = await owner_scope.ambil_dokumen(request, "supplier_price_lists", entry_id,
+                                            tidak_ada="Entri price-list tidak ditemukan")
     updated = await db.supplier_price_lists.find_one_and_update(
         {"id": entry_id}, {"$set": {"status": "inactive", "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)

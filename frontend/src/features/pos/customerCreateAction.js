@@ -7,28 +7,25 @@
  * keranjang + daftar dimuat ulang. Jalur lama (objek form tanpa `id`) tetap ada untuk kompatibilitas.
  */
 import axios, { API } from "../../services/apiClient";
+import { alamatUtama } from "../../utils/alamatPelanggan";
 
 export function makeCreateCustomer({ entityValue, setSelectedCustomer, setSelectedAddress, setNotice, loadAll }) {
   return async (form) => {
     if (form?.id) {
       setSelectedCustomer(form);
-      setSelectedAddress((form.addresses || []).find((a) => a.is_primary)?.id || form.addresses?.[0]?.id || "");
+      setSelectedAddress(alamatUtama(form)?.id || "");
       setNotice(`Pelanggan ${form.name} aktif dan siap dipakai.`);
       try { await loadAll(); } catch { /* daftar dimuat ulang pada siklus berikutnya */ }
       return form;
     }
-    if (!form.name || !form.pic_name || !form.phone || !form.city || !form.address) {
-      setNotice("Lengkapi data customer baru terlebih dahulu.");
-      return undefined;
-    }
-    if ((form.country_code || "ID") === "ID" && (!form.province_code || !form.city_code || !form.postal_code)) {
-      setNotice("Alamat belum lengkap: pilih provinsi, kota/kabupaten, dan kode pos yang valid.");
+    if (!form.name || !form.pic_name || !form.phone || !form.city) {
+      setNotice("Isi nama toko, PIC, HP, dan kota dulu.");
       return undefined;
     }
     try {
       const response = await axios.post(`${API}/customers`, { ...form, entity_id: entityValue });
       setSelectedCustomer(response.data);
-      setSelectedAddress(response.data.addresses[0].id);
+      setSelectedAddress(alamatUtama(response.data)?.id || "");
       setNotice(`Customer ${response.data.name} aktif dan siap dipakai.`);
       await loadAll();
       return response.data;

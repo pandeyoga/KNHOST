@@ -1,0 +1,73 @@
+/**
+ * useTampilanHp — apa yang tampil di layar HP: aplikasi HP (tab bawah) atau layar bersama yang sama dengan komputer.
+ *
+ *  · Bilah tab bawah sama di keduanya (`mobileTabs.tabHp`); menekan tab membuka aplikasi HP di tab itu atau layar bersamanya.
+ *  · Tombol **Kembali** HP dan panah di kepala = layar SEBELUMNYA (dulu keluar dari aplikasi / kembali ke tab pertama). Tiap
+ *    pindah layar menitipkan satu langkah mundur (`riwayatKembali`); pindah tab di dalam aplikasi HP dicatat `MobileShell`.
+ *  · "Tampilan desktop" (`kn_force_desktop`) = pintu keluar ke susunan komputer, diingat di perangkat.
+ */
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import useIsMobile from "./useIsMobile";
+import { defaultViewForRole } from "../config/navigationConfig";
+import { tabHp } from "../features/mobile/mobileTabs";
+import { daftarKembali, jumlahLangkah } from "../utils/riwayatKembali";
+
+/** Layar yang di HP langsung tampil sebagai layar bersama walau dibuka lewat alamat (halamannya memang menyesuaikan lebar). */
+const LAYAR_BERSAMA = ["md-products", "product-templates", "rnd-specs", "goods-receipts", "makloon-orders", "inspections"];
+
+export default function useTampilanHp({ user, rolesVersion, activeView, activeNavId, handleNavSelect }) {
+  const isMobile = useIsMobile();
+  const [forceDesktop, setForceDesktop] = useState(() => localStorage.getItem("kn_force_desktop") === "1");
+  // Test affordance (default OFF): localStorage kn_force_mobile="1" menampilkan aplikasi HP di lebar berapa pun.
+  const [forceMobile] = useState(() => localStorage.getItem("kn_force_mobile") === "1");
+  const hp = (isMobile || forceMobile) && !forceDesktop;
+  const tabs = useMemo(() => (user ? tabHp(user) : []), [user, rolesVersion]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [bersama, setBersama] = useState(false);   // layar bersama dibuka dari aplikasi HP
+  const [tabApp, setTabApp] = useState("");        // tab aplikasi HP yang dipilih pengguna ("" = belum memilih)
+  const tabTerakhir = useRef("");
+  const akar = user ? defaultViewForRole(user.role) : "";
+  // Tab pertama yang berupa layar bersama (mis. Hari ini Keuangan) = halaman awal akun itu di HP.
+  const akarBersama = tabs[0]?.buka?.view === activeView;
+  const tampilApp = hp && !bersama && (Boolean(tabApp) || !(LAYAR_BERSAMA.includes(activeView) || akarBersama));
+
+  const keBersama = () => { setBersama(true); setTabApp(""); };
+  const bukaLayar = (navId, view, opts = {}) => { keBersama(); handleNavSelect(navId, view, opts.tab, opts); };
+  const keApp = (tab) => { setBersama(false); setTabApp(tab || tabTerakhir.current || ""); handleNavSelect("home"); };
+  const pilihTab = (t) => { if (t.buka) bukaLayar(t.buka.nav, t.buka.view, { tab: t.buka.tab }); else keApp(t.id); };
+
+  // ─── Langkah mundur antar layar ───
+  const kini = { app: tampilApp, navId: activeNavId, view: activeView, tab: tabTerakhir.current };
+  const kunci = !hp || !user ? "" : tampilApp ? "app" : `${activeNavId}|${activeView}`;
+  const lalu = useRef(null);
+  const mundur = useRef(false);
+  useLayoutEffect(() => {
+    const dari = lalu.current;
+    lalu.current = kunci ? { kunci, ...kini } : null;
+    if (!kunci || !dari || dari.kunci === kunci) return;
+    if (mundur.current) { mundur.current = false; return; }
+    daftarKembali(() => {
+      mundur.current = true;
+      setTimeout(() => { mundur.current = false; }, 400);   // jaga-jaga bila tujuannya ternyata layar yang sama
+      if (dari.app) keAppRef.current(dari.tab);
+      else { bukaRef.current(dari.navId, dari.view); }
+    });
+  }, [kunci]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const keAppRef = useRef(keApp); keAppRef.current = keApp;
+  const bukaRef = useRef(bukaLayar); bukaRef.current = bukaLayar;
+  const kembali = () => { if (jumlahLangkah() > 0) window.history.back(); else keApp(); };
+
+  const tabBersama = tabs.find((t) => t.buka?.view === activeView);
+  return {
+    isMobile, hp, tampilApp, tabs, tabAktif: tabBersama?.id || "more",
+    tabApp: tabApp || undefined,
+    catatTab: (id) => { tabTerakhir.current = id; if (lalu.current?.app) lalu.current.tab = id; },
+    bukaLayar, keBersama, pilihTab,
+    // Layar yang menjadi tab tidak punya panah kembali (bilah bawah pintunya); layar lain punya.
+    kembali: hp && !tabBersama ? kembali : null,
+    bukaDariAlamat: (navId, view, tab, opts) => { if (hp && view && view !== akar && view !== "tanya-kn") keBersama(); handleNavSelect(navId, view, tab, opts); },
+    keDesktop: () => { localStorage.setItem("kn_force_desktop", "1"); setForceDesktop(true); },
+    keHp: () => { localStorage.removeItem("kn_force_desktop"); setForceDesktop(false); setBersama(false); },
+    terkunciDesktop: isMobile && forceDesktop,
+  };
+}

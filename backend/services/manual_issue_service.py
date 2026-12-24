@@ -162,12 +162,16 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
         raise _galat(400, "KETERANGAN_WAJIB", f"Keterangan wajib diisi untuk tujuan '{t.get('label')}'.")
     cust_id = str(body.get("customer_id") or "").strip()
     penerima = str(body.get("recipient_name") or "").strip()
+    ship_to: Dict[str, Any] = {}
     if cust_id:
-        c = await db.customers.find_one({"id": cust_id}, {"_id": 0, "id": 1, "name": 1, "entity_id": 1})
+        c = await db.customers.find_one({"id": cust_id}, {"_id": 0, "id": 1, "name": 1, "entity_id": 1, "addresses": 1,
+                                                          "pic_name": 1, "phone": 1, "contacts": 1})
         if not c or c.get("entity_id") not in (None, "", "all", entity_id):
             raise _galat(400, "PELANGGAN_TIDAK_ADA", "Pelanggan tidak ditemukan untuk PT ini — pilih dari daftar atau "
                                                      "ketik nama penerima saja.")
         penerima = penerima or c.get("name") or ""
+        from services.alamat_cetak import potret_alamat
+        ship_to = potret_alamat(None, c)   # potret alamat utama → surat jalan
     lines_in = list(body.get("lines") or [])
     if len(lines_in) > MAKS_BARIS:
         raise _galat(400, "BARIS_TERLALU_BANYAK", f"Satu dokumen paling banyak {MAKS_BARIS} roll — pecah jadi dua dokumen.")
@@ -204,7 +208,7 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
         lines.append({"line_id": line_id, "roll_id": rid, "qty": qty})
     return {"warehouse_id": wh["id"], "date": tanggal, "tujuan": t["kode"], "tujuan_label": t.get("label") or t["kode"],
             "status_akhir": t["status_akhir"], "recipient_name": penerima, "customer_id": cust_id,
-            "vehicle": str(body.get("vehicle") or "").strip(), "driver": str(body.get("driver") or "").strip(),
+            "ship_to": ship_to, "vehicle": str(body.get("vehicle") or "").strip(), "driver": str(body.get("driver") or "").strip(),
             "note": note, "lines": lines, "line_count": len(lines)}
 
 
@@ -348,8 +352,8 @@ async def cancel(issue_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str,
 # ── Posting ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 #: Kepala dokumen yang dipakai posting. Lanjutan posting yang sudah mengeluarkan roll memakai nilai TERSIMPAN ini (sudah
 #: diperiksa saat posting dimulai), bukan pengaturan / keadaan roll sekarang.
-_KUNCI_ISI = ("warehouse_id", "date", "tujuan", "tujuan_label", "recipient_name", "customer_id", "vehicle", "driver",
-              "note")
+_KUNCI_ISI = ("warehouse_id", "date", "tujuan", "tujuan_label", "recipient_name", "customer_id", "ship_to", "vehicle",
+              "driver", "note")
 
 
 async def _milik(issue_id: str) -> List[Dict[str, Any]]:

@@ -60,7 +60,8 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
 IMPACT += [("/api/handheld/", ["makloon-orders"], False)]
 
 _EXCLUDE_PREFIX = ("/api/auth/", "/api/live", "/api/ai/", "/api/telemetry", "/api/handheld/identify",
-                   "/api/handheld/session/", "/api/handheld/live")
+                   "/api/handheld/session/", "/api/handheld/live",
+                   "/api/katalog/")   # G8-A — jejak pengunjung e-katalog (umum, tanpa pelaku)
 _EXCLUDE_LAST = {"preview", "search", "export", "identify", "lookup",
                  "telemetry", "heartbeat",  # DS-T3 — detak/telemetri mesin berfrekuensi tinggi
                  "label-decode", "epc-check",  # ulasan akhir A1 — POST baca-saja registrasi (web & handheld)

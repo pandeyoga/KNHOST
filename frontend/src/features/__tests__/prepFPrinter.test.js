@@ -190,7 +190,7 @@ test("ganti tag vs cetak ulang teks: endpoint berbeda, alasan wajib, ganti tag b
   await typeText($("[data-testid='roll-tag-action-note']"), "tag sobek kena forklift");
   await click($("[data-testid='roll-tag-action-submit']"));
   expect(axios.post).toHaveBeenCalledWith("/api/rfid/rolls/r1/replace-tag", { reason_code: "damaged", note: "tag sobek kena forklift" });
-  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("E2OLD dipensiunkan");
+  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("E2OLD berlaku sampai label baru tercetak");   // G1-B — aturan pemilik 23 Des
   await act(async () => { root.unmount(); }); root = null; document.body.innerHTML = "";
   roles.canCurrent.mockImplementation((m, a) => !(m === "wms" && a === "approve"));
   // KODE Task 8 (R-T8a) — cetak ulang label roll ber-tag = ganti tag: jawaban job EPC baru + EPC lama yang dipensiunkan
@@ -204,7 +204,7 @@ test("ganti tag vs cetak ulang teks: endpoint berbeda, alasan wajib, ganti tag b
   await click($("[data-testid='roll-tag-action-submit']"));
   expect(axios.post).toHaveBeenCalledWith("/api/rfid/rolls/r1/reprint-label", { reason_code: "text_lost", note: "label teks hilang" });
   expect($("[data-testid='roll-tag-action-result']").textContent).toContain("EPC baru …0000BEEF ditulis ke chip");
-  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("EPC lama …0000D1D1 dipensiunkan");
+  expect($("[data-testid='roll-tag-action-result']").textContent).toContain("EPC lama …0000D1D1 berlaku sampai label baru tercetak");
   expect($("[data-testid='roll-tag-action-hint']").textContent).toContain("EPC BARU");
 });
 
@@ -299,7 +299,8 @@ test("PRN K-A — batalkan label menunggu: hanya label pending, alasan wajib, it
   await click($("[data-testid='print-job-cancel']"));
   expect($("[data-testid='print-cancel-item-a1']")).toBeNull();          // label yang sedang dicetak tidak bisa
   expect($("[data-testid='print-cancel-submit']").disabled).toBe(true);
-  expect($("[data-testid='print-cancel-hint']").textContent).toContain("dipensiunkan");
+  // G1-B (pemilik 23 Des) — tag lama tidak lagi berhenti saat label baru dibuat, jadi batal tidak membuat roll tanpa tag
+  expect($("[data-testid='print-cancel-hint']").textContent).toContain("tetap memakai tag lamanya");
   await click($("[data-testid='print-cancel-item-a2']"));               // hanya a3
   await typeText($("[data-testid='print-cancel-reason']"), "salah pilih roll");
   await click($("[data-testid='print-cancel-submit']"));

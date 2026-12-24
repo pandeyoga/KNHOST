@@ -13,6 +13,7 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc, timeline_entry
 from entity_scope import entity_ctx, resolve_list_scope
+from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest
 from services import blanket_po_service
 from routers.purchase_orders import _po_financials, _create_po_core, AP_LIABILITY_STATUSES
@@ -48,6 +49,7 @@ async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Requ
     wajib alasan. 5.a kontrak kadaluarsa/habis → ditolak (di prepare_call_off).
     """
     actor = await require_permission(request, "purchase_order", "create")
+    await owner_scope.ambil_dokumen(request, "purchase_orders", blanket_id, tidak_ada="Blanket PO tidak ditemukan")
     prep = await blanket_po_service.prepare_call_off(blanket_id, payload, actor)
     notes = []
     if prep["has_override"]:
@@ -70,6 +72,7 @@ async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Requ
 async def close_blanket_contract(blanket_id: str, payload: BlanketCloseRequest, request: Request) -> Dict[str, Any]:
     """P2 — tutup kontrak Blanket secara manual (call-off baru ditolak — 5.a)."""
     actor = await require_permission(request, "purchase_order", "update")
+    await owner_scope.ambil_dokumen(request, "purchase_orders", blanket_id, tidak_ada="Blanket PO tidak ditemukan")
     result = await blanket_po_service.close_blanket(blanket_id, payload.reason, actor)
     await audit(actor["name"], "blanket_po_closed", "purchase_order", blanket_id,
                 {"reason": payload.reason})
@@ -120,9 +123,7 @@ async def cancel_open_inbound_tasks(po_id: str, actor_name: str, reason: str) ->
 async def close_purchase_order_short(po_id: str, payload: POCloseRequest, request: Request) -> Dict[str, Any]:
     """Depth 1A — tutup PO yang kurang terima (short-close). Sisa item tak diharapkan lagi."""
     actor = await require_permission(request, "purchase_order", "update")
-    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
-    if not po:
-        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    po = await owner_scope.ambil_dokumen(request, "purchase_orders", po_id, tidak_ada="Purchase Order tidak ditemukan")
     return await short_close_po(po, actor, payload.reason)
 
 
@@ -171,7 +172,7 @@ async def get_close_settlement(po_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "purchase_order", "view")
     from entity_scope import resolve_scope_ids
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
-    if not po or po.get("entity_id") not in resolve_scope_ids(await entity_ctx(request), None):
+    if not po or po.get("entity_id") not in resolve_scope_ids(await entity_ctx(request), "all"):
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
     from services import po_close_settlement_service as _pcs
     return {"current": await _pcs.build(po), "at_close": po.get("close_settlement")}
@@ -181,9 +182,9 @@ async def get_close_settlement(po_id: str, request: Request) -> Dict[str, Any]:
 async def list_po_variance_tasks(request: Request, status: str = "open", po_id: str = "") -> List[Dict[str, Any]]:
     """W2-REQ-06 — tugas keputusan selisih penerimaan PO (MD penanggung jawab)."""
     await require_permission(request, "purchase_order", "view")
-    from entity_scope import resolve_scope_ids
+    from entity_scope import pt_dokumen, resolve_scope_ids
     from services import po_variance_task_service as pvt
-    return await pvt.list_tasks(resolve_scope_ids(await entity_ctx(request), None), status, po_id)
+    return await pvt.list_tasks(resolve_scope_ids(await entity_ctx(request), pt_dokumen(None, po_id)), status, po_id)
 
 
 @router.post("/po-variance-tasks/{task_id}/decide")
@@ -202,20 +203,23 @@ async def decide_po_variance_task(task_id: str, payload: Dict[str, Any], request
 
 @router.get("/purchase-orders/payables/summary")
 async def payables_summary(request: Request, entity_id: str = None) -> Dict[str, Any]:
-    """Depth 1C — ringkasan hutang (AP) ke supplier + aging per PO."""
+    """Depth 1C — ringkasan hutang (AP) ke supplier + aging per PO. G1-C (SKM-04) — dibayar & sisa per PO = tagihannya
+    yang sudah diakui (`vendor_bill_service.hutang_per_po`), sama dengan unduhan Pesanan Pembelian."""
     await require_permission(request, "purchase_order", "view")
     from datetime import datetime, timezone
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {"status": {"$in": list(AP_LIABILITY_STATUSES)}}
     q = resolve_list_scope("purchase_orders", q, ctx, entity_id)
     pos = await db.purchase_orders.find(q, {"_id": 0}).to_list(1000)
+    from services.vendor_bill_service import hutang_per_po
+    hutang = await hutang_per_po([p["id"] for p in pos])
     now = datetime.now(timezone.utc)
     by_supplier: Dict[str, Dict[str, Any]] = {}
     aging = {"0-30": 0.0, "31-60": 0.0, "61-90": 0.0, ">90": 0.0}
     total_outstanding = 0.0
     rows = []
     for po in pos:
-        fin = _po_financials(po)
+        fin = {**_po_financials(po), **hutang.get(po["id"], {"amount_paid": 0.0, "outstanding": 0.0})}
         out = fin["outstanding"]
         if out <= 0.01:
             continue
@@ -243,7 +247,7 @@ async def payables_summary(request: Request, entity_id: str = None) -> Dict[str,
             "supplier_id": po.get("supplier_id", ""), "status": po.get("status"),
             "total_amount": fin["total_amount"], "amount_paid": fin["amount_paid"],
             "returned_amount": fin["returned_amount"], "outstanding": out,
-            "payment_status": fin["payment_status"], "days_outstanding": days, "aging_bucket": bucket,
+            "payment_status": "partial" if fin["amount_paid"] > 0.01 else "unpaid", "days_outstanding": days, "aging_bucket": bucket,
             "expected_delivery_date": po.get("expected_delivery_date", ""),
         })
     rows.sort(key=lambda r: (-r["days_outstanding"], -r["outstanding"]))
@@ -260,9 +264,7 @@ async def cancel_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     """Cancel a purchase order."""
     actor = await require_permission(request, "purchase_order", "update")
 
-    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
-    if not po:
-        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    po = await owner_scope.ambil_dokumen(request, "purchase_orders", po_id, tidak_ada="Purchase Order tidak ditemukan")
 
     if po["status"] not in ["pending", "receiving", "waiting_approval"]:
         raise HTTPException(status_code=400, detail=f"PO dengan status {po['status']} tidak bisa dibatalkan")

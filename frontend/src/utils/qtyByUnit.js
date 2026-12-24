@@ -13,10 +13,10 @@ export function qtyByUnit(items = []) {
   return [...map.values()];
 }
 
-export function formatQtyByUnit(items = []) {
+export function formatQtyByUnit(items = [], pemisah = " · ") {
   return qtyByUnit(items)
     .map((r) => `${formatQty(r.qty)} ${r.unit}${r.rolls ? ` (${r.rolls} roll)` : ""}`.trim())
-    .join(" · ");
+    .join(pemisah);
 }
 
 /**

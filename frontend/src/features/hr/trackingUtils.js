@@ -41,20 +41,7 @@ export const VISIT_STATUS_PILL = {
   done: { cls: "pill-success", label: "Selesai" },
 };
 
-export const OUTCOME_PILL = {
-  order: { cls: "pill-success", label: "Pesanan" },
-  followup: { cls: "pill-info", label: "Follow-up" },
-  no_order: { cls: "pill-danger", label: "Tanpa Pesanan" },
-  other: { cls: "pill-muted", label: "Lainnya" },
-  "": { cls: "pill-muted", label: "\u2014" },
-};
-
-export const OUTCOME_OPTS = [
-  { value: "order", label: "Pesanan / Penutupan" },
-  { value: "followup", label: "Follow-up" },
-  { value: "no_order", label: "Tanpa Pesanan" },
-  { value: "other", label: "Lainnya" },
-];
+// Hasil kunjungan (daftar, nama, warna): `VisitResultFields.jsx` — sumbernya enum server `visit_outcome`.
 
 // URL WebSocket realtime tracking (wss lewat ingress publik). Mode subscribe = manager Live Map.
 // Fallback polling /hr/field-tracks/latest tetap ada di view (anti-blank bila WS gagal).

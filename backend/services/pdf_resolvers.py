@@ -6,7 +6,8 @@ DOC_REGISTRY = SSOT daftar jenis dokumen yang bisa dicetak/PDF/e-sign/kirim.
 """
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
-from services.pdf_engine import fmt_rp, terbilang
+from services.alamat_cetak import alamat_cetak, alamat_faktur, alamat_pemasok, teks_alamat
+from services.pdf_engine import fmt_rp, status_label, terbilang
 
 # UAT 24 Okt (audit UI tahap 2, G5-11) — dokumen cetak berbahasa Indonesia: dulu `strftime("%d %b %Y")` mencetak
 # bulan Inggris ("25 Oct 2026") dalam zona server (UTC), dan angka `:g` bergaya Inggris ("353.79 yard", "5337.91").
@@ -94,21 +95,43 @@ def _total_rows(doc, *, grand=None, rate_key: str = "ppn_rate", amount_key: str 
     return rows
 
 
-def fmt_address(val) -> str:
-    """Normalisasi alamat yang bisa berupa string ATAU dict {address, city, ...}."""
-    if not val:
-        return ""
-    if isinstance(val, dict):
-        parts = [val.get("address"), val.get("city")]
-        return ", ".join(str(p) for p in parts if p)
-    return str(val)
+def _pihak(judul: str, dokumen: dict, nama: str = "", *, pelanggan: dict | None = None, telepon: bool = True) -> dict:
+    """Kotak penerima cetakan untuk PELANGGAN — alamat & telepon dari satu pintu (`alamat_cetak`: potret dokumen dulu).
+    `nama` kosong → nama penerima di alamat kirim, lalu nama pelanggan dokumen."""
+    a = alamat_cetak(dokumen, pelanggan)
+    out = {"title": judul, "name": nama or a["nama"] or dokumen.get("customer_name"), "address": a["alamat"]}
+    return {**out, "phone": a["telepon"]} if telepon else out
 
 
-def _ship_recipient(val):
-    """Ambil nama & telp penerima dari shipping_address dict (jika ada)."""
-    if isinstance(val, dict):
-        return val.get("recipient_name") or "", val.get("phone") or ""
-    return "", ""
+async def _pihak_pesanan(judul: str, pesanan: dict, db, nama: str = "", *, tagih: bool = False) -> dict:
+    """G2-A — kotak penerima cetakan PESANAN dan FAKTUR. Pesanan: alamat kirimnya. Faktur (`tagih`), dan pesanan yang tidak
+    punya alamat kirim (ambil sendiri): alamat tagih, atau kota pelanggan dengan keterangan belum lengkap."""
+    kirim = pesanan.get("shipping_address")
+    if not tagih and (kirim.get("address") if isinstance(kirim, dict) else kirim):
+        return _pihak(judul, pesanan, nama)
+    cust = await db.customers.find_one({"id": pesanan.get("customer_id")}, {
+        "_id": 0, "city": 1, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1}) if pesanan.get("customer_id") else None
+    pihak, faktur = _pihak(judul, pesanan, nama, pelanggan=cust), alamat_faktur(pesanan, cust)
+    return {**pihak, "address": faktur["alamat"], "phone": faktur["telepon"] or pihak.get("phone")}
+
+
+def _pihak_pemasok(judul: str, pemasok: dict, nama: str = "", telepon: str = "") -> dict:
+    """Kotak penerima cetakan untuk PEMASOK / mitra (alamat + kota dari master)."""
+    return {"title": judul, "name": nama or pemasok.get("name"), "address": alamat_pemasok(pemasok),
+            "phone": pemasok.get("phone") or telepon}
+
+
+def _nama_orang(val) -> str:
+    """Nama penanda tangan: satu nama atau daftar nama (dulu daftar tercetak "['Budi Santoso']")."""
+    if isinstance(val, (list, tuple)):
+        return ", ".join(str(x) for x in dict.fromkeys(val) if x)
+    return str(val or "")
+
+
+#: Kode kondisi & alasan retur → kata di cetakan (alasan yang diketik bebas dicetak apa adanya).
+_KONDISI_CETAK = {"ok": "Baik", "damaged": "Rusak", "rejected_qc": "Ditolak QC"}
+_ALASAN_RETUR_BELI = {"cacat": "Barang cacat", "salah_kirim": "Salah kirim", "kelebihan": "Kelebihan kirim",
+                      "lain": "Lain-lain"}
 
 
 # UAT 24 Okt (P3.1) — surat perintah kerja sampel: SATU surat per supplier (dipilih lewat ?supplier_id= di rute).
@@ -199,14 +222,15 @@ async def resolve_md_sample_work_order(doc, db) -> dict:
         else:
             extra.append({"title": "Gambar pattern", "columns": [_col("v", "Keterangan")],
                           "items": [{"v": "PNG cetak desain belum tersedia — minta desainer mengunggah berkas PNG cetak."}]})
-    note = " · ".join(x for x in [doc.get("brief") or "", (rounds[-1].get("note") if rounds else "") or ""] if x)
+    from services.special_order_brief import teks_untuk_supplier   # G1-A — catatan pesanan hanya untuk orang dalam
+    note = " · ".join(x for x in [teks_untuk_supplier(doc), (rounds[-1].get("note") if rounds else "") or ""] if x)
     return {
         "title": "SURAT PERINTAH KERJA SAMPEL R&D",
         "number": f"{doc.get('number', '')}/{idx:02d}",
         "date": fmt_date(part.get("invited_at") or doc.get("sent_at") or doc.get("created_at")),
         "status": SAMPLE_STATUS_LABEL.get(doc.get("status", ""), doc.get("status", "")),
         "party_to": {"title": "Kepada (Supplier)", "name": part.get("supplier_name") or (sup or {}).get("name", "—"),
-                     "address": fmt_address((sup or {}).get("address")), "phone": (sup or {}).get("phone", "")},
+                     "address": alamat_pemasok(sup), "phone": (sup or {}).get("phone", "")},
         "intro_text": (f"Mohon dikerjakan sampel {' + '.join(types)} untuk “{doc.get('title', '')}” sesuai rincian di bawah "
                        f"dan diserahkan paling lambat {fmt_date(due) or 'tanggal target'}."),
         "meta": meta, "extra_tables": extra, "swatches": swatches, "images": images,
@@ -299,10 +323,7 @@ async def resolve_sales_order(doc, db):
     return {
         "title": "Konfirmasi Pesanan Penjualan", "number": doc.get("number"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "party_to": {"title": "Kepada Yth",
-                     "name": (_ship_recipient(doc.get("shipping_address"))[0] or doc.get("customer_name")),
-                     "address": fmt_address(doc.get("shipping_address")),
-                     "phone": (_ship_recipient(doc.get("shipping_address"))[1] or doc.get("customer_phone", ""))},
+        "party_to": await _pihak_pesanan("Kepada Yth", doc, db),
         "meta": [
             {"label": "Sales", "value": doc.get("sales_name", "-")},
             {"label": "Termin Bayar", "value": doc.get("payment_term_name", "-")},
@@ -342,8 +363,7 @@ async def resolve_purchase_order(doc, db):
     return {
         "title": "Pesanan Pembelian", "number": doc.get("po_number"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "party_to": {"title": "Kepada Supplier", "name": doc.get("supplier_name") or sup.get("name"),
-                     "address": sup.get("address"), "phone": sup.get("phone") or doc.get("supplier_contact")},
+        "party_to": _pihak_pemasok("Kepada Supplier", sup, doc.get("supplier_name"), doc.get("supplier_contact") or ""),
         "meta": [
             {"label": "Tgl Kirim Diharap", "value": fmt_date(doc.get("expected_delivery_date"))},
             {"label": "NPWP Supplier", "value": _npwp(doc.get("supplier_npwp"), sup.get("npwp"))},
@@ -413,8 +433,7 @@ async def resolve_vendor_bill(doc, db):
     return {
         "title": "Tagihan Supplier", "number": doc.get("bill_number"),
         "date": fmt_date(doc.get("bill_date") or doc.get("created_at")), "status": doc.get("status"),
-        "party_to": {"title": "Supplier", "name": doc.get("supplier_name") or sup.get("name"),
-                     "address": sup.get("address"), "phone": sup.get("phone")},
+        "party_to": _pihak_pemasok("Supplier", sup, doc.get("supplier_name")),
         "meta": [
             {"label": "No. Faktur Supplier", "value": doc.get("supplier_invoice_no") or "-"},
             {"label": "Ref PO", "value": po_no or "-"},
@@ -460,8 +479,7 @@ async def resolve_contra_bon(doc, db):
         "title": "Tanda Terima Kontrabon", "number": doc.get("number"),
         "date": fmt_date(doc.get("cycle_date") or doc.get("created_at")),
         "status": doc.get("status"),
-        "party_to": {"title": "Supplier", "name": doc.get("supplier_name") or sup.get("name"),
-                     "address": sup.get("address"), "phone": sup.get("phone")},
+        "party_to": _pihak_pemasok("Supplier", sup, doc.get("supplier_name")),
         "meta": [
             {"label": "Tanggal Tukar Faktur", "value": fmt_date(doc.get("cycle_date"))},
             {"label": "Jatuh Tempo Bayar", "value": fmt_date(doc.get("due_date"))},
@@ -533,7 +551,7 @@ async def resolve_sales_return(doc, db):
     items = [{"no": i, "desc": it.get("product_name", ""),
               "rolls": _rolls_cell(it.get("qty_rolls")),
               "qty": f"{fmt_num(it.get('quantity_returned', 0))} {it.get('unit', '')}",
-              "reason": it.get("reason", "-"), "cond": it.get("condition", "-")}
+              "reason": it.get("reason") or "-", "cond": _KONDISI_CETAK.get(it.get("condition"), it.get("condition") or "-")}
              for i, it in enumerate(doc.get("items", []), 1)]
     return {
         "title": "Nota Retur Penjualan", "number": doc.get("number"),
@@ -559,20 +577,34 @@ async def resolve_purchase_return(doc, db):
     items = [{"no": i, "desc": it.get("product_name", it.get("sku", "")),
               "rolls": _rolls_cell(it.get("qty_rolls")),
               "qty": f"{fmt_num(it.get('quantity', it.get('quantity_returned', 0)))} {it.get('unit', '')}",
-              "reason": it.get("reason", "-")}
+              "reason": _ALASAN_RETUR_BELI.get(it.get("reason"), it.get("reason") or "-")}
              for i, it in enumerate(doc.get("items", []), 1)]
+    sup = await db.suppliers.find_one({"id": doc.get("supplier_id")}, {
+        "_id": 0, "name": 1, "address": 1, "city": 1, "phone": 1}) if doc.get("supplier_id") else None
+    # Sudah dikirim ke pemasok → cara kirim, kurir, nomor resi, dan tanggal berangkat ikut tercetak.
+    kirim = []
+    if doc.get("shipped_at"):
+        from services.purchase_return_service import CARA_KIRIM
+        kirim = [{"label": "Cara Kirim", "value": CARA_KIRIM.get(doc.get("ship_method")) or "-"},
+                 {"label": "Kurir / Pengantar", "value": doc.get("carrier") or "-"},
+                 {"label": "No. Resi", "value": doc.get("tracking_no") or "-"},
+                 {"label": "Tanggal Kirim", "value": fmt_date(doc.get("ship_date") or doc.get("shipped_at"))}]
+        if doc.get("ship_notes"):
+            kirim.append({"label": "Catatan Kirim", "value": doc["ship_notes"]})
     return {
         "title": "Nota Retur Pembelian", "number": doc.get("number", doc.get("return_number")),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "party_to": {"title": "Supplier", "name": doc.get("supplier_name")},
-        "meta": [{"label": "Ref PO", "value": doc.get("po_number", "-")},
-                 {"label": "Dibuat oleh", "value": doc.get("created_by", "-")}],
+        "party_to": _pihak_pemasok("Supplier", sup or {}, doc.get("supplier_name")),
+        "meta": [{"label": "Ref PO", "value": doc.get("po_number") or "-"},
+                 {"label": "Alasan Retur", "value": _ALASAN_RETUR_BELI.get(doc.get("reason"), doc.get("reason") or "-")},
+                 *kirim,
+                 {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
         "columns": [_col("no", "No", "num"), _col("desc", "Produk"),
                     _col_rolls("Roll Retur"), _col("qty", "Jumlah Retur", "num"),
                     _col("reason", "Alasan")],
         "items": items, "notes": doc.get("notes"),
         "signatures": [{"label": "Dibuat", "role": "Purchasing", "name": doc.get("created_by")},
-                       {"label": "Disetujui", "role": "Manager", "name": ""}],
+                       {"label": "Disetujui", "role": "Manager", "name": doc.get("approved_by") or ""}],
         "_amount": 0,
     }
 
@@ -657,22 +689,49 @@ async def resolve_makloon_spk(doc, db):
 
 
 # ── Special Order ────────────────────────────────────────────────────────────
+_LABEL_PERMINTAAN = {"printing": "Printing", "labdip": "Labdip", "handfeel": "Handfeel", "proofing": "Proofing"}
+
+
+def _spesifikasi_khusus(ci: dict) -> str:
+    """Spesifikasi pesanan khusus lama (`custom_item.specifications`: {"lebar": "1.5m"}) → "Lebar: 1.5m · …"."""
+    sp = ci.get("specifications") or ci.get("spec") or ci.get("specification") or ""
+    if isinstance(sp, dict):
+        return " · ".join(f"{str(k).replace('_', ' ').capitalize()}: {v}" for k, v in sp.items() if v not in (None, ""))
+    return str(sp)
+
+
 async def resolve_special_order(doc, db):
-    ci = doc.get("custom_item", {}) or {}
-    items = [{"no": 1, "desc": ci.get("name", ci.get("description", "Custom item")),
-              "spec": ci.get("spec", ci.get("specification", "-")),
-              "qty": f"{fmt_num(ci.get('quantity', 1))} {ci.get('unit', '')}", "total": fmt_rp(doc.get("total_amount"))}]
+    """G1-G — semua barang pesanan dicetak (`items[]`); dulu hanya barang pertama dari ringkasan `custom_item`, dan
+    kolom spesifikasi selalu "-" karena dibaca dari kolom yang tidak pernah ditulis."""
+    ci = doc.get("custom_item") or {}
+    baris = doc.get("items") or [{"description": ci.get("description") or ci.get("name"), "notes": ci.get("notes"),
+                                  "quantity": ci.get("quantity"), "unit": ci.get("unit"),
+                                  "subtotal": doc.get("total_amount")}]
+    # Harga yang dikunci mengubah total dokumen, bukan subtotal baris: satu barang → nilainya = total; beberapa barang
+    # yang jumlahnya tidak lagi sama dengan total → nilai baris dikosongkan supaya kertas tidak bertentangan.
+    subs = [_num(it.get("subtotal")) for it in baris]
+    total = _num(doc.get("total_amount"))
+    if len(baris) == 1:
+        subs = [total]
+    cocok = abs(sum(subs) - total) < 1
+    items = []
+    for i, it in enumerate(baris, 1):
+        jenis = ", ".join(_LABEL_PERMINTAAN.get(t, t) for t in it.get("request_types") or [])
+        spec = " · ".join(x for x in (it.get("source_label"), jenis, it.get("notes"),
+                                      _spesifikasi_khusus(ci) if i == 1 else "") if x)
+        items.append({"no": it.get("line_no") or i, "desc": it.get("description") or "Barang khusus",
+                      "spec": spec or "-", "qty": f"{fmt_num(it.get('quantity') or 0)} {it.get('unit') or ''}".strip(),
+                      "total": fmt_rp(subs[i - 1]) if cocok else "-"})
     return {
         "title": "Pesanan Khusus", "number": doc.get("number"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "party_to": {"title": "Pelanggan", "name": doc.get("customer_name"),
-                     "address": fmt_address(doc.get("shipping_address")), "phone": doc.get("customer_phone")},
-        "meta": [{"label": "Tipe", "value": doc.get("type", "-")},
-                 {"label": "Email", "value": doc.get("customer_email", "-")},
-                 {"label": "Estimasi Kirim", "value": fmt_date(doc.get("expected_delivery"))},
-                 {"label": "Dibuat oleh", "value": doc.get("created_by", "-")}],
-        "columns": [_col("no", "No", "num"), _col("desc", "Item"), _col("spec", "Spesifikasi"),
-                    _col("qty", "Qty", "num"), _col("total", "Nilai", "num")],
+        "party_to": _pihak("Pelanggan", doc, doc.get("customer_name")),
+        "meta": [{"label": "Judul", "value": doc.get("title") or ci.get("description") or "-"},
+                 {"label": "Email", "value": doc.get("customer_email") or "-"},
+                 {"label": "Estimasi Kirim", "value": fmt_date(doc.get("expected_delivery")) or "-"},
+                 {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
+        "columns": [_col("no", "No", "num"), _col("desc", "Barang"), _col("spec", "Spesifikasi"),
+                    _col("qty", "Jumlah", "num"), _col("total", "Nilai", "num")],
         "items": items,
         "totals": [{"label": "Total", "value": fmt_rp(doc.get("total_amount")), "strong": True}],
         "terbilang": terbilang(doc.get("total_amount")), "notes": doc.get("notes"),
@@ -761,13 +820,15 @@ async def resolve_cycle_count(doc, db):
     def _sys(ln):
         return ln.get("system_qty", ln.get("expected_qty", 0)) or 0
 
-    def _cnt(ln):
-        return ln.get("counted_qty", ln.get("actual_qty", 0)) or 0
+    def _baris(i, ln):
+        # Barang yang belum dihitung dicetak "-", bukan 0: dulu setiap barang yang belum disentuh tercetak "Selisih
+        # minus seluruh stoknya".
+        fisik = ln.get("counted_qty", ln.get("actual_qty"))
+        return {"no": i, "sku": ln.get("sku", ""), "desc": ln.get("product_name", ""), "sys": f"{fmt_num(_sys(ln))}",
+                "count": "-" if fisik is None else fmt_num(fisik),
+                "diff": "-" if fisik is None else fmt_num(fisik - _sys(ln))}
 
-    items = [{"no": i, "sku": ln.get("sku", ""), "desc": ln.get("product_name", ""),
-              "sys": f"{fmt_num(_sys(ln))}", "count": f"{fmt_num(_cnt(ln))}",
-              "diff": f"{fmt_num((_cnt(ln) - _sys(ln)))}"}
-             for i, ln in enumerate(lines, 1)]
+    items = [_baris(i, ln) for i, ln in enumerate(lines, 1)]
     return {
         "title": "Laporan Stock Opname",
         "number": doc.get("number") or doc.get("session_number") or doc.get("name") or doc.get("id", "-"),
@@ -809,7 +870,8 @@ async def _wms_scan_rows(db, match: dict, flow_type: str):
     Return (rows, tasks). rows: [{product_name, sku, roll_id, roll_no, lot, bin_id, qty, unit, warehouse_name}].
     `roll_no` = nomor roll tercetak (RL-…) dari master roll; id internal hanya bila nomornya tidak ada.
     """
-    tasks = await db.wms_tasks.find({**match, "flow_type": flow_type}, {"_id": 0}).to_list(2000)
+    tasks = await db.wms_tasks.find({**match, "flow_type": flow_type, "status": {"$ne": "cancelled"}},
+                                    {"_id": 0}).to_list(2000)
     rows = []
     for t in tasks:
         logs = [lg for lg in (t.get("scan_log") or []) if lg.get("scan_type") not in _SCAN_EVENT_ONLY]
@@ -821,7 +883,8 @@ async def _wms_scan_rows(db, match: dict, flow_type: str):
                     "lot": lg.get("lot") or t.get("lot") or "-",
                     "bin_id": lg.get("bin_id") or t.get("bin_id") or "-",
                     "qty": float(lg.get("actual_qty") or 0), "unit": t.get("unit", ""),
-                    "warehouse_name": t.get("warehouse_name", ""),
+                    "warehouse_name": t.get("warehouse_name", ""), "warehouse_id": t.get("warehouse_id", ""),
+                    "product_id": t.get("product_id", ""),
                 })
         else:
             rows.append({
@@ -829,13 +892,50 @@ async def _wms_scan_rows(db, match: dict, flow_type: str):
                 "roll_id": "-", "roll_no": "", "lot": t.get("lot") or "-", "bin_id": t.get("bin_id") or "-",
                 "qty": float(t.get("picked_qty") or t.get("received_qty") or t.get("quantity") or 0),
                 "unit": t.get("unit", ""), "warehouse_name": t.get("warehouse_name", ""),
+                "warehouse_id": t.get("warehouse_id", ""), "product_id": t.get("product_id", ""),
             })
     ids = sorted({r["roll_id"] for r in rows if r["roll_id"] != "-" and not r["roll_no"]})
     nos = {x["id"]: x.get("roll_no") for x in await db.inventory_rolls.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1}).to_list(len(ids))} if ids else {}
     for r in rows:
         r["roll_no"] = r["roll_no"] or nos.get(r["roll_id"]) or r["roll_id"]
-    return rows, tasks
+    return await _beri_nama_rak(db, rows), tasks
+
+
+async def _beri_nama_rak(db, rows: list) -> list:
+    """Ganti kode dalam rak (`bin_id`) dengan nama rak yang tertempel di gudang ("A1-01")."""
+    from services.placement_rules import flatten_nodes
+    wids = list({r["warehouse_id"] for r in rows if r.get("warehouse_id") and r.get("bin_id") not in (None, "", "-")})
+    nama = {}
+    if wids:
+        async for wh in db.warehouses.find({"id": {"$in": wids}}, {"_id": 0, "id": 1, "zones": 1}):
+            nama.update({n["bin"].get("id"): n["bin"].get("code") or n["path"] for n in flatten_nodes(wh)})
+    for r in rows:
+        r["bin_id"] = nama.get(r.get("bin_id")) or r.get("bin_id") or "-"
+    return rows
+
+
+async def _isi_roll_dicadangkan(db, order_id: str, rows: list) -> list:
+    """Surat pengambilan yang dicetak SEBELUM barang dipindai: baris tugas tanpa roll diganti roll yang sudah
+    dicadangkan untuk pesanan ini, supaya petugas tahu roll mana yang diambil dan di rak mana."""
+    pids = list({r["product_id"] for r in rows if r["roll_id"] == "-" and r.get("product_id")})
+    if not pids:
+        return rows
+    per: dict = {}
+    async for x in db.inventory_rolls.find(
+            {"reserved_ref.type": "sales_order", "reserved_ref.id": order_id, "product_id": {"$in": pids},
+             "status": {"$in": ["reserved", "committed"]}},
+            {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "dye_lot": 1, "bin_id": 1, "length_remaining": 1, "unit": 1,
+             "product_id": 1, "warehouse_id": 1}).sort([("roll_no", 1)]):
+        per.setdefault((x["product_id"], x.get("warehouse_id") or ""), []).append(x)
+    out = []
+    for r in rows:
+        rolls = per.pop((r.get("product_id"), r.get("warehouse_id") or ""), []) if r["roll_id"] == "-" else []
+        out.extend([{**r, "roll_id": x["id"], "roll_no": x.get("roll_no") or x["id"],
+                     "lot": x.get("dye_lot") or x.get("lot") or "-", "bin_id": x.get("bin_id") or "-",
+                     "qty": float(x.get("length_remaining") or 0), "unit": x.get("unit") or r["unit"]} for x in rolls]
+                   or [r])
+    return await _beri_nama_rak(db, out)
 
 
 _KETENTUAN_SJ = (
@@ -848,6 +948,7 @@ _KETENTUAN_SJ = (
 # ── Surat Pengambilan Barang (Picking List) — dari sales_orders ──────────────
 async def resolve_picking_list(doc, db):
     rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id")}, "outbound")
+    rows = await _isi_roll_dicadangkan(db, doc.get("id"), rows)
     items = [{"no": i, "sku": r["sku"], "desc": r["product_name"], "bin": r["bin_id"],
               "roll": r["roll_no"], "lot": r["lot"], "qty": f"{fmt_num(r['qty'])} {r['unit']}"}
              for i, r in enumerate(rows, 1)]
@@ -856,8 +957,7 @@ async def resolve_picking_list(doc, db):
     return {
         "title": "Surat Pengambilan Barang", "number": doc.get("number"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "party_to": {"title": "Untuk Pesanan", "name": doc.get("customer_name"),
-                     "address": fmt_address(doc.get("shipping_address"))},
+        "party_to": _pihak("Untuk Pesanan", doc, doc.get("customer_name"), telepon=False),
         "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("number", "-")},
                  {"label": "Gudang", "value": wh},
                  {"label": "Pelanggan", "value": doc.get("customer_name", "-")},
@@ -960,8 +1060,7 @@ async def resolve_delivery_note(doc, db):
     return {
         "title": "Rekap Pengiriman", "number": doc.get("number"),
         "date": fmt_date(datetime.now(_WIB).isoformat()), "status": None,
-        "party_to": {"title": "Pelanggan", "name": doc.get("customer_name"),
-                     "address": fmt_address(doc.get("shipping_address"))},
+        "party_to": _pihak("Pelanggan", doc, doc.get("customer_name"), telepon=False),
         "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("number", "-")},
                  {"label": "Status Pesanan", "value": doc.get("status", "-")},
                  {"label": "Sales", "value": doc.get("sales_name") or "-"},
@@ -1047,17 +1146,31 @@ def _carrier_text(lg) -> str:
     return " · ".join(x for x in (lg.get("number"), lg.get("carrier")) if x) or "-"
 
 
+#: Surat jalan yang mengembalikan barang retur ke pelanggan — bukan "pengiriman ke-n" sebuah pesanan.
+_KIRIM_BALIK = {"return_back": "Kirim balik retur", "cutloss_return": "Kirim balik potongan"}
+
+
 async def resolve_shipment(doc, db):
     from services import shipment_load_service as sls
     docs = await sls.siblings(doc)
     head = docs[0]
-    so = await db.sales_orders.find_one({"id": head.get("order_id")}, {
-        "_id": 0, "number": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
-    so_no = so.get("number") or head.get("order_number") or "-"
-    seq = await sls.seq_of(head)
-    load = sls.summarize(docs, seq=seq)
+    # Kirim balik retur tidak punya pesanan sendiri (`order_id` ""), pesanannya ada di rujukan.
+    so = await db.sales_orders.find_one({"id": head.get("order_id") or head.get("ref_order_id")}, {
+        "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
+    balik = _KIRIM_BALIK.get(head.get("kind") or "")
+    so_no = so.get("number") or head.get("order_number") or head.get("ref_order_number") or "-"
+    seq = None if balik else await sls.seq_of(head)
+    pengiriman = f"{balik} · {head.get('return_number') or '-'}" if balik else f"Pengiriman ke-{seq} · {so_no}"
     lg = (await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None
     rolls = await sls.roll_rows(docs)
+    load = sls.summarize(docs, seq=seq, rolls=rolls)
+    # Alamat = potret saat barang berangkat (`ship_to`); dokumen lama memakai alamat pesanannya, lalu alamat utama
+    # pelanggan. Surat yang sudah jalan tidak ikut berubah saat alamat pesanan / pelanggan diganti sesudahnya.
+    potret = {**so, **({"ship_to": head["ship_to"]} if head.get("ship_to") else {})}
+    cid = head.get("customer_id") or so.get("customer_id")
+    cust = None if potret.get("ship_to") or potret.get("shipping_address") or not cid else await db.customers.find_one(
+        {"id": cid}, {"_id": 0, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1})
+    potret["customer_name"] = so.get("customer_name") or head.get("customer_name")
     pids = [p["product_id"] for p in load["products"] if p.get("product_id")]
     colors = {p["id"]: p.get("color") or "" for p in await db.products.find(
         {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1}).to_list(len(pids) + 1)} if pids else {}
@@ -1065,18 +1178,16 @@ async def resolve_shipment(doc, db):
               "rolls": _rolls_cell(p["rolls"]), "jumlah": f"{fmt_num(p['qty'])} {p['unit']}".strip()}
              for i, p in enumerate(load["products"], 1)]
     number = load["shipment_no"] or head["id"]
-    rows, pages, appendix = _daftar_kemasan(rolls, number, f"{so_no} · Pengiriman ke-{seq}")
-    rname, rphone = _ship_recipient(so.get("shipping_address"))
+    rows, pages, appendix = _daftar_kemasan(
+        rolls, number, f"{so_no} · {pengiriman}" if balik else f"{so_no} · Pengiriman ke-{seq}")
     return {
         "title": "Surat Jalan", "number": number,
         "date": fmt_date(head.get("dispatched_at") or head.get("created_at")),
         # Status tidak dicetak: isi yang ditandatangani tidak boleh berubah hanya karena barang sudah diterima.
         "status": None,
-        "party_to": {"title": "Kepada Yth", "name": rname or so.get("customer_name"),
-                     "address": fmt_address(so.get("shipping_address")),
-                     "phone": rphone or so.get("customer_phone", "")},
+        "party_to": _pihak("Kepada Yth", potret, pelanggan=cust),
         "meta": [{"label": "No. Pesanan Penjualan", "value": so_no},
-                 {"label": "Pengiriman", "value": f"Pengiriman ke-{seq} · {so_no}"},
+                 {"label": "Pengiriman", "value": pengiriman},
                  {"label": "Gudang Asal", "value": load["warehouse_name"] or "-"},
                  {"label": "Kendaraan / Pengangkut", "value": _carrier_text(lg)},
                  {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
@@ -1144,17 +1255,17 @@ async def resolve_manual_issue(doc, db):
     number = doc.get("number") or doc.get("id")
     rows, pages, appendix = _daftar_kemasan(rolls, number, doc.get("tujuan_label") or "-")
     wh = await db.warehouses.find_one({"id": doc.get("warehouse_id")}, {"_id": 0, "name": 1}) or {}
-    cust = await db.customers.find_one({"id": doc.get("customer_id")}, {"_id": 0, "name": 1, "address": 1, "phone": 1,
-                                                                       "shipping_address": 1}) \
+    # Alamat = potret `ship_to` dokumen; dokumen lama tanpa potret memakai alamat utama pelanggan (`addresses[]`).
+    cust = await db.customers.find_one({"id": doc.get("customer_id")}, {
+        "_id": 0, "name": 1, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1}) \
         if doc.get("customer_id") else None
     angkut = " · ".join(x for x in (doc.get("vehicle"), doc.get("driver")) if x) or "-"
     return {
         "title": "Surat Jalan", "number": number,
         "date": fmt_date(doc.get("date") or doc.get("posted_at") or doc.get("created_at")),
         "status": None,   # sama dengan SJ penjualan: isi yang ditandatangani tidak berubah karena status
-        "party_to": {"title": "Kepada Yth", "name": doc.get("recipient_name") or (cust or {}).get("name") or "-",
-                     "address": fmt_address((cust or {}).get("shipping_address") or (cust or {}).get("address")),
-                     "phone": (cust or {}).get("phone", "")},
+        "party_to": _pihak("Kepada Yth", doc, doc.get("recipient_name") or (cust or {}).get("name") or "-",
+                           pelanggan=cust),
         "meta": [{"label": "Dokumen", "value": f"Barang Keluar Manual {number}"},
                  {"label": "Tujuan", "value": doc.get("tujuan_label") or doc.get("tujuan") or "-"},
                  {"label": "Gudang Asal", "value": wh.get("name") or "-"},
@@ -1251,8 +1362,17 @@ async def _shipment_list_rows(rows, db):
     for g in groups:
         hid = heads.get(sls.load_key(g), g["id"])
         out.append({**g, "id": hid, "number": g["shipment_no"] or g["id"],
-                    "customer_name": names.get(g.get("order_id"), ""), "status": g["stage_label"]})
+                    "customer_name": names.get(g.get("order_id")) or g.get("customer_name") or "",
+                    "status": g["stage_label"]})
     return out
+
+
+async def _transfer_list_rows(rows, db):
+    """Pusat Dokumen — nama gudang tujuan tidak tersimpan di dokumen transfer; diambil dari master gudang."""
+    from services.handheld_tasks import wh_names
+    names = await wh_names([r.get("dest_warehouse_id") for r in rows])
+    return [{**r, "to_warehouse_name": r.get("to_warehouse_name") or names.get(r.get("dest_warehouse_id")) or ""}
+            for r in rows]
 
 
 # ── MP-T5a (K-75) — Surat Jalan Kirim Bahan Makloon: satu per pengiriman langkah, memuat daftar roll ─────────
@@ -1271,7 +1391,7 @@ async def resolve_makloon_sj(doc, db):
         "title": "Surat Jalan Kirim Bahan Makloon", "number": doc.get("number") or "-",
         "date": fmt_date(doc.get("created_at")), "status": doc.get("kind"),
         "party_to": {"title": "Kepada Yth (mitra makloon)", "name": to.get("name") or "-",
-                     "address": fmt_address(to.get("address")), "phone": to.get("phone", "")},
+                     "address": teks_alamat(to.get("address")), "phone": to.get("phone", "")},
         "meta": [{"label": "No. SPK Makloon", "value": doc.get("mko_number") or "-"},
                  {"label": "Langkah", "value": f"{doc.get('step_seq')} · {doc.get('stage_label') or '-'}"},
                  {"label": "Dikirim dari", "value": dari},
@@ -1292,8 +1412,29 @@ async def resolve_makloon_sj(doc, db):
 
 
 # ── Daftar Put-Away — dari purchase_orders (barang diterima → penempatan bin) ─
+async def _roll_diterima(db, doc, rows: list) -> list:
+    """Roll yang benar-benar lahir dari penerimaan PO ini beserta rak yang ditetapkan. Catatan pindai penerimaan tidak
+    menyimpan rak (kolom "Bin Tujuan" dulu selalu "-") dan bisa lebih banyak dari roll yang jadi. Potongan sesudahnya
+    (`parent_roll_id`) bukan roll penerimaan."""
+    nama = {it.get("product_id"): it for it in doc.get("items") or []}
+    gudang = {r.get("warehouse_id"): r["warehouse_name"] for r in rows if r.get("warehouse_name")}
+    out = [{"roll_id": x["id"], "roll_no": x.get("roll_no") or x["id"], "lot": x.get("dye_lot") or x.get("lot") or "-",
+            "bin_id": x.get("bin_id") or "-", "warehouse_id": x.get("warehouse_id") or "",
+            "warehouse_name": gudang.get(x.get("warehouse_id")) or "", "product_id": x.get("product_id"),
+            "sku": (nama.get(x.get("product_id")) or {}).get("sku", ""),
+            "product_name": (nama.get(x.get("product_id")) or {}).get("product_name", ""),
+            "qty": float(x.get("length_initial") or x.get("length_remaining") or 0), "unit": x.get("unit") or ""}
+           async for x in db.inventory_rolls.find(
+               {"po_id": doc.get("id"), "parent_roll_id": {"$in": [None, ""]}},
+               {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "dye_lot": 1, "bin_id": 1, "warehouse_id": 1, "product_id": 1,
+                "length_initial": 1, "length_remaining": 1, "unit": 1}).sort([("roll_no", 1)])]
+    return await _beri_nama_rak(db, out)
+
+
 async def resolve_put_away(doc, db):
-    rows, tasks = await _wms_scan_rows(db, {"po_id": doc.get("id")}, "inbound")
+    rows, _ = await _wms_scan_rows(db, {"po_id": doc.get("id")}, "inbound")
+    # Tugas terima yang belum memindai apa pun bukan barang yang bisa ditempatkan (dulu tercetak satu baris "0 yard").
+    rows = await _roll_diterima(db, doc, rows) or [r for r in rows if r["roll_id"] != "-"]
     items = [{"no": i, "sku": r["sku"], "desc": r["product_name"], "roll": r["roll_no"],
               "lot": r["lot"], "bin": r["bin_id"], "qty": f"{fmt_num(r['qty'])} {r['unit']}"}
              for i, r in enumerate(rows, 1)]
@@ -1322,7 +1463,11 @@ async def resolve_put_away(doc, db):
 # ── Bukti Terima Barang / Goods Receipt Note (GRN) — dari purchase_orders ────
 async def resolve_goods_receipt(doc, db):
     rows, _ = await _wms_scan_rows(db, {"po_id": doc.get("id")}, "inbound")
-    total_rolls = len([r for r in rows if r["roll_id"] != "-"])
+    # Jumlah roll = roll yang lahir dari penerimaan (`received_rolls`), sama dengan tabel di bawahnya; hitungan pindai
+    # hanya untuk PO lama yang belum mencatatnya.
+    jadi = [it.get("received_rolls") for it in doc.get("items", []) if it.get("received_rolls") is not None]
+    total_rolls = sum(int(n) for n in jadi) if jadi else len([r for r in rows if r["roll_id"] != "-"])
+    sudah_terima = any(float(it.get("received_qty") or 0) > 0 for it in doc.get("items", []))
     items = []
     for i, it in enumerate(doc.get("items", []), 1):
         ordered = float(it.get("quantity") or 0)
@@ -1338,7 +1483,9 @@ async def resolve_goods_receipt(doc, db):
     wh = next((r["warehouse_name"] for r in rows if r["warehouse_name"]), "-")
     return {
         "title": "Bukti Terima Barang (GRN)", "number": doc.get("po_number"),
-        "date": fmt_date(doc.get("completed_at") or doc.get("created_at")), "status": doc.get("status"),
+        # Tanggal bukti = tanggal barang diterima. Dulu tanggal PO dibuat (`completed_at` tidak pernah ditulis).
+        "date": fmt_date(doc.get("last_received_at") or doc.get("completed_at") or doc.get("created_at")),
+        "status": doc.get("status"),
         "party_to": {"title": "Dari Supplier", "name": doc.get("supplier_name"),
                      "phone": doc.get("supplier_contact", "")},
         "meta": [{"label": "No. Pesanan Pembelian", "value": doc.get("po_number", "-")},
@@ -1356,7 +1503,8 @@ async def resolve_goods_receipt(doc, db):
                    {"label": "Roll Diterima",
                     "value": _sum_rolls([it.get("received_rolls") for it in doc.get("items", [])])},
                    {"label": "Total Diterima", "value": total_rcv, "strong": True}],
-        "notes": doc.get("notes") or "Barang telah diterima dan diperiksa sesuai jumlah di atas.",
+        "notes": doc.get("notes") or ("Barang telah diterima dan diperiksa sesuai jumlah di atas." if sudah_terima
+                                      else "⚠ Belum ada barang yang diterima untuk PO ini."),
         "signatures": [{"label": "Diterima", "role": "Gudang", "name": ""},
                        {"label": "Diperiksa", "role": "QC", "name": ""},
                        {"label": "Pengirim", "role": "Supplier/Ekspedisi", "name": ""}],
@@ -1404,8 +1552,8 @@ async def resolve_grn(doc, db):
                     "value": _sum_by_unit([(float((ln.get("counted") or {}).get("qty") or 0),
                                             (ln.get("target") or {}).get("unit", "")) for ln in lines])}],
         "notes": note or "Barang diterima sesuai hitungan fisik di atas.",
-        "signatures": [{"label": "Diterima", "role": "Gudang", "name": doc.get("counted_by", "") or ""},
-                       {"label": "Diperiksa", "role": "Admin Gudang", "name": doc.get("closed_by", "") or ""},
+        "signatures": [{"label": "Diterima", "role": "Gudang", "name": _nama_orang(doc.get("counted_by"))},
+                       {"label": "Diperiksa", "role": "Admin Gudang", "name": _nama_orang(doc.get("closed_by"))},
                        {"label": "Pengirim", "role": "Supplier/Ekspedisi", "name": ""}],
         "_amount": 0,
     }
@@ -1488,9 +1636,7 @@ async def resolve_invoice(doc, db):
     return {
         "title": "Faktur", "number": (doc.get("number") or "").replace("SO-", "INV-"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("payment_status") or doc.get("status"),
-        "party_to": {"title": "Tagihan Kepada", "name": doc.get("customer_name"),
-                     "address": fmt_address(doc.get("shipping_address")),
-                     "phone": doc.get("customer_phone", "")},
+        "party_to": await _pihak_pesanan("Tagihan Kepada", doc, db, doc.get("customer_name"), tagih=True),
         "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("number", "-")},
                  {"label": "Termin Bayar", "value": doc.get("payment_term_name", "-")},
                  *meta_due,
@@ -1511,20 +1657,29 @@ async def resolve_invoice(doc, db):
 # ── Faktur Pajak — dari tax_invoices ─────────────────────────────────────────
 async def resolve_tax_invoice(doc, db):
     items = []
+    is_retur = doc.get("doc_kind") == "retur"
     for i, it in enumerate(doc.get("items", []), 1):
+        # Dokumen pajak retur hanya mencatat nilai baris (harga satuan 0) → harga = nilai ÷ jumlah, bukan "Rp 0".
+        harga, qty = _num(it.get("price")), _num(it.get("quantity"))
+        if not harga and qty:
+            harga = _num(it.get("line_total", it.get("subtotal"))) / qty
         items.append({"no": i, "sku": it.get("sku", ""), "desc": it.get("product_name", ""),
                       "rolls": _rolls_cell(it.get("qty_rolls")),
                       "qty": f"{fmt_num(it.get('quantity', 0))} {it.get('unit', '')}",
-                      "price": fmt_rp(it.get("price")), "total": fmt_rp(it.get("line_total", it.get("subtotal")))})
+                      "price": fmt_rp(harga), "total": fmt_rp(it.get("line_total", it.get("subtotal")))})
     grand = doc.get("grand_total", doc.get("total_amount"))
     # FASE P2 — faktur pajak INTERNAL antar-PT (G-6): beri judul & catatan tegas supaya
     # tidak tertukar dengan Faktur Pajak DJP resmi (nomor internal, bukan NSFP Coretax).
     is_internal = bool(doc.get("is_internal"))
-    title = "Faktur Pajak Internal (Antar-PT)" if is_internal else "Faktur Pajak"
+    title = ("Dokumen Pajak Retur" if is_retur else
+             "Faktur Pajak Internal (Antar-PT)" if is_internal else "Faktur Pajak")
     meta = [{"label": "NSFP", "value": doc.get("nsfp") or ("— (internal, tanpa NSFP)" if is_internal else "(belum diisi)")},
             {"label": "Kode Transaksi", "value": doc.get("kode_transaksi", "-")},
             {"label": "Penjual", "value": f"{doc.get('seller_name', '-')} · NPWP {doc.get('seller_npwp', '-')}"},
-            {"label": "No. Referensi SO", "value": doc.get("order_number", "-")}]
+            {"label": "No. Referensi SO", "value": doc.get("order_number") or "-"}]
+    if is_retur:   # sama dengan cetakan resmi (`tax_invoice_service`): atas nota kredit mana, faktur asal mana
+        meta += [{"label": "Atas Nota Kredit", "value": doc.get("credit_note_number") or "-"},
+                 {"label": "Faktur Asal", "value": doc.get("ref_tax_invoice_number") or "-"}]
     if is_internal:
         meta.insert(0, {"label": "Jenis", "value": "INTERNAL antar-PT · BUKAN Faktur Pajak DJP"})
     _notes = doc.get("notes")
@@ -1559,7 +1714,11 @@ async def resolve_rfq(doc, db):
               "rolls": _rolls_cell(it.get("qty_rolls")),
               "qty": f"{fmt_num(it.get('quantity', 0))} {it.get('unit', '')}"}
              for i, it in enumerate(doc.get("items", []), 1)]
-    sup = doc.get("supplier_name") or ", ".join(s.get("name", "") for s in (doc.get("suppliers") or []) if s.get("name")) or "-"
+    # Satu lembar RFQ dikirim ke semua pemasok yang diundang: nama hanya dicetak bila pemasoknya satu, supaya pemasok
+    # tidak membaca siapa saingannya. Dulu kolom namanya salah dan selalu tercetak "-".
+    undangan = [x.get("supplier_name") or x.get("name") for x in doc.get("suppliers") or []]
+    sup = doc.get("supplier_name") or (undangan[0] if len(undangan) == 1 else
+                                       f"{len(undangan)} pemasok yang diundang" if undangan else "-")
     return {
         "title": "Permintaan Penawaran (RFQ)", "number": doc.get("number") or doc.get("rfq_number"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
@@ -1575,28 +1734,41 @@ async def resolve_rfq(doc, db):
     }
 
 
-# ── Voucher Landed Cost — dari landed_cost_vouchers ──────────────────────────
+# ── Voucher Biaya Masuk (landed cost) — dari landed_cost_vouchers ─────────────
+#: Kategori & dasar pembagian biaya masuk → kata yang sama dengan layar Biaya Masuk (`LandedCostCreateModal.jsx`).
+_KATEGORI_BIAYA_MASUK = {"freight": "Ongkos angkut", "duty": "Bea masuk", "insurance": "Asuransi",
+                         "handling": "Bongkar muat", "other": "Lainnya"}
+_DASAR_BIAYA_MASUK = {"value": "Nilai barang", "quantity": "Jumlah barang"}
+
+
 async def resolve_landed_cost(doc, db):
-    comps = doc.get("components") or doc.get("cost_components") or doc.get("lines") or []
-    items = [{"no": i, "desc": c.get("name", c.get("label", c.get("type", "Biaya"))),
-              "basis": c.get("allocation_basis", c.get("basis", "-")), "amount": fmt_rp(c.get("amount", c.get("value", 0)))}
-             for i, c in enumerate(comps, 1)]
-    total = doc.get("total_amount") or doc.get("total") or sum(float(c.get("amount", c.get("value", 0)) or 0) for c in comps)
+    """G1-G (SKM-03) — isi = kolom yang benar-benar ditulis `landed_cost_service` (`cost_lines`, `total_cost`,
+    `voucher_date`, `po_numbers`, `provider_name`). Dulu dibaca dari kolom yang tidak pernah ditulis: total Rp 0, tanpa
+    baris biaya, dan nomor PO berupa kode dalam."""
+    basis = doc.get("effective_basis") or doc.get("basis") or ""
+    lines = doc.get("cost_lines") or []
+    items = [{"no": i, "jenis": _KATEGORI_BIAYA_MASUK.get(c.get("category"), c.get("category") or "Biaya"),
+              "desc": c.get("description") or "-", "amount": fmt_rp(c.get("amount"))} for i, c in enumerate(lines, 1)]
+    total = _num(doc.get("total_cost")) or round(sum(_num(c.get("amount")) for c in lines), 2)
+    meta = [{"label": "PO Terkait", "value": ", ".join(doc.get("po_numbers") or []) or "-"},
+            {"label": "Penyedia Jasa", "value": doc.get("provider_name") or "-"},
+            {"label": "No. Invoice Penyedia", "value": doc.get("supplier_invoice_no") or "-"},
+            {"label": "Jatuh Tempo", "value": fmt_date(doc.get("due_date")) or "-"},
+            {"label": "Dibagi Menurut", "value": _DASAR_BIAYA_MASUK.get(basis, basis or "-")},
+            {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}]
     return {
-        "title": "Voucher Landed Cost", "number": doc.get("number") or doc.get("voucher_number"),
-        "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "meta": [{"label": "PO Terkait", "value": ", ".join(doc.get("po_ids", []) or []) or doc.get("po_number", "-")},
-                 {"label": "Dibuat oleh", "value": doc.get("created_by", "-")}],
-        "columns": [_col("no", "No", "num"), _col("desc", "Komponen Biaya"),
-                    _col("basis", "Basis Alokasi"), _col("amount", "Nilai", "num")],
+        "title": "Voucher Biaya Masuk", "number": doc.get("voucher_number") or doc.get("number"),
+        "date": fmt_date(doc.get("voucher_date") or doc.get("created_at")), "status": doc.get("status"),
+        "meta": meta,
+        "columns": [_col("no", "No", "num"), _col("jenis", "Jenis Biaya"), _col("desc", "Keterangan"),
+                    _col("amount", "Nilai", "num")],
         "items": items,
-        "totals": [{"label": "Total Landed Cost", "value": fmt_rp(total), "strong": True}],
+        "totals": [{"label": "Total Biaya Masuk", "value": fmt_rp(total), "strong": True}],
         "terbilang": terbilang(total), "notes": doc.get("notes"),
         "signatures": [{"label": "Dibuat", "role": "Finance", "name": doc.get("created_by")},
-                       {"label": "Disetujui", "role": "Manager", "name": ""}],
+                       {"label": "Disetujui", "role": "Manager", "name": doc.get("approved_by") or ""}],
         "_amount": total,
     }
-
 
 
 # ── Nota Retur / Nota Kredit Antar-PT (FASE P2 · G-6b) ───────────────────────
@@ -1924,11 +2096,13 @@ async def _cash_voucher_rows_in(rows, db):
 # ── Rencana Pembayaran (G3-D) — dari payment_plans ───────────────────────────────────────────────────────────────────
 async def resolve_payment_plan(doc, db):
     items = [{"no": ln.get("seq") or i, "label": ln.get("label") or "-", "jt": fmt_date(ln.get("due_date")) or "-",
-              "nilai": fmt_rp(ln.get("amount")), "status": ln.get("status") or "-"}
+              "nilai": fmt_rp(ln.get("amount")), "status": status_label(ln.get("status"), payment=True) or "-"}
              for i, ln in enumerate(doc.get("lines") or [], 1)]
     total = _num(doc.get("total_amount"))
     return {
-        "title": "Rencana Pembayaran", "number": doc.get("number"), "date": fmt_date(doc.get("created_at")),
+        # Jadwal yang lahir otomatis dari termin tidak bernomor sendiri (`number` "") — dulu tercetak "No." kosong.
+        "title": "Rencana Pembayaran", "number": doc.get("number") or f"Jadwal tagihan {doc.get('doc_number') or '-'}",
+        "date": fmt_date(doc.get("created_at")),
         "status": doc.get("status"),
         "party_to": {"title": "Pelanggan", "name": doc.get("customer_name")},
         "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("doc_number") or "-"},
@@ -1937,7 +2111,7 @@ async def resolve_payment_plan(doc, db):
         "columns": [_col("no", "No", "num"), _col("label", "Tagihan"), _col("jt", "Jatuh Tempo", "ctr"),
                     _col("nilai", "Nilai", "num"), _col("status", "Status", "ctr")],
         "items": items, "totals": [{"label": "Total Rencana", "value": fmt_rp(total), "strong": True}],
-        "terbilang": terbilang(total), "notes": doc.get("notes") or None,
+        "terbilang": terbilang(total), "notes": doc.get("note") or doc.get("notes") or None,
         "signatures": [{"label": "Dibuat", "role": "Finance", "name": doc.get("created_by")},
                        {"label": "Disetujui", "role": "Pelanggan", "name": ""}],
         "_amount": total,
@@ -1993,7 +2167,8 @@ DOC_REGISTRY = {
     "makloon_spk":     {"label": "SPK Makloon",        "collection": "makloon_orders",  "module": "makloon_order",  "esignable": True,  "resolver": resolve_makloon_spk},
     "makloon_sj":      {"label": "Surat Jalan Kirim Bahan Makloon", "collection": "makloon_shipments", "module": "makloon_order", "esignable": True, "resolver": resolve_makloon_sj},   # MP-T5a
     "special_order":   {"label": "Pesanan Khusus",      "collection": "special_orders",  "module": "order",          "esignable": True,  "resolver": resolve_special_order},
-    "transfer":        {"label": "Surat Jalan Transfer","collection": "warehouse_transfers","module": "transfer",   "esignable": False, "resolver": resolve_transfer},
+    "transfer":        {"label": "Surat Jalan Transfer","collection": "warehouse_transfers","module": "transfer",   "esignable": False, "resolver": resolve_transfer,
+                        "list_rows": _transfer_list_rows},
     "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count},
     # ── GAP documents (ditambah 2026-07-21) ──────────────────────────────────
     "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
@@ -2042,7 +2217,7 @@ DOC_REGISTRY = {
                                    "termin_bayar": _tok("Termin pembayaran", "Termin Bayar")}},
     "tax_invoice":     {"label": "Faktur Pajak",        "collection": "tax_invoices",    "module": "tax_invoice",    "esignable": True,  "resolver": resolve_tax_invoice},
     "rfq":             {"label": "Permintaan Penawaran (RFQ)","collection": "rfqs",       "module": "purchase_order", "esignable": True,  "resolver": resolve_rfq},
-    "landed_cost":     {"label": "Voucher Landed Cost", "collection": "landed_cost_vouchers","module": "purchase_order","esignable": True, "resolver": resolve_landed_cost},
+    "landed_cost":     {"label": "Voucher Biaya Masuk", "collection": "landed_cost_vouchers","module": "purchase_order","esignable": True, "resolver": resolve_landed_cost},
     # ── FASE I — SPK Inspeksi & QC (2026-08-23) ──────────────────────────────
     # `esignable=True`: lembar ini dipakai sebagai bukti keputusan terima/tolak yang
     # dibaca supplier & mitra makloon, jadi tanda tangannya bermakna.

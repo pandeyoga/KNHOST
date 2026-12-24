@@ -35,10 +35,14 @@
  *   import { useEscapeClose } from "@/utils/escapeLayers";
  *   useEscapeClose(open, onClose, busy);          // di dalam komponen pop-up
  *
+ * Des 2026 — tombol **Kembali** di HP mengikuti aturan yang sama (`riwayatKembali`): menutup lapisan teratas saja.
+ * Penutup yang mengembalikan `false` = belum jadi tertutup (mis. form masih bertanya "Buang isian?").
+ *
  * Dijaga gate **INV-UI-10** (`scripts/guardrails/verify_escape_layers.py`):
  * mendaftarkan `keydown` + `Escape` sendiri di komponen pop-up = MERAH.
  */
 import { useEffect, useRef } from "react";
+import { daftarKembali } from "./riwayatKembali";
 
 /** Penanda DOM lapisan Radix yang HIDUP (ada hanya selama lapisannya terbuka). */
 export const RADIX_LAYER_SELECTOR = [
@@ -92,7 +96,16 @@ export function useEscapeClose(open, onClose, busy = false) {
       entry.onClose();
     };
     document.addEventListener("keydown", onKey, true);
+    const cabutKembali = daftarKembali(() => {
+      if (busyRef.current) return false;
+      if (isRadixLayerOpen()) {                      // daftar pilihan terbuka → ia dulu yang ditutup
+        (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        return false;
+      }
+      return closeRef.current?.();
+    });
     return () => {
+      cabutKembali();
       document.removeEventListener("keydown", onKey, true);
       const i = layers.indexOf(entry);
       if (i >= 0) layers.splice(i, 1);

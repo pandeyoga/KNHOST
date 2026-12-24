@@ -48,7 +48,7 @@ async def get_credit_profile(customer_id: str, request: Request, entity_id: Opti
     aturan dua orang PT itu (tombol "Ajukan & setujui")."""
     actor = await require_permission(request, "credit_profile", "view", detail=PESAN_LIHAT)
     customer = await _pelanggan(customer_id)
-    if not can_view_credit(actor, customer):
+    if not await can_view_credit(actor, customer):
         raise HTTPException(status_code=404, detail=TIDAK_ADA)
     ctx = await entity_ctx(request)
     eid = resolve_requested_entity(ctx, entity_id)

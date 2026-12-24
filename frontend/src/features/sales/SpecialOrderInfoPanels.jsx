@@ -4,6 +4,7 @@ import { Clock, Package, User, History } from "lucide-react";
 import { STATUS_STYLE, fmtDate, fmtDay } from "./SpecialOrderShared";
 import { K, Panel, Cell, Timeline } from "../../components/DetailParts";
 import { formatCurrency, formatQty } from "../../utils/formatters";
+import { teksAlamat } from "../../utils/alamatPelanggan";
 
 
 export function SpecialOrderInfoPanels({ order }) {
@@ -51,9 +52,9 @@ export function SpecialOrderInfoPanels({ order }) {
             <div><K>Nama</K><p className="font-semibold">{order.customer_name || "—"}</p></div>
             {order.customer_phone && <div><K>Telepon</K><p>{order.customer_phone}</p></div>}
             {order.customer_email && <div><K>Email</K><p className="truncate" title={order.customer_email}>{order.customer_email}</p></div>}
-            {addr && (addr.street || addr.city) && (
+            {teksAlamat(addr) && (
               <div className="sm:col-span-2"><K>Alamat kirim</K>
-                <p className="text-[11.5px]">{[addr.street, [addr.city, addr.province].filter(Boolean).join(", "), addr.postal_code].filter(Boolean).join(" · ")}</p>
+                <p className="text-[11.5px]">{teksAlamat(addr)}</p>
               </div>
             )}
           </div>
