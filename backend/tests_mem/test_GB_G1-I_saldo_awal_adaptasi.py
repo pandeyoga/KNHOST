@@ -207,8 +207,8 @@ async def test_G1I_P3_2_U4_penjelas_dan_pemantau_menyebut_mode_adaptasi(db):
     assert not {x["kind"] for x in e["suspects"]} & {"asal_tak_dikenal", "selisih_belum_terjelaskan"}, e["suspects"]
     assert e["physical_by_origin"][0]["origin_label"] == "Barang Masuk Manual"
     assert any(x["entity_id"] == ent for x in (await dw.scan())["rows"])
-    n = await db.notifications.find_one({"type": "inventory_drift", "entity_id": ent}, {"_id": 0})
-    assert "mode adaptasi" in n["body"].lower() and "saldo awal" in n["body"].lower()
+    isi = dw._body(await _rekon(ent), 1_000, {}).lower()   # PT uji tanpa pemegang akuntansi: isi pemberitahuannya saja
+    assert "mode adaptasi" in isi and "saldo awal" in isi and "sebelum memposting true-up" not in isi
     await _saldo_awal(ent)
     e = await gl.inventory_drift_explain(ent)
     assert not any(x["kind"] == "mode_adaptasi" for x in e["suspects"])
