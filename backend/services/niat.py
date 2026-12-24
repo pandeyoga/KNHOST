@@ -252,6 +252,7 @@ async def sapu() -> Dict[str, Any]:
     TERHENTI: yang gagal karena ditolak aturan menunggu orang. Satu kegagalan tidak menghentikan sisanya."""
     from routers.saga_locks import LOCKED_COLLECTIONS
     from services import posting_registry as reg
+    from services import uang_dobel
     from services.atomic_claim import LOCK
     from services.roll_service import lanjutkan_belah
     basi, tua = batas_basi(), batas_basi(OTOMATIS_HARI * 24 * 60)
@@ -265,6 +266,8 @@ async def sapu() -> Dict[str, Any]:
     for kind, spec in reg.KINDS.items():
         q = {"$and": [reg.terhenti(kind), reg.sesudah(kind, tua)]}
         async for d in db[spec["collection"]].find(q, {"_id": 0}).limit(200):
+            if await uang_dobel.niat_induk(kind, d):   # dituntaskan bersama kwitansinya, di jenis `niat_transaksi`
+                continue
             for baris in reg.rows_of(kind, d):
                 if baris.get("terhenti"):
                     jalan.append((kind, baris["id"], lambda s=spec, x=d, b=baris["id"]: s["retry"]({**x, "_baris": b}, SISTEM)))

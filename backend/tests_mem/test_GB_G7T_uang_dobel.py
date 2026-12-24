@@ -16,32 +16,31 @@ pytestmark = pytest.mark.anyio
 
 @pytest.fixture
 def putus(monkeypatch):
-    """`putus["k"] = n` → prosesnya mati tepat sebelum tulisan ke-n berikutnya."""
+    """`putus["di"] = (koleksi, n)` → prosesnya mati tepat sebelum tulisan ke-n ke koleksi itu; sesudahnya tidak ada tulisan."""
     import mongomock_motor
-    s = {"k": 0}
+    s = {"di": None, "n": 0}
     for nama in TULIS:
         asli = getattr(mongomock_motor.AsyncMongoMockCollection, nama)
 
         async def bungkus(self, *a, _asli=asli, **kw):
-            if s["k"] and self.name not in ABAIKAN:
-                s["k"] -= 1
-                if not s["k"]:
-                    s["k"] = 1
+            if s["di"] and self.name not in ABAIKAN:
+                s["n"] += self.name == s["di"][0]
+                if s["n"] >= s["di"][1]:
                     raise Mati()
             return await _asli(self, *a, **kw)
         monkeypatch.setattr(mongomock_motor.AsyncMongoMockCollection, nama, bungkus)
     return s
 
 
-async def _mati(putus, k, kerja):
-    putus["k"] = k
+async def _mati(putus, di, kerja):
+    putus.update(di=di, n=0)
     try:
         await kerja
-        raise AssertionError("tidak sempat mati")
-    except Mati:
-        pass
+    except BaseException:  # noqa: BLE001 — `Mati` terbungkus kelompok galat oleh lapisan aplikasi
+        return
     finally:
-        putus["k"] = 0
+        putus["di"] = None
+    raise AssertionError("tidak sempat mati")
 
 
 def _titip(rek, ref, jumlah=70_000):
@@ -49,9 +48,9 @@ def _titip(rek, ref, jumlah=70_000):
             "jadikan_titipan": True, "allocations": []}
 
 
-async def _titipan_mati_lalu_diisi_ulang(klien, h, db, rek, putus, k, *, ref_kedua=""):
+async def _titipan_mati_lalu_diisi_ulang(klien, h, db, rek, putus, di, *, ref_kedua=""):
     ref = f"BCA{uuid.uuid4().hex[:10]}"
-    await _mati(putus, k, klien.post("/api/ar-receipts", headers={**h, "Idempotency-Key": f"a{ref}"}, json=_titip(rek, ref)))
+    await _mati(putus, di, klien.post("/api/ar-receipts", headers={**h, "Idempotency-Key": f"a{ref}"}, json=_titip(rek, ref)))
     await _tuakan(db)
     r = await klien.post("/api/ar-receipts", headers={**h, "Idempotency-Key": f"b{ref}"}, json=_titip(rek, ref_kedua or ref))
     assert r.status_code == 200, r.text
@@ -70,16 +69,21 @@ async def _baris(klien, h, niat_id):
     return next(x for x in r.json()["items"] if x["id"] == niat_id)
 
 
-@pytest.mark.parametrize("k", [3, 5, 7])
-async def test_titipan_dicatat_ulang_menunggu_orang_lalu_dibatalkan(klien, kepala_admin, db, toko, putus, k):
+@pytest.mark.parametrize("di", [("ar_receipts", 1), ("cash_transactions", 1), ("journal_entries", 1), ("cash_transactions", 2)], ids=str)
+async def test_titipan_dicatat_ulang_menunggu_orang_lalu_dibatalkan(klien, kepala_admin, db, toko, putus, di):
     from services import niat
     await db.customers.update_one({"id": "cus_g7tm"}, {"$set": {"deposit_balance": 0, "titipan_per_pt": {}}})
-    ref, kedua, n = await _titipan_mati_lalu_diisi_ulang(klien, kepala_admin, db, toko, putus, k)
+    ref, kedua, n = await _titipan_mati_lalu_diisi_ulang(klien, kepala_admin, db, toko, putus, di)
     hasil = await niat.sapu()
     assert any(kedua["number"] in x["galat"] for x in hasil["sisa"]), hasil
     b = await _baris(klien, kepala_admin, n["id"])
     assert b["dobel"] and b["bisa_batal"] and not b["terhenti"] and kedua["number"] in b["error"]
     assert (await niat.sapu())["ditemukan"] == 0   # menunggu orang: tidak dicoba lagi sendiri
+    jurnal = await db.journal_entries.count_documents({"entity_id": KSC})
+    for kas in await db.cash_transactions.find({"ref_id": n["doc_id"], "gl_status": "pending"}).to_list(None):   # kasnya ikut menunggu
+        r = await klien.post(f"/api/finance/posting-failures/cash_transaction/{kas['id']}/retry", headers=kepala_admin)
+        assert r.status_code == 409 and "bagian dari pembayaran" in r.text, r.text
+    assert await db.journal_entries.count_documents({"entity_id": KSC}) == jurnal
     r = await klien.post(f"/api/finance/posting-failures/niat_transaksi/{n['id']}/batalkan", headers=kepala_admin)
     assert r.status_code == 200, r.text
     assert await _uang(db, ref) == (1, [70_000])
@@ -90,7 +94,7 @@ async def test_titipan_dicatat_ulang_menunggu_orang_lalu_dibatalkan(klien, kepal
 
 
 async def test_titipan_memang_dua_uang_dilanjutkan_orang(klien, kepala_admin, db, toko, putus):
-    ref, kedua, n = await _titipan_mati_lalu_diisi_ulang(klien, kepala_admin, db, toko, putus, 5)
+    ref, kedua, n = await _titipan_mati_lalu_diisi_ulang(klien, kepala_admin, db, toko, putus, ("cash_transactions", 1))
     jalur = f"/api/finance/posting-failures/niat_transaksi/{n['id']}/retry"
     r = await klien.post(jalur, headers=kepala_admin)   # sebabnya belum pernah ditunjukkan
     assert r.status_code == 409 and kedua["number"] in r.text
@@ -101,7 +105,7 @@ async def test_titipan_memang_dua_uang_dilanjutkan_orang(klien, kepala_admin, db
 
 async def test_titipan_bernomor_referensi_lain_dituntaskan_sendiri(klien, kepala_admin, db, toko, putus):
     from services import niat
-    ref, _, _n = await _titipan_mati_lalu_diisi_ulang(klien, kepala_admin, db, toko, putus, 5, ref_kedua=f"LAIN{uuid.uuid4().hex[:8]}")
+    ref, _, _n = await _titipan_mati_lalu_diisi_ulang(klien, kepala_admin, db, toko, putus, ("cash_transactions", 1), ref_kedua=f"LAIN{uuid.uuid4().hex[:8]}")
     assert not (await niat.sapu())["sisa"] and await _uang(db, ref) == (1, [70_000])
 
 
@@ -148,19 +152,22 @@ async def test_uang_muka_pemasok_dibayar_lewat_dokumen_lain_menunggu_orang(klien
     def bayar(i):
         return klien.post(f"/api/supplier-prepayments/{i}/pay", headers=kepala_admin,
                           json={"account_id": BANK, "txn_date": now_iso()[:10], "method": "transfer"})
-    for k in (2, 4, 6):
+    async def jurnal(i):
+        return await db.journal_entries.count_documents({"source_id": {"$in": [x["id"] async for x in db.cash_transactions.find({"ref_id": i})]}})
+    for di in (("cash_transactions", 1), ("journal_entries", 1), ("cash_transactions", 2), ("suppliers", 1)):
         await db.supplier_prepayments.delete_many({"amount": 81_000})
         a, b = await ump(), await ump()
-        await _mati(putus, k, bayar(a))
+        await _mati(putus, di, bayar(a))
         await _tuakan(db)
+        sebelum = await jurnal(a)
         assert (await bayar(b)).status_code == 200
         await niat.sapu()
         d = await db.supplier_prepayments.find_one({"id": a})
-        assert d["status"] == "approved" and "sudah tercatat di" in d["saga_lock"]["error"], (k, d)
-        assert not await db.journal_entries.find_one({"source_id": {"$in": [x["id"] async for x in db.cash_transactions.find(
-            {"ref_id": a, "gl_status": {"$ne": "posted"}})]}})
+        assert d["status"] == "approved" and "sudah tercatat di" in d["saga_lock"]["error"], (di, d)
+        assert await jurnal(a) == sebelum, di
         r = await klien.post(f"/api/saga-locks/supplier_prepayments/{a}/resume", headers=kepala_admin)
-        assert r.status_code == 200 and (await db.supplier_prepayments.find_one({"id": a}))["status"] == "paid", (k, r.text)
+        assert r.status_code == 200 and (await db.supplier_prepayments.find_one({"id": a}))["status"] == "paid", (di, r.text)
+        assert await jurnal(a) == 1, di
 
 
 async def test_dana_karyawan_yang_sama_sudah_cair_lewat_pengajuan_lain(db):

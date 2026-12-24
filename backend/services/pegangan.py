@@ -176,7 +176,8 @@ def _pegang(p: Pegangan) -> None:
 def pegang_kunci(koleksi: str, doc: Dict[str, Any]) -> None:
     """Dokumen yang `saga_lock`-nya baru saja dipasang proses ini."""
     k = doc[LOCK]
-    _pegang(Pegangan(koleksi, doc["id"], {f"{LOCK}.token": k["token"]}, f"{LOCK}.started_at",
+    # `failed_at` = pihak lain sudah menyatakan proses ini gagal dan menunggu orang (mis. `uang_dobel`): ikut berhenti.
+    _pegang(Pegangan(koleksi, doc["id"], {f"{LOCK}.token": k["token"], f"{LOCK}.failed_at": None}, f"{LOCK}.started_at",
                      {f"{LOCK}.sejak": k.get("sejak") or k["started_at"]}, k["token"]))
 
 
@@ -191,9 +192,10 @@ def lepas(koleksi: str, doc_id: str) -> None:
 
 
 def token(koleksi: str, doc_id: str) -> str:
-    """Token kunci yang dipegang proses ini atas dokumen itu, atau ""."""
+    """Token kunci yang dipegang permintaan ini atas dokumen itu, atau "". Kunci permintaan lain di proses yang sama tidak
+    pernah dikembalikan; tanpa lingkup (skrip) = kunci yang diambil tugas turunannya."""
     lk = _lingkup.get()
-    for x in ([lk] if lk else []) + list(_semua):
+    for x in [lk] if lk else [x for x in list(_semua) if x.tugas]:
         for p in x.isi:
             if p.token and (p.koleksi, p.id) == (koleksi, doc_id):
                 return p.token

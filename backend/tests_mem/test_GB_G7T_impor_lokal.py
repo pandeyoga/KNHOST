@@ -37,7 +37,7 @@ def periksa(sumber: str) -> list:
             continue
         isi = list(_isi(f))
         lokal = {}
-        for n in isi:
+        for n in sorted((n for n in isi if isinstance(n, (ast.Import, ast.ImportFrom))), key=lambda n: n.lineno):
             for nama, modul in _nama_impor(n):
                 lokal.setdefault(nama, (n.lineno, modul))
         lebih_dulu = {a.arg for a in [*f.args.args, *f.args.kwonlyargs, *f.args.posonlyargs]} | {
@@ -55,6 +55,7 @@ def test_pemeriksa_mengenali_kesalahannya():
     contoh = "from services import atomic_claim as _s\ndef f():\n    _s.terhenti(1)\n    from services import atomic_claim as _s\n"
     assert "dipakai di baris 3" in periksa(contoh)[0]
     assert "membayangi" in periksa("from services import niat\ndef f():\n    from services import niat\n    niat.sapu()\n")[0]
+    assert periksa("def f():\n    if a:\n        import x\n        x.b()\n    else:\n        import x\n        x.c()\n") == []
     assert periksa("def f():\n    from services import niat\n    niat.sapu()\n") == []
 
 

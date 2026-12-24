@@ -83,6 +83,8 @@ async def _retry_cash(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
 
 async def _retry_ar_receipt(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services.ar_receipt_service import repost_receipt
+    from services.uang_dobel import periksa_induk
+    await periksa_induk("ar_receipt", doc)
     await repost_receipt(doc["id"])
 
 
@@ -765,6 +767,8 @@ async def _retry_cash_holding(doc: Dict[str, Any], actor: Dict[str, Any]) -> Non
     """PM-T4 — jurnal titipan tunai sales yang gagal (Dr piutang titipan karyawan / Cr sisi kredit kwitansi): diulang
     lewat pintu yang sama; status kwitansinya ikut diperbarui."""
     from services.cash_holding_service import ulang_jurnal
+    from services.uang_dobel import periksa_induk
+    await periksa_induk("cash_holding", doc)
     await ulang_jurnal(doc["id"], actor.get("name", "system"))
 
 

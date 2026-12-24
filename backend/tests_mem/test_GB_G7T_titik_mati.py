@@ -61,7 +61,7 @@ async def _tuakan(db):
     await db.supplier_prepayments.update_many({}, {"$set": {"updated_at": lalu}})
     await db.journal_entries.update_many({"reversed_claim_at": {"$exists": True}}, {"$set": {"reversed_claim_at": lalu}})
     await db.niat_transaksi.update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
-    for c in ("ar_receipts", "roll_corrections"):
+    for c in ("ar_receipts", "roll_corrections", "makloon_orders"):
         await db[c].update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.inventory_rolls.update_many({"correction_op": {"$ne": None}}, {"$set": {"correction_op.at": lalu}})
     await db.material_reservation_locks.update_many({}, {"$set": {"exp": 0}})   # aslinya kedaluwarsa sesudah 60 detik
@@ -187,14 +187,16 @@ async def test_KB11_realisasi_pr_satu_order_makloon(klien, kepala_admin, db, mes
 
 async def test_KB08_bayar_uang_muka_pemasok_satu_kas(klien, kepala_admin, db, dunia, mesin):
     async def siapkan():
+        sup = f"sup_{uuid.uuid4().hex[:8]}"   # pemasok sendiri: uang muka yang sama ke pemasok yang sama menunggu orang
+        await db.suppliers.insert_one({"id": sup, "code": sup.upper(), "name": "Pemasok G7T", "entity_id": KSC, "status": "active",
+                                       "is_active": True, "advance_balance": 0, "created_at": now_iso()})
         r = await klien.post("/api/supplier-prepayments", headers=kepala_admin, json={
-            "pihak_jenis": "pemasok", "pihak_id": "sup_g7tm", "amount": 70_000, "alasan": "uji G7-T"})
+            "pihak_jenis": "pemasok", "pihak_id": sup, "amount": 70_000, "alasan": "uji G7-T"})
         assert r.status_code == 200, r.text
         i = r.json()["id"]
         await klien.post(f"/api/supplier-prepayments/{i}/submit", headers=kepala_admin)
         r = await klien.post(f"/api/supplier-prepayments/{i}/approve", headers=kepala_admin)
         assert r.json()["status"] == "approved", r.text
-        await db.suppliers.update_one({"id": "sup_g7tm"}, {"$set": {"advance_balance": 0}})
         return i
 
     async def lihat(c):
@@ -202,7 +204,7 @@ async def test_KB08_bayar_uang_muka_pemasok_satu_kas(klien, kepala_admin, db, du
         kas = await db.cash_transactions.find({"ref_id": c}).to_list(None)
         je = await db.journal_entries.find({"source_id": {"$in": [k["id"] for k in kas]}}).to_list(None)
         return (d["status"], "saga_lock" in d, [(k["amount"], k["gl_status"]) for k in kas], [j["total_debit"] for j in je],
-                (await db.suppliers.find_one({"id": "sup_g7tm"})).get("advance_balance") or 0)
+                (await db.suppliers.find_one({"id": d["pihak_id"]})).get("advance_balance") or 0)
     await _tiap_titik(db, klien, kepala_admin, mesin, siapkan, lambda c: (
         f"/api/supplier-prepayments/{c}/pay", {"account_id": BANK, "txn_date": now_iso()[:10], "method": "transfer"}), lihat)
 

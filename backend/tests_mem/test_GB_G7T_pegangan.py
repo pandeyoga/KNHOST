@@ -37,8 +37,8 @@ async def _kunci(db, i):
 
 async def _diambil_alih(db, i):
     """Pelanjut di proses lain: kunci dituakan, lalu diambil alih."""
-    await db.wms_tasks.update_one({"id": i}, {"$set": {"saga_lock.started_at": _lalu(11)}})
     with pegangan.lingkup():
+        await db.wms_tasks.update_one({"id": i}, {"$set": {"saga_lock.started_at": _lalu(11)}})
         return await ac.ambil_alih("wms_tasks", i, "uji")
 
 
@@ -138,6 +138,32 @@ async def test_lepas_dan_gagal_hanya_kunci_sendiri(db, cara):
                        else db.wms_tasks.update_one({"id": i}, ac.finish_set({"status": "selesai"})))
     t = await db.wms_tasks.find_one({"id": i})
     assert t["status"] == "ready" and t["saga_lock"]["token"] == baru["saga_lock"]["token"] and "failed_at" not in t["saga_lock"]
+
+
+async def test_bangun_sesudah_dinyatakan_gagal_ikut_berhenti(db):
+    """Penyapu menemukan uangnya sudah dicatat lagi: kuncinya ditandai gagal tanpa berpindah tangan."""
+    i = await _tugas(db)
+    with pegangan.lingkup() as lk:
+        await ac.claim("wms_tasks", i, "uji", niat={})
+        await pegangan._tanpa_pagar["update_one"](db.wms_tasks, {"id": i}, {"$set": {"saga_lock.failed_at": now_iso()}})
+        _bekukan(lk)
+        with pytest.raises(HTTPException):
+            await db.wms_tasks.update_one({"id": i}, {"$set": {"x": 9}})
+    assert "x" not in await db.wms_tasks.find_one({"id": i})
+
+
+async def test_permintaan_yang_ditolak_tidak_melepas_kunci_permintaan_lain(db):
+    """Dua permintaan di proses yang sama: yang kedua ditolak, lalu penanganan galatnya melepas atau menandai gagal."""
+    i = await _tugas(db)
+    with pegangan.lingkup():
+        punya = await ac.claim("wms_tasks", i, "uji", niat={})
+        with pegangan.lingkup():
+            with pytest.raises(HTTPException):
+                await ac.claim("wms_tasks", i, "uji", niat={})
+            await ac.release("wms_tasks", i)
+            await ac.mark_failed("wms_tasks", i, "x")
+        k = await _kunci(db, i)
+        assert k["token"] == punya["saga_lock"]["token"] and "failed_at" not in k
 
 
 async def test_kirim_ulang_tidak_mengambil_proses_yang_masih_berdetak(db):

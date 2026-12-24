@@ -31,8 +31,24 @@ async def periksa_niat(n: Dict[str, Any]) -> None:
         raise _tanya("pelanggan, rekening, nomor referensi, dan jumlah", lain)
 
 
+async def niat_induk(kind: str, doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Niat kwitansi yang belum tuntas pemilik baris Posting Gagal ini (kwitansinya sendiri, kasnya, atau titipan tunainya)."""
+    rid = {"ar_receipt": doc.get("id"), "cash_holding": doc.get("receipt_id"),
+           "cash_transaction": doc.get("ref_id") if doc.get("ref_type") == "ar_receipt" else None}.get(kind)
+    return await db.niat_transaksi.find_one({"doc_id": rid, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0}) if rid else None
+
+
+async def periksa_induk(kind: str, doc: Dict[str, Any]) -> None:
+    """Bagian dari kwitansi yang terhenti tidak dituntaskan sendiri-sendiri: keputusannya di baris kwitansinya."""
+    n = await niat_induk(kind, doc)
+    if n:
+        raise HTTPException(status_code=409, detail=(f"Ini bagian dari pembayaran {n.get('number') or ''} yang terhenti. Lanjutkan "
+                                                     "atau batalkan di barisnya sendiri (jenis Proses Terhenti)."))
+
+
 async def periksa_kas(kas: Dict[str, Any]) -> None:
     """Transaksi kas yang jurnalnya belum terbit; 409 dan bertanda gagal bila uangnya sudah dicatat lagi."""
+    await periksa_induk("cash_transaction", kas)
     if kas.get("ref_type") in _INDUK:
         koleksi, cari = _INDUK[kas["ref_type"]]
         induk = await db[koleksi].find_one({"id": kas.get("ref_id")}, {"_id": 0})
