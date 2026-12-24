@@ -161,6 +161,9 @@ async def catat_progres(mko_id: str, seq: int, data: Dict[str, Any], actor: Dict
          "$push": {"steps.$.progress_notes": cat, "timeline": {"at": at, "event": "progress", "note": teks}}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="SPK berubah bersamaan (sedang diterima atau dikirim) — muat ulang.")
+    if janji:
+        from services.special_order_perkiraan import segarkan_dokumen
+        await segarkan_dokumen(order)   # G6-A — janji mitra = perkiraan tahap makloon pesanan khususnya
     return {"catatan": cat, "teks": teks}
 
 

@@ -42,7 +42,7 @@ const MENU = [
   { id: "leads", label: "Prospek (Lead)", desc: "Catat calon pelanggan, geser tahap, jadikan pelanggan", icon: Target },
   { id: "crm", label: "Pelanggan (CRM)", desc: "Kelola pelanggan & insentif", icon: Users },
   { id: "returns", label: "Retur Penjualan", desc: "Pengajuan & status retur", icon: RotateCcw },
-  { id: "special", label: "Pesanan Khusus (OD)", desc: "Pesanan khusus / dibuat sesuai pesanan", icon: FileStack },
+  { id: "special", label: "Pesanan khusus", desc: "Warna, motif, atau kain yang belum ada di katalog", icon: FileStack },
   // UAT 24 Okt (audit UI tahap 2) — G2-30: deskripsi sesuai isi layar (pilih pelanggan → harga efektif).
   { id: "pricelist", label: "Daftar Harga", desc: "Harga efektif per pelanggan", icon: Tags },
   { id: "amendments", label: "Koreksi & Amandemen", desc: "Koreksi jumlah / harga pesanan dalam dua ketukan", icon: FileEdit },
@@ -61,7 +61,7 @@ const GROUPS = [
 // PR-T7 — `roles:` di MENU/GROUPS = rancangan menu HP (seperti navStructure), dicocokkan dengan peran
 // RANCANGAN dari halaman awal peran (Admin Sales / Sales), supaya peran kustom berperan dasar ikut mendapat menunya.
 const roleOk = (item, role) => !item.roles || item.roles.includes(salesMenuRole(role));   // tata-letak: menu HP sales per rancangan peran
-const TITLES = { tanya: "Tanya KN", amendments: "Koreksi & Amandemen", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan Khusus (OD)", pricelist: "Daftar Harga",
+const TITLES = { tanya: "Tanya KN", amendments: "Koreksi & Amandemen", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan khusus", pricelist: "Daftar Harga",
   "special-price": "Minta Harga Khusus", visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Penjualan", internal: "Permintaan Internal", "price-status": "Harga Khusus Saya",
   "sample-orders": "Pesanan Sample", approvals: "Pantau Persetujuan", ekatalog: "E-katalog" };
 
@@ -125,7 +125,7 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
           {sub === "sample-orders" && <MobileSampleOrders canCancel={(user?.permissions?.sample_order || []).includes("cancel")} />}
           {sub === "approvals" && <MobileApprovalWatch />}
           {sub === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} bukaForm={subParam?.customer ? { customer: subParam.customer } : null} />}
-          {sub === "special" && <MobileSpecialOrders focusId={subParam?.id || null} />}
+          {sub === "special" && <MobileSpecialOrders user={user} focusId={subParam?.id || null} />}
           {sub === "pricelist" && <MobilePricelist selectedEntity={selectedEntity} />}
         </div>
       </div>

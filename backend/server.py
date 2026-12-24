@@ -322,6 +322,8 @@ app.include_router(process_recipes.router)
 app.include_router(makloon_orders.router)
 from routers import makloon_wip as _makloon_wip  # noqa: E402 — G2-F stok WIP di mitra (posisi, rantai, progres)
 app.include_router(_makloon_wip.router)
+from routers import perkiraan_selesai as _perkiraan_selesai  # noqa: E402 — G6-A perkiraan selesai yang diisi divisi
+app.include_router(_perkiraan_selesai.router)
 from routers import makloon_daftar_kirim as _makloon_daftar_kirim  # noqa: E402 — GRG saran roll utuh + daftar kirim
 app.include_router(_makloon_daftar_kirim.router)
 from routers import makloon_hasil as _makloon_hasil  # noqa: E402 — G5-D aturan hasil makloon + perkiraan hasil jadi

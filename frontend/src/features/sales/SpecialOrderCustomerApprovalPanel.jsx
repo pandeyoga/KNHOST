@@ -66,7 +66,7 @@ export default function SpecialOrderCustomerApprovalPanel({ order, canEdit, onUp
       {!review.ready ? (
         <p className="rounded-lg border border-dashed border-[#D9D9DE] px-3 py-3 text-[11px] text-[#9A9BA3]" data-testid="od-customer-not-ready">
           {review.waiting_for?.length
-            ? `Menunggu ${review.object === "proofing" ? "proofing kain" : "sample"} selesai diputus R&D: ${review.waiting_for.join(", ")}. ACC desain oleh PIC internal bukan keputusan pelanggan — pelanggan memutuskan dari hasil ${review.object === "proofing" ? "proofing kain" : "sample"}.`
+            ? `Menunggu ${review.object === "proofing" ? "proofing kain" : "sample"} selesai diputus R&D: ${review.waiting_for.join(", ")}.`
             : "Belum ada sample yang diputus pemenang (atau desain ACC). Blok ini aktif setelah R&D menutup sampling."}
         </p>
       ) : (
@@ -84,7 +84,7 @@ export default function SpecialOrderCustomerApprovalPanel({ order, canEdit, onUp
       )}
       {review.ready && !cancelled && order.customer_decision !== "acc" && (
         <p className="mt-1.5 rounded-lg border border-[#FCE1B6] bg-[#FFF8EC] px-2.5 py-1.5 text-[11px] font-semibold text-[#B45309]" data-testid="od-customer-reminder">
-          Pengingat: menunggu keputusan pelanggan atas {review.object_label || "hasil"}. ACC internal PIC desain bukan ACC pelanggan.
+          Pengingat: menunggu keputusan pelanggan atas {review.object_label || "hasil"}.
         </p>
       )}
 
@@ -110,8 +110,8 @@ export default function SpecialOrderCustomerApprovalPanel({ order, canEdit, onUp
             <Upload size={12} /> Bukti (foto / screenshot WA / PDF) {files.length ? `· ${files.length} berkas` : ""}
             <input type="file" multiple accept="image/*,.pdf" className="hidden" data-testid="od-customer-evidence" onChange={(e) => setFiles(Array.from(e.target.files || []))} />
           </label>
-          {mode === "revisi" && <p className="text-[10.5px] text-[#B45309]">Sample R&amp;D baru akan dibuat otomatis (spesifikasi diwarisi) dan OD kembali ke fase Sampling.</p>}
-          {mode === "tolak" && <p className="text-[10.5px] text-[#C0392B]">OD akan dibatalkan.</p>}
+          {mode === "revisi" && <p className="text-[10.5px] text-[#B45309]">Sample baru dibuat otomatis dengan spesifikasi yang sama.</p>}
+          {mode === "tolak" && <p className="text-[10.5px] text-[#C0392B]">Pesanan khusus ini akan dibatalkan.</p>}
           {err && <p className="text-[11px] text-[#C0392B]" data-testid="od-customer-error">{err}</p>}
           <div className="flex gap-2">
             <button type="button" className="primary-button !py-1 text-[11px]" disabled={busy || (mode !== "acc" && !note.trim())} onClick={submit} data-testid="od-customer-submit">{busy ? <Loader2 size={12} className="spin" /> : <Check size={12} />} Simpan keputusan</button>

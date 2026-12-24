@@ -41,7 +41,7 @@ export const PAGE_META = {
   "return-claims":        { kicker: "Retur",          title: "Klaim Retur ke Pemasok & Makloon" },   // RQC-T13
   "interco-returns":      { kicker: "Retur",          title: "Retur Antar-PT \u00b7 Keluar & Masuk" },
   "return-policies":      { kicker: "Pengaturan · Penjualan", title: "Kebijakan Retur Jual" },
-  "special-orders":       { kicker: "Penjualan",      title: "Pesanan Khusus (OD)" },
+  "special-orders":       { kicker: "Penjualan",      title: "Pesanan khusus" },
   // FASE E-7 (E7d) — permintaan barang antar badan usaha. Tanpa baris ini judul layar
   // jatuh ke cadangan "Kain Nusantara" / kicker "Workspace" (pengguna kehilangan konteks).
   "internal-requests":    { kicker: "Antar-PT", title: "Permintaan Internal (PIN)" },

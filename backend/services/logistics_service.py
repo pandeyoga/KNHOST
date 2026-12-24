@@ -277,6 +277,8 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
         await db.shipments.update_many({"logistics_id": doc["id"]}, {"$set": {
             "logistics_id": None, "logistics_number": None, "logistics_status": None, "logistics_mode": None}})
         raise
+    from services.special_order_perkiraan import segarkan_so
+    await segarkan_so(order_ids_of(doc))   # G6-A — perkiraan tiba = tahap kirim pesanan khususnya
     return _enrich(safe_doc(doc))
 
 
@@ -535,6 +537,9 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     upd["updated_at"] = now_iso()
     await db[COLL].update_one({"id": delivery_id}, {
         "$set": upd, "$push": {"timeline": _event("updated", actor_name, ", ".join(k for k in upd if k != "updated_at"))}})
+    if "eta" in upd:
+        from services.special_order_perkiraan import segarkan_so
+        await segarkan_so(order_ids_of(doc))
     return await get_delivery(delivery_id)
 
 

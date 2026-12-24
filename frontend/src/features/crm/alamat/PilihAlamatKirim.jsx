@@ -4,6 +4,7 @@
  *
  * Pilihan kosong atau yang sudah diarsipkan otomatis diganti alamat utama. Kurang lengkap → tombol "Lengkapi alamat".
  * `otomatis={false}` (Ubah Pesanan): pilihan tidak diganti diam-diam; alamat pesanan yang sudah diarsipkan harus dipilih ulang.
+ * `bolehNanti` (pesanan khusus): alamat yang belum ada atau belum lengkap hanya disebut, tidak diperingatkan (G6-A).
  * Tanpa izin ubah pelanggan → kalimat siapa yang bisa melengkapi. `onCustomer(pelanggan)` menerima daftar alamat terbaru.
  * Syarat tombol simpan di layar pemakai: `alamatSiapKirim(customer, value)`; server memeriksa ulang.
  */
@@ -16,7 +17,7 @@ import { alamatAktif, alamatKirim, kekuranganAlamat, teksAlamat } from "../../..
 import AlamatForm from "./AlamatForm";
 import { Rincian } from "./AlamatPelanggan";
 
-export default function PilihAlamatKirim({ customer, value = "", onChange, onCustomer, otomatis = true, testId = "alamat-kirim", selectTestId }) {
+export default function PilihAlamatKirim({ customer, value = "", onChange, onCustomer, otomatis = true, bolehNanti = false, testId = "alamat-kirim", selectTestId }) {
   const [form, setForm] = useState(null);     // null | {alamat} — alamat null = baru
   const boleh = canCurrent("customer", "update");
   const aktif = alamatAktif(customer);
@@ -30,7 +31,7 @@ export default function PilihAlamatKirim({ customer, value = "", onChange, onCus
   if (!customer) return null;
   return (
     <div className="grid gap-1.5" data-testid={testId}>
-      {aktif.length === 0 && <p className="text-fs-13 text-kn-text" data-testid={`${testId}-kosong`}>{customer.name || "Pelanggan ini"} belum punya alamat kirim.</p>}
+      {aktif.length === 0 && <p className="text-fs-13 text-kn-text" data-testid={`${testId}-kosong`}>{customer.name || "Pelanggan ini"} belum punya alamat kirim.{bolehNanti ? " Bisa ditambah nanti, sebelum dikirim." : ""}</p>}
       {(aktif.length > 1 || (aktif.length === 1 && !terpilih)) && (
         <KNSelect data-testid={selectTestId || `${testId}-pilih`} aria-label="Alamat kirim" className="field"
           placeholder="Pilih alamat kirim" value={terpilih?.id || ""} onValueChange={(v) => v && onChange?.(v)}
@@ -39,7 +40,7 @@ export default function PilihAlamatKirim({ customer, value = "", onChange, onCus
         <div>
           {aktif.length === 1 && <p className="text-fs-13 font-semibold">{terpilih.label || "Alamat"}</p>}
           <Rincian alamat={terpilih} customer={customer} testId={`${testId}-rincian`} />
-          {kurang.length > 0 && <p className="text-fs-12 text-kn-warning-text" role="alert" data-testid={`${testId}-kurang`}>Belum ada {kurang.join(", ")}. Lengkapi dulu supaya bisa dikirim.</p>}
+          {kurang.length > 0 && !bolehNanti && <p className="text-fs-12 text-kn-warning-text" role="alert" data-testid={`${testId}-kurang`}>Belum ada {kurang.join(", ")}. Lengkapi dulu supaya bisa dikirim.</p>}
         </div>)}
       {boleh ? (
         <div className="flex flex-wrap gap-1.5">
@@ -48,7 +49,7 @@ export default function PilihAlamatKirim({ customer, value = "", onChange, onCus
             {aktif.length ? "Tambah alamat lain" : "Tambah alamat"}
           </Button>
         </div>
-      ) : (aktif.length === 0 || kurang.length > 0) && (
+      ) : !bolehNanti && (aktif.length === 0 || kurang.length > 0) && (
         <p className="text-fs-12 text-kn-text-2" data-testid={`${testId}-minta`}>Minta Admin Sales atau sales pemegang toko melengkapi alamatnya, lalu buka lagi pesanan ini.</p>)}
       {form && (
         <AlamatForm customer={customer} alamat={form.alamat} testId={`${testId}-form`} onClose={() => setForm(null)}
