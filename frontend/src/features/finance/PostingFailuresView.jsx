@@ -5,24 +5,31 @@
  *
  * PK-18 (UX-04) — tiga keadaan dibedakan: memuat · galat (kotak merah + Coba lagi, TANPA teks kosong) · kosong (hanya
  * sesudah muat berhasil). Halaman & hitungan dari server (`02` D4/L4); nomor dokumen = tautan ke dokumennya (`02` L8).
+ * G7-L5 — tiap baris punya tombol "Buka dokumen" (yang harus diperbaiki) dan "Ulang posting"; klik baris = galat lengkapnya.
  */
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw, RotateCcw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import KNPager from "../../components/KNPager";
-import { SearchBox } from "../../components/ListPageParts";
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { askConfirm } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDateTime } from "../../utils/formatters";
 import { useAppNav } from "../../context/AppNavContext";
 import { canCurrent } from "../../config/roles";
+import { angkaRp } from "./ReportTable";
 import SubledgerCheckPanel from "./SubledgerCheckPanel";
 
 const PAGE_SIZE = 50;
-export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat. Perbaiki penyebabnya lalu tekan “Ulang Posting”.";
+export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat. Perbaiki penyebabnya di dokumennya, lalu tekan “Ulang posting”.";
 export const TEKS_KOSONG = "Tidak ada dokumen dengan jurnal gagal. Semua posting tercatat.";
 export const TEKS_GALAT = "Daftar posting gagal tidak bisa dimuat.";
 const ALASAN_TANPA_IZIN = "Ulang posting butuh akses kelola Akuntansi.";
@@ -34,6 +41,8 @@ export default function PostingFailuresView() {
   const [loadErr, setLoadErr] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [gagal, setGagal] = useState("");
+  const [rinci, setRinci] = useState(null);
   const [kind, setKind] = useState("");
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
@@ -68,16 +77,16 @@ export default function PostingFailuresView() {
       title: `Ulang posting ${it.number}?`,
       message: `${it.kind_label || "Dokumen"} senilai ${formatCurrency(Number(it.amount) || 0)} akan dicoba diposting ulang ke buku besar. `
         + "Pastikan penyebab galatnya sudah diperbaiki.",
-      confirmLabel: "Ulang Posting",
+      confirmLabel: "Ulang posting",
     }))) return;
-    setBusy(it.id);
+    setBusy(it.id); setMsg(""); setGagal(""); setRinci(null);
     try {
       const r = await axios.post(`${API}/finance/posting-failures/${it.kind}/${encodeURIComponent(it.id)}/retry`);
       const st = r.data?.gl_status;
       setMsg(`${it.number}: ${st === "posted" ? "jurnal terbit." : st === "not_required" ? "tidak memerlukan jurnal." : "status jurnal diperbarui."}`);
       await load();
       window.dispatchEvent(new CustomEvent("kn-posting-failures-changed"));
-    } catch (e) { setMsg(`${it.number}: ${apiErrorText(e) || "ulang posting gagal"}`); } finally { setBusy(""); }
+    } catch (e) { setGagal(`${it.number}: ${apiErrorText(e) || "ulang posting gagal"}`); } finally { setBusy(""); }
   };
 
   const counts = data.counts || {};
@@ -88,84 +97,54 @@ export default function PostingFailuresView() {
       hidden: !(counts[k] > 0) && kind !== k }))];
   const rows = data.items || [];
 
+  const bukaDokumen = (it) => openDocument({ ...it.link, number: it.number });
+  const aksi = (it, akhiran = "") => (
+    <span className="inline-flex flex-wrap gap-1.5">
+      {it.link?.view && <Button kecil icon={ExternalLink} testId={`pf-open-${it.id}${akhiran}`} onClick={() => bukaDokumen(it)}>Buka dokumen</Button>}
+      <Button kecil icon={RotateCcw} testId={`pf-retry-${it.id}${akhiran}`} disabled={busy === it.id || !canRetry} onClick={() => retry(it)}
+        title={canRetry ? undefined : ALASAN_TANPA_IZIN}>{busy === it.id ? "Memproses…" : "Ulang posting"}</Button>
+    </span>
+  );
+
   return (
-    <div className="space-y-4" data-testid="posting-failures-view">
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <AlertTriangle size={16} className="text-kn-danger-text" aria-hidden="true" />
-            <h2 data-testid="pf-title">Posting Jurnal Gagal</h2>
-          </div>
-          <button type="button" data-testid="pf-refresh" onClick={load} className="secondary-button btn-sm ml-auto whitespace-nowrap">
-            <RefreshCw size={13} /> Muat ulang</button>
-        </div>
-        <div className="section-body space-y-2">
-          <p className="text-[12px] text-kn-text-2" data-testid="pf-keterangan">{KETERANGAN}</p>
-          <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor dokumen…" testId="pf-search">
-            <FilterSelect testId="pf-filter" value={kind || "all"} onChange={(k) => pilihJenis(k || "all")}
-              options={chips} ariaLabel="Jenis dokumen" />
-          </SearchBox>
-          {!canRetry && <p className="text-[12px] text-kn-text-2" data-testid="pf-no-manage">{ALASAN_TANPA_IZIN}</p>}
-        </div>
-      </div>
-
-      {msg && <div data-testid="pf-msg" className="notice-bar warning"><span className="text-[12px]">{msg}</span></div>}
-
-      {state === "loading" && (
-        <div data-testid="pf-loading" className="section-card section-pad text-[13px] text-kn-text-2" role="status">
-          Memuat daftar posting gagal…</div>
+    <div data-testid="posting-failures-view">
+      <ListToolbar testId="pf-toolbar" count={state === "ready" ? <span data-testid="pf-total">{data.total || 0} dokumen dengan jurnal gagal</span> : null}
+        actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="pf-refresh" onClick={load} />}>
+        <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor dokumen" testId="pf-search" />
+        <FilterSelect testId="pf-filter" value={kind || "all"} onChange={(k) => pilihJenis(k || "all")} options={chips} ariaLabel="Jenis dokumen" />
+      </ListToolbar>
+      <p className="mb-3 text-fs-13 text-kn-text-2" data-testid="pf-keterangan">{KETERANGAN}</p>
+      {!canRetry && <p className="mb-3 text-fs-13 text-kn-text-2" data-testid="pf-no-manage">{ALASAN_TANPA_IZIN}</p>}
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="pf-msg" />
+      <ErrorNotice message={gagal} onDismiss={() => setGagal("")} testId="pf-retry-error" />
+      {state === "error" && <ErrorNotice testId="pf-error" message={`${TEKS_GALAT} ${loadErr}`.trim()} onRetry={load} />}
+      {state !== "error" && (
+        <ResponsiveTable testId="pf-table" rows={state === "ready" ? rows : []} loading={state === "loading"} what="daftar posting gagal"
+          rowKey={(it) => `${it.kind}-${it.id}`} rowTestId={(it) => `pf-row-${it.id}`} onRowClick={setRinci} activeKey={rinci ? `${rinci.kind}-${rinci.id}` : undefined}
+          empty={<p className="py-4 text-center" data-testid="pf-empty">{qDebounced ? `Tidak ada dokumen bernomor “${qDebounced}” dengan jurnal gagal.` : TEKS_KOSONG}</p>}
+          footer={<KNPager page={page} pageSize={PAGE_SIZE} total={data.total || 0} onChange={setPage} testId="pf-pager" />}
+          columns={[
+            { key: "number", header: "Nomor", mobile: "title", render: (it) => <b>{it.number}</b> },
+            { key: "kind_label", header: "Jenis", mobile: "subtitle" },
+            { key: "entity_id", header: "PT", priority: 2, render: (it) => (it.entity_id ? <EntityBadge entityId={it.entity_id} /> : "—") },
+            { key: "amount", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (it) => angkaRp(Number(it.amount)) },
+            { key: "error", header: "Yang harus diperbaiki", lebar: 360, priority: 1, render: (it) => <span className="text-kn-danger-text" title={it.error}>{it.error || "—"}</span> },
+          ]}
+          actions={(it) => aksi(it)} />
       )}
-      {state === "error" && (
-        <ErrorNotice testId="pf-error" message={`${TEKS_GALAT} ${loadErr}`.trim()} onRetry={load} />
-      )}
-      {state === "ready" && rows.length === 0 && (
-        <div data-testid="pf-empty" className="section-card section-pad text-center text-[13px] text-kn-text-2">
-          {qDebounced ? `Tidak ada dokumen bernomor “${qDebounced}” dengan jurnal gagal.` : TEKS_KOSONG}</div>
-      )}
-      {state === "ready" && rows.length > 0 && (
-        <div className="section-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full text-[12px]" data-testid="pf-table">
-              <thead>
-                <tr><th>Jenis</th><th>Nomor</th><th>PT</th><th className="text-right">Nilai</th><th>Galat</th>
-                  <th className="col-sticky-end text-right">Aksi</th></tr>
-              </thead>
-              <tbody>
-                {rows.map((it) => (
-                  <tr key={`${it.kind}-${it.id}`} data-testid={`pf-row-${it.id}`}>
-                    <td className="font-semibold">
-                      <span className="status-pill status-rejected inline-flex items-center gap-1 whitespace-nowrap">
-                        <AlertTriangle size={12} aria-hidden="true" />{it.kind_label}</span>
-                    </td>
-                    <td className="font-mono">
-                      {it.link?.view ? (
-                        <button type="button" className="link-button" data-testid={`pf-open-${it.id}`}
-                          onClick={() => openDocument({ ...it.link, number: it.number })}>{it.number}</button>
-                      ) : it.number}
-                    </td>
-                    <td>{it.entity_id ? <EntityBadge entityId={it.entity_id} /> : "—"}</td>
-                    <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(Number(it.amount) || 0)}</td>
-                    <td className="max-w-[320px] break-words text-kn-danger-text" title={it.error}>{it.error || "—"}</td>
-                    <td className="col-sticky-end text-right">
-                      <button type="button" data-testid={`pf-retry-${it.id}`} disabled={busy === it.id || !canRetry}
-                        onClick={() => retry(it)} title={canRetry ? "" : ALASAN_TANPA_IZIN}
-                        className="secondary-button btn-sm whitespace-nowrap">
-                        {busy === it.id ? "Memproses…" : "Ulang Posting"}</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px] text-kn-text-2">
-            <span data-testid="pf-total">{data.total || 0} dokumen dengan jurnal gagal</span>
-            <KNPager page={page} pageSize={PAGE_SIZE} total={data.total || 0} onChange={setPage} testId="pf-pager" />
-          </div>
-        </div>
+      {rinci && (
+        <DetailPopup open onClose={() => setRinci(null)} testId="pf-detail" title={rinci.number} subtitle={rinci.kind_label}
+          badges={<StatusBadge tone="danger" icon="x" label="Jurnal gagal" />} footer={<div className="flex justify-end">{aksi(rinci, "-rinci")}</div>}>
+          <dl className="grid gap-3 text-fs-13">
+            <div><dt className="text-kn-text-2">Yang harus diperbaiki</dt><dd className="font-semibold text-kn-danger-text">{rinci.error || "Penyebab tidak tercatat"}</dd></div>
+            <div><dt className="text-kn-text-2">Nilai</dt><dd className="font-semibold">{formatCurrency(Number(rinci.amount) || 0)}</dd></div>
+            {rinci.failed_at && <div><dt className="text-kn-text-2">Gagal pada</dt><dd className="font-semibold">{formatDateTime(rinci.failed_at)}</dd></div>}
+          </dl>
+        </DetailPopup>
       )}
 
       {/* G6-D T8 (E8) — cek harian buku pembantu: saldo akun vs rincian per pihak (izin lihat akuntansi, sama dengan layar ini). */}
-      <SubledgerCheckPanel />
+      <div className="mt-6"><SubledgerCheckPanel /></div>
     </div>
   );
 }

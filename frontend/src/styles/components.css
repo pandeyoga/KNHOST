@@ -982,6 +982,16 @@ button.kn-tree-toggle { cursor: pointer; }
 button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: var(--kn-side); color: var(--kn-text); outline: none; }
 @media (max-width: 640px) { .kn-tree-toggle { width: 28px; height: 44px; } }
 
+/* ── Langkah bernomor (LangkahList): angka → centang hijau bila beres, tanda seru bila perlu dilihat. ── */
+.kn-langkah { list-style: none; margin: 0; padding: 0; }
+.kn-langkah > li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; padding-bottom: 24px; position: relative; }
+.kn-langkah > li:not(:last-child)::before { content: ""; position: absolute; left: 13.5px; top: 32px; bottom: 4px; width: 1px; background: var(--kn-divider); }
+.kn-langkah-no { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; background: var(--kn-side); color: var(--kn-text); font-size: 13px; font-weight: 700; }
+.kn-langkah-no[data-tone="success"] { background: var(--kn-success-soft); color: var(--kn-success-text); }
+.kn-langkah-no[data-tone="warning"] { background: var(--kn-warning-soft); color: var(--kn-warning-text); }
+.kn-langkah-no[data-tone="danger"] { background: var(--kn-danger-soft); color: var(--kn-danger-text); }
+.kn-langkah-judul { display: flex; min-height: 28px; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; font-size: 14px; }
+
 /* ── Baris kartu angka: tinggi sama, 2 kolom di HP. ── */
 .kn-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
 @media (min-width: 641px) {

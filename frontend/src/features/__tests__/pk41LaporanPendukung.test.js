@@ -175,8 +175,8 @@ describe("Arus Kas — saldo awal rekening bukan arus pendanaan", () => {
     await mount(<CashFlowTab selectedEntity="ent_ksc" />);
     const sel = (tr) => [...tr.querySelectorAll("td")].map((td) => norm(td.textContent));
     const row = q("cf-opening-row");
-    expect(sel(row)).toEqual(["Saldo awal rekening yang didaftarkan periode ini", "Rp 200"]);
-    expect(sel(row.previousElementSibling)).toEqual(["Kas Awal Periode", "Rp 900"]);
+    expect(sel(row)).toEqual(["Saldo awal rekening yang didaftarkan periode ini", "200"]);
+    expect(sel(row.previousElementSibling)).toEqual(["Kas Awal Periode", "900"]);
     expect(txt("cf-method")).toContain("Metode langsung: tiap jurnal kas digolongkan menurut jenis transaksinya.");
     expect(txt("cf-kpi-begin-sub")).toBe("ditambah saldo awal rekening baru Rp 200");
     expect(document.body.textContent).not.toContain("tak langsung");
@@ -198,14 +198,14 @@ describe("Profitabilitas — nota kredit dan pencocokan ke Laba-Rugi", () => {
     routeGet({ "/finance/profitability": PROF });
     await mount(<ProfitabilityView selectedEntity="ent_ksc" />);
     expect(txt("prof-kpi-revenue-sub")).toContain("sesudah nota kredit Rp 20.000");
-    const rows = [...q("prof-reconciliation-table").querySelectorAll("tr")]
+    const rows = [...q("prof-reconciliation-table").querySelectorAll("tbody tr")]
       .map((tr) => [...tr.querySelectorAll("td")].map((td) => norm(td.textContent)).join(" | "));
     expect(rows).toEqual([
-      "Marjin kotor layar ini | Rp 32.000",
-      "Penghapusan dan penyesuaian persediaan (akun beban pokok selain HPP) | -Rp 12.000",
-      "Penjualan antar-PT (tidak termasuk di layar ini) | Rp 0",
-      "Selisih belum dijelaskan | Rp 0",
-      "Laba kotor menurut Laba-Rugi | Rp 20.000"]);
+      "Marjin kotor layar ini | 32.000",
+      "Penghapusan dan penyesuaian persediaan (akun beban pokok selain HPP) | -12.000",
+      "Penjualan antar-PT (tidak termasuk di layar ini) | 0",
+      "Selisih belum dijelaskan | 0",
+      "Laba kotor menurut Laba-Rugi | 20.000"]);
     expect(txt("prof-footnote")).toContain("Marjin = pendapatan barang terkirim (tanpa PPN, dikurangi nota kredit) − "
       + "biaya roll saat dikirim (dikurangi barang retur yang kembali ke stok). Pesanan lama tanpa surat jalan memakai "
       + "harga pokok rata-rata.");

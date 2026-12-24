@@ -5,27 +5,36 @@
  * PK-43 (UX-16) — panel Daftar Periksa (`ClosingChecklistPanel`) di antara pemilih periode dan pratinjau, dimuat bersama
  * Pratinjau; butir "perlu dilihat" ikut ditulis di konfirmasi Tutup Buku.
  * MN-T2 — dua seksi lipat di bawah pratinjau (`ClosingSections`: persediaan & akun sementara, dulu tab Jurnal).
+ * G7-L5 — tiga langkah bernomor: 1 Periksa (daftar periksa langsung dimuat) → 2 Lihat jurnal penutup → 3 Tutup buku;
+ * riwayat satu baris per periode, keterangannya di rincian (klik baris).
  */
-import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshCw, CalendarX, Lock, Unlock, FileStack, CheckCircle2, AlertTriangle,
-  Eye, Building2, RotateCcw,
-} from "lucide-react";
+import { AlertTriangle, Eye, Lock, RefreshCw, RotateCcw, Unlock } from "lucide-react";
+import { apiErrorText } from "../../utils/apiError";
 import { AskKnButton } from "../../components/AskKnButton";
-import EntityRequiredNotice from "../../components/EntityRequiredNotice";
+import Button, { IconButton } from "../../components/Button";
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
-import { MetricRow } from "../../components/ListPageParts";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
+import EntityRequiredNotice from "../../components/EntityRequiredNotice";
+import FilterSelect from "../../components/FilterSelect";
+import LangkahList from "../../components/LangkahList";
+import { HelpTip, ListToolbar } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import usePagedRows from "../../hooks/usePagedRows";
+import { TabelJurnal } from "./ConsolidationPeriodParts";
 import FinReportLink from "./FinReportLink";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
-import KNSelect from "../../components/KNSelect";
 import { formatCurrency, formatDateTime, todayWib } from "../../utils/formatters";
+import { angkaRp } from "./ReportTable";
 import { yearOptions } from "./financeShared";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
-import ClosingChecklistPanel, { checklistWarnings, useClosingChecklist } from "./ClosingChecklistPanel";   // PK-43
-import ClosingSections, { Labeled, MiniStat, useClosingSections } from "./ClosingParts";   // MN-T2
+import ClosingChecklistPanel, { checklistTone, checklistWarnings, useClosingChecklist } from "./ClosingChecklistPanel";   // PK-43
+import ClosingSections, { useClosingSections } from "./ClosingParts";   // MN-T2
 
 // PK-11 — "2026-12-01" → "1 Desember 2026" (bulan penuh, sama dengan pesan server).
 function tanggalPenuh(iso) {
@@ -49,8 +58,27 @@ const MONTHS = [
   { value: "11", label: "November" }, { value: "12", label: "Desember" },
 ];
 
-// PK-42 (UX-18) — satu pemformat waktu WIB bersama ("23 Okt 2026 01.47 WIB"); dulu zona perangkat.
-const fmtDateTime = (iso) => formatDateTime(iso);
+const RIWAYAT = {
+  closed: { label: "Tertutup", tone: "neutral", icon: "lock" },
+  closing: { label: "Sedang ditutup", tone: "info", icon: "clock" },
+};
+/** Lencana satu catatan tutup buku; alasan lengkapnya di rincian (klik baris). */
+function LencanaTutup({ c }) {
+  const st = RIWAYAT[c.status] || { label: "Dibuka kembali", tone: "warning", icon: "circle" };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <StatusBadge testId={c.status === "closing" ? `closing-in-progress-${c.id}` : undefined} tone={st.tone} icon={st.icon} label={st.label} />
+      {/* KF-T6 — pengajuan buka kembali yang menunggu orang kedua */}
+      {c.status === "closed" && c.reopen_request && <StatusBadge testId={`closing-reopen-pending-${c.id}`} tone="warning" icon="clock"
+        label={`Menunggu orang kedua — diajukan ${c.reopen_request.by || "—"}`} />}
+      {c.stale && c.status === "closed" && <StatusBadge testId={`closing-stale-${c.id}`} tone="danger" icon="alert" label="Perlu tutup ulang"
+        title={c.stale_reason || "Angka berubah setelah periode ditutup"} />}
+      {/* K-15 — penutupan yang menembus blokir akun sementara ditandai; saldo & alasannya di rincian. */}
+      {c.suspense_override && <StatusBadge testId={`closing-suspense-override-${c.id}`} tone="warning" icon="alert" label="Menembus blokir"
+        title={`Akun sementara ${formatCurrency(c.suspense_override.suspense_balance)}, alasan: ${c.suspense_override.reason || "—"}, oleh ${c.suspense_override.by || "—"}`} />}
+    </span>
+  );
+}
 
 export default function ClosingView({ selectedEntity, entities = [], currentUser }) {
   // Sisir gerbang peran (2026-10-20): tutup ulang = accounting.manage. PR-T7 (#22) — buka kembali & menembus blokir
@@ -82,6 +110,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [rinci, setRinci] = useState(null);
 
   const periodKey = periodType === "year" ? year : `${year}-${month}`;
   const ceklis = useClosingChecklist(entityId, periodType, periodKey);
@@ -102,10 +131,12 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPreview(null); }, [periodType, month, year, entityId]);
+  const muatCeklis = ceklis.load;
+  useEffect(() => { muatCeklis(); }, [muatCeklis]);   // G7-L5 — daftar periksa langsung tampil, tanpa menekan Pratinjau
 
   const doPreview = async () => {
     setError(""); setNotice(""); setBusy(true);
-    ceklis.load();
+    if (ceklis.state !== "ok") ceklis.load();
     try {
       const res = await axios.get(`${API}/finance/closing/preview`, {
         params: { period_type: periodType, period_key: periodKey, entity_id: entityId },
@@ -140,7 +171,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
       setBusy(false);
     }
     if (pv && pv.can_close === false) return;   // blokir tumpang tindih sudah tampil di pratinjau
-    const periodText = periodType === "year" ? `tahun ${year}` : `${MONTHS.find((m) => m.value === month)?.label || month} ${year}`;
+    const periodText = periodeTeks;
     const entityText = entityLabel;
     // Keputusan pemilik K-15 (26 Okt) — Suspense ≠ 0 MEMBLOKIR tutup buku. Non-admin berhenti di sini (pesan jelas,
     // tanpa POST). Admin boleh menembus lewat dialog alasan (≥ 5 huruf) yang tercatat di record & Jejak Audit.
@@ -149,7 +180,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
     if (suspenseBlocked) {
       const balText = formatCurrency(pv.suspense_balance);
       if (!isAdmin) {
-        setError(`Tutup buku diblokir: saldo Suspense (1-9999) belum nol (${balText}). Reklasifikasi dulu di seksi Akun sementara di bawah, atau minta Admin menembus blokir dengan alasan.`);
+        setError(`Tutup buku diblokir: saldo Suspense (1-9999) belum nol (${balText}). Pindahkan dulu di bagian Akun sementara, atau minta Admin menembus blokir dengan alasan.`);
         return;
       }
       const reason = await askReason({
@@ -181,10 +212,10 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
       message: (
         <>
           <span className="block">Jurnal penutup (laba/rugi {pv ? formatCurrency(pv.net_income) : "periode ini"} → Laba Ditahan) akan dibuat dan periode terkunci: jurnal baru pada periode ini ditolak. Membuka lagi hanya lewat Buka Kembali (Admin, di Riwayat) atau usul Buka Periode (sementara, dua orang).</span>
-          {warnings.map((w) => <span key={w} className="block mt-1 font-semibold text-[#B9770E]" data-testid="closing-confirm-warning">⚠ {w}</span>)}
+          {warnings.map((w) => <span key={w} className="block mt-1 font-semibold text-kn-warning-text" data-testid="closing-confirm-warning">⚠ {w}</span>)}
         </>
       ),
-      confirmLabel: "Tutup Buku",
+      confirmLabel: "Tutup buku",
       testId: "closing-confirm",
     });
     if (!ok) return;
@@ -207,7 +238,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
   const doReopen = async (rec) => {
     if (!(await askConfirm({ danger: true, title: `Buka kembali periode ${rec.period_label}?`,
       message: `Jurnal penutup ${rec.journal_entry_number || ""} akan dianulir dan periode bisa dijurnal lagi.`,
-      confirmLabel: "Buka Kembali" }))) return;
+      confirmLabel: "Buka kembali" }))) return;
     setError(""); setNotice(""); setBusy(true);
     try {
       const res = await axios.post(`${API}/finance/closing/${rec.id}/reopen`);
@@ -226,7 +257,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
   const doReclose = async (rec) => {
     if (!(await askConfirm({ danger: true, title: `Tutup ulang periode ${rec.period_label}?`,
       message: "Jurnal penutup lama dianulir dan jurnal penutup baru dibuat dari angka terkini.",
-      confirmLabel: "Tutup Ulang" }))) return;
+      confirmLabel: "Tutup ulang" }))) return;
     setError(""); setNotice(""); setBusy(true);
     try {
       const res = await axios.post(`${API}/finance/closing/${rec.id}/reclose`);
@@ -239,254 +270,128 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
     }
   };
 
-  const canReclose = canManageClosing;
-
-  const closedCount = closings.filter((c) => c.status === "closed").length;
+  const periodeTeks = periodType === "year" ? `tahun ${year}` : `${MONTHS.find((m) => m.value === month)?.label || month} ${year}`;
+  const { pageRows, pager } = usePagedRows(closings, { pageSize: 25, testId: "closing-pager" });
+  const bolehTutupUlang = (c) => c.status === "closed" && c.stale && canManageClosing;
+  const bolehBuka = (c) => c.status === "closed" && isAdmin;
+  const belumBerakhir = notEndedText(preview);
+  const sisa = preview && Math.abs((preview.residual_net_income || 0) - (preview.net_income || 0)) > 0.01;
+  const terhalang = preview && (preview.can_close === false || preview.suspense_warning);
+  const aksiRiwayat = (c, akhiran = "") => (
+    <>
+      {bolehTutupUlang(c) && <Button kecil icon={RotateCcw} testId={`closing-reclose-${c.id}${akhiran}`} disabled={busy} onClick={() => { setRinci(null); doReclose(c); }}>Tutup ulang</Button>}
+      {/* Pelatihan 18 Nov (F18) — label Indonesia, sama dengan judul dialognya ("Buka kembali periode …"). */}
+      {bolehBuka(c) && <Button kecil icon={Unlock} testId={`closing-reopen-${c.id}${akhiran}`} disabled={busy} onClick={() => { setRinci(null); doReopen(c); }}>Buka kembali</Button>}
+    </>
+  );
 
   return (
     <div data-testid="closing-view">
       <DesktopOnlyNotice testId="closing-desktop-notice" what="Tutup Buku" />
-      {/* KPI ringkas — Fase 3 · P4 (L-08): MetricRow baku (nol netral). */}
-      <div className="mb-3">
-        <MetricRow testId="closing-kpi" items={[
-          { label: "Periode Tertutup", value: closedCount, icon: Lock, testId: "closing-kpi-closed" },
-          { label: "Total Riwayat", value: closings.length, icon: FileStack, testId: "closing-kpi-total" },
-        ]} />
-      </div>
+      <ListToolbar testId="closing-toolbar" actions={entityId ? (
+        <>
+          {/* AG-T3 — "Tanya soal layar ini" untuk periode terpilih (Asisten Keuangan; tampil menurut izin). */}
+          <AskKnButton type="period" id={periodKey} label={`${periodType === "year" ? "Tahun" : "Bulan"} ${periodKey}`} buttonLabel="Tanya soal layar ini" className="secondary-button" />
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="closing-refresh" onClick={() => { load(); ceklis.load(); }} />
+        </>
+      ) : null}>
+        <FilterSelect testId="closing-period-type" ariaLabel="Jenis periode" value={periodType} onChange={setPeriodType} options={[{ key: "month", label: "Bulanan" }, { key: "year", label: "Tahunan" }]} />
+        {periodType === "month" && <FilterSelect testId="closing-month" ariaLabel="Bulan" value={month} onChange={setMonth} options={MONTHS.map((m) => ({ key: m.value, label: m.label }))} />}
+        <FilterSelect testId="closing-year" ariaLabel="Tahun" value={year} onChange={setYear} options={years.map((y) => ({ key: y.value, label: y.label }))} />
+        {entityId && <span className="text-fs-13 text-kn-text-2" data-testid="closing-entity-label">Tutup buku {periodeTeks} untuk <b className="text-kn-text">{entityLabel}</b></span>}
+        <HelpTip label="Tutup buku" text="Jurnal penutup memindahkan laba atau rugi bersih ke akun Laba Ditahan. Sesudah ditutup, jurnal dan koreksi pada periode itu ditolak kecuali ada izin di tab Buka Periode." />
+      </ListToolbar>
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="closing-error" />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="closing-notice" />
 
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <CalendarX size={15} className="text-[#6B219A]" />
-            <h3 className="text-[13px] font-bold text-[#1C1C1E]">Tutup Buku</h3>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
-            {entityId && (
-              <span className="inline-flex items-center gap-1 text-[11.5px] text-[#6B6B73]" data-testid="closing-entity-label"
-                title="Badan usaha mengikuti pilihan di kepala aplikasi">
-                <Building2 size={12} aria-hidden="true" /> <b className="text-[#1C1C1E]">{entityLabel}</b>
-              </span>
-            )}
-            {/* AG-T3 — "Tanya soal layar ini" untuk periode terpilih (Asisten Keuangan; tampil menurut izin). */}
-            {entityId && (
-              <AskKnButton type="period" id={periodKey} label={`${periodType === "year" ? "Tahun" : "Bulan"} ${periodKey}`}
-                buttonLabel="Tanya soal layar ini" className="secondary-button btn-sm" />
-            )}
-            <button data-testid="closing-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-          </div>
+      {!entityId ? (
+        <div data-testid="closing-no-entity">
+          <EntityRequiredNotice when what="tutup buku" testId="closing-entity-required" />
         </div>
-
-        <div className="section-body">
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="closing-error" />
-          {notice && (
-            <div data-testid="closing-notice" className="mb-3 rounded-md bg-[#E6F6EC] border border-[#BDE5CC] text-[#1B7F4B] text-[12px] px-3 py-2 flex items-center gap-2">
-              <CheckCircle2 size={14} />{notice}
-              <button className="ml-auto" onClick={() => setNotice("")} aria-label="Tutup">✕</button>
-            </div>
-          )}
-
-          {!entityId ? (
-            <div data-testid="closing-no-entity">
-              <EntityRequiredNotice when what="tutup buku" testId="closing-entity-required" />
-            </div>
-          ) : (
-            <>
-              {/* Form tutup buku */}
-              <div className="rounded-lg border border-[#EFF0F2] p-3 mb-4 bg-[#FCFCFD]">
-                <div className="flex flex-wrap items-end gap-3">
-                  <Labeled label="Jenis Periode">
-                    <div className="w-[140px]">
-                      <KNSelect data-testid="closing-period-type" className="field py-1.5 text-[12px]" value={periodType}
-                        onValueChange={setPeriodType} options={[{ value: "month", label: "Bulanan" }, { value: "year", label: "Tahunan" }]} />
-                    </div>
-                  </Labeled>
-                  {periodType === "month" && (
-                    <Labeled label="Bulan">
-                      <div className="w-[150px]">
-                        <KNSelect data-testid="closing-month" className="field py-1.5 text-[12px]" value={month} onValueChange={setMonth} options={MONTHS} />
-                      </div>
-                    </Labeled>
+      ) : (
+        <>
+          <LangkahList testId="closing-langkah" langkah={[
+            { key: "periksa", judul: "Periksa", keadaan: ceklis.state === "ok" ? checklistTone(ceklis.data?.items) : "",
+              isi: (
+                <>
+                  <ClosingChecklistPanel {...ceklis} onOpenSection={seksi.buka} />
+                  <ClosingSections ctl={seksi} entityId={entityId} entities={entities} onError={setError} onNotice={setNotice} />
+                </>
+              ) },
+            { key: "pratinjau", judul: "Lihat jurnal penutup", keadaan: preview ? (terhalang ? "danger" : "success") : "",
+              aksi: <Button icon={Eye} testId="closing-preview-btn" onClick={doPreview} disabled={busy}>Pratinjau</Button>,
+              isi: preview ? (
+                <div data-testid="closing-preview">
+                  {belumBerakhir && (
+                    <div className="notice-bar warning mb-2" data-testid="closing-preview-not-ended"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" /><span>{belumBerakhir}</span></div>
                   )}
-                  <Labeled label="Tahun">
-                    <div className="w-[110px]">
-                      <KNSelect data-testid="closing-year" className="field py-1.5 text-[12px]" value={year} onValueChange={setYear} options={years} />
-                    </div>
-                  </Labeled>
-                  <button data-testid="closing-preview-btn" onClick={doPreview} disabled={busy}
-                    className="btn-secondary text-[12px] py-1.5 px-3 inline-flex items-center gap-1">
-                    <Eye size={13} /> Pratinjau
-                  </button>
-                  {/* Uji peran kustom 18 Nov (agen A) — [Tutup Buku] = POST /finance/closing/close (`accounting.manage`).
-                      Dulu tampil untuk pemegang lihat saja lalu ditolak 403. */}
-                  {canManageClosing ? (
-                    <button data-testid="closing-close-btn" onClick={doClose} disabled={busy || !!notEndedText(preview)}
-                      title={notEndedText(preview) || undefined}
-                      className="btn-primary text-[12px] py-1.5 px-4 inline-flex items-center gap-1">
-                      <Lock size={13} /> Tutup Buku
-                    </button>
-                  ) : (
-                    <span className="text-fs-12 text-kn-text-2" data-testid="closing-close-noaccess">
-                      Menutup buku butuh akses kelola Akuntansi & Tutup Buku.
-                    </span>
+                  {!preview.can_close && !belumBerakhir && (
+                    <div className="notice-bar danger mb-2" data-testid="closing-preview-block"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+                      <span>Periode ini sudah tercakup penutupan yang masih berlaku{preview.blocking_closing ? ` (${preview.blocking_closing.period_label})` : ""}. Buka kembali dulu untuk menutup ulang.</span></div>
                   )}
-                </div>
-
-                <ClosingChecklistPanel {...ceklis} onOpenSection={seksi.buka} />
-                {/* Pratinjau */}
-                {preview && (
-                  <div className="mt-3 pt-3 border-t border-[#EFF0F2]" data-testid="closing-preview">
-                    {notEndedText(preview) && (
-                      <div className="mb-2 rounded-md bg-[#FDF3E7] border border-[#F5D9B0] text-[#8A5300] text-[12px] px-3 py-2 flex items-center gap-2" data-testid="closing-preview-not-ended">
-                        <AlertTriangle size={14} className="shrink-0" />
-                        {notEndedText(preview)}
-                      </div>
-                    )}
-                    {!preview.can_close && !notEndedText(preview) && (
-                      <div className="mb-2 rounded-md bg-[#FDEDE7] border border-[#F5C6C0] text-[#C0392B] text-[12px] px-3 py-2 flex items-center gap-2" data-testid="closing-preview-block">
-                        <AlertTriangle size={14} />
-                        Periode tumpang tindih dengan penutupan aktif{preview.blocking_closing ? ` (${preview.blocking_closing.period_label})` : ""}. Buka kembali dulu untuk menutup ulang.
-                      </div>
-                    )}
-                    {preview.suspense_warning && (
-                      <div className="mb-2 rounded-md bg-kn-danger-soft border border-kn-divider text-kn-danger-text text-fs-12 px-3 py-2 flex items-center gap-2" data-testid="closing-preview-suspense">
-                        <AlertTriangle size={14} className="shrink-0" />
-                        <span>
-                          <b>Tutup buku diblokir:</b> saldo Suspense (1-9999) belum nol: {formatCurrency(preview.suspense_balance)}. Reklasifikasi dulu di seksi <b>Akun sementara</b> di bawah.
-                          {isAdmin ? " Sebagai Admin, Anda dapat menembus blokir dengan alasan (tercatat di audit)." : " Hanya Admin yang dapat menembus blokir ini dengan alasan."}
-                        </span>
-                      </div>
-                    )}
-                    {Math.abs((preview.residual_net_income || 0) - (preview.net_income || 0)) > 0.01 && (
-                      <div className="mb-2 rounded-md bg-[#F3EAFB] border border-[#E3CCF3] text-[#6B219A] text-[12px] px-3 py-2 flex items-center gap-2" data-testid="closing-preview-residual">
-                        <Lock size={14} />
-                        Sebagian periode sudah ditutup bulanan. Jurnal ini hanya menutup <b>sisa</b>: {formatCurrency(preview.residual_net_income)} (dari total {formatCurrency(preview.net_income)}).
-                      </div>
-                    )}
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-3">
-                      <MiniStat label="Pendapatan" value={formatCurrency(preview.revenue_total)} tone="text-[#1B7F4B]" />
-                      <MiniStat label="Beban" value={formatCurrency(preview.expense_total)} tone="text-[#C0392B]" />
-                      <MiniStat label="Laba/Rugi Bersih → Laba Ditahan" value={formatCurrency(preview.net_income)} tone={preview.net_income >= 0 ? "text-[#1B7F4B]" : "text-[#C0392B]"} />
-                    </div>
+                  {preview.suspense_warning && (
+                    <div className="notice-bar danger mb-2" data-testid="closing-preview-suspense"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+                      <span><b>Tutup buku diblokir:</b> saldo Suspense (1-9999) belum nol: {formatCurrency(preview.suspense_balance)}. Pindahkan dulu di bagian <b>Akun sementara</b> pada langkah 1.
+                        {isAdmin ? " Sebagai Admin, Anda dapat menembus blokir dengan alasan (tercatat di jejak audit)." : " Hanya Admin yang dapat menembus blokir ini dengan alasan."}</span></div>
+                  )}
+                  {sisa && (
+                    <div className="notice-bar info mb-2" data-testid="closing-preview-residual"><Lock size={16} className="shrink-0" aria-hidden="true" />
+                      <span>Sebagian periode sudah ditutup bulanan. Jurnal ini hanya menutup <b>sisa</b>: {formatCurrency(preview.residual_net_income)} dari total {formatCurrency(preview.net_income)}.</span></div>
+                  )}
+                  <p className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-fs-13 tabular-nums">
+                    <span>Pendapatan <b>{formatCurrency(preview.revenue_total)}</b></span>
+                    <span>Beban <b>{formatCurrency(preview.expense_total)}</b></span>
+                    <span>{preview.net_income >= 0 ? "Laba" : "Rugi"} bersih ke Laba Ditahan <b className={preview.net_income >= 0 ? "" : "text-kn-danger-text"}>{formatCurrency(preview.net_income)}</b></span>
                     {/* Fase 3 · P4 (D-10) — pratinjau tetap (bagian dari konfirmasi); rincian laba-rugi di Laporan Keuangan. */}
-                    <div className="mb-2 flex justify-end"><FinReportLink testId="closing-pl-link" /></div>
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93] mb-1">Jurnal Penutup (Pratinjau)</p>
-                    {(preview.closing_lines || []).length === 0 ? (
-                      <p className="text-[12px] text-[#9A9BA3]">Tidak ada saldo laba/rugi untuk ditutup pada periode ini.</p>
-                    ) : (
-                      <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-                        <table className="w-full text-[12px]">
-                          <thead>
-                            <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                              <th className="px-3 py-2">Akun</th>
-                              <th className="px-3 py-2 text-right">Debit</th>
-                              <th className="px-3 py-2 text-right">Kredit</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {preview.closing_lines.map((ln, i) => (
-                              <tr key={i} className="border-b border-[#F5F5F7] last:border-0">
-                                <td className="px-3 py-1.5"><span className="font-mono text-[10px] text-[#9A9BA3] mr-1.5">{ln.account_code}</span>{ln.description}</td>
-                                <td className="px-3 py-1.5 text-right tabular-nums">{ln.debit > 0 ? formatCurrency(ln.debit) : "—"}</td>
-                                <td className="px-3 py-1.5 text-right tabular-nums">{ln.credit > 0 ? formatCurrency(ln.credit) : "—"}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <ClosingSections ctl={seksi} entityId={entityId} entities={entities} onError={setError} onNotice={setNotice} />
-
-              {/* Riwayat penutupan */}
-              <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93] mb-2">Riwayat Tutup Buku</p>
-              {loading ? (
-                <div className="grid gap-2" data-testid="closing-loading">{[0, 1, 2].map((i) => <div key={i} className="h-10 bg-[#F5F5F7] rounded animate-pulse" />)}</div>
-              ) : closings.length === 0 ? (
-                <div data-testid="closing-empty" className="py-10 text-center text-[12px] text-[#8E8E93]">
-                  <CalendarX size={26} className="mx-auto mb-2 text-gray-300" />Belum ada periode yang ditutup untuk entitas ini.
+                    <FinReportLink testId="closing-pl-link" />
+                  </p>
+                  {(preview.closing_lines || []).length === 0
+                    ? <p className="text-fs-13 text-kn-text-2">Tidak ada saldo laba atau rugi untuk ditutup pada periode ini.</p>
+                    : <TabelJurnal testId="closing-preview-lines" lines={preview.closing_lines.map((ln) => ({ ...ln, account_name: ln.account_name || ln.description }))} />}
                 </div>
-              ) : (
-                <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-                  <table className="w-full text-[12px]">
-                    <thead>
-                      <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                        <th className="px-3 py-2">Periode</th>
-                        <th className="px-3 py-2">Jenis</th>
-                        <th className="px-3 py-2 text-right">Laba/Rugi Bersih</th>
-                        <th className="px-3 py-2">Jurnal Penutup</th>
-                        <th className="px-3 py-2 text-center">Status</th>
-                        <th className="px-3 py-2">Ditutup</th>
-                        <th className="px-3 py-2 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {closings.map((c) => (
-                        <tr key={c.id} data-testid={`closing-row-${c.id}`} className="border-b border-[#F5F5F7] last:border-0">
-                          <td className="px-3 py-2 font-semibold text-[#1C1C1E]">{c.period_label}</td>
-                          <td className="px-3 py-2 text-[#6B6B73]">{c.period_type === "year" ? "Tahunan" : "Bulanan"}</td>
-                          <td className={`px-3 py-2 text-right tabular-nums font-semibold ${c.net_income >= 0 ? "text-[#1B7F4B]" : "text-[#C0392B]"}`}>{formatCurrency(c.net_income)}</td>
-                          <td className="px-3 py-2 font-mono text-[11px] text-[#9A9BA3]">{c.journal_entry_number || "—"}</td>
-                          <td className="px-3 py-2 text-center">
-                            {c.status === "closed"
-                              ? <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-[#F3EAFB] text-[#6B219A] inline-flex items-center gap-1"><Lock size={10} /> Tertutup</span>
-                              : c.status === "closing"
-                              ? <span data-testid={`closing-in-progress-${c.id}`} className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-[#EEF4FF] text-[#0058CC] inline-flex items-center gap-1"><Lock size={10} /> Sedang ditutup</span>
-                              : <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-[#FDF3E7] text-[#B26B00] inline-flex items-center gap-1"><Unlock size={10} /> Dibuka</span>}
-                            {/* KF-T6 — pengajuan buka kembali yang menunggu orang kedua */}
-                            {c.status === "closed" && c.reopen_request && (
-                              <span data-testid={`closing-reopen-pending-${c.id}`}
-                                className="ml-1 text-fs-12 font-bold rounded-full px-1.5 py-0.5 bg-kn-warning-soft text-kn-warning-text inline-flex items-center gap-1">
-                                Menunggu orang kedua — diajukan {c.reopen_request.by || "—"}
-                              </span>
-                            )}
-                            {c.stale && c.status === "closed" && (
-                              <span data-testid={`closing-stale-${c.id}`} title={c.stale_reason || "Angka berubah setelah periode ditutup"}
-                                className="ml-1 text-[9px] font-bold rounded-full px-1.5 py-0.5 bg-[#FDEDE7] text-[#C0392B] inline-flex items-center gap-1">
-                                <AlertTriangle size={9} /> Perlu tutup ulang
-                              </span>
-                            )}
-                            {/* K-15 — penutupan yang menembus blokir Suspense ditandai; alasan & saldo di tooltip. */}
-                            {c.suspense_override && (
-                              <span data-testid={`closing-suspense-override-${c.id}`}
-                                title={`Suspense ${formatCurrency(c.suspense_override.suspense_balance)} · alasan: ${c.suspense_override.reason || "—"} · oleh ${c.suspense_override.by || "—"}`}
-                                className="ml-1 text-[9px] font-bold rounded-full px-1.5 py-0.5 bg-[#FDF3E7] text-[#B26B00] inline-flex items-center gap-1">
-                                <AlertTriangle size={9} /> Tembus Suspense
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-[11px] text-[#6B6B73]">{c.closed_by}<br /><span className="text-[10px] text-[#9A9BA3]">{fmtDateTime(c.closed_at)}</span></td>
-                          <td className="px-3 py-2 text-right">
-                            <div className="inline-flex items-center gap-1 justify-end">
-                              {c.status === "closed" && c.stale && canReclose && (
-                                <button data-testid={`closing-reclose-${c.id}`} onClick={() => doReclose(c)} disabled={busy}
-                                  className="btn-secondary text-[11px] py-1 px-2 inline-flex items-center gap-1 text-[#6B219A]">
-                                  <RotateCcw size={12} /> Tutup Ulang
-                                </button>
-                              )}
-                              {c.status === "closed" && isAdmin && (
-                                <button data-testid={`closing-reopen-${c.id}`} onClick={() => doReopen(c)} disabled={busy}
-                                  className="btn-secondary text-[11px] py-1 px-2 inline-flex items-center gap-1 text-[#B26B00]">
-                                  {/* Pelatihan 18 Nov (F18) — label Indonesia, sama dengan judul dialognya ("Buka kembali periode …"). */}
-                                  <Unlock size={12} /> Buka Kembali
-                                </button>
-                              )}
-                              {!(c.status === "closed" && (isAdmin || (c.stale && canReclose))) && <span className="text-[10px] text-[#C9C9CE]">—</span>}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              ) : <p className="text-fs-13 text-kn-text-2">Tekan Pratinjau untuk melihat laba bersih dan baris jurnal yang akan dibuat.</p> },
+            { key: "tutup", judul: "Tutup buku",
+              isi: canManageClosing ? (
+                /* Uji peran kustom 18 Nov (agen A) — [Tutup Buku] = POST /finance/closing/close (`accounting.manage`). */
+                <div className="flex flex-wrap items-center gap-3 text-fs-13 text-kn-text-2">
+                  <Button jenis="utama" icon={Lock} testId="closing-close-btn" onClick={doClose} disabled={busy || !!belumBerakhir} title={belumBerakhir || undefined}>Tutup buku {periodeTeks}</Button>
+                  <span>{belumBerakhir || "Sesudah ditutup, jurnal pada periode ini ditolak."}</span>
                 </div>
-              )}
-              <p className="mt-2 text-[11px] text-[#9A9BA3]">Jurnal penutup memindahkan Laba/Rugi Bersih ke akun Laba Ditahan. Periode yang ditutup <b>terkunci penuh</b> — jurnal/koreksi mundur ditolak kecuali ada izin resmi di menu <b>Buka Periode (Unlock)</b>.</p>
-            </>
-          )}
-        </div>
-      </div>
+              ) : <span className="text-fs-13 text-kn-text-2" data-testid="closing-close-noaccess">Menutup buku butuh akses kelola Akuntansi & Tutup Buku.</span> },
+          ]} />
+
+          <div className="mb-2 mt-2 flex flex-wrap items-center gap-3">
+            <h3 className="text-fs-14 font-bold">Riwayat tutup buku</h3>
+            <span className="text-fs-13 text-kn-text-2" data-testid="closing-riwayat-jumlah">{closings.filter((c) => c.status === "closed").length} periode tertutup dari {closings.length} riwayat</span>
+          </div>
+          <ResponsiveTable testId="closing-riwayat" rows={pageRows} loading={loading} rowTestId={(c) => `closing-row-${c.id}`} onRowClick={setRinci} activeKey={rinci?.id} footer={pager}
+            empty={<EmptyState compact testId="closing-empty" title="Belum ada periode yang ditutup untuk PT ini." />}
+            columns={[
+              { key: "period_label", header: "Periode", mobile: "title", render: (c) => <b>{c.period_label}</b> },
+              { key: "period_type", header: "Jenis", mobile: "subtitle", render: (c) => (c.period_type === "year" ? "Tahunan" : "Bulanan") },
+              { key: "net_income", header: "Laba bersih (Rp)", align: "right", mobile: "amount", render: (c) => <span className={c.net_income >= 0 ? "" : "text-kn-danger-text"}>{angkaRp(c.net_income)}</span> },
+              { key: "journal_entry_number", header: "Jurnal penutup", priority: 2 },
+              { key: "closed_by", header: "Ditutup oleh", priority: 1 },
+              { key: "closed_at", header: "Waktu", priority: 3, render: (c) => formatDateTime(c.closed_at) },
+              { key: "status", header: "Status", mobile: "badge", lebar: 460, render: (c) => <LencanaTutup c={c} /> },
+            ]}
+            actions={canManageClosing ? (c) => <span className="inline-flex gap-1.5">{aksiRiwayat(c)}</span> : undefined} />
+        </>
+      )}
+
+      {rinci && (
+        <DetailPopup open onClose={() => setRinci(null)} testId="closing-detail" title={`Tutup buku ${rinci.period_label}`} subtitle={rinci.period_type === "year" ? "Tahunan" : "Bulanan"}
+          badges={<LencanaTutup c={rinci} />} footer={(bolehBuka(rinci) || bolehTutupUlang(rinci)) ? <div className="flex flex-wrap justify-end gap-2">{aksiRiwayat(rinci, "-rinci")}</div> : null}>
+          <dl className="grid gap-3 text-fs-13 sm:grid-cols-2">
+            {[["Laba bersih", formatCurrency(rinci.net_income)], ["Jurnal penutup", rinci.journal_entry_number || "—"],
+              ["Ditutup oleh", `${rinci.closed_by || "—"}, ${formatDateTime(rinci.closed_at)}`],
+              rinci.reopen_request && ["Pengajuan buka kembali", `${rinci.reopen_request.by || "—"}, ${formatDateTime(rinci.reopen_request.at)}`],
+              rinci.stale && ["Perlu tutup ulang karena", rinci.stale_reason || "Angka berubah setelah periode ditutup"],
+              rinci.suspense_override && ["Menembus blokir akun sementara", `${formatCurrency(rinci.suspense_override.suspense_balance)}, alasan: ${rinci.suspense_override.reason || "—"}, oleh ${rinci.suspense_override.by || "—"}`],
+            ].filter(Boolean).map(([k, v]) => <div key={k}><dt className="text-kn-text-2">{k}</dt><dd className="font-semibold">{v}</dd></div>)}
+          </dl>
+        </DetailPopup>
+      )}
     </div>
   );
 }

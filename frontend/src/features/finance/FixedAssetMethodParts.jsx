@@ -5,7 +5,9 @@
  * Angka tidak dihitung di layar: nominal berasal dari server (pratinjau / `next_depreciation` / jadwal).
  */
 import { useEffect, useState } from "react";
-import { CalendarClock, PlayCircle, RefreshCw, SlidersHorizontal, Gauge, AlertTriangle, ChevronRight } from "lucide-react";
+import { PlayCircle, SlidersHorizontal, Gauge, AlertTriangle } from "lucide-react";
+import Button from "../../components/Button";
+import HelpTip from "../../components/HelpTip";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import KNMonthPicker from "@/components/KNMonthPicker";
@@ -283,56 +285,31 @@ export function useAssetMethodActions({ methods, reload, notify }) {
 /** Kartu Jalankan Penyusutan Bulanan (dipindah dari FixedAssetsView) + status penyusutan otomatis PT. */
 export function DepreciationRunCard({ period, setPeriod, busy, count, loaded, onRun, depResult, onCloseResult,
   canSeeFailures, onOpenFailures, auto, entitySelected }) {
+  // G7-L5 — satu bilah tipis (dulu kartu besar yang mendorong daftar aset ke bawah layar).
   return (
-    <div className="section-card section-pad mb-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex items-center gap-2 mr-auto min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-kn-action-soft flex items-center justify-center shrink-0">
-            <CalendarClock size={17} className="text-kn-action" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-fs-13 font-bold text-kn-text">Jalankan Penyusutan Bulanan</p>
-            <p className="text-fs-12 text-kn-text-2">Metode mengikuti tiap aset; aman dijalankan ulang (satu kali per
-              aset per periode). Dicatat ke beban & akumulasi penyusutan kelompok akunnya.</p>
-            {entitySelected && auto && (
-              <p className="text-fs-12 text-kn-text-2" data-testid="fa-auto-status">
-                {auto.enabled
-                  ? `Penyusutan otomatis menyala: bulan lalu dijurnal sendiri mulai tanggal ${auto.day} tiap bulan.`
-                  : "Penyusutan otomatis mati untuk PT ini (Pengaturan › Pajak, pembukuan & antar-PT › Aset tetap)."}
-              </p>
-            )}
-          </div>
-        </div>
-        <label className="grid gap-1">
-          <span className="field-label">Periode</span>
-          <KNMonthPicker data-testid="fa-period-input" className="w-[170px]" value={period} onChange={setPeriod} />
-        </label>
-        <div className="grid gap-1 justify-items-end">
-          <button data-testid="run-depreciation-btn" className="primary-button whitespace-nowrap"
-            disabled={busy || count === 0} onClick={onRun}>
-            {busy ? <RefreshCw size={14} className="animate-spin" /> : <PlayCircle size={14} />}
-            Jalankan Penyusutan
-          </button>
-          {loaded && count === 0 && (
-            <p className="text-fs-12 text-kn-text-2" data-testid="run-depreciation-reason">
-              Tidak ada aset aktif berjurnal yang perlu disusutkan.
-            </p>
-          )}
-        </div>
+    <div className="mb-3" data-testid="fa-penyusutan">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-kn-divider px-3 py-2 text-fs-13">
+        <b>Penyusutan bulanan</b>
+        <KNMonthPicker data-testid="fa-period-input" className="w-[170px]" value={period} onChange={setPeriod} />
+        <Button icon={PlayCircle} testId="run-depreciation-btn" sibuk={busy} disabled={busy || count === 0} onClick={onRun}>Jalankan penyusutan</Button>
+        <HelpTip label="Penyusutan" text="Dihitung menurut metode tiap aset, satu kali per aset per bulan, jadi aman dijalankan ulang. Dicatat ke akun beban dan akumulasi penyusutan kelompoknya." />
+        {loaded && count === 0 && <span className="text-kn-text-2" data-testid="run-depreciation-reason">Tidak ada aset aktif berjurnal yang perlu disusutkan.</span>}
+        {entitySelected && auto && (
+          <span className="text-kn-text-2 sm:ml-auto" data-testid="fa-auto-status">
+            {auto.enabled
+              ? `Penyusutan otomatis menyala: bulan lalu dijurnal sendiri mulai tanggal ${auto.day}.`
+              : "Penyusutan otomatis mati untuk PT ini."}
+          </span>
+        )}
       </div>
       {depResult && (
-        <div className="notice-bar warning mt-3" data-testid="fa-dep-failed">
-          <AlertTriangle size={14} aria-hidden="true" />
+        <div className="notice-bar warning mt-2" data-testid="fa-dep-failed">
+          <AlertTriangle size={16} aria-hidden="true" />
           <span>
             {depResult.text} Gagal: {depResult.failed.map((f) => f.number).join(", ")}.
             {" "}Jurnalnya tersimpan untuk diulang.
           </span>
-          {canSeeFailures && (
-            <button type="button" className="link-button whitespace-nowrap" data-testid="fa-dep-failed-open"
-              onClick={onOpenFailures}>
-              Buka Posting Gagal <ChevronRight size={12} aria-hidden="true" />
-            </button>
-          )}
+          {canSeeFailures && <Button jenis="teks" testId="fa-dep-failed-open" onClick={onOpenFailures}>Buka Posting Gagal</Button>}
           <button type="button" onClick={onCloseResult} aria-label="Tutup">×</button>
         </div>
       )}

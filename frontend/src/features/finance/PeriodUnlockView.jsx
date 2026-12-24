@@ -1,49 +1,54 @@
 /**
- * PeriodUnlockView (FINANCE · FASE G-5) — Buka Periode Berotoritas (Unlock).
+ * PeriodUnlockView (FINANCE · FASE G-5) — Buka Periode: membuka periode TERTUTUP sementara untuk koreksi mundur.
  *
- * Alur resmi membuka periode TERTUTUP untuk koreksi/posting MUNDUR:
- *   usul (alasan wajib) → setujui (pengusul ≠ penyetuju — KONTROL GANDA)
- *     → jendela berbatas waktu (config periode.unlock_window_hours, bawaan 24 jam)
- *       → jurnal yang lahir di jendela ditandai backdated_in_unlock
- *         → lewat batas = tertutup sendiri (auto-reclose).
- * Sumber: /api/finance/period-unlocks/* & /api/finance/closing. Gaya modul Closing.
+ * Alur: ajukan (alasan wajib) → disetujui orang lain (pengusul ≠ penyetuju) → terbuka selama batas waktu
+ * (config periode.unlock_window_hours, bawaan 24 jam); jurnal yang lahir saat itu ditandai backdated_in_unlock →
+ * lewat batas = tertutup sendiri.
+ * Sumber: /api/finance/period-unlocks/* & /api/finance/closing.
+ * G7-L5 — satu baris per pengajuan (klik = rincian), pengajuan lewat jendela form, istilah disederhanakan, dan yang
+ * menolak ikut tercatat (kolom "Diputuskan oleh"). Sisa waktu kini benar-benar berkurang selama layar terbuka.
  */
-import { apiErrorText } from "../../utils/apiError";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshCw, Unlock, Lock, ShieldCheck, ShieldAlert, Clock, Building2,
-  CheckCircle2, XCircle, AlertTriangle, History, Timer, FileStack,
-} from "lucide-react";
-import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
-import { formatDateTime } from "../../utils/formatters";
-import useListSearch from "@/hooks/useListSearch";
-import KNSelect from "../../components/KNSelect";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, Clock, Lock, RefreshCw, Timer, Unlock, XCircle } from "lucide-react";
 import { askConfirm, askReason } from "@/services/confirmService";
-import { can } from "../../config/roles";
-import EntityRequiredNotice from "../../components/EntityRequiredNotice";
+import { apiErrorText } from "../../utils/apiError";
+import axios, { API } from "../../services/apiClient";
+import Button, { IconButton } from "../../components/Button";
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
-import { MetricRow } from "../../components/ListPageParts";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
+import EntityRequiredNotice from "../../components/EntityRequiredNotice";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import FormModal from "../../components/FormModal";
+import KNSelect from "../../components/KNSelect";
+import { HelpTip, ListToolbar, MetricRow, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { can } from "../../config/roles";
+import usePagedRows from "../../hooks/usePagedRows";
+import { formatDateTime } from "../../utils/formatters";
 
-// PK-42 (UX-18) — satu pemformat tanggal WIB bersama (`utils/formatters`); dulu zona perangkat / bentuk sendiri.
-const fmtDateTime = (iso) => formatDateTime(iso);
-
-function fmtCountdown(secs) {
+/** Sisa waktu buka: "5 jam 20 menit lagi". */
+export function sisaWaktu(secs) {
   if (!secs || secs <= 0) return "berakhir";
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
-  if (h >= 1) return `${h}j ${m}m lagi`;
-  const s = secs % 60;
-  return `${m}m ${s}d lagi`;
+  if (h >= 1) return `${h} jam ${m} menit lagi`;
+  return m >= 1 ? `${m} menit lagi` : "kurang dari 1 menit";
 }
 
-const STATUS_BADGE = {
-  pending: { label: "Menunggu Persetujuan", cls: "bg-[#FDF3E7] text-[#B26B00]", icon: Clock },
-  approved: { label: "Terbuka (Aktif)", cls: "bg-[#E6F6EC] text-[#1B7F4B]", icon: ShieldCheck },
-  reclosed: { label: "Terkunci Lagi", cls: "bg-[#F3EAFB] text-[#6B219A]", icon: Lock },
-  expired: { label: "Kedaluwarsa", cls: "bg-[#EFF0F2] text-[#6B6B73]", icon: Timer },
-  rejected: { label: "Ditolak", cls: "bg-[#FDEDE7] text-[#C0392B]", icon: XCircle },
+const STATUS = {
+  pending: { label: "Menunggu persetujuan", tone: "warning", icon: "clock" },
+  approved: { label: "Sedang dibuka", tone: "success", icon: "check" },
+  reclosed: { label: "Sudah tertutup lagi", tone: "neutral", icon: "lock" },
+  expired: { label: "Lewat batas waktu", tone: "neutral", icon: "clock" },
+  rejected: { label: "Ditolak", tone: "danger", icon: "x" },
 };
+const LencanaBuka = ({ r }) => { const st = STATUS[r.status] || STATUS.pending; return <StatusBadge status={r.status} tone={st.tone} icon={st.icon} label={st.label} />; };
+/** Yang memutuskan: penyetuju, atau penolak bila ditolak. */
+export const pemutus = (r) => (r.status === "rejected" ? { oleh: r.rejected_by, pada: r.rejected_at } : { oleh: r.approved_by, pada: r.approved_at });
 
 export default function PeriodUnlockView({ selectedEntity, entities = [], currentUser }) {
   const canManage = can(currentUser?.permissions, "period", "unlock");   // Sisir gerbang peran (2026-10-20) — semua aksi buka periode = period.unlock
@@ -61,21 +66,26 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
 
   const [closings, setClosings] = useState([]);
   const [requests, setRequests] = useState([]);
-  const srch = useListSearch(requests, null, { testId: "plu", placeholder: "Cari periode / alasan / pengusul…" });
+  const [cari, setCari] = useState("");
+  const [status, setStatus] = useState("");
+  const [form, setForm] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [rinci, setRinci] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tick, setTick] = useState(0);
+  const dimuatPada = useRef(Date.now());
+  const [kini, setKini] = useState(() => Date.now());
 
   const [selPeriod, setSelPeriod] = useState("");   // "type:key"
   const [reason, setReason] = useState("");
 
-  // Detak per detik untuk countdown jendela aktif.
   useEffect(() => {
-    const t = setInterval(() => setTick((x) => x + 1), 1000);
+    const t = setInterval(() => setKini(Date.now()), 20000);
     return () => clearInterval(t);
   }, []);
+  const sisa = (r) => (r.window_seconds_left || 0) - (kini - dimuatPada.current) / 1000;   // hitungan server dikurangi waktu sejak dimuat
 
   const load = useCallback(async () => {
     if (!entityId) { setClosings([]); setRequests([]); setLoading(false); return; }
@@ -87,6 +97,7 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
       ]);
       setClosings(Array.isArray(cRes.data) ? cRes.data : []);
       setRequests(Array.isArray(rRes.data) ? rRes.data : []);
+      dimuatPada.current = Date.now(); setKini(Date.now());
     } catch (e) {
       setError(apiErrorText(e, "Gagal memuat data buka periode."));
     } finally {
@@ -103,26 +114,26 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
 
   const closedOptions = useMemo(() => closings
     .filter((c) => c.status === "closed")
-    .map((c) => ({ value: `${c.period_type}:${c.period_key}`, label: `${c.period_label}${livePeriods.has(`${c.period_type}:${c.period_key}`) ? " · (ada usul aktif)" : ""}` })),
+    .map((c) => ({ value: `${c.period_type}:${c.period_key}`, label: `${c.period_label}${livePeriods.has(`${c.period_type}:${c.period_key}`) ? " (sudah diajukan)" : ""}` })),
     [closings, livePeriods]);
 
   const activeCount = requests.filter((r) => r.is_active_now).length;
-  // G1-16 — jendela disetujui yang batas waktunya sudah lewat (yang akan ditutup tombol "Tutup yang kedaluwarsa").
+  // G1-16 — periode terbuka yang batas waktunya sudah lewat (yang akan ditutup tombol "Tutup yang lewat batas").
   const expiredOpenCount = requests.filter((r) => r.status === "approved" && !r.is_active_now).length;
   const pendingCount = requests.filter((r) => r.status === "pending").length;
 
   const doRequest = async () => {
-    if (!selPeriod) { setError("Pilih periode tertutup yang ingin dibuka."); return; }
-    if (!reason.trim()) { setError("Alasan membuka periode WAJIB diisi."); return; }
+    if (!selPeriod) { setFormError("Pilih periode yang ingin dibuka."); return; }
+    if (!reason.trim()) { setFormError("Isi alasan membuka periode."); return; }
     const [period_type, period_key] = selPeriod.split(":");
-    setError(""); setNotice(""); setBusy(true);
+    setFormError(""); setNotice(""); setBusy(true);
     try {
       await axios.post(`${API}/finance/period-unlocks`, { period_type, period_key, entity_id: entityId, reason: reason.trim() });
-      setNotice("Usul buka periode dikirim. Perlu disetujui admin/manager LAIN (kontrol ganda) agar jendela terbuka.");
-      setReason(""); setSelPeriod("");
+      setNotice("Pengajuan buka periode terkirim. Periode terbuka setelah disetujui orang lain.");
+      setReason(""); setSelPeriod(""); setForm(false);
       load();
     } catch (e) {
-      setError(apiErrorText(e, "Gagal mengirim usul buka periode."));
+      setFormError(apiErrorText(e, "Gagal mengirim pengajuan buka periode."));
     } finally { setBusy(false); }
   };
 
@@ -130,21 +141,21 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
     setError(""); setNotice(""); setBusy(true);
     try {
       const res = await axios.post(`${API}/finance/period-unlocks/${r.id}/approve`);
-      setNotice(`Periode ${res.data.period_label} DIBUKA hingga ${fmtDateTime(res.data.window_until)} (${res.data.window_hours} jam). Posting mundur kini diizinkan sementara.`);
+      setNotice(`Periode ${res.data.period_label} dibuka sampai ${formatDateTime(res.data.window_until)} (${res.data.window_hours} jam).`);
       load();
     } catch (e) {
-      setError(apiErrorText(e, "Gagal menyetujui usul."));
+      setError(apiErrorText(e, "Gagal menyetujui pengajuan."));
     } finally { setBusy(false); }
   };
 
   const doReject = async (r) => {
     // FASE P5 — dulu `window.prompt`: alasan opsional, tapi tak bisa diberi konteks apa pun.
     const rsn = await askReason({
-      title: "Tolak usul buka periode?",
-      message: "Periode tetap tertutup; pengusul melihat alasan Anda pada daftar usulnya.",
+      title: `Tolak pengajuan buka periode ${r.period_label}?`,
+      message: "Periode tetap tertutup; yang mengajukan melihat alasan Anda di daftar ini.",
       reasonLabel: "Alasan menolak (opsional)",
       reasonRequired: false,
-      confirmLabel: "Tolak Usul",
+      confirmLabel: "Tolak",
       danger: true,
       testId: "period-reject-confirm",
     });
@@ -152,202 +163,126 @@ export default function PeriodUnlockView({ selectedEntity, entities = [], curren
     setError(""); setNotice(""); setBusy(true);
     try {
       await axios.post(`${API}/finance/period-unlocks/${r.id}/reject`, { reason: rsn });
-      setNotice("Usul buka periode ditolak.");
+      setNotice("Pengajuan buka periode ditolak.");
       load();
     } catch (e) {
-      setError(apiErrorText(e, "Gagal menolak usul."));
+      setError(apiErrorText(e, "Gagal menolak pengajuan."));
     } finally { setBusy(false); }
   };
 
   const doReclose = async () => {
     if (!(await askConfirm({
       danger: true,
-      title: `Tutup ${expiredOpenCount} jendela buka periode yang kedaluwarsa?`,
+      title: `Tutup ${expiredOpenCount} periode yang lewat batas waktu?`,
       message: "Periode yang dibuka sementara dikunci kembali; jurnal baru pada periode itu akan ditolak.",
-      confirmLabel: "Tutup Jendela",
+      confirmLabel: "Tutup",
     }))) return;
     setError(""); setNotice(""); setBusy(true);
     try {
       const res = await axios.post(`${API}/finance/period-unlocks/reclose-expired`);
-      setNotice(res.data.reclosed ? `${res.data.reclosed} jendela unlock yang lewat batas ditutup.` : "Tidak ada jendela yang perlu ditutup.");
+      setNotice(res.data.reclosed ? `${res.data.reclosed} periode yang lewat batas waktu ditutup.` : "Tidak ada periode yang perlu ditutup.");
       load();
     } catch (e) {
-      setError(apiErrorText(e, "Gagal menutup jendela kedaluwarsa."));
+      setError(apiErrorText(e, "Gagal menutup periode yang lewat batas waktu."));
     } finally { setBusy(false); }
   };
+
+  const tampil = useMemo(() => {
+    const k = cari.trim().toLowerCase();
+    return requests.filter((r) => (!status || (status === "aktif" ? r.is_active_now : r.status === status))
+      && (!k || [r.period_label, r.reason, r.requested_by, r.approved_by, r.rejected_by].some((v) => String(v || "").toLowerCase().includes(k))));
+  }, [requests, cari, status]);
+  const { pageRows, pager } = usePagedRows(tampil, { pageSize: 25, testId: "plu-pager" });
+  const saring = (k) => setStatus((s) => (s === k ? "" : k));
+  const punyaSendiri = (r) => Boolean(currentUser?.id && currentUser.id === r.requested_by_id);
+  const aksi = (r, akhiran = "") => (r.status === "pending" && canManage ? (
+    <span className="inline-flex gap-1.5">
+      <Button kecil icon={CheckCircle2} testId={`plu-approve-${r.id}${akhiran}`} disabled={busy || punyaSendiri(r)} onClick={() => { setRinci(null); doApprove(r); }}
+        title={punyaSendiri(r) ? "Harus disetujui orang lain, bukan yang mengajukan" : undefined}>Setujui</Button>
+      <Button kecil icon={XCircle} testId={`plu-reject-${r.id}${akhiran}`} disabled={busy} onClick={() => { setRinci(null); doReject(r); }}>Tolak</Button>
+    </span>
+  ) : null);
+  const adaPending = requests.some((r) => r.status === "pending");
 
   return (
     <div data-testid="period-unlock-view">
       <DesktopOnlyNotice testId="plu-desktop-notice" what="Buka Periode" />
-      {/* KPI ringkas — Fase 3 · P4 (L-08): MetricRow baku (nol netral). */}
-      <div className="mb-3">
-        <MetricRow testId="plu-kpi" items={[
-          { label: "Jendela Aktif", value: activeCount, icon: Unlock, tone: "#1B7F4B", testId: "plu-kpi-active" },
-          { label: "Menunggu Persetujuan", value: pendingCount, icon: Clock, tone: "#B26B00", testId: "plu-kpi-pending" },
-          { label: "Periode Tertutup", value: closedOptions.length, icon: Lock, testId: "plu-kpi-closed" },
-          { label: "Total Riwayat", value: requests.length, icon: FileStack, testId: "plu-kpi-total" },
-        ]} />
-      </div>
-
-      <div className="section-card">
-        {/* Audit UI 24 Okt (134 HP): kepala kartu dulu satu baris kaku → judul pecah satu kata
-            per baris & pemilih entitas terpotong. Sekarang boleh membungkus. */}
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex min-w-[200px] flex-1 items-center gap-2">
-            <ShieldCheck size={15} className="flex-shrink-0 text-[#6B219A]" />
-            <h3 className="text-[13px] font-bold text-[#1C1C1E]">Buka Periode — Kontrol Ganda</h3>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
-            <button data-testid="plu-reclose-expired" className="btn-secondary text-[11px] py-1 px-2 inline-flex items-center gap-1" onClick={doReclose} disabled={busy || !canManage || expiredOpenCount === 0} title={expiredOpenCount === 0 ? "Tidak ada jendela yang lewat batas" : "Tutup jendela yang sudah lewat batas"}>
-              <Timer size={12} /> Tutup yang kedaluwarsa
-            </button>
-            {entityId && (
-              <span className="inline-flex items-center gap-1 text-[11.5px] text-[#6B6B73]" data-testid="plu-entity-label"
-                title="Badan usaha mengikuti pilihan di kepala aplikasi">
-                <Building2 size={12} aria-hidden="true" /> <b className="text-[#1C1C1E]">{entityLabel}</b>
-              </span>
-            )}
-            <button data-testid="plu-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-          </div>
+      {!entityId ? (
+        <div data-testid="plu-no-entity">
+          <EntityRequiredNotice when what="buka periode" testId="plu-entity-required" />
         </div>
-
-        <div className="section-body">
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="plu-error" />
-          {notice && (
-            <div data-testid="plu-notice" className="mb-3 rounded-md bg-[#E6F6EC] border border-[#BDE5CC] text-[#1B7F4B] text-[12px] px-3 py-2 flex items-center gap-2">
-              <CheckCircle2 size={14} />{notice}
-              <button className="ml-auto" onClick={() => setNotice("")} aria-label="Tutup">✕</button>
-            </div>
-          )}
-
-          {/* Penjelasan aturan */}
-          <div className="mb-4 rounded-md bg-[#FBF4FF] border border-[#E3CCF3] text-[#6B219A] text-[11px] px-3 py-2 flex items-start gap-2" data-testid="plu-rule-note">
-            <ShieldAlert size={14} className="mt-0.5 shrink-0" />
-            <span>
-              Periode yang sudah <b>ditutup terkunci penuh</b> — jurnal/koreksi mundur <b>ditolak</b> kecuali ada jendela unlock aktif.
-              Membuka periode <b>wajib dua orang</b> (pengusul ≠ penyetuju) dan otomatis <b>tertutup kembali</b> saat jendela waktunya habis.
-            </span>
-          </div>
-
-          {!entityId ? (
-            <div data-testid="plu-no-entity">
-              <EntityRequiredNotice when what="buka periode" testId="plu-entity-required" />
-            </div>
-          ) : (
+      ) : (
+        <>
+          <MetricRow testId="plu-kpi" items={[
+            { label: "Menunggu persetujuan", value: pendingCount, icon: Clock, testId: "plu-kpi-pending", onClick: () => saring("pending"), active: status === "pending" },
+            { label: "Sedang dibuka", value: activeCount, icon: Unlock, testId: "plu-kpi-active", onClick: () => saring("aktif"), active: status === "aktif" },
+            { label: "Periode tertutup", value: closedOptions.length, icon: Lock, testId: "plu-kpi-closed", hint: "bisa diajukan untuk dibuka" },
+          ]} />
+          <ListToolbar testId="plu-toolbar" count={loading ? null : `${tampil.length} pengajuan`} actions={(
             <>
-              {/* Form usul */}
-              <div className="rounded-lg border border-[#EFF0F2] p-3 mb-4 bg-[#FCFCFD]">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93] mb-2">Ajukan Buka Periode</p>
-                {closedOptions.length === 0 ? (
-                  <p className="text-[12px] text-[#9A9BA3]" data-testid="plu-no-closed">Belum ada periode tertutup pada entitas ini. Tutup buku dulu di menu <b>Tutup Buku (Closing)</b>.</p>
-                ) : (
-                  <div className="flex flex-wrap items-end gap-3">
-                    <Labeled label="Periode Tertutup">
-                      <div className="w-[240px]">
-                        <KNSelect data-testid="plu-period-select" className="field py-1.5 text-[12px]" value={selPeriod}
-                          onValueChange={setSelPeriod} placeholder="Pilih periode…" options={closedOptions} />
-                      </div>
-                    </Labeled>
-                    <Labeled label="Alasan (wajib)">
-                      <input data-testid="plu-reason-input" value={reason} onChange={(e) => setReason(e.target.value)}
-                        placeholder="mis. koreksi salah posting akun beban"
-                        className="field py-1.5 text-[12px] w-[320px]" />
-                    </Labeled>
-                    <button data-testid="plu-request-btn" onClick={doRequest} disabled={busy || !canManage}
-                      className="btn-primary text-[12px] py-1.5 px-4 inline-flex items-center gap-1">
-                      <Unlock size={13} /> Ajukan Usul
-                    </button>
-                  </div>
-                )}
-                {!canManage && <p className="mt-2 text-[11px] text-[#C0392B]">Mengusulkan & menyetujui buka periode butuh izin buka periode (period.unlock).</p>}
-              </div>
-
-              {/* Riwayat usul */}
-              <p className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93] mb-2 flex items-center gap-1"><History size={12} /> Riwayat & Antrean Usul</p>
-              {srch.toolbar}
-              {loading ? (
-                <div className="grid gap-2" data-testid="plu-loading">{[0, 1, 2].map((i) => <div key={i} className="h-10 bg-[#F5F5F7] rounded animate-pulse" />)}</div>
-              ) : srch.shown.length === 0 ? (
-                <div data-testid="plu-empty" className="py-10 text-center text-[12px] text-[#8E8E93]">
-                  <Unlock size={26} className="mx-auto mb-2 text-gray-300" />Belum ada usul buka periode untuk entitas ini.
-                </div>
-              ) : (
-                <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-                  <table className="w-full text-[12px]">
-                    <thead>
-                      <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                        <th className="px-3 py-2">Periode</th>
-                        <th className="px-3 py-2">Alasan</th>
-                        <th className="px-3 py-2 text-center">Status</th>
-                        <th className="px-3 py-2">Pengusul</th>
-                        <th className="px-3 py-2">Penyetuju</th>
-                        <th className="px-3 py-2 text-center">Jendela</th>
-                        <th className="px-3 py-2 text-center">JE Mundur</th>
-                        <th className="px-3 py-2 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {srch.pageRows.map((r) => {
-                        const badge = STATUS_BADGE[r.status] || STATUS_BADGE.pending;
-                        const BadgeIcon = badge.icon;
-                        const isRequester = currentUser?.id && currentUser.id === r.requested_by_id;
-                        const secsLeft = r.window_seconds_left || 0;
-                        return (
-                          <tr key={r.id} data-testid={`plu-row-${r.id}`} className="border-b border-[#F5F5F7] last:border-0 align-top">
-                            <td className="px-3 py-2 font-semibold text-[#1C1C1E] whitespace-nowrap">{r.period_label}</td>
-                            <td className="px-3 py-2 text-[#6B6B73] max-w-[220px]"><span className="line-clamp-2">{r.reason}</span>
-                              {r.status === "rejected" && r.reject_reason && <span className="block text-[10px] text-[#C0392B] mt-0.5">Ditolak: {r.reject_reason}</span>}
-                            </td>
-                            <td className="px-3 py-2 text-center">
-                              <span className={`text-[10px] font-bold rounded-full px-2 py-0.5 inline-flex items-center gap-1 ${badge.cls}`}><BadgeIcon size={10} /> {badge.label}</span>
-                            </td>
-                            <td className="px-3 py-2 text-[11px] text-[#6B6B73]">{r.requested_by}<br /><span className="text-[10px] text-[#9A9BA3]">{fmtDateTime(r.requested_at)}</span></td>
-                            <td className="px-3 py-2 text-[11px] text-[#6B6B73]">{r.approved_by || "—"}{r.approved_at && <><br /><span className="text-[10px] text-[#9A9BA3]">{fmtDateTime(r.approved_at)}</span></>}</td>
-                            <td className="px-3 py-2 text-center text-[11px]">
-                              {r.is_active_now
-                                ? <span data-testid={`plu-countdown-${r.id}`} className="font-bold text-[#1B7F4B] inline-flex items-center gap-1"><Clock size={11} /> {fmtCountdown(secsLeft)}</span>
-                                : r.window_until ? <span className="text-[#9A9BA3]">s.d. {fmtDateTime(r.window_until)}</span> : "—"}
-                            </td>
-                            <td className="px-3 py-2 text-center tabular-nums text-[#6B6B73]">{(r.je_ids || []).length || "—"}</td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                              {r.status === "pending" && canManage ? (
-                                <div className="inline-flex items-center gap-1 justify-end">
-                                  <button data-testid={`plu-approve-${r.id}`} onClick={() => doApprove(r)} disabled={busy || isRequester}
-                                    title={isRequester ? "Kontrol ganda: pengusul tidak boleh menyetujui usulnya sendiri" : "Setujui"}
-                                    className={`btn-secondary text-[11px] py-1 px-2 inline-flex items-center gap-1 ${isRequester ? "opacity-40 cursor-not-allowed" : "text-[#1B7F4B]"}`}>
-                                    <CheckCircle2 size={12} /> Setujui
-                                  </button>
-                                  <button data-testid={`plu-reject-${r.id}`} onClick={() => doReject(r)} disabled={busy}
-                                    className="btn-secondary text-[11px] py-1 px-2 inline-flex items-center gap-1 text-[#C0392B]">
-                                    <XCircle size={12} /> Tolak
-                                  </button>
-                                </div>
-                              ) : <span className="text-[10px] text-[#C9C9CE]">—</span>}
-                              {r.status === "pending" && isRequester && (
-                                <div className="text-[9px] text-[#B26B00] mt-0.5 flex items-center gap-1 justify-end"><AlertTriangle size={9} /> perlu orang lain</div>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <p className="mt-2 text-[11px] text-[#9A9BA3]">Jurnal mundur yang diposting selama jendela terbuka membuat penutupan periode <b>kedaluwarsa (perlu ditutup ulang)</b> — tutup ulang di menu Tutup Buku agar laporan sinkron kembali.</p>
+              <IconButton icon={RefreshCw} label="Muat ulang" testId="plu-refresh" onClick={load} />
+              {canManage && expiredOpenCount > 0 && <Button icon={Timer} testId="plu-reclose-expired" onClick={doReclose} disabled={busy}>Tutup yang lewat batas ({expiredOpenCount})</Button>}
+              <Button jenis="utama" icon={Unlock} testId="plu-request-open" disabled={!canManage || closedOptions.length === 0} onClick={() => { setFormError(""); setForm(true); }}
+                title={!canManage ? "Butuh izin buka periode" : closedOptions.length === 0 ? "Belum ada periode yang ditutup" : undefined}>Ajukan buka periode</Button>
             </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
+          )}>
+            <SearchInput testId="plu-search" value={cari} onChange={setCari} placeholder="Cari periode, alasan, atau nama" />
+            <FilterSelect testId="plu-status" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")} options={[
+              { key: "", label: "Semua status" }, { key: "aktif", label: "Sedang dibuka", count: activeCount },
+              ...["pending", "rejected", "reclosed", "expired"].map((k) => ({ key: k, label: STATUS[k].label, count: requests.filter((r) => r.status === k).length }))]} />
+            <HelpTip label="Buka periode" testId="plu-rule-note" text="Periode yang sudah ditutup menolak jurnal dan koreksi mundur. Untuk membukanya sementara perlu dua orang: satu mengajukan, orang lain menyetujui. Periode tertutup lagi sendiri saat waktunya habis. Bila ada jurnal baru selama dibuka, periode itu perlu ditutup ulang di Daftar Periksa & Tutup." />
+            <span className="text-fs-13 text-kn-text-2" data-testid="plu-entity-label">{entityLabel}</span>
+          </ListToolbar>
+          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="plu-error" />
+          <OkNotice message={notice} onDismiss={() => setNotice("")} testId="plu-notice" />
+          <ResponsiveTable testId="plu-table" rows={pageRows} loading={loading} rowTestId={(r) => `plu-row-${r.id}`} onRowClick={setRinci} activeKey={rinci?.id} footer={pager}
+            what="pengajuan" filtered={Boolean(cari || status)} onReset={() => { setCari(""); setStatus(""); }}
+            empty={cari || status ? undefined : (
+              <EmptyState compact testId="plu-empty" title="Belum ada pengajuan buka periode."
+                text={closedOptions.length ? "Periode yang sudah ditutup dibuka sementara lewat tombol Ajukan buka periode." : <span data-testid="plu-no-closed">Belum ada periode yang ditutup untuk PT ini.</span>} />
+            )}
+            columns={[
+              { key: "period_label", header: "Periode", mobile: "title", render: (r) => <b>{r.period_label}</b> },
+              { key: "reason", header: "Alasan", mobile: "subtitle", lebar: 300 },
+              { key: "requested_by", header: "Diajukan oleh", priority: 1 },
+              { key: "pemutus", header: "Diputuskan oleh", priority: 2, render: (r) => pemutus(r).oleh || "—" },
+              { key: "window_until", header: "Dibuka sampai", priority: 3, render: (r) => (r.is_active_now
+                ? <b data-testid={`plu-countdown-${r.id}`} className="text-kn-success-text">{sisaWaktu(sisa(r))}</b> : r.window_until ? formatDateTime(r.window_until) : "—") },
+              { key: "je_ids", header: "Jurnal mundur", align: "right", priority: 4, render: (r) => (r.je_ids || []).length || "—" },
+              { key: "status", header: "Status", mobile: "badge", render: (r) => <LencanaBuka r={r} /> },
+            ]}
+            actions={canManage && adaPending ? (r) => aksi(r) : undefined} />
+        </>
+      )}
 
-function Labeled({ label, children }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</span>
-      {children}
+      <FormModal open={form} onClose={() => setForm(false)} size="md" testId="plu-form" title="Ajukan buka periode" subtitle="Terbuka sementara setelah disetujui orang lain."
+        onSubmit={doRequest} busy={busy} error={formError} submitLabel="Ajukan" submitTestId="plu-request-btn">
+        <div className="grid gap-3">
+          <div>
+            <label className="field-label">Periode <span className="text-kn-danger-text">*</span></label>
+            <KNSelect data-testid="plu-period-select" className="field" value={selPeriod} onValueChange={setSelPeriod} placeholder="Pilih periode" options={closedOptions} />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="plu-reason">Alasan <span className="text-kn-danger-text">*</span></label>
+            <input id="plu-reason" data-testid="plu-reason-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: koreksi beban sewa salah akun" className="field" />
+          </div>
+        </div>
+      </FormModal>
+
+      {rinci && (
+        <DetailPopup open onClose={() => setRinci(null)} testId="plu-detail" title={`Buka periode ${rinci.period_label}`} badges={<LencanaBuka r={rinci} />}
+          footer={rinci.status === "pending" && canManage ? <div className="flex justify-end">{aksi(rinci, "-rinci")}</div> : null}>
+          <dl className="grid gap-3 text-fs-13 sm:grid-cols-2">
+            {[["Alasan", rinci.reason || "—"], ["Diajukan", `${rinci.requested_by || "—"}, ${formatDateTime(rinci.requested_at)}`],
+              rinci.status === "rejected" ? ["Ditolak", `${rinci.rejected_by || "—"}, ${formatDateTime(rinci.rejected_at)}`]
+                : rinci.approved_by && ["Disetujui", `${rinci.approved_by}, ${formatDateTime(rinci.approved_at)}`],
+              rinci.status === "rejected" && ["Alasan penolakan", rinci.reject_reason || "Tidak ditulis"],
+              rinci.window_until && ["Dibuka sampai", formatDateTime(rinci.window_until)],
+              ["Jurnal yang dibuat saat dibuka", (rinci.je_ids || []).length || "Tidak ada"],
+            ].filter(Boolean).map(([k, v]) => <div key={k}><dt className="text-kn-text-2">{k}</dt><dd className="font-semibold">{v}</dd></div>)}
+          </dl>
+        </DetailPopup>
+      )}
     </div>
   );
 }

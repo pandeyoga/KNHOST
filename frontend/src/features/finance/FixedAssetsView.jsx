@@ -10,27 +10,29 @@
  * sama). Hasil Jalankan Penyusutan menyebut jumlah yang gagal dijurnal + tautan ke Posting Gagal.
  * G3-E2 (AT-1) — metode per aset (lima metode); kartu Jalankan Penyusutan (dengan status penyusutan otomatis PT),
  * Ubah Estimasi, dan Catat Pemakaian ada di FixedAssetMethodParts. Perkiraan nominal dari server (`next_depreciation`).
+ * G7-L5 — satu baris teks per aset: empat tombol per baris menjadi satu menu (alasan tombol mati tertulis di menu dan di
+ * rincian), klik baris = rincian + jadwal; kartu penyusutan menjadi satu bilah tipis supaya daftar muat di layar.
  */
-import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshCw, Building2, Plus, CalendarClock, PackageMinus,
-  Layers3, TrendingDown, Wallet, Scale, CheckCircle2,
-} from "lucide-react";
+import { AlertTriangle, Building2, CalendarClock, Layers3, PackageMinus, Plus, RefreshCw, TrendingDown, Wallet } from "lucide-react";
+import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
-import EntityGatedButton, { EntityGateNote } from "../../components/EntityGatedButton";   // PK-42 (UX-05)
-import FocusNotice from "../../components/FocusNotice";
-import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
-import { SearchBox } from "../../components/ListPageParts";
-import useFocusDoc from "../../hooks/useFocusDoc";
+import Button, { IconButton } from "../../components/Button";
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
+import EmptyState from "../../components/EmptyState";
+import EntityGatedButton, { EntityGateNote } from "../../components/EntityGatedButton";   // PK-42 (UX-05)
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
+import FocusNotice from "../../components/FocusNotice";
+import { HelpTip, ListToolbar, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import useFocusDoc from "../../hooks/useFocusDoc";
+import usePagedRows from "../../hooks/usePagedRows";
 import { formatCurrency, formatPeriod, todayWib } from "../../utils/formatters";
 import { askConfirm } from "../../services/confirmService";
-import {
-  AssetStatusPill, FaKpi, AddAssetDialog, ScheduleDialog, DisposeDialog, TransferAssetDialog, fmtDate,
-  assetActionBlock,
-} from "./FixedAssetsParts";
+import { AssetStatusPill, AddAssetDialog, ScheduleDialog, DisposeDialog, TransferAssetDialog, assetActionBlock } from "./FixedAssetsParts";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { confirmMoney } from "../../utils/moneyConfirm";
@@ -39,13 +41,15 @@ import { useAppNav } from "../../context/AppNavContext";
 import { canCurrent } from "../../config/roles";
 import { DepreciationRunCard, useAssetMethodActions } from "./FixedAssetMethodParts";   // G3-E2
 import { namaLokasi, useAssetAt2Actions } from "./FixedAssetAt2";   // G6-C (AT-2)
+import { angkaRp } from "./ReportTable";
+import { KpiCard } from "./financeShared";
 
 // Periode bawaan = bulan berjalan WIB (dulu potongan ISO UTC: 1 Des pukul 00.00–07.00 WIB masih "November").
 const thisPeriod = () => todayWib().slice(0, 7);
 // Saringan daftar (bukan tab): status kepemilikan aset.
 const OWNED = ["active", "fully_depreciated", "transferring", "disposing", "in_progress"];   // G6-C — + ADP
 const FILTERS = [
-  { key: "all", label: "Semua", match: () => true },
+  { key: "all", label: "Semua aset", match: () => true },
   { key: "owned", label: "Dimiliki", match: (a) => OWNED.includes(a.status) },
   { key: "transferred", label: "Pindah PT", match: (a) => a.status === "transferred" },
   { key: "disposed", label: "Dilepas", match: (a) => a.status === "disposed" },
@@ -108,7 +112,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
       effect: `Kas keluar dari ${tr.to_entity_name || entityFullById(entities, tr.to_entity_id)} dan masuk ke `
         + `${tr.from_entity_name || entityFullById(entities, tr.from_entity_id)}; utang antar-PT atas aset ini dilunasi.`,
       amount: tr.price, entityId: tr.to_entity_id, entities,
-      confirmLabel: "Catat Pembayaran", testId: "asset-settle-confirm",
+      confirmLabel: "Catat pembayaran", testId: "asset-settle-confirm",
     });
     if (!ok) return;
     setBusy(`settle-${a.id}`); setError("");
@@ -203,7 +207,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
       title: `Jalankan penyusutan ${formatPeriod(period)} untuk ${depreciable.length} aset?`,
       message: `Jurnal Beban Penyusutan / Akumulasi Penyusutan diterbitkan ± ${formatCurrency(estMonthly)} `
         + "(perkiraan menurut metode tiap aset; aset yang sudah disusutkan pada periode ini dilewati).",
-      confirmLabel: "Jalankan Penyusutan",
+      confirmLabel: "Jalankan penyusutan",
     });
     if (!ok) return;
     setBusy("run"); setDepResult(null);
@@ -242,7 +246,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
         (k) => moneyPost(`${API}/fixed-assets/${disposeFor.id}/dispose`, body, k));
       const d = res.data?.disposal || {};
       const label = d.result === "gain" ? "Laba" : d.result === "loss" ? "Rugi" : "Impas";
-      notify(`${res.data?.number || "Aset"} dilepas. ${label} pelepasan ${formatCurrency(Math.abs(d.gain_loss || 0))} · Jurnal ${d.je_number || "—"}.`);
+      notify(`${res.data?.number || "Aset"} dilepas. ${label} pelepasan ${formatCurrency(Math.abs(d.gain_loss || 0))}, jurnal ${d.je_number || "—"}.`);
       setDisposeFor(null);
       await load();
       return true;
@@ -258,7 +262,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
     const term = q.trim().toLowerCase();
     const f = FILTERS.find((x) => x.key === filter) || FILTERS[0];
     return assets.filter((a) => f.match(a)
-      && (!term || `${a.number} ${a.name} ${a.category}`.toLowerCase().includes(term)));
+      && (!term || `${a.number} ${a.name} ${a.category} ${a.holder_name || ""} ${a.serial_number || ""}`.toLowerCase().includes(term)));
   }, [assets, q, filter]);
 
   const s = summary || {};
@@ -267,38 +271,49 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
     setScheduleFor((await axios.get(`${API}/fixed-assets/${id}`)).data || null);
   }, onClearFocus);
 
-  const toneOf = (v, tone) => (Number(v || 0) === 0 ? "text-kn-text-2" : tone);
+  const { pageRows, pager } = usePagedRows(rows, { pageSize: 50, testId: "fa-pager" });
+  const bukaLepas = (a) => { setError(""); setDisposeFor(a); };
+  const bukaPindah = (a) => { setError(""); setTransferFor(a); };
+  const aksiBaris = (a) => {
+    const block = assetActionBlock(a);
+    const tr = a.transfer || {};
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        {at2.tombol(a)}
+        {a.status === "transferred" && tr.to_entity_id && !tr.settled && (
+          <Button kecil testId={`settle-transfer-${a.id}`} disabled={busy === `settle-${a.id}`} onClick={() => settleTransfer(a)}>Catat pembayaran</Button>
+        )}
+        <RowMenu label={`Aksi ${a.number}`} testId={`asset-menu-${a.id}`} items={[
+          { key: "jadwal", label: "Rincian dan jadwal penyusutan", icon: CalendarClock, onClick: () => openSchedule(a), testId: `schedule-btn-${a.id}` },
+          ...at2.butir(a),
+          a.status !== "disposed" && { key: "pindah", label: "Pindah ke PT lain", icon: Building2, disabled: !!block, title: block || undefined, onClick: () => bukaPindah(a), testId: `transfer-btn-${a.id}` },
+          a.status !== "disposed" && { key: "lepas", label: "Lepas aset", icon: PackageMinus, bahaya: true, disabled: !!block, title: block || undefined, onClick: () => bukaLepas(a), testId: `dispose-btn-${a.id}` },
+        ]} />
+      </span>
+    );
+  };
+  const belumDibayar = Number(s.transferred_unsettled || 0);
+
   return (
     <div data-testid="fixed-assets-view">
       {/* Fase 3 · P4 (L-04 kelas C) — akuntansi aset: cukup pemberitahuan di HP, layar tetap bisa dipakai. */}
       <DesktopOnlyNotice testId="fa-desktop-notice" what="Aset Tetap" />
-      {/* KPI ringkasan — PK-23: 2 kolom (HP) → 3+2 (≥768 px, termasuk 1024) → 5 sebaris (≥1536 px); angka tidak
-          dipotong ("Rp" saja yang boleh turun baris). */}
-      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-5 gap-3 mb-3">
-        <FaKpi testId="summary-count" label="Jumlah Aset" icon={Layers3}
-          value={`${s.count || 0}`}
-          hint={`${s.active || 0} dimiliki · ${s.transferred || 0} pindah PT · ${s.disposed || 0} dilepas`} />
-        <FaKpi testId="summary-gross-cost" label="Nilai Perolehan" icon={Building2}
-          value={formatCurrency(s.gross_cost)} hint="aset yang masih dimiliki" />
-        <FaKpi testId="summary-accumulated" label="Akumulasi Penyusutan" icon={TrendingDown}
-          value={formatCurrency(s.accumulated_depreciation)} tone={toneOf(s.accumulated_depreciation, "text-kn-warning-text")}
-          hint="akun Akumulasi Penyusutan" />
-        <FaKpi testId="summary-net-book-value" label="Nilai Buku (Net)" icon={Wallet}
-          value={formatCurrency(s.net_book_value)} tone={toneOf(s.net_book_value, "text-kn-success-text")}
-          hint="perolehan − akumulasi" />
-        {(s.transferred || 0) > 0 ? (
-          <FaKpi testId="summary-transferred" label="Pindah ke PT Lain" icon={Building2}
-            value={formatCurrency(s.transferred_book_value)} tone="text-kn-action"
-            hint={(s.transferred_unsettled || 0) > 0
-              ? `${s.transferred} aset · ${s.transferred_unsettled} belum dibayar`
-              : `${s.transferred} aset · semua sudah dibayar`} />
-        ) : (
-          <FaKpi testId="summary-disposal-gain-loss" label="Laba/Rugi Pelepasan" icon={Scale}
-            value={formatCurrency(s.disposal_gain_loss)}
-            tone={toneOf(s.disposal_gain_loss, (s.disposal_gain_loss || 0) < 0 ? "text-kn-danger-text" : "text-kn-success-text")}
-            hint="akumulasi pelepasan" />
-        )}
+      <div className="kn-metrics" data-jumlah="4">
+        <KpiCard testId="summary-count" label="Jumlah aset" icon={Layers3} value={`${s.count || 0}`}
+          sub={`${s.active || 0} dimiliki, ${s.transferred || 0} pindah PT, ${s.disposed || 0} dilepas`} />
+        <KpiCard testId="summary-gross-cost" label="Harga perolehan" icon={Building2} value={formatCurrency(s.gross_cost)} sub="aset yang masih dimiliki" />
+        <KpiCard testId="summary-accumulated" label="Akumulasi penyusutan" icon={TrendingDown} value={formatCurrency(s.accumulated_depreciation)} />
+        <KpiCard testId="summary-net-book-value" label="Nilai buku" icon={Wallet} value={formatCurrency(s.net_book_value)}
+          sub={Number(s.disposal_gain_loss || 0) !== 0
+            ? <span data-testid="summary-disposal-gain-loss">{Number(s.disposal_gain_loss) < 0 ? "rugi" : "laba"} pelepasan {formatCurrency(Math.abs(s.disposal_gain_loss))}</span> : "perolehan dikurangi penyusutan"} />
       </div>
+      {belumDibayar > 0 && (
+        <div className="notice-bar warning mb-3" data-testid="summary-transferred">
+          <AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+          <span>{belumDibayar} aset yang pindah ke PT lain belum dibayar (nilai buku seluruh aset pindah {formatCurrency(s.transferred_book_value)}).</span>
+          {filter !== "transferred" && <Button jenis="teks" testId="summary-transferred-open" onClick={() => setFilter("transferred")}>Lihat asetnya</Button>}
+        </div>
+      )}
 
       {/* Kontrol penyusutan — G3-E2: komponen sendiri (+ status penyusutan otomatis PT) */}
       <DepreciationRunCard period={period} setPeriod={setPeriod} busy={busy === "run"} count={depreciable.length}
@@ -306,152 +321,45 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
         canSeeFailures={canSeeFailures} onOpenFailures={() => go("posting-failures")} auto={meta?.auto}
         entitySelected={!!entParam} />
 
-      {/* Daftar aset */}
-      <div className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <Building2 size={16} className="text-kn-action" aria-hidden="true" />
-            <h2 data-testid="fixed-assets-title" className="whitespace-nowrap">Daftar Aset Tetap</h2>
-            <span className="whitespace-nowrap text-fs-12 text-kn-text-2">{rows.length} aset</span>
-          </div>
-          <div className="flex items-center gap-2 ml-auto">
-            <EntityGatedButton selectedEntity={selectedEntity} what="menambah aset tetap" data-testid="add-asset-btn"
-              hint={false} aria-describedby="add-asset-btn-scope-note"
-              className="primary-button btn-sm whitespace-nowrap" onClick={() => { setError(""); setShowAdd(true); }}>
-              <Plus size={14} /> Tambah Aset
-            </EntityGatedButton>
-            <button data-testid="fa-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-        <div className="section-body">
-          {/* PK-42 — kepala kartu hanya judul, jumlah, dan dua tombol; alasan, cari, saringan di badan. */}
-          <EntityGateNote selectedEntity={selectedEntity} what="menambah aset tetap" testId="add-asset-btn-scope-note" />
-          <SearchBox testId="fa-search" value={q} onChange={setQ} placeholder="Cari nomor / nama / kategori…">
-            <FilterSelect testId="fa-filter" value={filter} onChange={(k) => setFilter(k || "all")} ariaLabel="Status aset"
-              options={FILTERS.map((f) => ({ key: f.key, label: f.label, count: counts[f.key],
-                hidden: f.key !== "all" && f.key !== filter && !counts[f.key] }))} />
-          </SearchBox>
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fixed-assets-error" />
-          <FocusNotice {...fokus} testId="fa-focus-notice" />
-          {msg && (
-            <div className="notice-bar success mb-2" data-testid="fa-notice">
-              <CheckCircle2 size={14} /> <span>{msg}</span>
-              <button onClick={() => setMsg("")} aria-label="Tutup">×</button>
-            </div>
-          )}
+      <ListToolbar testId="fa-toolbar" count={loaded ? `${rows.length} aset` : null} actions={(
+        <>
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="fa-refresh" onClick={load} />
+          <EntityGatedButton selectedEntity={selectedEntity} what="menambah aset tetap" data-testid="add-asset-btn"
+            hint={false} aria-describedby="add-asset-btn-scope-note"
+            className="primary-button whitespace-nowrap" onClick={() => { setError(""); setShowAdd(true); }}>
+            <Plus size={16} aria-hidden="true" /> Tambah aset
+          </EntityGatedButton>
+        </>
+      )}>
+        <SearchInput testId="fa-search" value={q} onChange={setQ} placeholder="Cari nomor, nama, kategori, atau pemegang" />
+        <FilterSelect testId="fa-filter" value={filter} onChange={(k) => setFilter(k || "all")} ariaLabel="Status aset"
+          options={FILTERS.map((f) => ({ key: f.key, label: f.label, count: counts[f.key],
+            hidden: f.key !== "all" && f.key !== filter && !counts[f.key] }))} />
+        <HelpTip label="Aset tetap" text="Metode penyusutan (garis lurus, saldo menurun, saldo menurun ganda, jumlah angka tahun, unit produksi) ikut kategorinya dan bisa diganti per aset; bulan terakhir mengambil seluruh sisanya. Aset yang dilepas atau dipindah tidak dihapus, riwayatnya tetap tersimpan." />
+      </ListToolbar>
+      <EntityGateNote selectedEntity={selectedEntity} what="menambah aset tetap" testId="add-asset-btn-scope-note" />
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fixed-assets-error" />
+      <FocusNotice {...fokus} testId="fa-focus-notice" />
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="fa-notice" />
 
-          {loading && !loaded ? (
-            <div className="grid gap-2" data-testid="fa-loading">
-              {[0, 1, 2, 3].map((i) => <div key={i} className="h-10 bg-kn-neutral-soft rounded animate-pulse" />)}
-            </div>
-          ) : !loaded ? null : rows.length === 0 ? (
-            <div className="py-12 text-center text-fs-12 text-kn-text-2" data-testid="fa-empty">
-              <Building2 size={26} className="mx-auto mb-2 text-kn-text-2" aria-hidden="true" />
-              {q || filter !== "all" ? "Tidak ada aset yang cocok dengan pencarian atau saringan."
-                : "Belum ada aset tetap terdaftar. Klik “Tambah Aset” untuk registrasi aset pertama."}
-            </div>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table head-wrap" data-testid="fa-table">
-                <thead>
-                  <tr>
-                    <th>Nomor</th>
-                    <th>Nama Aset</th>
-                    <th>Kategori</th>
-                    <th className="text-right">Harga Perolehan</th>
-                    <th className="text-right">Akumulasi Penyusutan</th>
-                    <th className="text-right">Nilai Buku</th>
-                    <th>Status</th>
-                    <th className="col-sticky-end text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((a) => {
-                    const block = assetActionBlock(a);
-                    const tr = a.transfer || {};
-                    return (
-                      <tr key={a.id} data-testid={`asset-row-${a.id}`}>
-                        <td className="font-mono whitespace-nowrap font-semibold text-kn-action">{a.number}</td>
-                        <td>
-                          <p className="font-semibold text-kn-text">{a.name}</p>
-                          <p className="text-fs-12 text-kn-text-2">
-                            {fmtDate(a.acquisition_date)} · {a.useful_life_months} bln · {entityName(a.entity_id)}
-                            {a.gl_account_asset ? ` · ${a.gl_account_asset}` : ""}
-                          </p>
-                          {(a.location_id || a.holder_name || a.serial_number) && (
-                            <p className="text-fs-12 text-kn-text-2" data-testid={`asset-lokasi-${a.id}`}>
-                              {a.location_id ? `Lokasi ${namaLokasi(meta?.lokasi, a.location_id)}` : ""}
-                              {a.holder_name ? ` · Pemegang ${a.holder_name}` : ""}
-                              {a.serial_number ? ` · No. seri ${a.serial_number}` : ""}
-                            </p>
-                          )}
-                        </td>
-                        <td className="text-kn-neutral">{a.category}</td>
-                        <td className="text-right tabular-nums">{formatCurrency(a.acquisition_cost)}</td>
-                        <td className="text-right tabular-nums text-kn-warning-text">
-                          {formatCurrency(a.accumulated_depreciation)}
-                          <span className="block text-fs-12 text-kn-text-2">{a.depreciated_months || 0}/{a.useful_life_months} bln</span>
-                        </td>
-                        <td className="text-right tabular-nums font-bold" data-testid={`asset-bv-${a.id}`}>
-                          {formatCurrency(a.book_value)}
-                        </td>
-                        <td><AssetStatusPill asset={a} /></td>
-                        <td className="col-sticky-end">
-                          {/* Tombol boleh turun baris (bukan labelnya) supaya tabel muat di 1280 px; alasan tombol mati
-                              ditulis di bawahnya, tidak hanya di petunjuk. */}
-                          <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-[230px] ml-auto">
-                            <button data-testid={`schedule-btn-${a.id}`} className="secondary-button btn-sm whitespace-nowrap"
-                              onClick={() => openSchedule(a)}>
-                              <CalendarClock size={12} aria-hidden="true" /> Jadwal
-                            </button>
-                            {at2.tombol(a)}
-                            {a.status !== "disposed" && (
-                              <>
-                                <button data-testid={`transfer-btn-${a.id}`} className="secondary-button btn-sm whitespace-nowrap"
-                                  disabled={!!block} aria-describedby={block ? `asset-block-${a.id}` : undefined}
-                                  onClick={() => { setError(""); setTransferFor(a); }}>
-                                  <Building2 size={12} aria-hidden="true" /> Pindah PT
-                                </button>
-                                <button data-testid={`dispose-btn-${a.id}`}
-                                  className="secondary-button btn-sm whitespace-nowrap text-kn-danger-text"
-                                  disabled={!!block} aria-describedby={block ? `asset-block-${a.id}` : undefined}
-                                  onClick={() => { setError(""); setDisposeFor(a); }}>
-                                  <PackageMinus size={12} aria-hidden="true" /> Lepas
-                                </button>
-                              </>
-                            )}
-                            {a.status === "transferred" && tr.to_entity_id && !tr.settled && (
-                              <button data-testid={`settle-transfer-${a.id}`} className="primary-button btn-sm whitespace-nowrap"
-                                disabled={busy === `settle-${a.id}`} onClick={() => settleTransfer(a)}>
-                                Catat Pembayaran
-                              </button>
-                            )}
-                            {block && (
-                              <p id={`asset-block-${a.id}`} data-testid={`asset-block-${a.id}`}
-                                className="w-full text-right text-fs-12 text-kn-text-2">
-                                {block}
-                                {a.status === "transferred" && tr.new_asset_number ? ` Aset penggantinya ${tr.new_asset_number}.` : ""}
-                                {a.status === "transferred" && tr.settled ? " Pembayarannya sudah dicatat." : ""}
-                              </p>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <p className="text-fs-12 text-kn-text-2 mt-2">
-            Metode tiap aset (garis lurus, saldo menurun, saldo menurun ganda, jumlah angka tahun, unit produksi) ikut
-            kategorinya dan bisa diganti per aset; bulan terakhir mengambil seluruh sisanya. Perolehan dicatat ke akun aset
-            dengan lawan sesuai sumber dananya. Aset yang dilepas atau dipindah tidak dihapus — riwayatnya tetap tersimpan.
-          </p>
-        </div>
-      </div>
+      {(loading || loaded) && (
+        <ResponsiveTable testId="fa-table" rows={loaded ? pageRows : []} loading={loading && !loaded} rowTestId={(a) => `asset-row-${a.id}`} onRowClick={openSchedule}
+          activeKey={scheduleFor?.id} footer={pager} what="aset" filtered={Boolean(q || filter !== "all")} onReset={() => { setQ(""); setFilter("all"); }}
+          empty={q || filter !== "all" ? "Tidak ada aset yang cocok dengan pencarian atau saringan."
+            : <EmptyState compact testId="fa-empty" title="Belum ada aset tetap." text="Daftarkan aset pertama lewat tombol Tambah aset." />}
+          columns={[
+            { key: "number", header: "Nomor", mobile: "subtitle", render: (a) => a.number },
+            { key: "name", header: "Nama aset", mobile: "title", lebar: 280, render: (a) => <b title={a.name}>{a.name}</b> },
+            !entParam && { key: "entity_id", header: "PT", priority: 3, render: (a) => entityName(a.entity_id) },
+            { key: "category", header: "Kategori", priority: 2, lebar: 170 },
+            { key: "acquisition_cost", header: "Perolehan (Rp)", align: "right", priority: 4, render: (a) => angkaRp(a.acquisition_cost) },
+            { key: "accumulated_depreciation", header: "Penyusutan (Rp)", align: "right", priority: 5,
+              render: (a) => <span title={`${a.depreciated_months || 0} dari ${a.useful_life_months} bulan sudah disusutkan`}>{angkaRp(a.accumulated_depreciation)}</span> },
+            { key: "book_value", header: "Nilai buku (Rp)", align: "right", mobile: "amount", render: (a) => <b data-testid={`asset-bv-${a.id}`}>{angkaRp(a.book_value)}</b> },
+            { key: "status", header: "Status", mobile: "badge", render: (a) => <AssetStatusPill asset={a} /> },
+          ]}
+          actions={aksiBaris} />
+      )}
 
       {/* Fase 3 · P4 (L-03) — semua pop-up lewat FormModal/DetailModal; galat server tampil DI DALAM pop-up
           (dulu tertutup lapisan di belakangnya). */}
@@ -463,7 +371,8 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
       )}
       {scheduleFor && (
         <ScheduleDialog asset={scheduleFor} loading={scheduleLoading} onClose={() => setScheduleFor(null)}
-          canEdit={canEditAsset} methods={meta?.methods}
+          canEdit={canEditAsset} methods={meta?.methods} namaPt={entityName(scheduleFor.entity_id)}
+          lokasi={scheduleFor.location_id ? namaLokasi(meta?.lokasi, scheduleFor.location_id) : ""}
           onEstimate={(a) => { setScheduleFor(null); methodActions.openEstimate(a); }}
           onUsage={(a) => { setScheduleFor(null); methodActions.openUsage(a); }} />
       )}

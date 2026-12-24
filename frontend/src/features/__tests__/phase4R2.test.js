@@ -354,7 +354,7 @@ test("Konsolidasi (G1-33): entri eliminasi basi → peringatan jumlah + total, t
   expect(box).not.toBeNull();
   expect(box.textContent).toMatch(/2 entri eliminasi otomatis antar-PT sudah basi/);
   expect(q(host, "cons-stale-elims-total").textContent).toMatch(/6\.990\.114/);
-  expect(q(host, "cons-stale-elims-split").textContent).toMatch(/1 entri tanpa jurnal.*Sinkron Antar-PT/);
+  expect(q(host, "cons-stale-elims-split").textContent).toMatch(/1 entri tanpa jurnal.*Hitung ulang dari transaksi antar-PT/);
   expect(q(host, "cons-stale-elims-split").textContent).toMatch(/1 entri jurnal transaksinya MASIH ada/);
   expect(q(host, "cons-stale-elims-list").textContent).not.toMatch(/Auto G-6/);   // kode fase dibersihkan
   expect(box.querySelector("button")).toBeNull();                                  // tanpa tombol hapus

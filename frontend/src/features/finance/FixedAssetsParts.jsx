@@ -1,29 +1,32 @@
 /**
  * R6.2 — FixedAssetsParts — komponen pendukung FixedAssetsView (dipisah agar file < 500 baris).
- * Berisi: AssetStatusPill, FaKpi, ScheduleDialog, DisposeDialog, TransferAssetDialog. AddAssetDialog pindah ke
+ * Berisi: AssetStatusPill, ScheduleDialog (rincian aset + jadwal), DisposeDialog, TransferAssetDialog. AddAssetDialog pindah ke
  * FixedAssetAddDialog.jsx (G3-E2) dan diekspor ulang di sini.
  *
  * Fase 3 · P4 (L-03) — tiga pop-up `.modal-card` buatan sendiri (+ dialog Pindah PT dari FixedAssetsView) kini
  * memakai cangkang baku: form → `FormModal` (Esc/klik-latar aman, kepala & kaki tetap, layar penuh di HP),
- * jadwal penyusutan (rincian) → `DetailModal framed`. Isian & testid tidak berubah.
+ * rincian aset → `DetailPopup`. Isian & testid tidak berubah.
  */
 import MoneyInput from "../../components/MoneyInput";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useState } from "react";
 import {
-  X, RefreshCw, PackageMinus, CalendarClock, TrendingUp, TrendingDown, Building2,
-  CheckCircle2, Hourglass, ArrowRightLeft, Clock, SlidersHorizontal, Gauge,
+  Building2, Gauge, Info, PackageMinus, RefreshCw, SlidersHorizontal, TrendingDown, TrendingUp,
 } from "lucide-react";
-import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatPeriod, todayWib } from "../../utils/formatters";
 import { parseDecimal } from "../../utils/decimalInput";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
-import DetailModal from "../../components/DetailModal";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import JournalStatusBadge, {
   JournalStatusBar, hasJournalBadge, journalStatusLabel,
 } from "../../components/JournalStatusBadge";   // PK-18
 import { docStatusLabel } from "../../utils/docStatus";
-import { kpiValueParts } from "./financeShared";
+import { angkaRp } from "./ReportTable";
 import { EstimateHistory } from "./FixedAssetMethodParts";   // G3-E2
 import CashAccountField, { cashAccountBlocked } from "../../components/CashAccountField";   // G6-C (AT-2)
 
@@ -32,33 +35,28 @@ export { AddAssetDialog } from "./FixedAssetAddDialog";   // G3-E2 — dipindah;
 // PK-42 (UX-18) — satu pemformat tanggal WIB bersama ("23 Okt 2026"); dulu zona perangkat & tahun dua angka.
 export const fmtDate = (s) => formatDate(s);
 
-// PK-23 — status = ikon + teks + warna (KN_37 §8); label lewat `docStatusLabel` (peta lokal didahulukan). Label DUA
-// KATA karena `.status-pill` memakai `text-transform: capitalize`.
+// PK-23 — status = ikon + teks + warna (KN_37 §8); label lewat `docStatusLabel` (peta lokal didahulukan).
 const ASSET_STATUS_LABEL = {
-  active: "Aktif", fully_depreciated: "Habis Susut", disposed: "Dilepas",
+  active: "Aktif", fully_depreciated: "Habis disusutkan", disposed: "Dilepas",
   // FASE E-7 (E7g) — aset yang sudah pindah ke badan usaha lain. Tanpa baris ini pil jatuh ke cadangan "Aktif"
   // (hijau) sehingga layar penjual mengaku masih memegang aset yang haknya sudah berpindah.
   transferred: "Pindah PT",
-  transferring: "Sedang Dipindah", disposing: "Sedang Dilepas",   // PK-23 — klaim yang belum selesai
+  transferring: "Sedang dipindah", disposing: "Sedang dilepas",   // PK-23 — klaim yang belum selesai
   // G6-C (AT-2) — aset dalam penyelesaian; aset yang tagihan asalnya dibatalkan
-  in_progress: "Dalam Penyelesaian", cancelled: "Dibatalkan", cancelling: "Sedang Dibatalkan",
+  in_progress: "Dalam penyelesaian", cancelled: "Dibatalkan", cancelling: "Sedang dibatalkan",
 };
 const STATUS_TONE = {
-  active: ["pill-success", CheckCircle2], fully_depreciated: ["pill-warning", Hourglass],
-  disposed: ["pill-muted", PackageMinus], transferred: ["pill-info", ArrowRightLeft],
-  transferring: ["status-pending", Clock], disposing: ["status-pending", Clock],
-  in_progress: ["status-pending", Hourglass], cancelled: ["pill-muted", X], cancelling: ["status-pending", Clock],
+  active: ["success", "check"], fully_depreciated: ["neutral", "clock"], disposed: ["neutral", "archive"], transferred: ["info", "tag"],
+  transferring: ["warning", "clock"], disposing: ["warning", "clock"], in_progress: ["warning", "clock"],
+  cancelled: ["neutral", "ban"], cancelling: ["warning", "clock"],
 };
 
 export function AssetStatusPill({ asset }) {
   const st = STATUS_TONE[asset?.status] ? asset.status : "active";
-  const [cls, Icon] = STATUS_TONE[st];
+  const [tone, icon] = STATUS_TONE[st];
   return (
-    <span className="inline-flex flex-col items-start gap-1">
-      <span className={`status-pill ${cls} inline-flex items-center gap-1 whitespace-nowrap`}
-        data-testid={`asset-status-${asset?.id}`}>
-        <Icon size={12} aria-hidden="true" /> {docStatusLabel(st, ASSET_STATUS_LABEL)}
-      </span>
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <StatusBadge testId={`asset-status-${asset?.id}`} tone={tone} icon={icon} label={docStatusLabel(st, ASSET_STATUS_LABEL)} />
       {/* PK-18 — jurnal perolehan yang gagal/diproses tampil di daftar; yang terbit cukup di rincian */}
       {["failed", "pending"].includes(asset?.gl_status) && (
         <JournalStatusBadge status={asset.gl_status} error={asset.gl_error} testId={`asset-journal-${asset?.id}`} />
@@ -85,29 +83,8 @@ export function assetActionBlock(a) {
   return "";
 }
 
-export function FaKpi({ label, value, hint, icon: Icon, tone = "text-kn-text", testId }) {
-  // PK-23 — angka tidak pernah dipotong: tanpa `truncate`; hanya awalan "Rp" yang boleh turun baris
-  // (`kpiValueParts`, sama dengan KpiCard Keuangan). Di HP ikon disembunyikan supaya angka mendapat ruang.
-  return (
-    <div className="section-card section-pad" data-testid={testId}>
-      <div className="flex items-start gap-3">
-        <div className="hidden w-9 h-9 rounded-lg bg-kn-action-soft items-center justify-center shrink-0 sm:flex">
-          <Icon size={17} className="text-kn-action" aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">{label}</p>
-          <p className={`text-fs-16 font-bold tabular-nums ${tone}`} data-testid={`${testId}-value`}>
-            {kpiValueParts(value)}
-          </p>
-          {hint && <p className="text-fs-12 text-kn-text-2">{hint}</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── Jadwal Penyusutan ───────────────────────────────────────────────────── */
-export function ScheduleDialog({ asset, loading, onClose, canEdit = false, methods, onEstimate, onUsage }) {
+/* ── Rincian aset + jadwal penyusutan ────────────────────────────────────── */
+export function ScheduleDialog({ asset, loading, onClose, canEdit = false, methods, onEstimate, onUsage, lokasi = "", namaPt = "", aksi = null }) {
   const schedule = asset?.schedule || [];
   const entries = asset?.depreciation_entries || [];
   const postedCount = schedule.filter((r) => r.posted).length;
@@ -116,110 +93,74 @@ export function ScheduleDialog({ asset, loading, onClose, canEdit = false, metho
   const aktif = ["active", "fully_depreciated"].includes(asset?.status);
   const bisaEstimasi = canEdit && aktif && Number(asset?.depreciated_months || 0) > 0 && !!onEstimate;
   const bisaPakai = canEdit && asset?.status === "active" && asset?.method === "units_of_production" && !!onUsage;
+  const alasan = assetActionBlock(asset);
+  const tr = asset?.transfer || {};
+  const metode = [asset?.method_label || "Garis lurus",
+    asset?.method === "declining_balance" && `${asset?.declining_rate_pct}% per tahun`,
+    asset?.method === "units_of_production" && `kapasitas ${asset?.units_total} ${asset?.unit_label || ""}`,
+    asset?.method_source === "aset" ? "khusus aset ini" : asset?.method_source && "bawaan kategori",
+    asset?.depreciation_start_period && `mulai ${asset.depreciation_start_period}`].filter(Boolean).join(", ");
+  const isi = [
+    ["Harga perolehan", formatCurrency(asset?.acquisition_cost)], ["Akumulasi penyusutan", formatCurrency(asset?.accumulated_depreciation)],
+    ["Nilai buku", formatCurrency(asset?.book_value)], ["Nilai sisa", formatCurrency(asset?.salvage_value)],
+    ["Tanggal perolehan", fmtDate(asset?.acquisition_date)], ["Umur", `${asset?.depreciated_months || 0} dari ${asset?.useful_life_months || 0} bulan sudah disusutkan`],
+    ["Kategori", [asset?.category, asset?.gl_account_asset && `akun ${asset.gl_account_asset}`].filter(Boolean).join(", ")],
+    namaPt && ["PT", namaPt], lokasi && ["Lokasi", lokasi], asset?.holder_name && ["Pemegang", asset.holder_name], asset?.serial_number && ["Nomor seri", asset.serial_number],
+  ].filter(Boolean);
+  const adaKaki = bisaEstimasi || bisaPakai || aksi;
 
-  // Rincian (baca-saja) → DetailModal framed; tombol tutup di kepala tetap (testid lama), tabel bergulir di dalam.
   return (
-    <DetailModal onClose={onClose} framed showClose={false} size="lg" label="Jadwal penyusutan aset"
-      testId="schedule-dialog">
-        <div className="flex items-start justify-between gap-2 mb-3">
-          <div>
-            <h3 className="modal-title flex items-center gap-1.5">
-              <CalendarClock size={16} className="text-kn-action" aria-hidden="true" /> Jadwal Penyusutan · {asset?.number}
-            </h3>
-            <p className="modal-subtitle">
-              {asset?.name} · perolehan {formatCurrency(asset?.acquisition_cost)} · residu {formatCurrency(asset?.salvage_value)} ·
-              {" "}{asset?.useful_life_months} bulan · terposting {postedCount}/{schedule.length}
-            </p>
-            <p className="text-fs-12 text-kn-text-2" data-testid="schedule-method">
-              Metode {asset?.method_label || "Garis lurus"}
-              {asset?.method === "declining_balance" ? ` ${asset?.declining_rate_pct}% per tahun` : ""}
-              {asset?.method === "units_of_production" ? ` · kapasitas ${asset?.units_total} ${asset?.unit_label || ""}` : ""}
-              {asset?.method_source === "aset" ? " · khusus aset ini" : asset?.method_source ? " · bawaan kategori" : ""}
-              {asset?.depreciation_start_period ? ` · mulai ${asset.depreciation_start_period}` : ""}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {bisaEstimasi && (
-              <button type="button" data-testid="schedule-estimate-btn" className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => onEstimate(asset)}>
-                <SlidersHorizontal size={12} aria-hidden="true" /> Ubah Estimasi
-              </button>
-            )}
-            {bisaPakai && (
-              <button type="button" data-testid="schedule-usage-btn" className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => onUsage(asset)}>
-                <Gauge size={12} aria-hidden="true" /> Catat Pemakaian
-              </button>
-            )}
-            <button data-testid="schedule-close-btn" className="icon-button" onClick={onClose} aria-label="Tutup"><X size={15} /></button>
-          </div>
+    <DetailPopup open onClose={onClose} testId="schedule-dialog" title={asset?.name || "Aset"} subtitle={asset?.number} badges={<AssetStatusPill asset={asset} />}
+      footer={adaKaki ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          {bisaPakai && <Button icon={Gauge} testId="schedule-usage-btn" onClick={() => onUsage(asset)}>Catat pemakaian</Button>}
+          {bisaEstimasi && <Button icon={SlidersHorizontal} testId="schedule-estimate-btn" onClick={() => onEstimate(asset)}>Ubah estimasi</Button>}
+          {aksi}
         </div>
-        <EstimateHistory asset={asset} methods={methods} />
-        {hasJournalBadge(asset?.gl_status) && (   /* PK-18 — jurnal perolehan, di bilahnya sendiri */
-          <div className="mb-2"><JournalStatusBar doc={asset} testId="schedule-journal-status" /></div>
+      ) : null}>
+      <div className="space-y-4 text-fs-13">
+        {alasan && (
+          <div className="notice-bar info" data-testid={`asset-block-${asset?.id}`}><Info size={16} className="shrink-0" aria-hidden="true" />
+            <span>{alasan}{asset?.status === "transferred" && tr.new_asset_number ? ` Aset penggantinya ${tr.new_asset_number}.` : ""}
+              {asset?.status === "transferred" && tr.settled ? " Pembayarannya sudah dicatat." : ""}</span></div>
         )}
-
+        {hasJournalBadge(asset?.gl_status) && <JournalStatusBar doc={asset} testId="schedule-journal-status" />}
         {asset?.disposal && (
-          <div className="notice-bar success mb-2" data-testid="schedule-disposal-info">
+          <div className="notice-bar info" data-testid="schedule-disposal-info"><Info size={16} className="shrink-0" aria-hidden="true" />
             <span>
-              Dilepas {fmtDate(asset.disposal.date)} · nilai jual {formatCurrency(asset.disposal.proceeds)} ·
-              nilai buku {formatCurrency(asset.disposal.book_value)} ·{" "}
-              <b>{asset.disposal.result === "gain" ? "Laba" : asset.disposal.result === "loss" ? "Rugi" : "Impas"} {formatCurrency(Math.abs(asset.disposal.gain_loss || 0))}</b>
-              {asset.disposal.je_number ? ` · JE ${asset.disposal.je_number}` : ""}
+              Dilepas {fmtDate(asset.disposal.date)}, nilai jual {formatCurrency(asset.disposal.proceeds)}, nilai buku {formatCurrency(asset.disposal.book_value)},{" "}
+              <b>{asset.disposal.result === "gain" ? "laba" : asset.disposal.result === "loss" ? "rugi" : "impas"} {formatCurrency(Math.abs(asset.disposal.gain_loss || 0))}</b>
+              {asset.disposal.je_number ? `, jurnal ${asset.disposal.je_number}` : ""}.
             </span>
           </div>
         )}
-
-        {loading ? (
-          <div className="grid gap-2" data-testid="schedule-loading">
-            {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-8 bg-kn-neutral-soft rounded animate-pulse" />)}
-          </div>
-        ) : schedule.length === 0 ? (
-          <div className="py-8 text-center text-fs-12 text-kn-text-2" data-testid="schedule-empty">
-            Jadwal penyusutan belum tersedia untuk aset ini.
-          </div>
-        ) : (
-          <div className="table-wrap max-h-[46vh] overflow-auto">
-            <table className="data-table head-wrap" data-testid="schedule-table">
-              <thead>
-                <tr>
-                  <th>Periode</th>
-                  <th className="text-right">Penyusutan</th>
-                  <th className="text-right">Akumulasi</th>
-                  <th className="text-right">Nilai Buku</th>
-                  <th>Status</th>
-                  <th>Jurnal</th>
-                </tr>
-              </thead>
-              <tbody>
-                {schedule.map((r) => {
-                  const je = entries.find((e) => e.period === r.period);
-                  // PK-23 — entri yang jurnalnya gagal/diproses BUKAN "terjurnal" (register belum memakainya)
-                  // G3-E2 — entri nol unit produksi = "Tanpa jurnal"; perkiraan pemakaian merata = "Perkiraan"
-                  const [cls, Icon, teks] = r.posted
-                    ? ["pill-success", CheckCircle2, r.gl_status === "not_required" ? "Tanpa Jurnal" : "Terjurnal"]
-                    : ["failed", "pending"].includes(r.gl_status) ? ["status-pending", Clock, journalStatusLabel(r.gl_status)]
-                      : r.estimated ? ["pill-muted", CalendarClock, "Perkiraan"] : ["pill-muted", CalendarClock, "Rencana"];
-                  return (
-                    <tr key={r.period} data-testid={`schedule-row-${r.period}`}>
-                      <td className="font-semibold text-kn-text whitespace-nowrap">{r.period}</td>
-                      <td className="text-right tabular-nums">{formatCurrency(r.amount)}</td>
-                      <td className="text-right tabular-nums text-kn-warning-text">{formatCurrency(r.accumulated)}</td>
-                      <td className="text-right tabular-nums font-semibold">{formatCurrency(r.book_value)}</td>
-                      <td>
-                        <span className={`status-pill ${cls} inline-flex items-center gap-1 whitespace-nowrap`}>
-                          <Icon size={12} aria-hidden="true" /> {teks}
-                        </span>
-                      </td>
-                      <td className="text-fs-12 text-kn-text-2 whitespace-nowrap">{je?.je_number || "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-    </DetailModal>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid={`asset-lokasi-${asset?.id}`}>
+          {isi.map(([k, v]) => <div key={k}><dt className="text-kn-text-2">{k}</dt><dd className="font-semibold">{v || "—"}</dd></div>)}
+        </dl>
+        <p data-testid="schedule-method"><span className="text-kn-text-2">Metode penyusutan: </span>{metode}</p>
+        <EstimateHistory asset={asset} methods={methods} />
+        <section>
+          <h4 className="mb-1 text-fs-14 font-bold">Jadwal penyusutan <span className="font-normal text-kn-text-2">{postedCount} dari {schedule.length} bulan sudah dijurnal</span></h4>
+          <ResponsiveTable testId="schedule-table" rows={schedule} loading={loading} rowKey="period" rowTestId={(r) => `schedule-row-${r.period}`} what="jadwal"
+            empty={<EmptyState compact testId="schedule-empty" title="Jadwal penyusutan belum tersedia untuk aset ini." />}
+            columns={[
+              { key: "period", header: "Bulan", mobile: "title", render: (r) => <b>{formatPeriod(r.period)}</b> },
+              { key: "amount", header: "Penyusutan (Rp)", align: "right", mobile: "amount", render: (r) => angkaRp(r.amount) },
+              { key: "accumulated", header: "Akumulasi (Rp)", align: "right", priority: 2, render: (r) => angkaRp(r.accumulated) },
+              { key: "book_value", header: "Nilai buku (Rp)", align: "right", priority: 1, render: (r) => angkaRp(r.book_value) },
+              { key: "status", header: "Status", mobile: "badge", render: (r) => {
+                // PK-23 — entri yang jurnalnya gagal/diproses BUKAN "terjurnal" (register belum memakainya)
+                // G3-E2 — entri nol unit produksi = "Tanpa jurnal"; perkiraan pemakaian merata = "Perkiraan"
+                const [tone, icon, teks] = r.posted ? ["success", "check", r.gl_status === "not_required" ? "Tanpa jurnal" : "Terjurnal"]
+                  : ["failed", "pending"].includes(r.gl_status) ? ["warning", "clock", journalStatusLabel(r.gl_status)]
+                    : ["neutral", "circle", r.estimated ? "Perkiraan" : "Rencana"];
+                return <StatusBadge tone={tone} icon={icon} label={teks} />;
+              } },
+              { key: "je", header: "Jurnal", mobile: "subtitle", render: (r) => entries.find((e) => e.period === r.period)?.je_number || "—" },
+            ]} />
+        </section>
+      </div>
+    </DetailPopup>
   );
 }
 

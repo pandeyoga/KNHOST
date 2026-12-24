@@ -166,22 +166,27 @@ test("Daftar: tabel baku; aset sudah pindah → Pindah PT & Lepas mati dengan al
       ASET({ id: "fa2", number: "KSC/FA-00002", gl_status: "failed", gl_error: "Akun 1-2100 nonaktif" }),
       ASET({ id: "fa3", number: "KSC/FA-00003" }),
     ], { count: 3, transferred: 1, transferred_book_value: 9000000, gross_cost: 420000000 });
-    const tabel = q("fa-table");
-    expect(tabel.className).toContain("data-table");
-    expect(tabel.className).toContain("head-wrap");
-    expect(tabel.querySelector("th:last-child").className).toContain("col-sticky-end");
+    expect((q("fa-table").matches("table") ? q("fa-table") : q("fa-table").querySelector("table")).className).toContain("data-table");
+    // G7-L5: aksi per baris di satu menu; alasan tombol mati tertulis di bawah namanya
+    await klik(q("asset-menu-fa1"));
     expect(q("transfer-btn-fa1").disabled).toBe(true);
     expect(q("dispose-btn-fa1").disabled).toBe(true);
-    expect(q("transfer-btn-fa1").className).toContain("btn-sm");
-    expect(q("asset-block-fa1").textContent).toContain("Aset ini sudah dipindahkan ke Kanda.");
+    expect(q("transfer-btn-fa1-alasan").textContent).toContain("Aset ini sudah dipindahkan ke Kanda.");
+    await klik(q("asset-menu-fa1"));
     expect(q("settle-transfer-fa1")).not.toBeNull();
     expect(q("asset-status-fa1").textContent).toContain("Pindah PT");
     expect(q("asset-status-fa1").querySelector("svg")).not.toBeNull();    // ikon + teks + warna
     // belum berjurnal → mati beralasan; aset biasa → aktif tanpa alasan
+    await klik(q("asset-menu-fa2"));
     expect(q("transfer-btn-fa2").disabled).toBe(true);
-    expect(q("asset-block-fa2").textContent).toContain("Jurnal perolehan belum terbit");
+    expect(q("transfer-btn-fa2-alasan").textContent).toContain("Jurnal perolehan belum terbit");
+    await klik(q("asset-menu-fa2"));
+    await klik(q("asset-menu-fa3"));
     expect(q("transfer-btn-fa3").disabled).toBe(false);
-    expect(q("asset-block-fa3")).toBeNull();
+    expect(q("transfer-btn-fa3-alasan")).toBeNull();
+    // klik baris = rincian aset; alasannya juga tertulis di sana
+    await klik(q("asset-row-fa1"));
+    expect(q("schedule-dialog")).not.toBeNull();
   });
 
 test("Kartu ringkasan: angka rupiah tidak dipotong (tanpa truncate; angka satu baris utuh)", async () => {
@@ -190,7 +195,7 @@ test("Kartu ringkasan: angka rupiah tidak dipotong (tanpa truncate; angka satu b
   expect(nilai.className).not.toContain("truncate");
   const angka = nilai.querySelector(".whitespace-nowrap");
   expect(angka && angka.textContent).toMatch(/^420\.000\.000/);
-  expect(q("summary-net-book-value-value").className).toContain("text-kn-text-2");   // nol tidak mendominasi
+  expect(q("summary-net-book-value-value").className).toContain("metric-zero");   // nol tidak mendominasi
 });
 
 test("Jalankan Penyusutan: jumlah gagal dijurnal ditampilkan", async () => {

@@ -92,7 +92,7 @@ test("U15 — galat muat: kotak merah + Coba lagi, teks kosong TIDAK tampil", as
 test("memuat: teks memuat, tanpa teks kosong", async () => {
   mockGet.mockImplementation(() => new Promise(() => {}));
   const { host } = await mount(<PostingFailuresView />);
-  expect(q(host, "pf-loading").textContent).toContain("Memuat daftar posting gagal…");
+  expect(q(host, "pf-table-loading").textContent).toContain("Memuat daftar posting gagal");   // kepala tabel tetap tampil
   expect(q(host, "pf-empty")).toBeNull();
 });
 
