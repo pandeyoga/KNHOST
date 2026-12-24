@@ -142,10 +142,13 @@ async def line_basis(od: Dict[str, Any], item: Dict[str, Any], prod: Optional[Di
                     "basis_note": (par or {}).get("error", "") or "item tanpa induk — PIC Special Order menentukan harga"})
     out["basis_label"] = BASIS_LABEL[out["basis"]]
     out["needs_pic"] = out["basis"] == "cost_margin"
-    out["loss"] = bool(cost and out["final_unit_price"] and out["final_unit_price"] < cost - 0.005)
-    out["margin_actual_pct"] = round((out["final_unit_price"] / cost - 1) * 100, 2) \
-        if cost and out["final_unit_price"] and not cost_incomplete else None
-    return out
+    return {**out, **laba(out["final_unit_price"], cost, cost_incomplete)}
+
+
+def laba(harga: float, biaya: float, belum_lengkap: bool = False) -> Dict[str, Any]:
+    """Rugi dan persen laba satu barang. Biaya belum lengkap → laba kosong; di bawah bagian yang pasti tetap rugi."""
+    return {"loss": bool(biaya and harga and harga < biaya - 0.005),
+            "margin_actual_pct": round((harga / biaya - 1) * 100, 2) if biaya and harga and not belum_lengkap else None}
 
 
 def loss_lines(pricing: Dict[str, Any]) -> List[str]:
@@ -154,8 +157,10 @@ def loss_lines(pricing: Dict[str, Any]) -> List[str]:
             f"{rupiah(r.get('cost_price') or 0)}" for r in rows or [] if r.get("loss")]
 
 
-async def warn_loss(od: Dict[str, Any], pricing: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """P2-K4 — harga Grade A induk di bawah biaya kontrak tidak diblokir; Manajer diberi peringatan rugi."""
+async def warn_loss(od: Dict[str, Any], pricing: Dict[str, Any], actor: Dict[str, Any], *, sebab: str = "Dikunci",
+                    ref: str = "") -> None:
+    """P2-K4 — harga Grade A induk di bawah biaya kontrak tidak diblokir; Manajer diberi peringatan rugi. `ref` = pembeda
+    kejadian sesudah kunci (ganti jalur), supaya tidak tertelan peringatan kunci harga yang belum dibaca."""
     rows = loss_lines(pricing)
     if not rows:
         return
@@ -164,8 +169,8 @@ async def warn_loss(od: Dict[str, Any], pricing: Dict[str, Any], actor: Dict[str
         await notif.create_addressed(
             roles=("manager",), entity_id=od.get("entity_id", ""), notif_type="special_order_price_loss",
             title=f"Harga {od.get('number')} di bawah biaya",
-            body=f"Dikunci {actor.get('name', '')} · {od.get('customer_name', '')}. " + "; ".join(rows),
-            severity="warning", link="special-orders", ref=f"odloss:{od['id']}")
+            body=f"{sebab} {actor.get('name', '')} · {od.get('customer_name', '')}. " + "; ".join(rows),
+            severity="warning", link="special-orders", ref=f"odloss:{od['id']}" + (f":{ref}" if ref else ""))
     except Exception:  # noqa: BLE001 — peringatan tidak boleh menggagalkan kunci harga
         pass
 
@@ -261,9 +266,7 @@ async def apply_nego(order: Dict[str, Any], idx: int, entry: Dict[str, Any], act
         ln.update({"final_unit_price": final_base, "price_per_unit": new_price,
                    "total": round(new_price * float(ln.get("quantity") or 0), 2), "negotiated": neg,
                    "basis": "negotiated", "basis_label": BASIS_LABEL["negotiated"],
-                   "loss": bool(cost and final_base < cost - 0.005),
-                   "margin_actual_pct": round((final_base / cost - 1) * 100, 2)
-                   if cost and not ln.get("cost_incomplete") else None})
+                   **laba(final_base, cost, bool(ln.get("cost_incomplete")))})
         total = round(sum(float(x.get("total") or 0) for x in lines), 2)
         sets = {"pricing.items": lines, "pricing.total": total, "total_amount": total}
         new_pricing = {**pr, "items": lines, "total": total}
@@ -272,9 +275,8 @@ async def apply_nego(order: Dict[str, Any], idx: int, entry: Dict[str, Any], act
         total = round(new_price * float(item.get("quantity") or 0), 2)
         sets = {"pricing.final_unit_price": final_base, "pricing.total": total, "pricing.negotiated": neg,
                 "pricing.basis": "negotiated", "pricing.basis_label": BASIS_LABEL["negotiated"],
-                "pricing.loss": bool(cost and final_base < cost - 0.005), "final_price": final_base, "total_amount": total,
-                "pricing.margin_actual_pct": round((final_base / cost - 1) * 100, 2)
-                if cost and not pr.get("cost_incomplete") else None}
+                "final_price": final_base, "total_amount": total,
+                **{f"pricing.{k}": v for k, v in laba(final_base, cost, bool(pr.get("cost_incomplete"))).items()}}
         new_pricing = {**pr, "final_unit_price": final_base, "total": total}
     await db.special_orders.update_one({"id": od_id}, {
         "$set": {**sets, "updated_at": now_iso()},

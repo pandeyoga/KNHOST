@@ -42,7 +42,7 @@ function RouteEditor({ n, can, busy, onSave }) {
       <KNSelect className="field !w-52 !py-1 text-[11px]" value={route} onValueChange={setRoute} disabled={locked || busy} placeholder="Pilih jalur"
         data-testid={`od-ful-route-select-${n.key}`} options={[{ value: "purchase", label: "Supplier (PR → PO)" }, { value: "makloon", label: "Makloon (PR → MKO)" }]} />
       {(deviation || ["both", "unmapped"].includes(n.source_mode)) && !locked && (
-        <input className="input !w-64 !py-1 text-[11px]" placeholder={deviation ? "alasan menyimpang dari default (wajib)" : "alasan memilih jalur"}
+        <input className="input !w-64 !py-1 text-[11px]" placeholder={deviation ? n.route_from === "pemenang" ? "alasan tidak memakai pemenang sample (wajib)" : "alasan menyimpang dari default (wajib)" : "alasan memilih jalur"}
           value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`od-ful-route-reason-${n.key}`} />
       )}
       {!locked && (
@@ -80,8 +80,8 @@ function NeedCard({ n, can, busy, onSave, onRealize, onCancel }) {
       </div>
       <p className="mt-0.5 text-[11px] text-[#6B6B73]" data-testid={`od-ful-route-info-${n.key}`}>
         {formatQty(n.quantity)} {n.unit}{n.quantity_base && n.base_unit !== n.unit ? ` (= ${formatQty(n.quantity_base)} ${n.base_unit})` : ""} · sumber master <b>{MODE[n.source_mode] || n.source_mode}</b>
-        {" · "}jalur <b>{n.route ? (n.route === "purchase" ? "Supplier" : "Makloon") : n.default_route ? `${n.default_route === "purchase" ? "Supplier" : "Makloon"} (default)` : "belum dipilih"}</b>
-        {n.state?.deviation && <span className="text-[#B45309]"> · menyimpang dari default: {n.state.reason}</span>}
+        {" · "}jalur <b>{n.route ? (n.route === "purchase" ? "Supplier" : "Makloon") : n.default_route ? `${n.default_route === "purchase" ? "Supplier" : "Makloon"} (${n.route_from === "pemenang" ? "ikut pemenang sample" : "default"})` : "belum dipilih"}</b>
+        {n.state?.deviation && <span className="text-[#B45309]"> · menyimpang dari {n.route_from === "pemenang" ? "pemenang sample" : "default"}: {n.state.reason}</span>}
         {n.supplier_name && ` · supplier pemenang uji ${n.supplier_name}`}
       </p>
       {n.blockers.length > 0 && n.status !== "realized" && <ul className="mt-1 list-disc pl-4 text-[11px] text-[#8A5A00]" data-testid={`od-ful-blockers-${n.key}`}>{n.blockers.map((b) => <li key={b}>{b}</li>)}</ul>}

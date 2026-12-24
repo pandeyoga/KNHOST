@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso, rupiah
 from services import uom_rules_service as uomr
+from services.od_biaya_service import JALUR_PEMENANG, biaya_barang, harga_beli, jenis_pemenang, lewat_makloon, samakan_dengan_jalur
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,7 @@ async def _default_route(product: Dict[str, Any]) -> Dict[str, Any]:
 async def needs(od: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Kebutuhan pemenuhan: satu per item (OD multi-item) atau satu `main` (OD lama)."""
     pricing = od.get("pricing") or {}
+    harga_kunci = (pricing.get("cost_at_lock") or pricing).get("cost_price")   # harga pemenang, bukan biaya jalur pengganti
     all_items = list(od.get("items") or [])
     # FE-01 lanjutan — item yang dibatalkan tidak lagi dipenuhi/dihargai.
     items = [it for it in all_items if it.get("status") != "cancelled"]
@@ -71,13 +73,13 @@ async def needs(od: Dict[str, Any]) -> List[Dict[str, Any]]:
             dec = await _item_decision(od, it["id"])
             if not dec and len(all_items) == 1:
                 dec = {k: pricing.get(k) for k in ("product_id", "product_sku", "supplier_id", "supplier_name", "contract_number", "sample_number")}
-                dec["price"] = pricing.get("cost_price")
+                dec["price"] = harga_kunci
             raw.append({"key": it["id"], "item_id": it["id"], "line_no": it.get("line_no"), "description": it.get("description", ""),
                         "quantity": float(it.get("quantity") or 0), "unit": it.get("unit") or "meter", "decision": dec or {}})
     else:
         ci = od.get("custom_item") or {}
         dec = {k: pricing.get(k) for k in ("product_id", "product_sku", "supplier_id", "supplier_name", "contract_number", "sample_number")}
-        dec["price"] = pricing.get("cost_price")
+        dec["price"] = harga_kunci
         if not dec.get("product_id"):
             dec["product_id"] = od.get("linked_product_id") or ""
         raw.append({"key": LEGACY_KEY, "item_id": "", "line_no": 1, "description": od.get("title") or ci.get("description", ""),
@@ -99,6 +101,13 @@ async def needs(od: Dict[str, Any]) -> List[Dict[str, Any]]:
             except uomr.UomRuleError:
                 jml_dasar = None   # aturan satuan belum ada: tidak ditebak 1:1
         dflt = await _default_route(prod) if prod else {"source_mode": "unmapped", "default_route": "", "template_id": "", "article": ""}
+        # G1-H — bawaan barang ini = jalur pemenang sample-nya bila berbeda dari bawaan artikel: satu artikel bisa punya
+        # warna yang dimenangkan pemasok dan warna yang dimenangkan pencelup. Artikel "keduanya"/belum diatur tetap dipilih.
+        jenis = await jenis_pemenang(dec)
+        menang = JALUR_PEMENANG.get(jenis, "")
+        ikut_pemenang = bool(menang and dflt["default_route"] and menang != dflt["default_route"])
+        dflt = {**dflt, "route_from": "pemenang" if ikut_pemenang else "artikel",
+                **({"default_route": menang} if ikut_pemenang else {})}
         st = dict(state_all.get(n["key"]) or {})
         if not st and n["key"] == LEGACY_KEY and od.get("linked_po_id"):
             st = {"route": "purchase", "legacy": True, "pr_id": od.get("linked_pr_id", ""), "pr_number": od.get("linked_pr_number", ""),
@@ -109,7 +118,7 @@ async def needs(od: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "spec_id": (prod or {}).get("spec_id", ""),
                     "supplier_id": dec.get("supplier_id", ""), "supplier_name": dec.get("supplier_name", ""),
                     "cost_price": float(dec.get("price") or 0), "contract_number": dec.get("contract_number", ""),
-                    "contract_id": dec.get("contract_id", ""), "partner_kind": dec.get("partner_kind", ""),
+                    "contract_id": dec.get("contract_id", ""), "partner_kind": jenis,
                     "sample_number": dec.get("sample_number", ""), **dflt,
                     "route": route, "effective_route": route or dflt["default_route"], "state": st})
     return out
@@ -217,6 +226,9 @@ async def _blockers(od: Dict[str, Any], n: Dict[str, Any]) -> List[str]:
                                                       if n["source_mode"] == "unmapped" else " — artikel bisa supplier atau makloon."))
     if n["effective_route"] == "purchase" and not n["supplier_id"]:
         out.append("Supplier pemenang belum diketahui untuk jalur supplier.")
+    elif n["effective_route"] == "purchase" and n.get("partner_kind") == "makloon":
+        out.append(f"Pemenang sample item ini mitra makloon ({n['supplier_name'] or 'pencelup'}), belum ada pemasok barang "
+                   "jadinya. Pilih jalur makloon, atau buat PR lalu pilih pemasoknya di Permintaan Pembelian.")
     from services import od_pricing_service as odp
     nego = await odp.nego_block(od)   # UAT 24 Okt (P2.4) — nego harga SO tertaut diputus dulu, baru PO/MKO
     if nego:
@@ -243,6 +255,13 @@ def denied_for(action: str):
 
 
 # ─── Pilih / ubah jalur ──────────────────────────────────────────────────────
+def _alasan_bawaan(n: Dict[str, Any], route: str) -> str:
+    """Jalur pemenang yang berbeda dari bawaan artikel: alasannya sudah ada (keputusan sample), tidak perlu diketik lagi."""
+    if n.get("route_from") != "pemenang" or route != n["default_route"]:
+        return ""
+    return f"Mengikuti pemenang sample {n.get('sample_number') or ''} ({n.get('supplier_name') or '-'})".replace("  ", " ")
+
+
 async def set_route(od: Dict[str, Any], key: str, route: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     await _require(actor, "choose_route", "memilih jalur pemenuhan")
     if route not in ROUTES:
@@ -255,10 +274,12 @@ async def set_route(od: Dict[str, Any], key: str, route: str, reason: str, actor
     if deviation:
         await _require(actor, "override_default", "menyimpang dari sumber default master")
         if not reason:
-            raise FulfillmentError(f"Default master artikel {n['article'] or n['product_sku']} adalah "
-                                   f"{ROUTE_LABEL[n['default_route']]} — tulis alasan memilih {ROUTE_LABEL[route]}.")
+            asal = (f"Pemenang sample item ini {n['supplier_name'] or n['product_sku']}, jalurnya" if n["route_from"] == "pemenang"
+                    else f"Default master artikel {n['article'] or n['product_sku']} adalah")
+            raise FulfillmentError(f"{asal} {ROUTE_LABEL[n['default_route']]} — tulis alasan memilih {ROUTE_LABEL[route]}.")
     if n["source_mode"] in ("both", "unmapped") and not reason:
         reason = f"Dipilih {actor.get('name', '')} (sumber master: {n['source_mode']})"
+    reason = reason or _alasan_bawaan(n, route)
     st = dict(n["state"])
     if st.get("route") == route:
         return st
@@ -304,6 +325,7 @@ async def set_route(od: Dict[str, Any], key: str, route: str, reason: str, actor
             await pr_svc.cancel_requisition(old_pr)
         except ValueError as exc:
             logger.info("[fulfillment.set_route] PR lama %s tidak dibatalkan: %s", old_pr, exc)
+    await samakan_dengan_jalur(od["id"], key, route, actor)
     return (await db.special_orders.find_one({"id": od["id"]}, {"_id": 0, "fulfillment": 1}))["fulfillment"][key]
 
 
@@ -381,6 +403,7 @@ async def _find_pr(od_id: str, key: str, st: Dict[str, Any]) -> Optional[Dict[st
 
 async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Dict[str, Any], warehouse_id: str,
                     *, submit_now: bool = True, est_price: float = 0, notes: str = "", needed_by: str = "") -> Dict[str, Any]:
+    await samakan_dengan_jalur(od["id"], n["key"], route, actor)   # bawaan yang baru dipastikan di sini ikut diperiksa
     pr = await _find_pr(od["id"], n["key"], n["state"])
     if not pr and n["key"] == LEGACY_KEY and od.get("linked_pr_id"):
         pr = await db.purchase_requisitions.find_one({"id": od["linked_pr_id"], "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0})
@@ -395,7 +418,7 @@ async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Di
         return pr
     from services import purchase_requisition_service as pr_svc
     from schemas import PurchaseRequisitionCreate, PurchaseRequisitionItem
-    reason = n["state"].get("reason") or ""
+    reason = n["state"].get("reason") or _alasan_bawaan(n, route)
     # Audit pola Lurik (22 Okt) — harga kontrak pemenang = per SATUAN DASAR produk; estimasi PR per SATUAN ITEM OD.
     est = float(est_price or 0) or round(await _cost_in_unit({**n, "route": route}, n["unit"], od.get("entity_id", "")), 2)
     pr = await pr_svc.create_requisition(PurchaseRequisitionCreate(
@@ -437,11 +460,12 @@ async def realize(od: Dict[str, Any], key: str, actor: Dict[str, Any], warehouse
         for d in ((fresh or {}).get("fulfillment") or {}).get(key, {}).get("docs") or []:
             if (await _doc_status(d)).get("active"):
                 return {"key": key, "skipped": "sudah terealisasi", "docs": fresh["fulfillment"][key]["docs"]}
-        if not n["route"]:   # default master dipakai — dicatat eksplisit
+        if not n["route"]:   # default master (atau jalur pemenang) dipakai — dicatat eksplisit
+            alasan = _alasan_bawaan(n, route)
             await _save(od["id"], key, {"route": route, "default_route": n["default_route"], "source_mode": n["source_mode"],
-                                        "reason": "", "deviation": False, "version": 1, "decided_by": actor.get("name", ""),
+                                        "reason": alasan, "deviation": False, "version": 1, "decided_by": actor.get("name", ""),
                                         "decided_at": now_iso(), "status": "planned"})
-            n["state"] = {**n["state"], "route": route, "version": 1}
+            n["state"] = {**n["state"], "route": route, "version": 1, "reason": alasan}
         await ensure_released(n, actor, od)
         await _renew(od["id"], key, token)
         from services import special_order_phase2 as p2
@@ -549,6 +573,7 @@ async def catat_mko_dari_pr(pr: Dict[str, Any], mko: Dict[str, Any], actor: Dict
     od, key = await _pesanan_dari_pr(pr)
     n = next((r for r in await needs(od) if r["key"] == key), None) if od else None
     if n:
+        await samakan_dengan_jalur(od["id"], key, "makloon", actor)
         await _catat_dokumen(od["id"], n, _dok_mko(mko, pr["id"], n), pr.get("number", ""), "makloon", actor)
 
 
@@ -612,20 +637,16 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
 
 
 async def _cost_in_unit(n: Dict[str, Any], unit: str, entity_id: str) -> float:
-    """Biaya barang (per satuan dasar produk) → per `unit` baris dokumen. Audit pola Lurik (22 Okt): dulu
-    harga per yard dipakai sebagai harga per meter bila satuan item OD ≠ satuan dasar produk.
-    G1-H (X1-04) — jalur makloon: bahan + jasa rencana makloon; dulu tarif per lot menjadi harga per yard."""
-    cost = float(n.get("cost_price") or 0)
-    if cost <= 0 or not n.get("product_id"):
-        return cost
+    """Biaya barang per `unit` baris dokumen. Jalur beli: harga kontrak langsung ke satuan dokumen (satuannya sama → angka
+    kontrak persis). Jalur makloon (G1-H X1-04): bahan + jasa rencana makloon per satuan dasar, dikonversi ke `unit`."""
+    if float(n.get("cost_price") or 0) <= 0 or not n.get("product_id"):
+        return float(n.get("cost_price") or 0)
     prod = await db.products.find_one({"id": n["product_id"]}, {"_id": 0}) or {}
-    from services.od_biaya_service import biaya_barang
+    if not lewat_makloon(n):
+        return (await harga_beli(n, prod, unit))[0] or 0.0
     cost = float((await biaya_barang(n, prod, entity_id))["cost_price"] or 0)
-    base = prod.get("base_unit") or ""
-    if not base or not unit or base.lower() == unit.lower():
-        return cost
     from services.pr_sourcing_service import price_in_unit
-    return await price_in_unit(prod, cost, base, unit)
+    return await price_in_unit(prod, cost, (prod.get("base_unit") or "").lower(), (unit or "").lower())
 
 
 async def _fix_po_price(po_id: str, n: Dict[str, Any], od: Dict[str, Any]) -> None:
@@ -638,7 +659,7 @@ async def _fix_po_price(po_id: str, n: Dict[str, Any], od: Dict[str, Any]) -> No
         if it.get("product_id") != n["product_id"]:
             continue
         cost = await _cost_in_unit({**n, "route": "purchase"}, it.get("unit") or n["unit"], od.get("entity_id", ""))
-        if abs(float(it.get("price") or it.get("unit_price") or 0) - cost) > 0.009:
+        if cost > 0 and abs(float(it.get("price") or it.get("unit_price") or 0) - cost) > 0.009:
             q = float(it.get("quantity") or 0)
             it.update({"price": cost, "unit_price": cost, "subtotal": round(cost * q, 2),
                        "contract_number": n["contract_number"] or it.get("contract_number", ""), "price_source": "special_order_contract"})
@@ -734,8 +755,8 @@ async def _realize_group(od: Dict[str, Any], group: List[Dict[str, Any]], actor:
         etas = []
         for n in group:
             if not n["route"]:
-                await _save(od["id"], n["key"], {"route": "purchase", "default_route": n["default_route"],
-                                                 "source_mode": n["source_mode"], "reason": "", "deviation": False,
+                await _save(od["id"], n["key"], {"route": "purchase", "default_route": n["default_route"], "deviation": False,
+                                                 "source_mode": n["source_mode"], "reason": _alasan_bawaan(n, "purchase"),
                                                  "version": 1, "decided_by": actor.get("name", ""),
                                                  "decided_at": now_iso(), "status": "planned"})
             await ensure_released(n, actor, od)
