@@ -34,8 +34,8 @@ Status: putaran 3 (perbaikan sesudah tinjauan ulang), menunggu tinjauan.
 - MongoDB asli, dua orang bersamaan (putaran 2): 16 dari 16 pemeriksaan lulus; jumlah dokumen hidup selalu pas, tidak ada kunci tertinggal.
 - Foto dilihat: form (1366, 1920, 390), daftar, rincian sales (1366, 390), panel "Beli sisa 40 yard", pilihan sebab, surat labdip berfoto.
 - Penjaga (putaran 3): pintu_status, doc_fence, atomic_claim, role_gate_api, scope_guard, ui_baku lolos.
-- Putaran 3: sapuan semua rute baca oleh tiga pembaca dan dua uji sisa beli gagal di kode lama, lulus sesudahnya. @@HIJAU@@ MongoDB asli: PO
-  dikurangi ke 60 selagi pencatatannya terhenti lalu dilanjutkan = 60; RFQ sisa 40 bersamaan tombol pesanan, 9 kali = 60 + 40. Foto dilihat.
+- Putaran 3: sapuan semua rute baca oleh tiga pembaca dan dua uji sisa beli gagal di kode lama; sesudahnya uji server 303, layar 71 lulus.
+  MongoDB asli: PO dikurangi ke 60 selagi pencatatannya terhenti lalu dilanjutkan = 60; RFQ bersamaan tombol pesanan, 9 kali = 60 + 40.
 - Belum dijalankan: `tests_mem` penuh, jest penuh, gate (bagian integrator).
 
 ## Dampak ke fitur lain
