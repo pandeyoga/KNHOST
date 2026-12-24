@@ -1,4 +1,7 @@
-"""Local filesystem storage wrapper (FASE 5 — keputusan owner: storage LOKAL).
+"""Satu pintu penyimpanan berkas: disk server, dan Cloudflare R2 bila pemilik menghidupkannya (G9-A).
+
+FASE 5 — keputusan owner: storage LOKAL. Itu tetap bawaannya: selama Cloudflare belum dihidupkan di Integrasi & Audit,
+semua fungsi di bawah hanya memakai disk. Bagian Cloudflare ada di `services/berkas_awan.py`; pemanggil tidak berubah.
 
 Helper upload/download attachment (bukti) yang dipakai ulang oleh banyak modul
 (price_approvals, sales_returns, so_approvals). DB tetap source-of-truth referensi
@@ -90,7 +93,13 @@ def validate_upload(filename: str, content_type: str, size: int, head: bytes = N
 def _put_sync(path: str, data: bytes, content_type: str) -> dict:
     target = _abs_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
+    # Ditulis ke berkas sementara lalu diganti namanya: proses yang mati di tengah tidak meninggalkan berkas terpotong.
+    sementara = target.parent / f".{uuid.uuid4().hex}.tmp"
+    try:
+        sementara.write_bytes(data)
+        os.replace(sementara, target)
+    finally:
+        sementara.unlink(missing_ok=True)
     return {"path": path, "size": len(data), "content_type": content_type}
 
 
@@ -113,11 +122,23 @@ async def init_storage():
 
 
 async def put_object(path: str, data: bytes, content_type: str) -> dict:
-    return await asyncio.to_thread(_put_sync, path, data, content_type)
+    from services import berkas_awan
+    if ".." in (path or "").split("/"):   # nama berkas tidak boleh menunjuk folder lain
+        raise ValueError("Path file tidak valid.")
+    hasil = await berkas_awan.tulis(path, data, content_type)
+    return hasil or await asyncio.to_thread(_put_sync, path, data, content_type)
 
 
 async def get_object(path: str):
-    return await asyncio.to_thread(_get_sync, path)
+    """Disk server dulu, lalu Cloudflare. Cloudflare putus = `PenyimpananTakTerhubung` (503), bukan "tidak ditemukan"."""
+    try:
+        return await asyncio.to_thread(_get_sync, path)
+    except FileNotFoundError:
+        from services import berkas_awan
+        data = await berkas_awan.baca(path)
+        if data is None:
+            raise
+    return data, MIME_BY_EXT.get(ext_of(path), "application/octet-stream")
 
 
 def _delete_sync(path: str) -> bool:
@@ -129,8 +150,10 @@ def _delete_sync(path: str) -> bool:
 
 
 async def delete_object(path: str) -> bool:
-    """KN-E30 — hapus berkas fisik (bukan hanya metadata)."""
-    return await asyncio.to_thread(_delete_sync, path)
+    """KN-E30 — hapus berkas fisik (bukan hanya metadata). Yang ada di Cloudflare pindah dulu ke `terhapus/`."""
+    from services import berkas_awan
+    hasil = await berkas_awan.hapus(path)
+    return await asyncio.to_thread(_delete_sync, path) if hasil is None else hasil
 
 
 _MAGIC = {"image/jpeg": (b"\xff\xd8\xff",), "image/png": (b"\x89PNG\r\n\x1a\n",), "image/gif": (b"GIF87a", b"GIF89a"),

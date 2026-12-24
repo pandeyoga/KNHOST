@@ -587,6 +587,10 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("created_at", D)],
         [("notification_id", A)],
     ],
+    # G9-A — antrean berkas ke Cloudflare (`_id` = path, jadi kembar tidak mungkin; indeks untuk pekerja & layar)
+    "sys_berkas_awan": [
+        [("status", A), ("coba_lagi_pada", A)],
+    ],
     # FASE F — R&D: spesifikasi & permintaan sample (labdip/proofing)
     "md_specs": [
         [("entity_id", A), ("created_at", D)],

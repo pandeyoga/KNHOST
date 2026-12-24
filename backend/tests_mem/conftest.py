@@ -43,6 +43,7 @@ CACHE_PROSES = [
     ("services.config_resolver", "_JATUH_TEMPO"),   # KF-T3 — waktu jatuh tempo jadwal pengaturan terdekat
     ("services.config_health", "_TREES"),            # KF-T3 — pohon sintaks berkas pemakai (pemeriksa kesehatan)
     ("services.payment_method_service", "_KAMUS"),   # PM-T1 — kamus kata lama → kode cara bayar
+    ("services.penyimpanan_awan", "_SIMPAN"),        # G9-A — pengaturan penyimpanan foto
 ]
 # Tanda "indeks sudah dibuat" per proses. Koleksi dihapus tiap modul, jadi tandanya ikut dipadamkan: kalau tidak, modul yang
 # kebetulan berjalan sesudah modul lain di pekerja yang sama tidak mendapat indeksnya (uji PRN M10 merah hanya di suite penuh).
