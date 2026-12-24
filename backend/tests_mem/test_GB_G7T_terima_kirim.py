@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -36,6 +37,19 @@ async def test_roll_sama_ditolak_di_pindai_kedua(klien, kepala_admin, db):
     assert r.status_code == 409 and "sudah diterima" in r.text
     r = await klien.post(f"/api/inbound/tasks/{t['id']}/scan-receive", json={**isi, "roll_id": "SUP-02"}, headers=kepala_admin)
     assert r.status_code == 200 and r.json()["received_qty"] == 80
+
+
+async def test_UANG03_jawaban_hilang_lalu_ditekan_lagi_satu_penerimaan(klien, kepala_admin, db):
+    """Tanpa nomor roll: hanya kunci kirim ulang yang membedakan "ditekan lagi" dari "roll berikutnya yang sama panjang"."""
+    p = await db.products.find_one({}, {"_id": 0})
+    t = await _tugas(db, flow_type="inbound", status="waiting_goods", product_id=p["id"], expected_qty=100, received_qty=0,
+                     unit=p.get("base_unit") or "meter", warehouse_id=(await db.warehouses.find_one({}))["id"], scan_log=[])
+    isi = {"product_id": p["id"], "actual_qty": 40}
+    for kunci, harap in (("terima-1", 40), ("terima-1", 40), ("terima-2", 80)):
+        r = await klien.post(f"/api/inbound/tasks/{t['id']}/scan-receive", json=isi, headers={**kepala_admin, "Idempotency-Key": kunci})
+        assert r.status_code == 200 and (await db.wms_tasks.find_one({"id": t["id"]}))["received_qty"] == harap, r.text
+    layar = (Path(__file__).resolve().parents[2] / "frontend/src/features/wms/InboundScanInterface.jsx").read_text(encoding="utf-8")
+    assert "niatTerima.send(" in layar and '"Idempotency-Key": kunci' in layar
 
 
 async def test_ambil_alih_hanya_kunci_terhenti_yang_menyimpan_niat(db):
@@ -95,3 +109,29 @@ async def test_dua_pelanjut_bersamaan_satu_yang_jalan(db):
     hasil = await asyncio.gather(*[niat.ambil_kunci("wms_tasks", t, "dispatch") for _ in range(4)], return_exceptions=True)
     assert sum(isinstance(h, dict) for h in hasil) == 1
     assert all(isinstance(h, (dict, HTTPException)) for h in hasil)
+
+
+async def test_retur_beli_mati_di_tengah_belah_roll_kainnya_tidak_hilang(aplikasi, db, monkeypatch):
+    """Induk sudah dipendekkan, potongannya belum lahir: dulu 30 m hilang dari catatan."""
+    from services import purchase_return_service as prs
+    from services import roll_service
+    p = await db.products.find_one({}, {"_id": 0})
+    rid, unit = f"r_{uuid.uuid4().hex[:8]}", p.get("base_unit") or "meter"
+    await db.inventory_rolls.insert_one({"id": rid, "roll_no": rid.upper(), "product_id": p["id"], "owner_entity_id": KSC, "warehouse_id": "wh_g7t",
+                                         "status": "available", "length_initial": 100.0, "length_remaining": 100.0, "unit": unit, "created_at": now_iso()})
+
+    async def mati(*a, **k):
+        raise RuntimeError("proses mati")
+    lahir = roll_service.insert_child_roll
+    monkeypatch.setattr(roll_service, "insert_child_roll", mati)
+    ret = {"id": f"pr_{rid}", "number": "RB-UJI", "supplier_name": "Uji"}
+    with pytest.raises(RuntimeError):
+        await prs._consume_return_rolls({"product_id": p["id"], "quantity": 30, "unit": unit, "roll_ids": [rid]}, "wh_g7t", KSC, ret)
+    monkeypatch.setattr(roll_service, "insert_child_roll", lahir)
+    b = (await db.inventory_rolls.find_one({"id": rid}))["belah_tertunda"][0]
+    b = b.get("$literal", b)   # DB tiruan tidak menghitung `$literal` di dalam larik; MongoDB menghitungnya
+    await db.inventory_rolls.update_one({"id": rid}, {"$set": {"belah_tertunda": [{**b, "at": _lalu(11)}]}})
+    assert await roll_service.lanjutkan_belah() == 1 and await roll_service.lanjutkan_belah() == 0
+    rs = await db.inventory_rolls.find({"product_id": p["id"], "warehouse_id": "wh_g7t"}, {"_id": 0}).to_list(None)
+    assert sorted((r["status"], r["length_remaining"]) for r in rs) == [("available", 70.0), ("returned_supplier", 30.0)]
+    assert not next(r for r in rs if r["id"] == rid).get("belah_tertunda")

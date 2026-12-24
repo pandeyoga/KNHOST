@@ -52,15 +52,16 @@ export default function SagaLocksPanel() {
   // G7-T — proses yang menyimpan niatnya bisa diteruskan dari langkah terakhir, tanpa melepas kunci.
   const resume = async (r) => {
     const key = `${r.collection}/${r.id}`;
+    const nama = r.number || COLL_LABEL[r.collection] || "ini";
     if (!(await askConfirm({
-      title: `Lanjutkan proses ${r.number || r.id}?`,
+      title: `Lanjutkan proses ${nama}?`,
       message: "Langkah yang belum sempat berjalan akan dituntaskan. Yang sudah tercatat tidak dicatat dua kali.",
       confirmLabel: "Lanjutkan",
     }))) return;
     setReleasing(key); setErr("");
     try {
       await axios.post(`${API}/saga-locks/${r.collection}/${r.id}/resume`);
-      notifySuccess("Proses dilanjutkan", `${r.number || r.id} sudah tuntas.`);
+      notifySuccess("Proses dilanjutkan", `${nama} sudah tuntas.`);
       load();
     } catch (e) { setErr(errMsg(e, "Proses belum bisa dilanjutkan.")); }
     finally { setReleasing(""); }

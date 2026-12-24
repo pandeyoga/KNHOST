@@ -50,6 +50,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "cancel_request_submit": "services.so_cancel_service:lepas_pengajuan",
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
+    "cash_advance_disburse": "services.cash_advance_service:lanjutkan_cair",
+    "reimburse_pay": "services.cash_advance_service:lanjutkan_reimburse",   # GJ-07
     "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08

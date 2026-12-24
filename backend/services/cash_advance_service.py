@@ -431,11 +431,33 @@ async def disburse_cash_advance(ca_id: str, payload, ctx: EntityContext, actor: 
         # CX-04 — klaim atomik (satu pencairan per PD) + resume: kas lama dari percobaan gagal DIPAKAI ULANG.
         from services import atomic_claim as _saga
         await _saga.claim(CA_COLL, ca_id, "cash_advance_disburse", precondition={"status": "approved"},
-                          actor=actor.get("name", ""))
+                          actor=actor.get("name", ""), niat={
+                              "isi": payload.model_dump(), "cash_type": rek["cash_type"], "account_id": rek["account_id"],
+                              "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
         try:
             return await _disburse_locked(ca_id, doc, payload, rek["cash_type"], entity_id, actor, rek["account_id"])
         finally:
             await _saga.release(CA_COLL, ca_id)
+
+
+async def lanjutkan_cair(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — pencairan yang prosesnya mati: kasnya sudah lahir → dituntaskan dengan kas itu; belum → kunci dilepas."""
+    from types import SimpleNamespace
+
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci(CA_COLL, doc, "cash_advance_disburse")
+    n = lk[_saga.LOCK]["niat"]
+    try:
+        if lk["status"] == "approved" and await _kas_lahir("cash_advance", lk["id"]):
+            return await _disburse_locked(lk["id"], lk, SimpleNamespace(**n["isi"]), n["cash_type"], lk["entity_id"], n["pelaku"], n["account_id"])
+        return {}
+    finally:
+        await _saga.release(CA_COLL, lk["id"], lk[_saga.LOCK]["token"])
+
+
+async def _kas_lahir(ref_type: str, ref_id: str) -> bool:
+    return bool(await db.cash_transactions.find_one({"ref_type": ref_type, "ref_id": ref_id, "status": {"$ne": "void"}}, {"_id": 1}))
 
 
 async def _disburse_locked(ca_id: str, doc: Dict[str, Any], payload, cash_type: str, entity_id: str,
@@ -1502,13 +1524,34 @@ async def pay_reimburse(stl_id: str, payload, ctx: EntityContext, actor: Dict[st
     from services import cash_ledger
     rek = await cash_ledger.periksa_rekening(doc["entity_id"], getattr(payload, "account_id", "") or "", cash_type)
     from services import atomic_claim as _saga
-    await _saga.claim(STL_COLL, stl_id, "reimburse_pay", precondition={"hutang_reimburse.status": "open"},
-                      actor=actor.get("name", ""))
+    lk = await _saga.claim(STL_COLL, stl_id, "reimburse_pay", precondition={"hutang_reimburse.status": "open"},
+                           actor=actor.get("name", ""), niat={"cash_type": cash_type, "txn_date": txn_date, "account_id": rek["account_id"],
+                                                              "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    return await _jalankan_reimburse(lk)
+
+
+async def lanjutkan_reimburse(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (GJ-07) — bayar kelebihan LPJ yang prosesnya mati: kasnya sudah lahir → dituntaskan; belum → kunci dilepas."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci(STL_COLL, doc, "reimburse_pay")
+    if await _kas_lahir("reimburse_payable", lk["id"]):
+        return await _jalankan_reimburse(lk)
+    await _saga.release(STL_COLL, lk["id"], lk[_saga.LOCK]["token"])
+    return {}
+
+
+async def _jalankan_reimburse(doc: Dict[str, Any]) -> Dict[str, Any]:
+    from services import atomic_claim as _saga
+    from services import cash_ledger
+    stl_id, hr, token = doc["id"], doc["hutang_reimburse"], doc[_saga.LOCK]["token"]
+    n = doc[_saga.LOCK]["niat"]
+    cash_type, txn_date, actor = n["cash_type"], n["txn_date"], n["pelaku"]
     try:
         try:   # PK-20 — rujukan (reimburse_payable, id LPJ) memberi id kas tetap: ulang memakai kas yang sama
             txn = await cash_ledger.create_cash(
                 entity_id=doc["entity_id"], direction="out", amount=_r(hr["amount"]), ref_type="reimburse_payable",
-                ref_id=stl_id, account_id=rek["account_id"], cash_type=cash_type, txn_date=txn_date,
+                ref_id=stl_id, account_id=n["account_id"], cash_type=cash_type, txn_date=txn_date,
                 category="reimburse karyawan", description=f"Bayar kelebihan LPJ {doc.get('number', '')}",
                 actor=actor.get("name", ""))
         except cash_ledger.CashPostingError as exc:
@@ -1528,7 +1571,7 @@ async def pay_reimburse(stl_id: str, payload, ctx: EntityContext, actor: Dict[st
                               "updated_at": now_iso()}),
             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     except Exception:
-        await _saga.release(STL_COLL, stl_id)
+        await _saga.release(STL_COLL, stl_id, token)
         raise
     await audit(actor.get("name", ""), "reimburse_paid", "cash_advance_settlement", stl_id,
                 {"amount": hr["amount"], "cash_txn_id": txn["id"]})

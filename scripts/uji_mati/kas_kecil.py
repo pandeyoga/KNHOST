@@ -1,5 +1,5 @@
 """Titik mati uang muka karyawan & kas kecil (GJ-07, KB-10).
-    kas_kecil.py lpj|sisa|reimburse|anulir [k,k,…]"""
+    kas_kecil.py cair|lpj|sisa|reimburse|anulir [k,k,…]"""
 import sys
 
 from alur import *  # noqa: F403
@@ -18,7 +18,7 @@ def AKUN():
     return {"cash_type": "kas_kecil", "txn_date": hari(0), "account_id": KAS}
 
 
-def lpj(belanja, setuju=False):
+def lpj(belanja, setuju=False, cair=True):
     """Uang muka 10.000 cair, pertanggungjawaban `belanja` diajukan (dan disetujui)."""
     # DB uji: uang muka putaran sebelumnya tidak boleh menahan pengajuan baru (batas satu uang muka per orang)
     mdb.cash_advances.update_many({}, {"$set": {"status": "cancelled"}})
@@ -30,6 +30,8 @@ def lpj(belanja, setuju=False):
         if mdb.cash_advances.find_one({"id": i})["status"] == "approved":
             break
         P(f"/cash-advances/{i}/approve")
+    if not cair:
+        return {"pd": i}
     P(f"/cash-advances/{i}/disburse", AKUN())
     s = P("/cash-advance-settlements", {"cash_advance_id": i, "divisi": "Umum", "periode": hari(0)[:7], "dibuat_oleh": "uji", "expense_lines": [
         {"date": hari(0), "description": "uji", "category": "petty_cash_lain", "amount": belanja}]})["id"]
@@ -54,12 +56,16 @@ def lihat(c):
     if c.get("pe"):
         d = mdb.petty_expenses.find_one({"id": c["pe"]})
         return {**out, "pe": (d["status"], "saga_lock" in d)}
-    d, p = mdb.cash_advance_settlements.find_one({"id": c["lpj"]}), mdb.cash_advances.find_one({"id": c["pd"]})
+    p = mdb.cash_advances.find_one({"id": c["pd"]})
+    if "lpj" not in c:
+        return {**out, "pd": (p["status"], "saga_lock" in p, bool(p.get("disbursement")))}
+    d = mdb.cash_advance_settlements.find_one({"id": c["lpj"]})
     return {**out, "lpj": (d["status"], d.get("gl_status"), (d.get("sisa_dikembalikan") or {}).get("status"), (d.get("hutang_reimburse") or {}).get("status")),
             "pd": p["status"]}
 
 
 A = {
+    "cair": (lambda: lpj(0, cair=False), lambda c: ("POST", f"/cash-advances/{c['pd']}/disburse", AKUN(), {"ent": E_})),
     "lpj": (lambda: lpj(8000), lambda c: ("POST", f"/cash-advance-settlements/{c['lpj']}/approve", {}, {"ent": E_})),
     "sisa": (lambda: lpj(8000, True), lambda c: ("POST", f"/cash-advance-settlements/{c['lpj']}/return-remainder", AKUN(), {"ent": E_, "key": "ss" + c["lpj"]})),
     "reimburse": (lambda: lpj(13000, True), lambda c: ("POST", f"/cash-advance-settlements/{c['lpj']}/pay-reimburse", AKUN(), {"ent": E_, "key": "rb" + c["lpj"]})),

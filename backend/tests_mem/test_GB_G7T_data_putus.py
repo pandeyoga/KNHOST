@@ -30,7 +30,7 @@ async def _kunci(db, pid, aksi, menit=11, **niat):
 # ── KB-09 — kunci pasangan antar-PT ──────────────────────────────────────────────────────────────────────────────────
 async def test_KB09_konfirmasi_mati_sesudah_status_dilanjutkan_penyapu(aplikasi, db):
     from services import niat
-    await db.interco_transactions.insert_many(_pasangan("k9a", status="confirmed", gl_status="pending", updated_at=_lalu(11)))
+    await db.interco_transactions.insert_many([{**x, "gl_status": "pending", "updated_at": _lalu(11)} for x in _pasangan("k9a", "confirmed")])
     await _kunci(db, "k9a", "interco_confirm", menit=2)
     await niat.sapu()   # masih berjalan: tidak disentuh
     assert await db.journal_entries.count_documents({"source_id": {"$regex": "^k9a:"}}) == 0
@@ -56,7 +56,7 @@ async def test_KB09_batal_mati_sebelum_status_diteruskan_dengan_alasan_aslinya(a
 async def test_KB09_aksi_lain_menuntaskan_kunci_mati_dulu(aplikasi, db):
     """Konfirmasi mati sesudah status; orang lain membatalkan: jurnal konfirmasi terbit dulu, lalu dibalik."""
     from services import interco_service as ics
-    await db.interco_transactions.insert_many(_pasangan("k9c", status="confirmed", gl_status="pending"))
+    await db.interco_transactions.insert_many([{**x, "gl_status": "pending"} for x in _pasangan("k9c", "confirmed")])
     await _kunci(db, "k9c", "interco_confirm")
     await ics.cancel("k9c_s", "Budi", "salah pilih PT")
     assert await _pembalik(db, "k9c") == 2 and await _neto(db, "k9c") == {}
@@ -164,3 +164,14 @@ async def test_skrip_data_putus_lihat_dulu_terapkan_balik(aplikasi, db, capsys):
 
     await sk.jalankan(db, _arg(apply=True, undo=True))
     assert await potret() == awal
+
+
+async def test_KB15_makloon_pesanan_khusus_yang_sudah_lahir_dipakai_lagi(aplikasi, db):
+    """Order makloonnya sudah lahir tetapi proses putus sebelum tercatat di pesanan: ulangi memakai yang itu."""
+    from services import special_order_fulfillment as sof
+    await db.makloon_orders.insert_one({"id": "mko_kb15", "mko_number": "MKO-KB15", "status": "draft"})
+    await db.purchase_requisitions.insert_one({"id": "pr_kb15", "number": "PR-KB15", "items": [
+        {"line_no": 1, "realizations": [{"type": "makloon_order", "ref_id": "mko_kb15", "ref_number": "MKO-KB15", "qty": 10}]}]})
+    n = {"key": "k", "item_id": "i", "product_id": "p", "quantity": 10, "unit": "yard"}
+    d = await sof._realize_mko({"id": "od_kb15", "number": "OD-KB15"}, n, "pr_kb15", {"name": "uji"})
+    assert d["id"] == "mko_kb15" and (await db.makloon_orders.find_one({"id": "mko_kb15"}))["special_order_id"] == "od_kb15"

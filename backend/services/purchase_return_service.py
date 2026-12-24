@@ -1019,16 +1019,19 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
                     continue
                 take, piece_id, parent_id = round(rlen, 2), r["id"], None
             else:
+                from services.roll_service import tanda_belah
+                child = {**r, "id": new_id("roll"), "length_initial": take, "length_remaining": take,
+                         "status": RETURNED_STATUS, "returned_ref": ref, "returned_from_status": r["status"],
+                         "is_remnant": False, "created_at": now_iso(), "updated_at": now_iso()}
                 won = await db.inventory_rolls.find_one_and_update(
                     {**q, "id": r["id"], "status": r["status"], "$expr": {"$gte": [_FREE_LEN, take - 0.001]}},
                     [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                                "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
+                               "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
+                                                                    [{"$literal": tanda_belah(child, r, ret["id"])}]]},
                                "updated_at": now_iso()}}], projection={"_id": 0, "id": 1})
                 if not won:
                     continue
-                child = {**r, "id": new_id("roll"), "length_initial": take, "length_remaining": take,
-                         "status": RETURNED_STATUS, "returned_ref": ref, "returned_from_status": r["status"],
-                         "is_remnant": False, "created_at": now_iso(), "updated_at": now_iso()}
                 child = await insert_child_roll(child, r)
                 piece_id, parent_id = child["id"], r["id"]
             mov_id = new_id("mov")

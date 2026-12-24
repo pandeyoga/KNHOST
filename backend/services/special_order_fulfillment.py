@@ -578,7 +578,7 @@ async def _realize_mko(od, n, pr_id, actor) -> Optional[Dict[str, Any]]:
     from services import pr_sourcing_service as srcg
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "items": 1, "number": 1})
     line = ((pr or {}).get("items") or [{}])[0]
-    rz = [r for r in line.get("realizations") or [] if r.get("kind") == "makloon_order"]
+    rz = [r for r in line.get("realizations") or [] if r.get("type") == "makloon_order"]
     mko = await db.makloon_orders.find_one({"id": rz[-1]["ref_id"], "status": {"$nin": list(MKO_DEAD)}},
                                            {"_id": 0, "id": 1, "mko_number": 1}) if rz else None
     if not mko:

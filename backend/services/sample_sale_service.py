@@ -19,7 +19,7 @@ import logging
 from core_utils import new_id, now_iso, rupiah, safe_doc
 from db import db
 from services import atomic_claim as _saga
-from services.roll_service import insert_child_roll, rebuild_balance
+from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
 
 logger = logging.getLogger(__name__)
 
@@ -464,6 +464,12 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
                             "message": f"Roll ini bukan saran FIFO ({task.get('suggested_roll_no')}). Isi alasan mengapa roll lain dipotong."})
     # INV-ATOMIC-01 — klaim tugas SEBELUM roll dipotong / SO ditulis.
     await _saga.claim("wms_tasks", task_id, "sample_cut", precondition={"status": {"$in": ["created", "picking"]}}, actor=actor.get("name", ""))
+    now = now_iso()
+    child = dict(roll)
+    child.update({"id": new_id("roll"), "length_initial": take, "length_remaining": take, "status": "reserved",
+                  "reserved_ref": {"type": "sales_order", "id": order["id"]}, "earmarked_for": None,
+                  "is_remnant": False, "is_sample_cut": True, "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"),
+                  "created_at": now, "updated_at": now})
     # FIX-3b (CUT-1, STM-OUT-6) — CAS terhadap PANJANG BEBAS (sisa − reservasi potong SO lain) dan pengurangan +
     # pembulatan dalam SATU update (pipeline) — dulu filter hanya sisa fisik lalu pembulatan ditulis terpisah tanpa CAS.
     parent = await db.inventory_rolls.find_one_and_update(
@@ -472,6 +478,8 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
         [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                    "length_initial": {"$round": [{"$subtract": [{"$ifNull": ["$length_initial", "$length_remaining"]},
                                                                 take]}, 2]},
+                   "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
+                                                        [{"$literal": tanda_belah(child, roll, order["id"])}]]},
                    "updated_at": now_iso()}}],
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not parent:
@@ -481,12 +489,6 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
     rem = round(float(parent.get("length_remaining") or 0), 2)
     from services.roll_service import apply_remnant_rule   # FIX-3b (CUT-4) — satu aturan sisa potong SO & sample
     await apply_remnant_rule(roll["id"], roll["product_id"], roll.get("owner_entity_id") or "")
-    now = now_iso()
-    child = dict(roll)
-    child.update({"id": new_id("roll"), "length_initial": take, "length_remaining": take, "status": "reserved",
-                  "reserved_ref": {"type": "sales_order", "id": order["id"]}, "earmarked_for": None,
-                  "is_remnant": False, "is_sample_cut": True, "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"),
-                  "created_at": now, "updated_at": now})
     child = await insert_child_roll(child, roll)   # P-1: potongan lahir TANPA tag
     await db.inventory_movements.insert_one({
         "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
