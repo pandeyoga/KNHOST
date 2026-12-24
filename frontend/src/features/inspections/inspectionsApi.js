@@ -113,6 +113,16 @@ export async function startInspection(id) {
   return r.data || null;
 }
 
+/** G3-C — petugas lain sudah mengisi roll ini sesudah layar dibuka (409 `BARIS_BERUBAH`) → hasilnya; selain itu `null`. */
+export const hasilLain = (e) => { const d = e?.response?.data?.detail; return d?.code === "BARIS_BERUBAH" ? d.tercatat || {} : null; };
+export const kalimatHasilLain = (t, tombol = "Simpan") => {
+  const isi = [t.grade && `grade ${t.grade}`, t.points !== undefined && t.points !== null && `${t.points} poin`, t.decision && (t.decision === "tolak" ? "tidak lolos" : "lolos"),
+    t.color_result && `warna ${INS_COLOR_LABEL[t.color_result] || t.color_result}`, t.handfeel_result && `handfeel ${INS_HANDFEEL_LABEL[t.handfeel_result] || t.handfeel_result}`, t.remark].filter(Boolean).join(", ");
+  return `${t.by || "Petugas lain"} sudah memeriksa roll ini sesudah Anda membukanya${isi ? `: ${isi}` : ""}. Tekan ${tombol} sekali lagi bila hasil Anda yang dipakai, atau muat ulang untuk memakai hasil itu.`;
+};
+/** Tanda hasil yang sudah terlihat di layar ini; server menolak bila sementara itu ada hasil lain. */
+export const sudahTerlihat = (line) => [line?.qc_at, line?.md_quality_at].filter(Boolean);
+
 export async function inspectLine(id, lineId, payload) {
   const r = await axios.post(`${API}/inspections/${id}/lines/${lineId}/inspect`, payload);
   return r.data || null;

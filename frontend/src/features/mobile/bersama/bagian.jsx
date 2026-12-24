@@ -45,6 +45,13 @@ export function useMuat(url, { params, topik = null, saring = null } = {}) {
   }, [url, kunci]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setIsi((x) => ({ ...x, data: null, galat: null })); lalu.current = []; muat(); }, [muat]);
   useLive(topik || [], (o) => muat(o), { anyEntity: true });
+  useEffect(() => {   // yang tampil data simpanan HP: diambil lagi begitu tersambung, supaya "Belum ada sinyal" tidak tertinggal
+    if (!isi.tersimpan) return undefined;
+    const lagi = () => muat({ quiet: true });
+    window.addEventListener("online", lagi);
+    const t = setInterval(lagi, 10000);
+    return () => { window.removeEventListener("online", lagi); clearInterval(t); };
+  }, [isi.tersimpan, muat]);
   return { ...isi, baris: barisDari(isi.data), memuat: Boolean(url) && !isi.data && !isi.galat, muat, segar: (id) => freshClass(freshIds, id) };
 }
 
@@ -126,13 +133,18 @@ export function TombolBawah({ children, testId = "tombol-bawah" }) {
 }
 
 /** Rincian di atas daftar: judulnya di kepala layar, Kembali HP menutupnya, dan daftar kembali ke tempat semula. */
+let rincianTerakhir = 0;
 export function Subhalaman({ judul, onTutup, children, testId }) {
-  useSubpageBack(onTutup, true, judul);
+  const ditutup = useRef(false);
+  useSubpageBack(() => { ditutup.current = true; onTutup(); }, true, judul);
   useEffect(() => {
     const layar = document.querySelector(".m-main");
     const semula = layar?.scrollTop || 0;
+    rincianTerakhir += 1;
+    const ini = rincianTerakhir;
     layar?.scrollTo?.(0, 0);
-    return () => { requestAnimationFrame(() => layar?.scrollTo?.(0, semula)); };
+    // Rincian lain langsung menggantikannya (SPK → roll): layar baru itu mulai dari atas, bukan dari tempat gulir layar sebelumnya.
+    return () => { requestAnimationFrame(() => { if (ditutup.current || rincianTerakhir === ini) layar?.scrollTo?.(0, semula); }); };
   }, []);
   return <div className="space-y-3" data-testid={testId}>{children}</div>;
 }

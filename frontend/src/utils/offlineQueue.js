@@ -2,7 +2,7 @@ import axios from "axios";
 import { API } from "../services/apiClient";
 import { apiErrorText } from "./apiError";
 import { kalimatTercatat, keteranganDari } from "../services/putarUlang";
-import { belumPasti, catatPengirim, dariFormBaru, kunciTerakhir, kunciTertahan, lepasKunci, lupakanPengirim, tahanKunci } from "./intentKeys";
+import { belumPasti, catatPengirim, dariFormBaru, kodeGalat, kunciTerakhir, kunciTertahan, lepasKunci, lupakanPengirim, tahanKunci } from "./intentKeys";
 import { buangFoto, fotoDititip, pasangFoto, titipIsi } from "./fotoTitipan";
 
 /**
@@ -19,6 +19,8 @@ import { buangFoto, fotoDititip, pasangFoto, titipIsi } from "./fotoTitipan";
  * Butir ber-`tanya` (kuncinya dari form lama) yang ternyata sudah tercatat juga tidak ditulis berhasil begitu saja.
  * G3-C — kiriman bertanda `titip`: isi foto (`data.photos[].data`) tidak ditulis di antrean, melainkan dititip di `fotoTitipan` dan
  * dipasang lagi saat dikirim.
+ * G3-C — orang lain sudah mengerjakan barang yang sama (`BENTROK`): server menolak, dan pemakainya memilih hasil mana yang
+ * dipakai ("Perlu diperiksa ulang"). Mengirim lagi begitu saja tidak ditawarkan karena pasti ditolak lagi.
  */
 const Q_KEY = "kn_offline_queue";
 const R_KEY = "kn_offline_results";
@@ -78,6 +80,14 @@ export function tertahan(q = pending()) {
   return out;
 }
 
+/** Kode penolakan → tulisan pilihannya, dan isi kiriman bila tetap mau dipakai (`d` = isi lama, `g` = galatnya). Hasil roll yang tidak
+ *  difoto menyebutnya terang-terangan (`photos: []`), supaya foto petugas lain tidak menempel ke hasil ini. */
+const BENTROK = {
+  BARIS_BERUBAH: { ya: "Pakai hasil saya", tidak: "Pakai yang tercatat", isi: (d, g) => ({ photos: [], ...d, seen: [...(d.seen || []), g.tercatat?.at].filter(Boolean) }) },
+  RAK_BERUBAH: { ya: "Tetap taruh di sini", tidak: "Biarkan di rak itu", isi: ({ seen_bin_id: _lama, ...d }) => d },
+};
+export const bentrok = (it) => (it?.galat && BENTROK[it.galat.kode]) || null;
+
 let syncing = false;
 let mintaLagi = false;
 let pengingat = null;
@@ -134,7 +144,7 @@ export async function syncQueue() {
         if (sebentar && ke < PALING_BANYAK_COBA) {   // dokumennya sedang diproses: aksi lain jalan terus
           ubah(it.key, (x) => ({ ...x, percobaan: ke, catatan: "Masih diproses server. Dicoba lagi otomatis." }));
           lewat.add(it.key); cobaNanti(ke);
-        } else tandai(it, { status, pasti: !belumPasti(e), detail });
+        } else tandai(it, { status, pasti: !belumPasti(e), detail, kode: kodeGalat(e), ...(e.response?.data?.detail?.tercatat ? { tercatat: e.response.data.detail.tercatat } : {}) });
       }
     }
   } finally { syncing = false; }
@@ -154,6 +164,13 @@ export async function perbaikiIsi(key, { data, params, baris }) {
   const baru = newKey();
   ubah(key, (it) => ({ ...it, data, params, ...(baris ? { baris } : {}), key: baru, galat: it.galat ? { ...it.galat, pasti: false } : null }));
   return kirimLagi(baru);
+}
+
+/** Kiriman yang bentrok tetap dipakai, sesudah pemakainya melihat hasil yang sudah tercatat. */
+export async function tetapKirim(key) {
+  const it = pending().find((x) => x.key === key);
+  const b = bentrok(it);
+  return b ? perbaikiIsi(key, { data: b.isi(it.data, it.galat), params: it.params, baris: it.baris }) : null;
 }
 
 /** POST dengan Idempotency-Key; bila jaringan putus → masuk antrean, kembalikan {queued:true}.
