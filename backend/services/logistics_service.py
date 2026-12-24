@@ -82,11 +82,11 @@ async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     q = {**scope, "logistics_id": {"$in": [None, ""]}}
     rows = await db.shipments.find(q, {"_id": 0, "rolls": 0}).sort("created_at", -1).to_list(500)
     out = []
+    from services.muat_data import peta_dokumen   # G5-D — pesanan dibaca sekaligus (dulu satu kueri per surat jalan)
+    pesanan = await peta_dokumen("sales_orders", [r.get("order_id") for r in rows], (
+        "customer_name", "shipping_address", "customer_id", "fulfillment_method", "pickup_date", "delivery_date"))
     for r in rows:
-        so = await db.sales_orders.find_one({"id": r.get("order_id")},
-                                            {"_id": 0, "customer_name": 1, "shipping_address": 1,
-                                             "customer_id": 1, "fulfillment_method": 1, "pickup_date": 1,
-                                             "delivery_date": 1})
+        so = pesanan.get(r.get("order_id"))
         pickup = _is_pickup_order(so)
         r["customer_name"] = (so or {}).get("customer_name") or r.get("customer_name", "")   # kirim balik retur: tanpa pesanan
         r["fulfillment_method"] = "ambil" if pickup else "kirim"
@@ -99,6 +99,18 @@ async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     # G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (`shipment_ids` = semua baris barangnya), bukan per baris barang.
     from services.shipment_load_service import group_rows
     return group_rows(out)
+
+
+async def jumlah_belum_diangkut(scope: Dict[str, Any]) -> int:
+    """G5-D — jumlah nomor Surat Jalan yang belum diangkut (kunci muatan = `shipment_load_service.load_key`). Daftarnya memuat 500
+    baris terbaru, jadi menghitung isi daftar berhenti di situ."""
+    def isi(kolom: str, lain: Any) -> Dict[str, Any]:
+        return {"$cond": [{"$in": [{"$ifNull": [f"${kolom}", ""]}, [""]]}, lain, f"${kolom}"]}
+    r = await db.shipments.aggregate([
+        {"$match": {**scope, "logistics_id": {"$in": [None, ""]}}},
+        {"$group": {"_id": {"pt": {"$ifNull": ["$entity_id", ""]}, "no": isi("shipment_no", isi("batch_id", "$id"))}}},
+        {"$count": "n"}]).to_list(1)
+    return r[0]["n"] if r else 0
 
 
 def _tujuan(ship: Dict[str, Any], so: Optional[Dict[str, Any]]) -> Any:
@@ -426,7 +438,7 @@ async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entit
         "total": sm["total"], "late": sm["late"],
         "kpi": {
             "active": len(active),
-            "unassigned_sj": len(unassigned),
+            "unassigned_sj": await jumlah_belum_diangkut(shipment_scope),
             "waiting_pickup": sum(1 for r in active if r["mode"] == "self_pickup"),
             "in_transit": sm["counts"].get("in_transit", 0),
             "eta_today": sum(1 for r in active if r.get("eta") == today),
