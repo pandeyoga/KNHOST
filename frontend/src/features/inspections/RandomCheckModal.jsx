@@ -5,12 +5,14 @@ import axios, { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import { apiText, createRandomCheck } from "./inspectionsApi";
+import useIntentKey from "../../hooks/useIntentKey";
 
 export default function RandomCheckModal({ open, onClose, meta, onCreated }) {
   const [warehouses, setWarehouses] = useState([]);
   const [form, setForm] = useState({ warehouse_id: "", count: 3, assigned_to: "", remark: "", scan_code: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const intent = useIntentKey("cek-acak");
 
   useEffect(() => {
     if (!open) return;
@@ -26,7 +28,8 @@ export default function RandomCheckModal({ open, onClose, meta, onCreated }) {
   async function simpan() {
     setBusy(true); setErr("");
     try {
-      const doc = await createRandomCheck({ ...form, count: Number(form.count) || 3 });
+      const isi = { ...form, count: Number(form.count) || 3 };
+      const doc = await intent.send(isi, (kunci) => createRandomCheck(isi, kunci));
       onCreated?.(doc);
     } catch (e) {
       setErr(apiText(e, "Gagal membuat random check."));

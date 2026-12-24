@@ -12,6 +12,7 @@ import useDomainEnums from "../../hooks/useDomainEnums";
 import RollInspectionModal from "./RollInspectionModal";
 import { apiText, createQc4point } from "../inspections/inspectionsApi";
 import QcPlanPanel from "./QcPlanPanel";
+import useIntentKey from "../../hooks/useIntentKey";
 import useListSearch from "@/hooks/useListSearch";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ReturnRemedyChoice, { remedyProblem } from "./ReturnRemedyChoice";   // FIX-6 (D2) — ganti barang / potong tagihan
@@ -58,6 +59,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
   const srch = useListSearch(rows, null, { testId: "qc-queue", placeholder: "Cari SKU / produk / roll / GRN…" });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const intentQc4 = useIntentKey("qc4");
   const [toast, setToast] = useState("");
   const [active, setActive] = useState(null);   // task being inspected
   const [roll4pTask, setRoll4pTask] = useState(null);  // task for 4-point roll inspection
@@ -257,7 +259,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
                         </button>
                         {/* Trial 22 Okt (F3) — QC 4-point satu pintu: SPK QC 4-point (Lembar Inspect), bukan form roll terpisah. */}
                         <button data-testid={`qc-4point-btn-${i}`} className="btn-secondary btn-sm"
-                                onClick={() => createQc4point({ task_id: t.id }).then((d) => d && onOpenSpk?.(d)).catch((e) => setError(apiText(e, "Gagal membuat SPK QC 4-point.")))}>
+                                onClick={() => intentQc4.send({ task_id: t.id }, (kunci) => createQc4point({ task_id: t.id }, kunci)).then((d) => d && onOpenSpk?.(d)).catch((e) => setError(apiText(e, "Gagal membuat SPK QC 4-point.")))}>
                           <ShieldCheck size={12} /> SPK QC 4-point
                         </button>
                       </>

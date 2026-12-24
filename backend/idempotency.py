@@ -107,7 +107,10 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        # (posting juga CAS draf → posting: kirim ulang tanpa kunci → 409, roll tidak ganda).
                        "/api/inventory/manual-receipts",
                        # ADAPTASI P1b — Barang Keluar Manual: buat draf / posting / batal dikirim ulang = satu tulisan.
-                       "/api/inventory/manual-issues")
+                       "/api/inventory/manual-issues",
+                       # G3-A — retur ke pemasok dan SPK QC (4-point, cek acak) yang dibuat satu kali untuk beberapa PT:
+                       # kirim ulang = dokumen yang sama, bukan satu set lagi.
+                       "/api/purchase-returns", "/api/inspections/qc-4point", "/api/inspections/random-check")
 #: CR-T1 — jalur ber-id di tengah yang tidak bisa dinyatakan sebagai awalan (`/api/customers/{id}/credit-profile-requests`:
 #: mengajukan perubahan kredit). Dicocokkan penuh terhadap jalur permintaan.
 IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-requests/?$"),

@@ -78,11 +78,13 @@ async def _isian_per_pt(payload: PurchaseReturnCreate, ctx: EntityContext) -> Li
             await pastikan_akses(po, "purchase_orders", ctx)
     if payload.entity_id:   # KN-A05 — entitas dari body wajib ∈ penugasan
         payload.entity_id = resolve_requested_entity(ctx, payload.entity_id)
-        return [payload]
-    if payload.po_id or not ctx.lintas_pt_gudang:
-        return [payload]
-    from services.lingkup_gudang import pt_dari_roll, pt_isian
+    from services.lingkup_gudang import pt_dari_roll, pt_isian, wajib_di_gudang
+    # Roll yang dipilih selalu diperiksa gudang & PT-nya, juga bila PT atau PO-nya sudah disebut. Bahwa pemiliknya sama
+    # dengan PT dokumen diperiksa `create_purchase_return`.
+    await wajib_di_gudang(ctx, payload.warehouse_id, "meretur barang dari gudang ini")
     per_pt = await pt_dari_roll(ctx, [r for it in payload.items for r in it.roll_ids], aksi="meretur roll di gudang ini")
+    if payload.entity_id or payload.po_id or not ctx.lintas_pt_gudang:
+        return [payload]
     if len(per_pt) <= 1:
         return [payload.model_copy(update={"entity_id": next(iter(per_pt), "") or pt_isian(ctx)})]
     keluar = []
@@ -112,18 +114,22 @@ async def create_purchase_return(payload: PurchaseReturnCreate, request: Request
     if not payload.items:
         raise HTTPException(status_code=400, detail="Minimal satu item retur")
     docs: List[Dict[str, Any]] = []
-    for isian in await _isian_per_pt(payload, await entity_ctx(request)):
-        docs.append(await _buat_satu(isian, user, docs))
+    try:
+        for isian in await _isian_per_pt(payload, await entity_ctx(request)):
+            docs.append(await _buat_satu(isian, user))
+    except Exception:
+        for d in docs:   # G3-A — satu isian petugas: tidak meninggalkan sebagian (retur baru ini belum berdampak apa pun)
+            await svc.delete_purchase_return(d["id"], boleh=("draft", "pending_approval"))
+        raise
     return {**docs[0], **({"pecahan": [{**{k: d.get(k) for k in ("id", "number", "entity_id")},
                                          "roll_ids": [r for it in d.get("items") or [] for r in it.get("roll_ids") or []]} for d in docs]} if len(docs) > 1 else {})}
 
 
-async def _buat_satu(payload: PurchaseReturnCreate, user: Dict[str, Any], sebelumnya: List[Dict[str, Any]]) -> Dict[str, Any]:
+async def _buat_satu(payload: PurchaseReturnCreate, user: Dict[str, Any]) -> Dict[str, Any]:
     try:
         doc = await svc.create_purchase_return(payload, created_by=user.get("name", "Admin"))
     except ValueError as e:
-        sudah = f" Retur {', '.join(d['number'] for d in sebelumnya)} sudah tersimpan." if sebelumnya else ""
-        raise HTTPException(status_code=400, detail=f"{e}{sudah}")
+        raise HTTPException(status_code=400, detail=str(e))
     # KF-T6 — pengaju andal untuk kontrol dua orang (dokumen lama hanya menyimpan nama pembuat).
     await db.purchase_returns.update_one({"id": doc["id"]}, {"$set": {"created_by_id": user.get("id", "")}})
     doc["created_by_id"] = user.get("id", "")
@@ -260,16 +266,22 @@ async def purchase_return_roll_decisions(return_id: str, payload: ReturnRollDeci
     return doc
 
 
+async def _gudang_kembali(warehouse_id: str, ret: Dict[str, Any], ctx: EntityContext) -> None:
+    """E4.1 — barang yang ditolak supplier kembali ke gudang tempat petugasnya bekerja dan yang melayani PT returnya."""
+    from services import warehouse_scope_service as whscope
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(ctx, warehouse_id, "menerima barang kembali di gudang ini")
+    await whscope.assert_melayani(warehouse_id, [(ret or {}).get("entity_id")], action="menerima barang kembali di sini")
+
+
 @router.post("/purchase-returns/{return_id}/supplier-rejected-goods-back")
 async def purchase_return_partial_goods_back(return_id: str, request: Request,
                                              payload: GoodsBackInput = GoodsBackInput()) -> Dict[str, Any]:
     """23 Okt — roll yang ditolak supplier (penerimaan sebagian) kembali ke gudang KN."""
     user = await require_permission(request, "purchase_return", "approve")
-    await _guard(return_id, request)
+    doc_kini = await _guard(return_id, request)
     if payload.warehouse_id:
-        from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.warehouse_id, (await entity_ctx(request)).pt_izin_gudang,
-                                   action="menerima barang kembali di sini")
+        await _gudang_kembali(payload.warehouse_id, doc_kini, await entity_ctx(request))
     try:
         doc = await svc.supplier_rejected_goods_back(
             return_id, actor=user.get("name", "Admin"),
@@ -328,13 +340,10 @@ async def supplier_reject_purchase_return(return_id: str, request: Request,
 async def goods_back_purchase_return(return_id: str, request: Request,
                                      payload: GoodsBackInput = GoodsBackInput()) -> Dict[str, Any]:
     user = await require_permission(request, "purchase_return", "approve")
-    await _guard(return_id, request)
+    doc_kini = await _guard(return_id, request)
     regrade = [{"roll_id": g.roll_id, "grade": g.grade} for g in (payload.regrade or [])]
     if payload.warehouse_id:   # E4.1 — barang yang ditolak supplier kembali ke gudang sah
-        from entity_scope import entity_ctx as _ctx
-        from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.warehouse_id, (await _ctx(request)).pt_izin_gudang,
-                                   action="menerima barang kembali di sini")
+        await _gudang_kembali(payload.warehouse_id, doc_kini, await entity_ctx(request))
     try:
         doc = await svc.goods_back(return_id, actor=user.get("name", "Admin"), regrade=regrade,
                                    warehouse_id=payload.warehouse_id, notes=payload.notes)

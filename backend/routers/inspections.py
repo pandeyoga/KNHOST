@@ -108,6 +108,8 @@ async def _qc4_per_pt(payload: QcFourPointCreate, actor: Dict[str, Any], ctx) ->
         await wajib_di_gudang(ctx, tugas.get("warehouse_id"), "memeriksa barang datang di gudang ini")
         return await svc.create_qc_4point(isi, actor, tugas.get("entity_id") or ctx.active_entity_id)
     per_pt = await pt_dari_roll(ctx, payload.roll_ids, aksi="memeriksa roll ini")
+    for pt in per_pt:   # petugasnya diperiksa untuk semua PT dulu, sebelum SPK pertama terbit
+        await svc.periksa_petugas(payload.assigned_to or actor.get("id") or "", pt)
     docs = [await svc.create_qc_4point({**isi, "roll_ids": ids}, actor, pt) for pt, ids in per_pt.items()]
     if not docs:
         raise svc.InspectionError("Tidak ada roll untuk diperiksa QC 4-point.")
