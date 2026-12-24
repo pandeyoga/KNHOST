@@ -11,6 +11,8 @@ from schemas import (PurchaseReturnCreate, PurchaseReturnDecision,
 from schemas_return_rolls import ReturnRollDecisionsIn
 from services import purchase_return_service as svc
 from services import line_scope                 # FASE L — pagar & penyaring lini produk
+from services import warehouse_scope_service as whscope
+from services.lingkup_gudang import pt_dari_roll, pt_isian, wajib_di_gudang
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 
 router = APIRouter(prefix="/api")
@@ -78,7 +80,6 @@ async def _isian_per_pt(payload: PurchaseReturnCreate, ctx: EntityContext) -> Li
             await pastikan_akses(po, "purchase_orders", ctx)
     if payload.entity_id:   # KN-A05 — entitas dari body wajib ∈ penugasan
         payload.entity_id = resolve_requested_entity(ctx, payload.entity_id)
-    from services.lingkup_gudang import pt_dari_roll, pt_isian, wajib_di_gudang
     # Roll yang dipilih selalu diperiksa gudang & PT-nya, juga bila PT atau PO-nya sudah disebut. Bahwa pemiliknya sama
     # dengan PT dokumen diperiksa `create_purchase_return`.
     await wajib_di_gudang(ctx, payload.warehouse_id, "meretur barang dari gudang ini")
@@ -266,14 +267,6 @@ async def purchase_return_roll_decisions(return_id: str, payload: ReturnRollDeci
     return doc
 
 
-async def _gudang_kembali(warehouse_id: str, ret: Dict[str, Any], ctx: EntityContext) -> None:
-    """E4.1 — barang yang ditolak supplier kembali ke gudang tempat petugasnya bekerja dan yang melayani PT returnya."""
-    from services import warehouse_scope_service as whscope
-    from services.lingkup_gudang import wajib_di_gudang
-    await wajib_di_gudang(ctx, warehouse_id, "menerima barang kembali di gudang ini")
-    await whscope.assert_melayani(warehouse_id, [(ret or {}).get("entity_id")], action="menerima barang kembali di sini")
-
-
 @router.post("/purchase-returns/{return_id}/supplier-rejected-goods-back")
 async def purchase_return_partial_goods_back(return_id: str, request: Request,
                                              payload: GoodsBackInput = GoodsBackInput()) -> Dict[str, Any]:
@@ -281,7 +274,8 @@ async def purchase_return_partial_goods_back(return_id: str, request: Request,
     user = await require_permission(request, "purchase_return", "approve")
     doc_kini = await _guard(return_id, request)
     if payload.warehouse_id:
-        await _gudang_kembali(payload.warehouse_id, doc_kini, await entity_ctx(request))
+        await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "menerima barang kembali di gudang ini")
+        await whscope.assert_melayani(payload.warehouse_id, [doc_kini.get("entity_id")], action="menerima barang kembali di sini")
     try:
         doc = await svc.supplier_rejected_goods_back(
             return_id, actor=user.get("name", "Admin"),
@@ -343,7 +337,8 @@ async def goods_back_purchase_return(return_id: str, request: Request,
     doc_kini = await _guard(return_id, request)
     regrade = [{"roll_id": g.roll_id, "grade": g.grade} for g in (payload.regrade or [])]
     if payload.warehouse_id:   # E4.1 — barang yang ditolak supplier kembali ke gudang sah
-        await _gudang_kembali(payload.warehouse_id, doc_kini, await entity_ctx(request))
+        await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "menerima barang kembali di gudang ini")
+        await whscope.assert_melayani(payload.warehouse_id, [doc_kini.get("entity_id")], action="menerima barang kembali di sini")
     try:
         doc = await svc.goods_back(return_id, actor=user.get("name", "Admin"), regrade=regrade,
                                    warehouse_id=payload.warehouse_id, notes=payload.notes)

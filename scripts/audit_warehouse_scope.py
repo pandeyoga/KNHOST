@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ROUTERS = ROOT / "backend" / "routers"
 
 WRITE_DECORATORS = ("post", "put", "patch")
-GUARD_CALLS = ("assert_usable", "assert_many_usable")
+# `assert_melayani` (G3-A) = `assert_usable` untuk PT pemilik tiap barangnya.
+GUARD_CALLS = ("assert_usable", "assert_many_usable", "assert_melayani")
 
 # Dibebaskan dengan alasan per baris. Kunci = "berkas.py::nama_fungsi".
 EXEMPT: dict[str, str] = {
@@ -38,6 +39,10 @@ EXEMPT: dict[str, str] = {
     # G3-A — cek acak memilih roll yang SUDAH ada di gudang itu (PT mana pun); gudangnya diadu dengan tempat kerja petugas.
     "inspections.py::create_random_check":
         "memilih roll yang sudah di gudang itu — tidak menaruh/menggeser stok",
+    # G3-A — formulir cek awal retur hanya mencatat DI MANA barang diperiksa (diadu dengan tempat kerja petugas); barangnya
+    # baru masuk stok lewat kiriman retur / pindai perjalanan, yang gudangnya wajib melayani PT returnya.
+    "sales_returns_qc2.py::precheck_create":
+        "mencatat tempat pemeriksaan awal — barang masuk lewat kiriman/pindai yang berpagar",
 }
 
 
