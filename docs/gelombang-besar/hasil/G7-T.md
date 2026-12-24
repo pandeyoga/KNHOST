@@ -1,5 +1,5 @@
 # G7-T — Tahan mati di tengah transaksi
-Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `b4c29e77`. Jalur uang dan stok; menunggu tinjauan.
+Status: **SELESAI DENGAN CATATAN**, putaran 2 (hasil tinjauan). Dasar `e87c7ec2`, cabang `kerja/G7-T`, memuat cabang utama `85c76dc7`. Jalur uang dan stok; menunggu tinjauan.
 ## Yang berubah bagi pengguna
 1. **Server mati di tengah simpan tidak lagi meninggalkan uang/stok separuh** di alur pada tabel di bawah. Niat ditulis dulu; sesudah 10 menit
    prosesnya diteruskan sendiri (saat server menyala, lalu tiap 10 menit) atau lewat tombol **Lanjutkan**. Hasilnya satu.
@@ -21,7 +21,7 @@ baru 11, batal 20; gaji 5+9+10+12+6, setoran 12+11; batal kas 9, kas kecil 11; u
 makloon 21; koreksi roll 18+19. Semua utuh ("utuh" = sama dengan yang tidak mati, atau belum terjadi lalu berhasil diulang). Sebelum perbaikan hampir semuanya rusak.
 ## Bukti putaran 2: skenario peninjau diulang di MongoDB asli
 * **Beku lebih dari 10 menit lalu bangun, di tiap tulisan** (`balap.py beku`): kirim 3 roll 31 titik, makloon kirim 31, PR ke PO 10, PR ke makloon 21, pesanan baru 11,
-  batal order makloon 19. Semua utuh dan saldo stok sama dengan jalan tanpa beku. Sebelumnya kirim rusak di 7 titik, makloon kirim di 3.
+  batal order makloon 19, persetujuan perubahan pesanan (G6-B) 31 dan 26. Semua utuh, saldo stok sama dengan jalan tanpa beku. Sebelumnya kirim rusak di 7 titik, makloon kirim di 3.
 * **Batal order makloon** (`mko_batal.py`, `kill -9`): 19 dari 19 utuh; sebelumnya 15 dari 16 menyisakan cadangan atau baris permintaan.
 * **Titipan dobel** (`titip_ulang.py`): di tiga titik sesudah niat tertulis, pelanjut berhenti dan menyebut nomor kwitansi yang sudah ada. **Terima Hasil dua kali**
   (`sebagian.py`): 200 dan 409, empat dari empat. `galat.py`: tidak ada lagi galat 500.
@@ -47,8 +47,10 @@ makloon 21; koreksi roll 18+19. Semua utuh ("utuh" = sama dengan yang tidak mati
 ## Dampak ke fitur lain
 * Aksi berniat baru mendaftar di `services/niat.py`; uang tanpa dokumen induk di `services/uang_dobel.py`. Kunci yang dipasang di luar `claim` wajib
   memanggil `pegangan.pegang_kunci`. Koleksi baru `niat_transaksi`; kolom baru `belah_tertunda` di roll.
-* `release`/`mark_failed` tanpa token hanya mengenai kunci yang dipegang permintaan itu sendiri; kunci orang lain dibiarkan.
-* Uji `test_GB_G7T_impor_lokal.py` menolak impor di dalam fungsi yang membayangi impor di atas berkas (penyebab galat 500) di seluruh `services/` dan `routers/`.
+* `release`/`mark_failed` tanpa token hanya mengenai kunci yang dipegang permintaan itu sendiri; kunci orang lain dibiarkan. Kunci persetujuan perubahan pesanan (G6-B)
+  dipasang sendiri dan belum terdaftar, jadi gagalnya tidak akan tercatat: didaftarkan di sini, dan `test_GB_G7T_impor_lokal.py` kini menolak pola itu.
+* Menerbitkan atau membatalkan surat jalan (G4-A) lagi sesudah prosesnya mati: diteruskan bila sudah 3 menit tanpa detak, tidak seketika; sebelum itu 409.
+* Uji yang sama menolak impor di dalam fungsi yang membayangi impor di atas berkas (penyebab galat 500) di seluruh `services/` dan `routers/`.
 * Kwitansi yang menunggu orang menahan kas dan titipan tunainya: dilanjutkan dari kwitansinya. Sampai diputuskan, kwitansi pertamanya tetap terlihat di daftar.
 ## Keputusan (bawaan aman, boleh diubah pemilik)
 * Terhenti = 10 menit; otomatis hanya sampai 7 hari. Kunci lama tanpa niat tidak dilanjutkan otomatis. Pelanjut memakai pelaku, alasan, dan isian pertama.

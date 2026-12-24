@@ -25,7 +25,7 @@ from pymongo import ReturnDocument
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
-from services import pegangan
+from services import pegangan, saldo_tertinggal
 
 logger = logging.getLogger(__name__)
 LOCK = "saga_lock"
@@ -175,6 +175,7 @@ async def ambil_alih(collection: str, doc_id: str, action: str, *, paksa: bool =
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if doc:
         pegangan.pegang_kunci(collection, doc)
+        await saldo_tertinggal.cocokkan(doc[LOCK]["sejak"])
     return doc
 
 

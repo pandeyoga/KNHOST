@@ -57,12 +57,13 @@ async def _keadaan(db, c) -> dict:
 
 
 async def _tiap_titik(db, mesin, siapkan, aksi, titik=None):
-    from services import niat
+    from services import niat, pegangan
 
     async def jalankan(c, k=0):
         mesin.update(aktif=True, n=0, k=k)
         try:
-            r = await aksi(c)
+            with pegangan.lingkup():   # satu proses: `aksi` yang memanggil layanan langsung tidak mewariskan pegangannya
+                r = await aksi(c)
             return (r.status_code, r.text) if hasattr(r, "status_code") else (200, str(r))
         except BaseException as exc:  # noqa: BLE001 — proses mati
             return 0, repr(exc)

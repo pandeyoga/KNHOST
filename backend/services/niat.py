@@ -31,7 +31,7 @@ from pymongo import ReturnDocument
 from core_utils import new_id, now_iso
 from db import db
 from idempotency import PUTUS_MENIT
-from services import pegangan
+from services import pegangan, saldo_tertinggal
 
 logger = logging.getLogger(__name__)
 COLL = "niat_transaksi"
@@ -179,6 +179,7 @@ async def _ambil(niat_id: str, paksa: bool = False) -> Dict[str, Any]:
     if not n:
         raise HTTPException(status_code=409, detail="Proses ini masih berjalan atau sudah tuntas. Muat ulang sebentar lagi.")
     pegangan.pegang_niat(COLL, n)
+    await saldo_tertinggal.cocokkan(n.get("created_at"))
     return n
 
 

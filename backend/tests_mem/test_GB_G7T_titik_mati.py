@@ -346,6 +346,20 @@ async def test_KB06_kirim_bahan_makloon(klien, kepala_admin, db, rantai, mesin, 
         f"/api/makloon-orders/{c}/issue", {"step_seq": 1, "from_warehouse_id": rantai["wh"]}), lambda c: _lihat_mko(db, c))
 
 
+async def test_batal_order_makloon_saldo_bahannya_kembali(klien, kepala_admin, db, rantai, mesin, larik):
+    """Putus sesudah kunci di roll lepas, sebelum saldo gudang dihitung ulang: pelanjut tidak menemukan kunci lagi, tetapi
+    saldonya tetap harus kembali bebas."""
+    async def lihat(c):
+        o = await db.makloon_orders.find_one({"id": c})
+        return (o["status"], "saga_lock" in o,
+                [(r["status"], r["length_remaining"], r.get("length_reserved") or 0) async for r in db.inventory_rolls.find({"product_id": rantai["y"]})],
+                [(b["available_qty"], b["reserved_qty"], b.get("makloon_locked_qty") or 0) async for b in db.inventory_balances.find(
+                    {"product_id": rantai["y"]})],
+                [(m["status"], m.get("locked_qty") or 0) async for m in db.material_reservations.find({"ref_id": c})])
+    await _tiap_titik(db, klien, kepala_admin, mesin, lambda: _spk(klien, kepala_admin, db, rantai),
+                      lambda c: (f"/api/makloon-orders/{c}/cancel", {"reason": "uji batal order"}), lihat)
+
+
 async def test_batal_order_makloon_asal_pr(klien, kepala_admin, db, mesin, monkeypatch):
     """Cadangan bahan lepas dan baris PR terbuka lagi, walau prosesnya mati sesudah ordernya batal."""
     from pembantu_g1h import buat_dunia, pesanan, tanpa_rujukan_roll, warna
