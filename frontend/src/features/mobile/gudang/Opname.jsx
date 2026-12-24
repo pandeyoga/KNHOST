@@ -149,22 +149,23 @@ function Hitung({ awal, user, onTutup }) {
       </div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-opname-galat" />
       <Keadaan muat={rec} apa="hasil hitung" testId="hp-opname-isi">
-        <OpnamePerPt rows={d.per_pt} testId="hp-opname-per-pt" />
+        {!buka && <OpnamePerPt rows={d.per_pt} testId="hp-opname-per-pt" />}
         <ChipSaring testId="hp-opname-bagian" nilai={bagian} onPilih={(k) => { setBagian(k); setTampil(HALAMAN); }} pilihan={[{ key: "selisih", label: "Selisih", n: beda.length }, { key: "hilang", label: "Belum ketemu", n: hilang.length }, { key: "cocok", label: "Cocok", n: cocok.length }]} />
         {daftar.length === 0 ? <EmptyState compact title={bagian === "selisih" ? "Belum ada yang selisih." : bagian === "hilang" ? "Semua roll sudah ketemu." : "Belum ada yang cocok."} testId="hp-opname-kosong" /> : (
           <div className="m-card px-3" data-testid={`hp-opname-daftar-${bagian}`}>
             {(bagian === "cocok" ? [...daftar].reverse() : daftar).slice(0, tampil).map((l) => (
-              <div key={l.id || l.roll_id} className="m-list-row min-h-touch" data-testid={`hp-opname-roll-${l.roll_no || l.code}`}>
+              <div key={l.id || l.roll_id} className="m-list-row min-h-touch flex-wrap" data-testid={`hp-opname-roll-${l.roll_no || l.code}`}>
                 {bagian === "cocok" ? <CheckCircle2 size={22} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : <AlertTriangle size={22} className="shrink-0 text-kn-warning-text" aria-hidden="true" />}
                 <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{l.roll_no || l.code}</span>
                   <span className="block kn-hp-support">{bagian === "hilang" ? `seharusnya di rak ${namaRak(l.bin_id) || "tanpa rak"}${l.recount ? ", sudah dicari ulang" : ""}`
                     : [selisihBaris(l).map((k) => SEBAB[k] || d.labels?.[k] || k).join(", "), `rak ${namaRak(l.bin_id)}`, l.measured_qty != null && `diukur ${formatQty(l.measured_qty)}`].filter(Boolean).join(" · ")}</span>
                   {l.owner_entity_id && <span className="mt-1 flex"><EntityBadge entityId={l.owner_entity_id} /></span>}</span>
                 <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(l.qty ?? l.live_qty)} {l.unit}</span>
-                {bagian === "hilang" && buka && !l.recount && !l.adjustment && <Button jenis="teks" className="btn-touch shrink-0" sibuk={sibuk === `cari-${l.roll_id}`} onClick={() => cariLagi(l)} testId={`hp-opname-cari-${l.roll_no}`}>Tetap tidak ada</Button>}
+                {bagian === "hilang" && buka && !l.recount && !l.adjustment && <Button jenis="teks" className="btn-touch basis-full" sibuk={sibuk === `cari-${l.roll_id}`} onClick={() => cariLagi(l)} testId={`hp-opname-cari-${l.roll_no}`}>Sudah dicari, tetap tidak ada</Button>}
               </div>))}
           </div>)}
         {daftar.length > tampil && <Button className="btn-touch w-full" onClick={() => setTampil((x) => x + HALAMAN)} testId="hp-opname-lagi">Tampilkan {Math.min(HALAMAN, daftar.length - tampil)} lagi</Button>}
+        {buka && <OpnamePerPt rows={d.per_pt} testId="hp-opname-per-pt" />}
       </Keadaan>
       {buka && <TombolBawah testId="hp-opname-bawah"><Button className="btn-touch" onClick={onTutup} testId="hp-opname-simpan">Simpan dulu</Button>
         <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Send} disabled={!d.scanned_rolls || antre.length > 0} sibuk={sibuk === "kirim"} onClick={kirim} testId="hp-opname-kirim">Kirim hasil</Button></TombolBawah>}

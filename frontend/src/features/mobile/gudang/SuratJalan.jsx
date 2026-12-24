@@ -81,9 +81,9 @@ function Baru({ awal, onTutup, onJadi }) {
     <Subhalaman judul="Kedatangan baru" onTutup={onTutup} testId="hp-sj-baru">
       <div className="grid grid-cols-3 gap-2" data-testid="hp-sj-foto">
         {foto.map((f, i) => (
-          <div key={f.kunci} className="relative overflow-hidden rounded-xl border border-kn-border">
+          <div key={f.kunci} className="relative overflow-hidden rounded-xl border border-kn-divider">
             <img src={f.gambar} alt={`Foto surat jalan ${i + 1}`} className="h-28 w-full object-cover" />
-            <span className="absolute right-0 top-0 bg-kn-surface/90"><IconButton icon={Trash2} label={`Buang foto ${i + 1}`} onClick={() => setFoto((x) => x.filter((y) => y !== f))} /></span>
+            <span className="absolute right-0 top-0 bg-white/90"><IconButton icon={Trash2} label={`Buang foto ${i + 1}`} onClick={() => setFoto((x) => x.filter((y) => y !== f))} /></span>
           </div>))}
       </div>
       <TombolFoto jenis="biasa" onFoto={tambah} testId="hp-sj-foto-lagi">{foto.length ? "Tambah halaman" : "Foto surat jalan"}</TombolFoto>
@@ -96,7 +96,7 @@ function Baru({ awal, onTutup, onJadi }) {
           {po.map((d) => (
             <button key={d.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" aria-pressed={pilih.includes(d.id)} data-testid={`hp-sj-po-${d.id}`}
               onClick={() => setPilih((x) => (x.includes(d.id) ? x.filter((y) => y !== d.id) : [...x, d.id]))}>
-              <span className={`grid h-6 w-6 shrink-0 place-items-center rounded border ${pilih.includes(d.id) ? "border-kn-action bg-kn-action text-white" : "border-kn-border-strong"}`}>
+              <span className={`grid h-6 w-6 shrink-0 place-items-center rounded border ${pilih.includes(d.id) ? "border-kn-action bg-kn-action text-white" : "border-kn-field-border"}`}>
                 {pilih.includes(d.id) && <Check size={16} aria-hidden="true" />}</span>
               <span className="min-w-0 flex-1 kn-hp-info">{d.number}</span>{d.entity_id && <EntityBadge entityId={d.entity_id} />}
             </button>))}

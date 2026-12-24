@@ -76,7 +76,7 @@ export default function Stok({ buka }) {
   if (pilih) return <Barang barang={pilih} buka={buka} onTutup={() => setPilih(null)} />;
   return (
     <div className="space-y-3" data-testid="hp-stok">
-      <div className="sticky top-0 z-20 -mx-[14px] flex gap-2 bg-kn-surface px-[14px] py-2">
+      <div className="sticky top-0 z-20 -mx-[14px] flex gap-2 bg-white px-[14px] py-2">
         <div className="min-w-0 flex-1"><SearchInput value={q} onChange={(v) => { setQ(v); setBatas(HALAMAN); }} placeholder="Cari barang atau nomor roll" ariaLabel="Cari stok" testId="hp-stok-cari" className="kn-search-touch" /></div>
         <Button className="btn-touch shrink-0" icon={ScanLine} onClick={() => buka("scan")} testId="hp-stok-pindai">Pindai</Button>
       </div>

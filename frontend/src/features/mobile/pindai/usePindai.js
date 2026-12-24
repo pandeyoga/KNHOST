@@ -11,7 +11,7 @@
  *  · `gagal(e, kode)` (boleh kosong) → `{ jenis, teks, rinci }` untuk penolakan yang perlu kalimat sendiri.
  *  · Pindai yang datang beruntun dikerjakan berurutan, tidak ada yang hilang.
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { offlinePost, pending } from "../../../utils/offlineQueue";
 import { apiErrorText } from "../../../utils/apiError";
 import { useAntrean } from "../antrean/DaftarAntrean";
@@ -28,6 +28,13 @@ export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal })
   const giliran = useRef(Promise.resolve());
   const kode_ = (daftar) => daftar.map((it) => cocokRef.current?.(it)).filter(Boolean);
   const antre = useMemo(() => kode_(q), [q]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Begitu antrean layar ini kosong, kalimat "tersimpan di HP" tidak berlaku lagi; hasil kirimnya diceritakan kartu antrean.
+  const jumlahAntre = useRef(0);
+  useEffect(() => {
+    if (jumlahAntre.current > 0 && antre.length === 0) setHasil((h) => (h?.jenis === "antre" ? null : h));
+    jumlahAntre.current = antre.length;
+  }, [antre]);
 
   const kabar = useCallback((jenis, teks, rinci = "") => { tandaPindai(jenis === "cocok" || jenis === "antre"); setHasil({ jenis, teks, rinci }); }, []);
   const satu = useCallback(async (kode, tambahan) => {

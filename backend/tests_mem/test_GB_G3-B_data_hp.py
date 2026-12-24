@@ -87,3 +87,17 @@ async def test_profil_pt_lain_tertutup_bagi_akun_bukan_gudang(klien, uji):
         assert {p["entity_id"] for p in daftar.json()} <= {KSC}
     r = await klien.patch("/api/goods-receipts/dn-profiles/sup_hpd", params={"entity_id": CST}, json={"format_notes": "x"}, headers=uji["manajer"])
     assert r.status_code == 403
+
+
+async def test_riwayat_absen_tidak_memuat_cuti_yang_akan_datang(klien, db, akun, sesi):
+    from datetime import date, timedelta
+    from services.hr_attendance_service import wib_today
+    a = await akun("warehouse", entitas=(KSC,))
+    uid = a["id"] if isinstance(a, dict) else (await db.users.find_one({"email": a}, {"_id": 0, "id": 1}))["id"]
+    hari = date.fromisoformat(wib_today())
+    await db.hr_employees.insert_one({"id": "emp_hpd", "user_id": uid, "name": "Petugas HPD", "entity_id": KSC, "status": "active"})
+    await db.hr_attendance.insert_many([{"id": f"att_hpd{n}", "employee_id": "emp_hpd", "entity_id": KSC, "status": st,
+                                         "date": (hari + timedelta(days=n)).isoformat()} for n, st in ((-1, "hadir"), (0, "hadir"), (9, "cuti"))])
+    r = await klien.get("/api/hr/attendance/me", headers=await sesi(a))
+    assert r.status_code == 200, r.text
+    assert [x["id"] for x in r.json()["recent"]] == ["att_hpd0", "att_hpd-1"]

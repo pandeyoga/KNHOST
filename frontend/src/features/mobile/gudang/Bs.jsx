@@ -36,7 +36,7 @@ export default function Bs({ user, buka, muatan, selesaiMuatan }) {
       {boleh && (
         <TombolBawah testId="hp-bs-bawah">
           <Button jenis="utama" className="btn-touch btn-primary-cta" icon={PackagePlus} onClick={() => setTerima(true)} testId="hp-bs-terima">Terima karung</Button>
-          <Button jenis="utama" className="btn-touch btn-primary-cta" icon={ArrowDownWideNarrow} onClick={() => setTurun([])} testId="hp-bs-turun">Turunkan ke BS</Button>
+          <Button className="btn-touch" icon={ArrowDownWideNarrow} onClick={() => setTurun([])} testId="hp-bs-turun">Turunkan ke BS</Button>
         </TombolBawah>)}
       <BsTerimaKarungModal open={terima} onClose={() => setTerima(false)} onDone={selesai} />
       <BsTurunkanModal open={Boolean(turun)} rollAwal={turun || []} onClose={() => setTurun(null)} perms={user?.permissions} onDone={selesai} />

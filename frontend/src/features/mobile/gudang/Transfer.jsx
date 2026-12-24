@@ -22,7 +22,9 @@ import { ChipSaring, KartuKerja, Keadaan, Kemajuan, Rinci, Subhalaman, TombolBaw
 
 const JALAN = ["dispatched", "partially_received"];
 const SIAP = ["approved", "picking", "staging"];
-const kelompok = (t) => (t.status === "waiting_approval" ? "setuju" : SIAP.includes(t.status) ? "kirim" : JALAN.includes(t.status) ? "terima" : "selesai");
+/** `boleh(gudang)` = gudang tugas akun ini: yang mengirim hanya gudang asal, yang menerima hanya gudang tujuan; sisanya "lain". */
+export const kelompok = (t, boleh = () => true) => (t.status === "waiting_approval" ? "setuju"
+  : SIAP.includes(t.status) ? (boleh(t.source_warehouse_id) ? "kirim" : "lain") : JALAN.includes(t.status) ? (boleh(t.dest_warehouse_id) ? "terima" : "lain") : "selesai");
 const nRoll = (t) => (t.items || []).reduce((n, i) => n + ((i.roll_ids || []).length || Number(i.qty_rolls) || 0), 0);
 
 export async function putuskanTransfer(id, setuju, user) {
@@ -89,6 +91,7 @@ function Ajukan({ awal, onTutup, onJadi }) {
 }
 
 function Rincian({ awal, user, onTutup }) {
+  const kerja = useGudangKerja();
   const t = useMuat(`/transfers/${awal.id}`, { topik: LIVE_TOPICS_WMS.transfers });
   const doc = t.data || awal;
   const isi = useMuat(`/transfers/${awal.id}/receipt`, { topik: LIVE_TOPICS_WMS.transfers });
@@ -97,7 +100,8 @@ function Rincian({ awal, user, onTutup }) {
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState("");
   const izin = (a) => can(user?.permissions, "transfer", a);
-  const tahap = kelompok(doc);
+  const tahap = kelompok(doc, kerja.boleh);
+  const dijalan = JALAN.includes(doc.status) || tahap === "selesai";
   const rolls = isi.data?.rolls || [];
   const tiba = (r) => String(r.state).startsWith("received");
   const segarkan = () => { t.muat({ quiet: true }); isi.muat({ quiet: true }); };
@@ -139,13 +143,13 @@ function Rincian({ awal, user, onTutup }) {
   const kirimSiap = tahap === "kirim" && izin("update");
   const tanda = (r) => (tahap === "kirim" ? (dimuat.includes(r.roll_id) ? "sudah" : "belum") : tiba(r) ? "sudah" : pindai.belumTerkirim(r.roll_no) ? "antre" : "belum");
   return (
-    <Subhalaman judul={`Transfer ${doc.code || ""}`.trim()} onTutup={onTutup} testId="hp-transfer-rincian">
+    <Subhalaman judul="Transfer" onTutup={onTutup} testId="hp-transfer-rincian">
       {terima && <KotakPindai testId="hp-transfer-terima" terus onKode={pindai.terima} sibuk={pindai.sibuk} hasil={pindai.hasil} />}
       {kirimSiap && <KotakPindai testId="hp-transfer-muat" terus onKode={muatRoll} hasil={hasilMuat} />}
       <div className="m-card space-y-3 p-3">
         <div className="flex items-center justify-between gap-2"><p className="kn-hp-title">{doc.code}</p><StatusBadge status={doc.status} domain="transfer" /></div>
         <Rinci isi={[["Dari", doc.source_warehouse_name], ["Ke", doc.dest_warehouse_name], ["Barang", (doc.items || []).map((i) => i.product_name).filter(Boolean).join(", ")], ["Catatan", doc.notes]]} />
-        {rolls.length > 0 && (tahap === "terima" || tahap === "selesai") && <Kemajuan sudah={nTiba} total={rolls.length} satuan="roll diterima" testId="hp-transfer-kemajuan" />}
+        {rolls.length > 0 && dijalan && <Kemajuan sudah={nTiba} total={rolls.length} satuan="roll diterima" testId="hp-transfer-kemajuan" />}
         {rolls.length > 0 && tahap === "kirim" && <Kemajuan sudah={dimuat.length} total={rolls.length} satuan="roll dimuat" testId="hp-transfer-kemajuan" />}
       </div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-transfer-galat" />
@@ -157,7 +161,7 @@ function Rincian({ awal, user, onTutup }) {
               {s === "sudah" ? <CheckCircle2 size={22} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : s === "antre" ? <CloudUpload size={22} className="shrink-0 text-kn-warning-text" aria-hidden="true" /> : <Circle size={22} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
               <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{r.roll_no}</span><span className="block kn-hp-support">{s === "antre" ? "belum terkirim dari HP ini" : r.product_name}</span></span>
               <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.length)} {r.unit}</span>
-              {terima && s === "belum" && <Button jenis="teks" className="btn-touch shrink-0" onClick={() => tidakTiba(r)} testId={`hp-transfer-hilang-${r.roll_no}`}>Tidak tiba</Button>}
+              {terima && s === "belum" && <Button jenis="teks" className="btn-touch shrink-0 !px-2" onClick={() => tidakTiba(r)} testId={`hp-transfer-hilang-${r.roll_no}`}>Tidak tiba</Button>}
             </div>); })}
         </div>
       </Keadaan>
@@ -167,6 +171,7 @@ function Rincian({ awal, user, onTutup }) {
           {izin("approve") && <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "setuju"} onClick={() => jalan("setuju", () => putuskanTransfer(doc.id, true, user))} testId="hp-transfer-setujui">Setujui</Button>}
         </TombolBawah>
       )}
+      {tahap === "lain" && <p className="notice-bar" data-testid="hp-transfer-lain">{JALAN.includes(doc.status) ? `Sedang menuju ${doc.dest_warehouse_name}. Petugas di sana yang menerimanya.` : `Menunggu dikirim dari ${doc.source_warehouse_name}.`}</p>}
       {tahap === "setuju" && !izin("approve") && <p className="notice-bar">Menunggu disetujui Admin Gudang.</p>}
       {kirimSiap && rolls.length > 0 && <TombolBawah testId="hp-transfer-kirim-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "kirim"} onClick={kirim} testId="hp-transfer-kirim">Kirim {rolls.length} roll</Button></TombolBawah>}
     </Subhalaman>
@@ -175,6 +180,7 @@ function Rincian({ awal, user, onTutup }) {
 
 export default function Transfer({ user, muatan, selesaiMuatan }) {
   const daftar = useMuat("/transfers", { topik: LIVE_TOPICS_WMS.transfers });
+  const { boleh } = useGudangKerja();
   const [bagian, setBagian] = useState("");
   const [pilih, setPilih] = useState(null);
   const [baru, setBaru] = useState(null);   // { roll? }
@@ -185,16 +191,17 @@ export default function Transfer({ user, muatan, selesaiMuatan }) {
     else if (muatan.roll) setBaru({ roll: muatan.roll });
     selesaiMuatan?.();
   }, [muatan]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const n = useMemo(() => { const x = { setuju: 0, kirim: 0, terima: 0, selesai: 0 }; daftar.baris.forEach((t) => { x[kelompok(t)] += 1; }); return x; }, [daftar.baris]);
+  const n = useMemo(() => { const x = { setuju: 0, kirim: 0, terima: 0, lain: 0, selesai: 0 }; daftar.baris.forEach((t) => { x[kelompok(t, boleh)] += 1; }); return x; }, [daftar.baris, boleh]);
   const segarkan = () => daftar.muat({ quiet: true });
   if (pilih) return <Rincian awal={pilih} user={user} onTutup={() => { setPilih(null); segarkan(); }} />;
   if (baru) return <Ajukan awal={baru.roll} onTutup={() => setBaru(null)} onJadi={() => { setBaru(null); setBagian("setuju"); segarkan(); }} />;
   const aktif = bagian || (n.terima ? "terima" : n.kirim ? "kirim" : n.setuju ? "setuju" : "terima");
-  const tampil = daftar.baris.filter((t) => kelompok(t) === aktif).slice(0, 60);
+  const tampil = daftar.baris.filter((t) => kelompok(t, boleh) === aktif).slice(0, 60);
   return (
     <div className="space-y-3" data-testid="hp-transfer">
       <ChipSaring testId="hp-transfer-bagian" nilai={aktif} onPilih={setBagian} pilihan={[{ key: "terima", label: "Harus diterima", n: n.terima }, { key: "kirim", label: "Harus dikirim", n: n.kirim },
-        { key: "setuju", label: "Menunggu disetujui", n: n.setuju }, { key: "selesai", label: "Selesai", n: n.selesai }]} />
+        { key: "setuju", label: "Menunggu disetujui", n: n.setuju },
+        n.lain > 0 && { key: "lain", label: "Dikerjakan gudang lain", n: n.lain }, { key: "selesai", label: "Selesai", n: n.selesai }]} />
       <Keadaan muat={daftar} apa="transfer" jumlah={tampil.length} kosong="Tidak ada transfer di sini." testId="hp-transfer-list">
         <div className="space-y-2">{tampil.map((t) => (
           <KartuKerja key={t.id} testId={`hp-transfer-${t.id}`} className={daftar.segar(t.id)} onBuka={() => setPilih(t)} judul={t.code} lencana={<StatusBadge status={t.status} domain="transfer" />} pt={t.entity_id}

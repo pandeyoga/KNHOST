@@ -5,7 +5,7 @@ import KotakPindai from "../KotakPindai";
 import { bukaKamera } from "../kamera";
 import usePindai from "../usePindai";
 import KartuRoll from "../KartuRoll";
-import { pending } from "../../../../utils/offlineQueue";
+import { pending, removePending } from "../../../../utils/offlineQueue";
 import http from "axios";
 import axios from "../../../../services/apiClient";
 
@@ -83,6 +83,13 @@ test("tanpa sinyal: pindaian tersimpan sekali di antrean; dipindai lagi = sudah 
   expect(p.current.belumTerkirim("rl-8")).toBe(true);
   await act(async () => { await p.current.terima("rl-8"); });
   expect(q("hasil").textContent).toBe("ganda:rl-8 sudah dipindai"); expect(pending()).toHaveLength(1); expect(mockKirim).toHaveBeenCalledTimes(1);
+});
+
+test("begitu antrean terkirim, kalimat tersimpan di HP hilang; yang masih menunggu tetap ditandai", async () => {
+  mockKirim.mockImplementation((c) => Promise.reject(Object.assign(new Error("putus"), { code: "ERR_NETWORK", config: c }))); const p = { current: null }; await pasang(<Uji simpan={p} />);
+  await act(async () => { await p.current.terima("RL-8"); await p.current.terima("RL-9"); }); expect(q("hasil").textContent).toBe("antre:RL-9 tersimpan di HP");
+  const [a, b] = pending(); await act(async () => { removePending(a.key); }); expect(q("hasil").textContent).toBe("antre:RL-9 tersimpan di HP");
+  await act(async () => { removePending(b.key); }); expect(q("hasil").textContent).toBe(":"); expect(p.current.belumTerkirim("RL-9")).toBe(false);
 });
 
 test("dua pindai beruntun dikerjakan berurutan, tidak ada yang hilang", async () => {

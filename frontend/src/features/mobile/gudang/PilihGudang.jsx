@@ -1,5 +1,5 @@
 /** Pilihan gudang yang diingat di HP ini. `nilai` kosong = gudang pertama yang boleh dikerjakan akun ini. */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
 import { useGudang } from "./bagian";
@@ -22,8 +22,9 @@ export function useGudangKerja() {
     if (!gudang.length || gudang.some((g) => g.id === id)) return;
     setId((gudang.find((g) => (lokasi?.home_warehouse_ids || []).includes(g.id)) || gudang[0]).id);
   }, [gudang]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const boleh = useCallback((g) => gudang.some((x) => x.id === g), [gudang]);
   const pilih = (v) => { setId(v); try { localStorage.setItem(KUNCI, v); } catch { /* HP tanpa ruang simpan: pilihan hanya untuk layar ini */ } };
-  return { id: gudang.some((g) => g.id === id) ? id : "", pilih, gudang, semua, nama, boleh: (g) => gudang.some((x) => x.id === g) };
+  return { id: gudang.some((g) => g.id === id) ? id : "", pilih, gudang, semua, nama, boleh };
 }
 
 export default function PilihGudang({ nilai, onPilih, gudang, label = "Gudang", kecuali = "", testId = "hp-gudang", placeholder = "Pilih gudang" }) {

@@ -130,3 +130,11 @@ test("terima retur: roll dalam kiriman dicatat tiba; barang lama tanpa nomor rol
   await klik("mobile-sub-back"); await klik("hp-retur-terima-rt2"); await klik("hp-retur-sampai");
   expect(mockPost.mock.calls.map(([u, d]) => [u, d.milestone])).toEqual([["/api/sales-returns/rt2/milestone", "shipped_to_store"], ["/api/sales-returns/rt2/milestone", "goods_arrived"]]);
 });
+
+test("transfer: gudang asal tidak diminta menerima barang yang dikirimnya; yang menerima gudang tujuannya", async () => {
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }, { id: "w2", name: "Kanda" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w2"] };
+  const t = { id: "tr9", code: "TRF-9", status: "dispatched", source_warehouse_id: "w2", dest_warehouse_id: "w1", source_warehouse_name: "Kanda", dest_warehouse_name: "Woven", items: [] };
+  jawab["/api/transfers"] = [t]; jawab["/api/transfers/tr9"] = t; jawab["/api/transfers/tr9/receipt"] = { rolls: [{ roll_id: "r1", roll_no: "RL-1", length: 5, unit: "yard", state: "pending" }] };
+  await pasang(staf, { initialTab: "transfer" }); expect(teks("hp-transfer-bagian-terima")).toContain("0"); await klik("hp-transfer-bagian-lain");
+  await klik("hp-transfer-tr9-buka"); expect(q("hp-transfer-terima")).toBeNull(); expect(teks("hp-transfer-lain")).toContain("Woven");
+});

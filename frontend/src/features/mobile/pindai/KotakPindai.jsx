@@ -81,7 +81,7 @@ export default function KotakPindai({
   }, [kamera, terus]);
 
   return (
-    <div className={`space-y-2 bg-kn-surface ${lengket ? "sticky top-0 z-20 -mx-[14px] px-[14px] py-2" : ""}`} data-testid={testId}>
+    <div className={`space-y-2 bg-white ${lengket ? "sticky top-0 z-20 -mx-[14px] px-[14px] py-2" : ""}`} data-testid={testId}>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); kirim(ketik); }}>
         <div className="relative min-w-0 flex-1">
           <input className="kn-input-touch !pr-12" aria-label={label} placeholder={placeholder} value={ketik} autoComplete="off" autoCapitalize="characters"
