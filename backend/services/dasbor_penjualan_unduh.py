@@ -9,7 +9,7 @@ import asyncio
 import base64
 import io
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from services import dasbor_penjualan as dp
@@ -61,6 +61,10 @@ async def _kumpul(s: dp.Saringan, butir: str, lengkap: bool, hanya: str, dft: Da
     return d
 
 
+def _jam_wib(iso: str) -> str:
+    return f"{datetime.fromisoformat(iso).astimezone(now_wib().tzinfo).strftime('%d/%m/%Y %H:%M')} WIB"
+
+
 def _kepala(s: dp.Saringan, d: Dict[str, Any], oleh: str, cakupan: str, segar: Dict[str, Any]) -> List[Tuple[str, str]]:
     out = [("Periode", d["ringkas"]["periode"]["teks"])]
     if s.banding:
@@ -73,6 +77,9 @@ def _kepala(s: dp.Saringan, d: Dict[str, Any], oleh: str, cakupan: str, segar: D
     out.append(("Dibuat", f"{now_wib().strftime('%d/%m/%Y %H:%M')} WIB" + (f" oleh {oleh}" if oleh else "")))
     if not segar.get("siap"):
         out.append(("Catatan", "Angka sedang disiapkan ulang dan mungkin belum lengkap. Unduh lagi beberapa menit kemudian."))
+    elif segar.get("disusul"):
+        out.append(("Catatan", f"Angka sedang disusul: perubahan sesudah {_jam_wib(segar['per'])} belum terhitung. Unduh lagi "
+                               "beberapa menit kemudian."))
     return out
 
 

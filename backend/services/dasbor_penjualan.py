@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from weakref import WeakKeyDictionary
 
@@ -53,7 +53,7 @@ BANDING = {"tidak": "Tanpa pembanding", "sebelumnya": "Periode sebelumnya",
 TIDAK_DIHITUNG = {"batal": "Batal", "draf": "Draf", "ditolak": "Ditolak atau kedaluwarsa", "sample": "Pesanan sample",
                   "pengganti": "Pengganti retur"}
 JENIS_KIRIM = {"kirim": "Pengiriman", "pesanan_lama": "Pesanan tanpa surat jalan", "retur": "Retur",
-               "koreksi": "Nota koreksi"}
+               "koreksi": "Koreksi turun (nota kredit)", "koreksi_naik": "Koreksi naik (nota debit)"}
 _HARI = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
 _BULAN = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
 
@@ -147,6 +147,8 @@ def _cocok(s: Saringan, p: Optional[Period], ukuran: str, *, semua_status: bool 
         q["date_wib"] = {"$gte": p.date_from.isoformat(), "$lte": p.date_to.isoformat()}
     if ukuran == PESANAN and not semua_status:
         q.update(defs.saring_fakta_pesanan())
+    elif ukuran == TERKIRIM:
+        q.update(defs.saring_fakta_terkirim())
     return {**q, **({"$and": syarat} if syarat else {})}
 
 
@@ -628,12 +630,15 @@ async def nama_saringan(s: Saringan) -> List[Dict[str, str]]:
 
 # ── Kesegaran ────────────────────────────────────────────────────────────────────────────────────────────────────────
 UMUR_FAKTA_DETIK = 5
+#: Data yang tertinggal lebih lama dari ini sesudah dicoba disusulkan (penyusul lain macet atau gagal) → layar memberi tanda.
+DISUSUL_DETIK = 30
 _giliran: "WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = WeakKeyDictionary()
 
 
 async def segarkan() -> Dict[str, Any]:
     """Susulkan perubahan terakhir ke tabel fakta sebelum menjawab. `siap=False` = tabel sedang dibangun pertama kali
-    atau sedang diperbarui bentuknya (tugas terjadwal 5 menit); layar memberi tahu angkanya belum lengkap."""
+    atau sedang diperbarui bentuknya (tugas terjadwal 5 menit); layar memberi tahu angkanya belum lengkap. `disusul=True` =
+    perubahan sesudah `per` belum terhitung karena penyusulnya masih berjalan, macet, atau gagal."""
     from services import analytics_facts, incentive_facts
     # Kartu, grafik, dan rincian diminta layar bersamaan: yang belakangan menunggu penyusulan yang sedang berjalan, supaya
     # semuanya membaca data yang sama.
@@ -645,4 +650,11 @@ async def segarkan() -> Dict[str, Any]:
     jam = min(str(a.get("last_sync_at") or ""), str(b.get("last_sync_at") or ""))
     siap = bool(a.get("watermark") and b.get("watermark") and a.get("skema") == analytics_facts.SKEMA
                 and b.get("skema") == incentive_facts.SKEMA)
-    return {"siap": siap, "per": jam}
+    return {"siap": siap, "per": jam, "disusul": siap and _umur_detik(jam) > DISUSUL_DETIK}
+
+
+def _umur_detik(jam: str) -> float:
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(jam)).total_seconds()
+    except ValueError:
+        return float("inf")

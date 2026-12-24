@@ -235,3 +235,45 @@ test("L11 keadaan pesanan: 'Menunggu persetujuan' = status itu saja (bukan + Dip
   await klik(q("penjualan-tahap-done"));
   expect(go).toHaveBeenCalledWith("orders", expect.objectContaining({ preset: { stage: "done" } }));
 });
+
+test("L12 judul jendela titik grafik mengikuti angkanya: Terkirim tidak lagi berjudul Pesanan", async () => {
+  jawab({ "/penjualan/tren": (u) => ({ ...TREN, ukuran: u.includes("ukuran=terkirim") ? "terkirim" : "pesanan" }) });
+  await pasang(layar());
+  await klik(q("titik-0"));
+  expect(q("penjualan-dokumen").textContent).toContain("Pesanan Selasa, 1 Des 2026");
+  await klik(q("penjualan-dokumen-close"));
+  await klik(q("penjualan-ukuran"));
+  await klik(q("penjualan-ukuran-option-terkirim"));
+  await klik(q("titik-0"));
+  expect(terakhir("/penjualan/dokumen")).toContain("ukuran=terkirim");
+  expect(q("penjualan-dokumen").textContent).toContain("Terkirim Selasa, 1 Des 2026");
+  expect(q("penjualan-dokumen").textContent).not.toContain("Pesanan Selasa");
+});
+
+test("L13 angka tertinggal: tanda di atas kartu, dan layar memuat ulang sendiri sampai tersusul", async () => {
+  const jam = [];
+  const pasangJam = jest.spyOn(window, "setInterval").mockImplementation((f, ms) => { jam.push({ f, ms }); return jam.length; });
+  const lepasJam = jest.spyOn(window, "clearInterval").mockImplementation((id) => { if (jam[id - 1]) jam[id - 1].f = null; });
+  const detik30 = async () => { await act(async () => { jam.filter((j) => j.ms === 30000).forEach((j) => j.f?.()); }); await tunggu(); };
+  try {
+    let macet = true;
+    jawab({ "/penjualan/ringkasan": () => ({ ...RINGKASAN, data: { ...RINGKASAN.data, disusul: macet } }) });
+    await pasang(layar());
+    expect(q("penjualan-tanda-data").textContent).toMatch(/Angka sedang disusul/);
+    expect(q("penjualan-tanda-data").getAttribute("role")).toBe("status");
+    macet = false;
+    const n = alamat().filter((u) => u.includes("/penjualan/rincian")).length;
+    await detik30();
+    expect(alamat().filter((u) => u.includes("/penjualan/rincian")).length).toBeGreaterThan(n);   // semua bagian, bukan kartu saja
+    expect(q("penjualan-tanda-data")).toBeNull();
+    const m = alamat().length;
+    await detik30();
+    expect(alamat().length).toBe(m);                                    // sudah tersusul → tidak memuat terus-menerus
+  } finally { pasangJam.mockRestore(); lepasJam.mockRestore(); }
+});
+
+test("L14 angka baru disiapkan: tanda yang sama, tanpa menyuruh memuat ulang", async () => {
+  jawab({ "/penjualan/ringkasan": { ...RINGKASAN, data: { siap: false, disusul: false, per: "" } } });
+  await pasang(layar());
+  expect(q("penjualan-tanda-data").textContent).toMatch(/Angka sedang disiapkan dan bisa belum lengkap/);
+});

@@ -131,3 +131,68 @@ async def test_G5A_F5_terkirim_sama_dengan_dokumennya(db, uji):
     from services import analytics_facts, definisi_penjualan as d
     await analytics_facts.cocokkan()
     assert (await _fakta(db, so_id=so["id"]))["nilai"] == 2_000_000 == d.nilai_pesanan(so)
+
+
+@pytest.mark.parametrize("sisi", ["pesanan", "terkirim"])
+async def test_G5A_F6_tanda_angka_sedang_disusul(db, uji, sisi):
+    """Penyusul yang mati sambil memegang kunci: angka tertinggal sampai kuncinya habis, dan layar harus mengatakannya."""
+    from datetime import datetime, timedelta, timezone
+
+    from services import analytics_facts, incentive_facts
+    from services import dasbor_penjualan as dp
+    await analytics_facts.rebuild_facts()
+    await incentive_facts.rebuild()
+    s = await dp.segarkan()
+    assert (s["siap"], s["disusul"]) == (True, False)
+    kini = datetime.now(timezone.utc)
+    sid, kunci = {"pesanan": (analytics_facts.STATE_ID, "sync_lock_until"),
+                  "terkirim": (incentive_facts.SHIP, "build_lock_until")}[sisi]
+
+    async def macet(detik):
+        await db.ai_fact_state.update_one({"id": sid}, {"$set": {
+            "last_sync_at": (kini - timedelta(seconds=detik)).isoformat(), kunci: (kini + timedelta(minutes=2)).isoformat()}})
+    await macet(20)
+    assert (await dp.segarkan())["disusul"] is False       # penyusulan biasa yang sedang berjalan: belum perlu tanda
+    await macet(45)
+    s = await dp.segarkan()
+    assert (s["siap"], s["disusul"]) == (True, True) and s["per"] < kini.isoformat()
+    await db.ai_fact_state.update_one({"id": sid}, {"$unset": {kunci: ""}})
+    assert (await dp.segarkan())["disusul"] is False       # kunci lepas → tersusul → tanda hilang
+
+
+async def test_G5A_F7_pencocokan_terkirim_seluruh_riwayat_bergiliran(db, uji):
+    """Tugas malam mencocokkan Terkirim beberapa bulan per malam, dari yang terbaru ke yang terlama lalu mengulang; yang
+    berbeda ditulis ulang, baris pesanan yang sudah terhapus dibuang, yang sudah sama tidak disentuh."""
+    from services import incentive_facts as f
+    for k in ("sales_orders", "shipments", "credit_notes", "sales_returns"):
+        await db[k].delete_many({})
+    so = {}
+    for bln in ("2024-02", "2025-03", "2025-08", "2026-01", "2026-06"):
+        t = f"{bln}-10T03:00:00+00:00"
+        so[bln] = await pesanan(db, uji["a"], total=1_000_000, created_at=t, updated_at=t, status="shipped", items=[_item(1_000_000)])
+        await db.shipments.insert_one({"id": f"shp_{bln}", "shipment_no": f"SJ-{bln}", "order_id": so[bln]["id"],
+                                       "entity_id": KSC, "product_id": "prd_f1", "qty": 10, "status": "shipped", "rolls": [],
+                                       "created_at": t, "updated_at": t})
+    await f.rebuild()
+    utuh = {r["_id"]: r async for r in db.fact_shipment_sales.find({})}
+    assert len(utuh) == 5 and await f.rebuild_diff() == []
+    # rusak tanpa stempel ubah: nilai pesanan lama dikoreksi langsung, satu baris hilang, satu pesanan terhapus
+    await db.sales_orders.update_one({"id": so["2024-02"]["id"]}, {"$set": {"grand_total": 900_000.0, "items": [_item(900_000)]}})
+    await db.fact_shipment_sales.delete_many({"so_id": so["2025-03"]["id"]})
+    await db.sales_orders.delete_one({"id": so["2025-08"]["id"]})
+    await f.sync()
+    assert await f.rebuild_diff() != []                    # penyusul biasa tidak melihatnya
+    malam = []
+    while await f.rebuild_diff() and len(malam) < 15:
+        malam.append((await f.job_incentive_fact_nightly())["detail"])
+    assert 1 < len(malam) < 15, malam                      # bergiliran, bukan sekaligus, dan akhirnya beres
+    kini = {r["_id"]: r async for r in db.fact_shipment_sales.find({})}
+    assert {r["so_id"]: r["net"] for r in kini.values()} == {
+        so["2024-02"]["id"]: 900_000, **{so[b]["id"]: 1_000_000 for b in ("2025-03", "2026-01", "2026-06")}}
+    sama = [i for i, r in utuh.items() if r["so_id"] == so["2026-01"]["id"]]
+    assert kini[sama[0]]["build_gen"] == utuh[sama[0]]["build_gen"]      # yang sudah benar tidak ditulis ulang
+    # satu putaran lagi: tidak ada yang diperbaiki, gilirannya mengulang dari awal
+    st = await db.ai_fact_state.find_one({"id": f.SHIP}, {"_id": 0})
+    assert "cocok_bulan" in st
+    r = await f.cocokkan_bulan("2024-02")
+    assert (r["diperbaiki"], r["dibuang"]) == (0, 0)

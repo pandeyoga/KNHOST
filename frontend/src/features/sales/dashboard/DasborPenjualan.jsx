@@ -3,7 +3,7 @@
  * rincian menurut pelanggan/barang/kota/sales, daftar pesanan pembentuk angka, dan unduhan Excel/PDF. Semua bagian
  * memakai saringan yang sama. "Pesanan" dan "Terkirim" = `services/definisi_penjualan.py`; layar ini tidak menghitung.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import ExportMenu from "../../../components/ExportMenu";
@@ -11,6 +11,7 @@ import { useAppNav } from "../../../context/AppNavContext";
 import { API } from "../../../services/apiClient";
 import { can } from "../../../config/roles";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
+import { kirimMuatUlang } from "../../../utils/refreshSignal";
 import DokumenPenjualan from "./DokumenPenjualan";
 import GrafikPenjualan from "./GrafikPenjualan";
 import KartuPenjualan from "./KartuPenjualan";
@@ -73,13 +74,14 @@ export default function DasborPenjualan({ user, onOpenOrder }) {
               <b className="text-kn-text">{teksPeriode}</b>
               {d.pembanding && <> dibanding {d.pembanding.teks}</>}. {d.cakupan.teks}
             </p>
+            <TandaData data={d.data} />
             <KartuPenjualan data={d} onBelah={keRincian}
               onBuka={(ukuran) => setBuka({ ukuran, judul: ukuran === "terkirim" ? "Pembentuk angka Terkirim" : "Pembentuk angka Pesanan", keterangan: teksPeriode })} />
             <TidakDihitung d={d} onBuka={(x) => setBuka({ ukuran: "pesanan", sebab: x.kunci, judul: `Tidak dihitung: ${x.label}`, keterangan: teksPeriode })} />
           </div>
           <GrafikPenjualan saringan={pakai} ukuran={st.ukuran} onUkuran={(v) => ubah({ ukuran: v })} butir={st.butir} onButir={(v) => ubah({ butir: v })}
             nominalTampil={d.nominal_tampil}
-            onBukaTanggal={(t, ukuran) => setBuka({ ukuran, dari: t.dari, sampai: t.sampai, judul: `Pesanan ${t.label_panjang}`, keterangan: "" })} />
+            onBukaTanggal={(t, ukuran) => setBuka({ ukuran, dari: t.dari, sampai: t.sampai, judul: `${ukuran === "terkirim" ? "Terkirim" : "Pesanan"} ${t.label_panjang}`, keterangan: "" })} />
           <div ref={rincianRef} className="scroll-mt-4">
             <RincianPenjualan saringan={pakai} belah={st.belah} onBelah={(v) => ubah({ belah: v })} nominalTampil={d.nominal_tampil}
               bisaUnduh={d.bisa_unduh} banyakPt={d.pt.length > 1} tanpaSales={tanpaSales}
@@ -98,6 +100,24 @@ export default function DasborPenjualan({ user, onOpenOrder }) {
           onPesanan={onOpenOrder || previewsEnabled ? bukaPesanan : undefined} onSaring={saringKe} />
       )}
     </div>
+  );
+}
+
+/** Angka belum lengkap atau tertinggal: dikatakan di atas kartu, dan seluruh layar memuat ulang sendiri sampai tersusul. */
+function TandaData({ data }) {
+  const belum = !data.siap || Boolean(data.disusul);
+  useEffect(() => {
+    if (!belum) return undefined;
+    const t = window.setInterval(kirimMuatUlang, 30000);
+    return () => window.clearInterval(t);
+  }, [belum]);
+  if (!belum) return null;
+  return (
+    <p className="notice-bar warning" role="status" data-testid="penjualan-tanda-data">
+      <span>{data.siap
+        ? `Angka sedang disusul. Perubahan sesudah ${formatDateTime(data.per)} belum terhitung; layar ini memperbarui sendiri.`
+        : "Angka sedang disiapkan dan bisa belum lengkap. Layar ini memperbarui sendiri."}</span>
+    </p>
   );
 }
 
@@ -122,9 +142,7 @@ function ArtiAngka({ d }) {
     <footer className="border-t border-kn-divider pt-3 text-fs-12 text-kn-text-2" data-testid="penjualan-arti">
       <p><b>Pesanan:</b> {d.definisi.pesanan}</p>
       <p><b>Terkirim:</b> {d.definisi.terkirim}{d.nominal_tampil && d.sample_terkirim ? ` Termasuk sample berbayar ${rupiah(d.sample_terkirim)}.` : ""}</p>
-      {!d.data.siap
-        ? <p className="text-kn-warning-text" role="status">Angka sedang disiapkan dan bisa belum lengkap. Muat ulang beberapa menit lagi.</p>
-        : d.data.per && <p>Data sampai {formatDateTime(d.data.per)}.</p>}
+      {d.data.siap && d.data.per && <p>Data sampai {formatDateTime(d.data.per)}.</p>}
     </footer>
   );
 }
