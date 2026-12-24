@@ -47,6 +47,16 @@ async def test_satu_pekerjaan_satu_baris(klien, o, db):
     assert sorted(q for q, _ in baris if q == "tugas_wms") == ["tugas_wms"] * 2, "sesudah diambil, tinggal dikemas: antrean gudangnya tampil lagi"
 
 
+def test_penerimaan_satu_po_satu_baris():
+    from services.kotak_kerja_service import satukan
+    wms = [{"ref_id": f"w{i}", "po_id": po, "status": st} for i, (po, st) in enumerate(
+        [("po1", "created"), ("po1", "receiving"), ("po1", "qc_check"), ("po2", "receiving"), ("", "receiving")])]
+    antre = [{"id": "tugas_wms", "count": 5, "rows": wms}, {"id": "po_terima", "count": 1, "rows": [{"ref_id": "po1"}]}]
+    q = {x["id"]: x for x in satukan(antre, [])}
+    assert [r["ref_id"] for r in q["tugas_wms"]["rows"]] == ["w2", "w3", "w4"], "per barang diwakili PO-nya; pemeriksaan QC tetap tampil"
+    assert (q["tugas_wms"]["count"], q["po_terima"]["count"]) == (3, 1)
+
+
 async def test_yang_menunggu_orang_lain_ada_di_saya_minta(klien, o):
     _, giliran = await _kotak(klien, o["h_ani"])
     _, minta = await _kotak(klien, o["h_ani"], "minta")

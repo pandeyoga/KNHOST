@@ -13,6 +13,7 @@ jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api",
 jest.mock("../../../components/AttachmentThumb", () => ({ __esModule: true, default: ({ items }) => <i>{items.map((x) => x.url).join()}</i> }));
 jest.mock("../../../services/confirmService", () => ({ askConfirm: jest.fn() }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const P = (o) => ({ id: "kps_1", at: "2026-12-24T03:00:00+00:00", by_id: "u2", by_name: "Budi", teks: "Tolong cek @Ani Lestari ya", sebut: [{ id: "u1", name: "Ani Lestari" }],

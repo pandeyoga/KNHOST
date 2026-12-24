@@ -7,6 +7,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import Button from "../../components/Button";
 import { useEntityScope } from "../../context/EntityScopeContext";
+import useIsMobile from "../../hooks/useIsMobile";
 import usePagedRows from "../../hooks/usePagedRows";
 import { entityShortById } from "../../utils/entityLabel";
 import DeskBadge from "../desks/DeskBadge";
@@ -26,6 +27,7 @@ const jenisBaris = (r) => (r._raw || r).ref_type;
 export default function DaftarPekerjaan({ tab, meja, currentUser, onBukaTugas, onBukaMeja, aksi }) {
   const { queues, loading, onAction, navigate, bolehBukaPenuh } = meja;
   const { selectedEntity, entities } = useEntityScope();
+  const hp = useIsMobile(640);
   const [cari, setCari] = useState("");
   const [jenis, setJenis] = useState("");
   const [rinci, setRinci] = useState(null);
@@ -48,7 +50,7 @@ export default function DaftarPekerjaan({ tab, meja, currentUser, onBukaTugas, o
     { key: "badge", header: "Status", mobile: "badge", render: (r) => (r.badge ? <DeskBadge badge={r.badge} testId={`kotak-status-${r.ref_id}`} /> : null) },
     { key: "age", header: "Umur", render: (r) => <span className={ageClass(r)}>{ageText(r)}</span> },
     ...(semua.some((r) => rowValueText(r, r._queue.value_kind))
-      ? [{ key: "value", header: "Nilai", align: "right", mobile: "amount", render: (r) => rowValueText(r, r._queue.value_kind) || null }] : []),
+      ? [{ key: "value", header: "Nilai", align: "right", mobile: "amount", render: (r) => rowValueText(r, r._queue.value_kind) || <></> }] : []),
   ];
   const [judulKosong, teksKosong] = KOSONG[tab];
   if (!loading && semua.length === 0) {
@@ -69,7 +71,7 @@ export default function DaftarPekerjaan({ tab, meja, currentUser, onBukaTugas, o
       <ResponsiveTable testId="kotak-table" what="pekerjaan" columns={kolom} rows={pageRows} rowKey="_kunci" loading={loading && semua.length === 0}
         rowTestId={(r) => `kotak-row-${r.ref_id}`} onRowClick={buka} filtered={!!cari.trim() || !!jenisAktif}
         onReset={() => { setCari(""); setJenis(""); }} empty="Tidak ada yang cocok dengan pencarian atau saringan."
-        actions={(r) => {
+        actions={hp ? undefined : (r) => {   // di HP seluruh kartu bisa ditekan; tombolnya ada di jendelanya
           const asli = r.action || r._queue.action_label || "Buka";
           const nama = asli === r._kerja || asli.length > 16 ? "Buka" : asli;   // nama panjang sudah tertulis di kolom Pekerjaan
           return <Button kecil testId={`kotak-aksi-${r.ref_id}`} onClick={() => (inPlaceRoleDesk(r) ? onAction(r, r._queue) : buka(r))}>{nama}</Button>;

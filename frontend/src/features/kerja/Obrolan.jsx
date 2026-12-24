@@ -150,21 +150,21 @@ export default function Obrolan({ tipe, id, penuh = false, bolehTulis = true, ju
   return (
     <section data-testid="obrolan" className={penuh ? "flex min-h-0 flex-1 flex-col" : "border-t border-kn-divider pt-3"}>
       {!penuh && <h4 className="text-fs-14 font-semibold">{judul}{items?.length ? ` (${items.length}${masihAda ? "+" : ""})` : ""}</h4>}
+      {asisten && items?.length > 0 && (
+        <div className="my-2"><AsistenObrolan key={`${tipe}:${id}`} tipe={tipe} id={id} bolehMenugaskan={asisten.boleh_menugaskan}
+          dokumen={tipe === "tugas" || tipe === "kanal" ? undefined : { type: tipe, id, number: judulRuang }} /></div>
+      )}
       <div ref={gulungan} className={penuh ? "min-h-0 flex-1 overflow-y-auto" : ""}>
         {masihAda && <Button jenis="teks" kecil onClick={lebihLama} testId="obrolan-lama">Pesan sebelumnya</Button>}
         {memuat && !err && <p className="py-3 text-fs-13 text-kn-text-2" role="status">Memuat obrolan…</p>}
         {!err && !memuat && items.length === 0 && <p className="py-3 text-fs-13 text-kn-text-2" data-testid="obrolan-kosong">Belum ada pesan.</p>}
-        {asisten && items?.length > 0 && (
-          <div className="my-2"><AsistenObrolan key={`${tipe}:${id}`} tipe={tipe} id={id} bolehMenugaskan={asisten.boleh_menugaskan}
-            dokumen={tipe === "tugas" || tipe === "kanal" ? undefined : { type: tipe, id, number: judulRuang }} /></div>
-        )}
         <ul className="divide-y divide-kn-divider">{(items || []).map((p) => <Pesan key={p.id} p={p} onHapus={hapus} />)}</ul>
       </div>
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="obrolan-error" />
       {bolehTulis && items !== null && (
-        <div className="mt-2 grid gap-2">
-          {saran !== null && (
-            <ul className="overflow-hidden rounded-lg border border-kn-divider" role="listbox" aria-label="Orang yang bisa disebut" data-testid="obrolan-saran">
+        <div className="relative mt-2 grid gap-2">
+          {saran !== null && (   // di atas kotak tulis, menutupi pesan; kotak tulisnya tidak terdorong
+            <ul className="absolute bottom-full left-0 right-0 z-10 mb-1 max-h-48 overflow-y-auto rounded-lg border border-kn-divider bg-white shadow-md" role="listbox" aria-label="Orang yang bisa disebut" data-testid="obrolan-saran">
               {saran.length === 0 && <li className="px-3 py-2 text-fs-13 text-kn-text-2">Nama itu tidak ditemukan di antara orang yang bisa membuka obrolan ini.</li>}
               {saran.map((o) => (
                 <li key={o.id} role="option" aria-selected="false">

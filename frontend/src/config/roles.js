@@ -342,6 +342,7 @@ export const ROLE_NAV = {
       "document-center", "doc-trace",
       "cs-stock-analytics",
     ],
+    remove: [],
   },
   // REVISI SAMPEL — Admin Sample: meja sample + daftar pesanan sample + pantau gudang/logistik. Tidak mewarisi siapa pun.
   sample_admin: {

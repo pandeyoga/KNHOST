@@ -27,6 +27,8 @@ TAB = (GILIRAN, MINTA)
 MENUNGGU_ORANG_LAIN = ("so_menunggu", "sampel_saya")
 #: Status tugas gudang yang pekerjaannya sudah diwakili tugas "ambil barang".
 _BELUM_DIAMBIL = ("created", "picking")
+#: Tugas gudang per barang yang pekerjaannya sudah diwakili baris "PO menunggu penerimaan".
+_BELUM_DITERIMA = ("created", "receiving")
 _BATAS = 200
 
 
@@ -54,13 +56,15 @@ def satukan(queues: List[Dict[str, Any]], meja: List[Dict[str, Any]]) -> List[Di
     dok_tugas = {r["doc_ref"]["id"] for r in tugas}
     ambil = {(r["doc_ref"]["id"], r.get("gudang_id") or "") for r in tugas if r.get("aturan") == "ambil_barang"}
     periksa = {r["doc_ref"]["id"] for r in tugas if r.get("aturan") == "retur_diperiksa"}
+    po = {r["ref_id"] for q in queues if q["id"] == "po_terima" for r in q["rows"]}
     terwakili = dok_tugas | {str(r.get("ref_id")) for q in meja for r in q.get("rows") or []}
     out = []
     for q in queues:
         if q["id"] == "giliran_saya":
             q = _buang(q, lambda r: r["ref_id"] in terwakili)
         elif q["id"] == "tugas_wms":
-            q = _buang(q, lambda r: r.get("status") in _BELUM_DIAMBIL and (r.get("order_id") or "", r.get("warehouse_id") or "") in ambil)
+            q = _buang(q, lambda r: (r.get("status") in _BELUM_DIAMBIL and (r.get("order_id") or "", r.get("warehouse_id") or "") in ambil)
+                       or (r.get("status") in _BELUM_DITERIMA and r.get("po_id") in po))
         elif q["id"] == "retur_terima_qc":
             q = _buang(q, lambda r: r["ref_id"] in periksa)
         out.append(q)

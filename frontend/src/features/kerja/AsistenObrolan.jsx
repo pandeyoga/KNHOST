@@ -28,7 +28,7 @@ export default function AsistenObrolan({ tipe, id, bolehMenugaskan, dokumen }) {
       <div><Button kecil icon={Sparkles} sibuk={sibuk} onClick={ringkas} testId="asisten-ringkas">{hasil ? "Ringkas ulang" : "Ringkas obrolan"}</Button></div>
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="asisten-error" />
       {hasil && (
-        <div className="rounded-lg bg-kn-neutral-soft p-3 text-fs-14" data-testid="asisten-hasil">
+        <div className="max-h-72 overflow-y-auto rounded-lg bg-kn-neutral-soft p-3 text-fs-14" data-testid="asisten-hasil">
           <p className="whitespace-pre-wrap">{hasil.ringkasan}</p>
           {hasil.usulan.length > 0 && <h5 className="mt-3 text-fs-13 font-semibold">Usulan tugas</h5>}
           <ul className="divide-y divide-kn-divider">

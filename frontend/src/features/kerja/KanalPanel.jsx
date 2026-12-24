@@ -77,6 +77,14 @@ export default function KanalPanel({ selectedEntity, fokus = "" }) {
 
   const items = data?.items || [];
   const kanal = items.find((k) => k.id === pilih) || (hp ? null : items[0]) || null;
+  const terbuka = kanal?.id || "";
+  // Kanal yang sedang atau baru saja dibuka sudah dibaca; daftarnya tidak menunggu dimuat ulang.
+  useEffect(() => {
+    if (!terbuka) return undefined;
+    const dibaca = () => setData((d) => d && { ...d, items: d.items.map((k) => (k.id === terbuka ? { ...k, belum_dibaca: false } : k)) });
+    dibaca();
+    return dibaca;
+  }, [terbuka]);
   const buatBaru = data?.boleh_kelola ? <Button jenis="utama" icon={Plus} testId="kanal-buat" onClick={() => setForm({})}>Kanal baru</Button> : null;
 
   return (
@@ -92,10 +100,10 @@ export default function KanalPanel({ selectedEntity, fokus = "" }) {
             <div className="section-card self-start">
               <div className="flex items-center justify-between gap-2 p-3"><h3 className="text-fs-14 font-semibold">Kanal saya</h3>{buatBaru}</div>
               <ul className="divide-y divide-kn-divider border-t border-kn-divider">
-                {items.map((k) => (
+                {items.map((x) => (x.id === terbuka ? { ...x, belum_dibaca: false } : x)).map((k) => (
                   <li key={k.id}>
-                    <button type="button" data-testid={`kanal-${k.id}`} aria-current={k.id === kanal?.id ? "true" : undefined} onClick={() => setPilih(k.id)}
-                      className={`kn-menu-item ${k.id === kanal?.id ? "bg-kn-neutral-soft" : ""}`}>
+                    <button type="button" data-testid={`kanal-${k.id}`} aria-current={k.id === terbuka ? "true" : undefined} onClick={() => setPilih(k.id)}
+                      className={`kn-menu-item ${k.id === terbuka ? "bg-kn-neutral-soft" : ""}`}>
                       <span className="min-w-0 flex-1 text-left">
                         <span className={`block truncate text-fs-14 ${k.belum_dibaca ? "font-semibold" : ""}`}>{k.nama}</span>
                         <span className="block truncate text-fs-12 text-kn-text-2">{k.belum_dibaca ? "Ada pesan baru" : k.keterangan || k.cakupan_label}</span>

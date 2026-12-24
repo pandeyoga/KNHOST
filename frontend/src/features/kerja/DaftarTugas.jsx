@@ -31,7 +31,7 @@ export default function DaftarTugas({ tampil, selectedEntity, onBuka, aksi }) {
   useLive(["todo", "kerja"], () => h.refresh());
   const rows = h.items || [];
   const kolom = [
-    { key: "title", header: "Tugas", mobile: "title", lebar: 380, render: (t) => <span className="font-semibold" title={t.title}>{t.title}</span> },
+    { key: "title", header: "Tugas", mobile: "title", lebar: 300, render: (t) => <span className="font-semibold" title={t.title}>{t.title}</span> },
     { key: "assignee_name", header: "Dikerjakan oleh", mobile: "subtitle", lebar: 200, render: pelaksana },
     { key: "created_by_name", header: "Dari", lebar: 180, render: (t) => (t.source === "otomatis" ? "Otomatis" : t.created_by_name) },
     { key: "doc", header: "Dokumen", render: (t) => t.doc_ref?.number || null },

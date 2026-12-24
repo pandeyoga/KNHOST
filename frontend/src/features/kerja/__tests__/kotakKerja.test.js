@@ -24,6 +24,7 @@ jest.mock("../../../context/AppNavContext", () => ({
 jest.mock("../../documents/preview/DocLink", () => ({ number }) => <span>{number}</span>);
 jest.mock("../../../services/confirmService", () => ({ askReason: jest.fn(), askConfirm: jest.fn() }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const T = (o = {}) => ({ id: "tdo_1", title: "Telepon Toko A", note: "Tanya stok", due_date: "2026-11-20", priority: "tinggi",
   assignee_id: "u1", assignee_name: "Ani", created_by_id: "u2", created_by_name: "Manajer", status: "terbuka", lewat_tenggat: true, jawaban: "",
@@ -201,7 +202,7 @@ test("Buat tugas: memilih orang hanya bagi pemegang task.assign; judul wajib; da
   expect(mockPost).not.toHaveBeenCalled();
   expect(teks()).toContain("Judul tugas wajib diisi.");
   const isi = async (id, v) => act(async () => {
-    const el = q(id);
+    const el = document.querySelector(`input[data-testid="${id}"], textarea[data-testid="${id}"]`);
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
