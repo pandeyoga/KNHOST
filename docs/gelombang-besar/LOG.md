@@ -87,6 +87,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des, formulir karyawan: isian yang tersembunyi bagi penggunanya tidak ikut disimpan kosong. NIK mengikuti izin data pribadi yang
   sama dengan NPWP dan rekening.
 
+- 24 Des, tinjauan kedua stok per kota: pesanan yang diubah menjadi ambil sendiri melepas roll dari kota lain, mencari gantinya di kota
+  ambil, dan menyebut dampaknya sebelum disimpan. Orang kedua yang menyimpan pesanan yang sudah berubah diminta memuat ulang, supaya
+  perubahan orang pertama tidak hilang.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
