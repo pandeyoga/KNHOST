@@ -84,6 +84,9 @@ async def precheck_lookup(request: Request, code: str = Query(..., min_length=1)
 async def precheck_create(payload: PrecheckIn, request: Request) -> Dict[str, Any]:
     user = await require_permission(request, "sales_return", "create")
     ctx = await entity_ctx(request)   # PT penugasan pelaku — pagar pesanan sama dengan POST /sales-returns
+    if payload.place == "gudang":
+        from services.lingkup_gudang import wajib_di_gudang
+        await wajib_di_gudang(ctx, payload.warehouse_id, "menerima barang retur di gudang ini")   # G3-A
     try:
         rows = await precheck.create_from_precheck(payload.model_dump(), user, ctx=ctx)
     except ValueError as e:   # batas klaim per roll / kunci pesanan / alasan keluhan (pesan lama apa adanya)
@@ -221,7 +224,9 @@ async def qc2_apply_fate(return_id: str, roll_id: str, payload: FateIn, request:
     from services import return_qc2_nasib as nasib
     from services import return_qc2_nasib_baca as baca
     user = await require_permission(request, "sales_return", "treat_cutloss")
-    await _retur_qc2(request, return_id)
+    ret = await _retur_qc2(request, return_id)
+    from services.lingkup_gudang import wajib_barang_retur
+    await wajib_barang_retur(await entity_ctx(request), ret, "memutus barang retur di gudang ini", roll_id)   # G3-A
     fate = await nasib.apply_fate(return_id, roll_id, user, override=payload.override)
     await audit(user.get("name", ""), "sales_return_qc2_fate", "sales_return", return_id,
                 {"roll_id": fate["roll_id"], "roll_no": fate["roll_no"], "fate": fate["fate"], "grade": fate["grade"],
