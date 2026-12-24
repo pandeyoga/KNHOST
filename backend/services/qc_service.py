@@ -15,6 +15,7 @@ tetap utuh. TIDAK pernah $inc balance langsung.
 import logging
 from typing import Any, Dict, List, Optional
 from db import db
+from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc
 from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -509,6 +510,15 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
         result["held_rolls_kept"] = this_dec["held_kept"]
         result["warnings"] = [f"{len(held_keep)} roll sedang DITAHAN ({', '.join(this_dec['held_kept'][:6])}) — tidak ikut "
                               "keputusan ini dan tetap ditahan; putuskan sesudah tahanan dilepas (atau tolak)."]
+    # G1-H — barang yang ditahan QC belum "tersedia"; keputusan inilah yang bisa melengkapi pesanan khususnya. Selagi tugasnya masih
+    # terkunci: proses yang mati di sini diteruskan `lanjutkan_qc`, jadi pesanannya tidak tertinggal "Dalam produksi".
+    from services.special_order_fulfillment import pesanan_khusus_po
+    for _od_id in pesanan_khusus_po(po or {}) or ([task["special_order_id"]] if task.get("special_order_id") else []):
+        try:
+            from services.special_order_phase2 import mark_ready_if_all_received
+            await mark_ready_if_all_received(_od_id, "Sistem (lulus QC)")
+        except Exception as exc:  # noqa: BLE001 — keputusan QC tidak boleh gagal karena status pesanan
+            logger.warning("[process_qc_decision] status pesanan khusus %s belum diperbarui: %s", _od_id, exc)
     # 5) Update task — status + jejak QC + cabut kunci (tulisan akhir saga)
     from services import inbound_task_state as _its
     _fin = _saga.finish_set(set_fields)
@@ -516,7 +526,7 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
     _fin["$push"]["qc_decisions"] = this_dec
     if set_fields.get("status") != "qc_pending":
         _fin["$push"]["status_history"] = _its.history_entry(set_fields["status"], actor.get("name", ""), "qc_decision")
-    await db.wms_tasks.update_one({"id": task_id}, _fin)
+    await pintu_status.tulis("wms_tasks", {"id": task_id}, _fin, aktor=actor)
     if n["bs_po_terima"]:   # BSK-T5 — roll BS yang diterima → `bs_po.keputusan = "terima"` (keputusan sudah tersimpan)
         try:
             await bs_po.tandai_qc(task, result.get("roll_ids") or [], actor, reason)
@@ -631,6 +641,11 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                                          "supplier_name": pret.get("supplier_name", ""),
                                          "remedy": (pret.get("remedy") or {}).get("choice", ""),
                                          "remedy_label": (pret.get("remedy") or {}).get("label", "")}
+
+    # G1-H — dicatat sebelum pesanan khususnya dinilai di bawah: yang ditolak bukan barang yang tersedia.
+    if result["rejected_qty"] > 0.01:
+        ditolak = round(sum(float(d.get("rejected_qty") or 0) for d in task.get("qc_decisions") or []) + result["rejected_qty"], 2)
+        await db.wms_tasks.update_one({"id": task_id}, {"$set": {"qc_reject_qty": ditolak}})
 
     # 3) Rebuild balance segmen terdampak
     await rebuild_balance(product_id, warehouse_id, owner)

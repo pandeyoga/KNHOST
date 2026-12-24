@@ -31,7 +31,8 @@ function Baris({ r, testId, onPick, onAjukanPegang, onBatalkan, onTutup }) {
     <li data-testid={`${testId}-row-${r.id}`} className="flex items-center justify-between gap-2 border-b border-[#EFF0F2] px-2.5 py-1.5 last:border-b-0">
       <div className="min-w-0">
         <p className="truncate text-[12.5px] font-semibold">{r.name}{r.city ? ` · ${r.city}` : ""}<VerificationBadge status={r.verification_status} testId={`${testId}-badge-${r.id}`} /></p>
-        <p className="truncate text-[11px] text-[#6B6B73]">{relasiTeks(r)} · {belanjaTeks(r)}</p>
+        <p className="truncate text-[11px] text-[#6B6B73]">{r.relasi ? `${relasiTeks(r)} · ${belanjaTeks(r)}`
+          : [r.code, r.assigned_sales_name, r.status === "inactive" ? "Nonaktif" : ""].filter(Boolean).join(" · ")}</p>
       </div>
       {pakai && (
         <button type="button" className="primary-button !py-1 text-[11.5px]" data-testid={`${testId}-pick-${r.id}`}
@@ -63,11 +64,14 @@ function Baris({ r, testId, onPick, onAjukanPegang, onBatalkan, onTutup }) {
  * `value` = toko terpilih (objek `{id, name, …}`). Baris lepas terkunci (PLB-T8): `Ajukan pegang` membuka `ClaimRequestDialog`
  * (bawaan; `onAjukanPegang(row)` opsional menggantinya), `Menunggu keputusan` bila sudah ada permintaan, `Batalkan permintaan`
  * bila permintaan itu milik pengguna.
+ * G5-D — `daftar` = pilih dari daftar pelanggan biasa (lihat `useTokoPicker`); `label` = mulai tertutup dengan teks itu
+ * (dipakai di dalam formulir); `disabled` = tidak bisa diganti.
  */
-export default function TokoPicker({ entityId = "", value = null, onPick, onClear, onAjukanPegang, compact = false, testId = "toko-picker" }) {
-  const [buka, setBuka] = useState(!value);
+export default function TokoPicker({ entityId = "", value = null, onPick, onClear, onAjukanPegang, compact = false, testId = "toko-picker",
+  daftar = null, label = "", disabled = false }) {
+  const [buka, setBuka] = useState(!value && !label);
   useEffect(() => { if (value?.id) setBuka(false); }, [value?.id]);   // nilai tiba dari luar (mis. dimuat terlambat)
-  const { q, setQ, items, hasMore, loading, error, muatLagi, muatUlang } = useTokoPicker({ entityId, aktif: buka });
+  const { q, setQ, items, hasMore, loading, error, muatLagi, muatUlang } = useTokoPicker({ entityId, aktif: buka, daftar });
   const [ajukan, setAjukan] = useState(null);   // toko yang sedang diajukan pegang (dialog bawaan)
   const [info, setInfo] = useState("");
   const tutup = () => setBuka(false);
@@ -82,17 +86,20 @@ export default function TokoPicker({ entityId = "", value = null, onPick, onClea
         <div className="flex items-center justify-between gap-2 rounded-md border border-[#E5E5EA] bg-white px-2.5 py-1.5">
           <span data-testid={`${testId}-value`} className="truncate text-[12.5px] font-semibold">{value.name}{value.city ? ` · ${value.city}` : ""}</span>
           <span className="flex shrink-0 items-center gap-1.5">
-            <button type="button" className="link-button text-[11.5px]" data-testid={`${testId}-change`} onClick={() => setBuka(true)}>Ganti</button>
-            {onClear && <button type="button" aria-label="Kosongkan pelanggan" className="text-[#8E8E93]" data-testid={`${testId}-clear`} onClick={onClear}><X size={13} /></button>}
+            {!disabled && <button type="button" className="link-button text-[11.5px]" data-testid={`${testId}-change`} onClick={() => setBuka(true)}>Ganti</button>}
+            {onClear && !disabled && <button type="button" aria-label="Kosongkan pelanggan" className="text-[#8E8E93]" data-testid={`${testId}-clear`} onClick={onClear}><X size={13} /></button>}
           </span>
         </div>
+      ) : !buka ? (
+        <button type="button" disabled={disabled} data-testid={`${testId}-open`} onClick={() => setBuka(true)}
+          className="field flex w-full items-center gap-2 text-left text-kn-text-2 disabled:opacity-50"><Search size={13} /> {label}</button>
       ) : (
         <div className={`rounded-md border border-[#E5E5EA] bg-white ${compact ? "absolute left-0 top-0 z-30 w-[380px] shadow-lg" : ""}`}>
           <div className="flex items-center gap-1.5 border-b border-[#EFF0F2] px-2.5 py-1.5">
             <Search size={13} className="text-[#8E8E93]" />
-            <input data-testid={`${testId}-search`} className="w-full bg-transparent text-[12.5px] outline-none" value={q} autoComplete="off"
+            <input data-testid={`${testId}-search`} autoFocus={Boolean(label)} className="w-full bg-transparent text-[12.5px] outline-none" value={q} autoComplete="off"
               placeholder="Cari nama toko, kode, kota, atau HP" onChange={(e) => setQ(e.target.value)} />
-            {value && <button type="button" className="link-button text-[11.5px]" data-testid={`${testId}-close`} onClick={tutup}>Tutup</button>}
+            {(value || label) && <button type="button" className="link-button text-[11.5px]" data-testid={`${testId}-close`} onClick={tutup}>Tutup</button>}
           </div>
           {error && <p role="alert" className="px-2.5 py-1.5 text-[11.5px] text-[#B23B14]" data-testid={`${testId}-error`}>{error}</p>}
           <ul className="max-h-64 overflow-auto" data-testid={`${testId}-list`}>

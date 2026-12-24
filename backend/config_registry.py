@@ -237,6 +237,7 @@ del _pers
 # peringatan otomatis diberi sub-judul sendiri.
 _sisip_sub_kft7("sistem", _S("tanya-kn-peringatan", "Tanya KN: peringatan otomatis"), sesudah="tanya-kn")
 _sisip_sub_kft7("sistem", _S("gambar-desain", "Pengenal gambar desain"), sesudah="tanya-kn-privasi")
+_sisip_sub_kft7("sistem", _S("penyimpanan-foto", "Penyimpanan foto"), sesudah="gambar-desain")   # G9-A
 GROUP_IDS = {g["id"] for g in GROUPS}
 SECTION_IDS: Dict[str, Dict[str, Dict[str, Any]]] = {g["id"]: {x["id"]: x for x in g["sections"]} for g in GROUPS}
 

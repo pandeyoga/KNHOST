@@ -119,6 +119,17 @@ export function buildCsv(rows, columns, delimiter = CSV_DELIMITER) {
   return [header, ...body].join("\r\n");
 }
 
+/** Baris + definisi kolom → isi lembar Excel (G5-D): kolom angka tetap ANGKA (bisa dijumlah), selain itu teks seperti di CSV. */
+export function tabelExcel(rows, columns) {
+  const cols = columns || [];
+  return { columns: cols.map((c) => String(c.header)), rows: (rows || []).map((row) => cols.map((c) => {
+    if (c.type !== "num" && c.type !== "int") return csvValue(row, c);
+    const raw = typeof c.get === "function" ? c.get(row) : row?.[c.key];
+    const n = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+    return Number.isFinite(n) ? (c.type === "int" ? Math.round(n) : n) : null;
+  })) };
+}
+
 /** `pesanan_semua_20260818-1432.csv` — cakupan & waktu ikut tercetak di nama berkas. */
 export function csvFilename(base, scope) {
   const d = new Date();

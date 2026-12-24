@@ -10,7 +10,7 @@ dan koreksi roll saat mode aktif tidak berjurnal dan mutasinya bertanda `adaptas
     dari pengaturan `inventory.tujuan_keluar_manual` (gagal dibaca → 503, bukan bawaan registri).
 """
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
@@ -93,10 +93,26 @@ async def saldo_awal_pertama(entity_id: str) -> bool:
                                                       {"_id": 0, "id": 1}))
 
 
+async def _catatan_sesudah_saldo_awal(entity_id: str) -> Dict[str, Any]:
+    alasan = await alasan_tahan_nyala([entity_id])
+    if alasan:
+        return {"peringatan_ubah": {"nilai": True, "teks": alasan}}
+    from services.gl_service import _pt_text
+    e = await db.business_entities.find_one({"id": entity_id}, {"_id": 0, "name": 1, "legal_name": 1}) or {}
+    nama = _pt_text(e.get("legal_name") or e.get("name") or entity_id)
+    return {"catatan": (f"Saldo awal persediaan {nama} sudah dicatat, tetapi mode ini masih menyala: penyesuaian stok "
+                        "berikutnya tidak masuk buku. Matikan bila keuangannya sudah berjalan."),
+            "peringatan_ubah": {"nilai": False, "teks": (
+                f"Sesudah dimatikan, mode ini tidak bisa dinyalakan lagi untuk {nama} karena saldo awal persediaannya "
+                "sudah dicatat. Selesaikan dulu barang masuk dan keluar manual yang masih diposting.")}}
+
+
 async def catatan_saldo_awal(entity_id: str) -> Dict[str, Any]:
     """Kartu pengaturan mode adaptasi satu PT: selama saldo awal persediaan belum dicatat → keterangan, tombol ke layar
-    pencatatannya, dan peringatan di konfirmasi saat mode dimatikan (tidak menahan). Tidak ada yang perlu dicatat →
-    `{}`."""
+    pencatatannya, dan peringatan di konfirmasi saat mode dimatikan (tidak menahan). Sesudah dicatat → akibat
+    mematikan / alasan tidak bisa dinyalakan lagi (`alasan_tahan_nyala`). Tidak ada yang perlu disebut → `{}`."""
+    if await saldo_awal_dicatat(entity_id):
+        return await _catatan_sesudah_saldo_awal(entity_id)
     if not await saldo_awal_pertama(entity_id):
         return {}
     from services.gl_service import inventory_reconciliation
@@ -112,6 +128,37 @@ async def catatan_saldo_awal(entity_id: str) -> Dict[str, Any]:
             "peringatan_ubah": {"nilai": False, "teks": (
                 f"{teks} Bila mode dimatikan sekarang, catat saldo awalnya segera sesudahnya; sebelum itu nilai "
                 "persediaan di neraca tidak sama dengan stok.")}}
+
+
+async def alasan_tahan_nyala(entity_ids: Optional[List[str]] = None) -> str:
+    """G1-I putaran 4 — kalimat penolakan bila mode adaptasi hendak dinyalakan di PT yang saldo awal persediaannya sudah
+    dicatat, atau "". Semua PT yang menahan disebut; `None` = semua PT aktif. Mode yang memang masih menyala tidak
+    ditahan (tidak ada yang berubah). Sesudah saldo awal, penyesuaian tanpa jurnal membuat stok dan buku besar berbeda
+    dan selisihnya menetap, karena saldo awal hanya dicatat sekali. Pintunya `config_resolver.set_value`, jadi berlaku
+    untuk semua penulis pengaturan."""
+    q: Dict[str, Any] = {"status": {"$in": [None, "active"]}} if entity_ids is None else {"id": {"$in": entity_ids}}
+    bidang = {"_id": 0, "id": 1, "name": 1, "legal_name": 1}
+    pts = await db.business_entities.find(q, bidang).sort("id", 1).to_list(None)
+    from services.gl_service import _pt_text
+    nama = [_pt_text(e.get("legal_name") or e.get("name") or e["id"]) for e in pts
+            if await saldo_awal_dicatat(e["id"]) and not await mode_aktif(e["id"])]
+    if not nama:
+        return ""
+    daftar = nama[0] if len(nama) == 1 else f"{', '.join(nama[:-1])} dan {nama[-1]}"
+    return (f"Mode adaptasi tidak bisa dinyalakan lagi untuk {daftar}: saldo awal persediaannya sudah dicatat, jadi "
+            "penyesuaian stok tanpa jurnal membuat nilai stok berbeda dari buku besar. Betulkan stoknya lewat Stock "
+            "Opname biasa; selisihnya langsung masuk buku.")
+
+
+async def periksa_nyala(entity_ids: Optional[List[str]], terjadwal: bool = False) -> None:
+    """Sebelum nilai "menyala" disimpan (`config_resolver.set_value`, simpan beberapa PT sekaligus): ditahan →
+    `ValueError` siap tampil. Menyalakan tidak bisa dijadwalkan: saldo awal bisa dicatat sebelum tanggalnya tiba."""
+    alasan = await alasan_tahan_nyala(entity_ids)
+    if alasan:
+        raise ValueError(alasan)
+    if terjadwal:
+        raise ValueError("Mode adaptasi dinyalakan langsung saat dibutuhkan, tidak bisa dijadwalkan. Kosongkan tanggal "
+                         "mulai berlakunya.")
 
 
 async def pembatalan_tanpa_jurnal(entity_id: str, *, asli_tanpa_jurnal: bool, waktu_asli: str) -> bool:

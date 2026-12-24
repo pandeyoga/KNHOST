@@ -8,6 +8,7 @@
 * U8  sample BERBAYAR Rp0 ditolak sebelum nomor diambil (sample gratis tetap boleh; harga diketik → jadi).
 * U9  diskon (baris, pesanan, atau gabungan) yang membuat harga akhir Rp0 ditolak di amandemen dan koreksi admin, dengan
       sakelar diskon mati maupun menyala; usulan lama yang masih menunggu ikut ditolak saat disetujui.
+* U11 harga khusus dibulatkan ke sen sebelum diperiksa: 0,004 = Rp0, ditolak di semua pintunya.
 * U6  barang baru dari impor Excel BMM bertanda "harga jual belum ada" dan pemegang izin ubah produk diberi tahu; simpan
       produk tanpa mengisi harga tidak menghapus tandanya, mengisi harga menghapusnya.
 
@@ -130,15 +131,17 @@ async def test_G1I_X118_U6_barang_impor_bmm_bertanda(klien, db, h):  # noqa: F81
 
 
 async def test_G1I_X118_U7_dasbor_menandai_barang_berharga_pt(klien, db, sesi):
-    """Kartu katalog membaca harga umum dari dasbor; harga PT ditandai supaya tidak ditulis "belum ditetapkan"."""
+    """Kartu katalog membaca harga umum; harga PT ditandai supaya tidak ditulis "belum ditetapkan" (G5-D: dari katalog
+    per halaman, dulu dari dasbor)."""
     ada, kosong, umum = await _barang(db, KANDA), await _barang(db, KANDA), await _barang(db, KANDA, 20_000)
     r = await klien.post("/api/pricelist", headers=await sesi("admin@kainnusantara.id", entitas=KANDA), json={
         "entity_id": KANDA, "product_id": ada["id"], "sell_price": 30_000})
     assert r.status_code == 200, r.text
     for pt, harap in ((KANDA, [True, None, None]), (KSC, [None, None, None]), ("all", [True, None, None])):
-        r = await klien.get("/api/dashboard", headers=await sesi("admin@kainnusantara.id", entitas=pt))
+        r = await klien.get("/api/products/katalog", headers=await sesi("admin@kainnusantara.id", entitas=pt),
+                            params={"per": "barang", "ids": ",".join(b["id"] for b in (ada, kosong, umum))})
         assert r.status_code == 200, r.text
-        p = {x["id"]: x for x in r.json()["products"]}
+        p = {x["id"]: x for x in r.json()["items"]}
         assert [p[b["id"]].get("harga_pt_ada") for b in (ada, kosong, umum)] == harap, pt
         assert p[ada["id"]]["price"] == 0   # angkanya tidak berubah: harga dasar tetap harga umum
 
@@ -162,6 +165,51 @@ async def test_G1I_X118_U8_sample_berbayar_harga_nol_ditolak(klien, db, kepala_a
         with pytest.raises(amd.AmendmentError) as e:
             await amd.preview("sales_order", r.json()["id"], ubah, "", diskon)
         assert "menjadi Rp0" in str(e.value)
+
+
+@pytest.mark.parametrize("harga", [0, 0.004])
+async def test_G1I_X118_U11_harga_khusus_kurang_dari_satu_sen_ditolak(klien, db, kepala_admin, sesi, harga):
+    """Harga khusus dibulatkan ke sen dulu, baru diperiksa: 0,004 = Rp0 di keempat pintunya (baris pesanan, checkout,
+    pengajuan harga khusus, dan ubah pengajuan). Permintaan lama yang telanjur tersimpan ditolak saat disetujui."""
+    cus, brg = await pelanggan(db, nama=f"Toko Harga {uid('u')[-5:]}"), await _barang(db, KSC, 20_000)
+    r = await klien.post("/api/sales-orders", headers=kepala_admin, json=_isi(cus, brg["id"]))
+    assert r.status_code == 200, r.text
+    so, tolak = r.json()["id"], "Harga khusus harus lebih dari 0."
+
+    async def nego(nilai: float):
+        return await klien.post(f"/api/sales-orders/{so}/request-special-price", headers=kepala_admin,
+                                json={"product_id": brg["id"], "requested_price": nilai, "reason": "uji nego"})
+    r = await nego(harga)
+    assert (r.status_code, r.json().get("detail")) == (400, tolak), r.text
+    # checkout: ditolak sebelum pesanannya jadi (0 = tidak meminta harga khusus, ditolak skema)
+    n = await db.sales_orders.count_documents({"customer_id": cus["id"]})
+    isi = _isi(cus, brg["id"])
+    isi["items"][0].update({"requested_price": harga, "special_price_reason": "uji checkout"})
+    r = await klien.post("/api/sales-orders", headers=kepala_admin, json=isi)
+    assert r.status_code == (400 if harga else 422), r.text
+    assert await db.sales_orders.count_documents({"customer_id": cus["id"]}) == n
+    # pengajuan harga langganan dan ubahannya
+    ajuan = {"customer_id": cus["id"], "product_id": brg["id"], "entity_id": KSC, "reason": "uji langganan"}
+    r = await klien.post("/api/price-approvals", headers=kepala_admin, json={**ajuan, "requested_price": harga})
+    assert (r.status_code, r.json().get("detail")) == (400, tolak), r.text
+    r = await klien.post("/api/price-approvals", headers=kepala_admin, json={**ajuan, "requested_price": 15_000.004})
+    assert r.status_code == 200 and r.json()["requested_price"] == 15_000, r.text
+    r = await klien.patch(f"/api/price-approvals/{r.json()['id']}", headers=kepala_admin,
+                          json={"data": {"requested_price": harga}})
+    assert (r.status_code, r.json().get("detail")) == (400, tolak), r.text
+    # permintaan yang tersimpan sebelum aturan ini
+    r = await nego(18_000.004)
+    assert r.status_code == 200, r.text
+    antre = (await db.sales_orders.find_one({"id": so}))["pending_approvals"]
+    (p,) = [x for x in antre if x["type"] == "special_price"]
+    assert p["requested_price"] == 18_000
+    await db.sales_orders.update_one({"id": so, "pending_approvals.id": p["id"]},
+                                     {"$set": {"pending_approvals.$.requested_price": harga}})
+    r = await klien.post(f"/api/sales-orders/{so}/approvals/{p['id']}/decide", json={"decision": "approve"},
+                         headers=await sesi("manager@kainnusantara.id"))
+    assert (r.status_code, r.json().get("detail")) == (400, tolak), r.text
+    d = await db.sales_orders.find_one({"id": so}, {"_id": 0})
+    assert d["items"][0]["price"] == 20_000 and d["pending_approvals"][0]["status"] == "pending"
 
 
 @pytest.mark.parametrize("menyala", [False, True], ids=["sakelar_mati", "sakelar_menyala"])

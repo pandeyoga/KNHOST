@@ -13,6 +13,7 @@
  *
  * Props: dataset · label (kata benda, mis. "kedatangan") · scope ("work"|"active"|"all") · filters · search
  * (teks) · sort · dateRange · entityId · locationView · columns · screenFilter (saringan layar milik server) · legacyCsv (fungsi) · disabled · testId ·
+ * legacyXlsx (G5-D; Excel berkolom layar untuk daftar yang barisnya dihitung server dan tidak punya dataset) ·
  * unsupported (teks alasan: saringan layar yang belum bisa diikuti berkas server → butir Excel/CSV server dinonaktifkan
  * dengan alasan tertulis, bukan diam-diam mengunduh data yang lebih luas dari layar) ·
  * sumber (G5-A) = { url: (format) => alamat GET, formats: [{ key, label, hint }] } untuk layar yang berkasnya disusun
@@ -41,15 +42,15 @@ function blobText(b) {
 }
 
 /** Galat `responseType: blob` → teks: badan JSON server dibaca dulu supaya pesannya tidak hilang. */
-async function blobErrorText(e) {
+export async function blobErrorText(e, bawaan = "Gagal menyiapkan berkas unduhan.") {
   const data = e?.response?.data;
   if (data && typeof Blob !== "undefined" && data instanceof Blob) {
     try {
       const parsed = JSON.parse(await blobText(data));
-      return apiErrorText({ ...e, response: { ...e.response, data: parsed } }, "Gagal menyiapkan berkas unduhan.");
+      return apiErrorText({ ...e, response: { ...e.response, data: parsed } }, bawaan);
     } catch { /* bukan JSON */ }
   }
-  return apiErrorText(e, "Gagal menyiapkan berkas unduhan.");
+  return apiErrorText(e, bawaan);
 }
 
 function saveBlob(blob, name) {
@@ -63,9 +64,15 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** G5-D — tabel yang sudah ada di layar (`tabelExcel`) → berkas Excel dari server; untuk daftar tanpa dataset Pusat Export. */
+export async function unduhTabel(label, tabel) {
+  const res = await axios.post(`${API}/export-center/tabel`, { label, ...tabel }, { responseType: "blob" });
+  saveBlob(res.data, fileNameFromDisposition(res.headers?.["content-disposition"]) || exportFileName(label, "xlsx"));
+}
+
 export default function ExportMenu({
   dataset, label = "data", scope = "active", filters, search, sort, dateRange, entityId, locationView = false,
-  columns, legacyCsv = null, disabled = false, testId = "export", className = "", unsupported = "", requires = null, screenFilter = "", sumber = null,
+  columns, legacyCsv = null, legacyXlsx = null, menyiapkan = "", disabled = false, testId = "export", className = "", unsupported = "", requires = null, screenFilter = "", sumber = null,
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
@@ -76,6 +83,8 @@ export default function ExportMenu({
   // `requires` = [modul, aksi] izin LIHAT dataset sumber bila berbeda dari izin layar (mis. retur antar-PT →
   // interco_finance.view) — tombol tidak ditawarkan kepada yang pasti ditolak server.
   const server = !!sumber || (!!dataset && canCurrent("data_export", "export") && (!requires || canCurrent(requires[0], requires[1])));
+
+  const excelLayar = !server && !!legacyXlsx && canCurrent("data_export", "export");   // G5-D — Excel dari baris layar
 
   // Esc menutup lapisan TERATAS saja (INV-UI-10) — menu ini di dalam pop-up tidak ikut menutup pop-up-nya.
   useEscapeClose(open, () => setOpen(false));
@@ -88,7 +97,7 @@ export default function ExportMenu({
 
   if (!server && !legacyCsv) return null;
 
-  const options = sumber ? sumber.formats : EXPORT_FORMATS.filter((f) => (f.key === "xlsx" ? server : (server || legacyCsv)));
+  const options = sumber ? sumber.formats : EXPORT_FORMATS.filter((f) => (f.key === "xlsx" ? (server || excelLayar) : (server || legacyCsv)));
 
   async function run(format) {
     setOpen(false);
@@ -96,6 +105,7 @@ export default function ExportMenu({
     setNotice("");
     lastRef.current = format;
     if (format === "csv" && legacyCsv) { await legacyCsv(); return; }
+    if (format === "xlsx" && excelLayar) { await legacyXlsx(); return; }
     setBusy(format);
     try {
       const body = buildExportSpec({ dataset, format, label, scope, filters, search, sort, dateRange, entityId, locationView, columns, screenFilter });
@@ -119,7 +129,8 @@ export default function ExportMenu({
   }
 
   const single = options.length === 1;
-  const blocked = (key) => !!unsupported && !(key === "csv" && legacyCsv);
+  const kolomLayar = (key) => (key === "csv" ? !!legacyCsv : excelLayar);
+  const blocked = (key) => !!unsupported && !kolomLayar(key);
   return (
     <div className={`kn-export ${className}`} ref={boxRef} data-testid={testId}>
       <button
@@ -132,9 +143,9 @@ export default function ExportMenu({
         title={single && blocked(options[0].key) ? unsupported : `Unduh ${label} — mengikuti saringan, pencarian & cakupan lokasi/PT yang aktif`}
         onClick={() => (single ? run(options[0].key) : setOpen((v) => !v))}
       >
-        {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-        {busy ? "Menyiapkan…" : single ? `Unduh ${options[0].key === "csv" ? "CSV" : "Excel"}` : "Unduh"}
-        {!single && !busy && <ChevronDown size={14} />}
+        {busy || menyiapkan ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+        {busy || menyiapkan ? menyiapkan || "Menyiapkan…" : single ? `Unduh ${options[0].key === "csv" ? "CSV" : "Excel"}` : "Unduh"}
+        {!single && !busy && !menyiapkan && <ChevronDown size={14} />}
       </button>
       {open && (
         <div className="kn-export-menu" role="menu" data-testid={`${testId}-menu`}>
@@ -144,7 +155,7 @@ export default function ExportMenu({
               aria-disabled={blocked(f.key) || undefined}>
               {f.key === "xlsx" ? <FileSpreadsheet size={16} /> : <FileText size={16} />}
               <span><b>{f.label}</b><small>{blocked(f.key) ? unsupported
-                : f.key === "csv" && legacyCsv ? "Kolom persis seperti tabel (pilih halaman ini / semua)." : f.hint}</small></span>
+                : kolomLayar(f.key) ? "Kolom persis seperti tabel (pilih halaman ini / semua)." : f.hint}</small></span>
             </button>
           ))}
         </div>

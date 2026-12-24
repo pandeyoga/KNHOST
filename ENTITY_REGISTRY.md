@@ -3166,6 +3166,10 @@ Collection:  order_work_locks   `_id` = id pesanan (satu kunci per pesanan)
 Service:     services/kunci_pesanan.py (`kunci_pesanan`, `dipegang`)
   _id · token · aksi · sejak · sampai — diperpanjang tiap 15 dtk selama pemiliknya hidup, lepas sendiri 60 dtk sesudah
   servernya mati; penunggu menunggu 8 dtk lalu 409 sementara. Bukan `saga_lock` (tidak tampil di Kunci Saga).
+Dipakai juga (G1-I) untuk pencatat yang membaca saldo lalu menulis selisihnya: `saldo_awal_persediaan:<PT>` dan
+`rekening:<id rekening>`. Jurnalnya ber-`_id` tetap (`inventory_opening:<PT>:<urutan>`,
+`bank_opening_adjustment:<rekening>:<urutan>`, `advance_reclass:<source_id>`) sehingga penulis kedua ditolak walau
+kuncinya sudah kedaluwarsa.
 Bukan dokumen bisnis.
 ```
 
@@ -6688,4 +6692,22 @@ Surat jalan: `shipments.rencana_id`, `perjalanan_id`, `ship_to`, `fulfillment_me
              pada, pengganti}.
 Tagihan:     `sales_orders.extra_billing_lines[]` dari nota ongkir membawa `jenis: "ongkir"` dan `di_faktur` (tampil sebagai baris di
              faktur pesanan, bukan nota tersendiri). Bukan nilai barang: tidak dibagi ke surat jalan.
+```
+
+### Letak berkas foto: server atau Cloudflare — G9-A (24 Des 2026)
+
+```
+Koleksi:     sys_berkas_awan (SHARED; `_id` = path berkas, jadi satu berkas satu baris). Kosong selama Cloudflare belum dihidupkan.
+Kolom:       path, jenis, ukuran, md5, asal (langsung|gagal_kirim|lama), status (menunggu|terkirim|hapus|dihapus|tidak_ada),
+             di_server, kosongkan, percobaan, galat, coba_lagi_pada, klaim, sewa_sampai, dikirim_pada, dihapus_pada.
+Pintu:       `services/storage_service.py` (put_object | get_object | delete_object) — SATU-SATUNYA untuk semua modul.
+             Bagian Cloudflare: `services/berkas_awan.py` (aturan) dan `services/penyimpanan_awan.py` (sambungan).
+Jenis:       `services/penyimpanan_jenis.py` = awalan path → nama. Semua jenis terdaftar ikut pindah. Awalan baru WAJIB
+             didaftarkan (dijaga `tests_mem/test_GB_G9-A_penjaga.py`); yang tidak terdaftar tetap di server.
+             `simpan_terus` (bukti uang, laporan bayar, persetujuan) = salinan di `terhapus/` tidak dibuang otomatis.
+Pengaturan:  `system_settings{scope: "integrations"}.cloudflare_r2`; kunci rahasia terbungkus `secret_box`, tidak pernah dikirim balik.
+             Masa simpan foto terhapus: `ops.deleted_photo_retention_days`.
+Rute:        `/api/admin/integrations/penyimpanan-foto` (GET, PUT, /uji, /aktif, /pindahkan, /kosongkan), izin `integration.manage`.
+Penjadwal:   foto_awan_kirim (10 menit), foto_terhapus_buang (03.50).
+Baca gagal:  Cloudflare putus = 503 `PenyimpananTakTerhubung`, bukan 404.
 ```

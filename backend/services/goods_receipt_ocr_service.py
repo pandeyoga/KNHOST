@@ -509,7 +509,8 @@ async def read_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], ct
                                "runs": (grn.get("extraction") or {}).get("runs", []) + runs}}
     except Exception as e:  # noqa: BLE001 — KN-E12: galat apa pun berakhir di review + read_failed, bukan 500
         code = e.code if isinstance(e, OcrError) else "OCR_INTERNAL"
-        msg = e.message if isinstance(e, OcrError) else (
+        from services.penyimpanan_awan import PenyimpananTakTerhubung
+        msg = e.message if isinstance(e, OcrError) else str(e) if isinstance(e, PenyimpananTakTerhubung) else (
             "Hasil baca tidak bisa diolah sistem. Coba baca ulang atau isi manual.")
         if not isinstance(e, OcrError):
             import logging

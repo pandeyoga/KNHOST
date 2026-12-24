@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Anchor, X } from "lucide-react";
-import KNSelect from "./KNSelect";
+import PelangganSelect from "../features/crm/picker/PelangganSelect";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 
 /**
  * Dialog Pegging/Earmark satu roll ke customer (KN_15 — soft hold).
  * Customer dibatasi ke entitas pemilik roll (owner-scoped D3).
  */
-export function PeggingModal({ roll, customers = [], onCancel, onConfirm }) {
+export function PeggingModal({ roll, onCancel, onConfirm }) {
   const [customerId, setCustomerId] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -15,8 +15,6 @@ export function PeggingModal({ roll, customers = [], onCancel, onConfirm }) {
 
   useEffect(() => { setCustomerId(""); setNote(""); setErr(""); setBusy(false); }, [roll?.id]);
   if (!roll) return null;
-
-  const eligible = customers.filter((c) => !roll.owner_entity_id || c.entity_id === roll.owner_entity_id);
 
   const submit = async () => {
     if (!customerId) { setErr("Pilih customer untuk pegging."); return; }
@@ -45,14 +43,11 @@ export function PeggingModal({ roll, customers = [], onCancel, onConfirm }) {
             <p><span className="text-[#8E8E93]">Lot:</span> <span className="font-mono">{roll.lot}</span> · <span className="text-[#8E8E93]">Gudang:</span> {roll.warehouse_name} · <span className="text-[#8E8E93]">Pemilik:</span> {roll.owner_entity_name}</p>
             <p><span className="text-[#8E8E93]">Sisa:</span> <span className="font-bold tabular-nums">{roll.length_remaining} {roll.unit}</span></p>
           </div>
-          <label className="grid gap-1 text-[11px] font-semibold text-[#6B6B73]">
+          <div className="grid gap-1 text-[11px] font-semibold text-[#6B6B73]">
             Pelanggan (entitas {roll.owner_entity_name})
-            <KNSelect data-testid="pegging-customer-select" className="field" value={customerId} onValueChange={setCustomerId}
-              placeholder="— Pilih Pelanggan —"
-              options={[{ value: "", label: "— Pilih Pelanggan —" }, ...eligible.map(c => ({ value: c.id, label: c.name }))]}
-            />
-          </label>
-          {eligible.length === 0 && <p className="text-[10.5px] text-[#A8221A]">Tidak ada pelanggan untuk entitas pemilik roll ini.</p>}
+            <PelangganSelect testId="pegging-customer-select" value={customerId} label="— Pilih Pelanggan —"
+              daftar={{ for_order: true, ...(roll.owner_entity_id ? { entity_id: roll.owner_entity_id } : {}) }} onSelect={(c) => setCustomerId(c?.id || "")} />
+          </div>
           <label className="grid gap-1 text-[11px] font-semibold text-[#6B6B73]">
             Catatan (opsional)
             <input data-testid="pegging-note-input" className="field" placeholder="cth: tahan untuk PO besar" value={note} onChange={(e) => setNote(e.target.value)} />

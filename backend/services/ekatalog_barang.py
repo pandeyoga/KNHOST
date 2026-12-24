@@ -38,7 +38,12 @@ SEMBUNYI = {"origin", "supplier", "grade", "lot"}
 _KODE_LAMA = re.compile(r"\b([A-Z0-9]{9})-([A-Z])-([A-Z0-9]{4})-([A-Z0-9]{2})-([A-Z0-9]{2})-([A-Z0-9]{2})\b")
 _TERSAMAR = re.compile(r"[A-Za-z0-9•]+(?:-[A-Za-z0-9•]+)+")
 _BUANG = {"_id": 0, "batch_lot_rolls": 0, "uom_conversions": 0, "description": 0, "source_file": 0, "variant_options": 0}
-MAKS_BACA = 20_000
+#: Kolom yang cukup untuk menyaring, mengelompokkan, dan mencari (G5-D). Isi lengkap (foto, harga, pemasok) dibaca belakangan,
+#: hanya untuk artikel yang tampil atau dipilih; dulu daftar berhenti di 20.000 barang.
+_RINGAN = {"_id": 0, **{k: 1 for k in (
+    "id", "sku", "name", "template_id", "template_name", "category", "color", "color_name", "grade", "variant_attrs", "bs_kiloan",
+    "special_order_id", "source_special_order_id", "superseded_by", "status", "lifecycle", "dibuat_dari", "needs_review",
+    "needs_review_reasons", "exclusive_customer_id", "exclusive_allow_customer_ids")}}
 
 
 # ─── nama, kode, dan teks yang aman untuk umum ──────────────────────────────────────────────────────────────────────
@@ -95,15 +100,23 @@ def _boleh(p: Dict[str, Any], customer_id: str) -> bool:
 
 
 async def daftar_tawar(actor: Dict[str, Any], customer_id: str = "") -> List[Dict[str, Any]]:
-    """Produk (per warna) yang boleh ditawarkan pelaku ke pelanggan itu, urut nama."""
+    """Produk (per warna) yang boleh ditawarkan pelaku ke pelanggan itu, urut nama. Isinya ringkas (`_RINGAN`); pemakai yang
+    butuh foto, harga, atau pemasok memanggil `lengkapi`."""
     from services import catalog_access, product_exclusivity as pexcl, product_supersede
     tahap = await pexcl.refresh_hidden_stages()
     # Peran bukan sales melihat semua barang di layarnya; yang DITAWARKAN ke pelanggan tetap mengikuti pagar sales.
     umum = {"$and": [{"$or": [{"exclusivity": {"$ne": pexcl.EXCLUSIVE}}, {"owner_sales_ids": actor.get("id")}]},
                      {"stage": {"$nin": tahap}}]}
     q = product_supersede.exclude_superseded({"$and": [catalog_access.visible_query(actor), umum]})
-    rows = await db.products.find(q, dict(_BUANG)).sort([("template_name", 1), ("name", 1), ("id", 1)]).to_list(MAKS_BACA)
-    return [p for p in rows if _boleh(p, customer_id)]
+    return [p async for p in db.products.find(q, dict(_RINGAN)).sort([("template_name", 1), ("name", 1), ("id", 1)])
+            if _boleh(p, customer_id)]
+
+
+async def lengkapi(daftar: List[List[Dict[str, Any]]]) -> List[List[Dict[str, Any]]]:
+    """Isi lengkap untuk kelompok produk ringkas, urutannya sama."""
+    ids = [p["id"] for varian in daftar for p in varian]
+    penuh = {p["id"]: p async for p in db.products.find({"id": {"$in": ids}}, dict(_BUANG))} if ids else {}
+    return [[penuh.get(p["id"], p) for p in varian] for varian in daftar]
 
 
 def id_artikel(p: Dict[str, Any]) -> str:
@@ -254,7 +267,8 @@ async def pilih_artikel(actor: Dict[str, Any], entity_id: str, customer_id: str,
         for a, varian in grup.items():
             if str(varian[0].get("category") or "") == kat:
                 hasil.setdefault(a, (kat, varian))
-    return [(a, judul, varian) for a, (judul, varian) in hasil.items()]
+    penuh = await lengkapi([varian for _, varian in hasil.values()])
+    return [(a, judul, varian) for (a, (judul, _)), varian in zip(hasil.items(), penuh)]
 
 
 async def susun(entity_id: str, customer_id: str, terpilih: List[Tuple[str, str, List[Dict[str, Any]]]], dengan_harga: bool,
@@ -315,6 +329,7 @@ def cocok_cari(varian: List[Dict[str, Any]], kata: str) -> bool:
 
 async def baris_pemilih(halaman: List[Tuple[str, List[Dict[str, Any]]]]) -> List[Dict[str, Any]]:
     """Baris pemilih barang untuk SATU halaman (stok dihitung hanya untuk halaman itu)."""
+    halaman = list(zip([a for a, _ in halaman], await lengkapi([v for _, v in halaman])))
     semua = [p for _, varian in halaman for p in varian]
     stok, pemasok = await stok_teks([p["id"] for p in semua]), await _nama_pemasok(semua)
     out = []

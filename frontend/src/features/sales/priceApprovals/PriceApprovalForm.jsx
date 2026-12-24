@@ -1,9 +1,7 @@
 import KNDatePicker from "@/components/KNDatePicker";
-import { useMemo } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import { X, Send } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
-import KNSelect from "../../../components/KNSelect";
 import { customerOptionLabel } from "./priceApprovalText";
 
 /**
@@ -16,8 +14,8 @@ export function PriceApprovalForm({
   setForm,
   formErr,
   busyId,
-  customers,
-  products,
+  toko,
+  barang,
   onClose,
   onSubmit,
   variant = "card",
@@ -26,10 +24,7 @@ export function PriceApprovalForm({
   // menyediakannya). Tombolnya tetap di sini karena ada DUA aksi berbeda
   // ("Simpan draft" vs "Ajukan") yang bukan satu tombol simpan.
   const isModal = variant === "modal";
-  const selectedProduct = useMemo(
-    () => products.find((p) => p.id === form.product_id),
-    [products, form.product_id],
-  );
+  const selectedProduct = barang?.price != null ? barang : null;
 
   return (
     <section data-testid="price-approvals-form" className={isModal ? "" : "section-card p-4"}>
@@ -42,33 +37,11 @@ export function PriceApprovalForm({
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-fs-12 text-kn-text-2">
           Pelanggan *
-          <KNSelect
-            data-testid="price-approvals-customer"
-            className="field"
-            disabled={!!editId}
-            value={form.customer_id}
-            onValueChange={(v) => setForm({ ...form, customer_id: v })}
-            placeholder="Pilih pelanggan"
-            options={[
-              { value: "", label: "Pilih pelanggan" },
-              ...customers.map((c) => ({ value: c.id, label: customerOptionLabel(c) })),
-            ]}
-          />
+          <input data-testid="price-approvals-customer" className="field" disabled value={customerOptionLabel(toko)} />
         </label>
         <label className="grid gap-1 text-fs-12 text-kn-text-2">
           Produk *
-          <KNSelect
-            data-testid="price-approvals-product"
-            className="field"
-            disabled={!!editId}
-            value={form.product_id}
-            onValueChange={(v) => setForm({ ...form, product_id: v })}
-            placeholder="Pilih barang"
-            options={[
-              { value: "", label: "Pilih barang" },
-              ...products.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` })),
-            ]}
-          />
+          <input data-testid="price-approvals-product" className="field" disabled value={[barang?.name, barang?.sku && `(${barang.sku})`].filter(Boolean).join(" ")} />
         </label>
         <label className="grid gap-1 text-fs-12 text-kn-text-2">
           Harga khusus per satuan *

@@ -14,6 +14,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from db import db
+from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, to_cents, from_cents
 from services.roll_service import rebuild_balance
@@ -100,7 +101,8 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
             f"(gunakan release karantina dengan grade B/C atau transfer/regrade R3).")
 
     # Enrich items dengan nama produk + subtotal
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(it.product_id for it in payload.items)
     items: List[Dict[str, Any]] = []
     total = 0.0
     for it in payload.items:
@@ -126,6 +128,13 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
                 {"id": {"$in": roll_ids}, "product_id": it.product_id}, {"_id": 0}).to_list(1000)
             if not sel:
                 raise ValueError(f"Roll asal untuk {prod.get('sku')} tidak ditemukan.")
+            asing = {r["owner_entity_id"] for r in sel if r.get("owner_entity_id")} - {entity_id}
+            if asing:   # G3-A — nota debit & jurnal PT ini tidak boleh mengeluarkan stok PT lain
+                from services.work_labels import entity_names
+                nama = await entity_names([*asing, entity_id])
+                rolls = ", ".join(str(r.get("roll_no") or r["id"]) for r in sel if r.get("owner_entity_id") in asing)
+                raise ValueError(f"Roll {rolls} milik {', '.join(sorted(nama.get(x) or x for x in asing))}, bukan "
+                                 f"{nama.get(entity_id) or entity_id}. Buat returnya atas nama PT pemilik rollnya.")
             roll_qty = round(sum(float(r.get("length_remaining", 0) or 0) for r in sel), 2)
             if qty > 0:   # P18 PRET-05 — jangan diam-diam memotong qty yang diminta ke panjang roll
                 if qty > roll_qty + 0.01:
@@ -650,7 +659,8 @@ async def decide_rolls(return_id: str, decisions: List[Dict[str, Any]], actor: D
     if not any(float(it.get("quantity") or 0) > 0 for it in items):
         upd.update({"status": "rejected", "rejected_by": who, "rejected_at": now,
                     "reject_reason": f"Semua roll retur ditolak: {rrs.rejected_summary(log)}"})
-    res = await db.purchase_returns.update_one({"id": return_id, "status": ret["status"]}, {"$set": upd})
+    res = await pintu_status.tulis("purchase_returns", {"id": return_id, "status": ret["status"]}, {"$set": upd}, aktor=actor,
+                                   catatan=upd.get("reject_reason", ""))
     if not res.matched_count:
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi keputusan.")
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
@@ -819,12 +829,13 @@ async def goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] =
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
-async def delete_purchase_return(return_id: str) -> Dict[str, Any]:
-    """Hapus retur — HANYA status draft (belum ada dampak stok/AP)."""
+async def delete_purchase_return(return_id: str, *, boleh: Tuple[str, ...] = ("draft",)) -> Dict[str, Any]:
+    """Hapus retur — HANYA status draft (belum ada dampak stok/AP). `boleh` diperluas hanya untuk mengurungkan retur yang
+    baru saja dibuat permintaan yang sama."""
     ret = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise ValueError("Retur tidak ditemukan")
-    if ret.get("status") != "draft":
+    if ret.get("status") not in boleh:
         raise ValueError(f"Hanya retur draft yang bisa dihapus (status saat ini: {ret.get('status')}).")
     # INV-REF-04 — retur draf sudah menaut PO/GRN-nya sejak lahir (`reverses`).
     # Tanpa sapuan ini, PO yang MASIH HIDUP memegang ref `reversed_by` ke retur
@@ -1287,7 +1298,7 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         "debit_note_voided": True, "stock_adjusted": False, "updated_at": now,
         **({"remedy_undo": remedy_undo} if remedy_undo else {})})
     _fin["$push"] = {"status_history": _prds.history_entry("cancelled", actor, reason, "reverse")}
-    await db.purchase_returns.update_one({"id": return_id}, _fin)
+    await pintu_status.tulis("purchase_returns", {"id": return_id}, _fin, aktor=actor, catatan=reason)
 
     fresh = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
     fresh = safe_doc(fresh)

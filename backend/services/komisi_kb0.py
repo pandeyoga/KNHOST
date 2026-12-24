@@ -396,6 +396,28 @@ def filter_pesanan_sales(sales_id: str, cust_ids: Iterable[str]) -> Dict[str, An
                     {"sales_attribution.sales_id": sales_id}, {"sales_id": sales_id}]}
 
 
+def saring_periode(period: Optional[str], *peristiwa: Dict[str, Any]) -> Dict[str, Any]:
+    """G5-D — penyempit kueri pesanan untuk hitungan SATU periode (bulan/triwulan/tahun): pesanan yang dibuat atau punya
+    baris bayar di sekitar periode itu, atau yang cocok salah satu klausa `peristiwa`. Pesanan lain tidak mungkin
+    menyumbang angka periode itu; dulu seluruh riwayat dimuat (puluhan ribu pesanan utuh) untuk satu bulan.
+    Longgar dengan sengaja — bulan tetap diputuskan pembaca bulan (`_in_period`, `PembacaBayar`): dua hari untuk beda
+    zona waktu; dua bulan ke belakang untuk `recorded_at` (uang yang dicatat saat bulannya sudah final digeser ke bulan
+    berikutnya). Periode kosong/tak dikenal = tanpa penyempit."""
+    from datetime import date, timedelta
+    from services.commission_rules import bulan_awal_periode, bulan_periode
+    awal = bulan_awal_periode(period)
+    if not awal:
+        return {}
+    akhir = _bulan_berikut((bulan_periode(period) or [awal])[-1])
+    mulai = date.fromisoformat(f"{awal}-01")
+    sampai = (date.fromisoformat(f"{akhir}-01") + timedelta(days=2)).isoformat()
+    dekat = {"$gte": (mulai - timedelta(days=2)).isoformat(), "$lt": sampai}
+    dicatat = {"$gte": (mulai - timedelta(days=62)).isoformat(), "$lt": sampai}
+    return {"$or": [{"created_at": dekat},
+                    *({"payments": {"$elemMatch": {k: v}}} for k, v in (("date", dekat), ("created_at", dekat), ("recorded_at", dicatat))),
+                    *peristiwa]}
+
+
 async def kueri_pesanan_sales(sales_id: str, cust_ids: Iterable[str]) -> Dict[str, Any]:
     """PLG-T8 (KP-2) — `filter_pesanan_sales` dengan toko yang kini dipegang (`cust_ids`) DITAMBAH toko yang PERNAH
     dipegang sales ini (riwayat pemilik): pesanan lama tanpa potret pada toko yang sudah pindah tetap terbaca untuk

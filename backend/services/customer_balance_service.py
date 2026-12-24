@@ -30,9 +30,10 @@ atau job harian 00.10 WIB (`job_refresh_overdue`).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 from core_utils import from_cents, new_id, now_iso, safe_doc, to_cents
 from db import db
@@ -142,39 +143,83 @@ _JURNAL_PESANAN = ("shipment_revenue", "amendment_debit_note")
 
 
 async def sidik(customer_id: str, entity_id: str) -> str:
-    """Sidik murah dokumen sumber satu pasangan: ringkasan pesanan (id, waktu ubah, status, terbayar) + banyak jurnal pengakuan
-    piutang + banyak kwitansi/nota denda. Berbeda dari sidik tersimpan → saldo basi (penulis yang melewati `refresh`,
-    mis. data disisipkan langsung) → `get` menghitung ulang. Bukan angka bisnis; tidak dibandingkan INV-BAL-01."""
+    """Sidik murah dokumen sumber satu pasangan — lihat `sidik_banyak`."""
+    return (await sidik_banyak([(customer_id, entity_id)]))[(customer_id, entity_id)]
+
+
+#: G5-D — pasangan yang dihitung bersamaan. Hitungannya sama; yang dihemat waktu tunggu bolak-balik ke MongoDB.
+SEREMPAK = 8
+
+
+async def _serempak(pasangan: Iterable[Tuple[str, str]], kerja: Callable[[str, str], Awaitable[Any]]) -> Dict[Tuple[str, str], Any]:
+    """`kerja(pelanggan, PT)` untuk tiap pasangan, paling banyak `SEREMPAK` sekaligus → `{pasangan: hasil}`."""
+    antre = iter(list(dict.fromkeys(pasangan)))
+    out: Dict[Tuple[str, str], Any] = {}
+
+    async def pekerja() -> None:
+        for p in antre:   # satu iterator dibagi semua pekerja: tiap pasangan diambil tepat sekali
+            out[p] = await kerja(*p)
+    await asyncio.gather(*(pekerja() for _ in range(SEREMPAK)))
+    return out
+
+
+def _kelompok(isi: List[Any], n: int) -> Iterable[List[Any]]:
+    return (isi[i:i + n] for i in range(0, len(isi), n))
+
+
+async def sidik_banyak(pasangan: Iterable[Tuple[str, str]]) -> Dict[Tuple[str, str], str]:
+    """Sidik murah dokumen sumber tiap pasangan (pelanggan, PT): ringkasan pesanan (id, waktu ubah, status, terbayar) +
+    banyak jurnal pengakuan piutang + banyak kwitansi/nota denda + banyak & waktu surat jalan. Berbeda dari sidik tersimpan
+    → saldo basi (penulis yang melewati `refresh`, mis. data disisipkan langsung) → `get` menghitung ulang. Bukan angka
+    bisnis; tidak dibandingkan INV-BAL-01.
+    G5-D — massal: beberapa kueri per KELOMPOK pelanggan, bukan ≥ 6 kueri per pelanggan."""
     import hashlib
-    ids: List[str] = []
-    h = hashlib.sha1()
-    async for o in db.sales_orders.find({"customer_id": customer_id, "entity_id": entity_id},
-                                        {"_id": 0, "id": 1, "updated_at": 1, "created_at": 1, "status": 1,
-                                         "paid_total": 1, "grand_total": 1, "payment_status": 1, "order_type": 1,
-                                         "replacement_for_return": 1}).sort("id", 1):
-        ids.append(o["id"])
-        h.update(f"{o['id']}:{o.get('updated_at') or o.get('created_at')}:{o.get('status')}:{o.get('paid_total')}:"
-                 f"{o.get('grand_total')}:{o.get('payment_status')}:{o.get('order_type')}:"
-                 f"{bool(o.get('replacement_for_return'))};".encode())   # PLG-T6 — masukan definisi belanja
-    terakhir = h.hexdigest()[:16]
-    nj = 0
-    for i in range(0, len(ids), rb.KELOMPOK):
-        grup = ids[i:i + rb.KELOMPOK]
-        nj += await db.journal_entries.count_documents({"status": {"$ne": "void"}, "$or": [
-            {"source_type": {"$in": list(_JURNAL_PESANAN)}, "reversed": {"$ne": True}, "ref.order_id": {"$in": grup}},
-            {"source_type": "sales_order", "source_id": {"$in": grup}}]})
-    # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
-    nsj, sj_akhir = 0, ""
-    for i in range(0, len(ids), rb.KELOMPOK):
-        saring = {"order_id": {"$in": ids[i:i + rb.KELOMPOK]}, "status": {"$nin": ["cancelled", "void"]}}
-        nsj += await db.shipments.count_documents(saring)
-        async for s in db.shipments.find(saring, {"_id": 0, "created_at": 1}).sort("created_at", -1).limit(1):
-            sj_akhir = max(sj_akhir, str(s.get("created_at") or ""))
-    nk = await db.ar_receipts.count_documents({"customer_id": customer_id, "entity_id": entity_id,
-                                               "status": {"$ne": "void"}})
-    nd = await db.penalties.count_documents({"customer_id": customer_id, "entity_id": entity_id,
-                                             "status": {"$in": ["issued", "adjusted", "paid", "waived"]}})
-    return f"{len(ids)}|{terakhir}|{nj}|{nk}|{nd}|{nsj}|{sj_akhir}"
+    per_pt: Dict[str, List[str]] = {}
+    for cid, eid in dict.fromkeys(pasangan):
+        per_pt.setdefault(eid, []).append(cid)
+    out: Dict[Tuple[str, str], str] = {}
+    for eid, semua in per_pt.items():
+        for cids in _kelompok(semua, 500):
+            punya: Dict[str, List[Dict[str, Any]]] = {}
+            async for o in db.sales_orders.find({"customer_id": {"$in": cids}, "entity_id": eid},
+                                                {"_id": 0, "id": 1, "customer_id": 1, "updated_at": 1, "created_at": 1,
+                                                 "status": 1, "paid_total": 1, "grand_total": 1, "payment_status": 1,
+                                                 "order_type": 1, "replacement_for_return": 1}):
+                punya.setdefault(o["customer_id"], []).append(o)
+            ids = [o["id"] for rows in punya.values() for o in rows]
+            nj: Dict[str, int] = {}
+            nsj: Dict[str, Tuple[int, str]] = {}
+            for grup in _kelompok(ids, rb.KELOMPOK):
+                for saring, kunci in (
+                        ({"source_type": {"$in": list(_JURNAL_PESANAN)}, "ref.order_id": {"$in": grup}}, "$ref.order_id"),
+                        ({"source_type": "sales_order", "source_id": {"$in": grup}}, "$source_id")):
+                    async for r in db.journal_entries.aggregate([{"$match": {"status": {"$ne": "void"}, **saring}},
+                                                                 {"$group": {"_id": kunci, "n": {"$sum": 1}}}]):
+                        nj[r["_id"]] = nj.get(r["_id"], 0) + r["n"]
+                # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
+                async for r in db.shipments.aggregate([{"$match": {"order_id": {"$in": grup}, "status": {"$nin": ["cancelled", "void"]}}},
+                                                       {"$group": {"_id": "$order_id", "n": {"$sum": 1},
+                                                                   "akhir": {"$max": "$created_at"}}}]):
+                    nsj[r["_id"]] = (r["n"], str(r.get("akhir") or ""))
+            nk = {r["_id"]: r["n"] async for r in db.ar_receipts.aggregate(
+                [{"$match": {"customer_id": {"$in": cids}, "entity_id": eid, "status": {"$ne": "void"}}},
+                 {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}])}
+            nd = {r["_id"]: r["n"] async for r in db.penalties.aggregate(
+                [{"$match": {"customer_id": {"$in": cids}, "entity_id": eid,
+                             "status": {"$in": ["issued", "adjusted", "paid", "waived"]}}},
+                 {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}])}
+            for cid in cids:
+                rows = sorted(punya.get(cid, []), key=lambda o: o["id"])
+                h = hashlib.sha1()
+                for o in rows:
+                    h.update(f"{o['id']}:{o.get('updated_at') or o.get('created_at')}:{o.get('status')}:{o.get('paid_total')}:"
+                             f"{o.get('grand_total')}:{o.get('payment_status')}:{o.get('order_type')}:"
+                             f"{bool(o.get('replacement_for_return'))};".encode())   # PLG-T6 — masukan definisi belanja
+                kirim = [nsj[o["id"]] for o in rows if o["id"] in nsj]
+                out[(cid, eid)] = (f"{len(rows)}|{h.hexdigest()[:16]}|{sum(nj.get(o['id'], 0) for o in rows)}|"
+                                   f"{nk.get(cid, 0)}|{nd.get(cid, 0)}|{sum(n for n, _ in kirim)}|"
+                                   f"{max([a for _, a in kirim], default='')}")
+    return out
 
 
 def _beda(a: Dict[str, Any], b: Optional[Dict[str, Any]]) -> List[str]:
@@ -262,10 +307,39 @@ async def get(customer_id: str, entity_id: str, today: Any = None) -> Dict[str, 
     return with_days(safe_doc(row), today)
 
 
-async def get_many(customer_id: str, entity_ids: Optional[Iterable[str]] = None, today: Any = None) -> Dict[str, Any]:
-    """Jumlah saldo pelanggan atas beberapa PT (None = semua PT pelanggan itu) — untuk kartu pelanggan lintas PT."""
+async def muat(cache: Dict[str, Any], pasangan: Iterable[Tuple[str, str]], today: Any = None, *, periksa: bool = True) -> None:
+    """G5-D — saldo tersimpan banyak pasangan sekaligus ke `cache["saldo"]` (pemanggil daftar; dibaca `get_many(siap=)`).
+    Baris yang MASIH SAH (tanggal hari ini, tidak basi, sidiknya sama) dipakai apa adanya; sisanya lewat `get`, yang menghitung
+    ulang dan menyimpan. Jadi angkanya sama dengan membaca satu per satu.
+    `periksa=False` (ringkasan beranda atas ribuan pelanggan) = sidik dokumen tidak dihitung ulang: baris yang dihitung hari
+    ini dan tidak ditandai basi dipercaya. Semua penulis menyegarkan barisnya lewat `refresh`; sidik hanya jaring pengaman,
+    dan tetap diperiksa di daftar pelanggan, kartu, dan formulir pesanan."""
+    hari = _hari(today)
+    siap = cache.setdefault("saldo", {})
+    per_pt: Dict[str, List[str]] = {}
+    for cid, eid in dict.fromkeys(pasangan):
+        if cid and eid and (cid, eid) not in siap:
+            per_pt.setdefault(eid, []).append(cid)
+    baris: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for eid, semua in per_pt.items():
+        for cids in _kelompok(semua, 500):
+            async for r in db[COLL].find({"entity_id": eid, "customer_id": {"$in": cids}, "overdue_as_of": hari}, {"_id": 0}):
+                if not r.get("stale"):
+                    baris[(r["customer_id"], eid)] = r
+    tanda = await sidik_banyak(baris) if baris and periksa else {}
+    for p, r in baris.items():
+        if not periksa or r.get("fingerprint") == tanda[p]:
+            siap[p] = with_days(safe_doc(r), today)
+    basi = [(cid, eid) for eid, semua in per_pt.items() for cid in semua if (cid, eid) not in siap]
+    siap.update(await _serempak(basi, lambda cid, eid: get(cid, eid, today)))
+
+
+async def get_many(customer_id: str, entity_ids: Optional[Iterable[str]] = None, today: Any = None,
+                   siap: Optional[Dict[Tuple[str, str], Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Jumlah saldo pelanggan atas beberapa PT (None = semua PT pelanggan itu) — untuk kartu pelanggan lintas PT.
+    `siap` = saldo yang sudah dimuat massal (`muat`)."""
     ents = list(entity_ids) if entity_ids else await _pasangan_pelanggan(customer_id)
-    rows = [await get(customer_id, e, today) for e in ents]
+    rows = [(siap or {}).get((customer_id, e)) or await get(customer_id, e, today) for e in ents]
     tot: Dict[str, Any] = {"customer_id": customer_id, "entity_ids": ents, "rows": rows}
     for f in ("ar_delivered", "cash_term_amount", "open_orders_amount", "cash_term_open_amount", "overdue_amount",
               "giro_outstanding", "deposit_balance", "store_credit_balance", "penalty_outstanding"):
@@ -305,13 +379,16 @@ async def rebuild_all(entity_id: Optional[str] = None, today: Any = None) -> Dic
     t0 = time.perf_counter()
     pairs = await _semua_pasangan(entity_id)
     changed: List[Dict[str, Any]] = []
-    for cid, eid in pairs:
+
+    async def bangun(cid: str, eid: str) -> None:
         baru = await compute(cid, eid, today)
         lama = await db[COLL].find_one({"customer_id": cid, "entity_id": eid}, {"_id": 0})
         beda = _beda(baru, lama)
         if beda or (lama or {}).get("stale"):
             await _tulis(baru, rebuilt=True)
             changed.append({"customer_id": cid, "entity_id": eid, "fields": beda})
+    await _serempak(pairs, bangun)
+    changed.sort(key=lambda c: (c["customer_id"], c["entity_id"]))
     return {"pairs": len(pairs), "changed": len(changed), "seconds": round(time.perf_counter() - t0, 3),
             "changed_pairs": changed[:200]}
 
@@ -322,10 +399,9 @@ async def job_refresh_overdue() -> Dict[str, Any]:
     hari = _hari()
     pasangan = [(b["customer_id"], b["entity_id"]) async for b in db[COLL].find(
         {"$or": [{"overdue_as_of": {"$ne": hari}}, {"stale": True}]}, {"_id": 0, "customer_id": 1, "entity_id": 1})]
-    gagal = 0
-    for cid, eid in pasangan:   # daftar diambil dulu: kursor tidak membaca ulang baris yang baru ditulis
-        # G1-I (X1-15) — `refresh` menelan galat (baris ditandai `stale`, hasil None); dihitung supaya terlihat
-        gagal += int(await refresh(cid, eid) is None)
+    # daftar diambil dulu: kursor tidak membaca ulang baris yang baru ditulis
+    # G1-I (X1-15) — `refresh` menelan galat (baris ditandai `stale`, hasil None); dihitung supaya terlihat
+    gagal = sum(1 for r in (await _serempak(pasangan, refresh)).values() if r is None)
     detail = f"{len(pasangan) - gagal} saldo pelanggan dihitung ulang" + (f", {gagal} gagal" if gagal else "")
     return {"refreshed": len(pasangan), "as_of": hari, "scanned": len(pasangan), "gagal": gagal, "detail": detail}
 

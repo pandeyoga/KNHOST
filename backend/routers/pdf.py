@@ -149,10 +149,10 @@ async def render_document(doc_type: str, source_id: str, request: Request,
         raise HTTPException(status_code=404, detail=f"Jenis dokumen '{doc_type}' tidak dikenal")
     await svc.assert_may_print(user, doc_type)   # 07-G3 — izin modul dokumen jenis itu, bukan hanya `document.print`
     from services.field_visibility import hidden_for_user
-    from services.nominal import perlu_samar_cetak, tersembunyi_untuk
+    from services.nominal import samar_cetak_untuk
     hidden = await hidden_for_user(user)
     # G3-C (M37 a) — cetak boleh, nominal kelompok tersembunyi jenis ini tersamar (kosong = tidak ada yang disamarkan)
-    nominal_hidden = perlu_samar_cetak(doc_type, await tersembunyi_untuk(user))
+    nominal_hidden = await samar_cetak_untuk(user, doc_type)
     source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
     if not source:
         raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")

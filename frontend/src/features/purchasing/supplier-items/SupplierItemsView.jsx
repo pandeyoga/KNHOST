@@ -29,7 +29,6 @@ const alasanPeriksa = (r) => [...(r.review_status === "needs_review" ? r.review_
 
 export default function SupplierItemsView({ currentUser, selectedEntity }) {
   const [suppliers, setSuppliers] = useState([]);
-  const [products, setProducts] = useState([]);
   const [cari, setCari] = useState("");
   const [pemasok, setPemasok] = useState("");
   const [status, setStatus] = useState("");
@@ -45,7 +44,6 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
 
   useEffect(() => {
     axios.get(`${API}/suppliers`).then((r) => setSuppliers(larik(r.data))).catch(() => {});
-    axios.get(`${API}/products`).then((r) => setProducts(larik(r.data))).catch(() => {});
   }, []);
 
   async function tandaiBenar(r) {
@@ -120,7 +118,7 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
           ]} />
         </DetailPopup>
       )}
-      {form && <SupplierItemFormModal editing={form.barang} suppliers={suppliers} products={products} selectedEntity={selectedEntity} onClose={() => setForm(null)}
+      {form && <SupplierItemFormModal editing={form.barang} suppliers={suppliers} selectedEntity={selectedEntity} onClose={() => setForm(null)}
         onSaved={(s) => { setForm(null); setRinci(null); setNotice(`${s.supplier_sku} disimpan.`); h.refresh(); }} />}
       {impor && <SupplierItemImportModal suppliers={suppliers} selectedEntity={selectedEntity} onClose={() => setImpor(false)}
         onDone={(res) => { setNotice(`Impor selesai: ${res.created || 0} barang baru, ${res.updated || 0} diperbarui.`); h.refresh(); }} />}

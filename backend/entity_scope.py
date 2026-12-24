@@ -112,6 +112,7 @@ SCOPE_FIELD: Dict[str, Optional[str]] = {
     # R6.5 — Scheduler & kanal WhatsApp: infrastruktur sistem (lintas entitas).
     "sys_scheduler_runs": SHARED,
     "sys_wa_outbox": SHARED,
+    "sys_berkas_awan": SHARED,   # G9-A — letak berkas foto (server/Cloudflare); PT-nya ada di dokumen pemilik foto
     # F0-E: Chart of Accounts = SHARED by-code (template bersama). Buku & saldo
     # terpisah per-PT hidup di `journal_entries.entity_id` (bukan di master CoA).
     "gl_accounts": SHARED,
@@ -645,6 +646,13 @@ def stamp_entity(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> Di
     if fld is not None and not doc.get(fld):
         doc[fld] = ctx.active_entity_id
     return doc
+
+
+def proyeksi_pagar(collection: str, *kolom: str) -> Dict[str, int]:
+    """Proyeksi untuk dokumen yang dibaca sebagian lalu dipagari (`assert_entity_access`, `pastikan_akses`, `guard_doc`): id,
+    kolom PT, dan kolom gudangnya selalu ikut. Tanpa kolom gudang, pagar tidak tahu barangnya ada di mana."""
+    from services.location_scope import WAREHOUSE_FIELDS
+    return {"_id": 0, **{k: 1 for k in ("id", field_for(collection) or "entity_id", *WAREHOUSE_FIELDS.get(collection, ()), *kolom)}}
 
 
 def assert_entity_access(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> None:

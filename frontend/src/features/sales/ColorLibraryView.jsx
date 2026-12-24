@@ -22,6 +22,7 @@ import CustomerColorsTab from "./CustomerColorsTab";
 import CocokkanWarnaTab from "./CocokkanWarnaTab";   // G5-B (S16)
 import { askConfirm } from "@/services/confirmService";
 import { can } from "../../config/roles";
+import PelangganSelect from "../crm/picker/PelangganSelect";
 
 const SYSTEMS = [
   { value: "KN", label: "KN (Internal)" },
@@ -284,10 +285,6 @@ function ColorModal({ mode, color, onClose, onSaved, onError }) {
     pantone_code: color?.pantone_code || "",
     exclusive_customer_id: color?.exclusive_customer_id || "",
   });
-  const [customers, setCustomers] = useState([]);
-  useEffect(() => {
-    axios.get(`${API}/customers`).then((r) => setCustomers(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
-  }, []);
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const hexValid = /^#[0-9a-fA-F]{6}$/.test(form.hex);
@@ -352,10 +349,9 @@ function ColorModal({ mode, color, onClose, onSaved, onError }) {
               <input data-testid="color-form-pantone" className="field font-mono" placeholder="19-4052 TCX / 186 C" value={form.pantone_code}
                 onChange={(e) => setForm({ ...form, pantone_code: e.target.value.toUpperCase() })} />
             </Field>
-            <Field label="Milik pelanggan (eksklusif)">
-              <KNSelect data-testid="color-form-customer" className="field" value={form.exclusive_customer_id} searchable
-                onValueChange={(v) => setForm({ ...form, exclusive_customer_id: v })}
-                options={[{ value: "", label: "— Warna internal (umum) —" }, ...customers.map((c) => ({ value: c.id, label: c.name }))]} />
+            <Field label="Milik pelanggan (eksklusif)" wadah="div">
+              <PelangganSelect testId="color-form-customer" value={form.exclusive_customer_id} label="— Warna internal (umum) —"
+                onSelect={(c) => setForm({ ...form, exclusive_customer_id: c?.id || "" })} />
             </Field>
             {mode === "edit" && (
               <Field label="Status">
@@ -373,11 +369,11 @@ function ColorModal({ mode, color, onClose, onSaved, onError }) {
   );
 }
 
-function Field({ label, children }) {
+function Field({ label, children, wadah: Wadah = "label" }) {   // wadah="div" untuk pemilih yang berisi tombol
   return (
-    <label className="block">
+    <Wadah className="block">
       <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</span>
       {children}
-    </label>
+    </Wadah>
   );
 }

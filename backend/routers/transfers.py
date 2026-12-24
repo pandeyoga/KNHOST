@@ -157,7 +157,8 @@ async def list_transfers(
     
     # Enrich with warehouse/entity names and product details
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(1000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk((i.get("product_id") for t in transfers for i in t.get("items") or []), ("sku", "name"))
     entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(100)}
     
     def _ent_name(eid):
@@ -224,10 +225,8 @@ async def create_transfer(payload: TransferCreate, request: Request) -> Dict[str
                                ctx.pt_izin_gudang if ctx.lintas_pt_gudang else (prefer_owner or ctx.active_entity_id),
                                action="mengambil barang dari sini",
                                field_label="Gudang asal", allow_inactive=True)
-    await whscope.assert_usable(payload.dest_warehouse_id,
-                               ctx.pt_izin_gudang if ctx.lintas_pt_gudang else (prefer_owner or ctx.active_entity_id),
-                               action="mengirim barang ke sini",
-                               field_label="Gudang tujuan")
+    await whscope.assert_melayani(payload.dest_warehouse_id, list(per_pt) or [prefer_owner or ctx.active_entity_id],
+                                  action="mengirim barang ke sini", field_label="Gudang tujuan")
     if len(per_pt) <= 1:
         return await _buat_satu(payload, prefer_owner, dest_wh, actor, ctx)
     dibuat: List[Dict[str, Any]] = []
@@ -462,7 +461,8 @@ async def get_transfer_detail(transfer_id: str, request: Request) -> Dict[str, A
     
     # Enrich with warehouse and product details
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(1000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk((i.get("product_id") for i in transfer.get("items") or []), ("sku", "name"))
     
     transfer["source_warehouse_name"] = warehouses.get(transfer["source_warehouse_id"], {}).get("name", "")
     transfer["dest_warehouse_name"] = warehouses.get(transfer["dest_warehouse_id"], {}).get("name", "")

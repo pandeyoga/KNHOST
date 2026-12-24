@@ -177,6 +177,8 @@ KA1_KUNCI = 6
 # BTP-1 — `sales.cancel_approval_when` (kapan pembatalan pesanan perlu persetujuan; izin bawaan `settings.manage`).
 BTP_KUNCI = 1
 LBT1_KUNCI = 1   # LB-T1 — sales.batas_bayar_hari
+# G9-A — `ops.deleted_photo_retention_days` (masa simpan foto terhapus di Cloudflare), berizin `integration.manage` (U04 saja).
+G9A_KUNCI = 1
 LB_R18_KUNCI = 1   # Lapor Bayar R18-c — sales.tenggang_sesudah_putusan_jam
 F1_KUNCI = 1   # F1 — sakelar kwitansi otomatis dari mutasi (bank.kwitansi_otomatis_mutasi)
 # G2-E (MK-3) — `makloon.rantai_artikel` + `makloon.tolak_produk_tanpa_tahap`, berizin modul makloon (U04 saja).
@@ -313,6 +315,8 @@ GB4A_KUNCI = 2
 G8A_KUNCI = 3
 # G6-D (gelombang besar) — target, jarak, usulan kunjungan, dan prospek diam (izin `settings.manage`).
 KUNJUNGAN_KUNCI = 6
+#: G8-B — aturan tugas dari kejadian dokumen (`tugas.aturan_otomatis`).
+GB8B_KUNCI = 1
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -358,7 +362,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
-        + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + GB4A_KUNCI
+        + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + GB8B_KUNCI + GB4A_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -407,7 +411,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + GRGBSK_FIX_KUNCI \
         + RQC_KUNCI \
         + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
-        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + GB4A_KUNCI
+        + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + G9A_KUNCI + GB8B_KUNCI + GB4A_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

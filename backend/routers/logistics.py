@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from dependencies import require_permission, audit
 from db import db
 from entity_scope import entity_ctx, pastikan_akses
+from services.lingkup_gudang import gudang_petugas
 from schemas_logistics import (DeliveryCreateIn, DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, PositionIn,
                                TransitionIn, VehicleIn, VehicleStatusIn, VehicleUpdateIn)
 from services import logistics_service as lg
@@ -168,19 +169,21 @@ def _scope_ids(ctx) -> List[str]:
 async def trip_candidates(request: Request) -> List[Dict[str, Any]]:
     await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    return await trips.trip_candidates(_scope_ids(ctx), ctx.warehouse_ids if ctx.lintas_pt_gudang else None)
+    return await trips.trip_candidates(_scope_ids(ctx), gudang_petugas(ctx))
 
 
 @router.post("/trip/picking-list")
 async def picking_list(payload: TripOrdersIn, request: Request) -> Dict[str, Any]:
     await require_permission(request, "logistics", "manage")
-    return await trips.picking_list(payload.order_ids, _scope_ids(await entity_ctx(request)))
+    ctx = await entity_ctx(request)
+    return await trips.picking_list(payload.order_ids, _scope_ids(ctx), gudang_petugas(ctx))
 
 
 @router.post("/trip/check")
 async def trip_check(payload: TripOrdersIn, request: Request) -> Dict[str, Any]:
     await require_permission(request, "logistics", "manage")
-    return await trips.trip_check(payload.order_ids, _scope_ids(await entity_ctx(request)))
+    ctx = await entity_ctx(request)
+    return await trips.trip_check(payload.order_ids, _scope_ids(ctx), gudang_petugas(ctx))
 
 
 @router.get("/deliveries/{delivery_id}/manifest")

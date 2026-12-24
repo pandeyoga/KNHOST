@@ -14,6 +14,7 @@ belum jalan dibatalkan, baris dikeluarkan dari SO, total dihitung ulang dengan m
 from typing import Any, Dict
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso
 from services import config_service
 from services.tax_config_service import potret_dokumen
@@ -24,7 +25,7 @@ from services.so_status import stage_fields
 from services.special_order_status import angka
 
 MOVING_DONE = ("dispatched", "completed", "cancelled")
-PROGRES_GUDANG = ("partially_picked", "picked", "partially_shipped")
+PROGRES_GUDANG = ("confirmed", "partially_picked", "picked", "partially_shipped")
 #: Roll yang baru dipesan, belum disentuh gudang. `committed` = stok yang tiba sesudah pesanan disetujui/mulai dikirim.
 DIPESAN = ("reserved", "committed")
 
@@ -98,10 +99,10 @@ async def cancel_line(order: Dict[str, Any], od_item_id: str, reason: str, actor
             "note": f"Baris SO dibatalkan (item Pesanan Khusus batal) oleh {who}: {reason}"})
     for wid, oid in segments:
         await rebuild_balance(pid, wid, oid)
-    tasks = await db.wms_tasks.update_many(
+    tasks = await pintu_status.tulis_banyak("wms_tasks",
         {"order_id": order["id"], "product_id": pid, "flow_type": "outbound", "status": {"$nin": list(MOVING_DONE)}},
         {"$set": {"status": "cancelled", "cancel_reason": "Baris SO dibatalkan (item Pesanan Khusus batal)",
-                  "cancelled_by": who, "updated_at": stamp}})
+                  "cancelled_by": who, "updated_at": stamp}}, aktor=who, catatan="Baris SO dibatalkan (item Pesanan Khusus batal)")
     rest = [i for i in order.get("items") or [] if i.get("special_order_item_id") != od_item_id]
     priced = await config_service.compute_order_pricing(
         rest, entity_id=order.get("entity_id") or "",

@@ -1,6 +1,6 @@
 /** L03 LN-033 — Pemenuhan produksi per item: jalur supplier (PR→PO) atau makloon (PR→MKO), status & dokumen. */
 import { useCallback, useEffect, useState } from "react";
-import { Factory, Loader2, PackageCheck, RefreshCw } from "lucide-react";
+import { Factory, FileText, Loader2, PackageCheck, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import { docStatus } from "./SpecialOrderShared";
@@ -71,7 +71,7 @@ function CancelDocs({ n, can, busy, onCancel }) {
   );
 }
 
-function NeedCard({ n, can, busy, onSave, onRealize, onCancel }) {
+function NeedCard({ n, can, busy, onSave, onRealize, onCancel, onPr }) {
   const newSku = !!n.product_id && !["", null, undefined, "produksi"].includes(n.product_lifecycle);
   return (
     <div className="rounded-lg border border-[#EFF0F2] p-2.5" data-testid={`od-ful-item-${n.key}`}>
@@ -100,10 +100,14 @@ function NeedCard({ n, can, busy, onSave, onRealize, onCancel }) {
           SKU baru <b className="font-mono">{n.product_sku}</b> — realisasi oleh Manajer (sekaligus merilis SKU ke produksi).
         </p>
       )}
-      {can.realize && (!newSku || can.release) && BISA_DIBELI.includes(n.status) && (
-        <button type="button" className="primary-button mt-1.5 !py-1 text-[11px]" disabled={busy} onClick={() => onRealize(n.key)} data-testid={`od-ful-realize-${n.key}`}>
+      {can.realize && (!newSku || can.release) && BISA_DIBELI.includes(n.status) && !(n.status === "partial" && n.blockers.length > 0) && (
+        <button type="button" className="primary-button mr-2 mt-1.5 !py-1 text-[11px]" disabled={busy} onClick={() => onRealize(n.key)} data-testid={`od-ful-realize-${n.key}`}>
           {busy ? <Loader2 size={12} className="spin" /> : <PackageCheck size={12} />} {n.status === "partial" ? `Beli sisa ${formatQty(n.sisa_beli)} ${n.unit}` : n.status === "ready" ? (newSku ? "Rilis SKU & realisasi pengadaan" : "Realisasi pengadaan") : "Ulangi realisasi"}
         </button>
+      )}
+      {/* G1-H — PR dinilai per barang: tampil selama barang INI belum punya PR maupun PO/order makloon. */}
+      {can.create_pr && n.can_create_pr && (
+        <button type="button" className="secondary-button btn-sm mt-1.5" disabled={busy} onClick={() => onPr(n.key)} data-testid={`od-ful-create-pr-${n.key}`}><FileText size={12} /> Buat PR</button>
       )}
     </div>
   );
@@ -131,6 +135,11 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
   };
   const onSave = (key, route, reason) => act(() => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/route`, { route, reason }));
   const onRealize = (key) => act(() => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/realize`, {}));
+  const onPr = (key) => act(async () => {
+    await axios.post(`${API}/special-orders/${order.id}/create-pr`, { item_key: key, submit_now: true });
+    const r = await axios.get(`${API}/special-orders/${order.id}/fulfillment`);
+    return { data: { fulfillment: r.data } };
+  });
   const onCancel = (key, reason) => act(() => axios.post(`${API}/special-orders/${order.id}/fulfillment/${key}/cancel`, { reason }));
   return (
     <section className="section-card !p-3" data-testid="od-fulfillment">
@@ -149,7 +158,7 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
         </div>
       ) : (
         <>
-          <div className="grid gap-2">{data.items.map((n) => <NeedCard key={n.key} n={n} can={data.can || {}} busy={busy} onSave={onSave} onRealize={onRealize} onCancel={onCancel} />)}</div>
+          <div className="grid gap-2">{data.items.map((n) => <NeedCard key={n.key} n={n} can={data.can || {}} busy={busy} onSave={onSave} onRealize={onRealize} onCancel={onCancel} onPr={onPr} />)}</div>
         </>
       )}
     </section>

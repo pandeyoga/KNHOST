@@ -86,15 +86,15 @@ def _cast(unsur: str, value: Any, key: str = "") -> Any:
         return fn(default_of(key))
 
 
-async def _customer_rule(customer_id: str, entity_id: str, today: str) -> Dict[str, Any]:
+async def _customer_rule(customer_id: str, entity_id: str, today: str,
+                         profil: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """CR-T4 — `customer_credit_profiles.penalty_rule` pasangan (pelanggan, PT) yang BERLAKU hari `today`:
     `{mode: ikut_pt|khusus|bebas, …}`. Bebas denda yang tanggal berakhirnya lewat (atau tanpa alasan/tanggal) dibaca
-    `ikut_pt` — tidak ada bebas selamanya."""
+    `ikut_pt` — tidak ada bebas selamanya. `profil` = cache profil kredit pemanggil daftar (`cps.muat_profil`)."""
     if not customer_id or not entity_id:
         return {"mode": "ikut_pt"}
     from services import credit_profile_service as cps
-    prof = await db[cps.COLL].find_one({"customer_id": customer_id, "entity_id": entity_id},
-                                       {"_id": 0, "penalty_rule": 1}) or {}
+    prof = await cps._profil(customer_id, entity_id, profil) or {}
     rule = prof.get("penalty_rule") or {}
     mode = str(rule.get("mode") or "ikut_pt")
     if mode == "bebas":
@@ -127,7 +127,8 @@ async def penalty_policy(entity_id: str = "", customer_id: str = "",
 
     PT kosong + pelanggan terisi → PT pemilik data pelanggan (sama dengan `credit_profile_service.effective`). Bunga &
     tenggang memakai kunci laporan Umur Piutang (`ar.*`) — taksiran laporan dan nota denda satu aturan. `pt_cache`
-    (opsional, per panggilan daftar) = aturan grup → PT dibaca sekali per PT.
+    (opsional, per panggilan daftar) = aturan grup → PT dibaca sekali per PT; `pt_cache["profil"]` = profil kredit yang
+    sudah dimuat massal (G5-D).
     """
     from services.book_date import tanggal_buku
     day = (today or tanggal_buku())[:10]
@@ -153,7 +154,7 @@ async def penalty_policy(entity_id: str = "", customer_id: str = "",
         if pt_cache is not None:
             pt_cache[cache_key] = (dict(pol), dict(sources))
     # 2. Profil kredit pelanggan di PT ini (satu pemilik lapisan pelanggan, D1).
-    rule = await _customer_rule(customer_id or "", eid, day)
+    rule = await _customer_rule(customer_id or "", eid, day, (pt_cache or {}).get("profil"))
     waiver = None
     if rule["mode"] == "khusus":
         _timpa(pol, sources, rule, SRC_PELANGGAN)

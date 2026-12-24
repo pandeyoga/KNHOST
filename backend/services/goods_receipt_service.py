@@ -231,7 +231,9 @@ async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
             body.warehouse_id = next(iter(whs))
     if not (body.warehouse_id or "").strip():
         raise HTTPException(status_code=400, detail="Pilih gudang penerimaan (atau pilih PO — gudangnya mengikuti PO).")
+    from services import location_scope
     from services import warehouse_scope_service as whscope
+    await location_scope.assert_warehouse(actor, body.warehouse_id, "menerima barang di sini")   # G3-A — sama dengan _po_scope_rows
     await whscope.assert_usable(body.warehouse_id, ent, action="menerima barang di sini", field_label="Gudang penerimaan")
     gid = new_id("grn")
     doc = {
@@ -350,12 +352,13 @@ async def create_arrival(body: Any, actor: Dict[str, Any], ctx: EntityContext) -
     except Exception:
         from services import grn_state
         for g in created:   # tidak meninggalkan sebagian kedatangan
-            await db.goods_receipts.update_one(
+            await pintu_status.tulis("goods_receipts",
                 {"id": g["id"], "status": "draft"},
                 {"$set": {"status": "cancelled", "cancel_reason": "Kedatangan lintas PT gagal dibuat utuh",
                           "updated_at": now_iso()}, "$inc": {"version": 1},
                  "$push": {"status_history": grn_state.history_entry(
-                     "cancelled", actor["name"], "kedatangan lintas PT gagal dibuat utuh", "cancel")}})
+                     "cancelled", actor["name"], "kedatangan lintas PT gagal dibuat utuh", "cancel")}},
+                aktor=actor, catatan="Kedatangan lintas PT gagal dibuat utuh")
         raise
     from services.work_labels import entity_names
     names = await entity_names(g["entity_id"] for g in created)
@@ -831,10 +834,11 @@ async def start_count(grn_id: str, expected_version: int, actor: Dict[str, Any],
         if not t:
             await release_tasks(grn_id)
             from services import grn_state
-            await db.goods_receipts.update_one({"id": grn_id, "status": "counting"}, {
+            await pintu_status.tulis("goods_receipts", {"id": grn_id, "status": "counting"}, {
                 "$set": {"status": "review"}, "$unset": {"active_key": ""}, "$inc": {"version": 1},
                 "$push": {"status_history": grn_state.history_entry("review", actor["name"], "klaim tugas gagal",
-                                                                    "start_count_rollback")}})
+                                                                    "start_count_rollback")}},
+                aktor=actor, catatan="Klaim tugas gagal")
             raise HTTPException(status_code=409, detail={
                 "code": "STATE_CHANGED", "message": "Salah satu tugas baru saja diambil proses lain. Muat ulang layar."})
         claimed.append(tid)

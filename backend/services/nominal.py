@@ -61,6 +61,19 @@ async def tersembunyi_untuk(user: Optional[Dict[str, Any]]) -> FrozenSet[str]:
     return tersembunyi_peran(role, (await permission_matrix()).get(role) or {})
 
 
+async def kabar_untuk(user: Optional[Dict[str, Any]], note: Dict[str, Any], kelompok: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    """Kabar (lonceng, dorongan HP, WhatsApp, ringkasan harian) seperti yang boleh dibaca SATU penerima: judul & isi ber-
+    Rupiah → "Rp ••••". Sama dengan layarnya: `kelompok` = kelompok nominal angkanya, disamarkan bila tersembunyi bagi
+    penerima itu. G3-A — yang bekerja per gudang tidak menerima nominal barang apa pun, kecuali uangnya sendiri."""
+    from services.lingkup_gudang import bekerja_per_gudang
+    if not user or not any(isinstance(note.get(k), str) and _RP.search(note[k]) for k in ("title", "body")):
+        return note
+    tutup = bool(kelompok) and bool(kena(kelompok, await tersembunyi_untuk(user)))
+    if not tutup and bekerja_per_gudang(user):
+        tutup = not any(k in str(note.get("link") or "") for k in reg.KABAR_UANG_SENDIRI)
+    return {**note, **{k: samarkan_teks(note[k]) for k in ("title", "body") if k in note}} if tutup else note
+
+
 async def tersembunyi_token(token: str) -> FrozenSet[str]:
     """Seperti `tersembunyi_untuk`, dari token sesi; cache 15 dtk yang ikut dibatalkan `field_visibility.invalidate`
     (dipanggil setiap matriks izin disimpan)."""
@@ -484,10 +497,22 @@ def perlu_samar_cetak(doc_type: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
     return kena(kel, hidden)
 
 
-def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str]) -> Dict[str, Any]:
+async def samar_cetak_untuk(user: Optional[Dict[str, Any]], doc_type: str) -> FrozenSet[str]:
+    """Kelompok yang disamarkan pada cetakan `doc_type` untuk pengguna ini (cetak PDF & kirim WA). G3-A — jenis yang
+    penyamarannya masih ditunda (`CETAK_TUNDA`) tetap disamarkan bagi yang bekerja per gudang: baginya sudah diputus."""
+    hidden = await tersembunyi_untuk(user)
+    if user and doc_type in reg.CETAK_TUNDA:
+        from services.lingkup_gudang import bekerja_per_gudang
+        if bekerja_per_gudang(user):
+            return kena(reg.CETAK.get(doc_type), hidden)
+    return perlu_samar_cetak(doc_type, hidden)
+
+
+def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str], *, pasti: bool = False) -> Dict[str, Any]:
     """Konteks dokumen cetak (sesudah resolver & naskah): kolom nominal baris → "Rp ••••", baris total → "Rp ••••",
-    terbilang → "—", teks "Rp …" di mana pun → "Rp ••••". Kolom & baris tetap ada (permintaan pemilik)."""
-    hit = perlu_samar_cetak(doc_type, hidden)
+    terbilang → "—", teks "Rp …" di mana pun → "Rp ••••". Kolom & baris tetap ada (permintaan pemilik).
+    `pasti` = `hidden` sudah dinilai untuk jenis ini (`samar_cetak_untuk`)."""
+    hit = frozenset(hidden or ()) if pasti else perlu_samar_cetak(doc_type, hidden)
     if not hit or not isinstance(doc, dict):
         return doc
 

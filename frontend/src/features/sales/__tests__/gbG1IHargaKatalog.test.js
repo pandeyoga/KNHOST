@@ -21,6 +21,10 @@ const barang = Array.from({ length: 70 }, (_, i) => ({ id: `p${i + 1}`, name: `K
 test("barang di luar 60 pertama yang dicari ikut diminta harganya dan harganya tampil di kartu", async () => {
   jest.useFakeTimers();
   axios.get.mockImplementation(async (url, { params } = {}) => {
+    if (url.endsWith("/products/katalog")) {   // G5-D — katalog dicari di server
+      const items = barang.filter((p) => p.name.includes(params.q || ""));
+      return { data: { items, total: items.length, total_varian: items.length, has_more: false } };
+    }
     if (!url.endsWith("/customer-prices/quote")) return { data: {} };
     const ids = params.product_ids.split(",");
     const harga = (id) => [id, { price: id === "p70" ? 30000 : 1000, source: "entity" }];
@@ -30,9 +34,10 @@ test("barang di luar 60 pertama yang dicari ikut diminta harganya dan harganya t
   const host = document.createElement("div"); document.body.appendChild(host);
   const root = createRoot(host);
   const kosong = () => {};
-  await act(async () => { root.render(<SalesPortal data={{ products: barang, customers: [pelanggan], orders: [] }}
+  await act(async () => { root.render(<SalesPortal data={{ customers: [pelanggan], orders: [] }}
     cart={[]} setCart={kosong} onAdd={kosong} selectedCustomer={pelanggan} setSelectedCustomer={kosong} selectedAddress=""
     setSelectedAddress={kosong} search="nomor 70." setSearch={kosong} selectedEntity="ent_kanda" />); });
+  await act(async () => {});
   const kartu = () => host.querySelector('[data-testid^="product-price-"]').textContent;
   expect(kartu()).toBe("Harga mengikuti pelanggan");
   await act(async () => { jest.advanceTimersByTime(500); });

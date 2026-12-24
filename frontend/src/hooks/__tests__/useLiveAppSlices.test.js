@@ -4,7 +4,7 @@
 // * sinyal `notifications` → hanya lonceng (`loadNotifications({keepPages: true})`: halaman "Muat lagi" yang sudah
 //   dimuat dipertahankan); `loadAll` tidak pernah dipanggil sinyal;
 // * tinjauan (putusan 11): sinyal `wms`/`inventory` TIDAK memuat ulang tugas & mutasi gudang App (tidak ada layar yang
-//   menampilkannya); `loadWmsSlice` tetap dipakai `loadAll`;
+//   menampilkannya); G5-D — `loadAll` juga tidak memuatnya;
 // * `loadAll` menyemai baseline sirine alarm gate dengan notifikasi yang dimuatnya;
 // * lonceng HP: 60 dtk saat tidak tersambung, `LIVE_FALLBACK_MS` (5 menit) selama "live"; penanda Langsung di app bar HP
 //   & bilah atas desktop.
@@ -12,7 +12,6 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useLiveAppSlices } from "../useLiveAppSlices";
-import { loadWmsSlice } from "../appSliceLoaders";
 import { useAppActions } from "../useAppActions";
 import { LIVE_FALLBACK_MS } from "../useLive";
 import MobileShell, { notifPollInterval } from "../../features/mobile/MobileShell";
@@ -244,28 +243,12 @@ describe("useLiveAppSlices — lonceng tetap memakai saringan PT bawaan (ulasan 
   });
 });
 
-describe("loadWmsSlice — blok wms.view lama dari loadAll", () => {
-  test("berizin: dua panggilan, galat → [], tugas berbentuk {items} dinormalkan", async () => {
-    axios.get.mockImplementation((url) => (url.includes("/inventory/movements")
-      ? Promise.reject(new Error("putus")) : Promise.resolve({ data: { items: [{ id: "t9" }] } })));
-    const setMovements = jest.fn();
-    const setTasks = jest.fn();
-    await loadWmsSlice({ permissions: { wms: ["*"] }, setMovements, setTasks });
-    expect(setMovements).toHaveBeenCalledWith([]);
-    expect(setTasks).toHaveBeenCalledWith([{ id: "t9" }]);
-
-    axios.get.mockImplementation(() => Promise.reject(new Error("putus")));
-    await loadWmsSlice({ permissions: { wms: ["view"] }, setMovements, setTasks });
-    expect(setTasks).toHaveBeenLastCalledWith([]);
-    expect(setMovements).toHaveBeenLastCalledWith([]);
-  });
-
-  test("tanpa izin wms.view: tidak memanggil apa pun", async () => {
-    const setTasks = jest.fn();
-    await loadWmsSlice({ permissions: undefined, setMovements: jest.fn(), setTasks });
-    await loadWmsSlice({ permissions: { inventory: ["view"] }, setMovements: jest.fn(), setTasks });
-    expect(axios.get).not.toHaveBeenCalled();
-    expect(setTasks).not.toHaveBeenCalled();
+describe("Muat awal aplikasi — G5-D", () => {
+  test("pemegang wms.view: mutasi dan tugas gudang tidak ikut dimuat (tidak ada layar yang memakainya)", async () => {
+    await bukaApp();
+    const jalur = axios.get.mock.calls.map(([u]) => u);
+    expect(jalur.some((u) => u.includes("/dashboard"))).toBe(true);
+    expect(jalur.filter((u) => /\/wms\/tasks|\/inventory\/movements/.test(u))).toEqual([]);
   });
 });
 

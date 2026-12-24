@@ -29,6 +29,8 @@ _STYLE = {"luna": "3–5 kalimat padat: angka utama, pemimpin, perubahan penting
 def _fmt(unit: str, v: Any) -> str:
     if v is None:
         return "—"
+    if isinstance(v, str):   # nominal yang disamarkan untuk pembaca ini ("••••") ditulis apa adanya
+        return f"Rp {v}" if unit == "idr" and not v.startswith("Rp") else v
     v = float(v)
     if unit == "idr":
         return "Rp " + f"{round(v):,}".replace(",", ".")
@@ -59,7 +61,7 @@ def _sentence(res: Dict[str, Any]) -> Optional[str]:
         if len(rows) > 1:
             parts.append(f"Total {len(rows)} {dim['label'].lower()}.")
     dp = ((res.get("compare") or {}).get("delta_pct") or {}).get(key)
-    if dp is not None:
+    if isinstance(dp, (int, float)):
         parts.append(f"{'Naik' if dp >= 0 else 'Turun'} {_fmt('pct', abs(dp))} dibanding periode pembanding.")
     return " ".join(parts)
 

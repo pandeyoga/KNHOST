@@ -24,11 +24,13 @@ jest.mock("../../services/confirmService", () => ({
   __esModule: true, REASON_MIN_LENGTH: 5,
   askReason: jest.fn(), askConfirm: jest.fn(async () => true), default: {},
 }));
+const mockPaged = jest.fn();
 jest.mock("../../hooks/usePagedList", () => ({
-  usePagedList: () => ({
-    items: [], total: 0, loading: false, page: 1, pageSize: 20,
-    hasMore: false, prev: () => {}, next: () => {}, setPageSize: () => {}, refresh: () => {}, fetchAll: async () => [],
-  }),
+  usePagedList: (...a) => {
+    mockPaged(...a);
+    return { items: [], total: 0, loading: false, page: 1, pageSize: 20,
+      hasMore: false, prev: () => {}, next: () => {}, setPageSize: () => {}, refresh: () => {}, fetchAll: async () => [] };
+  },
 }));
 jest.mock("../../components/KNSelect", () => {
   const M = ({ value, onValueChange, options = [], "data-testid": tid }) => (
@@ -146,7 +148,7 @@ test("D-14: Harga per BU — header 'Semua' → kartu pilih PT (mengganti header
     </EntityScopeProvider>);
   expect(q(host, "pl-entity-required")).not.toBeNull();
   expect(q(host, "pl-entity-select")).toBeNull();
-  expect(mockGet.mock.calls.some(([u]) => u.endsWith("/pricelist"))).toBe(false);
+  expect(mockPaged.mock.calls.filter(([u]) => u === "/pricelist").every(([, o]) => o.enabled === false)).toBe(true);
   await click(q(host, "pl-entity-required-pick-ent_b"));
   expect(pick).toHaveBeenCalledWith("ent_b");
 });
@@ -159,8 +161,9 @@ test("D-14: Harga per BU — PT di header langsung dipakai (tanpa pemilih kedua)
     </EntityScopeProvider>);
   expect(q(host, "pl-entity-required")).toBeNull();
   expect(q(host, "pl-entity-select")).toBeNull();
-  const call = mockGet.mock.calls.find(([u]) => u.endsWith("/pricelist"));
-  expect(call[1].params.entity_id).toBe("ent_a");
+  const [, opsi] = mockPaged.mock.calls.filter(([u]) => u === "/pricelist").pop();   // G5-D — berhalaman di server
+  expect(opsi.params.entity_id).toBe("ent_a");
+  expect(opsi.enabled).toBe(true);
 });
 
 // ── D-24a ───────────────────────────────────────────────────────────────────

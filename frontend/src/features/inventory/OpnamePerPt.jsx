@@ -10,11 +10,29 @@ import { formatQty, isMasked } from "../../utils/formatters";
 
 const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "—");
 
+/** Keterangan sesi: penutupan yang terhenti di tengah (tekan lagi untuk melanjutkan) dan barang PT lain yang tidak ditampilkan
+ *  untuk peran yang bekerja per PT. */
+export function CatatanOpname({ session, testId = "opname-catatan" }) {
+  const { terhenti, barang_pt_lain: lain } = session || {};
+  if (!terhenti && !lain) return null;
+  return (
+    <div className="grid gap-1 text-fs-12" data-testid={testId}>
+      {terhenti && (
+        <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-terhenti`}>
+          Penutupannya terhenti di tengah: sebagian stok sudah disesuaikan. Setujui atau finalisasi lagi untuk melanjutkan sisanya.
+          {terhenti.sebab ? ` Sebabnya: ${terhenti.sebab}` : ""}
+        </p>)}
+      {lain > 0 && <p className="text-kn-text-2">{formatQty(lain)} barang milik PT lain di sesi ini tidak ditampilkan.</p>}
+    </div>
+  );
+}
+
 /** `selalu` = tampil juga bila hanya satu PT (bawaan: ringkasan muncul hanya bila gudangnya berisi barang lebih dari satu PT). */
 export default function OpnamePerPt({ rows, selalu = false, testId = "opname-per-pt" }) {
   const { entities } = useEntityScope() || {};
   const baris = Array.isArray(rows) ? rows : [];
   if (baris.length < (selalu ? 1 : 2)) return null;
+  const adaSalahTempat = baris.some((r) => r.salah_tempat > 0);
   const adaHilang = baris.some((r) => r.hilang > 0);
   const adaJurnal = baris.some((r) => (r.journal_ids || []).length > 0);
   return (
@@ -25,6 +43,7 @@ export default function OpnamePerPt({ rows, selalu = false, testId = "opname-per
           { key: "entity_id", header: "PT", mobile: "title", render: (r) => <span className="font-semibold">{entityShortById(entities, r.entity_id)}</span> },
           { key: "dihitung", header: "Dihitung", align: "right", render: (r) => formatQty(r.dihitung || 0) },
           { key: "cocok", header: "Cocok", align: "right", render: (r) => formatQty(r.cocok || 0) },
+          adaSalahTempat && { key: "salah_tempat", header: "Salah tempat", align: "right", render: (r) => jumlah(r.salah_tempat) },
           { key: "selisih", header: "Selisih", align: "right", mobile: "badge",
             render: (r) => <span className={r.selisih > 0 ? "font-semibold text-kn-warning-text" : ""}>{r.selisih > 0 ? `${formatQty(r.selisih)} selisih` : "Cocok"}</span> },
           { key: "lebih", header: "Lebih", align: "right", render: (r) => jumlah(r.lebih) },
@@ -42,6 +61,9 @@ const rp = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 /** Hasil penyesuaian satu baris opname. Nilai rupiah & HPP tidak ditulis bila disembunyikan dari akun ini. */
 export function AdjustmentLine({ adj, itemId }) {
   if (!adj) return null;
+  if (adj.status === "proses") {
+    return <div data-testid={`cc-adj-${itemId}`} className="mt-1.5 text-fs-12 font-semibold text-kn-warning-text">Belum tuntas diterapkan. Setujui lagi untuk melanjutkan.</div>;
+  }
   const ok = adj.status === "applied";
   const tanpaNilai = isMasked(adj.value);
   return (

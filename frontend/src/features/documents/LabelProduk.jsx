@@ -3,31 +3,30 @@
  * Label dibuat server (`POST /documents/barcode`, izin `document.create`), ukuran 80 x 50 mm. Label roll dicetak dari
  * Operasi Gudang karena menyebut lot dan rollnya.
  */
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Barcode, Printer } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
-import KNSelect from "../../components/KNSelect";
+import ProductSelect from "../../components/ProductSelect";
 import { apiErrorText } from "../../utils/apiError";
 
 const UKURAN = "80x50mm";
 
-export default function LabelProduk({ products = [], onClose }) {
-  const [produk, setProduk] = useState("");
+export default function LabelProduk({ onClose }) {
+  const [produk, setProduk] = useState(null);
   const [label, setLabel] = useState(null);
   const [sibuk, setSibuk] = useState(false);
   const [err, setErr] = useState("");
   const bingkai = useRef(null);
-  const pilihan = useMemo(() => products.map((p) => ({ value: p.id, label: `${p.sku} ${p.name}` })), [products]);
 
   const buat = async () => {
     setErr("");
     if (!produk) { setErr("Pilih produk dulu."); return; }
     setSibuk(true);
     try {
-      const r = await axios.post(`${API}/documents/barcode`, { target_type: "product", target_id: produk, label_size: UKURAN });
-      setLabel({ html: r.data?.label_html || "", kode: products.find((p) => p.id === produk)?.sku || "" });
+      const r = await axios.post(`${API}/documents/barcode`, { target_type: "product", target_id: produk.id, label_size: UKURAN });
+      setLabel({ html: r.data?.label_html || "", kode: produk.sku || "" });
     } catch (e) { setErr(apiErrorText(e, "Label belum bisa dibuat.")); } finally { setSibuk(false); }
   };
   const cetak = () => { const w = bingkai.current?.contentWindow; w?.focus(); w?.print(); };
@@ -42,8 +41,8 @@ export default function LabelProduk({ products = [], onClose }) {
         </div>
       )}>
       <div className="text-fs-12 font-semibold">Produk
-        <KNSelect data-testid="label-product-selector" aria-label="Produk" className="field mt-1" searchable value={produk}
-          onValueChange={(v) => { setProduk(v || ""); setLabel(null); }} placeholder="Pilih produk" options={pilihan} />
+        <ProductSelect triggerTestId="label-product-selector" value={produk?.id || ""} label="Pilih produk"
+          onSelect={(p) => { setProduk(p); setLabel(null); }} />
       </div>
       {label && (
         <div className="mt-3" data-testid="last-barcode-label">

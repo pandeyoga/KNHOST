@@ -20,6 +20,7 @@ import SiteSelect from "../../components/SiteSelect";
 import StatusBadge from "../../components/StatusBadge";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { DaftarNilai, Isian, Samping } from "./daftarBagian";
+import { AlasanPemasok, PeringatanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
 import PrLineQtyModal from "./PrLineQtyModal";   // AS-02 — ubah qty beli baris
 import PrSourcingPanel from "./PrSourcingPanel";
 import { SOURCE_LABEL } from "./prConstants";
@@ -31,6 +32,8 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
   const [err, setErr] = useState("");
   const [showConvert, setShowConvert] = useState(false);
   const [convSupplier, setConvSupplier] = useState(pr.preferred_supplier_id || "");
+  const [convAlasan, setConvAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
+  const [ingat, setIngat] = useState([]);             // G1-H — peringatan PO yang baru dibuat, tampil di jendela ini
   const [convSite, setConvSite] = useState(pr.ship_to_site_id || "");
   const [convDate, setConvDate] = useState("");
   const [showReject, setShowReject] = useState(false);   // H3 — tangkap alasan tolak
@@ -41,6 +44,8 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
 
   const nonCatalog = (pr.items || []).some((it) => !it.product_id);
   const canEditQty = ["draft", "pending_approval", "approved"].includes(pr.status);
+
+  const kabari = (pesan, hasil) => { setIngat(hasil?.warnings || []); onChanged(pesan); };
 
   async function act(path, body) {
     setBusy(true); setErr("");
@@ -94,9 +99,9 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
     try {
       const res = await axios.post(`${API}/purchase-requisitions/${pr.id}/convert-to-po`, {
         supplier_id: convSupplier, ship_to_site_id: convSite, warehouse_id: convSite ? "" : (pr.warehouse_id || ""),
-        expected_delivery_date: convDate,
+        expected_delivery_date: convDate, supplier_reason: convAlasan.trim(),
       });
-      onChanged(`Dikonversi ke ${res.data.po.po_number}.`);
+      kabari(denganPeringatan(`${res.data.po.po_number} dibuat.`, res.data), res.data);
       setShowConvert(false);
       reload(pr.id);
     } catch (e) {
@@ -142,6 +147,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
         badges={<StatusBadge status={pr.status} domain="purchase_requisition" testId={`pr-status-pill-${pr.status}`} />} footer={kaki}>
         <div className="grid gap-4">
           <ErrorNotice message={err} onDismiss={() => setErr("")} testId="pr-detail-error" />
+          <PeringatanPemasok isi={ingat} testId="pr-supplier-warnings" />
           <DaftarNilai isi={[
             ["Dikirim ke", [pr.ship_to_site_name, pr.warehouse_name].filter(Boolean).join(" · ")],
             ["Dibutuhkan", pr.needed_by_date ? formatDate(pr.needed_by_date) : ""],
@@ -163,7 +169,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
               <Button kecil jenis="teks" icon={Pencil} testId={`pr-detail-qty-edit-${(pr.items || []).indexOf(it)}`}
                 title="Ubah jumlah beli, boleh di atas kebutuhan pesanan" aria-label="Ubah jumlah" onClick={() => setQtyLine(it)}>Ubah</Button>) : undefined} />
           {["approved", "converted"].includes(pr.status) && (   /* FASE E — pemenuhan per baris: beli atau makloon */
-            <PrSourcingPanel pr={pr} suppliers={suppliers} warehouses={warehouses} onChanged={onChanged} reload={reload} />
+            <PrSourcingPanel pr={pr} suppliers={suppliers} warehouses={warehouses} onChanged={kabari} reload={reload} />
           )}
         </div>
       </DetailPopup>
@@ -177,6 +183,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
             <KNSelect data-testid="pr-convert-supplier" className="field" value={convSupplier} searchable onValueChange={setConvSupplier}
               placeholder="Pilih pemasok" options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
           </Isian>
+          <AlasanPemasok prs={[pr]} value={convAlasan} onChange={setConvAlasan} testId="pr-convert-supplier-reason" />
           <SiteSelect testId="pr-convert-site" value={convSite} onChange={setConvSite} entityId={pr.entity_id || ""} />
           <Isian label="Perkiraan tanggal terima"><KNDatePicker data-testid="pr-convert-date" value={convDate} onChange={setConvDate} /></Isian>
         </div>

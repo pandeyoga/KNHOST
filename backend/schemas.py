@@ -1135,10 +1135,12 @@ class PurchaseRequisitionConvert(BaseModel):
     warehouse_id: str = ""            # default = warehouse PR
     expected_delivery_date: str = ""
     notes: str = ""
+    supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
 
 
 class SpecialOrderToPR(BaseModel):
     """Jembatan Special Order → PR pengadaan (Depth #2c)."""
+    item_key: str = ""                             # G1-H — satu barang saja; kosong = semua barang yang belum punya PR
     est_price: float = Field(0.0, ge=0)            # estimasi biaya pengadaan per unit (default target_price)
     warehouse_id: str = ""
     needed_by_date: str = ""

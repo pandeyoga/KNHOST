@@ -64,7 +64,7 @@ async def expected_rolls(session: Dict[str, Any]) -> List[Dict[str, Any]]:
         q["$or"] = [{"created_at": {"$lt": started}}, {"created_at": {"$exists": False}}]
     if not reg.get("full_scope"):
         q["bin_id"] = {"$in": reg.get("bin_ids") or []}
-    return await db.inventory_rolls.find(q, OLD_FIELDS).to_list(20000)
+    return await db.inventory_rolls.find(q, OLD_FIELDS).to_list(None)
 
 
 async def session_lines(session_id: str, statuses: Tuple[str, ...] = ("draft", "applied")) -> List[Dict[str, Any]]:

@@ -100,28 +100,30 @@ async def available_index(product_ids: Optional[List[str]] = None,
 
 
 async def available_by_product(owner_entity_id: Optional[str] = None,
-                               product_ids: Optional[List[str]] = None) -> Dict[str, float]:
-    """Tersedia per produk (satuan dasar) untuk satu badan usaha (atau semua bila kosong/"all")."""
-    idx = await available_index(product_ids, [owner_entity_id] if owner_entity_id else None)
+                               product_ids: Optional[List[str]] = None, *, idx: Optional[Dict[str, Any]] = None) -> Dict[str, float]:
+    """Tersedia per produk (satuan dasar) untuk satu badan usaha (atau semua bila kosong/"all"). `idx` = hasil
+    `available_index` cakupan yang sama bila pemanggil sudah memilikinya."""
+    if idx is None:
+        idx = await available_index(product_ids, [owner_entity_id] if owner_entity_id else None)
     return {pid: round(sum(max(e["available"], 0.0) for e in by_ent.values()), 2) for pid, by_ent in idx.items()}
 
 
-async def low_stock_summary(owner_entity_ids: Optional[Iterable[str]] = None, limit: int = 50) -> Dict[str, Any]:
+async def low_stock_summary(owner_entity_ids: Optional[Iterable[str]] = None, limit: int = 50, *,
+                            idx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """"Stok rendah" per produk per badan usaha (definisi tunggal K-04). Item diurutkan dari yang paling sedikit."""
-    idx = await available_index(None, list(owner_entity_ids) if owner_entity_ids is not None else None)
+    if idx is None:
+        idx = await available_index(None, list(owner_entity_ids) if owner_entity_ids is not None else None)
     batas = await low_stock_qty()
-    pids = list(idx)
+    rendah = [(pid, eid, av) for pid, by_ent in idx.items() for eid, ent in by_ent.items()
+              if is_low_stock(av := round(max(ent["available"], 0.0), 2), batas)]
+    pids = list({pid for pid, _e, _a in rendah})   # G5-D — nama hanya untuk yang rendah, bukan semua barang berstok
     prods = {p["id"]: p for p in await db.products.find(
         {"id": {"$in": pids}}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}).to_list(None)} if pids else {}
     items: List[Dict[str, Any]] = []
-    for pid, by_ent in idx.items():
-        for eid, ent in by_ent.items():
-            av = round(max(ent["available"], 0.0), 2)
-            if is_low_stock(av, batas):
-                p = prods.get(pid, {})
-                items.append({"product_id": pid, "entity_id": eid, "sku": p.get("sku", ""),
-                              "product_name": p.get("name", ""), "unit": p.get("base_unit") or "",
-                              "available": av})
+    for pid, eid, av in rendah:
+        p = prods.get(pid, {})
+        items.append({"product_id": pid, "entity_id": eid, "sku": p.get("sku", ""), "product_name": p.get("name", ""),
+                      "unit": p.get("base_unit") or "", "available": av})
     items.sort(key=lambda r: (r["available"], r["sku"]))
     return {"count": len(items), "items": items[:limit], "threshold": batas,
             "label": low_stock_label(batas), "available_label": AVAILABLE_LABEL}

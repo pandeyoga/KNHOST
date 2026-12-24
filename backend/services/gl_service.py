@@ -16,7 +16,7 @@ Normal balance: asset & expense = debit; liability, equity, income = credit.
 """
 import logging
 import re
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from pymongo.errors import DuplicateKeyError
 
@@ -956,6 +956,10 @@ async def _account_names(codes: List[str], entity_id: Optional[str] = None) -> D
 
 
 # ─── FASE G-5 — Hard-lock periode tertutup (unlock berotoritas) ──────────────
+class JurnalSudahTercatat(ValueError):
+    """G1-I — jurnal ber-`sekali` sudah ditulis orang lain (kuncinya kedaluwarsa selagi dipakai); router → 409."""
+
+
 class ClosedPeriodError(ValueError):
     """Posting ke periode tertutup tanpa jendela unlock aktif — pesan siap tampil (ID)."""
 
@@ -1189,9 +1193,13 @@ async def post_cash_durable(txn: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 async def _insert_entry(*, lines: List[Dict[str, Any]], description: str, date: str,
                         source_type: str, source_id: str, entity_id: str,
                         created_by: str, source_label: str = "",
-                        ref: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                        ref: Optional[Dict[str, Any]] = None, sekali: str = "",
+                        isi: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Insert jurnal seimbang. Caller MEMASTIKAN balance (helper auto-post).
-    `ref` (opsional) = tautan dokumen induk, mis. {"order_id": ...} untuk jurnal per surat jalan."""
+    `ref` (opsional) = tautan dokumen induk, mis. {"order_id": ...} untuk jurnal per surat jalan.
+    `sekali` (G1-I) = `_id` tetap untuk jurnal yang nilainya hasil "baca saldo lalu tulis selisihnya": penulis kedua
+    ditolak basis data (`JurnalSudahTercatat`), juga di data lama yang indeks sumbernya tidak terpasang. `isi` = kolom
+    tambahan yang ikut di tulisan yang sama."""
     from services import gl_mapping_service as _glm  # GL-01 — akun dari Pemetaan Akun
     lines = await _glm.remap_lines(lines, entity_id or DEFAULT_ENTITY_ID, source_type)
     names = await _account_names([l["account_code"] for l in lines], entity_id)
@@ -1226,6 +1234,10 @@ async def _insert_entry(*, lines: List[Dict[str, Any]], description: str, date: 
     }
     if ref:
         doc["ref"] = ref
+    if isi:
+        doc.update(isi)
+    if sekali:
+        doc["_id"] = sekali
     # AG-T5 — jurnal yang lahir dari permintaan kartu tindakan asisten (balik jurnal, kas bayar hutang/kas manual).
     from ai_card_context import card_field
     doc.update(card_field())
@@ -1240,7 +1252,11 @@ async def _insert_entry(*, lines: List[Dict[str, Any]], description: str, date: 
         # PK-14 (W1) — jurnal aktif untuk sumber ini sudah ada (posting bersamaan): kembalikan yang ada, jangan melempar.
         # Duplikat pada `number` tetap dilempar.
         from indexes import is_duplicate_on
-        if source_id and is_duplicate_on(exc, "source_type", "source_id"):
+        kembar = source_id and is_duplicate_on(exc, "source_type", "source_id")
+        if sekali and (kembar or (isinstance(exc, DuplicateKeyError) and await db.journal_entries.find_one(
+                {"_id": sekali}, {"_id": 1}))):
+            raise JurnalSudahTercatat(f"{description}: jurnalnya baru saja dicatat orang lain.") from exc
+        if kembar:
             prior = await db.journal_entries.find_one(
                 {"source_type": source_type, "source_id": source_id, "status": {"$in": ["posted", "draft"]}},
                 {"_id": 0})
@@ -1929,19 +1945,14 @@ async def _order_shipments(order_id: str) -> List[Dict[str, Any]]:
 
 async def _sum_lines(flt: Dict[str, Any], account: str, side: str) -> float:
     """Σ debit/credit satu akun dari JE non-void yang cocok filter."""
-    total = 0.0
-    async for je in db.journal_entries.find({**flt, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
-        total += sum(float(l.get(side) or 0) for l in je.get("lines") or [] if l.get("account_code") == account)
-    return round(total, 2)
+    return await _sum_lines_any(flt, [account], side)
 
 
 async def _sum_lines_any(flt: Dict[str, Any], codes: Sequence[str], side: str) -> float:   # BSK
     """BSK — `_sum_lines` untuk sekumpulan akun (mis. semua kode satu kebutuhan pemetaan, `known_codes`)."""
-    kode = set(codes)
-    total = 0.0
-    async for je in db.journal_entries.find({**flt, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
-        total += sum(float(l.get(side) or 0) for l in je.get("lines") or [] if l.get("account_code") in kode)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    per = await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, set(codes))   # G5-D — dijumlah di database
+    return round(sum(v[side] for v in per.values()), 2)
 
 
 async def kode_akun_rekening(entity_id: str) -> set:
@@ -2086,11 +2097,25 @@ async def order_advance_unrecognized(order: Dict[str, Any]) -> float:
 async def post_advance_reclass(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Dr 2-1400 Uang Muka Pelanggan / Cr 1-1200 Piutang sebesar uang muka yang SUDAH
     berpendapatan (pro-rata mengikuti surat jalan) dan belum direklas. Berulang aman:
-    memposting selisihnya saja. source_id: order_id (pertama), lalu `{order_id}:rc{n}`."""
+    memposting selisihnya saja. source_id: order_id (pertama), lalu `{order_id}:rc{n}`.
+    G1-I — urutannya dihitung SEBELUM saldo dibaca dan jurnalnya ditulis `sekali`: dua pencatat bersamaan memakai urutan
+    yang sama, yang kedua ditolak lalu menghitung ulang sisanya."""
     sid = order.get("id")
     adv = order_advance_total(order)
     if not sid or adv <= EPS:
         return None
+    for ke in range(3):
+        try:
+            return await _reklas_uang_muka(order, sid, adv)
+        except JurnalSudahTercatat:
+            if ke == 2:
+                raise
+    return None
+
+
+async def _reklas_uang_muka(order: Dict[str, Any], sid: str, adv: float) -> Optional[Dict[str, Any]]:
+    n = await db.journal_entries.count_documents(
+        {"source_type": "advance_reclass", "$or": [{"ref.order_id": sid}, {"source_id": sid}]})
     ar = (await order_revenue_recognized(sid))["ar"]
     # Piutang yang sudah dilunasi LANGSUNG (bukan lewat uang muka) tak boleh direklas lagi.
     ar = round(ar - order_direct_ar_paid(order), 2)
@@ -2101,8 +2126,6 @@ async def post_advance_reclass(order: Dict[str, Any]) -> Optional[Dict[str, Any]
     delta = round(target - done, 2)
     if delta <= EPS:
         return None
-    n = await db.journal_entries.count_documents(
-        {"source_type": "advance_reclass", "$or": [{"ref.order_id": sid}, {"source_id": sid}]})
     src = sid if n == 0 else f"{sid}:rc{n + 1}"
     num = order.get("number", sid)
     lines = _balanced_pair(ACC_UANG_MUKA_PELANGGAN, ACC_PIUTANG, delta,
@@ -2111,7 +2134,7 @@ async def post_advance_reclass(order: Dict[str, Any]) -> Optional[Dict[str, Any]
         lines=lines, description=f"Uang muka {num} diakui sebagai pelunasan piutang",
         date=await _revenue_date(order), source_type="advance_reclass", source_id=src,
         entity_id=order.get("entity_id", ""), created_by="system", source_label=num,
-        ref={"order_id": sid})
+        ref={"order_id": sid}, sekali=f"advance_reclass:{src}")
 
 
 async def post_advance_reclass_reversal(order: Dict[str, Any], receipt_id: str, amount: float,
@@ -2512,7 +2535,9 @@ async def suspense_report(scope: Optional[Dict[str, Any]] = None) -> Dict[str, A
     """Saldo & daftar jurnal yang menyentuh akun Suspense (wajib nol sebelum tutup buku)."""
     sus = await _known("lain.suspense")
     q = {**(scope or {}), "status": {"$ne": "void"}, "lines.account_code": {"$in": sus}}
-    entries = await db.journal_entries.find(q, {"_id": 0}).sort("date", -1).to_list(2000)
+    entries = await db.journal_entries.find(q, {
+        "_id": 0, "id": 1, "number": 1, "date": 1, "description": 1, "source_type": 1, "source_label": 1, "entity_id": 1,
+        "lines.account_code": 1, "lines.debit": 1, "lines.credit": 1}).sort("date", -1).to_list(None)
     balance = 0.0
     items: List[Dict[str, Any]] = []
     for je in entries:
@@ -3535,12 +3560,8 @@ async def penalty_receivable_balance(entity_id: str = "") -> float:
     flt: Dict[str, Any] = {"status": {"$ne": "void"}, "lines.account_code": {"$in": codes}}
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    total = 0.0
-    async for je in db.journal_entries.find(flt, {"_id": 0, "lines": 1}):
-        for ln in je.get("lines") or []:
-            if ln.get("account_code") in codes:
-                total += float(ln.get("debit") or 0) - float(ln.get("credit") or 0)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    return round(sum(v["debit"] - v["credit"] for v in (await jumlah_per_akun(flt, codes)).values()), 2)
 
 
 # ── FASE G-3 — Selisih pembayaran (lebih / kurang bayar) ────────────────────
@@ -3869,12 +3890,8 @@ async def customer_advance_balance(entity_id: str = "") -> float:
                            "lines.account_code": {"$in": codes}}
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    total = 0.0
-    async for je in db.journal_entries.find(flt, {"_id": 0, "lines": 1}):
-        for ln in je.get("lines") or []:
-            if ln.get("account_code") in codes:
-                total += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    return round(sum(v["credit"] - v["debit"] for v in (await jumlah_per_akun(flt, codes)).values()), 2)
 
 
 async def variance_writeoff_total(entity_id: str = "") -> float:
@@ -3884,12 +3901,8 @@ async def variance_writeoff_total(entity_id: str = "") -> float:
                            "lines.account_code": {"$in": codes}}
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    total = 0.0
-    async for je in db.journal_entries.find(flt, {"_id": 0, "lines": 1}):
-        for ln in je.get("lines") or []:
-            if ln.get("account_code") in codes:
-                total += float(ln.get("debit") or 0) - float(ln.get("credit") or 0)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    return round(sum(v["debit"] - v["credit"] for v in (await jumlah_per_akun(flt, codes)).values()), 2)
 
 
 async def post_asset_acquisition(*, asset_id: str, entity_id: str, amount: float,
@@ -4879,24 +4892,44 @@ async def _post_cash_transaction(txn: Dict[str, Any]) -> Optional[Dict[str, Any]
     return je
 
 
-async def backfill_journals(entity_id: Optional[str] = None) -> Dict[str, Any]:
+async def _sudah_berjurnal(source_type: str, ids: Iterable[str]) -> Set[str]:
+    """Id yang sudah punya jurnal hidup berjenis ini (satu kueri per kelompok, lewat indeks sumber jurnal)."""
+    unik = [i for i in ids if i]
+    if not unik:
+        return set()
+    return {j["source_id"] async for j in db.journal_entries.find(
+        {"source_type": source_type, "source_id": {"$in": unik}, "status": {"$ne": "void"}}, {"_id": 0, "source_id": 1})}
+
+
+async def backfill_journals(entity_id: Optional[str] = None, *, sejak: str = "",
+                            tanpa_surat_jalan: bool = True) -> Dict[str, Any]:
     """Posting otomatis (idempotent) seluruh SSOT yang belum berjurnal.
 
-    Urutan: sales_orders (pendapatan) lalu cash_transactions (mutasi kas).
+    Urutan: surat jalan & pesanan (pendapatan, HPP), mutasi kas, reklas uang muka, tagihan pemasok.
     Aman diulang — yang sudah posted dilewati.
 
     F-02 (audit 2026-09-02): satu dokumen yang jatuh ke periode TERTUTUP tidak boleh
     menghentikan loop (apalagi mematikan startup). Dokumen itu dikumpulkan ke
     `skipped_closed` dan dilaporkan; kegagalan lain dicatat ke `errors`.
+
+    G5-D — dulu 20.000 dokumen pertama diperiksa satu per satu (±6 kueri per pesanan) dan sisanya tidak pernah dilihat.
+    Kini semua dokumen dibaca per kelompok dan hanya yang belum berjurnal yang diproses.
+    * `sejak` (waktu ISO) — hanya dokumen yang DIBUAT sejak itu (dipakai saat aplikasi menyala).
+    * `tanpa_surat_jalan=False` — pesanan yang tidak punya surat jalan tidak dijurnal. Pesanan aplikasi selalu dijurnal
+      lewat surat jalannya; yang tidak punya adalah riwayat bawaan dari luar, dan nilainya sudah ada di saldo awal.
+    * Pesanan bertanda `riwayat_impor: true` tidak pernah dijurnal di sini, dari pintu mana pun.
     """
     import logging
     log = logging.getLogger("gl.backfill")
+    from services.muat_data import per_kelompok
     await seed_default_coa()
     posted_so = posted_cash = 0
     posted_cogs = 0
     skipped_closed: List[Dict[str, str]] = []
     errors: List[Dict[str, str]] = []
     ent_q: Dict[str, Any] = {"entity_id": entity_id} if entity_id else {}
+    baru_q: Dict[str, Any] = {"created_at": {"$gte": sejak}} if sejak else {}
+    pesanan_q: Dict[str, Any] = {**ent_q, "riwayat_impor": {"$ne": True}}
 
     async def _guarded(kind: str, doc_id: str, coro):
         try:
@@ -4908,43 +4941,64 @@ async def backfill_journals(entity_id: Optional[str] = None) -> Dict[str, Any]:
             log.warning("backfill %s %s gagal: %s", kind, doc_id, exc)
         return None
 
-    orders = await db.sales_orders.find(ent_q, {"_id": 0}).to_list(20000)
-    for o in orders:
-        oid = o.get("id", "")
-        ships = await _order_shipments(oid)
-        if ships and not await _already_posted("sales_order", oid):
-            # KEB-PDPT tahap 2 — pro-rata per surat jalan.
-            for sh in ships:
-                if await _guarded("shipment_revenue", sh.get("id", ""), post_shipment_revenue(sh, o)):
+    # KEB-PDPT tahap 2 — pro-rata per surat jalan. Surat jalan pesanan yang sudah berjurnal per pesanan (jalur lama)
+    # dilewati; PT pesanan yang berlaku, jadi saringan PT diterapkan pada pesanannya.
+    async for kelompok in per_kelompok(db.shipments.find({**baru_q, "status": {"$nin": list(SHIPMENT_DEAD)}},
+                                                         {"_id": 0, "id": 1, "order_id": 1})):
+        per_pesanan = await _sudah_berjurnal("sales_order", {s.get("order_id") for s in kelompok})
+        ids = [s["id"] for s in kelompok if s.get("id")]
+        rev, hpp = await _sudah_berjurnal("shipment_revenue", ids), await _sudah_berjurnal("shipment_cogs", ids)
+        kurang = {s["order_id"] for s in kelompok if s.get("id") and s.get("order_id")
+                  and s["order_id"] not in per_pesanan and not (s["id"] in rev and s["id"] in hpp)}
+        async for o in db.sales_orders.find({**pesanan_q, "id": {"$in": sorted(kurang)}}, {"_id": 0}):
+            for sh in await _order_shipments(o["id"]):
+                if sh.get("id") not in rev and await _guarded("shipment_revenue", sh.get("id", ""),
+                                                              post_shipment_revenue(sh, o)):
                     posted_so += 1
-                if await _guarded("shipment_cogs", sh.get("id", ""), post_shipment_cogs(sh, o)):
+                if sh.get("id") not in hpp and await _guarded("shipment_cogs", sh.get("id", ""),
+                                                              post_shipment_cogs(sh, o)):
                     posted_cogs += 1
-            continue
-        if await _guarded("sales_order", oid, post_sales_order(o)):
-            posted_so += 1
-        # KN-076-COGS-ZERO (P2, INV-DATA): setiap order berpendapatan WAJIB punya jurnal HPP.
-        if await _guarded("sales_cogs", oid, post_order_cogs(o)):
-            posted_cogs += 1
+    if tanpa_surat_jalan:
+        async for kelompok in per_kelompok(db.sales_orders.find(
+                {**pesanan_q, **baru_q, "status": {"$in": sorted(REVENUE_STATUSES)}}, {"_id": 0, "id": 1})):
+            ids = [o["id"] for o in kelompok if o.get("id")]
+            bersj = {s["order_id"] async for s in db.shipments.find(
+                {"order_id": {"$in": ids}, "status": {"$nin": list(SHIPMENT_DEAD)}}, {"_id": 0, "order_id": 1})}
+            sisa = [i for i in ids if i not in bersj]
+            rev, hpp = await _sudah_berjurnal("sales_order", sisa), await _sudah_berjurnal("sales_cogs", sisa)
+            async for o in db.sales_orders.find({"id": {"$in": [i for i in sisa if i not in rev or i not in hpp]}}, {"_id": 0}):
+                oid = o.get("id", "")
+                if await _guarded("sales_order", oid, post_sales_order(o)):
+                    posted_so += 1
+                # KN-076-COGS-ZERO (P2, INV-DATA): setiap order berpendapatan WAJIB punya jurnal HPP.
+                if await _guarded("sales_cogs", oid, post_order_cogs(o)):
+                    posted_cogs += 1
     # F-04 — kas ber-gl_posted sudah berjurnal lewat dokumen induknya.
-    txns = await db.cash_transactions.find(
-        {**ent_q, "status": {"$ne": "void"}, "gl_posted": {"$ne": True}},
-        {"_id": 0}).sort("txn_date", 1).to_list(20000)
-    for t in txns:
-        if await _guarded("cash_transaction", t.get("id", ""), _post_cash_transaction(t)):
-            posted_cash += 1
+    async for kelompok in per_kelompok(db.cash_transactions.find(
+            {**ent_q, **baru_q, "status": {"$ne": "void"}, "gl_posted": {"$ne": True}}, {"_id": 0, "id": 1})):
+        ada = await _sudah_berjurnal("cash_transaction", [t.get("id") for t in kelompok])
+        belum = [t["id"] for t in kelompok if t.get("id") and t["id"] not in ada]
+        for t in await db.cash_transactions.find({"id": {"$in": belum}}, {"_id": 0}).sort("txn_date", 1).to_list(None):
+            if await _guarded("cash_transaction", t.get("id", ""), _post_cash_transaction(t)):
+                posted_cash += 1
     # KEB-PDPT — setelah kas (penanda uang muka) terposting: reklas uang muka pesanan
     # yang sudah berpendapatan ke Piutang.
-    async for o in db.sales_orders.find({**ent_q, "payments.gl_bucket": ADVANCE_BUCKET}, {"_id": 0}):
+    uang_muka_q: Dict[str, Any] = {**ent_q, "payments.gl_bucket": ADVANCE_BUCKET}
+    if sejak:
+        uang_muka_q["updated_at"] = {"$gte": sejak}
+    async for o in db.sales_orders.find(uang_muka_q, {"_id": 0}):
         await _guarded("advance_reclass", o.get("id", ""), post_advance_reclass(o))
     # Gelombang 1 F-5 — vendor bills posted/paid yang belum berjurnal.
     # F-03 — tagihan jasa makloon dijurnal `post_subcon_service`, bukan di sini.
     posted_bill = 0
-    bills = await db.vendor_bills.find(
-        {**ent_q, "status": {"$in": ["posted", "paid"]},
-         "bill_type": {"$ne": "makloon_service"}}, {"_id": 0}).to_list(20000)
-    for b in bills:
-        if await _guarded("vendor_bill", b.get("id", ""), post_vendor_bill(b)):
-            posted_bill += 1
+    async for kelompok in per_kelompok(db.vendor_bills.find(
+            {**ent_q, **baru_q, "status": {"$in": ["posted", "paid"]}, "bill_type": {"$ne": "makloon_service"}},
+            {"_id": 0, "id": 1})):
+        ada = await _sudah_berjurnal("vendor_bill", [b.get("id") for b in kelompok])
+        async for b in db.vendor_bills.find({"id": {"$in": [b["id"] for b in kelompok if b.get("id") and b["id"] not in ada]}},
+                                            {"_id": 0}):
+            if await _guarded("vendor_bill", b.get("id", ""), post_vendor_bill(b)):
+                posted_bill += 1
     return {"sales_orders": posted_so, "cash_transactions": posted_cash,
             "vendor_bills": posted_bill, "sales_cogs": posted_cogs,
             "total": posted_so + posted_cash + posted_bill + posted_cogs,
@@ -5515,17 +5569,8 @@ async def trial_balance(as_of: Optional[str] = None,
     q: Dict[str, Any] = {"status": {"$ne": "void"}, **(scope or {})}
     if as_of:
         q["date"] = {"$lte": _gl_day_end(as_of)}
-    entries = db.journal_entries.find(q, {"_id": 0, "lines": 1})   # W2-021 — kursor utuh, tanpa cap 50.000
-
-    agg: Dict[str, Dict[str, float]] = {}
-    async for je in entries:
-        for ln in je.get("lines", []):
-            code = ln.get("account_code")
-            if not code:
-                continue
-            a = agg.setdefault(code, {"debit": 0.0, "credit": 0.0})
-            a["debit"] += float(ln.get("debit", 0) or 0)
-            a["credit"] += float(ln.get("credit", 0) or 0)
+    from services.muat_data import jumlah_per_akun
+    agg = await jumlah_per_akun(q)   # W2-021 — semua jurnal, tanpa cap 50.000; G5-D — dijumlah di database
 
     rows: List[Dict[str, Any]] = []
     tot_debit = tot_credit = 0.0
@@ -5628,15 +5673,17 @@ async def account_ledger(code: str, as_of: Optional[str] = None,
 async def gl_summary(scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """KPI ringkas untuk header GL (per entitas via `scope`)."""
     tb = await trial_balance(scope=scope)
-    posted = await db.journal_entries.count_documents({"status": {"$ne": "void"}, **(scope or {})})
+    # G5-D — jumlah jurnal, jumlah anulir, dan jenis sumber dari satu bacaan (dulu tiga kali membaca semua jurnal).
+    per = await db.journal_entries.aggregate([
+        {"$match": dict(scope or {})}, {"$group": {"_id": {"sumber": "$source_type", "status": "$status"}, "n": {"$sum": 1}}}]).to_list(None)
+    voided = sum(r["n"] for r in per if r["_id"].get("status") == "void")
     accounts = await db.gl_accounts.count_documents({})
     # UAT 24 Okt (audit UI tahap 2) — G1-26: KPI menghitung jurnal NON-anulir, daftar jurnal menampilkan semua
     # (termasuk anulir) → 562 vs 563. Jumlah anulir & jenis sumber yang benar-benar ada dikirim supaya layar bisa
     # menyebut selisihnya dan filter sumber tidak hanya Manual/Penjualan/Kas.
-    voided = await db.journal_entries.count_documents({"status": "void", **(scope or {})})
-    sources = sorted(s for s in await db.journal_entries.distinct("source_type", dict(scope or {})) if s)
+    sources = sorted({r["_id"].get("sumber") for r in per} - {None, ""})
     return {
-        "journal_count": posted,
+        "journal_count": sum(r["n"] for r in per) - voided,
         "void_count": voided,
         "sources": sources,
         "account_count": accounts,
@@ -6192,6 +6239,48 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
     }
 
 
+def kunci_saldo_awal_persediaan(entity_id: str):
+    """G1-I — satu pencatat saldo awal persediaan per PT, dipegang sejak SEBELUM selisihnya dibaca sampai jurnalnya
+    tertulis. Lepas sendiri bila servernya mati. Endpoint memegangnya lebih dulu supaya pemeriksaannya ikut terkunci."""
+    from services.kunci_pesanan import kunci_pesanan
+    return kunci_pesanan(f"saldo_awal_persediaan:{entity_id}", "mencatat saldo awal persediaan",
+                         sebutan="Persediaan PT ini")
+
+
+async def _catat_saldo_awal_persediaan(entity_id: str, *, actor_name: str, tag: str, dasar: str,
+                                       include_rounding: bool) -> Optional[Dict[str, Any]]:
+    """Satu PT, di dalam `kunci_saldo_awal_persediaan`. Urutan jurnalnya diambil SEBELUM selisih dibaca dan menjadi
+    `_id`-nya: bila kuncinya kedaluwarsa selagi dipakai, dua pencatat memegang urutan yang sama dan yang kedua ditolak
+    (`JurnalSudahTercatat`). Urutan tersimpan di jurnalnya, jadi jurnal lama yang dihapus tidak membuatnya terpakai
+    ulang."""
+    lama = await db.journal_entries.find(
+        {"source_type": "inventory_opening", "entity_id": entity_id},
+        {"_id": 0, "source_id": 1, "urutan_saldo_awal": 1}).to_list(None)
+    urutan = max([len(lama), *(int(j.get("urutan_saldo_awal") or 0) for j in lama)]) + 1
+    r = next(iter((await inventory_reconciliation([entity_id]))["rows"]), None)
+    # `include_rounding` (2026-06c): sisa SEN warisan jurnal lama (≤ ambang pembulatan) sengaja TIDAK ikut true-up
+    # otomatis — supaya tombol utama tidak menerbitkan jurnal Rp 0,01 tanpa diminta. Pemilik bisa merapikannya secara
+    # SADAR lewat tombol "Rapikan sisa pembulatan" yang mengirim bendera ini.
+    if not r or abs(r["difference"]) <= (0.0 if include_rounding else EPS):
+        return None
+    diff = r["difference"]
+    from services.book_date import tanggal_buku
+    base = f"{entity_id}:{tanggal_buku()}" + (f":{tag}" if tag else "")   # G1-I (X1-13) — tanggal WIB, = tanggal jurnal
+    if diff > 0:
+        lines = _balanced_pair(ACC_PERSEDIAAN, ACC_EKUITAS_AWAL, diff, f"Saldo awal persediaan {r['entity_name']}")
+    else:
+        lines = _balanced_pair(ACC_EKUITAS_AWAL, ACC_PERSEDIAAN, -diff, f"Penyesuaian persediaan {r['entity_name']}")
+    je = await _insert_entry(
+        lines=lines,
+        description=(f"Saldo awal / true-up persediaan — {r['entity_name']}" + (f" · dasar: {dasar}" if dasar else "")),
+        date=now_iso(), source_type="inventory_opening",
+        source_id=f"{base}#{urutan}" if any(j.get("source_id") == base for j in lama) else base,
+        entity_id=entity_id, created_by=actor_name, source_label="OPENING-INV",
+        sekali=f"inventory_opening:{entity_id}:{urutan}",
+        isi={"urutan_saldo_awal": urutan, **({"reason": dasar} if dasar else {})})
+    return {"entity_id": entity_id, "amount": round(diff, 2), "journal_number": je["number"], "reason": dasar}
+
+
 async def post_inventory_opening_balance(actor_name: str = "system",
                                          tag: str = "",
                                          reason: str = "",
@@ -6212,9 +6301,10 @@ async def post_inventory_opening_balance(actor_name: str = "system",
     tertinggal dari subledger sampai HARI BERGANTI dan `verify_data_integrity` GL-3
     memperingatkan drift (mis. `ent_kanda` Δ900.000) yang tidak bisa dipulihkan hari
     itu juga. Sekarang kuncinya diberi urutan (`#n`) sehingga true-up boleh berjalan
-    berapa kali pun; pengaman terhadap klik ganda tetap ADA dan lebih kuat: selisih
-    dihitung ULANG tiap panggilan, jadi setelah satu true-up berhasil selisihnya 0
-    dan tidak ada jurnal kedua yang lahir.
+    berapa kali pun. Klik ganda dan dua orang bersamaan (G1-I): satu kunci per PT
+    dipegang sejak sebelum selisih dibaca sampai jurnalnya tertulis, jadi yang kedua
+    membaca selisih 0; bila kuncinya kedaluwarsa, basis data menolaknya
+    (`_catat_saldo_awal_persediaan`).
     `tag` opsional tetap didukung (dipakai fixture/QA yang ingin kunci bernama).
 
     `reason` (lanjutan 2026-06): DASAR penyesuaian ikut menempel di JURNALNYA
@@ -6225,44 +6315,15 @@ async def post_inventory_opening_balance(actor_name: str = "system",
     yang tidak ada di tempat yang dibaca sama saja tidak ada.
     """
     await seed_default_coa()
-    from services.book_date import tanggal_buku
-    recon = await inventory_reconciliation(entity_ids)
+    pts = entity_ids if entity_ids is not None else [
+        r["entity_id"] for r in (await inventory_reconciliation())["rows"] if r["difference"]]
     posted: List[Dict[str, Any]] = []
-    dasar = (reason or "").strip()
-    # `include_rounding` (2026-06c): sisa SEN warisan jurnal lama (≤ ambang
-    # pembulatan) sengaja TIDAK ikut true-up otomatis — supaya tombol utama tidak
-    # menerbitkan jurnal Rp 0,01 tanpa diminta. Pemilik bisa merapikannya secara
-    # SADAR lewat tombol "Rapikan sisa pembulatan" yang mengirim bendera ini.
-    minimum = 0.0 if include_rounding else EPS
-    for r in recon["rows"]:
-        diff = r["difference"]
-        if abs(diff) <= minimum:
-            continue
-        hari = tanggal_buku()   # G1-I (X1-13) — tanggal WIB, sama dengan tanggal jurnalnya
-        base = f"{r['entity_id']}:{hari}" + (f":{tag}" if tag else "")
-        seq = await db.journal_entries.count_documents(
-            {"source_type": "inventory_opening", "entity_id": r["entity_id"],
-             "source_id": {"$regex": f"^{re.escape(base)}"}, "status": {"$ne": "void"}})
-        src_id = base if seq == 0 else f"{base}#{seq + 1}"
-        if await _already_posted("inventory_opening", src_id):
-            continue
-        if diff > 0:
-            lines = _balanced_pair(ACC_PERSEDIAAN, ACC_EKUITAS_AWAL, diff,
-                                   f"Saldo awal persediaan {r['entity_name']}")
-        else:
-            lines = _balanced_pair(ACC_EKUITAS_AWAL, ACC_PERSEDIAAN, -diff,
-                                   f"Penyesuaian persediaan {r['entity_name']}")
-        je = await _insert_entry(
-            lines=lines,
-            description=(f"Saldo awal / true-up persediaan — {r['entity_name']}"
-                         + (f" · dasar: {dasar}" if dasar else "")),
-            date=now_iso(), source_type="inventory_opening", source_id=src_id,
-            entity_id=r["entity_id"], created_by=actor_name, source_label="OPENING-INV")
-        if dasar:
-            await db.journal_entries.update_one({"id": je["id"]},
-                                                {"$set": {"reason": dasar}})
-        posted.append({"entity_id": r["entity_id"], "amount": round(diff, 2),
-                       "journal_number": je["number"], "reason": dasar})
+    for eid in dict.fromkeys(e for e in pts if e):
+        async with kunci_saldo_awal_persediaan(eid):
+            hasil = await _catat_saldo_awal_persediaan(eid, actor_name=actor_name, tag=tag,
+                                                       dasar=(reason or "").strip(), include_rounding=include_rounding)
+        if hasil:
+            posted.append(hasil)
     return {"posted": posted, "count": len(posted)}
 
 

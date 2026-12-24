@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from core_utils import now_iso
 from db import db
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_scope_ids
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_scope_ids
 from services import sample_sale_service as svc
 
 router = APIRouter(prefix="/api")
@@ -38,7 +38,7 @@ class OrderCutIn(BaseModel):
 @router.get("/sample-prices")
 async def list_sample_prices(request: Request) -> List[Dict[str, Any]]:
     await require_permission(request, "product", "view")
-    tpls = await db.product_templates.find({}, {"_id": 0, "id": 1, "name": 1, "base_unit": 1, "base_price": 1}).to_list(2000)
+    tpls = await db.product_templates.find({}, {"_id": 0, "id": 1, "name": 1, "base_unit": 1, "base_price": 1}).to_list(None)
     masters = {m["template_id"]: m for m in await db.sample_price_master.find({}, {"_id": 0}).to_list(2000)}
     return [{"template_id": t["id"], "template_name": t.get("name"), "unit": t.get("base_unit") or "yard",
              "list_price": float(t.get("base_price") or 0),
@@ -77,7 +77,7 @@ async def cut_sample(task_id: str, payload: SampleCutIn, request: Request) -> Di
     """Gudang: pindai roll induk (EPC/QR/nomor roll), potong, catat panjang aktual → roll anak
     ter-reservasi untuk SO; tugas lanjut ke packing seperti baris roll biasa."""
     actor = await require_permission(request, "wms", "scan")
-    task = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0, "entity_id": 1})
+    task = await db.wms_tasks.find_one({"id": task_id}, proyeksi_pagar("wms_tasks"))
     if not task:
         raise HTTPException(status_code=404, detail="Tugas tidak ditemukan")
     assert_entity_access(task, "wms_tasks", await entity_ctx(request))
@@ -92,10 +92,13 @@ async def cut_sample(task_id: str, payload: SampleCutIn, request: Request) -> Di
 async def cut_order_samples(order_id: str, payload: OrderCutIn, request: Request) -> Dict[str, Any]:
     """Trial 22 Okt (A2) — gudang memotong SEMUA baris sample/catalogue satu pesanan sekaligus (roll saran FIFO)."""
     actor = await require_permission(request, "wms", "scan")
-    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "entity_id": 1, "number": 1})
+    order = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
+    ctx = await entity_ctx(request)
+    await pastikan_akses(order, "sales_orders", ctx)
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(ctx, payload.warehouse_id, "memotong contoh di gudang ini")   # tanpa gudang: dinilai per rollnya
     res = await svc.cut_order_samples(order_id, payload.warehouse_id, payload.lines, actor)
     await audit(actor.get("name", ""), "sample_cut_batch", "sales_order", order_id,
                 {"cut": len(res["cut"]), "failed": len(res["failed"]), "so": order.get("number")})

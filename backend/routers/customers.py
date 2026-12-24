@@ -3,19 +3,23 @@
 PLG-T4 — buat/ubah pelanggan lewat SATU PINTU `services/customer_write_service` (handler di sini tipis): izin, PT, dan
 pemetaan kunci terlarang PATCH ke galat berkalimat; aturan bisnis di pintu."""
 from typing import Any, Dict
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from db import db
 from dependencies import require_permission, has_permission, audit
 from core_utils import safe_doc, DEFAULT_ENTITY_ID
 from schemas import CustomerCreate, CustomerPatch, GenericPatch
-from services.customer_service import enrich_customer, scope_query
+from services.customer_service import enrich_banyak, enrich_customer, scope_query
 from entity_scope import assert_write_entity, entity_ctx, resolve_list_scope
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, paginate_list
+from pagination import (is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, paginate_list,
+                        window_headers, window_meta)
 from request_context import active_entity_or
 
 router = APIRouter(prefix="/api")
+
+#: Kolom yang dicari kotak cari pelanggan (daftar CRM dan pemilih pelanggan).
+KOLOM_CARI = ["name", "code", "pic_name", "city", "phone", "email"]
 
 #: PLG-T4 — kunci PATCH yang punya jalur sendiri / sudah tidak dipakai → galat berkalimat (bukan 422 skema).
 _KUNCI_PINDAH_SALES = ("entity_id", "assigned_sales_id", "assigned_sales_name", "sales_pic")
@@ -43,10 +47,10 @@ def _patch_bertipe(data: Dict[str, Any]) -> CustomerPatch:
 
 
 @router.get("/customers")
-async def list_customers(request: Request, entity_id: str = None,
+async def list_customers(request: Request, response: Response, entity_id: str = None,
                          segment: str = None, credit_status: str = None,
                          assigned_sales_id: str = None, with_credit: bool = True, for_order: bool = False,
-                         status: str = None) -> Any:
+                         status: str = None, ids: str = None) -> Any:
     actor = await require_permission(request, "customer", "view")
     ctx = await entity_ctx(request)
     base: Dict[str, Any] = {}
@@ -64,6 +68,8 @@ async def list_customers(request: Request, entity_id: str = None,
         base["status"] = status
     else:
         base["status"] = {"$ne": "merged"}
+    if ids:   # G5-D — toko tertentu saja (pelanggan sesi POS, tautan), dalam cakupan yang sama
+        base["id"] = {"$in": [i for i in ids.split(",") if i.strip()][:200]}
     base = resolve_list_scope("customers", base, ctx, entity_id)  # entity isolation
     query = scope_query(actor, base)  # row-level: sales -> own customers (+ walk-in PT)
     if for_order:
@@ -71,43 +77,45 @@ async def list_customers(request: Request, entity_id: str = None,
         # UAT 24 Okt (P14) — dulu sales mendapat SEMUA pelanggan PT di sini (commit b9135ff, menambal data
         # pelanggan tanpa sales) sehingga aturan pemilik E8.10 "sales hanya pelanggannya" bocor. Kini ikut
         # cakupan baris yang sama dengan daftar CRM; pelanggan tanpa sales masuk antrean Admin Sales.
-        rows = await db.customers.find(query, {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "phone": 1, "entity_id": 1,
-                                               "assigned_sales_id": 1, "sales_team": 1, "segment": 1, "addresses": 1,
-                                               "status": 1, "shared_walk_in": 1,
-                                               # TX-T1 — checkout: "Selalu minta faktur pajak" mencentang permintaan
-                                               "tax_profile.always_tax_invoice": 1}).sort("name", 1).to_list(3000)
+        kolom = {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "phone": 1, "entity_id": 1,
+                 "assigned_sales_id": 1, "sales_team": 1, "segment": 1, "addresses": 1, "status": 1, "shared_walk_in": 1,
+                 # TX-T1 — checkout: "Selalu minta faktur pajak" mencentang permintaan
+                 "tax_profile.always_tax_invoice": 1}
+        if is_paged(request):   # G5-D — pemilih pelanggan mencari di server, per halaman
+            page, page_size, q, _sort = get_page_params(request)
+            if q:
+                query = merge_query(query, build_search(q, KOLOM_CARI))
+            items = await (db.customers.find(query, kolom).sort([("name", 1), ("id", 1)])
+                           .skip((page - 1) * page_size).limit(page_size).to_list(page_size))
+            return envelope(items, await db.customers.count_documents(query), page, page_size)
+        rows = await db.customers.find(query, kolom).sort("name", 1).limit(3000).to_list(3000)
+        total = len(rows) if len(rows) < 3000 else await db.customers.count_documents(query)
+        response.headers.update(window_headers(window_meta(total, len(rows), 0, 3000)))
         return rows
 
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
-            query = merge_query(query, build_search(q, ["name", "code", "pic_name", "city", "phone", "email"]))
+            query = merge_query(query, build_search(q, KOLOM_CARI))
         # credit_status memfilter SETELAH enrichment → tak bisa paginasi murni di DB;
         # ambil superset (bounded) lalu paginasi in-memory agar total akurat.
         if with_credit and credit_status:
-            rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
-            enriched = []
-            for c in rows:
-                ec = await enrich_customer(c, with_credit=True)
-                if ec.get("credit", {}).get("status") == credit_status:
-                    enriched.append(ec)
+            rows = [c async for c in db.customers.find(query, {"_id": 0}).sort("created_at", -1)]   # G5-D — semua (dulu 2.000)
+            enriched = [c for c in await enrich_banyak(rows) if c.get("credit", {}).get("status") == credit_status]
             return paginate_list(enriched, page, page_size)
         items, total = await fetch_page(db.customers, query, page, page_size, sort_field="created_at", sort_dir=-1)
         if with_credit:
-            items = [await enrich_customer(c, with_credit=True) for c in items]
+            items = await enrich_banyak(items)
         else:
             items = [safe_doc(c) for c in items]
         return envelope(items, total, page, page_size)
 
-    rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    # G5-D — tanpa halaman hanya 500 pertama, dan pemanggil diberi tahu (kepala X-Total-Count / X-Truncated).
+    rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).limit(500).to_list(500)
+    total = len(rows) if len(rows) < 500 else await db.customers.count_documents(query)
+    response.headers.update(window_headers(window_meta(total, len(rows), 0, 500)))
     if with_credit:
-        out = []
-        for c in rows:
-            ec = await enrich_customer(c, with_credit=True)
-            if credit_status and ec.get("credit", {}).get("status") != credit_status:
-                continue
-            out.append(ec)
-        return out
+        return [c for c in await enrich_banyak(rows) if not credit_status or c.get("credit", {}).get("status") == credit_status]
     return [safe_doc(c) for c in rows]
 
 

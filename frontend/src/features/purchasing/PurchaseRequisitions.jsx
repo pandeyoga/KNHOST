@@ -25,6 +25,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
 import { domainLabels } from "../../utils/statusVocab";
 import { MergeModal, MergeSuggestions, canMerge } from "./PrMergePanel";
+import { denganPeringatan } from "./PemasokPesananKhusus";
 import PrCreateModal from "./PrCreateModal";
 import DetailPanel from "./PurchaseRequisitionDetailPanel";
 import { CentangBaris, Samping, cakupan, useDaftarBerstatus } from "./daftarBagian";
@@ -43,7 +44,6 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
   const [picked, setPicked] = useState({});    // id → PR (disimpan utuh: pilihan bisa lintas halaman)
   const [merge, setMerge] = useState(null);    // { prs, supplier, label }
   const [mergeKey, setMergeKey] = useState(0);
-  const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const canApprove = can(currentUser?.permissions, "purchase_requisition", "approve");
@@ -57,7 +57,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
     const ambil = (url, simpan) => axios.get(`${API}${url}`)
       .then((r) => simpan(Array.isArray(r.data) ? r.data : (r.data?.items || [])))
       .catch((e) => setGalat(`Data pendukung tidak bisa dimuat: ${apiErrorText(e)}`));
-    ambil("/products", setProducts); ambil("/warehouses", setWarehouses); ambil("/suppliers", setSuppliers);
+    ambil("/warehouses", setWarehouses); ambil("/suppliers", setSuppliers);
   }, []);
 
   async function openDetail(id) {
@@ -83,7 +83,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
   const kartu = (k) => ({ active: status === k, onClick: () => setStatus(status === k ? "" : k) });
 
   const kolom = [
-    canPo && { key: "pilih", header: "", mobile: "hidden", render: (pr) => (canMerge(pr)
+    canPo && { key: "pilih", header: "", mobile: "amount", render: (pr) => (canMerge(pr)
       ? <CentangBaris testId={`pr-pick-${pr.id}`} label={`Pilih ${pr.number} untuk digabung`} checked={!!picked[pr.id]} onChange={() => centang(pr)} />
       : <span aria-hidden="true" />) },
     { key: "number", header: "Nomor", mobile: "subtitle", render: (pr) => <span className="font-bold text-kn-action">{pr.number}</span> },
@@ -156,10 +156,10 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
         <MergeModal prs={merge.prs} suppliers={suppliers} presetSupplier={merge.supplier} presetSupplierLabel={merge.label}
           onClose={() => setMerge(null)}
           onDone={(res) => { setMerge(null); setPicked({}); setMergeKey((k) => k + 1); h.refresh();
-            setToast(`${res.po?.po_number} dibuat dari ${(res.prs || []).map((p) => p.number).join(", ")}.`); }} />
+            setToast(denganPeringatan(`${res.po?.po_number} dibuat dari ${(res.prs || []).map((p) => p.number).join(", ")}.`, res)); }} />
       )}
       {buat && (
-        <PrCreateModal products={products} warehouses={warehouses} suppliers={suppliers} selectedEntity={selectedEntity}
+        <PrCreateModal warehouses={warehouses} suppliers={suppliers} selectedEntity={selectedEntity}
           onCancel={() => setBuat(false)}
           onCreated={(pr) => { setToast(`${pr.number} dibuat.`); setBuat(false); h.refresh(); }} />
       )}

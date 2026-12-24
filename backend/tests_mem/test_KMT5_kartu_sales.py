@@ -316,9 +316,9 @@ async def test_KMT5_U6_beranda_sales_menurut_mode(klien, f5, monkeypatch):
     dipanggil: List[str] = []
     asli = sf.compute_commission
 
-    async def _hitung(uid, period, entity_id=None):
+    async def _hitung(uid, period, entity_id=None, **kw):
         dipanggil.append(uid)
-        return await asli(uid, period, entity_id=entity_id)
+        return await asli(uid, period, entity_id=entity_id, **kw)
     monkeypatch.setattr(sf, "compute_commission", _hitung)
     r = await klien.get("/api/home/sales", headers=f5["h"]["andi"])
     assert r.status_code == 200, r.text

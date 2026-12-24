@@ -34,7 +34,8 @@ async def next_rfq_number(entity_id: Optional[str] = None) -> str:
 
 async def build_items_from_products(raw_items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Normalisasi baris item RFQ (wajib product_id katalog)."""
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(it.get("product_id") for it in raw_items)
     items: List[Dict[str, Any]] = []
     for i, it in enumerate(raw_items):
         prod = products.get(it.get("product_id"))
@@ -192,7 +193,9 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     # R-7 (FASE F / PS-12) — PO hasil award RFQ tunduk gerbang produk sah yang sama dengan PO standar.
     from services import rnd_gate
     _prods = await db.products.find({"id": {"$in": [ln["product_id"] for ln in lines]}}, {"_id": 0}).to_list(len(lines))
-    await rnd_gate.assert_orderable(_prods, entity_id=entity_id or "", where="PO dari RFQ")
+    from services import special_order_beli as _odb
+    _bebas = await _odb.bebas_rilis(_prods)   # G1-H — SKU pesanan khusus yang jalurnya diputus beli (sama dengan PR)
+    await rnd_gate.assert_orderable([p for p in _prods if p["id"] not in _bebas], entity_id=entity_id or "", where="PO dari RFQ")
 
     raw_items = [{
         "product_id": ln["product_id"], "sku": ln["sku"], "product_name": ln["product_name"],

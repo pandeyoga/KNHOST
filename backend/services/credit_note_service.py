@@ -642,7 +642,7 @@ async def void(note_id: str, reason: str, actor: Any) -> Dict[str, Any]:
 # ── Nota debit lama (`awaiting_billing_rule`) — dipakai skrip migrasi ─────────────────────────────────────────────────
 async def awaiting_debit_notes() -> List[Dict[str, Any]]:
     return await db.credit_notes.find({"kind": "debit_note", "billing_status": "awaiting_billing_rule"},
-                                      {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(5000)
+                                      {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None)
 
 
 async def bill_legacy_debit_note(note_id: str, actor: Any) -> Dict[str, Any]:

@@ -214,6 +214,7 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
   // Pesanan lama tanpa daftar barang: satu barang dari isian lamanya.
   const isi = (od.items || []).length ? od : { ...od, items: [{ ...(od.custom_item || {}), description: od.custom_item?.description || od.custom_item?.name }] };
   const pricing = od.chain?.pricing || {};
+  const total = od.nilai?.dari_so ? od.nilai.subtotal : pricing.total;   // G1-H — nilai yang berlaku, sama dengan pesanan penjualannya
   const spek = [["fabric_type", "Jenis kain"], ["gramasi", "Gramasi"], ["lebar", "Lebar"], ["color_new_note", "Warna"], ["sku_hint", "Petunjuk SKU"], ["notes", "Catatan"]]
     .filter(([k]) => od.spec?.[k]).map(([k, l]) => [l, od.spec[k]]).concat(Object.entries(od.custom_item?.specifications || {}));
   const catatan = [["Arahan untuk pembuat", od.arahan], ["Catatan referensi", od.reference_notes], ["Catatan internal", od.notes !== od.reference_notes && od.notes]].filter(([, v]) => v);
@@ -234,8 +235,8 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
         )}
         {/* Cek UI UAT v3 (S13) — harga pesanan banyak barang ada per barang. */}
         {pricing.locked && (pricing.mode === "items" && (pricing.items || []).length
-          ? <p className="mt-2 text-fs-13" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.price_per_unit || i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(pricing.total)}</p>
-          : <p className="mt-2 text-fs-13" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.price_per_unit || pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(pricing.total)}</p>)}
+          ? <p className="mt-2 text-fs-13" data-testid="m-od-final-price">Harga final {pricing.items.map((i) => <span key={i.line_no}>{i.line_no}. <b>{formatCurrency(i.price_per_unit || i.final_unit_price)}</b>/{i.unit} · </span>)}total {formatCurrency(total)}</p>
+          : <p className="mt-2 text-fs-13" data-testid="m-od-final-price">Harga final <b>{formatCurrency(pricing.price_per_unit || pricing.final_unit_price)}</b>/{pricing.unit} · total {formatCurrency(total)}</p>)}
         {od.chain?.so && <p className="mt-1 text-fs-13 text-kn-success-text">Sudah menjadi pesanan {od.chain.so.number}</p>}
         <PartialShipping order={od} className="text-fs-12" />
         {od.status === "draft" && <Button jenis="utama" icon={Send} sibuk={busy} className="mt-3 w-full" onClick={submit} testId="m-od-submit">Ajukan persetujuan</Button>}

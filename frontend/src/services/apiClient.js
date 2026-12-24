@@ -56,6 +56,16 @@ axios.interceptors.response.use(
   },
 );
 
+/* G5-D — jawaban yang belum memuat semua baris diberi tahu ke pita `PeringatanTerpotong` di kerangka layar. Permintaan
+ * latar milik kerangka (lonceng, data awal) tidak ikut: isinya memang ringkasan terbaru, bukan daftar layar yang dibuka. */
+const LATAR = /\/(notifications|dashboard|auth|live)(\/|\?|$)/;
+axios.interceptors.response.use((res) => {
+  if (res?.headers?.["x-data-terpotong"] && (res.config?.method || "get") === "get" && !LATAR.test(res.config?.url || "")) {
+    window.dispatchEvent(new CustomEvent("kn:data-terpotong"));
+  }
+  return res;
+});
+
 /* ── G1-F (UANG-02) — "masih diproses" ditunggu, bukan dilempar ke pengguna ───────────────────────────────────────
  * Tekan simpan → jaringan putus → tekan lagi: server masih mengerjakan yang pertama dan menjawab 409
  * IDEMPOTENT_IN_PROGRESS. Permintaan yang SAMA (kunci sama) dicoba lagi dengan jeda sampai ±20 detik, sehingga layar

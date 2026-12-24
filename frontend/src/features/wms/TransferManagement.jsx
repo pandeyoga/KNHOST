@@ -25,6 +25,7 @@ import { ROLE_OPTIONS } from "../../config/roles";
 import { entityOptions } from "../../utils/entityLabel";
 import { liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import { useBarangDikenal } from "../../hooks/useKatalog";
 
 /** Panjang halaman bawaan `GET /transfers` (server: `limit` bawaan 200). */
 const TRANSFER_PAGE = 200;
@@ -63,7 +64,6 @@ export default function TransferManagement({
   user, focusTransferId = "", onFocusConsumed, kind: kindProp, onKindChange, initialKind = "all",
 }) {
   const [transfers, setTransfers] = useState([]);
-  const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -98,6 +98,7 @@ export default function TransferManagement({
     notes: ""
   });
   const [newItem, setNewItem] = useState({ product_id: "", qty: 0, unit: "meter" });
+  const [products, ingatBarang] = useBarangDikenal([newItem.product_id, ...(formData.items || []).map((i) => i.product_id)]);   // G5-D
 
   useEffect(() => {
     fetchTransfers();
@@ -196,11 +197,7 @@ export default function TransferManagement({
 
   const fetchMasterData = async () => {
     try {
-      const [productsRes, warehousesRes] = await Promise.all([
-        axios.get(`${API}/products`),
-        axios.get(`${API}/warehouses`)
-      ]);
-      setProducts(productsRes.data);
+      const warehousesRes = await axios.get(`${API}/warehouses`);
       setWarehouses(warehousesRes.data);
     } catch (error) {
       console.error("Error fetching master data:", error);
@@ -398,7 +395,7 @@ export default function TransferManagement({
           setFormData={setFormData}
           newItem={newItem}
           setNewItem={setNewItem}
-          products={products}
+          products={products} onProductPicked={ingatBarang}
           warehouses={warehouses}
           onAddItem={handleAddItem}
           onAddItems={(list) => setFormData((f) => ({ ...f, items: [...f.items, ...list] }))}

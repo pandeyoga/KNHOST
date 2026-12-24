@@ -496,9 +496,12 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             "message": (f"Kredit {customer.get('name', 'pelanggan')} tertahan — pesanan tidak bisa dibuat. Ajukan izin "
                         "kredit dulu; setelah disetujui, ulangi checkout.")})
     # Trial 22 Okt (E10) — harga khusus per baris dari checkout wajib beralasan (diputus Manajer).
+    from services.harga_pesanan import harga_khusus
     for _it in payload.items:
         if _it.requested_price and not _it.is_sample and not (_it.special_price_reason or "").strip():
             raise HTTPException(status_code=400, detail="Alasan wajib diisi untuk setiap permintaan harga khusus.")
+        if _it.requested_price and not _it.is_sample:   # G1-I — diperiksa sebelum pesanannya jadi
+            harga_khusus(_it.requested_price)
     # G3-C (M39 a) — mengetik harga (harga khusus, harga sample) butuh izin LIHAT harga jual: tanpa harga pembanding
     # orang tidak bisa menawar. Membuat pesanan dengan harga otomatis tetap boleh (07 §4.3).
     if any((_it.requested_price and not _it.is_sample) or getattr(_it, "sample_price", None) is not None

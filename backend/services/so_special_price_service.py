@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
 from db import db
+from services.harga_pesanan import harga_khusus
 
 
 async def attach_checkout_requests(order_id: str, lines: List[Any], actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -24,7 +25,7 @@ async def attach_checkout_requests(order_id: str, lines: List[Any], actor: Dict[
         pra = {
             "id": new_id("pra"), "customer_id": order.get("customer_id"), "customer_name": order.get("customer_name"),
             "product_id": item.get("product_id"), "product_name": item.get("product_name"),
-            "normal_price": float(item.get("price", 0) or 0), "requested_price": float(ln.requested_price),
+            "normal_price": float(item.get("price", 0) or 0), "requested_price": harga_khusus(ln.requested_price),
             "unit": item.get("unit", ""), "min_quantity": 0, "valid_until": "",
             "reason": (ln.special_price_reason or "").strip(), "entity_id": order.get("entity_id", DEFAULT_ENTITY_ID),
             "status": "pending", "scope": "order", "so_id": order_id, "so_item_index": idx, "source": "checkout",

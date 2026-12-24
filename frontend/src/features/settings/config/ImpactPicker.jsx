@@ -12,21 +12,20 @@
  *   4. dokumen yang invoice-nya sudah terbit TIDAK PERNAH diubah → daftar terpisah
  *   5. setelah dijalankan, sistem MEMBUKTIKAN dokumen tak tercentang tidak berubah
  */
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import {
   Search, ListChecks, AlertTriangle, ShieldCheck, FileWarning, Check, RefreshCw,
 } from "lucide-react";
-import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
-import KNSelect from "../../../components/KNSelect";
 import { configApi, errMsg, idNum } from "./configApi";
+import ProductSelect from "../../../components/ProductSelect";
 
 const rp = (v) => `Rp ${idNum(v, 0)}`;
 
 export default function ImpactPicker({ selectedEntity, canApply }) {
-  const [products, setProducts] = useState([]);
-  const [productId, setProductId] = useState("");
+  const [product, setProduct] = useState(null);
+  const productId = product?.id || "";
   const [newPrice, setNewPrice] = useState("");
   const [plan, setPlan] = useState(null);
   const [picked, setPicked] = useState([]);
@@ -34,20 +33,6 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
-
-  useEffect(() => {
-    let alive = true;
-    axios.get(`${API}/products`)
-      .then((r) => {
-        const arr = Array.isArray(r.data) ? r.data : (r.data?.items || []);
-        if (alive) setProducts(arr);
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
-
-  const product = useMemo(
-    () => products.find((p) => p.id === productId) || null, [products, productId]);
 
   const loadPlan = async () => {
     setErr(""); setResult(null); setBusy(true);
@@ -104,15 +89,8 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
       <div className="cfg-impact-form">
         <label className="cfg-impact-field cfg-impact-field-wide">
           <span>Produk</span>
-          <KNSelect
-            value={productId}
-            onValueChange={(v) => { setProductId(v); setPlan(null); setResult(null); }}
-            options={products.map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` }))}
-            className="field"
-            placeholder="Pilih produk…"
-            searchable
-            data-testid="cfg-impact-product"
-          />
+          <ProductSelect value={productId} label="Pilih produk…" triggerTestId="cfg-impact-product"
+            onSelect={(p) => { setProduct(p); setPlan(null); setResult(null); }} />
         </label>
         <label className="cfg-impact-field">
           <span>Harga sekarang</span>

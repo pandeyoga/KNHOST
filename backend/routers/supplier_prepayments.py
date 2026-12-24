@@ -216,9 +216,9 @@ async def get_supplier_prepayment_attachment(ump_id: str, att_id: str, request: 
     doc = await _dok(request, ump_id)
     await sps.periksa_izin(actor, doc, "view")
     att, data = await sps.ambil_lampiran(doc, att_id)
-    from services.return_attachment_service import disposition
+    from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers={"Content-Disposition": disposition(att, download)})
+                    headers=kepala_berkas(att, download))
 
 
 @router.delete("/supplier-prepayments/{ump_id}/attachments/{att_id}")

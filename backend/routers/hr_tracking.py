@@ -268,4 +268,4 @@ async def visit_photo(visit_id: str, photo_id: str, request: Request):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Berkas foto tidak ditemukan")
     data = isi[0] if isinstance(isi, tuple) else isi
-    return Response(content=data, media_type=foto.get("content_type") or "image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+    return Response(content=data, media_type=foto.get("content_type") or "image/jpeg", headers=st.TANPA_SIMPAN)

@@ -485,7 +485,8 @@ async def _piutang(entity_id: str, per: Periode, flt: Saringan,
     pesanan lamanya ke sales baru."""
     from services import atribusi_sales as atr
     from services.ar_aging_service import piutang_per_pesanan
-    rows = [p for p in await piutang_per_pesanan(entity_id, piutang_per(per))
+    satu = flt.sales_ids[0] if len(flt.sales_ids) == 1 else ""   # G5-D — kartu satu sales: hanya pesanan yang mungkin miliknya
+    rows = [p for p in await piutang_per_pesanan(entity_id, piutang_per(per), sales_id=satu)
             if not flt.customer_id or p["customer_id"] == flt.customer_id]
     from services import bs_penjualan as _bs   # BSK-T8 — piutang Pesanan BS ikut pencairan: keluar bila pengaturan mati
     rows = await _bs.buang_baris_piutang(rows)
@@ -562,10 +563,11 @@ async def _nama_sales(entity_id: str, per: Periode, keys: Set[str]) -> Tuple[Lis
 
 async def achievement(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Saringan, group_by: str = "sales",
                       margin_ok: bool = False, cmp: Optional[Periode] = None, *, q: str = "",
-                      only_numbers: bool = False, kp: Optional[Kumpulan] = None) -> Dict[str, Any]:
+                      only_numbers: bool = False, kp: Optional[Kumpulan] = None, piutang_ikut: bool = True) -> Dict[str, Any]:
     """Baris Capaian per kunci kelompok + total (+ pembanding). `q` (nama memuat, tanpa beda huruf besar) dan
     `only_numbers` (hanya baris yang ada angkanya) menyaring BARIS sebelum total — dipakai ekspor supaya isi berkas
-    sama dengan daftar yang sedang dilihat (KN_37 §6)."""
+    sama dengan daftar yang sedang dilihat (KN_37 §6). `piutang_ikut=False` (G5-D) = pemanggil hanya memakai omzet, uang
+    masuk, dan target: sisa piutang per tanggal (hitungan terpanjang) dilewati dan kolomnya 0."""
     if group_by not in GROUPS:
         raise CapaianError(PESAN_KELOMPOK)
     kp = kp or await _kumpulkan(entity_id, per, defn, flt, group_by)
@@ -578,7 +580,7 @@ async def achievement(entity_id: str, per: Periode, defn: Dict[str, Any], flt: S
     keys = set(kp.acc)
     if per_sales:
         targets = await _targets(entity_id, per)
-        if not flt.produk:
+        if not flt.produk and piutang_ikut:
             piutang = await _piutang(entity_id, per, flt, defn.get("pemilik_angka") == "pemilik_pelanggan")
         baru = await _pelanggan_baru(entity_id, per, flt)
         roster, snames = await _nama_sales(entity_id, per, keys | set(targets) | set(piutang) | set(baru))

@@ -8,7 +8,7 @@
  * `/product-templates/{id}` SAMA dengan desktop, jadi isian harga = harga DASAR (dulu HP memakai `price` daftar
  * `/products` yang bisa berupa harga efektif PT → tersimpan sebagai harga dasar). Sesudah simpan daftar dimuat ulang.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
@@ -17,11 +17,14 @@ import ProductColorTriad from "../../../components/ProductColorTriad";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SaringHp from "../../../components/SaringHp";
 import StockFigures from "../../../components/StockFigures";
-import usePagedRows from "../../../hooks/usePagedRows";
+import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
+import { usePagedList } from "../../../hooks/usePagedList";
+import { useSaringanKatalog } from "../../../hooks/useKatalog";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { VariantEditor } from "../../catalog/VariantEditor";
 import { catalogApi, catalogError } from "../../catalog/catalogApi";
+import { MASTER_PRODUCT_CSV } from "../../admin/useMasterCustomers";
 import { DaftarNilai } from "../../purchasing/daftarBagian";
 import { Back, Kotak, list, Notice } from "./mdMobileParts";
 
@@ -81,27 +84,29 @@ function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
 }
 
 export function MobileMdProducts({ canEdit, bolehSorot = false }) {
-  const [rows, setRows] = useState(null);
+  // G5-D — cari, kategori, dan halaman dikerjakan server (dulu berhenti di 500 barang pertama tanpa memberi tahu).
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [sel, setSel] = useState(null);
-  const [loadErr, setLoadErr] = useState(null);
-  const load = () => axios.get(`${API}/products`).then((r) => { const fresh = list(r.data); setRows(fresh); setLoadErr(null); return fresh; })
-    .catch((e) => { setRows([]); setLoadErr(e); return null; });
-  useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const cats = useMemo(() => [...new Set((rows || []).map((p) => p.category).filter(Boolean))].sort(), [rows]);
-  const shown = useMemo(() => (rows || []).filter((p) => (!cat || p.category === cat) && (!q.trim() || `${p.name} ${p.sku}`.toLowerCase().includes(q.trim().toLowerCase()))), [rows, cat, q]);
-  const { pageRows, pager } = usePagedRows(shown, { pageSize: 40, testId: "m-md-products-halaman" });
-  if (sel) return <ProductDetail bolehSorot={bolehSorot} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={async () => { const p = ((await load()) || []).find((x) => x.id === sel.id); if (p) setSel(p); }} />;
+  const daftar = usePagedList("/products", { pageSize: 40, search: q, params: cat ? { category: cat } : {} });
+  const { categories } = useSaringanKatalog({ jual: false });
+  const cats = [...categories].sort();
+  const muatSatu = async (id) => {
+    daftar.refresh({ quiet: true });
+    const r = await axios.get(`${API}/products`, { params: { ids: id, include_superseded: true, page: 1, page_size: 1 } }).catch(() => null);
+    const p = list(r?.data?.items || r?.data).find((x) => x.id === id);
+    if (p) setSel(p);
+  };
+  if (sel) return <ProductDetail bolehSorot={bolehSorot} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={() => muatSatu(sel.id)} />;
   return (
     <div className="space-y-3" data-testid="m-md-products">
-      <ListToolbar testId="m-md-products-toolbar" count={<span data-testid="m-md-products-count">{shown.length} produk</span>}>
+      <ListToolbar testId="m-md-products-toolbar" count={<span data-testid="m-md-products-count">{daftar.total.toLocaleString("id-ID")} produk</span>}>
         <SearchInput testId="m-md-products-search" placeholder="Cari nama atau kode" value={q} onChange={setQ} />
         <SaringHp testId="m-md-products-saring" aktif={cat ? 1 : 0} onReset={() => setCat("")}>
           <FilterSelect testId="m-md-products-cat" ariaLabel="Kategori" value={cat} onChange={(v) => setCat(v || "")} options={[{ key: "", label: "Semua kategori" }, ...cats.map((c) => ({ key: c, label: c }))]} />
         </SaringHp>
       </ListToolbar>
-      <ResponsiveTable testId="m-md-produk" what="produk" rows={pageRows} rowTestId={(p) => `m-md-product-${p.id}`} loading={rows === null} error={loadErr} onRetry={load}
+      <ResponsiveTable testId="m-md-produk" what="produk" rows={daftar.items} rowTestId={(p) => `m-md-product-${p.id}`} loading={daftar.loading} error={daftar.error} onRetry={daftar.refresh}
         filtered={Boolean(q || cat)} onReset={() => { setQ(""); setCat(""); }} onRowClick={setSel} empty="Belum ada produk."
         columns={[
           { key: "name", header: "Produk", mobile: "title" },
@@ -112,7 +117,8 @@ export function MobileMdProducts({ canEdit, bolehSorot = false }) {
           { key: "stok", header: "Stok PT saya", mobile: "badge", align: "right",
             render: (p) => { const s = stokDuaAngka(p); return <span className="text-fs-12 tabular-nums" data-testid={`m-md-product-stok-${p.id}`}><b>{s.sendiri}</b>{s.grup && <span className="text-kn-text-2">, {s.grup}</span>}</span>; } },
         ]}
-        footer={shown.length > 40 ? pager : null} />
+        footer={daftar.total > 40 ? <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[40, 100]} label="produk" testId="m-md-products-halaman"
+          exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "produk" }} /> : null} />
     </div>
   );
 }

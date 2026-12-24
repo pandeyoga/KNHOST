@@ -456,6 +456,8 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
     roll = await _resolve_roll(task["product_id"], task.get("sku", ""), take, unit,
                                (payload.get("roll_id") or "").strip(), (payload.get("epc") or "").strip(),
                                entity_id=order.get("entity_id") or "")
+    from services.lingkup_gudang import wajib_di_gudang   # G3-A — roll yang dipotong ada di gudang tempat bekerja
+    await wajib_di_gudang(actor, roll.get("warehouse_id"), "memotong roll di gudang ini")
     from services import registration_freeze as _rfz   # PREP-B K-OPN-03 — area beku pendaftaran awal
     await _rfz.assert_movable(action="potong sample", roll=roll)
     reason = (payload.get("reason") or "").strip()

@@ -443,7 +443,7 @@ async def rebuild_all_balances() -> int:
     """Drop semua balances lalu rebuild dari rolls (segmen unik)."""
     segments = await db.inventory_rolls.aggregate([
         {"$group": {"_id": {"p": "$product_id", "w": "$warehouse_id", "o": "$owner_entity_id"}}}
-    ]).to_list(100000)
+    ]).to_list(None)   # G5-D — segmen ke-100.001 dulu terhapus tanpa dibangun lagi
     await db.inventory_balances.delete_many({})
     for s in segments:
         k = s["_id"]
@@ -457,14 +457,14 @@ async def backfill_roll_counts() -> int:
     Aman dipanggil di seed maupun sebagai migrasi terpisah."""
     balances = await db.inventory_balances.find(
         {}, {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1}
-    ).to_list(100000)
+    ).to_list(None)
     updated = 0
     for b in balances:
         q = {"product_id": b["product_id"], "warehouse_id": b["warehouse_id"],
              "owner_entity_id": b["owner_entity_id"]}
         rolls = await db.inventory_rolls.find(
             q, {"_id": 0, "status": 1, "length_remaining": 1}
-        ).to_list(10000)
+        ).to_list(None)
         roll_counts = {bk: 0 for bk in ALL_BUCKETS}
         for r in rolls:
             length = float(r.get("length_remaining", 0) or 0)
@@ -524,8 +524,9 @@ async def generate_rolls_from_balances(created_by: str = "seed") -> Dict[str, in
                 "qty": float(a.get("quantity", a.get("qty", 0)) or 0),
             })
 
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(1000)}
-    balances = await db.inventory_balances.find({}, {"_id": 0}).to_list(10000)
+    balances = await db.inventory_balances.find({}, {"_id": 0}).to_list(None)   # benih demo: seluruh saldo
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(b.get("product_id") for b in balances)
     roll_docs: List[Dict[str, Any]] = []
     seq = {"n": 0}
 
@@ -2833,11 +2834,12 @@ async def supplier_refs_for_products(product_ids: List[str]) -> Dict[str, List[D
 async def list_available_rolls(product_id: str, owner_entity_id: str = "",
                                all_entities: bool = False, sort: str = "fefo",
                                skip: int = 0, limit: int = 0, warehouse_id: str = "",
-                               visible_entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                               visible_entity_ids: Optional[List[str]] = None,
+                               warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Daftar roll available untuk PICKER (paginasi + FEFO). all_entities=True → lintas-entitas.
     Mengembalikan {items, total} (objek, bukan array telanjang) — khusus picker.
     `visible_entity_ids` (FIX-9, B3a #7) = PT yang boleh dilihat dokumennya; nomor MKO/PR kunci makloon hanya untuk
-    roll milik PT itu (None = semua)."""
+    roll milik PT itu (None = semua). `warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua)."""
     from services import makloon_roll_lock as _mlk
     q: Dict[str, Any] = {"product_id": product_id, "status": "available", "length_remaining": {"$gt": 0},
                          "active_movement": None}
@@ -2845,6 +2847,8 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
         q["owner_entity_id"] = owner_entity_id
     if warehouse_id:
         q["warehouse_id"] = warehouse_id          # picker transfer/outbound: hanya roll di gudang sumber
+    elif warehouse_ids is not None:
+        q["warehouse_id"] = {"$in": list(warehouse_ids)}
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(20000)
     # singkirkan roll yang di-earmark untuk demand lain (tetap tampil bila tak di-earmark)
     rolls = [r for r in rolls if not (isinstance(r.get("earmarked_for"), dict) and r["earmarked_for"].get("id"))]

@@ -405,27 +405,34 @@ async def list_records(scope: Dict[str, Any], customer_id: Optional[str] = None,
     return [decorate(safe_doc(r)) for r in rows]
 
 
-async def grid(entity_id: str, customer_id: str, search: str = "") -> Dict[str, Any]:
+async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Optional[Dict[str, Any]] = None,
+               hanya_berharga: bool = False, skip: int = 0, limit: Optional[int] = None) -> Dict[str, Any]:
     """Satu baris per produk: harga global · PT · pelanggan · harga khusus · efektif.
 
     `hpp_ref` memakai HPP tersimpan pada master produk (murah, tanpa query per
     produk). Batas bawah presisi (WAC berjalan) dihitung saat membuka form harga
-    lewat `/api/customer-prices/floor` — supaya grid 1.000 produk tetap ringan.
+    lewat `/api/customer-prices/floor` — supaya grid tetap ringan.
+
+    G5-D — `rows` = potongan `skip`/`limit`, tetapi `count` dan hitungan lain selalu atas SEMUA barang yang cocok
+    (dulu daftar barangnya terpotong di 1.000). `hanya_berharga` = yang punya harga pelanggan atau sedang diajukan.
     """
     cust = await _customer(entity_id, customer_id)
-    products = await db.products.find({"status": {"$ne": "inactive"}}, {"_id": 0}).to_list(1000)
-    if search:
-        s = search.lower()
-        products = [p for p in products
-                    if s in f"{p.get('name','')}{p.get('sku','')}{p.get('category','')}".lower()]
-    pmap = {p["id"]: p for p in products}
-    resolved = await resolve_many(entity_id, cust["id"], list(pmap), pmap,
-                                  include_special=True)
-    pending = await _pending_candidates(entity_id, cust["id"], list(pmap))
-    cfg = await guard.settings_for(entity_id)
+    barang = await ep.barang_aktif(search, actor)
+    ada = {p["id"] for p in barang}
+    # Hanya barang yang memang punya catatan untuk pelanggan ini yang perlu diperiksa; sisanya mengikuti harga PT/umum.
+    milik = {"entity_id": entity_id, "customer_id": cust["id"]}
+    terkait = sorted(ada & {*await db[COLL].distinct("product_id", milik),
+                            *await db[pas.COLL].distinct("product_id", {**milik, "status": "approved"})})
+    peta = {p["id"]: p for p in barang}
+    harga = await resolve_many(entity_id, cust["id"], terkait, peta, include_special=True)
+    pending = await _pending_candidates(entity_id, cust["id"], terkait)
+    if hanya_berharga:
+        barang = [p for p in barang if p["id"] in pending or (harga.get(p["id"]) or {}).get("customer_price") is not None]
+    hal = barang[skip:None if limit is None else skip + limit]
+    harga_hal = await resolve_many(entity_id, cust["id"], [p["id"] for p in hal], peta, include_special=True)
     rows: List[Dict[str, Any]] = []
-    for p in products:
-        r = resolved.get(p["id"], {})
+    for p in hal:
+        r = harga_hal.get(p["id"], {})
         pend = pending.get(p["id"])
         rows.append({
             "product_id": p["id"], "sku": p.get("sku", ""),
@@ -446,13 +453,12 @@ async def grid(entity_id: str, customer_id: str, search: str = "") -> Dict[str, 
             "pending_id": (pend or {}).get("id", ""),
             "pending_approval_id": (pend or {}).get("price_approval_id", ""),
         })
-    rows.sort(key=lambda x: (x["category"], x["product_name"]))
     return {"entity_id": entity_id, "customer_id": cust["id"],
-            "customer_name": cust.get("name", ""), "rows": rows, "count": len(rows),
-            "with_customer_price": sum(1 for r in rows if r["has_customer_price"]),
-            "with_special_price": sum(1 for r in rows if r["special_price"] is not None),
-            "pending_count": sum(1 for r in rows if r["pending_price"] is not None),
-            "guard": cfg}
+            "customer_name": cust.get("name", ""), "rows": rows, "total": len(barang), "count": len(ada),
+            "with_customer_price": sum(1 for r in harga.values() if r["customer_price"] is not None),
+            "with_special_price": sum(1 for r in harga.values() if r["special_price"] is not None),
+            "pending_count": len(pending),
+            "guard": await guard.settings_for(entity_id)}
 
 
 # ─── Ekspor / impor CSV ───────────────────────────────────────────

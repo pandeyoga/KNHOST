@@ -21,6 +21,7 @@ import SiteSelect from "../../components/SiteSelect";
 import StatusBadge from "../../components/StatusBadge";
 import { CentangBaris, Isian, Samping } from "./daftarBagian";
 import MakloonWizard from "./makloon/MakloonWizard";
+import { AlasanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
 import { FULFILLMENT_META, makloonPrefill, prSourcing, realizePo, REALIZATION_META } from "./supplier-items/supplierItemsApi";
 
 const NADA = { open: "neutral", partially_realized: "warning", realized: "success" };
@@ -33,6 +34,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
   const [picked, setPicked] = useState([]);            // line_no baris purchase terpilih
   const [showPo, setShowPo] = useState(false);
   const [supplierId, setSupplierId] = useState(pr.preferred_supplier_id || "");
+  const [alasan, setAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [siteId, setSiteId] = useState(pr.ship_to_site_id || "");
   const [expDate, setExpDate] = useState("");
   const [wizard, setWizard] = useState(null);         // { lineNo, prefill }
@@ -69,9 +71,9 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
     try {
       const res = await realizePo(pr.id, {
         supplier_id: supplierId, ship_to_site_id: siteId, warehouse_id: siteId ? "" : (pr.warehouse_id || ""),
-        line_nos: picked, expected_delivery_date: expDate,
+        line_nos: picked, expected_delivery_date: expDate, supplier_reason: alasan.trim(),
       });
-      onChanged?.(`${res.po.po_number} dibuat.`);
+      onChanged?.(denganPeringatan(`${res.po.po_number} dibuat.`, res), res);
       setShowPo(false); setPicked([]);
       await load();
       reload?.(pr.id);
@@ -151,6 +153,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
               onValueChange={setSupplierId} placeholder="Pilih pemasok" options={suppliers.map((s) => ({ value: s.id, label: supplierOptionLabel(s) }))} />
           </Isian>
           {isGroupEntityPartner(selectedSupplier) && <GroupEntityNotice partner={selectedSupplier} docLabel="PO dari permintaan ini" />}
+          <AlasanPemasok prs={[pr]} value={alasan} onChange={setAlasan} testId="pr-realize-supplier-reason" />
           <SiteSelect testId="pr-realize-site" value={siteId} onChange={setSiteId} entityId={pr.entity_id || ""} />
           <Isian label="Perkiraan tanggal terima"><KNDatePicker data-testid="pr-sourcing-exp-date" value={expDate} onChange={setExpDate} /></Isian>
           <p className="text-fs-14 text-kn-text-2">Baris yang masuk: <b data-testid="pr-realize-lines">

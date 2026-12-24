@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, ShoppingCart, Users, Scissors, ShoppingBag, MapPin } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
 import { isSampleCart } from "../../utils/sampleOrder";
 import { convFactor } from "../../utils/uom";
 import { formatCurrency } from "../../utils/formatters";
-import { designSearchText, groupByTemplate, jualReguler, visibleToCustomer } from "../../utils/variants";
+import { groupByTemplate } from "../../utils/variants";
 import { entityFullById } from "../../utils/entityLabel";
 import { alamatUtama } from "../../utils/alamatPelanggan";
 import TokoPicker from "../crm/picker/TokoPicker";
@@ -21,7 +20,8 @@ import { LOCATION_SCOPE_KEY } from "../../components/LocationScopeBar";
 import { useCreditStatus } from "./mobile/MobileCustomerBar";
 import TombolEkatalog from "./ekatalog/TombolEkatalog";   // G8-A
 import ProductQuickView from "../../components/ProductQuickView";
-import { SupersedeHintList, localSupersedeHints } from "../../components/SupersedeHint";   // PREP-A
+import SupersedeHint from "../../components/SupersedeHint";   // PREP-A
+import { ambilPelanggan, saringanKatalog, useKatalog, useSaringanKatalog } from "../../hooks/useKatalog";
 import { useEffectivePrices, pickPrice } from "../../hooks/useEffectivePrices";
 import { categoryOf } from "../../config/roles";
 
@@ -50,6 +50,9 @@ function PosCreditChip({ customerId }) {
   );
 }
 
+const PAGE_SIZE = 12;
+const formatAngka = (n) => Number(n || 0).toLocaleString("id-ID");
+
 /** Area yang dipilih di bilah "Lokasi" atas (`site:<id>`), "" bila lokasi kerja / semua / gudang. */
 function headerSiteId() {
   try {
@@ -73,13 +76,8 @@ export function SalesPortal({
   const { city, setCity, cityName } = useKotaJual(awalKota);   // G1-D — "Lokasi" = kota
   const [gateForce, setGateForce] = useState(false);
   const [newCustOpen, setNewCustOpen] = useState(false);
-  const [siteStock, setSiteStock] = useState(null);
   const [onlySite, setOnlySite] = useState(false);
   const [quickView, setQuickView] = useState({ open: false, group: null, expand: false });
-  const PAGE_SIZE = 12;
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-
-  const allProducts = data.products || [];
   // FASE F — kebijakan penegakan lifecycle (dari `/api/rnd/meta`, dimuat di useAppActions).
   const rndEnforcement = data.rnd_policy?.lifecycle_enforcement || "block";
   // Nama entitas untuk panel Filter. WAJIB lewat `entityFullById`: `/api/entities`
@@ -92,55 +90,30 @@ export function SalesPortal({
   const catalogEntityId = selectedEntity && selectedEntity !== "all"
     ? selectedEntity : (selectedCustomer?.entity_id || "");
 
-  const products = useMemo(() => {
-    const q = search.toLowerCase();
-    // PREP-A (K-OPN-06) — SKU "digantikan oleh" tidak ditawarkan untuk pesanan BARU (tetap ada di data untuk riwayat).
-    // GRG-BSK-FIX (M11) — produk BS kiloan hanya lewat Pesanan BS (`jualReguler`).
-    let list = allProducts.filter((p) => !p.superseded_by && jualReguler(p) && visibleToCustomer(p, selectedCustomer?.id)
-      && `${p.name} ${p.sku} ${p.category} ${p.color} ${p.motif} ${designSearchText(p)}`.toLowerCase().includes(q));
-    if (facets.categories.length) list = list.filter((p) => facets.categories.includes(p.category));
-    if (facets.grades.length) list = list.filter((p) => facets.grades.includes(p.grade));
-    if (facets.colors.length) list = list.filter((p) => facets.colors.includes(p.color));
-    if ((facets.designCodes || []).length) list = list.filter((p) => facets.designCodes.includes(p.design_code));
-    if ((facets.patternCats || []).length) list = list.filter((p) => facets.patternCats.includes(p.pattern_category_name));
-    if ((facets.designCats || []).length) list = list.filter((p) => facets.designCats.includes(p.design_category_name));
-    if (facets.priceMin) list = list.filter((p) => Number(p.price || 0) >= Number(facets.priceMin));
-    if (facets.priceMax) list = list.filter((p) => Number(p.price || 0) <= Number(facets.priceMax));
-    if (onlySite && siteStock) list = list.filter((p) => Number(siteStock[p.id]?.own_qty || 0) > 0);
-    if (facets.availability === "available") list = list.filter((p) => Number(p.available_qty || 0) > 0);
-    // FIX-2 (B3a STK-10) — "stok rendah" = aturan server (`stock_figures.*.state`), dulu ≤ 40 diketik di sini.
-    if (facets.availability === "low") list = list.filter((p) => (p.stock_figures?.global?.state || "") === "rendah");
-    const sorters = {
-      price_asc: (a, b) => (a.price || 0) - (b.price || 0),
-      price_desc: (a, b) => (b.price || 0) - (a.price || 0),
-      avail_desc: (a, b) => (b.available_qty || 0) - (a.available_qty || 0),
-      name_asc: (a, b) => `${a.name}`.localeCompare(`${b.name}`),
-    };
-    if (sorters[facets.sort]) list = [...list].sort(sorters[facets.sort]);
-    return list;
-  }, [allProducts, search, facets, onlySite, siteStock, selectedCustomer?.id]);
-
+  // G5-D — cari, saring, urut, dan pengelompokan per induk dikerjakan server; yang diterima hanya kartu yang tampil.
+  // Aturan lama tetap: SKU "digantikan oleh" (PREP-A) dan BS kiloan (GRG-BSK-FIX M11) tidak ditawarkan (`jual`), barang
+  // eksklusif pelanggan lain tidak tampil (`customer_id`), "stok rendah" mengikuti batas di pengaturan.
+  const katalog = useKatalog({ pageSize: PAGE_SIZE, segar: data, aktif: Boolean(city && selectedCustomer), params: {
+    q: search.trim(), jual: true, customer_id: selectedCustomer?.id || "", city, hanya_kota: onlySite,
+    entity_id: catalogEntityId, ...saringanKatalog(facets) } });
+  const opsiSaringan = useSaringanKatalog({ customerId: selectedCustomer?.id || "", aktif: Boolean(selectedCustomer) });
+  const siteStock = katalog.siteStock;
   // Grup SKU → kartu (per template_id). Produk tanpa template = grup tunggal.
-  const groups = useMemo(() => groupByTemplate(products), [products]);
+  const groups = useMemo(() => groupByTemplate(katalog.items), [katalog.items]);
+  const memuat = loading || (katalog.loading && !katalog.items.length);
 
   // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
   // PT → umum). Dulu: satu panggilan `/price-approvals/effective` per produk (≤40
   // permintaan) dan harga dasar tetap harga umum, sehingga angka di kartu bisa berbeda
   // dari angka yang tersimpan di pesanan.
-  // G1-I (X1-18) — yang diminta: kartu yang sedang TAMPIL + isi keranjang + 60 barang pertama (jalur rekomendasi).
-  // Dulu hanya 60 barang pertama, jadi hasil pencarian di luarnya menampilkan harga umum (atau tanpa harga).
-  const catalogIds = useMemo(() => idHargaKatalog(groups, visibleCount, [
-    ...cart.map((i) => i.product?.id), ...allProducts.slice(0, 60).map((p) => p.id)], Infinity),
-  [groups, visibleCount, cart, allProducts]);
+  // G1-I (X1-18) — yang diminta: kartu yang sedang TAMPIL + isi keranjang.
+  const catalogIds = useMemo(() => idHargaKatalog(groups, groups.length, cart.map((i) => i.product?.id), Infinity), [groups, cart]);
   const { priceMap: specialMap } = useEffectivePrices({
     customerId: selectedCustomer?.id || "",
     entityId: catalogEntityId,
     productIds: catalogIds,
     delay: 450,
   });
-
-  // Reset pagination ketika filter/pencarian berubah.
-  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [search, facets]); // eslint-disable-line
 
   const openQuickView = (group, expand = false) => setQuickView({ open: true, group, expand });
   const closeQuickView = () => setQuickView((q) => ({ ...q, open: false }));
@@ -173,20 +146,13 @@ export function SalesPortal({
     }
   };
 
-  useEffect(() => {
-    const ctx = loadPosCtx();
-    if (!selectedCustomer && ctx.customer_id) {
-      const c = (data.customers || []).find((x) => x.id === ctx.customer_id);
-      if (c) pickCustomer(c.id);
-    }
-  }, [data.customers]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!city) { setSiteStock(null); return undefined; }
+  useEffect(() => {   // G5-D — pelanggan sesi ini diambil per id (dasbor tidak lagi memuat semua toko)
+    const id = loadPosCtx().customer_id;
+    if (selectedCustomer || !id) return undefined;
     let live = true;
-    axios.get(`${API}/pos/site-stock`, { params: { city, ...(catalogEntityId ? { entity_id: catalogEntityId } : {}) } })
-      .then((r) => { if (live) setSiteStock(r.data?.stock || {}); }).catch(() => { if (live) setSiteStock({}); });
+    ambilPelanggan(id).then((c) => { if (live && c) pickCustomer(c.id, c); });
     return () => { live = false; };
-  }, [city, catalogEntityId]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const gateOpen = gateForce || !city || !selectedCustomer;
   const startSelling = ({ city: kota, customer }) => {
     setCity(kota);
@@ -245,13 +211,13 @@ export function SalesPortal({
             {selectedCustomer ? (
               customerPriceCount > 0 ? (
                 <span className="text-[#0058CC]">
-                  <b>{customerPriceCount} produk</b> memakai harga langganan
+                  <b>{customerPriceCount} barang yang tampil</b> memakai harga langganan
                   {specialPriceCount > 0 && <> · <b>{specialPriceCount}</b> harga khusus disetujui</>}
                   {" "}untuk {selectedCustomer.name}.
                 </span>
               ) : (
                 <span className="text-[#6B6B73]">
-                  {selectedCustomer.name} belum punya harga langganan — memakai harga PT/umum.
+                  Barang yang tampil belum punya harga langganan {selectedCustomer.name} — memakai harga PT/umum.
                 </span>
               )
             ) : (
@@ -274,7 +240,7 @@ export function SalesPortal({
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-        <FacetRail products={allProducts} facets={facets} setFacets={setFacets} selectedEntity={selectedEntity} entityName={entityName} loading={loading} />
+        <FacetRail opts={opsiSaringan} facets={facets} setFacets={setFacets} selectedEntity={selectedEntity} entityName={entityName} loading={loading} />
 
         <section className="min-w-0">
           <div className="section-card mb-4">
@@ -289,37 +255,38 @@ export function SalesPortal({
                 <input data-testid="product-search-input" className="w-full bg-transparent text-[13px] outline-none" placeholder="Cari SKU, motif, warna..." value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
             </div>
-            <div className="px-4 pt-2"><SupersedeHintList hints={localSupersedeHints(search, allProducts)} testId="pos-supersede-hint"
-              pickable={allProducts.filter((p) => !p.superseded_by)} onPick={(t) => setSearch(t.sku)} /></div>
+            <div className="px-4 pt-2"><SupersedeHint query={search} testId="pos-supersede-hint" onPick={(t) => setSearch(t.sku)} /></div>
             <p data-testid="sales-portal-subtitle" className="px-4 py-2 text-[12px] text-[#6B6B73]">
-              {groups.length} produk · {groups.reduce((t, g) => t + g.variants.length, 0)} varian · stok di {cityName || "lokasi pilihan"} ditonjolkan; lokasi lain perlu transfer. Klik produk untuk pilih varian, qty & satuan.
+              {formatAngka(katalog.total)} produk · {formatAngka(katalog.totalVarian)} varian · stok di {cityName || "lokasi pilihan"} ditonjolkan; lokasi lain perlu transfer. Klik produk untuk pilih varian, qty & satuan.
             </p>
           </div>
 
-          <ReorderStrip customer={selectedCustomer} products={allProducts} onAdd={onAdd} priceMap={specialMap} entityId={catalogEntityId} />
+          <ReorderStrip customer={selectedCustomer} onAdd={onAdd} entityId={catalogEntityId} />
 
           <PosRecommended entityId={catalogEntityId} customer={selectedCustomer} onAdd={onAdd} />
 
           <DeretanEtalase entityId={catalogEntityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
 
           <div data-testid="product-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {loading && <div className="col-span-full animate-pulse py-10 text-center text-[13px] text-[#6B6B73]">Memuat katalog produk…</div>}
-            {!loading && groups.length === 0 && <div data-testid="products-empty" className="col-span-full py-10 text-center text-[13px] text-[#6B6B73]">Tidak ada produk yang cocok dengan filter/pencarian.</div>}
-            {!loading && groups.slice(0, visibleCount).map((group) => (
+            {memuat && <div className="col-span-full animate-pulse py-10 text-center text-[13px] text-[#6B6B73]">Memuat katalog produk…</div>}
+            {!memuat && katalog.error && <div role="alert" data-testid="products-error" className="col-span-full py-10 text-center text-[13px] text-kn-danger-text">{katalog.error}{" "}
+              <button type="button" className="link-button" onClick={katalog.muatUlang}>Coba lagi</button></div>}
+            {!memuat && !katalog.error && groups.length === 0 && <div data-testid="products-empty" className="col-span-full py-10 text-center text-[13px] text-[#6B6B73]">Tidak ada produk yang cocok dengan filter/pencarian.</div>}
+            {!memuat && groups.map((group) => (
               <PosProductCard key={group.key} group={group} specialMap={specialMap} onOpen={openQuickView}
                 rndEnforcement={rndEnforcement} siteStock={siteStock} siteName={cityName} city={city} />
             ))}
           </div>
 
-          {!loading && groups.length > 0 && (
+          {!memuat && groups.length > 0 && (
             <div data-testid="catalog-pagination" className="mt-4 flex flex-col items-center gap-2 pb-2">
               <p className="text-[12px] text-[#6B6B73] tabular-nums">
-                Menampilkan {Math.min(visibleCount, groups.length)} dari {groups.length} produk
+                Menampilkan {formatAngka(groups.length)} dari {formatAngka(katalog.total)} produk
               </p>
-              {visibleCount < groups.length && (
-                <button data-testid="catalog-load-more" onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+              {katalog.hasMore && (
+                <button data-testid="catalog-load-more" onClick={katalog.muatLagi} disabled={katalog.loading}
                   className="secondary-button">
-                  Muat lebih banyak ({groups.length - visibleCount} tersisa)
+                  {katalog.loading ? "Memuat…" : `Muat lebih banyak (${formatAngka(katalog.total - groups.length)} tersisa)`}
                 </button>
               )}
             </div>

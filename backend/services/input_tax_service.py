@@ -112,7 +112,7 @@ async def eligible_vendor_bills(entity_id: str = "", entity_ids: Optional[List[s
         q["entity_id"] = entity_id
     elif entity_ids is not None:   # PK-09 — gabungan = PT yang ditugaskan
         q["entity_id"] = {"$in": list(entity_ids)}
-    bills = await db.vendor_bills.find(q, {"_id": 0}).sort("bill_date", -1).to_list(500)
+    bills = await db.vendor_bills.find(q, {"_id": 0}).sort("bill_date", -1).to_list(None)
     rows = []
     for b in bills:
         rows.append({

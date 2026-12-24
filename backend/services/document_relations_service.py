@@ -83,13 +83,14 @@ async def _sales_order_stages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     if sso_id:
         sso = safe_doc(await db.special_orders.find_one({"id": sso_id}, {"_id": 0}))
         if sso:
+            from services import special_order_nilai as sn
             stages.append({
                 "key": "source", "label": "Pesanan Khusus (sumber)",
                 "docs": [_node(
                     type="special_order", id=sso["id"], number=sso.get("number"),
                     title=sso.get("customer_name") or sso.get("type") or "Pesanan Khusus",
                     status=sso.get("status"), date=sso.get("created_at"),
-                    amount=sso.get("total_amount"),
+                    amount=await sn.total(sso),
                     link=_link("special_order", sso),
                 )],
             })
