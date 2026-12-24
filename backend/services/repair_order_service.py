@@ -46,8 +46,10 @@ async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50, *,
                              "length_reserved": {"$in": [None, 0, 0.0]}, "repair_open": {"$in": [None, ""]}}
     if q.strip():
         rx = {"$regex": search_pattern(q), "$options": "i"}
-        pids = [p["id"] async for p in db.products.find({"$or": [{"sku": rx}, {"name": rx}]}, {"_id": 0, "id": 1}).limit(200)]
-        query["$or"] = [{"roll_no": rx}, {"lot": rx}, {"product_id": {"$in": pids}}]
+        from services.cari_dokumen import id_barang
+        from services.field_visibility import pelaku_boleh_lihat
+        query["$or"] = [{"roll_no": rx}, *([{"lot": rx}] if await pelaku_boleh_lihat("lot") else []),
+                        {"product_id": {"$in": await id_barang(q)}}]
     rows = await db.inventory_rolls.find(query, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "grade": 1,
                                                  "length_remaining": 1, "unit": 1, "status": 1, "warehouse_id": 1,
                                                  "owner_entity_id": 1}

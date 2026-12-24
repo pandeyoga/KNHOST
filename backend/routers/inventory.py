@@ -7,7 +7,8 @@ from db import db
 from dependencies import require_permission, require_any_permission, audit
 from core_utils import new_id, now_iso, DEFAULT_ENTITY_ID, strip_cost_fields, parse_decimal
 from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
+from pagination import is_paged, get_page_params, merge_query, fetch_page, envelope
+from services.cari_dokumen import saring_cari
 from schemas import RollPayload
 from services.roll_service import rebuild_balance
 import services.roll_service as roll_service
@@ -783,7 +784,7 @@ async def list_movements(request: Request, warehouse_id: Optional[str] = None,
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
-            query = merge_query(query, build_search(q, ["source_document", "movement_type", "notes", "lot", "batch"]))
+            query = await saring_cari("inventory_movements", query, q, ["source_document", "movement_type", "notes", "lot", "batch"])
         items, total = await fetch_page(db.inventory_movements, query, page, page_size,
                                         sort_field="timestamp", sort_dir=-1)
         data = envelope(items, total, page, page_size)

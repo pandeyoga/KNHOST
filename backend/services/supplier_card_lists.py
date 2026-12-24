@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from core_utils import safe_doc
 from db import db
 from pagination import build_search, envelope, fetch_page, merge_query
+from services.cari_dokumen import saring_cari
 
 Izin = Tuple[str, str]
 
@@ -113,8 +114,8 @@ async def daftar_tagihan(sid, scope_ids, actor, ctx, *, state, page, page_size, 
     if state == "open":
         flt.update(kueri_terbuka_tagihan())
     if q:
-        flt = merge_query(flt, build_search(q, ["bill_number", "supplier_invoice_no", "items.sku",
-                                                "items.product_name"]))
+        flt = await saring_cari("vendor_bills", flt, q, ["bill_number", "supplier_invoice_no", "items.sku",
+                                                         "items.product_name"])
     rows, total = await _halaman("vendor_bills", flt, page, page_size)
     out = [{**_potong_barang(safe_doc(b)), "financials": bill_financials(b)} for b in rows]
     return envelope(out, total, page, page_size)
@@ -179,7 +180,7 @@ async def daftar_po(sid, scope_ids, actor, ctx, *, state, page, page_size, q) ->
     if state == "open":
         flt.update(kueri_terbuka_po())
     if q:
-        flt = merge_query(flt, build_search(q, ["po_number", "items.sku", "items.product_name"]))
+        flt = await saring_cari("purchase_orders", flt, q, ["po_number", "items.sku", "items.product_name"])
     rows, total = await _halaman("purchase_orders", flt, page, page_size)
     return envelope([_potong_barang(safe_doc(p)) for p in rows], total, page, page_size)
 
@@ -189,8 +190,8 @@ async def daftar_retur(sid, scope_ids, actor, ctx, *, state, page, page_size, q)
     if state == "open":
         flt = merge_query(flt, kueri_terbuka_retur())
     if q:
-        flt = merge_query(flt, build_search(q, ["number", "debit_note_number", "po_number", "items.sku",
-                                                "items.product_name"]))
+        flt = await saring_cari("purchase_returns", flt, q, ["number", "debit_note_number", "po_number", "items.sku",
+                                                             "items.product_name"])
     rows, total = await _halaman("purchase_returns", flt, page, page_size)
     return envelope([_potong_barang(safe_doc(r)) for r in rows], total, page, page_size)
 

@@ -24,8 +24,8 @@ from services import so_cancel_service      # BTP-2 — permintaan batal + perse
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
-from pagination import (is_paged, get_page_params, build_search, merge_query,
-                       fetch_page, envelope, parse_sort)
+from pagination import is_paged, get_page_params, fetch_page, envelope, parse_sort
+from services.cari_dokumen import saring_cari
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services.roll_service import (
     release_order_rolls, set_order_rolls_status,
@@ -202,8 +202,8 @@ async def list_orders(request: Request, status: str = None, customer_id: str = N
     if is_paged(request):
         page, page_size, qs, sort_raw = get_page_params(request)
         if qs:
-            query = merge_query(query, build_search(
-                qs, ["number", "customer_name", "sales_name", "items.sku", "items.product_name"]))
+            query = await saring_cari("sales_orders", query, qs,
+                                      ["number", "customer_name", "sales_name", "items.sku", "items.product_name"])
         # N2-a — `sort` dibaca (dulu dibuang): daftar putih field; bawaan tetap terbaru dulu.
         sort_field, sort_dir = parse_sort(sort_raw, await _urut_boleh(actor))
         items, total = await fetch_page(db.sales_orders, query, page, page_size,

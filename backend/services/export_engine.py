@@ -288,7 +288,7 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
             ands.append(layar["query"])
         screen_text = layar["text"]
         cari_ds = {**ds, "search_fields": layar.get("search_fields") or ds.get("search_fields")}
-    search, search_text = await _search_clause(cari_ds, spec.get("search"))
+    search, search_text = await _search_clause(cari_ds, spec.get("search"), {"$and": list(ands)} if ands else {}, user)
     if search:
         ands.append(search)
     owner = await _owner_clause(ds, user)
@@ -404,7 +404,8 @@ async def _scope_clause(ds: Dict[str, Any], spec: Dict[str, Any], ctx) -> Tuple[
     return pre, text
 
 
-async def _search_clause(ds: Dict[str, Any], text: Optional[str]) -> Tuple[Optional[Dict[str, Any]], str]:
+async def _search_clause(ds: Dict[str, Any], text: Optional[str], dasar: Optional[Dict[str, Any]] = None,
+                         user: Optional[Dict[str, Any]] = None) -> Tuple[Optional[Dict[str, Any]], str]:
     """Kotak cari daftar → kueri yang SAMA dengan endpoint daftarnya (FIX-4). Jalur cari didefinisikan registry
     (`search_fields`), bukan klien; nama produk/gudang/PT yang tidak tersimpan di dokumen diselesaikan ke id-nya
     (`search_product_paths` / `search_warehouse_paths` / `search_entity_paths`). Teks di-escape (bukan regex mentah)."""
@@ -412,7 +413,8 @@ async def _search_clause(ds: Dict[str, Any], text: Optional[str]) -> Tuple[Optio
     if not text:
         return None, ""
     rx = {"$regex": re.escape(text), "$options": "i"}
-    ors: List[Dict[str, Any]] = [{p: rx} for p in ds.get("search_fields") or []]
+    from services.cari_dokumen import id_barang, klausa_cari
+    ors: List[Dict[str, Any]] = list((await klausa_cari(ds["collection"], dasar, text, ds.get("search_fields") or [], user)).get("$or", []))
     lookups = (("search_product_paths", "products", ("name", "sku")),
                ("search_warehouse_paths", "warehouses", ("name", "code", "city")),
                ("search_entity_paths", "business_entities", ("short_name", "legal_name")))
@@ -420,10 +422,10 @@ async def _search_clause(ds: Dict[str, Any], text: Optional[str]) -> Tuple[Optio
         paths = ds.get(key) or []
         if not paths:
             continue
-        ids = await db[coll].distinct("id", {"$or": [{f: rx} for f in fields]})
+        ids = await id_barang(text, actor=user) if coll == "products" else await db[coll].distinct("id", {"$or": [{f: rx} for f in fields]})
         if ids:
             ors += [{p: {"$in": ids}} for p in paths]
-    if not ors and not any(ds.get(k) for k, _c, _f in lookups):
+    if not ds.get("search_fields") and not any(ds.get(k) for k, _c, _f in lookups):
         raise _err(422, "SEARCH_UNSUPPORTED", f"Dataset “{ds['label']}” belum mendukung pencarian teks — "
                                               "kosongkan kotak cari atau pakai Pusat Export.")
     return ({"$or": ors} if ors else {"_id": {"$exists": False}}), f"Cari “{text}”"

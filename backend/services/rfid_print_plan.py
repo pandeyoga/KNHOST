@@ -976,9 +976,11 @@ async def retag_candidates(scope_ids: List[str], warehouse_filter: Any = None, q
     term = (q or "").strip()[:80]
     if term:
         rx = {"$regex": re.escape(term), "$options": "i"}
-        pids = [p["id"] async for p in db.products.find(
-            {"$or": [{"name": rx}, {"sku": rx}, {"template_name": rx}, {"kode_lama": rx}]}, {"_id": 0, "id": 1}).limit(5000)]
-        query["$or"] = [{"product_id": {"$in": pids}}, {"roll_no": rx}, {"lot": rx}, {"dye_lot": rx}, {"supplier_lot": rx}]
+        from services.cari_dokumen import id_barang
+        from services.field_visibility import pelaku_boleh_lihat
+        pids = {*await id_barang(term), *await db.products.distinct("id", {"template_name": rx})}
+        lot = [{f: rx} for f in ("lot", "dye_lot", "supplier_lot")] if await pelaku_boleh_lihat("lot") else []
+        query["$or"] = [{"product_id": {"$in": sorted(pids)}}, {"roll_no": rx}, *lot]
     # Tinjauan Task 8 — tautan basi (tag tidak hidup) bukan "punya tag": disaring per halaman SEBELUM batas, jadi
     # `truncated` berarti memang ada roll bertag hidup lain di luar daftar (pindai dibatasi `RETAG_SCAN_MAX`).
     rolls: List[Dict[str, Any]] = []
