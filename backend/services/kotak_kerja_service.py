@@ -36,7 +36,7 @@ async def _tugas_diminta(actor: Dict[str, Any], scope: Dict[str, Any]) -> Dict[s
     from services.role_desk_service import baris_tugas
     from services.work_desk_service import _ent_q, _queue
     uid = str(actor.get("id") or "")
-    q = {"$and": [_ent_q(scope), td.klausa_tampil(actor, "dibuat", tim_ids=None, view_team=False), {"status": {"$in": list(td.AKTIF)}},
+    q = {"$and": [await td.saring_pt(actor, _ent_q(scope)), td.klausa_tampil(actor, "dibuat", tim_ids=None, view_team=False), {"status": {"$in": list(td.AKTIF)}},
                   {"$nor": [td.klausa_kembali(uid)]}]}   # yang kembali kepadanya ada di Giliran saya
     docs = await db.todo_tasks.find(q, {"_id": 0}).sort([("due_sort", 1), ("priority_rank", 1), ("created_at", 1)]).to_list(_BATAS)
     out = _queue("tugas_minta", "Tugas yang saya berikan", "", baris_tugas(docs, uid, tab=MINTA),

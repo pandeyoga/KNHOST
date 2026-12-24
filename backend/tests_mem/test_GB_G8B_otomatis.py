@@ -19,8 +19,10 @@ async def o(db, akun, sesi):
         d[nama] = await akun(peran, entitas=(ent,))
         d[f"h_{nama}"] = await sesi(d[nama], entitas=ent)
     await db.warehouses.insert_many([{"id": "wh_uji_utama", "name": "Gudang Utama Uji", "site_id": "site_utama"},
-                                     {"id": "wh_uji_woven", "name": "Gudang Woven Uji", "site_id": "site_woven"}])
-    for nama, wh in (("gudang", "wh_uji_utama"), ("woven", "wh_uji_woven")):
+                                     {"id": "wh_uji_woven", "name": "Gudang Woven Uji", "site_id": "site_woven"},
+                                     {"id": "wh_uji_kanda", "name": "Gudang Kanda Uji", "site_id": "site_kanda"}])
+    # G3-A: petugas gudang bekerja menurut gudangnya, bukan PT-nya, jadi akun Kanda juga diberi gudang (tanpa gudang = semua gudang)
+    for nama, wh in (("gudang", "wh_uji_utama"), ("woven", "wh_uji_woven"), ("kanda", "wh_uji_kanda")):
         await db.users.update_one({"id": d[nama]["id"]}, {"$set": {"location_warehouse_ids": [wh]}})
     await db.customers.insert_one({"id": "cust_a", "name": "Toko Ani", "entity_id": KSC, "assigned_sales_id": d["ani"]["id"]})
     d["oto"] = oto

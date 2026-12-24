@@ -101,7 +101,7 @@ async def daftar_tugas(request: Request, tampil: str = "saya", status: str = "",
         raise HTTPException(status_code=422, detail="Parameter 'tampil' harus saya, dibuat, tim, atau selesai.")
     view_team = await has_permission(actor, "task", "view_team")
     ctx = await entity_ctx(request)
-    q = resolve_list_scope("todo_tasks", {}, ctx, entity_id)
+    q = await svc.saring_pt(actor, resolve_list_scope("todo_tasks", {}, ctx, entity_id))
     tim_ids = await svc._cakupan_tim(actor) if tampil == "tim" and view_team else None
     tugas_tim = (await svc.tugas_tim_giliran(actor) if tampil == "saya" else await svc.klausa_tugas_tim(actor) if tampil == "tim" else None)
     q = merge_query(q, svc.klausa_tampil(actor, tampil, tim_ids=tim_ids, view_team=view_team, tugas_tim=tugas_tim))

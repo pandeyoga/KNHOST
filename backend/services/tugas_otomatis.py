@@ -215,8 +215,8 @@ async def _perkiraan_mundur(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
 
 
 async def _retur_diperiksa(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
-    """Semua barang retur sudah diterima di gudang dan belum selesai diperiksa. Retur yang diperiksa di Rancamalang (qc2)
-    punya antreannya sendiri."""
+    """Barang retur sudah di gudang dan belum selesai diperiksa. Alur ringkas (qc2): begitu ada roll yang tiba di area QC,
+    walau uangnya sudah selesai lebih dulu; alur lama: sesudah semua barangnya diterima."""
     from services.return_journey_service import receipt_progress
     out = []
     async for r in db.sales_returns.find({"status": {"$in": ["approved", "inspecting"]}, "flow": {"$ne": "qc2"}, **_pilih(ids)},
@@ -227,6 +227,11 @@ async def _retur_diperiksa(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
         tiba = max([str(x.get("at") or "") for x in lokasi] + [str(r.get("goods_arrived_at") or "")])
         out.append(_butuh(r, "sales_return", "", tiba or r.get("updated_at"), orang=r.get("created_by_id") or "",
                           gudang=next((x["warehouse_id"] for x in lokasi if x.get("warehouse_id")), "")))
+    async for r in db.sales_returns.find({"flow": "qc2", "goods_counts.at_qc": {"$gt": 0}, "status": {"$nin": ["draft", "rejected", "cancelled"]},
+                                          **_pilih(ids)}, {"_id": 0}).limit(BATAS_DOKUMEN):
+        tiba = [x for x in (r.get("roll_locations") or {}).values() if x.get("is_qc_area")]
+        out.append(_butuh(r, "sales_return", "", max([str(x.get("at") or "") for x in tiba], default="") or r.get("updated_at"),
+                          orang=r.get("created_by_id") or "", gudang=next((x["warehouse_id"] for x in tiba if x.get("warehouse_id")), "")))
     return out
 
 
@@ -260,6 +265,8 @@ async def _di_status(pemicu: str, ids: Optional[Set[str]]) -> List[Dict[str, Any
     out = []
     async for d in db[m["koleksi"]].find({m["field"]: status, **m["saring"], **_pilih(ids)}, {"_id": 0}) \
             .sort("updated_at", -1).limit(BATAS_DOKUMEN):
+        if kamus.selesai(jenis, status, d):   # statusnya tetap, pekerjaannya sudah beres (retur beli yang sudah diterima pemasok)
+            continue
         p = kamus.pemegang(jenis, d)
         out.append(_butuh(d, jenis, "", d.get("updated_at") or d.get("created_at"), orang=p["pic_id"], gudang=p["warehouse_id"],
                           tanggal=p["due_at"][:10]))
@@ -305,11 +312,17 @@ async def _penerima(aturan: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]
 
 
 async def _kabari_tim(t: Dict[str, Any]) -> None:
+    from services.notification_audience import resolve_recipients
     from services.notification_service import create_addressed
     from services.payment_code_service import label_tanggal
+    from services.todo_service import _tim_saya
     from services.turn_notification_service import turn_roles
     res, _, act = t["tim_izin"].partition(".")
-    await create_addressed(roles=await turn_roles({"permission": (res, act)}), notif_type="todo_assigned", entity_id=t["entity_id"],
+    alamat = {"permission": (res, act), "entity_id": t["entity_id"], "warehouse_id": t.get("tim_gudang_id") or ""}
+    # Hanya yang tugasnya tampil di Giliran saya: pengawas dan petugas gudang lain tidak ikut dikabari.
+    peran = await turn_roles({"permission": (res, act)})
+    lain = [u["id"] for u in await resolve_recipients(**alamat) if u.get("role") not in peran or not await _tim_saya(u, t)]
+    await create_addressed(**alamat, exclude_users=lain, notif_type="todo_assigned",
                            title=f"Tugas tim: {t['title'][:80]}", body=f"{t['tim_nama']} · tenggat {label_tanggal(t['due_date']) or '—'}.",
                            link="my-desk", ref=f"todo:{t['id']}", dedupe_scope="ever")
 
@@ -385,11 +398,11 @@ async def _akhir_dokumen(t: Dict[str, Any]) -> str:
     m = kamus.JENIS.get(ref.get("type") or "")
     if not m:
         return ""
-    d = await db[m["koleksi"]].find_one({"id": ref.get("id")}, {"_id": 0, m["field"]: 1})
+    d = await db[m["koleksi"]].find_one({"id": ref.get("id")}, {"_id": 0})
     status = str((d or {}).get(m["field"]) or "")
     if not d or status in ("cancelled", "rejected", "expired", "void"):
         return "batal"
-    return "selesai" if kamus.selesai(ref["type"], status) else ""
+    return "selesai" if kamus.selesai(ref["type"], status, d) else ""
 
 
 async def selaras(pemicu: str, ids: Optional[Iterable[str]] = None) -> Dict[str, int]:

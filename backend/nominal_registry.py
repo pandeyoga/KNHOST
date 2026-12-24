@@ -155,6 +155,9 @@ ANTREAN.update({
     ("finance", "retur_klaim_periksa"): ("harga_beli", "harga_pokok"),
     ("warehouse_admin", "retur_qc2_menunggu_kiriman"): None, ("warehouse_admin", "retur_qc2_kembalikan"): None,
     ("sales_admin", "retur_belum_kembali"): None, ("me", "retur_belum_kembali"): None,   # G6-C — jumlah barang
+    # G8-B — Kotak Kerja: tugas yang diberikan, dan ringkasan meja peran (nama antrean dan jumlahnya)
+    ("me", "tugas_minta"): None, **{("me", f"meja:{v}"): None for v in (
+        "finance-desk", "sales-admin-desk", "md-desk", "warehouse-admin-desk", "sample-admin-desk")},
 })
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
@@ -437,7 +440,9 @@ HITUNGAN_DOKUMEN = "/status-counts"
 UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
                       "/api/pos/", "/api/supplier")
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
-UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")
+UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$",
+                     # G8-B — kalimat yang ditulis orang untuk rekannya di tugas ("ongkos bongkar Rp 50.000")
+                     r"^/api/todo/tasks(/|$)", r"^/api/kerja/obrolan/tugas/")
 #: UAT 24 Okt (P2.5) — biaya kontrak/margin/pemasok Pesanan Khusus yang dibuang tanpa `od_pricing.view_cost` (kelompok
 #: harga pokok; dibaca `od_pricing_service`).
 KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "supplier_id", "supplier_name",
@@ -604,6 +609,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/sales-admin/desk$", "meja:sales_admin"),
     (r"^/api/finance/desk$", "meja:finance"),
     (r"^/api/desks/me$", "meja:me"),
+    (r"^/api/kerja/kotak$", "meja:me"),   # G8-B — antrean yang sama, disusun ulang
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),

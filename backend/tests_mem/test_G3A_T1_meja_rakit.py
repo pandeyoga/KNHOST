@@ -38,7 +38,8 @@ HARAPAN_BAWAAN = {
               "tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"],
     "manager": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
     "finance": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
-    "sales": ["giliran_saya", "tugas_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya"],
+    "sales": ["giliran_saya", "tugas_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya",
+              "retur_belum_kembali"],   # G6-C: barang retur yang disetujui tetapi belum tiba di gudang
     "warehouse": ["giliran_saya", "tugas_saya", "tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"],
     "designer": ["giliran_saya", "tugas_saya", "desain_saya", "desain_bebas"],
     "driver": ["giliran_saya", "tugas_saya", "kiriman"],
@@ -98,7 +99,8 @@ async def test_U5_peran_tanpa_kategori_dirakit_atau_404(klien, sesi, akun, peran
     # Admin Sales bawaan (tanpa kategori): `order.create` (pesanan saya) + `logistics.update` (kiriman).
     r = await _meja(klien, sesi, await akun("sales_admin"))
     assert r.status_code == 200, r.text
-    assert _ids(r.json()) == ["giliran_saya", "tugas_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya", "kiriman"]
+    assert _ids(r.json()) == ["giliran_saya", "tugas_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya",
+                              "retur_belum_kembali", "kiriman"]
     # Admin Gudang bawaan (tanpa kategori): eskalasi (`wms.approve`), antrean gudang, kiriman.
     r = await _meja(klien, sesi, await akun("warehouse_admin"))
     assert r.status_code == 200, r.text

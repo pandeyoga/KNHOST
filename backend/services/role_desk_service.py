@@ -588,7 +588,7 @@ async def tugas_queue(actor: Dict[str, Any], scope: Dict[str, Any]) -> Dict[str,
     from services.work_desk_service import _ent_q
     uid = str(actor.get("id") or "")
     saya = td.klausa_tampil(actor, "saya", tim_ids=None, view_team=False, tugas_tim=await td.tugas_tim_giliran(actor))
-    q = {"$and": [_ent_q(scope or {}), {"$or": [
+    q = {"$and": [await td.saring_pt(actor, _ent_q(scope or {})), {"$or": [
         {"$and": [saya, {"status": td.STATUS_TERBUKA}]},
         td.klausa_kembali(uid)]}]}
     docs = await db.todo_tasks.find(q, {"_id": 0}).sort([("due_sort", 1), ("priority_rank", 1), ("created_at", 1)]).to_list(200)

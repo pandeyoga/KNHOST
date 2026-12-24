@@ -252,6 +252,20 @@ async def _cakupan_tim(actor: Dict[str, Any]) -> Optional[List[str]]:
     return await owner_ids(actor)
 
 
+async def saring_pt(actor: Dict[str, Any], dasar: Dict[str, Any]) -> Dict[str, Any]:
+    """Cakupan PT daftar tugas = `dasar`. Yang bekerja per gudang (G3-A, hanya di pintu gudang): tugas PT penugasannya,
+    ditambah dari PT lain hanya tugas tim gudang tempat kerjanya dan yang menyangkut dirinya (diambil, diserahkan, dipantau)."""
+    from request_context import pt_gudang
+    if not pt_gudang(actor):
+        return dasar
+    from entity_scope import penugasan_pt
+    from services.lingkup_gudang import lingkup_gudang
+    ids = await lingkup_gudang(actor)
+    return {"$or": [{"entity_id": {"$in": await penugasan_pt(actor)}},
+                    *({k: actor["id"]} for k in ("assignee_id", "delegasi_ids", "penonton_ids")),
+                    {"tim_gudang_id": {"$nin": ["", None]} if ids is None else {"$in": ids}}]}
+
+
 async def klausa_tugas_tim(actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Tugas tim yang belum diambil siapa pun dan boleh dikerjakan pelaku: ia memegang izinnya dan gudangnya cocok dengan
     lokasi kerjanya."""
@@ -336,10 +350,14 @@ async def ambil(actor: Dict[str, Any], tugas_id: str, *, view_team: bool, ctx: A
     t = await db.todo_tasks.find_one({"id": tugas_id}, {"_id": 0})
     if not t:
         raise _gagal(404, "Tugas tidak ditemukan.")
-    try:
-        assert_active_entity_access(t, "todo_tasks", ctx)
-    except HTTPException:
-        raise _gagal(404, "Tugas tidak ditemukan.")
+    if getattr(ctx, "lintas_pt_gudang", False):
+        if not await db.todo_tasks.find_one({"$and": [{"id": tugas_id}, await saring_pt(actor, {})]}, {"_id": 0, "id": 1}):
+            raise _gagal(404, "Tugas tidak ditemukan.")
+    else:
+        try:
+            assert_active_entity_access(t, "todo_tasks", ctx)
+        except HTTPException:
+            raise _gagal(404, "Tugas tidak ditemukan.")
     if not await boleh_buka(actor, t, view_team=view_team):
         raise _gagal(404, "Tugas tidak ditemukan.")
     return t
