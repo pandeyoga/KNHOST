@@ -477,6 +477,13 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
         if status in PHYSICAL_ROLL_STATUSES:
             cell["on_hand_qty"] += length
             cell["roll_count"] += int(g["n"] or 0)
+    # G5-B — yang sudah tiba untuk pesanan yang menunggu dihitung "Dipesan", bukan "Tersedia" (`stock_figures.segments`)
+    from services import hak_roll as _hak
+    for _b in (await _hak.hitung([product_id])).bagian:
+        c = matrix.get((_b["entity_id"], _b["warehouse_id"], _b["lot"]))
+        if c:
+            c["available_qty"] -= _b["qty"]
+            c["reserved_qty"] += _b["qty"]
     # cadangan makloon per segmen (aturan tunggal) dibagikan ke lot terbesar dulu dalam segmen itu.
     # FIX-9 — hanya sisa BELUM terkunci (bagian terkunci sudah di sel lot rollnya lewat `lmk`).
     for s_ in _segs:
