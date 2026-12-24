@@ -17,9 +17,9 @@ const KARTU_PER_MUAT = 40;
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
   selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog }) {
   const [search, setSearch] = useState("");
-  const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan
   // UAT 24 Okt (P8) — stok per kota pilihan (gerbang "Mulai jualan").
   const [siteStock, setSiteStock] = useState(null);
+  const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan
   useEffect(() => {
     if (!city) { setSiteStock(null); return undefined; }
     let live = true;

@@ -11,32 +11,32 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
   atau dilepas. Nama yang hanya nomor ("14") dicocokkan per artikel.
 - **Info stok tiga angka** di rincian barang (komputer dan HP): Tersedia, Dipesan, Akan datang yang masih bebas beserta perkiraan tanggal; rincian per kota
   dan per kedatangan (nomor, tanggal, untuk pesanan, masih bebas). Janji yang sudah lewat ditulis "terlambat dari …".
-  Tombol **Pesan dari yang akan datang** memasukkan barang ke keranjang; kekurangannya berjalan lewat Pending seperti biasa.
+  Yang ada di gudang bisa dijumlahkan: tersedia, dipesan, ditahan untuk makloon, dan belum bisa dipesan.
+- **Barang yang akan datang tidak dijanjikan dua kali.** Tombol **Pesan dari yang akan datang** memesan paling banyak sejumlah yang masih bebas. Mengetik lebih
+  tetap boleh, dan layar menulis pembagiannya sebelum simpan ("400 yd dari kedatangan, 200 yd belum ada pasokannya (perlu dibeli)"), di rincian barang,
+  checkout, dan ringkasan. Sesudah simpan, pesan dan rincian pesanan (komputer dan HP) menyebut yang benar-benar terikat ke dokumen mana.
 - Kartu barang HP tidak lagi memotong angka stok; ringkasan checkout berlatar terang; keterangan PT di saringan POS menjadi satu baris dengan bantuan "?".
 
 ## Cara kerjanya
 - `services/pasokan_bebas.py` = satu hitungan terikat/bebas **per jumlah** (dulu satu PO dianggap terikat seluruhnya): tautan permintaan pembelian dulu, lalu
   antrean kekurangan pesanan mengambil kedatangan paling awal; draf antar-PT dan retur tidak dijanjikan. `services/stok_sales.py` = tiga angka;
   "Tersedia" dari `alokasi_pesanan.stok_layak`, jadi sama dengan yang benar-benar bisa dicadangkan. Selisihnya disebut (BS, diperiksa, dipindah, disisihkan).
+- Pengikatan memakai pembagian yang sama: saat pesanan disimpan, bagian kedatangannya dicatat di baris kekurangan (`backorders[].kedatangan`) di bawah kunci
+  per barang dan PT (`alokasi_pesanan.ikat_kedatangan`), lalu didahulukan di semua hitungan, di papan Pending, dan saat barangnya diterima. Ikatan hilang
+  bersama kekurangannya. `POST` dan `GET /sales-orders` memuat `pasokan`; pratinjau alokasi memakai yang masih bebas.
 - `GET /api/stock/figures/{id}` kini memuat `sales`; param baru `customer_id` dan `gabung`. Dipakai juga oleh rincian angka stok dan Tanya KN
   (`list_records` jenis `stok_barang`). E-katalog memakai jumlah yang masih bebas untuk tulisan "akan datang", tetap tanpa angka.
 - `services/warna_varian.py` menurunkan warna saat dibaca (`warna_hex`); tidak ada barang yang ditulis. Komponen bersama: `TitikWarna.jsx`, `StokSales.jsx`.
 - Koleksi `etalase_bagian`; rute `/api/etalase/*`, `GET /api/pos/sections`; izin baru `etalase.view` / `etalase.update` (bawaan Admin, Manajer, Finance, MD).
 
 ## Bukti uji
-- Uji baru `test_GB_G5-B_{stok,sorotan,warna}.py` (33 lulus; hitungan stok dihitung tangan) dan layar `gbG5bEtalase.test.js` (13 lulus). Kode dan uji pertama ditulis bersamaan, jadi tahap
-  gagalnya tidak terbukti; untuk pencocokan nomor per artikel uji gagal lebih dulu, lalu lulus.
-- Uji lama terkait lulus: e-katalog (katalog, izin, halaman umum), Pending, pemenuhan, transit retur, izin bawaan, stok mitra, perkiraan makloon,
-  sapuan izin, peta endpoint; layar `stockFigures`, `uat24F5`, `roleReach`, `serverAccessReach`, `phase4R1`, dan semua uji `config`.
-  Dua uji tabel pagar (`test_G3A_T6::test_tabel_pagar_nol_basi…`, `test_G2C2_T5::test_SW03_tabel_nyata…`) merah dengan 14 baris yang sama di dasar cabang.
-- Uji lama terhadap server uji: `tests/test_uat24_f5.py -k p12` 3 lulus (Terlaris, unggulan lewat rute lama, rekomendasi).
-- Uji lama disesuaikan: `test_PRT9_izin_bawaan` (tiga izin baru gelombang ini dicatat), `roleReach` (+`etalase`).
-- Peramban, komputer 1366 px dan HP 390 px (sales, MD): etalase, rincian barang, "Pesan dari yang akan datang" sampai ringkasan checkout,
-  Sorotan Etalase (buat bagian berisi 3 barang, langsung tampil di katalog HP), Cocokkan Warna; tanpa galat dan tanpa geser samping. Sesudah bangun
-  layar terakhir hanya tanggal, urutan, dan lebar kolom kedatangan yang diubah; itu diperiksa dengan meniru kolomnya di peramban, belum dari hasil bangun.
-- Server uji: pesanan 100 kg atas barang berstok 0 dengan PO 350 kg → menunggu stok, kedatangan terikat 100 dan bebas 250; dibatalkan → bebas 350 lagi
-- Penjaga: 26 penjaga layar, izin, pengaturan, dan alokasi hijau. Yang merah (`verify_ui_standard`, `verify_auth_coverage`, `verify_list_export`,
-  `verify_to_list_bound`, `verify_qty_dual`, `verify_entity_label`, `verify_line_scope`, `verify_numeric_bounds`) sama dengan dasar cabang
+- Putaran 1: uji baru stok, sorotan, warna, dan layar etalase; uji lama terkait lulus. Tahap gagalnya waktu itu tidak terbukti kecuali untuk pencocokan nomor per artikel.
+- Putaran 2 (sesudah ditinjau), uji ditulis dulu dan gagal di kode lama: `test_GB_G5-B_ikatan.py` 9 dan `_stok.py` 1 gagal, lalu 25 lulus; layar
+  `gbG5bPasokan.test.js` 9 gagal, lalu 9 lulus. Uji lama terkait (Pending, lot, kota, BS, makloon, kiriman sebagian, transit): @@LAMA@@.
+- Balapan lewat HTTP di MongoDB asli, stok 0 dan bebas 350: dua akun memesan 350 bersamaan, 8 kali; selalu satu terikat 350 dan satu 0, bebas 0, lalu kembali
+  350 sesudah dibatalkan. Kode lama: dua-duanya diterima tanpa keterangan. Pesanan 550: terikat 350, belum ada pasokan 200.
+- @@PERAMBAN@@
+- @@JAGA@@
 
 ## Dampak ke fitur lain
 - `/api/pos/*` sekarang menolak pelanggan di luar cakupan sales dan tidak menampilkan barang khusus pelanggan/sales lain.
@@ -48,6 +48,9 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
 - Sorotan Etalase jadi menu sendiri karena tab Produk & Harga sudah di batasnya. Finance mendapat izin yang sama dengan Manajer.
 - Isi "Sorotan" lama dibaca langsung dari tanda di barang sampai isinya diubah di PT itu; sesudah itu berdiri sendiri.
 - Stok PT lain disebut terpisah dan tidak dijumlahkan ke "Tersedia", karena pemenuhannya lewat Admin Sales.
+- Pesanan yang melebihi pasokan tidak ditolak; yang belum ada pasokannya selalu disebut. Yang sudah terikat tidak direbut pesanan yang lebih tua; pesanan lama
+  yang belum terikat tetap dihitung di antrean lebih dulu daripada pesanan baru.
+- Katalog HP menampilkan 40 kartu per muat (tombol "Muat lebih banyak") supaya semua kartu yang tampil memakai harga pelanggan.
 ## Belum
 - **Usulan:** harga khusus per lokasi belum ada di mesin harga (urutannya sekarang: harga khusus disetujui, harga
   pelanggan, harga PT, harga umum). Perlu keputusan di mana harga lokasi diletakkan.
