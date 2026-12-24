@@ -21,13 +21,14 @@ jest.mock("../settings/entities/entityApi", () => ({
   listEntities: jest.fn(() => Promise.resolve([])),
   errText: (e, d) => d,
 }));
-jest.mock("../settings/entities/EntityList", () => () => <div data-testid="isi-entities" />);
-jest.mock("../settings/entities/AccountList", () => () => <div data-testid="isi-accounts" />);
+// G7-L6 — tiap bagian punya satu bilah sendiri: ikon ?, muat ulang, dan tombol utama dikirim sebagai prop ke isinya.
+jest.mock("../settings/entities/EntityList", () => (p) => <div data-testid="isi-entities">{p.bantuan}{p.aksi}</div>);
+jest.mock("../settings/entities/AccountList", () => (p) => <div data-testid="isi-accounts">{p.bantuan}{p.muatUlang}</div>);
 jest.mock("../settings/entities/RoleAccessPanel", () => (p) => (
   <div data-testid="isi-roles">{p.onOpenAccounts ? <button type="button" data-testid="isi-roles-buka-akun" onClick={p.onOpenAccounts} /> : null}</div>
 ));
-jest.mock("../settings/entities/RoleRealityPanel", () => () => <div data-testid="isi-role-reality" />);
-jest.mock("../settings/entities/EntityReadinessPanel", () => () => <div data-testid="isi-readiness" />);
+jest.mock("../settings/entities/RoleRealityPanel", () => (p) => <div data-testid="isi-role-reality">{p.bantuan}{p.muatUlang}</div>);
+jest.mock("../settings/entities/EntityReadinessPanel", () => (p) => <div data-testid="isi-readiness">{p.bantuan}{p.muatUlang}</div>);
 jest.mock("../settings/entities/EntityWizard", () => () => null);
 jest.mock("../settings/entities/EntityDetailDrawer", () => (p) => <div data-testid="isi-detail-pt">{p.entityId}</div>);
 jest.mock("../hr/AttendanceSetupView", () => (p) => <div data-testid={`isi-absen-${p.only}`} />);
@@ -155,21 +156,25 @@ describe("Perangkat & Penjadwal dipecah", () => {
   test("Pengingat Otomatis (only=jobs,runs): dua tab dalam, tanpa WhatsApp", async () => {
     route();
     await mount(<SchedulerView currentUser={ADMIN} only={["jobs", "runs"]} />);
-    expect(qa("sched-tab-")).toEqual(["sched-tab-jobs", "sched-tab-runs"]);
+    expect(qa("sched-tab-").filter((t) => !/-(count|bar)$/.test(t))).toEqual(["sched-tab-jobs", "sched-tab-runs"]);   // pilihan status baku, bukan bilah tab
     expect(q("sched-kpi-wa")).toBeNull();
     expect(q("sched-run-all")).not.toBeNull();
     expect(q("isi-wa")).toBeNull();
   });
 
-  test("WhatsApp (only=wa): tanpa bilah tab dalam, tanpa KPI & tombol job", async () => {
+  // G7-L6 — pengaturan sambungan dan riwayat pesan dulu bertumpuk dalam satu gulungan; sekarang dua pilihan.
+  test("WhatsApp (only=wa): Pengaturan lalu Riwayat pesan, tanpa KPI & tombol job", async () => {
     route();
     await mount(<SchedulerView currentUser={ADMIN} only={["wa"]} />);
-    expect(qa("sched-tab-")).toEqual([]);
+    expect(qa("sched-tab-").filter((t) => !/-(count|bar)$/.test(t))).toEqual(["sched-tab-wa", "sched-tab-wa-outbox"]);
+    expect(q("sched-tab-wa-outbox").textContent).toContain("2");   // jumlah pesan (dulu kartu `sched-kpi-wa`)
     expect(q("isi-wa")).not.toBeNull();
+    expect(q("isi-wa-outbox")).toBeNull();
+    await act(async () => { q("sched-tab-wa-outbox").click(); });
     expect(q("isi-wa-outbox")).not.toBeNull();
+    expect(q("isi-wa")).toBeNull();
     expect(q("sched-kpi-jobs")).toBeNull();
     expect(q("sched-run-all")).toBeNull();
-    expect(q("sched-kpi-wa")).not.toBeNull();
   });
 });
 
@@ -178,7 +183,7 @@ describe("U12 — kartu tautan di bawah daftar kartu pengaturan", () => {
   test("letak tiap tautan = nama menu tujuannya (breadcrumb menu)", () => {
     const all = Object.values(SETTINGS_LINKS).flat();
     expect(all.map((l) => l.view)).toEqual(["interco-transactions", "bank-accounts", "entity-masters", "md-warehouses",
-      "document-center"]);
+      "settings-rnd-team", "approval-rules", "document-center"]);
     all.forEach((l) => expect([l.view, l.where]).toEqual([l.view, breadcrumbFor(l.view, null, "admin").join(" › ")]));
   });
 

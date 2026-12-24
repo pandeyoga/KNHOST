@@ -2,24 +2,34 @@
  * DocNumberingView — KP-T5: Pengaturan › Dokumen & Notifikasi › **Penomoran Dokumen** (`docs/blueprint/unit/KP-T5.md`).
  *
  * Satu tabel untuk semua jenis nomor dokumen, per lapisan (Semua PT = aturan grup / satu PT): contoh nomor berikutnya
- * (dihitung server dari penghitung nyata), awalan, lebar angka, sisipan tanggal, kapan angka mulai lagi dari 1, deret
- * per PT atau bersama, dan sumber nilainya. Nilai bawaan = bentuk nomor yang terbit sebelum layar ini ada.
+ * (dihitung server dari penghitung nyata), sisipan tanggal, kapan angka mulai lagi dari 1, deret per PT atau bersama, dan
+ * sumber nilainya; awalan dan lebar angka ada di rincian. Nilai bawaan = bentuk nomor yang terbit sebelum layar ini ada.
+ * G7-L6 — yang tampil dulu hanya jenis yang berbeda dari bawaan; mencari selalu mencakup semua jenis.
  *
  * Baca `GET /api/doc-numbering?entity_id=` (izin `settings.view`). Ubah lewat pop-up: pratinjau tiga nomor
  * `POST /api/doc-numbering/preview` saat mengetik, simpan `PUT /api/doc-numbering/{kind}` (alasan wajib), kembalikan
  * `DELETE /api/doc-numbering/{kind}` — tombol hanya untuk pemegang `settings.manage` (`can(...)`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Hash, Pencil, RotateCcw } from "lucide-react";
+import { Pencil, RotateCcw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { askReason } from "../../../services/confirmService";
 import { can } from "../../../config/roles";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import { HelpTip } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
 import OkNotice from "../../../components/OkNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
+import StatusBadge from "../../../components/StatusBadge";
+import usePagedRows from "../../../hooks/usePagedRows";
 import { apiErrorText } from "../../../utils/apiError";
-import { SearchBox } from "../../../components/ListControls";
+import Rincian from "../Rincian";
 import { entityOptions, entityShortById } from "../../../utils/entityLabel";
 
 export const SEMUA_PT = "all";
@@ -41,10 +51,13 @@ export const SCOPE_OPTIONS = [
   { value: "per_pt", label: "Per PT" },
   { value: "bersama", label: "Bersama semua PT" },
 ];
-const label = (opts, v) => (opts.find((o) => o.value === (v || "")) || {}).label || "—";
+const label = (opts, v) => (opts.find((o) => o.value === (v || "")) || {}).label || "Tidak diketahui";
 export const tokenLabel = (v) => label(TOKEN_OPTIONS, v);
 export const resetLabel = (v) => label(RESET_OPTIONS, v);
 export const scopeLabel = (v) => label(SCOPE_OPTIONS, v);
+/** Berbeda dari bawaan = nilainya datang dari aturan semua PT atau khusus PT. */
+export const berbeda = (r) => r.source !== "bawaan";
+const NADA_SUMBER = { bawaan: "neutral", grup: "info", pt: "special" };
 export const HEAD_NOTE = "Perubahan hanya berlaku untuk dokumen baru. Nomor yang sudah terbit tidak berubah.";
 
 /** Isi `PUT`/`preview` dari draf pop-up (lebar sebagai angka; Deret hanya pada baris grup). */
@@ -53,14 +66,6 @@ export function bodyFromDraft(draft, layerAll) {
     date_token: draft.date_token || "", reset: draft.reset || "tidak" };
   if (layerAll && draft.scope) out.scope = draft.scope;
   return out;
-}
-
-function Skeleton() {
-  return (
-    <div className="mt-3 grid gap-2" data-testid="docnum-loading" aria-busy="true" aria-label="Memuat penomoran dokumen">
-      {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-7 rounded bg-kn-neutral-soft animate-pulse" />)}
-    </div>
-  );
 }
 
 function EditModal({ row, layer, layerAll, namaLapisan, onClose, onSaved }) {
@@ -108,32 +113,32 @@ function EditModal({ row, layer, layerAll, namaLapisan, onClose, onSaved }) {
   };
 
   return (
-    <FormModal open onClose={onClose} title={`Ubah format nomor · ${row.label}`} subtitle={`Berlaku untuk ${namaLapisan}`}
-      icon={Hash} testId="docnum-edit" onSubmit={simpan} submitLabel="Simpan" busy={busy} error={error}
+    <FormModal open onClose={onClose} title={`Ubah format nomor ${row.label}`} subtitle={`Berlaku untuk ${namaLapisan}`}
+      testId="docnum-edit" onSubmit={simpan} submitLabel="Simpan" busy={busy} error={error}
       submitTestId="docnum-edit-save">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="grid gap-1">
-          <span className="kicker">Awalan</span>
-          <input className="field font-mono" value={draft.prefix} maxLength={12} data-testid="docnum-edit-prefix"
+          <span className="form-label">Awalan</span>
+          <input className="field" value={draft.prefix} maxLength={12} data-testid="docnum-edit-prefix"
             onChange={(e) => set({ prefix: e.target.value.toUpperCase() })} />
         </label>
         <label className="grid gap-1">
-          <span className="kicker">Lebar angka</span>
+          <span className="form-label">Lebar angka</span>
           <input className="field" type="number" min="3" max="8" value={draft.width} data-testid="docnum-edit-width"
             onChange={(e) => set({ width: e.target.value })} />
         </label>
         <div className="grid gap-1">
-          <span className="kicker">Sisipan tanggal</span>
+          <span className="form-label">Sisipan tanggal</span>
           <KNSelect value={draft.date_token || ""} options={TOKEN_OPTIONS} onValueChange={(v) => set({ date_token: v || "" })}
             className="field" data-testid="docnum-edit-token" />
         </div>
         <div className="grid gap-1">
-          <span className="kicker">Mulai lagi dari 1</span>
+          <span className="form-label">Mulai lagi dari 1</span>
           <KNSelect value={draft.reset || "tidak"} options={RESET_OPTIONS} onValueChange={(v) => set({ reset: v || "tidak" })}
             className="field" data-testid="docnum-edit-reset" />
         </div>
         <div className="grid gap-1 sm:col-span-2">
-          <span className="kicker">Deret</span>
+          <span className="form-label">Deret</span>
           <KNSelect value={draft.scope} options={SCOPE_OPTIONS} disabled={!layerAll} onValueChange={(v) => set({ scope: v })}
             className="field" data-testid="docnum-edit-scope" />
           {!layerAll ? (
@@ -143,10 +148,10 @@ function EditModal({ row, layer, layerAll, namaLapisan, onClose, onSaved }) {
           ) : null}
         </div>
       </div>
-      <div className="mt-3 rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5" data-testid="docnum-edit-preview">
-        <p className="kicker mb-1">Tiga nomor berikutnya</p>
+      <div className="mt-3 rounded-md bg-kn-neutral-soft p-3" data-testid="docnum-edit-preview">
+        <p className="form-label mb-1">Tiga nomor berikutnya</p>
         {pvError ? <p className="text-fs-12 text-kn-danger-text" data-testid="docnum-edit-preview-error">{pvError}</p> : (
-          <p className="font-mono text-fs-13 text-kn-text">{(pv.samples || []).join(" · ") || "—"}</p>
+          <p className="text-fs-14 text-kn-text">{(pv.samples || []).join(", ") || "Belum ada contoh"}</p>
         )}
         {(pv.warnings || []).map((w) => (
           <p key={w} className="mt-1 text-fs-12 text-kn-warning-text" data-testid="docnum-edit-warning">{w}</p>
@@ -164,12 +169,15 @@ export default function DocNumberingView({ selectedEntity, entities = [], curren
   const [error, setError] = useState(null);
   const [edit, setEdit] = useState(null);
   const [cari, setCari] = useState("");
+  const [kelompok, setKelompok] = useState("");
+  const [semua, setSemua] = useState(false);
+  const [bukaKind, setBukaKind] = useState("");
   const [ok, setOk] = useState("");
   const [warnings, setWarnings] = useState([]);
 
   const layerAll = layer === SEMUA_PT;
   const canEdit = can(currentUser?.permissions, "settings", "manage");
-  const namaLapisan = layerAll ? "Semua PT (aturan grup)" : entityShortById(entities, layer, "PT terpilih");
+  const namaLapisan = layerAll ? "semua PT" : entityShortById(entities, layer, "PT terpilih");
   const opsiLapisan = useMemo(() => [{ value: SEMUA_PT, label: "Semua PT" },
     ...entityOptions(entities).filter((o) => o.value && o.value !== SEMUA_PT)], [entities]);
 
@@ -207,88 +215,63 @@ export default function DocNumberingView({ selectedEntity, entities = [], curren
 
   const rows = data?.rows || [];
   const kunciCari = cari.trim().toLowerCase();
-  const cocok = (r) => !kunciCari || `${r.label} ${r.format?.prefix || ""}`.toLowerCase().includes(kunciCari);
-  const groups = data?.groups || [];
+  const hanyaBeda = !semua && !kunciCari;
+  const tampil = rows.filter((r) => (!hanyaBeda || berbeda(r)) && (!kelompok || r.group === kelompok)
+    && (!kunciCari || `${r.label} ${r.format?.prefix || ""}`.toLowerCase().includes(kunciCari)));
+  const jumlahBeda = rows.filter(berbeda).length;
+  const { pageRows, pager } = usePagedRows(tampil, { pageSize: 25, testId: "docnum" });
+  const buka = rows.find((r) => r.kind === bukaKind);
+  const bisaKembali = (r) => (layerAll ? r.source === "grup" : r.source === "pt");
+  const Sumber = ({ r }) => <StatusBadge testId={`docnum-source-${r.kind}`} tone={NADA_SUMBER[r.source] || "neutral"} label={r.source_label} />;
+  const kolom = [
+    { key: "label", header: "Jenis dokumen", mobile: "title", render: (r) => <span className="font-semibold">{r.label}</span> },
+    { key: "next_preview", header: "Contoh nomor berikutnya", mobile: "subtitle", render: (r) => <span data-testid={`docnum-next-${r.kind}`}>{r.next_preview}</span> },
+    { key: "group", header: "Bagian", mobile: "field" },
+    { key: "date_token", header: "Sisipan tanggal", mobile: "field", render: (r) => tokenLabel(r.format.date_token) },
+    { key: "reset", header: "Mulai lagi dari 1", mobile: "field", render: (r) => resetLabel(r.format.reset) },
+    { key: "scope", header: "Deret", mobile: "field", render: (r) => scopeLabel(r.format.scope) },
+    { key: "source", header: "Sumber", mobile: "badge", render: (r) => <Sumber r={r} /> },
+  ];
+  const tombol = (r, di = "") => {
+    if (!canEdit || r.locked) return null;
+    return (
+      <>
+        {bisaKembali(r) ? <Button jenis={di ? "biasa" : "teks"} kecil={!di} icon={RotateCcw} testId={`docnum-reset-${r.kind}${di}`} onClick={() => { setBukaKind(""); kembalikan(r); }}>{layerAll ? "Kembali ke bawaan" : "Ikuti semua PT"}</Button> : null}
+        <Button jenis={di ? "utama" : "biasa"} kecil={!di} icon={Pencil} testId={`docnum-edit-${r.kind}${di}`} onClick={() => { setOk(""); setBukaKind(""); setEdit(r); }}>Ubah</Button>
+      </>
+    );
+  };
   return (
-    <div className="cfg-hub" data-testid="docnum-view">
-      <div className="cfg-toolbar">
-        <div className="cfg-scope-box" data-testid="docnum-scope-box">
-          <span className="cfg-scope-caption">Berlaku untuk</span>
-          <KNSelect value={layer} onValueChange={(v) => { setOk(""); setWarnings([]); setLayer(v || SEMUA_PT); }}
-            options={opsiLapisan} className="field cfg-select-sm" data-testid="docnum-scope" />
-        </div>
-        <p className="text-fs-12 text-kn-text-2" data-testid="docnum-head-note">{HEAD_NOTE}</p>
-      </div>
-      <p className="cfg-group-intro" data-testid="docnum-banner">
-        <Hash size={13} className="mr-1 inline align-[-2px] text-kn-action" aria-hidden="true" />
-        Menampilkan format untuk <b>{namaLapisan}</b>.
-        {layerAll ? " Baris di sini berlaku bagi PT yang tidak punya format khusus." : " Kolom Sumber menunjukkan asal nilainya."}
-      </p>
+    <div data-testid="docnum-view">
       {error ? <ErrorNotice message={error} onRetry={load} testId="docnum-error" /> : null}
-      {ok ? <OkNotice message={ok} testId="docnum-ok" /> : null}
-      {warnings.map((w) => <p key={w} className="text-fs-12 text-kn-warning-text" data-testid="docnum-warning">{w}</p>)}
-      {loading && !data ? <Skeleton /> : null}
-      {data ? (
-        <div className="mt-3 max-w-sm">
-          <SearchBox value={cari} onChange={setCari} placeholder="Cari jenis dokumen atau awalan" testId="docnum-search" />
-        </div>
-      ) : null}
-      {data && cari && !rows.some(cocok) ? (
-        <p className="mt-3 text-fs-13 text-kn-text-2" data-testid="docnum-search-empty">Tidak ada jenis dokumen yang cocok dengan “{cari}”.</p>
-      ) : null}
-      {data ? groups.map((g) => {
-        const baris = rows.filter((r) => r.group === g && cocok(r));
-        if (!baris.length) return null;
-        return (
-          <section key={g} className="section-card section-pad mt-3" data-testid={`docnum-group-${g}`}>
-            <h3 className="mb-2 text-fs-14 font-semibold">{g} <span className="text-fs-12 font-normal text-kn-text-2">· {baris.length} jenis</span></h3>
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap">
-                <thead>
-                  <tr>
-                    <th>Jenis dokumen</th><th>Contoh nomor berikutnya</th><th>Awalan</th><th>Lebar angka</th>
-                    <th>Sisipan tanggal</th><th>Mulai lagi dari 1</th><th>Deret</th><th>Sumber</th>
-                    <th className="col-sticky-end" aria-label="Aksi" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {baris.map((r) => (
-                    <tr key={r.kind} data-testid={`docnum-row-${r.kind}`} className={r.locked ? "text-kn-text-2" : ""}>
-                      <td>
-                        {r.label}
-                        {r.locked ? <span className="block text-fs-12 text-kn-text-2" data-testid={`docnum-locked-${r.kind}`}>{r.locked_note}</span> : null}
-                      </td>
-                      <td className="font-mono" data-testid={`docnum-next-${r.kind}`}>{r.next_preview}</td>
-                      <td className="font-mono">{r.format.prefix}</td>
-                      <td>{r.format.width}</td>
-                      <td>{tokenLabel(r.format.date_token)}</td>
-                      <td>{resetLabel(r.format.reset)}</td>
-                      <td className="whitespace-nowrap">{scopeLabel(r.format.scope)}</td>
-                      <td className="whitespace-nowrap" data-testid={`docnum-source-${r.kind}`}>{r.source_label}</td>
-                      <td className="col-sticky-end whitespace-nowrap">
-                        {canEdit && !r.locked ? (
-                          <>
-                            <button type="button" className="btn-secondary btn-sm" data-testid={`docnum-edit-${r.kind}`}
-                              onClick={() => { setOk(""); setEdit(r); }}>
-                              <Pencil size={12} /> Ubah
-                            </button>
-                            {(layerAll ? r.source === "grup" : r.source === "pt") ? (
-                              <button type="button" className="btn-secondary btn-sm ml-1" data-testid={`docnum-reset-${r.kind}`}
-                                onClick={() => kembalikan(r)}>
-                                <RotateCcw size={12} /> Kembalikan ke bawaan
-                              </button>
-                            ) : null}
-                          </>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        );
-      }) : null}
+      {ok ? <OkNotice message={ok} onDismiss={() => setOk("")} testId="docnum-ok" /> : null}
+      {warnings.map((w) => <p key={w} className="cfg-pita warn mb-2" data-testid="docnum-warning">{w}</p>)}
+      <ListToolbar testId="docnum-bilah" count={data ? `${tampil.length} jenis` : ""}>
+        <FilterSelect testId="docnum-scope" ariaLabel="Berlaku untuk" value={layer} options={opsiLapisan.map((o) => ({ key: o.value, label: o.label }))}
+          onChange={(v) => { setOk(""); setWarnings([]); setLayer(v || SEMUA_PT); }} />
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari jenis dokumen atau awalan" testId="docnum-search" />
+        <FilterSelect testId="docnum-tampil" ariaLabel="Tampilkan" value={semua ? "semua" : "beda"} onChange={(v) => setSemua(v === "semua")}
+          options={[{ key: "beda", label: "Yang berbeda dari bawaan", count: jumlahBeda }, { key: "semua", label: "Semua jenis", count: rows.length }]} />
+        <FilterSelect testId="docnum-kelompok" ariaLabel="Bagian" value={kelompok} onChange={setKelompok}
+          options={[{ key: "", label: "Semua bagian" }, ...(data?.groups || []).map((g) => ({ key: g, label: g }))]} />
+        <HelpTip testId="docnum-head-note" label="Tentang penomoran" text={HEAD_NOTE} />
+      </ListToolbar>
+      <ResponsiveTable testId="docnum" rows={pageRows} rowKey="kind" columns={kolom} loading={loading && !data} what="jenis dokumen"
+        rowTestId={(r) => `docnum-row-${r.kind}`} onRowClick={(r) => setBukaKind(r.kind)} activeKey={bukaKind} actions={canEdit ? (r) => tombol(r) : undefined}
+        footer={pager} filtered={!!(kunciCari || kelompok) && !(hanyaBeda && !jumlahBeda)} onReset={() => { setCari(""); setKelompok(""); }}
+        empty={(kunciCari || kelompok) && !(hanyaBeda && !jumlahBeda) ? null : (
+          <span data-testid="docnum-semua-bawaan">Semua nomor memakai bentuk bawaan.{" "}
+            <Button jenis="teks" testId="docnum-lihat-semua" onClick={() => setSemua(true)}>Tampilkan semua jenis</Button>
+          </span>
+        )} />
+      <DetailPopup open={!!buka} onClose={() => setBukaKind("")} title={buka?.label || ""} testId="docnum-rincian" maxWidth="max-w-xl"
+        badges={buka ? <StatusBadge tone={NADA_SUMBER[buka.source] || "neutral"} label={buka.source_label} /> : null} footer={buka ? tombol(buka, "-rincian") : null}>
+        {buka ? (
+          <Rincian isi={[["Contoh nomor berikutnya", buka.next_preview], ["Awalan", buka.format.prefix], ["Lebar angka", `${buka.format.width} angka`],
+            ["Sisipan tanggal", tokenLabel(buka.format.date_token)], ["Mulai lagi dari 1", resetLabel(buka.format.reset)], ["Deret", scopeLabel(buka.format.scope)],
+            buka.locked ? ["Keterangan", <span key="k" data-testid={`docnum-locked-${buka.kind}`}>{buka.locked_note}</span>] : null]} />
+        ) : null}
+      </DetailPopup>
       {edit ? (
         <EditModal row={edit} layer={layer} layerAll={layerAll} namaLapisan={namaLapisan} onClose={() => setEdit(null)}
           onSaved={async (saved) => {

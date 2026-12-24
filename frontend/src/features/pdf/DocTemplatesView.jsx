@@ -10,11 +10,13 @@
  * Alias `?view=doc-templates-basic` → tab dasar. Hak tulis dijaga server (izin `template`): manajer membaca.
  */
 import { useState } from "react";
-import { Eye, FileText, LayoutTemplate, Palette } from "lucide-react";
+import { Eye } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import LoadingLine from "../../components/LoadingLine";
 import PageTabs from "../../components/PageTabs";
-import DetailModal from "../../components/DetailModal";
-import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import useViewPreset from "../../hooks/useViewPreset";
 import { apiErrorText } from "../../utils/apiError";
 import { can, hiddenByRoleSetting } from "../../config/roles";
@@ -49,11 +51,10 @@ export default function DocTemplatesView({ currentUser, selectedEntity, entities
 
   return (
     <div className="grid gap-3" data-testid="doc-templates-view">
-      <DesktopOnlyNotice testId="settings-desktop-notice" what="Template Dokumen" />
       <PageTabs testId="doc-templates-tabs" value={tab} onChange={setTab} ariaLabel="Template Dokumen"
         tabs={[
-          { key: "dasar", label: "Kop & tata letak dasar", icon: LayoutTemplate },
-          { key: "desainer", label: "Desainer PDF", icon: Palette, hidden: !designerAllowed },
+          { key: "dasar", label: "Kop dan tata letak dasar" },
+          { key: "desainer", label: "Desainer PDF", hidden: !designerAllowed },
         ]} />
 
       {tab === "desainer" && designerAllowed ? (
@@ -61,34 +62,23 @@ export default function DocTemplatesView({ currentUser, selectedEntity, entities
       ) : (
         <EntityMasterKindPanel kind="document-templates" entities={entities} selectedEntity={selectedEntity}
           testId="doc-templates-basic-panel" showRibbon
-          hintOverride="Kop surat, kolom tabel, kertas, tanda tangan dan urutan bagian untuk cetak dasar Faktur. Surat Jalan kini dicetak per muatan dari Pusat Dokumen. Tiap badan usaha boleh punya salinan sendiri (nama, alamat, logo)."
+          hintOverride="Kop surat, kolom tabel, kertas, tanda tangan, dan urutan bagian untuk cetak dasar Faktur. Surat Jalan dicetak per muatan dari Pusat Dokumen. Tiap PT boleh punya salinan sendiri."
           renderForm={({ mode, values, setValues }) => (
             <DocTemplateForm values={values} setValues={setValues} lockType={mode === "edit"} />
           )}
           rowActions={(r) => (sampleOrder && r.is_active !== false ? (
-            <button type="button" className="secondary-button text-[11px]" data-testid={`doc-template-preview-${r.id}`}
-              title={`Pratinjau memakai pesanan ${sampleOrder.number || ""}`} onClick={() => openPreview(r)}>
-              <Eye size={12} /> Pratinjau
-            </button>
+            <Button kecil icon={Eye} testId={`doc-template-preview-${r.id}`}
+              title={`Pratinjau memakai pesanan ${sampleOrder.number || ""}`} onClick={() => openPreview(r)}>Pratinjau</Button>
           ) : null)} />
       )}
 
-      <DetailModal open={!!preview} onClose={() => setPreview(null)} framed size="lg" label="Pratinjau template"
-        testId="doc-template-preview">
-        <div className="mb-2 flex items-center gap-2 pr-6">
-          <FileText size={15} className="text-[#0058CC]" />
-          <h3 className="text-[13.5px] font-bold">Pratinjau · {preview?.name || "Template"}</h3>
-        </div>
-        {preview?.error ? (
-          <p className="rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#B91C1C]"
-            data-testid="doc-template-preview-error">{preview.error}</p>
-        ) : preview?.loading ? (
-          <p className="py-8 text-center text-[12px] text-[#6B6B73]">Memuat pratinjau…</p>
-        ) : (
-          <iframe data-testid="template-live-preview-frame" title="Pratinjau template"
-            className="h-[60dvh] w-full rounded-md border border-[#EFF0F2] bg-white" srcDoc={preview?.html || ""} />
-        )}
-      </DetailModal>
+      <DetailPopup open={!!preview} onClose={() => setPreview(null)} maxWidth="max-w-4xl" testId="doc-template-preview"
+        title={`Pratinjau ${preview?.name || "template"}`} subtitle={sampleOrder?.number ? `Contoh memakai pesanan ${sampleOrder.number}` : ""}>
+        {preview?.error ? <ErrorNotice message={preview.error} testId="doc-template-preview-error" />
+          : preview?.loading ? <LoadingLine />
+            : <iframe data-testid="template-live-preview-frame" title="Pratinjau template"
+              className="h-[60dvh] w-full rounded-md border border-kn-divider bg-white" srcDoc={preview?.html || ""} />}
+      </DetailPopup>
     </div>
   );
 }
