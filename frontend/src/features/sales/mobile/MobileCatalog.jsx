@@ -3,25 +3,30 @@ import { Search, ShoppingCart, PackageX, MapPin } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { MobileProductCard } from "../../pos/mobile/MobileProductCard";
 import { DeretanEtalase, PosRecommended } from "../../pos/PosHighlightStrips";
+import { idHargaKatalog } from "../../pos/hargaKartu";
 import { designSearchText, groupByTemplate, jualReguler, visibleToCustomer } from "../../../utils/variants";
 import MobileQuickView from "./MobileQuickView";
 import { formatCurrency } from "../../../utils/formatters";
 import { useEffectivePrices, pickPrice } from "../../../hooks/useEffectivePrices";
 import MobileCustomerBar from "./MobileCustomerBar";
+import Button from "../../../components/Button";
 import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
+
+const KARTU_PER_MUAT = 40;
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
   selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog }) {
   const [search, setSearch] = useState("");
+  const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan
   // UAT 24 Okt (P8) — stok per kota pilihan (gerbang "Mulai jualan").
   const [siteStock, setSiteStock] = useState(null);
   useEffect(() => {
     if (!city) { setSiteStock(null); return undefined; }
     let live = true;
-    axios.get(`${API}/pos/site-stock`, { params: { city, ...(entityId && entityId !== "all" ? { entity_id: entityId } : {}) } })
+    axios.get(`${API}/pos/site-stock`, { params: { city, ...(pt ? { entity_id: pt } : {}) } })
       .then((r) => { if (live) setSiteStock(r.data?.stock || {}); }).catch(() => { if (live) setSiteStock({}); });
     return () => { live = false; };
-  }, [city, entityId]);
+  }, [city, pt]);
   const [cat, setCat] = useState("all");
   const [activeGroup, setActiveGroup] = useState(null);
 
@@ -43,10 +48,12 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
 
   // F1b — harga efektif pelanggan (harga khusus → pelanggan → PT → umum) dalam SATU panggilan.
   const cartIds = (cart || []).map((i) => i.product.id).join(",");   // barang keranjang ikut ditanya harganya
-  const catalogIds = useMemo(() => [...new Set([...groups.slice(0, 40).flatMap((g) => g.variants.map((v) => v.id)),
-    ...cartIds.split(",").filter(Boolean)])], [groups, cartIds]);
+  // G5-B — kartu ditampilkan bertahap seperti di komputer, dan harga diminta untuk SEMUA kartu yang tampil.
+  const [tampil, setTampil] = useState(KARTU_PER_MUAT);
+  useEffect(() => { setTampil(KARTU_PER_MUAT); }, [q, cat, selectedCustomer?.id]);
+  const catalogIds = useMemo(() => idHargaKatalog(groups, tampil, cartIds.split(","), Infinity), [groups, tampil, cartIds]);
   const { priceMap } = useEffectivePrices({
-    customerId: selectedCustomer?.id || "", entityId,
+    customerId: selectedCustomer?.id || "", entityId: pt,
     productIds: catalogIds, delay: 450,
   });
 
@@ -91,8 +98,8 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
       </div>
 
       <div className="px-3 pt-3" style={{ paddingBottom: cartCount > 0 ? "104px" : "16px" }}>
-        {!loading && <PosRecommended entityId={entityId} customer={selectedCustomer} onAdd={onAdd} />}
-        {!loading && <DeretanEtalase entityId={entityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />}
+        {!loading && <PosRecommended entityId={pt} customer={selectedCustomer} onAdd={onAdd} />}
+        {!loading && <DeretanEtalase entityId={pt} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />}
         {loading ? (
           <div className="grid grid-cols-2 gap-2.5">
             {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-56 animate-pulse rounded-xl bg-[#ECEDF0]" />)}
@@ -105,10 +112,16 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
-            {groups.map((g) => (
+            {groups.slice(0, tampil).map((g) => (
               <MobileProductCard specialMap={priceMap} key={g.key} group={g} onOpen={handleOpen}
                 rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"} siteStock={siteStock} siteName={cityName} city={city} />
             ))}
+          </div>
+        )}
+        {!loading && groups.length > tampil && (
+          <div className="mt-3 text-center">
+            <p className="text-fs-12 tabular-nums text-kn-text-2">Menampilkan {tampil} dari {groups.length} produk</p>
+            <Button className="mt-2 w-full" onClick={() => setTampil((n) => n + KARTU_PER_MUAT)} testId="mobile-catalog-load-more">Muat lebih banyak</Button>
           </div>
         )}
       </div>
@@ -126,7 +139,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
       )}
 
       {activeGroup && (
-        <MobileQuickView specialMap={priceMap} group={activeGroup} entityId={entityId} onAdd={onAdd} customerId={selectedCustomer?.id || ""} city={city}
+        <MobileQuickView specialMap={priceMap} group={activeGroup} entityId={pt} onAdd={onAdd} customerId={selectedCustomer?.id || ""} city={city}
           rndEnforcement={data?.rnd_policy?.lifecycle_enforcement || "block"}
           allowRollPick={allowRollPick}
           onClose={() => setActiveGroup(null)} />

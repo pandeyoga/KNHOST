@@ -25,6 +25,7 @@ import SoApprovalsPanel from "./SoApprovalsPanel";
 import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM-T2 — cara bayar, rekening, kode bayar
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
 import OrderLotApproval from "./OrderLotApproval";   // G1-D — persetujuan toko atas lot berbeda
+import PasokanPesanan from "./PasokanPesanan";   // G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
 // FASE E-9 (E9.2 · US23/US24) — pita "diambil dari PT lain lewat KSC/IC-000xx".
 import OrderIntercoSupplyPanel from "./OrderIntercoSupplyPanel";
 import OrderTransferLinks from "./OrderTransferLinks";
@@ -245,18 +246,7 @@ export function OrderDetailPanel({
             <p className="text-fs-12 text-kn-warning-text mb-2">
               {kalimatKekurangan(sel)}
             </p>
-            <div className="space-y-1">
-              {(sel.backorders || []).filter((b) => Number(b.backorder_qty) > 0).map((b) => (
-                <div
-                  key={b.id || b.product_id}
-                  data-testid={`order-backorder-line-${b.product_id}`}
-                  className="flex items-center justify-between rounded bg-white px-2 py-1 text-fs-12"
-                >
-                  <span className="font-semibold text-kn-text truncate">{b.product_name || b.sku}</span>
-                  <span className="tabular-nums text-kn-warning-text font-bold shrink-0">{formatQty(b.backorder_qty)} menunggu</span>
-                </div>
-              ))}
-            </div>
+            <PasokanPesanan order={sel} testId="order-backorder-line" />
           </div>
         )}
 

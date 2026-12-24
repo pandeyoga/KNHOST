@@ -3,6 +3,7 @@
  *   Tersedia            = yang benar-benar bisa dipesan sekarang (aturan yang sama dengan pencadangan pesanan)
  *   Dipesan             = sudah untuk pesanan pelanggan
  *   Akan datang (bebas) = barang datang yang belum terikat pesanan mana pun, dengan perkiraan tanggal
+ * Yang ada di gudang = Tersedia + Dipesan + ditahan untuk makloon + belum bisa dipesan; dua yang terakhir ditulis di bawahnya.
  * Rinciannya per kota dan per kedatangan (nomor dokumen, tanggal). Angka dari `GET /api/stock/figures/{id}` bagian `sales`
  * (`backend/services/stok_sales.py`); layar tidak menghitung stok sendiri. Komputer dan HP memakai komponen ini.
  */
@@ -13,6 +14,7 @@ import Button from "./Button";
 import ErrorNotice from "./ErrorNotice";
 import ResponsiveTable from "./ResponsiveTable";
 import { formatDateShort, formatQty, todayWib } from "../utils/formatters";
+import { bagiPasokan, kalimatPasokan } from "../utils/pasokan";
 
 const SUMBER = { po: "Pesanan pembelian", transfer: "Pindah gudang", interco: "Dari PT lain", makloon: "Hasil makloon" };
 
@@ -60,8 +62,10 @@ function Angka({ label, nilai, ket, warna = "text-kn-text", testId }) {
   );
 }
 
-/** `stok` = hasil `useAngkaStok`. `rincian` = tabel kota & kedatangan langsung terbuka. `onPesanDatang` = tombol pesan. */
-export default function StokSales({ stok, rincian = false, onPesanDatang, testId = "stok-sales", className = "" }) {
+/** `stok` = hasil `useAngkaStok`. `rincian` = tabel kota & kedatangan langsung terbuka. `qty` = jumlah yang sedang diketik
+ *  (satuan dasar): bila melebihi yang tersedia, pembagiannya ditulis. `onPesanDatang(jumlah)` = tombol pesan, paling banyak
+ *  sejumlah yang masih bebas. */
+export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatang, testId = "stok-sales", className = "" }) {
   const [buka, setBuka] = useState(rincian);
   const { sales, unit = "", galat = "", muatUlang } = stok || {};
   if (galat) return <ErrorNotice message={galat} onRetry={muatUlang} testId={`${testId}-galat`} />;
@@ -71,6 +75,10 @@ export default function StokSales({ stok, rincian = false, onPesanDatang, testId
   const kota = sales.per_kota || [];
   const kedatangan = (sales.kedatangan || []).filter((k) => k.qty_bebas > 0 || k.qty_terikat > 0);
   const lain = sales.pt_lain || {};
+  const bagi = bagiPasokan(sales, qty);
+  const bisa = Math.round((bagi.stok + bagi.datang) * 100) / 100;
+  const lebih = bagi.ptLain + bagi.kurang > 0;
+  const { untuk_makloon: makloon = 0, tidak_bisa_dipesan: tertahan = 0, di_gudang: diGudang = 0 } = sales;
   return (
     <section data-testid={testId} className={`rounded-lg border border-kn-divider p-3 ${className}`.trim()}>
       <div className="grid grid-cols-3 divide-x divide-kn-divider">
@@ -81,9 +89,11 @@ export default function StokSales({ stok, rincian = false, onPesanDatang, testId
           ket={datang.qty > 0 ? `bebas, ${teksPerkiraan(datang.perkiraan)}` : "yang masih bebas"}
           warna={datang.qty > 0 ? "text-kn-action" : "text-kn-text"} />
       </div>
-      {sales.tidak_bisa_dipesan > 0 && (
+      {makloon + tertahan > 0 && (
         <p data-testid={`${testId}-tertahan`} className="mt-2 text-fs-12 text-kn-text-2">
-          {q(sales.tidak_bisa_dipesan)} lagi ada di gudang tetapi belum bisa dipesan (barang BS, sedang diperiksa, dipindah, atau disisihkan).
+          Di gudang {q(diGudang)}: {[tersedia.qty > 0 && `${q(tersedia.qty)} tersedia`, dipesan.qty > 0 && `${q(dipesan.qty)} dipesan`,
+            makloon > 0 && `${q(makloon)} ditahan untuk makloon`,
+            tertahan > 0 && `${q(tertahan)} belum bisa dipesan (barang BS, sedang diperiksa, dipindah, atau disisihkan)`].filter(Boolean).join(", ")}.
         </p>
       )}
       {(lain.tersedia > 0 || lain.akan_datang > 0) && (
@@ -91,9 +101,16 @@ export default function StokSales({ stok, rincian = false, onPesanDatang, testId
           PT lain di grup: {[lain.tersedia > 0 ? `tersedia ${q(lain.tersedia)}` : "", lain.akan_datang > 0 ? `akan datang ${q(lain.akan_datang)}` : ""].filter(Boolean).join(", ")}. Pemenuhannya lewat Admin Sales.
         </p>
       )}
+      {Number(qty) > bagi.stok && tersedia.qty + datang.qty + (lain.tersedia || 0) > 0 && (
+        <p data-testid={`${testId}-pembagian`} className={`mt-2 text-fs-13 font-semibold ${lebih ? "text-kn-warning-text" : "text-kn-text"}`}>
+          {q(qty)}: {kalimatPasokan(bagi, unit)}.
+        </p>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {onPesanDatang && datang.qty > 0 && (
-          <Button kecil icon={CalendarClock} onClick={onPesanDatang} testId={`${testId}-pesan-datang`}>Pesan dari yang akan datang</Button>
+          <Button kecil icon={CalendarClock} onClick={() => onPesanDatang(bisa)} testId={`${testId}-pesan-datang`}>
+            {lebih ? `Pesan ${q(bisa)} saja` : "Pesan dari yang akan datang"}
+          </Button>
         )}
         {!rincian && (kota.length > 0 || kedatangan.length > 0) && (
           <Button jenis="teks" kecil onClick={() => setBuka((b) => !b)} aria-expanded={buka} testId={`${testId}-rincian`}>
@@ -107,6 +124,8 @@ export default function StokSales({ stok, rincian = false, onPesanDatang, testId
             { key: "nama", header: "Kota", mobile: "title", render: (r) => (r.dipilih ? <b>{r.nama}</b> : r.nama) },
             { key: "tersedia", header: "Tersedia", align: "right", mobile: "amount", render: (r) => q(r.tersedia) },
             { key: "dipesan", header: "Dipesan", align: "right", render: (r) => q(r.dipesan) },
+            ...(makloon > 0 ? [{ key: "untuk_makloon", header: "Untuk makloon", align: "right", render: (r) => q(r.untuk_makloon) }] : []),
+            ...(tertahan > 0 ? [{ key: "tidak_bisa_dipesan", header: "Belum bisa dipesan", align: "right", render: (r) => q(r.tidak_bisa_dipesan) }] : []),
             { key: "akan_datang", header: "Akan datang", align: "right", render: (r) => q(r.akan_datang) },
             { key: "perkiraan", header: "Perkiraan", wrap: true, render: (r) => (r.akan_datang > 0 ? teksPerkiraan(r.perkiraan) : "–") },
           ]} />
