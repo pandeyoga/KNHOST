@@ -49,15 +49,6 @@ export function OutcomePill({ outcome }) {
   return <span className={`status-pill ${cls}`}>{label}</span>;
 }
 
-export function KpiTile({ label, value, sub, tone, testId }) {
-  return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-white p-3" data-testid={testId}>
-      <p className="text-[10.5px] uppercase font-semibold text-[#6B6B73] tracking-wide">{label}</p>
-      <p className={`text-[18px] font-bold tabular-nums mt-0.5 ${tone || "text-[#1C1C1E]"}`}>{value}</p>
-      {sub && <p className="text-[10.5px] text-[#9A9BA3] mt-0.5">{sub}</p>}
-    </div>
-  );
-}
 
 // UAT 24 Okt (audit UI tahap 2) — G2-08/G2-09: satu kamus metode bayar & kebijakan lot untuk form dan detail
 // (dulu detail menulis "Default: TEMPO", "Metode: tunai, tempo", "Prefer single lot").

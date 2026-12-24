@@ -114,7 +114,8 @@ describe("Piutang — judul kolom dari pengaturan, pencocokan ke saldo akun", ()
     await mount(<ARAgingView selectedEntity="ent_ksc" currentUser={{ permissions: {} }} />);
     expect(["current", "b1_30", "b31_60", "b61_90", "b90_plus"].map((k) => txt(`ar-aging-col-${k}`))).toEqual(
       ["Belum jatuh tempo", "1–15 hari", "16–45 hari", "46–90 hari", "> 90 hari"]);
-    expect(q("ar-aging-table").className).toContain("head-wrap");
+    expect(q("ar-aging-table").querySelector("table.data-table")).not.toBeNull();
+    await act(async () => { q("ar-aging-reconcile").click(); });   // G7-L4: pencocokan pindah ke jendela "Cocokkan buku besar"
     expect(txt("ar-aging-reconciliation")).toContain(
       "Piutang tercatat Rp 40.000 · Saldo akun piutang Rp 40.000 · Selisih Rp 0");
     expect(txt("ar-rec-note")).toBe("Piutang tercatat sama dengan saldo akun piutang per 15 November 2026.");
@@ -145,7 +146,7 @@ describe("Piutang — judul kolom dari pengaturan, pencocokan ke saldo akun", ()
     await mount(<ARAgingDetail detail={detail} customerId="cus1" loading={false} currentUser={{ permissions: {} }}
       onAccrue={() => {}} onRefresh={() => {}} onClose={() => {}} />);
     const pill = q("ar-detail-age-so1");
-    expect(pill.className).toContain("status-pill");
+    expect(pill.className).toContain("kn-badge");
     expect(pill.querySelector("svg")).not.toBeNull();
     expect(norm(pill.textContent)).toBe("Telat 45 hari");
     expect(q("ar-detail-lines-so1")).toBeNull();
@@ -153,12 +154,12 @@ describe("Piutang — judul kolom dari pengaturan, pencocokan ke saldo akun", ()
     expect(q("ar-detail-toggle-so1").getAttribute("aria-expanded")).toBe("true");
     const head = [...q("ar-detail-lines-table-so1").querySelectorAll("th")].map((th) => norm(th.textContent));
     // CR-T2 — kolom pertama "Tagihan" (baris kini juga uang muka dan baris rencana cicilan, bukan hanya surat jalan)
-    expect(head).toEqual(["Tagihan", "Tanggal", "Jatuh Tempo", "Nilai", "Terbayar", "Sisa", "Hari Lewat"]);
+    expect(head).toEqual(["Tagihan", "Tanggal", "Jatuh tempo", "Nilai (Rp)", "Terbayar (Rp)", "Sisa (Rp)", "Hari lewat"]);
     const sj = [...q("ar-line-so1-surat_jalan").querySelectorAll("td")].map((td) => norm(td.textContent));
     expect(sj[0]).toBe("SJ-001");
-    expect(sj.slice(3)).toEqual(["Rp 40.000", "Rp 0", "Rp 40.000", "45 hari"]);
+    expect(sj.slice(3)).toEqual(["40.000", "–", "40.000", "45 hari"]);
     const bd = [...q("ar-line-so1-belum_dikirim").querySelectorAll("td")].map((td) => norm(td.textContent));
-    expect([bd[0], bd[1], bd[2], bd[5], bd[6]]).toEqual(["Belum dikirim", "—", "—", "Rp 60.000", "—"]);
+    expect([bd[0], bd[1], bd[2], bd[5], bd[6]]).toEqual(["Belum dikirim", "–", "–", "60.000", "–"]);
   });
 });
 
@@ -252,7 +253,8 @@ describe("Hutang Pemasok — belum jatuh tempo dan pencocokan ke saldo akun huta
     await mount(<VendorBillsView currentUser={{ permissions: {} }} selectedEntity="ent_ksc" />);
     expect(txt("vb-summary-not-due")).toContain("Belum jatuh tempo");
     expect(txt("vb-summary-not-due")).toContain("Rp 100.000");
-    expect(txt("vb-summary-1-30")).toContain("Lewat 1–30 hari");
+    expect(txt("vb-summary-overdue")).toContain("Sudah lewat jatuh tempo");   // tiap kelompok umur: saringan Umur (uji polaUiPembelian)
+    await act(async () => { q("vb-reconcile").click(); });   // G7-L4: pencocokan di jendela "Cocokkan buku besar"
     expect(norm(q("vb-ap-reconciliation").querySelector("p").textContent)).toBe(
       "Tagihan belum lunas Rp 100.000 + Biaya masuk belum dibayar Rp 10.000 − Nota debit belum dipotong Rp 20.000 "
       + "= Rp 90.000 · Saldo akun hutang Rp 90.000");

@@ -78,11 +78,32 @@ async def _jejak(user: Dict[str, Any], aksi: str, doc: Dict[str, Any], data: Opt
                 scope_entity_id=doc.get("entity_id") or "")
 
 
+async def _buat_per_pt(payload: BklIn, user: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
+    """G3-A — satu catatan petugas → satu draf per PT pemilik roll. Semua PT diperiksa dulu sebelum draf pertama dibuat."""
+    from services.lingkup_gudang import pt_dari_roll, pt_isian
+    isi = payload.model_dump()
+    per_pt = await pt_dari_roll(ctx, [ln["roll_id"] for ln in isi["lines"]], aksi="mengeluarkan roll ini")
+    if not per_pt:   # draf kosong / roll tak dikenal → layanannya yang menjelaskan
+        per_pt = {pt_isian(ctx, "", "Tambahkan rollnya dulu, supaya tercatat ini barang PT mana."): []}
+    for pt in per_pt:
+        await _pagar_tulis(user, pt, payload.warehouse_id)
+    dokumen = []
+    for pt, rolls in per_pt.items():
+        baris = [ln for ln in isi["lines"] if ln["roll_id"] in rolls] if len(per_pt) > 1 else isi["lines"]
+        doc = await svc.create({**isi, "lines": baris}, user, pt)
+        await _jejak(user, "created", doc)
+        dokumen.append(await svc.tampil(doc))
+    return {**dokumen[0], "pecahan": [{k: d.get(k) for k in ("id", "number", "entity_id", "line_count")} for d in dokumen]}
+
+
 @router.post("/inventory/manual-issues")
 async def create_manual_issue(payload: BklIn, request: Request) -> Dict[str, Any]:
-    """Buat draf Barang Keluar Manual untuk PT aktif (draf tidak memesan roll)."""
+    """Buat draf Barang Keluar Manual untuk PT aktif (draf tidak memesan roll). Orang gudang (G3-A): PT = pemilik rollnya;
+    roll beberapa PT dipecah menjadi satu dokumen per PT, jawabannya dokumen pertama + `pecahan` (semua dokumennya)."""
     user = await require_permission(request, "inventory", "manual_out")
     ctx = await entity_ctx(request)
+    if ctx.lintas_pt_gudang:
+        return await _buat_per_pt(payload, user, ctx)
     if ctx.view_all or not ctx.active_entity_id:
         raise HTTPException(status_code=400, detail="Pilih satu PT di bilah atas sebelum mencatat Barang Keluar Manual.")
     await _pagar_tulis(user, ctx.active_entity_id, payload.warehouse_id)

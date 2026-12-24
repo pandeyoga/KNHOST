@@ -6,14 +6,19 @@
  * Sumber: `GET /api/credit-profile-requests?status=diajukan` (50 terbaru; jumlah total ditulis).
  */
 import { useCallback, useEffect, useState } from "react";
-import { Check, CircleSlash, Clock3, ShieldCheck, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
-import EntityScopeBanner from "../../components/EntityScopeBanner";
-import useListSearch from "../../hooks/useListSearch";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import ListToolbar from "../../components/ListToolbar";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
 import { can } from "../../config/roles";
 import { formatDate } from "../../utils/formatters";
+import { useHalaman } from "../finance/tabelUang";
+import CustomerExposureBox from "./CustomerExposureBox";
 import { ChangeLines, useCreditRequestActions } from "./creditProfileUi";
 
 const PAGE_SIZE = 50;
@@ -28,8 +33,12 @@ export default function CreditProfileRequestsPanel({ currentUser }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const srch = useListSearch(rows, (r) => `${r.customer_name} ${r.number} ${r.requested_by} ${r.reason} ${entityLabel(r.entity)}`,
-    { testId: "credit-requests", placeholder: "Cari pelanggan / nomor / pengaju…" });
+  const [cari, setCari] = useState("");
+  const [buka, setBuka] = useState(null);
+  const kata = cari.trim().toLowerCase();
+  const tampil = kata ? rows.filter((r) => `${r.customer_name} ${r.number} ${r.requested_by} ${r.reason} ${entityLabel(r.entity)}`
+    .toLowerCase().includes(kata)) : rows;
+  const h = useHalaman(tampil);
 
   const load = useCallback(async () => {
     if (!canView) return;
@@ -46,101 +55,80 @@ export default function CreditProfileRequestsPanel({ currentUser }) {
     }
   }, [canView]);
   useEffect(() => { load(); }, [load]);
-  const actions = useCreditRequestActions({ onDone: (m) => { setNotice(m); load(); }, onError: (m) => { setError(m); load(); } });
+  const actions = useCreditRequestActions({ onDone: (m) => { setBuka(null); setNotice(m); load(); },
+    onError: (m) => { setBuka(null); setError(m); load(); } });
 
   if (!canView) return null;
+  const ctx = buka ? { customerName: buka.customer_name, entityName: entityLabel(buka.entity) } : null;
+  const mati = buka && (Boolean(buka.blocked_reason) || actions.busyId === buka.id);
   return (
-    <div className="section-card mt-3" data-testid="credit-requests-panel">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <ShieldCheck size={16} className="text-kn-action" aria-hidden="true" />
-          <h2>Pengajuan perubahan kredit</h2>
-          <span className="status-pill bg-kn-warning-soft text-kn-warning-text" data-testid="credit-requests-count">
-            <Clock3 size={12} aria-hidden="true" />{total} menunggu
-          </span>
+    <div className="mt-3" data-testid="credit-requests-panel">
+      {notice && (
+        <div className="notice-bar success mb-2" data-testid="credit-requests-notice" role="status">
+          <span>{notice}</span><button type="button" className="icon-button" aria-label="Tutup" onClick={() => setNotice("")}>×</button>
         </div>
-      </div>
-      <div className="section-body">
-        <EntityScopeBanner testId="credit-requests-scope" className="mb-2" />
-        {notice && (
-          <div className="notice-bar success mb-2" data-testid="credit-requests-notice" role="status">
-            <span>{notice}</span><button type="button" className="icon-button" aria-label="Tutup" onClick={() => setNotice("")}><X size={14} /></button>
-          </div>
-        )}
-        <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="credit-requests-error" />
-        {!canApprove && total > 0 && (
-          <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="credit-requests-readonly">
-            Pengajuan ini berlaku setelah diputus pemegang akses memutus pengajuan kredit.
-          </p>
-        )}
-        {loading && !rows.length ? (
-          <p className="py-6 text-center text-fs-13 text-kn-text-2" data-testid="credit-requests-loading">Memuat pengajuan perubahan kredit…</p>
-        ) : !rows.length ? (
-          !error && <p className="py-6 text-center text-fs-13 text-kn-text-2" data-testid="credit-requests-empty">Tidak ada pengajuan perubahan kredit yang menunggu keputusan.</p>
-        ) : (
-          <>
-            {srch.toolbar}
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full" data-testid="credit-requests-table">
-                <thead>
-                  <tr>
-                    <th>Pelanggan</th><th>PT</th><th>Perubahan (lama → baru)</th><th>Diajukan</th>
-                    <th className="col-sticky-end">Keputusan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {srch.pageRows.map((r) => {
-                    const ctx = { customerName: r.customer_name, entityName: entityLabel(r.entity) };
-                    return (
-                      <tr key={r.id} data-testid={`credit-request-row-${r.id}`}>
-                        <td className="font-semibold">{r.customer_name}<br /><span className="text-fs-12 font-normal text-kn-text-2">{r.number}</span></td>
-                        <td>{entityLabel(r.entity)}</td>
-                        <td><ChangeLines req={r} /><p className="mt-0.5 text-fs-12 text-kn-text-2">Alasan: {r.reason}</p></td>
-                        <td className="whitespace-nowrap">{r.requested_by}<br /><span className="text-fs-12 text-kn-text-2">{formatDate(r.created_at)}</span></td>
-                        <td className="col-sticky-end">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {canApprove && (
-                              <>
-                                <button type="button" className="primary-button btn-sm" data-testid={`credit-request-approve-${r.id}`}
-                                  disabled={Boolean(r.blocked_reason) || actions.busyId === r.id} onClick={() => actions.approve(r, ctx)}>
-                                  <Check size={13} aria-hidden="true" />Setujui
-                                </button>
-                                <button type="button" className="danger-button btn-sm" data-testid={`credit-request-reject-${r.id}`}
-                                  disabled={Boolean(r.blocked_reason) || actions.busyId === r.id} onClick={() => actions.reject(r, ctx)}>
-                                  <X size={13} aria-hidden="true" />Tolak
-                                </button>
-                              </>
-                            )}
-                            {(canApprove || r.can_cancel) && (
-                              <button type="button" className="secondary-button btn-sm" data-testid={`credit-request-cancel-${r.id}`}
-                                disabled={actions.busyId === r.id} onClick={() => actions.cancel(r, ctx)}>
-                                <CircleSlash size={13} aria-hidden="true" />Batalkan
-                              </button>
-                            )}
-                          </div>
-                          {!canApprove && !r.can_cancel && (
-                            <span className="text-fs-12 text-kn-text-2">Menunggu pemutus</span>
-                          )}
-                          {canApprove && r.blocked_reason && (
-                            <p className="mt-1 max-w-[220px] text-fs-12 text-kn-text-2" data-testid={`credit-request-blocked-${r.id}`}>
-                              Anda yang mengajukan — rekan lain yang memutus.
-                            </p>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+      )}
+      <h2 className="mb-2 flex flex-wrap items-center gap-2 text-fs-16 font-semibold">Pengajuan perubahan kredit
+        <StatusBadge status="pending" label={`${total} menunggu`} testId="credit-requests-count" />
+      </h2>
+      {!canApprove && total > 0 && (
+        <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="credit-requests-readonly">
+          Pengajuan ini berlaku setelah diputus pemegang akses memutus pengajuan kredit.
+        </p>
+      )}
+      <ListToolbar testId="credit-requests-toolbar" count={loading ? "" : `${tampil.length} pengajuan`}>
+        <SearchInput value={cari} onChange={setCari} testId="credit-requests-search" placeholder="Cari pelanggan, nomor, atau pengaju" />
+      </ListToolbar>
+      <ResponsiveTable testId="credit-requests-table" rows={h.pageRows} rowTestId={(r) => `credit-request-row-${r.id}`}
+        loading={loading && !rows.length} error={error} onRetry={load} what="pengajuan perubahan kredit" onRowClick={setBuka}
+        activeKey={buka?.id} filtered={!!kata} onReset={() => setCari("")} cardFields={1}
+        empty={kata ? "Tidak ada pengajuan yang cocok." : "Tidak ada pengajuan perubahan kredit yang menunggu keputusan."}
+        columns={[
+          { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 240, render: (r) => <b className="font-semibold">{r.customer_name}</b> },
+          { key: "number", header: "Nomor", priority: 3 },
+          { key: "entity", header: "PT", priority: 2, render: (r) => entityLabel(r.entity) },
+          { key: "changes", header: "Perubahan", render: (r) => `${(r.changes || []).length} isian` },
+          { key: "reason", header: "Alasan", mobile: "subtitle", lebar: 260 },
+          { key: "requested_by", header: "Pengaju", priority: 1 },
+          { key: "created_at", header: "Diajukan", mobile: "amount", render: (r) => formatDate(r.created_at) },
+        ]}
+        actions={canApprove || rows.some((r) => r.can_cancel) ? (r) => (canApprove || r.can_cancel
+          ? <Button kecil testId={`credit-request-review-${r.id}`} onClick={() => setBuka(r)}>Tinjau</Button> : null) : undefined}
+        footer={tampil.length > 0 ? <PaginationBar {...h.bar} testId="credit-requests-pager" label="pengajuan" exportConfig={{ columns: [
+          { key: "customer_name", header: "Pelanggan" }, { key: "number", header: "Nomor" }, { header: "PT", get: (r) => entityLabel(r.entity) },
+          { header: "Perubahan (isian)", get: (r) => (r.changes || []).length, type: "int" }, { key: "reason", header: "Alasan" },
+          { key: "requested_by", header: "Pengaju" }, { key: "created_at", header: "Diajukan", type: "date" },
+        ], ...h.unduh, filename: "pengajuan-profil-kredit" }} /> : null} />
+      {total > rows.length && rows.length > 0 && (
+        <p className="mt-2 text-fs-13 text-kn-text-2" data-testid="credit-requests-more">
+          Menampilkan {rows.length} dari {total} pengajuan (terbaru dulu). Putuskan yang tampil untuk melihat sisanya.
+        </p>
+      )}
+
+      {buka && (
+        <DetailPopup open onClose={() => setBuka(null)} title={buka.customer_name} testId="credit-request-detail"
+          subtitle={`${buka.number} · ${entityLabel(buka.entity)}`}
+          footer={canApprove || buka.can_cancel ? (<>
+            <Button testId={`credit-request-cancel-${buka.id}`} disabled={actions.busyId === buka.id} onClick={() => actions.cancel(buka, ctx)}>Batalkan</Button>
+            {canApprove && <Button testId={`credit-request-reject-${buka.id}`} disabled={mati} onClick={() => actions.reject(buka, ctx)}>Tolak</Button>}
+            {canApprove && <Button jenis="utama" testId={`credit-request-approve-${buka.id}`} disabled={mati} onClick={() => actions.approve(buka, ctx)}>Setujui</Button>}
+          </>) : null}>
+          <div className="grid gap-4">
+            <div>
+              <p className="mb-1 text-fs-12 text-kn-text-2">Perubahan (lama → baru)</p>
+              <ChangeLines req={buka} />
             </div>
-            {total > rows.length && (
-              <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="credit-requests-more">
-                Menampilkan {rows.length} dari {total} pengajuan (terbaru dulu). Putuskan yang tampil untuk melihat sisanya.
-              </p>
+            <div><p className="text-fs-12 text-kn-text-2">Alasan</p><p className="text-fs-14">{buka.reason}</p></div>
+            <div><p className="text-fs-12 text-kn-text-2">Diajukan</p><p className="text-fs-14">{buka.requested_by} · {formatDate(buka.created_at)}</p></div>
+            {canApprove && buka.blocked_reason && (
+              <p className="notice-bar warning text-fs-13" data-testid={`credit-request-blocked-${buka.id}`}>
+                Anda yang mengajukan, jadi rekan lain yang memutus.</p>
             )}
-          </>
-        )}
-      </div>
+            {!canApprove && !buka.can_cancel && <p className="text-fs-13 text-kn-text-2">Menunggu pemutus.</p>}
+            {buka.customer_id && <CustomerExposureBox customerId={buka.customer_id} selectedEntity={buka.entity_id || buka.entity?.id} />}
+          </div>
+        </DetailPopup>
+      )}
     </div>
   );
 }

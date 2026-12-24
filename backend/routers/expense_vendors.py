@@ -43,7 +43,7 @@ class VendorKindIn(BaseModel):
 @router.get("/expense-vendors")
 async def list_expense_vendors(request: Request, status: str = None) -> Any:
     """Daftar pemasok non-produk (dipakai semua PT). Opt-in paginasi (?page/?page_size/?q)."""
-    await require_permission(request, "vendor_biaya", "view")
+    actor = await require_permission(request, "vendor_biaya", "view")
     query: Dict[str, Any] = dict(vk.Q_NON_PRODUK)
     if status:
         query["status"] = status
@@ -52,6 +52,12 @@ async def list_expense_vendors(request: Request, status: str = None) -> Any:
         if q:
             query = merge_query(query, build_search(q, ["name", "code", "npwp", "goods_type", "pic_name", "city"]))
         items, total = await fetch_page(db.suppliers, query, page, page_size, sort_field="name", sort_dir=1)
+        # G7-L4 — kolom "Sisa hutang" (dalam cakupan PT sesi), hanya bagi pemegang `expense_bill.view` seperti `per_pt` rincian.
+        if items and await has_permission(actor, "expense_bill", "view"):
+            from entity_scope import entity_ctx, resolve_list_scope
+            sq = resolve_list_scope("vendor_bills", {"supplier_id": {"$in": [v["id"] for v in items]}}, await entity_ctx(request), None)
+            sisa = await evs.sisa_per_pemasok(vk.saring_tagihan(sq, (vk.BIAYA,)))
+            items = [{**v, "outstanding": sisa.get(v["id"], 0)} for v in items]
         return envelope(items, total, page, page_size)
     return await db.suppliers.find(query, {"_id": 0}).sort("name", 1).to_list(1000)
 

@@ -25,9 +25,14 @@ TERMINAL_STATUSES = {"done", "dispatched", "completed", "cancelled"}
 
 
 @router.get("/wms/tasks")
-async def list_tasks(request: Request, response: Response, line: str = "", entity_id: str = "") -> List[Dict[str, Any]]:
+async def list_tasks(request: Request, response: Response, line: str = "", entity_id: str = "", jenis: str = "",
+                     kapan: str = "", dari: str = "", sampai: str = "", kota: str = "", pengantar: str = "",
+                     pemasok: str = "", cari: str = "", urut: str = "") -> List[Dict[str, Any]]:
     """FIX-5 (B3b LST-01) — tugas AKTIF s.d. 2.000 + riwayat selesai 200 terbaru (aturan lama KN-E50) — kini
-    jumlah sungguhan di header `X-Total-Count` (aktif + selesai) dan `X-Truncated` bila TUGAS AKTIF terpotong."""
+    jumlah sungguhan di header `X-Total-Count` (aktif + selesai) dan `X-Truncated` bila TUGAS AKTIF terpotong.
+
+    G3-A — `jenis` (inbound | outbound | sample_cut, dipakai HP gudang) = hanya tugas AKTIF jenis itu, membawa tanggal
+    kirim/datang, kota, dan pengantarnya, dengan saringan pekerjaan yang sama seperti layar komputer."""
     actor = await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     # FIX-1 (K-B1-01/02, B2a FLW-IN-07, B3a SCP-3) — pekerjaan fisik per GEDUNG dalam lokasi kerja, lintas PT yang
@@ -38,9 +43,28 @@ async def list_tasks(request: Request, response: Response, line: str = "", entit
     # pekerjaan staf woven). Tugas lama tanpa lini tetap terlihat.
     from services import line_scope as _lines
     query = _lines.narrow(query, actor, line)
+    if jenis:
+        from services import saringan_gudang as sg
+        if jenis not in sg.JENIS:
+            raise HTTPException(status_code=422, detail="Jenis tugas tidak dikenal.")
+        query = {"$and": [query, sg.JENIS[jenis]]}
     # KN-E50 — semua tugas AKTIF selalu ikut (tugas lama tak hilang dari HP); riwayat selesai dibatasi.
     done = ["completed", "cancelled", "dispatched"]
-    active = await db.wms_tasks.find({"$and": [query, {"status": {"$nin": done}}]}, {"_id": 0}) \
+    aktif = {"$and": [query, {"status": {"$nin": done}}]}
+    if jenis:
+        masuk = jenis == "inbound"
+        ids = await (sg.saring_datang(aktif, sg.SaringDatang(kapan=kapan, dari=dari, sampai=sampai, pemasok=pemasok,
+                                                             cari=cari, urut=urut)) if masuk else
+                     sg.saring_kirim(aktif, sg.SaringKirim(kapan=kapan, dari=dari, sampai=sampai, kota=kota,
+                                                           pengantar=pengantar, cari=cari, urut=urut)))
+        if ids is None:
+            ids = await db.wms_tasks.find(aktif, {"_id": 0, "id": 1}).sort("created_at", -1).to_list(None)
+            ids = [x["id"] for x in ids]
+        rows = await sg.halaman(ids, 0, 2000)
+        rows = await (sg.lengkapi_datang(rows) if masuk else sg.lengkapi_kirim(rows))
+        response.headers.update({"X-Total-Count": str(len(ids)), "X-Truncated": "1" if len(ids) > len(rows) else "0"})
+        return await _perkaya(rows)
+    active = await db.wms_tasks.find(aktif, {"_id": 0}) \
         .sort("created_at", -1).to_list(2000)
     closed = await db.wms_tasks.find({"$and": [query, {"status": {"$in": done}}]}, {"_id": 0}) \
         .sort("created_at", -1).to_list(200)
@@ -50,6 +74,11 @@ async def list_tasks(request: Request, response: Response, line: str = "", entit
     response.headers.update({"X-Total-Count": str(n_active + n_closed),
                              "X-Truncated": "1" if n_active > len(active) else "0",
                              "X-Closed-Total": str(n_closed)})
+    return await _perkaya(tasks)
+
+
+async def _perkaya(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Nama barang dan gudang, tanda tahan batal, label PT dan jenis tugas."""
     pids = list({t.get("product_id") for t in tasks if t.get("product_id")})
     wids = list({t.get("warehouse_id") for t in tasks if t.get("warehouse_id")})
     products = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1})
@@ -88,21 +117,23 @@ async def create_task(payload: WMSTaskCreate, request: Request) -> Dict[str, Any
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     # E4.1 — tugas gudang (terima/kirim) hanya di gudang yang boleh dipakai.
     from services import warehouse_scope_service as whscope
-    warehouse = await whscope.assert_usable(payload.warehouse_id, ctx.active_entity_id,
+    from services.lingkup_gudang import pt_isian   # G3-A — tugas manual: pemilik barang disebut bila PT-nya lebih dari satu
+    ent = pt_isian(ctx, payload.owner_entity_id) if ctx.lintas_pt_gudang else ctx.active_entity_id
+    warehouse = await whscope.assert_usable(payload.warehouse_id, ctx.pt_izin_gudang,
                                            action="membuat tugas gudang di sini")
     from services import location_scope
     await location_scope.assert_warehouse(actor, payload.warehouse_id, "membuat tugas gudang di sini")
     if payload.flow_type == "inbound":
         # KN-E17 — barang masuk manual (roll langsung available) tidak boleh melewati mode GRN.
         from services.config_resolver import value_of
-        if await value_of("receiving.mode", {"entity_id": ctx.active_entity_id or ""}) == "grn":
+        if await value_of("receiving.mode", {"entity_id": ent or ""}) == "grn":
             raise HTTPException(status_code=409, detail={
                 "code": "GRN_MODE",
                 "message": "Penerimaan di entitas ini memakai GRN. Buat Kedatangan Barang dari menu Gudang."})
     stages = FLOW_STAGES.get(payload.flow_type, ["created", "done"])
     task = {
         "id": new_id("wms"),
-        "entity_id": ctx.active_entity_id,
+        "entity_id": ent,
         "flow_type": payload.flow_type,
         "source_type": payload.source_type,
         "product_id": payload.product_id,
@@ -128,7 +159,8 @@ async def create_task(payload: WMSTaskCreate, request: Request) -> Dict[str, Any
     if payload.flow_type == "inbound":
         # Roll-as-SSOT (KN_15 §10): inbound manual MEMBUAT roll available (bukan $inc balance),
         # sehingga stok punya backing roll nyata (bisa dialokasi & tak drift saat rebuild).
-        owner = DEFAULT_ENTITY_ID if getattr(ctx, "view_all", False) else (ctx.active_entity_id or DEFAULT_ENTITY_ID)
+        owner = ent if ctx.lintas_pt_gudang else \
+            DEFAULT_ENTITY_ID if getattr(ctx, "view_all", False) else (ctx.active_entity_id or DEFAULT_ENTITY_ID)
         try:
             roll = await create_inbound_roll(
                 payload.product_id, payload.warehouse_id, owner, payload.quantity,
@@ -155,7 +187,8 @@ async def create_outbound_from_order(order_id: str, request: Request) -> List[Di
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))   # FIX-1 (G-SCOPE-01) — SO PT lain
+    from entity_scope import guard_doc   # FIX-1 (G-SCOPE-01) — SO PT lain; G3-A — orang gudang lewat kaitan fisiknya
+    await guard_doc(request, "sales_orders", order, strict=False)
     if order["status"] not in ["confirmed", "partially_picked", "picked", "partially_shipped"]:
         raise HTTPException(status_code=409, detail="Hanya order confirmed yang bisa dibuat outbound task")
     # Sub-fase 1.8 — idempotent via service (cegah duplikasi dgn auto-create saat confirm)

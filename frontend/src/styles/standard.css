@@ -77,6 +77,10 @@
 .kn-row-button { display: block; width: 100%; min-width: 0; min-height: 44px; border-radius: 6px; text-align: left; }
 .kn-row-button:hover:not(:disabled) { background: var(--kn-neutral-soft); }
 .kn-row-button:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: 1px; }
+/* Nama atau nomor yang bisa diklik di dalam sel tabel dan kalimat: ukuran huruf ikut tempatnya, tanpa bantalan. */
+.kn-tautan { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; padding: 0; border: 0; background: transparent; color: var(--kn-action); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.kn-tautan:hover { text-decoration: underline; }
+.kn-tautan:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: 1px; border-radius: 4px; }
 
 /* Penanda "minta inspeksi" di panel tugas penerimaan (keputusan pemilik 10 Nov, FIX-6). */
 .kn-inspect-row {

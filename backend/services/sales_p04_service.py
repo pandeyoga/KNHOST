@@ -309,6 +309,7 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
     lot_ctx = await ap.dari_pesanan(order)
     lot_acuan = await ap.lot_acuan(lot_ctx, product_id) if lot_ctx.wajib_satu else []
     lot_boleh = {*lot_acuan, *lot_ctx.disetujui(product_id)}
+    luar, kota = await ap.gudang_luar(lot_ctx), await ap.kota_ambil(lot_ctx)   # G1-D — ambil sendiri: hanya kota itu
     out, by_grade = [], {}
     for r in rolls:
         ref = r.get("reserved_ref") or {}
@@ -320,6 +321,8 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
             reasons.append(f"Sudah dikunci untuk {so_nums.get(ref.get('id')) or ref.get('type') or 'dokumen lain'}")
         elif r.get("status") not in ("available", "reserved"):
             reasons.append(STATUS_LABEL.get(r.get("status"), r.get("status")))
+        elif r.get("warehouse_id") in luar:
+            reasons.append(f"{(x := ap.kalimat_kota(luar[r['warehouse_id']], kota))[0].upper()}{x[1:]}")
         if r["id"] in picking:
             reasons.append("Sedang dalam pengambilan gudang")
         gr = required_grade_reason(item, r.get("grade") or "") or grade_block_reason(rule, r.get("grade") or "", line_is_bs)

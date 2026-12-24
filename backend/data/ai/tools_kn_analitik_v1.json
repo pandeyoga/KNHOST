@@ -447,7 +447,7 @@
  {
   "type": "function",
   "name": "list_records",
-  "description": "Ambil daftar baris rinci (bukan agregat). Kolom sudah dibatasi sesuai hak akses; data pribadi tidak pernah dikirim. inactive_customers = toko tanpa belanja yang melewati batas hari PT (pengaturan pelanggan.hari_tanpa_belanja; days kosong = batas PT) dengan kolom Pelanggan, Kota, Sales, Belanja terakhir, Hari tanpa belanja; saringan sales_person = pemegang toko.",
+  "description": "Ambil daftar baris rinci (bukan agregat). Kolom sudah dibatasi sesuai hak akses; data pribadi tidak pernah dikirim. inactive_customers = toko tanpa belanja yang melewati batas hari PT (pengaturan pelanggan.hari_tanpa_belanja; days kosong = batas PT) dengan kolom Pelanggan, Kota, Sales, Belanja terakhir, Hari tanpa belanja; saringan sales_person = pemegang toko. stok_barang = berapa yang bisa dipesan (Tersedia), sudah dipesan, dan akan datang yang masih bebas untuk barang di saringan product, per kota dan per kedatangan dengan perkiraan tanggal.",
   "strict": true,
   "parameters": {
    "type": "object",
@@ -481,6 +481,7 @@
       "slow_stock",
       "makloon_orders",
       "makloon_perkiraan",
+      "stok_barang",
       "pending_approvals"
      ]
     },

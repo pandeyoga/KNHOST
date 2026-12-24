@@ -41,7 +41,7 @@ export const PAGE_META = {
   "return-claims":        { kicker: "Retur",          title: "Klaim Retur ke Pemasok & Makloon" },   // RQC-T13
   "interco-returns":      { kicker: "Retur",          title: "Retur Antar-PT \u00b7 Keluar & Masuk" },
   "return-policies":      { kicker: "Pengaturan · Penjualan", title: "Kebijakan Retur Jual" },
-  "special-orders":       { kicker: "Penjualan",      title: "Pesanan Khusus (OD)" },
+  "special-orders":       { kicker: "Penjualan",      title: "Pesanan khusus" },
   // FASE E-7 (E7d) — permintaan barang antar badan usaha. Tanpa baris ini judul layar
   // jatuh ke cadangan "Kain Nusantara" / kicker "Workspace" (pengguna kehilangan konteks).
   "internal-requests":    { kicker: "Antar-PT", title: "Permintaan Internal (PIN)" },
@@ -63,6 +63,7 @@ export const PAGE_META = {
   "inspections":          { kicker: "Kualitas",       title: "SPK Inspeksi & QC (INS)" },
   "pricelist":            { kicker: "Produk & Harga", title: "Harga per PT" },
   "color-library":        { kicker: "Produk & Harga", title: "Pustaka Warna" },
+  "etalase":              { kicker: "Penjualan", title: "Sorotan Etalase" },   // G5-B
   "domain-registry":      { kicker: "Pengaturan · Sistem", title: "Kamus Aturan Kain" },
   "product-templates":    { kicker: "Produk & Harga", title: "Produk & Varian" },
   "approval-inbox":       { kicker: "Persetujuan",      title: "Pusat Persetujuan" },
@@ -114,7 +115,7 @@ export const PAGE_META = {
   "purchase-approval":    { kicker: "Persetujuan",      title: "Persetujuan Pembelian" },
   "cash-management":      { kicker: "Keuangan",       title: "Transaksi Kas" },
   "purchase-returns":     { kicker: "Retur",          title: "Retur ke Supplier (Nota Debit)" },
-  "vendor-bills":         { kicker: "Pembelian",      title: "Tagihan Supplier · 3-Way Matching" },
+  "vendor-bills":         { kicker: "Pembelian",      title: "Tagihan Pemasok" },
   "landed-cost":          { kicker: "Pembelian",      title: "Biaya Masuk (landed cost) · Alokasi HPP Roll" },
   "input-tax":            { kicker: "Keuangan \u00b7 Pajak", title: "Faktur Pajak Masukan · PPN Masukan & Rekap" },
   "rfq":                  { kicker: "Pembelian",      title: "RFQ / Penawaran · Tender & Banding Harga Supplier" },
@@ -167,21 +168,21 @@ export const PAGE_META = {
   "profitability":        { kicker: "Keuangan",       title: "Profitabilitas & Margin · Realisasi & Margin Katalog (HPP/WAC)" },
   "cashflow-forecast":    { kicker: "Keuangan",       title: "Proyeksi Arus Kas · Likuiditas" },
   "budget":               { kicker: "Keuangan",       title: "Anggaran vs Realisasi · Commitment Control" },
-  "bank-accounts":        { kicker: "Keuangan",       title: "Kas & Bank · Rekening & Saldo" },
+  "bank-accounts":        { kicker: "Keuangan",       title: "Rekening & Saldo" },
   // FASE G-8 — tanpa entri ini TopBar jatuh ke fallback "Workspace · Kain Nusantara"
   // sehingga pengguna kehilangan jejak posisinya (temuan penutupan fase).
-  "bank-reconciliation":  { kicker: "Keuangan",       title: "Kas & Bank · Rekonsiliasi Bank Otomatis" },
+  "bank-reconciliation":  { kicker: "Keuangan",       title: "Rekonsiliasi Bank" },
   "finance-cases":        { kicker: "Keuangan",       title: "Pusat Kasus Keuangan" },
   // FASE G-7 — tanpa entri ini TopBar jatuh ke fallback "Workspace · Kain Nusantara"
   // sehingga pengguna kehilangan jejak posisinya (pelajaran penutupan G-8).
   "contra-bons":          { kicker: "Pembelian",      title: "Kontrabon \u00b7 Siklus Tukar Faktur Supplier" },
-  "gr-ir":                { kicker: "Keuangan",       title: "GR/IR \u00b7 Barang Diterima Belum Ditagih" },   // PK-28
+  "gr-ir":                { kicker: "Keuangan",       title: "Barang Diterima Belum Ditagih" },   // PK-28
   "ap-by-supplier":       { kicker: "Keuangan",       title: "Hutang per Pemasok" },   // S5 (pelatihan 18 Nov)
   "expense-vendors":      { kicker: "Keuangan",       title: "Pemasok Non-produk" },    // G4-C (VB-1)
   "recurring-bills":      { kicker: "Keuangan",       title: "Tagihan Berulang" },      // G6-A (VB-3)
   "recurring-journals":   { kicker: "Akuntansi",      title: "Jurnal Berulang" },       // G6-A (VB-3)
   // FASE G-6 — antar-PT sebagai jual-beli (bukan pindah gudang).
-  "interco-transactions": { kicker: "Pembelian", title: "Transaksi Antar-PT \u00b7 Jual-Beli dalam Grup" },
+  "interco-transactions": { kicker: "Keuangan", title: "Transaksi Antar-PT \u00b7 Jual-Beli dalam Grup" },
   // KP-T9 — enam layar baru (bagian layar wadah lama yang dinaikkan menjadi tab hub Pengaturan).
   "settings-pt-profile":   { kicker: "Pengaturan · Perusahaan (PT)", title: "Profil PT" },
   "settings-pt-readiness": { kicker: "Pengaturan · Perusahaan (PT)", title: "Kesiapan PT" },
@@ -217,7 +218,7 @@ export const PAGE_META = {
   "vehicle-logs":         { kicker: "Aset & GA",      title: "Penggunaan & Biaya Kendaraan" },
   "fixed-assets":         { kicker: "Kas & Aset",     title: "Aset Tetap \u00b7 Penyusutan & Disposal" },
   "cs-pajak":             { kicker: "Keuangan \u00b7 Pajak", title: "Pajak (PPN & PPh)" },
-  "ar-aging":             { kicker: "Keuangan",       title: "AR / Piutang & Umur" },
+  "ar-aging":             { kicker: "Keuangan",       title: "Saldo & Umur Piutang" },
   "advance-report":       { kicker: "Keuangan",       title: "Uang Muka Pelanggan" },
   "store-credit":         { kicker: "Keuangan",       title: "Store Credit / Saldo Pelanggan" },
   "consolidation":        { kicker: "Keuangan",       title: "Konsolidasi Grup · Eliminasi Intercompany" },
@@ -244,7 +245,7 @@ export const PAGE_META = {
   "cs-design-gallery":    { kicker: "Desainer",       title: "Galeri Desain (Showcase)" },
   "cs-bi-sales":          { kicker: "Analitik (BI)",  title: "Dasbor Penjualan (Business Intelligence)" },
   "cs-bi-stock":          { kicker: "Analitik (BI)",  title: "Dasbor Stok (Business Intelligence)" },
-  "bi-finance":           { kicker: "Analitik (BI)",  title: "BI Keuangan · Tren, Rasio & Perbandingan PT" },
+  "bi-finance":           { kicker: "Keuangan",       title: "Analisis Keuangan" },
   "cs-bi-hrd":            { kicker: "Analitik (BI)",  title: "Dasbor BI SDM" },
   // MN-T1 — view baru (tab hub yang merender layar lama tanpa perubahan) + Kas Kecil (dulu id hub, kini pembungkus).
   "collection-worklist":  { kicker: "Keuangan \u00b7 Piutang", title: "Penagihan & Penerimaan \u00b7 Daftar Kerja Penagihan" },
@@ -256,11 +257,11 @@ export const PAGE_META = {
   "cash-holdings":        { kicker: "Keuangan \u00b7 Kas & Bank", title: "Titipan Sales \u00b7 Tunai yang Dipegang Sales & Setorannya" },
   // Kas & Bank 1 (Tugas 6)
   "fund-transfers":       { kicker: "Keuangan \u00b7 Kas & Bank", title: "Pindah Dana \u00b7 Antar Rekening Satu PT" },
-  "kas-per-rekening":     { kicker: "Keuangan \u00b7 Kas & Bank", title: "Akun per Rekening \u00b7 Pindah Saldo Kas" },
+  "kas-per-rekening":     { kicker: "Pengaturan \u00b7 Keuangan & Pajak", title: "Akun per Rekening \u00b7 Pindah Saldo Kas" },
   // Kas & Bank 3 (Tugas 4b)
   "cash-counts":          { kicker: "Keuangan \u00b7 Kas & Bank", title: "Opname Kas \u00b7 Hitung Fisik Rekening Tunai" },
   // Kas & Bank 4 (Tugas 4b)
-  "uang-muka-pemasok":    { kicker: "Keuangan \u00b7 Kas & Bank", title: "Pindah Saldo Uang Muka Pemasok \u00b7 Pisah dari Uang Muka Karyawan" },
+  "uang-muka-pemasok":    { kicker: "Pengaturan \u00b7 Keuangan & Pajak", title: "Uang Muka Pemasok \u00b7 Pisah dari Uang Muka Karyawan" },
 };
 
 // ROLE-HOME REGISTRY (F5) — landing per role

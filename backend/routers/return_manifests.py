@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, require_any_permission, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import cakupan_daftar, entity_ctx, pastikan_akses
 from pagination import build_search, envelope, get_page_params, merge_query
 from services import return_manifest_service as rms
 
@@ -51,6 +51,7 @@ class ManifestIn(BaseModel):
     driver: str = Field("", max_length=120)
     vehicle: str = Field("", max_length=40)
     note: str = Field("", max_length=500)
+    owner_entity_id: str = Field("", max_length=80)   # G3-A — PT pemilik kiriman (isian orang gudang)
 
 
 class CodesIn(BaseModel):
@@ -106,7 +107,8 @@ async def _pintu(request: Request, manifest_id: str) -> Tuple[Dict[str, Any], Di
     """Izin barang kiriman + kiriman ada + pagar PT dokumen + (peran pemilik) kiriman buatannya. → (pengguna, kiriman)."""
     user = await require_any_permission(request, PERMS)
     m = await rms.get(manifest_id)
-    assert_entity_access(m, rms.COLL, await entity_ctx(request))
+    from entity_scope import guard_doc
+    await guard_doc(request, rms.COLL, m, strict=False)   # G3-A — orang gudang: kiriman PT lain ke gudangnya
     if _terbatas(user) and m.get("created_by_id") != user.get("id"):
         raise HTTPException(status_code=403, detail=f"Kiriman {m['number']} bukan buatan Anda.")
     return user, m
@@ -130,7 +132,7 @@ async def _jejak(user: Dict[str, Any], aksi: str, m: Dict[str, Any], data: Optio
 async def list_manifests(request: Request, status: str = "", entity_id: Optional[str] = None) -> Dict[str, Any]:
     user = await require_any_permission(request, PERMS)
     page, page_size, q, _ = get_page_params(request, default_size=20)
-    flt = resolve_list_scope(rms.COLL, {}, await entity_ctx(request), entity_id)
+    flt = await cakupan_daftar(rms.COLL, {}, await entity_ctx(request), entity_id)
     if status.strip():
         flt["status"] = {"$in": [s for s in status.split(",") if s]}
     if _terbatas(user):
@@ -153,7 +155,11 @@ async def get_manifest(manifest_id: str, request: Request) -> Dict[str, Any]:
 async def create_manifest(payload: ManifestIn, request: Request) -> Dict[str, Any]:
     user = await require_any_permission(request, PERMS)
     ctx = await entity_ctx(request)
-    m = await rms.create(payload.model_dump(), user, ctx.active_entity_id)
+    pt, lintas = ctx.active_entity_id, ctx.lintas_pt_gudang
+    if lintas:   # G3-A — PT pemilik kiriman disebut di formulir bila petugasnya melayani lebih dari satu PT
+        from services.lingkup_gudang import pt_isian
+        pt = pt_isian(ctx, payload.owner_entity_id)
+    m = await rms.create(payload.model_dump(exclude={"owner_entity_id"}), user, pt, lintas_gudang=lintas)
     await _jejak(user, "created", m, {"origin": m["origin"]["kind"], "destination": m["destination_warehouse_id"]})
     return m
 
@@ -207,7 +213,7 @@ async def set_manifest_cost(manifest_id: str, payload: CostIn, request: Request)
     """Biaya kiriman & akun bayar (Finance) — jurnal sekali per revisi, dibagi per roll ke tiap retur."""
     user = await require_permission(request, "sales_return", "post_logistics")
     m = await rms.get(manifest_id)
-    assert_entity_access(m, rms.COLL, await entity_ctx(request))
+    await pastikan_akses(m, rms.COLL, await entity_ctx(request))
     m = await rms.set_cost(manifest_id, payload.amount, payload.vat_amount, payload.pay_account_code, user)
     await _jejak(user, "cost_set", m, {"amount": m["cost"]["amount"], "rev": m["cost"]["rev"],
                                        "gl_status": m.get("gl_status", "")})
@@ -221,7 +227,7 @@ async def mark_ongkir_billed(return_id: str, entry_id: str, payload: BilledIn, r
     ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     if not ret:
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
-    assert_entity_access(ret, "sales_returns", await entity_ctx(request))
+    await pastikan_akses(ret, "sales_returns", await entity_ctx(request))
     res = await rms.mark_billed(return_id, entry_id, payload.reference, user)
     await audit(user.get("name", ""), "sales_return_qc2_ongkir_billed", "sales_return", return_id,
                 {"entry_id": entry_id, "reference": payload.reference.strip()})

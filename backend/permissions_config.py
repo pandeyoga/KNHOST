@@ -1550,3 +1550,15 @@ for _role, _mods in G5A_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Gelombang besar G5-B (S5) — SOROTAN ETALASE (`/api/etalase/*`): `etalase.view` melihat susunan bagian sorotan PT-nya,
+# `etalase.update` membuat, mengubah, mengurutkan, mematikan, dan menghapusnya. Penerima bawaan: MD dan Manajer (+ Admin;
+# Finance setara Manajer, K-FIN-01, ditulis eksplisit). Hasilnya di kasir dibaca lewat `order.view`. Instalasi lama menerima
+# pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+G5B_DEFAULT_PAIRS = {r: {"etalase": ("view", "update")} for r in ("admin", "manager", "finance", "md")}
+for _role, _mods in G5B_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

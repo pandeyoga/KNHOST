@@ -141,6 +141,12 @@ async def _grade_varian_sweep_job():
     from services.grade_variant_service import sapu_ganti_varian_macet
     return await sapu_ganti_varian_macet()
 
+
+async def _perkiraan_pesanan_khusus_job() -> Dict[str, Any]:
+    """G6-A — tahap pesanan khusus yang lewat tanggalnya."""
+    from services.special_order_perkiraan import job_harian
+    return await job_harian()
+
 _owns_lock = False
 
 
@@ -191,6 +197,11 @@ JOBS: List[Dict[str, Any]] = [
                     "kedaluwarsa ditutup otomatis. Dulu dijalankan diam-diam saat daftar pesanan/dasbor dibuka.",
      "kind": "interval", "interval_minutes": 30, "fn": _reservation_expiry_job,
      "link": "orders"},
+    {"id": "special_order_perkiraan", "label": "Perkiraan Selesai Pesanan Khusus",
+     "description": "Hitung ulang perkiraan selesai pesanan khusus yang berjalan. Tahap yang lewat tanggalnya memundurkan "
+                    "perkiraan, dan sales pembuat pesanan diberi tahu sebabnya (sekali per kejadian).",
+     "kind": "daily", "hour": 7, "minute": 10, "fn": _perkiraan_pesanan_khusus_job,
+     "link": "special-orders"},
     {"id": "event_scan", "label": "Pindai Event Sistem",
      "description": "Stok menipis, reservasi mendekati kedaluwarsa, dan pesanan/PO menunggu persetujuan.",
      "kind": "interval", "interval_hours": 4, "fn": alerts.job_event_scan,
@@ -214,7 +225,7 @@ JOBS: List[Dict[str, Any]] = [
      "kind": "interval", "interval_hours": 2, "fn": ops.job_po_arrival,
      "link": "purchasing"},
     {"id": "backorder_ready", "label": "Barang Pendingan Siap",
-     "description": "Order dengan pendingan (backorder) yang stoknya sudah tersedia di gudang → beri tahu sales pemegang akun agar bisa follow-up pelanggan.",
+     "description": "Order dengan pendingan (backorder) yang stoknya sudah tersedia di gudang → beri tahu sales pemegang akun agar bisa follow-up pelanggan. Barang yang tiba saat pesanannya sedang disimpan orang lain juga dicoba diisi lagi di sini.",
      "kind": "interval", "interval_hours": 2, "fn": ops.job_backorder_ready,
      "link": "orders"},
     {"id": "ar_due_soon", "label": "Piutang Mendekati Jatuh Tempo",   # KP-T7 — hari pengingat kini pengaturan

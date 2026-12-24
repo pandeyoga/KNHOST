@@ -66,11 +66,17 @@ async def apply_global(products: List[Dict[str, Any]], entity_id: str = "",
     inc_so: Dict[str, float] = {}
     inc_rs: Dict[str, float] = {}
     inc_ent: Dict[str, float] = {}
-    for r in await sf.incoming_rows(ids, sources=("po", "interco")):
+    bebas_ent: Dict[str, float] = {}
+    from services import pasokan_bebas
+    for r in await pasokan_bebas.baris(ids):   # G5-B — terikat/bebas per JUMLAH (dulu satu PO terikat seluruhnya)
         pid = r["product_id"]
+        if entity_id and r["owner_entity_id"] == entity_id and pasokan_bebas.bisa_dijanjikan(r):
+            bebas_ent[pid] = bebas_ent.get(pid, 0.0) + r["qty_bebas"]   # = "Akan datang bebas" di `stok_sales`
+        if r["source"] not in ("po", "interco"):
+            continue
         if r["in_global"]:
-            tgt = inc_so if r["bound_so"] else inc_rs
-            tgt[pid] = tgt.get(pid, 0.0) + r["qty"]
+            inc_so[pid] = inc_so.get(pid, 0.0) + r["qty_terikat"]
+            inc_rs[pid] = inc_rs.get(pid, 0.0) + r["qty_bebas"]
         if entity_id and r["owner_entity_id"] == entity_id and r["in_atp"]:
             inc_ent[pid] = inc_ent.get(pid, 0.0) + r["qty"]
     figs = await sf.figures_for(ids, scope, segs) if scope is not None else {}
@@ -83,6 +89,7 @@ async def apply_global(products: List[Dict[str, Any]], entity_id: str = "",
             p["entity_roll_count"] = int(e["available_rolls"])
             p["entity_makloon_reserved_qty"] = e["makloon_reserved_qty"]
             p["entity_incoming_qty"] = round(inc_ent.get(p["id"], 0.0), 2)
+            p["entity_incoming_free_qty"] = round(bebas_ent.get(p["id"], 0.0), 2)
             if ent_name:
                 p["stock_entity_name"] = ent_name
         p.update({

@@ -206,4 +206,4 @@ async def test_layar_pemenuhan_ambil_sendiri_hanya_menawarkan_kota_itu(klien, db
     assert ln["own_available"] == 40 and [x["qty"] for x in ln["stock_elsewhere"]] == [60]
     assert "Ambil sendiri hanya dari Cirebon" in ln["city_note"], ln
     r = await klien.post(alamat, headers=h, json={"lines": [{"product_id": pid, "stock_qty": 60, "stock_roll_ids": [r60["id"]]}]})
-    assert r.status_code >= 400 and "tempat ambil" in r.text, r.text
+    assert r.status_code >= 400 and "mengambil sendiri di Cirebon" in r.text, r.text

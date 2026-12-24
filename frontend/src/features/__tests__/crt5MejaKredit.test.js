@@ -142,9 +142,13 @@ describe("Kredit & Plafon — enam antrean", () => {
     route({ "/credit-desk/summary": SUMMARY, "/credit-desk?menunggu_keputusan": MENUNGGU });
     mockPost.mockResolvedValue({ data: {} });
     await mount(desk(MGR));
-    expect(q("credit-desk-approve-cro_1").disabled).toBe(false);
+    // G7-L4: data kredit pelanggan tampil dulu di jendela "Tinjau", baru tombol putus.
+    await click(q("credit-desk-review-cpr_1"));
     expect(q("credit-desk-approve-cpr_1").disabled).toBe(true);
     expect(q("credit-desk-blocked-cpr_1").textContent).toBe("Pengaju tidak boleh memutus pengajuannya sendiri.");
+    await click(q("credit-desk-review-cro_1"));
+    expect(q("customer-exposure")).toBeTruthy();
+    expect(q("credit-desk-approve-cro_1").disabled).toBe(false);
     await click(q("credit-desk-approve-cro_1"));
     expect(text()).toContain("Toko A · Kanda · Rp");   // konfirmasi menyebut pelanggan, PT, nominal (N5)
   });
@@ -154,10 +158,10 @@ describe("Kredit & Plafon — enam antrean", () => {
       "/credit-desk?ditahan": { items: [], total: 0, page: 1, page_size: 25 } });
     await mount(desk(MGR));
     await pilih(q("credit-desk-chips"), "ditahan");
-    expect(q("credit-desk-empty").textContent).toBe("Tidak ada pekerjaan di antrean ini.");
+    expect(q("credit-desk-table-ditahan-empty").textContent).toContain("Tidak ada pekerjaan di antrean ini.");
     route({ "/credit-desk/summary": SUMMARY, "/credit-desk?jatuh_tempo": new Error("jaringan") });
     await pilih(q("credit-desk-chips"), "jatuh_tempo");
-    expect(q("credit-desk-error")).toBeTruthy();
+    expect(q("credit-desk-table-jatuh_tempo-error")).toBeTruthy();
     expect(text()).toContain("Coba lagi");
   });
 
@@ -166,6 +170,7 @@ describe("Kredit & Plafon — enam antrean", () => {
       "/credit-desk?menunggu_keputusan": { ...MENUNGGU, combined: true } });
     await mount(desk(MGR, "all"));
     expect(q("credit-desk-combined-note").textContent).toContain("gabungan, belum dieliminasi");
+    await click(q("credit-desk-row-cro_1"));
     expect(q("credit-desk-approve-cro_1").disabled).toBe(true);
   });
 

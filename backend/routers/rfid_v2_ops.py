@@ -9,7 +9,7 @@ riwayat versi (izin lihat layar); aturan radio pemilik di `services/rfid_v2_radi
 from fastapi import APIRouter, Query, Request
 
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx
+from entity_scope import entity_ctx, pastikan_akses
 from routers.rfid_v2 import _operator_device, _payload
 from services import rfid_v2_health as health
 from services import rfid_v2_latch as latch
@@ -37,7 +37,7 @@ async def _source_scope(request, source_type, source_id):
     name, doc = await sources.source_document(ref)
     if not doc:
         service.fail(404, 'SOURCE_NOT_FOUND', 'Dokumen tidak ditemukan.')
-    assert_entity_access(doc, name, ctx)
+    await pastikan_akses(doc, name, ctx)
     return ref, doc
 
 

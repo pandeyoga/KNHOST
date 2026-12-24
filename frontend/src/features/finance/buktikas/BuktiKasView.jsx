@@ -169,7 +169,7 @@ export function GabungBuktiModal({ selectedEntity, onClose, onDone }) {
           <CashAccountField entityId={selectedEntity} value={accountId} onChange={setAccountId} onState={setAccState}
             testId="bukti-kas-gabung-account" />
           <div className="grid gap-1.5">
-            <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Arah</label>
+            <label className="text-fs-12 font-bold text-kn-text-2">Arah</label>
             <KNSelect data-testid="bukti-kas-gabung-arah" className="field" value={arah} onValueChange={setArah} options={ARAH} />
           </div>
         </div>

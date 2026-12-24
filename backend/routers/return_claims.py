@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, pastikan_akses, resolve_list_scope
 from pagination import build_search, envelope, get_page_params, merge_query
 from services import return_supplier_claim_service as svc
 
@@ -64,7 +64,7 @@ async def _klaim(request: Request, claim_id: str, user: Dict[str, Any]) -> Dict[
     """Klaim ada + pagar PT dokumen + (peran pemilik) klaim atas pesanannya."""
     from routers.sales_returns import _own_returns
     k = await svc.get(claim_id)
-    assert_entity_access(k, svc.COLL, await entity_ctx(request))
+    await pastikan_akses(k, svc.COLL, await entity_ctx(request))
     if _terbatas(user) and not await db[svc.COLL].count_documents(await _own_returns({"id": k["id"]}, user)):
         raise HTTPException(status_code=404, detail="Klaim tidak ditemukan")
     return k

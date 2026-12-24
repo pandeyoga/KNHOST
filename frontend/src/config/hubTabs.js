@@ -100,7 +100,7 @@ export const HUB_TABS = {
     // mereka (barang sudah diterima tapi faktur supplier belum datang).
     { view: "contra-bons",       label: "Kontrabon",             roles: ["admin", "manager", "warehouse"] },
     // PK-28 (IV-03) — sisa GR/IR per PO + umur + kliring. Finance lewat ROLE_NAV (lihat; kliring butuh accounting.manage).
-    { view: "gr-ir",             label: "GR/IR (Diterima Belum Ditagih)", roles: ["admin", "manager"] },
+    { view: "gr-ir",             label: "Barang Belum Ditagih", roles: ["admin", "manager"] },
     // S5 (pelatihan 18 Nov, permintaan pemilik "hutang piutang per pihak") — hutang dikelompokkan per pemasok + bayar
     // satu/beberapa tagihan (pasangan Piutang › Saldo & Umur). Finance di `roles` langsung (lihat & bayar, K-17).
     { view: "ap-by-supplier",    label: "Hutang per Pemasok",    roles: ["admin", "manager", "finance"] },
@@ -209,18 +209,13 @@ export const HUB_TABS = {
     { view: "cash-holdings",     label: "Titipan Sales",         roles: ["admin", "manager", "finance"] },
     // Kas & Bank 1 (Tugas 6) — pindah uang antar rekening satu PT (setor tunai, isi kas kecil, antar bank): `cash.*`.
     { view: "fund-transfers",    label: "Pindah Dana",           roles: ["admin", "manager", "finance"] },
-    // Kas & Bank 1 (Tugas 6) — alat pindah saldo kas ke akun buku besar per rekening (sekali per PT, `accounting.manage`).
-    // Tab TERSEMBUNYI (batas enam tab L3; alat sekali pakai): dibuka dari Rekening & Saldo, antrean persetujuan, dan
-    // Posting Gagal; bilah tab menyorot Rekening & Saldo.
-    { view: "kas-per-rekening",  label: "Akun per rekening",     roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "bank-accounts" },
+    // G7-L4 — alat sekali pakai "Akun per Rekening" (`kas-per-rekening`) dan "Uang Muka Pemasok" (`uang-muka-pemasok`) pindah
+    // ke Pengaturan › Keuangan & Pajak. Alamatnya sama: tautan dari Rekening & Saldo, Kas Kecil, antrean persetujuan, dan
+    // Posting Gagal tetap membukanya.
     // Kas & Bank 3 (Tugas 4b) — opname kas (hitung fisik rekening tunai, selisih disetujui orang kedua; `cash.*`). Tab
     // TERSEMBUNYI (batas enam tab L3): dibuka dari kartu rekening tunai di Rekening & Saldo, Meja Keuangan ("Opname kas
     // jatuh tempo"), Pusat Persetujuan, notifikasi; bilah tab menyorot Rekening & Saldo.
     { view: "cash-counts",       label: "Opname Kas",            roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "bank-accounts" },
-    // Kas & Bank 4 (Tugas 4b) — alat pindah saldo uang muka pemasok per PT ke akunnya sendiri (sekali per PT,
-    // `accounting.manage`). Tab TERSEMBUNYI (batas enam tab L3; alat sekali pakai, pola Akun per rekening): dibuka dari
-    // Kas Kecil › Uang muka terbuka, antrean persetujuan, dan Posting Gagal; bilah tab menyorot Kas Kecil.
-    { view: "uang-muka-pemasok", label: "Pindah saldo uang muka pemasok", roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "petty-cash" },
   ],
   "tax-hub": [
     { view: "tax-invoices",      label: "Faktur Keluaran",       roles: ["admin", "manager"] },
@@ -232,10 +227,6 @@ export const HUB_TABS = {
   "ledger": [
     { view: "general-ledger",    label: "Jurnal",                roles: ["admin", "manager"] },
     { view: "chart-of-accounts", label: "Bagan Akun",            roles: ["admin", "manager"] },
-    // G4-B T5 (keputusan pemilik B12) — jalan ke alat pindah saldo kas per rekening dari menu Akuntansi (peran ber-Akuntansi
-    // tanpa Kas & Bank). View yang SAMA dengan tab tersembunyi Kas & Bank › Akun per rekening (hub utamanya; dibuka dari
-    // Rekening & Saldo); syarat server tetap `accounting.manage`. Bilah tab mengikuti menu yang sedang dibuka (`hubForView`).
-    { view: "kas-per-rekening",  label: "Akun per Rekening",     roles: ["admin", "manager", "finance"] },
     // G6-A (VB-3) — templat jurnal berulang (akrual, beban dibayar di muka — M19): draf usulan jurnal tiap bulan.
     // Server: `accounting.view` (buat/ubah `accounting.create`).
     { view: "recurring-journals", label: "Jurnal Berulang",      roles: ["admin", "manager", "finance"] },
@@ -405,6 +396,11 @@ export const HUB_TABS = {
     // D-02 — satu editor kategori (lapis global → PT + pemilih akun COA).
     { view: "expense-categories", label: "Kategori Beban",        roles: ["admin", "manager"] },
     { view: "bank-recon-rules",  label: "Bank",                  roles: ["admin", "manager"] },
+    // G7-L4 — dua alat pindah saldo sekali per PT (Kas & Bank 1 Tugas 6; Kas & Bank 4 Tugas 4b), dulu di Kas & Bank dan Buku
+    // Besar. Syarat server tetap `accounting.manage` (`VIEW_ACTION_REQUIREMENTS`), jadi peran Akuntansi tanpa Kas & Bank
+    // tetap sampai ke sini (keputusan pemilik B12).
+    { view: "kas-per-rekening",  label: "Akun per Rekening",     roles: ["admin", "manager", "finance"] },
+    { view: "uang-muka-pemasok", label: "Uang Muka Pemasok",     roles: ["admin", "manager", "finance"] },
   ],
   "settings-hr": [
     { view: "settings-cfg-hr",   label: "Aturan SDM & Penggajian", roles: ["admin", "manager"] },

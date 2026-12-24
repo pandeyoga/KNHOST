@@ -4,6 +4,7 @@ import { formatCurrency } from "../../utils/formatters";
 import QtyDual from "../../components/QtyDual";
 import { variantLabel } from "../../utils/variants";
 import ProductColorChip from "../../components/ProductColorChip";
+import TitikWarna from "../../components/TitikWarna";
 
 const LIFECYCLE = { produksi: ["Produksi", "pill-success"], sampling: ["Sampling", "pill-warning"], konsep: ["Konsep", "pill-muted"], arsip: ["Arsip", "pill-muted"] };
 
@@ -16,7 +17,7 @@ export const VariantCard = ({ variant: v, active, stock, onSelect }) => {
   const kinds = approved.reduce((acc, m) => ({ ...acc, [m.kind]: (acc[m.kind] || 0) + 1 }), {});
   return <button type="button" data-testid={`catalog-select-${v.id}`} className={`variant-card${active ? " active" : ""}`} onClick={onSelect} aria-pressed={active}>
     <span className="variant-card-thumb">{src ? <img src={src} alt={variantLabel(v)} loading="lazy" /> : <ImageOff size={18} strokeWidth={1.2} />}
-      {v.color_hex && <i className="variant-card-dot" style={{ background: v.color_hex }} title={v.color_name || v.color} />}</span>
+      <TitikWarna barang={v} nama={v.color_name || v.color} ukuran={12} className="absolute bottom-1.5 left-1.5" /></span>
     <span className="variant-card-body">
       <span className="variant-card-sku">{v.sku}</span>
       {v.color_ref && <ProductColorChip product={v} compact className="mt-0.5" />}

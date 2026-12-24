@@ -358,6 +358,9 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
         "approval_reason": appr["approval_reason"], "price_deviation": appr["price_deviation"],
         "outstanding": round(max(grand_total - paid - returned, 0), 2),
         "version": new_version, "updated_at": now_iso(),
+        # G6-A — tanggal kirim resmi yang baru menggantikan perkiraan yang pernah diisi Pembelian.
+        **({"perkiraan_selesai": "", "perkiraan_alasan": reason, "perkiraan_at": now_iso()}
+           if new_eta != (po.get("expected_delivery_date") or "") else {}),
     }
     note = f"{reason} · {len(changes)} perubahan"
     tl = timeline_entry("amended", f"PO diamandemen → v{new_version}", amendment["amended_by"],

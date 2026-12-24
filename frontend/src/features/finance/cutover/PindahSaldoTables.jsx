@@ -8,6 +8,7 @@
  * saldo buku kasnya (selisih = akun − buku kas, pemeriksa "saldo per rekening = buku kas"), angka yang dipindah saat
  * disetujui; akun kas lama = saldo sekarang. Kolom "Dipindah dari" / "Sisa" (hitungan pindah) tidak dipakai di sana.
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { formatCurrency } from "../../../utils/formatters";
 import { jenisKas } from "./cutoverShared";
 
@@ -15,7 +16,7 @@ const rp = (v) => formatCurrency(Number(v) || 0);
 
 export function AkunTujuan({ r }) {
   return (
-    <span data-testid={`ps-target-${r.id}`}>
+    <span className="whitespace-normal" data-testid={`ps-target-${r.id}`}>
       <span className="font-mono">{r.akun_tujuan}</span>{r.akun_tujuan_nama ? ` · ${r.akun_tujuan_nama}` : ""}
       {r.akun_tujuan_baru && <span className="block text-fs-12 text-kn-text-2">sub-akun baru, dibuat saat disiapkan</span>}
     </span>
@@ -25,7 +26,7 @@ export function AkunTujuan({ r }) {
 function DaftarAsal({ asal }) {
   if (!(asal || []).length) return <span className="text-kn-text-2">—</span>;
   return (
-    <ul className="grid gap-0.5">
+    <ul className="grid gap-0.5 whitespace-normal">
       {asal.map((a) => (
         <li key={a.akun} className="text-fs-12">
           <span className="font-mono">{a.akun}</span>{a.nama ? ` ${a.nama}` : ""} · <span className="tabular-nums">{rp(a.jumlah)}</span>
@@ -35,14 +36,13 @@ function DaftarAsal({ asal }) {
   );
 }
 
-function SelSelisih({ r, testId }) {
+function Selisih({ r, testId }) {
   const selisih = Number(r.selisih) || 0;
   const ada = Math.abs(selisih) >= 0.005;
   return (
-    <td className={`text-right tabular-nums ${ada ? "font-semibold text-kn-warning-text" : "text-kn-text-2"}`}
-      data-testid={`${testId}-diff-${r.id}`}>
+    <span className={`tabular-nums ${ada ? "font-semibold text-kn-warning-text" : "text-kn-text-2"}`} data-testid={`${testId}-diff-${r.id}`}>
       {ada ? rp(selisih) : "—"}
-    </td>
+    </span>
   );
 }
 
@@ -51,39 +51,17 @@ export function TabelRekening({ pv, testId = "ps-accounts" }) {
   if (!rows.length) return <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-empty`}>PT ini belum punya rekening.</p>;
   const aktif = Boolean(pv?.aktif);
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table head-wrap w-full" data-testid={testId}>
-        <thead>{aktif ? (
-          <tr>
-            <th>Rekening</th><th>Akun buku besar</th><th className="text-right">Saldo akun</th>
-            <th className="text-right">Saldo buku kas</th><th>Dipindah saat disetujui</th>
-            <th className="text-right">Selisih akun − buku kas</th>
-          </tr>
-        ) : (
-          <tr>
-            <th>Rekening</th><th>Akun buku besar tujuan</th><th className="text-right">Saldo buku kas</th>
-            <th>Dipindah dari</th><th className="text-right">Selisih</th>
-          </tr>
-        )}</thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} data-testid={`${testId}-row-${r.id}`}>
-              <td className="min-w-[160px]">
-                <span className="font-semibold">{r.nama}</span>
-                <span className="block text-fs-12 text-kn-text-2">{jenisKas(r.cash_type)}{r.aktif === false ? " · nonaktif" : ""}</span>
-              </td>
-              <td className="min-w-[180px]">
-                {aktif && !r.akun_tujuan ? <span className="text-kn-text-2" data-testid={`ps-target-${r.id}`}>Belum punya akun rekening</span> : <AkunTujuan r={r} />}
-              </td>
-              {aktif && <td className="text-right tabular-nums" data-testid={`${testId}-gl-${r.id}`}>{rp(r.saldo_akun_tujuan)}</td>}
-              <td className="text-right tabular-nums">{rp(r.saldo_buku)}</td>
-              <td className="min-w-[160px]"><DaftarAsal asal={r.asal} /></td>
-              <SelSelisih r={r} testId={testId} />
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId={testId} rows={rows} rowTestId={(r) => `${testId}-row-${r.id}`} what="rekening" columns={[
+      { key: "nama", header: "Rekening", mobile: "title", lebar: 220, render: (r) => <span className="font-semibold">{r.nama}</span> },
+      { key: "jenis", header: "Jenis", mobile: "subtitle", render: (r) => `${jenisKas(r.cash_type)}${r.aktif === false ? " · nonaktif" : ""}` },
+      { key: "tujuan", header: aktif ? "Akun buku besar" : "Akun buku besar tujuan", wrap: true, render: (r) => (aktif && !r.akun_tujuan
+        ? <span className="text-kn-text-2" data-testid={`ps-target-${r.id}`}>Belum punya akun rekening</span> : <AkunTujuan r={r} />) },
+      aktif && { key: "saldo_akun", header: "Saldo akun", align: "right",
+        render: (r) => <span className="tabular-nums" data-testid={`${testId}-gl-${r.id}`}>{rp(r.saldo_akun_tujuan)}</span> },
+      { key: "saldo_buku", header: "Saldo buku kas", align: "right", mobile: "amount", render: (r) => <span className="tabular-nums">{rp(r.saldo_buku)}</span> },
+      { key: "asal", header: aktif ? "Dipindah saat disetujui" : "Dipindah dari", wrap: true, render: (r) => <DaftarAsal asal={r.asal} /> },
+      { key: "selisih", header: aktif ? "Selisih akun − buku kas" : "Selisih", align: "right", render: (r) => <Selisih r={r} testId={testId} /> },
+    ]} />
   );
 }
 
@@ -114,44 +92,18 @@ export function KasTanpaRekening({ pv }) {
 export function TabelAkunLama({ pv }) {
   const rows = pv?.akun_lama || [];
   if (!rows.length) return null;
-  if (pv?.aktif) {
-    return (
-      <div className="overflow-x-auto">
-        <table className="data-table w-full" data-testid="ps-old-accounts">
-          <thead><tr><th>Akun kas lama</th><th className="text-right">Dipindah saat disetujui</th>
-            <th className="text-right">Saldo sekarang</th></tr></thead>
-          <tbody>
-            {rows.map((a) => (
-              <tr key={a.akun} data-testid={`ps-old-${a.akun}`}>
-                <td><span className="font-mono">{a.akun}</span>{a.nama ? ` · ${a.nama}` : ""}</td>
-                <td className="text-right tabular-nums">{rp(a.dipindah)}</td>
-                <td className="text-right tabular-nums">{rp(a.saldo)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-1 text-fs-12 text-kn-text-2">Saldo sekarang = kas yang dicatat tanpa dokumen kas rekening dan kas
-          lama tanpa rekening; tetap di akun lama.</p>
-      </div>
-    );
-  }
+  const aktif = Boolean(pv?.aktif);
+  const uang = (key, header, mobile) => ({ key, header, mobile, align: "right", render: (a) => <span className="tabular-nums">{rp(a[key])}</span> });
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table w-full" data-testid="ps-old-accounts">
-        <thead><tr><th>Akun kas lama</th><th className="text-right">Saldo</th><th className="text-right">Dipindah</th>
-          <th className="text-right">Sisa</th></tr></thead>
-        <tbody>
-          {rows.map((a) => (
-            <tr key={a.akun} data-testid={`ps-old-${a.akun}`}>
-              <td><span className="font-mono">{a.akun}</span>{a.nama ? ` · ${a.nama}` : ""}</td>
-              <td className="text-right tabular-nums">{rp(a.saldo)}</td>
-              <td className="text-right tabular-nums">{rp(a.dipindah)}</td>
-              <td className="text-right tabular-nums">{rp(a.sisa)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-1 text-fs-12 text-kn-text-2">Sisa = kas yang dicatat tanpa dokumen kas rekening; tetap di akun lama.</p>
+    <div>
+      <ResponsiveTable testId="ps-old-accounts" rows={rows} rowKey="akun" rowTestId={(a) => `ps-old-${a.akun}`} what="akun kas lama" columns={[
+        { key: "akun", header: "Akun kas lama", mobile: "title", render: (a) => <><span className="font-mono">{a.akun}</span>{a.nama ? ` · ${a.nama}` : ""}</> },
+        ...(aktif ? [uang("dipindah", "Dipindah saat disetujui"), uang("saldo", "Saldo sekarang", "amount")]
+          : [uang("saldo", "Saldo", "amount"), uang("dipindah", "Dipindah"), uang("sisa", "Sisa")]),
+      ]} />
+      <p className="mt-1 text-fs-12 text-kn-text-2">{aktif
+        ? "Saldo sekarang = kas yang dicatat tanpa dokumen kas rekening dan kas lama tanpa rekening; tetap di akun lama."
+        : "Sisa = kas yang dicatat tanpa dokumen kas rekening; tetap di akun lama."}</p>
     </div>
   );
 }
@@ -162,20 +114,11 @@ export function TabelJurnal({ pv }) {
   // Kas & Bank 4 — rencana jurnal pindah saldo uang muka pemasok tanpa keterangan per baris: kolomnya tidak dipasang kosong.
   const ket = rows.some((b) => b.description);
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table w-full" data-testid="ps-journal">
-        <thead><tr><th>Akun</th>{ket && <th>Keterangan</th>}<th className="text-right">Debit</th><th className="text-right">Kredit</th></tr></thead>
-        <tbody>
-          {rows.map((b, i) => (
-            <tr key={`${b.account_code}-${i}`}>
-              <td className="whitespace-nowrap"><span className="font-mono">{b.account_code}</span>{b.account_name ? ` · ${b.account_name}` : ""}</td>
-              {ket && <td className="text-fs-12 text-kn-text-2">{b.description}</td>}
-              <td className="text-right tabular-nums">{b.debit ? rp(b.debit) : ""}</td>
-              <td className="text-right tabular-nums">{b.credit ? rp(b.credit) : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId="ps-journal" rows={rows} rowKey={(b, i) => `${b.account_code}-${i}`} what="baris jurnal" columns={[
+      { key: "akun", header: "Akun", mobile: "title", render: (b) => <><span className="font-mono">{b.account_code}</span>{b.account_name ? ` · ${b.account_name}` : ""}</> },
+      ket && { key: "description", header: "Keterangan", mobile: "subtitle", wrap: true, render: (b) => b.description || "" },
+      { key: "debit", header: "Debit", align: "right", render: (b) => (b.debit ? <span className="tabular-nums">{rp(b.debit)}</span> : "–") },
+      { key: "credit", header: "Kredit", align: "right", render: (b) => (b.credit ? <span className="tabular-nums">{rp(b.credit)}</span> : "–") },
+    ]} />
   );
 }

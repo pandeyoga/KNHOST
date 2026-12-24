@@ -10,7 +10,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, require_any_permission, audit, has_permission
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
-from entity_scope import entity_ctx, pt_dokumen, resolve_list_scope, resolve_scope_ids
+from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen, resolve_scope_ids
 from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
                      ReturnInspectComplete, SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
@@ -70,7 +70,7 @@ async def list_returns(
         q.update(opv.list_filter(status or ""))
     if order_id:    q["order_id"]    = order_id
     if return_type: q["return_type"] = return_type
-    q = resolve_list_scope("sales_returns", q, ctx, entity_id)
+    q = await cakupan_daftar("sales_returns", q, ctx, entity_id)
     q = line_scope.narrow(q, user, line, field=line_scope.LINES_FIELD)   # FASE L
     q = await _own_returns(q, user, mine)
 
@@ -114,7 +114,7 @@ async def sales_return_status_counts(request: Request,
     base: Dict[str, Any] = {"return_type": return_type} if return_type else {}
     if operator:
         base.update(opv.list_filter(""))   # F-11-layar — sama dengan daftar operator (RQC-T10: + qc2 per tahap barang)
-    base = resolve_list_scope("sales_returns", base, ctx, entity_id)
+    base = await cakupan_daftar("sales_returns", base, ctx, entity_id)
     base = line_scope.narrow(base, user, line, field=line_scope.LINES_FIELD)
     base = await _own_returns(base, user, mine)
     if q:
@@ -252,7 +252,7 @@ async def eligible_orders(request: Request, entity_id: Optional[str] = None) -> 
         {"$group": {"_id": "$order_id", "q": {"$sum": "$items.quantity_returned"}}}])}
     open_ids = [oid for oid, qty in shipped.items() if oid and qty - claimed.get(oid, 0.0) > EPS]
     ctx = await entity_ctx(request)
-    query = resolve_list_scope("sales_orders", {"order_type": {"$ne": "sample"}, "id": {"$in": open_ids}}, ctx, entity_id)
+    query = await cakupan_daftar("sales_orders", {"order_type": {"$ne": "sample"}, "id": {"$in": open_ids}}, ctx, entity_id)
     query = sales_ownership.apply_scope(query, actor, None)
     query = line_scope.narrow(query, actor, "", field=line_scope.LINES_FIELD)
     query = merge_query(query, build_search(qs, ["number", "customer_name"]))
@@ -683,7 +683,7 @@ async def settle_return(
     if payload.return_warehouse_id:   # E4.1 — barang retur masuk ke gudang yang sah
         from services import warehouse_scope_service as whscope
         await whscope.assert_usable(payload.return_warehouse_id,
-                                   existing.get("entity_id") or ctx.active_entity_id,
+                                   "all" if ctx.lintas_pt_gudang else existing.get("entity_id") or ctx.active_entity_id,
                                    action="menerima barang retur di sini",
                                    field_label="Gudang retur")
     if payload.outcome == st.OUTCOME_NEGO and not (payload.payout or "").strip():
@@ -1135,7 +1135,7 @@ async def create_purchase_return_from_sales_return(
     if payload.warehouse_id:   # E4.1 — roll cacat keluar dari gudang yang sah
         from services import warehouse_scope_service as whscope
         await whscope.assert_usable(payload.warehouse_id,
-                                   existing.get("entity_id") or ctx.active_entity_id,
+                                   "all" if ctx.lintas_pt_gudang else existing.get("entity_id") or ctx.active_entity_id,
                                    action="mengembalikan barang dari sini")
     try:
         pr = await pr_svc.create_from_sales_return(
@@ -1348,7 +1348,7 @@ async def scan_return_journey(return_id: str, payload: JourneyScanPayload, reque
         raise HTTPException(status_code=404, detail="Retur tidak ditemukan")
     await owner_scope.pagari(ret, "sales_returns", ctx)
     from services import warehouse_scope_service as whscope
-    ent = ret.get("entity_id") or ctx.active_entity_id
+    ent = "all" if ctx.lintas_pt_gudang else (ret.get("entity_id") or ctx.active_entity_id)
     await whscope.assert_usable(payload.warehouse_id, ent, action="menscan barang retur di sini", field_label="Gudang scan")
     if payload.stage == "dispatched":
         if not payload.to_warehouse_id:

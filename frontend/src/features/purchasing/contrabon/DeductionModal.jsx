@@ -133,17 +133,17 @@ export default function DeductionModal({ cb, meta, onClose, onSaved, onError }) 
 
       <div className="space-y-3">
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Jenis potongan</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Jenis potongan</label>
           <KNSelect data-testid="cb-deduction-kind" value={kind}
             onValueChange={(v) => { setKind(v); setRefId(""); setAmount(""); setReason(""); }}
             options={kinds.map((k) => ({ value: k.kind, label: k.label }))} className="field" />
           {spec && (
-            <p className="mt-1 flex items-start gap-1 rounded-md bg-[#F2F7FF] px-2 py-1.5 text-[11px] text-[#1C1C1E]">
+            <p className="mt-1 flex items-start gap-1 rounded-md bg-kn-neutral-soft px-2 py-1.5 text-fs-12 text-kn-text">
               <Info size={11} className="mt-[2px] shrink-0" /> {spec.help}
             </p>
           )}
           {spec && !spec.posts_gl && (
-            <p className="mt-1 text-[10px] text-[#B26A00]">
+            <p className="mt-1 text-fs-12 text-kn-warning-text">
               Tidak dijurnal ulang — jurnalnya sudah lahir di dokumen sumbernya. Di sini ia
               diterapkan sebagai pelunasan non-kas pada faktur.
             </p>
@@ -152,14 +152,14 @@ export default function DeductionModal({ cb, meta, onClose, onSaved, onError }) 
 
         {spec?.needs_ref && (
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Dokumen sumber (wajib)
             </label>
             {loading
-              ? <p className="text-[11.5px] text-[#8E8E93]">Memuat dokumen yang tersedia…</p>
+              ? <p className="text-fs-12 text-kn-text-2">Memuat dokumen yang tersedia…</p>
               : refOptions.length === 0
                 ? (
-                  <p className="rounded-md bg-[#FFF4E5] px-2 py-1.5 text-[11px] text-[#8C4A00]"
+                  <p className="rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text"
                     data-testid="cb-deduction-no-ref">
                     Tidak ada dokumen tersedia untuk jenis ini. Nota debit harus sudah disetujui
                     dengan konsekuensi potong hutang, dan uang muka belum terpakai di kontrabon lain.
@@ -170,7 +170,7 @@ export default function DeductionModal({ cb, meta, onClose, onSaved, onError }) 
                     options={refOptions} className="field" placeholder="Pilih dokumen" />
                 )}
             {picked && (
-              <p className="mt-1 text-[10px] text-[#8E8E93]">
+              <p className="mt-1 text-fs-12 text-kn-text-2">
                 Sisa nilai dokumen {formatCurrency(picked.amount)} dari total{" "}
                 {formatCurrency(picked.total_amount)}
                 {picked.po_number ? ` · ${picked.po_number}` : ""}
@@ -182,7 +182,7 @@ export default function DeductionModal({ cb, meta, onClose, onSaved, onError }) 
 
         {kind === "match_variance" && (
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Tagihan yang selisihnya dipotong (wajib)
             </label>
             <KNSelect data-testid="cb-deduction-bill" value={billId} onValueChange={setBillId}
@@ -192,13 +192,13 @@ export default function DeductionModal({ cb, meta, onClose, onSaved, onError }) 
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Nominal potongan (Rp)
             </label>
             <MoneyInput testId="cb-deduction-amount" className="input-field w-full" value={amount} onChange={(v) => setAmount(v)} />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Alasan berlabel {spec?.reason_required ? "(wajib)" : "(otomatis bila dikosongkan)"}
             </label>
             <KNSelect data-testid="cb-deduction-reason" value={reason} onValueChange={setReason}
@@ -207,7 +207,7 @@ export default function DeductionModal({ cb, meta, onClose, onSaved, onError }) 
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Catatan</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Catatan</label>
           <textarea data-testid="cb-deduction-note" className="textarea w-full" rows={2}
             value={note} onChange={(e) => setNote(e.target.value)}
             placeholder="Mis. kain cacat 3 roll sudah diambil kurir supplier tanggal 12." />

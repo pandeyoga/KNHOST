@@ -37,7 +37,7 @@ export function buildSpecPayload({ sp, catalog, f, sampleTypes, colorTargets }) 
 
 /** UAT 24 Okt (P4.4) — baris editor warna → ColorTarget API (warna Pustaka cukup id-nya). */
 export const toTarget = (c) => (c.color_id ? { color_id: c.color_id, pantone_code: c.pantone_code || "" }
-  : { name: c.name.trim(), hex: c.hex.startsWith("#") ? c.hex : `#${c.hex}`, pantone_code: (c.pantone_code || "").trim() });
+  : { name: c.name.trim(), hex: !c.hex || c.hex.startsWith("#") ? c.hex : `#${c.hex}`, pantone_code: (c.pantone_code || "").trim() });
 
 /** Syarat minimal per jenis — dipakai untuk menonaktifkan tombol simpan + pesan. */
 export function specProblems({ sp, catalog, f, sampleTypes, types, colorTargets }) {

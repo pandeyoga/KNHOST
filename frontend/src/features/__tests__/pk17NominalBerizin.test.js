@@ -184,7 +184,7 @@ test("PK17 U17 — Kontrabon tanpa vendor_bill.view: tanpa tab Daftar, tab aktif
   const gudang = { role: "warehouse", permissions: { contra_bon: ["view"] } };
   await mount(<ContraBonsView currentUser={gudang} selectedEntity="ent_ksc" entities={ENTS} />);
   expect(tabKeys()).toEqual(["cb-tab-unbilled", "cb-tab-schedules"]);
-  expect(document.body.textContent).not.toContain("Daftar Kontrabon");
+  expect(document.body.textContent).not.toContain("Daftar kontrabon");
   expect(activeTab()).toBe("cb-tab-unbilled");
   expect(q("cb-unbilled-tab")).not.toBeNull();
   expect(q("cb-unbilled-total").textContent).toBe("—");

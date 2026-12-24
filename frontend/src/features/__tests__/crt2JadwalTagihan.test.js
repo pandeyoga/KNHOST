@@ -63,14 +63,14 @@ describe("CR-T2 — Jadwal Tagihan di rincian pelanggan", () => {
   test("kolom spesifikasi, label baris, jatuh tempo tertua dulu, telat ikon + teks, catatan kaki", async () => {
     await mount(<ARAgingDetail detail={DETAIL} {...props()} />);
     const head = [...q("ar-billing-schedule-table").querySelectorAll("th")].map((th) => norm(th.textContent));
-    expect(head).toEqual(["Pesanan", "Tagihan", "Jatuh tempo", "Nilai", "Dibayar", "Sisa", "Telat (hari)"]);
+    expect(head).toEqual(["Pesanan", "Tagihan", "Jurnal", "Jatuh tempo", "Nilai (Rp)", "Dibayar (Rp)", "Sisa (Rp)", "Telat (hari)", "Aksi"]);
     const rows = [...q("ar-billing-schedule-table").querySelectorAll("tbody tr")]
       .map((tr) => [...tr.querySelectorAll("td")].map((td) => norm(td.textContent)));
-    expect(rows.map((r) => [r[0], r[1], r[5], r[6]])).toEqual([
-      ["SO-CICIL", "Cicilan 1", "Rp 500.000", "35"],
-      ["SO-DP", "Uang muka 50%", "Rp 1.000.000", "17"],
-      ["SO-DP", "Surat jalan SJ-9 Jurnal JU-0009", "Rp 400.000", "0"]]);
-    const telat = q("ar-schedule-so2-uang_muka").querySelector(".status-pill");
+    expect(rows.map((r) => [r[0], r[1], r[2], r[6], r[7]])).toEqual([
+      ["SO-CICIL", "Cicilan 1", "–", "500.000", "35"],
+      ["SO-DP", "Uang muka 50%", "–", "1.000.000", "17"],
+      ["SO-DP", "Surat jalan SJ-9", "JU-0009", "400.000", "0"]]);
+    const telat = q("ar-schedule-so2-uang_muka").querySelector(".kn-badge");
     expect(telat.querySelector("svg")).not.toBeNull();
     expect(q("ar-billing-schedule").textContent).not.toContain("Belum dikirim");   // bagian belum dikirim tidak ikut
     expect(norm(q("ar-billing-schedule-note").textContent)).toBe(

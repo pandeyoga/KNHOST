@@ -258,7 +258,10 @@ test("Transaksi Kas: tanpa izin baca jenis dokumen sumber → teks biasa", async
 test("Transaksi Kas: tautan Jurnal hanya bila journal_entry_id ada & izin accounting.view; membuka rincian jurnal", async () => {
   routeCash();
   await mount(<CashManagementView currentUser={user(CASH_ALL)} selectedEntity="ent_ksc" />);
+  await click(q("cash-row-t_vendor_bill"));                // G7-L4: jurnal dibuka dari jendela rincian baris
   expect(q("cash-journal-t_vendor_bill")).toBeNull();      // tanpa journal_entry_id
+  await click(q("cash-detail-close"));
+  await click(q("cash-row-t_ar_receipt"));
   await click(q("cash-journal-t_ar_receipt"));
   expect(mockGet.mock.calls.some(([u]) => u === "/api/gl/journal/je1")).toBe(true);
   expect(q("gl-journal-detail")).not.toBeNull();
@@ -267,6 +270,7 @@ test("Transaksi Kas: tautan Jurnal hanya bila journal_entry_id ada & izin accoun
   roots = []; document.body.innerHTML = "";
   routeCash();
   await mount(<CashManagementView currentUser={user({ ...CASH_ALL, accounting: [] })} selectedEntity="ent_ksc" />);
+  await click(q("cash-row-t_ar_receipt"));
   expect(q("cash-journal-t_ar_receipt")).toBeNull();
 });
 
@@ -277,6 +281,7 @@ test("Transaksi Kas: jurnal gagal dimuat → pesan galat, bukan pop-up kosong", 
     : Promise.resolve({ data: url.includes("/summary") ? { kas_kecil: {}, kas_besar: {}, kas_kecil_per_entity: {}, counts: { all: 9 } }
       : url === "/api/cash-transactions" ? { items: CASH_ROWS, total: 9, page: 1, page_size: 50, has_more: false } : [] })));
   await mount(<CashManagementView currentUser={user(CASH_ALL)} selectedEntity="ent_ksc" />);
+  await click(q("cash-row-t_ar_receipt"));
   await click(q("cash-journal-t_ar_receipt"));
   expect(q("gl-journal-detail")).toBeNull();
   expect(document.body.textContent).toContain("Jurnal tidak ditemukan");

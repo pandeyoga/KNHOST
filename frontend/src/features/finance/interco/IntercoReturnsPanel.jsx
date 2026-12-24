@@ -34,7 +34,7 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
 
   return (
     <div className="space-y-3">
-      <div className="text-sm text-[#6E6E73]">
+      <div className="text-fs-13 text-kn-text-2">
         Retur antar-PT adalah jalan resmi ketika barangnya <b>sudah berpindah</b>
         {" "}(pembatalan dokumen sengaja ditolak saat itu). Setiap retur menerbitkan
         nota retur di PT pembeli dan nota kredit di PT penjual — dokumen kembar,
@@ -45,10 +45,10 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
           requires={["interco_finance", "view"]} sort={[{ key: "created_at", dir: "desc" }]} />
       </div>
 
-      <div className="rounded-xl border border-[#E5E5EA] bg-white overflow-hidden">
+      <div className="rounded-xl border border-kn-divider bg-white overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm" data-testid="interco-returns-table">
-            <thead className="bg-[#F7F7F9] text-[#3C3C43] whitespace-nowrap">
+          <table className="w-full text-fs-13" data-testid="interco-returns-table">
+            <thead className="bg-kn-neutral-soft text-kn-neutral whitespace-nowrap">
               <tr>
                 <th className="text-left px-4 py-3 font-medium">Nomor</th>
                 <th className="text-left px-4 py-3 font-medium">Peran</th>
@@ -60,48 +60,48 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
                 <th className="text-right px-4 py-3 font-medium">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F2F2F5]">
+            <tbody className="divide-y divide-kn-divider">
               {/* FIX-8 (B1b UI-50) — selama memuat: "Memuat retur antar-PT…", bukan "Belum ada retur antar-PT". */}
               {rows.length === 0 && loading && <EmptyState asRow colSpan={8} kind="loading" what="retur antar-PT" testId="interco-returns-loading" />}
               {rows.length === 0 && !loading && (
-                <tr><td colSpan={8} className="px-4 py-10 text-center text-[#8E8E93]">
+                <tr><td colSpan={8} className="px-4 py-10 text-center text-kn-text-2">
                   Belum ada retur antar-PT. Retur dibuat dari menu <b>Akuntansi &amp; Pajak › Antar Entitas (Grup)</b>:
                   tekan tombol <b>Retur</b> pada transaksi yang barangnya sudah berpindah.
                 </td></tr>
               )}
               {rows.map((r) => (
-                <tr key={r.id} data-testid={`interco-ret-${r.id}`} className={`hover:bg-[#FAFAFB] ${r.id === focusId ? "row-focus" : ""}`}>
+                <tr key={r.id} data-testid={`interco-ret-${r.id}`} className={`hover:bg-kn-neutral-soft ${r.id === focusId ? "row-focus" : ""}`}>
                   <td className="px-4 py-3">
                     {/* G1-32 — nomor tidak patah 2 baris. */}
-                    <div className="font-medium text-[#1D1D1F] whitespace-nowrap">{r.number}</div>
-                    <div className="text-xs text-[#8E8E93] whitespace-nowrap">↔ {r.counterpart_number}</div>
+                    <div className="font-medium text-kn-text whitespace-nowrap">{r.number}</div>
+                    <div className="text-fs-12 text-kn-text-2 whitespace-nowrap">↔ {r.counterpart_number}</div>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex px-2 py-0.5 rounded text-xs ${
-                      r.role === "returner" ? "bg-[#EAF2FF] text-[#0058CC]"
-                                            : "bg-[#EDE7FB] text-[#6B219A]"}`}>
+                    <span className={`inline-flex px-2 py-0.5 rounded text-fs-12 ${
+                      r.role === "returner" ? "bg-kn-action-soft text-kn-action"
+                                            : "bg-kn-special-soft text-kn-action"}`}>
                       {r.role === "returner" ? "Mengembalikan" : "Menerima kembali"}
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="text-[#1D1D1F]">{r.origin_number}</div>
-                    <div className="text-xs text-[#8E8E93]">{fmtDate(r.doc_date)}</div>
+                    <div className="text-kn-text">{r.origin_number}</div>
+                    <div className="text-fs-12 text-kn-text-2">{fmtDate(r.doc_date)}</div>
                     {/* E9.6 — sambungan ke retur PELANGGAN yang memicu retur ini. */}
                     {r.source_sales_return_number && (
                       <div data-testid={`interco-ret-source-sr-${r.id}`}
-                           className="mt-0.5 text-[10.5px] text-[#8C4A00] bg-[#FFF7EF] border border-[#F5C9A6] rounded px-1.5 py-0.5 w-fit">
+                           className="mt-0.5 text-fs-12 text-kn-warning-text bg-kn-warning-soft border border-kn-divider rounded px-1.5 py-0.5 w-fit">
                         dari retur pelanggan {r.source_sales_return_number}
                       </div>
                     )}
                     <div className="mt-1 flex flex-wrap gap-x-3">
                       <button data-testid={`interco-ret-chain-${r.id}`}
                               onClick={() => { setChainFor(chainFor === r.id ? "" : r.id); setRollsFor(""); }}
-                              className="inline-flex items-center gap-1 text-[10.5px] text-[#0058CC] hover:underline">
+                              className="inline-flex items-center gap-1 text-fs-12 text-kn-action hover:underline">
                         <Route size={11} /> {chainFor === r.id ? "Sembunyikan" : "Jejak Retur"}
                       </button>
                       <button data-testid={`interco-ret-rolls-${r.id}`}
                               onClick={() => { setRollsFor(rollsFor === r.id ? "" : r.id); setChainFor(""); }}
-                              className="inline-flex items-center gap-1 text-[10.5px] text-[#0058CC] hover:underline">
+                              className="inline-flex items-center gap-1 text-fs-12 text-kn-action hover:underline">
                         <ListChecks size={11} /> {rollsFor === r.id ? "Tutup rincian" : "Rincian roll"}
                       </button>
                     </div>
@@ -109,17 +109,17 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
                   <td className="px-4 py-3">
                     {/* G1-32 — nama barang + SKU kecil (dulu hanya kode SKU). */}
                     {(r.items || []).map((it) => (
-                      <div key={it.product_id} className="text-xs text-[#3C3C43]">
+                      <div key={it.product_id} className="text-fs-12 text-kn-neutral">
                         <span className="font-medium">{it.product_name || it.sku}</span>
-                        {it.product_name && it.sku ? <span className="ml-1 text-[10.5px] text-[#8E8E93]">{it.sku}</span> : null}
+                        {it.product_name && it.sku ? <span className="ml-1 text-fs-12 text-kn-text-2">{it.sku}</span> : null}
                         {" "}· {formatQty(it.quantity)} {it.unit}
                       </div>
                     ))}
                   </td>
-                  <td className="px-4 py-3 text-right tabular-nums font-medium text-[#1D1D1F]">
+                  <td className="px-4 py-3 text-right tabular-nums font-medium text-kn-text">
                     {formatCurrency(r.grand_total)}
                     {r.tax_apply && (
-                      <div className="text-xs text-[#8E8E93]">incl. PPN {r.tax_rate}%</div>
+                      <div className="text-fs-12 text-kn-text-2">incl. PPN {r.tax_rate}%</div>
                     )}
                     {/* FASE E-9 (E9.4) — nilai UANG retur bisa berbeda dari nilai BARANG
                         yang benar-benar berpindah: barang hasil retur pelanggan yang
@@ -127,7 +127,7 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
                         selisih ini, bukan menemukannya belakangan di buku besar. */}
                     {r.status === "completed" && Math.abs(Number(r.goods_value_gap || 0)) > 0.01 && (
                       <div data-testid={`interco-ret-gap-${r.id}`}
-                           className="mt-1 text-[10.5px] text-left text-[#9A6700] bg-[#FFF3DC] border border-[#EFD9A8] rounded px-1.5 py-1">
+                           className="mt-1 text-fs-12 text-left text-kn-warning-text bg-kn-warning-soft border border-kn-divider rounded px-1.5 py-1">
                         Nilai barang yang berpindah {formatCurrency(r.goods_out_value || 0)} —
                         beda {formatCurrency(r.goods_value_gap)} dari nilai retur karena
                         barangnya sudah dihapus-bukukan saat retur pelanggan.
@@ -135,28 +135,28 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex px-2 py-0.5 rounded text-xs ${
+                    <span className={`inline-flex px-2 py-0.5 rounded text-fs-12 ${
                       RETURN_STATUS_CLASS[r.status] || ""}`}>
                       {RETURN_STATUS_LABEL[r.status] || r.status}
                     </span>
                     {r.reason && (
-                      <div className="text-[11px] text-[#8E8E93] mt-0.5 max-w-[220px]">{r.reason}</div>
+                      <div className="text-fs-12 text-kn-text-2 mt-0.5 max-w-[220px]">{r.reason}</div>
                     )}
                   </td>
                   <td className="px-4 py-3">
                     {r.warehouse_transfer_code ? (
-                      <div className="text-xs">
-                        <div className="inline-flex items-center gap-1 text-[#3C3C43]">
+                      <div className="text-fs-12">
+                        <div className="inline-flex items-center gap-1 text-kn-neutral">
                           <Truck size={12} /> {r.warehouse_transfer_code}
                         </div>
                         <div className={r.warehouse_transfer_status === "completed"
-                          ? "text-[#1B7F4B]" : "text-[#B26A00]"}>
+                          ? "text-kn-success-text" : "text-kn-warning-text"}>
                           {r.warehouse_transfer_status === "completed"
                             ? "sudah kembali" : "menunggu gudang"}
                         </div>
                       </div>
                     ) : (
-                      <span className="text-xs text-[#6B6B73]">belum dikirim balik</span>
+                      <span className="text-fs-12 text-kn-text-2">belum dikirim balik</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -166,13 +166,13 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
                           <button onClick={() => onApprove?.(r)}
                                   data-testid={`interco-ret-approve-${r.id}`}
                                   title="Setujui retur (pembuat ≠ penyetuju)"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-[#0058CC] text-[#0058CC] bg-white hover:bg-[#EAF2FF]">
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-fs-12 rounded-md border border-kn-action text-kn-action bg-white hover:bg-kn-action-soft">
                             <CheckCircle2 size={12} /> Setujui
                           </button>
                           <button onClick={() => setAskCancel(r)}
                                   data-testid={`interco-ret-cancel-${r.id}`}
                                   title="Batalkan draf retur"
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md text-[#C0392B] hover:bg-[#FDEDE7]">
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-fs-12 rounded-md text-kn-danger-text hover:bg-kn-danger-soft">
                             <Ban size={12} />
                           </button>
                         </>
@@ -182,19 +182,19 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
                         <button onClick={() => onTask?.(r)}
                                 data-testid={`interco-ret-task-${r.id}`}
                                 title="Kirim barangnya kembali lewat gudang"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-[#0058CC] text-[#0058CC] bg-white hover:bg-[#EAF2FF]">
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-fs-12 rounded-md border border-kn-action text-kn-action bg-white hover:bg-kn-action-soft">
                           <Truck size={12} /> Tugas Gudang Balik
                         </button>
                       )}
                       {r.status === "approved" && r.warehouse_transfer_id
                         && r.warehouse_transfer_status !== "completed" && (
-                        <span className="text-xs text-[#B26A00]"
+                        <span className="text-fs-12 text-kn-warning-text"
                               data-testid={`interco-ret-waiting-${r.id}`}>
                           Menunggu gudang menyetujui
                         </span>
                       )}
                       {r.status === "completed" && (
-                        <span className="inline-flex items-center gap-1 text-xs text-[#1B7F4B]"
+                        <span className="inline-flex items-center gap-1 text-fs-12 text-kn-success-text"
                               data-testid={`interco-ret-done-${r.id}`}>
                           <Undo2 size={12} /> selesai
                         </span>
@@ -205,14 +205,14 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ac
               ))}
               {chainFor && (
                 <tr data-testid={`interco-ret-chain-row-${chainFor}`}>
-                  <td colSpan={8} className="px-4 py-3 bg-[#FAFAFB]">
+                  <td colSpan={8} className="px-4 py-3 bg-kn-neutral-soft">
                     <ReturnChainPanel docId={chainFor} />
                   </td>
                 </tr>
               )}
               {rollsRow && (
                 <tr data-testid={`interco-ret-rolls-row-${rollsRow.id}`}>
-                  <td colSpan={8} className="px-4 py-3 bg-[#FAFAFB]">
+                  <td colSpan={8} className="px-4 py-3 bg-kn-neutral-soft">
                     <ReturnRollsPanel ret={rollsRow} items={toPanelItems(rollsRow)} fullView
                       title={`Roll retur ${rollsRow.number}`} testId={`interco-ret-rolls-panel-${rollsRow.id}`}
                       estimatedValue={rollsRow.subtotal}

@@ -8,16 +8,10 @@
  */
 import { formatDate } from "../../../utils/formatters";
 
-/** Warna pil status — konsisten dengan pil status kontrabon G-7. */
-export const STATUS_CLASS = {
-  draft: "bg-[#F2F2F5] text-[#5A5A60]",
-  confirmed: "bg-[#EAF2FF] text-[#0058CC]",
-  shipped: "bg-[#FFF4E5] text-[#B26A00]",
-  received: "bg-[#EDE7FB] text-[#6B219A]",
-  invoiced: "bg-[#E6F7F1] text-[#0F6B52]",
-  settled: "bg-[#E8F6EE] text-[#1B7F4B]",
-  disputed: "bg-[#FDE2E2] text-[#9B1C1C]",
-  cancelled: "bg-[#F2F2F5] text-[#8E8E93]",
+/** Nada lencana status (`StatusBadge`). */
+export const STATUS_TONE = {
+  draft: "neutral", confirmed: "info", shipped: "warning", received: "info", invoiced: "info",
+  settled: "success", returned: "neutral", disputed: "danger", cancelled: "neutral",
 };
 
 export const STATUS_LABEL = {
@@ -27,8 +21,15 @@ export const STATUS_LABEL = {
   received: "Diterima",
   invoiced: "Difakturkan",
   settled: "Lunas",
+  returned: "Diretur penuh",
   disputed: "Sengketa",
   cancelled: "Dibatalkan",
+};
+
+/** Status faktur pajak internal di rincian transaksi. */
+export const FAKTUR_LABEL = {
+  draft: "Draf", recorded: "Tercatat", issued: "Terbit", terbit: "Terbit", approved: "Disetujui",
+  pengganti: "Pengganti", replaced: "Diganti", batal: "Dibatalkan", cancelled: "Dibatalkan",
 };
 
 // Pola UI 16 Nov (M36) — kartu "Dokumen Terbuka" = saringan cepat: dikonfirmasi s/d difakturkan, belum lunas (server `$in`).
@@ -43,13 +44,14 @@ export const STATUS_FILTERS = [
   { value: "received", label: "Diterima" },
   { value: "invoiced", label: "Difakturkan" },
   { value: "settled", label: "Lunas" },
+  { value: "returned", label: "Diretur penuh" },
   { value: "cancelled", label: "Dibatalkan" },
 ];
 
 export const ROLE_FILTERS = [
   { value: "", label: "Semua peran" },
-  { value: "seller", label: "Sebagai Penjual" },
-  { value: "buyer", label: "Sebagai Pembeli" },
+  { value: "seller", label: "Sebagai penjual" },
+  { value: "buyer", label: "Sebagai pembeli" },
 ];
 
 export const PRICING_MODES = [
@@ -134,10 +136,10 @@ export const RETURN_STATUS_LABEL = {
 };
 
 export const RETURN_STATUS_CLASS = {
-  draft: "bg-[#F2F2F5] text-[#5A5A60]",
-  approved: "bg-[#EAF2FF] text-[#0058CC]",
-  completed: "bg-[#E8F6EE] text-[#1B7F4B]",
-  cancelled: "bg-[#F2F2F5] text-[#8E8E93]",
+  draft: "bg-kn-neutral-soft text-kn-text-2",
+  approved: "bg-kn-action-soft text-kn-action",
+  completed: "bg-kn-neutral-soft text-kn-success-text",
+  cancelled: "bg-kn-neutral-soft text-kn-text-2",
 };
 
 export const RETURN_STATUS_FILTERS = [
@@ -158,7 +160,7 @@ export function taxState(doc) {
     issued: Boolean(doc.tax_faktur_out_number),
     number: doc.tax_faktur_out_number || "",
     needsReplacement: doc.tax_faktur_status === "needs_replacement",
-    label: doc.tax_faktur_out_number ? "Faktur Pajak" : "Terbitkan Faktur Pajak",
+    label: doc.tax_faktur_out_number ? "Faktur pajak" : "Terbitkan faktur pajak",
   };
 }
 

@@ -1,7 +1,9 @@
 """FIX-2 — API "dua angka" stok (LOKAL + GLOBAL) + rincian saat diminta + site POS tersimpan di server.
 
 * GET `/api/stock/figures?product_ids=a,b[&site_id=]` → {scope, definitions, items: {pid: {unit, local, global}}}
-* GET `/api/stock/figures/{product_id}[?site_id=]` → rincian: per site/gedung, per PT, per status, akan datang, ATP
+* GET `/api/stock/figures/{product_id}[?site_id=&city=&customer_id=&gabung=]` → rincian: per site/gedung, per PT, per
+  status, akan datang, ATP, dan `sales` = tiga angka Tersedia · Dipesan · Akan datang bebas per kota (G5-B). `gabung` =
+  barang lain yang di layar sales tampil sebagai satu pilihan (grade/asal disembunyikan); hanya `sales` yang dijumlah.
 * GET/PUT `/api/stock/my-site` → site POS pilihan pengguna (keputusan B3a #3 — dulu hanya `sessionStorage` klien)
 
 Angka dari SATU layanan `services/stock_figures.py`. `site_id` hanya mengubah cakupan TAMPILAN angka LOKAL (bukan
@@ -56,8 +58,8 @@ async def stock_figures(request: Request, product_ids: str = Query("", descripti
 
 @router.get("/stock/figures/{product_id}")
 async def stock_figures_detail(product_id: str, request: Request, site_id: Optional[str] = Query(None),
-                               entity_id: Optional[str] = Query(None),
-                               city: Optional[str] = Query(None)) -> Dict[str, Any]:
+                               entity_id: Optional[str] = Query(None), city: Optional[str] = Query(None),
+                               customer_id: Optional[str] = Query(None), gabung: str = Query("")) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "view")
     prod = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not prod:
@@ -69,7 +71,23 @@ async def stock_figures_detail(product_id: str, request: Request, site_id: Optio
         raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas ini")
     scope = await sf.viewer_scope(ctx, site_id=await _site_or_400(site_id or ""), entity_id=entity_id or "",
                                   city=await _city_or_400(city or ""))
-    return await sf.detail(product_id, scope, visible_entity_ids=list(ctx.allowed_entity_ids or []))
+    kota = _kota_dipilih(city or "", actor)
+    out = await sf.detail(product_id, scope, visible_entity_ids=list(ctx.allowed_entity_ids or []),
+                          city=kota, customer_id=customer_id or "")
+    lain = [x for x in dict.fromkeys(i.strip() for i in gabung.split(",")) if x and x != product_id][:20]
+    if lain:
+        from services import stok_sales
+        async for p in db.products.find({"id": {"$in": lain}}, {"_id": 0}):
+            line_scope.assert_can_touch(actor, p, what=f"Produk '{p.get('name', p['id'])}'")
+        out["sales"] = stok_sales.gabung([out["sales"], *[
+            await stok_sales.satu_barang(x, scope, city=kota, customer_id=customer_id or "") for x in lain]])
+    return out
+
+
+def _kota_dipilih(city: str, user: Dict[str, Any]) -> str:
+    """Kota yang ditandai di tabel tiga angka: yang diminta layar, selain itu kota jualan tersimpan."""
+    from services import kota as _kota
+    return _kota.kunci_kota(city or user.get("pos_city") or "")
 
 
 class MySiteIn(BaseModel):

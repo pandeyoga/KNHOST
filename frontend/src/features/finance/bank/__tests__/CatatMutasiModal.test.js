@@ -132,14 +132,17 @@ test("ReconLinesTable: Catat dari mutasi, Setujui pengajuan, Batalkan pencatatan
   mockReason.mockResolvedValue("salah rekening tujuan");
   const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={onAction} onOpenMatch={() => {}}
     onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={onCatat} canApprove userId="u_rina" />);
+  await klik(q(host, "recon-line-A1"));
   await klik(q(host, "recon-catat-A1"));
   expect(onCatat).toHaveBeenCalledWith(expect.objectContaining({ id: "A1" }));
+  await klik(q(host, "recon-line-A2"));
   expect(q(host, "recon-catat-A2")).toBeNull();                         // pengajuan menunggu: tidak dicatat ulang
   expect(q(host, "recon-ajuan-A2").textContent).toContain("Rina");
   expect(q(host, "recon-ajuan-batal-A2")).not.toBeNull();               // pengajunya sendiri
   await klik(q(host, "recon-ajuan-setujui-A2"));
   expect(mockAsk.mock.calls[0][0]).toMatchObject({ testId: "recon-ajuan-setujui-confirm" });
   expect(onAction).toHaveBeenCalledWith("A2", "catat/setujui", {}, expect.stringContaining("disetujui"));
+  await klik(q(host, "recon-line-A3"));
   expect(q(host, "recon-dok-A3").textContent).toContain("KSC/PDN-0001");
   await klik(q(host, "recon-catat-batal-A3"));
   expect(mockReason.mock.calls[0][0]).toMatchObject({ testId: "recon-catat-batal-reason" });
@@ -153,8 +156,10 @@ test("ReconLinesTable: tanpa izin setuju tidak ada Setujui/Tolak; pintasan biaya
   const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={() => {}} onOpenMatch={() => {}}
     onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} canBook={false}
     userId="u_lain" />);
+  await klik(q(host, "recon-line-B1"));
   expect(q(host, "recon-ajuan-setujui-B1")).toBeNull();
   expect(q(host, "recon-ajuan-batal-B1")).toBeNull();
+  await klik(q(host, "recon-line-B2"));
   expect(q(host, "recon-charge-B2")).toBeNull();
   expect(q(host, "recon-catat-B2")).not.toBeNull();
 });
@@ -205,15 +210,19 @@ test("ReconLinesTable: Tolak pengajuan beralasan; baris terkunci tanpa Cocokkan/
   mockReason.mockResolvedValue("akun salah, sewa");
   const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={onAction} onOpenMatch={() => {}}
     onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} canApprove userId="u_lain" />);
+  await klik(q(host, "recon-line-C1"));
   await klik(q(host, "recon-ajuan-tolak-C1"));
   expect(mockReason.mock.calls[0][0]).toMatchObject({ testId: "recon-ajuan-tolak-reason" });
   expect(onAction).toHaveBeenCalledWith("C1", "catat/tolak", { reason: "akun salah, sewa" }, "Pengajuan ditolak.");
   for (const id of ["C1", "C2"]) {
+    await klik(q(host, `recon-line-${id}`));
     for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-charge", "recon-catat"]) {
       expect(q(host, `${tid}-${id}`)).toBeNull();
     }
   }
+  await klik(q(host, "recon-line-C2"));
   expect(q(host, "recon-dok-menunggu-C2").textContent).toContain("KSC/PDN-0002");
+  await klik(q(host, "recon-line-C3"));
   for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-catat"]) expect(q(host, `${tid}-C3`)).not.toBeNull();
 });
 
@@ -237,8 +246,11 @@ test("ReconLinesTable: Lepas baris catat-langsung hanya bagi pemegang bank_line.
   ];
   const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={() => {}} onOpenMatch={() => {}}
     onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} canBook={false} />);
+  await klik(q(host, "recon-line-D1"));
   expect(q(host, "recon-unmatch-D1")).toBeNull();
+  await klik(q(host, "recon-line-D2"));
   expect(q(host, "recon-unmatch-D2")).not.toBeNull();
+  await klik(q(host, "recon-line-D3"));
   expect(q(host, "recon-catat-batal-D3")).not.toBeNull();
 });
 
@@ -246,6 +258,7 @@ test("ReconLinesTable (putaran 2): baris dengan kas catat-langsung tertinggal te
   const lines = [{ ...LINE, id: "E1", kas_tertinggal: { number: "KSC/CASH-77", gl_status: "failed" } }];
   const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={() => {}} onOpenMatch={() => {}}
     onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} />);
+  await klik(q(host, "recon-line-E1"));
   expect(q(host, "recon-kas-tertinggal-E1").textContent).toContain("KSC/CASH-77");
   for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-charge"]) expect(q(host, `${tid}-E1`)).toBeNull();
   expect(q(host, "recon-catat-E1")).not.toBeNull();
@@ -264,6 +277,7 @@ test("ReconLinesTable: pengajuan berkas tertinggal — tanpa Tolak/Batalkan peng
   mockReason.mockResolvedValue("salah pilih akun beban");
   const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={onAction} onOpenMatch={() => {}}
     onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} canApprove userId="u_rina" />);
+  await klik(q(host, "recon-line-F1"));
   expect(q(host, "recon-ajuan-kas-F1").textContent).toMatch(/KSC\/CASH-88 dari persetujuan sudah tercatat \(jurnalnya gagal\)/);
   expect(q(host, "recon-ajuan-kas-F1").textContent).toContain("Setujui lagi");
   expect(q(host, "recon-ajuan-setujui-F1")).not.toBeNull();
@@ -271,9 +285,11 @@ test("ReconLinesTable: pengajuan berkas tertinggal — tanpa Tolak/Batalkan peng
   expect(q(host, "recon-ajuan-batal-F1")).toBeNull();
   expect(q(host, "recon-kas-tertinggal-F1")).toBeNull();   // satu kalimat saja, di kotak pengajuan
   // pengajuan biasa tetap punya Tolak & Batalkan pengajuan, tanpa Batalkan pencatatan
+  await klik(q(host, "recon-line-F2"));
   expect(q(host, "recon-ajuan-tolak-F2")).not.toBeNull();
   expect(q(host, "recon-ajuan-batal-F2")).not.toBeNull();
   expect(q(host, "recon-ajuan-kas-batal-F2")).toBeNull();
+  await klik(q(host, "recon-line-F1"));
   await klik(q(host, "recon-ajuan-kas-batal-F1"));
   expect(mockReason.mock.calls[0][0]).toMatchObject({ testId: "recon-ajuan-kas-batal-reason" });
   expect(onAction).toHaveBeenCalledWith("F1", "catat/batal", { reason: "salah pilih akun beban" },

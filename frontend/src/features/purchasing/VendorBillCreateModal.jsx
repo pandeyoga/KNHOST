@@ -158,7 +158,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
     : overall === "warning" ? "Kirim (minta persetujuan)" : "Kirim & Posting";
   const footer = (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {!poId && <span className="mr-auto text-[11px] text-[#6B6B73]">Pilih PO dulu untuk memuat baris tagihan.</span>}
+      {!poId && <span className="mr-auto text-fs-12 text-kn-text-2">Pilih PO dulu untuk memuat baris tagihan.</span>}
       <button type="button" data-testid="vb-create-close" onClick={onClose} disabled={busy}
         className="secondary-button">Batal</button>
       <button type="button" data-testid="vb-save-draft" onClick={() => submit(false)} disabled={busy || !canSave}
@@ -204,7 +204,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
             </Field>
           </div>
 
-          {loadingCtx && <div className="py-6 text-center text-[12px] text-[#6B6B73]">Memuat item PO...</div>}
+          {loadingCtx && <div className="py-6 text-center text-fs-12 text-kn-text-2">Memuat item PO...</div>}
 
           {ctx && !loadingCtx && (
             <>
@@ -212,40 +212,40 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
               <POReceiptVariancePanel variances={ctx.receipt_variances} testId="vb-receipt-variances" />
               <GrnDocVariance poId={poId} testId="vb-create-grn-variance" />
               {/* HP: grid baris lebar → gulir samping di dalam kotak, bukan memecah halaman. */}
-              <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
+              <div className="rounded-md border border-kn-divider overflow-x-auto">
                <div className="min-w-[760px]">
-                <div className="grid grid-cols-[26px_1.6fr_82px_82px_92px_104px_120px_84px] whitespace-nowrap px-2.5 py-1.5 bg-[#FAFBFC] text-[11px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
+                <div className="grid grid-cols-[26px_1.6fr_82px_82px_92px_104px_120px_84px] whitespace-nowrap px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
                   <span></span><span>Baris PO · Produk</span><span className="text-right">Dipesan</span>
                   <span className="text-right">Diterima</span><span className="text-right">Sisa Tagih</span>
                   <span className="text-right">Qty Tagih</span><span className="text-right">Harga</span><span>Cocok?</span>
                 </div>
                 {rows.map((r, i) => (
                   <div key={r.po_line_id || `line-${r.line_no}`} data-testid={`vb-item-row-${i}`}
-                       className={`grid grid-cols-[26px_1.6fr_82px_82px_92px_104px_120px_84px] gap-1 items-center px-2.5 py-1.5 border-b border-[#EFF0F2] last:border-0 ${!r.include ? "opacity-50" : ""}`}>
+                       className={`grid grid-cols-[26px_1.6fr_82px_82px_92px_104px_120px_84px] gap-1 items-center px-2.5 py-1.5 border-b border-kn-divider last:border-0 ${!r.include ? "opacity-50" : ""}`}>
                     <input type="checkbox" data-testid={`vb-item-include-${i}`} checked={r.include}
                       onChange={(e) => updateItem(i, { include: e.target.checked })} />
                     <div className="min-w-0">
-                      <p className="text-[11.5px] font-semibold truncate">
-                        <span data-testid={`vb-item-line-${i}`} className="mr-1 rounded bg-[#EEF4FF] px-1 text-[10px] font-bold text-[#0058CC]">
+                      <p className="text-fs-12 font-semibold truncate">
+                        <span data-testid={`vb-item-line-${i}`} className="mr-1 rounded bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action">
                           Baris #{r.line_no}</span>
                         {r.product_name}</p>
-                      <p className="text-[10px] text-[#9A9BA3] truncate">{r.sku}{r.line_code ? ` · lini ${r.line_code}` : ""} · harga PO {formatCurrency(r.po_price)} · sudah ditagih {formatQty(r.already_billed_qty)}</p>
+                      <p className="text-fs-12 text-kn-text-2 truncate">{r.sku}{r.line_code ? ` · lini ${r.line_code}` : ""} · harga PO {formatCurrency(r.po_price)} · sudah ditagih {formatQty(r.already_billed_qty)}</p>
                       {r.same_product_lines > 1 && (
-                        <p data-testid={`vb-item-dup-${i}`} className="text-[10px] font-semibold text-amber-600">
+                        <p data-testid={`vb-item-dup-${i}`} className="text-fs-12 font-semibold text-amber-600">
                           Produk ini ada di {r.same_product_lines} baris PO — tagihan dicocokkan ke baris #{r.line_no}</p>)}
                     </div>
-                    <span className="text-[11px] tabular-nums text-right">{formatQty(r.ordered_qty)}</span>
-                    <span className="text-[11px] tabular-nums text-right">{formatQty(r.received_qty)}</span>
-                    <span data-testid={`vb-item-remaining-${i}`} className="text-[11px] tabular-nums text-right font-semibold">{formatQty(r.remaining)}</span>
+                    <span className="text-fs-12 tabular-nums text-right">{formatQty(r.ordered_qty)}</span>
+                    <span className="text-fs-12 tabular-nums text-right">{formatQty(r.received_qty)}</span>
+                    <span data-testid={`vb-item-remaining-${i}`} className="text-fs-12 tabular-nums text-right font-semibold">{formatQty(r.remaining)}</span>
                     <input data-testid={`vb-item-billed-${i}`} type="number" value={r.billed_qty}
                       onChange={(e) => updateItem(i, { billed_qty: e.target.value })}
-                      className="field !py-1 text-right" placeholder="0" disabled={!r.include} />
+                      className="field text-right" placeholder="0" disabled={!r.include} />
                     <MoneyInput testId={`vb-item-price-${i}`} value={r.price}
                       onChange={(v) => updateItem(i, { price: v })}
-                      className="field !py-1 text-right" placeholder="harga" disabled={!r.include} />
+                      className="field text-right" placeholder="harga" disabled={!r.include} />
                     <div className="flex flex-col gap-0.5">
                       <MatchBadge status={r.include && r.billed > 0 ? r.status : "ok"} />
-                      {r.include && r.priceVar && <span className="text-[9px] text-amber-600 tabular-nums">{r.pvar > 0 ? "+" : ""}{r.pvar.toFixed(1)}%</span>}
+                      {r.include && r.priceVar && <span className="text-fs-12 text-amber-600 tabular-nums">{r.pvar > 0 ? "+" : ""}{r.pvar.toFixed(1)}%</span>}
                     </div>
                   </div>
                 ))}
@@ -253,15 +253,15 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
               </div>
 
               {/* Match summary + totals */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#EFF0F2] px-3 py-2.5 bg-[#FAFBFC]">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-kn-divider px-3 py-2.5 bg-kn-neutral-soft">
                 <div className="flex flex-wrap items-center gap-2" data-testid="vb-overall-match">
                   <OIcon size={15} className={overall === "matched" ? "text-green-600" : overall === "warning" ? "text-amber-500" : "text-red-500"} />
                   <span className={`status-pill ${oCls}`}>{oLabel}</span>
-                  <span className="text-[11px] text-[#6B6B73]" data-testid="vb-tolerance-note">toleransi qty {qTol}% · harga ±{pTol}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
+                  <span className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">toleransi qty {qTol}% · harga ±{pTol}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
                 </div>
                 <div className="text-right">
-                  <p className="text-[11px] uppercase font-bold text-[#6B6B73]">Subtotal (sebelum PPN)</p>
-                  <p className="text-[16px] font-bold tabular-nums" data-testid="vb-gross-total">{formatCurrency(grossTotal)}</p>
+                  <p className="text-fs-12 font-bold text-kn-text-2">Subtotal (sebelum PPN)</p>
+                  <p className="text-fs-16 font-bold tabular-nums" data-testid="vb-gross-total">{formatCurrency(grossTotal)}</p>
                 </div>
               </div>
             </>

@@ -52,21 +52,21 @@ export function ApPaymentPending({ pending, onDone, onError, testId = "ap-pay-pe
   const cancel = () => run(() => axios.post(`${API}/ap-payments/${pending.id}/cancel`, { reason: reason.trim() }));
   return (
     <div className="notice-bar warning !items-start flex-col gap-1.5" data-testid={testId}>
-      <span className="text-[12px]">
+      <span className="text-fs-12">
         Ada pembayaran <b>{formatCurrency(pending.amount)}</b> yang belum selesai diproses.
       </span>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="primary-button !py-1" disabled={busy} onClick={resume}
+        <button type="button" className="primary-button btn-sm" disabled={busy} onClick={resume}
           data-testid={`${testId}-resume`}>Lanjutkan pembayaran</button>
         {pending.step === "intent" && !askReason && (
-          <button type="button" className="secondary-button !py-1" disabled={busy} onClick={() => setAskReason(true)}
+          <button type="button" className="secondary-button btn-sm" disabled={busy} onClick={() => setAskReason(true)}
             data-testid={`${testId}-cancel`}>Batalkan</button>
         )}
         {askReason && (
           <>
-            <input className="field !py-1 text-[12px]" placeholder="Alasan membatalkan (min. 5 huruf)" value={reason}
+            <input className="field" placeholder="Alasan membatalkan (min. 5 huruf)" value={reason}
               onChange={(e) => setReason(e.target.value)} data-testid={`${testId}-reason`} />
-            <button type="button" className="danger-button !py-1" disabled={busy || reason.trim().length < 5}
+            <button type="button" className="danger-button btn-sm" disabled={busy || reason.trim().length < 5}
               onClick={cancel} data-testid={`${testId}-cancel-confirm`}>Batalkan pembayaran</button>
           </>
         )}

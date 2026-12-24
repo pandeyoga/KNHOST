@@ -58,7 +58,7 @@ test("daftar memuat /expense-vendors berhalaman dan menampilkan vendor", async (
   expect(panggil).toBeTruthy();
   expect(panggil[1].params).toMatchObject({ status: "active", page: 1 });
   expect(q("expense-vendor-row-sup_atk").textContent).toContain("Toko ATK Sentosa");
-  expect(document.body.textContent).toContain("Dipakai semua PT; tagihannya per PT");
+  expect(q("expense-vendors-header-help")).not.toBeNull();   // "Dipakai semua PT; tagihannya per PT." di tombol ?
 });
 
 test("tombol Tambah pemasok hanya dengan izin vendor_biaya.create", async () => {

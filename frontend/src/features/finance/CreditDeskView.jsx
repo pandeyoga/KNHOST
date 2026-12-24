@@ -4,7 +4,9 @@
  *
  *  · Banner PT (L4). Mode "Semua PT" = gabungan hanya-baca berlabel "belum dieliminasi" (N3): tombol putus/terbit/catat
  *    mati dengan alasan TERTULIS di bilah sendiri.
- *  · Enam chip antrean berjumlah (`FilterChips`, ringkasan `GET /api/credit-desk/summary`): Menunggu keputusan, Ditahan,
+ *  · G7-L4 — baris antrean hanya punya tombol netral; memutus izin kredit / pengajuan profil dari jendela "Tinjau" yang
+ *    menampilkan data kredit pelanggannya dulu (plafon, piutang, eksposur, denda).
+ *  · Enam antrean berjumlah (`FilterChips`, ringkasan `GET /api/credit-desk/summary`): Menunggu keputusan, Ditahan,
  *    Jatuh tempo, Janji bayar, Kaji ulang, Denda. Daftar berhalaman dengan jumlah total (`PaginationBar`) + kotak cari.
  *  · Aksi per baris: "Buka kartu pelanggan" (semua — kartu pelanggan yang sama dengan CRM, dibuka di tempat);
  *    Setujui/Tolak (izin kredit: `credit_override.approve`; ubah profil: `credit_profile.approve`); Periksa ulang kredit
@@ -15,16 +17,18 @@
  *    bawah (dulu isi tab ini; tab "Persetujuan Kredit" CRM sudah dipindah MN-T1).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ban, ChevronDown, ChevronRight, History } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, History, IdCard, Loader2, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import EntityScopeBanner from "../../components/EntityScopeBanner";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
 import PaginationBar from "../../components/PaginationBar";
 import ConfirmModal from "../../components/ConfirmModal";
-import { SearchBox } from "../../components/ListPageParts";
+import SearchInput from "../../components/SearchInput";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useIntentKey from "../../hooks/useIntentKey";
 import { apiErrorText } from "../../utils/apiError";
@@ -37,7 +41,7 @@ import CreditProfileRequestsPanel from "../crm/CreditProfileRequestsPanel";
 import { PromiseModal } from "../crm/promiseUi";
 import { fetchMeta, waivePenalty } from "./payments/paymentApi";
 import useIssuePenalty from "./payments/penaltyIssue";
-import { CSV_COLUMNS, QUEUES, QueueTable, copyText } from "./creditDeskParts";
+import { CSV_COLUMNS, QUEUES, QueueTable, RincianAntrean, copyText } from "./creditDeskParts";
 
 const PAGE_SIZE = 25;
 const EMPTY = "Tidak ada pekerjaan di antrean ini.";
@@ -63,7 +67,7 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState("");
-  const [expanded, setExpanded] = useState({});
+  const [review, setReview] = useState(null);         // baris yang rinciannya terbuka
   const [customer, setCustomer] = useState(null);     // kartu pelanggan yang dibuka
   const [decision, setDecision] = useState(null);     // {row, decision}
   const [promise, setPromise] = useState(null);       // baris jatuh tempo
@@ -116,14 +120,14 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
   const ptName = (id) => entityShort((entities || []).find((e) => e && e.id === id), "PT");
 
   const ctx = {
-    combined, busy, expanded, ptName,
+    combined, busy, ptName,
     canApproveOverride: can(perms, "credit_override", "approve"),
     canApproveProfile: can(perms, "credit_profile", "approve"),
     canPromise: can(perms, "order", "update"),
     canIssue: can(perms, "penalty", "issue"),
     canWaive: can(perms, "penalty", "waive"),
-    toggle: (id) => setExpanded((x) => ({ ...x, [id]: !x[id] })),
-    openCustomer: (row) => setCustomer({ id: row.customer_id, name: row.customer_name }),
+    onReview: (row) => { setActionError(""); setReview(row); },
+    openCustomer: (row) => { setReview(null); setCustomer({ id: row.customer_id, name: row.customer_name }); },
     onDecide: (row, d) => setDecision({ row, decision: d }),
     onPromise: (row) => setPromise(row),
     onWaive: (row) => setWaive(row),
@@ -161,7 +165,7 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
       } else {
         await axios.post(`${API}/credit-profile-requests/${row.id}/decision`, { decision: d, note: reason || "" });
       }
-      setDecision(null);
+      setDecision(null); setReview(null);
       done(`${row.kind === "izin_kredit" ? "Izin kredit" : "Pengajuan profil kredit"} ${row.customer_name} ${d === "approve" ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setDecision(null);
@@ -183,8 +187,10 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
   }
 
   const rows = data?.items || [];
-  const chips = QUEUES.map((x) => ({ key: x.key, label: x.label, count: summary ? summary[x.key] ?? 0 : undefined,
-    testId: `credit-desk-chip-${x.key}` }));
+  const chips = QUEUES.map((x) => ({ key: x.key, label: x.label, count: summary ? summary[x.key] ?? 0 : undefined }));
+  const bolehPutus = review && queue === "menunggu_keputusan"
+    && (review.kind === "izin_kredit" ? ctx.canApproveOverride : ctx.canApproveProfile);
+  const putusMati = combined || Boolean(review?.blocked_reason) || busy === review?.id;
 
   return (
     <div data-testid="credit-desk-view">
@@ -195,39 +201,41 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
         </div>
       )}
       <ErrorNotice message={actionError} onDismiss={() => setActionError("")} testId="credit-desk-action-error" />
-      <EntityScopeBanner testId="credit-desk-scope" className="mb-2" />
       {combined && (
-        <p className="mb-2 flex items-start gap-2 text-fs-12 text-kn-text-2" data-testid="credit-desk-combined-note">
-          <Ban size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
-          Antrean gabungan, belum dieliminasi — hanya untuk melihat. Pilih satu PT di kepala aplikasi untuk memutus,
-          menerbitkan denda, atau mencatat janji bayar.
+        <p className="notice-bar warning mb-2 text-fs-13" data-testid="credit-desk-combined-note">
+          Antrean gabungan, belum dieliminasi, hanya untuk melihat. Pilih satu PT di kepala aplikasi untuk memutus, menerbitkan
+          denda, atau mencatat janji bayar.
         </p>
       )}
+      <ListToolbar testId="credit-desk-toolbar" count={data ? `${data.total || 0} baris` : ""} actions={
+        <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="credit-desk-refresh" onClick={refresh} />}>
+        <FilterSelect testId="credit-desk-chips" ariaLabel="Antrean kredit" value={queue} options={chips}
+          onChange={(k) => { setQueue(k); setPage(1); setData(null); }} />
+        <SearchInput value={search} onChange={setSearch} testId="credit-desk-search" placeholder="Cari pelanggan, pesanan, atau nota" />
+      </ListToolbar>
+      <QueueTable queue={queue} rows={rows} ctx={ctx} loading={loading && !data} error={error} onRetry={load} what="antrean kredit"
+        filtered={!!q} onReset={() => setSearch("")} empty={q ? `Tidak ada baris yang cocok dengan “${q}”.` : EMPTY} activeKey={review?.id}
+        footer={!error && (data?.total || 0) > 0 ? (
+          <PaginationBar page={page} pageSize={PAGE_SIZE} total={data.total} loading={loading} label="baris"
+            testId="credit-desk-pager" hasMore={page * PAGE_SIZE < data.total}
+            onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => p + 1)}
+            exportConfig={{ columns: CSV_COLUMNS[queue], rows, fetchAll: fetchAllRows, filename: `antrean-kredit-${queue}` }}
+            exportSpec={{ dataset: "credit_overrides", label: `antrean-kredit-${queue}`, unsupported: EXCEL_TIDAK_ADA }} />
+        ) : null} />
 
-      <div className="section-card">
-        <div className="section-body grid gap-2">
-          <FilterSelect testId="credit-desk-chips" ariaLabel="Antrean kredit" value={queue} options={chips}
-            onChange={(k) => { setQueue(k); setPage(1); setExpanded({}); }} />
-          <SearchBox value={search} onChange={setSearch} testId="credit-desk-search"
-            placeholder="Cari pelanggan, nomor pesanan, atau nota…" />
-          {error ? (
-            <ErrorNotice message={error} onRetry={load} testId="credit-desk-error" />
-          ) : loading && !data ? (
-            <p className="py-8 text-center text-fs-13 text-kn-text-2" data-testid="credit-desk-loading">Memuat antrean…</p>
-          ) : rows.length === 0 ? (
-            <p className="py-8 text-center text-fs-13 text-kn-text-2" data-testid="credit-desk-empty">{EMPTY}</p>
-          ) : (
-            <QueueTable queue={queue} rows={rows} ctx={ctx} />
-          )}
-          {!error && (data?.total || 0) > 0 && (
-            <PaginationBar page={page} pageSize={PAGE_SIZE} total={data.total} loading={loading} label="baris"
-              testId="credit-desk-pager" hasMore={page * PAGE_SIZE < data.total}
-              onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => p + 1)}
-              exportConfig={{ columns: CSV_COLUMNS[queue], rows, fetchAll: fetchAllRows, filename: `antrean-kredit-${queue}` }}
-              exportSpec={{ dataset: "credit_overrides", label: `antrean-kredit-${queue}`, unsupported: EXCEL_TIDAK_ADA }} />
-          )}
-        </div>
-      </div>
+      {review && (
+        <DetailPopup open onClose={() => setReview(null)} title={review.customer_name || "Rincian"} testId="credit-desk-review"
+          subtitle={QUEUES.find((x) => x.key === queue)?.label}
+          actions={<Button kecil icon={IdCard} testId="credit-desk-review-card" onClick={() => ctx.openCustomer(review)}>Kartu pelanggan</Button>}
+          footer={bolehPutus ? (<>
+            <Button testId={`credit-desk-reject-${review.id}`} disabled={putusMati} onClick={() => setDecision({ row: review, decision: "reject" })}>Tolak</Button>
+            <Button jenis="utama" testId={`credit-desk-approve-${review.id}`} disabled={putusMati}
+              onClick={() => setDecision({ row: review, decision: "approve" })}>Setujui</Button>
+          </>) : null}>
+          {actionError && <div className="notice-bar danger mb-3" role="alert">{actionError}</div>}
+          <RincianAntrean queue={queue} row={review} ctx={ctx} />
+        </DetailPopup>
+      )}
 
       <div className="mt-3">
         <button type="button" className="ghost-button btn-sm" aria-expanded={showHistory} data-testid="credit-desk-history-toggle"

@@ -134,13 +134,13 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
   return (
     <section className="section-card !p-3" data-testid="od-fulfillment">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Factory size={12} /> Pemenuhan produksi per item</p>
+        <p className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Factory size={12} /> Pembelian dan makloon per barang</p>
         <button type="button" className="secondary-button !py-0.5 text-[11px]" onClick={load} data-testid="od-ful-refresh"><RefreshCw size={11} /> Muat ulang</button>
       </div>
       {err && <p className="mb-2 text-[11px] text-[#C0392B]" data-testid="od-ful-error">{err}</p>}
       {early && !expanded ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#E5E5EA] px-2.5 py-2 text-[11px] text-[#6B6B73]" data-testid="od-ful-early">
-          <span>Pengadaan (PR → PO/MKO) dibuka setelah harga final dikunci · {data.items.length} item.
+          <span>Pembelian dimulai sesudah harga dikunci.
             {data.items.some((n) => n.route) ? ` Jalur sudah diatur: ${data.items.filter((n) => n.route).length} item.` : ""}</span>
           {(data.can || {}).choose_route && (
             <button type="button" className="secondary-button !py-0.5 text-[11px]" onClick={() => setExpanded(true)} data-testid="od-ful-expand">Atur jalur lebih awal</button>
@@ -148,7 +148,6 @@ export default function SpecialOrderFulfillmentPanel({ order, onUpdated }) {
         </div>
       ) : (
         <>
-          <p className="mb-2 text-[11px] text-[#6B6B73]">Status pengadaan per item. Harga yang sudah dikunci belum berarti PO/MKO sudah dibuat.</p>
           <div className="grid gap-2">{data.items.map((n) => <NeedCard key={n.key} n={n} can={data.can || {}} busy={busy} onSave={onSave} onRealize={onRealize} onCancel={onCancel} />)}</div>
         </>
       )}

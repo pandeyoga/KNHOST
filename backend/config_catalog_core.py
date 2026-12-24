@@ -1311,8 +1311,9 @@ for _k, _label, _help in (   # KF-T4 — teks Lampiran A
     ("reorder", "tampilkan 'Sering dibeli pelanggan'", "Saat pelanggan dipilih, menampilkan barang yang pernah ia beli."),
     ("fbt", "Saran 'Sering dibeli bersama'",
      "Di keranjang, menampilkan barang yang sering dibeli bersamaan dengan isi keranjang."),
-    ("featured", "tampilkan 'Produk Unggulan'",
-     "Menampilkan produk yang ditandai MD atau manajer sebagai unggulan sampai tanggal akhirnya."),
+    ("featured", "tampilkan bagian sorotan",   # G5-B — dulu satu daftar "Produk Unggulan"
+     "Menampilkan bagian sorotan buatan sendiri (mis. Produk fokus, Baru datang) yang disusun di Penjualan › Sorotan "
+     "Etalase. Produk Terlaris punya sakelarnya sendiri."),
     ("recommendation", "tampilkan 'Rekomendasi pelanggan'",
      "Saat pelanggan dipilih, menampilkan produk berstok yang mirip (desain, motif, atau kategori) dengan "
      "pembeliannya."),
