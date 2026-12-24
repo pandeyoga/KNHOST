@@ -9,20 +9,22 @@
  */
 import MoneyInput from "../../components/MoneyInput";
 import { useState } from "react";
-import {
-  Save, Trash2, AlertTriangle, ShieldAlert, ShieldCheck, ShieldOff, ClipboardList, Pencil, History, CheckCircle2,
-  Settings2, XOctagon,
-} from "lucide-react";
+import { AlertTriangle, ClipboardList, History, Pencil, Save, Trash2 } from "lucide-react";
+import Button from "../../components/Button";
+import HelpTip from "../../components/HelpTip";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import StatusBadge from "../../components/StatusBadge";
 import { openConfig } from "../settings/config/configDeepLink";
-import { sourceLabel } from "./glSourceLabels";
+import { angkaRp } from "./ReportTable";
 import { TraceValue } from "./traceLedger";
-import { FC, Panel, Progress, fmtPct, formatCurrency } from "./financeShared";
+import { Panel, fmtPct } from "./financeShared";
 
 export const DIM_TABS = [
-  { value: "account", label: "Per Akun COA" },
-  { value: "category", label: "Per Kategori Beban" },
+  { value: "account", label: "Per akun" },
+  { value: "category", label: "Per kategori beban" },
 ];
 
 export const MONTH_OPTS = [
@@ -34,21 +36,19 @@ export const MONTH_OPTS = [
 ];
 
 // Status baris: ikon + teks + warna (bukan warna saja).
-const STATUS_META = {
-  ok: { cls: "status-done", Icon: CheckCircle2, label: "Aman" },
-  warning: { cls: "status-pending", Icon: AlertTriangle, label: "Waspada" },
-  over: { cls: "status-rejected", Icon: XOctagon, label: "Melampaui" },
+export const STATUS_META = {
+  ok: { tone: "success", icon: "check", label: "Aman" },
+  warning: { tone: "warning", icon: "alert", label: "Mendekati batas" },
+  over: { tone: "danger", icon: "x", label: "Melampaui" },
 };
 
 // PK-39 — label mode dari server (`rules.mode_label`, pilihan registry `budget.mode`); ini hanya cadangan tampilan.
 export const MODE_LABEL = { off: "Mati", warn: "Peringatkan", block: "Tolak bila melampaui" };
 const UNBUDGETED_LABEL = { allow: "izinkan", warn: "peringatkan", block: "tolak" };
 const MODE_META = {
-  off: { icon: ShieldOff, cls: "bg-kn-neutral-soft text-kn-text-2", hint: "Anggaran hanya dipantau; transaksi tidak diperiksa." },
-  warn: { icon: ShieldCheck, cls: "bg-kn-warning-soft text-kn-warning-text",
-    hint: "Transaksi yang melampaui tetap jalan dengan peringatan dan jejak." },
-  block: { icon: ShieldAlert, cls: "bg-kn-danger-soft text-kn-danger-text",
-    hint: "Transaksi yang melampaui ditolak sampai pagu dinaikkan." },
+  off: { icon: "circle", tone: "neutral", hint: "Anggaran hanya dipantau; transaksi tidak diperiksa." },
+  warn: { icon: "alert", tone: "warning", hint: "Transaksi yang melampaui tetap jalan dengan peringatan dan jejak." },
+  block: { icon: "lock", tone: "danger", hint: "Transaksi yang melampaui ditolak sampai pagu dinaikkan." },
 };
 export const COMMITMENT_HINT = "Sisa PO yang belum diterima + LPJ yang belum disetujui";
 
@@ -73,7 +73,7 @@ export function BudgetFormModal({ open, dimension, keys, busy = false, error = "
       submitTestId="budget-form-submit" cancelTestId="budget-form-cancel">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label className="field-label">{dimension === "account" ? "Akun COA" : "Kategori Beban"}</label>
+          <label className="field-label">{dimension === "account" ? "Akun" : "Kategori beban"}</label>
           <KNSelect data-testid="budget-form-key" className="field" value={form.key}
             onValueChange={(v) => setForm((f) => ({ ...f, key: v }))} options={opts}
             placeholder={dimension === "account" ? "Pilih akun…" : "Pilih kategori…"} />
@@ -98,92 +98,38 @@ export function BudgetFormModal({ open, dimension, keys, busy = false, error = "
   );
 }
 
-/* ── Dokumen penyumbang angka (penelusuran) ─────────────────────────────────── */
-function DocLine({ label, docs, testId }) {
-  if (!docs || docs.length === 0) return null;
-  const teks = docs.map((d) => `${d.ref || sourceLabel(d.source_type)} ${formatCurrency(d.amount)}`).join(" · ");
-  return (
-    <span className="block text-fs-12 text-kn-text-2 truncate max-w-[320px]" title={teks} data-testid={testId}>
-      {label}: {docs.slice(0, 3).map((d) => d.ref || sourceLabel(d.source_type)).join(", ")}
-      {docs.length > 3 ? ` +${docs.length - 3}` : ""}
-    </span>
-  );
-}
-
 /* ── Tabel rincian ─────────────────────────────────────────────────────── */
-/** MN-T3 (bagian E) — `onTrace(row)` (opsional, dimensi Akun COA): angka Realisasi = tautan ke buku besar akun itu. */
-export function BudgetTable({ rows, showEntity = false, onEdit, onDelete, onHistory, onTrace = null }) {
+/** MN-T3 (bagian E) — `onTrace(row)` (opsional, dimensi akun): angka Realisasi = tautan ke buku besar akun itu.
+ *  G7-L5 — satu baris teks per pagu; dokumen penyumbangnya di rincian (klik baris), aksi di satu menu supaya Status utuh. */
+export function BudgetTable({ rows, showEntity = false, onOpen, onEdit, onDelete, onHistory, onTrace = null, activeKey, ...rest }) {
   const rid = (r) => (showEntity ? `${r.entity_id}-${r.key}` : r.key);
   return (
-    <>
-      <div className="table-wrap">
-        <table className="data-table head-wrap" data-testid="budget-table">
-          <thead>
-            <tr>
-              {showEntity && <th data-testid="budget-col-entity">PT</th>}
-              <th>Kunci Anggaran</th>
-              <th className="text-right">Anggaran</th>
-              <th className="text-right" title={COMMITMENT_HINT} data-testid="budget-col-committed">Komitmen</th>
-              <th className="text-right">Realisasi</th>
-              <th className="text-right">Sisa</th>
-              <th className="w-[130px]">Terpakai (realisasi + komitmen)</th>
-              <th>Status</th>
-              <th className="text-right col-sticky-end">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const st = STATUS_META[r.status] || STATUS_META.ok;
-              return (
-                <tr key={r.id} data-testid={`budget-row-${rid(r)}`}>
-                  {showEntity && <td className="whitespace-nowrap" data-testid={`budget-entity-${rid(r)}`}>{r.entity_name || "—"}</td>}
-                  <td>
-                    <span className="text-fs-12 text-kn-text-2 mr-1.5">{r.key}</span>
-                    <span className="font-semibold">{r.label}</span>
-                    {r.month > 0 && <span className="ml-1.5 text-fs-12 text-kn-special-text">bln {r.month}</span>}
-                    <DocLine label="terikat" docs={r.commitment_docs} testId={`budget-cdocs-${rid(r)}`} />
-                    <DocLine label="realisasi" docs={r.actual_docs} testId={`budget-adocs-${rid(r)}`} />
-                  </td>
-                  <td className="text-right tabular-nums font-semibold">{formatCurrency(r.budget)}</td>
-                  <td className="text-right tabular-nums" data-testid={`budget-committed-${rid(r)}`}>
-                    {r.committed > 0 ? formatCurrency(r.committed) : "—"}
-                  </td>
-                  <td className="text-right tabular-nums" data-testid={`budget-actual-${rid(r)}`}>
-                    <TraceValue enabled={Boolean(onTrace)} onClick={() => onTrace(r)} testId={`budget-trace-${rid(r)}`}>{formatCurrency(r.actual)}</TraceValue>
-                  </td>
-                  <td className={`text-right tabular-nums font-semibold ${r.remaining >= 0 ? "text-kn-success-text" : "text-kn-danger-text"}`}
-                    data-testid={`budget-remaining-${rid(r)}`}>{formatCurrency(r.remaining)}</td>
-                  <td>
-                    <Progress pct={r.spent_pct}
-                      color={r.status === "over" ? FC.expense : r.status === "warning" ? FC.amber : FC.revenue} />
-                    <span className="text-fs-12 text-kn-text-2">
-                      {fmtPct(r.spent_pct)} (realisasi {fmtPct(r.used_pct)})
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`status-pill ${st.cls}`} data-testid={`budget-status-${rid(r)}`}>
-                      <st.Icon size={12} /> {st.label}
-                    </span>
-                  </td>
-                  <td className="text-right whitespace-nowrap col-sticky-end">
-                    <button type="button" data-testid={`budget-history-${rid(r)}`} onClick={() => onHistory(r)}
-                      className="icon-button" aria-label="Riwayat" title="Riwayat pagu"><History size={13} /></button>
-                    <button type="button" data-testid={`budget-edit-${rid(r)}`} onClick={() => onEdit(r)}
-                      className="icon-button" aria-label="Ubah" title="Ubah pagu"><Pencil size={13} /></button>
-                    <button type="button" data-testid={`budget-delete-${rid(r)}`} onClick={() => onDelete(r)}
-                      className="icon-button text-kn-danger-text" aria-label="Hapus" title="Hapus pagu"><Trash2 size={13} /></button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid="budget-committed-hint">
-        <b>Komitmen</b> = {COMMITMENT_HINT.charAt(0).toLowerCase() + COMMITMENT_HINT.slice(1)}. <b>Realisasi</b> = jurnal tahun ini: beban dan pendapatan dari
-        jurnalnya, akun persediaan = penerimaan barang dikurangi retur beli, kategori beban = LPJ pada bulan jurnalnya.
-      </p>
-    </>
+    <ResponsiveTable testId="budget-table" rows={rows} rowTestId={(r) => `budget-row-${rid(r)}`} onRowClick={onOpen} activeKey={activeKey} {...rest}
+      columns={[
+        showEntity && { key: "entity", header: <span data-testid="budget-col-entity">PT</span>, mobileLabel: "PT", priority: 1,
+          render: (r) => <span data-testid={`budget-entity-${rid(r)}`}>{r.entity_name || "—"}</span> },
+        { key: "label", header: "Pos anggaran", mobile: "title", lebar: 300, render: (r) => <span title={`${r.key} ${r.label}`}><span className="mr-2 text-kn-text-2">{r.key}</span><b>{r.label}</b></span> },
+        { key: "month", header: "Periode", mobile: "subtitle", render: (r) => MONTH_OPTS[r.month || 0]?.label },
+        { key: "budget", header: "Anggaran (Rp)", align: "right", mobile: "amount", render: (r) => <b>{angkaRp(r.budget)}</b> },
+        { key: "committed", header: <span title={COMMITMENT_HINT} data-testid="budget-col-committed">Komitmen (Rp)</span>, mobileLabel: "Komitmen (Rp)", align: "right", priority: 4,
+          render: (r) => <span data-testid={`budget-committed-${rid(r)}`}>{r.committed > 0 ? angkaRp(r.committed) : "—"}</span> },
+        { key: "actual", header: "Realisasi (Rp)", align: "right", priority: 2, render: (r) => (
+          <span data-testid={`budget-actual-${rid(r)}`}><TraceValue enabled={Boolean(onTrace)} onClick={() => onTrace(r)} testId={`budget-trace-${rid(r)}`}>{angkaRp(r.actual)}</TraceValue></span>) },
+        { key: "remaining", header: "Sisa (Rp)", align: "right", priority: 1, render: (r) => (
+          <b data-testid={`budget-remaining-${rid(r)}`} className={r.remaining < 0 ? "text-kn-danger-text" : ""}>{angkaRp(r.remaining)}</b>) },
+        { key: "pct", header: "Terpakai", align: "right", priority: 3, render: (r) => <span title={`Realisasi saja ${fmtPct(r.used_pct)}`}>{fmtPct(r.spent_pct)}</span> },
+        { key: "status", header: "Status", mobile: "badge", render: (r) => {
+          const st = STATUS_META[r.status] || STATUS_META.ok;
+          return <StatusBadge testId={`budget-status-${rid(r)}`} tone={st.tone} icon={st.icon} label={st.label} />;
+        } },
+      ]}
+      actions={(r) => (
+        <RowMenu label={`Aksi ${r.label || r.key}`} testId={`budget-menu-${rid(r)}`} items={[
+          { key: "riwayat", label: "Riwayat pagu", icon: History, onClick: () => onHistory(r), testId: `budget-history-${rid(r)}` },
+          { key: "ubah", label: "Ubah pagu", icon: Pencil, onClick: () => onEdit(r), testId: `budget-edit-${rid(r)}` },
+          { key: "hapus", label: "Hapus pagu", icon: Trash2, bahaya: true, onClick: () => onDelete(r), testId: `budget-delete-${rid(r)}` },
+        ]} />
+      )} />
   );
 }
 
@@ -191,9 +137,9 @@ export function BudgetTable({ rows, showEntity = false, onEdit, onDelete, onHist
 export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
   const cur = rules || {};
   const meta = MODE_META[cur.mode] || MODE_META.warn;
-  const Icon = meta.icon;
   const d = draft || {
     warn_threshold_pct: String(cur.warn_threshold_pct ?? 85),
     unbudgeted_action: cur.unbudgeted_action || "allow",
@@ -201,114 +147,74 @@ export function BudgetRulesPanel({ rules, isAdmin, onSave, defaultAccount }) {
     enforce_po_approve: cur.enforce_po_approve !== false,
   };
   const set = (k, v) => setDraft({ ...d, [k]: v });
+  const tutup = () => { setOpen(false); setDraft(null); };
+  const simpan = async () => {
+    setBusy(true);
+    const ok = await onSave({ warn_threshold_pct: Number(d.warn_threshold_pct), unbudgeted_action: d.unbudgeted_action,
+      enforce_po_create: d.enforce_po_create, enforce_po_approve: d.enforce_po_approve });
+    setBusy(false);
+    if (ok) tutup();
+  };
+  const saatPo = [cur.enforce_po_create !== false && "dibuat", cur.enforce_po_approve !== false && "disetujui"].filter(Boolean).join(" dan ");
 
   return (
-    <div className="section-card mb-3" data-testid="budget-rules-panel">
-      {/* Bilah 1 — mode (hanya-baca, dari Pusat Pengaturan) */}
-      <div className="px-4 py-2.5 flex flex-wrap items-center gap-2" data-testid="budget-rules-mode-bar">
-        <span className={`status-pill ${meta.cls}`} data-testid="budget-rules-mode">
-          <Icon size={13} /> Bila melampaui anggaran: {cur.mode_label || MODE_LABEL[cur.mode] || MODE_LABEL.warn}
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-fs-13 text-kn-text-2" data-testid="budget-rules-panel">
+      <StatusBadge testId="budget-rules-mode" tone={meta.tone} icon={meta.icon} title={meta.hint}
+        label={`Bila melampaui: ${cur.mode_label || MODE_LABEL[cur.mode] || MODE_LABEL.warn}`} />
+      <span data-testid="budget-rules-other">
+        Mendekati batas mulai {cur.warn_threshold_pct ?? 85}%. Tanpa pagu: {UNBUDGETED_LABEL[cur.unbudgeted_action || "allow"] || cur.unbudgeted_action}.
+        {" "}{saatPo ? `Pesanan beli diperiksa saat ${saatPo}.` : "Pesanan beli tidak diperiksa."}
+      </span>
+      <HelpTip label="Aturan anggaran" text={<span data-testid="budget-rules-mode-source">{`${meta.hint} Aturan ini dari ${cur.mode_source || "Pusat Pengaturan"}.`}</span>} />
+      {isAdmin && (
+        <span className="ml-auto inline-flex flex-wrap items-center gap-2">
+          <Button jenis="teks" testId="budget-rules-open-config" onClick={() => openConfig({ key: "budget.mode" })}>Ubah di Pusat Pengaturan</Button>
+          <Button jenis="teks" testId="budget-rules-toggle" onClick={() => { setDraft(null); setOpen(true); }}>Atur pemeriksaan</Button>
         </span>
-        <span className="text-fs-12 text-kn-text-2" data-testid="budget-rules-mode-source">
-          diatur di {cur.mode_source || "Pusat Pengaturan"} · {meta.hint}
-        </span>
-        {isAdmin && (
-          <button type="button" data-testid="budget-rules-open-config" className="link-button text-fs-12"
-            onClick={() => openConfig({ key: "budget.mode" })}>
-            <Settings2 size={12} /> Ubah di Pusat Pengaturan
-          </button>
-        )}
-      </div>
-      {/* Bilah 2 — sakelar lain yang masih diatur di layar ini */}
-      <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-t border-kn-divider" data-testid="budget-rules-other">
-        <span className="text-fs-12 text-kn-text-2">
-          Ambang waspada {cur.warn_threshold_pct ?? 85}% · belum ada pagu: {UNBUDGETED_LABEL[cur.unbudgeted_action || "allow"] || cur.unbudgeted_action}
-          {" "}· PO diperiksa saat dibuat {cur.enforce_po_create === false ? "tidak" : "ya"}, saat disetujui {cur.enforce_po_approve === false ? "tidak" : "ya"}
-          {cur.is_default ? " · (bawaan)" : ""}
-        </span>
-        {isAdmin && (
-          <button type="button" data-testid="budget-rules-toggle" className="secondary-button btn-sm ml-auto"
-            onClick={() => { setOpen((v) => !v); setDraft(null); }}>
-            {open ? "Tutup" : "Atur Sakelar"}
-          </button>
-        )}
-      </div>
-      {open && isAdmin && (
-        <div className="px-4 py-3 border-t border-kn-divider grid md:grid-cols-3 gap-3 items-end"
-          data-testid="budget-rules-form">
+      )}
+      <FormModal open={open && isAdmin} onClose={tutup} size="md" title="Atur pemeriksaan anggaran" testId="budget-rules-form" onSubmit={simpan} busy={busy}
+        submitLabel="Simpan" submitTestId="budget-rules-save">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="field-label">Ambang waspada (%)</label>
-            <input type="number" min="0" max="100" data-testid="budget-rules-threshold"
-              className="field" value={d.warn_threshold_pct}
+            <label className="field-label">Mendekati batas mulai (%)</label>
+            <input type="number" min="0" max="100" data-testid="budget-rules-threshold" className="field" value={d.warn_threshold_pct}
               onChange={(e) => set("warn_threshold_pct", e.target.value)} />
           </div>
           <div>
             <label className="field-label">Bila belum ada pagu</label>
-            <KNSelect data-testid="budget-rules-unbudgeted" className="field"
-              value={d.unbudgeted_action} onValueChange={(v) => set("unbudgeted_action", v)} options={[
-                { value: "allow", label: "Izinkan" },
-                { value: "warn", label: "Peringatkan" },
-                { value: "block", label: "Tolak" },
-              ]} />
+            <KNSelect data-testid="budget-rules-unbudgeted" className="field" value={d.unbudgeted_action} onValueChange={(v) => set("unbudgeted_action", v)}
+              options={[{ value: "allow", label: "Izinkan" }, { value: "warn", label: "Peringatkan" }, { value: "block", label: "Tolak" }]} />
           </div>
-          <div>
-            <button type="button" data-testid="budget-rules-save" className="primary-button btn-sm"
-              onClick={async () => {
-                const okSave = await onSave({
-                  warn_threshold_pct: Number(d.warn_threshold_pct),
-                  unbudgeted_action: d.unbudgeted_action,
-                  enforce_po_create: d.enforce_po_create, enforce_po_approve: d.enforce_po_approve,
-                });
-                if (okSave) { setOpen(false); setDraft(null); }
-              }}>
-              <Save size={13} /> Simpan Sakelar
-            </button>
-          </div>
-          <label className="flex items-center gap-2 text-fs-12">
-            <input type="checkbox" data-testid="budget-rules-po-create" checked={d.enforce_po_create}
-              onChange={(e) => set("enforce_po_create", e.target.checked)} />
-            Periksa saat PO dibuat
+          <label className="flex items-center gap-2 text-fs-13">
+            <input type="checkbox" data-testid="budget-rules-po-create" checked={d.enforce_po_create} onChange={(e) => set("enforce_po_create", e.target.checked)} />
+            Periksa saat pesanan beli dibuat
           </label>
-          <label className="flex items-center gap-2 text-fs-12">
-            <input type="checkbox" data-testid="budget-rules-po-approve" checked={d.enforce_po_approve}
-              onChange={(e) => set("enforce_po_approve", e.target.checked)} />
-            Periksa saat PO disetujui
+          <label className="flex items-center gap-2 text-fs-13">
+            <input type="checkbox" data-testid="budget-rules-po-approve" checked={d.enforce_po_approve} onChange={(e) => set("enforce_po_approve", e.target.checked)} />
+            Periksa saat pesanan beli disetujui
           </label>
-          <p className="text-fs-12 text-kn-text-2">
-            PO tanpa tanda anggaran dibebankan ke akun {defaultAccount || "persediaan"} (Persediaan).
-          </p>
         </div>
-      )}
+        <p className="mt-3 text-fs-12 text-kn-text-2">Pesanan beli tanpa tanda anggaran masuk akun {defaultAccount || "persediaan"} (Persediaan).</p>
+      </FormModal>
     </div>
   );
 }
 
 /* ── Strip alert & komitmen tanpa anggaran ─────────────────────────────────── */
-export function AlertsStrip({ alerts, showEntity = false }) {
-  const over = (alerts || []).filter((a) => a.status === "over");
-  const warn = (alerts || []).filter((a) => a.status === "warning");
-  if (over.length === 0 && warn.length === 0) return null;
+/** Pos yang melampaui / mendekati batas pada dimensi yang dilihat; tombolnya menyaring daftar. Dimensi lain disebut dengan jalannya. */
+export function AlertsStrip({ alerts, dimension, onStatus, onDimension }) {
+  const hitung = (dim, status) => (alerts || []).filter((a) => a.dimension === dim && a.status === status).length;
+  const over = hitung(dimension, "over");
+  const warn = hitung(dimension, "warning");
+  const lain = DIM_TABS.filter((t) => t.value !== dimension).map((t) => ({ ...t, n: hitung(t.value, "over") + hitung(t.value, "warning") })).filter((t) => t.n > 0);
+  if (!over && !warn && !lain.length) return null;
   return (
-    <div className="notice-bar warning mb-3 items-start" data-testid="budget-alerts">
-      <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-      <div className="grid gap-1 w-full">
-        <b className="text-fs-12">{over.length} pos melampaui pagu · {warn.length} pos mendekati batas</b>
-        <div className="grid md:grid-cols-2 gap-1">
-          {[...over, ...warn].slice(0, 6).map((a) => (
-            <div key={`${a.entity_id}-${a.dimension}-${a.key}-${a.month}`} data-testid={`budget-alert-${a.key}`}
-              className="flex items-center justify-between gap-2 text-fs-12">
-              <span className="truncate">
-                <b className={a.status === "over" ? "text-kn-danger-text" : "text-kn-warning-text"}>{a.label}</b>
-                <span className="text-kn-text-2"> ({a.key}{a.month > 0 ? ` · bln ${a.month}` : ""}{showEntity && a.entity_name ? ` · ${a.entity_name}` : ""})</span>
-              </span>
-              <span className="tabular-nums whitespace-nowrap">
-                sisa <b className={a.remaining >= 0 ? "text-kn-success-text" : "text-kn-danger-text"}>{formatCurrency(a.remaining)}</b>
-                {" · "}{fmtPct(a.spent_pct)}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+    <div className="notice-bar warning mb-3 flex-wrap" data-testid="budget-alerts">
+      <AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+      <span>{over || warn ? `${over} pos melampaui anggaran, ${warn} pos mendekati batas.` : "Tidak ada pos yang mendekati batas di sini."}</span>
+      {over > 0 && <Button jenis="teks" testId="budget-alert-over" onClick={() => onStatus("over")}>Lihat yang melampaui</Button>}
+      {warn > 0 && <Button jenis="teks" testId="budget-alert-warning" onClick={() => onStatus("warning")}>Lihat yang mendekati batas</Button>}
+      {lain.map((t) => <Button key={t.value} jenis="teks" testId={`budget-alert-dim-${t.value}`} onClick={() => onDimension(t.value)}>{t.label}: {t.n} perlu dilihat</Button>)}
     </div>
   );
 }
@@ -320,28 +226,15 @@ export function UnbudgetedPanel({ items, dimension, keys = null, showEntity = fa
     : (keys?.categories || []).find((c) => c.code === k)?.label) || "";
   if (!items || items.length === 0) return null;
   return (
-    <Panel title="Komitmen Tanpa Anggaran (perlu ditetapkan pagu)" icon={ClipboardList}
-      testId="budget-unbudgeted" className="mt-3">
-      <div className="grid md:grid-cols-2 gap-2">
-        {items.map((u) => (
-          <div key={`${u.entity_id}-${u.dimension}-${u.key}`} data-testid={`budget-unbudgeted-${u.key}`}
-            className="flex items-center justify-between gap-2 rounded-md border border-kn-divider px-2.5 py-2 text-fs-12">
-            <span className="truncate">
-              <b>{u.key}</b>
-              <span> · {u.label || nameOf(u.key) || (dimension === "account" ? "akun" : "kategori")}</span>
-              {showEntity && u.entity_name && <span className="text-kn-text-2"> · {u.entity_name}</span>}
-              {(u.docs || []).length > 0 && (
-                <span className="block text-kn-text-2 truncate">
-                  {(u.docs || []).map((x) => x.ref).slice(0, 4).join(", ")}
-                </span>
-              )}
-            </span>
-            <span className="tabular-nums font-semibold text-kn-warning-text whitespace-nowrap">
-              {formatCurrency(u.committed)}
-            </span>
-          </div>
-        ))}
-      </div>
+    <Panel title="Belanja terikat yang belum punya anggaran" icon={ClipboardList} testId="budget-unbudgeted" className="mt-3">
+      <ResponsiveTable rows={items} rowKey={(u) => `${u.entity_id}-${u.dimension}-${u.key}`} rowTestId={(u) => `budget-unbudgeted-${u.key}`}
+        columns={[
+          showEntity && { key: "pt", header: "PT", mobileLabel: "PT", render: (u) => u.entity_name || "—" },
+          { key: "label", header: "Pos anggaran", mobile: "title", lebar: 300,
+            render: (u) => <><span className="mr-2 text-kn-text-2">{u.key}</span><b>{u.label || nameOf(u.key) || (dimension === "account" ? "akun" : "kategori")}</b></> },
+          { key: "docs", header: "Dokumen", mobile: "subtitle", lebar: 420, render: (u) => (u.docs || []).map((x) => x.ref).join(", ") },
+          { key: "committed", header: "Komitmen (Rp)", align: "right", mobile: "amount", render: (u) => <b>{angkaRp(u.committed)}</b> },
+        ]} />
     </Panel>
   );
 }

@@ -4,22 +4,21 @@
  * PK-16 — banner PT (`scope_meta`), gagal memuat → data dikosongkan, nama unduhan memuat PT / `gabungan`.
  */
 import { apiErrorText } from "../../utils/apiError";
-import KNDatePicker from "@/components/KNDatePicker";
 import { useCallback, useEffect, useState } from "react";
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-} from "recharts";
-import { RefreshCw, Download, PiggyBank, TrendingUp, Landmark, ArrowRightLeft } from "lucide-react";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
+import { ArrowRightLeft, Download, Landmark, PiggyBank, RefreshCw, TrendingUp } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
+import Button, { IconButton } from "../../components/Button";
+import DateRangeFilter from "../../components/DateRangeFilter";
+import EmptyState from "../../components/EmptyState";
 import EntityScopeBanner, { useScopeMeta, scopeFileTag } from "../../components/EntityScopeBanner";
-import {
-  FC, ytdRangeWib, compactIDR, entityParam, saveBlob, chartTooltip,
-  KpiCard, Panel, EmptyState, formatCurrency,
-} from "./financeShared";
-import { TraceNotice, TraceValue, useLedgerTrace } from "./traceLedger";
+import ErrorNotice from "../../components/ErrorNotice";
+import { HelpTip, ListToolbar } from "../../components/ListPageParts";
+import ReportTable from "./ReportTable";
+import { FC, KpiCard, Panel, chartTooltip, compactIDR, entityParam, formatCurrency, saveBlob, ytdRangeWib } from "./financeShared";
+import { TraceNotice, useLedgerTrace } from "./traceLedger";
 
-export default function EquityChangesTab({ selectedEntity }) {
+export default function EquityChangesTab({ selectedEntity, pemilih = null }) {
   const [range, setRange] = useState(() => ytdRangeWib());   // WIB, dihitung saat layar dipasang
   // MN-T3 (bagian E) — baris komponen ekuitas berkode akun → buku besar akun itu pada rentang laporan.
   const tr = useLedgerTrace({ from: "financial-statements", fromTab: "eq", selectedEntity });
@@ -65,117 +64,60 @@ export default function EquityChangesTab({ selectedEntity }) {
       "Saldo Awal": c.begin, "Saldo Akhir": c.end,
     }));
 
+  const rows = !data ? [] : [
+    ...comps.map((c) => ({ id: c.code, kode: c.code === "__pl__" ? "" : c.code, nama: c.name, jenis: "akun", awal: Number(c.begin || 0),
+      gerak: Number(c.movement || 0), akhir: Number(c.end || 0), testId: `eq-row-${c.code}`, klikId: `eq-line-${c.code}`,
+      ...(c.code === "3-2900" && !c.begin && Math.abs(Number(c.movement || 0)) > 0.005
+        ? { catatan: "saldo awal dicatat di dalam rentang ini, jadi tampil sebagai pergerakan", catatanId: "eq-opening-note" } : {}) })),
+    ...(comps.length ? [{ id: "total", nama: "Total Ekuitas", jenis: "akhir", awal: Number(data.begin_total || 0), gerak: Number(data.movement_total || 0),
+      akhir: Number(data.end_total || 0), gerakId: "eq-movement-total", akhirId: "eq-end-total" }] : []),
+  ];
+
   return (
     <div data-testid="fs-equity-changes">
+      <ListToolbar testId="eq-toolbar" actions={(
+        <>
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="eq-refresh" onClick={load} />
+          <Button icon={Download} testId="eq-export" onClick={doExport}>Unduh</Button>
+        </>
+      )}>
+        {pemilih}
+        <DateRangeFilter startTestId="eq-start" endTestId="eq-end" start={range.start} end={range.end} clearable={false} onChange={setRange} />
+        <HelpTip label="Perubahan Ekuitas" text="Diturunkan dari neraca. Ekuitas akhir = ekuitas awal + pergerakan modal + laba periode berjalan." />
+      </ListToolbar>
       <EntityScopeBanner meta={scope} />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
-        <KpiCard testId="eq-kpi-begin" label="Ekuitas Awal" value={formatCurrency(data?.begin_total)} icon={Landmark} accent={FC.muted} />
-        <KpiCard testId="eq-kpi-netincome" label="Laba Periode Berjalan" value={formatCurrency(data?.net_income)} icon={TrendingUp} accent={FC.revenue} tone={(data?.net_income ?? 0) >= 0 ? "text-[#1B7F4B]" : "text-[#C0392B]"} />
-        <KpiCard testId="eq-kpi-movement" label="Total Pergerakan" value={formatCurrency(data?.movement_total)} icon={ArrowRightLeft} accent={FC.purple} tone={(data?.movement_total ?? 0) >= 0 ? "text-[#6B219A]" : "text-[#C0392B]"} />
-        <KpiCard testId="eq-kpi-end" label="Ekuitas Akhir" value={formatCurrency(data?.end_total)} icon={PiggyBank} accent={FC.cash} tone="text-[#0058CC]" />
+      <div className="kn-metrics" data-jumlah="4">
+        <KpiCard testId="eq-kpi-begin" label="Ekuitas awal" value={formatCurrency(data?.begin_total)} icon={Landmark} />
+        <KpiCard testId="eq-kpi-netincome" label="Laba periode berjalan" value={formatCurrency(data?.net_income)} icon={TrendingUp} tone={(data?.net_income ?? 0) >= 0 ? "" : "text-kn-danger-text"} />
+        <KpiCard testId="eq-kpi-movement" label="Total pergerakan" value={formatCurrency(data?.movement_total)} icon={ArrowRightLeft} tone={(data?.movement_total ?? 0) >= 0 ? "" : "text-kn-danger-text"} />
+        <KpiCard testId="eq-kpi-end" label="Ekuitas akhir" value={formatCurrency(data?.end_total)} icon={PiggyBank} />
       </div>
-
-      <div className="rounded-lg border border-[#EFF0F2] p-3 mb-3 bg-[#FCFCFD] flex flex-wrap items-end gap-3">
-        <div><label className="block text-[10px] font-bold uppercase text-[#8E8E93] mb-1">Dari Tanggal</label>
-          <KNDatePicker data-testid="eq-start" className="w-[170px] text-[12px]" clearable={false} max={range.end || undefined} value={range.start}
-            onChange={(v) => setRange((r) => ({ ...r, start: v }))} /></div>
-        <div><label className="block text-[10px] font-bold uppercase text-[#8E8E93] mb-1">Sampai Tanggal</label>
-          <KNDatePicker data-testid="eq-end" className="w-[170px] text-[12px]" clearable={false} min={range.start} value={range.end}
-            onChange={(v) => setRange((r) => ({ ...r, end: v }))} /></div>
-        <div className="ml-auto flex items-center gap-2">
-          <button data-testid="eq-export" onClick={doExport} className="btn-secondary text-[12px] py-1.5 px-3 inline-flex items-center gap-1"><Download size={13} /> Ekspor CSV</button>
-          <button data-testid="eq-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-        </div>
-      </div>
-
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="eq-error" />
-
-      {loading ? (
-        <div className="h-[280px] bg-[#F5F5F7] rounded animate-pulse" data-testid="eq-loading" />
-      ) : !data ? (
-        /* PK-16 — gagal memuat → area angka hanya memuat galat + "Coba lagi", bukan "belum ada data".
-           FASE P5 — dulu `null`: layar KOSONG tanpa satu kata pun, sehingga pengguna tidak
-           bisa membedakan "belum ada data ekuitas" dari "masih memuat" atau "gagal". */
-        error ? null : (
-          <EmptyState icon={PiggyBank} testId="eq-empty"
-            title="Belum ada data perubahan ekuitas untuk rentang ini"
-            hint="Coba lebarkan rentang tanggal, atau pastikan sudah ada jurnal pada periode tersebut." />
-        )
-      ) : (
-        <div className="grid lg:grid-cols-5 gap-3">
-          <div className="lg:col-span-2">
-            <Panel title="Ekuitas: Saldo Awal vs Akhir" icon={PiggyBank} testId="eq-chart">
-              {/* FASE P5 — grafik tanpa data dulu tampil sebagai kotak kosong bergaris:
-                  terlihat seperti grafik yang RUSAK. Sekarang kekosongannya dijelaskan. */}
-              {chartData.length === 0 ? (
-                <EmptyState icon={PiggyBank} testId="eq-chart-empty"
-                  title="Belum ada komponen ekuitas bergerak"
-                  hint="Grafik muncul begitu ada saldo awal atau saldo akhir pada rentang ini." />
-              ) : (
-              <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} angle={-25} textAnchor="end" height={70} />
-                  <YAxis tick={{ fontSize: 10 }} tickFormatter={compactIDR} width={52} />
-                  <Tooltip formatter={(v, n) => [formatCurrency(v), n]} {...chartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="Saldo Awal" fill={FC.muted} radius={[4, 4, 0, 0]} maxBarSize={20} />
-                  <Bar dataKey="Saldo Akhir" fill={FC.purple} radius={[4, 4, 0, 0]} maxBarSize={20} />
-                </BarChart>
-              </ResponsiveContainer>
-              )}
-            </Panel>
-          </div>
-          <div className="lg:col-span-3">
-            <TraceNotice notice={tr.notice} onDismiss={tr.clear} testId="eq-trace-notice" />
-            <div className="overflow-auto rounded-xl border border-[#EFF0F2]" data-testid="eq-table">
-              <table className="w-full text-[12px]">
-                <thead>
-                  <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                    <th className="px-3 py-2">Komponen Ekuitas</th>
-                    <th className="px-3 py-2 text-right">Saldo Awal</th>
-                    <th className="px-3 py-2 text-right">Pergerakan</th>
-                    <th className="px-3 py-2 text-right">Saldo Akhir</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {comps.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="px-3 py-4 text-center text-[11px] text-[#9A9BA3]">
-                        Belum ada komponen ekuitas pada rentang tanggal ini.
-                      </td>
-                    </tr>
-                  )}
-                  {comps.map((c) => (
-                    <tr key={c.code} data-testid={`eq-row-${c.code}`} className="border-b border-[#F5F5F7] last:border-0">
-                      <td className="px-3 py-2 font-semibold text-[#1C1C1E]">
-                        {c.code !== "__pl__" && <span className="text-[10px] text-[#9A9BA3] mr-1.5">{c.code}</span>}
-                        <TraceValue enabled={tr.enabled && c.code !== "__pl__"} testId={`eq-line-${c.code}`}
-                          onClick={() => tr.trace(c.code, { start: range.start, end: range.end })}>{c.name}</TraceValue>
-                        {c.code === "3-2900" && !c.begin && Math.abs(Number(c.movement || 0)) > 0.005 && (
-                          <span className="block text-[10px] font-normal text-[#8E8E93]" data-testid="eq-opening-note">
-                            Jurnal saldo awal diposting di dalam rentang ini → tampil sebagai pergerakan.
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums text-[#6B6B73]">{formatCurrency(c.begin)}</td>
-                      <td className={`px-3 py-2 text-right tabular-nums font-medium ${c.movement >= 0 ? "text-[#1B7F4B]" : "text-[#C0392B]"}`}>{formatCurrency(c.movement)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums font-semibold text-[#1C1C1E]">{formatCurrency(c.end)}</td>
-                    </tr>
-                  ))}
-                  <tr className="border-t-2 border-[#E4E4EA] bg-[#F3EAFB]">
-                    <td className="px-3 py-2.5 font-bold text-[#1C1C1E]">TOTAL EKUITAS</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums font-bold text-[#6B6B73]">{formatCurrency(data.begin_total)}</td>
-                    <td className={`px-3 py-2.5 text-right tabular-nums font-bold ${data.movement_total >= 0 ? "text-[#1B7F4B]" : "text-[#C0392B]"}`} data-testid="eq-movement-total">{formatCurrency(data.movement_total)}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums font-bold text-[#0058CC]" data-testid="eq-end-total">{formatCurrency(data.end_total)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+      <TraceNotice notice={tr.notice} onDismiss={tr.clear} testId="eq-trace-notice" />
+      {/* PK-16 — gagal memuat → area angka hanya memuat galat + "Coba lagi", bukan "belum ada data". */}
+      {(loading || data || !error) && (
+        <ReportTable testId="eq-table" kepala="Komponen ekuitas" loading={loading} rows={loading ? [] : rows} what="perubahan ekuitas"
+          onAkun={tr.enabled ? (kode) => tr.trace(kode, { start: range.start, end: range.end }) : undefined}
+          empty={<EmptyState testId="eq-empty" title="Belum ada data perubahan ekuitas untuk rentang ini."
+            text="Lebarkan rentang tanggal, atau pastikan sudah ada jurnal pada periode tersebut." />}
+          kolom={[{ key: "awal", header: "Saldo awal (Rp)" }, { key: "gerak", header: "Pergerakan (Rp)", selisih: true },
+            { key: "akhir", header: "Saldo akhir (Rp)", utama: true }]} />
       )}
-      <p className="mt-2 text-[11px] text-[#9A9BA3]">Diturunkan dari Neraca (rekonsiliasi penuh). Ekuitas Akhir = Ekuitas Awal + Pergerakan modal + Laba periode berjalan.</p>
+      {!loading && chartData.length > 0 && (
+        <Panel title="Saldo awal dan akhir tiap komponen" icon={PiggyBank} testId="eq-chart" className="mt-3">
+          <ResponsiveContainer width="100%" height={280}>
+            <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
+              <XAxis dataKey="name" tick={{ fontSize: 12 }} interval={0} angle={-20} textAnchor="end" height={64} />
+              <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={58} />
+              <Tooltip formatter={(v, n) => [formatCurrency(v), n]} {...chartTooltip} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="Saldo Awal" fill={FC.muted} radius={[4, 4, 0, 0]} maxBarSize={20} />
+              <Bar dataKey="Saldo Akhir" fill={FC.blue} radius={[4, 4, 0, 0]} maxBarSize={20} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Panel>
+      )}
     </div>
   );
 }

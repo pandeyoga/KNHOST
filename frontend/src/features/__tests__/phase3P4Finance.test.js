@@ -147,7 +147,7 @@ describe("D-10 — ringkasan laba-rugi tidak berulang", () => {
     expect(host.textContent.match(/Marjin Bersih/g)).toHaveLength(1);
     expect(q(host, "tower-cash-total")).toBeNull();
     expect(host.textContent.match(/913\.600\.000/g)).toHaveLength(2);   // kartu KPI + baris akun (rincian), bukan total kedua
-    expect(q(host, "tower-kpi-rev-mtd-value").className).toContain("text-[#8E8E93]");   // Rp 0 netral (L-08)
+    expect(q(host, "tower-kpi-rev-mtd-value").className).toContain("metric-zero");   // Rp 0 netral (L-08)
   });
 
   test("BI Keuangan: kartu KPI atas dihapus, rasio Marjin Bersih tetap sekali + tautan", async () => {
@@ -166,7 +166,7 @@ describe("D-10 — ringkasan laba-rugi tidak berulang", () => {
       <ViewPresetProvider preset={{ view: "financial-statements", nonce: 1, tab: "bs" }}>
         <FinancialStatementsView selectedEntity="ent_ksc" />
       </ViewPresetProvider>);
-    expect(q(host, "fs-tab-bs").getAttribute("aria-selected")).toBe("true");
+    expect(q(host, "fs-balance-sheet")).not.toBeNull();   // G7-L5: jenis laporan = satu pilihan di bilah atas
   });
 });
 
@@ -240,7 +240,7 @@ describe("L-08 & kepala panel piutang", () => {
   test("KpiCard: tanpa garis kiri warna, nilai nol netral", async () => {
     const host = await mount(<div><KpiCard testId="k0" label="Kas" value="Rp 0" tone="text-[#C0392B]" />
       <KpiCard testId="k1" label="Kas" value="Rp 5" tone="text-[#C0392B]" /></div>);
-    expect(q(host, "k0-value").className).toContain("text-[#8E8E93]");
+    expect(q(host, "k0-value").className).toContain("metric-zero");
     expect(q(host, "k1-value").className).toContain("text-[#C0392B]");
     expect(q(host, "k0").querySelector("span.absolute")).toBeNull();
   });
