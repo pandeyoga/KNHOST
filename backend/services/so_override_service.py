@@ -443,18 +443,17 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat
         # (`alokasi_pesanan.kota_kirim`).
         hdr_patch["shipping_city"] = hdr_patch["shipping_address"].get("city") or order.get("customer_city", "")
-        order["shipping_city"] = hdr_patch["shipping_city"]
     line_touch = bool(qty_plan or adds)
     dropped_sp: List[Dict[str, Any]] = []
     if hdr_patch or line_touch:
-        await saga.claim("sales_orders", order_id, "so_override",
-                         precondition={"status": order["status"]}, actor=actor.get("name", ""))
+        await saga.claim_terbaca("sales_orders", order, "so_override",   # G1-D — isi sudah diubah orang lain → 409
+                                 precondition={"status": order["status"]}, actor=actor.get("name", ""))
         try:
             patch = dict(hdr_patch)
             if line_touch:
                 items = [dict(i) for i in order.get("items") or []]
                 by_pid = {i["product_id"]: i for i in items}
-                patch.update(await _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff))
+                patch.update(await _apply_lines({**order, **hdr_patch}, items, by_pid, qty_plan, adds, actor, diff))
                 removed = [p for p, q in qty_plan.items() if q is None]
                 if removed:   # keputusan owner 2026-10-21 — entri harga khusus produk yang dihapus ikut batal
                     pa = [dict(p) for p in order.get("pending_approvals") or []]

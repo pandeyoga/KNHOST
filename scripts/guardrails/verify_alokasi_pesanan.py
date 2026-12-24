@@ -17,6 +17,11 @@ ditahan menunggu persetujuan toko dilepas di sana; tulisan langsung ke `sales_or
 pesanan yang sudah tidak membutuhkannya. Yang diikuti: variabel yang diisi kunci "backorders" dan fungsi berkas yang sama
 yang mengembalikannya. Pesanan baru (`insert_one`) belum punya tahanan, jadi tidak diperiksa.
 
+Dan: hasil `atomic_claim.claim("sales_orders", …)` tidak boleh dibuang. Fungsi yang membaca pesanan, menguncinya, lalu
+menulis hasil hitungan dari bacaan lama menghapus perubahan orang lain yang selesai di antaranya. Yang sah: memakai dokumen
+hasil kunci (`order = await claim(…)`), atau `claim_terbaca(…)` yang menolak bila isinya sudah berbeda. Yang memang tidak
+menulis isi dari bacaan lama dicatat di `KUNCI_SAJA` beserta alasannya.
+
     python scripts/guardrails/verify_alokasi_pesanan.py
     python scripts/guardrails/verify_alokasi_pesanan.py --self-test   # bukti-merah dua arah
 """
@@ -121,6 +126,37 @@ def periksa_kekurangan(sumber: str, nama: str) -> List[str]:
     return sorted(out)
 
 
+#: (berkas, fungsi) → alasan hasil kunci boleh dibuang: tidak ada isi pesanan yang ditulis dari bacaan sebelum kunci.
+KUNCI_SAJA = {
+    ("services/so_cancel_service.py", "_claim_new"): "hanya memasang `cancel_request`; belum adanya permintaan = prasyarat kunci",
+    ("routers/wms.py", "create_outbound_from_order"): "tugas gudang dibuat dari pesanan yang dibaca ulang sesudah kunci",
+}
+
+
+def _kunci_dibuang(fungsi: ast.AST) -> List[int]:
+    return [n.lineno for n in ast.walk(fungsi) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Await)
+            and isinstance(c := n.value.value, ast.Call) and isinstance(c.func, ast.Attribute)
+            and c.func.attr in ("claim", "claim_tunggu") and c.args and isinstance(c.args[0], ast.Constant)
+            and c.args[0].value == "sales_orders"]
+
+
+def periksa_kunci(sumber: str, nama: str) -> List[str]:
+    return [f"{nama}:{baris} hasil kunci pesanan dibuang — pakai dokumennya, atau `claim_terbaca` (menolak isi yang sudah "
+            "diubah orang lain)."
+            for f in ast.walk(ast.parse(sumber)) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and (nama, f.name) not in KUNCI_SAJA for baris in _kunci_dibuang(f)]
+
+
+def kunci_saja_basi() -> List[str]:
+    out = []
+    for (nama, fungsi), _ in KUNCI_SAJA.items():
+        f = next((n for n in ast.walk(ast.parse((BACKEND / nama).read_text(encoding="utf-8")))
+                  if isinstance(n, ast.AsyncFunctionDef) and n.name == fungsi), None)
+        if f is None or not _kunci_dibuang(f):
+            out.append(f"KUNCI_SAJA {nama} {fungsi}: tidak lagi membuang hasil kunci — hapus entrinya.")
+    return out
+
+
 def isian_berbawaan(sumber: str) -> List[str]:
     kelas = next((n for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.ClassDef) and n.name == "KonteksPesanan"), None)
     if kelas is None:
@@ -140,7 +176,8 @@ def periksa() -> List[str]:
         sumber = p.read_text(encoding="utf-8")
         out += periksa_sumber(sumber, rel, BOLEH.get(rel, set()))
         out += periksa_kekurangan(sumber, rel) if "backorders" in sumber and rel != PINTU else []
-    return out + isian_berbawaan((BACKEND / PINTU).read_text(encoding="utf-8"))
+        out += periksa_kunci(sumber, rel) if ".claim" in sumber else []
+    return out + kunci_saja_basi() + isian_berbawaan((BACKEND / PINTU).read_text(encoding="utf-8"))
 
 
 def self_test() -> int:
@@ -167,6 +204,13 @@ def self_test() -> int:
         ("kekurangan hanya dibaca", "async def f(o):\n    return await db.sales_orders.find_one({'id': o}, {'backorders': 1})\n", 0),
     ]
     gagal += [n for n, src, harap in kekurangan if bool(periksa_kekurangan(src, "x.py")) != bool(harap)]
+    kunci = [
+        ("hasil kunci dibuang", "async def f(o):\n    await saga.claim('sales_orders', o, 'x')\n", 1),
+        ("hasil kunci dipakai", "async def f(o):\n    d = await saga.claim('sales_orders', o, 'x')\n", 0),
+        ("kunci membandingkan isi", "async def f(d):\n    await saga.claim_terbaca('sales_orders', d, 'x')\n", 0),
+        ("kunci dokumen lain", "async def f(o):\n    await saga.claim('wms_tasks', o, 'x')\n", 0),
+    ]
+    gagal += [n for n, src, harap in kunci if bool(periksa_kunci(src, "x.py")) != bool(harap)]
     if not isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str = ''\n"):
         gagal.append("isian berbawaan tidak tertangkap")
     if isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str\n"):
@@ -175,7 +219,7 @@ def self_test() -> int:
         gagal.append("kelas hilang tidak tertangkap")
     for n in gagal:
         print(f"  {R}✗{X} {n}")
-    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + 3} kasus.")
+    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + len(kunci) + 3} kasus.")
     return 1 if gagal else 0
 
 

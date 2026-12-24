@@ -65,8 +65,8 @@ async def cancel_line(order: Dict[str, Any], od_item_id: str, reason: str, actor
     who = actor.get("name", "")
     issued, issued_why = await is_issued(order)   # dibaca SEBELUM baris keluar (dasar nota kredit)
     from services import atomic_claim as _saga
-    await _saga.claim("sales_orders", order["id"], "so_line_cancel",
-                      precondition={"status": order["status"]}, actor=who)
+    await _saga.claim_terbaca("sales_orders", order, "so_line_cancel",
+                              precondition={"status": order["status"]}, actor=who)
     stamp = now_iso()
     rolls = await db.inventory_rolls.find(
         {"reserved_ref.id": order["id"], "product_id": pid, "status": "reserved"}, {"_id": 0}).to_list(1000)

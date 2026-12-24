@@ -10,15 +10,18 @@ Penjaga: INV-ATOMIC-01 (`scripts/guardrails/verify_atomic_claim.py`).
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+import asyncio
+from typing import Any, Dict, Optional, Tuple
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
 
-from core_utils import new_id, now_iso
+from core_utils import new_id, now_iso, safe_doc
 from db import db
 
 LOCK = "saga_lock"
+#: Jeda (detik) `claim_tunggu`: cukup untuk satu simpanan biasa selesai, tidak menahan pengguna lama.
+JEDA_TUNGGU: Tuple[float, ...] = (0.15, 0.3, 0.6, 1.0)
 
 
 async def claim(collection: str, doc_id: str, action: str, *, precondition: Optional[Dict[str, Any]] = None,
@@ -48,6 +51,46 @@ async def claim(collection: str, doc_id: str, action: str, *, precondition: Opti
         "message": "Dokumen ini sudah diubah lebih dulu (mungkin oleh pengguna lain) sehingga aksi ini tidak dijalankan. "
                    "Muat ulang layar lalu periksa keadaannya.",
         "current_status": cur.get("status")})
+
+
+async def claim_terbaca(collection: str, dibaca: Dict[str, Any], action: str, *, precondition: Optional[Dict[str, Any]] = None,
+                        actor: str = "", detail: str = "", sebutan: str = "Pesanan ini") -> Dict[str, Any]:
+    """`claim` untuk jalur yang menghitung dari `dibaca` (bacaan SEBELUM kunci) lalu menulis hasilnya. Isi dokumen yang
+    sudah berbeda dari `dibaca` → kunci dilepas dan 409: hitungan dari isi lama akan menimpa perubahan orang lain
+    (G1-D; dulu dua Ubah Pesanan bersamaan menghilangkan yang pertama, padahal rollnya sudah dicadangkan)."""
+    doc = await claim(collection, dibaca["id"], action, precondition=precondition, actor=actor, detail=detail)
+    if _isi(doc) == _isi(dibaca):
+        return doc
+    await release(collection, dibaca["id"], doc[LOCK]["token"])
+    raise HTTPException(status_code=409, detail={
+        "code": "STATE_CHANGED", "message": f"{sebutan} baru saja diubah orang lain. Muat ulang lalu coba lagi.",
+        "current_status": doc.get("status")})
+
+
+def _isi(doc: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in (safe_doc(doc) or {}).items() if k not in (LOCK, "updated_at")}
+
+
+async def claim_tunggu(collection: str, doc_id: str, action: str, **kw: Any) -> Dict[str, Any]:
+    """`claim` yang mencoba lagi sebentar bila dokumen sedang dikunci orang lain (pekerjaan otomatis: tidak ada orang yang
+    bisa diminta mengulang). Sebab lain (status berubah, dokumen hilang) langsung 409."""
+    for jeda in (*JEDA_TUNGGU, None):
+        try:
+            return await claim(collection, doc_id, action, **kw)
+        except HTTPException as exc:
+            if jeda is None or not sedang_dikunci(exc):
+                raise
+            await _jeda(jeda)
+    raise AssertionError("tidak tercapai")
+
+
+def sedang_dikunci(exc: BaseException) -> bool:
+    detail = getattr(exc, "detail", None)
+    return isinstance(detail, dict) and detail.get("code") == "SAGA_IN_PROGRESS"
+
+
+async def _jeda(detik: float) -> None:
+    await asyncio.sleep(detik)
 
 
 def _jam_wib(iso: Any) -> str:
