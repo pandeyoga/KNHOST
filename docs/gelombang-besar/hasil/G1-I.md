@@ -26,8 +26,9 @@ Status: **SELESAI DENGAN CATATAN**. Dasar `a06f55d7`, cabang `kerja/G1-I`, satu 
 ## Bukti uji
 * **Putaran 1 dan 2.** Merah pada kode sebelumnya 56 dan 38, lalu hijau (788 dan 721 uji). Merah bawaan di kode dasar:
   `PMT2`, `KB3_1` U13, `G4E_T6`, `PYT3` U9a/U10/U12, `PRN` M10.
-* **Putaran 3.** Uji baru pada kode sebelumnya 24 gagal. Pohon akhir: uji unit ini 197 lulus, 0 gagal. Uji pemakai jalurnya
-  748 lulus, 0 gagal, dijalankan sebelum commit terakhir (label dan kalimat dialog). Uji layar 65 lulus.
+* **Putaran 3.** Uji baru pada kode sebelumnya 24 gagal. Pohon akhir (sesudah gabung G2-B): uji unit ini dan uji pemakai
+  jalurnya 744 lulus, 0 gagal; uji layar 65 lulus. Uji meja kerja, uang muka, dan perencanaan (173 lulus) dijalankan sebelum
+  gabungan itu.
 * **MongoDB asli, skrip peninjau.** Batal scrap sesudah saldo awal selisih 0 (dulu 1.000.000), saldo awal boleh sesudah
   opname dan perbaikan (dulu ditolak), celup ulang dan perbaikan klik dua kali satu susut (dulu dua), hapus BS yang jurnalnya
   gagal lalu diulang tetap berjurnal.
@@ -35,7 +36,8 @@ Status: **SELESAI DENGAN CATATAN**. Dasar `a06f55d7`, cabang `kerja/G1-I`, satu 
   tampil, saldo awal tersimpan, selisih 0, peringatan hilang.
 * **Uji lama yang disesuaikan** karena aturannya berubah: `AGT5`, `G5B_R1_6`, `G5B_T8`, `G6A_T2` U4, `G6fix`, `KMT4`, `KFT1`,
   `ADP0`, dan `tests/test_uat24_f5.py`.
-* **66 penjaga statik**: 57 lolos, 9 merah dengan pelanggaran yang sama seperti cabang kerja.
+* **66 penjaga statik** sebelum gabung G2-B: 57 lolos, 9 merah dengan pelanggaran yang sama seperti cabang kerja. Sesudahnya
+  10 penjaga yang terkait diulang, semua lolos.
 
 ## Keputusan
 * `penyesuaian_tanpa_jurnal` (`adaptasi_service`) satu-satunya penentu "tanpa jurnal", diputus sekali saat dokumen diputus
