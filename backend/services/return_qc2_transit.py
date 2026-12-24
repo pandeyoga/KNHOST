@@ -90,6 +90,28 @@ async def periode_tertutup(entity_id: str, jenis: str) -> str:
 
 
 # ─── Pendaratan saat pindai terima ──────────────────────────────────────────────────────────────────────────────────
+async def tandai_terima(return_id: str, roll_ids: List[str], at: str) -> None:
+    """G6-C — sebelum stok & nilai roll yang baru dipindai diterima ditulis, baris transitnya diberi penanda "sedang
+    diproses" (`return_qc2_stock.penanda_mulai`): penerimaan yang terputus di tengah tampil di Posting Gagal."""
+    async for tr in db[COLL].find({"return_id": return_id, "roll_id": {"$in": roll_ids}, "status": "open"},
+                                  {"_id": 0, "id": 1, "roll_no": 1}):
+        await db[COLL].update_one({"id": tr["id"], "status": "open"}, {"$set": rq2.penanda_mulai(tr.get("roll_no", ""), at)})
+
+
+async def tuntaskan_terima(ret: Dict[str, Any], transit: Dict[str, Any], actor: str) -> None:
+    """G6-C — "Ulang" di Posting Gagal untuk baris `open`: roll yang sudah dipindai diterima/tiba tetapi belum sempat masuk
+    karantina retur diterima ulang dulu di gudang pindainya (cara yang sama dengan pindai terima ulang)."""
+    from services import return_journey_service as journey
+    rid = transit.get("roll_id") or ""
+    lokasi = ret.get("roll_locations") or {}
+    gudang = (lokasi.get(rid) or {}).get("warehouse_id") or ""
+    if transit.get("status") != "open" or not await journey._perlu_terima_ulang(ret, lokasi.get(rid), gudang, rid):
+        return
+    hasil = await journey._terima_ulang(ret, [rid], lokasi, gudang, actor, {rid: transit.get("roll_no") or rid}, None)
+    if hasil.get("stock_intake_error"):
+        raise RuntimeError(hasil["stock_intake_error"])
+
+
 async def land_after_receive(ret: Dict[str, Any], received: List[Dict[str, Any]], actor: str, *,
                              sekarang: Optional[str] = None) -> List[Dict[str, Any]]:
     """Untuk tiap roll yang BARU masuk karantina retur (`return_intake_service.receive(...)["received"]`), baris transit

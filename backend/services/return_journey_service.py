@@ -239,6 +239,9 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     # penyelesaian tetap aman (roll yang belum masuk karantina diproses jalur lama saat settle, tanpa jurnal ganda).
     if stage in ("received", "arrived"):
         from services import return_intake_service as _intake
+        if qc2 and stage == "received":   # G6-C — terputus sesudah titik ini tetap terlihat (Posting Gagal)
+            from services import return_qc2_transit as _rq2t
+            await _rq2t.tandai_terima(return_id, rids, now)
         try:
             out["stock_intake"] = (await _intake.receive(res, rids, warehouse_id, actor, doc_no) if stage == "received"
                                    else await _intake.move(res, rids, warehouse_id, actor, doc_no,
@@ -248,7 +251,6 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
             logging.getLogger(__name__).error("[return-intake] %s %s gagal: %s", ret.get("number"), stage, exc)
             out["stock_intake_error"] = str(exc)[:300]
         if qc2 and stage == "received":   # RQC-T5 — nilai dalam perjalanan roll yang baru masuk karantina mendarat
-            from services import return_qc2_transit as _rq2t
             out["transit_landed"] = await _rq2t.land_after_receive(
                 res, (out.get("stock_intake") or {}).get("received") or [], actor, sekarang=sekarang)
     if stage == "returned":   # RQC-T3 — karantina retur roll ini (bila masih ada) dibalik: barang milik pelanggan lagi
