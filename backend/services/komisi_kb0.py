@@ -414,7 +414,7 @@ def saring_periode(period: Optional[str], *peristiwa: Dict[str, Any]) -> Dict[st
     dekat = {"$gte": (mulai - timedelta(days=2)).isoformat(), "$lt": sampai}
     dicatat = {"$gte": (mulai - timedelta(days=62)).isoformat(), "$lt": sampai}
     return {"$or": [{"created_at": dekat},
-                    {"payments": {"$elemMatch": {"$or": [{"date": dekat}, {"created_at": dekat}, {"recorded_at": dicatat}]}}},
+                    *({"payments": {"$elemMatch": {k: v}}} for k, v in (("date", dekat), ("created_at", dekat), ("recorded_at", dicatat))),
                     *peristiwa]}
 
 

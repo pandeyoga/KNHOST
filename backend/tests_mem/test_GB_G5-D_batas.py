@@ -57,6 +57,7 @@ async def test_hanya_bacaan_yang_masih_bersisa_yang_ditandai(baca):
     assert await baca(500, False, 500) == ([], 501)              # tepat 500, sudah habis (atau memang diminta `.limit(500)`)
     assert await baca(40, False, 500) == ([], 501)
     assert await baca(900, False, None) == ([], None)            # tanpa batas = lengkap
+    assert await baca(8, True, 8) == ([], None)                  # "8 terbaru" memang bukan semua
 
 
 async def test_pembaca_yang_menjumlah_berhenti_bila_lewat_batas():

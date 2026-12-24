@@ -44,3 +44,15 @@ async def per_kelompok(kursor: Any, n: int = KELOMPOK) -> AsyncIterator[List[Dic
             antre = []
     if antre:
         yield antre
+
+
+async def jumlah_per_akun(saring: Dict[str, Any], akun: Any = None) -> Dict[str, Dict[str, float]]:
+    """Σ debit dan kredit per akun dari jurnal yang cocok `saring`, dijumlah di database. `akun` = hanya kode-kode itu."""
+    hanya = [{"$match": {"lines.account_code": {"$in": sorted(akun)}}}] if akun is not None else []
+    return {r["_id"]: {"debit": float(r["debit"] or 0), "credit": float(r["credit"] or 0)}
+            async for r in db.journal_entries.aggregate([
+                {"$match": saring}, *hanya,
+                {"$project": {"_id": 0, "lines.account_code": 1, "lines.debit": 1, "lines.credit": 1}},
+                {"$unwind": "$lines"}, *hanya,
+                {"$group": {"_id": "$lines.account_code", "debit": {"$sum": "$lines.debit"}, "credit": {"$sum": "$lines.credit"}}}],
+                allowDiskUse=True) if r["_id"]}

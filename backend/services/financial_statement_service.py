@@ -83,16 +83,9 @@ async def _aggregate(scope: Optional[Dict[str, Any]],
         q["source_type"] = {"$ne": "closing"}
     if date_filter:
         q["date"] = date_filter
-    agg: Dict[str, Dict[str, float]] = {}
-    async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1}):  # GN-12 — tanpa cap diam-diam
-        for ln in je.get("lines", []):
-            code = ln.get("account_code")
-            if not code:
-                continue
-            a = agg.setdefault(code, {"debit": 0.0, "credit": 0.0})
-            a["debit"] += float(ln.get("debit", 0) or 0)
-            a["credit"] += float(ln.get("credit", 0) or 0)
-    return agg
+    # GN-12 — tanpa cap diam-diam. G5-D — dijumlah di database: dulu semua jurnal (109.000 di data besar) dikirim ke sini.
+    from services.muat_data import jumlah_per_akun
+    return await jumlah_per_akun(q)
 
 
 # ═════════════════════════════════════════════════════════════════════════════

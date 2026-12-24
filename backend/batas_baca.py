@@ -5,7 +5,8 @@ lalu ikut dijumlah menjadi angka yang salah. Modul ini memasang satu penjaga di 
 
 1. `to_list(n)` yang berhenti di n PADAHAL masih ada baris berikutnya → dicatat di log beserta tempatnya, dan jawaban
    permintaannya diberi kepala `X-Data-Terpotong` (layar menampilkan peringatan, `apiClient.js`).
-   Tidak dihitung: `to_list(None)`, dan kueri yang memang meminta sekian baris lewat `.limit(n)` (halaman daftar, "20 terbaru").
+   Tidak dihitung: `to_list(None)`, kueri yang memang meminta sekian baris lewat `.limit(n)` (halaman daftar, "100 terbaru"),
+   dan n ≤ `SEDIKIT`: tidak ada kode yang meminta "semua" dengan angka sekecil itu, itu selalu "8 terbaru" atau satu dokumen.
 2. Server tidak lagi menyiapkan ribuan dokumen yang tidak diambil: ukuran kirimannya disamakan dengan yang diminta.
 3. `lengkap(kursor, batas, apa)` untuk pembaca yang MENJUMLAH di memori: lewat batas = berhenti dengan pesan, bukan angka
    yang kurang. (Hitungan atas seluruh data tanpa menahannya di memori: `services.muat_data.per_kelompok`.)
@@ -25,6 +26,7 @@ logger = logging.getLogger("batas_baca")
 KEPALA = "X-Data-Terpotong"
 _AKAR = str(Path(__file__).resolve().parent)
 _SENDIRI = str(Path(__file__).resolve())
+SEDIKIT = 50
 JEDA_LOG = 3600.0   # detik; satu tempat dicatat paling banyak sekali per jam
 _catatan: ContextVar[Optional[List[str]]] = ContextVar("batas_baca", default=None)
 _terakhir: Dict[str, float] = {}
@@ -60,7 +62,7 @@ def pasang() -> None:
     asli = AgnosticBaseCursor.to_list
 
     def to_list(self, length):
-        if not length:
+        if not length or length <= SEDIKIT:
             return asli(self, length)
         try:
             if not self.started:

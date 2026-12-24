@@ -53,8 +53,8 @@ def _scope_pt(entity_id: Optional[str]) -> Optional[str]:
     return entity_id if entity_id and entity_id != "all" else None
 
 
-async def _tagih_sales(sales_id: str, entity_id: Optional[str],
-                       cust_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+async def _tagih_sales(sales_id: str, entity_id: Optional[str], cust_rows: List[Dict[str, Any]],
+                       baris: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Papan "Penagihan Saya (Lewat Tempo)" = aturan tagih O1-6, SAMA dengan daftar tagih `collection_worklist`:
     pesanan yang PENANGGUNG JAWAB TAGIH-nya sales ini (`penanggung_tagih.Penilai.penanggung_jawab`: PIC tim pesanan →
     sales pesanan → pemilik toko sekarang; pemilik pesanan nonaktif → pemilik toko sekarang). Toko yang sudah pindah
@@ -66,7 +66,8 @@ async def _tagih_sales(sales_id: str, entity_id: Optional[str],
     from services import penanggung_tagih as ptg
     from services.ar_aging_service import piutang_per_pesanan
     # penyempit `sales_id` memuat pesanan toko yang kini dipegang + pesanan ber-tim/ber-sales ini — cakupan O1-6
-    baris = await piutang_per_pesanan(_scope_pt(entity_id), sales_id=sales_id)
+    if baris is None:
+        baris = await piutang_per_pesanan(_scope_pt(entity_id), sales_id=sales_id)
     penilai = ptg.Penilai()
     await penilai.muat(baris)
     per_toko: Dict[str, List[int]] = {}
@@ -103,13 +104,15 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
     mode = await ipay.mode_pt(entity_id or "")
     tanpa_mesin = mode in ipay.TANPA_MESIN
     comm: Optional[Dict[str, Any]] = None
+    from services.ar_aging_service import piutang_per_pesanan
+    piutang = await piutang_per_pesanan(_scope_pt(entity_id), sales_id=sales_id)   # G5-D — sekali untuk KPI dan papan tagih
+    kpi = await sf.sales_kpi(sales_id, period, entity_id, piutang=piutang)
     if tanpa_mesin:
-        kpi = await sf.sales_kpi(sales_id, period, entity_id)
         history: List[Dict[str, Any]] = []
     else:
-        comm = await sf.compute_commission(sales_id, period, entity_id)
+        comm = await sf.compute_commission(sales_id, period, entity_id, kpi=kpi)
         kpi = comm["kpi"]
-        history = await sf.commission_history(sales_id, "month", period, 6, entity_id)
+        history = await sf.commission_history(sales_id, "month", period, 6, entity_id, kini=comm)
         day, dim = _month_progress()
         projection = round(comm["total_incentive"] / day * dim, 2) if day else comm["total_incentive"]
 
@@ -130,7 +133,7 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
             "overdue_amount": cc["overdue_amount"], "status": cc["status"],
         })
     cust_rows.sort(key=lambda r: r["overdue_amount"], reverse=True)
-    collections = await _tagih_sales(sales_id, entity_id, cust_rows)   # PLG-T9 — per pesanan, aturan tagih O1-6
+    collections = await _tagih_sales(sales_id, entity_id, cust_rows, piutang)   # PLG-T9 — per pesanan, aturan tagih O1-6
 
     # Order terbaru (tanpa biaya)
     recent_orders: List[Dict[str, Any]] = []
@@ -588,8 +591,8 @@ async def admin_home(entity_id: Optional[str] = None,
     sejak = (datetime.fromisoformat(f"{period}-01") - timedelta(days=2)).strftime("%Y-%m-%d")
     collected_mtd = round(sum([
         float(p.get("amount") or 0)
-        async for o in db.sales_orders.find({**scope, **live, "payments": {"$elemMatch": {"$or": [
-            {"created_at": {"$gte": sejak}}, {"date": {"$gte": sejak}}]}}}, {"_id": 0, "payments": 1})
+        async for o in db.sales_orders.find({**scope, **live, "$or": [
+            {"payments.created_at": {"$gte": sejak}}, {"payments.date": {"$gte": sejak}}]}, {"_id": 0, "payments": 1})
         for p in (o.get("payments") or []) if sf._in_period(p.get("created_at") or p.get("date"), period)]), 2)
 
     # `approvals` — KPI "Persetujuan Menunggu" di Control Tower memakai antrean NYATA yang sama

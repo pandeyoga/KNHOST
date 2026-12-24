@@ -1904,19 +1904,14 @@ async def _order_shipments(order_id: str) -> List[Dict[str, Any]]:
 
 async def _sum_lines(flt: Dict[str, Any], account: str, side: str) -> float:
     """Σ debit/credit satu akun dari JE non-void yang cocok filter."""
-    total = 0.0
-    async for je in db.journal_entries.find({**flt, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
-        total += sum(float(l.get(side) or 0) for l in je.get("lines") or [] if l.get("account_code") == account)
-    return round(total, 2)
+    return await _sum_lines_any(flt, [account], side)
 
 
 async def _sum_lines_any(flt: Dict[str, Any], codes: Sequence[str], side: str) -> float:   # BSK
     """BSK — `_sum_lines` untuk sekumpulan akun (mis. semua kode satu kebutuhan pemetaan, `known_codes`)."""
-    kode = set(codes)
-    total = 0.0
-    async for je in db.journal_entries.find({**flt, "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
-        total += sum(float(l.get(side) or 0) for l in je.get("lines") or [] if l.get("account_code") in kode)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    per = await jumlah_per_akun({**flt, "status": {"$ne": "void"}}, set(codes))   # G5-D — dijumlah di database
+    return round(sum(v[side] for v in per.values()), 2)
 
 
 async def kode_akun_rekening(entity_id: str) -> set:
@@ -3491,12 +3486,8 @@ async def penalty_receivable_balance(entity_id: str = "") -> float:
     flt: Dict[str, Any] = {"status": {"$ne": "void"}, "lines.account_code": {"$in": codes}}
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    total = 0.0
-    async for je in db.journal_entries.find(flt, {"_id": 0, "lines": 1}):
-        for ln in je.get("lines") or []:
-            if ln.get("account_code") in codes:
-                total += float(ln.get("debit") or 0) - float(ln.get("credit") or 0)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    return round(sum(v["debit"] - v["credit"] for v in (await jumlah_per_akun(flt, codes)).values()), 2)
 
 
 # ── FASE G-3 — Selisih pembayaran (lebih / kurang bayar) ────────────────────
@@ -3825,12 +3816,8 @@ async def customer_advance_balance(entity_id: str = "") -> float:
                            "lines.account_code": {"$in": codes}}
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    total = 0.0
-    async for je in db.journal_entries.find(flt, {"_id": 0, "lines": 1}):
-        for ln in je.get("lines") or []:
-            if ln.get("account_code") in codes:
-                total += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    return round(sum(v["credit"] - v["debit"] for v in (await jumlah_per_akun(flt, codes)).values()), 2)
 
 
 async def variance_writeoff_total(entity_id: str = "") -> float:
@@ -3840,12 +3827,8 @@ async def variance_writeoff_total(entity_id: str = "") -> float:
                            "lines.account_code": {"$in": codes}}
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    total = 0.0
-    async for je in db.journal_entries.find(flt, {"_id": 0, "lines": 1}):
-        for ln in je.get("lines") or []:
-            if ln.get("account_code") in codes:
-                total += float(ln.get("debit") or 0) - float(ln.get("credit") or 0)
-    return round(total, 2)
+    from services.muat_data import jumlah_per_akun
+    return round(sum(v["debit"] - v["credit"] for v in (await jumlah_per_akun(flt, codes)).values()), 2)
 
 
 async def post_asset_acquisition(*, asset_id: str, entity_id: str, amount: float,
@@ -5510,17 +5493,8 @@ async def trial_balance(as_of: Optional[str] = None,
     q: Dict[str, Any] = {"status": {"$ne": "void"}, **(scope or {})}
     if as_of:
         q["date"] = {"$lte": _gl_day_end(as_of)}
-    entries = db.journal_entries.find(q, {"_id": 0, "lines": 1})   # W2-021 — kursor utuh, tanpa cap 50.000
-
-    agg: Dict[str, Dict[str, float]] = {}
-    async for je in entries:
-        for ln in je.get("lines", []):
-            code = ln.get("account_code")
-            if not code:
-                continue
-            a = agg.setdefault(code, {"debit": 0.0, "credit": 0.0})
-            a["debit"] += float(ln.get("debit", 0) or 0)
-            a["credit"] += float(ln.get("credit", 0) or 0)
+    from services.muat_data import jumlah_per_akun
+    agg = await jumlah_per_akun(q)   # W2-021 — semua jurnal, tanpa cap 50.000; G5-D — dijumlah di database
 
     rows: List[Dict[str, Any]] = []
     tot_debit = tot_credit = 0.0

@@ -276,7 +276,7 @@ async def daftar_harga(entity_id: str, *, search: str = "", actor: Optional[Dict
     if entity_id and entity_id != "all":
         async for r in db.entity_prices.find({"entity_id": entity_id, "status": "active"}, {
                 "_id": 0, "id": 1, "product_id": 1, "sell_price": 1, "valid_from": 1, "valid_until": 1, "status": 1,
-                "note": 1, "created_at": 1}):
+                "is_listed": 1, "note": 1, "created_at": 1}):
             by_pid.setdefault(r["product_id"], []).append(r)
 
     ringkas = {"products": len(barang), "with_entity_price": 0, "following_global": 0, "higher_than_global": 0,

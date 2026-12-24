@@ -33,8 +33,8 @@ async def isi(aplikasi, db):
     await db.products.insert_many([{"id": f"prd_ak_{i:04d}", "sku": f"AKG-{i:04d}", "name": f"Kain Angka {i:04d}", "base_unit": "yard",
                                     "price": 1000, "status": "active", "stage": "finished", "template_id": f"tpl_ak_{i:04d}",
                                     "reorder_point": 500 if i == N - 1 else 0, "created_at": lama} for i in range(N)])
-    await db.entity_prices.insert_many([{"id": f"ep_ak_{i:04d}", "product_id": f"prd_ak_{i:04d}", "entity_id": KSC, "price": 1500, "active": True,
-                                         "status": "active", "created_at": lama} for i in range(N)])
+    await db.entity_prices.insert_many([{"id": f"ep_ak_{i:04d}", "product_id": f"prd_ak_{i:04d}", "entity_id": KSC, "sell_price": 1500,
+                                         "status": "active", "created_at": lama, "is_listed": i != 0} for i in range(N)])
     gudang = (await db.warehouses.find_one({}, {"_id": 0, "id": 1}))["id"]
     await db.inventory_balances.insert_many([{"id": f"bal_ak_{i:04d}", "product_id": f"prd_ak_{i:04d}", "warehouse_id": gudang,
                                               "owner_entity_id": KSC, "available_qty": 300, "physical_qty": 300, "on_hand_qty": 300,
@@ -58,8 +58,10 @@ async def test_daftar_harga_menghitung_dan_mencari_semua_barang(isi, klien, kepa
         assert r.status_code == 200, r.text
         return r.json()
     d = await harga(page=1, page_size=20)
-    assert len(d["items"]) == 20 and d["summary"]["with_entity_price"] >= N and d["total"] >= N
+    assert len(d["items"]) == 20 and d["summary"]["with_entity_price"] >= N - 1 and d["total"] >= N
     assert [r["product_id"] for r in (await harga(page=1, page_size=20, search=f"AKG-{N - 1:04d}"))["items"]] == [isi]
+    asal = [(await harga(page=1, page_size=20, search=f"AKG-{i:04d}"))["items"][0]["price_source"] for i in (0, 1)]
+    assert asal == ["global", "entity"]   # harga khusus yang tidak didaftarkan tidak dipakai
 
 
 async def test_stok_diam_hutang_dan_penerimaan_belum_ditagih_lengkap(isi, klien, kepala_admin):
@@ -100,7 +102,7 @@ async def test_stok_menipis_memeriksa_semua_barang_tanpa_membanjiri(isi, db):
     try:
         await db.notifications.delete_many({"type": "low_stock"})
         await ns.generate_system_notifications()
-        ref = set(await db.notifications.distinct("ref", {"ref": {"$regex": "^low_stock:"}}))
+        ref = {r.split("#")[0] for r in await db.notifications.distinct("ref", {"ref": {"$regex": "^low_stock:"}})}   # `#penerima`
         assert f"low_stock:{isi}" in ref and "low_stock:ringkasan" in ref and len(ref) == ns.MENIPIS_SATUAN + 1
     finally:
         await db.inventory_balances.update_many({"product_id": {"$regex": "^prd_ak_00"}}, {"$set": {"available_qty": 300}})
@@ -124,6 +126,10 @@ async def test_uang_masuk_dan_kpi_bulan_ini_sama_walau_riwayat_disaring(aplikasi
     bulan = home_service._current_month()
     disaring = await sf.sales_kpi("usr_ak", bulan, KSC), await sf.compute_commission("usr_ak", bulan, KSC)
     assert (disaring[0]["total_collected"], disaring[0]["total_sales"], disaring[0]["orders_count"]) == (350, 1000, 1)
+    riwayat = await sf.commission_history("usr_ak", "month", bulan, 6, KSC, kini=disaring[1])
+    assert riwayat == [{"period": r["period"], "total_sales": c["kpi"]["total_sales"], "total_collected": c["kpi"]["total_collected"],
+                        "achievement_pct": c["achievement_pct"], "total_incentive": c["total_incentive"]}
+                       for r in riwayat for c in [await sf.compute_commission("usr_ak", r["period"], KSC)]] and len(riwayat) == 6
     monkeypatch.setattr(komisi_kb0, "saring_periode", lambda *_a: {})
     utuh = await sf.sales_kpi("usr_ak", bulan, KSC), await sf.compute_commission("usr_ak", bulan, KSC)
     assert disaring == utuh

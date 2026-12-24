@@ -135,6 +135,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("items.product_id", A)],
         [("updated_at", A)],
         [("allocations.rolls.roll_id", A)],   # G5-D — pesanan pemegang satu roll
+        # G5-D — uang masuk & komisi satu periode (`komisi_kb0.saring_periode`): 25.006 → ±5.000 pesanan dibaca
+        [("payments.date", A)], [("payments.created_at", A)], [("payments.recorded_at", A)],
+        [("closed_short", A)], [("advance_to_deposit", A)],
     ],
     "shipments": [
         [("entity_id", A), ("created_at", A)],
