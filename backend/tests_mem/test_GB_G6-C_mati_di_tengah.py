@@ -110,15 +110,17 @@ async def lihat(db, rid):
             "timpang": timpang, "pelanggan_terkunci": bool((await db.customers.find_one({"id": d["customer_id"]})).get("saga_lock"))}
 
 
-async def tiap_titik(db, mesin, siapkan, aksi, lanjut):
-    """`aksi(c)` = permintaan yang mati di tengah; `lanjut(c)` = kelanjutannya (penyapu, atau orangnya menekan lagi)."""
+async def tiap_titik(db, mesin, siapkan, aksi, lanjut, tiap=1):
+    """`aksi(c)` = permintaan yang mati di tengah; `lanjut(c)` = kelanjutannya (penyapu, atau orangnya menekan lagi).
+    `tiap` = jarak antar titik (semua titiknya dicoba di MongoDB asli lewat `scripts/uji_mati/retur.py`)."""
+    assert (await aksi(await siapkan())).status_code == 200      # lot dan urutan nomor lahir di sini, bukan saat dihitung
     c = await siapkan()
     belum = await lihat(db, c["id"])
     st, teks = await jalankan(mesin, lambda: aksi(c))
     assert st == 200, teks
     utuh, banyak, rusak = await lihat(db, c["id"]), mesin["n"], []
     assert utuh != belum and banyak >= 5
-    for k in range(1, banyak + 1):
+    for k in range(1, banyak + 1, tiap):
         c = await siapkan()
         st, teks = await jalankan(mesin, lambda: aksi(c), k)
         assert st == 0, (k, st, teks)
@@ -168,7 +170,7 @@ async def test_G6C3_mati_uang_per_roll_tombol_lengkapi(klien, kepala_admin, db, 
         if lock:   # klaimnya baru semenit: yang tersisa hanya pekerjaan akhir, dirapikan penyapu
             await disapu(c)
     siapkan, aksi = per_roll
-    await tiap_titik(db, mesin, siapkan, aksi, lengkapi)
+    await tiap_titik(db, mesin, siapkan, aksi, lengkapi, tiap=2)
 
 
 async def test_G6C3_mati_pembalikan_per_roll(klien, kepala_admin, db, mesin, per_roll):
@@ -179,7 +181,7 @@ async def test_G6C3_mati_pembalikan_per_roll(klien, kepala_admin, db, mesin, per
         assert (await bayar(c)).status_code == 200
         return c
     await tiap_titik(db, mesin, siapkan, lambda c: klien.post(
-        f"/api/sales-returns/{c['id']}/reverse", headers=kepala_admin, json={"notes": "salah"}), disapu)
+        f"/api/sales-returns/{c['id']}/reverse", headers=kepala_admin, json={"notes": "salah"}), disapu, tiap=2)
 
 
 async def test_G6C3_mati_saat_dipindai_diterima_gudang(klien, kepala_admin, db, mesin, dunia, per_roll):
@@ -196,7 +198,7 @@ async def test_G6C3_mati_saat_dipindai_diterima_gudang(klien, kepala_admin, db, 
     async def aksi(c):
         return await klien.post(f"/api/sales-returns/{c['id']}/journey/scan", headers=kepala_admin,
                                 json={"stage": "received", "codes": c["roll"], "warehouse_id": dunia["rcm"]})
-    await tiap_titik(db, mesin, siapkan, aksi, disapu)
+    await tiap_titik(db, mesin, siapkan, aksi, disapu, tiap=2)
 
 
 # ═══ Retur gaya lama ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -212,6 +214,7 @@ def gaya_lama(klien, kepala_admin, db, dunia):
             "id": sr, "number": f"RJ/G6C3/{sr[-6:]}", "entity_id": KSC, "status": "inspected", "order_id": so["id"],
             "order_number": so["number"], "customer_id": dunia["sari"]["id"], "customer_name": "Toko Sari",
             "attachments": [{"id": "att_g6c3", "name": "foto.jpg"}], "created_at": now_iso(),
+            "goods_arrived_at": now_iso(),
             "roll_locations": {roll: {"stage": "received", "warehouse_id": dunia["gdj"]}},
             "items": [{**baris, "roll_ids": [roll], "roll_qtys": {roll: 40}, "inspection": {
                 "grade": "A", "roll_results": {roll: {"grade": "A", "actual_qty": 40, "condition": "ok"}}}},
@@ -236,7 +239,7 @@ async def test_G6C3_mati_pembalikan_gaya_lama(klien, kepala_admin, db, mesin, ga
         assert (await bayar(c)).status_code == 200
         return c
     await tiap_titik(db, mesin, siapkan, lambda c: klien.post(
-        f"/api/sales-returns/{c['id']}/reverse", headers=kepala_admin, json={"notes": "salah"}), disapu)
+        f"/api/sales-returns/{c['id']}/reverse", headers=kepala_admin, json={"notes": "salah"}), disapu, tiap=2)
 
 
 async def test_G6C3_gaya_lama_terputus_tidak_bisa_ditolak_atau_ganti_pilihan(klien, kepala_admin, db, mesin, gaya_lama, monkeypatch):
@@ -321,18 +324,22 @@ async def test_G6C3_yang_masih_dikerjakan_tidak_diambil_alih(klien, h_sales, kep
         with pytest.raises(BaseException):
             await uang(klien, kepala_admin, so, 0)
     rid = so["retur"][0]
+    lanjut = f"/api/saga-locks/sales_returns/{rid}/resume"
     d = await db.sales_returns.find_one({"id": rid})
     monkeypatch.setattr(kp.kunci_pesanan.__wrapped__, "__kwdefaults__", {"tunggu": 0.2})
     await db[kp.KOLEKSI].insert_one({"_id": so["id"], "token": "orang-lain", "aksi": "proses uang retur", "sampai": "2999-01-01"})
+    lama = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
     try:
-        for url in (f"/api/sales-returns/{rid}/roll-settlement/{d['settlements'][0]['id']}/complete",
-                    f"/api/saga-locks/sales_returns/{rid}/resume"):
-            r = await klien.post(url, headers=kepala_admin)
-            assert r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, (url, r.text)
-        assert (await db.sales_returns.find_one({"id": rid}))["saga_lock"] == d["saga_lock"]
+        r = await klien.post(f"/api/sales-returns/{rid}/roll-settlement/{d['settlements'][0]['id']}/complete", headers=kepala_admin)
+        assert r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, r.text
+        assert (await klien.post(lanjut, headers=kepala_admin)).status_code == 409                  # klaimnya masih baru
+        await db.sales_returns.update_one({"id": rid}, {"$set": {"saga_lock.started_at": lama}})     # tua, gilirannya dipegang
+        r = await klien.post(lanjut, headers=kepala_admin)
+        assert r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, r.text
+        assert (await db.sales_returns.find_one({"id": rid}))["saga_lock"] == {**d["saga_lock"], "started_at": lama}
     finally:
         await db[kp.KOLEKSI].delete_one({"_id": so["id"]})
-    r = await klien.post(f"/api/saga-locks/sales_returns/{rid}/resume", headers=kepala_admin)
+    r = await klien.post(lanjut, headers=kepala_admin)
     assert r.status_code == 200, r.text
     d = await db.sales_returns.find_one({"id": rid})
     assert "saga_lock" not in d and d["settlements"][0]["status"] == "done"
