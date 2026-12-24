@@ -80,7 +80,7 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         # ── nominal (G3-C) ─────────────────────────────────────────────────────────────────────────────────────
         jenis = nominal.jalur_untuk(path)
         tersembunyi = await nominal.tersembunyi_token(token)
-        hidden_nom = nominal.kena_jalur(jenis, tersembunyi) if jenis else frozenset()
+        hidden_nom = nominal.kena_jalur(jenis, tersembunyi) if jenis and not path.endswith(nreg.HITUNGAN_DOKUMEN) else frozenset()
         # ── harga modal di semua respons (G1-E, O3-4) ──────────────────────────────────────────────────────────
         hpp = nominal.saring_hpp(path, tersembunyi)
         # ── uang di pintu gudang (G3-A) ────────────────────────────────────────────────────────────────────────

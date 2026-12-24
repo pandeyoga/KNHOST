@@ -578,8 +578,6 @@ _JALUR = [(re.compile(rx), jenis) for rx, jenis in reg.JALUR]
 def jalur_untuk(path: str) -> Optional[str]:
     """Jenis nominal jalur API ini (`meja:<meja>`, `cetak_daftar:<jenis cetak>`, `papan_setuju[:<antrean>]`, atau kunci
     `JENIS`), None = jalur tidak terdaftar."""
-    if (path or "").endswith(reg.HITUNGAN_DOKUMEN):
-        return None
     for rx, jenis in _JALUR:
         m = rx.search(path or "")
         if m:

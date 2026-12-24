@@ -253,7 +253,6 @@ def test_penyamaran_gudang_menurut_isian():
     """Uang tertutup walau isiannya belum didaftarkan; jumlah barang, persen pajak, dan pilihan formulir tetap terbaca."""
     from services import nominal
     assert nominal.saring_gudang("/api/purchase-orders") and not nominal.saring_gudang("/api/purchase-orders/status-counts")
-    assert nominal.jalur_untuk("/api/sales-returns") and not nominal.jalur_untuk("/api/sales-returns/status-counts")
     d = nominal.samarkan_gudang({
         "net_subtotal": 540660, "approval_amount": 540660, "harga_kontrak": 9011, "advance_balance": 7500000, "ppn_rate": 12, "total": 40,
         "quantity": 40, "peringatan": [{"kode": "SELISIH_BUKU", "nilai": 240}], "items": [{"nilai": 9011, "value": 6}],
