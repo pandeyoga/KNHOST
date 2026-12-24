@@ -59,7 +59,7 @@ export default function TraceSearch({ entityId, onPick, onError, activeKey, aksi
           { key: "label", header: "Jenis dokumen", lebar: 230 },
           { key: "title", header: "Pihak atau keterangan", mobile: "title", lebar: 260 },
           { key: "date", header: "Tanggal", render: (n) => shortDate(n.date) },
-          { key: "status", header: "Status", mobile: "badge", render: (n) => (n.status ? <StatusBadge status={n.status} domain={ranahDokumen(n.doc_type)} /> : null) },
+          { key: "status", header: "Status", mobile: "badge", render: (n) => (n.status ? <StatusBadge status={n.status} label={n.status_label} domain={ranahDokumen(n.doc_type)} /> : null) },
           { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: nilai },
           { key: "ref_count", header: "Surat terkait", align: "right", render: (n) => n.ref_count || 0 },
           { key: "entity_id", header: "PT", render: (n) => <EntityBadge entityId={n.entity_id} /> },
