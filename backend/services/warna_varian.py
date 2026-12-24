@@ -136,25 +136,29 @@ def saran(nama: Any, pus: Dict[str, Any], n: int = 3) -> List[Dict[str, Any]]:
     return [{"id": c["id"], "kode": c.get("code") or "", "nama": c.get("name") or "", "hex": c["hex"]} for *_, c in nilai[:n]]
 
 
-async def pencocokan(tampil: str = "belum", cari: str = "") -> Dict[str, Any]:
+async def pencocokan(tampil: str = "belum", cari: str = "", tersembunyi: Iterable[str] = ()) -> Dict[str, Any]:
     """Nama warna di barang aktif: yang `belum` punya padanan (beserta saran) atau yang sudah `cocok` (dan dari mana).
-    `cari` menyaring baris menurut nama warna, artikel, atau contoh barangnya; `ringkas` selalu menghitung semuanya."""
+    `cari` menyaring baris menurut nama warna, artikel, atau contoh barangnya; `ringkas` selalu menghitung semuanya.
+    `tersembunyi` = atribut yang tidak terlihat pembacanya (`hidden_for_user`): nama barang ditulis seperti yang terlihat."""
+    from services.kode_produk_service import nama_terlihat
+    tersembunyi = set(tersembunyi)
     pus = await pustaka()
     per: Dict[str, Dict[str, Any]] = {}
     async for p in db.products.find({"status": {"$ne": "inactive"}, "color": {"$nin": ["", None]}}, {
             "_id": 0, "id": 1, "name": 1, "color": 1, "color_hex": 1, "color_code": 1, "color_ref": 1,
-            "exclusive_customer_id": 1, "template_id": 1, "template_name": 1}):
+            "exclusive_customer_id": 1, "template_id": 1, "template_name": 1, "sku": 1, "grade": 1, "variant_attrs": 1}):
         k = kunci_cocok(p)
         if not k:
             continue
+        nama = nama_terlihat(p, tersembunyi)
         w = warna_varian(p, pus)
         x = per.setdefault(k, {"nama": str(p["color"]).strip(), "kunci": k, "jumlah_barang": 0, "contoh": [], "hex": w["hex"],
                                "artikel": _artikel(p) if "|" in k else "",
-                               "artikel_nama": (p.get("template_name") or p.get("name") or "") if "|" in k else "",
+                               "artikel_nama": (p.get("template_name") or nama) if "|" in k else "",
                                "sumber": w["sumber"], "warna": w["warna"]})
         x["jumlah_barang"] += 1
-        if len(x["contoh"]) < 3 and p.get("name") not in x["contoh"]:
-            x["contoh"].append(p.get("name") or "")
+        if len(x["contoh"]) < 3 and nama not in x["contoh"]:
+            x["contoh"].append(nama)
         if not w["hex"]:   # satu saja barangnya belum berwarna → namanya masih perlu dicocokkan
             x.update(hex="", sumber="", warna=None)
     cocok = [x for x in per.values() if x["hex"]]
