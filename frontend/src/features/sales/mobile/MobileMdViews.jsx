@@ -34,6 +34,7 @@ import { ageTone, badgeGroup, badgeLabel, mdDesk, rowLink } from "../../sales_ad
 import { errText } from "./MobileSalesFlows";
 import { useSubpageBack } from "./subpageBack";
 import { Back, Field, fmtDate, fmtTgl, Kotak, list, NADA, Notice, Pill } from "./mdMobileParts";
+import { KOLOM_UNDUH_DSR } from "../../design/kolomUnduh";
 
 // Layar Produk & pembelian di berkas sendiri (batas 500 baris); diekspor ulang supaya impor lama tetap jalan.
 export { MobileMdProducts } from "./MobileMdProducts";
@@ -219,7 +220,8 @@ export function MobileDesignRequests({ focusId, selectedEntity }) {
           { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => r.number },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <Pill label={r.status_label || r.status} tone={DSR_TONE[r.status]} /> },
         ]}
-        footer={h.total > 20 && <PaginationBar testId="m-dsr-halaman" label="permintaan" {...propHalaman(h)} />} />
+        footer={h.total > 20 && <PaginationBar testId="m-dsr-halaman" label="permintaan" {...propHalaman(h)}
+          exportConfig={{ filename: "permintaan-desain", columns: KOLOM_UNDUH_DSR, rows: h.items, fetchAll: h.fetchAll }} />} />
       {/* D-27 — form yang sama dengan komputer (di HP tampil layar penuh satu kolom). */}
       <DesignRequestCreateModal open={create} meta={meta || undefined} testId="m-dsr-create" onClose={() => setCreate(false)}
         onCreated={(doc) => { setCreate(false); setMsg({ ok: true, text: `${doc?.number || "Permintaan desain"} diajukan.` }); h.refresh(); }} />

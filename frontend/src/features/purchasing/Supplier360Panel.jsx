@@ -114,7 +114,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const active = sections.some((s) => s.key === section) ? section : sections[0]?.key || "";
 
   if (loading && !data) return <div className="section-card section-pad text-center text-fs-12 text-kn-text-2" data-testid="supplier-360-loading">Memuat kartu pemasok…</div>;
-  if (loadErr) return <div className="section-card section-pad text-fs-13 text-kn-danger-text" role="alert" data-testid="supplier-360-error">{loadErr}</div>;
+  if (loadErr) return <div className="section-card section-pad text-fs-14 text-kn-danger-text" role="alert" data-testid="supplier-360-error">{loadErr}</div>;
   if (!data) return null;
 
   const allowed = new Set(data.sections_allowed || []);
@@ -225,8 +225,8 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
         {active === "retur" && <SupplierReturns {...listProps} />}
         {active === "po_biaya" && (
           <div className="grid gap-4">
-            {canPo && <div><h4 className="mb-1 text-fs-13 font-bold">Pesanan pembelian</h4><SupplierPos {...listProps} /></div>}
-            {canLanded && <div><h4 className="mb-1 text-fs-13 font-bold">Biaya masuk barang</h4><SupplierLanded {...listProps} /></div>}
+            {canPo && <div><h4 className="mb-1 text-fs-14 font-bold">Pesanan pembelian</h4><SupplierPos {...listProps} /></div>}
+            {canLanded && <div><h4 className="mb-1 text-fs-14 font-bold">Biaya masuk barang</h4><SupplierLanded {...listProps} /></div>}
           </div>
         )}
         {active === "penerimaan" && <SupplierReceipts {...listProps} />}

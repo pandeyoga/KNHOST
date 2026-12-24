@@ -48,6 +48,7 @@ import DesignImage from "../rnd/design/DesignImage";
 import { DESIGN_STATUS_META, nadaPil } from "../rnd/rndMeta";
 import DesignRequestCreateModal from "./DesignRequestCreateModal";
 import DesignRequestDetailPanel from "./DesignRequestDetailPanel";
+import { KOLOM_UNDUH_DSR } from "./kolomUnduh";
 import { apiText, DSR_BOARD_ACTIVE, DSR_BOARD_ORDER, DSR_STATUS_CLASS, DSR_STATUS_LABEL, dsrMeta, getDesignRequest, referenceUrl } from "./designRequestsApi";
 
 /** Saringan yang bukan status dokumen → parameter server yang artinya sama dengan kartu angkanya. */
@@ -69,7 +70,7 @@ function BoardCard({ r, onOpen }) {
         {r.due_date && !r.is_overdue && <span className="shrink-0 tabular-nums text-kn-text-2" data-testid={`dsr-card-tenggat-${r.id}`}>{formatDateId(r.due_date, "dd MMM")}</span>}
       </span>
       {r.is_overdue && <span className="mt-0.5 block text-fs-12 font-semibold text-kn-danger-text" data-testid={`dsr-card-tenggat-${r.id}`}>Terlambat sejak {formatDateId(r.due_date, "dd MMM")}</span>}
-      <span className="mt-1 line-clamp-3 break-words text-fs-13 font-semibold">{r.brief}</span>
+      <span className="mt-1 line-clamp-3 break-words text-fs-14 font-semibold">{r.brief}</span>
       {kategori && <span className="mt-1 block truncate text-fs-12 text-kn-text-2" data-testid={`dsr-card-cats-${r.id}`}>{kategori}</span>}
       {r.customer_name && <span className="mt-0.5 block truncate text-fs-12 text-kn-text-2" title={r.so_number || undefined}>{r.customer_name}</span>}
       {acuan.length > 0 && (
@@ -100,25 +101,25 @@ function Papan({ rows, status, total, onOpen, onDaftar }) {
       <div data-testid="dsr-board" style={{ "--kolom": kolom.length }} className="grid grid-cols-[minmax(0,1fr)] gap-2 lg:[grid-template-columns:repeat(var(--kolom),minmax(0,1fr))]">
         {kolom.map((s) => (
           <section key={s} data-testid={`dsr-col-${s}`} className={`min-w-0 rounded-lg bg-kn-neutral-soft p-2 ${isi(s).length ? "" : "hidden lg:block"}`}>
-            <h3 className="mb-2 flex items-center justify-between gap-2 text-fs-13 font-semibold">
+            <h3 className="mb-2 flex items-center justify-between gap-2 text-fs-14 font-semibold">
               <span className="min-w-0 truncate" title={DSR_STATUS_LABEL[s]}>{DSR_STATUS_LABEL[s]}</span>
               <span data-testid={`dsr-col-count-${s}`} className="shrink-0 tabular-nums text-kn-text-2">{isi(s).length}</span>
             </h3>
             <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
               {isi(s).map((r) => <BoardCard key={r.id} r={r} onOpen={() => onOpen(r.id)} />)}
-              {isi(s).length === 0 && <p className="text-fs-13 text-kn-text-2">Kosong</p>}
+              {isi(s).length === 0 && <p className="text-fs-14 text-kn-text-2">Kosong</p>}
             </div>
           </section>
         ))}
       </div>
       {luar.length > 0 && (
-        <p data-testid="dsr-board-offboard-note" className="text-fs-13 text-kn-text-2">
+        <p data-testid="dsr-board-offboard-note" className="text-fs-14 text-kn-text-2">
           {luar.length} permintaan sudah selesai dan tidak tampil di papan.{" "}
           <button type="button" className="link-button" data-testid="dsr-board-offboard-open" onClick={onDaftar}>Lihat di Daftar</button>
         </p>
       )}
       {total > rows.length && (
-        <p data-testid="dsr-board-note" className="text-fs-13 text-kn-text-2">
+        <p data-testid="dsr-board-note" className="text-fs-14 text-kn-text-2">
           Papan menampilkan {rows.length} permintaan terbaru dari {total}.{" "}
           <button type="button" className="link-button" onClick={onDaftar}>Lihat semuanya di Daftar</button>
         </p>
@@ -126,20 +127,6 @@ function Papan({ rows, status, total, onOpen, onDaftar }) {
     </>
   );
 }
-
-const CSV_COLUMNS = [
-  { key: "number", header: "Nomor" },
-  { key: "status_label", header: "Status" },
-  { key: "target_label", header: "Jenis" },
-  { key: "assigned_name", header: "Desainer" },
-  { key: "requested_by", header: "Diminta oleh" },
-  { key: "so_number", header: "No. Pesanan" },
-  { key: "customer_name", header: "Pelanggan" },
-  { key: "due_date", header: "Tenggat" },
-  { key: "versions", header: "Versi diserahkan", type: "number" },
-  { key: "revision_count", header: "Putaran revisi", type: "number" },
-  { key: "brief", header: "Brief" },
-];
 
 export default function DesignRequestsView({ currentUser, selectedEntity = "all", focusDoc, onClearFocus }) {
   const [meta, setMeta] = useState({ designers: [], target_types: [], sources: [], role: "" });
@@ -236,7 +223,7 @@ export default function DesignRequestsView({ currentUser, selectedEntity = "all"
             { key: "status", header: "Status", mobile: "badge", render: (r) => <><StatusBadge status={r.status} tone={nadaPil(DSR_STATUS_CLASS[r.status])} label={DSR_STATUS_LABEL[r.status] || r.status_label} />
               {r.revision_count > 0 && <Samping testId={`dsr-row-revision-${r.id}`}>revisi ke-{r.revision_count}</Samping>}</> },
           ]}
-          footer={<PaginationBar testId="dsr-pager" label="permintaan" {...propHalaman(paged)} exportConfig={{ columns: CSV_COLUMNS, rows, fetchAll: paged.fetchAll, filename: "permintaan-desain" }} />} />
+          footer={<PaginationBar testId="dsr-pager" label="permintaan" {...propHalaman(paged)} exportConfig={{ columns: KOLOM_UNDUH_DSR, rows, fetchAll: paged.fetchAll, filename: "permintaan-desain" }} />} />
       )}
 
       <DesignRequestCreateModal open={showCreate} onClose={() => setShowCreate(false)} meta={meta} orders={orders} onCreated={() => { setShowCreate(false); muat(); }} />

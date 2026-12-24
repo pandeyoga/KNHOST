@@ -105,7 +105,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
               segmented #0058CC buatan sendiri). G4-03: grid 1 kolom di HP. */}
           <div className="tab-bar !mb-0" role="tablist" aria-label="Asal barang RFQ">
             <button type="button" role="tab" aria-selected={source === "manual"} data-testid="rfq-source-manual"
-              onClick={() => setSource("manual")} className={`tab-button ${source === "manual" ? "active" : ""}`}>Pilih produk</button>
+              onClick={() => setSource("manual")} className={`tab-button ${source === "manual" ? "active" : ""}`}>Pilih barang</button>
             <button type="button" role="tab" aria-selected={source === "pr"} data-testid="rfq-source-pr"
               onClick={() => setSource("pr")} className={`tab-button ${source === "pr" ? "active" : ""}`}>Dari permintaan disetujui</button>
           </div>
@@ -118,12 +118,12 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
           {source === "pr" ? (
             <Isian label="Permintaan pembelian (disetujui) *">
               {prs.length === 0 ? (
-                <p className="text-fs-13 text-kn-text-2" data-testid="rfq-no-pr">Tidak ada permintaan disetujui yang belum jadi PO.</p>
+                <p className="text-fs-14 text-kn-text-2" data-testid="rfq-no-pr">Tidak ada permintaan disetujui yang belum jadi PO.</p>
               ) : (
                 <KNSelect value={prId} onValueChange={setPrId} options={prOptions} className="field" placeholder="Pilih permintaan" data-testid="rfq-pr-select" />
               )}
               {selectedPr && (
-                <div className="mt-2 text-fs-13" data-testid="rfq-pr-items">
+                <div className="mt-2 text-fs-14" data-testid="rfq-pr-items">
                   {(selectedPr.items || []).map((it, i) => (
                     <div key={i} className="flex justify-between border-b border-kn-row py-1.5"><span>{it.sku || it.description}</span><span className="tabular-nums">{it.quantity} {it.unit}</span></div>
                   ))}
@@ -137,10 +137,10 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
                 {rows.map((r, i) => (
                   <div key={i} className="grid grid-cols-[1fr_80px_44px] gap-2 max-sm:border-b max-sm:border-kn-row max-sm:pb-2 sm:grid-cols-[1fr_110px_60px_36px]" data-testid={`rfq-item-row-${i}`}>
                     <div className="col-span-3 min-w-0 sm:col-span-1">
-                      <KNSelect value={r.product_id} onValueChange={(v) => { const p = products.find((x) => x.id === v); setRow(i, { product_id: v, unit: p?.base_unit || "meter" }); }} options={productOptions} className="field" placeholder="Pilih produk" searchable aria-label={`Produk barang ${i + 1}`} data-testid={`rfq-item-product-${i}`} />
+                      <KNSelect value={r.product_id} onValueChange={(v) => { const p = products.find((x) => x.id === v); setRow(i, { product_id: v, unit: p?.base_unit || "meter" }); }} options={productOptions} className="field" placeholder="Pilih barang" searchable aria-label={`Produk barang ${i + 1}`} data-testid={`rfq-item-product-${i}`} />
                     </div>
                     <input type="number" min="0" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className="field text-right" placeholder="0" aria-label={`Jumlah barang ${i + 1}`} data-testid={`rfq-item-qty-${i}`} />
-                    <span className="flex items-center text-fs-13" data-testid={`rfq-item-unit-${i}`} title="Satuan mengikuti master data produk">{r.unit || "—"}</span>
+                    <span className="flex items-center text-fs-14" data-testid={`rfq-item-unit-${i}`} title="Satuan mengikuti data barang">{r.unit || "—"}</span>
                     <IconButton icon={Trash2} label={`Hapus barang ${i + 1}`} disabled={rows.length === 1} onClick={() => delRow(i)} />
                   </div>
                 ))}
@@ -157,7 +157,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
           <div>
             <span className="field-label">Undang pemasok * ({supplierIds.length} dipilih)</span>
             {suppliers.some(isGroupEntityPartner) && (
-              <p className="mb-1 text-fs-13 text-kn-text-2" data-testid="rfq-group-entity-hint">
+              <p className="mb-1 text-fs-14 text-kn-text-2" data-testid="rfq-group-entity-hint">
                 PT di dalam grup tidak ikut menawar; harganya diatur di menu Antar PT.
               </p>
             )}
@@ -170,7 +170,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
                 return (
                   <label key={sup.id} data-testid={`rfq-supplier-${sup.id}`}
                     title={isGroup ? `${sup.name} adalah PT di dalam grup. Pakai menu Antar PT.` : undefined}
-                    className={`flex min-h-[32px] items-center gap-2 rounded-md px-2 text-fs-13 max-sm:min-h-[44px] ${isGroup ? "cursor-not-allowed text-kn-text-2" : "cursor-pointer hover:bg-kn-side"}`}>
+                    className={`flex min-h-[32px] items-center gap-2 rounded-md px-2 text-fs-14 max-sm:min-h-[44px] ${isGroup ? "cursor-not-allowed text-kn-text-2" : "cursor-pointer hover:bg-kn-side"}`}>
                     <input type="checkbox" className="h-4 w-4 accent-kn-action" disabled={isGroup} checked={supplierIds.includes(sup.id)}
                       onChange={() => !isGroup && toggleSupplier(sup.id)} />
                     <span className="min-w-0 flex-1 truncate" title={sup.name}>{sup.name}</span>

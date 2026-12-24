@@ -187,7 +187,7 @@ export default function POCreateForm({
       {buyerSlot}
       {/* E7.2 — jelaskan LEBIH DULU bila lawan transaksinya badan usaha grup, supaya tombol tidak "diam-diam gagal". */}
       {supplierIsGroupEntity && <GroupEntityNotice partner={selectedSupplier} />}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Isian label="Pemasok">
           <KNSelect data-testid="supplier-master-select" value={formData.supplier_id || ""} onValueChange={handleSupplierSelect} className="field" placeholder="Pilih pemasok" searchable
             options={[{ value: "", label: "Belum ada di daftar, isi namanya sendiri" }, ...activeSuppliers.map((s) => ({
@@ -267,7 +267,7 @@ export default function POCreateForm({
 
       {formData.items.length > 0 && (
         <>
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div className="grid content-start gap-3">
               <Isian label="Diskon pesanan, %"><input data-testid="order-discount-input" type="number" min="0" max="100" placeholder="0" disabled={!pricing.allowOrder} className="field text-right"
                 title={pricing.allowOrder ? undefined : "Diskon pesanan dimatikan di Pengaturan Pembelian"} value={pricing.allowOrder ? formData.order_discount_percent : 0}
@@ -283,6 +283,7 @@ export default function POCreateForm({
       )}
 
       {/* Galat tampil DI DALAM jendela (INV-UI-03 C): bilah galat layar induk tertutup lapisan ini. */}
+      <div className="kn-modal-foot sticky -bottom-4 z-10 -mx-[18px] -mb-4">
       {error && <p data-testid="po-form-error" role="alert" className="kn-modal-error">{error}</p>}
       <div className="kn-modal-actions">
         <Button testId="cancel-form-button" disabled={submitting} onClick={onCancel}>Batal</Button>
@@ -291,6 +292,7 @@ export default function POCreateForm({
           title={supplierIsGroupEntity ? `${selectedSupplier?.name} adalah badan usaha di dalam grup. Catat pembeliannya lewat menu Antar Entitas.` : undefined}>
           {supplierIsGroupEntity ? "Pakai menu Antar Entitas untuk badan usaha grup" : "Simpan PO"}
         </Button>
+      </div>
       </div>
     </div>
   );

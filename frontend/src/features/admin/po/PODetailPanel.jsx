@@ -177,7 +177,7 @@ export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onO
       {po.papan && <POTahap papan={po.papan} bolehUbah={can(perms, "purchase_order", "update")} onSaved={onChanged} />}
       <OrderBriefPanel briefs={po.order_briefs} testId="po-order-brief" fileUrl={(id) => `${API}/purchase-orders/${po.id}/order-references/${id}`} />
 
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
         {po.net_subtotal != null && (
           <Bagian judul="Harga dan pajak" testId="po-pricing-breakdown">
             <DaftarNilai kolom={1} isi={[

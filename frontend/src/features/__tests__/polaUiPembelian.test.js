@@ -262,18 +262,18 @@ describe("Order Makloon — kartu & dropdown status, Unduh + buat di bilah, taut
     routeGet({ "/makloon-orders": DAFTAR });
     await mount(<MakloonOrdersView currentUser={USER} selectedEntity="ent_ksc" />);
     expectCreateInToolbar("mko-filters", "create-makloon-order-button");
-    expect(q("mko-filters").contains(q("mko-export"))).toBe(true);
+    expect(q("mko-pager-export")).not.toBeNull();      // unduh kini di kaki daftar (KOMPONEN: satu tempat)
     expect(rowIds("mko-row-")).toEqual(["mko-row-m1", "mko-row-m2", "mko-row-m3", "mko-row-m4"]);
 
     await click(q("mko-stat-process"));
     expect(rowIds("mko-row-")).toEqual(["mko-row-m2", "mko-row-m3"]);
     expect(pressed("mko-stat-process")).toBe("true");
-    expect(JSON.parse(q("mko-export").getAttribute("data-filters"))).toEqual([["status", "in", ["in_process", "partially_received"]]]);
+    expect(JSON.parse(q("mko-pager-export").getAttribute("data-filters"))).toEqual([["status", "in", ["in_process", "partially_received"]]]);
 
     expect(optLabel("mko-status-filter", "partially_received")).toBe("Diterima sebagian (1)");
     await pilih(q("mko-status-filter"), "partially_received");
     expect(rowIds("mko-row-")).toEqual(["mko-row-m3"]);
-    expect(JSON.parse(q("mko-export").getAttribute("data-filters"))).toEqual([["status", "eq", "partially_received"]]);
+    expect(JSON.parse(q("mko-pager-export").getAttribute("data-filters"))).toEqual([["status", "eq", "partially_received"]]);
     await click(q("mko-stat-all"));
     expect(rowIds("mko-row-")).toHaveLength(4);
   });

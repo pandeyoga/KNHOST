@@ -167,7 +167,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
         </div>
       )}>
       <div className="space-y-3">
-        <div className="grid gap-2.5 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
           <Field label="Jenis Kontrak">
             <KNSelect data-testid="contract-type" className="field" value={f.contract_type}
               onValueChange={(v) => set({ contract_type: v, partner_id: "", partner_name: "" })}
@@ -249,7 +249,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
 
         <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3">
           <p className="mb-2 text-fs-12 font-bold text-kn-text-2">Tarif (basis bebas)</p>
-          <div className="grid gap-2.5 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-4">
             <Field label="Basis tarif">
               <KNSelect data-testid="contract-basis" className="field" value={f.tariff_basis}
                 onValueChange={(v) => set({ tariff_basis: v })} options={basisOptions} />
@@ -323,7 +323,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
           </div>
         </div>
 
-        <div className="grid gap-2.5 md:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-4">
           <Field label="Susut standar (%)">
             <input data-testid="contract-shrinkage" className="field" value={f.shrinkage_pct} onChange={(e) => set({ shrinkage_pct: e.target.value })} />
           </Field>

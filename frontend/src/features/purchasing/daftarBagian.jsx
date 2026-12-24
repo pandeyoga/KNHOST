@@ -27,7 +27,7 @@ export const Bagian = ({ judul, kanan, children, testId, className = "" }) => (
 /** Daftar "keterangan : nilai" di jendela rincian; dua kolom di komputer, satu di HP. Isi: [[label, nilai], …]. */
 export function DaftarNilai({ isi, kolom = 2, testId }) {
   return (
-    <dl data-testid={testId} className={`grid gap-x-8 text-fs-14 ${kolom === 1 ? "" : "sm:grid-cols-2"}`}>
+    <dl data-testid={testId} className={`grid grid-cols-1 gap-x-8 text-fs-14 ${kolom === 1 ? "" : "sm:grid-cols-2"}`}>
       {isi.filter(Boolean).map(([label, nilai, tid]) => (
         <div key={label} className="flex min-w-0 justify-between gap-3 border-b border-kn-row py-2">
           <dt className="shrink-0 text-kn-text-2">{label}</dt>

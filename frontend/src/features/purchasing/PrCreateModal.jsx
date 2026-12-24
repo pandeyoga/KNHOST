@@ -125,7 +125,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
         </div>
       )}>
       <div data-testid="pr-create-form" className="grid gap-4">
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-end">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-end">
           <Isian label="Artikel"><KNSelect data-testid="pr-article-select" className="field" value={pickArticle} onValueChange={(v) => { setPickArticle(v); setPickProduct(""); }}
             placeholder="Pilih artikel" options={articleOptions} /></Isian>
           <Isian label="Warna"><KNSelect data-testid="pr-product-select" className="field" value={pickProduct} onValueChange={setPickProduct} disabled={!pickArticle}
@@ -161,7 +161,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
           <p data-testid="pr-makloon-note" className="notice-bar info"><span>Barang yang diproses di makloon tidak masuk PO. Sesudah permintaan disetujui, buka rinciannya lalu tekan Buat order makloon.</span></p>
         )}
 
-        <div className="grid items-start gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <SiteSelect testId="pr-site" value={siteId} onChange={setSiteId} entityId={selectedEntity !== "all" ? selectedEntity : ""} />
           <div>
             <Isian label="Pemasok pilihan"><KNSelect data-testid="pr-supplier" className="field" value={supplierId} onValueChange={setSupplierId} placeholder="Boleh kosong"

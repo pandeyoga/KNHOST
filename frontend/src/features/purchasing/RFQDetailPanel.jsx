@@ -206,7 +206,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
                 onChange={(v) => setQuoteLines((q) => ({ ...q, [it.line_id]: v }))} placeholder={`Harga per ${it.unit || "satuan"}`} />
             </Isian>
           ))}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Isian label="Lama kirim (hari)">
               <input type="number" value={quoteMeta.lead_time_days} className="field text-right" data-testid="rfq-quote-lead"
                 onChange={(e) => setQuoteMeta((m) => ({ ...m, lead_time_days: e.target.value }))} /></Isian>

@@ -120,7 +120,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
             {analysis.valueOver && ` Nilai: diminta ${formatCurrency(analysis.totalValue)}, sisa ${formatCurrency(analysis.valueRemaining)}.`}
           </span></div>
         )}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {analysis.hasOverride && (
             <Isian label="Alasan harga berbeda dari kontrak (wajib)" className="sm:col-span-2">
               <input data-testid="calloff-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} className="field w-full"

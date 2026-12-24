@@ -156,7 +156,7 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
         </div>
       ) : (
         <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Nama pemasok">
             <input data-testid="supplier-name-input" value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })} className="field" placeholder="PT Pemasok Benang" />

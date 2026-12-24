@@ -128,7 +128,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
 
       {canAssign && active && (
         <Bagian judul={doc.assigned_to ? "Penugasan" : "Tugaskan desainer"} testId="dsr-assign-box">
-          <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
             <Isian label="Desainer"><KNSelect data-testid="dsr-assign-select" value={assignee} onValueChange={setAssignee}
               options={(meta?.designers || []).map((d) => ({ value: d.id, label: d.has_account ? d.name : `${d.name} (belum punya akun)` }))}
               className="field" placeholder="Pilih desainer" searchable /></Isian>
@@ -142,7 +142,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
       {canEditCats && active && !hasCats && (
         <Bagian judul="Lengkapi kategori" testId="dsr-category-box">
           <p className="mb-2 text-fs-14 text-kn-text-2">Tanpa kategori, desainer belum bisa membuat desainnya karena kodenya dibentuk dari sini.</p>
-          <div className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
             <Isian label="Kategori pattern"><KNSelect data-testid="dsr-edit-category" value={cat} onValueChange={setCat} options={patternOpts} className="field" placeholder="Pilih" searchable /></Isian>
             <Isian label="Kategori desain"><KNSelect data-testid="dsr-edit-dcategory" value={dcat} onValueChange={setDcat} options={designOpts} className="field" placeholder="Pilih" /></Isian>
             <Button testId="dsr-save-category" disabled={busy || !cat || !dcat} onClick={() => run(() => updateDesignRequest(doc.id, { category_code: cat, design_category_code: dcat }), "Kategori disimpan.")}>Simpan kategori</Button>

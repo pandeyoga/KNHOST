@@ -45,7 +45,7 @@ export default function DesignerReportPanel({ selectedEntity = "all", line = "",
         <div className="w-[170px] max-sm:w-full"><KNMonthPicker data-testid="dsr-report-period" value={period} onChange={setPeriod} /></div>
       </ListToolbar>
       {un && un.requests > 0 && (
-        <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="dsr-report-unassigned">{un.requests} permintaan belum ditugaskan ke desainer{un.overdue ? `, ${un.overdue} di antaranya lewat tenggat` : ""}. Tidak dihitung sebagai rapor siapa pun.</p>
+        <p className="mb-2 text-fs-14 text-kn-warning-text" data-testid="dsr-report-unassigned">{un.requests} permintaan belum ditugaskan ke desainer{un.overdue ? `, ${un.overdue} di antaranya lewat tenggat` : ""}. Tidak dihitung sebagai rapor siapa pun.</p>
       )}
       <ResponsiveTable testId="dsr-report" what="desainer" rows={items} rowKey={(r) => r.designer_id || "none"} loading={loading} onRowClick={setPilih} filtered={Boolean(term)}
         empty="Belum ada angka untuk waktu ini. Rapor terisi sesudah ada permintaan desain yang ditugaskan."

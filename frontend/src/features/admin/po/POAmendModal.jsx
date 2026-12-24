@@ -176,7 +176,7 @@ export default function POAmendModal({
         )}
         <Isian label="Alasan revisi"><textarea data-testid="po-amend-reason" value={reason} rows={2} onChange={(e) => setReason(e.target.value)} className="field" placeholder="Contoh: jumlah dan harga menurut konfirmasi pemasok" /></Isian>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Pemasok">
             <KNSelect data-testid="po-amend-supplier-select" value={supplierId || ""} onValueChange={handleSupplierSelect} className="field" searchable
               options={[{ value: "", label: "Belum ada di daftar, isi namanya sendiri" }, ...activeSuppliers.map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` }))]} />
@@ -233,7 +233,7 @@ export default function POAmendModal({
           </div>
         </Bagian>
 
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div className="grid content-start gap-3">
             <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseFloat(v) || 0)} /></Isian>
             <Isian label="PPN"><KNSelect data-testid="po-amend-tax-mode" value={taxMode || ""} onValueChange={(v) => setTaxMode(v)} className="field"

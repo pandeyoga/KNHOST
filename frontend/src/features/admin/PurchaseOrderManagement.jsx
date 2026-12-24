@@ -7,7 +7,7 @@ import { askConfirm, askReason } from "../../services/confirmService";
 import useViewPreset from "../../hooks/useViewPreset";
 import { AskKnButton } from "../../components/AskKnButton";
 import Button from "../../components/Button";
-import { billingState, getStatusBadge, lateState, PO_PAYMENT_LABEL } from "./po/poUtils";
+import { getStatusBadge } from "./po/poUtils";
 import POCreateForm from "./po/POCreateForm";
 import { POBuyerEntitySwitch, takePODraft } from "./po/POBuyerEntitySwitch";
 import PODetailPanel from "./po/PODetailPanel";
@@ -26,38 +26,8 @@ import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
 import { can, roleLabel } from "../../config/roles";
 
-// FASE P6 — kolom Unduh CSV (mengikuti kolom tabel + nominal yang di layar tampil kecil
-// di bawah nama supplier).
-import { qtyDualCsvColumns } from "../../utils/qtyDualCsv";   // FASE U — dua satuan di CSV
+import { KOLOM_UNDUH_PO } from "../purchasing/kolomUnduh";
 
-const CSV_COLUMNS = [
-  { key: "po_number", header: "Nomor PO" },
-  { header: "Tanggal", type: "date", get: (r) => r.order_date || r.created_at },
-  { key: "supplier_name", header: "Supplier" },
-  { key: "warehouse_name", header: "Gudang" },
-  { header: "Jumlah Item", type: "int", get: (r) => r.items?.length || 0 },
-  // FASE U — dua satuan, DUA pasang: yang DIPESAN (diketik saat memesan) dan yang
-  // benar-benar DITERIMA (turunan dari roll yang lahir di gudang). Dipisah supaya
-  // selisihnya terlihat di lembar kerja tanpa harus membuka dokumennya satu-satu.
-  ...qtyDualCsvColumns({ rollHeader: "Roll Dipesan", measureHeader: "Jumlah Dipesan" }),
-  ...qtyDualCsvColumns({ rollField: "received_rolls", rollHeader: "Roll Diterima",
-    measureHeader: "Jumlah Diterima", measureFields: ["received_qty"] }),
-  { header: "Total", type: "num", get: (r) => Number(r.grand_total ?? r.total_amount ?? 0) },
-  { key: "status", header: "Status" },
-  { header: "Status Tagihan", get: (r) => billingState(r)?.label || "" },
-  { header: "Status Bayar", get: (r) => PO_PAYMENT_LABEL[r.payment_status] || "" },
-  { header: "Tahap Berjalan", get: (r) => r.papan?.current_stage?.label || "" },
-  { header: "Tahap Selesai", get: (r) => (r.papan?.stages || []).filter((s) => s.status === "done").map((s) => s.label).join(" · ") },
-  { header: "Barang", get: (r) => r.papan?.items_label || "" },
-  { header: "Warna", get: (r) => r.papan?.colors || "" },
-  { header: "Sales", get: (r) => r.papan?.sales_name || "" },
-  { header: "No Pesanan", get: (r) => (r.papan?.so_numbers || []).join(" · ") },
-  { header: "No Permintaan", get: (r) => r.papan?.pr_number || "" },
-  { header: "Barang Masuk", type: "date", get: (r) => r.papan?.first_receipt_at },
-  { key: "notes", header: "Keterangan" },
-  { header: "Tgl Kirim Diharap", get: (r) => String(r.expected_delivery_date || "").slice(0, 10) },
-  { header: "Telat (hari)", type: "int", get: (r) => lateState(r)?.days || "" },
-];
 
 /**
  * PurchaseOrderManagement
@@ -143,7 +113,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
     if (d?.formData && d.to === selectedEntity) {
       setFormData({ ...emptyForm, ...d.formData, warehouse_id: "", ship_to_site_id: "" });
       setShowCreateForm(true);
-      setNotice("Draft PO dipindah ke entitas pembeli baru — periksa lokasi kirim & pemasok.");
+      setNotice("PT pembelinya sudah diganti. Pilih lagi lokasi kirim dan pemasoknya.");
     }
   }, []); // eslint-disable-line
   // Fase A · PS-09/D-19 — `expected_grade` WAJIB dipilih user (tidak ada default).
@@ -176,11 +146,11 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
 
   const handleAddItem = () => {
     if (!newItem.product_id || !(parseDecimal(newItem.quantity) > 0)) {
-      setError("Pilih produk dan masukkan qty yang valid (> 0)."); return;
+      setError("Pilih barangnya dan isi jumlahnya."); return;
     }
     // Fase A · D-19 — grade yang diharapkan WAJIB dipilih (server juga menolak).
     if (!newItem.expected_grade) {
-      setError("Pilih Grade yang diharapkan untuk item ini (tidak ada nilai default)."); return;
+      setError("Pilih grade yang dipesan."); return;
     }
     setError("");
     const product = products.find((p) => p.id === newItem.product_id);
@@ -207,10 +177,10 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   const handleCreatePO = async () => {
     // UAT 24 Okt (P9) — PO dikirim ke LOKASI; gudang penerimaan diturunkan server.
     if (!formData.supplier_name || !formData.ship_to_site_id) {
-      setError("Nama supplier dan lokasi kirim wajib diisi."); return;
+      setError("Pilih pemasok dan lokasi kirimnya dulu."); return;
     }
     if (formData.items.length === 0) {
-      setError("Tambahkan minimal 1 item."); return;
+      setError("Tambahkan paling sedikit satu barang."); return;
     }
     setError("");
     setCreating(true);
@@ -220,13 +190,13 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
       // R6.3 — tampilkan peringatan anggaran (mode WARN) bila ada.
       const bWarn = (po.budget_check?.warnings || []).join(" · ");
       setNotice(`${po.approval_required
-        ? `PO ${po.po_number} dibuat. Menunggu persetujuan ${roleLabel(po.required_approval_role)} — tugas Barang Masuk dibuat sesudah disetujui.`
-        : `PO ${po.po_number} dibuat — tidak perlu persetujuan (sesuai Aturan Persetujuan); tugas Barang Masuk untuk gudang otomatis dibuat.`}${bWarn ? ` ⚠️ Anggaran: ${bWarn}` : ""}`);
+        ? `${po.po_number} dibuat, menunggu persetujuan ${roleLabel(po.required_approval_role)}.`
+        : `${po.po_number} dibuat. Tugas barang masuknya sudah ada di gudang.`}${bWarn ? ` Anggaran: ${bWarn}` : ""}`);
       setShowCreateForm(false);
       setFormData(emptyForm);
       fetchPOs();
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal membuat PO.");
+      setError(apiErrorText(e, "PO belum tersimpan. Coba lagi."));
     } finally {
       setCreating(false);
     }
@@ -237,7 +207,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
       const res = await axios.get(`${API}/purchase-orders/${poId}`);
       setSelectedPO(res.data);
     } catch {
-      setError("Gagal memuat detail PO.");
+      setError("Rincian PO belum bisa dimuat.");
     }
   };
 
@@ -311,13 +281,13 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
       const res = await axios.post(`${API}/purchase-orders/${amendPO.id}/amend`, payload);
       const po = res.data;
       setNotice(po.approval_required
-        ? `PO ${po.po_number} direvisi (v${po.version}). Menunggu persetujuan ulang ${roleLabel(po.required_approval_role)} — tugas Barang Masuk dibuat sesudah disetujui.`
-        : `PO ${po.po_number} direvisi (v${po.version}) — langsung berlaku, tidak perlu persetujuan ulang (sesuai Aturan Persetujuan); tugas Barang Masuk diperbarui.`);
+        ? `${po.po_number} direvisi, menunggu persetujuan ulang ${roleLabel(po.required_approval_role)}.`
+        : `${po.po_number} direvisi dan langsung berlaku. Tugas barang masuknya ikut diperbarui.`);
       setAmendPO(null);
       await fetchPOs();
       await handleViewDetail(po.id);
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal merevisi PO.");
+      setError(apiErrorText(e, "Revisi belum tersimpan. Coba lagi."));
     } finally {
       setAmending(false);
     }
@@ -349,7 +319,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
         filtered={adaSaringan} onReset={kosongkanSaringan}
         footer={(
           <PaginationBar testId="po-pager" label="PO" {...propHalaman(paged)}
-            exportConfig={{ columns: CSV_COLUMNS, rows: pos, fetchAll: paged.fetchAll, filename: "pesanan-pembelian" }} />
+            exportConfig={{ columns: KOLOM_UNDUH_PO, rows: pos, fetchAll: paged.fetchAll, filename: "pesanan-pembelian" }} />
         )} />
 
       <FormModal open={showCreateForm} onClose={handleCloseForm} title="Buat pesanan pembelian" size="xl" testId="po-create-modal">

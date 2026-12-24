@@ -11,7 +11,6 @@ import { formatDateShort, formatQty } from "../../utils/formatters";
 import { domainLabels } from "../../utils/statusVocab";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
-import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import FilterSelect from "../../components/FilterSelect";
 import FocusNotice from "../../components/FocusNotice";
 import LineFilter from "../../components/LineFilter";   // FASE L
@@ -23,6 +22,7 @@ import StatusBadge from "../../components/StatusBadge";
 import MakloonOrderDetailPanel from "./MakloonOrderDetailPanel";
 import MakloonWizard from "./makloon/MakloonWizard";
 import { Samping, cakupan, useDaftarBerstatus } from "./daftarBagian";
+import { KOLOM_UNDUH_ORDER_MAKLOON } from "./kolomUnduh";
 
 const DIPROSES = "in_process,partially_received";
 const STATUS = Object.entries(domainLabels("makloon_order"));
@@ -73,12 +73,7 @@ export default function MakloonOrdersView({ currentUser, selectedEntity, focusDo
       <MetricRow testId="mko-stats" items={[kartu("", "Semua order", "all"), kartu("draft", "Draf", "draft"), kartu(DIPROSES, "Diproses", "process"),
         kartu("completed", "Selesai", "completed")]} />
       <ListToolbar testId="mko-filters" count={`${h.total} order`}
-        actions={<>
-          <ExportMenu dataset="makloon_orders" label="order-makloon" testId="mko-export" search={cari}
-            filters={[status && (status.includes(",") ? ["status", "in", status.split(",")] : ["status", "eq", status]), lini && ["line_code", "eq", lini]]}
-            sort={[{ key: "created_at", dir: "desc" }]} />
-          {bolehBuat && <Button jenis="utama" icon={Plus} testId="create-makloon-order-button" onClick={() => setBuat(true)}>Buat order</Button>}
-        </>}>
+        actions={bolehBuat && <Button jenis="utama" icon={Plus} testId="create-makloon-order-button" onClick={() => setBuat(true)}>Buat order</Button>}>
         <SearchInput testId="mko-search" placeholder="Cari nomor, bahan, hasil, atau mitra" value={cari} onChange={setCari} />
         <SaringHp testId="mko-saring" aktif={[status, lini].filter(Boolean).length} onReset={() => { setStatus(""); setLini(""); }}>
           <LineFilter value={lini} onChange={setLini} storageKey="makloon-orders" allowed={currentUser?.allowed_line_codes} testId="mko-line-filter" />
@@ -90,7 +85,10 @@ export default function MakloonOrdersView({ currentUser, selectedEntity, focusDo
       <ResponsiveTable testId="mko-list" what="order makloon" rows={h.items} columns={KOLOM} loading={h.loading} error={h.error} onRetry={h.refresh}
         onRowClick={(o) => setRinci(o.id)} activeKey={rinci} rowTestId={(o) => `mko-row-${o.id}`} filtered={Boolean(cari || status || lini)} onReset={kosongkan}
         empty="Belum ada order makloon. Buat order untuk mengirim bahan ke mitra."
-        footer={<PaginationBar testId="mko-pager" label="order" {...propHalaman(h)} />} />
+        footer={<PaginationBar testId="mko-pager" label="order" {...propHalaman(h)}
+          exportConfig={{ filename: "order-makloon", columns: KOLOM_UNDUH_ORDER_MAKLOON, rows: h.items, fetchAll: h.fetchAll }}
+          exportSpec={{ dataset: "makloon_orders", label: "order-makloon", search: cari, sort: [{ key: "created_at", dir: "desc" }],
+            filters: [status && (status.includes(",") ? ["status", "in", status.split(",")] : ["status", "eq", status]), lini && ["line_code", "eq", lini]] }} />} />
 
       {rinci && <MakloonOrderDetailPanel mkoId={rinci} currentUser={currentUser} onBack={() => setRinci(null)} onChanged={h.refresh} />}
       {buat && <MakloonWizard selectedEntity={selectedEntity} onClose={() => setBuat(false)} onError={setGalat}

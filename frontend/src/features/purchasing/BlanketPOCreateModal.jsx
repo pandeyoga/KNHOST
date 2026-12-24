@@ -174,7 +174,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
       cancelTestId="blanket-create-close" submitLabel={supplierIsGroupEntity ? "Pakai menu Antar Entitas" : busy ? "Menyimpan…" : "Buat kontrak"}
       submitDisabled={supplierIsGroupEntity} busy={busy} error={err}>
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Pemasok terdaftar"><KNSelect value={supplierId} onValueChange={handleSupplier} options={supplierOptions} className="field w-full"
             placeholder="Pilih pemasok, atau ketik namanya di samping" data-testid="blanket-supplier-select" /></Isian>
           <Isian label={`Nama pemasok${supplierId ? "" : " (wajib)"}`}><input data-testid="blanket-supplier-name" value={supplierName} disabled={!!supplierId}
@@ -193,12 +193,12 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
           <ResponsiveTable testId="blanket-form-items" rows={rows} rowKey={(_, i) => `r${i}`} columns={kolom} rowTestId={(_, i) => `blanket-item-row-${i}`} actionsHeader=""
             actions={(r) => rows.length > 1 && <IconButton kecil icon={Trash2} label="Hapus barang ini" onClick={() => delRow(rows.indexOf(r))} />} />
         </Bagian>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Batas nilai kontrak (0 = jumlah × harga)"><MoneyInput testId="blanket-value-cap" value={valueCap} onChange={(v) => setValueCap(v)} className="field w-full" placeholder="0" /></Isian>
           <DaftarNilai kolom={1} testId="blanket-summary" isi={[["Jumlah × harga", formatCurrency(computedTotal)], ["Batas nilai yang dipakai", formatCurrency(effectiveCap), "blanket-effective-cap"]]} />
         </div>
         <Bagian judul="Termin dan PPN (ikut ke setiap penarikan)" testId="blanket-terms-block">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Isian label="Termin pembayaran"><KNSelect value={paymentTermCode} onValueChange={setPaymentTermCode} className="field w-full" data-testid="blanket-payment-term"
               options={[{ value: "", label: `Ikut termin pemasok${selectedSupplier?.payment_term_code ? ` (${selectedSupplier.payment_term_code})` : ""}` },
                 ...paymentTerms.map((t) => ({ value: t.code, label: teksTermin(t) }))]} /></Isian>

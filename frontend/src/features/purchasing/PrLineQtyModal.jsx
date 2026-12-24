@@ -46,8 +46,8 @@ export default function PrLineQtyModal({ pr, line, onClose, onDone }) {
           <Angka penuh testId="pr-line-qty-input" label="Jumlah beli baru" min="0" step="0.01" value={qty} onChange={setQty} />
         </Isian>
         {orderQty != null && n > orderQty && (
-          <p className="text-fs-13 text-kn-text-2" data-testid="pr-line-qty-extra">Kelebihan {formatQty(n - orderQty)} {line.unit} masuk stok.</p>)}
-        {orderQty != null && n > 0 && n < orderQty && <p className="text-fs-13 text-kn-danger-text">Tidak boleh di bawah kebutuhan pesanan.</p>}
+          <p className="text-fs-14 text-kn-text-2" data-testid="pr-line-qty-extra">Kelebihan {formatQty(n - orderQty)} {line.unit} masuk stok.</p>)}
+        {orderQty != null && n > 0 && n < orderQty && <p className="text-fs-14 text-kn-danger-text">Tidak boleh di bawah kebutuhan pesanan.</p>}
         <Isian label="Alasan * (minimal 5 huruf)">
           <textarea className="field" rows="2" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="pr-line-qty-reason"
             placeholder="Misalnya batas pesan pemasok 200 m" />

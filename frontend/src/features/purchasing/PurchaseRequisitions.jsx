@@ -28,16 +28,9 @@ import { MergeModal, MergeSuggestions, canMerge } from "./PrMergePanel";
 import PrCreateModal from "./PrCreateModal";
 import DetailPanel from "./PurchaseRequisitionDetailPanel";
 import { CentangBaris, Samping, cakupan, useDaftarBerstatus } from "./daftarBagian";
-import { SOURCE_LABEL } from "./prConstants";
+import { KOLOM_UNDUH_PR } from "./kolomUnduh";
 
 const STATUS = Object.entries(domainLabels("purchase_requisition"));
-const sumber = (pr) => SOURCE_LABEL[pr.source] || String(pr.source || "—").replace(/_/g, " ");
-const CSV = [
-  { key: "number", header: "Nomor" }, { header: "Barang", get: (r) => (r.items || []).map((i) => i.product_name).join("; ") },
-  { key: "warehouse_name", header: "Gudang" }, { header: "Sumber", get: sumber }, { key: "created_by", header: "Peminta" },
-  { key: "needed_by_date", header: "Dibutuhkan", type: "date" }, { key: "total_est_amount", header: "Perkiraan", type: "money" },
-  { header: "Status", get: (r) => domainLabels("purchase_requisition")[r.status] || r.status }, { key: "po_number", header: "Nomor PO" },
-];
 
 export default function PurchaseRequisitions({ currentUser, selectedEntity = "all", focusDoc, onClearFocus }) {
   const [status, setStatus] = useState("");
@@ -139,7 +132,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
       </ListToolbar>
       {pilihan.length > 0 && (
         <div className="kn-toolbar" data-testid="pr-merge-bar">
-          <b className="text-fs-13">{pilihan.length} permintaan dipilih</b>
+          <b className="text-fs-14">{pilihan.length} permintaan dipilih</b>
           <Button kecil jenis="teks" onClick={() => setPicked({})}>Batal pilih</Button>
           <Button kecil jenis="utama" testId="pr-merge-open" disabled={pilihan.length < 2}
             title={pilihan.length < 2 ? "Pilih paling sedikit dua permintaan" : undefined}
@@ -155,7 +148,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
           <EmptyState testId="pr-empty" title="Belum ada permintaan pembelian." text="Ajukan barang yang perlu dibeli; sesudah disetujui bisa dijadikan PO."
             actionLabel="Buat permintaan" onAction={() => setBuat(true)} />)}
         footer={<PaginationBar {...propHalaman(h)} label="permintaan" testId="pr-pager"
-          exportConfig={{ filename: "permintaan-pembelian", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
+          exportConfig={{ filename: "permintaan-pembelian", columns: KOLOM_UNDUH_PR, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
         <DetailPanel pr={rinci} canApprove={canApprove} suppliers={suppliers} warehouses={warehouses} currentUser={currentUser}

@@ -22,6 +22,7 @@ import PODetailPanel from "../../admin/po/PODetailPanel";
 import PrCreateModal from "../../purchasing/PrCreateModal";
 import PrDetailPanel from "../../purchasing/PurchaseRequisitionDetailPanel";
 import { cakupan } from "../../purchasing/daftarBagian";
+import { KOLOM_UNDUH_PO, KOLOM_UNDUH_PR } from "../../purchasing/kolomUnduh";
 import { errText } from "./MobileSalesFlows";
 import { fmtDate, fmtTgl, list, Notice } from "./mdMobileParts";
 
@@ -102,7 +103,8 @@ export function MobilePurchaseRequisitions({ focusId, selectedEntity, user }) {
           { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => <span data-testid={`m-pr-meta-${r.id}`}>{r.number}, {fmtTgl(r.created_at)}</span> },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge status={r.status} domain="purchase_requisition" /> },
         ]}
-        footer={h.total > 20 && <PaginationBar testId="m-pr-halaman" label="permintaan" {...propHalaman(h)} />} />
+        footer={h.total > 20 && <PaginationBar testId="m-pr-halaman" label="permintaan" {...propHalaman(h)}
+          exportConfig={{ filename: "permintaan-pembelian", columns: KOLOM_UNDUH_PR, rows: h.items, fetchAll: h.fetchAll }} />} />
       {buka && masters && (
         <PrCreateModal products={masters.products} warehouses={masters.warehouses} suppliers={masters.suppliers} selectedEntity={selectedEntity}
           onCancel={() => setBuka(false)} onCreated={(pr) => { setBuka(false); setMsg({ ok: true, text: prCreatedText(pr) }); h.refresh(); }} />
@@ -147,7 +149,8 @@ export function MobilePoWatch({ selectedEntity, user }) {
           { key: "barang", header: "Barang", render: (p) => (p.items?.[0]?.product_name || "—") + ((p.items || []).length > 1 ? ` +${p.items.length - 1}` : "") },
           { key: "tiba", header: "Perkiraan tiba", render: (p) => (p.expected_delivery_date ? fmtDate(p.expected_delivery_date) : "Belum ada") },
         ]}
-        footer={h.total > 20 && <PaginationBar testId="m-po-halaman" label="PO" {...propHalaman(h)} />} />
+        footer={h.total > 20 && <PaginationBar testId="m-po-halaman" label="PO" {...propHalaman(h)}
+          exportConfig={{ filename: "pesanan-pembelian", columns: KOLOM_UNDUH_PO, rows: h.items, fetchAll: h.fetchAll }} />} />
       {rinci && (
         <DetailPopup open onClose={() => setRinci(null)} title={rinci.po_number} subtitle={rinci.supplier_name} testId="m-po-detail" maxWidth="max-w-5xl"
           badges={getStatusBadge(rinci.status)}>

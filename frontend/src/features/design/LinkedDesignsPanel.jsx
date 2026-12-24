@@ -42,11 +42,13 @@ export function DesignMiniCard({ d, testId, children }) {
   );
 }
 
+const KELAS = { utama: "primary-button", biasa: "secondary-button" };
+
 /** Tombol pilih berkas; `utama` = satu-satunya langkah berikutnya. */
 function PilihBerkas({ onPick, sibuk, disabled, utama = false, testId, children }) {
   const mati = sibuk || disabled;
   return (
-    <label className={`${utama ? "primary-button" : "secondary-button"} ${mati ? "pointer-events-none opacity-60" : "cursor-pointer"}`} aria-disabled={mati || undefined}>
+    <label className={`${KELAS[utama ? "utama" : "biasa"]} ${mati ? "pointer-events-none opacity-60" : "cursor-pointer"}`} aria-disabled={mati || undefined}>
       <Upload size={16} aria-hidden="true" /> {sibuk ? "Mengunggah…" : children}
       <input type="file" className="sr-only" accept="image/*,.pdf" multiple disabled={mati} data-testid={testId}
         onChange={(e) => { const list = Array.from(e.target.files || []); e.target.value = ""; if (list.length) onPick(list); }} />
@@ -129,7 +131,7 @@ export default function LinkedDesignsPanel({ doc, canWork, onChanged, onError })
       {canStart && (
         <div className="mt-2 grid gap-3" data-testid="dsr-start-work">
           {designs.length === 0 && hasCats && (
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
               <Isian label="Judul desain"><input data-testid="dsr-new-design-title" className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contoh: Salur pelangi senja" /></Isian>
               <PilihBerkas testId="dsr-unggah-hasil" utama sibuk={busy === "unggah"} disabled={!!busy || !title.trim()} onPick={(list) => unggah(list)}>Unggah hasil</PilihBerkas>
               <Button testId="dsr-create-design-button" sibuk={busy === "buat"} disabled={!!busy || !title.trim()} title="Buat desainnya dulu, berkasnya menyusul"
@@ -137,7 +139,7 @@ export default function LinkedDesignsPanel({ doc, canWork, onChanged, onError })
             </div>
           )}
           {menautkan ? (
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
               <Isian label="Desain yang belum punya permintaan"><KNSelect data-testid="dsr-link-design-select" value={pick} onValueChange={setPick} options={choices || []}
                 className="field" placeholder={!choices ? "Memuat…" : choices.length ? "Pilih desain" : "Tidak ada desain yang bisa ditautkan"} searchable /></Isian>
               <Button testId="dsr-link-design-button" sibuk={busy === "taut"} disabled={!!busy || !pick} onClick={() => run("taut", async () => { await linkDesignToRequest(doc.id, pick); setPick(""); setMenautkan(false); return "Desain ditautkan."; })}>Tautkan</Button>

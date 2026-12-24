@@ -136,13 +136,13 @@ export default function LandedCostDetailPanel({ voucher, canApprove, decideHint 
         {adaKeluar && <p className="notice-bar" data-testid="lc-keluar-note"><span>{KALIMAT_KELUAR}</span></p>}
         {status === "pending_approval" && !canApprove && <p className="notice-bar" data-testid="lc-decide-hint"><span>{decideHint || "Menunggu persetujuan."}</span></p>}
         {bayar && status === "applied" && (
-          <div className="grid gap-3 sm:grid-cols-3" data-testid="lc-pay-panel">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="lc-pay-panel">
             <Isian label="Nominal bayar"><MoneyInput testId="lc-pay-amount" className="field" value={nominal} onChange={setNominal} /></Isian>
             <Isian label="Sumber uang"><KNSelect data-testid="lc-pay-cashtype" value={cashType} onValueChange={setCashType} className="field"
               options={[{ value: "kas_besar", label: "Bank (transfer)" }, { value: "kas_kecil", label: "Kas Kecil (tunai)" }]} /></Isian>
             <Isian label="Cara bayar"><KNSelect data-testid="lc-pay-method" value={method} onValueChange={setMethod} className="field" options={payMethods.options} /></Isian>
             <CashAccountField entityId={voucher.entity_id} cashType={cashType} value={accountId} onChange={setAccountId} onState={setAccState} testId="lc-pay-account" className="sm:col-span-2" />
-            {terkunci && accState !== "kosong" && <p className="self-end text-fs-13 text-kn-text-2" data-testid="lc-pay-account-reason">{cashAccountBlockReason(accState)}</p>}
+            {terkunci && accState !== "kosong" && <p className="self-end text-fs-14 text-kn-text-2" data-testid="lc-pay-account-reason">{cashAccountBlockReason(accState)}</p>}
           </div>
         )}
         <DaftarNilai testId="lc-ringkas" isi={[

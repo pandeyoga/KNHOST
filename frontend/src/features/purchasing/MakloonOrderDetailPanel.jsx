@@ -263,7 +263,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="font-semibold">{s.seq}. {s.stage_label || processLabel(s.process_type)}, {s.makloon_name || "mitra belum diisi"}</p>
-            <p className="flex flex-wrap items-center gap-1 text-fs-13 text-kn-text-2" data-testid={`mko-step-stage-${s.seq}`}>{s.input_name || s.input_sku}
+            <p className="flex flex-wrap items-center gap-1 text-fs-14 text-kn-text-2" data-testid={`mko-step-stage-${s.seq}`}>{s.input_name || s.input_sku}
               {s.changes_stage === false ? <span data-testid={`mko-step-transform-${s.seq}`}>(kain tidak berubah)</span> : <><ArrowRight size={12} aria-hidden="true" /> {s.output_name || s.output_sku || "—"}</>}
               {s.material_flow && <span data-testid={`mko-step-flow-${s.seq}`}>· {MATERIAL_FLOW_BADGE[s.material_flow] || s.material_flow}</span>}</p>
           </div>
@@ -294,8 +294,8 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
         <MkoStepDeadline step={s} mkoId={data.id} mkoNumber={data.mko_number} />
         <MakloonPartialReceipts step={s} mkoId={data.id} onChanged={segar} canClose={canReceive} />
         {rumus.length > 0 && (
-          <details data-testid={`mko-step-explain-${s.seq}`}><summary className="cursor-pointer text-fs-13 text-kn-action">Lihat cara hitungnya</summary>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-fs-13 text-kn-text-2">{rumus.map((l, i) => <li key={i}>{l}</li>)}</ul></details>
+          <details data-testid={`mko-step-explain-${s.seq}`}><summary className="cursor-pointer text-fs-14 text-kn-action">Lihat cara hitungnya</summary>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-fs-14 text-kn-text-2">{rumus.map((l, i) => <li key={i}>{l}</li>)}</ul></details>
         )}
         {diterima && <MakloonClaimPanel mkoId={mkoId} step={s} currentUser={currentUser} onDone={segar} onError={onError} />}
         {/* MP-T2 (K-61) — SPK draf boleh tanpa mitra; bahan baru bisa dikirim sesudah mitra diisi. */}
@@ -305,20 +305,20 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
         )}
         {shipments.filter((x) => x.step_seq === s.seq).map((sj) => (
           <div key={sj.id} data-testid={`step-sj-${s.seq}`}>
-            <p className="text-fs-13 text-kn-text-2">Surat jalan {sj.number}: {sj.total_rolls} roll, {formatQty(sj.total_qty)} {sj.unit}{sj.kind === "teruskan" ? `, dari ${sj.from?.name || "mitra"}` : ""}</p>
+            <p className="text-fs-14 text-kn-text-2">Surat jalan {sj.number}: {sj.total_rolls} roll, {formatQty(sj.total_qty)} {sj.unit}{sj.kind === "teruskan" ? `, dari ${sj.from?.name || "mitra"}` : ""}</p>
             <DocumentActionsBar docType="makloon_sj" sourceId={sj.id} entityId={sj.entity_id} number={sj.number} label="Surat Jalan" currentUser={currentUser} compact />
           </div>
         ))}
-        {s.forwarded_to && <p className="text-fs-13 text-kn-text-2" data-testid={`forwarded-note-${s.seq}`}>Diteruskan langsung ke {s.forwarded_to.partner || `langkah ${s.forwarded_to.seq}`}, {formatQty(s.forwarded_to.qty)} {s.output_unit || ""}, oleh {s.forwarded_to.by}</p>}
+        {s.forwarded_to && <p className="text-fs-14 text-kn-text-2" data-testid={`forwarded-note-${s.seq}`}>Diteruskan langsung ke {s.forwarded_to.partner || `langkah ${s.forwarded_to.seq}`}, {formatQty(s.forwarded_to.qty)} {s.output_unit || ""}, oleh {s.forwarded_to.by}</p>}
         {orderLive && siap && !!s.makloon_id && <MkoDaftarKirimSlot mkoId={mkoId} step={s} warehouses={warehouses} defaultWh={data.from_warehouse_id} perms={currentUser?.permissions} onChanged={segar} />}
         {s.status === "issued" && s.awaiting_return && (
           <MakloonReturnMaterial mkoId={data.id} step={s} canAct={can(currentUser?.permissions, "makloon_order", "cancel")}
             canLoss={can(currentUser?.permissions, "makloon_order", "record_loss")} canTol={can(currentUser?.permissions, "supplier_contract", "update")} onDone={segar} onError={onError} />
         )}
-        {s.status === "returned" && <p className="text-fs-13 text-kn-text-2" data-testid={`mko-step-returned-${s.seq}`}>Bahan {formatQty(s.returned_qty)} {s.input_unit} dikembalikan {formatDateTime(s.returned_at)}. Alasan: {s.return_reason}</p>}
+        {s.status === "returned" && <p className="text-fs-14 text-kn-text-2" data-testid={`mko-step-returned-${s.seq}`}>Bahan {formatQty(s.returned_qty)} {s.input_unit} dikembalikan {formatDateTime(s.returned_at)}. Alasan: {s.return_reason}</p>}
         {(s.material_losses || []).length > 0 && <MakloonLossList mkoId={data.id} step={s} currentUser={currentUser} onDone={segar} onError={onError} />}
         {s.status === "returned" && <MakloonReturnHistory step={s} />}
-        {(canIssue || canReceive) && s.status === "pending" && !siap && <p className="text-fs-13 text-kn-text-2">Menunggu hasil langkah sebelumnya diterima.</p>}
+        {(canIssue || canReceive) && s.status === "pending" && !siap && <p className="text-fs-14 text-kn-text-2">Menunggu hasil langkah sebelumnya diterima.</p>}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
           {canIssue && s.status === "pending" && siap && !jasaSaja && !!s.makloon_id && (
             <Button jenis="utama" kecil icon={Send} testId={`issue-step-${s.seq}`} onClick={() => setIssueStep(s)}>Kirim bahan ke mitra</Button>)}

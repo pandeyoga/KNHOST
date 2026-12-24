@@ -9,12 +9,12 @@ import { Plus, ChevronDown, Boxes, ShoppingBag, GitBranch } from "lucide-react";
 import { useEscapeClose } from "@/utils/escapeLayers";
 
 const MODES = [
-  { key: "finished", testId: "mode-finished-goods", icon: ShoppingBag, title: "Beli Barang Jadi",
-    hint: "Beli putus barang jadi dari supplier (PO standar)." },
-  { key: "buy_process", testId: "mode-raw-process", icon: Boxes, title: "Beli Bahan + Proses Makloon",
-    hint: "Beli bahan baku lalu kirim langsung ke makloon (barang setengah jadi di mitra)." },
-  { key: "process_only", testId: "mode-process-only", icon: GitBranch, title: "Proses Makloon Saja",
-    hint: "Bahan dari stok sendiri, kirim ke makloon (sama dengan menu Order Makloon)." },
+  { key: "finished", testId: "mode-finished-goods", icon: ShoppingBag, title: "Beli barang jadi",
+    hint: "PO biasa ke pemasok." },
+  { key: "buy_process", testId: "mode-raw-process", icon: Boxes, title: "Beli bahan lalu makloon",
+    hint: "Bahan dikirim langsung ke mitra makloon." },
+  { key: "process_only", testId: "mode-process-only", icon: GitBranch, title: "Makloon saja",
+    hint: "Bahannya dari stok sendiri." },
 ];
 
 export default function POCreateMenu({ onPick }) {
@@ -37,7 +37,7 @@ export default function POCreateMenu({ onPick }) {
       {open && (
         <div data-testid="procure-mode-menu" role="menu"
           className="absolute right-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-kn-divider bg-white py-1 shadow-2xl">
-          <p className="px-3 pb-1 pt-1.5 text-fs-12 font-bold text-kn-text-2">Cara pengadaan</p>
+          <p className="px-3 pb-1 pt-1.5 text-fs-12 text-kn-text-2">Pilih cara beli</p>
           {MODES.map(({ key, testId, icon: Icon, title, hint }) => (
             <button key={key} data-testid={testId} role="menuitem" className="flex w-full items-start gap-2.5 px-3 py-2 text-left hover:bg-kn-action-soft"
               onClick={() => { setOpen(false); onPick?.(key); }}>

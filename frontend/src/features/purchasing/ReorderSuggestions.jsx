@@ -143,7 +143,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
       <ListToolbar testId="reorder-bilah" count={`${shown.length} produk`}
           actions={terpilih.length === 0 ? <IconButton icon={RefreshCw} label="Muat ulang" testId="reorder-refresh" onClick={load} /> : (
             <div className="flex flex-wrap items-center gap-2" data-testid="reorder-pr-target">
-              <span className="text-fs-13 text-kn-text-2">Kirim ke</span>
+              <span className="text-fs-14 text-kn-text-2">Kirim ke</span>
               <KNSelect data-testid="reorder-warehouse" aria-label="Gudang tujuan" className="field w-auto" value={warehouseId}
                 onValueChange={setWarehouseId} placeholder="Pilih gudang" options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
               <Button jenis="utama" icon={ShoppingCart} testId="reorder-create-pr" sibuk={busy} onClick={createPR}>
@@ -188,7 +188,7 @@ function RincianSaran({ r, onClose, onSaved }) {
         ["Kekurangan", dgSatuan(kurang(r), r)], ["Perkiraan harga", r.est_price ? `${formatCurrency(r.est_price)} / ${r.unit}` : ""],
         ["Pemasok", r.preferred_supplier_name],
       ]} />
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Isian label={`Titik restock (${r.unit})`}>
           <Angka penuh testId={`reorder-rp-input-${r.product_id}`} label="Titik restock" value={titik} onChange={setTitik} /></Isian>
         <Isian label={`Jumlah sekali pesan (${r.unit})`}>

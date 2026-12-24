@@ -161,10 +161,10 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
         <Button jenis="utama" testId="lc-submit-now" onClick={() => submit(true)} sibuk={busy}>Kirim untuk disetujui</Button>
       </>}>
       <div className="space-y-4">
-        <Bagian judul="PO yang menanggung biaya" kanan={selectedPoIds.length > 0 && <span className="text-fs-13 text-kn-text-2">{selectedPoIds.length} dipilih</span>}>
+        <Bagian judul="PO yang menanggung biaya" kanan={selectedPoIds.length > 0 && <span className="text-fs-14 text-kn-text-2">{selectedPoIds.length} dipilih</span>}>
           {pos.length > 6 && <input data-testid="lc-po-search" className="field mb-1.5 w-full" value={poQ} onChange={(e) => setPoQ(e.target.value)} placeholder="Cari nomor PO atau pemasok" aria-label="Cari PO" />}
           <div className="max-h-[220px] overflow-y-auto rounded-md border border-kn-row p-1" data-testid="lc-po-list">
-            {shownPos.length === 0 && <p className="px-2 py-2 text-fs-13 text-kn-text-2">{pos.length === 0 ? "Belum ada PO yang barangnya sudah diterima." : `Tidak ada PO yang cocok dengan “${poQ.trim()}”.`}</p>}
+            {shownPos.length === 0 && <p className="px-2 py-2 text-fs-14 text-kn-text-2">{pos.length === 0 ? "Belum ada PO yang barangnya sudah diterima." : `Tidak ada PO yang cocok dengan “${poQ.trim()}”.`}</p>}
             {shownPos.map((p) => (
               <label key={p.id} data-testid={`lc-po-option-${p.id}`} className="flex min-h-8 cursor-pointer items-center gap-2 rounded px-2 text-fs-14 hover:bg-kn-neutral-soft max-sm:min-h-11">
                 <input type="checkbox" className="h-4 w-4 shrink-0 accent-kn-action" checked={selectedPoIds.includes(p.id)} onChange={() => togglePo(p.id)} />
@@ -173,7 +173,7 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
             ))}
           </div>
         </Bagian>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Isian label="Penyedia jasa"><input data-testid="lc-provider-input" value={provider} onChange={(e) => setProvider(e.target.value)} className="field w-full" placeholder="Contoh: jasa angkut, bea cukai" /></Isian>
           <Isian label="No. faktur penyedia"><input data-testid="lc-invoice-input" value={invNo} onChange={(e) => setInvNo(e.target.value)} className="field w-full" /></Isian>
           <Isian label="Dibagi ke roll"><KNSelect data-testid="lc-basis-select" value={basis} onValueChange={setBasis} className="field" options={BASIS_OPTIONS} /></Isian>
@@ -185,10 +185,10 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
           <ResponsiveTable testId="lc-lines" rows={lines} rowKey={(_, i) => `l${i}`} columns={kolomBiaya} rowTestId={(_, i) => `lc-line-${i}`} />
           <p className="mt-2 text-right text-fs-14">Total <b className="ml-2 tabular-nums" data-testid="lc-total-cost">{formatCurrency(totalCost)}</b></p>
         </Bagian>
-        {loadingCtx && <p className="text-fs-13 text-kn-text-2">Memuat roll…</p>}
+        {loadingCtx && <p className="text-fs-14 text-kn-text-2">Memuat roll…</p>}
         {!loadingCtx && selectedPoIds.length > 0 && (
           <Bagian testId="lc-alloc-preview" judul={`Perkiraan pembagian ke ${rolls.length} roll`}
-            kanan={<span className="text-fs-13 text-kn-text-2">{preview.basis === "quantity" ? "Menurut panjang" : "Menurut nilai"}, nilai barang {formatCurrency(totalBaseValue)}</span>}>
+            kanan={<span className="text-fs-14 text-kn-text-2">{preview.basis === "quantity" ? "Menurut panjang" : "Menurut nilai"}, nilai barang {formatCurrency(totalBaseValue)}</span>}>
             <ResponsiveTable testId="lc-alloc" rows={preview.allocations} rowKey="roll_id" columns={KOLOM_ROLL} rowTestId={(_, i) => `lc-alloc-row-${i}`}
               empty="Barang PO yang dipilih belum diterima." />
           </Bagian>

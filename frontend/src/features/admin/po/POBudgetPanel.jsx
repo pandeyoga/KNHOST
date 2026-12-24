@@ -59,7 +59,7 @@ export default function POBudgetPanel({ formData, setFormData, dppAmount = 0, en
     : blocked ? "PO ini akan ditolak karena melebihi anggaran." : over ? "Melebihi anggaran. PO tetap bisa dibuat." : "Masih di dalam anggaran.";
   return (
     <Bagian judul="Anggaran" testId="po-budget-panel">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Isian label="Dibebankan ke"><KNSelect data-testid="po-budget-dimension" className="field" value={dim}
           onValueChange={(v) => setFormData({ ...formData, budget_dimension: v, budget_key: "" })}
           options={[{ value: "account", label: "Akun" }, { value: "category", label: "Kategori beban" }]} /></Isian>

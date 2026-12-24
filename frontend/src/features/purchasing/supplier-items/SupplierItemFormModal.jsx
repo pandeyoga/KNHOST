@@ -110,7 +110,7 @@ export default function SupplierItemFormModal({
           <Button jenis="utama" testId="supplier-item-save" onClick={save} sibuk={busy}>Simpan</Button>
         </div>
       )}>
-      <div className="grid items-start gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
         <Isian label="Pemasok *"><KNSelect data-testid="supplier-item-supplier" className="field" value={form.supplier_id} onValueChange={(v) => set("supplier_id", v)}
           placeholder="Pilih pemasok" disabled={isEdit} options={suppliers.map((s) => ({ value: s.id, label: s.name }))} /></Isian>
         <Isian label="Barang kita *"><KNSelect data-testid="supplier-item-product" className="field" value={form.product_id} onValueChange={(v) => set("product_id", v)}

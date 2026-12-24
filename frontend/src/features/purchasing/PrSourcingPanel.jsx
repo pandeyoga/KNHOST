@@ -115,7 +115,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
         <h3 className="text-fs-14 font-bold">Pemenuhan</h3>
         <StatusBadge testId="pr-realization-status" tone={NADA[summary.realization_status] || "neutral"} icon="dot"
           label={(REALIZATION_META[summary.realization_status] || {}).label || "—"} />
-        <span className="text-fs-13 text-kn-text-2"><span data-testid="pr-kpi-lines">{summary.realized_lines ?? 0}/{summary.total_lines ?? 0}</span> baris,
+        <span className="text-fs-14 text-kn-text-2"><span data-testid="pr-kpi-lines">{summary.realized_lines ?? 0}/{summary.total_lines ?? 0}</span> baris,
           {" "}<span data-testid="pr-kpi-qty">{formatQty(summary.realized_qty || 0)} / {formatQty(summary.total_qty || 0)}</span></span>
         <IconButton kecil className="ml-auto" icon={RefreshCw} label="Muat ulang pemenuhan" testId="pr-sourcing-refresh" onClick={load} />
       </div>
@@ -126,7 +126,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
           <Button kecil icon={Boxes} testId={`pr-source-makloon-${l.line_no}`} disabled={busy} onClick={() => openWizard(l.line_no)}>Buat order makloon</Button>) : null) : undefined} />
       {canAct && openPurchase.length > 0 && (
         <div className="kn-toolbar mt-2">
-          <span className="text-fs-13 text-kn-text-2">{picked.length > 0 ? `${picked.length} baris dipilih.` : `Tanpa pilihan, semua ${openPurchase.length} baris beli masuk satu PO.`}</span>
+          <span className="text-fs-14 text-kn-text-2">{picked.length > 0 ? `${picked.length} baris dipilih.` : `Tanpa pilihan, semua ${openPurchase.length} baris beli masuk satu PO.`}</span>
           <div className="kn-toolbar-actions">
             <Button icon={ShoppingCart} testId="pr-realize-po-open" onClick={() => { setPoErr(""); setShowPo(true); }}>Buat PO dari baris ini</Button>
           </div>
@@ -153,7 +153,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
           {isGroupEntityPartner(selectedSupplier) && <GroupEntityNotice partner={selectedSupplier} docLabel="PO dari permintaan ini" />}
           <SiteSelect testId="pr-realize-site" value={siteId} onChange={setSiteId} entityId={pr.entity_id || ""} />
           <Isian label="Perkiraan tanggal terima"><KNDatePicker data-testid="pr-sourcing-exp-date" value={expDate} onChange={setExpDate} /></Isian>
-          <p className="text-fs-13 text-kn-text-2">Baris yang masuk: <b data-testid="pr-realize-lines">
+          <p className="text-fs-14 text-kn-text-2">Baris yang masuk: <b data-testid="pr-realize-lines">
             {(picked.length > 0 ? picked : openPurchase.map((l) => l.line_no)).join(", ")}</b></p>
         </div>
       </FormModal>

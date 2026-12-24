@@ -30,7 +30,7 @@ export function MergeSuggestions({ entityId, onPick, reloadKey, canAct = true, u
   if (!canAct || !cocok.length) return null;
   return (
     <div className="flex basis-full flex-wrap items-center gap-2" data-testid="pr-merge-suggestions">
-      <span className="text-fs-13 text-kn-text-2">Saran gabung:</span>
+      <span className="text-fs-14 text-kn-text-2">Saran gabung:</span>
       {cocok.slice(0, 6).map((g) => (
         // Kunci kelompok = pemasok + gudang tujuan (G4-10).
         <Button key={`${g.entity_id}-${g.supplier_id}-${g.warehouse_id}`} kecil icon={Merge} testId={`pr-merge-pick-${g.supplier_id}-${g.warehouse_id}`}
