@@ -35,7 +35,7 @@ const PR_LABEL = {
   cancelled: "Dibatalkan",
 };
 const BO_LABEL = {
-  waiting_stock: "Menunggu stok",
+  waiting_stock: "Menunggu barang",
   partial: "Terpenuhi sebagian",
   fulfilled: "Sudah terpenuhi",
 };
@@ -70,7 +70,7 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
       const res = await axios.get(`${API}/sales-orders/${orderId}/restock-state`);
       setState(res.data || null);
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat status pendingan & restock.");
+      setError(e.response?.data?.detail || "Gagal memuat barang Pending & restock.");
     } finally { setLoading(false); }
   }, [orderId]);
 
@@ -138,7 +138,7 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
     <div data-testid="restock-panel" className="rounded-md border border-[#EFF0F2] overflow-hidden">
       <div className="flex items-center justify-between gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
         <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
-          <PackagePlus size={12} /> Pendingan & Repeat/Restock
+          <PackagePlus size={12} /> Pending & Repeat/Restock
         </span>
         <div className="flex items-center gap-1">
           <button data-testid="restock-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
@@ -168,7 +168,7 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
 
         {!loading && pendingan.length === 0 && (
           <p data-testid="restock-no-pendingan" className="text-[11px] text-[#6B6B73]">
-            Tidak ada barang pendingan pada pesanan ini. Anda tetap bisa meminta
+            Tidak ada barang Pending pada pesanan ini. Anda tetap bisa meminta
             <b> repeat/restock</b> bila pelanggan ingin pesan ulang.
           </p>
         )}
@@ -248,7 +248,7 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
                 <p className="modal-title">Minta Repeat/Restock — {state?.number}</p>
                 <p className="modal-subtitle">
                   Sistem membuat <b>Permintaan Pembelian</b> (jalur PR → PO) dan memberi tahu
-                  MD/manager. Barang yang belum tersedia tetap tercatat sebagai pendingan.
+                  MD/manager. Barang yang belum tersedia tetap tercatat sebagai Pending.
                 </p>
               </div>
               <button data-testid="restock-modal-close" className="icon-button"
@@ -284,7 +284,7 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
                 <span />
                 <span>Produk</span>
                 <span className="text-right">Stok gudang</span>
-                <span className="text-right">Pendingan</span>
+                <span className="text-right">Pending</span>
                 <span className="text-right">Qty dibeli</span>
               </div>
               {candidates.map((c) => {

@@ -5,8 +5,8 @@
  * tidak bisa berbeda. Dulu tiap aplikasi HP menulis daftarnya sendiri: 141 dari 169 menu tidak punya pintu.
  * Di atas: kotak cari dan menu kerja sehari-hari. Kelompok lain terlipat dengan jumlahnya.
  *
- * Props: `user` · `onOpenFull(nav, view, { tab, preset })` · `kecuali(view)` = sudah punya layar HP di aplikasi ini · `menuHp`
- * [{ id, label, onOpen }] = layar HP milik aplikasi (ikut dicari) · `testPrefix`.
+ * Props: `user` · `onOpenFull(nav, view, { tab, preset })` · `kecuali(view, tab)` = sudah punya layar HP di aplikasi ini · `menuHp`
+ * [{ id, label, onOpen }] = layar HP milik aplikasi (ikut dicari) · `akhir` = isi sesudah kelompok terakhir · `testPrefix`.
  */
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
@@ -28,7 +28,7 @@ export function menuLengkap(role, kecuali = null) {
     : [{ nav: item.id, view: item.view ?? item.id, tab: item.tab, label: item.label, induk: "" }]);
   buildNavGroups(role, { showComingSoon: false }).forEach((g) => {
     const items = (g.type === "group" ? g.items : [g]).flatMap(isiDari)
-      .filter((m) => !kecuali?.(m.view)).map((m) => (m.induk === m.label ? { ...m, induk: "" } : m));
+      .filter((m) => !kecuali?.(m.view, m.tab)).map((m) => (m.induk === m.label ? { ...m, induk: "" } : m));
     if (!items.length) return;
     if (TERBUKA.includes(zoneOf(g)) && g.type !== "group") atas.items.push(...items);
     else kelompok.push({ id: g.groupId ?? g.id, label: g.label, terbuka: false, items });
@@ -46,7 +46,7 @@ const Baris = ({ label, induk, onClick, testId }) => (
   </button>
 );
 
-export default function MenuHp({ user, onOpenFull, kecuali = null, menuHp = [], testPrefix = "mobile-full-", children = null }) {
+export default function MenuHp({ user, onOpenFull, kecuali = null, menuHp = [], testPrefix = "mobile-full-", children = null, akhir = null }) {
   const [q, setQ] = useState("");
   const role = user?.role;
   const kelompok = useMemo(() => menuLengkap(role, kecuali), [role, user?.permissions]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -80,6 +80,7 @@ export default function MenuHp({ user, onOpenFull, kecuali = null, menuHp = [], 
               {g.items.map((m) => <Baris key={`${m.nav}-${m.view}-${m.tab || ""}`} label={m.label} induk={m.induk} onClick={() => buka(m)} testId={`${testPrefix}${m.view}`} />)}
             </MoreSection>
           ))}
+          {akhir}
         </>
       )}
     </div>

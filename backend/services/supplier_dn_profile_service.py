@@ -197,7 +197,7 @@ def public(prof: Dict[str, Any], rules: Dict[str, Any]) -> Dict[str, Any]:
     """`rules` = `profile_rules()` (dibaca pemanggil asinkron)."""
     total = int(prof.get("ocr_lines_total") or 0)
     items = [{"key": k, **v} for k, v in (prof.get("item_map") or {}).items()]
-    return {"partner_id": prof["partner_id"], "partner_name": prof.get("partner_name", ""),
+    return {"entity_id": prof.get("entity_id", ""), "partner_id": prof["partner_id"], "partner_name": prof.get("partner_name", ""),
             "partner_type": prof.get("partner_type", ""), "number_locale": prof.get("number_locale") or "unknown",
             "active_locale": active_locale(prof, **rules), "locale_locked": bool(prof.get("locale_locked")),
             "locale_votes": prof.get("locale_votes") or {"id": 0, "en": 0},
@@ -211,8 +211,8 @@ def public(prof: Dict[str, Any], rules: Dict[str, Any]) -> Dict[str, Any]:
             "corrections": list(reversed(prof.get("corrections") or []))[:HINT_CORRECTIONS]}
 
 
-async def list_profiles(entity_id: str) -> List[Dict[str, Any]]:
-    rows = await db.supplier_dn_profiles.find({"entity_id": entity_id}, {"_id": 0}).sort("updated_at", -1).to_list(500)
+async def list_profiles(entity_ids: List[str]) -> List[Dict[str, Any]]:
+    rows = await db.supplier_dn_profiles.find({"entity_id": {"$in": entity_ids}}, {"_id": 0}).sort("updated_at", -1).to_list(500)
     rules = await profile_rules()
     return [public(r, rules) for r in rows]
 

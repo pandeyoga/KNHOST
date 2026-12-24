@@ -19,7 +19,7 @@ import { hasPartialBackorder, isBackorderSo, visibleSubs } from "./soStatusView"
 export const ORDER_STAGES = [
   { key: "all", label: "Semua", testKey: "all", statTestId: "orders-stat-total", statuses: [] },
   { key: "reserved,waiting_approval,approved", label: "Dipesan", testKey: "reserved", statuses: ["reserved", "waiting_approval", "approved"] },
-  { key: "waiting_stock", label: "Backorder", testKey: "waiting_stock", statuses: ["waiting_stock"] },
+  { key: "waiting_stock", label: "Pending", testKey: "waiting_stock", statuses: ["waiting_stock"] },
   { key: "confirmed,partially_picked,picked", label: "Diproses", testKey: "confirmed", statuses: ["confirmed", "partially_picked", "picked"] },
   { key: "partially_shipped,shipped,dispatched", label: "Dikirim", testKey: "shipped", statuses: ["partially_shipped", "shipped", "dispatched"] },
   { key: "done", label: "Selesai", testKey: "done", statuses: ["done"] },
@@ -29,7 +29,7 @@ export const ORDER_STAGES = [
 // Audit UI 24 Okt (004) — pesan daftar kosong dulu menulis kode saringan mentah; kini label tahap / status rinci.
 export const STATUS_FILTER_LABEL = {
   "reserved,waiting_approval,approved": "Dipesan",
-  waiting_stock: "Backorder",
+  waiting_stock: "Pending",
   "confirmed,partially_picked,picked": "Diproses",
   "partially_shipped,shipped,dispatched": "Dikirim",
   done: "Selesai",
@@ -94,18 +94,18 @@ export function orderColumns({ semuaPt = false } = {}) {
     { key: "date", header: "Tanggal", align: "right", mobile: "subtitle", render: (order) => (
       <span className="text-kn-text-2" data-testid={`order-date-${order.id}`}>{formatDateShort(order.created_at)}</span>
     ) },
-    // R5 — Backorder = status Menunggu stok; sisa pendingan di tahap lain = "Sebagian menunggu stok" (dari alasan tahap).
+    // R5 — Pending = status Menunggu stok; sisa di tahap lain = "Sebagian Pending" (dari alasan tahap).
     { key: "stage", header: "Tahap", mobile: "badge", lebar: 250, render: (order) => {
       const alasan = visibleSubs(order);
       const sebagian = hasPartialBackorder(order) && !alasan.includes("sebagian_menunggu_stok");
       return (
-        <span title={[...alasan.map(subStatusLabel), sebagian && "Sebagian menunggu stok"].filter(Boolean).join(" · ") || undefined}>
+        <span title={[...alasan.map(subStatusLabel), sebagian && subStatusLabel("sebagian_menunggu_stok")].filter(Boolean).join(" · ") || undefined}>
           <StagePill order={order} testId={`order-status-${order.id}`} />
-          {/* R5 — "Menunggu stok (backorder)" hanya untuk status Menunggu stok. */}
+          {/* R5 — "Pending (menunggu barang)" hanya untuk status Menunggu stok. */}
           <span data-testid={isBackorderSo(order) ? `order-backorder-chip-${order.id}` : undefined}>
             <SubStatusChips subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
           </span>
-          {sebagian && <span data-testid={`order-partial-stock-chip-${order.id}`} className="ml-1.5 text-fs-12 text-kn-warning-text">Sebagian menunggu stok</span>}
+          {sebagian && <span data-testid={`order-partial-stock-chip-${order.id}`} className="ml-1.5 text-fs-12 text-kn-warning-text">{subStatusLabel("sebagian_menunggu_stok")}</span>}
         </span>
       );
     } },

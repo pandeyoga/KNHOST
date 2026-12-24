@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from core_utils import now_iso, rupiah, safe_doc, strip_cost_fields
 from db import db
 from dependencies import audit
+from services import atomic_claim as _saga
 from services import pay_hold_service as _phs
 from services import so_approvals
 from services.config_service import evaluate_approval, get_effective_settings
@@ -41,21 +42,30 @@ async def submit_core(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str,
                    else f"Nilai order {rupiah(amount)} memerlukan persetujuan.",
             requested_by=actor["name"], requested_by_id=actor["id"], amount=amount,
         ))
-    await db.sales_orders.update_one({"id": order_id}, {"$set": {
-        "pending_approvals": pa,
-        "approval_required": needs,
-        "required_approval_role": req_role,
-        "approval_amount": amount, "updated_at": now_iso(),
-    }})
-    if needs:
-        return strip_cost_fields(
-            await _transition(order_id, ["reserved", "waiting_stock"], "waiting_approval", actor["name"],
-                              "order_submitted", {"required_approval_role": req_role}),
-            actor.get("role"))
-    # Validasi nonaktif & di bawah ambang → auto-approve + hard-commit roll
-    result = await _transition(order_id, ["reserved"], "approved", actor["name"],
-                               "order_auto_approved",
-                               {"approval_note": "Auto-approve (validasi nonaktif, di bawah threshold)"})
+    # G5-C — satu penekan pada satu waktu: "Lepas" yang sedang melepas roll memegang kunci pesanan yang sama, jadi pesanan
+    # tidak bisa disetujui di tengahnya (dulu keduanya dijawab berhasil). Kunci dicabut `_transition`; gagal → dilepas di sini.
+    kunci = (await _saga.claim("sales_orders", order_id, "order_submitted", actor=actor["name"]))[_saga.LOCK]["token"]
+    try:
+        # Bersyarat status: penekan kedua yang datang sesudah pesanan diajukan tidak menimpa daftar persetujuannya
+        # (perubahan status di bawah menolaknya dengan 409).
+        await db.sales_orders.update_one({"id": order_id, "status": {"$in": ["reserved", "waiting_stock"]}}, {"$set": {
+            "pending_approvals": pa,
+            "approval_required": needs,
+            "required_approval_role": req_role,
+            "approval_amount": amount, "updated_at": now_iso(),
+        }})
+        if needs:
+            return strip_cost_fields(
+                await _transition(order_id, ["reserved", "waiting_stock"], "waiting_approval", actor["name"],
+                                  "order_submitted", {"required_approval_role": req_role}),
+                actor.get("role"))
+        # Validasi nonaktif & di bawah ambang → auto-approve + hard-commit roll
+        result = await _transition(order_id, ["reserved"], "approved", actor["name"],
+                                   "order_auto_approved",
+                                   {"approval_note": "Auto-approve (validasi nonaktif, di bawah threshold)"})
+    except HTTPException:
+        await _saga.release("sales_orders", order_id, kunci)
+        raise
     await set_order_rolls_status(order_id, "committed")
     # LB-T2 — wajib bayar dulu (CBD/DP): tahan sebelum gudang + kode bayar sejak disetujui (B1).
     if await _phs.start(result, actor):

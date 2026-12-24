@@ -124,7 +124,7 @@ def test_foreign_so_hidden_from_sales_visible_to_admin():
                          headers=_h("sales.kanda@kainnusantara.id", ent="ent_kanda")).json()
         a = requests.get(f"{BASE}/sales/keep-pending",
                          headers=_h("salesadmin.kanda@kainnusantara.id", ent="ent_kanda")).json()
-        assert sid not in {k["order_id"] for k in s["keep"]}
-        assert sid in {k["order_id"] for k in a["keep"]}
+        assert sid not in {k["order_id"] for k in s["belum_verifikasi"]}   # G5-C: arti lama "keep"
+        assert sid in {k["order_id"] for k in a["belum_verifikasi"]}
     finally:
         DB.sales_orders.delete_one({"id": sid})

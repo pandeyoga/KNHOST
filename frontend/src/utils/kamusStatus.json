@@ -104,7 +104,7 @@
       "reserved": "Dipesan",
       "waiting_approval": "Menunggu persetujuan",
       "approved": "Disetujui",
-      "waiting_stock": "Menunggu stok",
+      "waiting_stock": "Pending (menunggu barang)",
       "confirmed": "Terkonfirmasi",
       "partially_picked": "Sebagian diambil",
       "picked": "Sudah diambil",
@@ -303,6 +303,11 @@
       "proposal": "Penawaran",
       "won": "Menang",
       "lost": "Kalah"
+    },
+    "keadaan_barang": {
+      "keep": "Keep",
+      "pending": "Pending",
+      "belum_verifikasi": "Belum diverifikasi Admin Sales"
     }
   }
 }

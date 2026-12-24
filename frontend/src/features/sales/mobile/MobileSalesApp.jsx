@@ -43,6 +43,7 @@ export default function MobileSalesApp(props) {
   const urlTab = ["orders", "catalog", "cart", "more"].includes(urlParams.get("m")) ? urlParams.get("m") : null;
   const [tab, setTab] = useState(initialSub ? "more" : props.initialTab || urlTab || "home");
   const [moreSub, setMoreSub] = useState(initialSub);
+  const [cariAwal, setCariAwal] = useState("");
   const openOrder = (id) => { setOrderFocus(id); setTab("orders"); };
   const openSubWith = (s, param) => { setSubParam(param || null); setMoreSub(s); setTab("more"); };
   // UAT 24 Okt (P8) — konteks jualan (kota + pelanggan) bersama dengan POS desktop (sessionStorage).
@@ -92,7 +93,7 @@ export default function MobileSalesApp(props) {
         onCreateCustomer={async (c) => { await onCreateCustomer(c); setNewCustOpen(false); }} />
     </div>
   ) : (
-    <MobileCatalog data={data} loading={loading} onAdd={onAdd} onInspect={onInspect}
+    <MobileCatalog key={cariAwal} cariAwal={cariAwal} data={data} loading={loading} onAdd={onAdd} onInspect={onInspect}
       entityId={selectedEntity} cart={cart} onOpenCart={() => setTab("cart")}
       allowRollPick={allowRollPick}
       selectedCustomer={selectedCustomer} city={city} cityName={cityName} onChangeContext={() => setGateForce(true)}
@@ -118,13 +119,16 @@ export default function MobileSalesApp(props) {
     <MobileMore onOpenOrder={openOrder} user={user} selectedEntity={selectedEntity} entities={entities} orders={data?.orders || []} onRefresh={onRefresh}
       onLogout={onLogout} onForceDesktop={onForceDesktop} sub={moreSub} setSub={(s) => { setSubParam(null); setMoreSub(s); }} onOpenFull={onOpenFull}
       subParam={subParam}
-      onStartOrder={(c) => { setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || ""); setTab("catalog"); }} />) };
+      onStartOrder={(c, barang) => {   // G5-C (S15) — "Pesan lagi" membawa barangnya ke pencarian katalog
+        setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || "");
+        setCariAwal(barang?.product_name || barang?.sku || ""); setTab("catalog");
+      }} />) };
   const topSlot = notice && !/^(Sistem siap|Login berhasil)/.test(notice)
     ? <div data-testid="mobile-sales-notice" className="mb-2 rounded-lg border border-[#CBDFFF] bg-[#F2F7FF] px-3 py-2 text-[11.5px] text-[#31465F]">{notice}</div> : null;
 
   return (
     <MobileShell {...props} tabs={tabs} moreTab={moreTab} tab={tab} testId="mobile-sales-app" topSlot={topSlot}
-      onTabChange={(id) => { if (id !== "orders") setOrderFocus(null); setTab(id); }}
+      onTabChange={(id) => { if (id !== "orders") setOrderFocus(null); setCariAwal(""); setTab(id); }}
       onOpenNotif={openNotif} initialNotifOpen={!!urlParams.get("notif")} />
   );
 }

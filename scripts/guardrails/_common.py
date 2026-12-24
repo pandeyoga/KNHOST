@@ -248,8 +248,8 @@ def strip_comments_and_strings(src: str) -> str:
     return "".join(out)
 
 
-_PINTU_STATUS = re.compile(r"\bpintu_status\.(ambil|tulis_banyak|tulis)\((\s*)[\"'](\w+)[\"'],(\s*)")
-_SETARA = {"ambil": "find_one_and_update", "tulis": "update_one", "tulis_banyak": "update_many"}
+_PINTU_STATUS = re.compile(r"\bpintu_status\.(ambil|tulis_banyak|tulis|ganti)\((\s*)[\"'](\w+)[\"'],(\s*)")
+_SETARA = {"ambil": "find_one_and_update", "tulis": "update_one", "tulis_banyak": "update_many", "ganti": "replace_one"}
 
 
 def buka_pintu_status(sumber: str) -> str:
