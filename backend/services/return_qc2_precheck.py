@@ -13,8 +13,8 @@
   `return_rolls_service.assert_shipped_items` yang sama; dibuat lewat `return_service.create_return` di bawah
   `return_rolls_service.order_lock`.
 * `tandai_roll` — tanda per roll retur qc2 dari form web (tanpa data pemeriksaan): dipilih manual = label hilang.
-* `assert_precheck_complete` — gerbang ajukan: tiap roll dipindai/dipilih → foto per roll ≥ minimal → perkiraan bila
-  dipotong.
+* `assert_precheck_complete` — gerbang ajukan: tiap roll dipindai/dipilih → foto ≥ minimal → perkiraan bila dipotong.
+  G6-C: bukti ditanya satu kali, jadi foto untuk seluruh retur (tanpa `roll_id`) berlaku untuk tiap rollnya.
 """
 import copy
 import re
@@ -256,15 +256,15 @@ async def assert_precheck_complete(ret: Dict[str, Any]) -> None:
     minimal = await foto_minimal(ret.get("entity_id", ""))
     foto: Dict[str, int] = {}
     for a in ret.get("attachments") or []:
-        if a.get("roll_id") and not a.get("is_deleted"):
-            foto[a["roll_id"]] = foto.get(a["roll_id"], 0) + 1
+        if not a.get("is_deleted"):
+            foto[a.get("roll_id") or ""] = foto.get(a.get("roll_id") or "", 0) + 1
     rids = [rid for it in ret.get("items") or [] for rid in it.get("roll_ids") or []]
     nos = {r["id"]: r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find(
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
     for it in ret.get("items") or []:
         for rid in it.get("roll_ids") or []:
             d = (it.get("roll_details") or {}).get(rid) or {}
-            n = foto.get(rid, 0)
+            n = foto.get(rid, 0) + foto.get("", 0)
             if not d.get("scan_method"):
                 kurang = "belum dipindai atau dipilih"
             elif n < minimal:

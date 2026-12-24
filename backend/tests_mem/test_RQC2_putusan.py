@@ -17,7 +17,7 @@ from typing import Any, Dict
 import pytest
 
 from pembantu import pt_uji
-from pembantu_rqc import KSC, buat_qc2, dunia_rqc, nyalakan_qc2, setujui
+from pembantu_rqc import KSC, buat_qc2, dunia_rqc, matikan_qc2, nyalakan_qc2, setujui
 
 #: id retur yang dipakai uji lanjutan (U5, U6, U8 ← U1, U4)
 BAG: Dict[str, str] = {}
@@ -166,6 +166,7 @@ async def test_RQC2_U7_retur_lama_tidak_berubah(klien, kepala_admin, db, dunia):
     from services import return_logistics_service as rl
     from services import return_qc2_flow as qflow
     eid = await pt_uji("RQC2L")
+    await matikan_qc2(eid)
     dl = await dunia_rqc(db, entity_id=eid)   # sakelar PT ini mati → alur lama
     r1 = dl["rolls"]["R1"]
     r = await klien.post("/api/sales-returns", headers=kepala_admin, json={
