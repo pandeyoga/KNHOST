@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { X } from "lucide-react";
 import axios, { API } from "../../../../services/apiClient";
 import { apiErrorText } from "../../../../utils/apiError";
 import FilterChips from "../../../../components/FilterChips";
 import QrCameraScan from "./QrCameraScan";
 import ReturnReceiptSlip from "./ReturnReceiptSlip";
 import { HOLDERS } from "./qc2Text";
+import { Back } from "../mdMobileParts";
 
 /** Ambil barang dari pelanggan (`mode="pickup"` → tanda terima) atau kembalikan ke pelanggan (`mode="return"`).
  *  `ret` = {id, number, roll_nos?}; `roll_nos` (bila diketahui) jadi tombol "Semua roll retur". */
@@ -45,7 +46,7 @@ export default function MobileReturnPickup({ ret, mode = "pickup", onBack, onDon
   );
   return (
     <div className="space-y-2 p-3" data-testid="m-rqc-pickup">
-      <button type="button" className="m-subpage-back" onClick={onBack} data-testid="m-rqc-pickup-back"><ArrowLeft size={17} /> Kembali</button>
+      <Back label="Kembali" onClick={onBack} testId="m-rqc-pickup-back" />
       <div className="m-card space-y-2 p-3">
         <p className="text-[14px] font-bold">{pickup ? "Ambil barang" : "Kembalikan ke pelanggan"} · {ret.number}</p>
         {pickup && (

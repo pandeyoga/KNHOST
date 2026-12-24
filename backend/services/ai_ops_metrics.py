@@ -17,6 +17,14 @@ def _d(iso: Any) -> date | None:
         return None
 
 
+def po_selesai_pada(po: Dict[str, Any]) -> str:
+    """Kapan PO selesai diterima: `completed_at`; PO lama (belum mencatatnya) dari riwayatnya."""
+    if po.get("status") != "completed":
+        return ""
+    dari_riwayat = [str(t.get("at") or "") for t in po.get("timeline") or [] if t.get("event") == "completed"]
+    return po.get("completed_at") or max(dari_riwayat, default="") or po.get("last_received_at") or ""
+
+
 def _pct(a: float, b: float) -> float | None:
     return round(a / b * 100, 1) if b else None
 
@@ -30,14 +38,15 @@ async def supplier_performance(ids: List[str], p: Period) -> List[Dict[str, Any]
     per: Dict[str, Dict[str, Any]] = {}
     q = {"entity_id": {"$in": ids}, "status": {"$nin": ["rejected", "cancelled", "draft"]}, "created_at": p.mongo_range()}
     async for po in db.purchase_orders.find(q, {"_id": 0, "supplier_id": 1, "supplier_name": 1, "items": 1, "created_at": 1,
-                                                 "completed_at": 1, "expected_delivery_date": 1}):
+                                                 "completed_at": 1, "expected_delivery_date": 1, "status": 1,
+                                                 "timeline": 1, "last_received_at": 1}):
         s = per.setdefault(po.get("supplier_id") or po.get("supplier_name"), {
             "supplier": po.get("supplier_name"), "po_count": 0, "completed": 0, "on_time": 0, "with_eta": 0,
             "lead": [], "ordered": 0.0, "received": 0.0, "late_open": 0, "qc_lines": 0, "qc_issues": 0})
         s["po_count"] += 1
         s["ordered"] += sum(float(i.get("quantity") or 0) for i in po.get("items") or [])
         s["received"] += sum(float(i.get("received_qty") or 0) for i in po.get("items") or [])
-        eta, done, made = _d(po.get("expected_delivery_date")), _d(po.get("completed_at")), _d(po.get("created_at"))
+        eta, done, made = _d(po.get("expected_delivery_date")), _d(po_selesai_pada(po)), _d(po.get("created_at"))
         if done:
             s["completed"] += 1
             if made:

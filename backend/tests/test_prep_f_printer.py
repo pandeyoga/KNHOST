@@ -629,13 +629,14 @@ def test_text_reprint_roll_with_live_tag_becomes_retag():
     it = job["items"][0]
     assert (job["kind"], job["source"], job["reason_code"]) == ("rfid_tag", "retag", "text_damaged")
     assert it["epc"] != tag["epc"] and "zpl" not in it                     # PRN-ERP M9 — tanpa ZPL ber-^RFW
-    assert tag_status(tag["id"]) == "retired" and DB.inventory_rolls.find_one({"id": rid})["rfid_tag_id"] == it["tag_id"]
+    # G1-B (pemilik 23 Des) — tag lama tetap berlaku sampai label penggantinya terkonfirmasi tercetak
+    assert tag_status(tag["id"]) == "active" and DB.inventory_rolls.find_one({"id": rid})["rfid_tag_id"] == tag["id"]
     assert DB.rfid_print_jobs.count_documents({"kind": "text_reprint", "items.roll_id": rid}) == 0
-    # tanpa tag aktif → ditolak (gunakan cetak tag / ganti tag)
+    # tanpa tag aktif → tidak lagi ditolak (G1-B): label barunya memuat tag baru
     bare = make_roll()
     r = requests.post(f"{API}/rfid/rolls/{bare}/reprint-label", headers=_h(STATE["admin"]),
                       json={"reason_code": "text_lost", "note": "label hilang"}, timeout=60)
-    assert r.status_code == 400
+    assert r.status_code == 200 and r.json()["items"][0]["roll_id"] == bare, r.text
     # izin: cetak ulang teks = wms:print (staf gudang punya), ganti tag = wms:approve (staf gudang tidak)
     from permissions_config import DEFAULT_PERMISSIONS  # noqa: E402
     assert "print" in DEFAULT_PERMISSIONS["warehouse"]["wms"] and "approve" not in DEFAULT_PERMISSIONS["warehouse"]["wms"]
@@ -656,12 +657,11 @@ def test_replace_tag_new_epc_old_retired_stage_kept():
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["old_tag"]["epc"] == tag["epc"] and body["new_tag"]["epc"] != tag["epc"]
+    # G1-B (pemilik 23 Des) — tag lama tetap berlaku sampai label penggantinya terkonfirmasi tercetak
     old = DB.rfid_tags.find_one({"id": tag["id"]})
-    assert old["status"] == "retired" and old["retire_reason"] == "replaced:damaged"
-    assert old["replaced_by_tag_id"] == body["new_tag"]["id"]
+    assert old["status"] == "active" and old["replacement_tag_id"] == body["new_tag"]["id"]
     roll = DB.inventory_rolls.find_one({"id": rid})
-    assert roll["rfid_tag_id"] == body["new_tag"]["id"] and roll["journey"]["stage"] == "stored"
-    assert "verified_tag_id" not in roll["journey"]
+    assert roll["rfid_tag_id"] == tag["id"] and roll["journey"]["stage"] == "stored"
     assert body["job"]["source"] == "retag" and db_job(body["job"]["id"])["replaces_epc"] == tag["epc"]
     # tag baru masih dalam antrean → ganti lagi ditolak sampai job selesai
     r = requests.post(f"{API}/rfid/rolls/{rid}/replace-tag", headers=adm,

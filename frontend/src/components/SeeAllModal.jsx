@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Inbox, Search, X } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { useZLapis } from "@/utils/lapisan";
 
 export function SeeAllFooter({
   shown, total, onClick, testId, label = "baris", accent = "#0058CC",
@@ -48,6 +49,7 @@ export default function SeeAllModal({
   const [page, setPage] = useState(1);
 
   useEscapeClose(open, onClose);
+  const z = useZLapis(open);
   useEffect(() => { if (open) { setQ(""); setPage(1); } }, [open]);
   useEffect(() => {
     if (!open) return undefined;
@@ -73,7 +75,7 @@ export default function SeeAllModal({
 
   return (
     <div
-      className="modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
+      className="modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`}
       {...overlayDismiss(onClose)}
     >

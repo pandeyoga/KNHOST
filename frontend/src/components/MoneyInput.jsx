@@ -40,7 +40,8 @@ export default function MoneyInput({ value, onChange, className = "field", testI
       <div className="relative">
         <input title={showPreview ? undefined : preview || undefined} {...rest} type="text" inputMode="decimal"
           autoComplete="off" data-testid={testId} value={text} style={{ paddingLeft: 34 }}
-          className={`${className} tabular-nums ${bad ? "!border-[#D14343]" : ""}`}
+          className={`${className} tabular-nums ${bad ? "!border-kn-danger" : ""}`}
+          aria-invalid={bad || undefined}
           onChange={(e) => {
             // Awalan "Rp"/"IDR" yang ikut ditempel dibuang (kotak sudah berlabel "Rp"); nol di depan dirapikan.
             const next = e.target.value.replace(/^\s*(?:rp|idr)\.?\s*/i, "").replace(/^0+(?=\d)/, "");

@@ -53,7 +53,7 @@ async def pesanan(request: Request, kelompok: str = "semua", entity_id: Optional
     query = svc.klausa_pesanan(actor, await _scope(request, entity_id), kelompok)
     page, page_size, qs, sort_raw = get_page_params(request)
     if qs:
-        query = merge_query(query, build_search(qs, ["number", "customer_name", "sales_name"]))
+        query = merge_query(query, build_search(qs, list(svc.PESANAN_CARI)))
     boleh = svc.PESANAN_SORT if await svc.sort_nominal_boleh(actor) else tuple(
         f for f in svc.PESANAN_SORT if f not in svc.PESANAN_SORT_NOMINAL)
     field, arah = parse_sort(sort_raw, boleh)

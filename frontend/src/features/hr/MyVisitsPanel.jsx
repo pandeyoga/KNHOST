@@ -4,7 +4,9 @@ import axios, { API } from "../../services/apiClient";
 import { Play, Square, LocateFixed, Building2, Clock, RefreshCw, MapPin } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
-import { OUTCOME_OPTS, OUTCOME_PILL, VISIT_STATUS_PILL, fmtTime, fmtMin, elapsedMin } from "./trackingUtils";
+import { VISIT_STATUS_PILL, fmtTime, fmtMin, elapsedMin } from "./trackingUtils";
+import useDomainEnums from "../../hooks/useDomainEnums";
+import VisitResultFields, { HASIL_KOSONG, VisitOutcomePill, isiHasil } from "./VisitResultFields";
 
 // ESS Sales — Kunjungan Saya: mulai (check-in) / selesai (check-out) + daftar hari ini.
 export function MyVisitsPanel({ currentUser }) {
@@ -16,8 +18,9 @@ export function MyVisitsPanel({ currentUser }) {
   const [ci, setCi] = useState({ customer_id: "", customer_name: "", lat: "", lon: "", photo_url: "", notes: "" });
   const [locating, setLocating] = useState(false);
   const [savingIn, setSavingIn] = useState(false);
-  const [co, setCo] = useState({ outcome: "order", linked_so_id: "", notes: "", lat: "", lon: "" });
+  const [co, setCo] = useState(HASIL_KOSONG);
   const [savingOut, setSavingOut] = useState(false);
+  const { items } = useDomainEnums();
   const [, setTick] = useState(0);
 
   useEffect(() => { loadMe(); loadCustomers(); }, []); // eslint-disable-line
@@ -63,12 +66,9 @@ export function MyVisitsPanel({ currentUser }) {
   async function checkOut(visitId) {
     setSavingOut(true);
     try {
-      const body = { outcome: co.outcome, linked_so_id: co.linked_so_id, notes: co.notes };
-      if (co.lat !== "") body.lat = parseFloat(co.lat);
-      if (co.lon !== "") body.lon = parseFloat(co.lon);
-      await axios.post(`${API}/hr/visits/${visitId}/check-out`, body);
+      await axios.post(`${API}/hr/visits/${visitId}/check-out`, isiHasil(co, items("visit_outcome")));
       setNotice("Kunjungan selesai dicatat."); setError("");
-      setCo({ outcome: "order", linked_so_id: "", notes: "", lat: "", lon: "" });
+      setCo(HASIL_KOSONG);
       loadMe();
     } catch (e) { setError(apiErrorText(e, "Gagal menyelesaikan kunjungan.")); }
     finally { setSavingOut(false); }
@@ -109,12 +109,12 @@ export function MyVisitsPanel({ currentUser }) {
                   <span className="text-[12px] text-[#6B6B73] flex items-center gap-1"><Clock size={13} /> Mulai {fmtTime(ongoing.check_in?.ts)} · <b className="tabular-nums">{fmtMin(elapsedMin(ongoing.check_in?.ts))}</b></span>
                 </div>
                 {ongoing.notes && <p className="text-[12px] text-[#6B6B73] mb-2">Catatan: {ongoing.notes}</p>}
-                <div className="border-t border-[#EFF0F2] pt-3 grid grid-cols-1 gap-2 md:grid-cols-[150px_1fr_auto]">
-                  <KNSelect data-testid="checkout-outcome" value={co.outcome} onValueChange={(v) => setCo((s) => ({ ...s, outcome: v }))} className="field" options={OUTCOME_OPTS} />
-                  <input data-testid="checkout-linked-so" value={co.linked_so_id} onChange={(e) => setCo((s) => ({ ...s, linked_so_id: e.target.value }))} className="field" placeholder="No. SO terkait (opsional)" />
-                  <button data-testid="checkout-submit" disabled={savingOut} onClick={() => checkOut(ongoing.id)} className="primary-button justify-center"><Square size={13} /> {savingOut ? "..." : "Selesai Kunjungan"}</button>
+                <div className="border-t border-[#EFF0F2] pt-3">
+                  <VisitResultFields visit={ongoing} value={co} onChange={(patch) => setCo((s) => ({ ...s, ...patch }))} />
+                  <div className="mt-2 flex justify-end">
+                    <button data-testid="checkout-submit" disabled={savingOut || !co.outcome} onClick={() => checkOut(ongoing.id)} className="primary-button justify-center"><Square size={13} /> {savingOut ? "Menyimpan…" : "Selesai Kunjungan"}</button>
+                  </div>
                 </div>
-                <input data-testid="checkout-notes" value={co.notes} onChange={(e) => setCo((s) => ({ ...s, notes: e.target.value }))} className="field mt-2" placeholder="Catatan hasil kunjungan (opsional)" />
               </div>
             </div>
           ) : (
@@ -152,14 +152,13 @@ export function MyVisitsPanel({ currentUser }) {
             ) : (
               <div className="divide-y divide-[#EFF0F2]">
                 {today.map((v) => {
-                  const oc = OUTCOME_PILL[v.outcome] || OUTCOME_PILL[""];
                   const st = VISIT_STATUS_PILL[v.status] || VISIT_STATUS_PILL.done;
                   return (
                     <div key={v.id} data-testid={`my-visit-row-${v.id}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-[#FAFBFC]">
                       <span className="text-[12.5px] font-semibold truncate flex-1 flex items-center gap-1"><Building2 size={13} className="text-[#6B6B73]" /> {v.customer_name}</span>
                       <span className="text-[11.5px] tabular-nums text-[#6B6B73]">{fmtTime(v.check_in?.ts)}–{fmtTime(v.check_out?.ts)}</span>
                       <span className="text-[11.5px] tabular-nums w-12 text-right">{fmtMin(v.duration_min)}</span>
-                      <span className={`status-pill ${oc.cls}`}>{oc.label}</span>
+                      <VisitOutcomePill visit={v} />
                       <span className={`status-pill ${st.cls}`}>{st.label}</span>
                     </div>
                   );

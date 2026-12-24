@@ -100,7 +100,6 @@ async function isiBaru() {
   await type(q("customer-name"), "Toko Michi");
   await type(q("customer-pic"), "Christine");
   await type(q("customer-phone"), "081234567890");
-  await type(q("customer-address"), "Jl. Braga 1");
 }
 
 test("PLG-T4 (form baru): 409 KEMUNGKINAN_KEMBAR → dialog → simpan ulang dengan alasan_kembar; tanpa `type`", async () => {

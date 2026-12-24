@@ -102,6 +102,7 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
           className={className}
           data-testid={testId}
           aria-label={ariaLabel}
+          data-kn-empty={!unknown && (!selected || isBlank(selected.value)) ? "true" : undefined}
           data-kn-unknown={unknown ? "true" : undefined}
           title={unknown ? unknownText : undefined}
           style={{
@@ -126,7 +127,7 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
-              color: unknown ? "#B26A00" : selected ? "inherit" : "#9A9BA3",
+              color: "inherit",
             }}
           >
             {selected ? (selected.render || selected.label) : unknown ? unknownText : placeholder}
@@ -160,7 +161,7 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
                     disabled={opt.disabled}
                     data-option-value={String(opt.value ?? "")}
                     data-kn-chosen={chosen ? "true" : undefined}
-                    className={chosen ? "font-semibold text-[#0058CC]" : blank ? "text-[#8E8E93]" : undefined}
+                    className={chosen ? "font-semibold text-kn-action" : blank ? "text-kn-text-2" : undefined}
                     onSelect={() => handleSelect(opt.value)}
                     data-testid={testId ? `${testId}-option-${String(opt.value) || "empty"}` : undefined}
                   >
@@ -284,13 +285,13 @@ export function KNSelect({
       </SelectTrigger>
       <SelectContent data-testid={testId ? `${testId}-listbox` : undefined}>
         {realCount === 0 && (
-          <div className="px-2 py-1.5 text-sm text-[#8E8E93]" data-testid={testId ? `${testId}-empty-state` : undefined}>
+          <div className="px-2 py-1.5 text-sm text-kn-text-2" data-testid={testId ? `${testId}-empty-state` : undefined}>
             {emptyText}
           </div>
         )}
         {safeOptions.map((opt) => (
           <SelectItem key={opt.safeValue} value={opt.safeValue} disabled={opt.disabled || opt.kn_hidden}
-            className={opt.kn_hidden ? "hidden" : opt.kn_blank ? "text-[#8E8E93]" : undefined}
+            className={opt.kn_hidden ? "hidden" : opt.kn_blank ? "text-kn-text-2" : undefined}
             aria-hidden={opt.kn_hidden ? "true" : undefined}
             data-option-value={String(opt.value ?? "")}
             data-testid={testId ? `${testId}-option-${String(opt.value) || "empty"}` : undefined}>

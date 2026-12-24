@@ -10,6 +10,7 @@ from core_utils import new_id, now_iso
 from dependencies import audit, require_any_permission, require_permission
 from entity_scope import entity_ctx, resolve_scope_ids
 from services import interco_return_service as icret
+from services import owner_scope   # G1-E — cakupan pemilik satu pintu
 from services import return_disposition_service as rds
 from services import return_grade_impairment as rgi
 from services import storage_service as storage
@@ -37,10 +38,12 @@ async def _ret(return_id: str, request: Request, owner_ids: List[str] = None) ->
     ctx = await entity_ctx(request)
     allowed = set(ctx.allowed_entity_ids)
     if doc.get("entity_id") in allowed:
+        await owner_scope.pagari_dokumen(ctx.user, "sales_returns", doc)
         return doc
     owners = set(owner_ids or []) or {r["owner_entity_id"] for r in await db.inventory_rolls.find(
         {"return_id": return_id}, {"_id": 0, "owner_entity_id": 1}).to_list(1000) if r.get("owner_entity_id")}
     if owners & allowed:
+        await owner_scope.pagari_dokumen(ctx.user, "sales_returns", doc)
         return doc
     raise HTTPException(status_code=404, detail="Data tidak ditemukan untuk entitas ini")
 

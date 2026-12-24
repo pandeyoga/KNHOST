@@ -174,12 +174,13 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # eliminasi margin, jadi laba grup akan terlihat lebih besar dari kenyataan.
     from services import group_partner_service as _grp
     await _grp.assert_customer_not_group_entity(customer, doc_label="Pesanan Penjualan (SO)")
-    from services.customer_identity import alamat_pesanan   # PLG-T3 — alamat pilihan, bila tak ada → alamat utama
-    address = alamat_pesanan(customer, payload.shipping_address_id)
     # S-3 (Gelombang 2) — validasi Order Pengambilan di API (bukan hanya FE):
     # method 'ambil' WAJIB punya pickup_date valid (ISO, tidak di masa lalu).
     from services.analytics_time import now_wib
     fulfillment_method = (getattr(payload, "fulfillment_method", "kirim") or "kirim").strip().lower()
+    # G2-A — alamat lengkap baru diminta di sini, saat barangnya dikirim; "ambil sendiri" tidak butuh alamat.
+    from services.customer_identity import alamat_pesanan
+    address = alamat_pesanan(customer, payload.shipping_address_id, metode=fulfillment_method, lanjutan=lanjutan_berjalan())
     if fulfillment_method == "ambil":
         pd = (getattr(payload, "pickup_date", "") or "").strip()
         if not pd:
@@ -385,7 +386,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if _pesanan_bs:   # BSK — harga 0 pada Pesanan BS ditolak sebelum nomor diambil
         _bsp.periksa_harga(raw_items, products, await _bsp.nama_pt(entity_id))
     number = await next_doc_number("sales_orders", "number", "SOS-" if is_sample_order else "SO-", entity_id=entity_id)
-    customer_city = address.get("city", customer.get("city", ""))
+    customer_city = address.get("city") or customer.get("city") or ""
+    from services.alamat_cetak import potret_tagih   # G2-A — alamat faktur saat pesanan dibuat
     # Fase 1B — pricing engine (diskon item/order + PPN, ikut PKP entitas). INVARIAN-SAFE.
     pricing = await compute_order_pricing(raw_items, entity_id, 0, tax_override=tax_mode or None)
     items = pricing["items"]
@@ -685,7 +687,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "customer_id": customer["id"], "customer_name": customer["name"],
         "customer_city": customer.get("city") or address.get("city"),
         "shipping_address": address, "shipping_address_id": address.get("id") or payload.shipping_address_id,
-        "shipping_city": address.get("city") or customer.get("city"),
+        "shipping_city": address.get("city") or customer.get("city"), "billing_address": potret_tagih(customer),
         "items": items, "allocations": all_allocations, "total_amount": total_amount,
         # FASE L — turunan dari baris (bukan diketik): dipakai chip penyaring lini &
         # papan PO. Dihitung sekali di sini supaya daftar tidak perlu membongkar items.

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { useZLapis } from "@/utils/lapisan";
 
 /**
  * ConfirmModal — dialog konfirmasi generik (pengganti `window.confirm` / `window.prompt`).
@@ -79,6 +80,7 @@ export default function ConfirmModal({
   // Esc = Batal (lewat tumpukan lapisan `useEscapeClose` — INV-UI-10, supaya Esc di
   // dalam dropdown/pemilih tidak ikut membatalkan dialog ini) + kunci scroll latar.
   useEscapeClose(open, onCancel, busy);
+  const z = useZLapis(open);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -134,13 +136,13 @@ export default function ConfirmModal({
   }
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 90 }} data-testid={testId} {...overlayDismiss(busy ? undefined : onCancel)}>
-      <div className="modal-card small" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="modal-overlay kn-sheet-overlay" style={{ zIndex: z }} data-testid={testId} {...overlayDismiss(busy ? undefined : onCancel)}>
+      <div className="modal-card small kn-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <p className="modal-title">{title}</p>
         {message && <p className="modal-subtitle" data-testid={`${testId}-message`}>{message}</p>}
         {withReason && (
           <div className="grid gap-1.5 mt-2">
-            <label className="text-[11px] font-bold uppercase text-[#6B6B73]" htmlFor={`${testId}-reason`}>
+            <label className="text-fs-13 font-semibold text-kn-text" htmlFor={`${testId}-reason`}>
               {reasonLabel}{reasonRequired ? " *" : ""}
             </label>
             {inputType === "textarea" ? (
@@ -174,9 +176,9 @@ export default function ConfirmModal({
                 menggurui); setelah mengetik baru hitung mundur oranye → hijau. */}
             {withReason && reasonRequired && Number(reasonMinLength) > 1 && (
               <span data-testid={`${testId}-reason-hint`}
-                className={`text-[10.5px] leading-snug ${
-                  !reason.trim() ? "text-[#8E8E93]"
-                    : reason.trim().length >= Number(reasonMinLength) ? "text-[#1E8E3E]" : "text-[#B45309]"}`}>
+                className={`text-fs-12 ${
+                  !reason.trim() ? "text-kn-text-2"
+                    : reason.trim().length >= Number(reasonMinLength) ? "text-kn-success-text" : "text-kn-warning-text"}`}>
                 {!reason.trim()
                   ? `Minimal ${Number(reasonMinLength)} huruf.`
                   : reason.trim().length >= Number(reasonMinLength)
@@ -199,13 +201,13 @@ export default function ConfirmModal({
                 className={`w-full rounded-lg border px-3 py-2 text-left transition-colors
                   disabled:opacity-50 disabled:cursor-not-allowed ${
                   c.danger
-                    ? "border-[#F3C7C4] bg-[#FDF3F2] hover:border-[#C0241B]"
-                    : "border-[#E5E5EA] bg-white hover:border-[#007AFF] hover:bg-[#F5F9FF]"
+                    ? "border-transparent bg-kn-danger-soft hover:border-kn-danger"
+                    : "border-kn-divider bg-white hover:border-kn-action"
                 }`}
               >
-                <span className="block text-[12.5px] font-bold text-[#1C1C1E]">{c.label}</span>
+                <span className="block text-fs-14 font-bold text-kn-text">{c.label}</span>
                 {c.description && (
-                  <span className="mt-0.5 block text-[10.5px] leading-snug text-[#6B6B73]">
+                  <span className="mt-0.5 block text-fs-12 text-kn-text-2">
                     {c.description}
                   </span>
                 )}
@@ -214,17 +216,18 @@ export default function ConfirmModal({
           </div>
         )}
         {error && (
-          <p className="mt-2 rounded-md bg-[#FDECEC] px-2.5 py-1.5 text-[12px] font-semibold text-[#A8221A]" role="alert"
+          <p className="kn-modal-error mt-2" role="alert"
             data-testid={`${testId}-error`}>{error}</p>
         )}
         <div className="modal-actions">
-          <button className="btn-secondary" onClick={onCancel} disabled={busy}
+          <button type="button" className="secondary-button" onClick={onCancel} disabled={busy}
             data-testid={`${testId}-cancel`}>{cancelLabel}</button>
           {!hasChoices && (
             <button
               ref={confirmRef}
+              type="button"
               data-testid={`${testId}-confirm`}
-              className={danger ? "btn-danger" : "btn-primary"}
+              className={danger ? "danger-button" : "primary-button"}
               onClick={handleConfirm}
               disabled={blocked}
             >

@@ -229,7 +229,7 @@ docker cp kn-backend:/tmp/hasil_kode ./hasil_kode_$(date +%Y%m%d)  # simpan hasi
 ### 5.5 Sesudah diterapkan
 1. **Cetak ulang label**: **Tag RFID › Cetak & Verifikasi** — roll produk yang kodenya diganti bertanda **kode berubah**
    (cari juga lewat kode lama di label). Roll ber-tag RFID dicetak ulang dengan **GANTI TAG** (KODE Task 8, ruling
-   R-T8a): EPC baru ditulis ke chip, tag lama dipensiunkan saat job dibuat, **label lama dicabut** — pilih semua roll lalu
+   R-T8a): EPC baru ditulis ke chip, tag lama berlaku sampai label barunya tercetak, **label lama dicabut** — pilih semua roll lalu
    "Cetak label RFID" atau "Ganti tag (EPC baru)": SATU job = satu tugas C5 "Cek label cetak"; butuh izin `wms.approve`.
    (Label teks saja di stok berchip tidak dipakai: chip label baru tak tertulis = bacaan nyasar.) Roll tanpa tag RFID
    (label QR) dicetak ulang lewat label QR (tanpa chip). Tanda padam sesudah label berkode baru terkonfirmasi tercetak.

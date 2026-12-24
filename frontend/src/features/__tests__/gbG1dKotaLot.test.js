@@ -9,7 +9,7 @@ import OrderLotApproval from "../orders/OrderLotApproval";
 import ReallocateRollsModal from "../orders/ReallocateRollsModal";
 import FulfillmentLineCard from "../sales_admin/FulfillmentLineCard";
 import RollReconcileSheet from "../../components/RollReconcileSheet";
-import SOCompactPanel from "../orders/SOCompactPanel";
+import { kalimatKekurangan } from "../orders/soStatusView";
 
 jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api",
   default: { get: jest.fn(), post: jest.fn(), put: jest.fn(() => Promise.resolve({ data: {} })) } }));
@@ -94,7 +94,7 @@ describe("Lokasi = kota", () => {
 });
 
 describe("Checkout", () => {
-  const pelanggan = { id: "c1", name: "Toko Satu Lot", entity_id: "ent_ksc", addresses: [{ id: "a1", label: "Toko", city: "Bandung" }] };
+  const pelanggan = { id: "c1", name: "Toko Satu Lot", entity_id: "ent_ksc", addresses: [{ id: "a1", label: "Toko", address: "Jl. Braga 1", city: "Bandung", recipient_name: "Bu Rina", phone: "08123456789" }] };
   const barang = { id: "p1", name: "Kain A", sku: "K-A", base_unit: "yard", price: 100 };
   const buka = async (props = {}, keranjang) => {
     const kirim = jest.fn();
@@ -311,10 +311,10 @@ test("Genapkan roll: saran meminta aturan toko & kota; lot kurang = jumlah tetap
   expect(pakai).toHaveBeenCalledWith([], 150, [], "take_all");
 });
 
-test("ringkasan pesanan: sisa di lot lain disebut menunggu persetujuan toko, bukan menunggu stok", async () => {
-  const so = (lot_hold) => ({ id: "so1", number: "SO-1", status: "reserved", has_backorder: true, items: [], backorders: [{ id: "b1", product_id: "p1", backorder_qty: 50, lot_hold }] });
-  await pasang(<SOCompactPanel order={so({ qty: 50, lots: ["B"] })} onClose={() => {}} onOpenFull={() => {}} />);
-  expect(q("so-compact-backorder-note").textContent).toBe("Sisa ada di lot lain, menunggu persetujuan toko.");
-  await act(async () => { root.render(<SOCompactPanel order={so(null)} onClose={() => {}} onOpenFull={() => {}} />); });
-  expect(q("so-compact-backorder-note").textContent).toBe("Sebagian qty menunggu stok.");
+test("rincian pesanan: sisa di lot lain disebut menunggu persetujuan toko, bukan menunggu barang masuk", () => {
+  const so = (...baris) => ({ id: "so1", backorders: baris.map((lot_hold) => ({ backorder_qty: 50, lot_hold })) });
+  const tahan = { qty: 50, lots: ["B"] };
+  expect(kalimatKekurangan(so(tahan))).toBe("Sisanya ada di lot lain, menunggu persetujuan toko.");
+  expect(kalimatKekurangan(so(null))).toBe("Sebagian item menunggu barang masuk, dan dicadangkan otomatis saat barangnya diterima.");
+  expect(kalimatKekurangan(so(null, tahan))).toMatch(/menunggu barang masuk.*lot lain.*persetujuan toko/);
 });

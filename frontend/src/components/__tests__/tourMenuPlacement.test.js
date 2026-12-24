@@ -63,3 +63,16 @@ test("floating (bawaan, layar ≤ 768 px): tetap widget mengapung dengan panel d
   await act(async () => { m.root.unmount(); });
   m.host.remove();
 });
+
+test("bawah (aplikasi HP): tombol teks di akhir isi, tidak mengapung; klik di luar menutup panel", async () => {
+  const onToggleMenu = jest.fn();
+  const m = await mount({ placement: "bawah", showMenu: true, onToggleMenu });
+  expect(q(m.host, "tour-fab")).toBeNull();
+  expect(q(m.host, "tour-bawah").className).not.toMatch(/\bfixed\b/);
+  expect(q(m.host, "help-tours-button").textContent).toMatch(/Bantuan & Panduan/);
+  expect(q(m.host, "tour-menu-panel").className).toMatch(/bottom-full/);
+  await act(async () => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+  expect(onToggleMenu).toHaveBeenCalledTimes(1);
+  await act(async () => { m.root.unmount(); });
+  m.host.remove();
+});

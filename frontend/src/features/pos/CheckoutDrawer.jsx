@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import QcRequestPicker, { qcPayload } from "../../components/QcRequestPicker";
 import {
   X, ChevronRight, ChevronLeft, Users, UserPlus, PackageCheck, Receipt,
-  AlertTriangle, Layers, ShieldAlert, ShieldCheck, MapPin, CreditCard, CheckCircle2, Truck, Scissors, Gift, Banknote,
+  AlertTriangle, Layers, ShieldAlert, ShieldCheck, CreditCard, CheckCircle2, Truck, Scissors, Gift, Banknote,
 } from "lucide-react";
 import { isSampleCart, clampSampleQty, canSample } from "../../utils/sampleOrder";
 import axios, { API } from "../../services/apiClient";
@@ -30,10 +30,11 @@ import { canSeeSourcing } from "../../utils/sourcingVisibility";
 import { can } from "../../config/roles";
 import { NON_PPN_MIN_LETTERS, countLetters } from "./CheckoutNonPpn";
 import { apiErrorText } from "../../utils/apiError";
+import { alamatSiapKirim, alamatUtama } from "../../utils/alamatPelanggan";   // G2-A — alamat diminta di langkah kirim
 import { INTERNAL_REQUEST_REASON } from "../../components/FulfillmentInfo";
 
 const STEPS = [
-  { n: 1, label: "Pelanggan & Alamat", icon: Users },
+  { n: 1, label: "Pelanggan", icon: Users },
   { n: 2, label: "Termin & Lot", icon: Layers },
   { n: 3, label: "Review", icon: CheckCircle2 },
 ];
@@ -97,7 +98,6 @@ export default function CheckoutDrawer({
   // (special-price) yang diajukan di detail SO & disetujui manager/admin.
   const allowItemDiscount = false;
   const allowOrderDiscount = false;
-  const addresses = selectedCustomer?.addresses || [];
   const entityFor = selectedEntity && selectedEntity !== "all" ? selectedEntity : (selectedCustomer?.entity_id || "");
 
   // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
@@ -309,7 +309,8 @@ export default function CheckoutDrawer({
     </div>
   );
   const pilihanLot = <PilihanLot lines={lotChoiceLines} options={lotPlan.options} note={lotPlan.note} value={lotPilih} onChange={setLotPilih} />;
-  const canNext1 = !!selectedCustomer && !!selectedAddress;
+  const canNext1 = !!selectedCustomer;   // G2-A — alamat baru diminta di langkah 3, hanya bila dikirim
+  const alamatKurang = fulfillmentMethod === "kirim" && !alamatSiapKirim(selectedCustomer, selectedAddress);
   const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && !lotInvalid && (!sampleMode || !!sampleBilling);
   const billingInvalid = sampleMode && !sampleBilling;
   const pickupInvalid = fulfillmentMethod === "ambil" && (!pickupDate || !tempatAmbil.siteId);
@@ -358,22 +359,13 @@ export default function CheckoutDrawer({
                 <div className="section-head"><div className="flex items-center gap-2"><Users size={14} className="text-[#0058CC]" /><h2 className="text-[13px]">Pilih Pelanggan</h2></div></div>
                 <div className="section-body space-y-3">
                   <TokoPicker testId="checkout-customer-select" entityId={selectedEntity} value={selectedCustomer}
-                    onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(""); }} />
+                    onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(alamatUtama(row)?.id || ""); }} />
                   <button data-testid="checkout-new-customer-button" className="secondary-button w-full" onClick={() => setShowCreateCustomer(true)}><UserPlus size={14} /> Pelanggan Baru</button>
                   {selectedCustomer && (
                     <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
                       <p data-testid="checkout-selected-customer" className="text-[12.5px] font-semibold">{selectedCustomer.name}</p>
                       <p className="text-[11px] text-[#3C3C43]">{[selectedCustomer.pic_name, selectedCustomer.phone].filter(Boolean).join(" • ")}</p>
                       <div className="mt-1.5"><StoreCreditBadge customerId={selectedCustomer.id} testId="checkout-store-credit" /></div>
-                    </div>
-                  )}
-                  {selectedCustomer && (
-                    <div data-testid="checkout-address-select">
-                      <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]"><MapPin size={11} /> Alamat Pengiriman</label>
-                      <KNSelect className="field w-full" value={selectedAddress || ""} onValueChange={setSelectedAddress}
-                        placeholder="-- Pilih alamat --"
-                        options={[{ value: "", label: "-- Pilih alamat --" }, ...addresses.map((a) => ({ value: a.id, label: `${a.label} — ${a.address ? `${a.address}, ` : ""}${a.city}` }))]} />
-                      {selectedAddress && (() => { const a = addresses.find((x) => x.id === selectedAddress); return a ? <p data-testid="checkout-address-detail" className="mt-1 text-[11px] leading-snug text-[#6B6B73]">{a.recipient_name ? `${a.recipient_name} · ` : ""}{a.address}{a.city ? `, ${a.city}` : ""}{a.phone ? ` · ${a.phone}` : ""}</p> : null; })()}
                     </div>
                   )}
                 </div>
@@ -558,7 +550,8 @@ export default function CheckoutDrawer({
               fulfillmentMethod={fulfillmentMethod} setFulfillmentMethod={setFulfillmentMethod}
               pickupDate={pickupDate} setPickupDate={setPickupDate} tempatAmbil={tempatAmbil} setPickupSite={setPickupPilih}
               deliveryDate={deliveryDate} setDeliveryDate={setDeliveryDate}
-              selectedCustomer={selectedCustomer} addresses={addresses} selectedAddress={selectedAddress}
+              selectedCustomer={selectedCustomer} selectedAddress={selectedAddress}
+              setSelectedAddress={setSelectedAddress} setSelectedCustomer={setSelectedCustomer}
               p={p} cart={cart} pricedCart={cartPriced} paymentTerm={paymentTerm}
               needsTaxInvoice={needsTaxInvoice} setNeedsTaxInvoice={setNeedsTaxInvoice}
               nonPpn={canNonPpn ? { on: nonPpn, setOn: setNonPpn, reason: nonPpnReason, setReason: setNonPpnReason } : null}
@@ -590,8 +583,8 @@ export default function CheckoutDrawer({
                 Lanjut <ChevronRight size={14} />
               </button>
             ) : (
-              <button data-testid="checkout-submit" className={`primary-button ${sampleMode ? "!bg-[#9A5B00] hover:!bg-[#7A4700]" : ""}`} disabled={!canWrite || mixedCart || !selectedCustomer || !selectedAddress || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError} title={priceError ? "Harga pelanggan gagal dimuat — muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>
-                <PackageCheck size={14} /> {!canWrite ? "Pilih Badan Usaha Dulu" : mixedCart ? "Pisahkan Sample & Ecer" : billingInvalid ? "Pilih Gratis/Berbayar" : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin Tidak Diizinkan" : "Kredit Tertahan") : pickupInvalid ? (tempatAmbil.siteId ? "Pilih Tanggal Ambil" : "Pilih Tempat Ambil") : lotInvalid ? "Pilih Cara Penuhi Lot" : teamInvalid ? "Perbaiki Tim Sales" : nonPpnInvalid ? "Isi Alasan Tanpa PPN" : deliveryInvalid ? "Tanggal Kirim Tak Valid" : payMethodMissing ? "Pilih Cara Bayar" : requiresLotConfirmation ? "Tinjau Lot & Buat" : sampleMode ? `Buat Pesanan Sample (${sampleBilling === "free" ? "Gratis" : "Berbayar"})` : "Buat Sales Order"}
+              <button data-testid="checkout-submit" className={`primary-button ${sampleMode ? "!bg-[#9A5B00] hover:!bg-[#7A4700]" : ""}`} disabled={!canWrite || mixedCart || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError} title={priceError ? "Harga pelanggan gagal dimuat — muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>
+                <PackageCheck size={14} /> {!canWrite ? "Pilih Badan Usaha Dulu" : mixedCart ? "Pisahkan Sample & Ecer" : billingInvalid ? "Pilih Gratis/Berbayar" : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin Tidak Diizinkan" : "Kredit Tertahan") : alamatKurang ? "Lengkapi alamat kirim" : pickupInvalid ? (tempatAmbil.siteId ? "Pilih Tanggal Ambil" : "Pilih Tempat Ambil") : lotInvalid ? "Pilih Cara Penuhi Lot" : teamInvalid ? "Perbaiki Tim Sales" : nonPpnInvalid ? "Isi Alasan Tanpa PPN" : deliveryInvalid ? "Tanggal Kirim Tak Valid" : payMethodMissing ? "Pilih Cara Bayar" : requiresLotConfirmation ? "Tinjau Lot & Buat" : sampleMode ? `Buat Pesanan Sample (${sampleBilling === "free" ? "Gratis" : "Berbayar"})` : "Buat Sales Order"}
               </button>
             )}
           </div>

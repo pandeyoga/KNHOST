@@ -3,7 +3,8 @@ Biaya) + saringan izin tagihan biaya.
 
 Fixture: satu tagihan pemasok produk lama disisipkan langsung (`vb_t8_usaha`, Rp 500.000, tanpa jurnal) supaya rekonsiliasi
 usaha punya angka; satu tagihan biaya lewat API (DPP 700.000 + PPN 77.000 = Rp 777.000 ≤ batas → diposting pengaju:
-Cr 2-1120 777.000), jatuh tempo hari ini (masuk meja "Hutang jatuh tempo").
+Cr 2-1120 777.000), jatuh tempo hari ini (masuk meja "Hutang jatuh tempo"). "Hari ini" = tanggal buku WIB, sama dengan
+yang dipakai umur hutang; tanggal UTC pukul 00.00–07.00 WIB masih kemarin sehingga tagihannya terhitung telat 1 hari.
 Hitungan tangan:
   * rekonsiliasi usaha sebelum = sesudah tagihan biaya (Σ tagihan usaha 500.000; saldo akun hutang usaha 0);
   * rekonsiliasi biaya: tagihan 777.000 = saldo 2-1120 777.000 → selisih 0;
@@ -18,6 +19,7 @@ import pytest
 
 from core_utils import now_iso
 from services import config_resolver as resolver
+from services.book_date import tanggal_buku
 
 KSC = "ent_ksc"
 REPO = Path(__file__).resolve().parents[2]
@@ -33,12 +35,12 @@ async def siap(klien, kepala_admin, akun, sesi, peran_tanpa_acuan, db):
     await db.vendor_bills.insert_one({"id": "vb_t8_usaha", "bill_number": "VB-T8-U", "entity_id": KSC,
                                       "status": "posted", "supplier_id": "sup_t8", "supplier_name": "Pemasok Kain T8",
                                       "grand_total": 500000, "amount_paid": 0, "payments": [], "po_id": "",
-                                      "bill_date": now_iso()[:10], "due_date": now_iso()[:10],
+                                      "bill_date": tanggal_buku(), "due_date": tanggal_buku(),
                                       "created_at": now_iso()})
 
     async def tagihan_biaya(inv):
         r = await klien.post("/api/expense-bills", headers=kepala_admin, json={
-            "vendor_id": vid, "supplier_invoice_no": inv, "bill_date": now_iso()[:10], "due_date": now_iso()[:10],
+            "vendor_id": vid, "supplier_invoice_no": inv, "bill_date": tanggal_buku(), "due_date": tanggal_buku(),
             "lines": BARIS, "tax_mode": "ppn", "ppn_amount": 77000})
         assert r.status_code == 200, r.text
         r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)

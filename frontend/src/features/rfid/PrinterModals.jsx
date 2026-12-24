@@ -3,10 +3,11 @@
  *  · ResolvePrintItemModal — keputusan atas label tidak pasti/gagal/bertentangan (izin approve, alasan + bukti wajib)
  *  · RollTagActionModal    — "Cetak ulang label" (izin cetak) vs "Ganti tag" (izin persetujuan). KODE Task 8 (ruling
  *                            R-T8a): keduanya menulis EPC BARU ke chip (label RFID = satu stiker berchip; teks saja =
- *                            chip kosong → bacaan nyasar); tag lama dipensiunkan & tidak pernah dipakai ulang
+ *                            chip kosong → bacaan nyasar). G1-B: tag lama tetap berlaku sampai label barunya tercetak,
+ *                            baru dipensiunkan & tidak pernah dipakai ulang; printer tujuan boleh di gudang mana pun
  *  · PrinterProfileModal   — profil printer (dpi, offset, posisi inlay, laporan encode, orientasi, jenis label yang
  *                            diklaim) + pratinjau langsung. Ubah = izin `rfid_device.configure` (bukan nama peran).
- *  · CancelPrintItemsModal — PRN-ERP K-A: batalkan label yang BELUM dimulai printer (izin approve, alasan wajib)
+ *  · CancelPrintItemsModal — PRN-ERP K-A: batalkan label yang BELUM dimulai printer (pembuatnya atau izin approve, alasan wajib)
  */
 import { useEffect, useState } from "react";
 import { Ban, ClipboardCheck, Printer, Settings2, Tag } from "lucide-react";
@@ -15,6 +16,7 @@ import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
+import PilihPrinter, { usePrinterTujuan } from "./PilihPrinter";
 import {
   EVIDENCE_TYPES, FOLLOW_UP_REASON, PRINTER_CAPABILITIES, REPLACE_REASONS,
   REPRINT_REASONS, RESOLVE_ACTIONS, RESULT_TEXT, actionsFor, cancellableItems, deviceReadText, epcTail, evidenceRequired,
@@ -98,11 +100,12 @@ export function RollTagActionModal({ roll, mode: initialMode = "reprint", onClos
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [result, setResult] = useState(null);
+  const tujuan = usePrinterTujuan({ warehouseId: roll?.warehouse_id || "", kind: "rfid_tag" });
   useEffect(() => { setReason((mode === "replace" ? REPLACE_REASONS : REPRINT_REASONS)[0].value); }, [mode]);
   if (!roll) return null;
   const modeOpts = [
     ...(canReprint ? [{ value: "reprint", label: "Cetak ulang label (EPC baru ditulis ke chip, label lama dicabut)" }] : []),
-    ...(canReplace ? [{ value: "replace", label: "Ganti tag (EPC baru, tag lama dipensiunkan)" }] : []),
+    ...(canReplace ? [{ value: "replace", label: "Ganti tag (EPC baru, tag lama berlaku sampai label barunya tercetak)" }] : []),
   ];
   const submit = async () => {
     if (note.trim().length < 5) { setErr("Catatan alasan wajib diisi (min. 5 huruf)."); return; }
@@ -110,11 +113,12 @@ export function RollTagActionModal({ roll, mode: initialMode = "reprint", onClos
     try {
       const url = mode === "replace" ? `${API}/rfid/rolls/${roll.roll_id || roll.id}/replace-tag`
         : `${API}/rfid/rolls/${roll.roll_id || roll.id}/reprint-label`;
-      const { data } = await axios.post(url, { reason_code: reason, note: note.trim() });
+      const { data } = await axios.post(url, { reason_code: reason, note: note.trim(),
+        ...(tujuan.printerId ? { printer_id: tujuan.printerId } : {}) });
       const lama = (data.replaced || [])[0]?.old_epc;   // KODE Task 8 — cetak ulang roll ber-tag = ganti tag
       setResult(mode === "replace"
-        ? `Job ${data.job?.job_number} dibuat · EPC baru ${data.new_tag?.epc}${data.old_tag ? ` · EPC lama ${data.old_tag.epc} dipensiunkan` : ""}.`
-        : `Job ${data.job_number} dibuat · EPC baru ${epcTail((data.items || [])[0]?.epc)} ditulis ke chip${lama ? ` · EPC lama ${epcTail(lama)} dipensiunkan` : ""} — cabut label lama, tempel label baru.`);
+        ? `Job ${data.job?.job_number} dibuat · EPC baru ${data.new_tag?.epc}${data.old_tag ? ` · EPC lama ${data.old_tag.epc} berlaku sampai label baru tercetak` : ""}.`
+        : `Job ${data.job_number} dibuat · EPC baru ${epcTail((data.items || [])[0]?.epc)} ditulis ke chip${lama ? ` · EPC lama ${epcTail(lama)} berlaku sampai label baru tercetak` : ""} — tempel label baru, lalu cabut label lama.`);
       onDone?.(data);
     } catch (e) { setErr(errText(e, "Gagal membuat job cetak.")); } finally { setBusy(false); }
   };
@@ -131,9 +135,10 @@ export function RollTagActionModal({ roll, mode: initialMode = "reprint", onClos
         </label>
         <p className="rounded-lg bg-[#F7F7F9] p-2 text-[11px] text-[#3C3C43]" data-testid="roll-tag-action-hint">
           {mode === "replace"
-            ? "Untuk tag rusak/hilang/salah tempel. Sistem membuat EPC baru yang belum pernah terbit; tag lama dipensiunkan dan EPC-nya tidak pernah dipakai lagi. Bukti verifikasi lama gugur — verifikasi ulang dengan handheld sesudah label baru ditempel. Stok, pemilik, dan tahap roll tidak berubah."
-            : "Untuk teks label rusak/hilang atau isi label berubah. Label RFID 70 × 22 adalah satu stiker berchip, jadi label baru menulis EPC BARU ke chip dan tag lama dipensiunkan saat job dibuat (label teks saja = chip kosong → bacaan nyasar). Cabut label lama, tempel label baru, lalu cek di C5 › Cek label cetak. Stok, pemilik, dan tahap roll tidak berubah."}
+            ? "Untuk tag rusak/hilang/salah tempel. Sistem membuat EPC baru yang belum pernah terbit; tag lama tetap berlaku sampai label barunya tercetak, lalu EPC-nya tidak pernah dipakai lagi. Bukti verifikasi lama gugur — verifikasi ulang dengan handheld sesudah label baru ditempel. Stok, pemilik, dan tahap roll tidak berubah."
+            : "Untuk teks label rusak/hilang atau isi label berubah. Label RFID 70 × 22 adalah satu stiker berchip, jadi label baru menulis EPC BARU ke chip dan tag lama tetap berlaku sampai label barunya tercetak (label teks saja = chip kosong → bacaan nyasar). Tempel label baru, cabut label lama, lalu cek di C5 › Cek label cetak. Stok, pemilik, dan tahap roll tidak berubah."}
         </p>
+        <PilihPrinter tujuan={tujuan} testId="roll-tag-action-printer" disabled={busy || Boolean(result)} />
         <label className="block">Alasan
           <KNSelect data-testid="roll-tag-action-reason" value={reason} onValueChange={setReason} options={reasons} />
         </label>
@@ -179,8 +184,8 @@ export function CancelPrintItemsModal({ job, onClose, onDone }) {
       <div className="space-y-3 text-[12px]">
         <p className="rounded-lg bg-[#F7F7F9] p-2 text-[11px] text-[#3C3C43]" data-testid="print-cancel-hint">
           Label yang dibatalkan tidak akan dicetak printer. Label yang sedang dicetak atau sudah ada hasilnya tidak bisa
-          dibatalkan — putuskan lewat Tinjau. EPC baru yang dibuat untuk job ini dipensiunkan dan tidak pernah dipakai lagi;
-          roll kembali tanpa tag dan bisa dicetak ulang lewat job baru.</p>
+          dibatalkan — putuskan lewat Tinjau. EPC baru yang dibuat untuk job ini tidak pernah dipakai lagi. Roll yang punya
+          tag lama tetap memakai tag lamanya; roll tanpa tag bisa dicetak lagi kapan saja.</p>
         <div className="max-h-48 space-y-1 overflow-y-auto" data-testid="print-cancel-items">
           {legacy && <p className="text-[11px] text-[#8C4A00]" data-testid="print-cancel-legacy">Job lama — semua label
             yang menunggu dibatalkan sekaligus.</p>}

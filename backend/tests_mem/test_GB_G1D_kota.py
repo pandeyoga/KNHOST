@@ -312,3 +312,28 @@ async def test_saran_genapkan_roll_mendahulukan_kota_pilihan(klien, sesi, db):
         "items": [{"product_id": pid, "quantity": 50}], "entity_id": KSC, "fulfillment_city": "Kota Bandung"})
     assert r.status_code == 200, r.text
     assert [x["roll_id"] for x in r.json()[0]["options"]["round_up"]["roll_lines"]] == [pilihan]
+
+
+# ── Sesudah G2-A: kota toko (domisili) terpisah dari kota alamat kirim ──────────────────────────────────────────────
+async def test_pencadangan_memakai_kota_kirim_bukan_domisili(db, aplikasi):
+    from services import alokasi_pesanan as ap
+    so = {"id": "so_x", "entity_id": KSC, "customer_id": "", "customer_city": "Kota Jakarta Barat", "items": []}
+    assert (await ap.dari_pesanan({**so, "shipping_city": "Kota Bandung"})).kota_pelanggan == "Kota Bandung"
+    assert (await ap.dari_pesanan(so)).kota_pelanggan == "Kota Jakarta Barat"      # pesanan lama tanpa kota kirim
+
+
+@pytest.mark.parametrize("kota_alamat", ["Kabupaten Bandung", "Kota Jakarta Selatan"])
+async def test_melengkapi_kota_toko_tidak_menimpa_alamat_kirim_di_wilayah_lain(db, aplikasi, kota_alamat):
+    """Untuk stok, Kab. Bandung terhitung Bandung; untuk alamat kirim tidak: kecamatan dan kode posnya berbeda."""
+    from pembantu_plg import pelanggan
+    from services import wilayah_service as ws
+    from services.data_hygiene_service import fix_location
+    cus = await pelanggan(db, nama=f"Toko Domisili {uuid.uuid4().hex[:6]}", ent=KSC)
+    alamat = {"id": "a1", "is_primary": True, "address": "Jl. Raya 1", "city": kota_alamat}
+    await db.customers.update_one({"id": cus["id"]}, {"$set": {"city": "Bandung", "addresses": [alamat]}})
+    kode = "32.73" if "Bandung" in kota_alamat else "31.73"
+    await fix_location("customers", cus["id"], {
+        "city_code": kode, "postal_code": sorted(ws._db()["reg_pos"][kode])[0]}, "Uji")
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    assert c["location_status"] == "verified" and c["city"] != kota_alamat
+    assert c["addresses"] == [alamat]

@@ -14,10 +14,20 @@ import datetime as _dt
 
 import pytest
 
+from pembantu import hari_ini_tetap
+
 pytestmark = pytest.mark.anyio
 
 KSC = "ent_ksc"
 SENIN, SELASA, SABTU = _dt.date(2026, 11, 30), _dt.date(2026, 12, 1), _dt.date(2026, 12, 5)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _hari_ini():
+    """Tugas yang dilahirkan di modul ini bertenggat 30 Nov 2026 – 28 Feb 2027 (tanggal mati). Tanpa hari yang dibekukan
+    semuanya jadi lewat tenggat begitu kalender lewat, dan hitungan pemberitahuan lewat tenggat ikut membengkak."""
+    with hari_ini_tetap("2026-11-30"):
+        yield
 
 
 @pytest.fixture(scope="module")

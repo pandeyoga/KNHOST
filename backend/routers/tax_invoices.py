@@ -13,11 +13,12 @@ from fastapi.responses import HTMLResponse
 from db import db
 from dependencies import require_permission, audit
 from core_utils import safe_doc
-from entity_scope import entity_ctx, guard_doc, resolve_list_scope, assert_entity_access, resolve_scope_ids
+from entity_scope import entity_ctx, guard_doc, pt_dokumen, resolve_scope_ids
 from schemas import (
     TaxInvoiceCreate, TaxInvoiceNsfpUpdate, TaxInvoiceReplace, TaxInvoiceCancel,
     TaxInvoiceIssueDraft, TaxInvoiceDiscard, TaxDraftRebuild,
 )
+from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 from services.tax_invoice_service import (
     issue_tax_invoice, replace_tax_invoice, cancel_tax_invoice,
     set_nsfp, render_faktur_html, issue_draft, discard_draft, rebuild_drafts, output_reconciliation,
@@ -44,7 +45,7 @@ async def list_tax_invoices(request: Request, order_id: str = None,
         query["doc_kind"] = "retur"
     elif doc_kind == "faktur":
         query["doc_kind"] = {"$ne": "retur"}
-    query = resolve_list_scope("tax_invoices", query, ctx, entity_id)
+    query = await owner_scope.saring_daftar("tax_invoices", query, ctx, pt_dokumen(entity_id, order_id))
     return await db.tax_invoices.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
 
 
@@ -57,18 +58,16 @@ async def _faktur_milik_pt(request: Request, fkt_id: str) -> None:
 @router.get("/tax-invoices/{fkt_id}")
 async def get_tax_invoice(fkt_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "tax_invoice", "view")
-    ctx = await entity_ctx(request)
-    fkt = safe_doc(await db.tax_invoices.find_one({"id": fkt_id}, {"_id": 0}))
-    if not fkt:
-        raise HTTPException(status_code=404, detail="Faktur Pajak tidak ditemukan")
-    assert_entity_access(fkt, "tax_invoices", ctx)
-    return fkt
+    return safe_doc(await owner_scope.ambil_dokumen(request, "tax_invoices", fkt_id,
+                                                    tidak_ada="Faktur Pajak tidak ditemukan"))
 
 
 @router.post("/sales-orders/{order_id}/tax-invoice")
 async def issue_for_order(order_id: str, payload: TaxInvoiceCreate, request: Request) -> Dict[str, Any]:
     """Terbitkan Faktur Pajak (MANUAL) untuk order. PKP-only, idempotent."""
     actor = await require_permission(request, "tax_invoice", "create")
+    await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, ubah=True,
+                                    tidak_ada="Order tidak ditemukan")   # G1-E — PT pesanan + pemilik
     fkt = await issue_tax_invoice(order_id, payload.kode_transaksi,
                                   payload.faktur_date, payload.nsfp, actor["name"])
     await audit(actor["name"], "tax_invoice_issued", "tax_invoice", fkt["id"],
@@ -114,6 +113,7 @@ async def cancel_faktur(fkt_id: str, payload: TaxInvoiceCancel, request: Request
 async def faktur_document(fkt_id: str, request: Request):
     """Dokumen Faktur Pajak (HTML siap cetak)."""
     await require_permission(request, "tax_invoice", "view")
+    await owner_scope.ambil_dokumen(request, "tax_invoices", fkt_id, tidak_ada="Faktur Pajak tidak ditemukan")
     html = await render_faktur_html(fkt_id)
     return HTMLResponse(content=html)
 
@@ -163,7 +163,8 @@ async def discard_tax_draft(fkt_id: str, payload: TaxInvoiceDiscard, request: Re
 @router.get("/tax/output-reconciliation")
 async def get_output_reconciliation(request: Request, period: str = None, entity_id: str = None) -> Dict[str, Any]:
     """Pencocokan PPN keluaran satu PT satu masa: faktur, dokumen retur, buku besar, selisih dan penyebabnya."""
-    await require_permission(request, "tax_invoice", "view")
+    actor = await require_permission(request, "tax_invoice", "view")
+    owner_scope.pagari_angka_pt(actor, "Pencocokan PPN keluaran")
     eid = _satu_pt(resolve_scope_ids(await entity_ctx(request), entity_id))
     if not period:
         from services.book_date import periode_buku

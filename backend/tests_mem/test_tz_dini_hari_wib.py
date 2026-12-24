@@ -15,6 +15,7 @@ import uuid
 
 import pytest
 
+from pembantu import awal_bulan_mendatang
 from services import book_date
 
 pytestmark = pytest.mark.anyio
@@ -284,19 +285,25 @@ async def test_TZ16_jatuh_tempo_bayar_po_tanpa_eta_wib(monkeypatch):
 
 # ── Pengaturan terjadwal "berlaku sejak" (jam dinding WIB dari pemilih tanggal-jam layar) ─────────────────────────────
 async def test_TZ17_pengaturan_terjadwal_berlaku_jam_wib(aplikasi):
-    """Nilai dijadwalkan "berlaku sejak 2026-12-01T00:00" (isian layar, tanpa zona = WIB). 1 Des 01.00 WIB nilai baru
-    sudah dipakai; 30 Nov 23.30 WIB belum. Kode lama menganggap isian itu UTC → baru berlaku 07.00 WIB."""
+    """Nilai dijadwalkan "berlaku sejak tanggal 1 pukul 00.00" (isian layar, tanpa zona = WIB). Tanggal 1 pukul 01.00
+    WIB nilai baru sudah dipakai; 23.30 WIB malam sebelumnya belum. Kode lama menganggap isian itu UTC → baru berlaku
+    07.00 WIB. Tanggal 1-nya selalu di depan (bulan sesudah bulan depan): jadwal yang sudah lewat langsung ikut disalin
+    ke penyimpanan lama kunci tidak bertanggal, yang tidak mengenal waktu — bukan yang diuji di sini."""
     from services import config_resolver as cr
     kunci = "payment.plan_tolerance_rupiah"
     lama = (await cr.resolve(kunci, {}))["value"]
-    await cr.set_value(kunci, 4321, actor="Uji", reason="uji TZ17", effective_from="2026-12-01T00:00")
-    wib = book_date.WIB
-    assert (await cr.resolve(kunci, {}, at=_dt.datetime(2026, 12, 1, 1, 0, tzinfo=wib)))["value"] == 4321
-    assert (await cr.resolve(kunci, {}, at=_dt.datetime(2026, 11, 30, 23, 30, tzinfo=wib)))["value"] == lama
-    # Urutan baris = saat berlaku: jadwal 1 Des 00.30 WIB yang ditulis bertanda UTC (30 Nov 17.30Z) menang atas
-    # jadwal 1 Des 00.00 WIB walau teksnya lebih "kecil".
-    await cr.set_value(kunci, 5555, actor="Uji", reason="uji TZ17b", effective_from="2026-11-30T17:30:00+00:00")
-    assert (await cr.resolve(kunci, {}, at=_dt.datetime(2026, 12, 1, 1, 0, tzinfo=wib)))["value"] == 5555
+    hari = awal_bulan_mendatang()
+    tengah_malam = _dt.datetime(hari.year, hari.month, hari.day, tzinfo=book_date.WIB)
+    menit = _dt.timedelta(minutes=1)
+    await cr.set_value(kunci, 4321, actor="Uji", reason="uji TZ17", effective_from=f"{hari.isoformat()}T00:00")
+    assert (await cr.resolve(kunci, {}, at=tengah_malam + 60 * menit))["value"] == 4321
+    assert (await cr.resolve(kunci, {}, at=tengah_malam - 30 * menit))["value"] == lama
+    # Urutan baris = saat berlaku: jadwal tanggal 1 pukul 00.30 WIB yang ditulis bertanda UTC (malam sebelumnya 17.30Z)
+    # menang atas jadwal tanggal 1 pukul 00.00 WIB walau teksnya lebih "kecil".
+    utc = (tengah_malam + 30 * menit).astimezone(_dt.timezone.utc).isoformat()
+    assert utc < f"{hari.isoformat()}T00:00"
+    await cr.set_value(kunci, 5555, actor="Uji", reason="uji TZ17b", effective_from=utc)
+    assert (await cr.resolve(kunci, {}, at=tengah_malam + 60 * menit))["value"] == 5555
 
 
 # ── Jadwal bayar antar-PT: periode cutoff dari tanggal buku WIB ─────────────────────────────────────────────────────

@@ -18,6 +18,8 @@ from typing import Any, Dict, List, Optional
 import openpyxl
 import pytest
 
+from pembantu import hari_ini_tetap
+
 PT = ""   # PT Cipta Sandang (CST, kode produk CS) — dibuat bootstrap (`NEW_ENTITY_CST`); id diisi fixture `siap`
 WH = "wh_bmmi_woven"
 URL = "/api/inventory/manual-receipts"
@@ -105,6 +107,13 @@ async def _mode(klien, kepala_admin, aktif: bool) -> None:
 async def _hitung(db) -> Dict[str, int]:
     return {k: await db[k].count_documents({}) for k in ("suppliers", "product_templates", "products", "manual_receipts",
                                                          "inventory_rolls", "klaim_kode_pemasok")}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _hari_ini():
+    """Kode artikel memuat dua angka tahun WIB saat induk disimpan (`CT-WV26…`): tahun dibekukan ke tahun berkas uji."""
+    with hari_ini_tetap("2026-12-23"):
+        yield
 
 
 @pytest.fixture(scope="module")

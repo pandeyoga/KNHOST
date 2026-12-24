@@ -292,11 +292,13 @@ async def _open_balances(entity_id: str) -> List[Dict[str, Any]]:
     if kas > 0.01:
         out.append({"key": "kas_bank", "label": "Saldo kas dan bank", "amount": kas})
     ic = await db.interco_accounts.find({"entity_id": entity_id}, {"_id": 0}).to_list(50)
-    ic_total = round(sum(abs(float(r.get("balance") or 0)) for r in ic), 2)
+    ic_total = round(sum(abs(float(r.get("outstanding") or 0)) for r in ic), 2)
     if ic_total > 0.01:
         out.append({"key": "antar_pt", "label": "Saldo antar-PT", "amount": ic_total})
-    rolls = await db.inventory_rolls.count_documents(
-        {"owner_entity_id": entity_id, "status": {"$nin": ["consumed", "sold", "scrapped"]}})
+    # Status akhir roll dari satu daftar (`roll_state`): roll yang sudah terkirim atau diretur bukan stok PT lagi.
+    from services import roll_state
+    keluar = [s for s, v in roll_state.STATUSES.items() if v["kind"] == "terminal"] + list(roll_state.REGISTRY_UNUSED)
+    rolls = await db.inventory_rolls.count_documents({"owner_entity_id": entity_id, "status": {"$nin": keluar}})
     if rolls:
         out.append({"key": "stok", "label": "Roll stok masih dimiliki", "amount": rolls,
                     "unit": "roll"})
@@ -336,10 +338,10 @@ async def _open_periods(entity_id: str) -> Dict[str, Any]:
     """Periode belum ditutup = ada jurnal setelah penutupan terakhir."""
     last = await db.period_closings.find_one(
         {"entity_id": entity_id, "status": "closed"},   # PK-11 — `closing` (sedang ditutup) bukan penutupan
-        {"_id": 0, "period_end": 1, "period_label": 1}, sort=[("period_end", -1)])
+        {"_id": 0, "end_date": 1, "period_label": 1}, sort=[("end_date", -1)])
     q: Dict[str, Any] = {"entity_id": entity_id}
-    if last and last.get("period_end"):
-        q["date"] = {"$gt": last["period_end"]}
+    if last and last.get("end_date"):
+        q["date"] = {"$gt": last["end_date"]}
     count = await db.journal_entries.count_documents(q)
     return {"journals_after_last_closing": count,
             "last_closing": (last or {}).get("period_label", "")}

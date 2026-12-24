@@ -1,10 +1,12 @@
 import { can } from "../../config/roles";
-import { hasShortcutTab, homeViewOf } from "./mobileLayout";
+import { homeViewOf } from "./mobileLayout";
+import { susunTab } from "./mobileTabs";
 import { useCallback, useEffect, useState } from "react";
-import { Inbox, Gauge, Loader2, ClipboardList, Sparkles, LayoutGrid, ExternalLink } from "lucide-react";
+import { Loader2, ExternalLink } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import TanyaKnView from "../tanya/TanyaKnView";
 import MobileShell from "./MobileShell";
+import MobileAccountMenu from "./MobileAccountMenu";
 import MobileApprovalInbox, { usePendingApprovals } from "./MobileApprovalInbox";
 import MobileRoleSummary, { roleSummaryKind } from "./MobileRoleSummary";
 import { formatCurrency, formatQty } from "../../utils/formatters";
@@ -159,8 +161,7 @@ export default function MobileOpsApp(props) {
   const pending = usePendingApprovals({ canPrice, canSpecial });
   const queue = useCrossStageQueue(canQueue);
   const [focus, setFocus] = useState("");
-  const firstTab = canPrice || canSpecial || canQueue ? "queue" : "kpi";
-  const [tab, setTab] = useState(props.initialTab || firstTab);
+  const [tab, setTab] = useState(props.initialTab);
   useEffect(() => { if (props.initialTab) setTab(props.initialTab); }, [props.initialTab]);
   // Fitur tanpa layar HP → "tampilan penuh" SEMENTARA (tombol kembali ke aplikasi HP), bukan mode desktop menetap.
   const openFull = (navId, view, opts) => {
@@ -182,46 +183,33 @@ export default function MobileOpsApp(props) {
     return true;
   };
 
-  const tabs = [];
+  // Isi layar HP milik aplikasi ini; urutan & hak tab dari `mobileTabs.js` (Des 2026 — tab "Pintasan" & "QC" dihapus: isinya
+  // ada di Lainnya, tempatnya dipakai tab Pesanan / layar kerja peran itu).
+  const isi = {
+    // K-12 (26 Okt) — Ringkas per peran: Desainer & Admin Sample melihat angka pekerjaannya; peran lain panel umum.
+    kpi: { render: () => (roleSummaryKind(user?.role)
+      ? <MobileRoleSummary kind={roleSummaryKind(user?.role)} selectedEntity={props.selectedEntity} onOpen={openFull} />
+      : <KpiPanel />) },
+  };
   if (canPrice || canSpecial || canQueue) {
     // R5 — lencana = SEMUA yang menunggu keputusan Anda di tab ini: harga & pesanan khusus (diputus di HP) + antrean
     // lintas tahap yang bisa Anda putus (`decidableQueue`, angka yang sama dengan judul seksinya).
     const queueCount = decidableQueue(queue.data?.items || queue.data?.queue, pending.specials).length;
     const waiting = (pending.prices || []).length + (pending.specials || []).length + queueCount;
-    tabs.push({ id: "queue", label: "Persetujuan", icon: Inbox, badge: waiting, render: () => (
+    isi.queue = { badge: waiting, render: () => (
       <ApprovalsTab canPrice={canPrice} canSpecial={canSpecial} canQueue={canQueue} focusId={focus} pending={pending}
-        queue={queue} queueCount={queueCount} role={user?.role} onOpenFull={openFull} />) });
+        queue={queue} queueCount={queueCount} role={user?.role} onOpenFull={openFull} />) };
   }
-  // K-12 (26 Okt) — Ringkas per peran: Desainer & Admin Sample melihat angka pekerjaannya; peran lain panel umum.
-  // D-26 — tombol "Buka Tampilan Desktop" (`mo-open-desktop`) di Ringkas dicabut: satu pintu di tab Lainnya.
-  const summaryKind = roleSummaryKind(user?.role);
-  tabs.push({ id: "kpi", label: "Ringkas", icon: Gauge, render: () => (summaryKind
-    ? <MobileRoleSummary kind={summaryKind} selectedEntity={props.selectedEntity} onOpen={openFull} />
-    : <KpiPanel />) });
-  const qcAllowed = can(perms, "qc", "inspect") || can(perms, "qc", "random_check");
-  const qcButton = <button type="button" data-testid="mobile-open-inspections" className="primary-button w-full justify-center" onClick={() => openFull("quality-hub", "inspections")}>Meja QC · SPK inspeksi & random check scan</button>;
-  if (hasShortcutTab(user?.role)) tabs.push({   // PR-T7 — tata letak dari halaman awal peran; tiap tombol dari izin
-    // Audit UI HP (manager) — tab ini berisi pintasan (produk, sample R&D, kedatangan barang, order makloon).
-    // Fase 3 · P7 — pintasan dibuka sebagai tampilan penuh + tombol kembali (dulu sebagian tidak berpindah layar).
-    id: "catalog", label: "Pintasan", icon: LayoutGrid,
-    render: () => (
-      <div className="space-y-3 p-5">
-        {can(perms, "product", "view") && <button type="button" data-testid="mobile-open-catalog" className="primary-button w-full justify-center" onClick={() => openFull("products-pricing", "md-products")}>Produk & varian</button>}
-        {can(perms, "rnd", "view") && <button type="button" data-testid="mobile-open-rnd" className="secondary-button w-full justify-center" onClick={() => openFull("rnd-hub", "rnd-samples")}>Permintaan Sample R&D</button>}
-        {can(perms, "goods_receipt", "view") && <button type="button" data-testid="mobile-open-grn-ops" className="secondary-button w-full justify-center" onClick={() => openFull("wms-operations", "goods-receipts")}>Kedatangan Barang & foto SJ</button>}
-        {can(perms, "makloon_order", "view") && <button type="button" data-testid="mobile-open-makloon-orders" className="secondary-button w-full justify-center" onClick={() => openFull("purchase-orders", "makloon-orders")}>Order Makloon (detail & retur bahan)</button>}
-        {qcAllowed && qcButton}
-      </div>
-    ),
-  });
-  // L05 — petugas QC/MD Quality: Meja QC (SPK, random check dari scan) bisa dibuka dari HP.
-  else if (qcAllowed) tabs.push({ id: "qc", label: "QC", icon: ClipboardList, render: () => <div className="space-y-3 p-5">{qcButton}</div> });
   if (can(perms, "ai", "view")) {
-    tabs.push({ id: "tanya", label: "Tanya", icon: Sparkles, render: () => (
-      <div className="m-tanya" data-testid="mo-tanya"><TanyaKnView selectedEntity={props.selectedEntity} entities={props.entities} /></div>) });
+    isi.tanya = { render: () => (
+      <div className="m-tanya" data-testid="mo-tanya"><TanyaKnView selectedEntity={props.selectedEntity} entities={props.entities} /></div>) };
   }
+  const tabs = susunTab(user, isi);
+  const moreTab = { render: ({ setTab: ke }) => (
+    <MobileAccountMenu user={user} onOpenFull={openFull} onForceDesktop={props.onForceDesktop} onLogout={props.onLogout}
+      menuHp={tabs.filter((t) => t.tersembunyi).map((t) => ({ id: t.id, label: t.label, onOpen: () => ke(t.id) }))} />) };
   return (
-    <MobileShell {...props} tabs={tabs} tab={tab} onTabChange={setTab} testId="mobile-ops-app"
+    <MobileShell {...props} tabs={tabs} moreTab={moreTab} tab={tab} onTabChange={setTab} testId="mobile-ops-app"
       onOpenNotif={openNotif} notifDecideOf={decideOf} />
   );
 }

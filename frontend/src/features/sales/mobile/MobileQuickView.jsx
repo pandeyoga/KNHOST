@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useEscapeClose } from "../../../utils/escapeLayers";
 import { X, Plus, Minus, ShoppingBag, Scissors } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { convFactor } from "../../../utils/uom";
@@ -18,6 +19,7 @@ import StockFigures from "../../../components/StockFigures";
  * FASE F: varian yang belum dirilis ke produksi tidak bisa ditambahkan. */
 export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose, entityId = "",
   rndEnforcement = "block", allowRollPick = true, customerId = "", city = "" }) {
+  useEscapeClose(true, onClose);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
   const variants = useMemo(() => group?.variants || [], [group]);
   const [selectedId, setSelectedId] = useState(null);
   const [qty, setQty] = useState(1);

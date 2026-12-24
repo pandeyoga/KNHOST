@@ -94,6 +94,9 @@ const G2F_STOK_MITRA = ["makloon-wip"];
 // G4-E (N2-b, 29 Nov) — tab BARU Penjualan › Pesanan › Penjualan Saya (`order.view`; retur + `sales_return.view`): admin, manajer
 // (Finance mewarisi), sales (Admin Sales mewarisi sales). Admin Sample mencabutnya (sama dengan Keep & Pending).
 const G4E_PENJUALAN_SAYA = ["my-sales"];
+// G8-A — tab BARU Penjualan › Pelanggan › E-katalog (`ekatalog.view`; sales hanya katalognya sendiri): admin, manajer (Finance
+// mewarisi), sales (Admin Sales mewarisi sales). Admin Sample tidak memegang izinnya dan mencabut tabnya.
+const G8A_EKATALOG = ["ekatalog"];
 // G4-C (VB-1, F2/F3) — tab BARU Keuangan › Hutang › Vendor Non-produk (`vendor_biaya.view`): admin, manajer, Finance.
 const G4C_VENDOR_BIAYA = ["expense-vendors"];
 // G6-A (VB-3) — tab BARU Keuangan › Hutang › Tagihan Berulang (`expense_bill.view`) dan Akuntansi › Buku Besar › Jurnal
@@ -113,12 +116,12 @@ export const ROLE_REACH_ADDITIONS = {
   admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G8A_EKATALOG, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G8A_EKATALOG, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM,
     "finance-desk",       // MN-T1 — Beranda Keuangan › Perlu Tindakan (Meja Finance; manajer memegang payment_variance.decide)
     "approval-rules",     // D-04 — manajer membaca aturan (dulu lewat Master per Badan Usaha), tulis tetap settings.manage
@@ -140,9 +143,9 @@ export const ROLE_REACH_ADDITIONS = {
   // MP-T4a (K-66, pemilik 16 Nov) — MD mencatat kain diteruskan langsung mitra → mitra (`makloon_order.forward`) dan
   // MP-T5c (K-77) MD membeli bahan: tab Pembelian › Order Makloon untuk MD (layar sudah ada; izin baca sudah dipegang).
   md: ["makloon-orders", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN],
-  sales: ["finance-cases", "collection-worklist", "sales-performance", ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN,
+  sales: ["finance-cases", "collection-worklist", "sales-performance", ...G4E_PENJUALAN_SAYA, ...G8A_EKATALOG, ...G5D_PERKIRAAN,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
-  sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA,
+  sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA, ...G8A_EKATALOG,
     ...G5D_PERKIRAAN, ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   // MN-T1 — menu Finance mengikuti izin bawaannya (UX-17): Rekening & Saldo dan Rekonsiliasi (K-09: ya; izin `cash`),
   // Kas Kecil (izin `cash_advance` sudah dipegang), Buku Besar lihat saja (K-09; `accounting.view`), Hutang lihat &

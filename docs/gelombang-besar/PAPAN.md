@@ -1,16 +1,46 @@
 # Papan kerja rencana besar
 
-Status: `antre` → `jalan` → `ditinjau` → `tergabung` (sudah di cabang kerja, uji terarah hijau) → `terbukti` (alur nyata dijalankan dan difoto).
+Status: `antre` → `jalan` → `ditinjau` (→ `diperbaiki sesudah ditinjau`) → `tergabung` (sudah di cabang kerja, uji terarah hijau) → `terbukti` (alur nyata dijalankan dan difoto).
 Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_review`.
 
 | Unit | Gelombang | Isi | Status | Laporan |
 |---|---|---|---|---|
-| G1-A | 1 | Isi pesanan khusus sampai utuh ke Desain, R&D, sample, PO | jalan | |
-| G1-B | 1, 3 | Printer bebas gudang, cetak ulang per barang | jalan | |
-| G1-C | 1 | Prospek, belum lunas, hasil kunjungan, unduhan sales | jalan | |
-| G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | jalan | |
-| G1-E | 1, 2 | Cakupan data ditegakkan di satu pintu | jalan | |
-| G1-F | 1 | Uang: klaim dokumen bersama, kirim ulang aman | jalan | |
-| G1-G | 1 | Cetakan, retur beli, umpan balik desain, skrip luar | jalan | |
-| U1 | 2 | Komponen tampilan baku komputer dan HP | jalan | |
-| X1 | — | Pemeriksaan bagian yang belum pernah diaudit | jalan | |
+| G1-A | 1 | Isi pesanan khusus sampai utuh ke Desain, R&D, sample, PO | tergabung | [hasil](hasil/G1-A.md) |
+| G1-B | 1, 3 | Printer bebas gudang, cetak ulang per barang | tergabung | [hasil](hasil/G1-B.md) |
+| G1-C | 1 | Prospek, belum lunas, hasil kunjungan, unduhan sales | tergabung | [hasil](hasil/G1-C.md) |
+| G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | diperbaiki sesudah ditinjau | |
+| G1-E | 1, 2 | Cakupan data ditegakkan di satu pintu | tergabung | [hasil](hasil/G1-E.md) |
+| G1-F | 1 | Uang: klaim dokumen bersama, kirim ulang aman | diperbaiki sesudah ditinjau | |
+| G1-G | 1 | Cetakan, retur beli, umpan balik desain, skrip luar | tergabung | [hasil](hasil/G1-G.md) |
+| U1 | 2 | Komponen tampilan baku komputer dan HP | tergabung | [hasil](hasil/U1.md) |
+| X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
+| T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
+| G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | diperbaiki sesudah ditinjau | |
+| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | jalan | |
+| G5-A | 5 | Dasbor penjualan dengan satu definisi angka | diperbaiki sesudah ditinjau | |
+| G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
+| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | antre | |
+| G2-C | 2 | Sisa satu-sumber, ganti sandi sendiri, penjaga | antre | |
+| G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | antre | |
+| G3-B | 3 | Aplikasi HP gudang lengkap | antre | |
+| G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | antre | |
+| G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | antre | |
+| G4-B | 4 | Info perjalanan retur | antre | |
+| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | antre | |
+| G5-C | 5 | Keep dan Pending, rincian pelanggan | antre | |
+| G5-D | 5 | Siap data besar | antre | |
+| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | antre | |
+| G6-B | 6 | Koreksi pesanan satu pintu | antre | |
+| G6-C | 6 | Retur ringkas satu alur | antre | |
+| G6-D | 6 | Kunjungan dan prospek | jalan | |
+| G7-T | 7 | Tahan mati di tengah transaksi | antre | |
+| G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
+| G7-L2 | 7 | Layar pembelian, R&D, desain, MD | jalan | |
+| G7-L3 | 7 | Layar gudang dan logistik | antre | |
+| G7-L4 | 7 | Layar keuangan | antre | |
+| G7-L5 | 7 | Layar akuntansi, pajak, SDM | jalan | |
+| G7-L6 | 7 | Layar pengaturan | jalan | |
+| G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | jalan | |
+| G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
+| G8-B | 8 | WorkHub | antre | |
+| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | antre | |

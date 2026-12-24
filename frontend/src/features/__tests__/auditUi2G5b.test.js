@@ -16,7 +16,7 @@ jest.mock("../../services/apiClient", () => ({
   API: "/api",
 }));
 jest.mock("../tanya/TanyaKnView", () => () => null);
-jest.mock("../sales/mobile/MobilePwa", () => ({ MobilePushBanner: () => null, syncPushSubscription: () => {}, dropPushSubscription: async () => {} }));
+jest.mock("../sales/mobile/MobilePwa", () => ({ MobilePushCard: () => null, MobileInstallCard: () => null, MobilePushBanner: () => null, syncPushSubscription: () => {}, dropPushSubscription: async () => {} }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};   // jsdom tidak menyediakannya
 const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);

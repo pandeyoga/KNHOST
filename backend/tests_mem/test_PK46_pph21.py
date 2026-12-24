@@ -123,6 +123,10 @@ async def test_PK46_U4_tidak_diproyeksikan_ke_penyimpanan_lama(db, monkeypatch):
         def now(cls, tz=None):
             return datetime.datetime(2027, 2, 1, tzinfo=datetime.timezone.utc)
 
+    # Baris U3 dianggap belum diterapkan penjadwal. Sejak 1 Jan 2027 baris itu sudah jatuh tempo saat disimpan, jadi
+    # langsung bertanda diterapkan; tanpa ini tidak ada lagi yang diterapkan di sini.
+    await db.config_values.update_one({"key": "hr.pph21.ter_table", "effective_from": "2027-01-01"},
+                                      {"$set": {"applied_at": ""}})
     monkeypatch.setattr(resolver, "datetime", _Jam)
     hasil = await resolver.apply_due_values()
     monkeypatch.undo()

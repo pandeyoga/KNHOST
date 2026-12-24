@@ -16,6 +16,7 @@ from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
 from services import kota as _kota
 from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
+from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts,
                                    release_order_rolls_partial)
 from services.so_status import stage_fields
@@ -104,15 +105,20 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
         if header.get(f) is None or f in BAYAR_FIELDS:
             continue
         new, old = str(header[f]).strip(), str(order.get(f) or "")
-        if new == old:
+        # G2-A — alamat yang sama boleh dipilih ulang bila potretnya di pesanan masih kurang (baru dilengkapi).
+        if new == old and not (f == "shipping_address_id" and new and kekurangan_alamat(order.get("shipping_address"))):
             continue
         shown_old, shown_new = old or "—", new or "—"
         if f == "shipping_address_id":
-            cust = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0, "addresses": 1}) or {}
-            addr = next((a for a in cust.get("addresses") or [] if a.get("id") == new), None)
+            cust = await db.customers.find_one({"id": order.get("customer_id")}, {
+                "_id": 0, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1}) or {}
+            addr = next((a for a in alamat_aktif(cust) if a.get("id") == new), None)
             if not addr:
                 raise OverrideError("Alamat tidak ditemukan pada pelanggan ini.")
-            patch["shipping_address"] = addr
+            kurang = kekurangan_alamat(addr, cust)
+            if kurang:
+                raise OverrideError(f"Alamat {addr.get('label') or 'kirim'} belum lengkap. Isi dulu: {', '.join(kurang)}.")
+            patch["shipping_address"] = berpenerima(addr, cust)
             shown_old = (order.get("shipping_address") or {}).get("label") or old
             shown_new = addr.get("label") or new
         elif f == "fulfillment_method" and new not in ("kirim", "ambil"):
@@ -151,6 +157,10 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
         except ValueError as exc:
             raise OverrideError(str(exc))
         patch["fulfillment_site_id"], patch["fulfillment_city"] = tempat["site_id"], tempat["city"]
+    # G2-A — pesanan ambil sendiri boleh lahir tanpa alamat; begitu diganti dikirim, alamatnya wajib ada.
+    if patch.get("fulfillment_method") == "kirim" and \
+            kekurangan_alamat(patch.get("shipping_address") or order.get("shipping_address")):
+        raise OverrideError("Pesanan yang dikirim butuh alamat kirim. Pilih atau tambah alamatnya dulu.")
     if any(header.get(f) is not None for f in BAYAR_FIELDS):
         await _tujuan_bayar(order, header, patch, diff)
     return patch, diff
@@ -376,7 +386,7 @@ async def _apply_lines(order, items, by_pid, qty_plan, adds, actor, diff) -> Dic
         allocations += await _sync_line(order, it, warehouses, actor.get("name", ""))
         if it["backorder_qty"] > EPS:
             backorders.append(ap.baris_kekurangan(
-                it, order.get("entity_id"), order.get("customer_city", ""), it["reserved_qty"], it["backorder_qty"],
+                it, order.get("entity_id"), ap.kota_kirim(order), it["reserved_qty"], it["backorder_qty"],
                 await ap.penanda_segar(ctx, order, it["product_id"], it["backorder_qty"])))
     # TX-T1 — hitung ulang DARI potret pajak pesanan (aturan saat pesanan dibuat), bukan aturan hari ini.
     priced = await compute_order_pricing(items, entity_id=order.get("entity_id") or "",
@@ -429,8 +439,10 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         await amd_svc.preview("sales_order", order_id, price_changes, "admin_override_price")
 
     if hdr_patch.get("shipping_address"):
-        order["customer_city"] = hdr_patch["shipping_address"].get("city") or order.get("customer_city", "")
-        hdr_patch["customer_city"] = order["customer_city"]
+        # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat
+        # (`alokasi_pesanan.kota_kirim`).
+        hdr_patch["shipping_city"] = hdr_patch["shipping_address"].get("city") or order.get("customer_city", "")
+        order["shipping_city"] = hdr_patch["shipping_city"]
     line_touch = bool(qty_plan or adds)
     dropped_sp: List[Dict[str, Any]] = []
     if hdr_patch or line_touch:

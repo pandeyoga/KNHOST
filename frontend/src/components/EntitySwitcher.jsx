@@ -1,185 +1,162 @@
-import { Archive, Building2, ChevronDown, Check, Star, Eye, Search } from "lucide-react";
+import { AlertTriangle, Archive, Building2, ChevronDown, Check, Eye, Lock, MapPin, Search, Star } from "lucide-react";
 import { useState, useRef, useEffect, useMemo } from "react";
 
-import { roleLabel } from "../config/roles";
+import { useEscapeClose } from "../utils/escapeLayers";
 import { entityShort, entityFull } from "../utils/entityLabel";
+import { locationLabel, locationOptions, useLocationScopeSummary } from "./LocationScopeBar";
 
 /**
- * EntitySwitcher — pemilih PT aktif (FASE E-3). KP-T9 — teks pemilih memakai satu istilah "PT" ("Semua PT").
+ * EntitySwitcher — SATU tombol di bilah atas untuk "data siapa yang sedang dilihat": PT (dan lokasi gudang bagi akun yang
+ * mengurus gudang), mis. "Sukacita · Semua gudang ▾" (rancangan Des 2026; dulu dua tombol + label peran).
  *
- * Yang dijamin layar ini (semuanya cacat nyata yang pernah terjadi):
- *  1. **Hanya badan usaha aktif & yang diizinkan** yang bisa dipilih. Dulu badan
- *     usaha terarsip ikut muncul, dipilih, lalu tulisnya gagal jauh di belakang.
- *  2. **Badan usaha utama (home) ditandai** bintang + label "Utama" supaya staf
- *     lintas-PT tahu mana tempat kerja bawaannya.
- *  3. **Pencarian muncul otomatis bila > 8 badan usaha** — daftar puluhan entitas
- *     tidak boleh memaksa mata menyapu satu-satu.
- *  4. **"Semua Entitas" diberi label jujur: "hanya lihat"**. Mode itu tidak bisa
- *     membuat dokumen (dijaga `entity_write_guard.py` di server), jadi labelnya
- *     harus mengatakannya SEBELUM pengguna mencoba menyimpan.
+ * Yang dijamin (semuanya cacat nyata yang pernah terjadi):
+ *  1. **Hanya PT aktif & yang diizinkan** yang bisa dipilih; PT terarsip terpisah dan bertanda "baca saja".
+ *  2. **PT utama (home) ditandai** "Utama" supaya staf lintas-PT tahu tempat kerja bawaannya.
+ *  3. **Pencarian muncul otomatis bila > 8 PT.**
+ *  4. **"Semua PT" bertanda "hanya lihat"** — mode itu tidak bisa membuat dokumen (`entity_write_guard.py`).
+ *  5. **Cakupan lokasi selalu terbaca** di tombolnya; lokasi kerja yang belum diatur bertanda segitiga + anjuran.
+ *
+ * Props: entities · archived · value · onChange · canSwitch · homeEntityId · lokasi `{ value, onChange, entityKey, quiet }`
+ * (kosong = akun tanpa urusan gudang).
  */
 const SEARCH_THRESHOLD = 8;
 
-export default function EntitySwitcher({ entities = [], archived = [], value = "all", onChange,
-  canSwitch = true, role = "", homeEntityId = "" }) {
+export default function EntitySwitcher({ lokasi = null, ...props }) {
+  return lokasi ? <DenganLokasi lokasi={lokasi} {...props} /> : <Pemilih {...props} />;
+}
+
+function DenganLokasi({ lokasi, ...props }) {
+  const summary = useLocationScopeSummary(lokasi.value, lokasi.entityKey);
+  return <Pemilih {...props} lokasi={summary?.view ? { ...lokasi, summary } : null} />;
+}
+
+const Pilihan = ({ aktif, testId, onClick, icon: Icon, children }) => (
+  <button type="button" role="option" aria-selected={aktif} data-testid={testId}
+    className={`entity-switcher-item ${aktif ? "active" : ""}`} onClick={onClick}>
+    <span className="flex min-w-0 items-center gap-2">
+      <Icon size={14} className="shrink-0" aria-hidden="true" />
+      <span className="truncate">{children}</span>
+    </span>
+    {aktif && <Check size={14} className="shrink-0" aria-hidden="true" />}
+  </button>
+);
+
+function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwitch = true, homeEntityId = "", lokasi = null }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef(null);
 
-  // FASE E-8 — label peran dari REGISTRY (`config/roles.js`), bukan peta lokal.
-  // Peta lama hanya memuat 4 peran, jadi peran baru jatuh ke pembesaran huruf
-  // pertama dan pengguna melihat id teknis setengah jadi: "Sales_admin".
-  const roleTag = roleLabel(role);
-
+  useEscapeClose(open, () => setOpen(false));
   useEffect(() => {
     const onClick = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
-
   useEffect(() => { if (!open) setQ(""); }, [open]);
 
-  // E1.5 — badan usaha terarsip TIDAK boleh bisa dipilih (server pun menolaknya 403).
+  // E1.5 — PT terarsip TIDAK boleh bisa dipilih (server pun menolaknya 403).
   const selectable = useMemo(
-    () => (entities || []).filter((e) => e && e.status !== "archived" && !e.write_locked),
-    [entities]
-  );
+    () => (entities || []).filter((e) => e && e.status !== "archived" && !e.write_locked), [entities]);
   const active = selectable.find((e) => e.id === value) || entities.find((e) => e.id === value)
-    || archived.find((e) => e.id === value);
+    || archived.find((e) => e.id === value) || (canSwitch ? null : selectable[0] || entities[0]);
   const archivedActive = archived.some((e) => e.id === value);
+  const viewAll = canSwitch && value === "all";
+  const label = viewAll ? "Semua PT" : entityShort(active, "PT");
 
-  // User terkunci 1 badan usaha (sales/gudang — silo): tampilkan badge statis.
-  if (!canSwitch) {
-    const only = active || selectable[0] || entities[0];
-    const lockLabel = entityShort(only, "PT");
+  const lokasiOpsi = lokasi ? locationOptions(lokasi.summary) : [];
+  const lokasiKini = lokasi?.summary.view.choice || "";
+  const lokasiBelum = lokasi?.summary.view.mode === "unset";
+  const semuaGudang = ["unset", "all"].includes(lokasi?.summary.view.mode);
+  const bisaBuka = canSwitch || lokasiOpsi.length > 1;
+  const isi = (
+    <>
+      {viewAll ? <Eye size={14} aria-hidden="true" /> : <Building2 size={14} aria-hidden="true" />}
+      <span className="entity-switcher-label">{label}</span>
+      {(viewAll || archivedActive) && (
+        <span className="entity-switcher-ro-tag" data-testid="entity-switcher-readonly-tag">{archivedActive ? "arsip · baca saja" : "hanya lihat"}</span>
+      )}
+      {lokasi && (
+        <span className="entity-switcher-lokasi" data-semua={semuaGudang || undefined} data-testid="location-scope-bar-label">
+          <span aria-hidden="true">· </span>{semuaGudang ? "Semua gudang" : locationLabel(lokasi.summary)}
+          {lokasiBelum && !lokasi.quiet && <AlertTriangle size={14} className="text-kn-warning-text" aria-label="Lokasi kerja belum diatur" />}
+          {lokasi.summary.restricted && <Lock size={12} aria-label="dibatasi" />}
+        </span>
+      )}
+      {bisaBuka && <ChevronDown size={14} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />}
+    </>
+  );
+
+  if (!bisaBuka) {
     return (
       <div className="entity-switcher" data-testid="entity-switcher-locked">
-        <div className="entity-switcher-trigger" title={`Anda di ${lockLabel}${roleTag ? ` sebagai ${roleTag}` : ""} (terkunci)`} style={{ cursor: "default" }}>
-          <Building2 size={14} />
-          <span className="entity-switcher-label">{lockLabel}</span>
-          {roleTag && <><span className="entity-switcher-sep" aria-hidden="true">·</span><span className="entity-switcher-role" data-testid="entity-role-tag">{roleTag}</span></>}
-        </div>
+        <div className="entity-switcher-trigger" title={`Anda bekerja di ${label}`} style={{ cursor: "default" }}>{isi}</div>
       </div>
     );
   }
 
-  const viewAll = value === "all";
-  const label = viewAll ? "Semua PT" : entityShort(active, "PT");
-
   const term = q.trim().toLowerCase();
   const filtered = term
-    ? selectable.filter((e) =>
-      `${e.legal_name || ""} ${e.short_name || ""} ${e.doc_prefix || ""} ${e.city || ""}`
-        .toLowerCase().includes(term))
+    ? selectable.filter((e) => `${e.legal_name || ""} ${e.short_name || ""} ${e.doc_prefix || ""} ${e.city || ""}`.toLowerCase().includes(term))
     : selectable;
-  const showSearch = selectable.length > SEARCH_THRESHOLD;
+  const pilih = (id) => { onChange?.(id); setOpen(false); };
 
   return (
-    <div className="entity-switcher" ref={ref}>
-      <button
-        type="button"
-        data-testid="entity-switcher"
+    <div className="entity-switcher" ref={ref} data-testid={canSwitch ? undefined : "entity-switcher-locked"}>
+      <button type="button" data-testid={canSwitch ? "entity-switcher" : "location-scope-bar-trigger"}
         className={`entity-switcher-trigger${viewAll ? " entity-switcher-readonly" : ""}`}
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        title={viewAll
-          ? "Mode gabungan: hanya untuk melihat. Pilih satu PT untuk membuat data."
-          : "Pilih PT aktif"}
-      >
-        {viewAll ? <Eye size={14} /> : <Building2 size={14} />}
-        <span className="entity-switcher-label">{label}</span>
-        {(viewAll || archivedActive) && <span className="entity-switcher-ro-tag" data-testid="entity-switcher-readonly-tag">{archivedActive ? "arsip · baca saja" : "hanya lihat"}</span>}
-        {roleTag && <><span className="entity-switcher-sep" aria-hidden="true">·</span><span className="entity-switcher-role" data-testid="entity-role-tag">{roleTag}</span></>}
-        <ChevronDown size={13} className={open ? "rotate-180 transition-transform" : "transition-transform"} />
+        onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open}
+        title={viewAll ? "Semua PT hanya untuk melihat. Pilih satu PT untuk membuat data." : canSwitch ? "Pilih PT dan gudang" : "Pilih gudang"}>
+        {isi}
       </button>
       {open && (
         <div className="entity-switcher-menu" role="listbox" data-testid="entity-switcher-menu">
-          {showSearch && (
-            <div className="entity-switcher-search">
-              <Search size={12} className="shrink-0 text-[#9A9BA3]" />
-              <input
-                data-testid="entity-switcher-search"
-                autoFocus
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder={`Cari di ${selectable.length} PT…`}
-              />
-            </div>
-          )}
-
-          <button
-            type="button"
-            role="option"
-            aria-selected={viewAll}
-            data-testid="entity-option-all"
-            className={`entity-switcher-item ${viewAll ? "active" : ""}`}
-            onClick={() => { onChange?.("all"); setOpen(false); }}
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <Eye size={13} className="shrink-0" />
-              <span className="truncate">
-                Semua PT
-                <span className="entity-tag entity-tag-ro">hanya lihat</span>
-              </span>
-            </span>
-            {viewAll && <Check size={14} className="shrink-0 text-[#007AFF]" />}
-          </button>
-
-          {filtered.length === 0 && (
-            <p className="entity-switcher-empty" data-testid="entity-switcher-empty">
-              Tidak ada PT yang cocok.
-            </p>
-          )}
-
-          {filtered.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              role="option"
-              aria-selected={value === opt.id}
-              data-testid={`entity-option-${opt.id}`}
-              className={`entity-switcher-item ${value === opt.id ? "active" : ""}`}
-              onClick={() => { onChange?.(opt.id); setOpen(false); }}
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Building2 size={13} className="shrink-0" />
-                <span className="truncate">
+          {canSwitch && (
+            <>
+              {selectable.length > SEARCH_THRESHOLD && (
+                <div className="entity-switcher-search">
+                  <Search size={14} className="shrink-0" aria-hidden="true" />
+                  <input data-testid="entity-switcher-search" autoFocus value={q} onChange={(e) => setQ(e.target.value)}
+                    aria-label="Cari PT" placeholder={`Cari di ${selectable.length} PT`} />
+                </div>
+              )}
+              <Pilihan aktif={viewAll} testId="entity-option-all" icon={Eye} onClick={() => pilih("all")}>
+                Semua PT<span className="entity-tag entity-tag-ro">hanya lihat</span>
+              </Pilihan>
+              {filtered.length === 0 && (
+                <p className="entity-switcher-empty" data-testid="entity-switcher-empty">Tidak ada PT yang cocok.</p>
+              )}
+              {filtered.map((opt) => (
+                <Pilihan key={opt.id} aktif={value === opt.id} testId={`entity-option-${opt.id}`} icon={Building2} onClick={() => pilih(opt.id)}>
                   {entityFull(opt)}
                   {opt.type ? <span className="entity-tag">{opt.type}</span> : null}
                   {(opt.is_home || opt.id === homeEntityId) && (
-                    <span className="entity-tag entity-tag-home" data-testid={`entity-home-tag-${opt.id}`}>
-                      <Star size={8} /> Utama
-                    </span>
+                    <span className="entity-tag entity-tag-home" data-testid={`entity-home-tag-${opt.id}`}><Star size={10} aria-hidden="true" /> Utama</span>
                   )}
-                </span>
-              </span>
-              {value === opt.id && <Check size={14} className="shrink-0 text-[#007AFF]" />}
-            </button>
-          ))}
-
-          {archived.length > 0 && !term && (
-            <div data-testid="entity-switcher-archived">
-              <p className="entity-switcher-empty">Terarsip — baca saja</p>
-              {archived.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="option"
-                  aria-selected={value === opt.id}
-                  data-testid={`entity-option-archived-${opt.id}`}
-                  className={`entity-switcher-item ${value === opt.id ? "active" : ""}`}
-                  onClick={() => { onChange?.(opt.id); setOpen(false); }}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <Archive size={13} className="shrink-0" />
-                    <span className="truncate">
-                      {entityFull(opt)}
-                      <span className="entity-tag entity-tag-ro">baca saja</span>
-                    </span>
-                  </span>
-                  {value === opt.id && <Check size={14} className="shrink-0 text-[#007AFF]" />}
-                </button>
+                </Pilihan>
+              ))}
+              {archived.length > 0 && !term && (
+                <div data-testid="entity-switcher-archived">
+                  <p className="entity-switcher-kepala">Terarsip</p>
+                  {archived.map((opt) => (
+                    <Pilihan key={opt.id} aktif={value === opt.id} testId={`entity-option-archived-${opt.id}`} icon={Archive} onClick={() => pilih(opt.id)}>
+                      {entityFull(opt)}<span className="entity-tag entity-tag-ro">baca saja</span>
+                    </Pilihan>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {lokasi && lokasiOpsi.length > 0 && !term && (
+            <div data-testid="location-scope-bar-menu">
+              <p className="entity-switcher-kepala">Gudang</p>
+              {lokasiBelum && (
+                <p className="entity-switcher-empty" data-testid="location-scope-bar-unset-hint">
+                  Lokasi kerja Anda belum diatur, jadi semua lokasi tampil. Admin mengaturnya di Pengaturan › Pengguna.
+                </p>
+              )}
+              {lokasiOpsi.map((o) => (
+                <Pilihan key={o.value || "home"} aktif={o.value === lokasiKini} testId={`location-scope-bar-opt-${o.value || "home"}`} icon={MapPin}
+                  onClick={() => { setOpen(false); if (o.value !== lokasiKini) lokasi.onChange?.(o.value); }}>{o.label}</Pilihan>
               ))}
             </div>
           )}

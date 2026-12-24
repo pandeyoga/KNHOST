@@ -15,6 +15,7 @@ from schemas import BarcodeGenerate, DocumentGenerate, GenericPatch, TemplatePay
 from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
 from services import doc_refs_service as refs_svc
+from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
 
 router = APIRouter(prefix="/api")
@@ -51,15 +52,14 @@ async def _assert_doc_entity(request: Request, doc_type: str, doc_id: str) -> No
 
     PK-44 — koleksi diambil dari peta jenis dokumen (`doc_refs_service.DOC_TYPES`) lebih dulu, supaya jenis yang baru
     didaftarkan (penggajian, PD, LPJ, aset tetap) langsung terpagar PT; `_DOC_COLLECTION` tinggal untuk jenis di luar
-    peta. (Peta lama menulis `landed_cost` → `landed_costs`, koleksi yang tidak ada: jejak Biaya Masuk selalu 404.)"""
+    peta. (Peta lama menulis `landed_cost` → `landed_costs`, koleksi yang tidak ada: jejak Biaya Masuk selalu 404.)
+
+    G1-E — sesudah PT, pagar pemilik dokumennya (`owner_scope.pagari_jejak`, 403 untuk peran bercakupan terbatas)."""
     coll = (refs_svc.DOC_TYPES.get(doc_type) or {}).get("collection") or _DOC_COLLECTION.get(doc_type)
     if not coll:
         return
     ctx = await entity_ctx(request)
-    doc = await db[coll].find_one({"id": doc_id}, {"_id": 0, "entity_id": 1,
-                                                  "owner_entity_id": 1,
-                                                  "source_entity_id": 1,
-                                                  "dest_entity_id": 1})
+    doc = await db[coll].find_one({"id": doc_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
     ids = set(resolve_scope_ids(ctx))
@@ -71,6 +71,7 @@ async def _assert_doc_entity(request: Request, doc_type: str, doc_id: str) -> No
                             detail="Dokumen tidak ditemukan untuk entitas ini")
     if not involved:
         assert_entity_access(doc, coll, ctx)
+    await owner_scope.pagari_jejak(ctx.user, coll, doc)
 
 
 async def _assert_printable_entity(request: Request, source_id: str) -> None:
@@ -78,14 +79,14 @@ async def _assert_printable_entity(request: Request, source_id: str) -> None:
     ctx = await entity_ctx(request)
     ids = set(resolve_scope_ids(ctx))
     for coll in _PRINTABLE_SOURCES:
-        doc = await db[coll].find_one({"id": source_id},
-                                      {"_id": 0, "entity_id": 1, "owner_entity_id": 1})
+        doc = await db[coll].find_one({"id": source_id}, {"_id": 0})
         if not doc:
             continue
         ent = doc.get("entity_id") or doc.get("owner_entity_id")
         if ent and ent not in ids:
             raise HTTPException(status_code=404,
                                 detail="Dokumen tidak ditemukan untuk entitas ini")
+        await owner_scope.pagari_jejak(ctx.user, coll, doc)
         return
 
 
@@ -128,7 +129,7 @@ async def document_trace(doc_type: str, doc_id: str, request: Request,
     await _assert_doc_entity(request, doc_type, doc_id)     # FASE E-0 (L19)
     try:
         return await refs_svc.trace(doc_type, doc_id, depth=depth or None,
-                                    viewer_perms=await _viewer_perms(actor))
+                                    viewer_perms=await _viewer_perms(actor), pembaca=actor)
     except refs_svc.RefsError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -144,7 +145,7 @@ async def document_trace_print(doc_type: str, doc_id: str, request: Request,
     try:
         content, media, doc = await render_trace(doc_type, doc_id, depth or None,
                                                  actor.get("name", ""), fmt=format,
-                                                 viewer_perms=await _viewer_perms(actor))
+                                                 viewer_perms=await _viewer_perms(actor), pembaca=actor)
     except refs_svc.RefsError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "doc_trace_printed", doc_type, doc_id, {"depth": depth, "format": format})
@@ -161,7 +162,7 @@ async def document_refs(doc_type: str, doc_id: str, request: Request) -> Dict[st
     actor = await require_permission(request, "document", "view")
     await _assert_doc_entity(request, doc_type, doc_id)     # FASE E-0 (L19)
     try:
-        return await refs_svc.refs_of(doc_type, doc_id, viewer_perms=await _viewer_perms(actor))
+        return await refs_svc.refs_of(doc_type, doc_id, viewer_perms=await _viewer_perms(actor), pembaca=actor)
     except refs_svc.RefsError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -176,9 +177,11 @@ async def document_trace_search(request: Request, q: str = Query("", min_length=
     ids = resolve_scope_ids(ctx, entity_id or None)
     perms = await _viewer_perms(actor)
     # Pencarian lintas-jenis hanya di dalam entitas yang boleh dilihat (FASE E-0/L19).
+    from services.data_scope import sekali_hitung
     out = []
-    for eid in ids:
-        out.extend(await refs_svc.search(q, limit=limit, entity_id=eid, viewer_perms=perms))
+    with sekali_hitung():   # G1-E — id pesanan & toko milik pembaca dibaca sekali untuk ±20 jenis dokumen
+        for eid in ids:
+            out.extend(await refs_svc.search(q, limit=limit, entity_id=eid, viewer_perms=perms, pembaca=actor))
     if len((q or "").strip()) < 2:   # M42 — daftar terbaru lintas PT diurut tanggal
         out.sort(key=lambda n: str(n.get("date") or ""), reverse=True)
     return out[:limit]
@@ -451,8 +454,9 @@ async def resolve_document_number(request: Request, number: str = Query(..., min
     for ref_type, coll, field in DOC_LOOKUP:
         if not _may_view(ref_type):
             continue
-        rows = await db[coll].find({field: rx}, {"_id": 0, "id": 1, field: 1, "entity_id": 1, "sample_billing": 1}).to_list(5)
+        rows = await db[coll].find({field: rx}, {"_id": 0}).to_list(5)
         rows = [r for r in rows if not allowed or not r.get("entity_id") or r.get("entity_id") in allowed | {"all"}]
+        rows = [r for r in rows if await owner_scope.milik_jejak(user, coll, r)]   # G1-E — cakupan pemilik
         if rows:
             r = rows[0]
             rt = ref_type

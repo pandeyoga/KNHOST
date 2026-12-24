@@ -15,7 +15,7 @@ Tiga cara gagal yang semuanya SENYAP — tidak ada galat, tidak ada layar merah:
      menyaring dengan angka yang tidak sama dengan isi dokumen — kelas bug yang
      sama dengan KN-G6-ICA-CLOBBER (angka tenang-tenang salah).
   C. **Baris yang lupa distempel.** Dokumen lahir dari 12 jalur berbeda (PO manual,
-     PO dari PR/RFQ/blanket, transfer dari SO/retur/antar-PT, …). Satu jalur yang
+     PO dari PR/RFQ/blanket, transfer dari potong/retur/antar-PT, …). Satu jalur yang
      lupa memanggil `line_scope.stamp_doc()` melahirkan dokumen tanpa lini padahal
      produknya BERLINI.
 
@@ -93,7 +93,7 @@ MUST_USE_LINE_SCOPE: Dict[str, str] = {
     "services/pr_sourcing_service.py": "PO hasil realisasi PR (stamp_doc)",
     "services/rfq_service.py": "PO hasil award RFQ (stamp_doc)",
     "services/blanket_po_service.py": "blanket PO / call-off (stamp_doc)",
-    "services/sales_order_helpers.py": "transfer dari pemenuhan SO (stamp_doc)",
+    "services/cutting_service.py": "transfer serah-terima hasil potong (codes_from_items)",
     "services/interco_service.py": "transaksi & transfer antar-PT (stamp_doc)",
     "services/interco_return_service.py": "transfer retur antar-PT (stamp_doc)",
     "services/internal_request_service.py": "permintaan internal antar-PT (stamp_doc)",

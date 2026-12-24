@@ -170,8 +170,8 @@ async def unverified_locations(collection: Optional[str] = None, limit: int = 30
         n = 0
         async for doc in db[coll].find({"location_status": {"$nin": ["verified", "foreign"]}}, {"_id": 0}):
             st = _loc_status(doc)
-            if st in ("verified", "foreign"):
-                continue
+            if st in ("verified", "foreign") or (coll == "customers" and st == "partial" and doc.get("city_code")):
+                continue   # G2-A — pelanggan cukup sampai kota; alamat lengkapnya di daftar alamat
             n += 1
             if len(rows) < limit:
                 rows.append({"collection": coll, "label": label, "doc_id": doc["id"],
@@ -191,10 +191,17 @@ async def fix_location(collection: str, doc_id: str, data: Dict[str, Any], actor
     doc = await db[collection].find_one({"id": doc_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
-    loc = normalize_location(data, require=True)
+    loc = normalize_location(data, require=collection != "customers")
+    if not (loc.get("city_code") or loc.get("country_code") != "ID"):
+        raise HTTPException(status_code=400, detail="Pilih kota/kabupaten dari daftar.")
     await db[collection].update_one({"id": doc_id}, {"$set": {**loc, "updated_at": now_iso()}})
-    if collection == "customers" and isinstance(doc.get("addresses"), list) and data.get("apply_to_primary", True):
-        addrs = [{**a, **loc} if a.get("is_primary") and (not a.get("postal_code") or _loc_status(a) not in ("verified", "foreign")) else a
+    if collection == "customers" and isinstance(doc.get("addresses"), list) and data.get("apply_to_primary", True) \
+            and loc["location_status"] in ("verified", "foreign"):
+        # G2-A — domisili bukan alamat kirim: alamat utama hanya ikut dilengkapi bila kotanya memang sama (atau kosong).
+        # Sengaja bukan `kota.sama_kota`: untuk stok Kab. Bandung = Bandung, untuk alamat kirim kode posnya berbeda.
+        sekota = {"", str(doc.get("city") or ""), loc["city"]}
+        addrs = [{**a, **loc} if a.get("is_primary") and str(a.get("city") or "") in sekota
+                 and (not a.get("postal_code") or _loc_status(a) not in ("verified", "foreign")) else a
                  for a in doc["addresses"]]
         await db.customers.update_one({"id": doc_id}, {"$set": {"addresses": addrs}})
     await db.data_hygiene_log.insert_one({

@@ -173,11 +173,13 @@ def inspect_state(tasks: Sequence[Dict[str, Any]],
 # ═══════════════════════════════════════════════════════════════════════════
 # 3. Tanggal Masuk & Qty Terima — DIHITUNG dari penerimaan nyata (aturan 3)
 # ═══════════════════════════════════════════════════════════════════════════
-def _task_time(t: Dict[str, Any]) -> str:
+def waktu_terima(t: Dict[str, Any]) -> str:
+    """Kapan barang tugas terima ini tiba = pindai terakhirnya (`scan_log[].timestamp`; data contoh lama `scan_time`).
+    `updated_at` hanya cadangan terakhir: ia berubah setiap kali tugas disentuh."""
     if t.get("completed_at"):
         return str(t["completed_at"])
     scans = t.get("scan_log") or []
-    times = [str(s.get("scan_time") or "") for s in scans if s.get("scan_time")]
+    times = [str(s.get("timestamp") or s.get("scan_time")) for s in scans if s.get("timestamp") or s.get("scan_time")]
     if times:
         return max(times)
     return str(t.get("updated_at") or "")
@@ -209,8 +211,8 @@ def receipt_facts(po: Dict[str, Any], tasks: Sequence[Dict[str, Any]],
     rolls_received: Optional[int] = sum(task_rolls) if task_rolls else (
         len(rolls) if rolls else None)
 
-    times = sorted(_task_time(t) for t in tasks
-                   if float(t.get("received_qty") or 0) > 0 and _task_time(t))
+    times = sorted(waktu_terima(t) for t in tasks
+                   if float(t.get("received_qty") or 0) > 0 and waktu_terima(t))
     return {
         "first_receipt_at": times[0] if times else "",
         "last_receipt_at": times[-1] if times else "",

@@ -4,7 +4,7 @@
      · G-UI-01/02/04/05/07 (ratchet)  scripts/guardrails/verify_ui_standard.py
    Aturan tombol (K-B1-06): kelas resmi = primary-button · secondary-button · danger-button · ghost-button · icon-button
    · link-button (+ alias lama btn-primary/btn-secondary/btn-danger). Ukuran hanya lewat pengubah resmi:
-     .btn-sm    → desktop kecil (toolbar tabel, dalam sel) tinggi ≥ 32 px, huruf 12 px
+     .btn-sm    → desktop kecil (toolbar tabel, dalam sel) tinggi 28 px, huruf 12 px
      .btn-touch → HP/sentuh: tinggi ≥ 48 px, huruf 16 px (aksi utama/pindai pakai .btn-touch.btn-primary-cta = 56 px)
    `!py-*`, `!h-*`, `!text-[..px]` di atas kelas tombol baku DILARANG (ratchet `btn_force`).
    ════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
@@ -12,22 +12,20 @@
 /* — Pengubah ukuran tombol (berlaku untuk semua kelas tombol baku) — */
 .primary-button.btn-sm, .secondary-button.btn-sm, .danger-button.btn-sm, .ghost-button.btn-sm,
 .btn-primary.btn-sm, .btn-secondary.btn-sm, .btn-danger.btn-sm {
-  min-height: var(--control-h-sm); padding: 5px 10px; font-size: var(--fs-12); line-height: var(--lh-12);
-  gap: 6px; box-shadow: none;
+  min-height: var(--control-h-sm); padding: 0 10px; font-size: var(--fs-12); line-height: var(--lh-12);
+  gap: 6px; border-radius: 8px;
 }
 .primary-button.btn-touch, .secondary-button.btn-touch, .danger-button.btn-touch, .ghost-button.btn-touch,
 .btn-primary.btn-touch, .btn-secondary.btn-touch, .btn-danger.btn-touch {
   min-height: var(--touch-min); padding: 10px 16px; font-size: var(--fs-16); line-height: var(--lh-16); gap: 8px;
 }
 .btn-touch.btn-primary-cta { min-height: var(--touch-primary); font-size: var(--fs-16); }
-.icon-button.btn-touch { width: var(--touch-min); height: var(--touch-min); }
-
-/* Fokus terlihat dengan warna aksi AA (WCAG 2.4.7/2.4.11) — tombol & isian baku. */
-.primary-button:focus-visible, .secondary-button:focus-visible, .danger-button:focus-visible,
-.ghost-button:focus-visible, .icon-button:focus-visible, .field:focus-visible {
-  outline: 2px solid var(--kn-focus); outline-offset: 2px;
+.icon-button.btn-sm { width: var(--control-h-sm); height: var(--control-h-sm); border-radius: 8px; }
+@media (max-width: 640px) {
+  :is(.primary-button, .secondary-button, .danger-button, .ghost-button, .btn-primary, .btn-secondary, .btn-danger).btn-sm:not(.btn-touch) { min-height: 44px; font-size: var(--fs-14); line-height: var(--lh-14); }
+  .icon-button.btn-sm:not(.btn-touch) { width: 44px; height: 44px; }
 }
-.primary-button:disabled, .secondary-button:disabled, .danger-button:disabled { opacity: .5; cursor: not-allowed; }
+.icon-button.btn-touch { width: var(--touch-min); height: var(--touch-min); }
 
 /* — Isian sentuh (HP) — */
 .field.field-touch, .kn-input-touch {
@@ -88,23 +86,25 @@
 .kn-inspect-err { flex-basis: 100%; margin: 0; font-size: var(--fs-12); line-height: var(--lh-12); color: var(--kn-danger-text); }
 .m-shell .kn-inspect-hint, .m-shell .kn-inspect-err { font-size: var(--fs-14); line-height: var(--lh-14); }
 
-/* — Pager baku (PaginationBar) — */
-.kn-pager {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-  border: 1px solid #EFF0F2; border-radius: var(--r-lg); background: #fff; padding: 8px 12px;
-}
-.kn-pager-info { font-size: var(--fs-12); line-height: var(--lh-12); color: var(--kn-text-2); font-variant-numeric: tabular-nums; }
-.kn-pager-info strong { color: var(--kn-text); }
-.kn-pager-label { font-size: var(--fs-12); color: var(--kn-text-2); margin-right: 4px; }
+/* — Pager baku (PaginationBar): "1–20 dari 95 pesanan" … [20 per halaman] ‹ Halaman 1 dari 5 › — tanpa kotak — */
+.kn-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; }
+.kn-pager-info { font-size: var(--fs-13); line-height: var(--lh-13); color: var(--kn-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kn-pager-info strong { font-weight: 500; }
+.kn-pager-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kn-pager-size { width: auto; min-width: 150px; }
 .kn-pager-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; min-width: 28px;
-  border: 1px solid var(--kn-divider); border-radius: 8px; background: #fff; padding: 4px 10px;
-  font-size: var(--fs-12); font-weight: 600; color: var(--kn-neutral);
+  display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h);
+  border: 1px solid var(--kn-button-border); border-radius: var(--r-md); background: #fff; color: var(--kn-neutral);
 }
-.kn-pager-btn:hover:not(:disabled) { background: var(--kn-neutral-soft); border-color: var(--kn-field-border); }
-.kn-pager-btn:disabled { opacity: .4; cursor: not-allowed; }
+.kn-pager-btn:hover:not(:disabled) { background: var(--kn-side); }
+.kn-pager-btn:disabled { background: var(--kn-disabled); border-color: transparent; color: var(--kn-text-2); cursor: not-allowed; }
 .kn-pager-btn.is-active { background: var(--kn-action); border-color: var(--kn-action); color: #fff; }
 .kn-pager-btn:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .kn-pager-btn { width: 44px; height: 44px; }
+  .kn-pager, .kn-pager-tools { justify-content: space-between; }
+  .kn-pager-tools { flex: 1 1 100%; }
+}
 
 /* — Tombol & menu Unduh baku (ExportMenu) — */
 .kn-export { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; }
@@ -137,7 +137,7 @@
 /* — Lencana status baku (`components/StatusBadge.jsx`): ikon + teks + warna token, 6 nada B4 §3.9 (G-UI-03) — */
 .kn-badge {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border-radius: 999px; padding: 2px 8px;
-  font-size: var(--fs-12); line-height: var(--lh-12); font-weight: 600; white-space: nowrap; vertical-align: middle;
+  min-height: 20px; font-size: var(--fs-12); line-height: var(--lh-12); font-weight: 700; white-space: nowrap; vertical-align: middle;
 }
 .kn-badge > span { overflow: hidden; text-overflow: ellipsis; }
 .kn-badge-icon { flex-shrink: 0; }
@@ -147,7 +147,8 @@
 .kn-badge.tone-success { background: var(--kn-success-soft); color: var(--kn-success-text); }
 .kn-badge.tone-warning { background: var(--kn-warning-soft); color: var(--kn-warning-text); }
 .kn-badge.tone-danger { background: var(--kn-danger-soft); color: var(--kn-danger-text); }
-.kn-badge.tone-special { background: var(--kn-special-soft); color: var(--kn-special-text); }
+/* Kategori (dipesan, makloon, sampel) tampil netral: di layar hanya ada lima warna status. */
+.kn-badge.tone-special { background: var(--kn-neutral-soft); color: var(--kn-neutral); }
 .m-shell .kn-badge { font-size: var(--fs-14); line-height: var(--lh-14); padding: 3px 9px; }
 
 /* — Keadaan daftar baku (`components/EmptyState.jsx`, B4 §3.10): memuat · kosong · hasil saringan kosong · galat ·
@@ -165,8 +166,8 @@
 .kn-empty.is-error .kn-empty-icon { background: var(--kn-danger-soft); color: var(--kn-danger-text); }
 .kn-empty.is-forbidden .kn-empty-icon { background: var(--kn-warning-soft); color: var(--kn-warning-text); }
 .kn-empty.is-loading .kn-empty-icon { background: var(--kn-action-soft); color: var(--kn-action); }
-.kn-empty-title { font-size: var(--fs-14); line-height: var(--lh-14); font-weight: 600; color: var(--kn-text); }
-.kn-empty-text { max-width: 420px; font-size: var(--fs-13); line-height: var(--lh-13); color: var(--kn-text-2); }
+.kn-empty-title { margin: 0; font-size: var(--fs-14); line-height: var(--lh-14); font-weight: 700; color: var(--kn-text); }
+.kn-empty-text { margin: 0; max-width: 340px; font-size: var(--fs-13); line-height: var(--lh-13); color: var(--kn-text-2); }
 .kn-empty.is-error .kn-empty-title { color: var(--kn-danger-text); }
 .kn-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
 .m-shell .kn-empty-title { font-size: var(--fs-16); line-height: var(--lh-16); }
@@ -207,3 +208,6 @@
 
 /* — Kepala detail sebaris baku (`DetailParts.DetailHeader`, B1b UI-60, B4 §3.7): aksi merusak dipisah di ujung — */
 .kn-detail-danger { display: inline-flex; flex-wrap: wrap; gap: 8px; padding-left: 12px; border-left: 1px solid var(--kn-divider); }
+/* Kotak cari sentuh (HP): 48 px, huruf 16 px supaya layar tidak membesar sendiri saat diketik. */
+.search-box.kn-search-touch { min-height: var(--touch-min); padding: 0 12px; }
+.search-box.kn-search-touch input { font-size: var(--fs-16); }

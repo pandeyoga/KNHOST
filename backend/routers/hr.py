@@ -343,6 +343,12 @@ async def get_employee(employee_id: str, request: Request) -> Dict[str, Any]:
     return emp
 
 
+async def _jawab_karyawan(request: Request, emp: Dict[str, Any]) -> Dict[str, Any]:
+    """G1-E — jawaban sesudah ubah/nonaktif mengikuti aturan rincian: gaji & rekening diredaksi tanpa `hr.view_pii`."""
+    emp = safe_doc(emp)
+    return emp if await _can_view_pii(request) else hr_service.redact_employee_pii(emp)
+
+
 @router.get("/hr/employees/{employee_id}/360")
 async def get_employee_360(employee_id: str, request: Request) -> Dict[str, Any]:
     """Karyawan 360° — profil + ringkasan absensi + cuti + slip gaji + KPI + dokumen.
@@ -445,7 +451,7 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
                 before={k: emp.get(k) for k in updates if k not in hr_service.PII_FIELDS},
                 masked_fields=[k for k in updates
                                if k in hr_service.PII_FIELDS and emp.get(k) != updates[k]])
-    return safe_doc(updated)
+    return await _jawab_karyawan(request, updated)
 
 
 @router.delete("/hr/employees/{employee_id}")
@@ -464,7 +470,7 @@ async def deactivate_employee(employee_id: str, request: Request) -> Dict[str, A
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     await audit(actor["name"], "hr_employee_deactivated", "hr_employee", employee_id,
                 sep, before={"status": emp.get("status"), "separation_date": emp.get("separation_date")})
-    return safe_doc(updated)
+    return await _jawab_karyawan(request, updated)
 
 
 def _apply_separation(emp: Dict[str, Any], updates: Dict[str, Any]) -> None:

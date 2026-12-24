@@ -84,6 +84,8 @@ async def siap(klien, db, kepala_admin, akun, sesi):
                                   "base_unit": "meter", "status": "active", "lifecycle": "produksi", "category": "uji"})
     await db.warehouses.insert_one({"id": "wh_lb4", "name": "Gudang LB-4", "entity_id": KSC, "city": "Bandung"})
     sales = await akun("sales")
+    # G1-E — sales hanya mencatat uang atas nama tokonya sendiri: toko uji ini dipegang sales ujinya.
+    await db.customers.update_one({"id": cus}, {"$set": {"assigned_sales_id": sales["id"]}})
     sa = await akun("sales_admin")
     fin = await akun("finance")
     fin_kanda = await akun("finance", entitas=(KANDA,))
@@ -563,7 +565,7 @@ async def test_sales_transfer_pesanan_tanpa_tahan_tetap_boleh(klien, db, siap):
     oid = _id("so")
     await db.sales_orders.insert_one({"id": oid, "number": "SO-LB4-NET", "entity_id": KSC, "status": "confirmed",
                                       "customer_id": siap["cus"], "customer_name": "Toko LB-4",
-                                      "payment_term_code": "NET30", "grand_total": 500_000.0, "paid_total": 0,
+                                      "sales_id": siap["sales"]["id"], "payment_term_code": "NET30", "grand_total": 500_000.0, "paid_total": 0,
                                       "payments": [], "items": [], "created_at": now_iso()})
     r = await klien.post("/api/ar-receipts", headers=siap["h_sales"], json=_kw(siap, oid, 500_000))
     assert r.status_code == 200, r.text
@@ -794,7 +796,7 @@ def _lebih(siap, x_id: str, y_id: str, *, x_nominal: float, y_nominal: float) ->
 async def _pesanan_bebas(db, siap, nominal: float = 500_000) -> dict:
     so = {"id": _id("so"), "number": f"SO-LB4-X{next(_n)}", "entity_id": KSC, "status": "confirmed",
           "customer_id": siap["cus"], "customer_name": "Toko LB-4", "payment_term_code": "NET30",
-          "grand_total": nominal, "paid_total": 0, "payments": [], "items": [], "created_at": now_iso()}
+          "sales_id": siap["sales"]["id"], "grand_total": nominal, "paid_total": 0, "payments": [], "items": [], "created_at": now_iso()}
     await db.sales_orders.insert_one(dict(so))
     return so
 

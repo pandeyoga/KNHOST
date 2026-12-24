@@ -533,7 +533,8 @@ test("tinjauan akhir m6: tutup formulir BKL berisi → tanya 'Buang perubahan?';
   mockConfirm.mockResolvedValueOnce(false);
   await klik(q("bkl-form-cancel"));
   expect(mockConfirm).toHaveBeenCalledTimes(1);
-  expect(mockConfirm.mock.calls[0][0].title).toBe("Buang perubahan?");
+  // Des 2026 (U1) — satu pertanyaan yang sama untuk semua form: "Buang isian?" (dulu "Buang perubahan?" khusus formulir ini).
+  expect(mockConfirm.mock.calls[0][0].title).toBe("Buang isian?");
   expect(q("bkl-form")).not.toBeNull();                   // "Lanjut mengisi" → isian tetap
   expect(q("bkl-form-recipient").value).toBe("Toko Sinar");
   mockConfirm.mockResolvedValueOnce(true);

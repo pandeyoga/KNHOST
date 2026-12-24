@@ -13,12 +13,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from db import db
-from dependencies import require_permission, audit
+from dependencies import has_permission, require_permission, audit
 from core_utils import now_iso, new_id, safe_doc, strip_cost_fields
 from schemas import (AllocationPreviewIn, RollReconcilePreviewIn, RepeatRestockIn, SoReallocateIn,
                      SoReleaseRollsIn, SoCancelIn)
 from services import restock_service        # PS-21 — repeat/restock SO → PR
 from services import sales_ownership        # FASE E-8 (E8.4/US11) — "Pesanan Saya"
+from services import owner_scope            # G1-E — PT + cakupan pemilik satu pintu
 from services import so_cancel_service      # BTP-2 — permintaan batal + persetujuan
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
@@ -376,7 +377,6 @@ async def order_journey(order_id: str, request: Request) -> Dict[str, Any]:
 async def preview_roll_reconcile(payload: RollReconcilePreviewIn, request: Request) -> List[Dict[str, Any]]:
     """SALES REVAMP V2 (C2) — opsi genapkan roll (round up/down/cut) per baris per-yard."""
     actor = await require_permission(request, "order", "view")
-    from dependencies import has_permission
     can_cut = await has_permission(actor, "order", "exact_cut")
     ctx = await entity_ctx(request)
     # FASE E-0 (L21) — `all_entities=true` membocorkan nomor roll & kode lot PT lain
@@ -388,6 +388,7 @@ async def preview_roll_reconcile(payload: RollReconcilePreviewIn, request: Reque
     # G1-D — aturan lot toko + kota pilihan ikut menentukan roll yang disarankan (daftar roll ini masuk keranjang)
     policy, city = None, ""
     if payload.customer_id or payload.fulfillment_city:
+        await owner_scope.pagari_pelanggan(actor, payload.customer_id)
         customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}) if payload.customer_id else None
         city = _kota_pelanggan(customer)
         policy = {**await get_allocation_policy(selling, customer), **_tempat(payload)}
@@ -407,7 +408,7 @@ async def restock_state(order_id: str, request: Request) -> Dict[str, Any]:
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request))
     try:
         return await restock_service.order_restock_state(order_id)
     except restock_service.RestockError as exc:
@@ -426,7 +427,7 @@ async def repeat_restock(order_id: str, payload: RepeatRestockIn,
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)
     if payload.warehouse_id:   # E4.1 — gudang tujuan restock harus boleh dipakai
         from services import warehouse_scope_service as whscope
         await whscope.assert_usable(payload.warehouse_id, order.get("entity_id", ""),
@@ -447,7 +448,7 @@ async def submit_for_approval(order_id: str, request: Request) -> Dict[str, Any]
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # S#074 IDOR
     if order.get("status") == "waiting_approval":
         # F-09 — dulu jatuh ke 409 INVALID_TRANSITION ("tahap Reserved ... order_submitted") SESUDAH
         # pending_approvals ditulis. Tolak lebih dulu dan tunjukkan langkah yang benar.
@@ -497,7 +498,7 @@ async def approve_order(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # S#074 IDOR
     # Fase 4 · R8 — SO mati: dulu entri `nilai` ditandai disetujui DULU baru transisi menolak (409) → keputusan basi
     # tertulis di pesanan batal/kedaluwarsa. Tolak sebelum menyentuh apa pun.
     dead = so_approvals.closed_order_message(order)
@@ -576,7 +577,7 @@ async def confirm_order(order_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "order", "confirm")
     _pre = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if _pre:
-        assert_entity_access(_pre, "sales_orders", await entity_ctx(request))  # IDOR
+        await owner_scope.pagari(_pre, "sales_orders", await entity_ctx(request), ubah=True)  # IDOR
     from services.so_lifecycle_service import confirm_core
     return await confirm_core(order_id, actor)
 
@@ -626,7 +627,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)
     # FIX-3b (STM-OUT-4) — `draft` (reservasi sudah dilepas) TIDAK boleh memegang roll lewat Ganti Roll: pesanan draf
     # yang lalu dibatalkan/ditinggal mengunci stok tanpa terlihat sebagai alokasi.
     if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
@@ -765,7 +766,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     allocations.extend(new_allocs)
     backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id]
     if backorder_qty > 0.01:
-        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), order.get("customer_city", ""), reserved_qty,
+        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), reserved_qty,
                                               backorder_qty, await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)))
     update = {
         "items": order["items"], "allocations": allocations, "backorders": backorders,
@@ -796,7 +797,7 @@ async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseR
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)
     if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
         raise HTTPException(status_code=409,
                             detail="Reservasi hanya bisa dilepas sebagian sebelum pesanan dikonfirmasi/dipicking.")
@@ -861,7 +862,7 @@ async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseR
         allocations.extend(new_allocs)
     backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id]
     if backorder_qty > 0.01:
-        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), order.get("customer_city", ""), reserved_qty,
+        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), reserved_qty,
                                               backorder_qty, await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)))
     entry = {
         "id": new_id("rel"), "product_id": product_id, "sku": item.get("sku", ""),
@@ -893,7 +894,7 @@ async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # S#074 IDOR
     if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
         raise HTTPException(status_code=409, detail="Order tidak dalam status yang di-reserve")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO sebelum roll dilepas; tulisan akhir mencabut kunci.
@@ -1008,11 +1009,15 @@ class _GateReason(BaseModel):
     reason: str = ""
 
 
-async def _gate_order(order_id: str, request: Request) -> Dict[str, Any]:
+async def _gate_order(order_id: str, request: Request, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pesanan ada + PT penugasan + pemilik (G1-E). Pagar pemilik hanya untuk pemegang `order.view`: sopir/gudang yang masuk
+    lewat izin pengiriman tetap melihat seluas badan usahanya (keputusan pemilik 2 Sep, `routers/logistics.py`)."""
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
     assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    if await has_permission(actor, "order", "view"):
+        await owner_scope.pagari_dokumen(actor, "sales_orders", order)
     return order
 
 
@@ -1020,9 +1025,9 @@ async def _gate_order(order_id: str, request: Request) -> Dict[str, Any]:
 async def dispatch_payment_gate_status(order_id: str, request: Request) -> Dict[str, Any]:
     """Status gerbang termin (CBD/DP) untuk detail SO & Barang Keluar: wajib dibayar, sudah dibayar, pengecualian."""
     from dependencies import require_any_permission
-    await require_any_permission(request, [("order", "view"), ("wms", "view")])
+    actor = await require_any_permission(request, [("order", "view"), ("wms", "view")])
     from services import dispatch_payment_gate as gate
-    return await gate.evaluate(await _gate_order(order_id, request))
+    return await gate.evaluate(await _gate_order(order_id, request, actor))
 
 
 @router.post("/sales-orders/{order_id}/dispatch-payment-release")
@@ -1030,7 +1035,7 @@ async def dispatch_payment_release(order_id: str, body: _GateReason, request: Re
     """Pengecualian berizin: kirim walau termin belum terbayar (alasan wajib, teraudit)."""
     actor = await require_permission(request, "order", "release_unpaid")
     from services import dispatch_payment_gate as gate
-    return await gate.release(await _gate_order(order_id, request), body.reason, actor)
+    return await gate.release(await _gate_order(order_id, request, actor), body.reason, actor)
 
 
 @router.post("/sales-orders/{order_id}/dispatch-payment-release/revoke")
@@ -1038,14 +1043,14 @@ async def dispatch_payment_release_revoke(order_id: str, body: _GateReason, requ
     """Cabut pengecualian kirim (alasan wajib, teraudit)."""
     actor = await require_permission(request, "order", "release_unpaid")
     from services import dispatch_payment_gate as gate
-    return await gate.revoke(await _gate_order(order_id, request), body.reason, actor)
+    return await gate.revoke(await _gate_order(order_id, request, actor), body.reason, actor)
 
 
 @router.get("/sales-orders/{order_id}/pod-progress")
 async def pod_progress(order_id: str, request: Request) -> Dict[str, Any]:
     """F-06 — berapa Surat Jalan SO ini yang sudah ber-POD (SO tertutup otomatis saat semuanya ber-POD)."""
     from dependencies import require_any_permission
-    await require_any_permission(request, [("order", "view"), ("logistics", "view")])
-    await _gate_order(order_id, request)
+    actor = await require_any_permission(request, [("order", "view"), ("logistics", "view")])
+    await _gate_order(order_id, request, actor)
     from services import so_delivery_service as sod
     return await sod.pod_progress(order_id)

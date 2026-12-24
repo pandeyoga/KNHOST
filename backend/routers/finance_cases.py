@@ -33,6 +33,19 @@ def _ids(ctx: EntityContext, entity_id: Optional[str] = None) -> List[str]:
     return resolve_scope_ids(ctx, entity_id)
 
 
+async def _pagari(ctx: EntityContext, case_id: str) -> None:
+    """G1-E — peran bercakupan terbatas hanya membuka/menindak kasus toko & pesanannya, yang ia buat, atau yang
+    ditugaskan kepadanya (403). Kasus tidak ada / PT lain dijawab layanannya."""
+    from db import db
+    from services.owner_scope import pagari_dokumen
+    await pagari_dokumen(ctx.user, svc.COLL, await db[svc.COLL].find_one({"id": case_id}, {"_id": 0}))
+
+
+async def _pemilik(ctx: EntityContext) -> Optional[Dict[str, Any]]:
+    from services.owner_scope import klausa_pemilik
+    return await klausa_pemilik(ctx.user, svc.COLL)
+
+
 def _bad(e: Exception) -> None:
     if isinstance(e, HTTPException):
         raise e
@@ -71,7 +84,7 @@ async def get_policy(request: Request,
 async def get_stats(request: Request,
                     ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     await require_permission(request, "finance_case", "view")
-    return await svc.stats(_ids(ctx))
+    return await svc.stats(_ids(ctx), pemilik=await _pemilik(ctx))
 
 
 # ── Inbox & detail ───────────────────────────────────────────────────────────
@@ -86,7 +99,7 @@ async def list_cases(request: Request, ctx: EntityContext = Depends(entity_ctx),
     await require_permission(request, "finance_case", "view")
     try:
         return await svc.list_cases(_ids(ctx), status, case_type, assignee,
-                                    overdue_only, limit, customer_id=customer_id)
+                                    overdue_only, limit, customer_id=customer_id, pemilik=await _pemilik(ctx))
     except Exception as e:  # noqa: BLE001
         _bad(e)
 
@@ -95,6 +108,7 @@ async def list_cases(request: Request, ctx: EntityContext = Depends(entity_ctx),
 async def get_case(case_id: str, request: Request,
                    ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     await require_permission(request, "finance_case", "view")
+    await _pagari(ctx, case_id)
     try:
         return await svc.get(case_id, _ids(ctx))
     except Exception as e:  # noqa: BLE001
@@ -124,6 +138,7 @@ async def create_case(payload: CaseCreate, request: Request,
 async def assign_case(case_id: str, payload: CaseAssignInput, request: Request,
                       ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_case", "create")
+    await _pagari(ctx, case_id)
     try:
         case = await svc.assign(case_id, payload.assignee, actor, _ids(ctx))
     except Exception as e:  # noqa: BLE001
@@ -137,6 +152,7 @@ async def assign_case(case_id: str, payload: CaseAssignInput, request: Request,
 async def add_note(case_id: str, payload: CaseNoteInput, request: Request,
                    ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_case", "create")
+    await _pagari(ctx, case_id)
     try:
         case = await svc.add_note(case_id, payload.note, payload.attachments, actor, _ids(ctx))
     except Exception as e:  # noqa: BLE001
@@ -150,6 +166,7 @@ async def add_note(case_id: str, payload: CaseNoteInput, request: Request,
 async def resolve_case(case_id: str, payload: CaseResolveInput, request: Request,
                        ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_case", "resolve")
+    await _pagari(ctx, case_id)
     body = payload.model_dump()
     body["allocations"] = [a.model_dump() for a in (payload.allocations or [])]
     try:
@@ -170,6 +187,7 @@ async def resume_case_intent(case_id: str, request: Request,
                              ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     """G5 perbaikan akhir (NB-R6) — teruskan penyelesaian tertunda (niat `pending`) dari rincian kasus."""
     actor = await require_permission(request, "finance_case", "resolve")
+    await _pagari(ctx, case_id)
     try:
         case = await svc.lanjutkan_niat(case_id, actor, _ids(ctx))
     except Exception as e:  # noqa: BLE001
@@ -184,6 +202,7 @@ async def cancel_case_intent(case_id: str, payload: CaseIntentCancelInput, reque
                              ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     """G5 perbaikan akhir (NB-R6) — cabut penyelesaian tertunda yang belum berefek (alasan wajib)."""
     actor = await require_permission(request, "finance_case", "resolve")
+    await _pagari(ctx, case_id)
     try:
         case = await svc.batalkan_niat(case_id, payload.reason, actor, _ids(ctx))
     except Exception as e:  # noqa: BLE001
@@ -197,6 +216,7 @@ async def cancel_case_intent(case_id: str, payload: CaseIntentCancelInput, reque
 async def reject_case(case_id: str, payload: CaseRejectInput, request: Request,
                       ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_case", "resolve")
+    await _pagari(ctx, case_id)
     try:
         case = await svc.reject(case_id, payload.reason_code, payload.note, actor, _ids(ctx))
     except Exception as e:  # noqa: BLE001
@@ -210,6 +230,7 @@ async def reject_case(case_id: str, payload: CaseRejectInput, request: Request,
 async def reopen_case(case_id: str, payload: CaseNoteInput, request: Request,
                       ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_case", "resolve")
+    await _pagari(ctx, case_id)
     try:
         case = await svc.reopen(case_id, payload.note, actor, _ids(ctx))
     except Exception as e:  # noqa: BLE001

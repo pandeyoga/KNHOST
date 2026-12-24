@@ -14,6 +14,7 @@ from core_utils import now_iso
 from db import db
 from dependencies import has_permission, require_permission, audit
 from entity_scope import entity_ctx, resolve_requested_entity
+from services import owner_scope   # G1-E — satu pengambil dokumen lewat id
 from services import closing_service as cs
 
 router = APIRouter(prefix="/api")
@@ -154,6 +155,7 @@ async def reopen_period(closing_id: str, request: Request) -> Any:
     if not await has_permission(actor, "accounting", "reopen"):   # PR-T2 — dulu nama peran admin
         raise HTTPException(status_code=403, detail=(
             "Anda belum punya akses untuk membuka kembali periode. Minta Admin menambahkan akses 'Akuntansi & Tutup Buku'."))
+    await owner_scope.ambil_dokumen(request, "period_closings", closing_id, tidak_ada="Data penutupan tidak ditemukan.")
     pending = await _reopen_dua_orang(closing_id, actor)
     if pending is not None:
         return pending
@@ -201,6 +203,7 @@ async def reclose_period(closing_id: str, request: Request) -> Dict[str, Any]:
     """F-9b — Tutup Ulang periode STALE: hitung ulang jurnal penutup (residual) setelah
     ada posting/void backdate ke periode tertutup."""
     actor = await require_permission(request, "accounting", "manage")
+    await owner_scope.ambil_dokumen(request, "period_closings", closing_id, tidak_ada="Data penutupan tidak ditemukan.")
     try:
         rec = await cs.reclose_period(closing_id, actor)
     except ValueError as e:

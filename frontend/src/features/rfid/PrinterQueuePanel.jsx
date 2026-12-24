@@ -5,7 +5,7 @@
  * berizin dengan bukti — tidak ada cetak ulang otomatis.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Ban, ClipboardCheck, Printer, RefreshCw, Settings2 } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Ban, ClipboardCheck, Printer, RefreshCw, Settings2 } from "lucide-react";
 import DetailModal from "../../components/DetailModal";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
@@ -16,6 +16,7 @@ import LabelPreview from "./LabelPreview";
 import JobProgressHeader from "./JobProgressHeader";   // Paket A — panel progres (bilah, printer, antrean, C5)
 import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
 import { CancelPrintItemsModal, PrinterProfileModal, ResolvePrintItemModal } from "./PrinterModals";
+import PindahPrinterModal from "./PindahPrinterModal";   // G1-B — label menunggu ke printer lain
 import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
 import {
   EVIDENCE_SOURCE, FOLLOW_UP_CSV_COLUMNS, FOLLOW_UP_REASON, ITEM_STATUS, JOB_CSV_COLUMNS, JOB_STATUS, KIND_LABEL,
@@ -81,6 +82,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
   const [preview, setPreview] = useState(null);
   const [resolveRow, setResolveRow] = useState(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [pindahOpen, setPindahOpen] = useState(false);
   const canApprove = canCurrent("wms", "approve");
   // DS-T17 — `{quiet}` (sinyal `rfid`): rincian dimuat ulang diam hanya bila id job ada di sinyal (atau sinyal tanpa ids);
   // galatnya tidak menimpa rincian yang sudah tampil. Ulasan akhir M3 — juga sesi verifikasi terakhir job ini
@@ -102,6 +104,8 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
   if (!job) return <div className="p-4 text-[12px] text-[#6B6B73]">Memuat job…</div>;
   const [jc, jl] = JOB_STATUS[job.status] || ["gray", job.status];
   const lv = job.last_verify;
+  const menunggu = cancellableItems(job).length;
+  const bolehBatal = job.bisa_batal ?? canApprove;   // G1-B — pembuat label boleh membatalkan labelnya sendiri (server)
   const followReason = (it) => {
     if (it.conflict) return "conflict";
     if (it.status === "unknown") return "unknown";
@@ -111,11 +115,14 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
   };
   return (
     <SectionCard testId="print-job-detail" title={`${job.job_number} — ${KIND_LABEL[job.kind] || job.kind} · ${job.item_count} label`}
-      right={<div className="flex gap-1.5">
-        {canApprove && cancellableItems(job).length > 0 && (
-          <button type="button" className="secondary-button !py-1 text-[11px] text-[#C0341D]" data-testid="print-job-cancel"
-            onClick={() => setCancelOpen(true)}><Ban size={12} /> Batalkan label menunggu ({cancellableItems(job).length})</button>)}
-        <button type="button" className="secondary-button !py-1 text-[11px]" onClick={onClose} data-testid="print-job-detail-close">Tutup</button>
+      right={<div className="flex flex-wrap gap-1.5">
+        {job.bisa_pindah && canCurrent("wms", "print") && (
+          <button type="button" className="secondary-button btn-sm btn-hp" data-testid="print-job-pindah"
+            onClick={() => setPindahOpen(true)}><ArrowRightLeft size={12} /> Pindah printer</button>)}
+        {bolehBatal && menunggu > 0 && (
+          <button type="button" className="secondary-button btn-sm btn-hp text-kn-danger-text" data-testid="print-job-cancel"
+            onClick={() => setCancelOpen(true)}><Ban size={12} /> Batalkan label menunggu ({menunggu})</button>)}
+        <button type="button" className="secondary-button btn-sm btn-hp" onClick={onClose} data-testid="print-job-detail-close">Tutup</button>
       </div>}>
       {err && <ErrorNotice message={err} onRetry={load} />}
       {aksiErr && <ErrorNotice message={aksiErr} onDismiss={() => setAksiErr("")} testId="print-job-action-error" />}
@@ -124,6 +131,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
         <div className="rounded-lg bg-[#F7F7F9] p-2"><div className="text-[10.5px] text-[#6B6B73]">Status job</div>
           <Pill color={jc} testId="print-job-status">{jl}</Pill><div className="mt-1 text-[11px]">{jobProgress(job)}</div></div>
         <div className="rounded-lg bg-[#F7F7F9] p-2"><div className="text-[10.5px] text-[#6B6B73]">Printer / klaim</div>
+          <div className="text-fs-12 font-semibold" data-testid="print-job-target">Tujuan: {job.target_device_name || "printer di gudang roll"}</div>
           {job.lease ? (<div className="text-[11px]" data-testid="print-job-lease">{job.lease.device_name || "perangkat tanpa nama"} ·
             {job.lease_live ? ` klaim berlaku s/d ${fmtTime(job.lease.expires_at)}` : " klaim habis"}
             {job.lease.renew_count ? ` · diperpanjang ${job.lease.renew_count}×` : ""}</div>)
@@ -160,7 +168,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
                   <td className="pr-2 text-[11px] text-[#6B6B73]">{EVIDENCE_SOURCE[it.evidence?.source] || it.evidence?.source || "—"}
                     {it.evidence?.detail ? <div className="max-w-[220px] truncate" title={it.evidence.detail}>{it.evidence.detail}</div> : null}</td>
                   <td className="pr-2 whitespace-nowrap">
-                    <button type="button" className="secondary-button !px-2 !py-0.5 text-[10.5px]" data-testid={`print-item-preview-${it.item_id}`}
+                    <button type="button" className="secondary-button btn-sm btn-hp" data-testid={`print-item-preview-${it.item_id}`}
                       onClick={() => showPreview(it)}>Pratinjau</button>
                     {fr && canApprove && (
                       <button type="button" className="secondary-button ml-1 !px-2 !py-0.5 text-[10.5px]" data-testid={`print-item-resolve-${it.item_id}`}
@@ -183,6 +191,8 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
         </div>)}
       {resolveRow && <ResolvePrintItemModal row={resolveRow} onClose={() => setResolveRow(null)}
         onDone={async () => { setResolveRow(null); await load(); onChanged?.(); }} />}
+      {pindahOpen && <PindahPrinterModal job={job} onClose={() => setPindahOpen(false)}
+        onDone={async () => { setPindahOpen(false); await load(); onChanged?.(); }} />}
       {cancelOpen && <CancelPrintItemsModal job={job} onClose={() => setCancelOpen(false)}
         onDone={async () => { await load(); onChanged?.(); }} />}
     </SectionCard>
@@ -303,7 +313,7 @@ export default function PrinterQueuePanel({ whId }) {
                           {j.printer_warning && <div className="max-w-[260px] text-[10.5px] font-semibold text-[#8C4A00]" title={j.printer_warning}
                             data-testid={`printer-job-warning-${j.id}`}>⚠ {j.printer_warning}</div>}</td>
                         <td className="pr-2 text-[11px]">{jobProgress(j)}</td>
-                        <td className="pr-2 text-[11px]">{j.lease ? `${j.lease.device_name || "perangkat tanpa nama"}${j.lease_live ? "" : " (klaim habis)"}` : j.printed_by_device || "—"}</td>
+                        <td className="pr-2 text-[11px]">{j.lease ? `${j.lease.device_name || "perangkat tanpa nama"}${j.lease_live ? "" : " (klaim habis)"}` : j.printed_by_device || (j.target_device_name ? `ke ${j.target_device_name}` : "—")}</td>
                         <td className="pr-2 text-[11px]">{fmtTime(j.created_at)}<div className="text-[10.5px] text-[#6B6B73]">{j.created_by}</div></td>
                       </tr>
                     );

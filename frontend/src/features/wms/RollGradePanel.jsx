@@ -106,6 +106,8 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
             Selama perubahan itu tak berjejak, kenaikan nilai persediaan bisa
             terjadi diam-diam — itulah yang membuat selisih Rp 900.000 di buku
             CV Kanda Suka bertahan berbulan-bulan. */}
+        {/* G1-E — tanpa izin lihat harga pokok server tidak mengirim nilainya: kotak ini tidak tampil (bukan "Rp 0"). */}
+        {!(costs && costs.unit_cost === undefined) && (
         <div className="rounded-md border border-[#DCE6F7] bg-[#F6F9FF] p-2.5"
           data-testid="roll-cost-history">
           <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#33538B]">
@@ -146,6 +148,7 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
             </div>
           )}
         </div>
+        )}
 
         <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
           <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">

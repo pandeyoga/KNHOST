@@ -3,6 +3,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import RollJourneyPopup from "../RollJourneyPopup";
+import { setAccessContext } from "../../../config/roles";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mockGet = jest.fn();
@@ -57,7 +58,11 @@ async function mount(el) {
 }
 const tid = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 
-beforeEach(() => { mockGet.mockReset(); mockPost.mockReset(); });
+beforeEach(() => {
+  mockGet.mockReset(); mockPost.mockReset();
+  setAccessContext({ role: "warehouse", permissions: { wms: ["view", "scan", "print"] } });
+});
+afterAll(() => setAccessContext(null));
 afterEach(() => {
   mounted.forEach(({ host, root }) => { act(() => root.unmount()); host.remove(); });
   mounted = [];
@@ -119,11 +124,16 @@ test("P4: Ubah data membuka form di dalam pop-up (tanpa pop-up kedua); Cetak ula
   await mount(<RollJourneyPopup rollId="roll_1" onClose={() => {}} />);
   expect(tid("roll-journey-edit").disabled).toBe(true);                    // status Dipesan → nonaktif beralasan
   expect(tid("roll-journey-edit").getAttribute("title")).toContain("Dipesan");
-  mockPost.mockImplementationOnce(() => Promise.resolve({ data: { job_number: "PJ-2612-0001" } }));
+  // G1-B — printer tujuan & alasan dipilih dulu di dialog (rincian perilakunya: rfid/__tests__/cetakUlangLabel.test.jsx)
+  mockPost.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/preview") ? { rows: [], jumlah: 1, bisa_cetak: true }
+    : { jobs: [{ id: "j1", job_number: "PJ-2612-0001" }], jumlah: 1, dilewati: [] } }));
   await act(async () => { tid("roll-journey-reprint").click(); });
-  expect(mockPost.mock.calls[0][0]).toBe("/api/rfid/rolls/roll_1/reprint-label");
-  expect(mockPost.mock.calls[0][1].reason_code).toBe("data_changed");
-  expect(tid("roll-journey-reprint-ok").textContent).toContain("PJ-2612-0001");
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  await act(async () => { tid("cetak-ulang-kirim").click(); });
+  const kirim = mockPost.mock.calls.filter(([u]) => u === "/api/rfid/print-jobs/ulang");
+  expect(kirim).toHaveLength(1);
+  expect(kirim[0][1].roll_ids).toEqual(["roll_1"]);
+  expect(tid("cetak-ulang-hasil").textContent).toContain("PJ-2612-0001");
 });
 
 test("P4: roll di gudang → Ubah data → form menggantikan tab; Batal kembali", async () => {
@@ -178,11 +188,14 @@ test("uji pakai T6: sesudah Simpan perubahan berhasil, kartu roll di atas langsu
 test("tinjauan akhir m7: klik ganda Cetak ulang label di Info roll = SATU job", async () => {
   mockGet.mockImplementation(() => Promise.resolve({ data: INFO }));
   let selesai;
-  mockPost.mockImplementation(() => new Promise((resolve) => { selesai = () => resolve({ data: { job_number: "PJ-2612-0009" } }); }));
+  mockPost.mockImplementation((url) => (url.endsWith("/preview") ? Promise.resolve({ data: { rows: [], jumlah: 1, bisa_cetak: true } })
+    : new Promise((resolve) => { selesai = () => resolve({ data: { jobs: [{ id: "j9", job_number: "PJ-2612-0009" }], jumlah: 1, dilewati: [] } }); })));
   await mount(<RollJourneyPopup rollId="roll_1" onClose={() => {}} />);
-  const tombol = tid("roll-journey-reprint");
+  await act(async () => { tid("roll-journey-reprint").click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  const tombol = tid("cetak-ulang-kirim");
   await act(async () => { tombol.click(); tombol.click(); });
-  expect(mockPost).toHaveBeenCalledTimes(1);
+  expect(mockPost.mock.calls.filter(([u]) => u === "/api/rfid/print-jobs/ulang")).toHaveLength(1);
   await act(async () => { selesai(); });
-  expect(tid("roll-journey-reprint-ok").textContent).toContain("PJ-2612-0009");
+  expect(tid("cetak-ulang-hasil").textContent).toContain("PJ-2612-0009");
 });

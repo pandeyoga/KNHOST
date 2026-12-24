@@ -51,6 +51,34 @@ SUPPLIER_JOIN = J("supplier", "Pemasok", "suppliers", "supplier_id",
                   [C("code", "Kode pemasok"), C("city", "Kota pemasok"), C("origin_type", "Asal pemasok", vis="origin")],
                   perm=("supplier", "view"))
 
+def _hutang_po_stages() -> List[Dict[str, Any]]:
+    """G1-C (SKM-04) — hutang sebuah PO = tagihannya yang sudah diakui (`vendor_bill_service.AP_BILL_STATUSES`), per
+    tagihan dengan rumus `bill_financials` (total − dibayar − sisa yang ditutup). Kolom bayar di dokumen PO tidak pernah
+    diisi sejak pembayaran lewat tagihan; pembayaran PO lama (sebelum itu) tetap ikut "Sudah dibayar"."""
+    from services.vendor_bill_service import AP_BILL_STATUSES
+
+    def nol(p: str) -> Dict[str, Any]:
+        return {"$ifNull": [p, 0]}
+    total = {"$cond": [{"$gt": [nol("$$b.grand_total"), 0]}, "$$b.grand_total", nol("$$b.total_amount")]}
+    tutup = {"$add": [nol("$$b.amount_paid"), nol("$$b.ap_variance_closed")]}
+    return [
+        {"$lookup": {"from": "vendor_bills", "localField": "id", "foreignField": "po_id", "as": "_vb"}},
+        {"$addFields": {"_vb": {"$filter": {"input": "$_vb", "as": "b",
+                                            "cond": {"$in": ["$$b.status", sorted(AP_BILL_STATUSES)]}}}}},
+        {"$addFields": {"_vb": {"$map": {"input": "$_vb", "as": "b", "in": {
+            "total": total, "tutup": tutup, "bayar": nol("$$b.amount_paid"),
+            "sisa": {"$max": [{"$subtract": [total, tutup]}, 0]}}}}}},
+        {"$addFields": {
+            "billed_total": {"$round": [{"$sum": "$_vb.total"}, 2]},
+            "outstanding": {"$round": [{"$sum": "$_vb.sisa"}, 2]}, "_tutup": {"$sum": "$_vb.tutup"},
+            "amount_paid": {"$round": [{"$add": [nol("$amount_paid"), {"$sum": "$_vb.bayar"}]}, 2]}}},
+        {"$addFields": {"payment_status": {"$switch": {"branches": [
+            {"case": {"$and": [{"$lte": ["$billed_total", 0.01]}, {"$lte": ["$amount_paid", 0.01]}]}, "then": "unbilled"},
+            {"case": {"$lte": ["$outstanding", 0.01]}, "then": "paid"},
+            {"case": {"$lte": ["$_tutup", 0.01]}, "then": "unpaid"}], "default": "partial"}}}},
+        {"$project": {"_vb": 0, "_tutup": 0}}]
+
+
 def _movement_report_stages() -> List[Dict[str, Any]]:
     """ADAPTASI P2 — tahap kolom turunan mutasi (satu aturan dengan Laporan Mutasi)."""
     from services.movement_report_service import tahap_ekspor
@@ -64,7 +92,7 @@ def _movement_report_hook_paths() -> List[str]:
 
 DATASETS: List[Dict[str, Any]] = [
     {"id": "sales_orders", "label": "Pesanan Penjualan (SO)", "group": "Penjualan", "collection": "sales_orders",
-     "grain": "1 baris = 1 pesanan", "key": "id", "perm": ("order", "view"), "owner_scope": "sales_order",
+     "grain": "1 baris = 1 pesanan", "key": "id", "perm": ("order", "view"), "owner_scope": "sales_orders",
      "date_fields": [C("created_at", "Tanggal pesanan dibuat", "datetime"),
                      C("delivery_date", "Tanggal kirim diminta", "date"),
                      C("delivered_at", "Tanggal terkirim", "datetime")],
@@ -79,11 +107,11 @@ DATASETS: List[Dict[str, Any]] = [
                  C("paid_total", "Sudah dibayar", "money"), C("created_at", "Dibuat", "datetime"),
                  C("delivery_date", "Tgl kirim diminta", "date"), C("delivered_at", "Terkirim", "datetime"),
                  C("entity_id", "ID badan usaha")],
-     "search_fields": ["number", "customer_name", "sales_name"],
+     "search_fields": ["number", "customer_name", "sales_name", "items.sku", "items.product_name"],   # = GET /sales-orders
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "sales_order_items", "label": "Baris Pesanan Penjualan", "group": "Penjualan", "collection": "sales_orders",
      "grain": "1 baris = 1 item SO (nilai item tidak dikalikan pembayaran/pengiriman)", "key": "id",
-     "unwind": "items", "perm": ("order", "view"), "owner_scope": "sales_order",
+     "unwind": "items", "perm": ("order", "view"), "owner_scope": "sales_orders",
      "date_fields": [C("created_at", "Tanggal pesanan dibuat", "datetime"),
                      C("delivered_at", "Tanggal terkirim", "datetime")],
      "columns": [C("number", "No. SO"), C("status", "Status SO"), C("customer_name", "Pelanggan"),
@@ -100,14 +128,14 @@ DATASETS: List[Dict[str, Any]] = [
                  [C("color", "Warna"), C("grade", "Grade", vis="grade"), C("fabric_type", "Jenis kain"), *DESIGN_COLS],
                  perm=("product", "view")), CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "customers", "label": "Pelanggan", "group": "Penjualan", "collection": "customers",
-     "grain": "1 baris = 1 pelanggan", "key": "id", "perm": ("customer", "view"), "owner_scope": "customer",
+     "grain": "1 baris = 1 pelanggan", "key": "id", "perm": ("customer", "view"), "owner_scope": "customers",
      "date_fields": [C("created_at", "Tanggal didaftarkan", "datetime")],
      "columns": [C("code", "Kode"), C("name", "Nama toko / brand"), C("type", "Tipe"), C("segment", "Segmen"), C("city", "Kota"),
                  C("pic_name", "PIC"), C("phone", "Telepon"), C("email", "Email"), C("status", "Status"),
                  C("created_at", "Didaftarkan", "datetime"), C("entity_id", "ID badan usaha")],
      "joins": [ENTITY_JOIN()]},
     {"id": "sales_returns", "label": "Retur Penjualan", "group": "Penjualan", "collection": "sales_returns",
-     "grain": "1 baris = 1 dokumen retur", "key": "id", "perm": ("sales_return", "view"), "owner_scope": "created_by",
+     "grain": "1 baris = 1 dokumen retur", "key": "id", "perm": ("sales_return", "view"), "owner_scope": "sales_returns",
      "date_fields": [C("created_at", "Tanggal retur dibuat", "datetime")],
      "columns": [C("number", "No. retur"), C("order_number", "No. SO"), C("customer_name", "Pelanggan"),
                  C("status", "Status"), C("return_type", "Jenis retur"), C("total_amount", "Nilai retur", "money"),
@@ -115,14 +143,14 @@ DATASETS: List[Dict[str, Any]] = [
      "search_fields": ["number", "customer_name", "order_number"],   # = routers/sales_returns.py (FIX-4)
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "special_orders", "label": "Pesanan Khusus", "group": "Penjualan", "collection": "special_orders",
-     "grain": "1 baris = 1 pesanan khusus", "key": "id", "perm": ("order", "view"), "owner_scope": "created_by",
+     "grain": "1 baris = 1 pesanan khusus", "key": "id", "perm": ("order", "view"),
      "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
      "columns": [C("number", "No."), C("status", "Status"), C("customer_name", "Pelanggan"),
                  C("total_amount", "Nilai", "money"), C("expected_delivery", "Perkiraan kirim", "date"),
                  C("created_at", "Dibuat", "datetime"), C("entity_id", "ID badan usaha")],
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},
     {"id": "shipments", "label": "Pengiriman (Surat Jalan)", "group": "Gudang & Logistik", "collection": "shipments",
-     "grain": "1 baris = 1 surat jalan per produk", "key": "id", "perm": ("order", "view"), "owner_scope": "via_order",
+     "grain": "1 baris = 1 surat jalan per produk", "key": "id", "perm": ("order", "view"), "owner_scope": "shipments",
      "date_fields": [C("created_at", "Tanggal SJ dibuat", "datetime")],
      "columns": [C("shipment_no", "No. SJ"), C("order_number", "No. SO"), C("status", "Status"),
                  C("warehouse_name", "Gudang"), C("product_name", "Produk"), C("sku", "SKU"),
@@ -221,6 +249,7 @@ DATASETS: List[Dict[str, Any]] = [
                ENTITY_JOIN()]},
     {"id": "products", "label": "Produk & Varian", "group": "Master", "collection": "products",
      "grain": "1 baris = 1 SKU", "key": "id", "perm": ("product", "view"),
+     "owner_open": "Daftar barang terbuka untuk semua yang berizin; tanda eksklusif tampil di sana juga",
      "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
      "columns": [C("sku", "SKU"), C("name", "Nama"), C("category", "Kategori"), C("color", "Warna"),
                  C("grade", "Grade", vis="grade"), C("stage", "Tahap"), C("fabric_type", "Jenis kain"),
@@ -267,10 +296,12 @@ DATASETS: List[Dict[str, Any]] = [
                      C("payment_due_date", "Jatuh tempo", "date")],
      "columns": [C("po_number", "No. PO"), C("status", "Status"), C("supplier_name", "Pemasok"),
                  C("warehouse_name", "Gudang tujuan"), C("po_type", "Jenis PO"),
-                 C("grand_total", "Total", "money"), C("amount_paid", "Sudah dibayar", "money"),
+                 C("grand_total", "Total", "money"), C("billed_total", "Sudah ditagih", "money"),
+                 C("amount_paid", "Sudah dibayar", "money"),
                  C("outstanding", "Sisa hutang", "money"), C("payment_status", "Status bayar"),
                  C("created_at", "Dibuat", "datetime"), C("expected_delivery_date", "Perkiraan datang", "date"),
                  C("entity_id", "ID badan usaha")],
+     "stages": _hutang_po_stages(),
      "joins": [SUPPLIER_JOIN, ENTITY_JOIN()]},
     {"id": "vendor_bills", "label": "Tagihan Pemasok", "group": "Keuangan", "collection": "vendor_bills",
      "grain": "1 baris = 1 tagihan", "key": "id", "perm": ("vendor_bill", "view"),
@@ -300,7 +331,7 @@ DATASETS: List[Dict[str, Any]] = [
      "joins": [SUPPLIER_JOIN, ENTITY_JOIN()]},
     {"id": "ar_receipts", "label": "Uang Masuk (Kwitansi AR)", "group": "Keuangan", "collection": "ar_receipts",
      "grain": "1 baris = 1 kwitansi (kas diterima, bukan penjualan)", "key": "id", "perm": ("ar_receipt", "view"),
-     "owner_scope": "created_by",
+     "owner_scope": "ar_receipts",
      "date_fields": [C("receipt_date", "Tanggal terima uang", "datetime"),
                      C("created_at", "Tanggal dicatat", "datetime")],
      "columns": [C("number", "No. kwitansi"), C("customer_name", "Pelanggan"), C("method", "Metode"),
@@ -385,7 +416,7 @@ DATASETS: List[Dict[str, Any]] = [
      "joins": [ENTITY_JOIN()]},
     {"id": "design_requests", "label": "Permintaan Desain", "group": "Produk & Desain", "collection": "design_requests",
      "grain": "1 baris = 1 permintaan desain", "key": "id", "perm": ("design_request", "view"),
-     "owner_scope": "design",
+     "owner_scope": "design_requests",
      "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
      "columns": [C("number", "No."), C("status", "Status"), C("target_type", "Tujuan"),
                  C("customer_name", "Pelanggan"), C("so_number", "No. SO"), C("assigned_name", "Desainer"),

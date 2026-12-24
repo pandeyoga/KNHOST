@@ -11,7 +11,8 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
-from entity_scope import entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
+from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from schemas import ProcessRecipeCreate, ForecastPreviewIn, GenericPatch
 from services.process_recipe_service import compute_forecast
 
@@ -89,7 +90,7 @@ async def create_recipe(payload: ProcessRecipeCreate, request: Request) -> Dict[
         "aux_cost_default": float(payload.aux_cost_default or 0),
         "formula": (payload.formula or "").strip(),
         "notes": payload.notes,
-        "entity_id": payload.entity_id or ctx.active_entity_id,
+        "entity_id": resolve_requested_entity(ctx, payload.entity_id),   # G1-E — PT di luar penugasan → 403
         "status": "active",
         "created_by": payload.created_by or actor.get("name", ""),
         "created_at": now_iso(),
@@ -103,9 +104,7 @@ async def create_recipe(payload: ProcessRecipeCreate, request: Request) -> Dict[
 @router.patch("/process-recipes/{recipe_id}")
 async def update_recipe(recipe_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "process_recipe", "update")
-    rec = await db.process_recipes.find_one({"id": recipe_id}, {"_id": 0})
-    if not rec:
-        raise HTTPException(status_code=404, detail="Resep tidak ditemukan")
+    await owner_scope.ambil_dokumen(request, "process_recipes", recipe_id, tidak_ada="Resep tidak ditemukan")
     updates = {k: v for k, v in (payload.data or {}).items() if k in _ALLOWED}
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
@@ -126,9 +125,7 @@ async def update_recipe(recipe_id: str, payload: GenericPatch, request: Request)
 @router.delete("/process-recipes/{recipe_id}")
 async def deactivate_recipe(recipe_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "process_recipe", "delete")
-    rec = await db.process_recipes.find_one({"id": recipe_id}, {"_id": 0})
-    if not rec:
-        raise HTTPException(status_code=404, detail="Resep tidak ditemukan")
+    await owner_scope.ambil_dokumen(request, "process_recipes", recipe_id, tidak_ada="Resep tidak ditemukan")
     updated = await db.process_recipes.find_one_and_update(
         {"id": recipe_id}, {"$set": {"status": "inactive", "updated_at": now_iso()}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)

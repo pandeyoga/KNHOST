@@ -89,6 +89,12 @@ async def _resolve_root(doc_id: str) -> Dict[str, Any]:
     return {}
 
 
+async def retur_pelanggan(doc_id: str) -> Optional[Dict[str, Any]]:
+    """Retur pelanggan di akar rantai `doc_id`; `None` bila rantainya tidak berasal dari retur pelanggan."""
+    akar = await _resolve_root(doc_id)
+    return akar if akar.get("id") else None
+
+
 async def chain(doc_id: str, viewer_entity_ids: Optional[List[str]] = None,
                 cross_entity: bool = False) -> Dict[str, Any]:
     """Rantai retur lengkap + keadaan fisik barangnya sekarang.

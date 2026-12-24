@@ -3,16 +3,22 @@
  * - Balances (proyeksi) per product × warehouse × OWNER
  * - Rolls tab: daftar roll fisik (SSOT) + Pegging/Earmark (soft hold ke customer, KN_15)
  * - Owner filter mengikuti Entity Switcher global (selectedEntity)
- * - Mutasi = Laporan Mutasi (ADAPTASI P2: `MovementReport`) · panel baris saldo = Kartu Stok (`StockCardPanel`)
+ * - Mutasi = Laporan Mutasi (ADAPTASI P2: `MovementReport`) · baris saldo = jendela Kartu Stok (`StockCardPanel`)
  * - initial-stock (roll) form
  *
  * Sub-components live in ./inventory/ (kept under file-size limits per KN_02).
  */
-import FilterChips from "../../components/FilterChips";   // saklar tampilan roll baku
+import Button, { IconButton } from "../../components/Button";
+import DetailModal from "../../components/DetailModal";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import ListToolbar from "../../components/ListToolbar";
+import PageTabs from "../../components/PageTabs";
+import SearchInput from "../../components/SearchInput";
 import { useState, useMemo } from "react";
 import useFocusDoc from "../../hooks/useFocusDoc";
 import RollJourneyPopup from "./RollJourneyPopup";
-import { BarChart2, Plus, History, RefreshCw, Layers, Building2, Anchor, PackagePlus } from "lucide-react";
+import { Plus, RefreshCw, PackagePlus } from "lucide-react";
 import { parseDecimal } from "../../utils/decimalInput";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
@@ -38,7 +44,6 @@ import ErrorNotice from "../../components/ErrorNotice";
 import PaginationBar from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
-import { SearchInput } from "../../components/ListPageParts";   // FIX-8 — satu kotak cari baku
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
@@ -157,7 +162,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
   const { balances, balancesTotal, lowSummary, peggedRolls, loading, error, setError, fetchBalances } =
     useStockBalances({ ownerParams, selectedEntity, tab });
   const rollsPaged = usePagedList("/inventory/rolls", {
-    pageSize: 100, params: rollParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true,
+    pageSize: 20, params: rollParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true,
     enabled: tab === "rolls" && !pegOnly && rollView === "list",
   });
 
@@ -253,9 +258,9 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
   // saringan gudang/cari). Penanda baris "rendah" di tabel tetap per gudang. Cadangan bila server belum menjawab: "—".
   const lowCount      = lowSummary ? lowSummary.count : "—";
 
-  const entityLabel = selectedEntity === "all"
-    ? "Semua Entitas"
-    : (entities.find(e => e.id === selectedEntity)?.short_name || "Entitas");
+  const jumlah = tab === "balances" ? `${filteredBalances.length} baris stok`
+    : tab === "rolls" && pegOnly ? `${formatQty(filteredPegged.length)} roll dipatok`
+      : tab === "rolls" && rollView === "list" ? <span data-testid="roll-check-total">{rollsPaged.loading && !rollsPaged.total ? "Memuat…" : `${formatQty(rollsPaged.total || 0)} roll`}</span> : "";
 
   return (
     <div data-testid="inventory-stock-view" className="flex flex-col gap-3">
@@ -264,7 +269,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
       <OpeningCostAlert refreshKey={balances} />
 
       {balancesTotal.truncated && (
-        <div data-testid="inventory-truncated-warning" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11.5px] text-amber-800">
+        <div data-testid="inventory-truncated-warning" className="rounded-lg bg-kn-warning-soft px-3 py-1.5 text-fs-12 text-kn-warning-text">
           Kartu ringkasan hanya menjumlahkan {balances.length.toLocaleString("id-ID")} dari {balancesTotal.total.toLocaleString("id-ID")} segmen stok
           — persempit dengan filter gudang/entitas untuk angka yang lengkap.
         </div>
@@ -278,96 +283,56 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
         availHint={lowSummary?.available_label || ""}
       />
 
-      {/* Owner context banner */}
-      <div className="flex items-center gap-2 rounded-lg bg-[#EEF2FF] border border-[#E0E7FF] px-3 py-1.5" data-testid="inventory-owner-context">
-        <Building2 size={13} className="text-[#4338CA]" />
-        <span className="text-[11.5px] text-[#4338CA]">
-          Konteks kepemilikan: <strong>{entityLabel}</strong>
-          <span className="text-[#6B6B73] ml-1">— angka stok dihitung dari roll fisik. Pemesanan mengunci roll, bukan angka total.</span>
-        </span>
-      </div>
+      {/* Tiga isi berbeda = tab; saringan = dropdown di satu bilah (rancangan Des 2026). PT aktif sudah tertulis di bilah atas. */}
+      <PageTabs testId="inventory-tabs" value={tab} onChange={setTab} ariaLabel="Isi layar stok" tabs={[
+        { key: "balances", label: "Saldo", testId: "inventory-tab-balances" },
+        { key: "rolls", label: "Roll", testId: "inventory-tab-rolls" },
+        { key: "ledger", label: "Mutasi", testId: "inventory-tab-ledger" },
+      ]} />
 
-      {/* Search Bar — FIX-8: kotak cari baku (dulu isian buatan layar dengan tombol hapus tanpa label) */}
-      <SearchInput testId="inventory-search-input" value={searchQuery} onChange={setSearchQuery}
-        placeholder={tab === "ledger" ? "Cari nomor roll, nomor dokumen, lot…" : "Cari SKU, produk, gudang, lot, roll, pemilik..."} />
-
-      {/* Warehouse filter + tabs + actions */}
-      <div className="flex flex-wrap items-center gap-2">
-        {/* M25 (pemilik 16 Nov) — deret chip gudang bergulir mendatar → dropdown (pola UI: "dropdown untuk memilih"). */}
-        <div className="w-full sm:w-64" data-testid="inventory-warehouse-filters">
-          <KNSelect data-testid="inventory-warehouse-select" value={warehouseFilter} onValueChange={setWarehouseFilter}
+      <ListToolbar testId="inventory-toolbar" count={jumlah}
+        actions={(
+          <>
+            <HelpTip testId="inventory-help" text="Angka stok dihitung dari roll fisik; pemesanan mengunci roll, bukan angka total. Roll yang dipatok untuk satu pelanggan tidak ikut dialokasikan ke pelanggan lain." />
+            <IconButton icon={RefreshCw} label="Muat ulang" onClick={handleRefresh} testId="inventory-refresh" />
+            {tab === "balances" && (
+              <ExportMenu dataset="inventory_balances" label="saldo-stok" locationView testId="balances-export"
+                filters={[warehouseFilter !== "all" && ["warehouse_id", "eq", warehouseFilter]]} search={searchQuery} />
+            )}
+            {tab === "rolls" && !pegOnly && (
+              <SavedViewsMenu sv={rollSv} testId="roll-views" columns={rollView === "list" ? ROLL_OPTIONAL_COLUMNS : []}
+                hidden={hiddenCols} onColumnsChange={setHiddenCols} shareRoles={ROLE_OPTIONS} shareEntities={shareEntities} />
+            )}
+            {/* PR-T5 — izin yang memang diperiksa `POST /inventory/initial-stock`. */}
+            {can(user?.permissions || {}, "product", "create") && (
+              <Button jenis="utama" icon={Plus} onClick={openStockForm} testId="add-stock-button">Tambah stok</Button>
+            )}
+          </>
+        )}>
+        <SearchInput testId="inventory-search-input" value={searchQuery} onChange={setSearchQuery}
+          placeholder={tab === "ledger" ? "Cari nomor roll, dokumen, atau lot" : "Cari SKU, produk, lot, atau nomor roll"} />
+        {/* M25 (pemilik 16 Nov) — gudang dipilih lewat dropdown. */}
+        <span data-testid="inventory-warehouse-filters">
+          <KNSelect data-testid="inventory-warehouse-select" className="field w-auto" value={warehouseFilter} onValueChange={setWarehouseFilter}
             aria-label="Saring gudang" searchable={warehouses.length > 8}
-            options={[{ value: "all", label: `Semua gudang (${warehouses.length})` },
+            options={[{ value: "all", label: "Semua gudang" },
               ...warehouses.map((wh) => ({ value: wh.id, label: wh.name || wh.city || wh.code || "Gudang tanpa nama" }))]} />
-        </div>
-        {/* View tab toggle */}
-        <div className="ml-auto flex items-center gap-1 rounded-lg border border-[#E5E5EA] p-0.5 bg-white">
-          <button onClick={() => setTab("balances")} data-testid="inventory-tab-balances"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${tab === "balances" ? "bg-[#007AFF] text-white" : "text-[#6B6B73]"}`}>
-            <BarChart2 size={11} /> Stok
-          </button>
-          <button onClick={() => setTab("rolls")} data-testid="inventory-tab-rolls"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${tab === "rolls" ? "bg-[#007AFF] text-white" : "text-[#6B6B73]"}`}>
-            <Layers size={11} /> Roll
-          </button>
-          <button onClick={() => setTab("ledger")} data-testid="inventory-tab-ledger"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${tab === "ledger" ? "bg-[#007AFF] text-white" : "text-[#6B6B73]"}`}>
-            <History size={11} /> Mutasi
-          </button>
-        </div>
-        <button onClick={handleRefresh} data-testid="inventory-refresh" className="p-1.5 rounded-lg border border-[#E5E5EA] text-[#6B6B73] hover:bg-[#FAFBFC]">
-          <RefreshCw size={13} />
-        </button>
-        {/* PR-T5 — izin yang memang diperiksa `POST /inventory/initial-stock` (dulu `inventory.create`, tidak diperiksa server). */}
-        {can(user?.permissions || {}, "product", "create") && (
-          <button onClick={openStockForm} data-testid="add-stock-button"
-            className="primary-button flex items-center gap-1.5 !px-3 !py-1.5 !text-[12px]">
-            <Plus size={12} /> Tambah Stok
-          </button>
+        </span>
+        {tab === "rolls" && (
+          <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="inventory-rolls"
+                      allowed={user?.allowed_line_codes} testId="rolls-line-filter" />
         )}
-      </div>
-
-      {/* FASE L — penyaring lini (tab Roll). Ditaruh di atas bilah pegging supaya
-          urutan penyaringnya sama dengan cara orang gudang berpikir: lini → peg. */}
-      {tab === "rolls" && (
-        <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="inventory-rolls"
-                    allowed={user?.allowed_line_codes} testId="rolls-line-filter" />
-      )}
-
-      {/* Pegging filter bar — hanya saat tab Rolls */}
-      {tab === "rolls" && (
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-[#FBF7FF] border border-[#EFE3FB] px-3 py-1.5" data-testid="rolls-pegging-bar">
-          <span className="flex items-center gap-1.5 text-[11.5px] text-[#6B219A]">
-            <Anchor size={13} className="text-[#6B219A]" />
-            <strong className="tabular-nums" data-testid="pegging-count">{peggedScoped.length}</strong> roll dipatok (ditahan lunak)
-            <span className="text-[#9A6BC0]">— roll yang di-peg dikecualikan dari alokasi customer lain.</span>
-          </span>
-          <button
-            data-testid="pegging-only-toggle"
-            onClick={() => setPegOnly(v => !v)}
-            className={`rounded-full px-3 py-1 text-[11px] font-semibold whitespace-nowrap transition-all ${pegOnly ? "bg-[#6B219A] text-white" : "bg-white border border-[#D6CCF0] text-[#6B219A] hover:bg-[#F6EDFF]"}`}>
-            {pegOnly ? "Tampilkan Semua Roll" : "Hanya yang Di-peg"}
-          </button>
-        </div>
-      )}
-
-      {tab === "rolls" && !pegOnly && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#FAFBFC] border border-[#EFF0F2] px-3 py-1.5"
-          data-testid="roll-check-filter-bar">
-          <span className="text-[11px] font-semibold text-[#6B6B73]">Status cek</span>
-          <div className="w-[230px]">
-            <KNSelect data-testid="roll-check-filter" className="field !h-8 !text-[11.5px]"
-              value={checkFilter} onValueChange={setCheckFilter} options={ROLL_CHECK_FILTERS} placeholder="Semua status cek" />
-          </div>
-          <SavedViewsMenu sv={rollSv} testId="roll-views" columns={rollView === "list" || pegOnly ? ROLL_OPTIONAL_COLUMNS : []}
-            hidden={hiddenCols} onColumnsChange={setHiddenCols} shareRoles={ROLE_OPTIONS} shareEntities={shareEntities} />
-          {/* Integrasi FIX-5 × FIX-8 — saklar tampilan memakai FilterChips baku (dulu tombol primary/secondary buatan
-              sendiri, G-UI page_tabs); jumlah tidak tampil "0 roll" selama memuat (UI-50). */}
-          <FilterChips className="ml-auto" ariaLabel="Tampilan roll" testId="roll-view-toggle" chipTestId={(k) => `roll-view-${k}`}
-            value={rollView} onChange={chooseRollView} options={[{ key: "group", label: "Kelompok" }, { key: "list", label: "Daftar" }]} />
-          {rollView === "list" && <span className="text-[11px] text-[#8E8E93]" data-testid="roll-check-total">{rollsPaged.loading && !rollsPaged.total ? "Memuat…" : `${rollsPaged.total || 0} roll`}</span>}
-        </div>
-      )}
+        {tab === "rolls" && !pegOnly && (
+          <KNSelect data-testid="roll-check-filter" aria-label="Status cek" className="field w-auto"
+            value={checkFilter} onValueChange={setCheckFilter} options={ROLL_CHECK_FILTERS} placeholder="Semua status cek" />
+        )}
+        {tab === "rolls" && (
+          <FilterSelect testId="roll-tampilan" ariaLabel="Tampilan roll" value={pegOnly ? "pegged" : rollView}
+            onChange={(v) => { setPegOnly(v === "pegged"); if (v !== "pegged") chooseRollView(v); }}
+            options={[{ key: "list", label: "Semua roll" }, { key: "group", label: "Dikelompokkan per produk" },
+              { key: "pegged", label: "Hanya yang dipatok", count: peggedScoped.length }]} />
+        )}
+      </ListToolbar>
 
       {/* FASE P5 — form stok awal jadi POP-UP: tabel stok di belakang tetap terlihat.
           Dulu kartunya menyelip di tengah halaman & mendorong tabel ke bawah. */}
@@ -399,14 +364,9 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
         />
       </FormModal>
 
-      {/* MAIN CONTENT — 2 panel */}
-      <div className={`grid grid-cols-1 gap-3 ${selectedRow && tab === "balances" ? "lg:grid-cols-[1fr_340px]" : ""}`}>
+      <div className="grid grid-cols-1 gap-3">
         {tab === "balances" && (
-          <div className="flex flex-col gap-2">
-            <div className="kn-list-toolbar justify-end">
-              <ExportMenu dataset="inventory_balances" label="saldo-stok" locationView testId="balances-export"
-                filters={[warehouseFilter !== "all" && ["warehouse_id", "eq", warehouseFilter]]} search={searchQuery} />
-            </div>
+          <div className="min-w-0">
             <BalancesTable
               loading={loading}
               error={balances.length ? null : error || null}
@@ -425,7 +385,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
         )}
 
         {tab === "rolls" && (pegOnly || rollView === "list") && (
-          <div className="flex flex-col gap-2">
+          <div className="min-w-0">
             <RollsTable
               loading={rollsLoading}
               rolls={rollsToShow}
@@ -439,29 +399,29 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
               onUnpeg={handleUnpeg}
               busyRollId={pegBusyId} freshIds={pegOnly ? null : rollsPaged.freshIds}
               onChanged={() => rollsPaged.refresh()}
+              footer={pegOnly ? null : (
+                <PaginationBar
+                  testId="rolls-pager"
+                  label="roll"
+                  page={rollsPaged.page}
+                  pageSize={rollsPaged.pageSize}
+                  total={rollsPaged.total}
+                  hasMore={rollsPaged.hasMore}
+                  loading={rollsPaged.loading}
+                  onPrev={rollsPaged.prev}
+                  onNext={rollsPaged.next}
+                  onFirst={() => rollsPaged.setPage(1)}
+                  onLast={() => rollsPaged.setPage(rollsPaged.totalPages)}
+                  onPageSize={rollsPaged.setPageSize}
+                  exportConfig={{ columns: ROLL_CSV_COLUMNS, rows: rollsPaged.items,
+                    fetchAll: rollsPaged.fetchAll, filename: "roll-persediaan" }}
+                  exportSpec={{ dataset: "inventory_rolls", label: "roll-persediaan", locationView: true, search: searchQuery,
+                    filters: [warehouseFilter !== "all" && ["warehouse_id", "eq", warehouseFilter],
+                      lineFilter && ["line_code", "eq", lineFilter]],
+                    unsupported: checkFilter ? "Saringan cek MDQ/4-point belum bisa diikuti berkas Excel — kosongkan saringan itu atau pakai CSV." : "" }}
+                />
+              )}
             />
-            {!pegOnly && (
-              <PaginationBar
-                testId="rolls-pager"
-                label="roll"
-                page={rollsPaged.page}
-                pageSize={rollsPaged.pageSize}
-                total={rollsPaged.total}
-                hasMore={rollsPaged.hasMore}
-                loading={rollsPaged.loading}
-                onPrev={rollsPaged.prev}
-                onNext={rollsPaged.next}
-                onFirst={() => rollsPaged.setPage(1)}
-                onLast={() => rollsPaged.setPage(rollsPaged.totalPages)}
-                onPageSize={rollsPaged.setPageSize}
-                exportConfig={{ columns: ROLL_CSV_COLUMNS, rows: rollsPaged.items,
-                  fetchAll: rollsPaged.fetchAll, filename: "roll-persediaan" }}
-                exportSpec={{ dataset: "inventory_rolls", label: "roll-persediaan", locationView: true, search: searchQuery,
-                  filters: [warehouseFilter !== "all" && ["warehouse_id", "eq", warehouseFilter],
-                    lineFilter && ["line_code", "eq", lineFilter]],
-                  unsupported: checkFilter ? "Saringan cek MDQ/4-point belum bisa diikuti berkas Excel — kosongkan saringan itu atau pakai CSV." : "" }}
-              />
-            )}
           </div>
         )}
 
@@ -473,25 +433,14 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
         )}
 
         {selectedRow && tab === "balances" && (
+          <DetailModal onClose={() => setSelectedRow(null)} size="md" label="Kartu stok" testId="stock-card">
           <StockCardPanel key={selectedRow.id} balance={selectedRow} productId={selectedRow.product_id}
             sku={selectedRow.sku} productName={selectedRow.product_name} warehouseId={selectedRow.warehouse_id}
             warehouseName={selectedRow.warehouse_name} entityId={selectedRow.owner_entity_id}
             perms={user?.permissions || {}} onClose={() => setSelectedRow(null)} />
+          </DetailModal>
         )}
       </div>
-
-      {/* Empty-state hints */}
-      {!loading && tab === "balances" && filteredBalances.length === 0 && searchQuery ? (
-        <p data-testid="inventory-no-results" className="text-center text-[12px] text-[#6B6B73] py-2">
-          Tidak ada hasil untuk "{searchQuery}"
-        </p>
-      ) : null}
-
-      {!loading && tab === "rolls" && pegOnly && peggedScoped.length === 0 ? (
-        <p data-testid="pegging-empty" className="text-center text-[12px] text-[#6B6B73] py-2">
-          Belum ada roll yang di-pegging untuk {entityLabel}.
-        </p>
-      ) : null}
 
       <WarehouseStructure warehouses={warehouses} loading={loading} />
 

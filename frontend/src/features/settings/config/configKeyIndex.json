@@ -39,6 +39,11 @@
      "id": "pelanggan",
      "label": "Data pelanggan",
      "advanced": false
+    },
+    {
+     "id": "ekatalog",
+     "label": "E-katalog untuk pelanggan",
+     "advanced": false
     }
    ]
   },
@@ -3028,6 +3033,18 @@
   "pelanggan.verifikasi_sebelum_order": [
    "penjualan",
    "pelanggan"
+  ],
+  "ekatalog.berlaku_hari": [
+   "penjualan",
+   "ekatalog"
+  ],
+  "ekatalog.maks_artikel": [
+   "penjualan",
+   "ekatalog"
+  ],
+  "ekatalog.batas_buka_per_menit": [
+   "penjualan",
+   "ekatalog"
   ],
   "inventory.bs_makloon_nilai_nol": [
    "stok",

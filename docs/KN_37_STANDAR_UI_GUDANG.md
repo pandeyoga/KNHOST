@@ -67,7 +67,7 @@ isian: `--r-md`) · `14` (kartu, modal: `--r-lg`, `--radius` shadcn kini 14 px) 
 ## 3. Ukuran & densitas — WAJIB
 | | Desktop "ringkas" | HP "nyaman" (C72) |
 |---|---|---|
-| Tombol & isian | 36 px bawaan (`--control-h`), 32 px kecil (`btn-sm`) | **≥ 48 px** (`btn-touch`, `kn-input-touch`), teks 16 px |
+| Tombol & isian | 36 px bawaan (`--control-h`), 28 px kecil di dalam baris tabel (`btn-sm`) | **≥ 48 px** (`btn-touch`, `kn-input-touch`), teks 16 px |
 | Aksi utama | satu per halaman/dialog | **56 px** lebar penuh (`btn-touch btn-primary-cta`) |
 | Target minimum | 24 × 24 px (WCAG 2.5.8) | **48 × 48 px**, jarak ≥ 8 px (ikon app bar: tampak 40, area sentuh 48 via `::after`) |
 | Chip | 28 px | `kn-chip-touch` ≥ 48 px area sentuh |
@@ -76,7 +76,7 @@ isian: `--r-md`) · `14` (kartu, modal: `--r-lg`, `--radius` shadcn kini 14 px) 
 ## 4. Tombol — WAJIB (G-UI-04, K-B1-06)
 * Kelas resmi: `primary-button` · `secondary-button` · `danger-button` · `ghost-button` · `icon-button` · `link-button`
   (alias lama `btn-primary/btn-secondary/btn-danger` setara). shadcn `<Button>` **tidak** wajib (pemakaian nyata ±0).
-* Ukuran hanya lewat pengubah resmi (`styles/standard.css`): **`btn-sm`** (desktop kecil, ≥ 32 px, 12 px) dan
+* Ukuran hanya lewat pengubah resmi (`styles/standard.css`): **`btn-sm`** (desktop kecil di dalam baris tabel, ≥ 28 px, 12 px) dan
   **`btn-touch`** (HP, ≥ 48 px, 16 px) + `btn-primary-cta` (56 px). `!py-*`, `!h-*`, `!text-*` di atas kelas tombol baku
   **dilarang** (ratchet `btn_force`). `<button>` berkelas Tailwind sendiri dilarang di kode baru (ratchet `btn_custom`).
 * Aksi merusak: `danger-button` + `askConfirm`; dijauhkan dari aksi utama di HP.

@@ -159,7 +159,7 @@ describe("UI-23 — aplikasi HP sopir = Pengiriman saja", () => {
     expect(host.querySelector('[data-testid="stub-driver-today"]')).not.toBeNull();
     expect(host.textContent).not.toMatch(/Permission ditolak/);
     const tabs = [...host.querySelectorAll('[data-testid^="mobile-tab-btn-"]')].map((b) => b.getAttribute("data-testid"));
-    expect(tabs).toEqual(["mobile-tab-btn-delivery", "mobile-tab-btn-more"]);
+    expect(tabs).toEqual(["mobile-tab-btn-delivery", "mobile-tab-btn-kiriman", "mobile-tab-btn-more"]);   // Des 2026 — Hari ini · Semua · Lainnya
   });
 });
 

@@ -18,6 +18,7 @@ import { StagePill, SubStatusChips } from "../../../components/SoStatusBadges";
 import { hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
+import { teksAlamat } from "../../../utils/alamatPelanggan";
 
 const FILTERS = [
   { id: "all", label: "Semua" },
@@ -154,7 +155,7 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                     </div>
                     {o.fulfillment_method === "ambil"
                       ? <p className="mt-1.5 text-[11px] m-muted" data-testid={`mobile-order-pickup-${o.id}`}>Diambil di {tempatPesanan(o).lokasi || "gudang"}{o.pickup_date ? ` · ${o.pickup_date}` : ""}</p>
-                      : o.shipping_address && <p className="mt-1.5 text-[11px] m-muted">Kirim ke: {o.shipping_address.recipient_name || ""} · {o.shipping_address.address || ""}{o.shipping_address.city ? `, ${o.shipping_address.city}` : ""}</p>}
+                      : o.shipping_address && <p className="mt-1.5 text-fs-12 m-muted">{teksAlamat(o.shipping_address) ? `Kirim ke: ${[o.shipping_address.recipient_name, teksAlamat(o.shipping_address)].filter(Boolean).join(" · ")}` : "Alamat kirim belum diisi"}</p>}
                     {tempatPesanan(o).kota && <p className="text-[11px] m-muted" data-testid={`mobile-order-city-${o.id}`}>Lokasi: {tempatPesanan(o).kota}</p>}
                     {o.payment_term_name && <p className="text-[11px] m-muted">Termin: {o.payment_term_name}</p>}
                     {user && <div className="mt-2"><OrderLotApproval order={o} user={user} onChanged={onRefresh} testPrefix={`mobile-order-lot-${o.id}`} /></div>}

@@ -14,9 +14,11 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, current_user, audit
 from core_utils import new_id, now_iso, safe_doc
+from domain_registry import is_valid, kanon
 from entity_scope import entity_ctx, resolve_list_scope
 from pagination import is_paged, get_page_params, fetch_page, envelope
 from schemas_hr_tracking import PositionInput, VisitCheckIn, VisitCheckOut
+from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import tracking_service as trk
 logger = logging.getLogger(__name__)
 
@@ -222,9 +224,30 @@ async def visit_check_in(payload: VisitCheckIn, request: Request) -> Dict[str, A
     return safe_doc(doc)
 
 
+async def _hasil_kunjungan(request: Request, visit: Dict[str, Any], payload: VisitCheckOut) -> Dict[str, Any]:
+    """G1-C — hasil kunjungan yang disimpan. Pesanan dikenali dari id atau nomornya, harus milik sales itu dan milik
+    pelanggan yang dikunjungi; belum ada pesanannya → boleh kosong."""
+    outcome = kanon("visit_outcome", payload.outcome) or "other"
+    if not is_valid("visit_outcome", outcome):
+        raise HTTPException(status_code=400, detail="Hasil kunjungan tidak dikenal. Pilih dari daftar.")
+    kosong = {"outcome": outcome, "linked_so_id": "", "linked_so_number": ""}
+    ref = (payload.linked_so_id or "").strip()
+    if outcome != "order" or not ref:
+        return kosong
+    ctx = await entity_ctx(request)
+    q: Dict[str, Any] = {"$or": [{"id": ref}, {"number": ref}]}
+    if visit.get("customer_id"):
+        q["customer_id"] = visit["customer_id"]
+    q = await owner_scope.saring_daftar("sales_orders", q, ctx, "all")   # G1-E — PT penugasan + pesanan miliknya
+    so = await db.sales_orders.find_one(q, {"_id": 0, "id": 1, "number": 1})
+    if not so:
+        raise HTTPException(status_code=400, detail="Pesanan itu tidak ditemukan untuk pelanggan yang dikunjungi.")
+    return {**kosong, "linked_so_id": so["id"], "linked_so_number": so.get("number", "")}
+
+
 @router.post("/hr/visits/{visit_id}/check-out")
 async def visit_check_out(visit_id: str, payload: VisitCheckOut, request: Request) -> Dict[str, Any]:
-    """Sales check-out (selesai kunjungan) + hasil."""
+    """Sales check-out (selesai kunjungan) + hasil (`visit_outcome`) + pesanan yang dihasilkan."""
     emp = await _emp_for_user(request)
     cur = safe_doc(await db.hr_visits.find_one({"id": visit_id}, {"_id": 0}))
     if not cur:
@@ -233,6 +256,7 @@ async def visit_check_out(visit_id: str, payload: VisitCheckOut, request: Reques
         raise HTTPException(status_code=403, detail="Bukan kunjungan Anda")
     if cur.get("status") != "ongoing":
         raise HTTPException(status_code=409, detail="Kunjungan sudah selesai.")
+    hasil = await _hasil_kunjungan(request, cur, payload)
     now = datetime.now(WIB)
     dur = 0
     try:
@@ -242,8 +266,7 @@ async def visit_check_out(visit_id: str, payload: VisitCheckOut, request: Reques
         logger.warning("[visit_check_out] efek samping gagal diabaikan: %s", exc)  # KN-C10
     updates = {
         "check_out": {"ts": now.isoformat(), "lat": payload.lat, "lon": payload.lon},
-        "status": "done", "duration_min": dur, "outcome": payload.outcome or "other",
-        "linked_so_id": payload.linked_so_id or "", "updated_at": now_iso(),
+        "status": "done", "duration_min": dur, **hasil, "updated_at": now_iso(),
     }
     if payload.notes:
         updates["notes"] = (cur.get("notes", "") + "\n" + payload.notes).strip()

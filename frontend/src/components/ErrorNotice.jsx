@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { apiErrorText } from "../utils/apiError";
 
 /**
@@ -41,22 +41,18 @@ export default function ErrorNotice({ message, onRetry, onDismiss, onAction, act
 
   if (!text) return null;
   return (
-    <div ref={ref} className="notice-bar danger" data-testid={testId}>
+    <div ref={ref} className="notice-bar danger" role="alert" data-testid={testId}>
       <span>{text}</span>
-      <span style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" }}>
+      <span className="kn-notice-actions">
         {onAction && actionLabel && (
-          <button type="button" data-testid={`${testId}-action`} onClick={onAction}
-            style={{ marginLeft: 0, fontWeight: 700 }}>
-            {actionLabel}
-          </button>
+          <button type="button" data-testid={`${testId}-action`} onClick={onAction}>{actionLabel}</button>
         )}
         {onRetry && (
-          <button type="button" data-testid={`${testId}-retry`} onClick={onRetry}
-            style={{ marginLeft: 0, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <RefreshCw size={12} /> Coba lagi
-          </button>
+          <button type="button" data-testid={`${testId}-retry`} onClick={onRetry}><RefreshCw size={14} aria-hidden="true" /> Coba lagi</button>
         )}
-        {onDismiss && <button type="button" aria-label="Tutup pesan" onClick={onDismiss} style={{ marginLeft: 0 }}>×</button>}
+        {onDismiss && (
+          <button type="button" aria-label="Tutup pesan" onClick={onDismiss}><X size={14} aria-hidden="true" /></button>
+        )}
       </span>
     </div>
   );

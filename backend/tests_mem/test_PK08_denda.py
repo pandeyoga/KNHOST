@@ -177,7 +177,9 @@ async def test_U06_hari_telat_tidak_ditagih_dua_kali(db):
 async def test_U07_tenggang_dipotong_sekali(db, kepala_admin, klien):
     from services import penalty_service as ps
     r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [
-        {"key": "ar.grace_days", "value": 7, "scope_type": "entity", "scope_id": E1, "reason": "uji PK-08"}]})
+        # G3-B (4d) — hari tenggang dibaca pada tanggal hitung (31 Jan dan 28 Feb 2027): berlaku sejak sebelum itu
+        {"key": "ar.grace_days", "value": 7, "scope_type": "entity", "scope_id": E1, "reason": "uji PK-08",
+         "effective_from": "2026-12-01"}]})
     assert r.status_code == 200, r.text
     try:
         plan = await _rencana(db, "pp_pk08_u7")
@@ -187,8 +189,8 @@ async def test_U07_tenggang_dipotong_sekali(db, kepala_admin, klien):
         assert (feb["billable_days"], feb["amount"]) == (28, 56000)
         assert jan["billable_days"] + feb["billable_days"] == 42
     finally:
-        await klien.post("/api/config/values/clear", headers=kepala_admin,
-                         json={"key": "ar.grace_days", "scope_type": "entity", "scope_id": E1, "reason": "uji"})
+        # dibuang, bukan dicabut (mencabut = berlaku mulai hari ini): uji berikutnya menghitung Januari 2027 tanpa tenggang
+        await db.config_values.delete_many({"key": "ar.grace_days", "scope_type": "entity", "scope_id": E1})
 
 
 async def test_U08_pesanan_tanpa_rencana(db):
@@ -245,8 +247,8 @@ async def test_U10_rekening_wajib_dan_milik_pt_nota(klien, db, kepala_admin, ala
 async def test_U11_periode_tertutup(klien, db, kepala_admin, alasan):
     N = await _nota(klien, db, kepala_admin)
     ba = await _rekening(db)
-    bulan = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m")
-    c = await tutup_periode(E1, bulan)
+    from services.book_date import tanggal_buku
+    c = await tutup_periode(E1, tanggal_buku()[:7])   # bulan WIB = bulan kas pembayarannya (tanggal 1 dini hari ≠ bulan UTC)
     try:
         r = await _bayar(klien, kepala_admin, N["id"], 60000, ba)
         assert r.status_code == 409, r.text

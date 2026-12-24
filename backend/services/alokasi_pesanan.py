@@ -71,6 +71,11 @@ def tempat(kota: str, site_id: str, metode: Any) -> Dict[str, Any]:
     return {"_kota": kota or "", "_site_id": site_id or "", "_ambil": str(metode or "").strip().lower() == "ambil"}
 
 
+def kota_kirim(order: Dict[str, Any]) -> str:
+    """Kota tujuan barang. `customer_city` = domisili toko (G2-A), hanya dipakai bila pesanan lama tanpa kota kirim."""
+    return order.get("shipping_city") or order.get("customer_city") or ""
+
+
 async def dari_pesanan(order: Dict[str, Any]) -> KonteksPesanan:
     """Konteks pesanan TERSIMPAN. Aturan lot = aturan toko hari ini (kartu pelanggan), sama dengan ubah pesanan."""
     from services.config_service import get_allocation_policy
@@ -79,7 +84,7 @@ async def dari_pesanan(order: Dict[str, Any]) -> KonteksPesanan:
     bs = (order.get("quality_class") or "") == "bs"
     return KonteksPesanan(
         order_id=order["id"], entity_id=order.get("entity_id") or "", customer_id=order.get("customer_id") or "",
-        kota_pelanggan=order.get("customer_city") or "",
+        kota_pelanggan=kota_kirim(order),
         kebijakan={**policy, **tempat(order.get("fulfillment_city"), order.get("fulfillment_site_id"),
                                       order.get("fulfillment_method"))},
         persetujuan=tuple(order.get("lot_approvals") or []),

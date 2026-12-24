@@ -31,12 +31,18 @@ const CSV_COLUMNS = [
   { key: "debit_note_number", header: "Nota Debit" },
   { key: "status", header: "Status" },
   { key: "supplier_status", header: "Status Supplier" },
+  { header: "Cara Kirim", get: (r) => shipMethodLabel(r.ship_method) },
+  { key: "carrier", header: "Kurir" },
+  { key: "tracking_no", header: "No. Resi" },
+  { key: "ship_date", header: "Tanggal Kirim" },
   { key: "origin_sales_return_number", header: "Dari Retur Jual" },
   { key: "created_at", header: "Dibuat", type: "date" },
 ];
 import FormModal from "../../components/FormModal";
 import ConfirmModal from "../../components/ConfirmModal";
 import ReturnDetailPanel from "./ReturnDetailPanel";
+import ShipToSupplierModal from "./ShipToSupplierModal";
+import { shipMethodLabel } from "./shipToSupplier";
 import RollPickerModal from "./RollPickerModal";
 import { can } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
@@ -93,6 +99,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   const [showForm, setShowForm] = useState(false);
   const [detail, setDetail] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
+  const [shipTarget, setShipTarget] = useState(null);
   const [rollPicker, setRollPicker] = useState(null); // { itemIndex } saat picker roll terbuka
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [search, setSearch] = useState("");
@@ -286,18 +293,25 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     }
   }
 
+  // Pop-up "Kirim retur ke pemasok" (G1-G): galat sengaja diteruskan supaya tampil di dalam pop-upnya.
+  async function shipToSupplier(isian) {
+    const res = await axios.post(`${API}/purchase-returns/${shipTarget.id}/ship-to-supplier`, isian);
+    setNotice(`Retur ${res.data.number} dikirim ke pemasok.`);
+    setDetail(res.data);
+    await loadAll();
+  }
+
   // R4 — aksi supplier RMA lifecycle (panel tetap terbuka & refresh dgn dokumen terbaru).
   async function lifecycleAct(ret, action, body) {
     try {
       const urls = {
-        ship: `${API}/purchase-returns/${ret.id}/ship-to-supplier`,
         accept: `${API}/purchase-returns/${ret.id}/supplier-accept`,
         supplier_reject: `${API}/purchase-returns/${ret.id}/supplier-reject`,
         goods_back: `${API}/purchase-returns/${ret.id}/goods-back`,
         partial_goods_back: `${API}/purchase-returns/${ret.id}/supplier-rejected-goods-back`,
       };
       const labels = {
-        ship: "dikirim ke supplier", accept: "diterima supplier",
+        accept: "diterima supplier",
         supplier_reject: "ditolak supplier", goods_back: "barang dikembalikan ke gudang",
         partial_goods_back: "— roll tolakan supplier kembali ke gudang",
       };
@@ -591,7 +605,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         onApprove={(r) => act(r.id, "approve", { notes: "" })}
         onReject={(r) => { setDetail(null); setRejectTarget(r); }}
         onDelete={(r) => { setDetail(null); setDeleteTarget(r); }}
-        onShip={(r) => lifecycleAct(r, "ship", {})}
+        onShip={setShipTarget}
         onSupplierAccept={(r, outcome, refundAccount, rejectedRolls, refundAccountId) => lifecycleAct(r, "accept", {
           outcome, refund_account_code: refundAccount || "", rejected_rolls: rejectedRolls || [],
           ...(refundAccountId ? { refund_account_id: refundAccountId } : {}) })}
@@ -600,6 +614,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         onGoodsBack={(r, regrade) => lifecycleAct(r, "goods_back", { regrade })}
         onReverse={onReversed}
       />
+      <ShipToSupplierModal ret={shipTarget} onClose={() => setShipTarget(null)} onSend={shipToSupplier} />
 
       <ConfirmModal
         open={!!rejectTarget}

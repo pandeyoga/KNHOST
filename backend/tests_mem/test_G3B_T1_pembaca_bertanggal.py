@@ -19,6 +19,7 @@ from datetime import timedelta, timezone
 import pytest
 
 import config_registry as registry
+from pembantu import awal_bulan_mendatang
 from services import config_resolver as resolver
 
 pytestmark = pytest.mark.anyio
@@ -173,9 +174,11 @@ async def test_G3B_T1_U6_dokumen_lama_ditimpa_nilai_bertanggal(aplikasi, db, mon
         assert (await db.system_settings.find_one({"scope": "global"}))["tax"]["ppn_rate"] == 12.0
         assert (await get_effective_settings(None))["tax"]["ppn_rate"] == 13.0
         assert (await get_effective_settings(KSC))["tax"]["ppn_rate"] == 13.0
-        await resolver.set_value(kes, 2.0, reason="uji G3-B", effective_from="2027-01-01")
-        assert (await hr_service.get_hr_settings(KSC, at="2026-12-31"))["bpjs"]["kes_rate_employee"] == 1.0
-        assert (await hr_service.get_hr_settings(KSC, at="2027-01-31"))["bpjs"]["kes_rate_employee"] == 2.0
+        sejak = awal_bulan_mendatang()   # belum tiba: nilai hari ini (baris terakhir) masih nilai lama
+        await resolver.set_value(kes, 2.0, reason="uji G3-B", effective_from=sejak.isoformat())
+        sebelum = (sejak - _dt.timedelta(days=1)).isoformat()
+        assert (await hr_service.get_hr_settings(KSC, at=sebelum))["bpjs"]["kes_rate_employee"] == 1.0
+        assert (await hr_service.get_hr_settings(KSC, at=sejak.isoformat()))["bpjs"]["kes_rate_employee"] == 2.0
         assert (await hr_service.get_hr_settings(KSC))["bpjs"]["kes_rate_employee"] == 1.0
     finally:
         await _bersihkan(db, PPN, kes)
