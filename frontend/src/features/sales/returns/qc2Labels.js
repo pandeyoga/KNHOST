@@ -86,6 +86,10 @@ export function rollLocationText(loc, warehouses = [], ret = null, rollId = "") 
   }
 }
 
+/** Tanda hangtag/label satu roll — satu kalimat di dialog Setujui dan rincian; kosong = lengkap. */
+export const tandaHangtag = (d) => (d?.hangtag_missing && d?.label_missing ? "Hangtag atau label hilang/rusak"
+  : d?.hangtag_missing ? "Hangtag hilang" : d?.label_missing ? "Label hilang/rusak" : "");
+
 // ─── RQC-T13 — kiriman ke Rancamalang, nasib barang, klaim pemasok (spec §5.5(4)-(7), §10.2, §12) ─────────────────────
 /** Rupiah utuh untuk kalimat konfirmasi (tanpa spasi tak-pecah, supaya teks persis dan bisa diuji). */
 export const rp = (n) => `Rp ${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(Number(n) || 0)}`;

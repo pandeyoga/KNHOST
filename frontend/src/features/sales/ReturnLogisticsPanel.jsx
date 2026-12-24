@@ -49,7 +49,7 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
       right={lc.costs?.length > 0 && <span className="text-[11px] tabular-nums text-[#6B6B73]" data-testid="logistics-totals">pelanggan {formatCurrency(lc.customer_total)} · perusahaan {formatCurrency(lc.company_total)}</span>}>
       <div className="space-y-2 text-xs">
       <p className="text-[11px] text-[#6B6B73]">{qc2 ? "Ongkir retur ini dicatat di kiriman ke Rancamalang (menu Kiriman Retur)." : <>Dicatat saat awal pengiriman. Ongkir ditanggung KN langsung dijurnal; akun pembayaran dipilih Finance. Ongkir armada KN yang dibayar pelanggan ditagih terpisah.</>}</p>
-      {Object.entries(ctx.types).map(([t, label]) => f[t] && (
+      {Object.entries(ctx.types).map(([t, label]) => f[t] && (!qc2 || f[t].filled) && (
         <LogisticsCostRow key={t} type={t} label={label} v={f[t]} ctx={ctx} locked={locked}
           onChange={(nv) => setF({ ...f, [t]: { ...nv, filled: true } })} />))}
       <div className="flex flex-wrap items-center gap-2 border-t border-[#F2F3F5] pt-2.5">

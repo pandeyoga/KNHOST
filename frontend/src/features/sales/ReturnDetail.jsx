@@ -384,7 +384,7 @@ export default function ReturnDetail({
             )}
             {creditNote?.cogs_amount > 0 && (
               <div className="section-notes tabular-nums" data-testid="credit-note-cogs">
-                Pembalikan HPP (barang kembali ke stok): {formatCurrency(creditNote.cogs_amount)}
+                Pembalikan HPP ({isQc2(ret) && ret.goods_open ? "barang retur dalam perjalanan" : "barang kembali ke stok"}): {formatCurrency(creditNote.cogs_amount)}
               </div>
             )}
             <div className="section-notes text-muted">

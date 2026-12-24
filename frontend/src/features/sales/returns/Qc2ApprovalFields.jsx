@@ -12,7 +12,7 @@ import { AttachmentThumb } from "../../../components/AttachmentThumb";
 import MediaLightbox from "../../../components/MediaLightbox";
 import { API } from "../../../services/apiClient";
 import { formatDate } from "../../../utils/formatters";
-import { isQc2 } from "./qc2Labels";
+import { isQc2, tandaHangtag } from "./qc2Labels";
 
 export const CATATAN_MIN = 5;
 export const ALASAN_BATAS_MIN = 10;   // = `ALASAN_MIN` di backend `return_exception_service.py`
@@ -127,9 +127,6 @@ function LewatBatas({ batas, value, onChange }) {
   );
 }
 
-const TANDA = (d) => (d.hangtag_missing && d.label_missing ? "Hangtag atau label hilang/rusak"
-  : d.hangtag_missing ? "Hangtag hilang" : "Label hilang/rusak");
-
 export default function Qc2ApprovalFields({ ret, value, onChange }) {
   const [drafts, setDrafts] = useState({});
   const qc2 = isQc2(ret);
@@ -164,7 +161,7 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
             {flags.map((r) => (
               <li key={r.rid} data-testid={`qc2-flag-${r.no}`}>
                 <span className="font-mono font-semibold">{r.no}</span>
-                <span className="ml-2 rounded bg-kn-warning-soft px-1.5 py-0.5 text-kn-warning-text">{TANDA(r.d)}</span>
+                <span className="ml-2 rounded bg-kn-warning-soft px-1.5 py-0.5 text-kn-warning-text">{tandaHangtag(r.d)}</span>
               </li>
             ))}
           </ul>

@@ -7,6 +7,8 @@ import ReturnDetail from "../ReturnDetail";
 import ReturnReplacementPanel from "../ReturnReplacementPanel";
 import { ReturnStatusPill } from "../ReturnShared";
 import ReturnStepper, { langkahQc2 } from "../ReturnStepper";
+import InfoPengajuan from "../retur/InfoPengajuan";
+import { tandaHangtag } from "../returns/qc2Labels";
 import KartuReturBelumKembali from "../mobile/returns/KartuReturBelumKembali";
 import MobileReturnQc2Bar from "../mobile/returns/MobileReturnQc2Bar";
 
@@ -19,6 +21,7 @@ jest.mock("../../../components/KNSelect", () => (p) => <select data-testid={p["d
 jest.mock("../../../components/AskKnButton", () => ({ AskKnButton: () => null }));
 jest.mock("../../documents/DocumentActionsBar", () => () => null);
 jest.mock("../ReturnChainPanel", () => () => null);
+jest.mock("../ReturnCompensationPanel", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const teks = (id) => (q(id)?.textContent || "").replace(/\s+/g, " ").trim();
@@ -33,7 +36,7 @@ const klik = async (id) => { await act(async () => { q(id).click(); }); for (let
 const tulis = async (id, v) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(q(id), v); q(id).dispatchEvent(new Event("input", { bubbles: true }));
 });
-beforeEach(() => { jawab = {}; mockGet.mockReset().mockImplementation(async (u) => ({ data: jawab[u] ?? {} })); mockPost.mockReset().mockResolvedValue({ data: {} }); });
+beforeEach(() => { jawab = {}; mockGet.mockReset().mockImplementation(async (u) => ({ data: jawab[u] ?? (u.endsWith("/logistics") ? { types: {}, logistics_costs: {} } : {}) })); mockPost.mockReset().mockResolvedValue({ data: {} }); });
 afterEach(bersih);
 
 const RET = {
@@ -171,4 +174,11 @@ test("tanda hangtag/label terlihat per roll di dialog persetujuan, juga untuk al
   await bersih();
   await dialog({ flow: undefined, items: [{ product_id: "p1", product_name: "Kain", unit: "yard", quantity_returned: 5 }], condition_flags: { hangtag_missing: true } });
   expect(teks("qc2-flag-dokumen")).toContain("Hangtag atau label hilang/rusak");
+});
+
+test("alasan yang berbeda per roll disebut semua; tanda hangtag di tabel roll sama dengan di dialog", async () => {
+  const items = [{ ...RET.items[0], reason: "Warna tidak sesuai", roll_details: { r1: { reason: "Warna tidak sesuai" }, r2: { reason: "Salah pesan", hangtag_missing: true, label_missing: true } } }];
+  await mount(<InfoPengajuan ret={{ ...RET, items, complaint_label: "Salah pesan" }} />); expect(teks("retur-info-alasan")).toBe("AlasanWarna tidak sesuai, Salah pesan");
+  await bersih(); await mount(<InfoPengajuan ret={{ ...RET, complaint_label: "Salah pesan" }} />); expect(teks("retur-info-alasan")).toBe("AlasanSalah pesan");
+  expect([{}, { hangtag_missing: true }, { label_missing: true }, items[0].roll_details.r2].map(tandaHangtag)).toEqual(["", "Hangtag hilang", "Label hilang/rusak", "Hangtag atau label hilang/rusak"]);
 });
