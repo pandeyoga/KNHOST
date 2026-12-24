@@ -206,7 +206,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
           ["Selesai", localTs(doc.finished_at), "ins-detail-finished"],
           ["Keputusan", doc.decision_label || "Belum diputuskan", "ins-detail-decision"],
           sampling.part && [sampling.part === "md_quality" ? "Dicek MD Quality" : "Diperiksa 4 titik",
-            <span className={sampling.checked >= sampling.required ? "" : "text-kn-warning-text"}>{sampling.checked} dari {sampling.total} roll, wajib {sampling.required}</span>, "ins-detail-sampling"],
+            <span className={sampling.checked >= sampling.required_rolls ? "" : "text-kn-warning-text"}>{sampling.checked} dari {sampling.total} roll, wajib {sampling.required_rolls}</span>, "ins-detail-sampling"],
           ["Sample acuan", doc.baseline_sample_number ? `${doc.baseline_sample_number}${doc.baseline_color ? `, ${doc.baseline_color}` : ""}` : "Belum ada", "ins-detail-baseline"],
         ]} />
         {sampling.part && sampling.total > sampling.checked && (

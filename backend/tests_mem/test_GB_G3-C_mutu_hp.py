@@ -226,3 +226,12 @@ async def test_cari_spk_dengan_nomor_roll_dan_arti_poin(klien, uji):
     assert uji["spk_md"]["id"] in {r["id"] for r in d["items"]}
     m = _ok(await klien.get("/api/inspections/meta", headers=uji["qc"]))
     assert [p["point"] for p in m["defect_points"]] == [1, 2, 3, 4] and all(p["label"] for p in m["defect_points"])
+
+
+async def test_jumlah_roll_wajib_terbaca_petugas_mutu(klien, uji):
+    """Jumlah roll yang wajib diperiksa bukan uang: tombol Putuskan bergantung padanya, jadi harus sampai utuh ke petugas yang tidak melihat harga."""
+    from services import nominal
+    spk = await _spk(klien, uji["qc"], roll_ids=["g3c-s1"])
+    dok = _ok(await klien.get(f"/api/inspections/{spk['id']}", headers=uji["qc"]))
+    assert dok["sampling"]["required_rolls"] == 1
+    assert nominal.samarkan_gudang({"sampling": dict(dok["sampling"])}, f"/api/inspections/{spk['id']}")["sampling"]["required_rolls"] == 1

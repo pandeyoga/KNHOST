@@ -235,9 +235,10 @@ async def sampling_rule(doc: Dict[str, Any]) -> Dict[str, Any]:
         checked = sum(1 for ln in lines if ln.get("qc_at"))
         part = "qc"
     else:
-        return {"part": "", "total": total, "required": total, "checked": 0, "pct": 100, "min": total}
-    return {"part": part, "total": total, "required": required_checks(total, pct, mn), "checked": checked,
-            "pct": pct, "min": mn}
+        return {"part": "", "total": total, "required": total, "required_rolls": total, "checked": 0, "pct": 100, "min": total}
+    wajib = required_checks(total, pct, mn)
+    # `required_rolls` untuk layar: di tempat lain `required` berarti uang muka, jadi ditutup bagi petugas yang tidak melihat harga.
+    return {"part": part, "total": total, "required": wajib, "required_rolls": wajib, "checked": checked, "pct": pct, "min": mn}
 
 
 async def get_one(ins_id: str) -> Optional[Dict[str, Any]]:

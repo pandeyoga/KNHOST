@@ -30,7 +30,7 @@ const META = { defect_points: [1, 2, 3, 4].map((point) => ({ point, label: `arti
   policy: { color_mismatch_action: "tahan", handfeel_mismatch_action: "catat", min_reason_length: 5, accept_all_with_hold_action: "peringatkan" }, officers: [], can_qc: true, can_qc_release: true, can_random_check: true };
 const roll = (n, x = {}) => ({ id: `l${n}`, roll_id: `r${n}`, roll_no: `RL-${n}`, article: "Katun", quantity: 50, unit: "yard", defects: [], ...x });
 const spk = (x = {}) => ({ id: "s1", number: "INS-1", kind: "qc_4point", status: "assigned", entity_id: "ent_ksc", assigned_to: "u1", assigned_name: "Mulyadi", supplier_name: "PT Tekstil",
-  ref_doc_number: "PO-7", updated_at: "1", summary: { lines: 2, inspected: 0, hold: 0 }, sampling: { part: "qc", checked: 0, total: 2, required: 2 }, lines: [roll(1), roll(2)], ...x });
+  ref_doc_number: "PO-7", updated_at: "1", summary: { lines: 2, inspected: 0, hold: 0 }, sampling: { part: "qc", checked: 0, total: 2, required: "••••", required_rolls: 2 }, lines: [roll(1), roll(2)], ...x });
 let dok; let jawab; let kirim; let putus; let meta;
 const kotor = (u) => String(u).split("?")[0];
 beforeEach(() => {
@@ -129,7 +129,7 @@ test("sinyal putus sesudah server mencatat: menekan Simpan lagi memakai kunci ya
 
 test("MD Quality: contoh dan kain berdampingan, peringatan akan ditahan sebelum disimpan", async () => {
   meta = { ...META, can_qc: false, can_qc_release: false, can_md_quality: true, can_md_quality_decide: true };
-  dok = spk({ kind: "po_receipt", md_only: true, sampling: { part: "md_quality", checked: 0, total: 2, required: 2 } });
+  dok = spk({ kind: "po_receipt", md_only: true, sampling: { part: "md_quality", checked: 0, total: 2, required: "••••", required_rolls: 2 } });
   localStorage.setItem("kn_user", JSON.stringify({ id: "u2" }));
   await bukaRoll(md);
   expect(q("hp-poin-1")).toBeNull(); expect(q("hp-md-contoh-foto").dataset.url).toBe("/api/inspections/s1/acuan/c1"); expect(teks("hp-md-acuan")).toContain("SMP-9");
@@ -141,7 +141,7 @@ test("MD Quality: contoh dan kain berdampingan, peringatan akan ditahan sebelum 
 });
 
 test("roll terakhir selesai → layar keputusan: hasil per roll, Terima dan Tahan di bawah", async () => {
-  dok = spk({ lines: [roll(1, { qc_at: "x", inspected_at: "x", grade_after: "A", points_snapshot: 3, decision: "terima" }), roll(2)], sampling: { part: "qc", checked: 1, total: 2, required: 2 }, status: "in_progress" });
+  dok = spk({ lines: [roll(1, { qc_at: "x", inspected_at: "x", grade_after: "A", points_snapshot: 3, decision: "terima" }), roll(2)], sampling: { part: "qc", checked: 1, total: 2, required: "••••", required_rolls: 2 }, status: "in_progress" });
   mockPost.mockResolvedValue({ data: {} });
   await bukaRoll(); await klik("hp-periksa-grade-C"); await klik("hp-periksa-putusan-tolak"); await klik("hp-periksa-simpan");
   expect(teks("hp-putus-roll")).toContain("grade A, 3 poin"); expect(teks("hp-putus-sebagian")).toContain("RL-2"); expect(teks("hp-putus-bawah")).toBe("TahanTerima");
@@ -149,8 +149,15 @@ test("roll terakhir selesai → layar keputusan: hasil per roll, Terima dan Taha
   expect(mockPost.mock.calls.pop().slice(0, 2)).toEqual(["/api/inspections/s1/finish", expect.objectContaining({ decision: "terima_sebagian" })]);
 });
 
+test("SPK yang rollnya sudah cukup diperiksa bisa diputuskan saat dibuka lagi; yang belum cukup hanya bisa dilanjutkan", async () => {
+  dok = spk({ lines: [roll(1, { qc_at: "x", inspected_at: "x", decision: "terima" }), roll(2, { qc_at: "x", inspected_at: "x", decision: "terima" })], sampling: { part: "qc", checked: 2, total: 2, required: "••••", required_rolls: 2 }, status: "in_progress" });
+  await pasang(qc, { initialTab: "spk" }); await klik("hp-spk-INS-1-buka"); expect(teks("hp-spk-bawah")).toBe("Putuskan"); await klik("hp-spk-putuskan"); expect(q("hp-putus")).toBeTruthy(); await lepas();
+  dok = spk({ lines: [roll(1, { qc_at: "x", inspected_at: "x", decision: "terima" }), roll(2)], sampling: { part: "qc", checked: 1, total: 2, required: "••••", required_rolls: 2 }, status: "in_progress" });
+  await pasang(qc, { initialTab: "spk" }); await klik("hp-spk-INS-1-buka"); expect(teks("hp-spk-bawah")).toBe("Lanjut periksa");
+});
+
 test("semua roll tidak lolos: satu ketukan menahan, alasannya diminta, dan tidak ada pilihan Terima", async () => {
-  dok = spk({ lines: [roll(1, { qc_at: "x", inspected_at: "x", decision: "tolak" }), roll(2)], sampling: { part: "qc", checked: 1, total: 2, required: 2 }, status: "in_progress" });
+  dok = spk({ lines: [roll(1, { qc_at: "x", inspected_at: "x", decision: "tolak" }), roll(2)], sampling: { part: "qc", checked: 1, total: 2, required: "••••", required_rolls: 2 }, status: "in_progress" });
   mockPost.mockResolvedValue({ data: {} });
   await bukaRoll(); await klik("hp-periksa-grade-C"); await klik("hp-periksa-putusan-tolak"); await klik("hp-periksa-simpan");
   expect(q("hp-putus-terima")).toBeNull(); await klik("hp-putus-tolak-kirim");

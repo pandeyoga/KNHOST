@@ -110,7 +110,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
   const sisa = boleh.flatMap((b) => belum(b).map((ln) => [ln, b]));
   const ambang = doc.sampling?.part ? doc.sampling : null;
   const dicek = ambang ? ambang.checked : lines.filter((ln) => ln.inspected_at).length;
-  const bolehPutus = diperiksa && dicek > 0 && (!ambang || ambang.checked >= ambang.required);
+  const bolehPutus = diperiksa && dicek > 0 && (!ambang || ambang.checked >= ambang.required_rolls);
   const menungguKirim = adaAntreanSpk(antrean, id);
   const putuskan = bolehPutus && !menungguKirim;
   const ditahan = aturan.canReleaseHold ? lines.filter((ln) => ln.hold && ln.md_quality_decision?.action !== "reject") : [];
@@ -125,7 +125,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
       <div className="m-card space-y-2 p-3" data-testid="hp-spk-kepala">
         <div className="flex items-start justify-between gap-2"><p className="kn-hp-title min-w-0 break-words">{pihakSpk(doc)}</p><StatusBadge status={doc.status} domain="inspection" testId="hp-spk-status" /></div>
         <Rinci isi={[["Jenis", jenisSpk(doc)], ["Dari", doc.ref_doc_number], ["Petugas", doc.assigned_name], ["Tanggal", doc.spk_date && formatDate(doc.spk_date)], ["Contoh", doc.baseline_sample_number && [doc.baseline_sample_number, doc.baseline_color].filter(Boolean).join(", ")], ["Keputusan", doc.decision_label]]} />
-        <Kemajuan sudah={dicek} total={lines.length} satuan="roll diperiksa" rinci={ambang && ambang.required < ambang.total ? `wajib ${ambang.required}` : ""} testId="hp-spk-kemajuan" />
+        <Kemajuan sudah={dicek} total={lines.length} satuan="roll diperiksa" rinci={ambang && ambang.required_rolls < ambang.total ? `wajib ${ambang.required_rolls}` : ""} testId="hp-spk-kemajuan" />
       </div>
       {doc.reject_reason && <p className="notice-bar warning"><span>Ditolak: {doc.reject_reason}</span></p>}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-spk-galat" />
