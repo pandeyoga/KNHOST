@@ -102,12 +102,14 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
         where="Penjualan › Dasbor Penjualan" view="sales-dashboard" label="Buka Dasbor Penjualan" />
 
       <div className="grid gap-4">
-        <Kotak judul="Isi gudang" testId="manager-dashboard-gudang" bantuan="Persen terisi = seluruh stok fisik dibanding kapasitas rak yang diisi di Struktur Gudang.">
+        <Kotak judul="Isi gudang" testId="manager-dashboard-gudang" bantuan="Terisi = jumlah rak yang berisi roll dibanding semua rak di Struktur Gudang. Roll yang belum ditempatkan di rak ditulis terpisah.">
           <ResponsiveTable testId="utilisasi-gudang" rows={utilization || []} rowKey="warehouse_id" what="gudang" loading={loading && !utilization} empty="Belum ada data gudang."
             columns={[
               { key: "warehouse_name", header: "Gudang", mobile: "title", render: (w) => <span className="font-semibold">{w.warehouse_name || w.warehouse_city}</span> },
               { key: "on_hand_qty", header: "Stok fisik", align: "right", mobile: "subtitle", render: (w) => formatUnitTotals(w.on_hand_by_unit, w.on_hand_qty) },
-              { key: "total_capacity", header: "Kapasitas rak", align: "right", render: (w) => (w.total_capacity ? formatQty(w.total_capacity) : "Belum diisi") },
+              { key: "roll_total", header: "Roll", align: "right", render: (w) => (
+                <span>{formatQty(w.roll_total || 0)}{w.roll_belum_dirak > 0 && <span className="block text-fs-12 text-kn-text-2">{formatQty(w.roll_belum_dirak)} belum dirak</span>}</span>) },
+              { key: "rak_terisi", header: "Rak terisi", align: "right", render: (w) => (w.rak_total ? `${formatQty(w.rak_terisi || 0)} dari ${formatQty(w.rak_total)}` : "Rak belum dibuat") },
               { key: "utilization_pct", header: "Terisi", mobile: "badge", render: (w) => (
                 <span className="flex min-w-[110px] items-center gap-2">
                   <BilahMaju persen={w.utilization_pct} baik={w.utilization_pct < 90} />

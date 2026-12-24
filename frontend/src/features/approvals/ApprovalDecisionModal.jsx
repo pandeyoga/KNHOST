@@ -29,6 +29,7 @@ import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
 import { CAN_DECIDE } from "./approvalInboxData";
+import OpnamePerPt from "../inventory/OpnamePerPt";   // G3-A — hasil opname per PT
 import Qc2ApprovalFields, { useQc2Approval } from "../sales/returns/Qc2ApprovalFields";   // RQC-T12
 
 // Jenis → izin tombol keputusan: satu peta di `approvalInboxData.js`; diekspor ulang agar impor lama tetap berlaku.
@@ -226,6 +227,7 @@ function DetailBody({ item, doc }) {
               </span>
             ) },
         ]} />
+        <OpnamePerPt rows={doc?.per_pt} testId="decision-per-pt" />
         {disc.length === 0 && (
           <p className="text-fs-12 text-kn-success-text">Tidak ada selisih — stok fisik cocok dengan sistem.</p>
         )}
