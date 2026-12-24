@@ -73,7 +73,6 @@ async def nyala_lagi(db, menit=11):
     """Server menyala lagi. Giliran pesanan (60 detik) sudah lepas; klaimnya dianggap mulai `menit` menit lalu."""
     lalu = (datetime.now(timezone.utc) - timedelta(minutes=menit)).isoformat()
     await db.order_work_locks.update_many({}, {"$set": {"sampai": lalu}})
-    await db.sales_orders.update_many({"credit_note_lock_until": {"$gt": lalu}}, {"$set": {"credit_note_lock_until": lalu}})
     await db.sales_returns.update_many({"saga_lock": {"$exists": True}}, {"$set": {"saga_lock.started_at": lalu}})
     await db.credit_notes.update_many({"gl_status": "pending"}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.return_transit_values.update_many({"gl_status": "pending"}, {"$set": {"updated_at": lalu, "created_at": lalu}})
@@ -93,7 +92,7 @@ async def lihat(db, rid):
         b = await db.inventory_balances.find_one({"product_id": p, "warehouse_id": w, "owner_entity_id": e}) or {}
         ada = sum([r["length_remaining"] async for r in db.inventory_rolls.find(
             {"product_id": p, "warehouse_id": w, "owner_entity_id": e, "status": "quarantine"})])
-        timpang += [(b.get("quarantine"), ada)] if "quarantine" in b and abs(b["quarantine"] - ada) > 0.01 else []
+        timpang += [(b.get("quarantine_qty"), ada)] if abs(b.get("quarantine_qty", 0) - ada) > 0.01 else []
     return {"retur": (d["status"], "saga_lock" in d, d.get("goods_stage"), len(d.get("roll_outcomes") or {}),
                       [e["status"] for e in d.get("settlements") or []], len(d.get("settlements_reversed") or []),
                       d.get("credit_note_amount") or 0, bool(d.get("settlement_pending"))),

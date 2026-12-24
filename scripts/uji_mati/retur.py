@@ -72,9 +72,10 @@ def lihat(c):
     timpang = 0
     for p, w, e in {(r["product_id"], r["warehouse_id"], r["owner_entity_id"]) for r in rs}:
         b = mdb.inventory_balances.find_one({"product_id": p, "warehouse_id": w, "owner_entity_id": e}) or {}
-        ada = sum(r["length_remaining"] for r in mdb.inventory_rolls.find({
-            "product_id": p, "warehouse_id": w, "owner_entity_id": e, "status": {"$in": ["available", "quarantine"]}}))
-        timpang += abs((b.get("available") or 0) + (b.get("reserved") or 0) + (b.get("quarantine") or 0) - ada) > 0.05
+        for status in ("available", "quarantine"):
+            ada = sum(r["length_remaining"] - (r.get("length_reserved") or 0) for r in mdb.inventory_rolls.find({
+                "product_id": p, "warehouse_id": w, "owner_entity_id": e, "status": status}))
+            timpang += abs(b.get(f"{status}_qty", 0) - ada) > 0.05
     cn = list(mdb.credit_notes.find({"return_id": c["id"], "status": {"$ne": "void"}}))
     tr = list(mdb.return_transit_values.find({"return_id": c["id"]}))
     kas = [x["amount"] for x in mdb.cash_transactions.find({"ref_id": ref, "status": {"$ne": "void"}})]
