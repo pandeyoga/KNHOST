@@ -542,7 +542,8 @@ async def _dampak_stok(r: Dict[str, Any], kota: Optional[Dict[str, Any]]) -> Dic
                       "held_after": round(tetap + tambah, 2), "reserved_more": round(tambah, 2),
                       "released": round(pegang - tetap, 2), "waiting": kurang,
                       "waiting_lot": round(float(info.get("lot_blocked_qty") or 0), 2) > EPS,
-                      "city_note": info.get("city_note") or ""})
+                      "city_note": info.get("city_note") or "",
+                      "stock_elsewhere": (info.get("stock_elsewhere") or []) if kurang > EPS else []})
         if kurang > EPS and any(b["product_id"] == pid and b["_hanya_stok"] for b in r["baru"]):
             raise tolak(f"{it.get('product_name') or pid} hanya boleh dijual dari stok yang ada. Yang tersedia "
                         f"{round(tambah, 2):g} {it.get('base_unit') or ''}.", "hanya_stok")

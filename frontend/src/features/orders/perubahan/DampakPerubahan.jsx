@@ -81,10 +81,11 @@ export default function DampakPerubahan({ data, onPilihKota, testId = "dampak" }
   if (!data) return null;
   const d = dampakOf(data);
   const kota = d.stok.other_city;
-  // jadi ambil sendiri: angka barang itu sudah disebut lengkap di peringatan kota lain; saran kotanya ikut ke sana
+  // jadi ambil sendiri: angka barang itu sudah disebut lengkap di peringatan kota lain, ditambah stok yang ada di luar kota ambil
   const diKota = (b) => Boolean(kota?.pickup) && kota.lines.some((x) => x.product_id === b.product_id);
   const stok = (d.stok.lines || []).filter((b) => !diKota(b));
-  const saran = Object.fromEntries((d.stok.lines || []).filter(diKota).map((b) => [b.product_id, b.city_note]));
+  const saran = Object.fromEntries((d.stok.lines || []).filter((b) => diKota(b) && Number(b.waiting) > EPS && b.stock_elsewhere?.length)
+    .map((b) => [b.product_id, `Stok di kota lain: ${b.stock_elsewhere.map((x) => `${x.city} ${formatQty(x.qty)} ${b.unit}`).join(", ")}.`]));
   return (
     <div data-testid={testId}>
       <ul data-testid={`${testId}-perubahan`}>

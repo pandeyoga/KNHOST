@@ -48,7 +48,7 @@ export function PengirimanUbah({ order, isian, setIsian, pelanggan, setPelanggan
         <label className="block"><span className="field-label">Cara kirim</span>
           <KNSelect className="field" data-testid="ubah-cara-kirim" value={ambil ? "ambil" : "kirim"} onValueChange={(v) => set("fulfillment_method", v)}
             options={[{ value: "kirim", label: "Dikirim" }, { value: "ambil", label: "Ambil sendiri" }]} /></label>
-        <div><span className="field-label">{ambil ? "Tanggal ambil" : "Tanggal kirim"}</span>
+        <div><span className="field-label">{ambil ? "Tanggal ambil *" : "Tanggal kirim"}</span>
           {ambil ? <KNDatePicker data-testid="ubah-tanggal-ambil" value={nilai("pickup_date")} onChange={(v) => set("pickup_date", v)} />
             : <KNDatePicker data-testid="ubah-tanggal-kirim" value={nilai("delivery_date")} onChange={(v) => set("delivery_date", v)} />}</div>
         {ambil ? <TempatAmbil lokasi={tempat.lokasi} siteId={tempat.siteId} onChange={(v) => set("fulfillment_site_id", v)} testId="ubah-tempat-ambil" /> : (

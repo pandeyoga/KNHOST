@@ -720,7 +720,7 @@ async def test_G6B_ambil_sendiri_di_kota_lain(klien, db, dunia, kain, jakarta, p
     assert (kota["city"], kota["can_choose"], kota["choice"]) == ("Jakarta", False, "lepas"), kota
     assert kota["lines"][0]["message"].endswith("100 meter dari Bandung akan dilepas, 100 tersedia di Jakarta."), kota
     (b,) = pv["stock"]["lines"]
-    assert (b["held_before"], b["released"], b["reserved_more"], b["waiting"]) == (100, 100, 100, 0), b
+    assert (b["held_before"], b["released"], b["reserved_more"], b["waiting"]) == (100, 100, 100, 0) and b["stock_elsewhere"] == [], b
     assert [(b["product_id"], b["quantity"], b["cities"]) for b in kota["lines"]] == [(kain["merah"], 100, ["Bandung"])]
     r = await ajukan(klien, dunia["h_sales"], so["id"], body)
     assert r.status_code == 200 and r.json()["status"] == "auto_applied", r.text

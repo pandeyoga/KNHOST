@@ -18,6 +18,7 @@ jest.mock("../crm/alamat/PilihAlamatKirim", () => () => null);
 
 const axios = require("../../services/apiClient").default;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 const q = (id) => document.querySelector(`[data-testid="${id}"]`);
 const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const isi = (id, v) => act(async () => {
@@ -31,12 +32,12 @@ const SITES = [{ id: "s_rcm", name: "Rancamalang", city_key: "bandung", city_nam
   { id: "s_srg", name: "Soreang", city_key: "bandung", city_name: "Bandung" }, { id: "s_jkt", name: "Cideng", city_key: "jakarta", city_name: "Jakarta" }];
 const SEBELUM = "Kain A: 60 yard dari Jakarta akan dilepas, 40 tersedia di Bandung, 20 menunggu barang.";
 const SESUDAH = "Kain A: 60 yard dari Jakarta dilepas, 40 diganti dari Bandung, 20 menunggu barang.";
-const SARAN = "Di kota lain ada Jakarta 60. Pindahkan tempat ambil bila toko mau.";
+const SARAN = "Stok di kota lain: Jakarta 60 yard.";
 const PESANAN = { id: "so1", number: "SO-1", customer_name: "Toko", status: "reserved", fulfillment_method: "kirim", fulfillment_city: "bandung",
   items: [{ product_id: "p1", product_name: "Kain A", unit: "yard", quantity: 60, price: 1000 }] };
 const KONTEKS = { mode: "semua", customer: { id: "c1", addresses: [] }, variants: {}, reasons: [], can: {}, version: "v1" };
 const DAMPAK = { lines: [], changes: [], before: {}, after: {}, impact: { delta: 0 }, changes_value: false, requires_approval: false, approvers: [],
-  stock: { lines: [{ product_id: "p1", product_name: "Kain A", unit: "yard", released: 60, reserved_more: 40, waiting: 20, city_note: SARAN }],
+  stock: { lines: [{ product_id: "p1", product_name: "Kain A", unit: "yard", released: 60, reserved_more: 40, waiting: 20, stock_elsewhere: [{ city: "Jakarta", qty: 60 }] }],
     other_city: { city: "Bandung", pickup: true, can_choose: false, choice: "lepas", lines: [{ product_id: "p1", message: SEBELUM }] } } };
 const HASIL = { ...DAMPAK, id: "amd1", number: "AMD-1", status: "auto_applied", stock_impact: DAMPAK.stock, city_result: [{ product_id: "p1", message: SESUDAH }] };
 const TOLAK = (status, detail) => () => Promise.reject({ response: { status, data: { detail } } });
