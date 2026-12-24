@@ -23,12 +23,22 @@ async def _load(request: Request, ro_id: str) -> Dict[str, Any]:
         ro = await svc.get(ro_id)
     except LookupError as exc:
         raise _http(exc) from exc
-    assert_entity_access(ro, "repair_orders", await entity_ctx(request))
+    from entity_scope import guard_doc   # G3-A — orang gudang: PT lain lewat roll di gudangnya
+    await guard_doc(request, "repair_orders", ro, strict=False)
     return ro
 
 
-async def _entity(request: Request) -> str:
-    ent = (await entity_ctx(request)).active_entity_id or ""
+async def _entity(request: Request, roll_ids: List[str] = ()) -> str:
+    ctx = await entity_ctx(request)
+    if ctx.lintas_pt_gudang and roll_ids:   # G3-A — PT dari pemilik rollnya
+        from services.lingkup_gudang import pt_dari_roll
+        per_pt = await pt_dari_roll(ctx, roll_ids, aksi="memperbaiki roll ini")
+        if len(per_pt) > 1:
+            raise HTTPException(status_code=400, detail=(
+                "Roll yang dipilih milik lebih dari satu PT. Buat satu perbaikan per PT, karena biayanya dicatat per PT."))
+        if per_pt:
+            return next(iter(per_pt))
+    ent = ctx.active_entity_id or ""
     if not ent or ent == "all":
         raise HTTPException(status_code=400, detail="Pilih satu badan usaha (bukan 'Semua') untuk dokumen perbaikan.")
     return ent
@@ -78,18 +88,25 @@ async def list_repairs(request: Request, status: str = "", q: str = "", entity_i
     """FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 200 = batas lama, maks 500) + `total/truncated/skip/limit` di badan
     (dulu terpotong 200 diam-diam); jumlah per status lewat `$group` (dulu memuat 2.000 dokumen utuh)."""
     await require_permission(request, "repair_order", "view")
-    ids = resolve_scope_ids(await entity_ctx(request), entity_id)
+    ctx = await entity_ctx(request)
+    ids = resolve_scope_ids(ctx, entity_id)
+    from entity_scope import cakupan_daftar
+    cakupan = await cakupan_daftar("repair_orders", {}, ctx, entity_id) if ctx.lintas_pt_gudang else None
     from pagination import clamp_limit, window_meta
     lim, sk = clamp_limit(limit, 200, 500), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    items = await svc.list_orders(ids, status, q, limit=lim, skip=sk)
-    counts = await svc.status_counts(ids)
+    items = await svc.list_orders(ids, status, q, limit=lim, skip=sk, cakupan=cakupan)
+    counts = await svc.status_counts(ids, cakupan)
     return {"items": items, "counts": counts, "kinds": svc.KINDS, "cost_basis": svc.COST_BASIS,
-            **window_meta(await svc.count_orders(ids, status, q), len(items), sk, lim)}
+            **window_meta(await svc.count_orders(ids, status, q, cakupan), len(items), sk, lim)}
 
 
 @router.get("/repair-orders/candidate-rolls")
 async def candidate_rolls(request: Request, q: str = "") -> List[Dict[str, Any]]:
     await require_permission(request, "repair_order", "create")
+    ctx = await entity_ctx(request)
+    if ctx.lintas_pt_gudang:
+        from entity_scope import resolve_work_scope
+        return await svc.candidate_rolls("", q, cakupan=await resolve_work_scope("inventory_rolls", {}, ctx))
     return await svc.candidate_rolls(await _entity(request), q)
 
 
@@ -109,7 +126,7 @@ async def target_products(request: Request, q: str = "") -> List[Dict[str, Any]]
 async def create_repair(payload: RepairCreate, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "repair_order", "create")
     try:
-        ro = await svc.create(payload.model_dump(), actor, await _entity(request))
+        ro = await svc.create(payload.model_dump(), actor, await _entity(request, payload.roll_ids))
     except svc.RepairError as exc:
         raise _http(exc) from exc
     await audit(actor.get("name", ""), "repair_order_created", "repair_order", ro["id"],

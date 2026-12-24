@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { Calculator, Loader2 } from "lucide-react";
 import { PageHeader } from "../../../components/ListPageParts";
+import { usePtBelumDipilih } from "../../../components/EntityGatedButton";
 import KNSelect from "../../../components/KNSelect";
 import ProductSelect from "../../../components/ProductSelect";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -70,7 +71,7 @@ export default function MakloonEstimateView({ currentUser, selectedEntity }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const semuaPt = !selectedEntity || selectedEntity === "all";
+  const semuaPt = usePtBelumDipilih(selectedEntity || "all");   // akun gudang: PT utamanya
   const hitung = async (p = produk) => {
     if (!p?.id) return;
     setLoading(true);

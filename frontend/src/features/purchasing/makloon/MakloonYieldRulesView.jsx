@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Scale } from "lucide-react";
 import { ListToolbar, PageHeader, SearchInput } from "../../../components/ListPageParts";
+import { usePtBelumDipilih } from "../../../components/EntityGatedButton";
 import KNSelect from "../../../components/KNSelect";
 import ErrorNotice from "../../../components/ErrorNotice";
 import PagedRows from "@/components/PagedRows";
@@ -64,7 +65,7 @@ export default function MakloonYieldRulesView({ currentUser, selectedEntity }) {
   }, [selectedEntity, cari, tahap, riwayat]);
   useEffect(() => { load(); }, [load]);
   const rows = data?.items || [];
-  const semuaPt = !selectedEntity || selectedEntity === "all";
+  const semuaPt = usePtBelumDipilih(selectedEntity || "all");   // akun gudang: PT utamanya
   const batal = async (r) => {
     const alasan = await askReason({
       title: "Batalkan versi aturan?",

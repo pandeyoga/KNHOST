@@ -150,5 +150,6 @@ test("pembantu: nilai tersimpan, kembali ke turunan (null), dan peran baru berda
   const baru = shownTraits({ role: null, baseRole: "sales", roles: [SALES], draft: {} });
   expect(baru.values).toEqual({ ...SALES_TRAITS, notify_like: ["sales"] });
   const kosong = shownTraits({ role: null, baseRole: "", roles: [SALES], draft: {} });
-  expect(kosong.values).toEqual({ data_scope: "semua", home_view: "hr-my-profile", kategori_kerja: "", notify_like: [] });
+  // G3-A — sifat kelima "Lingkup kerja" (bawaan peran kosong: per PT).
+  expect(kosong.values).toEqual({ data_scope: "semua", lingkup_kerja: "pt", home_view: "hr-my-profile", kategori_kerja: "", notify_like: [] });
 });
