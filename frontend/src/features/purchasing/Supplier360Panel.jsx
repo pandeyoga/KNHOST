@@ -169,12 +169,12 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
           </div>
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-fs-12 text-kn-text-2">
             {data.city && <span className="flex items-center gap-1"><Building2 size={12} aria-hidden="true" />{data.city}</span>}
-            {entityId && <span>· PT {ptOf(entityId) || entityId}</span>}
+            {entityId && <span>· {entityId === "all" ? "Semua PT" : `PT ${ptOf(entityId) || entityId}`}</span>}
             {data.goods_type && <span>· {data.goods_type}</span>}
             {data.vendor_kind && data.vendor_kind !== "produk" && (
               <span data-testid="supplier-360-kind">· {JENIS_VENDOR[data.vendor_kind] || data.vendor_kind}</span>
             )}
-            {data.lead_time_days > 0 && <span className="flex items-center gap-1"><Clock size={12} aria-hidden="true" />{data.lead_time_days} hari lead</span>}
+            {data.lead_time_days > 0 && <span className="flex items-center gap-1"><Clock size={12} aria-hidden="true" />kirim ±{data.lead_time_days} hari</span>}
           </p>
         </div>
       </div>

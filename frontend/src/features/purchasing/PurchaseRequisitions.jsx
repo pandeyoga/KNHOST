@@ -4,14 +4,14 @@
  * dan saran kelompoknya baru muncul sesudah ada yang dicentang (dulu panel saran selalu menutupi daftar).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Plus, RefreshCw } from "lucide-react";
+import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatDateShort } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { actorLabel } from "../../utils/actorLabel";
 import { can } from "../../config/roles";
 import useFocusDoc from "../../hooks/useFocusDoc";
-import Button, { IconButton } from "../../components/Button";
+import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
@@ -118,10 +118,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
       <FocusNotice {...fokus} />
 
       <ListToolbar testId="pr-toolbar" count={`${h.total} permintaan`}
-          actions={<>
-            <IconButton icon={RefreshCw} label="Muat ulang" testId="pr-refresh" onClick={h.refresh} />
-            <Button jenis="utama" icon={Plus} testId="pr-create-btn" onClick={() => setBuat(true)}>Buat permintaan</Button>
-          </>}>
+          actions={<Button jenis="utama" icon={Plus} testId="pr-create-btn" onClick={() => setBuat(true)}>Buat permintaan</Button>}>
           <SearchInput testId="pr-search" placeholder="Cari nomor, barang, gudang, atau peminta" value={search} onChange={setSearch} />
           <SaringHp testId="pr-saring" aktif={[line, status].filter(Boolean).length} onReset={() => { setLine(""); setStatus(""); }}>
           <LineFilter value={line} onChange={setLine} storageKey="purchase-requisitions"

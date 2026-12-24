@@ -4,13 +4,13 @@
  * Klik baris → rincian hitungan + ubah titik restock.
  */
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, ShoppingCart } from "lucide-react";
+import { ShoppingCart } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatDateShort, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { LIFECYCLE_LABEL } from "../../utils/lifecycle";
 import usePagedRows from "../../hooks/usePagedRows";
-import Button, { IconButton } from "../../components/Button";
+import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
@@ -141,7 +141,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
       <OkNotice message={toast} onDismiss={() => setToast("")} testId="reorder-toast" />
       <ErrorNotice message={galatAksi} onDismiss={() => setGalatAksi("")} testId="reorder-error" />
       <ListToolbar testId="reorder-bilah" count={`${shown.length} barang`}
-          actions={terpilih.length === 0 ? <IconButton icon={RefreshCw} label="Muat ulang" testId="reorder-refresh" onClick={load} /> : (
+          actions={terpilih.length > 0 && (
             <div className="flex flex-wrap items-center gap-2" data-testid="reorder-pr-target">
               <span className="text-fs-14 text-kn-text-2">Kirim ke</span>
               <KNSelect data-testid="reorder-warehouse" aria-label="Gudang tujuan" className="field w-auto" value={warehouseId}
