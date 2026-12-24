@@ -20,7 +20,7 @@ import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../component
 import { Angka, CentangBaris, DaftarNilai, Isian, Samping, cakupan } from "./daftarBagian";
 
 const BANTUAN = "Proyeksi = tersedia + dipesan (PO terbuka) + diminta (permintaan terbuka). Tersedia sama dengan papan stok: roll siap "
-  + "jual di gudang terdaftar, dikurangi yang sudah dipesan pelanggan dan cadangan makloon. Produk muncul bila proyeksinya tidak "
+  + "jual di gudang terdaftar, dikurangi yang sudah dipesan pelanggan dan cadangan makloon. Barang muncul bila proyeksinya tidak "
   + "melebihi titik restock, jadi barang yang sudah dipesan atau diminta tidak dibeli dua kali.";
 const kurang = (r) => Math.max(0, Number(r.reorder_point || 0) - Number(r.projected || 0));
 const dgSatuan = (n, r) => `${formatQty(n || 0)} ${r.unit || ""}`.trim();
@@ -106,7 +106,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
       header: <CentangBaris testId="reorder-check-all" label="Pilih semua" checked={semua} onChange={centangSemua} />,
       render: (r) => <CentangBaris testId={`reorder-check-${r.product_id}`} label={`Pilih ${r.product_name}`}
         checked={!!checked[r.product_id]} onChange={() => setChecked((c) => ({ ...c, [r.product_id]: !c[r.product_id] }))} /> },
-    { key: "product_name", header: "Produk", mobile: "title", lebar: 300,
+    { key: "product_name", header: "Barang", mobile: "title", lebar: 300,
       render: (r) => <><b title={r.product_name}>{r.product_name}</b><span className="max-sm:hidden"><Samping>{r.sku}</Samping></span>
         {r.lifecycle_warning && <Samping perlu testId={`reorder-lifecycle-badge-${r.product_id}`}>tahap {LIFECYCLE_LABEL[r.lifecycle] || r.lifecycle}</Samping>}</> },
     { key: "available", header: "Tersedia", align: "right", priority: 3, render: (r) => dgSatuan(r.available, r) },
@@ -140,7 +140,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
       ]} />
       <OkNotice message={toast} onDismiss={() => setToast("")} testId="reorder-toast" />
       <ErrorNotice message={galatAksi} onDismiss={() => setGalatAksi("")} testId="reorder-error" />
-      <ListToolbar testId="reorder-bilah" count={`${shown.length} produk`}
+      <ListToolbar testId="reorder-bilah" count={`${shown.length} barang`}
           actions={terpilih.length === 0 ? <IconButton icon={RefreshCw} label="Muat ulang" testId="reorder-refresh" onClick={load} /> : (
             <div className="flex flex-wrap items-center gap-2" data-testid="reorder-pr-target">
               <span className="text-fs-14 text-kn-text-2">Kirim ke</span>
@@ -151,12 +151,12 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
               </Button>
             </div>
           )}>
-          <SearchInput value={q} onChange={setQ} placeholder="Cari kode, produk, atau pemasok" testId="reorder-search" />
+          <SearchInput value={q} onChange={setQ} placeholder="Cari kode, nama barang, atau pemasok" testId="reorder-search" />
       </ListToolbar>
       <ResponsiveTable testId="reorder-tabel" columns={kolom} rows={pageRows} rowKey="product_id" loading={loading && !rows.length}
         error={error} onRetry={load} onRowClick={setRinci} activeKey={rinci?.product_id} rowTestId={(r) => `reorder-row-${r.product_id}`}
         what="saran beli" filtered={Boolean(q || saring)} onReset={() => { setQ(""); setSaring(""); }}
-        empty={q || saring ? "Tidak ada produk yang cocok." : "Semua stok masih di atas titik restock."} footer={shown.length > 0 && pager} />
+        empty={q || saring ? "Tidak ada barang yang cocok." : "Semua stok masih di atas titik restock."} footer={shown.length > 0 && pager} />
       {rinci && <RincianSaran r={rinci} onClose={() => setRinci(null)}
         onSaved={(pesan) => { setRinci(null); setToast(pesan); load(); }} />}
     </div>

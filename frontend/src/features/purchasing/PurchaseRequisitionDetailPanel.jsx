@@ -89,7 +89,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
   }
 
   async function doConvert() {
-    if (!convSupplier) { setDlgErr("Pilih supplier dulu."); return; }
+    if (!convSupplier) { setDlgErr("Pilih pemasoknya dulu."); return; }
     setBusy(true); setDlgErr("");
     try {
       const res = await axios.post(`${API}/purchase-requisitions/${pr.id}/convert-to-po`, {
@@ -115,7 +115,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
         <Button jenis="utama" icon={CheckCircle2} testId="pr-action-approve" disabled={busy} onClick={approve}>Setujui</Button>
       </>}
       {pr.status === "approved" && <Button jenis="utama" icon={ShoppingCart} testId="pr-action-convert" disabled={busy || nonCatalog}
-        title={nonCatalog ? "Ada barang yang belum terdaftar di produk" : undefined}
+        title={nonCatalog ? "Ada barang yang belum terdaftar" : undefined}
         onClick={() => { setDlgErr(""); setShowConvert(true); }}>Jadikan PO</Button>}
     </>
   ) : null;

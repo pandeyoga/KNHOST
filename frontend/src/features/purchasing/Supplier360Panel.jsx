@@ -51,7 +51,7 @@ const SECTIONS = [
   { key: "lainnya", label: "Lainnya" },
 ];
 /** G5-A T7 — label jenis vendor (bawaan produk; isian `vendor_kind` lahir di paket vendor biaya). */
-const JENIS_VENDOR = { produk: "Pemasok produk", non_produk: "Vendor non-produk" };
+const JENIS_VENDOR = { produk: "Pemasok barang", non_produk: "Vendor non-produk" };
 const OTHER = [
   { key: "profil", label: "Profil" },
   { key: "prices", label: "Daftar harga" },

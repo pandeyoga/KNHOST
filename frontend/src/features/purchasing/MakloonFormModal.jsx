@@ -21,6 +21,7 @@ import useProcessTypes from "../../hooks/useProcessTypes";
 import useUomConversions from "../../hooks/useUomConversions";
 import { uomSelectOptions } from "../../utils/uomCatalog";
 import apiErrorText from "../../utils/apiError";
+import { PilihBanyak } from "../rnd/RndField";
 import { Isian } from "./daftarBagian";
 import { kodeApi, labelPemasokKode } from "../catalog/kodeProduk";
 
@@ -110,33 +111,28 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
         <Button onClick={onClose} disabled={saving} testId="makloon-form-cancel">Batal</Button>
         <Button jenis="utama" testId="makloon-form-save" sibuk={saving} onClick={save}>{isEdit ? "Simpan" : "Tambah mitra"}</Button>
       </>}>
-        <div className="space-y-3">
+        <div className="grid gap-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Nama mitra"><input data-testid="makloon-name-input" className="field" value={form.name} onChange={set("name")} placeholder="PT Tenun Nusantara" /></Isian>
+            <Isian label="Nama mitra"><input data-testid="makloon-name-input" className="field" value={form.name} onChange={set("name")} placeholder="Contoh: PT Tenun Nusantara" /></Isian>
             <Isian label="NPWP"><input data-testid="makloon-npwp-input" className="field" value={form.npwp} onChange={set("npwp")} placeholder="00.000.000.0-000.000" /></Isian>
             <Isian label="Nama kontak"><input data-testid="makloon-pic-input" className="field" value={form.pic_name} onChange={set("pic_name")} /></Isian>
             <Isian label="Telepon"><input data-testid="makloon-phone-input" className="field" value={form.phone} onChange={set("phone")} placeholder="0812xxxx" /></Isian>
             <Isian label="Email"><input data-testid="makloon-email-input" className="field" value={form.email} onChange={set("email")} placeholder="pic@makloon.co.id" /></Isian>
             <LocationFields testId="makloon-loc" value={pickLoc(form)} showErrors={tried} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
           </div>
-          <div><span className="field-label">Mengerjakan</span>
-            <div className="flex flex-wrap gap-1.5" data-testid="makloon-process-types">
-              {procList.map(({ value: k, label: lbl }) => (
-                <button key={k} type="button" data-testid={`makloon-proc-${k}`} aria-pressed={form.process_types.includes(k)} className={`filter-chip ${form.process_types.includes(k) ? "active" : ""}`} onClick={() => toggleProc(k)}>{lbl}</button>
-              ))}
-            </div>
-          </div>
+          <PilihBanyak label="Mengerjakan" testId="makloon-process-types" awalan="makloon-proc" value={form.process_types} onToggle={toggleProc}
+            options={procList.map(({ value, label }) => ({ key: value, label }))} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Kapasitas per bulan"><input data-testid="makloon-capacity-input" type="number" className="field" value={form.capacity_per_month} onChange={set("capacity_per_month")} placeholder="mis. 50000" /></Isian>
+            <Isian label="Kapasitas per bulan"><input data-testid="makloon-capacity-input" type="number" className="field" value={form.capacity_per_month} onChange={set("capacity_per_month")} placeholder="Contoh: 50000" /></Isian>
             <Isian label="Satuan kapasitas">
               <KNSelect data-testid="makloon-capacity-unit" className="field" value={form.capacity_unit} onValueChange={(v) => setForm({ ...form, capacity_unit: v })}
                 options={capacityUnitOptions} />
             </Isian>
-            <Isian label="Ongkos biasanya (Rp)"><MoneyInput testId="makloon-tariff-input" className="field" value={form.default_tariff} onChange={(v) => set("default_tariff")({ target: { value: v } })} placeholder="mis. 3500" /></Isian>
+            <Isian label="Ongkos biasanya, Rp"><MoneyInput testId="makloon-tariff-input" className="field" value={form.default_tariff} onChange={(v) => set("default_tariff")({ target: { value: v } })} placeholder="Contoh: 3500" /></Isian>
             <Isian label="Ongkos dihitung">
               <KNSelect data-testid="makloon-tariff-unit" className="field" value={form.tariff_unit} onValueChange={(v) => setForm({ ...form, tariff_unit: v })} options={TARIFF_UNITS} />
             </Isian>
-            <Isian label="Lama kerja (hari)"><input data-testid="makloon-leadtime-input" type="number" className="field" value={form.lead_time_days} onChange={set("lead_time_days")} placeholder="mis. 10" /></Isian>
+            <Isian label="Lama kerja, hari"><input data-testid="makloon-leadtime-input" type="number" className="field" value={form.lead_time_days} onChange={set("lead_time_days")} placeholder="Contoh: 10" /></Isian>
             <Isian label="Termin pembayaran">
               <KNSelect data-testid="makloon-term-select" className="field" value={form.payment_term_code} onValueChange={(v) => setForm({ ...form, payment_term_code: v })}
                 options={[{ value: "", label: "Tidak ditentukan" }, ...terms.map((t) => ({ value: t.code, label: t.name }))]} />
@@ -145,21 +141,21 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
               <KNSelect data-testid="makloon-entity-select" className="field" value={form.entity_id} onValueChange={(v) => setForm({ ...form, entity_id: v })}
                 options={[{ value: "", label: "PT yang sedang dipilih" }, ...entities.map((e) => ({ value: e.id, label: e.short_name || e.legal_name }))]} />
             </Isian>
-            <Isian label="Alamat"><input data-testid="makloon-address-input" className="field" value={form.address} onChange={set("address")} placeholder="Alamat lengkap" /></Isian>
+            <Isian label="Alamat"><input data-testid="makloon-address-input" className="field" value={form.address} onChange={set("address")} placeholder="Jalan dan nomor" /></Isian>
           </div>
-          {bolehPemasok && <Isian label="Pemasok untuk kode produk (barang hasil makloon)">
+          {bolehPemasok && <Isian label="Pemasok untuk kode barang hasil makloon">
             <KNSelect data-testid="makloon-supplier-select" className="field" searchable value={form.supplier_id}
               onValueChange={(v) => setForm({ ...form, supplier_id: v })} options={opsiPemasok} />
             <span data-testid="makloon-supplier-kode" className="mt-1 block text-fs-12 font-normal text-kn-text-2">
               {kodeTertaut === null
-                ? "Belum tertaut: kode produk barang hasil makloon mitra ini belum bisa dicocokkan (order makloon memberi peringatan, tidak diblokir)."
+                ? "Belum tertaut, jadi order makloonnya akan memberi peringatan."
                 : kodeTertaut
-                  ? <>Kode singkat <b className="font-mono">{kodeTertaut}</b> — segmen pemasok kode artikel barang hasil makloon bila mitra ini langkah terakhir.</>
-                  : "Pemasok ini belum punya kode singkat — isi dulu di Master Pemasok."}
+                  ? <>Kode singkat <b>{kodeTertaut}</b>, dipakai di kode barang bila mitra ini mengerjakan langkah terakhir.</>
+                  : "Pemasok ini belum punya kode singkat. Isi dulu di menu Pemasok."}
             </span>
             {pemasok.galat && <span data-testid="makloon-supplier-galat" className="mt-1 block text-fs-12 font-normal text-kn-warning-text">{pemasok.galat}</span>}
           </Isian>}
-          <Isian label="Catatan"><textarea data-testid="makloon-notes-input" className="field" rows="2" value={form.notes} onChange={set("notes")} placeholder="Catatan kapasitas / spesialisasi…" /></Isian>
+          <Isian label="Catatan"><textarea data-testid="makloon-notes-input" className="field" rows="2" value={form.notes} onChange={set("notes")} placeholder="Boleh kosong" /></Isian>
         </div>
     </FormModal>
   );

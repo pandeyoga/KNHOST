@@ -23,7 +23,7 @@ export const Back = ({ label, onClick, testId, judul }) => (useSubpageBack(onCli
 
 export const Field = ({ label, req, hint, children }) => (
   <label className="block">
-    <span className="field-label">{label}{req ? " *" : " (opsional)"}</span>
+    <span className="field-label">{label}{req ? " *" : ""}</span>
     {children}
     {hint ? <span className="mt-1 block text-fs-12 text-kn-text-2">{hint}</span> : null}
   </label>

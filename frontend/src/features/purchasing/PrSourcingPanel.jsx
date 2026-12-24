@@ -64,7 +64,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
   }
 
   async function doRealizePo() {
-    if (!supplierId) { setPoErr("Pilih supplier."); return; }
+    if (!supplierId) { setPoErr("Pilih pemasoknya dulu."); return; }
     setBusy(true); setPoErr("");
     try {
       const res = await realizePo(pr.id, {
@@ -135,7 +135,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
 
       <FormModal open={showPo} onClose={() => setShowPo(false)} size="sm" icon={ShoppingCart} testId="pr-realize-po-modal"
         title={`Buat PO dari ${pr.number}`}
-        subtitle="Harga diambil dari kontrak pembelian bila ada, lalu perkiraan permintaan, barang pemasok, daftar harga, terakhir master produk."
+        subtitle="Harga diambil dari kontrak pembelian bila ada, lalu perkiraan permintaan, barang pemasok, daftar harga, terakhir data barang."
         busy={busy} error={poErr}
         footer={(
           <div className="kn-modal-actions">

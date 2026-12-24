@@ -193,7 +193,7 @@ export default function POCreateForm({
             options={[{ value: "", label: "Belum ada di daftar, isi namanya sendiri" }, ...activeSuppliers.map((s) => ({
               value: s.id,
               // E7.2 — badan usaha grup ditandai SEJAK di daftar pilihan.
-              label: `${s.code} · ${s.name}${isGroupEntityPartner(s) ? "  (Entitas grup)" : ""}` }))]} />
+              label: `${s.code} · ${s.name}${isGroupEntityPartner(s) ? ", PT di dalam grup" : ""}` }))]} />
           {selectedSupplier && isGroupEntityPartner(selectedSupplier) && <span className="mt-1 block"><GroupEntityBadge partner={selectedSupplier} /></span>}
         </Isian>
         {!formData.supplier_id && (
@@ -290,7 +290,7 @@ export default function POCreateForm({
         {/* E7.2 — tombol DIMATIKAN, bukan dibiarkan gagal di server; pita di atas memberi satu klik ke jalan yang benar. */}
         <Button jenis="utama" testId="submit-po-button" sibuk={submitting} disabled={supplierIsGroupEntity} onClick={onSubmit}
           title={supplierIsGroupEntity ? `${selectedSupplier?.name} adalah badan usaha di dalam grup. Catat pembeliannya lewat menu Antar Entitas.` : undefined}>
-          {supplierIsGroupEntity ? "Pakai menu Antar Entitas untuk badan usaha grup" : "Simpan PO"}
+          {supplierIsGroupEntity ? "Pakai menu Antar PT" : "Simpan PO"}
         </Button>
       </div>
       </div>

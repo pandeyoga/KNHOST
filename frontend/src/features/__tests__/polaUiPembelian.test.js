@@ -142,7 +142,7 @@ describe("Pesanan Pembelian — kartu, dropdown status/status bayar, saringan te
     // Status bayar = dropdown; tanpa status terpilih hanya PO hidup (G4-30), hitungan tanpa PO Ditolak/Batal.
     await pilih(q("po-status-filter"), "");
     expect(optLabel("po-payment-filter", "unpaid")).toBe("Belum dibayar (9)");
-    expect(optLabel("po-payment-filter", "")).toBe("Semua status bayar (10)");
+    expect(optLabel("po-payment-filter", "")).toBe("Semua pembayaran");
     await pilih(q("po-payment-filter"), "unpaid");
     expect(lastList("/purchase-orders")).toMatchObject({
       payment: "unpaid", status: "waiting_approval,pending,receiving,partial,completed,closed_short" });

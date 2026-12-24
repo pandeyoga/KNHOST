@@ -7,7 +7,7 @@ import { formatCurrency } from "../../../utils/formatters";
 
 const ROWS = [
   ["ordered_value", "Nilai order"], ["received_value", "Nilai diterima"], ["cancelled_value", "Sisa dibatalkan"],
-  ["billed_total", "Sudah ditagih supplier"], ["paid_total", "Sudah dibayar"],
+  ["billed_total", "Sudah ditagih pemasok"], ["paid_total", "Sudah dibayar"],
 ];
 
 export const POCloseSettlementPanel = ({ po }) => {

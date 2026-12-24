@@ -64,7 +64,7 @@ function PrintPoLabelsButton({ po, tp }) {
 /** Asal harga satu baris (kontrak, harga terakhir, dan seterusnya). */
 const ASAL_HARGA = {
   contract: "Kontrak", manual_override: "Diubah manual", manual: "Manual", supplier_item: "Harga terakhir", price_list: "Daftar harga",
-  pr_estimate: "Estimasi permintaan", product_master: "Harga di produk",
+  pr_estimate: "Estimasi permintaan", product_master: "Harga di data barang",
 };
 
 function PenandaBaris({ item, i }) {   // FIX-6 — minta inspeksi & retur tolak QC (ganti barang / potong tagihan)
@@ -198,7 +198,7 @@ export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onO
               [`Belum ditagih${po.status === "closed_short" ? " (dari nilai diterima)" : ""}`, formatCurrency(unbilled), "po-unbilled"],
             ]} />
             <p className="mt-1.5 text-fs-12 text-kn-text-2">{po.payment_status === "settled_by_return"
-              ? "Seluruh nilai PO dikembalikan lewat retur. Tidak ada hutang tersisa." : "Tagihan dan pembayarannya dibuat di Keuangan, Tagihan Supplier."}</p>
+              ? "Seluruh nilai PO dikembalikan lewat retur. Tidak ada hutang tersisa." : "Tagihan dan pembayarannya dibuat di Keuangan, Tagihan Pemasok."}</p>
           </Bagian>
         )}
       </div>

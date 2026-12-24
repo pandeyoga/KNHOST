@@ -97,7 +97,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
   const primaryBom = async (bom) => {
     try {
       await axios.patch(`${API}/production/boms/${bom.id}`, { is_primary: true });
-      flash(`${bom.code || bom.name} kini BOM utama ${bom.output_name || "produk ini"}.`);
+      flash(`${bom.code || bom.name} kini BOM utama ${bom.output_name || "barang ini"}.`);
       load();
     } catch (e) { flash(e.response?.data?.detail || "Gagal menetapkan BOM utama.", "err"); }
   };
@@ -227,7 +227,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
             </button>
           ))}
         </div>
-        <div className="w-full pb-1 sm:ml-auto sm:w-auto"><SearchBox value={q} onChange={setQ} placeholder={tab === "wo" ? "Cari nomor / produk…" : "Cari kode / nama BOM…"} testId="prod-search" /></div>
+        <div className="w-full pb-1 sm:ml-auto sm:w-auto"><SearchBox value={q} onChange={setQ} placeholder={tab === "wo" ? "Cari nomor atau barang" : "Cari kode atau nama BOM"} testId="prod-search" /></div>
       </div>
       {tab === "wo" ? (
         wos.length === 0 && !loading ? (

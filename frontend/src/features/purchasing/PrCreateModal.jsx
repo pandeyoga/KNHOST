@@ -120,7 +120,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
           <Button onClick={onCancel} disabled={busy}>Batal</Button>
           <Button jenis="utama" testId="pr-submit" onClick={submit} sibuk={busy} disabled={supplierIsGroupEntity}
             title={supplierIsGroupEntity ? `${selectedSupplier?.name} masih satu grup. Pakai menu Antar Entitas.` : undefined}>
-            {supplierIsGroupEntity ? "Pakai menu Antar Entitas" : submitNow ? "Simpan dan ajukan" : "Simpan draf"}
+            {supplierIsGroupEntity ? "Pakai menu Antar PT" : submitNow ? "Simpan dan ajukan" : "Simpan draf"}
           </Button>
         </div>
       )}>

@@ -75,7 +75,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const warehouseOptions = useMemo(
     () => warehouses.map((w) => ({ value: w.id, label: `${w.name}${w.code ? ` (${w.code})` : ""}` })), [warehouses]);
   const productOptions = useMemo(
-    () => [{ value: "", label: "Pilih produk..." }, ...products.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` }))], [products]);
+    () => [{ value: "", label: "Pilih barang" }, ...products.map((p) => ({ value: p.id, label: `${p.name} (${p.sku})` }))], [products]);
 
   // Satuan dari MASTER (katalog UOM server) — bukan ketikan bebas, supaya konversi
   // & drawdown kontrak selalu punya faktor yang dikenal mesin satuan.
@@ -158,8 +158,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const IKUT_PT = "Ikut pengaturan badan usaha";
   const teksTermin = (t) => [t.code, t.name, t.net_days && `${t.net_days} hari`, t.dp_percent && `uang muka ${t.dp_percent}%`].filter(Boolean).join(", ");
   const kolom = [
-    { key: "produk", header: "Produk", mobile: "title", lebar: 300, render: (r, i) => <KNSelect value={r.product_id} onValueChange={(v) => setRow(i, { product_id: v })}
-      options={productOptions} className="field w-full" placeholder="Pilih produk" data-testid={`blanket-item-product-${i}`} /> },
+    { key: "produk", header: "Barang", mobile: "title", lebar: 300, render: (r, i) => <KNSelect value={r.product_id} onValueChange={(v) => setRow(i, { product_id: v })}
+      options={productOptions} className="field w-full" placeholder="Pilih barang" data-testid={`blanket-item-product-${i}`} /> },
     { key: "qty", header: "Jumlah kontrak", align: "right", render: (r, i) => <Angka testId={`blanket-item-qty-${i}`} label={`Jumlah kontrak baris ${i + 1}`} placeholder="0"
       value={r.contract_qty} onChange={(v) => setRow(i, { contract_qty: v })} /> },
     { key: "satuan", header: "Satuan", render: (r, i) => <KNSelect value={r.unit} onValueChange={(v) => setRow(i, { unit: v })} options={unitOptionsFor(r)} className="field"
@@ -171,7 +171,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   return (
     <FormModal open={open} onClose={onClose} title="Buat kontrak pembelian" icon={FileStack} size="lg"
       subtitle="Harga dan jumlah disepakati di depan, barangnya ditarik bertahap" testId="blanket-create-modal" onSubmit={submit} submitTestId="blanket-submit"
-      cancelTestId="blanket-create-close" submitLabel={supplierIsGroupEntity ? "Pakai menu Antar Entitas" : busy ? "Menyimpan…" : "Buat kontrak"}
+      cancelTestId="blanket-create-close" submitLabel={supplierIsGroupEntity ? "Pakai menu Antar PT" : busy ? "Menyimpan…" : "Buat kontrak"}
       submitDisabled={supplierIsGroupEntity} busy={busy} error={err}>
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
