@@ -1,6 +1,6 @@
 {
  "_catatan": "Garis dasar ratchet INV-SCOPE-02 (rute yang memuat dokumen ber-pagar tanpa memanggil pagarnya di router), dibuat G1-E. Sebagian besar dipagari di layanannya atau berisi konfigurasi. Hanya boleh MENYUSUT; kencangkan dengan --update.",
- "total": 248,
+ "total": 245,
  "files": {
   "routers/access_review.py::apply_reclassification": 1,
   "routers/access_roles.py::delete_role": 1,
@@ -54,7 +54,6 @@
   "routers/costing.py::get_wac": 1,
   "routers/credit_profiles.py::list_credit_profile_requests": 1,
   "routers/crm.py::list_credit_gate_rejections": 1,
-  "routers/crm.py::list_credit_overrides": 1,
   "routers/crm.py::reassign_customer": 1,
   "routers/customer_claims.py::ajukan_pegang": 1,
   "routers/customer_claims.py::batalkan_permintaan": 1,
@@ -107,7 +106,6 @@
   "routers/hr_payroll.py::get_payslip": 1,
   "routers/hr_payroll.py::payslip_pdf": 1,
   "routers/hr_tracking.py::visit_check_in": 1,
-  "routers/hr_tracking.py::visit_check_out": 1,
   "routers/incentive_rates.py::list_variants": 1,
   "routers/interco.py::get_ica": 1,
   "routers/interco.py::remind_settlement": 1,
@@ -209,7 +207,6 @@
   "routers/saved_views.py::update_saved_view": 1,
   "routers/scheduler.py::run_job_now": 1,
   "routers/scheduler.py::wa_retry": 1,
-  "routers/so_approvals.py::approvals_queue": 1,
   "routers/so_override.py::override_context": 1,
   "routers/so_override.py::override_order": 1,
   "routers/special_orders.py::cancel_special_order_item": 1,

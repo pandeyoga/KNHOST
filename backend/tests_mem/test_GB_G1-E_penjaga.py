@@ -84,4 +84,4 @@ def test_garis_dasar_hanya_menyusut():
 
 
 #: Jumlah pelanggaran warisan saat penjaga dibuat. Angka ini tidak boleh naik.
-TOTAL_SAAT_DIBUAT = 248
+TOTAL_SAAT_DIBUAT = 245

@@ -158,7 +158,8 @@ def _rows(docs: List[Dict[str, Any]], action: str, kind: str) -> List[Dict[str, 
 async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]:
     """Meja Admin Sample — antrean per tahap, satu tindakan per baris."""
     actor = await require_permission(request, "sample_order", "view")
-    q = _base_q(await entity_ctx(request), entity_id)
+    # G1-E (E8.10) — peran bercakupan terbatas melihat sample miliknya, sama dengan daftar & ringkasannya.
+    q = sales_ownership.apply_scope(_base_q(await entity_ctx(request), entity_id), actor)
 
     async def find(extra: Dict[str, Any]):
         return await db.sales_orders.find({**q, **extra}, {"_id": 0}).sort("created_at", 1).to_list(200)

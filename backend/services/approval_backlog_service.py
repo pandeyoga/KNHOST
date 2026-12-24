@@ -527,15 +527,16 @@ def days_waiting(since: str) -> int:
 _OLDEST_SCAN = 200
 
 
-async def oldest(entity_id: Optional[Any] = None, limit: int = 8) -> List[Dict[str, Any]]:
+async def oldest(entity_id: Optional[Any] = None, limit: int = 8,
+                 actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Dokumen yang PALING LAMA menunggu keputusan, lintas semua antrean.
 
     KENAPA PENTING: angka "17 menunggu" memberi tahu ADA pekerjaan, tetapi tidak
     memberi tahu MANA yang paling menyakitkan. Yang membuat orang bertindak adalah
     "PO-00010 · Palembang Silk House · menunggu 12 hari". Dipakai kartu "Paling Lama
     Menunggu" di beranda dan pengingat harian (`services/approval_reminder.py`).
+    `actor` bercakupan terbatas → hanya dokumennya (G1-E, `owner_scope`).
     """
-    scope = _scope(entity_id)
     rows: List[Dict[str, Any]] = []
     for key, label, view, coll, query in QUEUES:
         meta = AGING_META.get(key) or {"since": ["created_at"], "number": ["number"],
@@ -553,7 +554,7 @@ async def oldest(entity_id: Optional[Any] = None, limit: int = 8) -> List[Dict[s
             # (memori terbatas) alih-alih memuat seluruh hasil ke memori. Dokumen yang
             # field umurnya kosong bernilai null → terbaca paling awal, dan umurnya
             # tetap dihitung dari field cadangan di Python (`_pick`).
-            docs = await (db[coll].find({**scope, **query}, {"_id": 0})
+            docs = await (db[coll].find(await _kueri(key, query, entity_id, actor), {"_id": 0})
                           .sort([(meta["since"][0], 1)])
                           .limit(_OLDEST_SCAN).to_list(_OLDEST_SCAN))
         except Exception:  # noqa: BLE001
@@ -919,14 +920,19 @@ def _as_float(value: Any) -> float:
 #: (`sales_ownership.OWNER_LOCKED_ROLES` = sales). Dulu beranda HP sales memuat "PO Custom — menunggu keputusan (9)"
 #: berisi pesanan pelanggan rekan, semuanya "perlu Manajer" tanpa aksi. Kini sales hanya melihat PO Custom untuk
 #: pelanggannya sendiri (PIC/anggota tim sales pelanggan) atau dokumen buatannya. Peran lain tidak berubah.
+#: G1-E (E8.10) — papan lain mengikuti aturan pemilik koleksinya (`services/pemilik_dokumen.py`), sama dengan daftarnya:
+#: pesanan, harga khusus, retur, koreksi, izin kredit, … Yang ditulis di sini hanya papan beraturan sendiri.
 OWNER_SCOPED_BOARDS: Tuple[str, ...] = ("special_order",)
 
 
 async def owner_scope(key: str, actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Klausa Mongo "milik aktor" untuk papan `key` — `{}` bila papan/peran tidak dibatasi."""
-    from services import sales_ownership
-    if key not in OWNER_SCOPED_BOARDS or not actor or not sales_ownership.is_owner_locked(actor):
+    from services import pemilik_dokumen, sales_ownership
+    if not actor or not sales_ownership.is_owner_locked(actor):
         return {}
+    if key not in OWNER_SCOPED_BOARDS:
+        coll = next((q[3] for q in QUEUES if q[0] == key), "")
+        return (await pemilik_dokumen.klausa(coll, actor) or {}) if coll in pemilik_dokumen.ATURAN else {}
     uid = str(actor.get("id") or "")
     email = str(actor.get("email") or "")
     if not uid and not email:
@@ -981,6 +987,12 @@ async def _row_links(key: str, docs: List[Dict[str, Any]]) -> Dict[str, Dict[str
                   "focus_id": mko, "number": nomor.get(mko, "")} for bid, mko in tunggu.items()}
 
 
+async def _kueri(key: str, query: Dict[str, Any], entity_id: Any, actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Definisi antrean + PT + pemilik. Pemilik digabung lewat `$and`: sebagian antrean sudah memakai `$or` sendiri."""
+    from services.sales_ownership import merge
+    return merge({**_scope(entity_id), **query}, await owner_scope(key, actor))
+
+
 async def queue_detail(key: str, entity_id: Optional[Any] = None,
                        limit: int = 12,
                        allowed: Optional[Dict[str, List[str]]] = None,
@@ -1007,11 +1019,12 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
     extra = DETAIL_META.get(key, {})
     # K-11 — saringan kepemilikan ikut ke HITUNGAN dan BARIS (angka judul papan = isi papan).
     owner = await owner_scope(key, actor)
-    scope = {**_scope(entity_id), **owner}
+    from services.sales_ownership import merge
+    isi = merge({**_scope(entity_id), **query}, owner)   # `$and`: `$or` antrean sendiri tidak tertimpa
     loc = await _location_clause(key, location_ids)   # FIX-1 (UI-04) — angka judul & baris ikut lokasi yang sama
     if loc:
-        scope = {"$and": [scope, loc]}
-    count = await db[coll].count_documents({**scope, **query})
+        isi = merge(isi, loc)
+    count = await db[coll].count_documents(isi)
     # B3 DIBAYAR (2026-08-25) — dulu barisnya `.sort([(meta["since"][0], 1)]).limit(limit)`.
     # Field pengurutnya bisa TIDAK ADA di dokumen mana pun (lihat B1): seluruh dokumen
     # bernilai `null`, jadi urutannya = urutan alami koleksi dan `limit(10)` memotong
@@ -1020,7 +1033,7 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
     # disisipkan TERAKHIR wajib tetap muncul). Polanya sama dengan `oldest()`: urut di
     # basis data dengan `created_at` (field yang PASTI ada), ambil `_OLDEST_SCAN`, lalu
     # potong SETELAH diurutkan di Python berdasarkan umur tunggu yang sesungguhnya.
-    docs = await (db[coll].find({**scope, **query}, {"_id": 0})
+    docs = await (db[coll].find(isi, {"_id": 0})
                   .sort([("created_at", 1)])
                   .limit(_OLDEST_SCAN).to_list(_OLDEST_SCAN))
     rows = []
@@ -1086,23 +1099,24 @@ async def boards(keys: List[str], entity_id: Optional[Any] = None,
 
 
 async def backlog(entity_id: Optional[str] = None,
-                  with_oldest: bool = False, oldest_limit: int = 5) -> Dict[str, Any]:
+                  with_oldest: bool = False, oldest_limit: int = 5,
+                  actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`{total, items (hanya yang > 0), all_items[, oldest]}` — antrean keputusan NYATA.
 
     `with_oldest=True` menambahkan daftar dokumen yang paling lama menunggu (dipakai
     beranda & Pusat Persetujuan). Dimatikan secara bawaan supaya pemanggil yang hanya
-    butuh ANGKA tidak membayar biaya membaca dokumen.
+    butuh ANGKA tidak membayar biaya membaca dokumen. `actor` bercakupan terbatas →
+    angka & isi hanya dokumennya (G1-E, `owner_scope`).
     """
-    scope = _scope(entity_id)
     rows: List[Dict[str, Any]] = []
     for key, label, view, coll, query in QUEUES:
         try:
-            count = await db[coll].count_documents({**scope, **query})
+            count = await db[coll].count_documents(await _kueri(key, query, entity_id, actor))
         except Exception:  # noqa: BLE001 — koleksi belum ada di instalasi baru
             count = 0
         rows.append({"key": key, "label": label, "view": view, "count": int(count), **_preset(key)})
     out = {"total": sum(r["count"] for r in rows),
            "items": [r for r in rows if r["count"] > 0], "all_items": rows}
     if with_oldest:
-        out["oldest"] = await oldest(entity_id, limit=oldest_limit)
+        out["oldest"] = await oldest(entity_id, limit=oldest_limit, actor=actor)
     return out
