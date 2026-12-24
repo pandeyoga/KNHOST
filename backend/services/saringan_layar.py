@@ -60,6 +60,20 @@ async def _kunjungan_sales(user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
     return {"query": await klausa_sales([pilihan]), "text": "Satu sales"}
 
 
+async def _keep_pending(user: Dict[str, Any], ctx, pilihan: str) -> Hasil:
+    """Pesanan di balik kartu Keep & Pending. `keep_barang` = semua pemegang di daftar per barang (termasuk pesanan yang
+    sebagian barangnya masih ditunggu, yang di daftar per pesanan tampil di Pending)."""
+    from doc_status_registry import KEADAAN_BARANG
+    from entity_scope import resolve_list_scope
+    from services import keep_pending as kp, sales_ownership
+    ambil = {"keep": lambda d: d["keep"], "pending": lambda d: d["pending_orders"], "belum": lambda d: d["belum_verifikasi"],
+             "keep_barang": lambda d: [o for b in d["keep_products"] for o in b["orders"]]}[pilihan]
+    d = await kp.isi(sales_ownership.apply_scope(resolve_list_scope("sales_orders", {}, ctx, None), user), ctx.active_entity_id or "")
+    kata = {"keep": "keep", "keep_barang": "keep", "pending": "pending", "belum": "belum_verifikasi"}[pilihan]
+    return {"query": {"id": {"$in": sorted({o["order_id"] for o in ambil(d)})}}, "text": f"Keep & Pending · {KEADAAN_BARANG[kata]}",
+            "search_fields": ["number", "customer_name", "sales_name", "items.product_name", "items.sku"]}
+
+
 #: (nama saringan, dataset) → pembangun kueri.
 SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
     ("penjualan_saya", "sales_orders"): _pesanan_saya,
@@ -68,6 +82,7 @@ SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
     ("ekatalog_status", "ekatalog"): _status_ekatalog,   # G8-A
     ("prospek_diam", "crm_leads"): _prospek_diam,        # G6-D
     ("kunjungan_sales", "sales_visits"): _kunjungan_sales,   # G6-D
+    ("keep_pending", "sales_orders"): _keep_pending,         # G5-C
 }
 
 

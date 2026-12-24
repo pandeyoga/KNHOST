@@ -240,10 +240,12 @@ test("U5 — Semua PT: tombol simpan dan bayar mati dengan petunjuknya", async (
 // Cermin tabel bagian server (`services/party_card.py`): bagian → izin (salah satu cukup).
 // G4-A (Kartu Bagian 1) — + `pesanan_sj` (pelanggan) dan `penerimaan` (pemasok).
 const C_SEC = [["ringkasan", [["payment_plan", "view"], ["credit_profile", "view"]]], ["pesanan_sj", [["order", "view"], ["wms", "view"]]],
-  ["tagihan", [["payment_plan", "view"]]],
+  // G5-C (S15) — barang, faktur, harga khusus, retur, kunjungan, alamat & kontak ikut kartu pelanggan
+  ["barang", [["order", "view"]]], ["faktur", [["order", "view"]]], ["tagihan", [["payment_plan", "view"]]],
   ["pembayaran", [["ar_receipt", "view"]]], ["denda_kasus", [["penalty", "view"], ["finance_case", "view"]]],
   ["tindak_lanjut", [["order", "view"]]], ["rekening_koran", [["credit_profile", "view"], ["ar_receipt", "view"]]],
-  ["riwayat", [["order", "view"]]]];
+  ["harga", [["pricelist", "view"], ["price_approval", "view"]]], ["retur", [["sales_return", "view"]]],
+  ["kunjungan", [["customer", "view"]]], ["alamat", [["customer", "view"]]], ["riwayat", [["order", "view"]]]];
 // G4-C (M25) — tagihan/pembayaran/kepala: Hutang Usaha ATAU Hutang Biaya (cermin `party_card.SUPPLIER_SECTIONS`).
 const S_SEC = [["ringkasan", [["vendor_bill", "view"], ["expense_bill", "view"]]], ["tagihan", [["vendor_bill", "view"], ["expense_bill", "view"]]],
   ["kontrabon", [["contra_bon", "view"]]], ["pembayaran", [["vendor_bill", "view"], ["expense_bill", "view"]]], ["retur", [["purchase_return", "view"]]],
@@ -262,6 +264,8 @@ const GET_IZIN = [
   // G4-A — pintu daftar kartu (cermin `services/party_card_lists.CUSTOMER_LISTS` & `supplier_card_lists.SUPPLIER_LISTS`).
   [/\/customers\/[^/]+\/card\/orders$/, [["order", "view"]]], [/\/customers\/[^/]+\/card\/shipments$/, [["order", "view"], ["wms", "view"]]],
   [/\/customers\/[^/]+\/card\/penalties$/, [["penalty", "view"]]], [/\/customers\/[^/]+\/card\/cases$/, [["finance_case", "view"]]],
+  [/\/customers\/[^/]+\/card\/(summary|visits)$/, [["customer", "view"]]], [/\/customers\/[^/]+\/card\/(products|invoices)$/, [["order", "view"]]],
+  [/\/customers\/[^/]+\/card\/prices$/, [["pricelist", "view"], ["price_approval", "view"]]], [/\/customers\/[^/]+\/card\/returns$/, [["sales_return", "view"]]],
   [/\/suppliers\/[^/]+\/card\/(tagihan|pembayaran)$/, [["vendor_bill", "view"], ["expense_bill", "view"]]], [/\/suppliers\/[^/]+\/card\/kontrabon$/, [["contra_bon", "view"]]],
   [/\/suppliers\/[^/]+\/card\/po$/, [["purchase_order", "view"]]], [/\/suppliers\/[^/]+\/card\/retur$/, [["purchase_return", "view"]]],
   [/\/suppliers\/[^/]+\/card\/biaya_masuk$/, [["landed_cost", "view"]]],
@@ -280,7 +284,8 @@ function izinGet(perms) {
   }
   return salah;
 }
-const LABEL_C = { pesanan_sj: "Pesanan & Surat Jalan", tagihan: "Tagihan & Jadwal", pembayaran: "Pembayaran", denda_kasus: "Denda & Kasus", tindak_lanjut: "Tindak Lanjut",
+const LABEL_C = { pesanan_sj: "Pesanan & Surat Jalan", barang: "Barang yang Sering Dibeli", faktur: "Faktur", harga: "Harga Khusus",
+  retur: "Retur", kunjungan: "Kunjungan", alamat: "Alamat & Kontak", tagihan: "Tagihan & Jadwal", pembayaran: "Pembayaran", denda_kasus: "Denda & Kasus", tindak_lanjut: "Tindak Lanjut",
   rekening_koran: "Rekening Koran", riwayat: "Riwayat Lain" };
 const LABEL_S = { tagihan: "Tagihan", kontrabon: "Kontrabon", pembayaran: "Pembayaran", retur: "Retur", po_biaya: "PO & Biaya Masuk",
   penerimaan: "Penerimaan", lainnya: "Lainnya" };

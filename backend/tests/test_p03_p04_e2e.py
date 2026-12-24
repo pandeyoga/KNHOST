@@ -55,22 +55,20 @@ class TestKeepPending:
         r = requests.get(f"{BASE}/api/sales/keep-pending", headers=sadm, timeout=30)
         assert r.status_code == 200, r.text
         d = r.json()
-        keep_nums = {k["number"] for k in d["keep"]}
+        # G5-C (keputusan pemilik Des 2026) — "belum diverifikasi" menjadi daftar sendiri; Keep = barang yang ditahan.
+        keep_nums = {k["number"] for k in d["belum_verifikasi"]}
         assert "KANDA/SO-00004" in keep_nums
         assert "KANDA/SO-00005" in keep_nums
-        so04 = next(k for k in d["keep"] if k["number"] == "KANDA/SO-00004")
+        so04 = next(k for k in d["belum_verifikasi"] if k["number"] == "KANDA/SO-00004")
         assert so04["overdue"] is True
         assert so04["age_days"] >= 5
-        so05 = next(k for k in d["keep"] if k["number"] == "KANDA/SO-00005")
-        assert so05["also_pending"] is True
         pend_nums = {o["number"] for p in d["pending"] for o in p["orders"]}
         assert pend_nums == {"KANDA/SO-00005", "KANDA/SO-00006"}
         for p in d["pending"]:
             assert p["short_qty"] == 250.0
             assert p["unit"]
         assert d["counts"]["unique_orders"] == 3
-        assert d["counts"]["both"] == 1
-        assert d["counts"]["keep_overdue"] == 1
+        assert d["counts"]["both"] == 0
         assert d["keep_limit_days"] == 3
 
     def test_in_transit_before_receive(self, sadm):

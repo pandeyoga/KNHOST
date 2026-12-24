@@ -131,3 +131,23 @@ async def nilai_per_pelanggan(cakupan: Optional[Dict[str, Any]] = None, *, limit
         pipa.append({"$limit": int(limit)})
     return [{"customer_id": r["_id"], "customer_name": r.get("nama") or "", "jumlah": int(r["n"]),
              "nilai": round(_f(r["v"]), 2), "terakhir": r.get("akhir")} async for r in db.sales_orders.aggregate(pipa)]
+
+
+async def nilai_per_bulan(cakupan: Optional[Dict[str, Any]], bulan: List[str]) -> List[Dict[str, Any]]:
+    """`[{bulan, jumlah, nilai}]` untuk tiap `YYYY-MM` di `bulan` (urut naik, bulan tanpa pesanan bernilai 0). Dijumlah di
+    sini, bukan di database, karena batas bulannya WIB sedangkan jam pesanan tersimpan UTC."""
+    from services.book_date import tanggal_buku
+    out = {b: {"bulan": b, "jumlah": 0, "nilai": 0.0} for b in bulan}
+    if not bulan:
+        return []
+    # Mundur satu hari dari awal bulan pertama: pesanan lewat tengah malam WIB masih bertanggal kemarin menurut UTC.
+    awal = f"{bulan[0]}-01"
+    from datetime import date, timedelta
+    mulai = (date.fromisoformat(awal) - timedelta(days=1)).isoformat()
+    async for o in db.sales_orders.find({"$and": [_gabung(cakupan), {"created_at": {"$gte": mulai}}]},
+                                        {"_id": 0, "created_at": 1, "grand_total": 1, "total_amount": 1, "ppn_amount": 1}):
+        b = out.get(tanggal_buku(o.get("created_at"))[:7])
+        if b:
+            b["jumlah"] += 1
+            b["nilai"] = round(b["nilai"] + nilai_pesanan(o), 2)
+    return [out[b] for b in bulan]

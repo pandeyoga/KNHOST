@@ -44,6 +44,12 @@ CUSTOMER_LISTS: Dict[str, Sequence[Izin]] = {
     "shipments": (("order", "view"), ("wms", "view")),
     "penalties": (("penalty", "view"),),
     "cases": (("finance_case", "view"),),
+    # G5-C (S15) — isi yang dulu hanya ada di layar lain (`services/rincian_pelanggan.py`)
+    "products": (("order", "view"),),
+    "invoices": (("order", "view"),),
+    "prices": (("pricelist", "view"), ("price_approval", "view")),
+    "returns": (("sales_return", "view"),),
+    "visits": (("customer", "view"),),
 }
 #: Baris barang paling banyak per dokumen di baris kartu; sisanya lewat pratinjau ("+n barang lagi").
 MAKS_BARANG = 20

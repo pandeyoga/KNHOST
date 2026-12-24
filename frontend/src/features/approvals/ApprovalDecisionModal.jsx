@@ -124,7 +124,7 @@ function DetailBody({ item, doc }) {
               {pct != null && <> ({pct > 0 ? "+" : ""}{formatPct(pct, 2, { trim: true })})</>}
               {nq > 0 && <p className="mt-0.5">Selisih total: <b>{formatCurrency((rp - np) * nq)}</b> (sebelum PPN)</p>}
               {exp && !Number.isNaN(exp.getTime()) && (
-                <p className="mt-0.5 text-kn-warning-text">Booking stok berakhir {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
+                <p className="mt-0.5 text-kn-warning-text">Barang ditahan sampai {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
               )}
               <p className="mt-0.5 text-fs-12 text-kn-text-2">Setujui → harga baris berubah; bila Admin Sales sudah memeriksa, pesanan langsung dilepas ke gudang.
                 Tolak → sales memilih ajukan harga lain, lanjut harga normal, atau batalkan.</p>

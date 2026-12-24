@@ -46,7 +46,7 @@ PENGINGAT: Dict[str, str] = {
     "ops_stalled": "Tugas gudang tertunda",
     "po_arrival": "Barang PO datang (salinan manajer)",
     "po_arrival_gudang": "Barang PO datang (salinan gudang)",
-    "backorder_ready": "Barang pendingan siap (salinan manajer)",
+    "backorder_ready": "Barang Pending siap (salinan manajer)",
     "makloon_tenggat": "Makloon mendekati / lewat tenggat",   # G2-F (O10-1)
 }
 MODE_LABEL = {"peran": "Peran yang dipilih", "izin": "Semua pemegang izin"}

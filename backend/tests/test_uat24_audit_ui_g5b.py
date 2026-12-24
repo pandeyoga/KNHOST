@@ -143,7 +143,7 @@ def test_export_status_columns_are_labelled():
     so = {c["key"]: c for c in DATASET_BY_ID["sales_orders"]["columns"]}
     assert so["status"]["enum"] == "status" and so["order_type"]["enum"] == "order_type"
     assert so["payment_status"]["enum"] == "payment_status"
-    assert eng._norm(so["status"], "waiting_stock") == "Menunggu stok"
+    assert eng._norm(so["status"], "waiting_stock") == "Pending (menunggu barang)"   # G5-C — satu kosakata
     assert eng._norm(so["status"], "shipped") == "Dikirim"
     assert eng._norm(so["order_type"], "sample") == "Sampel"
     assert eng._norm(so["stage"], "Reserved") == "Dipesan" and "lama" in so["stage"]["label"]

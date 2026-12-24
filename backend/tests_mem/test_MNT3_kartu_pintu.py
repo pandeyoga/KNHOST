@@ -219,7 +219,8 @@ async def test_MNT3_U8_customer_view_saja_tanpa_nominal(klien, data, peran_tanpa
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["name"] == "Toko C MN-T3" and j["id"] == data["C"]
-    assert j["sections_allowed"] == []
+    # G5-C (S15) — kunjungan serta alamat & kontak ikut izin melihat pelanggan; keduanya tanpa nominal (diperiksa di bawah).
+    assert j["sections_allowed"] == ["kunjungan", "alamat"]
     assert j.get("credit") is None and j.get("payments") is None and j.get("order_history") is None
     assert _nominal_terisi(j) == [], _nominal_terisi(j)
 
@@ -227,8 +228,10 @@ async def test_MNT3_U8_customer_view_saja_tanpa_nominal(klien, data, peran_tanpa
 async def test_MNT3_U8b_admin_semua_bagian(klien, kepala_admin, data):
     j = (await klien.get(f"/api/customers/{data['C']}/360", headers=kepala_admin)).json()
     # G4-A — bagian "Pesanan & Surat Jalan" (`pesanan_sj`) sesudah kepala.
-    assert j["sections_allowed"] == ["ringkasan", "pesanan_sj", "tagihan", "pembayaran", "denda_kasus", "tindak_lanjut",
-                                     "rekening_koran", "riwayat"]
+    # G5-C (S15) — barang yang sering dibeli, faktur, harga khusus, dan retur ikut kartu.
+    assert j["sections_allowed"] == ["ringkasan", "pesanan_sj", "barang", "faktur", "tagihan", "pembayaran", "denda_kasus",
+                                     "tindak_lanjut", "rekening_koran", "harga", "retur", "kunjungan", "alamat",
+                                     "riwayat"]
     assert j["credit"]["credit_limit"] is not None and isinstance(j["order_history"], list)
 
 

@@ -70,7 +70,7 @@ DEFINITIONS: Dict[str, str] = {
                 "tujuan), antar-PT dikonfirmasi, hasil makloon berjalan (termasuk SPK yang baru sebagian diterima; "
                 "ETA makloon tanpa tenggat = perkiraan dari lead time mitra/kontrak), retur disetujui belum diterima.",
     "atp": "ATP = Tersedia + barang masuk dalam horizon (PO, roll menuju gudang, antar-PT dikonfirmasi) − sisa "
-           "pesanan yang menunggu (backorder). Antar-PT tidak dihitung di angka GLOBAL (sudah ada di stok PT penjual).",
+           "pesanan yang menunggu (Pending). Antar-PT tidak dihitung di angka GLOBAL (sudah ada di stok PT penjual).",
 }
 
 
