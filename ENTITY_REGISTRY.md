@@ -6552,3 +6552,17 @@ Penerima:    `order_briefs[]` di `md_samples`, `purchase_requisitions`, `purchas
              `design_requests` memakai kolomnya sendiri; `color_targets[]` + `pantone_code`, `note`.
 Foto:        GET `/api/rnd/samples|purchase-requisitions|purchase-orders|makloon-orders/{id}/order-references/{file_id}`.
 ```
+
+### Permintaan perubahan pesanan — G6-B (24 Des 2026)
+
+```
+Dokumen:     `doc_amendments` dengan `jenis: "perubahan_pesanan"` (bukan koleksi baru). `lines[]`, `stock_impact`,
+             `payment_impact`, `invoice_impact` = dampak yang dilihat pengusul dan penyetuju; `payload.permintaan` = isi yang
+             diminta; `payload.dasar` = isi pesanan saat diajukan (berubah → tidak bisa disetujui); `extra_permission` =
+             izin kedua pemutus bila harganya ikut berubah; `attachments[]` = bukti unggahan.
+Pesanan:     `sales_orders.applied_change_ids[]` — permintaan yang sudah berlaku, ditulis bersama perubahannya.
+Nota:        `credit_notes.source: "perubahan_pesanan"` = dokumen selisih terhadap faktur yang sudah terbit. Nilainya sudah ada
+             di pesanan, jadi nota ini tidak menambah tagihan, bayaran, atau jurnal.
+Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan, terapkan) memakai mesin
+             `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` meneruskan ke sini.
+```
