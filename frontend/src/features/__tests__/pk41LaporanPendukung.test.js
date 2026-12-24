@@ -154,12 +154,12 @@ describe("Piutang — judul kolom dari pengaturan, pencocokan ke saldo akun", ()
     expect(q("ar-detail-toggle-so1").getAttribute("aria-expanded")).toBe("true");
     const head = [...q("ar-detail-lines-table-so1").querySelectorAll("th")].map((th) => norm(th.textContent));
     // CR-T2 — kolom pertama "Tagihan" (baris kini juga uang muka dan baris rencana cicilan, bukan hanya surat jalan)
-    expect(head).toEqual(["Tagihan", "Tanggal", "Jatuh Tempo", "Nilai", "Terbayar", "Sisa", "Hari Lewat"]);
+    expect(head).toEqual(["Tagihan", "Tanggal", "Jatuh tempo", "Nilai (Rp)", "Terbayar (Rp)", "Sisa (Rp)", "Hari lewat"]);
     const sj = [...q("ar-line-so1-surat_jalan").querySelectorAll("td")].map((td) => norm(td.textContent));
     expect(sj[0]).toBe("SJ-001");
-    expect(sj.slice(3)).toEqual(["Rp 40.000", "Rp 0", "Rp 40.000", "45 hari"]);
+    expect(sj.slice(3)).toEqual(["40.000", "–", "40.000", "45 hari"]);
     const bd = [...q("ar-line-so1-belum_dikirim").querySelectorAll("td")].map((td) => norm(td.textContent));
-    expect([bd[0], bd[1], bd[2], bd[5], bd[6]]).toEqual(["Belum dikirim", "—", "—", "Rp 60.000", "—"]);
+    expect([bd[0], bd[1], bd[2], bd[5], bd[6]]).toEqual(["Belum dikirim", "–", "–", "60.000", "–"]);
   });
 });
 

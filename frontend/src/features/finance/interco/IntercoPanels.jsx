@@ -20,7 +20,6 @@ import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { usePaymentMethods } from "../../../config/paymentMethods";
-import { formatCurrency } from "../../../utils/formatters";
 import { Angka } from "../tabelUang";
 import {
   STATUS_LABEL, STATUS_TONE, STATUS_FILTERS, ROLE_FILTERS,

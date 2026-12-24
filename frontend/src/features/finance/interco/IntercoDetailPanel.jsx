@@ -28,7 +28,9 @@ import {
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { IconButton } from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
+import { Angka } from "../tabelUang";
 import {
   FAKTUR_LABEL, RETURN_STATUS_CLASS, RETURN_STATUS_LABEL, fmtDate,
 } from "./intercoApi";
@@ -306,47 +308,19 @@ export default function IntercoDetailPanel({ intercoId, currentUser, onClose, ak
             {j.returns.length > 0 && (
               <Section icon={Undo2} title={`Retur Antar-PT (${j.returns.length / 2 || j.returns.length})`}
                        testid="interco-detail-returns">
-                <div className="rounded-lg border border-kn-divider overflow-hidden mb-3">
-                  <table className="w-full text-fs-13" data-testid="interco-detail-returns-table">
-                    <thead className="bg-kn-neutral-soft">
-                      <tr>
-                        <th className="text-left px-3 py-2 font-medium">Nomor</th>
-                        <th className="text-left px-3 py-2 font-medium">Peran</th>
-                        <th className="text-right px-3 py-2 font-medium">Nilai</th>
-                        <th className="text-left px-3 py-2 font-medium">Status</th>
-                        <th className="text-left px-3 py-2 font-medium">Alasan</th>
-                        <th className="text-left px-3 py-2 font-medium">Dokumen</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-kn-divider">
-                      {j.returns.map((r) => (
-                        <tr key={r.id}>
-                          <td className="px-3 py-2 font-medium">{r.number}</td>
-                          <td className="px-3 py-2">
-                            {r.role === "returner" ? "Mengembalikan" : "Menerima kembali"}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {formatCurrency(r.grand_total)}
-                          </td>
-                          <td className="px-3 py-2">
-                            <span className={`inline-flex px-2 py-0.5 rounded text-fs-12 ${
-                              RETURN_STATUS_CLASS[r.status] || ""}`}>
-                              {RETURN_STATUS_LABEL[r.status] || r.status}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-kn-text-2">{r.reason}</td>
-                          {/* FASE P2 — cetak / e-sign Nota Retur (returner) atau Nota Kredit (receiver) antar-PT */}
-                          <td className="px-3 py-2">
-                            <DocumentActionsBar docType="interco_return" sourceId={r.id}
-                              entityId={r.entity_id} number={r.number}
-                              label={r.role === "returner" ? "Nota Retur Antar-PT" : "Nota Kredit Antar-PT"}
-                              esignable currentUser={currentUser} compact />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <ResponsiveTable className="mb-3" testId="interco-detail-returns-table" rows={j.returns} what="retur" columns={[
+                  { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-medium">{r.number}</span> },
+                  { key: "role", header: "Peran", mobile: "subtitle", render: (r) => (r.role === "returner" ? "Mengembalikan" : "Menerima kembali") },
+                  { key: "status", header: "Status", mobile: "badge", render: (r) => (
+                    <span className={`inline-flex rounded px-2 py-0.5 text-fs-12 ${RETURN_STATUS_CLASS[r.status] || ""}`}>{RETURN_STATUS_LABEL[r.status] || "Lainnya"}</span>) },
+                  { key: "reason", header: "Alasan", lebar: 200, render: (r) => (r.reason ? <span className="max-sm:whitespace-normal">{r.reason}</span> : "–") },
+                  { key: "grand_total", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.grand_total} tebal /> },
+                ]}
+                  actionsHeader="Dokumen" actions={(r) => (
+                    // FASE P2 — cetak / tanda tangan Nota Retur (returner) atau Nota Kredit (receiver) antar-PT
+                    <DocumentActionsBar docType="interco_return" sourceId={r.id} entityId={r.entity_id} number={r.number}
+                      label={r.role === "returner" ? "Nota Retur Antar-PT" : "Nota Kredit Antar-PT"} esignable currentUser={currentUser} compact />
+                  )} />
                 {j.return_entries.map((je) => (
                   <div key={je.id} className="rounded-lg border border-kn-divider overflow-hidden mb-2">
                     <div className="px-3 py-2 bg-kn-neutral-soft text-fs-12 font-medium text-kn-neutral">
@@ -368,35 +342,15 @@ export default function IntercoDetailPanel({ intercoId, currentUser, onClose, ak
             </Section>
 
             {j.settlements.length > 0 && (
-              <Section icon={Layers} title={`Settlement Terkait (${j.settlements.length})`}
+              <Section icon={Layers} title={`Pelunasan terkait (${j.settlements.length})`}
                        testid="interco-detail-settlements-section">
-                <div className="rounded-lg border border-kn-divider overflow-hidden">
-                  <table className="w-full text-fs-13" data-testid="interco-detail-settlements">
-                    <thead className="bg-kn-neutral-soft">
-                      <tr>
-                        <th className="text-left px-3 py-2 font-medium">Nomor</th>
-                        <th className="text-left px-3 py-2 font-medium">Tanggal</th>
-                        <th className="text-left px-3 py-2 font-medium">Metode</th>
-                        <th className="text-right px-3 py-2 font-medium">Diterapkan (pair ini)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-kn-divider">
-                      {j.settlements.map((s) => {
-                        const applied = (s.applied || []).find((a) => a.pair_id === pair.pair_id);
-                        return (
-                          <tr key={s.id}>
-                            <td className="px-3 py-2 font-medium">{s.number}</td>
-                            <td className="px-3 py-2">{fmtDate(s.settle_date)}</td>
-                            <td className="px-3 py-2">{s.method}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {formatCurrency(applied?.applied_amount || 0)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <ResponsiveTable testId="interco-detail-settlements" rows={j.settlements} what="pelunasan" columns={[
+                  { key: "number", header: "Nomor", mobile: "title", render: (x) => <span className="font-medium">{x.number}</span> },
+                  { key: "settle_date", header: "Tanggal", mobile: "subtitle", render: (x) => fmtDate(x.settle_date) },
+                  { key: "method", header: "Cara", render: (x) => x.method || "–" },
+                  { key: "applied", header: "Dipakai di transaksi ini (Rp)", align: "right", mobile: "amount",
+                    render: (x) => <Angka v={(x.applied || []).find((a) => a.pair_id === pair.pair_id)?.applied_amount || 0} tebal /> },
+                ]} />
               </Section>
             )}
           </>

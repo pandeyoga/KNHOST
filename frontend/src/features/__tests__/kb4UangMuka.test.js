@@ -191,7 +191,7 @@ describe("Kas Kecil — Uang muka terbuka", () => {
     // Nomor PD = DocLink jenis `cash_advance` (belum di registri pratinjau → teks biasa, bukan tautan mati).
     expect(q(host, "umt-pd-number-ca1")).toBeNull();
     expect(teks(q(host, "umt-pd-number-ca1-text"))).toBe("KSC/PD-0001");
-    expect(teks(q(host, "umt-holder-total-usr_sari"))).toContain(`Jumlah Sari Staf${rp(1100000)}`);
+    expect(teks(q(host, "umt-holder-total-usr_sari"))).toContain(`Jumlah Sari Staf ${rp(1100000)}`);
     expect(teks(q(host, "umt-employee-total"))).toBe(rp(1100000));
     const alfa = teks(q(host, "umt-supplier-row-sup_a"));
     expect(alfa).toContain("Pemasok Alfa");
@@ -388,7 +388,7 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     expect(q(host, "pum-approve-pum_ent_ksc_001").disabled).toBe(true);
     const why = q(host, "pum-approve-why-pum_ent_ksc_001");
     expect(teks(why)).toBe(pesan);
-    expect(why.closest("td").classList.contains("text-right")).toBe(true);
+    expect(why.closest("td").className).toMatch(/text-right|rt-actions/);
     expect(why.className).toContain("whitespace-normal");
     expect(teks(q(host, "pum-history-0"))).toMatch(/^Disiapkan · Sinta · .* — Total dipindah Rp 2\.700\.000$/);
     await click(q(host, "pum-reject-pum_ent_ksc_001"));

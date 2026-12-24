@@ -47,7 +47,7 @@ export function useHalaman(rows, { pageSize: awal = 20 } = {}) {
   };
 }
 
-/** Jumlah baris yang tampil: `butir` = [{ label, nilai, nada?, testId? }] (nilai angka = rupiah; teks tampil apa adanya). */
+/** Jumlah baris yang tampil: `butir` = [{ label, nilai, nada?, testId?, wadahTestId? }] (nilai angka = rupiah; teks tampil apa adanya). */
 export function KakiTotal({ label, butir = [], testId, labelTestId }) {
   const list = butir.filter(Boolean);
   if (!list.length) return null;
@@ -55,7 +55,7 @@ export function KakiTotal({ label, butir = [], testId, labelTestId }) {
     <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-t border-kn-divider px-3 py-2 text-fs-13" data-testid={testId}>
       <span className="font-semibold" data-testid={labelTestId}>{label}</span>
       {list.map((b) => (
-        <span key={b.label} className="text-kn-text-2">
+        <span key={b.label} className="text-kn-text-2" data-testid={b.wadahTestId}>
           {b.label}{" "}
           <b className={`whitespace-nowrap tabular-nums ${NADA[b.nada] || "text-kn-text"}`} data-testid={b.testId}>
             {typeof b.nilai === "string" && !isMasked(b.nilai) ? b.nilai : formatCurrency(b.nilai || 0)}

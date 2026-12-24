@@ -84,8 +84,7 @@ test("klik baris membuka rincian; baris bukan tombol (tanpa role); Enter di bari
   await klik("desk-so-tracker-detail-close-x");
   expect(q("desk-so-tracker-detail")).toBeNull();
   const nomor = q("desk-so-tracker-number-so1");
-  expect(nomor.className).toContain("link-button");
-  expect(nomor.querySelector("span").className).toContain("text-fs-13");
+  expect(nomor.className).toContain("kn-tautan");
   // Enter pada <button> memicu klik bawaan peramban (jsdom tidak) — di sini klik tombol; tidak boleh membuka dua kali.
   await klik("desk-so-tracker-number-so1");
   expect(document.body.querySelectorAll('[data-testid="desk-so-tracker-detail"]').length).toBe(1);

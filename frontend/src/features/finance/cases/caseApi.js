@@ -80,9 +80,12 @@ export function humanAge(hours) {
   return rest ? `${d} hari ${rest} jam` : `${d} hari`;
 }
 
+/** Nama penanggung jawab; isian lama yang ternyata nomor akun pengguna tidak ditampilkan mentah. */
+export const namaPetugas = (v) => (/^(user|usr)_\w+$/.test(String(v || "")) ? "Petugas tanpa nama" : v || "");
+
 export function slaText(c) {
   if (c.status === "resolved" || c.status === "rejected") return "—";
   if (c.overdue) return `Terlambat · umur ${humanAge(c.age_hours)}`;
   const left = Math.max(0, Number(c.sla_hours || 0) - Number(c.age_hours || 0));
-  return `Sisa ${humanAge(left)}`;
+  return left < 1 ? "Kurang dari 1 jam" : `Sisa ${humanAge(left)}`;
 }

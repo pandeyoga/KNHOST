@@ -29,7 +29,7 @@ import KNSelect from "../../../components/KNSelect";
 import { relLabel } from "../amendments/AmendmentDetailPanel";
 import {
   DOC_KIND_LABEL, EVENT_LABEL, SOURCE_LABEL, STATUS_LABEL, STATUS_TAMPIL, fmtDateTime,
-  humanAge, slaText,
+  humanAge, namaPetugas, slaText,
 } from "./caseApi";
 
 export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onClose,
@@ -91,15 +91,15 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
 
   return (
     <div className="bg-white" data-testid="case-detail">
-      <div className="flex items-start justify-between border-b border-kn-divider px-4 py-3">
-        <div>
-          <div className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-2 border-b border-kn-divider px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="text-fs-14 font-bold text-kn-text">{c.number}</h3>
             <StatusBadge status={c.status} {...STATUS_TAMPIL[c.status]} label={STATUS_LABEL[c.status]} testId="case-detail-status" />
             {c.priority === "tinggi" && <StatusBadge status="overdue" label="Prioritas tinggi" />}
           </div>
-          <p className="mt-0.5 text-fs-12 font-semibold text-kn-text">{c.case_type_label}</p>
-          {c.title && c.title !== c.case_type_label && <p className="text-fs-12 text-kn-text-2">{c.title}</p>}
+          <p className="mt-0.5 text-fs-14 font-semibold text-kn-text">{c.case_type_label}</p>
+          {c.title && c.title !== c.case_type_label && <p className="text-fs-13 text-kn-text-2">{c.title}</p>}
         </div>
         <IconButton icon={X} label="Tutup" testId="case-detail-close" onClick={onClose} />
       </div>
@@ -107,23 +107,23 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
       <div className="grid grid-cols-2 gap-3 border-b border-kn-divider px-4 py-3 md:grid-cols-4">
         <div>
           <p className="text-fs-12 font-bold text-kn-text-2">Nominal</p>
-          <p className="text-fs-13 font-bold text-kn-text tabular-nums">{formatCurrency(c.amount)}</p>
+          <p className="text-fs-14 font-bold text-kn-text tabular-nums">{formatCurrency(c.amount)}</p>
         </div>
         <div>
           <p className="text-fs-12 font-bold text-kn-text-2">Batas waktu</p>
-          <p className={`text-fs-12 font-semibold ${
+          <p className={`text-fs-14 font-semibold ${
             c.overdue ? "text-kn-danger-text" : "text-kn-text"}`} data-testid="case-detail-sla">
             {slaText(c)}
           </p>
-          <p className="text-fs-12 text-kn-text-2">batas {c.sla_hours} jam</p>
+          <p className="text-fs-13 text-kn-text-2">batas {c.sla_hours} jam</p>
         </div>
         <div>
           <p className="text-fs-12 font-bold text-kn-text-2">Umur kasus</p>
-          <p className="text-fs-12 text-kn-text">{humanAge(c.age_hours)}</p>
+          <p className="text-fs-14 text-kn-text">{humanAge(c.age_hours)}</p>
         </div>
         <div>
           <p className="text-fs-12 font-bold text-kn-text-2">Penanggung jawab</p>
-          <p className="text-fs-12 text-kn-text">{c.assignee || "belum ditugaskan"}</p>
+          <p className="text-fs-14 text-kn-text">{namaPetugas(c.assignee) || "belum ditugaskan"}</p>
         </div>
       </div>
 
@@ -185,7 +185,7 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
       )}
 
       {!!c.description && (
-        <p className="border-b border-kn-divider px-4 py-3 text-fs-12 text-kn-text">
+        <p className="border-b border-kn-divider px-4 py-3 text-fs-14 text-kn-text">
           {c.description}
         </p>
       )}
@@ -194,7 +194,7 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
         <p className="mb-1 flex items-center gap-1.5 text-fs-12 font-bold text-kn-text-2">
           <Landmark size={12} /> Sumber kasus
         </p>
-        <p className="text-fs-12 text-kn-text" data-testid="case-detail-source">
+        <p className="text-fs-14 text-kn-text" data-testid="case-detail-source">
           {SOURCE_LABEL[c.source?.kind] || "Dilaporkan manual"}
           {c.source?.label ? ` · ${c.source.label}` : ""}
         </p>
@@ -208,7 +208,7 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
       {!!(c.playbook || []).length && !closed && (
         <div className="border-b border-kn-divider px-4 py-3">
           <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Langkah playbook</p>
-          <ol className="space-y-1 text-fs-12 text-kn-text" data-testid="case-detail-playbook">
+          <ol className="space-y-1 text-fs-14 text-kn-text" data-testid="case-detail-playbook">
             {c.playbook.map((s, i) => <li key={i}><b>{i + 1}.</b> {s}</li>)}
           </ol>
         </div>
@@ -220,17 +220,17 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
           <p className="mb-1 flex items-center gap-1.5 text-fs-12 font-bold text-kn-success-text">
             <ShieldCheck size={12} /> Penyelesaian
           </p>
-          <p className="text-fs-12 font-semibold text-kn-text">
+          <p className="text-fs-14 font-semibold text-kn-text">
             {c.resolution?.action_label || STATUS_LABEL[c.status]}
           </p>
           {!!c.resolution?.effect && (
-            <p className="text-fs-12 text-kn-text-2">{c.resolution.effect}</p>
+            <p className="text-fs-13 text-kn-text-2">{c.resolution.effect}</p>
           )}
-          <p className="mt-1 text-fs-12 text-kn-text">
+          <p className="mt-1 text-fs-14 text-kn-text">
             Alasan: <b>{c.reason_label || "—"}</b>
             {c.resolution?.amount ? ` · ${formatCurrency(c.resolution.amount)}` : ""}
           </p>
-          <p className="text-fs-12 text-kn-text-2">
+          <p className="text-fs-13 text-kn-text-2">
             Oleh {c.resolved_by || "—"} · {fmtDateTime(c.resolved_at)}
             {c.approved_by ? ` · disetujui ${c.approved_by}` : ""}
             {c.resolution?.auto_resolved ? " · di bawah ambang (tanpa persetujuan)" : ""}
@@ -280,7 +280,7 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
           <p className="mb-1.5 flex items-center gap-1.5 text-fs-12 font-bold text-kn-text-2">
             <Paperclip size={12} /> Bukti ({c.attachments.length})
           </p>
-          <ul className="space-y-0.5 text-fs-12 text-kn-text" data-testid="case-detail-attachments">
+          <ul className="space-y-0.5 text-fs-14 text-kn-text" data-testid="case-detail-attachments">
             {c.attachments.map((a, i) => <li key={i}>• {a.name || a.path}</li>)}
           </ul>
         </div>
@@ -291,7 +291,7 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
           <p className="mb-1 flex items-center gap-1.5 text-fs-12 font-bold text-kn-text-2">
             <Link2 size={12} /> Relasi dokumen
           </p>
-          <ul className="space-y-0.5 text-fs-12 text-kn-text" data-testid="case-detail-refs">
+          <ul className="space-y-0.5 text-fs-14 text-kn-text" data-testid="case-detail-refs">
             {c.refs.map((r, i) => (
               <li key={i}>• {r.doc_number || r.doc_id} <span className="text-kn-text-2" title={r.note || ""}>— {relLabel(r.rel)}</span></li>
             ))}
@@ -315,7 +315,7 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
               <p className="font-semibold text-kn-text">
                 {t.label || EVENT_LABEL[t.event] || t.event}
               </p>
-              <p className="text-fs-12 text-kn-text-2">
+              <p className="text-fs-13 text-kn-text-2">
                 {t.actor || "sistem"} · {fmtDateTime(t.at)}
               </p>
               {!!t.note && <p className="text-fs-12 italic text-kn-text-2">“{t.note}”</p>}
@@ -390,7 +390,7 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
 
           {rejectMode && canResolve && !tertahan && (
             <div className="rounded-lg border border-kn-divider p-3" data-testid="case-reject-box">
-              <p className="mb-1.5 text-fs-12 text-kn-text-2">
+              <p className="mb-1.5 text-fs-13 text-kn-text-2">
                 Kasus ditutup tanpa perpindahan uang. Alasan & penjelasan wajib diisi supaya
                 keputusan ini tetap bisa dibaca auditor.
               </p>

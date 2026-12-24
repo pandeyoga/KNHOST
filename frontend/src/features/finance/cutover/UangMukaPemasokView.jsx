@@ -168,7 +168,7 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
       <ErrorNotice message={aksiErr} onDismiss={() => setAksiErr("")} testId="pum-action-error" />
       <ListToolbar testId="pum-toolbar"
         count={pv ? (
-          <span data-testid="pum-mode">
+          <span className="whitespace-normal" data-testid="pum-mode">
             {pv.aktif ? `${pt} memakai akun uang muka pemasok ${pv.akun_pemasok} sejak ${formatDate(pv.aktif_sejak)}`
                 + (u?.status === "disetujui" ? ` · dipindah ${rp(nominalUsulan(u))}${u.journal_number ? ` (jurnal ${u.journal_number})` : ""}` : "")
               : `${pt} belum memisah uang muka pemasok · akan dipindah ${rp(pv.total)}`}

@@ -150,7 +150,7 @@ const pindahDana = (perms) => mount(<FundTransfersView currentUser={{ role: "fin
 /** Tangkapan 27 Nov (temuan 1): kalimat alasan/anulir di sel aksi `text-right` (mewarisi `white-space: nowrap` dari
  *  components.css untuk kolom angka) harus membungkus sendiri — kalau tidak, tabel melebar dan kalimatnya terpotong. */
 function expectBungkus(el) {
-  expect(el.closest("td").classList.contains("text-right")).toBe(true);
+  expect(el.closest("td").className).toMatch(/text-right|rt-actions/);   // G7-L4 — kolom aksi tabel baku
   expect(el.classList.contains("whitespace-normal")).toBe(true);
   expect(el.className).toMatch(/max-w-\[\d+px\]/);
 }

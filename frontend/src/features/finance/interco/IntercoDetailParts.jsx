@@ -5,9 +5,11 @@
  * berkas layar tetap di bawah panduan panjang dan tiap blok bukti bisa dibaca
  * sendiri: kartu per PT, blok jurnal, tabel jurnal, dan timeline.
  */
-import { FileText, BookOpen, Scissors, ShieldCheck, Ruler, PenLine, AlertTriangle } from "lucide-react";
+import { FileText, BookOpen, Ruler, PenLine, AlertTriangle } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import { Angka } from "../tabelUang";
 import { STATUS_TONE, STATUS_LABEL, ACC_LABEL, fmtDate } from "./intercoApi";
 import QtyDual from "../../../components/QtyDual";      // FASE U — dua satuan
 
@@ -21,6 +23,14 @@ export function Section({ icon: Icon, title, testid, children }) {
     </div>
   );
 }
+
+const ASAL_HARGA = { fixed_price: "Harga kontrak internal", at_cost: "Sesuai HPP penjual", override: "Harga manual" };
+
+const Baris = ({ label, nilai, tebal = false, kelas = "text-kn-text" }) => (
+  <div className={`flex items-baseline justify-end gap-4 py-0.5 ${tebal ? "font-semibold" : ""}`}>
+    <dt className="text-kn-text-2">{label}</dt><dd className={`min-w-[120px] text-right tabular-nums ${kelas}`}>{nilai}</dd>
+  </div>
+);
 
 export function SidePanel({ role, doc, journal, extraJournal, extraLabel, adjJournal }) {
   if (!doc) return <div className="p-6 text-kn-text-2">-</div>;
@@ -51,56 +61,21 @@ export function SidePanel({ role, doc, journal, extraJournal, extraLabel, adjJou
         <div className="px-3 py-2 bg-kn-neutral-soft text-fs-12 font-medium text-kn-neutral flex items-center gap-2">
           <FileText size={13} /> {isSeller ? "SO / Surat Jalan / Invoice Internal" : "PO Internal / Vendor Bill"}
         </div>
-        <table className="w-full text-fs-13">
-          <thead className="bg-white text-kn-text-2">
-            <tr className="text-fs-12">
-              <th className="text-left px-3 py-1.5 font-normal">Barang</th>
-              <th className="text-right px-3 py-1.5 font-normal">Qty</th>
-              <th className="text-right px-3 py-1.5 font-normal">Harga</th>
-              <th className="text-right px-3 py-1.5 font-normal">Jumlah</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-kn-divider">
-            {(doc.items || []).map((it, i) => (
-              <tr key={i}>
-                <td className="px-3 py-1.5">
-                  <div className="font-medium text-kn-text">{it.product_name || it.sku}</div>
-                  <div className="text-fs-12 text-kn-text-2">
-                    {it.sku}
-                    {it.price_source === "fixed_price" && " · harga kontrak internal"}
-                    {it.price_source === "at_cost" && " · sesuai HPP penjual"}
-                    {it.price_source === "override" && " · harga manual"}
-                  </div>
-                </td>
-                <td className="px-3 py-1.5 text-right tabular-nums"><QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} /></td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(it.unit_price)}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(it.line_subtotal)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot className="bg-kn-neutral-soft text-kn-neutral">
-            <tr className="text-fs-12">
-              <td colSpan={3} className="px-3 py-1.5 text-right">Subtotal</td>
-              <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(doc.subtotal)}</td>
-            </tr>
-            {doc.tax_apply && (
-              <tr className="text-fs-12">
-                <td colSpan={3} className="px-3 py-1.5 text-right">PPN {doc.tax_rate}%</td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{formatCurrency(doc.tax_amount)}</td>
-              </tr>
-            )}
-            <tr className="text-fs-13 font-medium">
-              <td colSpan={3} className="px-3 py-2 text-right">Total</td>
-              <td className="px-3 py-2 text-right tabular-nums text-kn-text">{formatCurrency(doc.grand_total)}</td>
-            </tr>
-            {doc.settled_amount > 0 && (
-              <tr className="text-fs-12">
-                <td colSpan={3} className="px-3 py-1.5 text-right text-kn-success-text">Terlunasi</td>
-                <td className="px-3 py-1.5 text-right tabular-nums text-kn-success-text">−{formatCurrency(doc.settled_amount)}</td>
-              </tr>
-            )}
-          </tfoot>
-        </table>
+        <ResponsiveTable mode="cards" className="px-3" testId={`interco-detail-items-${role}`} rows={doc.items || []} rowKey={(it, k) => it.id || `${it.sku}-${k}`} what="barang"
+          columns={[
+            { key: "barang", header: "Barang", mobile: "title", lebar: 200, render: (it) => <span className="font-medium">{it.product_name || it.sku}</span> },
+            { key: "sku", header: "Kode", mobile: "subtitle", lebar: 150, render: (it) => it.sku || "–" },
+            { key: "qty", header: "Qty", align: "right", priority: 1, render: (it) => <QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} /> },
+            { key: "harga", header: "Harga (Rp)", align: "right", priority: 2, render: (it) => <Angka v={it.unit_price} title={ASAL_HARGA[it.price_source]} /> },
+            (doc.items || []).some((it) => ASAL_HARGA[it.price_source]) && { key: "asal", header: "Asal harga", render: (it) => ASAL_HARGA[it.price_source] || "–" },
+            { key: "jumlah", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (it) => <Angka v={it.line_subtotal} tebal /> },
+          ]} />
+        <dl className="border-t border-kn-divider bg-kn-neutral-soft px-3 py-2 text-fs-13">
+          <Baris label="Subtotal" nilai={formatCurrency(doc.subtotal)} />
+          {doc.tax_apply && <Baris label={`PPN ${doc.tax_rate}%`} nilai={formatCurrency(doc.tax_amount)} />}
+          <Baris label="Total" nilai={formatCurrency(doc.grand_total)} tebal />
+          {doc.settled_amount > 0 && <Baris label="Terlunasi" nilai={`−${formatCurrency(doc.settled_amount)}`} kelas="text-kn-success-text" />}
+        </dl>
       </div>
 
       {journal ? (
