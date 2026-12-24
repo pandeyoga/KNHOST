@@ -29,6 +29,7 @@ import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
 import { CAN_DECIDE } from "./approvalInboxData";
+import InfoPengajuan from "../sales/retur/InfoPengajuan";   // G6-C
 import Qc2ApprovalFields, { useQc2Approval } from "../sales/returns/Qc2ApprovalFields";   // RQC-T12
 
 // Jenis → izin tombol keputusan: satu peta di `approvalInboxData.js`; diekspor ulang agar impor lama tetap berlaku.
@@ -374,6 +375,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
             </p>
           )}
           {/* INV-UI-03 — bilah error DI DALAM modal (bilah layar induk tertutup lapisan ini). */}
+          <InfoPengajuan ret={doc} />
           {doc && allowed && qc2.active && <Qc2ApprovalFields ret={doc} value={qc2.value} onChange={qc2.setValue} />}
           {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="decision-modal-error" />}
         </div>

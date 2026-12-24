@@ -88,12 +88,20 @@ async def ready_return(c: Ctx, sc: Dict[str, Any], so: Dict[str, Any]) -> Dict[s
         data = await sales.get("/sales-returns/returnable", entity=KSC, order_id=so["id"])
         roll = next(r for r in data["rolls"] if r["remaining"] >= r["shipped_qty"] - 0.01)
         rid, qty = roll["roll_id"], roll["remaining"]
-        ret = await sales.post("/sales-returns", {
-            "order_id": so["id"], "return_type": "retur", "complaint_code": sc["complaint"], "complaint_note": sc["note"],
-            "notes": f"Data UAT keputusan retur ({sc['tag']} {sc['title']})",
-            "items": [{"product_id": roll["product_id"], "product_name": roll.get("product_name", ""), "unit": roll["unit"],
-                       "quantity_returned": qty, "reason": sc["reason"], "condition": sc["condition"],
-                       "roll_ids": [rid], "roll_qtys": {rid: qty}}]}, entity=KSC)
+        # G6-C — skenario ini menguji alur lama (QC dulu, baru uang). Alur dipotret saat retur dibuat, jadi katup per PT
+        # dimatikan hanya di sini lalu dicabut lagi.
+        admin = await c.u("admin")
+        katup = {"key": "returns.alur_dua_tahap", "scope_type": "entity", "scope_id": KSC, "reason": f"Data UAT {tag}: alur lama"}
+        await admin.put("/config/values", {"items": [{**katup, "value": False}]}, entity=KSC)
+        try:
+            ret = await sales.post("/sales-returns", {
+                "order_id": so["id"], "return_type": "retur", "complaint_code": sc["complaint"], "complaint_note": sc["note"],
+                "notes": f"Data UAT keputusan retur ({sc['tag']} {sc['title']})",
+                "items": [{"product_id": roll["product_id"], "product_name": roll.get("product_name", ""), "unit": roll["unit"],
+                           "quantity_returned": qty, "reason": sc["reason"], "condition": sc["condition"],
+                           "roll_ids": [rid], "roll_qtys": {rid: qty}}]}, entity=KSC)
+        finally:
+            await admin.post("/config/values/clear", katup, entity=KSC)
         await db.sales_returns.update_one({"id": ret["id"]}, {"$set": {"uat_seed": tag}})
         ret = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0})
     if not [a for a in ret.get("attachments") or [] if not a.get("is_deleted")]:

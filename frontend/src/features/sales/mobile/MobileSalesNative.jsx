@@ -1,5 +1,6 @@
 import { ReturnStatusPill } from "../ReturnShared";
-import CreateReturnForm from "../CreateReturnForm";
+import AjukanRetur from "../retur/AjukanRetur";
+import InfoPengajuan from "../retur/InfoPengajuan";
 import CreateSpecialOrderForm from "../CreateSpecialOrderForm";
 import { useEffect, useMemo, useState } from "react";
 import { Search, ChevronRight, ArrowLeft, Plus } from "lucide-react";
@@ -12,12 +13,13 @@ import { odPhaseOf, sisaDitutup, tahapOptions } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
-import MobileReturnPrecheck from "./returns/MobileReturnPrecheck";   // RQC-T11
+import { can } from "../../../config/roles";
+import { notifySuccess } from "../../../utils/feedback";
+import { results, subscribe } from "../../../utils/offlineQueue";
 import MobileReturnQc2Bar from "./returns/MobileReturnQc2Bar";
 
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "-");
 
-/** Retur jual versi HP: daftar kartu + buat retur dari pesanan pelanggan (alasan + baris). */
 // Cek UI UAT v3 (2026-10-22) — dokumen retur tidak menyimpan total rupiah (nilai diputus Finance saat kompensasi);
 // dulu daftar HP menulis "Rp 0". Kini: nilai bila ada, selain itu qty klaim per satuan.
 export const returnValueText = (r) => {
@@ -29,43 +31,51 @@ export const returnValueText = (r) => {
   return parts.length ? `klaim ${parts.join(" · ")}` : "—";
 };
 
+/** Retur jual versi HP: daftar kartu, rincian, dan form "Ajukan retur" yang sama dengan komputer (G6-C). `initialOrder` = dari
+ *  kartu pesanan: form langsung terbuka untuk pesanan itu. Sesudah diajukan → rincian returnya (tombol Ambil barang di sana). */
 export function MobileReturns({ user, initialOrder = null, focusId = null }) {
   const [rows, setRows] = useState(null);
-  const [create, setCreate] = useState(!!initialOrder);
+  const [form, setForm] = useState(initialOrder ? { order: initialOrder } : null);   // null = tertutup
   const [sel, setSel] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
-  const [meta, setMeta] = useState(null);   // RQC-T11 — sakelar alur dua tahap
-  const [precheck, setPrecheck] = useState(false);
   const load = () => axios.get(`${API}/sales-returns`).then((r) => {
     const list = Array.isArray(r.data) ? r.data : r.data.items || [];
     setRows(list);
     if (focusId) setSel((cur) => cur || list.find((x) => x.id === focusId) || null);
     setSel((cur) => (cur ? list.find((x) => x.id === cur.id) || cur : cur));
   }).catch((e) => { setRows([]); setLoadErr(e); });
-  useEffect(() => { load(); axios.get(`${API}/sales-returns-precheck/meta`).then((r) => setMeta(r.data)).catch(() => setMeta(null)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const headerBack = useSubpageBack(() => setSel(null), !!sel && !create);   // satu tombol kembali
-  if (precheck) return <MobileReturnPrecheck meta={meta} entityId={user?.entity_id || ""} onBack={() => setPrecheck(false)} onDone={() => { setPrecheck(false); load(); }} />;
-  if (create) {
-    return <MobileReturnCreate initialOrder={initialOrder} onBack={() => setCreate(false)} onDone={() => { setCreate(false); load(); }} />;
-  }
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {   // retur dari antrean baru saja terkirim → muncul di daftar tanpa membuka ulang layar
+    let akhir = results()[0]?.at;
+    return subscribe(() => { const at = results()[0]?.at; if (at && at !== akhir) { akhir = at; load(); } });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const headerBack = useSubpageBack(() => setSel(null), !!sel);   // satu tombol kembali
+  const terkirim = ({ queued, doc, order }) => {
+    setForm(null);
+    if (queued) { notifySuccess("Tersimpan di HP", `Sinyal terputus. Retur pesanan ${order.number} terkirim sendiri saat sinyal kembali.`); return; }
+    notifySuccess(`Retur ${doc.number} diajukan`, "Menunggu persetujuan.");
+    setSel(doc); load();
+  };
   if (sel) return (
     <div className="space-y-2 p-3" data-testid="m-return-detail">
       {!headerBack && <button className="m-subpage-back" onClick={() => setSel(null)} data-testid="m-return-back"><ArrowLeft size={17} /> Retur</button>}
       <div className="m-card p-4 space-y-1 text-[12.5px]">
         <p className="text-[15px] font-bold">{sel.number}</p>
         <p className="m-muted">{sel.customer_name} · {fmtDate(sel.created_at)} · <ReturnStatusPill status={sel.status} /></p>
-        <p className="m-muted">Alasan: {sel.reason || sel.complaint_reason || sel.complaint_note || sel.notes || "-"}</p>
+        {!sel.customer_wish && <p className="m-muted">Alasan: {sel.complaint_label || sel.reason || sel.complaint_reason || sel.complaint_note || sel.notes || "-"}</p>}
         {sel.order_number && <p className="m-muted">Atas pesanan {sel.order_number}</p>}
-        {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between border-t border-[#EFF0F2] pt-1"><span>{it.product_name}</span><span className="tabular-nums">{it.quantity_returned ?? it.quantity} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
+        {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between gap-3 border-t border-[#EFF0F2] pt-1"><span>{it.product_name}</span><span className="text-right tabular-nums">{formatQty(it.quantity_returned ?? it.quantity)} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
         <div className="flex justify-between border-t border-[#EFF0F2] pt-1 font-bold"><span>Total</span><span className="tabular-nums">{returnValueText(sel)}</span></div>
       </div>
+      <InfoPengajuan ret={sel} />
       {sel.flow === "qc2" && <MobileReturnQc2Bar ret={sel} onChanged={load} />}
       <MobileReturnActions ret={sel} onChanged={load} />
     </div>);
   return (
     <div className="space-y-2 p-3" data-testid="m-returns">
       {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-returns-load-error" />}
-      <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => (meta?.aktif ? setPrecheck(true) : setCreate(true))} data-testid="m-return-new"><Plus size={16} /> Buat retur jual</button>
+      {can(user?.permissions, "sales_return", "create") && <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setForm({ order: null })} data-testid="m-return-new"><Plus size={16} /> Ajukan retur</button>}
+      {form && <AjukanRetur hp orderAwal={form.order} onClose={() => setForm(null)} onSaved={terkirim} />}
       {rows === null && <LoadingLine text="Memuat retur…" />}
       {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-returns-empty">Belum ada retur.</p>}
       {(rows || []).map((r) => (
@@ -73,18 +83,6 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
           <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-[13px] font-bold">{r.number} <span className="ml-1 inline-block align-middle"><ReturnStatusPill status={r.status} /></span></p><p className="truncate text-[11px] m-muted">{r.customer_name} · {fmtDate(r.created_at)} · {returnValueText(r)}</p></div><ChevronRight size={16} className="text-[#C7C7CC]" /></div>
         </button>
       ))}
-    </div>
-  );
-}
-
-/** Buat retur di HP = form desktop (cek kebijakan, barang dari Surat Jalan, pilih per roll, foto kamera wajib bila kebijakan meminta). */
-function MobileReturnCreate({ onBack, onDone, initialOrder = null }) {
-  return (
-    <div className="space-y-2 p-3" data-testid="m-return-create">
-      <div className="m-card m-return-form p-3">
-        <CreateReturnForm variant="modal" orders={initialOrder ? [initialOrder] : []} initialOrderId={initialOrder?.id || ""}
-          onCreated={() => onDone()} onCancel={onBack} />
-      </div>
     </div>
   );
 }

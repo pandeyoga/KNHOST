@@ -44,6 +44,7 @@ import MediaLightbox from "../../components/MediaLightbox";   // 23 Okt — deta
 import Qc2ApprovalFields, { useQc2Approval } from "./returns/Qc2ApprovalFields";   // RQC-T12 — tanda & perkiraan ikut ACC
 import { Qc2GoodsStagePill, Qc2RollLocations } from "./returns/Qc2GoodsStage";
 import { isQc2 } from "./returns/qc2Labels";
+import InfoPengajuan from "./retur/InfoPengajuan";   // G6-C — permintaan toko & cara barang kembali
 import Qc2FatePanel from "./returns/Qc2FatePanel";   // RQC-T13 — nasib barang per roll
 
 const TERMINAL = ["refund_settled", "credit_settled", "nego_settled", "settled", "rejected", "cancelled"];
@@ -294,6 +295,7 @@ export default function ReturnDetail({
 
       {/* ── RINGKASAN: roll yang diretur + langkah yang sedang berjalan ── */}
       <div hidden={tab !== "ringkasan"} className="mt-3 space-y-3" data-testid="return-tabpanel-ringkasan">
+        <InfoPengajuan ret={ret} />
         {qc2Appr.active && canApprove && <Qc2ApprovalFields ret={detailRet} value={qc2Appr.value} onChange={qc2Appr.setValue} />}
         <Qc2RollLocations ret={detailRet} />
         {qc2 && (fullView || canInspect) && <Qc2FatePanel ret={detailRet} currentUser={currentUser} onChanged={refetchReturn} />}

@@ -28,8 +28,7 @@ import { RETURN_TYPE_LABEL, ReturnStatusPill } from "./ReturnShared";
 import { goodsStageText } from "./returns/qc2Labels";   // RQC-T12 — kolom "Barang"
 import { formatCurrency, formatDateShort } from "../../utils/formatters";
 import ReturnDetail from "./ReturnDetail";
-import CreateReturnForm from "./CreateReturnForm";
-import FormModal from "../../components/FormModal";
+import AjukanRetur from "./retur/AjukanRetur";
 import KNSelect from "../../components/KNSelect";
 
 // L08 LN-080-T04 — status & tipe adalah SARINGAN (dropdown), bukan deretan tab.
@@ -239,30 +238,9 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
 
   return (
     <div data-testid="sales-returns-view" className="view-container">
-      {/* FASE P4 — form retur jual menjadi POP-UP. Sebelumnya tombol "Buat Return"
-          MENUKAR seluruh halaman (daftar retur & ringkasan hilang), jadi pengguna
-          kehilangan konteks dan harus menekan "kembali" untuk melihat datanya lagi. */}
-      <FormModal
-        open={showCreate}
-        onClose={() => setShowCreate(false)}
-        title="Buat retur atau barang sisa"
-        subtitle="Retur, BS, penggantian, komplain & garansi dari pesanan yang sudah dikirim"
-        icon={RotateCcw}
-        size="lg"
-        testId="sales-return-form"
-      >
-        <CreateReturnForm
-          variant="modal"
-          token={token}
-          onCreated={(doc) => {
-            setShowCreate(false);
-            setNotice(`${doc.number} berhasil dibuat.`);
-            load();
-            showFresh(doc);
-          }}
-          onCancel={() => setShowCreate(false)}
-        />
-      </FormModal>
+      {showCreate && (
+        <AjukanRetur onClose={() => setShowCreate(false)}
+          onSaved={({ doc }) => { setShowCreate(false); setNotice(`${doc.number} diajukan, menunggu persetujuan.`); load(); showFresh(doc); }} />)}
       {/* Pola UI (04_POLA_UI §2.A, contoh 2 — pemilik 16 Nov M23/M24): kepala SATU baris (keterangan di ?), kartu angka =
           saringan cepat, satu bilah daftar (cari · lini · status · tipe · jumlah · Unduh · + Buat Retur) tepat di atas
           tabel. Dulu: subjudul, 4 kartu berketerangan panjang, bilah peta retur, chip lini, label "Cakupan", dua dropdown
@@ -286,7 +264,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
         <ListToolbar testId="return-filters"
           count={`${paged.total ?? 0} retur`}
           actions={canCreate && (
-            <Button jenis="utama" icon={Plus} onClick={bukaBuat} testId="create-return-btn">Buat retur</Button>
+            <Button jenis="utama" icon={Plus} onClick={bukaBuat} testId="create-return-btn">Ajukan retur</Button>
           )}>
           <SearchInput testId="return-search" placeholder="Cari nomor, pesanan, atau pelanggan" value={search} onChange={setSearch} />
           <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="sales-returns"
@@ -305,7 +283,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
         onRowClick={showFresh} activeKey={selected?.id} rowTestId={(r) => `return-row-${r.id}`}
         empty={disaring ? "Tidak ada retur yang cocok." : (
           <EmptyState title="Belum ada retur." text="Retur dibuat dari pesanan yang sudah dikirim, lalu disetujui, diperiksa, dan diselesaikan."
-            actionLabel={canCreate ? "Buat retur" : undefined} onAction={canCreate ? bukaBuat : undefined} testId="return-empty" />
+            actionLabel={canCreate ? "Ajukan retur" : undefined} onAction={canCreate ? bukaBuat : undefined} testId="return-empty" />
         )}
         footer={(
           <PaginationBar

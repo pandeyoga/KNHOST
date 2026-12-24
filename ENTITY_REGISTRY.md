@@ -3916,9 +3916,26 @@ sampai") · `milestones[]` {id, milestone, label, at, by, note, replaced, record
   TIDAK hilang: setiap penandaan menambah baris `milestones[]` ber-`replaced`.
 * Layar: `features/sales/ReturnJourneyPanel.jsx` (di dalam `ReturnDetail`).
 
+### sales_returns — pengajuan ringkas satu kali kirim  [G6-C, 24 Des 2026]
+Satu pintu pengajuan untuk komputer dan HP; alur (`flow`) tetap dipotret dari `returns.alur_dua_tahap`. Retur lama tidak
+punya field di bawah dan tetap terbaca.
+```
+Field baru:
+  customer_wish        ganti_barang | nota_kredit | perbaikan (permintaan toko; keputusan tetap di pemutus/Finance)
+  customer_wish_label  teksnya saat diajukan
+  return_plan          {cara dijemput|dikirim_toko|diantar_sales, cara_label, date YYYY-MM-DD, address_id,
+                       address (potret alamat pelanggan; kosong bila bukan dijemput), set_by, set_at}
+                       = RENCANA dari sales; kejadian nyata tetap di `return_shipment` / `roll_locations`
+  items[].roll_details[rid].reason_code   kode alasan (master alasan keluhan)
+  attachments[]        foto umum: berlaku untuk seluruh barang di retur itu
+Router:    routers/sales_returns_form.py — GET /api/sales-returns-form/pesanan/{order_id} · GET …/roll?code= · POST /api/sales-returns-form
+Service:   return_ringkas_service (isi_form · cari_roll · ajukan) → return_service / return_qc2_precheck yang sudah ada
+Layar:     features/sales/retur/AjukanRetur.jsx (dipakai komputer & HP) · InfoPengajuan.jsx (rincian & persetujuan)
+```
+
 ### sales_returns — alur pemeriksaan dua tahap `flow = "qc2"`  [RQC — retur QC dua tahap, 17 Des 2026]
 Spec `docs/superpowers/specs/2026-12-16-retur-qc-dua-tahap-design.md` §6 · hasil `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md`.
-Penanda dipotret saat retur dibuat bila pengaturan `returns.alur_dua_tahap` (bawaan **mati**) nyala untuk PT-nya; retur tanpa
+Penanda dipotret saat retur dibuat bila pengaturan `returns.alur_dua_tahap` (bawaan **nyala** sejak G6-C) nyala untuk PT-nya; retur tanpa
 `flow` = alur lama dan tidak menyentuh kode qc2 (`return_qc2_flow.is_qc2`). Status dokumen = sisi uang pelanggan
 (`return_state.TRANSITIONS_QC2`; `*_settled` = "Uang pelanggan selesai", pembalikan → `approved`); urusan barang di field terpisah.
 ```
