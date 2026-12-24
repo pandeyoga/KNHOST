@@ -47,19 +47,23 @@ function Rincian({ awal, user, buka, onTutup }) {
   const r = m.data || awal;
   const rolls = rollRetur(r).filter((x) => !LEWAT.includes(x.tahap));
   const sampai = rolls.filter(sudahDiGudang);
+  const cari = (kode) => rolls.find((y) => y.id === kode || samaKode(y.no, kode));
+  const nama = (kode) => { const x = cari(kode); return x ? x.no || "Roll tanpa nomor" : kode; };
   const pindai = usePindai({
-    cocokAntre: (it) => (String(it.url).includes(`/sales-returns/${awal.id}/journey/scan`) ? it.data?.nomor : ""),
-    sudah: (kode) => (sampai.some((x) => samaKode(x.no, kode)) ? `${kode} sudah diterima` : ""),
+    nama,
+    cocokAntre: (it) => (String(it.url).includes(`/sales-returns/${awal.id}/journey/scan`) ? it.data?.codes?.[0] : ""),
+    sudah: (kode) => (sampai.some((x) => x.id === kode) ? `${nama(kode)} sudah diterima` : ""),
     kirim: (kode) => {
-      const x = rolls.find((y) => samaKode(y.no, kode) || y.id === kode);
-      return { url: `${API}/sales-returns/${awal.id}/journey/scan`, label: `Terima retur ${awal.number}: ${kode}`,
-        data: { stage: x?.tahap === "in_transit" ? "arrived" : "received", codes: [x?.id || kode], warehouse_id: kerja.id, nomor: kode } };
+      const x = cari(kode);
+      return { url: `${API}/sales-returns/${awal.id}/journey/scan`, label: `Terima retur ${awal.number}: ${nama(kode)}`,
+        data: { stage: x?.tahap === "in_transit" ? "arrived" : "received", codes: [kode], warehouse_id: kerja.id } };
     },
-    berhasil: (_d, kode) => { m.muat({ quiet: true }); return { teks: `${kode} diterima`, rinci: `Di ${kerja.nama(kerja.id)}` }; },
+    berhasil: (_d, kode) => { m.muat({ quiet: true }); return { teks: `${nama(kode)} diterima`, rinci: `Di ${kerja.nama(kerja.id)}` }; },
   });
+  const terima = (kode) => { const x = cari(kode); return pindai.terima(x ? x.id : kode); };   // satu roll = satu kode, dipindai atau diketuk
   const tanpaPindai = async (x) => {
     if (sudahDiGudang(x)) { if (x.no) buka("scan", { kode: x.no }); return; }
-    if (await askConfirm({ title: `Terima ${x.no || "roll ini"} tanpa dipindai?`, message: "Pakai ini hanya bila labelnya hilang atau rusak.", confirmLabel: "Terima roll" })) pindai.terima(x.no || x.id);
+    if (await askConfirm({ title: `Terima ${x.no || "roll ini"} tanpa dipindai?`, message: "Pakai ini hanya bila labelnya hilang atau rusak.", confirmLabel: "Terima roll" })) terima(x.id);
   };
   const barangSampai = async () => {
     if (!(await askConfirm({ title: "Barang ini sudah di gudang?", message: `${kalimatTanpaNomor(r)}. Sesudah dicatat, petugas mutu bisa memeriksanya.`, confirmLabel: "Sudah di gudang" }))) return;
@@ -72,7 +76,7 @@ function Rincian({ awal, user, buka, onTutup }) {
   };
   return (
     <Subhalaman judul="Terima retur" onTutup={onTutup} testId="hp-retur-rinci">
-      {sampai.length < rolls.length && kerja.id && <KotakPindai testId="hp-retur-pindai" terus onKode={pindai.terima} sibuk={pindai.sibuk} hasil={pindai.hasil} />}
+      {sampai.length < rolls.length && kerja.id && <KotakPindai testId="hp-retur-pindai" terus onKode={terima} sibuk={pindai.sibuk} hasil={pindai.hasil} />}
       <KartuKerja judul={r.customer_name} pt={r.entity_id} lencana={<StatusBadge status={r.status} domain="sales_return" />}>
         <Rinci isi={[["Retur", r.number], ["Pesanan", r.order_number], ["Alasan", r.items?.[0]?.reason]]} />
         {rolls.length > 0 && <div className="mt-2"><Kemajuan sudah={sampai.length} total={rolls.length} satuan="roll" testId="hp-retur-kemajuan" /></div>}
@@ -87,10 +91,10 @@ function Rincian({ awal, user, buka, onTutup }) {
       <Keadaan muat={m} apa="roll retur" jumlah={rolls.length + tanpaNomor(r).length} kosong="Retur ini tidak punya barang yang harus diterima." testId="hp-retur-roll">
         {rolls.length > 0 && <div className="m-card px-3" data-testid="hp-retur-rolls">
           {rolls.map((x) => {
-            const ada = sudahDiGudang(x); const antre = pindai.belumTerkirim(x.no);
+            const ada = sudahDiGudang(x); const antre = pindai.belumTerkirim(x.id);
             const Ikon = ada ? CheckCircle2 : Circle;
             return (
-              <button key={x.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" onClick={() => tanpaPindai(x)} data-testid={`hp-retur-roll-${x.no || x.id}`} data-tanda={ada ? "sudah" : antre ? "antre" : "belum"}>
+              <button key={x.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" onClick={() => tanpaPindai(x)} data-testid={`hp-retur-roll-${x.no || "tanpa-nomor"}`} data-tanda={ada ? "sudah" : antre ? "antre" : "belum"}>
                 <Ikon size={22} className={`shrink-0 ${ada ? "text-kn-success-text" : antre ? "text-kn-warning-text" : "text-kn-text-2"}`} aria-hidden="true" />
                 <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{x.no || "Roll tanpa nomor"}</span>
                   <span className="block kn-hp-support">{ada ? `Di ${x.tempat || "gudang"}` : antre ? "Belum terkirim dari HP ini" : x.tahap === "with_holder" ? `Dibawa ${x.tempat}` : x.tahap === "in_transit" ? "Dalam kiriman" : x.produk}</span></span>

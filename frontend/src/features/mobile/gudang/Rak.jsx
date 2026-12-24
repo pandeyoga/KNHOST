@@ -46,7 +46,8 @@ export default function Rak({ muatan, selesaiMuatan }) {
   };
   const penuh = useRef(false);
   const pindai = usePindai({
-    cocokAntre: (it) => (String(it.url).endsWith("/inventory/putaway") ? it.data?.nomor || it.data?.roll_id : ""),
+    cocokAntre: (it) => (String(it.url).endsWith("/inventory/putaway") ? it.data?.roll_id : ""),
+    nama: (_k, t) => t.roll.roll_no,
     sudah: (_k, t) => (sudah.some((x) => x.id === t.roll.id && x.rak === t.rak.code) ? `${t.roll.roll_no} sudah di rak ${t.rak.code}` : ""),
     kirim: (_k, t) => ({ url: `${API}/inventory/putaway`, data: { roll_id: t.roll.id, bin_id: t.rak.bin_id, ...(t.alasan ? { override_reason: t.alasan } : {}) }, label: `Taruh ${t.roll.roll_no} di rak ${t.rak.code}` }),
     berhasil: (_d, _k, t) => { antre.muat({ quiet: true }); return { teks: `${t.roll.roll_no} di rak ${t.rak.code}` }; },

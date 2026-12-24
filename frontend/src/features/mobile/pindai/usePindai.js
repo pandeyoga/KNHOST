@@ -3,12 +3,13 @@
  *
  *   const { hasil, sibuk, terima, antre, belumTerkirim } = usePindai({
  *     sudah: (kode) => "RL-0007 sudah diambil",                                 // kalimat bila kode ini sudah tercatat, "" bila belum
- *     kirim: (kode) => ({ url, params, data, label, sebut? }),                  // yang dikirim (lewat antrean HP yang sudah ada); `sebut` = nama di layar bila kodenya bukan untuk dibaca
+ *     kirim: (kode) => ({ url, params, data, label }),                          // yang dikirim (lewat antrean HP yang sudah ada)
  *     berhasil: (data, kode) => ({ teks, rinci }), });
  *
  *  · Kode yang masih menunggu di antrean HP dianggap sudah tercatat: dipindai lagi = "sudah dipindai", tidak dikirim dua kali.
  *  · `antre` = daftar kode milik layar ini yang belum terkirim (`cocokAntre(butir)` → kode); `belumTerkirim(kode)`.
  *  · `gagal(e, kode)` (boleh kosong) → `{ jenis, teks, rinci }` untuk penolakan yang perlu kalimat sendiri.
+ *  · `nama(kode, tambahan)` (boleh kosong) → sebutan di layar bila `kode` yang dikirim bukan nomor yang dikenal petugas.
  *  · Pindai yang datang beruntun dikerjakan berurutan, tidak ada yang hilang.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,12 +20,12 @@ import { tandaPindai } from "./tanda";
 
 export const samaKode = (a, b) => String(a || "").trim().toUpperCase() === String(b || "").trim().toUpperCase();
 
-export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal }) {
+export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal, nama }) {
   const [hasil, setHasil] = useState(null);
   const [sibuk, setSibuk] = useState(0);
   const q = useAntrean();
   const cocokRef = useRef(cocokAntre); cocokRef.current = cocokAntre;
-  const acuan = useRef({}); acuan.current = { kirim, berhasil, sudah, gagal };
+  const acuan = useRef({}); acuan.current = { kirim, berhasil, sudah, gagal, nama };
   const giliran = useRef(Promise.resolve());
   const kode_ = (daftar) => daftar.map((it) => cocokRef.current?.(it)).filter(Boolean);
   const antre = useMemo(() => kode_(q), [q]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -39,19 +40,19 @@ export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal })
   const kabar = useCallback((jenis, teks, rinci = "") => { tandaPindai(jenis === "cocok" || jenis === "antre"); setHasil({ jenis, teks, rinci }); }, []);
   const satu = useCallback(async (kode, tambahan) => {
     const a = acuan.current;
+    const sebutan = a.nama?.(kode, tambahan) || kode;
     const lama = await a.sudah?.(kode, tambahan);
     if (lama) { kabar("ganda", lama); return null; }
-    if (kode_(pending()).some((k) => samaKode(k, kode))) { kabar("ganda", `${kode} sudah dipindai`, "Masih menunggu dikirim dari HP ini."); return null; }
-    let nama = kode;
+    if (kode_(pending()).some((k) => samaKode(k, kode))) { kabar("ganda", `${sebutan} sudah dipindai`, "Masih menunggu dikirim dari HP ini."); return null; }
     try {
-      const { url, params, data, label, sebut } = a.kirim(kode, tambahan); nama = sebut || kode;
+      const { url, params, data, label } = a.kirim(kode, tambahan);
       const r = await offlinePost(url, data ?? null, { params, label });
-      if (r.queued) { kabar("antre", `${nama} tersimpan di HP`, "Dikirim sendiri begitu sinyal kembali."); return { queued: true }; }
+      if (r.queued) { kabar("antre", `${sebutan} tersimpan di HP`, "Dikirim sendiri begitu sinyal kembali."); return { queued: true }; }
       const s = await a.berhasil(r.data, kode, tambahan);
       if (s) kabar(s.jenis || "cocok", s.teks, s.rinci);
       return r.data;
     } catch (e) {
-      const g = a.gagal?.(e, kode) || { jenis: "gagal", teks: apiErrorText(e, "Belum berhasil. Coba lagi."), rinci: nama };
+      const g = a.gagal?.(e, kode) || { jenis: "gagal", teks: apiErrorText(e, "Belum berhasil. Coba lagi."), rinci: sebutan };
       kabar(g.jenis, g.teks, g.rinci); return null;
     }
   }, [kabar]);

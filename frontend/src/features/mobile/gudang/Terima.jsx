@@ -74,7 +74,8 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
   const segarkan = () => { daftar.muat({ quiet: true }); onBerubah?.(); };
   const pindai = usePindai({
     cocokAntre: (it) => (String(it.url).includes(jalur) ? it.data?.manual?.supplier_roll_no || it.data?.raw : ""),
-    kirim: (kode, manual) => ({ url: `${API}${jalur}`, data: manual ? { raw: "", manual } : { raw: kode }, sebut: manual && !f.nomor.trim() ? `Roll ${f.ukuran} ${satuan}` : "", label: `Terima roll ${task.product_name || ""} ${manual ? `${f.ukuran} ${satuan}` : kode}`.trim() }),
+    kirim: (kode, manual) => ({ url: `${API}${jalur}`, data: manual ? { raw: "", manual } : { raw: kode }, label: `Terima roll ${task.product_name || ""} ${manual ? `${f.ukuran} ${satuan}` : kode}`.trim() }),
+    nama: (_k, manual) => (manual?.reason === "no_barcode" ? `Roll ${formatQty(manual.declared_weight_kg ?? manual.declared_length)} ${satuan}` : ""),
     berhasil: (d) => { segarkan(); return { teks: `${d.roll.roll_no} tercatat`, rinci: `${formatQty(jumlahRoll(d.roll))} ${satuan}${labelPemasok(d.roll) ? ` · label ${labelPemasok(d.roll)}` : ""}` }; },
     gagal: (e, kode) => {
       const c = e.response?.data?.detail?.code;
@@ -90,7 +91,7 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
   const ukuran = parseDecimal(f.ukuran);
   const menunggu = pindai.antre.length;
   const tambah = async () => {
-    const nomor = f.nomor.trim() || penandaRoll(task.po_number || task.id);
+    const nomor = f.nomor.trim() || penandaRoll(task.po_number || "ROLL");
     const r = await pindai.terima(nomor, { supplier_roll_no: nomor, ...(kg ? { declared_weight_kg: ukuran } : { declared_length: ukuran, length_unit: satuan }),
       lot: f.lot.trim(), reason: f.nomor.trim() ? "label_unreadable" : "no_barcode" });
     if (!r) return;

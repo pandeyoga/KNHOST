@@ -50,7 +50,7 @@ export function useKartuRoll({ binId = "" } = {}) {
       return null;
     } finally { if (!diam) setSibuk(false); }
   }, [binId]);
-  const kode = kartu?.roll?.roll_no || kartu?.roll?.id;
+  const kode = kartu?.roll?.id;   // server mengenali nomor, tag, dan id roll
   return { kartu, hasil, sibuk, setHasil, cari: muat, segarkan: useCallback(() => (kode ? muat(kode, { catat: false, diam: true }) : null), [kode, muat]),
     tutup: useCallback(() => { setKartu(null); setHasil(null); }, []) };
 }

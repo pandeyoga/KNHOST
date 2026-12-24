@@ -42,14 +42,14 @@ export async function putuskanTransfer(id, setuju, user) {
 
 function Ajukan({ awal, onTutup, onJadi }) {
   const kerja = useGudangKerja();
-  const [asal, setAsal] = useState(awal?.warehouse_id || "");
+  const [asalId, setAsal] = useState(awal?.warehouse_id || "");
   const [tujuan, setTujuan] = useState("");
   const [rolls, setRolls] = useState(awal ? [awal] : []);
   const [catatan, setCatatan] = useState("");
   const [hasil, setHasil] = useState(null);
   const [sibuk, setSibuk] = useState("");
   const [galat, setGalat] = useState("");
-  const dari = asal || kerja.id;
+  const dari = asalId || kerja.id;
   const tambah = async (kode) => {
     if (rolls.some((r) => samaKode(r.roll_no, kode))) { setHasil({ jenis: "ganda", teks: `${kode} sudah ada di daftar` }); return; }
     setSibuk("pindai");

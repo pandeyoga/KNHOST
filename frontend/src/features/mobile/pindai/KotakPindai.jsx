@@ -88,7 +88,7 @@ export default function KotakPindai({
           <input className="kn-input-touch !pr-12" aria-label={label} placeholder={placeholder} value={ketik} autoComplete="off" autoCapitalize="characters"
             enterKeyHint="go" onChange={(e) => { setGalat(""); setKetik(e.target.value); }} data-testid={`${testId}-isian`} />
           {ketik.trim() && (
-            <button type="submit" className="absolute right-0 top-0 grid h-12 w-12 place-items-center text-kn-action" disabled={sibuk} aria-label="Cari nomor ini"
+            <button type="submit" className="icon-button btn-touch absolute right-0 top-0" disabled={sibuk} aria-label="Cari nomor ini"
               data-testid={`${testId}-kirim`}><CornerDownLeft size={20} aria-hidden="true" /></button>
           )}
         </div>

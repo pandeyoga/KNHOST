@@ -159,3 +159,20 @@ test("terima tanpa label: tiap roll bernomor sendiri, walau PO-nya berisi barang
   const nomor = kirim.map((m) => m.supplier_roll_no); expect(nomor).toHaveLength(2); expect(new Set(nomor).size).toBe(2);
   nomor.forEach((n) => { expect(n).toMatch(/^PO-51-T[0-9A-Z]{8,}$/); }); expect(teks("hp-terima-pindai-hasil")).toBe("RL-92 tercatat50 yard");
 });
+
+test("menaruh di rak tanpa sinyal dan roll retur tanpa nomor: layar menyebut nama yang dikenal petugas, bukan kode dalam", async () => {
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1"] };
+  jawab["/api/inventory/putaway/queue"] = { items: [{ id: "roll_abc", roll_no: "RL-7", product_name: "Katun", length_remaining: 5, unit: "yard", warehouse_id: "w1" }], total: 1 };
+  jawab["/api/inventory/putaway/suggest"] = { suggestions: [{ bin_id: "b1", bin_code: "A-01", reason: "Bin kosong" }] };
+  http.defaults.adapter = async () => { const e = new Error("Network Error"); e.code = "ERR_NETWORK"; throw e; };
+  await pasang(staf, { initialTab: "rak" }); await klik("hp-rak-roll-RL-7"); await klik("hp-rak-saran-A-01");
+  expect(teks("hp-rak-pindai-hasil")).toContain("RL-7 tersimpan di HP"); expect(document.body.textContent).not.toContain("roll_abc");
+  await act(async () => { root.unmount(); }); document.body.innerHTML = ""; localStorage.clear();
+  const r4 = { id: "rt4", number: "SRET-4", status: "approved", customer_name: "Toko D", roll_locations: {}, items: [{ product_name: "Katun", unit: "yard", roll_ids: ["roll_x1", "roll_x2"], roll_nos: {}, roll_qtys: { roll_x1: 20, roll_x2: 21 } }] };
+  jawab["/api/sales-returns"] = [r4]; jawab["/api/sales-returns/rt4"] = r4;
+  const kirim = []; http.defaults.adapter = async (c) => { kirim.push(JSON.parse(c.data).codes); return { data: {}, status: 200, statusText: "OK", headers: {}, config: c }; };
+  await pasang(staf, { initialTab: "terima-retur" }); await klik("hp-retur-terima-rt4");
+  const baris = () => [...document.querySelectorAll('[data-testid="hp-retur-rolls"] button')];
+  for (const i of [0, 1]) { await act(async () => { baris()[i].click(); }); await tunggu(); }   // askConfirm tiruan menjawab ya
+  expect(kirim).toEqual([["roll_x1"], ["roll_x2"]]); expect(document.body.textContent).not.toContain("roll_x"); expect(teks("hp-retur-pindai-hasil")).toContain("Roll tanpa nomor diterima");
+});
