@@ -66,7 +66,6 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         # ── atribut stok (L01) ─────────────────────────────────────────────────────────────────────────────────
         hidden_attr = set() if path.startswith(fv.EXEMPT_PREFIXES) else await fv.hidden_for_token(token)
         if hidden_attr:
-            await fv.ensure_product_grades()
             if "lot" in hidden_attr and path.startswith("/api/lots"):
                 return Response(content=json.dumps({"detail": "Registri LOT tidak tersedia untuk peran Anda."}).encode(),
                                 status_code=403, media_type="application/json")
@@ -100,6 +99,8 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         else:
             if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):   # tidak memuat harga modal → dikirim apa adanya
                 return _ulang(response, body)
+            if hidden_attr:
+                await fv.ensure_product_grades(data, hidden_attr)
             # Tinjauan akhir G3 (M-2) — galat di langkah penyamaran = GAGAL-TERTUTUP: badan asli tidak pernah dikirim
             # (dulu satu `try` membungkus urai + penyamaran, dan `ValueError` redaktor mengirim angka utuh).
             try:

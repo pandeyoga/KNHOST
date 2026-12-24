@@ -156,22 +156,49 @@ _LOT_SEG = re.compile(r"^LOT\s+\S+$")
 _LABEL_SEP = " · "
 _PG: Dict[str, str] = {}
 _PA: Dict[str, Dict[str, str]] = {}   # F-03 — product_id → label sumbu rahasia (grade/lot/origin)
-_PG_AT = [0.0]
+_DIBACA: Dict[str, float] = {}        # G5-D — id yang sudah dibaca (juga yang bukan barang) → kapan
+_UMUR_BARANG = 60.0
 
 
-async def ensure_product_grades() -> None:
+def _konteks_barang(o: Dict[str, Any]) -> bool:
+    return any(k in o for k in ("product_id", "sku", "product_sku", "variant_attrs")) or str(o.get("id", "")).startswith("prod")
+
+
+def _id_barang(data: Any) -> Set[str]:
+    """Id barang yang ditanyakan `redact` untuk data ini."""
+    out: Set[str] = set()
+    antre = [data]
+    while antre:
+        o = antre.pop()
+        if isinstance(o, dict) and _konteks_barang(o):
+            out.add(str(o.get("product_id") or o.get("id") or ""))
+        if isinstance(o, (dict, list)):
+            antre.extend(v for v in (o.values() if isinstance(o, dict) else o) if isinstance(v, (dict, list)))
+    return out - {""}
+
+
+async def ensure_product_grades(data: Any, hidden: Set[str]) -> None:
     """Peta product_id → grade & label sumbu varian rahasia (cache 60 dtk) untuk membersihkan nama dan
-    label varian di baris ringan {product_id, product_name, variant_label}."""
-    if time.time() - _PG_AT[0] < 60:
+    label varian di baris ringan {product_id, product_name, variant_label}. G5-D — hanya barang yang disebut `data`:
+    dulu seluruh master barang dibaca ulang tiap 60 detik. Panggil sesaat sebelum `redact`."""
+    if not hidden & {"grade", "lot", "origin"}:   # tidak ada sumbu yang perlu dicari di barangnya
         return
-    rows = await db.products.find({}, {"_id": 0, "id": 1, "grade": 1, **{f"variant_attrs.{f}": 1 for f in FIELDS}}
-                                  ).to_list(None)
-    _PG.clear()
-    _PG.update({r["id"]: str(r["grade"]) for r in rows if r.get("grade")})
-    _PA.clear()
-    _PA.update({r["id"]: {f: str(v) for f, v in r["variant_attrs"].items() if v}
-                for r in rows if isinstance(r.get("variant_attrs"), dict)})
-    _PG_AT[0] = time.time()
+    from services.muat_data import produk_untuk
+    kini = time.time()
+    perlu = [i for i in _id_barang(data) if kini - _DIBACA.get(i, 0.0) >= _UMUR_BARANG]
+    if not perlu:
+        return
+    peta = await produk_untuk(perlu, ["grade", *(f"variant_attrs.{f}" for f in FIELDS)])
+    if len(_DIBACA) > 20_000:   # yang lama dibuang; yang baru saja dipastikan pembaca lain tetap ada
+        for i in [i for i, t in _DIBACA.items() if kini - t > 5 * _UMUR_BARANG]:
+            for simpanan in (_DIBACA, _PG, _PA):
+                simpanan.pop(i, None)
+    for i in perlu:
+        p = peta.get(i) or {}
+        va = p.get("variant_attrs")
+        _PG[i] = str(p.get("grade") or "")
+        _PA[i] = {f: str(v) for f, v in va.items() if v} if isinstance(va, dict) else {}
+        _DIBACA[i] = kini
 
 
 def _strip_name(name: str, grades: Set[str], hidden: Set[str]) -> str:
@@ -227,8 +254,7 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
 
     def walk(o: Any, katalog: bool = False) -> Any:
         if isinstance(o, dict):
-            product_ctx = any(k in o for k in ("product_id", "sku", "product_sku", "variant_attrs")) or \
-                str(o.get("id", "")).startswith("prod")
+            product_ctx = _konteks_barang(o)
             # KODE — konteks katalog menurun ke isi dict produk/induk (mis. `supplier_codes[]` di produk).
             katalog = katalog or product_ctx or "sku_prefix" in o or "template_id" in o or \
                 str(o.get("id", "")).startswith("ptpl")

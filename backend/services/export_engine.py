@@ -597,7 +597,7 @@ async def _shape(plan, docs, lookups) -> List[Dict[str, Any]]:
         rows.append(row)
     rows = _samar_baris(plan, rows)   # G3-C — kolom tetap ada, nominal "••••"
     if plan["hidden"]:
-        await ensure_product_grades()
+        await ensure_product_grades(rows, set(plan["hidden"]))
         rows = redact(rows, plan["hidden"])
     return rows
 
