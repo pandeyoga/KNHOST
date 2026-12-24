@@ -192,6 +192,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   (jumlah dan tanggalnya sudah disepakati toko). Koreksi harga di bawah batas jenjang kedua cukup izin menyetujui harga; sejak batas itu jenjangnya
   sama dengan ubah jumlah.
 
+* **24 Des, G6-A (pesanan khusus):** orang gudang tidak membaca catatan divisi pada sample; catatan hasil ronde dan alasan batal tetap terbaca semua
+  pembaca sample. Kontrak pemasok lama yang sudah memuat salinan catatan pemutus tidak dibersihkan (mengubah data nyata, menunggu pemilik); kontrak
+  baru tidak menyalinnya lagi.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

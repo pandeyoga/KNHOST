@@ -17,7 +17,7 @@ import KNSelect from "../../../components/KNSelect";
 import { ListToolbar, MetricRow, SearchInput } from "../../../components/ListPageParts";
 import { OrderBriefPhotos, WantedColors, sampleColors } from "../../../components/OrderBrief";   // G1-A
 import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
-import PerkiraanSelesai from "../../../components/PerkiraanSelesai";   // G6-A
+import PerkiraanSelesai, { catatanRiwayat } from "../../../components/PerkiraanSelesai";   // G6-A
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SaringHp from "../../../components/SaringHp";
 import StatusBadge from "../../../components/StatusBadge";
@@ -184,7 +184,7 @@ function DesignDetail({ id, meta, onBack }) {
       {(d.history || []).length > 0 && (
         <Kotak judul="Riwayat" testId="m-dsr-history">
           <ul className="grid gap-2">{d.history.slice().reverse().slice(0, 12).map((h, i) => (
-            <li key={i}><b>{h.label || badgeLabel(h.status || h.action)}</b> <span className="text-kn-text-2">{fmtDate(h.at || h.timestamp)}, {h.by || h.user}</span>{h.note && <span className="block">{h.note}</span>}</li>))}</ul>
+            <li key={i}><b>{h.label || badgeLabel(h.status || h.action)}</b> <span className="text-kn-text-2">{fmtDate(h.at || h.timestamp)}, {h.by || h.user}</span>{catatanRiwayat(h) && <span className="block">{catatanRiwayat(h)}</span>}</li>))}</ul>
         </Kotak>
       )}
     </div>
