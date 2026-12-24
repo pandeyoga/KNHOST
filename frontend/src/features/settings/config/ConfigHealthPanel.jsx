@@ -107,6 +107,18 @@ export default function ConfigHealthPanel({ onOpenSetting }) {
         <Button kecil icon={RefreshCw} onClick={load} sibuk={busy} testId="cfg-health-refresh">Periksa ulang</Button>
       </div>
 
+      {/* G2-B — catatan riwayat dokumen yang gagal ditulis tidak menggagalkan pekerjaan pengguna; di sinilah ia terlihat. */}
+      {Number(data.kejadian?.gagal) > 0 && (
+        <div className="notice-bar warning" role="status" data-testid="cfg-health-kejadian">
+          <span>
+            {data.kejadian.tertunda > 0
+              ? `${data.kejadian.tertunda} riwayat dokumen belum tercatat dan akan dicoba lagi otomatis.`
+              : `${data.kejadian.gagal} riwayat dokumen sempat gagal tercatat sejak server menyala, sekarang tidak ada yang tertunda.`}
+            {data.kejadian.contoh?.length ? ` Contoh: ${data.kejadian.contoh.slice(-3).join(", ")}.` : ""}
+          </span>
+        </div>
+      )}
+
       <MetricRow testId="cfg-health-kpi" items={orderedStatuses.map((s) => ({
         label: WIRING_LABEL[s], value: Number(summary[s] || 0), active: only === s, testId: `cfg-health-kpi-${s}`,
         // Nol masalah tidak boleh tampil merah: itu justru kabar baik (MetricRow menetralkan angka nol).
