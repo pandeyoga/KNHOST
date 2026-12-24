@@ -1,16 +1,17 @@
 // DocumentActionsBar — bar aksi dokumen reusable untuk detail-view tiap modul:
 // Pratinjau · Unduh PDF · Tanda Tangan (E-Sign) · Kirim WhatsApp.
 // Menggunakan kembali ESignModal & WhatsAppModal (Pusat Dokumen).
-// Fase 4 · R2 (L-03) — pratinjau `div fixed inset-0 z-[65]` buatan sendiri (tanpa Esc, klik latar tanpa gestur
-// utuh) → `DetailModal framed` (pola yang sama dengan pratinjau Pusat Dokumen fase 3). Testid tetap
-// (`doc-act-preview-modal` = kartu pop-up, `doc-act-preview-close`, `doc-act-preview-frame`).
+// Pratinjau = `PratinjauDokumen` (jendela baku); permintaan cetak = `cetakDokumen.js`.
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import DetailModal from "../../components/DetailModal";
+import Button, { IconButton } from "../../components/Button";
+import StatusBadge from "../../components/StatusBadge";
 import ESignModal from "./ESignModal";
+import PratinjauDokumen from "./PratinjauDokumen";
 import WhatsAppModal from "./WhatsAppModal";
+import { unduhPdf } from "./cetakDokumen";
 import { docTypeAccess, fetchDocTypes, renderErrorText, userKeyOf } from "./docTypesAccess";
-import { Eye, Download, PenLine, MessageCircle, Loader2, X, ShieldCheck } from "lucide-react";
+import { Eye, Download, PenLine, MessageCircle } from "lucide-react";
 
 export default function DocumentActionsBar({
   docType, sourceId, entityId, number, label: labelProp,
@@ -21,7 +22,7 @@ export default function DocumentActionsBar({
   hideWhatsapp = false, hideEsign = false, status = "",
 }) {
   const [meta, setMeta] = useState({ label: labelProp || "", esignable: esignableProp });
-  const [preview, setPreview] = useState(null);
+  const [preview, setPreview] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [esignOpen, setEsignOpen] = useState(false);
   const [waOpen, setWaOpen] = useState(false);
@@ -76,100 +77,33 @@ export default function DocumentActionsBar({
 
   const docObj = { doc_type: docType, source_id: sourceId, entity_id: entityId, number, label: meta.label };
 
-  const openPreview = async () => {
-    setPreview({ html: "", loading: true });
-    try {
-      const r = await axios.get(`${API}/pdf/render/${docType}/${sourceId}`, {
-        params: { format: "html", entity_id: entityId || undefined },
-        headers: { Accept: "text/html" },
-      });
-      setPreview({ html: typeof r.data === "string" ? r.data : "", loading: false });
-    } catch (e) {
-      // G1-fix (Z-I2) — kalimat server (403 Z6 "Anda belum punya akses …"), bukan teks generik.
-      setPreview({ html: "", loading: false, error: await renderErrorText(e, "Gagal memuat pratinjau.") });
-    }
-  };
-
   const downloadPdf = async () => {
     setDownloading(true); setErr("");
-    try {
-      const r = await axios.get(`${API}/pdf/render/${docType}/${sourceId}`, {
-        params: { format: "pdf", entity_id: entityId || undefined, download: true },
-        responseType: "blob",
-      });
-      const url = URL.createObjectURL(r.data);
-      const a = document.createElement("a");
-      a.href = url; a.download = `${docType}-${number || sourceId}.pdf`;
-      document.body.appendChild(a); a.click(); a.remove();
-      URL.revokeObjectURL(url);
-    } catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); }
+    try { await unduhPdf(docObj); }
+    catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); }
     finally { setDownloading(false); }
   };
 
   if (!sourceId) return null;
-  const btnCls = compact
-    ? "flex h-8 w-8 items-center justify-center rounded-md border transition-colors"
-    : "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-semibold transition-colors";
+  // `compact` = ikon saja (namanya tetap terbaca saat disorot dan oleh pembaca layar); bawaan = tombol kecil bernama.
+  const aksi = (props) => (compact
+    ? <IconButton kecil icon={props.icon} label={props.label} testId={props.testId} onClick={props.onClick} disabled={props.sibuk} />
+    : <Button kecil icon={props.icon} sibuk={props.sibuk} testId={props.testId} onClick={props.onClick}>{props.label}</Button>);
 
   return (
     <div className={`flex flex-wrap items-center gap-1.5 ${className}`} data-testid={`doc-actions-${docType}`}>
-      {canPrint && <button type="button" onClick={openPreview} title="Pratinjau"
-        className={`${btnCls} border-[#EDEEF1] text-[#4A4B52] hover:bg-[#F2F3F5]`} data-testid="doc-act-preview">
-        <Eye size={15} />{!compact && "Pratinjau"}
-      </button>}
-      {canPrint && <button type="button" onClick={downloadPdf} title="Unduh PDF" disabled={downloading}
-        className={`${btnCls} border-[#EDEEF1] text-[#4A4B52] hover:bg-[#F2F3F5]`} data-testid="doc-act-download">
-        {downloading ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}{!compact && "Unduh PDF"}
-      </button>}
-      {meta.esignable && canSign && showEsign && (
-        <button type="button" onClick={() => setEsignOpen(true)} title="Tanda Tangan Elektronik"
-          className={`${btnCls} border-[#BBD3FF] bg-[#EAF2FF] text-[#0058CC] hover:bg-[#DBEAFE]`} data-testid="doc-act-esign">
-          <PenLine size={15} />{!compact && (signed ? "Tanda Tangan Ulang" : "Tanda Tangan")}
-        </button>
-      )}
-      {showWa && (
-        <button type="button" onClick={() => setWaOpen(true)} title="Kirim via WhatsApp"
-          className={`${btnCls} border-[#BFE6CE] text-[#1F7A45] hover:bg-[#E7F8EE]`} data-testid="doc-act-wa">
-          <MessageCircle size={15} />{!compact && "Kirim WA"}
-        </button>
-      )}
+      {canPrint && aksi({ icon: Eye, label: "Pratinjau", testId: "doc-act-preview", onClick: () => setPreview(true) })}
+      {canPrint && aksi({ icon: Download, label: "Unduh PDF", testId: "doc-act-download", onClick: downloadPdf, sibuk: downloading })}
+      {meta.esignable && canSign && showEsign && aksi({ icon: PenLine, label: signed ? "Tanda tangan ulang" : "Tanda tangan",
+        testId: "doc-act-esign", onClick: () => setEsignOpen(true) })}
+      {showWa && aksi({ icon: MessageCircle, label: "Kirim WhatsApp", testId: "doc-act-wa", onClick: () => setWaOpen(true) })}
       {signed && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFAF1] px-2 py-0.5 text-[10.5px] font-semibold text-[#1F7A45]"
-          title={`Kode verifikasi: ${signed.verification_code}`} data-testid="doc-act-signed-badge">
-          <ShieldCheck size={11} /> {signed.verification_code}
-        </span>
+        <StatusBadge tone="success" icon="shield" label={`Bertanda tangan ${signed.verification_code}`}
+          title={`Kode verifikasi: ${signed.verification_code}`} testId="doc-act-signed-badge" />
       )}
-      {err && <span className="text-[11px] font-medium text-[#C0392B]">{err}</span>}
+      {err && <span role="alert" className="text-fs-12 font-medium text-kn-danger-text">{err}</span>}
 
-      {/* Preview modal */}
-      {preview && (
-        <DetailModal open onClose={() => setPreview(null)} framed size="lg" showClose={false}
-          label={`Pratinjau ${number || sourceId}`} testId="doc-act-preview-modal">
-          <div className="flex flex-col" data-testid="doc-act-preview-panel">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EDEEF1] pb-3">
-              <h3 className="min-w-0 text-[14px] font-bold">Pratinjau · {number || sourceId}</h3>
-              <div className="flex items-center gap-2">
-                <button type="button" className="secondary-button !py-1" onClick={downloadPdf} disabled={downloading}>
-                  <Download size={13} /> Unduh PDF
-                </button>
-                <button type="button" onClick={() => setPreview(null)} className="icon-button" aria-label="Tutup"
-                  data-testid="doc-act-preview-close"><X size={16} /></button>
-              </div>
-            </div>
-            {err && <div className="notice-bar danger"><span>{err}</span></div>}
-            <div className="rounded-lg bg-[#F2F3F5] p-3">
-              {preview.loading ? (
-                <div className="flex min-h-[40vh] items-center justify-center"><Loader2 size={24} className="animate-spin text-[#0058CC]" /></div>
-              ) : preview.error ? (
-                <div className="notice-bar danger"><span>{preview.error}</span></div>
-              ) : (
-                <iframe title="Pratinjau" srcDoc={preview.html} sandbox="allow-same-origin"
-                  className="h-full w-full rounded-lg border border-[#E5E6EB] bg-white" style={{ minHeight: "70vh" }} data-testid="doc-act-preview-frame" />
-              )}
-            </div>
-          </div>
-        </DetailModal>
-      )}
+      {preview && <PratinjauDokumen doc={docObj} onClose={() => setPreview(false)} />}
 
       <ESignModal open={esignOpen} onClose={() => setEsignOpen(false)} doc={docObj} currentUser={currentUser}
         onSigned={() => { loadSignature(true); onChanged && onChanged(); }} />

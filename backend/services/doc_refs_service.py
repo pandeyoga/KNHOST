@@ -394,7 +394,8 @@ def number_of(doc_type: str, doc: Dict[str, Any]) -> str:
         prefix = "GRN" if doc_type == "grn" else "PICK"
         tail = str(doc.get("id") or "")[-6:].upper()
         return f"{prefix}-{tail}" if tail else prefix
-    return str(doc.get(field) or doc.get("number") or doc.get("id") or "")
+    # G7-L7 — sesi opname & rencana bayar lama tidak bernomor: pakai nama sesi / nomor dokumen asalnya, bukan id acak.
+    return str(doc.get(field) or doc.get("number") or doc.get("doc_number") or doc.get("name") or doc.get("id") or "")
 
 
 def _title_of(doc_type: str, doc: Dict[str, Any]) -> str:
