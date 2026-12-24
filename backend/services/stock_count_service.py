@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso
+from services import adaptasi_service
 from services.roll_service import PHYSICAL_ROLL_STATUSES, create_inbound_roll, rebuild_balance
 
 # Urutan potong kekurangan (risiko terendah dulu). Semua bucket fisik ikut — sama dengan scope expected.
@@ -121,18 +122,10 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
     return {"applied": applied, "value": round(value, 2), "touched_orders": sorted(touched), "rolls": rolls_out}
 
 
-async def tanpa_jurnal(entity_id: str) -> bool:
-    """G1-I (X1-17) — PT pemilik barang bermode adaptasi: persediaannya belum dibukukan, jadi selisih opname hanya
-    mengubah stok (A-1 "tanpa jurnal dulu"). Dibaca SEBELUM roll diubah; tak terbaca → 503, bukan diam-diam
-    berjurnal."""
-    from services import adaptasi_service
-    return await adaptasi_service.mode_aktif_ketat(entity_id)
-
-
 async def jurnal_selisih(source_id: str, entity_id: str, amount_signed: float, label: str, *,
                          tanpa: bool) -> Dict[str, Any]:
     """Jurnal selisih opname satu baris → `{journal_id, tanpa_jurnal?}` (idempoten per `source_id`: jurnal percobaan
-    sebelumnya dikembalikan). `tanpa` = hasil `tanpa_jurnal(PT)`."""
+    sebelumnya dikembalikan). `tanpa` = hasil `adaptasi_service.penyesuaian_tanpa_jurnal(PT)`."""
     from services import gl_service as gl
     if tanpa:
         return {"journal_id": None, "tanpa_jurnal": True}
@@ -150,7 +143,7 @@ async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float,
     wh, owner = session["warehouse_id"], item["owner_entity_id"]
     ref = f"{session['id']}:{item['id']}"
     label = f"Opname {session.get('name', session['id'])} · {item.get('sku') or item['product_id']}"
-    tanpa = await tanpa_jurnal(owner)
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(owner)   # G1-I — dibaca SEBELUM roll diubah
     adj: Dict[str, Any] = {"requested": round(diff, 2), "at": now_iso(), "by": actor}
     if diff > 0:
         cost, basis = await surplus_unit_cost(item["product_id"], wh, owner)

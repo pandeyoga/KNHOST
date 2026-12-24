@@ -1572,6 +1572,9 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
         held = f"dipegang dokumen lain ({hold_text(roll)})" if roll_locked_qty(roll) > 0 else "dipesan pesanan lain"
         raise RndError(f"Roll {roll.get('roll_no')}: {roll.get('length_reserved')} {roll.get('unit', 'meter')} sudah "
                        f"{held} — panjang bebas {free_length(roll):g} kurang dari {qty:g}.")
+    # G1-I — PT mode adaptasi: bahan keluar tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah)
+    from services.adaptasi_service import penyesuaian_tanpa_jurnal
+    tanpa = await penyesuaian_tanpa_jurnal(roll.get("owner_entity_id") or "")
     new_len = round(have - qty, 3)
     unit_cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
     cost = round(unit_cost * qty, 2)
@@ -1601,7 +1604,7 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
         "lot_id": roll.get("lot_id", ""), "roll_id": roll["id"],
         "source_document": cur.get("number") or sample_id,
         "reference_id": sample_id, "actor": actor,
-        "note": payload.get("note") or "", "timestamp": at,
+        "note": payload.get("note") or "", "timestamp": at, **({"adaptasi": True} if tanpa else {}),
     }
     await db.inventory_movements.insert_one(dict(mov))
     await roll_service.rebuild_balance(roll.get("product_id"), roll.get("warehouse_id"),
@@ -1610,7 +1613,7 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
     # persediaan turun di subledger sementara GL 1-1300 tetap (drift INV-GL-DRIFT).
     #   Dr 6-7000 Beban Sample & Pengembangan (R&D) / Cr 1-1300 Persediaan
     je_id, je_number = "", ""
-    if cost > EPS:
+    if cost > EPS and not tanpa:
         from services import gl_service
         try:
             je = await gl_service.post_sample_material_issue(
@@ -1653,7 +1656,7 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
         "warehouse_id": roll.get("warehouse_id"), "qty": qty,
         "unit": roll.get("unit", "meter"), "unit_cost": unit_cost, "cost": cost,
         "movement_id": mov["id"], "note": payload.get("note") or "",
-        "journal_id": je_id, "journal_number": je_number,
+        "journal_id": je_id, "journal_number": je_number, **({"tanpa_jurnal": True} if tanpa else {}),
         "issued_by": actor, "issued_at": at,
     }
     await db[COLL].update_one({"id": sample_id}, {

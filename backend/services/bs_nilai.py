@@ -368,7 +368,7 @@ async def _tanpa_jurnal(entity_id: str, mode: Dict[str, bool]) -> bool:
     `mode` = hasil baca per PT selama satu panggilan."""
     from services import adaptasi_service
     if entity_id not in mode:
-        mode[entity_id] = await adaptasi_service.mode_aktif_ketat(entity_id)
+        mode[entity_id] = await adaptasi_service.penyesuaian_tanpa_jurnal(entity_id)
     return mode[entity_id]
 
 

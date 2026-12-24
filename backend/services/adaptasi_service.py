@@ -54,6 +54,17 @@ async def mode_aktif_ketat(entity_id: str) -> bool:
         raise HTTPException(status_code=503, detail=dict(GALAT_MODE_TAK_TERBACA)) from exc
 
 
+async def penyesuaian_tanpa_jurnal(entity_id: str) -> bool:
+    """G1-I — SATU keputusan untuk semua penyesuaian nilai persediaan (jurnal yang kedua sisinya hanya persediaan dan
+    beban/pendapatan penyesuaian): opname, pendaftaran awal, koreksi roll, turun nilai & penghapusan BS, susut potong,
+    potong MDQ, scrap / turun mutu / nasib barang retur, bahan sample. PT mode adaptasi → `True`: stok dan mutasinya
+    tetap tercatat (mutasi bertanda `adaptasi`), buku besar tidak disentuh, supaya saldo awal masih bisa dicatat (K-06).
+    Pemanggil membacanya SEBELUM mengubah stok (tak terbaca → 503); pemosting di `gl_service` membacanya lagi sebagai
+    penjaga terakhir. Biaya dari pihak luar (celup ulang, perbaikan, makloon, landed cost) BUKAN penyesuaian: tetap
+    berjurnal karena ada tagihannya."""
+    return await mode_aktif_ketat(entity_id)
+
+
 async def wajib_aktif(entity_id: str) -> None:
     """Tolak (403 `MODE_ADAPTASI_MATI`) bila mode adaptasi PT ini mati."""
     if not await mode_aktif(entity_id):

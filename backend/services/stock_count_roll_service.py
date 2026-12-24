@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
+from services import adaptasi_service
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
 from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
 from services.location_service import flatten_bins
@@ -252,8 +253,8 @@ async def _drop_op(session_id: str, key: str, token: str) -> None:
 async def _adaptasi(roll: Dict[str, Any]) -> Dict[str, Any]:
     """G1-I (X1-17) — PT pemilik roll bermode adaptasi → `{"adaptasi": True}` (tanda mutasi; operasinya tanpa jurnal,
     A-1), selain itu `{}`. Diputuskan saat operasi direncanakan, jadi lanjutan operasi memakai putusan yang sama."""
-    from services.stock_count_service import tanpa_jurnal
-    return {"adaptasi": True} if await tanpa_jurnal(roll.get("owner_entity_id") or "") else {}
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(roll.get("owner_entity_id") or "")
+    return {"adaptasi": True} if tanpa else {}
 
 
 async def _journal_op(op: Dict[str, Any]) -> Optional[str]:
@@ -497,7 +498,7 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
         return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
     # AUD-WMS-01 — identitas roll deterministik per (sesi, baris scan): retry sesudah gangguan (mis. jurnal gagal)
     # mengembalikan roll yang SAMA, bukan membuat roll kedua; jurnal idempoten per source_id.
-    tanpa = await scs.tanpa_jurnal(spec["owner_entity_id"])
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
     rid = "roll_" + hashlib.sha1(f"{session['id']}:found:{scan['id']}".encode()).hexdigest()[:12]
     roll = await create_inbound_roll(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"], round(qty, 2),
                                      roll_id=rid, bin_id=scan["bin_id"], acquired_via="cycle_count_found", ref_id=session["id"],

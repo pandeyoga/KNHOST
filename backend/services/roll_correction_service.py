@@ -316,7 +316,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
     rak = await _periksa_rak(await _proyeksi_lot(roll, baru), baru["bin_id"], actor) if "bin_id" in baru else None
     owner = roll.get("owner_entity_id") or ""
     await periksa_periode_dokumen_409(owner, None, jenis="koreksi roll")
-    adaptasi = await adaptasi_service.mode_aktif_ketat(owner)   # tak terbaca → 503 (bukan diam-diam berjurnal)
+    adaptasi = await adaptasi_service.penyesuaian_tanpa_jurnal(owner)   # tak terbaca → 503 (bukan diam-diam berjurnal)
     cor_id = new_id("rcor")
     kunci = await _kunci(roll, exp, cor_id)
     if not kunci:

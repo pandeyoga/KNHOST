@@ -4,7 +4,7 @@
 - Idempoten per baris inspeksi (`_id` = inspeksi:baris) — retry/kirim ulang tidak memotong dua kali.
 - Basis kg: WAJIB berat aktual potongan (timbang) atau aturan `kg_per_yard_validated` produk;
   GSM/lebar hanya estimasi dan TIDAK dipakai mengurangi stok kg. Tanpa data → diblok dengan alasan.
-- Nilai potongan → GL write-off (Dr 5-9500 / Cr 1-1300), idempoten per potongan.
+- Nilai potongan → GL write-off (Dr 5-9500 / Cr 1-1300), idempoten per potongan; PT mode adaptasi: tanpa jurnal.
 """
 from typing import Any, Dict, Optional
 
@@ -14,6 +14,7 @@ from pymongo.errors import DuplicateKeyError
 from core_utils import new_id, now_iso
 from db import db
 from services import gl_service as gl
+from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.roll_service import rebuild_balance
 
 YARD_TO_METER = 0.9144
@@ -76,10 +77,13 @@ async def cut(ins_id: str, line_id: str, *, cut_yard: float = 0.25, weight_kg: O
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(roll.get("owner_entity_id") or ins.get("entity_id") or "", None,
                                       jenis="penghapusan stok")
+    # G1-I — PT mode adaptasi: potongan tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah).
+    tanpa = await penyesuaian_tanpa_jurnal(roll.get("owner_entity_id") or ins.get("entity_id") or "")
     doc = {"_id": key, "id": new_id("mdqc"), "inspection_id": ins_id, "line_id": line_id, "roll_id": roll["id"],
            "cut_yard": float(cut_yard), "qty": round(qty, 4), "unit": unit, "basis": basis,
            "weight_kg": weight_kg, "reason": (reason or "Potong uji MD Quality").strip()[:200],
-           "status": "pending", "by": actor.get("name", ""), "at": now_iso()}
+           "status": "pending", "by": actor.get("name", ""), "at": now_iso(),
+           **({"tanpa_jurnal": True} if tanpa else {})}
     try:
         await db.mdq_cuts.insert_one(doc)
     except DuplicateKeyError:
@@ -98,14 +102,15 @@ async def cut(ins_id: str, line_id: str, *, cut_yard: float = 0.25, weight_kg: O
         "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll.get("owner_entity_id"), "movement_type": "mdq_cut", "quantity": -round(qty, 4),
         "unit": unit, "lot": roll.get("lot", ""), "roll_id": roll["id"], "qty_rolls": None,
-        "source_document": ins_id, "timestamp": now_iso()})
+        "source_document": ins_id, "timestamp": now_iso(), **({"adaptasi": True} if tanpa else {})})
     await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id"))
     # PK-26 (IV-10) — biaya roll TERMASUK landed cost (`unit_cost`; `base_unit_cost` hanya bila biaya roll kosong).
     value = round(qty * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0), 2)
-    await gl.post_inventory_writeoff(roll_id=roll["id"], entity_id=roll.get("owner_entity_id") or ins.get("entity_id") or "",
-                                     amount=value, reason="potong uji MD Quality (waste)",
-                                     label=f"{ins.get('number') or ins_id} {roll.get('roll_no') or roll['id']}",
-                                     source_id=f"mdq:{key}")
+    if not tanpa:
+        await gl.post_inventory_writeoff(
+            roll_id=roll["id"], entity_id=roll.get("owner_entity_id") or ins.get("entity_id") or "", amount=value,
+            reason="potong uji MD Quality (waste)", source_id=f"mdq:{key}",
+            label=f"{ins.get('number') or ins_id} {roll.get('roll_no') or roll['id']}")
     await db.mdq_cuts.update_one({"_id": key}, {"$set": {"status": "posted", "value": value}})
     await db.inspections.update_one({"id": ins_id, "lines.id": line_id},
                                     {"$set": {"lines.$.mdq_cut": {"qty": round(qty, 4), "unit": unit, "basis": basis,

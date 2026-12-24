@@ -22,6 +22,7 @@ from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
+from services import adaptasi_service
 from services import initial_registration_plan as plan_svc
 
 LINES = "initial_registration_lines"   # sama dengan initial_registration_plan.LINES
@@ -136,7 +137,8 @@ async def apply_group(session: Dict[str, Any], g: Dict[str, Any], actor: str, ac
     from services.roll_service import rebuild_balance
     sid = session["id"]
     old_ids = {r["id"] for r in g["old"]}
-    tanpa = await scs.tanpa_jurnal(g["owner_entity_id"])   # G1-I (X1-17) — PT mode adaptasi, dibaca sebelum menulis
+    # G1-I (X1-17) — PT mode adaptasi, dibaca sebelum menulis
+    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(g["owner_entity_id"])
     lines_out: List[Dict[str, Any]] = []
     exceptions: List[Dict[str, Any]] = []
     for ln in g["lines"]:
