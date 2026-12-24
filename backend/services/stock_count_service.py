@@ -1,11 +1,16 @@
 """P10 — stock opname: scope hitung per bin, adjustment per baris (CAS) + jurnal selisih.
 
+G3-A — tiap baris aman diulang. Sebelum stok disentuh, rencananya disimpan di baris itu (`adjustment.status = "proses"`);
+roll yang dipotong membawa penanda `opname_potong` (ditulis bersama perubahan panjangnya) sampai mutasinya tercatat; roll
+lebih dan jurnal ber-id tetap per sesi + baris. Percobaan ulang menyusulkan yang tertinggal, tidak mengulang yang sudah.
+
 Kebijakan valuasi DEFAULT (menunggu konfirmasi pemilik buku, dicatat di IMPLEMENTATION P10):
   - Kekurangan  : nilai = Σ(panjang dipotong × unit_cost roll) → Dr 5-9500 Beban Kerugian Persediaan / Cr 1-1300.
   - Kelebihan   : roll baru dinilai WAC segmen (produk×gudang×pemilik → produk×pemilik → biaya standar
                   produk) → Dr 1-1300 / Cr 4-9000 Pendapatan Lain-lain (selisih lebih opname).
   - Biaya 0     : wajib `zero_cost_reason` eksplisit saat approve (else 409).
 """
+import hashlib
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -14,6 +19,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso
 from services import adaptasi_service
+from services.opname_per_pt import COLL, PROSES
 from services.roll_service import PHYSICAL_ROLL_STATUSES, create_inbound_roll, rebuild_balance
 
 # Urutan potong kekurangan (risiko terendah dulu). Semua bucket fisik ikut — sama dengan scope expected.
@@ -80,11 +86,40 @@ async def surplus_unit_cost(product_id: str, warehouse_id: str, owner: str) -> T
     return 0.0, "tidak_ada"
 
 
+async def _tuntaskan_potong(roll: Dict[str, Any]) -> None:
+    """Langkah sesudah panjang roll dipotong, dibaca dari penandanya: tag roll habis dicabut, mutasi ditulis (id tetap),
+    penanda dicabut. Aman diulang; juga menyusulkan potongan sesi lain yang prosesnya terhenti."""
+    m = roll.get("opname_potong") or {}
+    if not m:
+        return
+    if m.get("habis"):   # FIX-3a (B2a OPN-04) — roll habis lewat opname: tag RFID-nya dicabut
+        from services.stock_count_roll_service import retire_tags_of_roll
+        await retire_tags_of_roll(roll["id"], f"opname {m['ref']}")
+    await db.inventory_movements.update_one({"id": m["mutasi"]["id"]}, {"$setOnInsert": m["mutasi"]}, upsert=True)
+    await db.inventory_rolls.update_one({"id": roll["id"], "opname_potong.mutasi.id": m["mutasi"]["id"]},
+                                        {"$unset": {"opname_potong": ""}})
+
+
+async def _sudah_dipotong(ref: str) -> Dict[str, Any]:
+    """Potongan baris `ref` yang sudah tercatat di mutasi: jumlah, nilai, roll, dan pesanan yang rollnya terkena."""
+    rows = await db.inventory_movements.find({"source_document": ref, "movement_type": "cycle_count_adjustment"},
+                                             {"_id": 0}).sort("timestamp", 1).to_list(None)
+    return {"applied": round(sum(-float(m["quantity"]) for m in rows), 2),
+            "value": round(sum(-float(m["quantity"]) * float(m.get("unit_cost") or 0) for m in rows), 2),
+            "touched_orders": sorted({str(m["reserved_order_id"]) for m in rows if m.get("reserved_order_id")}),
+            "rolls": [{"roll_id": m["roll_id"], "status": m.get("roll_status", ""), "qty": -float(m["quantity"]),
+                       "unit_cost": float(m.get("unit_cost") or 0)} for m in rows]}
+
+
 async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: str,
                     tanda: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """WM-08 — potong roll dengan CAS (length & status saat dibaca); balapan → baca ulang, bukan menimpa."""
+    """WM-08 — potong roll dengan CAS (length & status saat dibaca); balapan → baca ulang, bukan menimpa. Percobaan ulang
+    menuntaskan roll yang mutasinya belum tertulis, lalu hanya memotong sisa yang belum tercatat."""
     q = _scope_q(item["product_id"], warehouse_id, item["owner_entity_id"], item.get("bin_id") or "")
-    applied, value, touched, rolls_out = 0.0, 0.0, set(), []
+    async for r in db.inventory_rolls.find({"product_id": item["product_id"], "warehouse_id": warehouse_id,
+                                            "opname_potong.ref": ref}, {"_id": 0}):
+        await _tuntaskan_potong(r)
+    applied = (await _sudah_dipotong(ref))["applied"]
     for _attempt in range(3):
         rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000)
         rolls.sort(key=lambda r: (SHORTAGE_ORDER.get(r.get("status"), 9), r.get("created_at", ""),
@@ -92,9 +127,19 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
         for r in rolls:
             if need - applied <= EPS:
                 break
+            await _tuntaskan_potong(r)
             rlen = float(r["length_remaining"])
             take = round(min(rlen, need - applied), 2)
             new_len = round(rlen - take, 2)
+            cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
+            pesanan = r.get("reserved_ref") if r.get("status") in ("reserved", "committed", "picked", "packed") else None
+            penanda = {"ref": ref, "habis": new_len <= EPS, "mutasi": {
+                "id": new_id("mov"), "product_id": item["product_id"], "warehouse_id": warehouse_id,
+                "owner_entity_id": item["owner_entity_id"], "movement_type": "cycle_count_adjustment",
+                "quantity": -take, "unit": r.get("unit", "meter"), "lot": r.get("lot", ""), "roll_id": r["id"],
+                "qty_rolls": 1, "source_document": ref, "unit_cost": cost, "roll_status": r["status"],
+                **({"reserved_order_id": str(pesanan.get("id") if isinstance(pesanan, dict) else pesanan)} if pesanan else {}),
+                "timestamp": now_iso(), **(tanda or {})}}
             if new_len <= EPS:
                 # FIX-10 (SSOT-1) — roll habis lewat opname → `consumed` lewat roll_state (CAS status & panjang
                 # seperti dibaca, jejak status roll). Saldo dibangun ulang pemanggil sesudah semua selisih.
@@ -102,31 +147,19 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
                 ok = await _rs.transition(r["id"], "consumed", from_=r["status"], reason=f"opname — selisih kurang ({ref})",
                                           action="cycle_count", ref={"type": "cycle_count", "id": ref},
                                           extra_filter={"length_remaining": r["length_remaining"]},
-                                          extra_set={"length_remaining": 0.0}, rebuild=False)
+                                          extra_set={"length_remaining": 0.0, "opname_potong": penanda}, rebuild=False)
             else:
                 res = await db.inventory_rolls.update_one(
                     {"id": r["id"], "length_remaining": r["length_remaining"], "status": r["status"]},
-                    {"$set": {"length_remaining": new_len, "updated_at": now_iso()}})
+                    {"$set": {"length_remaining": new_len, "opname_potong": penanda, "updated_at": now_iso()}})
                 ok = res.modified_count == 1
             if not ok:
                 continue  # roll berubah bersamaan (mis. reservasi) — lewati, dicoba di putaran berikut
-            if new_len <= EPS:   # FIX-3a (B2a OPN-04) — roll habis lewat opname: tag RFID-nya dicabut
-                from services.stock_count_roll_service import retire_tags_of_roll
-                await retire_tags_of_roll(r["id"], f"opname {ref}")
-            cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
+            await _tuntaskan_potong({"id": r["id"], "opname_potong": penanda})
             applied = round(applied + take, 2)
-            value += take * cost
-            if r.get("status") in ("reserved", "committed", "picked", "packed") and r.get("reserved_ref"):
-                touched.add(str((r.get("reserved_ref") or {}).get("id") if isinstance(r.get("reserved_ref"), dict) else r["reserved_ref"]))
-            rolls_out.append({"roll_id": r["id"], "status": r["status"], "qty": take, "unit_cost": cost})
-            await db.inventory_movements.insert_one({
-                "id": new_id("mov"), "product_id": item["product_id"], "warehouse_id": warehouse_id,
-                "owner_entity_id": item["owner_entity_id"], "movement_type": "cycle_count_adjustment",
-                "quantity": -take, "unit": r.get("unit", "meter"), "lot": r.get("lot", ""), "roll_id": r["id"],
-                "qty_rolls": 1, "source_document": ref, "unit_cost": cost, "timestamp": now_iso(), **(tanda or {})})
         if need - applied <= EPS:
             break
-    return {"applied": applied, "value": round(value, 2), "touched_orders": sorted(touched), "rolls": rolls_out}
+    return await _sudah_dipotong(ref)
 
 
 async def jurnal_selisih(source_id: str, entity_id: str, amount_signed: float, label: str, *,
@@ -146,15 +179,24 @@ async def jurnal_selisih(source_id: str, entity_id: str, amount_signed: float, l
 
 async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float, actor: str,
                      zero_cost_reason: str = "") -> Dict[str, Any]:
-    """Terapkan selisih SATU baris hitung → roll + movement + jurnal. Hasil: requested/applied/unresolved."""
+    """Terapkan selisih SATU baris hitung → roll + movement + jurnal. Hasil: requested/applied/unresolved. Rencananya
+    (biaya acuan, tanpa jurnal atau tidak) disimpan di baris sebelum stok berubah; percobaan ulang memakainya lagi."""
     wh, owner = session["warehouse_id"], item["owner_entity_id"]
     ref = f"{session['id']}:{item['id']}"
     label = f"Opname {session.get('name', session['id'])} · {item.get('sku') or item['product_id']}"
-    tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(owner)   # G1-I — dibaca SEBELUM roll diubah
+    rencana = item.get("adjustment") or {}
+    if rencana.get("status") != PROSES:
+        cost, basis = await surplus_unit_cost(item["product_id"], wh, owner) if diff > 0 else (0.0, "")
+        rencana = {"status": PROSES, "requested": round(diff, 2), "at": now_iso(), "by": actor, "unit_cost": cost,
+                   "cost_basis": basis,
+                   "tanpa_jurnal": await adaptasi_service.penyesuaian_tanpa_jurnal(owner)}   # G1-I
+        await db[COLL].update_one({"id": session["id"], "items.id": item["id"]}, {"$set": {"items.$.adjustment": rencana}})
+    tanpa = bool(rencana["tanpa_jurnal"])
     adj: Dict[str, Any] = {"requested": round(diff, 2), "at": now_iso(), "by": actor}
     if diff > 0:
-        cost, basis = await surplus_unit_cost(item["product_id"], wh, owner)
+        cost, basis = float(rencana["unit_cost"]), rencana["cost_basis"]
         roll = await create_inbound_roll(item["product_id"], wh, owner, round(diff, 2), bin_id=item.get("bin_id") or None,
+                                         roll_id="roll_" + hashlib.sha1(f"{ref}:lebih".encode()).hexdigest()[:12],
                                          acquired_via="cycle_count_adjustment", ref_id=session["id"],
                                          created_by=actor, unit_cost=cost,
                                          movement_meta={"adaptasi": True} if tanpa else None)

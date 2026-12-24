@@ -96,7 +96,8 @@ async def _fanout(note: Dict[str, Any]) -> None:
             continue
         if not await _user_may_see(user, note):
             continue
-        await send_to_subscription(sub, message)
+        from services.nominal import kabar_untuk
+        await send_to_subscription(sub, await kabar_untuk(user, message))
 
 
 async def push_notification(note: Dict[str, Any]) -> None:

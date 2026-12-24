@@ -34,7 +34,7 @@ async def _peran_tanpa_harga(klien, kepala_admin, label: str) -> str:
     return rid
 
 
-async def _giliran_so(db, u: dict) -> dict:
+async def _giliran_so(db, u: dict, harga: bool = False) -> dict:
     from services import turn_notification_service as tns
     sid = f"so_fxi1_{uuid.uuid4().hex[:6]}"
     doc = {"id": sid, "number": f"SO-FXI1-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_name": "Toko GL",
@@ -44,6 +44,12 @@ async def _giliran_so(db, u: dict) -> dict:
     dibuat = await tns.notify_turn("sales_orders", doc)   # pembangun notifikasi ASLI ("Konfirmasi pesanan", pemilik)
     assert dibuat >= 1
     n = await db.notifications.find_one({"recipient_user": u["id"], "action_id": f"sales_orders:{sid}"}, {"_id": 0})
+    if not harga:
+        # G3-A — kabar kini disamarkan per penerima sebelum disimpan. Yang diuji di sini penyamaran di LAYAR untuk kabar yang
+        # tersimpan sebelum aturan itu, jadi isinya dikembalikan ke bentuk lama.
+        assert n and "Rp ••••" in n["body"] and "7.773.119" not in n["body"], n
+        n["body"] = n["body"].replace("Rp ••••", "Rp 7.773.119")
+        await db.notifications.update_one({"id": n["id"]}, {"$set": {"body": n["body"]}})
     assert n and "7.773.119" in n["body"], "data uji: notifikasi giliran memang memuat total SO"
     return doc
 
@@ -71,7 +77,7 @@ async def test_G3C_FX_I1_U1_giliran_so_teks_tersamar(klien, db, kepala_admin, ak
 
 async def test_G3C_FX_I1_U2_pemegang_harga_utuh(klien, db, kepala_admin, akun, sesi):
     u = await akun("sales_admin", entitas=(KSC,))
-    so = await _giliran_so(db, u)
+    so = await _giliran_so(db, u, harga=True)
     _r, _q, rows = await _baris(klien, await sesi(u, entitas=KSC), so["id"])
     assert len(rows) == 1 and "Rp 7.773.119" in rows[0]["subtitle"]
 

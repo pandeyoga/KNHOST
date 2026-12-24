@@ -7,12 +7,25 @@ wewenang memutus yang dinilai menurut aturan MASING-MASING PT. Jurnal selisih su
 
 Dipakai jalur per barang (`approve`/`reject`) DAN jalur per roll (`roll-finalize`) supaya keduanya tunduk pada aturan
 persetujuan dan kontrol dua orang yang sama.
+
+Penutupan yang terhenti di tengah (jurnal PT kedua gagal) DILANJUTKAN oleh percobaan berikutnya: tiap baris ditandai
+sebelum stoknya diubah, mutasi dan jurnalnya ber-id tetap, dan kunci sesi dilepas supaya bisa ditekan lagi (`terhenti`).
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Iterable, List, Optional
 
-from core_utils import DEFAULT_ENTITY_ID
+from fastapi import HTTPException
+
+from core_utils import DEFAULT_ENTITY_ID, now_iso
+from db import db
+
+logger = logging.getLogger(__name__)
+COLL = "cycle_count_sessions"
+#: Tanda baris yang penerapannya sudah dimulai tetapi belum tuntas (`items[].adjustment.status`, `scans[].adjustment.status`).
+PROSES = "proses"
+SELESAI = ("applied", "exception")
 
 EPS = 0.001
 
@@ -63,23 +76,101 @@ async def periksa_wewenang(session: Dict[str, Any], actor: Dict[str, Any], pts: 
             await _dc.tolak_bila_pelaku_sama("stok_opname", doc, actor, pt, pengaju=penghitung(session), tindakan=action)
 
 
+async def wajib_semua_pt(session: Dict[str, Any], ctx: Any, tambahan: Iterable[str] = (), *,
+                         aksi: str = "memutus opname ini") -> None:
+    """Memutus satu sesi berarti memutus stok SEMUA PT yang dihitung di dalamnya: 403 bila akun ini tidak ditugaskan di
+    salah satunya. Dinilai dari isi sesi, bukan dari pilihan PT di layar."""
+    luar = sorted({*pt_sesi(session), *tambahan} - set(ctx.allowed_entity_ids or []) - {""})
+    if luar:
+        from services.work_labels import entity_names
+        nama = await entity_names(luar)
+        raise HTTPException(status_code=403, detail=(
+            f"Opname ini berisi stok {', '.join(nama.get(x) or x for x in luar)}, di luar badan usaha Anda. Untuk {aksi} "
+            "diperlukan akun yang ditugaskan di semua badan usaha di sesi ini."))
+
+
+def untuk_pembaca(session: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
+    """Isi sesi yang boleh dibaca akun ini: peran yang bekerja per PT hanya melihat barang PT penugasannya; banyaknya
+    barang PT lain disebut di `barang_pt_lain`. Akun yang ditugaskan di semua PT sesi (termasuk orang gudang) → apa adanya."""
+    boleh = set(ctx.allowed_entity_ids or [])
+    rc = session.get("roll_count") or {}
+    if set(pt_sesi(session)) <= boleh:
+        return session
+
+    def _saring(rows: Any) -> List[Dict[str, Any]]:
+        return [x for x in rows or [] if not _pemilik(x) or _pemilik(x) in boleh]
+    out = {**session, **{k: _saring(session[k]) for k in ("items", "discrepancies") if isinstance(session.get(k), list)}}
+    disembunyikan = len(session.get("items") or []) - len(out.get("items") or [])
+    baris = {i["id"] for i in out.get("items") or [] if i.get("id")}
+    if isinstance(session.get("exceptions"), list):
+        out["exceptions"] = [x for x in session["exceptions"] if x.get("item_id") in baris]
+    if rc:
+        harap, pindai = _saring(rc.get("expected")), _saring(rc.get("scans"))
+        semua = [*(rc.get("expected") or []), *(rc.get("scans") or [])]
+        lain = {str(x.get("roll_id") or "") for x in semua if _pemilik(x) and _pemilik(x) not in boleh}
+        disembunyikan += len(lain)
+        out["roll_count"] = {**{k: v for k, v in rc.items() if k != "ops"}, "expected": harap, "scans": pindai,
+                             **{k: {r: v for r, v in rc[k].items() if r not in lain}
+                                for k in ("missing_recounts", "missing_adjustments") if isinstance(rc.get(k), dict)},
+                             **({"owners": [o for o in rc["owners"] if o in boleh]} if rc.get("owners") else {})}
+    return {**out, "barang_pt_lain": disembunyikan} if disembunyikan else out
+
+
+def tanpa_pt_lain(row: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
+    """Baris DAFTAR sesi (tanpa isi): selisih barang PT di luar akses akun ini tidak ikut."""
+    boleh = set(ctx.allowed_entity_ids or [])
+    lain = {d.get("item_id") for d in row.get("discrepancies") or [] if _pemilik(d) and _pemilik(d) not in boleh}
+    if not lain:
+        return row
+    return {**row, "discrepancies": [d for d in row["discrepancies"] if d.get("item_id") not in lain],
+            **({"exceptions": [x for x in row["exceptions"] if x.get("item_id") not in lain]}
+               if isinstance(row.get("exceptions"), list) else {})}
+
+
+# ─── Penutupan yang terhenti di tengah ──────────────────────────────────────────────────────────────────────────────
+def sudah_mulai(session: Dict[str, Any]) -> bool:
+    """Sebagian stok sudah (atau sedang) disesuaikan oleh sesi ini → tidak boleh ditolak; penutupannya dilanjutkan."""
+    rc = session.get("roll_count") or {}
+    barang = any((i.get("adjustment") or {}).get("status") for i in session.get("items") or [])
+    roll = any((s.get("adjustment") or {}).get("status") in ("applied", PROSES) for s in rc.get("scans") or [])
+    return barang or roll or bool(rc.get("missing_adjustments")) or bool(rc.get("ops"))
+
+
+async def terhenti(session_id: str, token: str, exc: Exception, actor: str) -> HTTPException:
+    """Galat di tengah penerapan: catat sebabnya, lepas kunci sesi, dan kembalikan 409 yang meminta menekan lagi. Aman
+    karena setiap langkahnya bisa diulang tanpa menggandakan stok maupun jurnal. (Proses yang MATI tetap meninggalkan
+    kuncinya; itu urusan pelanjut kunci.)"""
+    from services import atomic_claim as saga
+    logger.exception("[opname] penutupan %s terhenti di tengah", session_id)
+    sebab = str(getattr(exc, "detail", "") or exc)
+    if isinstance(getattr(exc, "detail", None), dict):
+        sebab = str(exc.detail.get("message") or sebab)
+    await db[COLL].update_one({"id": session_id}, {"$set": {"terhenti": {
+        "at": now_iso(), "by": actor, "sebab": sebab[:300]}, "updated_at": now_iso()}})
+    await saga.release(COLL, session_id, token)
+    return HTTPException(status_code=409, detail=(
+        "Penutupan opname terhenti di tengah: sebagian stok sudah disesuaikan, sisanya belum. Tekan lagi tombol yang sama "
+        f"untuk melanjutkan sisanya. Sebabnya: {sebab[:200]}"))
+
+
 def _baris(pt: str) -> Dict[str, Any]:
-    return {"entity_id": pt, "dihitung": 0, "cocok": 0, "selisih": 0, "lebih": 0.0, "kurang": 0.0, "hilang": 0,
+    return {"entity_id": pt, "dihitung": 0, "cocok": 0, "salah_tempat": 0, "selisih": 0, "lebih": 0.0, "kurang": 0.0, "hilang": 0,
             "journal_ids": []}
 
 
-def _catat(row: Dict[str, Any], beda: float) -> None:
+def _catat(row: Dict[str, Any], beda: float, salah_tempat: bool = False) -> None:
     row["dihitung"] += 1
     if abs(beda) < EPS:
-        row["cocok"] += 1
+        row["salah_tempat" if salah_tempat else "cocok"] += 1
         return
     row["selisih"] += 1
     row["lebih" if beda > 0 else "kurang"] = round(row["lebih" if beda > 0 else "kurang"] + abs(beda), 2)
 
 
 def ringkas(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    """Hasil satu sesi dikelompokkan per PT pemilik barang: `dihitung`, `cocok`, `selisih` (barang/roll), `lebih` &
-    `kurang` (panjang), `hilang` (roll), `journal_ids`. `rec` = hasil `stock_count_roll_service.reconcile`. Tanpa nilai
+    """Hasil satu sesi dikelompokkan per PT pemilik barang: `dihitung`, `cocok`, `salah_tempat` (roll yang panjangnya
+    pas tetapi tidak di raknya atau bukan bagian cakupan), `selisih` (barang/roll), `lebih` & `kurang` (panjang), `hilang`
+    (roll), `journal_ids`. `rec` = hasil `stock_count_roll_service.reconcile`. Tanpa nilai
     rupiah: ringkasan ini dibaca petugas gudang."""
     rows: Dict[str, Dict[str, Any]] = {p: _baris(p) for p in pt_sesi(session)}
 
@@ -97,10 +188,10 @@ def ringkas(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -> Li
             _catat(_row(it), float(it.get("actual_qty") or 0) - float(it.get("expected_qty") or 0))
             _jurnal(_row(it), it)
     for ln in (rec or {}).get("lines") or []:
-        if not ln.get("roll_id"):
+        if not ln.get("roll_id") or not _pemilik(ln):   # kode tak dikenal, atau roll PT di luar akses pemindainya
             continue
         beda = float(ln["measured_qty"]) - float(ln.get("live_qty") or 0) if ln.get("measured_qty") is not None else 0.0
-        _catat(_row(ln), beda)
+        _catat(_row(ln), beda, bool({"wrong_address", "foreign"} & set(ln.get("kinds") or [])))
         _jurnal(_row(ln), ln)
     for m in (rec or {}).get("missing") or []:
         row = _row(m)

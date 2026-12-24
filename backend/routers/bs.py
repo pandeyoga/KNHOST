@@ -146,7 +146,7 @@ async def karung_spk(request: Request, mko_id: str = "") -> List[Dict[str, Any]]
     ctx = await entity_ctx(request)
     if not mko_id:
         raise HTTPException(status_code=400, detail={"code": "SPK_WAJIB", "message": "Pilih SPK-nya."})
-    return await bs_karung.karung_per_spk(mko_id, list(ctx.allowed_entity_ids))
+    return await bs_karung.karung_per_spk(mko_id, list(ctx.allowed_entity_ids), ctx.warehouse_ids)
 
 
 @router.post("/karung", status_code=201)
@@ -167,6 +167,7 @@ async def terima_karung(payload: TerimaKarungIn, request: Request) -> Dict[str, 
     else:
         entity_id = pt_isian(ctx, payload.entity_id or "") if ctx.lintas_pt_gudang \
             else resolve_requested_entity(ctx, payload.entity_id)   # G3-A — karung baru: PT-nya disebut di formulir
+    await _pagar_lokasi(actor, [], "menerima karung BS di gudang ini", (payload.warehouse_id,))   # G3-A
     await whscope.assert_usable(payload.warehouse_id, entity_id, action="menerima karung BS")
     rows = await bs_karung.terima_karung(
         entity_id=entity_id, sumber=payload.sumber, karung=[k.model_dump() for k in payload.karung],

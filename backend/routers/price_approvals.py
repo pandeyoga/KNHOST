@@ -33,6 +33,7 @@ def _pengaju_harga(doc: Dict[str, Any]) -> List[str]:
     return [doc.get("requested_by_id") or "", doc.get("requested_by") or ""]
 from services import price_approval_service as pas
 from services import price_guard_service as guard
+from services.harga_pesanan import harga_khusus   # G1-I — satu pemeriksaan harga khusus (sen, > 0)
 
 router = APIRouter(prefix="/api")
 
@@ -240,9 +241,7 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
     product = safe_doc(await db.products.find_one({"id": payload.product_id}, {"_id": 0}))
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
-    req_price = round(float(payload.requested_price or 0), 2)
-    if req_price <= 0:
-        raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0")
+    req_price = harga_khusus(payload.requested_price)
     entity_id = await _resolve_entity(payload.entity_id, customer)
     # Cek UI UAT v3 (S4) — lingkup "pesanan" tanpa SO tidak pernah bisa dipakai (SO lain menolaknya), jadi pengajuan
     # sebelum SO ada = harga langganan. Harga untuk satu pesanan diajukan dari SO-nya.
@@ -319,10 +318,7 @@ async def patch_price_approval(approval_id: str, payload: GenericPatch, request:
         if k not in allowed:
             continue
         if k == "requested_price":
-            rp = round(float(v or 0), 2)
-            if rp <= 0:
-                raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0")
-            data[k] = rp
+            data[k] = harga_khusus(v)
         elif k == "min_quantity":
             data[k] = round(float(v or 0), 2)
         elif k == "valid_until":
