@@ -19,17 +19,17 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | diperbaiki sesudah ditinjau | [hasil](hasil/G1-I.md) |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
-| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | ditinjau | [hasil](hasil/G2-B.md) |
+| G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | diperbaiki sesudah ditinjau | [hasil](hasil/G2-B.md) |
 | G2-C | 2 | Sisa satu-sumber, ganti sandi sendiri, penjaga | antre | |
-| G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | ditinjau | [hasil](hasil/G3-A.md) |
-| G3-B | 3 | Aplikasi HP gudang lengkap | antre | |
+| G3-A | 3 | Gudang bekerja per gudang, opname sekali jalan untuk semua PT | diperbaiki sesudah ditinjau | [hasil](hasil/G3-A.md) |
+| G3-B | 3 | Aplikasi HP gudang lengkap | jalan | |
 | G3-C | 3 | Aplikasi HP QC, inspeksi, MD Quality | antre | |
 | G4-A | 4 | Rencana kirim, logistik, ongkir, surat jalan per armada, HP sopir | antre | |
 | G4-B | 4 | Info perjalanan retur | antre | |
-| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | ditinjau | [hasil](hasil/G5-B.md) |
+| G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | diperbaiki sesudah ditinjau | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | jalan | |
 | G5-D | 5 | Siap data besar | jalan | |
-| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | ditinjau | [hasil](hasil/G6-A.md) |
+| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | diperbaiki sesudah ditinjau | [hasil](hasil/G6-A.md) |
 | G6-B | 6 | Koreksi pesanan satu pintu | jalan | |
 | G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
