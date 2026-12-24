@@ -7,6 +7,7 @@ memakai `balance_sheet` (menyertakan jurnal penutup) — konsisten dengan modul
 Laporan Keuangan & Tutup Buku.
 """
 import calendar
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from db import db
@@ -50,9 +51,11 @@ async def finance_bi(year: int, scope: Optional[Dict[str, Any]],
     # ── Tren bulanan (operasional) ──
     monthly: List[Dict[str, Any]] = []
     ytd_rev = ytd_cogs = ytd_opex = 0.0
-    for m in range(1, 13):
-        s, e = _month_bounds(year, m)
-        stmt = await fs.income_statement(start=s, end=min(e, akhir), scope=scope) if s <= akhir else {}
+    # G5-D — dua belas bulan diminta bersamaan (dulu satu per satu)
+    bulan = [_month_bounds(year, m) for m in range(1, 13)]
+    laba = iter(await asyncio.gather(*(fs.income_statement(start=s, end=min(e, akhir), scope=scope) for s, e in bulan if s <= akhir)))
+    for m, (s, _e) in enumerate(bulan, 1):
+        stmt = next(laba) if s <= akhir else {}
         rev = float(stmt.get("revenue_total", 0) or 0)
         cogs = float(stmt.get("cogs_total", 0) or 0)
         opex = float(stmt.get("opex_total", 0) or 0)
