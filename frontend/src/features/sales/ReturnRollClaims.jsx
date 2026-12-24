@@ -53,7 +53,7 @@ function PhotoPicker({ files = [], onChange, testId, compact = false }) {
 function RollClaimFields({ claim: c, onChange, testId: rt, cutLabel }) {
   return (
     <div className="mt-2 space-y-2 pl-5">
-      <div className="grid gap-2 sm:grid-cols-[130px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[130px_minmax(0,1fr)]">
         <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Kondisi
           <KNSelect className="form-select mt-1" value={c.condition} searchable={false} data-testid={`${rt}-condition`}
             onValueChange={(v) => onChange({ condition: v })} options={CONDITION_OPTIONS} />
