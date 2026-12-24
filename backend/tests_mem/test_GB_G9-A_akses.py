@@ -74,6 +74,9 @@ async def _siapkan(db, awalan, koleksi, kolom, kolom_path, alamat):
         doc["pending_approvals"] = [{"id": "apr1", kolom: [lampiran]}]
     else:
         doc[kolom] = [lampiran]
+    if koleksi == "vendor_bills":
+        from services.expense_bill_service import BILL_TYPE
+        doc["bill_type"] = BILL_TYPE
     if koleksi == "payment_reports":
         so = {"id": f"so_{did}", "entity_id": KSC, "status": "draft", "customer_name": ORANG}
         await db.sales_orders.insert_one(dict(so))

@@ -66,7 +66,7 @@ async def test_bawaan_mati_sama_dengan_sebelumnya(r2, db, tmp_path):
     assert await st.delete_object(p) is True and await st.delete_object(p) is False
     with pytest.raises(FileNotFoundError) as e:
         await st.get_object(p)
-    assert str(e.value) == f"File tidak ditemukan: {p}"
+    assert str(e.value) == "Berkas tidak ditemukan di penyimpanan."   # letak berkas tidak ikut ke pesan
     assert await ba.jalankan() == {"beres": 0, "gagal": 0, "putus": False}
     assert await ba.bersihkan_terhapus(30) == {"dibuang": 0, "dikembalikan": 0, "tanpa_catatan": 0}
     assert r2.panggilan == [] and await db[ba.KOLEKSI].count_documents({}) == 0
