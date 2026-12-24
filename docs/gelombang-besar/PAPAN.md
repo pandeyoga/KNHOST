@@ -9,7 +9,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G1-B | 1, 3 | Printer bebas gudang, cetak ulang per barang | tergabung | [hasil](hasil/G1-B.md) |
 | G1-C | 1 | Prospek, belum lunas, hasil kunjungan, unduhan sales | tergabung | [hasil](hasil/G1-C.md) |
 | G1-D | 1, 2 | Stok per kota, aturan lot di semua jalur, pemenuhan jujur | diperbaiki sesudah ditinjau | |
-| G1-E | 1, 2 | Cakupan data ditegakkan di satu pintu | diperbaiki sesudah ditinjau | |
+| G1-E | 1, 2 | Cakupan data ditegakkan di satu pintu | tergabung | [hasil](hasil/G1-E.md) |
 | G1-F | 1 | Uang: klaim dokumen bersama, kirim ulang aman | diperbaiki sesudah ditinjau | |
 | G1-G | 1 | Cetakan, retur beli, umpan balik desain, skrip luar | tergabung | [hasil](hasil/G1-G.md) |
 | U1 | 2 | Komponen tampilan baku komputer dan HP | tergabung | [hasil](hasil/U1.md) |
