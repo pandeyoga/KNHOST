@@ -78,12 +78,11 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
     (r"/api/sales-returns-manifests(/|$)", "jemput retur"),
     (r"/api/sales-returns(/|$)", "terima, periksa, dan simpan barang retur"),
     (r"/api/sales-returns-claims(/|$)", "klaim barang retur ke pemasok"),
-    (r"/api/returns/chain$", "jejak barang retur"),
+    (r"/api/returns/chain/", "jejak barang retur"),
     (r"/api/purchase-returns(/|$)", "kirim retur ke pemasok"),
     (r"/api/makloon-orders(/|$)", "kirim dan terima barang makloon"),
     (r"/api/makloon-wip(/|$)", "barang di mitra makloon"),
     (r"/api/material-reservations$", "bahan yang dicadangkan"),
-    (r"/api/sample-sales(/|$)", "potong sample"),
     (r"/api/sales-orders/[^/]+/mark-delivered$", "barang sudah diterima pelanggan"),
     (r"/api/live(/|$)", "kabar perubahan layar"),
 )
@@ -290,8 +289,8 @@ async def _inspeksi(ids: List[str]) -> Dict[str, Any]:
     tasks = await db.inspections.distinct("task_id")
     dalam = await db.wms_tasks.distinct("id", {"id": {"$in": [t for t in tasks if t]}, "warehouse_id": {"$in": ids}})
     rolls = await db.inventory_rolls.distinct("id", {"warehouse_id": {"$in": ids}, "status": {"$ne": "delivered"},
-                                                     "id": {"$in": await db.inspections.distinct("rolls.roll_id")}})
-    return {"$or": [{"task_id": {"$in": dalam}}, {"rolls.roll_id": {"$in": rolls}}]}
+                                                     "id": {"$in": await db.inspections.distinct("lines.roll_id")}})
+    return {"$or": [{"task_id": {"$in": dalam}}, {"lines.roll_id": {"$in": rolls}}]}
 
 
 async def _lot(ids: List[str]) -> Dict[str, Any]:
@@ -300,11 +299,9 @@ async def _lot(ids: List[str]) -> Dict[str, Any]:
 
 
 async def _retur_jual(ids: List[str]) -> Dict[str, Any]:
-    man = await db.return_manifests.distinct("return_id", {"destination_warehouse_id": {"$in": ids}})
-    rolls = await db.inventory_rolls.distinct("return_ref.id", {"warehouse_id": {"$in": ids}})
-    return {"$or": [{"id": {"$in": sorted({str(x) for x in [*man, *rolls] if x})}},
-                    {"warehouse_id": {"$in": ids}}, {"items.warehouse_id": {"$in": ids}},
-                    {"roll_locations.warehouse_id": {"$in": ids}}]}
+    man = await db.return_manifests.distinct("rolls.return_id", {"destination_warehouse_id": {"$in": ids}})
+    rolls = await db.inventory_rolls.distinct("return_id", {"warehouse_id": {"$in": ids}, "return_id": {"$gt": ""}})
+    return {"id": {"$in": sorted({str(x) for x in [*man, *rolls] if x})}}
 
 
 def _lewat_roll(*kolom: str) -> Callable[[List[str]], Awaitable[Dict[str, Any]]]:
@@ -357,9 +354,8 @@ async def gudang_dokumen(collection: str, doc: Dict[str, Any]) -> List[str]:
     elif collection == "purchase_orders" and not any(ada):
         ada = set(await db.wms_tasks.distinct("warehouse_id", {"po_id": did, "flow_type": "inbound"}))
     elif collection == "sales_returns":
-        ada |= set(await db.return_manifests.distinct("destination_warehouse_id", {"return_id": did}))
-        ada |= set(await db.inventory_rolls.distinct("warehouse_id", {"return_ref.id": did}))
-        ada |= {str(it.get("warehouse_id") or "") for it in (doc or {}).get("items") or []}
+        ada |= set(await db.return_manifests.distinct("destination_warehouse_id", {"rolls.return_id": did}))
+        ada |= set(await db.inventory_rolls.distinct("warehouse_id", {"return_id": did}))
     return sorted(str(x) for x in ada if x)
 
 

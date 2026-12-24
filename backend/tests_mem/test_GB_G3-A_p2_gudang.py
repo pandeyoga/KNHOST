@@ -6,6 +6,8 @@ Dua lokasi: `petugas` bekerja di lokasi 1, `luar` di lokasi 2, `kosong` belum pu
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from core_utils import now_iso
@@ -73,7 +75,7 @@ async def uji(klien, kepala_admin, db, akun, sesi):
         await db.sales_returns.insert_one({"id": rid, "number": f"RT-GP2-{e}", "entity_id": e, "customer_id": f"cus_gp2_{e}", "status": "approved",
                                            "flow": "", "total_amount": JUAL * 10, "items": [{"product_id": KAIN, "quantity": 10.0, "unit": "meter", "price": JUAL,
                                                                                                "roll_ids": []}], "created_at": now_iso()})
-        await db.inventory_rolls.insert_one(_roll(f"r2_retur_{e}", e, "quarantine", return_id=rid, origin_type="return", return_ref={"id": rid}))
+        await db.inventory_rolls.insert_one(_roll(f"r2_retur_{e}", e, "quarantine", return_id=rid, origin_type="return"))
         await db.contra_bons.insert_one({"id": f"cb_gp2_{e}", "number": f"KB-GP2-{e}", "entity_id": e, "supplier_id": "sup_gp2",
                                          "supplier_name": "Pemasok Pagar", "status": "approved", "total_amount": 46953000, "items": [], "bills": [],
                                          "created_at": now_iso()})
@@ -499,6 +501,7 @@ async def test_dokumen_yang_disebut_ikut_gudangnya(klien, db, uji):
     for cara, url, isi, tanda in pintu:
         r = await klien.request(cara, url, headers=_h(uji, "petugas"), json=isi)
         assert r.status_code == 200 and tanda in r.text, (url, r.status_code, r.text[:300])
+        assert not any(str(n) in r.text for n in (JUAL, JUAL * 10, JUAL * 40, MODAL)), (url, "tanpa harga")
         for siapa in ("luar", "kosong"):
             r = await klien.request(cara, url, headers=_h(uji, siapa), json=isi)
             assert r.status_code in (200, 403, 404) and tanda not in r.text, (siapa, url, r.status_code, r.text[:300])
@@ -527,6 +530,40 @@ async def test_tahan_stok_dan_karung_hanya_di_gudangnya(klien, db, uji):
     r = await klien.post("/api/bs/karung", headers=_h(uji, "luar"), json={"sumber": "stok_awal", "entity_id": KANDA, "warehouse_id": WH,
                                                                              "karung": [{"product_id": KAIN, "berat_kg": 5}], "kunci": "gp2-krg"})
     assert r.status_code == 403, r.text[:300]
+
+
+async def test_kaitan_gudang_untuk_retur_dan_pemeriksaan(klien, db, uji):
+    """Retur dan SPK pemeriksaan tidak mencatat gudang: petugas menemukannya lewat rollnya atau kiriman yang menuju gudangnya."""
+    ret, kirim, spk = f"rt_gp2_{CST}", "rt_gp2_kirim", "ins_gp2_rt"
+    await db.sales_returns.insert_one({"id": kirim, "number": "RT-GP2-KIRIM", "entity_id": CST, "customer_id": f"cus_gp2_{CST}", "status": "approved",
+                                       "items": [], "created_at": now_iso()})
+    await db.return_manifests.insert_one({"id": "krt_gp2_kaitan", "number": "KRT-GP2-K", "entity_id": CST, "status": "draft", "destination_warehouse_id": WH,
+                                          "rolls": [{"roll_id": "x", "roll_no": "X", "return_id": kirim}], "created_at": now_iso()})
+    await db.inspections.insert_one({"id": spk, "number": "INS-GP2-RT", "entity_id": CST, "kind": "return_customer", "ref_doc_type": "sales_return",
+                                     "ref_doc_id": ret, "task_id": "", "status": "open", "lines": [{"id": "l1", "roll_id": f"r2_retur_{CST}"}],
+                                     "created_at": now_iso()})
+    for url, ids in (("/api/sales-returns", (ret, kirim)), ("/api/inspections", (spk,))):
+        ada = _ok(await klien.get(url, headers=_h(uji, "petugas")))
+        ada = {x["id"] for x in (ada if isinstance(ada, list) else ada.get("items") or ada.get("rows"))}
+        assert set(ids) <= ada, (url, ids)
+        lain = _ok(await klien.get(url, headers=_h(uji, "luar")))
+        assert not set(ids) & {x["id"] for x in (lain if isinstance(lain, list) else lain.get("items") or lain.get("rows"))}, url
+        for i in ids:
+            assert (await klien.get(f"{url}/{i}", headers=_h(uji, "petugas"))).status_code == 200, (url, i)
+            assert (await klien.get(f"{url}/{i}", headers=_h(uji, "luar"))).status_code in (403, 404), (url, i)
+    from services.lingkup_gudang import gudang_dokumen
+    for i in (ret, kirim):
+        assert await gudang_dokumen("sales_returns", {"id": i}) == [WH]
+
+
+def test_tiap_pintu_gudang_punya_jalur(aplikasi):
+    """Pola pintu yang tidak cocok dengan jalur mana pun = salah tulis: pintunya diam-diam tetap memakai aturan per PT."""
+    from services.lingkup_gudang import PINTU_BACA, PINTU_GUDANG
+    from server import app
+    jalur = [re.sub(r"{[^}]+}", "x", getattr(r, "path", "")) for r in app.routes]
+    for pola, ket in PINTU_GUDANG + PINTU_BACA:
+        uji = [pola] if "|po_receipt" not in pola else [pola[:pola.index("(")] + "x/"]
+        assert any(re.match("^" + uji[0], j) for j in jalur), (pola, ket)
 
 
 def test_dokumen_dibaca_beserta_kolom_pagarnya():

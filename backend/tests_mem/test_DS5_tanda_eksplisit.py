@@ -15,6 +15,7 @@ import pytest
 from core_utils import now_iso
 from pembantu import pt_uji
 from services import handheld_tasks, notification_service
+from services.entity_context_service import all_active_entity_ids
 from services.handheld_core import HandheldCtx
 from services.live_bus import bus
 
@@ -167,7 +168,8 @@ async def hh(klien, kepala_admin, akun, sesi, db):
     assert peran.status_code == 200, peran.text
     satu_pt = (peran.json().get("role") or peran.json())["id"]
     assert await pt_uji("DS5") == PT_LAIN   # PT ketiga: bukan penugasan operator mana pun
-    semua = sorted([KSC, KANDA, PT_LAIN])
+    semua = sorted(await all_active_entity_ids())
+    assert {KSC, KANDA, PT_LAIN} <= set(semua), semua
     hasil = {}
     for nama, jabatan, entitas, harap in (("", "warehouse", (KSC, KANDA), semua), ("_ksc", satu_pt, (KSC,), [KSC])):
         operator = await akun(jabatan, entitas=entitas)
