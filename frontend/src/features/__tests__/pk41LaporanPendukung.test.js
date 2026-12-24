@@ -146,7 +146,7 @@ describe("Piutang — judul kolom dari pengaturan, pencocokan ke saldo akun", ()
     await mount(<ARAgingDetail detail={detail} customerId="cus1" loading={false} currentUser={{ permissions: {} }}
       onAccrue={() => {}} onRefresh={() => {}} onClose={() => {}} />);
     const pill = q("ar-detail-age-so1");
-    expect(pill.className).toContain("status-pill");
+    expect(pill.className).toContain("kn-badge");
     expect(pill.querySelector("svg")).not.toBeNull();
     expect(norm(pill.textContent)).toBe("Telat 45 hari");
     expect(q("ar-detail-lines-so1")).toBeNull();

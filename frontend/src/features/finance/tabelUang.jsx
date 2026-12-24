@@ -53,7 +53,7 @@ export function KakiTotal({ label, butir = [], testId, labelTestId }) {
   if (!list.length) return null;
   return (
     <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-t border-kn-divider px-3 py-2 text-fs-13" data-testid={testId}>
-      <span className="font-semibold" data-testid={labelTestId}>{label}</span>
+      {label && <span className="font-semibold" data-testid={labelTestId}>{label}</span>}
       {list.map((b) => (
         <span key={b.label} className="text-kn-text-2" data-testid={b.wadahTestId}>
           {b.label}{" "}

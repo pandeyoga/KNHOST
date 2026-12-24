@@ -256,7 +256,7 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
           { key: "account_type", header: "Jenis", mobile: "badge", render: (a) => (a.account_type === "bank" && !tampilJenisKas(a)
             ? <StatusBadge status="bank" tone="neutral" icon="tag" label="Bank" /> : <JenisKasPill a={a} />) },
           { key: "account_number", header: "Nomor rekening", mobile: "subtitle", lebar: 200, render: (a) => nomorBank(a) || null },
-          { key: "info", header: "Keterangan", lebar: 230, priority: 2, render: (a) => (pakaiDanaTetap(a) || a.location_id ? <RekeningKasInfo a={a} /> : "–") },
+          { key: "info", header: "Keterangan", lebar: 230, priority: 2, render: (a) => (a.location_id || pakaiDanaTetap(a) ? <RekeningKasInfo a={a} /> : "–") },
           { key: "unreconciled_count", header: "Belum dicocokkan", align: "right", priority: 1, render: (a) => (a.unreconciled_count > 0
             ? <span className="tabular-nums text-kn-warning-text">{a.unreconciled_count} mutasi</span> : "–") },
           { key: "balance", header: "Saldo (Rp)", align: "right", mobile: "amount", render: (a) => <Angka v={a.balance} tebal testId={`bank-balance-${a.id}`} /> },

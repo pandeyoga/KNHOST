@@ -10,7 +10,7 @@
  * (`ar-aging-pay-{id}`, kolom aksi menempel kanan) membuka form kwitansi baku (`onPay`). Tampil hanya bagi pemegang
  * `ar_receipt.create`; di "Semua PT" mati dengan alasan tertulis di bilah sendiri.
  * PK-41 (K-16) — tiap pesanan bisa dibuka menjadi baris per surat jalan (Tagihan, Tanggal, Jatuh Tempo, Nilai,
- * Terbayar, Sisa, Hari Lewat) + satu baris "Belum dikirim"; status umur = ikon + teks + warna (`status-pill`).
+ * Terbayar, Sisa, Hari Lewat) + satu baris "Belum dikirim"; status umur = ikon + teks + warna (`StatusBadge`).
  * CR-T2 — bagian **Jadwal Tagihan**: baris jadwal tersimpan seluruh pesanan pelanggan (surat jalan, uang muka, baris
  * rencana cicilan, nota debit) dengan kolom Pesanan, Tagihan, Jatuh tempo, Nilai, Dibayar, Sisa, Telat (hari); pesanan dan
  * jurnalnya terbuka lewat Jejak Dokumen (L8). Memuat / galat / kosong ("Tidak ada tagihan terbuka.") dibedakan.
@@ -22,11 +22,12 @@
  */
 import { Fragment, useState } from "react";
 import {
-  FileText, Loader2, Receipt, X, BadgeDollarSign, Wallet, ChevronDown, ChevronRight, AlertTriangle, CheckCircle2, Truck,
+  FileText, Loader2, Receipt, X, BadgeDollarSign, Wallet, ChevronDown, ChevronRight, AlertTriangle,
   BookOpen, PhoneCall,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import StoreCreditBadge from "../../components/StoreCreditBadge";
 import useIsMobile from "../../hooks/useIsMobile";
 import { BarisSuratJalan, BillingSchedule } from "./ARAgingJadwal";
@@ -312,20 +313,9 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
 
 /** PK-41 — status umur pesanan: ikon + teks + warna (bukan warna saja). */
 function AgeStatus({ it }) {
-  if (!it.due_date) {
-    return (
-      <span className="status-pill pill-muted inline-flex items-center gap-1 whitespace-nowrap" data-testid={`ar-detail-age-${it.order_id}`}>
-        <Truck size={12} aria-hidden="true" />Belum dikirim
-      </span>
-    );
-  }
-  return it.overdue ? (
-    <span className="status-pill pill-danger inline-flex items-center gap-1 whitespace-nowrap" data-testid={`ar-detail-age-${it.order_id}`}>
-      <AlertTriangle size={12} aria-hidden="true" />Telat {it.days_late} hari
-    </span>
-  ) : (
-    <span className="status-pill pill-success inline-flex items-center gap-1 whitespace-nowrap" data-testid={`ar-detail-age-${it.order_id}`}>
-      <CheckCircle2 size={12} aria-hidden="true" />Belum jatuh tempo
-    </span>
-  );
+  const testId = `ar-detail-age-${it.order_id}`;
+  if (!it.due_date) return <StatusBadge tone="neutral" icon="truck" label="Belum dikirim" testId={testId} />;
+  return it.overdue
+    ? <StatusBadge tone="danger" icon="alert" label={`Telat ${it.days_late} hari`} testId={testId} />
+    : <StatusBadge tone="success" icon="check" label="Belum jatuh tempo" testId={testId} />;
 }
