@@ -67,6 +67,9 @@ const ATURAN_PAJAK = [
   ["tax.setor_pajak_kata_kas_manual", "Kata setor pajak yang ditolak di kas manual"],
 ];
 const BASIS_LABEL = { payroll: "Otomatis dari gaji", omzet: "Otomatis dari omzet", manual: "Manual" };
+const persen = (n) => `${String(n).replace(".", ",")}%`;
+/** SSOT-13 — tarif butir manual = tarif saat dasarnya dicatat (bisa lebih dari satu); belum ada catatan = tarif sekarang. */
+const tarifPph = (it) => (it.basis === "payroll" ? "Tarif efektif" : it.tarif_rekaman?.length ? it.tarif_rekaman.map(persen).join(" dan ") : persen(it.rate));
 const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
   "November", "Desember"];
 /** PK-40 — "2026-10" → "Oktober 2026" (teks konfirmasi). */
@@ -327,6 +330,7 @@ function PpnTab({ ppn, isPkp, entity, period }) {
         { label: ppn?.position_label || "PPN nihil", value: formatCurrency(Math.abs(net)), icon: Wallet, testId: "tax-kpi-net",
           hint: "PPN keluaran dikurangi PPN masukan" },
       ]} /></div>
+      <p className="text-fs-13 text-kn-text-2" data-testid="tax-ppn-ket">Angka di atas dari faktur pajak masa ini. Tab Setor pajak memakai saldo akun hutang PPN di buku besar, jadi angkanya bisa berbeda.</p>
       <div className="mt-3">
         <ResponsiveTable testId="tax-ppn-table" rowKey="key" cardFields={5}
           rows={[
@@ -365,7 +369,7 @@ function PphTab({ pph, entSpecific, canManage, onRecord, entityId, period, onRel
     { key: "name", header: "Butir PPh", mobile: "title", lebar: 320, render: (it) => <b title={sumberPph(it)}>{it.name}</b> },
     { key: "basis", header: "Asal angka", mobile: "subtitle",
       render: (it) => <span data-testid={`tax-pph-basis-${it.code}`}>{BASIS_LABEL[it.basis] || it.basis}{it.basis === "payroll" ? ", bruto kena pajak" : ""}</span> },
-    { key: "rate", header: "Tarif", align: "right", render: (it) => (it.basis === "payroll" ? "Tarif efektif" : `${String(it.rate).replace(".", ",")}%`) },
+    { key: "rate", header: "Tarif", align: "right", render: tarifPph },
     { key: "dpp", header: "Dasar", align: "right",
       render: (it) => formatCurrency(it.dpp) },
     { key: "amount", header: "PPh terutang", align: "right", mobile: "amount", render: (it) => <b>{formatCurrency(it.amount)}</b> },
@@ -387,6 +391,12 @@ function PphTab({ pph, entSpecific, canManage, onRecord, entityId, period, onRel
             <span className="whitespace-nowrap">Total PPh <b className="tabular-nums" data-testid="tax-pph-total">{formatCurrency(pph?.total)}</b></span>
           </div>
         )} />
+      {pph?.dibekukan && (
+        <p className="text-fs-13 text-kn-text-2" data-testid="tax-pph-beku">Masa ini sudah ditandai dilaporkan, jadi angka PPh-nya tetap seperti saat dilaporkan.</p>
+      )}
+      {items.filter((it) => it.keterangan).map((it) => (
+        <p key={it.code} className="text-fs-13 text-kn-text-2" data-testid={`tax-pph-ket-${it.code}`}><b>{it.name}:</b> {it.keterangan}</p>
+      ))}
       {!entSpecific && (
         <p className="text-fs-13 text-kn-warning-text" data-testid="tax-pph-allhint">Pilih satu PT dulu (kanan atas) untuk mencatat dasar PPh.</p>
       )}
@@ -439,7 +449,7 @@ function ManualRecordsList({ entityId, period, canManage, entSpecific, onReload 
           { key: "name", header: "Butir PPh", mobile: "title" },
           { key: "note", header: "Keterangan", mobile: "subtitle" },
           { key: "dpp", header: "Dasar", align: "right", render: (r) => formatCurrency(r.dpp) },
-          { key: "rate", header: "Tarif", align: "right", render: (r) => `${String(r.rate).replace(".", ",")}%` },
+          { key: "rate", header: "Tarif", align: "right", render: (r) => persen(r.rate) },
           { key: "amount", header: "PPh", align: "right", mobile: "amount", render: (r) => <b>{formatCurrency(r.amount)}</b> },
         ]}
         actions={canManage ? (r) => (
@@ -475,7 +485,7 @@ function PphRecordModal({ item, entityId, period, onClose, onSaved }) {
   // Fase 3 · P4 (L-03) — `div fixed inset-0` buatan sendiri → FormModal baku (Esc/klik latar lewat cangkang).
   return (
     <FormModal open onClose={onClose} size="sm" icon={Plus} testId="tax-pph-modal"
-      title={`Catat dasar ${item.name}`} subtitle={`Masa ${fmtPeriod(period)}, tarif ${String(item.rate).replace(".", ",")}%`}
+      title={`Catat dasar ${item.name}`} subtitle={`Masa ${fmtPeriod(period)}, tarif ${persen(item.rate)}`}
       onSubmit={save} submitLabel={saving ? "Menyimpan…" : "Simpan"} submitTestId="tax-pph-modal-save"
       busy={saving} submitDisabled={!(parseFloat(dpp) > 0)} error={err}>
       <div className="grid gap-3">

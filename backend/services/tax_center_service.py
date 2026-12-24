@@ -7,14 +7,15 @@ Agregasi pajak read-mostly, ENTITY-AWARE & CONFIGURABLE:
   punya `basis`:
     * payroll → otomatis dari `hr_payroll_runs.totals.pph21` (periode+entitas)
     * omzet   → rate% × peredaran bruto (sales_orders periode+entitas)
-    * manual  → rate% × DPP yang direkam user (`tax_pph_records`)
+    * manual  → jumlah PPh yang direkam (`tax_pph_records`), dengan tarif saat dicatat. Masa yang sudah ditandai dilaporkan
+                menampilkan PPh yang dibekukan saat itu (G2-C, SSOT-13)
 
 Aturan emas: PKP/non-PKP mengikuti konfigurasi ENTITAS (business_entities.default_tax_mode),
 di-resolve via config_service.get_effective_settings (sudah men-set tax.is_pkp & ppn_rate=0
 utk non-PKP). PPh berlaku lintas PKP/non-PKP (PPh ≠ PPN).
 """
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -134,6 +135,13 @@ async def _pph_records(entity_id: Optional[str], period: str) -> Dict[str, Dict[
     return out
 
 
+def _pph_rekaman(records: List[Dict[str, Any]], rate: float) -> float:
+    """SSOT-13 — PPh butir manual = jumlah PPh yang tercatat di rekamannya, jadi mengubah tarif sesudahnya tidak mengubah yang
+    sudah dicatat. Rekaman lama tanpa tarif (dulu boleh kosong) tetap dihitung dengan tarif butirnya."""
+    return round(sum(float(r["amount"]) if float(r.get("rate") or 0) else round(float(r.get("dpp") or 0) * rate / 100.0, 2)
+                     for r in records), 2)
+
+
 async def compute_pph(entity_id: Optional[str], period: str,
                       pph_items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Hitung tiap butir PPh enabled sesuai basis. Return {items, total}."""
@@ -160,11 +168,15 @@ async def compute_pph(entity_id: Optional[str], period: str,
             dpp = await _period_omzet(entity_id, period)
             amount = round(dpp * rate / 100.0, 2)
             source = "Peredaran bruto (sales orders)"
+            # SSOT-19 — dasar hitungnya belum diputuskan pemilik; layar menyebut dari mana angkanya.
+            extra = {"keterangan": "Dihitung dari nilai pesanan bulan ini tanpa PPN, termasuk yang belum dikirim. "
+                                   "Karena itu bisa berbeda dari penjualan di buku besar."}
         else:  # manual
             rec = records.get(code, {"dpp": 0.0, "records": []})
             dpp = round(float(rec["dpp"]), 2)
-            amount = round(dpp * rate / 100.0, 2)
+            amount = _pph_rekaman(rec["records"], rate)
             source = f"{len(rec.get('records', []))} rekaman manual"
+            extra = {"tarif_rekaman": sorted({float(r.get("rate") or 0) or rate for r in rec["records"]})}
         total += amount
         items.append({
             "code": code, "name": cfg.get("name") or code,
@@ -173,6 +185,33 @@ async def compute_pph(entity_id: Optional[str], period: str,
             "source": source, "editable": basis == "manual", **extra,
         })
     return {"items": items, "total": round(total, 2)}
+
+
+async def pph_masa(scope: Any, period: str, pph_items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Rekap PPh satu masa: PT yang sudah menandai masanya dilaporkan memakai angka yang dibekukan saat itu, PT lain dihitung.
+
+    Tanda lama (sebelum rekapnya ikut dibekukan) tetap dihitung; rekaman masanya sudah tidak bisa diubah."""
+    q: Dict[str, Any] = {**_ent_q(scope), "period": period, "status": "reported", "pph": {"$exists": True}}
+    beku = {d["entity_id"]: d["pph"] async for d in db[LOCKS].find(q, {"_id": 0, "entity_id": 1, "pph": 1})}
+    if not beku:
+        return await compute_pph(scope, period, pph_items)
+    if isinstance(scope, str) and scope in beku:
+        return {**beku[scope], "dibekukan": True, "items": [{**it, "editable": False} for it in beku[scope]["items"]]}
+    ids = scope if isinstance(scope, list) else [e["id"] async for e in db.business_entities.find({}, {"_id": 0, "id": 1})]
+    lain = [e for e in ids if e not in beku]
+    out = await compute_pph(lain, period, pph_items) if lain else {"items": [], "total": 0.0}
+    per_kode = {it["code"]: it for it in out["items"]}
+    for rekap in beku.values():
+        for it in rekap["items"]:
+            angka = ("dpp", "amount", "gl_amount", "selisih", "count")
+            ada = per_kode.setdefault(it["code"], {**it, **{k: 0 for k in angka if k in it}})
+            for k in angka:
+                if k in it:
+                    ada[k] = round(float(ada.get(k) or 0) + float(it[k] or 0), 2)
+            if it.get("tarif_rekaman"):
+                ada["tarif_rekaman"] = sorted({*(ada.get("tarif_rekaman") or []), *it["tarif_rekaman"]})
+    items = list(per_kode.values())
+    return {"items": items, "total": round(sum(float(i["amount"] or 0) for i in items), 2)}
 
 
 async def tax_summary(entity_id: Optional[str], period: Optional[str],
@@ -205,7 +244,7 @@ async def tax_summary(entity_id: Optional[str], period: Optional[str],
     ppn["applicable"] = is_pkp
 
     # PPh — configurable
-    pph = await compute_pph(scope, sel, tax_cfg.get("pph_items", []))
+    pph = await pph_masa(scope, sel, tax_cfg.get("pph_items", []))
 
     return {
         "period": sel,
@@ -301,14 +340,14 @@ async def list_period_locks(entity_ids: List[str]) -> List[Dict[str, Any]]:
     return out
 
 
-async def _potret_masa(entity_id: str, period: str) -> Dict[str, float]:
-    """Angka rekap saat masa ditandai dilaporkan (D3 — potret disimpan, tidak dihitung ulang)."""
+async def _potret_masa(entity_id: str, period: str) -> Tuple[Dict[str, float], Dict[str, Any]]:
+    """Angka rekap saat masa ditandai dilaporkan (D3 — potret disimpan, tidak dihitung ulang) + rekap PPh per butirnya."""
     ppn = await input_tax_service.vat_summary(period=period, entity_id=entity_id)
     tax_cfg = (await get_effective_settings(entity_id)).get("tax", {}) or {}
     pph = await compute_pph(entity_id, period, tax_cfg.get("pph_items", []))
-    return {"keluaran_ppn": ppn["keluaran"]["ppn"], "masukan_ppn": ppn["masukan"]["ppn"], "net_ppn": ppn["net_ppn"],
-            "pph_total": pph["total"], "gl_keluaran_ppn": ppn["keluaran"]["gl_ppn"],
-            "gl_masukan_ppn": ppn["masukan"]["gl_ppn"]}
+    return ({"keluaran_ppn": ppn["keluaran"]["ppn"], "masukan_ppn": ppn["masukan"]["ppn"], "net_ppn": ppn["net_ppn"],
+             "pph_total": pph["total"], "gl_keluaran_ppn": ppn["keluaran"]["gl_ppn"],
+             "gl_masukan_ppn": ppn["masukan"]["gl_ppn"]}, pph)
 
 
 def _periksa_teks_masa(period: str) -> str:
@@ -336,13 +375,13 @@ async def lock_period(entity_id: str, period: str, note: str, actor: Dict[str, A
     ada = await db[LOCKS].find_one({"entity_id": entity_id, "period": period}, {"_id": 0})
     if ada and ada.get("status") == "reported":
         raise await _sudah(ada)
-    snapshot = await _potret_masa(entity_id, period)
+    snapshot, pph = await _potret_masa(entity_id, period)
     now = now_iso()
     try:
         doc = await db[LOCKS].find_one_and_update(
             {"entity_id": entity_id, "period": period, "status": {"$ne": "reported"}},
             {"$set": {"status": "reported", "reported_at": now, "reported_by": actor.get("name", ""),
-                      "reported_by_id": actor.get("id", ""), "note": (note or "").strip(), "snapshot": snapshot,
+                      "reported_by_id": actor.get("id", ""), "note": (note or "").strip(), "snapshot": snapshot, "pph": pph,
                       "reopened_at": "", "reopened_by": "", "reopen_reason": "", "updated_at": now},
              "$setOnInsert": {"id": new_id("tpl"), "history": [], "created_at": now}},
             upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
@@ -365,7 +404,7 @@ async def unlock_period(entity_id: str, period: str, reason: str, actor: Dict[st
         raise HTTPException(status_code=409,
                             detail=f"Masa pajak {bulan_tahun(period)} belum ditandai dilaporkan, jadi tidak perlu dibuka.")
     now = now_iso()
-    kejadian = {k: ada.get(k) for k in ("reported_at", "reported_by", "reported_by_id", "note", "snapshot")}
+    kejadian = {k: ada.get(k) for k in ("reported_at", "reported_by", "reported_by_id", "note", "snapshot", "pph")}
     kejadian.update({"reopened_at": now, "reopened_by": actor.get("name", ""), "reopened_by_id": actor.get("id", ""),
                      "reopen_reason": reason})
     doc = await db[LOCKS].find_one_and_update(
@@ -398,6 +437,11 @@ async def record_pph(entity_id: str, period: str, code: str, name: str,
     if not period or len(period) != 7:
         raise ValueError("Periode harus format YYYY-MM.")
     await assert_masa_terbuka(entity_id, period.strip(), aksi="perekaman PPh")   # PK-40 — masa terkunci → 409
+    # SSOT-13 — tarif dan nama butirnya dari pengaturan PT itu, bukan kiriman layar (dulu tanpa tarif tersimpan PPh 0).
+    butir = next((b for b in ((await get_effective_settings(entity_id)).get("tax") or {}).get("pph_items") or []
+                  if b.get("code") == (code or "").strip()), None)
+    if butir:
+        rate, name = float(butir.get("rate") or 0), butir.get("name") or name
     dpp = round(float(dpp or 0), 2)
     amount = round(dpp * float(rate or 0) / 100.0, 2)
     doc = {

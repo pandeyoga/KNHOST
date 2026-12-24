@@ -51,6 +51,7 @@ import { STATUS_OPSI, TEKS_SEMUA_PT, alasanTidakBisaBuat, galatFormSetor, rpSen,
 
 export { TEKS_SEMUA_PT, TEKS_TANPA_IZIN, alasanTidakBisaBuat, galatFormSetor, rpSen, statusSetor, teksSelisih } from "./setorPajakUtils";
 const PAGE_SIZE = 20;
+const KET_PPN = "Dari akun hutang PPN di buku besar, jadi PPN masukan di akun lain belum dikurangkan. Kurang bayar menurut faktur ada di tab PPN.";
 
 function LencanaSetor({ doc, testId }) {
   const st = statusSetor(doc);
@@ -83,7 +84,10 @@ function TabelKewajiban({ items, jenis, onSaring, canMap, onMap }) {
           }
           // putaran 1 — I-1/I-2: akun terpetakan tetapi posting akan ditolak
           if (it.akun_masalah) return <span className="text-kn-warning-text" data-testid={`setor-card-${it.jenis}-masalah`}>{it.akun_masalah}</span>;
-          return it.akun_bersama ? `Akun ${it.akun_kode} dipakai bersama jenis lain: sisa sudah dikurangi semua setorannya.` : null;
+          // SSOT-12 — cara menghitung setoran PPN belum diputuskan pemilik; layar menyebut dari mana angkanya.
+          const asal = it.jenis === "ppn" ? KET_PPN : "";
+          const bersama = it.akun_bersama ? `Akun ${it.akun_kode} dipakai bersama jenis lain: sisa sudah dikurangi semua setorannya.` : "";
+          return asal || bersama ? <span data-testid={`setor-card-${it.jenis}-ket`}>{[asal, bersama].filter(Boolean).join(" ")}</span> : null;
         } },
       ]} />
   );
