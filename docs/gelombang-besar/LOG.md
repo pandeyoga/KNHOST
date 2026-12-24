@@ -43,6 +43,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: syarat mengirim barang = jalan, kota, nama penerima, dan HP penerima. Kecamatan dan kode pos tidak wajib. Alamat tidak dihapus
   dari layar, hanya diarsipkan. Kota toko tidak ikut berubah saat alamat kirim diganti. Faktur memakai alamat faktur; bila belum lengkap,
   Admin Sales diberi tahu tetapi tidak ditahan.
+- 24 Des: pesanan khusus yang hasil makloonnya kurang boleh ditutup sisanya lewat "Tutup sisa" dengan persetujuan yang sama, asal tidak
+  ada lagi order makloon, produksi, atau pembelian yang masih terbuka untuk barang itu. Sebelumnya tidak ada jalan menutupnya.
+- 24 Des: laba pesanan khusus jalur makloon = harga jual dikurangi bahan dan jasa. Bila harga pokok bahan belum ada, laba dikosongkan beserta
+  alasannya. Nilai permintaan pembeliannya jadi bahan + jasa, sehingga bisa butuh persetujuan yang lebih tinggi.
 
 ## Temuan di luar unit
 
