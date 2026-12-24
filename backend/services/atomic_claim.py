@@ -90,10 +90,16 @@ async def claim_tunggu(collection: str, doc_id: str, action: str, **kw: Any) -> 
         try:
             return await claim(collection, doc_id, action, **kw)
         except HTTPException as exc:
-            if jeda is None or not sedang_dikunci(exc):
+            if jeda is None or not (sedang_dikunci(exc) or await _baru_terlepas(collection, doc_id, kw.get("precondition"))):
                 raise
             await _jeda(jeda)
     raise AssertionError("tidak tercapai")
+
+
+async def _baru_terlepas(collection: str, doc_id: str, precondition: Optional[Dict[str, Any]]) -> bool:
+    """`claim` gagal padahal dokumennya memenuhi syarat: kuncinya lepas di antara percobaan mengunci dan bacaan sebabnya.
+    Tidak ada yang berubah, jadi boleh dicoba lagi."""
+    return await db[collection].find_one({"id": doc_id, **(precondition or {})}, {"_id": 1}) is not None
 
 
 def sedang_dikunci(exc: BaseException) -> bool:

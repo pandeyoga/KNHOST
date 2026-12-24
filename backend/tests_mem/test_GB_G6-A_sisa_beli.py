@@ -383,3 +383,126 @@ async def test_rfq_sisa_dimenangkan_bersamaan_dengan_tombol_pesanan(klien, kepal
     assert r.status_code == 200 and tombol[0].status_code == 200, (r.text, tombol[0].text)
     assert await _keadaan(db, od, pr["id"]) == (100, "converted", [60, 40])
     assert [p["items"][0]["quantity"] for p in await po_hidup(db, po["items"][0]["product_id"])] == [60, 40]
+
+
+# ═══ PO lain milik PR yang sama berubah selagi kuncinya tertahan ═════════════════════════════════════════════════════
+class Mati(BaseException):
+    """Bukan `Exception`: kunci PR-nya tertinggal, seperti proses yang benar-benar mati."""
+
+
+async def _beli_lalu_mati(klien, h, d, pr_id, monkeypatch, **isi):
+    from services import pr_sourcing_service as src
+
+    async def mati(*_a, **_k):
+        raise Mati()
+    with monkeypatch.context() as m:
+        m.setattr(src, "_save_realization", mati)
+        with pytest.raises(BaseException):   # noqa: B017 — bentuknya tergantung lapisan server
+            await beli_dari_pr(klien, h, d, pr_id, **isi)
+
+
+async def _lanjutkan(db, pr_id):
+    from services import niat
+    await db.purchase_requisitions.update_one({"id": pr_id}, {"$set": {"saga_lock.started_at": "2026-01-01T00:00:00+00:00"}})
+    return await niat.lanjutkan_kunci("purchase_requisitions", pr_id)
+
+
+@pytest.fixture
+def tanpa_menunggu(monkeypatch):
+    """Penantian kunci tetap berjalan, tanpa jeda dua detiknya."""
+    from services import atomic_claim
+
+    async def langsung(_detik):
+        await asyncio.sleep(0)
+    monkeypatch.setattr(atomic_claim, "_jeda", langsung)
+
+
+async def test_po_pertama_dikurangi_selagi_pembelian_sisanya_terhenti(klien, kepala_admin, db, d, monkeypatch, tanpa_menunggu):
+    """PO1 60, pembelian sisa 40 mati, PO1 diubah ke 50, dilanjutkan: 90 dari 100, masih kurang 10."""
+    od, pr, po = await _pesanan_dibeli(klien, kepala_admin, db, d)
+    assert (await ubah_jumlah_po(klien, kepala_admin, po, 60)).status_code == 200
+    await _beli_lalu_mati(klien, kepala_admin, d, pr["id"], monkeypatch)
+    r = await ubah_jumlah_po(klien, kepala_admin, (await po_hidup(db, po["items"][0]["product_id"]))[0], 50)
+    assert r.status_code == 200, r.text
+    hasil = await _lanjutkan(db, pr["id"])
+    assert (hasil["items"][0]["realized_qty"], hasil["status"]) == (90, "approved")
+    assert await _keadaan(db, od, pr["id"]) == (90, "approved", [50, 40])
+    n = await _panel(klien, kepala_admin, od)
+    assert (n["status"], n["sisa_beli"]) == ("partial", 10)
+    assert (await _tombol(klien, kepala_admin, od, d)).status_code == 200
+    assert await _keadaan(db, od, pr["id"]) == (100, "converted", [50, 40, 10])
+
+
+async def test_po_baris_lain_dikurangi_selagi_permintaannya_terhenti(klien, kepala_admin, db, d, monkeypatch, tanpa_menunggu):
+    pr = await _pr_biasa(db, d, 100, 40)
+    po = (await beli_dari_pr(klien, kepala_admin, d, pr["id"], line_nos=[1])).json()["po"]
+    await _beli_lalu_mati(klien, kepala_admin, d, pr["id"], monkeypatch, line_nos=[2])
+    assert (await ubah_jumlah_po(klien, kepala_admin, po, 60)).status_code == 200
+    kini = await _lanjutkan(db, pr["id"])
+    assert ([it["realized_qty"] for it in kini["items"]], kini["status"]) == ([60, 40], "approved")
+
+
+async def test_po_dikurangi_selagi_rfq_sisanya_lama_dicatat(klien, kepala_admin, db, d, monkeypatch, tanpa_menunggu):
+    """Tanpa proses mati: pencatatan RFQ lebih lama daripada kesabaran penyamaan PO pertama."""
+    from services import pr_sourcing_service as src
+    od, pr, po = await _pesanan_dibeli(klien, kepala_admin, db, d)
+    assert (await ubah_jumlah_po(klien, kepala_admin, po, 60)).status_code == 200
+    rfq, asli, ubah = await rfq_terbuka(db, d, pr, 40), src.catat_po_rfq, []
+
+    async def lama(*a, **kw):
+        if not ubah:
+            ubah.append(await ubah_jumlah_po(klien, kepala_admin, (await po_hidup(db, po["items"][0]["product_id"]))[0], 50))
+        return await asli(*a, **kw)
+    monkeypatch.setattr(src, "catat_po_rfq", lama)
+    r = await _menangkan(klien, kepala_admin, rfq, d)
+    assert (r.status_code, ubah[0].status_code) == (200, 200), (r.text, ubah[0].text)
+    assert await _keadaan(db, od, pr["id"]) == (90, "approved", [50, 40])
+
+
+async def test_penyapu_berkala_menyamakan_po_yang_belum_tercatat(klien, kepala_admin, db, d, monkeypatch):
+    """Prosesnya mati di antara perubahan PO dan pencatatannya: tidak ada kunci yang tertinggal, penyapu yang menemukannya."""
+    from core_utils import now_iso
+    from services import niat
+    od, pr, po = await _pesanan_dibeli(klien, kepala_admin, db, d)
+    await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"items": [{**po["items"][0], "quantity": 60}],
+                                                                   "updated_at": now_iso()}})
+    batal = (await _pesanan_dibeli(klien, kepala_admin, db, d))[1:]
+    await db.purchase_orders.update_one({"id": batal[1]["id"]}, {"$set": {"status": "cancelled", "updated_at": now_iso()}})
+    await niat.sapu()
+    assert await _keadaan(db, od, pr["id"]) == (60, "approved", [60])
+    kini = await baca_pr(db, batal[0]["id"])
+    assert (kini["items"][0]["realized_qty"], kini["status"]) == (0, "approved")
+    sebelum = await baca_pr(db, pr["id"])
+    assert (await niat.sapu())["realisasi_disamakan"] == 0 and await baca_pr(db, pr["id"]) == sebelum
+
+
+async def test_menunggu_kunci_yang_lepas_di_antara_dua_bacaan(db, d, monkeypatch, tanpa_menunggu):
+    """Kunci orang lain lepas tepat sesudah percobaan mengunci gagal: dokumennya tidak berubah, jadi dicoba lagi. Status yang
+    benar-benar berubah dan dokumen yang hilang tetap ditolak."""
+    from fastapi import HTTPException
+
+    from services import atomic_claim as ac
+    pr = await _pr_biasa(db, d, 10)
+    lain = await ac.claim("purchase_requisitions", pr["id"], "uji_lain")
+    sudah = []
+
+    class Koleksi:
+        def __init__(self, nama):
+            self.asli = db[nama]
+
+        def __getattr__(self, nama):
+            return getattr(self.asli, nama)
+
+        async def find_one(self, *a, **kw):
+            if not sudah:
+                sudah.append(1)
+                await ac.release("purchase_requisitions", pr["id"], lain["saga_lock"]["token"])
+            return await self.asli.find_one(*a, **kw)
+    monkeypatch.setattr(ac, "db", type("Db", (), {"__getitem__": lambda _s, nama: Koleksi(nama)})())
+    got = await ac.claim_tunggu("purchase_requisitions", pr["id"], "uji", precondition={"status": "approved"})
+    assert sudah and got["saga_lock"]["action"] == "uji"
+    await ac.release("purchase_requisitions", pr["id"])
+    for doc_id, syarat in ((pr["id"], {"status": "draft"}), (uid("pr"), {})):
+        with pytest.raises(HTTPException) as e:
+            await ac.claim_tunggu("purchase_requisitions", doc_id, "uji", precondition=syarat)
+        assert e.value.detail["code"] == "STATE_CHANGED"
