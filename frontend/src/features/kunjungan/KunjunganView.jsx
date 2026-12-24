@@ -62,11 +62,12 @@ export default function KunjunganView({ currentUser, selectedEntity, hp = false 
         {tab === "minggu" && (
           <>
             {pilih(false)}
-            <RencanaMinggu key={salesId} {...bersama} hp={hp} week={week} onWeek={setWeek} bolehTulis={bolehTulis} sales={salesId ? { id: salesId, name: nama } : null}
-              penyelia={penyelia} onBuka={setBuka} />
+            {/* <div> polos: dialog di dalamnya tidak boleh ikut jarak antar bagian (space-y) milik pembungkus luar. */}
+            <div><RencanaMinggu key={salesId} {...bersama} hp={hp} week={week} onWeek={setWeek} bolehTulis={bolehTulis} sales={salesId ? { id: salesId, name: nama } : null}
+              penyelia={penyelia} onBuka={setBuka} /></div>
           </>
         )}
-        {tab === "lanjut" && <TindakLanjut {...bersama} salesId={salesId} pilihSales={pilih(true)} tampilSales={penyelia} bolehTulis={bolehTulis} onHitung={setLanjut} />}
+        {tab === "lanjut" && <div><TindakLanjut {...bersama} salesId={salesId} pilihSales={pilih(true)} tampilSales={penyelia} bolehTulis={bolehTulis} onHitung={setLanjut} /></div>}
         {tab === "riwayat" && <RiwayatKunjungan awalan={awalan} entityId={entityId} sumber={hanyaSdm ? "/hr/visits" : "/sales-visits"} salesId={salesId} pilihSales={pilih(true)} tampilSales={penyelia} onBuka={setBuka} />}
       </div>
       {buka && <KunjunganRincian id={buka} userId={currentUser?.id} onClose={() => setBuka("")} onBerubah={() => setVersi((n) => n + 1)} />}

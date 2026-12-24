@@ -133,6 +133,16 @@ test("tambah rencana dari usulan: alasan terlihat, tersimpan bersama rencananya;
     items: [{ customer_id: "u1", lead_id: "", reason: "Tagihan lewat tempo 5 hari" }, { customer_id: "c9", lead_id: "", reason: "" }] });
 });
 
+test("dialog tidak ikut jarak antar bagian (dulu lapisan penuh bergeser 12 px)", async () => {
+  await mount(<KunjunganView currentUser={SALES} />);
+  const wadah = (id) => q(`${id}-overlay`).parentElement.className;
+  await klik("visit-tambah");
+  expect(wadah("rencana-form")).not.toContain("space-y");
+  await klik("visit-tab-lanjut");
+  await klik("visit-lanjut-row-f1");
+  expect(wadah("tindak-lanjut")).not.toContain("space-y");
+});
+
 test("klik rencana = ubah; hapus dari rencana", async () => {
   await mount(<KunjunganView currentUser={SALES} />);
   await klik("visit-rencana-buka-r1");

@@ -80,7 +80,7 @@ async def ringkas(q: Dict[str, Any]) -> Dict[str, int]:
         "_id": None, "total": {"$sum": 1}, "done": {"$sum": {"$cond": [selesai_, 1, 0]}},
         "with_order": {"$sum": {"$cond": [{"$and": [selesai_, berpesanan]}, 1, 0]}},
         "minutes": {"$sum": {"$ifNull": ["$duration_min", 0]}},
-        "far": {"$sum": {"$cond": [{"$eq": ["$check_in.far", True]}, 1, 0]}}}}]
+        "far": {"$sum": {"$cond": [{"$and": [selesai_, {"$eq": ["$check_in.far", True]}]}, 1, 0]}}}}]
     r = [x async for x in db.hr_visits.aggregate(pipa)]
     return {k: int((r[0] if r else {}).get(k) or 0) for k in ("total", "done", "with_order", "minutes", "far")}
 
