@@ -224,10 +224,8 @@ async def create_transfer(payload: TransferCreate, request: Request) -> Dict[str
                                ctx.pt_izin_gudang if ctx.lintas_pt_gudang else (prefer_owner or ctx.active_entity_id),
                                action="mengambil barang dari sini",
                                field_label="Gudang asal", allow_inactive=True)
-    await whscope.assert_usable(payload.dest_warehouse_id,
-                               ctx.pt_izin_gudang if ctx.lintas_pt_gudang else (prefer_owner or ctx.active_entity_id),
-                               action="mengirim barang ke sini",
-                               field_label="Gudang tujuan")
+    await whscope.assert_melayani(payload.dest_warehouse_id, list(per_pt) or [prefer_owner or ctx.active_entity_id],
+                                  action="mengirim barang ke sini", field_label="Gudang tujuan")
     if len(per_pt) <= 1:
         return await _buat_satu(payload, prefer_owner, dest_wh, actor, ctx)
     dibuat: List[Dict[str, Any]] = []

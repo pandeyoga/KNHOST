@@ -2685,11 +2685,10 @@ async def create_inbound_roll(
     # dikonversi, biaya per satuan dasar ikut dikonversi agar NILAI roll tidak berubah.
     if unit_cost is not None and quantity > 0 and abs(quantity - qty_in) > 1e-9:
         _uc = round(float(unit_cost) * qty_in / quantity, 4)
-    if roll_id:   # G3 V3-MKO-01 — identitas deterministik: retry mengembalikan roll yang sama
-        existing = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
-        if existing:
-            return existing
-    roll = {
+    # G3 V3-MKO-01 — identitas deterministik: retry mengembalikan roll yang sama. G7-T — beserta mutasi & saldonya, yang
+    # belum sempat ditulis bila prosesnya mati tepat sesudah roll lahir.
+    existing = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) if roll_id else None
+    roll = existing or {
         "id": roll_id or new_id("roll"), "product_id": product_id, "owner_entity_id": owner_entity_id,
         "ownership_type": "internal", "consignor_ref": None,
         "warehouse_id": warehouse_id, "bin_id": bin_id,
@@ -2712,20 +2711,22 @@ async def create_inbound_roll(
         "created_at": now_iso(), "updated_at": now_iso(),
         "created_by": created_by, "created_by_name": created_by,
     }
-    await db.inventory_rolls.insert_one(dict(roll))
+    if not existing:
+        await db.inventory_rolls.insert_one(dict(roll))
     # ADAPTASI P0 (B-7) — satu mutasi per roll lewat penulis baku; id tetap bila `roll_id` diberikan (retry idempoten).
     # FASE U — satu baris mutasi menunjuk SATU roll fisik (`qty_rolls` = 1 diisi penulis baku).
     from services.movement_service import record_movement
-    await record_movement(
-        movement_type=movement_type, quantity=round(float(quantity), qty_places),
-        unit=prod.get("base_unit") or unit or "meter", product_id=product_id, warehouse_id=warehouse_id,
-        owner_entity_id=owner_entity_id, roll_id=roll["id"], lot=_lot_doc["lot_number"], lot_id=_lot_doc["id"],
-        batch=batch, source_document=meta.get("source_document") or ref_id,
-        source_doc_type=meta.get("source_doc_type", ""), source_doc_id=meta.get("source_doc_id", ""),
-        actor=meta.get("actor"), reason=meta.get("reason", ""), adaptasi=bool(meta.get("adaptasi")),
-        tanggal=meta.get("tanggal"), to_warehouse_id=meta.get("to_warehouse_id", ""),
-        to_bin_id=meta.get("to_bin_id", ""), to_bin_code=meta.get("to_bin_code", ""),
-        movement_id=f"mov_{roll['id']}" if roll_id else "")
+    if not (existing and await db.inventory_movements.find_one({"roll_id": roll_id, "movement_type": movement_type}, {"_id": 1})):
+        await record_movement(
+            movement_type=movement_type, quantity=round(float(quantity), qty_places),
+            unit=prod.get("base_unit") or unit or "meter", product_id=product_id, warehouse_id=warehouse_id,
+            owner_entity_id=owner_entity_id, roll_id=roll["id"], lot=_lot_doc["lot_number"], lot_id=_lot_doc["id"],
+            batch=batch, source_document=meta.get("source_document") or ref_id,
+            source_doc_type=meta.get("source_doc_type", ""), source_doc_id=meta.get("source_doc_id", ""),
+            actor=meta.get("actor"), reason=meta.get("reason", ""), adaptasi=bool(meta.get("adaptasi")),
+            tanggal=meta.get("tanggal"), to_warehouse_id=meta.get("to_warehouse_id", ""),
+            to_bin_id=meta.get("to_bin_id", ""), to_bin_code=meta.get("to_bin_code", ""),
+            movement_id=f"mov_{roll['id']}" if roll_id else "")
     await _lots.recompute(_lot_doc["id"])
     await rebuild_balance(product_id, warehouse_id, owner_entity_id)
     return roll
@@ -2769,11 +2770,12 @@ async def supplier_refs_for_products(product_ids: List[str]) -> Dict[str, List[D
 async def list_available_rolls(product_id: str, owner_entity_id: str = "",
                                all_entities: bool = False, sort: str = "fefo",
                                skip: int = 0, limit: int = 0, warehouse_id: str = "",
-                               visible_entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+                               visible_entity_ids: Optional[List[str]] = None,
+                               warehouse_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Daftar roll available untuk PICKER (paginasi + FEFO). all_entities=True → lintas-entitas.
     Mengembalikan {items, total} (objek, bukan array telanjang) — khusus picker.
     `visible_entity_ids` (FIX-9, B3a #7) = PT yang boleh dilihat dokumennya; nomor MKO/PR kunci makloon hanya untuk
-    roll milik PT itu (None = semua)."""
+    roll milik PT itu (None = semua). `warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua)."""
     from services import makloon_roll_lock as _mlk
     q: Dict[str, Any] = {"product_id": product_id, "status": "available", "length_remaining": {"$gt": 0},
                          "active_movement": None}
@@ -2781,6 +2783,8 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
         q["owner_entity_id"] = owner_entity_id
     if warehouse_id:
         q["warehouse_id"] = warehouse_id          # picker transfer/outbound: hanya roll di gudang sumber
+    elif warehouse_ids is not None:
+        q["warehouse_id"] = {"$in": list(warehouse_ids)}
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(20000)
     # singkirkan roll yang di-earmark untuk demand lain (tetap tampil bila tak di-earmark)
     rolls = [r for r in rolls if not (isinstance(r.get("earmarked_for"), dict) and r["earmarked_for"].get("id"))]

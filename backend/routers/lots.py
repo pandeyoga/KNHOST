@@ -25,6 +25,7 @@ from schemas_lots import (LotAttachRollsIn, LotCreateIn, LotLabelIn, LotMergeIn,
                           LotStatusIn)
 from services import lot_service as ls
 from services import warehouse_scope_service as whscope
+from services.lingkup_gudang import wajib_di_gudang   # G3-A
 from services import lot_trace_service as lts
 
 router = APIRouter(prefix="/api")
@@ -208,7 +209,7 @@ async def lot_label(lot_id: str, payload: LotLabelIn, request: Request) -> Dict[
 async def create_lot(payload: LotCreateIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
     ctx = await entity_ctx(request)
-    from services.lingkup_gudang import pt_isian, wajib_di_gudang   # G3-A
+    from services.lingkup_gudang import pt_isian   # G3-A
     owner = pt_isian(ctx, payload.owner_entity_id or "") if ctx.lintas_pt_gudang \
         else (payload.owner_entity_id or ctx.active_entity_id)
     if owner not in ctx.allowed_entity_ids:
@@ -216,8 +217,7 @@ async def create_lot(payload: LotCreateIn, request: Request) -> Dict[str, Any]:
     await wajib_di_gudang(ctx, payload.warehouse_id, "membuat lot di gudang ini")
     # E4.1 — lot lahir di gudang; gudang khusus badan usaha lain ditolak di server.
     if payload.warehouse_id:
-        await whscope.assert_usable(payload.warehouse_id, "all" if ctx.lintas_pt_gudang else owner,
-                                   action="membuat lot di sini")
+        await whscope.assert_melayani(payload.warehouse_id, [owner], action="membuat lot di sini")
     try:
         warnings = await ls.guard_capture(payload.supplier_lot, payload.dye_lot)
         lot = await ls.create_lot(
@@ -293,11 +293,11 @@ async def attach_rolls(lot_id: str, payload: LotAttachRollsIn,
 @router.post("/lots/{lot_id}/split")
 async def split_lot(lot_id: str, payload: LotSplitIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
-    await _guard_lot(request, lot_id)
+    lot = await _guard_lot(request, lot_id)
     if payload.warehouse_id:   # E4.1 — anak lot tidak boleh pindah ke gudang orang lain
-        await whscope.assert_usable(payload.warehouse_id,
-                                   (await entity_ctx(request)).pt_izin_gudang,
-                                   action="menempatkan lot pecahan di sini")
+        await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "menempatkan lot di gudang ini")
+        await whscope.assert_melayani(payload.warehouse_id, [lot.get("owner_entity_id")],
+                                      action="menempatkan lot pecahan di sini")
     try:
         out = await ls.split_lot(lot_id, roll_ids=payload.roll_ids, reason=payload.reason,
                                  dye_lot=payload.dye_lot, warehouse_id=payload.warehouse_id,
@@ -313,12 +313,11 @@ async def split_lot(lot_id: str, payload: LotSplitIn, request: Request) -> Dict[
 @router.post("/lots/merge")
 async def merge_lots(payload: LotMergeIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
-    for _lid in (payload.lot_ids or []):
-        await _guard_lot(request, _lid)
+    lots = [await _guard_lot(request, _lid) for _lid in (payload.lot_ids or [])]
     if payload.warehouse_id:   # E4.1 — lot gabungan tidak boleh mendarat di gudang orang lain
-        await whscope.assert_usable(payload.warehouse_id,
-                                   (await entity_ctx(request)).pt_izin_gudang,
-                                   action="menempatkan lot gabungan di sini")
+        await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "menempatkan lot di gudang ini")
+        await whscope.assert_melayani(payload.warehouse_id, [x.get("owner_entity_id") for x in lots],
+                                      action="menempatkan lot gabungan di sini")
     try:
         out = await ls.merge_lots(payload.lot_ids, reason=payload.reason,
                                   dye_lot=payload.dye_lot,
