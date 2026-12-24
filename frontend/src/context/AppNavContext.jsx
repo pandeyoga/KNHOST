@@ -36,6 +36,7 @@ const NOOP_NAV = {
   openCustomerCard: () => {},
   openSupplierCard: () => {},
   closeCard: () => {},
+  pesanLagi: null,
   docPreview: null,
   previewsEnabled: false,
   openDocPreview: () => {},
@@ -48,7 +49,7 @@ const NOOP_NAV = {
 
 const AppNavContext = createContext(NOOP_NAV);
 
-export function AppNavProvider({ role, onNavigateTo, onOpenDocument, origin = null, onGoBack, children }) {
+export function AppNavProvider({ role, onNavigateTo, onOpenDocument, origin = null, onGoBack, onPesanLagi, children }) {
   const [card, setCard] = useState(null);
   const [docPreview, setDocPreview] = useState(null);
   const seq = useRef(0);
@@ -60,6 +61,9 @@ export function AppNavProvider({ role, onNavigateTo, onOpenDocument, origin = nu
     setDetailBackCount((n) => n + 1);
     return () => setDetailBackCount((n) => Math.max(n - 1, 0));
   }, []);
+  const pesan = useRef(onPesanLagi);
+  pesan.current = onPesanLagi;
+  const bisaPesan = Boolean(onPesanLagi && resolveDeepLinkTarget("sales", role));
   const value = useMemo(() => ({
     role: role || "",
     origin: origin?.view ? origin : null,
@@ -73,6 +77,9 @@ export function AppNavProvider({ role, onNavigateTo, onOpenDocument, origin = nu
     openCustomerCard: (id) => { if (id) { seq.current += 1; setDocPreview(null); setCard({ type: "customer", id, nonce: seq.current }); } },
     openSupplierCard: (id) => { if (id) { seq.current += 1; setDocPreview(null); setCard({ type: "supplier", id, nonce: seq.current }); } },
     closeCard: () => setCard(null),
+    // G5-C (S15) — "Pesan lagi" di rincian pelanggan: Kasir terbuka untuk toko itu dengan barangnya sudah dicari. Kosong bila
+    // akun ini tidak bisa membuka Kasir, supaya tombolnya tidak tampil sebagai tombol mati.
+    pesanLagi: bisaPesan ? (customer, barang) => { setCard(null); setDocPreview(null); pesan.current?.(customer, barang); } : null,
     // Meja gelombang 2 — pratinjau dokumen di pop-up: `openDocPreview({docType, docId, number?, entityId?})`;
     // `DocPreviewHost` (`features/documents/preview/DocPreviewModal.jsx`, dipasang di AppViewRouter) merendernya.
     // Di luar penyedia `previewsEnabled` = false (`DocLink` tampil sebagai teks biasa).
@@ -97,7 +104,7 @@ export function AppNavProvider({ role, onNavigateTo, onOpenDocument, origin = nu
       }
       onNavigateTo?.(view, { preset: opts.preset, tab: opts.tab, navId: opts.navId });
     },
-  }), [role, onNavigateTo, onOpenDocument, card, docPreview, origin, onGoBack, detailBackCount, registerDetailBack]);
+  }), [role, onNavigateTo, onOpenDocument, card, docPreview, origin, onGoBack, detailBackCount, registerDetailBack, bisaPesan]);
   return <AppNavContext.Provider value={value}>{children}</AppNavContext.Provider>;
 }
 

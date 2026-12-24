@@ -15,7 +15,7 @@ import { notifDocTarget } from "../notifications/notifDocTarget";
 const STAGE_LABEL = {
   pending_approval: "menunggu persetujuan", pending: "menunggu", approved: "disetujui", rejected: "ditolak",
   draft: "draf", submitted: "diajukan", in_review: "ditinjau", inspecting: "diperiksa", received: "diterima",
-  completed: "selesai", done: "selesai", cancelled: "dibatalkan", waiting_stock: "menunggu stok",
+  completed: "selesai", done: "selesai", cancelled: "dibatalkan", waiting_stock: "Pending (menunggu barang)",
   // UAT 24 Okt (audit UI tahap 2, G5-10) — tahap giliran yang dulu tetap mentah ("tahap: shipped").
   waiting_approval: "menunggu persetujuan", confirmed: "dikonfirmasi", picked: "sudah diambil", shipped: "dikirim",
   partially_shipped: "dikirim sebagian", receiving: "sedang diterima", partial: "diterima sebagian",

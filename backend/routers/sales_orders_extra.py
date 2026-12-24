@@ -319,7 +319,7 @@ async def get_orders_stats(request: Request, entity_id: str = None,
         "partial_backorder_count": await db.sales_orders.count_documents(
             {**scope, **_alerts.pending_stock_query(),
              "status": {"$nin": [_alerts.BACKORDER_STATUS, *_alerts.SO_CLOSED_STATUSES]}}),
-        "backorder_basis": "Backorder = pesanan berstatus Menunggu stok (sama dengan tab & daftar)",
+        "backorder_basis": "Pending = pesanan yang seluruhnya menunggu barang (sama dengan tab & daftar)",
         "total_orders": await db.sales_orders.count_documents(scope),
         "revenue": revenue,
         "periods": periods,
@@ -908,6 +908,21 @@ async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]
     await audit(actor["name"], "reservation_released", "sales_order", order_id,
                 {"status": "draft", "note": "Reservasi dilepas manual"})
     return strip_cost_fields(order, actor.get("role"))
+
+
+class _PerpanjangIn(BaseModel):
+    batas_lama: str = ""   # batas yang sedang dilihat penekan; berbeda dengan yang tersimpan = sudah diubah orang lain
+
+
+@router.post("/sales-orders/{order_id}/extend-reservation")
+async def extend_reservation(order_id: str, request: Request, payload: Optional[_PerpanjangIn] = None) -> Dict[str, Any]:
+    """G5-C — perpanjang batas tahan barang (Keep) sebuah pesanan sebanyak `sales.reservation_days` dari sekarang."""
+    from services import keep_pending as kp
+    actor = await require_permission(request, "order", "update")
+    order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, ubah=True,
+                                            tidak_ada="Pesanan tidak ditemukan")
+    return await kp.perpanjang(order, actor, batas_lama=payload.batas_lama if payload else "",
+                               lewat_umur=await has_permission(actor, "order", "verify"))
 
 
 @router.post("/sales-orders/{order_id}/cancel")

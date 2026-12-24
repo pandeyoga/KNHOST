@@ -78,7 +78,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Titipan Tunai Sales & Setoran *(PM-T4)* | `cash_holdings` (satu per kwitansi tunai yang menjadi titipan, nomor `TTP-`), `cash_deposits` (setoran, nomor `STT-`) (+ field `ar_receipts.cash_holding_id`) | `routers/cash_holdings.py` (`GET /api/cash-holdings`, `GET /api/cash-holdings/me/summary`, `GET/POST /api/cash-deposits`, `POST …/{id}/receive` · `/reject` · `/cancel`), `services/cash_holding_service.py` (`mode_tunai`, `periksa_batas`, `buat_titipan` dipanggil `ar_receipt_service.create_receipt`; `terima_setoran` → `cash_ledger.create_cash(ref_type="cash_deposit")`; `rekonsiliasi` = INV-TTP-01), `gl_service.post_cash_holding` / `reverse_cash_holding` | `DepositIn`, `ReceiveIn`, `ReasonIn` | `CashHoldingsView` (Keuangan › Kas & Bank › Titipan Sales), `MobileCashHoldingCard` (Beranda HP sales "Titipan Saya"), `ARReceiptModal` (teks bantu tunai) |
 | Kartu Tindakan Asisten *(AG-T1, AG-T3, AG-T5)* | `ai_action_proposals` | `routers/ai_assist.py` (`GET /api/ai/actions?box=`, `GET /api/ai/actions/{id}`, `POST …/{id}/confirm`, `POST …/{id}/dismiss`, `POST …/{id}/second` — orang kedua AG-T5), `services/ai_actions.py` (jenis lama, alat `propose_action`), `services/ai_cards.py` (golongan A/B/C, alat `prepare_action`, `POST /api/ai/tools/prepare_action`), `services/ai_card_rules.py` (daftar larangan) | — | `TanyaActionCard` (percakapan & tab), `TanyaActions` (Tanya KN › Tindakan) |
 | Templat Berulang *(G6-A, VB-3)* | `recurring_templates` (templat tagihan biaya & jurnal berulang per PT; id `rtpl_…`) (+ field draf `recurring_template_id`, `recurring_key`, `recurring_name`, `period`, `nominal_mode`, `dipindah_dari` di `vendor_bills` & `journal_proposals`; `journal_proposals.status = draft`, `editors`, `riwayat`) | `routers/recurring_templates.py` (`/api/recurring-bills*` izin `expense_bill.*`, `/api/recurring-journals*` izin `accounting.*`), `services/recurring_template_service.py` (templat, job `recurring_drafts` 06:40, pengingat akhir templat), `expense_bill_service.terbit_dari_templat`, `journal_proposal_service.draf_dari_templat`/`ubah_draf`; `PATCH /api/gl/journal-proposals/{id}` | `TemplatIn`, `AlasanIn` | `RecurringTemplatesView` (Hutang › Tagihan Berulang; Buku Besar › Jurnal Berulang), `RecurringTemplateModal`, `JournalDraftModal` |
-| Tugas Saya *(G4-E, N5-1)* | `todo_tasks` (tugas manual & berulang per PT; id `tdo_…`), `todo_templates` (templat tugas berulang; id `tdt_…`) | `routers/todo.py` (`/api/todo/tasks*`, `/api/todo/templates*`, `/api/todo/people`; izin `task.*`), `services/todo_service.py` (tugas manual), `services/todo_berulang_service.py` (templat, job `todo_recurring`, pemberitahuan lewat tenggat), `services/role_desk_service.py:tugas_queue` (antrean `tugas_saya` Meja Saya) | model di router (`TugasIn`, `TemplatIn`, `TemplatUbah`, `TeksIn`, `TugaskanIn`, `AlasanIn`) | `TodoView` (menu Tugas Saya: tab Tugas saya, Saya beri, Tim, Berulang), baris Meja Saya |
+| Kotak Kerja *(G4-E, G8-B)* | `todo_tasks` (tugas manual, berulang, dan otomatis per PT; id `tdo_…`), `todo_templates` (templat; `tdt_…`), `kerja_pesan` (obrolan dokumen/tugas/kanal; `kps_…`), `kerja_kanal` (`kkn_…`), `kerja_baca` | `routers/todo.py` (`/api/todo/*`, izin `task.*`), `routers/kerja.py` (`/api/kerja/*`: kotak, obrolan, berkas, kanal, asisten), `services/kotak_kerja_service.py` (daftar gabungan), `todo_service.py`, `todo_berulang_service.py`, `tugas_otomatis.py` (aturan `tugas.aturan_otomatis`, job `tugas_otomatis`), `obrolan_service.py`, `kanal_service.py`, `asisten_kerja.py`, `dokumen_kerja.py` (pagar dokumen untuk orang lain) | model di router | `features/kerja/KotakKerjaView` (menu Kotak Kerja; `todo-tasks` = alias), `Obrolan` (jendela tugas, Jejak Dokumen, kanal) |
 | Penjualan Saya *(G4-E, N2-b)* | — (membaca `sales_orders`, `sales_returns`, daftar tagih; tanpa koleksi baru) | `routers/penjualan_saya.py` (`/api/penjualan-saya/{ringkasan,pesanan,retur,outstanding}`), `services/penjualan_saya_service.py` (kelompok status kerja; kepemilikan = `sales_ownership.owner_clause`, outstanding = `customer_service.collection_worklist`) | — | `PenjualanSayaView` (tab Pesanan › Penjualan Saya) |
 | E-katalog untuk pelanggan *(G8-A)* | `ekatalog` (katalog milik satu PT & satu pemilik; id `ekt_…`, `token` acak, `publik` = potret untuk umum), `ekatalog_kunjungan` (jejak dibuka per katalog × pengunjung) | `routers/ekatalog.py` (`/api/ekatalog*`, izin `ekatalog.view/create/update`), `routers/ekatalog_publik.py` (`/api/katalog/{token}`, `…/foto/{kunci}`, `…/jejak` — tanpa akun, berbatas laju), `services/ekatalog_service.py`, `ekatalog_barang.py` (barang yang boleh ditawarkan & penyusun potret), `ekatalog_publik.py`, `ekatalog_halaman.py`, `ekatalog_pdf.py` | model di router (`KatalogIn`, `BarangIn`) | `EkatalogView` (tab Pelanggan › E-katalog; aplikasi HP sales › E-katalog) |
 | Sorotan etalase *(G5-B)* | `etalase_bagian` (bagian sorotan bernama per PT: urutan, masa tampil, daftar barang; id `etl_…`) | `routers/etalase.py` (`/api/etalase/*`, izin `etalase.view/update`), `routers/pos.py` (`GET /api/pos/sections`), `services/etalase_service.py`, `pos_recommendation_service.py` (isi kartu & Terlaris) | model di router | `EtalaseView` (menu Penjualan › Sorotan Etalase), `PosHighlightStrips` (deretan di kasir & katalog HP) |
@@ -5582,25 +5582,45 @@ bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya
 `pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. Yang belum ada
 pasokannya = `backorder_qty` dikurangi ini, dihitung `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`).
 
-#### todo_tasks / todo_templates  [G4-E (N5-1) — Tugas manual & berulang per staf]
+#### todo_tasks / todo_templates  [G4-E (N5-1), G8-B — Tugas manual, berulang, dan otomatis per staf]
 ```
 Collection:  todo_tasks        Prefix: tdo_ (atau SHA-1 kunci klien / templat+periode+penerima = idempoten)
              todo_templates    Prefix: tdt_
 Router:      routers/todo.py (tasks: GET/POST `task.view`/`task.create`/`task.assign`; templates: `task.template_manage`)
 Service:     services/todo_service.py · services/todo_berulang_service.py · penjadwal job `todo_recurring` (05:35 WIB)
 Key Fields:  todo_tasks — id, entity_id, title, note, due_date, due_sort, priority, priority_rank, assignee_id/_name, created_by_id/_name,
-             perlu_periksa, status (terbuka|menunggu_periksa|selesai|batal), doc_ref{type,id,number}, comments[], source
-             (manual|berulang), template_id, period_key, overdue_notified_at, done_at, done_by, created_at, updated_at.
+             perlu_periksa, status (terbuka|menunggu_periksa|selesai|batal), doc_ref{type,id,number}, comments[] (sebelum G8-B;
+             kini `kerja_pesan`), source (manual|berulang|otomatis), template_id, period_key, overdue_notified_at, done_at, done_by,
+             created_at, updated_at. G8-B: daftar_periksa[]{id,teks,selesai}, jawaban (''|menunggu|diterima|ditolak), alasan_tolak,
+             delegasi_ids[], penonton_ids[], jumlah_pesan; tugas otomatis: aturan, putaran, tim_izin, tim_gudang_id, tim_nama, kerjakan{type,id},
+             selesai_otomatis.
              todo_templates — id, entity_id, title, note, priority, jadwal{jenis harian|mingguan|bulanan, hari_minggu, tanggal},
              target{jenis akun|izin, user_ids | resource+action}, tenggat_hari, perlu_periksa, active, created_by_id/_name,
              penerima_dilewati[]{user_id, name, alasan} + penerima_dilewati_at (tinjauan akhir G4 Tugas I-3: penerima yang
              dilewati saat tugas terakhir dilahirkan; tampil di tab Berulang).
-Indeks:      todo_tasks (entity_id, assignee_id, status, due_sort) · (entity_id, created_by_id, status) · (template_id, period_key); uq_id
+Indeks:      todo_tasks (entity_id, assignee_id, status, due_sort) · (entity_id, created_by_id, status) · (template_id, period_key) ·
+             (doc_ref.id, aturan) · (aturan, status) · (tim_izin, status); uq_id
 Aturan:      pelaksana dicentang sendiri (perlu_periksa → pemberi menyetujui/mengembalikan); lewat tenggat diberitahukan ke pemberi
              sekali (`tugas.lewat_tenggat_beri_tahu`); tugas berulang idempoten per templat × periode × penerima. Penerima =
              satu aturan `todo_service.alasan_bukan_penerima` (aktif, ditugaskan di PT tugas, memegang `task.view`) untuk
              pemilih orang, buat/tugaskan, dan templat. Rincian & aksi satu tugas = cakupan PT sesi seketat daftar (404).
+             G8-B: tugas otomatis dicocokkan dengan KEADAAN dokumennya (id tetap per aturan × dokumen × gudang × putaran, jadi
+             kejadian berulang tidak menggandakan); selesai sendiri saat keadaannya selesai; aturan mati = tugas terbukanya batal.
 ⚠️ entity_id = SCOPED (per-PT). Tanpa angka uang.
+```
+
+#### kerja_pesan / kerja_kanal / kerja_baca  [G8-B — obrolan dan kanal tim]
+```
+Collection:  kerja_pesan  Prefix: kps_ (satu ruang = ruang_tipe + ruang_id: jenis dokumen, `tugas`, atau `kanal`)
+             kerja_kanal  Prefix: kkn_ · kerja_baca  _id = <user>:<kanal>
+Router:      routers/kerja.py
+Key Fields:  kerja_pesan — id, entity_id, ruang_tipe, ruang_id, teks, sebut[]{id,name}, berkas[]{id,filename,path,size,content_type},
+             by_id, by_name, at, dihapus_at. kerja_kanal — id, entity_id, nama, keterangan, cakupan (semua|lokasi|peran|orang),
+             lokasi_ids[], peran_ids[], anggota_ids[], arsip, dibuat_oleh_id, pesan_terakhir_at. kerja_baca — user_id, ruang_id, at.
+Aturan:      pagar pesan & berkas = pagar ruangnya (Jejak Dokumen, tugasnya, keanggotaan kanal); yang disebut harus boleh membuka
+             ruangnya; berkas gambar/PDF ≤ 10 MB, ≤ 5 per pesan; pesan hanya dihapus penulisnya (isi hilang, barisnya tinggal).
+Indeks:      kerja_pesan (ruang_tipe, ruang_id, at) · kerja_kanal (entity_id, arsip) · kerja_baca (user_id)
+⚠️ kerja_kanal SCOPED (entity_id); kerja_pesan dibaca per ruang, bukan per PT.
 ```
 
 #### tax_remittances  [G1-B (TAX-S, 14-RB-04) — Setor pajak: PPN, PPh 23, PPh 4(2), jenis tambahan]

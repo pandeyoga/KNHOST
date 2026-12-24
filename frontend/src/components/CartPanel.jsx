@@ -423,7 +423,7 @@ export function CartPanel({
             : requiresLotConfirmation
             ? "Tinjau Lot & Buat Order"
             : hasBackorderLine && allowBackorder
-            ? "Buat Order + Backorder"
+            ? "Buat pesanan (sebagian Pending)"
             : "Buat Sales Order & Reserve"}
         </button>
       </div>

@@ -164,7 +164,7 @@ def test_designer_kpi_excludes_technical_accounts():
 # ── PDF: status berlabel ─────────────────────────────────────────────────────
 def test_pdf_status_labels():
     from services.pdf_engine import _label_statuses, status_label
-    assert status_label("waiting_stock") == "Menunggu stok"
+    assert status_label("waiting_stock") == "Pending (menunggu barang)"   # G5-C — satu kosakata
     assert status_label("unpaid", payment=True) == "Belum dibayar"
     assert status_label("settled_by_return") == "Lunas via retur"
     assert status_label("some_new_code") == "Some new code"

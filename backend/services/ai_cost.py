@@ -19,7 +19,7 @@ def cost_usd(model: str, usage: Dict[str, Any], price: Optional[Dict[str, float]
     return round(((inp - cached) * p["input"] + cached * p["cached_input"] + out * p["output"]) / 1_000_000, 6)
 
 
-BI_FEATURES = ["bi_chat", "bi_template", "bi_prewarm", "bi_chat_eval"]
+BI_FEATURES = ["bi_chat", "bi_template", "bi_prewarm", "bi_chat_eval", "kerja_asisten"]
 
 
 async def month_spend() -> float:

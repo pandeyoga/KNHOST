@@ -35,7 +35,7 @@ export function MixedLotConfirmModal({ open, lines = [], policy = {}, onCancel, 
               <p className="mt-0.5 text-[10.5px] text-[#6B6B73]">
                 Lot: <span className="font-semibold text-[#6B219A]">{(l.lots_used || []).join(" + ") || "—"}</span>
                 {" · "}Terpenuhi {formatQty(l.reserved_qty)}
-                {Number(l.backorder_qty) > 0 ? ` · Backorder ${formatQty(l.backorder_qty)}` : ""}
+                {Number(l.backorder_qty) > 0 ? ` · Pending ${formatQty(l.backorder_qty)}` : ""}
               </p>
               {l.explanation && <p className="mt-0.5 text-[10px] italic text-[#8E8E93]">{l.explanation}</p>}
             </div>

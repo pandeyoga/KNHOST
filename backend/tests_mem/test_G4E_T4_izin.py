@@ -30,7 +30,8 @@ def test_modul_akses_dan_label():
     import access_modules as am
     mod = am.MODULE_BY_ID["tasks"]
     assert mod["resources"] == ["task"] and "todo-tasks" in mod["nav"]
-    assert am.RESOURCE_LABEL["task"] == "Tugas Saya"
+    # G8-B — menu Tugas Saya dilebur ke Kotak Kerja (satu daftar pekerjaan); izinnya juga mencakup obrolan & kanal di sana.
+    assert am.RESOURCE_LABEL["task"] == "Tugas & Kotak Kerja"
     for aksi in ("view", "create", "assign", "view_team", "template_manage"):
         assert am.ACTION_LABEL[f"task.{aksi}"], aksi
 
