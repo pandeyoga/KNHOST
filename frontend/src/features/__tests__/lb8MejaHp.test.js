@@ -52,7 +52,8 @@ jest.mock("../finance/TaxIssueDialog", () => () => null);
 jest.mock("../finance/payments/ReceivePaymentModal", () => ({ cashOnly, preselectOrderId }) => (
   <div data-testid="ar-receipt-modal" data-cash-only={String(Boolean(cashOnly))} data-order={preselectOrderId || ""} />));
 jest.mock("../sales/mobile/MobilePendingQueue", () => () => null);
-jest.mock("../sales/mobile/MobileAmendSheet", () => () => null);
+jest.mock("../orders/perubahan/PermintaanPerubahan", () => () => null);
+jest.mock("../finance/amendments/AmendmentTrailPanel", () => () => null);
 jest.mock("../sales/mobile/MobileOrderJourney", () => () => null);
 jest.mock("../orders/SoApprovalsPanel", () => () => null);
 jest.mock("../sales_admin/VerifyOrderDialog", () => () => null);

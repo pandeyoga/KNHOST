@@ -16,7 +16,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | X1 | — | Pemeriksaan bagian yang belum pernah diaudit: 20 temuan (5 tinggi, 9 sedang, 6 rendah) | selesai | dikerjakan G1-H, G1-I |
 | T0 | 1 | 11 uji yang sudah merah di `main` | tergabung | [hasil](hasil/T0.md) |
 | G1-H | 1 | Pesanan khusus jalur makloon benar dari sample sampai laba | diperbaiki sesudah ditinjau | [hasil](hasil/G1-H.md) |
-| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | diperbaiki sesudah ditinjau | [hasil](hasil/G1-I.md) |
+| G1-I | 1 | Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi | ditinjau ulang | [hasil](hasil/G1-I.md) |
 | G5-A | 5 | Dasbor penjualan dengan satu definisi angka | tergabung | [hasil](hasil/G5-A.md) |
 | G2-A | 2 | Pelanggan cukup sampai kota, alamat boleh banyak | tergabung | [hasil](hasil/G2-A.md) |
 | G2-B | 2 | Satu catatan kejadian dokumen, satu kosakata status | diperbaiki sesudah ditinjau | [hasil](hasil/G2-B.md) |
@@ -30,8 +30,8 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | jalan | |
 | G5-D | 5 | Siap data besar | jalan | |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | diperbaiki sesudah ditinjau | [hasil](hasil/G6-A.md) |
-| G6-B | 6 | Koreksi pesanan satu pintu | jalan | |
-| G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
+| G6-B | 6 | Koreksi pesanan satu pintu | ditinjau | [hasil](hasil/G6-B.md) |
+| G6-C | 6 | Retur ringkas satu alur | ditinjau ulang | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | jalan | |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |

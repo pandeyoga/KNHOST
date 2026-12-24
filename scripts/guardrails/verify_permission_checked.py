@@ -57,8 +57,6 @@ DINAMIS: Dict[Pair, Tuple[str, str]] = {
     **{("rnd", f"{a}_{t}"): ("routers/rnd.py", "async def _require_typed(")
        for a in ("assess", "decide") for t in ("labdip", "handfeel", "proofing")},
     ("sales_return", "split_cutloss"): ("routers/sales_return_exceptions.py", '"split_cutloss")'),
-    ("finance_amendment", "approve"): ("routers/amendments.py", '"approval_permission"'),
-    ("order", "approve_price_edit"): ("services/amendment_service.py", 'PRICE_EDIT_PERMISSION = "order.approve_price_edit"'),
     ("period", "backdate"): ("routers/gl.py", '"backdate" in matrix'),
     ("ai_template", "*"): ("routers/ai_analytics.py", 'has_permission(user, "ai_template", tpl["id"])'),
     # G2-C1 (M7 b) — izin memutuskan dokumen sendiri: satu aksi per aksi kontrol dua orang, diperiksa satu pintu.
