@@ -351,6 +351,9 @@ async def _sync_order(order_id: str, *, alasan: str = "") -> Optional[Dict[str, 
         if not mau and not sudah_konfirmasi(order):
             return None
         plan = await _buat_jadwal(order, termin)
+    if not plan.get("refs"):   # SKM-17 — jadwal otomatis ditautkan ke pesanannya saat lahir; yang lama menyusul saat disinkron
+        from services import doc_refs_service as _refs
+        await _refs.safe_link(("payment_plan", plan["id"]), ("sales_order", order_id), "parent", note="jadwal pembayaran dokumen ini")
     pengakuan = from_cents(await recognized_sen(order, jurnal, kode_cache))
     efektif = _efektif_sen(order)
     baru: List[Dict[str, Any]] = []

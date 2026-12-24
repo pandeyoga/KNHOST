@@ -234,7 +234,7 @@ async def transition(pid: str, to: str, actor: Dict[str, Any], note: str = "", p
                       ref=pid, severity="info")
     if to == "approved" and cur.get("pic_user_id"):
         await _notify(users=(cur["pic_user_id"],), entity_id=cur.get("entity_id", ""), notif_type="mkt_approved",
-                      title=f"Konten disetujui: {cur['title']}", body="Jadwalkan & siapkan materi tayang.", ref=pid, severity="success")
+                      title=f"Konten disetujui: {cur['title']}", body="Jadwalkan & siapkan materi tayang.", ref=pid, severity="info")
     return await db.mkt_posts.find_one({"id": pid}, {"_id": 0})
 
 

@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from integrity_pelanggan import layer_pelanggan_invariants   # PLG-T6
 from integrity_terhenti import layer_terhenti_invariants   # G7-T
+from integrity_gudang import jaga_batas, periksa_mutasi, periksa_turunan   # G2-C
 
 # ── Shared bootstrap (M4): SETIAP entrypoint load env dengan cara yang SAMA,
 #    kalau tidak, script diam-diam menatap DB yang salah (bug D1 di Torado). ─────
@@ -86,7 +87,8 @@ CONCEPTS = [
     Concept("suppliers", "suppliers", True, ["vendor", "vendors", "pemasok"]),
     Concept("cash_transactions", "cash_transactions", True, ["kas", "petty_cash"]),
     # Depth #1 — Retur Beli (Purchase Return / Nota Debit)
-    Concept("purchase_returns", "purchase_returns", True, ["retur_beli", "debit_notes", "po_returns"]),
+    # Boleh kosong: retur beli hanya ada bila ada barang yang dikembalikan (SKM-17).
+    Concept("purchase_returns", "purchase_returns", False, ["retur_beli", "debit_notes", "po_returns"]),
     # Depth #2 — Purchase Requisition (Hulu Procurement)
     Concept("purchase_requisitions", "purchase_requisitions", True, ["requisitions", "pr_list", "permintaan_pembelian"]),
     Concept("wms_tasks", "wms_tasks", True, ["inbound_tasks", "outbound_tasks", "receiving_tasks"]),
@@ -495,6 +497,8 @@ def _entity_registry_collections():
         found.add(m.group(1))
     for m in re.finditer(r"`([a-z][a-z0-9_]+)`", text):
         found.add(m.group(1))
+    for m in re.finditer(r"^\|\s*([a-z][a-z0-9_]+)\s*\|", text, re.M):   # baris tabel koleksi tanpa tanda petik balik
+        found.add(m.group(1))
     return found
 
 
@@ -628,12 +632,10 @@ async def layer_roll_invariants(db):
     lot_viol = []
     mixed_viol = []
     for o in orders:
-        order_lots = set()
         has_lotmode_field = False
         for a in o.get("allocations", []):
             lm = a.get("lot_mode")
             lots = [l for l in (a.get("lots") or []) if l]
-            order_lots.update(lots)
             if lm is None:
                 continue
             has_lotmode_field = True
@@ -641,9 +643,16 @@ async def layer_roll_invariants(db):
                 lot_viol.append(o.get("number", o.get("id")))
             if lm == "mixed" and len(lots) < 2:
                 lot_viol.append(o.get("number", o.get("id")))
-        # has_mixed_lot harus true bila >1 lot dipakai lintas alokasi (per order)
+        # SKM-17 — "lot campur" = SATU barang dipenuhi dari lebih dari satu lot (cara pembuat pesanan menghitungnya). Dulu
+        # lot dibandingkan lintas barang, padahal barang berbeda selalu berbeda lot: pesanan yang benar ikut dituduh.
         if has_lotmode_field and "has_mixed_lot" in o:
-            expect_mixed = len(order_lots) > 1
+            per_barang: Dict[str, set] = {}
+            for a in o.get("allocations", []):
+                per_barang.setdefault(a.get("product_id") or "", set()).update(x for x in (a.get("lots") or []) if x)
+            expect_mixed = any(len(x) > 1 for x in per_barang.values())
+            baris = [i.get("product_id") for i in o.get("items") or []]
+            if expect_mixed and len(baris) != len(set(baris)):
+                continue   # barang yang sama di dua baris: lotnya boleh berbeda tanpa disebut campur
             if bool(o.get("has_mixed_lot")) != expect_mixed:
                 mixed_viol.append(o.get("number", o.get("id")))
     if lot_viol:
@@ -657,7 +666,7 @@ async def layer_roll_invariants(db):
         line("FAIL", R, f"order: {len(mixed_viol)} SO has_mixed_lot tak cocok lot dipakai", str(mixed_viol[:5]))
     else:
         results["pass"] += 1
-        line("PASS", G, "order: has_mixed_lot ⟺ >1 lot dipakai (lintas alokasi) — Sub-fase 1.7")
+        line("PASS", G, "order: has_mixed_lot ⟺ satu barang dipenuhi dari >1 lot — Sub-fase 1.7")
 
     # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available'.
     peg_viol = [r.get("roll_no", r.get("id")) for r in rolls
@@ -1016,15 +1025,21 @@ async def layer_pr_invariants(db):
         results["pass"] += 1
         line("PASS", G, f"PR: {len(prs)} PR — subtotal==est×qty & total==Σ subtotal")
 
-    # PR-2: status 'converted' ⟹ po_id valid (menunjuk PO yang ada)
-    bad_conv = [pr.get("number") for pr in prs
-                if pr.get("status") == "converted" and pr.get("po_id") not in po_ids]
+    # PR-2: status 'converted' ⟹ menunjuk dokumen lanjutannya yang ada: PO, atau SPK makloon (SKM-17 — PR yang dipenuhi
+    # lewat makloon memang tidak punya PO; dulu dituduh menggantung).
+    mko_ids = {m["id"] async for m in db.makloon_orders.find({}, {"id": 1, "_id": 0})}
+
+    def _lanjutan_hidup(pr) -> bool:
+        po = [x for x in [pr.get("po_id"), *(pr.get("po_ids") or [])] if x]
+        spk = [x for x in pr.get("makloon_order_ids") or [] if x]
+        return bool(po or spk) and all(x in po_ids for x in po) and all(x in mko_ids for x in spk)
+    bad_conv = [pr.get("number") for pr in prs if pr.get("status") == "converted" and not _lanjutan_hidup(pr)]
     if bad_conv:
         results["fail"] += 1
-        line("FAIL", R, f"PR: {len(bad_conv)} PR converted dgn po_id menggantung", str(bad_conv[:5]))
+        line("FAIL", R, f"PR: {len(bad_conv)} PR converted tanpa PO / SPK makloon yang hidup", str(bad_conv[:5]))
     else:
         results["pass"] += 1
-        line("PASS", G, "PR: status converted ⟹ po_id valid")
+        line("PASS", G, "PR: status converted ⟹ PO atau SPK makloon lanjutannya ada")
 
     # PR-3: nomor PR unik
     numbers = [pr.get("number") for pr in prs]
@@ -3099,7 +3114,7 @@ async def layer_config_invariants(db):
     """
     print(f"\n{C}{B}L4-CFG — Invarian Pusat Pengaturan (FASE G-0 · satu sumber kebenaran){X}")
 
-    sys.path.insert(0, "/app/scripts")
+    sys.path.insert(0, str(ROOT / "scripts"))
     try:
         import audit_config_wiring as acw
     except Exception as exc:  # pragma: no cover
@@ -3218,7 +3233,9 @@ async def layer_amendment_invariants(db):
     for a in applied:
         if not a.get("number"):
             incomplete.append(f"{a.get('id')}: tanpa nomor")
-        if a.get("reason_code") not in reasons:
+        # SKM-17 — amandemen peristiwa (`amendment_service.record_event`: keputusan pemenuhan, pengecualian Admin) mencatat
+        # perubahan yang sudah berlaku; alasannya tertulis di dokumennya (`reason_label`), bukan dipilih dari master alasan.
+        if a.get("reason_code") not in reasons and not (a.get("event") and a.get("reason_label")):
             incomplete.append(f"{a.get('number')}: alasan '{a.get('reason_code')}' tak dikenal")
         if not (a.get("impact") or {}).get("amount_before") and \
                 not (a.get("impact") or {}).get("delta"):
@@ -3315,7 +3332,9 @@ async def layer_amendment_invariants(db):
         line("PASS", G, f"INV-AMD-04: {len(all_notes)} nota koreksi sehat "
                         "(induk hidup · nomor unik · net+PPN == bruto)")
 
-    no_policy = [a.get("number") for a in amds if not (a.get("policy_snapshot") or {})]
+    # SKM-17 — amandemen peristiwa tidak melewati ambang persetujuan, jadi tidak ada ambang untuk direkam.
+    no_policy = [a.get("number") for a in amds if not (a.get("policy_snapshot") or {})
+                 and not (a.get("event") and not a.get("requires_approval"))]
     if no_policy:
         results["fail"] += 1
         line("FAIL", R, f"INV-AMD-05: {len(no_policy)} amandemen tanpa rekaman ambang",
@@ -3341,7 +3360,7 @@ async def layer_docref_invariants(db):
                 (plus QR Jejak Dokumen) harus ada di hasilnya.
     """
     print(f"\n{C}{B}L4-REF — Invarian Relasi Dokumen (FASE G-4 · tidak ada surat buntu){X}")
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     try:
         from services import doc_refs_service as refs
     except Exception as exc:  # noqa: BLE001
@@ -3452,7 +3471,7 @@ async def layer_payment_penalty_invariants(db):
     INV-PEN-03  Σ denda terbit yang belum dibayar == saldo akun 1-1270 Piutang Denda di GL.
     """
     print(f"\n{C}{B}L4-PAY — Invarian Rencana Pembayaran & Denda (FASE G-2){X}")
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     try:
         from services import payment_plan_service as plans
         from services import penalty_service as pen
@@ -4135,7 +4154,7 @@ async def layer_finance_case_invariants(db):
                  `services/finance_case_playbooks.py`, bukan disembunyikan di sini.
     """
     print(f"\n{C}{B}L4-CASE — Invarian Pusat Kasus Keuangan (FASE G-9){X}")
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     try:
         from services import finance_case_scan as fcs
     except Exception as exc:  # noqa: BLE001
@@ -4204,7 +4223,7 @@ async def layer_contra_bon_invariants(db):
                jurnal wajib berjurnal — sedangkan retur beli TIDAK boleh berjurnal ulang.
     """
     print(f"\n{C}{B}L4-CB — Invarian Kontrabon / Tukar Faktur (FASE G-7){X}")
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     try:
         from services import contra_bon_scan as cbn
     except Exception as exc:  # noqa: BLE001
@@ -4295,7 +4314,7 @@ async def layer_payment_variance_invariants(db):
     kwitansi baru yang lewat mesin G-3.
     """
     print(f"\n{C}{B}L4-VAR — Invarian Selisih Pembayaran (FASE G-3){X}")
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     try:
         from services import payment_variance_service as pvs
     except Exception as exc:  # noqa: BLE001
@@ -4385,73 +4404,35 @@ async def layer_movement_ledger_invariants(db):
     """
     print(f"\n{C}{B}L-MOV — Integritas ledger mutasi stok (INV-MOV-01..04){X}")
 
-    movements = await db.inventory_movements.find({}, {"_id": 0}).to_list(20000)
-    prods = {p["id"] for p in await db.products.find({}, {"id": 1}).to_list(5000)}
-    whs = {w["id"] for w in await db.warehouses.find({}, {"id": 1}).to_list(500)}
+    r = await periksa_mutasi(db)   # SKM-18 — dihitung di database atas semua baris, bukan 20.000 baris pertama
+    w = r["waktu"]
 
-    # INV-MOV-01 — stok awal hanya boleh tercatat SEKALI per (produk, gudang).
-    from collections import defaultdict as _dd
-    init_seen = _dd(list)
-    for m in movements:
-        if (m.get("movement_type") or "") == "initial_stock":
-            init_seen[(m.get("product_id"), m.get("warehouse_id"))].append(
-                float(m.get("quantity") or 0))
-    dup_init = {k: v for k, v in init_seen.items() if len(v) > 1}
-    if dup_init:
-        results["fail"] += 1
-        sample = list(dup_init.items())[:3]
-        line("FAIL", R, f"INV-MOV-01: {len(dup_init)} pasangan (produk,gudang) punya "
-                        f"initial_stock GANDA",
-             f"→ ledger stok awal terhitung dobel: {sample} "
-             f"(penyebab tipikal: alat uji/guardrail menulis fixture tanpa cleanup)")
-    else:
-        results["pass"] += 1
-        line("PASS", G, f"INV-MOV-01: {len(init_seen)} pasangan punya initial_stock "
-                        f"— tidak ada yang ganda")
+    def _nilai(kode: str, salah, pesan_salah: str, pesan_benar: str, rinci: str = "") -> None:
+        results["fail" if salah else "pass"] += 1
+        line("FAIL" if salah else "PASS", R if salah else G, f"{kode}: {pesan_salah if salah else pesan_benar}", rinci if salah else "")
 
+    # INV-MOV-01 — stok awal satu roll hanya boleh tercatat SEKALI (SKM-17: dulu per barang+gudang, padahal stok awal
+    # dicatat satu baris per roll, jadi 177 pasangan yang benar dituduh ganda).
+    _nilai("INV-MOV-01", r["ganda"], "stok awal roll yang sama tercatat lebih dari sekali",
+           f"{r['awal']} catatan stok awal, tidak ada yang ganda", str(r["ganda"][:3]))
     # INV-MOV-02 — tidak ada mutasi yatim (produk / gudang harus hidup).
-    orphan = [m.get("id") for m in movements
-              if m.get("product_id") not in prods or m.get("warehouse_id") not in whs]
-    if orphan:
-        results["fail"] += 1
-        line("FAIL", R, f"INV-MOV-02: {len(orphan)} mutasi menunjuk produk/gudang "
-                        f"yang tidak ada", str(orphan[:5]))
-    else:
-        results["pass"] += 1
-        line("PASS", G, f"INV-MOV-02: {len(movements)} mutasi — semua produk & gudang hidup")
-
+    _nilai("INV-MOV-02", r["yatim"], "ada mutasi yang menunjuk produk/gudang yang tidak ada",
+           f"{r['total']} mutasi — semua produk & gudang hidup", str(r["yatim"][:5]))
     # INV-MOV-03 — mutasi qty nol tidak bermakna (indikasi tulis gagal/parsial).
-    zero = [m.get("id") for m in movements if float(m.get("quantity") or 0) == 0]
-    if zero:
-        results["fail"] += 1
-        line("FAIL", R, f"INV-MOV-03: {len(zero)} mutasi ber-quantity NOL", str(zero[:5]))
-    else:
-        results["pass"] += 1
-        line("PASS", G, "INV-MOV-03: tidak ada mutasi ber-quantity nol")
+    _nilai("INV-MOV-03", r["nol"], f"{r['nol']} mutasi ber-quantity NOL", "tidak ada mutasi ber-quantity nol")
+    # INV-MOV-04 — timestamp wajib ada, terbaca, dan berzona waktu (tanpa zona, batas hari laporan bergeser tanpa jejak).
+    _nilai("INV-MOV-04", sum(w.values()), f"{sum(w.values())} mutasi bermasalah waktu ({w})",
+           f"{r['total']} mutasi — timestamp ada & berzona waktu")
 
-    # INV-MOV-04 — timestamp wajib ada, terparse, dan TIMEZONE-AWARE.
-    #   Datetime naive membuat batas hari laporan/absen bergeser tanpa jejak.
-    import datetime as _dt
-    miss, naive, unparsed = [], [], []
-    for m in movements:
-        ts = m.get("timestamp")
-        if not ts:
-            miss.append(m.get("id")); continue
-        try:
-            d = _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-        except Exception:
-            unparsed.append(m.get("id")); continue
-        if d.tzinfo is None:
-            naive.append(m.get("id"))
-    bad_ts = miss + naive + unparsed
-    if bad_ts:
-        results["fail"] += 1
-        line("FAIL", R, f"INV-MOV-04: {len(bad_ts)} mutasi bermasalah waktu "
-                        f"(kosong={len(miss)} naive={len(naive)} tak-terparse={len(unparsed)})",
-             str(bad_ts[:5]))
-    else:
-        results["pass"] += 1
-        line("PASS", G, f"INV-MOV-04: {len(movements)} mutasi — timestamp ada & timezone-aware")
+
+async def layer_turunan_invariants(db):
+    """INV-TURUN-01 (SKM-16) — pesanan batal/kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat di antrean gudang."""
+    print(f"\n{C}{B}L4-TURUN — Kerja gudang milik pesanan yang sudah mati{X}")
+    v = await periksa_turunan(db)
+    results["fail" if v else "pass"] += 1
+    line("FAIL" if v else "PASS", R if v else G,
+         f"INV-TURUN-01: {len(v)} kerja gudang masih terbuka untuk pesanan batal/kedaluwarsa" if v
+         else "INV-TURUN-01: tidak ada kerja gudang tersisa dari pesanan yang batal/kedaluwarsa", str(v[:5]) if v else "")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -4507,7 +4488,7 @@ async def layer_interco_invariants(db):
     print(f"\n{C}{B}L4-IC — Invarian Transaksi Antar Entitas (FASE G-6){X}")
     # SATU sumber kebenaran (PK-31): mesin eliminasi per bulan `interco_elimination_engine` — dipakai laporan
     # konsolidasi, Rapor Margin Grup, dan INV-IC-03 di bawah.
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     OPEN = ["confirmed", "shipped", "received", "invoiced"]
     sellers = await db.interco_transactions.find({"role": "seller"}, {"_id": 0}).to_list(20000)
     buyers = {b["pair_id"]: b for b in await db.interco_transactions.find(
@@ -5283,7 +5264,7 @@ async def layer_expense_bill_invariants(db):
                jurnal ke akun itu tanpa tagihan.
     """
     print(f"\n{C}{B}L4-VB — Invarian Tagihan Biaya (G4-C){X}")
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     try:
         from core_utils import to_cents
         from services import report_basis as rb
@@ -5358,7 +5339,7 @@ async def layer_party_subledger_invariants(db):
     INV-SUB-03  (WARN) `lines.party_id` menunjuk pihak yang tidak ada (pelanggan/pemasok/mitra makloon/karyawan).
     """
     print(f"\n{C}{B}L4-SUB — Invarian ID Pihak Jurnal & Buku Pembantu (G6-D){X}")
-    sys.path.insert(0, "/app/backend")
+    sys.path.insert(0, str(ROOT / "backend"))
     try:
         from services import subledger_check_service as slc
     except Exception as exc:  # noqa: BLE001
@@ -5513,6 +5494,7 @@ def _layer_registry():
         ("collections", layer1_collection_reconciliation, True,  ()),
         ("db",          layer2_db_invariants,             True,  ("INV-DB",)),
         ("movement",    layer_movement_ledger_invariants, True,  ("INV-MOV",)),
+        ("turunan",     layer_turunan_invariants,         True,  ("INV-TURUN",)),   # G2-C
         ("gl",          layer_gl_invariants,              True,  ("INV-GL", "INV-AR-03")),
         ("gl_audit",    layer_gl_audit_2026_09_invariants, True, ("INV-GL-DUP", "INV-CASH-02", "INV-AR-02", "INV-GL-REV")),
         ("numbering",   layer_numbering_invariants,       True,  ("INV-NUM",)),
@@ -5616,14 +5598,22 @@ async def main():
               f"(klaim GLOBAL wajib pakai eksekusi LENGKAP){X}")
     print(f"{B}{C}{'='*64}{X}")
 
-    from motor.motor_asyncio import AsyncIOMotorClient
+    from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorCursor
     db = AsyncIOMotorClient(MONGO_URL)[DB_NAME]
+    terpotong: List[str] = []   # SKM-18 — pemeriksaan yang berhenti di batas bacanya tidak boleh menulis PASS begitu saja
+    AsyncIOMotorCursor.to_list = jaga_batas(AsyncIOMotorCursor.to_list, terpotong)
     import time as _time
     durations = []
     for key, fn, needs_db, _aliases in layers:
         t0 = _time.perf_counter()
         await (fn(db) if needs_db else fn())
         durations.append((key, _time.perf_counter() - t0))
+
+    print(f"\n{C}{B}BATAS — setiap pemeriksaan membaca seluruh datanya{X}")
+    results["fail" if terpotong else "pass"] += 1
+    line("FAIL" if terpotong else "PASS", R if terpotong else G,
+         f"INV-BATAS-01: {len(terpotong)} pembacaan berhenti di batasnya; hasil pemeriksaannya belum lengkap" if terpotong
+         else "INV-BATAS-01: tidak ada pembacaan yang terpotong batas", str(terpotong[:8]) if terpotong else "")
 
     if timing:
         print(f"\n{C}{B}DURASI PER LAPISAN (detik){X}")
