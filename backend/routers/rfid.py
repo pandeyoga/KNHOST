@@ -154,6 +154,12 @@ async def lookup_code(request: Request, code: str = Query(..., min_length=1),
     """Pindai label (QR = nomor roll) ATAU tag EPC → satu roll. Untuk HP gudang tanpa RFID.
     `record=true` (bawaan) mencatat jejak pindai ke `roll_scans` (append-only) + `last_scan` di roll."""
     actor = await require_permission(request, "wms", "view")
+    return await cari_roll(request, actor, code, record=record, warehouse_id=warehouse_id, bin_id=bin_id)
+
+
+async def cari_roll(request: Request, actor: Dict[str, Any], code: str, *, record: bool = True,
+                    warehouse_id: Optional[str] = None, bin_id: Optional[str] = None) -> Dict[str, Any]:
+    """Isi `GET /rfid/lookup`; izinnya diperiksa pintunya (gudang, dan kartu roll aplikasi mutu G3-C)."""
     code = code.strip()
     from services.epc import try_canonical
     # FIX-3b (RFID-2) — hanya tag HIDUP yang menunjuk roll; EPC tag pensiun tidak lagi mengembalikan roll lama.

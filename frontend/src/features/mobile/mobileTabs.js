@@ -65,8 +65,7 @@ export const TAB_PER_HALAMAN_AWAL = {
   "md-desk": ["desk", "sample", "design", "products"],
   operations: ["inbound", "outbound", "scan", "stok"],
   "warehouse-admin-desk": ["meja-gudang", "inbound", "outbound", "scan"],
-  // Tab "Pindai" untuk pemeriksa mutu ikut di sini begitu layar HP-nya ada.
-  inspections: ["kedatangan", "spk", "retur"],
+  inspections: ["kedatangan", "spk", { id: "scan", izin: [["qc", "view"], ["md_quality", "view"], ["wms", "view"]] }, "retur"],
   logistics: ["delivery", "kiriman"],
   "design-requests": ["permintaan", "galeri"],
   "sample-admin-desk": ["meja-sample", "pelanggan", "pengiriman"],

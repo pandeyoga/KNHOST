@@ -5,7 +5,7 @@
  *
  * Tampil hanya untuk dokumen milik pesanan khusus. `jenis` = "desain" | "sample" | "po". Tombol "Ubah" mengikuti izin yang sama
  * dengan `PATCH /api/perkiraan-selesai/{jenis}/{id}`; memundurkan tanggal wajib memilih sebabnya karena sales menerimanya. Catatan
- * bebas tidak ikut ke sales, hanya tersimpan di riwayat dokumennya. Pilihannya sama dengan `SEBAB` di
+ * bebas tidak ikut ke sales; di riwayat dokumennya ia tersimpan terpisah dan hanya terbaca divisinya (`catatanRiwayat`). Pilihannya sama dengan `SEBAB` di
  * `backend/services/special_order_perkiraan.py` (diperiksa `test_GB_G6-A_kabar.py`).
  */
 import { useState } from "react";
@@ -30,6 +30,8 @@ export const SEBAB = {
   sample: { pemasok_mundur: "Pemasok mundur", diulang: "Sample perlu diulang", bahan: "Bahan sample belum siap", pelanggan: "Menunggu jawaban pelanggan", lain: "Jadwal sample berubah" },
   po: { pemasok_mundur: "Pemasok mundur", bahan: "Bahan baku pemasok belum siap", pengiriman: "Pengiriman pemasok terlambat", jumlah: "Jumlah pesanan berubah", lain: "Jadwal pembelian berubah" },
 };
+/** Catatan satu baris riwayat: kalimat umumnya, lalu catatan internal bila dikirim ke pembaca ini. */
+export const catatanRiwayat = (t) => [t?.note, t?.catatan_internal].filter(Boolean).join(" · ");
 const tgl = (v) => String(v || "").slice(0, 10);
 /** Dokumen yang menopang pesanan khusus: perkiraan dan sebab mundurnya dibaca sales. */
 export const milikPesananKhusus = (dok) => Boolean(dok?.special_order_id || (dok?.special_order_ids || []).length || (dok?.order_briefs || []).length);

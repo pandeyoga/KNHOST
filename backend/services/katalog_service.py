@@ -30,7 +30,6 @@ async def lengkapi(products: List[Dict[str, Any]], actor: Dict[str, Any], ctx: A
         return []
     from core_utils import COST_SAFE_ROLES
     from entity_scope import resolve_list_scope, resolve_scope_ids
-    from role_registry import role_in
     from services import sales_stock_service, stock_figures as sf
     from services.harga_pesanan import tandai_harga_pt
     from services.product_supersede import annotate
@@ -39,7 +38,7 @@ async def lengkapi(products: List[Dict[str, Any]], actor: Dict[str, Any], ctx: A
     # PREP-A (K-OPN-06) — SKU tergantikan membawa `superseded_by_sku` supaya layar memberi petunjuk kode penggantinya.
     await annotate(products)
     # S#096 / FIX-7 — HPP turunan pembelian hanya untuk peran yang memang menerimanya (selain itu dibuang di bawah).
-    if role_in(actor.get("role"), COST_SAFE_ROLES):
+    if (actor.get("role") or "") in COST_SAFE_ROLES:   # PR-T2 — pemegang `costing.view`
         from services import costing_service
         try:
             wac = await costing_service.wac_for_products(products)

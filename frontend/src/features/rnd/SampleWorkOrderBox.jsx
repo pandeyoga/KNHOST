@@ -36,7 +36,7 @@ export default function SampleWorkOrderBox({ sample, onOpenSample, onSendBatch, 
       {parts.length > 0 && (
         <Bagian judul="Surat perintah kerja" testId="sample-work-orders">
           <div className="flex flex-wrap gap-2">
-            {parts.map((p) => <Button key={p.supplier_id} icon={Printer} testId={`sample-wo-print-${p.supplier_id}`} onClick={() => print(p.supplier_id)}>Cetak untuk {p.supplier_name}</Button>)}
+            {parts.map((p) => <Button key={p.supplier_id} icon={Printer} testId={`sample-wo-print-${p.supplier_id}`} onClick={() => print(p.supplier_id)}>{p.supplier_name ? `Cetak untuk ${p.supplier_name}` : "Cetak surat"}</Button>)}
           </div>
         </Bagian>
       )}

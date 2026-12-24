@@ -335,3 +335,51 @@ async def test_po_dikurangi_saat_permintaannya_sedang_dibeli(klien, kepala_admin
     assert (ubah.status_code, beli.status_code) == (200, 200), (ubah.text, beli.text)
     kini = await baca_pr(db, pr["id"])
     assert [it["realized_qty"] for it in kini["items"]] == [60, 40] and kini["status"] == "approved"
+
+
+async def test_po_dikurangi_selagi_realisasinya_terhenti_lalu_dilanjutkan(klien, kepala_admin, db, d, monkeypatch):
+    """Prosesnya mati sesudah PO lahir. PO-nya dikurangi ke 60 sebelum realisasi itu dilanjutkan: yang dicatat 60, bukan jatah
+    semula, dan sisanya terbuka lagi."""
+    from services import niat
+    from services import pr_sourcing_service as src
+
+    class Mati(BaseException):
+        """Bukan `Exception`: kunci PR-nya tertinggal, seperti proses yang benar-benar mati."""
+
+    async def mati(*_a, **_k):
+        raise Mati()
+    od = await pesanan_beli(db, d)
+    pr = await pr_siap(db, d, od)
+    with monkeypatch.context() as m:
+        m.setattr(src, "_save_realization", mati)
+        with pytest.raises(BaseException):   # noqa: B017 — bentuknya tergantung lapisan server
+            await beli_dari_pr(klien, kepala_admin, d, pr["id"])
+    po = (await po_hidup(db, pr["items"][0]["product_id"]))[0]
+    assert "saga_lock" in await baca_pr(db, pr["id"])
+    r = await ubah_jumlah_po(klien, kepala_admin, po, 60)
+    assert r.status_code == 200, r.text
+    await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"saga_lock.started_at": "2026-01-01T00:00:00+00:00"}})
+    hasil = await niat.lanjutkan_kunci("purchase_requisitions", pr["id"])
+    assert (hasil["items"][0]["realized_qty"], hasil["status"]) == (60, "approved")
+    assert await _keadaan(db, od, pr["id"]) == (60, "approved", [60])
+    r = await _tombol(klien, kepala_admin, od, d)
+    assert r.status_code == 200, r.text
+    assert await _keadaan(db, od, pr["id"]) == (100, "converted", [60, 40])
+
+
+async def test_rfq_sisa_dimenangkan_bersamaan_dengan_tombol_pesanan(klien, kepala_admin, db, d, monkeypatch):
+    """Tombol pesanan menemukan PO RFQ yang belum sempat tercatat di PR-nya: dokumen di pesanan memakai jumlah PO itu."""
+    from services import pr_sourcing_service as src
+    od, pr, po = await _pesanan_dibeli(klien, kepala_admin, db, d)
+    assert (await ubah_jumlah_po(klien, kepala_admin, po, 60)).status_code == 200
+    rfq, asli, tombol = await rfq_terbuka(db, d, pr, 40), src.catat_po_rfq, []
+
+    async def sela(*a, **kw):
+        if not tombol:
+            tombol.append(await _tombol(klien, kepala_admin, od, d))
+        return await asli(*a, **kw)
+    monkeypatch.setattr(src, "catat_po_rfq", sela)
+    r = await _menangkan(klien, kepala_admin, rfq, d)
+    assert r.status_code == 200 and tombol[0].status_code == 200, (r.text, tombol[0].text)
+    assert await _keadaan(db, od, pr["id"]) == (100, "converted", [60, 40])
+    assert [p["items"][0]["quantity"] for p in await po_hidup(db, po["items"][0]["product_id"])] == [60, 40]

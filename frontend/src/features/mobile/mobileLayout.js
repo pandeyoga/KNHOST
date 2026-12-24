@@ -8,6 +8,7 @@
  *   · `md-desk`                                              → aplikasi MD;
  *   · `logistics`                                            → aplikasi pengemudi;
  *   · `operations` / `warehouse-admin-desk`                  → aplikasi gudang;
+ *   · `inspections`                                          → aplikasi mutu (QC dan MD Quality);
  *   · selain itu                                             → aplikasi umum.
  * Peran kustom mewarisi halaman awal peran dasarnya (`registerDynamicRoles`), jadi hasilnya sama persis dengan
  * `roleIs` lama untuk 13 peran bawaan dan peran kustom berperan dasar. PR-T4 menambah "kategori kerja" peran
@@ -23,9 +24,10 @@ const HOME_APP = {
   "md-desk": "md",
   logistics: "driver",
   operations: "warehouse", "warehouse-admin-desk": "warehouse",
+  inspections: "qc",
 };
 
-/** "sales" | "md" | "driver" | "warehouse" | "ops" */
+/** "sales" | "md" | "driver" | "warehouse" | "qc" | "ops" */
 export const mobileAppKind = (role) => HOME_APP[homeViewOf(role)] || "ops";
 
 /** Aplikasi HP sales bertata letak Admin Sales (beranda = meja Admin Sales, label "Pesanan PT"). */

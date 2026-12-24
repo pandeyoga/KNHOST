@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from core_utils import safe_doc, strip_cost_fields
 from dependencies import has_permission, require_permission
-from routers.order_changes import catat, jalankan
+from routers.order_changes import catat, jalankan_lama
 from schemas import SoOverrideIn
 from services import owner_scope
 from services import permintaan_perubahan_service as pps
@@ -19,7 +19,6 @@ from services.customer_identity import alamat_aktif
 from services.wilayah_service import LOCATION_KEYS
 
 router = APIRouter(prefix="/api")
-KALAH_CEPAT = ("pesanan_berubah", "STATE_CHANGED", "SAGA_IN_PROGRESS")
 
 
 async def _order(order_id: str, request: Request) -> Dict[str, Any]:
@@ -60,12 +59,7 @@ async def override_order(order_id: str, payload: SoOverrideIn, request: Request)
     order = await _order(order_id, request)
     if len(payload.note.strip()) < 5:
         raise HTTPException(status_code=400, detail="Catatan wajib diisi (min. 5 huruf) sebagai jejak perubahan.")
-    try:
-        amd = await jalankan(pps.ajukan, order, payload.model_dump(), actor)
-    except HTTPException as exc:   # pemakai lama membaca `detail` sebagai kalimat; kalah cepat tetap 409 berkode (G1-D)
-        if isinstance(exc.detail, dict) and exc.detail.get("code") not in KALAH_CEPAT:
-            raise HTTPException(status_code=400, detail=exc.detail.get("message", "")) from exc
-        raise
+    amd = await jalankan_lama(pps.ajukan, order, payload.model_dump(), actor)
     await catat(actor, order, amd)
     amd = await pps.untuk_layar(amd, actor)
     menunggu = amd if amd["status"] == "pending_approval" else None

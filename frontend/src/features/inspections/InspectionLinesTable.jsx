@@ -2,14 +2,19 @@
  * InspectionLinesTable — barang yang diperiksa di jendela SPK inspeksi, dengan tombol tiap baris. Aksinya dimiliki panel
  * (dioper sebagai callback); tombol yang bukan wewenang akun ini tidak ditampilkan.
  */
+import AttachmentGallery from "../../components/AttachmentThumb";
 import Button from "../../components/Button";
 import QtyDual from "../../components/QtyDual";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku (ikon + teks + warna token)
+import { API } from "../../services/apiClient";
 import { LEGACY_TONE } from "../../utils/statusVocab";
 import { formatQty } from "../../utils/formatters";
 import { Bagian } from "../purchasing/daftarBagian";
 import { INS_COLOR_LABEL, INS_HANDFEEL_LABEL, resultPill } from "./inspectionsApi";
+
+/** Foto cacat (QC) dan foto kain (MD Quality) milik satu baris. */
+const fotoBaris = (doc, ln) => [...(ln.qc_photos || []), ...(ln.md_photos || [])].map((f) => ({ url: `${API}/inspections/${doc.id}/lines/${ln.id}/photos/${f.id}`, filename: f.filename, content_type: f.content_type }));
 
 /** Grade sebelum dan sesudah diperiksa; sebelum diperiksa QC tampil "belum QC" (bukan seolah hasil periksa). */
 function Grade({ ln }) {
@@ -70,6 +75,7 @@ export default function InspectionLinesTable({
           { key: "grade", header: "Grade", render: (ln) => <Grade ln={ln} /> },
           { key: "color", header: "Warna", render: (ln) => <StatusBadge tone={LEGACY_TONE[resultPill(ln.color_result)]}>{INS_COLOR_LABEL[ln.color_result] || "Belum diperiksa"}</StatusBadge> },
           { key: "handfeel", header: "Handfeel", render: (ln) => <StatusBadge tone={LEGACY_TONE[resultPill(ln.handfeel_result)]}>{INS_HANDFEEL_LABEL[ln.handfeel_result] || "Belum diperiksa"}</StatusBadge> },
+          ...(lines.some((ln) => fotoBaris(doc, ln).length) ? [{ key: "foto", header: "Foto", render: (ln) => <AttachmentGallery items={fotoBaris(doc, ln)} size={36} testId={`ins-line-foto-${ln.id}`} emptyText="—" /> }] : []),
           { key: "oleh", header: "Diperiksa oleh", render: (ln) => [ln.md_quality_by && `${ln.md_quality_by} (MDQ)`, ln.qc_by && `${ln.qc_by} (QC)`].filter(Boolean).join(", ") },
         ]}
         actions={adaTombol ? tombol : undefined} stickyActions />

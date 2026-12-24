@@ -31,6 +31,8 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       "master_cleanup_batches", "md_samples",
                       # Kas & Bank 3 (C3) — opname kas: Setujui/Tolak selisih mengklaim dokumennya.
                       "cash_counts",
+                      # G6-B — permintaan perubahan pesanan: kuncinya hidup dari putusan sampai semua turunannya selesai.
+                      "doc_amendments",
                       # Pindah Saldo Kas per Rekening (Kas & Bank 1) memakai jatah waktu `memproses`
                       # (`lease_until`), bukan `saga_lock`; didaftarkan supaya tetap terlihat bila kelak memakai
                       # `atomic_claim`.

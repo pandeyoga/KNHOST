@@ -29,6 +29,7 @@ JENIS: Tuple[Jenis, ...] = (
     Jenis("marketing", "Konten marketing", ("kn7/marketing/",)),
     Jenis("makloon", "Progres makloon", ("kn7/makloon-progres/",)),
     Jenis("surat_jalan_pemasok", "Scan surat jalan pemasok", ("kn7/grn/", "kn7/ocr_samples/")),
+    Jenis("pemeriksaan", "Foto pemeriksaan kain (QC)", ("kn7/inspections/",)),
     Jenis("pengiriman", "Foto pengiriman", ("kn7/logistics/",)),
     Jenis("retur", "Foto retur", ("sales_returns/", "purchase_returns/", "interco_returns/")),
     Jenis("verifikasi_toko", "Foto pemeriksaan toko pelanggan", ("kn7/customer-verification/",)),

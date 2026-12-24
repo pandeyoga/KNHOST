@@ -807,27 +807,40 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     uang["titipan"] = titipan
     payload["account_id"] = uang["account_id"]
     payload["_uang_masuk"] = uang
-    # PK-19 (SL-08, FX-05) — SEMUA target eksplisit diperiksa satu pemeriksa (pelanggan, PT, status pesanan, sisa
-    # tagihan) SEBELUM deposit direservasi; tolak di sini = tidak ada kwitansi, kas, deposit, maupun baris.
-    explicit = payload.get("allocations") or []
-    if explicit:
-        total_alloc = round(sum(float(a.get("amount", 0) or 0) for a in explicit), 2)
-        if total_alloc > total_funds + EPS:
-            raise HTTPException(status_code=400, detail="Total alokasi melebihi dana (kas + deposit)")
-        from services import ar_allocation_service as _aas
-        await _aas.validate_targets(
-            "kas" if amount > EPS else "deposit",
-            [{"order_id": a.get("order_id"), "amount": a.get("amount")} for a in explicit
-             if round(float(a.get("amount", 0) or 0), 2) > 0],
-            customer_id=customer["id"], entity_id=entity_id)
+    # G6-B — semua pesanan yang akan dibayar dikunci dalam SATU panggilan, lalu sisa tagihannya diperiksa dan ditulis di
+    # dalamnya: koreksi pesanan yang sedang disetujui selesai dulu, atau menunggu uang ini.
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(await _pesanan_dituju(payload, customer["id"], entity_id), "catat uang masuk"):
+        # PK-19 (SL-08, FX-05) — SEMUA target eksplisit diperiksa satu pemeriksa (pelanggan, PT, status pesanan, sisa
+        # tagihan) SEBELUM deposit direservasi; tolak di sini = tidak ada kwitansi, kas, deposit, maupun baris.
+        explicit = payload.get("allocations") or []
+        if explicit:
+            total_alloc = round(sum(float(a.get("amount", 0) or 0) for a in explicit), 2)
+            if total_alloc > total_funds + EPS:
+                raise HTTPException(status_code=400, detail="Total alokasi melebihi dana (kas + deposit)")
+            from services import ar_allocation_service as _aas
+            await _aas.validate_targets(
+                "kas" if amount > EPS else "deposit",
+                [{"order_id": a.get("order_id"), "amount": a.get("amount")} for a in explicit
+                 if round(float(a.get("amount", 0) or 0), 2) > 0],
+                customer_id=customer["id"], entity_id=entity_id)
 
-    receipt_id = new_id("arc")
-    number = await next_doc_number("ar_receipts", "number", "AR-", entity_id=entity_id)
-    n = await niat.mulai("ar_receipt", receipt_id, entity_id=entity_id, number=number, amount=total_funds, actor=actor,
-                         kunci=kunci, isi={"payload": payload, "customer_id": customer["id"], "amount": amount,
-                                           "use_deposit_amount": use_deposit_amount, "total_funds": total_funds,
-                                           "method": method, "receipt_date": receipt_date, "kartu": card_field()})
-    return await _jalankan_kwitansi(n, actor, customer)
+        receipt_id = new_id("arc")
+        number = await next_doc_number("ar_receipts", "number", "AR-", entity_id=entity_id)
+        n = await niat.mulai("ar_receipt", receipt_id, entity_id=entity_id, number=number, amount=total_funds, actor=actor,
+                             kunci=kunci, isi={"payload": payload, "customer_id": customer["id"], "amount": amount,
+                                               "use_deposit_amount": use_deposit_amount, "total_funds": total_funds,
+                                               "method": method, "receipt_date": receipt_date, "kartu": card_field()})
+        return await _jalankan_kwitansi(n, actor, customer)
+
+
+async def _pesanan_dituju(payload: Dict[str, Any], customer_id: str, entity_id: str) -> List[str]:
+    """Pesanan yang mungkin menerima uang kwitansi ini: tujuan yang disebut, atau semua tagihan terbuka pelanggan."""
+    if payload.get("jadikan_titipan"):
+        return []
+    tujuan = [str(a.get("order_id") or "") for a in payload.get("allocations") or []]
+    return tujuan or [o["order_id"] for o in await list_open_orders(customer_id, entity_id=entity_id,
+                                                                    kecuali_diajukan_batal=True)]
 
 
 async def lanjutkan_kwitansi(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
@@ -842,7 +855,12 @@ async def lanjutkan_kwitansi(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[
             {"id": n["doc_id"], "effects_done": True}, {"_id": 1}):   # sempat ditolak Finance selagi terhenti
         from services import niat
         await niat.catat(n, batal="lapor bayarnya sudah ditolak")
-    return await _jalankan_kwitansi(n, {**(n.get("actor") or {}), **(pencatat or {})}, customer)
+    # G6-B — kunci pesanan yang sama dengan saat dicatat, diambil sebelum langkah apa pun diteruskan
+    from services.kunci_pesanan import kunci_pesanan
+    rencana = [str(x[0]) for x in (n["langkah"].get("rencana") or {}).get("alokasi") or []]
+    async with kunci_pesanan(rencana or await _pesanan_dituju(n["isi"].get("payload") or {}, customer["id"], n["entity_id"]),
+                             "catat uang masuk"):
+        return await _jalankan_kwitansi(n, {**(n.get("actor") or {}), **(pencatat or {})}, customer)
 
 
 async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer: Dict[str, Any]) -> Dict[str, Any]:
@@ -1141,7 +1159,14 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
     (5) deposit yang dipakai dikembalikan → JURNAL pembalik (kas, reklas deposit, reklas uang muka) lewat
     `post_durable` (`void_gl_status`) → SELESAI `status="void"`, `void_intent.status="done"`. Kunci dilepas di
     `finally`: galat di tengah tidak meninggalkan kunci, dan panggilan ulang meneruskan dari langkah yang belum
-    bertanda. `reason` (FASE P5) disimpan sebagai `voided_reason`."""
+    bertanda. `reason` (FASE P5) disimpan sebagai `voided_reason`. G6-B — semua pesanannya dikunci dalam satu panggilan."""
+    from services.kunci_pesanan import kunci_pesanan
+    asal = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0, "allocations.order_id": 1}) or {}
+    async with kunci_pesanan([a.get("order_id") or "" for a in asal.get("allocations") or []], "batalkan uang masuk"):
+        return await _batalkan_kwitansi(receipt_id, actor, reason)
+
+
+async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
     r = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0})
     if not r:
         raise HTTPException(status_code=404, detail="Kwitansi tidak ditemukan.")
