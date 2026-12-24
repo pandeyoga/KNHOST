@@ -209,7 +209,7 @@ async def decide(order_id: str, mode: str, actor: Dict[str, Any], *,
     if not kurang:
         raise FulfillmentError(
             "Tidak ada kekurangan yang perlu diputuskan pada pesanan ini "
-            "(papan pending SO tidak menemukan baris backorder aktif).")
+            "(tidak ada barang Pending di pesanan ini).")
 
     hasil: Dict[str, Any] = {}
     if mode == "interco":

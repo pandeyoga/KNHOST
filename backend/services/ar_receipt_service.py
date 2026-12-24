@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, next_doc_number, safe_doc, DEFAULT_ENTITY_ID, rupiah
 
 # Re-use kontrak AR yang sama dengan engine kredit (SSOT tunggal — hindari drift).
@@ -1135,7 +1136,7 @@ def _pesan_deposit_terpakai(r: Dict[str, Any], dep_delta: float) -> str:
 
 async def _void_step(receipt_id: str, update: Dict[str, Any]) -> None:
     """PK-19 — tulis penanda satu langkah EFEK pembatalan (`void_intent.steps.*`) sesudah langkahnya jadi."""
-    await db.ar_receipts.update_one({"id": receipt_id}, {**update, "$set": {
+    await pintu_status.tulis("ar_receipts", {"id": receipt_id}, {**update, "$set": {
         **(update.get("$set") or {}), "updated_at": now_iso()}})
 
 
@@ -1274,10 +1275,11 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
         await _preg.durable_receipt_void(r, actor.get("name", "system"))
 
         # SELESAI
-        await db.ar_receipts.update_one({"id": receipt_id}, _saga.finish_set({
+        await pintu_status.tulis("ar_receipts", {"id": receipt_id}, _saga.finish_set({
             "status": "void", "voided_by": actor.get("name", ""), "voided_at": now_iso(), "voided_reason": reason,
             "variance.needs_decision": False, "variance.resolved": True,
-            "void_intent.status": "done", "void_intent.done_at": now_iso(), "updated_at": now_iso()}))
+            "void_intent.status": "done", "void_intent.done_at": now_iso(), "updated_at": now_iso()}),
+            aktor=actor, catatan=reason)
     finally:
         await _saga.release("ar_receipts", receipt_id, token)
     out = safe_doc(await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0}))

@@ -177,10 +177,12 @@ async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, pak
     """Teruskan niat yang terhenti; tepat satu pemanggil. `paksa` = kunci kirim ulangnya sudah dinyatakan terputus: cukup
     tanpa detak selama `PAKSA_MENIT`."""
     from services import uang_dobel
+    from services.doc_events import atas_nama
     n = await _ambil(niat_id, paksa)
     try:
         await uang_dobel.periksa_niat(n)
-        return await _fungsi(PELANJUT_NIAT[n["jenis"]][1])(n, actor or n.get("actor") or SISTEM)
+        with atas_nama(n.get("actor")):
+            return await _fungsi(PELANJUT_NIAT[n["jenis"]][1])(n, actor or n.get("actor") or SISTEM)
     except Exception as exc:
         await gagal(n, _pesan(exc))
         raise
@@ -210,9 +212,11 @@ async def lanjutkan_kunci(collection: str, doc_id: str, actor: Optional[Dict[str
     if not alamat:
         raise HTTPException(status_code=409, detail="Proses ini tidak punya jalan lanjut. Periksa efeknya, lalu lepas kuncinya.")
     from services import uang_dobel
+    from services.doc_events import atas_nama
     await uang_dobel.periksa_kunci(collection, doc)
-    hasil = await _fungsi(alamat)(doc, actor or {**SISTEM, "name": doc[LOCK].get("by") or SISTEM["name"]})
-    await _catat_status(collection, doc_id)
+    with atas_nama((doc[LOCK].get("niat") or {}).get("pelaku") or doc[LOCK].get("by")):
+        hasil = await _fungsi(alamat)(doc, actor or {**SISTEM, "name": doc[LOCK].get("by") or SISTEM["name"]})
+        await _catat_status(collection, doc_id)
     return hasil
 
 

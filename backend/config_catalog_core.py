@@ -333,12 +333,13 @@ E("sales.boleh_harga_nol", sensitif_baca=False,  # dibaca layar checkout semua s
 
 E("sales.keep_max_age_days", group="penjualan", section="alur-pesanan", type="int", default=0,
   scopes=("global", "entity"),
-  label="Batas hari pesanan menunggu verifikasi",
-  help="Pesanan yang belum diverifikasi Admin Sales lebih lama dari sekian hari ditandai merah “lewat batas”. Isi 0 "
-       "bila tanpa batas; tidak membatalkan pesanan dan tidak mengubah stok.",
-  impact="Daftar Keep di Meja Admin Sales menandai SO yang lewat batas dan menghitungnya terpisah.",
-  example="3 → SO yang dibuat 4 hari lalu dan belum diverifikasi tampil merah 'lewat batas'",
-  consumers=("services/sales_p04_service.py:keep_limit_days",), risk="low",
+  label="Batas umur pesanan yang belum jalan (hari)",
+  help="Pesanan yang belum jalan lebih lama dari sekian hari ditandai “lewat batas umur”, dan sales tidak bisa lagi "
+       "memperpanjang barang yang ditahan (Keep) melewati umur itu; Admin Sales masih bisa. Isi 0 bila tanpa batas. "
+       "Tidak membatalkan pesanan dan tidak melepas barang.",
+  impact="Layar Keep & Pending menandai pesanan yang lewat batas umur dan membatasi tombol Perpanjang milik sales.",
+  example="7 → pesanan yang dibuat 7 hari lalu tidak bisa diperpanjang lagi oleh sales",
+  consumers=("services/keep_pending.py:batas_pt", "services/keep_pending.py:perpanjang"), risk="low",
   unit="hari")
 E("sales.sample_payment_tolerance_pct", group="penjualan", section="harga", type="pct", default=5.0, min=0, max=100, step=0.5,
   unit="%", scopes=("global", "entity"),

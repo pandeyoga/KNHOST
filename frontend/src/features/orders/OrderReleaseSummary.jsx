@@ -31,7 +31,7 @@ export function releaseView(order) {
   else if (rel.requested && rel.hold) { label = "Ditahan Admin Sales"; tone = "warn"; }
   else if (pending.some((p) => p.type === "special_price")) label = "Menunggu ACC harga";
   else if (pending.length) label = "Menunggu ACC Manajer";
-  else if (order?.status === "waiting_stock") label = "Menunggu stok";
+  else if (order?.status === "waiting_stock") label = "Pending (menunggu barang)";
   else if (rel.requested) label = "Sudah diperiksa · siap dilepas";
   return { sp, pending, rejected, rel, label, tone };
 }
@@ -103,7 +103,7 @@ export default function OrderReleaseSummary({ order }) {
       </p>
       {order.reservation_expires_at && (
         <p data-testid="order-release-booking" className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#9A5B00]">
-          <Hourglass size={11} className="mt-0.5 shrink-0" /> Booking stok berakhir {fmtWib(order.reservation_expires_at)} bila belum dilepas ke gudang
+          <Hourglass size={11} className="mt-0.5 shrink-0" /> Barang ditahan sampai {fmtWib(order.reservation_expires_at)} bila belum dilepas ke gudang
         </p>
       )}
     </div>

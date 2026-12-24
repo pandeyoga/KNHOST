@@ -36,7 +36,7 @@ export const TYPE_LABEL = {
   order_split: "Order split",
   // PS-21 — notifikasi operasional baru
   po_arrival: "Barang PO datang",
-  backorder_ready: "Pendingan siap",
+  backorder_ready: "Barang Pending siap",
   ar_due_soon: "Piutang mendekati jatuh tempo",
   restock_request: "Permintaan repeat/restock",
   // 2026-08-15 — pengingat harian antrean persetujuan (services/approval_reminder.py)

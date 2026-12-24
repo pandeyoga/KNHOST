@@ -407,7 +407,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
                       )}
                       {Number(task.so_backorder_qty || 0) > 0 && (
                         <StatusBadge tone="info" icon="clock" testId={`outbound-task-backorder-${task.id}`}>
-                          SO masih kurang {formatQty(task.so_backorder_qty)} {task.unit} · backorder
+                          SO masih kurang {formatQty(task.so_backorder_qty)} {task.unit} (Pending)
                         </StatusBadge>
                       )}
                     </span>
@@ -561,7 +561,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
 
                   {Number(selectedTask.so_backorder_qty || 0) > 0 && (
                     <p data-testid={`outbound-backorder-info-${selectedTask.id}`} className="rounded-lg border border-[#CBDFFF] bg-[#F2F7FF] p-2 text-[11px] text-[#31465F]">
-                      Tugas ini hanya bagian yang sudah ada stoknya. SO {selectedTask.order_number} masih kurang <b>{formatQty(selectedTask.so_backorder_qty)} {selectedTask.unit}</b> (backorder
+                      Tugas ini hanya bagian yang sudah ada stoknya. SO {selectedTask.order_number} masih kurang <b>{formatQty(selectedTask.so_backorder_qty)} {selectedTask.unit}</b> (Pending,
                       menunggu barang masuk) — sisa itu muncul sebagai tugas ambil baru setelah stok tiba, jadi pesanan belum selesai walau tugas ini terkirim penuh.
                     </p>
                   )}

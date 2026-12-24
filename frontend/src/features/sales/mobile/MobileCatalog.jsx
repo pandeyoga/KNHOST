@@ -15,8 +15,8 @@ import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 const KARTU_PER_MUAT = 40;
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
-  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog }) {
-  const [search, setSearch] = useState("");
+  selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog, cariAwal = "" }) {
+  const [search, setSearch] = useState(cariAwal);
   // UAT 24 Okt (P8) — stok per kota pilihan (gerbang "Mulai jualan").
   const [siteStock, setSiteStock] = useState(null);
   const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan

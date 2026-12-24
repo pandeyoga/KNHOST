@@ -27,6 +27,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
 import { statusMeta } from "../../../utils/statusVocab";
 import { renderErrorText } from "../../documents/docTypesAccess";
+import PilihPrinter, { usePrinterTujuan } from "../../rfid/PilihPrinter";
 import { Bagian } from "./ManualReceiptDetail";
 import { denganKunci, statusDokumen, teksGalat } from "./manualShared";
 
@@ -47,6 +48,13 @@ async function bukaSuratJalan(id) {
   if (!tab) throw new Error("Peramban memblokir tab baru — izinkan pop-up untuk ERP ini, lalu klik Cetak surat jalan lagi.");
 }
 
+/** G3-B — printer tujuan label sisa roll; dimuat hanya bila memang ada label yang perlu dicetak. */
+function PrinterSisa({ warehouseId = "", onPilih, disabled }) {
+  const tujuan = usePrinterTujuan({ warehouseId });
+  useEffect(() => { onPilih(tujuan.printerId); }, [tujuan.printerId, onPilih]);
+  return <div className="mb-2 max-w-md"><PilihPrinter tujuan={tujuan} testId="bkl-printer" disabled={disabled} /></div>;
+}
+
 export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged }) {
   const perms = user?.permissions;
   const bolehCetakDok = can(perms, "document", "print");
@@ -60,6 +68,7 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
   const [label, setLabel] = useState({});   // roll_id → { sibuk, job, err } (job cetak ulang yang dibuat di sesi ini)
   const [riwayat, setRiwayat] = useState({});   // roll_id → { data } | { err } — `print-history` server
   const [semuaJalan, setSemuaJalan] = useState(false);
+  const [printerId, setPrinterId] = useState("");   // G3-B — printer label sisa roll
   const intent = useIntentKey("bkl-post");
 
   const muat = useCallback(async () => {
@@ -146,7 +155,8 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
     setLabel((x) => ({ ...x, [rollId]: { sibuk: true } }));
     try {
       const r = await axios.post(`${API}/rfid/rolls/${rollId}/reprint-label`,
-        { reason_code: "qty_changed", note: `Sisa roll sesudah Barang Keluar Manual ${doc.number}` });
+        { reason_code: "qty_changed", note: `Sisa roll sesudah Barang Keluar Manual ${doc.number}`,
+          ...(printerId ? { printer_id: printerId } : {}) });
       setLabel((x) => ({ ...x, [rollId]: { job: r.data?.job_number || "dibuat" } }));
     } catch (e) {
       setLabel((x) => ({ ...x, [rollId]: { err: apiErrorText(e, "Cetak ulang label gagal.") } }));
@@ -269,6 +279,7 @@ export default function ManualIssueDetail({ id, user, onClose, onEdit, onChanged
               Roll ini dipotong: panjang di labelnya sudah tidak sama dengan sisa di gudang. Cetak ulang membuat label RFID baru
               (chip baru, chip lama dimatikan) — cabut label lama, lalu tempel label baru. Printer label RFID harus siap.{!bolehCetakLabel ? " Anda belum berizin mencetak label." : ""}
             </p>
+            {bolehCetakLabel && sisaInduk.length > 0 && <PrinterSisa warehouseId={doc.warehouse_id} onPilih={setPrinterId} disabled={adaSibuk} />}
             <ul className="divide-y divide-kn-divider rounded-md border border-kn-divider">
               {induk.map((rid) => {
                 const ln = lineById[rid] || {};

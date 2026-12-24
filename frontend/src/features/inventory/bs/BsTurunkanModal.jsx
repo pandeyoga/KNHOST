@@ -23,7 +23,7 @@ const HASIL = [{ key: "roll", label: "Tetap roll BS" }, { key: "karung", label: 
 export const TEKS_ALASAN = "Isi alasan turun ke BS (minimal 5 huruf).";
 const angka = (v) => Number(String(v).replace(",", "."));
 
-export default function BsTurunkanModal({ open, onClose, entityId = "", perms = {}, onDone }) {
+export default function BsTurunkanModal({ open, onClose, entityId = "", perms = {}, onDone, rollAwal = [] }) {   // G3-B — roll dari kartu roll HP
   const lihatNilai = can(perms, "costing", "view");
   const [kode, setKode] = useState("");
   const [rolls, setRolls] = useState([]);       // {id, roll_no, product_name, length_remaining, unit, grade, unit_cost}
@@ -44,13 +44,13 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
   useEffect(() => {
     if (!open) return undefined;
     let batal = false;
-    setKode(""); setRolls([]); setAlasan(""); setHasil("roll"); setWh(""); setGalat(""); setCariGalat(""); setMuatGalat(""); setSelesai(null);
+    setKode(""); setRolls(rollAwal); setAlasan(""); setHasil("roll"); setWh(""); setGalat(""); setCariGalat(""); setMuatGalat(""); setSelesai(null);
     Promise.all([daftarJenis(), daftarGudang()]).then(([j, g]) => {
       if (batal) return;
       setJenis(j); setGudang(g); setKarung([{ berat: "", product_id: j[0]?.id || "" }]);
     }).catch((e) => { if (!batal) setMuatGalat(apiErrorText(e, "Daftar jenis BS dan gudang belum bisa dimuat.")); });
     return () => { batal = true; };
-  }, [open, entityId]);
+  }, [open, entityId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function tambah() {
     const k = kode.trim();

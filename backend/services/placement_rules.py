@@ -217,12 +217,12 @@ def evaluate_pure(wh: Dict[str, Any], node: Dict[str, Any], roll: Dict[str, Any]
     blocks += _attr_violations(eff["layers"][1:], product, roll.get("grade", "A"),
                                roll.get("owner_entity_id") or "", owner_label)
     if is_held(roll) and eff["function"] != "qc":
-        blocks.append(f"Roll {roll.get('roll_no', '')} sedang QC/ditahan — hanya boleh ke area berfungsi QC/karantina.")
+        blocks.append(f"Roll {roll.get('roll_no', '')} masih menunggu pemeriksa mutu atau ditahan. Taruh di rak khusus pemeriksaan.")
     pid, lot = roll.get("product_id"), roll.get("lot") or ""
     if eff["single_sku"] and contents["products"] - {pid}:
-        blocks.append(f"Bin {node['bin'].get('code', '')} khusus satu SKU dan sudah berisi SKU lain.")
+        blocks.append(f"Rak {node['bin'].get('code', '')} khusus satu barang dan sudah berisi barang lain.")
     elif eff["single_lot"] and contents["lots"] - {(pid, lot)}:
-        blocks.append(f"Bin {node['bin'].get('code', '')} khusus satu lot dan sudah berisi lot lain.")
+        blocks.append(f"Rak {node['bin'].get('code', '')} khusus satu lot dan sudah berisi lot lain.")
     cap, count = eff["capacity_rolls"], contents["count"]
     over = cap is not None and count + 1 > cap
     return {"ok": not blocks and not over, "blocks": blocks, "function": eff["function"], "path": node["path"],

@@ -9,19 +9,58 @@
  * jurnalnya (L8). Angka tersamar redaktor (`"••••"`) ditulis "Rp ••••" oleh `formatCurrency` — kolom tidak pernah hilang.
  * Lebar ±650 px (Tanggal 84 · Dokumen 130 · Keterangan 132 · dua angka 96/104 · bersih 104): muat di kartu 1.400 px dan
  * kolom kanan halaman 686 px.
+ * HP (G5-C, S15): `KartuRekening`, satu baris = tanggal + dokumen, gerak, dan saldo sesudahnya; dipakai juga rekening koran
+ * piutang (`CustomerStatementTab.StatementTable`).
  */
 import { Route } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { openTrace } from "../../documents/trace/traceDeepLink";
+import useIsMobile from "../../../hooks/useIsMobile";
 import DocLink from "../../documents/preview/DocLink";
 
 const Money = ({ v }) => <span className="whitespace-nowrap tabular-nums">{formatCurrency(v)}</span>;
 /** Angka gerak: kosong bila 0 (baris yang hanya menggerakkan satu akun). */
 const Gerak = ({ v }) => (v && v !== 0 ? <Money v={v} /> : "");
 
+/** Rekening koran di HP: saldo awal, tiap gerak dengan saldo sesudahnya, saldo akhir. `gerak(r)` = [[nama, nilai], …]. */
+export function KartuRekening({ rows, dari, sampai, awal, akhir, gerak, saldo, labelSaldo, testId, perms, entityId, previewTypes = [] }) {
+  const ujung = (nama, tgl, nilai, id) => (
+    <div className="flex justify-between gap-2 border-b border-kn-divider py-2 text-fs-13" data-testid={`${testId}-${id}`}>
+      <span className="font-semibold">{nama} <span className="font-normal text-kn-text-2">{formatDate(tgl)}</span></span><b><Money v={nilai} /></b>
+    </div>
+  );
+  return (
+    <div data-testid={testId}>
+      {ujung("Saldo awal", dari, awal, "opening")}
+      {(rows || []).map((r) => (
+        <div key={`${r.je_id}:${r.doc_id}`} className="border-b border-kn-divider py-2" data-testid={`${testId}-row-${r.je_id}`}>
+          <p className="flex justify-between gap-2 text-fs-14">
+            <span className="min-w-0 truncate font-semibold text-kn-text">{previewTypes.includes(r.trace_type)
+              ? <DocLink docType={r.trace_type} docId={r.doc_id} number={r.doc_number} entityId={entityId} perms={perms} /> : r.doc_number || r.doc_label}</span>
+            <span className="shrink-0 text-fs-12 text-kn-text-2">{formatDate(r.date)}</span>
+          </p>
+          <p className="truncate text-fs-12 text-kn-text-2">{[r.doc_number && r.doc_label, r.description].filter(Boolean).join(" · ")}</p>
+          {gerak(r).filter(([, v]) => v && v !== 0).map(([nama, v]) => (
+            <p key={nama} className="flex justify-between gap-2 text-fs-13"><span className="text-kn-text-2">{nama}</span><Money v={v} /></p>
+          ))}
+          <p className="flex justify-between gap-2 text-fs-13"><span className="text-kn-text-2">{labelSaldo}</span><b><Money v={saldo(r)} /></b></p>
+        </div>
+      ))}
+      {ujung("Saldo akhir", sampai, akhir, "closing")}
+    </div>
+  );
+}
+
 export default function PartyStatementTable({ data, a, b, labelA, labelB, testId, perms, entityId, previewTypes = [] }) {
   const o = data?.opening || {};
   const c = data?.closing || {};
+  const hp = useIsMobile(640);
+  if (hp) {
+    return (
+      <KartuRekening testId={testId} rows={data.rows} dari={data.from} sampai={data.to} awal={o.bersih} akhir={c.bersih} labelSaldo="Posisi bersih"
+        gerak={(r) => [[labelA, r[a]], [labelB, r[b]]]} saldo={(r) => r.bersih} perms={perms} entityId={entityId} previewTypes={previewTypes} />
+    );
+  }
   return (
     <div className="table-wrap">
       <table className="data-table head-wrap" data-testid={testId}>

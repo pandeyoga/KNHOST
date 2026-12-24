@@ -5,8 +5,10 @@ Dipakai linimasa di jendela Jejak Dokumen dan menjadi bahan Kotak Kerja.
 
 SIAPA YANG MENCATAT
 1. `services/pintu_status.py` — pintu menulis status dokumen; mencatat status lama → baru pada tulisan yang sama.
-2. `sesudah_audit()` — jaring untuk dokumen baru dan untuk penulis status yang belum lewat pintu (daftarnya di garis dasar
-   INV-STATUS-01): bila status dokumen tidak sama dengan kejadian terakhirnya, selisihnya dicatat.
+2. `sesudah_audit()` — jaring untuk dokumen baru dan untuk status yang ditulis di luar pintu: bila status dokumen tidak sama
+   dengan kejadian terakhirnya, selisihnya dicatat. Nama pelakunya hanya disebut bila riwayat dokumen atau auditnya menyebut
+   perpindahan itu; tanpa bukti ditulis "tidak tercatat siapa" dan tandanya tetap ada. Orang yang kebetulan menyentuh
+   dokumennya sekarang bukan bukti.
 
 JANJI
 * Tidak pernah menggagalkan atau menahan aksi utama: tidak melempar kesalahan, batas waktu `BATAS_DETIK`, dan sesudah satu
@@ -28,9 +30,12 @@ import logging
 import time
 from collections import deque
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
+
+from bson.errors import BSONError
 
 import doc_status_registry as kamus
 from core_utils import now_iso
@@ -56,6 +61,13 @@ LAPOR_DIBUANG_HARI = 30
 _SEDANG: Dict[Tuple[str, str], int] = {}
 #: Jeda jaring audit sebelum memeriksa ulang bahwa sebuah perpindahan memang tidak dicatat siapa pun.
 MANTAP_DETIK = 0.5
+#: Pelaku yang memang tidak diketahui (berbeda dari kosong = pengguna permintaan yang sedang berjalan) + catatannya.
+TAK_DIKENAL: Dict[str, str] = {"id": "", "name": ""}
+TAK_TERCATAT = "tidak tercatat siapa"
+_ATAS_NAMA: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_kejadian_atas_nama", default=None)
+KOLOM_PEMBUAT = ("created_by_id", "created_by_name", "created_by")
+#: Isi barisnya sendiri yang tidak bisa disimpan (huruf rusak, bentuk aneh): tidak berguna dicoba lagi.
+ISI_RUSAK = (ValueError, TypeError, OverflowError, BSONError)
 #: Yang ingin tahu dokumen mana baru disentuh: `fn(koleksi, doc_id)`, sinkron dan cepat (kerjanya dijadwalkan sendiri).
 #: Diisi saat server menyala (G8-B `tugas_otomatis.pasang`); kosong di uji unit lain.
 PENDENGAR: List[Any] = []
@@ -65,10 +77,28 @@ def _koleksi():
     return db.doc_events
 
 
+@contextmanager
+def atas_nama(pelaku: Any) -> Iterator[None]:
+    """Pekerjaan terhenti yang diteruskan (`services/niat`): kejadiannya atas nama yang memulainya, bukan yang menekan
+    Lanjutkan. `pelaku` = dict akun atau nama; kosong = tidak mengubah apa pun."""
+    isi = pelaku if isinstance(pelaku, dict) else {"name": str(pelaku or "")}
+    tanda = _ATAS_NAMA.set(isi if isi.get("id") or isi.get("name") else _ATAS_NAMA.get())
+    try:
+        yield
+    finally:
+        _ATAS_NAMA.reset(tanda)
+
+
+def _konteks() -> Dict[str, Any]:
+    from request_context import get_actor
+    return _ATAS_NAMA.get() or get_actor() or {}
+
+
 def _aktor(aktor: Any) -> Dict[str, str]:
     """`aktor` boleh dict akun, nama, atau kosong (= pengguna permintaan yang sedang berjalan; tanpa itu = Sistem)."""
-    from request_context import get_actor
-    kini = get_actor() or {}
+    if aktor is TAK_DIKENAL:
+        return dict(TAK_DIKENAL)
+    kini = _konteks()
     if isinstance(aktor, dict) and (aktor.get("id") or aktor.get("name")):
         return {"id": str(aktor.get("id") or ""), "name": str(aktor.get("name") or aktor.get("email") or "")}
     nama = str(aktor or "") if not isinstance(aktor, dict) else ""
@@ -79,12 +109,12 @@ def _aktor(aktor: Any) -> Dict[str, str]:
 
 
 def _baris(jenis: str, dok: Dict[str, Any], kejadian: str, dari: Any, ke: Any, aktor: Any, pic_id: Optional[str],
-           tenggat: Optional[str], catatan: Optional[str]) -> Dict[str, Any]:
-    p, waktu = kamus.pemegang(jenis, dok), now_iso()
-    versi = str(dok.get("updated_at") or dok.get("version") or waktu)
+           tenggat: Optional[str], catatan: Optional[str], waktu: Optional[str] = None) -> Dict[str, Any]:
+    p, kini = kamus.pemegang(jenis, dok), now_iso()
+    versi = str(dok.get("updated_at") or dok.get("version") or kini)
     kunci = "|".join([jenis, str(dok.get("id") or ""), versi, kejadian, str(dari or ""), str(ke or "")])
     kid = "evt_" + hashlib.sha256(kunci.encode()).hexdigest()[:24]
-    return {"_id": kid, "id": kid, "at": waktu, "entity_id": dok.get("entity_id") or "",
+    return {"_id": kid, "id": kid, "at": waktu or kini, "entity_id": dok.get("entity_id") or "",
             "warehouse_id": p["warehouse_id"], "customer_id": str(dok.get("customer_id") or ""),
             "doc_type": jenis, "doc_id": str(dok.get("id") or ""), "doc_no": kamus.nomor(jenis, dok), "event": kejadian,
             "status_dari": str(dari or ""), "status_ke": str(ke or ""), "actor": _aktor(aktor),
@@ -98,18 +128,18 @@ async def _tulis(baris: Dict[str, Any]) -> None:
 
 async def catat_kejadian(jenis_dokumen: str, dokumen: Dict[str, Any], kejadian: str, dari: Any = "", ke: Any = "",
                          aktor: Any = None, pic_id: Optional[str] = None, tenggat: Optional[str] = None,
-                         catatan: Optional[str] = None) -> Optional[str]:
+                         catatan: Optional[str] = None, waktu: Optional[str] = None) -> Optional[str]:
     """Catat satu kejadian → id-nya; None = tidak dicatat (jenis tak dikenal, status tidak berubah, atau gagal).
 
     `dokumen` = isi dokumen SESUDAH kejadian (cukup kolom `kamus.kolom(jenis)`). `pic_id`/`tenggat` kosong = diambil dari
-    kolom dokumennya sendiri."""
+    kolom dokumennya sendiri. `waktu` kosong = sekarang."""
     baris: Dict[str, Any] = {}
     try:
         if jenis_dokumen not in kamus.JENIS or not (dokumen or {}).get("id"):
             return None
         if kejadian == "status" and str(dari or "") == str(ke or ""):
             return None
-        baris = _baris(jenis_dokumen, dokumen, kejadian, dari, ke, aktor, pic_id, tenggat, catatan)
+        baris = _baris(jenis_dokumen, dokumen, kejadian, dari, ke, aktor, pic_id, tenggat, catatan, waktu)
         if time.monotonic() < _JEDA["sampai"]:
             raise RuntimeError(_CATATAN["sebab"] or "pencatat sedang terganggu")
         await _tulis(baris)
@@ -129,28 +159,46 @@ def _kabari_pendengar(koleksi: str, doc_id: str) -> None:
 
 
 def _gagal(baris: Dict[str, Any], exc: BaseException) -> None:
+    """Antrekan baris yang gagal dan laporkan. Dipanggil di tengah aksi pengguna, jadi tidak pernah melempar."""
+    try:
+        _antrekan(baris, exc)
+    except Exception as lain:  # noqa: BLE001
+        log.error("[doc_events] kejadian %s tidak bisa diantrekan: %s", ascii(baris.get("doc_id")), lain)
+
+
+def _antrekan(baris: Dict[str, Any], exc: BaseException) -> None:
     sebab = str(exc) or type(exc).__name__
     _muat_berkas()   # antrean sebelum server menyala dibaca dulu, supaya salinannya tidak terhitung dua kali
     _CATATAN["gagal"] += 1
-    if time.monotonic() >= _JEDA["sampai"]:
+    rusak = isinstance(exc, ISI_RUSAK)
+    if not rusak and time.monotonic() >= _JEDA["sampai"]:
         _JEDA["sampai"] = time.monotonic() + JEDA_DETIK
-    _CATATAN.update(terakhir=now_iso(), sebab=sebab[:200])
+    _CATATAN.update(terakhir=now_iso(), sebab=_bersih(sebab)[:200])
     _CATATAN["contoh"].append(_sebutan(baris))
     nasib = "menunggu disusulkan"
-    if baris.get("_id") and len(_TERTUNDA) < BATAS_ANTREAN:
+    if not rusak and baris.get("_id") and len(_TERTUNDA) < BATAS_ANTREAN:
         _TERTUNDA.append(baris)
         _salin_ke_berkas(baris)
     else:
         nasib = "DIBUANG"
-        _CATATAN["dibuang"] += 1
-        _salin_ke_berkas({"dibuang": 1, "at": now_iso()})
+        _hitung_dibuang()
     log.error("[doc_events] kejadian %s %s (%s → %s) belum tercatat, %s: %s", baris.get("doc_type"), baris.get("doc_id"),
               baris.get("status_dari", ""), baris.get("status_ke", ""), nasib, sebab)
 
 
+def _hitung_dibuang() -> None:
+    _CATATAN["dibuang"] += 1
+    _salin_ke_berkas({"dibuang": 1, "at": now_iso()})
+
+
+def _bersih(teks: str) -> str:
+    """Huruf rusak diganti tanda tanya, supaya layar Kesehatan tetap terbuka."""
+    return teks.encode("utf-8", "replace").decode("utf-8")
+
+
 def _sebutan(baris: Dict[str, Any]) -> str:
-    return (f"{kamus.JENIS.get(baris.get('doc_type'), {}).get('label', baris.get('doc_type'))} "
-            f"{baris.get('doc_no') or baris.get('doc_id')}")
+    return _bersih(f"{kamus.JENIS.get(baris.get('doc_type'), {}).get('label', baris.get('doc_type'))} "
+                   f"{baris.get('doc_no') or baris.get('doc_id')}")
 
 
 # ─── Salinan antrean di disk ────────────────────────────────────────────────────────────────────────────────────────
@@ -164,15 +212,15 @@ def _salin_ke_berkas(isi: Dict[str, Any]) -> None:
         berkas = _berkas_antrean()
         berkas.parent.mkdir(parents=True, exist_ok=True)
         with berkas.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(isi, ensure_ascii=False, default=str) + "\n")
+            f.write(json.dumps(isi, default=str) + "\n")   # huruf rusak pun tersimpan: selain ASCII ditulis sebagai kode
         _BERKAS["berisi"] = True
-    except OSError as exc:   # disk bermasalah: antreannya tinggal di memori
+    except Exception as exc:  # noqa: BLE001 — disk atau isinya bermasalah: antreannya tinggal di memori
         log.warning("[doc_events] antrean tidak tersalin ke disk: %s", exc)
 
 
 def _muat_berkas() -> None:
     """Sekali sejak server menyala: baca antrean yang ditinggalkan server sebelumnya. Baris yang sama tidak menggandakan
-    kejadian (`_id` tetap); baris yang terpotong karena server mati saat menulis dilewati."""
+    kejadian (`_id` tetap); baris yang terpotong karena server mati saat menulis, atau isinya aneh, dilewati."""
     if _BERKAS["dimuat"]:
         return
     _BERKAS["dimuat"] = True
@@ -180,30 +228,32 @@ def _muat_berkas() -> None:
         teks = _berkas_antrean().read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return
-    except OSError as exc:
+    except Exception as exc:  # noqa: BLE001 — berkasnya tidak terbaca: mulai dari antrean kosong
         log.warning("[doc_events] antrean di disk tidak terbaca: %s", exc)
         return
     _BERKAS["berisi"] = True
     ada = {b["_id"] for b in _TERTUNDA}
     for satu in teks.splitlines():
         try:
-            isi = json.loads(satu)
-        except ValueError:
-            continue
-        if not isinstance(isi, dict):
-            continue
-        if isi.get("dibuang"):
-            if _berdekatan(isi.get("at"), now_iso(), LAPOR_DIBUANG_HARI * 86400):
-                _CATATAN["dibuang"] += int(isi["dibuang"])
-                _CATATAN["terakhir"] = max(_CATATAN["terakhir"], str(isi["at"]))
-        elif isi.get("_id") and isi.get("doc_type") in kamus.JENIS and isi["_id"] not in ada:
-            ada.add(isi["_id"])
-            _TERTUNDA.append(isi)
-            _CATATAN["gagal"] += 1
-            _CATATAN["terakhir"] = max(_CATATAN["terakhir"], str(isi.get("at") or ""))
-            _CATATAN["contoh"].append(_sebutan(isi))
+            _muat_baris(json.loads(satu), ada)
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError) as exc:
+            log.warning("[doc_events] satu baris antrean di disk dilewati: %s", exc)
     if _TERTUNDA:
         log.warning("[doc_events] %s kejadian dari sebelum server menyala menunggu disusulkan", len(_TERTUNDA))
+
+
+def _muat_baris(isi: Dict[str, Any], ada: set) -> None:
+    if isi.get("dibuang"):
+        if _berdekatan(isi.get("at"), now_iso(), LAPOR_DIBUANG_HARI * 86400):
+            _CATATAN["dibuang"] += int(isi["dibuang"])
+            _CATATAN["terakhir"] = max(_CATATAN["terakhir"], str(isi["at"]))
+    elif all(isinstance(isi.get(k), str) for k in ("_id", "doc_type", "doc_id", "at")) and isi["doc_type"] in kamus.JENIS \
+            and isi["_id"] not in ada:
+        ada.add(isi["_id"])
+        _TERTUNDA.append(isi)
+        _CATATAN["gagal"] += 1
+        _CATATAN["terakhir"] = max(_CATATAN["terakhir"], isi["at"])
+        _CATATAN["contoh"].append(_sebutan(isi))
 
 
 def _rapikan_berkas() -> None:
@@ -217,13 +267,14 @@ def _rapikan_berkas() -> None:
         else:
             _berkas_antrean().unlink(missing_ok=True)
         _BERKAS["berisi"] = False
-    except OSError as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("[doc_events] antrean di disk belum terhapus: %s", exc)
 
 
 async def susulkan() -> int:
     """Tulis ulang baris yang tadi gagal → jumlah yang berhasil. Berhenti pada kegagalan pertama (gangguan belum selesai).
-    Aman dijalankan bersamaan: tiap baris diambil dulu dari antrean, dan dikembalikan bila tidak jadi tertulis."""
+    Aman dijalankan bersamaan: tiap baris diambil dulu dari antrean, dan dikembalikan bila tidak jadi tertulis. Baris yang isinya
+    sendiri tidak bisa disimpan (huruf rusak) dibuang dan dihitung, supaya tidak menahan yang di belakangnya."""
     _muat_berkas()
     n = 0
     while _TERTUNDA:
@@ -231,6 +282,10 @@ async def susulkan() -> int:
         _DISUSULKAN.append(baris)
         try:
             await _tulis(baris)
+        except ISI_RUSAK as exc:
+            log.error("[doc_events] kejadian %s DIBUANG, isinya tidak bisa disimpan: %s", ascii(baris.get("doc_id")), exc)
+            _hitung_dibuang()
+            continue
         except BaseException as exc:  # noqa: BLE001 — tetap tertunda, dicoba lagi pada sapuan berikutnya
             _TERTUNDA.appendleft(baris)
             if not isinstance(exc, Exception):   # sapuannya dihentikan (server dimatikan)
@@ -268,13 +323,15 @@ _NAMA_AUDIT: Dict[str, str] = {
 }
 
 
-def sesudah_audit(entity_type: str, doc_id: str) -> None:
-    """Dipanggil `dependencies.audit()`: periksa di latar apakah status dokumennya berpindah tanpa tercatat."""
+def sesudah_audit(entity_type: str, doc_id: str, sebelum: Any = None, sesudah: Any = None, pelaku: str = "") -> None:
+    """Dipanggil `dependencies.audit()`: periksa di latar apakah status dokumennya berpindah tanpa tercatat. Isi auditnya
+    dibawa sebagai bukti (`_selisih`)."""
     koleksi = _NAMA_AUDIT.get(str(entity_type or ""))
     if not koleksi or not doc_id:
         return
     try:
-        asyncio.get_running_loop().create_task(_jaring(koleksi, str(doc_id)))
+        asyncio.get_running_loop().create_task(_jaring(koleksi, str(doc_id), {
+            "before": sebelum, "after": sesudah, "actor": pelaku}))
     except RuntimeError as exc:   # dipanggil skrip tanpa event loop
         log.debug("[doc_events] jaring dilewati: %s", exc)
 
@@ -293,29 +350,31 @@ def sedang_ditulis(koleksi: str, saring: Dict[str, Any]) -> Iterator[None]:
             del _SEDANG[kunci]
 
 
-async def _jaring(koleksi: str, doc_id: str) -> None:
+async def _jaring(koleksi: str, doc_id: str, audit: Optional[Dict[str, Any]] = None) -> None:
     try:
         await asyncio.sleep(0.3)   # audit kadang ditulis sebelum statusnya (sama dengan giliran notifikasi)
-        if not await selaraskan(koleksi, doc_id):   # tersentuh tanpa pindah status (mis. labdip ditolak, roll diambil)
+        if not await selaraskan(koleksi, doc_id, audit):   # tersentuh tanpa pindah status (mis. labdip ditolak, roll diambil)
             _kabari_pendengar(koleksi, doc_id)
     except Exception as exc:  # noqa: BLE001 — bekerja di latar; tidak ada yang menunggu hasilnya
         log.warning("[doc_events] jaring %s/%s gagal: %s", koleksi, doc_id, exc)
 
 
-async def selaraskan(koleksi: str, doc_id: str) -> Optional[str]:
+async def selaraskan(koleksi: str, doc_id: str, audit: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """Catat status dokumen bila belum sama dengan kejadian terakhirnya. Dokumen lama yang belum punya kejadian dicatat
-    sejak perpindahan berikutnya; riwayat sebelumnya dibaca dari `status_history`-nya.
+    sejak perpindahan berikutnya; riwayat sebelumnya dibaca dari `status_history`-nya. `audit` = {before, after, actor} dari
+    jejak audit yang memanggilnya.
 
     Orang lain bisa memindahkan dokumen yang sama selagi ini berjalan. Karena itu kejadian dibaca SEBELUM dokumennya, lalu
     dibaca lagi sesudah tidak ada tulisan pintu yang berjalan; selisihnya dicatat hanya bila tetap tidak ada yang
     mencatatnya."""
+    tercatat = None
     for _ in range(8):
         akhir = await _kejadian_akhir(koleksi, doc_id)
-        dok = await db[koleksi].find_one({"id": doc_id}, {"_id": 0, "status_history": 1, "created_at": 1,
-                                                          **{k: 1 for k in kamus.kolom_koleksi(koleksi)}})
-        beda = _selisih(koleksi, dok, akhir)
+        dok = await db[koleksi].find_one({"id": doc_id}, {"_id": 0, "status_history": 1, "created_at": 1, **{
+            k: 1 for k in (*KOLOM_PEMBUAT, *kamus.kolom_koleksi(koleksi))}})
+        beda = _selisih(koleksi, dok, akhir, audit or {})
         if not beda:
-            return None
+            return tercatat
         if any(b.get("doc_id") == doc_id for b in _TERTUNDA):   # sudah dicatat, hanya belum tertulis
             await susulkan()
         await asyncio.sleep(MANTAP_DETIK)
@@ -325,11 +384,13 @@ async def selaraskan(koleksi: str, doc_id: str) -> Optional[str]:
         if ((await _kejadian_akhir(koleksi, doc_id)) or {}).get("id") != (akhir or {}).get("id"):
             continue   # sudah tercatat: bandingkan lagi dari awal
         jenis = kamus.jenis_dari(koleksi, dok)
-        if beda[0] == "dibuat":
-            await _isi_pemegang(koleksi, jenis, dok)
-        kejadian, dari, ke, aktor, catatan = beda
-        return await catat_kejadian(jenis, dok, kejadian, dari, ke, aktor, catatan=catatan)
-    return None   # dokumennya terus bergerak; perpindahan berikutnya memeriksanya lagi
+        if beda["kejadian"] == "dibuat":
+            await _isi_pemegang(koleksi, jenis, dok, beda["aktor"])
+        baru = await catat_kejadian(jenis, dok, **beda)
+        if not baru:
+            return tercatat
+        tercatat = baru   # riwayat dokumennya bisa menyebut lebih dari satu perpindahan: bandingkan lagi
+    return tercatat   # dokumennya terus bergerak; perpindahan berikutnya memeriksanya lagi
 
 
 async def _kejadian_akhir(koleksi: str, doc_id: str) -> Optional[Dict[str, Any]]:
@@ -338,31 +399,129 @@ async def _kejadian_akhir(koleksi: str, doc_id: str) -> Optional[Dict[str, Any]]
     return _urutkan(baris[::-1])[-1] if baris else None
 
 
-def _selisih(koleksi: str, dok: Optional[Dict[str, Any]], akhir: Optional[Dict[str, Any]]) -> Optional[Tuple]:
-    """(kejadian, dari, ke, aktor, catatan) yang belum tercatat; None = catatannya sudah sama dengan dokumennya."""
+def _selisih(koleksi: str, dok: Optional[Dict[str, Any]], akhir: Optional[Dict[str, Any]],
+             audit: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Kejadian berikutnya yang belum tercatat (isian `catat_kejadian`); None = catatannya sudah sama dengan dokumennya.
+
+    Pelakunya berasal dari riwayat dokumen, dari audit yang menyebut perpindahannya, atau tidak diketahui. Yang tidak
+    diketahui ditulis tanpa status asal, jadi tetap bertanda `lubang` di linimasa."""
     jenis = kamus.jenis_dari(koleksi, dok)
     if not dok or not jenis:
         return None
-    kini = str(dok.get(kamus.JENIS[jenis]["field"]) or "")
-    riwayat = [r for r in dok.get("status_history") or [] if isinstance(r, dict) and r.get("status")]
-    # Riwayat dokumennya sendiri menyebut perpindahan ini, baru saja: pelaku dan catatannya diambil dari sana.
-    tahu = riwayat[-1] if riwayat and riwayat[-1]["status"] == kini and _baru_saja(riwayat[-1].get("timestamp")) else {}
-    if akhir:
-        if akhir["status_ke"] != kini:
-            return "status", akhir["status_ke"], kini, tahu.get("user"), tahu.get("note")
-        p = kamus.pemegang(jenis, dok)   # status tetap: pekerjaannya berpindah tangan, atau tenggatnya diubah
-        beda = "ditugaskan" if p["pic_id"] != akhir.get("pic_id") else "tenggat" if p["due_at"] != akhir.get("due_at") else ""
-        return (beda, kini, kini, None, None) if beda else None
-    if _baru_saja(dok.get("created_at")):
-        return "dibuat", "", kini, None, None
-    # Dokumen lama, kejadian pertama: status sebelumnya diambil dari riwayatnya sendiri bila perpindahannya baru saja.
-    return ("status", riwayat[-2]["status"], kini, tahu.get("user"), tahu.get("note")) if tahu and len(riwayat) > 1 else None
+    m, pindah = kamus.JENIS[jenis], _perpindahan(jenis, dok)
+    kini = str(dok.get(m["field"]) or "")
+    if not akhir:
+        if _baru_saja(dok.get("created_at")):
+            return {"kejadian": "dibuat", "ke": _status_awal(jenis, dok), "aktor": _pembuat(dok), "waktu": _iso(dok["created_at"])}
+        # Dokumen lama, kejadian pertama: dicatat bila riwayatnya sendiri menyebut perpindahan yang baru saja terjadi.
+        t = pindah[-1] if len(pindah) > 1 and pindah[-1]["ke"] == kini and _baru_saja(pindah[-1]["waktu"]) else None
+        return _dari_perpindahan(t, t["dari"]) if t else None
+    if akhir["status_ke"] != kini:
+        t = _sesudah_kejadian(pindah, akhir, kini)
+        if t:
+            return _dari_perpindahan(t, akhir["status_ke"] or t["dari"])
+        lama, baru = (audit.get(k) if isinstance(audit.get(k), dict) else {} for k in ("before", "after"))
+        dari = str(lama.get(m["field"]) or "")
+        if dari and dari != kini and str(baru.get(m["field"]) or "") == kini and audit.get("actor"):
+            return {"kejadian": "status", "dari": dari, "ke": kini, "aktor": audit["actor"]}
+        return {"kejadian": "status", "dari": "", "ke": kini, "aktor": TAK_DIKENAL, "catatan": TAK_TERCATAT}
+    p = kamus.pemegang(jenis, dok)   # status tetap: pekerjaannya berpindah tangan, atau tenggatnya diubah
+    for beda, kolom, tetap in (("ditugaskan", m["pic"], p["pic_id"] == (akhir.get("pic_id") or "")),
+                               ("tenggat", m["tenggat"], p["due_at"] == (akhir.get("due_at") or ""))):
+        if not tetap:
+            isi = audit.get("after")   # rincian yang menyebut kolomnya = bukti; dokumen utuh (ber-`id`) bukan
+            tahu = isinstance(isi, dict) and "id" not in isi and any(k in isi for k in kolom) and audit.get("actor")
+            return {"kejadian": beda, "dari": kini, "ke": kini, "aktor": tahu or TAK_DIKENAL,
+                    "catatan": "" if tahu else TAK_TERCATAT}
+    return None
 
 
-async def _isi_pemegang(koleksi: str, jenis: str, dok: Dict[str, Any]) -> None:
+def _dari_perpindahan(t: Dict[str, str], dari: str) -> Dict[str, Any]:
+    return {"kejadian": "status", "dari": dari, "ke": t["ke"], "aktor": t["pelaku"] or TAK_DIKENAL, "waktu": _iso(t["waktu"]),
+            "catatan": t["catatan"] or ("" if t["pelaku"] else TAK_TERCATAT)}
+
+
+def _perpindahan(jenis: str, dok: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Perpindahan yang disebut `status_history` dokumennya sendiri, urut. Dilewati: baris yang statusnya sama dengan baris
+    sebelumnya, dan keputusan lain yang ikut disimpan di sana (pesanan: `stage`, bukan status pesanannya)."""
+    out: List[Dict[str, str]] = []
+    for r in dok.get("status_history") or []:
+        if not isinstance(r, dict) or not r.get("status"):
+            continue
+        ke = str(r["status"])
+        if (out and out[-1]["ke"] == ke) or (r.get("stage") and ke not in kamus.JENIS[jenis]["status"]):
+            continue
+        out.append({"dari": out[-1]["ke"] if out else "", "ke": ke, "waktu": str(r.get("timestamp") or r.get("at") or ""),
+                    "pelaku": str(r.get("user") or r.get("actor") or ""), "catatan": str(r.get("note") or r.get("reason") or ""),
+                    "aksi": str(r.get("stage") or r.get("action") or "")})
+    return out
+
+
+def _sesudah_kejadian(pindah: List[Dict[str, str]], akhir: Dict[str, Any], kini: str) -> Optional[Dict[str, str]]:
+    """Perpindahan pertama sesudah kejadian terakhir menurut riwayat dokumennya; None bila riwayat itu tidak sampai ke status
+    sekarang."""
+    batas, hasil = _detik(akhir.get("at")), None
+    if not pindah or pindah[-1]["ke"] != kini or batas is None:
+        return None
+    for t in reversed(pindah):
+        w = _detik(t["waktu"])
+        if w is None or w <= batas or t["ke"] == akhir["status_ke"]:
+            break
+        hasil = t
+    return hasil
+
+
+def _saat_dibuat(dok: Dict[str, Any], awal: Dict[str, str], pembuat: set) -> bool:
+    """True bila baris pertama riwayatnya (`awal`) memang pembuatan dokumennya. Sebagian riwayat baru dimulai dari keputusan
+    pertama, kadang hanya beberapa detik sesudah dibuat."""
+    lahir = dok.get("created_at")
+    if lahir and not _berdekatan(awal["waktu"], lahir):
+        return False
+    if awal["aksi"] or awal["ke"] == "draft":
+        return awal["aksi"] in ("", "create")
+    return not lahir or (_berdekatan(awal["waktu"], lahir, 5) and (not pembuat or not awal["pelaku"] or awal["pelaku"] in pembuat))
+
+
+def _belum_diubah(dok: Dict[str, Any]) -> bool:
+    return not dok.get("updated_at") or _berdekatan(dok["updated_at"], dok.get("created_at"), 5)
+
+
+def _status_awal(jenis: str, dok: Dict[str, Any]) -> str:
+    """Status saat dokumen dibuat; "" bila tidak diketahui (dokumennya sudah diubah lagi sesudah dibuat)."""
+    pindah, kini = _perpindahan(jenis, dok), str(dok.get(kamus.JENIS[jenis]["field"]) or "")
+    if pindah:
+        return pindah[0]["ke"] if _saat_dibuat(dok, pindah[0], _sebutan_pembuat(dok)) else ""
+    return kini if kini == "draft" or _belum_diubah(dok) else ""
+
+
+def _pelaku_kini() -> set:
+    kini = _konteks()
+    return {str(kini[k]) for k in ("id", "name", "email") if kini.get(k)}
+
+
+def _sebutan_pembuat(dok: Dict[str, Any]) -> set:
+    """Id, nama, atau email pembuat yang tersimpan di dokumennya; bila ia pengguna yang sedang bekerja, ketiganya."""
+    lahir, kini = {str(dok[k]) for k in KOLOM_PEMBUAT if dok.get(k)}, _pelaku_kini()
+    return lahir | kini if lahir & kini else lahir
+
+
+def _pembuat(dok: Dict[str, Any]) -> Any:
+    """Pembuat menurut dokumennya; tanpa itu = pengguna yang sedang bekerja, hanya bila dokumennya belum diubah siapa pun."""
+    lahir = _sebutan_pembuat(dok)
+    if not lahir:
+        return None if _belum_diubah(dok) else TAK_DIKENAL
+    return None if lahir & _pelaku_kini() else _pembuat_tersimpan(dok)
+
+
+def _pembuat_tersimpan(dok: Dict[str, Any]) -> Dict[str, str]:
+    i, nama = str(dok.get("created_by_id") or ""), str(dok.get("created_by_name") or dok.get("created_by") or "")
+    return {"id": nama, "name": ""} if not i and nama.startswith(("user_", "usr_")) else {"id": i, "name": nama}
+
+
+async def _isi_pemegang(koleksi: str, jenis: str, dok: Dict[str, Any], pelaku: Any) -> None:
     """Dokumen baru yang dipegang pembuatnya tetapi hanya menyimpan namanya (pesanan khusus, sample, SPK makloon): simpan
     id akunnya di `pic_id`, supaya pekerjaannya bisa ditemukan. Dokumen lama tidak disentuh."""
-    pembuat = _aktor(None)["id"]
+    pembuat = _aktor(pelaku)["id"]
     if not pembuat or "created_by_id" not in kamus.JENIS[jenis]["pic"] or kamus.pemegang(jenis, dok)["pic_id"]:
         return
     r = await db[koleksi].update_one({"id": dok["id"], "pic_id": {"$in": [None, ""]}}, {"$set": {"pic_id": pembuat}})
@@ -370,12 +529,23 @@ async def _isi_pemegang(koleksi: str, jenis: str, dok: Dict[str, Any]) -> None:
         dok["pic_id"] = pembuat
 
 
-def _detik(waktu: Any) -> Optional[float]:
+def _waktu(teks: Any) -> Optional[datetime]:
     try:
-        w = datetime.fromisoformat(str(waktu).replace("Z", "+00:00"))
+        w = datetime.fromisoformat(str(teks).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return (w if w.tzinfo else w.replace(tzinfo=timezone.utc)).timestamp()
+    return w if w.tzinfo else w.replace(tzinfo=timezone.utc)
+
+
+def _detik(waktu: Any) -> Optional[float]:
+    w = _waktu(waktu)
+    return w and w.timestamp()
+
+
+def _iso(waktu: Any) -> Optional[str]:
+    """Waktu dalam bentuk `now_iso()` supaya urut dengan kejadian lain; None bila tidak terbaca."""
+    w = _waktu(waktu)
+    return w and w.astimezone(timezone.utc).isoformat()
 
 
 def _berdekatan(a: Any, b: Any, detik: float = 60) -> bool:
@@ -409,35 +579,26 @@ def _urutkan(baris: List[Dict[str, Any]], detik: float = 2) -> List[Dict[str, An
 
 
 # ─── Linimasa satu dokumen ──────────────────────────────────────────────────────────────────────────────────────────
-def _dari_riwayat(jenis: str, dok: Dict[str, Any], sebelum: str) -> List[Dict[str, Any]]:
-    """Kejadian dari `status_history` dokumen untuk masa sebelum catatan `doc_events` pertamanya (tanpa disalin). Baris
-    pertamanya disebut "dibuat" hanya bila waktunya memang waktu dokumen dibuat: sebagian riwayat baru mulai belakangan."""
+def _dari_riwayat(jenis: str, dok: Dict[str, Any], sebelum: str, pembuat: set) -> List[Dict[str, Any]]:
+    """Kejadian dari `status_history` dokumen untuk masa sebelum catatan `doc_events` pertamanya (tanpa disalin)."""
     out: List[Dict[str, Any]] = []
-    lalu = ""
-    lahir = dok.get("created_at")
-    for r in dok.get("status_history") or []:
-        if not isinstance(r, dict) or not r.get("status"):
-            continue
-        waktu = str(r.get("timestamp") or r.get("at") or "")
-        if sebelum and waktu >= sebelum:
+    for t in _perpindahan(jenis, dok):
+        if sebelum and t["waktu"] >= sebelum:
             break
-        ke = str(r["status"])
-        if ke != lalu:
-            awal = not out and (not lahir or _berdekatan(waktu, lahir))
-            out.append({"at": waktu, "event": "dibuat" if awal else "status", "status_dari": lalu, "status_ke": ke,
-                        "actor": {"id": "", "name": str(r.get("user") or r.get("actor") or "")},
-                        "note": str(r.get("note") or r.get("reason") or "")})
-        lalu = ke
+        awal = not out and _saat_dibuat(dok, t, pembuat)
+        out.append({"at": t["waktu"], "event": "dibuat" if awal else "status", "status_dari": t["dari"], "status_ke": t["ke"],
+                    "actor": {"id": "", "name": t["pelaku"]}, "note": t["catatan"]})
     return out
 
 
 def _tandai_lubang(semua: List[Dict[str, Any]]) -> None:
-    """`lubang` = kejadian ini tidak menyambung dengan yang sebelumnya: status asalnya bukan status akhir kejadian lalu."""
-    lalu: Optional[str] = None
+    """`lubang` = terbukti ada perpindahan yang tidak tercatat: status akhir kejadian lalu diketahui, dan kejadian ini tidak
+    berangkat dari sana."""
+    lalu = ""
     for b in semua:
         dari, ke = str(b.get("status_dari") or ""), str(b.get("status_ke") or "")
         berstatus = bool(dari or ke) or b["event"] in ("dibuat", "status")
-        b["lubang"] = berstatus and lalu is not None and (dari != lalu or not dari)
+        b["lubang"] = berstatus and bool(lalu) and (dari or ke) != lalu
         if berstatus:
             lalu = ke
 
@@ -447,7 +608,9 @@ async def linimasa(jenis: str, dok: Dict[str, Any], batas: int = 200) -> Dict[st
     m = kamus.JENIS[jenis]
     baris = await _koleksi().find({"doc_type": jenis, "doc_id": dok["id"]}, {"_id": 0}).sort("at", -1).limit(batas).to_list(batas)
     baris = _urutkan(baris[::-1])
-    awal = _dari_riwayat(jenis, dok, baris[0]["at"] if baris else "")
+    lahir = [dok.get(k) for k in KOLOM_PEMBUAT]
+    nama = await _nama_akun(lahir) if dok.get("status_history") else {}
+    awal = _dari_riwayat(jenis, dok, baris[0]["at"] if baris else "", {str(x) for x in (*lahir, *nama.values()) if x})
     if awal and baris and awal[-1]["status_ke"] == baris[0]["status_ke"] and baris[0]["event"] == "status":
         awal.pop()   # perpindahan yang sama ditulis dua-duanya (riwayat dokumen sedetik lebih dulu)
     elif awal and baris and baris[0]["event"] == "dibuat":
@@ -458,8 +621,8 @@ async def linimasa(jenis: str, dok: Dict[str, Any], batas: int = 200) -> Dict[st
         # langsung. Selain itu kosong, tidak ditebak dari statusnya sekarang.
         dekat = _berdekatan(dok["created_at"], semua[0]["at"]) if semua else _baru_saja(dok["created_at"])
         semua.insert(0, {"at": str(dok["created_at"]), "event": "dibuat", "status_dari": "",
-                         "status_ke": "" if not dekat else semua[0]["status_dari"] if semua else str(dok.get(m["field"]) or ""),
-                         "actor": {"id": "", "name": str(dok.get("created_by") or "")}, "note": ""})
+                         "status_ke": "" if not dekat else semua[0]["status_dari"] if semua else _status_awal(jenis, dok),
+                         "actor": _pembuat_tersimpan(dok), "note": ""})
     _tandai_lubang(semua)
     nama = await _nama_akun([b["actor"].get("name") or b["actor"].get("id") for b in semua])
     p = kamus.pemegang(jenis, dok)

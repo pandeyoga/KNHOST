@@ -252,6 +252,7 @@ def test_daftar_pelanggan_untuk_harga_khusus_hp_hanya_milik_sales_plus_walk_in()
 
 
 def test_keep_tidak_memuat_sample_dan_so_od_terkonfirmasi_otomatis():
+    # G5-C (keputusan pemilik Des 2026) — daftar ini kini bernama "belum diverifikasi"; Keep = barang yang ditahan.
     from services import sales_p04_service as p04
     ent = f"ent_uji_{uuid.uuid4().hex[:6]}"
     base_so = {"entity_id": ent, "customer_name": "Uji", "created_at": "2026-10-22T01:00:00+00:00", "items": []}
@@ -263,7 +264,7 @@ def test_keep_tidak_memuat_sample_dan_so_od_terkonfirmasi_otomatis():
         async def go(_db):
             return await p04.keep_pending({"entity_id": ent}, ent)
         out = _run(["services.sales_p04_service"], go)
-        assert [k["number"] for k in out["keep"]] == ["KEEP-BIASA"], out["keep"]
+        assert [k["number"] for k in out["belum_verifikasi"]] == ["KEEP-BIASA"], out["belum_verifikasi"]
     finally:
         DB.sales_orders.delete_many({"entity_id": ent})
 

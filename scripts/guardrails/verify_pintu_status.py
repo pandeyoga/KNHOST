@@ -10,7 +10,7 @@ APA YANG DIPERIKSA (statik, tanpa basis data):
   1. `db.<koleksi terdaftar>.update_one/update_many/find_one_and_update/bulk_write` yang `$set`-nya memuat status dokumen
      (langsung, lewat variabel, `finish_set(...)`, atau lewat isian pemanggil yang tidak terbaca) di luar pintu → dihitung
      per berkas; jumlahnya hanya boleh TURUN (`baselines/pintu_status.json`).
-  2. Nama koleksi pada setiap panggilan `pintu_status.tulis/ambil/tulis_banyak` ada di kamus (`KOLEKSI` atau
+  2. Nama koleksi pada setiap panggilan `pintu_status.tulis/ambil/tulis_banyak/ganti` ada di kamus (`KOLEKSI` atau
      `TANPA_KEJADIAN`), juga bila datang lewat parameter fungsi: nilai bawaannya dan semua pemanggil yang mengisinya
      diperiksa. Nama yang tidak terbaca = merah (dulu opname RFID gagal karena nama yang datang dari pemanggil).
   3. `frontend/src/utils/kamusStatus.json` = hasil `scripts/buat_kamus_status.py` (kamus server `doc_status_registry`).
@@ -172,7 +172,7 @@ def semua() -> Dict[str, List[Tuple[int, str, str]]]:
 
 
 # ─── Nama koleksi yang diberikan ke pintu ───────────────────────────────────────────────────────────────────────────
-PINTU = {"tulis", "ambil", "tulis_banyak"}
+PINTU = {"tulis", "ambil", "tulis_banyak", "ganti"}
 
 
 def _berkas_backend() -> Dict[str, str]:
@@ -297,6 +297,7 @@ def self_test() -> int:
          'KOL = "visit_plans"\n' + P + 'await db[KOL].update_one({"id": x}, {"$set": {"status": "batal"}})', 1),
         ("prospek: tahap = statusnya → merah", P + 'await db.crm_leads.update_one({"id": x}, {"$set": {"stage": "won"}})', 1),
         ("lewat pintu → hijau", P + 'await pintu.tulis("sales_orders", {"id": x}, {"$set": {"status": "done"}})', 0),
+        ("dokumen diganti utuh → merah", P + 'await db.makloon_orders.replace_one({"id": x}, isi)', 1),
     ]
     gagal = 0
     for nama, src, harap in kasus:
@@ -307,6 +308,7 @@ def self_test() -> int:
     for nama, src, harap in [
         ("pintu: koleksi terdaftar → hijau", 'async def f():\n    await pintu_status.tulis("sales_orders", {}, {})', 0),
         ("pintu: koleksi asing → merah", 'async def f():\n    await pintu_status.ambil("rfid_x", {}, {})', 1),
+        ("pintu: ganti utuh, koleksi asing → merah", 'async def f():\n    await pintu_status.ganti("rfid_x", {}, {})', 1),
         ("pintu: parameter berbawaan benar → hijau", T, 0),
         ("pintu: parameter diisi nama asing → merah", T + 'async def f():\n    await g(kol="rfid_x")', 1),
         ("pintu: parameter diteruskan dua tingkat → merah",

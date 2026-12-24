@@ -265,6 +265,8 @@ from routers import stock_figures as _stock_figures  # noqa: E402 — FIX-2 dua 
 app.include_router(_stock_figures.router)
 from routers import movement_report as _movement_report  # noqa: E402 — ADAPTASI P2 laporan mutasi & kartu stok
 app.include_router(_movement_report.router)
+from routers import hp_gudang as _hp_gudang  # noqa: E402 — G3-B kartu roll & jumlah pekerjaan HP gudang
+app.include_router(_hp_gudang.router)
 app.include_router(_so_override.router)
 app.include_router(_order_changes.router)
 from routers import gl_mappings as _gl_mappings  # noqa: E402 — GL-01 pemetaan akun terpusat

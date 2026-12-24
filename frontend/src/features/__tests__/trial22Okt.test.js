@@ -150,7 +150,7 @@ test("E10: ringkasan — harga normal → diminta, dua total berlabel, batas boo
   expect(q("order-release-total-normal").textContent).toMatch(/66\.600\.000/);
   // 500 yd × (120.000 − 105.000) = 7,5 jt (sebelum PPN) × rasio grand/total 1,11 = 8.325.000
   expect(q("order-release-total-requested").textContent).toMatch(/58\.275\.000/);
-  expect(q("order-release-booking").textContent).toMatch(/Booking stok berakhir/);
+  expect(q("order-release-booking").textContent).toMatch(/Barang ditahan sampai/);
   expect(q("order-release-step-review").textContent).toMatch(/Diperiksa Rina/);
   act(() => root.unmount());
 });
