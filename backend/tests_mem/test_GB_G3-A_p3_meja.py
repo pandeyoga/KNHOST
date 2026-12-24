@@ -1,0 +1,127 @@
+"""G3-A putaran 3 — meja kerja petugas gudang mengikuti GUDANGNYA: Meja Saya, Kotak Kerja, dan Meja Gudang memuat pekerjaan
+semua PT di gudang tempat ia bekerja dan tidak memuat pekerjaan gudang lain (sama dengan daftar tugas gudang).
+
+Kode dokumen: `<jenis>_<pt>_<tempat>`; pt k = KSC (penugasan petugas), n = Kanda (bukan); tempat a = gudangnya, b = gudang
+lain, x = gudangnya belum diketahui.
+"""
+from __future__ import annotations
+
+import pytest
+
+from core_utils import now_iso
+
+pytestmark = pytest.mark.anyio
+KSC, KANDA = "ent_ksc", "ent_kanda"
+A, B = "wh_g3m_a", "wh_g3m_b"
+PT, TEMPAT = {"k": KSC, "n": KANDA}, {"a": A, "b": B, "x": ""}
+#: yang wajib tampil untuk petugas gudang A (KSC): semua PT di gudang A, dan dokumen KSC yang gudangnya belum diketahui
+DI_A = {"k_a", "n_a"}
+MILIKNYA = {"k_a", "n_a", "k_x"}
+
+
+@pytest.fixture(scope="module")
+async def m(db, akun, sesi, klien, kepala_admin):
+    from services import location_scope
+    from services.config_resolver import set_value
+    await set_value("wms.location_scope_enforced", True, scope_type="global", actor="Uji", reason="uji meja gudang")
+    location_scope.invalidate()
+    await db.warehouses.insert_many([{"id": w, "name": f"Gudang {w[-1].upper()}", "code": w.upper(), "site_id": f"site_{w}", "active": True,
+                                      "is_active": True, "sharing_mode": "shared", "entity_ids": []} for w in (A, B)])
+    w = now_iso()
+    for p, ent in PT.items():
+        for t, wh in TEMPAT.items():
+            k = f"{p}_{t}"
+            dasar = {"entity_id": ent, "created_at": w, "updated_at": w}
+            po = {**dasar, "id": f"po_{k}", "po_number": f"PO-{k}", "supplier_name": "Pemasok", "status": "pending",
+                  "items": [{"quantity": 10, "unit": "meter"}], "grand_total": 1000}
+            await db.purchase_orders.insert_one({**po, **({"warehouse_id": wh} if wh else {})})
+            await db.sales_returns.insert_one({**dasar, "id": f"rt_{k}", "number": f"RT-{k}", "status": "approved", "customer_name": "Toko",
+                                               "items": [{"roll_ids": [f"rr_{k}"]}]})
+            await db.sales_returns.insert_one({
+                **dasar, "id": f"rq_{k}", "number": f"RQ-{k}", "status": "approved", "flow": "qc2", "customer_name": "Toko",
+                "goods_stage": "at_warehouse" if wh else "with_holder", "items": [{"roll_ids": [f"rs_{k}"]}],
+                "roll_locations": {f"rs_{k}": {"stage": "received", "warehouse_id": wh} if wh else {"stage": "with_holder"}}})
+            await db.inspections.insert_one({**dasar, "id": f"in_{k}", "number": f"IN-{k}", "status": "draft", "kind": "random_check",
+                                             "lines": [{"roll_id": f"ri_{k}"}]})
+            await db.sales_orders.insert_one({**dasar, "id": f"so_{k}", "number": f"SO-{k}", "status": "confirmed", "customer_name": "Toko",
+                                              "qc_request": {"mode": "full", "status": "waiting"}})
+            if not wh:
+                continue
+            for r, extra in (("rr", {"return_id": f"rt_{k}"}), ("rs", {"return_id": f"rq_{k}"}), ("ri", {}),
+                             ("ro", {"reserved_ref": {"type": "sales_order", "id": f"so_{k}"}})):
+                await db.inventory_rolls.insert_one({"id": f"{r}_{k}", "roll_no": f"{r}-{k}", "warehouse_id": wh, "owner_entity_id": ent,
+                                                     "entity_id": ent, "status": "available", "length_remaining": 5, **extra})
+            tugas = {**dasar, "warehouse_id": wh, "warehouse_name": wh, "customer_name": "Toko", "quantity": 5, "unit": "meter"}
+            await db.wms_tasks.insert_many([
+                {**tugas, "id": f"tk_{k}", "flow_type": "outbound", "status": "picking", "order_id": f"so_{k}", "order_number": f"SO-{k}"},
+                {**tugas, "id": f"te_{k}", "flow_type": "outbound", "status": "escalated", "escalation": {"reason": "kurang"}},
+                {**tugas, "id": f"tp_{k}", "flow_type": "outbound", "status": "created", "task_subtype": "sample_cut", "picked_qty": 0}])
+            await db.shipments.insert_one({**dasar, "id": f"sj_{k}", "shipment_no": f"SJ-{k}", "status": "dispatched", "warehouse_id": wh, "qty": 5})
+            await db.warehouse_transfers.insert_one({**dasar, "id": f"tr_{k}", "code": f"TR-{k}", "status": "waiting_approval",
+                                                     "source_warehouse_id": wh, "dest_warehouse_id": wh, "items": []})
+            await db.logistics_deliveries.insert_one({**dasar, "id": f"lg_{k}", "number": f"LG-{k}", "status": "failed", "shipment_ids": [f"sj_{k}"]})
+    r = await klien.post("/api/access/roles", headers=kepala_admin, json={
+        "label": "Pemantau Gudang Per PT", "description": "peran uji", "base_role": "", "traits": {"lingkup_kerja": "pt"},
+        "permissions": {"wms": ["view", "scan"], "purchase_order": ["view"]}})
+    assert r.status_code == 200, r.text[:300]
+    petugas = await akun("warehouse", entitas=(KSC,))
+    await db.users.update_one({"id": petugas["id"]}, {"$set": {"location_warehouse_ids": [A]}})
+    yield {"petugas": await sesi(petugas), "kepala": await sesi(await akun("warehouse_admin", entitas=(KSC,))),
+           "per_pt": await sesi(await akun(r.json()["id"], entitas=(KSC,)))}
+    await set_value("wms.location_scope_enforced", False, scope_type="global", actor="Uji", reason="uji meja gudang")
+    location_scope.invalidate()
+
+
+async def _antrean(klien, h: dict, url: str, **params) -> dict:
+    """{id antrean: {kode dokumen uji}}"""
+    r = await klien.get(url, headers=h, params=params)
+    assert r.status_code == 200, r.text[:300]
+    return {q["id"]: {x["ref_id"].split("_", 1)[1] for x in q["rows"] if x["ref_id"][-4:-3] == "_" and x["ref_id"][-3:] in KODE}
+            for q in r.json()["queues"]}
+
+
+KODE = {f"{p}_{t}" for p in PT for t in TEMPAT}
+
+
+@pytest.mark.parametrize("url", ["/api/desks/me", "/api/kerja/kotak"])
+@pytest.mark.parametrize("pt", [KSC, "all"])
+async def test_meja_saya_mengikuti_gudang(klien, m, url, pt):
+    q = await _antrean(klien, {**m["petugas"], "X-Entity-Id": pt}, url)
+    for antrean in ("tugas_wms", "eskalasi_keputusan", "sampel_potong"):
+        assert q.get(antrean, DI_A) == DI_A, (antrean, q.get(antrean))
+    assert q["tugas_wms"] == DI_A
+    assert q["po_terima"] == MILIKNYA and q["retur_terima_qc"] == MILIKNYA, q
+
+
+async def test_meja_sama_dengan_daftar_tugas(klien, m):
+    r = await klien.get("/api/wms/tasks", headers=m["petugas"])
+    assert r.status_code == 200, r.text[:300]
+    isi = r.json()
+    daftar = {t["id"][3:] for t in (isi if isinstance(isi, list) else isi.get("items") or isi.get("tasks")) if t["id"].startswith("tk_")}
+    assert (await _antrean(klien, m["petugas"], "/api/desks/me"))["tugas_wms"] == daftar == DI_A
+
+
+async def test_meja_gudang_mengikuti_gudang(klien, m):
+    q = await _antrean(klien, m["petugas"], "/api/warehouse-admin/desk")
+    for antrean in ("sj_belum_diangkut", "outbound", "logistik"):
+        assert q[antrean] == DI_A, (antrean, q[antrean])
+    for antrean in ("inbound", "retur_terima_qc", "retur_qc2_menunggu_kiriman", "spk", "qc_pesanan"):
+        assert q[antrean] == MILIKNYA, (antrean, q[antrean])
+
+
+@pytest.mark.parametrize("url", ["/api/desks/me", "/api/kerja/kotak", "/api/warehouse-admin/desk"])
+async def test_saringan_pt_tetap_bisa_dipakai(klien, m, url):
+    """Memilih satu PT di layar menyaring, juga untuk PT di luar penugasannya: yang tampil tetap hanya gudangnya."""
+    antrean = "outbound" if "admin" in url else "tugas_wms"
+    for pt, kode in ((KANDA, "n_a"), (KSC, "k_a")):
+        assert (await _antrean(klien, m["petugas"], url, entity_id=pt))[antrean] == {kode}, pt
+
+
+async def test_akun_lain_tidak_berubah(klien, m):
+    semua = {"k_a", "k_b", "n_a", "n_b"}
+    q = await _antrean(klien, m["kepala"], "/api/desks/me")
+    assert q.get("tugas_wms", semua) == semua and q["eskalasi_keputusan"] == semua, q
+    q = await _antrean(klien, m["kepala"], "/api/warehouse-admin/desk")
+    assert q["outbound"] == semua and q["persetujuan_gudang"] == semua and q["inbound"] == KODE
+    q = await _antrean(klien, m["per_pt"], "/api/warehouse-admin/desk")
+    assert q["outbound"] == {"k_a", "k_b"}, "peran per PT: PT penugasannya, gudang mana pun"

@@ -366,7 +366,8 @@ def _task_qty(t: Dict[str, Any]) -> str:
 
 
 async def warehouse_queues(scope, ids) -> List[Dict[str, Any]]:
-    sq = _scope_q(scope, ids)
+    from services.lingkup_gudang import saring_antrean   # G3-A — pekerjaan semua PT di gudangnya
+    sq, sq_po = await saring_antrean(scope, "wms_tasks"), await saring_antrean(scope, "purchase_orders")
     # KN-D07 — status yang NYATA ditulis mesin tugas gudang (created/scheduled/picking/packing/
     # staging/escalated/qc_check/put_away/receiving/partially_shipped); 'pending' tidak pernah ada.
     # M30 — `escalated` keluar dari antrean kerja (petugas tidak bisa memutusnya) → kartu "Perlu keputusan".
@@ -374,7 +375,7 @@ async def warehouse_queues(scope, ids) -> List[Dict[str, Any]]:
                                                               "qc_check", "put_away", "receiving",
                                                               "partially_shipped"]},
                                       "task_subtype": {"$ne": "sample_cut"}})
-    po = await _find("purchase_orders", {**sq, "status": {"$in": ["pending", "receiving"]}})
+    po = await _find("purchase_orders", {**sq_po, "status": {"$in": ["pending", "receiving"]}})
     samples = await _find("wms_tasks", {**sq, "task_subtype": "sample_cut", "status": {"$in": ["created", "picking"]}, "picked_qty": {"$in": [0, 0.0, None]}})
     # F-10 — SO bertermin CBD/DP yang belum dibayar: baris diberi lencana "tertahan bayar" + kekurangannya.
     from services import dispatch_payment_gate as _gate
@@ -427,7 +428,8 @@ async def return_receipt_qc_queue(scope, owner: str = "warehouse") -> Dict[str, 
     retur Gudang/QC (F-11-layar). Tanpa nilai uang; terlama di atas."""
     from services.return_operator_view import LIST_STATES
     # RQC-T10 — retur qc2: `approved` = menunggu Finance, QC di Rancamalang → antrean qc2 Meja Gudang (`return_qc2_desk`)
-    docs = await _find("sales_returns", {**_scope_q(scope, []), "status": {"$in": list(LIST_STATES)}, "flow": {"$ne": "qc2"}})
+    from services.lingkup_gudang import saring_antrean
+    docs = await _find("sales_returns", {**await saring_antrean(scope, "sales_returns"), "status": {"$in": list(LIST_STATES)}, "flow": {"$ne": "qc2"}})
     rows = []
     for r in docs:
         step, act = _return_step(r)
@@ -523,7 +525,8 @@ def _queue_allowed(q: Dict[str, Any], perms: Dict[str, List[str]]) -> bool:
 
 async def escalation_queue(scope, ids) -> Dict[str, Any]:
     """M30 — tugas gudang yang dieskalasi petugas (qty tidak sesuai dll.), menunggu keputusan pemegang `wms.approve`."""
-    sq = _scope_q(scope, ids)
+    from services.lingkup_gudang import saring_antrean
+    sq = await saring_antrean(scope, "wms_tasks")
     tasks = await _find("wms_tasks", {**sq, "status": "escalated"})
     flow = {"inbound": "Barang masuk", "outbound": "Barang keluar"}
     return _queue(
