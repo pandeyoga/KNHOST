@@ -32,7 +32,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   InterCompanyTransfers, EscalationManagement, TaxInvoices, TaxOutputRecon, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
-  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, DasborPenjualan, PenjualanSayaView, EkatalogView, TodoView, ClientDatasetImportView,
+  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, DasborPenjualan, PenjualanSayaView, EtalaseView, EkatalogView, TodoView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
   AmendmentReasonsPanel, IncentiveSetupView, IncentiveRulesView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
@@ -442,6 +442,7 @@ export default function AppViewRouter(props) {
       {activeView === "todo-tasks" && <TodoView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "sales-dashboard" && <DasborPenjualan user={user} />}
       {activeView === "my-sales" && <PenjualanSayaView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "etalase" && <EtalaseView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "ekatalog" && <EkatalogView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "keep-pending" && <KeepPendingPanel selectedEntity={selectedEntity} onOpenDocument={openDocument} testPrefix="kp-page" />}
       {activeView === "internal-requests" && <InternalRequestsView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}

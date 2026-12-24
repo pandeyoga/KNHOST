@@ -35,13 +35,16 @@ def public_product(product, actor, *, manage=False):
     return out
 
 
-async def template_for(actor, template_id, *, manage=False):
+async def template_for(actor, template_id, *, manage=False, pustaka=None):
+    """`pustaka` = Pustaka Warna yang sudah dibaca pemanggil (`warna_varian.pustaka`), supaya daftar induk membacanya sekali."""
     template = await db.product_templates.find_one(visible_query(actor, {"id": template_id}), {"_id": 0})
     if not template:
         raise HTTPException(404, "Induk produk tidak ditemukan.")
     children = await db.products.find(visible_query(actor, {"template_id": template_id}), {"_id": 0}).sort("sku", 1).to_list(10000)
     if not children and not manage:
         raise HTTPException(404, "Induk produk tidak ditemukan.")
+    from services.warna_varian import pasang_warna
+    await pasang_warna(children, pustaka)
     out = public_product(template, actor, manage=manage)
     out['variants'] = [public_product(p, actor, manage=manage) for p in children]
     out['variant_count'] = len(children)

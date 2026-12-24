@@ -1,6 +1,7 @@
 /** SpecialOrderItemsEditor — L03 LN-030: beberapa item per Pesanan Khusus, masing-masing dengan sumber desainnya. */
 import { Plus, Trash2 } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
+import TitikWarna from "../../components/TitikWarna";
 import { Field } from "../rnd/RndField";
 
 export const SOURCE_OPTS = [
@@ -85,7 +86,10 @@ function ItemRow({ it, idx, upd, toggle, templates, artworks, colors, unitOption
         </Field>
         <Field label="Warna target">
           <KNSelect data-testid={`od-item-color-${n}`} className="field" value={it.color_id} searchable
-            options={[{ value: "", label: "— belum ada / warna baru —" }, ...colors.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))]}
+            options={[{ value: "", label: "— belum ada / warna baru —" }, ...colors.map((c) => ({
+              value: c.id, label: `${c.code} · ${c.name}`,
+              render: <span className="flex min-w-0 items-center gap-2"><TitikWarna hex={c.hex || ""} nama={c.name} ukuran={12} /><span className="min-w-0 truncate">{c.code} · {c.name}</span></span>,
+            }))]}
             onValueChange={(v) => upd(idx, "color_id", v)} />
         </Field>
         <Field label="Jumlah *"><input className="field" type="number" min="0" data-testid={`od-item-qty-${n}`} value={it.quantity} onChange={(e) => upd(idx, "quantity", e.target.value)} /></Field>

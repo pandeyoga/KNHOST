@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { X, Plus, Minus, ShoppingBag, Printer, Layers, Scissors } from "lucide-react";
 import { formatCurrency, formatQty } from "../utils/formatters";
-import StockFigures from "./StockFigures";
-import { variantLabel, mergedLineTotal, ownStockText } from "../utils/variants";
+import { variantLabel, mergedLineTotal } from "../utils/variants";
 import ProductColorTriad from "./ProductColorTriad";
 import VariantAxisPicker from "./VariantAxisPicker";
 import { ProductGallery } from "./ProductGallery";
@@ -15,12 +14,13 @@ import { pickPrice, sourceMeta } from "../hooks/useEffectivePrices";
 import { sampleLimit, clampSampleQty, canSample } from "../utils/sampleOrder";
 import SampleKindChooser from "./SampleKindChooser";
 import SalesStockSummary from "./SalesStockSummary";
+import StokSales, { bisaPesanDatang, useAngkaStok } from "./StokSales";
 
 /**
  * ProductQuickView — popup (desktop) detail produk + pemilih varian.
  * SALES REVAMP V2:
  *  - Mode "Per Yard" (qty) ATAU "Beli per Roll" (pilih roll spesifik, FEFO + paginasi).
- *  - Inventory POS = TOTAL GLOBAL saja (tanpa breakdown per gudang/lot/entitas).
+ *  - G5-B: stok = tiga angka PT penjual (Tersedia, Dipesan, Akan datang bebas) dengan rincian per kota (StokSales).
  * Satuan FIXED ke base_unit (F2 UoM SSOT). z-[140].
  *
  * FASE F — varian yang belum dirilis ke produksi tidak bisa ditambahkan; alasannya
@@ -57,6 +57,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   );
 
   const axisMode = variants.length > 1;
+  const stok = useAngkaStok(open ? selected : null, { city, customerId, entityId });
 
   if (!open || !group || !variants.length) return null;
 
@@ -67,17 +68,17 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
     ? Number(special.price) : Number(selected?.price || 0);
   const priceSrc = special ? sourceMeta(special.source) : null;
   const avail = Number(selected?.available_qty || 0);
-  const reserved = Number(selected?.reserved_qty || 0);
   const rollCount = Number(selected?.roll_count || 0);
-  const ownName = selected?.stock_entity_name || "";
   // F3 — deskripsi ikut varian terpilih; fallback ke deskripsi grup (rep).
   const description = selected ? (selected.description || group.description || "").trim() : "";
   // FIX-2 (B3a STK-10) — status stok dari server (ambang K-04 `stock_availability.LOW_STOCK_QTY`), dulu ≤ 40 di sini.
   const srvState = selected?.stock_figures?.global?.state;
   const availState = srvState ? ({ habis: "habis", rendah: "low", ada: "ready" }[srvState] || "ready")
     : (avail <= 0 ? "habis" : "ready");
-  const availPill = { habis: "status-cancelled", low: "status-waiting_approval", ready: "status-confirmed" }[availState];
-  const availLabel = { habis: "Habis", low: "Stok rendah", ready: "Tersedia" }[availState];
+  // Grup masih punya stok tetapi PT penjual tidak: jangan tulis "Tersedia" di atas angka 0.
+  const diPtLain = availState !== "habis" && stok.sales && stok.sales.tersedia.qty <= 0;
+  const availPill = diPtLain ? "status-waiting_approval" : { habis: "status-cancelled", low: "status-waiting_approval", ready: "status-confirmed" }[availState];
+  const availLabel = diPtLain ? "Ada di PT lain" : { habis: "Habis", low: "Stok rendah", ready: "Tersedia" }[availState];
   const lineTotal = special ? unitPrice * (Number(qty) || 0) : mergedLineTotal(selected, qty, unitPrice);
   const isSampleKind = orderKind === "sample";
   const sampleable = canSample(selected);
@@ -96,6 +97,12 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   };
   // FASE F — varian terpilih belum sah dijual?
   const blocked = !selected || blocksOrder(selected, rndEnforcement);
+  // G5-B (S11) — stok kurang tetapi ada kedatangan yang belum terikat: pesan jumlah penuh, kekurangannya menjadi "Menunggu
+  // barang" (jalur Pending yang sama di checkout). Sample dipotong dari roll yang ada, jadi tidak lewat jalur ini.
+  const dariDatang = !blocked && !isSampleKind && bisaPesanDatang(stok, qty);
+  // Genapkan roll hanya masuk akal bila PT penjual sendiri punya stok; stok PT lain dipenuhi lewat pesanan (Pending/antar-PT).
+  const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
+  const pesanDatang = () => { onAdd(selected, qty, baseUnit); onClose(); };
   const chooseVariant = v => { setSelectedId(v?.id || null); setMode("qty"); setShowReconcile(false); setShowLabel(false); };
 
   return (
@@ -119,33 +126,15 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               <ProductGallery product={selected} testId="quickview-gallery" compact />
               {selected && <span data-testid="quickview-stock-status" className={`status-pill ${availPill} absolute left-2 top-2`}>{availLabel}</span>}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 content-start">
-              <Stat label={ownName ? "Tersedia grup" : "Tersedia"} value={selected ? `${formatQty(avail)} ${baseUnit}` : "—"} tone="#126E2C" testId="quickview-available" />
-              <Stat label={ownName ? "Roll grup" : "Roll"} value={selected ? `${rollCount} roll` : "—"} tone="#1C1C1E" testId="quickview-roll-count" />
-              <Stat label="Dipesan" value={selected ? `${formatQty(reserved)} ${baseUnit}` : "—"} tone="#6B219A" testId="quickview-reserved" />
-              {/* F1b — kotak harga menampilkan harga EFEKTIF pelanggan; kalau berbeda dari
-                  harga umum, lencana di bawah menjelaskan asalnya. Dulu kotak ini selalu
-                  harga umum sehingga satu popup memperlihatkan dua harga berbeda. */}
-              <Stat label={`Harga/${baseUnit}`}
-                value={selected ? formatCurrency(unitPrice) : "—"}
-                tone={special && special.price != null && Number(special.price) !== Number(selected?.price || 0) ? "#0058CC" : "#1C1C1E"}
-                small testId="quickview-base-price" />
+            <div className="grid content-start gap-2">
+              {/* F1b — harga EFEKTIF pelanggan; kalau berbeda dari harga umum, lencana di bawah menjelaskan asalnya. */}
+              <p data-testid="quickview-base-price" className={`text-fs-20 font-semibold tabular-nums ${special && special.price != null && Number(special.price) !== Number(selected?.price || 0) ? "text-kn-action" : "text-kn-text"}`}>
+                {selected ? formatCurrency(unitPrice) : "–"}{selected && <span className="text-fs-12 font-normal text-kn-text-2"> per {baseUnit}</span>}
+              </p>
+              {selected?.id && <SalesStockSummary productId={selected.id} entityId={entityId} hanyaBs />}
             </div>
           </div>
-          {/* FIX-2 — dua angka {LOKAL, GLOBAL} varian terpilih; klik → rincian per lokasi/PT/status/akan datang/ATP. */}
-          {selected?.stock_figures && (
-            <StockFigures testId="quickview-stock-figures" unit={selected.stock_figures.unit || baseUnit}
-              local={selected.stock_figures.local} global={selected.stock_figures.global}
-              localLabel={selected.stock_scope_label || ownName || "Cakupan saya"} globalLabel="Total grup (semua PT)"
-              productIds={[selected.id]} />
-          )}
-          {/* Trial 22 Okt (B6) — stok PT penjual vs grup: angka grup termasuk stok PT lain (dipenuhi lewat Admin Sales). */}
-          {ownName && !selected?.stock_figures && (
-            <p data-testid="quickview-own-stock" className="text-[11px] text-[#6B6B73]">
-              Stok {ownName}: <b className={Number(selected.entity_available_qty || 0) > 0 ? "text-[#126E2C]" : "text-[#A8221A]"}>{ownStockText(selected.entity_available_qty, selected.entity_roll_count, baseUnit)}</b>
-              {avail > Number(selected.entity_available_qty || 0) && " — selebihnya stok PT lain di grup; pemenuhannya diatur Admin Sales."}
-            </p>
-          )}
+          {selected && <StokSales key={selected.id} stok={stok} testId="quickview-stok" onPesanDatang={dariDatang ? pesanDatang : undefined} />}
 
           {/* Pemilih varian — M0: dua sumbu terpisah (Warna + Grade) */}
           {axisMode ? (
@@ -190,7 +179,6 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
             <span data-testid="quickview-sku" className="font-semibold text-[#0058CC]">{selected?.sku || "—"}</span>{selected && ` · ${selected.color || ""} • ${selected.motif || ""} ${selected.grade ? ` • Grade ${selected.grade}` : ""}`}
           </p>
           {selected?.id && <ProductColorTriad product={selected} compact />}
-          {selected?.id && <SalesStockSummary productId={selected.id} entityId={entityId} />}
           {selected?.base_fabric_name && (
             <p data-testid="quickview-base-fabric" className="text-[11px] text-[#6B6B73]">Kain dasar: <b className="text-[#1C1C1E]">{selected.base_fabric_name}</b></p>
           )}
@@ -302,12 +290,12 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
                   <Scissors size={15} /> {!sampleable ? "Benang tidak bisa disampel" : avail <= 0 ? "Stok Habis" : `Tambah Sample (${qty} ${baseUnit})`}
                 </button>
               ) : (
-                <button data-testid="quickview-add-button" className="primary-button flex-1 justify-center py-2.5" disabled={avail <= 0 || blocked} onClick={() => {
-                  if (blocked || avail <= 0) return;
-                  if (rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+                <button data-testid="quickview-add-button" className="primary-button flex-1 justify-center py-2.5" disabled={(avail <= 0 && !dariDatang) || blocked} onClick={() => {
+                  if (blocked || (avail <= 0 && !dariDatang)) return;
+                  if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
                   else { onAdd(selected, qty, baseUnit); onClose(); }
                 }}>
-                  <ShoppingBag size={15} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual" : avail <= 0 ? "Stok Habis" : "Tambah ke Keranjang"}
+                  <ShoppingBag size={15} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual" : avail > 0 ? "Tambah ke Keranjang" : dariDatang ? "Pesan dari yang akan datang" : "Stok Habis"}
                 </button>
               )}
               <button data-testid="quickview-print-button" className="secondary-button px-3" disabled={!selected} onClick={() => setShowLabel(true)} aria-label="Cetak Label"><Printer size={15} /></button>
@@ -339,15 +327,6 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           }}
         />}
       </div>
-    </div>
-  );
-}
-
-function Stat({ label, value, tone, testId, small }) {
-  return (
-    <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2">
-      <p className="text-[9.5px] font-bold uppercase text-[#6B6B73]">{label}</p>
-      <p data-testid={testId} className={`${small ? "text-[12px]" : "text-[15px]"} font-bold leading-tight`} style={{ color: tone }}>{value}</p>
     </div>
   );
 }

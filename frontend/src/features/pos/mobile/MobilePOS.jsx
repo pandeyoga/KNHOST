@@ -2,8 +2,7 @@ import { useMemo, useState } from "react";
 import { Search, ShoppingCart, Smartphone, PackageX } from "lucide-react";
 import { MobileProductCard } from "./MobileProductCard";
 import { MobileCartSheet } from "./MobileCartSheet";
-import { PosBestSellers } from "../PosBestSellers";
-import { PosFeatured } from "../PosHighlightStrips";   // UAT 24 Okt (P12)
+import { DeretanEtalase } from "../PosHighlightStrips";
 import { PosSubstitutesSheet } from "../PosSubstitutesSheet";
 import { formatCurrency } from "../../../utils/formatters";
 import { SupersedeHintList, localSupersedeHints } from "../../../components/SupersedeHint";   // PREP-A
@@ -85,8 +84,7 @@ export function MobilePOS({
 
         {/* Catalog grid */}
         <div className="px-4 pb-28">
-          {!loading && <PosFeatured entityId={entityId} onAdd={onAdd} />}
-          {!loading && <PosBestSellers entityId={entityId} onAdd={onAdd} />}
+          {!loading && <DeretanEtalase entityId={entityId} onAdd={onAdd} />}
           {loading ? (
             <div className="grid grid-cols-2 gap-2.5">
               {Array.from({ length: 6 }).map((_, i) => (

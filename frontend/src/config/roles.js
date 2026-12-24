@@ -322,7 +322,7 @@ export const ROLE_NAV = {
       "rnd-hub", "rnd-specs", "rnd-samples", "rnd-revalidation", "rnd-labdip", "rnd-handfeel", "rnd-proofing", "rnd-reports",
       "designer-hub", "design-requests", "rnd-designs", "cs-design-gallery",
       // produk & harga
-      "penjualan", "products-pricing", "md-products", "product-templates", "md-categories", "color-library", "md-uoms",
+      "penjualan", "products-pricing", "md-products", "product-templates", "md-categories", "color-library", "md-uoms", "etalase",
       "cs-price-list", "products-pricing", "sales-orders", "orders", "internal-prices",
       // UAT 24 Okt (P7) — Perbaikan roll (repair / celup ulang) — satu-satunya tab Operasi Gudang untuk MD
       "wms-operations", "repair-orders",

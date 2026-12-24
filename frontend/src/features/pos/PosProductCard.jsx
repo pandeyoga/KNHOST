@@ -6,6 +6,7 @@ import { displaySku, maskedSkuTitle } from "./skuDisplay";
 import { hargaKartu } from "./hargaKartu";
 import StockFigures, { figuresForGroup } from "../../components/StockFigures";
 import { variantLabel } from "../../utils/variants";
+import TitikWarna, { DeretWarna } from "../../components/TitikWarna";
 
 /**
  * EPIC-VAR — kartu produk POS (group-aware & ringkas).
@@ -19,8 +20,8 @@ import { variantLabel } from "../../utils/variants";
 export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnforcement = "block", siteStock = null, siteName = "", city = "" }) {
   const rep = group.base;
   const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
-  const incRestock = group.variants.reduce((s, v) => s + Number(v.incoming_restock_qty || 0), 0);
-  const incSo = group.variants.reduce((s, v) => s + Number(v.incoming_so_qty || 0), 0);
+  // G5-B (S11) — hanya bagian yang belum terikat pesanan; yang terikat ada di rincian stok.
+  const datangBebas = group.variants.reduce((s, v) => s + Number(v.entity_incoming_free_qty ?? v.incoming_restock_qty ?? 0), 0);
   // FIX-2 (B1 UI-06/UI-40, B3a STK-10/STK-13) — dua angka {LOKAL, GLOBAL} dari satu layanan; ambang "stok rendah"
   // dari server (dulu ≤ 40 diketik di sini, server < 100). Tombol jual mati hanya bila GLOBAL habis.
   const fig = figuresForGroup(group, { siteStock, siteName, entityName: group.stockEntityName });
@@ -88,7 +89,10 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
           </span>
         )}
         <h3 data-testid={`product-name-${rep.id}`} className="mt-0.5 text-[14px] font-semibold leading-tight line-clamp-2">{group.name}</h3>
-        <p className="mt-0.5 text-[11px] text-[#6B6B73] line-clamp-1">{group.isMulti ? `${group.variants.length} pilihan ${rep.grade ? "warna/grade" : "warna"}` : `${rep.category} • ${rep.color}`}</p>
+        <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-fs-12 text-kn-text-2">
+          {group.isMulti ? <DeretWarna barang={group.variants} testId={`product-warna-${rep.id}`} /> : <TitikWarna barang={rep} testId={`product-warna-${rep.id}`} />}
+          <span className="truncate">{group.isMulti ? `${group.variants.length} pilihan ${rep.grade ? "warna/grade" : "warna"}` : [rep.category, rep.color].filter(Boolean).join(", ")}</span>
+        </p>
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <p data-testid={`product-price-${rep.id}`} className="text-[14px] font-bold tabular-nums text-[#1C1C1E]">
@@ -107,11 +111,9 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
           local={fig.local} global={fig.global} localLabel={fig.localLabel} globalLabel="Total grup (semua PT)"
           productIds={group.variants.map((v) => v.id)} city={city}
           productLabels={Object.fromEntries(group.variants.map((v) => [v.id, variantLabel(v)]))} />
-        {(incRestock > 0 || incSo > 0) && (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {incRestock > 0 && <span data-testid={`product-incoming-restock-${rep.id}`} title="Barang datang untuk stok — boleh dijanjikan ke pelanggan" className="inline-flex rounded-full bg-[#E8F1FF] px-2 py-0.5 text-[10px] font-semibold text-[#0058CC]">Datang restock: {formatQty(incRestock)} {rep.base_unit || "meter"}</span>}
-            {incSo > 0 && <span data-testid={`product-incoming-so-${rep.id}`} title="Barang datang yang sudah terikat pesanan — tidak bisa dijanjikan lagi" className="inline-flex rounded-full bg-[#F2F2F7] px-2 py-0.5 text-[10px] font-semibold text-[#6B6B73]">Datang utk SO: {formatQty(incSo)} {rep.base_unit || "meter"}</span>}
-          </div>
+        {datangBebas > 0 && (
+          <p data-testid={`product-incoming-restock-${rep.id}`} title="Barang yang sedang datang dan belum terikat pesanan"
+            className="mt-1 text-fs-12 text-kn-action">Akan datang, masih bebas: {formatQty(datangBebas)} {rep.base_unit || "meter"}</p>
         )}
         {makloonQty > 0 && (
           <p data-testid={`product-makloon-reserved-${rep.id}`} className="mt-1 inline-flex rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[10px] font-semibold text-[#9A5B00]"
@@ -140,8 +142,8 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
               </button>
             </>
           ) : (
-            <button data-testid={`add-to-cart-button-${rep.id}`} className="primary-button w-full" data-orderable="true" disabled={availState === "habis"} onClick={() => open(true)}>
-              <Plus size={13} /> {group.isMulti ? "Pilih Varian & Detail" : "Lihat Detail & Tambah"}
+            <button data-testid={`add-to-cart-button-${rep.id}`} className="primary-button w-full" data-orderable="true" disabled={availState === "habis" && !datangBebas} onClick={() => open(true)}>
+              <Plus size={13} /> {availState === "habis" && datangBebas > 0 ? "Pesan dari yang akan datang" : group.isMulti ? "Pilih Varian & Detail" : "Lihat Detail & Tambah"}
             </button>
           )}
         </div>

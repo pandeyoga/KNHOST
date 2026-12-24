@@ -4,6 +4,7 @@ import { sourceMeta } from "../../hooks/useEffectivePrices";
 import { FulfillmentInfo } from "../../components/FulfillmentInfo";
 import { SampleLineFields } from "./SampleLineFields";
 import { sampleLimit, canSample } from "../../utils/sampleOrder";
+import TitikWarna from "../../components/TitikWarna";
 
 /**
  * Kartu satu item di Checkout step-2 (Term & Lot). Dipisah dari CheckoutDrawer
@@ -43,6 +44,9 @@ export function CheckoutItemCard({
         <div className="min-w-0">
           <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">{item.product.sku}</p>
           <p data-testid={`cart-item-name-${pid}`} className="text-[12.5px] font-semibold truncate">{item.product.name}</p>
+          {item.product.color && (
+            <p className="flex items-center gap-1 text-fs-12 text-kn-text-2"><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color}</p>
+          )}
           {showSource && (
             <p data-testid={`cart-item-special-${pid}`}
               className="mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold"
@@ -115,12 +119,12 @@ export function CheckoutItemCard({
   );
 }
 
-/** Baris label→nilai untuk panel review (footer gelap) checkout. */
+/** Baris label→nilai untuk kartu ringkasan checkout. */
 export function Row({ label, value, muted = false }) {
   return (
     <div className="flex items-center justify-between">
-      <span className={muted ? "text-white/50" : "text-white/80"}>{label}</span>
-      <span className={muted ? "text-white/50" : "font-semibold"}>{value}</span>
+      <span className="text-kn-text-2">{label}</span>
+      <span className={`tabular-nums ${muted ? "text-kn-text-2" : "font-semibold"}`}>{value}</span>
     </div>
   );
 }
