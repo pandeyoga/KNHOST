@@ -65,6 +65,9 @@ NOTE_BUCKETS = (BUCKET_KOREKSI, BUCKET_TANGGUH)
 CAPPED_SOURCES = ("sales_return", "sales_return_roll", "amendment")
 #: sumber yang nilainya mengurangi nilai efektif pendapatan pesanan (`gl_service.order_effective_totals`)
 EFFECTIVE_SOURCES = ("amendment",)
+#: G6-C — nota retur: pembagian uangnya (potong tagihan / tunai / saldo) ditentukan rencana returnya, dan jurnal serta
+#: refundnya memakai angka itu; potongannya tidak boleh berkurang sendiri (`SisaTagihanBerubah`)
+SUMBER_RETUR = ("sales_return", "sales_return_roll")
 #: lama kunci penerbitan per pesanan (batas teknis: proses yang terhenti tidak mengunci pesanan selamanya)
 _KUNCI_DETIK = 30
 _KUNCI_COBA, _KUNCI_JEDA = 80, 0.05
@@ -78,6 +81,17 @@ class CreditNoteError(HTTPException):
 
     def __init__(self, detail: str, status_code: int = 409):
         super().__init__(status_code=status_code, detail=detail)
+
+
+class SisaTagihanBerubah(CreditNoteError):
+    """G6-C — sisa tagihan pesanan sudah lebih kecil daripada potongan yang direncanakan nota retur. Tidak ada yang
+    ditulis; pembuat rencananya menghitung ulang pembagiannya (sisanya ke refund/saldo) lalu menuntaskan nota yang sama."""
+
+    def __init__(self, note: Dict[str, Any], order: Dict[str, Any], potong: float, sisa: float):
+        super().__init__(f"Sisa tagihan {_nomor(order)} tinggal {rupiah(sisa)}, kurang dari potongan nota "
+                         f"{note.get('number', '')} sebesar {rupiah(potong)}. Tagihannya belum dipotong; muat ulang lalu "
+                         "proses lagi supaya kelebihannya masuk ke refund atau saldo.")
+        self.potong, self.sisa = potong, sisa
 
 
 # ── Pembaca bentuk (data lama tanpa migrasi) ──────────────────────────────────────────────────────────────────────────
@@ -432,7 +446,9 @@ async def _tandai(note_id: str, step: str, value: str, extra: Optional[Dict[str,
 
 
 async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> Tuple[str, Dict[str, Any]]:
-    """→ (penanda, field tambahan). Nota kredit: baris `payments[]`; nota debit: baris tagihan tambahan."""
+    """→ (penanda, field tambahan). Nota kredit: baris `payments[]`; nota debit: baris tagihan tambahan.
+    Nota retur (`SUMBER_RETUR`) yang rencananya melebihi sisa tagihan → `SisaTagihanBerubah`: jurnal dan refund retur
+    memakai angka rencana, jadi memotong lebih sedikit diam-diam membuat uang pelanggan hilang (G6-C)."""
     from services import ar_allocation_service as aas
     nid, src = note["id"], note_source(note)
     if note_kind(note) == "debit_note":
@@ -462,18 +478,48 @@ async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> T
             continue
         pid = aas.payment_id("nota_kredit", nid, order["id"], seq)
         cur = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order
-        if not any(p.get("id") == pid for p in cur.get("payments") or []):
-            amount = round(min(amount, outstanding(cur)), 2)   # sisa tagihan berubah sejak rencana dibuat
+        baris = next((p for p in cur.get("payments") or [] if p.get("id") == pid), None)
+        if baris:   # sudah dipotong pada percobaan sebelumnya: nominal yang benar-benar tercatat
+            amount = round(float(baris.get("amount") or 0), 2)
+        else:
+            sisa = outstanding(cur)   # sisa tagihan bisa berubah sejak rencana dibuat
+            if src in SUMBER_RETUR and amount > sisa + EPS:
+                raise SisaTagihanBerubah(note, cur, amount, sisa)
+            amount = round(min(amount, sisa), 2)
             if amount <= EPS:
                 continue
-        await aas.allocate(kind="nota_kredit", order_id=order["id"], amount=amount, source_id=nid,
-                           source_number=note.get("number", ""),
-                           customer_id=note.get("customer_id") or order.get("customer_id") or "",
-                           entity_id=note.get("entity_id") or order.get("entity_id") or "", date=now_iso(),
-                           actor=_nama(actor), method="credit_note", seq=seq,
-                           extra={"gl_bucket": bucket} if bucket else None)
+        try:
+            await aas.allocate(kind="nota_kredit", order_id=order["id"], amount=amount, source_id=nid,
+                               source_number=note.get("number", ""),
+                               customer_id=note.get("customer_id") or order.get("customer_id") or "",
+                               entity_id=note.get("entity_id") or order.get("entity_id") or "", date=now_iso(),
+                               actor=_nama(actor), method="credit_note", seq=seq,
+                               extra={"gl_bucket": bucket} if bucket else None)
+        except HTTPException as exc:
+            kini = await _pesanan(order["id"])   # pembayaran lain masuk tepat di sela periksa dan tulis
+            if src in SUMBER_RETUR and amount > outstanding(kini) + EPS:
+                raise SisaTagihanBerubah(note, kini, amount, outstanding(kini)) from exc
+            raise
         applied = round(applied + amount, 2)
     return ("done" if applied > EPS else "skipped"), {"ar_applied": applied}
+
+
+async def ubah_potongan_retur(note_id: str, potong: float, extra: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-C — pembagian uang nota retur dihitung ulang (`allocation_amount` + field penjelasnya) selama jurnalnya belum
+    terbit. Nilai notanya sendiri tidak berubah; tagihan yang sudah terpotong nota ini tidak dipotong lagi. → nota."""
+    note = await _nota(note_id)
+    langkah = _effects_of(note)["allocation"]
+    if note_source(note) not in SUMBER_RETUR:
+        raise CreditNoteError(f"Nota {note.get('number')} bukan nota retur.")
+    res = await pintu_status.tulis(
+        "credit_notes", {"id": note_id, "gl_status": {"$ne": "posted"}, "effects.journal": {"$ne": "done"},
+                         "effects.allocation": langkah if langkah == "done" else {"$ne": "done"}},
+        {"$set": {**{k: v for k, v in extra.items() if k not in _FIELD_INTI},
+                  "allocation_amount": round(float(potong or 0), 2),
+                  "effects.allocation": "done" if langkah == "done" else "pending", "updated_at": now_iso()}})
+    if not res.matched_count:
+        raise CreditNoteError(f"Nota {note.get('number')} baru saja dituntaskan orang lain. Muat ulang.")
+    return await _nota(note_id)
 
 
 async def due_date_of(note: Dict[str, Any], order: Dict[str, Any]) -> str:

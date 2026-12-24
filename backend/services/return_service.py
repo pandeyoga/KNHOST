@@ -11,6 +11,9 @@ import functools
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException
+
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, rupiah, next_doc_number
@@ -24,6 +27,7 @@ from services import return_state as st
 from services import sales_return_transition as _srt   # FIX-6 — CAS + status_history status retur
 from services import return_journey_service as _journey   # L08 LN-081 / F-12 — gerbang penerimaan QC
 from services import qc_inspection_service as qc
+from services.kunci_uang_retur import uang_retur_terkunci
 from services import grade_service   # Fase A · PS-09 — SSOT perubahan grade roll
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 import domain_registry as _dr        # Fase A · PS-02 — snapshot domain roll
@@ -403,6 +407,46 @@ async def _source_bill_split(ret: Dict[str, Any], order: Dict[str, Any], settlem
     return False, 0.0
 
 
+def _pesan_galat(exc: Exception, bawaan: str) -> str:
+    """Sebab yang bisa dibaca orang: galat aplikasi apa adanya; galat tak terduga (rinciannya di log) → `bawaan`."""
+    d = getattr(exc, "detail", "")
+    d = d.get("message") if isinstance(d, dict) else d
+    return f"{str(d or bawaan).rstrip('. ')}."
+
+
+async def _nota_retur_utuh(ret: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Nota Kredit hidup penyelesaian per barang retur ini — juga yang terbit tetapi belum sempat dicatat di returnya."""
+    if ret.get("credit_note_id"):
+        cn = await db.credit_notes.find_one({"id": ret["credit_note_id"], "status": {"$ne": "void"}}, {"_id": 0})
+        if cn:
+            return cn
+    return await db.credit_notes.find_one({"return_id": ret["id"], "settlement_id": {"$exists": False},
+                                           "status": {"$ne": "void"}}, {"_id": 0})
+
+
+async def _tuntaskan_nota(ret: Dict[str, Any], cn: Dict[str, Any], actor: Any, refund_account_id: str = "") -> Dict[str, Any]:
+    """G6-C — `credit_note_service.settle`; bila sisa tagihannya sudah lebih kecil dari rencana nota, pembagiannya dihitung
+    ulang dulu: kelebihannya mengikuti pilihan nota (tunai / saldo); nota "kurangi piutang" → saldo pelanggan."""
+    from services import credit_note_service as cns
+    for sisa_coba in (2, 1, 0):
+        try:
+            return await cns.settle(cn["id"], actor)
+        except cns.SisaTagihanBerubah as exc:
+            if not sisa_coba:
+                raise
+            gross = round(float(cn.get("gross_amount") or 0), 2)
+            ubah: Dict[str, Any] = {"excess_amount": round(gross - exc.sisa, 2), "bill_scope": "source_order"}
+            if cn.get("settlement") in ("ar", "nego"):
+                ubah["settlement"] = "store_credit"
+            elif cn.get("settlement") == "cash":   # tunai baru muncul: rekeningnya harus sah sebelum apa pun ditulis
+                from services import cash_ledger as _cl
+                ubah["refund_account_id"] = (await _cl.periksa_rekening(
+                    ret.get("entity_id", ""), cn.get("refund_account_id") or refund_account_id,
+                    _cl.cash_type_for(cn.get("refund_account_code") or "")))["account_id"]
+            cn = await cns.ubah_potongan_retur(cn["id"], exc.sisa, ubah)
+    return cn
+
+
 async def _create_credit_note_and_post_gl(
     ret: Dict[str, Any],
     items: List[Dict] = None,
@@ -420,11 +464,11 @@ async def _create_credit_note_and_post_gl(
                        None → deteksi dari metode bayar order.
 
     Nilai retur dari harga efektif baris SO (PK-32: harga asal + koreksi nota yang sudah terbit); HPP dari potret biaya
-    surat jalan (PK-27). Bila return sudah punya credit_note_id → kembalikan yang ada (idempotent)."""
-    if ret.get("credit_note_id"):
-        existing = await db.credit_notes.find_one({"id": ret["credit_note_id"]}, {"_id": 0})
-        if existing:
-            return existing
+    surat jalan (PK-27). Retur yang sudah punya nota → langkah nota itu yang belum tuntas diteruskan (aman diulang)."""
+    existing = await _nota_retur_utuh(ret)
+    if existing:   # G6-C — nota yang terputus di percobaan sebelumnya dituntaskan, bukan hanya dikembalikan
+        return await _tuntaskan_nota(ret, existing, ret.get("settled_by") or existing.get("created_by") or "system",
+                                     refund_account_id)
 
     from services import credit_note_service as cns
     fig = await _cn_figures(ret, items, post_stock)
@@ -466,7 +510,7 @@ async def _create_credit_note_and_post_gl(
         {"id": ret["id"]},
         {"$set": {"credit_note_id": cn["id"], "credit_note_number": cn_number,
                   "credit_note_amount": gross, "updated_at": now_iso()}})
-    cn = await cns.settle(cn["id"], extra["created_by"])
+    cn = await _tuntaskan_nota(ret, cn, extra["created_by"], refund_account_id)
     # FASE G-4 / E-9 — TAUTAN DI TITIK LAHIR. Nota kredit retur dulu hanya tertaut
     # lewat backfill `doc_refs_service.backfill()` yang jalan saat seed, jadi nota
     # kredit yang lahir di produksi menjadi **dokumen yatim** sampai seed berikutnya
@@ -1840,6 +1884,7 @@ async def preview_settlement(return_id: str, outcome: str, item_decisions: List[
                       else "Harga transaksi neto SO asal × qty diselesaikan; PPN mengikuti rasio PPN SO asal")}
 
 
+@uang_retur_terkunci
 async def settle_return(return_id: str, actor: str, outcome: str,
                         item_decisions: List[Dict] = None, notes: str = "",
                         return_warehouse_id: str = "", refund_account_code: str = "",
@@ -1880,17 +1925,30 @@ async def settle_return(return_id: str, actor: str, outcome: str,
         return ret
     st.assert_transition(ret["status"], target)
     # PK-20 — refund TUNAI: rekening penerima diperiksa SEBELUM stok / nota kredit / jurnal (tanpa tulisan). Bagian
-    # tunai dibaca dari pratinjau yang memakai fungsi hitung yang sama dengan penyelesaian.
-    try:
-        _pv = await preview_settlement(return_id, outcome, item_decisions, nego_payout, refund_account_code,
-                                       refund_account_id)
-    except Exception:  # noqa: BLE001 — pratinjau gagal: kas diperiksa lagi saat dibuat (jalur `cash_failed`)
-        _pv = {}
-    if float(_pv.get("gross_amount") or 0) > 0 and not ret.get("credit_note_id"):
-        # PK-32 (FX-12) — batas total nota kredit pesanan diperiksa SEBELUM stok / klaim (409 tanpa tulisan)
-        from services import credit_note_service as _cns
-        await _cns.assert_cap({"id": ret["order_id"]}, float(_pv["gross_amount"]))
-    if sum(float(x.get("amount") or 0) for x in (_pv.get("split") or []) if x.get("kind") == "cash") > 0:
+    # tunai dibaca dari pratinjau yang memakai fungsi hitung yang sama dengan penyelesaian; retur yang notanya sudah
+    # terbit di percobaan sebelumnya (G6-C) memakai angka nota itu.
+    nota = await _nota_retur_utuh(ret)
+    if nota:
+        if ret.get("outcome") and ret["outcome"] != outcome:   # percobaan pertama sudah menerbitkan nota untuk pilihan lain
+            raise HTTPException(status_code=409, detail=(
+                f"Nota kredit {nota.get('number', '')} retur ini sudah terbit untuk pilihan "
+                f"{st.OUTCOME_LABEL.get(ret['outcome'], ret['outcome'])}. Selesaikan dengan pilihan yang sama."))
+        tunai = float(nota.get("excess_amount", nota.get("gross_amount", 0)) or 0) if nota.get("settlement") == "cash" else 0.0
+        refund_account_id = refund_account_id or nota.get("refund_account_id") or ""
+    else:
+        try:
+            _pv = await preview_settlement(return_id, outcome, item_decisions, nego_payout, refund_account_code,
+                                           refund_account_id)
+        except Exception:  # noqa: BLE001 — pratinjau gagal: kas diperiksa lagi saat dibuat (jalur `settlement_pending`)
+            _pv = {}
+        if _pv.get("problem"):   # G6-C — dinilai lagi di dalam kunci pesanan: sisa tagihannya bisa baru saja terpakai
+            raise HTTPException(status_code=409, detail=_pv["problem"])
+        if float(_pv.get("gross_amount") or 0) > 0:
+            # PK-32 (FX-12) — batas total nota kredit pesanan diperiksa SEBELUM stok / klaim (409 tanpa tulisan)
+            from services import credit_note_service as _cns
+            await _cns.assert_cap({"id": ret["order_id"]}, float(_pv["gross_amount"]))
+        tunai = sum(float(x.get("amount") or 0) for x in (_pv.get("split") or []) if x.get("kind") == "cash")
+    if tunai > 0:
         from services import cash_ledger as _cl
         refund_account_id = (await _cl.periksa_rekening(
             ret.get("entity_id", ""), refund_account_id, _cl.cash_type_for(refund_account_code)))["account_id"]
@@ -1905,7 +1963,7 @@ async def settle_return(return_id: str, actor: str, outcome: str,
     now = now_iso()
     settlement: Dict[str, Any] = {"outcome": outcome, "settled_at": now, "settled_by": actor}
     cn_fields: Dict[str, Any] = {}
-    cash_failed = ""
+    gagal: Dict[str, str] = {}   # efek yang belum tuntas → retur TIDAK selesai (W2-020; G6-C: juga nota & saldo)
 
     if effective:
         post_stock = outcome in (st.OUTCOME_REFUND, st.OUTCOME_STORE_CREDIT)
@@ -1923,10 +1981,23 @@ async def settle_return(return_id: str, actor: str, outcome: str,
         if post_stock and not ret.get("stock_adjusted"):
             await _restock_returned_items(ret, effective, now,
                                           warehouse_id=dest_warehouse, owner_entity_id=dest_owner)
+        cn: Dict[str, Any] = {}
         try:
-            cn = await _create_credit_note_and_post_gl(
-                ret, items=effective, post_stock=post_stock, settlement_type=settlement_type,
-                refund_account_code=refund_account_code, refund_account_id=refund_account_id)
+            if await db.sales_orders.count_documents({"id": ret.get("order_id") or ""}, limit=1):
+                cn = await _create_credit_note_and_post_gl(
+                    ret, items=effective, post_stock=post_stock, settlement_type=settlement_type,
+                    refund_account_code=refund_account_code, refund_account_id=refund_account_id)
+            else:   # data lama tanpa pesanan asal: tidak ada harga acuan, jadi tidak ada uang yang dikembalikan
+                _log.warning("retur %s selesai tanpa nota kredit: pesanan asalnya tidak ada", ret.get("number", return_id))
+        except Exception as e:  # noqa: BLE001
+            _log.exception("Gagal Credit Note/GL settle retur %s: %s", return_id, e)
+            gagal = {"effect": "credit_note", "error": str(getattr(e, "detail", "") or e)[:300] or "error",
+                     "pesan": _pesan_galat(e, "nota kreditnya gagal dituntaskan")}
+            tercatat = await _nota_retur_utuh(ret)
+            if tercatat:
+                cn_fields = {"credit_note_id": tercatat["id"], "credit_note_number": tercatat["number"],
+                             "credit_note_amount": tercatat["gross_amount"]}
+        if cn:
             cn_fields = {"credit_note_id": cn["id"], "credit_note_number": cn["number"],
                          "credit_note_amount": cn["gross_amount"]}
             settlement.update({"credit_note_number": cn["number"], "gross_amount": cn["gross_amount"],
@@ -1936,6 +2007,7 @@ async def settle_return(return_id: str, actor: str, outcome: str,
             settlement["ar_applied"] = float(cn.get("ar_applied") or 0)
             settlement["excess_amount"] = payout
             if cn.get("settlement") == "cash" and payout > 0:
+                refund_account_id = cn.get("refund_account_id") or refund_account_id
                 try:
                     from services import cash_ledger
                     ak = await cash_ledger.akun_refund(ret.get("entity_id", ""), refund_account_id,
@@ -1954,10 +2026,9 @@ async def settle_return(return_id: str, actor: str, outcome: str,
                         settlement["refund_account_code"] = acc
                         settlement["refund_account_id"] = ctxn.get("account_id", "")
                 except Exception as e:  # noqa: BLE001
-                    import logging
-                    logging.getLogger("cash.refund").exception(
-                        "Gagal catat kas refund retur %s: %s", return_id, e)
-                    cash_failed = str(e)[:300] or "error"   # W2-020 — refund TIDAK boleh final tanpa buku kas
+                    _log.exception("Gagal catat kas refund retur %s: %s", return_id, e)
+                    # W2-020 — refund TIDAK boleh final tanpa buku kas
+                    gagal = {"effect": "cash_ledger", "error": str(e)[:300] or "error"}
             if cn.get("settlement") == "store_credit" and payout > 0:
                 # R5.2 — terbitkan saldo store credit ke ledger pelanggan (idempotent).
                 settlement["store_credit_amount"] = payout
@@ -1971,14 +2042,10 @@ async def settle_return(return_id: str, actor: str, outcome: str,
                     if sc_entry:
                         settlement["store_credit_ledger_id"] = sc_entry.get("id")
                         settlement["store_credit_balance_after"] = sc_entry.get("balance_after")
-                except Exception as e:  # noqa: BLE001
-                    import logging
-                    logging.getLogger("store_credit").exception(
-                        "Gagal terbitkan store credit retur %s: %s", return_id, e)
-        except Exception as e:  # noqa: BLE001
-            import logging
-            logging.getLogger("gl.sales_return").exception(
-                "Gagal Credit Note/GL settle retur %s: %s", return_id, e)
+                except Exception as e:  # noqa: BLE001 — G6-C: jurnalnya sudah berisi saldo ini, jadi retur belum selesai
+                    _log.exception("Gagal terbitkan store credit retur %s: %s", return_id, e)
+                    gagal = {"effect": "store_credit", "error": str(getattr(e, "detail", "") or e)[:300] or "error",
+                             "pesan": _pesan_galat(e, "saldo pelanggannya gagal dicatat")}
 
     # FIX-6 (D5, keputusan pemilik 10 Nov) — roll yang sudah masuk KARANTINA RETUR saat dipindai: yang ikut stok sudah
     # DINILAI di `_restock_returned_items` (roll yang sama, tanpa roll/jurnal kedua); sisanya (nego tanpa gerak stok,
@@ -1993,18 +2060,19 @@ async def settle_return(return_id: str, actor: str, outcome: str,
     if outcome in (st.OUTCOME_REFUND, st.OUTCOME_STORE_CREDIT) and effective:
         update["stock_adjusted"] = True
     update.update(cn_fields)
-    if cash_failed:
+    if gagal:
         # W2-020 — efek yang SUDAH terjadi disimpan durable (nota kredit, stok) supaya retry idempotent
-        # melengkapi buku kas tanpa memposting GL/stok lagi; status tetap belum final.
-        keep = {**cn_fields, "settlement_pending": {"effect": "cash_ledger", "error": cash_failed, "at": now},
+        # melengkapi sisanya tanpa memposting GL/stok lagi; status tetap belum final.
+        keep = {**cn_fields, "settlement_pending": {"effect": gagal["effect"], "error": gagal["error"], "at": now},
                 "updated_at": now}
         if update.get("stock_adjusted"):
             keep["stock_adjusted"] = True
         await db.sales_returns.update_one({"id": return_id}, _saga.finish_set(keep))
-        from fastapi import HTTPException
         raise HTTPException(status_code=409, detail=(
             "Nota kredit tercatat, tetapi mutasi kas refund gagal dicatat — retur BELUM selesai. "
-            f"Ulangi 'Selesaikan' untuk melengkapi buku kas. ({cash_failed})"))
+            f"Ulangi 'Selesaikan' untuk melengkapi buku kas. ({gagal['error']})" if gagal["effect"] == "cash_ledger"
+            else f"Retur BELUM selesai: {gagal['pesan']} Ulangi 'Selesaikan' untuk melengkapinya; barang dan nota yang "
+                 "sudah tercatat tidak dibuat dua kali."))
     update["settlement_pending"] = None
     _fin = _saga.finish_set(update)
     _fin["$push"] = {"status_history": _srt.history_entry(target, actor, notes, "settle")}
@@ -2028,6 +2096,7 @@ def _saldo_terbitan_terkunci(fn):
     return jalan
 
 
+@uang_retur_terkunci
 @_saldo_terbitan_terkunci
 async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Dict[str, Any]:
     """R5.4 — Batalkan/koreksi penyelesaian retur jual yang salah, aman terhadap integritas GL.
