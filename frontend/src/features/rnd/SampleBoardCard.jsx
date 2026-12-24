@@ -30,7 +30,7 @@ export default function SampleBoardCard({ s, types, onOpen }) {
       </span>
       {/* Tanggalnya = tenggat ronde yang lewat (bukan target sample, yang bisa saja belum lewat). */}
       {telat && <span className="mt-0.5 block text-fs-12 font-semibold text-kn-danger-text" data-testid={`rnd-sample-card-tenggat-${s.id}`}>Terlambat{telat !== true ? ` sejak ${formatDateId(telat, "dd MMM")}` : ""}</span>}
-      <span className="mt-1 line-clamp-2 break-words text-fs-13 font-semibold">{s.title}</span>
+      <span className="mt-1 line-clamp-2 break-words text-fs-14 font-semibold">{s.title}</span>
       <span className="mt-1.5 flex flex-wrap items-center gap-1" data-testid={`rnd-sample-card-types-${s.id}`}>
         {codes.map((c) => <TypeBadge key={c} code={c} types={types} />)}
         {sampleRevisionCount(s) > 0 && <RevisionBadge count={sampleRevisionCount(s)} testId={`rnd-sample-card-revision-${s.id}`} />}

@@ -182,14 +182,14 @@ export default function RollInspectionModal({ taskId, taskLabel, entityId, curre
                           ))}
                         </div>
                       </Bagian>
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <Isian label="Gsm sebenarnya"><DecimalInput data-testid={`roll-gsm-${roll.id}`} value={gsm} onChange={setGsm} min={0} placeholder={String(roll.gsm_standard ?? "")} /></Isian>
                         <Isian label="Lebar sebenarnya"><DecimalInput data-testid={`roll-width-${roll.id}`} value={width} onChange={setWidth} min={0} placeholder={String(roll.width_standard ?? "")} /></Isian>
                         <Isian label="Catatan"><input value={note} onChange={(e) => setNote(e.target.value)} className="field" placeholder="Boleh kosong" /></Isian>
                       </div>
                       {/* FASE C (D-10) — lengkapi identitas lot saat pemeriksaan (PS-10) */}
                       <div data-testid={`roll-lot-fields-${roll.id}`}>
-                        <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <Isian label={`Lot pemasok${blokir ? " *" : ""}`}><input data-testid={`roll-supplier-lot-${roll.id}`} className="field" value={lotDraft.supplier_lot} placeholder="Contoh: SUP-2024-118" onChange={(e) => setLotDraft({ ...lotDraft, supplier_lot: e.target.value })} /></Isian>
                           <Isian label={`Dye lot${blokir ? " *" : ""}`}><input data-testid={`roll-dye-lot-${roll.id}`} className="field" value={lotDraft.dye_lot} placeholder="Contoh: DL-RED-01" onChange={(e) => setLotDraft({ ...lotDraft, dye_lot: e.target.value })} /></Isian>
                           <Isian label="Acuan warna"><input data-testid={`roll-shade-ref-${roll.id}`} className="field" value={lotDraft.shade_ref} placeholder="Contoh: SHADE-A" onChange={(e) => setLotDraft({ ...lotDraft, shade_ref: e.target.value })} /></Isian>

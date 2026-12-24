@@ -258,7 +258,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
 
       {canAssign && open && (
         <Bagian judul="Penugasan">
-          <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
             <Isian label="Petugas"><KNSelect data-testid="ins-assign-select" value={assignee} onValueChange={setAssignee} options={meta?.officers || []} className="field" placeholder="Pilih petugas" /></Isian>
             <Isian label="Bagian"><input data-testid="ins-assign-bagian" className="field" value={bagian} onChange={(e) => setBagian(e.target.value)} placeholder="Contoh: Bagian Inspeksi" /></Isian>
             <Button jenis={doc.status === "draft" ? "utama" : undefined} testId="ins-assign-button" disabled={busy || !assignee}
@@ -269,7 +269,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
 
       {bisaTutup && (
         <Bagian judul="Keputusan akhir">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Isian label="Keputusan"><KNSelect data-testid="ins-decision-select" value={decision} onValueChange={setDecision} options={decisionOptions} className="field" placeholder="Pilih keputusan" /></Isian>
             {needsDisposition && (
               <Isian label="Roll yang ditolak"><KNSelect data-testid="ins-reject-disposition" value={disposition} onValueChange={setDisposition}

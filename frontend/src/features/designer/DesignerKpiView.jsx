@@ -192,7 +192,7 @@ export default function DesignerKpiView({ currentUser, selectedEntity }) {
               {/* G5-38: saringan divisi hanya tampil bila ada divisi. */}
               {divisi.length > 0 && <FilterSelect testId="designer-kpi-division" ariaLabel="Divisi" value={division} onChange={(v) => setDivision(v || "")} options={[{ key: "", label: "Semua divisi" }, ...divisi]} />}
             </>} />
-          <p className="text-fs-13 text-kn-text-2" data-testid="designer-kpi-period-note">{report?.period_label || "Memuat"}{rentang}. Biaya sample {formatCurrency(sum.cost_total || 0)}.</p>
+          <p className="text-fs-14 text-kn-text-2" data-testid="designer-kpi-period-note">{report?.period_label || "Memuat"}{rentang}. Biaya sample {formatCurrency(sum.cost_total || 0)}.</p>
         </>
       )}
       {tab === "telat" && <DesignerSlaPanel board={board} loading={loading && !board} busy={busy} canManage={canManage} onEscalate={escalateNow} runInfo={runInfo} />}

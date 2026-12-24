@@ -239,7 +239,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
             </Bagian>
 
             {acceptNum > 0.01 && (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Isian label="Grade barang yang diterima"><KNSelect data-testid="qc-accept-grade-select" className="field" value={acceptGrade} onValueChange={setAcceptGrade} options={gradeOptions} /></Isian>
                 <Isian label="Cacat yang terlihat"><input data-testid="qc-defects-input" className="field" placeholder="Boleh kosong, pisahkan dengan koma" value={defects} onChange={(e) => setDefects(e.target.value)} /></Isian>
               </div>

@@ -203,7 +203,7 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
             options={REVISION_FILTER_OPTIONS.map((o) => ({ key: o.value, label: o.label }))} />
         </SaringHp>
       </ListToolbar>
-      {gallery && meta.notes && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="rnd-samples-type-notes">{cleanRndNote(meta.notes)}</p>}
+      {gallery && meta.notes && <p className="mb-2 text-fs-14 text-kn-text-2" data-testid="rnd-samples-type-notes">{cleanRndNote(meta.notes)}</p>}
 
       {gallery ? (
         <SampleGalleryPanel rows={filtered} code={type} label={typeLbl} loading={loading} emptyNode={emptyNode} onOpen={openSample} />

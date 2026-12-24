@@ -95,7 +95,7 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
                 onChange={(e) => set("title", e.target.value)} placeholder="mis. Salur Pelangi Senja" />
             </Field>
             <Field label={isEdit ? "Kode desain" : "Kode desain (otomatis)"}>
-              <div className="field flex items-center justify-between bg-kn-neutral-soft font-mono text-fs-13 font-bold text-kn-text"
+              <div className="field flex items-center justify-between bg-kn-neutral-soft font-mono text-fs-14 font-bold text-kn-text"
                 data-testid="design-code-preview">
                 <span>{isEdit ? design?.code : (preview?.code || "…")}</span>
                 {!isEdit && preview && (

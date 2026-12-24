@@ -168,7 +168,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
 
         {showQuality && (
           <Bagian judul="Dibandingkan dengan sample">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Isian label="Warna"><KNSelect data-testid="ins-color-select" value={form.color_result} onValueChange={(v) => set({ color_result: v })} options={colorOptions} className="field" placeholder="Pilih hasil warna" /></Isian>
               <Isian label="Handfeel"><KNSelect data-testid="ins-handfeel-select" value={form.handfeel_result} onValueChange={(v) => set({ handfeel_result: v })} options={handfeelOptions} className="field" placeholder="Pilih hasil handfeel" /></Isian>
               <Isian label="Selisih warna (ΔE)"><Angka penuh testId="ins-delta-e" step="0.1" min="0" value={form.delta_e} onChange={(v) => set({ delta_e: v })} placeholder="Boleh kosong" /></Isian>
@@ -190,7 +190,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
                 <Isian key={r.value} label={r.label}><Angka penuh testId={`ins-defect-${r.value}`} min="0" value={counts[r.value]} onChange={(v) => setCounts((c) => ({ ...c, [r.value]: v }))} placeholder="0" /></Isian>
               ))}
             </div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? String(line.gsm_standard) : ""} /></Isian>
               <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? String(line.width_standard) : ""} /></Isian>
               <Isian label="Grade">{isiGrade}</Isian>
@@ -204,7 +204,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
         )}
 
         {isReturn && showQc && (
-          <div className="grid gap-3 sm:grid-cols-2" data-testid="ins-return-fields">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="ins-return-fields">
             <Isian label="Keadaan barang"><KNSelect data-testid="ins-return-condition" className="field" value={form.condition} searchable={false} onValueChange={(v) => set({ condition: v })} options={RETURN_CONDITIONS} /></Isian>
             <Isian label={`Jumlah sebenarnya, ${line.unit}`}><Angka penuh testId="ins-return-actual" min="0" step="0.01" value={form.actual_qty} onChange={(v) => set({ actual_qty: v })} /></Isian>
           </div>

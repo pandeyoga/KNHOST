@@ -70,7 +70,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
         {steps.map((s) => (
           <li key={s.key} className="flex gap-3 py-2" data-testid={`sample-master-${s.key}`}>
             {s.done ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-kn-success-text" aria-label="Sudah" /> : <Circle size={16} className="mt-0.5 shrink-0 text-kn-text-2" aria-label="Belum" />}
-            <div className="grid min-w-0 flex-1 gap-x-4 sm:grid-cols-[210px_minmax(0,1fr)]"><span className="text-kn-text-2">{s.title}</span><span className="min-w-0">{s.body}</span></div>
+            <div className="grid grid-cols-1 min-w-0 flex-1 gap-x-4 sm:grid-cols-[210px_minmax(0,1fr)]"><span className="text-kn-text-2">{s.title}</span><span className="min-w-0">{s.body}</span></div>
           </li>
         ))}
       </ol>

@@ -34,7 +34,7 @@ export default function SampleProofGallery({ sample, code }) {
       {all.length === 0 ? (
         <p className="text-fs-14 text-kn-text-2" data-testid={`sample-proof-empty-${code}`}>Belum ada foto bukti untuk jenis ini. Unggah dari ronde yang sedang terbuka.</p>
       ) : (
-        <div className="grid gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
           {cols.map(({ p, items }) => (
             <div key={p.supplier_id} className="min-w-0" data-testid={`sample-proof-col-${code}-${p.supplier_id}`}>
               <p className="mb-1.5 truncate text-fs-14 font-semibold">{p.supplier_name}</p>

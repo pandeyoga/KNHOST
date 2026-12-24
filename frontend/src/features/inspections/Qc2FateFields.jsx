@@ -65,7 +65,7 @@ export default function Qc2FateFields({ value, onChange, actualQty = 0 }) {
     <section data-testid="qc2-fate-fields">
       <h4 className="text-fs-14 font-semibold">Usulan nasib barang</h4>
       <p className="mb-2 text-fs-12 text-kn-text-2">Keputusannya diambil di panel Nasib barang retur.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={f}><span className="field-label">Usulan nasib</span>
           <KNSelect data-testid="qc2-fate" className="field" searchable={false} value={v.fate} placeholder="Pilih nasib"
             onValueChange={(x) => set({ fate: x || "" })} options={opsi(FATE_LABEL)} /></label>

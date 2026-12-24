@@ -40,7 +40,7 @@ export default function RandomCheckModal({ open, onClose, meta, onCreated }) {
       busy={busy} error={err} submitTestId="ins-random-submit"
       // UAT 24 Okt (audit UI tahap 2) — dulu aktif walau gudang belum dipilih (lalu ditolak server).
       submitDisabled={!form.scan_code.trim() && !form.warehouse_id}>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block sm:col-span-2">
           <span className="field-label">Scan roll fisik (QR / no. roll / EPC) — opsional</span>
           <input data-testid="ins-random-scan" className="field" autoComplete="off" value={form.scan_code}

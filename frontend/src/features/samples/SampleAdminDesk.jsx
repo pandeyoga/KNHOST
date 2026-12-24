@@ -129,7 +129,7 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
       {[0, 1, 2, 3].map((i) => <DeskQueueCardSkeleton key={i} testPrefix={P} index={i} />)}
     </div>
   ) : split.antrean.length === 0 ? (
-    <div className="section-card section-pad text-center text-fs-13 text-kn-text-2" data-testid={`${P}-empty`}>
+    <div className="section-card section-pad text-center text-fs-14 text-kn-text-2" data-testid={`${P}-empty`}>
       <Inbox size={24} className="mx-auto mb-2 text-kn-neutral" aria-hidden="true" />
       Belum ada antrean untuk PT yang sedang Anda lihat.
     </div>

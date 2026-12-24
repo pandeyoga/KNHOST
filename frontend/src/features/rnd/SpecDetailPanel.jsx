@@ -133,7 +133,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
 
       {bisaPutus && canWrite && (
         <Bagian judul="Barang yang akan dibuat bila disetujui" testId="spec-approve-form">
-          <div className="grid items-start gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
             {/* KODE (R-12) — induk berkode baru: kode otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
             <KodeSkuAcc kodeSku={spec.kode_sku} sku={sku} onSku={setSku} inputTestId="spec-approve-sku" testId="spec-approve-kode-sku" />
             <Isian label="Nama barang"><input className="field" data-testid="spec-approve-name" value={name} onChange={(e) => setName(e.target.value)} /></Isian>

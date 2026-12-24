@@ -26,13 +26,13 @@ export default function SampleBoard({ rows, types, statusFilter, onOpen, onShowL
           return (
             <section key={s} data-testid={`rnd-samples-col-${s}`}
               className={`min-w-0 rounded-lg bg-kn-neutral-soft p-2 ${list.length ? "" : "hidden lg:block"}`}>
-              <h3 className="mb-2 flex items-center justify-between gap-2 text-fs-13 font-semibold">
+              <h3 className="mb-2 flex items-center justify-between gap-2 text-fs-14 font-semibold">
                 <span className="min-w-0 truncate">{(SAMPLE_STATUS_META[s] || { label: s }).label}</span>
                 <span data-testid={`rnd-samples-col-count-${s}`} className="shrink-0 tabular-nums text-kn-text-2">{list.length}</span>
               </h3>
               <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                 {list.map((r) => <SampleBoardCard key={r.id} s={r} types={types} onOpen={() => onOpen(r.id)} />)}
-                {list.length === 0 && <p className="text-fs-13 text-kn-text-2">Kosong</p>}
+                {list.length === 0 && <p className="text-fs-14 text-kn-text-2">Kosong</p>}
               </div>
             </section>
           );
@@ -40,7 +40,7 @@ export default function SampleBoard({ rows, types, statusFilter, onOpen, onShowL
       </div>
       {/* Audit UI 24 Okt — papan hanya memuat kolom yang masih berjalan; sample selesai dulu "hilang" tanpa keterangan. */}
       {offBoard.length > 0 && (
-        <p data-testid="rnd-samples-offboard-note" className="text-fs-13 text-kn-text-2">
+        <p data-testid="rnd-samples-offboard-note" className="text-fs-14 text-kn-text-2">
           {offBoard.length} permintaan sudah selesai ({offBoardText}) dan tidak tampil di papan.{" "}
           <button type="button" className="link-button" data-testid="rnd-samples-offboard-open" onClick={onShowList}>Lihat di Daftar</button>
         </p>

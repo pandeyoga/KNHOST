@@ -1,0 +1,142 @@
+// G7-L2 — aturan pakai layar Pembelian, R&D, dan Desain yang dirapikan: saringan HP dalam satu tombol, impor harus diperiksa
+// dulu, hapus berkas minta kepastian, ronde dan revisi terbaru tampil paling atas, isi yang ditampilkan tidak hilang.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+
+const mockApi = { get: jest.fn(), post: jest.fn(), delete: jest.fn(), patch: jest.fn() };
+jest.mock("../../services/apiClient", () => ({
+  __esModule: true,
+  default: { get: (...a) => mockApi.get(...a), post: (...a) => mockApi.post(...a), delete: (...a) => mockApi.delete(...a), patch: (...a) => mockApi.patch(...a), defaults: { headers: { common: {} } } },
+  API: "/api",
+}));
+const mockTanya = jest.fn();
+jest.mock("../../services/confirmService", () => ({ __esModule: true, REASON_MIN_LENGTH: 5, askConfirm: (...a) => mockTanya(...a), askReason: jest.fn() }));
+jest.mock("../../components/KNSelect", () => ({
+  __esModule: true,
+  default: ({ options = [], value, onValueChange, "data-testid": id }) => (
+    <select data-testid={id} value={value} onChange={(e) => onValueChange(e.target.value)}>
+      <option value="" />{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  ),
+}));
+
+import SaringHp from "../../components/SaringHp";
+import POVersionHistory from "../admin/po/POVersionHistory";
+import SupplierItemImportModal from "../purchasing/supplier-items/SupplierItemImportModal";
+import { DaftarNilai } from "../purchasing/daftarBagian";
+import FilesPanel from "../rnd/design/FilesPanel";
+import RoundsTimeline from "../rnd/design/RoundsTimeline";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+const semua = (awalan) => [...document.body.querySelectorAll(`[data-testid^="${awalan}"]`)];
+let roots = [];
+const tunggu = async () => { for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); }); };
+async function mount(el) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () => { root.render(el); });
+  await tunggu();
+}
+const klik = async (id) => { await act(async () => { q(id).click(); }); await tunggu(); };
+const isi = async (el, nilai) => {
+  const kelas = { SELECT: window.HTMLSelectElement, TEXTAREA: window.HTMLTextAreaElement }[el.tagName] || window.HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(kelas.prototype, "value").set.call(el, nilai);
+    el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+  });
+};
+const layar = (hp) => { window.matchMedia = () => ({ matches: hp, addEventListener() {}, removeEventListener() {} }); };
+beforeEach(() => layar(false));
+afterEach(() => { roots.forEach((r) => act(() => r.unmount())); roots = []; document.body.innerHTML = ""; Object.values(mockApi).forEach((f) => f.mockReset()); mockTanya.mockReset(); });
+
+test("saringan tampil sebaris di komputer dan masuk satu tombol di HP", async () => {
+  await mount(<SaringHp testId="uji"><i data-testid="isi-saring" /></SaringHp>);
+  expect(q("uji")).toBeNull();
+  expect(q("isi-saring")).not.toBeNull();
+});
+
+test("tombol Saring di HP menyebut jumlah saringan yang dipakai dan bisa mengosongkannya", async () => {
+  layar(true);
+  const kosongkan = jest.fn();
+  await mount(<SaringHp testId="uji" aktif={2} onReset={kosongkan}><i data-testid="isi-saring" /></SaringHp>);
+  expect(q("uji").textContent).toBe("Saring (2)");
+  expect(q("isi-saring")).toBeNull();
+  await klik("uji");
+  expect(q("isi-saring")).not.toBeNull();
+  await klik("uji-hapus");
+  expect(kosongkan).toHaveBeenCalledTimes(1);
+  expect(q("isi-saring")).toBeNull();
+});
+
+test("daftar nilai menulis angka 0, bukan tanda kosong", async () => {
+  await mount(<DaftarNilai isi={[["Diterima", 0, "nol"], ["Gudang", "", "kosong"]]} />);
+  expect(q("nol").textContent).toBe("0");
+  expect(q("kosong").textContent).toBe("—");
+});
+
+test("impor barang pemasok: tombol impor baru ada sesudah berkas diperiksa", async () => {
+  mockApi.post.mockResolvedValueOnce({ data: { dry_run: true, total: 2, valid: 1, invalid: 1, will_create: 1, will_update: 0, errors: [{ row: 3, supplier_sku: "X-1", error: "barang tidak ditemukan" }], preview: [] } });
+  await mount(<SupplierItemImportModal suppliers={[{ id: "s1", name: "Pemasok A" }]} selectedEntity="all" onClose={() => {}} />);
+  expect(q("import-commit-button")).toBeNull();
+  await klik("import-preview-button");
+  expect(mockApi.post).not.toHaveBeenCalled();            // pemasok belum dipilih
+  await isi(q("import-supplier"), "s1");
+  await klik("import-mode-paste");
+  await isi(q("import-csv-text"), "supplier_sku,sku\nA,B");
+  await klik("import-preview-button");
+  expect(mockApi.post.mock.calls[0][1]).toMatchObject({ supplier_id: "s1", dry_run: true });
+  expect(q("import-error-0").textContent).toContain("barang tidak ditemukan");
+  expect(q("import-commit-button").textContent).toContain("Impor 1 baris");
+  mockApi.post.mockResolvedValueOnce({ data: { dry_run: false, created: 1, updated: 0, valid: 1, errors: [], preview: [] } });
+  await klik("import-commit-button");
+  expect(mockApi.post.mock.calls[1][1]).toMatchObject({ dry_run: false });
+  expect(q("import-effect").textContent).toContain("1 barang baru");
+  expect(q("import-commit-button")).toBeNull();           // sudah diimpor, tidak bisa ditekan dua kali
+});
+
+const desain = {
+  id: "d1", code: "INT-001", status: "draft", version: 2,
+  versions: [{ version: 1, by: "Intan", at: "2026-11-01T01:00:00+00:00" }, { version: 2, by: "Intan", at: "2026-11-02T01:00:00+00:00", revision_note: "Warna dasar digelapkan" }],
+  files: [
+    { id: "f1", filename: "lama.png", content_type: "image/png", kind: "artwork", version: 1 },
+    { id: "f2", filename: "baru.png", content_type: "image/png", kind: "artwork", version: 2 },
+    { id: "f3", filename: "contoh.png", content_type: "image/png", kind: "reference", version: 1 },
+  ],
+};
+
+test("ronde desain: yang terbaru di atas, komentar revisi menempel di ronde yang direvisi", async () => {
+  await mount(<RoundsTimeline design={desain} canEdit />);
+  expect(semua("design-round-block-").map((e) => e.dataset.testid)).toEqual(["design-round-block-2", "design-round-block-1"]);
+  expect(q("design-round-comment-1").textContent).toContain("Warna dasar digelapkan");
+  expect(q("design-file-delete-f2")).not.toBeNull();
+  expect(q("design-file-delete-f1")).toBeNull();          // berkas ronde yang sudah lewat tidak bisa dihapus
+});
+
+test("hapus berkas desain menunggu kepastian", async () => {
+  const selesai = jest.fn();
+  await mount(<FilesPanel design={desain} kind="reference" canEdit onDone={selesai} onError={() => {}} />);
+  mockTanya.mockResolvedValueOnce(false);
+  await klik("design-file-delete-f3");
+  expect(mockApi.delete).not.toHaveBeenCalled();
+  mockTanya.mockResolvedValueOnce(true);
+  mockApi.delete.mockResolvedValueOnce({ data: {} });
+  await klik("design-file-delete-f3");
+  expect(mockApi.delete.mock.calls[0][0]).toBe("/api/design-gallery/d1/files/f3");
+  expect(selesai).toHaveBeenCalled();
+});
+
+test("riwayat revisi PO: revisi terbaru terbuka, nilai lama dan baru tetap terbaca", async () => {
+  await mount(<POVersionHistory amendments={[
+    { version: 2, reason: "Jumlah turun", amended_by: "Budi", changes: [{ field: "item_qty", label: "Jumlah katun", from: 1000, to: 600 }], snapshot_before: { supplier_name: "PT A", items: [{}], grand_total: 1000 } },
+    { version: 3, reason: "Harga naik", amended_by: "Budi", changes: [{ field: "item_price", label: "Harga katun", from: 1000, to: 2000 }], snapshot_before: {} },
+  ]} />);
+  const [atas, bawah] = semua("po-amendment-").filter((e) => e.tagName === "LI");
+  expect(atas.dataset.testid).toBe("po-amendment-3");
+  expect(atas.querySelector("details").open).toBe(true);
+  expect(bawah.querySelector("details").open).toBe(false);
+  expect(q("po-amendment-3-change-0").textContent).toMatch(/Rp\s?1\.000.*Rp\s?2\.000/);
+  expect(q("po-amendment-2-change-0").textContent).toContain("1.000 → 600");
+});
