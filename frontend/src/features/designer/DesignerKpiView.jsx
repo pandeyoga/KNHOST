@@ -34,7 +34,7 @@ import DesignerKpiTrendChart from "./DesignerKpiTrendChart";
 import DesignScoreTrendChart from "./DesignScoreTrendChart";
 import DesignerSlaPanel from "./DesignerSlaPanel";
 import { designerKpi, downloadDesignerKpi, downloadDesignerReport, runSlaEscalation, saveBlob, slaBoard } from "./designerApi";
-import { gradeFormula, gradeMeta, num, PERIOD_OPTIONS } from "./designerMeta";
+import { gradeFormula, gradeMeta, num, PERIOD_OPTIONS, pesanEskalasi } from "./designerMeta";
 import { can } from "../../config/roles";
 import { actorLabel, isTechActor } from "../../utils/actorLabel";
 
@@ -139,16 +139,7 @@ export default function DesignerKpiView({ currentUser, selectedEntity }) {
     setRunInfo(null);
     try {
       const run = await runSlaEscalation();
-      const created = Number(run?.created || 0);
-      setRunInfo({
-        ok: run?.status === "success",
-        message: run?.status === "success"
-          ? (created > 0
-            ? `${created} peringatan terkirim — ${run?.detail || ""}`
-            : `Tidak ada peringatan baru: ${run?.detail || "semua sudah dikirim hari ini"}. `
-              + "Satu ronde hanya diperingatkan sekali per hari.")
-          : `Gagal menjalankan eskalasi: ${run?.error || "tidak diketahui"}`,
-      });
+      setRunInfo({ ok: run?.status === "success", message: pesanEskalasi(run) });
       await load();
     } catch (e) {
       setRunInfo({ ok: false, message: errMsg(e, "Gagal menjalankan eskalasi SLA.") });

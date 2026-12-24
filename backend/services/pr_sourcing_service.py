@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, parse_decimal,
                         rupiah, safe_doc, timeline_entry)
 from db import db
+from services.book_date import tanggal_buku
 from services import contract_service as cs
 from services import supplier_item_service as sis
 from services.config_service import compute_order_pricing, evaluate_approval
@@ -364,7 +365,7 @@ async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
     aktif / barang supplier) bila PR belum menyebut supplier. Hanya kelompok ≥ 2 PR yang disarankan."""
     from fastapi import HTTPException as _HE
     from services import site_receiving_service as srs
-    today = now_iso()[:10]
+    today = tanggal_buku()   # G1-I (X1-13) — tanggal WIB
     groups: Dict[tuple, Dict[str, Any]] = {}
     # UAT 24 Okt (audit UI tahap 2) — G4-10: supplier badan usaha grup (partner_kind=entity) TIDAK disarankan —
     # PO gabungannya pasti ditolak `assert_supplier_not_group_entity` (dulu saran "CV Cipta Sandang" membuka

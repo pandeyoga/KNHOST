@@ -1143,7 +1143,8 @@ def durable_fields(field: str = "gl_status") -> Dict[str, str]:
 
 async def post_durable(collection: str, doc_id: str, post: Callable[[], Awaitable[Any]], *,
                        source_type: str, source_id: str, field: str = "gl_status",
-                       match: Optional[Dict[str, Any]] = None, raise_on_fail: bool = False) -> Dict[str, Any]:
+                       match: Optional[Dict[str, Any]] = None, raise_on_fail: bool = False,
+                       tanpa_jurnal: bool = False) -> Dict[str, Any]:
     """PK-18 (GL-02, IV-04) — satu pintu tahan-gagal untuk jurnal dokumen apa pun (`02_STANDAR.md` §1 P1, langkah 4).
 
     `post` = fungsi tanpa argumen yang memanggil satu fungsi `post_*` (atau resep `posting_registry`). Urutan:
@@ -1151,11 +1152,13 @@ async def post_durable(collection: str, doc_id: str, post: Callable[[], Awaitabl
     `raise_on_fail`; (c) selesai → jurnal tidak-void ber-(`source_type`, `source_id`) ada → `posted` + id jurnalnya,
     tidak ada → `not_required` (fungsi posting sengaja tidak menjurnal, mis. nominal nol). Status ditulis dari HASIL,
     bukan dianggap berhasil. `match` = saringan tambahan untuk unsur larik (`{"steps.seq": 2}` dengan
-    `field="steps.$.gl_status"`). → `{"gl_status", "gl_error", "journal_entry_id", "journal"}`."""
+    `field="steps.$.gl_status"`). `tanpa_jurnal` = kejadiannya sudah diputuskan tanpa jurnal (mode adaptasi): `post`
+    tidak dipanggil, juga saat diulang sesudah mode dimatikan.
+    → `{"gl_status", "gl_error", "journal_entry_id", "journal"}`."""
     f = durable_fields(field)
     flt = {"id": doc_id, **(match or {})}
     try:
-        je = await post()
+        je = await post() if not tanpa_jurnal else None
     except Exception as exc:
         pesan = str(exc)[:300] or exc.__class__.__name__
         await db[collection].update_one(flt, {"$set": {f["status"]: "failed", f["error"]: pesan,
@@ -3253,13 +3256,22 @@ async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
         source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
     return rev if created else None
 
+async def _lewati_penyesuaian(source_type: str, source_id: str, entity_id: str) -> bool:
+    """Penjaga pemosting penyesuaian nilai persediaan: sudah terbit, atau PT-nya bermode adaptasi (tanpa jurnal;
+    `adaptasi_service.penyesuaian_tanpa_jurnal`)."""
+    if await _already_posted(source_type, source_id):
+        return True
+    from services.adaptasi_service import penyesuaian_tanpa_jurnal
+    return await penyesuaian_tanpa_jurnal(entity_id or "")
+
+
 async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_signed: float,
                                     label: str = "") -> Optional[Dict[str, Any]]:
     """FN-14 — selisih stock opname per baris hitung (idempoten per source_id = sesi:baris).
       amount_signed < 0 (kurang) → Dr 5-9500 Beban Kerugian Persediaan / Cr 1-1300 Persediaan.
       amount_signed > 0 (lebih)  → Dr 1-1300 Persediaan / Cr 4-9000 Pendapatan Lain-lain."""
     amount = round(abs(float(amount_signed or 0)), 2)
-    if not source_id or amount <= EPS or await _already_posted("cycle_count_variance", source_id):
+    if not source_id or amount <= EPS or await _lewati_penyesuaian("cycle_count_variance", source_id, entity_id):
         return None
     await seed_default_coa()
     lbl = label or source_id
@@ -3285,7 +3297,7 @@ async def post_inventory_writeoff(*, roll_id: str, entity_id: str, amount: float
     `amount` = length_remaining * unit_cost roll yang di-scrap."""
     amount = round(float(amount or 0), 2)
     sid = source_id or roll_id
-    if not sid or amount <= EPS or await _already_posted("inventory_writeoff", sid):
+    if not sid or amount <= EPS or await _lewati_penyesuaian("inventory_writeoff", sid, entity_id):
         return None
     await seed_default_coa()
     lbl = label or roll_id or sid
@@ -3307,7 +3319,7 @@ async def post_return_grade_impairment(*, source_id: str, entity_id: str, amount
     """LN-091-T02 — penurunan nilai roll retur yang turun grade (terpisah dari kredit pelanggan).
       Dr 5-9500 Beban Kerugian Persediaan / Cr 1-1300 Persediaan. Idempotent per source_id."""
     amount = round(float(amount or 0), 2)
-    if not source_id or amount <= EPS or await _already_posted("return_grade_impairment", source_id):
+    if not source_id or amount <= EPS or await _lewati_penyesuaian("return_grade_impairment", source_id, entity_id):
         return None
     await seed_default_coa()
     lines = [
@@ -3336,7 +3348,7 @@ async def post_bs_penurunan_mutu(*, doc_id: str, entity_id: str, amount: float, 
     """BSK — Dr Beban penurunan mutu (`persediaan.penurunan_mutu`) / Cr Persediaan sebesar `amount`. Idempoten per
     dokumen penurunan nilai (`source_type="bs_penurunan_mutu"`, `source_id=doc_id`)."""
     amount = round(float(amount or 0), 2)
-    if not doc_id or amount <= EPS or await _already_posted("bs_penurunan_mutu", doc_id):
+    if not doc_id or amount <= EPS or await _lewati_penyesuaian("bs_penurunan_mutu", doc_id, entity_id):
         return None
     await seed_default_coa()
     return await _insert_entry(
@@ -3360,7 +3372,7 @@ async def post_bs_penghapusan(*, doc_id: str, entity_id: str, amount: float, lab
     barang yang dihapus). Satu jurnal per dokumen penghapusan (`source_type="bs_penghapusan"`, `source_id=doc_id`);
     nominal 0 → None (tanpa jurnal)."""
     amount = round(float(amount or 0), 2)
-    if not doc_id or amount <= EPS or await _already_posted("bs_penghapusan", doc_id):
+    if not doc_id or amount <= EPS or await _lewati_penyesuaian("bs_penghapusan", doc_id, entity_id):
         return None
     await seed_default_coa()
     return await _insert_entry(
@@ -3380,7 +3392,7 @@ async def post_sample_material_issue(*, movement_id: str, entity_id: str, amount
     1-1300 tidak — memunculkan drift INV-GL-DRIFT (uang "hilang" tanpa jejak beban).
     Idempotent per `movement_id` (source_type='rnd_sample_issue')."""
     amount = round(float(amount or 0), 2)
-    if not movement_id or amount <= EPS or await _already_posted("rnd_sample_issue", movement_id):
+    if not movement_id or amount <= EPS or await _lewati_penyesuaian("rnd_sample_issue", movement_id, entity_id):
         return None
     await seed_default_coa()
     lbl = label or movement_id
@@ -4360,7 +4372,7 @@ async def post_return_qc_qty_adjust(*, fate: Dict[str, Any]) -> Optional[Dict[st
     `post_durable` (`return_qc2_nasib.post_adjust`)."""
     fid = fate.get("id") or ""
     amount = round(float(fate.get("adjust_amount") or 0), 2)
-    if not fid or amount <= EPS or await _already_posted("return_qc_qty_adjust", fid):
+    if not fid or amount <= EPS or await _lewati_penyesuaian("return_qc_qty_adjust", fid, fate.get("entity_id", "")):
         return None
     await seed_default_coa()
     kurang = float(fate.get("adjust_qty") or 0) < 0
@@ -6133,6 +6145,7 @@ async def post_inventory_opening_balance(actor_name: str = "system",
     yang tidak ada di tempat yang dibaca sama saja tidak ada.
     """
     await seed_default_coa()
+    from services.book_date import tanggal_buku
     recon = await inventory_reconciliation(entity_ids)
     posted: List[Dict[str, Any]] = []
     dasar = (reason or "").strip()
@@ -6145,7 +6158,7 @@ async def post_inventory_opening_balance(actor_name: str = "system",
         diff = r["difference"]
         if abs(diff) <= minimum:
             continue
-        hari = now_iso()[:10]
+        hari = tanggal_buku()   # G1-I (X1-13) — tanggal WIB, sama dengan tanggal jurnalnya
         base = f"{r['entity_id']}:{hari}" + (f":{tag}" if tag else "")
         seq = await db.journal_entries.count_documents(
             {"source_type": "inventory_opening", "entity_id": r["entity_id"],

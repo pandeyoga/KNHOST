@@ -100,7 +100,7 @@ async def _movement(fate: Dict[str, Any], roll: Dict[str, Any], mtype: str, dire
         "direction": direction, "quantity": round(abs(float(qty or 0)), 2), "unit": roll.get("unit") or "",
         "roll_id": roll["id"], "qty_rolls": 1, "lot": roll.get("lot", ""), "ref_type": "sales_return",
         "ref_id": fate["return_id"], "source_document": fate.get("return_number", ""), "fate_id": fate["id"],
-        "notes": notes, "timestamp": at})
+        "notes": notes, "timestamp": at, **({"adaptasi": True} if fate.get("adaptasi") else {})})
 
 
 async def _rebuild(roll: Dict[str, Any]) -> None:
@@ -119,7 +119,7 @@ async def post_adjust(fate: Dict[str, Any], *, raise_on_fail: bool = False) -> D
     cur = await db[COLL].find_one({"id": fate["id"]}, {"_id": 0}) or fate
     return await gl.post_durable(COLL, cur["id"], lambda: gl.post_return_qc_qty_adjust(fate=cur),
                                  source_type=SOURCE_ADJUST, source_id=cur["id"], field="adjust_gl_status",
-                                 raise_on_fail=raise_on_fail)
+                                 raise_on_fail=raise_on_fail, tanpa_jurnal=bool(cur.get("adaptasi")))
 
 
 async def post_writeoff(fate: Dict[str, Any], *, raise_on_fail: bool = False) -> Dict[str, Any]:
@@ -132,7 +132,8 @@ async def post_writeoff(fate: Dict[str, Any], *, raise_on_fail: bool = False) ->
         COLL, cur["id"], lambda: gl.post_inventory_writeoff(
             roll_id=sid, entity_id=cur.get("entity_id", ""), amount=float(cur.get("writeoff_amount") or 0),
             reason="nasib QC retur: dibuang", label=cur.get("label", "")),
-        source_type="inventory_writeoff", source_id=sid, field="writeoff_gl_status", raise_on_fail=raise_on_fail)
+        source_type="inventory_writeoff", source_id=sid, field="writeoff_gl_status", raise_on_fail=raise_on_fail,
+        tanpa_jurnal=bool(cur.get("adaptasi")))
 
 
 # ─── Langkah ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -299,6 +300,9 @@ async def _start(ret: Dict[str, Any], roll_id: str, stock: Dict[str, Any], line:
         if decision and not _steps_started(cur) and cur.get("status") != "done":
             return await _set(fid, at, **decision, steps=_steps(decision["fate"]), status="pending", error="")
         return cur
+    from services.adaptasi_service import penyesuaian_tanpa_jurnal   # G1-I — diputuskan sekali, sebelum roll berubah
+    if await penyesuaian_tanpa_jurnal(stock.get("owner_entity_id") or ret.get("entity_id") or ""):
+        snap["adaptasi"] = True
     doc = {"id": fid, "return_id": ret["id"], "return_number": num, "entity_id": ret.get("entity_id", ""),
            "customer_id": ret.get("customer_id", ""), "roll_id": roll_id, "roll_no": no,
            "product_id": stock.get("product_id", ""), "unit": stock.get("unit", ""), "label": f"{num} · roll {no}",

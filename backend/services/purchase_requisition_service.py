@@ -422,7 +422,7 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
 # ─── Reorder Point / Replenishment (Depth #2b) ───────────────────────────────
 
 async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) -> Dict[str, Any]:
-    """Saran replenishment: produk dgn reorder_point>0 yang proyeksi stok
+    """Saran replenishment: produk dgn titik pesan berlaku > 0 (`services/titik_pesan.py`) yang proyeksi stok
     (available + on_order + on_request) <= reorder_point. Menghindari double-order
     via on_order (PO terbuka) DAN double-request via on_request (PR terbuka belum
     jadi PO — R1-05). Baris menyertakan `on_request` & `existing_prs` untuk badge.
@@ -502,9 +502,14 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
         lead = int(resolved.get("lead_time_days", 0) or 0) or int(pref.get("lead_time_days", 0) or 0)
         return pref, pref_id, resolved, lead
 
+    # G1-I (X1-12) — titik pesan yang berlaku: milik barang, atau bawaan PT; BS kiloan tidak pernah disarankan.
+    from services import titik_pesan as _tp
+    bawaan = await _tp.bawaan(entity_id or "")
     rows = []
     rop_candidates = []
     for p in products:
+        if p.get("bs_kiloan"):
+            continue
         pid = p["id"]
         lc_orderable = rnd_gate.is_orderable(p)
         if lc_mode == "block" and not lc_orderable:
@@ -515,12 +520,11 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
         oo = round(on_order.get(pid, 0.0), 2)
         orq = round(on_request.get(pid, 0.0), 2)  # R1-05 — PR terbuka (belum jadi PO)
         projected = round(av + oo + orq, 2)
-        rop = float(p.get("reorder_point", 0) or 0)
+        rop, roq = _tp.berlaku(p, bawaan)
 
         if rop > 0:
             if projected > rop:
                 continue
-            roq = float(p.get("reorder_qty", 0) or 0)
             suggested = roq if roq > 0 else round(rop - projected, 2)
             if suggested <= 0:
                 suggested = round(max(rop - projected, 0.0), 2)
@@ -542,7 +546,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
                 "preferred_supplier_name": pref.get("name", p.get("supplier", "")),
                 "avg_daily_sold": round(avg_daily, 3),
                 "suggested_rop": suggested_rop,
-                "rop_source": "manual",
+                "rop_source": "manual" if _tp.sendiri(p) else "bawaan",
                 "lifecycle": rnd_gate.lifecycle_of(p),
                 "lifecycle_warning": (lc_mode == "warn" and not lc_orderable),
             })

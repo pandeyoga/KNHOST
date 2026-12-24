@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone, timedelta
 from db import db
 from core_utils import new_id, now_iso, safe_doc, rupiah
+from services.book_date import tanggal_buku
 from services.inventory_service import product_summary
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ async def create_notification(
     `action_type`/`action_id`/`action_role` → aksi inline (mis. approve PO langsung
     dari kartu notifikasi). `action_role` = role minimum yang boleh aksi.
     """
-    day = now_iso()[:10]
+    day = tanggal_buku()   # G1-I (X1-13) — "sekali sehari" dihitung per hari WIB (dulu berganti pukul 07.00)
     dedupe_key = f"{notif_type}:{ref}:{day}" if ref else ""
     if dedupe and ref:
         if dedupe_scope == "day":
@@ -205,7 +206,8 @@ async def generate_system_notifications() -> int:
     from services.nilai_pengaturan import nilai
     division = str(await value_of("notif.low_stock_division", {"entity_id": ""}) or "").strip()
     bawaan_qty = float(await nilai("inventory.low_stock_default_qty"))   # KF-T7 — barang tanpa titik pesan ulang
-    products = await db.products.find({"status": "active"}, {"_id": 0}).to_list(300)
+    # G1-I (X1-12) — BS kiloan tidak pernah dibeli ulang, jadi tidak diperingatkan
+    products = await db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {"_id": 0}).to_list(300)
     for product in products:
         summary = await product_summary(product["id"])
         threshold = float(product.get("reorder_point") or 0) or bawaan_qty

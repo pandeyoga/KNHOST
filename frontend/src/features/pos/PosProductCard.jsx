@@ -3,6 +3,7 @@ import { formatCurrency, formatQty } from "../../utils/formatters";
 import { blocksOrder, lifecycleLabel } from "../../utils/lifecycle";
 import { onImageError, productImage } from "../../utils/productImage";
 import { displaySku, maskedSkuTitle } from "./skuDisplay";
+import { hargaKartu } from "./hargaKartu";
 import StockFigures, { figuresForGroup } from "../../components/StockFigures";
 import { variantLabel } from "../../utils/variants";
 
@@ -38,13 +39,8 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
   // F1b — kartu WAJIB menampilkan harga yang benar-benar akan dipakai. Dulu kartu
   // memasang lencana "Harga pelanggan" tetapi angkanya tetap harga UMUM, jadi layar
   // menjanjikan satu harga dan pesanan menyimpan harga lain.
-  const effPrices = group.variants
-    .map((v) => (specialMap[v.id]?.price != null ? Number(specialMap[v.id].price) : null))
-    .filter((v) => v != null && v > 0);
-  const hasEff = effPrices.length === group.variants.length && effPrices.length > 0;
-  const effMin = hasEff ? Math.min(...effPrices) : group.priceMin;
-  const effMax = hasEff ? Math.max(...effPrices) : group.priceMax;
-  const listChanged = hasEff && (effMin !== group.priceMin || effMax !== group.priceMax);
+  const { hasEff, effMin, effMax, kosong } = hargaKartu(group, specialMap);
+  const listChanged = hasEff && group.priceMax !== 0 && (effMin !== group.priceMin || effMax !== group.priceMax);
   const priceText = group.isMulti && effMin !== effMax
     ? `${formatCurrency(effMin)} – ${formatCurrency(effMax)}`
     : formatCurrency(effMin);
@@ -96,7 +92,9 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <p data-testid={`product-price-${rep.id}`} className="text-[14px] font-bold tabular-nums text-[#1C1C1E]">
-            {priceText}<span className="text-[10px] font-medium text-[#8E8E93]">/{rep.base_unit || "meter"}</span>
+            {/* G1-I (X1-18) — 0 = belum ada harga (harga tersamar = bukan angka, tetap "Rp ••••"). */}
+            {kosong ? <span className="text-fs-12 text-kn-warning-text">{kosong}</span>
+              : <>{priceText}<span className="text-[10px] font-medium text-[#8E8E93]">/{rep.base_unit || "meter"}</span></>}
             {listChanged && (
               <span data-testid={`product-list-price-${rep.id}`} className="ml-1 block text-[10px] font-normal text-[#8E8E93] line-through">{listText}</span>
             )}

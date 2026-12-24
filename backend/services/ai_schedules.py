@@ -179,14 +179,16 @@ async def job_ai_schedule_dispatch() -> Dict[str, Any]:
     now = datetime.now(timezone.utc)
     due: List[Dict[str, Any]] = await db.ai_schedules.find({"active": True, "next_run_at": {"$lte": now.isoformat()}},
                                                             {"_id": 0}).to_list(200)
-    ran = 0
+    ran = gagal = 0
     for s in due:
         nxt = next_run(s["frequency"], s.get("weekday", 0), s["time"], now_wib())
         claimed = await db.ai_schedules.update_one({"id": s["id"], "next_run_at": s["next_run_at"]}, {"$set": {"next_run_at": nxt}})
         if claimed.modified_count:
-            await run_schedule(s)
-            ran += 1
-    return {"scanned": len(due), "created": ran, "detail": f"{ran} laporan terjadwal dikirim"}
+            hasil = await run_schedule(s)
+            gagal += int(hasil.get("status") == "error")   # G1-I (X1-15)
+            ran += int(hasil.get("status") != "error")
+    return {"scanned": len(due), "created": ran, "gagal": gagal,
+            "detail": f"{ran} laporan terjadwal dikirim" + (f", {gagal} gagal" if gagal else "")}
 
 
 async def job_ai_maintenance() -> Dict[str, Any]:

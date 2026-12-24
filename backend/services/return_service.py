@@ -1405,6 +1405,9 @@ async def release_quarantine(return_id: str, actor: str,
         raise ValueError("Tidak ada roll karantina untuk retur ini")
     _ret_doc = await db.sales_returns.find_one({"id": return_id}, {"_id": 0, "number": 1, "entity_id": 1}) or {}
     ret_number = _ret_doc.get("number", return_id)
+    # G1-I — PT mode adaptasi: scrap & turun mutu tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah)
+    from services.adaptasi_service import penyesuaian_tanpa_jurnal
+    adaptasi = {e: await penyesuaian_tanpa_jurnal(e) for e in {r.get("owner_entity_id") or "" for r in q_rolls}}
     dmap = {d.get("roll_id"): d for d in (decisions or []) if d.get("roll_id")}
     # INV-ATOMIC-01 — klaim retur sesudah roll karantina ditentukan, sebelum roll/JE/mutasi
     # ditulis: dua pelepasan karantina bersamaan tidak boleh menulis write-off ganda.
@@ -1453,7 +1456,11 @@ async def release_quarantine(return_id: str, actor: str,
             qty_wo = float(r.get("length_remaining", r.get("length", 0)) or 0)
             unit_cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
             wo_amount = round(qty_wo * unit_cost, 2)
-            if wo_amount > 0.01:
+            if wo_amount > 0.01 and adaptasi[r.get("owner_entity_id") or ""]:
+                roll_set.update({"writeoff_tanpa_jurnal": True, "writeoff_amount": wo_amount, "writeoff_at": now})
+                writeoff_total = round(writeoff_total + wo_amount, 2)
+                wo_note = f" · hapus nilai {rupiah(wo_amount)} tanpa jurnal (mode adaptasi)"
+            elif wo_amount > 0.01:
                 je = await gl_service.post_inventory_writeoff(
                     roll_id=r["id"], entity_id=r.get("owner_entity_id", ""),
                     amount=wo_amount, reason=notes or "scrap retur",
@@ -1476,7 +1483,7 @@ async def release_quarantine(return_id: str, actor: str,
                         roll_set["writeoff_je_id"] = prior.get("id")
                         roll_set["writeoff_je_number"] = prior.get("number")
                         roll_set["writeoff_amount"] = wo_amount
-            if roll_set.get("writeoff_je_id"):
+            if roll_set.get("writeoff_je_id") or roll_set.get("writeoff_tanpa_jurnal"):
                 # PK-27 (IV-02) — jurnal hapus-buku sudah mengeluarkan nilai roll dari 1-1300 → roll bernilai 0 di
                 # tulisan yang sama (status `damaged` tetap dinilai rekonsiliasi). Biaya sebelum scrap disimpan untuk
                 # batal scrap (`reverse_writeoff`).
@@ -1497,7 +1504,8 @@ async def release_quarantine(return_id: str, actor: str,
         if "writeoff_unit_cost" in roll_set:
             from services import roll_cost_history as _rch
             await _rch.record(r, 0.0, "scrap_writeoff", actor=actor, ref_type="sales_return", ref_id=return_id,
-                              ref_number=ret_number, note=f"jurnal hapus-buku {roll_set.get('writeoff_je_number') or ''}")
+                              ref_number=ret_number, note="tanpa jurnal (mode adaptasi)" if "writeoff_tanpa_jurnal" in
+                              roll_set else f"jurnal hapus-buku {roll_set.get('writeoff_je_number') or ''}")
         # UAT 23 Okt — kerugian turun grade dibanding grade SAAT DIJUAL: penyelesaian retur sudah menurunkan roll ke grade
         # QC (mis. A→B) sebelum release, sehingga dulu release B→B tidak pernah mencatat kerugian dan persediaan grade B
         # tetap bernilai seperti grade A.
@@ -1521,6 +1529,7 @@ async def release_quarantine(return_id: str, actor: str,
  "qty_rolls": (1 if r["id"] else None), "ref_type": "sales_return", "ref_id": return_id,
             "notes": f"Release karantina retur → {new_status} (grade {grade}){regrade_note}{wo_note}",
             "source_document": return_id, "timestamp": now,
+            **({"adaptasi": True} if adaptasi[r.get("owner_entity_id") or ""] else {}),
         })
         combos.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
     for (pid, wid, eid) in combos:
@@ -2168,7 +2177,8 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
     if roll_ids:
         want = set(roll_ids)
         scrapped = [r for r in scrapped if r.get("id") in want]
-    targets = [r for r in scrapped if r.get("writeoff_je_id") and not r.get("writeoff_reversed")]
+    targets = [r for r in scrapped if (r.get("writeoff_je_id") or r.get("writeoff_tanpa_jurnal"))
+               and not r.get("writeoff_reversed")]
     if not targets:
         raise ValueError(
             "Tidak ada roll write-off (scrap) yang bisa dibatalkan untuk retur ini "
@@ -2184,7 +2194,8 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
     total = 0.0
     for r in targets:
         rid = r["id"]
-        rev = await gl_service.reverse_document(
+        # G1-I — scrap mode adaptasi tidak berjurnal, jadi tidak ada jurnal yang dibalik
+        rev = None if r.get("writeoff_tanpa_jurnal") else await gl_service.reverse_document(
             "inventory_writeoff", rid,
             reason=reason or "Batalkan write-off (un-scrap) roll retur", actor_name=actor)
         rev_je = rev[0] if rev else {}
@@ -2220,7 +2231,7 @@ async def reverse_writeoff(return_id: str, actor: str, roll_ids: List[str] = Non
             "ref_type": "sales_return", "ref_id": return_id, "source_document": return_id,
             "notes": f"Batalkan write-off (un-scrap) roll {r.get('roll_no') or rid} — "
                      f"kembali ke stok ({restore_status})",
-            "timestamp": now})
+            "timestamp": now, **({"adaptasi": True} if r.get("writeoff_tanpa_jurnal") else {})})
         total = round(total + float(r.get("writeoff_amount", 0) or 0), 2)
         detail.append({"roll_id": rid, "roll_no": r.get("roll_no", ""),
                        "reversal_je": rev_je.get("number", ""),

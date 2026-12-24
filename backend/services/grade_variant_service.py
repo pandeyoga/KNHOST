@@ -172,6 +172,24 @@ async def _cari_saudara(prod: Dict[str, Any], tpl: Optional[Dict[str, Any]], gra
     return None
 
 
+async def saudara_grade(product_id: str) -> List[Dict[str, Any]]:
+    """G1-I (X1-20) — semua varian sebarang berbeda grade (induk & warna sama) yang SUDAH ada, tanpa membuat apa pun.
+    Dipakai pemilih roll retur beli: roll yang grade-nya turun sesudah QC tercatat di varian lain dari produk PO-nya."""
+    import domain_registry as dr
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if not prod or not prod.get("template_id"):
+        return []
+    tpl, out = await _induk(prod), {}
+    for grade in dr.values_of("grade"):
+        try:
+            s = await _cari_saudara(prod, tpl, _g(grade))
+        except HTTPException:   # kode varian dipakai produk di luar induk: bukan saudara
+            continue
+        if s:
+            out[s["id"]] = s
+    return list(out.values())
+
+
 def _kode_warna(p: Dict[str, Any], tpl: Optional[Dict[str, Any]]) -> str:
     """Kode pilihan warna varian: `variant_options.color`, atau label warna lama dicocokkan ke pilihan sumbu warna induk
     (kode/label/nilai, tanpa peka huruf besar); induk tanpa sumbu warna → label warna apa adanya (huruf besar)."""
@@ -593,6 +611,8 @@ async def sapu_ganti_varian_macet(limit: int = 200) -> Dict[str, Any]:
             out["gagal"] += 1
             continue
         out["selesai" if hasil else "dilewati"] += 1   # None = sedang dijalankan proses lain (sewa masih hidup)
+    if ids:   # G1-I (X1-15) — terbaca di layar tugas terjadwal
+        out["detail"] = f"{out['selesai']} pindah grade diselesaikan" + (f", {out['gagal']} gagal" if out["gagal"] else "")
     return out
 
 

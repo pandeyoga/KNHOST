@@ -1056,7 +1056,7 @@ async def run_sla_escalation(request: Request) -> Dict[str, Any]:
                                   actor=actor.get("name", ""))
     await audit(actor.get("name", ""), "rnd_sla_escalation_run", "md_samples", "sla",
                 {"status": run.get("status"), "created": run.get("created"),
-                 "scanned": run.get("scanned")})
+                 "scanned": run.get("scanned"), "gagal": run.get("gagal")})
     return run
 
 

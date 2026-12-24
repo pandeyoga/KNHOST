@@ -57,9 +57,11 @@ async def supplier_prepayment_meta(request: Request) -> Dict[str, Any]:
 
 @router.get("/supplier-prepayments/tersedia")
 async def supplier_prepayment_available(request: Request, bill_id: str = Query(..., max_length=80),
-                                        amount: float = Query(0, ge=0)) -> Dict[str, Any]:
+                                        amount: float = Query(0, ge=0),
+                                        tanggal: str = Query("", max_length=40)) -> Dict[str, Any]:
     """Pratinjau form bayar tagihan: uang muka pemasok tagihan itu di PT tagihan (kolam jenis hutang, tanpa jaminan) dan
-    usulan potongan untuk kas `amount` (izin bayar per jenis tagihan, seperti pintu bayarnya)."""
+    usulan potongan untuk kas `amount` pada tanggal bayar `tanggal` (izin bayar per jenis tagihan, seperti pintu
+    bayarnya). Uang muka yang dibayar sesudah tanggal itu disebut di `belum_berlaku`."""
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     from db import db
     from services import ap_payment_service as aps
@@ -67,7 +69,8 @@ async def supplier_prepayment_available(request: Request, bill_id: str = Query(.
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Tagihan tidak ditemukan")
     await vk.periksa_izin_tagihan(actor, bill, "pay")
-    u = await aps.usulan_potongan(bill, amount)
+    from services.tanggal_hutang import tanggal as _tgl
+    u = await aps.usulan_potongan(bill, amount, _tgl(tanggal))
     return {k: v for k, v in u.items() if k != "versi"}
 
 

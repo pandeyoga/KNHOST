@@ -48,7 +48,9 @@ export function schedPerms(perms) {
   return { view: can(perms, "scheduler", "view"), run: can(perms, "scheduler", "run"), configure: can(perms, "scheduler", "configure") };
 }
 
-const HASIL = { success: ["Berhasil", "success"], failed: ["Gagal", "danger"], running: ["Sedang jalan", "info"] };
+// G1-I (X1-15) — "sebagian": tugasnya jalan, tetapi sebagian butirnya gagal; jumlahnya ditulis di `gagal`.
+const HASIL = { success: ["Berhasil", "success"], sebagian: ["Sebagian gagal", "warning"], failed: ["Gagal", "danger"],
+  running: ["Sedang jalan", "info"] };
 export function RunStatusBadge({ status }) {
   const [label, tone] = HASIL[status] || ["Belum pernah jalan", "neutral"];
   return <StatusBadge tone={tone} label={label} testId={status ? `run-status-${status}` : undefined} />;
@@ -142,7 +144,7 @@ const NamaLayar = { "ar-aging": "Umur Piutang", "vendor-bills": "Tagihan Pemasok
 
 export function JobTable({ jobs, loading, status, perms, busyId, onRun, onPatch, onNavigate, saring, onSaring, actions }) {
   const [bukaId, setBukaId] = useState("");
-  const rows = useMemo(() => (jobs || []).filter((j) => (saring !== "aktif" || j.enabled) && (saring !== "nonaktif" || !j.enabled) && (saring !== "gagal" || j.last_status === "failed")), [jobs, saring]);
+  const rows = useMemo(() => (jobs || []).filter((j) => (saring !== "aktif" || j.enabled) && (saring !== "nonaktif" || !j.enabled) && (saring !== "gagal" || ["failed", "sebagian"].includes(j.last_status))), [jobs, saring]);
   const srch = useListSearch(rows, (j) => [j.label, j.description, j.recipients], { testId: "jobs", pageSize: 20 });
   const buka = (jobs || []).find((j) => j.id === bukaId);
   const hidup = !!(status?.engine_alive ?? status?.running);
@@ -189,7 +191,7 @@ export function JobTable({ jobs, loading, status, perms, busyId, onRun, onPatch,
               ["Jalan berikutnya", <span key="n" data-testid="job-detail-next">{berikutnya(buka)}</span>],
               ["Penerima", <PenerimaPengingat key="p" job={buka} canEdit={perms.configure} />],
               ["Batas", <BatasPengingat key="b" job={buka} canEdit={perms.configure} />],
-              ["Terakhir jalan", buka.last_run_at ? `${formatDateTime(buka.last_run_at)}, ${formatQty(buka.last_created || 0)} pemberitahuan` : "Belum pernah"],
+              ["Terakhir jalan", buka.last_run_at ? `${formatDateTime(buka.last_run_at)}, ${formatQty(buka.last_created || 0)} pemberitahuan${buka.last_gagal ? `, ${formatQty(buka.last_gagal)} gagal` : ""}` : "Belum pernah"],
               hasilTeks(buka.last_detail) ? ["Hasil terakhir", hasilTeks(buka.last_detail)] : null,
             ]} />
           </>
@@ -212,6 +214,7 @@ export function RunTable({ runs, loading, jobs, jobId, onJob, saring, onSaring, 
     { key: "job_label", header: "Pengingat", mobile: "title", render: (r) => <span className="font-semibold">{r.job_label || "Pengingat lama"}</span> },
     { key: "trigger", header: "Dijalankan", mobile: "field", render: pemicu },
     { key: "created", header: "Pemberitahuan", align: "right", mobile: "field", render: (r) => formatQty(r.created ?? 0) },
+    { key: "gagal", header: "Gagal", align: "right", mobile: "field", render: (r) => (r.gagal ? <span className="font-semibold text-kn-danger-text">{formatQty(r.gagal)}</span> : "0") },
     { key: "wa_queued", header: "Pesan WhatsApp", align: "right", mobile: "field", render: (r) => formatQty(r.wa_queued ?? 0) },
     { key: "status", header: "Hasil", mobile: "badge", render: (r) => <RunStatusBadge status={r.status} /> },
   ];
@@ -222,7 +225,7 @@ export function RunTable({ runs, loading, jobs, jobId, onJob, saring, onSaring, 
         <FilterSelect testId="run-job-filter" ariaLabel="Pengingat" value={jobId} onChange={onJob}
           options={[{ key: "", label: "Semua pengingat" }, ...(jobs || []).map((j) => ({ key: j.id, label: j.label }))]} />
         <FilterSelect testId="run-status-filter" ariaLabel="Hasil" value={saring} onChange={onSaring}
-          options={[{ key: "", label: "Semua hasil" }, { key: "success", label: "Berhasil" }, { key: "failed", label: "Gagal" }]} />
+          options={[{ key: "", label: "Semua hasil" }, { key: "success", label: "Berhasil" }, { key: "sebagian", label: "Sebagian gagal" }, { key: "failed", label: "Gagal" }]} />
       </ListToolbar>
       <ResponsiveTable testId="run-table" rows={srch.pageRows} columns={kolom} loading={loading} what="riwayat jalan" footer={srch.pager}
         rowTestId={(r) => `run-row-${r.id}`} onRowClick={setBuka} activeKey={buka?.id}
@@ -231,7 +234,7 @@ export function RunTable({ runs, loading, jobs, jobId, onJob, saring, onSaring, 
       <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.job_label || ""} testId="run-rincian" maxWidth="max-w-xl" badges={buka ? <RunStatusBadge status={buka.status} /> : null}>
         {buka ? (
           <Rincian isi={[["Waktu", formatDateTime(buka.started_at)], ["Dijalankan", pemicu(buka)], ["Diperiksa", `${formatQty(buka.scanned ?? 0)} data`],
-            ["Pemberitahuan dibuat", formatQty(buka.created ?? 0)], ["Pesan WhatsApp", formatQty(buka.wa_queued ?? 0)], ["Lama", detik(buka.duration_ms || 0)],
+            ["Pemberitahuan dibuat", formatQty(buka.created ?? 0)], buka.gagal ? ["Gagal", formatQty(buka.gagal)] : null, ["Pesan WhatsApp", formatQty(buka.wa_queued ?? 0)], ["Lama", detik(buka.duration_ms || 0)],
             buka.error ? ["Sebab gagal", buka.error] : hasilTeks(buka.detail) ? ["Hasil", hasilTeks(buka.detail)] : null]} />
         ) : null}
       </DetailPopup>

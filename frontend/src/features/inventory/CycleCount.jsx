@@ -490,7 +490,8 @@ function AdjustmentLine({ adj, itemId }) {
       {!ok && <b> · belum terterapkan {fmt.format(adj.unresolved)}</b>}
       {" · "}nilai Rp {rp.format(Math.abs(adj.value || 0))}
       {adj.cost_basis && adj.unit_cost !== undefined && <span> (HPP {fmt.format(adj.unit_cost)}/unit · {adj.cost_basis})</span>}
-      {adj.journal_id ? <span data-testid={`cc-adj-journal-${itemId}`}> · jurnal tercatat</span> : <span> · tanpa jurnal (nilai 0)</span>}
+      {adj.journal_id ? <span data-testid={`cc-adj-journal-${itemId}`}> · jurnal tercatat</span>
+        : <span> · tanpa jurnal ({adj.tanpa_jurnal ? "mode adaptasi" : "nilai 0"})</span>}
       {adj.zero_cost_reason && <span> · alasan biaya nol: {adj.zero_cost_reason}</span>}
     </div>
   );

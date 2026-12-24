@@ -256,8 +256,8 @@ async def _po_list_query(request: Request, actor: Dict[str, Any], entity_id: str
     if late:
         # PO terlambat = masih menunggu barang & lewat tanggal janji supplier.
         # Perbandingan string aman untuk format campur (date-only & ISO datetime).
-        from datetime import datetime, timezone
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        from services.book_date import tanggal_buku
+        today = tanggal_buku()   # G1-I (X1-13) — tanggal WIB
         query = merge_query(query, {
             "status": {"$in": ["pending", "receiving", "partial"]},
             "expected_delivery_date": {"$gt": "", "$lt": today},

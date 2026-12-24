@@ -701,7 +701,10 @@ async def supplier_rejected_goods_back(return_id: str, actor: str, regrade: List
 
 async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, new_grade: Optional[str],
                               now: str, segments: set, label: str = "Barang kembali (supplier tolak)") -> int:
-    """Satu roll retur supplier kembali tersedia di gudang KN (+regrade) + mutasi masuk. Return 1 bila di-regrade."""
+    """Satu roll retur supplier kembali tersedia di gudang KN (+regrade) + catatan mutasi. Return 1 bila di-regrade.
+
+    G1-I (X1-10) — roll tidak pernah keluar dari saldo selama di pemasok (karantina), jadi `goods_back` tidak menambah
+    saldo; bila kembali ke gudang LAIN, saldo pindah lewat pasangan `transfer_out`/`transfer_in`."""
     roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
     if not roll:
         return 0
@@ -724,12 +727,23 @@ async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, 
         "warehouse_id": dest_wh, "owner_entity_id": roll.get("owner_entity_id", ""),
         "type": "goods_back", "movement_type": "goods_back", "direction": "in",
         "quantity": float(roll.get("length_remaining", 0) or 0), "unit": roll.get("unit", "meter"),
-        "roll_id": rid,
+        "roll_id": rid, "lot": roll.get("lot") or "", "lot_id": roll.get("lot_id") or "",
         # FASE U — satu baris mutasi menunjuk SATU roll fisik.
         "qty_rolls": 1, "ref_type": "purchase_return", "ref_id": ret["id"],
         "source_document": ret["number"],
         "notes": f"{label} {ret['number']}" + (f" · regrade {upd.get('regraded_from')}→{new_grade}" if regraded else ""),
         "timestamp": now})
+    if roll.get("warehouse_id") and roll.get("warehouse_id") != dest_wh:
+        from services.movement_service import record_movement
+        qty = float(roll.get("length_remaining", 0) or 0)
+        for jenis, wh, q in (("transfer_out", roll["warehouse_id"], -qty), ("transfer_in", dest_wh, qty)):
+            await record_movement(product_id=roll.get("product_id", ""), warehouse_id=wh,
+                                  owner_entity_id=roll.get("owner_entity_id", ""), movement_type=jenis, quantity=q,
+                                  unit=roll.get("unit", "meter"), roll_id=rid, lot=roll.get("lot", ""),
+                                  lot_id=roll.get("lot_id") or "", source_document=ret["number"],
+                                  from_warehouse_id=roll["warehouse_id"], to_warehouse_id=dest_wh,
+                                  extra={"ref_type": "purchase_return", "ref_id": ret["id"],
+                                         "notes": f"{label} {ret['number']} — kembali ke gudang lain"})
     segments.add((roll.get("product_id"), dest_wh, roll.get("owner_entity_id")))
     # KN-B13 — gudang ASAL juga di-rebuild; dulu hanya tujuan → kuantitas karantina
     # hantu tertinggal selamanya di gudang asal.

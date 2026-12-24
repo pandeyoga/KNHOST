@@ -23,6 +23,7 @@ from db import db
 from services import gl_service
 from services import return_state as _st
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
+from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.roll_service import PHYSICAL_ROLL_STATUSES, insert_child_roll, rebuild_balance, to_base_qty
 
 TREATMENTS = {"bs": "Masuk stok BS", "dispose": "Dibuang"}
@@ -33,6 +34,9 @@ SPLIT_STATUSES_QC2 = tuple(sorted(_st.SETTLED_STATES))
 PESAN_QC2_PINTU_LAMA = ("Retur pemeriksaan dua tahap: potong bagian cacat lewat Terapkan nasib di panel Nasib barang "
                         "(potongan baik masuk stok).")
 EPS = 0.001
+#: G1-I — jurnal pecah yang hanya persediaan lawan beban/persediaan BS; PT mode adaptasi tidak menulisnya. Masuk gudang
+#: (persediaan / HPP) dan kirim balik membalik nilai penjualan, jadi tetap berjurnal.
+PENYESUAIAN = ("retur.cutloss_dibuang", "retur.cutloss_bs")
 
 
 def _is_qc2(ret: Dict[str, Any]) -> bool:
@@ -159,6 +163,8 @@ def _child(parent: Dict[str, Any], piece: Dict[str, Any], ret: Dict[str, Any], s
 
 async def _post(lines_keys: List[tuple], amount: float, sid: str, entity: str, label: str) -> Dict[str, Any]:
     (dr, cr) = lines_keys
+    if dr in PENYESUAIAN and await penyesuaian_tanpa_jurnal(entity):   # G1-I — PT mode adaptasi
+        return {}
     return await gl_service._insert_entry(
         lines=[{"account_key": dr, "debit": amount, "credit": 0.0, "description": label},
                {"account_key": cr, "debit": 0.0, "credit": amount, "description": label}],
@@ -229,6 +235,8 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
         _rs.assert_allowed([parent.get("status") if i == 0 else st_pc], st_pc)
         if pc["treatment"] == "dispose":
             _rs.assert_allowed([st_pc], "damaged")
+    # G1-I — PT mode adaptasi: mutasi potongan dibuang bertanda, jurnalnya tidak ada (dibaca sebelum roll dikunci)
+    tanpa = await penyesuaian_tanpa_jurnal(parent.get("owner_entity_id") or ret.get("entity_id", ""))
     claim = await db.inventory_rolls.find_one_and_update(
         {"id": parent["id"], "length_remaining": parent.get("length_remaining"), "cutloss_split_lock": {"$exists": False}},
         {"$set": {"cutloss_split_lock": ctl_id}})
@@ -277,7 +285,7 @@ async def execute(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, Any],
                 "owner_entity_id": entity, "type": "return_disposal", "movement_type": "return_disposal", "direction": "out",
                 "quantity": pc["qty"], "unit": pc["unit"], "roll_id": doc["id"], "qty_rolls": 1, "ref_type": "sales_return",
                 "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now_iso(),
-                "notes": f"Potongan cacat cutloss dibuang (retur {num})"})
+                "notes": f"Potongan cacat cutloss dibuang (retur {num})", **({"adaptasi": True} if tanpa else {})})
         if pc["treatment"] == "bs" and pc["value"] > 0 and not good_to_stock and \
                 await gl_service.account_for("retur.cutloss_bs", entity) != await gl_service.account_for("persediaan.persediaan", entity):
             je = await _post(("retur.cutloss_bs", "persediaan.persediaan"), pc["value"], f"{ctl_id}:{doc['id']}:bs",

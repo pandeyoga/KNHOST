@@ -409,7 +409,7 @@ export default function AdminView({
                       {Number(row.gramasi) > 0 && <span className="status-pill pill-muted tabular-nums">{row.gramasi} gsm</span>}
                       {row.needs_review && (
                         <span data-testid={`admin-product-needs-review-${row.id}`} className="status-pill pill-warning">
-                          <AlertTriangle size={10} /> Perlu dilengkapi
+                          <AlertTriangle size={10} /> {Number(row.price) === 0 ? "Harga belum ada" : "Perlu dilengkapi"}
                         </span>
                       )}
                       {row.exclusivity === "sales_tertentu" && (

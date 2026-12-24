@@ -24,9 +24,9 @@ bernilai.
 `bs_dihapus` ber-id tetap → `hold → consumed` (sisa 0, CAS `bs_hapus_id`/sisa/nilai) → tag RFID hidup dipensiunkan
 (`bs_dihapus`); hasil per barang dicatat (`items[].hasil` = dihapus | berubah) → JURNAL `post_durable` →
 `post_bs_penghapusan` (Dr `persediaan.penghapusan` / Cr persediaan = Σ nilai barang yang dihapus; 0 → tanpa jurnal,
-`not_required`) → SELESAI. Dokumen `disetujui` yang belum `selesai` (jurnal gagal, proses mati di langkah mana pun —
-juga sesudah jurnal terbit) tampil di panel Posting Gagal. Akun hanya lewat pemetaan; modul ini tidak menulis kode
-akun.
+`not_required`; PT mode adaptasi saat disetujui: `tanpa_jurnal`, mutasi bertanda `adaptasi`) → SELESAI. Dokumen
+`disetujui` yang belum `selesai` (jurnal gagal, proses mati di langkah mana pun — juga sesudah jurnal terbit) tampil di
+panel Posting Gagal. Akun hanya lewat pemetaan; modul ini tidak menulis kode akun.
 """
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ from core_utils import next_doc_number, now_iso, to_cents
 from db import db
 from pagination import envelope
 from services import bs_nilai, roll_state
+from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.book_date import tanggal_buku
 
 COLL = "bs_penghapusan"
@@ -278,14 +279,16 @@ async def _setujui(doc: Dict[str, Any], alasan: str, actor: Dict[str, Any], hari
         if not _masih_sama(rolls.get(it["roll_id"]), it, doc["id"]):
             raise galat(409, "BARANG_BERUBAH", it["roll_no"])
     total = float(doc.get("total_nilai") or 0)
-    if total > gl.EPS:
+    tanpa = await penyesuaian_tanpa_jurnal(doc["entity_id"])   # G1-I — PT mode adaptasi: dihapus tanpa jurnal
+    if total > gl.EPS and not tanpa:
         masalah = await _periksa_jurnal(doc, total, tanggal)
         if masalah:
             raise galat(409, bs_nilai.KODE_JURNAL, pesan=masalah)
     sekarang = now_iso()
     res = await db[COLL].update_one({"id": doc["id"], "status": "menunggu"}, {"$set": {
         "status": "disetujui", "diputus_oleh": _orang(actor), "diputus_pada": sekarang, "alasan_putusan": alasan,
-        "tanggal": tanggal, "gl_status": "pending", "gl_error": "", "updated_at": sekarang}})
+        "tanggal": tanggal, "gl_status": "pending", "gl_error": "", "updated_at": sekarang,
+        **({"tanpa_jurnal": True} if tanpa else {})}})
     if not res.modified_count:   # kalah dari putusan bersamaan
         raise _sudah_diputus(await _ambil(doc["id"]) or doc)
     return await _selesaikan(doc["id"], ulang=False)
@@ -314,7 +317,7 @@ async def _hapus_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str) -> str
     perubahan lain sesudah PERIKSA: mutasi dicabut, barang dikembalikan / penandanya dibersihkan)."""
     did, rid = doc["id"], it["roll_id"]
     kini = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "status": 1, "bs_hapus_id": 1,
-                                                           "warehouse_id": 1}) or {}
+                                                           "warehouse_id": 1, "lot": 1, "lot_id": 1}) or {}
     if kini.get("status") == "consumed" and kini.get("bs_hapus_id") == did:
         return "dihapus"   # sudah dikonsumsi dokumen ini (proses sebelumnya mati sebelum mencatat hasilnya)
     mid = f"mov_{did}_{rid}"
@@ -322,8 +325,10 @@ async def _hapus_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str) -> str
         "id": mid, "product_id": it.get("product_id"), "warehouse_id": kini.get("warehouse_id") or "",
         "owner_entity_id": doc["entity_id"], "movement_type": MUTASI, "direction": "out",
         "quantity": round(float(it.get("qty") or 0), 2), "unit": it.get("unit") or "", "roll_id": rid, "qty_rolls": 1,
+        "lot": kini.get("lot") or "", "lot_id": kini.get("lot_id") or "",
         "ref_type": COLL, "ref_id": did, "source_document": doc["number"], "note": doc.get("alasan") or "",
-        "created_by": nama, "timestamp": now_iso()}}, upsert=True)
+        "created_by": nama, "timestamp": now_iso(), **({"adaptasi": True} if doc.get("tanpa_jurnal") else {})}},
+        upsert=True)
     ok = await roll_state.transition(
         rid, "consumed", from_="hold", reason=f"Penghapusan BS {doc['number']} disetujui — {doc.get('alasan') or ''}",
         actor=nama, action=MUTASI, ref={"type": COLL, "id": did},
@@ -366,7 +371,8 @@ async def _selesaikan(did: str, *, ulang: bool) -> Dict[str, Any]:
         res = await gl.post_durable(
             COLL, did, lambda: gl.post_bs_penghapusan(doc_id=did, entity_id=doc["entity_id"], amount=nilai,
                                                       label=doc["number"], date=doc.get("tanggal") or ""),
-            source_type=SOURCE_TYPE, source_id=did, match={"status": "disetujui"}, raise_on_fail=ulang)
+            source_type=SOURCE_TYPE, source_id=did, match={"status": "disetujui"}, raise_on_fail=ulang,
+            tanpa_jurnal=bool(doc.get("tanpa_jurnal")))
     except Exception:   # noqa: BLE001 — jalur ulang: gagal sungguhan dilempar; kalah balapan (jurnal sudah ada) tidak
         if not await _jurnal(did):
             raise

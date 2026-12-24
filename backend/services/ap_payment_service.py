@@ -182,13 +182,14 @@ def _cash_doc(*, cid: str, number: str, ref_type: str, ref_id: str, ref_number: 
 K_POTONG = "finance.potong_uang_muka_pemasok"
 
 
-async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0) -> Dict[str, Any]:
+async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0, tanggal: str = "") -> Dict[str, Any]:
     """Usulan potongan uang muka untuk membayar `bill` dengan kas `amount` (tanpa tulisan). → `{aktif, ledger, pihak_id,
     tersedia, ruang, usulan, versi, sumber, rincian}`. Kolam = (PT tagihan, pemasok tagihan, jenis hutang tagihan); jaminan
     tidak pernah ikut. `usulan` = min(tersedia, sisa tagihan − kas) bila pengaturan `finance.potong_uang_muka_pemasok` PT
     ya, selain itu 0 (pembayar tetap boleh memilih potongan sendiri). G5 perbaikan akhir (T5 M2) — `rincian` = atribusi
     usulan ke dokumen sumber (tertua dulu, `[{jenis, id, nomor, nominal}]`) untuk kalimat konfirmasi (form Bayar, Bayar
-    banyak, kartu Asisten)."""
+    banyak, kartu Asisten). G1-I (X1-08) — `tanggal` = tanggal bayar: uang muka yang dibayar sesudahnya tidak dihitung dan
+    disebut di `belum_berlaku` (`[{nomor, tanggal, sisa}]`)."""
     from services import supplier_advance_service as sas
     from services import vendor_kind as vk
     from services.config_resolver import value_of
@@ -196,20 +197,24 @@ async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0) -> Dict[str
     ent = bill.get("entity_id") or DEFAULT_ENTITY_ID
     lg = vk.ledger_tagihan(bill)
     aktif = bool(await value_of(K_POTONG, {"entity_id": ent}))
-    t = await sas.uang_muka_tersedia(ent, bill.get("supplier_id") or "", lg)
+    t = await sas.uang_muka_tersedia(ent, bill.get("supplier_id") or "", lg, per_tanggal=tanggal)
     ruang = _r(max(0.0, bill_financials(bill)["outstanding"] - _r(amount)))
     usulan = _r(min(t["tersedia"], ruang)) if aktif else 0.0
     return {"aktif": aktif, "ledger": lg, "pihak_id": bill.get("supplier_id") or "", "tersedia": _r(t["tersedia"]),
             "ruang": ruang, "usulan": usulan, "versi": t["versi"], "sumber": t["sumber"],
+            "belum_berlaku": t.get("belum_berlaku") or [],
             "rincian": sas.bagi_fifo(t["sumber"], usulan) if usulan > EPS else []}
 
 
 async def _rencana_potongan(bill: Dict[str, Any], amount: float, potongan: Optional[float],
-                            alasan: str) -> Dict[str, Any]:
+                            alasan: str, paid_at: str = "") -> Dict[str, Any]:
     """PERIKSA potongan (tanpa tulisan). Tanpa isian → usulan otomatis. Dengan isian: 0 ≤ potongan ≤ min(tersedia, sisa −
     kas); lebih kecil dari usulan → alasan wajib (≥ 5 huruf)."""
     from services import supplier_advance_service as sas
-    u = await usulan_potongan(bill, amount)
+    from services import tanggal_hutang as _th
+    from services.book_date import tanggal_buku
+    tgl = _th.tanggal(paid_at) or tanggal_buku()
+    u = await usulan_potongan(bill, amount, tgl)
     alasan = (alasan or "").strip()
     if potongan is None:
         nominal = u["usulan"]
@@ -218,6 +223,8 @@ async def _rencana_potongan(bill: Dict[str, Any], amount: float, potongan: Optio
         batas = _r(min(u["tersedia"], u["ruang"]))
         if nominal < 0:
             raise ApPaymentError("Potongan uang muka tidak boleh negatif.", 400)
+        if nominal > batas + EPS and u["belum_berlaku"] and nominal > u["tersedia"] + EPS:
+            raise ApPaymentError(_th.pesan_uang_muka_belum_ada(u["belum_berlaku"], tgl), 400)
         if nominal > batas + EPS:
             raise ApPaymentError(
                 f"Potongan uang muka {rupiah(nominal)} melebihi yang bisa dipakai ({rupiah(batas)}: uang muka tersedia "
@@ -269,11 +276,16 @@ async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Di
             "uang_muka_dilewati", "Potong uang muka dilewati", actor.get("name", ""), kalimat)}})
         return {"dilewati": kalimat}
     sumber = lama["sumber"] if lama and lama.get("status") == "dipesan" else _sas.bagi_fifo(u["sumber"], nominal)
+    # G1-I (X1-08) — faktur mitra bisa bertanggal sebelum dicocokkan / sebelum uang mukanya dibayar.
+    from services import tanggal_hutang as _th
+    dipakai = {x["id"] for x in sumber}
+    tgl_potong = _th.tanggal_potong_faktur(bill, (await _th.tanggal_hutang([bill])).get(bill_id) or "",
+                                           [x for x in u["sumber"] if x["id"] in dipakai])
     pem = {"id": pid, "entity_id": bill.get("entity_id") or DEFAULT_ENTITY_ID, "pihak_id": bill.get("supplier_id", ""),
            "pihak_nama": bill.get("supplier_name") or bill.get("makloon_name") or "", "ledger": u["ledger"],
            "pintu": "faktur_makloon", "dokumen_jenis": "vendor_bill", "dokumen_id": bill_id,
            "dokumen_nomor": bill.get("bill_number", ""), "nominal": nominal, "sumber": sumber,
-           "tanggal": bill.get("invoice_date") or now_iso()}
+           "tanggal": (lama or {}).get("tanggal") or tgl_potong or now_iso()}
     try:
         await gl.post_uang_muka_pemakaian(pem, dry_run=True)
     except (gl.ClosedPeriodError, gl.JournalValidationError) as exc:
@@ -347,7 +359,7 @@ async def _plan_vendor_bill(bill: Dict[str, Any], amount: Optional[float], paid_
             "atau batalkan kontrabonnya dulu.", 409)
     fin = bill_financials(bill)
     # G5-B — potongan uang muka (kas tetap `amount`; potongan mengisi sisa tagihan sesudah kas).
-    pot = await _rencana_potongan(bill, amount, potongan, alasan_potongan)
+    pot = await _rencana_potongan(bill, amount, potongan, alasan_potongan, paid_at)
     nom_pot = pot["nominal"]
     if amount <= EPS and nom_pot <= EPS:
         raise ApPaymentError("Nominal pembayaran harus > 0", 400)
@@ -450,6 +462,10 @@ async def _plan_contra_bon(cb: Dict[str, Any], amount: Optional[float], paid_at:
             deductions.append({"deduction_id": d["id"], "kind": d.get("kind", ""), "amount": amt,
                                "posts_gl": bool(d.get("posts_gl")), "journal_id": "",
                                "label": f"{cb.get('number')} · {d.get('ref_number') or d.get('label', '')}"})
+    if first:   # G1-I (X1-08) — uang muka yang dipotongkan harus sudah dibayar pada tanggal bayar ini
+        from services import tanggal_hutang as _th
+        if tolak := await _th.alasan_tolak_potongan_kontrabon(cb.get("deductions") or [], paid_at):
+            raise ApPaymentError(tolak, 409)
     # Rencana alokasi: potongan dulu, lalu kas — urutan faktur seperti di dokumen (sama dengan perilaku lama).
     h = _h(iid)
     room = {b["bill_id"]: _r(_r(b.get("applied_amount")) - _r(b.get("settled_amount"))) for b in cb.get("bills", [])}
@@ -538,12 +554,11 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
             "Lanjutkan pembayaran itu dulu.", 409, code="AP_PAYMENT_PENDING", intent_id=other["id"])
 
     doc = await _target(kind, target_id)
-    # G6-A T2 — tagihan biaya tidak dibayar sebelum tanggal tagihannya (jurnalnya bertanggal tagihan).
-    from services.expense_bill_service import alasan_tolak_tanggal_bayar
+    # G6-A T2 + G1-I (X1-08) — tidak ada tagihan (barang, biaya, jasa makloon) yang dibayar sebelum hutangnya dibukukan.
+    from services import tanggal_hutang as _th
     tagihan = [doc] if kind == "vendor_bill" else [b async for b in db.vendor_bills.find(
-        {"id": {"$in": [x.get("bill_id") for x in doc.get("bills") or []]}},
-        {"_id": 0, "bill_type": 1, "bill_date": 1, "bill_number": 1})]
-    if tolak := await alasan_tolak_tanggal_bayar(tagihan, paid_at):
+        {"id": {"$in": [x.get("bill_id") for x in doc.get("bills") or []]}}, _th.KOLOM)]
+    if tolak := await _th.alasan_tolak_tanggal_bayar(tagihan, paid_at):
         raise ApPaymentError(tolak, 409)
     # PM-T1 — cara bayar dari daftar induk (kata lama → kode kanonik; tak dikenal / nonaktif → 400) sebelum niat lahir.
     from services import payment_method_service as _pms

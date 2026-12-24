@@ -14,6 +14,7 @@ dalam hari yang sama TIDAK menduplikasi notifikasi (idempotent harian).
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -21,6 +22,8 @@ from db import db
 from services.notification_service import create_notification, generate_system_notifications
 from services import reminder_policy as policy
 from core_utils import from_cents, rupiah
+
+logger = logging.getLogger("alerts")
 
 # KP-T7 (KP-20) — ambang & penerima kini pengaturan per PT (Pusat Pengaturan › Notifikasi), dibaca lewat
 # `services/reminder_policy.py`: dulu konstanta AP_DUE_SOON_DAYS 7, WO_RELEASED_STALE_DAYS 3, WO_DRAFT_STALE_DAYS 7,
@@ -276,12 +279,14 @@ async def job_depreciation_due() -> Dict[str, Any]:
 async def job_budget_alert() -> Dict[str, Any]:
     from services import budget_service
     year = _now().year
-    created, scanned = 0, 0
+    created, scanned, gagal = 0, 0, 0
     maks = int(await policy.threshold("notif.max_alerts_per_run"))
     for ent in await _active_entities():
         try:
             rep = await budget_service.budget_vs_actual({"entity_id": ent}, year, ent)
-        except Exception:  # noqa: BLE001 — jangan gagalkan job karena 1 entitas
+        except Exception as exc:  # noqa: BLE001 — jangan gagalkan job karena 1 entitas
+            gagal += 1            # G1-I (X1-15) — dulu ditelan tanpa jejak
+            logger.warning("[budget_alert] anggaran %s gagal dihitung: %s", ent, exc)
             continue
         for row in (rep.get("alerts") or []):
             scanned += 1
@@ -302,8 +307,9 @@ async def job_budget_alert() -> Dict[str, Any]:
                 severity="critical" if over else "warning", link="budget",
                 dedupe_scope="day",
             ))
-    return {"created": created, "scanned": scanned,
-            "detail": f"{scanned} baris anggaran over/mendekati batas"}
+    return {"created": created, "scanned": scanned, "gagal": gagal,
+            "detail": f"{scanned} baris anggaran over/mendekati batas"
+                      + (f", {gagal} PT gagal dihitung" if gagal else "")}
 
 
 # ═══ JOB 5 — Work Order produksi tertunda ════════════════════════════════════

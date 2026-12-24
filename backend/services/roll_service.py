@@ -720,12 +720,14 @@ async def confirm_cut(roll_id: str, reservation_id: str, actual_length: Optional
     if waste > 0:   # PK-37 (K-03) — susut dijurnal hapus-buku: PERIKSA periode buku hari ini sebelum induk dikurangi
         from services.book_date import periksa_periode_dokumen_409
         await periksa_periode_dokumen_409(parent.get("owner_entity_id") or "", None, jenis="penghapusan stok")
+        from services.adaptasi_service import penyesuaian_tanpa_jurnal   # G1-I — PT mode adaptasi: susut tanpa jurnal
+        tanpa_jurnal = await penyesuaian_tanpa_jurnal(parent.get("owner_entity_id") or "")
     used = round(actual + waste, 2)
     cut = {"reservation_id": reservation_id, "reserved_qty": rsv["qty"], "actual_length": actual,
            "waste": waste, "mode": mode, "by": actor, "at": now_iso(), "note": note,
            "identity_verified": False, **({"waste_reason": waste_reason} if waste_reason else {})}
     op = {"op": reservation_id, "child_id": f"roll_cut_{reservation_id}", "rsv": rsv, "cut": cut,
-          "actual": actual, "waste": waste,
+          "actual": actual, "waste": waste, **({"adaptasi": True} if waste > 0 and tanpa_jurnal else {}),
           "weight_basis": {"w": float(parent.get("weight_kg") or 0), "len": float(parent.get("length_remaining") or 0)}}
     # CAS: reservasi masih ada & panjang fisik cukup; pull + kurangi + catat operasi potong DURABLE
     # (pending_cut_ops) dalam SATU update → gagal sesudahnya selalu bisa dilanjutkan, tidak pernah hilang.
@@ -774,6 +776,7 @@ async def _finish_cut(parent: Dict[str, Any], op: Dict[str, Any],
         uc = float(parent.get("unit_cost") or parent.get("base_unit_cost") or 0)
         moves.append({**base, "id": f"mov_cutw_{op['op']}", "movement_type": "cut_waste", "quantity": -waste,
                       "roll_id": roll_id, "qty_rolls": None, "gl_status": "pending",
+                      **({"adaptasi": True} if op.get("adaptasi") else {}),
                       "gl_amount": round(waste * uc, 2), "gl_source_id": f"cutw:{op['op']}",
                       "gl_reason": f"susut potong {waste:g} {parent.get('unit', '')}".strip(),
                       "gl_label": f"{parent.get('roll_no') or roll_id} potong {op['op']}"})
@@ -791,7 +794,7 @@ async def _finish_cut(parent: Dict[str, Any], op: Dict[str, Any],
                 roll_id=roll_id, entity_id=parent.get("owner_entity_id") or "",
                 amount=float(mv.get("gl_amount") or 0), reason=mv.get("gl_reason") or "",
                 label=mv.get("gl_label") or "", source_id=f"cutw:{op['op']}"),
-            source_type="inventory_writeoff", source_id=f"cutw:{op['op']}")
+            source_type="inventory_writeoff", source_id=f"cutw:{op['op']}", tanpa_jurnal=bool(mv.get("adaptasi")))
     if (rsv.get("ref") or {}).get("type") == "sales_order":
         # F-05 — sebelum penanda operasi dicabut: gagal di sini → potong dilanjutkan & alokasi tetap ditautkan.
         await relink_cut_allocation(rsv["ref"]["id"], op["op"], parent, child)
@@ -2248,17 +2251,20 @@ async def execute_ownership_transfer(transfer: Dict[str, Any]) -> Dict[str, Any]
         moved += qty
         base_mov = {
             "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
-            "unit": r.get("unit", "meter"), "lot": r.get("lot", ""), "roll_id": r["id"],
+            "unit": r.get("unit", "meter"), "roll_id": r["id"],
             "from_owner_entity_id": src, "to_owner_entity_id": dst,
             "source_document": transfer.get("code", transfer_id), "timestamp": now_iso(),
         }
         await db.inventory_movements.insert_one({
             **base_mov, "id": new_id("mov"), "owner_entity_id": src,
             "movement_type": "ownership_transfer_out", "quantity": -round(qty, 2),
+            "lot": r.get("lot", ""), "lot_id": r.get("lot_id") or "",
         })
         await db.inventory_movements.insert_one({
             **base_mov, "id": new_id("mov"), "owner_entity_id": dst,
             "movement_type": "ownership_transfer_in", "quantity": round(qty, 2),
+            # G1-I (X1-11) — barang masuk ke lot PT penerima (dulu kode lot penjual: laporan per lot selisih di dua PT)
+            "lot": set_fields.get("lot", r.get("lot", "")), "lot_id": set_fields.get("lot_id", r.get("lot_id") or ""),
         })
         segments.add((r["product_id"], r["warehouse_id"], src))
         segments.add((r["product_id"], r["warehouse_id"], dst))
