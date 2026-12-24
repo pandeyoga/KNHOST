@@ -16,7 +16,7 @@ from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
 from services import doc_refs_service as refs_svc
 from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
-from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
+from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
 
 router = APIRouter(prefix="/api")
 
@@ -66,11 +66,13 @@ async def _assert_doc_entity(request: Request, doc_type: str, doc_id: str) -> No
     involved = {doc.get("entity_id"), doc.get("owner_entity_id"),
                 doc.get("source_entity_id"), doc.get("dest_entity_id")}
     involved = {e for e in involved if e}
-    if involved and not (involved & ids):
+    if ctx.lintas_pt_gudang and involved and not (involved & set(ctx.pt_tugas)):   # G3-A — PT lain: barangnya di gudangnya
+        await pastikan_akses({**doc, "entity_id": doc.get("entity_id") or sorted(involved & ids or involved)[0]}, coll, ctx)
+    elif involved and not (involved & ids):
         raise HTTPException(status_code=404,
                             detail="Dokumen tidak ditemukan untuk entitas ini")
     if not involved:
-        assert_entity_access(doc, coll, ctx)
+        await pastikan_akses(doc, coll, ctx)
     await owner_scope.pagari_jejak(ctx.user, coll, doc)
 
 
@@ -83,7 +85,9 @@ async def _assert_printable_entity(request: Request, source_id: str) -> None:
         if not doc:
             continue
         ent = doc.get("entity_id") or doc.get("owner_entity_id")
-        if ent and ent not in ids:
+        if ctx.lintas_pt_gudang:
+            await pastikan_akses(doc, coll, ctx)
+        elif ent and ent not in ids:
             raise HTTPException(status_code=404,
                                 detail="Dokumen tidak ditemukan untuk entitas ini")
         await owner_scope.pagari_jejak(ctx.user, coll, doc)
@@ -113,7 +117,9 @@ def _html_lama(content: Any, hit: FrozenSet[str]) -> HTMLResponse:
 async def _viewer_perms(actor: Dict[str, Any]) -> Dict[str, List[str]]:
     """PK-17 (K-18) — izin PERAN pembaca; dipakai `doc_refs_service.redact_node` menyembunyikan nominal dokumen
     yang modul sumbernya tidak boleh dilihat (izin `document.view` saja tidak membuka nilai uang)."""
-    return (await permission_matrix()).get(actor.get("role") or "") or {}
+    from services.nominal import izin_pembaca
+    role = actor.get("role") or ""
+    return izin_pembaca(role, (await permission_matrix()).get(role))
 
 
 @router.get("/documents/trace/{doc_type}/{doc_id}")

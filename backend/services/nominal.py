@@ -16,6 +16,10 @@ _cache: Dict[str, Any] = {}
 _TTL = 15.0
 
 
+#: Kunci di izin pembaca yang membawa kelompok tertutup karena lingkup kerjanya (`izin_pembaca`), bukan karena izinnya.
+TERTUTUP = "_nominal_tertutup"
+
+
 def tersembunyi(perms: Optional[Mapping[str, Any]]) -> FrozenSet[str]:
     """Kelompok AKTIF yang tidak dipegang peran berizin `perms` (aksi `nominal.<kelompok>`; `"*"` = semua).
     `perms=None` = pemanggil sistem (tanpa pengguna) → tidak ada yang disamarkan."""
@@ -24,15 +28,37 @@ def tersembunyi(perms: Optional[Mapping[str, Any]]) -> FrozenSet[str]:
     held = set((perms or {}).get(reg.SUMBER_DAYA) or [])
     if "*" in held:
         return frozenset()
-    return frozenset(k for k in reg.AKTIF if k not in held)
+    return frozenset(k for k in reg.AKTIF if k not in held) | frozenset((perms or {}).get(TERTUTUP) or ())
+
+
+#: G3-A (keputusan pemilik) — peran yang bekerja per gudang melihat barang semua PT, tetapi tidak harga jual maupun harga
+#: modalnya. Sifat perannya yang menentukan; izin lihat nominal yang terpasang pada peran itu tidak berlaku.
+TERTUTUP_BAGI_GUDANG = frozenset({"harga_jual", "harga_beli", "harga_pokok"})
+
+
+def tersembunyi_peran(role: Optional[str], perms: Optional[Mapping[str, Any]]) -> FrozenSet[str]:
+    """Kelompok tersembunyi satu peran: dari izinnya, ditambah `TERTUTUP_BAGI_GUDANG` bila lingkup kerjanya per gudang."""
+    from services.lingkup_gudang import bekerja_per_gudang
+    return tersembunyi(perms) | (TERTUTUP_BAGI_GUDANG if role and bekerja_per_gudang(role) else frozenset())
+
+
+def izin_pembaca(role: Optional[str], perms: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Izin peran pembaca dengan kelompok nominal yang tertutup bagi lingkup kerjanya sudah dicabut — untuk layanan yang
+    menerima izin, bukan akun (jejak dokumen)."""
+    out = dict(perms or {})
+    tutup = tersembunyi_peran(role, out)
+    if "*" in (out.get(reg.SUMBER_DAYA) or []):
+        out[reg.SUMBER_DAYA] = [k for k in reg.AKTIF if k not in tutup]
+    return {**out, TERTUTUP: sorted(tutup)} if tutup else out
 
 
 async def tersembunyi_untuk(user: Optional[Dict[str, Any]]) -> FrozenSet[str]:
-    """Kelompok tersembunyi untuk pengguna (matriks yang sama dengan `has_permission`)."""
+    """Kelompok tersembunyi untuk pengguna (matriks yang sama dengan `has_permission`, ditambah sifat perannya)."""
     if not user:
         return frozenset()
     from dependencies import permission_matrix
-    return tersembunyi((await permission_matrix()).get(user.get("role") or "") or {})
+    role = user.get("role") or ""
+    return tersembunyi_peran(role, (await permission_matrix()).get(role) or {})
 
 
 async def tersembunyi_token(token: str) -> FrozenSet[str]:
@@ -51,6 +77,34 @@ async def tersembunyi_token(token: str) -> FrozenSet[str]:
     hidden = await tersembunyi_untuk(user) if user else frozenset()
     _cache[token] = (now + _TTL, hidden, fv._version["n"])   # noqa: SLF001
     return hidden
+
+
+_cache_gudang: Dict[str, Tuple[float, bool, int]] = {}
+
+
+async def pembaca_gudang_token(token: str) -> bool:
+    """G3-A — pemilik sesi ini bekerja per gudang (sifat perannya)? Cache sama dengan `tersembunyi_token`."""
+    if not token:
+        return False
+    from services import field_visibility as fv
+    from services.lingkup_gudang import bekerja_per_gudang
+    hit, now = _cache_gudang.get(token), time.time()
+    if hit and hit[0] > now and hit[2] == fv._version["n"]:   # noqa: SLF001
+        return hit[1]
+    from db import db
+    session = await db.sessions.find_one({"token": token}, {"_id": 0, "user_id": 1})
+    user = await db.users.find_one({"id": (session or {}).get("user_id")}, {"_id": 0, "role": 1}) if session else None
+    out = bekerja_per_gudang(user)
+    if len(_cache_gudang) > 5000:
+        _cache_gudang.clear()
+    _cache_gudang[token] = (now + _TTL, out, fv._version["n"])   # noqa: SLF001
+    return out
+
+
+def saring_gudang(path: str) -> bool:
+    """Respons jalur ini dibersihkan dari uang bagi pembaca gudang: pintu gudang + pesanan (jual & beli) + barang."""
+    from services.lingkup_gudang import pintu_gudang
+    return pintu_gudang(path) or path.startswith(("/api/sales-orders", "/api/purchase-orders", "/api/products"))
 
 
 # ─── Penyamaran ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -228,6 +282,37 @@ def buang_hpp(o: Any) -> Any:
     if isinstance(o, str) and ("biaya pokok" in o or "HPP" in o):
         return _HPP_TEKS.sub(lambda m: (m.group(1) or m.group(2)) + reg.MASK_RP, o)
     return o
+
+
+_GUDANG_BEBAS = [re.compile(rx) for rx in reg.UANG_GUDANG_BEBAS]
+_ATURAN_GUDANG = {"kunci": reg.KUNCI_UANG_GUDANG | reg.KUNCI_HPP_RESPONS, "teks": True}
+
+
+def _nilai_barang(o: Any) -> Any:
+    """`value` di gudang biasanya jumlah atau pilihan formulir; yang berupa uang hanya nilai penyesuaian (`adjustment`) dan
+    antrean meja bertanda `value_kind: money`."""
+    if isinstance(o, list):
+        return [_nilai_barang(x) for x in o]
+    if not isinstance(o, dict):
+        return o
+    out = {k: _nilai_barang(v) for k, v in o.items()}
+    adj = out.get("adjustment")
+    if isinstance(adj, dict) and _angka(adj.get("value")):
+        out["adjustment"] = {**adj, "value": reg.MASK}
+    if out.get("value_kind") == "money":
+        out["rows"] = [{**r, "value": reg.MASK} if isinstance(r, dict) and _angka(r.get("value")) else r
+                       for r in out.get("rows") or []]
+        if _angka(out.get("total_value")):
+            out["total_value"] = reg.MASK
+    return out
+
+
+def samarkan_gudang(body: Any, path: str = "") -> Any:
+    """G3-A — badan respons untuk petugas gudang: harga jual, harga modal, dan nilai barang disamarkan ("••••"), kalimat
+    ber-Rupiah juga; jumlah barang, pelanggan, dan tujuan apa adanya."""
+    if any(rx.search(path) for rx in _GUDANG_BEBAS):
+        return body
+    return _nilai_barang(_walk(body, _ATURAN_GUDANG, False))
 
 
 # ─── Meja (12-NM-01, NM-04; M36 b) ─────────────────────────────────────────────────────────────────────────────────
@@ -613,7 +698,7 @@ async def wajib_lihat(user: Dict[str, Any], kelompok: str, aksi: str) -> None:
             f"menyalakan “{lbl}” di modul 'Visibilitas Nominal'."))
 
 
-def peringatan_peran(perms: Mapping[str, Any]) -> Dict[str, Any]:
+def peringatan_peran(perms: Mapping[str, Any], lingkup: str = "pt") -> Dict[str, Any]:
     """Untuk editor & ringkasan peran (M39 b; 12-SW-07/DP-07): kelompok yang tersamar bagi peran ini dan izin yang
     tidak berlaku karena izin lihat nominal syaratnya tidak dipasang."""
     from access_modules import ACTION_LABEL, RESOURCE_LABEL
@@ -625,4 +710,8 @@ def peringatan_peran(perms: Mapping[str, Any]) -> Dict[str, Any]:
             izin = ACTION_LABEL.get(f"{res}.{act}") or ACTION_LABEL.get(act) or act
             tidak_berlaku.append(f"“{izin}” di {RESOURCE_LABEL.get(res, res)} tidak berlaku tanpa "
                                  f"“{reg.KELOMPOK[kel]['label']}” (Visibilitas Nominal).")
+    if lingkup == "gudang":   # G3-A — sifat peran menutup harga walau izinnya terpasang
+        kena_ = [reg.KELOMPOK[k]["label"] for k in reg.AKTIF if k in TERTUTUP_BAGI_GUDANG and k not in hidden]
+        tersamar += kena_
+        tidak_berlaku += [f"“{lbl}” tidak berlaku karena lingkup kerja peran ini per gudang, semua PT." for lbl in kena_]
     return {"tersamar": tersamar, "tidak_berlaku": tidak_berlaku}
