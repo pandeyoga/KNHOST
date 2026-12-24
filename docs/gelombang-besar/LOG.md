@@ -30,6 +30,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: rincian pesanan, retur, dan kartu stok sekarang dibuka sebagai jendela, bukan panel di samping. Form panjang di HP tetap layar
   penuh. Tanya KN dan tombol muat ulang keluar dari bilah atas; pilihan gudang masuk ke tombol PT. Tab HP disusun dari izin.
 - 24 Des: daftar retur menampilkan perkiraan nilai bertanda ± sebelum nota kredit terbit.
+- 24 Des: pemilihan roll otomatis mendahulukan kota pilihan, baru umur lot. Kalau diambil sendiri, barang tidak pernah diam-diam diambil
+  dari kota lain. Kalau dikirim ke toko yang wajib satu lot dan kotanya tidak punya lot yang cukup, lot utuh dari kota lain dipakai
+  menurut urutan kota, dan sales diberi tahu.
 
 ## Temuan di luar unit
 
