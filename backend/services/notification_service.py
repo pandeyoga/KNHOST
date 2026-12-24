@@ -26,7 +26,8 @@ async def _has_unread(notif_type: str, ref: str) -> bool:
 
 async def create_addressed(
     *, permission: Optional[tuple] = None, division: str = "",
-    roles: tuple = (), also_users: tuple = (), exclude_users: tuple = (), **kw: Any,
+    roles: tuple = (), also_users: tuple = (), exclude_users: tuple = (),
+    kerja_gudang: bool = False, nominal: tuple = (), **kw: Any,
 ) -> List[Dict[str, Any]]:
     """FASE N — kirim notifikasi ke ORANG yang berwenang, satu per orang.
 
@@ -44,15 +45,21 @@ async def create_addressed(
     `exclude_users` (KB-2 T3) — orang yang TIDAK diberi tahu walau memegang izinnya (mis. pengaju yang peristiwanya
     sedang diberitakan kepada pemegang izin persetujuan).
 
+    `kerja_gudang` (G3-A) — peristiwanya pekerjaan gudang `warehouse_id`: petugas yang bekerja per gudang dipilih dari
+    gudangnya, bukan PT-nya (otomatis bila `permission` izin gudang). `nominal` = kelompok nominal angka di judul/isinya
+    (mis. `("harga_jual",)`); disamarkan per penerima, sama dengan layarnya (`nominal.kabar_untuk`).
+
     Return: daftar notifikasi yang BENAR-BENAR dibuat (yang ter-dedupe tidak masuk).
     Daftar KOSONG berarti tidak ada penerima berwenang — pemanggil yang memutuskan
     apakah itu wajar. Sengaja TIDAK ada jalan mundur ke `recipient_role="all"`.
     """
     from services import notification_audience as aud
+    from services.nominal import kabar_untuk
 
     people = await aud.resolve_recipients(
         permission=permission, division=division, roles=roles,
-        entity_id=kw.get("entity_id"), also_users=also_users, warehouse_id=kw.get("warehouse_id") or "")
+        entity_id=kw.get("entity_id"), also_users=also_users, warehouse_id=kw.get("warehouse_id") or "",
+        kerja_gudang=kerja_gudang)
     base_ref = str(kw.pop("ref", "") or "")
     skip = {str(x) for x in exclude_users if x}
     out: List[Dict[str, Any]] = []
@@ -61,7 +68,7 @@ async def create_addressed(
         if not uid or uid in skip:
             continue
         note = await create_notification(
-            **{**kw, "recipient_role": "", "recipient_user": uid,
+            **{**await kabar_untuk(person, kw, tuple(nominal)), "recipient_role": "", "recipient_user": uid,
                "ref": f"{base_ref}#{uid}" if base_ref else ""})
         if note:
             out.append(note)

@@ -270,14 +270,22 @@ async def notify_turn(coll: str, doc: Dict[str, Any], *, stale_days: int = 0) ->
     owner = await _owner_user_id(doc) if rule.get("owner") else ""
     total = doc.get("grand_total") or doc.get("total_amount")
     body = " · ".join(x for x in [_party(doc), rupiah(float(total)) if total else "", f"tahap: {stage_text(status)}"] if x)
-    made = await create_addressed(
-        roles=await turn_roles(rule), also_users=(owner,) if owner else (),
-        notif_type="turn", ref=ref,
-        title=f"Giliran Anda — {rule['title']}: {_number(doc)}",
-        body=body, severity=rule.get("severity", "info"), link=rule.get("link", ""),
-        entity_id=doc.get("entity_id"), dedupe_scope="terbuka",
-        action_type="turn", action_id=f"{coll}:{doc['id']}")
-    return len(made)
+    # G3-A — giliran yang dikerjakan di gudang dikirim ke petugas gudangnya (PT mana pun), per gudang tempat barangnya;
+    # `ref` per orang mencegah kabar ganda. Nominalnya disamarkan per penerima, sama dengan layar.
+    from services.lingkup_gudang import gudang_dokumen
+    from services.notification_audience import pekerjaan_gudang
+    gudang = pekerjaan_gudang(rule.get("permission"))
+    penerima, made = await turn_roles(rule), 0
+    for wid in (await gudang_dokumen(coll, doc) if gudang else []) or [""]:
+        made += len(await create_addressed(
+            roles=penerima, also_users=(owner,) if owner else (), kerja_gudang=gudang, warehouse_id=wid,
+            nominal=("harga_beli",) if coll.startswith("purchase_") else ("harga_jual",),
+            notif_type="turn", ref=ref,
+            title=f"Giliran Anda — {rule['title']}: {_number(doc)}",
+            body=body, severity=rule.get("severity", "info"), link=rule.get("link", ""),
+            entity_id=doc.get("entity_id"), dedupe_scope="terbuka",
+            action_type="turn", action_id=f"{coll}:{doc['id']}"))
+    return made
 
 
 async def check_doc(coll: str, doc_id: str) -> int:

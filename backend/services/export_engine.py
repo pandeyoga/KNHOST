@@ -480,15 +480,20 @@ def _filter_keys(node: Any) -> List[str]:
 
 async def _kolom_tersamar(user: Dict[str, Any], ds: Dict[str, Any], cols: List[Dict[str, Any]]) -> set:
     """G3-C — kunci kolom `money` (bukan kolom biaya `cost=True`, yang tetap ditolak `_col_denied`) milik dataset yang
-    kelompok nominalnya (`nominal_registry.EKSPOR`) tersembunyi untuk pengguna; dataset bertanda `tunda` dilewati."""
+    kelompok nominalnya (`nominal_registry.EKSPOR`) tersembunyi untuk pengguna; dataset bertanda `tunda` dilewati.
+    G3-A — bagi yang bekerja per gudang tanda `tunda` tidak berlaku (harga jual & modal sudah diputus tertutup baginya), dan
+    dataset beruang yang belum terdaftar ikut tertutup."""
     import nominal_registry as nreg
+    from services.lingkup_gudang import bekerja_per_gudang
     from services.nominal import kena, tersembunyi_untuk
+    uang = {c["key"] for c in cols if c.get("type") == "money" and not c.get("cost")}
     ent = nreg.EKSPOR.get(ds.get("id") or "")
-    if not ent or ent.get("tunda"):
+    gudang = bekerja_per_gudang(user)
+    if not ent:
+        return uang if gudang else set()
+    if (ent.get("tunda") and not gudang) or not kena(ent["kelompok"], await tersembunyi_untuk(user)):
         return set()
-    if not kena(ent["kelompok"], await tersembunyi_untuk(user)):
-        return set()
-    return {c["key"] for c in cols if c.get("type") == "money" and not c.get("cost")}
+    return uang
 
 
 def _samar_baris(plan: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

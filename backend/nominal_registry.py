@@ -416,7 +416,9 @@ HITUNGAN_DOKUMEN = "/status-counts"
 #: Jalur di luar pintu gudang yang hanya DIBACA orang gudang dan memuat harga: pesanan, data barang, kasir, pemasok. PT-nya
 #: tetap menurut penugasan. Permintaan pembelian, RFQ, antar-PT, dan produksi tidak ikut: harganya sebagian diisi di sana.
 UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
-                      "/api/pos/", "/api/supplier")
+                      "/api/pos/", "/api/supplier", "/api/return-dispositions")
+#: G3-A — layar tujuan kabar tentang uang penerimanya sendiri (uang muka, kas kecil): tidak disamarkan bagi orang gudang.
+KABAR_UANG_SENDIRI = ("petty-cash", "cash-management", "cash-counts", "cash-advance")
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
 UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")
 #: UAT 24 Okt (P2.5) — biaya kontrak/margin/pemasok Pesanan Khusus yang dibuang tanpa `od_pricing.view_cost` (kelompok
