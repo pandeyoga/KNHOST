@@ -52,8 +52,6 @@ export const ManagerHome = lazy(() => import("./features/home/ManagerHome"));
 export const ReturnDeskSummaryCard = lazy(() => import("./features/home/ReturnDeskSummaryCard"));
 export const PurchaseOrderManagement = lazy(() => import("./features/admin/PurchaseOrderManagement"));
 export const BlanketPOView = lazy(() => import("./features/purchasing/BlanketPOView"));
-// FASE P — Papan PO per lini (progres tahap seperti kertas kerja MD).
-export const PoBoardView = lazy(() => import("./features/purchasing/PoBoardView"));
 export const InventoryStatusBoard = lazy(() => import("./features/inventory/InventoryStatusBoard"));
 export const StockBucketsView = lazy(() => import("./features/inventory/StockBucketsView"));
 export const LotsView = lazy(() => import("./features/inventory/lots/LotsView"));

@@ -12,10 +12,10 @@
  * hitungan server, dan panel rincian menampilkan hasil dari server itu.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Ruler } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import QtyDual from "../../components/QtyDual";
+import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
 import MdqCutBox from "./MdqCutBox";
 import { apiText, inspectLine, INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "./inspectionsApi";
 import IntervalDefectGrid from "./IntervalDefectGrid";
@@ -25,16 +25,13 @@ import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI
 
 // Nilai poin 4-point yang sah (D-01): 1 · 2 · 3 · 4 — makin panjang cacatnya, makin besar.
 const POINT_ROWS = [
-  { value: 1, label: "1 poin", hint: "cacat sampai 3 inci" },
-  { value: 2, label: "2 poin", hint: "3–6 inci" },
-  { value: 3, label: "3 poin", hint: "6–9 inci" },
-  { value: 4, label: "4 poin", hint: "lebih dari 9 inci / lubang" },
+  { value: 1, label: "Sampai 3 inci, 1 poin" }, { value: 2, label: "3–6 inci, 2 poin" }, { value: 3, label: "6–9 inci, 3 poin" }, { value: 4, label: "Lebih dari 9 inci atau lubang, 4 poin" },
 ];
 
 const KOSONG = { 1: "", 2: "", 3: "", 4: "" };
 
 // PR-T7 — nama bagian periksa memakai label peran dari registry (penjaga INV-ROLE-01 kini mengenal 13 peran).
-const PART_TITLE = { md_quality: `${roleLabel("md_quality")} · warna & handfeel`, qc: `${roleLabel("qc")} · 4-point & ukur`, "": "Hasil periksa" };
+const PART_TITLE = { md_quality: `${roleLabel("md_quality")} · warna dan handfeel`, qc: `${roleLabel("qc")} · 4 titik dan ukuran`, "": "Hasil periksa" };
 // 23 Okt — SPK retur pelanggan: kondisi & qty aktual per roll ikut diisi (hasilnya menjadi hasil retur saat SPK ditutup).
 const RETURN_CONDITIONS = [{ value: "ok", label: "Baik" }, { value: "minor", label: "Cacat ringan" }, { value: "damaged", label: "Rusak" }];
 
@@ -110,7 +107,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
   const gradeAuto = Boolean(meta?.grade_auto);
   async function simpan() {
     if (!line) return;
-    if ((line.roll_id || isReturn) && showQc && !gradeAuto && !form.grade) { setErr("Pilih grade roll — grade ditentukan petugas QC dari total poin."); return; }
+    if ((line.roll_id || isReturn) && showQc && !gradeAuto && !form.grade) { setErr("Pilih grade roll dulu."); return; }
     if (qc2 && showQc) { const m = qc2Problem(qc2v, form.actual_qty); if (m) { setErr(m); return; } }   // RQC-T13
     setBusy(true); setErr("");
     try {
@@ -135,166 +132,88 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
       });
       onSaved?.(fresh);
     } catch (e) {
-      setErr(apiText(e, "Gagal menyimpan hasil pemeriksaan."));
+      setErr(apiText(e, "Hasil pemeriksaan belum tersimpan. Coba lagi."));
     } finally { setBusy(false); }
   }
 
   if (!line) return null;
 
+  const pilihanGrade = grades.map((g) => ({ value: g.code, label: g.name?.startsWith(g.code) ? g.name : `${g.code} · ${g.name}` }));
+  const isiGrade = (
+    <KNSelect data-testid="ins-grade-input" className="field" value={form.grade} onValueChange={(v) => set({ grade: v })} placeholder="Pilih grade"
+      options={[...(gradeAuto && line.roll_id ? [{ value: "", label: "Ikuti saran dari total poin" }] : []), ...pilihanGrade]} />
+  );
   return (
     <FormModal
       open={open} onClose={onClose}
       title={`${PART_TITLE[part] || PART_TITLE[""]} · ${line.roll_no || line.sku || "barang retur"}`}
       subtitle={doc?.baseline_sample_number
-        ? `Dibandingkan dengan sample yang di-ACC: ${doc.baseline_sample_number}${doc.baseline_color ? ` · ${doc.baseline_color}` : ""}`
-        : "Belum ada sample ACC untuk barang ini — hasil warna & handfeel dicatat sebagai pengamatan"}
-      icon={Ruler} size="lg" testId="ins-line-modal"
+        ? `Dibandingkan dengan sample ${doc.baseline_sample_number}${doc.baseline_color ? `, ${doc.baseline_color}` : ""}`
+        : "Belum ada sample ACC, jadi warna dan handfeel dicatat sebagai pengamatan"}
+      size="lg" testId="ins-line-modal"
       onSubmit={simpan} submitLabel="Simpan hasil" busy={busy} error={err}
       submitTestId="ins-line-submit"
     >
-      <div className="grid gap-3">
-        {part !== "qc" && <MdqCutBox doc={doc} line={line} />}
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2">
-          <p className="text-[11px] text-[#6B6B73]">
-            {line.article || "—"}{line.lot ? ` · lot ${line.lot}` : ""}
-            {line.dye_lot ? ` · dye lot ${line.dye_lot}` : ""}
-          </p>
-          <p className="mt-0.5 text-[11.5px] font-semibold text-[#1C1C1E]">
-            <QtyDual rolls={line.qty_rolls} measure={line.quantity} unit={line.unit}
-              testId="ins-line-modal-qty" />
-            {line.gsm_standard ? <span className="ml-2 text-[11px] font-normal text-[#6B6B73]">
-              standar {line.gsm_standard} g/m²
-              {line.width_standard ? ` · ${line.width_standard} cm` : ""}
-            </span> : null}
-          </p>
-        </div>
-
+      <div className="grid gap-5">
+        <p className="text-fs-14">
+          <b>{line.article || "—"}</b>, <QtyDual rolls={line.qty_rolls} measure={line.quantity} unit={line.unit} testId="ins-line-modal-qty" />
+          <span className="block text-fs-12 text-kn-text-2">{[line.lot && `lot ${line.lot}`, line.dye_lot && `dye lot ${line.dye_lot}`,
+            line.gsm_standard && `standar ${line.gsm_standard} gsm${line.width_standard ? `, lebar ${line.width_standard} cm` : ""}`].filter(Boolean).join(", ")}</span>
+        </p>
         {isReturn && line.claim && (
-          <div className="rounded-lg border border-[#F5C9A6] bg-[#FFF7EF] px-3 py-2 text-[11.5px] text-[#8C4A00]" data-testid="ins-return-claim">
-            <b>Klaim pelanggan:</b> {line.claim.reason || "—"}
-            {line.claim.condition === "damaged" ? " · dilaporkan rusak" : ""}
-            {line.claim.hangtag_missing ? " · hangtag hilang" : ""}
-            {line.claim.cut_by_customer ? " · sudah dipotong pelanggan" : ""}
-          </div>
+          <p className="notice-bar warning" data-testid="ins-return-claim"><span>Kata pelanggan: {[line.claim.reason || "tanpa alasan", line.claim.condition === "damaged" && "dilaporkan rusak",
+            line.claim.hangtag_missing && "hangtag hilang", line.claim.cut_by_customer && "sudah dipotong pelanggan"].filter(Boolean).join(", ")}</span></p>
+        )}
+        {part !== "qc" && <MdqCutBox doc={doc} line={line} />}
+
+        {showQuality && (
+          <Bagian judul="Dibandingkan dengan sample">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Isian label="Warna"><KNSelect data-testid="ins-color-select" value={form.color_result} onValueChange={(v) => set({ color_result: v })} options={colorOptions} className="field" placeholder="Pilih hasil warna" /></Isian>
+              <Isian label="Handfeel"><KNSelect data-testid="ins-handfeel-select" value={form.handfeel_result} onValueChange={(v) => set({ handfeel_result: v })} options={handfeelOptions} className="field" placeholder="Pilih hasil handfeel" /></Isian>
+              <Isian label="Selisih warna (ΔE)"><Angka penuh testId="ins-delta-e" step="0.1" min="0" value={form.delta_e} onChange={(v) => set({ delta_e: v })} placeholder="Boleh kosong" /></Isian>
+              <Isian label="Skor handfeel, 1 sampai 5"><Angka penuh testId="ins-handfeel-score" min="1" max="5" value={form.handfeel_score} onChange={(v) => set({ handfeel_score: v })} placeholder="Boleh kosong" /></Isian>
+            </div>
+          </Bagian>
         )}
 
-        {/* Cacat 4-point — hanya untuk baris yang menunjuk ROLL fisik */}
+        {/* Cacat 4 titik — hanya untuk baris yang menunjuk ROLL fisik */}
         {line.roll_id && showQc ? (
-          <div>
+          <Bagian judul="Cacat yang terlihat" kanan={<span className="text-fs-14" data-testid="ins-points-preview">Total <b className="tabular-nums">{previewPoints}</b> poin</span>}>
             <IntervalDefectGrid length={inspectLen} setLength={setInspectLen} rows={ivRows} setRows={setIvRows}
               stockUnit={line.unit} stockQty={line.quantity}
               intervalYard={policy.inspection_points?.interval_yard}
               minPoints={policy.inspection_points?.min_points} />{/* KF-T7 — titik inspeksi dari Pengaturan */}
-            <span className="field-label mt-2 block">Ringkasan cepat tanpa posisi (jumlah per nilai poin)</span>
-            <div className="grid gap-2 sm:grid-cols-4">
+            <p className="mb-1.5 mt-4 text-fs-12 text-kn-text-2">Atau isi jumlahnya saja, tanpa posisi:</p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {POINT_ROWS.map((r) => (
-                <label key={r.value} className="block">
-                  <span className="block text-[10.5px] text-[#6B6B73]">
-                    {r.label} <span className="text-[#9A9BA3]">({r.hint})</span>
-                  </span>
-                  <input data-testid={`ins-defect-${r.value}`} type="number" min="0"
-                    className="field" value={counts[r.value]}
-                    onChange={(e) => setCounts((c) => ({ ...c, [r.value]: e.target.value }))} />
-                </label>
+                <Isian key={r.value} label={r.label}><Angka penuh testId={`ins-defect-${r.value}`} min="0" value={counts[r.value]} onChange={(v) => setCounts((c) => ({ ...c, [r.value]: v }))} placeholder="0" /></Isian>
               ))}
             </div>
-            <p data-testid="ins-points-preview" className="mt-1 text-[11px] text-[#6B6B73]">
-              Total poin: <strong className="tabular-nums">{previewPoints}</strong>{" "}
-              — kode cacat, poin & grade diisi petugas.{gradeAuto ? " Bila grade dikosongkan, sistem memakai saran dari total poin." : " Grade ditentukan petugas dari total poin — sistem tidak mengisi otomatis."}
-            </p>
-            <div className="mt-2 flex items-center gap-2 text-[12px]">Grade hasil QC
-              <div className="w-48"><KNSelect data-testid="ins-grade-input" className="field" value={form.grade} onValueChange={(v) => set({ grade: v })}
-                placeholder="Pilih grade…"
-                options={[...(gradeAuto ? [{ value: "", label: "— saran sistem —" }] : []), ...grades.map((g) => ({ value: g.code, label: g.name?.startsWith(g.code) ? g.name : `${g.code} · ${g.name}` }))]} /></div>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? String(line.gsm_standard) : ""} /></Isian>
+              <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? String(line.width_standard) : ""} /></Isian>
+              <Isian label={`Grade${(line.roll_id || isReturn) && !gradeAuto ? " *" : ""}`}>{isiGrade}</Isian>
             </div>
             <GradeLoadNote error={gradesError} testId="ins-grade-load-note" />
-          </div>
+          </Bagian>
         ) : !showQc ? null : isReturn ? (
-          <div className="flex items-center gap-2 text-[12px]" data-testid="ins-line-no-roll">Grade barang retur
-            <div className="w-48"><KNSelect data-testid="ins-grade-input" className="field" value={form.grade} onValueChange={(v) => set({ grade: v })}
-              placeholder="Pilih grade…" options={grades.map((g) => ({ value: g.code, label: g.name?.startsWith(g.code) ? g.name : `${g.code} · ${g.name}` }))} /></div>
-            <GradeLoadNote error={gradesError} testId="ins-grade-load-note-return" />
-          </div>
+          <div data-testid="ins-line-no-roll" className="sm:w-64"><Isian label="Grade barang retur">{isiGrade}</Isian><GradeLoadNote error={gradesError} testId="ins-grade-load-note-return" /></div>
         ) : (
-          <p data-testid="ins-line-no-roll" className="text-[11px] text-[#6B6B73]">
-            Baris retur tidak menunjuk roll gudang, jadi tidak ada perhitungan poin cacat
-            di sini. Hasil per barang retur tetap tercatat di dokumen returnya.
-          </p>
+          <p data-testid="ins-line-no-roll" className="text-fs-14 text-kn-text-2">Baris ini tidak menunjuk roll di gudang, jadi poin cacat tidak dihitung.</p>
         )}
 
         {isReturn && showQc && (
-          <div className="grid gap-3 sm:grid-cols-2" data-testid="ins-return-fields">
-            <label className="block">
-              <span className="field-label">Kondisi hasil QC</span>
-              <KNSelect data-testid="ins-return-condition" className="field" value={form.condition} searchable={false}
-                onValueChange={(v) => set({ condition: v })} options={RETURN_CONDITIONS} />
-            </label>
-            <label className="block">
-              <span className="field-label">Qty aktual hasil ukur ({line.unit})</span>
-              <input data-testid="ins-return-actual" type="number" min="0" step="0.01" className="field text-right tabular-nums"
-                value={form.actual_qty} onChange={(e) => set({ actual_qty: e.target.value })} />
-            </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="ins-return-fields">
+            <Isian label="Keadaan barang"><KNSelect data-testid="ins-return-condition" className="field" value={form.condition} searchable={false} onValueChange={(v) => set({ condition: v })} options={RETURN_CONDITIONS} /></Isian>
+            <Isian label={`Jumlah sebenarnya, ${line.unit}`}><Angka penuh testId="ins-return-actual" min="0" step="0.01" value={form.actual_qty} onChange={(v) => set({ actual_qty: v })} /></Isian>
           </div>
         )}
-
         {qc2 && showQc && <Qc2FateFields value={qc2v} onChange={setQc2v} actualQty={form.actual_qty} />}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          {showQuality && (<>
-          <label className="block">
-            <span className="field-label">Hasil banding WARNA</span>
-            <KNSelect data-testid="ins-color-select" value={form.color_result}
-              onValueChange={(v) => set({ color_result: v })} options={colorOptions}
-              className="field" placeholder="Pilih hasil warna" />
-          </label>
-          <label className="block">
-            <span className="field-label">Hasil banding HANDFEEL</span>
-            <KNSelect data-testid="ins-handfeel-select" value={form.handfeel_result}
-              onValueChange={(v) => set({ handfeel_result: v })} options={handfeelOptions}
-              className="field" placeholder="Pilih hasil handfeel" />
-          </label>
-          <label className="block">
-            <span className="field-label">Selisih warna ΔE (opsional)</span>
-            <input data-testid="ins-delta-e" type="number" step="0.1" min="0" className="field"
-              value={form.delta_e} onChange={(e) => set({ delta_e: e.target.value })}
-              placeholder="mis. 1.8" />
-          </label>
-          <label className="block">
-            <span className="field-label">Skor handfeel (1–5)</span>
-            <input data-testid="ins-handfeel-score" type="number" min="1" max="5" className="field"
-              value={form.handfeel_score}
-              onChange={(e) => set({ handfeel_score: e.target.value })} />
-          </label>
-          </>)}
-          {line.roll_id && showQc ? (
-            <>
-              <label className="block">
-                <span className="field-label">Gramasi aktual (g/m²)</span>
-                <input data-testid="ins-gsm-actual" type="number" step="0.1" className="field"
-                  value={form.gsm_actual} onChange={(e) => set({ gsm_actual: e.target.value })} />
-              </label>
-              <label className="block">
-                <span className="field-label">Lebar aktual (cm)</span>
-                <input data-testid="ins-width-actual" type="number" step="0.1" className="field"
-                  value={form.width_actual}
-                  onChange={(e) => set({ width_actual: e.target.value })} />
-              </label>
-            </>
-          ) : null}
-          <label className="block sm:col-span-2">
-            <span className="field-label">Catatan pemeriksaan</span>
-            <textarea data-testid="ins-line-remark" className="field" rows={2}
-              placeholder="mis. Shade lebih tua dari sample pada 2 meter awal."
-              value={form.remark} onChange={(e) => set({ remark: e.target.value })} />
-          </label>
-        </div>
-
+        <Isian label="Catatan"><textarea data-testid="ins-line-remark" className="field" rows={2} placeholder="Contoh: warna lebih tua di 2 meter awal" value={form.remark} onChange={(e) => set({ remark: e.target.value })} /></Isian>
         {showQuality && akanDitahan && (
-          <p data-testid="ins-will-hold-warning"
-            className="rounded-md border border-[#FFD9A0] bg-[#FFF7E6] px-3 py-2 text-[11px] text-[#B45309]">
-            Dengan kebijakan yang berlaku, hasil ini akan <strong>MENAHAN</strong> barang:
-            roll tidak boleh ditempatkan ke rak sampai MD Quality (atau manajer) melepasnya ber-alasan.
-          </p>
+          <p data-testid="ins-will-hold-warning" className="notice-bar warning"><span>Barang ini akan ditahan. Roll belum boleh masuk rak sampai MD Quality atau manajer melepasnya.</span></p>
         )}
       </div>
     </FormModal>

@@ -5,35 +5,35 @@
  */
 export const REMEDY_OPTIONS = [
   { value: "replace", label: "Ganti barang",
-    hint: "PO dibuka lagi dengan tugas terima sisa sebesar qty yang diretur; tagihan supplier tetap." },
+    hint: "PO dibuka lagi untuk menerima penggantinya. Tagihan pemasok tetap." },
   { value: "bill_cut", label: "Potong tagihan",
-    hint: "PO ditutup kurang; tagihan supplier dikurangi (Nota Debit) dengan jurnal pembalik GR-IR." },
+    hint: "PO ditutup dengan jumlah kurang. Tagihan pemasok dikurangi lewat nota debit." },
 ];
 
 const letters = (t) => (String(t || "").match(/\p{L}/gu) || []).length;
 
 /** Kalimat galat (kosong = sah). */
 export function remedyProblem(remedy, reason) {
-  if (!REMEDY_OPTIONS.some((o) => o.value === remedy)) return "Pilih penyelesaian retur ke supplier: Ganti barang atau Potong tagihan.";
-  if (letters(reason) < 5) return "Alasan pilihan retur ke supplier wajib diisi (minimal 5 huruf).";
+  if (!REMEDY_OPTIONS.some((o) => o.value === remedy)) return "Pilih penyelesaian dengan pemasok: Ganti barang atau Potong tagihan.";
+  if (letters(reason) < 5) return "Alasan memilih penyelesaiannya wajib diisi, minimal 5 huruf.";
   return "";
 }
 
 export default function ReturnRemedyChoice({ value, reason, onChange, onReason, testId = "return-remedy" }) {
   return (
-    <div className="grid gap-1.5" data-testid={testId}>
-      <span className="text-fs-12 font-semibold text-kn-text-2">Penyelesaian retur ke supplier *</span>
-      <div className="grid gap-1" role="radiogroup" aria-label="Penyelesaian retur ke supplier">
+    <div className="grid gap-2" data-testid={testId}>
+      <span className="field-label">Penyelesaian dengan pemasok *</span>
+      <div className="grid gap-2" role="radiogroup" aria-label="Penyelesaian dengan pemasok">
         {REMEDY_OPTIONS.map((o) => (
-          <label key={o.value} className="flex items-start gap-2 text-fs-12 text-kn-text">
+          <label key={o.value} className="flex cursor-pointer items-start gap-2 text-fs-14">
             <input type="radio" name={`${testId}-choice`} value={o.value} checked={value === o.value}
-              onChange={() => onChange(o.value)} data-testid={`${testId}-${o.value}`} className="mt-0.5" />
-            <span><b>{o.label}</b> — {o.hint}</span>
+              onChange={() => onChange(o.value)} data-testid={`${testId}-${o.value}`} className="mt-1 h-4 w-4 accent-kn-action" />
+            <span><b>{o.label}</b><span className="block text-fs-12 text-kn-text-2">{o.hint}</span></span>
           </label>
         ))}
       </div>
-      <input data-testid={`${testId}-reason`} className="form-input" value={reason || ""}
-        placeholder="Alasan pilihan (minimal 5 huruf) *" onChange={(e) => onReason(e.target.value)} />
+      <input data-testid={`${testId}-reason`} className="field" value={reason || ""} aria-label="Alasan memilih penyelesaian"
+        placeholder="Alasan memilih, minimal 5 huruf" onChange={(e) => onReason(e.target.value)} />
     </div>
   );
 }

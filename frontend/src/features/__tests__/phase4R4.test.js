@@ -107,7 +107,7 @@ test("L-03: Desain Baru = FormModal (galat di kaki pop-up); master kategori = po
   await click(q("design-form-save"));
   expect(q("design-form-modal-error").textContent).toMatch(/Judul desain wajib/);
   expect(dlg.contains(q("design-form-modal-error"))).toBe(true);            // galat DI DALAM pop-up
-  expect(q("design-manage-categories-pattern").className).toContain("#0058CC");
+  expect(q("design-manage-categories-pattern").className).toContain("text-kn-action");
   await click(q("design-manage-categories-pattern"));
   const cat = q("category-manager-modal");
   expect(cat.getAttribute("role")).toBe("dialog");
@@ -127,7 +127,7 @@ test("L-03: galeri bukti sample memakai MediaLightbox bersama (keterangan suppli
   expect(q("sample-proof-lightbox")).toBeNull();
   await click(q("sample-proof-thumb-a1"));
   const lb = q("sample-proof-lightbox");
-  expect(lb.textContent).toMatch(/Mitra Tenun · Round 2 · .*skor 86/);
+  expect(lb.textContent).toMatch(/Mitra Tenun · Ronde 2 · .*skor 86/);
   expect(document.body.querySelector(".fixed.inset-0")).toBeNull();          // tidak ada lapisan buatan sendiri
 });
 
@@ -168,39 +168,40 @@ const KPI_ROW = { designer: "dina", designer_key: "dina", rank: 1, rounds: 3, ac
   on_time_pct: 66.7, rework_pct: 50, avg_score: 80, avg_days: 2.5, design_versions: 4, designs: 2, design_avg_score: 1.5,
   design_acc: 2, design_revisions: 1, grade_score: 82.5, grade_letter: "B", grade_base: 85, grade_penalty: 2.5, grade_meaning: "Baik" };
 
-test("L-06: KPI Desainer — kolom prioritas, pemilih Kolom (diingat) & Rincian berisi SEMUA angka", async () => {
-  await mount(<DesignerKpiTable items={[KPI_ROW]} onSelect={() => {}} selected="" onDownloadReport={() => {}} />);
+// G7-L2 — satu baris per orang, satu angka: pemilih "Angka" menggantikan kolom tambahan & urut per kepala kolom; semua angka
+// dan rapor PDF ada di jendela orangnya (klik baris).
+test("L-06: KPI Desainer — satu angka per baris (dipilih), jendela berisi SEMUA angka + rapor PDF", async () => {
+  const rapor = jest.fn();
+  await mount(<DesignerKpiTable items={[{ ...KPI_ROW, designer: "budi", grade_score: 90, late_total: 0 }, KPI_ROW]} onDownloadReport={rapor}
+    telat={[{ round_id: "r1", designer: "dina", number: "KSC/SMP-1", title: "Labdip", round_no: 1, days_late: 4, due_date: "2026-12-01" }]} />);
   expect(q("designer-kpi-row-dina").closest("table").className).toContain("data-table");
-  expect(q("designer-kpi-sort-grade_score")).toBeTruthy();
-  expect(q("designer-kpi-sort-acc")).toBeNull();                              // kolom tambahan tersembunyi bawaan
-  expect(q("designer-kpi-report-dina")).toBeTruthy();                         // Rapor PDF tetap di baris
-  await click(q("designer-kpi-columns-toggle"));
-  await click(q("designer-kpi-col-acc"));
-  expect(q("designer-kpi-sort-acc")).toBeTruthy();
-  expect(JSON.parse(window.localStorage.getItem("kn.designer-kpi.cols"))).toEqual(["acc"]);
-  await click(q("designer-kpi-detail-dina"));
+  expect(q("designer-kpi-angka-dina").textContent).toBe("82,5");
+  const urutan = () => [...document.querySelectorAll("[data-testid^='designer-kpi-row-']")].map((r) => r.dataset.testid);
+  expect(urutan()).toEqual(["designer-kpi-row-budi", "designer-kpi-row-dina"]);
+  await change(q("designer-kpi-angka"), "late_total");
+  expect(urutan()[0]).toBe("designer-kpi-row-dina");
+  expect(q("designer-kpi-angka-dina").textContent).toBe("2 (1 belum disetor)");
+  await click(q("designer-kpi-row-dina"));
   const dlg = q("designer-kpi-detail");
   expect(dlg.getAttribute("role")).toBe("dialog");
-  expect(q("designer-kpi-detail-val-late_total").textContent).toMatch(/2.*1 nunggak/);
+  expect(q("designer-kpi-detail-val-late_total").textContent).toMatch(/2.*1 belum disetor/);
   expect(q("designer-kpi-detail-val-design_revisions").textContent).toBe("1");
-  expect(dlg.querySelectorAll("[data-testid^='designer-kpi-detail-val-']").length).toBe(14);   // 15 kolom − nama (divisi tak ada)
+  expect(dlg.querySelectorAll("[data-testid^='designer-kpi-detail-val-']").length).toBe(14);   // semua angka (divisi tak ada)
+  expect(q("designer-kpi-detail-telat").textContent).toContain("KSC/SMP-1");
+  await click(q("designer-kpi-report-dina"));
+  expect(rapor).toHaveBeenCalledWith("dina");
 });
 
-test("L-08: KPI Desainer — bilah alat ringkas: Saring (n) membuka panel periode & divisi; MetricRow nol netral", async () => {
+test("L-08: KPI Desainer — satu bilah (angka, waktu, divisi), empat kartu, satu tombol Unduh", async () => {
   await mount(<DesignerKpiView currentUser={{ role: "manager" }} selectedEntity="ent_ksc" />);
-  expect(q("designer-kpi-period")).toBeNull();                                // saringan terlipat bawaan
-  expect(q("designer-kpi-filter-toggle").textContent).toBe(" Saring");
-  await click(q("designer-kpi-filter-toggle"));
-  expect(q("designer-kpi-filters")).toBeTruthy();
   await change(q("designer-kpi-division"), "dv1");
-  expect(q("designer-kpi-filter-toggle").textContent).toMatch(/Saring \(1\)/);
+  expect(q("designer-kpi-division").value).toBe("dv1");
   await change(q("designer-kpi-period"), "90d");
-  expect(q("designer-kpi-filter-toggle").textContent).toMatch(/Saring \(2\)/);
-  await click(q("designer-kpi-filter-reset"));
-  expect(q("designer-kpi-filter-toggle").textContent).not.toMatch(/\(/);
-  const zero = q("designer-kpi-summary").querySelectorAll(".metric-zero");
-  expect(zero.length).toBeGreaterThan(0);                                     // "Nunggak lewat tenggat 0" netral
-  expect(q("designer-kpi-export-xlsx").closest("[role=group]")).toBeTruthy();  // Excel/PDF/CSV satu grup "Unduh"
+  expect(q("designer-kpi-period").value).toBe("90d");
+  expect(q("designer-kpi-summary").querySelectorAll(".metric-zero").length).toBeGreaterThan(0);   // "Lewat tenggat 0" netral
+  expect(q("designer-kpi-export")).toBeTruthy();                                                  // Excel/PDF/CSV dipilih sesudahnya
+  await click(q("designer-kpi-tab-telat"));
+  expect(q("designer-sla-panel")).toBeTruthy();
 });
 
 test("L-07/L-08: KPI Karyawan & Presensi — .data-table (ResponsiveTable) + MetricRow; tabel grid min-w hilang", async () => {

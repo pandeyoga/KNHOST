@@ -71,7 +71,7 @@ KIND_LABEL: Dict[str, str] = {
     KIND_RETURN_CUSTOMER: "Inspeksi Retur Pelanggan",
     KIND_RETURN_SUPPLIER: "Inspeksi Retur ke Supplier",
     KIND_REPLACEMENT: "Inspeksi Barang Pengganti",
-    KIND_RANDOM_CHECK: "Random Check Stok (QC)",
+    KIND_RANDOM_CHECK: "Cek Acak Stok",
     KIND_SALES_ORDER: "QC Permintaan Pesanan (SO)",
     KIND_QC_4POINT: "SPK QC 4-point",
 }
@@ -1608,7 +1608,7 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], en
     picked = await db.inventory_rolls.aggregate(
         [{"$match": flt}, {"$sample": {"size": count}}, {"$project": {"_id": 0}}]).to_list(count)
     if not picked:
-        raise InspectionError("Tidak ada roll Tersedia (bebas peg) di gudang itu untuk di-random check.")
+        raise InspectionError("Tidak ada roll bebas di gudang itu yang bisa dicek acak.")
     held: List[Dict[str, Any]] = []
     for r in picked:
         try:
@@ -1888,20 +1888,26 @@ def _with_hold(flt: Dict[str, Any]) -> Dict[str, Any]:
     return {"$and": [flt, hold_waiting_query()]} if flt else hold_waiting_query()
 
 
-async def list_inspections(scope: Dict[str, Any], *, kind: str = "", status: str = "",
-                           assigned_to: str = "", q: str = "", hold_only: bool = False,
-                           skip: int = 0, limit: int = 200) -> Tuple[List[Dict[str, Any]], int]:
+def saring_daftar(scope: Dict[str, Any], *, kind: str = "", assigned_to: str = "", q: str = "") -> Dict[str, Any]:
+    """Saringan jenis, petugas, dan pencarian: dipakai daftar DAN `stats` supaya kartu angka menghitung isi daftarnya."""
     flt: Dict[str, Any] = dict(scope or {})
     if kind:
         flt["kind"] = kind
-    if status:
-        flt["status"] = status
     if assigned_to:
         flt["assigned_to"] = assigned_to
     if q:
         rx = {"$regex": q.strip(), "$options": "i"}
         flt["$or"] = [{"number": rx}, {"ref_doc_number": rx}, {"supplier_name": rx},
                       {"customer_name": rx}, {"assigned_name": rx}]
+    return flt
+
+
+async def list_inspections(scope: Dict[str, Any], *, kind: str = "", status: str = "",
+                           assigned_to: str = "", q: str = "", hold_only: bool = False,
+                           skip: int = 0, limit: int = 200) -> Tuple[List[Dict[str, Any]], int]:
+    flt = saring_daftar(scope, kind=kind, assigned_to=assigned_to, q=q)
+    if status:
+        flt["status"] = status if "," not in status else {"$in": [s for s in status.split(",") if s]}
     if hold_only:
         flt = _with_hold(flt)   # R8 — sama dengan antrean `inspection_hold` (dulu `lines.hold` saja)
     total = await db[COLL].count_documents(flt)

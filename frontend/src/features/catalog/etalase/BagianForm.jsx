@@ -73,7 +73,7 @@ export default function BagianForm({ bagian = null, entityId, maksBarang = 60, o
         <div className="mt-2 space-y-3">
           <label className="block"><span className="field-label">Nama bagian</span>
             <input className="field w-full" value={f.nama} maxLength={40} placeholder="mis. Produk fokus" onChange={(e) => set("nama", e.target.value)} data-testid="etalase-form-nama" /></label>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><span className="field-label">Mulai tampil</span>
               <KNDatePicker value={f.mulai} onChange={(v) => set("mulai", v)} placeholder="Langsung" data-testid="etalase-form-mulai" /></div>
             <div><span className="field-label">Sampai</span>

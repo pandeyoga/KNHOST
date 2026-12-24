@@ -1,58 +1,63 @@
 /**
- * W2-REQ-06 — tugas keputusan selisih penerimaan PO: tunggu sisa / amendment / short-close.
+ * W2-REQ-06 — barang yang datang kurang dari PO: pilih tunggu sisanya, samakan PO, atau tutup sisanya (alasan wajib).
  */
 import { useEffect, useState } from "react";
-import { AlertTriangle } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
 import { apiErrorText } from "../../../utils/apiError";
+import { askReason } from "../../../services/confirmService";
+import { formatQty } from "../../../utils/formatters";
+import { Bagian } from "../../purchasing/daftarBagian";
 
-const OPTIONS = [["wait", "Tunggu sisa"], ["amend", "Amendment ke qty aktual"], ["short_close", "Short-close"]];
+const PILIHAN = [
+  ["wait", "Tunggu sisanya", "PO tetap terbuka sampai sisanya datang."],
+  ["amend", "Samakan PO", "Jumlah di PO diubah menjadi yang diterima lewat revisi PO."],
+  ["short_close", "Tutup sisanya", "Sisanya tidak ditunggu lagi."],
+];
 
 export const POVarianceTasksPanel = ({ po, onAmend, onChanged }) => {
   const [tasks, setTasks] = useState([]);
-  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const load = () => axios.get(`${API}/po-variance-tasks`, { params: { status: "", po_id: po.id } })
     .then((r) => setTasks(r.data || [])).catch(() => setTasks([]));
   useEffect(() => { load(); }, [po.id]); // eslint-disable-line
 
-  const decide = async (t, decision) => {
+  const decide = async (t, [decision, label, akibat]) => {
+    const reason = await askReason({ title: `${label}, ${t.product_name || "barang ini"}?`, message: akibat,
+      reasonLabel: "Alasan", reasonRequired: true, confirmLabel: label });
+    if (reason === null) return;
     setBusy(true); setError("");
     try {
       await axios.post(`${API}/po-variance-tasks/${t.id}/decide`, { decision, reason });
-      setReason(""); await load(); onChanged?.();
+      await load(); onChanged?.();
       if (decision === "amend") onAmend?.(po);
-    } catch (e) { setError(apiErrorText(e, "Gagal menyimpan keputusan")); } finally { setBusy(false); }
+    } catch (e) { setError(apiErrorText(e, "Keputusan belum tersimpan. Coba lagi.")); } finally { setBusy(false); }
   };
   if (!tasks.length) return null;
   return (
-    <div data-testid="po-variance-panel" className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[11px] space-y-2">
-      <div className="flex items-center gap-1.5 font-bold text-amber-800"><AlertTriangle size={13} /> Selisih penerimaan — keputusan MD</div>
-      {tasks.map((t) => (
-        <div key={t.id} data-testid={`po-variance-task-${t.id}`} className="rounded border border-amber-200 bg-white p-2">
-          <div className="font-semibold">{t.product_name || t.product_id}</div>
-          <div className="tabular-nums text-[#3C3C43]">Pesan {t.ordered_qty} · terima {t.received_qty} · kurang <b>{t.short_qty}</b> {t.unit} · PJ {t.assignee_name || "—"}</div>
-          {t.finance_notified && <div className="text-amber-700">PO sudah punya DP/tagihan/pembayaran — Finance diberi tahu; nilai tidak diubah otomatis.</div>}
-          {t.status === "open" ? (
-            <div className="mt-1.5 space-y-1">
-              <input data-testid={`po-variance-reason-${t.id}`} value={reason} onChange={(e) => setReason(e.target.value)}
-                placeholder="Alasan keputusan (wajib)" className="w-full rounded border border-amber-200 px-2 py-1" />
-              <div className="flex flex-wrap gap-1">
-                {OPTIONS.map(([k, label]) => (
-                  <button key={k} data-testid={`po-variance-decide-${k}-${t.id}`} disabled={busy || reason.trim().length < 5}
-                    onClick={() => decide(t, k)} className="secondary-button !px-2 !py-1 text-[11px] disabled:opacity-40">{label}</button>
-                ))}
+    <Bagian judul="Barang yang datang kurang" testId="po-variance-panel">
+      <ul className="divide-y divide-kn-row border-y border-kn-divider text-fs-14">
+        {tasks.map((t) => (
+          <li key={t.id} className="py-2" data-testid={`po-variance-task-${t.id}`}>
+            <p><b>{t.product_name || "Barang"}</b> kurang <b className="text-kn-warning-text">{formatQty(t.short_qty)} {t.unit}</b></p>
+            <p className="text-fs-12 text-kn-text-2">Dipesan {formatQty(t.ordered_qty)}, diterima {formatQty(t.received_qty)}{t.assignee_name ? `, diputuskan ${t.assignee_name}` : ""}</p>
+            {t.finance_notified && <p className="text-fs-12 text-kn-text-2">PO ini sudah punya uang muka, tagihan, atau pembayaran. Keuangan sudah diberi tahu.</p>}
+            {t.status === "open" ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {PILIHAN.map((p) => <Button key={p[0]} kecil testId={`po-variance-decide-${p[0]}-${t.id}`} disabled={busy} onClick={() => decide(t, p)}>{p[1]}</Button>)}
               </div>
-            </div>
-          ) : (
-            <div data-testid={`po-variance-status-${t.id}`} className="mt-1 text-[#1B7F4B]">
-              {t.decision_label || t.decision} · {t.decided_by} · {t.reason}{t.status === "pending_amendment" ? " (menunggu amendment)" : ""}
-            </div>
-          )}
-        </div>
-      ))}
-      {error && <div data-testid="po-variance-error" className="text-red-700">{error}</div>}
-    </div>
+            ) : (
+              <p className="mt-1" data-testid={`po-variance-status-${t.id}`}>
+                {(PILIHAN.find((p) => p[0] === t.decision) || [])[1] || t.decision_label}{t.status === "pending_amendment" ? ", menunggu revisi PO" : ""}
+                <span className="block text-fs-12 text-kn-text-2">{[t.reason, t.decided_by].filter(Boolean).join(", ")}</span>
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <ErrorNotice message={error} testId="po-variance-error" />}
+    </Bagian>
   );
 };

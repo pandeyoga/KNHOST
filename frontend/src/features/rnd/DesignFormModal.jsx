@@ -69,7 +69,7 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
 
   const opts = (rows) => rows.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }));
   const manageBtn = (axis) => canManageMaster && (
-    <button type="button" className="inline-flex items-center gap-1 text-[10px] text-[#0058CC] hover:underline"
+    <button type="button" className="inline-flex items-center gap-1 text-fs-12 text-kn-action hover:underline"
       data-testid={`design-manage-categories-${axis}`} onClick={() => setCatModal(axis)}>
       <Settings2 size={10} /> kelola
     </button>
@@ -92,14 +92,14 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             <Field label="Judul desain *">
               <input className="field" data-testid="design-title-input" value={f.title}
-                onChange={(e) => set("title", e.target.value)} placeholder="mis. Salur Pelangi Senja" />
+                onChange={(e) => set("title", e.target.value)} placeholder="Contoh: Salur Pelangi Senja" />
             </Field>
             <Field label={isEdit ? "Kode desain" : "Kode desain (otomatis)"}>
-              <div className="field flex items-center justify-between bg-[#FAFBFC] font-mono text-[12.5px] font-bold text-[#1C1C1E]"
+              <div className="field flex items-center justify-between bg-kn-neutral-soft font-mono text-fs-14 font-bold text-kn-text"
                 data-testid="design-code-preview">
                 <span>{isEdit ? design?.code : (preview?.code || "…")}</span>
                 {!isEdit && preview && (
-                  <span className="text-[9.5px] font-normal text-[#8E8E93]" title={`Pola: ${preview.pattern}`}>
+                  <span className="text-fs-12 font-normal text-kn-text-2" title={`Pola: ${preview.pattern}`}>
                     {preview.designer_code} · {preview.parts?.CAT || "—"} · {preview.parts?.DCAT || "—"}
                   </span>
                 )}
@@ -131,13 +131,13 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
 
           <Field label="Cerita / catatan desain">
             <textarea className="field" rows={2} data-testid="design-story-input" value={f.story}
-              onChange={(e) => set("story", e.target.value)} placeholder="mis. inspirasi salur pelangi untuk koleksi lebaran" />
+              onChange={(e) => set("story", e.target.value)} placeholder="Contoh: inspirasi salur pelangi untuk koleksi lebaran" />
           </Field>
           <Field label="Tag (tersimpan — ketik sedikit lalu pilih)">
             <TagInput value={f.tags} onChange={(v) => set("tags", v)} testId="design-tags" />
           </Field>
           {!isEdit && (
-            <p className="rounded-lg bg-[#F2F7FF] px-3 py-2 text-[11px] text-[#004099]" data-testid="design-form-hint">
+            <p className="rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action" data-testid="design-form-hint">
               Setelah disimpan: unggah berkas desain (boleh 1–7 file sekaligus) → <b>Ajukan</b>. Peruntukan produk ditentukan
               penilai saat ACC; setelah ACC Anda wajib mengunggah varian warna + mockup.
             </p>
@@ -155,7 +155,7 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
 function Field({ label, children }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>
       {children}
     </label>
   );
