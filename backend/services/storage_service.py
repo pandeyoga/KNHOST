@@ -36,6 +36,8 @@ MIME_BY_EXT = {
     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
     "webp": "image/webp", "gif": "image/gif", "pdf": "application/pdf",
 }
+#: Kepala jawaban untuk foto orang, foto toko, dan bukti uang: peramban dan perantara tidak boleh menyimpannya.
+TANPA_SIMPAN = {"Cache-Control": "private, no-store"}
 
 
 # ─── Path helpers ────────────────────────────────────────────────────────────
@@ -106,7 +108,7 @@ def _put_sync(path: str, data: bytes, content_type: str) -> dict:
 def _get_sync(path: str):
     target = _abs_path(path)
     if not target.exists() or not target.is_file():
-        raise FileNotFoundError(f"File tidak ditemukan: {path}")
+        raise FileNotFoundError("Berkas tidak ditemukan di penyimpanan.")   # tanpa letak berkas: pesan ini bisa sampai ke layar
     data = target.read_bytes()
     ctype = MIME_BY_EXT.get(ext_of(path), "application/octet-stream")
     return data, ctype

@@ -202,9 +202,9 @@ async def get_lampiran_setor_pajak(request: Request, sid: str, att_id: str, down
         att, data = await svc.ambil_lampiran(sid, att_id)
     except ValueError as e:
         raise _http(e)
-    from services.return_attachment_service import disposition
+    from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers={"Content-Disposition": disposition(att, download)})
+                    headers=kepala_berkas(att, download))
 
 
 @router.delete(f"{BASE}/{{sid}}/attachments/{{att_id}}")
