@@ -18,10 +18,9 @@ export function billingState(po) {
   return { label: "Tertagih sebagian", perlu: true };
 }
 
-/** Telat = barangnya belum datang (atau belum lengkap) dan tanggal janji pemasok sudah lewat. PO yang sedang diterima di gudang,
- *  selesai, atau batal tidak pernah telat — sama dengan saringan "Hanya terlambat" di server. */
+/** Telat = barangnya belum lengkap diterima dan tanggal janji pemasok sudah lewat; sama dengan saringan "Telat datang" di server. */
 export function lateState(po) {
-  if (!["pending", "partial"].includes(po?.status)) return null;
+  if (!["pending", "receiving", "partial"].includes(po?.status)) return null;
   const eta = String(po.expected_delivery_date || "").slice(0, 10);
   const today = todayWib();
   if (!eta || eta >= today) return null;

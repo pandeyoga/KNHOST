@@ -262,8 +262,7 @@ async def _po_list_query(request: Request, actor: Dict[str, Any], entity_id: str
         from datetime import datetime, timezone
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         query = merge_query(query, {
-            # G7-L2 — "sedang diterima" berarti barangnya sudah datang: bukan telat lagi.
-            "status": {"$in": ["pending", "partial"]},
+            "status": {"$in": ["pending", "receiving", "partial"]},
             "expected_delivery_date": {"$gt": "", "$lt": today},
         })
     # FASE L — pagar lini + chip `?line=` (pemilik: "berlaku di semua tempat, bukan

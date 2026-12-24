@@ -11,7 +11,7 @@ export const PO_TABS = [
   { key: "", label: "Semua" },
   { key: "approval", label: "Menunggu persetujuan", statuses: "waiting_approval" },
   { key: "inbound", label: "Menunggu / proses terima", statuses: "pending,receiving,partial" },
-  // Bukan status tersendiri: barangnya belum datang dan tanggal janji pemasok sudah lewat (`?late=1`, dihitung server).
+  // Bukan status tersendiri: barangnya belum lengkap diterima dan tanggal janji pemasok sudah lewat (`?late=1`, dihitung server).
   { key: "late", label: "Telat datang", telat: true },
   { key: "done", label: "Selesai", statuses: "completed,closed_short" },
   { key: "closed", label: "Ditolak / batal", statuses: "rejected,cancelled" },

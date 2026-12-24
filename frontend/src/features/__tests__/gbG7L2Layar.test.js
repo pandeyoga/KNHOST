@@ -24,6 +24,7 @@ jest.mock("../../components/KNSelect", () => ({
 import SaringHp from "../../components/SaringHp";
 import { POVarianceTasksPanel } from "../admin/po/POVarianceTasksPanel";
 import POVersionHistory from "../admin/po/POVersionHistory";
+import { lateState } from "../admin/po/poUtils";
 import ProcessRecipesView from "../purchasing/ProcessRecipesView";
 import PrSourcingPanel from "../purchasing/PrSourcingPanel";
 import ContractsView from "../purchasing/contracts/ContractsView";
@@ -185,4 +186,11 @@ test.each([
   expect(q(jendela)).toBeNull();
   await klik(baris);
   expect(q(jendela)).not.toBeNull();
+});
+
+test("PO telat: lewat janji pemasok dan belum lengkap diterima, termasuk yang sedang diterima di gudang", () => {
+  const po = (status, tanggal = "2020-01-01") => ({ status, expected_delivery_date: tanggal });
+  expect(["pending", "receiving", "partial"].map((s) => !!lateState(po(s)))).toEqual([true, true, true]);
+  expect(["waiting_approval", "completed", "closed_short", "cancelled"].map((s) => lateState(po(s)))).toEqual([null, null, null, null]);
+  expect(lateState(po("pending", "2999-01-01"))).toBeNull();
 });

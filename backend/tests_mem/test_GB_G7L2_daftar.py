@@ -130,11 +130,11 @@ async def test_pesanan_pembelian_membawa_tahap(klien, db, kepala_admin):
     assert baris["PO-U1"]["papan"]["sales_name"] == "Sari Sales"
     d = (await klien.get("/api/purchase-orders", params={"page": 1, "q": "kain papan", "tahap": "berjalan"}, headers=kepala_admin)).json()
     assert [x["po_number"] for x in d["items"]] == ["PO-U3", "PO-U2"]   # U1 belum mulai; U3 tinggal inspeksi
-    # telat = barangnya memang belum datang; yang sedang diterima di gudang tidak dihitung telat
+    # telat = lewat janji pemasok dan belum lengkap diterima, termasuk yang sedang diterima di gudang (aturan semula)
     d = (await klien.get("/api/purchase-orders", params={"page": 1, "q": "kain papan", "late": "1"}, headers=kepala_admin)).json()
-    assert [x["po_number"] for x in d["items"]] == ["PO-U1"]
+    assert [x["po_number"] for x in d["items"]] == ["PO-U3", "PO-U1"]
     n = (await klien.get("/api/purchase-orders/status-counts", params={"q": "kain papan"}, headers=kepala_admin)).json()
-    assert n["telat"] == 1 and n["total"] == 3   # kartu "Telat datang" = isi daftarnya
+    assert n["telat"] == 2 and n["total"] == 3   # kartu "Telat datang" = isi daftarnya
     r = (await klien.get("/api/purchase-orders/po_u2", headers=kepala_admin)).json()
     assert [s["code"] for s in r["papan"]["stages"]] == urutan
 
