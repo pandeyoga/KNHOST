@@ -120,7 +120,7 @@ MUST_USE_QTY_DUAL: Dict[str, str] = {
 # supaya judul kolom & arti sel kosong tidak pernah berbeda antar layar.
 MUST_USE_QTY_DUAL_CSV: Dict[str, str] = {
     "features/orders/OrdersView.jsx": "unduhan daftar Pesanan Penjualan",
-    "features/admin/PurchaseOrderManagement.jsx": "unduhan daftar PO + tahap per lini (dipesan vs diterima)",
+    "features/purchasing/kolomUnduh.js": "unduhan daftar PO + tahap per lini (dipesan vs diterima)",
     "features/sales/SalesReturns.jsx": "unduhan daftar retur jual",
     "features/purchasing/PurchaseReturns.jsx": "unduhan daftar retur beli",
     # ADAPTASI P2 — CSV mutasi pindah dari InventoryStockView ke Laporan Mutasi (kolom layar rincian). CSV daftar roll
@@ -435,7 +435,8 @@ def _fe_sources() -> Dict[str, str]:
     out: Dict[str, str] = {}
     for p in FE_SRC.rglob("*.jsx"):
         out[str(p.relative_to(FE_SRC))] = p.read_text(encoding="utf-8", errors="ignore")
-    for p in (FE_SRC / "utils").rglob("*.js"):
+    # G7-L2 — susunan kolom unduhan yang dipakai komputer dan HP ada di `kolomUnduh.js` tiap modul, ikut dinilai.
+    for p in [*(FE_SRC / "utils").rglob("*.js"), *(FE_SRC / "features").rglob("kolomUnduh.js")]:
         out[str(p.relative_to(FE_SRC))] = p.read_text(encoding="utf-8", errors="ignore")
     return out
 

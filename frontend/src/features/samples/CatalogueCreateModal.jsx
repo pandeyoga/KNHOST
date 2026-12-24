@@ -6,8 +6,10 @@ import { KNSelect } from "../../components/KNSelect";
 import TokoPicker from "../crm/picker/TokoPicker";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import { alamatSiapKirim } from "../../utils/alamatPelanggan";
+import { formatQty } from "../../utils/formatters";
 import { cataloguePreview, catalogueTemplates, createCatalogueOrder } from "./sampleApi";
 
+const SATUAN = "yard";   // sample katalog selalu dihitung per yard (aturan L06), bukan satuan dokumen
 const rows = (d) => (Array.isArray(d) ? d : d?.items || []);
 
 /** L06 LN-060 — Pesanan Sample Katalog: 1 yd tiap warna TERSEDIA + 2 yd satu warna soft (komponen terpisah).
@@ -100,12 +102,12 @@ function CataloguePreview({ preview, soft, onSoft }) {
             <label className="flex min-h-touch cursor-pointer items-center gap-2 sm:min-h-0 sm:py-1.5">
               <input type="radio" name="catalogue-soft" className="h-4 w-4 accent-kn-action" checked={soft === c.product_id} onChange={() => onSoft(c.product_id)} data-testid={`catalogue-soft-${c.product_id}`} />
               <span className="min-w-0 flex-1 truncate">{c.color || c.product_name}</span>
-              <span className="text-kn-text-2 tabular-nums">{soft === c.product_id ? "3 yard" : "1 yard"}</span>
+              <span className="text-kn-text-2 tabular-nums">{soft === c.product_id ? 3 : 1} {SATUAN}</span>
             </label>
           </li>
         ))}
       </ul>
-      <p data-testid="catalogue-total" className="text-right font-semibold tabular-nums">Total {preview.soft ? preview.total_qty : preview.base.length} yard</p>
+      <p data-testid="catalogue-total" className="text-right font-semibold tabular-nums">Total {formatQty(preview.soft ? preview.total_qty : preview.base.length)} {SATUAN}</p>
     </div>
   );
 }
