@@ -45,10 +45,11 @@ async def ganti_sendiri(user_id: str, lama: str, baru: str, sesi_ini: Iterable[s
     if baru == lama:
         raise HTTPException(status_code=400, detail="Kata sandi baru harus berbeda dari yang lama.")
     # Syarat sandi tersimpan: bila sandinya baru saja diganti dari tempat lain, perubahan ini tidak menimpanya.
-    res = await db.users.update_one({"id": user_id, "password_hash": tersimpan},
-                                    {"$set": {"password_hash": hash_password(baru), "password_changed_at": now_iso(),
-                                              "updated_at": now_iso()}})
-    if not res.modified_count:
+    lama_dokumen = await db.users.find_one_and_update(
+        {"id": user_id, "status": "active", "password_hash": tersimpan},
+        {"$set": {"password_hash": hash_password(baru), "password_changed_at": now_iso(), "updated_at": now_iso()}},
+        projection={"_id": 0, "id": 1})
+    if not lama_dokumen:
         raise HTTPException(status_code=409, detail="Kata sandi akun ini baru saja diganti dari tempat lain. Masuk lagi, lalu coba sekali lagi.")
     keluar = await db.sessions.delete_many({"user_id": user_id, "token": {"$nin": [t for t in sesi_ini if t]}})
     return {"sessions_revoked": keluar.deleted_count}

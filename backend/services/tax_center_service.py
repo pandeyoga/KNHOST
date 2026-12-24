@@ -438,8 +438,8 @@ async def record_pph(entity_id: str, period: str, code: str, name: str,
         raise ValueError("Periode harus format YYYY-MM.")
     await assert_masa_terbuka(entity_id, period.strip(), aksi="perekaman PPh")   # PK-40 — masa terkunci → 409
     # SSOT-13 — tarif dan nama butirnya dari pengaturan PT itu, bukan kiriman layar (dulu tanpa tarif tersimpan PPh 0).
-    butir = next((b for b in ((await get_effective_settings(entity_id)).get("tax") or {}).get("pph_items") or []
-                  if b.get("code") == (code or "").strip()), None)
+    tax_cfg = (await get_effective_settings(entity_id)).get("tax", {})
+    butir = next((b for b in tax_cfg.get("pph_items", []) if b.get("code") == (code or "").strip()), None)
     if butir:
         rate, name = float(butir.get("rate") or 0), butir.get("name") or name
     dpp = round(float(dpp or 0), 2)
