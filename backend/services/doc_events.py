@@ -207,21 +207,27 @@ async def _isi_pemegang(koleksi: str, jenis: str, dok: Dict[str, Any]) -> None:
         dok["pic_id"] = pembuat
 
 
-def _baru_saja(waktu: Any, detik: int = 60) -> bool:
+def _berdekatan(a: Any, b: Any, detik: int = 60) -> bool:
     from datetime import datetime, timezone
     try:
-        t = datetime.fromisoformat(str(waktu).replace("Z", "+00:00"))
+        x, y = (datetime.fromisoformat(str(w).replace("Z", "+00:00")) for w in (a, b))
     except ValueError:
         return False
-    t = t if t.tzinfo else t.replace(tzinfo=timezone.utc)
-    return abs((datetime.now(timezone.utc) - t).total_seconds()) <= detik
+    x, y = (w if w.tzinfo else w.replace(tzinfo=timezone.utc) for w in (x, y))
+    return abs((x - y).total_seconds()) <= detik
+
+
+def _baru_saja(waktu: Any) -> bool:
+    return _berdekatan(waktu, now_iso())
 
 
 # ─── Linimasa satu dokumen ──────────────────────────────────────────────────────────────────────────────────────────
 def _dari_riwayat(jenis: str, dok: Dict[str, Any], sebelum: str) -> List[Dict[str, Any]]:
-    """Kejadian dari `status_history` dokumen untuk masa sebelum catatan `doc_events` pertamanya (tanpa disalin)."""
+    """Kejadian dari `status_history` dokumen untuk masa sebelum catatan `doc_events` pertamanya (tanpa disalin). Baris
+    pertamanya disebut "dibuat" hanya bila waktunya memang waktu dokumen dibuat: sebagian riwayat baru mulai belakangan."""
     out: List[Dict[str, Any]] = []
     lalu = ""
+    lahir = dok.get("created_at")
     for r in dok.get("status_history") or []:
         if not isinstance(r, dict) or not r.get("status"):
             continue
@@ -230,7 +236,8 @@ def _dari_riwayat(jenis: str, dok: Dict[str, Any], sebelum: str) -> List[Dict[st
             break
         ke = str(r["status"])
         if ke != lalu:
-            out.append({"at": waktu, "event": "status" if out else "dibuat", "status_dari": lalu, "status_ke": ke,
+            awal = not out and (not lahir or _berdekatan(waktu, lahir))
+            out.append({"at": waktu, "event": "dibuat" if awal else "status", "status_dari": lalu, "status_ke": ke,
                         "actor": {"id": "", "name": str(r.get("user") or r.get("actor") or "")},
                         "note": str(r.get("note") or r.get("reason") or "")})
         lalu = ke

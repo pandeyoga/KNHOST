@@ -19,7 +19,7 @@ const teksKejadian = (k) => {
 
 const pemegangTeks = (p = {}) => {
   const siapa = p.pic_name || (p.pemilik === "gudang" ? p.warehouse_name : "");
-  return [siapa && `Dipegang ${siapa}`, p.due_at && `target ${formatDate(p.due_at)}`].filter(Boolean).join(" · ");
+  return [siapa && `Dipegang ${siapa}`, p.due_at && `${siapa ? "target" : "Target"} ${formatDate(p.due_at)}`].filter(Boolean).join(" · ");
 };
 
 export default function RiwayatDokumen({ docType, docId }) {

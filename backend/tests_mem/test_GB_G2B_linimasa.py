@@ -53,6 +53,16 @@ async def test_riwayat_lama_yang_terputus_ditandai(aplikasi):
     assert d["terputus"] is True and [k["status_ke"] for k in d["kejadian"]] == ["reserved"]
 
 
+async def test_riwayat_yang_mulai_belakangan_tidak_disebut_dibuat(aplikasi):
+    """Tugas yang riwayatnya baru mulai saat dieskalasi: dibuat 08.19 oleh Budi, bukan 08.33 oleh petugas eskalasi."""
+    await _isi("wms_tasks", id="wms_blk", type="outbound", status="created", created_by="Budi", created_at="2026-12-12T08:19:15+00:00",
+               status_history=[{"status": "escalated", "timestamp": "2026-12-12T08:33:34+00:00", "user": "Eko"},
+                               {"status": "created", "timestamp": "2026-12-12T08:33:35+00:00", "user": "Dewi"}])
+    d = await doc_events.linimasa("picking_task", await db.wms_tasks.find_one({"id": "wms_blk"}, {"_id": 0}))
+    assert [(k["event"], k["status_ke"], k["actor_name"]) for k in d["kejadian"]] == [
+        ("dibuat", "", "Budi"), ("status", "escalated", "Eko"), ("status", "created", "Dewi")]
+
+
 async def test_riwayat_lama_disambung_catatan_baru_tanpa_ganda(aplikasi):
     await _isi("sales_orders", id="so_smb", number="SO-SMB", status="picked", created_at="2026-10-01T01:00:00+00:00",
                status_history=[{"status": "draft", "timestamp": "2026-10-01T01:00:00+00:00", "user": "Rina"},
