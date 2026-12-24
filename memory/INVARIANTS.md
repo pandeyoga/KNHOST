@@ -224,3 +224,15 @@ Tujuh invarian yang menjaga kebebasan itu tidak berubah menjadi kebohongan senya
 dianggap "klasifikasi basi" dan memerahkan INV-APPR-01 atas alasan yang salah. Alasannya
 ditulis di tempat orang berikutnya mencari (daftar `QUEUES`) dan DIJAGA oleh aturan G di
 atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
+
+## 24 Des 2026 — keputusan sekali, turunan pesanan mati, dan batas pemeriksa (G2-C)
+- **INV-PUTUS-01 — keputusan dokumen hanya berhasil sekali.** Menyetujui, menolak, membatalkan, atau menutup dokumen
+  selalu menulis status bersyarat lewat `services/pintu_status.py`; permintaan kedua ditolak dengan kalimat yang jelas.
+  Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar tulisan lama hanya boleh turun).
+- **INV-TURUN-01 — pesanan batal atau kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat terbuka.**
+  Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
+- **INV-BATAS-01 — pemeriksa data yang mencapai batas bacanya gagal**, tidak lolos diam-diam.
+- **INV-HARI-WIB-01 — "hari ini" di kode aplikasi selalu hari WIB** (`services/book_date.py`), bukan hari UTC atau jam mesin (G2-D).
+  Penjaga: `scripts/guardrails/verify_hari_wib.py`.
+- **INV-NAMA-MODUL-01 — `modul.nama` yang dipakai benar-benar ada di modul itu** (G2-D). Nama yang dihapus di satu cabang dan masih
+  dipakai cabang lain baru galat saat layarnya dibuka. Penjaga: `scripts/guardrails/verify_nama_modul.py`.

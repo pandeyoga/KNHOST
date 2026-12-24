@@ -49,6 +49,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from core_utils import DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, rupiah, safe_doc
 from pymongo import ReturnDocument
 from db import db
+from pagination import search_pattern
 from services import gl_service
 from services.book_date import tanggal_buku
 from services.config_resolver import value_of
@@ -1654,8 +1655,8 @@ async def list_contra_bons(entity_ids: Optional[List[str]] = None, entity_id: st
     elif entity_ids is not None:
         flt["entity_id"] = {"$in": list(entity_ids)}
     if q:
-        flt["$or"] = [{"number": {"$regex": q, "$options": "i"}},
-                      {"supplier_name": {"$regex": q, "$options": "i"}}]
+        flt["$or"] = [{"number": {"$regex": search_pattern(q), "$options": "i"}},
+                      {"supplier_name": {"$regex": search_pattern(q), "$options": "i"}}]
     rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(limit)
     return [await decorate(r) for r in rows]
 

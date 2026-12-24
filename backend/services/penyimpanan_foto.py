@@ -174,8 +174,11 @@ async def _pastikan_isi_ikut(lama: Dict[str, Any], baru: Dict[str, Any]) -> None
         for k, info in (await _isi_bucket(lama, "bucket lama")).items():
             harap[k] = (info.ukuran, info.etag if _RE_AKUN.fullmatch(info.etag) else "")
     except KesalahanPenyimpanan:
-        async for r in db[berkas_awan.KOLEKSI].find({"status": {"$in": ["terkirim", "hapus", "menunggu"]}, "di_server": False}):
-            harap[r["_id"]] = (int(r.get("ukuran") or 0), r.get("md5") or "")
+        async for r in db[berkas_awan.KOLEKSI].find({"$or": [
+                {"status": {"$in": ["terkirim", "hapus", "menunggu"]}, "di_server": False}, {"status": "dihapus", "ukuran": {"$gt": 0}}]}):
+            # G2-D — yang sudah dihapus tinggal di `terhapus/`: salinannya juga harus ikut pindah selama masa simpannya
+            kunci = awan.TERHAPUS + r["_id"] if r["status"] == "dihapus" else r["_id"]
+            harap[kunci] = (int(r.get("ukuran") or 0), r.get("md5") or "")
         if not harap:
             raise
     if not harap:

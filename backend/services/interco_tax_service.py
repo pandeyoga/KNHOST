@@ -458,7 +458,7 @@ async def cancel(pair_id: str, reason: str, actor: str = "") -> Dict[str, Any]:
         await pintu_status.tulis(
             COLL_OUT, {"id": out["id"]},
             {"$set": {"status": "batal", "cancel_reason": reason, "updated_at": now_iso()},
-             "$unset": {"active_key": "", "nsfp_key": ""}})
+             "$unset": {"active_key": "", "nsfp_key": ""}}, hanya_dari=out.get("status"))
     if inn:
         await pintu_status.tulis(
             COLL_IN, {"id": inn["id"]},

@@ -294,6 +294,12 @@ STATIK=(
   # kejadian baru wajib alasan tertulis di ALLOWLIST skrip.
   "guard:to_list_bound SELF-TEST (bukti-merah dua arah, 11 kasus)|python scripts/guardrails/verify_to_list_bound.py --self-test"
   "guard:to_list_bound (INV-PERF-01, to_list(n>20000) dilarang)|python scripts/guardrails/verify_to_list_bound.py"
+  # G2-D (24 Des 2026) — INV-HARI-WIB-01: "hari ini" selalu hari WIB (`services/book_date.py`); antara 00.00 dan 07.00 WIB
+  # tanggal UTC masih kemarin. INV-NAMA-MODUL-01: `modul.nama` yang sudah tidak ada baru ketahuan sebagai galat 500.
+  "guard:hari_wib SELF-TEST (bukti-merah + anti tuduh palsu, 16 kasus)|python scripts/guardrails/verify_hari_wib.py --self-test"
+  "guard:hari_wib (INV-HARI-WIB-01, hari ini = hari WIB)|python scripts/guardrails/verify_hari_wib.py"
+  "guard:nama_modul SELF-TEST (bukti-merah + anti tuduh palsu, 9 kasus)|python scripts/guardrails/verify_nama_modul.py --self-test"
+  "guard:nama_modul (INV-NAMA-MODUL-01, modul.nama benar-benar ada)|python scripts/guardrails/verify_nama_modul.py"
   # AUDIT 2026-09 T-07 — INV-DOC-01. CODEBASE_MAP.md adalah bacaan TIER 0 tiap sesi;
   # versi tulisan tangan menyimpang 10x (25 vs 123 router). Kini dihasilkan
   # `scripts/gen_codebase_map.py` dan memerah bila menyimpang >10% dari kode.
@@ -820,6 +826,10 @@ if [ $AUTH_READY -eq 1 ]; then
   # penulis lama di luar pintu dihitung per berkas dan hanya boleh berkurang. Label status layar = kamus server.
   run_gate "guard:pintu_status SELF-TEST (bukti-merah penulis status di luar pintu)" "python scripts/guardrails/verify_pintu_status.py --self-test"
   run_gate "guard:pintu_status (INV-STATUS-01, status dokumen lewat pintunya)" "python scripts/guardrails/verify_pintu_status.py"
+  # INV-PUTUS-01 (G2-C, 24 Des 2026) — setujui/tolak/batal/kirim menulis hanya bila statusnya masih seperti yang diperiksa;
+  # tulisan lama yang belum begitu dihitung per berkas dan hanya boleh berkurang.
+  run_gate "guard:keputusan_sekali SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_keputusan_sekali.py --self-test"
+  run_gate "guard:keputusan_sekali (INV-PUTUS-01, keputusan hanya berhasil sekali)" "python scripts/guardrails/verify_keputusan_sekali.py"
   # D2 (2026-08-25) — POC PERILAKU untuk Papan PO Custom. Papan ini lahir sesi
   # 2026-08-24 dan hijau di seluruh gate, lalu audit mandiri menemukan 6 cacat yang
   # tak satu pun tertangkap: buktinya hanya penjaga statik/HTTP terhadap data demo

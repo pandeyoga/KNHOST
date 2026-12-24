@@ -9,6 +9,7 @@ from db import db
 from dependencies import require_any_permission, require_permission, audit
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses
 from core_utils import safe_doc
+from services.book_date import hari_ini
 from schemas import QCDecision, ReceiveUomPreviewIn, ReceivingUomSettingsIn
 from input_rules import KNIn, ReasonStr
 
@@ -234,7 +235,6 @@ async def generate_receiving_goods_document(po_id: str, request: Request):
 
     Shows all received items with batch/lot/qty details.
     """
-    from datetime import datetime, timezone
 
     await require_permission(request, "wms", "view")
 
@@ -295,7 +295,7 @@ async def generate_receiving_goods_document(po_id: str, request: Request):
             <div style="text-align: right">
                 <h2>SURAT PENERIMAAN BARANG</h2>
                 <p style="margin: 5px 0"><strong>{po['po_number']}</strong></p>
-                <p style="margin: 5px 0">{datetime.now(timezone.utc).strftime('%d %b %Y')}</p>
+                <p style="margin: 5px 0">{hari_ini().strftime('%d %b %Y')}</p>
             </div>
         </div>
 

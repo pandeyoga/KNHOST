@@ -16,6 +16,7 @@ import io
 from typing import Any, Dict, List, Tuple
 
 from core_utils import now_iso, rupiah
+from services.book_date import tanggal_buku
 
 # Kolom laporan — SATU definisi dipakai CSV, Excel, dan PDF supaya isi ketiga
 # berkas tidak mungkin berbeda. `w` = lebar kolom PDF (mm), `x` = lebar Excel.
@@ -102,7 +103,7 @@ def summary_lines(rep: Dict[str, Any]) -> List[str]:
 
 def filename(rep: Dict[str, Any], ext: str) -> str:
     per = str(rep.get("period") or "all")
-    return f"kpi-desainer-{per}-{now_iso()[:10]}.{ext}"
+    return f"kpi-desainer-{per}-{tanggal_buku()}.{ext}"
 
 
 # ─── CSV ─────────────────────────────────────────────────────────────────────
@@ -283,7 +284,7 @@ def _slug(text: str) -> str:
 
 def designer_report_filename(mine: Dict[str, Any], ext: str = "pdf") -> str:
     per = str(mine.get("period") or "all")
-    return f"rapor-desainer-{_slug(mine.get('designer'))}-{per}-{now_iso()[:10]}.{ext}"
+    return f"rapor-desainer-{_slug(mine.get('designer'))}-{per}-{tanggal_buku()}.{ext}"
 
 
 def _band_meaning(mine: Dict[str, Any], letter: str) -> str:

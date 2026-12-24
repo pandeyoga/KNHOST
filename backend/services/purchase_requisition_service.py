@@ -327,7 +327,7 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
     otomatis = {"aktor": "Sistem", "catatan": "Disetujui otomatis: tidak perlu persetujuan"} if new_status == "approved" else {}
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets}, **otomatis)
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets}, hanya_dari="draft", **otomatis)
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07
@@ -530,8 +530,9 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
     from services.supplier_service import resolve_price
     from services.stock_analytics_service import product_sales_velocity
     from services.config_service import get_effective_settings
-    from datetime import datetime, timezone, timedelta
-    today = datetime.now(timezone.utc).date()
+    from datetime import timedelta
+    from services.book_date import hari_ini
+    today = hari_ini()
 
     # Fase 5 — ROP dinamis berbasis kecepatan jual (window & safety configurable).
     rcfg = ((await get_effective_settings(entity_id if entity_id and entity_id != "all" else None))

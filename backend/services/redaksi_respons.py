@@ -23,7 +23,7 @@ from starlette.responses import Response
 
 import nominal_registry as nreg
 from services import field_visibility as fv
-from services import nominal
+from services import nama_pemasok, nominal
 from services import od_pricing_service as odp
 
 _log = logging.getLogger("redaksi")
@@ -106,6 +106,8 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
             try:
                 if hidden_attr:
                     data = fv.redact(data, hidden_attr)
+                    if "supplier" in hidden_attr and path.startswith(nama_pemasok.JALUR):   # G2-D — nama di dalam teks
+                        data = nama_pemasok.samarkan(data, await nama_pemasok.pola())
                 if od_redact:
                     data = odp.redact_od(data, await odp.nama_mitra()) if is_od else odp.redact_so(data)
                 if hidden_nom:
@@ -113,7 +115,8 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
                 if hpp:
                     data = nominal.buang_hpp(data, path)
                 if gudang:
-                    data = nominal.samarkan_gudang(data, path)
+                    uid = await nominal.id_pembaca(token) if path.startswith(nominal.ISIAN_GUDANG) else ""
+                    data = nominal.samarkan_gudang(data, path, uid)
                 content = json.dumps(data, ensure_ascii=False, default=str).encode()
             except Exception:  # noqa: BLE001 — apa pun galatnya, angka asli tidak boleh lolos
                 _log.exception("[redaksi] penyamaran %s gagal — respons ditahan", path)

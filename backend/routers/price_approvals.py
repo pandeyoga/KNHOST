@@ -21,6 +21,8 @@ from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, rupiah
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import PriceApprovalCreate, PriceApprovalDecision, GenericPatch
 from services import storage_service as storage
+from services.atomic_claim import tolak_kalah
+from services import pintu_status
 from services.notification_service import create_notification
 from services import pemilik_dokumen   # G1-C — cakupan data peran (PR-T4), satu aturan dengan unduhannya
 # F1b — bagian BERSAMA alur harga khusus (bentuk dokumen, keberlakuan, efek keputusan)
@@ -347,7 +349,8 @@ async def delete_price_approval(approval_id: str, request: Request) -> Dict[str,
         raise HTTPException(status_code=409, detail=(
             "Pengajuan harga pesanan yang sedang menunggu tidak bisa dihapus — tolak lewat detail pesanan "
             "atau Pusat Persetujuan."))
-    await db.price_approvals.delete_one({"id": approval_id})
+    if not (await db.price_approvals.delete_one({"id": approval_id, "status": doc["status"]})).deleted_count:
+        await tolak_kalah("price_approvals", approval_id)   # diputus orang lain di sela pemeriksaan
     await audit(user.get("name", ""), "price_approval_deleted", "price_approval", approval_id, {"status": doc["status"]})
     return {"deleted": True, "id": approval_id}
 
@@ -365,13 +368,16 @@ async def submit_price_approval(approval_id: str, request: Request) -> Dict[str,
         raise HTTPException(status_code=400, detail={
             "code": "EVIDENCE_REQUIRED",
             "message": "Bukti (tangkapan chat/penawaran) wajib dilampirkan sebelum diajukan."})
+    updated = await pintu_status.ambil(
+        "price_approvals", {"id": approval_id}, {"$set": {"status": "pending", "updated_at": now_iso()}}, hanya_dari="draft")
     if _so_bound(doc):   # L02 LN-022 — harga lingkup pesanan masuk gerbang approval SO
         from routers.so_approvals import attach_order_price
-        await attach_order_price(doc["so_id"], doc, {"id": user.get("id", ""), "name": user.get("name", "")})
-    updated = await db.price_approvals.find_one_and_update(
-        {"id": approval_id}, {"$set": {"status": "pending", "updated_at": now_iso()}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
+        try:
+            await attach_order_price(doc["so_id"], doc, {"id": user.get("id", ""), "name": user.get("name", "")})
+        except Exception:   # pesanannya menolak → pengajuan kembali draf, bisa diperbaiki lalu diajukan lagi
+            await pintu_status.tulis("price_approvals", {"id": approval_id, "status": "pending"},
+                                     {"$set": {"status": "draft", "updated_at": now_iso()}})
+            raise
     await pas.notify_pending(updated, why=((updated.get("guard") or {}).get("summary") or ""))
     await audit(user.get("name", ""), "price_approval_submitted", "price_approval", approval_id, {"status": "pending"})
     return _decorate(safe_doc(updated))
@@ -395,10 +401,7 @@ async def approve_price_approval(approval_id: str, payload: PriceApprovalDecisio
         "decision_notes": (payload.decision_notes or "").strip(),
         "decided_at": now_iso(), "updated_at": now_iso(),
     }
-    updated = await db.price_approvals.find_one_and_update(
-        {"id": approval_id}, {"$set": update},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
+    updated = await pintu_status.ambil("price_approvals", {"id": approval_id}, {"$set": update}, hanya_dari=doc["status"])
     # Override/replace: aturan STANDING yang baru disetujui menggantikan (supersede)
     # aturan approved lain untuk (entity, customer, product) yang sama → yang terbaru menang.
     superseded = 0
@@ -486,10 +489,7 @@ async def reject_price_approval(approval_id: str, payload: PriceApprovalDecision
         "decision_notes": (payload.decision_notes or "").strip(),
         "decided_at": now_iso(), "updated_at": now_iso(),
     }
-    updated = await db.price_approvals.find_one_and_update(
-        {"id": approval_id}, {"$set": update},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
+    updated = await pintu_status.ambil("price_approvals", {"id": approval_id}, {"$set": update}, hanya_dari=doc["status"])
     await audit(user.get("name", ""), "price_approval_rejected", "price_approval", approval_id, {
         "reason": update["decision_notes"], "rejected_by": user.get("name", ""),
     })
@@ -528,10 +528,7 @@ async def revoke_price_approval(approval_id: str, payload: PriceApprovalDecision
     update = {"status": "revoked", "revoked_by": user.get("id"),
               "revoked_by_name": user.get("name", ""), "revoked_at": now_iso(),
               "decision_notes": reason, "updated_at": now_iso()}
-    updated = await db.price_approvals.find_one_and_update(
-        {"id": approval_id}, {"$set": update},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
+    updated = await pintu_status.ambil("price_approvals", {"id": approval_id}, {"$set": update}, hanya_dari=doc["status"])
     owner_id = (doc.get("requested_by") or "").strip()
     if owner_id and owner_id != user.get("id"):
         unit = doc.get("unit", "meter")

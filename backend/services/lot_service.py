@@ -20,7 +20,6 @@ Prinsip (jangan dilanggar):
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import domain_registry as dr
@@ -28,6 +27,7 @@ from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso,
                         parse_decimal, safe_doc)
 from db import db
 from services import status_history as sh
+from services.book_date import hari_ini
 
 COLL = "inventory_lots"
 ROLLS = "inventory_rolls"
@@ -132,7 +132,7 @@ async def guard_capture(supplier_lot: str, dye_lot: str,
 # ═══════════════════════════════════════════════════════════════════════════
 async def next_lot_number(entity_id: str = "") -> str:
     """`{KODE}/LOT-YYMM-####` — sequence atomik per (entitas, bulan)."""
-    ym = datetime.now(timezone.utc).strftime("%y%m")
+    ym = hari_ini().strftime("%y%m")   # bulan berjalan di WIB
     return await next_doc_number(COLL, "lot_number", f"LOT-{ym}-", width=4,
                                 entity_id=entity_id or DEFAULT_ENTITY_ID)
 

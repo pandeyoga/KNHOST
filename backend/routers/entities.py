@@ -31,6 +31,7 @@ from access_modules import module_label_of
 from db import db
 from dependencies import has_permission, require_permission, audit, current_user
 from core_utils import invalidate_entity_code, now_iso, safe_doc
+from pagination import search_pattern
 from schemas import BusinessEntityCreate, EntityArchiveBody, EntityTaxStatusIn, GenericPatch
 from services import entity_provisioning_service as provisioning
 from services import entity_lifecycle_service as lifecycle
@@ -88,9 +89,9 @@ def _entity_query(status: str, type: str, q: str, include_test: bool) -> Dict[st
         query["type"] = type
     if q:
         query["$or"] = [
-            {"legal_name": {"$regex": q, "$options": "i"}},
-            {"short_name": {"$regex": q, "$options": "i"}},
-            {"doc_prefix": {"$regex": q, "$options": "i"}},
+            {"legal_name": {"$regex": search_pattern(q), "$options": "i"}},
+            {"short_name": {"$regex": search_pattern(q), "$options": "i"}},
+            {"doc_prefix": {"$regex": search_pattern(q), "$options": "i"}},
         ]
     return query
 

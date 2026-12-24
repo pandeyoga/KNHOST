@@ -37,6 +37,8 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
+from pagination import search_pattern
+from services.book_date import tanggal_buku
 from db import db
 from services import pintu_status
 from services import line_scope
@@ -1945,7 +1947,7 @@ async def _form_header(doc: Dict[str, Any], roll: Dict[str, Any]) -> Dict[str, A
             "article": prod.get("name"), "sku": prod.get("sku"), "roll_no": roll.get("roll_no"),
             "color_internal": prod.get("color_name") or prod.get("color"),
             "color_supplier": prod.get("supplier_color") or roll.get("supplier_color"),
-            "inspected_date": now_iso()[:10], "source_kind": doc.get("kind"), "source_ref": doc.get("ref_doc_number")}
+            "inspected_date": tanggal_buku(), "source_kind": doc.get("kind"), "source_ref": doc.get("ref_doc_number")}
 
 
 def hold_waiting_query() -> Dict[str, Any]:
@@ -1971,7 +1973,7 @@ def saring_daftar(scope: Dict[str, Any], *, kind: str = "", assigned_to: str = "
     if assigned_to:
         flt["assigned_to"] = assigned_to
     if q:
-        rx = {"$regex": q.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(q), "$options": "i"}
         cari = {"$or": [{"number": rx}, {"ref_doc_number": rx}, {"supplier_name": rx},
                         {"customer_name": rx}, {"assigned_name": rx}, {"lines.roll_no": rx}]}   # G3-C — + nomor roll
         flt = {"$and": [flt, cari]} if flt else cari

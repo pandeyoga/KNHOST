@@ -39,7 +39,7 @@ const HPP_SOURCE_LABEL = { roll: "rata-rata tertimbang roll (dari PO/penerimaan)
 
 export default function ProductMasterForm({
   product, setProduct, editingProductId, productError, saving = false,
-  categoryOptions = [], salesOwners = [], onSave, onCancel, addConv, updateConv, removeConv,
+  categoryOptions = [], salesOwners = [], onSave, onCancel, addConv, updateConv, removeConv, lihatAturan = false,
 }) {
   const { loading, error: enumError, options, labelOf, fieldRules, fieldLabels } = useDomainEnums();
   const { selectedEntity } = useEntityScope();   // KF-T5 — "aturan PT" pada aturan khusus barang = PT yang dipilih
@@ -424,8 +424,9 @@ export default function ProductMasterForm({
         ))}
       </div>
 
-      {/* KF-T5 — aturan sisa & susut potong khusus barang ini; hanya untuk barang yang sudah tersimpan. */}
-      {editingProductId ? (
+      {/* KF-T5 — aturan sisa & susut potong khusus barang ini; hanya untuk barang yang sudah tersimpan dan
+          pemegang izin lihat pengaturan (yang lain tidak memanggil halaman aturannya). */}
+      {editingProductId && lihatAturan ? (
         <ScopedRulesSection scopeType="product" scopeId={editingProductId} scopeLabel={product.name || ""}
           entityId={selectedEntity || ""} />
       ) : null}

@@ -30,7 +30,6 @@
   "features/pos/CheckoutDrawer.jsx": 1,
   "features/pos/FacetRail.jsx": 1,
   "features/pos/OrderPriceRequestModal.jsx": 1,
-  "features/pos/PosSubstitutesSheet.jsx": 1,
   "features/rfid/RfidGateMonitorView.jsx": 1,
   "features/sales/ColorLibraryView.jsx": 1,
   "features/sales/ColorUseRequestModal.jsx": 1,
