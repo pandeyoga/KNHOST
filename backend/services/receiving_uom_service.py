@@ -241,7 +241,7 @@ async def convert_doc_qty(task: Dict[str, Any], doc_uom: str, doc_qty: Any,
                     "Barang supplier untuk produk ini belum terdaftar.")
             raise ReceivingUomError(
                 f"Satuan '{src_uom}' belum sah untuk penerimaan ini. {hint} "
-                "Daftarkan/perbaiki di Pembelian → Master Pembelian → Barang Supplier "
+                "Daftarkan/perbaiki di Pembelian → Master Pembelian → Barang Pemasok "
                 f"(satuan supplier + faktor konversi ke {base_uom}), atau terima dalam "
                 f"satuan {task_uom}.")
         trail = await _to_task_unit(product, q, src_uom, task_uom, engine, line=task)

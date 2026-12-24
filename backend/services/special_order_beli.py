@@ -94,8 +94,27 @@ def periksa_pemasok(barang: List[Barang], supplier: Dict[str, Any], alasan: str)
                             f"(minimal {ALASAN_MINIMAL} huruf).")
 
 
-async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> List[str]:
-    """PO baru dari halaman PR → tercatat di barang pesanan khususnya; mengembalikan peringatan yang perlu dibaca pembuatnya."""
+async def tautkan_ulang(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, harga_pemenang: bool = False) -> List[str]:
+    """G7-T — `tautkan_po` untuk PO yang prosesnya mati di tengah: barangnya dibaca lagi dari SEMUA PR asal PO itu, bukan hanya
+    PR yang sedang diteruskan, supaya PO gabungan tetap menyebut semua pesanannya."""
+    barang: List[Barang] = []
+    for pr_id in po.get("pr_ids") or [po.get("pr_id")]:
+        pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
+        barang += await barang_dari_pr(pr, (po.get("source_pr_lines") or {}).get(pr_id)) if pr else []
+    supplier = await db.suppliers.find_one({"id": po.get("supplier_id")}, {"_id": 0}) or {"id": po.get("supplier_id"), "name": po.get("supplier_name")}
+    return await tautkan_po(barang, po, supplier, alasan, actor, harga_pemenang=harga_pemenang)
+
+
+def _dibeli_di_po(po: Dict[str, Any], pr_id: str, line_no: Any) -> float:
+    return round(sum(float(a.get("qty") or 0) for i in po.get("items") or [] for a in i.get("pr_allocations") or []
+                     if a.get("pr_id") == pr_id and a.get("line_no") == line_no), 3)
+
+
+async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[str, Any], alasan: str, actor: Dict[str, Any], *,
+                     harga_pemenang: bool = False) -> List[str]:
+    """PO baru dari PR → tercatat di barang pesanan khususnya; mengembalikan peringatan yang perlu dibaca pembuatnya.
+    Satu-satunya jalan menautkan PO, dan aman diulang (proses yang mati diteruskan dari awal). `harga_pemenang` = PO lahir dari
+    tombol di pesanannya: harganya harga kontrak pemenang yang dikunci."""
     from services import rnd_revalidation_service as rv
     if not barang:
         return []
@@ -113,6 +132,8 @@ async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[st
               **({"special_order_item_keys": kunci, "special_order_item_ids": item} if len(kunci) > 1 else {})}
     po.update(tautan)
     await db.purchase_orders.update_one({"id": po["id"]}, {"$set": tautan})
+    for od, n, _it, _pr in barang if harga_pemenang else []:
+        await ful._fix_po_price(po["id"], n, od)   # noqa: SLF001
     peringatan: List[str] = []
     for od, n, it, pr in barang:
         uji = await rv.latest_for(n["product_id"], supplier["id"])
@@ -123,12 +144,12 @@ async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[st
         await ful._save(od["id"], n["key"], {"eta_warning": telat, "supplier_deviation": lain, "route": "purchase",   # noqa: SLF001
                                              **({} if n["state"].get("pr_id") else {"pr_id": pr["id"], "pr_number": pr.get("number", "")})})
         doc = {"type": "po", "id": po["id"], "number": po["po_number"], "pr_id": pr["id"], "product_id": n["product_id"],
-               "quantity": float(it.get("quantity") or n["quantity"]), "unit": it.get("unit") or n["unit"], "created_at": now_iso(), "revalidation_ref": uji}
+               "quantity": _dibeli_di_po(po, pr["id"], it.get("line_no")) or float(it.get("quantity") or n["quantity"]), "unit": it.get("unit") or n["unit"], "created_at": now_iso(), "revalidation_ref": uji}
         await ful._catat_dokumen(od["id"], n, doc, pr.get("number", ""), "purchase", actor)   # noqa: SLF001
         if lain:
-            await db.special_orders.update_one({"id": od["id"]}, {"$push": {"status_history": {
-                "status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""),
-                "note": f"Item {n['line_no']}: {po['po_number']} memakai pemasok yang bukan pemenang sample. Alasan: {lain['reason']}"}}})
+            catatan = f"Item {n['line_no']}: {po['po_number']} memakai pemasok yang bukan pemenang sample. Alasan: {lain['reason']}"
+            await db.special_orders.update_one({"id": od["id"], "status_history.note": {"$ne": catatan}}, {"$push": {"status_history": {
+                "status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""), "note": catatan}}})
         sebutan = n["description"] or n["product_sku"]
         peringatan += [f"{sebutan}: {w}" for w in ful._warnings(   # noqa: SLF001 — kalimat yang sama dengan panel pemenuhan
             {**n, "supplier_name": supplier.get("name", ""), "revalidation": uji, "active_docs": [doc], "state": {"eta_warning": telat, "supplier_deviation": lain}})]

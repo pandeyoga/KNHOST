@@ -522,6 +522,28 @@ async def board(*, query: Dict[str, Any], page: int = 1, page_size: int = 50,
     }
 
 
+#: Kelompok kemajuan tahap = pengelompokan kartu ringkasan papan (`summarize`).
+TAHAP_KELOMPOK = ("belum", "berjalan", "selesai")
+
+
+def kelompok_tahap(stage_rows: Sequence[Dict[str, Any]]) -> str:
+    if stage_rows and all(s["status"] == "done" for s in stage_rows):
+        return "selesai"
+    return "berjalan" if any(s["status"] in ("in_progress", "done") for s in stage_rows) else "belum"
+
+
+async def baris_papan(pos: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Baris papan (tahap, sales, warna, tanggal masuk) untuk PO yang sudah di tangan → {po_id: baris}. Dipakai daftar dan
+    rincian Pesanan Pembelian sejak papan per lini digabung ke sana (G7-L2)."""
+    pos = [p for p in pos if p.get("id")]
+    if not pos:
+        return {}
+    lines, stages = await line_master(), await stage_master()
+    tasks_by_po, rolls_by_po, products, so_numbers = await _fetch_context(pos)
+    return {p["id"]: build_row(p, lines=lines, stages=stages, products=products, tasks=tasks_by_po.get(p["id"], []),
+                               rolls=rolls_by_po.get(p["id"], []), so_numbers=so_numbers) for p in pos}
+
+
 async def row_of(po_id: str, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Satu baris papan (dipakai sesudah tahap diperbarui — layar menyegarkan
     baris itu saja, bukan memuat ulang seluruh papan)."""

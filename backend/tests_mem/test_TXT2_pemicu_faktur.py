@@ -602,7 +602,7 @@ async def test_TXT2_b_kait_surat_jalan_membuat_draf(klien, db, dunia, monkeypatc
     from services import shipment_service as shs, tax_invoice_service as tis
     so = await pesanan(db, dunia)
 
-    async def _kirim_roll(order_id, product_id, warehouse_id, qty, roll_ids=None):
+    async def _kirim_roll(order_id, product_id, warehouse_id, qty, roll_ids=None, shipment_id=""):
         return {"shipped": float(qty), "rolls": [{"roll_id": uid("r"), "length": float(qty), "unit_cost": 60_000,
                                                    "extended_cost": float(qty) * 60_000}]}
 

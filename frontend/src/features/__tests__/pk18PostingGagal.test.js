@@ -118,6 +118,24 @@ test("daftar: keterangan, saringan dari server (jenis 0 disembunyikan), kolom PT
   expect(q(host, "pf-msg").textContent).toContain("jurnal terbit");
 });
 
+test("G7-T — proses terhenti: tombol Lanjutkan, bukan Ulang posting", async () => {
+  const baris = { ...BARIS, kind: "cash_void", kind_label: "Pembatalan Kas Terhenti", id: "ct_9", number: "KAS/009", terhenti: true,
+    error: "Prosesnya terhenti di tengah jalan. Tekan Lanjutkan untuk menuntaskannya." };
+  mockGet.mockResolvedValue({ data: { ...ISI, items: [baris, BARIS] } });
+  mockPost.mockResolvedValueOnce({ data: { kind: "cash_void", id: "ct_9", gl_status: "" } });
+  const { host } = await mount(<PostingFailuresView />);
+  expect(q(host, "pf-retry-ct_9").textContent).toBe("Lanjutkan");
+  expect(q(host, "pf-retry-vb_1").textContent).toBe("Ulang posting");
+  await click(q(host, "pf-row-ct_9"));   // rinciannya juga tidak berbunyi "Jurnal gagal"
+  const rinci = document.querySelector('[data-testid="pf-detail"]');
+  expect(rinci.textContent).toContain("Terhenti");
+  expect(rinci.textContent).not.toContain("Jurnal gagal");
+  expect(document.querySelector('[data-testid="pf-retry-ct_9-rinci"]').textContent).toBe("Lanjutkan");
+  await click(q(host, "pf-retry-ct_9"));
+  expect(mockPost).toHaveBeenCalledWith("/api/finance/posting-failures/cash_void/ct_9/retry");
+  expect(q(host, "pf-msg").textContent).toContain("proses dilanjutkan");
+});
+
 test("tanpa accounting.manage: Ulang Posting mati dengan alasan tertulis", async () => {
   setAccessContext({ role: "finance", permissions: { accounting: ["view"] } });
   mockGet.mockResolvedValue({ data: ISI });

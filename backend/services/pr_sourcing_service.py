@@ -350,7 +350,7 @@ async def price_in_unit(prod: Dict[str, Any], price: float, price_unit: str, doc
 async def realize_to_po(pr_id: str, *, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", line_nos: Optional[List[int]] = None,
                         expected_delivery_date: str = "", notes: str = "", supplier_reason: str = "",
-                        tautkan: bool = True) -> Dict[str, Any]:
+                        dari_pesanan: bool = False) -> Dict[str, Any]:
     """Realisasikan baris PR ber-mode `purchase` menjadi **satu PO** (kasus satu PR dari `realize_many_to_po`).
 
     Baris `makloon` DIABAIKAN (dipenuhi via Order Makloon) sehingga PR campur tidak
@@ -359,7 +359,7 @@ async def realize_to_po(pr_id: str, *, supplier_id: str, actor: Dict[str, Any],
     return await realize_many_to_po([{"pr_id": pr_id, "line_nos": line_nos or []}], supplier_id=supplier_id,
                                     actor=actor, warehouse_id=warehouse_id,
                                     expected_delivery_date=expected_delivery_date, notes=notes,
-                                    supplier_reason=supplier_reason, tautkan=tautkan)
+                                    supplier_reason=supplier_reason, dari_pesanan=dari_pesanan)
 
 
 async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -445,11 +445,12 @@ async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
 async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor: Dict[str, Any],
                              warehouse_id: str = "", ship_to_site_id: str = "",
                              expected_delivery_date: str = "", notes: str = "", supplier_reason: str = "",
-                             tautkan: bool = True) -> Dict[str, Any]:
+                             dari_pesanan: bool = False) -> Dict[str, Any]:
     """UAT 24 Okt (P15.1) — GABUNG beberapa PR (badan usaha, lokasi tujuan & supplier sama) menjadi SATU PO.
 
     G1-H — barang pesanan khusus: PO tertaut ke barangnya, pemasok yang bukan pemenang butuh `supplier_reason`, dan
-    peringatannya ikut dikembalikan (`warnings`). `tautkan=False` = tombol realisasi di pesanannya, yang menautkan sendiri.
+    peringatannya ikut dikembalikan (`warnings`). `dari_pesanan` = tombol realisasi di pesanannya: pemasoknya pasti pemenang
+    dan harga PO-nya harga kontrak pemenang itu.
     Baris SKU kembar dari PR berbeda dilebur menjadi SATU baris PO (KN-B15) ber-`pr_allocations[]`; tiap PR mencatat
     realisasinya sebesar alokasinya dan menaut ke PO. Semua PR diklaim atomik (gagal satu → semua dilepas).
     """
@@ -517,8 +518,9 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
     await _vk.assert_pemasok_produk(supplier, doc_label="Pesanan Pembelian (PO) hasil realisasi PR")
     from services import special_order_beli as _odb
-    barang_od = [b for p in prs for b in await _odb.barang_dari_pr(p, [it.get("line_no") for it in lines_by_pr[p["id"]]])] if tautkan else []
-    _odb.periksa_pemasok(barang_od, supplier, supplier_reason)
+    barang_od = [b for p in prs for b in await _odb.barang_dari_pr(p, [it.get("line_no") for it in lines_by_pr[p["id"]]])]
+    if not dari_pesanan:
+        _odb.periksa_pemasok(barang_od, supplier, supplier_reason)
     entity_id = pr.get("entity_id") or DEFAULT_ENTITY_ID
     # UAT 24 Okt (P9) — tujuan PO = lokasi PR (atau lokasi gudang pilihan) → gudang penerimaan aktif lokasi itu.
     from fastapi import HTTPException as _HE
@@ -727,10 +729,13 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     # satu PO (yang lain 409), bukan dua PO + tugas gudang ganda dengan PR mencatat satu.
     from services import atomic_claim as _saga
     claimed: List[tuple] = []
+    niat = {"po_id": po["id"], "supplier_reason": supplier_reason, "dari_pesanan": dari_pesanan,   # G7-T (KB-11)
+            "pelaku": {k: actor.get(k) or "" for k in ("id", "name", "email")}}
     try:
         for p in prs:
             got = await _saga.claim("purchase_requisitions", p["id"], "pr_realize_to_po",
-                                    precondition={"status": p.get("status")}, actor=actor.get("name", ""))
+                                    precondition={"status": p.get("status")}, actor=actor.get("name", ""),
+                                    niat=niat)
             claimed.append((p["id"], (got.get(_saga.LOCK) or {}).get("token", "")))
     except Exception:
         for cid, tok in claimed:   # P15.1 — gagal klaim satu PR → lepas semua yang sudah diklaim
@@ -756,6 +761,8 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     for sid, price in used_items:
         await sis.mark_used(sid, price)
 
+    # G1-H / G7-T — selagi SEMUA PR masih terkunci: yang mati di sini diteruskan `lanjutkan_realisasi` dengan tautan yang sama.
+    peringatan = await _odb.tautkan_po(barang_od, po, supplier, supplier_reason, actor, harga_pemenang=dari_pesanan)
     updated_all: List[Dict[str, Any]] = []
     for p in prs:
         plines = lines_by_pr[p["id"]]
@@ -770,8 +777,49 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
             "po_number": p.get("po_number") or po["po_number"],
             "converted_by": actor_name,
         }))
-    peringatan = await _odb.tautkan_po(barang_od, po, supplier, supplier_reason, actor)
     return {"pr": updated_all[0], "prs": updated_all, "po": safe_doc(po), "warnings": peringatan}
+
+
+async def lanjutkan_realisasi(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (KB-11) — realisasi PR yang prosesnya mati. PO-nya belum lahir → tidak pernah terjadi, kunci dilepas. Sudah
+    lahir → baris PR dicatat terealisasi ke PO ITU, bukan dibiarkan terbuka lalu melahirkan PO kedua."""
+    from routers.purchase_orders import _create_inbound_tasks_for_po
+    from services import atomic_claim as _saga
+    from services import doc_refs_service as _refs
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci("purchase_requisitions", doc, "pr_realize_to_po")
+    kunci = lk[_saga.LOCK]
+    po = await db.purchase_orders.find_one({"id": kunci["niat"]["po_id"]}, {"_id": 0})
+    if not po:
+        await _saga.release("purchase_requisitions", lk["id"], kunci["token"])
+        return {}
+    pr = await _load_pr(lk["id"])
+    await _refs.safe_link(("purchase_order", po["id"]), ("purchase_requisition", pr["id"]), "parent",
+                          note="realisasi permintaan pembelian")
+    if po["status"] == "pending":
+        await _create_inbound_tasks_for_po(po)   # idempoten per baris
+    elif po["status"] == "waiting_approval":
+        from services.notification_service import notify_po_awaiting_approval
+        await notify_po_awaiting_approval(po)
+    catat = 0
+    for a in [a for i in po["items"] for a in i.get("pr_allocations") or [] if a["pr_id"] == pr["id"]]:
+        for it in pr["items"]:
+            if it.get("line_no") == a["line_no"] and not any(r.get("ref_id") == po["id"] for r in it.get("realizations") or []):
+                _record(it, kind="purchase_order", ref_id=po["id"], ref_number=po["po_number"], qty=a["qty"], actor=kunci["by"])
+                catat += 1
+    if catat:
+        pr.setdefault("timeline", []).append(timeline_entry(
+            "realized_po", f"{catat} baris direalisasi ke {po['po_number']}", kunci["by"], rupiah(po.get("total_amount") or 0)))
+    if po["status"] not in PO_DEAD_STATUSES:
+        from services import special_order_beli as _odb
+        niat = kunci["niat"]
+        await _odb.tautkan_ulang(po, niat.get("supplier_reason") or "", niat.get("pelaku") or {"name": kunci["by"]},
+                                 harga_pemenang=bool(niat.get("dari_pesanan")))
+    pr = await _save_realization(pr, extra={"po_id": pr.get("po_id") or po["id"], "po_number": pr.get("po_number") or po["po_number"],
+                                            "converted_by": kunci["by"]})
+    if po["status"] in PO_DEAD_STATUSES:   # PO-nya keburu dibatalkan/ditolak: baris PR terbuka kembali
+        await release_po_realizations(po["id"], actor_name=kunci["by"])
+    return pr
 
 
 # UAT 24 Okt (audit UI tahap 2) — G4-12: PO yang DIBATALKAN/DITOLAK dulu tidak mengembalikan baris PR-nya,
@@ -1054,7 +1102,8 @@ async def realize_to_makloon(pr_id: str, line_no: int, payload: Dict[str, Any],
     awal = await _load_pr(pr_id)
     _baris_makloon(awal, line_no)
     got = await _saga.claim("purchase_requisitions", pr_id, "pr_realize_to_makloon",
-                            precondition={"status": awal["status"]}, actor=actor.get("name", ""))
+                            precondition={"status": awal["status"]}, actor=actor.get("name", ""),
+                            niat={"line_no": int(line_no)})   # G7-T
     token = (got.get(_saga.LOCK) or {}).get("token", "")
     try:
         pr = await _load_pr(pr_id)
@@ -1065,13 +1114,35 @@ async def realize_to_makloon(pr_id: str, line_no: int, payload: Dict[str, Any],
         await _saga.release("purchase_requisitions", pr_id, token)
         raise
     try:
+        from services import special_order_fulfillment as _ful
+        await _ful.catat_mko_dari_pr(pr, order, actor)   # G7-T: sebelum kunci dilepas, supaya ikut diteruskan
         out = await _catat_mko(pr, line, order, actor)
     except Exception as exc:   # order SUDAH lahir → kunci ditinggal terlihat, tidak menulis dua kali
         await _saga.mark_failed("purchase_requisitions", pr_id, str(exc))
         raise
-    from services import special_order_fulfillment as _ful
-    await _ful.catat_mko_dari_pr(out["pr"], order, actor)
     return out
+
+
+async def lanjutkan_realisasi_makloon(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — realisasi PR ke order makloon yang prosesnya mati. Ordernya belum lahir → tidak pernah terjadi, kunci
+    dilepas. Sudah lahir → order ITU yang dicatat di baris PR dan pesanan khususnya."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    from services import special_order_fulfillment as _ful
+    from services.makloon_order_service import taut_dokumen_order
+    lk = await _niat.ambil_kunci("purchase_requisitions", doc, "pr_realize_to_makloon")
+    kunci, line_no = lk[_saga.LOCK], lk[_saga.LOCK]["niat"]["line_no"]
+    order = await db.makloon_orders.find_one({"pr_id": lk["id"], "pr_line_no": line_no, "status": {"$ne": "cancelled"},
+                                              "created_at": {"$gte": kunci["sejak"]}}, {"_id": 0})
+    if not order:
+        await _saga.release("purchase_requisitions", lk["id"], kunci["token"])
+        return {}
+    actor = {"name": kunci["by"]}
+    await taut_dokumen_order(order)
+    pr = await _load_pr(lk["id"])
+    pr.pop(_saga.LOCK, None)
+    await _ful.catat_mko_dari_pr(pr, order, actor)
+    return await _catat_mko(pr, next(it for it in pr["items"] if int(it.get("line_no") or 0) == line_no), order, actor)
 
 
 async def _lahirkan_mko(pr: Dict[str, Any], line: Dict[str, Any], payload: Dict[str, Any],

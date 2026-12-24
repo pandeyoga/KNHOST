@@ -10,6 +10,7 @@ from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, current_user, audit
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, guard_doc
+from pagination import halaman_berstatus, is_paged
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, rupiah
 from schemas import LandedCostCreate, LandedCostPaymentCreate, LandedCostDecision
 from services.landed_cost_service import (
@@ -21,6 +22,8 @@ from services.landed_cost_service import (
 )
 
 router = APIRouter(prefix="/api")
+
+_DASAR = {"value": "nilai barang", "quantity": "panjang roll"}   # sebutan dasar pembagian di riwayat
 
 
 def _hydrate(v: Dict[str, Any]) -> Dict[str, Any]:
@@ -87,16 +90,21 @@ async def landed_cost_payables(request: Request, entity_id: str = None) -> Dict[
 @router.get("/landed-costs")
 async def list_landed_costs(
     request: Request, entity_id: str = None, status: str = None, po_id: str = None
-) -> List[Dict[str, Any]]:
+) -> Any:
     """Daftar Landed Cost Voucher (filter entitas/status/PO)."""
     await require_permission(request, "landed_cost", "view")
     # FASE E-0 (L17) — dulu tanpa lapisan scoping: `?entity_id=` kosong = semua PT.
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = resolve_list_scope("landed_costs", {}, ctx, entity_id)
-    if status:
-        query["status"] = status
     if po_id:
         query["po_ids"] = po_id
+    if is_paged(request):
+        hal = await halaman_berstatus(request, db.landed_cost_vouchers, query, status=status or "",
+                                      cari=("voucher_number", "provider_name", "supplier_invoice_no", "po_numbers", "notes"))
+        await attach_allocation_names(hal["items"])
+        return {**hal, "items": [_hydrate(v) for v in hal["items"]]}
+    if status:
+        query["status"] = status
     vouchers = await db.landed_cost_vouchers.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
     await attach_allocation_names(vouchers)      # INV-UI-02: nama produk, bukan `prod_*`
     return [_hydrate(v) for v in vouchers]
@@ -108,7 +116,7 @@ async def get_landed_cost(voucher_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "landed_cost", "view")
     v = safe_doc(await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0}))
     if not v:
-        raise HTTPException(status_code=404, detail="Landed Cost Voucher tidak ditemukan")
+        raise HTTPException(status_code=404, detail="Biaya masuk tidak ditemukan")
     assert_entity_access(v, "landed_costs", await entity_ctx(request))   # FASE E-0 (L17)
     await attach_allocation_names([v])           # INV-UI-02: nama produk, bukan `prod_*`
     return _hydrate(v)
@@ -155,8 +163,8 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
 
     voucher_number = await next_voucher_number(entity_id)   # KP-T5 — PT dokumen (N1)
     actor_name = payload.created_by or actor.get("name", "Admin")
-    timeline = [timeline_entry("created", "Landed Cost Voucher dibuat", actor_name,
-                               f"{len(cost_lines)} biaya · {rupiah(total_cost)} · {preview['roll_count']} roll · basis {preview['basis']}")]
+    timeline = [timeline_entry("created", "Biaya masuk dibuat", actor_name,
+                               f"{len(cost_lines)} biaya · {rupiah(total_cost)} · {preview['roll_count']} roll · dibagi menurut {_DASAR.get(preview['basis'], preview['basis'])}")]
     voucher = {
         "id": new_id("lcv"),
         "voucher_number": voucher_number,
@@ -211,15 +219,15 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
 async def _do_submit(voucher_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     v = await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0})
     if not v:
-        raise HTTPException(status_code=404, detail="Landed Cost Voucher tidak ditemukan")
+        raise HTTPException(status_code=404, detail="Biaya masuk tidak ditemukan")
     if v.get("status") != "draft":
-        raise HTTPException(status_code=409, detail=f"Voucher status '{v.get('status')}' tidak bisa di-submit.")
+        raise HTTPException(status_code=409, detail="Biaya masuk ini sudah dikirim atau selesai, jadi tidak bisa dikirim lagi.")
     updated = await db.landed_cost_vouchers.find_one_and_update(
         {"id": voucher_id},
         {"$set": {"status": "pending_approval", "approval_status": "pending", "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
-             "submitted_for_approval", "Menunggu persetujuan manager", actor.get("name", ""),
-             "landed cost akan mengubah HPP roll saat disetujui")}},
+             "submitted_for_approval", "Dikirim untuk disetujui", actor.get("name", ""),
+             "Harga pokok roll berubah sesudah disetujui")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     await audit(actor["name"], "landed_cost_submitted", "landed_cost", voucher_id,
                 {"voucher_number": v.get("voucher_number"), "to": "pending_approval"})
@@ -231,7 +239,7 @@ async def submit_landed_cost(voucher_id: str, request: Request) -> Dict[str, Any
     """Submit voucher → pending_approval (selalu butuh approval karena ubah HPP)."""
     actor = await require_permission(request, "landed_cost", "update")
     await guard_doc(request, "landed_cost_vouchers", await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0}),
-                    not_found="Landed Cost Voucher tidak ditemukan")  # KN-B33
+                    not_found="Biaya masuk tidak ditemukan")  # KN-B33
     return await _do_submit(voucher_id, actor)
 
 
@@ -240,9 +248,9 @@ async def approve_landed_cost(voucher_id: str, request: Request) -> Dict[str, An
     """Approve → ALOKASIKAN landed cost ke HPP roll (manager+, SoD, idempotent)."""
     actor = await current_user(request)
     v = await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0})
-    await guard_doc(request, "landed_cost_vouchers", v, not_found="Landed Cost Voucher tidak ditemukan")  # KN-B33
+    await guard_doc(request, "landed_cost_vouchers", v, not_found="Biaya masuk tidak ditemukan")  # KN-B33
     if v.get("status") != "pending_approval":
-        raise HTTPException(status_code=409, detail=f"Voucher status '{v.get('status')}' tidak menunggu approval.")
+        raise HTTPException(status_code=409, detail="Biaya masuk ini tidak sedang menunggu persetujuan.")
     # KP-T4 (PR-05) — izin `landed_cost.approve` + Aturan Persetujuan (dulu hanya peringkat, tanpa izin).
     from services import approval_policy_service as _aps
     await _aps.assert_can_decide("landed_cost", v.get("entity_id"), float(v.get("total_cost") or 0), actor)
@@ -290,8 +298,8 @@ async def approve_landed_cost(voucher_id: str, request: Request) -> Dict[str, An
                              "gl_status": "pending",
                              "payment_status": "unpaid", "updated_at": now_iso()}),
          "$push": {"timeline": timeline_entry(
-             "applied", "Disetujui & dialokasikan ke HPP roll", actor["name"],
-             f"{applied_count} roll · {rupiah(alloc['allocated_total'])} · basis {alloc['basis']}")}},
+             "applied", "Disetujui dan dibebankan ke harga pokok roll", actor["name"],
+             f"{applied_count} roll · {rupiah(alloc['allocated_total'])} · dibagi menurut {_DASAR.get(alloc['basis'], alloc['basis'])}")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     # S#074 (LC-APPLY-GL): jurnal landed cost — PK-26: Dr Persediaan / Dr WIP makloon / Dr HPP|biaya masuk (porsi roll
     # keluar) / Cr Hutang dari `capitalization` tersimpan. PK-18 — lewat pintu tahan-gagal:
@@ -315,9 +323,9 @@ async def reject_landed_cost(voucher_id: str, payload: LandedCostDecision, reque
     """Tolak voucher yang menunggu persetujuan → cancelled (tidak ubah HPP)."""
     actor = await current_user(request)
     v = await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0})
-    await guard_doc(request, "landed_cost_vouchers", v, not_found="Landed Cost Voucher tidak ditemukan")  # KN-B33
+    await guard_doc(request, "landed_cost_vouchers", v, not_found="Biaya masuk tidak ditemukan")  # KN-B33
     if v.get("status") != "pending_approval":
-        raise HTTPException(status_code=409, detail=f"Voucher status '{v.get('status')}' tidak menunggu approval.")
+        raise HTTPException(status_code=409, detail="Biaya masuk ini tidak sedang menunggu persetujuan.")
     from services import approval_policy_service as _aps   # KP-T4 (PR-05) — izin `landed_cost.reject` + Aturan
     await _aps.assert_can_decide("landed_cost", v.get("entity_id"), float(v.get("total_cost") or 0), actor,
                                  action="reject")
@@ -326,7 +334,7 @@ async def reject_landed_cost(voucher_id: str, payload: LandedCostDecision, reque
         {"$set": {"status": "cancelled", "approval_status": "rejected",
                   "rejected_by": actor["name"], "rejection_reason": payload.notes,
                   "rejected_at": now_iso(), "updated_at": now_iso()},
-         "$push": {"timeline": timeline_entry("rejected", "Voucher ditolak", actor["name"], payload.notes or "")}},
+         "$push": {"timeline": timeline_entry("rejected", "Biaya masuk ditolak", actor["name"], payload.notes or "")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     await audit(actor["name"], "landed_cost_rejected", "landed_cost", voucher_id,
                 {"voucher_number": v.get("voucher_number"), "reason": payload.notes})
@@ -340,16 +348,16 @@ async def pay_landed_cost(voucher_id: str, payload: LandedCostPaymentCreate, req
     """Bayar voucher landed cost (kas keluar) → cash_transaction(out, ref_type=landed_cost)."""
     actor = await require_permission(request, "landed_cost", "pay")
     v = await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0})
-    await guard_doc(request, "landed_cost_vouchers", v, not_found="Landed Cost Voucher tidak ditemukan")  # KN-B33
+    await guard_doc(request, "landed_cost_vouchers", v, not_found="Biaya masuk tidak ditemukan")  # KN-B33
     if v.get("status") not in ("applied",):
-        raise HTTPException(status_code=400, detail=f"Voucher status '{v.get('status')}' belum bisa dibayar (harus applied).")
+        raise HTTPException(status_code=400, detail="Biaya masuk hanya bisa dibayar sesudah disetujui dan selama belum lunas.")
     amount = round(float(payload.amount or 0), 2)
     if amount <= 0:
-        raise HTTPException(status_code=400, detail="Nominal pembayaran harus > 0")
+        raise HTTPException(status_code=400, detail="Isi nilai pembayaran.")
     fin = voucher_financials(v)
     if amount > fin["outstanding"] + 0.01:
         raise HTTPException(status_code=400,
-                            detail=f"Pembayaran ({amount}) melebihi sisa ({fin['outstanding']}).")
+                            detail=f"Pembayaran {rupiah(amount)} melebihi sisa {rupiah(fin['outstanding'])}.")
     # PM-T1 — cara bayar dari daftar induk (kata lama → kode kanonik; tak dikenal / nonaktif → 400) sebelum kas lahir.
     from services.payment_method_service import kode_400 as _cara_bayar
     payload.method = await _cara_bayar(v.get("entity_id") or DEFAULT_ENTITY_ID, payload.method or "transfer",
@@ -415,15 +423,15 @@ async def cancel_landed_cost(voucher_id: str, payload: LandedCostDecision, reque
     """Batalkan voucher (hanya draft/pending_approval; setelah applied tidak bisa)."""
     actor = await require_permission(request, "landed_cost", "update")
     v = await db.landed_cost_vouchers.find_one({"id": voucher_id}, {"_id": 0})
-    await guard_doc(request, "landed_cost_vouchers", v, not_found="Landed Cost Voucher tidak ditemukan")  # KN-B33
+    await guard_doc(request, "landed_cost_vouchers", v, not_found="Biaya masuk tidak ditemukan")  # KN-B33
     if v.get("status") not in ("draft", "pending_approval"):
         raise HTTPException(status_code=409,
-                            detail=f"Voucher status '{v.get('status')}' tidak bisa dibatalkan (HPP sudah dialokasi).")
+                            detail="Biaya masuk ini sudah dibebankan ke harga pokok roll, jadi tidak bisa dibatalkan.")
     updated = await db.landed_cost_vouchers.find_one_and_update(
         {"id": voucher_id},
         {"$set": {"status": "cancelled", "cancelled_by": actor["name"],
                   "cancel_reason": payload.notes, "cancelled_at": now_iso(), "updated_at": now_iso()},
-         "$push": {"timeline": timeline_entry("cancelled", "Voucher dibatalkan", actor["name"], payload.notes or "")}},
+         "$push": {"timeline": timeline_entry("cancelled", "Biaya masuk dibatalkan", actor["name"], payload.notes or "")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     await audit(actor["name"], "landed_cost_cancelled", "landed_cost", voucher_id,
                 {"voucher_number": v.get("voucher_number")})

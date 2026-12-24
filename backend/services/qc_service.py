@@ -16,7 +16,7 @@ import logging
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc
-from services.roll_service import rebuild_balance, insert_child_roll
+from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 
 logger = logging.getLogger(__name__)
@@ -50,56 +50,20 @@ async def quarantine_breakdown(task_id: str, task_unit: str = "") -> Dict[str, A
 
 async def _consume_quarantine(
     qrolls: List[Dict[str, Any]], qty: float, target_status: str,
-    owner: str, ref: Dict[str, Any], mov_type: str, extra_set: Optional[Dict[str, Any]] = None,
+    owner: str, ref: Dict[str, Any], mov_type: str, extra_set: Optional[Dict[str, Any]] = None, op: str = "",
 ) -> Dict[str, Any]:
     """Pindahkan `qty` dari roll quarantine (in-place list) → `target_status`.
-    Split roll bila parsial. Catat movement. Return {moved_qty, rolls:[...]}."""
+    Split roll bila parsial. Catat movement. Return {moved_qty, rolls:[...]}.
+
+    G7-T (KB-12) — `op` = id tetap keputusan ini: roll yang sudah dipindahkannya (proses mati di tengah) bertanda `qc_op`,
+    dihitung dan mutasinya dilengkapi, bukan dipindah lagi."""
     remaining = round(float(qty), 2)
     moved_rolls: List[Dict[str, Any]] = []
-    for roll in qrolls:
-        if remaining <= 0.01:
-            break
-        rlen = float(roll.get("length_remaining", 0) or 0)
-        if rlen <= 0.01:
-            continue
-        take = round(min(rlen, remaining), 2)
-        set_doc = {"status": target_status, "updated_at": now_iso()}
-        if extra_set:
-            set_doc.update(extra_set)
-        if take >= rlen - 0.01:
-            # seluruh roll bertransisi — FIX-10: CAS karantina (dulu `{id}` saja sesudah dibaca) + jejak status roll.
-            ok = await _rs.transition(
-                roll["id"], target_status, from_="quarantine", reason=f"keputusan QC ({mov_type})",
-                action=mov_type, ref={"type": ref.get("type"), "id": ref.get("id"), "no": ref.get("doc", "")},
-                extra_set={k: v for k, v in set_doc.items() if k not in ("status", "updated_at")}, rebuild=False)
-            if not ok:
-                raise ValueError(f"Roll {roll.get('roll_no') or roll['id']} tidak lagi berstatus karantina "
-                                 "(berubah bersamaan) — muat ulang lalu ulangi keputusan QC.")
-            roll["length_remaining"] = 0.0
-            moved_id, moved_len = roll["id"], rlen
-        else:
-            # parsial → kurangi parent (tetap quarantine), buat child target_status
-            await db.inventory_rolls.update_one(
-                {"id": roll["id"]},
-                {"$set": {"length_remaining": round(rlen - take, 2),
-                          "length_initial": round(float(roll["length_initial"]) - take, 2),
-                          "updated_at": now_iso()}},
-            )
-            child = dict(roll)
-            child.pop("_id", None)
-            child.update({
-                "id": new_id("roll"),
-                "length_initial": round(take, 2),
-                "length_remaining": round(take, 2),
-                "is_remnant": False,
-                "created_at": now_iso(), "updated_at": now_iso(),
-                **set_doc,
-            })
-            child = await insert_child_roll(child, roll)
-            roll["length_remaining"] = round(rlen - take, 2)
-            moved_id, moved_len = child["id"], take
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"),
+
+    async def mutasi(roll: Dict[str, Any], moved_id: str, moved_len: float) -> None:
+        mid = f"mov_{op}_{moved_id}" if op else new_id("mov")
+        await db.inventory_movements.update_one({"id": mid}, {"$setOnInsert": {
+            "id": mid,
             "product_id": roll["product_id"],
             "warehouse_id": roll["warehouse_id"],
             "owner_entity_id": owner,
@@ -114,8 +78,63 @@ async def _consume_quarantine(
             "ref_id": ref.get("id"),
             "source_document": ref.get("doc", ""),
             "timestamp": now_iso(),
-        })
+        }}, upsert=True)
         moved_rolls.append({"roll_id": moved_id, "lot": roll.get("lot", ""), "length": round(moved_len, 2)})
+
+    if op:
+        async for r in db.inventory_rolls.find({"qc_op.id": op}, {"_id": 0}):
+            if r["qc_op"].get("roll") == r["id"]:   # potongan dari roll ini (alokasi pesanan) ikut menyalin tandanya
+                await mutasi({**r, "product_id": r["qc_op"]["product_id"]}, r["id"], r["qc_op"]["len"])
+                remaining = round(remaining - r["qc_op"]["len"], 2)
+    for roll in qrolls:
+        if remaining <= 0.01:
+            break
+        rlen = float(roll.get("length_remaining", 0) or 0)
+        if rlen <= 0.01:
+            continue
+        take = round(min(rlen, remaining), 2)
+        set_doc = {"status": target_status, "updated_at": now_iso()}
+        if extra_set:
+            set_doc.update(extra_set)
+
+        def tanda(rid: str, panjang: float) -> Dict[str, Any]:
+            return {"qc_op": {"id": op, "roll": rid, "len": panjang, "product_id": roll["product_id"]}} if op else {}
+        if take >= rlen - 0.01:
+            # seluruh roll bertransisi — FIX-10: CAS karantina (dulu `{id}` saja sesudah dibaca) + jejak status roll.
+            ok = await _rs.transition(
+                roll["id"], target_status, from_="quarantine", reason=f"keputusan QC ({mov_type})",
+                action=mov_type, ref={"type": ref.get("type"), "id": ref.get("id"), "no": ref.get("doc", "")},
+                extra_set={**{k: v for k, v in set_doc.items() if k not in ("status", "updated_at")}, **tanda(roll["id"], rlen)},
+                rebuild=False)
+            if not ok:
+                raise ValueError(f"Roll {roll.get('roll_no') or roll['id']} tidak lagi berstatus karantina "
+                                 "(berubah bersamaan) — muat ulang lalu ulangi keputusan QC.")
+            roll["length_remaining"] = 0.0
+            moved_id, moved_len = roll["id"], rlen
+        else:
+            # parsial → kurangi parent (tetap quarantine), buat child target_status
+            child = dict(roll)
+            child.pop("_id", None)
+            child.update({
+                "id": new_id("roll"),
+                "length_initial": round(take, 2),
+                "length_remaining": round(take, 2),
+                "is_remnant": False,
+                "created_at": now_iso(), "updated_at": now_iso(),
+                **set_doc,
+            })
+            child.update(tanda(child["id"], take))
+            await db.inventory_rolls.update_one(
+                {"id": roll["id"]},
+                {"$set": {"length_remaining": round(rlen - take, 2),
+                          "length_initial": round(float(roll["length_initial"]) - take, 2),
+                          "updated_at": now_iso()},
+                 "$push": {"belah_tertunda": tanda_belah(child, roll, ref.get("id") or "")}},   # G7-T
+            )
+            child = await insert_child_roll(child, roll)
+            roll["length_remaining"] = round(rlen - take, 2)
+            moved_id, moved_len = child["id"], take
+        await mutasi(roll, moved_id, moved_len)
         remaining = round(remaining - take, 2)
     return {"moved_qty": round(qty - max(remaining, 0.0), 2), "rolls": moved_rolls}
 
@@ -153,10 +172,14 @@ async def _purchase_qty_of_pieces(product: Dict[str, Any], qrolls: List[Dict[str
 
 async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], qty: float,
                             reason: str, created_by: str,
-                            qrolls: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                            qrolls: Optional[List[Dict[str, Any]]] = None, op: str = "") -> Dict[str, Any]:
     """Buat dokumen Purchase Return (Nota Debit) untuk barang QC-reject yang
     dikembalikan ke supplier. stock_adjusted=True karena roll SUDAH dipindah
-    ke returned_supplier oleh QC (approval hanya menerbitkan DN + kurangi AP)."""
+    ke returned_supplier oleh QC (approval hanya menerbitkan DN + kurangi AP).
+    G7-T (KB-12) — `op`: satu keputusan QC = satu retur (id tetap); yang sudah lahir sebelum prosesnya mati dipakai."""
+    ada = await db.purchase_returns.find_one({"id": f"pret_{op}"}, {"_id": 0}) if op else None
+    if ada:
+        return safe_doc(ada)
     product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
     price = 0.0
     po_unit = ""
@@ -180,7 +203,7 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
     number = await _next_return_number((po or {}).get("entity_id", DEFAULT_ENTITY_ID))   # KP-T5 — PT dokumen (N1)
     now = now_iso()
     doc = {
-        "id": new_id("pret"), "number": number,
+        "id": f"pret_{op}" if op else new_id("pret"), "number": number,
         "supplier_id": (po or {}).get("supplier_id", ""),
         "supplier_name": (po or {}).get("supplier_name", ""),
         "po_id": (po or {}).get("id", task.get("po_id")),
@@ -207,6 +230,8 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         "rejected_by": None, "rejected_at": None, "reject_reason": None,
         "created_at": now, "updated_at": now,
     }
+    from services import line_scope as _lines
+    await _lines.stamp_doc(db, doc)   # INV-LINE-01: tanpa ini retur dari QC hilang dari saringan lini
     await db.purchase_returns.insert_one(dict(doc))
     from services import doc_refs_service as _refs
     if doc.get("po_id"):
@@ -298,6 +323,10 @@ async def process_qc_decision(
     task_id = task["id"]
     product_id = task["product_id"]
     warehouse_id = task["warehouse_id"]
+    from services import atomic_claim as _saga
+    lk = await _saga.ambil_alih("wms_tasks", task_id, "qc_decision")
+    if lk:   # G7-T (KB-12) — keputusan sebelumnya terputus: diteruskan menurut isian pertamanya
+        return await _jalankan_qc(lk)
 
     po = None
     # Tugas QC hasil makloon (tanpa PO) membawa pemilik barangnya sendiri; dulu jatuh ke entitas bawaan sehingga
@@ -381,10 +410,39 @@ async def process_qc_decision(
     from services import bs_po
     bs_po_terima = await bs_po.gerbang_qc(task, accept_qty=accept_qty, accept_grade=accept_grade,
                                           roll_grades=roll_grades, alasan=reason, actor=actor)
-    # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll karantina dikonsumsi/retur/balance.
+    # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll karantina dikonsumsi/retur/balance. G7-T (KB-12) — kunci
+    # menyimpan seluruh keputusannya supaya yang mati di tengah diteruskan, bukan diulang dari nol.
+    lk = await _saga.claim("wms_tasks", task_id, "qc_decision", actor=actor.get("name", ""),
+                           precondition={"status": "qc_pending"}, niat={
+                               "op": f"qc_{task_id}_{len(task.get('qc_decisions') or [])}",
+                               "accept_qty": accept_qty, "reject_qty": reject_qty, "reject_disposition": reject_disposition,
+                               "reason": reason, "accept_grade": accept_grade, "defects": list(defects or []),
+                               "urutan": [r["id"] for r in qrolls], "roll_grades": roll_grades or {}, "remedy": remedy,
+                               "coverage": coverage, "tahan_ditolak": [r["id"] for r in held_reject_docs],
+                               "tahan_tetap": [h.get("roll_no") or h["id"] for h in held_keep], "grade_awal": _grade_before,
+                               "doc_ref": doc_ref, "owner": owner, "hasil": result, "bs_po_terima": bool(bs_po_terima),
+                               "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
+    return await _jalankan_qc(lk)
+
+
+async def lanjutkan_qc(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (KB-12) — teruskan keputusan QC yang prosesnya mati."""
+    from services import niat as _niat
+    return await _jalankan_qc(await _niat.ambil_kunci("wms_tasks", doc, "qc_decision"))
+
+
+async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua tulisan sesudah klaim keputusan QC; aman diulang (isinya dari niat di kunci)."""
     from services import atomic_claim as _saga
-    await _saga.claim("wms_tasks", task_id, "qc_decision", actor=actor.get("name", ""),
-                      precondition={"status": "qc_pending"})
+    from services import bs_po
+    n = task[_saga.LOCK]["niat"]
+    task_id, owner, reason, doc_ref = task["id"], n["owner"], n["reason"], n["doc_ref"]
+    coverage, result, held_keep = n["coverage"], dict(n["hasil"]), n["tahan_tetap"]
+    pelaku = await db.users.find_one({"id": n["pelaku"].get("id") or "__none__"}, {"_id": 0, "password_hash": 0}) or {}
+    actor = {**pelaku, **{k: v for k, v in n["pelaku"].items() if v}}
+    po = safe_doc(await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0})) if task.get("po_id") else None
+    held_reject_docs = await db.inventory_rolls.find({"id": {"$in": n["tahan_ditolak"]}, "qc_task_id": task_id, "status": "blocked"},
+                                                     {"_id": 0}).to_list(None)
     if held_reject_docs:
         # D3 — roll ditahan yang DITOLAK: tahanan dilepas (berjejak) → karantina → ikut konsumsi penolakan di bawah.
         from services.roll_hold_service import HOLD_STATUS
@@ -404,9 +462,14 @@ async def process_qc_decision(
                 await _saga.mark_failed("wms_tasks", task_id, "roll ditahan berubah")
                 raise ValueError(f"Roll {r.get('roll_no') or r['id']} berubah bersamaan — muat ulang lalu ulangi.")
     try:
-        result, set_fields = await _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty, reject_qty,
-                                                      reject_disposition, reason, actor, accept_grade, defects, result, doc_ref,
-                                                      roll_grades=roll_grades, remedy=remedy)
+        from services.roll_service import lanjutkan_belah
+        await lanjutkan_belah(task_id)
+        await lanjutkan_belah(f"pret_{n['op']}")
+        urutan = {rid: i for i, rid in enumerate(n["urutan"])}
+        qrolls = sorted(await get_quarantine_rolls(task_id), key=lambda r: urutan.get(r["id"], len(urutan)))
+        result, set_fields = await _apply_qc_decision(task, po, owner, qrolls, n["grade_awal"], n["accept_qty"], n["reject_qty"],
+                                                      n["reject_disposition"], reason, actor, n["accept_grade"], n["defects"], result,
+                                                      doc_ref, roll_grades=n["roll_grades"], remedy=n["remedy"], op=n["op"])
     except Exception as e:
         await _saga.mark_failed("wms_tasks", task_id, str(e))
         raise
@@ -427,8 +490,9 @@ async def process_qc_decision(
     prior = list(task.get("qc_decisions") or [])
     this_dec = {"at": now_iso(), "by": actor.get("name", ""), "accepted_qty": result.get("accepted_qty", 0.0),
                 "rejected_qty": result.get("rejected_qty", 0.0), "disposition": result.get("reject_disposition"),
-                "held_kept": [h.get("roll_no") or h["id"] for h in held_keep],
-                "held_rejected": [r.get("roll_no") or r["id"] for r in held_reject_docs]}
+                "held_kept": held_keep,
+                "held_rejected": [r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find(
+                    {"id": {"$in": n["tahan_ditolak"]}}, {"_id": 0, "id": 1, "roll_no": 1})]}
     if held_keep or prior:
         acc_total = round(sum(float(d.get("accepted_qty") or 0) for d in prior) + this_dec["accepted_qty"], 2)
         rej_total = round(sum(float(d.get("rejected_qty") or 0) for d in prior) + this_dec["rejected_qty"], 2)
@@ -445,6 +509,15 @@ async def process_qc_decision(
         result["held_rolls_kept"] = this_dec["held_kept"]
         result["warnings"] = [f"{len(held_keep)} roll sedang DITAHAN ({', '.join(this_dec['held_kept'][:6])}) — tidak ikut "
                               "keputusan ini dan tetap ditahan; putuskan sesudah tahanan dilepas (atau tolak)."]
+    # G1-H — barang yang ditahan QC belum "tersedia"; keputusan inilah yang bisa melengkapi pesanan khususnya. Selagi tugasnya masih
+    # terkunci: proses yang mati di sini diteruskan `lanjutkan_qc`, jadi pesanannya tidak tertinggal "Dalam produksi".
+    from services.special_order_fulfillment import pesanan_khusus_po
+    for _od_id in pesanan_khusus_po(po or {}) or ([task["special_order_id"]] if task.get("special_order_id") else []):
+        try:
+            from services.special_order_phase2 import mark_ready_if_all_received
+            await mark_ready_if_all_received(_od_id, "Sistem (lulus QC)")
+        except Exception as exc:  # noqa: BLE001 — keputusan QC tidak boleh gagal karena status pesanan
+            logger.warning("[process_qc_decision] status pesanan khusus %s belum diperbarui: %s", _od_id, exc)
     # 5) Update task — status + jejak QC + cabut kunci (tulisan akhir saga)
     from services import inbound_task_state as _its
     _fin = _saga.finish_set(set_fields)
@@ -453,15 +526,7 @@ async def process_qc_decision(
     if set_fields.get("status") != "qc_pending":
         _fin["$push"]["status_history"] = _its.history_entry(set_fields["status"], actor.get("name", ""), "qc_decision")
     await db.wms_tasks.update_one({"id": task_id}, _fin)
-    # G1-H — barang yang ditahan QC belum "tersedia"; keputusan inilah yang bisa melengkapi pesanan khususnya.
-    from services.special_order_fulfillment import pesanan_khusus_po
-    for _od_id in pesanan_khusus_po(po or {}) or ([task["special_order_id"]] if task.get("special_order_id") else []):
-        try:
-            from services.special_order_phase2 import mark_ready_if_all_received
-            await mark_ready_if_all_received(_od_id, "Sistem (lulus QC)")
-        except Exception as exc:  # noqa: BLE001 — keputusan QC sudah tersimpan
-            logger.warning("[process_qc_decision] status pesanan khusus %s belum diperbarui: %s", _od_id, exc)
-    if bs_po_terima:   # BSK-T5 — roll BS yang diterima → `bs_po.keputusan = "terima"` (keputusan sudah tersimpan)
+    if n["bs_po_terima"]:   # BSK-T5 — roll BS yang diterima → `bs_po.keputusan = "terima"` (keputusan sudah tersimpan)
         try:
             await bs_po.tandai_qc(task, result.get("roll_ids") or [], actor, reason)
         except Exception:  # noqa: BLE001
@@ -488,7 +553,7 @@ async def process_qc_decision(
 
 async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty, reject_qty,
                              reject_disposition, reason, actor, accept_grade, defects, result, doc_ref,
-                             roll_grades=None, remedy=None):
+                             roll_grades=None, remedy=None, op=""):
     from services import grade_service
     task_id = task["id"]
     product_id = task["product_id"]
@@ -504,7 +569,7 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                        "grade": accept_grade, "qc_grade": accept_grade,
                        "grade_source": "qc_inspection", "grade_updated_at": now_iso(),
                        "defects": list(defects or [])},
-        )
+            op=f"{op}_terima" if op else "")
         result["accepted_qty"] = acc["moved_qty"]
         result["accept_grade"] = accept_grade
         result.setdefault("roll_ids", []).extend(r["roll_id"] for r in acc.get("rolls", []) if r.get("roll_id"))
@@ -513,6 +578,10 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
             _rid = _r.get("roll_id") or ""
             # F-14 — grade per roll dari SPK (4-point) bila ada; roll anak hasil belah mewarisi grade induknya.
             _g = (roll_grades or {}).get(_rid) or (roll_grades or {}).get(_r.get("parent_roll_id") or "") or accept_grade
+            kini = await db.inventory_rolls.find_one({"id": _rid}, {"_id": 0, "grade_history": {"$slice": -1}}) or {}
+            if op and any(h.get("grade_after") == _g and h.get("source") == "qc_inspection" and doc_ref in str(h.get("reason") or "")
+                          for h in kini.get("grade_history") or []):
+                continue   # G7-T — riwayatnya sudah tercatat sebelum prosesnya mati
             if _rid and _g != accept_grade:
                 await db.inventory_rolls.update_one({"id": _rid}, {"$set": {"grade": _g, "qc_grade": _g}})
             _before = _grade_before.get(_rid, "")
@@ -549,12 +618,12 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                 mov_type="qc_reject_damaged",
                 extra_set={"qc_task_id": None, "qc_rejected_at": now_iso(),
                            "reject_reason": reason or "QC reject"},
-            )
+                op=f"{op}_tolak" if op else "")
             result["rejected_qty"] = rej["moved_qty"]
             result.setdefault("roll_ids", []).extend(r["roll_id"] for r in rej.get("rolls", []) if r.get("roll_id"))
         else:  # return
-            pret = await _create_qc_return(task, po, reject_qty, reason, actor.get("name", "system"), qrolls=qrolls)
-            if remedy:   # FIX-6 (D2) — pilihan per kasus tercatat + diaudit di retur beli
+            pret = await _create_qc_return(task, po, reject_qty, reason, actor.get("name", "system"), qrolls=qrolls, op=op)
+            if remedy and not pret.get("remedy"):   # FIX-6 (D2) — pilihan per kasus tercatat + diaudit di retur beli
                 from services import purchase_return_remedy as _prr
                 pret["remedy"] = await _prr.record_choice(pret, remedy, actor, task)
             rej = await _consume_quarantine(
@@ -564,13 +633,18 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
                 extra_set={"qc_task_id": None, "qc_rejected_at": now_iso(),
                            "returned_ref": {"type": "purchase_return", "id": pret["id"]},
                            "reject_reason": reason or "QC reject"},
-            )
+                op=f"{op}_tolak" if op else "")
             result["rejected_qty"] = rej["moved_qty"]
             result.setdefault("roll_ids", []).extend(r["roll_id"] for r in rej.get("rolls", []) if r.get("roll_id"))
             result["purchase_return"] = {"id": pret["id"], "number": pret["number"],
                                          "supplier_name": pret.get("supplier_name", ""),
                                          "remedy": (pret.get("remedy") or {}).get("choice", ""),
                                          "remedy_label": (pret.get("remedy") or {}).get("label", "")}
+
+    # G1-H — dicatat sebelum pesanan khususnya dinilai di bawah: yang ditolak bukan barang yang tersedia.
+    if result["rejected_qty"] > 0.01:
+        ditolak = round(sum(float(d.get("rejected_qty") or 0) for d in task.get("qc_decisions") or []) + result["rejected_qty"], 2)
+        await db.wms_tasks.update_one({"id": task_id}, {"$set": {"qc_reject_qty": ditolak}})
 
     # 3) Rebuild balance segmen terdampak
     await rebuild_balance(product_id, warehouse_id, owner)

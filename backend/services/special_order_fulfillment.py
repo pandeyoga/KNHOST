@@ -687,11 +687,10 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
         try:
             res = await pr_svc.convert_to_po(pr_id, n["supplier_id"], actor, warehouse_id=wh,
                                              expected_delivery_date=eta,
-                                             notes=f"Otomatis dari {_label(od)} · kontrak {n['contract_number'] or '-'}", tautkan=False)
+                                             notes=f"Otomatis dari {_label(od)} · kontrak {n['contract_number'] or '-'}", dari_pesanan=True)
         except ValueError as exc:
             raise FulfillmentError(str(exc)) from exc
         po = res.get("po") or {}
-        await _fix_po_price(po.get("id", ""), n, od)
     if od["id"] not in pesanan_khusus_po(po):   # PO lama yang lahir sebelum tertaut; PO baru tertaut sejak dibuat
         await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {
             "special_order_id": od["id"], "special_order_number": od.get("number", ""), "special_order_item_key": n["key"],
@@ -841,12 +840,10 @@ async def _realize_group(od: Dict[str, Any], group: List[Dict[str, Any]], actor:
             [{"pr_id": prs[n["key"]]["id"]} for n in group], supplier_id=group[0]["supplier_id"], actor=actor,
             warehouse_id=wh, expected_delivery_date=min(etas) if etas else "",
             notes=f"Otomatis dari {_label(od)} · gabungan {len(group)} item · kontrak "
-                  + ", ".join(sorted({n['contract_number'] or '-' for n in group})), tautkan=False)
+                  + ", ".join(sorted({n['contract_number'] or '-' for n in group})), dari_pesanan=True)
         po = res.get("po") or {}
-        for n in group:
-            await _fix_po_price(po["id"], n, od)
-        # Tautan pesanan khusus sudah ada di PO sejak dibuat (`tautan_po_dari_pr`); di sini catatan dokumen per item beserta
-        # keterangan gabungan dan gudang pengadaannya.
+        # Tautan, harga kontrak pemenang, dan catatan dokumen per item sudah ditulis `realize_many_to_po` selagi PR-nya terkunci
+        # (`special_order_beli.tautkan_po`); di sini hanya keterangan gabungan dan gudang pengadaannya.
         keys = [n["key"] for n in group]
         out = []
         from services import rnd_revalidation_service as _rv

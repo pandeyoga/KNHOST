@@ -10,28 +10,32 @@ import { inDateRange } from "./DateQuickNav";
 /** Status yang dianggap "sudah ACC" — isi mode Galeri (sama dengan galeri showcase lama). */
 export const ACC_STATUSES = ["approved", "final_submitted", "active"];
 
+/** Saringan gabungan (kartu angka): beberapa status dihitung sebagai satu keadaan. */
+export const PERLU_DINILAI = "pending_approval,in_review";
+export const SUDAH_ACC = ACC_STATUSES.join(",");
+
 export const DESIGN_MODES = [
-  { key: "master", label: "Master", testId: "rnd-designs-tab-master" },
-  { key: "gallery", label: "Galeri Desain (Showcase)", testId: "rnd-designs-tab-gallery" },
+  { key: "master", label: "Semua desain", testId: "rnd-designs-tab-master" },
+  { key: "gallery", label: "Galeri", testId: "rnd-designs-tab-gallery" },
 ];
 
 export const REVISION_OPTS = [
   { value: "", label: "Semua ronde" }, { value: "0", label: "Pengajuan awal (belum revisi)" },
-  { value: "1", label: "≥ 1× revisi" }, { value: "2", label: "≥ 2× revisi" }, { value: "3", label: "≥ 3× revisi" },
+  { value: "1", label: "1 kali revisi atau lebih" }, { value: "2", label: "2 kali revisi atau lebih" }, { value: "3", label: "3 kali revisi atau lebih" },
 ];
 export const SCORE_OPTS = [
-  { value: "", label: "Semua nilai ACC" }, { value: "unscored", label: "Belum ACC / belum dinilai" },
-  { value: "1", label: "≥ 1,00" }, { value: "1.5", label: "≥ 1,50" }, { value: "1.75", label: "≥ 1,75" }, { value: "2", label: "= 2,00" },
+  { value: "", label: "Semua nilai ACC" }, { value: "unscored", label: "Belum dinilai" },
+  { value: "1", label: "1,00 ke atas" }, { value: "1.5", label: "1,50 ke atas" }, { value: "1.75", label: "1,75 ke atas" }, { value: "2", label: "2,00" },
 ];
-export const ARTWORK_OPTS = [{ value: "", label: "Berkas: semua" }, { value: "yes", label: "Sudah ada berkas desain" }, { value: "no", label: "Belum ada berkas" }];
-export const HOLD_OPTS = [{ value: "", label: "Ditahan: semua" }, { value: "yes", label: "Sedang ditahan" }, { value: "no", label: "Tidak ditahan" }];
-export const PROOFING_OPTS = [{ value: "", label: "Proofing: semua" },
+export const ARTWORK_OPTS = [{ value: "", label: "Semua" }, { value: "yes", label: "Sudah ada berkas desain" }, { value: "no", label: "Belum ada berkas" }];
+export const HOLD_OPTS = [{ value: "", label: "Semua" }, { value: "yes", label: "Sedang ditahan" }, { value: "no", label: "Tidak ditahan" }];
+export const PROOFING_OPTS = [{ value: "", label: "Semua" },
   ...Object.entries(PROOFING_STATE_META).map(([k, m]) => ({ value: k, label: m.label }))];
-export const ORIGIN_OPTS = [{ value: "", label: "Asal: semua" }, { value: "internal", label: "Desain internal" }, { value: "special_order", label: "Pesanan Khusus" }, { value: "redesign", label: "Redesign" }];
+export const ORIGIN_OPTS = [{ value: "", label: "Semua" }, { value: "internal", label: "Desain internal" }, { value: "special_order", label: "Pesanan Khusus" }, { value: "redesign", label: "Redesign" }];
 // UAT 24 Okt (P1.5) — kepemilikan & status produksi desain (dulu hanya di galeri showcase).
 export const OWN_OPTS = [{ value: "", label: "Semua kepemilikan" }, { value: "white", label: "White label" },
   { value: "customer", label: "Customer label" }, { value: "claim_pending", label: "Klaim menunggu" }];
-export const PROD_OPTS = [{ value: "", label: "Diproduksi & belum" }, { value: "yes", label: "Sudah diproduksi" }, { value: "no", label: "Belum diproduksi" }];
+export const PROD_OPTS = [{ value: "", label: "Semua" }, { value: "yes", label: "Sudah diproduksi" }, { value: "no", label: "Belum diproduksi" }];
 
 export const EMPTY_FILTER = { q: "", status: "", cat: "", dcat: "", designer: "", tag: "", product: "", revision: "", score: "", artwork: "", line: "", hold: "", proofing: "", origin: "", own: "", produced: "" };
 export const EMPTY_DATE = { field: "approved_at", from: "", to: "", preset: "" };
@@ -44,7 +48,7 @@ export function statusOptions(mode) {
   if (mode === "gallery") {
     return [{ key: "", label: "Semua status ACC" }, ...ACC_STATUSES.map((s) => ({ key: s, label: DESIGN_STATUS_META[s].label }))];
   }
-  return [{ key: "", label: "Semua status" },
+  return [{ key: "", label: "Semua status" }, { key: PERLU_DINILAI, label: "Menunggu penilaian" }, { key: SUDAH_ACC, label: "Semua yang ACC" },
     ...Object.entries(DESIGN_STATUS_META).filter(([k]) => k !== "retired").map(([k, m]) => ({ key: k, label: m.label }))];
 }
 
@@ -57,7 +61,7 @@ export function rowsForMode(rows, mode) {
 export function filterDesigns(rows, f = EMPTY_FILTER, date = EMPTY_DATE) {
   const term = String(f.q || "").trim().toLowerCase();
   return (rows || []).filter((d) => {
-    if (f.status && statusOf(d) !== f.status) return false;
+    if (f.status && !f.status.split(",").includes(statusOf(d))) return false;
     if (f.cat && d.category_code !== f.cat) return false;
     if (f.dcat && d.design_category_code !== f.dcat) return false;
     if (f.designer && d.created_by !== f.designer) return false;
@@ -89,6 +93,7 @@ export function filterDesigns(rows, f = EMPTY_FILTER, date = EMPTY_DATE) {
 export function statusCounts(rows) {
   const c = { "": (rows || []).length };
   (rows || []).forEach((d) => { const k = statusOf(d); c[k] = (c[k] || 0) + 1; });
+  [PERLU_DINILAI, SUDAH_ACC].forEach((g) => { c[g] = g.split(",").reduce((n, k) => n + (c[k] || 0), 0); });
   return c;
 }
 

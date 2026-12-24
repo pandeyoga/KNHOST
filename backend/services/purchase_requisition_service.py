@@ -411,7 +411,7 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
 
 async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", expected_delivery_date: str = "",
-                        notes: str = "", *, supplier_reason: str = "", tautkan: bool = True) -> Dict[str, Any]:
+                        notes: str = "", *, supplier_reason: str = "", dari_pesanan: bool = False) -> Dict[str, Any]:
     """Konversi PR approved → Purchase Order.
 
     FASE E: sejak routing per-baris diperkenalkan, fungsi ini **mendelegasikan** ke
@@ -424,13 +424,22 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
     try:
         return await realize_to_po(
             pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id,
-            expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, tautkan=tautkan)
+            expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, dari_pesanan=dari_pesanan)
     except SourcingError as exc:
         raise ValueError(str(exc)) from exc
 
 
 
 # ─── Reorder Point / Replenishment (Depth #2b) ───────────────────────────────
+
+def _belum_jadi_po(it: Dict[str, Any]) -> float:
+    """Bagian (0–1) baris PR yang belum menjadi PO. Yang sudah menjadi PO dihitung di "sedang dipesan" (atau di stok sesudah
+    diterima); dulu PR yang baru sebagian terealisasi dihitung penuh, jadi bagian itu terhitung dua kali dan barangnya hilang
+    dari saran. Bagian yang menjadi order makloon tetap dihitung di sini karena "sedang dipesan" hanya membaca PO."""
+    q = float(it.get("quantity") or 0)
+    po = sum(float(r.get("qty") or 0) for r in it.get("realizations") or [] if r.get("type") == "purchase_order" and not r.get("voided"))
+    return max(1 - po / q, 0.0) if q > 0 else 0.0
+
 
 async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) -> Dict[str, Any]:
     """Saran replenishment: produk dgn titik pesan berlaku > 0 (`services/titik_pesan.py`) yang proyeksi stok
@@ -477,13 +486,14 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
     async for pr in db.purchase_requisitions.find(pr_q, {"_id": 0, "number": 1, "items": 1}):
         for it in pr.get("items", []):
             pid = it.get("product_id")
-            if not pid:
+            sisa = _belum_jadi_po(it)
+            if not pid or sisa <= 0:
                 continue
             try:
                 jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, engine=mesin)
             except uomr.UomRuleError:   # PR lama bersatuan tanpa aturan: angka dokumennya, seperti sebelumnya
                 jml = float(it.get("quantity", 0) or 0)
-            on_request[pid] = on_request.get(pid, 0.0) + jml
+            on_request[pid] = on_request.get(pid, 0.0) + jml * sisa
             lst = existing_prs.setdefault(pid, [])
             if pr.get("number") and pr["number"] not in lst:
                 lst.append(pr["number"])

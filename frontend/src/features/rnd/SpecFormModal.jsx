@@ -11,30 +11,32 @@
  *  · D-24c (keputusan pemilik 26 Okt) — "Ubah spesifikasi" di rincian sample dulu form kecil 6 isian
  *    (`EditSpecModal`). Kini mode UBAH memakai form yang SAMA dengan mode buat (`spec` = dokumen yang diubah):
  *    semua isian target kain, benang, kain dasar, warna, desain, SKU usulan, kategori, satuan, grade & catatan.
- *    Induk produk & kombinasi varian tampil baca-saja (pemilihnya `SpecVariantFields` belum bisa memuat
- *    pilihan yang tersimpan — lihat laporan P6 "Butuh paket lain"); `lockLinks` (dari rincian sample) mengunci
+ *    Induk & varian yang SUDAH dipilih tampil baca-saja; spesifikasi tanpa induk bisa memilihnya di sini (tanpa induk
+ *    barangnya tidak bisa disetujui). `lockLinks` (dari rincian sample) mengunci
  *    warna & desain karena ronde sample sudah berjalan di atas keduanya.
  *  · L-03 — cangkang lapisan layar penuh buatan sendiri → `FormModal` (layar penuh di HP, Esc/latar aman).
  */
 import { useEffect, useMemo, useState } from "react";
-import { FlaskConical, Pencil, Save } from "lucide-react";
+import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import { colorText } from "../../components/OrderBrief";   // G1-A
 import KNSelect from "../../components/KNSelect";
 import BaseFabricPicker from "../../components/BaseFabricPicker";
 import { createSpec, designFileUrl, listColors, listDesigns, patchSpec } from "./rndApi";
 import { errMsg, variantText } from "./rndMeta";
+import { Field } from "./RndField";
+import { DaftarNilai } from "../purchasing/daftarBagian";
 import { typeLabel, typeMeta, typeOptions } from "./sampleTypeMeta";
 import { SpecVariantFields } from "../catalog/SpecVariantFields";
 import useCatalogMasters from "../../hooks/useCatalogMasters";
 import useDomainEnums from "../../hooks/useDomainEnums";
 
 const STAGE_OPTS = [
-  { value: "finished", label: "Finished (kain jadi)" },
-  { value: "grey", label: "Grey (kain mentah)" },
-  { value: "pfd", label: "PFD (siap celup)" },
-  { value: "pfp", label: "PFP (siap cetak)" },
-  { value: "yarn", label: "Benang (yarn)" },
+  { value: "finished", label: "Kain jadi" },
+  { value: "grey", label: "Grey" },
+  { value: "pfd", label: "PFD, siap celup" },
+  { value: "pfp", label: "PFP, siap cetak" },
+  { value: "yarn", label: "Benang" },
 ];
 // MD-01 — pilihan khas benang (selaras `domain_registry` YARN_*).
 const YARN_SYSTEM_OPTS = ["Ne", "Nm", "Denier", "Tex"].map((v) => ({ value: v, label: v }));
@@ -106,9 +108,19 @@ export function editPayload(f, spec, { colorLocked = false, designLocked = false
   return body;
 }
 
+/** Induk dan varian yang baru dipilih untuk spesifikasi lama yang belum punya induk. */
+const indukTerpilih = (c, warnaDikunci) => ({
+  template_id: c.template_id, target_product_id: c.target_product_id || "", variant_attrs: c.variant_attrs || {},
+  variant_options: c.variant_options || {}, new_axis_values: c.new_axis_values || {}, ...(c.color_target && !warnaDikunci ? { color_target: c.color_target } : {}),
+});
+// Saat mengubah, judul dan isian yang sudah ditulis tidak ditimpa data induk; yang harus sama dengan induk ikut induk.
+const warisUbah = (prev, patch) => ({ ...prev, ...Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined
+  && (["stage", "fabric_type", "base_unit", "category"].includes(k) || (["gramasi", "lebar", "grade"].includes(k) && !prev[k])))) });
+
 export default function SpecFormModal({ selectedEntity, types = [], onClose, onSaved, initial, spec = null,
   lockLinks = false, templateName = "" }) {
   const editing = Boolean(spec?.id);
+  const pilihInduk = !editing || !spec.template_id;   // induk yang sudah tersimpan tidak diganti di sini
   const { options: enumOptions } = useDomainEnums();
   const [catalog, setCatalog] = useState({ invalid: !editing && initial?.templateId ? "Memuat kombinasi induk…" : "" });
   const [colors, setColors] = useState([]);
@@ -122,7 +134,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
   const selColor = useMemo(() => colors.find((c) => c.id === f.color_id), [colors, f.color_id]);
   const selDesign = useMemo(() => designs.find((d) => d.id === f.design_id), [designs, f.design_id]);
   // Warna dari sumbu varian (mode buat: pilihan induk; mode ubah: varian tersimpan) / dikunci rincian sample.
-  const colorFromVariant = editing ? Boolean(spec?.variant_attrs?.color) : Boolean(catalog.color_target);
+  const colorFromVariant = pilihInduk ? Boolean(catalog.color_target) : Boolean(spec?.variant_attrs?.color);
   const colorLocked = colorFromVariant || (editing && lockLinks);
   const designLocked = editing && lockLinks;
 
@@ -153,12 +165,12 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
 
   const submit = async () => {
     setErr("");
-    if (!f.title.trim()) { setErr("Judul spesifikasi wajib diisi."); return; }
-    if (!editing && catalog.invalid) { setErr(catalog.invalid); return; }
+    if (!f.title.trim()) { setErr("Judulnya belum diisi."); return; }
+    if (pilihInduk && catalog.invalid) { setErr(catalog.invalid); return; }
     setSaving(true);
     try {
       const saved = editing
-        ? await patchSpec(spec.id, editPayload(f, spec, { colorLocked, designLocked }))
+        ? await patchSpec(spec.id, { ...editPayload(f, spec, { colorLocked, designLocked }), ...(pilihInduk && catalog.template_id ? indukTerpilih(catalog, lockLinks) : {}) })
         : await createSpec({
           title: f.title, category: f.category, base_unit: f.base_unit,
           template_id: catalog.template_id || "", target_product_id: catalog.target_product_id || "",
@@ -174,76 +186,61 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
         });
       onSaved?.(saved);
     } catch (e) {
-      setErr(errMsg(e, editing ? "Gagal mengubah spesifikasi." : "Gagal menyimpan spesifikasi."));
+      setErr(errMsg(e, editing ? "Perubahan belum tersimpan. Coba lagi." : "Spesifikasi belum tersimpan. Coba lagi."));
       setSaving(false);
     }
   };
 
   return (
-    <FormModal open onClose={onClose} size="lg" testId="spec-form-modal" icon={editing ? Pencil : FlaskConical} busy={saving} error={err}
-      title={editing ? `Ubah spesifikasi · ${spec.number || ""}` : "Spesifikasi Produk Baru (R&D)"}
-      subtitle={editing ? "Boleh diubah selama spesifikasi belum di-ACC — isian sama dengan saat membuat."
-        : "Produk baru tidak langsung bisa dijual: lahir “Disetujui”, boleh dijual setelah dirilis ke produksi."}
+    <FormModal open onClose={onClose} size="lg" testId="spec-form-modal" busy={saving} error={err}
+      title={editing ? `Ubah spesifikasi ${spec.number || ""}` : "Buat spesifikasi barang baru"}
+      subtitle={editing ? "" : "Barangnya dibuat sesudah spesifikasi disetujui, dan boleh dijual sesudah dirilis."}
       footer={(
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" className="secondary-button" data-testid="spec-form-cancel" onClick={onClose} disabled={saving}>Batal</button>
-          <button type="button" className="primary-button" onClick={submit} disabled={saving || (!editing && !!catalog.invalid)}
-            data-testid="spec-form-save">
-            <Save size={13} /> {saving ? "Menyimpan…" : editing ? "Simpan perubahan" : "Simpan Draft"}
-          </button>
+        <div className="kn-modal-actions">
+          <Button testId="spec-form-cancel" onClick={onClose} disabled={saving}>Batal</Button>
+          <Button jenis="utama" testId="spec-form-save" sibuk={saving} disabled={pilihInduk && !!catalog.invalid} onClick={submit}>{editing ? "Simpan perubahan" : "Simpan draf"}</Button>
         </div>
       )}>
-      <div className="space-y-3">
-        {!editing && (
-          <p className="rounded-lg bg-[#F2F7FF] px-3 py-2 text-[11.5px] text-[#004099]">
-            Produk baru <b>tidak langsung bisa dijual</b>. Setelah spesifikasi disetujui,
-            produk lahir dengan tahap <b>“Disetujui”</b>; barang baru boleh dipesan/dijual
-            setelah <b>dirilis ke produksi</b>.
-          </p>
-        )}
+      <div className="grid gap-4">
 
-        <Field label="Judul spesifikasi *">
+        <Field label="Judul *">
           <input className="field" data-testid="spec-title-input" value={f.title}
             onChange={(e) => set("title", e.target.value)}
-            placeholder="mis. Katun Premium 135gsm warna khusus pelanggan" />
+            placeholder="Contoh: Katun premium 135 gsm" />
         </Field>
-        {editing ? (
-          <div className="rounded-md border border-blue-100 bg-blue-50/40 p-3 text-[11.5px]" data-testid="spec-edit-variant">
-            <p><span className="text-[#6B6B73]">Induk produk:</span> <b>{templateName || (spec.template_id ? "induk terpilih" : "— belum dipilih (wajib sebelum ACC; kode produk dibuat dari induk)")}</b></p>
-            <p><span className="text-[#6B6B73]">Kombinasi varian:</span> <b>{variantText(spec.variant_attrs) || "—"}</b></p>
-            <p className="mt-1 text-[10.5px] text-[#6B6B73]">Induk & kombinasi varian tidak diubah dari sini — buat spesifikasi baru bila targetnya berbeda.{lockLinks ? " Warna & desain mengikuti permintaan sample ini." : ""}</p>
+        {!pilihInduk ? (
+          <div data-testid="spec-edit-variant">
+            <DaftarNilai isi={[["Induk artikel", templateName || "Sudah dipilih"], ["Varian", variantText(spec.variant_attrs)]]} />
+            <p className="mt-1 text-fs-12 text-kn-text-2">Bila induk atau variannya beda, buat spesifikasi baru.{lockLinks ? " Warna dan desain mengikuti permintaan samplenya." : ""}</p>
           </div>
         ) : (
           <>
-            <SpecVariantFields initial={initial} onChange={setCatalog} onInherit={(patch) => setF((prev) => ({ ...prev, ...patch }))} />
-            {catalog.invalid && <p data-testid="spec-combination-error" className="text-xs text-red-700">{catalog.invalid}</p>}
+            <SpecVariantFields initial={editing ? { specId: spec.id } : initial} mode={editing ? "edit" : "create"} onChange={setCatalog}
+              onInherit={(patch) => setF((prev) => (editing ? warisUbah(prev, patch) : { ...prev, ...patch }))} />
+            {catalog.invalid && <p data-testid="spec-combination-error" className="text-fs-14 text-kn-danger-text">{catalog.invalid}</p>}
           </>
         )}
 
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-          <Field label="Jenis sample yang direncanakan">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <Field label="Rencana jenis sample">
             <KNSelect data-testid="spec-sample-type" className="field" value={f.sample_type_hint}
               options={typeOpts} onValueChange={(v) => set("sample_type_hint", v)} />
             {hintRequiresDesign && (
-              <span className="mt-0.5 block text-[10px] text-[#B26A00]"
-                data-testid="spec-sample-type-needs-design">
-                Jenis <b>{typeLabel(f.sample_type_hint, types)}</b> menuntut kode desain
-                — pilih desain/pattern di bawah.
-              </span>
+              <span className="mt-1 block text-fs-12 text-kn-warning-text" data-testid="spec-sample-type-needs-design">{typeLabel(f.sample_type_hint, types)} perlu desain. Pilih desainnya di bawah.</span>
             )}
           </Field>
           <Field label="Tahap bahan">
             <KNSelect data-testid="spec-stage" className="field" value={f.stage}
               options={STAGE_OPTS} onValueChange={(v) => set("stage", v)} />
           </Field>
-          <Field label={isYarn ? "Untuk kain (woven/knit) *" : "Jenis kain *"}>
+          <Field label={isYarn ? "Untuk kain *" : "Jenis kain *"}>
             <KNSelect data-testid="spec-fabric" className="field" value={f.fabric_type}
               options={FABRIC_OPTS} onValueChange={(v) => set("fabric_type", v)} />
           </Field>
         </div>
 
-        <div className="block">
-          <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Kain dasar dari master data (mis. kain polos woven yang menjadi bahan labdip/printing)</span>
+        <div>
+          <span className="field-label">Kain dasar</span>
           <BaseFabricPicker testId="spec-base-fabric" value={f.base_fabric_template_id} valueName={f.base_fabric_name}
             onChange={(tpl) => setF((prev) => ({
               ...prev, base_fabric_template_id: tpl?.id || "", base_fabric_name: tpl?.name || "",
@@ -254,152 +251,138 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
               } : {}),
             }))} />
           {f.base_fabric_template_id && (
-            <span className="mt-0.5 block text-[10px] text-[#0058CC]" data-testid="spec-base-fabric-hint">
-              Jenis kain, gramasi & lebar yang masih kosong diisi dari kain dasar — ubah bila berbeda.
-            </span>
+            <span className="mt-1 block text-fs-12 text-kn-text-2" data-testid="spec-base-fabric-hint">Jenis kain, gramasi, dan lebar yang masih kosong diisi dari kain ini.</span>
           )}
         </div>
 
         {isYarn ? (
-          <div className="rounded-md border border-[#DCE7F7] bg-[#F7FAFF] p-2.5" data-testid="spec-yarn-fields">
-            <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">Isian khas benang — bukan gramasi/lebar</p>
-            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+          <div data-testid="spec-yarn-fields">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <Field label="Nomor benang *">
                 <input className="field" data-testid="spec-yarn-count-input" value={f.yarn_count}
-                  onChange={(e) => set("yarn_count", e.target.value)} placeholder="30s / 150D" />
+                  onChange={(e) => set("yarn_count", e.target.value)} placeholder="Contoh: 30s" />
               </Field>
               <Field label="Sistem nomor">
                 <KNSelect data-testid="spec-yarn-count-system" className="field" value={f.yarn_count_system}
-                  options={[{ value: "", label: "—" }, ...YARN_SYSTEM_OPTS]} onValueChange={(v) => set("yarn_count_system", v)} />
+                  options={[{ value: "", label: "Belum diisi" }, ...YARN_SYSTEM_OPTS]} onValueChange={(v) => set("yarn_count_system", v)} />
               </Field>
               <Field label="Bahan benang">
                 <KNSelect data-testid="spec-yarn-material" className="field" value={f.yarn_material}
-                  options={[{ value: "", label: "—" }, ...YARN_MATERIAL_OPTS]} onValueChange={(v) => set("yarn_material", v)} />
+                  options={[{ value: "", label: "Belum diisi" }, ...YARN_MATERIAL_OPTS]} onValueChange={(v) => set("yarn_material", v)} />
               </Field>
-              <Field label="Ply">
+              <Field label="Jumlah ply">
                 <input className="field" data-testid="spec-yarn-ply-input" value={f.yarn_ply}
-                  onChange={(e) => set("yarn_ply", e.target.value)} placeholder="1 / 2" />
+                  onChange={(e) => set("yarn_ply", e.target.value)} placeholder="Contoh: 2" />
               </Field>
               <Field label="Arah puntiran">
                 <KNSelect data-testid="spec-yarn-twist" className="field" value={f.yarn_twist}
-                  options={[{ value: "", label: "—" }, ...YARN_TWIST_OPTS]} onValueChange={(v) => set("yarn_twist", v)} />
+                  options={[{ value: "", label: "Belum diisi" }, ...YARN_TWIST_OPTS]} onValueChange={(v) => set("yarn_twist", v)} />
               </Field>
               <Field label="Status celup">
                 <KNSelect data-testid="spec-yarn-dye" className="field" value={f.yarn_dye_status}
-                  options={[{ value: "", label: "—" }, ...YARN_DYE_OPTS]} onValueChange={(v) => set("yarn_dye_status", v)} />
+                  options={[{ value: "", label: "Belum diisi" }, ...YARN_DYE_OPTS]} onValueChange={(v) => set("yarn_dye_status", v)} />
               </Field>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-4">
-            <Field label="Gramasi (gsm)">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+            <Field label="Gramasi, gsm">
               <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-gramasi-input" value={f.gramasi}
                 onChange={(e) => set("gramasi", e.target.value)} placeholder="135" />
             </Field>
-            <Field label="Lebar (cm)">
+            <Field label="Lebar, cm">
               <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-lebar-input" value={f.lebar}
                 onChange={(e) => set("lebar", e.target.value)} placeholder="115" />
             </Field>
-            <Field label="EPI (benang lusi/inci)">
+            <Field label="EPI, benang lusi per inci">
               <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-epi-input" value={f.epi}
                 onChange={(e) => set("epi", e.target.value)} placeholder="60" />
             </Field>
-            <Field label="PPI (benang pakan/inci)">
+            <Field label="PPI, benang pakan per inci">
               <input className="field" type="number" min="0" step="any" inputMode="decimal" data-testid="spec-ppi-input" value={f.ppi}
                 onChange={(e) => set("ppi", e.target.value)} placeholder="58" />
             </Field>
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-          <Field label="Warna target (wajib dari Pustaka Warna)">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="Warna target">
             {/* MD-03 — kotak warna ikut tampil di daftar & ringkasan, bukan hanya kode. */}
             <KNSelect data-testid="spec-color" className="field" value={f.color_id}
               disabled={colorLocked}
-              options={[{ value: "", label: "— belum ditentukan —" },
-                ...colors.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}${c.factory_name ? ` (${c.factory_name})` : ""}`,
+              options={[{ value: "", label: "Belum ditentukan" },
+                ...colors.map((c) => ({ value: c.id, label: [c.code, c.name, c.factory_name && `(${c.factory_name})`].filter(Boolean).join(" "),
                   render: (
                     <span className="inline-flex min-w-0 items-center gap-2" data-testid={`spec-color-swatch-${c.id}`}>
-                      <span className="h-4 w-4 shrink-0 rounded border border-[#E5E5EA]" style={{ backgroundColor: c.hex }} />
-                      <span className="truncate">{c.code} · {c.name}{c.factory_name ? <span className="text-[#9A9BA3]"> · pabrik: {c.factory_name}</span> : null}</span>
+                      <span className="h-4 w-4 shrink-0 rounded border border-kn-divider" style={{ backgroundColor: c.hex }} />
+                      <span className="truncate">{c.code} {c.name}{c.factory_name ? <span className="text-kn-text-2"> ({c.factory_name})</span> : null}</span>
                     </span>) }))]}
               onValueChange={(v) => set("color_id", v)} />
             {selColor && (
-              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#3C3C43]" data-testid="spec-color-preview">
-                <span className="h-8 w-8 rounded-md border border-[#E5E5EA]" style={{ backgroundColor: selColor.hex }} />
-                <span>{selColor.code} · {selColor.name} <span className="font-mono text-[#9A9BA3]">{selColor.hex}</span></span>
+              <div className="mt-1.5 flex items-center gap-2 text-fs-12 text-kn-text-2" data-testid="spec-color-preview">
+                <span className="h-8 w-8 rounded-md border border-kn-divider" style={{ backgroundColor: selColor.hex }} />
+                <span>{selColor.code} {selColor.name}</span>
               </div>
             )}
-            {!editing && catalog.color_target && <p data-testid="spec-inherited-color" className="mt-1.5 text-xs text-[#0058CC]">Warna varian: {catalog.variant_attrs?.color || catalog.color_target.code} · {catalog.color_target.code}</p>}
+            {pilihInduk && catalog.color_target && <p data-testid="spec-inherited-color" className="mt-1.5 text-fs-12 text-kn-text-2">Dari varian: {[catalog.variant_attrs?.color, catalog.color_target.code].filter(Boolean).join(", ")}</p>}
             {editing && !selColor && spec.color_target?.name && (
-              <p className="mt-1.5 text-[11px] text-[#3C3C43]" data-testid="spec-edit-color-current">Tersimpan: {colorText(spec.color_target)}</p>
+              <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid="spec-edit-color-current">Tersimpan: {colorText(spec.color_target)}</p>
             )}
           </Field>
-          <Field label={`Desain / pattern${hintRequiresDesign ? " (wajib untuk jenis ini)" : ""}`}>
+          <Field label={`Desain${hintRequiresDesign ? " *" : ""}`}>
             <KNSelect data-testid="spec-design" className="field" value={f.design_id} disabled={designLocked}
-              options={[{ value: "", label: "— tanpa desain —" },
+              options={[{ value: "", label: "Tanpa desain" },
                 ...designs.map((d) => {
                   const cover = (d.files || [])[0];
                   return { value: d.id,
-                    label: `${d.code || "tanpa kode"} · ${d.title} (v${d.version || 1})`,
+                    label: `${d.code || "Tanpa kode"}, ${d.title}`,
                     render: (
                       <span className="inline-flex min-w-0 items-center gap-2" data-testid={`spec-design-thumb-${d.id}`}>
                         {cover
-                          ? <img src={designFileUrl(d.id, cover.id)} alt="" className="h-6 w-6 shrink-0 rounded object-cover border border-[#E5E5EA]" />
-                          : <span className="h-6 w-6 shrink-0 rounded bg-[#F5F5F7] border border-[#E5E5EA]" />}
-                        <span className="truncate">{d.code || "tanpa kode"} · {d.title} (v{d.version || 1})</span>
+                          ? <img src={designFileUrl(d.id, cover.id)} alt="" className="h-6 w-6 shrink-0 rounded object-cover border border-kn-divider" />
+                          : <span className="h-6 w-6 shrink-0 rounded bg-kn-neutral-soft border border-kn-divider" />}
+                        <span className="truncate">{d.code || "Tanpa kode"}, {d.title}</span>
                       </span>) };
                 })]}
               onValueChange={(v) => set("design_id", v)} />
             {selDesign && (
-              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#3C3C43]" data-testid="spec-design-preview">
+              <div className="mt-1.5 flex items-center gap-2 text-fs-12 text-kn-text-2" data-testid="spec-design-preview">
                 {(selDesign.files || [])[0]
-                  ? <img src={designFileUrl(selDesign.id, selDesign.files[0].id)} alt={selDesign.title} className="h-14 w-14 rounded-md object-cover border border-[#E5E5EA]" />
-                  : <span className="flex h-14 w-14 items-center justify-center rounded-md bg-[#F5F5F7] text-[9px] text-[#9A9BA3]">tanpa artwork</span>}
-                <span>{selDesign.code || "tanpa kode"} · {selDesign.title} <span className="text-[#9A9BA3]">v{selDesign.version || 1}</span></span>
+                  ? <img src={designFileUrl(selDesign.id, selDesign.files[0].id)} alt={selDesign.title} className="h-14 w-14 rounded-md object-cover border border-kn-divider" />
+                  : <span className="flex h-14 w-14 items-center justify-center rounded-md bg-kn-neutral-soft text-fs-12 text-kn-text-2">Belum ada</span>}
+                <span>{selDesign.code || "Tanpa kode"}, {selDesign.title}, ronde {selDesign.version || 1}</span>
               </div>
             )}
           </Field>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-4">
-          <Field label="Kode SKU usulan (hanya untuk induk berkode format lama)">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+          <Field label="Usulan kode barang">
             <input className="field" data-testid="spec-sku-input" value={f.sku_hint}
-              onChange={(e) => set("sku_hint", e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} placeholder="KTN-PRM-135" />
+              onChange={(e) => set("sku_hint", e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} placeholder="Hanya untuk induk berkode lama" />
           </Field>
-          <Field label="Kategori (Master Kategori)">
+          <Field label="Kategori">
             <KNSelect data-testid="spec-category-input" className="field" searchable value={f.category}
-              options={[{ value: "", label: "— pilih kategori —" }, ...masters.categoryOptions]} onValueChange={(v) => set("category", v)} />
+              options={[{ value: "", label: "Pilih kategori" }, ...masters.categoryOptions]} onValueChange={(v) => set("category", v)} />
           </Field>
-          <Field label="Satuan dasar (Master Satuan)">
+          <Field label="Satuan dasar">
             <KNSelect data-testid="spec-unit-input" className="field" value={f.base_unit}
               options={masters.unitOptions} onValueChange={(v) => set("base_unit", v)} />
           </Field>
-          <Field label="Grade diharapkan">
+          <Field label="Grade">
             <KNSelect data-testid="spec-grade" className="field" value={f.grade}
-              options={[{ value: "", label: "— tidak ditentukan —" }, ...enumOptions("grade")]} onValueChange={(v) => set("grade", v)} />
+              options={[{ value: "", label: "Tidak ditentukan" }, ...enumOptions("grade")]} onValueChange={(v) => set("grade", v)} />
           </Field>
         </div>
 
         {/* MD-04 — kolom target harga jual DIHAPUS dari formulir (harga jual ditetapkan di
             daftar harga per PT / harga langganan). Data lama tetap tersimpan, hanya tak diisi di sini. */}
-        <div className="grid gap-2.5">
           <Field label="Catatan">
             <input className="field" data-testid="spec-notes-input" value={f.notes}
               onChange={(e) => set("notes", e.target.value)}
-              placeholder="Permintaan pelanggan / referensi" />
+              placeholder="Boleh kosong" />
           </Field>
-        </div>
       </div>
     </FormModal>
-  );
-}
-
-function Field({ label, children }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>
-      {children}
-    </label>
   );
 }

@@ -1,284 +1,105 @@
 /**
- * DesignerKpiTable (PS-18) — tabel kinerja per desainer.
+ * DesignerKpiTable (PS-18) — peringkat desainer: SATU BARIS PER ORANG, SATU ANGKA.
  *
- * Semua kolom lahir dari jejak round yang sudah wajib ber-bukti (lampiran + catatan),
- * jadi TIDAK ada angka yang diisi tangan. Bisa diurutkan supaya pemilik bisa bertanya
- * dari sudut berbeda ("siapa paling sering terlambat?", "siapa paling sering diulang?").
- *
- * Fase 4 · R4 (L-06) — dulu 17 kolom grid (min 1.560 px) yang bergulir ke samping di 1440 px; nama desainer, NILAI
- * & "Rapor PDF" keluar layar. Kini `.data-table` dengan KOLOM PRIORITAS (desainer · ronde · tepat waktu · diulang ·
- * rata skor · versi & nilai desain · nilai) + pemilih **Kolom** untuk kolom tambahan (pilihan diingat per peramban)
- * + tombol **Rincian** per baris → `DetailModal` berisi SEMUA angka desainer itu (tidak ada angka yang hilang).
- * Kolom Desainer beku saat tabel digulir. Aksen ungu kolom Divisi → biru baku (L-08).
+ * G7-L2 — angka yang ditampilkan dipilih di "Angka" (bawaan Nilai); daftar diurutkan menurut angka itu, jadi "siapa paling
+ * sering terlambat" dijawab dengan memilih Terlambat. Klik orangnya = jendela berisi SEMUA angkanya, ronde yang lewat
+ * tenggat, dan rapor PDF. Tidak ada angka yang diisi tangan: semua dari ronde sample & versi desain yang disetor.
  */
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Columns3, FileText, ListTree, Users } from "lucide-react";
-import DetailModal from "../../components/DetailModal";
-import { badPctTone, goodPctTone, gradeMeta, num } from "./designerMeta";
+import { FileText } from "lucide-react";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { formatDate } from "../../utils/formatters";
 import { actorLabel } from "../../utils/actorLabel";
+import { Bagian, DaftarNilai, Samping } from "../purchasing/daftarBagian";
+import { nadaPil } from "../rnd/rndMeta";
+import { gradeMeta, num } from "./designerMeta";
 
+const koma = (v) => (v === null || v === undefined ? "—" : String(v).replace(".", ","));
+/** `rendahBaik` = makin kecil makin baik; urutannya tetap dari yang paling besar supaya yang bermasalah di atas. */
 export const KPI_COLS = [
-  { key: "designer", label: "Desainer", core: true, fixed: true },
-  { key: "division_name", label: "Divisi", hint: "Divisi R&D (PS-17)", noSort: true },
-  { key: "rounds", label: "Ronde", hint: "Jumlah ronde yang ditangani", core: true },
-  { key: "acc", label: "ACC", hint: "Ronde yang langsung diterima" },
-  { key: "revisi", label: "Revisi", hint: "Diminta perbaikan" },
-  { key: "tolak", label: "Tolak", hint: "Hasil ditolak" },
-  { key: "late_total", label: "Terlambat", hint: "Disetor melewati tenggat + yang masih menggantung" },
-  { key: "on_time_pct", label: "Tepat waktu", hint: "Patuh tenggat SLA", core: true },
-  { key: "rework_pct", label: "Diulang", hint: "Revisi + tolak dari yang dinilai", core: true },
-  { key: "avg_score", label: "Rata skor", hint: "Skor penilaian manajer", core: true },
-  { key: "avg_days", label: "Rata hari", hint: "Lama ronde dari kirim ke setor" },
-  { key: "design_versions", label: "Versi desain", hint: "Design Studio: jumlah versi desain yang dibuat pada periode ini", core: true },
-  { key: "design_avg_score", label: "Nilai desain", hint: "Design Studio: rata-rata nilai versi (skala 0–2)", core: true },
-  { key: "design_acc", label: "ACC desain", hint: "Design Studio: versi yang disetujui (ACC)" },
-  { key: "design_revisions", label: "Revisi desain", hint: "Design Studio: berapa kali diminta revisi oleh penilai" },
-  { key: "grade_score", label: "Nilai", hint: "Nilai komposit + huruf", core: true },
+  { key: "grade_score", label: "Nilai", hint: "Gabungan tepat waktu, skor, sekali jadi, dan nilai desain", teks: (r) => koma(r.grade_score) },
+  { key: "division_name", label: "Divisi", tanpaUrut: true, teks: (r) => r.division_name || "—" },
+  { key: "rounds", label: "Ronde dikerjakan", teks: (r) => r.rounds || 0 },
+  { key: "acc", label: "Langsung diterima", teks: (r) => r.acc || 0 },
+  { key: "revisi", label: "Diminta perbaikan", teks: (r) => r.revisi || 0 },
+  { key: "tolak", label: "Ditolak", teks: (r) => r.tolak || 0 },
+  { key: "late_total", label: "Terlambat", teks: (r) => `${r.late_total || 0}${r.overdue_now > 0 ? ` (${r.overdue_now} belum disetor)` : ""}` },
+  { key: "on_time_pct", label: "Tepat waktu", teks: (r) => num(koma(r.on_time_pct), r.on_time_pct == null ? "" : "%") },
+  { key: "rework_pct", label: "Diulang", teks: (r) => num(koma(r.rework_pct), r.rework_pct == null ? "" : "%") },
+  { key: "avg_score", label: "Rata-rata skor", teks: (r) => koma(r.avg_score) },
+  { key: "avg_days", label: "Rata-rata hari per ronde", teks: (r) => koma(r.avg_days) },
+  { key: "design_versions", label: "Versi desain", teks: (r) => `${r.design_versions || 0}${r.designs > 0 ? ` dari ${r.designs} desain` : ""}` },
+  { key: "design_avg_score", label: "Nilai desain (0–2)", teks: (r) => koma(r.design_avg_score) },
+  { key: "design_acc", label: "Desain disetujui", teks: (r) => r.design_acc || 0 },
+  { key: "design_revisions", label: "Desain direvisi", teks: (r) => r.design_revisions || 0 },
 ];
-const EXTRA_KEYS = KPI_COLS.filter((c) => !c.core).map((c) => c.key);
-const STORE_KEY = "kn.designer-kpi.cols";
+const caraNilai = (r) => (r.grade_score === null || r.grade_score === undefined ? "Data belum cukup untuk dinilai."
+  : `Nilai dasar ${koma(r.grade_base)} dikurangi penalti ${koma(r.grade_penalty)} = ${koma(r.grade_score)}${r.grade_meaning ? ` (${r.grade_meaning})` : ""}.`);
 
-function loadExtra() {
-  try {
-    const v = JSON.parse(window.localStorage.getItem(STORE_KEY) || "[]");
-    return Array.isArray(v) ? v.filter((k) => EXTRA_KEYS.includes(k)) : [];
-  } catch { return []; }
-}
-function saveExtra(keys) {
-  try { window.localStorage.setItem(STORE_KEY, JSON.stringify(keys)); } catch { /* penyimpanan peramban tak tersedia */ }
+export function LencanaNilai({ r, testId }) {
+  const g = gradeMeta(r.grade_letter);
+  return <StatusBadge status={g.label} tone={nadaPil(g.cls)} label={g.label === "—" ? "Belum dinilai" : g.label} testId={testId} />;
 }
 
-const designScoreTone = (v) => (v === null || v === undefined ? "#8E8E93" : v >= 1.5 ? "#1B7F4B" : v >= 1 ? "#B26A00" : "#C0392B");
-const gradeTitle = (r) => (r.grade_score === null ? "Data belum cukup untuk dinilai"
-  : `Nilai dasar ${r.grade_base} − penalti ${r.grade_penalty} = ${r.grade_score} (${r.grade_meaning})`
-    + (r.grade_design_pts != null ? ` · nilai desain dikonversi ${r.grade_design_pts}/100` : ""));
-
-/** Isi satu sel — dipakai tabel DAN pop-up rincian (satu sumber, angka sama). */
-export function KpiCell({ k, r, tid = true }) {
-  const t = (id) => (tid ? id : undefined);   // di pop-up rincian tanpa testid (hindari testid ganda dengan tabel)
-  switch (k) {
-    case "designer":
-      return (
-        <span className="font-semibold text-[#1C1C1E]" data-testid={t(`designer-kpi-name-${r.designer}`)}>
-          <span className="mr-1 text-[10.5px] text-[#8E8E93]">#{r.rank}</span>{actorLabel(r.designer)}
-        </span>
-      );
-    case "division_name":
-      return r.division_name
-        ? <span className="inline-block rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[10px] font-semibold text-[#0058CC]" data-testid={t(`designer-kpi-division-${r.designer}`)}>{r.division_name}</span>
-        : <span className="text-[10.5px] text-[#B8B9C0]" data-testid={t(`designer-kpi-division-${r.designer}`)}>—</span>;
-    case "acc": return <span className="font-bold text-[#1B7F4B]">{r.acc}</span>;
-    case "revisi": return <span className="text-[#B26A00]">{r.revisi}</span>;
-    case "tolak": return <span className="text-[#C0392B]">{r.tolak}</span>;
-    case "late_total":
-      return (
-        <span className="font-semibold" style={{ color: r.late_total > 0 ? "#C0392B" : "#1B7F4B" }}>
-          {r.late_total}
-          {r.overdue_now > 0 && <span className="ml-1 text-[9.5px] font-bold text-[#C0392B]">({r.overdue_now} nunggak)</span>}
-        </span>
-      );
-    case "on_time_pct": return <span className="font-semibold" style={{ color: goodPctTone(r.on_time_pct) }}>{num(r.on_time_pct, "%")}</span>;
-    case "rework_pct": return <span className="font-semibold" style={{ color: badPctTone(r.rework_pct) }}>{num(r.rework_pct, "%")}</span>;
-    case "avg_score": return num(r.avg_score);
-    case "avg_days": return num(r.avg_days);
-    case "design_versions":
-      return (
-        <span data-testid={t(`designer-kpi-design-versions-${r.designer}`)}>
-          {r.design_versions || 0}
-          {r.designs > 0 && <span className="ml-1 text-[9.5px] text-[#9A9BA3]">({r.designs} desain)</span>}
-        </span>
-      );
-    case "design_avg_score":
-      return (
-        <span className="font-semibold" data-testid={t(`designer-kpi-design-score-${r.designer}`)} style={{ color: designScoreTone(r.design_avg_score) }}>
-          {r.design_avg_score === null || r.design_avg_score === undefined ? "—" : `${String(r.design_avg_score).replace(".", ",")}/2`}
-        </span>
-      );
-    case "design_acc": return <span className="font-bold text-[#1B7F4B]">{r.design_acc || 0}</span>;
-    case "design_revisions": return <span className="text-[#B26A00]" data-testid={t(`designer-kpi-design-revisions-${r.designer}`)}>{r.design_revisions || 0}</span>;
-    case "grade_score": {
-      const g = gradeMeta(r.grade_letter);
-      return (
-        <span className="inline-flex items-center gap-1 whitespace-nowrap" title={gradeTitle(r)}>
-          <span className="font-bold" style={{ color: g.tone }}>{num(r.grade_score)}</span>
-          <span className={`status-pill ${g.cls}`} data-testid={t(`designer-kpi-grade-${r.designer}`)}>{g.label}</span>
-        </span>
-      );
-    }
-    default: return r[k] ?? "—";
-  }
-}
-
-export default function DesignerKpiTable({ items, onSelect, selected, loading = false,
-  onDownloadReport, downloadingReport = "" }) {
-  const [sortKey, setSortKey] = useState("grade_score");
-  const [asc, setAsc] = useState(false);
-  const [extra, setExtra] = useState(loadExtra);
-  const [showCols, setShowCols] = useState(false);
+export default function DesignerKpiTable({ items, loading = false, telat = [], alat = null, saring = null, onDownloadReport, downloadingReport = "" }) {
+  const [ukur, setUkur] = useState("grade_score");
+  const [cari, setCari] = useState("");
   const [detail, setDetail] = useState(null);
-
+  const kol = KPI_COLS.find((c) => c.key === ukur) || KPI_COLS[0];
   const rows = useMemo(() => {
-    const out = [...(items || [])];
-    out.sort((a, b) => {
-      const va = a[sortKey];
-      const vb = b[sortKey];
-      if (typeof va === "string" || typeof vb === "string") {
-        return String(va || "").localeCompare(String(vb || "")) * (asc ? 1 : -1);
-      }
-      const na = va === null || va === undefined ? -1 : Number(va);
-      const nb = vb === null || vb === undefined ? -1 : Number(vb);
-      return (na - nb) * (asc ? 1 : -1);
-    });
-    return out;
-  }, [items, sortKey, asc]);
-
-  // Kolom Divisi hanya ditawarkan bila ada desainer berdivisi (dulu kolom penuh "—").
-  const hasDivision = (items || []).some((r) => r.division_name);
-  const offered = KPI_COLS.filter((c) => !c.core && (c.key !== "division_name" || hasDivision));
-  const cols = KPI_COLS.filter((c) => c.core || (extra.includes(c.key) && offered.some((o) => o.key === c.key)));
-  const extraShown = cols.filter((c) => !c.core).length;
-
-  function toggle(key) {
-    if (key === sortKey) setAsc(!asc);
-    else { setSortKey(key); setAsc(key === "designer"); }
-  }
-  function toggleCol(key) {
-    const next = extra.includes(key) ? extra.filter((k) => k !== key) : [...extra, key];
-    setExtra(next); saveExtra(next);
-  }
-
-  if (loading) {
-    return (
-      <div className="space-y-1.5 py-2" data-testid="designer-kpi-table-skeleton">
-        <p className="text-[12px] text-[#6B6B73]">Memuat kinerja desainer…</p>
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="h-7 animate-pulse rounded-md bg-[#F2F3F5]" />
-        ))}
-      </div>
-    );
-  }
-
-  if (!rows.length) {
-    return (
-      <div className="py-10 text-center" data-testid="designer-kpi-empty">
-        <Users size={26} className="mx-auto mb-2 text-[#C7C9CF]" />
-        <p className="text-[13px] font-semibold text-[#3A3B42]">
-          Belum ada kinerja desainer pada periode ini
-        </p>
-        <p className="mt-0.5 text-[12px] text-[#6B6B73]">
-          Angka di sini terbentuk sendiri begitu desainer menyetor hasil ronde sample
-          (lampiran + catatan wajib) — tidak pernah diisi manual. Coba pilih periode
-          yang lebih panjang, atau mulai dari menu R&amp;D &rsaquo; Permintaan Sample.
-        </p>
-      </div>
-    );
-  }
-
-  const reportBtn = (r, testId = `designer-kpi-report-${r.designer}`) => {
-    const busyReport = downloadingReport === r.designer;
-    return (
-      <button type="button" data-testid={testId} title={`Unduh rapor PDF ${r.designer}`}
-        disabled={busyReport} onClick={(e) => { e.stopPropagation(); onDownloadReport && onDownloadReport(r.designer); }}
-        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#D5DBE6] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#0058CC] ${busyReport ? "opacity-60" : "hover:bg-[#F2F7FF]"}`}>
-        <FileText size={11} className={busyReport ? "animate-pulse" : ""} />{busyReport ? "Menyiapkan…" : "Rapor PDF"}
-      </button>
-    );
-  };
+    const n = (r) => (r[ukur] === null || r[ukur] === undefined ? -1 : Number(r[ukur]));
+    const t = cari.trim().toLowerCase();
+    return [...(items || [])].filter((r) => !t || actorLabel(r.designer).toLowerCase().includes(t)).sort((a, b) => n(b) - n(a));
+  }, [items, ukur, cari]);
+  const punyaDivisi = (items || []).some((r) => r.division_name);
+  const telatnya = detail ? telat.filter((t) => t.designer === detail.designer) : [];
+  const sibuk = Boolean(detail) && downloadingReport === detail.designer;
 
   return (
-    <div className="grid grid-cols-1 gap-2" data-testid="designer-kpi-table">
-      {offered.length > 0 && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button type="button" className="secondary-button !py-1 text-[11px]" aria-expanded={showCols}
-            onClick={() => setShowCols((v) => !v)} data-testid="designer-kpi-columns-toggle">
-            <Columns3 size={12} /> Kolom{extraShown ? ` (+${extraShown})` : ""}
-          </button>
-        </div>
-      )}
-      {showCols && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2" data-testid="designer-kpi-columns">
-          <span className="w-full text-[10.5px] font-semibold text-[#6B6B73]">Kolom tambahan (semua angka tetap ada di Rincian tiap desainer):</span>
-          {offered.map((c) => (
-            <label key={c.key} className="inline-flex items-center gap-1.5 text-[11.5px]" title={c.hint}>
-              <input type="checkbox" checked={extra.includes(c.key)} onChange={() => toggleCol(c.key)} data-testid={`designer-kpi-col-${c.key}`} />
-              {c.label}
-            </label>
-          ))}
-        </div>
-      )}
-      <div className="table-container">
-        <table className="data-table">
-          <thead>
-            <tr>
-              {cols.map((c) => (
-                <th key={c.key} title={c.hint || c.label}
-                  className={`${c.key === "designer" ? "sticky left-0 z-[2] bg-[#FAFBFC]" : ""} ${c.key !== "designer" && c.key !== "division_name" ? "text-right" : ""}`.trim() || undefined}>
-                  {c.noSort ? c.label : (
-                    <button type="button" data-testid={`designer-kpi-sort-${c.key}`} onClick={() => toggle(c.key)}
-                      className={`inline-flex items-center gap-0.5 uppercase ${sortKey === c.key ? "text-[#0058CC]" : ""}`}>
-                      {c.label}{sortKey === c.key && (asc ? <ArrowUp size={9} /> : <ArrowDown size={9} />)}
-                    </button>
-                  )}
-                </th>
-              ))}
-              <th className="text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const active = selected === r.designer;
-              const pick = () => onSelect && onSelect(active ? "" : r.designer);
-              return (
-                <tr key={r.designer_key || r.designer} tabIndex={0} aria-selected={active}
-                  data-testid={`designer-kpi-row-${r.designer}`} onClick={pick}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }}
-                  className={`cursor-pointer text-[11.5px] ${active ? "!bg-[#F2F7FF]" : ""}`}>
-                  {cols.map((c) => (
-                    <td key={c.key}
-                      className={c.key === "designer"
-                        ? `sticky left-0 z-[1] max-w-[200px] truncate ${active ? "bg-[#F2F7FF]" : "bg-white"}`
-                        : `tabular-nums ${c.key !== "division_name" ? "text-right" : ""}`}>
-                      <KpiCell k={c.key} r={r} />
-                    </td>
-                  ))}
-                  <td className="text-right">
-                    <span className="inline-flex items-center justify-end gap-1">
-                      <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#D5DBE6] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#3C3C43] hover:bg-[#F2F5FA]"
-                        data-testid={`designer-kpi-detail-${r.designer}`} title={`Semua angka ${actorLabel(r.designer)}`}
-                        onClick={(e) => { e.stopPropagation(); setDetail(r); }}>
-                        <ListTree size={11} /> Rincian
-                      </button>
-                      {reportBtn(r)}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+    <div data-testid="designer-kpi-table">
+      <ListToolbar testId="designer-kpi-toolbar" count={`${rows.length} desainer`} actions={alat}>
+        <SearchInput testId="designer-kpi-search" className="sm:!w-52" placeholder="Cari nama desainer" value={cari} onChange={setCari} />
+        <FilterSelect testId="designer-kpi-angka" ariaLabel="Angka yang ditampilkan" value={ukur} onChange={(v) => setUkur(v || "grade_score")}
+          options={KPI_COLS.filter((c) => !c.tanpaUrut).map((c) => ({ key: c.key, label: c.label }))} />
+        {saring}
+      </ListToolbar>
+      <ResponsiveTable testId="designer-kpi" what="desainer" rows={rows} rowKey={(r) => r.designer} loading={loading} onRowClick={setDetail} activeKey={detail?.designer}
+        filtered={Boolean(cari)} onReset={() => setCari("")}
+        empty="Belum ada ronde sample atau desain yang disetor pada waktu ini. Pilih waktu yang lebih panjang."
+        columns={[
+          { key: "no", header: "No.", mobile: "hidden", render: (_, i) => i + 1 },
+          { key: "designer", header: "Desainer", mobile: "title", render: (r) => <span className="font-semibold" data-testid={`designer-kpi-name-${r.designer}`}>{actorLabel(r.designer)}</span> },
+          punyaDivisi && { key: "division_name", header: "Divisi", mobile: "subtitle", render: (r) => <span data-testid={`designer-kpi-division-${r.designer}`}>{r.division_name || "—"}</span> },
+          { key: "angka", header: kol.label, align: "right", mobile: "amount", render: (r) => <span data-testid={`designer-kpi-angka-${r.designer}`}><b>{kol.teks(r)}</b></span> },
+          { key: "nilai", header: "Peringkat", mobile: "badge", render: (r) => <LencanaNilai r={r} testId={`designer-kpi-grade-${r.designer}`} /> },
+        ].filter(Boolean)} />
 
-      <DetailModal open={!!detail} onClose={() => setDetail(null)} size="md" framed label="Rincian KPI desainer" testId="designer-kpi-detail">
+      <DetailPopup open={!!detail} onClose={() => setDetail(null)} title={detail ? actorLabel(detail.designer) : ""} subtitle={detail ? caraNilai(detail) : ""}
+        badges={detail && <LencanaNilai r={detail} />} maxWidth="max-w-2xl" testId="designer-kpi-detail"
+        footer={detail && onDownloadReport && <Button icon={FileText} testId={`designer-kpi-report-${detail.designer}`} disabled={sibuk} onClick={() => onDownloadReport(detail.designer)}>{sibuk ? "Menyiapkan…" : "Rapor PDF"}</Button>}>
         {detail && (
-          <div className="grid grid-cols-1 gap-3">
-            <div className="flex flex-wrap items-start justify-between gap-2 pr-6">
-              <div className="min-w-0">
-                <p className="kicker">Rincian KPI desainer</p>
-                <p className="text-[15px] font-bold text-[#1C1C1E]">{actorLabel(detail.designer)}</p>
-              </div>
-              {reportBtn(detail, "designer-kpi-detail-report")}
-            </div>
-            <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2" data-testid="designer-kpi-detail-list">
-              {KPI_COLS.filter((c) => c.key !== "designer" && (c.key !== "division_name" || hasDivision)).map((c) => (
-                <div key={c.key} className="flex items-baseline justify-between gap-3 border-b border-dashed border-[#EFF0F2] py-1 text-[12px]" title={c.hint}>
-                  <dt className="text-[#6B6B73]">{c.label}</dt>
-                  <dd className="m-0 text-right tabular-nums" data-testid={`designer-kpi-detail-val-${c.key}`}><KpiCell k={c.key} r={detail} tid={false} /></dd>
-                </div>
-              ))}
-            </dl>
+          <div className="grid gap-5">
+            <DaftarNilai testId="designer-kpi-detail-list" isi={KPI_COLS.filter((c) => c.key !== "division_name" || punyaDivisi).map((c) => [c.label, c.teks(detail), `designer-kpi-detail-val-${c.key}`])} />
+            {telatnya.length > 0 && (
+              <Bagian judul={`${telatnya.length} ronde lewat tenggat`} testId="designer-kpi-detail-telat">
+                <ul className="divide-y divide-kn-row text-fs-14">
+                  {telatnya.map((t) => (
+                    <li key={t.round_id} className="flex min-w-0 items-baseline justify-between gap-3 py-2">
+                      <span className="min-w-0 truncate"><b>{t.number}</b> {t.title}<Samping>ronde {t.round_no}</Samping></span>
+                      <span className="shrink-0 text-kn-danger-text">{t.days_late} hari, tenggat {formatDate(t.due_date)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Bagian>
+            )}
           </div>
         )}
-      </DetailModal>
+      </DetailPopup>
     </div>
   );
 }

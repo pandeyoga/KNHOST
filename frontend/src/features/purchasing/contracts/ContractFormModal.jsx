@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
-import { FileText, Plus, Save, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
 import MakloonSelect from "../../../components/MakloonSelect";
@@ -14,33 +14,35 @@ import EntityBadge from "../../../components/EntityBadge";
 import {
   AUX_BASIS_OPTIONS, createContract, FALLBACK_BASIS_LABELS, fetchEnum, patchContract, tariffPreview,
 } from "../makloon/makloonApi";
+import Button, { IconButton } from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
+import apiErrorText from "../../../utils/apiError";
+import { formatCurrency } from "../../../utils/formatters";
+import { Angka, Bagian, Isian } from "../daftarBagian";
 
 const TYPE_OPTS = [
-  { value: "makloon", label: "Kontrak Makloon (jasa proses)" },
-  { value: "purchase", label: "Kontrak Pembelian (barang supplier)" },
-  // UAT 24 Okt (audit UI tahap 2) — G4-02: kontrak harga internal (antar-PT) dulu tidak
-  // punya opsi → "Jenis Kontrak" kosong saat diubah. Hanya tampil saat UBAH; kontrak
-  // internal baru dibuat lewat "Isi massal harga internal" (mitra = PT, bukan supplier).
-  { value: "internal", label: "Kontrak Harga Internal (antar-PT)" },
+  { value: "makloon", label: "Ongkos makloon" },
+  { value: "purchase", label: "Harga beli barang" },
+  // UAT 24 Okt (audit UI tahap 2) — G4-02: harga antar-PT hanya tampil saat UBAH; yang baru dibuat lewat isi massal.
+  { value: "internal", label: "Harga antar-PT" },
 ];
 const CREATE_TYPE_OPTS = TYPE_OPTS.filter((o) => o.value !== "internal");
 
-// G4-07 — nama variabel rumus diberi label manusia; klik chip menyisipkan namanya.
+// G4-07 — nama variabel rumus diberi label manusia; menekannya menyisipkan namanya.
 const FORMULA_VARS = [
-  { code: "basis_qty", label: "Qty sesuai basis tarif" },
-  { code: "rate", label: "Tarif" },
-  { code: "qty_base", label: "Qty satuan dasar" },
-  { code: "gsm", label: "Gramasi (GSM)" },
+  { code: "basis_qty", label: "Jumlah yang dihitung" },
+  { code: "rate", label: "Harga" },
+  { code: "qty_base", label: "Jumlah satuan dasar" },
+  { code: "gsm", label: "Gramasi" },
   { code: "lebar", label: "Lebar kain" },
   { code: "ppi", label: "PPI" },
   { code: "roll_count", label: "Jumlah roll" },
   { code: "colors", label: "Jumlah warna" },
-  { code: "repeats", label: "Jumlah repeat" },
+  { code: "repeats", label: "Jumlah ulangan motif" },
 ];
 const QTY_SOURCE_OPTS = [
-  { value: "output", label: "Qty hasil (output)" },
-  { value: "input", label: "Qty bahan (input)" },
+  { value: "output", label: "Jumlah hasil" },
+  { value: "input", label: "Jumlah bahan" },
 ];
 
 export default function ContractFormModal({ contract, selectedEntity, onClose, onSaved, onError }) {
@@ -97,12 +99,12 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
   }, []);
 
   const supOpts = useMemo(
-    () => [{ value: "", label: "— Pilih supplier —" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))],
+    () => [{ value: "", label: "Pilih pemasok" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))],
     [suppliers]);
 
   const runSim = async () => {
     setErr("");
-    if (!f.product_id) { setErr("Pilih produk dulu untuk simulasi tarif."); return; }
+    if (!f.product_id) { setErr("Pilih barangnya dulu untuk mencoba hitungannya."); return; }
     try {
       const res = await tariffPreview({
         product_id: f.product_id, qty: parseFloat(simQty) || 0,
@@ -113,13 +115,13 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
           .map((a) => ({ ...a, amount: parseFloat(a.amount) || 0 })),
       });
       setSim(res);
-    } catch (e) { setErr(e.response?.data?.detail || "Simulasi tarif gagal."); }
+    } catch (e) { setErr(apiErrorText(e, "Hitungan belum bisa dicoba.")); }
   };
 
   const save = async () => {
     setErr("");
-    if (!f.partner_id) { setErr("Mitra/supplier wajib dipilih."); return; }
-    if (f.contract_type === "makloon" && !f.process_type) { setErr("Jenis proses wajib diisi."); return; }
+    if (!f.partner_id) { setErr(f.contract_type === "makloon" ? "Pilih mitranya dulu." : "Pilih pemasoknya dulu."); return; }
+    if (f.contract_type === "makloon" && !f.process_type) { setErr("Pilih jenis prosesnya dulu."); return; }
     setSaving(true);
     const body = {
       contract_type: f.contract_type, partner_id: f.partner_id, partner_name: f.partner_name,
@@ -144,8 +146,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
       else await createContract(body);
       onSaved?.();
     } catch (e) {
-      const d = e.response?.data?.detail;
-      setErr(typeof d === "string" ? d : "Gagal menyimpan kontrak.");
+      setErr(apiErrorText(e, "Kontrak belum tersimpan. Coba lagi."));
       setSaving(false);
     }
   };
@@ -153,219 +154,135 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
   const addAux = () => set({ aux_fees: [...(f.aux_fees || []), { code: "", label: "", basis: "lumpsum", amount: "" }] });
   const updAux = (i, k, v) => set({ aux_fees: f.aux_fees.map((a, idx) => (idx === i ? { ...a, [k]: v } : a)) });
 
+  const makloon = f.contract_type === "makloon";
+  const internal = f.contract_type === "internal";
+  const angka = (key, label, testId, sisa = {}) => (
+    <Isian label={label}><Angka penuh label={label} testId={testId} value={f[key]} onChange={(v) => set({ [key]: v })} {...sisa} /></Isian>
+  );
+  const proses = (
+    <Isian label="Jenis proses *">
+      <KNSelect data-testid="contract-process" className="field" value={f.process_type} onValueChange={(v) => set({ process_type: v })} options={processOptions} />
+    </Isian>
+  );
   return (
-    // Fase 4 · R3 (L-03) — lapisan `fixed inset-0` buatan sendiri → FormModal (layar penuh di HP, Esc berlapis, klik latar
-    // tidak membuang isian, galat di kaki pop-up). Testid `contract-form-modal`, `contract-save` tetap.
-    <FormModal open onClose={onClose} size="lg" icon={FileText} testId="contract-form-modal" busy={saving} error={err}
-      title={isEdit ? `Ubah ${contract.contract_number}` : "Kontrak Baru"}
-      footer={(
-        <div className="flex justify-end gap-2">
-          <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button>
-          <button type="button" className="primary-button" onClick={save} disabled={saving} data-testid="contract-save">
-            <Save size={13} /> {saving ? "Menyimpan…" : "Simpan Kontrak"}
-          </button>
-        </div>
-      )}>
-      <div className="space-y-3">
-        <div className="grid gap-2.5 md:grid-cols-3">
-          <Field label="Jenis Kontrak">
+    <FormModal open onClose={onClose} size="lg" testId="contract-form-modal" busy={saving} error={err}
+      title={isEdit ? `Ubah kontrak ${contract.contract_number}` : "Buat kontrak harga"}
+      footer={<div className="kn-modal-actions">
+        <Button onClick={onClose} disabled={saving}>Batal</Button>
+        <Button jenis="utama" testId="contract-save" sibuk={saving} onClick={save}>Simpan kontrak</Button>
+      </div>}>
+      <div className="grid gap-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+          <Isian label="Jenis kontrak">
             <KNSelect data-testid="contract-type" className="field" value={f.contract_type}
               onValueChange={(v) => set({ contract_type: v, partner_id: "", partner_name: "" })}
               options={isEdit ? TYPE_OPTS : CREATE_TYPE_OPTS} disabled={isEdit} />
-          </Field>
+          </Isian>
           {isEdit ? (
-            <>
-              {/* G4-02 — mitra tidak bisa diganti setelah kontrak dibuat (server mengabaikan
-                  partner_id saat ubah); tampil hanya-baca supaya PT mitra kontrak internal
-                  tidak tampil "Pilih…" karena bukan supplier. */}
-              <Field label={f.contract_type === "internal" ? "PT penjual → PT pembeli" : f.contract_type === "makloon" ? "Mitra Makloon" : "Supplier"}>
-                <div className="field flex min-h-[38px] items-center gap-1.5 !bg-[#F7F8FA]" data-testid="contract-partner-readonly"
-                  title="Mitra tidak bisa diganti setelah kontrak dibuat — buat kontrak baru bila mitra berbeda.">
-                  {f.contract_type === "internal" && <><EntityBadge entityId={contract.entity_id} /><span className="text-[#8E8E93]">→</span></>}
-                  <span className="truncate font-semibold">{f.partner_name || "—"}</span>
-                </div>
-              </Field>
-              {f.contract_type === "makloon" ? (
-                <Field label="Jenis Proses *">
-                  <KNSelect data-testid="contract-process" className="field" value={f.process_type}
-                    onValueChange={(v) => set({ process_type: v })} options={processOptions} />
-                </Field>
-              ) : (
-                <Field label="Judul Kontrak">
-                  <input data-testid="contract-title" className="field" value={f.title} onChange={(e) => set({ title: e.target.value })} />
-                </Field>
-              )}
-            </>
-          ) : f.contract_type === "makloon" ? (
-            <>
-              <Field label="Mitra Makloon *">
-                <MakloonSelect value={f.partner_id} valueName={f.partner_name} processType={f.process_type}
-                  triggerTestId="contract-partner" onSelect={(m) => set({ partner_id: m.id, partner_name: m.name })} />
-              </Field>
-              <Field label="Jenis Proses *">
-                <KNSelect data-testid="contract-process" className="field" value={f.process_type}
-                  onValueChange={(v) => set({ process_type: v })} options={processOptions} />
-              </Field>
-            </>
-          ) : (
-            <>
-              <Field label="Supplier *">
-                <KNSelect data-testid="contract-supplier" className="field" value={f.partner_id}
-                  onValueChange={(v) => set({ partner_id: v, partner_name: suppliers.find((s) => s.id === v)?.name || "" })}
-                  options={supOpts} />
-              </Field>
-              <Field label="Judul Kontrak">
-                <input data-testid="contract-title" className="field" value={f.title} onChange={(e) => set({ title: e.target.value })} />
-              </Field>
-            </>
-          )}
-          <Field label="Produk (kosong = semua produk)">
-            <ProductSelect value={f.product_id} valueName={f.product_name} triggerTestId="contract-product"
-              onSelect={(p) => set({ product_id: p.id, product_name: p.name })} />
-          </Field>
-          {f.contract_type === "makloon" && (
-            <Field label="Judul Kontrak">
-              <input data-testid="contract-title-mk" className="field" value={f.title} onChange={(e) => set({ title: e.target.value })}
-                placeholder="mis. Tenun katun 2026 — per pick" />
-            </Field>
-          )}
-          <Field label="Dasar qty tarif">
-            <KNSelect data-testid="contract-qty-source" className="field" value={f.tariff_qty_source}
-              onValueChange={(v) => set({ tariff_qty_source: v })} options={QTY_SOURCE_OPTS} />
-          </Field>
-        </div>
-        {!isEdit && (
-          <p className="text-[11px] text-[#8E8E93]" data-testid="contract-internal-hint">
-            Harga internal antar-PT tidak dibuat di sini — pakai tombol <b>Isi massal harga internal</b> di layar Kontrak
-            atau menu Antar Entitas › Harga Internal.
-          </p>
-        )}
-        {isEdit && f.contract_type === "internal" && (
-          <p className="rounded-lg border border-[#DCE9FF] bg-[#F5F9FF] px-3 py-2 text-[11px] text-[#3C3C43]" data-testid="contract-internal-note">
-            Kontrak harga internal: <b>Tarif</b> = harga per satuan barang untuk transfer antar-PT ke {f.partner_name || "PT pembeli"}.
-            Isian makloon (PPI, rumus, susut, rendemen) tidak dipakai.
-          </p>
-        )}
-
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-          <p className="mb-2 text-[11px] font-bold uppercase text-[#6B6B73]">Tarif (basis bebas)</p>
-          <div className="grid gap-2.5 md:grid-cols-4">
-            <Field label="Basis tarif">
-              <KNSelect data-testid="contract-basis" className="field" value={f.tariff_basis}
-                onValueChange={(v) => set({ tariff_basis: v })} options={basisOptions} />
-            </Field>
-            <Field label="Tarif (Rp per basis)">
-              <MoneyInput testId="contract-rate" className="field" value={f.tariff_rate} onChange={(v) => set({ tariff_rate: v })} />
-            </Field>
-            <Field label="PPI (basis pick)">
-              <input data-testid="contract-ppi" className="field" value={f.ppi} onChange={(e) => set({ ppi: e.target.value })}
-                placeholder="kosong = dari produk" title="Kosong = PPI diambil dari konstruksi produk" />
-            </Field>
-            <Field label="Tagihan minimum (Rp)">
-              <MoneyInput testId="contract-min-charge" className="field" value={f.min_charge} onChange={(v) => set({ min_charge: v })} />
-            </Field>
-            <div className="md:col-span-4">
-              <Field label="Rumus tarif khusus (opsional — kosongkan bila memakai tarif × basis)">
-                <input data-testid="contract-formula" className="field font-mono" value={f.tariff_formula}
-                  onChange={(e) => set({ tariff_formula: e.target.value })} placeholder="kosong = tarif × qty basis" />
-              </Field>
-              {/* UAT 24 Okt (audit UI tahap 2) — G4-07: variabel rumus berlabel manusia;
-                  klik untuk menyisipkan ke rumus (nama teknis tetap terlihat di tooltip). */}
-              <div className="mt-1 flex flex-wrap items-center gap-1" data-testid="contract-formula-vars">
-                <span className="text-[11px] text-[#8E8E93]">Sisipkan:</span>
-                {FORMULA_VARS.map((v) => (
-                  <button key={v.code} type="button" title={`Nama di rumus: ${v.code}`}
-                    data-testid={`contract-formula-var-${v.code}`}
-                    className="rounded-full border border-[#D9E8FF] bg-white px-2 py-[1px] text-[11px] font-semibold text-[#0058CC] hover:border-[#0058CC]"
-                    onClick={() => set({ tariff_formula: `${(f.tariff_formula || "").trimEnd()}${f.tariff_formula?.trim() ? " " : ""}${v.code}` })}>
-                    {v.label}
-                  </button>
-                ))}
+            // G4-02 — mitra tidak bisa diganti setelah kontrak dibuat (server mengabaikan partner_id saat ubah): hanya dibaca.
+            <Isian label={internal ? "Penjual dan pembeli" : makloon ? "Mitra makloon" : "Pemasok"}>
+              <div className="flex min-h-[38px] items-center gap-1.5 text-fs-14" data-testid="contract-partner-readonly" title="Untuk mitra lain, buat kontrak baru.">
+                {internal && <><EntityBadge entityId={contract.entity_id} /><span className="text-kn-text-2">ke</span></>}
+                <span className="truncate font-semibold">{f.partner_name || "—"}</span>
               </div>
-              <p className="mt-1 text-[11px] text-[#8E8E93]">
-                Contoh: <i>Qty sesuai basis × Tarif + Jumlah warna × 150.000</i> ditulis <span className="font-mono">basis_qty * rate + colors * 150000</span>.
-              </p>
-            </div>
+            </Isian>
+          ) : makloon ? (
+            <Isian label="Mitra makloon *">
+              <MakloonSelect value={f.partner_id} valueName={f.partner_name} processType={f.process_type}
+                triggerTestId="contract-partner" onSelect={(m) => set({ partner_id: m.id, partner_name: m.name })} />
+            </Isian>
+          ) : (
+            <Isian label="Pemasok *">
+              <KNSelect data-testid="contract-supplier" className="field" value={f.partner_id} searchable
+                onValueChange={(v) => set({ partner_id: v, partner_name: suppliers.find((s) => s.id === v)?.name || "" })}
+                options={supOpts} />
+            </Isian>
+          )}
+          {makloon && proses}
+          <Isian label="Barang">
+            <ProductSelect value={f.product_id} valueName={f.product_name} triggerTestId="contract-product" label="Semua barang"
+              onSelect={(p) => set({ product_id: p.id, product_name: p.name })} />
+          </Isian>
+          <Isian label="Judul">
+            <input data-testid={makloon && !isEdit ? "contract-title-mk" : "contract-title"} className="field" value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder="Boleh kosong" />
+          </Isian>
+          <Isian label="Berlaku dari"><KNDatePicker data-testid="contract-valid-from" value={f.valid_from} onChange={(v) => set({ valid_from: v })} /></Isian>
+          <Isian label="Berlaku sampai"><KNDatePicker data-testid="contract-valid-to" value={f.valid_to} onChange={(v) => set({ valid_to: v })} /></Isian>
+        </div>
+        {!isEdit && <p className="text-fs-12 text-kn-text-2" data-testid="contract-internal-hint">Harga antar-PT diisi lewat tombol Isi massal harga internal atau menu Antar PT.</p>}
+        {internal && <p className="text-fs-14 text-kn-text-2" data-testid="contract-internal-note">Harga per satuan untuk kiriman ke {f.partner_name || "PT pembeli"}.</p>}
+
+        <Bagian judul="Harga">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+            <Isian label="Harga, Rp"><MoneyInput testId="contract-rate" className="field" value={f.tariff_rate} onChange={(v) => set({ tariff_rate: v })} /></Isian>
+            <Isian label="Dihitung per">
+              <KNSelect data-testid="contract-basis" className="field" value={f.tariff_basis} onValueChange={(v) => set({ tariff_basis: v })} options={basisOptions} />
+            </Isian>
+            <Isian label="Dikalikan dengan">
+              <KNSelect data-testid="contract-qty-source" className="field" value={f.tariff_qty_source} onValueChange={(v) => set({ tariff_qty_source: v })} options={QTY_SOURCE_OPTS} />
+            </Isian>
+            <Isian label="Tagihan paling sedikit, Rp"><MoneyInput testId="contract-min-charge" className="field" value={f.min_charge} onChange={(v) => set({ min_charge: v })} /></Isian>
           </div>
 
-          <div className="mt-2">
-            <div className="mb-1 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#6B6B73]">Biaya tambahan (screen, repeat, dll)</span>
-              <button type="button" className="secondary-button !py-0.5 !px-2 text-[11px]" onClick={addAux} data-testid="contract-add-aux">+ Biaya</button>
+          <div className="mt-4">
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <span className="field-label !mb-0">Biaya tambahan, misalnya screen</span>
+              <Button jenis="teks" kecil testId="contract-add-aux" onClick={addAux}>Tambah biaya</Button>
             </div>
             {(f.aux_fees || []).map((a, i) => (
-              <div key={i} className="mb-1 grid grid-cols-[1.2fr_1fr_0.9fr_auto] items-center gap-1.5">
-                <input className="field !py-1.5 text-[11.5px]" placeholder="Nama biaya" value={a.label}
-                  data-testid={`contract-aux-label-${i}`} onChange={(e) => updAux(i, "label", e.target.value)} />
-                <KNSelect className="field !py-1.5 text-[11.5px]" value={a.basis} onValueChange={(v) => updAux(i, "basis", v)} options={AUX_BASIS_OPTIONS} />
-                <input className="field !py-1.5 text-[11.5px]" placeholder="Rp" value={a.amount}
-                  data-testid={`contract-aux-amount-${i}`} onChange={(e) => updAux(i, "amount", e.target.value)} />
-                <button type="button" className="icon-button text-red-400" aria-label="Hapus biaya" onClick={() => set({ aux_fees: f.aux_fees.filter((_, x) => x !== i) })}>
-                  <Trash2 size={13} />
-                </button>
+              <div key={i} className="mb-2 grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
+                <input className="field col-span-2 sm:col-span-1" aria-label="Nama biaya" placeholder="Nama biaya" value={a.label} data-testid={`contract-aux-label-${i}`} onChange={(e) => updAux(i, "label", e.target.value)} />
+                <span className="col-span-2 sm:col-span-1"><KNSelect className="field" value={a.basis} onValueChange={(v) => updAux(i, "basis", v)} options={AUX_BASIS_OPTIONS} /></span>
+                <MoneyInput className="field" testId={`contract-aux-amount-${i}`} value={a.amount} placeholder="Rp" onChange={(v) => updAux(i, "amount", v)} />
+                <IconButton icon={Trash2} label="Hapus biaya" testId={`contract-aux-hapus-${i}`} onClick={() => set({ aux_fees: f.aux_fees.filter((_, x) => x !== i) })} />
               </div>
             ))}
           </div>
+        </Bagian>
 
-          <div className="mt-2 flex flex-wrap items-end gap-2">
-            <Field label="Simulasi qty">
-              <input data-testid="contract-sim-qty" className="field !py-1.5 !w-32 text-[11.5px]" value={simQty} onChange={(e) => setSimQty(e.target.value)} />
-            </Field>
-            <button type="button" className="secondary-button !py-1.5 text-[11.5px]" onClick={runSim} data-testid="contract-simulate">Simulasikan tarif</button>
-            {sim && (
-              <div className="flex-1 rounded border border-[#DCE9FF] bg-[#F5F9FF] px-2.5 py-1.5 text-[11px]" data-testid="contract-sim-result">
-                <b>Hasil: Rp {Number(sim.amount || 0).toLocaleString("id-ID")}</b>
-                <ul className="mt-1 space-y-0.5 text-[11px] text-[#3C3C43]">
-                  {(sim.explain || []).map((l, i) => <li key={i}>• {l}</li>)}
-                </ul>
-              </div>
-            )}
+        <Bagian judul="Perkiraan">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+            {angka("shrinkage_pct", "Susut biasa, %", "contract-shrinkage")}
+            {angka("tolerance_pct", "Batas selisih wajar, %", "contract-tolerance", { placeholder: "Ikut pengaturan" })}
+            {angka("yield_factor", "Hasil per 1 bahan", "contract-yield", { placeholder: "Dihitung dari gramasi" })}
+            {angka("byproduct_pct", "Barang sisa, %", "contract-byproduct")}
+            {angka("moq", "Pesan paling sedikit", "contract-moq")}
+            {angka("lead_time_days", "Lama kerja, hari", "contract-lead-time")}
+            {angka("ppi", "PPI", "contract-ppi", { placeholder: "Ikut data barang" })}
           </div>
-        </div>
+        </Bagian>
 
-        <div className="grid gap-2.5 md:grid-cols-4">
-          <Field label="Susut standar (%)">
-            <input data-testid="contract-shrinkage" className="field" value={f.shrinkage_pct} onChange={(e) => set({ shrinkage_pct: e.target.value })} />
-          </Field>
-          <Field label="Toleransi selisih &amp; susut wajar di mitra (%)">
-            <input data-testid="contract-tolerance" className="field" value={f.tolerance_pct} onChange={(e) => set({ tolerance_pct: e.target.value })}
-              placeholder="kosong = kebijakan global" />
-          </Field>
-          <Field label="Rendemen manual (kosong/0 = rumus GSM)">
-            <input data-testid="contract-yield" className="field" value={f.yield_factor} onChange={(e) => set({ yield_factor: e.target.value })} />
-          </Field>
-          <Field label="Barang sisa (%)">
-            <input data-testid="contract-byproduct" className="field" value={f.byproduct_pct} onChange={(e) => set({ byproduct_pct: e.target.value })} />
-          </Field>
-          <Field label="Pesanan minimum (MOQ)">
-            <input data-testid="contract-moq" className="field" value={f.moq} onChange={(e) => set({ moq: e.target.value })} />
-          </Field>
-          <Field label="Lead time (hari)">
-            <input data-testid="contract-lead-time" className="field" value={f.lead_time_days} onChange={(e) => set({ lead_time_days: e.target.value })} />
-          </Field>
-          <Field label="Berlaku dari">
-            <KNDatePicker data-testid="contract-valid-from" value={f.valid_from} onChange={(v) => set({ valid_from: v })} />
-          </Field>
-          <Field label="Berlaku sampai">
-            <KNDatePicker data-testid="contract-valid-to" value={f.valid_to} onChange={(v) => set({ valid_to: v })} />
-          </Field>
-          <div className="md:col-span-4">
-            <Field label="Catatan">
-              <input data-testid="contract-notes" className="field" value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
-            </Field>
+        <details open={Boolean(f.tariff_formula)}>
+          <summary className="cursor-pointer text-fs-14 font-semibold text-kn-action">Rumus harga khusus</summary>
+          <div className="mt-2 grid gap-2">
+            <input data-testid="contract-formula" aria-label="Rumus harga" className="field font-mono" value={f.tariff_formula} onChange={(e) => set({ tariff_formula: e.target.value })} placeholder="Kosong = harga × jumlah" />
+            {/* UAT 24 Okt (audit UI tahap 2) — G4-07: variabel rumus berlabel manusia; klik untuk menyisipkan. */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fs-12" data-testid="contract-formula-vars">
+              <span className="text-kn-text-2">Sisipkan</span>
+              {FORMULA_VARS.map((v) => (
+                <button key={v.code} type="button" className="link-button" title={`Nama di rumus: ${v.code}`} data-testid={`contract-formula-var-${v.code}`}
+                  onClick={() => set({ tariff_formula: `${(f.tariff_formula || "").trimEnd()}${f.tariff_formula?.trim() ? " " : ""}${v.code}` })}>{v.label}</button>
+              ))}
+            </div>
+            <p className="text-fs-12 text-kn-text-2">Contoh: <span className="font-mono">basis_qty * rate + colors * 150000</span></p>
           </div>
-        </div>
+        </details>
+
+        <Bagian judul="Coba hitung">
+          <div className="flex flex-wrap items-end gap-2">
+            <Isian label="Jumlah" className="w-32"><Angka penuh label="Jumlah untuk dicoba" testId="contract-sim-qty" value={simQty} onChange={setSimQty} /></Isian>
+            <Button testId="contract-simulate" onClick={runSim}>Hitung</Button>
+            </div>
+          {sim && (
+            <div className="mt-2 text-fs-14" data-testid="contract-sim-result">
+              <p className="font-semibold tabular-nums">{formatCurrency(sim.amount || 0)}</p>
+              <ul className="text-fs-12 text-kn-text-2">{(sim.explain || []).map((l, i) => <li key={i}>{l}</li>)}</ul>
+            </div>
+          )}
+        </Bagian>
+
+        <Isian label="Catatan"><input data-testid="contract-notes" className="field" value={f.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Boleh kosong" /></Isian>
       </div>
-
     </FormModal>
-  );
-}
-
-function Field({ label, children }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">{label}</span>
-      {children}
-    </label>
   );
 }

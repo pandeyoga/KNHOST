@@ -33,6 +33,7 @@ from services import customer_price_service  # F1b — harga langganan per pelan
 from services import product_exclusivity as pexcl
 from services import line_scope
 from services import customer_balance_service   # PLG-T6 — aktivitas belanja tersimpan
+from services import sales_order_niat as _so_niat   # G7-T — pesanan yang terputus di tengah
 from services import sales_ownership          # FASE E-8 (E8.4/US11) — "Pesanan Saya"
 from services.sales_order_helpers import (
     reserve_roll_mode_item as _reserve_roll_mode_item,
@@ -155,6 +156,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # L06 — Pesanan Sample cukup izin sample_order.create (Admin Sample tidak membuat SO roll biasa).
     is_sample_order = (payload.order_type or "").strip().lower() == "sample"
     actor = await require_permission(request, *(("sample_order", "create") if is_sample_order else ("order", "create")))
+    from services import niat as _niat   # G7-T (UANG-08) — kirim ulang sesudah server mati: pesanan pertama, bukan yang kedua
+    _kunci = _niat.kunci_niat("sales_order", payload.model_dump())
+    _lahir = await _so_niat.pesanan_dari_kiriman_sama(_kunci)
+    if _lahir:
+        return strip_cost_fields(safe_doc(_lahir), actor.get("role"))
     tax_mode, tax_reason = await _periksa_tax_override(actor, payload)   # PK-45 — sebelum apa pun dihitung/dinomori
     from services.komisi_kb0 import penerima_komisi as _cek_penerima
     _penerima_komisi = await _cek_penerima(actor)   # G2-B (KB-0) — satu penentu "berkomisi" (izin penanda)
@@ -531,11 +537,18 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # CR-T3 — izin kredit yang melepas tahan dipakai SEKARANG (pembaruan bersyarat sisa + masa berlaku): dua pesanan
     # bersamaan atas satu izin pelanggan → satu lolos, satu 409. Gagal sesudah ini → pemakaian dikembalikan.
     izin_dipakai = ""
+    # G7-T (UANG-08) — niat ditulis sebelum izin kredit & roll dipegang. Mati sebelum pesanan tersimpan → pelanjut melepas
+    # keduanya; mati sesudahnya → pelanjut menyusulkan pengajuan harga khususnya.
+    _n = await _niat.mulai("sales_order", order_id, entity_id=entity_id, number=number, actor=actor, kunci=_kunci,
+                           amount=float(pricing["grand_total"]), isi={
+                               "izin": (credit_gate.get("override") or {}).get("id") or "",
+                               "harga_khusus": [it.model_dump() for it in payload.items if it.requested_price and not it.is_sample]})
     if (credit_gate.get("override") or {}).get("id") and not credit_gate.get("override_used_before"):
         if not await _cg.use_override(credit_gate["override"]["id"], order_id, pricing["grand_total"], number):
             rej = await _cg.record_rejection(result={**credit_gate, "result": _cg.TAHAN}, customer=customer,
                                              entity_id=entity_id, actor=actor, amount=pricing["grand_total"],
                                              term_code=term_code, payload_snapshot=payload.model_dump())
+            await _niat.tutup(_n, batal=True)
             raise HTTPException(status_code=409, detail={
                 "code": "CREDIT_BLOCKED", "rejection_id": rej["id"],
                 "reasons": [{"code": "IZIN_HABIS", "message": "Izin kredit pelanggan ini baru saja habis dipakai pesanan lain."}],
@@ -636,6 +649,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         await _rollback_created_transfers(created_transfer_ids)
         if izin_dipakai:
             await _cg.release_use(izin_dipakai, order_id)   # CR-T3 — pesanan tidak lahir: izin dikembalikan
+        await _niat.tutup(_n, batal=True)
         raise
     except Exception as e:
         await release_order_rolls(order_id)
@@ -644,6 +658,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         await _rollback_created_transfers(created_transfer_ids)
         if izin_dipakai:
             await _cg.release_use(izin_dipakai, order_id)
+        await _niat.tutup(_n, batal=True)
         raise HTTPException(status_code=500, detail=str(e))
     from services.inventory_service import reservation_expires_at   # KF-T7 — masa reservasi PT pesanan (pengaturan)
     expires = (await reservation_expires_at(entity_id)).isoformat()
@@ -844,6 +859,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if sp_lines:
         from services import so_special_price_service as _sps
         order = await _sps.attach_checkout_requests(order_id, sp_lines, actor) or order
+    await _niat.tutup(_n)
     await audit(actor["name"], "order_created", "sales_order", order["id"], {
         "number": order["number"], "customer": customer["name"], "total_amount": total_amount,
         "grand_total": pricing["grand_total"], "ppn_amount": pricing["ppn_amount"],
