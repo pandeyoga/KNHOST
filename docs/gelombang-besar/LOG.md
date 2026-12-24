@@ -57,6 +57,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: pembayaran yang dikirim ulang dari formulir baru dengan isian yang sama tidak lagi ditulis berhasil diam-diam. Layar bertanya: buka
   yang sudah ada, atau ini pembayaran lain. Kalau dokumen lamanya sudah batal, kiriman itu dicatat sebagai dokumen baru.
 - 24 Des: batal transaksi antar-PT ditolak bila bulannya sudah dikunci di salah satu PT, supaya jurnalnya tidak terbit di satu buku saja.
+- 24 Des: koreksi nilai atas barang yang belum terkirim baru masuk angka Terkirim bersama kirimannya, sama dengan pembukuan. Koreksi naik
+  masuk Terkirim tetapi tidak menambah dasar insentif.
+- 24 Des: dasbor penjualan dibuka juga untuk Finance dan Admin Sales. MD dan gudang tidak. Bisa diubah di Peran & Akses.
 
 ## Temuan di luar unit
 

@@ -122,3 +122,14 @@ async def test_SSOT09_baris_laporan_tidak_terbelah(klien, db, kepala_admin, kat)
     assert await db.fact_sales_lines.distinct("category", {"so_id": so["id"]}) == [baru]
     await af._write([dict(so, items=[dict(so["items"][0])])], "team_split")   # disusun ulang dari pesanan lama
     assert await db.fact_sales_lines.distinct("category", {"so_id": so["id"]}) == [baru]
+
+
+async def test_SSOT09_kategori_dasbor_terkirim_ikut_berganti(klien, db, kepala_admin, kat):
+    """G5-A menyimpan kategori dasbor di kolom sendiri (`product_category`): ganti nama tidak boleh membelahnya."""
+    so_id = _id("so")
+    await db.fact_shipment_sales.insert_one({"_id": f"kirim:{so_id}", "entity_id": KSC, "so_id": so_id, "category": "",
+                                             "product_category": kat["nama"], "net": 100})
+    baru = kat["nama"] + " D"
+    assert (await _ganti(klien, kepala_admin, kat, baru)).status_code == 200
+    baris = await db.fact_shipment_sales.find_one({"so_id": so_id})
+    assert baris["product_category"] == baru and baris["category"] == ""
