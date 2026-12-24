@@ -15,9 +15,10 @@ import domain_registry as _dr
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
 from db import db
 from services import pintu_status
+from services.uom_service import METER_PER_YARD
 from dependencies import audit
 
-_LEN_FACTOR = {"meter": 1.0, "m": 1.0, "yard": 0.9144, "yd": 0.9144}
+_LEN_FACTOR = {"meter": 1.0, "m": 1.0, "yard": METER_PER_YARD, "yd": METER_PER_YARD}
 
 
 def to_meter(qty: float, unit: str) -> float:

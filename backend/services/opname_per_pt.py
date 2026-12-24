@@ -10,6 +10,9 @@ persetujuan dan kontrol dua orang yang sama.
 
 Penutupan yang terhenti di tengah (jurnal PT kedua gagal) DILANJUTKAN oleh percobaan berikutnya: tiap baris ditandai
 sebelum stoknya diubah, mutasi dan jurnalnya ber-id tetap, dan kunci sesi dilepas supaya bisa ditekan lagi (`terhenti`).
+Prosesnya mati → kuncinya tertinggal bersama niatnya (`saga_lock.niat`) dan diteruskan tombol Setujui atau penyapu
+(`niat.PELANJUT_KUNCI`). Barang yang belum disesuaikan dan stoknya sudah bergerak selalu bisa dihitung lagi lewat
+"Hitung ulang" (`untuk_dihitung_ulang`); yang sudah disesuaikan tidak ikut dibuka.
 """
 from __future__ import annotations
 
@@ -34,6 +37,11 @@ def _pemilik(x: Dict[str, Any]) -> str:
     return str((x or {}).get("owner_entity_id") or "")
 
 
+def status_sesuai(baris: Dict[str, Any]) -> str:
+    """Penyesuaian stok baris ini: "" belum, `PROSES` sudah dimulai, atau salah satu `SELESAI`."""
+    return str(((baris or {}).get("adjustment") or {}).get("status") or "")
+
+
 def pt_sesi(session: Dict[str, Any]) -> List[str]:
     """PT yang barangnya dihitung di sesi ini (tanpa barang sama sekali → PT sesinya)."""
     rc = session.get("roll_count") or {}
@@ -44,10 +52,11 @@ def pt_sesi(session: Dict[str, Any]) -> List[str]:
 
 
 def pt_berselisih(session: Dict[str, Any]) -> List[str]:
-    """PT yang stoknya akan berubah bila opname per barang ini disetujui."""
+    """PT yang stoknya akan berubah bila opname per barang ini disetujui (barang yang sudah tuntas disesuaikan tidak lagi)."""
     by_id = {i["id"]: i for i in session.get("items") or []}
     return sorted({_pemilik(by_id[d["item_id"]]) or DEFAULT_ENTITY_ID for d in session.get("discrepancies") or []
-                   if d.get("item_id") in by_id and abs(float(d.get("difference") or 0)) >= EPS})
+                   if d.get("item_id") in by_id and abs(float(d.get("difference") or 0)) >= EPS
+                   and status_sesuai(by_id[d["item_id"]]) not in SELESAI})
 
 
 def penghitung(session: Dict[str, Any]) -> List[str]:
@@ -92,7 +101,18 @@ async def wajib_semua_pt(session: Dict[str, Any], ctx: Any, tambahan: Iterable[s
 def untuk_pembaca(session: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
     """Isi sesi yang boleh dibaca akun ini: peran yang bekerja per PT hanya melihat barang PT penugasannya; banyaknya
     barang PT lain disebut di `barang_pt_lain`. Akun yang ditugaskan di semua PT sesi (termasuk orang gudang) → apa adanya."""
-    boleh = set(ctx.allowed_entity_ids or [])
+    return untuk_pt(session, ctx.allowed_entity_ids)
+
+
+async def untuk_cetak(session: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi sesi di atas kertas untuk akun ini = yang tampil di layarnya (`untuk_pembaca`)."""
+    from entity_scope import allowed_entities_for
+    return untuk_pt(session, await allowed_entities_for(user))
+
+
+def untuk_pt(session: Dict[str, Any], pts: Optional[Iterable[str]]) -> Dict[str, Any]:
+    """Saringan bersama layar dan cetakan: hanya barang milik `pts`."""
+    boleh = set(pts or [])
     rc = session.get("roll_count") or {}
     if set(pt_sesi(session)) <= boleh:
         return session
@@ -136,17 +156,65 @@ def sudah_mulai(session: Dict[str, Any]) -> bool:
     return barang or roll or bool(rc.get("missing_adjustments")) or bool(rc.get("ops"))
 
 
-async def terhenti(session_id: str, token: str, exc: Exception, actor: str) -> HTTPException:
-    """Galat di tengah penerapan: catat sebabnya, lepas kunci sesi, dan kembalikan 409 yang meminta menekan lagi. Aman
-    karena setiap langkahnya bisa diulang tanpa menggandakan stok maupun jurnal. (Proses yang MATI tetap meninggalkan
-    kuncinya; itu urusan pelanjut kunci.)"""
+def tahan_bila_diputus(session: Dict[str, Any]) -> None:
+    """409 selama hasil sesi ini sedang diterapkan: membuka kembali atau menambah hitungan sekarang akan tertimpa, padahal
+    stoknya sudah berubah. Kunci dari proses yang sudah mati diteruskan lewat tombol memutusnya."""
     from services import atomic_claim as saga
-    logger.exception("[opname] penutupan %s terhenti di tengah", session_id)
-    sebab = str(getattr(exc, "detail", "") or exc)
-    if isinstance(getattr(exc, "detail", None), dict):
-        sebab = str(exc.detail.get("message") or sebab)
+    kunci = session.get("saga_lock")
+    if not kunci:
+        return
+    putus = saga.terhenti(kunci)
+    if putus and "niat" in kunci:
+        tombol = "Finalisasi & terapkan" if session.get("status") == "open" else "Setujui"
+        raise HTTPException(status_code=409, detail=(
+            f"Opname ini sudah mulai disetujui tetapi prosesnya terputus. Tekan {tombol} untuk menuntaskannya."))
+    raise HTTPException(status_code=409, detail=(
+        f"Opname ini sedang disetujui{' oleh ' + kunci['by'] if kunci.get('by') else ''}. "
+        + ("Prosesnya terputus: minta Admin melepas kuncinya di Pengaturan › Kunci Saga." if putus else
+           "Tunggu sebentar, lalu muat ulang untuk melihat hasilnya.")))
+
+
+async def untuk_dihitung_ulang(session: Dict[str, Any]) -> tuple:
+    """(barang sesi sesudah dibuka kembali, SKU yang harus dihitung lagi). Barang yang stoknya sudah atau sedang disesuaikan
+    opname ini tetap apa adanya, jadi tidak akan disesuaikan dua kali. Barang lain yang stoknya bergerak sejak dihitung
+    mendapat angka sistem baru dan wajib dihitung lagi; sisanya memakai hitungan yang sudah ada."""
+    from services.stock_count_service import scope_qty
+    items, ulang = [], []
+    for item in session.get("items") or []:
+        if not status_sesuai(item):
+            kini = await scope_qty(item["product_id"], session["warehouse_id"], _pemilik(item) or DEFAULT_ENTITY_ID,
+                                   item.get("bin_id") or "")
+            if abs(kini - float(item.get("expected_qty", 0) or 0)) > EPS:
+                item = {**item, "expected_qty": kini, "expected_snapshot_at": now_iso(), "actual_qty": None,
+                        "status": "pending", "recount_no": int(item.get("recount_no") or 0) + 1}
+                ulang.append(item.get("sku") or item["product_id"])
+        items.append(item)
+    return items, ulang
+
+
+def _sebab(exc: Exception) -> str:
+    """Sebab yang memang ditulis untuk dibaca orang (penolakan aturan, periode tutup, jurnal). Galat lain hanya di catatan
+    server: teksnya bahasa mesin."""
+    from services.gl_service import ClosedPeriodError, JournalValidationError
+    detail = getattr(exc, "detail", None)
+    if isinstance(exc, HTTPException):
+        return str(detail.get("message") or "" if isinstance(detail, dict) else detail or "")
+    return str(exc) if isinstance(exc, (ClosedPeriodError, JournalValidationError)) else ""
+
+
+async def catat_terhenti(session_id: str, sebab: str, actor: str) -> None:
+    """Catatan di sesi (dibaca layar opname) mengapa penutupannya belum tuntas."""
     await db[COLL].update_one({"id": session_id}, {"$set": {"terhenti": {
         "at": now_iso(), "by": actor, "sebab": sebab[:300]}, "updated_at": now_iso()}})
+
+
+async def terhenti(session_id: str, token: str, exc: Exception, actor: str) -> HTTPException:
+    """Galat di tengah penerapan: catat sebabnya, lepas kunci sesi, dan kembalikan 409 yang meminta menekan lagi. Aman
+    karena setiap langkahnya bisa diulang tanpa menggandakan stok maupun jurnal."""
+    from services import atomic_claim as saga
+    logger.exception("[opname] penutupan %s terhenti di tengah", session_id)
+    sebab = _sebab(exc) or "ada gangguan di sistem saat menyimpan. Bila terus berulang, hubungi Admin."
+    await catat_terhenti(session_id, sebab, actor)
     await saga.release(COLL, session_id, token)
     return HTTPException(status_code=409, detail=(
         "Penutupan opname terhenti di tengah: sebagian stok sudah disesuaikan, sisanya belum. Tekan lagi tombol yang sama "

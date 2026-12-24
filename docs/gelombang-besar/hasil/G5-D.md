@@ -1,6 +1,6 @@
 # G5-D — Siap data besar
 
-Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, sudah digabung dengan cabang kerja utama (`b54357f8`), cabang `kerja/G5-D`.
+Status: **selesai dengan catatan**; putaran 2 (bagian A tinjauan mandiri) selesai, menunggu tinjauan ulang. Dasar `f8060689`, sudah digabung dengan cabang kerja utama (`b54357f8`), cabang `kerja/G5-D`.
 Diukur pada salinan `audit_skala`: 35.740 barang, 40.030 pesanan, 62.583 surat jalan, 178.606 jurnal, 100.758 roll.
 ## Yang berubah bagi pengguna
 - **Aplikasi menyala dalam ±28 detik** (52–62 detik saat mesin padat; dulu lebih dari 9 menit). Hanya lot dan jurnal yang berubah yang dihitung ulang; satuan barang tidak lagi ditebak.
@@ -10,6 +10,8 @@ Diukur pada salinan `audit_skala`: 35.740 barang, 40.030 pesanan, 62.583 surat j
 - **Bila isi sebuah layar belum lengkap, layar mengatakannya** lewat pita di atas. Angka laporan tidak lagi berhenti di 1.000–20.000 baris.
 - Unduhan Faktur Keluaran hanya berisi faktur; Retur dan Faktur Masukan menjadi unduhan sendiri. Tugas gudang, permintaan beli, dan retur beli
   tidak lagi kehilangan nama atau satuan untuk barang di luar 2.000 pertama. Peringatan stok menipis memeriksa semua barang.
+- **Putaran 2.** Papan stok, stok tidak bergerak, margin, induk barang, dan Cocokkan Warna dicari dengan aturan katalog: kode dan nama seperti yang terlihat pembacanya. Kode barang menurut pemasok hanya untuk yang boleh melihat pemasok, juga di unduhan.
+  Dokumen yang jurnalnya gagal atau bulannya terkunci tampil di Posting Gagal dan dicoba lagi tiap aplikasi menyala. Retur beli yang gagal membaca barang punya tombol Coba lagi; isiannya tidak hilang.
 ## Angka sebelum dan sesudah
 Detik diambil di mesin yang dipakai bersama (beban 10–40 pada 4 inti), jadi yang dipegang adalah dokumen dibaca, ukuran jawaban, dan detik prosesor (cpu).
 
@@ -22,9 +24,7 @@ Detik diambil di mesin yang dipakai bersama (beban 10–40 pada 4 inti), jadi ya
 | Beranda Sales | 1.210 kueri, 157.586 dok | bagian utama 230 kueri, 46.813 dok, cpu 1,6; grafik cpu 3,9 |
 | Kartu Capaian & Insentif Saya | 244 kueri, 36.386 dok, cpu 3,5 | 186 kueri, 8.613 dok, cpu 0,65 |
 | Menara Keuangan | 18 penjumlahan jurnal, 139 kueri, 29,9 dtk | 7 penjumlahan, 8.992 dok, cpu 0,5 (8,6–14,5 dtk karena mengantre prosesor) |
-| Meja Keuangan | 98 kueri, 32.363 dok, cpu 3,7 | 85 kueri, 8.763 dok, cpu 0,45; 2,5 dtk |
 | Lencana jurnal gagal + pita HPP + kebijakan R&D (tiap layar) | 17,9 + 19,2 + 5,4 dtk | 0,53 + 0,93 + 0,92 dtk |
-| Tugas dan mutasi gudang (tiap layar) | 1.050 KB | tidak dimuat; tidak ada layar yang memakainya |
 | Papan stok | 37.235 KB, 91.390 dok, 23,9 dtk | halaman pertama 29 KB, 328 dok, 0,23 dtk; hitungan tab 4,7 dtk lalu tersimpan 60 dtk |
 | Daftar pelanggan (500) / halaman | 9.015 kueri, 84,5 dtk | 51 kueri, 2,3 dtk / 0,17 dtk |
 | Daftar induk barang | 8.818 kueri, 83 dtk | 17 kueri, 2,9 dtk |
@@ -50,7 +50,7 @@ catatan. Linimasa satu dokumen membaca 17 dari 855 ribu kejadian.
 - Peramban (admin, sales, manajer; komputer dan HP) tanpa galat jaringan dan tanpa geser samping. Diambil sebelum tiga gabungan terakhir dan
   tombol Excel; sesudahnya baru lewat uji layar, **belum dilihat lagi di peramban**. Uji unduhan Excel ditulis sesudah kodenya; dibuktikan gagal (2 dari 3) dengan komponen lama terpasang.
 ## Keputusan yang diambil
-- Saat menyala, jurnal otomatis hanya untuk dokumen sejak pemeriksaan terakhir (mundur 7 hari) dan tidak untuk pesanan lama tanpa surat jalan. Tombol Sinkron tetap penuh.
+- Saat menyala, jurnal otomatis untuk dokumen sejak pemeriksaan terakhir (mundur 7 hari) ditambah 50 dokumen gagal per jenis, bergiliran; tidak untuk pesanan lama tanpa surat jalan. Tombol Sinkron tetap penuh.
 - Bentuk lama jalur baca dipertahankan; tanpa halaman tetap paling banyak 500 (harga 1.000) dan ditandai. Hitungan tab papan stok dan margin disimpan 60 detik.
 - Tidak ada indeks unik baru, tidak ada migrasi data nyata. Kolom `products` di jawaban dasbor kini kosong; tiga uji lama disesuaikan supaya aturan izin dan tanda harga PT-nya diperiksa di katalog.
 ## Belum

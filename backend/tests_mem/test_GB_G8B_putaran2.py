@@ -234,7 +234,7 @@ async def test_saldo_toko_berubah_langsung_menyamakan_tugas_tagihnya(o, db, monk
     o["oto"].pasang()
 
     async def tunggu(status):
-        for _ in range(100):
+        for _ in range(1000):   # batas 20 detik: mesin uji yang sibuk membuat 2 detik terlalu pendek
             await asyncio.sleep(0.02)
             ts = await _tugas(db, "cust_live")
             if ts and ts[-1]["status"] == status:

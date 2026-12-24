@@ -112,6 +112,7 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     try:
         pdf, _ctype, built = await pdfsvc.render_document(
             doc_type, source_id, entity_id, fmt="pdf", public_base=public_base(), hidden=hidden,
+            **pdfsvc.argumen_pembaca(user, doc_type),
             **({"nominal_hidden": nominal_hidden} if nominal_hidden else {}))
     except LookupError as exc:
         raise LookupError(str(exc))

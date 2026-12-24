@@ -37,6 +37,7 @@ import domain_registry as dr
 from core_utils import (new_id, next_doc_number, now_iso, parse_decimal, safe_doc,
                        timeline_entry)
 from db import db
+from pagination import search_pattern
 from services import pintu_status
 from services import contract_service, doc_refs_service as refs, rnd_gate
 from services import master_registry as mreg        # FASE S — satu pembaca master jenis
@@ -762,7 +763,7 @@ async def list_samples(query: Dict[str, Any], *, q: str = "", status: str = "",
     if so_id:
         flt["so_id"] = so_id
     if q:
-        rx = {"$regex": q.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(q), "$options": "i"}
         flt["$or"] = [{"number": rx}, {"title": rx}, {"spec_number": rx},
                       {"color_target.name": rx}, {"participants.supplier_name": rx},
                       {"so_number": rx}]
@@ -850,6 +851,11 @@ async def patch_sample(sample_id: str, payload: Dict[str, Any], actor: str = "")
     return await get_sample(sample_id)
 
 
+def _seperti_dibaca(cur: Dict[str, Any]) -> Dict[str, Any]:
+    """Syarat tulis untuk aksi yang menghitung dari daftar ronde: status DAN isinya masih seperti yang dibaca."""
+    return {"status": cur.get("status"), "updated_at": cur.get("updated_at")}
+
+
 async def cancel_sample(sample_id: str, reason: str, actor: str = "") -> Dict[str, Any]:
     cur = await _get(sample_id)
     if cur.get("status") == "decided":
@@ -860,7 +866,7 @@ async def cancel_sample(sample_id: str, reason: str, actor: str = "") -> Dict[st
     await pintu_status.tulis("md_samples", {"id": sample_id}, {
         "$set": {"status": "cancelled", "cancel_reason": reason, "updated_at": now_iso()},
         "$unset": {REVAL_KEYS: ""},
-        "$push": {"timeline": timeline_entry("cancelled", "Dibatalkan", actor, reason)}}, catatan=reason)
+        "$push": {"timeline": timeline_entry("cancelled", "Dibatalkan", actor, reason)}}, catatan=reason, hanya_dari=cur["status"])
     await segarkan_dokumen(cur)   # G6-A
     return await get_sample(sample_id)
 
@@ -961,7 +967,7 @@ async def send_sample(sample_id: str, supplier_ids: List[str], *, due_date: str 
     await pintu_status.tulis("md_samples", {"id": sample_id}, {
         "$set": {"status": "sent", "sent_at": cur.get("sent_at") or now_iso(),
                  "updated_at": now_iso()},
-        "$push": push})
+        "$push": push}, hanya_dari=_seperti_dibaca(cur))   # dua "Kirim" bersamaan tidak membuka ronde yang sama dua kali
     return await _recalc(sample_id)
 
 
@@ -1023,7 +1029,7 @@ async def open_round(sample_id: str, supplier_id: str, *, type_code: str = "",
             "round_opened", f"Ronde {next_no} ({_jenis_label(tcode)}) dibuka untuk "
                             f"{snap['supplier_name']}",
             (actor or {}).get("name", ""), note or reason)},
-        "$set": {"status": "in_progress", "updated_at": now_iso()}})
+        "$set": {"status": "in_progress", "updated_at": now_iso()}}, hanya_dari=_seperti_dibaca(cur))
     return await _recalc(sample_id)
 
 
@@ -1127,7 +1133,7 @@ async def submit_round(sample_id: str, round_id: str, payload: Dict[str, Any],
                                 "mengerjakan sample ini. Penginput dicatat terpisah.")
     at = now_iso()
     await pintu_status.tulis("md_samples",
-        {"id": sample_id, "rounds.id": round_id},
+        {"id": sample_id, "rounds": {"$elemMatch": {"id": round_id, "status": "open"}}},
         {"$set": {
             "rounds.$.status": "submitted", "rounds.$.received_at": at,
             "rounds.$.note": note, "rounds.$.measurements": meas,
@@ -1137,7 +1143,7 @@ async def submit_round(sample_id: str, round_id: str, payload: Dict[str, Any],
             "rounds.$.recorded_by": actor,
             "rounds.$.proof_required": need_proof,
             "rounds.$.overdue": _is_overdue(rnd.get("due_date", ""), at),
-            "status": "in_progress", "updated_at": at}})
+            "status": "in_progress", "updated_at": at}}, hanya_dari=OPEN_STATUSES)
     await db[COLL].update_one({"id": sample_id}, {"$push": {"timeline": timeline_entry(
         "round_submitted", f"Hasil ronde {rnd.get('round_no')} ({_jenis_label(tcode)}) "
                            f"dari {rnd.get('supplier_name')} disetor — dikerjakan "
@@ -1169,14 +1175,14 @@ async def assess_round(sample_id: str, round_id: str, payload: Dict[str, Any],
     # satu keputusan akan bercabang, dan laporan QC berhenti bisa dipercaya.
     qc = {"by": name, "at": at, "verdict": result,
           "note": payload.get("note") or "", "type_code": tcode}
-    await db[COLL].update_one(
-        {"id": sample_id, "rounds.id": round_id},
+    await pintu_status.tulis("md_samples",
+        {"id": sample_id, "rounds": {"$elemMatch": {"id": round_id, "status": "submitted"}}},
         {"$set": {"rounds.$.status": "assessed", "rounds.$.result": result,
                   "rounds.$.score": score, "rounds.$.assessed_by": name,
                   "rounds.$.assessed_at": at,
                   "rounds.$.assess_note": payload.get("note") or "",
                   "rounds.$.qc": qc,
-                  "updated_at": at}})
+                  "updated_at": at}}, hanya_dari={"status": {"$ne": "cancelled"}})
     await db[COLL].update_one({"id": sample_id}, {"$push": {"timeline": timeline_entry(
         "round_assessed", f"Ronde {rnd.get('round_no')} ({_jenis_label(tcode)} · "
                           f"{rnd.get('supplier_name')}) → {_RESULT_LABEL.get(result, result)}"

@@ -54,6 +54,9 @@ async def _tuakan(db):
     for c in ("ar_receipts", "roll_corrections"):
         await db[c].update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.inventory_rolls.update_many({"correction_op": {"$ne": None}}, {"$set": {"correction_op.at": lalu}})
+    async for od in db.special_orders.find({"fulfillment_locks": {"$exists": True}}, {"id": 1, "fulfillment_locks": 1}):   # aslinya 2 menit
+        await db.special_orders.update_one({"id": od["id"]}, {"$set": {f"fulfillment_locks.{k}.at": lalu for k in od["fulfillment_locks"]}} if od[
+            "fulfillment_locks"] else {"$unset": {"fulfillment_locks": ""}})
     await db.material_reservation_locks.update_many({}, {"$set": {"exp": 0}})   # aslinya kedaluwarsa sesudah 60 detik
     await db.order_work_locks.update_many({}, {"$set": {"sampai": lalu}})        # idem; uang masuk kini memegang kunci pesanan (G6-B)
     await db.idempotency_keys.update_many({"status": "in_progress"}, {"$set": {

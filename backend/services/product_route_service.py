@@ -595,8 +595,14 @@ async def rantai_rute(product_id: str, entity_id: str, kontrak_pilihan: str = ""
     if not route:
         return {**out, "reason": f"{prod.get('sku') or prod.get('name')} belum punya rute utama di PT ini. "
                                  "Atur di Master Produk › Rute."}
+    mode, utama = route_mode(route), route
+    if mode != "makloon":   # G1-H — barangnya sengaja dilewatkan makloon (dengan alasan): pakai rute makloonnya yang bukan utama
+        lain = [r for r in await db[COLL].find({"entity_id": entity_id, "template_id": prod["template_id"], "status": "active",
+                                                "product_id": {"$in": [product_id, ""]}}, {"_id": 0}).sort("created_at", 1).to_list(200)
+                if route_mode(r) == "makloon"]
+        route = min(lain, key=lambda r: (not r.get("product_id"), not r.get("is_primary")), default=route)
+        mode = route_mode(route)
     out["route"] = route
-    mode = route_mode(route)
     if mode != "makloon":
         why = "beli dari pemasok — buat PO" if mode == "purchase" else "produksi sendiri — buat perintah kerja"
         return {**out, "reason": f"Rute utama {prod.get('sku')} adalah {why}, bukan SPK makloon."}
@@ -607,7 +613,8 @@ async def rantai_rute(product_id: str, entity_id: str, kontrak_pilihan: str = ""
     out.update(buy=buy, material_pid=material_pid)
     if not material_pid:
         return {**out, "reason": "Rute belum menyebut bahan masuk langkah pertama. Lengkapi di Master Produk › Rute."}
-    explain: List[str] = [f"Rute utama '{route['name']}' ({len(mk_steps)} langkah makloon)"]
+    sebutan = "Rute utama" if route is utama else "Rute"
+    explain: List[str] = [f"{sebutan} '{route['name']}' ({len(mk_steps)} langkah makloon)"]
     out["explain"] = explain
     out_steps: List[Dict[str, Any]] = []
     prev_out = material_pid

@@ -41,7 +41,7 @@ const CSV_COLUMNS = [
 ];
 import FormModal from "../../components/FormModal";
 import ConfirmModal from "../../components/ConfirmModal";
-import ReturnDetailPanel from "./ReturnDetailPanel";
+import ReturnDetailPanel, { ALASAN_RETUR_BELI } from "./ReturnDetailPanel";
 import ShipToSupplierModal from "./ShipToSupplierModal";
 import { shipMethodLabel } from "./shipToSupplier";
 import RollPickerModal from "./RollPickerModal";
@@ -69,13 +69,6 @@ const TABS = [
   { key: "approved", label: "Disetujui" },
   { key: "rejected", label: "Ditolak" },
 ];
-const REASONS = [
-  { value: "cacat", label: "Barang Cacat" },
-  { value: "salah_kirim", label: "Salah Kirim" },
-  { value: "kelebihan", label: "Kelebihan Kirim" },
-  { value: "lain", label: "Lain-lain" },
-];
-
 function StatusPill({ status }) {
   const map = {
     draft: ["pill-muted", "Draf"], pending_approval: ["pill-warning", "Menunggu Persetujuan"],
@@ -117,7 +110,9 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   const blankItem = { product_id: "", quantity: "", price: "", reason: "cacat", condition: "damaged", roll_ids: [], rolls: [], claims: {} };
   const [form, setForm] = useState({ supplier_id: "", po_id: "", warehouse_id: "", reason: "", notes: "", items: [blankItem], submit_now: true });
   // G5-D — barang dicari di server; yang disimpan hanya barang pada baris retur ini (satuan stok & harga per satuan stok).
-  const [products, ingatBarang] = useBarangDikenal(form.items.map((i) => i.product_id));
+  const [products, ingatBarang, muatBarang] = useBarangDikenal(form.items.map((i) => i.product_id));
+  const [poGagal, setPoGagal] = useState(null);         // PO yang barangnya gagal dibaca: { id, nomor }
+  const [tertahan, setTertahan] = useState(false);      // simpan ditahan karena satuan salah satu barang belum terbaca
 
   // Sisir gerbang peran (2026-10-20): ACC = purchase_return.approve, tolak = purchase_return.reject, hapus draf = purchase_return.update.
   const canApprove = can(currentUser?.permissions, "purchase_return", "approve");
@@ -196,9 +191,10 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     if (po) {
       // Satuan stok barang harus diketahui DULU: harga baris PO dibagi faktor satuannya. Gagal dibaca → PO tidak diisikan.
       let daftar = [];
-      try { daftar = await ambilBarang((po.items || []).map((it) => it.product_id), { jalur: "/products" }); } catch (e) {
-        setError(e.response?.data?.detail || "Barang pada PO ini gagal dibaca. Coba pilih PO-nya lagi."); return;
+      try { daftar = await ambilBarang((po.items || []).map((it) => it.product_id), { jalur: "/products" }); } catch {
+        setPoGagal({ id: poId, nomor: po.po_number }); return;
       }
+      setPoGagal(null);
       daftar.forEach(ingatBarang);
       setForm((f) => ({
         ...f, po_id: poId, warehouse_id: po.warehouse_id || f.warehouse_id,
@@ -206,6 +202,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         items: (po.items || []).map((it) => ({ product_id: it.product_id, quantity: "", price: poPriceBase(it, daftar), reason: "cacat", condition: "damaged", roll_ids: [], rolls: [], claims: {} })) || [blankItem],
       }));
     } else {
+      setPoGagal(null);
       setForm((f) => ({ ...f, po_id: "" }));
     }
   }
@@ -222,13 +219,22 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   }
   const namaBarang = (p) => (p ? `${p.sku} · ${p.name}` : "");
   const unitOf = (pid) => products.find((p) => p.id === pid)?.base_unit || "";
+  // Data barang yang belum terbaca cukup dicoba lagi: PO dan barangnya tidak dipilih ulang, isiannya tidak hilang.
+  const adaBelumTerbaca = form.items.some((it) => it.product_id && !unitOf(it.product_id));
+  const pesanBarang = poGagal ? `Barang pada ${poGagal.nomor} gagal dibaca.`
+    : adaBelumTerbaca && (muatBarang.gagal || tertahan) ? "Data salah satu barang belum terbaca. Isian Anda tetap ada." : "";
+  const cobaLagiBarang = () => {
+    setError("");
+    if (poGagal) onSelectPO(poGagal.id); else { setTertahan(false); muatBarang.cobaLagi(); }
+  };
   const pickedRolls = (it) => (it.rolls || []).map((r) => ({ roll_id: r.roll_id, roll_no: r.roll_no, lot: r.lot,
     remaining: Number(r.qty_remaining || 0), unit: unitOf(it.product_id) }));
 
   async function handleSubmit() {
     // Tanpa satuan stok, jumlah tidak boleh dikirim dengan satuan tebakan (dulu "meter" untuk barang di luar 500 pertama).
     if (form.items.some((it) => it.product_id && Number(it.quantity) > 0 && !unitOf(it.product_id))) {
-      setError("Satuan salah satu barang belum terbaca. Tunggu sebentar atau pilih ulang barangnya."); return;
+      setTertahan(true);
+      setError("Satuan salah satu barang belum terbaca. Tekan Coba lagi di atas daftar barang."); return;
     }
     const items = form.items.filter((it) => it.product_id && Number(it.quantity) > 0)
       .map((it) => {
@@ -374,7 +380,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       }))} />
       <div className="mt-3">
         <ListToolbar testId="pret-toolbar" count={`${paged.total ?? 0} retur`}
-          actions={<button data-testid="create-return-button" onClick={() => { setError(""); setShowForm(!showForm); }} className="primary-button"><Plus size={14} /> Buat Retur</button>}>
+          actions={<button data-testid="create-return-button" onClick={() => { setError(""); setPoGagal(null); setTertahan(false); setShowForm(!showForm); }} className="primary-button"><Plus size={14} /> Buat Retur</button>}>
           <SearchInput testId="pret-search" placeholder="Cari nomor, supplier, PO, atau no. nota debit…" value={search}
             onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[340px]" />
           <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="purchase-returns"
@@ -405,7 +411,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         <div className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <Field label="Supplier" req>
-                <KNSelect data-testid="return-supplier-select" value={form.supplier_id} onValueChange={(v) => setForm({ ...form, supplier_id: v, po_id: "" })} className="field" placeholder="Pilih Supplier"
+                <KNSelect data-testid="return-supplier-select" value={form.supplier_id} onValueChange={(v) => { setPoGagal(null); setForm({ ...form, supplier_id: v, po_id: "" }); }} className="field" placeholder="Pilih Supplier"
                   options={suppliers.filter((s) => s.status !== "inactive").map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />
               </Field>
               <Field label="PO Referensi (opsional)">
@@ -419,6 +425,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
             </div>
 
             {/* Items */}
+            <ErrorNotice message={pesanBarang} onRetry={cobaLagiBarang} testId="return-barang-error" />
             <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
               <div className="grid grid-cols-[1.6fr_80px_110px_1fr_110px_36px] px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
                 <span>Produk</span><span>Qty (satuan stok)</span><span>Harga / satuan stok</span><span>Alasan</span><span>Kondisi</span><span></span>
@@ -437,7 +444,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                       <MoneyInput testId={`return-item-price-${i}`} value={it.price} onChange={(v) => updateItem(i, { price: v })}
                         disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari roll atau PO asalnya" : ""}
                         className={`field !py-1 ${picked > 0 || lingkupGudang ? "opacity-70 cursor-not-allowed" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} />
-                      <KNSelect value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field !py-1" options={REASONS} />
+                      <KNSelect value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field !py-1" options={ALASAN_RETUR_BELI} />
                       {picked > 0 ? (
                         <span className="text-[10.5px] text-[#6B6B73]" title="Kondisi diisi per roll di bawah">per roll ↓</span>
                       ) : (

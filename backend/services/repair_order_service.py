@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from core_utils import new_id, next_doc_number, now_iso, rupiah
+from pagination import search_pattern
 
 KINDS = {"perbaikan": "Perbaikan cacat", "celup_ulang": "Celup ulang (re-dye)", "finishing_ulang": "Finishing ulang"}
 COST_BASIS = {"per_unit": "per satuan", "per_roll": "per roll", "lumpsum": "borongan"}
@@ -44,7 +45,7 @@ async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50, *,
                              "length_remaining": {"$gt": EPS}, "reserved_ref": {"$in": [None, ""]},
                              "length_reserved": {"$in": [None, 0, 0.0]}, "repair_open": {"$in": [None, ""]}}
     if q.strip():
-        rx = {"$regex": q.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(q), "$options": "i"}
         pids = [p["id"] async for p in db.products.find({"$or": [{"sku": rx}, {"name": rx}]}, {"_id": 0, "id": 1}).limit(200)]
         query["$or"] = [{"roll_no": rx}, {"lot": rx}, {"product_id": {"$in": pids}}]
     rows = await db.inventory_rolls.find(query, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "grade": 1,

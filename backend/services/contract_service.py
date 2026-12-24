@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 import domain_registry as dr
 from core_utils import new_id, next_doc_number, now_iso, parse_decimal, safe_doc, rupiah
 from db import db
+from services import pintu_status
 from services import uom_service
 from services.book_date import tanggal_buku
 from services import uom_rules_service as uomr
@@ -288,9 +289,9 @@ async def set_status(cid: str, status: str, reason: str = "", actor: str = "") -
     cur = await db[COLL].find_one({"id": cid}, {"_id": 0})
     if not cur:
         raise ContractError("Kontrak tidak ditemukan.")
-    await db[COLL].update_one({"id": cid}, {"$set": {
+    await pintu_status.tulis(COLL, {"id": cid}, {"$set": {
         "status": status, "status_reason": reason,
-        "updated_at": now_iso(), "updated_by": actor}})
+        "updated_at": now_iso(), "updated_by": actor}}, hanya_dari=cur.get("status"))
     return await get_contract(cid)
 
 

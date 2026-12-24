@@ -171,7 +171,7 @@ async def render_document(doc_type: str, source_id: str, request: Request,
     try:
         content, media, built = await svc.render_document(
             doc_type, source_id, eid or source.get("entity_id"),
-            fmt=format, public_base=_origin(request), hidden=hidden,
+            fmt=format, public_base=_origin(request), hidden=hidden, **svc.argumen_pembaca(user, doc_type),
             **({"nominal_hidden": nominal_hidden} if nominal_hidden else {}))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal render dokumen: {e}")
@@ -384,7 +384,7 @@ async def resolve_branding_identity(entity_id: str, payload: IdentityResolve, re
 
 @router.post("/preview")
 async def preview(payload: PreviewReq, request: Request):
-    await require_permission(request, "pdf_template", "view")
+    user = await require_permission(request, "pdf_template", "view")
     ctx = await entity_ctx(request)
     reg = DOC_REGISTRY.get(payload.doc_type)
     if not reg:
@@ -409,7 +409,8 @@ async def preview(payload: PreviewReq, request: Request):
         html, _, _ = await svc.render_document(
             payload.doc_type, source_id, entity_id, fmt="html",
             cfg_override=payload.config, public_base=_origin(request),
-            override_layer=svc.GROUP_SCOPE if payload.layer == svc.GROUP_SCOPE else "")
+            override_layer=svc.GROUP_SCOPE if payload.layer == svc.GROUP_SCOPE else "",
+            **svc.argumen_pembaca(user, payload.doc_type))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Gagal pratinjau: {e}")
     return HTMLResponse(content=html)

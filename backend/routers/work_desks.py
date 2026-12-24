@@ -23,6 +23,7 @@ from services import fulfillment_decision_service as fds
 from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
 from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah satu izin antreannya (M43 b)
+from services.lingkup_gudang import CakupanMeja, gudang_petugas   # G3-A
 
 router = APIRouter(prefix="/api")
 
@@ -59,10 +60,17 @@ class FulfillmentPlanIn(BaseModel):
 
 
 async def _scope(request: Request, entity_id: Optional[str]):
+    """(konteks, saringan antrean, PT antrean yang bukan pekerjaan gudang). G3-A — orang gudang: antrean gudangnya lintas PT
+    (`lingkup_gudang.saring_antrean`), antrean lain tetap PT penugasannya."""
     ctx = await entity_ctx(request)
+    if gudang_petugas(ctx) is not None:
+        scope = CakupanMeja(ctx, entity_id)
+        return ctx, scope, scope["entity_id"]["$in"]
     scope = resolve_list_scope("sales_orders", {}, ctx, entity_id)
+    if ctx.lintas_pt_gudang:
+        return ctx, scope, CakupanMeja(ctx, entity_id)["entity_id"]["$in"]
     ids = ([entity_id] if entity_id and entity_id != "all"
-           else list(ctx.allowed_entity_ids) if getattr(ctx, "view_all", False) or ctx.lintas_pt_gudang   # G3-A
+           else list(ctx.allowed_entity_ids) if getattr(ctx, "view_all", False)
            else [ctx.active_entity_id])
     return ctx, scope, ids
 

@@ -2,6 +2,7 @@
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Request
 from db import db
+from pagination import search_pattern
 from dependencies import require_permission, audit
 from services import data_hygiene_service as svc
 from services.turn_notification_service import turn_map_public
@@ -26,7 +27,7 @@ async def hygiene_log(request: Request, collection: Optional[str] = None, revert
     if reverted is not None:
         query["reverted"] = reverted
     if q.strip():
-        query["doc_label"] = {"$regex": q.strip(), "$options": "i"}
+        query["doc_label"] = {"$regex": search_pattern(q), "$options": "i"}
     # Gate isolasi — jejak hygiene ter-scope entitas master yang diubah (baris tanpa entitas = bersama).
     from entity_scope import entity_ctx, resolve_list_scope_inherit
     query = resolve_list_scope_inherit("data_hygiene_log", query, await entity_ctx(request), None)

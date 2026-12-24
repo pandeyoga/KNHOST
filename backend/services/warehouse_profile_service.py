@@ -14,6 +14,7 @@ semuanya DIATUR di profil, tidak ditanam di kode:
 * `storage_form` `rack` | `floor` per gedung (dan per zona di struktur — K-GDG-05); arti & kapasitas bin tetap.
 * `storage_rules` + `template_ids` (artikel) & `owner_entity_ids` (PT pemilik) — AND seperti aturan lain (K-GDG-08).
 """
+import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -262,7 +263,7 @@ async def create_site(name: str, city: str, actor_name: str, location: Optional[
     name = (name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Nama lokasi wajib diisi")
-    if await db.warehouse_sites.find_one({"name": {"$regex": f"^{name}$", "$options": "i"}}):
+    if await db.warehouse_sites.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}):
         raise HTTPException(status_code=409, detail="Nama lokasi sudah ada")
     site = {"id": new_id("site"), "name": name, "city": (city or "").strip(), **(location or {}),
             "created_at": now_iso(), "created_by": actor_name}

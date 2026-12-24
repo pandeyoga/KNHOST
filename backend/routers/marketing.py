@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from db import db
 from core_utils import now_iso
+from pagination import search_pattern
 from dependencies import audit, has_permission, require_any_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from services import marketing_cost_service as mcost
@@ -285,7 +286,7 @@ async def list_posts(request: Request, entity_id: Optional[str] = None, month: s
     if pic_user_id:
         query["pic_user_id"] = pic_user_id
     if q:
-        query["title"] = {"$regex": q, "$options": "i"}
+        query["title"] = {"$regex": search_pattern(q), "$options": "i"}
     query = resolve_list_scope(COLL, query, ctx, entity_id)
     rows = await db.mkt_posts.find(query, {"_id": 0, "metrics_history": 0, "history": 0}).sort([("publish_at", 1), ("created_at", -1)]).to_list(1000)
     names = await ext.entity_names()

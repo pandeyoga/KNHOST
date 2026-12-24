@@ -224,3 +224,11 @@ Tujuh invarian yang menjaga kebebasan itu tidak berubah menjadi kebohongan senya
 dianggap "klasifikasi basi" dan memerahkan INV-APPR-01 atas alasan yang salah. Alasannya
 ditulis di tempat orang berikutnya mencari (daftar `QUEUES`) dan DIJAGA oleh aturan G di
 atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
+
+## 24 Des 2026 — keputusan sekali, turunan pesanan mati, dan batas pemeriksa (G2-C)
+- **INV-PUTUS-01 — keputusan dokumen hanya berhasil sekali.** Menyetujui, menolak, membatalkan, atau menutup dokumen
+  selalu menulis status bersyarat lewat `services/pintu_status.py`; permintaan kedua ditolak dengan kalimat yang jelas.
+  Penjaga: `scripts/guardrails/verify_keputusan_sekali.py` (garis dasar tulisan lama hanya boleh turun).
+- **INV-TURUN-01 — pesanan batal atau kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat terbuka.**
+  Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
+- **INV-BATAS-01 — pemeriksa data yang mencapai batas bacanya gagal**, tidak lolos diam-diam.

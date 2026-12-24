@@ -220,10 +220,12 @@ async def test_urai_dan_samarkan():
     out = redact({"id": "prod_x", "sku": "KF-WV26000001-L-ABC-002-B", "supplier": "Pemasok ABC",
                   "supplier_id": SUP_ABC, "supplier_codes": [{"supplier_id": SUP_ABC, "supplier_name": "Pemasok ABC",
                                                               "supplier_sku": "ABC-77"}],
+                  "rincian": [{"supplier_id": SUP_ABC, "supplier_name": "Pemasok ABC", "berat": 120}],
                   "note": "Ganti ke KF-WV26000001-L-ABC-002-B, lihat KNWVN0012-L-NVYX-XA-XX-XX"}, sales)
     assert out["sku"] == "KF-WV26000001-•-•••-002-••"
     assert "supplier" not in out and "supplier_id" not in out
-    assert out["supplier_codes"] == [{"supplier_sku": "ABC-77"}], "konteks katalog menurun ke isi produk"
+    assert out["rincian"] == [{"berat": 120}], "konteks katalog menurun ke isi produk"
+    assert "supplier_codes" not in out, "G5-D — kode barang menurut pemasok ikut kelompok pemasok"
     assert out["note"] == "Ganti ke KF-WV26000001-•-•••-002-••, lihat KNWVN0012-•-NVYX-••-XX-••"
     induk = redact({"id": "ptpl_x", "sku_prefix": "KF-WV26000001-L-ABC", "supplier": "Pemasok ABC",
                     "supplier_id": SUP_ABC}, sales)
@@ -498,7 +500,7 @@ async def test_visibilitas_supplier(klien, akun, sesi, db, master):
     assert r.status_code == 200, r.text
     baris = next(p for p in r.json() if p["id"] == "prod_k0_vis")
     assert not {"supplier", "supplier_id", "supplier_name"} & _kunci(baris), baris
-    assert baris["supplier_codes"] and baris["supplier_codes"][0]["supplier_sku"] == "XQ-77"
+    assert "supplier_codes" not in baris and "XQ-77" not in r.text and "Katun Versi Pabrik" not in r.text   # G5-D
     r = await klien.get("/api/product-templates/ptpl_k0_vis", headers=h_sales)
     assert r.status_code == 200, r.text
     assert not {"supplier", "supplier_id", "supplier_name"} & _kunci(r.json()), r.json()

@@ -257,7 +257,7 @@ async def inventory_status_board(
     Ringkasan per produk: on_hand / available / reserved / incoming / ATP,
     di-breakdown per entitas pemilik & gudang, plus indikator peluang
     pemenuhan lintas-entitas (inter-company)."""
-    await require_permission(request, "product", "view")
+    actor = await require_permission(request, "product", "view")
     # FASE E-0/E-5 (E5.1) — peran non-lintas hanya melihat rincian entitasnya sendiri
     # + angka grup sebagai agregat (`global_total`). Dulu papan ini membocorkan
     # rincian stok per gudang milik PT lain ke sales.
@@ -310,7 +310,7 @@ async def inventory_status_board(
     if ringkas:
         return angka["ringkas"]
     page, page_size, q, _ = get_page_params(request)
-    barang, total = await papan_stok.barang_halaman(q, (angka or {}).get("id", {}).get(tab), page, page_size)
+    barang, total = await papan_stok.barang_halaman(q, (angka or {}).get("id", {}).get(tab), page, page_size, actor)
     return envelope(await baris(barang) if barang else [], total, page, page_size)
 
 
