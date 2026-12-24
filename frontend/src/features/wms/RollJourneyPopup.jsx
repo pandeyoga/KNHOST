@@ -130,11 +130,11 @@ function Documents({ documents, perms }) {
   );
 }
 
-export const RollJourneyPopup = ({ rollId, onClose }) => {
+export const RollJourneyPopup = ({ rollId, onClose, ubah = false }) => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState("riwayat");
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(ubah);
 
   const load = useCallback(() => {
     setError(null);

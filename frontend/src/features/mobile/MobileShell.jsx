@@ -99,6 +99,7 @@ function useJejakTab(tab, pertama, pilih) {
     if (dari && dari !== tab) jejak.current.push({ tab: dari, cabut: daftarKembali(() => pilihRef.current(dari)) });
   }, [tab, pertama]);
   useEffect(() => () => jejak.current.forEach((j) => j.cabut()), []);
+  return jejak;
 }
 
 export default function MobileShell({
@@ -129,7 +130,7 @@ export default function MobileShell({
     if (!controlled) setOwnTab(id);
     onTabChange?.(id);
   }, [semua, controlled, onOpenFull, onTabChange]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useJejakTab(active.id, diBilah[0].id, setTab);
+  const jejak = useJejakTab(active.id, diBilah[0].id, setTab);
   useEffect(() => { onTabHp?.(active.id); }, [active.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Tab yang sedang aktif ditekan lagi → kembali ke halaman utamanya (semua rincian ditutup, daftar ke atas).
   const mainRef = useRef(null);
@@ -154,7 +155,7 @@ export default function MobileShell({
   const pilihan = entities.filter((e) => !boleh.length || boleh.includes(e.id));
   const judul = [...lapisan].reverse().find((l) => l.judul)?.judul || active.judul || active.label;
   const kembali = lapisan.length > 0 || active.tersembunyi;
-  const mundur = () => { const atas = isi.current[isi.current.length - 1]; if (atas) atas.jalan(); else setTab("more"); };
+  const mundur = () => { const atas = isi.current[isi.current.length - 1]; if (atas) atas.jalan(); else setTab(jejak.current[jejak.current.length - 1]?.tab || "more"); };
   return (
     <div className="m-shell" data-testid={testId}>
       <header className="m-appbar" data-testid="mobile-appbar">

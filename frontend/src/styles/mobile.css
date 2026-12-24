@@ -1,5 +1,6 @@
 /* ═══ APLIKASI HP — kerangka (rancangan Des 2026): kepala putih, tab bawah, isi di tengah ═══ */
-.m-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: var(--kn-surface); color: var(--kn-text); }
+/* Tinggi pasti supaya isinya yang bergulir: kepala, kotak pindai, dan saringan bisa menempel di atas. */
+.m-shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--kn-surface); color: var(--kn-text); }
 
 /* Kepala layar: panah kembali (subhalaman) · nama layar · PT · lonceng. Sama di aplikasi HP dan layar bersama (`.app-hp .topbar`). */
 .m-appbar, .app-hp .topbar {
@@ -140,3 +141,8 @@ body:has(.modal-overlay) .m-back-float { display: none; }
 .m-price-approvals .tab-bar .tab-button { flex-shrink: 0; }
 
 .m-main { scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* Bagian layar komputer yang ditanam di layar HP gudang (cek hasil bacaan surat jalan): huruf terbaca dan tombol bisa ditekan jari. */
+.hp-layar-bersama { overflow-wrap: anywhere; }
+.hp-layar-bersama :is(p, span, td, th, label, li, div) { font-size: max(12px, 1em); }
+.hp-layar-bersama :is(button, input, textarea, [role="combobox"]):not([type="checkbox"]):not([type="radio"]) { min-height: var(--touch-min); font-size: 16px; }

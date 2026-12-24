@@ -1,0 +1,116 @@
+// G3-B — aplikasi HP gudang: urutan barang masuk, ambil satu ketukan, layar dari menu, keputusan di Meja, jumlah di menu.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import http from "axios";
+import MobileWarehouseApp from "../../MobileWarehouseApp";
+import { LAYAR_HP, layarHpUntuk } from "../../layarHp";
+import { setAccessContext } from "../../../../config/roles";
+
+const mockGet = jest.fn(); const mockPost = jest.fn();
+jest.mock("../../../../services/apiClient", () => ({ __esModule: true, API: "/api", setLocationScope: () => {},
+  default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), patch: jest.fn(), delete: jest.fn(), defaults: { headers: { common: {} } } } }));
+jest.mock("../../../../services/live/liveClient", () => ({ __esModule: true, liveClient: { status: "off", subscribe: () => () => {}, onStatus: () => () => {}, emit: () => {} } }));
+jest.mock("../../../sales/mobile/MobilePwa", () => ({ MobilePushBanner: () => null, MobilePushCard: () => null, MobileInstallCard: () => null, syncPushSubscription: () => {}, dropPushSubscription: async () => {} }));
+jest.mock("../../../../services/confirmService", () => ({ ...jest.requireActual("../../../../services/confirmService"), askReason: async () => "sudah dicek", askConfirm: async () => true, askChoice: async () => "" }));
+jest.mock("../../../documents/DocumentActionsBar", () => () => null);
+jest.mock("../../pindai/tanda", () => ({ tandaPindai: () => {} }));
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const IZIN = { wms: ["*"], goods_receipt: ["view", "create", "count"], transfer: ["view", "create"], inventory: ["view", "cycle_count"], logistics: ["view"], sales_return: ["view"], task: ["view"], bs: ["view"], order: ["view"] };
+const staf = { id: "u1", name: "Sari", role: "warehouse", permissions: IZIN, allowed_entity_ids: ["ent_ksc"], view_resources: null };
+const admin = { ...staf, id: "u2", name: "Hendra", role: "warehouse_admin", permissions: { ...IZIN, transfer: ["*"], inventory: ["*"], inspection: ["*"], approval: ["view"] } };
+const MASUK = [
+  { id: "t_qc", flow_type: "inbound", status: "qc_pending", product_name: "Katun QC", expected_qty: 10, received_qty: 10, unit: "yard" },
+  { id: "t_nanti", flow_type: "inbound", status: "waiting_goods", product_name: "Voile", expected_qty: 90, received_qty: 0, unit: "yard", tanggal_datang: "2026-12-30" },
+  { id: "t_terima", flow_type: "inbound", status: "waiting_goods", product_name: "Rayon", po_number: "PO-51", expected_qty: 240, received_qty: 0, unit: "yard", tanggal_datang: "2026-12-20" }];
+const KELUAR = [{ id: "k1", flow_type: "outbound", status: "created", order_id: "so1", order_number: "SO-107", product_name: "Denim", quantity: 100, picked_qty: 0, unit: "yard", warehouse_id: "w1" }];
+const ROLLS = [{ id: "r1", roll_no: "RL-1", length_remaining: 50, unit: "yard", bin_code: "A-02", picked: false }, { id: "r2", roll_no: "RL-2", length_remaining: 50, unit: "yard", bin_code: "A-01", picked: false }];
+let jawab;
+beforeEach(() => {
+  localStorage.clear(); window.history.replaceState(null, "", "/"); Element.prototype.scrollTo = () => {};
+  window.matchMedia = (m) => ({ matches: /max-width/.test(m), addEventListener() {}, removeEventListener() {} });
+  jawab = { "/api/wms/hp/ringkas": { jumlah: { inbound: 2, outbound: 1, transfer: 3, opname: 1 } }, "/api/outbound/tasks/k1/pick-list": { rolls: ROLLS, pending_cuts: [] } };
+  mockGet.mockReset(); mockPost.mockReset();
+  mockGet.mockImplementation((url, c) => {
+    if (url === "/api/wms/tasks") return Promise.resolve({ data: c?.params?.jenis === "inbound" ? MASUK : c?.params?.jenis === "keluar" ? KELUAR : [], headers: {} });
+    return Promise.resolve({ data: jawab[url] ?? [], headers: {} });
+  });
+});
+let host; let root;
+const pasang = async (user, props = {}) => {
+  setAccessContext(user); host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  await act(async () => { root.render(<MobileWarehouseApp user={user} entities={[]} {...props} />); }); await tunggu();
+};
+const tunggu = async () => { for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); }); };
+afterEach(async () => { await act(async () => { root?.unmount(); }); document.body.innerHTML = ""; setAccessContext(null); });
+const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+const klik = async (id) => { if (!q(id)) throw new Error(`tidak ada ${id}`); await act(async () => { q(id).click(); }); await tunggu(); };
+const teks = (id) => q(id)?.textContent.replace(/\s+/g, " ") || "";
+
+test("tab dari izin: staf Masuk, Keluar, Pindai, Stok; admin mendapat Meja di depan", async () => {
+  await pasang(staf); expect([...document.querySelectorAll('[data-testid^="mobile-tab-btn-"]')].map((b) => b.dataset.testid).filter((id) => !id.endsWith("-badge"))).toEqual(["mobile-tab-btn-inbound", "mobile-tab-btn-outbound", "mobile-tab-btn-scan", "mobile-tab-btn-stok", "mobile-tab-btn-more"]);
+  await act(async () => { root.unmount(); }); document.body.innerHTML = "";
+  await pasang(admin); expect(q("hp-meja-gudang")).not.toBeNull(); expect(q("mobile-tab-btn-meja-gudang")).not.toBeNull();
+});
+
+test("Masuk: yang harus diterima lebih dulu, urut tanggal datang; yang menunggu pemeriksa mutu tidak ikut", async () => {
+  await pasang(staf);
+  expect([...document.querySelectorAll('[data-testid="mw-task-list-inbound"] > article')].map((a) => a.dataset.testid)).toEqual(["mw-task-t_terima", "mw-task-t_nanti"]);
+  expect(teks("mw-task-kemajuan-t_terima")).toContain("0 dari 240 yard");
+  await klik("hp-masuk-bagian-tunggu"); expect(q("mw-task-t_qc")).not.toBeNull(); expect(q("mw-task-t_terima")).toBeNull();
+});
+
+test("Keluar: satu ketukan mencatat roll dan barisnya langsung bertanda; ketukan kedua tidak mengirim lagi", async () => {
+  const kirim = []; http.defaults.adapter = async (c) => { kirim.push([c.url, c.params]); return { data: { scan_log: [{ roll_id: "r2" }] }, status: 200, statusText: "OK", headers: {}, config: c }; };
+  await pasang(staf, { initialTab: "outbound" }); await klik("mw-task-k1-buka");
+  const baris = () => [...document.querySelectorAll('[data-testid^="hp-ambil-roll-RL"]')].map((b) => `${b.dataset.testid.slice(14)}:${b.dataset.tanda}`);
+  expect(baris()).toEqual(["RL-2:belum", "RL-1:belum"]);   // urut rak
+  await klik("hp-ambil-roll-RL-2");
+  expect(kirim).toEqual([["/api/outbound/tasks/k1/scan-pick", { roll_id: "RL-2" }]]);
+  expect(baris()).toEqual(["RL-2:sudah", "RL-1:belum"]); expect(q("hp-ambil-roll-RL-2").disabled).toBe(true);
+});
+
+test("lencana angka di tab Masuk dan Keluar mengikuti jumlah pekerjaan dari server", async () => {
+  await pasang(staf); expect(teks("mobile-tab-btn-inbound-badge")).toContain("2"); expect(teks("mobile-tab-btn-outbound-badge")).toContain("1");
+});
+
+test("notifikasi: pesanan membuka Barang keluar disaring nomornya; transfer membuka transfernya", async () => {
+  const kabar = [{ id: "n1", title: "Kirim pesanan", link: "operations", doc: { ref_type: "sales_order", ref_id: "so1", number: "SO-107" } },
+    { id: "n2", title: "Transfer menunggu", link: "operations", doc: { ref_type: "warehouse_transfer", ref_id: "tr1", number: "TRF-1" } }];
+  jawab["/api/transfers/tr1"] = { id: "tr1", code: "TRF-1", status: "dispatched", items: [], rolls: [] };
+  await pasang(staf, { notifications: kabar, unreadCount: 2 });
+  await klik("mobile-notif-btn"); await klik("mobile-notif-n1");
+  expect(teks("mobile-appbar-title")).toBe("Barang keluar"); expect(q("hp-keluar-cari").value).toBe("SO-107"); expect(q("mw-task-k1")).not.toBeNull();
+  await klik("mobile-notif-btn"); await klik("mobile-notif-n2");
+  expect(mockGet.mock.calls.some(([u]) => u === "/api/transfers/tr1")).toBe(true);
+});
+
+test("Lainnya: Tugas saya dan Absen di atas, jumlah pekerjaan di kanan, Meja Saya tidak lagi menu sendiri", async () => {
+  await pasang(staf, { initialTab: "more", onOpenFull: jest.fn() });
+  expect([...q("hp-menu-atas").querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Tugas saya", "Absen dan profil"]);
+  if (q("hp-menu-transfer")) expect(teks("hp-menu-transfer-jumlah")).toBe("3");
+  expect(q("mobile-full-my-desk")).toBeNull(); expect(q("mobile-full-todo-tasks")).toBeNull();
+  const isi = q("mobile-account-menu"); const posisi = (id) => [...isi.querySelectorAll("[data-testid]")].findIndex((e) => e.dataset.testid === id);
+  expect(posisi("mobile-account-profile")).toBeGreaterThan(posisi("hp-menu-atas"));   // akun paling bawah
+});
+
+test("menu komputer yang punya layar HP dibuka di aplikasi HP; tampilan lengkapnya tetap ada pintunya", async () => {
+  setAccessContext(staf);
+  expect(layarHpUntuk(staf, "operations", "transfer")?.id).toBe("transfer"); expect(layarHpUntuk(staf, "operations", "opname")?.id).toBe("opname");
+  expect(layarHpUntuk({ ...staf, role: "sales" }, "operations", "transfer")).toBeNull();
+  expect(new Set(LAYAR_HP.map((l) => l.id)).size).toBe(LAYAR_HP.length);
+  const onOpenFull = jest.fn(); await pasang(staf, { initialTab: "transfer", onOpenFull });
+  expect(teks("mobile-appbar-title")).toBe("Transfer gudang"); expect(q("mobile-sub-back")).not.toBeNull(); expect(onOpenFull).not.toHaveBeenCalled();
+});
+
+test("Meja Gudang: transfer, opname, dan barang ditahan diputuskan langsung di kartunya", async () => {
+  jawab["/api/home/warehouse"] = { waiting_boards: [
+    { key: "transfer", rows: [{ id: "tr1", number: "TRF-1", title: "Woven ke Retur", entity_id: "ent_ksc", days_waiting: 2 }] },
+    { key: "cycle_count", rows: [{ id: "cc1", number: "cc1", title: "Opname A1" }] },
+    { key: "inspection_hold", rows: [{ id: "ins1", number: "INS-1", title: "Kain bernoda" }] }] };
+  jawab["/api/transfers/tr1"] = { id: "tr1", code: "TRF-1", status: "waiting_approval", items: [] };
+  jawab["/api/inspections/ins1"] = { lines: [{ id: "l1", hold: true, roll_no: "RL-9" }, { id: "l2", hold: false }, { id: "l3", hold: true, md_quality_decision: { action: "reject" } }] };
+  mockPost.mockResolvedValue({ data: {} }); await pasang(admin);
+  await klik("hp-meja-setujui-tr1"); await klik("hp-meja-setujui-cc1"); await klik("hp-meja-setujui-ins1");
+  expect(mockPost.mock.calls.map(([u]) => u)).toEqual(["/api/transfers/tr1/approve", "/api/cycle-count/sessions/cc1/approve", "/api/inspections/ins1/lines/l1/release-hold"]);
+});
