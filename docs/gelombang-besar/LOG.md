@@ -196,6 +196,12 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   pembaca sample. Kontrak pemasok lama yang sudah memuat salinan catatan pemutus tidak dibersihkan (mengubah data nyata, menunggu pemilik); kontrak
   baru tidak menyalinnya lagi.
 
+* **24 Des, G3-C (HP QC):** petugas QC boleh mengambil sendiri SPK yang belum ditugaskan (bawaan hidup, bisa dimatikan per PT). Sebelumnya SPK tanpa
+  petugas tidak bisa dimulai dari HP.
+* **24 Des, integrator:** lebar kain satu satuan. Master menyimpan meter, layar dan rumus inspeksi memakai cm (`uom_service.lebar_meter/lebar_cm`). Dulu
+  lebar standar meter dipakai seolah cm, sehingga poin per 100 yard persegi keliru sekitar 100 kali bila lebar tidak diukur; dan barang yang dibuat dengan
+  memilih lebar "150 cm" di master tersimpan 150 meter. Nilai poin yang sudah tersimpan di SPK lama tidak diubah.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

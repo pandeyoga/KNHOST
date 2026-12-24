@@ -267,6 +267,23 @@ def weight_factors() -> Dict[str, float]:
     return {**WEIGHT_BASE_KG, **_WEIGHT_MASTER}
 
 
+def lebar_meter(nilai: Any) -> Optional[float]:
+    """Lebar kain dalam METER, satuan master produk. Isian di atas 10 pasti cm (150 → 1,5). None bila kosong/tidak sah."""
+    try:
+        v = float(str(nilai if nilai is not None else "").lower().replace("cm", "").replace(",", ".").strip() or 0)
+    except ValueError:
+        return None
+    if not v > 0 or v == float("inf"):
+        return None
+    return round(v / 100.0, 4) if v > 10 else v
+
+
+def lebar_cm(nilai: Any) -> Optional[float]:
+    """Lebar kain dalam CM untuk layar dan rumus inspeksi, dari master (meter) atau dokumen lama yang menyalinnya apa adanya."""
+    m = lebar_meter(nilai)
+    return round(m * 100.0, 2) if m else None
+
+
 def product_kg_per_meter(product: Dict[str, Any]) -> float:
     """Faktor catch-weight: kg per 1 BASE unit (meter).
 

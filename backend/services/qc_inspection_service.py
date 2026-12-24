@@ -16,8 +16,12 @@ from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso, safe_doc
 from services.config_service import get_effective_settings
+from services.uom_service import lebar_cm
 
 VALID_POINTS = {1, 2, 3, 4}
+#: Arti tiap poin cacat (metode 4 poin) untuk layar, dikirim lewat `/inspections/meta`.
+ARTI_POIN = ({"point": 1, "label": "Sampai 3 inci"}, {"point": 2, "label": "3 sampai 6 inci"}, {"point": 3, "label": "6 sampai 9 inci"},
+             {"point": 4, "label": "Lebih dari 9 inci atau lubang"})
 
 
 async def grade_thresholds(entity_id: Optional[str] = None) -> Dict[str, float]:
@@ -397,7 +401,7 @@ async def rolls_for_task(task_id: str) -> List[Dict[str, Any]]:
             "id": r["id"], "roll_no": r.get("roll_no"),
             "product_id": r.get("product_id"), "sku": prod.get("sku", ""),
             "product_name": prod.get("name", ""),
-            "gsm_standard": prod.get("gramasi", None), "width_standard": prod.get("lebar", None),
+            "gsm_standard": prod.get("gramasi", None), "width_standard": lebar_cm(prod.get("lebar")),
             "length_initial": r.get("length_initial"), "unit": r.get("unit"),
             "grade": r.get("grade", ""), "status": r.get("status", ""),
             "hold": r.get("hold") or {},

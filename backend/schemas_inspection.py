@@ -35,6 +35,14 @@ class InspectionAssign(BaseModel):
     spk_date: str = ""
 
 
+class FotoBaris(BaseModel):
+    """G3-C — satu foto pemeriksaan dari HP. `id` = tanda foto dari HP; foto yang sudah pernah diterima cukup `id`-nya."""
+    id: str = Field("", max_length=80)
+    name: str = Field("", max_length=200)
+    type: str = Field("", max_length=80)
+    data: str = ""
+
+
 class InspectionLineInspect(BaseModel):
     """Hasil pemeriksaan SATU baris (satu roll, atau satu barang retur).
 
@@ -73,6 +81,8 @@ class InspectionLineInspect(BaseModel):
     cut_treatment: str = ""
     cause: str = ""
     finding: str = ""
+    # G3-C — semua foto roll ini untuk bagian yang diisi (None = foto tidak disentuh; `services/inspection_foto.py`).
+    photos: Optional[List[FotoBaris]] = None
 
 
 class QcFourPointCreate(BaseModel):
