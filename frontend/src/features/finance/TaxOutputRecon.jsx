@@ -1,11 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, RefreshCw, Scale, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Wand2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, todayWib } from "../../utils/formatters";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import ExportMenu from "../../components/ExportMenu";
+import usePagedRows from "../../hooks/usePagedRows";
+import { buildCsv, csvFilename, downloadCsv } from "../../utils/csvExport";
+import FilterSelect from "../../components/FilterSelect";
 import KNMonthPicker from "../../components/KNMonthPicker";
-import { MetricRow } from "../../components/ListPageParts";
+import ListToolbar from "../../components/ListToolbar";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import { MetricRow, PageHeader } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { useAppNav } from "../../context/AppNavContext";
 import { ROW_TARGET } from "../sales_admin/workDeskApi";
@@ -17,7 +28,10 @@ import { moneyPost } from "../../utils/moneyRequest";
  * keluaran pemetaan PT), selisih, lalu daftar penyebabnya. Sumber: `GET /api/tax/output-reconciliation` (rumus satu
  * tempat dengan penjaga INV-TAX-OUT-01). "Semua PT" hanya baca → panel meminta satu PT (02 §3.4 N3).
  * Baris sumber bisa dibuka (L8): pesanan → detail pesanan, surat jalan → Logistik.
+ * G7-L5 — tab sendiri di hub Pajak (dulu di bawah daftar Faktur Keluaran). Tiga tabel sebab jadi satu tabel dengan kolom
+ * dan saringan "Sebab"; jurnal yang belum terjelaskan ikut sebagai baris (klik = buka jurnalnya).
  */
+const BELUM = "belum_terjelaskan";
 const SEBAB = [
   { key: "surat_jalan_tanpa_faktur", label: "Surat jalan tanpa faktur",
     hint: "PPN sudah dijurnal saat barang keluar, faktur terbit untuk sumber ini di masa ini belum ada atau kurang." },
@@ -25,6 +39,13 @@ const SEBAB = [
     hint: "Faktur (atau dokumen retur) masa ini lebih besar dari jurnal PPN sumbernya di masa ini." },
   { key: "retur_tanpa_dokumen", label: "Retur tanpa dokumen pajak",
     hint: "PPN dibalik nota kredit, dokumen pajak returnya belum terbit." },
+  { key: BELUM, label: "Belum terjelaskan", hint: "Jurnal PPN tanpa dokumen sumber di masa ini (mis. jurnal manual)." },
+];
+const LABEL_SEBAB = Object.fromEntries(SEBAB.map((s) => [s.key, s.label]));
+const KOLOM_CSV = [
+  { header: "Sebab", get: (r) => LABEL_SEBAB[r.sebab] }, { key: "sumber", header: "Sumber" },
+  { key: "gl_ppn", header: "PPN di jurnal", type: "num" }, { key: "doc_ppn", header: "PPN di dokumen", type: "num" },
+  { key: "amount", header: "Selisih", type: "num" },
 ];
 const JENIS = { pesanan: "Pesanan", surat_jalan: "Surat jalan", retur: "Nota kredit", antar_pt: "Antar-PT",
   retur_antar_pt: "Retur antar-PT" };
@@ -36,7 +57,7 @@ function sumberTeks(r) {
   return r.label || JENIS[r.jenis] || "—";
 }
 
-export default function TaxOutputRecon({ canRebuild = false }) {
+export default function TaxOutputRecon({ currentUser, canRebuild = can(currentUser?.permissions, "tax_invoice", "create") }) {
   const { selectedEntity } = useEntityScope();
   const nav = useAppNav();
   const satuPt = !!selectedEntity && selectedEntity !== "all";
@@ -47,6 +68,7 @@ export default function TaxOutputRecon({ canRebuild = false }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [cari, setCari] = useState("");   // saring baris sebab menurut nomor pesanan / surat jalan / nota
+  const [sebab, setSebab] = useState("");
   const rebuildIntent = useIntentKey("fktb");
 
   const load = useCallback(async () => {
@@ -92,132 +114,75 @@ export default function TaxOutputRecon({ canRebuild = false }) {
     focus_type: "journal_entry", focus_id: j.id, number: j.number });
 
   const belum = Number(data?.unexplained || 0);
+  const semua = useMemo(() => [
+    ...SEBAB.flatMap((s) => (data?.causes?.[s.key] || []).map((r, i) => ({ ...r, kunci: `${s.key}-${i}`, sebab: s.key, sumber: sumberTeks(r) }))),
+    ...(data?.unexplained_journals || []).map((j) => ({ kunci: j.id, sebab: BELUM, sumber: [j.number, j.description].filter(Boolean).join(" · "),
+      jurnal: j, gl_ppn: j.amount, doc_ppn: 0, amount: j.amount })),
+  ], [data]);
+  const kata = cari.trim().toLowerCase();
+  const rows = semua.filter((r) => (!sebab || r.sebab === sebab) && (!kata || r.sumber.toLowerCase().includes(kata)));
+  const { pageRows, pager } = usePagedRows(rows, { pageSize: 20, testId: "fkt-recon-pager" });
+  const bukaBaris = (r) => (r.jurnal ? bukaJurnal(r.jurnal) : buka(r));
+
   return (
-    <div className="section-card" data-testid="fkt-recon">
-      <div className="section-head">
-        <div className="flex min-w-0 items-center gap-2">
-          <Scale size={16} className="shrink-0 text-kn-action" aria-hidden="true" />
-          <h2 className="text-fs-14 font-bold">Pencocokan PPN keluaran</h2>
-        </div>
-        <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="fkt-recon-refresh"
-          onClick={load} disabled={loading || !satuPt}>
-          <RefreshCw size={13} className={loading ? "animate-spin" : ""} aria-hidden="true" /> Muat ulang
-        </button>
-      </div>
-      <div className="section-body space-y-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="flex flex-col gap-1 text-fs-12 text-kn-text-2">
-            Masa pajak
-            <KNMonthPicker data-testid="fkt-recon-period" value={period} onChange={(v) => setPeriod(v || "")}
-              placeholder="Pilih masa" />
-          </div>
-          {data && (
-            <label className="flex flex-col gap-1 text-fs-12 text-kn-text-2">
-              Cari sumber
-              <input type="search" data-testid="fkt-recon-search" className="field" value={cari}
-                placeholder="Nomor pesanan, surat jalan, nota" onChange={(e) => setCari(e.target.value)} />
-            </label>
-          )}
-          {canRebuild && satuPt && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="fkt-recon-rebuild"
-                onClick={rebuild} disabled={busy}>
-                <Wand2 size={13} aria-hidden="true" /> Bangun ulang draf masa ini
-              </button>
-              <span className="text-fs-12 text-kn-text-2">Draf yang dibuang tidak dibuat ulang.</span>
-            </div>
-          )}
-        </div>
-        {!satuPt && (
-          <p className="text-fs-12 text-kn-text-2" data-testid="fkt-recon-pilih-pt">
-            Pilih satu PT di bilah atas untuk melihat pencocokan PPN keluaran (mode Semua PT hanya untuk melihat daftar).
-          </p>
-        )}
-        <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fkt-recon-error" />
-        {note && <p className="text-fs-12 text-kn-text-2" data-testid="fkt-recon-note">{note}</p>}
-        {satuPt && loading && !data && <p className="text-fs-12 text-kn-text-2">Memuat…</p>}
-        {data && (
+    <div data-testid="fkt-recon">
+      <PageHeader title="Pencocokan PPN Keluaran" testId="fkt-recon-header"
+        help="PPN di faktur dan dokumen retur dibandingkan dengan PPN di buku besar untuk satu PT dan satu masa. Selisih dirinci per sebab; klik baris untuk membuka dokumennya. Draf yang dibuang tidak dibuat ulang." />
+      <ListToolbar testId="fkt-recon-bilah" count={data ? `${rows.length} baris perlu dicek` : ""}
+        actions={(
           <>
-            <MetricRow testId="fkt-recon-angka" items={[
-              { label: "PPN di faktur", value: formatCurrency(data.faktur_ppn) },
-              { label: "PPN di dokumen retur", value: formatCurrency(data.retur_ppn) },
-              { label: "PPN di buku besar", value: formatCurrency(data.gl_ppn),
-                hint: `Akun ${(data.accounts || []).join(", ")}` },
-              { label: "Selisih", value: formatCurrency(data.difference),
-                hint: "Buku besar − (faktur − dokumen retur)" },
-            ]} />
-            {SEBAB.map((s) => {
-              const semua = data.causes?.[s.key] || [];
-              const kata = cari.trim().toLowerCase();
-              const rows = kata ? semua.filter((r) => sumberTeks(r).toLowerCase().includes(kata)) : semua;
-              if (!semua.length) return null;
-              return (
-                <section key={s.key} data-testid={`fkt-recon-${s.key}`}>
-                  <h3 className="text-fs-13 font-semibold">
-                    {s.label} ({kata ? `${rows.length} dari ${semua.length}` : semua.length})
-                  </h3>
-                  <p className="text-fs-12 text-kn-text-2">{s.hint}</p>
-                  <div className="mt-1 overflow-x-auto rounded-md border border-kn-divider">
-                    <table className="data-table head-wrap">
-                      <thead>
-                        <tr>
-                          <th>Sumber</th>
-                          <th className="text-right">PPN di jurnal</th>
-                          <th className="text-right">PPN di dokumen</th>
-                          <th className="text-right">Selisih</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.length === 0 && (
-                          <tr><td colSpan={4} className="py-3 text-center text-kn-text-2">Tidak ada sumber yang cocok dengan pencarian.</td></tr>
-                        )}
-                        {rows.map((r, i) => (
-                          <tr key={`${s.key}-${i}`}>
-                            <td>
-                              <span className="block text-fs-12 text-kn-text-2">{JENIS[r.jenis] || "Sumber"}</span>
-                              {r.order_id ? (
-                                <button type="button" className="link-button whitespace-nowrap" onClick={() => buka(r)}>
-                                  {sumberTeks(r)}
-                                </button>
-                              ) : <span>{sumberTeks(r)}</span>}
-                            </td>
-                            <td className="text-right tabular-nums">{formatCurrency(r.gl_ppn)}</td>
-                            <td className="text-right tabular-nums">{formatCurrency(r.doc_ppn)}</td>
-                            <td className="text-right tabular-nums font-semibold">{formatCurrency(r.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              );
-            })}
-            {SEBAB.every((s) => !(data.causes?.[s.key] || []).length) && belum === 0 && (
-              <p className="flex items-center gap-1 text-fs-12 text-kn-success-text" data-testid="fkt-recon-cocok">
-                <CheckCircle2 size={13} aria-hidden="true" /> Faktur, dokumen retur, dan buku besar cocok untuk masa ini.
-              </p>
+            {data && semua.length > 0 && (
+              <ExportMenu testId="fkt-recon-unduh" label="pencocokan PPN"
+                legacyCsv={() => downloadCsv(csvFilename("pencocokan-ppn-keluaran", period), buildCsv(rows, KOLOM_CSV))} />
             )}
-            <div data-testid="fkt-recon-belum"
-              className={`rounded-md px-3 py-2 text-fs-13 ${belum !== 0 ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-neutral-soft text-kn-text-2"}`}>
-              <span className="flex flex-wrap items-center gap-1">
-                {belum !== 0 && <AlertTriangle size={13} aria-hidden="true" />}
-                Belum terjelaskan: <b className="whitespace-nowrap tabular-nums">{formatCurrency(belum)}</b>
-              </span>
-              {(data.unexplained_journals || []).length > 0 && (
-                <ul className="mt-1 list-disc pl-5 text-fs-12">
-                  {data.unexplained_journals.map((j) => (
-                    <li key={j.id}>
-                      <button type="button" className="link-button" onClick={() => bukaJurnal(j)}>{j.number}</button>
-                      {" "}{j.description || ""} · <span className="whitespace-nowrap">{formatCurrency(j.amount)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            {canRebuild && satuPt && (
+              <Button icon={Wand2} sibuk={busy} onClick={rebuild} testId="fkt-recon-rebuild">Bangun ulang draf masa ini</Button>
+            )}
           </>
-        )}
-      </div>
+        )}>
+        <KNMonthPicker data-testid="fkt-recon-period" value={period} onChange={(v) => setPeriod(v || "")} placeholder="Pilih masa" className="!w-[170px]" />
+        <SearchInput testId="fkt-recon-search" value={cari} onChange={setCari} placeholder="Cari pesanan, surat jalan, atau nota" />
+        <FilterSelect testId="fkt-recon-sebab" ariaLabel="Sebab selisih" value={sebab} onChange={setSebab}
+          options={[{ key: "", label: "Semua sebab" }, ...SEBAB.map((s) => ({ key: s.key, label: s.label,
+            count: data ? semua.filter((r) => r.sebab === s.key).length : undefined }))]} />
+      </ListToolbar>
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="fkt-recon-error" />
+      <OkNotice message={note} onDismiss={() => setNote("")} testId="fkt-recon-note" />
+      {!satuPt ? (
+        <EmptyState title="Pilih satu PT dulu." text="Pencocokan dihitung per PT. Pilih satu PT di bilah atas untuk melihatnya." testId="fkt-recon-pilih-pt" />
+      ) : (
+        <>
+          {data && (
+            <div className="mb-3">
+              <MetricRow testId="fkt-recon-angka" items={[
+                { label: "PPN di faktur", value: formatCurrency(data.faktur_ppn) },
+                { label: "PPN di dokumen retur", value: formatCurrency(data.retur_ppn) },
+                { label: "PPN di buku besar", value: formatCurrency(data.gl_ppn), hint: `Akun ${(data.accounts || []).join(", ")}` },
+                { label: "Selisih", value: formatCurrency(data.difference), hint: "Buku besar dikurangi faktur dan retur" },
+              ]} />
+              <p data-testid="fkt-recon-belum" className={`mt-2 flex items-center gap-1.5 text-fs-13 ${belum !== 0 ? "text-kn-warning-text" : "text-kn-text-2"}`}>
+                {belum !== 0 ? <AlertTriangle size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
+                <span>{belum !== 0 ? "Belum terjelaskan: " : "Semua selisih sudah terjelaskan: "}<b className="tabular-nums">{formatCurrency(belum)}</b></span>
+              </p>
+            </div>
+          )}
+          <ResponsiveTable testId="fkt-recon-table" rows={pageRows} rowKey="kunci" loading={loading} what="baris selisih"
+            filtered={Boolean(kata || sebab)} onReset={() => { setCari(""); setSebab(""); }} onRowClick={bukaBaris}
+            empty={kata || sebab ? "Tidak ada sumber yang cocok." : (
+              <EmptyState title="Faktur, dokumen retur, dan buku besar cocok." text="Tidak ada yang perlu dicek untuk masa ini." testId="fkt-recon-cocok" />
+            )}
+            columns={[
+              { key: "sumber", header: "Sumber", mobile: "title", lebar: 380,
+                render: (r) => (r.order_id || r.jurnal ? <span className="font-bold text-kn-action">{r.sumber}</span> : r.sumber) },
+              { key: "sebab", header: "Sebab", mobile: "subtitle",
+                render: (r) => <span title={SEBAB.find((s) => s.key === r.sebab)?.hint}>{LABEL_SEBAB[r.sebab]}</span> },
+              { key: "gl_ppn", header: "PPN di jurnal", align: "right", render: (r) => formatCurrency(r.gl_ppn) },
+              { key: "doc_ppn", header: "PPN di dokumen", align: "right", render: (r) => formatCurrency(r.doc_ppn) },
+              { key: "amount", header: "Selisih", align: "right", mobile: "amount", render: (r) => <b>{formatCurrency(r.amount)}</b> },
+            ]}
+            footer={pager} />
+        </>
+      )}
     </div>
   );
 }
-

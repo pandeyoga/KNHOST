@@ -168,7 +168,8 @@ test("Store credit & Faktur Pajak: pop-up baku; saringan status Faktur = FilterC
   const { host: h3 } = await mount(<TaxInvoices currentUser={{ role: "admin", permissions: { tax_invoice: ["*"] } }} />);
   expect(q(h3, "fkt-filter").value).toBe("all");                // saringan status = dropdown (dulu chip aktif)
   expect(h3.querySelector(".tab-bar")).toBeNull();
-  await click(q(h3, "fkt-cancel-f1"));
+  await click(q(h3, "fkt-menu-f1"));                            // G7-L5 — aksi lain = satu menu
+  await click(document.body.querySelector('[data-testid="fkt-cancel-f1"]'));
   expectStdDialog(h3, "fkt-modal");
   expect(q(h3, "fkt-modal-submit").className).toMatch(/danger-button/);
   await click(q(h3, "fkt-modal-submit"));                       // alasan kosong → galat DI DALAM pop-up

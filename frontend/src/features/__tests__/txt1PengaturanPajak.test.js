@@ -123,9 +123,7 @@ test("Faktur Keluaran: status ikon+teks, lencana data belum lengkap, rincian atu
   expect(pill.className).toMatch(/status-pill/);
   expect(pill.querySelector("svg")).not.toBeNull();             // ikon + teks + warna
   expect(q("fkt-incomplete-f1").textContent).toMatch(/Data pajak belum lengkap/);
-  expect(q("fkt-table").className).toMatch(/data-table head-wrap/);
-  expect(document.body.querySelector("th.col-sticky-end")).not.toBeNull();
-  await click(q("fkt-detail-f1"));
+  await click(q("fkt-row-f1"));                                 // G7-L5 — klik baris = rincian
   expect(q("fkt-detail").getAttribute("role")).toBe("dialog");
   expect(q("fkt-rule-tarif").textContent).toMatch(/12%/);
   expect(q("fkt-rule-faktor").textContent).toMatch(/11\/12/);
@@ -142,7 +140,7 @@ test("Faktur lama tanpa potret: rincian menulis aturan lama", async () => {
     customer_npwp: "01.234.567.8-901.000" }] });
   await mount(<TaxInvoices currentUser={{ role: "admin", permissions: { tax_invoice: ["view"] } }} />);
   expect(q("fkt-incomplete-f1")).toBeNull();
-  await click(q("fkt-detail-f1"));
+  await click(q("fkt-row-f1"));
   expect(q("fkt-detail-rules-lama").textContent).toMatch(/tarif 12%/);
   expect(q("fkt-detail-buyer").textContent).toMatch(/NPWP 01\.234/);
 });

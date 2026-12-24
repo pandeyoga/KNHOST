@@ -158,8 +158,8 @@ describe("PK-40 — masa pajak di Pusat Pajak", () => {
     routeGet({ "/tax/summary": SUMMARY, "/tax/periods": [] });
     await mount(<TaxCenterView currentUser={MGR} selectedEntity="ent_ksc" />);
     const gl = q("tax-kpi-keluaran-gl").textContent.replace(/ /g, " ");
-    expect(gl).toContain("Menurut buku besar Rp 6.601.000");
-    expect(q("tax-kpi-keluaran-gl-selisih").textContent.replace(/ /g, " ")).toContain("Selisih -Rp 1.000");
+    expect(gl).toBe("Rp 6.601.000");
+    expect(q("tax-kpi-keluaran-gl-selisih").textContent.replace(/ /g, " ")).toBe("-Rp 1.000");
     expect(q("tax-kpi-keluaran-gl-selisih").getAttribute("title")).toBe(SUMMARY.ppn.selisih_note);
     expect(q("tax-kpi-masukan-gl")).not.toBeNull();
     expect(q("tax-kpi-masukan-gl-selisih")).toBeNull();
