@@ -29,10 +29,10 @@ const jumlahBarang = (o) => {
   return Object.entries(per).map(([u, n]) => `${formatQty(n)} ${u}`).join(", ");
 };
 /** Nilai yang berlaku; nilai awalnya disebut bila berbeda. */
-const nilaiTeks = (o) => (nilaiPesanan(o) > 0 || o.nilai?.keterangan ? (
+const nilaiTeks = (o) => (nilaiPesanan(o) > 0 || o.nilai?.grand_total_before ? (
   <>
     <span data-testid={`special-order-total-${o.id}`}>{formatCurrency(nilaiPesanan(o))}</span>
-    {o.nilai?.keterangan && <span className="ml-auto block max-w-[170px] whitespace-normal text-fs-12 font-normal text-kn-text-2">{o.nilai.keterangan}</span>}
+    {o.nilai?.grand_total_before > 0 && <span className="block whitespace-nowrap text-fs-12 font-normal text-kn-text-2">Semula {formatCurrency(o.nilai.grand_total_before)}</span>}
   </>) : "—");
 
 const kolom = (idDitutup) => [

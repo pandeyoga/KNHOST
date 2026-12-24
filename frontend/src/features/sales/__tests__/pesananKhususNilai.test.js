@@ -47,9 +47,9 @@ test("rincian: jumlah, nilai, dan keterangan mengikuti hitungan server; barang b
 
 test("daftar barang: nilai tiap barang, yang batal dan yang ditutup berketerangan", async () => {
   await pasang(<SpecialOrderItemsPanel order={OD} />);
-  expect(q("special-order-item-value-1").textContent).toContain("2.216.000");
-  expect(q("special-order-item-value-1").textContent).toContain("Sisa ditutup");
-  expect(q("special-order-item-value-2").textContent).toBe("Batal, semula 40 yard");
+  expect(q("special-order-item-1-value").textContent).toContain("2.216.000");
+  expect(q("special-order-item-1-value").textContent).toContain("Sisa ditutup");
+  expect(q("special-order-item-2-value").textContent).toBe("Batal, semula 40 yard");
 });
 
 test("pratinjau: barang batal bertanda, nilai baris terisi, totalnya sama dengan pesanan penjualan", async () => {
@@ -108,7 +108,8 @@ test("daftar dan HP: jumlah, nilai, dan total memakai yang berlaku, bukan nilai 
   const baris = q("special-order-row-o1").textContent;
   expect(q("special-order-total-o1").textContent).toContain("2.459.760");
   expect(baris).toContain("88,64 yard");
-  expect(baris).toContain("Semula Rp 2.775.000");
+  expect(baris.replace(/\u00a0/g, " ")).toContain("Semula Rp 2.775.000");
+  expect(baris).not.toContain("PPN");
   expect(baris).not.toContain("2.500.000");
   expect(q("m-od-item-0-value").textContent).toContain("2.216.000");
   expect(q("m-od-final-price").textContent).toContain("total Rp 2.216.000".replace(" 2", "\u00a02"));
