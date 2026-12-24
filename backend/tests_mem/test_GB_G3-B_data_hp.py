@@ -113,7 +113,8 @@ async def test_retur_tanpa_nomor_roll_dicatat_sampai_oleh_petugas_gudang(klien, 
     dasar = {"entity_id": KSC, "status": "approved", "order_id": "", "customer_name": "Toko HPD", "created_at": now_iso()}
     barang = {"product_id": "prod_hpd1", "product_name": "Kain HPD 1", "quantity_returned": 12.0, "unit": "yard"}
     await db.sales_returns.insert_many([{**dasar, "id": "sret_hpd_tanpa", "number": "SRET-HPD1", "items": [{**barang, "roll_ids": []}]},
-                                        {**dasar, "id": "sret_hpd_roll", "number": "SRET-HPD2", "items": [{**barang, "roll_ids": ["rl-x"]}]}])
+                                        {**dasar, "id": "sret_hpd_roll", "number": "SRET-HPD2", "items": [{**barang, "roll_ids": ["rl-x"]}]},
+                                        {**dasar, "id": "sret_hpd_campur", "number": "SRET-HPD3", "items": [{**barang, "roll_ids": []}, {**barang, "roll_ids": ["rl-y"]}]}])
 
     async def tandai(rid, apa):
         return await klien.post(f"/api/sales-returns/{rid}/milestone", json={"milestone": apa}, headers=uji["staf"])
@@ -121,5 +122,7 @@ async def test_retur_tanpa_nomor_roll_dicatat_sampai_oleh_petugas_gudang(klien, 
         r = await tandai("sret_hpd_tanpa", apa)
         assert r.status_code == 200, r.text
     assert (await db.sales_returns.find_one({"id": "sret_hpd_tanpa"}))["goods_arrived_at"]
+    assert (await tandai("sret_hpd_tanpa", "goods_arrived")).status_code == 403        # tanggal yang sudah tercatat tidak ditimpa petugas
     assert (await tandai("sret_hpd_roll", "goods_arrived")).status_code == 403          # ada nomor rollnya: lewat pindai
+    assert (await tandai("sret_hpd_campur", "goods_arrived")).status_code == 403        # campuran: roll bernomornya dipindai, tanggalnya ikut terisi
     assert (await tandai("sret_hpd_tanpa", "shipped_to_customer")).status_code == 403    # kirim pengganti bukan kedatangan

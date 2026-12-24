@@ -131,6 +131,15 @@ test("terima retur: roll dalam kiriman dicatat tiba; barang lama tanpa nomor rol
   expect(mockPost.mock.calls.map(([u, d]) => [u, d.milestone])).toEqual([["/api/sales-returns/rt2/milestone", "shipped_to_store"], ["/api/sales-returns/rt2/milestone", "goods_arrived"]]);
 });
 
+test("terima retur campuran: petugas gudang memindai roll yang bernomor, tidak bisa mencatat semuanya sampai sekaligus", async () => {
+  const r3 = { id: "rt3", number: "SRET-3", status: "approved", customer_name: "Toko C", roll_locations: {},
+    items: [{ product_name: "Voile", unit: "yard", quantity_returned: 12 }, { product_name: "Katun", unit: "yard", roll_ids: ["r1"], roll_nos: { r1: "RL-1" }, roll_qtys: { r1: 20 } }] };
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Gudang Retur" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1"] };
+  jawab["/api/sales-returns"] = [r3]; jawab["/api/sales-returns/rt3"] = r3;
+  await pasang(staf, { initialTab: "terima-retur" }); await klik("hp-retur-terima-rt3");
+  expect(q("hp-retur-sampai")).toBeNull(); expect(teks("hp-retur-tanpa-nomor")).toContain("Pindai roll yang bernomor"); expect(q("hp-retur-roll-RL-1")).not.toBeNull();
+});
+
 test("transfer: gudang asal tidak diminta menerima barang yang dikirimnya; yang menerima gudang tujuannya", async () => {
   jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }, { id: "w2", name: "Kanda" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w2"] };
   const t = { id: "tr9", code: "TRF-9", status: "dispatched", source_warehouse_id: "w2", dest_warehouse_id: "w1", source_warehouse_name: "Kanda", dest_warehouse_name: "Woven", items: [] };
