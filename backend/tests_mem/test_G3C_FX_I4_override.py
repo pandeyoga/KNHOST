@@ -8,6 +8,7 @@ pemegang `order.approve_price_edit` (sudah ber-prasyarat).
 """
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 
 import pytest
@@ -50,8 +51,10 @@ async def test_G3C_FX_I4_U1_override_non_harga_boleh(klien, db, kepala_admin, ak
     me = (await klien.get("/api/auth/me", headers=h)).json()["permissions"]
     assert "override" in me["order"], "izin efektif tetap memuat override (bukan izin harga)"
     sid = await _so(db)
+    from services.book_date import tanggal_buku
+    kirim = (dt.date.fromisoformat(tanggal_buku()) + dt.timedelta(days=5)).isoformat()   # tanggal lampau ditolak server
     r = await klien.post(f"/api/sales-orders/{sid}/override", headers=h,
-                         json={"header": {"notes": "Kirim pagi, hubungi PIC dulu", "delivery_date": "2026-12-05"},
+                         json={"header": {"notes": "Kirim pagi, hubungi PIC dulu", "delivery_date": kirim},
                                "note": "koreksi catatan kirim"})
     assert r.status_code == 200, r.text
     assert {c["field"] for c in r.json()["changes"]} >= {"notes", "delivery_date"}

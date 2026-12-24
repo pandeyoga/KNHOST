@@ -2,7 +2,8 @@
 `customer_dormancy`, antrean meja Admin Sales `toko_tanpa_belanja`. Lingkungan B (database tiruan).
 
 "Hari ini" disuntik lewat `hari_ini` untuk pemanggilan layanan (2026-12-11, batas 60). Tes lewat HTTP memakai tanggal
-buku sungguhan, jadi tokonya dibuat cukup lama (hari ≥ batas tidak bergantung jam) atau baru belanja (tidak tanpa belanja).
+buku, yang dibekukan sepuluh hari sesudahnya (2026-12-21): "baru belanja 10 Des" tidak berubah jadi tanpa belanja, dan
+hari yang dihitung saat dibaca (U8: 70) tetap berbeda dari angka saat kasus dibuka (60).
 Tanggal `YYYY-MM-DD` di `owner_since`/`created_at` pembantu dibaca pukul 10.00 WIB hari itu.
 """
 from __future__ import annotations
@@ -11,6 +12,7 @@ import itertools
 
 import pytest
 
+from pembantu import hari_ini_tetap
 from pembantu_plg import pelanggan, riwayat
 
 pytestmark = pytest.mark.anyio
@@ -19,6 +21,12 @@ KSC, KANDA = "ent_ksc", "ent_kanda"
 HARI = "2026-12-11"
 PETUGAS = {"id": "usr_mgr_plb6", "name": "Manajer PLB6"}
 _URUT = itertools.count(30)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _hari_ini_tetap():
+    with hari_ini_tetap("2026-12-21"):
+        yield
 
 
 async def _setel(klien, h, key, value, scope_id):
