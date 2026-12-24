@@ -43,6 +43,9 @@ SHIP = "fact_shipment_sales"
 COLL = "fact_collections"
 STATE_IDS = (SHIP, COLL)
 BATCH = 200
+#: G5-A — versi bentuk baris omzet (isian kota, saluran, warna, sample untuk dasbor penjualan). Naik → dibangun ulang penuh
+#: oleh tugas terjadwal, tidak di dalam permintaan pengguna.
+SKEMA = 2
 EPS = 0.005
 #: Jurnal yang membentuk omzet di buku (INV-KM-1). Antar-PT, jurnal manual, dan penutup berjenis sumber lain.
 REVENUE_SOURCES = ("shipment_revenue", "sales_order", "sales_return", "amendment_credit_note")
@@ -111,13 +114,16 @@ def _item_index(so: Dict[str, Any], item: Optional[Dict[str, Any]]) -> Optional[
 def _ship_rows(kind: str, src_id: str, src_no: str, so: Dict[str, Any], customer: Dict[str, Any],
                attrs: List[Tuple[str, float]], item: Optional[Dict[str, Any]], line_idx: Optional[int], *, net: float,
                qty: float, cost: float, date_wib: str, gen: str, built: str,
-               values: Optional[Dict[str, Optional[float]]] = None) -> List[Dict[str, Any]]:
+               values: Optional[Dict[str, Optional[float]]] = None,
+               barang: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    from services.analytics_facts import kota_pesanan, saluran
     splits = [sp for _, sp in attrs]
     nets, costs = _split(net, splits), _split(cost, splits)
     vals = values if values is not None else {f: _ratio_value(net, item, f)
                                               for f in ("list_price", "global_price", "floor_price")}
     parts = {f: (_split(v, splits) if v is not None else [None] * len(splits)) for f, v in vals.items()}
     it = item or {}
+    prod = barang or {}
     out = []
     for si, (sales_id, split) in enumerate(attrs):
         out.append({
@@ -128,6 +134,12 @@ def _ship_rows(kind: str, src_id: str, src_no: str, so: Dict[str, Any], customer
             "customer_name": so.get("customer_name") or (customer or {}).get("name") or "",
             "line_idx": line_idx, "sales_id": sales_id, "split": round(split, 6),
             "product_id": it.get("product_id") or "", "sku": it.get("sku") or "", "category": it.get("category") or "",
+            # `category` = kategori pada baris pesanan (penyaring skema insentif, jangan diubah); `product_category` =
+            # kategori untuk dasbor penjualan, dilengkapi dari master barang seperti `fact_sales_lines`.
+            "product_category": it.get("category") or prod.get("category") or "",
+            "product_name": it.get("product_name") or prod.get("name") or "", "color": prod.get("color") or it.get("color") or "",
+            "customer_city": kota_pesanan(so, customer or {}), "channel": saluran(customer or {}),
+            "is_sample": so.get("order_type") == "sample", "base_unit": it.get("base_unit") or it.get("unit") or "",
             "line_code": str(it.get("line_code") or "").lower(), "price_source": it.get("price_source") or "",
             "qty_base": round(qty * split, 4), "net": nets[si],
             "list_value": parts["list_price"][si], "global_value": parts["global_price"][si],
@@ -159,7 +171,8 @@ def _revenue_date_legacy(so: Dict[str, Any]) -> Any:
 def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[str, Dict[str, Any]],
                   shipments: List[Dict[str, Any]], notes: List[Dict[str, Any]], returns: Dict[str, Dict[str, Any]],
                   legacy_date: Optional[str], gen: str = "", built: str = "",
-                  owner_at: Optional[str] = None) -> List[Dict[str, Any]]:
+                  owner_at: Optional[str] = None,
+                  products: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Baris `fact_shipment_sales` satu pesanan (fungsi murni atas dokumen yang sudah dimuat)."""
     from services import gl_service as gl
     from services.customer_service import DEAD_STATUSES
@@ -170,6 +183,10 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
     lines, alloc = _order_net_alloc(so)
     net_order = round(sum(alloc), 2)
     live = so.get("status") not in DEAD_STATUSES and gl.order_grand_total(so) > EPS
+
+    def _barang(x: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        return (products or {}).get((x or {}).get("product_id") or "") or {}
+
     if live and (legacy_date is not None or (not shipments and so.get("status") in gl.REVENUE_STATUSES)):
         d = legacy_date or _date(_revenue_date_legacy(so))
         for li, it in enumerate(lines):
@@ -178,7 +195,8 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
             qty = _f(it.get("base_quantity")) or _f(it.get("quantity"))
             rows += _ship_rows("pesanan_lama", so["id"], so.get("number") or "", so, customer, attrs, it,
                                _item_index(so, it), net=alloc[li], qty=qty,
-                               cost=round(_f(it.get("unit_cost")) * qty, 2), date_wib=d, gen=gen, built=built)
+                               cost=round(_f(it.get("unit_cost")) * qty, 2), date_wib=d, gen=gen, built=built,
+                               barang=_barang(it))
     elif live and shipments:
         done = 0.0
         last = len(shipments) - 1
@@ -194,7 +212,7 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
             qty = _f(sh.get("qty"))
             rows += _ship_rows("kirim", sh["id"], sh.get("shipment_no") or "", so, customer, attrs, it,
                                _item_index(so, it), net=rev, qty=qty, cost=_shipment_cost(sh, it, qty),
-                               date_wib=_date(sh.get("created_at")), gen=gen, built=built)
+                               date_wib=_date(sh.get("created_at")), gen=gen, built=built, barang=_barang(it))
     for cn in notes:
         r = note_row_basis(cn, returns)
         if not r:
@@ -203,7 +221,8 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
         it = gl._order_item_for(so, pids[0]) if len(pids) == 1 else None
         qty = sum(_f(ln.get("quantity")) for ln in cn.get("lines") or []) if it else 0.0
         rows += _ship_rows(r["kind"], cn["id"], cn.get("number") or "", so, customer, attrs, it,
-                           None, net=-r["net"], qty=-qty, cost=-r["cost"], date_wib=r["date"], gen=gen, built=built)
+                           None, net=-r["net"], qty=-qty, cost=-r["cost"], date_wib=r["date"], gen=gen, built=built,
+                           barang=_barang(it))
     return rows
 
 
@@ -301,7 +320,12 @@ async def _context(orders: List[Dict[str, Any]]) -> Dict[str, Any]:
     ids = [o["id"] for o in orders]
     cids = list({o.get("customer_id") for o in orders if o.get("customer_id")})
     customers = {c["id"]: c for c in await db.customers.find(
-        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1}).to_list(None)}
+        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "city": 1,
+                                "segment": 1, "type": 1}).to_list(None)}
+    pids = list({it.get("product_id") for o in orders for it in (o.get("items") or [])
+                 if isinstance(it, dict) and it.get("product_id")})
+    products = {p["id"]: p for p in await db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1, "color": 1, "category": 1}).to_list(None)}
     users = {u["id"]: u for u in await db.users.find({}, {"_id": 0, "id": 1, "name": 1, "role": 1}).to_list(None)}
     ships: Dict[str, List[Dict[str, Any]]] = {}
     async for s in db.shipments.find({"order_id": {"$in": ids}, "status": {"$nin": list(gl.SHIPMENT_DEAD)}},
@@ -321,7 +345,7 @@ async def _context(orders: List[Dict[str, Any]]) -> Dict[str, Any]:
     receipts = {r["id"]: r for r in await db.ar_receipts.find(
         {"id": {"$in": rc_ids}}, {"_id": 0, "id": 1, "used_deposit": 1, "allocations": 1}).to_list(None)} if rc_ids else {}
     from services.atribusi_sales import pemilik_tanggal_pesanan
-    return {"customers": customers, "users": users, "ships": ships, "notes": notes, "returns": returns,
+    return {"customers": customers, "users": users, "products": products, "ships": ships, "notes": notes, "returns": returns,
             "legacy": legacy, "receipts": receipts, "pemilik": await pemilik_tanggal_pesanan(orders)}
 
 
@@ -339,7 +363,7 @@ async def rows_for(orders: List[Dict[str, Any]], gen: str = "") -> Tuple[List[Di
         ship_rows += shipment_rows(o, customer=cust, users=ctx["users"], shipments=ctx["ships"].get(o["id"], []),
                                    notes=ctx["notes"].get(o["id"], []), returns=ctx["returns"],
                                    legacy_date=ctx["legacy"][o["id"]] if o["id"] in ctx["legacy"] else None,
-                                   gen=gen, built=built, owner_at=pemilik)
+                                   gen=gen, built=built, owner_at=pemilik, products=ctx["products"])
         coll_rows += collection_rows(o, customer=cust, users=ctx["users"], receipts=ctx["receipts"], gen=gen,
                                      built=built, owner_at=pemilik)
     return ship_rows, coll_rows
@@ -448,7 +472,7 @@ async def rebuild(date_from: Optional[str] = None, entity_id: Optional[str] = No
             for name in (SHIP, COLL):
                 await db[name].delete_many({**ent, "build_gen": {"$ne": gen}})
         await _mark(started, last_rebuild_at=now_iso(), last_rebuild_from=date_from or "",
-                    last_rebuild_entity=entity_id or "")
+                    last_rebuild_entity=entity_id or "", **({} if date_from or entity_id else {"skema": SKEMA}))
     except Exception as exc:
         for sid in STATE_IDS:
             await db.ai_fact_state.update_one({"id": sid}, {"$set": {
@@ -507,7 +531,8 @@ async def ensure_fresh(max_age_seconds: int = 60) -> str:
 
 async def job_incentive_fact_sync() -> Dict[str, Any]:
     from services.incentive_definitions import current_definition
-    res = await sync()
+    st = await db.ai_fact_state.find_one({"id": SHIP}, {"_id": 0, "skema": 1}) or {}
+    res = await (sync() if st.get("skema") == SKEMA else rebuild())   # G5-A — isian baris bertambah → bangun ulang sekali
     for e in await db.business_entities.find({}, {"_id": 0, "id": 1}).to_list(None):   # potret versi definisi PT
         await current_definition(e["id"])
     return {"scanned": res["orders"], "created": 0,

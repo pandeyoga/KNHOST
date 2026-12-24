@@ -290,11 +290,16 @@ async def _owner_map(customer_ids: Set[str]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+#: G5-A — pesanan tanpa rincian barang kini punya satu baris di tabel fakta (angka Pesanan); capaian insentif tetap tidak
+#: menghitungnya, sama seperti sebelumnya (nilai insentif tidak diubah).
+TANPA_BARIS_KOSONG = {"tanpa_rincian": {"$ne": True}}
+
+
 async def _baris_pesanan(entity_id: str, a: str, z: str, dasar: str) -> List[Dict[str, Any]]:
     """Baris `fact_sales_lines` untuk dasar omzet `pesanan` (tanggal pesanan) atau `lunas` (tanggal lunas terakhir)."""
     if dasar == "pesanan":
         return [r async for r in db.fact_sales_lines.find(
-            {"entity_id": entity_id, "is_live": True, "date_wib": {"$gte": a, "$lte": z}}, _PROJ_LINE)]
+            {"entity_id": entity_id, "is_live": True, "date_wib": {"$gte": a, "$lte": z}, **TANPA_BARIS_KOSONG}, _PROJ_LINE)]
     last: Dict[str, str] = {}
     async for r in db.fact_collections.find({"entity_id": entity_id, "settles_order": True},
                                             {"_id": 0, "so_id": 1, "date_wib": 1}):
@@ -304,7 +309,7 @@ async def _baris_pesanan(entity_id: str, a: str, z: str, dasar: str) -> List[Dic
     ids = sorted(so for so, d in last.items() if a <= d <= z)
     out: List[Dict[str, Any]] = []
     for i in range(0, len(ids), KELOMPOK):
-        async for r in db.fact_sales_lines.find({"so_id": {"$in": ids[i:i + KELOMPOK]}, "is_live": True}, _PROJ_LINE):
+        async for r in db.fact_sales_lines.find({"so_id": {"$in": ids[i:i + KELOMPOK]}, "is_live": True, **TANPA_BARIS_KOSONG}, _PROJ_LINE):
             r["date_wib"] = last[r["so_id"]]
             out.append(r)
     return out
