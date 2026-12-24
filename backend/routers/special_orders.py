@@ -834,7 +834,7 @@ async def fulfillment_realize(order_id: str, item_key: str, payload: Fulfillment
     od = await _od_or_404(order_id, request)
     from services import special_order_fulfillment as ful
     try:
-        res = await ful.realize(od, item_key, user, payload.warehouse_id)
+        res = await ful.realize(od, item_key, user, payload.warehouse_id, beli_sisa=True)
     except (ValueError, PermissionError) as exc:
         raise _ful_http(exc) from exc
     except HTTPException:

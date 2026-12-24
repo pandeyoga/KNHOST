@@ -8,9 +8,10 @@ import { formatQty } from "../../utils/formatters";
 
 const STATUS = {
   ready: ["Siap direalisasi", "#0058CC", "#EAF2FF"], blocked: ["Belum bisa", "#8A5A00", "#FFF6E0"],
-  realized: ["Terealisasi", "#1B7F4B", "#E9F7EF"], waiting_material: ["Menunggu bahan", "#B45309", "#FFF1E6"],
+  realized: ["Terealisasi", "#1B7F4B", "#E9F7EF"], partial: ["Sebagian dibeli", "var(--kn-warning-text)", "var(--kn-warning-soft)"], waiting_material: ["Menunggu bahan", "#B45309", "#FFF1E6"],
   needs_data: ["Data master kurang", "#B45309", "#FFF1E6"], error: ["Gagal — bisa diulang", "#C0392B", "#FDECEC"],
 };
+const BISA_DIBELI = ["ready", "error", "needs_data", "partial"];   // `partial` = PO-nya dikurangi atau ditutup kurang (G6-A)
 const MODE = { supplier: "Supplier", makloon: "Makloon", both: "Supplier atau makloon", unmapped: "Belum diatur" };
 
 function Pill({ status, testId }) {
@@ -94,14 +95,14 @@ function NeedCard({ n, can, busy, onSave, onRealize, onCancel }) {
       <CancelDocs n={n} can={can} busy={busy} onCancel={onCancel} />
       {/* 23 Okt — SKU baru (belum rilis): realisasi sekaligus merilis ke produksi = wewenang Manajer. Peran lain dulu
           melihat tombol aktif lalu ditolak dengan pesan peran mentah. */}
-      {newSku && ["ready", "error", "needs_data"].includes(n.status) && !can.release && (
+      {newSku && BISA_DIBELI.includes(n.status) && !can.release && (
         <p className="mt-1.5 text-[11px] text-[#8C4A00]" data-testid={`od-ful-wait-release-${n.key}`}>
           SKU baru <b className="font-mono">{n.product_sku}</b> — realisasi oleh Manajer (sekaligus merilis SKU ke produksi).
         </p>
       )}
-      {can.realize && (!newSku || can.release) && ["ready", "error", "needs_data"].includes(n.status) && (
+      {can.realize && (!newSku || can.release) && BISA_DIBELI.includes(n.status) && (
         <button type="button" className="primary-button mt-1.5 !py-1 text-[11px]" disabled={busy} onClick={() => onRealize(n.key)} data-testid={`od-ful-realize-${n.key}`}>
-          {busy ? <Loader2 size={12} className="spin" /> : <PackageCheck size={12} />} {n.status === "ready" ? (newSku ? "Rilis SKU & realisasi pengadaan" : "Realisasi pengadaan") : "Ulangi realisasi"}
+          {busy ? <Loader2 size={12} className="spin" /> : <PackageCheck size={12} />} {n.status === "partial" ? `Beli sisa ${formatQty(n.sisa_beli)} ${n.unit}` : n.status === "ready" ? (newSku ? "Rilis SKU & realisasi pengadaan" : "Realisasi pengadaan") : "Ulangi realisasi"}
         </button>
       )}
     </div>

@@ -163,6 +163,11 @@ async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str)
     from services.vendor_bill_service import sync_po_billing
     updated.update(await sync_po_billing(po_id))
     updated["close_settlement"] = await _pcs.record_on_close(updated, actor["name"])
+    # G6-A — yang tidak jadi datang terbuka lagi di PR & pesanan khususnya, dan perkiraan selesainya dihitung ulang.
+    from services.pr_sourcing_service import samakan_realisasi_po
+    from services.special_order_perkiraan import segarkan_dokumen
+    await samakan_realisasi_po(po_id, actor_name=actor["name"], alasan=reason or "")
+    await segarkan_dokumen(updated)
     return safe_doc(updated)
 
 
@@ -309,5 +314,7 @@ async def cancel_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning("[cancel_purchase_order] PR tidak dilepas: %s", exc)
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(updated_po)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
 
     return safe_doc(updated_po)

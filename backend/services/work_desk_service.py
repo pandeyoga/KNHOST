@@ -1318,6 +1318,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 2b — Cek UI UAT v3 (S13): OD yang harganya sudah dikunci tetapi pengadaan per item belum terealisasi
     # (jalur supplier/makloon belum dipilih atau realisasi gagal). Dulu tidak tampil di meja mana pun.
     from services import special_order_fulfillment as _ful
+    from services.special_order_status import angka as _angka
     od_rows = []
     async for od in db.special_orders.find({**eq, "pricing.locked": True,
                                             "status": {"$nin": ["cancelled", "done", "shipped", "completed"]}}, {"_id": 0}):
@@ -1330,7 +1331,8 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             od_rows.append(_row(ref_type="special_order", ref_id=od["id"], number=od.get("number", ""),
                                 title=od.get("customer_name", "—"),
                                 subtitle=" · ".join(f"{n.get('description') or n['key']}: "
-                                                    + ("pilih jalur" if not n.get("effective_route") else "realisasi")
+                                                    + ("pilih jalur" if not n.get("effective_route") else
+                                                       f"beli sisa {_angka(n['sisa_beli'])} {n['unit']}" if n.get("sisa_beli") else "realisasi")
                                                     for n in todo),
                                 value=0, age_days=_age_days((od.get("pricing") or {}).get("locked_at") or od.get("updated_at")), at=(od.get("pricing") or {}).get("locked_at") or od.get("updated_at"),
                                 badge=f"{len(todo)} item belum diadakan", action="Buka", action_kind="open",
@@ -1346,7 +1348,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # nyata PR = reason/needed_by_date/created_by/preferred_supplier_name/total_est_amount (dulu dibaca nama lain → kosong).
     prs = await db.purchase_requisitions.find(
         {**eq, "$or": [{"status": {"$in": ["draft", "pending_approval"]}},
-                       {"status": "approved", "realization_status": {"$in": ["open", "partial"]}}]},
+                       {"status": "approved", "realization_status": {"$in": ["open", "partially_realized"]}}]},
         {"_id": 0}).to_list(200)
     pr_badge = {"draft": "draf", "pending_approval": "menunggu persetujuan", "approved": "disetujui · belum direalisasi"}
     pr_putus = await _pr_putus_aktor(actor, prs)
