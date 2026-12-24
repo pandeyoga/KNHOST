@@ -15,8 +15,6 @@ import { useAppNav } from "../../context/AppNavContext";
 
 export default function OperationsView({
   data,
-  movements,
-  tasks,
   entities = [],
   selectedEntity = "all",
   onGenerateLabel,

@@ -15,7 +15,6 @@ import { apiErrorText } from "../utils/apiError";
 import { makeCreateCustomer } from "../features/pos/customerCreateAction";
 import { tanyaPilihanLot } from "../features/pos/PilihanLot";
 import useIntentKey from "./useIntentKey";
-import { loadWmsSlice } from "./appSliceLoaders";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
 import { alamatUtama } from "../utils/alamatPelanggan";
@@ -50,7 +49,7 @@ export function useAppActions(state) {
   const {
     user, token, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
     setUser, setToken, setActiveView, setNotice,
-    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions,
+    setData, setTemplates, setUoms, setUsers, setPermissions,
     setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
     setCart, setLastLabel, setPreviewHtml,   // C-1 — setLastDocument tidak dipakai lagi (cetak lewat /pdf/render)
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
@@ -231,9 +230,9 @@ export function useAppActions(state) {
       setSettings(setResp.data || {});
       setPaymentTerms(Array.isArray(termResp.data) ? termResp.data.filter((t) => t.active !== false) : []);
 
-      // FASE E-8 — mutasi/tugas gudang dipagari izin `wms.view` (DS-T8: irisan yang sama dimuat ulang oleh sinyal).
+      // G5-D — mutasi & tugas gudang tidak lagi ikut dimuat di sini (±1 MB tiap masuk): tidak ada layar yang memakainya,
+      // layar gudang memuat datanya sendiri.
       const myPerms = user?.permissions || {};
-      await loadWmsSlice({ permissions: myPerms, setMovements, setTasks });
 
       if (can(myPerms, "user", "view")) {
         // FASE F-6 — SATU izin tidak boleh menarik panggilan yang bukan wewenangnya.

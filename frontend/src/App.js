@@ -53,11 +53,9 @@ function App() {
     viewPreset, handleNavSelect, navigateTo, openDocument, lastFocusRef, backTo, goBack,
   } = useAppNavigation({ role: user?.role, setSidebarOpen });
   const [data, setData] = useState({ products: [], customers: [], orders: [], warehouses: [], metrics: {} });
-  const [movements, setMovements] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [users, setUsers] = useState([]);
   const [uoms, setUoms] = useState([]);
-  const [tasks, setTasks] = useState([]);
   const [permissions, setPermissions] = useState({ matrix: {}, actions: [] });
 
   // Guided Tour state
@@ -155,7 +153,7 @@ function App() {
     user, token, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
     // setters
     setUser, setToken, setActiveView, setNotice,
-    setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions,
+    setData, setTemplates, setUoms, setUsers, setPermissions,
     setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
     setCart, setLastDocument, setLastLabel, setPreviewHtml,
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
@@ -373,8 +371,6 @@ function App() {
             templates={templates}
             permissions={permissions}
             previewHtml={previewHtml}
-            movements={movements}
-            tasks={tasks}
             wmsInitialTab={wmsInitialTab}
             selectedProduct={selectedProduct}
             breakdown={breakdown}
