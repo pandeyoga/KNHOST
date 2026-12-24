@@ -133,7 +133,7 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
             { key: "dipesan", header: "Dipesan", align: "right", render: (r) => q(r.dipesan) },
             ...(makloon + tertahan > 0 ? [{ key: "tertahan", header: "Tertahan", align: "right", render: (r) => (
               <DuaBaris atas={q((r.untuk_makloon || 0) + (r.tidak_bisa_dipesan || 0))} bawah={r.untuk_makloon > 0 ? `${q(r.untuk_makloon)} untuk makloon` : ""} />) }] : []),
-            { key: "akan_datang", header: "Akan datang", align: "right", render: (r) => (
+            { key: "akan_datang", header: "Akan datang", align: "right", mobileWrap: true, render: (r) => (
               <DuaBaris atas={q(r.akan_datang)} bawah={r.akan_datang > 0 ? teksKapan(r) : ""} />) },
           ]} />
       )}
@@ -143,7 +143,7 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
             { key: "nomor", header: "Kedatangan", mobile: "title", render: (r) => (
               <span className="block">{r.nomor || r.keterangan}
                 <span className="block text-fs-12 font-normal text-kn-text-2">{[SUMBER[r.sumber] || r.keterangan, r.nama_kota].join(", ")}</span></span>) },
-            { key: "perkiraan", header: "Perkiraan", wrap: true, lebar: 130, render: teksKapan },
+            { key: "perkiraan", header: "Perkiraan", wrap: true, lebar: 130, mobileWrap: kedatangan.some((k) => k.tahap), render: teksKapan },
             { key: "qty_bebas", header: "Masih bebas", align: "right", mobile: "amount", render: (r) => <b>{q(r.qty_bebas)}</b> },
             { key: "qty_terikat", header: "Untuk pesanan", align: "right", render: (r) => q(r.qty_terikat) },
           ]} />

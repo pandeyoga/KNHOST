@@ -16,6 +16,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu_bsk import gudang, pemasok, uid
+from pembantu_prn import larik_tapis
 from test_GB_G1D_lot import KSC, _kain, _pesan, _toko
 
 pytestmark = pytest.mark.anyio
@@ -75,8 +76,9 @@ async def _putus(klien, h, tid: str, terima: bool) -> None:
     spk = await db.inspections.find_one({"task_id": tid}, {"_id": 0})
     await tugaskan(klien, h, spk["id"])
     for ln in spk["lines"]:
-        r = await klien.post(f"/api/inspections/{spk['id']}/lines/{ln['id']}/inspect", headers=h, json={
-            "part": "md_quality", "color_result": "sesuai", "handfeel_result": "sesuai", "decision": "terima" if terima else "tolak"})
+        with larik_tapis():
+            r = await klien.post(f"/api/inspections/{spk['id']}/lines/{ln['id']}/inspect", headers=h, json={
+                "part": "md_quality", "color_result": "sesuai", "handfeel_result": "sesuai", "decision": "terima" if terima else "tolak"})
         assert r.status_code == 200, r.text
     r = await klien.post(f"/api/inspections/{spk['id']}/finish", headers=h, json={
         "decision": "terima" if terima else "tolak", "remark": "Sesuai pesanan" if terima else "Kain belang di seluruh roll",
