@@ -944,6 +944,14 @@ dengan tombol **Terima karung**, **Turunkan ke BS**, aksi baris **Cetak label** 
 (`bs.approve`). Izin lihat tab = sumber daya `bs` (`bs.view`); nilai buku hanya untuk `costing.view`. Spec:
 `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §13.
 
+## G6-C — Ajukan retur satu alur (24 Des 2026)
+
+Satu form (`features/sales/retur/AjukanRetur.jsx`) untuk komputer dan HP; tidak ada menu baru. Pintu masuknya (izin
+`sales_return.create`): **Retur › Retur Pelanggan** tombol "Ajukan retur" · **jendela pesanan** yang sudah dikirim, tombol
+"Ajukan retur" (pesanannya langsung terpilih) · **HP sales › Lainnya › Retur Penjualan** · **HP sales › kartu/rincian pesanan**.
+Form lama dan layar pemeriksaan awal HP sudah tidak ada. Permintaan toko dan rencana cara kembali tampil di rincian retur dan
+di **Pusat Persetujuan**.
+
 ## RQC — Retur QC dua tahap (17 Des 2026)
 
 Dua tab baru di hub **Retur** (`returns-hub`; kini 5 tab dari maksimum 6, `hubTabs.js`), tanpa menu baru. Hanya berisi data
@@ -954,14 +962,14 @@ retur `flow = "qc2"` (pengaturan `returns.alur_dua_tahap` nyala); retur lama tet
   nominal & PT).
 - **Klaim Pemasok** (`return-claims`; peran admin, manager, sales, sales_admin, finance; syarat `sales_return.view`): daftar
   draf klaim `KRP-`, dialog periksa / Buat retur beli / Tandai diteruskan manual / batal (aksi = `sales_return.post`).
-- Di dalam layar yang ada: **HP sales** › Retur › Buat retur = pemeriksaan awal (pindai QR, foto, hangtag/label, perkiraan),
+- Di dalam layar yang ada: **HP sales** › Retur › Ajukan retur = form ringkas yang sama dengan komputer (G6-C, lihat bawah),
   Ambil barang + tanda terima (Cetak / Kirim WA), Kembalikan ke pelanggan; **Pusat Persetujuan** & detail retur: ringkasan
   pemeriksaan awal, centang "Sudah saya periksa", perkiraan per roll; **detail retur qc2**: pil tahap barang, lokasi &
   pemegang per roll, panel Nasib barang (Terapkan nasib, Tandai hilang); **SPK QC retur**: isian usulan nasib & penyebab;
   **kartu pelanggan**: "Temuan QC retur"; **Beranda Keuangan › Perlu Tindakan**: kelompok "Retur disetujui — proses uang
   pelanggan", "Ongkir retur perlu ditagih", "Draf klaim pemasok menunggu diperiksa"; **Meja Gudang**: antrean barang retur qc2.
 - **Pengaturan › Penjualan › Retur & koreksi dokumen** (`settings-sales`, kelompok `retur-koreksi`, sub-judul baru "Retur: pemeriksaan & kiriman"):
-  `returns.alur_dua_tahap` (bawaan **mati**), `returns.pemeriksaan_foto_min_per_roll` (1), `returns.ongkir_pelanggan_potong_retur`
+  `returns.alur_dua_tahap` (bawaan **nyala** sejak G6-C), `returns.pemeriksaan_foto_min_per_roll` (1), `returns.ongkir_pelanggan_potong_retur`
   (nyala); ubah = `sales_return.policy`.
 
 **Izin baru `sales_return.post`** ("Proses uang retur ke pelanggan (nota kredit, refund, saldo) dan periksa klaim pemasok"):

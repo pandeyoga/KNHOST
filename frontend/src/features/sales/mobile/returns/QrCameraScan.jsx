@@ -6,7 +6,7 @@ const bisaKamera = () => typeof window !== "undefined" && "BarcodeDetector" in w
 /** Pindai QR roll: kamera (BarcodeDetector `qr_code`) bila didukung; selalu ada isian "Ketik nomor roll" + "Cari".
  *  `onCode(kode, cara)` — cara "qr" | "ketik". Kode kamera dikirim mentah (server mem-parsing "Roll …"); ketikan
  *  dibersihkan dari awalan "Roll" (aturan `parse_kode` server) karena layar pindai lain tidak mem-parsing. Dipakai ulang Task 13. */
-export default function QrCameraScan({ onCode, testId = "m-rqc-scan", disabled = false }) {
+export default function QrCameraScan({ onCode, testId = "m-rqc-scan", disabled = false, ketik = true }) {
   const [text, setText] = useState("");
   const [cam, setCam] = useState(false);
   const [camErr, setCamErr] = useState("");
@@ -47,6 +47,7 @@ export default function QrCameraScan({ onCode, testId = "m-rqc-scan", disabled =
   }, [cam]);
 
   const cari = () => { const c = text.trim().replace(/^roll(?=[\s:])[\s:]*/i, "").trim(); if (!c || disabled) return; setText(""); cb.current(c, "ketik"); };
+  if (!ketik && !bisaKamera()) return null;   // kamera saja (layarnya sudah punya kotak cari)
   return (
     <div className="space-y-2" data-testid={testId}>
       {bisaKamera() && !disabled && (
@@ -55,12 +56,12 @@ export default function QrCameraScan({ onCode, testId = "m-rqc-scan", disabled =
         </button>
       )}
       {cam && <video ref={video} muted playsInline className="w-full rounded-lg bg-black" data-testid={`${testId}-video`} />}
-      {camErr && <p className="text-[11.5px] text-[#A8221A]" data-testid={`${testId}-cam-error`}>{camErr}</p>}
-      <div className="flex gap-2">
+      {camErr && <p className="text-fs-12 text-kn-danger-text" data-testid={`${testId}-cam-error`}>{camErr}</p>}
+      {ketik && <div className="flex gap-2">
         <input className="form-input min-w-0 flex-1" placeholder="Ketik nomor roll" value={text} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); cari(); } }} data-testid={`${testId}-input`} />
         <button type="button" className="primary-button flex items-center gap-1 px-4" disabled={disabled || !text.trim()} onClick={cari} data-testid={`${testId}-go`}><Search size={14} /> Cari</button>
-      </div>
+      </div>}
     </div>
   );
 }

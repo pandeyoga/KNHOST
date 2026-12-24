@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ClipboardList, Search, PackageX, ChevronDown, FileEdit, ClipboardCheck, CheckCircle2, PackageSearch, Wallet, RotateCcw } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { StagePill, SubStatusChips } from "../../../components/SoStatusBadges";
-import { hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
+import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
 import { teksAlamat } from "../../../utils/alamatPelanggan";
@@ -28,7 +28,6 @@ const ACTIVE = ["reserved", "waiting_approval", "approved", "confirmed", "partia
 
 // Admin Sales: verifikasi & konfirmasi hanya relevan sebelum barang diproses gudang.
 const PRE_CONFIRM = ["reserved", "waiting_approval", "approved", "waiting_stock"];
-const SHIPPED = ["shipped", "partially_shipped", "dispatched", "delivered", "done"];
 
 // Cek UI UAT v3 (S11) — sample gratis dulu tampil "Belum bayar · Rp 0" + tombol Catat bayar.
 const isFreeSample = (o) => o.sample_billing === "free" || (o.order_type === "sample" && !Number(o.grand_total || 0));
@@ -179,7 +178,7 @@ export default function MobileOrders({ orders = [], loading, onBrowse, onRefresh
                           <Wallet size={14} /> Catat bayar
                         </button>
                       )}
-                      {SHIPPED.includes(o.status) && onReturn && (
+                      {bisaDiretur(o) && onReturn && (
                         <button className="secondary-button flex items-center justify-center gap-1.5 py-2.5 text-[12px]" onClick={() => onReturn(o)} data-testid={`mobile-order-return-${o.id}`}>
                           <RotateCcw size={14} /> Ajukan retur
                         </button>

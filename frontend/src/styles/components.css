@@ -759,6 +759,9 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   .filter-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .filter-chips::-webkit-scrollbar { display: none; }
   .filter-chip { flex-shrink: 0; }
+  /* Chip sebagai ISIAN form (bukan saringan daftar): seluas jari dan turun baris, supaya tidak ada pilihan yang tersembunyi. */
+  .filter-chips.chips-isian { flex-wrap: wrap; overflow-x: visible; gap: 8px; }
+  .chips-isian .filter-chip { min-height: var(--touch-min); padding: 8px 14px; font-size: var(--fs-14); }
 }
 
 /* ── ResponsiveTable — kepala tabel SELALU ada (juga saat memuat/kosong/galat); satu baris teks; di ≤640 px baris ringkas
