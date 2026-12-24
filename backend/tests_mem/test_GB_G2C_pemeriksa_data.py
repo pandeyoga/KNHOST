@@ -134,3 +134,20 @@ async def test_SKM17_angka_pesanan_aktif_sama_dengan_daftar(klien, db, kepala_ad
     j = (await klien.get("/api/sales-orders", headers=h)).json()
     daftar = [o for o in (j if isinstance(j, list) else j["items"]) if o["status"] not in ("done", "cancelled", "expired")]
     assert kini == dulu + 1 == len(daftar)
+
+
+async def test_SKM17_baris_sample_belum_dipotong_bukan_backorder(aplikasi, db, pemeriksa):
+    """Sample dipotong dari roll yang dipindai, tidak dicadangkan. Yang belum dipotong wajib nol; yang lain tetap dinilai."""
+    v, merah = pemeriksa
+    dasar = {"sku": "S1", "base_quantity": 5.0, "reserved_qty": 0.0, "backorder_qty": 0.0}
+
+    def so(n, **baris):
+        return {"id": f"so{n}", "number": f"SOS-{n}", "status": "approved", "entity_id": "ent_ksc", "items": [{**dasar, **baris}]}
+    await db.sales_orders.insert_one(so(1, is_sample=True, sample_cut_status="requested"))
+    await db.sales_orders.insert_one(so(2, is_sample=True, sample_cut_status="cut", reserved_qty=5.0))
+    await v.layer_backorder_invariants(db)
+    assert merah == []
+    await db.sales_orders.insert_many([so(3), so(4, is_sample=True, sample_cut_status="requested", reserved_qty=2.0),
+                                       so(5, is_sample=True, sample_cut_status="cut")])
+    await v.layer_backorder_invariants(db)
+    assert len(merah) == 1 and all(f"SOS-{n}" in merah[0] for n in (3, 4, 5)) and "3 item" in merah[0], merah

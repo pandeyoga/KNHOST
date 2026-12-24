@@ -705,6 +705,10 @@ async def layer_backorder_invariants(db):
             bq = float(it.get("backorder_qty", 0) or 0)
             # SALES REVAMP V2 — Beli per Roll lintas-entitas: qty menunggu transfer antar-entitas.
             ic = float(it.get("intercompany_pending_qty", 0) or 0)
+            # G2-C (SKM-17) — baris sample dipotong dari roll yang dipindai, bukan dicadangkan: sebelum dipotong
+            # reservasi dan backorder-nya WAJIB nol; sesudah dipotong aturan jumlah di bawah tetap berlaku.
+            if it.get("is_sample") and it.get("sample_cut_status") != "cut" and max(abs(rq), abs(bq), abs(ic)) <= 0.01:
+                continue
             if abs(q - (rq + bq + ic)) > EPS:
                 bo1_viol.append((o.get("number", o.get("id")), it.get("sku")))
     if bo1_viol:
