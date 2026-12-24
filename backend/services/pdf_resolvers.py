@@ -745,26 +745,24 @@ def _spesifikasi_khusus(ci: dict) -> str:
 async def resolve_special_order(doc, db):
     """G1-G — semua barang pesanan dicetak (`items[]`); dulu hanya barang pertama dari ringkasan `custom_item`, dan
     kolom spesifikasi selalu "-" karena dibaca dari kolom yang tidak pernah ditulis."""
+    from services import special_order_nilai as sn
     from services import special_order_status as sos
     ci, kiriman = doc.get("custom_item") or {}, sos.keterangan_kiriman(doc)
-    baris = doc.get("items") or [{"description": ci.get("description") or ci.get("name"), "notes": ci.get("notes"),
-                                  "quantity": ci.get("quantity"), "unit": ci.get("unit"),
-                                  "subtotal": doc.get("total_amount")}]
-    # Harga yang dikunci mengubah total dokumen, bukan subtotal baris: satu barang → nilainya = total; beberapa barang
-    # yang jumlahnya tidak lagi sama dengan total → nilai baris dikosongkan supaya kertas tidak bertentangan.
-    subs = [_num(it.get("subtotal")) for it in baris]
-    total = _num(doc.get("total_amount"))
-    if len(baris) == 1:
-        subs = [total]
-    cocok = abs(sum(subs) - total) < 1
+    # G1-H — jumlah & nilai yang BERLAKU, sama dengan pesanan penjualan dan tagihannya. Barang batal tetap tercetak, nilainya nol.
+    so = await sn.so_dari(doc)
+    nilai = sn.hitung(doc, so)
+    asal = doc.get("items") or [{"notes": ci.get("notes")}]
     items = []
-    for i, it in enumerate(baris, 1):
+    for i, b in enumerate(nilai["baris"], 1):
+        it = asal[i - 1] if i <= len(asal) else {}
         jenis = ", ".join(_LABEL_PERMINTAAN.get(t, t) for t in it.get("request_types") or [])
         spec = " · ".join(x for x in (it.get("source_label"), jenis, it.get("notes"),
-                                      _spesifikasi_khusus(ci) if i == 1 else "") if x)
-        items.append({"no": it.get("line_no") or i, "desc": it.get("description") or "Barang khusus",
-                      "spec": spec or "-", "qty": f"{fmt_num(it.get('quantity') or 0)} {it.get('unit') or ''}".strip(),
-                      "total": fmt_rp(subs[i - 1]) if cocok else "-"})
+                                      _spesifikasi_khusus(ci) if i == 1 else "", b["keterangan"]) if x)
+        items.append({"no": b["line_no"], "desc": (b["description"] or "Barang khusus") + (" (Batal)" if b["status"] == "batal" else ""),
+                      "spec": spec or "-", "qty": f"{fmt_num(b['quantity'])} {b['unit']}".strip(), "total": fmt_rp(b["line_total"])})
+    totals = _total_rows(so) if nilai["dari_so"] else [{"label": "Total", "value": fmt_rp(nilai["grand_total"]), "strong": True}]
+    if abs(nilai["adjustment_amount"]) >= 1:
+        totals.insert(0, {"label": "Diskon pesanan" if nilai["dari_so"] else "Penyesuaian harga", "value": fmt_rp(nilai["adjustment_amount"])})
     return {
         "title": "Pesanan Khusus", "number": doc.get("number"),
         "date": fmt_date(doc.get("created_at")), "status": sos.label(doc),
@@ -773,18 +771,25 @@ async def resolve_special_order(doc, db):
                  {"label": "Email", "value": doc.get("customer_email") or "-"},
                  {"label": "Estimasi Kirim", "value": fmt_date(doc.get("expected_delivery")) or "-"},
                  *([{"label": "Pengiriman", "value": kiriman}] if kiriman else []),
+                 *([{"label": "Nilai pesanan", "value": f"Semula {fmt_rp(nilai['grand_total_before'])}, kini {fmt_rp(nilai['grand_total'])}"}]
+                   if nilai["grand_total_before"] else []),
                  {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
         "columns": [_col("no", "No", "num"), _col("desc", "Barang"), _col("spec", "Spesifikasi"),
                     _col("qty", "Jumlah", "num"), _col("total", "Nilai", "num")],
         "items": items,
-        "totals": [{"label": "Total", "value": fmt_rp(doc.get("total_amount")), "strong": True}],
+        "totals": totals,
         # G6-A — dokumen ini ditandatangani pelanggan: catatan internal tidak dicetak.
-        "terbilang": terbilang(doc.get("total_amount")), "notes": doc.get("arahan") or "",
+        "terbilang": terbilang(nilai["grand_total"]), "notes": doc.get("arahan") or "",
         "signatures": [{"label": "Dibuat", "role": "Sales", "name": doc.get("created_by")},
                        {"label": "Disetujui", "role": "Manager", "name": ""},
                        {"label": "Pelanggan", "role": "", "name": ""}],
-        "_amount": doc.get("total_amount"),
+        "_amount": nilai["grand_total"],
     }
+
+
+async def _special_order_rows(rows, db):
+    from services import special_order_nilai as sn
+    return await sn.sebagai_dokumen(rows, db)
 
 
 # ── Surat Jalan Transfer antar-gudang / inter-company ────────────────────────
@@ -2212,7 +2217,8 @@ DOC_REGISTRY = {
     "interco_return":  {"label": "Nota Retur / Kredit Antar-PT", "collection": "interco_returns", "module": "interco", "esignable": True,  "resolver": resolve_interco_return},
     "makloon_spk":     {"label": "SPK Makloon",        "collection": "makloon_orders",  "module": "makloon_order",  "esignable": True,  "resolver": resolve_makloon_spk},
     "makloon_sj":      {"label": "Surat Jalan Kirim Bahan Makloon", "collection": "makloon_shipments", "module": "makloon_order", "esignable": True, "resolver": resolve_makloon_sj},   # MP-T5a
-    "special_order":   {"label": "Pesanan Khusus",      "collection": "special_orders",  "module": "order",          "esignable": True,  "resolver": resolve_special_order},
+    "special_order":   {"label": "Pesanan Khusus",      "collection": "special_orders",  "module": "order",          "esignable": True,  "resolver": resolve_special_order,
+                        "list_rows": _special_order_rows},
     "transfer":        {"label": "Surat Jalan Transfer","collection": "warehouse_transfers","module": "transfer",   "esignable": False, "resolver": resolve_transfer,
                         "list_rows": _transfer_list_rows},
     "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count},

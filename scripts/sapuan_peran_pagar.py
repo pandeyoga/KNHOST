@@ -264,6 +264,9 @@ for _v in ("finance-desk", "finance-desk-pantau"):
     PAGAR_DI_KODE.setdefault((_v, "/finance/posting-failures"), Pagar(
         _FD, 'const pakaiPosting = !pantauTab && can(perms, "accounting", "view") && canOpen("posting-failures");',
         "posting gagal hanya bila can(accounting.view)", salah_satu(("accounting", "view"))))
+    PAGAR_DI_KODE.setdefault((_v, "/cash-deposits"), Pagar(
+        _FD, 'const pakaiSetoran = hp && can(perms, "cash_holding", "view");',
+        "setoran sales (HP) hanya bila can(cash_holding.view)", salah_satu(("cash_holding", "view"))))
 
 # Meja Admin Sales — dialog pemenuhan mengimpor modul harga internal hanya untuk `internalPriceRequest` (POST); ringkasan
 # harga internal tidak pernah dipanggil di meja (struktural).
