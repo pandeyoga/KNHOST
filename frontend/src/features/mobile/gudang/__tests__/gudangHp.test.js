@@ -176,3 +176,18 @@ test("menaruh di rak tanpa sinyal dan roll retur tanpa nomor: layar menyebut nam
   for (const i of [0, 1]) { await act(async () => { baris()[i].click(); }); await tunggu(); }   // askConfirm tiruan menjawab ya
   expect(kirim).toEqual([["roll_x1"], ["roll_x2"]]); expect(document.body.textContent).not.toContain("roll_x"); expect(teks("hp-retur-pindai-hasil")).toContain("Roll tanpa nomor diterima");
 });
+
+test("Opname di HP: persetujuan yang gagal menyebut sebabnya dan Hitung ulang bisa ditekan di tempat yang sama", async () => {   // G3-A
+  Element.prototype.scrollIntoView = () => {};
+  const sesi = { id: "cc9", name: "Opname A9", status: "submitted", warehouse_id: "w1", warehouse_name: "Woven", item_count: 2, items: [] };
+  jawab["/api/cycle-count/sessions"] = [sesi]; jawab["/api/cycle-count/sessions/cc9"] = sesi; jawab["/api/cycle-count/sessions/cc9/roll-reconcile"] = { enabled: false };
+  mockPost.mockImplementation((u) => {
+    if (!u.endsWith("/approve")) return Promise.resolve({ data: {} });
+    jawab["/api/cycle-count/sessions/cc9"] = { ...sesi, terhenti: { sebab: "Stok bergerak sejak dihitung: KTN-1 (50→40)." } };
+    return Promise.reject({ response: { status: 409, data: { detail: "Stok bergerak sejak dihitung: KTN-1 (50→40). Tekan Hitung ulang." } } });
+  });
+  await pasang(admin, { initialTab: "opname" }); await klik("hp-opname-cc9-buka"); await klik("hp-opname-setujui");
+  expect(teks("hp-opname-galat")).toContain("KTN-1 (50→40)"); expect(teks("hp-opname-catatan")).toContain("sebagian stok sudah disesuaikan");
+  await klik("hp-opname-ulang");
+  expect(mockPost.mock.calls.map(([u]) => u)).toEqual(["/api/cycle-count/sessions/cc9/approve", "/api/cycle-count/sessions/cc9/reopen"]);
+});

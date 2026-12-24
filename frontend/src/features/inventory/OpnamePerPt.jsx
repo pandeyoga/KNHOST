@@ -10,7 +10,7 @@ import { formatQty, isMasked } from "../../utils/formatters";
 
 const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "—");
 
-/** Keterangan sesi: penutupan yang terhenti di tengah (tekan lagi untuk melanjutkan) dan barang PT lain yang tidak ditampilkan
+/** Keterangan sesi: penutupan yang terhenti di tengah (tombol untuk menuntaskannya) dan barang PT lain yang tidak ditampilkan
  *  untuk peran yang bekerja per PT. */
 export function CatatanOpname({ session, testId = "opname-catatan" }) {
   const { terhenti, barang_pt_lain: lain } = session || {};
@@ -19,8 +19,10 @@ export function CatatanOpname({ session, testId = "opname-catatan" }) {
     <div className="grid gap-1 text-fs-12" data-testid={testId}>
       {terhenti && (
         <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-terhenti`}>
-          Penutupannya terhenti di tengah: sebagian stok sudah disesuaikan. Setujui atau finalisasi lagi untuk melanjutkan sisanya.
+          Penutupannya terhenti di tengah: sebagian stok sudah disesuaikan, sisanya belum.
           {terhenti.sebab ? ` Sebabnya: ${terhenti.sebab}` : ""}
+          {session.status === "submitted" ? " Setujui lagi untuk menuntaskan sisanya, atau Hitung ulang bila sisanya perlu dihitung lagi."
+            : " Finalisasi lagi untuk menuntaskan sisanya."}
         </p>)}
       {lain > 0 && <p className="text-kn-text-2">{formatQty(lain)} barang milik PT lain di sesi ini tidak ditampilkan.</p>}
     </div>
@@ -62,7 +64,7 @@ const rp = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 export function AdjustmentLine({ adj, itemId }) {
   if (!adj) return null;
   if (adj.status === "proses") {
-    return <div data-testid={`cc-adj-${itemId}`} className="mt-1.5 text-fs-12 font-semibold text-kn-warning-text">Belum tuntas diterapkan. Setujui lagi untuk melanjutkan.</div>;
+    return <div data-testid={`cc-adj-${itemId}`} className="mt-1.5 text-fs-12 font-semibold text-kn-warning-text">Belum tuntas diterapkan. Dituntaskan saat opname ini disetujui lagi.</div>;
   }
   const ok = adj.status === "applied";
   const tanpaNilai = isMasked(adj.value);
