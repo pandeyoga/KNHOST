@@ -10,7 +10,6 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
   atau dilepas. Nama yang hanya nomor ("14") dicocokkan per artikel.
 - **Info stok tiga angka** di rincian barang (komputer dan HP): Tersedia, Dipesan, Akan datang yang masih bebas beserta perkiraan tanggal; rincian per kota
   dan per kedatangan (nomor, tanggal, untuk pesanan, masih bebas). Janji yang sudah lewat ditulis "terlambat dari …".
-  Yang ada di gudang bisa dijumlahkan: tersedia, dipesan, ditahan untuk makloon, dan belum bisa dipesan.
 - **Barang yang akan datang tidak dijanjikan dua kali.** Tombol **Pesan dari yang akan datang** memesan paling banyak sejumlah yang masih bebas. Mengetik lebih
   tetap boleh, dan layar menulis pembagiannya sebelum simpan ("400 yd dari kedatangan, 200 yd belum ada pasokannya (perlu dibeli)"), di rincian barang,
   checkout, dan ringkasan. Sesudah simpan, pesan dan rincian pesanan (komputer dan HP) menyebut yang benar-benar terikat ke dokumen mana.
@@ -36,7 +35,7 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
 - Putaran 3 (`test_GB_G5-B_janji.py`, 10 uji): 9 gagal di kode lama; satu lagi penjaga kabar palsu yang memang sudah lulus. HTTP di MongoDB asli: PO Januari
   datang 150 dari 300 lalu ditutup → B 150, A 400 utuh; 300 ditolak → B 0, A 400; 400 di karantina dan pesanan naik 300 → 320 → 320 tetap miliknya;
   dua PO dan satu pesanan bersamaan 3 kali → tidak ada PO yang dijanjikan melebihi isinya. Uji server
-  354 + 286 lulus, 209 diulang sesudah gabungan; uji layar 42 lulus. Peramban 1366 dan 390 px memakai bangunan sebelum gabungan katalog per halaman.
+  354 + 286 lulus; sesudah dua gabungan berikutnya diulang terpilih 209, lalu 263, lulus; uji layar 42 lulus. Peramban 1366 dan 390 px memakai bangunan sebelum gabungan katalog per halaman.
 - Peramban 1366 px dan HP 390 px (tanpa galat, tanpa geser samping): ketik 550 dan 4.000 kg atas stok 0 dan bebas 350 → pembagiannya tertulis; keranjang, ringkasan,
   simpan, dan rincian pesanan menyebut 350 kg terikat ke KSC/PO-00034. Katalog HP dengan 278 kartu: harga semua kartu cocok dengan harga berlaku (102 di antaranya
   harga PT). "Semua PT" dengan pelanggan Kanda: harga, sorotan, rekomendasi, dan stok kota semuanya meminta PT Kanda.
