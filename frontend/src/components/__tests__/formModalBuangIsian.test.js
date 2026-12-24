@@ -151,3 +151,15 @@ test("HP: Kembali menutup lapisan teratas saja; form berisi bertanya; di kompute
   await tunggu(60);
   expect(tutupRinci).toHaveBeenCalledTimes(1);
 });
+
+test("pilihan bawaan yang diisi sistem sesudah data dimuat bukan isian pengguna: menutup tidak bertanya", async () => {
+  function Bawaan() {
+    const [v, setV] = useState("");
+    React.useEffect(() => { const t = setTimeout(() => setV("campur"), 10); return () => clearTimeout(t); }, []);
+    // Pustaka pilihan mengabari pilihan aslinya (tersembunyi) lewat `change` setiap kali nilainya berganti, juga oleh sistem.
+    React.useEffect(() => { if (v) q("asli").dispatchEvent(new Event("change", { bubbles: true })); }, [v]);
+    return <FormModal open title="Karung" testId="f" onClose={tutup} onSubmit={() => {}}><button type="button" role="combobox" aria-expanded="false" aria-controls="x">{v}</button><select aria-hidden="true" data-testid="asli" value={v} onChange={() => {}}><option value="" /><option value="campur">Campur</option></select></FormModal>;
+  }
+  await mount(<Bawaan />); await tunggu(60);
+  await klik(q("f-cancel")); expect(q("buang-isian-confirm")).toBeNull(); expect(tutup).toHaveBeenCalledTimes(1);
+});
