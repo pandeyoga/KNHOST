@@ -87,6 +87,19 @@ test("Pending: yang sudah terikat ke kedatangan terbaca beda dari yang belum ada
   expect(q("kp-tanpa-pasokan-so3").className).toContain("text-kn-danger-text");
 });
 
+test("Pending: barang yang sudah tiba tetapi masih diperiksa tetap terbaca milik pesanannya", async () => {
+  setAccessContext(PENUH);
+  const p = DATA.pending[0], tiba = { eta: "", tahap: "periksa_mutu", terikat: 80, perkiraan: 0, ditahan_lot: 0, belum_ada_pasokan: 0 };
+  mockGet.mockResolvedValue({ data: { ...DATA, pending: [{ ...p, ...tiba, orders: [{ ...p.orders[0], ...tiba,
+    kedatangan: [{ source: "po", label: "PO", number: "KSC/PO-9", eta: "", tahap: "periksa_mutu", qty: 80, terikat: 80 }] }] }] } });
+  await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);
+  await klik(q("kp-count-pending"));
+  expect(q("kp-pending-row-p2").textContent).toMatch(/80 meter terikat.*sudah tiba, menunggu periksa mutu/);
+  await klik(q("kp-pending-row-p2"));
+  expect(q("kp-barang").textContent).toMatch(/80 meter terikat ke PO KSC\/PO-9, sudah tiba, menunggu periksa mutu/);
+  expect(q("kp-barang").textContent).not.toMatch(/tanggal belum ada|belum ada pasokannya/);
+});
+
 test("Pending per pesanan menyebut bagian yang belum ada pasokannya; unduhan memuat angkanya terpisah", async () => {
   setAccessContext(PENUH); mockGet.mockResolvedValue({ data: DATA });
   await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);

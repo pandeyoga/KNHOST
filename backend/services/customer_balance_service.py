@@ -197,7 +197,7 @@ async def sidik_banyak(pasangan: Iterable[Tuple[str, str]]) -> Dict[Tuple[str, s
                                                                  {"$group": {"_id": kunci, "n": {"$sum": 1}}}]):
                         nj[r["_id"]] = nj.get(r["_id"], 0) + r["n"]
                 # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
-                async for r in db.shipments.aggregate([{"$match": {"order_id": {"$in": grup}}},
+                async for r in db.shipments.aggregate([{"$match": {"order_id": {"$in": grup}, "status": {"$nin": ["cancelled", "void"]}}},
                                                        {"$group": {"_id": "$order_id", "n": {"$sum": 1},
                                                                    "akhir": {"$max": "$created_at"}}}]):
                     nsj[r["_id"]] = (r["n"], str(r.get("akhir") or ""))
@@ -234,8 +234,13 @@ async def _tulis(doc: Dict[str, Any], *, rebuilt: bool = False) -> Dict[str, Any
            "fingerprint": await sidik(doc["customer_id"], doc["entity_id"])}
     if rebuilt:
         isi["rebuilt_at"] = now
-    await db[COLL].update_one({"customer_id": doc["customer_id"], "entity_id": doc["entity_id"]},
-                              {"$set": isi, "$setOnInsert": {"id": new_id("cbl"), "created_at": now}}, upsert=True)
+    lama = await db[COLL].find_one_and_update(
+        {"customer_id": doc["customer_id"], "entity_id": doc["entity_id"]},
+        {"$set": isi, "$setOnInsert": {"id": new_id("cbl"), "created_at": now}}, upsert=True, projection={"_id": 0}) or {}
+    if any((lama.get(k) or 0) != (doc.get(k) or 0) for k in ("overdue_amount", "oldest_due_date")):
+        # G8-B — tagihan lewat tempo toko ini berubah (kwitansi, koreksi, pembatalan, jatuh tempo): tugas menagihnya disamakan
+        from services import doc_events
+        doc_events._kabari_pendengar(COLL, doc["customer_id"])   # noqa: SLF001 — saldo bukan dokumen berstatus
     return safe_doc(await db[COLL].find_one({"customer_id": doc["customer_id"], "entity_id": doc["entity_id"]},
                                             {"_id": 0}))
 

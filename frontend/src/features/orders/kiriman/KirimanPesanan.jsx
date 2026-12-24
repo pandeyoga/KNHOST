@@ -1,0 +1,104 @@
+/**
+ * KirimanPesanan (G4-A) — semua kiriman satu pesanan beserta keadaannya, untuk rincian pesanan di komputer dan HP sales.
+ * Tombol Ubah membuka pembagian yang sama dengan checkout; yang barangnya sudah disiapkan gudang tidak bisa diubah dari sini.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { Truck } from "lucide-react";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FormModal from "../../../components/FormModal";
+import StatusBadge from "../../../components/StatusBadge";
+import { formatDateId } from "../../../components/KNDatePicker";
+import { useTempatAmbil } from "../../pos/TempatAmbil";
+import PecahKiriman from "../../pos/kiriman/PecahKiriman";
+import { useEkspedisi } from "../../pos/kiriman/KurirOngkir";
+import axios, { API } from "../../../services/apiClient";
+import { apiErrorText } from "../../../utils/apiError";
+import { formatQty } from "../../../utils/formatters";
+import { dariServer, isianServer, kurangKiriman } from "../../../utils/rencanaKirim";
+
+/** Satu baris ringkas: ke mana, kapan, oleh siapa. */
+export function RingkasKiriman({ r, testId }) {
+  const tujuan = r.cara === "ambil" ? "Diambil sendiri" : r.alamat_ringkas || "Alamat belum diisi";
+  const kapan = r.tanggal ? formatDateId(r.tanggal) : "Tanggal belum ditentukan";
+  const kurir = r.cara === "ambil" ? "" : (r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name).filter(Boolean).join(", ") || r.kurir_label;
+  return (
+    <div className="grid gap-0.5 text-fs-13" data-testid={testId}>
+      <p className="font-medium text-kn-text">{tujuan}</p>
+      <p className="text-fs-12 text-kn-text-2">{[kapan, kurir].filter(Boolean).join(" · ")}</p>
+      <p className="text-fs-12 text-kn-text-2">{(r.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ")}</p>
+      {(r.surat_jalan || []).length > 0 && (
+        <p className="text-fs-12 text-kn-text">Surat jalan {r.surat_jalan.map((s) => s.shipment_no).join(", ")}</p>)}
+      {(r.pengiriman || []).filter((k) => k.fail_reason).map((k) => (
+        <p key={k.id} className="text-fs-12 text-kn-danger-text">Gagal kirim: {k.fail_reason}</p>))}
+      {r.final?.semula && (
+        <p className="text-fs-12 text-kn-warning-text">Diubah logistik{r.final.oleh ? ` (${r.final.oleh})` : ""}: {r.final.alasan}. Semula {r.final.semula}.</p>)}
+    </div>
+  );
+}
+
+function UbahKiriman({ data, pelanggan, setPelanggan, onClose, onSaved }) {
+  const barang = data.barang.map((b) => ({ line_id: b.line_id, nama: b.product_name, unit: b.unit, jumlah: Number(b.quantity || 0), roll: b.purchase_mode === "roll" }));
+  const [kiriman, setKiriman] = useState(() => dariServer(data.rencana));
+  const [sibuk, setSibuk] = useState(false);
+  const [galat, setGalat] = useState("");
+  const tempat = useTempatAmbil(data.kota, data.lokasi_ambil);
+  const ekspedisi = useEkspedisi();
+  const terkunci = data.rencana.filter((r) => r.gudang_mulai).map((r) => r.id);
+  const kurang = kurangKiriman(barang, kiriman, { customer: pelanggan, terkunci });
+  const simpan = async () => {
+    setSibuk(true); setGalat("");
+    try {
+      const r = await axios.put(`${API}/sales-orders/${data.order_id}/rencana-kirim`, { versi: data.versi, rencana: isianServer(barang, kiriman) });
+      onSaved(r.data);
+    } catch (e) { setGalat(apiErrorText(e, "Kiriman belum tersimpan. Coba lagi.")); setSibuk(false); }
+  };
+  return (
+    <FormModal open onClose={onClose} title={`Kiriman ${data.order_number}`} icon={Truck} testId="ubah-kiriman" size="md" busy={sibuk}
+      error={galat} onSubmit={simpan} submitLabel="Simpan kiriman" submitDisabled={kurang.length > 0}>
+      <PecahKiriman barang={barang} kiriman={kiriman} setKiriman={setKiriman} customer={pelanggan} onCustomer={setPelanggan} lokasi={tempat.lokasi}
+        ekspedisi={ekspedisi} terkunci={terkunci} kurang={kurang} dasar={{ address_id: kiriman[0]?.address_id || "" }} testId="ubah-kiriman-isi" />
+    </FormModal>
+  );
+}
+
+export default function KirimanPesanan({ order, onChanged, bolehUbah = false, testId = "kiriman-pesanan" }) {
+  const [data, setData] = useState(null);
+  const [galat, setGalat] = useState("");
+  const [ubah, setUbah] = useState(null);      // null | {pelanggan}
+  const muat = useCallback(async () => {
+    try { setGalat(""); setData((await axios.get(`${API}/sales-orders/${order.id}/rencana-kirim`)).data); }
+    catch (e) { setGalat(apiErrorText(e, "Kiriman pesanan ini belum bisa dimuat.")); }
+  }, [order.id]);
+  useEffect(() => { muat(); }, [muat, order.updated_at, order.status]);
+  const buka = async () => {
+    try { setUbah({ pelanggan: (await axios.get(`${API}/customers/${order.customer_id}`)).data }); }
+    catch (e) { setGalat(apiErrorText(e, "Alamat pelanggan belum bisa dimuat.")); }
+  };
+  if (galat) return <ErrorNotice message={galat} onRetry={muat} testId={`${testId}-galat`} />;
+  if (!data?.rencana || order.order_type === "sample") return null;
+  return (
+    <section className="rounded-lg border border-kn-divider bg-white p-3" data-testid={testId} aria-label="Kiriman">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-fs-14 font-semibold text-kn-text"><Truck size={16} aria-hidden="true" />
+          {data.dipecah ? `${data.rencana.length} kiriman` : "Kiriman"}</h3>
+        {bolehUbah && data.boleh_diubah && <Button kecil testId={`${testId}-ubah`} onClick={buka}>{data.dipecah ? "Ubah kiriman" : "Atur kiriman"}</Button>}
+      </div>
+      <ol className="mt-2 grid gap-2.5">
+        {data.rencana.map((r) => (
+          <li key={r.id} className="grid gap-1 border-t border-kn-divider pt-2.5 first:border-t-0 first:pt-0" data-testid={`${testId}-${r.ke}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              {data.dipecah && <span className="text-fs-13 font-semibold text-kn-text">Kiriman {r.ke}</span>}
+              <StatusBadge status={r.keadaan} domain="kiriman" testId={`${testId}-${r.ke}-keadaan`} />
+            </div>
+            <RingkasKiriman r={r} testId={`${testId}-${r.ke}-isi`} />
+          </li>))}
+      </ol>
+      {ubah && <UbahKiriman data={data} pelanggan={ubah.pelanggan} setPelanggan={(p) => setUbah({ pelanggan: p })} onClose={() => setUbah(null)}
+        onSaved={(d) => { setUbah(null); setData(d); onChanged?.(); }} />}
+    </section>
+  );
+}
+
+export const bisaAturKiriman = (perms, bisa, order) => bisa(perms, "order", "update") && order.order_type !== "sample"
+  && !["cancelled", "expired", "shipped", "completed", "closed"].includes(order.status);

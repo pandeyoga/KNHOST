@@ -30,6 +30,7 @@ from fastapi import HTTPException
 from core_utils import now_iso, safe_doc
 from db import db
 from services import so_approvals
+from services.doc_events import oleh_sistem
 
 OPEN_FOR_REVIEW = ("reserved", "waiting_stock", "waiting_approval", "approved")
 
@@ -190,7 +191,8 @@ async def auto_release(order_id: str, trigger: Dict[str, Any], why: str = "ACC")
             return None
         actor = {"id": trigger.get("id", ""), "role": trigger.get("role", ""),
                  "name": f"{rel.get('by') or 'Admin Sales'} (otomatis sesudah {why} {trigger.get('name', '')})".strip()}
-        res = await try_release(order_id, actor)
+        with oleh_sistem(f"Dilepas otomatis sesudah {why}"):
+            res = await try_release(order_id, actor)
         return res if dilepas(res) else None
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).warning("[so_release] lepas otomatis %s gagal: %s", order_id, exc)

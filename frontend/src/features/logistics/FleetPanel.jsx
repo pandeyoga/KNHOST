@@ -94,7 +94,8 @@ export default function FleetPanel({ params, canManage, onOpen, refreshKey }) {
                   {v.default_driver_user_id && <p className="text-[10.5px] text-[#6B6B73] flex items-center gap-1"><UserRound size={10} /> {driverName(v.default_driver_user_id) || "sopir tetap"}</p>}
                   {v.status === "on_trip" && v.current_delivery_id && <button className="text-[10.5px] text-[#0058CC] hover:underline" data-testid={`fleet-vehicle-open-${v.id}`} onClick={() => onOpen(v.current_delivery_id)}>Lihat pengiriman berjalan →</button>}
                   {v.status === "maintenance" && v.status_note && <p className="text-[10.5px] text-[#C62828]">{v.status_note}</p>}
-                  {canManage && (
+                  {v.sumber === "aset" && <p className="text-fs-12 text-kn-text-2">Dari daftar aset kendaraan. Ubah datanya di sana.</p>}
+                  {canManage && v.sumber !== "aset" && (
                     <div className="flex gap-1.5 mt-1.5">
                       <button className="secondary-button !py-0.5 !px-2 !text-[10.5px]" data-testid={`fleet-vehicle-edit-${v.id}`} onClick={() => setForm({ id: v.id, plate: v.plate, type: v.type, name: v.name || "", capacity_note: v.capacity_note || "", default_driver_user_id: v.default_driver_user_id || "", notes: v.notes || "" })}>Ubah</button>
                       {v.status !== "on_trip" && <button className={`secondary-button !py-0.5 !px-2 !text-[10.5px] ${v.status === "available" ? "!text-[#C62828]" : "!text-[#1A7A3A]"}`} data-testid={`fleet-vehicle-toggle-${v.id}`} disabled={busy} onClick={() => toggleStatus(v)}>{v.status === "available" ? <><Wrench size={10} /> Perawatan</> : <><CheckCircle2 size={10} /> Tersedia lagi</>}</button>}

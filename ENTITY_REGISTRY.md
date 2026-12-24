@@ -5585,10 +5585,14 @@ Aturan:      `sorotan` membaca tanda lama `products.is_featured*` sampai isinya 
 Indeks:      (entity_id, urutan); uq_id
 ```
 
-ℹ️ G5-B — `sales_orders.backorders[].kedatangan` = [{source (po | interco | transfer | makloon), doc_id, label, number, eta, qty, at}]:
-bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya oleh `alokasi_pesanan.ikat_kedatangan` (pembagian dari
-`pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. Yang belum ada
-pasokannya = `backorder_qty` dikurangi ini, dihitung `pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`).
+ℹ️ G5-B — `sales_orders.backorders[].kedatangan` = [{source (po | interco | transfer | makloon), doc_id, label, number, eta, qty, at, dipegang}],
+satu per dokumen: bagian Pending yang sudah dijanjikan dari barang yang akan datang. Ditulis hanya oleh `alokasi_pesanan._tulis_ikatan`
+(`ikat_kedatangan` saat pesanan disimpan, `kedatangan_berubah` saat PO disetujui/diubah/ditutup/batal atau hasil QC keluar; pembagian dari
+`pasokan_bebas.baris`, mutex `datang:<PT>:<barang>` di `material_reservation_locks`), hilang bersama baris kekurangannya. `dipegang` = roll
+dokumen itu yang sudah di tangan pesanan saat ditulis. Yang belum ada pasokannya = `backorder_qty` dikurangi ini, dihitung
+`pasokan_bebas.pasokan_pesanan` (field `pasokan` di `POST`/`GET /sales-orders`); kedatangannya bertanda `tahap` (hanya di jawaban):
+periksa_mutu (di karantina), siap (lulus, menunggu dibagikan), setuju_ulang (PO diubah, menunggu persetujuan), atau kosong. Janji yang gugur →
+doc_events "Pasokan berkurang" + notifikasi `pasokan_gugur`.
 
 #### todo_tasks / todo_templates  [G4-E (N5-1), G8-B — Tugas manual, berulang, dan otomatis per staf]
 ```
@@ -6678,6 +6682,27 @@ Nota:        `credit_notes.source: "perubahan_pesanan"` = dokumen selisih terhad
              di pesanan, jadi nota ini tidak menambah tagihan, bayaran, atau jurnal.
 Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan, terapkan) memakai mesin
              `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` meneruskan ke sini.
+```
+
+### Rencana kirim, perjalanan, ekspedisi — G4-A (24 Des 2026)
+
+| Collection | Prefix/ID | Penulis utama | Catatan |
+|-----------|-----------|---------------|---------|
+| perjalanan_kirim | pjl_ (nomor `JLN-`) | services/perjalanan_service.py, services/terbit_sj.py, services/batal_sj.py | Satu armada sekali jalan. Bersama antar-PT (`entity_ids[]`, `warehouse_ids[]`); `muatan[]` = {pesanan, kiriman, barang (kosong = seluruh kiriman)}. Dibuka bila salah satu PT terjangkau, diubah bila semuanya. Status `disusun` → `berangkat` → `selesai`, atau `batal`. |
+| ekspedisi | eks_ | services/ekspedisi_service.py | Master ekspedisi: nama, `layanan[]`, kontak, `supplier_id` (pemasok penagih ongkir). Bersama semua PT. |
+| biaya_kirim | okr_ | services/ongkir_service.py, services/ongkir_nota.py | Ongkos kirim nyata satu perjalanan/pengiriman untuk satu PT: `rincian[]` per pesanan {ongkir, `ditanggung` kn/pelanggan, `nota`}, `bukti[]`, `dokumen[]` (draf tagihan ekspedisi `vendor_bills` atau `petty_expenses`). Tidak menjurnal; uangnya lewat dokumen itu dan nota debit `credit_notes.source: "ongkir_kirim"`. |
+
+```
+Pesanan:     `sales_orders.rencana_kirim[]` = {id, baris:[{line_id, qty}], cara, address_id|alamat_ringkas, lokasi_ambil, tanggal,
+             kurir:{jenis, ekspedisi_id, layanan}, ongkir:{perkiraan, ditanggung}, status, versi, riwayat[]}. Pesanan tanpa isian ini
+             dibaca sebagai SATU kiriman turunan (`services/rencana_kirim.baca`); tidak ada data lama yang diubah.
+Tugas ambil: `wms_tasks.rencana_id` = kiriman yang disiapkan tugas itu; `hold_until` = ditahan sampai tanggal ambil; `rencana_ditahan` = kirimannya
+             sedang diubah, belum boleh mulai diambil (`services/rencana_tugas.py`, `services/rencana_ubah.py`).
+Surat jalan: `shipments.rencana_id`, `perjalanan_id`, `ship_to`, `fulfillment_method`, `rencana_tanggal` (salinan saat terbit),
+             `menggantikan` (surat jalan batal yang diganti); surat jalan batal: `status: cancelled` + `batal` {alasan, oleh,
+             pada, pengganti}.
+Tagihan:     `sales_orders.extra_billing_lines[]` dari nota ongkir membawa `jenis: "ongkir"` dan `di_faktur` (tampil sebagai baris di
+             faktur pesanan, bukan nota tersendiri). Bukan nilai barang: tidak dibagi ke surat jalan.
 ```
 
 ### Letak berkas foto: server atau Cloudflare — G9-A (24 Des 2026)

@@ -158,7 +158,7 @@ async def recall(lot_id: str, *, include_descendants: bool = True) -> Dict[str, 
     dispatch_docs = {m.get("source_document") for m in movs
                      if m.get("movement_type") == "outbound_dispatch" and m.get("source_document")}
     shipments = await db.shipments.find(
-        {"$or": [{"rolls": {"$in": roll_ids}}, {"order_id": {"$in": list(order_ids)}}]},
+        {"status": {"$nin": ["cancelled", "void"]}, "$or": [{"rolls": {"$in": roll_ids}}, {"order_id": {"$in": list(order_ids)}}]},
         {"_id": 0}).to_list(None)
     order_ids.update({s.get("order_id") for s in shipments if s.get("order_id")})
     lot_numbers = [l.get("lot_number") for l in lots.values()]

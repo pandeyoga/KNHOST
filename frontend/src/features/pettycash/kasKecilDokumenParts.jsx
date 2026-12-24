@@ -92,7 +92,7 @@ export function Meta({ k, v, testId }) {
  * Bukti dokumen. `dasar` = URL dokumen (`${API}/kas-kecil/pengeluaran/{id}`); `bolehUbah` = draf + pembuat; `wajib` =
  * aturan PT menuntut bukti sebelum dicatat/diajukan (kalimat saja — server yang menolak).
  */
-export function LampiranBagian({ dasar, lampiran = [], bolehUbah = false, wajib = false, onChanged, flash, testId }) {
+export function LampiranBagian({ dasar, lampiran = [], bolehUbah = false, bolehHapus = bolehUbah, wajib = false, onChanged, flash, testId }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [lihat, setLihat] = useState(-1);
@@ -152,7 +152,7 @@ export function LampiranBagian({ dasar, lampiran = [], bolehUbah = false, wajib 
                 <span className="block truncate text-fs-12 text-kn-text-2">
                   {ukuranBerkas(a.size)} · {a.uploaded_by || "—"} · {formatDate(a.uploaded_at)}</span>
               </span>
-              {bolehUbah && (
+              {bolehHapus && (
                 <button type="button" className="icon-button" aria-label={`Hapus bukti ${a.filename}`} disabled={busy}
                   data-testid={`${testId}-hapus-${a.id}`} onClick={() => hapus(a)}><Trash2 size={14} /></button>
               )}

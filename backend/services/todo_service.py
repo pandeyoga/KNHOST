@@ -20,7 +20,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastapi import HTTPException
 
@@ -38,6 +38,10 @@ TAMPIL = ("saya", "dibuat", "tim", "selesai")
 MENUNGGU, DITERIMA, DITOLAK = "menunggu", "diterima", "ditolak"   # jawaban penerima; "" = tidak ditanya (tugas lama)
 OTOMATIS = "otomatis"
 BATAS_PERIKSA = 30
+#: Nama yang ditulis di tugas yang ditutup sistem (pelaksananya tidak menekan apa pun).
+DITUTUP_SISTEM = "Ditutup sistem"
+#: Tempat mengerjakan tugas (`kerjakan`) → jenis dokumennya di `dokumen_kerja.PINTU`.
+_TEMPAT_KERJA = {"wms_task": "picking_task"}
 BATAS_JUDUL, BATAS_CATATAN, BATAS_KOMENTAR = 200, 2000, 1000
 
 
@@ -88,7 +92,7 @@ def tampil(d: Dict[str, Any], *, hari: Optional[str] = None, detail: bool = Fals
     out["periksa_selesai"], out["periksa_total"] = sum(1 for x in periksa if x.get("selesai")), len(periksa)
     if not detail:
         out.pop("comments", None)
-    for k in ("due_sort", "priority_rank", "event_ids", "penonton_ids"):
+    for k in ("due_sort", "priority_rank", "event_ids", "penonton_ids", "cakup", "izin_kerja"):
         out.pop(k, None)
     return out
 
@@ -119,6 +123,27 @@ async def alasan_bukan_penerima(u: Optional[Dict[str, Any]], entity_id: str) -> 
     return ""
 
 
+async def akun_nonaktif(ids: Iterable[Any]) -> Set[str]:
+    """Dari `ids`: akun yang sudah tidak aktif atau tidak ada."""
+    ids = sorted({str(i) for i in ids if i})
+    return set(ids) - set(await db.users.distinct("id", {"id": {"$in": ids}, "status": "active"})) if ids else set()
+
+
+async def tandai_penerima(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tugas berjalan yang dipegang akun nonaktif diberi `penerima_nonaktif`, supaya diteruskan."""
+    mati = await akun_nonaktif(t.get("assignee_id") for t in docs if t.get("status") in AKTIF)
+    return [{**t, "penerima_nonaktif": True} if t.get("status") in AKTIF and t.get("assignee_id") in mati else t for t in docs]
+
+
+async def kabari_penerima_nonaktif(t: Dict[str, Any]) -> None:
+    """Yang menunggu hasil tugas ini dikabari sekali per penerima yang tidak aktif."""
+    calon = [*reversed(t.get("delegasi_ids") or []), t.get("created_by_id") or ""]
+    mati = await akun_nonaktif(calon)
+    await kabari(t, next((i for i in calon if i and i not in mati), ""), {}, f"Penerima tugas tidak aktif: {t['title']}",
+                 f"{t.get('assignee_name') or 'Penerimanya'} sudah tidak aktif. Teruskan tugasnya ke orang lain atau batalkan.",
+                 f"nonaktif:{t['assignee_id']}", sekali=True)
+
+
 async def _penerima(assignee_id: str, entity_id: str) -> Dict[str, Any]:
     """Akun pelaksana: lolos `alasan_bukan_penerima` (aktif, ditugaskan di PT tugas, memegang `task.view`); selain itu
     422 berpesan."""
@@ -145,7 +170,7 @@ async def _beri_tahu_tugas(t: Dict[str, Any], oleh: Dict[str, Any]) -> None:
         logger.warning("[todo] notifikasi tugas %s gagal diabaikan: %s", t.get("id"), exc)
 
 
-async def kabari(t: Dict[str, Any], uid: str, oleh: Dict[str, Any], judul: str, isi: str, peristiwa: str) -> None:
+async def kabari(t: Dict[str, Any], uid: str, oleh: Dict[str, Any], judul: str, isi: str, peristiwa: str, *, sekali: bool = False) -> None:
     """Kabar satu peristiwa tugas ke satu orang (ditolak, pesan baru, disebut). Galatnya tidak menggagalkan aksi."""
     if not uid or uid == oleh.get("id"):
         return
@@ -153,7 +178,7 @@ async def kabari(t: Dict[str, Any], uid: str, oleh: Dict[str, Any], judul: str, 
         from services import notification_service as ns
         await ns.create_notification(notif_type="todo_kabar", title=judul[:140], body=isi[:300], link="todo-tasks",
                                      entity_id=t.get("entity_id"), recipient_role="", recipient_user=uid,
-                                     ref=f"todo_{peristiwa}:{t['id']}:{uid}")
+                                     ref=f"todo_{peristiwa}:{t['id']}:{uid}", **({"dedupe_scope": "ever"} if sekali else {}))
     except Exception as exc:  # noqa: BLE001
         logger.warning("[todo] kabar tugas %s gagal diabaikan: %s", t.get("id"), exc)
 
@@ -246,6 +271,35 @@ async def _tautan_sah(ref: Dict[str, Any], actor: Dict[str, Any], penerima: Dict
     return {**ref, "number": dk.nomor(ref["type"], dok) or ref.get("number") or ""}
 
 
+async def tautan(t: Dict[str, Any]) -> List[Tuple[str, Optional[Dict[str, Any]]]]:
+    """Dokumen tugas ini: yang ditautkan, dan tempat mengerjakannya bila itu dokumen lain. Kosong = tugas tanpa dokumen."""
+    from services import dokumen_kerja as dk
+    ref, kerja = t.get("doc_ref") or {}, t.get("kerjakan") or {}
+    isi = [(ref.get("type"), ref.get("id")), (_TEMPAT_KERJA.get(kerja.get("type") or ""), kerja.get("id"))]
+    return [(jenis, await dk.muat(jenis, did)) for jenis, did in isi if jenis and did]
+
+
+async def boleh_dokumennya(orang: Dict[str, Any], dokumen: List[Tuple[str, Optional[Dict[str, Any]]]]) -> bool:
+    """Orang ini boleh membuka dokumen tugasnya, lewat dokumennya sendiri atau lewat tempat mengerjakannya."""
+    from services import dokumen_kerja as dk
+    return not dokumen or any([await dk.boleh_lihat(orang, jenis, dok) for jenis, dok in dokumen])
+
+
+async def alasan_bukan_pelaksana(u: Optional[Dict[str, Any]], t: Dict[str, Any],
+                                 dokumen: List[Tuple[str, Optional[Dict[str, Any]]]]) -> str:
+    """'' bila akun ini boleh MENGERJAKAN tugas `t`; selain itu kalimat penolakannya. Dipakai saat meneruskan dan di pilihan
+    orangnya: boleh menerima tugas di PT itu, memegang izin pekerjaannya, bekerja di gudangnya, dan boleh membuka dokumennya."""
+    from dependencies import has_permission
+    nama = (u or {}).get("name") or "Akun ini"
+    kode = await alasan_bukan_penerima(u, t["entity_id"])
+    if kode:
+        return BUKAN_PENERIMA[kode][0].format(nama=nama)
+    izin = str(t.get("izin_kerja") or "")
+    if (t.get("tim_izin") and not await _anggota_tim(u, t)) or (izin and not await has_permission(u, *izin.split(".", 1))):
+        return f"{nama} tidak memegang izin pekerjaan ini atau tidak bekerja di gudangnya. Pilih orang lain."
+    return "" if await boleh_dokumennya(u, dokumen) else f"{nama} tidak bisa membuka dokumen ini. Pilih orang lain."
+
+
 async def _cakupan_tim(actor: Dict[str, Any]) -> Optional[List[str]]:
     """Id pelaksana yang boleh dilihat pemegang `task.view_team`: `None` = semua; selain itu milik sendiri + anggota tim."""
     from services.data_scope import owner_ids
@@ -320,13 +374,20 @@ def klausa_kembali(uid: str) -> Dict[str, Any]:
         {"status": STATUS_TERBUKA, "jawaban": DITOLAK, "created_by_id": uid, "delegasi_ids.0": {"$exists": False}}]}
 
 
-async def _tim_saya(actor: Dict[str, Any], t: Dict[str, Any]) -> bool:
-    """Tugas tim ini boleh dibuka/diambil pelaku (`klausa_tugas_tim`, dibaca dari satu dokumen)."""
-    if not t.get("tim_izin") or t.get("assignee_id"):
-        return False
-    k = await klausa_tugas_tim(actor)
-    return bool(k and t["tim_izin"] in k["tim_izin"]["$in"]
+def cocok_tim(k: Optional[Dict[str, Any]], t: Dict[str, Any]) -> bool:
+    """`klausa_tugas_tim` dibaca pada satu dokumen: timnya cocok, siapa pun yang sedang memegangnya."""
+    return bool(k and t.get("tim_izin") in k["tim_izin"]["$in"]
                 and ("tim_gudang_id" not in k or (t.get("tim_gudang_id") or "") in k["tim_gudang_id"]["$in"]))
+
+
+async def _anggota_tim(actor: Dict[str, Any], t: Dict[str, Any]) -> bool:
+    """Pelaku anggota tim tugas ini."""
+    return cocok_tim(await klausa_tugas_tim(actor), t)
+
+
+async def _tim_saya(actor: Dict[str, Any], t: Dict[str, Any]) -> bool:
+    """Tugas tim yang belum diambil ini boleh dibuka/diambil pelaku."""
+    return bool(t.get("tim_izin")) and not t.get("assignee_id") and await _anggota_tim(actor, t)
 
 
 async def boleh_buka(actor: Dict[str, Any], t: Dict[str, Any], *, view_team: bool) -> bool:
@@ -377,6 +438,8 @@ async def selesai(actor: Dict[str, Any], t: Dict[str, Any]) -> Dict[str, Any]:
         raise _gagal(403, "Hanya pelaksana tugas yang menyelesaikannya.")
     if t["status"] != STATUS_TERBUKA:
         raise _gagal(409, "Tugas ini tidak sedang terbuka.")
+    if t.get("jawaban") == DITOLAK:
+        raise _gagal(409, "Tugas ini sudah Anda tolak dan kembali ke pemberinya.")
     if t.get("selesai_otomatis"):
         raise _gagal(409, "Tugas ini selesai sendiri begitu pekerjaan di dokumennya selesai. Buka dokumennya untuk mengerjakannya.")
     jawab = {"jawaban": DITERIMA} if t.get("jawaban") == MENUNGGU else {}   # langsung dikerjakan = diterima
@@ -523,9 +586,10 @@ async def tugaskan_ulang(actor: Dict[str, Any], t: Dict[str, Any], assignee_id: 
         raise _gagal(409, "Hanya tugas yang masih aktif yang dapat ditugaskan ulang.")
     # Tinjauan akhir G4 Tugas I-2 — alih ke DIRI SENDIRI juga diperiksa (dulu dilewati: tugas PT lain bisa dipegang akun
     # yang tidak ditugaskan di PT itu).
-    p = await _penerima(assignee_id, t["entity_id"])
-    if t.get("doc_ref") and p["id"] != actor.get("id"):
-        await _tautan_sah(t["doc_ref"], actor, p)
+    p = await db.users.find_one({"id": assignee_id}, {"_id": 0})
+    alasan = await alasan_bukan_pelaksana(p, t, await tautan(t))
+    if alasan:
+        raise _gagal(422, alasan)
     lain_orang = p["id"] != actor.get("id")
     set_ = {"assignee_id": p["id"], "assignee_name": p.get("name", ""), "status": STATUS_TERBUKA, "overdue_notified_at": "",
             "perlu_periksa": bool(t.get("perlu_periksa")) and p["id"] != t.get("created_by_id"),

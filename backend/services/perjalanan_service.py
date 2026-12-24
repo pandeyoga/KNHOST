@@ -1,0 +1,498 @@
+"""G4-A — perjalanan: satu truk (atau satu serahan ke ekspedisi) yang membawa beberapa kiriman, boleh dari beberapa PT.
+
+Koleksi `perjalanan_kirim` (nomor JLN-…): tanggal, armada/ekspedisi, sopir, dan `muatan[]` = kiriman yang dibawanya
+(`order_id` + `rencana_id`). Satu kiriman boleh dibagi ke beberapa perjalanan; tiap muatan lalu menyebut jumlahnya (`baris`).
+Muatan tanpa `baris` = semua sisa kiriman itu.
+
+Status: disusun → berangkat → selesai (semua kirimannya selesai), atau batal. Surat jalan tetap terbit per PT per armada
+(`services/terbit_sj.py`) dan tiap tujuan tetap punya satu pengiriman logistik (`logistics_deliveries.perjalanan_id`), jadi
+tanda terima, gagal kirim, dan kabar ke sales tetap per toko.
+
+Menulis muatan selalu di bawah kunci semua pesanan yang terlibat, dan jumlahnya dihitung ulang di dalam kunci: dua orang
+yang memuat kiriman yang sama ke dua truk tidak bisa sama-sama berhasil melebihi isinya.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, Iterable, List, Optional
+
+from fastapi import HTTPException
+from pymongo import ReturnDocument
+
+from core_utils import new_id, next_doc_number, now_iso
+from db import db
+from services import pintu_status
+from services import rencana_kirim as rk
+from services.kunci_pesanan import kunci_pesanan
+
+logger = logging.getLogger(__name__)
+COLL = "perjalanan_kirim"
+STATUS = {"disusun": "Disusun", "berangkat": "Dalam perjalanan", "selesai": "Selesai", "batal": "Dibatalkan"}
+MODE = {"own_fleet": "Armada sendiri", "expedition": "Ekspedisi"}
+MAKS_MUATAN = 60
+
+
+def _acara(aksi: str, actor: Dict[str, Any], isi: str = "") -> Dict[str, Any]:
+    return {"id": new_id("evt"), "aksi": aksi, "oleh": actor.get("name", ""), "pada": now_iso(), "isi": isi}
+
+
+async def ambil(perjalanan_id: str) -> Dict[str, Any]:
+    p = await db[COLL].find_one({"id": perjalanan_id or "__none__"}, {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Perjalanan tidak ditemukan.")
+    return p
+
+
+def label(p: Dict[str, Any]) -> Dict[str, Any]:
+    return {**p, "status_label": STATUS.get(p.get("status"), p.get("status")), "mode_label": MODE.get(p.get("mode"), "")}
+
+
+def sebut(p: Dict[str, Any]) -> str:
+    """"B 1234 XY · Asep" atau "JNE Reguler · resi …"."""
+    isi = (p.get("vehicle_plate"), p.get("driver_name")) if p.get("mode") == "own_fleet" else (
+        p.get("courier_name"), p.get("service_level"), f"resi {p['tracking_no']}" if p.get("tracking_no") else "")
+    return " · ".join(x for x in isi if x) or MODE.get(p.get("mode"), "")
+
+
+# ── armada & sopir ──────────────────────────────────────────────────────────────────────────────────────────────────
+async def _pengangkut(isi: Dict[str, Any], perjalanan_id: str = "") -> Dict[str, Any]:
+    """Isian kendaraan + sopir, atau ekspedisi + layanan + resi. Sopir dan kendaraan boleh dari PT mana pun."""
+    from services import logistics_service as lg
+    from services import kendaraan_service
+    mode = str(isi.get("mode") or "own_fleet")
+    if mode not in MODE:
+        raise rk.galat("ARMADA_SALAH", "Pilih armada sendiri atau ekspedisi.")
+    out = {"mode": mode, "vehicle_id": "", "vehicle_plate": "", "driver_user_id": "", "driver_name": "", "ekspedisi_id": "",
+           "courier_name": "", "service_level": "", "tracking_no": ""}
+    if mode == "expedition":
+        k = await rk.periksa_kurir({"jenis": "ekspedisi", "ekspedisi_id": isi.get("ekspedisi_id"), "layanan": isi.get("service_level")},
+                                   "Perjalanan ini")
+        if not k["ekspedisi_id"]:
+            raise rk.galat("EKSPEDISI_KOSONG", "Pilih ekspedisinya.")
+        return {**out, "ekspedisi_id": k["ekspedisi_id"], "courier_name": k["ekspedisi_nama"], "service_level": k["layanan"],
+                "tracking_no": " ".join(str(isi.get("tracking_no") or "").split())[:60]}
+    try:
+        if isi.get("vehicle_id"):
+            v = await kendaraan_service.boleh_dipakai(str(isi["vehicle_id"]), perjalanan_id)
+            out.update({"vehicle_id": v["id"], "vehicle_plate": v["plate"]})
+        if isi.get("driver_user_id"):
+            u = await lg.sopir_sah(str(isi["driver_user_id"]))
+            out.update({"driver_user_id": u["id"], "driver_name": u.get("name", "")})
+    except ValueError as exc:
+        raise rk.galat("ARMADA_SALAH", str(exc))
+    return out
+
+
+# ── muatan ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def _muatan_lain(order_id: str, kecuali: str) -> List[Dict[str, Any]]:
+    """Muatan pesanan ini di perjalanan lain yang belum batal."""
+    out = []
+    async for p in db[COLL].find({"muatan.order_id": order_id, "status": {"$ne": "batal"}, "id": {"$ne": kecuali}},
+                                 {"_id": 0, "id": 1, "number": 1, "status": 1, "muatan": 1}):
+        out += [{**m, "perjalanan": p["number"], "perjalanan_id": p["id"], "status": p["status"]} for m in p["muatan"] if m["order_id"] == order_id]
+    return out
+
+
+async def _sudah_keluar(order_id: str, rencana_id: str, kecuali: Iterable[str], *, satu: bool) -> Dict[str, float]:
+    """{barang: jumlah satuan stok} kiriman ini yang surat jalannya sudah terbit di luar perjalanan yang masih disusun."""
+    out: Dict[str, float] = {}
+    async for s in db.shipments.find({"order_id": order_id, **({} if satu else {"rencana_id": rencana_id}),
+                                      "status": {"$nin": ["cancelled", "void"]}}, {"_id": 0, "product_id": 1, "qty": 1, "perjalanan_id": 1}):
+        if not s.get("perjalanan_id") or s["perjalanan_id"] not in set(kecuali):
+            out[s["product_id"]] = round(out.get(s["product_id"], 0.0) + float(s.get("qty") or 0), 2)
+    return out
+
+
+async def _susun_muatan(masukan: List[Dict[str, Any]], perjalanan_id: str, semula: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Periksa tiap kiriman: ada, dikirim (bukan diambil), belum berangkat, dan tidak dibawa dua truk melebihi isinya.
+    Dipanggil di bawah kunci semua pesanannya."""
+    from services import rencana_keadaan as keadaan
+    if len(masukan) > MAKS_MUATAN:
+        raise rk.galat("MUATAN_TERLALU_BANYAK", f"Paling banyak {MAKS_MUATAN} kiriman dalam satu perjalanan.")
+    out: List[Dict[str, Any]] = []
+    for urut, m in enumerate(masukan, 1):
+        order = await db.sales_orders.find_one({"id": m.get("order_id")}, {"_id": 0})
+        r = next((x for x in rk.baca(order) if x["id"] == m.get("rencana_id")), None) if order else None
+        if not r:
+            raise rk.galat("KIRIMAN_HILANG", "Ada kiriman yang sudah berubah atau dihapus sales. Muat ulang daftarnya.", 409)
+        nama = f"{order.get('number', '')} · {order.get('customer_name', '')}"
+        if any(x["order_id"] == order["id"] and x["rencana_id"] == r["id"] for x in out):
+            raise rk.galat("KIRIMAN_KEMBAR", f"{nama} terpilih dua kali.")
+        if order.get("status") in ("cancelled", "expired", "rejected"):
+            raise rk.galat("PESANAN_MATI", f"{nama} sudah batal.", 409)
+        if r["cara"] == "ambil":
+            raise rk.galat("KIRIMAN_DIAMBIL", f"{nama} diambil sendiri oleh pelanggan, jadi tidak ikut perjalanan.")
+        await keadaan.pastikan_belum_berangkat(order, r["id"])
+        per = {b["line_id"]: b for b in r["baris"]}
+        baris = []
+        for b in m.get("baris") or []:
+            asal, q = per.get(str(b.get("line_id") or "")), round(float(b.get("qty") or 0), 4)
+            if not asal or q < 0:
+                raise rk.galat("MUATAN_SALAH", f"{nama}: ada barang yang tidak termasuk kiriman ini. Muat ulang.")
+            if q > 0:
+                baris.append({"line_id": asal["line_id"], "qty": q})
+        if m.get("baris") and not baris:
+            raise rk.galat("MUATAN_KOSONG", f"{nama}: isi jumlah yang dibawa armada ini.")
+        if len(baris) == len(per) and all(abs(x["qty"] - float(per[x["line_id"]]["qty"])) <= rk.EPS for x in baris):
+            baris = []                                        # membawa semuanya: tidak perlu menyebut jumlah
+        lain = [x for x in await _muatan_lain(order["id"], perjalanan_id) if x["rencana_id"] == r["id"]]
+        disusun = [x for x in lain if x["status"] == "disusun"]
+        semua_lain = next((x for x in disusun if not x.get("baris")), None)
+        if disusun and (semua_lain or not baris):
+            raise rk.galat("SUDAH_DIMUAT", f"{nama} sudah masuk perjalanan {(semua_lain or disusun[0])['perjalanan']}. Untuk membaginya ke "
+                                           "dua armada, isi jumlah yang dibawa masing-masing.", 409)
+        keluar = await _sudah_keluar(order["id"], r["id"], {x["perjalanan_id"] for x in disusun} | {perjalanan_id} - {""}, satu=not rk.dipecah(order))
+        sisa_semua = 0.0
+        for b in per.values():
+            dibawa = sum(float(x["qty"]) for y in disusun for x in y.get("baris") or [] if x["line_id"] == b["line_id"])
+            faktor = b["qty_dasar"] / float(b["qty"]) if float(b["qty"]) else 1.0
+            pakai = min(keluar.get(b["product_id"], 0.0), b["qty_dasar"])
+            keluar[b["product_id"]] = round(keluar.get(b["product_id"], 0.0) - pakai, 2)
+            sisa = max(0.0, float(b["qty"]) - dibawa - pakai / faktor)
+            sisa_semua += sisa
+            minta = sum(x["qty"] for x in baris if x["line_id"] == b["line_id"])
+            if minta > sisa + rk.EPS:
+                di = ", ".join(dict.fromkeys(y["perjalanan"] for y in lain))
+                raise rk.galat("MUATAN_LEBIH", f"{nama}: {b['product_name']} tinggal {round(sisa, 2):g} {b['unit']} yang belum dimuat"
+                               + (f" ({di})." if di else "."), 409)
+        if sisa_semua <= rk.EPS and not (perjalanan_id and any(x["order_id"] == order["id"] and x["rencana_id"] == r["id"] for x in semula)):
+            raise rk.galat("SUDAH_DIKIRIM", f"{nama}: semua barangnya sudah dikirim.", 409)
+        out.append({"id": m.get("id") or new_id("mu"), "order_id": order["id"], "order_number": order.get("number", ""),
+                    "customer_name": order.get("customer_name", ""), "entity_id": order.get("entity_id", ""),
+                    "rencana_id": r["id"], "tujuan": r["alamat_ringkas"], "kota": r["kota"], "baris": baris, "urut": urut})
+    return out
+
+
+def _isi_truk(muatan: List[Any], jemput: List[Any]) -> str:
+    return f"{len(muatan)} kiriman" + (f" dan {len(jemput)} jemput retur" if jemput else "")
+
+
+async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str = "") -> Dict[str, Any]:
+    """Buat atau ubah perjalanan yang belum berangkat. Kiriman yang belum ditetapkan, atau tanggal/kurirnya berbeda dari
+    rencana sales, ikut ditetapkan di sini (berbeda → `alasan` wajib dan sales diberi tahu)."""
+    from services import jemput_retur, rencana_ubah
+    lama = await ambil(perjalanan_id) if perjalanan_id else None
+    if lama and lama["status"] != "disusun":
+        raise rk.galat("SUDAH_BERANGKAT", f"Perjalanan {lama['number']} {STATUS[lama['status']].lower()}, jadi tidak bisa diubah.", 409)
+    if lama and int(isi.get("versi") or 0) != lama["versi"]:
+        raise rk.galat("STATE_CHANGED", f"Perjalanan {lama['number']} baru saja diubah {lama.get('diubah_oleh') or 'orang lain'}. "
+                                        "Muat ulang lalu coba lagi.", 409)
+    masukan = list(isi.get("muatan") or [])
+    semula = (lama or {}).get("jemput") or []
+    mau_jemput = [j["return_id"] for j in semula] if isi.get("jemput") is None else list(isi["jemput"])
+    ids = {str(m.get("order_id") or "") for m in masukan} | {m["order_id"] for m in (lama or {}).get("muatan") or []}
+    ids |= set(await jemput_retur.pesanan_dari(mau_jemput))
+    angkut = await _pengangkut(isi, perjalanan_id)
+    async with kunci_pesanan(ids - {""}, "menyusun perjalanan"):
+        muatan = await _susun_muatan(masukan, perjalanan_id, (lama or {}).get("muatan") or [])
+        jemput = await jemput_retur.susun(mau_jemput, perjalanan_id, semula)
+        if not muatan and not jemput:
+            raise rk.galat("MUATAN_KOSONG", "Pilih paling sedikit satu kiriman atau satu barang retur yang dijemput.")
+        if jemput and angkut["mode"] != "own_fleet":
+            raise rk.galat("JEMPUT_ARMADA", "Barang retur hanya bisa dijemput armada sendiri.")
+        keluar = [m for m in (lama or {}).get("muatan") or [] if not any(
+            x["order_id"] == m["order_id"] and x["rencana_id"] == m["rencana_id"] for x in muatan)]
+        for m in keluar:
+            if await db.shipments.find_one({"perjalanan_id": perjalanan_id, "order_id": m["order_id"],
+                                            "status": {"$nin": ["cancelled", "void"]}}, {"_id": 1}):
+                raise rk.galat("SJ_SUDAH_TERBIT", f"Surat jalan {m['order_number']} untuk armada ini sudah terbit. Batalkan dulu "
+                                                  "surat jalannya, baru keluarkan dari perjalanan.", 409)
+        tanggal = str(isi.get("tanggal") or "")[:10]
+        kurir = {"jenis": "armada"} if angkut["mode"] == "own_fleet" else {
+            "jenis": "ekspedisi", "ekspedisi_id": angkut["ekspedisi_id"], "layanan": angkut["service_level"]}
+        versi_layar = {(m.get("order_id"), m.get("rencana_id")): m.get("versi") for m in masukan}
+        for m in muatan:   # menetapkan memeriksa versi kiriman: orang kedua mendapat 409, bukan menimpa
+            order = await db.sales_orders.find_one({"id": m["order_id"]}, {"_id": 0})
+            r = rk.satu(order, m["rencana_id"])
+            mau = await rk.periksa_kurir(kurir, "Perjalanan ini")
+            tgl = tanggal or r["tanggal"]
+            if r["status"] == rk.FINAL and ((r["tanggal"] == tgl and r["kurir"] == mau) or m["baris"]):
+                continue      # dibagi ke beberapa armada: tanggal & kurir tiap armada ada di perjalanannya
+            v = versi_layar.get((m["order_id"], m["rencana_id"]))
+            await rencana_ubah.tetapkan(m["order_id"], m["rencana_id"], {
+                "versi": r["versi"] if v is None else v, "tanggal": tgl, "kurir": mau, "alasan": isi.get("alasan") or ""}, actor)
+        kini = now_iso()
+        doc = {**angkut, "tanggal": tanggal or (lama or {}).get("tanggal", ""), "muatan": muatan, "jemput": jemput,
+               "entity_ids": sorted({m["entity_id"] for m in (*muatan, *jemput)}),
+               "catatan": " ".join(str(isi.get("catatan") or "").split())[:300], "diubah_oleh": actor.get("name", ""), "updated_at": kini}
+        if lama:
+            hasil = await db[COLL].find_one_and_update(
+                {"id": perjalanan_id, "status": "disusun", "versi": lama["versi"]},
+                {"$set": doc, "$inc": {"versi": 1}, "$push": {"timeline": _acara("diubah", actor, f"{_isi_truk(muatan, jemput)}, {sebut(angkut)}")}},
+                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+            if not hasil:
+                raise rk.galat("STATE_CHANGED", "Perjalanan ini baru saja diubah orang lain. Muat ulang lalu coba lagi.", 409)
+        else:
+            hasil = {"id": new_id("pjl"), "number": await next_doc_number(COLL, "number", "JLN-"), "status": "disusun", "versi": 1,
+                     "warehouse_id": str(isi.get("warehouse_id") or ""), **doc, "photos": [], "created_by": actor.get("name", ""),
+                     "created_at": kini, "timeline": [_acara("dibuat", actor, f"{_isi_truk(muatan, jemput)}, {sebut(angkut)}")]}
+            await db[COLL].insert_one(dict(hasil))
+    await _samakan_pengiriman(hasil)
+    return label(hasil)
+
+
+async def _samakan_pengiriman(p: Dict[str, Any]) -> None:
+    """Pengiriman yang sudah lahir dari perjalanan ini (surat jalannya sudah terbit) memakai kendaraan & sopir yang baru."""
+    await db.logistics_deliveries.update_many({"perjalanan_id": p["id"], "status": {"$in": ["prepared", "loaded"]}}, {"$set": {
+        **{k: p[k] for k in ("mode", "vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "courier_name",
+                             "service_level", "tracking_no")}, "eta": p["tanggal"], "updated_at": now_iso()}})
+
+
+async def keluarkan(order_id: str, rencana_id: str, actor: Dict[str, Any], sebab: str) -> List[str]:
+    """Cabut satu kiriman dari semua perjalanan yang masih disusun. → nomor perjalanannya."""
+    out = []
+    async for p in db[COLL].find({"status": "disusun", "muatan": {"$elemMatch": {"order_id": order_id, "rencana_id": rencana_id}}},
+                                 {"_id": 0, "id": 1, "number": 1, "muatan": 1}):
+        m = next(x for x in p["muatan"] if x["order_id"] == order_id and x["rencana_id"] == rencana_id)
+        await db[COLL].update_one({"id": p["id"], "status": "disusun"}, {
+            "$pull": {"muatan": {"order_id": order_id, "rencana_id": rencana_id}}, "$inc": {"versi": 1},
+            "$set": {"updated_at": now_iso(), "diubah_oleh": actor.get("name", "")},
+            "$push": {"timeline": _acara("kiriman_keluar", actor, f"{m['order_number']}: {sebab}")}})
+        out.append(p["number"])
+    return out
+
+
+async def rencana_berubah(order: Dict[str, Any], rencana_ids: Iterable[str], actor: Dict[str, Any]) -> None:
+    """Sales mengubah kiriman yang sudah ditetapkan logistik: keluar dari perjalanan dan logistik diberi tahu."""
+    nomor: List[str] = []
+    for rid in rencana_ids:
+        nomor += await keluarkan(order["id"], rid, actor, "rencananya diubah sales")
+    from services import notification_service as notif
+    try:
+        await notif.create_addressed(
+            roles=("warehouse", "wh_admin"), entity_id=order.get("entity_id"), notif_type="rencana_kirim_berubah",
+            title=f"Kiriman {order.get('number', '')} diubah sales",
+            body=f"{order.get('customer_name', '')}: rencana kirimnya berubah sesudah ditetapkan"
+                 + (f" dan dikeluarkan dari {', '.join(dict.fromkeys(nomor))}" if nomor else "") + ". Tetapkan ulang di papan Rencana kirim.",
+            severity="warning", link="logistics", ref=f"{order['id']}:rencana:{order.get('rencana_versi', 0)}")
+    except Exception as exc:  # noqa: BLE001 — kabar tidak menggagalkan perubahannya
+        logger.warning("[perjalanan] kabar perubahan rencana gagal: %s", exc)
+
+
+async def batal(perjalanan_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from input_rules import require_reason
+    alasan = require_reason(alasan, label="Alasan membatalkan perjalanan")
+    p = await ambil(perjalanan_id)
+    if p["status"] == "batal":
+        return label(p)
+    async with kunci_pesanan({m["order_id"] for m in p["muatan"]}, "membatalkan perjalanan"):
+        if await db.shipments.find_one({"perjalanan_id": perjalanan_id, "status": {"$nin": ["cancelled", "void"]}}, {"_id": 1}):
+            raise rk.galat("SJ_SUDAH_TERBIT", "Surat jalan untuk perjalanan ini sudah terbit. Batalkan dulu surat jalannya.", 409)
+        res = await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "disusun"}, {
+            "$set": {"status": "batal", "alasan_batal": alasan, "updated_at": now_iso()}, "$inc": {"versi": 1},
+            "$push": {"timeline": _acara("batal", actor, alasan)}})
+        if not res.modified_count:
+            raise rk.galat("STATE_CHANGED", "Perjalanan ini sudah berangkat atau baru saja diubah. Muat ulang.", 409)
+    return label(await ambil(perjalanan_id))
+
+
+# ── siapa boleh membuka ─────────────────────────────────────────────────────────────────────────────────────────────
+async def saring_akun(user: Dict[str, Any], gudang: Optional[List[str]]) -> Dict[str, Any]:
+    """Perjalanan yang membawa barang PT tempat akun ini bertugas (dan dari gudangnya bila akunnya terikat gudang)."""
+    from entity_scope import allowed_entities_for
+    out: Dict[str, Any] = {"entity_ids": {"$in": await allowed_entities_for(user)}}
+    return {**out, "warehouse_id": {"$in": [*gudang, ""]}} if gudang is not None else out
+
+
+async def pastikan_boleh_dibuka(user: Dict[str, Any], p: Dict[str, Any]) -> None:
+    from entity_scope import allowed_entities_for
+    from services import location_scope
+    if p.get("driver_user_id") and p["driver_user_id"] == user.get("id"):
+        return
+    if p.get("entity_ids") and not set(p["entity_ids"]) & set(await allowed_entities_for(user)):
+        raise HTTPException(status_code=404, detail="Perjalanan tidak ditemukan.")
+    gudang = await location_scope.warehouse_ids_for(user)
+    if gudang is not None and p.get("warehouse_id") and p["warehouse_id"] not in gudang:
+        raise HTTPException(status_code=404, detail="Perjalanan tidak ditemukan.")
+
+
+# ── pembaca ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = "", q: str = "", page: int = 1, page_size: int = 25,
+                 pesanan: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Perjalanan yang membawa barang PT & gudang yang terjangkau, tanggal terbaru dulu. `counts` = jumlah per status.
+    `pesanan` = batasi ke perjalanan yang membawa pesanan ini, atau yang sopirnya pembaca sendiri."""
+    from pagination import build_search, envelope
+    from services.lingkup_gudang import lingkup_gudang
+    syarat: List[Dict[str, Any]] = [{"entity_ids": {"$in": list(ctx.allowed_entity_ids)}}]
+    if not ctx.view_all and not ctx.lintas_pt_gudang:
+        syarat.append({"entity_ids": ctx.active_entity_id})
+    if pesanan is not None:
+        syarat = [{"$or": [{"$and": [*syarat, {"muatan.order_id": {"$in": pesanan}}]}, {"driver_user_id": (ctx.user or {}).get("id") or "__none__"}]}]
+    gudang = await lingkup_gudang(ctx)
+    if gudang is not None:
+        syarat.append({"warehouse_id": {"$in": [*gudang, ""]}})
+    if dari or sampai:
+        syarat.append({"tanggal": {**({"$gte": dari} if dari else {}), **({"$lte": sampai} if sampai else {})}})
+    cari = build_search(q, ["number", "vehicle_plate", "driver_name", "courier_name", "tracking_no", "muatan.order_number", "muatan.customer_name"])
+    if cari:
+        syarat.append(cari)
+    dasar = {"$and": syarat}
+    counts = {r["_id"]: r["n"] async for r in db[COLL].aggregate([{"$match": dasar}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}])}
+    saring = {"$and": [*syarat, {"status": status}]} if status else dasar
+    total = await db[COLL].count_documents(saring)
+    rows = await db[COLL].find(saring, {"_id": 0, "timeline": 0}).sort([("tanggal", -1), ("number", -1)]).skip(
+        (page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {**envelope([_ringkas(label(p)) for p in rows], total, page, page_size), "counts": counts}
+
+
+def _ringkas(p: Dict[str, Any]) -> Dict[str, Any]:
+    return {**{k: v for k, v in p.items() if k not in ("photos",)}, "armada": sebut(p), "jumlah_kiriman": len(p.get("muatan") or []),
+            "jemput": p.get("jemput") or [], "jumlah_jemput": len(p.get("jemput") or []),
+            "jumlah_foto": len(p.get("photos") or []), "kota": list(dict.fromkeys(m["kota"] for m in p.get("muatan") or [] if m.get("kota")))}
+
+
+async def gudang_siap(m: Dict[str, Any]) -> List[str]:
+    """Gudang yang barang kiriman ini sudah diambil dan belum berangkat."""
+    from services.shipment_service import NON_DISPATCHABLE
+    order = await db.sales_orders.find_one({"id": m["order_id"]}, {"_id": 0, "rencana_kirim": 1}) or {}
+    q = {"order_id": m["order_id"], "flow_type": "outbound", "status": {"$nin": list(NON_DISPATCHABLE)},
+         **({"rencana_id": m["rencana_id"]} if rk.dipecah(order) else {})}
+    return list(dict.fromkeys([t["warehouse_id"] async for t in db.wms_tasks.find(q, {"_id": 0}).sort("warehouse_id", 1)
+                               if float(t.get("picked_qty") or 0) - float(t.get("shipped_qty") or 0) > rk.EPS]))
+
+
+async def rinci(perjalanan_id: str, *, pesanan: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Perjalanan + tiap kirimannya: keadaan barang, surat jalan yang dibawa armada INI, dan pengirimannya. `pesanan` =
+    hanya kiriman pesanan ini yang ditampilkan (sales melihat miliknya saja)."""
+    from services import rencana_keadaan as keadaan
+    from services import shipment_load_service as sls
+    p = await ambil(perjalanan_id)
+    if pesanan is not None:
+        p["muatan"] = [m for m in p["muatan"] if m["order_id"] in pesanan]
+        p["jemput"] = [j for j in p.get("jemput") or [] if j["order_id"] in pesanan]
+    oids = list(dict.fromkeys(m["order_id"] for m in p["muatan"]))
+    orders = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0})}
+    per = await keadaan.banyak(orders.values())
+    sj: Dict[tuple, List[Dict[str, Any]]] = {}
+    async for s in db.shipments.find({"perjalanan_id": perjalanan_id, "status": {"$nin": list(sls.INACTIVE)}}, {"_id": 0}):
+        sj.setdefault((s["order_id"], s.get("rencana_id") or ""), []).append(s)
+    kirim = [k for k in await pengiriman(perjalanan_id) if pesanan is None or set(k.get("order_ids") or [k.get("order_id")]) & set(pesanan)]
+    from services.work_labels import entity_names
+    pt = await entity_names(m.get("entity_id") for m in p["muatan"])   # sopir bisa membawa barang PT di luar penugasannya
+    muatan = []
+    for m in sorted(p["muatan"], key=lambda x: x.get("urut") or 0):
+        r = next((x for x in per.get(m["order_id"]) or [] if x["id"] == m["rencana_id"]), None)
+        milik = sj.get((m["order_id"], m["rencana_id"]), [])
+        muatan.append({**m, "entity_name": pt.get(m.get("entity_id"), ""), "ada": bool(r), **({k: r[k] for k in ("keadaan", "keadaan_label", "versi", "jumlah", "tanggal", "kalimat",
+                                                                  "alamat_ringkas", "ke", "dari", "status")} if r else {}),
+                       "barang": _barang_muatan(m, r), "semua_barang": _barang_muatan({}, r),
+                       "surat_jalan": [{**{k: x[k] for k in ("id", "shipment_no", "qty_text", "qty_rolls", "created_at", "logistics_id")},
+                                        "barang": [{k: b.get(k) for k in ("product_name", "sku", "qty", "unit", "rolls")} for b in x["products"]]}
+                                       for x in (sls.summarize(g) for g in sls.group_docs(milik))]})
+    from services import logistics_service as lg
+    return {**_ringkas(label(p)), "timeline": p.get("timeline") or [], "photos": [{k: f[k] for k in ("id", "kind", "filename", "at", "by")} for f in p["photos"]],
+            "muatan": muatan, "pengiriman": [{k: v for k, v in lg._enrich(d).items() if k not in ("timeline", "pickup_code")} for d in kirim],
+            "siap_berangkat": p["status"] == "disusun" and bool(muatan or p.get("jemput")) and all(m["surat_jalan"] for m in muatan)}
+
+
+def _barang_muatan(m: Dict[str, Any], r: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Barang yang direncanakan naik armada ini (muatan tanpa jumlah = seluruh sisa kiriman)."""
+    per = {b["line_id"]: b for b in (r or {}).get("baris") or []}
+    pilih = {b["line_id"]: b["qty"] for b in m.get("baris") or []}
+    return [{"line_id": k, "product_name": b["product_name"], "sku": b["sku"], "unit": b["unit"], "qty": pilih.get(k, b["qty"])}
+            for k, b in per.items() if not pilih or k in pilih]
+
+
+# ── berangkat, foto, selesai ────────────────────────────────────────────────────────────────────────────────────────
+async def pengiriman(perjalanan_id: str) -> List[Dict[str, Any]]:
+    """Pengiriman yang masih berlaku di perjalanan ini; yang surat jalannya dibatalkan tidak ikut."""
+    return await db.logistics_deliveries.find({"perjalanan_id": perjalanan_id, "status": {"$ne": "cancelled"}}, {"_id": 0}).sort(
+        [("route_order", 1), ("created_at", 1)]).to_list(MAKS_MUATAN * 2)
+
+
+async def simpan_foto(p: Dict[str, Any], filename: str, content_type: str, data: bytes, actor: Dict[str, Any], *, kind: str = "load",
+                      note: str = "Foto muat") -> Dict[str, Any]:
+    """Simpan berkas fotonya → catatan foto (belum ditulis ke perjalanannya)."""
+    from services import storage_service as storage
+    try:
+        ct = storage.validate_upload(filename, content_type, len(data), data[:16])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not ct.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Foto harus berupa gambar (JPG, PNG, atau WEBP).")
+    path = storage.build_path("logistics", storage.ext_of(filename))
+    await storage.put_object(path, data, ct)
+    return {"id": new_id("pho"), "kind": kind, "filename": filename, "path": path, "content_type": ct, "size": len(data),
+            "note": f"{note} {p['number']}", "by": actor.get("name", ""), "at": now_iso()}
+
+
+async def foto_muat(perjalanan_id: str, filename: str, content_type: str, data: bytes, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Satu foto muat berlaku untuk semua kiriman di perjalanan itu."""
+    p = await ambil(perjalanan_id)
+    if p["status"] != "disusun":
+        raise rk.galat("SUDAH_BERANGKAT", "Perjalanan ini sudah berangkat, foto muatnya tidak bisa ditambah.", 409)
+    foto = await simpan_foto(p, filename, content_type, data, actor)
+    await db[COLL].update_one({"id": perjalanan_id}, {"$push": {"photos": foto, "timeline": _acara("foto", actor, "Foto muat")},
+                                                      "$set": {"updated_at": now_iso()}})
+    return foto
+
+
+async def berangkat(perjalanan_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua kiriman di truk ini berangkat bersama. Mengulang sesudah terhenti di tengah hanya meneruskan yang belum."""
+    from services import fleet_service, kendaraan_service
+    from services import logistics_service as lg
+    p = await ambil(perjalanan_id)
+    if p["status"] in ("selesai", "batal"):
+        raise rk.galat("STATE_CHANGED", f"Perjalanan ini sudah {STATUS[p['status']].lower()}.", 409)
+    if p["mode"] == "own_fleet" and not (p["vehicle_plate"] and p["driver_name"]):
+        raise rk.galat("ARMADA_KOSONG", "Isi kendaraan dan sopirnya dulu.")
+    if p["mode"] == "expedition" and not p["tracking_no"]:
+        raise rk.galat("RESI_KOSONG", "Isi nomor resi ekspedisinya dulu.")
+    if p["muatan"] and not p["photos"]:
+        raise rk.galat("FOTO_MUAT_KOSONG", "Ambil foto muat dulu sebelum berangkat.")
+    async with kunci_pesanan({m["order_id"] for m in p["muatan"]}, "memberangkatkan truk"):
+        p = await ambil(perjalanan_id)
+        kirim = await pengiriman(perjalanan_id)
+        ada = {(o, d.get("rencana_id") or "") for d in kirim for o in lg.order_ids_of(d)}
+        kurang = [m for m in p["muatan"] if (m["order_id"], m["rencana_id"]) not in ada]
+        if kurang or not (kirim or p.get("jemput")):
+            sebut_ = ", ".join(dict.fromkeys(m["order_number"] for m in kurang)) or p["number"]
+            raise rk.galat("SJ_BELUM_TERBIT", f"Surat jalan {sebut_} belum terbit. Terbitkan dulu, atau keluarkan kirimannya dari "
+                                              "perjalanan ini.", 409)
+        try:
+            if p["vehicle_id"]:
+                await kendaraan_service.boleh_dipakai(p["vehicle_id"], perjalanan_id)
+            await lg._assert_driver_free(p["driver_user_id"], "", perjalanan_id)
+        except ValueError as exc:
+            raise rk.galat("ARMADA_SALAH", str(exc), 409)
+        await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "disusun"}, {
+            "$set": {"status": "berangkat", "berangkat_pada": now_iso(), "updated_at": now_iso()}, "$inc": {"versi": 1},
+            "$push": {"timeline": _acara("berangkat", actor, sebut(p))}})
+        for d in kirim:
+            foto = [f for f in p["photos"] if f.get("kind") == "load" and not any(x["id"] == f["id"] for x in d.get("photos") or [])]
+            if foto and d["status"] in ("prepared", "loaded"):
+                await db.logistics_deliveries.update_one({"id": d["id"]}, {"$push": {"photos": {"$each": foto}}})
+            try:
+                if d["status"] == "prepared":
+                    await lg.transition(d["id"], {"to": "loaded"}, actor.get("name", ""))
+                if d["status"] in ("prepared", "loaded"):
+                    await lg.transition(d["id"], {"to": "in_transit"}, actor.get("name", ""))
+            except ValueError as exc:
+                raise rk.galat("BERANGKAT_TERTAHAN", f"{d['number']}: {exc}", 409)
+        if not kirim and p["vehicle_id"]:      # hanya menjemput retur: tidak ada pengiriman yang menandai kendaraannya
+            await fleet_service.mark_on_trip(p["vehicle_id"], perjalanan_id)
+    return label(await ambil(perjalanan_id))
+
+
+async def masih_di_jalan(perjalanan_id: str) -> bool:
+    """Masih ada kiriman yang diantar, atau barang retur yang belum dijemput, di perjalanan yang sudah berangkat."""
+    return bool(await db.logistics_deliveries.find_one({"perjalanan_id": perjalanan_id, "status": "in_transit"}, {"_id": 1})
+                or await db[COLL].find_one({"id": perjalanan_id, "status": "berangkat", "jemput.status": "rencana"}, {"_id": 1}))
+
+
+async def segarkan(perjalanan_id: Optional[str]) -> None:
+    """Dipanggil sesudah satu kirimannya diterima/gagal: tidak ada lagi yang di jalan → perjalanan selesai."""
+    if not perjalanan_id or await masih_di_jalan(perjalanan_id) or await db.logistics_deliveries.find_one(
+            {"perjalanan_id": perjalanan_id, "status": {"$in": ["prepared", "loaded"]}}, {"_id": 1}):
+        return
+    await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "berangkat"}, {
+        "$set": {"status": "selesai", "selesai_pada": now_iso(), "updated_at": now_iso()}, "$inc": {"versi": 1}})
+
+
+async def selesai_di_jalan(perjalanan_id: str) -> None:
+    """Sesudah satu titik jemput dicatat: tidak ada pekerjaan lagi → kendaraannya lepas dan perjalanannya selesai."""
+    from services import fleet_service
+    p = await ambil(perjalanan_id)
+    if p.get("vehicle_id") and not await masih_di_jalan(perjalanan_id):
+        await fleet_service.release(p["vehicle_id"], perjalanan_id)
+    await segarkan(perjalanan_id)

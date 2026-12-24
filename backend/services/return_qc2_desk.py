@@ -221,14 +221,17 @@ async def shipment_wait_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
     return out
 
 
+#: Retur yang barangnya mungkin belum tiba; per rollnya diperiksa di `not_back_rows`.
+SARING_BELUM_KEMBALI = {"flow": qflow.QC2, "status": {"$nin": [st.DRAFT, st.PENDING_APPROVAL, *qflow.END_STATUSES]},
+                        "$or": [{f"goods_counts.{s}": {"$gt": 0}} for s in BELUM_TIBA]}
+
+
 async def not_back_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Retur qc2 disetujui yang barangnya belum tiba di gudang (`BELUM_TIBA`); `saring` = saringan PT / pemilik pemanggil."""
     from services.nilai_pengaturan import nilai
     from services.pdf_resolvers import fmt_date
     from services.work_desk_service import _age_days, _row
-    q = {"$and": [dict(saring or {}), {
-        "flow": qflow.QC2, "status": {"$nin": [st.DRAFT, st.PENDING_APPROVAL, *qflow.END_STATUSES]},
-        "$or": [{f"goods_counts.{s}": {"$gt": 0}} for s in BELUM_TIBA]}]}
+    q = {"$and": [dict(saring or {}), SARING_BELUM_KEMBALI]}
     batas: Dict[str, int] = {}
     out = []
     for r in await db.sales_returns.find(q, PROJ_RETUR).sort("approved_at", 1).to_list(LIMIT):

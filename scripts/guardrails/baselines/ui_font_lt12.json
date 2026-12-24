@@ -395,8 +395,6 @@
   "features/pos/ReorderStrip.jsx": 1,
   "features/pos/SalesTeamEditor.jsx": 6,
   "features/pos/SampleLineFields.jsx": 5,
-  "features/pos/mobile/MobileCartSheet.jsx": 5,
-  "features/pos/mobile/MobilePOS.jsx": 3,
   "features/pos/mobile/MobileProductCard.jsx": 10,
   "features/pricing/SpecialPriceRequestForm.jsx": 2,
   "features/production/ProductionParts.jsx": 9,

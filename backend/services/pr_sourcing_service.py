@@ -793,6 +793,8 @@ async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor
                               note="realisasi permintaan pembelian" + (" (PO gabungan)" if multi else ""))
     if not needs_approval:
         await _create_inbound_tasks_for_po(po)
+        from services.alokasi_pesanan import kedatangan_berubah
+        await kedatangan_berubah(po)   # G5-B — pesanan yang menunggu barangnya langsung terikat ke PO ini
     else:
         from services.notification_service import notify_po_awaiting_approval
         await notify_po_awaiting_approval(po)

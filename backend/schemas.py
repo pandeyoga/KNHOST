@@ -561,8 +561,27 @@ class LotApprovalIn(BaseModel):
     lots: List[str] = Field(default_factory=list, max_length=50)
 
 
+class BarisKiriman(BaseModel):
+    line_id: str
+    qty: float = Field(0, ge=0)            # satuan jual baris pesanan
+
+
+class RencanaKirimIn(BaseModel):
+    """G4-A — satu kiriman (`services/rencana_kirim.py`). `baris` kosong = semua barang (hanya bila kirimannya satu)."""
+    id: str = ""                           # kosong = kiriman baru
+    baris: List[BarisKiriman] = Field(default_factory=list, max_length=500)
+    cara: str = "kirim"                    # kirim | ambil
+    address_id: str = ""                   # kosong = alamat kirim utama toko
+    lokasi_ambil: str = ""                 # lokasi (warehouse_sites) tempat ambil sendiri
+    tanggal: str = ""                      # YYYY-MM-DD; wajib bila diambil sendiri
+    kurir: Dict[str, Any] = Field(default_factory=dict)    # {jenis, ekspedisi_id, layanan}
+    ongkir: Dict[str, Any] = Field(default_factory=dict)   # {perkiraan, ditanggung}
+    catatan: str = Field("", max_length=300)
+
+
 class SalesOrderCreate(BaseModel):
     customer_id: str
+    rencana_kirim: List[RencanaKirimIn] = Field(default_factory=list, max_length=50)   # G4-A — kosong = satu kiriman dari isian di bawah
     shipping_address_id: str = ""      # G2-A — kosong = alamat kirim utama; "ambil sendiri" tidak butuh alamat
     items: List[SalesOrderItemIn]
     sales_name: str = ""  # KN-E01 — diabaikan; server mengisi dari PIC tim / user login

@@ -49,7 +49,10 @@ _log = logging.getLogger(__name__)
 
 EPS = 0.01
 KINDS = ("credit_note", "debit_note")
-SOURCES = ("sales_return", "sales_return_roll", "amendment", "od_item_cancel", "perubahan_pesanan")
+SOURCES = ("sales_return", "sales_return_roll", "amendment", "od_item_cancel", "perubahan_pesanan", "ongkir_kirim")
+#: G4-A — nota debit ongkos kirim (`services/ongkir_nota.py`): jasa kirim, bukan harga barang. Diakui penuh saat terbit ke akun
+#: penggantian ongkir, jadi tidak ikut nilai barang yang dibagi ke surat jalan (`gl_service.order_effective_totals`).
+SUMBER_ONGKIR = "ongkir_kirim"
 #: G6-B — nota yang hanya DOKUMEN SELISIH terhadap faktur: nilai pesanannya sendiri sudah berubah, jadi nota ini tidak
 #: mengurangi/menambah tagihan, tidak menjadi saldo kredit, dan tidak dijurnal (pendapatan ikut surat jalan). Pembaca yang
 #: menjumlah nota wajib mengecualikannya (`analytics_engine`, `profitability_service`).
@@ -277,6 +280,9 @@ async def plan_for(*, kind: str, source: str, order: Dict[str, Any], net: float,
     net, ppn = round(float(net or 0), 2), round(float(ppn or 0), 2)
     gross = round(net + ppn, 2)
     oid = order["id"]
+    if source == SUMBER_ONGKIR:
+        return {"revenue_added_net": net, "revenue_added_ppn": ppn, "deferred_net": 0.0, "deferred_ppn": 0.0, "shipped_share": 1.0,
+                "billing_status": "pending"}
     if kind == "debit_note":
         sp = await recognition_split(order, net, ppn, +1)
         return {"revenue_added_net": sp["sekarang_net"], "revenue_added_ppn": sp["sekarang_ppn"],
@@ -320,11 +326,16 @@ _FIELD_INTI = frozenset({"id", "number", "kind", "source", "status", "effects", 
 
 async def issue(*, kind: str, source: str, order: Dict[str, Any], number: str, net: float, ppn: float,
                 lines: List[Dict[str, Any]], actor: Any, refs: Optional[Dict[str, Any]] = None, cogs: float = 0.0,
-                status: str = "issued", extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                status: str = "issued", extra: Optional[Dict[str, Any]] = None, note_id: str = "") -> Dict[str, Any]:
     """Terbitkan satu nota (SATU-SATUNYA penyisip `credit_notes`). PERIKSA: periode buku (nota terbit) dan batas total
     nota kredit (`assert_cap`, sumber `CAPPED_SOURCES`) di bawah kunci pesanan. Nota amandemen/batal item/debit yang
     terbit langsung membawa rencananya (`plan_for`). `refs` = rujukan sumber (`return_id`, `amendment_id`, …) ditulis
-    sebagai field dokumen; `extra` = field tambahan (tidak bisa menimpa field inti)."""
+    sebagai field dokumen; `extra` = field tambahan (tidak bisa menimpa field inti). `note_id` = id tetap dari pemanggil
+    (G4-A): nota yang sudah ada dikembalikan, tidak dibuat dua kali."""
+    if note_id:
+        ada = await db.credit_notes.find_one({"id": note_id}, {"_id": 0})
+        if ada:
+            return ada
     if kind not in KINDS:
         raise ValueError(f"jenis nota tidak dikenal: {kind}")
     if source not in SOURCES:
@@ -356,7 +367,7 @@ async def issue(*, kind: str, source: str, order: Dict[str, Any], number: str, n
         doc.update({k: v for k, v in (refs or {}).items() if k not in _FIELD_INTI})
         doc.update(plan)
         doc.update({
-            "id": new_id("dn" if kind == "debit_note" else "cn"), "number": number, "kind": kind, "source": source,
+            "id": note_id or new_id("dn" if kind == "debit_note" else "cn"), "number": number, "kind": kind, "source": source,
             "order_id": oid, "order_number": fresh.get("number", ""),
             "customer_id": fresh.get("customer_id"), "customer_name": fresh.get("customer_name", ""), "entity_id": eid,
             "lines": list(lines or []), "net_amount": net, "ppn_amount": ppn, "gross_amount": gross,
@@ -477,6 +488,8 @@ async def _baris_tagihan(note: Dict[str, Any], order: Dict[str, Any]) -> Tuple[s
            "ppn": ppn, "gross": gross, "due_date": await due_date_of(note, order), "created_at": now_iso(),
            # G6-B — bagian yang pendapatannya baru diakui (dan ditagih) bersama surat jalan berikutnya
            "deferred": min(gross, round(float(note.get("deferred_net") or 0) + float(note.get("deferred_ppn") or 0), 2))}
+    if note_source(note) == SUMBER_ONGKIR:
+        row.update({"jenis": "ongkir", "di_faktur": bool(note.get("di_faktur"))})
     await db.sales_orders.update_one(
         {"id": order["id"], "extra_billing_lines.debit_note_id": {"$ne": note["id"]}},
         {"$push": {"extra_billing_lines": row}, "$set": {"updated_at": now_iso()}})

@@ -345,6 +345,8 @@ async def delivery_clause(ids: Optional[List[str]]) -> Optional[Dict[str, Any]]:
 
 async def assert_delivery(user: Dict[str, Any], delivery: Dict[str, Any], action: str = "mengerjakan pengiriman ini") -> None:
     """Petugas berpagar: pengiriman wajib memuat surat jalan dari gudang lokasi tugasnya."""
+    if (delivery or {}).get("driver_user_id") and delivery["driver_user_id"] == (user or {}).get("id"):
+        return   # G4-A — sopir yang ditugaskan mengantarnya, dari gedung mana pun barangnya berangkat
     ids = await warehouse_ids_for(user)
     sids = list((delivery or {}).get("shipment_ids") or [])
     if ids is None or not sids:

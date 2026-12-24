@@ -37,6 +37,7 @@ export const TYPE_LABEL = {
   // PS-21 — notifikasi operasional baru
   po_arrival: "Barang PO datang",
   backorder_ready: "Barang Pending siap",
+  pasokan_gugur: "Pasokan pesanan berkurang",   // G5-B — kedatangan yang dijanjikan ke pesanan ini tidak jadi memenuhinya
   ar_due_soon: "Piutang mendekati jatuh tempo",
   restock_request: "Permintaan repeat/restock",
   // 2026-08-15 — pengingat harian antrean persetujuan (services/approval_reminder.py)

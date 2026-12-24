@@ -16,6 +16,7 @@ from db import db
 from services import atomic_claim as saga
 from services import line_scope, pintu_status
 from services import material_reservation_service as cadangan
+from services.doc_events import catat_dibuat
 from services.pr_sourcing_service import EPS, compute_realization, ensure_line_shape
 from services.purchase_requisition_service import PR_TERMINAL, next_pr_number
 
@@ -96,6 +97,7 @@ async def _tulis(lk: Dict[str, Any]) -> Dict[str, Any]:
         if niat["batal"]:
             ada.update({"status": "cancelled", "cancel_reason": niat["alasan"][:500], "cancelled_by": oleh, "cancelled_at": kini})
         await db.purchase_requisitions.insert_one(dict(ada))
+    await catat_dibuat("purchase_requisitions", ada, oleh)   # bisa lahir langsung batal; pemisahnya bukan pembuat PR asalnya
     makloon = lk.get("status") in ("approved", "converted") and any(i.get("fulfillment_mode") == "makloon" for i in [*lk["items"], *ada["items"]])
     if not any(x["id"] == ada["id"] for x in lk.get("split_to") or []):   # diteruskan: baris asalnya sudah dikurangi sebelum terputus
         isi = {**_kepala(lk, tinggal), **await kepala_pesanan({**lk, "items": tinggal}), "updated_at": kini}

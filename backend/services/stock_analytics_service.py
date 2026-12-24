@@ -247,6 +247,7 @@ async def product_sales_velocity(
     # seluruh riwayat, memindahkannya ke query akan MENGUBAH hasil.
     mv_q = resolve_list_scope("inventory_movements", {}, ctx, entity_id)
     mv_q["movement_type"] = {"$in": sorted(SALE_MOVEMENT_TYPES)}
+    mv_q["dibatalkan"] = {"$ne": True}   # G4-A — kiriman yang surat jalannya dibatalkan bukan penjualan
     out: Dict[str, Dict[str, Any]] = {}
     async for m in db.inventory_movements.find(   # G5-D — semua mutasi penjualan (dulu 20.000 pertama)
             mv_q, {"_id": 0, "product_id": 1, "timestamp": 1, "quantity": 1, "movement_type": 1}):

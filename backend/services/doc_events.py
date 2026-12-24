@@ -89,6 +89,38 @@ def atas_nama(pelaku: Any) -> Iterator[None]:
         _ATAS_NAMA.reset(tanda)
 
 
+@contextmanager
+def oleh_sistem(alasan: str = "") -> Iterator[None]:
+    """Pekerjaan otomatis yang kebetulan berjalan di permintaan seseorang (tugas terjadwal yang ditekan "Jalankan sekarang",
+    pesanan yang dilepas sendiri sesudah syaratnya beres): pelakunya Sistem, orangnya disebut sebagai pemicu."""
+    with atas_nama({"name": "Sistem", "pemicu": _pemicu(), "alasan": alasan}):
+        yield
+
+
+def _pemicu() -> str:
+    kini = _konteks()
+    return str(kini.get("pemicu") or "") if _otomatis(kini) else str(kini.get("name") or "")
+
+
+def nama_pelaku() -> str:
+    """Nama yang sedang bekerja; "" = tidak ada (skrip, tugas terjadwal)."""
+    return str(_konteks().get("name") or "")
+
+
+def _otomatis(pelaku: Dict[str, Any]) -> bool:
+    return not pelaku.get("id") and str(pelaku.get("name") or "").lower().startswith(("sistem", "system"))
+
+
+def keterangan(aktor: Any, catatan: str = "") -> str:
+    """Catatan kejadian yang sedang terjadi; tindakan Sistem ditambah siapa pemicunya, bila ada orangnya."""
+    if not _otomatis(_aktor(aktor)):
+        return catatan
+    catatan, pemicu = catatan or str(_konteks().get("alasan") or ""), _pemicu()
+    if not pemicu:
+        return catatan
+    return f"{catatan} (dipicu oleh {pemicu})" if catatan else f"Dipicu oleh {pemicu}"
+
+
 def _konteks() -> Dict[str, Any]:
     from request_context import get_actor
     return _ATAS_NAMA.get() or get_actor() or {}
@@ -105,13 +137,13 @@ def _aktor(aktor: Any) -> Dict[str, str]:
     if not nama or nama in (kini.get("name"), kini.get("email")):
         if kini:
             return {"id": str(kini.get("id") or ""), "name": str(kini.get("name") or nama)}
-    return {"id": "", "name": nama or "Sistem"}
+    return {"id": "", "name": "Sistem" if nama.lower() in ("", "system") else nama}
 
 
 def _baris(jenis: str, dok: Dict[str, Any], kejadian: str, dari: Any, ke: Any, aktor: Any, pic_id: Optional[str],
            tenggat: Optional[str], catatan: Optional[str], waktu: Optional[str] = None) -> Dict[str, Any]:
     p, kini = kamus.pemegang(jenis, dok), now_iso()
-    versi = str(dok.get("updated_at") or dok.get("version") or kini)
+    versi = "" if kejadian == "dibuat" else str(dok.get("updated_at") or dok.get("version") or kini)   # dibuat sekali saja
     kunci = "|".join([jenis, str(dok.get("id") or ""), versi, kejadian, str(dari or ""), str(ke or "")])
     kid = "evt_" + hashlib.sha256(kunci.encode()).hexdigest()[:24]
     return {"_id": kid, "id": kid, "at": waktu or kini, "entity_id": dok.get("entity_id") or "",
@@ -323,6 +355,24 @@ _NAMA_AUDIT: Dict[str, str] = {
 }
 
 
+async def catat_dibuat(koleksi: str, dokumen: Dict[str, Any], aktor: Any = None) -> Optional[str]:
+    """Dipanggil tepat sesudah dokumen disimpan: untuk surat yang lahir langsung berstatus akhir (tidak ada perpindahan yang
+    mencatatnya nanti) dan yang pembuatnya bukan nama di `created_by`. Aman diulang."""
+    jenis = kamus.jenis_dari(koleksi, dokumen)
+    ke = dokumen.get(kamus.JENIS[jenis]["field"]) if jenis else ""
+    return await catat_kejadian(jenis, dokumen, "dibuat", "", ke, aktor, waktu=_iso(dokumen.get("created_at")))
+
+
+async def catat_tingkat(koleksi: str, dokumen: Dict[str, Any], tingkat: Dict[str, Any], berikut: Dict[str, Any],
+                        aktor: Any) -> None:
+    """Satu tingkat persetujuan disetujui; statusnya tetap menunggu tingkat berikutnya."""
+    jenis = kamus.jenis_dari(koleksi, dokumen)
+    kini = dokumen.get(kamus.JENIS[jenis]["field"])
+    nama = f" ({tingkat['label']})" if tingkat.get("label") else ""
+    await catat_kejadian(jenis, dokumen, "disetujui_tingkat", kini, kini, aktor, catatan=(
+        f"Tingkat {tingkat.get('level')}{nama}. Berikutnya {berikut.get('label') or 'tingkat ' + str(berikut.get('level'))}"))
+
+
 def sesudah_audit(entity_type: str, doc_id: str, sebelum: Any = None, sesudah: Any = None, pelaku: str = "") -> None:
     """Dipanggil `dependencies.audit()`: periksa di latar apakah status dokumennya berpindah tanpa tercatat. Isi auditnya
     dibawa sebagai bukti (`_selisih`)."""
@@ -488,6 +538,8 @@ def _belum_diubah(dok: Dict[str, Any]) -> bool:
 
 def _status_awal(jenis: str, dok: Dict[str, Any]) -> str:
     """Status saat dokumen dibuat; "" bila tidak diketahui (dokumennya sudah diubah lagi sesudah dibuat)."""
+    if kamus.JENIS[jenis]["lahir"]:
+        return kamus.JENIS[jenis]["lahir"]
     pindah, kini = _perpindahan(jenis, dok), str(dok.get(kamus.JENIS[jenis]["field"]) or "")
     if pindah:
         return pindah[0]["ke"] if _saat_dibuat(dok, pindah[0], _sebutan_pembuat(dok)) else ""
@@ -618,8 +670,8 @@ async def linimasa(jenis: str, dok: Dict[str, Any], batas: int = 200) -> Dict[st
     semua = awal + baris
     if dok.get("created_at") and not any(b["event"] == "dibuat" for b in semua):
         # Status saat dibuat hanya disebut bila diketahui: dokumennya baru saja dibuat, atau kejadian pertamanya menyusul
-        # langsung. Selain itu kosong, tidak ditebak dari statusnya sekarang.
-        dekat = _berdekatan(dok["created_at"], semua[0]["at"]) if semua else _baru_saja(dok["created_at"])
+        # langsung, atau jenisnya selalu lahir berstatus itu. Selain itu kosong, tidak ditebak dari statusnya sekarang.
+        dekat = _berdekatan(dok["created_at"], semua[0]["at"]) if semua else bool(m["lahir"]) or _baru_saja(dok["created_at"])
         semua.insert(0, {"at": str(dok["created_at"]), "event": "dibuat", "status_dari": "",
                          "status_ke": "" if not dekat else semua[0]["status_dari"] if semua else _status_awal(jenis, dok),
                          "actor": _pembuat_tersimpan(dok), "note": ""})

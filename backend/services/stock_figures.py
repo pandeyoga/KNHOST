@@ -640,7 +640,8 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
             "local_status": status_rows(tot_l), "global_status": status_rows(tot_g),
             "on_hand": {"local": {"qty": tot_l["on_hand_qty"], "rolls": tot_l["on_hand_rolls"]},
                         "global": {"qty": tot_g["on_hand_qty"], "rolls": tot_g["on_hand_rolls"]}},
-            "by_site": sites_out, "by_entity": ents_out, "incoming": incoming, "atp": atp,
+            "by_site": sites_out, "by_entity": ents_out, "atp": atp,
+            "incoming": [r for r in incoming if not r.get("tahap")],   # G5-B — yang diperiksa mutunya sudah di "Ditahan / QC"
             "sales": await stok_sales.tiga_angka(product_id, scope, segs, incoming, city=city, customer_id=customer_id),
             "definitions": DEFINITIONS}
 

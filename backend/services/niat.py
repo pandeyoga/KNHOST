@@ -47,6 +47,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "makloon_receive_step": "services.makloon_order_service:lanjutkan_terima_hasil",   # KB-06
     "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
     "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
+    "rencana_ubah": "services.rencana_ubah:lanjutkan",   # G4-A
     "cancel_request_submit": "services.so_cancel_service:lepas_pengajuan",
     "amendment_apply": "services.amendment_service:lanjutkan_penerapan",   # G6-B, dari putusan sampai turunannya
     **{a: "services.amendment_service:lanjutkan_lewat_pesanan"   # G6-B, kunci pesanan milik penerapan yang sama
@@ -76,6 +77,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
 PELANJUT_NIAT: Dict[str, tuple] = {
     "ar_receipt": ("Penerimaan pembayaran", "services.ar_receipt_service:lanjutkan_kwitansi"),   # UANG-07
     "sales_order": ("Pesanan", "services.sales_order_niat:lanjutkan_pesanan"),   # UANG-08
+    "terbit_sj": ("Surat jalan", "services.terbit_sj:lanjutkan"),   # G4-A
+    "batal_sj": ("Pembatalan surat jalan", "services.batal_sj:lanjutkan"),   # G4-A
 }
 
 #: Kunci kirim ulang permintaan yang sedang berjalan: `{kunci, ke}` (diisi `idempotency.IdempotencyMiddleware`).

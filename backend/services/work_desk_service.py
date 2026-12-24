@@ -1595,7 +1595,8 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
               badge="tertahan bayar" if _gate.desk_note(holds.get(t.get("order_id"))) else t.get("status", ""),
               action="Buka WMS", action_kind="open",
-              extra={"order_id": t.get("order_id"), "unit": t.get("unit") or "yard",
+              extra={"order_id": t.get("order_id"), "unit": t.get("unit") or "yard", "status": t.get("status", ""),
+                     "warehouse_id": t.get("warehouse_id") or "",
                      "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks],
         action_label="Buka WMS", owner="warehouse_admin", value_kind="qty", value_label="Qty"))
 
