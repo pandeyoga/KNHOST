@@ -1,5 +1,5 @@
 // F4 — Komponen badge & timeline berbasis STAGE+SUB-STATUS (SSOT 2-level).
-// Reusable di OrderDetailPanel, OrdersView, OrderDashboard.
+// Reusable di OrderDetailPanel, OrdersView.
 import { Check, Package, Truck, PackageCheck, Circle, X } from "lucide-react";
 import StatusBadge from "./StatusBadge";
 import {

@@ -8,6 +8,7 @@ import { SubpageBackContext } from "./subpageBack";
 import MoreSection from "./MoreSection";
 import { buildNavigation, hubTabsForRole } from "../../../config/navigationConfig";
 import { HUB_TABS } from "../../../config/hubTabs";
+import { can } from "../../../config/roles";
 
 // Posisi scroll daftar Lainnya diingat selama aplikasi terbuka (kembali dari sub-halaman / pindah tab).
 const MORE_SCROLL = { y: 0 };
@@ -21,7 +22,7 @@ import { BadgePercent, MapPin, Boxes, ArrowLeftRight, BadgeCheck, ShieldQuestion
 import { MobileSpecialPrice, MobileVisits } from "./MobileFieldViews";
 import MobileStockAtp from "./MobileStockAtp";
 import MobileCollectionTargets from "./MobileCollectionTargets";
-import MobileOrderDashboard from "./MobileOrderDashboard";
+import DasborPenjualan from "../dashboard/DasborPenjualan";
 import MobileInternalRequests from "./MobileInternalRequests";
 import MobileAccountMenu from "../../mobile/MobileAccountMenu";
 import { MobileSampleOrders, MobileApprovalWatch } from "./MobileExtraViews";
@@ -36,7 +37,8 @@ const MENU = [
   { id: "sample-orders", label: "Pesanan Sample", desc: "Sample kain gratis / berbayar & statusnya", icon: Scissors },
   { id: "approvals", label: "Pantau Persetujuan", desc: "Dokumen menunggu keputusan manajer (hanya-lihat)", icon: ShieldQuestion, roles: ["sales_admin"] },
   { id: "stock", label: "Stok & ATP", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
-  { id: "order-dashboard", label: "Dasbor Pesanan", desc: "Omzet, status, tren 8 minggu, pelanggan teratas & butuh tindakan", icon: BarChart3 },
+  // G5-A — id lama dipertahankan (tautan & tombol "Dasbor" di tab Pesanan); isinya = layar Dasbor Penjualan yang sama dengan komputer.
+  { id: "order-dashboard", label: "Dasbor Penjualan", desc: "Grafik, pembanding, per pelanggan & barang, unduh Excel/PDF", icon: BarChart3, izin: ["sales_dashboard", "view"] },
   { id: "collection", label: "Penagihan & Target", desc: "Pengingat tagih, follow-up, target, komisi & peringkat", icon: Wallet },
   { id: "leads", label: "Prospek (Lead)", desc: "Catat calon pelanggan, geser tahap, jadikan pelanggan", icon: Target },
   { id: "crm", label: "Pelanggan (CRM)", desc: "Kelola pelanggan & insentif", icon: Users },
@@ -94,13 +96,13 @@ const FULL_VIEWS = [
 ];
 
 const TITLES = { tanya: "Tanya KN", amendments: "Koreksi & Amandemen", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan Khusus (OD)", pricelist: "Daftar Harga",
-  "special-price": "Minta Harga Khusus", visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Pesanan", internal: "Permintaan Internal", "price-status": "Harga Khusus Saya",
+  "special-price": "Minta Harga Khusus", visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Penjualan", internal: "Permintaan Internal", "price-status": "Harga Khusus Saya",
   "sample-orders": "Pesanan Sample", approvals: "Pantau Persetujuan" };
 
 // Fase 3 · P7 (D-26) — layar hub yang SUDAH punya layar HP di menu ini tidak diulang di "Layar lengkap".
 // view hub → id layar HP (MENU) atau "tab" (tab bawah aplikasi HP); hanya dibuang bila layar HP itu tampil untuk peran.
 const HP_EQUIV = { orders: "tab", amendments: "amendments", "internal-requests": "internal", "customers-crm": "crm",
-  "hr-visits": "visits", "cs-price-list": "pricelist", "inventory-board": "stock" };
+  "sales-dashboard": "order-dashboard", "hr-visits": "visits", "cs-price-list": "pricelist", "inventory-board": "stock" };
 export const hasHpScreen = (view, role) => {
   const id = HP_EQUIV[view];
   if (!id) return false;
@@ -169,7 +171,7 @@ export default function MobileMore({ onOpenOrder, user, token, selectedEntity, e
           {sub === "special-price" && <MobileSpecialPrice selectedEntity={selectedEntity} />}
           {sub === "visits" && <MobileVisits />}
           {sub === "collection" && <MobileCollectionTargets selectedEntity={selectedEntity} />}
-          {sub === "order-dashboard" && <MobileOrderDashboard selectedEntity={selectedEntity} onOpenOrder={onOpenOrder} />}
+          {sub === "order-dashboard" && <DasborPenjualan key={selectedEntity} user={user} onOpenOrder={onOpenOrder} />}
           {sub === "stock" && <MobileStockAtp user={user} selectedEntity={selectedEntity} />}
           {sub === "leads" && <MobileLeads />}
           {sub === "crm" && <MobileCustomers selectedEntity={selectedEntity} user={user} onRefresh={onRefresh} onStartOrder={onStartOrder} />}
@@ -196,7 +198,7 @@ export default function MobileMore({ onOpenOrder, user, token, selectedEntity, e
         footer={`Kain Nusantara — Mobile ${isSalesAdminLayout(role) ? "Admin Sales" : "Sales"}`}>
         {GROUPS.filter((g) => roleOk(g, role)).map((g) => {
           // Satu menu hanya tampil sekali (grup pertama yang memuatnya) — testid tetap unik.
-          const items = g.items.map((id) => MENU.find((m) => m.id === id)).filter((m) => m && roleOk(m, role) && !shownIds.has(m.id));
+          const items = g.items.map((id) => MENU.find((m) => m.id === id)).filter((m) => m && roleOk(m, role) && (!m.izin || !user?.permissions || can(user.permissions, ...m.izin)) && !shownIds.has(m.id));
           items.forEach((m) => shownIds.add(m.id));
           if (!items.length) return null;
           return (

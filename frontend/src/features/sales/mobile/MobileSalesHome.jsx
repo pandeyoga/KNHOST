@@ -160,7 +160,7 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
       <div className="grid grid-cols-2 gap-2.5">
         {!tanpaMesin && <MiniKpi icon={Wallet} label="Komisi MTD" value={formatCurrency(comm.mtd_accrual)} sub="Akrual berjalan" color="#34C759" loading={loading} />}
         {!tanpaMesin && <MiniKpi icon={TrendingUp} label="Proyeksi" value={formatCurrency(comm.projection_month_end)} sub="Akhir bulan" color="#007AFF" loading={loading} />}
-        <MiniKpi icon={Banknote} label="Penjualan MTD" value={formatCurrency(kpi.total_sales)} sub={`${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
+        <MiniKpi icon={Banknote} label="Pesanan bulan ini, termasuk PPN" value={formatCurrency(kpi.total_sales)} sub={`${kpi.orders_count || 0} pesanan`} color="#FF9500" loading={loading} />
         <MiniKpi icon={ArrowUpRight} label="Tertagih" value={formatCurrency(kpi.total_collected)} sub={`${Math.round((kpi.collection_rate || 0) * 1000) / 10}% tertagih`} color="#30D158" loading={loading} />
         <MiniKpi icon={Receipt} label="Belum Lunas" value={formatCurrency(kpi.ar_outstanding)} sub={`Ledger ${formatCurrency(kpi.ar_ledger || 0)} · eksposur ${formatCurrency(kpi.exposure || 0)}`} color="#007AFF" loading={loading} />
         <MiniKpi icon={AlertTriangle} label="Lewat Jatuh Tempo" value={formatCurrency(kpi.overdue_amount)} sub="Lewat ≥ 1 hari (definisi Piutang)" color="#FF3B30" loading={loading} />

@@ -11,7 +11,6 @@ SSOT yang dibaca (KODE MENANG atas DOKUMEN):
   - frontend/src/config/navigationConfig.js   → struktur grup/menu + roles
   - frontend/src/components/CoreWidgets.jsx    → konvensi testid render sidebar
   - frontend/src/features/wms/OperationsView.jsx → tab WMS (wms-tab-*)
-  - frontend/src/features/orders/OrdersView.jsx  → tab Orders (tab-dashboard/list)
 
 Konvensi testid (KN_13 §586): `nav-group-{groupId}`, `nav-{module}`, `wms-tab-{tab}`.
 
@@ -43,7 +42,6 @@ NAV_META = SRC / "config/navMeta.js"  # PAGE_META (judul + kicker tiap layar) �
 ROLES_CFG = SRC / "config/roles.js"  # FASE E-8: registry peran + overlay menu peran baru
 SIDEBAR = SRC / "components/CoreWidgets.jsx"
 OPS_VIEW = SRC / "features/wms/OperationsView.jsx"
-ORDERS_VIEW = SRC / "features/orders/OrdersView.jsx"
 
 # FASE E-8 (E8.1) — peran baru TIDAK ditulis ke `roles:` di navStructure.js;
 # visibilitas menunya dinyatakan sekali di `config/roles.js` (ROLE_NAV:
@@ -360,13 +358,6 @@ def check_tabs(verbose=False):
         bad(f"WMS tab wajib hilang: {sorted(missing)}"); issues += len(missing)
     elif verbose:
         ok(f"WMS tabs: {sorted(tab_ids)}")
-
-    # Orders tabs
-    if ORDERS_VIEW.exists():
-        ordv = ORDERS_VIEW.read_text()
-        for t in ["tab-dashboard", "tab-list"]:
-            if f'data-testid="{t}"' not in ordv:
-                warn(f"Orders tab '{t}' tidak ditemukan (opsional)")
 
     if issues == 0:
         ok(f"Semua {len(REQUIRED_WMS_TABS)} tab WMS hadir + konvensi testid OK")

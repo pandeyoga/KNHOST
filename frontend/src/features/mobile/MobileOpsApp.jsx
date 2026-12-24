@@ -195,9 +195,12 @@ export default function MobileOpsApp(props) {
   // K-12 (26 Okt) — Ringkas per peran: Desainer & Admin Sample melihat angka pekerjaannya; peran lain panel umum.
   // D-26 — tombol "Buka Tampilan Desktop" (`mo-open-desktop`) di Ringkas dicabut: satu pintu di tab Lainnya.
   const summaryKind = roleSummaryKind(user?.role);
+  // G5-A — satu pintu Dasbor Penjualan di HP, dipasang di Ringkas dan Pintasan menurut izin.
+  const dasborButton = (testId) => (can(perms, "sales_dashboard", "view")
+    ? <button type="button" data-testid={testId} className="primary-button btn-touch w-full justify-center" onClick={() => openFull("sales-dashboard", "sales-dashboard")}>Dasbor Penjualan</button> : null);
   tabs.push({ id: "kpi", label: "Ringkas", icon: Gauge, render: () => (summaryKind
     ? <MobileRoleSummary kind={summaryKind} selectedEntity={props.selectedEntity} onOpen={openFull} />
-    : <KpiPanel />) });
+    : <>{can(perms, "sales_dashboard", "view") && <div className="px-3 pt-3">{dasborButton("mobile-kpi-sales-dashboard")}</div>}<KpiPanel /></>) });
   const qcAllowed = can(perms, "qc", "inspect") || can(perms, "qc", "random_check");
   const qcButton = <button type="button" data-testid="mobile-open-inspections" className="primary-button w-full justify-center" onClick={() => openFull("quality-hub", "inspections")}>Meja QC · SPK inspeksi & random check scan</button>;
   if (hasShortcutTab(user?.role)) tabs.push({   // PR-T7 — tata letak dari halaman awal peran; tiap tombol dari izin
@@ -206,7 +209,8 @@ export default function MobileOpsApp(props) {
     id: "catalog", label: "Pintasan", icon: LayoutGrid,
     render: () => (
       <div className="space-y-3 p-5">
-        {can(perms, "product", "view") && <button type="button" data-testid="mobile-open-catalog" className="primary-button w-full justify-center" onClick={() => openFull("products-pricing", "md-products")}>Produk & varian</button>}
+        {dasborButton("mobile-open-sales-dashboard")}
+        {can(perms, "product", "view") && <button type="button" data-testid="mobile-open-catalog" className="secondary-button w-full justify-center" onClick={() => openFull("products-pricing", "md-products")}>Produk & varian</button>}
         {can(perms, "rnd", "view") && <button type="button" data-testid="mobile-open-rnd" className="secondary-button w-full justify-center" onClick={() => openFull("rnd-hub", "rnd-samples")}>Permintaan Sample R&D</button>}
         {can(perms, "goods_receipt", "view") && <button type="button" data-testid="mobile-open-grn-ops" className="secondary-button w-full justify-center" onClick={() => openFull("wms-operations", "goods-receipts")}>Kedatangan Barang & foto SJ</button>}
         {can(perms, "makloon_order", "view") && <button type="button" data-testid="mobile-open-makloon-orders" className="secondary-button w-full justify-center" onClick={() => openFull("purchase-orders", "makloon-orders")}>Order Makloon (detail & retur bahan)</button>}

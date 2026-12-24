@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BarChart2, FileText, Route } from "lucide-react";
+import { BarChart3, FileText, Route } from "lucide-react";
 import { SearchBox, ListToolbar } from "../../components/ListControls";
 import axios, { API } from "../../services/apiClient";
 import { NOMINAL_MASK, formatCurrency, isMasked } from "../../utils/formatters";
@@ -15,13 +15,15 @@ import useIsMobile from "../../hooks/useIsMobile";
 // berisi `ent_ksc` tidak berarti apa pun bagi yang membuka berkasnya.
 import { qtyDualCsvColumns } from "../../utils/qtyDualCsv";   // FASE U — dua satuan di CSV
 import LineFilter from "../../components/LineFilter";   // FASE L
-import OrderDashboard from "./OrderDashboard";
 import { OrderDetailPanel } from "./OrderDetailPanel";
 import SOCompactPanel from "./SOCompactPanel";
 import DetailPopup from "../../components/DetailPopup";
 // FASE E-8 (E8.14 · US12) — "barang saya sampai mana?" — jawaban gudang dibawa ke layar Pesanan, read-only.
 import OrderJourneyPanel from "./OrderJourneyPanel";
 import KNSelect from "../../components/KNSelect";
+import Button from "../../components/Button";
+import { useAppNav } from "../../context/AppNavContext";
+import useViewPreset from "../../hooks/useViewPreset";
 import { scopeSuffix } from "../../utils/entityLabel";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { ORDER_STAGES, STATUS_FILTER_LABEL, orderColumns, subStatusOptions } from "./orderListParts";
@@ -53,8 +55,9 @@ const COLUMNS = orderColumns();
 
 /**
  * OrdersView — Penjualan › Pesanan (SO).
- * Fase 3 · P3 (D-17 + L-01/L-04): tab Dasbor/Daftar = PageTabs (testid tur `tab-dashboard`/`tab-list` tetap);
- * SATU kontrol status = tab tahap (hitungan + nilai Rp, testid `orders-stat-*` pada nilai); kartu pipeline yang
+ * G5-A — tab "Dasbor & Analitik" pindah ke layar Dasbor Penjualan (tombol di bilah daftar). Preset navigasi
+ * `{ stage, status }` membuka daftar pada tahap itu.
+ * Fase 3 · P3 (D-17 + L-01/L-04): SATU kontrol status = tab tahap (hitungan + nilai Rp, testid `orders-stat-*` pada nilai); kartu pipeline yang
  * bisa diklik dihapus; dropdown "Sub-status" hanya status rinci tahap aktif; daftar = ResponsiveTable (kartu di HP;
  * di HP klik baris langsung membuka rincian lengkap).
  */
@@ -69,7 +72,6 @@ export default function OrdersView({
   onSubmitForApproval,
   onMarkDelivered,
   user,
-  loading = false,
   focusDoc,
   onClearFocus,
   onOpenDocument,
@@ -83,21 +85,24 @@ export default function OrdersView({
   // supaya "belum ada pesanan" tidak dikira data hilang padahal salah konteks.
   const { selectedEntity, entities } = useEntityScope();
   const [searchQuery, setSearchQuery] = useState("");
-  const [viewMode, setViewMode] = useState("list");
+  const { canOpen, go } = useAppNav();
+  useViewPreset("orders", (p) => {
+    if (p.tab === "dashboard") { go("sales-dashboard"); return; }
+    if (p.stage) { setStage(p.stage); setSubStatus(p.status || ""); setSearchQuery(""); }
+  });
   // Panel kanan punya DUA muka: "Detail & Aksi" dan "Perjalanan Pesanan" (riwayat + sumber pemenuhan).
   const [detailPane, setDetailPane] = useState("detail");
   const [showFullOrder, setShowFullOrder] = useState(false);
   const narrow = useIsMobile(640);
 
   // ── P2 — DAFTAR pesanan dipaginasi & dicari di SERVER ────────────────────────
-  // Tab "Dasbor & Analitik" TETAP memakai prop `orders` (analitik butuh seluruh periode); yang berpindah ke server
-  // hanya DAFTARNYA. FASE L — chip lini ikut dikirim ke SERVER (daftar berhalaman; saring klien = data "hilang").
+  // FASE L — chip lini ikut dikirim ke SERVER (daftar berhalaman; saring klien = data "hilang").
   const [lineFilter, setLineFilter] = useState("");
   const listParams = useMemo(
     () => ({ ...(statusFilter === "all" ? {} : { status: statusFilter }),
              ...(lineFilter ? { line: lineFilter } : {}) }), [statusFilter, lineFilter]);
   const paged = usePagedList("/sales-orders", {
-    params: listParams, search: searchQuery, pageSize: 20, enabled: viewMode === "list",
+    params: listParams, search: searchQuery, pageSize: 20,
   });
   // Hitungan tab & nilai Rp memakai AGREGAT server supaya angkanya tidak menyusut mengikuti isi halaman.
   const [summary, setSummary] = useState(null);
@@ -112,7 +117,6 @@ export default function OrdersView({
   // EPIC6 — deep-link: auto-pilih order saat dinavigasi dari Document Hub.
   useEffect(() => {
     if (focusDoc?.focus_type === "sales_order" && focusDoc?.focus_id) {
-      setViewMode("list");
       setStage("all");
       setSubStatus("");
       if (focusDoc.number) setSearchQuery(`"${focusDoc.number}"`);   // tanda kutip = nomor tepat (bukan substring)
@@ -173,113 +177,104 @@ export default function OrdersView({
 
   return (
     <div data-testid="orders-view" className="flex flex-col gap-3">
-      <PageTabs testId="orders-mode-tabs" value={viewMode} onChange={setViewMode} ariaLabel="Mode layar Pesanan"
-        tabs={[
-          { key: "dashboard", label: "Dasbor & Analitik", icon: BarChart2, testId: "tab-dashboard" },
-          { key: "list", label: "Daftar Pesanan", icon: FileText, testId: "tab-list" },
-        ]} />
+      <ListToolbar testId="orders-toolbar">
+        <SearchBox value={searchQuery} onChange={setSearchQuery} testId="orders-search-input"
+          placeholder='Cari nomor, pelanggan, produk… ("SO-0001" = nomor tepat)' />
+        {/* M17 (pemilik 16 Nov) — tab tahap bernilai diganti SATU dropdown "Tahap" (jumlah + nilai, total termasuk
+            PPN) di bilah daftar; D-17 tetap: satu kontrol status. */}
+        <KNSelect data-testid="orders-stage" aria-label="Tahap pesanan" className="field w-auto"
+          value={stage} onValueChange={(k) => { setStage(k); setSubStatus(""); }}
+          options={ORDER_STAGES.map((st) => ({
+            value: st.key,
+            label: `${st.key === "all" ? "Semua tahap" : st.label} (${countOf(st)}) · ${formatCurrency(amtOf(st.statuses))}`,
+          }))} />
+        {subOptions.length > 0 && (
+          <KNSelect data-testid="orders-status-detail" aria-label="Sub-status"
+            className="field !py-1 !text-[11px] w-auto"
+            value={subStatus} onValueChange={setSubStatus} options={subOptions} />
+        )}
+        <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="orders"
+                    allowed={user?.allowed_line_codes} testId="orders-line-filter" />
+        <span className="text-fs-12 text-kn-text-2" data-testid="orders-stage-note">nilai = total termasuk PPN</span>
+        {backorderHint && (
+          <span className="text-fs-12 text-kn-warning-text" data-testid="orders-backorder-hint">{backorderHint}</span>
+        )}
+        {canOpen("sales-dashboard") && (
+          <Button jenis="teks" icon={BarChart3} onClick={() => go("sales-dashboard")} testId="orders-buka-dasbor">Dasbor Penjualan</Button>
+        )}
+      </ListToolbar>
 
-      {viewMode === "dashboard" && <OrderDashboard orders={orders} loading={loading} summary={summary} />}
-
-      {viewMode === "list" && (
-        <>
-          <ListToolbar testId="orders-toolbar">
-            <SearchBox value={searchQuery} onChange={setSearchQuery} testId="orders-search-input"
-              placeholder='Cari nomor, pelanggan, produk… ("SO-0001" = nomor tepat)' />
-            {/* M17 (pemilik 16 Nov) — tab tahap bernilai diganti SATU dropdown "Tahap" (jumlah + nilai, total termasuk
-                PPN) di bilah daftar; D-17 tetap: satu kontrol status. */}
-            <KNSelect data-testid="orders-stage" aria-label="Tahap pesanan" className="field w-auto"
-              value={stage} onValueChange={(k) => { setStage(k); setSubStatus(""); }}
-              options={ORDER_STAGES.map((st) => ({
-                value: st.key,
-                label: `${st.key === "all" ? "Semua tahap" : st.label} (${countOf(st)}) · ${formatCurrency(amtOf(st.statuses))}`,
-              }))} />
-            {subOptions.length > 0 && (
-              <KNSelect data-testid="orders-status-detail" aria-label="Sub-status"
-                className="field !py-1 !text-[11px] w-auto"
-                value={subStatus} onValueChange={setSubStatus} options={subOptions} />
-            )}
-            <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="orders"
-                        allowed={user?.allowed_line_codes} testId="orders-line-filter" />
-            <span className="text-fs-12 text-kn-text-2" data-testid="orders-stage-note">nilai = total termasuk PPN</span>
-            {backorderHint && (
-              <span className="text-fs-12 text-kn-warning-text" data-testid="orders-backorder-hint">{backorderHint}</span>
-            )}
-          </ListToolbar>
-
-          {/* M16/pola UI — kolom kanan hanya bila ada pesanan dipilih; tanpa pilihan tabel memakai lebar penuh (dulu kotak
-              kosong "Pilih pesanan…" 320 px di samping tabel). */}
-          <div className={`grid gap-3 ${sel ? "lg:grid-cols-[1fr_320px]" : ""}`}>
-            <section className="section-card min-w-0">
-              {/* Audit UI 24 Okt (004) — "Memuat pesanan…" hanya ikut halaman server (bukan muat dasbor global). */}
-              <ResponsiveTable testId="orders" columns={COLUMNS} rowKey="id"
-                rows={paged.loading ? [] : filteredOrders} loading={paged.loading}
-                rowTestId={(o) => `order-card-${o.id}`} onRowClick={pickRow}
-                rowClassName={(o) => (selectedOrder === o.id ? "bg-[#EFF4FF]" : "")}
-                empty={searchQuery.trim()
-                  ? `Tidak ada pesanan yang cocok dengan “${searchQuery.trim()}” ${scopeSuffix(entities, selectedEntity)}.`
-                  : statusFilter === "all"
-                    ? `Belum ada pesanan aktif ${scopeSuffix(entities, selectedEntity)}.`
-                    : `Tidak ada pesanan berstatus “${STATUS_FILTER_LABEL[statusFilter] || statusFilter}” ${scopeSuffix(entities, selectedEntity)}.`}
-                footer={!paged.loading && filteredOrders.length > 0 && (
-                  <div className="px-3 py-2 border-t border-[#EFF0F2]">
-                    <PaginationBar
-                      page={paged.page} pageSize={paged.pageSize} total={paged.total}
-                      hasMore={paged.hasMore} loading={paged.loading}
-                      onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
-                      testId="orders-pager" label="pesanan"
-                      exportConfig={{ columns: CSV_COLUMNS, rows: filteredOrders,
-                        fetchAll: paged.fetchAll, filename: "pesanan-penjualan" }}
-                    />
-                  </div>
-                )} />
-            </section>
-
-            {sel ? (
-              <div className="grid gap-2 content-start min-w-0 lg:sticky lg:top-2 lg:max-h-[calc(100vh-1rem)] lg:overflow-y-auto"
-                data-testid="order-side-pane">
-                <div className="flex min-w-0 items-baseline gap-2 px-1" data-testid="order-pane-identity">
-                  <span className="font-mono text-fs-13 font-bold text-kn-text">{sel.number}</span>
-                  <span className="min-w-0 truncate text-fs-12 text-kn-text-2">{sel.customer_name || ""}</span>
-                </div>
-                <PageTabs testId="order-pane-switch" value={detailPane} onChange={setDetailPane} ariaLabel="Panel pesanan"
-                  tabs={[
-                    { key: "detail", label: "Detail & Aksi", icon: FileText, testId: "order-pane-detail" },
-                    { key: "journey", label: "Perjalanan Pesanan", icon: Route, testId: "order-pane-journey" },
-                  ]} />
-
-                {detailPane === "journey" ? (
-                  <OrderJourneyPanel orderId={sel.id} orderNumber={sel.number} currentUser={user} />
-                ) : (
-                  /* UI/UX 2026-06 — panel kanan = ringkasan; detail penuh + aksi di pop-up. */
-                  <SOCompactPanel order={sel}
-                    onClose={() => setSelectedOrder(null)}
-                    onOpenFull={() => setShowFullOrder(true)} />
-                )}
-
-                <DetailPopup open={showFullOrder} onClose={() => setShowFullOrder(false)}
-                  title={sel.number} subtitle={sel.customer_name} testId="so-detail-popup">
-                  <OrderDetailPanel
-                    order={sel}
-                    user={user}
-                    onRefresh={refreshBoth}
-                    onApprove={withRefresh(onApprove)}
-                    onConfirm={withRefresh(onConfirm)}
-                    onCancel={withRefresh(onCancel)}
-                    onGenerateDocument={onGenerateDocument}
-                    onReleaseReservation={withRefresh(onReleaseReservation)}
-                    onSubmitForApproval={withRefresh(onSubmitForApproval)}
-                    onMarkDelivered={withRefresh(onMarkDelivered)}
-                    onOpenDocument={onOpenDocument}
-                    onClose={() => setShowFullOrder(false)}
-                    embedded
-                  />
-                </DetailPopup>
+      {/* M16/pola UI — kolom kanan hanya bila ada pesanan dipilih; tanpa pilihan tabel memakai lebar penuh (dulu kotak
+          kosong "Pilih pesanan…" 320 px di samping tabel). */}
+      <div className={`grid gap-3 ${sel ? "lg:grid-cols-[1fr_320px]" : ""}`}>
+        <section className="section-card min-w-0">
+          {/* Audit UI 24 Okt (004) — "Memuat pesanan…" hanya ikut halaman server (bukan muat dasbor global). */}
+          <ResponsiveTable testId="orders" columns={COLUMNS} rowKey="id"
+            rows={paged.loading ? [] : filteredOrders} loading={paged.loading}
+            rowTestId={(o) => `order-card-${o.id}`} onRowClick={pickRow}
+            rowClassName={(o) => (selectedOrder === o.id ? "bg-[#EFF4FF]" : "")}
+            empty={searchQuery.trim()
+              ? `Tidak ada pesanan yang cocok dengan “${searchQuery.trim()}” ${scopeSuffix(entities, selectedEntity)}.`
+              : statusFilter === "all"
+                ? `Belum ada pesanan aktif ${scopeSuffix(entities, selectedEntity)}.`
+                : `Tidak ada pesanan berstatus “${STATUS_FILTER_LABEL[statusFilter] || statusFilter}” ${scopeSuffix(entities, selectedEntity)}.`}
+            footer={!paged.loading && filteredOrders.length > 0 && (
+              <div className="px-3 py-2 border-t border-[#EFF0F2]">
+                <PaginationBar
+                  page={paged.page} pageSize={paged.pageSize} total={paged.total}
+                  hasMore={paged.hasMore} loading={paged.loading}
+                  onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
+                  testId="orders-pager" label="pesanan"
+                  exportConfig={{ columns: CSV_COLUMNS, rows: filteredOrders,
+                    fetchAll: paged.fetchAll, filename: "pesanan-penjualan" }}
+                />
               </div>
-            ) : null}
+            )} />
+        </section>
+
+        {sel ? (
+          <div className="grid gap-2 content-start min-w-0 lg:sticky lg:top-2 lg:max-h-[calc(100vh-1rem)] lg:overflow-y-auto"
+            data-testid="order-side-pane">
+            <div className="flex min-w-0 items-baseline gap-2 px-1" data-testid="order-pane-identity">
+              <span className="font-mono text-fs-13 font-bold text-kn-text">{sel.number}</span>
+              <span className="min-w-0 truncate text-fs-12 text-kn-text-2">{sel.customer_name || ""}</span>
+            </div>
+            <PageTabs testId="order-pane-switch" value={detailPane} onChange={setDetailPane} ariaLabel="Panel pesanan"
+              tabs={[
+                { key: "detail", label: "Detail & Aksi", icon: FileText, testId: "order-pane-detail" },
+                { key: "journey", label: "Perjalanan Pesanan", icon: Route, testId: "order-pane-journey" },
+              ]} />
+
+            {detailPane === "journey" ? (
+              <OrderJourneyPanel orderId={sel.id} orderNumber={sel.number} currentUser={user} />
+            ) : (
+              /* UI/UX 2026-06 — panel kanan = ringkasan; detail penuh + aksi di pop-up. */
+              <SOCompactPanel order={sel}
+                onClose={() => setSelectedOrder(null)}
+                onOpenFull={() => setShowFullOrder(true)} />
+            )}
+
+            <DetailPopup open={showFullOrder} onClose={() => setShowFullOrder(false)}
+              title={sel.number} subtitle={sel.customer_name} testId="so-detail-popup">
+              <OrderDetailPanel
+                order={sel}
+                user={user}
+                onRefresh={refreshBoth}
+                onApprove={withRefresh(onApprove)}
+                onConfirm={withRefresh(onConfirm)}
+                onCancel={withRefresh(onCancel)}
+                onGenerateDocument={onGenerateDocument}
+                onReleaseReservation={withRefresh(onReleaseReservation)}
+                onSubmitForApproval={withRefresh(onSubmitForApproval)}
+                onMarkDelivered={withRefresh(onMarkDelivered)}
+                onOpenDocument={onOpenDocument}
+                onClose={() => setShowFullOrder(false)}
+                embedded
+              />
+            </DetailPopup>
           </div>
-        </>
-      )}
+        ) : null}
+      </div>
     </div>
   );
 }
