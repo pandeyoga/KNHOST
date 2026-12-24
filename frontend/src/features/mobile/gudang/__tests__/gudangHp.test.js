@@ -138,3 +138,15 @@ test("transfer: gudang asal tidak diminta menerima barang yang dikirimnya; yang 
   await pasang(staf, { initialTab: "transfer" }); expect(teks("hp-transfer-bagian-terima")).toContain("0"); await klik("hp-transfer-bagian-lain");
   await klik("hp-transfer-tr9-buka"); expect(q("hp-transfer-terima")).toBeNull(); expect(teks("hp-transfer-lain")).toContain("Woven");
 });
+
+test("terima tanpa label: tiap roll bernomor sendiri, walau PO-nya berisi barang lain atau rollnya pernah dibatalkan", async () => {
+  jawab["/api/inbound/tasks/t_terima/scanned-rolls"] = { rolls: [] };   // layar ini belum melihat roll barang lain di PO yang sama
+  const kirim = []; http.defaults.adapter = async (c) => { const d = JSON.parse(c.data); kirim.push(d.manual); return { data: { roll: { id: `x${kirim.length}`, roll_no: `RL-9${kirim.length}`, supplier_roll_no: d.manual.supplier_roll_no, declared_task_qty: 50, unit: "yard" } }, status: 200, statusText: "OK", headers: {}, config: c }; };
+  await pasang(staf); await klik("mw-task-t_terima-buka");
+  for (let i = 0; i < 2; i += 1) {
+    await act(async () => { const el = q("hp-terima-ukuran"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "50"); el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { q("hp-terima-tambah").closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tunggu();
+  }
+  const nomor = kirim.map((m) => m.supplier_roll_no); expect(nomor).toHaveLength(2); expect(new Set(nomor).size).toBe(2);
+  nomor.forEach((n) => { expect(n).toMatch(/^PO-51-T[0-9A-Z]{8,}$/); }); expect(teks("hp-terima-pindai-hasil")).toBe("RL-92 tercatat50 yard");
+});

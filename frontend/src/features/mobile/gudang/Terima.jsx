@@ -50,6 +50,11 @@ function Hasil({ task, hasil, buka, onTutup }) {
   );
 }
 
+/** Roll tanpa label pemasok diberi penanda sendiri, bukan nomor urut: satu PO bisa berisi beberapa barang, roll bisa dibatalkan, dan
+ *  dua HP bisa menerima bersamaan. Penanda kembar dibaca server sebagai roll yang sama. */
+const penandaRoll = (po) => `${po}-T${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5).padEnd(3, "0")}`.toUpperCase();
+const labelPemasok = (r) => (/-T[0-9A-Z]{8,}$/.test(r?.supplier_roll_no || "") ? "" : r?.supplier_roll_no || "");
+
 export default function Terima({ task, buka, onTutup, onBerubah }) {
   const { isGrn } = useReceivingMode();
   const { options: pilihanEnum } = useDomainEnums();
@@ -69,8 +74,8 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
   const segarkan = () => { daftar.muat({ quiet: true }); onBerubah?.(); };
   const pindai = usePindai({
     cocokAntre: (it) => (String(it.url).includes(jalur) ? it.data?.manual?.supplier_roll_no || it.data?.raw : ""),
-    kirim: (kode, manual) => ({ url: `${API}${jalur}`, data: manual ? { raw: "", manual } : { raw: kode }, label: `Terima roll ${task.product_name || ""} ${manual ? `${f.ukuran} ${satuan}` : kode}`.trim() }),
-    berhasil: (d) => { segarkan(); return { teks: `${d.roll.roll_no} tercatat`, rinci: `${formatQty(jumlahRoll(d.roll))} ${satuan}${d.roll.supplier_roll_no ? ` · label ${d.roll.supplier_roll_no}` : ""}` }; },
+    kirim: (kode, manual) => ({ url: `${API}${jalur}`, data: manual ? { raw: "", manual } : { raw: kode }, sebut: manual && !f.nomor.trim() ? `Roll ${f.ukuran} ${satuan}` : "", label: `Terima roll ${task.product_name || ""} ${manual ? `${f.ukuran} ${satuan}` : kode}`.trim() }),
+    berhasil: (d) => { segarkan(); return { teks: `${d.roll.roll_no} tercatat`, rinci: `${formatQty(jumlahRoll(d.roll))} ${satuan}${labelPemasok(d.roll) ? ` · label ${labelPemasok(d.roll)}` : ""}` }; },
     gagal: (e, kode) => {
       const c = e.response?.data?.detail?.code;
       if (c === "DUPLICATE") return { jenis: "ganda", teks: `${kode} sudah diterima`, rinci: "Tidak dihitung dua kali." };
@@ -85,8 +90,7 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
   const ukuran = parseDecimal(f.ukuran);
   const menunggu = pindai.antre.length;
   const tambah = async () => {
-    const urut = rolls.length + menunggu + 1;
-    const nomor = f.nomor.trim() || `${task.po_number || task.id}-${urut}`;   // roll tanpa label pemasok: nomor PO + urutannya
+    const nomor = f.nomor.trim() || penandaRoll(task.po_number || task.id);
     const r = await pindai.terima(nomor, { supplier_roll_no: nomor, ...(kg ? { declared_weight_kg: ukuran } : { declared_length: ukuran, length_unit: satuan }),
       lot: f.lot.trim(), reason: f.nomor.trim() ? "label_unreadable" : "no_barcode" });
     if (!r) return;
@@ -170,7 +174,7 @@ export default function Terima({ task, buka, onTutup, onBerubah }) {
               {[...rolls].reverse().map((r) => (
                 <button key={r.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" onClick={() => ubahRoll(r)} data-testid={`hp-terima-roll-${r.id}`}>
                   <CheckCircle2 size={20} className="shrink-0 text-kn-success-text" aria-hidden="true" />
-                  <span className="min-w-0 flex-1"><span className="block kn-hp-info">{r.roll_no}</span><span className="block kn-hp-support">{[r.supplier_roll_no && `label ${r.supplier_roll_no}`, r.supplier_lot && `lot ${r.supplier_lot}`, `grade ${r.grade || "A"}`].filter(Boolean).join(" · ")}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block kn-hp-info">{r.roll_no}</span><span className="block kn-hp-support">{[labelPemasok(r) && `label ${labelPemasok(r)}`, r.supplier_lot && `lot ${r.supplier_lot}`, `grade ${r.grade || "A"}`].filter(Boolean).join(" · ")}</span></span>
                   <b className="shrink-0 tabular-nums kn-hp-info">{formatQty(jumlahRoll(r))} {satuan}</b>
                 </button>
               ))}
