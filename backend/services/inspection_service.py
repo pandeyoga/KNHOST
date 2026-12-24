@@ -1627,7 +1627,9 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], en
                 gudang_boleh is not None and roll.get("warehouse_id") not in gudang_boleh):
             raise InspectionError("Roll hasil scan di luar badan usaha/cakupan Anda — tidak bisa di-random check.")
         if roll.get("status") != "available" or roll.get("earmarked_for"):
-            raise InspectionError(f"Roll {roll.get('roll_no')} berstatus '{roll.get('status')}' / sudah dipesan — tidak bisa di-random check.")
+            sebab = ("sudah dipesan pelanggan" if roll.get("earmarked_for") else "sedang ditahan" if (roll.get("hold") or {}).get("held") or roll.get("status") == "blocked"
+                     else "masih menunggu periksa mutu" if roll.get("status") == "quarantine" else "tidak ada di stok yang tersedia")
+            raise InspectionError(f"Roll {roll.get('roll_no')} {sebab}, jadi belum bisa diperiksa acak.")
         payload = {**payload, "warehouse_id": roll["warehouse_id"], "count": 1, "product_id": roll["product_id"],
                    "_roll_id": roll["id"]}
     wh_id = str(payload.get("warehouse_id") or "").strip()

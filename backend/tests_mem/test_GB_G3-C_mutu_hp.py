@@ -235,3 +235,9 @@ async def test_jumlah_roll_wajib_terbaca_petugas_mutu(klien, uji):
     dok = _ok(await klien.get(f"/api/inspections/{spk['id']}", headers=uji["qc"]))
     assert dok["sampling"]["required_rolls"] == 1
     assert nominal.samarkan_gudang({"sampling": dict(dok["sampling"])}, f"/api/inspections/{spk['id']}")["sampling"]["required_rolls"] == 1
+
+
+async def test_periksa_acak_menyebut_sebab_roll_belum_bisa_diperiksa(klien, uji, db):
+    await db.inventory_rolls.update_one({"id": "g3c-s1"}, {"$set": {"status": "blocked", "hold": {"held": True, "reason": "uji"}}})
+    r = await klien.post("/api/inspections/random-check", headers=uji["qc"], json={"scan_code": "g3c-s1"})
+    assert r.status_code == 400 and "sedang ditahan, jadi belum bisa diperiksa acak" in str(r.json()) and "blocked" not in str(r.json())
