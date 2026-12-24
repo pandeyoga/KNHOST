@@ -143,6 +143,21 @@ async def _rebuild(segs: Iterable[Tuple[str, str, str]]) -> None:
         await rebuild_balance(pid, wid, eid)
 
 
+async def _mutasi_masuk(ret: Dict[str, Any], roll: Dict[str, Any]) -> None:
+    info = roll[KEY]
+    await _movement(roll, ret, "return_quarantine_in", "in", info["qty"], info.get("warehouse_id", ""),
+                    f"Retur {ret.get('number', '')} dipindai diterima → karantina retur (nilai saat penyelesaian)",
+                    info.get("doc_no", ""), kunci=(ret["id"], roll["id"], info.get("received_at"), "return_quarantine_in"))
+
+
+async def lengkapi_mutasi_masuk(ret: Dict[str, Any], roll: Dict[str, Any]) -> None:
+    """G6-C — server bisa mati sesudah rollnya masuk karantina, sebelum mutasinya tertulis: mutasi yang hilang dicatat."""
+    if not await db.inventory_movements.find_one(
+            {"ref_type": "sales_return", "ref_id": ret["id"], "roll_id": roll["id"], "movement_type": "return_quarantine_in",
+             "timestamp": {"$gte": (roll.get(KEY) or {}).get("received_at") or ""}}, {"_id": 0, "id": 1}):
+        await _mutasi_masuk(ret, roll)
+
+
 async def receive(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, actor: str,
                   doc_no: str = "") -> Dict[str, Any]:
     """Pindai DITERIMA → roll klaim masuk karantina retur di gudang pindai (idempoten per roll)."""
@@ -155,9 +170,11 @@ async def receive(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, a
     for rid in dict.fromkeys(roll_ids or []):
         if rid not in claims:
             continue
-        if await db.inventory_rolls.find_one({f"{KEY}.return_id": ret["id"], f"{KEY}.source_roll_id": rid,
-                                              f"{KEY}.state": {"$in": ["received", "valued"]}}, {"_id": 0, "id": 1}):
-            continue   # sudah masuk karantina retur (pindai ulang / percobaan ulang)
+        ada = await db.inventory_rolls.find_one({f"{KEY}.return_id": ret["id"], f"{KEY}.source_roll_id": rid,
+                                                 f"{KEY}.state": {"$in": ["received", "valued"]}}, {"_id": 0})
+        if ada:   # sudah masuk karantina retur (pindai ulang / percobaan ulang)
+            await lengkapi_mutasi_masuk(ret, ada)
+            continue
         _assert("receive", "")
         _i, item, claim = claims[rid]
         orig = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
@@ -211,9 +228,7 @@ async def receive(ret: Dict[str, Any], roll_ids: List[str], warehouse_id: str, a
                      **_dr.roll_domain_snapshot(prod),
                      KEY: {**base, "mode": "child", "qty": qty}, "created_at": now}
             doc = await _insert_return_child(child, orig.get("roll_no") or "")
-        await _movement(doc, ret, "return_quarantine_in", "in", doc[KEY]["qty"], warehouse_id,
-                        f"Retur {ret.get('number', '')} dipindai diterima → karantina retur (nilai saat penyelesaian)",
-                        doc_no)
+        await _mutasi_masuk(ret, doc)
         segs.add((doc.get("product_id"), warehouse_id, owner))
         done.append({"roll_id": doc["id"], "roll_no": doc.get("roll_no", ""), "source_roll_id": rid,
                      "mode": doc[KEY]["mode"], "qty": doc[KEY]["qty"]})

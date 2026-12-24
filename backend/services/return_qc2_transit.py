@@ -90,26 +90,46 @@ async def periode_tertutup(entity_id: str, jenis: str) -> str:
 
 
 # ─── Pendaratan saat pindai terima ──────────────────────────────────────────────────────────────────────────────────
-async def tandai_terima(return_id: str, roll_ids: List[str], at: str) -> None:
-    """G6-C — sebelum stok & nilai roll yang baru dipindai diterima ditulis, baris transitnya diberi penanda "sedang
-    diproses" (`return_qc2_stock.penanda_mulai`): penerimaan yang terputus di tengah tampil di Posting Gagal."""
+async def tandai_terima(return_id: str, roll_ids: List[str]) -> str:
+    """G6-C — sebelum pindai diterima, stok, dan nilainya ditulis, baris transit rollnya diberi penanda "sedang diproses"
+    (`return_qc2_stock.penanda_mulai`): penerimaan yang terputus di tengah tampil di Posting Gagal. → waktu penandanya."""
+    at = now_iso()
     async for tr in db[COLL].find({"return_id": return_id, "roll_id": {"$in": roll_ids}, "status": "open"},
                                   {"_id": 0, "id": 1, "roll_no": 1}):
         await db[COLL].update_one({"id": tr["id"], "status": "open"}, {"$set": rq2.penanda_mulai(tr.get("roll_no", ""), at)})
+    return at
 
 
-async def tuntaskan_terima(ret: Dict[str, Any], transit: Dict[str, Any], actor: str) -> None:
-    """G6-C — "Ulang" di Posting Gagal untuk baris `open`: roll yang sudah dipindai diterima/tiba tetapi belum sempat masuk
-    karantina retur diterima ulang dulu di gudang pindainya (cara yang sama dengan pindai terima ulang)."""
+async def batal_tandai(return_id: str, roll_ids: List[str], at: str) -> None:
+    """Pindainya tidak jadi tercatat: penanda `tandai_terima` itu dilepas."""
+    if at:
+        await db[COLL].update_many(
+            {"return_id": return_id, "roll_id": {"$in": roll_ids}, "status": "open", "gl_status": "pending", "gl_failed_at": at},
+            {"$set": {"gl_status": "", "gl_error": "", "gl_failed_at": "", "updated_at": now_iso()}})
+
+
+async def tuntaskan_terima(ret: Dict[str, Any], transit: Dict[str, Any], actor: str) -> bool:
+    """G6-C — "Lanjutkan" di Posting Gagal untuk baris `open`: roll yang sudah dipindai diterima/tiba tetapi belum sempat
+    masuk karantina retur diterima ulang dulu di gudang pindainya (cara yang sama dengan pindai terima ulang). → False bila
+    servernya mati sebelum pindainya tercatat: rollnya memang belum diterima, jadi penandanya dilepas saja."""
+    from services import return_intake_service as _intake
     from services import return_journey_service as journey
+    if transit.get("status") != "open":
+        return True
     rid = transit.get("roll_id") or ""
     lokasi = ret.get("roll_locations") or {}
+    if transit.get("gl_status") == "pending" and (lokasi.get(rid) or {}).get("stage") not in ("received", "arrived"):
+        await batal_tandai(ret["id"], [rid], transit.get("gl_failed_at") or "")
+        return False
+    sudah = await _intake.find_open(ret["id"], rid)
+    if sudah:
+        await _intake.lengkapi_mutasi_masuk(ret, sudah)
     gudang = (lokasi.get(rid) or {}).get("warehouse_id") or ""
-    if transit.get("status") != "open" or not await journey._perlu_terima_ulang(ret, lokasi.get(rid), gudang, rid):
-        return
-    hasil = await journey._terima_ulang(ret, [rid], lokasi, gudang, actor, {rid: transit.get("roll_no") or rid}, None)
-    if hasil.get("stock_intake_error"):
-        raise RuntimeError(hasil["stock_intake_error"])
+    if await journey._perlu_terima_ulang(ret, lokasi.get(rid), gudang, rid):
+        hasil = await journey._terima_ulang(ret, [rid], lokasi, gudang, actor, {rid: transit.get("roll_no") or rid}, None)
+        if hasil.get("stock_intake_error"):
+            raise RuntimeError(hasil["stock_intake_error"])
+    return True
 
 
 async def land_after_receive(ret: Dict[str, Any], received: List[Dict[str, Any]], actor: str, *,

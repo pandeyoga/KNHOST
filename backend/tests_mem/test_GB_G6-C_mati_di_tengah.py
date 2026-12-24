@@ -182,6 +182,23 @@ async def test_G6C3_mati_pembalikan_per_roll(klien, kepala_admin, db, mesin, per
         f"/api/sales-returns/{c['id']}/reverse", headers=kepala_admin, json={"notes": "salah"}), disapu)
 
 
+async def test_G6C3_mati_saat_dipindai_diterima_gudang(klien, kepala_admin, db, mesin, dunia, per_roll):
+    """Uangnya sudah diproses; barang yang tiba memindahkan nilainya ke persediaan: roll, mutasi, saldo gudang, jurnal."""
+    from pembantu_rqc import ambil
+    buat, bayar = per_roll
+
+    async def siapkan():
+        c = await buat()
+        assert (await bayar(c)).status_code == 200
+        await ambil(klien, kepala_admin, c["id"], c["roll"])
+        return c
+
+    async def aksi(c):
+        return await klien.post(f"/api/sales-returns/{c['id']}/journey/scan", headers=kepala_admin,
+                                json={"stage": "received", "codes": c["roll"], "warehouse_id": dunia["rcm"]})
+    await tiap_titik(db, mesin, siapkan, aksi, disapu)
+
+
 # ═══ Retur gaya lama ═════════════════════════════════════════════════════════════════════════════════════════════════
 @pytest.fixture
 def gaya_lama(klien, kepala_admin, db, dunia):

@@ -187,8 +187,8 @@ async def apply_valuation(ret: Dict[str, Any], settlement_id: str, plan: Dict[st
 VALUE_PENDING, VALUE_CLAIMED, VALUE_DONE, VALUE_FAILED = "pending", "valuing", "done", "failed"
 #: RQC-T5 — penyelesaian dibalik saat roll sedang dinilai: nilai roll yang baru ditulis dibatalkan (`unvalue_landed`)
 VALUE_CANCELLED = "cancelled"
-PESAN_TERPUTUS = ("Penerimaan roll {roll} terputus di tengah: rollnya sudah dipindai diterima, tetapi nilainya belum masuk "
-                  "persediaan. Tekan Lanjutkan untuk menuntaskannya.")
+PESAN_TERPUTUS = ("Penerimaan roll {roll} terputus di tengah, jadi nilainya belum masuk persediaan. Tekan Lanjutkan untuk "
+                  "menuntaskannya. Bila sesudah itu rollnya masih tercatat belum diterima, pindai sekali lagi.")
 
 
 def penanda_mulai(roll_no: str, at: str) -> Dict[str, Any]:

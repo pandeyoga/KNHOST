@@ -225,12 +225,16 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     upd: Dict[str, Any] = {"roll_locations": locs, "updated_at": now if sekarang is None else now_iso()}
     if stage in ("received", "arrived") and not ret.get("goods_arrived_at"):
         upd["goods_arrived_at"] = now
+    # G6-C — ditandai SEBELUM pindainya tercatat: di titik mana pun servernya mati, penerimaannya tampil di Posting Gagal.
+    from services import return_qc2_transit as _rq2t
+    mulai = await _rq2t.tandai_terima(return_id, rids) if qc2 and stage == "received" else ""
     res = await db.sales_returns.find_one_and_update(
         {"id": return_id, "status": ret["status"],
          "journey_rev": ret.get("journey_rev") if "journey_rev" in ret else {"$exists": False}},
         {"$set": {**upd, "journey_rev": rev + 1}, "$push": {"journey_events": event}},
         projection={"_id": 0}, return_document=True)
     if not res:
+        await _rq2t.batal_tandai(return_id, rids, mulai)
         raise JourneyConflict("Retur ini baru saja discan oleh pengguna lain. Muat ulang lalu ulangi scan.")
     out = {"event": event, "roll_locations": res.get("roll_locations", {})}
     # FIX-6 (keputusan pemilik 10 Nov, D5) — barang retur MASUK STOK saat dipindai diterima: karantina retur di gudang
@@ -239,9 +243,6 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     # penyelesaian tetap aman (roll yang belum masuk karantina diproses jalur lama saat settle, tanpa jurnal ganda).
     if stage in ("received", "arrived"):
         from services import return_intake_service as _intake
-        if qc2 and stage == "received":   # G6-C — terputus sesudah titik ini tetap terlihat (Posting Gagal)
-            from services import return_qc2_transit as _rq2t
-            await _rq2t.tandai_terima(return_id, rids, now)
         try:
             out["stock_intake"] = (await _intake.receive(res, rids, warehouse_id, actor, doc_no) if stage == "received"
                                    else await _intake.move(res, rids, warehouse_id, actor, doc_no,
@@ -302,6 +303,9 @@ async def _terima_ulang(ret: Dict[str, Any], rids: List[str], locs: Dict[str, An
     galat: List[str] = []
     # Tanpa CAS dokumen (lokasi tidak berubah): dua pindai ulang bersamaan diserialkan kunci saga — yang kalah 409, bukan
     # dua roll anak karantina untuk roll klaim yang sama. Kunci dilepas sesudah penerimaan (berhasil atau gagal).
+    lama = (await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0, saga.LOCK: 1}) or {}).get(saga.LOCK) or {}
+    if lama.get("action") == "sales_return_intake_repair" and saga.terhenti(lama):   # perbaikan sebelumnya mati di tengah
+        await saga.release("sales_returns", ret["id"], lama["token"])
     kunci = (await saga.claim("sales_returns", ret["id"], "sales_return_intake_repair", actor=actor))[saga.LOCK]["token"]
     try:
         for rid in rids:

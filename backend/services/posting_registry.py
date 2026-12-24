@@ -863,10 +863,11 @@ async def _retry_return_transit_value(doc: Dict[str, Any], actor: Dict[str, Any]
     if tutup:
         raise RuntimeError(tutup)
     siapa = (actor or {}).get("name", "")
-    await rq2t.tuntaskan_terima(ret, doc, siapa)   # G6-C — terputus sebelum roll masuk karantina retur
+    if not await rq2t.tuntaskan_terima(ret, doc, siapa):   # G6-C — terputus sebelum roll masuk karantina retur
+        return
     if not await rq2.land_transit(ret, doc, siapa, raise_on_fail=True):
         raise RuntimeError("Nilai dalam perjalanan belum bisa didaratkan: roll belum tiba di gudang KN atau sedang "
-                           "dinilai pengguna lain. Tunggu sebentar lalu tekan Ulang lagi.")
+                           "dinilai pengguna lain. Tunggu sebentar lalu coba lagi.")
     from services.return_qc2_flow import refresh_goods_stage
     await refresh_goods_stage(ret["id"])   # pindai yang terputus belum sempat menghitung tahap barangnya
 
