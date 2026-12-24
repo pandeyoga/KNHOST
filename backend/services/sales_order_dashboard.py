@@ -3,8 +3,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import definisi_penjualan as penjualan
+from services.analytics_time import WIB
 
-DEAD = {"cancelled", "draft", "expired", "rejected"}
 # UAT 24 Okt (audit UI HP) — status yang dulu tak masuk bucket mana pun (menunggu stok, dikemas, dalam perjalanan)
 # membuat kartu status berjumlah 3 padahal sales punya 7 SO.
 BUCKETS = {
@@ -25,10 +26,6 @@ def _dt(s: Any) -> Optional[datetime]:
         return None
 
 
-def _amount(o: Dict[str, Any]) -> float:
-    return float(o.get("grand_total") or o.get("total_amount") or 0)
-
-
 def _month_start(d: datetime) -> datetime:
     return d.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
@@ -42,8 +39,9 @@ async def order_dashboard(sales_id: str, entity_id: Optional[str] = None) -> Dic
         q["entity_id"] = entity_id
     orders = await db.sales_orders.find(q, {"_id": 0, "id": 1, "number": 1, "status": 1, "payment_status": 1,
                                             "grand_total": 1, "total_amount": 1, "created_at": 1, "customer_id": 1,
-                                            "customer_name": 1, "rejection_reason": 1}).to_list(5000)
-    now = datetime.now(timezone.utc)
+                                            "customer_name": 1, "rejection_reason": 1, "ppn_amount": 1,
+                                            "order_type": 1, "replacement_for_return": 1}).to_list(5000)
+    now = datetime.now(WIB)   # G5-A — batas bulan & minggu menurut WIB (dulu UTC)
     this_m = _month_start(now)
     last_m = _month_start(this_m - timedelta(days=1))
     week0 = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(weeks=7)
@@ -55,7 +53,7 @@ async def order_dashboard(sales_id: str, entity_id: Optional[str] = None) -> Dic
     for o in orders:
         st = o.get("status") or ""
         created = _dt(o.get("created_at"))
-        amt = _amount(o)
+        amt = penjualan.nilai_pesanan(o)   # G5-A — angka Pesanan: tanpa PPN, tanpa batal/draf/sample
         for k, sts in BUCKETS.items():
             if st in sts:
                 counts[k] += 1
@@ -67,7 +65,7 @@ async def order_dashboard(sales_id: str, entity_id: Optional[str] = None) -> Dic
             action.append({**_brief(o), "reason": "Masih draf", "kind": "draft"})
         elif st in BUCKETS["shipped"] | BUCKETS["done"] and o.get("payment_status") != "paid":
             action.append({**_brief(o), "reason": "Belum lunas", "kind": "unpaid"})
-        if st in DEAD or not created:
+        if not penjualan.dihitung(o) or not created:
             continue
         if created >= this_m:
             rev_this += amt
@@ -96,4 +94,5 @@ async def order_dashboard(sales_id: str, entity_id: Optional[str] = None) -> Dic
 
 def _brief(o: Dict[str, Any]) -> Dict[str, Any]:
     return {"order_id": o.get("id"), "number": o.get("number"), "customer_name": o.get("customer_name"),
-            "status": o.get("status"), "amount": _amount(o), "created_at": o.get("created_at")}
+            # nilai DOKUMEN (termasuk PPN, K-03) — yang ditagih atau diputus, bukan angka penjualan
+            "status": o.get("status"), "amount": float(o.get("grand_total") or o.get("total_amount") or 0), "created_at": o.get("created_at")}

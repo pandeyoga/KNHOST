@@ -10,6 +10,7 @@ from db import db
 from core_utils import safe_doc, DEFAULT_ENTITY_ID, rupiah, to_cents, from_cents
 # PR-T6 — lintas PT dari himpunan HIDUP `CROSS_ENTITY_ROLES` (pengaturan per peran), bukan daftar nama admin/manager.
 from role_registry import CROSS_ENTITY_ROLES
+from services.definisi_penjualan import STATUS_TIDAK_DIHITUNG
 from services.data_scope import in_clause, own_scoped, owner_ids, owner_ids_now   # PR-T4 — cakupan data peran
 
 # KF-T7 (CR-03) — ambang kontrol kredit (KN_17 §5.2) dulu dua salinan konstanta di sini dan di `ar_aging_service`
@@ -17,7 +18,7 @@ from services.data_scope import in_clause, own_scoped, owner_ids, owner_ids_now 
 # `ar.overdue_block_days` per PT, dibaca SATU fungsi (`credit_thresholds`). CR-T1 — fungsi itu dibaca
 # `credit_profile_service.effective` (ditimpa profil kredit pelanggan per PT); status = `credit_profile_service.status_from`.
 NON_AR_METHODS = {"kontan", "tunai", "cash"}
-DEAD_STATUSES = {"cancelled", "draft", "expired", "rejected"}
+DEAD_STATUSES = set(STATUS_TIDAK_DIHITUNG)   # G5-A — satu daftar dengan angka Pesanan
 
 
 # ─── SALES REVAMP V2 — Sales team (PIC + co-sales + split) di level CUSTOMER ───
@@ -258,14 +259,11 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
         {"customer_id": customer_id},
         {"_id": 0, "id": 1, "number": 1, "status": 1, "payment_status": 1,
          "grand_total": 1, "total_amount": 1, "created_at": 1, "sales_name": 1, "payments": 1,
-         "extra_billing_lines": 1,   # PK-32 — nilai tagihan
-         "order_type": 1, "replacement_for_return": 1},   # PLG-T7 — definisi belanja
+         "extra_billing_lines": 1},   # PK-32 — nilai tagihan
     ).sort("created_at", -1).to_list(100)
-    from services.customer_activity import adalah_belanja, aktivitas_toko
+    from services.customer_activity import aktivitas_toko
     order_history = []
-    belanja_flags = []
     for o in orders:
-        belanja_flags.append(adalah_belanja(o))
         order_history.append({
             "id": o.get("id"), "number": o.get("number"), "status": o.get("status"),
             "payment_status": o.get("payment_status"), "grand_total": _order_grand_total(o),
@@ -308,7 +306,10 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
     # ("1 order · LTV Rp 224.573" untuk pelanggan yang satu-satunya pesanannya dibatalkan). Riwayat tetap utuh.
     # PLG-T7 — jumlah pesanan & LTV memakai SATU definisi belanja (`customer_activity.adalah_belanja`: tanpa draf, sampel,
     # pengganti retur); belanja terakhir = `aktivitas_toko` (sama dengan top pelanggan, Tanya KN, tindak lanjut).
-    live_orders = [h for h, ok in zip(order_history, belanja_flags) if ok]
+    # G5-A — dihitung atas SELURUH pesanan toko (dulu 100 terbaru) dengan angka Pesanan: tanpa PPN, tanpa batal.
+    from services.definisi_penjualan import total_pesanan
+    belanja = await total_pesanan({"customer_id": customer_id})
+    semua = await db.sales_orders.count_documents({"customer_id": customer_id})
     akt = (await aktivitas_toko([customer_id]))[customer_id]
     return {
         **customer,
@@ -321,10 +322,10 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
         "credit_overrides": [safe_doc(o) for o in overrides],
         "sample_history": [safe_doc(s) for s in samples],
         "stats": {
-            "total_orders": len(live_orders),
-            "lifetime_value": round(sum(o["grand_total"] for o in live_orders), 2),
+            "total_orders": belanja["jumlah"],
+            "lifetime_value": belanja["nilai"],
             # PLG-AKHIR (M2) — nama kunci lama; isinya = pesanan BUKAN belanja (batal/draf/kedaluwarsa/ditolak/sampel/pengganti)
-            "cancelled_orders": len(order_history) - len(live_orders),
+            "cancelled_orders": semua - belanja["jumlah"],
             "first_order_date": akt["first_order_at"], "last_order_date": akt["last_order_at"],
             "last_order_number": akt["last_order_number"], "last_shipped_date": akt["last_shipped_at"],
             "samples_cut": sum(1 for s in samples if s.get("status") == "done"),

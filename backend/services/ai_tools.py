@@ -130,7 +130,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     if not await sc.allowed(perms):
         raise engine.AnalyticsError("Daftar ini tidak tersedia untuk peran Anda.")
     if rt in ("sales_orders", "open_orders"):
-        q: Dict[str, Any] = {"entity_id": ents, "status": {"$nin": ["cancelled", "draft", "expired", "rejected"]}}
+        from services.definisi_penjualan import nilai_pesanan, saring_pesanan   # G5-A — sama dengan metrik Pesanan
+        q: Dict[str, Any] = saring_pesanan({"entity_id": ents})
         if rt == "open_orders":
             q["status"] = {"$in": ["confirmed", "approved", "reserved", "waiting_stock", "partially_shipped"]}
         if p:
@@ -138,9 +139,9 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         q.update(_fq("sales_orders"))
         q = apply_scope(q, user)
         async for o in db.sales_orders.find(q, {"_id": 0, "number": 1, "customer_name": 1, "status": 1, "created_at": 1,
-                                                "grand_total": 1, "ppn_amount": 1, "payment_status": 1}).sort("created_at", -1).limit(limit):
+                                                "grand_total": 1, "total_amount": 1, "ppn_amount": 1, "payment_status": 1}).sort("created_at", -1).limit(limit):
             rows.append({"number": o.get("number"), "customer": o.get("customer_name"), "status": o.get("status"),
-                         "date": str(o.get("created_at"))[:10], "net_sales": round(float(o.get("grand_total") or 0) - float(o.get("ppn_amount") or 0), 2),
+                         "date": str(o.get("created_at"))[:10], "net_sales": nilai_pesanan(o),
                          "payment_status": o.get("payment_status")})
         cols = [_txt("number", "Nomor"), _txt("customer", "Pelanggan"), _txt("status", "Status"), _txt("date", "Tanggal"),
                 _col("net_sales", "Nilai bersih", "idr"), _txt("payment_status", "Status bayar")]
