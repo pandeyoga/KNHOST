@@ -30,7 +30,8 @@ KSC = "ent_ksc"
 ROLLS = [(40, "A"), (30, "BS"), (30, "A")]
 KLAIM = "Roll belang, klaim ke pemasok"
 TERIMA = "Tetap diterima sebagai BS, harga sudah disepakati"
-PESAN_QC = "Roll BS dari PO bawaan diklaim ke pemasok. Menerima sebagai BS butuh akses 'Barang BS' (setujui)."
+PESAN_QC = ("Ada roll BS, dan roll BS dari pemasok diklaim, bukan diterima. Tolak roll BS itu, atau minta Manajer yang memutuskan "
+            "bila tetap mau diterima sebagai BS.")
 GUDANG = {"id": "usr_bsk5_gdg", "name": "Gudang BSK5", "role": "warehouse"}
 MANAJER = {"id": "usr_bsk5_mgr", "name": "Manajer BSK5", "role": "manager"}
 

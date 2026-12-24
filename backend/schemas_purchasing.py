@@ -454,6 +454,7 @@ class RollDefectInput(BaseModel):
     note: str = ""
     interval: Optional[int] = None    # L05 LN-051 — indeks interval 15 yard (0 = 0–15); None = tanpa posisi
     code: str = ""                    # L05 — kode cacat (kamus final menunggu KLX-02)
+    at_yard: Optional[float] = Field(None, ge=0, le=100000)   # G3-C — letak persis (yard ke berapa); `interval` diturunkan darinya
 
 
 class RollInspectionInput(BaseModel):

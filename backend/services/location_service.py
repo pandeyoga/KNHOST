@@ -365,8 +365,10 @@ async def place_roll(roll: Dict[str, Any], wh: Dict[str, Any], node: Dict[str, A
 
 
 async def putaway_roll(roll_id: str, bin_id: str, actor_name: str = "System", *, actor: Optional[Dict[str, Any]] = None,
-                       override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Tempatkan/pindahkan roll ke bin dalam gudang yang sama (layar, scan, skrip)."""
+                       override: Optional[Dict[str, Any]] = None, seen_bin_id: Optional[str] = None) -> Dict[str, Any]:
+    """Tempatkan/pindahkan roll ke bin dalam gudang yang sama (layar, scan, skrip).
+    G3-C — `seen_bin_id` = rak roll waktu pengirim melihatnya: aksi HP yang lama tersimpan tanpa sinyal tidak memindahkan
+    roll yang sementara itu sudah ditaruh orang lain di rak lain."""
     roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
     if not roll:
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
@@ -376,6 +378,11 @@ async def putaway_roll(roll_id: str, bin_id: str, actor_name: str = "System", *,
     node = pr.resolve_bin(wh, bin_id)
     if not node:
         raise HTTPException(status_code=400, detail="Bin tujuan tidak ada di gudang roll ini.")
+    kini = roll.get("bin_id") or ""
+    if seen_bin_id is not None and kini not in (seen_bin_id, node["bin"]["id"]):
+        raise HTTPException(status_code=409, detail={"code": "RAK_BERUBAH", "message": (
+            f"{roll.get('roll_no') or 'Roll ini'} sudah dipindah orang lain" + (f" ke rak {roll.get('bin_code') or kini}" if kini else " keluar dari raknya")
+            + f". Lihat dulu letaknya sebelum ditaruh di rak {node['bin'].get('code') or ''}.")})
     return await place_roll(roll, wh, node, actor=actor or {"name": actor_name}, override=override,
                             cas={"status": roll.get("status")})
 

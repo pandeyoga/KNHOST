@@ -140,6 +140,14 @@ class InspectionError(ValueError):
     """Kesalahan ber-kalimat siap tampil (Bahasa Indonesia)."""
 
 
+class BarisBerubah(InspectionError):
+    """G3-C — baris ini sudah punya hasil yang belum dilihat pengirim. `tercatat` = hasil itu, untuk dibandingkan."""
+
+    def __init__(self, kalimat: str, hasil: Dict[str, Any]):
+        super().__init__(kalimat)
+        self.tercatat = hasil
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 #  Util
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1031,6 +1039,8 @@ async def ambil(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """G3-C — petugas mengambil sendiri SPK yang belum ditugaskan (pengaturan `qc.petugas_ambil_sendiri`; dimatikan =
     penugasan hanya oleh pemegang izin menugaskan). SPK yang sudah dipegang orang lain tidak bisa direbut."""
     doc = await _load(ins_id)
+    if doc.get("status") in OPEN_STATUSES and doc.get("assigned_to") and doc["assigned_to"] == str(actor.get("id") or ""):
+        return doc   # tombolnya tertekan dua kali, atau layarnya belum dimuat ulang: SPK ini memang sudah miliknya
     if not await ambil_sendiri(doc.get("entity_id") or ""):
         raise InspectionError(f"SPK {doc.get('number', '')} harus ditugaskan dulu oleh Manajer.")
     if doc.get("status") != STATUS_DRAFT or doc.get("assigned_to"):
@@ -1055,26 +1065,44 @@ async def start(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                        status=STATUS_IN_PROGRESS, started_at=now_iso())
 
 
-async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
-                       actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Isi hasil satu baris beserta fotonya (G3-C): foto diperiksa dan disimpan dulu, dibuang lagi bila hasilnya ditolak."""
+async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
+                       kunci: str = "", otomatis: bool = False) -> Dict[str, Any]:
+    """Isi hasil satu baris beserta fotonya (G3-C): foto diperiksa dan disimpan dulu, dibuang lagi bila hasilnya ditolak.
+    Satu baris diisi satu orang pada satu waktu, dan hasil yang belum dilihat pengirimnya tidak tertimpa (`hasil_baris`).
+    `kunci` = kunci kirimnya · `otomatis` = dikirim sendiri oleh antrean HP."""
+    from services import hasil_baris as hb
     from services import inspection_foto as foto
-    doc = await _load(ins_id)
-    bagian = "md_quality" if doc.get("md_only") else str(payload.get("part") or "").strip().lower()
-    try:
-        kolom, baru = await foto.simpan(_line_of(doc, line_id), bagian, payload.get("photos"), actor.get("name", ""))
-    except foto.FotoTidakSah as exc:
-        raise InspectionError(str(exc)) from exc
-    try:
-        return await _isi_baris(ins_id, line_id, payload, actor, kolom)
-    except Exception:
-        await foto.buang(baru)
-        raise
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(f"baris_spk:{ins_id}:{line_id}", "menyimpan hasil roll", sebutan="Roll ini"):
+        doc = await _load(ins_id)
+        line = _line_of(doc, line_id)
+        bagian = _bagian_isi(doc, payload)
+        lain = hb.belum_dilihat(line, bagian, payload.get("seen"), otomatis) if doc.get("status") in OPEN_STATUSES else {}
+        if lain:
+            raise BarisBerubah(f"{line.get('roll_no') or 'Barang ini'} sudah diperiksa {lain['by'] or 'petugas lain'} sesudah Anda mulai "
+                               "mengisi. Bandingkan kedua hasilnya, lalu pilih yang dipakai.", hb.untuk_layar(lain))
+        try:
+            kolom, baru = await foto.simpan(line, bagian, payload.get("photos"), actor.get("name", ""))
+        except foto.FotoTidakSah as exc:
+            raise InspectionError(str(exc)) from exc
+        try:
+            return await _isi_baris(ins_id, line_id, payload, actor, {**kolom, **hb.tanda_baru(bagian, kunci),
+                                                                      **hb.arsip(line, bagian, actor.get("name", ""))},
+                                    hb.kalimat_ganti(line, bagian, actor.get("name", "")))
+        except Exception:
+            await foto.buang(baru)
+            raise
+
+
+def _bagian_isi(doc: Dict[str, Any], payload: Dict[str, Any]) -> str:
+    """Bagian yang sungguh ditulis: SPK khusus warna selalu `md_quality`, SPK 4 poin selalu `qc`."""
+    return "md_quality" if doc.get("md_only") else "qc" if doc.get("kind") == KIND_QC_4POINT else str(payload.get("part") or "").strip().lower()
 
 
 async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
-                     foto: Dict[str, Any]) -> Dict[str, Any]:
-    """Isi hasil SATU baris. Angka cacat & grade DIHITUNG mesin lama, bukan di sini.
+                     ikut: Dict[str, Any], catatan: str = "") -> Dict[str, Any]:
+    """Isi hasil SATU baris. Angka cacat & grade DIHITUNG mesin lama, bukan di sini. `ikut` = kolom baris lain yang ditulis
+    bersamanya (foto, tanda versi, hasil yang digantikan) · `catatan` = tambahan kalimat riwayat.
     P05 IMP-16 — `part`: md_quality (warna/handfeel saja) · qc (4-point/ukur saja) · "" keduanya."""
     doc = await _load(ins_id)
     part = str(payload.get("part") or "").strip().lower()
@@ -1168,7 +1196,8 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
         hdr = await _form_header(doc, roll)
         try:
             qc.normalize_interval_defects(payload.get("defects") or [], payload.get("inspect_length_yard"),
-                                          **await qc.interval_rules(roll.get("owner_entity_id")))
+                                          **await qc.interval_rules(roll.get("owner_entity_id")),
+                                          panjang=qc.panjang_yard(line.get("quantity"), line.get("unit")))
         except qc.IntervalError as exc:
             raise InspectionError(str(exc)) from exc
         if str(payload.get("grade") or "").strip():   # KLX-02 — grade diisi user, wajib dari master aktif
@@ -1240,11 +1269,11 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
     note_bits = [b for b in (
         f"warna {COLOR_RESULTS.get(patch['color_result'], patch['color_result'] or '—')}",
         f"handfeel {HANDFEEL_RESULTS.get(patch['handfeel_result'], patch['handfeel_result'] or '—')}",
-        (f"grade {patch.get('grade_after')}" if patch.get("grade_after") else ""),
+        (f"grade {patch.get('grade_after')}" if patch.get("grade_after") else ""), catatan,
     ) if b]
     # P16f (QC-05) — tulis HANYA baris ini secara atomik (dulu seluruh array `lines` ditimpa dari
     # salinan basi → dua inspector bersamaan saling menghapus hasil). Status dicek ulang di filter.
-    sets = {f"lines.$[l].{k}": v for k, v in {**patch, **foto}.items()}
+    sets = {f"lines.$[l].{k}": v for k, v in {**patch, **ikut}.items()}
     sets["updated_at"] = now_iso()
     if not doc.get("started_at"):
         sets["started_at"] = now_iso()
@@ -1323,7 +1352,7 @@ async def _inspect_return_roll(doc: Dict[str, Any], line: Dict[str, Any], payloa
     titik = await qc.interval_rules(ret.get("entity_id"))   # KF-T7 — lembar inspeksi PT retur
     try:
         defects = qc.normalize_interval_defects(payload.get("defects") or [], payload.get("inspect_length_yard"),
-                                                **titik)
+                                                **titik, panjang=qc.panjang_yard(line.get("quantity"), line.get("unit")))
     except qc.IntervalError as exc:
         raise InspectionError(str(exc)) from exc
     points = qc.compute_points(defects)
@@ -1763,14 +1792,40 @@ async def create_qc_4point(payload: Dict[str, Any], actor: Dict[str, Any], entit
                                           {"_id": 0}).to_list(500)
     if not rolls:
         raise InspectionError("Tidak ada roll untuk diperiksa QC 4-point.")
-    assigned = await _resolve_assignee(str(payload.get("assigned_to") or actor.get("id") or ""), entity_id)
-    doc = await _new_doc(kind=KIND_QC_4POINT, entity_id=entity_id, actor=actor,
-                         ref_doc_type=ref[0], ref_doc_id=ref[1], ref_doc_number=ref[2],
-                         lines=await _lines_from_rolls(rolls), assigned=assigned,
-                         remark=str(payload.get("remark") or "") or (f"QC 4-point {len(rolls)} roll"
-                                + (f" dari {ref[2]}" if ref[2] else "") + " — baris ditolak menahan roll."))
-    await db[COLL].update_one({"id": doc["id"]}, {"$set": {"source_inspection_id": src_ins, "source_task_id": task_id}})
-    return safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
+    # G3-C — dua petugas menekan Periksa bersamaan (atau dari daftar yang belum dimuat ulang) mendapat SPK yang sama: satu roll
+    # hanya ada di satu SPK 4 poin yang terbuka. Dijaga kunci pendek per PT, bukan indeks unik: data lama bisa sudah kembar.
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(f"spk_4poin:{entity_id}", "membuat SPK 4 poin", sebutan="SPK 4 poin badan usaha ini"):
+        lama, rolls, lewat = await _spk_4poin_ada(rolls, task_id if payload.get("hanya_pertama") else "")
+        if lama:
+            return {**lama, "sudah_ada": True}
+        assigned = await _resolve_assignee(str(payload.get("assigned_to") or actor.get("id") or ""), entity_id)
+        catatan = str(payload.get("remark") or "") or (f"QC 4-point {len(rolls)} roll" + (f" dari {ref[2]}" if ref[2] else "")
+                                                       + " — baris ditolak menahan roll.")
+        doc = await _new_doc(kind=KIND_QC_4POINT, entity_id=entity_id, actor=actor,
+                             ref_doc_type=ref[0], ref_doc_id=ref[1], ref_doc_number=ref[2],
+                             lines=await _lines_from_rolls(rolls), assigned=assigned,
+                             remark=catatan + (f" Roll lainnya sudah ada di {', '.join(lewat)}." if lewat else ""))
+        await db[COLL].update_one({"id": doc["id"]}, {"$set": {"source_inspection_id": src_ins, "source_task_id": task_id}})
+        return safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
+
+
+async def _spk_4poin_ada(rolls: List[Dict[str, Any]], tugas_pertama: str) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
+    """→ (SPK 4 poin yang dipakai lagi atau None, roll yang belum punya SPK 4 poin terbuka, nomor SPK yang memegang sisanya).
+    `tugas_pertama` = kedatangan yang hanya boleh dibuatkan SPK bila belum pernah punya (tombol Periksa di HP)."""
+    if tugas_pertama:
+        md = await db[COLL].distinct("id", {"task_id": tugas_pertama, "kind": {"$ne": KIND_QC_4POINT}})
+        ada = (await spk_qc_kedatangan([tugas_pertama], {i: tugas_pertama for i in md})).get(tugas_pertama)
+        if ada:
+            return safe_doc(await db[COLL].find_one({"id": ada["id"]}, {"_id": 0})), [], []
+    ids = {r["id"] for r in rolls}
+    terbuka = await db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "lines.roll_id": {"$in": list(ids)}},
+                                  {"_id": 0}).sort("created_at", -1).to_list(200)
+    milik = {d["id"]: ids & {ln.get("roll_id") for ln in d.get("lines") or []} for d in terbuka}
+    sisa = [r for r in rolls if not any(r["id"] in m for m in milik.values())]
+    if terbuka and not sisa:
+        return safe_doc(max(terbuka, key=lambda d: (len(milik[d["id"]]), d.get("created_at") or ""))), [], []
+    return None, sisa, [d.get("number", "") for d in terbuka]
 
 
 async def spk_qc_kedatangan(task_ids: List[str], spk_md: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
