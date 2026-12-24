@@ -1,252 +1,145 @@
-import { useEffect, useState } from "react";
-import apiErrorText from "../../utils/apiError";
-import { formatDecimal, formatPct } from "../../utils/formatters";
-import {
-  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
-} from "recharts";
-import {
-  Users, CalendarCheck, Clock, Wallet, ShieldCheck, Receipt, TrendingUp,
-  RefreshCw, UserPlus, Building2, Timer,
-} from "lucide-react";
-import KNSelect from "../../components/KNSelect";
-import ErrorNotice from "../../components/ErrorNotice";
+/**
+ * HrAnalyticsView — Analitik SDM: empat angka utama, lalu komposisi karyawan, kehadiran, biaya gaji, lembur, dan kewajiban.
+ * Setiap batang bernama dan berangka; bulan yang penggajiannya belum disahkan ke pembukuan menulis "belum ada", bukan Rp 0.
+ * Hanya penggajian yang sudah diposting/dibayar yang dihitung (aturan server).
+ */
+import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { AngkaPendukung, Kotak, Pesan, angka } from "../../components/Kotak";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { WARNA_SERI } from "../../utils/warnaGrafik";
+import apiErrorText from "../../utils/apiError";
+import { formatCurrency, formatDecimal, formatPct } from "../../utils/formatters";
+import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 
-const COLORS = ["#0058CC", "#34C759", "#FF9500", "#C0341D", "#5856D6", "#1F7A45", "#8E8E93"];
-const fmt = new Intl.NumberFormat("id-ID");
-const fmtCur = (v) => `Rp ${fmt.format(Math.round(v || 0))}`;
-function fmtShort(v) {
-  const n = Math.round(v || 0);
-  if (n >= 1e9) return `Rp ${(n / 1e9).toFixed(1)} M`;
-  if (n >= 1e6) return `Rp ${(n / 1e6).toFixed(1)} jt`;
-  if (n >= 1e3) return `Rp ${(n / 1e3).toFixed(0)} rb`;
-  return `Rp ${n}`;
-}
-
-function KPICard({ icon: Icon, label, value, sub, color = "#0058CC", loading, testId }) {
-  return (
-    <div data-testid={testId} className="rounded-xl border border-[#EFF0F2] bg-white p-4 flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <div className="rounded-lg p-1.5" style={{ background: `${color}18` }}><Icon size={16} style={{ color }} /></div>
-        <span className="text-[12px] font-semibold text-[#6B6B73]">{label}</span>
-      </div>
-      {loading ? <div className="h-7 bg-[#F5F5F7] rounded animate-pulse" />
-        : <p className="text-[22px] font-bold text-[#1C1C1E] tabular-nums leading-tight">{value}</p>}
-      {sub && <p className="text-[11px] text-[#6B6B73]">{sub}</p>}
-    </div>
-  );
-}
-
-function Panel({ title, right, children }) {
-  return (
-    <div className="rounded-xl border border-[#EFF0F2] bg-white p-4">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-[13.5px] font-bold">{title}</h3>
-        {right}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-// Audit UI 24 Okt (087): kode mentah di legenda/sumbu ("harian", "kontrak", "tetap", "hadir").
+const rupiah = (v) => formatCurrency(Math.round(v || 0));
+const BELUM = "Belum ada";
+// Kode jenis pekerja dan kehadiran → kata yang dipakai sehari-hari.
 const EMP_TYPE_LABEL = { tetap: "Tetap", kontrak: "Kontrak", harian: "Harian", borongan: "Borongan" };
-const ATT_LABEL = { hadir: "Hadir", telat: "Telat", flagged: "Perlu review", izin: "Izin", cuti: "Cuti", alpha: "Alpa", libur: "Libur" };
+const ATT_LABEL = { hadir: "Hadir", telat: "Telat", flagged: "Perlu ditinjau", izin: "Izin", cuti: "Cuti", alpha: "Tanpa kabar", libur: "Libur" };
 const cap = (s) => { const t = String(s || "").replace(/_/g, " "); return t ? t.charAt(0).toUpperCase() + t.slice(1) : "—"; };
+const namaBulan = (p, opsi = { month: "long", year: "numeric" }) => {
+  const [t, b] = String(p || "").split("-").map(Number);
+  return t && b ? new Date(t, b - 1, 1).toLocaleDateString("id-ID", opsi) : p || "—";
+};
 
-export default function HrAnalyticsView({ currentUser, selectedEntity }) {
+/** Batang mendatar: nama utuh di kiri, angkanya di kanan. `ket` menggantikan batang bila datanya belum ada. */
+function BatangNama({ rows, satuan = "", testId }) {
+  const puncak = Math.max(...rows.map((r) => Number(r.nilai) || 0), 0);
+  return (
+    <ul data-testid={testId} className="grid gap-2">
+      {rows.map((r) => (
+        <li key={r.nama} className="grid grid-cols-[minmax(0,45%)_minmax(0,1fr)_auto] items-center gap-3 text-fs-13">
+          <span className="min-w-0 text-kn-text">{r.nama}</span>
+          {r.ket ? <span className="col-span-2 text-kn-text-2">{r.ket}</span> : <>
+            <span className="h-3 overflow-hidden rounded-sm bg-kn-neutral-soft" aria-hidden="true">
+              <span className="block h-full rounded-sm" style={{ width: `${puncak ? Math.max((Number(r.nilai) / puncak) * 100, r.nilai ? 1 : 0) : 0}%`, background: r.warna || WARNA_SERI[0] }} />
+            </span>
+            <span className="min-w-[64px] text-right font-semibold tabular-nums">{r.teks ?? r.nilai.toLocaleString("id-ID")}{satuan ? ` ${satuan}` : ""}</span>
+          </>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function HrAnalyticsView({ selectedEntity }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [period, setPeriod] = useState("");
 
-  useEffect(() => { load(period); }, [period, selectedEntity]); // eslint-disable-line
-
-  async function load(p) {
+  const load = useCallback(async () => {
     setLoading(true);
     const ent = selectedEntity && selectedEntity !== "all" ? selectedEntity : "all";
     try {
-      const r = await axios.get(`${API}/hr/analytics/summary`, { params: { entity_id: ent, ...(p ? { period: p } : {}) } });
+      const r = await axios.get(`${API}/hr/analytics/summary`, { params: { entity_id: ent, ...(period ? { period } : {}) } });
       setData(r.data || null);
-      if (!p && r.data?.period) setPeriod(r.data.period);
       setError("");
     } catch (e) {
       setError(apiErrorText(e, "Gagal memuat analitik SDM."));
     } finally { setLoading(false); }
-  }
+  }, [period, selectedEntity]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    window.addEventListener(MUAT_ULANG_EVENT, load);
+    return () => window.removeEventListener(MUAT_ULANG_EVENT, load);
+  }, [load]);
 
+  const memuat = loading && !data;
   const hc = data?.headcount || {};
   const att = data?.attendance || {};
-  // UAT 24 Okt (audit UI tahap 2) — G5-36: tanpa hari kerja tercatat, rasio "0%" terbaca semua absen; tampilkan "—"
-  // (sama seperti KPI gaji tanpa penggajian).
-  const workRecords = Number(att.present || 0) + Number(att.late || 0) + Number(att.alpha || 0);
-  const presentRecords = Number(att.present || 0) + Number(att.late || 0);
   const tn = data?.turnover || {};
   const pay = data?.payroll || {};
   const stat = data?.statutory || {};
-  const payTrend = data?.payroll_trend || [];
-  const otTrend = data?.overtime_trend || [];
-  const byType = (hc.by_type || []).map((t) => ({ ...t, type: EMP_TYPE_LABEL[t.type] || cap(t.type) }));
-  const byDept = hc.by_department || [];
-  const attStatus = (att.by_status || []).filter((s) => s.count > 0)
-    .map((s) => ({ ...s, status: ATT_LABEL[s.status] || cap(s.status) }));
-  const periodOpts = (data?.periods || []).map((p) => ({ value: p, label: p }));
+  // G5-36 — tanpa hari kerja tercatat, rasio "0%" terbaca semua absen; tulis "Belum ada".
+  const hadir = Number(att.present || 0) + Number(att.late || 0);
+  const hariKerja = hadir + Number(att.alpha || 0);
   const hasPayroll = pay.has_run;
-  // Audit UI 24 Okt (087↔082): analitik hanya menghitung run TERPOSTING/dibayar. Run yang
-  // masih menunggu pengesahan/disetujui dulu tetap tertulis "Belum ada run" — menyesatkan.
+  // Penggajian yang masih menunggu pengesahan/posting belum dihitung: sebutkan, jangan ditulis tidak ada.
   const unposted = Number(pay.unposted_runs || 0);
-  const noPayText = unposted > 0
-    ? `${unposted} run belum diposting — belum dihitung`
-    : "Belum ada run terposting";
-  const hasOt = otTrend.some((o) => o.minutes > 0);
+  const alasanGaji = unposted > 0 ? `${unposted} penggajian belum diposting` : "Belum ada penggajian terposting";
+  const gaji = (v) => angka(memuat, hasPayroll ? rupiah(v) : BELUM);
+  const bulan = data?.period || period;
+  const orang = (rows, nama) => (rows || []).map((r) => ({ nama: nama(r), nilai: r.count }));
+  const jenis = orang(hc.by_type, (t) => EMP_TYPE_LABEL[t.type] || cap(t.type));
+  const departemen = orang(hc.by_department, (d) => d.name || "Tanpa departemen");
+  const kehadiran = (att.by_status || []).filter((s) => s.count > 0).map((s) => ({ nama: ATT_LABEL[s.status] || cap(s.status), nilai: s.count }));
+  const lembur = (data?.overtime_trend || []).map((o) => ({ nama: namaBulan(o.period), nilai: o.hours || 0, teks: formatDecimal(o.hours || 0, 1), ket: o.minutes > 0 ? "" : BELUM }));
+  const trenGaji = (data?.payroll_trend || []).map((p) => ({ ...p, ada: p.gross > 0 || p.employees > 0 }));
+  const isi = (rows, kosong, tampil) => { if (memuat) return <div className="h-40 animate-pulse rounded-lg bg-kn-neutral-soft" />; return rows.length ? tampil : <Pesan>{kosong}</Pesan>; };
 
   return (
-    <section data-testid="hr-analytics-view" className="section-card">
-      <div className="section-head">
-        <p className="text-[12px] text-[#6B6B73] min-w-0 truncate">Ringkasan kinerja SDM — periode {data?.period || "—"}</p>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <KNSelect data-testid="hr-analytics-period" value={period} onValueChange={setPeriod}
-            options={periodOpts} className="field !py-1 !px-2 text-[12px] w-auto" placeholder="Periode" />
-          <button data-testid="hr-analytics-refresh" onClick={() => load(period)} className="secondary-button">
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-          </button>
-        </div>
+    <div data-testid="hr-analytics-view" className="view-container">
+      <ListToolbar testId="hr-analytics-toolbar">
+        <FilterSelect testId="hr-analytics-period" ariaLabel="Bulan" value={bulan || ""} onChange={setPeriod}
+          options={(data?.periods || []).map((p) => ({ key: p, label: namaBulan(p) }))} />
+      </ListToolbar>
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="hr-analytics-error" />
+      <MetricRow testId="hr-analytics-kpis" items={[
+        { testId: "kpi-headcount", label: "Jumlah karyawan", value: angka(memuat, hc.total ?? "—"), hint: memuat ? "" : `${tn.new_hires ?? 0} masuk, ${tn.separations ?? 0} keluar bulan ini` },
+        { testId: "kpi-attendance-rate", label: "Kehadiran", value: angka(memuat, hariKerja > 0 ? formatPct(att.attendance_rate, 1, { trim: true }) : BELUM),
+          hint: memuat ? "" : hariKerja > 0 ? `${(att.present ?? 0).toLocaleString("id-ID")} hari hadir, ${att.late ?? 0} telat` : "Belum ada absensi bulan ini" },
+        { testId: "kpi-punctuality", label: "Tepat waktu", value: angka(memuat, hadir > 0 ? formatPct(att.punctuality_rate, 1, { trim: true }) : BELUM),
+          hint: memuat ? "" : hadir > 0 ? `Rata-rata telat ${formatDecimal(att.avg_late_min ?? 0, 1)} menit` : "Belum ada absensi bulan ini" },
+        { testId: "kpi-payroll-net", label: "Gaji bersih", value: gaji(pay.net), hint: memuat ? "" : hasPayroll ? `Bruto ${rupiah(pay.gross)}` : alasanGaji },
+      ]} />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Kotak judul="Karyawan per departemen" jumlah={hc.total}>{isi(departemen, "Belum ada data karyawan.", <BatangNama testId="hr-analytics-departemen" rows={departemen} satuan="orang" />)}</Kotak>
+        <Kotak judul="Karyawan menurut status kerja">{isi(jenis, "Belum ada data karyawan.", <BatangNama testId="hr-analytics-jenis" rows={jenis} satuan="orang" />)}</Kotak>
+        <Kotak judul={`Kehadiran ${namaBulan(bulan)}`} bantuan={`${att.total ?? 0} catatan absensi. Telat ikut dihitung hadir.`}>
+          {isi(kehadiran, "Belum ada absensi bulan ini.", <BatangNama testId="hr-analytics-kehadiran" rows={kehadiran} satuan="hari" />)}
+        </Kotak>
+        <Kotak judul="Lembur enam bulan">{isi(lembur, "Belum ada lembur disetujui.", <BatangNama testId="hr-analytics-lembur" rows={lembur} satuan="jam" />)}</Kotak>
+        <Kotak judul="Biaya gaji enam bulan" testId="hr-analytics-gaji" bantuan="Hanya penggajian yang sudah diposting ke pembukuan yang dihitung.">
+          <ResponsiveTable testId="hr-analytics-gaji-tabel" rows={trenGaji} rowKey="period" what="bulan" loading={memuat} empty="Belum ada penggajian terposting."
+            columns={[
+              { key: "period", header: "Bulan", mobile: "title", render: (p) => namaBulan(p.period) },
+              { key: "employees", header: "Karyawan", align: "right", render: (p) => (p.ada ? p.employees : BELUM) },
+              { key: "gross", header: "Bruto", align: "right", render: (p) => (p.ada ? rupiah(p.gross) : BELUM) },
+              { key: "net", header: "Bersih", align: "right", mobile: "amount", render: (p) => (p.ada ? <span className="font-semibold">{rupiah(p.net)}</span> : BELUM) },
+            ]} />
+        </Kotak>
+        <Kotak judul={`Kewajiban dan perputaran ${namaBulan(bulan)}`} testId="hr-analytics-statutory">
+          <AngkaPendukung items={[
+            { nama: "BPJS bagian karyawan", nilai: gaji(stat.bpjs_emp) },
+            { nama: "BPJS bagian perusahaan", nilai: gaji(stat.bpjs_er) },
+            { nama: "Utang BPJS", nilai: gaji(stat.bpjs_total), testId: "kpi-bpjs" },
+            { nama: "Utang PPh 21", nilai: gaji(stat.pph21), testId: "kpi-pph21" },
+            { nama: "Karyawan aktif", nilai: angka(memuat, `${tn.headcount ?? 0} orang`) },
+            { nama: "Karyawan baru", nilai: angka(memuat, `${tn.new_hires ?? 0} orang`) },
+            { nama: "Karyawan keluar", nilai: angka(memuat, `${tn.separations ?? 0} orang`) },
+            { nama: "Tingkat perputaran", nilai: angka(memuat, formatPct(tn.turnover_rate ?? 0, 1, { trim: true })) },
+          ]} />
+          {tn.missing_separation_date > 0 && <p className="mt-3 text-fs-13 text-kn-warning-text" data-testid="hr-turnover-missing-sep">{tn.missing_separation_date} karyawan nonaktif belum diisi tanggal keluar, jadi tidak dihitung dalam perputaran.</p>}
+          {!memuat && !hasPayroll && <p className="mt-3 text-fs-13 text-kn-text-2">BPJS dan PPh 21 belum ada karena {alasanGaji.charAt(0).toLowerCase() + alasanGaji.slice(1)} untuk {namaBulan(bulan)}.</p>}
+        </Kotak>
       </div>
-      <div className="section-body">
-        <ErrorNotice message={error} onRetry={() => load(period)} onDismiss={() => setError("")} testId="hr-analytics-error" />
-
-        {/* KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3" data-testid="hr-analytics-kpis">
-          <KPICard testId="kpi-headcount" icon={Users} label="Jumlah Karyawan" value={loading ? "" : (hc.total ?? "—")} sub={`${tn.new_hires ?? 0} masuk · turnover ${tn.turnover_rate ?? 0}%`} color="#0058CC" loading={loading} />
-          <KPICard testId="kpi-attendance-rate" icon={CalendarCheck} label="Kehadiran" value={loading ? "" : (workRecords > 0 ? formatPct(att.attendance_rate, 1, { trim: true }) : "—")} sub={workRecords > 0 ? `${att.present ?? 0} hari hadir (${att.late ?? 0} di antaranya telat)` : "Belum ada absensi tercatat"} color="#34C759" loading={loading} />
-          <KPICard testId="kpi-punctuality" icon={Clock} label="Ketepatan" value={loading ? "" : (presentRecords > 0 ? formatPct(att.punctuality_rate, 1, { trim: true }) : "—")} sub={presentRecords > 0 ? `Rata telat ${formatDecimal(att.avg_late_min ?? 0, 1)} mnt` : "Belum ada absensi tercatat"} color="#FF9500" loading={loading} />
-          <KPICard testId="kpi-payroll-net" icon={Wallet} label="Biaya Gaji (Net)" value={loading ? "" : (hasPayroll ? fmtShort(pay.net) : "—")} sub={hasPayroll ? `Bruto ${fmtShort(pay.gross)}` : noPayText} color="#5856D6" loading={loading} />
-          <KPICard testId="kpi-bpjs" icon={ShieldCheck} label="Utang BPJS" value={loading ? "" : (hasPayroll ? fmtShort(stat.bpjs_total) : "—")} sub={hasPayroll ? `Karyawan ${fmtShort(stat.bpjs_emp)} · Perusahaan ${fmtShort(stat.bpjs_er)}` : "—"} color="#1F7A45" loading={loading} />
-          <KPICard testId="kpi-pph21" icon={Receipt} label="Utang PPh 21" value={loading ? "" : (hasPayroll ? fmtShort(stat.pph21) : "—")} sub={`periode ${data?.period || "—"}`} color="#C0341D" loading={loading} />
-        </div>
-
-        {/* Row: Headcount by dept + by type */}
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Panel title="Karyawan per Departemen" right={<span className="text-[12px] text-[#6B6B73] flex items-center gap-1"><Building2 size={13} /> {hc.total ?? 0} karyawan</span>}>
-            {loading ? <div className="h-44 bg-[#F5F5F7] rounded animate-pulse" />
-              : byDept.length > 0 ? (
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={byDept} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EFF0F2" />
-                    <XAxis type="number" tick={{ fontSize: 10 }} allowDecimals={false} />
-                    <YAxis type="category" dataKey="name" tick={{ fontSize: 10 }} width={120} />
-                    <Tooltip formatter={(v) => [v, "Karyawan"]} />
-                    <Bar dataKey="count" radius={[0, 4, 4, 0]} barSize={18}>
-                      {byDept.map((e, i) => <Cell key={e.name} fill={COLORS[i % COLORS.length]} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyBox text="Belum ada data karyawan" />}
-          </Panel>
-
-          <Panel title="Komposisi Tipe Pekerja">
-            {loading ? <div className="h-44 bg-[#F5F5F7] rounded animate-pulse" />
-              : byType.length > 0 ? (
-                <ResponsiveContainer width="100%" height={200}>
-                  <PieChart>
-                    <Pie data={byType} dataKey="count" nameKey="type" cx="50%" cy="50%" outerRadius={72} label={(e) => `${e.type} (${e.count})`} labelLine={false}>
-                      {byType.map((e, i) => <Cell key={e.type} fill={COLORS[i % COLORS.length]} />)}
-                    </Pie>
-                    <Tooltip formatter={(v, n) => [v, n]} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : <EmptyBox text="Belum ada data tipe pekerja" />}
-          </Panel>
-        </div>
-
-        {/* Row: Attendance breakdown + Payroll trend */}
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Panel title="Distribusi Kehadiran" right={<span className="text-[12px] text-[#6B6B73]">{att.total ?? 0} catatan</span>}>
-            {loading ? <div className="h-44 bg-[#F5F5F7] rounded animate-pulse" />
-              : attStatus.length > 0 ? (
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={attStatus} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EFF0F2" />
-                    <XAxis dataKey="status" tick={{ fontSize: 10 }} />
-                    <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
-                    <Tooltip formatter={(v) => [v, "Hari"]} />
-                    <Bar dataKey="count" radius={[4, 4, 0, 0]} barSize={42}>
-                      {attStatus.map((e, i) => <Cell key={e.status} fill={COLORS[i % COLORS.length]} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyBox text="Belum ada data absensi periode ini" />}
-          </Panel>
-
-          <Panel title="Tren Biaya Gaji (6 bulan)">
-            {loading ? <div className="h-44 bg-[#F5F5F7] rounded animate-pulse" />
-              : hasPayroll || payTrend.some((p) => p.gross > 0) ? (
-                <ResponsiveContainer width="100%" height={200}>
-                  <LineChart data={payTrend} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EFF0F2" />
-                    <XAxis dataKey="period" tick={{ fontSize: 10 }} tickFormatter={(v) => v.slice(2)} />
-                    <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => (v >= 1e6 ? `${(v / 1e6).toFixed(0)}jt` : v)} width={38} />
-                    <Tooltip formatter={(v, n) => [fmtCur(v), n === "gross" ? "Bruto" : n === "net" ? "Bersih" : n]} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Line type="monotone" dataKey="gross" stroke="#0058CC" strokeWidth={2} dot={{ r: 2 }} name="Bruto" />
-                    <Line type="monotone" dataKey="net" stroke="#34C759" strokeWidth={2} dot={{ r: 2 }} name="Bersih" />
-                  </LineChart>
-                </ResponsiveContainer>
-              ) : <EmptyBox text={unposted > 0 ? `Belum ada run terposting — ${unposted} run periode ini masih menunggu pengesahan/posting` : "Belum ada run payroll terposting"} />}
-          </Panel>
-        </div>
-
-        {/* Row: Overtime trend + Statutory & Turnover summary */}
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
-          <Panel title="Tren Lembur (6 bulan)" right={<span className="text-[12px] text-[#6B6B73] flex items-center gap-1"><Timer size={13} /> jam</span>}>
-            {loading ? <div className="h-40 bg-[#F5F5F7] rounded animate-pulse" />
-              : hasOt ? (
-                <ResponsiveContainer width="100%" height={190}>
-                  <BarChart data={otTrend} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EFF0F2" />
-                    <XAxis dataKey="period" tick={{ fontSize: 10 }} tickFormatter={(v) => v.slice(2)} />
-                    <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
-                    <Tooltip formatter={(v, n) => [n === "hours" ? `${v} jam` : v, n === "hours" ? "Lembur" : "Pengajuan"]} />
-                    <Bar dataKey="hours" fill="#FF9500" radius={[4, 4, 0, 0]} name="hours" barSize={34} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyBox text="Belum ada lembur disetujui dalam 6 bulan" />}
-          </Panel>
-
-          <Panel title="Kewajiban Statutori & Perputaran">
-            {loading ? <div className="h-40 bg-[#F5F5F7] rounded animate-pulse" /> : (
-              <div className="grid gap-2" data-testid="hr-analytics-statutory">
-                <StatRow label="BPJS Karyawan" value={fmtCur(stat.bpjs_emp)} />
-                <StatRow label="BPJS Perusahaan" value={fmtCur(stat.bpjs_er)} />
-                <StatRow label="BPJS Total" value={fmtCur(stat.bpjs_total)} bold />
-                <StatRow label="PPh21" value={fmtCur(stat.pph21)} />
-                <div className="h-px bg-[#EFF0F2] my-1" />
-                <StatRow label="Karyawan Aktif" value={String(tn.headcount ?? 0)} icon={Users} />
-                <StatRow label="Karyawan Baru (periode)" value={String(tn.new_hires ?? 0)} icon={UserPlus} />
-                <StatRow label="Keluar (periode)" value={String(tn.separations ?? 0)} />
-                <StatRow label="Tingkat Perputaran" value={`${tn.turnover_rate ?? 0}%`} icon={TrendingUp} bold />
-                {tn.missing_separation_date > 0 && <p className="text-[11px] text-[#B7791F] mt-1" data-testid="hr-turnover-missing-sep">{tn.missing_separation_date} karyawan nonaktif belum diisi tanggal keluar — tidak dihitung dalam perputaran.</p>}
-                {!hasPayroll && <p className="text-[11px] text-[#B7791F] mt-1">Kewajiban statutori Rp0 karena belum ada run payroll terposting periode {data?.period}{unposted > 0 ? ` (${unposted} run masih menunggu)` : ""}.</p>}
-              </div>
-            )}
-          </Panel>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function EmptyBox({ text }) {
-  return <div className="h-44 flex items-center justify-center text-[12.5px] text-[#8E8E93]">{text}</div>;
-}
-
-function StatRow({ label, value, bold, icon: Icon }) {
-  return (
-    <div className="flex items-center justify-between text-[12.5px]">
-      <span className="flex items-center gap-1.5 text-[#6B6B73]">{Icon && <Icon size={13} className="text-[#0058CC]" />}{label}</span>
-      <span className={`tabular-nums ${bold ? "font-bold text-[#1C1C1E]" : "text-[#3C3C43]"}`}>{value}</span>
     </div>
   );
 }
