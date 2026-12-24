@@ -27,6 +27,12 @@ jest.mock("../../../../services/live/liveClient", () => ({
 jest.mock("../../../../services/confirmService", () => ({
   __esModule: true, askConfirm: (...a) => mockConfirm(...a), askReason: (...a) => mockReason(...a),
 }));
+// G5-D — barang dicari di server lewat pemilih baku; di sini <select> polos dengan satu barang.
+jest.mock("../../../../components/ProductSelect", () => (p) => (
+  <select data-testid={p.triggerTestId} value={p.value || ""}
+    onChange={(e) => (e.target.value ? p.onSelect({ id: e.target.value }) : p.onClear())}>
+    <option value="">-</option><option value="p2">p2</option>
+  </select>));
 jest.mock("../../../../components/KNSelect", () => {
   const S = ({ value, onValueChange, options = [], disabled, "data-testid": tid }) => (
     <select data-testid={tid} value={value ?? ""} disabled={disabled} onChange={(e) => onValueChange?.(e.target.value)}>

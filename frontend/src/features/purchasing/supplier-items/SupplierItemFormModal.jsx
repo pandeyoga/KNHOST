@@ -11,9 +11,11 @@ import { createSupplierItem, patchSupplierItem } from "./supplierItemsApi";
 import FormModal from "../../../components/FormModal";
 
 import useDomainEnums from "../../../hooks/useDomainEnums";
+import ProductSelect from "../../../components/ProductSelect";
+import { useBarangDikenal } from "../../../hooks/useKatalog";
 
 export default function SupplierItemFormModal({
-  editing, suppliers, products, selectedEntity, onClose, onSaved,
+  editing, suppliers, selectedEntity, onClose, onSaved,
 }) {
   const { options: enumOptions } = useDomainEnums();   // GRN Fase 0.4 — grade dari SSOT
   const isEdit = Boolean(editing?.id);
@@ -52,8 +54,8 @@ export default function SupplierItemFormModal({
   }, [editing]);
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
-  const product = useMemo(
-    () => products.find((p) => p.id === form.product_id) || null, [products, form.product_id]);
+  const [barang, ingatBarang] = useBarangDikenal([form.product_id]);   // G5-D — barang dicari di server
+  const product = barang.find((p) => p.id === form.product_id) || null;
   const baseUnit = product?.base_unit || "";
   const convPreview = useMemo(() => {
     const f = parseFloat(form.conv_factor);
@@ -123,11 +125,9 @@ export default function SupplierItemFormModal({
         </div>
         <div className="grid gap-1.5">
           <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Produk KN (SKU) *</label>
-          <KNSelect data-testid="supplier-item-product" className="form-input"
-            value={form.product_id} onValueChange={(v) => set("product_id", v)}
-            placeholder="— Pilih produk —"
-            options={products.filter((p) => p.status !== "inactive")
-              .map((p) => ({ value: p.id, label: `${p.sku} · ${p.name}` }))} />
+          <ProductSelect triggerTestId="supplier-item-product" value={form.product_id} label="— Pilih produk —"
+            valueName={product ? `${product.sku} · ${product.name}` : ""} params={{ aktif: true }}
+            onSelect={(p) => { ingatBarang(p); set("product_id", p.id); }} />
         </div>
         <div className="grid gap-1.5">
           <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Kode Barang Supplier *</label>

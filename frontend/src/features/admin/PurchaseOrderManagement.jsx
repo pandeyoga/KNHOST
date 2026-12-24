@@ -24,6 +24,7 @@ import { can, roleLabel } from "../../config/roles";
 // FASE P6 — kolom Unduh CSV (mengikuti kolom tabel + nominal yang di layar tampil kecil
 // di bawah nama supplier).
 import { qtyDualCsvColumns } from "../../utils/qtyDualCsv";   // FASE U — dua satuan di CSV
+import { useBarangDikenal } from "../../hooks/useKatalog";
 
 const CSV_COLUMNS = [
   { key: "po_number", header: "Nomor PO" },
@@ -60,7 +61,6 @@ const DEAD_PO_STATUSES = ["rejected", "cancelled"];
 const LIVE_PO_STATUSES = PO_TABS.filter((t) => t.statuses && t.key !== "closed").map((t) => t.statuses).join(",");
 
 export default function PurchaseOrderManagement({ user, selectedEntity, onApprovePO, focusDoc, onClearFocus, onOpenDocument, onSwitchEntity, buyerEntities = [] }) {
-  const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [search, setSearch] = useState("");
@@ -132,6 +132,8 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   // `unit_factor` (panjang 1 panel PADA PESANAN INI; hanya untuk satuan bertanda
   // "faktor per dokumen" di master satuan — server menolak yang lain).
   const [newItem, setNewItem] = useState({ product_id: "", quantity: 0, unit: "meter", price: 0, discount_percent: 0, expected_grade: "", qty_rolls: "", unit_factor: "" });
+  // G5-D — barang dicari di server; yang disimpan hanya barang yang dipakai baris pesanan.
+  const [products, ingatBarang] = useBarangDikenal([newItem.product_id, ...(formData.items || []).map((i) => i.product_id)]);
 
   // Master data (produk/gudang/supplier) hanya untuk form Buat PO/makloon — peran finance
   // tidak punya menu Buat, jadi tidak perlu memanggil endpoint yang memang 403 baginya.
@@ -144,12 +146,10 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
 
   const fetchMasterData = async () => {
     try {
-      const [pRes, wRes, sRes] = await Promise.all([
-        axios.get(`${API}/products`).catch(() => ({ data: [] })),
+      const [wRes, sRes] = await Promise.all([
         axios.get(`${API}/warehouses`).catch(() => ({ data: [] })),
         axios.get(`${API}/suppliers`).catch(() => ({ data: [] })),
       ]);
-      setProducts(Array.isArray(pRes.data) ? pRes.data : []);
       setWarehouses(Array.isArray(wRes.data) ? wRes.data : []);
       setSuppliers(Array.isArray(sRes.data) ? sRes.data : []);
     } catch (e) { /* non-blocking */ }
@@ -363,7 +363,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
           variant="modal"
           formData={formData} setFormData={setFormData}
           newItem={newItem} setNewItem={setNewItem}
-          products={canCreateBahan ? products.filter((p) => ["yarn", "grey", "pfd", "pfp"].includes(p.stage)) : products}
+          products={products} onProductPicked={ingatBarang} stage={canCreateBahan ? "yarn,grey,pfd,pfp" : ""}
           warehouses={warehouses} suppliers={suppliers}
           submitting={creating} error={showCreateForm ? error : ""}
           onSubmit={handleCreatePO} onCancel={handleCloseForm}
@@ -443,7 +443,6 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
       {amendPO && (
         <POAmendModal
           po={amendPO}
-          products={products}
           warehouses={warehouses}
           suppliers={suppliers}
           submitting={amending}

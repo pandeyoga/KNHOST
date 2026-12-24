@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { Trash2, RotateCcw, Plus } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
+import { useMemo } from "react";
+import { Trash2, RotateCcw } from "lucide-react";
 import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
+import ProductSelect from "../../components/ProductSelect";
 
 /** Baris SO yang bisa di-override: qty (non-roll), harga/diskon (butuh persetujuan), hapus, tambah. */
 export function OverrideLinesEditor({ items, lines, setLines, adds, setAdds }) {
@@ -76,15 +76,8 @@ function MaskedField({ label, value, testId }) {
 }
 
 function AddItemRow({ items, adds, setAdds }) {
-  const [products, setProducts] = useState([]);
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    axios.get(`${API}/products`, { params: { orderable_only: true } })
-      .then((r) => setProducts(Array.isArray(r.data) ? r.data : [])).catch(() => setProducts([]));
-  }, []);
+  // G5-D — cari di server (dulu disaring dari 500 barang pertama).
   const taken = useMemo(() => new Set([...items.map((i) => i.product_id), ...adds.map((a) => a.product_id)]), [items, adds]);
-  const hits = q.trim().length < 2 ? [] : products.filter((p) => !taken.has(p.id)
-    && `${p.name} ${p.sku}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6);
   return (
     <div className="rounded-md border border-dashed border-[#CBDFFF] bg-[#F7FAFF] p-2" data-testid="override-add">
       <p className="text-[10px] font-bold uppercase tracking-wide text-[#0058CC]">Tambah barang</p>
@@ -96,14 +89,11 @@ function AddItemRow({ items, adds, setAdds }) {
           <button type="button" className="icon-button" onClick={() => setAdds((cur) => cur.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
         </div>
       ))}
-      <input data-testid="override-add-search" className="field mt-1.5" placeholder="Cari nama / SKU (min. 2 huruf)" value={q} onChange={(e) => setQ(e.target.value)} />
-      {hits.map((p) => (
-        <button key={p.id} type="button" data-testid={`override-add-pick-${p.id}`}
-          onClick={() => { setAdds((cur) => [...cur, { product_id: p.id, name: p.name, price: p.price, unit: p.base_unit || "meter", quantity: 1 }]); setQ(""); }}
-          className="mt-1 flex w-full items-center gap-1 rounded px-2 py-1 text-left text-[11.5px] hover:bg-white">
-          <Plus size={11} className="text-[#0058CC]" /> {p.name} <span className="text-[#8E8E93]">· {p.sku}</span>
-        </button>
-      ))}
+      <div className="mt-1.5">
+        <ProductSelect triggerTestId="override-add-search" label="Cari nama / SKU barang yang ditambahkan" params={{ orderable_only: true }}
+          saring={(p) => !taken.has(p.id)}
+          onSelect={(p) => setAdds((cur) => [...cur, { product_id: p.id, name: p.name, price: p.price, unit: p.base_unit || "meter", quantity: 1 }])} />
+      </div>
     </div>
   );
 }

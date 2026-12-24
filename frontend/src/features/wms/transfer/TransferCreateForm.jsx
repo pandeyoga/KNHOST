@@ -3,10 +3,11 @@ import { Plus, XCircle } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
 import RollPicker, { dualLen } from "../../../components/RollPicker";
 import TransferSoPicker from "./TransferSoPicker";
+import ProductSelect from "../../../components/ProductSelect";
 
 export default function TransferCreateForm({
   formData, setFormData, newItem, setNewItem,
-  products = [], warehouses = [], onAddItem, onAddItems, onRemoveItem, onSubmit, onClose,
+  products = [], onProductPicked, warehouses = [], onAddItem, onAddItems, onRemoveItem, onSubmit, onClose,
   variant = "card",
 }) {
   // FASE P4 — `variant="modal"`: kartu & judul sendiri dilepas (FormModal yang
@@ -60,19 +61,9 @@ export default function TransferCreateForm({
       <div className="bg-[#F2F2F7] rounded-xl p-4 mb-4">
         <h4 className="text-sm font-semibold mb-3">Barang * — pilih roll di gudang asal</h4>
         {/* UAT 24 Okt (audit UI tahap 2) — pemilih produk dulu aktif sebelum gudang asal dipilih (hanya teks oranye). */}
-        <KNSelect
-          data-testid="item-product-select"
-          value={newItem.product_id}
-          disabled={!formData.source_warehouse_id}
-          onValueChange={v => setNewItem({ ...newItem, product_id: v })}
-          className="bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm"
-          placeholder={formData.source_warehouse_id ? "Pilih Produk" : "Pilih gudang asal dahulu"}
-          searchable
-          options={[
-            { value: "", label: "Pilih Produk" },
-            ...products.map(p => ({ value: p.id, label: `${p.sku} - ${p.name}${(p.supplier_codes || []).length ? ` · ${p.supplier_codes.map(c => `${c.supplier_name}: ${c.supplier_item_name || c.supplier_sku}`).join(" / ")}` : ""}` })),
-          ]}
-        />
+        <ProductSelect triggerTestId="item-product-select" value={newItem.product_id} disabled={!formData.source_warehouse_id}
+          label={formData.source_warehouse_id ? "Pilih Produk" : "Pilih gudang asal dahulu"}
+          onSelect={(p) => { onProductPicked?.(p); setNewItem({ ...newItem, product_id: p.id }); }} />
         {!formData.source_warehouse_id && (
           <p data-testid="item-picker-need-source" className="mt-2 text-[11.5px] text-[#B45309]">Pilih gudang asal dahulu untuk melihat roll yang tersedia.</p>
         )}

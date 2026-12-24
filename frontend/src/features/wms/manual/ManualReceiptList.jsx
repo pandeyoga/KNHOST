@@ -52,7 +52,7 @@ const KOLOM = [
   { key: "created_by", header: "Dibuat", priority: 3, render: (d) => d.created_by?.name || "—" },
 ];
 
-export default function ManualReceiptList({ user, selectedEntity, warehouses = [], products = [] , focusDoc = null, onClearFocus }) {
+export default function ManualReceiptList({ user, selectedEntity, warehouses = [], focusDoc = null, onClearFocus }) {
   const [status, setStatus] = useState("");
   const [cari, setCari] = useState("");
   const [buka, setBuka] = useState("");      // id dokumen di DetailModal
@@ -102,7 +102,7 @@ export default function ManualReceiptList({ user, selectedEntity, warehouses = [
           onCreated={() => daftar.reload()} onOpenBmm={(id) => setBuka(id)} />
       )}
       {form && (
-        <ManualReceiptForm doc={form.doc} user={user} warehouses={warehouses} products={products} petunjuk={petunjuk}
+        <ManualReceiptForm doc={form.doc} user={user} warehouses={warehouses} petunjuk={petunjuk}
           onClose={() => setForm(null)}
           onSaved={(doc) => { setForm(null); setBuka(doc.id); daftar.reload(); }} />
       )}

@@ -19,7 +19,7 @@
  * global. Layar ini mengelola lapisan **badan usaha**; lapisan pelanggan ada di
  * "Harga per Pelanggan".
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Tag, RefreshCw, Search, Plus, History, X, Download, Upload,
   CheckCircle2, AlertTriangle, Building2, RotateCcw, CalendarClock, ArrowUp, ArrowDown,
@@ -27,7 +27,8 @@ import {
 import { SetPriceModal, HistoryModal, fmtDate } from "./PricelistModals";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
-import usePagedRows from "@/hooks/usePagedRows";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import { usePagedList } from "../../hooks/usePagedList";
 import EntityBadge from "../../components/EntityBadge";
 import EntityRequiredNotice from "../../components/EntityRequiredNotice";
 import { entityShortById } from "../../utils/entityLabel";
@@ -47,6 +48,14 @@ const SOURCE_META = {
   none: { label: "Belum ada harga", tone: "bg-[#FDEDE7] text-[#C0392B]" },
 };
 
+const KOLOM_UNDUH = [
+  { key: "sku", header: "SKU" }, { key: "product_name", header: "Produk" }, { key: "category", header: "Kategori" },
+  { key: "base_unit", header: "Satuan" }, { key: "global_price", header: "Harga global", type: "number" },
+  { key: "entity_price", header: "Harga badan usaha", type: "number" },
+  { key: "effective_price", header: "Harga efektif", type: "number" },
+  { key: "price_source", header: "Asal harga", get: (r) => (SOURCE_META[r.price_source] || SOURCE_META.global).label },
+];
+
 /** Angka rupiah, tetapi 0/kosong ditulis apa adanya: belum ditetapkan. */
 function PriceCell({ value }) {
   if (value == null || Number(value) === 0) {
@@ -62,9 +71,6 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   // kartu "Pilih badan usaha" yang mengganti header.
   const entityId = usePriceEntity(selectedEntity, entities);
   const [search, setSearch] = useState("");
-  const [rows, setRows] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [priceModal, setPriceModal] = useState(null);    // { row }
@@ -74,32 +80,14 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
 
   const entityName = entityShortById(activeList, entityId);
 
-  const load = useCallback(async () => {
-    if (!entityId) { setRows([]); setSummary(null); setLoading(false); return; }
-    setLoading(true); setError("");
-    try {
-      const res = await axios.get(`${API}/pricelist`, { params: { entity_id: entityId, search } });
-      setRows(res.data?.rows || []);
-      setSummary(res.data?.summary || null);
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat pricelist.");
-    } finally {
-      setLoading(false);
-    }
-  }, [entityId, search]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const shown = useMemo(
-    () => (onlyOverride ? rows.filter((r) => r.entity_price != null) : rows),
-    [rows, onlyOverride]);
-  const pgShown = usePagedRows(shown, { pageSize: 25, testId: "pricelist-pager" });
-
+  // G5-D — satu halaman dari server; ringkasan dihitung atas SEMUA barang (dulu hanya 1.000 barang pertama).
+  const daftar = usePagedList("/pricelist", { pageSize: 25, search, enabled: Boolean(entityId),
+    params: { entity_id: entityId, ...(onlyOverride ? { only_with_price: true } : {}) } });
+  const { items: rows, loading, refresh: load } = daftar;
+  const summary = daftar.raw?.summary || null;
   // Produk tanpa harga jual di lapisan mana pun — wajib terlihat, bukan disembunyikan
   // sebagai "Rp 0" yang seolah-olah harga sah.
-  const noPriceCount = useMemo(
-    () => rows.filter((r) => r.effective_price == null || Number(r.effective_price) === 0).length,
-    [rows]);
+  const noPriceCount = summary?.without_price || 0;
 
   const exportCsv = async () => {
     setError("");
@@ -160,7 +148,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   return (
     <div data-testid="pricelist-view">
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi testId="pl-kpi-products" label="Produk" value={summary?.products ?? rows.length} icon={Tag} />
+        <Kpi testId="pl-kpi-products" label="Produk" value={summary?.products ?? 0} icon={Tag} />
         <Kpi testId="pl-kpi-override" label={`Harga khusus ${entityName}`}
           value={summary?.with_entity_price ?? 0} icon={Building2} tone="text-[#6B219A]" />
         <Kpi testId="pl-kpi-global" label="Ikut harga global"
@@ -215,7 +203,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
           </div>
         </div>
         <div className="section-body">
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="pl-error" />
+          <ErrorNotice message={error || daftar.error} onRetry={load} onDismiss={() => setError("")} testId="pl-error" />
           {notice && (
             <div data-testid="pl-notice"
               className="mb-3 flex items-center gap-2 rounded-md border border-[#BDE5CC] bg-[#E6F6EC] px-3 py-2 text-[12px] text-[#1B7F4B]">
@@ -242,7 +230,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
             <div className="grid gap-2" data-testid="pl-loading">
               {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-10 animate-pulse rounded bg-[#F5F5F7]" />)}
             </div>
-          ) : shown.length === 0 ? (
+          ) : rows.length === 0 ? (
             <div data-testid="pl-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">
               <Tag size={26} className="mx-auto mb-2 text-gray-300" />
               {onlyOverride ? `Belum ada harga khusus untuk ${entityName}.` : "Tidak ada produk."}
@@ -263,9 +251,8 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
                     <th className="px-3 py-2 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <caption className="caption-bottom px-3 py-2">{shown.length > 25 && pgShown.pager}</caption>
                 <tbody>
-                  {pgShown.pageRows.map((r) => {
+                  {rows.map((r) => {
                     const has = r.entity_price != null;
                     // Tanpa harga efektif = belum ada harga jual di lapisan mana pun.
                     const noPrice = r.effective_price == null || Number(r.effective_price) === 0;
@@ -338,6 +325,10 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
                 </tbody>
               </table>
             </div>
+          )}
+          {daftar.total > 0 && (
+            <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="pricelist-pager"
+              exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${entityName}` }} />
           )}
         </div>
       </div>

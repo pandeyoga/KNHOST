@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Repeat, Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { usePosHighlights } from "./posApi";
+import { useBarangPerId } from "../../hooks/useKatalog";
+import { useEffectivePrices } from "../../hooks/useEffectivePrices";
 import { formatCurrency } from "../../utils/formatters";
 import { onImageError, productImage } from "../../utils/productImage";
 
 /** EPIC5 — "Sering dibeli customer ini" (reorder cepat). */
-export function ReorderStrip({ customer, products = [], onAdd, priceMap = {}, entityId = "" }) {
+export function ReorderStrip({ customer, onAdd, entityId = "", priceEntityId = "" }) {
   const hl = usePosHighlights(entityId);   // UAT 24 Okt (P12.1) — bisa dimatikan per PT
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -22,10 +24,12 @@ export function ReorderStrip({ customer, products = [], onAdd, priceMap = {}, en
     return () => { cancelled = true; };
   }, [customer]);
 
-  if (!hl.reorder?.enabled || !customer?.id || (!loading && items.length === 0)) return null;
+  // G5-D — ketersediaan & harga terkini ditanyakan hanya untuk barang di jalur ini (dulu dari daftar semua barang).
+  const ids = useMemo(() => items.map((i) => i.id), [items]);
+  const byId = useBarangPerId(ids, { entity_id: priceEntityId });
+  const { priceMap } = useEffectivePrices({ customerId: customer?.id || "", entityId: priceEntityId, productIds: ids });
 
-  // Gabung dgn data.products untuk ketersediaan terkini.
-  const byId = Object.fromEntries(products.map((p) => [p.id, p]));
+  if (!hl.reorder?.enabled || !customer?.id || (!loading && items.length === 0)) return null;
 
   return (
     <div data-testid="reorder-strip" className="section-card mb-4">

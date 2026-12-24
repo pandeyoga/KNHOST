@@ -227,7 +227,8 @@ test("PR MD HP = PrCreateModal desktop: artikel → warna, supplier, alasan jalu
     "pr-route-reason", "pr-submit-now", "pr-submit"]) expect(q(host, id)).not.toBeNull();
   expect(q(host, "m-pr-create")).toBeNull();
   const urls = mockGet.mock.calls.map(([u]) => u);
-  for (const u of ["/api/products", "/api/warehouses", "/api/suppliers"]) expect(urls).toContain(u);
+  for (const u of ["/api/warehouses", "/api/suppliers"]) expect(urls).toContain(u);
+  expect(urls).not.toContain("/api/products");   // G5-D — artikel dicari di server saat pemilihnya dibuka, tidak dimuat semua
   expect(prCreatedText({ number: "PR-7", status: "approved" })).toBe("PR-7 diajukan & langsung disetujui.");
   expect(prCreatedText({ number: "PR-8", status: "draft" })).toBe("PR-8 tersimpan sebagai draf.");
 });

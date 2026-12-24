@@ -44,7 +44,7 @@ const KOLOM = [
   { key: "created_by", header: "Dibuat", priority: 3, render: (d) => d.created_by?.name || "—" },
 ];
 
-export default function ManualIssueList({ user, selectedEntity, warehouses = [], products = [], tujuan = [] , focusDoc = null, onClearFocus }) {
+export default function ManualIssueList({ user, selectedEntity, warehouses = [], tujuan = [] , focusDoc = null, onClearFocus }) {
   const [status, setStatus] = useState("");
   const [kodeTujuan, setKodeTujuan] = useState("");
   const [cari, setCari] = useState("");
@@ -85,7 +85,7 @@ export default function ManualIssueList({ user, selectedEntity, warehouses = [],
           meta={{ total: daftar.total, truncated: daftar.truncated, shown: daftar.items.length, skip: 0 }} />
       </div>
       {form && (
-        <ManualIssueForm doc={form.doc} user={user} warehouses={warehouses} products={products} tujuan={tujuan}
+        <ManualIssueForm doc={form.doc} user={user} warehouses={warehouses} tujuan={tujuan}
           selectedEntity={selectedEntity}
           onClose={() => setForm(null)}
           onSaved={(doc) => { setForm(null); setBuka(doc.id); daftar.reload(); }} />

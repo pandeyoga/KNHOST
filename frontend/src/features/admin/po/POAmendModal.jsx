@@ -6,10 +6,12 @@ import { formatCurrency } from "../../../utils/formatters";
 import { computeOrderPreview } from "../../../utils/pricing";
 import SiteSelect from "../../../components/SiteSelect";
 import KNSelect from "../../../components/KNSelect";
-import { productOption, supplierCodesLabel } from "../../../utils/productSearch";   // MD-08
+import { supplierCodesLabel } from "../../../utils/productSearch";   // MD-08
 import { unitOptions } from "../../../utils/uom";
 import axios, { API } from "../../../services/apiClient";                  // FASE U — satuan dari master
 import useUomConversions from "../../../hooks/useUomConversions";  // FASE U — memuat katalog
+import ProductSelect from "../../../components/ProductSelect";
+import { useBarangDikenal } from "../../../hooks/useKatalog";
 
 /**
  * POAmendModal — Phase 7.2: form revisi / amandemen Purchase Order.
@@ -21,7 +23,7 @@ import useUomConversions from "../../../hooks/useUomConversions";  // FASE U —
  *         tak bisa dihapus; gudang tak bisa diganti bila sudah ada penerimaan.
  *  - 5.a: alasan WAJIB.
  *
- * Props: po, products, warehouses, suppliers, onSubmit(payload), onClose, submitting
+ * Props: po, warehouses, suppliers, onSubmit(payload), onClose, submitting
  */
 function unitOptionsFor(product, currentUnit) {
   // FASE U — satuan dari MASTER (`utils/uom.unitOptions` sudah menggabungkan master
@@ -38,7 +40,7 @@ function unitOptionsFor(product, currentUnit) {
 const fq = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 
 export default function POAmendModal({
-  po, products = [], warehouses = [], suppliers = [],
+  po, warehouses = [], suppliers = [],
   onSubmit, onClose, submitting = false,
 }) {
   const hasReceipt = (po.items || []).some((it) => Number(it.received_qty || 0) > 0);
@@ -63,6 +65,9 @@ export default function POAmendModal({
     received_qty: Number(it.received_qty || 0),
   })));
   const [newItem, setNewItem] = useState({ product_id: "", quantity: 0, unit: "meter", price: 0, discount_percent: 0 });
+  // G5-D — barang dicari di server; yang disimpan hanya barang pada baris PO ini.
+  const [products, ingatBarang] = useBarangDikenal([newItem.product_id, ...items.map((it) => it.product_id)]);
+  const barangBaru = products.find((p) => p.id === newItem.product_id);
   const [localErr, setLocalErr] = useState("");
 
   const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -119,9 +124,9 @@ export default function POAmendModal({
       setSupplierContact(s ? [s.pic_name, s.phone].filter(Boolean).join(" · ") : supplierContact);
     } else { setSupplierId(""); }
   }
-  function handleNewProductSelect(v) {
-    const p = products.find((x) => x.id === v);
-    setNewItem((cur) => ({ ...cur, product_id: v, unit: p?.base_unit || cur.unit || "meter", price: Number(p?.price || 0) }));
+  function handleNewProductSelect(p) {
+    ingatBarang(p);
+    setNewItem((cur) => ({ ...cur, product_id: p?.id || "", unit: p?.base_unit || cur.unit || "meter", price: Number(p?.price || 0) }));
   }
 
   function validateAndSubmit() {
@@ -290,13 +295,12 @@ export default function POAmendModal({
           <div className="bg-[#FAFBFC] rounded-md border border-[#EFF0F2] p-2.5">
             <p className="text-[10.5px] font-bold uppercase text-[#6B6B73] mb-2">Tambah Item</p>
             <div className="grid grid-cols-[1fr_72px_70px_90px_52px_auto] gap-2">
-              <KNSelect data-testid="po-amend-new-product" value={newItem.product_id} onValueChange={handleNewProductSelect}
-                className="field" placeholder="Pilih Produk"
-                options={[{ value: "", label: "Pilih Produk" }, ...products.map((p) => productOption(p, `${p.sku} - ${p.name}${supplierCodesLabel(p)}`))]} />
+              <ProductSelect compact triggerTestId="po-amend-new-product" value={newItem.product_id} label="Pilih Produk" supplierId={supplierId}
+                valueName={barangBaru ? `${barangBaru.sku} - ${barangBaru.name}${supplierCodesLabel(barangBaru)}` : ""} onSelect={handleNewProductSelect} />
               <input data-testid="po-amend-new-qty" type="number" placeholder="Qty" value={newItem.quantity || ""}
                 onChange={(e) => setNewItem({ ...newItem, quantity: parseFloat(e.target.value) || 0 })} className="field" />
               <KNSelect data-testid="po-amend-new-unit" value={newItem.unit} onValueChange={(v) => setNewItem({ ...newItem, unit: v })}
-                className="field" options={unitOptionsFor(products.find((p) => p.id === newItem.product_id), newItem.unit)} />
+                className="field" options={unitOptionsFor(barangBaru, newItem.unit)} />
               <MoneyInput testId="po-amend-new-price" placeholder="Harga" value={newItem.price || ""}
                 onChange={(v) => setNewItem({ ...newItem, price: v })} className="field" />
               <input data-testid="po-amend-new-disc" type="number" placeholder="Disc%" min="0" max="100" value={newItem.discount_percent || ""}

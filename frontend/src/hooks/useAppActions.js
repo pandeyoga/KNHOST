@@ -19,6 +19,7 @@ import { loadWmsSlice } from "./appSliceLoaders";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
 import { alamatUtama } from "../utils/alamatPelanggan";
+import { ambilPelanggan } from "./useKatalog";
 
 // G0-11 — nama resource API → kata benda Indonesia untuk dialog & pesan Master Data.
 const RESOURCE_LABEL = {
@@ -259,8 +260,9 @@ export function useAppActions(state) {
       if (!selectedCustomerRef.current) {
         let ctxId = "";
         try { ctxId = JSON.parse(sessionStorage.getItem("kn_pos_ctx") || "{}").customer_id || ""; } catch { ctxId = ""; }
-        const c = ctxId && (dash.data.customers || []).find((x) => x.id === ctxId);
-        if (c) {
+        // G5-D — diambil per id: dasbor hanya memuat 100 toko, jadi mencarinya di sana bisa meleset.
+        const c = ctxId ? await ambilPelanggan(ctxId) : null;
+        if (c && !selectedCustomerRef.current) {
           setSelectedCustomer(c);
           setSelectedAddress(alamatUtama(c)?.id || "");
         }

@@ -32,7 +32,6 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
   const [selected, setSelected] = useState(null);
 
   // master data
-  const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const canApprove = can(currentUser?.permissions, "purchase_requisition", "approve");
@@ -48,12 +47,10 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
 
   async function loadMasters() {
     try {
-      const [p, w, s] = await Promise.all([
-        axios.get(`${API}/products`).catch(() => ({ data: [] })),
+      const [w, s] = await Promise.all([
         axios.get(`${API}/warehouses`).catch(() => ({ data: [] })),
         axios.get(`${API}/suppliers`).catch(() => ({ data: [] })),
       ]);
-      setProducts(Array.isArray(p.data) ? p.data : (p.data?.items || []));
       setWarehouses(Array.isArray(w.data) ? w.data : (w.data?.items || []));
       setSuppliers(Array.isArray(s.data) ? s.data : (s.data?.items || []));
     } catch (e) { /* non-blocking */ }
@@ -236,7 +233,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
       {/* Fase 3 · P5 (L-03) — "PR Baru" dulu menggantikan seluruh halaman; kini pop-up baku di atas daftar. */}
       {view === "create" && (
         <PrCreateModal
-          products={products} warehouses={warehouses} suppliers={suppliers}
+          warehouses={warehouses} suppliers={suppliers}
           selectedEntity={selectedEntity}
           onCancel={() => setView("list")}
           onCreated={(pr) => { flash(`${pr.number} dibuat.`); setView("list"); load(); }}

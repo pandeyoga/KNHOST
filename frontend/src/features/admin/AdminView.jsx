@@ -11,10 +11,11 @@
  *  · L-01 — tab internal (pil) → `PageTabs`; testid `admin-tab-<id>-button` dipertahankan (tur).
  *  · Integrasi & catatan audit dipisah ke `IntegrationsAuditView.jsx` (G7-L6).
  */
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { usePagedList } from "../../hooks/usePagedList";
 import { Plus, Check, AlertTriangle } from "lucide-react";
 import CategoryManager from "./CategoryManager";
-import { useMasterCustomers, MASTER_CUSTOMER_CSV } from "./useMasterCustomers";
+import { useMasterCustomers, MASTER_CUSTOMER_CSV, MASTER_PRODUCT_CSV } from "./useMasterCustomers";
 import ErrorNotice from "../../components/ErrorNotice";
 import PaginationBar from "../../components/PaginationBar";
 import FormModal from "../../components/FormModal";
@@ -27,7 +28,7 @@ import ProductLifecycleCell from "../rnd/ProductLifecycleCell";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency } from "../../utils/formatters";
 import { useCreditStatus } from "../sales/mobile/MobileCustomerBar";   // M19 — status kredit pelanggan
-import { productMatches, supplierCodesLabel } from "../../utils/productSearch";   // MD-08
+import { supplierCodesLabel } from "../../utils/productSearch";   // MD-08
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { scopeSuffix } from "../../utils/entityLabel";
 // INV-ROLE-01 — wewenang layar dibaca dari IZIN pengguna, bukan nama peran.
@@ -203,24 +204,21 @@ export default function AdminView({
     refreshKey: data.customers, search: recordQuery });
   // Selama memuat (ganti PT / halaman) baris lama tidak ditampilkan; galat tampil sebagai galat, bukan daftar dasbor.
   const custRows = custList.loading ? [] : custList.items;
-  const records = useMemo(() => ({ products: data.products, customers: custRows }[tab] || []),
-    [tab, data.products, custRows]);
-
-  // FASE L — penyaring lini WAJIB dideklarasikan SETELAH `records` (dulu TDZ → layar Produk & Harga blank).
   const [productQuery, setProductQuery] = useState("");   // MD-08 — cari kode KN / kode pabrik
-  const visibleRecords = useMemo(() => {
-    let rows = records;
-    if (tab !== "products" && tab !== "customers" && recordQuery.trim()) {   // pelanggan: pencarian di server (`q`)
-      const t = recordQuery.trim().toLowerCase();
-      rows = (rows || []).filter((r) => Object.values(r || {}).filter((v) => typeof v === "string" || typeof v === "number").join(" ").toLowerCase().includes(t));
-    }
-    if (tab === "products" && lineFilter) {
-      const want = lineFilter.split(",").map((s) => s.trim()).filter(Boolean);
-      rows = (rows || []).filter((r) => want.includes(String(r.line_code || "")));
-    }
-    if (tab === "products" && productQuery.trim()) rows = (rows || []).filter((r) => productMatches(r, productQuery));
-    return rows;
-  }, [records, tab, lineFilter, productQuery, recordQuery]);
+  // G5-D — tab Produk berhalaman di server (dulu semua barang dari dasbor); cari & lini juga di server. Barang nonaktif dan
+  // SKU tergantikan tetap tampil supaya bisa diperiksa atau diaktifkan lagi.
+  const prodParams = useMemo(() => ({ per: "barang", tergantikan: true, line: lineFilter,
+    ...(scopeEntityId && scopeEntityId !== "all" ? { entity_id: scopeEntityId } : {}) }), [lineFilter, scopeEntityId]);
+  const prodList = usePagedList("/products/katalog", { pageSize: 20, params: prodParams, search: productQuery, enabled: tab === "products" });
+  const { refresh: muatProduk } = prodList;
+  const segarProduk = useRef(data);
+  useEffect(() => {   // data master dimuat ulang (ubah / nonaktifkan / impor) → halaman yang sama dimuat ulang
+    if (segarProduk.current === data) return;
+    segarProduk.current = data;
+    if (tab === "products") muatProduk({ quiet: true });
+  }, [data, tab, muatProduk]);
+  const daftar = { products: prodList, customers: custList }[tab] || null;   // daftar berhalaman tab ini
+  const visibleRecords = tab === "products" ? prodList.items : tab === "customers" ? custRows : [];
 
   const handleDryRunImport = async () => {
     if (!importFile) return;
@@ -367,8 +365,10 @@ export default function AdminView({
                 onChange={(e) => setRecordQuery(e.target.value)} placeholder={`Cari ${(tabLabel[tab] || tab).toLowerCase()}…`} />
             )}
             {tab === "customers" && <ErrorNotice message={custList.error} onRetry={custList.refresh} testId="admin-customers-error" />}
+            {tab === "products" && <ErrorNotice message={prodList.error} onRetry={prodList.refresh} testId="admin-products-error" />}
+            {tab === "products" && prodList.loading && !prodList.items.length && <p data-testid="admin-products-loading" className="px-3 py-6 text-center text-[12px] text-[#6B6B73]">Memuat produk…</p>}
             {tab === "customers" && custList.loading && <p data-testid="admin-customers-loading" className="px-3 py-6 text-center text-[12px] text-[#6B6B73]">Memuat pelanggan…</p>}
-            {visibleRecords.length === 0 && !(tab === "customers" && (custList.loading || custList.error)) && (
+            {visibleRecords.length === 0 && !(daftar && (daftar.loading || daftar.error)) && (
               <div data-testid={`admin-records-empty-${tab}`} className="px-3 py-8 text-center text-[12px] text-[#6B6B73]">Belum ada {(tabLabel[tab] || tab).toLowerCase()} {scopeSuffix(scopeEntities, scopeEntityId)}.</div>
             )}
             {visibleRecords.map((row) => (
@@ -427,6 +427,12 @@ export default function AdminView({
                 </div>
               </div>
             ))}
+            {tab === "products" && !prodList.error && (
+              <PaginationBar testId="admin-products-pager" label="produk" page={prodList.page} pageSize={prodList.pageSize}
+                total={prodList.total} hasMore={prodList.hasMore} loading={prodList.loading}
+                onPrev={prodList.prev} onNext={prodList.next} onPageSize={prodList.setPageSize}
+                exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: prodList.items, fetchAll: prodList.fetchAll, filename: "produk" }} />
+            )}
             {tab === "customers" && !custList.error && (
               <PaginationBar testId="admin-customers-pager" label="pelanggan" page={custList.page} pageSize={custList.pageSize}
                 total={custList.total} hasMore={custList.hasMore} loading={custList.loading}

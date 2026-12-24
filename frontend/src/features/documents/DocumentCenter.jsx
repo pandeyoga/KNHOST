@@ -50,7 +50,7 @@ const DEAD_STATUS = ["cancelled", "canceled", "void", "voided", "rejected", "exp
 const TERBARU = 150;   // tanpa kata cari: dokumen terbaru saja
 const CARI = 1000;     // dengan kata cari: menelusuri lebih jauh ke belakang
 
-export default function DocumentCenter({ currentUser, selectedEntity, entities = [], products = [], bukaLabel = false }) {
+export default function DocumentCenter({ currentUser, selectedEntity, entities = [], bukaLabel = false }) {
   const nav = useAppNav();
   const perms = currentUser?.permissions;
   const canSign = can(perms, "esign", "sign");
@@ -185,7 +185,7 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
       <ESignModal open={!!esignDoc} onClose={() => setEsignDoc(null)} doc={esignDoc} currentUser={currentUser} onSigned={load} />
       <WhatsAppModal open={!!waDoc} onClose={() => setWaDoc(null)} doc={waDoc} onSent={load} />
       <WhatsAppSettings open={showWaSettings} onClose={() => setShowWaSettings(false)} />
-      {label && bolehLabel && <LabelProduk products={products} onClose={() => setLabel(false)} />}
+      {label && bolehLabel && <LabelProduk onClose={() => setLabel(false)} />}
     </div>
   );
 }

@@ -137,9 +137,7 @@ export default function OperationsView({
       {activeTab === "stok" && (
         <InventoryStockView
           warehouses={data.warehouses || []}
-          products={data.products || []}
           entities={entities}
-          customers={data.customers || []}
           selectedEntity={selectedEntity}
           user={user}
           focusDoc={focusDoc} onClearFocus={onClearFocus}
@@ -150,12 +148,12 @@ export default function OperationsView({
           (Laporan Mutasi, Info roll) membuka rinciannya lewat pembaca fokus daftar. */}
       {activeTab === "bmm" && (
         <ManualReceiptList user={user} selectedEntity={selectedEntity}
-          warehouses={data.warehouses || []} products={data.products || []}
+          warehouses={data.warehouses || []}
           focusDoc={focusDoc} onClearFocus={onClearFocus} />
       )}
       {activeTab === "bkl" && (
         <ManualIssueList user={user} selectedEntity={selectedEntity}
-          warehouses={data.warehouses || []} products={data.products || []} tujuan={adaptasi.tujuan}
+          warehouses={data.warehouses || []} tujuan={adaptasi.tujuan}
           focusDoc={focusDoc} onClearFocus={onClearFocus} />
       )}
 
@@ -179,7 +177,7 @@ export default function OperationsView({
           warehouses={data.warehouses || []} selectedEntity={selectedEntity}
           cycleKey={`cycle-${boardsVersion}`}
           cycleCountProps={{
-            token, warehouses: data.warehouses || [], products: data.products || [], userRole: user?.role,
+            token, warehouses: data.warehouses || [], userRole: user?.role,
             focusSessionId: focusDoc?.focus_type === "cycle_count" ? focusDoc.focus_id : "",
             onFocusConsumed: onClearFocus,
           }} />

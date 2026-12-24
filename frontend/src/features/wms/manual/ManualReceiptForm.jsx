@@ -24,6 +24,8 @@ import { formatQty, todayWib } from "../../../utils/formatters";
 import { unitOptions } from "../../../utils/uom";
 import { denganKunci, ringkasPanjang, teksGalat, useIsianBerubah } from "./manualShared";
 import { lengthsText, parseLengths } from "./parseLengths";
+import ProductSelect from "../../../components/ProductSelect";
+import { useBarangDikenal } from "../../../hooks/useKatalog";
 
 let nomorBaris = 0;
 const barisBaru = () => ({ key: `b${(nomorBaris += 1)}`, line_id: "", product_id: "", lot: "", grade: "", unit: "",
@@ -34,7 +36,7 @@ const dariDokumen = (ln) => ({ ...barisBaru(), line_id: ln.line_id || "", produc
   unit_cost: ln.unit_cost === null || ln.unit_cost === undefined ? "" : String(ln.unit_cost),
   panjang: lengthsText(ln.lengths) });
 
-export default function ManualReceiptForm({ doc = null, user, warehouses = [], products = [], petunjuk, onClose, onSaved }) {
+export default function ManualReceiptForm({ doc = null, user, warehouses = [], petunjuk, onClose, onSaved }) {
   const lihatHpp = can(user?.permissions, "costing", "view");
   const { options: enumOptions } = useDomainEnums();
   useUomConversions();   // FASE U — satuan dari master ikut ditawarkan `unitOptions`
@@ -51,8 +53,8 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
   const [err, setErr] = useState("");
   const berubah = useIsianBerubah({ kepala, baris });   // tinjauan akhir m6
 
-  const produkById = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
-  const opsiProduk = useMemo(() => products.map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` })), [products]);
+  const [barang, ingatBarang] = useBarangDikenal(baris.map((b) => b.product_id));   // G5-D — dicari di server, bukan dari dasbor
+  const produkById = useMemo(() => Object.fromEntries(barang.map((p) => [p.id, p])), [barang]);
   const opsiGudang = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name || w.code || "Gudang tanpa nama" })),
     [warehouses]);
   const opsiGrade = [{ value: "", label: "Ikut master produk" }, ...enumOptions("grade")];
@@ -62,10 +64,10 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
 
   const ubahKepala = (k, v) => setKepala((x) => ({ ...x, [k]: v }));
   const ubahBaris = (key, patch) => setBaris((xs) => xs.map((b) => (b.key === key ? { ...b, ...patch } : b)));
-  const pilihProduk = (b, pid) => {
-    const p = produkById[pid];
+  const pilihProduk = (b, p) => {
+    ingatBarang(p);
     const sah = unitOptions(p).some((o) => o.value === b.unit);
-    ubahBaris(b.key, { product_id: pid, unit: sah && b.unit ? b.unit : (p?.base_unit || "") });
+    ubahBaris(b.key, { product_id: p.id, unit: sah && b.unit ? b.unit : (p.base_unit || "") });
   };
 
   function periksa() {
@@ -162,10 +164,9 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <label className="col-span-2"><span className="field-label">Produk <span className="req">*</span></span>
-                  <KNSelect data-testid={`bmm-line-${i}-product`} value={b.product_id} options={opsiProduk} searchable
-                    placeholder="Pilih produk…" onValueChange={(v) => pilihProduk(b, v || "")} />
-                </label>
+                <div className="col-span-2"><span className="field-label">Produk <span className="req">*</span></span>
+                  <ProductSelect compact triggerTestId={`bmm-line-${i}-product`} value={b.product_id} label="Pilih produk…" onSelect={(p) => pilihProduk(b, p)} />
+                </div>
                 <label><span className="field-label">Lot <span className="req">*</span></span>
                   <input className="field" data-testid={`bmm-line-${i}-lot`} value={b.lot} maxLength={60}
                     placeholder="mis. LOT 7" onChange={(e) => ubahBaris(b.key, { lot: e.target.value })} />

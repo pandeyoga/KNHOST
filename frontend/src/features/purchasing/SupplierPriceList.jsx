@@ -3,11 +3,11 @@ import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { Plus, Pencil, Power, Tag, X, RefreshCw, AlertTriangle } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import { formatCurrency, formatQty } from "../../utils/formatters";
+import ProductSelect from "../../components/ProductSelect";
 
 /**
  * SupplierPriceList (Depth #3) — CRUD daftar harga beli per (supplier, product).
@@ -26,7 +26,6 @@ function fmtDate(d) {
 
 export default function SupplierPriceList({ supplierId, canManage }) {
   const [entries, setEntries] = useState([]);
-  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -41,13 +40,8 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   async function load() {
     setLoading(true);
     try {
-      const [eRes, pRes] = await Promise.all([
-        axios.get(`${API}/suppliers/${supplierId}/price-list`, { params: { include_inactive: showInactive } }),
-        // MN-T3 — daftar produk hanya untuk form tambah/ubah (pemegang `supplier.update`); kartu baca saja tidak memanggilnya.
-        canManage ? axios.get(`${API}/products`).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
-      ]);
+      const eRes = await axios.get(`${API}/suppliers/${supplierId}/price-list`, { params: { include_inactive: showInactive } });
       setEntries(Array.isArray(eRes.data) ? eRes.data : []);
-      setProducts(Array.isArray(pRes.data) ? pRes.data : []);
       setError("");
     } catch (e) {
       setError(e.response?.data?.detail || "Gagal memuat price-list.");
@@ -70,9 +64,8 @@ export default function SupplierPriceList({ supplierId, canManage }) {
     setShowForm(true);
   }
 
-  function onSelectProduct(pid) {
-    const p = products.find((x) => x.id === pid);
-    setForm((f) => ({ ...f, product_id: pid, unit: f.unit || p?.base_unit || "meter" }));
+  function onSelectProduct(p) {
+    setForm((f) => ({ ...f, product_id: p.id, unit: f.unit || p.base_unit || "meter" }));
   }
 
   async function handleSubmit() {
@@ -119,11 +112,6 @@ export default function SupplierPriceList({ supplierId, canManage }) {
     }
   }
 
-  const productOpts = [
-    { value: "", label: "Pilih Produk" },
-    ...products.map((p) => ({ value: p.id, label: `${p.sku} - ${p.name}` })),
-  ];
-
   return (
     <div data-testid="supplier-price-list">
       {notice && (
@@ -166,8 +154,8 @@ export default function SupplierPriceList({ supplierId, canManage }) {
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2">
               <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Produk <span className="req">*</span></label>
-              <KNSelect data-testid="price-product-select" value={form.product_id} onValueChange={onSelectProduct}
-                disabled={!!editId} options={productOpts} placeholder="Pilih Produk" />
+              <ProductSelect triggerTestId="price-product-select" value={form.product_id} disabled={!!editId} label="Pilih Produk" supplierId={supplierId}
+                onSelect={onSelectProduct} />
             </div>
             <div>
               <label className="block text-[10.5px] font-semibold text-[#6B6B73] mb-1">Harga Beli (per unit) <span className="req">*</span></label>

@@ -25,6 +25,7 @@ import GuidedTour from "./components/GuidedTour";
 import AppViewRouter from "./AppViewRouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import OfflineBanner from "./features/mobile/OfflineBanner";
+import PeringatanTerpotong from "./components/PeringatanTerpotong";
 import PeriodUnlockBanner from "./components/PeriodUnlockBanner";
 import ScopeReadOnlyBanner from "./components/ScopeReadOnlyBanner";
 import ArchivedReadOnlyBanner from "./components/ArchivedReadOnlyBanner";
@@ -335,6 +336,7 @@ function App() {
         <main id="main-content" className={`mx-auto w-full max-w-[1600px] px-4 pt-4 pb-24 md:px-5 md:pt-5 md:pb-24${activeDetail ? " xl:pr-[404px]" : ""}`}>
           {/* G1-F (UANG-04) — pesanan/kwitansi yang terekam saat jaringan putus juga tampil di komputer, bukan di HP saja. */}
           <OfflineBanner />
+          <PeringatanTerpotong kunci={`${selectedEntity}:${activeView}:${effectiveNavId || ""}`} />
           {/* M8 (pemilik 16 Nov) — kartu angka beranda hanya yang relevan & bisa ditindak: "Jml Tersedia" (stok gudang) dan
               "Gudang" (jumlah gudang) dihapus dari beranda — stok ada di Stok & ATP, gudang di Operasi Gudang. */}
           {showHomeWidgets && <section data-testid="metrics-row" className="mb-4 grid gap-3 sm:grid-cols-3 no-print">

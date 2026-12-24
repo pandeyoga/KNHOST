@@ -86,7 +86,7 @@ const emptyForm = {
   unit: "", lot: "", grade: "A", batch: "", roll_no: "", bin_id: "",
 };
 
-export default function InventoryStockView({ warehouses = [], products = [], entities = [], customers = [], selectedEntity = "all", user,
+export default function InventoryStockView({ warehouses = [], entities = [], selectedEntity = "all", user,
   focusDoc = null, onClearFocus }) {
   // ADAPTASI (tinjauan akhir I2) — tautan Koreksi Data Roll (`focus_type` "inventory_roll", id = roll) → Jejak Barang
   // roll itu (tempat Ubah data & riwayat koreksinya).
@@ -355,7 +355,6 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
           variant="modal"
           stockForm={stockForm}
           setStockForm={setStockForm}
-          products={products}
           warehouses={warehouses}
           entities={entities}
           submitting={submitting}
@@ -429,7 +428,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
             US11 (cari pengambilan bahan sample) = pilih jenis "Ambil Bahan Sample (R&D)" di saringan jenis. */}
         {tab === "ledger" && (
           <MovementReport warehouseId={warehouseFilter === "all" ? "" : warehouseFilter} search={searchQuery}
-            products={products} perms={user?.permissions || {}} refreshKey={reportKey} />
+            perms={user?.permissions || {}} refreshKey={reportKey} />
         )}
 
         {selectedRow && tab === "balances" && (
@@ -450,7 +449,6 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
       {pegRoll && (
         <PeggingModal
           roll={pegRoll}
-          customers={customers}
           onCancel={() => setPegRoll(null)}
           onConfirm={confirmPeg}
         />

@@ -7,6 +7,8 @@ import FormModal from "../../components/FormModal";
 import { formatCurrency } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import useUomConversions from "../../hooks/useUomConversions";
+import ProductSelect from "../../components/ProductSelect";
+import { useBarangDikenal } from "../../hooks/useKatalog";
 import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel }
   from "../../components/GroupEntityBadge";
 
@@ -30,7 +32,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const [priceIncl, setPriceIncl] = useState("");   // "" ikut config | "yes" | "no"
   const [paymentTerms, setPaymentTerms] = useState([]);
   const [rows, setRows] = useState([{ product_id: "", contract_qty: "", contract_price: "", unit: "" }]);
-  const [products, setProducts] = useState([]);
+  const [products, ingatBarang] = useBarangDikenal(rows.map((r) => r.product_id));   // G5-D — barang dicari di server
   const [suppliers, setSuppliers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -41,13 +43,11 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
     if (!open) { reset(); return; }
     (async () => {
       try {
-        const [p, s, w, t] = await Promise.all([
-          axios.get(`${API}/products`),
+        const [s, w, t] = await Promise.all([
           axios.get(`${API}/suppliers`),
           axios.get(`${API}/warehouses`),
           axios.get(`${API}/payment-terms`).catch(() => ({ data: [] })),
         ]);
-        setProducts(Array.isArray(p.data) ? p.data : []);
         setSuppliers(Array.isArray(s.data) ? s.data : []);
         setWarehouses(Array.isArray(w.data) ? w.data : []);
         setPaymentTerms(Array.isArray(t.data) ? t.data.filter((x) => x.active !== false) : []);
@@ -75,8 +75,6 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const supplierIsGroupEntity = isGroupEntityPartner(selectedSupplier);
   const warehouseOptions = useMemo(
     () => warehouses.map((w) => ({ value: w.id, label: `${w.name}${w.code ? ` (${w.code})` : ""}` })), [warehouses]);
-  const productOptions = useMemo(
-    () => [{ value: "", label: "Pilih produk..." }, ...products.map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}` }))], [products]);
 
   // Satuan dari MASTER (katalog UOM server) — bukan ketikan bebas, supaya konversi
   // & drawdown kontrak selalu punya faktor yang dikenal mesin satuan.
@@ -100,16 +98,13 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
     }
   }
 
-  function setRow(i, patch) {
+  function setRow(i, patch, prod = null) {
     setRows((rs) => rs.map((r, idx) => {
       if (idx !== i) return r;
       const next = { ...r, ...patch };
-      if (patch.product_id !== undefined) {
-        const prod = products.find((p) => p.id === patch.product_id);
-        if (prod) {
-          next.unit = prod.base_unit || "meter";
-          if (!next.contract_price) next.contract_price = prod.price || "";
-        }
+      if (prod) {
+        next.unit = prod.base_unit || "meter";
+        if (!next.contract_price) next.contract_price = prod.price || "";
       }
       return next;
     }));
@@ -211,8 +206,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
             <div className="space-y-2">
               {rows.map((r, i) => (
                 <div key={i} className="grid grid-cols-[1fr_80px_100px_130px_32px] gap-2" data-testid={`blanket-item-row-${i}`}>
-                  <KNSelect value={r.product_id} onValueChange={(v) => setRow(i, { product_id: v })}
-                    options={productOptions} className="field" placeholder="Pilih produk" data-testid={`blanket-item-product-${i}`} />
+                  <ProductSelect compact value={r.product_id} label="Pilih produk" triggerTestId={`blanket-item-product-${i}`}
+                    onSelect={(p) => { ingatBarang(p); setRow(i, { product_id: p.id }, p); }} />
                   <input type="number" value={r.contract_qty} onChange={(e) => setRow(i, { contract_qty: e.target.value })}
                     className="field" placeholder="0" aria-label={`Qty kontrak item ${i + 1}`} data-testid={`blanket-item-qty-${i}`} />
                   <MoneyInput value={r.contract_price} onChange={(v) => setRow(i, { contract_price: v })}

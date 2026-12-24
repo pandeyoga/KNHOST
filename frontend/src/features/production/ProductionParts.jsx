@@ -2,12 +2,13 @@
  * ProductionParts — komponen bersama modul Produksi (R6.4):
  * Modal, StatusBadge, prodPerms (RBAC UI), BOMTable, BOMFormModal (editor resep multi-komponen).
  */
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { X, Plus, Trash2, Pencil, Layers3 } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import { Badge, formatCurrency } from "../finance/financeShared";
 import { can } from "../../config/roles";
+import ProductSelect from "../../components/ProductSelect";
 
 // ── Tombol dari IZIN efektif (PR-T7) — pasangan = `require_permission` di `backend/routers/production.py` ──────────
 // Dulu daftar nama peran tertulis: peran kustom (bahkan berdasar Gudang) tidak pernah mendapat tombol kerja.
@@ -112,11 +113,7 @@ export function BOMTable({ boms, perms, onEdit, onDelete, onPrimary }) {
 }
 
 // ── BOM form (create/edit) ───────────────────────────────────────────────────
-export function BOMFormModal({ bom, products, onCancel, onSave }) {
-  const prodOptions = useMemo(
-    () => (products || []).map((p) => ({ value: p.id, label: `${p.name}${p.sku ? ` · ${p.sku}` : ""}` })),
-    [products]
-  );
+export function BOMFormModal({ bom, onCancel, onSave }) {
   const [outputId, setOutputId] = useState(bom?.output_product_id || "");
   const [overhead, setOverhead] = useState(bom?.overhead_per_unit ?? 0);
   const [status, setStatus] = useState(bom?.status || "active");
@@ -165,7 +162,7 @@ export function BOMFormModal({ bom, products, onCancel, onSave }) {
         </div>
         <div className="col-span-2">
           <label className={labelCls}>Produk Output (Barang Jadi) *</label>
-          <KNSelect data-testid="bom-output-select" value={outputId} onValueChange={setOutputId} options={prodOptions} searchable placeholder="Pilih produk output" className={inputCls} />
+          <ProductSelect triggerTestId="bom-output-select" value={outputId} onSelect={(p) => setOutputId(p.id)} label="Pilih produk output" />
         </div>
         <div>
           <label className={labelCls}>Overhead / unit (Rp) (opsional)</label>
@@ -192,9 +189,8 @@ export function BOMFormModal({ bom, products, onCancel, onSave }) {
           {rows.map((r, i) => (
             <div key={i} className="flex items-center gap-2" data-testid={`bom-component-row-${i}`}>
               <div className="flex-1">
-                <KNSelect data-testid={`bom-component-select-${i}`} value={r.material_product_id}
-                          onValueChange={(v) => setRow(i, { material_product_id: v })}
-                          options={prodOptions} searchable placeholder="Pilih bahan" className={inputCls} />
+                <ProductSelect triggerTestId={`bom-component-select-${i}`} value={r.material_product_id}
+                          onSelect={(p) => setRow(i, { material_product_id: p.id })} label="Pilih bahan" />
               </div>
               <input data-testid={`bom-component-qty-${i}`} type="number" min="0" step="0.01"
                      className={`${inputCls} !w-28 shrink-0`} value={r.qty_per_unit}

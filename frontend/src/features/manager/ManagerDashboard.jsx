@@ -11,9 +11,9 @@ import FilterSelect from "../../components/FilterSelect";
 import { AngkaPendukung, BilahMaju, Kotak, angka } from "../../components/Kotak";
 import LinkCard from "../../components/LinkCard";
 import MetricRow from "../../components/MetricRow";
-import PaginationBar from "../../components/PaginationBar";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
-import useDaftarLokal from "../../hooks/useDaftarLokal";
+import { usePagedList } from "../../hooks/usePagedList";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
@@ -28,7 +28,6 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
   const [error, setError] = useState("");
   const [summary, setSummary] = useState(null);
   const [utilization, setUtilization] = useState(null);
-  const [aging, setAging] = useState(null);
   const [agingDays, setAgingDays] = useState(30);
   const abortRef = useRef(null);
   const genRef = useRef(0);
@@ -43,15 +42,13 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
     const cfg = { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       params: { entity_id: selectedEntity || "all" }, signal: ctrl.signal };
     try {
-      const [sumRes, utilRes, agingRes] = await Promise.all([
+      const [sumRes, utilRes] = await Promise.all([
         axios.get(`${API}/reports/summary`, cfg),
         axios.get(`${API}/reports/warehouse-utilization`, cfg),
-        axios.get(`${API}/reports/stock-aging?days_threshold=${agingDays}`, cfg),
       ]);
       if (gen !== genRef.current) return;
       setSummary(sumRes.data);
       setUtilization(Array.isArray(utilRes.data) ? utilRes.data : []);
-      setAging(Array.isArray(agingRes.data) ? agingRes.data : []);
       setError("");
     } catch (e) {
       if (gen !== genRef.current || axios.isCancel?.(e) || e?.name === "CanceledError") return;
@@ -59,7 +56,7 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
     } finally {
       if (gen === genRef.current) setLoading(false);
     }
-  }, [agingDays, selectedEntity, token]);
+  }, [selectedEntity, token]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -68,8 +65,9 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
   }, [load]);
   useEffect(() => () => { genRef.current += 1; abortRef.current?.abort(); }, []);
 
-  const stok = useDaftarLokal((aging || []).map((x, i) => ({ ...x, kunci: `${x.product_id}-${x.warehouse_id}-${i}` })), ["product_name", "sku", "warehouse_name"],
-    { pageSize: 10, reset: `${agingDays}|${selectedEntity}` });
+  // G5-D — per halaman dari server: di gudang besar barisnya ribuan (dulu terpotong di 1.000 saldo pertama).
+  const stok = usePagedList("/reports/stock-aging", { pageSize: 10, params: { days_threshold: agingDays, entity_id: selectedEntity || "all" } });
+  const barisDiam = stok.items.map((x) => ({ ...x, kunci: `${x.product_id}-${x.warehouse_id}` }));
   const nilai = (kunci, bentuk = (v) => v) => angka(loading && !summary, summary?.[kunci] === undefined ? "—" : bentuk(summary[kunci]));
   const diam = (x) => {
     if (x.days_since_movement === null) return <span className="font-semibold text-kn-danger-text">Belum pernah bergerak</span>;
@@ -118,7 +116,7 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
         </Kotak>
         <Kotak judul="Stok yang diam" testId="manager-dashboard-umur" bantuan="Dihitung sejak barang terakhir masuk, keluar, atau pindah. Barang yang belum pernah terjual ada di Analitik Stok."
           kanan={<FilterSelect testId="manager-dashboard-hari" ariaLabel="Batas hari diam" value={String(agingDays)} onChange={(v) => setAgingDays(Number(v))} options={BATAS_HARI} />}>
-          <ResponsiveTable testId="umur-stok" rows={stok.pageRows} rowKey="kunci" what="stok" loading={loading && !aging}
+          <ResponsiveTable testId="umur-stok" rows={barisDiam} rowKey="kunci" what="stok" loading={stok.loading && !barisDiam.length} error={stok.error}
             empty={`Tidak ada stok yang diam ${agingDays} hari atau lebih.`}
             columns={[
               { key: "product_name", header: "Produk", mobile: "title", render: (x) => <span className="font-semibold" title={x.product_missing ? "Saldo stok tanpa data produk, perlu dibereskan" : x.product_name}>{x.product_name}</span> },
@@ -128,8 +126,8 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
               { key: "estimated_value", header: "Nilai jual", align: "right", mobile: "amount", render: (x) => (x.product_missing ? null : formatCurrency(x.estimated_value || 0)) },
               { key: "sku", header: "SKU" },
             ]}
-            footer={(aging || []).length > 10 && <PaginationBar {...stok.pager} label="stok" testId="umur-stok-pager"
-            exportConfig={{ columns: CSV_DIAM, rows: stok.pageRows, fetchAll: async () => stok.shown, filename: "stok-diam" }} />} />
+            footer={stok.total > 10 && <PaginationBar {...propHalaman(stok)} pageSizeOptions={[10, 25, 50]} label="stok" testId="umur-stok-pager"
+            exportConfig={{ columns: CSV_DIAM, rows: barisDiam, fetchAll: stok.fetchAll, filename: "stok-diam" }} />} />
         </Kotak>
       </div>
     </div>

@@ -25,7 +25,6 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState({});
   const [suppliers, setSuppliers] = useState([]);
-  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -64,12 +63,8 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     (async () => {
-      const [s, p] = await Promise.all([
-        axios.get(`${API}/suppliers`).catch(() => ({ data: [] })),
-        axios.get(`${API}/products`).catch(() => ({ data: [] })),
-      ]);
+      const s = await axios.get(`${API}/suppliers`).catch(() => ({ data: [] }));
       setSuppliers(Array.isArray(s.data) ? s.data : (s.data?.items || []));
-      setProducts(Array.isArray(p.data) ? p.data : (p.data?.items || []));
     })();
   }, []);
 
@@ -302,7 +297,7 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
       </section>
 
       {showForm && (
-        <SupplierItemFormModal editing={editing} suppliers={suppliers} products={products}
+        <SupplierItemFormModal editing={editing} suppliers={suppliers}
           selectedEntity={selectedEntity}
           onClose={() => { setShowForm(false); setEditing(null); }}
           onSaved={(saved) => {

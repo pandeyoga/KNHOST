@@ -176,7 +176,7 @@ export default function AppViewRouter(props) {
       {activeView === "doc-templates-basic" && <DocTemplatesView {...docTplProps} initialTab="dasar" />}
       {activeView === "pdf-templates" && <DocTemplatesView {...docTplProps} />}
       {/* G7-L7 — alamat lama `documents` (Cetak PDF & Label) = Pusat Dokumen dengan jendela "Buat label produk" terbuka. */}
-      {(activeView === "document-center" || activeView === "documents") && <DocumentCenter currentUser={user} selectedEntity={selectedEntity} entities={entities} products={data.products || []} bukaLabel={activeView === "documents"} />}
+      {(activeView === "document-center" || activeView === "documents") && <DocumentCenter currentUser={user} selectedEntity={selectedEntity} entities={entities} bukaLabel={activeView === "documents"} />}
       {activeView === "doc-trace" && (
         <DocTraceView
           currentUser={user}
@@ -191,7 +191,7 @@ export default function AppViewRouter(props) {
       {activeView === "md-products" && <CatalogWorkspace currentUser={user} selectedEntity={selectedEntity} focus={catalogFocus} legacyView={<AdminView {...adminProps} only={["products"]} />} />}
       {activeView === "md-categories" && <AdminView {...adminProps} only={["categories"]} />}
       {/* D-21 — satu layar Satuan & Konversi (tabel "Satuan & faktor" + aturan); `uom-conversions` = alias. */}
-      {activeView === "md-uoms" && <UomConversionView user={user} products={data.products || []} />}
+      {activeView === "md-uoms" && <UomConversionView user={user} />}
       {/* FASE E-4 (E4.1) — gudang punya aturan pemakaian per badan usaha (bersama /
           khusus), jadi ia pindah dari tab generik Master Data ke layarnya sendiri. */}
       {activeView === "md-warehouses" && (
@@ -274,7 +274,7 @@ export default function AppViewRouter(props) {
       {activeView === "makloon-estimate" && <MakloonEstimateView currentUser={user} selectedEntity={selectedEntity} />}
       {/* Fase C (D-10/D-26/D-27) — Lot kelas satu: silsilah, recall, label */}
       {activeView === "inventory-lots" && (
-        <LotsView user={user} products={data.products || []}
+        <LotsView user={user}
           warehouses={data.warehouses || []} entityId={selectedEntity} />
       )}
       {activeView === "price-approvals" && <PriceApprovals currentUser={user} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
@@ -326,7 +326,7 @@ export default function AppViewRouter(props) {
       {activeView === "product-templates" && <CatalogWorkspace currentUser={user} selectedEntity={selectedEntity} focus={catalogFocus} legacyView={<AdminView {...adminProps} only={["products"]} />} />}
       {activeView === "color-library" && <ColorLibraryView currentUser={user} />}
       {activeView === "domain-registry" && <DomainRegistryView />}
-      {activeView === "uom-conversions" && <UomConversionView user={user} products={data.products || []} />}
+      {activeView === "uom-conversions" && <UomConversionView user={user} />}
       {activeView === "customers-crm" && <CrmView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "approval-inbox" && <ApprovalInbox currentUser={user} onNavigate={(navId, view, tab, opts) => onNavSelect(navId, view, tab, opts)} onOpenDocument={openDocument} />}
       {/* Fase 3 · P8 (D-06) — `my-approvals` = alias ke tab Matriks divisi; rute cadangan = panel yang sama. */}

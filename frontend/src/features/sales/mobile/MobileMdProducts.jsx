@@ -9,11 +9,12 @@
  * `/products` yang bisa berupa harga efektif PT → tersimpan sebagai harga dasar). Sesudah simpan daftar dimuat ulang.
  */
 import ProductColorTriad from "../../../components/ProductColorTriad";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Package, Pencil, Search } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { useDaftarLanjut, useSaringanKatalog } from "../../../hooks/useKatalog";
 import { Back, Chips, Notice, list } from "./mdMobileParts";
 import { VariantEditor } from "../../catalog/VariantEditor";
 import { catalogApi, catalogError } from "../../catalog/catalogApi";
@@ -77,28 +78,30 @@ function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
 }
 
 export function MobileMdProducts({ canEdit, bolehSorot = false }) {
-  const [rows, setRows] = useState(null);
+  // G5-D — cari & kategori di server, bertahap 40 baris (dulu berhenti di 500 barang tanpa memberi tahu).
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [sel, setSel] = useState(null);
-  const [loadErr, setLoadErr] = useState(null);
-  const [limit, setLimit] = useState(PAGE);
-  const load = () => axios.get(`${API}/products`).then((r) => { const fresh = list(r.data); setRows(fresh); return fresh; })
-    .catch((e) => { setRows([]); setLoadErr(e); return null; });
-  useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setLimit(PAGE); }, [q, cat]);
-  const cats = useMemo(() => [...new Set((rows || []).map((p) => p.category).filter(Boolean))], [rows]);
-  if (sel) return <ProductDetail bolehSorot={bolehSorot} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={async () => { const p = ((await load()) || []).find((x) => x.id === sel.id); if (p) setSel(p); }} />;
-  const shown = (rows || []).filter((p) => (!cat || p.category === cat) && (!q || `${p.name} ${p.sku}`.toLowerCase().includes(q.toLowerCase())));
+  const daftar = useDaftarLanjut({ jalur: "/products", pageSize: PAGE, params: { q: q.trim(), category: cat } });
+  const { categories: cats } = useSaringanKatalog({ jual: false });
+  const muatSatu = async (id) => {
+    daftar.muatUlang();
+    const r = await axios.get(`${API}/products`, { params: { ids: id, include_superseded: true, page: 1, page_size: 1 } }).catch(() => null);
+    const p = list(r?.data?.items || r?.data).find((x) => x.id === id);
+    if (p) setSel(p);
+  };
+  if (sel) return <ProductDetail bolehSorot={bolehSorot} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={() => muatSatu(sel.id)} />;
+  const shown = daftar.items;
+  const awal = daftar.loading && shown.length === 0;
   return (
     <div className="space-y-2" data-testid="m-md-products">
-      {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-md-products-load-error" />}
+      {daftar.error && <ErrorNotice message={daftar.error} onRetry={daftar.muatUlang} testId="m-md-products-load-error" />}
       <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-md-products-search" /></div>
       <Chips items={[["", "Semua"], ...cats.map((c) => [c, c])]} value={cat} onChange={setCat} prefix="m-md-products-cat" />
-      {rows === null && <p className="text-xs m-muted">Memuat…</p>}
-      {rows && <p className="px-1 text-[11px] m-muted" data-testid="m-md-products-count">{shown.length} produk{shown.length > limit ? ` · menampilkan ${limit} pertama` : ""}</p>}
-      {rows && shown.length === 0 && <p className="py-8 text-center text-xs m-muted">Tidak ada produk yang cocok.</p>}
-      {shown.slice(0, limit).map((p) => (
+      {awal && <p className="text-xs m-muted">Memuat…</p>}
+      {!awal && !daftar.error && <p className="px-1 text-[11px] m-muted" data-testid="m-md-products-count">{daftar.total.toLocaleString("id-ID")} produk{daftar.hasMore ? ` · menampilkan ${shown.length} pertama` : ""}</p>}
+      {!awal && !daftar.error && shown.length === 0 && <p className="py-8 text-center text-xs m-muted">Tidak ada produk yang cocok.</p>}
+      {shown.map((p) => (
         <button key={p.id} className="m-card m-press flex w-full items-center gap-3 p-2.5 text-left" onClick={() => setSel(p)} data-testid={`m-md-product-${p.id}`}>
           {p.image ? <img src={p.image} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
             : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#F2F3F5]" title="Belum ada foto"><Package size={18} className="text-[#C7C7CC]" /></span>}
@@ -111,9 +114,9 @@ export function MobileMdProducts({ canEdit, bolehSorot = false }) {
           </div>
         </button>
       ))}
-      {shown.length > limit && (
-        <button className="secondary-button w-full py-2.5 text-[12px]" onClick={() => setLimit((n) => n + PAGE)} data-testid="m-md-products-more">
-          Tampilkan {Math.min(PAGE, shown.length - limit)} produk lagi
+      {daftar.hasMore && (
+        <button className="secondary-button min-h-[44px] w-full py-2.5 text-[12px]" disabled={daftar.loading} onClick={daftar.muatLagi} data-testid="m-md-products-more">
+          {daftar.loading ? "Memuat…" : `Tampilkan ${Math.min(PAGE, daftar.total - shown.length)} produk lagi`}
         </button>
       )}
     </div>

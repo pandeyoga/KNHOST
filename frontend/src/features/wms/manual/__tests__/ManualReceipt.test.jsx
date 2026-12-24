@@ -37,6 +37,12 @@ jest.mock("../../../../components/KNSelect", () => {
   );
   return { __esModule: true, default: S, KNSelect: S };
 });
+// G5-D — barang dicari di server lewat pemilih baku; di sini <select> polos dengan satu barang.
+jest.mock("../../../../components/ProductSelect", () => (p) => (
+  <select data-testid={p.triggerTestId} value={p.value || ""} disabled={!!p.disabled}
+    onChange={() => p.onSelect?.({ id: "p1", sku: "LLY-01", name: "LILYSA Navy", base_unit: "yard" })}>
+    <option value="">-</option><option value="p1">LLY-01</option>
+  </select>));
 jest.mock("../../../../components/KNDatePicker", () => ({ value, onChange, "data-testid": tid }) => (
   <input data-testid={tid} value={value || ""} onChange={(e) => onChange?.(e.target.value)} />
 ));

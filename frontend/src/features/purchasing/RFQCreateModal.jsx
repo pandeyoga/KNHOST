@@ -4,8 +4,8 @@ import axios, { API } from "../../services/apiClient";
 import { Plus, Trash2, ClipboardList } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
-import { productColorText } from "../../components/ProductColorChip";
 import GroupEntityBadge, { isGroupEntityPartner } from "../../components/GroupEntityBadge";
+import ProductSelect from "../../components/ProductSelect";
 
 /**
  * RFQCreateModal (Fase 6.1) — buat RFQ dari PR approved atau manual,
@@ -19,7 +19,6 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
   const [neededBy, setNeededBy] = useState("");
   const [rows, setRows] = useState([{ product_id: "", quantity: "", unit: "meter" }]);
   const [supplierIds, setSupplierIds] = useState([]);
-  const [products, setProducts] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [prs, setPrs] = useState([]);
@@ -31,13 +30,11 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
     if (!open) { reset(); return; }
     (async () => {
       try {
-        const [p, s, w, pr] = await Promise.all([
-          axios.get(`${API}/products`),
+        const [s, w, pr] = await Promise.all([
           axios.get(`${API}/suppliers`),
           axios.get(`${API}/warehouses`),
           axios.get(`${API}/purchase-requisitions`, { params: { status: "approved" } }).catch(() => ({ data: { items: [] } })),
         ]);
-        setProducts(Array.isArray(p.data) ? p.data : []);
         setSuppliers(Array.isArray(s.data) ? s.data : []);
         setWarehouses(Array.isArray(w.data) ? w.data : []);
         const prItems = Array.isArray(pr.data) ? pr.data : (pr.data?.items || []);
@@ -52,7 +49,6 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
   }
 
   const selectedPr = useMemo(() => prs.find((p) => p.id === prId), [prs, prId]);
-  const productOptions = useMemo(() => products.map((p) => ({ value: p.id, label: `${p.sku} — ${p.name}${productColorText(p) ? ` · ${productColorText(p)}` : ""}` })), [products]);
   const warehouseOptions = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name })), [warehouses]);
   const prOptions = useMemo(() => prs.map((p) => ({ value: p.id, label: `${p.number} · ${(p.items || []).length} item` })), [prs]);
 
@@ -138,7 +134,8 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
                 {rows.map((r, i) => (
                   <div key={i} className="grid grid-cols-[1fr_80px_32px] gap-2 rounded-md border border-[#EFF0F2] p-2 sm:grid-cols-[1fr_90px_80px_32px] sm:border-0 sm:p-0" data-testid={`rfq-item-row-${i}`}>
                     <div className="col-span-3 min-w-0 sm:col-span-1">
-                      <KNSelect value={r.product_id} onValueChange={(v) => { const p = products.find((x) => x.id === v); setRow(i, { product_id: v, unit: p?.base_unit || "meter" }); }} options={productOptions} className="field" placeholder="Pilih produk" aria-label={`Produk item ${i + 1}`} data-testid={`rfq-item-product-${i}`} />
+                      <ProductSelect value={r.product_id} label="Pilih produk" triggerTestId={`rfq-item-product-${i}`}
+                        onSelect={(p) => setRow(i, { product_id: p.id, unit: p.base_unit || "meter" })} />
                     </div>
                     <input type="number" min="0" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className="field" placeholder="0" aria-label={`Qty item ${i + 1}`} data-testid={`rfq-item-qty-${i}`} />
                     <span className="flex items-center text-[12px] font-semibold text-[#3C3C43]" data-testid={`rfq-item-unit-${i}`} title="Satuan mengikuti master data produk">{r.unit || "—"}</span>

@@ -13,6 +13,7 @@ import { useSubpageBack } from "./subpageBack";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { can } from "../../../config/roles";
+import { useDaftarLanjut } from "../../../hooks/useKatalog";
 import { notifySuccess } from "../../../utils/feedback";
 import { results, subscribe } from "../../../utils/offlineQueue";
 import MobileReturnQc2Bar from "./returns/MobileReturnQc2Bar";
@@ -103,36 +104,41 @@ export function MobileSpecialOrders({ user, focusId = null }) {
   );
 }
 
+const hargaPakai = (r) => r.special_price ?? r.customer_price ?? r.entity_price ?? r.global_price;
+const asalHarga = (r) => (r.special_price != null ? ["Harga khusus", "#B25E00", "#FFF4E5"] : r.customer_price != null ? ["Harga pelanggan", "#0058CC", "#EAF2FF"] : r.entity_price != null ? ["Harga PT", "#1B7F4B", "#E6F6EC"] : ["Harga umum", "#6B6B73", "#F2F3F5"]);
+
+/** Harga satu toko. G5-D — dicari di server, 30 kartu sekali muat (dulu hanya 1.000 barang pertama yang bisa dicari). */
+function HargaToko({ customerId, entityId }) {
+  const [q, setQ] = useState("");
+  const { items, total, hasMore, loading, error, muatLagi } = useDaftarLanjut({ jalur: "/customer-prices", pageSize: 30,
+    params: { customer_id: customerId, entity_id: entityId, search: q.trim() } });
+  return (
+    <>
+      <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-pricelist-search" /></div>
+      {error && <div className="notice-bar danger text-xs">{String(error)}</div>}
+      {loading && items.length === 0 && <p className="text-xs m-muted">Memuat harga…</p>}
+      {items.map((r) => { const [l, fg, bg] = asalHarga(r); return (
+        <div key={r.product_id} className="m-card p-3" data-testid={`m-price-${r.product_id}`}>
+          <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{r.product_name}</p><p className="text-[10.5px] m-muted">{r.sku} · {r.category || ""} · per {r.base_unit}</p></div>
+            <div className="text-right"><p className="text-[14px] font-bold tabular-nums" data-testid={`m-price-eff-${r.product_id}`}>{formatCurrency(hargaPakai(r))}</p>{hargaPakai(r) !== r.global_price && <p className="text-[10px] m-muted line-through tabular-nums">{formatCurrency(r.global_price)}</p>}</div></div>
+          <span className="mt-1 inline-block rounded px-1.5 text-[9.5px] font-bold" style={{ color: fg, background: bg }} data-testid={`m-price-src-${r.product_id}`}>{l}</span>
+        </div>); })}
+      {hasMore && <button type="button" className="secondary-button min-h-[44px] w-full justify-center" disabled={loading} onClick={muatLagi}
+        data-testid="m-pricelist-lagi">{loading ? "Memuat…" : `Tampilkan lagi (${items.length} dari ${total})`}</button>}
+      {!loading && !error && items.length === 0 && <p className="text-xs m-muted" data-testid="m-pricelist-empty">Tidak ada produk.</p>}
+    </>
+  );
+}
+
 /** Daftar harga versi HP: harga efektif per pelanggan (umum → PT → pelanggan → khusus) dalam kartu. */
 export function MobilePricelist({ selectedEntity }) {
   const [cust, setCust] = useState(null);   // PLB-T4 — baris pemilih toko (server)
-  const cid = cust?.id || "";
-  const [q, setQ] = useState("");
-  const [grid, setGrid] = useState(null);
-  const [err, setErr] = useState("");
-  useEffect(() => {
-    if (!cid) { setGrid(null); return; }
-    setGrid(null); setErr("");
-    axios.get(`${API}/customer-prices`, { params: { customer_id: cid, entity_id: (selectedEntity && selectedEntity !== "all" ? selectedEntity : cust?.entity_id) || undefined } })
-      .then((r) => setGrid(r.data)).catch((e) => setErr(e.response?.data?.detail || "Gagal memuat harga."));
-  }, [cid]); // eslint-disable-line
-  const rows = useMemo(() => (grid?.rows || grid?.items || []).filter((r) => !q || `${r.product_name} ${r.sku}`.toLowerCase().includes(q.toLowerCase())), [grid, q]);
-  const eff = (r) => r.special_price ?? r.customer_price ?? r.entity_price ?? r.global_price;
-  const src = (r) => (r.special_price != null ? ["Harga khusus", "#B25E00", "#FFF4E5"] : r.customer_price != null ? ["Harga pelanggan", "#0058CC", "#EAF2FF"] : r.entity_price != null ? ["Harga PT", "#1B7F4B", "#E6F6EC"] : ["Harga umum", "#6B6B73", "#F2F3F5"]);
+  const pt = selectedEntity && selectedEntity !== "all" ? selectedEntity : cust?.entity_id || "";
   return (
     <div className="space-y-2 p-3" data-testid="m-pricelist">
       <MobileTokoPicker entityId={selectedEntity} value={cust} onPick={setCust} onClear={() => setCust(null)} testId="m-pricelist-customer" />
-      {cid && <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-pricelist-search" /></div>}
-      {err && <div className="notice-bar danger text-xs">{String(err)}</div>}
-      {!cid && <p className="text-xs m-muted p-2" data-testid="m-pricelist-hint">Pilih pelanggan: harga yang tampil adalah harga yang akan dipakai di keranjang (umum → PT → pelanggan → khusus disetujui).</p>}
-      {cid && grid === null && !err && <p className="text-xs m-muted">Memuat harga…</p>}
-      {rows.map((r) => { const [l, fg, bg] = src(r); return (
-        <div key={r.product_id} className="m-card p-3" data-testid={`m-price-${r.product_id}`}>
-          <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{r.product_name}</p><p className="text-[10.5px] m-muted">{r.sku} · {r.category || ""} · per {r.base_unit}</p></div>
-            <div className="text-right"><p className="text-[14px] font-bold tabular-nums" data-testid={`m-price-eff-${r.product_id}`}>{formatCurrency(eff(r))}</p>{eff(r) !== r.global_price && <p className="text-[10px] m-muted line-through tabular-nums">{formatCurrency(r.global_price)}</p>}</div></div>
-          <span className="mt-1 inline-block rounded px-1.5 text-[9.5px] font-bold" style={{ color: fg, background: bg }} data-testid={`m-price-src-${r.product_id}`}>{l}</span>
-        </div>); })}
-      {cid && grid && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-pricelist-empty">Tidak ada produk.</p>}
+      {cust?.id ? <HargaToko key={`${cust.id}|${pt}`} customerId={cust.id} entityId={pt} />
+        : <p className="text-xs m-muted p-2" data-testid="m-pricelist-hint">Pilih pelanggan: harga yang tampil adalah harga yang akan dipakai di keranjang (umum → PT → pelanggan → khusus disetujui).</p>}
     </div>
   );
 }

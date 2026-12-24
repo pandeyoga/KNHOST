@@ -7,7 +7,7 @@ import axios, { API } from "../../../services/apiClient";
 import { computeOrderPreview } from "../../../utils/pricing";
 import KNSelect from "../../../components/KNSelect";
 import SiteSelect from "../../../components/SiteSelect";
-import { productOption, supplierCodesLabel } from "../../../utils/productSearch";   // MD-08
+import { supplierCodesLabel } from "../../../utils/productSearch";   // MD-08
 import DecimalInput from "../../../components/DecimalInput";
 import QtyDual from "../../../components/QtyDual";
 import UomConvertHint from "../../../components/UomConvertHint";
@@ -15,7 +15,8 @@ import useUomConversions from "../../../hooks/useUomConversions";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { parseDecimal } from "../../../utils/decimalInput";
 import POBudgetPanel from "./POBudgetPanel";
-import ProductColorChip, { productColorText } from "../../../components/ProductColorChip";
+import ProductColorChip from "../../../components/ProductColorChip";
+import ProductSelect from "../../../components/ProductSelect";
 import GroupEntityBadge, { GroupEntityNotice, isGroupEntityPartner }
   from "../../../components/GroupEntityBadge";
 
@@ -28,7 +29,7 @@ import GroupEntityBadge, { GroupEntityNotice, isGroupEntityPartner }
 export default function POCreateForm({
   formData, setFormData,
   newItem, setNewItem,
-  products, warehouses, suppliers = [],
+  products, onProductPicked, stage = "", warehouses, suppliers = [],
   onSubmit, onCancel,
   onAddItem, onRemoveItem,
   submitting = false,
@@ -140,8 +141,9 @@ export default function POCreateForm({
     } catch (_) { /* diam: auto-isi opsional */ }
   }
 
-  function handleItemProductSelect(v) {
-    const prod = products.find((p) => p.id === v);
+  function handleItemProductSelect(prod) {
+    const v = prod?.id || "";
+    onProductPicked?.(prod);
     const baseUnit = prod?.base_unit || newItem.unit || "meter";
     // Default grade dari master produk (bisa diganti) — dulu kosong tanpa label,
     // pengguna baru tahu wajib saat "Tambah Item" ditolak.
@@ -268,14 +270,9 @@ export default function POCreateForm({
             <span>Produk</span><span>Qty</span><span>Satuan</span><span>Roll</span><span>Harga</span><span>Disc%</span><span>Grade <span className="text-red-500">*</span></span><span></span>
           </div>
           <div className="grid grid-cols-[1fr_68px_130px_56px_88px_52px_130px_auto] gap-2">
-            <KNSelect data-testid="item-product-select" value={newItem.product_id}
-              onValueChange={handleItemProductSelect}
-              className="field" placeholder="Pilih Produk"
-              options={[
-                { value: "", label: "Pilih Produk" },
-                ...products.map(p => productOption(p, `${p.sku} - ${p.name}${supplierCodesLabel(p)}${productColorText(p, formData.supplier_id) ? ` · ${productColorText(p, formData.supplier_id)}` : ""}`)),
-              ]}
-            />
+            <ProductSelect compact triggerTestId="item-product-select" value={newItem.product_id} label="Pilih Produk"
+              valueName={selProduct ? `${selProduct.sku} - ${selProduct.name}${supplierCodesLabel(selProduct)}` : ""}
+              stage={stage} supplierId={formData.supplier_id} onSelect={handleItemProductSelect} />
             <DecimalInput data-testid="item-qty-input" placeholder="Qty" min={0}
               value={newItem.quantity}
               onChange={(v) => handleItemQtyChange({ target: { value: v } })} />

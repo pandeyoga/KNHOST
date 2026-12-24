@@ -1,12 +1,12 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Search, ShoppingCart, Smartphone, PackageX } from "lucide-react";
 import { MobileProductCard } from "./MobileProductCard";
 import { MobileCartSheet } from "./MobileCartSheet";
 import { DeretanEtalase } from "../PosHighlightStrips";
 import { PosSubstitutesSheet } from "../PosSubstitutesSheet";
 import { formatCurrency } from "../../../utils/formatters";
-import { SupersedeHintList, localSupersedeHints } from "../../../components/SupersedeHint";   // PREP-A
-import { jualReguler } from "../../../utils/variants";   // GRG-BSK-FIX (M11)
+import SupersedeHint from "../../../components/SupersedeHint";   // PREP-A
+import { useKatalog, useSaringanKatalog } from "../../../hooks/useKatalog";
 
 /**
  * F-4a — Mobile POS dedicated.
@@ -24,22 +24,12 @@ export function MobilePOS({
   const [cat, setCat] = useState("all");
   const [substituteFor, setSubstituteFor] = useState(null);
 
-  const products = data?.products || [];
   const customers = data?.customers || [];
-
-  const categories = useMemo(() => {
-    const set = new Set(products.map((p) => p.category).filter(Boolean));
-    return ["all", ...Array.from(set)];
-  }, [products]);
-
-  const q = (search || "").toLowerCase().trim();
-  const filtered = useMemo(() => products.filter((p) => {
-    if (p.superseded_by) return false;   // PREP-A — SKU "digantikan oleh" tidak untuk pesanan baru
-    if (!jualReguler(p)) return false;   // GRG-BSK-FIX (M11) — BS kiloan hanya lewat Pesanan BS
-    if (cat !== "all" && p.category !== cat) return false;
-    if (!q) return true;
-    return [p.name, p.sku, p.color, p.motif, p.category].filter(Boolean).join(" ").toLowerCase().includes(q);
-  }), [products, cat, q]);
+  // G5-D — cari & saring di server, per halaman. SKU "digantikan oleh" (PREP-A) & BS kiloan (M11) tidak tampil (`jual`).
+  const katalog = useKatalog({ pageSize: 20, segar: data, params: { q: (search || "").trim(), jual: true, per: "barang",
+    category: cat === "all" ? "" : cat, customer_id: selectedCustomer?.id || "", entity_id: entityId && entityId !== "all" ? entityId : "" } });
+  const categories = ["all", ...useSaringanKatalog({ customerId: selectedCustomer?.id || "" }).categories];
+  const memuat = loading || (katalog.loading && !katalog.items.length);
 
   const cartCount = cart.reduce((s, it) => s + Number(it.quantity || 0), 0);
   const cartSubtotal = cart.reduce((s, it) => s + Number(it.product?.price || 0) * Number(it.quantity || 0), 0);
@@ -85,26 +75,36 @@ export function MobilePOS({
         {/* Catalog grid */}
         <div className="px-4 pb-28">
           {!loading && <DeretanEtalase entityId={entityId} onAdd={onAdd} />}
-          {loading ? (
+          {memuat ? (
             <div className="grid grid-cols-2 gap-2.5">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="h-56 animate-pulse rounded-xl bg-[#ECEDF0]" />
               ))}
             </div>
-          ) : filtered.length === 0 ? (
+          ) : katalog.error ? (
+            <div role="alert" data-testid="mobile-products-error" className="py-12 text-center text-[13px] text-kn-danger-text">
+              <p>{katalog.error}</p>
+              <button type="button" className="secondary-button mt-2 min-h-[44px]" onClick={katalog.muatUlang}>Coba lagi</button>
+            </div>
+          ) : katalog.items.length === 0 ? (
             <div data-testid="mobile-products-empty" className="flex flex-col items-center gap-2 py-16 text-center text-[#6B6B73]">
-              <SupersedeHintList hints={localSupersedeHints(search, products)} testId="mobile-pos-supersede-hint"
-                pickable={products.filter((p) => !p.superseded_by)} onPick={(t) => setSearch(t.sku)} />
+              <SupersedeHint query={search} testId="mobile-pos-supersede-hint" onPick={(t) => setSearch(t.sku)} />
               <PackageX size={32} className="text-[#C7C7CC]" />
               <p className="text-[13px] font-medium">Tidak ada produk cocok.</p>
               <p className="text-[11.5px]">Coba kata kunci atau kategori lain.</p>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">
-              {filtered.map((p) => (
+              {katalog.items.map((p) => (
                 <MobileProductCard key={p.id} product={p} onAdd={onAdd} onInspect={onInspect} onShowSubstitutes={setSubstituteFor} />
               ))}
             </div>
+          )}
+          {!memuat && katalog.hasMore && (
+            <button type="button" data-testid="mobile-pos-more" disabled={katalog.loading} onClick={katalog.muatLagi}
+              className="secondary-button mt-3 min-h-[44px] w-full justify-center">
+              {katalog.loading ? "Memuat…" : `Muat lebih banyak (${(katalog.total - katalog.items.length).toLocaleString("id-ID")} lagi)`}
+            </button>
           )}
         </div>
 

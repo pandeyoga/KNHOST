@@ -22,6 +22,7 @@ import PantoneFinder, { ColorChip } from "../../components/PantoneFinder";
 import ReferenceGallery from "./ReferenceGallery";
 import axios, { API } from "../../services/apiClient";
 import { apiText, createDesignRequest, dsrMeta, uploadReference } from "./designRequestsApi";
+import PelangganSelect from "../crm/picker/PelangganSelect";
 
 const EMPTY = {
   source: "internal", so_id: "", customer_id: "", category_code: "", design_category_code: "", brief: "",
@@ -50,7 +51,6 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
   const [form, setForm] = useState(() => ({ ...EMPTY, ...(prefill || {}) }));
   const [ownMeta, setOwnMeta] = useState(null);
   const [ownOrders, setOwnOrders] = useState(null);
-  const [customers, setCustomers] = useState(null);
   const meta = metaProp || ownMeta;
   const orders = ordersProp || ownOrders || [];
   const [colors, setColors] = useState([]);
@@ -69,13 +69,6 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
     axios.get(`${API}/sales-orders`, { params: { page: 1, page_size: 50 } })
       .then((r) => setOwnOrders(listOf(r.data))).catch(() => setOwnOrders([]));
   }, [open, ordersProp, ownOrders, form.source]);
-  useEffect(() => {
-    if (!open || customers || form.source !== "customer") return;
-    axios.get(`${API}/customers`).then((r) => setCustomers(listOf(r.data))).catch(() => setCustomers([]));
-  }, [open, customers, form.source]);
-  const customerOptions = [{ value: "", label: "— Pilih pelanggan —" }].concat(
-    (customers || []).map((c) => ({ value: c.id, label: c.name || c.code || c.id })));
-
   const designerOptions = [{ value: "", label: "— Belum ditugaskan (atasan menugaskan nanti) —" }].concat(
     (meta?.designers || []).map((d) => ({ value: d.id, label: d.has_account ? d.name : `${d.name} (belum punya akun)` })));
   const sourceOptions = (meta?.sources || []).map((s) => ({ value: s.id, label: s.label }));
@@ -131,12 +124,11 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
                   className="field" placeholder="Pilih pesanan" searchable />
               </label>
             ) : form.source === "customer" ? (
-              <label className="block">
+              <div className="block">
                 <span className="field-label">Pelanggan</span>
-                <KNSelect data-testid="dsr-customer-select" value={form.customer_id}
-                  onValueChange={(v) => set({ customer_id: v })} options={customerOptions}
-                  className="field" placeholder={customers === null ? "Memuat pelanggan…" : "Pilih pelanggan"} searchable />
-              </label>
+                <PelangganSelect testId="dsr-customer-select" value={form.customer_id} label="Pilih pelanggan"
+                  onSelect={(c) => set({ customer_id: c?.id || "" })} />
+              </div>
             ) : (
               <p className="self-end pb-2 text-[10.5px] text-[#8E8E93]">
                 Pilih “Dari pesanan pelanggan” untuk menautkan permintaan ke SO — pelanggan & nomor pesanan ikut otomatis.

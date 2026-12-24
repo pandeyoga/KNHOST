@@ -367,7 +367,7 @@ export function MobileRndSamples({ focusId }) {
 // diajukan) DIGANTI form desktop `purchasing/PrCreateModal` (keputusan pemilik: form input HP tidak diringkas): pemilih
 // artikel → warna (nama KN / supplier), pemenuhan beli/makloon, roll, lokasi kirim, supplier preferensi (disaring ke yang
 // berkontrak / terdaftar, bisa "Tampilkan semua"), alasan jalur restock, "Langsung ajukan" opsional, total estimasi.
-// Data master dimuat SAMA dengan desktop (`PurchaseRequisitions.loadMasters`: /products, /warehouses, /suppliers;
+// Data master dimuat SAMA dengan desktop (`PurchaseRequisitions.loadMasters`: /warehouses, /suppliers;
 // gagal = daftar kosong) — bedanya hanya waktunya: saat "Buat PR bahan" pertama diketuk (hemat kuota HP).
 const PR_STATUS_TEXT = { approved: "diajukan & langsung disetujui", pending_approval: "diajukan — menunggu persetujuan", draft: "tersimpan sebagai draf" };
 export const prCreatedText = (pr) => `${pr?.number || "PR"} ${PR_STATUS_TEXT[pr?.status] || "tersimpan"}.`;
@@ -398,8 +398,8 @@ function usePrMasters(wanted) {
   const [masters, setMasters] = useState(null);
   useEffect(() => {
     if (!wanted || masters) return;
-    Promise.all(["products", "warehouses", "suppliers"].map((p) => axios.get(`${API}/${p}`).catch(() => ({ data: [] }))))
-      .then(([p, w, s]) => setMasters({ products: list(p.data), warehouses: list(w.data), suppliers: list(s.data) }));
+    Promise.all(["warehouses", "suppliers"].map((p) => axios.get(`${API}/${p}`).catch(() => ({ data: [] }))))
+      .then(([w, s]) => setMasters({ warehouses: list(w.data), suppliers: list(s.data) }));
   }, [wanted, masters]);
   return masters;
 }
@@ -426,7 +426,7 @@ export function MobilePurchaseRequisitions({ focusId, selectedEntity }) {
         <Plus size={16} /> {create && !masters ? "Memuat data PR…" : "Buat PR bahan"}
       </button>
       {create && masters && (
-        <PrCreateModal products={masters.products} warehouses={masters.warehouses} suppliers={masters.suppliers}
+        <PrCreateModal warehouses={masters.warehouses} suppliers={masters.suppliers}
           selectedEntity={selectedEntity} onCancel={() => setCreate(false)}
           onCreated={(pr) => { setCreate(false); setMsg({ ok: true, text: prCreatedText(pr) }); load(); }} />
       )}

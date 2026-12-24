@@ -23,6 +23,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { PRICING_MODES, PPN_MODES } from "./intercoApi";
+import ProductSelect from "../../../components/ProductSelect";
 
 export default function IntercoCreateModal({
   entities = [], currentEntityId = "", onClose, onCreated, canOverride = false, onOpenContract,
@@ -35,7 +36,6 @@ export default function IntercoCreateModal({
   const [defaults, setDefaults] = useState({});
   const [overrideReason, setOverrideReason] = useState("");
   const [items, setItems] = useState([{ product_id: "", quantity: 1, unit_price: "" }]);
-  const [products, setProducts] = useState([]);
   // Keputusan pemilik K-10 (26 Okt) — bawaan TIDAK tercentang: transaksi baru lahir sebagai draf (tanpa jurnal);
   // langsung konfirmasi (post jurnal) harus dipilih sadar. Sama dengan bawaan server (`submit_now=False`).
   const [submitNow, setSubmitNow] = useState(false);
@@ -45,15 +45,6 @@ export default function IntercoCreateModal({
   // PK-12 — satu niat terbit = satu Idempotency-Key: klik ganda / kirim ulang sesudah koneksi putus tidak menerbitkan
   // dokumen kembar dua kali.
   const intent = useIntentKey("ic-trx");
-
-  useEffect(() => {
-    axios.get(`${API}/products`, { params: { limit: 500 } })
-      .then((r) => {
-        const list = Array.isArray(r.data) ? r.data : (r.data.items || []);
-        setProducts(list);
-      })
-      .catch(() => setProducts([]));
-  }, []);
 
   useEffect(() => {
     let batal = false;
@@ -69,11 +60,6 @@ export default function IntercoCreateModal({
       value: e.id,
       label: e.short_name || e.legal_name || e.name || e.id,
     }));
-
-  const prodOptions = products.map((p) => ({
-    value: p.id,
-    label: `${p.sku || ""} · ${p.name || ""}`,
-  }));
 
   const setItem = (i, patch) =>
     setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
@@ -219,12 +205,8 @@ export default function IntercoCreateModal({
             {items.map((it, i) => (
               <div key={i} className="grid grid-cols-12 gap-2 items-start" data-testid={`interco-create-line-${i}`}>
                 <div className="col-span-6">
-                  <KNSelect
-                    value={it.product_id}
-                    onValueChange={(v) => setItem(i, { product_id: v })}
-                    options={prodOptions}
-                    placeholder="Pilih produk"
-                  />
+                  <ProductSelect compact value={it.product_id} label="Pilih produk" triggerTestId={`interco-create-product-${i}`}
+                    onSelect={(p) => setItem(i, { product_id: p.id })} />
                 </div>
                 <input
                   type="number"

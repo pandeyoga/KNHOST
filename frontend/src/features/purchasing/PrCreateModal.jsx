@@ -20,8 +20,10 @@ import { DualName } from "../../components/DualName";
 import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel }
   from "../../components/GroupEntityBadge";
 import { FULFILLMENT_OPTIONS } from "./supplier-items/supplierItemsApi";
+import ProductSelect from "../../components/ProductSelect";
+import { apiErrorText } from "../../utils/apiError";
 
-export default function PrCreateModal({ open = true, products, warehouses, suppliers, selectedEntity, onCancel, onCreated }) {
+export default function PrCreateModal({ open = true, warehouses, suppliers, selectedEntity, onCancel, onCreated }) {
   const [lines, setLines] = useState([]);
   const [siteId, setSiteId] = useState("");
   const [supplierId, setSupplierId] = useState("");
@@ -32,17 +34,21 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [pickProduct, setPickProduct] = useState("");
-  const [pickArticle, setPickArticle] = useState("");
-  const [templates, setTemplates] = useState([]);
+  // G5-D — artikel dicari di server; sesudah dipilih, semua warna/varian artikel itu dimuat untuk langkah 2.
+  const [pickArticle, setPickArticle] = useState(null);
+  const [varian, setVarian] = useState([]);
   const [eligible, setEligible] = useState(null);
   const [showAllSup, setShowAllSup] = useState(false);
-  useEffect(() => {
-    axios.get(`${API}/product-templates`, { params: { limit: 500 } })
-      .then((r) => setTemplates(Array.isArray(r.data) ? r.data : (r.data?.items || []))).catch(() => setTemplates([]));
-  }, []);
-  const active = useMemo(() => products.filter((p) => p.status !== "inactive"), [products]);
-  const articleOptions = useMemo(() => articleOptionsOf(active, templates), [active, templates]);
-  const colorOptions = useMemo(() => colorOptionsOf(active, pickArticle), [active, pickArticle]);
+  const pilihArtikel = async (p) => {
+    setPickArticle(p); setPickProduct(p.id); setVarian([p]); setErr("");
+    if (!p.template_id) return;
+    try {
+      const r = await axios.get(`${API}/products`, { params: { induk: p.template_id, aktif: true, page: 1, page_size: 200 } });
+      const rows = r.data?.items || [];
+      if (rows.length) setVarian(rows.some((x) => x.id === p.id) ? rows : [p, ...rows]);
+    } catch (e) { setErr(apiErrorText(e, "Warna lain dari artikel ini gagal dimuat. Pilih artikelnya lagi.")); }
+  };
+  const colorOptions = useMemo(() => colorOptionsOf(varian), [varian]);
   const lineKey = lines.map((l) => l.product_id).join(",");
   useEffect(() => {
     if (!lineKey) { setEligible(null); return; }
@@ -63,7 +69,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
   const supplierIsGroupEntity = isGroupEntityPartner(selectedSupplier);
 
   function addLine() {
-    const p = products.find((x) => x.id === pickProduct);
+    const p = varian.find((x) => x.id === pickProduct);
     if (!p) return;
     if (lines.some((l) => l.product_id === p.id)) { setErr("Produk sudah ditambahkan."); return; }
     setLines([...lines, {
@@ -73,7 +79,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
       est_price: p.harga_pokok || p.price || 0,
       fulfillment_mode: "purchase",
     }]);
-    setPickProduct(""); setPickArticle(""); setErr("");
+    setPickProduct(""); setPickArticle(null); setVarian([]); setErr("");
   }
   function updLine(i, k, v) { setLines(lines.map((l, idx) => idx === i ? { ...l, [k]: v } : l)); }
   function rmLine(i) { setLines(lines.filter((_, idx) => idx !== i)); }
@@ -127,14 +133,9 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
           <div className="grid gap-1.5">
             <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Tambah Item — pilih artikel, lalu warna</label>
             <div className="grid gap-2 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]">
-              <KNSelect
-                data-testid="pr-article-select"
-                className="form-input"
-                value={pickArticle}
-                onValueChange={(v) => { setPickArticle(v); setPickProduct(""); }}
-                placeholder="1. Pilih artikel (nama KN / nama supplier)"
-                options={articleOptions}
-              />
+              <ProductSelect triggerTestId="pr-article-select" label="1. Pilih artikel (nama KN / nama supplier)" params={{ aktif: true }}
+                value={pickArticle?.id || ""} valueName={pickArticle ? pickArticle.template_name || `${pickArticle.sku} · ${pickArticle.name}` : ""}
+                onSelect={pilihArtikel} />
               <KNSelect
                 data-testid="pr-product-select"
                 className="form-input"
@@ -250,25 +251,9 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
 }
 
 
-/** Opsi artikel (induk): nama KN + nama versi supplier (dari varian) — dicari di kedua versi. */
-function articleOptionsOf(products, templates) {
-  const tplById = Object.fromEntries(templates.map((t) => [t.id, t]));
-  const groups = {};
-  products.forEach((p) => { const k = p.template_id && tplById[p.template_id] ? `t:${p.template_id}` : `p:${p.id}`; (groups[k] = groups[k] || []).push(p); });
-  return Object.entries(groups).map(([k, ps]) => {
-    const t = k.startsWith("t:") ? tplById[k.slice(2)] : null;
-    const sup = [...new Set(ps.map((p) => p.supplier_alias?.name).filter(Boolean))];
-    const kn = t ? `${t.sku_prefix ? `${t.sku_prefix} · ` : ""}${t.name}` : `${ps[0].sku} · ${ps[0].name}`;
-    return { value: k, label: `${kn}${sup.length ? `  —  Supplier: ${sup.slice(0, 2).join(" / ")}` : ""}`,
-      keywords: [...sup, ...ps.flatMap(supplierKeywords), ...ps.map((p) => p.sku)] };
-  }).sort((a, b) => a.label.localeCompare(b.label));
-}
-
 /** Opsi warna (varian) dari artikel terpilih: warna KN + warna versi supplier. */
-function colorOptionsOf(products, article) {
-  if (!article) return [];
-  const ps = article.startsWith("p:") ? products.filter((p) => p.id === article.slice(2)) : products.filter((p) => p.template_id === article.slice(2));
-  return ps.map((p) => {
+function colorOptionsOf(varian) {
+  return varian.map((p) => {
     const kn = p.color_name || p.variant_attrs?.color || p.name;
     const sup = p.supplier_alias?.color;
     return { value: p.id, label: `${kn}${p.variant_attrs?.grade ? ` · grade ${p.variant_attrs.grade}` : ""}${sup ? `  —  Supplier: ${sup}` : ""}  (${p.sku})`,

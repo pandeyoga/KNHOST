@@ -11,6 +11,7 @@ import KNSelect from "../../components/KNSelect";
 import { can } from "../../config/roles";
 import { formatQty } from "../../utils/formatters";
 import { notifySuccess } from "../../utils/feedback";
+import PelangganSelect from "../crm/picker/PelangganSelect";
 
 const fmtDate = (iso) => (iso ? String(iso).slice(0, 10) : "—");
 const fmtRp = (n) => `Rp ${Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 0 })}`;
@@ -34,7 +35,6 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
   const canDecide = can(perms, "design_ownership", "decide");
   const canLink = can(perms, "product", "update");
   const [usage, setUsage] = useState(null);
-  const [customers, setCustomers] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [form, setForm] = useState({ mode: "", customer_id: "", reason: "", template_id: "" });
   const [busy, setBusy] = useState(false);
@@ -46,14 +46,10 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
   useEffect(() => { loadUsage(); }, [loadUsage]);
   useEffect(() => {
     if (!form.mode) return;
-    if ((form.mode === "claim" || form.mode === "customer") && !customers.length) {
-      axios.get(`${API}/customers`, { params: { for_order: true, entity_id: d.entity_id || undefined } })
-        .then((r) => setCustomers(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
-    }
     if (form.mode === "link" && !templates.length) {
-      axios.get(`${API}/product-templates`).then((r) => setTemplates(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
+      axios.get(`${API}/product-templates`, { params: { ringkas: true } }).then((r) => setTemplates(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
     }
-  }, [form.mode, customers.length, templates.length, d.entity_id]);
+  }, [form.mode, templates.length]);
 
   async function run(fn, msg) {
     setBusy(true); setErr("");
@@ -68,7 +64,6 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
   }
   const post = (path, body) => axios.post(`${API}/design-gallery/${d.id}${path}`, body).then((r) => r.data);
   const pending = d.pending_claims || [];
-  const custOpts = customers.map((c) => ({ value: c.id, label: `${c.name}${c.code ? ` · ${c.code}` : ""}` }));
 
   return (
     <div className="grid gap-2" data-testid="design-ownership-panel">
@@ -121,8 +116,8 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
       {["claim", "customer", "white"].includes(form.mode) && (
         <div className="grid gap-2 rounded-lg border border-[#E5E5EA] p-2.5" data-testid="design-ownership-form">
           {form.mode !== "white" && (
-            <KNSelect data-testid="design-ownership-customer" className="field" value={form.customer_id} searchable
-              onValueChange={(v) => setForm({ ...form, customer_id: v })} options={custOpts} placeholder="Pilih pelanggan" />
+            <PelangganSelect testId="design-ownership-customer" value={form.customer_id} label="Pilih pelanggan" wajib
+              daftar={{ for_order: true, ...(d.entity_id ? { entity_id: d.entity_id } : {}) }} onSelect={(c) => setForm({ ...form, customer_id: c.id })} />
           )}
           <input className="field" data-testid="design-ownership-reason" value={form.reason}
             placeholder={form.mode === "claim" ? "Alasan klaim (dibaca Manajer)" : "Alasan keputusan"}

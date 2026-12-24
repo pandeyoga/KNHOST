@@ -1,20 +1,16 @@
 /** ProductPicker — rekomendasi/peruntukan produk (OPSIONAL, boleh lebih dari satu). */
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Package, Search, X } from "lucide-react";
-import { listProductsLite } from "../rndApi";
+import { useDaftarLanjut } from "../../../hooks/useKatalog";
 
 export default function ProductPicker({ value = [], onChange, testId = "design-products" }) {
-  const [all, setAll] = useState([]);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
 
-  useEffect(() => { listProductsLite().then(setAll).catch(() => setAll([])); }, []);
-
+  // G5-D — dicari di server (dulu disaring dari 500 barang pertama).
+  const { items } = useDaftarLanjut({ jalur: "/products", params: { q: q.trim() }, pageSize: 30, aktif: open });
   const chosen = new Set(value.map((p) => p.id));
-  const options = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return all.filter((p) => !chosen.has(p.id) && (!s || `${p.sku} ${p.name}`.toLowerCase().includes(s))).slice(0, 30);
-  }, [all, q, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const options = items.filter((p) => !chosen.has(p.id));
 
   return (
     <div data-testid={testId}>

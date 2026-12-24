@@ -48,9 +48,20 @@ export function SupersedeHintList({ hints = [], pickable = [], onPick, testId = 
   );
 }
 
-/** Versi yang bertanya ke server (pemilih yang datanya TIDAK memuat SKU tergantikan). */
-export default function SupersedeHint({ query, pickable = [], onPick, testId = "supersede-hint" }) {
+/** Versi yang bertanya ke server (pemilih yang datanya TIDAK memuat SKU tergantikan). Tanpa `pickable`, penggantinya
+ *  diperiksa ke server (`GET /products?ids=`, dengan saringan `params` pemilihnya) sebelum boleh dipilih. */
+export default function SupersedeHint({ query, pickable = null, params = null, onPick, testId = "supersede-hint" }) {
   const [hints, setHints] = useState([]);
+  const [boleh, setBoleh] = useState([]);
+  const saring = JSON.stringify(params || {});
+  useEffect(() => {
+    const ids = pickable ? [] : hints.map((h) => h.superseded_by?.id).filter(Boolean);
+    if (!ids.length) { setBoleh([]); return undefined; }
+    let live = true;
+    Promise.resolve(axios.get(`${API}/products`, { params: { ...JSON.parse(saring), ids: ids.join(","), page: 1, page_size: 20 } }))
+      .then((r) => { if (live) setBoleh(r?.data?.items || []); }).catch(() => { if (live) setBoleh([]); });
+    return () => { live = false; };
+  }, [hints, pickable, saring]);
   useEffect(() => {
     const q = String(query || "").trim();
     if (q.length < 2) { setHints([]); return undefined; }
@@ -62,5 +73,5 @@ export default function SupersedeHint({ query, pickable = [], onPick, testId = "
     }, 250);
     return () => { live = false; clearTimeout(t); };
   }, [query]);
-  return <SupersedeHintList hints={hints} pickable={pickable} onPick={onPick} testId={testId} />;
+  return <SupersedeHintList hints={hints} pickable={pickable || boleh} onPick={onPick} testId={testId} />;
 }

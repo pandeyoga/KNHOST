@@ -23,6 +23,7 @@ import { formatDate, formatDateTime } from "../../utils/formatters";   // FIX-8 
 import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
 import { LIVE_TOPICS_WMS } from "../wms/liveWmsTopics";
+import ProductSelect from "../../components/ProductSelect";
 
 const storedPerms = () => { try { return JSON.parse(localStorage.getItem("kn_user") || "null")?.permissions; } catch { return null; } };
 
@@ -30,7 +31,7 @@ const storedPerms = () => { try { return JSON.parse(localStorage.getItem("kn_use
 // istilah sama persis); lencana = StatusBadge (dulu kelas Tailwind per status, tanpa ikon).
 const fmt = new Intl.NumberFormat("id-ID");
 
-export default function CycleCount({ token, warehouses, products, userRole, focusSessionId = "", onFocusConsumed }) {
+export default function CycleCount({ token, warehouses, userRole, focusSessionId = "", onFocusConsumed }) {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -286,7 +287,7 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
                 </div>
 
                 {(selectedSession.status === "open" || selectedSession.roll_count) && !(selectedSession.items || []).length && (
-                  <RollCountPanel key={selectedSession.id} session={selectedSession} canApprove={can(storedPerms(), "inventory", "approve_count")} products={products}
+                  <RollCountPanel key={selectedSession.id} session={selectedSession} canApprove={can(storedPerms(), "inventory", "approve_count")}
                     onChanged={() => { loadSession(selectedSession.id); loadSessions(); }} />
                 )}
 
@@ -295,14 +296,10 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
                   <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-3">
                     <h3 className="text-[13px] font-bold mb-2">Tambah Produk ke Count</h3>
                     <div className="flex gap-2 flex-wrap">
-                      <KNSelect
-                        data-testid="cc-add-product-select"
-                        className="field flex-1 min-w-32"
-                        value={addItem.product_id}
-                        onValueChange={v => setAddItem({...addItem, product_id: v})}
-                        placeholder="Pilih Produk"
-                        options={products.map(p => ({ value: p.id, label: `${p.sku} — ${p.name}` }))}
-                      />
+                      <div className="flex-1 min-w-32">
+                        <ProductSelect compact triggerTestId="cc-add-product-select" value={addItem.product_id} label="Pilih Produk"
+                          onSelect={(p) => setAddItem({ ...addItem, product_id: p.id })} />
+                      </div>
                       {/* FIX-3a (B3b INP-02) — bin dari struktur gudang sesi (terikat id), bukan teks bebas */}
                       <BinSelect data-testid="cc-add-bin-select" warehouseId={selectedSession.warehouse_id} value={addItem.bin_id}
                         onChange={(v) => setAddItem({ ...addItem, bin_id: v })} emptyLabel="Seluruh gudang (tanpa bin)"
