@@ -5,36 +5,44 @@
  * Fase 3 · P4 (D-11) — layar ini kini juga PANEL tab "Margin katalog (HPP/WAC)" di Profitabilitas & Margin
  * (`ProfitabilityView`, layar utama margin). Tautan "Profitabilitas per pelanggan/sales →" dihapus (sudah satu layar);
  * `costing` menjadi alias `profitability` {tab:"katalog"} saat P8 mengaktifkan menu.
+ *
+ * G7-L5 — kartu "Margin rendah" dan "Tanpa biaya" = saringan cepat, jadi barang bermasalah langsung terlihat; pilihan
+ * yang sama ada di bilah daftar bersama kategori.
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, TrendingUp, Search, Layers, AlertTriangle, CircleSlash } from "lucide-react";
+import { AlertTriangle, CircleSlash, Layers, RefreshCw, TrendingUp } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { HelpTip, ListToolbar, MetricRow, SearchInput } from "../../components/ListPageParts";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import usePagedRows from "@/hooks/usePagedRows";
-import { formatCurrency, formatPct, formatQty } from "../../utils/formatters";
-import { MetricRow } from "../../components/ListPageParts";
+import { angkaRp } from "../finance/ReportTable";
+import { formatPct, formatQty } from "../../utils/formatters";
 
 // UAT 24 Okt (audit UI tahap 2) — G1-52/G1-14: warna peringatan hanya di bawah ambang "Margin Rendah" (<15%, sama
 // dengan KPI); dulu 15–29% oranye seolah bermasalah. Persen id-ID ("28%", "12,5%").
 const LOW_MARGIN_PCT = 15;
 
 const SOURCE_LABEL = {
-  roll: "Roll (WAC)", roll_partial: "Roll (parsial)", harga_pokok: "HPP manual", none: "Belum ada cost",
+  roll: "Biaya roll", roll_partial: "Biaya roll (sebagian)", harga_pokok: "Harga pokok diisi manual", none: "Belum ada biaya",
 };
-
-function marginBadge(pct) {
-  if (pct == null) return { cls: "text-[#8E8E93] bg-[#F0F0F2]", label: "—" };
-  const label = formatPct(pct, 1, { trim: true });
-  if (pct < LOW_MARGIN_PCT) return { cls: "text-[#C0392B] bg-[#FCEBEA]", label };
-  return { cls: "text-[#1B7F4B] bg-[#E6F6EC]", label };
-}
+// Barang bermasalah: penyaring yang sama dipakai kartu angka dan pilihan di bilah daftar.
+const MASALAH = {
+  rendah: (r) => r.margin_pct != null && r.margin_pct < LOW_MARGIN_PCT,
+  tanpa: (r) => r.source === "none",
+};
 
 export default function CostingView({ selectedEntity }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
+  const [masalah, setMasalah] = useState("");
+  const [kategori, setKategori] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -53,11 +61,14 @@ export default function CostingView({ selectedEntity }) {
 
   useEffect(() => { load(); }, [load]);
 
+  const kategoris = useMemo(() => [...new Set(rows.map((r) => r.category).filter(Boolean))].sort(), [rows]);
   const view = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return term ? rows.filter((r) => `${r.name} ${r.sku} ${r.category}`.toLowerCase().includes(term)) : rows;
-  }, [rows, q]);
-  const pgView = usePagedRows(view, { pageSize: 25, testId: "costing-pager" });
+    return rows.filter((r) => (!term || `${r.name} ${r.sku} ${r.category}`.toLowerCase().includes(term))
+      && (!kategori || r.category === kategori) && (!masalah || MASALAH[masalah](r)));
+  }, [rows, q, kategori, masalah]);
+  const { pageRows, pager } = usePagedRows(view, { pageSize: 25, testId: "costing-pager" });
+  const disaring = Boolean(q || kategori || masalah);
 
   const summary = useMemo(() => {
     const withMargin = rows.filter((r) => r.margin_pct != null);
@@ -67,84 +78,47 @@ export default function CostingView({ selectedEntity }) {
     return {
       products: rows.length,
       avgMargin: avg,
-      lowMargin: rows.filter((r) => r.margin_pct != null && r.margin_pct < LOW_MARGIN_PCT).length,
-      noCost: rows.filter((r) => r.source === "none").length,
+      lowMargin: rows.filter(MASALAH.rendah).length,
+      noCost: rows.filter(MASALAH.tanpa).length,
     };
   }, [rows]);
 
+  const pilih = (k) => setMasalah((m) => (m === k ? "" : k));
   return (
     <div data-testid="costing-view">
-      {/* Fase 3 · P4 (L-08) — MetricRow baku (nol netral) menggantikan kartu KPI ungu buatan sendiri. */}
-      <div className="mb-3">
-        <MetricRow testId="costing-kpi" items={[
-          { label: "Produk", value: summary.products, icon: Layers },
-          { label: "Rata-rata Margin", value: summary.avgMargin != null ? formatPct(summary.avgMargin, 1, { trim: true }) : "—", icon: TrendingUp, tone: "#1B7F4B" },
-          { label: "Margin Rendah (<15%)", value: summary.lowMargin, icon: AlertTriangle, tone: "#C0392B" },
-          { label: "Tanpa Biaya", value: summary.noCost, icon: CircleSlash, tone: "#B45309" },
-        ]} />
-      </div>
-
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <div className="flex flex-wrap items-center gap-2"><TrendingUp size={16} className="text-[#6B219A]" /><h2 data-testid="costing-title">Margin Katalog & HPP (WAC)</h2></div>
-          <div className="flex items-center gap-2 ml-auto">
-            <div className="relative">
-              <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="costing-search" className="field !pl-7 !py-1 !text-[12px]" placeholder="Cari produk..." value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-            <button data-testid="costing-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-          </div>
-        </div>
-        <div className="section-body">
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="costing-error" />
-          {loading ? (
-            <div className="grid gap-2" data-testid="costing-loading">{[0,1,2,3,4].map((i) => <div key={i} className="h-10 bg-[#F5F5F7] rounded animate-pulse" />)}</div>
-          ) : view.length === 0 ? (
-            <div data-testid="costing-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">Tidak ada produk.</div>
-          ) : (
-            <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-              <table className="w-full min-w-[820px] text-[12px]" data-testid="costing-table">
-                <thead>
-                  <tr className="whitespace-nowrap text-left text-[11px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                    <th className="px-3 py-2">Produk</th>
-                    <th className="px-3 py-2">Kategori</th>
-                    <th className="px-3 py-2 text-right">Stok</th>
-                    <th className="px-3 py-2 text-right">HPP / WAC</th>
-                    <th className="px-3 py-2 text-right">Harga Jual</th>
-                    <th className="px-3 py-2 text-right">Margin Katalog</th>
-                    <th className="px-3 py-2 text-center">Margin %</th>
-                    <th className="px-3 py-2">Sumber</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pgView.pageRows.map((r) => {
-                    const b = marginBadge(r.margin_pct);
-                    return (
-                      <tr key={r.product_id} data-testid={`costing-row-${r.product_id}`} className="border-b border-[#F5F5F7] last:border-0">
-                        <td className="px-3 py-2">
-                          <p className="font-semibold text-[#1C1C1E]">{r.name}</p>
-                          <p className="text-[10px] text-[#9A9BA3] font-mono">{r.sku}</p>
-                        </td>
-                        <td className="px-3 py-2 text-[#3C3C43]">{r.category}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-[#6B6B73]">{formatQty(r.qty_on_hand)} {r.base_unit}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-semibold">{formatCurrency(r.wac)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(r.price)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-semibold">{r.margin_amount != null ? formatCurrency(r.margin_amount) : "—"}</td>
-                        <td className="px-3 py-2 text-center"><span data-testid={`costing-margin-${r.product_id}`} className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${b.cls}`}>{b.label}</span></td>
-                        <td className="px-3 py-2 text-[10px] text-[#6B6B73]">{SOURCE_LABEL[r.source] || r.source}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {/* Audit UI 24 Okt (086 HP): pager dulu <caption> di dalam tabel yang digulir → tombol
-              Sebelumnya/Berikutnya di luar layar. Kini di bawah kotak gulir. */}
-          {!loading && view.length > 25 && <div className="mt-2">{pgView.pager}</div>}
-          <p className="text-[10.5px] text-[#9A9BA3] mt-2">WAC = rata-rata tertimbang biaya roll (termasuk landed cost) per unit, bobot panjang sisa. <b>Margin Katalog</b> = Harga Jual katalog − WAC (belum memperhitungkan diskon/transaksi nyata); margin realisasi per order bisa lebih rendah setelah diskon.</p>
-        </div>
-      </div>
+      <div className="mb-3"><MetricRow testId="costing-kpi" items={[
+        { label: "Semua produk", value: summary.products, icon: Layers, onClick: () => setMasalah(""), active: !masalah },
+        { label: "Rata-rata margin", value: summary.avgMargin != null ? formatPct(summary.avgMargin, 1, { trim: true }) : "—", icon: TrendingUp },
+        { label: `Margin rendah (di bawah ${LOW_MARGIN_PCT}%)`, value: summary.lowMargin, icon: AlertTriangle, tone: "var(--kn-danger-text)", onClick: () => pilih("rendah"), active: masalah === "rendah" },
+        { label: "Belum ada biaya", value: summary.noCost, icon: CircleSlash, tone: "var(--kn-warning-text)", onClick: () => pilih("tanpa"), active: masalah === "tanpa" },
+      ]} /></div>
+      <ListToolbar testId="costing-toolbar" count={loading ? null : `${view.length} produk`}
+        actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="costing-refresh" onClick={load} />}>
+        <SearchInput testId="costing-search" placeholder="Cari nama, SKU, atau kategori" value={q} onChange={setQ} />
+        <FilterSelect testId="costing-masalah" ariaLabel="Keadaan margin" value={masalah} onChange={(v) => setMasalah(v || "")} options={[
+          { key: "", label: "Semua produk" }, { key: "rendah", label: "Margin rendah", count: summary.lowMargin }, { key: "tanpa", label: "Belum ada biaya", count: summary.noCost }]} />
+        {kategoris.length > 1 && <FilterSelect testId="costing-kategori" ariaLabel="Kategori" value={kategori} onChange={(v) => setKategori(v || "")}
+          options={[{ key: "", label: "Semua kategori" }, ...kategoris.map((k) => ({ key: k, label: k }))]} />}
+        <HelpTip label="Margin katalog" text="HPP rata-rata = rata-rata tertimbang biaya roll (termasuk biaya masuk) per satuan, bobot panjang sisa. Margin = harga jual katalog dikurangi HPP rata-rata, belum memperhitungkan diskon atau harga khusus pelanggan. Margin sebenarnya ada di tab Realisasi." />
+      </ListToolbar>
+      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="costing-error" />
+      <ResponsiveTable testId="costing-table" rows={pageRows} rowKey="product_id" rowTestId={(r) => `costing-row-${r.product_id}`} loading={loading}
+        what="produk" filtered={disaring} onReset={() => { setQ(""); setKategori(""); setMasalah(""); }} empty={disaring ? undefined : "Belum ada produk."}
+        columns={[
+          { key: "name", header: "Produk", mobile: "title", lebar: 300, render: (r) => <b>{r.name}</b> },
+          { key: "sku", header: "SKU", mobile: "subtitle" },
+          { key: "category", header: "Kategori", priority: 5 },
+          { key: "qty", header: "Stok", align: "right", priority: 4, render: (r) => `${formatQty(r.qty_on_hand)} ${r.base_unit || ""}` },
+          { key: "wac", header: "HPP rata-rata (Rp)", align: "right", priority: 1, render: (r) => angkaRp(r.wac) },
+          { key: "price", header: "Harga jual (Rp)", align: "right", priority: 2, render: (r) => angkaRp(r.price) },
+          { key: "margin", header: "Margin (Rp)", align: "right", priority: 3, render: (r) => (r.margin_amount != null ? angkaRp(r.margin_amount) : "—") },
+          { key: "pct", header: "Margin", align: "right", mobile: "amount", render: (r) => (
+            <span data-testid={`costing-margin-${r.product_id}`} className={MASALAH.rendah(r) ? "font-bold text-kn-danger-text" : ""}>
+              {r.margin_pct == null ? "—" : formatPct(r.margin_pct, 1, { trim: true })}</span>) },
+          { key: "source", header: "Asal HPP", mobile: "badge", render: (r) => (r.source === "none"
+            ? <StatusBadge tone="warning" icon="alert" label={SOURCE_LABEL.none} /> : SOURCE_LABEL[r.source] || r.source) },
+        ]}
+        footer={pager} />
     </div>
   );
 }

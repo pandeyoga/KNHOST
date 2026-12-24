@@ -463,11 +463,11 @@ async def test_PYT4_U9b_menu_finance_hanya_setoran_dan_pajak(klien, siap):
     bayar_saja["payroll"] = ["pay"]
     dasar = set(nav_allowed_for_perms(bayar_saja))
     assert {"hr-payroll-hub", "hr-payroll-remittances"} <= dasar
-    assert not dasar & {"hr-people", "hr-employees", "hr-payroll-runs", "hr-pay-components", "settings-hr"}
+    assert not dasar & {"hr-people", "hr-employees", "hr-payroll-runs", "hr-pay-components", "hr-pay-inputs", "settings-hr"}
     tambah = set(nav_allowed_for_perms(apply_levels(bayar_saja, {"hr": "view"}))) - dasar
     assert {"hr-people", "hr-employees", "hr-payroll-runs", "settings-hr"} <= tambah
     sdm = set(nav_allowed_for_perms(DEFAULT_PERMISSIONS["finance"]))   # K-SDM-01 — bawaan Finance
-    assert {"hr-people", "hr-employees", "hr-payroll-runs", "hr-pay-components", "settings-hr", "settings-cfg-hr"} <= sdm
+    assert {"hr-people", "hr-employees", "hr-payroll-runs", "hr-pay-components", "hr-pay-inputs", "settings-hr", "settings-cfg-hr"} <= sdm
     r = await klien.get("/api/auth/me", headers=siap["fin"])
     assert r.status_code == 200, r.text
     me = r.json()

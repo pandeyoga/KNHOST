@@ -8,7 +8,7 @@
  *   ]} />
  *
  * `teks` (opsional) = pemicu bertulisan untuk bilah atas (mis. "Aturan pajak"), bukan titik tiga.
- * Butir: key · label · onClick · icon? · bahaya? (merah) · disabled? · title? (alasan bila mati) · testId?; butir kosong/false
+ * Butir: key · label · onClick · icon? · bahaya? (merah) · disabled? · title? (alasan bila mati; tertulis di bawah namanya) · testId?; butir kosong/false
  * dilewati; tanpa butir → tidak tampil. Papan ketik: ↑/↓ pindah butir, Esc menutup.
  */
 import { useRef, useState } from "react";
@@ -43,7 +43,10 @@ export default function RowMenu({ items = [], label = "Aksi lain", teks = "", te
             <button key={it.key} type="button" role="menuitem" data-testid={it.testId} disabled={it.disabled} title={it.title}
               className={`kn-menu-item${it.bahaya ? " kn-menu-bahaya" : ""}`}
               onClick={() => { setBuka(false); it.onClick?.(); }}>
-              {Ikon ? <Ikon size={16} aria-hidden="true" /> : null}<span className="min-w-0">{it.label}</span>
+              {Ikon ? <Ikon size={16} aria-hidden="true" /> : null}
+              <span className="min-w-0">{it.label}
+                {it.disabled && it.title ? <small className="block text-fs-12" data-testid={it.testId ? `${it.testId}-alasan` : undefined}>{it.title}</small> : null}
+              </span>
             </button>
           );
         })}

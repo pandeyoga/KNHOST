@@ -41,7 +41,7 @@ describe("K-SDM-01 — menu Finance", () => {
     const m = menu("finance");
     expect(m.hrd).toEqual(menu("manager").hrd);
     expect(m.hrd["hr-payroll-hub"]).toEqual(expect.arrayContaining(["hr-payroll-runs", "hr-payroll-remittances",
-      "hr-pay-components"]));
+      "hr-pay-components", "hr-pay-inputs"]));
   });
   test("Pengaturan › SDM (K-FIN-01) = Manajer", () => {
     expect(menu("finance")["settings-hub"]["settings-hr"]).toEqual(menu("manager")["settings-hub"]["settings-hr"]);

@@ -101,6 +101,7 @@ test("Tolak: alasan wajib, dikirim di body", async () => {
   mockGet.mockResolvedValue({ data: { items: [PROP], total: 1, page: 1, page_size: 20, has_more: false } });
   mockPost.mockResolvedValue({ data: { status: "rejected" } });
   await mount(<JournalProposalsPanel refreshKey={0} entities={ENTS} />);
+  await click(q("gl-proposal-menu-jprop_1"));                 // G7-L5 — aksi kedua ada di menu baris
   await click(q("gl-proposal-reject-jprop_1"));
   expect(q("jprop-reject-confirm-confirm").disabled).toBe(true);
   await type(q("jprop-reject-confirm-reason"), "Akun salah pilih");

@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import IncentiveSchemeView, { TEKS_SALES_TANPA_IZIN, TEKS_SUMBER_TANPA_IZIN } from "../incentive/IncentiveSchemeView";
 import { TEKS_ARTIKEL_TERPOTONG } from "../incentive/SchemeSimulation";
 import SettingsBrowserAsli from "../settings/config/SettingsBrowser";
+import IncentiveRulesView from "../incentive/IncentiveRulesView";
 import IncentiveSetupView from "../incentive/IncentiveSetupView";
 import LegacySchemeEditor from "../incentive/LegacySchemeEditor";
 import { AppNavProvider } from "../../context/AppNavContext";
@@ -256,7 +257,8 @@ test("KA9 R15 mode Semua PT: tarif Semua PT diubah lewat pop-up yang sama; tarif
   await kirim(host, "rate-form");
   expect(mockPatch).toHaveBeenLastCalledWith("/api/incentive-rates/r_art_all", { data: { per_unit_amount: 3600,
     margin_cap_pct: 40, price_bands: null, price_source_rules: null } });
-  await klik(q(host, "group-rates-delete-r_cat_all"));
+  await klik(q(host, "group-rates-menu-r_cat_all"));
+  await klik(q(document.body, "group-rates-delete-r_cat_all"));
   expect(mockReason.mock.calls[0][0].message).toContain("semua PT");
   expect(mockDelete).toHaveBeenCalledWith("/api/incentive-rates/r_cat_all", { params: { reason: "alasan uji" } });
 });
@@ -267,7 +269,8 @@ test("KA9 R15 Lanjutan: commission.strategy di bagian tertutup (Per SKU); jenjan
     { value: "achievement_tiered", label: "Berjenjang dari pencapaian target" }];
   api({ extra: { "/api/config/explain": { value: "per_sku", entry: { key: "commission.strategy", options: OPSI } } } });
   let host = await mount(<IncentiveSchemeView />);
-  expect(txt(q(host, "scheme-advanced-toggle"))).toContain("Cara menghitung komisi: Per SKU (tarif per barang)");
+  expect(txt(q(host, "scheme-advanced"))).toContain("Cara menghitung komisi");
+  expect(txt(q(host, "scheme-advanced-nilai"))).toBe("Per SKU (tarif per barang)");
   expect(q(host, "scheme-advanced-toggle").getAttribute("aria-expanded")).toBe("false");
   expect(mockSettings.some((o) => (o.includeKeys || []).includes("commission.strategy"))).toBe(false);   // tertutup = belum dimuat
   await klik(q(host, "scheme-advanced-toggle"));
@@ -276,7 +279,8 @@ test("KA9 R15 Lanjutan: commission.strategy di bagian tertutup (Per SKU); jenjan
   expect(lanjut[0].includeKeys).toEqual(["commission.strategy"]);
   expect(lanjut[0].selectedEntity).toBe("ent_kanda");
   expect(q(host, "scheme-advanced").querySelector('[data-testid="cfg-browser-scheme-advanced-cfg"]')).not.toBeNull();
-  expect(txt(q(host, "scheme-advanced-help"))).toContain("Per SKU");
+  await klik(q(host, "scheme-advanced-help"));   // G7-L5 — penjelasan dibuka lewat ikon "?"
+  expect(txt(q(host, "scheme-advanced-help-text"))).toContain("Per SKU");
   expect(mockSettings.map((o) => (o.includeKeys || []).join(",")).join(",")).not.toMatch(/incentive_unit/);
   expect(q(host, "legacy-scheme-editor")).toBeNull();
   expect(q(host, "scheme-rates-strategy")).toBeNull();
@@ -467,8 +471,9 @@ test("KA9 R16 mode Semua PT: bagian 3–5 & Lanjutan tampil pada cakupan aturan 
   mockAsli.pakai = true;
   const host = await mount(<IncentiveSchemeView />, { entity: "all", pick: pilihPt });
   // Lanjutan grup: label opsi registri, bukan kode mentah
-  expect(txt(q(host, "scheme-advanced-toggle"))).toContain("Cara menghitung komisi: Per SKU (tarif per barang)");
-  expect(txt(q(host, "scheme-advanced-toggle"))).not.toContain("per_sku");
+  expect(txt(q(host, "scheme-advanced"))).toContain("Cara menghitung komisi");
+  expect(txt(q(host, "scheme-advanced-nilai"))).toBe("Per SKU (tarif per barang)");
+  expect(txt(q(host, "scheme-advanced"))).not.toContain("per_sku");
   expect(dipanggil("/config/explain")[0][1]).toEqual({ params: { key: "commission.strategy", entity_id: "" } });
   expect(q(host, "scheme-group-readonly")).toBeNull();                 // peran lintas PT (global_write)
   expect(q(host, "scheme-group-rates-card")).not.toBeNull();
@@ -558,7 +563,7 @@ test("KA9 R16 SettingsBrowser tertanam: tanpa kotak cari & pemilih cakupan, test
 test("KA9 Target & Aturan tidak lagi memuat bagian Komisi otomatis (cara lama)", async () => {
   izin({ incentive: ["view", "configure"], sales_force: ["view", "update", "post"] });
   api();
-  const host = await mount(<IncentiveSetupView />);
+  const host = await mount(<><IncentiveSetupView /><IncentiveRulesView /></>);
   expect(q(host, "ins-legacy")).toBeNull();
   expect(q(host, "ins-accrual")).toBeNull();
   expect(txt(host)).not.toContain("Komisi otomatis (cara lama)");

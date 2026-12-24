@@ -1664,7 +1664,7 @@ async def layer_incentive_invariants(db):
         return
     for tag, bad, ok_msg, hint in (
             ("INV-KM-1", bad1, f"INV-KM-1: omzet fakta = pendapatan buku besar ({len(months)} PT-bulan)",
-             "→ Kinerja & Insentif › Target & Aturan › Pencocokan angka menampilkan pesanan penyebabnya"),
+             "→ Kinerja & Insentif › Aturan Insentif › Pencocokan angka menampilkan pesanan penyebabnya"),
             ("INV-KM-2", bad2, f"INV-KM-2: pencairan + kas belum dialokasikan = kwitansi = kas masuk ({len(months)} PT-bulan)",
              "→ periksa kwitansi penyebabnya di Pencocokan angka")):
         if bad:

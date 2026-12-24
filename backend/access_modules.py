@@ -151,7 +151,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["ar_receipt", "tax_invoice", "payment_plan", "penalty", "payment_variance", "credit_profile",
                    "payment_report"],   # LB-T1 — lapor bayar CBD & DP
      "nav": ["keuangan", "ar-aging", "advance-report", "payment-plans", "store-credit", "customers-crm",
-             "akuntansi", "tax-hub", "tax-invoices", "cs-pajak",   # fase 3 · P8: Pajak ada di grup Akuntansi & Pajak
+             "akuntansi", "tax-hub", "tax-invoices", "tax-output-recon", "cs-pajak",   # fase 3 · P8: grup Akuntansi & Pajak
              "settings-hub", "settings-finance", "settings-cfg-finance"]},   # fase 3 · P8 — aturan piutang & pajak
     {"id": "finance_ops", "group": "Keuangan", "label": "Kas, Bank & Kasus Keuangan",
      "description": "Dasbor keuangan, rekening & saldo, transaksi kas, rekonsiliasi bank, kasus uang nyangkut, amandemen.",
@@ -191,7 +191,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "nav": ["hrd", "hr-people", "hr-employees", "hr-org-units", "hr-attendance-hub",
              "hr-attendance", "hr-leave", "hr-overtime", "hr-live-tracking",
              "hr-attendance-setup", "hr-payroll-hub", "hr-payroll-runs", "hr-payslips", "hr-payroll-remittances",
-             "hr-pay-components",   # PY-T1 — tab Komponen & Masukan
+             "hr-pay-components", "hr-pay-inputs",   # PY-T1 — tab Komponen Gaji · Masukan Bulanan (G7-L5)
              "hr-holidays",         # PY-T3 — tab Pengaturan › SDM › Kalender Libur
              "hr-kpi-hub", "cs-kpi",
              # Fase 3 · P8 (P16-K1, D-29) — Shift & Lokasi Absen + aturan SDM di Pengaturan › SDM; KP-T9 — mesin absen
@@ -400,12 +400,13 @@ del _m, _rep, _nav
 
 # ─── KM-T1 — Meja Insentif: modul akses "Kinerja & Insentif" (docs/blueprint/unit/KM-T1.md, "Izin dan peran") ──────
 # Sumber daya `incentive` (target per PT per jenis periode, komponen insentif, definisi angka, pencocokan angka); tab
-# SDM › Kinerja & Insentif › Target & Aturan (`incentive-setup`). Ditaruh sesudah modul SDM & Penggajian (grup sama).
+# SDM › Kinerja & Insentif › Target Sales (`incentive-setup`) · Aturan Insentif (`incentive-rules`). Ditaruh sesudah modul
+# SDM & Penggajian (grup sama).
 MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "hr") + 1, {
     "id": "incentive", "group": "Organisasi", "label": "Kinerja & Insentif",
     "description": "Target omzet dan pencairan per sales per PT (bulan, triwulan, tahun), komponen insentif, definisi "
                    "angka, dan pencocokan omzet dengan buku besar serta pencairan dengan kas masuk.",
-    "resources": ["incentive"], "nav": ["hrd", "hr-kpi-hub", "incentive-setup",
+    "resources": ["incentive"], "nav": ["hrd", "hr-kpi-hub", "incentive-setup", "incentive-rules",
                                         # KM-T2 — tab Capaian (`incentive.view`; kolom margin `incentive.view_margin`)
                                         "incentive-capaian",
                                         # KM-T3 — tab Lembar Insentif (`incentive.prepare` / `incentive.approve`)
@@ -1174,7 +1175,8 @@ VIEW_ACTION_REQUIREMENTS["return-claims"] = [("sales_return", "view")]
 # endpoint utamanya). Menu bersama modul lain (`hrd`, `hr-kpi-hub`, `settings-hub`) tidak diberi syarat.
 PYT4_HR_SCREENS = ("hr-people", "hr-employees", "hr-org-units", "hr-attendance-hub", "hr-attendance", "hr-leave",
                    "hr-overtime", "hr-live-tracking", "hr-attendance-setup", "hr-payroll-runs", "hr-payslips",
-                   "hr-pay-components", "hr-holidays", "cs-kpi", "settings-hr", "settings-attendance-devices")
+                   "hr-pay-components", "hr-pay-inputs", "hr-holidays", "cs-kpi", "settings-hr",
+                   "settings-attendance-devices")
 for _v in PYT4_HR_SCREENS:
     VIEW_ACTION_REQUIREMENTS[_v] = [("hr", _a) for _a in full_actions("hr")]
 # `settings-cfg-hr` juga dibuka pemegang `settings` (KF-T1, `VIEW_RESOURCE_OVERRIDES`).

@@ -44,7 +44,11 @@ jest.mock("../../components/KNMonthPicker", () => ({
   default: (p) => <input data-testid={p["data-testid"]} value={p.value || ""} onChange={(e) => p.onChange?.(e.target.value)} />,
   formatPeriodId: (v) => v,
 }));
-jest.mock("../../components/PaginationBar", () => (p) => <div data-testid={p.testId}>{p.total}</div>);
+jest.mock("../../components/PaginationBar", () => ({
+  __esModule: true,
+  default: (p) => <div data-testid={p.testId}>{p.total}</div>,
+  propHalaman: (h) => ({ page: h.page, total: h.total }),
+}));
 
 /* eslint-disable import/first */
 import ARAgingDetail from "../finance/ARAgingDetail";
@@ -222,7 +226,7 @@ test("Faktur Keluaran: nomor pesanan membuka pratinjau (tak pindah layar); rinci
   await click(q("fkt-source-f1"));
   expect(preview).toHaveBeenLastCalledWith({ docType: "sales_order", docId: "so1", number: "SO-1", entityId: "ent_ksc" });
   expect(openDocument).not.toHaveBeenCalled();
-  await click(q("fkt-detail-f1"));
+  await click(q("fkt-row-f1"));                                         // G7-L5 — klik baris = rincian
   const lines = norm(q("fkt-detail-lines").textContent);
   expect(lines).toContain("Katun A");
   expect(lines).toContain("KA-01");

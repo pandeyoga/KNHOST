@@ -5,8 +5,10 @@
 //    karyawan, PT, kirim ber-Idempotency-Key; Batalkan meminta alasan.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import PayComponentsView, { alasanTambahKomponen, alasanTambahMasukan, galatKomponen, galatMasukan, INPUT_STATUS,
-  TEKS_SEMUA_PT } from "../hr/PayComponentsView";
+import PayComponentsView from "../hr/PayComponentsView";
+import PayInputsView from "../hr/PayInputsView";
+import { alasanTambahKomponen, alasanTambahMasukan, galatKomponen, galatMasukan, INPUT_STATUS,
+  TEKS_SEMUA_PT } from "../hr/payComponentUtils";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import { setAccessContext } from "../../config/roles";
@@ -31,7 +33,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const ENT = [{ id: "ent_kanda", legal_name: "CV Kanda", short_name: "Kanda" }];
-const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+// G7-L5 — rincian dan menu aksi tampil di jendela (di luar pohon layar), jadi dicari juga di badan halaman.
+const q = (host, id) => document.body.querySelector(`[data-testid="${id}"]`);
 async function settle() { for (let i = 0; i < 6; i += 1) await act(async () => {}); }
 async function mount(el, { entity = "ent_kanda" } = {}) {
   const host = document.createElement("div");
@@ -93,29 +96,28 @@ describe("aturan murni", () => {
   test("status masukan: empat status, tiap status berikon dan berteks", () => {
     expect(Object.keys(INPUT_STATUS)).toEqual(["pending", "approved", "used", "cancelled"]);
     expect(Object.values(INPUT_STATUS).map((s) => s.label)).toEqual(["Menunggu disahkan", "Disahkan", "Terpakai", "Dibatalkan"]);
-    Object.values(INPUT_STATUS).forEach((s) => expect(s.Icon).toBeTruthy());
+    Object.values(INPUT_STATUS).forEach((s) => expect(s.icon).toBeTruthy());
   });
 });
 
-describe("Komponen & Masukan", () => {
+describe("Komponen Gaji · Masukan Bulanan", () => {
   beforeEach(() => setAccessContext({ role: "admin" }));
 
-  test("tabel komponen: kolom spesifikasi, kolom aksi lekat kanan, tanda belum dipakai tertulis", async () => {
+  test("tabel komponen: satu baris per komponen, arti tanda tersedia, rincian lengkap saat baris dibuka", async () => {
     api();
     const { host } = await mount(<PayComponentsView />);
     const heads = [...q(host, "paycomp-table").querySelectorAll("thead th")].map((th) => th.textContent);
-    // Sepuluh isian spesifikasi dalam 7 kolom (+ Aksi) supaya tabel muat di kartu pada 1024 px.
-    expect(heads).toEqual(["Kode", "Nama", "Jenis · cara hitung", "Kena pajak", "Dasar BPJS · lembur · diprorata*", "Akun",
-      "Aktif", "Aksi"]);
+    expect(heads).toEqual(["Nama di slip", "Jenis", "Cara hitung", "Kena pajak", "Ikut dasar", "Akun", "Status", "Aksi"]);
     expect(q(host, "paycomp-row-GAJI_POKOK").textContent).toContain("Tetap bulanan");
-    expect(q(host, "paycomp-flags-GAJI_POKOK").textContent).toBe("Dasar BPJS · Dasar lembur");
+    expect(q(host, "paycomp-flags-GAJI_POKOK").textContent).toBe("Dasar BPJS, Dasar lembur");
     expect(q(host, "paycomp-flags-BONUS").textContent).toBe("—");
-    expect(q(host, "paycomp-table").querySelector("thead th:last-child").className).toContain("col-sticky-end");
-    expect(q(host, "paycomp-table").className).toContain("head-wrap");
     // PY-T3 — tanda Dasar BPJS, Dasar lembur, Diprorata kini dipakai hitungan gaji: keterangan "belum dipakai" dicabut.
-    expect(q(host, "paycomp-unused-note").textContent).not.toMatch(/belum dipakai/);
-    expect(q(host, "paycomp-unused-note").textContent).toMatch(/Diprorata = dibagi/);
-    expect(q(host, "paycomp-row-GAJI_POKOK").textContent).toContain("Bawaan");
+    await click(q(host, "paycomp-unused-note"));
+    expect(host.textContent).not.toMatch(/belum dipakai/);
+    expect(host.textContent).toMatch(/Diprorata = dibagi/);
+    await click(q(host, "paycomp-row-GAJI_POKOK"));
+    expect(q(host, "paycomp-detail").textContent).toContain("GAJI_POKOK, komponen bawaan");
+    expect(q(host, "paycomp-detail-edit")).toBeTruthy();
     expect(q(host, "paycomp-add").disabled).toBe(false);
   });
 
@@ -125,12 +127,15 @@ describe("Komponen & Masukan", () => {
     expect(q(host, "paycomp-add").disabled).toBe(true);
     expect(q(host, "paycomp-add-why").textContent).toBe(TEKS_SEMUA_PT);
     expect(q(host, "paycomp-all-pt")).toBeTruthy();
-    expect(q(host, "payinput-add").disabled).toBe(true);
+    document.body.innerHTML = "";
+    const masukan = await mount(<PayInputsView />, { entity: "all" });
+    expect(q(masukan.host, "payinput-add").disabled).toBe(true);
+    expect(q(masukan.host, "payinput-add-why").textContent).toBe(TEKS_SEMUA_PT);
   });
 
   test("masukan kosong: satu kalimat kosong", async () => {
     api({ items: [] });
-    const { host } = await mount(<PayComponentsView />);
+    const { host } = await mount(<PayInputsView />);
     expect(q(host, "payinput-empty").textContent).toBe("Belum ada masukan untuk periode ini.");
   });
 
@@ -138,7 +143,7 @@ describe("Komponen & Masukan", () => {
     api();
     mockConfirm.mockResolvedValue(true);
     mockPost.mockResolvedValue({ data: { ...INP, status: "approved" } });
-    const { host } = await mount(<PayComponentsView />);
+    const { host } = await mount(<PayInputsView />);
     expect(q(host, "payinput-status-pinp_1").textContent).toBe("Menunggu disahkan");
     expect(q(host, "payinput-status-pinp_1").querySelector("svg")).toBeTruthy();
     await click(q(host, "payinput-approve-pinp_1"));
@@ -154,7 +159,8 @@ describe("Komponen & Masukan", () => {
   test("Batalkan meminta alasan; tanpa alasan tidak dikirim", async () => {
     api();
     mockReason.mockResolvedValue(null);
-    const { host } = await mount(<PayComponentsView />);
+    const { host } = await mount(<PayInputsView />);
+    await click(q(host, "payinput-menu-pinp_1"));
     await click(q(host, "payinput-cancel-pinp_1"));
     expect(mockReason).toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();
@@ -171,7 +177,7 @@ describe("K-SDM-01 — nominal masukan gaji ditulis cara orang Indonesia", () =>
   };
   test("\"8.000.000,00\" terbaca Rp 8.000.000 (bukan 800 juta); minus penyesuaian tidak bermerah", async () => {
     api({ items: [] });
-    const { host } = await mount(<PayComponentsView />);
+    const { host } = await mount(<PayInputsView />);
     await click(q(host, "payinput-add"));
     const amt = q(document.body, "payinput-form-amount");
     expect(amt).toBeTruthy();

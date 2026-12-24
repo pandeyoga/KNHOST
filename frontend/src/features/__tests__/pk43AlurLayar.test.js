@@ -11,7 +11,8 @@ import { ViewPresetProvider } from "../../context/ViewPresetContext";
 import { setAccessContext } from "../../config/roles";
 import IntercoSettlementModal from "../finance/interco/IntercoSettlementModal";
 import ARAgingDetail from "../finance/ARAgingDetail";
-import { SectionBlock, BsLine } from "../finance/FinancialStatementsParts";
+import ReportTable from "../finance/ReportTable";
+import { barisLabaRugi, barisNeraca } from "../finance/FinancialStatementsParts";
 import GeneralLedger from "../finance/GeneralLedger";
 import JournalDetailModal from "../finance/JournalDetailModal";
 import ClosingChecklistPanel, { checkValueText, checklistSummary, checklistWarnings, intercoValueText } from "../finance/ClosingChecklistPanel";
@@ -214,15 +215,17 @@ test("U15 (b) — pemberitahuan sukses form kwitansi tampil di rincian", async (
 // ── Telusur laporan → buku besar → jurnal → dokumen ───────────────────────────────────────────────────────────────
 test("Telusur — baris akun Laba-Rugi/Neraca menjadi tautan; tanpa onLine tetap teks", async () => {
   const onLine = jest.fn();
-  const r = await mount(<table><tbody>
-    <SectionBlock section={{ key: "opex", label: "Beban", total: 70, lines: [{ code: "6-2000", name: "Beban Sewa", amount: 70 }] }}
-      onLine={onLine} />
-    <BsLine line={{ code: "1-1100", name: "Kas", amount: 5 }} isComp={false} />
-  </tbody></table>);
+  const kolom = [{ key: "nilai", header: "Jumlah (Rp)" }];
+  const r = await mount(<>
+    <ReportTable testId="lr" kolom={kolom} onAkun={onLine} rows={barisLabaRugi({ sections: [
+      { key: "opex", label: "Beban", total: 70, lines: [{ code: "6-2000", name: "Beban Sewa", amount: 70 }] }] })} />
+    <ReportTable testId="nr" kolom={kolom} rows={barisNeraca({ assets: { sections: [
+      { key: "cur", label: "Aset Lancar", total: 5, lines: [{ code: "1-1100", name: "Kas", amount: 5 }] }] } })} />
+  </>);
   const a = q(r.host, "fs-line-6-2000");
   expect(a.getAttribute("title")).toBe("Lihat mutasi akun ini");
   await click(a);
-  expect(onLine).toHaveBeenCalledWith("6-2000");
+  expect(onLine.mock.calls[0][0]).toBe("6-2000");
   expect(q(r.host, "fs-line-1-1100")).toBeNull();
   expect(q(r.host, "fs-bs-line-1-1100").textContent).toContain("Kas");
 });
@@ -336,7 +339,7 @@ test("Daftar periksa — ringkasan, status ikon + teks, nilai antar-PT, Buka mem
   const sus = q(r.host, "closing-check-suspense_nol-status");
   expect(sus.textContent).toContain("Harus diselesaikan");
   expect(sus.querySelector("svg")).not.toBeNull();
-  expect(sus.className).toContain("status-pill");
+  expect(sus.className).toContain("kn-badge");
   expect(q(r.host, "closing-check-periode_berakhir-status").textContent).toContain("Beres");
   expect(q(r.host, "closing-check-posting_gagal-status").textContent).toContain("Perlu dilihat");
   expect(q(r.host, "closing-check-gaji-status").textContent).toContain("Tidak terbaca");
@@ -447,8 +450,8 @@ test("Telusur — kembali dari dokumen sumber membuka buku besar dengan preset y
   expect(out.current.viewPreset).toMatchObject({ view: "general-ledger", ...preset });
 });
 
-// ── Tutup Buku: daftar periksa dimuat bersama Pratinjau; butir peringatan ikut di konfirmasi ─────────────────────────
-test("Tutup Buku — Pratinjau memuat daftar periksa; konfirmasi menyebut butir 'perlu dilihat'", async () => {
+// ── Tutup Buku: daftar periksa langsung tampil (G7-L5); butir peringatan ikut di konfirmasi ─────────────────────────
+test("Tutup Buku — daftar periksa langsung tampil sebagai langkah pertama; konfirmasi menyebut butir 'perlu dilihat'", async () => {
   const PV = { period_label: "Oktober 2026", period_ended: true, can_close: true, net_income: 0, residual_net_income: 0,
     revenue_total: 0, expense_total: 0, closing_lines: [], suspense_balance: 0, suspense_warning: false };
   const DATA = { ...CEKLIS, can_close: true, items: CEKLIS.items.filter((it) => it.status !== "blocking") };
@@ -459,7 +462,8 @@ test("Tutup Buku — Pratinjau memuat daftar periksa; konfirmasi menyebut butir 
   const r = await mount(<AppNavProvider role="admin" onNavigateTo={() => {}} onOpenDocument={() => {}}>
     <ClosingView selectedEntity="ent_ksc" entities={ENTS} currentUser={admin} />
   </AppNavProvider>);
-  expect(q(r.host, "closing-checklist")).toBeNull();
+  expect(q(r.host, "closing-checklist")).not.toBeNull();          // tanpa menekan Pratinjau
+  expect(q(r.host, "closing-preview")).toBeNull();
   await click(q(r.host, "closing-preview-btn"));
   const call = mockGet.mock.calls.find(([u]) => u === "/api/finance/closing/checklist");
   expect(call[1].params).toMatchObject({ entity_id: "ent_ksc", period_type: "month" });

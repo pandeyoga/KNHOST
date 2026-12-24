@@ -168,7 +168,8 @@ test("Store credit & Faktur Pajak: pop-up baku; saringan status Faktur = FilterC
   const { host: h3 } = await mount(<TaxInvoices currentUser={{ role: "admin", permissions: { tax_invoice: ["*"] } }} />);
   expect(q(h3, "fkt-filter").value).toBe("all");                // saringan status = dropdown (dulu chip aktif)
   expect(h3.querySelector(".tab-bar")).toBeNull();
-  await click(q(h3, "fkt-cancel-f1"));
+  await click(q(h3, "fkt-menu-f1"));                            // G7-L5 — aksi lain = satu menu
+  await click(document.body.querySelector('[data-testid="fkt-cancel-f1"]'));
   expectStdDialog(h3, "fkt-modal");
   expect(q(h3, "fkt-modal-submit").className).toMatch(/danger-button/);
   await click(q(h3, "fkt-modal-submit"));                       // alasan kosong → galat DI DALAM pop-up
@@ -355,7 +356,7 @@ test("Konsolidasi (G1-33): entri eliminasi basi → peringatan jumlah + total, t
   expect(box).not.toBeNull();
   expect(box.textContent).toMatch(/2 entri eliminasi otomatis antar-PT sudah basi/);
   expect(q(host, "cons-stale-elims-total").textContent).toMatch(/6\.990\.114/);
-  expect(q(host, "cons-stale-elims-split").textContent).toMatch(/1 entri tanpa jurnal.*Sinkron Antar-PT/);
+  expect(q(host, "cons-stale-elims-split").textContent).toMatch(/1 entri tanpa jurnal.*Hitung ulang dari transaksi antar-PT/);
   expect(q(host, "cons-stale-elims-split").textContent).toMatch(/1 entri jurnal transaksinya MASIH ada/);
   expect(q(host, "cons-stale-elims-list").textContent).not.toMatch(/Auto G-6/);   // kode fase dibersihkan
   expect(box.querySelector("button")).toBeNull();                                  // tanpa tombol hapus

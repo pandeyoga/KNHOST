@@ -334,7 +334,7 @@ export default function EmployeeCompensationSection({ employee, currentUser, onC
             </fieldset>
             <div className="sm:col-span-2"><label className="field-label">Alasan <span className="req">*</span></label>
               <input data-testid="emp-comp-form-reason" className="field" value={compForm.reason} onChange={(e) => ubahKomp({ reason: e.target.value })} placeholder="Contoh: kenaikan tahunan sesuai SK direksi" /></div>
-            <p className="sm:col-span-2 text-fs-12 text-kn-text-2">Berlaku mundur ke bulan yang gajinya sudah dibayar? Selisihnya dibuat sebagai masukan Rapel bulan ini (menunggu disahkan di Komponen & Masukan).</p>
+            <p className="sm:col-span-2 text-fs-12 text-kn-text-2">Berlaku mundur ke bulan yang gajinya sudah dibayar? Selisihnya dibuat sebagai masukan Rapel bulan ini (menunggu disahkan di Masukan Bulanan).</p>
           </div>
         )}
       </FormModal>

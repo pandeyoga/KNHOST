@@ -19,6 +19,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, require_any_permission, current_user, audit
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
+from pagination import is_paged, paged_with_counts
 from services import hr_payroll_service as pay
 from services import hr_service
 from services.hr_payroll_pdf import payslip_pdf_bytes
@@ -119,6 +120,8 @@ async def list_payroll_runs(request: Request, entity_id: Optional[str] = Query(N
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("hr_payroll_runs", {}, ctx, entity_id)
+    if is_paged(request):          # G7-L5 — satu halaman + `counts` per status; tanpa `page` tetap array seperti dulu
+        return await paged_with_counts(request, db.hr_payroll_runs, scope, ("number", "period"), status or "", sort_field="period")
     return await pay.list_runs(scope, status)
 
 
@@ -541,6 +544,9 @@ async def list_payslips(request: Request, entity_id: Optional[str] = Query(None)
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("hr_payslips", {}, ctx, entity_id)
+    if is_paged(request):          # G7-L5 — satu halaman, `q` = nama karyawan, nomor slip, atau periode
+        scope = {**scope, **({"period": period} if period else {}), **({"employee_id": employee_id} if employee_id else {})}
+        return await paged_with_counts(request, db.hr_payslips, scope, ("employee_name", "number", "period"), sort_field="period")
     return await pay.list_payslips(scope, period, employee_id)
 
 

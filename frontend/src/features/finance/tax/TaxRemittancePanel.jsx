@@ -10,12 +10,14 @@
  * buat mati dengan alasan tertulis). Kartu kewajiban per jenis = angka buku besar masa itu (bantuan isi nominal; selisih
  * boleh dan ditampilkan) dan bisa diklik untuk menyaring daftar. Akun hutang yang belum dipetakan ditulis di kartu
  * ("posting akan ditolak") dengan tautan ke Pemetaan Akun. Konfirmasi uang menyebut nominal dan PT (`02` N5); kirim
- * berkunci (`02` N4); rincian = pop-up `DetailModal` (pola UI §1 butir 6).
+ * berkunci (`02` N4); rincian = pop-up (pola UI §1 butir 6).
+ * G7-L5: kartu per jenis pajak → satu tabel kewajiban (klik baris = saring setorannya); aksi baris = satu tombol + menu.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Ban, FileText, HandCoins, Paperclip, Pencil, Send, Trash2 } from "lucide-react";
+import { Ban, FileText, Paperclip, Pencil, Plus, Trash2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import DetailModal from "../../../components/DetailModal";
+import Button from "../../../components/Button";
+import DetailPopup from "../../../components/DetailPopup";
 import EmptyState from "../../../components/EmptyState";
 import StatusBadge from "../../../components/StatusBadge";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -23,6 +25,10 @@ import FilterSelect from "../../../components/FilterSelect";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNPager from "../../../components/KNPager";
+import ListToolbar from "../../../components/ListToolbar";
+import OkNotice from "../../../components/OkNotice";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import RowMenu from "../../../components/RowMenu";
 import KNSelect from "../../../components/KNSelect";
 import MoneyInput from "../../../components/MoneyInput";
 import MediaLightbox from "../../../components/MediaLightbox";
@@ -51,34 +57,35 @@ function LencanaSetor({ doc, testId }) {
   return <StatusBadge status={doc.status} tone={st.tone} icon={st.icon} label={st.label} testId={testId} />;
 }
 
-function KartuKewajiban({ item, aktif, onSaring, canMap, onMap }) {
-  const siap = item.akun_siap;
-  const lunas = siap && Math.abs(Number(item.sisa) || 0) <= 0.005;
+/** Kewajiban per jenis pajak menurut buku besar; klik baris menyaring daftar setoran di bawahnya. */
+function TabelKewajiban({ items, jenis, onSaring, canMap, onMap }) {
+  const siap = (fn) => (it) => (it.akun_siap ? fn(it) : "—");
+  const lunas = (it) => Math.abs(Number(it.sisa) || 0) <= 0.005;
   return (
-    <div className={`section-card section-pad ${aktif ? "ring-2 ring-kn-action" : ""}`} data-testid={`setor-card-${item.jenis}`}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-fs-14 font-semibold text-kn-text"><HandCoins size={15} aria-hidden="true" />{item.nama}</h3>
-        <button type="button" className="link-button text-fs-12" data-testid={`setor-card-${item.jenis}-saring`}
-          onClick={() => onSaring(aktif ? "semua" : item.jenis)}>{aktif ? "Semua jenis" : "Lihat setoran"}</button>
-      </div>
-      {siap ? (
-        <dl className="grid grid-cols-3 gap-2 text-fs-12">
-          <div><dt className="text-kn-text-2">Kewajiban (buku besar)</dt><dd className="text-fs-14 font-semibold tabular-nums" data-testid={`setor-card-${item.jenis}-kewajiban`}>{rpSen(item.kewajiban)}</dd></div>
-          <div><dt className="text-kn-text-2">Sudah disetor</dt><dd className="text-fs-14 font-semibold tabular-nums" data-testid={`setor-card-${item.jenis}-disetor`}>{rpSen(item.disetor)}</dd></div>
-          <div><dt className="text-kn-text-2">Sisa</dt><dd className={`text-fs-14 font-semibold tabular-nums ${lunas ? "text-kn-success-text" : "text-kn-warning-text"}`} data-testid={`setor-card-${item.jenis}-sisa`}>{rpSen(item.sisa)}</dd></div>
-        </dl>
-      ) : (
-        <p className="flex items-start gap-1.5 text-fs-12 text-kn-warning-text" data-testid={`setor-card-${item.jenis}-belum`}>
-          <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>Akun {item.akun_label} belum diatur untuk PT ini — posting setor {item.nama} akan ditolak.
-            {canMap && <> <button type="button" className="link-button" data-testid={`setor-card-${item.jenis}-map`} onClick={onMap}>Atur di Pemetaan Akun</button></>}</span>
-        </p>
-      )}
-      {siap && item.akun_masalah && (   // putaran 1 — I-1/I-2: akun terpetakan tetapi posting akan ditolak
-        <p className="mt-1 flex items-start gap-1.5 text-fs-12 text-kn-warning-text" data-testid={`setor-card-${item.jenis}-masalah`}>
-          <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{item.akun_masalah}</span></p>)}
-      {siap && item.akun_bersama && <p className="mt-1 text-fs-12 text-kn-text-2">Akun {item.akun_kode} dipakai bersama jenis lain: sisa = kewajiban akun − semua setorannya.</p>}
-    </div>
+    <ResponsiveTable testId="setor-cards" rows={items} rowKey="jenis" rowTestId={(it) => `setor-card-${it.jenis}`} activeKey={jenis}
+      onRowClick={(it) => onSaring(jenis === it.jenis ? "semua" : it.jenis)}
+      columns={[
+        { key: "nama", header: "Jenis pajak", mobile: "title", render: (it) => <b className="text-kn-action" data-testid={`setor-card-${it.jenis}-saring`}>{it.nama}</b> },
+        { key: "kewajiban", header: "Kewajiban (buku besar)", align: "right",
+          render: siap((it) => <span data-testid={`setor-card-${it.jenis}-kewajiban`}>{rpSen(it.kewajiban)}</span>) },
+        { key: "disetor", header: "Sudah disetor", align: "right", render: siap((it) => <span data-testid={`setor-card-${it.jenis}-disetor`}>{rpSen(it.disetor)}</span>) },
+        { key: "sisa", header: "Sisa", align: "right", mobile: "amount",
+          render: siap((it) => <b className={lunas(it) ? "text-kn-success-text" : "text-kn-warning-text"} data-testid={`setor-card-${it.jenis}-sisa`}>{rpSen(it.sisa)}</b>) },
+        { key: "ket", header: "Keterangan", wrap: true, lebar: 380, mobile: "subtitle", render: (it) => {
+          if (!it.akun_siap) {
+            return (
+              <span className="text-kn-warning-text" data-testid={`setor-card-${it.jenis}-belum`}>
+                Akun {it.akun_label} belum diatur untuk PT ini — posting setor {it.nama} akan ditolak.
+                {canMap && <> <button type="button" className="link-button" data-testid={`setor-card-${it.jenis}-map`}
+                  onClick={(e) => { e.stopPropagation(); onMap(); }}>Atur di Pemetaan Akun</button></>}
+              </span>
+            );
+          }
+          // putaran 1 — I-1/I-2: akun terpetakan tetapi posting akan ditolak
+          if (it.akun_masalah) return <span className="text-kn-warning-text" data-testid={`setor-card-${it.jenis}-masalah`}>{it.akun_masalah}</span>;
+          return it.akun_bersama ? `Akun ${it.akun_kode} dipakai bersama jenis lain: sisa sudah dikurangi semua setorannya.` : null;
+        } },
+      ]} />
   );
 }
 
@@ -131,11 +138,8 @@ function RincianSetor({ doc, pt, canCreate, onClose, onChanged }) {
   };
 
   return (
-    <DetailModal open onClose={onClose} size="md" framed label={`Setor pajak ${doc.number}`} testId="setor-detail">
-      <div className="mb-2 flex flex-wrap items-center gap-2 pr-6">
-        <h3 className="font-mono text-fs-16 font-semibold text-kn-text">{doc.number}</h3>
-        <LencanaSetor doc={doc} testId="setor-detail-status" />
-      </div>
+    <DetailPopup open onClose={onClose} maxWidth="max-w-2xl" title={doc.number} subtitle="Setor pajak" testId="setor-detail"
+      badges={<LencanaSetor doc={doc} testId="setor-detail-status" />}>
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="setor-detail-error" />
       <dl className="divide-y divide-kn-divider">
         <Baris label="PT">{pt}</Baris>
@@ -191,7 +195,7 @@ function RincianSetor({ doc, pt, canCreate, onClose, onChanged }) {
         )}
       </div>
       {lihat >= 0 && <MediaLightbox items={attItems} index={lihat} onClose={() => setLihat(-1)} testId="setor-att-lightbox" />}
-    </DetailModal>
+    </DetailPopup>
   );
 }
 
@@ -335,87 +339,60 @@ export default function TaxRemittancePanel({ period }) {
 
   return (
     <div className="space-y-3" data-testid="setor-panel">
-      {msg && <div className="notice-bar success" data-testid="setor-msg"><span className="text-fs-12">{msg}</span><button type="button" className="icon-button" aria-label="Tutup" onClick={() => setMsg("")}>×</button></div>}
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="setor-msg" />
       {!canWrite ? (
-        <div className="section-card section-pad text-fs-13 text-kn-text-2" data-testid="setor-all-pt">
-          Kewajiban dan setor pajak dihitung per PT. {TEKS_SEMUA_PT} di pemilih PT (kanan atas) untuk melihatnya.</div>
+        <EmptyState testId="setor-all-pt" title="Pilih satu PT dulu." text={`Kewajiban dan setor pajak dihitung per PT. ${TEKS_SEMUA_PT} di pemilih PT (kanan atas) untuk melihatnya.`} />
       ) : kewState === "loading" ? (
-        <div className="section-card section-pad text-fs-13 text-kn-text-2" role="status" data-testid="setor-kew-loading">Memuat kewajiban…</div>
+        <EmptyState kind="loading" compact what="kewajiban" testId="setor-kew-loading" />
       ) : kewState === "error" ? (
         <ErrorNotice testId="setor-kew-error" message={`Kewajiban tidak bisa dimuat. ${kewErr}`.trim()} onRetry={loadKew} />
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3" data-testid="setor-cards">
-          {keItems.map((it) => (
-            <KartuKewajiban key={it.jenis} item={it} aktif={jenis === it.jenis} canMap={!!canOpen?.("gl-account-mappings")}
-              onMap={() => go?.("gl-account-mappings")} onSaring={(k) => { setJenis(k); setPage(1); }} />
-          ))}
-        </div>
+        <TabelKewajiban items={keItems} jenis={jenis} canMap={!!canOpen?.("gl-account-mappings")}
+          onMap={() => go?.("gl-account-mappings")} onSaring={(k) => { setJenis(k); setPage(1); }} />
       )}
 
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          <h3 className="text-fs-14 font-semibold">Setor pajak {formatPeriod(masa)}</h3>
+      <section>
+        <ListToolbar testId="setor-bilah" count={<span data-testid="setor-count">{list.total || 0} setoran</span>}
+          actions={(
+            <>
+              {alasan && <span className="text-fs-12 text-kn-text-2" data-testid="setor-create-why">{alasan}</span>}
+              <Button jenis="utama" icon={Plus} testId="setor-create" disabled={!!alasan || busy} onClick={() => buka()}>Buat setor pajak</Button>
+            </>
+          )}>
+          <h3 className="text-fs-14 font-bold">Setor pajak {formatPeriod(masa)}</h3>
           <FilterSelect testId="setor-filter-jenis" value={jenis} ariaLabel="Jenis setor pajak" onChange={(k) => { setJenis(k || "semua"); setPage(1); }} options={jenisOpts} />
           <FilterSelect testId="setor-filter-status" value={status} ariaLabel="Status setor pajak" onChange={(k) => { setStatus(k || "semua"); setPage(1); }} options={STATUS_OPSI} />
-          <span className="text-fs-12 text-kn-text-2" data-testid="setor-count">{list.total || 0} setoran</span>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {alasan && <span className="text-fs-12 text-kn-text-2" data-testid="setor-create-why">{alasan}</span>}
-            <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid="setor-create" disabled={!!alasan || busy}
-              onClick={() => buka()}>Buat setor pajak</button>
-          </div>
-        </div>
-        {aksiErr && <div className="section-pad !py-2"><ErrorNotice testId="setor-aksi-error" message={aksiErr} onDismiss={() => setAksiErr("")} /></div>}
-        {listState === "loading" ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="setor-list-loading">Memuat setor pajak…</div>
-        ) : listState === "error" ? (
-          <div className="section-pad"><ErrorNotice testId="setor-list-error" message={`Setor pajak tidak bisa dimuat. ${listErr}`.trim()} onRetry={loadList} /></div>
-        ) : rows.length === 0 ? (
-          <div className="section-pad py-6 text-center text-fs-13 text-kn-text-2" data-testid="setor-list-empty">Belum ada setor pajak untuk masa ini.</div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full" data-testid="setor-table">
-                <thead><tr><th>Nomor · Jenis</th><th>Tanggal setor</th><th className="text-right">Nominal</th><th>Nomor bukti</th><th>Status</th>
-                  <th className="col-sticky-end text-right">Aksi</th></tr></thead>
-                <tbody>
-                  {rows.map((d) => {
-                    const bisaPost = canPost && canWrite && (d.status === "draf" || d.status === "memposting");
-                    const bisaBatal = canVoid && canWrite && (d.status === "draf" || d.status === "diposting");
-                    return (
-                      <tr key={d.id} data-testid={`setor-row-${d.id}`}>
-                        <td className="whitespace-nowrap">
-                          <button type="button" className="link-button font-mono" data-testid={`setor-open-${d.id}`} onClick={() => setDetail(d)}>{d.number}</button>
-                          <span className="block text-fs-12 text-kn-text-2">{d.jenis_nama || d.jenis}</span></td>
-                        <td className="whitespace-nowrap">{formatDate(d.tanggal_setor)}</td>
-                        <td className="whitespace-nowrap text-right tabular-nums">{rpSen(d.nominal)}</td>
-                        <td className="max-w-[140px] break-words">{d.ntpn || "—"}</td>
-                        <td className="whitespace-nowrap"><LencanaSetor doc={d} testId={`setor-row-status-${d.id}`} /></td>
-                        <td className="col-sticky-end whitespace-nowrap text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            {canCreate && canWrite && d.status === "draf" && (
-                              <button type="button" className="secondary-button btn-sm" data-testid={`setor-edit-${d.id}`} disabled={busy} onClick={() => buka(d)}>
-                                <Pencil size={13} aria-hidden="true" /> Ubah</button>)}
-                            {bisaPost && (
-                              <button type="button" className="primary-button btn-sm" data-testid={`setor-post-${d.id}`} disabled={busy} onClick={() => posting(d)}>
-                                <Send size={13} aria-hidden="true" /> Posting</button>)}
-                            {bisaBatal && (
-                              <button type="button" className="danger-button btn-sm" data-testid={`setor-void-${d.id}`} disabled={busy} onClick={() => batalkan(d)}>
-                                <Ban size={13} aria-hidden="true" /> Batalkan</button>)}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kn-divider px-3 py-2 text-fs-12 text-kn-text-2">
-              <span>{list.total || 0} setoran</span>
-              <KNPager page={page} pageSize={PAGE_SIZE} total={list.total || 0} onChange={setPage} testId="setor-pager" />
-            </div>
-          </>
-        )}
-      </div>
+        </ListToolbar>
+        <ErrorNotice testId="setor-aksi-error" message={aksiErr} onDismiss={() => setAksiErr("")} />
+        <ResponsiveTable testId="setor-table" rows={rows} loading={listState === "loading"} what="setor pajak"
+          error={listState === "error" ? `Setor pajak tidak bisa dimuat. ${listErr}`.trim() : ""} onRetry={loadList}
+          filtered={jenis !== "semua" || status !== "semua"} onReset={() => { setJenis("semua"); setStatus("semua"); setPage(1); }}
+          rowTestId={(d) => `setor-row-${d.id}`} onRowClick={setDetail} activeKey={detail?.id}
+          empty={<EmptyState testId="setor-list-empty" title="Belum ada setor pajak untuk masa ini." text="Setoran dicatat sebagai draf dulu, lalu diposting." />}
+          columns={[
+            { key: "number", header: "Nomor", mobile: "subtitle", render: (d) => <b className="text-kn-action" data-testid={`setor-open-${d.id}`}>{d.number}</b> },
+            { key: "jenis", header: "Jenis", mobile: "title", render: (d) => d.jenis_nama || d.jenis },
+            { key: "tanggal_setor", header: "Tanggal setor", render: (d) => formatDate(d.tanggal_setor) },
+            { key: "ntpn", header: "Nomor bukti", render: (d) => d.ntpn || "—" },
+            { key: "nominal", header: "Nominal", align: "right", mobile: "amount", render: (d) => <b>{rpSen(d.nominal)}</b> },
+            { key: "status", header: "Status", mobile: "badge", render: (d) => <LencanaSetor doc={d} testId={`setor-row-status-${d.id}`} /> },
+          ]}
+          actions={!canWrite ? undefined : (d) => {
+            const bisaUbah = canCreate && d.status === "draf";
+            const bisaPost = canPost && (d.status === "draf" || d.status === "memposting");
+            const bisaBatal = canVoid && (d.status === "draf" || d.status === "diposting");
+            return (
+              <>
+                {bisaPost && <Button kecil disabled={busy} onClick={() => posting(d)} testId={`setor-post-${d.id}`}>Posting</Button>}
+                <RowMenu label={`Aksi lain ${d.number}`} testId={`setor-menu-${d.id}`} items={[
+                  bisaUbah && { key: "ubah", label: "Ubah draf", icon: Pencil, disabled: busy, onClick: () => buka(d), testId: `setor-edit-${d.id}` },
+                  bisaBatal && { key: "batal", label: "Batalkan", icon: Ban, bahaya: true, disabled: busy, onClick: () => batalkan(d), testId: `setor-void-${d.id}` },
+                ]} />
+              </>
+            );
+          }}
+          footer={<KNPager page={page} pageSize={PAGE_SIZE} total={list.total || 0} onChange={setPage} testId="setor-pager" />} />
+      </section>
 
       <FormModal open={!!form} onClose={() => setForm(null)} title={form?.id ? "Ubah draf setor pajak" : "Buat setor pajak"}
         subtitle={pt} icon={FileText} testId="setor-form" onSubmit={simpan} submitLabel="Simpan draf" busy={busy}

@@ -10,6 +10,7 @@ Aturan kunci:
   (method="leave") agar rekap absensi konsisten.
 - Lembur APPROVED → dikonsumsi payroll (hr_payroll_service._period_filed_overtime_min).
 """
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -338,6 +339,34 @@ async def cancel_leave(leave_id: str, actor: Dict[str, Any], reason: str = "") -
         await _clear_attendance_for_leave(lv)
     await _recompute_years(lv)
     return safe_doc(await db.hr_leave_requests.find_one({"id": leave_id}, {"_id": 0}))
+
+
+def saring(scope: Dict[str, Any], employee_id: Optional[str], bidang_bulan: str, month: Optional[str]) -> Dict[str, Any]:
+    """Saringan daftar berhalaman, sama dengan `list_leaves` / `list_overtime` (karyawan + bulan)."""
+    q: Dict[str, Any] = dict(scope or {})
+    if employee_id:
+        q["employee_id"] = employee_id
+    if month:
+        q[bidang_bulan] = {"$regex": f"^{re.escape(month)}"}
+    return q
+
+
+async def sisipkan_saldo(rows: List[Dict[str, Any]]) -> None:
+    """G7-L5 — `saldo` (jatah, terpakai, menunggu, sisa) tahun cuti itu di tiap pengajuan, supaya terlihat saat menyetujui.
+    Hanya membaca saldo tersimpan; belum ada saldo → None (layar menulis "belum ada")."""
+    kunci = {(r.get("employee_id"), int(str(r.get("date_from") or "0")[:4] or 0)) for r in rows}
+    if not kunci:
+        return
+    saldo = {(b["employee_id"], b["year"]): b async for b in db.hr_leave_balances.find(
+        {"employee_id": {"$in": list({k[0] for k in kunci})}, "year": {"$in": list({k[1] for k in kunci})}},
+        {"_id": 0, "employee_id": 1, "year": 1, "entitlement": 1, "used": 1, "pending": 1, "remaining": 1})}
+    for r in rows:
+        b = saldo.get((r.get("employee_id"), int(str(r.get("date_from") or "0")[:4] or 0)))
+        r["saldo"] = {k: b.get(k) for k in ("year", "entitlement", "used", "pending", "remaining")} if b else None
+        r["memotong_cuti"] = r.get("leave_type") in DEDUCT_TYPES
+        if r["saldo"]:                                     # sisa bila pengajuan ini disetujui (tipe yang tidak memotong: tetap)
+            potong = int(r.get("days") or 0) if r["memotong_cuti"] and r.get("status") == "pending" else 0
+            r["saldo"]["sesudah"] = int(b.get("remaining") or 0) - potong
 
 
 async def list_leaves(scope: Dict[str, Any], status: Optional[str] = None,

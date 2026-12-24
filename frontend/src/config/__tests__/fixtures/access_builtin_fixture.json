@@ -4068,6 +4068,44 @@
     "manage_payroll"
    ]
   ],
+  "hr-pay-inputs": [
+   [
+    "hr",
+    "view"
+   ],
+   [
+    "hr",
+    "create"
+   ],
+   [
+    "hr",
+    "update"
+   ],
+   [
+    "hr",
+    "delete"
+   ],
+   [
+    "hr",
+    "view_pii"
+   ],
+   [
+    "hr",
+    "manage_org"
+   ],
+   [
+    "hr",
+    "manage_settings"
+   ],
+   [
+    "hr",
+    "manage_attendance"
+   ],
+   [
+    "hr",
+    "manage_payroll"
+   ]
+  ],
   "hr-payroll-remittances": [
    [
     "hr",
@@ -5031,6 +5069,10 @@
    "hr",
    "payroll"
   ],
+  "hr-pay-inputs": [
+   "hr",
+   "payroll"
+  ],
   "hr-payroll-hub": [
    "hr",
    "payroll"
@@ -5062,6 +5104,9 @@
    "sales_force"
   ],
   "incentive-capaian": [
+   "incentive"
+  ],
+  "incentive-rules": [
    "incentive"
   ],
   "incentive-scheme": [
@@ -6108,6 +6153,15 @@
    "vendor_bill"
   ],
   "tax-invoices": [
+   "ar_receipt",
+   "credit_profile",
+   "payment_plan",
+   "payment_report",
+   "payment_variance",
+   "penalty",
+   "tax_invoice"
+  ],
+  "tax-output-recon": [
    "ar_receipt",
    "credit_profile",
    "payment_plan",

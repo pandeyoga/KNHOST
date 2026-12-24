@@ -6,7 +6,8 @@ import { createRoot } from "react-dom/client";
 
 import ARAgingDetail from "../finance/ARAgingDetail";
 import ARAgingView from "../finance/ARAgingView";
-import { SlipRow } from "../hr/PayrollRunsView";
+import { SlipTable } from "../hr/PayrollRunsView";
+import { SlipDetail } from "../hr/PayslipsView";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { ViewPresetProvider } from "../../context/ViewPresetContext";
 
@@ -94,26 +95,23 @@ describe("M34 — Buat Nota Denda", () => {
 describe("M39 — baris slip gaji", () => {
   const slip = (over) => ({ id: "s1", employee_name: "Budi", gross: 5000000, bpjs_emp_total: 100000, other_deductions: 0,
     pph21: 0, pph21_rate: 0, net: 4900000, base_salary: 5000000, bpjs_emp: {}, bpjs_er_total: 0, ...over });
-  const tabel = (s, open) => (<table><tbody><SlipRow s={s} open={open} onToggle={() => {}} /></tbody></table>);
 
   test("PPh 21 nol → '—' tanpa '0,00%'", async () => {
-    const host = await mount(tabel(slip(), false));
-    const cell = q(host, "payslip-pph-s1");
-    expect(cell.textContent.trim()).toBe("—");
-    expect(cell.textContent).not.toContain("%");
+    const host = await mount(<SlipTable slips={[slip()]} />);
+    expect(q(host, "payslip-pph-s1").textContent.trim()).toBe("—");
+    expect(q(host, "payslip-s1").textContent).not.toContain("%");
   });
 
-  test("PPh 21 ada → nominal + 'TER A 1,50%'", async () => {
-    const host = await mount(tabel(slip({ pph21: 75000, pph21_rate: 0.015, ter_category: "A" }), false));
-    const cell = q(host, "payslip-pph-s1");
-    expect(cell.textContent).toContain("75.000");
-    expect(cell.textContent).toMatch(/TER A 1,5/);
+  test("PPh 21 ada → nominal, dan 'TER A 1,50%' di kolom tarif", async () => {
+    const host = await mount(<SlipTable slips={[slip({ pph21: 75000, pph21_rate: 0.015, ter_category: "A" })]} />);
+    expect(q(host, "payslip-pph-s1").textContent).toContain("75.000");
+    expect(q(host, "payslip-ter-s1").textContent).toMatch(/TER A 1,5/);
   });
 
-  test("rincian dibuka = tiga sel sejajar kolom (2 + 2 + 1)", async () => {
-    const host = await mount(tabel(slip(), true));
-    const cells = q(host, "payslip-detail-s1").querySelectorAll(":scope > td");
-    expect(Array.from(cells).map((c) => c.colSpan)).toEqual([2, 2, 1]);
+  test("rincian slip = tiga kelompok (pendapatan, potongan, tanggungan perusahaan)", async () => {
+    const host = await mount(<SlipDetail slip={slip()} />);
+    const grup = [...host.querySelectorAll("[data-testid^='payslip-detail-group-']")].map((c) => c.dataset.testid.replace("payslip-detail-group-", ""));
+    expect(grup).toEqual(["pendapatan", "potongan", "tanggungan_perusahaan"]);
   });
 });
 

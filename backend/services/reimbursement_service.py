@@ -532,7 +532,7 @@ async def _periksa_setujui(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[s
 
 PESAN_KOMPONEN_TIDAK_ADA = (
     "Komponen gaji untuk reimbursement belum ada di {pt}. Minta HR membuat komponen pendapatan bercara Masukan, tidak "
-    "kena pajak, berakun Hutang reimburse karyawan {kode} di SDM › Penggajian › Komponen & Masukan, atau pilih dibayar "
+    "kena pajak, berakun Hutang reimburse karyawan {kode} di SDM › Penggajian › Komponen Gaji, atau pilih dibayar "
     "Finance.")
 PESAN_KOMPONEN_GANDA = ("Ada lebih dari satu komponen gaji berakun Hutang reimburse karyawan {kode} di {pt} ({kode_komp}). "
                         "Nonaktifkan yang tidak dipakai supaya reimbursement masuk ke satu komponen.")
@@ -708,7 +708,7 @@ async def _masukan_hidup(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
 PESAN_MASUKAN_HIDUP = ("Klaim {nomor} masih punya masukan gaji yang belum dibatalkan ({label}, periode {periode}, "
                        "{status}), jadi tidak bisa dibayar Finance — uangnya akan keluar dua kali. Tekan Kirim ulang ke "
                        "slip gaji agar klaim tersambung ke masukan itu, atau minta HR membatalkannya di SDM › Penggajian › "
-                       "Komponen & Masukan lalu Bayar lagi.")
+                       "Masukan Bulanan lalu Bayar lagi.")
 
 
 async def _tolak_bila_masukan_hidup(doc: Dict[str, Any]) -> None:

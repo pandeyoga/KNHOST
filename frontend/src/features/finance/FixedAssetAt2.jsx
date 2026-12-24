@@ -6,6 +6,7 @@
  */
 import { useState } from "react";
 import { CheckCircle2, MapPin, Wallet } from "lucide-react";
+import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "@/components/KNDatePicker";
@@ -31,8 +32,8 @@ function PindahLokasiDialog({ asset, lokasi, busy, error, onCancel, onSubmit }) 
   const set = (p) => setIsi((c) => ({ ...c, ...p }));
   const sama = isi.location_id === (asset.location_id || "") && isi.holder_name === (asset.holder_name || "");
   return (
-    <FormModal open onClose={onCancel} title={`Pindah lokasi · ${asset.number}`} icon={MapPin} size="sm"
-      subtitle={`${asset.name} · sekarang di ${namaLokasi(lokasi, asset.location_id)}`} testId="asset-move-dialog"
+    <FormModal open onClose={onCancel} title={`Pindah lokasi ${asset.number}`} icon={MapPin} size="sm"
+      subtitle={`${asset.name}, sekarang di ${namaLokasi(lokasi, asset.location_id)}`} testId="asset-move-dialog"
       busy={busy} error={error} submitDisabled={sama} submitLabel="Pindahkan" submitTestId="asset-move-submit"
       onSubmit={() => onSubmit(isi)}>
       <div className="grid gap-3">
@@ -40,7 +41,7 @@ function PindahLokasiDialog({ asset, lokasi, busy, error, onCancel, onSubmit }) 
           <span className="field-label">Lokasi kerja</span>
           <KNSelect data-testid="asset-move-lokasi" value={isi.location_id} className="field" placeholder="Pilih lokasi"
             onValueChange={(v) => set({ location_id: v || "" })}
-            options={[{ value: "", label: "— Tanpa lokasi —" }, ...(lokasi || []).map((x) => ({ value: x.id, label: x.name }))]} />
+            options={[{ value: "", label: "Tanpa lokasi" }, ...(lokasi || []).map((x) => ({ value: x.id, label: x.name }))]} />
         </label>
         <label className="grid gap-1">
           <span className="field-label">Pemegang</span>
@@ -65,8 +66,8 @@ function PindahLokasiDialog({ asset, lokasi, busy, error, onCancel, onSubmit }) 
 function SelesaikanDialog({ asset, busy, error, onCancel, onSubmit }) {
   const [date, setDate] = useState(todayWib());
   return (
-    <FormModal open onClose={onCancel} title={`Selesaikan aset · ${asset.number}`} icon={CheckCircle2} size="sm"
-      subtitle={`${asset.name} · biaya terkumpul ${formatCurrency(asset.acquisition_cost)}`} testId="asset-adp-dialog"
+    <FormModal open onClose={onCancel} title={`Selesaikan aset ${asset.number}`} icon={CheckCircle2} size="sm"
+      subtitle={`${asset.name}, biaya terkumpul ${formatCurrency(asset.acquisition_cost)}`} testId="asset-adp-dialog"
       busy={busy} error={error} submitLabel="Selesaikan jadi aset" submitTestId="asset-adp-submit"
       onSubmit={() => onSubmit({ date })}>
       <div className="grid gap-3">
@@ -92,8 +93,8 @@ function TerimaDialog({ asset, busy, error, onCancel, onSubmit }) {
   const nilai = parseDecimal(amount);
   const salah = !(nilai > 0) ? "Isi nominal pelunasan." : nilai > sisa + 0.004 ? `Paling banyak ${formatCurrency(sisa)}.` : "";
   return (
-    <FormModal open onClose={onCancel} title={`Terima pelunasan · ${asset.number}`} icon={Wallet} size="sm"
-      subtitle={`${asset.disposal?.buyer_name || ""} · sisa piutang ${formatCurrency(sisa)}`} testId="asset-receipt-dialog"
+    <FormModal open onClose={onCancel} title={`Terima pelunasan ${asset.number}`} icon={Wallet} size="sm"
+      subtitle={[asset.disposal?.buyer_name, `sisa piutang ${formatCurrency(sisa)}`].filter(Boolean).join(", ")} testId="asset-receipt-dialog"
       busy={busy} error={error || salah} submitDisabled={!!salah || cashAccountBlocked(accState, acc)}
       submitLabel={`Terima ${formatCurrency(Number.isFinite(nilai) ? nilai : 0)}`} submitTestId="asset-receipt-submit"
       onSubmit={() => onSubmit({ amount: nilai, bank_account_id: acc, date })}>
@@ -113,7 +114,7 @@ function TerimaDialog({ asset, busy, error, onCancel, onSubmit }) {
   );
 }
 
-/** Tombol & pop-up AT-2 untuk satu daftar aset. `izin` = {ubah, lepas}. */
+/** Tombol, butir menu, dan pop-up AT-2 untuk satu daftar aset. `izin` = {ubah, lepas}. */
 export function useAssetAt2Actions({ lokasi, reload, notify, izin }) {
   const [aksi, setAksi] = useState(null);   // {jenis: pindah|selesai|terima, asset}
   const [busy, setBusy] = useState(false);
@@ -134,27 +135,24 @@ export function useAssetAt2Actions({ lokasi, reload, notify, izin }) {
     } catch (e) { setError(apiErrorText(e, "Aksi aset gagal.")); }
     finally { setBusy(false); }
   }
+  /** Aksi yang ditunggu aset itu (paling banyak satu): tombol langsung di barisnya. */
   function tombol(a) {
-    const out = [];
-    if (izin.ubah && ["active", "fully_depreciated", "in_progress"].includes(a.status)) {
-      out.push(<button key="pindah" type="button" data-testid={`asset-move-btn-${a.id}`} className="secondary-button btn-sm whitespace-nowrap"
-        onClick={() => buka("pindah", a)}><MapPin size={12} aria-hidden="true" /> Pindah lokasi</button>);
-    }
     if (izin.ubah && a.status === "in_progress") {
-      out.push(<button key="selesai" type="button" data-testid={`asset-adp-btn-${a.id}`} className="primary-button btn-sm whitespace-nowrap"
-        onClick={() => buka("selesai", a)}><CheckCircle2 size={12} aria-hidden="true" /> Selesaikan</button>);
+      return <Button kecil icon={CheckCircle2} testId={`asset-adp-btn-${a.id}`} onClick={() => buka("selesai", a)}>Selesaikan</Button>;
     }
     if (izin.lepas && sisaPiutang(a) > 0) {
-      out.push(<button key="terima" type="button" data-testid={`asset-receipt-btn-${a.id}`} className="primary-button btn-sm whitespace-nowrap"
-        onClick={() => buka("terima", a)}><Wallet size={12} aria-hidden="true" /> Terima pelunasan</button>);
+      return <Button kecil icon={Wallet} testId={`asset-receipt-btn-${a.id}`} onClick={() => buka("terima", a)}>Terima pelunasan</Button>;
     }
-    return out;
+    return null;
   }
+  /** Butir menu baris (RowMenu). */
+  const butir = (a) => (izin.ubah && ["active", "fully_depreciated", "in_progress"].includes(a.status)
+    ? [{ key: "lokasi", label: "Pindah lokasi", icon: MapPin, onClick: () => buka("pindah", a), testId: `asset-move-btn-${a.id}` }] : []);
   const tutup = () => setAksi(null);
   const dialogs = !aksi ? null : aksi.jenis === "pindah"
     ? <PindahLokasiDialog asset={aksi.asset} lokasi={lokasi} busy={busy} error={error} onCancel={tutup} onSubmit={kirim} />
     : aksi.jenis === "selesai"
       ? <SelesaikanDialog asset={aksi.asset} busy={busy} error={error} onCancel={tutup} onSubmit={kirim} />
       : <TerimaDialog asset={aksi.asset} busy={busy} error={error} onCancel={tutup} onSubmit={kirim} />;
-  return { tombol, dialogs };
+  return { tombol, butir, dialogs };
 }

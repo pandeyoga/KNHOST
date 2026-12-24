@@ -11,7 +11,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { useState } from "react";
 import { BookOpen, Pencil, Plus } from "lucide-react";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
-import axios, { API } from "../../services/apiClient";
+import { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import DetailModal from "../../components/DetailModal";
@@ -20,11 +20,11 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
 
 export const TYPE_META = {
-  asset: { label: "Aset", tone: "bg-[#E7F0FF] text-[#0058CC]" },
-  liability: { label: "Kewajiban", tone: "bg-[#FDEDE7] text-[#C0392B]" },
-  equity: { label: "Ekuitas", tone: "bg-[#F3EAFB] text-[#6B219A]" },
-  income: { label: "Pendapatan", tone: "bg-[#E6F6EC] text-[#1B7F4B]" },
-  expense: { label: "Beban", tone: "bg-[#FFF4E0] text-[#B45309]" },
+  asset: { label: "Aset", tone: "bg-kn-action-soft text-kn-action" },
+  liability: { label: "Kewajiban", tone: "bg-kn-danger-soft text-kn-danger-text" },
+  equity: { label: "Ekuitas", tone: "bg-kn-action-soft text-kn-action" },
+  income: { label: "Pendapatan", tone: "bg-kn-success-soft text-kn-success-text" },
+  expense: { label: "Beban", tone: "bg-kn-warning-soft text-kn-warning-text" },
 };
 export const TYPE_ORDER = ["asset", "liability", "equity", "income", "expense"];
 export const TYPE_OPTIONS = TYPE_ORDER.map((t) => ({ value: t, label: TYPE_META[t].label }));
@@ -64,23 +64,23 @@ export function AddAccountModal({ open, scopeEntityId, scopeLabel, parentOptions
       submitLabel={saving ? "Menyimpan..." : "Simpan Akun"} submitTestId="coa-form-submit">
       <div className="grid gap-3 sm:grid-cols-2">
         <Labeled label="Kode Akun">
-          <input data-testid="coa-form-code" className="field py-1 text-[12px] tabular-nums" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="6-5000" required />
+          <input data-testid="coa-form-code" className="field py-1 text-fs-12 tabular-nums" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="6-5000" required />
         </Labeled>
         <Labeled label="Nama Akun">
-          <input data-testid="coa-form-name" className="field py-1 text-[12px]" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Beban Pemasaran" required />
+          <input data-testid="coa-form-name" className="field py-1 text-fs-12" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Beban Pemasaran" required />
         </Labeled>
         <Labeled label="Tipe">
-          <KNSelect data-testid="coa-form-type" className="field py-1 text-[12px]" value={form.type} onValueChange={(v) => setForm({ ...form, type: v })} options={TYPE_OPTIONS} />
+          <KNSelect data-testid="coa-form-type" className="field py-1 text-fs-12" value={form.type} onValueChange={(v) => setForm({ ...form, type: v })} options={TYPE_OPTIONS} />
         </Labeled>
         <Labeled label="Akun Induk (opsional)">
-          <KNSelect data-testid="coa-form-parent" className="field py-1 text-[12px]" value={form.parent_code} onValueChange={(v) => setForm({ ...form, parent_code: v })} options={parentOptions} placeholder="— Tanpa induk —" />
+          <KNSelect data-testid="coa-form-parent" className="field py-1 text-fs-12" value={form.parent_code} onValueChange={(v) => setForm({ ...form, parent_code: v })} options={parentOptions} placeholder="— Tanpa induk —" />
         </Labeled>
         <Labeled label="Jenis Akun">
           <div className="flex gap-1 mt-0.5">
             {[{ k: true, t: "Detail" }, { k: false, t: "Kelompok" }].map((o) => (
               <button type="button" key={String(o.k)} data-testid={`coa-form-postable-${o.k}`}
                 aria-pressed={form.is_postable === o.k}
-                className={`flex-1 text-[12px] font-semibold rounded-md py-1 border ${form.is_postable === o.k ? "bg-[#6B219A] text-white border-[#6B219A]" : "bg-white border-[#EFF0F2] text-[#6B6B73]"}`}
+                className={`flex-1 text-fs-12 font-semibold rounded-md py-1 border ${form.is_postable === o.k ? "bg-kn-action text-white border-kn-action" : "bg-white border-kn-divider text-kn-text-2"}`}
                 onClick={() => setForm({ ...form, is_postable: o.k })}>{o.t}</button>
             ))}
           </div>
@@ -121,19 +121,19 @@ export function EditAccountModal({ acc, scopeEntityId, scopeLabel, onClose, onSa
       submitLabel={saving ? "Menyimpan..." : "Simpan"} submitTestId="coa-edit-save">
       <div className="space-y-3">
         <Labeled label="Nama Akun">
-          <input data-testid="coa-edit-name" className="field py-1.5 text-[13px]" value={name} onChange={(e) => setName(e.target.value)} />
+          <input data-testid="coa-edit-name" className="field py-1.5 text-fs-13" value={name} onChange={(e) => setName(e.target.value)} />
         </Labeled>
-        <label className="flex items-center gap-2 text-[12px] text-[#3C3C43]">
+        <label className="flex items-center gap-2 text-fs-12 text-kn-text">
           <input data-testid="coa-edit-active" type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
           {/* G1-22 — akun kelompok (is_postable=false) memang tidak bisa dijurnal; label mengikuti jenisnya. */}
           {acc.is_postable === false ? "Akun aktif (kelompok — tidak dijurnal)" : "Akun aktif (dapat dijurnal)"}
         </label>
         {willOverride && (
-          <p data-testid="coa-edit-override-note" className="text-[11px] text-[#6B219A] bg-[#F3EAFB] rounded-md px-2 py-1.5">
+          <p data-testid="coa-edit-override-note" className="text-fs-12 text-kn-action bg-kn-action-soft rounded-md px-2 py-1.5">
             Perubahan ini akan membuat <b>override</b> khusus untuk PT <b>{scopeLabel}</b>. Template global & PT lain tidak terpengaruh.
           </p>
         )}
-        {acc.system && !scopeEntityId && <p className="text-[11px] text-[#8E8E93]">Akun baku sistem — hanya nama & status aktif yang dapat diubah.</p>}
+        {acc.system && !scopeEntityId && <p className="text-fs-12 text-kn-text-2">Akun baku sistem — hanya nama & status aktif yang dapat diubah.</p>}
       </div>
     </FormModal>
   );
@@ -152,9 +152,9 @@ export function AccountDetailModal({ acc, canAudit, scopeLabel, entities, onClos
     // INV-UI-01 — DetailModal memakai overlayDismiss (opsi dropdown ber-portal tidak menutup pop-up); × melayang.
     <DetailModal onClose={onClose} framed size="md" label={`Akun ${acc.code}`} testId="coa-detail-modal">
       <div className="flex items-center gap-2 pb-2 pr-6">
-        <BookOpen size={15} className="text-[#6B219A] shrink-0" />
-        <h3 className="font-bold text-[14px] truncate" data-testid="coa-detail-title">
-          <span className="font-mono tabular-nums text-[#6B6B73]">{acc.code}</span> · {acc.name}
+        <BookOpen size={15} className="text-kn-action shrink-0" />
+        <h3 className="font-bold text-fs-14 truncate" data-testid="coa-detail-title">
+          <span className="font-mono tabular-nums text-kn-text-2">{acc.code}</span> · {acc.name}
         </h3>
       </div>
       <PageTabs testId="coa-detail-tabs" value={tab} onChange={setTab} ariaLabel="Rincian akun" tabs={[
@@ -163,9 +163,9 @@ export function AccountDetailModal({ acc, canAudit, scopeLabel, entities, onClos
       ]} />
       <div className="pt-3">
         {tab === "info" && (
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[12px]" data-testid="coa-detail-info">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-fs-12" data-testid="coa-detail-info">
             {info.map(([k, v]) => (
-              <div key={k}><dt className="text-[10px] font-bold uppercase text-[#8E8E93]">{k}</dt><dd className="text-[#1C1C1E]">{v}</dd></div>
+              <div key={k}><dt className="text-fs-12 font-bold uppercase text-kn-text-2">{k}</dt><dd className="text-kn-text">{v}</dd></div>
             ))}
           </dl>
         )}
@@ -180,7 +180,7 @@ export function AccountDetailModal({ acc, canAudit, scopeLabel, entities, onClos
 export function Labeled({ label, children }) {
   return (
     <div>
-      <label className="text-[10px] font-bold uppercase text-[#8E8E93]">{label}</label>
+      <label className="text-fs-12 font-bold uppercase text-kn-text-2">{label}</label>
       {children}
     </div>
   );

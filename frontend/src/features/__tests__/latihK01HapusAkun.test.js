@@ -38,6 +38,11 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
+/** G7-L5 — aksi baris ada di dalam satu menu: buka menunya, cari tombolnya, lalu tutup lagi. */
+async function diMenu(host, kode, id) {
+  await act(async () => { q(host, `coa-menu-${kode}`).click(); });
+  return document.body.querySelector(`[data-testid="${id}"]`);
+}
 async function flush() { for (let i = 0; i < 5; i += 1) { await act(async () => {}); } }   // eslint-disable-line no-await-in-loop
 async function mount(el) {
   const host = document.createElement("div");
@@ -64,22 +69,22 @@ describe("Bagan Akun — tombol hapus mengikuti lingkup", () => {
   test("bagan satu PT: hanya baris khusus PT yang bisa dihapus", async () => {
     const host = await mount(<ChartOfAccounts entities={ENT} currentUser={MANAGER} selectedEntity="ent_ksc" />);
     expect(q(host, "coa-row-6-4950")).toBeTruthy();
-    expect(!!q(host, "coa-delete-6-4950")).toBe(true);
-    expect(!!q(host, "coa-delete-1-1100")).toBe(false);   // akun baku warisan template
-    expect(!!q(host, "coa-delete-6-4800")).toBe(false);   // akun template bukan baku: hapus = kena semua PT
+    expect(!!(await diMenu(host, "6-4950", "coa-delete-6-4950"))).toBe(true);
+    expect(!!(await diMenu(host, "1-1100", "coa-delete-1-1100"))).toBe(false);   // akun baku warisan template
+    expect(!!(await diMenu(host, "6-4800", "coa-delete-6-4800"))).toBe(false);   // akun template bukan baku: hapus = kena semua PT
   });
 
   test("Template Global: akun bukan baku bisa dihapus, akun baku tidak", async () => {
     mockGet.mockImplementation(() => Promise.resolve({ data: AKUN.filter((a) => !a.entity_id) }));
     const host = await mount(<ChartOfAccounts entities={ENT} currentUser={MANAGER} selectedEntity="all" />);
-    expect(!!q(host, "coa-delete-6-4800")).toBe(true);
-    expect(!!q(host, "coa-delete-1-1100")).toBe(false);
+    expect(!!(await diMenu(host, "6-4800", "coa-delete-6-4800"))).toBe(true);
+    expect(!!(await diMenu(host, "1-1100", "coa-delete-1-1100"))).toBe(false);
   });
 
   test("hapus minta konfirmasi; batal = tidak ada permintaan hapus; setuju = hapus akun PT itu saja", async () => {
     const host = await mount(<ChartOfAccounts entities={ENT} currentUser={MANAGER} selectedEntity="ent_ksc" />);
     mockConfirm.mockResolvedValueOnce(false);
-    await act(async () => { q(host, "coa-delete-6-4950").click(); });
+    { const b = await diMenu(host, "6-4950", "coa-delete-6-4950"); await act(async () => { b.click(); }); }
     await flush();
     expect(mockConfirm).toHaveBeenCalledTimes(1);
     const tanya = mockConfirm.mock.calls[0][0];
@@ -88,7 +93,7 @@ describe("Bagan Akun — tombol hapus mengikuti lingkup", () => {
     expect(mockDelete).not.toHaveBeenCalled();
 
     mockConfirm.mockResolvedValueOnce(true);
-    await act(async () => { q(host, "coa-delete-6-4950").click(); });
+    { const b = await diMenu(host, "6-4950", "coa-delete-6-4950"); await act(async () => { b.click(); }); }
     await flush();
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockDelete.mock.calls[0][0]).toBe("/api/gl/accounts/6-4950");

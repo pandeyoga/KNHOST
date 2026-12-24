@@ -11,6 +11,7 @@ Logika murni + I/O Mongo (motor). Di-port dari `scripts/poc_hrd.py` (H-POC PASS)
 
 Timestamp = WIB (UTC+7) eksplisit offset — simpan & tampil konsisten.
 """
+import re
 import logging
 import csv
 import io
@@ -250,6 +251,45 @@ async def upsert_attendance(emp: Dict[str, Any], date: str, clock_in_iso: str, c
 
 
 # ─── Recap ────────────────────────────────────────────────────────────────────
+async def belum_absen(emp_query: Dict[str, Any], date: str) -> Dict[str, Any]:
+    """G7-L5 — karyawan aktif yang belum punya catatan kehadiran pada satu tanggal (WIB) di lingkup PT yang dilihat.
+
+    Yang sedang cuti/izin disetujui dan yang bukan hari kerjanya (hari libur PT, hari istirahat, jadwal shift) tidak
+    dihitung; `libur` = nama hari libur PT pada tanggal itu (sebab jumlahnya nol). Tanggal yang belum tiba → kosong. Hanya identitas kerja (nama, kode, PT); tidak ada data gaji."""
+    from services import hr_work_calendar as wc
+    kosong: Dict[str, Any] = {"date": date, "total": 0, "items": [], "cuti": 0, "libur": ""}
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date or "") or date > wib_today():
+        return kosong
+    emps = await db.hr_employees.find(
+        {"$and": [emp_query, {"status": {"$in": ["active", "", None]}}]},
+        {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1, "shift_id": 1, "join_date": 1}).sort("name", 1).to_list(5000)
+    emps = [e for e in emps if not e.get("join_date") or str(e["join_date"])[:10] <= date]
+    if not emps:
+        return kosong
+    ids = [e["id"] for e in emps]
+    sudah = set(await db.hr_attendance.distinct("employee_id", {"date": date, "employee_id": {"$in": ids}}))
+    cuti = set(await db.hr_leave_requests.distinct("employee_id", {
+        "employee_id": {"$in": ids}, "status": "approved", "date_from": {"$lte": date}, "date_to": {"$gte": date}}))
+    shifts = {s["id"]: s for s in await db.hr_shifts.find({}, {"_id": 0, "id": 1, "work_days": 1}).to_list(1000)}
+    kal: Dict[str, Any] = {}
+    hari = datetime.strptime(date, "%Y-%m-%d").isoweekday()
+    items = []
+    for e in emps:
+        if e["id"] in sudah or e["id"] in cuti:
+            continue
+        ent = e.get("entity_id", "")
+        if ent not in kal:
+            kal[ent] = await wc.calendar_for(ent, date, date)
+        jadwal = (shifts.get(e.get("shift_id") or "") or {}).get("work_days")
+        kerja = (hari in jadwal and not kal[ent].is_holiday(date)) if jadwal else kal[ent].is_work_day(date)
+        if kerja:
+            items.append({"employee_id": e["id"], "employee_name": e.get("name", ""), "employee_code": e.get("code", ""),
+                          "entity_id": ent})
+    libur = sorted({str(h.get("name") or "Hari libur") async for h in db[wc.COLL].find(
+        {"date": date, "entity_id": {"$in": sorted({e.get("entity_id", "") for e in emps})}}, {"_id": 0, "name": 1})})
+    return {"date": date, "total": len(items), "items": items, "cuti": len(cuti - sudah), "libur": ", ".join(libur)}
+
+
 def month_range(month: str):
     """`YYYY-MM` → (start_inclusive, end_exclusive) string ISO date."""
     try:

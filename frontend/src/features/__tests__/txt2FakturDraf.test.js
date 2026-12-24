@@ -112,6 +112,14 @@ function routeGet(map) {
     return Promise.resolve({ data: typeof v === "function" ? v(cfg) : v });
   });
 }
+// Server menyaring jenis & status (G7-L5: daftar berhalaman).
+const saring = (rows) => (cfg) => {
+  const { doc_kind: jenis, status } = cfg?.params || {};
+  const sejenis = rows.filter((r) => (jenis === "retur") === (r.doc_kind === "retur"));
+  const items = sejenis.filter((r) => !status || r.status === status);
+  const counts = sejenis.reduce((n, r) => ({ ...n, [r.status]: (n[r.status] || 0) + 1 }), {});
+  return { items, total: items.length, page: 1, page_size: 20, has_more: false, counts };
+};
 const PERMS = { tax_invoice: ["view", "create", "update", "replace", "cancel"] };
 function wrap(el, { selectedEntity = "ent_ksc", onOpen = () => {} } = {}) {
   return (
@@ -122,36 +130,41 @@ function wrap(el, { selectedEntity = "ent_ksc", onOpen = () => {} } = {}) {
 }
 
 test("Draf: status ikon+teks, kolom Sumber, saringan Draf/Diganti, sakelar jenis, aksi draf saja", async () => {
-  routeGet({ "/tax-invoices": [DRAF, DIGANTI, RETUR], "/tax/output-reconciliation": RECON,
+  routeGet({ "/tax-invoices": saring([DRAF, DIGANTI, RETUR]), "/tax/output-reconciliation": RECON,
     "/settings/effective": { tax: { kode_transaksi_diizinkan: ["01", "04"] } } });
   const buka = jest.fn();
   await mount(wrap(<TaxInvoices currentUser={{ role: "admin", permissions: { ...PERMS, order: ["view"] } }} />, { onOpen: buka }));
-  // Cek layar integrator (1024 px): 8 kolom = 1069 px > kartu ±730 px → 5 kolom; NSFP di bawah nomor, DPP · PPN · total
-  // satu kolom berlabel.
+  // G7-L5 — satu baris teks per faktur, tiap angka punya kolomnya sendiri.
   expect([...q("fkt-table").querySelectorAll("thead th")].map((t) => t.textContent)).toEqual([
-    "No. Faktur · Status · NSFP", "Sumber", "Pembeli", "DPP · PPN · Total", "Aksi"]);
-  expect(q("fkt-nsfp-text-d1").textContent).toMatch(/NSFP\s*belum diisi/);
-  expect(q("fkt-ppn-d1").textContent).toMatch(/^PPN\s/);
-  expect(q("fkt-total-d1").textContent).toMatch(/^Total\s/);
-  expect(q("fkt-row-d1").querySelector(".status-pill").textContent).toBe("Draf");
-  expect(q("fkt-row-d1").querySelector(".status-pill svg")).not.toBeNull();
-  expect(q("fkt-row-f0").querySelector(".status-pill").textContent).toBe("Diganti");
+    "Nomor", "Pembeli", "Sumber", "NSFP", "DPP (Rp)", "PPN (Rp)", "Total (Rp)", "Status", "Aksi"]);
+  expect(q("fkt-nsfp-text-d1").textContent).toBe("Belum diisi");
+  expect(q("fkt-ppn-d1").textContent).toMatch(/440\.000/);
+  expect(q("fkt-total-d1").textContent).toMatch(/4\.440\.000/);
+  expect(q("fkt-row-d1").querySelector("[data-testid=fkt-status]").textContent).toBe("Draf");
+  expect(q("fkt-row-d1").querySelector("[data-testid=fkt-status] svg")).not.toBeNull();
+  expect(q("fkt-row-f0").querySelector("[data-testid=fkt-status]").textContent).toBe("Diganti");
   expect(q("fkt-row-r1")).toBeNull();                                  // sakelar jenis: bawaan Faktur
-  expect(q("fkt-row-d1").textContent).toMatch(/Surat jalan SJ-1/);
+  expect(q("fkt-row-d1").textContent).toMatch(/surat jalan SJ-1/);
   expect(q("fkt-issue-d1")).not.toBeNull();
+  await click(q("fkt-menu-d1"));                                       // aksi lain = satu menu
   expect(q("fkt-discard-d1")).not.toBeNull();
   expect(q("fkt-nsfp-d1")).toBeNull();                                 // draf: NSFP diisi saat terbit
   expect(q("fkt-cancel-d1")).toBeNull();
+  await click(q("fkt-menu-d1"));
+  await click(q("fkt-menu-f0"));
+  expect(q("fkt-print-f0")).not.toBeNull();
   expect(q("fkt-replace-f0")).toBeNull();                              // diganti: tidak bisa diganti lagi
+  await click(q("fkt-menu-f0"));
   // Meja gelombang 2 (Tugas 4): nomor pesanan membuka pratinjau pop-up, tidak lagi pindah layar.
   await click(q("fkt-source-d1"));
   expect(buka).not.toHaveBeenCalled();
   await click(q("fkt-incomplete-d1"));
   expect(buka).toHaveBeenCalledWith(expect.objectContaining({ focus_type: "customer", focus_id: "cus1" }));
   await pilih(q("fkt-kind"), "retur");
-  expect(q("fkt-row-r1").textContent).toMatch(/Nota CN-1/);
-  expect(q("fkt-row-r1").textContent).toMatch(/atas FKT-7/);
+  expect(q("fkt-row-r1").textContent).toMatch(/nota CN-1 atas FKT-7/);
+  await click(q("fkt-menu-r1"));
   expect(q("fkt-replace-r1")).toBeNull();
+  await click(q("fkt-menu-r1"));
   await pilih(q("fkt-kind"), "faktur");
   await pilih(q("fkt-filter"), "diganti");
   expect(q("fkt-row-d1")).toBeNull();
@@ -177,9 +190,22 @@ test("Terbitkan draf: pop-up tanggal/kode/NSFP, konfirmasi menyebut PT & PPN, ku
   expect(cfg.headers["Idempotency-Key"]).toBeTruthy();
 });
 
+test("G7-L5 — klik baris membuka rincian faktur dengan aksinya; angka di pilihan status dari server", async () => {
+  routeGet({ "/tax-invoices": saring([DRAF, DIGANTI]) });
+  await mount(wrap(<TaxInvoices currentUser={{ role: "admin", permissions: PERMS }} />));
+  expect([...q("fkt-filter").querySelectorAll("option")].map((o) => o.textContent)).toEqual(expect.arrayContaining(["Semua status (2)", "Draf (1)"]));
+  await click(q("fkt-row-d1"));
+  expect(q("fkt-detail-title").textContent).toMatch(/FKT-9/);
+  expect(q("fkt-detail-buyer").textContent).toMatch(/Identitas/);
+  expect(q("fkt-detail-incomplete")).not.toBeNull();
+  await click(q("fkt-detail-aksi-issue"));
+  expect(q("fkt-issue-date").value).toBe("2026-11-14");
+});
+
 test("Buang draf: alasan wajib (tanpa alasan tidak dikirim)", async () => {
   routeGet({ "/tax-invoices": [DRAF] });
   await mount(wrap(<TaxInvoices currentUser={{ role: "admin", permissions: PERMS }} />));
+  await click(q("fkt-menu-d1"));
   await click(q("fkt-discard-d1"));
   await click(q("fkt-modal-submit"));
   expect(q("fkt-modal-error").textContent).toMatch(/Alasan membuang draf wajib diisi/);
@@ -191,7 +217,7 @@ test("Buang draf: alasan wajib (tanpa alasan tidak dikirim)", async () => {
 });
 
 test("Tanpa izin terbit/batal: tombol draf tidak tampil; daftar draf kosong punya kalimat sendiri", async () => {
-  routeGet({ "/tax-invoices": [DIGANTI] });
+  routeGet({ "/tax-invoices": saring([DIGANTI]) });
   await mount(wrap(<TaxInvoices currentUser={{ role: "viewer", permissions: { tax_invoice: ["view"] } }} />));
   expect(q("fkt-issue-f0")).toBeNull();
   await pilih(q("fkt-filter"), "draf");
@@ -203,9 +229,10 @@ test("Pencocokan PPN keluaran: empat angka, sebab, belum terjelaskan berwarna pe
   await mount(wrap(<TaxOutputRecon canRebuild />));
   const angka = q("fkt-recon-angka").textContent;
   ["PPN di faktur", "PPN di dokumen retur", "PPN di buku besar", "Selisih"].forEach((l) => expect(angka).toMatch(l));
-  expect(q("fkt-recon-surat_jalan_tanpa_faktur").textContent).toMatch(/SO-1 · SJ-2/);
-  expect(q("fkt-recon-belum").className).toMatch(/bg-kn-warning-soft/);
-  expect(q("fkt-recon-belum").textContent).toMatch(/JE-9/);
+  const tabel = q("fkt-recon-table").textContent;
+  expect(tabel).toMatch(/SO-1 · SJ-2Surat jalan tanpa faktur/);
+  expect(tabel).toMatch(/JE-9 · PPN manualBelum terjelaskan/);
+  expect(q("fkt-recon-belum").className).toMatch(/text-kn-warning-text/);
   const call = mockGet.mock.calls.find(([u]) => u.endsWith("/tax/output-reconciliation"));
   expect(call[1].params.entity_id).toBe("ent_ksc");
   await click(q("fkt-recon-rebuild"));
@@ -224,7 +251,7 @@ test("Pencocokan cocok: belum terjelaskan 0 netral, kalimat cocok", async () => 
     unexplained_journals: [], causes: { surat_jalan_tanpa_faktur: [], faktur_tanpa_jurnal: [], retur_tanpa_dokumen: [] } } });
   await mount(wrap(<TaxOutputRecon />));
   expect(q("fkt-recon-cocok")).not.toBeNull();
-  expect(q("fkt-recon-belum").className).toMatch(/bg-kn-neutral-soft/);
+  expect(q("fkt-recon-belum").className).not.toMatch(/warning/);
   expect(q("fkt-recon-rebuild")).toBeNull();
 });
 
@@ -234,10 +261,13 @@ test("Pencocokan: kotak cari menyaring baris sebab", async () => {
     { jenis: "pesanan", order_id: "so2", order_number: "SO-77", gl_ppn: 10, doc_ppn: 0, amount: 10, effect: 10 }] } };
   routeGet({ "/tax/output-reconciliation": banyak });
   await mount(wrap(<TaxOutputRecon />));
-  expect(q("fkt-recon-surat_jalan_tanpa_faktur").textContent).toMatch(/\(2\)/);
+  expect(q("fkt-recon-bilah-count").textContent).toMatch(/^3 baris/);
   await ketik(q("fkt-recon-search"), "SO-77");
-  const teks = q("fkt-recon-surat_jalan_tanpa_faktur").textContent;
-  expect(teks).toMatch(/1 dari 2/);
-  expect(teks).toMatch(/SO-77/);
-  expect(teks).not.toMatch(/SJ-2/);
+  expect(q("fkt-recon-bilah-count").textContent).toMatch(/^1 baris/);
+  expect(q("fkt-recon-table").textContent).toMatch(/SO-77/);
+  expect(q("fkt-recon-table").textContent).not.toMatch(/SJ-2/);
+  await ketik(q("fkt-recon-search"), "");
+  await pilih(q("fkt-recon-sebab"), "belum_terjelaskan");
+  expect(q("fkt-recon-bilah-count").textContent).toMatch(/^1 baris/);
+  expect(q("fkt-recon-table").textContent).toMatch(/JE-9/);
 });
