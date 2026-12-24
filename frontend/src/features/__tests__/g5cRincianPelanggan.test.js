@@ -96,6 +96,28 @@ test("bagian terlipat baru dimuat saat dibuka; di HP semuanya terlipat dulu", as
   expect(q("customer-card-products")).toBeNull();
 });
 
+test("retur menulis jumlah dan satuan tiap barang; tagihan tidak mengulang jenisnya dan menulis yang sudah dibayar", async () => {
+  const dasar = mockGet.getMockImplementation();
+  const tagihan = { order_id: "so1", order_number: "KSC/SO-1", kind_label: "Surat jalan", due_date: "2026-12-30", days_late: -6 };
+  mockGet.mockImplementation(async (u) => {
+    if (u.endsWith("/card/returns")) return { data: { total: 1, items: [{ id: "r1", number: "SRET-1", status: "approved", created_at: "2026-11-02T00:00:00Z",
+      items: [{ product_id: "p1", product_name: "Denim Biru", quantity: 52.37, unit: "yard" }, { product_id: "p2", product_name: "Katun Lama", quantity: 3, unit: "meter" }] }] } };
+    if (u.endsWith("/billing-schedule")) return { data: { total: 2, totals: { outstanding: 900000 }, items: [
+      { ...tagihan, seq: 1, label: "Surat jalan KSC/SJ-1", amount: 1000000, paid_amount: 100000, outstanding: 900000 },
+      { ...tagihan, seq: 2, label: "KSC/SJ-2", amount: 500000, paid_amount: 0, outstanding: 500000 }] } };
+    return dasar(u);
+  });
+  await komputer();
+  await klik(q("customer-360-tab-retur"));
+  const retur = q("customer-card-returns-r1").textContent;
+  expect(retur).toContain("52,37 yard"); expect(retur).toContain("3 meter");
+  await klik(q("customer-360-tab-tagihan"));
+  const [satu, dua] = [1, 2].map((n) => q(`customer-billing-row-so1-${n}`).textContent.replace(/\u00a0/g, " "));
+  expect(satu).toContain("Surat jalan KSC/SJ-1"); expect(satu).not.toContain("Surat jalan · Surat jalan");
+  expect(satu).toContain("dibayar Rp 100.000"); expect(satu).toContain("6 hari lagi");
+  expect(dua).toContain("Surat jalan · KSC/SJ-2"); expect(dua).not.toContain("dibayar");
+});
+
 test("komputer: Pesanan & Surat Jalan langsung terbuka, bagian lain menunggu", async () => {
   await komputer();
   expect(q("customer-360-tab-pesanan_sj").getAttribute("aria-expanded")).toBe("true");

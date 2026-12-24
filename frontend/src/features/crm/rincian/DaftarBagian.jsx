@@ -117,7 +117,8 @@ export function BagianHarga({ customerId, selectedEntity }) {
 export function BagianRetur({ customerId, selectedEntity, currentUser }) {
   const list = useCardList(`/customers/${customerId}/card/returns`, { tampilKey: "retur", params: kunciPt(selectedEntity) });
   const perms = currentUser?.permissions;
-  const isi = (r) => (r.items || []).map((it) => `${it.product_name || it.sku || "Barang"} ${formatQty(it.quantity)} ${it.unit || ""}`.trim()).join(", ");
+  const isi = (r) => (r.items || []).map((it, i) => (
+    <span key={`${it.product_id}-${i}`} className="block">{it.product_name || it.sku || "Barang"}<Bawah>{formatQty(it.quantity)} {it.unit || ""}</Bawah></span>));
   return (
     <Daftar list={list} testId="customer-card-returns" label="retur" placeholder="Cari nomor retur atau pesanan" saring
       kosong="Belum ada retur." kosongTerbuka="Tidak ada retur yang masih berjalan."

@@ -26,6 +26,9 @@ import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance
 
 const Money = ({ v, strong }) => <span className={`whitespace-nowrap tabular-nums ${strong ? "font-semibold" : ""}`}>{formatCurrency(v)}</span>;
 
+/** "Surat jalan KSC/SJ-1", bukan "Surat jalan · Surat jalan KSC/SJ-1". */
+const namaTagihan = (ln) => (!ln.label ? ln.kind_label : ln.label.startsWith(ln.kind_label || "") ? ln.label : `${ln.kind_label} · ${ln.label}`);
+
 function Telat({ days }) {
   if (days > 0) {
     return <span className="flex items-center gap-1 whitespace-nowrap text-fs-12 font-semibold text-kn-danger-text"><AlertTriangle size={12} aria-hidden="true" />telat {days} hari</span>;
@@ -78,7 +81,7 @@ function ScheduleSection({ customer, perms, entityId }) {
                 </span>
               </span>) },
             { key: "kind_label", header: "Tagihan", mobile: "subtitle", render: (ln) => (
-              <span>{ln.kind_label}{ln.label && ln.label !== ln.kind_label ? ` · ${ln.label}` : ""}
+              <span>{namaTagihan(ln)}
                 {(ln.journal_ids || [])[0] && (
                   <span className="block max-sm:hidden">
                     <button type="button" className="link-button text-fs-12"
@@ -89,8 +92,8 @@ function ScheduleSection({ customer, perms, entityId }) {
                 )}
               </span>) },
             { key: "due_date", header: "Jatuh tempo", render: (ln) => (ln.due_date ? <span className="block">{formatDate(ln.due_date)}<Telat days={ln.days_late} /></span> : "") },
-            { key: "amount", header: "Nilai", align: "right", render: (ln) => <Money v={ln.amount} /> },
-            { key: "paid_amount", header: "Dibayar", align: "right", render: (ln) => <Money v={ln.paid_amount} /> },
+            { key: "amount", header: "Nilai", align: "right", render: (ln) => <span className="block"><Money v={ln.amount} />
+              {ln.paid_amount ? <span className="block text-fs-12 text-kn-text-2">dibayar <Money v={ln.paid_amount} /></span> : null}</span> },
             { key: "outstanding", header: "Sisa", align: "right", mobile: "amount", render: (ln) => <Money v={ln.outstanding} strong /> },
           ]} />
       </CardListBody>
