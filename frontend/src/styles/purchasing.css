@@ -5,54 +5,14 @@
  * QC Inspection. Selaras dengan design-system (primary-button / .field).
  */
 
-/* === BUTTONS === */
-.btn-primary {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  padding: 8px 14px; border-radius: var(--r-md);
-  background: var(--kn-action); color: #fff; font-weight: 700; font-size: 13px;   /* FIX-4 — dulu #007AFF (4,02:1) */
-  border: 0; cursor: pointer; box-shadow: 0 6px 16px rgba(0, 88, 204, 0.22);
-  transition: background 140ms ease, opacity 140ms ease, transform 160ms cubic-bezier(.2,.8,.2,1);
-}
-.btn-primary:hover { background: var(--kn-action-hover); }
-.btn-primary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
-
-.btn-secondary {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  padding: 7px 12px; border-radius: var(--r-md);
-  background: #fff; color: #1F1F25; border: 1px solid var(--solid-line);
-  font-weight: 600; font-size: 13px; cursor: pointer; transition: background 140ms ease, transform 160ms cubic-bezier(.2,.8,.2,1);
-}
-.btn-secondary:hover { background: #F7F8FA; }
-.btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
-
-.btn-danger {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  padding: 7px 12px; border-radius: var(--r-md);
-  background: var(--kn-danger); color: #fff; border: 0;   /* FIX-4 — dulu #FF3B30 (3,55:1) */
-  font-weight: 700; font-size: 13px; cursor: pointer; transition: background 140ms ease, transform 160ms cubic-bezier(.2,.8,.2,1);
-}
-.btn-danger:hover { background: var(--kn-danger-hover); }
-.btn-danger:disabled { opacity: .5; cursor: not-allowed; }
-
-.btn-sm { padding: 5px 10px; font-size: 12px; box-shadow: none; }
-.btn-xs { padding: 4px 9px; font-size: 12px; box-shadow: none; gap: 5px; }   /* FIX-4 — usang: pakai .btn-sm */
-
-/* === FORM INPUT (alias .field) === */
-.form-input {
-  width: 100%; border: 1px solid #D6D7DC; border-radius: var(--r-md);
-  background: #fff; padding: 7px 10px; outline: none;
-  font-size: 13px; color: #1F1F25;
-  transition: border 140ms ease, box-shadow 140ms ease;
-}
-.form-input::placeholder { color: #9A9BA3; }
-.form-input:focus { border-color: var(--ios-blue); box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16); }
+/* Tombol `.btn-*` & isian `.form-input` = aturan tunggal di components.css (Des 2026). */
 /* Kelompok isian baku (form-group/label/help) — dulu TIDAK punya gaya sama sekali sehingga
    form Aturan Persetujuan & Retur tampil dengan label sebesar teks biasa dan tanpa jarak. */
 .form-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .form-group + .form-group { margin-top: 10px; }
 .form-row-2col > .form-group, .form-row-3col > .form-group { margin-top: 0; }
-.form-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted, #6B6B73); }
-.form-help { font-size: 12px; color: #8E8E93; line-height: 1.35; margin: 0; }
+.form-label { font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-neutral); }
+.form-help { font-size: 12px; color: var(--kn-text-2); line-height: 16px; margin: 0; }
 
 /* === MODAL === */
 .modal-overlay {
@@ -61,9 +21,9 @@
   background: rgba(15, 18, 28, 0.45); backdrop-filter: blur(2px); padding: 20px;
 }
 .modal-card {
-  background: #fff; border-radius: var(--r-lg);
+  background: #fff; border-radius: var(--r-xl);
   width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto;
-  padding: 22px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+  padding: 22px; box-shadow: 0 24px 60px rgba(20, 28, 45, .22);
 }
 .modal-card.small { max-width: 400px; }
 .modal-card.wide { max-width: 860px; }
@@ -74,27 +34,9 @@
 .m-shell .modal-card > .sticky.top-0 { top: -16px; }
 .m-shell .modal-card > .sticky.bottom-0 { bottom: calc(-16px - env(safe-area-inset-bottom)); }
 
-/* Depth #3 — PO lifecycle status pills (scorecard & PO views) */
-.status-receiving { background: rgba(0, 122, 255, 0.13); color: #004099; }
-.status-completed { background: rgba(52, 199, 89, 0.16); color: #1A7A3A; }
-.status-partial { background: rgba(255, 149, 0, 0.16); color: #8C4A00; }
-.status-closed_short { background: rgba(142, 142, 147, 0.14); color: #5A5A60; }
-.modal-title { font-family: 'Outfit', sans-serif; font-size: 17px; font-weight: 700; color: #0B0B0F; }
-.modal-subtitle { font-size: 12.5px; color: #6B6B73; margin-top: 2px; }
+.modal-title { font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text); }
+.modal-subtitle { font-size: 13px; color: var(--kn-text-2); margin-top: 2px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
-/* === METRIC TILE === */
-.metric-tile {
-  background: #fff; border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px;
-}
-.metric-tile .metric-label {
-  font-size: 12px; font-weight: 700; text-transform: uppercase;
-  letter-spacing: .04em; color: #8E8E93;
-}
-.metric-tile .metric-value {
-  font-family: 'Outfit', sans-serif; font-size: 22px; font-weight: 700;
-  color: #0B0B0F; margin-top: 3px;
-}
-
 /* === PILL INFO === */
-.pill-info { background: rgba(0, 122, 255, 0.10); color: #004099; }
+.pill-info { background: var(--kn-action-soft); color: var(--kn-action); }

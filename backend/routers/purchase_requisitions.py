@@ -273,6 +273,19 @@ async def convert_to_po(pr_id: str, payload: PurchaseRequisitionConvert, request
 # ═══════════════════════════════════════════════════════════════════════════
 # FASE E — Sourcing: routing per baris + realisasi PR → PO / Order Makloon
 # ═══════════════════════════════════════════════════════════════════════════
+@router.get("/purchase-requisitions/{pr_id}/order-references/{file_id}")
+async def get_order_reference(pr_id: str, file_id: str, request: Request):
+    """G1-A — foto dari pesanan khusus yang ikut ke PR ini (berkas yang sama dengan di pesanannya)."""
+    await require_permission(request, "purchase_requisition", "view")
+    ctx = await entity_ctx(request)
+    doc = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="PR tidak ditemukan")
+    assert_entity_access(doc, "purchase_requisitions", ctx)
+    from services.special_order_brief import jawab_foto
+    return await jawab_foto(doc, file_id)
+
+
 @router.get("/purchase-requisitions/{pr_id}/sourcing")
 async def pr_sourcing(pr_id: str, request: Request) -> Dict[str, Any]:
     """Ringkasan realisasi per baris + aksi yang tersedia (panel detail PR)."""

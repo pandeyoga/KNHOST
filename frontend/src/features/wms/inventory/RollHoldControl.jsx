@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { PauseCircle, PlayCircle } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 
 const HOLDABLE = ["available", "quarantine"];
@@ -31,15 +32,11 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
   }
 
   const isHold = mode === "hold";
-  const btnCls = isHold
-    ? "border-[#F5D9A8] text-[#9A5B00] hover:bg-[#FFF8EC]"
-    : "border-[#BFE6CF] text-[#1B7F4B] hover:bg-[#EEFAF3]";
   return (
     <>
-      <button type="button" data-testid={`roll-${mode}-btn-${roll.id}`} onClick={() => { setError(""); setOpen(true); }}
-        className={`mr-1.5 inline-flex items-center gap-1 rounded-md border bg-white px-2 py-1 font-semibold ${size === "sm" ? "text-[10.5px]" : "text-[11px]"} ${btnCls}`}>
-        {isHold ? <PauseCircle size={10} /> : <PlayCircle size={10} />} {isHold ? "Tahan" : "Lepas Tahan"}
-      </button>
+      <Button kecil icon={isHold ? PauseCircle : PlayCircle} onClick={() => { setError(""); setOpen(true); }} testId={`roll-${mode}-btn-${roll.id}`}>
+        {isHold ? "Tahan" : "Lepas tahan"}
+      </Button>
       <FormModal open={open} onClose={() => setOpen(false)} size="sm" busy={busy} error={error}
         icon={isHold ? PauseCircle : PlayCircle} testId="roll-hold-dialog"
         title={`${isHold ? "Tahan roll" : "Lepas tahanan roll"} ${roll.roll_no || ""}`.trim()}

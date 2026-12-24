@@ -223,7 +223,8 @@ describe("U3 — Tagihan Pemasok, detail: Tolak (A3)", () => {
     expect(m.strong).toEqual(["Rp 12.500.000", "PT Kain Suka Cita"]);
     expect(m.text).toContain("Tagihan dari CV Benang Jaya ditolak dan tidak dijurnal.");
     expect(q("vb-reject-confirm-confirm").textContent).toBe("Tolak Tagihan");
-    expect(q("vb-reject-confirm-confirm").className).toContain("btn-danger");
+    // Des 2026 (U1) — tombol merah kini satu nama baku `danger-button`; `btn-danger` tinggal nama lama tombol yang sama.
+    expect(q("vb-reject-confirm-confirm").className).toContain("danger-button");
     await click(q("vb-reject-confirm-cancel"));                                 // (iii)
     expect(mockPost).not.toHaveBeenCalled();
 
@@ -482,7 +483,7 @@ describe("U11 — Anggaran: hapus baris (A9)", () => {
     expect(dialogTitle("budget-delete-confirm")).toBe("Hapus anggaran Beban Sewa?");
     const m = message("budget-delete-confirm");
     expect(m.strong).toEqual(["Rp 5.000.000", "PT Kain Suka Cita"]);
-    expect(q("budget-delete-confirm-confirm").className).toContain("btn-danger");
+    expect(q("budget-delete-confirm-confirm").className).toContain("danger-button");
     await click(q("budget-delete-confirm-cancel"));
     expect(mockDelete).not.toHaveBeenCalled();
 

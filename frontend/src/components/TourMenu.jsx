@@ -14,6 +14,7 @@ import { useEscapeClose } from "../utils/escapeLayers";
  *    kartu antrean Meja Finance, pemilih urutan "Tertua dulu"; catatan serupa P6/P18/P19). Ruang aman
  *    104 px di bawah konten hanya menolong di AKHIR halaman, bukan saat halaman baru dibuka/sedang digulir.
  *    Di topbar tombol ini tidak pernah menutupi isi.
+ *  · `placement="bawah"` — aplikasi HP: tombol teks di akhir isi halaman, tidak menutupi apa pun (rancangan HP Des 2026).
  *  · `placement="floating"` (bawaan) — layar ≤ 768 px (tampilan desktop di HP): tombol bulat kecil
  *    mengapung seperti sebelumnya; ruang aman bawah (`#main-content`) tetap berlaku.
  * Esc menutup panel lewat tumpukan lapisan bersama (`useEscapeClose`, INV-UI-10). Klik di luar panel menutupnya:
@@ -29,16 +30,17 @@ export default function TourMenu({
   placement = "floating",
 }) {
   const inTopbar = placement === "topbar";
+  const dalamHalaman = placement !== "floating";   // di bilah atas / akhir isi halaman: klik di luar ditangkap di dokumen
   useEscapeClose(!!showMenu, onToggleMenu);
   const anchorRef = useRef(null);
   const toggleRef = useRef(onToggleMenu);
   toggleRef.current = onToggleMenu;
   useEffect(() => {
-    if (!inTopbar || !showMenu) return undefined;
+    if (!dalamHalaman || !showMenu) return undefined;
     const onDown = (e) => { if (anchorRef.current && !anchorRef.current.contains(e.target)) toggleRef.current?.(); };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [inTopbar, showMenu]);
+  }, [dalamHalaman, showMenu]);
   const availableTours = getToursForRole(userRole);
   // FASE E-8 — lencana peran memakai REGISTRY. Pembesaran huruf pertama membuat
   // `sales_admin` tampil sebagai "Sales_admin" di layar.
@@ -56,14 +58,14 @@ export default function TourMenu({
 
   const panel = showMenu && (
     <div
-      className={`${inTopbar ? "top-full z-50 mt-2" : "bottom-16 mb-2"} absolute right-0 w-72 rounded-xl border border-kn-divider bg-white shadow-2xl`}
+      className={`${inTopbar ? "right-0 top-full z-50 mt-2" : dalamHalaman ? "inset-x-0 bottom-full z-50 mx-auto mb-2" : "bottom-16 right-0 mb-2"} absolute w-72 rounded-xl border border-kn-divider bg-white shadow-2xl`}
       data-testid="tour-menu-panel"
     >
       <div className="border-b border-kn-divider p-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-fs-13 font-bold">Smart Guidelines</h3>
+          <h3 className="text-fs-13 font-bold">Bantuan & Panduan</h3>
           <span
-            className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold uppercase tracking-wide text-kn-action"
+            className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action"
             data-testid="tour-menu-role-badge"
           >
             {roleLabel}
@@ -117,6 +119,17 @@ export default function TourMenu({
           data-testid="help-tours-button"
         >
           <Lightbulb size={15} />
+        </button>
+        {panel}
+      </div>
+    );
+  }
+
+  if (placement === "bawah") {
+    return (
+      <div className="relative mt-6 flex justify-center" data-testid="tour-bawah" ref={anchorRef}>
+        <button type="button" onClick={onToggleMenu} className="ghost-button" aria-expanded={!!showMenu} data-testid="help-tours-button">
+          <Lightbulb size={16} aria-hidden="true" /> Bantuan & Panduan
         </button>
         {panel}
       </div>

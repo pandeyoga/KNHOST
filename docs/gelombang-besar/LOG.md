@@ -5,9 +5,40 @@ Keputusan baru yang diambil pelaksana, pertanyaan yang menunggu pemilik, dan tem
 ## Perlu jawaban pemilik
 Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 
+| Hal | Pertanyaan | Yang dipakai sementara |
+|---|---|---|
+| Titik pesan bawaan | Setiap produk baru otomatis diberi titik pesan 300 dan jumlah pesan 500. Masih diinginkan? | Dijadikan pengaturan per PT, bawaan tetap 300/500 |
+| Dokumen bertanda tangan elektronik | Cetakan yang isinya salah kini benar, jadi tanda tangan elektronik pada dokumen lama itu akan terbaca "tidak berlaku untuk versi ini". Tanda tangan ulang, atau dibiarkan? | Dibiarkan. Hitung dulu berapa dokumennya di data nyata sebelum masuk produksi |
+| Rekaman sesi di pihak luar | Halaman dulu memuat perekam sesi pihak luar untuk semua pengguna. Minta rekaman lama dihapus? | Perekam sudah dicabut dari kode, rekaman lama belum disentuh |
+| Batas klaim di surat jalan | Surat jalan mencetak "maksimal 7 hari", aturan retur di sistem 21 hari. Mana yang benar? | Tidak diubah |
+| Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
+| Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
+| Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
+
 ## Diputuskan pelaksana
 
 - 24 Des: unit dibagi per bidang, bukan per gelombang murni, supaya satu layar tidak dibuka dua kali. Printer (gudang 3 dan 4) serta
   stok per kota (sales 8) dan aturan lot dikerjakan bersama perbaikannya di gelombang 1.
 
+- 24 Des: pesanan berharga Rp 0 ditolak kecuali sample. Ada sakelar per PT, bawaannya tidak boleh.
+- 24 Des: catatan pesanan khusus dianggap internal: tampil di layar, tidak tercetak di surat kerja ke pemasok.
+- 24 Des: labdip ke pemasok wajib punya acuan warna (Pantone, Pustaka, warna pilihan, atau foto), tidak harus Pantone. Dikerjakan di G6-A.
+- 24 Des: batas nominal retur jual sekarang benar-benar berlaku (dulu nilainya selalu terbaca nol). PT yang mengisi batas itu akan mulai
+  diminta persetujuan orang kedua. PT tanpa batas tidak berubah.
+- 24 Des: data uang yang terlanjur salah (uang muka macet, saldo kredit minus) tidak diperbaiki otomatis. Skrip pemeriksanya dibuat di G7-T
+  dan hanya melihat dulu, tidak menulis tanpa perintah.
+- 24 Des: rincian pesanan, retur, dan kartu stok sekarang dibuka sebagai jendela, bukan panel di samping. Form panjang di HP tetap layar
+  penuh. Tanya KN dan tombol muat ulang keluar dari bilah atas; pilihan gudang masuk ke tombol PT. Tab HP disusun dari izin.
+- 24 Des: daftar retur menampilkan perkiraan nilai bertanda ± sebelum nota kredit terbit.
+- 24 Des: pemilihan roll otomatis mendahulukan kota pilihan, baru umur lot. Kalau diambil sendiri, barang tidak pernah diam-diam diambil
+  dari kota lain. Kalau dikirim ke toko yang wajib satu lot dan kotanya tidak punya lot yang cukup, lot utuh dari kota lain dipakai
+  menurut urutan kota, dan sales diberi tahu.
+
 ## Temuan di luar unit
+
+Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
+- Realisasi pesanan khusus lewat makloon selalu ditolak, dan SPK yang dibuat lewat permintaan beli tidak tertaut ke pesanannya.
+- SPK makloon memakai ongkos kontrak warna pertama, bukan kontrak pemenang tiap warna.
+- Pesanan dalam meter dihitung sebagai yard, sehingga barang yang dipesan kurang sekitar 8,6 persen.
+- Laba pesanan makloon belum memasukkan biaya kain, sehingga pesanan rugi terlihat untung.
+- Pesanan biasa berharga Rp 0 lolos sampai terkirim.

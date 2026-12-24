@@ -45,7 +45,7 @@ WAREHOUSE_FIELDS: Dict[str, tuple] = {
     # order makloon & retur supplier dulu tidak ikut pagar lokasi (petugas Rancamalang memindai opname Jakarta).
     "cycle_count_sessions": ("warehouse_id",),
     "rfid_tags": ("warehouse_id",),
-    "rfid_print_jobs": ("warehouse_id",),
+    "rfid_print_jobs": ("warehouse_id", "target_warehouse_id"),   # G1-B — gudang roll, atau gudang printer tujuannya
     "rfid_verify_sessions": ("warehouse_id",),
     "makloon_orders": ("from_warehouse_id", "target_warehouse_id"),
     "purchase_returns": ("warehouse_id",),

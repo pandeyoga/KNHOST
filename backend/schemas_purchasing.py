@@ -508,9 +508,13 @@ class PurchaseReturnDecision(BaseModel):
 
 # ── R4 — Supplier RMA lifecycle inputs ───────────────────────────────────────
 class SupplierShipInput(BaseModel):
+    """Cara barang retur sampai ke pemasok. `ship_method`: own_fleet | expedition | supplier_pickup (kosong = panggilan
+    lama yang tidak menyebutnya); `ship_date` TTTT-BB-HH, kosong = hari ini."""
     notes: str = ""
+    ship_method: str = ""
     carrier: str = ""
     tracking_no: str = ""
+    ship_date: str = ""
 
 
 class SupplierAcceptInput(BaseModel):

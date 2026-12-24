@@ -148,7 +148,7 @@ export default function ManagerEscalationDashboard({ user }) {
         actions={(
           <>
             <ExportMenu dataset="wms_tasks" label="eskalasi-gudang" scope="work" testId="escalation-export"
-              filters={[["status", "eq", "escalated"]]} sort={[{ key: "created_at", dir: "desc" }]} />
+              filters={[["status", "eq", "escalated"], filterType !== "all" && ["flow_type", "eq", filterType]]} sort={[{ key: "created_at", dir: "desc" }]} />
             {hangingCount > 0 && (
               <span data-testid="escalation-hanging-count" className="status-pill pill-warning">
                 {hangingCount} Menggantung

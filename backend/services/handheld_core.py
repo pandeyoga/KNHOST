@@ -350,7 +350,8 @@ async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "",
     """ADAPTASI P4 — Cetak ulang label dari C5 (`rfid_print_service.create_text_reprint_job`, printer RFID gudang roll),
     alasan `data_changed` → `{job_id, job_number, printer_state, printer_warning}`. `Idempotency-Key` (opsional) mencegah
     job ganda saat kirim ulang. KODE Task 8 (R-T8a) — roll ber-tag RFID hidup dicetak ulang lewat GANTI TAG (EPC baru
-    ditulis & diverifikasi, tag lama pensiun), bukan label teks di stok berchip; kontrak permintaan/jawaban C5 0.5.0-lab
+    ditulis & diverifikasi; tag lama berlaku sampai label baru terkonfirmasi), bukan label teks di stok berchip; G1-B —
+    printer belum siap atau roll tanpa tag tidak lagi ditolak (label menunggu / label QR); kontrak permintaan/jawaban C5 0.5.0-lab
     tidak berubah (job baru = job `rfid_tag` source `retag`, tugas "Cek label cetak" di C5)."""
     from dependencies import audit
     from services import handheld_sync as sync
@@ -362,8 +363,9 @@ async def roll_reprint(ctx: HandheldCtx, roll_id: str, note: str, key: str = "",
     catatan = (note or "").strip() or "Data roll dikoreksi — label lama tidak sesuai"
 
     async def run() -> Dict[str, Any]:
-        job = await rps.create_text_reprint_job(roll_id, ctx.entity_ids, ctx.actor_name, "data_changed", catatan)
-        siap = await plan.printer_readiness(job.get("warehouse_id"), job.get("kind") or "rfid_tag")
+        job = await rps.create_text_reprint_job(roll_id, ctx.entity_ids, ctx.actor_name, "data_changed", catatan,
+                                                user_id=(ctx.user or {}).get("id") or "")
+        siap = await plan.kesiapan_job(job)
         await audit(ctx.actor_name, "rfid_tags_replaced", "rfid_print_job", job["id"],
                     {**rps.retag_audit(job, job.get("replaced") or [], job.get("ditolak") or []), "channel": "c5_reprint",
                      "roll_id": roll_id}, reason=catatan, source=ctx.source)

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ClipboardList, Pencil, Save } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import { colorText } from "../../components/OrderBrief";   // G1-A
 import { formatCurrency } from "../../utils/formatters";
 import axios, { API } from "../../services/apiClient";
 import { listColors, listDesigns, listSpecs, sampleTypes as fetchTypes } from "./rndApi";
@@ -75,7 +76,7 @@ export default function SampleSpecPanel({ sample, canEdit, onChanged, types = []
           <Row k="Lebar">{t.lebar ? `${t.lebar} cm` : "—"}</Row>
           <Row k="Satuan">{spec.base_unit || sample.unit || "—"}</Row>
           {(t.yarn_count || t.epi || t.ppi) && <Row k="Konstruksi">{[t.yarn_count && `${t.yarn_count}${t.yarn_count_system ? ` ${t.yarn_count_system}` : ""}`, t.epi && `EPI ${t.epi}`, t.ppi && `PPI ${t.ppi}`].filter(Boolean).join(" · ")}</Row>}
-          <Row k="Warna target (KN)">{spec.color_target?.name ? `${spec.color_target.code} · ${spec.color_target.name}` : "—"}</Row>
+          <Row k="Warna target (KN)">{colorText(spec.color_target)}</Row>
           <Row k="Nama versi supplier">{sample.decision?.supplier_item_name || "— (diisi saat ACC pemenang)"}</Row>
           <Row k="Warna versi supplier">{sample.decision?.supplier_color_name || sample.decision?.supplier_color_code
             ? [sample.decision.supplier_color_name, sample.decision.supplier_color_code].filter(Boolean).join(" · ") : "— (diisi saat ACC pemenang)"}</Row>
@@ -84,7 +85,7 @@ export default function SampleSpecPanel({ sample, canEdit, onChanged, types = []
           <Row k="SKU usulan">{spec.sku_hint || "otomatis saat ACC"}</Row>
           <Row k="Target harga">{Number(spec.target_price) > 0 ? formatCurrency(spec.target_price) : "—"}</Row>
           <Row k="Produk lahir">{spec.product_sku ? <b className="font-mono">{spec.product_sku}</b> : "belum (saat ACC pemenang)"}</Row>
-          {spec.notes && <Row k="Catatan" wide>{spec.notes}</Row>}
+          {spec.notes && <Row k="Catatan" wide><span className="whitespace-pre-wrap">{spec.notes}</span></Row>}
         </dl>
       )}
       {/* 23 Okt — OD dari HP tidak membawa gramasi/lebar; dulu baru ketahuan SETELAH pemenang dipilih (SKU tak lahir). */}

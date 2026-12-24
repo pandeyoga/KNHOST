@@ -1,0 +1,157 @@
+# KOMPONEN — katalog tampilan baku (kontrak untuk semua layar)
+
+Berlaku untuk semua unit yang menyentuh layar. Dasar: rancangan yang disetujui (`unduhan/rencana-tampilan`, `unduhan/rencana-hp`)
+dan `docs/blueprint/04_POLA_UI.md`. **Satu jenis = satu berkas** di `frontend/src/components/`; layar memakainya, tidak
+menyalinnya. Bila sebuah komponen kurang, tambahkan prop di berkasnya (jangan membuat kembaran) dan tulis di laporan unit.
+Komponen yang sama melayani komputer dan HP — tidak perlu cabang `if (hp)` untuk hal di bawah ini.
+
+## 0. Aturan singkat
+- Satu tombol **utama** per layar. Tebal hanya untuk judul, nomor dokumen, dan angka utama.
+- Tabel satu baris teks; **klik baris = jendela rincian yang sama**, di mana pun dokumen itu muncul.
+- Saringan = dropdown di bilah daftar; bukan deret chip atau tab.
+- Judul layar ditulis kerangka (bilah atas / kepala HP). Layar tidak menulis judul yang sama lagi; `PageHeader` menyembunyikan judul kembar.
+- Tidak ada tombol muat ulang di bilah atas: data disegarkan sendiri, atau dengan menekan menu yang sedang aktif.
+- Kalimat biasa ("Buat pesanan"), bukan HURUF BESAR atau Huruf Besar Tiap Kata. Huruf paling kecil 12 px.
+- Dilarang di layar: `<table>`, `<select>`, `<input type="date">`, tombol/pop-up berwarna buatan sendiri, warna hex. Dijaga
+  `scripts/guardrails/verify_ui_baku.py`: jumlah lama dicatat per berkas dan hanya boleh **turun**.
+
+## 1. Tombol — `Button`, `IconButton`
+```jsx
+import Button, { IconButton } from "@/components/Button";
+<Button jenis="utama" icon={Plus} onClick={buat} testId="so-buat">Buat pesanan</Button>
+<Button onClick={batal}>Batal</Button>                       {/* biasa = bawaan */}
+<Button jenis="bahaya" onClick={hapus}>Batalkan pesanan</Button>
+<Button jenis="teks" kecil onClick={lihat}>Lihat semua</Button>
+<IconButton icon={Printer} label="Cetak" onClick={cetak} />
+```
+`utama` biru, satu per layar · `biasa` putih bergaris · `bahaya` hanya untuk membatalkan/menghapus · `teks` tautan kecil.
+`kecil` di dalam baris tabel/kartu · `sibuk={menyimpan}` mengunci + ikon berputar. Di HP tingginya otomatis ≥ 44 px.
+Kelas `primary-button` / `secondary-button` / `danger-button` / `ghost-button` = rupa yang sama untuk kode lama.
+
+## 2. Tabel — `ResponsiveTable`
+```jsx
+<ResponsiveTable testId="retur" rows={baris} rowKey="id" what="retur"
+  loading={memuat} error={galat} onRetry={muatUlang} filtered={adaSaringan} onReset={hapusSaringan}
+  empty="Belum ada retur." onRowClick={bukaRincian} activeKey={terbuka?.id}
+  columns={[
+    { key: "number", header: "Nomor", render: (r) => <b className="text-kn-action">{r.number}</b>, mobile: "subtitle" },
+    { key: "customer_name", header: "Pelanggan", mobile: "title" },
+    { key: "total", header: "Nilai", align: "right", render: (r) => formatCurrency(r.total), mobile: "amount" },
+    { key: "status", header: "Status", render: (r) => <StatusBadge domain="sales_return" status={r.status} />, mobile: "badge" },
+    { key: "created_at", header: "Tanggal", render: (r) => formatDate(r.created_at), priority: 1 },
+  ]}
+  footer={<PaginationBar … />} />
+```
+- Kepala tabel selalu ada; memuat/kosong/saringan kosong/galat sudah ditangani — jangan menulis "Memuat…" sendiri.
+- Kolom angka **wajib** `align: "right"`. Satu sel satu baris; keterangan panjang `wrap: true` (paling banyak satu kolom).
+- Sel paling lebar 260 px, sisanya "…" dan teks utuh saat disorot. Kolom yang boleh lebih sempit/lebar: `lebar: 210` (px).
+- Usahakan muat 1.094 px (layar 1366 dengan bilah sisi): gabungkan kolom yang jarang berisi, jangan mengandalkan geser samping.
+- HP: `title` + `amount` di baris pertama, `subtitle` + `badge` di baris kedua; sisanya `field` (urut `priority`) atau `hidden`.
+- Tombol per baris: `actions={(r) => …}`, paling banyak dua, `kecil`. Aksi lain ada di jendela rincian.
+- Tabel lebar bergulir di dalam wadahnya sendiri; jangan memberi `min-w-[…]` pada halaman.
+
+## 3. Kartu angka — `MetricRow`
+```jsx
+<MetricRow testId="so-angka" items={[
+  { label: "Menunggu disahkan", value: 12, hint: "Rp 340 jt", icon: Clock, onClick: () => setTahap("reserved"), active: tahap === "reserved" }]} />
+```
+Paling banyak **4** kartu, isinya hal yang perlu dikerjakan, dan diklik = menyaring daftar. Bukan hiasan.
+
+## 4. Isian
+| Kebutuhan | Pakai | Catatan |
+|---|---|---|
+| Pilih satu | `KNSelect value onValueChange options=[{value,label}]` | 6 pilihan atau lebih otomatis bisa dicari |
+| Pilih saringan | `FilterSelect options=[{key,label,count}] onChange ariaLabel` | di dalam `ListToolbar`; lini barang = `LineFilter` |
+| Cari di daftar | `SearchInput value onChange(teks) placeholder testId` | isian cari di dalam form tidak dihitung "sudah diisi" |
+| Tanggal / bulan / jam | `KNDatePicker` · `KNMonthPicker` · `KNTimePicker` · `KNDateTimePicker` | nilai `YYYY-MM-DD` |
+| Rupiah | `MoneyInput value onChange(teksKanonik)` | "3.374.122,50" terbaca benar |
+| Jumlah berdesimal | `DecimalInput` | meter/yard/kg |
+| Teks | `<input className="field">`, `<textarea className="textarea">` | selalu dengan `<label>` |
+Tinggi 36 px (HP 44 px, huruf 16 px) datang dari kelasnya; jangan menulis tinggi atau warna tepi sendiri.
+
+## 5. Bilah daftar & halaman — `ListToolbar`, `PaginationBar`
+```jsx
+<ListToolbar testId="so-bilah" count={`${total} pesanan, ${formatCurrency(nilai)}`}
+  actions={<><Button onClick={lihatAnalitik}>Analitik</Button><Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button></>}>
+  <SearchInput … /> <FilterSelect … />
+</ListToolbar>
+<PaginationBar {...propHalaman(h)} label="pesanan" testId="so-halaman" exportConfig={…} />   {/* h = usePagedList(…) */}
+```
+Urutan tetap: cari → saringan → jumlah … → tombol utama. Halaman & pencarian dikerjakan server (`usePagedList`).
+Unduh ada di satu tempat saja: di `PaginationBar` (`exportConfig={{ filename, columns }}`, wajib, dijaga `verify_list_export.py`);
+daftar tanpa halaman memakai `ExportMenu` di `actions`. Penjelasan panjang = `<HelpTip text="…" />` di `actions`, bukan paragraf atau kotak berwarna.
+
+## 6. Tab — `PageTabs`
+`<PageTabs value={tab} onChange={setTab} tabs={[{ key, label, count }]} testId="…" />` — hanya untuk **isi yang berbeda** di
+satu layar (Daftar · Analitik). Status dokumen adalah saringan (butir 5), bukan tab.
+
+## 7. Status — `StatusBadge` + `utils/statusVocab.js`
+`<StatusBadge domain="sales_order" status={o.stage} />`. Lima warna: abu belum mulai · biru berjalan · hijau beres · oranye perlu
+perhatian · merah batal/ditolak. Label dan warna **hanya** dari `statusVocab.js`; ranah baru (`DOMAIN_LABELS`, `DOMAIN_TONE`)
+ditambahkan di sana. Satu lencana per baris; alasan ("menunggu stok") = teks di sampingnya (oranye bila perlu perhatian), bukan
+lencana kedua. Di tabel pesanan, status bayar ditulis sebagai teks: `<PaymentBadge order={o} teks />`.
+
+## 8. Kosong, galat, berhasil
+- Di luar tabel: `<EmptyState title="Belum ada retur." text="Retur dibuat dari pesanan yang sudah dikirim." actionLabel="Buat retur" onAction={buat} />` — sebab + **satu** tombol.
+- Gagal menyimpan/memuat: `<ErrorNotice message={galat} onRetry={ulang} />` (menempel di layar; objek galat boleh langsung dikirim).
+- Berhasil: `notifySuccess("Pesanan disimpan")`. Tidak ada `alert`/toast untuk galat.
+
+## 9. Jendela — tiga jenis saja
+| Untuk | Pakai |
+|---|---|
+| Mengisi/mengubah | `FormModal` |
+| Melihat rincian (klik baris) | `DetailPopup` (`title`, `subtitle`, `badges`, `actions` = tombol dokumen di kepala, `footer` = aksi di kaki) |
+| Bertanya | `askConfirm` · `askReason` · `askText` · `askChoice` dari `services/confirmService` |
+
+`DetailModal` hanya untuk panel lama yang sudah punya kepala sendiri; layar baru memakai `DetailPopup`.
+Panel yang muncul karena baris dipilih dibungkus **di layar yang menampilkannya**: `{terpilih && (<DetailPopup …><IsiPanel /></DetailPopup>)}`.
+Jangan menaruh pembungkusnya di dalam berkas panel (`{terpilih && <XxxDetailPanel />}`): `verify_detail_modal.py` tidak membaca berkas
+anak dan akan menganggapnya panel di bawah daftar.
+```jsx
+<FormModal open={buka} title="Pelanggan baru" onClose={tutup} onSubmit={simpan} busy={menyimpan} error={galat}
+  submitLabel="Simpan pelanggan" testId="pelanggan-form"> … </FormModal>
+```
+- **Isian tidak hilang**: Esc, klik luar, tombol tutup, Batal, dan Kembali di HP pada form yang sudah diisi bertanya "Buang isian?".
+  Otomatis — jangan membuat pertanyaan sendiri. `onClose` hanya dipanggil bila boleh ditutup.
+- Isian yang tidak tampak sebagai isian (hasil pindai, baris yang ditambahkan lewat tombol): kirim `dirty={baris.length > 0}`.
+- Tombol Batal buatan layar: `footer={({ tutup }) => <><Button onClick={tutup}>Batal</Button>…</>}`. Jangan memanggil `onClose` langsung.
+- Sesudah berhasil menyimpan, panggil penutup milik layar sendiri (bukan `tutup`) supaya tidak bertanya.
+- Lapisan melayang lain (panel, lembar) wajib `useEscapeClose(buka, tutup)`; dengan itu Kembali di HP ikut menutup lapisan teratas.
+- Urutan tumpukan dihitung sendiri (`useZLapis` di `utils/lapisan.js`): yang dibuka belakangan di atas. Jangan menulis `z-[…]` pada jendela.
+
+## 10. Warna, huruf, jarak
+Nilai hanya di `frontend/src/styles/tokens.css`; di JSX lewat Tailwind: `text-kn-text`, `text-kn-text-2`, `text-kn-action`,
+`bg-kn-action-soft`, `bg-kn-neutral-soft`, `text-kn-success-text`, `text-kn-warning-text`, `text-kn-danger-text` (+ `-soft`),
+`border-kn-divider`. Huruf: `text-fs-12` (keterangan) · `-13` (tabel, isian) · `-14` (isi) · `-16` (judul jendela) · `-20` (judul layar, angka).
+Jarak antarbagian 12–16 px (`gap-3`/`gap-4`). Bagian dipisah garis tipis, bukan kotak di dalam kotak.
+
+## 11. HP
+- Semua layar komputer harus bisa dibuka di 390 px tanpa geser samping. Tabel, bilah, dan jendela sudah menyesuaikan diri.
+- Target tekan ≥ 44 px, isian 16 px, satu tombol utama menempel di bawah bila layarnya panjang.
+- Fitur yang ada di komputer ada juga di HP, dan sebaliknya. Menu baru di `navigationConfig` otomatis punya pintu di tab "Lainnya".
+- Judul dan panah kembali digambar kepala layar. Subhalaman mendaftar: `useSubhalaman("Tambah pelanggan", tutup)`; rincian di dalamnya:
+  `useSubpageBack(tutup, terbuka, "SO-00033")` (`features/sales/mobile/subpageBack.js`). Jangan menggambar tombol kembali sendiri.
+- Tab bawah hanya diatur di `features/mobile/mobileTabs.js`: satu baris di `KATALOG_TAB_HP` (izin atau layar yang dibuka), lalu sebut
+  namanya di urutan. Paling banyak 4 + "Lainnya"; tab yang izinnya tidak dipegang hilang sendiri. Tidak ada nama peran di sana.
+- Tombol Kembali HP = lapisan atau layar sebelumnya, lewat `utils/riwayatKembali.js`; jangan memakai `history.pushState` sendiri.
+
+## 12. Contoh layar daftar utuh
+```jsx
+export default function ReturLayar() {
+  const [cari, setCari] = useState(""); const [status, setStatus] = useState("");
+  const h = usePagedList("/sales-returns", { params: status ? { status } : {}, search: cari, pageSize: 20 });
+  const [terbuka, setTerbuka] = useState(null);
+  return (<>
+    <ListToolbar testId="retur-bilah" count={`${h.total} retur`} actions={<Button jenis="utama" icon={Plus} onClick={buat}>Buat retur</Button>}>
+      <SearchInput value={cari} onChange={setCari} placeholder="Cari nomor atau pelanggan" testId="retur-cari" />
+      <FilterSelect value={status} onChange={setStatus} ariaLabel="Status retur" options={STATUS} testId="retur-status" />
+    </ListToolbar>
+    <ResponsiveTable testId="retur" columns={KOLOM} rows={h.items} loading={h.loading} error={h.error} onRetry={h.refresh}
+      filtered={Boolean(cari || status)} onReset={() => { setCari(""); setStatus(""); }} onRowClick={setTerbuka} what="retur"
+      footer={<PaginationBar {...propHalaman(h)} label="retur" testId="retur-halaman" exportConfig={UNDUH} />} />
+    <DetailPopup open={Boolean(terbuka)} onClose={() => setTerbuka(null)} title={terbuka?.number}>…</DetailPopup>
+  </>);
+}
+```
+Contoh jadi: `features/orders/OrdersView.jsx` + `OrderWindow.jsx`, `features/sales/SalesReturns.jsx`, `features/wms/inventory/RollsTable.jsx`.
+Uji layar yang wajib untuk tiap layar yang diubah: kepala tabel ada saat kosong, klik baris membuka rincian, form terisi bertanya sebelum ditutup.

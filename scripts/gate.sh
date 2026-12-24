@@ -266,6 +266,10 @@ STATIK=(
   # INV-UI-14 (komponen tab hub tampak tanpa PageTabs/kelas tab-bar, baseline third_level_tabs.json).
   "guard:page_tabs SELF-TEST (ratchet dua arah + batas tab hub + tab tingkat ketiga, 14 kasus)|python scripts/guardrails/verify_page_tabs.py --self-test"
   "guard:page_tabs (INV-UI-12/13/14, tab maks 2 tingkat · maks 6 tab per hub · tanpa tab tingkat ketiga)|python scripts/guardrails/verify_page_tabs.py"
+  # Des 2026 (unit U1) — layar memakai komponen baku (docs/gelombang-besar/KOMPONEN.md): tabel, isian, pop-up, tombol
+  # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
+  "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
+  "guard:ui_baku (INV-UI-15, layar memakai komponen baku)|python scripts/guardrails/verify_ui_baku.py"
   "guard:view_aliases SELF-TEST (bukti-merah dua arah, 8 kasus)|python scripts/guardrails/verify_view_aliases.py --self-test"
   "guard:view_aliases (INV-NAV-02, alias layar tidak memutus pintu/hak)|python scripts/guardrails/verify_view_aliases.py"
   # KF-T4 — teks Pengaturan berbahasa awam: label ≤ 45, satuan, arti 0, glosarium, sub-judul ≤ 14 (0 pelanggaran,
@@ -409,6 +413,9 @@ STATIK=(
   # kembar · 403 entitas lain) tak terlihat sama sekali. Uji backend tetap 100% hijau,
   # jadi hanya penjaga di lapisan UI yang bisa menangkapnya. Self-test = bukti-merah.
   "guard:error_notice (INV-UI-03, error tak boleh senyap)|python scripts/guardrails/verify_error_notice.py --self-test"
+  # DP-02 (audit 22 Des) — INV-UI-LUAR-01: halaman aplikasi tidak memuat skrip, gaya, atau huruf dari pihak luar (dulu ada
+  # perekam sesi peninggalan alat pembuat awal). Self-test = bukti-merah.
+  "guard:tanpa_skrip_luar (INV-UI-LUAR-01, tanpa berkas pihak luar)|python scripts/guardrails/verify_tanpa_skrip_luar.py --self-test"
   # INV-ROLE-01 — peran hanya dari REGISTRY & wewenang hanya dari IZIN.
   # Terukur 2026-08-14 (FASE E-8): dua peran baru membongkar 3 kebiasaan lama —
   # (a) peta label peran lokal berisi 4 peran → layar menampilkan "Sales_admin";

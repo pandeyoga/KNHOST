@@ -72,37 +72,14 @@ async def kode_sku_acc(spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 # ─── Helper ───────────────────────────────────────────────────────
-async def _color_snapshot(color: Dict[str, Any]) -> Dict[str, str]:
-    """PS-13 — warna WAJIB dari pustaka (`color_library`), bukan teks bebas."""
-    cid = (color or {}).get("color_id") or ""
-    code = ((color or {}).get("code") or "").strip().upper()
-    if not cid and not code:
-        # UAT 24 Okt (P4.4) — warna BARU labdip produk baru (belum ada di Pustaka): nama + hex + Pantone.
-        # Pustaka lahir dari labdip yang di-ACC (`rnd_flow_service.color_from_labdip`).
-        name = ((color or {}).get("name") or "").strip()
-        hex_ = ((color or {}).get("hex") or "").strip()
-        if not name and not hex_:
-            return {"color_id": "", "code": "", "name": "", "hex": ""}
-        from services import rnd_flow_service as _flow
-        from services.color_service import normalize_hex
-        h = normalize_hex(hex_) if hex_ else ""
-        if hex_ and not h:
-            raise RndError("Hex warna target tidak sah (6 digit, mis. #1A2B3C).")
-        try:
-            pantone = _flow.normalize_pantone((color or {}).get("pantone_code") or "")
-        except _flow.FlowError as exc:
-            raise RndError(str(exc)) from exc
-        return {"color_id": "", "code": "", "name": name or pantone, "hex": f"#{h}" if h else "",
-                "pantone_code": pantone, "family": ((color or {}).get("family") or "").strip(), "new_color": True}
-    q = {"id": cid} if cid else {"code": code}
-    row = await db.color_library.find_one(q, {"_id": 0})
-    if not row:
-        raise RndError(
-            "Warna target tidak ada di Pustaka Warna. Pilih dari pustaka "
-            "(Produk & Harga → Pustaka Warna) — warna tidak boleh diketik bebas.")
-    from services import rnd_flow_service as _flow
-    return {"color_id": row["id"], "code": row.get("code", ""),
-            "name": row.get("name", ""), "hex": row.get("hex", ""), "pantone_code": _flow.pantone_of(row)}
+async def _color_snapshot(color: Dict[str, Any]) -> Dict[str, Any]:
+    """PS-13 & UAT 24 Okt (P4.4) — warna Pustaka, atau warna BARU labdip (nama/hex/Pantone). Aturan & bentuknya di satu
+    pintu `color_service.warna_target` (dipakai juga pesanan khusus & permintaan desain)."""
+    from services.color_service import warna_target
+    try:
+        return await warna_target(color) or {"color_id": "", "code": "", "name": "", "hex": ""}
+    except ValueError as exc:
+        raise RndError(str(exc)) from exc
 
 
 async def _design_snapshot(design_id: str, version: int = 0) -> Dict[str, Any]:

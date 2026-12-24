@@ -9,6 +9,7 @@
  * Endpoint & wewenang sama dengan layar desktop (RoleDesk, DesignRequests, RnD, Katalog, PR).
  */
 import AttachmentGallery from "../../../components/AttachmentThumb";
+import OrderBriefPanel, { OrderBriefPhotos, WantedColors, sampleColors } from "../../../components/OrderBrief";   // G1-A
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ClipboardList, Plus, RefreshCw, Search, Palette, FlaskConical, FileStack } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
@@ -21,6 +22,7 @@ import { errText } from "./MobileSalesFlows";
 import { STATUS_STYLE as PR_STATUS_STYLE } from "../../purchasing/prConstants";
 import ErrorNotice from "../../../components/ErrorNotice";
 import DesignRequestCreateModal from "../../design/DesignRequestCreateModal";
+import { referenceUrl } from "../../design/designRequestsApi";
 import { Back, Chips, Field, Notice, Pill, fmtDate, list } from "./mdMobileParts";
 import PrCreateModal from "../../purchasing/PrCreateModal";
 import { MobileMdProducts } from "./MobileMdProducts";
@@ -135,7 +137,10 @@ function DesignDetail({ id, meta, onBack }) {
         <p className="mt-2 whitespace-pre-wrap text-[12.5px]">{d.brief || "-"}</p>
         <p className="mt-2 text-[11px] m-muted">Diminta {d.requested_by} · {fmtDate(d.requested_at)}{d.assigned_name ? ` · desainer ${d.assigned_name}` : ""}{d.due_date ? ` · tenggat ${fmtDate(d.due_date)}` : ""}{d.is_overdue ? " · TERLAMBAT" : ""}</p>
         {d.so_number && <p className="text-[11px] m-muted">Untuk pesanan {d.so_number}</p>}
-        {(d.color_targets || []).length > 0 && <p className="mt-1 text-[11px]">Target warna: {d.color_targets.map((c) => c.name || c.code || c.hex).join(", ")}</p>}
+        {/* G1-A — warna lengkap (termasuk warna bebas) dan foto referensi tampil di HP (dulu hanya nama warna, tanpa foto). */}
+        <WantedColors colors={d.color_targets} testId="m-dsr-colors" className="mt-2" />
+        {(d.references || []).length > 0 && <div className="mt-2"><AttachmentGallery size={68} testId="m-dsr-ref"
+          items={d.references.map((r) => ({ url: referenceUrl(d.id, r.id), filename: r.filename, content_type: r.content_type || "image/*", caption: r.caption }))} /></div>}
         {(d.designs || []).length > 0 && <p className="mt-1 text-[11px] text-[#1B7F4B]">Desain terkirim: {d.designs.map((x) => x.code || x.title).join(", ")}</p>}
         {d.reject_reason && <p className="mt-1 text-[11px] text-[#C0392B]">Catatan revisi: {d.reject_reason}</p>}
       </div>
@@ -286,6 +291,10 @@ function SampleDetail({ id, reasons, onBack }) {
         <p className="text-[12.5px] font-semibold">{s.title}</p>
         {s.spec_summary && <p className="text-[11.5px] m-muted">{typeof s.spec_summary === "string" ? s.spec_summary : JSON.stringify(s.spec_summary)}</p>}
         <p className="mt-1 text-[11px] m-muted">{s.qty_requested ? `${formatQty(s.qty_requested)} ${s.unit || ""} · ` : ""}target {fmtDate(s.target_date)}{s.design_code ? ` · desain ${s.design_code}` : ""}{s.cost_total ? ` · biaya ${formatCurrency(s.cost_total)}` : ""}</p>
+        {/* G1-A — isi permintaan (brief, warna, foto pesanan) kini terbaca di HP. */}
+        {s.brief && <p className="mt-2 whitespace-pre-wrap text-fs-13" data-testid="m-smp-brief">{s.brief}</p>}
+        <WantedColors colors={sampleColors(s)} testId="m-smp-colors" className="mt-2" />
+        <div className="mt-2"><OrderBriefPhotos briefs={s.order_briefs} testId="m-smp-order" fileUrl={(fid) => `${API}/rnd/samples/${s.id}/order-references/${fid}`} /></div>
         {s.decision?.supplier_name && <p className="mt-1 text-[12px] text-[#1B7F4B]" data-testid="m-smp-winner">Pemenang: <b>{s.decision.supplier_name}</b>{s.decision.price ? ` · ${formatCurrency(s.decision.price)}` : ""}</p>}
       </div>
       <Notice msg={msg} testId="m-smp-msg" />
@@ -436,6 +445,8 @@ export function MobilePurchaseRequisitions({ focusId, selectedEntity }) {
           {open === r.id && (
             <div className="border-t border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2.5 text-[12px]" data-testid={`m-pr-detail-${r.id}`}>
               {(r.items || []).map((it, i) => <div key={i} className="flex justify-between py-0.5"><span className="min-w-0 flex-1 truncate">{it.product_name || it.description}</span><span className="tabular-nums">{formatQty(it.quantity)} {it.unit}</span></div>)}
+              <OrderBriefPanel briefs={r.order_briefs} testId={`m-pr-brief-${r.id}`} className="mt-2 border-t border-kn-divider pt-2"
+                fileUrl={(fid) => `${API}/purchase-requisitions/${r.id}/order-references/${fid}`} />
               {r.reject_reason && <p className="mt-1 text-[11px] text-[#C0392B]">Ditolak: {r.reject_reason}</p>}
               {r.status === "draft" && <button className="primary-button mt-2 w-full py-2.5 text-[12px]" onClick={() => submitDraft(r)} data-testid={`m-pr-submit-draft-${r.id}`}>Ajukan PR</button>}
             </div>
@@ -448,6 +459,7 @@ export function MobilePurchaseRequisitions({ focusId, selectedEntity }) {
 
 export function MobilePoWatch() {
   const [rows, setRows] = useState(null);
+  const [isi, setIsi] = useState("");   // G1-A — PO yang isi pesanan khususnya sedang dibuka
   const [loadErr, setLoadErr] = useState(null);
   const load = () => axios.get(`${API}/purchase-orders`).then((r) => setRows(list(r.data))).catch((e) => { setRows([]); setLoadErr(e); });
   useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -462,6 +474,12 @@ export function MobilePoWatch() {
           <div className="flex items-center justify-between gap-2"><span className="text-[12.5px] font-bold text-[#0058CC]">{p.po_number}</span><Pill label={badgeLabel(p.status || p.approval_status)} tone={p.status || p.approval_status} /></div>
           <p className="truncate text-[12px]">{p.supplier_name || "-"}{p.pr_number ? ` · dari ${p.pr_number}` : ""}</p>
           <p className="text-[10.5px] m-muted">{[`${(p.items || []).length} baris`, p.expected_delivery_date ? `kirim ${fmtDate(p.expected_delivery_date)}` : "", formatCurrency(p.grand_total)].filter(Boolean).join(" · ")}</p>
+          {(p.order_briefs || []).length > 0 && (
+            <button className="secondary-button mt-2 min-h-[44px] w-full text-fs-13" aria-expanded={isi === p.id} onClick={() => setIsi(isi === p.id ? "" : p.id)}
+              data-testid={`m-po-brief-open-${p.id}`}>{isi === p.id ? "Tutup isi pesanan khusus" : "Lihat isi pesanan khusus"}</button>
+          )}
+          {isi === p.id && <OrderBriefPanel briefs={p.order_briefs} testId={`m-po-brief-${p.id}`} className="mt-2"
+            fileUrl={(fid) => `${API}/purchase-orders/${p.id}/order-references/${fid}`} />}
         </div>
       ))}
     </div>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DualName } from "../../components/DualName";
 import KNDatePicker from "@/components/KNDatePicker";
+import OrderBriefPanel from "../../components/OrderBrief";   // G1-A
 import axios, { API } from "../../services/apiClient";
 import {
   ArrowLeft, CheckCircle2, XCircle, Send, ShoppingCart, AlertTriangle, Ban, Pencil,
@@ -136,6 +137,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, onB
             className="rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
 
 
+          <OrderBriefPanel briefs={pr.order_briefs} testId="pr-order-brief" fileUrl={(id) => `${API}/purchase-requisitions/${pr.id}/order-references/${id}`} />
           {/* Items */}
           <div className="rounded-md border border-[#EFF0F2] overflow-hidden">
             <div className="grid grid-cols-[1.4fr_105px_100px_120px_120px] bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">

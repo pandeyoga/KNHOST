@@ -138,7 +138,7 @@ export default function AppViewRouter(props) {
   return (
     <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={openDocument} origin={backTo} onGoBack={onBack}>
     <ViewPresetProvider preset={viewPreset}>
-    <div className="mt-4 md:mt-5">
+    <div>
       {hubInfo && (
         <HubTabs
           hubId={hubInfo.hubId}

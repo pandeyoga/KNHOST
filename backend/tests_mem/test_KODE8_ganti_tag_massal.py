@@ -2,7 +2,9 @@
 ganti tag (ruling R-T8a); tugas C5 "Cek label cetak" yang semua tag-nya sudah diganti hilang sendiri.
 
 * `replace_tags`: semua pemeriksaan per roll (bergerak, antrean/tinjauan, fisik, cakupan) dijalankan DULU; roll bermasalah
-  `ditolak` beralasan, sisanya → tag lama pensiun + SATU job (urutan pilihan); job gagal dibuat → tag lama dipulihkan.
+  `ditolak` beralasan, sisanya → SATU job (urutan pilihan). G1-B (pemilik 23 Des) — tag lama tidak lagi dipensiunkan
+  saat job dibuat, melainkan sesudah label penggantinya terkonfirmasi tercetak, dan ganti tag tidak lagi menuntut
+  printer siap; uji di sini mencetak labelnya dulu (`_cetak_job`) sebelum memeriksa penukaran.
 * Jalur kode berubah (Task 4): roll ber-tag RFID hidup → job `rfid_tag` source `retag` (bukan `text_reprint`); roll tanpa
   tag RFID (label QR) tetap label teks/QR tanpa chip.
 * `_list_print` / `verify_targets`: item yang tag-nya tidak hidup lagi tidak diharapkan; job yang SEMUA item-nya begitu tidak
@@ -16,7 +18,7 @@ import pytest
 from fastapi import HTTPException
 
 from core_utils import now_iso
-from pembantu_prn import gudang, job_rfid, larik_tapis, roll, uid
+from pembantu_prn import cetak, gudang, job_rfid, larik_tapis, printer_siap, roll, uid
 
 KSC, KANDA = "ent_ksc", "ent_kanda"
 
@@ -25,17 +27,6 @@ KSC, KANDA = "ent_ksc", "ent_kanda"
 def _larik():
     with larik_tapis():
         yield
-
-
-@pytest.fixture(autouse=True)
-def _printer_siap_ganti_tag(monkeypatch):
-    """KODE perbaikan I-1 — gerbang kesiapan printer ganti tag (`galat_printer_ganti_tag`) diuji di
-    `test_KODE9_ganti_tag_aman.py`; uji di modul ini memeriksa isi ganti tag di gudang uji tanpa printer."""
-    from services import rfid_print_service as rps
-
-    async def _siap(*_a, **_k):
-        return None
-    monkeypatch.setattr(rps, "galat_printer_ganti_tag", _siap)
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -74,6 +65,13 @@ async def _job(db, jid):
     return await db.rfid_print_jobs.find_one({"id": jid}, {"_id": 0})
 
 
+async def _cetak_job(db, jid):
+    """G1-B — printer mencetak job ini sampai terkonfirmasi (tag lama baru ditukar pada saat itu)."""
+    dev = await printer_siap(db, uid("wh_lain"))
+    await db.rfid_print_jobs.update_one({"id": jid}, {"$set": {"target_device_id": dev["id"]}})
+    assert await cetak(db, dev) == [jid]
+
+
 # ═══ 1 — tiga roll → satu job tiga label EPC baru, tag lama pensiun, urutan = urutan pilihan ═══════════════════════════
 async def test_tiga_roll_satu_job_urutan_pilihan_tag_lama_pensiun(db):
     from services import rfid_print_service as rps
@@ -88,6 +86,11 @@ async def test_tiga_roll_satu_job_urutan_pilihan_tag_lama_pensiun(db):
     assert (j["kind"], j["source"], j["item_count"], j["reason_code"]) == ("rfid_tag", "retag", 3, "damaged")
     assert [i["roll_id"] for i in j["items"]] == pilih and [i["seq"] for i in j["items"]] == [1, 2, 3]
     assert [x["roll_id"] for x in res["replaced"]] == pilih
+    for r in rolls:   # G1-B — selama label belum keluar, roll tetap memegang tag lamanya
+        cur = await db.inventory_rolls.find_one({"id": r["id"]}, {"_id": 0})
+        assert (cur["rfid_tag_id"], cur["rfid_epc"]) == (lama[r["id"]]["id"], lama[r["id"]]["epc"])
+        assert (await db.rfid_tags.find_one({"id": lama[r["id"]]["id"]}))["status"] == "active"
+    await _cetak_job(db, j["id"])
     for it, row in zip(j["items"], res["replaced"]):
         old = lama[it["roll_id"]]
         assert it["tag_born"] is True and it["epc"] != old["epc"]
@@ -96,7 +99,7 @@ async def test_tiga_roll_satu_job_urutan_pilihan_tag_lama_pensiun(db):
         t_baru = await db.rfid_tags.find_one({"id": it["tag_id"]}, {"_id": 0})
         assert (t_lama["status"], t_lama["retire_reason"], t_lama["replaced_by_tag_id"]) == \
             ("retired", "replaced:damaged", it["tag_id"])
-        assert (t_baru["status"], t_baru["replaces_tag_id"]) == ("pending_print", old["id"])
+        assert (t_baru["status"], t_baru["replaces_tag_id"]) == ("active", old["id"])
         r = await db.inventory_rolls.find_one({"id": it["roll_id"]}, {"_id": 0})
         assert (r["rfid_tag_id"], r["rfid_epc"]) == (it["tag_id"], it["epc"])
         assert await db.rfid_tags.count_documents({"epc": old["epc"]}) == 1            # EPC lama tidak terbit lagi
@@ -193,7 +196,7 @@ async def test_job_gagal_dibuat_tag_lama_dipulihkan(db, monkeypatch):
         doc = await db.inventory_rolls.find_one({"id": r["id"]}, {"_id": 0})
         assert tag["status"] == "active" and "retire_reason" not in tag
         assert (doc["rfid_tag_id"], doc["rfid_epc"], doc["tracking_mode"]) == (t["id"], t["epc"], "rfid")
-        assert await db.rfid_tag_events.find_one({"roll_id": r["id"], "event": "retire_reverted"})
+        assert not tag.get("replacement_tag_id")                          # G1-B — klaim calon pengganti dilepas
     assert (await db.inventory_rolls.find_one({"id": a["id"]}))["journey"]["verified_tag_id"] == ta["id"]
 
 
@@ -217,6 +220,7 @@ async def test_roll_dilewati_saat_job_dibuat_tag_lama_dipulihkan(db, monkeypatch
     assert [(d["roll_id"], d["code"]) for d in res["ditolak"]] == [(b["id"], "di_antrean")]
     assert (await db.rfid_tags.find_one({"id": tb["id"]}))["status"] == "active"        # identitas roll b kembali
     assert (await db.inventory_rolls.find_one({"id": b["id"]}))["rfid_tag_id"] == tb["id"]
+    await _cetak_job(db, res["job"]["id"])
     assert (await db.rfid_tags.find_one({"id": ta["id"]}))["status"] == "retired"
 
 
@@ -246,7 +250,7 @@ async def test_endpoint_izin_audit_dan_pratinjau(db, klien, kepala_admin, peran_
         ("retag", True, 3, 3, ids[::-1]), pv
     assert [x["action"] for x in pv["rows"]] == ["retag"] * 3 and pv["rows"][0]["epc_tail"] == lama[2]["epc"][-8:]
     assert pv["label_preview"]["epc_pending"] is True and pv["label_preview"]["roll_no"] == rolls[2]["roll_no"]
-    assert "label lama dicabut" in pv["note"] and pv["printer"]["state"] == "no_printer"
+    assert "tag lama tetap berlaku" in pv["note"] and pv["printer"]["state"] == "no_printer"
     r = await klien.post("/api/rfid/rolls/replace-tag", headers=kepala_admin, json=body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -304,7 +308,7 @@ async def test_jalur_kode_berubah_bertag_ganti_tag_tanpa_tag_label_teks(db, klie
     for it in ganti["items"]:
         old = tags[it["roll_id"]]
         assert it["epc"] != old["epc"] and it["label"]["sku"] == kode_baru
-        assert (await db.rfid_tags.find_one({"id": old["id"]}))["retire_reason"] == "replaced:kode_berubah"
+        assert (await db.rfid_tags.find_one({"id": old["id"]}))["status"] == "active"   # G1-B — sampai label keluar
     au = {a["entity_id"]: a async for a in db.audit_logs.find(
         {"action": {"$in": ["rfid_tags_replaced", "rfid_print_job_created"]}, "entity_id": {"$in": [utama["id"], ganti["id"]]}},
         {"_id": 0})}
@@ -316,7 +320,9 @@ async def test_jalur_kode_berubah_bertag_ganti_tag_tanpa_tag_label_teks(db, klie
     assert (r.json()["source"], r.json()["kind"], r.json()["item_count"]) == ("retag", "rfid_tag", 1)
     assert r.json()["items"][0]["epc"] != tags[kc["id"]]["epc"]
     # label berkode baru terkonfirmasi tercetak → tanda "label mencetak kode lama" padam
-    await rps.mark_printed(ganti["id"], [KSC], "Uji K8")
+    await _cetak_job(db, ganti["id"])
+    for it in ganti["items"]:
+        assert (await db.rfid_tags.find_one({"id": tags[it["roll_id"]]["id"]}))["retire_reason"] == "replaced:kode_berubah"
     for x in (ka, kb):
         assert "label_cetak_ulang" not in await db.inventory_rolls.find_one({"id": x["id"]}, {"_id": 0})
     # roll tanpa tag RFID (label QR): label teks/QR tanpa chip lewat jalur label QR — tidak ada tag yang lahir
@@ -342,7 +348,11 @@ async def test_list_print_job_diganti_hilang_campuran_item_hidup(db):
     it3 = (await _job(db, tiga["id"]))["items"]
     res = await rps.replace_tags([satu["items"][0]["roll_id"], it3[1]["roll_id"]], [KSC], "Uji K8", "damaged",
                                  "label lama dicabut, cetak ulang")
+    assert res["job"]["id"] not in await _tugas_c5(wh)                     # masih antre → belum jadi tugas C5
+    await _cetak_job(db, res["job"]["id"])
+    assert (await _tugas_c5(wh)).pop(res["job"]["id"])["expected_count"] == 2
     t = await _tugas_c5(wh)
+    del t[res["job"]["id"]]
     assert set(t) == {tiga["id"]}                                          # job 1 label yang tag-nya diganti hilang
     assert (t[tiga["id"]]["expected_count"], t[tiga["id"]]["subtitle"]) == (2, "2 label")
     assert await _job(db, satu["id"])                                      # data job TIDAK dihapus
@@ -355,9 +365,7 @@ async def test_list_print_job_diganti_hilang_campuran_item_hidup(db):
     assert done["result"] == "clean"
     assert (await _job(db, tiga["id"]))["status"] == "verified"
     assert tiga["id"] not in await _tugas_c5(wh)
-    # job ganti tag baru: antre → bukan tugas; tercetak → satu tugas dengan 2 label
-    assert res["job"]["id"] not in await _tugas_c5(wh)
-    await rps.mark_printed(res["job"]["id"], [KSC], "Uji K8")
+    # job ganti tag baru yang tercetak → satu tugas dengan 2 label
     t = await _tugas_c5(wh)
     assert set(t) == {res["job"]["id"]} and t[res["job"]["id"]]["expected_count"] == 2
     # job yang semua tag-nya mati tidak bisa dimulai verifikasinya
@@ -379,8 +387,7 @@ async def test_48_job_satu_label_ganti_tag_massal_satu_tugas_c5(db):
     rolls = [j["items"][0]["roll_id"] for j in jobs]
     res = await rps.replace_tags(rolls, [KSC], "Uji K8", "print_issue", "LILYSA dicetak ulang per batch")
     assert res["job"]["item_count"] == 48 and [i["roll_id"] for i in res["job"]["items"]] == rolls
-    assert await _tugas_c5(wh) == {}                                       # 48 tugas lama hilang; job baru masih antre
-    await rps.mark_printed(res["job"]["id"], [KSC], "Uji K8")
+    await _cetak_job(db, res["job"]["id"])                                 # G1-B — tag lama pensiun saat label keluar
     t = await _tugas_c5(wh)
     assert list(t) == [res["job"]["id"]] and t[res["job"]["id"]]["expected_count"] == 48
     assert await db.rfid_print_jobs.count_documents({"warehouse_id": wh}) == 49   # job lama tetap tersimpan
@@ -398,7 +405,9 @@ async def test_job_mati_tidak_memakan_batas_daftar_c5(db):
         j = await job_rfid(db, wh, KSC, 1)
         await rps.mark_printed(j["id"], [KSC], "Uji K8")
         mati.append(j["items"][0]["roll_id"])
-    await rps.replace_tags(mati, [KSC], "Uji K8", "damaged", "label rusak satu batch")
+    res = await rps.replace_tags(mati, [KSC], "Uji K8", "damaged", "label rusak satu batch")
+    await _cetak_job(db, res["job"]["id"])
+    await db.rfid_print_jobs.update_one({"id": res["job"]["id"]}, {"$set": {"status": "verified"}})   # bukan yang diuji
     assert list(await _tugas_c5(wh, limit=1)) == [tua["id"]]
 
 
@@ -415,9 +424,7 @@ async def test_cetak_ulang_teks_roll_bertag_hidup_jadi_ganti_tag(db, klien, kepa
     assert (job["kind"], job["source"], job["reason_code"], job["item_count"]) == ("rfid_tag", "retag", "text_damaged", 1)
     it = job["items"][0]
     assert it["epc"] != t["epc"] and it["tag_born"] is True and "zpl" not in it          # EPC baru; tanpa ZPL ber-^RFW
-    lama = await db.rfid_tags.find_one({"id": t["id"]}, {"_id": 0})
-    assert (lama["status"], lama["retire_reason"], lama["replaced_by_tag_id"]) == \
-        ("retired", "replaced:text_damaged", it["tag_id"])
+    assert (await db.rfid_tags.find_one({"id": t["id"]}))["status"] == "active"           # G1-B — sampai label keluar
     assert await db.rfid_print_jobs.count_documents({"kind": "text_reprint", "items.roll_id": r["id"]}) == 0
     au = [a async for a in db.audit_logs.find({"entity_id": job["id"]}, {"_id": 0})]
     assert [a["action"] for a in au] == ["rfid_tags_replaced"] and au[0]["after"]["rolls"][0]["old_epc"] == t["epc"]
@@ -425,11 +432,15 @@ async def test_cetak_ulang_teks_roll_bertag_hidup_jadi_ganti_tag(db, klien, kepa
     again = await klien.post(f"/api/rfid/rolls/{r['id']}/reprint-label", headers=kepala_admin,
                              json={"reason_code": "text_damaged", "note": "teks label pudar kena air"})
     assert again.status_code == 409 and job["job_number"] in again.text, again.text
-    # roll tanpa tag RFID hidup → tidak lewat sini (label QR/teks tanpa chip lewat jalur label QR)
+    await _cetak_job(db, job["id"])
+    lama = await db.rfid_tags.find_one({"id": t["id"]}, {"_id": 0})
+    assert (lama["status"], lama["retire_reason"], lama["replaced_by_tag_id"]) == \
+        ("retired", "replaced:text_damaged", it["tag_id"])
+    # G1-B (pemilik 23 Des) — roll tanpa tag RFID hidup tidak lagi ditolak: labelnya memuat tag baru
     bare = await roll(db, wh, KSC)
     resp = await klien.post(f"/api/rfid/rolls/{bare['id']}/reprint-label", headers=kepala_admin,
                             json={"reason_code": "text_lost", "note": "label hilang di rak"})
-    assert resp.status_code == 400 and "label QR" in resp.text
+    assert resp.status_code == 200 and resp.json()["replaced"][0]["old_epc"] is None, resp.text
     # layanan langsung (pemanggil lain, mis. putusan "cetak ulang" item job teks lama): sama — ganti tag
     r2 = await roll(db, wh, KSC)
     t2 = await _tag_aktif(db, r2)
@@ -525,76 +536,75 @@ async def _hidup(db, roll_id):
         {"roll_id": roll_id, "status": {"$in": ["active", "pending_print"]}}, {"_id": 0, "id": 1})])
 
 
-async def test_kompensasi_tidak_menghidupkan_tag_lama_bila_roll_bertag_lain(db, monkeypatch):
+async def test_label_pengganti_kalah_dari_tag_lain_yang_menang(db, monkeypatch):
+    """G1-B — dulu: kompensasi tidak menghidupkan tag lama bila roll sudah memegang tag lain. Kini tag lama tidak pernah
+    dipensiunkan di muka; yang dijaga: calon pengganti tidak pernah merebut roll yang sudah memegang tag lain."""
     from fastapi import HTTPException as HE
     from services import rfid_print_service as rps
     from services import rfid_service
     wh = await gudang(db)
-    # (a) job gagal dibuat SESUDAH permintaan tumpang memberi roll tag baru
+    # (a) roll diberi tag lain (alat pindai) sesudah printer MEMULAI label pengganti → label dibuang, tag B tetap berlaku
     a = await roll(db, wh, KSC)
     ta = await _tag_aktif(db, a)
-    asli_job = rps._new_job
-    tumpang = {}
-
-    async def _gagal_sesudah_tumpang(*args, **kw):
-        tumpang["a"] = await _tag_tumpang(db, a["id"], wh)
-        raise RuntimeError("uji: job gagal disimpan")
-    monkeypatch.setattr(rps, "_new_job", _gagal_sesudah_tumpang)
-    with pytest.raises(RuntimeError):
-        await rps.replace_tags([a["id"]], [KSC], "Uji K8", "damaged", "label rusak satu batch")
-    monkeypatch.setattr(rps, "_new_job", asli_job)
-    lama = await db.rfid_tags.find_one({"id": ta["id"]}, {"_id": 0})
-    assert lama["status"] == "retired"                                    # TIDAK hidup lagi di samping tag B
-    assert (await db.inventory_rolls.find_one({"id": a["id"]}))["rfid_tag_id"] == tumpang["a"]
-    assert await _hidup(db, a["id"]) == [tumpang["a"]]                    # satu identitas hidup
-    ev = await db.rfid_tag_events.find_one({"roll_id": a["id"], "event": "retire_revert_skipped"}, {"_id": 0})
-    assert ev and ev["tag_id"] == ta["id"] and ev["current_tag_id"] == tumpang["a"]
-    # (b) roll dilewati saat job dibuat KARENA permintaan tumpang memberinya tag → tag lama tetap pensiun, roll ditolak
+    job = (await rps.replace_tags([a["id"]], [KSC], "Uji K8", "damaged", "label rusak satu batch"))["job"]
+    it = job["items"][0]
+    await rfid_service.retire_tag(ta["id"], [KSC])
+    b_id = await _tag_tumpang(db, a["id"], wh)
+    await db.rfid_print_jobs.update_one({"id": job["id"]}, {"$set": {"items.0.status": "confirmed",
+                                                                    "items.0.effects": "pending"}})
+    await rps.apply_item_effects(job["id"])
+    assert (await db.rfid_tags.find_one({"id": it["tag_id"]}))["retire_reason"] == "replacement_stale"
+    assert (await db.inventory_rolls.find_one({"id": a["id"]}))["rfid_tag_id"] == b_id
+    assert await _hidup(db, a["id"]) == [b_id]                            # satu identitas hidup
+    # (b) roll dilewati saat job dibuat karena permintaan lain menang → roll lain tetap jadi job
     b, c = await roll(db, wh, KSC), await roll(db, wh, KSC)
     tb, tc = await _tag_aktif(db, b), await _tag_aktif(db, c)
     asli_enc = rfid_service.encode_tag
 
     async def _balapan(roll_id, *args, **kw):
         if roll_id == b["id"]:
-            tumpang["b"] = await _tag_tumpang(db, b["id"], wh)
-            raise HE(status_code=400, detail="Roll sudah memiliki tag RFID")
+            raise HE(status_code=409, detail="Tag lama roll ini baru saja berubah — muat ulang.")
         return await asli_enc(roll_id, *args, **kw)
     monkeypatch.setattr(rfid_service, "encode_tag", _balapan)
     res = await rps.replace_tags([b["id"], c["id"]], [KSC], "Uji K8", "damaged", "label rusak satu batch")
     monkeypatch.setattr(rfid_service, "encode_tag", asli_enc)
     assert [i["roll_id"] for i in res["job"]["items"]] == [c["id"]]
     assert [(d["roll_id"], d["code"]) for d in res["ditolak"]] == [(b["id"], "di_antrean")]
-    assert (await db.rfid_tags.find_one({"id": tb["id"]}))["status"] == "retired"
-    assert await _hidup(db, b["id"]) == [tumpang["b"]]
-    assert await db.rfid_tag_events.find_one({"roll_id": b["id"], "event": "retire_revert_skipped"})
+    await _cetak_job(db, res["job"]["id"])
+    assert await _hidup(db, b["id"]) == [tb["id"]]
     assert (await db.rfid_tags.find_one({"id": tc["id"]}))["status"] == "retired"   # c diganti normal
 
 
-async def test_galat_di_tengah_pensiun_memulihkan_roll_sebelumnya(db, monkeypatch):
-    """Galat bukan-HTTP saat memensiunkan tag roll ke-k → roll 1…k-1 yang sudah dipensiunkan dipulihkan."""
+async def test_galat_di_tengah_penukaran_dilanjutkan_sampai_tuntas(db, monkeypatch):
+    """G1-B — galat saat tag lama roll ke-k dipensiunkan (label sudah terkonfirmasi): tidak ada roll tanpa identitas, dan
+    sapuan berikutnya menuntaskan sisanya tanpa cetak ulang."""
     from services import rfid_print_service as rps
     wh = await gudang(db)
     rolls = [await roll(db, wh, KSC) for _ in range(3)]
     tags = [await _tag_aktif(db, r) for r in rolls]
+    job = (await rps.replace_tags([r["id"] for r in rolls], [KSC], "Uji K8", "damaged", "label rusak satu batch"))["job"]
+    await db.rfid_print_jobs.update_one({"id": job["id"]}, {"$set": {
+        **{f"items.{i}.status": "confirmed" for i in range(3)}, **{f"items.{i}.effects": "pending" for i in range(3)}}})
     asli = rps._retire_live_tag
     hit = {"n": 0}
 
-    async def _galat_ketiga(*args, **kw):
+    async def _galat_kedua(*args, **kw):
         hit["n"] += 1
-        if hit["n"] == 3:
-            raise RuntimeError("uji: basis data putus di roll ke-3")
+        if hit["n"] == 2:
+            raise RuntimeError("uji: basis data putus di roll ke-2")
         return await asli(*args, **kw)
-    monkeypatch.setattr(rps, "_retire_live_tag", _galat_ketiga)
-    n_job = await db.rfid_print_jobs.count_documents({})
+    monkeypatch.setattr(rps, "_retire_live_tag", _galat_kedua)
     with pytest.raises(RuntimeError):
-        await rps.replace_tags([r["id"] for r in rolls], [KSC], "Uji K8", "damaged", "label rusak satu batch")
+        await rps.apply_item_effects(job["id"])
     monkeypatch.setattr(rps, "_retire_live_tag", asli)
-    assert await db.rfid_print_jobs.count_documents({}) == n_job
+    for r in rolls:                                                       # semua roll tetap beridentitas AKTIF
+        cur = await db.inventory_rolls.find_one({"id": r["id"]})
+        assert (await db.rfid_tags.find_one({"id": cur["rfid_tag_id"]}))["status"] == "active"
+    await rps.recover_pending_effects(wh)
+    baru = {i["roll_id"]: i["tag_id"] for i in job["items"]}
     for r, t in zip(rolls, tags):
-        assert (await db.rfid_tags.find_one({"id": t["id"]}))["status"] == "active"
-        assert (await db.inventory_rolls.find_one({"id": r["id"]}))["rfid_tag_id"] == t["id"]
-    assert await db.rfid_tag_events.count_documents({"roll_id": {"$in": [r["id"] for r in rolls[:2]]},
-                                                     "event": "retire_reverted"}) == 2
+        assert (await db.rfid_tags.find_one({"id": t["id"]}))["status"] == "retired"
+        assert await _hidup(db, r["id"]) == [baru[r["id"]]]
 
 
 async def test_job_teks_lama_terbuka_menghalangi_ganti_tag(db):

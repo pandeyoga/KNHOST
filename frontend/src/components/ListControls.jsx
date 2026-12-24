@@ -5,7 +5,9 @@
  * dan `SearchBox` adalah komponen yang sama dengan `ListPageParts` (satu versi kotak cari & tab status). API lama
  * dipertahankan: `testIdPrefix`, angka 0 tetap tampil, `SearchBox` tanpa pembungkus bilah saring.
  */
-import { SearchInput, StatusTabs as BaseStatusTabs } from "./ListPageParts";
+import { StatusTabs as BaseStatusTabs } from "./ListPageParts";
+import BaseListToolbar from "./ListToolbar";
+import SearchInput from "./SearchInput";
 
 export function StatusTabs({ tabs, value, onChange, testIdPrefix = "status-tab" }) {
   return <BaseStatusTabs tabs={tabs} value={value} onChange={onChange} testIdPrefix={testIdPrefix} showZero />;
@@ -15,10 +17,8 @@ export function SearchBox({ value, onChange, placeholder, testId, ariaLabel }) {
   return <SearchInput value={value} onChange={onChange} placeholder={placeholder} testId={testId} ariaLabel={ariaLabel} />;
 }
 
-export function ListToolbar({ children, testId }) {
-  return <div data-testid={testId} className="filter-bar mb-3">{children}</div>;
-}
-
+/** Nama lama; bilahnya sama dengan `components/ListToolbar.jsx`. */
+export const ListToolbar = BaseListToolbar;
 
 // Pengganti dropdown status: opsi {value,label} → tab bergaris. `countOf(value)` opsional (undefined = tanpa angka).
 export function OptionTabs({ options, value, onChange, testId, countOf }) {

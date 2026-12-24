@@ -11,7 +11,13 @@ Perangkat (header `X-Device-Key`, connector PC gudang):
 Pengguna (sesi ERP):
   GET  /rfid/printers/queue · /rfid/printers/follow-up               antrean & tindak lanjut per gedung (wms:view)
   POST /rfid/print-jobs/{job_id}/items/{item_id}/resolve            keputusan hasil tidak pasti (wms:approve)
-  POST /rfid/print-jobs/{job_id}/cancel                             PRN-ERP K-A — batalkan item/job `pending` (wms:approve)
+  GET  /rfid/printers/tujuan                                        G1-B — semua printer aktif untuk pemilih "Printer tujuan"
+                                                                    (wms:view)
+  GET  /rfid/label-dokumen                                          G1-B — roll satu dokumen untuk dicentang (wms:print)
+  POST /rfid/print-jobs/ulang (+ /preview)                          G1-B — cetak ulang satu/beberapa roll (wms:print)
+  POST /rfid/print-jobs/{job_id}/pindah-printer                     G1-B — label yang masih menunggu ke printer lain (wms:print)
+  POST /rfid/print-jobs/{job_id}/cancel                             PRN-ERP K-A — batalkan item/job `pending` (wms:approve,
+                                                                    atau pembuat job itu sendiri)
   POST /rfid/rolls/{roll_id}/replace-tag                            ganti tag: EPC baru (wms:approve)
   POST /rfid/rolls/replace-tag (+ /preview)                         KODE Task 8 — ganti tag MASSAL = satu job (wms:approve)
   POST /rfid/rolls/{roll_id}/reprint-label                          cetak ulang label (wms:print) — KODE Task 8: roll ber-tag
@@ -168,6 +174,106 @@ async def post_resolve_item(job_id: str, item_id: str, payload: ResolvePayload, 
     return res
 
 
+# ─── G1-B — printer tujuan, cetak ulang, pindah printer ───────────────────────
+async def _assert_job_wh(ctx: Any, job_id: str, action: str) -> Dict[str, Any]:
+    """Petugas berpagar lokasi: job harus di gudang rollnya atau gudang printer tujuannya."""
+    from services import location_scope
+    doc = await db.rfid_print_jobs.find_one({"id": job_id}, {"_id": 0, "warehouse_id": 1, "target_warehouse_id": 1,
+                                                             "created_by_user_id": 1}) or {}
+    if ctx.warehouse_ids is not None and not (
+            doc.get("target_warehouse_id") and location_scope.doc_in_scope("rfid_print_jobs", doc, ctx.warehouse_ids)):
+        await location_scope.assert_warehouse(ctx.user, doc.get("warehouse_id") or "", action)
+    return doc
+
+
+@router.get("/rfid/printers/tujuan")
+async def get_printer_tujuan(request: Request, warehouse_id: Optional[str] = None,
+                             kind: Optional[str] = Query(None, pattern="^(rfid_tag|qr_label)$")) -> Dict[str, Any]:
+    """Semua printer aktif, gudang mana pun — yang di gudang sendiri dan yang siap di atas; pilihan terakhir pengguna
+    ditandai. `warehouse_id` = gudang roll yang akan dicetak (kosong = lokasi kerja pengguna)."""
+    actor = await require_permission(request, "wms", "view")
+    from services import location_scope
+    from services import rfid_printer_tujuan as tujuan
+    gudang = [warehouse_id] if warehouse_id else \
+        list((await location_scope.view_for(await entity_ctx(request))).get("ids") or [])
+    return await tujuan.daftar_printer(actor["id"], gudang, kind)
+
+
+class UlangPratinjauPayload(BaseModel):
+    roll_ids: List[str] = Field(..., min_length=1, max_length=2000)
+    printer_id: str = Field("", max_length=80)
+    kind: Optional[str] = Field(None, pattern="^(rfid_tag|qr_label)$")
+
+
+class UlangPayload(UlangPratinjauPayload):
+    reason_code: str = Field(..., max_length=40)
+    note: str = Field("", max_length=500)
+
+
+@router.get("/rfid/label-dokumen")
+async def get_label_dokumen(request: Request, source: str = Query(..., min_length=3, max_length=160)) -> Dict[str, Any]:
+    """Roll satu dokumen (`grn:<tugas>`, `cut:<roll induk>`, `reg:<sesi opname>`, `po:`, `lot:`, `manual_receipt:`) untuk
+    dicentang di dialog cetak ulang."""
+    actor = await require_permission(request, "wms", "print")
+    from services import location_scope, rfid_print_ulang
+    return await rfid_print_ulang.roll_dokumen(source, resolve_scope_ids(await entity_ctx(request), None),
+                                               await location_scope.warehouse_ids_for(actor))
+
+
+@router.post("/rfid/print-jobs/ulang/preview")
+async def post_cetak_ulang_preview(payload: UlangPratinjauPayload, request: Request) -> Dict[str, Any]:
+    """Apa yang akan dicetak untuk roll terpilih di printer itu — tanpa mengubah apa pun."""
+    actor = await require_permission(request, "wms", "print")
+    from services import location_scope, rfid_print_ulang
+    out = await rfid_print_ulang.pratinjau(
+        payload.roll_ids, resolve_scope_ids(await entity_ctx(request), None), printer_id=payload.printer_id.strip() or None,
+        kind=payload.kind, allowed_warehouses=await location_scope.warehouse_ids_for(actor), user_id=actor["id"])
+    return {**out, "alasan": rfid_print_ulang.ALASAN}
+
+
+@router.post("/rfid/print-jobs/ulang")
+async def post_cetak_ulang(payload: UlangPayload, request: Request) -> Dict[str, Any]:
+    """Cetak ulang label satu atau beberapa roll ke printer mana pun. Roll tanpa tag RFID hidup tidak ditolak; printer mati
+    = label menunggu; tag lama tetap berlaku sampai label barunya terkonfirmasi tercetak."""
+    actor = await require_permission(request, "wms", "print")
+    from services import location_scope, rfid_print_ulang
+    from services import rfid_print_service as rps
+    res = await rfid_print_ulang.cetak_ulang(
+        payload.roll_ids, resolve_scope_ids(await entity_ctx(request), None), actor["name"],
+        reason_code=payload.reason_code, note=payload.note, printer_id=payload.printer_id.strip() or None,
+        kind=payload.kind, allowed_warehouses=await location_scope.warehouse_ids_for(actor), user_id=actor["id"])
+    for job in res["jobs"]:
+        milik = {i["roll_id"] for i in job["items"]}
+        await audit(actor["name"], "rfid_labels_reprinted", "rfid_print_job", job["id"],
+                    {**rps.retag_audit(job, [x for x in res["replaced"] if x["roll_id"] in milik], []),
+                     "count": job["item_count"], "kind": job["kind"], "printer": job.get("target_device_name") or ""},
+                    reason=job.get("reason_note") or "")
+    return {**res, "jobs": [rps.public_job(j) for j in res["jobs"]]}
+
+
+class PindahPayload(BaseModel):
+    printer_id: str = Field(..., min_length=1, max_length=80)
+
+
+@router.post("/rfid/print-jobs/{job_id}/pindah-printer")
+async def post_pindah_printer(job_id: str, payload: PindahPayload, request: Request) -> Dict[str, Any]:
+    """Label yang masih menunggu dipindah ke printer lain. Label yang sedang dicetak tidak bisa dipindah (409)."""
+    actor = await require_permission(request, "wms", "print")
+    from services import rfid_print_plan as plan
+    from services import rfid_print_service as rps
+    from services import rfid_printer_tujuan as tujuan
+    ctx = await entity_ctx(request)
+    await _assert_job_wh(ctx, job_id, "memindahkan job cetak gudang ini")
+    job = await tujuan.pindah_printer(job_id, payload.printer_id.strip(), resolve_scope_ids(ctx, None), actor["name"])
+    await tujuan.ingat_printer(actor["id"], "qr_label" if job.get("kind") == "qr_label" else "rfid_tag",
+                               job.get("target_device_id"))
+    pindah = (job.get("pindah_printer") or [{}])[-1]
+    await audit(actor["name"], "rfid_print_job_moved", "rfid_print_job", job_id,
+                {"job_number": job.get("job_number"), "dari": pindah.get("dari") or "printer gudang roll",
+                 "ke": pindah.get("ke")})
+    return rps.public_job({**job, **await plan.job_context(job)})
+
+
 class CancelPayload(BaseModel):
     reason: str = Field(..., min_length=5, max_length=500)
     item_ids: Optional[List[str]] = Field(None, max_length=500)
@@ -177,21 +283,22 @@ class CancelPayload(BaseModel):
 async def post_cancel_print_items(job_id: str, payload: CancelPayload, request: Request) -> Dict[str, Any]:
     """PRN-ERP K-A — batalkan label `pending` (belum dimulai printer) satu job: semua (`item_ids` kosong) atau pilihan.
     Label yang sedang dicetak / sudah ada hasilnya tidak bisa dibatalkan (diputuskan lewat Tinjau). EPC baru yang lahir
-    di job ini dipensiunkan (tidak pernah dipakai lagi); job tanpa label terkonfirmasi → `cancelled`. KODE perbaikan I-1
-    — label PENGGANTI (job Ganti tag) yang dibatalkan: tag lama roll itu dipulihkan (`restored_epcs`)."""
-    actor = await require_permission(request, "wms", "approve")
-    from services import location_scope
+    di job ini dipensiunkan (tidak pernah dipakai lagi); job tanpa label terkonfirmasi → `cancelled`. Label PENGGANTI yang
+    dibatalkan: tag lama roll itu tetap berlaku (`kept_epcs`; job lama yang sudah memensiunkannya: `restored_epcs`)."""
+    actor = await require_permission(request, "wms", "view")
     from services import rfid_print_service as rps
     ctx = await entity_ctx(request)
-    if ctx.warehouse_ids is not None:   # FIX-1 — aksi job cetak hanya di lokasi tugas petugas berpagar
-        doc = await db.rfid_print_jobs.find_one({"id": job_id}, {"_id": 0, "warehouse_id": 1}) or {}
-        await location_scope.assert_warehouse(ctx.user, doc.get("warehouse_id") or "", "membatalkan job cetak gudang ini")
+    doc = await _assert_job_wh(ctx, job_id, "membatalkan job cetak gudang ini")   # FIX-1 — lokasi tugas petugas berpagar
+    # G1-B — label yang belum mulai dicetak boleh dibatalkan pembuatnya sendiri; milik orang lain tetap butuh persetujuan
+    from services import rfid_print_ulang
+    if not await rfid_print_ulang.boleh_batal(actor, doc):
+        actor = await require_permission(request, "wms", "approve")
     res = await rps.cancel_items(job_id, actor=actor["name"], note=payload.reason, item_ids=payload.item_ids or None,
                                  scope_ids=resolve_scope_ids(ctx, None), reason_code="operator")
     await audit(actor["name"], "rfid_print_items_cancelled", "rfid_print_job", job_id,
                 {"job_number": res.get("job_number"), "items": res["cancelled"], "retired_epcs": res["retired_epcs"],
                  # KODE perbaikan I-1 (a) — label pengganti dibatalkan sebelum dicetak: tag lama roll itu dipulihkan
-                 "restored_epcs": res.get("restored_epcs") or [],
+                 "restored_epcs": res.get("restored_epcs") or [], "kept_epcs": res.get("kept_epcs") or [],
                  "job_status": res.get("job_status"), "rejected": res["rejected"][:50]}, reason=payload.reason)
     return res
 
@@ -199,6 +306,7 @@ async def post_cancel_print_items(job_id: str, payload: CancelPayload, request: 
 class RetagPayload(BaseModel):
     reason_code: str
     note: str = Field(..., min_length=5, max_length=500)
+    printer_id: str = Field("", max_length=80)   # G1-B — printer tujuan; kosong = printer gudang roll
 
 
 async def _roll(roll_id: str, request: Request) -> Dict[str, Any]:
@@ -216,8 +324,10 @@ async def post_replace_tag(roll_id: str, payload: RetagPayload, request: Request
     actor = await require_permission(request, "wms", "approve")
     await _roll(roll_id, request)
     from services import rfid_print_service as rps
+    from services import rfid_printer_tujuan as tujuan
     res = await rps.replace_tag(roll_id, resolve_scope_ids(await entity_ctx(request), None), actor["name"],
-                                payload.reason_code, payload.note)
+                                payload.reason_code, payload.note, user_id=actor["id"],
+                                tujuan=await tujuan.tujuan_pilihan(payload.printer_id, "rfid_tag"))
     await audit(actor["name"], "rfid_tag_replaced", "inventory_roll", roll_id,
                 {"reason_code": payload.reason_code, "old_epc": (res.get("old_tag") or {}).get("epc"),
                  "new_epc": res["new_tag"]["epc"], "job_number": res["job"].get("job_number")}, reason=payload.note)
@@ -229,10 +339,12 @@ class RetagBulkPayload(BaseModel):
     roll_ids: List[str] = Field(..., min_length=1, max_length=2000)
     reason_code: str
     note: str = Field(..., min_length=5, max_length=500)
+    printer_id: str = Field("", max_length=80)
 
 
 class RetagPreviewPayload(BaseModel):
     roll_ids: List[str] = Field(..., min_length=1, max_length=2000)
+    printer_id: str = Field("", max_length=80)
 
 
 @router.post("/rfid/rolls/replace-tag/preview")
@@ -243,21 +355,26 @@ async def post_replace_tags_preview(payload: RetagPreviewPayload, request: Reque
     from services import location_scope
     from services import rfid_print_plan as plan
     return await plan.preview_retag(payload.roll_ids, resolve_scope_ids(await entity_ctx(request), None),
-                                    allowed_warehouses=await location_scope.warehouse_ids_for(actor))
+                                    allowed_warehouses=await location_scope.warehouse_ids_for(actor),
+                                    printer_id=payload.printer_id.strip() or None)
 
 
 @router.post("/rfid/rolls/replace-tag")
 async def post_replace_tags(payload: RetagBulkPayload, request: Request) -> Dict[str, Any]:
     """KODE Task 8 (pemilik 22 Des) — GANTI TAG MASSAL: satu permintaan = SATU job (satu tugas "Cek label cetak" C5)
-    dengan EPC baru untuk semua roll yang lolos, urutan = urutan pilihan; tag lama dipensiunkan saat job dibuat. Roll
+    dengan EPC baru untuk semua roll yang lolos, urutan = urutan pilihan; tag lama berlaku sampai label barunya terkonfirmasi. Roll
     bermasalah (perpindahan, antrean/tinjauan, bukan stok, di luar PT/lokasi tugas) `ditolak` beralasan. Izin sama dengan
     versi per roll (wms.approve); audit SATU per job + daftar roll."""
     actor = await require_permission(request, "wms", "approve")
     from services import location_scope
     from services import rfid_print_service as rps
+    from services import rfid_printer_tujuan as tujuan
+    ke = await tujuan.tujuan_pilihan(payload.printer_id, "rfid_tag")
     res = await rps.replace_tags(payload.roll_ids, resolve_scope_ids(await entity_ctx(request), None), actor["name"],
-                                 payload.reason_code, payload.note,
+                                 payload.reason_code, payload.note, user_id=actor["id"], tujuan=ke,
                                  allowed_warehouses=await location_scope.warehouse_ids_for(actor))
+    if ke:
+        await tujuan.ingat_printer(actor["id"], "rfid_tag", ke["target_device_id"])
     await audit(actor["name"], "rfid_tags_replaced", "rfid_print_job", res["job"]["id"],
                 rps.retag_audit(res["job"], res["replaced"], res["ditolak"]), reason=payload.note)
     return {**res, "job": rps.public_job(res["job"])}   # PRN-ERP M9 — tanpa ZPL ber-^RFW
@@ -268,10 +385,11 @@ async def post_reprint_label(roll_id: str, payload: RetagPayload, request: Reque
     actor = await require_permission(request, "wms", "print")
     await _roll(roll_id, request)
     from services import rfid_print_service as rps
-    # KODE Task 8 (R-T8a) — roll ber-tag RFID hidup dicetak ulang lewat GANTI TAG (EPC baru ditulis & diverifikasi, tag
-    # lama pensiun; label teks saja di stok berchip = chip tak tertulis). Izin tetap wms.print (kontrak tombol lama).
+    # KODE Task 8 (R-T8a) — roll ber-tag RFID hidup dicetak ulang dengan EPC baru (label teks saja di stok berchip = chip
+    # tak tertulis). G1-B — roll tanpa tag hidup & printer mati tidak lagi ditolak. Izin tetap wms.print.
     job = await rps.create_text_reprint_job(roll_id, resolve_scope_ids(await entity_ctx(request), None),
-                                            actor["name"], payload.reason_code, payload.note)
+                                            actor["name"], payload.reason_code, payload.note,
+                                            printer_id=payload.printer_id.strip() or None, user_id=actor["id"])
     await audit(actor["name"], "rfid_tags_replaced", "rfid_print_job", job["id"],
                 {**rps.retag_audit(job, job.get("replaced") or [], job.get("ditolak") or []), "channel": "reprint_label"},
                 reason=payload.note)

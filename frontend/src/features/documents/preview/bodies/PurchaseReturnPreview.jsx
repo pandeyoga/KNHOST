@@ -9,6 +9,7 @@ import QtyDual from "../../../../components/QtyDual";
 import { entityShortById } from "../../../../utils/entityLabel";
 import { formatCurrency, formatDate } from "../../../../utils/formatters";
 import { DocPill, SupplierCardLink } from "../../../finance/cards/partyCards";
+import { shipFacts } from "../../../purchasing/shipToSupplier";
 import { PreviewFacts, PreviewLines, PreviewTotals } from "../previewParts";
 
 export default function PurchaseReturnPreview({ doc, currentUser }) {
@@ -40,6 +41,7 @@ export default function PurchaseReturnPreview({ doc, currentUser }) {
         { key: "debit", label: "Nota debit", content: doc.debit_note_number },
         { key: "reason", label: "Alasan", content: doc.reason },
         { key: "notes", label: "Catatan", content: doc.notes },
+        ...shipFacts(doc).map((f) => ({ key: f.key, label: f.label, content: f.value })),
         { key: "reject", label: "Alasan ditolak", content: doc.reject_reason },
       ]} />
       <PreviewLines columns={kolom} rows={items} />

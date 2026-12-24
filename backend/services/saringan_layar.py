@@ -1,0 +1,52 @@
+"""G1-C — saringan LAYAR untuk unduhan: layar yang menyaring memakai aturan server (kelompok status "Penjualan Saya",
+kwitansi yang belum dicocokkan) mengirim NAMA saringannya (`screen_filter = "nama"` atau `"nama:pilihan"`), dan Pusat Export
+memakai kueri yang SAMA dengan daftar di layar itu.
+
+Kenapa ada: saringan seperti itu tidak bisa ditulis sebagai kondisi kolom, sehingga tombol Unduh dulu diam-diam
+mengunduh semua baris. Menambah saringan: satu fungsi `(user, ctx, pilihan) → {"query", "text"}` yang memanggil service
+pemilik daftarnya (jangan menyalin kuerinya), lalu daftarkan di `SARINGAN` per dataset. `search_fields` (opsional) = kolom
+yang dicari kotak cari layar itu bila berbeda dari kolom cari datasetnya.
+"""
+from __future__ import annotations
+
+from typing import Any, Awaitable, Callable, Dict, Tuple
+
+Hasil = Dict[str, Any]
+
+
+async def _pesanan_saya(user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
+    from services import penjualan_saya_service as svc
+    kelompok = pilihan or "semua"
+    if kelompok not in svc.KELOMPOK_STATUS:
+        raise KeyError(kelompok)
+    return {"query": svc.klausa_pesanan(user, {}, kelompok), "search_fields": list(svc.PESANAN_CARI), "text": f"Penjualan Saya · {svc.KELOMPOK_STATUS[kelompok][0]}"}
+
+
+async def _retur_saya(user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
+    from services import sales_ownership
+    if pilihan:
+        raise KeyError(pilihan)
+    return {"query": await sales_ownership.return_clause(user, mine=True), "text": "Penjualan Saya · Retur"}
+
+
+async def _kwitansi_belum_cocok(_user: Dict[str, Any], ctx, pilihan: str) -> Hasil:
+    from services.ar_receipt_service import saringan_verifikasi
+    if pilihan:
+        raise KeyError(pilihan)
+    pt = "" if ctx.view_all else (ctx.active_entity_id or "")
+    return {"query": await saringan_verifikasi(bank_verified="false", older_than_days="", entity_id=pt),
+            "text": "Belum dicocokkan dengan mutasi bank melewati batas wajar"}
+
+
+#: (nama saringan, dataset) → pembangun kueri.
+SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
+    ("penjualan_saya", "sales_orders"): _pesanan_saya,
+    ("penjualan_saya", "sales_returns"): _retur_saya,
+    ("belum_cocok_bank", "ar_receipts"): _kwitansi_belum_cocok,
+}
+
+
+async def bangun(dataset: str, isi: str, user: Dict[str, Any], ctx) -> Hasil:
+    """`KeyError` bila saringan/pilihannya tidak dikenal untuk dataset itu (pemanggil menolak, bukan mengabaikan)."""
+    nama, _, pilihan = isi.partition(":")
+    return await SARINGAN[(nama, dataset)](user, ctx, pilihan)

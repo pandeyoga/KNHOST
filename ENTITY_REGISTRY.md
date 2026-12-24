@@ -5596,6 +5596,16 @@ rfid_print_jobs (PRN-ERP) — status job + `cancelled`; items[].status + `cancel
              diganti; pratinjau `blocked` / baris `printer_tidak_siap`); batal item → jawaban & audit `restored_epcs`. C5 "Cek label cetak"
              (`handheld_tasks._list_print`): job yang SEMUA label-nya bertag mati tidak tampil, job campuran hanya label hidup
              (`dead_tag_ids`, `verify_targets`); data job tidak dihapus.
+             **G1-B (pemilik 23 Des) menggantikan aturan I-1 di atas**: printer mana pun boleh dipilih semua gudang
+             (`target_device_id/_name`, `target_warehouse_id` pada job = printer tujuan; kosong = printer gudang roll) dan
+             printer mati tidak menolak — label menunggu. Tag lama TETAP berlaku sampai label baru terkonfirmasi tercetak:
+             `rfid_tags.replacement_tag_id/replacement_at` (tag lama → calon pengganti, klaim atom), `rfid_tags.replaces_tag_id`,
+             `items[].replaces_tag_id/replaces_epc`; ditukar saat item `confirmed` (atau EPC terbaca di verifikasi bila
+             ditandai manual). Batal/gagal → `kept_epcs`; `restored_epcs` hanya untuk job sebelum G1-B. + `created_by_user_id`
+             (pembuat boleh membatalkan), `inventory_rolls.label_qr_job {id, at}` (klaim label QR, basi 60 detik),
+             `users.printer_tujuan {rfid_tag, qr_label, terakhir}` (printer terakhir dipilih). Endpoint: `GET
+             /api/rfid/printers/tujuan`, `POST /api/rfid/print-jobs/ulang` + `/ulang/preview` `{roll_ids, printer_id?, kind?,
+             reason_code, note}`, `POST /api/rfid/print-jobs/{id}/pindah-printer` `{printer_id}`.
              Endpoint KODE Task 8: `POST /api/rfid/rolls/replace-tag` `{roll_ids, reason_code, note}` · `POST
              /api/rfid/rolls/replace-tag/preview` (`rfid_print_plan.preview_retag`, `mode: "retag"`) · `GET
              /api/rfid/retag-candidates?warehouse_id=&q=&entity_id=&limit≤500` (roll stok fisik ber-tag hidup, pagar PT &
@@ -6450,4 +6460,21 @@ Label:       `rfid_label_template.TEMPLATE_VERSION` 7 — "Grade X" disembunyika
              `frontend/src/utils/rollLabels.js` (`gradeTertulis`) mencerminkan aturan yang sama dan mencetak kode produk.
 Ganti tag:   KODE Task 8 — lihat `rfid_print_jobs` (PRN-ERP), `rfid_tags`, `inventory_rolls.label_cetak_ulang`, `audit_logs`
              `rfid_tags_replaced`.
+```
+
+### Isi pesanan khusus sampai ke penerima — G1-A (24 Des 2026)
+
+```
+Penyusun:    `services/special_order_brief.py` — `susun_brief(od, item)` SATU pintu untuk semua jalur (permintaan desain, spesifikasi &
+             sample R&D, proofing, revisi, PR → PO, order makloon). Jangan merangkai brief pesanan khusus di tempat lain.
+Pesanan:     `special_orders.items[].color_targets[]` dan `special_orders.spec.color_targets[]`
+             = {color_id, code, name, hex, pantone_code, family, new_color, note}; `color_id` kosong = warna bebas (belum ada di
+             Pustaka). `items[].color_id` = warna Pustaka pertama (layar & data lama). Labdip: satu warna per item.
+             `special_orders.references[].item_id` — foto milik satu item; kosong = milik seluruh pesanan.
+Penerima:    `order_briefs[]` di `md_samples`, `purchase_requisitions`, `purchase_orders`, `makloon_orders` = potret
+             {special_order_id, special_order_number, special_order_item_id, line_no, customer_name, title,
+             notes[{key,label,text,internal}], specs[{label,value}], colors[], quantity, unit, target_date, references[]}.
+             Foto = RUJUKAN `path` yang sama, bukan salinan; harga target tidak ikut. `notes[].internal` tidak keluar ke supplier.
+             `design_requests` memakai kolomnya sendiri; `color_targets[]` + `pantone_code`, `note`.
+Foto:        GET `/api/rnd/samples|purchase-requisitions|purchase-orders|makloon-orders/{id}/order-references/{file_id}`.
 ```

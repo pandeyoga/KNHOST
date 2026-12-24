@@ -19,15 +19,29 @@ AKSI_DOKUMEN = [("document", "view"), ("document", "print"), ("esign", "sign"), 
                 ("document_delivery", "send")]
 
 
+#: Kolom nomor / pihak / nilai yang BENAR-BENAR ditulis koleksi dokumen (urut; kolom pertama yang terisi dipakai).
+_KUNCI_NOMOR = ("number", "bill_number", "rfq_number", "voucher_number", "mko_number", "shipment_no", "receipt_number",
+                "return_number", "transfer_number", "code", "po_number", "so_number", "order_number")
+_KUNCI_PIHAK = ("customer_name", "supplier_name", "vendor_name", "makloon_name", "partner_name", "provider_name",
+                "recipient_name")
+_KUNCI_TANGGAL = ("date", "order_date", "bill_date", "receipt_date", "voucher_date", "faktur_date", "doc_date",
+                  "tanggal", "tanggal_kirim", "created_at")
+_KUNCI_NILAI = ("total_amount", "grand_total", "total", "amount", "net_total", "gross_amount", "total_cost",
+                "total_est_amount", "total_debit", "nominal")
+
+
 def _summarize_doc(r: Dict[str, Any]) -> Dict[str, Any]:
     """Ringkasan lintas-koleksi untuk Pusat Dokumen (field bervariasi per doc_type)."""
-    number = (r.get("number") or r.get("po_number") or r.get("so_number") or r.get("order_number")
-              or r.get("bill_number") or r.get("receipt_number") or r.get("return_number")
-              or r.get("transfer_number") or r.get("code") or r.get("id"))
-    date = (r.get("date") or r.get("order_date") or r.get("bill_date") or r.get("receipt_date")
-            or r.get("created_at") or "")
-    party = (r.get("customer_name") or r.get("supplier_name") or r.get("vendor_name")
-             or r.get("makloon_name") or r.get("to_warehouse_name") or r.get("warehouse_name") or "")
+    # G1-G — nomor dokumen ITU SENDIRI dulu, baru nomor dokumen asalnya. Dulu `po_number` didahulukan sehingga Tagihan
+    # Supplier tampil bernomor PO-nya, dan RFQ / voucher biaya masuk / SPK makloon tampil dengan kode dalam.
+    number = next((r[k] for k in _KUNCI_NOMOR if r.get(k)), None) or (
+        f"Jadwal tagihan {r['doc_number']}" if r.get("doc_number") else r.get("name") or r.get("id"))
+    date = next((r[k] for k in _KUNCI_TANGGAL if r.get(k)), "")
+    party = (next((r[k] for k in _KUNCI_PIHAK if r.get(k)), None)
+             or next((s.get("makloon_name") for s in r.get("steps") or [] if s.get("makloon_name")), None)
+             or ", ".join(s["supplier_name"] for s in r.get("suppliers") or [] if s.get("supplier_name"))
+             or (r["to"].get("name") if isinstance(r.get("to"), dict) else "")
+             or r.get("to_warehouse_name") or r.get("warehouse_name") or "")
     # Keputusan pemilik K-03 (26 Okt) — "Total" dokumen = TERMASUK PPN (grand_total bila ada); DPP (harga sebelum
     # PPN) dikirim sebagai rincian `amount_dpp`. Dulu `total_amount` didahulukan → SO tampil Rp 202.318 (sebelum PPN)
     # padahal PDF/CRM Rp 224.573. Dokumen tanpa grand_total memakai rantai lama.
@@ -35,8 +49,7 @@ def _summarize_doc(r: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(grand, (int, float)) and not isinstance(grand, bool) and grand:
         amount = grand
     else:
-        amount = (r.get("total_amount") or r.get("grand_total") or r.get("total")
-                  or r.get("amount") or r.get("net_total") or 0)
+        amount = next((r[k] for k in _KUNCI_NILAI if r.get(k)), None) or (r.get("totals") or {}).get("net_payable") or 0
     try:
         ppn = float(r.get("ppn_amount") or 0)
     except (TypeError, ValueError):

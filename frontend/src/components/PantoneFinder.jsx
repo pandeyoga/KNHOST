@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Palette, Search, X, Plus, Check, Crosshair, ChevronDown } from "lucide-react";
 import axios, { API } from "../services/apiClient";
+import { ColorChip } from "./ColorChip";   // dipisah supaya layar lain tidak ikut memuat pencari Pantone
 import KNSelect from "./KNSelect";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
@@ -26,14 +27,7 @@ const SYSTEMS = [
   { value: "U", label: "Uncoated (U)" },
 ];
 
-export function ColorChip({ hex, size = 16, className = "" }) {
-  return (
-    <span
-      className={`inline-block shrink-0 rounded-[5px] border border-[#E5E5EA] ${className}`}
-      style={{ width: size, height: size, backgroundColor: hex || "#FFFFFF" }}
-    />
-  );
-}
+export { ColorChip };
 
 export default function PantoneFinder({
   value = "", valueName = "", valueHex = "", onSelect,

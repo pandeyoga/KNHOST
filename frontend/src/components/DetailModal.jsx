@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { useZLapis } from "@/utils/lapisan";
 
 /**
  * DetailModal — **standar pop-up untuk PANEL RINCIAN** (klik baris → detail), FASE P7.
@@ -70,6 +71,7 @@ export default function DetailModal({
   // Esc menutup lewat tumpukan lapisan (INV-UI-10): pemilih/dropdown di dalam panel
   // rincian menutup dirinya saja, panelnya tetap terbuka.
   useEscapeClose(open, onClose);
+  const z = useZLapis(open);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -82,7 +84,7 @@ export default function DetailModal({
 
   return (
     <div
-      className="modal-overlay kn-modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
+      className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`}
       {...overlayDismiss(onClose)}
     >
@@ -99,11 +101,11 @@ export default function DetailModal({
             {showClose && typeof onClose === "function" && (
               <button type="button" aria-label="Tutup" title="Tutup (Esc)" data-testid={`${testId}-close-x`}
                 onClick={onClose}
-                className="kn-detail-close absolute -right-2.5 -top-2.5 z-10 grid h-8 w-8 place-items-center rounded-full border border-[#E5E5EA] bg-white text-[#3C3C43] shadow-md transition hover:bg-[#F2F2F7]">
+                className="kn-detail-close absolute -right-2.5 -top-2.5 z-10 grid h-9 w-9 place-items-center rounded-full border border-kn-divider bg-white text-kn-neutral shadow-md hover:bg-kn-neutral-soft">
                 <X size={16} />
               </button>
             )}
-            <div className="kn-detail-frame rounded-2xl bg-white p-4 shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <div className="kn-detail-frame p-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
               {children}
             </div>
           </>

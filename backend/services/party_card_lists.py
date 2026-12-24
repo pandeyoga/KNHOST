@@ -202,7 +202,8 @@ async def daftar_pesanan(actor: Dict[str, Any], customer: Dict[str, Any], ctx: A
             "id": o.get("id"), "number": o.get("number", ""), "entity_id": o.get("entity_id", ""),
             "created_at": o.get("created_at", ""), "sales_name": o.get("sales_name", ""), "team": _tim(o),
             "status": o.get("status", ""), "payment_status": o.get("payment_status", ""),
-            "grand_total": grand, "paid": paid, "outstanding": round(max(grand - paid, 0.0), 2),
+            "grand_total": grand, "paid": paid, "outstanding": 0.0 if o.get("status") in DEAD_STATUSES
+            else round(max(grand - paid, 0.0), 2),   # G1-C — pesanan yang tidak jadi tidak bersisa
             "is_open": terbuka_pesanan(o), "peran_tagih": peran.get(o.get("id"), "") if lingkup is not None else "",
             "items": [_baris_barang(it, terkirim.get(o.get("id") or "", {})) for it in items[:MAKS_BARANG]],
             "items_more": max(len(items) - MAKS_BARANG, 0),

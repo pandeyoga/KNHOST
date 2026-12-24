@@ -44,13 +44,10 @@ async def _own_returns(q: Dict[str, Any], user: Dict[str, Any], mine: Optional[b
     Dulu daftar & lencana retur hanya berpagar badan usaha, sehingga sales melihat retur pelanggan rekannya
     (temuan sapuan HP: Bima melihat retur Moda Surabaya & Butik Bali). Kepemilikan dibaca dari SO yang sama
     dengan aturan "Pesanan Saya" (`sales_ownership`)."""
-    from services import sales_ownership
     # N2-a — peran bercakupan "semua" boleh MEMINTA "retur saya" lewat `mine=true` (sama dengan daftar pesanan);
-    # cakupan terbatas selalu dibatasi (`mine` diabaikan — itu pagar, bukan tampilan).
-    if not (sales_ownership.is_owner_locked(user) or mine is True):
-        return q
-    ids = [o["id"] async for o in db.sales_orders.find(sales_ownership.owner_clause(user), {"_id": 0, "id": 1})]
-    return merge_query(q, {"$or": [{"order_id": {"$in": ids}}, {"created_by_id": user.get("id") or "__none__"}]})
+    # cakupan terbatas selalu dibatasi (`mine` diabaikan — itu pagar, bukan tampilan). Aturannya satu dengan unduhan.
+    from services import sales_ownership
+    return sales_ownership.merge(q, await sales_ownership.return_clause(user, mine) or {})
 
 
 @router.get("/sales-returns")
@@ -77,11 +74,12 @@ async def list_returns(
     q = line_scope.narrow(q, user, line, field=line_scope.LINES_FIELD)   # FASE L
     q = await _own_returns(q, user, mine)
 
-    def _clean(docs):
+    async def _clean(docs):
+        from services.return_compensation_service import sisipkan_perkiraan_nilai
         for d in docs:
             d.pop("_id", None)
             d["attachments"] = [a for a in (d.get("attachments") or []) if not a.get("is_deleted")]
-        return [opv.strip_money(d) for d in docs] if operator else docs
+        return [opv.strip_money(d) for d in docs] if operator else await sisipkan_perkiraan_nilai(docs)
 
     if is_paged(request):
         page, page_size, qs, sort_raw = get_page_params(request)
@@ -89,10 +87,10 @@ async def list_returns(
             q = merge_query(q, build_search(qs, ["number", "customer_name", "order_number"]))
         sort_field, sort_dir = parse_sort(sort_raw, RETURN_SORT_FIELDS)   # N2-a — `sort` dibaca (dulu dibuang)
         items, total = await fetch_page(db.sales_returns, q, page, page_size, sort_field=sort_field, sort_dir=sort_dir)
-        return envelope(_clean(items), total, page, page_size)
+        return envelope(await _clean(items), total, page, page_size)
 
     sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", RETURN_SORT_FIELDS)
-    docs = _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(500))
+    docs = await _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(500))
     return {"items": docs, "total": len(docs)}
 
 

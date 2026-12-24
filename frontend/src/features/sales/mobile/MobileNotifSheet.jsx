@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useEscapeClose } from "../../../utils/escapeLayers";
 import { X, CheckCheck, Check, AlertTriangle, Info, ArrowUpCircle, UserCheck, Volume2, VolumeX, CheckCircle2, Loader2, ChevronRight } from "lucide-react";
 import { canActOn, typeLabel, SEV_CHIPS, timeAgo } from "../../../components/NotificationCenter";
 import { roleLabel } from "../../../config/roles";
@@ -90,6 +91,7 @@ export function NotifSheet({ notifications = [], unreadCount, onClose, onMarkAll
   const loadMore = async () => { setLoadingMore(true); try { await onLoadMore?.(); } finally { setLoadingMore(false); } };
   const chip = (on) => `shrink-0 rounded-full border px-3 py-1 text-[11.5px] font-semibold ${on ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] bg-white text-[#3C3C43]"}`;
 
+  useEscapeClose(true, onClose);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
   return (
     <div className="m-sheet-wrap" data-testid="mobile-notif-sheet">
       <div className="m-sheet-backdrop" onClick={onClose} />

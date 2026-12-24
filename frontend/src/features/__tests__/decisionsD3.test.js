@@ -19,7 +19,7 @@ jest.mock("../../services/apiClient", () => ({
   API: "/api",
 }));
 jest.mock("../tanya/TanyaKnView", () => () => null);
-jest.mock("../sales/mobile/MobilePwa", () => ({ MobilePushBanner: () => null, syncPushSubscription: () => {}, dropPushSubscription: async () => {} }));
+jest.mock("../sales/mobile/MobilePwa", () => ({ MobilePushCard: () => null, MobileInstallCard: () => null, MobilePushBanner: () => null, syncPushSubscription: () => {}, dropPushSubscription: async () => {} }));
 // G3-A — endpoint uji ulang SKU pindah ke modulnya sendiri (`rndRevalidationApi.js`).
 jest.mock("../rnd/rndRevalidationApi", () => ({ revalPartners: () => Promise.resolve({ items: [] }) }));
 jest.mock("../rnd/rndApi", () => ({

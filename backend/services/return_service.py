@@ -1446,7 +1446,7 @@ async def release_quarantine(return_id: str, actor: str,
                 je = await gl_service.post_inventory_writeoff(
                     roll_id=r["id"], entity_id=r.get("owner_entity_id", ""),
                     amount=wo_amount, reason=notes or "scrap retur",
-                    label=f"{r.get('roll_number') or r['id']} (retur {ret_number})")
+                    label=f"{r.get('roll_no') or r['id']} (retur {ret_number})")
                 if je:
                     roll_set["writeoff_je_id"] = je.get("id")
                     roll_set["writeoff_je_number"] = je.get("number")
@@ -2073,7 +2073,7 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
             "unit": r.get("unit") or "meter", "roll_id": r["id"],
  # FASE U — satu baris mutasi menunjuk SATU roll fisik.
  "qty_rolls": (1 if r["id"] else None), "ref_type": "sales_return", "ref_id": return_id,
-            "notes": f"Reversal retur {ret.get('number', return_id)} — roll {r.get('roll_number') or r['id']} dibatalkan",
+            "notes": f"Reversal retur {ret.get('number', return_id)} — roll {r.get('roll_no') or r['id']} dibatalkan",
             "source_document": return_id, "timestamp": now,
         })
         if r.get("product_id") and r.get("warehouse_id"):

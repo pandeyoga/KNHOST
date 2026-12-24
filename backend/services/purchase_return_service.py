@@ -512,9 +512,27 @@ async def _claim_window_check(ret: Dict[str, Any], sent_at: str) -> Dict[str, An
             "within_window": (not late) if rows else None, "evaluated_on": "claim_sent_date"}
 
 
+#: Cara barang retur sampai ke pemasok (kata yang sama di layar, rincian, dan cetakan).
+CARA_KIRIM = {"own_fleet": "Armada sendiri", "expedition": "Ekspedisi", "supplier_pickup": "Diambil pemasok"}
+
+
+def _isian_kirim(ship_method: str, carrier: str, tracking_no: str, ship_date: str) -> Dict[str, str]:
+    """Periksa isian "Kirim ke pemasok". Ekspedisi wajib menyebut nama kurirnya; nomor resi boleh menyusul kosong."""
+    from services.doc_posting_claim import tanggal_dokumen
+    cara, kurir, resi = (ship_method or "").strip(), (carrier or "").strip(), (tracking_no or "").strip()
+    if cara and cara not in CARA_KIRIM:
+        raise ValueError("Cara kirim tidak dikenal. Pilihan: " + ", ".join(CARA_KIRIM.values()) + ".")
+    if cara == "expedition" and not kurir:
+        raise ValueError("Isi nama ekspedisi yang membawa barang retur.")
+    return {"ship_method": cara, "carrier": kurir, "tracking_no": resi if cara in ("", "expedition") else "",
+            "ship_date": tanggal_dokumen(ship_date, kata="kirim")}
+
+
 async def ship_to_supplier(return_id: str, actor: str, notes: str = "",
-                           carrier: str = "", tracking_no: str = "") -> Dict[str, Any]:
-    """requested_supplier → shipped_supplier. Barang dikirim ke supplier.
+                           carrier: str = "", tracking_no: str = "", ship_method: str = "",
+                           ship_date: str = "") -> Dict[str, Any]:
+    """requested_supplier → shipped_supplier. Barang dikirim ke supplier (`shipped_at` = saat dicatat, `ship_date` =
+    tanggal barang berangkat).
     Akuntansi: roll TETAP milik KN (subledger persediaan tidak berubah). Bila roll masih
     'available', dikunci ke 'quarantine' (earmarked) agar tak terjual selama RMA."""
     ret = await db.purchase_returns.find_one({"id": return_id}, {"_id": 0})
@@ -525,6 +543,7 @@ async def ship_to_supplier(return_id: str, actor: str, notes: str = "",
     if ret.get("status") != "approved":
         raise ValueError(f"Retur harus 'approved' dulu (status: {ret.get('status')}).")
     prs.assert_transition(ret.get("supplier_status") or prs.REQUESTED, prs.SHIPPED)
+    kirim = _isian_kirim(ship_method, carrier, tracking_no, ship_date)
     # INV-ATOMIC-01 — klaim retur beli (belum SHIPPED) sebelum roll dikarantina/balance ditulis.
     from services import atomic_claim as _saga
     await _saga.claim("purchase_returns", return_id, "purchase_return_ship_to_supplier",
@@ -553,7 +572,7 @@ async def ship_to_supplier(return_id: str, actor: str, notes: str = "",
     claim_check = await _claim_window_check(ret, ret.get("submitted_at") or ret.get("created_at") or now)
     await db.purchase_returns.update_one({"id": return_id}, _saga.finish_set({
         "supplier_status": prs.SHIPPED, "shipped_at": now, "shipped_by": actor, "claim_window_check": claim_check,
-        "ship_notes": notes, "carrier": carrier, "tracking_no": tracking_no, "updated_at": now}))
+        "ship_notes": (notes or "").strip(), **kirim, "updated_at": now}))
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 

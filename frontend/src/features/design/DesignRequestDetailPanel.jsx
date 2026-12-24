@@ -13,7 +13,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { designRequestRounds, RevisionBadge, RoundBoxes } from "../../components/RevisionProgress";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
-import { ColorChip } from "../../components/PantoneFinder";
+import { WantedColors } from "../../components/OrderBrief";   // G1-A
 import { askReason } from "../../services/confirmService";
 import { notifySuccess } from "../../utils/feedback";
 import { openRnd } from "../rnd/rndDeepLink";
@@ -148,15 +148,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
           <div className="section-card section-pad">
             <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Brief</p>
             <p data-testid="dsr-detail-brief" className="mt-1 whitespace-pre-wrap text-fs-13 leading-relaxed text-kn-text">{doc.brief}</p>
-            {(doc.color_targets || []).length > 0 && (
-              <div data-testid="dsr-detail-colors" className="mt-2 flex flex-wrap gap-1.5">
-                {doc.color_targets.map((c) => (
-                  <span key={c.code} className="inline-flex items-center gap-1 rounded-full border border-[#EFF0F2] px-2 py-0.5 text-fs-12">
-                    <ColorChip hex={c.hex} size={12} /> {c.code} · {c.name}
-                  </span>
-                ))}
-              </div>
-            )}
+            <WantedColors colors={doc.color_targets} testId="dsr-detail-colors" className="mt-2" />
             <div className="mt-3 border-t border-kn-neutral-soft pt-2.5">
               <ReferenceGallery requestId={doc.id} files={doc.references || []} canEdit={canRefs} busy={busy}
                 onPick={(list) => run(async () => { for (const f of list) await uploadReference(doc.id, f); },

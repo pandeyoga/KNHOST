@@ -15,12 +15,11 @@
   display: flex; align-items: flex-start; justify-content: space-between;
   gap: var(--sp-4); flex-wrap: wrap;
 }
-.cfg-hub-head h2 {
-  font-family: Outfit, Manrope, sans-serif; font-size: 1.45rem; font-weight: 700;
+.cfg-hub-head h2 { font-size: 1.45rem; font-weight: 700;
   color: var(--ios-text); margin: 2px 0 4px;
 }
 .cfg-kicker {
-  font-size: .68rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+  font-size: .68rem; font-weight: 700; letter-spacing: .09em;
   color: var(--ios-blue); margin: 0;
 }
 .cfg-sub-lead { color: var(--ios-muted); font-size: .85rem; margin: 0; max-width: 62ch; }
@@ -64,7 +63,7 @@
 .cfg-scope-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cfg-scope-caption {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: .76rem; font-weight: 700; color: var(--ios-muted); text-transform: uppercase;
+  font-size: .76rem; font-weight: 700; color: var(--ios-muted);
   letter-spacing: .04em;
 }
 .cfg-select-sm { min-width: 190px; }
@@ -104,7 +103,7 @@
   border-radius: var(--r-lg); box-shadow: var(--shadow-1);
 }
 .cfg-groupnav h4 {
-  margin: 0 0 6px; font-size: .7rem; font-weight: 700; text-transform: uppercase;
+  margin: 0 0 6px; font-size: .7rem; font-weight: 700;
   letter-spacing: .08em; color: var(--ios-muted);
 }
 .cfg-group-btn {
@@ -132,7 +131,6 @@
 }
 .cfg-result-head h3 {
   margin: 0 0 4px; font-size: 1.05rem; font-weight: 700; color: var(--ios-text);
-  font-family: Outfit, Manrope, sans-serif;
 }
 .cfg-result-head p { margin: 0; font-size: .84rem; color: var(--ios-muted); }
 .cfg-question { color: var(--ios-text) !important; }
@@ -152,7 +150,6 @@
 .cfg-card-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cfg-card-title h3 {
   margin: 0; font-size: .98rem; font-weight: 700; color: var(--ios-text);
-  font-family: Outfit, Manrope, sans-serif;
 }
 .cfg-key {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -166,7 +163,7 @@
   display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
   padding: 8px 10px; background: #f8fafc; border-radius: var(--r-md); border: 1px solid var(--line);
 }
-.cfg-value-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ios-muted); }
+.cfg-value-label { font-size: .72rem; font-weight: 700; color: var(--ios-muted); }
 .cfg-value { font-size: 1.05rem; font-weight: 700; color: var(--ios-text); font-variant-numeric: tabular-nums; }
 
 .cfg-help, .cfg-impact {
@@ -274,13 +271,13 @@
 }
 .cfg-drawer-title { display: flex; align-items: flex-start; gap: 10px; }
 .cfg-drawer-title svg { color: var(--ios-blue); margin-top: 2px; }
-.cfg-drawer-title h3 { margin: 0; font-size: 1.05rem; font-weight: 700; font-family: Outfit, Manrope, sans-serif; }
+.cfg-drawer-title h3 { margin: 0; font-size: 1.05rem; font-weight: 700; }
 .cfg-drawer-title p { margin: 2px 0 0; font-size: .82rem; color: var(--ios-muted); }
 .cfg-drawer-body {
   flex: 1; overflow-y: auto; padding: var(--sp-4);
   display: flex; flex-direction: column; gap: var(--sp-3);
 }
-.cfg-sub { margin: var(--sp-2) 0 0; font-size: .82rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ios-muted); }
+.cfg-sub { margin: var(--sp-2) 0 0; font-size: .82rem; font-weight: 700; color: var(--ios-muted); }
 
 .cfg-why-answer {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -362,7 +359,7 @@
 .cfg-health-kpi.tone-muted .cfg-health-kpi-num { color: #64748b; }
 
 .cfg-health-legend { padding: var(--sp-3); background: #f8fafc; border: 1px solid var(--line); border-radius: var(--r-lg); }
-.cfg-health-legend h4 { margin: 0 0 7px; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ios-muted); }
+.cfg-health-legend h4 { margin: 0 0 7px; font-size: .8rem; font-weight: 700; color: var(--ios-muted); }
 .cfg-health-legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .cfg-health-legend li { display: flex; align-items: flex-start; gap: 8px; font-size: .8rem; color: #334155; }
 .cfg-health-legend li > span:first-child { flex: 0 0 auto; }
@@ -394,7 +391,7 @@
 .cfg-impact-intro p { margin: 0; }
 .cfg-impact-form { display: flex; align-items: flex-end; gap: var(--sp-3); flex-wrap: wrap; }
 .cfg-impact-field { display: flex; flex-direction: column; gap: 4px; min-width: 200px; flex: 1 1 200px; }
-.cfg-impact-field > span:first-child { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ios-muted); }
+.cfg-impact-field > span:first-child { font-size: .72rem; font-weight: 700; color: var(--ios-muted); }
 .cfg-impact-field-wide { flex: 2 1 320px; }
 .cfg-impact-toolbar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .cfg-impact-summary {
@@ -528,7 +525,6 @@
 .cfg-tbl-head {
   font-size: 10px;
   font-weight: 800;
-  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--ios-muted-2);
   padding: 0 2px 2px;
@@ -715,7 +711,7 @@
 .cfg-mx-levels { grid-column: span 3; display: grid; grid-template-columns: repeat(3, 76px); align-items: center; column-gap: 4px; }
 .cfg-mx-all { background: var(--kn-neutral-soft); font-size: 12px; font-weight: 600; color: var(--kn-text); }
 .cfg-mx-group {
-  padding: 8px 12px 2px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  padding: 8px 12px 2px; font-size: 12px; font-weight: 700;
   color: var(--kn-text-2); border-top: 1px solid var(--kn-divider);
 }
 .cfg-mx-item + .cfg-mx-item { border-top: 1px solid var(--kn-neutral-soft); }

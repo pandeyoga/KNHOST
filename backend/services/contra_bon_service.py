@@ -641,10 +641,11 @@ async def unbilled_receipts(entity_ids: Optional[List[str]] = None, supplier_id:
         # Penerimaan terakhir (untuk umur tertunggak) dari tugas gudang inbound PO ini.
         last = await db.wms_tasks.find_one(
             {"po_id": po["id"], "flow_type": "inbound"},
-            {"_id": 0, "id": 1, "completed_at": 1, "updated_at": 1, "created_at": 1},
+            {"_id": 0, "id": 1, "completed_at": 1, "updated_at": 1, "created_at": 1, "scan_log.timestamp": 1},
             sort=[("updated_at", -1)])
-        ref = (last or {}).get("completed_at") or (last or {}).get("updated_at") \
-            or po.get("updated_at") or po.get("created_at") or ""
+        # Umur dihitung dari hari barang tiba (sama dengan Papan PO), bukan dari sentuhan terakhir tugasnya.
+        from services.po_board_service import waktu_terima
+        ref = waktu_terima(last or {}) or po.get("updated_at") or po.get("created_at") or ""
         age = 0
         try:
             d = datetime.fromisoformat(str(ref).replace("Z", "+00:00"))

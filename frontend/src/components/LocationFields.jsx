@@ -7,6 +7,9 @@
  * value  : { country, country_code, province, province_code, city, city_code, district, district_code, postal_code }
  * onChange(patch) — patch berisi kunci di atas (gabungkan ke state form).
  *
+ * `touch` = isian ukuran jari (HP).
+ * `sampaiKota` (G1-C, keputusan S2 "cukup sampai kota") — hanya Provinsi + Kota/Kabupaten; kecamatan & kode pos menyusul.
+ *
  * UAT 24 Okt (audit UI tahap 2) — G0-08 · P-11:
  *  · Label kalimat biasa + * (wajib) seperti form induknya (`labelStyle="caps"` untuk gaya lama MAJUSCULE 10px).
  *  · SATU isian kode pos: dulu ada dua ("Isi cepat dari kode pos" + "Kode pos"). Kini isian Kode pos bisa diketik
@@ -33,10 +36,11 @@ export function locationSummary(v = {}) {
   return [v.district, v.city, v.province, v.postal_code].filter(Boolean).join(", ") || v.city || "";
 }
 
-export function locationIncomplete(v = {}) {
+export function locationIncomplete(v = {}, { sampaiKota = false } = {}) {
   if ((v.country_code || "ID") !== "ID") return !v.postal_code ? "Kode pos wajib diisi." : "";
   if (!v.province_code) return "Pilih provinsi.";
   if (!v.city_code) return "Pilih kota/kabupaten.";
+  if (sampaiKota) return "";
   if (!v.postal_code) return "Pilih kode pos.";
   return "";
 }
@@ -52,7 +56,7 @@ function incompleteField(v = {}) {
 
 export default function LocationFields({
   value = {}, onChange, testId = "loc", required = true, compact = false,
-  labelStyle = "sentence", showErrors = false,
+  labelStyle = "sentence", showErrors = false, sampaiKota = false, touch = false,
 }) {
   const [countries, setCountries] = useState([]);
   const [provinces, setProvinces] = useState([]);
@@ -103,8 +107,9 @@ export default function LocationFields({
   // Pesan kurang lengkap baru tampil setelah pengguna mengubah isian di blok ini, atau induk meminta (submit).
   // Submit tetap ditolak lewat `locationIncomplete` di induk.
   const typingNow = typing || !value.city_code;
-  const err = required && (touched || showErrors) ? locationIncomplete(value) : "";
+  const err = required && (touched || showErrors) ? locationIncomplete(value, { sampaiKota }) : "";
   const errAt = err ? incompleteField(value) : "";
+  const kelas = touch ? "field field-touch" : "field";
   const grid = compact ? "grid gap-2 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2";
   const L = ({ children, req = required }) => (labelStyle === "caps"
     ? <label className="text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">{children}</label>
@@ -115,29 +120,29 @@ export default function LocationFields({
 
   return (
     <div data-testid={`${testId}-fields`} className="col-span-full space-y-2">
-      <div className={grid}>
+      {!sampaiKota && <div className={grid}>
         <div><L>Negara</L>
-          <KNSelect data-testid={`${testId}-country`} className="field" value={cc} onValueChange={setCountry}
+          <KNSelect data-testid={`${testId}-country`} className={kelas} value={cc} onValueChange={setCountry}
             options={countries.map((c) => ({ value: c.code, label: c.name }))} placeholder="Negara" /></div>
         {cc !== "ID" && (
-          <div><L>Kode pos</L><input data-testid={`${testId}-postal-foreign`} className="field" value={value.postal_code || ""} onChange={(e) => change({ postal_code: e.target.value })} placeholder="Kode pos" />
+          <div><L>Kode pos</L><input data-testid={`${testId}-postal-foreign`} className={kelas} value={value.postal_code || ""} onChange={(e) => change({ postal_code: e.target.value })} placeholder="Kode pos" />
             <Err at="postal" /></div>
         )}
-      </div>
+      </div>}
       {cc === "ID" ? (
         <div className={grid}>
           <div><L>Provinsi</L>
-            <KNSelect data-testid={`${testId}-province`} className="field" searchable value={value.province_code || ""} onValueChange={setProvince}
+            <KNSelect data-testid={`${testId}-province`} className={kelas} searchable value={value.province_code || ""} onValueChange={setProvince}
               options={provinces.map((p) => ({ value: p.code, label: p.name }))} placeholder="Pilih provinsi" />
             <Err at="province" /></div>
           <div><L>Kota / Kabupaten</L>
-            <KNSelect data-testid={`${testId}-city`} className="field" searchable disabled={!value.province_code} value={value.city_code || ""} onValueChange={setCity}
+            <KNSelect data-testid={`${testId}-city`} className={kelas} searchable disabled={!value.province_code} value={value.city_code || ""} onValueChange={setCity}
               options={regencies.map((r) => ({ value: r.code, label: r.name }))} placeholder={value.province_code ? "Pilih kota/kabupaten" : "Pilih provinsi dahulu"} />
             <Err at="city" /></div>
-          <div><L req={false}>Kecamatan</L>
-            <KNSelect data-testid={`${testId}-district`} className="field" searchable disabled={!value.city_code} value={value.district_code || ""} onValueChange={setDistrict}
-              options={districts.map((d) => ({ value: d.code, label: d.name }))} placeholder={value.city_code ? "Pilih kecamatan" : "Pilih kota dahulu"} /></div>
-          <div>
+          {!sampaiKota && <div><L req={false}>Kecamatan</L>
+            <KNSelect data-testid={`${testId}-district`} className={kelas} searchable disabled={!value.city_code} value={value.district_code || ""} onValueChange={setDistrict}
+              options={districts.map((d) => ({ value: d.code, label: d.name }))} placeholder={value.city_code ? "Pilih kecamatan" : "Pilih kota dahulu"} /></div>}
+          {!sampaiKota && <div>
             <div className="flex items-baseline justify-between gap-2">
               <L>Kode pos</L>
               {value.city_code && (
@@ -150,21 +155,21 @@ export default function LocationFields({
             {typingNow ? (
               <div className="relative">
                 <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-                <input data-testid={`${testId}-postal-quick`} className="field !pl-8" inputMode="numeric" aria-label="Kode pos"
+                <input data-testid={`${testId}-postal-quick`} className={`${kelas} !pl-8`} inputMode="numeric" aria-label="Kode pos"
                   placeholder="Ketik 5 angka — wilayah terisi otomatis" value={quick} onChange={(e) => applyQuick(e.target.value)} />
               </div>
             ) : (
-              <KNSelect data-testid={`${testId}-postal`} className="field" searchable disabled={!value.city_code} value={value.postal_code || ""} onValueChange={(v) => change({ postal_code: v })}
+              <KNSelect data-testid={`${testId}-postal`} className={kelas} searchable disabled={!value.city_code} value={value.postal_code || ""} onValueChange={(v) => change({ postal_code: v })}
                 options={postalOptions} placeholder={value.city_code ? "Pilih kode pos" : "Pilih kota dahulu"} />
             )}
             {quickMsg && <p data-testid={`${testId}-postal-quick-msg`} className="mt-0.5 text-[10.5px] text-[#6B6B73]">{quickMsg}</p>}
             <Err at="postal" />
-          </div>
+          </div>}
         </div>
       ) : (
         <div className={grid}>
-          <div><L req={false}>Provinsi / Negara bagian</L><input data-testid={`${testId}-province-foreign`} className="field" value={value.province || ""} onChange={(e) => change({ province: e.target.value })} /></div>
-          <div><L req={false}>Kota</L><input data-testid={`${testId}-city-foreign`} className="field" value={value.city || ""} onChange={(e) => change({ city: e.target.value })} /></div>
+          <div><L req={false}>Provinsi / Negara bagian</L><input data-testid={`${testId}-province-foreign`} className={kelas} value={value.province || ""} onChange={(e) => change({ province: e.target.value })} /></div>
+          <div><L req={false}>Kota</L><input data-testid={`${testId}-city-foreign`} className={kelas} value={value.city || ""} onChange={(e) => change({ city: e.target.value })} /></div>
         </div>
       )}
     </div>

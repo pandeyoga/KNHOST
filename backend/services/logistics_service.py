@@ -87,16 +87,23 @@ async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
                                              "customer_id": 1, "fulfillment_method": 1, "pickup_date": 1,
                                              "delivery_date": 1})
         pickup = _is_pickup_order(so)
-        r["customer_name"] = (so or {}).get("customer_name", "")
+        r["customer_name"] = (so or {}).get("customer_name") or r.get("customer_name", "")   # kirim balik retur: tanpa pesanan
         r["fulfillment_method"] = "ambil" if pickup else "kirim"
         r["suggested_mode"] = "self_pickup" if pickup else "expedition"
         r["pickup_date"] = (so or {}).get("pickup_date", "") if pickup else ""
         r["delivery_date"] = "" if pickup else (so or {}).get("delivery_date", "")
-        r["shipping_address"] = "" if pickup else _addr_text((so or {}).get("shipping_address"))
+        r["shipping_address"] = "" if pickup else _addr_text(_tujuan(r, so))
+        r.pop("ship_to", None)
         out.append(safe_doc(r))
     # G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (`shipment_ids` = semua baris barangnya), bukan per baris barang.
     from services.shipment_load_service import group_rows
     return group_rows(out)
+
+
+def _tujuan(ship: Dict[str, Any], so: Optional[Dict[str, Any]]) -> Any:
+    """Alamat tujuan satu Surat Jalan = potret saat barang berangkat (`ship_to`, yang juga tercetak di kertasnya). Alamat
+    pesanan hanya untuk SJ lama tanpa potret: pesanan yang terkirim sebagian masih boleh diganti alamatnya (G1-G)."""
+    return ship.get("ship_to") or (so or {}).get("shipping_address")
 
 
 def _addr_text(v: Any) -> str:
@@ -192,7 +199,8 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
     orders_meta = [{"order_id": o, "order_number": (so_map.get(o) or {}).get("number") or (so_map.get(o) or {}).get("order_number", ""),
                     "customer_id": (so_map.get(o) or {}).get("customer_id", ""),
                     "customer_name": (so_map.get(o) or {}).get("customer_name", ""),
-                    "destination": _addr_text((so_map.get(o) or {}).get("shipping_address")),
+                    "destination": "" if _is_pickup_order(so_map.get(o)) else " | ".join(dict.fromkeys(t for t in (
+                        _addr_text(_tujuan(s, so_map.get(o))) for s in ships if s.get("order_id") == o) if t)),
                     "shipment_ids": [s["id"] for s in ships if s.get("order_id") == o],
                     "shipment_nos": list(dict.fromkeys(s.get("shipment_no", "") for s in ships
                                                        if s.get("order_id") == o))} for o in order_ids]
@@ -209,7 +217,7 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
     if not pickup_order and mode == "self_pickup":
         raise ValueError("Pesanan ini bermetode KIRIM — tidak bisa dibuat sebagai 'Diambil pelanggan'. Ubah metode pemenuhan di pesanan bila pelanggan ingin ambil sendiri.")
     customer = await db.customers.find_one({"id": so.get("customer_id")}, {"_id": 0, "phone": 1, "contacts": 1})
-    contact = _receiver_contact(so, customer, pickup_order)
+    contact = _receiver_contact({**so, "shipping_address": _tujuan(ships[0], so)}, customer, pickup_order)
     is_pickup = mode == "self_pickup"
     vehicle_id = (payload.get("vehicle_id") or "").strip() if mode == "own_fleet" else ""
     vehicle_plate = (payload.get("vehicle_plate") or "").strip().upper() if mode == "own_fleet" else ""
@@ -240,9 +248,8 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
         "driver_user_id": driver_user_id,
         "eta": (payload.get("eta") or "").strip() or ((so.get("pickup_date") or "") if is_pickup else ""),
         # Ambil sendiri: TIDAK ada alamat tujuan (barang tidak dikirim ke mana pun).
-        "destination": "" if is_pickup else (payload.get("destination") or (
-            " | ".join(dict.fromkeys(o["destination"] for o in orders_meta if o["destination"])) if multi
-            else _addr_text(so.get("shipping_address")))).strip(),
+        "destination": "" if is_pickup else (payload.get("destination") or " | ".join(
+            dict.fromkeys(o["destination"] for o in orders_meta if o["destination"]))).strip(),
         "receiver_phone": (payload.get("receiver_phone") or contact["receiver_phone"]).strip(),
         "receiver_name_hint": contact["receiver_name_hint"],
         "pickup_code": _gen_pickup_code() if is_pickup else "",
