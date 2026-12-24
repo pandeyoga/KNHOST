@@ -9,9 +9,12 @@ dipesan, kecuali:
 
 Pemakai: `routers/sales_orders.create_order` (kasir komputer & HP, admin sales, pesanan khusus) dan
 `so_override_service._new_item` (barang ditambahkan ke pesanan yang sudah ada); `routers/dashboard` memakai penandanya.
-Pesanan BS punya pemeriksaan sendiri (`bs_penjualan.periksa_harga`). Amandemen (juga usul harga dari koreksi admin)
-menolak harga ≤ 0, dan menolak diskon yang membuat HARGA AKHIR barang Rp0 (`alasan_harga_akhir_nol`), tanpa
-bergantung pada sakelar "boleh memberi diskon".
+Pesanan BS punya pemeriksaan sendiri (`bs_penjualan.periksa_harga`).
+
+SATU UKURAN (`nilai_akhir`): sesudah diskon baris, diskon pesanan, dan pembulatan ke sen, harga satuan dan nilai baris harus
+lebih dari nol, menyala atau tidak sakelar "boleh memberi diskon". Dipakai pesanan baru (`periksa`), permintaan perubahan dan
+pintu lama `/override` saat pratinjau, diajukan, dan diterapkan (`permintaan_perubahan_service._rancang`), koreksi harga
+sesudah barang disiapkan (`amendment_service.preview`), dan putusan (`amendment_service._periksa_usulan_tersimpan`).
 """
 from __future__ import annotations
 
@@ -36,43 +39,58 @@ def pesan(nama: Iterable[str]) -> str:
     return f"Harga {daftar or 'barang'} belum ditetapkan. Minta MD mengisi harganya dulu."
 
 
+def _nama(it: Dict[str, Any]) -> str:
+    return str(it.get("product_name") or it.get("sku") or it.get("product_id") or "")
+
+
 def tanpa_harga(items: Iterable[Dict[str, Any]]) -> List[str]:
     """Nama barang di baris pesanan yang harganya ≤ 0 (baris sample tidak dihitung)."""
-    return [it.get("product_name") or it.get("sku") or it.get("product_id") or "" for it in items or []
-            if not it.get("is_sample") and float(it.get("price") or 0) <= 0]
+    return [_nama(it) for it in items or [] if not it.get("is_sample") and float(it.get("price") or 0) <= 0]
 
 
 async def alasan_tolak(items: Iterable[Dict[str, Any]], entity_id: str) -> str:
     """Kalimat penolakan, atau "" bila semua baris boleh masuk pesanan PT itu."""
+    items = list(items or [])
     kosong = tanpa_harga(items)
-    return pesan(kosong) if kosong and not await boleh_harga_nol(entity_id) else ""
+    if kosong and not await boleh_harga_nol(entity_id):
+        return pesan(kosong)
+    return alasan_harga_akhir_nol([], 0, [], 0, tambahan=[it for it in items if not it.get("is_sample")])
 
 
 def periksa_sample_berbayar(items: Iterable[Dict[str, Any]]) -> None:
     """Pesanan Sample yang dipilih BERBAYAR: 400 bila ada baris Rp0 (tidak ada yang bisa ditagih maupun disetujui)."""
     kosong = list(dict.fromkeys(it.get("product_name") or it.get("sku") or "" for it in items or []
-                                if float(it.get("price") or 0) <= 0))
+                                if nilai_akhir(it) <= 0))
     if kosong:
         raise HTTPException(status_code=400, detail=(
             f"Harga sample {', '.join(kosong[:3])} belum ada. Isi harga sample, atau pilih sample gratis."))
 
 
-def harga_akhir(item: Dict[str, Any], diskon_pesanan: float = 0) -> float:
-    """Harga satuan sesudah diskon baris dan diskon pesanan (dibulatkan ke sen, sama dengan nilai barisnya)."""
-    sisa = [1 - min(max(float(p or 0), 0.0), 100.0) / 100 for p in (item.get("discount_percent"), diskon_pesanan)]
-    return round(float(item.get("price") or 0) * sisa[0] * sisa[1], 2)
+def nilai_akhir(item: Dict[str, Any], diskon_pesanan: float = 0) -> float:
+    """Ukuran "barang ini dijual berapa": yang terkecil dari harga satuan dan nilai baris sesudah diskon baris dan diskon
+    pesanan, dibulatkan ke sen. 0 = barangnya terjual Rp0, walau harganya diketik 0,004 atau diskonnya 99,99% dua kali.
+    Baris tanpa jumlah dinilai dari harga satuannya saja."""
+    baris, pesanan = (1 - min(max(float(p or 0), 0.0), 100.0) / 100 for p in (item.get("discount_percent"), diskon_pesanan))
+    satuan = round(float(item.get("price") or 0), 2) * baris * pesanan
+    jumlah = item.get("quantity")
+    return round(min(satuan, satuan * float(jumlah)) if jumlah is not None else satuan, 2)
 
 
 def alasan_harga_akhir_nol(lama: Iterable[Dict[str, Any]], diskon_lama: float,
-                           baru: Iterable[Dict[str, Any]], diskon_baru: float) -> str:
+                           baru: Iterable[Dict[str, Any]], diskon_baru: float,
+                           tambahan: Iterable[Dict[str, Any]] = ()) -> str:
     """Kalimat penolakan bila perubahan membuat harga akhir barang yang tadinya berharga menjadi Rp0, atau "".
     Baris yang sejak semula Rp0 (sample gratis, pengganti retur, PT yang boleh menjual dengan harga nol) tidak menahan
-    koreksi lain."""
-    semula = {it.get("product_id"): harga_akhir(it, diskon_lama) for it in lama or []}
-    nol = [str(it.get("product_name") or it.get("sku") or it.get("product_id") or "") for it in baru or []
-           if semula.get(it.get("product_id"), 0) > 0 and harga_akhir(it, diskon_baru) <= 0]
-    return (f"Harga akhir {', '.join(nol[:3])} menjadi Rp0. Barang tidak bisa dijual Rp0: kurangi diskonnya."
-            if nol else "")
+    koreksi lain. `tambahan` (G6-B) = barang yang baru masuk pesanan (ditambah atau pengganti): yang berharga tidak boleh
+    berakhir Rp0; yang belum berharga diputus `alasan_tolak`."""
+    semula = {it.get("product_id"): nilai_akhir(it, diskon_lama) for it in lama or []}
+    nol = [it for it in baru or [] if semula.get(it.get("product_id"), 0) > 0 and nilai_akhir(it, diskon_baru) <= 0]
+    nol += [it for it in tambahan or [] if float(it.get("price") or 0) > 0 and nilai_akhir(it, diskon_baru) <= 0]
+    if not nol:
+        return ""
+    berdiskon = float(diskon_baru or 0) > 0 or any(float(it.get("discount_percent") or 0) > 0 for it in nol)
+    return (f"Harga akhir {', '.join([_nama(it) for it in nol][:3])} menjadi Rp0. Barang tidak bisa dijual Rp0: "
+            + ("kurangi diskonnya." if berdiskon else "naikkan harganya."))
 
 
 async def tandai_harga_pt(products: List[Dict[str, Any]], entity_id: str = "") -> None:

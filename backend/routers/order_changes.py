@@ -36,6 +36,20 @@ async def jalankan(fungsi, *args) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+#: penolakan yang tetap berkode untuk pemakai lama: pesanannya baru saja diubah atau sedang dikerjakan orang lain
+KALAH_CEPAT = ("pesanan_berubah", "STATE_CHANGED", "SAGA_IN_PROGRESS")
+
+
+async def jalankan_lama(fungsi, *args) -> Dict[str, Any]:
+    """`jalankan` untuk pintu lama (`/override`, `/amendments`): pemakainya membaca `detail` sebagai kalimat."""
+    try:
+        return await jalankan(fungsi, *args)
+    except HTTPException as exc:
+        if isinstance(exc.detail, dict) and exc.detail.get("code") not in KALAH_CEPAT:
+            raise HTTPException(status_code=400, detail=exc.detail.get("message", "")) from exc
+        raise
+
+
 async def catat(actor: Dict[str, Any], order: Dict[str, Any], amd: Dict[str, Any]) -> None:
     """Jejak audit satu permintaan (dipakai juga pintu lama `/override`)."""
     await audit(actor.get("name", ""), "order_change_requested", "sales_order", order["id"],
