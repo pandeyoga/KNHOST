@@ -50,13 +50,13 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
   const jadi = (r) => `1 ${r.input_unit || "satuan"} jadi ${formatQty(r.yield_factor || 0)} ${r.output_unit || ""}`.trim();
   const persen = (v) => `${formatQty(v || 0)}%`;
   const kolom = [
-    { key: "name", header: "Resep", mobile: "title", lebar: 230, render: (r) => <span className="font-semibold">{r.name}</span> },
-    { key: "process_type", header: "Proses", mobile: "subtitle", render: (r) => namaProses(r.process_type) },
-    { key: "bahan", header: "Bahan", priority: 1, lebar: 190, render: bahan },
-    { key: "hasil", header: "Hasil", priority: 2, lebar: 190, render: hasil },
-    { key: "jadi", header: "Hasil per satuan bahan", priority: 3, render: jadi },
+    { key: "name", header: "Resep", mobile: "title", lebar: 190, render: (r) => <span className="font-semibold">{r.name}</span> },
+    { key: "process_type", header: "Proses", mobile: "subtitle", lebar: 150, render: (r) => namaProses(r.process_type) },
+    { key: "bahan", header: "Bahan", priority: 1, lebar: 155, render: bahan },
+    { key: "hasil", header: "Hasil", priority: 2, lebar: 155, render: hasil },
+    { key: "jadi", header: "Hasil per satuan", priority: 3, render: jadi },
     { key: "waste_pct", header: "Susut", align: "right", priority: 4, render: (r) => persen(r.waste_pct) },
-    { key: "default_makloon_name", header: "Biasa dikerjakan", priority: 5, lebar: 180 },
+    { key: "default_makloon_name", header: "Biasa dikerjakan", priority: 5, lebar: 140 },
     { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge domain="mitra" status={r.status} /> },
   ];
   const CSV = [
