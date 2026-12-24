@@ -306,8 +306,6 @@ async def _barang(order: Dict[str, Any], sisa: List[Dict[str, Any]], add: Dict[s
     hanya_stok = p2.assert_customer_allowed(prod, order.get("customer_id") or "", where=tempat) == "grandfathered"
     line_scope.assert_can_order(actor, prod)
     baru = await mesin._new_item({**order, "items": sisa}, add, actor)
-    if float(baru["price"]) <= 0:
-        raise tolak(f"Harga {nama} belum ditetapkan. Minta MD mengisi harganya dulu.")
     beku: Dict[str, Any] = {k: baru[k] for k in ("unit", "price", "discount_percent", "quantity", "base_quantity",
                                                  "price_source", "price_record_id")}
     lama = next((i for i in order.get("items") or [] if i["product_id"] == add.get("ganti_dari")), None)
@@ -331,7 +329,7 @@ async def _barang(order: Dict[str, Any], sisa: List[Dict[str, Any]], add: Dict[s
                 await _wajib_lihat_harga(actor)
             beku[f] = float(add[f])
             beku["price_source"] = "permintaan_perubahan"
-    if beku["price"] <= 0:
+    if beku["price"] <= 0 < float(baru["price"]):   # harga daftar nol sudah diputus aturan PT di `mesin._new_item`
         raise tolak(f"Harga {nama} harus lebih dari nol.")
     return {**baru, **beku, "_beku": beku, "_ganti_dari": add.get("ganti_dari") or "", "_hanya_stok": hanya_stok,
             "_template": prod.get("template_id") or ""}
@@ -402,7 +400,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
     baru: List[Dict[str, Any]] = []
     for n, a in enumerate(u["adds"]):
         if beku is not None:
-            it = mesin._sesuai_usulan(await mesin._new_item({**order, "items": items + baru}, a, actor), beku[n])
+            it = await mesin._new_item({**order, "items": items + baru}, {**a, "beku": beku[n]["beku"]}, actor)
             it.update({"_beku": beku[n]["beku"], "_ganti_dari": a.get("ganti_dari") or "", "_hanya_stok": False,
                        "_template": ""})
         else:
