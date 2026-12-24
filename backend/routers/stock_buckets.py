@@ -7,10 +7,12 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Query
 
+from db import db
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx, resolve_list_scope
 from schemas import StockHoldIn, StockWipIn
 from services import stock_bucket_service as svc
+from services.lingkup_gudang import pt_dari_roll, wajib_di_gudang
 
 router = APIRouter(prefix="/api")
 
@@ -68,11 +70,18 @@ def _assert_owner(ctx, owner_entity_id: str):
         raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas pemilik stok ini")
 
 
+async def _pagar_rujukan(request: Request, ref_id: str, aksi: str) -> None:
+    """G3-A — tahanan/proses yang diselesaikan dinilai dari rollnya: PT dan gudangnya dalam jangkauan akun."""
+    ids = await db.inventory_rolls.distinct("id", {"bucket_ref.id": ref_id})
+    await pt_dari_roll(await entity_ctx(request), ids, aksi=aksi)
+
+
 @router.post("/stock/hold")
 async def create_hold(payload: StockHoldIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
     ctx = await entity_ctx(request)
     _assert_owner(ctx, payload.owner_entity_id)
+    await wajib_di_gudang(ctx, payload.warehouse_id, "menahan stok di gudang ini")
     res = await svc.hold_stock(payload.model_dump(), actor.get("name", ""))
     await audit(actor.get("name", ""), "stock_hold_created", "inventory", payload.product_id,
                 {"qty": res["moved"], "hold_id": res["hold_id"], "owner": payload.owner_entity_id,
@@ -83,6 +92,7 @@ async def create_hold(payload: StockHoldIn, request: Request) -> Dict[str, Any]:
 @router.post("/stock/hold/{hold_id}/release")
 async def release_hold(hold_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
+    await _pagar_rujukan(request, hold_id, "melepas tahanan stok di gudang ini")
     res = await svc.release_hold(hold_id)
     await audit(actor.get("name", ""), "stock_hold_released", "inventory", hold_id, res)
     return res
@@ -93,6 +103,7 @@ async def start_wip(payload: StockWipIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
     ctx = await entity_ctx(request)
     _assert_owner(ctx, payload.owner_entity_id)
+    await wajib_di_gudang(ctx, payload.warehouse_id, "memulai proses di gudang ini")
     res = await svc.start_wip(payload.model_dump(), actor.get("name", ""))
     await audit(actor.get("name", ""), "stock_wip_started", "inventory", payload.product_id,
                 {"qty": res["moved"], "wip_id": res["wip_id"], "owner": payload.owner_entity_id})
@@ -102,6 +113,7 @@ async def start_wip(payload: StockWipIn, request: Request) -> Dict[str, Any]:
 @router.post("/stock/wip/{wip_id}/complete")
 async def complete_wip(wip_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
+    await _pagar_rujukan(request, wip_id, "menyelesaikan proses di gudang ini")
     res = await svc.complete_wip(wip_id)
     await audit(actor.get("name", ""), "stock_wip_completed", "inventory", wip_id, res)
     return res

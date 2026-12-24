@@ -380,14 +380,25 @@ async def test_handheld_izin_aksi_ikut_izin(klien, hh, akun, sesi, peran_tanpa_a
     assert r.status_code == 403, "izin wms.view wajib"
 
 
-async def test_handheld_info_luar_cakupan_404(klien, hh, db):
+async def test_handheld_info_luar_cakupan_404(klien, hh, akun, sesi, kepala_admin, db):
+    """G3-A (keputusan pemilik: petugas gudang bekerja per gudang, bukan per PT) — roll PT lain di gudang perangkatnya kini
+    terbuka bagi petugas gudang; dulu 404. Yang bekerja per PT tetap 404, dan gudang lain tetap 404 untuk semuanya."""
     gudang_lain = await _roll(db)                                   # gudang di luar cakupan perangkat
     pt_lain = await _roll(db, hh["wid"], entitas="ent_kanda")       # gudang perangkat, PT lain
-    for rid in (gudang_lain["id"], pt_lain["id"], "roll_tidak_ada_adp5"):
-        r = await klien.get(f"/api/handheld/rolls/{rid}/info", headers=hh["kepala"])
-        assert r.status_code == 404, (rid, r.text)
-        assert r.json()["detail"]["code"] == "ROLL_NOT_FOUND"
-        assert gudang_lain["roll_no"] not in r.text and pt_lain["roll_no"] not in r.text
+    r = await klien.post("/api/access/roles", headers=kepala_admin, json={
+        "label": "Gudang Satu PT", "base_role": "warehouse", "description": "peran uji", "traits": {"lingkup_kerja": "pt"}})
+    assert r.status_code == 200, r.text
+    satu_pt = await sesi(await akun((r.json().get("role") or r.json())["id"], entitas=(KSC,)))
+    per_pt = {"Authorization": satu_pt["Authorization"], "X-Device-Key": hh["key"]}
+    for kepala, tertutup in ((hh["kepala"], (gudang_lain["id"], "roll_tidak_ada_adp5")),
+                             (per_pt, (gudang_lain["id"], pt_lain["id"], "roll_tidak_ada_adp5"))):
+        for rid in tertutup:
+            r = await klien.get(f"/api/handheld/rolls/{rid}/info", headers=kepala)
+            assert r.status_code == 404, (rid, r.text)
+            assert r.json()["detail"]["code"] == "ROLL_NOT_FOUND"
+            assert gudang_lain["roll_no"] not in r.text and pt_lain["roll_no"] not in r.text
+    r = await klien.get(f"/api/handheld/rolls/{pt_lain['id']}/info", headers=hh["kepala"])
+    assert r.status_code == 200 and r.json()["roll"]["id"] == pt_lain["id"], r.text
     r = await klien.get(f"/api/handheld/rolls/{gudang_lain['id']}/info", headers={"X-Device-Key": hh["key"]})
     assert r.status_code == 401, "login operator wajib"
 

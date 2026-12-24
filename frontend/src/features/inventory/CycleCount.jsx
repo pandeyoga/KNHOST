@@ -14,7 +14,7 @@ import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { entityShortFromCtx } from "../../utils/entityLabel";
 import { apiErrorText } from "../../utils/apiError";
 import RollCountPanel from "./RollCountPanel";
-import OpnamePerPt, { AdjustmentLine } from "./OpnamePerPt";   // G3-A — hasil satu sesi per PT
+import OpnamePerPt, { AdjustmentLine, CatatanOpname } from "./OpnamePerPt";   // G3-A — hasil satu sesi per PT
 import { useEntityScope } from "../../context/EntityScopeContext";
 import BinSelect from "../../components/BinSelect";
 import { can } from "../../config/roles";
@@ -407,6 +407,7 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
                   </div>
                 )}
 
+                <CatatanOpname session={selectedSession} testId="cc-catatan" />
                 {!selectedSession.roll_count && <OpnamePerPt rows={selectedSession.per_pt} testId="cc-per-pt" />}
 
                 {(selectedSession.exceptions || []).length > 0 && (

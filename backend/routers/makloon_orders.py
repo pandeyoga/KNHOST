@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import has_permission, require_permission, audit
-from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx
+from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, proyeksi_pagar
 from pagination import halaman_berstatus, is_paged
 from schemas import (
     MakloonOrderCreate, MakloonIssueIn, MakloonReceiveIn, MakloonOrderCancel,
@@ -641,7 +641,7 @@ async def return_material_ep(mko_id: str, seq: int, payload: MaterialReturnIn,
 
 
 async def _assert_access(mko_id: str, ctx) -> None:
-    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
+    doc = await db.makloon_orders.find_one({"id": mko_id}, proyeksi_pagar("makloon_orders"))
     if not doc:
         raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
     assert_entity_access(doc, "makloon_orders", ctx)

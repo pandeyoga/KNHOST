@@ -20,6 +20,7 @@ from services import adaptasi_service
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
 from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
 from services.location_service import flatten_bins
+from services.opname_per_pt import PROSES
 from services.roll_adjust_service import retire_tags_of_roll  # noqa: F401 — nama lama (stock_count_service, pendaftaran)
 from services.roll_service import PHYSICAL_ROLL_STATUSES, rebuild_balance
 
@@ -153,6 +154,7 @@ async def reconcile(session: Dict[str, Any]) -> Dict[str, Any]:
     left = [e for e in rc["expected"] if e["roll_id"] not in scanned]
     live = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": [e["roll_id"] for e in left]}}, ROLL_FIELDS).to_list(20000)}
     recounts, madj = rc.get("missing_recounts") or {}, rc.get("missing_adjustments") or {}
+    berjalan = {k[len("missing_"):] for k in rc.get("ops") or {} if k.startswith("missing_")}
     for e in left:
         r = live.get(e["roll_id"]) or {}
         if e["roll_id"] in madj:   # sudah dihapus lewat OPS-01 — tetap tampil sebagai hilang
@@ -163,7 +165,9 @@ async def reconcile(session: Dict[str, Any]) -> Dict[str, Any]:
                 or abs(float(r.get("length_remaining") or 0) - float(e["qty"])) > EPS)
         row = {**e, "live_bin_id": r.get("bin_id"), "live_status": r.get("status"), "live_qty": float(r.get("length_remaining") or 0),
                "recount": recounts.get(e["roll_id"])}
-        (moved if gone else missing).append(row)
+        # G3-A — penghapusannya sudah dimulai sesi ini tetapi belum tuntas: tetap "hilang" supaya dilanjutkan, walau
+        # rollnya sudah keluar stok.
+        (moved if gone and e["roll_id"] not in berjalan else missing).append(row)
     counts: Dict[str, int] = {k: 0 for k in KIND_LABEL}
     for ln in lines:
         for k in ln["kinds"]:
@@ -489,22 +493,34 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
                                           "length_remaining": e["qty"]}, upd, op, "Roll berubah bersamaan — tidak dihapus.")
 
 
+def id_roll_temuan(session: Dict[str, Any], scan: Dict[str, Any]) -> str:
+    """AUD-WMS-01 — identitas roll temuan tetap per (sesi, baris pindai)."""
+    return "roll_" + hashlib.sha1(f"{session['id']}:found:{scan['id']}".encode()).hexdigest()[:12]
+
+
 async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec: Dict[str, Any], actor: str,
                             zero_cost_reason: str) -> Dict[str, Any]:
     """OPS-01 — kode tak dikenal → roll baru (produk & pemilik ditetapkan penyetuju) + jurnal surplus."""
     from services import stock_count_service as scs
     from services.roll_service import create_inbound_roll
-    qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
-    cost, basis = await scs.surplus_unit_cost(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"])
-    if cost <= 0 and not zero_cost_reason:
-        return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
     # AUD-WMS-01 — identitas roll deterministik per (sesi, baris scan): retry sesudah gangguan (mis. jurnal gagal)
     # mengembalikan roll yang SAMA, bukan membuat roll kedua; jurnal idempoten per source_id.
-    rid = "roll_" + hashlib.sha1(f"{session['id']}:found:{scan['id']}".encode()).hexdigest()[:12]
-    # G1-I — mutasi roll itu sudah ada (percobaan sebelumnya) → keputusan berjurnalnya dibaca dari tandanya
-    lama = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1})
-    tanpa = bool(lama.get("adaptasi")) if lama is not None else \
-        await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
+    rid = id_roll_temuan(session, scan)
+    lama = scan.get("adjustment") or {}   # G3-A — percobaan sebelumnya terhenti: pakai rencana yang sama
+    if lama.get("status") == PROSES and await db.inventory_rolls.find_one({"id": rid}, {"_id": 1}):
+        spec, cost, basis, tanpa = lama["spec"], float(lama["unit_cost"]), lama["cost_basis"], bool(lama["tanpa_jurnal"])
+    else:
+        cost, basis = await scs.surplus_unit_cost(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"])
+        # G1-I — mutasi roll itu sudah ada (percobaan sebelumnya) → keputusan berjurnalnya dibaca dari tandanya
+        mutasi = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1})
+        tanpa = bool(mutasi.get("adaptasi")) if mutasi is not None else \
+            await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
+    qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
+    if cost <= 0 and not zero_cost_reason:
+        return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
+    await db.cycle_count_sessions.update_one({"id": session["id"], "roll_count.scans.id": scan["id"]}, {"$set": {
+        "roll_count.scans.$.adjustment": {"status": PROSES, "spec": spec, "unit_cost": cost, "cost_basis": basis,
+                                          "tanpa_jurnal": tanpa, "at": now_iso(), "by": actor}}})
     roll = await create_inbound_roll(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"], round(qty, 2),
                                      roll_id=rid, bin_id=scan["bin_id"], acquired_via="cycle_count_found", ref_id=session["id"],
                                      created_by=actor, unit_cost=cost, lot=f"OPN-{session['id'][-8:].upper()}",

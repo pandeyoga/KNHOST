@@ -34,7 +34,7 @@ export default function RollReconcileTable({ rec, open, onRecount, binName }) {
                   ? [s.adjustment.new_roll_no && `roll baru ${s.adjustment.new_roll_no} · ${s.adjustment.qty} ${s.unit || ""}`,
                      s.adjustment.relocated && `dipindah ke ${binName?.(s.adjustment.relocated.to) || s.adjustment.relocated.to}`,
                      s.adjustment.qty_diff && `qty ${s.adjustment.qty_diff > 0 ? "+" : ""}${s.adjustment.qty_diff}`].filter(Boolean).join(" · ") || "diterapkan"
-                  : s.adjustment.message) : ""}</td>
+                  : s.adjustment.status === "proses" ? "belum tuntas, finalisasi lagi" : s.adjustment.message) : ""}</td>
               </tr>
             ))}
             {(rec.missing || []).map((e) => (

@@ -927,7 +927,7 @@ async def render_document(doc_type: str, source_id: str, entity_id: str | None,
         built["doc"] = redact(built["doc"], hidden, placeholder="—")
     if nominal_hidden:   # G3-C (M37 a) — nominal kelompok tersembunyi → "Rp ••••", terbilang → "—"; kolom tetap ada
         from services.nominal import samarkan_cetak
-        built["doc"] = samarkan_cetak(built["doc"], doc_type, nominal_hidden)
+        built["doc"] = samarkan_cetak(built["doc"], doc_type, nominal_hidden, pasti=True)
     html = render_html(built["cfg"], built["branding"], built["doc"])
     if fmt == "html":
         return html, "text/html", built

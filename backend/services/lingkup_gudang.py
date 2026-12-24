@@ -80,12 +80,11 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
     (r"/api/sales-returns-manifests(/|$)", "jemput retur"),
     (r"/api/sales-returns(/|$)", "terima, periksa, dan simpan barang retur"),
     (r"/api/sales-returns-claims(/|$)", "klaim barang retur ke pemasok"),
-    (r"/api/returns/chain$", "jejak barang retur"),
+    (r"/api/returns/chain/", "jejak barang retur"),
     (r"/api/purchase-returns(/|$)", "kirim retur ke pemasok"),
     (r"/api/makloon-orders(/|$)", "kirim dan terima barang makloon"),
     (r"/api/makloon-wip(/|$)", "barang di mitra makloon"),
     (r"/api/material-reservations$", "bahan yang dicadangkan"),
-    (r"/api/sample-sales(/|$)", "potong sample"),
     (r"/api/sales-orders/[^/]+/mark-delivered$", "barang sudah diterima pelanggan"),
     (r"/api/live(/|$)", "kabar perubahan layar"),
 )
@@ -93,7 +92,9 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
 #: gudangnya, nominalnya disamarkan). Mengubahnya tetap memakai aturan PT biasa.
 PINTU_BACA: Tuple[Tuple[str, str], ...] = (
     (r"/api/todo/tasks$", "daftar tugas"),   # G8-B — membuat tugas tetap atas nama PT penugasannya
-    (r"/api/pdf/render/", "cetak dokumen gudang"),
+    # Hanya jenis cetak pekerjaan gudang; jenis lain (kontrabon, faktur, nota antar-PT, …) ikut aturan PT dokumennya.
+    (r"/api/pdf/render/(transfer|cycle_count|picking_list|delivery_note|shipment|manual_issue|delivery_manifest|put_away|"
+     r"po_receipt|goods_receipt|inspection_spk|makloon_sj|makloon_spk|purchase_return|sales_return)/", "cetak dokumen gudang"),
     (r"/api/documents/(relations|refs|trace)/", "riwayat dokumen gudang"),
     (r"/api/sales-orders/[^/]+$", "rincian pesanan yang barangnya ada di gudang"),
     (r"/api/purchase-orders/[^/]+$", "rincian pesanan pembelian yang barangnya datang ke gudang"),
@@ -157,6 +158,37 @@ async def wajib_di_gudang(ctx: Any, warehouse_id: Optional[str], aksi: str = "me
     if not await boleh_di_gudang(ctx, warehouse_id):
         from services.location_scope import assert_warehouse
         await assert_warehouse(ctx if isinstance(ctx, dict) else ctx.user, warehouse_id or "", aksi)
+
+
+async def wajib_barang_retur(ctx: Any, ret: Dict[str, Any], aksi: str, roll_id: str = "") -> None:
+    """Retur pelanggan tidak menyimpan gudang: petugas berlokasi hanya mengerjakannya bila barang yang sudah kembali
+    (`roll_id` = satu roll tertentu) ada di gudang tempat kerjanya. Barang belum kembali → aturan dokumennya saja."""
+    ids = await lingkup_gudang(ctx)
+    if ids is None:
+        return
+    q: Dict[str, Any] = {"id": roll_id} if roll_id else {"return_id": (ret or {}).get("id"), "origin_type": "return"}
+    tempat = sorted(str(w) for w in await db.inventory_rolls.distinct("warehouse_id", q) if w)
+    if tempat and not set(tempat) & set(ids):
+        await wajib_di_gudang(ctx, tempat[0], aksi)
+
+
+def gudang_petugas(ctx: Any) -> Optional[List[str]]:
+    """Gudang pembatas untuk layanan yang menerima daftar PT dan daftar gudang terpisah: gudang tempat kerja akun yang
+    bekerja per gudang; `None` = tanpa batas (termasuk peran per PT, yang pagarnya PT)."""
+    return getattr(ctx, "warehouse_ids", None) if getattr(ctx, "lintas_pt_gudang", False) else None
+
+
+async def pt_pembaca(ctx: Any, *dokumen: Tuple[str, Optional[Dict[str, Any]]]) -> List[str]:
+    """PT yang isinya boleh dibaca akun ini pada tampilan yang merangkai beberapa dokumen, mis. rantai retur. `dokumen` =
+    (koleksi, isi) akarnya: menyangkut gudang tempat kerja petugas → semua PT; selain itu → PT penugasannya."""
+    ids = gudang_petugas(ctx)
+    if ids is None:
+        return list(ctx.allowed_entity_ids)
+    from services.location_scope import WAREHOUSE_FIELDS
+    for coll, doc in dokumen:
+        if doc and ({doc.get(k) for k in WAREHOUSE_FIELDS.get(coll, ())} & set(ids) or await terkait_gudang(ctx, coll, doc)):
+            return list(ctx.allowed_entity_ids)
+    return list(ctx.pt_tugas)
 
 
 # ─── Kabar (lonceng, dorongan HP, layar yang menyegarkan diri) ───────────────────────────────────────────────────────
@@ -260,8 +292,8 @@ async def _inspeksi(ids: List[str]) -> Dict[str, Any]:
     tasks = await db.inspections.distinct("task_id")
     dalam = await db.wms_tasks.distinct("id", {"id": {"$in": [t for t in tasks if t]}, "warehouse_id": {"$in": ids}})
     rolls = await db.inventory_rolls.distinct("id", {"warehouse_id": {"$in": ids}, "status": {"$ne": "delivered"},
-                                                     "id": {"$in": await db.inspections.distinct("rolls.roll_id")}})
-    return {"$or": [{"task_id": {"$in": dalam}}, {"rolls.roll_id": {"$in": rolls}}]}
+                                                     "id": {"$in": await db.inspections.distinct("lines.roll_id")}})
+    return {"$or": [{"task_id": {"$in": dalam}}, {"lines.roll_id": {"$in": rolls}}]}
 
 
 async def _lot(ids: List[str]) -> Dict[str, Any]:
@@ -270,11 +302,9 @@ async def _lot(ids: List[str]) -> Dict[str, Any]:
 
 
 async def _retur_jual(ids: List[str]) -> Dict[str, Any]:
-    man = await db.return_manifests.distinct("return_id", {"destination_warehouse_id": {"$in": ids}})
-    rolls = await db.inventory_rolls.distinct("return_ref.id", {"warehouse_id": {"$in": ids}})
-    return {"$or": [{"id": {"$in": sorted({str(x) for x in [*man, *rolls] if x})}},
-                    {"warehouse_id": {"$in": ids}}, {"items.warehouse_id": {"$in": ids}},
-                    {"roll_locations.warehouse_id": {"$in": ids}}]}
+    man = await db.return_manifests.distinct("rolls.return_id", {"destination_warehouse_id": {"$in": ids}})
+    rolls = await db.inventory_rolls.distinct("return_id", {"warehouse_id": {"$in": ids}, "return_id": {"$gt": ""}})
+    return {"id": {"$in": sorted({str(x) for x in [*man, *rolls] if x})}}
 
 
 def _lewat_roll(*kolom: str) -> Callable[[List[str]], Awaitable[Dict[str, Any]]]:
@@ -312,6 +342,24 @@ KLAUSA: Dict[str, Callable[[List[str]], Awaitable[Dict[str, Any]]]] = {
     "bs_penghapusan": _lewat_roll("bs_penghapusan", "items.roll_id"),
     "repair_orders": _lewat_roll("repair_orders", "lines.roll_id"),
 }
+
+
+async def gudang_dokumen(collection: str, doc: Dict[str, Any]) -> List[str]:
+    """Gudang tempat barang dokumen ini dikerjakan (kebalikan `KLAUSA`): kolom gudangnya sendiri, tugas gudangnya, atau
+    rollnya. Kosong = belum diketahui."""
+    did = str((doc or {}).get("id") or "")
+    ada = {str((doc or {}).get("warehouse_id") or "")}
+    if collection == "sales_orders":
+        ada = set(await db.wms_tasks.distinct("warehouse_id", {"order_id": did, "flow_type": "outbound",
+                                                               "status": {"$nin": ["dispatched", "done", "cancelled"]}}))
+        ada = ada or set(await db.inventory_rolls.distinct("warehouse_id", {"reserved_ref.type": "sales_order",
+                                                                            "reserved_ref.id": did}))
+    elif collection == "purchase_orders" and not any(ada):
+        ada = set(await db.wms_tasks.distinct("warehouse_id", {"po_id": did, "flow_type": "inbound"}))
+    elif collection == "sales_returns":
+        ada |= set(await db.return_manifests.distinct("destination_warehouse_id", {"rolls.return_id": did}))
+        ada |= set(await db.inventory_rolls.distinct("warehouse_id", {"return_id": did}))
+    return sorted(str(x) for x in ada if x)
 
 
 #: Data induk yang dibaca petugas saat menerima/mengirim barang PT mana pun (nama mitra, cara baca surat jalannya).
@@ -357,11 +405,25 @@ PESAN_BERI = ("Lingkup kerja “Per gudang, semua PT” hanya bisa diberikan ole
               "peran yang juga memilikinya.")
 
 
-def assert_boleh_memberi(actor: Dict[str, Any], traits: Optional[Dict[str, Any]]) -> None:
-    """Penjaga kenaikan hak: menyetel sifat lingkup kerja "gudang" membuka barang semua PT."""
-    if (traits or {}).get("lingkup_kerja") != GUDANG:
-        return
+def assert_boleh_memberi(actor: Dict[str, Any], traits: Optional[Dict[str, Any]], *, base_role: str = "",
+                         rid: Optional[str] = None) -> None:
+    """Penjaga kenaikan hak: sifat lingkup kerja "gudang" membuka barang semua PT. Yang dinilai = sifat HASIL simpan, juga
+    bila diwarisi dari peran dasar (`base_role`). `rid` = peran yang diubah (kosong = peran baru); peran yang memang sudah
+    bekerja per gudang boleh diubah bagian lainnya."""
     import role_registry as reg
+    t = traits or {}
+    if t.get("lingkup_kerja") is not None:
+        hasil = t["lingkup_kerja"]
+    elif rid and reg.lingkup_kerja_of(rid) == GUDANG:
+        return
+    elif rid and not base_role and "lingkup_kerja" not in t:
+        return
+    else:
+        hasil = reg.lingkup_kerja_of(base_role) if base_role else (reg.trait_defaults(rid)["lingkup_kerja"] if rid else "")
+        if rid and base_role and "lingkup_kerja" not in t and "lingkup_kerja" in (reg.TRAIT_OVERRIDES.get(rid) or {}):
+            return   # nilainya disimpan tersendiri: peran dasar baru tidak mengubahnya
+    if hasil != GUDANG:
+        return
     from services.access_guard import _is_admin
     if _is_admin(actor) or bekerja_per_gudang(actor) or (reg.ROLES.get(actor.get("role") or "") or {}).get("cross_entity"):
         return

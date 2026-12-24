@@ -184,6 +184,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   belum tertaut ke pesanan khusus.
 - 24 Des · Pemilik: nama pelanggan disembunyikan di surat ke pemasok. Dipasang di satu titik cetak (`services/cetak_pemasok.py`) untuk enam jenis surat, karena namanya masuk lewat judul sample, kepala catatan pesanan khusus, dan baris peruntukan surat jalan makloon. Yang dikenali nama lengkap; singkatan yang diketik sendiri di catatan masih tercetak.
 - 24 Des · G1-I: PT yang saldo awal persediaannya sudah dicatat tidak bisa menyalakan mode adaptasi lagi, kecuali jurnal saldo awalnya dibatalkan. Barang masuk/keluar manual yang masih "Sedang diposting" harus diselesaikan sebelum saldo awal dicatat.
+- 24 Des · G3-A: opname yang memuat barang beberapa PT hanya bisa ditutup orang yang berwenang di semua PT itu. Petugas gudang hanya bisa mengecek muatan dari gudangnya; Kepala Gudang dan Admin tetap boleh memeriksa seluruh pesanan.
 
 ## Temuan di luar unit
 
@@ -194,3 +195,4 @@ Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang 
 - Laba pesanan makloon belum memasukkan biaya kain, sehingga pesanan rugi terlihat untung.
 - Pesanan biasa berharga Rp 0 lolos sampai terkirim.
 - 24 Des · Dari G1-I: jurnal ongkir retur (`return_logistics_service.sync_journals`) dan reklas saldo gantung (`gl_service.reclass_suspense`) belum tahan dua orang bersamaan; reklas juga belum memeriksa sisa saldonya. Masuk unit lanjutan G7-T2.
+- 24 Des · Dari G3-A: menutup opname aman diulang sesudah gagal di tengah, tetapi belum didaftarkan untuk dilanjutkan otomatis (`services/niat.py`); masuk G7-T2. Nama PT hasil baca surat jalan (`goods_receipt_ocr_service.py:260`) dibaca dari koleksi yang salah; masuk G2-C.
