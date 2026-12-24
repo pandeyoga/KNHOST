@@ -207,6 +207,8 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         "rejected_by": None, "rejected_at": None, "reject_reason": None,
         "created_at": now, "updated_at": now,
     }
+    from services import line_scope as _lines
+    await _lines.stamp_doc(db, doc)   # INV-LINE-01: tanpa ini retur dari QC hilang dari saringan lini
     await db.purchase_returns.insert_one(dict(doc))
     from services import doc_refs_service as _refs
     if doc.get("po_id"):
