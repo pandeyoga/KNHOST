@@ -5613,15 +5613,17 @@ async def account_ledger(code: str, as_of: Optional[str] = None,
 async def gl_summary(scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """KPI ringkas untuk header GL (per entitas via `scope`)."""
     tb = await trial_balance(scope=scope)
-    posted = await db.journal_entries.count_documents({"status": {"$ne": "void"}, **(scope or {})})
+    # G5-D — jumlah jurnal, jumlah anulir, dan jenis sumber dari satu bacaan (dulu tiga kali membaca semua jurnal).
+    per = await db.journal_entries.aggregate([
+        {"$match": dict(scope or {})}, {"$group": {"_id": {"sumber": "$source_type", "status": "$status"}, "n": {"$sum": 1}}}]).to_list(None)
+    voided = sum(r["n"] for r in per if r["_id"].get("status") == "void")
     accounts = await db.gl_accounts.count_documents({})
     # UAT 24 Okt (audit UI tahap 2) — G1-26: KPI menghitung jurnal NON-anulir, daftar jurnal menampilkan semua
     # (termasuk anulir) → 562 vs 563. Jumlah anulir & jenis sumber yang benar-benar ada dikirim supaya layar bisa
     # menyebut selisihnya dan filter sumber tidak hanya Manual/Penjualan/Kas.
-    voided = await db.journal_entries.count_documents({"status": "void", **(scope or {})})
-    sources = sorted(s for s in await db.journal_entries.distinct("source_type", dict(scope or {})) if s)
+    sources = sorted({r["_id"].get("sumber") for r in per} - {None, ""})
     return {
-        "journal_count": posted,
+        "journal_count": sum(r["n"] for r in per) - voided,
         "void_count": voided,
         "sources": sources,
         "account_count": accounts,

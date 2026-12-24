@@ -20,6 +20,7 @@ from services.config_service import get_effective_settings
 from services import komisi_kb0 as kb0
 from services.return_state import nota_tukar
 from services.komisi_kb0 import PembacaBayar
+from services.muat_data import per_kelompok
 
 CATATAN_SIMULASI = ("Kedua kolom menghitung semua pesanan bulan ini dengan aturan hari ini (kiri) dan dengan perubahan "
                     "(kanan), jadi selisihnya murni akibat perubahan. Perubahan tarif berlaku untuk pesanan yang dibuat "
@@ -123,28 +124,28 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
     if entity_id and entity_id != "all":
         oq["entity_id"] = entity_id   # SO entitas lain dari pelanggan yang sama tidak ikut dihitung
     oq = {"$and": [oq, kb0.saring_periode(period)]}   # G5-D — hanya pesanan yang bisa menyumbang angka periode ini
-    orders = [o async for o in db.sales_orders.find(oq, {"_id": 0})]
-    live_orders = [o for o in orders if o.get("status") not in DEAD_STATUSES]
-
     total_sales = 0.0
     total_collected = 0.0
     orders_count = 0
     pembaca = pembaca or PembacaBayar(sales_id, entity_id)   # G2-B (KB-0, 11-D-26/D-27) — satu daftar jenis uang & satu pembaca bulan
     atribusi = kb0.Atribusi(sales_id, cust_ids)
-    await atribusi.muat(live_orders)   # PLG-T8 (KP-2) — pemilik toko pada tanggal pesanan
-    for o in live_orders:
-        ent_o = o.get("entity_id") or ""
-        # versi lama KPI: semua pesanan toko yang dipegang sales ini PADA TANGGAL pesanan, penuh (tanpa tim/porsi)
-        bobot = {kb0.VERSI_LAMA: 1.0 if atribusi.milik_saat_pesanan(o) else 0.0, kb0.VERSI_KB0: await atribusi.kb0(o)}
-        if max(bobot.values()) <= 0:
-            continue
-        if _in_period(o.get("created_at"), period):
-            w = bobot[await pembaca.versi_of(ent_o, kb0.bulan_lama({"created_at": o.get("created_at")}))]
-            if w > 0:
-                total_sales += _order_grand_total(o) * w
-                orders_count += 1
-        for v, jumlah in (await kb0.bayar_per_versi(pembaca, o.get("payments") or [], ent_o, period)).items():
-            total_collected += jumlah * bobot[v]
+    # G5-D — dibaca per kelompok: satu sales bisa memegang puluhan ribu pesanan (dulu semuanya di memori sekaligus, 1,5 GB).
+    async for kelompok in per_kelompok(db.sales_orders.find(oq, {"_id": 0})):
+        live_orders = [o for o in kelompok if o.get("status") not in DEAD_STATUSES]
+        await atribusi.muat(live_orders)   # PLG-T8 (KP-2) — pemilik toko pada tanggal pesanan
+        for o in live_orders:
+            ent_o = o.get("entity_id") or ""
+            # versi lama KPI: semua pesanan toko yang dipegang sales ini PADA TANGGAL pesanan, penuh (tanpa tim/porsi)
+            bobot = {kb0.VERSI_LAMA: 1.0 if atribusi.milik_saat_pesanan(o) else 0.0, kb0.VERSI_KB0: await atribusi.kb0(o)}
+            if max(bobot.values()) <= 0:
+                continue
+            if _in_period(o.get("created_at"), period):
+                w = bobot[await pembaca.versi_of(ent_o, kb0.bulan_lama({"created_at": o.get("created_at")}))]
+                if w > 0:
+                    total_sales += _order_grand_total(o) * w
+                    orders_count += 1
+            for v, jumlah in (await kb0.bayar_per_versi(pembaca, o.get("payments") or [], ent_o, period)).items():
+                total_collected += jumlah * bobot[v]
 
     # PLG-T9 (KP-6) — piutang, tercatat, & lewat tempo (≥ 1 hari, definisi layar Piutang) = bagian sales ini atas
     # piutang PER PESANAN (`piutang_per_pesanan`: rumus `aging_report`, porsi potret / rantai bertanggal) posisi hari

@@ -271,9 +271,9 @@ def _so_extra(o: Dict[str, Any]) -> Dict[str, Any]:
             "booking_until": o.get("reservation_expires_at") or ""}
 
 
-async def _orders(scope: Dict[str, Any], statuses, *, verified: Optional[bool] = None
-                  ) -> List[Dict[str, Any]]:
-    flt = _q(scope, {"status": {"$in": list(statuses)}, "order_type": {"$ne": "sample"}})
+async def _orders(scope: Dict[str, Any], statuses, *, verified: Optional[bool] = None,
+                  saring: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    flt = _q(scope, {"status": {"$in": list(statuses)}, "order_type": {"$ne": "sample"}, **(saring or {})})
     rows = await db.sales_orders.find(flt, {
         "_id": 0, "id": 1, "number": 1, "customer_name": 1, "customer_city": 1,
         "grand_total": 1, "total_amount": 1, "created_at": 1, "status": 1, "stage": 1,
@@ -644,7 +644,8 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     queues: List[Dict[str, Any]] = []
 
     # 1 — siap terbitkan Faktur Pajak: pesanan layak pajak yang belum ber-faktur aktif
-    layak = await _orders(scope, STATUS_PAJAK_LAYAK)
+    # G5-D — syarat ber-PPN disaring di database (dulu semua pesanan yang pernah dikonfirmasi dimuat lalu dibuang di sini)
+    layak = await _orders(scope, STATUS_PAJAK_LAYAK, saring={"is_pkp": {"$ne": False}, "ppn_amount": {"$gt": 0}})
     ids = [o["id"] for o in layak]
     ber_faktur = set()
     if ids:
