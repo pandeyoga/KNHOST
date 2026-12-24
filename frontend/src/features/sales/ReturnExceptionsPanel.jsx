@@ -96,7 +96,7 @@ export default function ReturnExceptionsPanel({ ret, canApprove, onChanged }) {
       <div className="divide-y divide-[#F0F0F3]">
         {list.map((x) => <ExceptionRow key={x.id} ret={ret} x={x} canApprove={canApprove} onDone={() => onChanged?.()} />)}
       </div>
-      {!list.length && !open && <p className="text-xs text-[#8E8E93]">Belum ada pengecualian. Wajib bila retur lewat batas atau diskon tanpa barang kembali.</p>}
+      {!list.length && !open && <p className="text-xs text-[#8E8E93]">Belum ada pengecualian. Retur yang lewat batas mendapatkannya saat disetujui; diskon tanpa barang kembali diajukan di sini.</p>}
     </Panel>
   );
 }

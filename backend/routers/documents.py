@@ -197,7 +197,7 @@ async def document_events(doc_type: str, doc_id: str, request: Request) -> Dict[
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
     if doc_type in _IZIN_LINIMASA:
-        assert_entity_access(doc, meta["koleksi"], await entity_ctx(request))
+        await pastikan_akses(doc, meta["koleksi"], await entity_ctx(request))
         if own_scoped(actor) and kamus_status.pemegang(doc_type, doc)["pic_id"] not in (await owner_ids(actor) or []):
             raise HTTPException(status_code=403, detail="Dokumen ini dipegang orang lain")
     else:

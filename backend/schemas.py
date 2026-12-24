@@ -942,6 +942,8 @@ class SalesReturnDecision(BaseModel):
     ack_flags: bool = False
     ack_note: str = ""
     roll_qty_overrides: Dict[str, float] = {}
+    # G6-C — alasan tetap menerima retur yang lewat batas (`return_exception_service.periksa_batas`).
+    window_reason: str = ""
 
 
 # ─── R1 — Inspeksi & Settle (state machine + 4 outcome + partial) ────────────

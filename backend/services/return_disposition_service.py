@@ -250,16 +250,19 @@ def _dispose_plan(r: Dict[str, Any]) -> Dict[str, float]:
     return {"qty": qty, "amount": round(qty * float(r.get("unit_cost") or r.get("base_unit_cost") or 0), 2)}
 
 
+async def _tanpa_jurnal(r: Dict[str, Any]) -> bool:
+    from services.adaptasi_service import penyesuaian_tanpa_jurnal
+    return await penyesuaian_tanpa_jurnal(r.get("owner_entity_id") or "")
+
+
 async def _dispose(ret: Dict[str, Any], rolls: List[Dict[str, Any]], reason: str, actor: str) -> float:
     """AUD-RET-01 — tiap langkah idempoten per roll; qty/nilai dari rencana yang dikunci saat klaim."""
     total = 0.0
     combos = set()
-    # G1-I — PT mode adaptasi: dibuang tanpa jurnal, mutasinya bertanda (dibaca sebelum roll berubah)
-    from services.adaptasi_service import penyesuaian_tanpa_jurnal
-    adaptasi = {e: await penyesuaian_tanpa_jurnal(e) for e in {r.get("owner_entity_id") or "" for r in rolls}}
+    # G1-I — PT mode adaptasi: dibuang tanpa jurnal, mutasinya bertanda; keputusannya dikunci di rencana saat klaim
     for r in rolls:
-        tanpa = adaptasi[r.get("owner_entity_id") or ""]
         plan = ((r.get("disposition") or {}).get("supplier") or {}).get("plan") or _dispose_plan(r)
+        tanpa = plan["tanpa_jurnal"] if "tanpa_jurnal" in plan else await _tanpa_jurnal(r)
         qty, amount = float(plan["qty"]), float(plan["amount"])
         dkey = _dispose_key(ret, r["id"])
         je = None if tanpa else await gl_service.post_inventory_writeoff(
@@ -396,7 +399,7 @@ async def decide_supplier(ret: Dict[str, Any], roll_ids: List[str], decision: st
 async def _claim_dispose(ret: Dict[str, Any], roll_ids: List[str], entry: Dict[str, Any]) -> None:
     done: List[str] = []
     for r in await _rolls(ret["id"], roll_ids):
-        plan = _dispose_plan(r)
+        plan = {**_dispose_plan(r), "tanpa_jurnal": await _tanpa_jurnal(r)}
         res = await db.inventory_rolls.update_one(
             {"id": r["id"], "disposition.supplier": {"$exists": False}, "length_remaining": r.get("length_remaining"),
              "status": {"$nin": list(GONE)}},

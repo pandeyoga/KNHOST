@@ -1,7 +1,7 @@
 /** Shared components for the Returns feature. */
 import StatusBadge from "../../components/StatusBadge";
 import { docStatusLabel } from "../../utils/docStatus";
-import { MONEY_SETTLED, UANG_SELESAI_LABEL } from "./returns/qc2Labels";   // RQC-T12
+import { BELUM_KEMBALI_LABEL, labelUangSelesai } from "./returns/qc2Labels";   // RQC-T12
 export const RETURN_TYPE_LABEL = {
   retur:       "Retur",
   bs:          "Barang Sisa (BS)",
@@ -36,13 +36,15 @@ export function fmtNum(n, d = 1) {
 // 23 Okt — tanggal retur memakai formatter baku berzona WIB (dulu zona perangkat → tenggat beda sehari antar-layar).
 export { formatDate as fmtDate, formatDateTime as fmtDateTime } from "../../utils/formatters";
 /** Lencana status retur (bentuk & warna dari `StatusBadge`, kosakata `sales_return`); cara penyelesaian = teks di sampingnya. */
-export function ReturnStatusPill({ status, flow }) {
+export function ReturnStatusPill({ status, flow, goodsStage }) {
   const base = STATUS_STYLE[status] || { label: docStatusLabel(status) };
   // RQC-T12 — retur qc2: "selesai" = uang pelanggan; barangnya bisa masih berjalan (tahap barang ditulis di sebelahnya).
-  const s = flow === "qc2" && MONEY_SETTLED.includes(status) ? { label: UANG_SELESAI_LABEL } : base;
+  const label = labelUangSelesai({ flow, status, goods_stage: goodsStage });
+  const belum = label === BELUM_KEMBALI_LABEL;
+  const s = label ? { label, kind: belum ? "uang sudah selesai" : "" } : base;
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <StatusBadge domain="sales_return" status={status} label={s.label} testId={`return-status-pill-${status}`} />
+      <StatusBadge domain="sales_return" status={status} label={s.label} {...(belum ? { tone: "warning", icon: "truck" } : {})} testId={`return-status-pill-${status}`} />
       {s.kind && <span className="text-fs-12 text-kn-text-2" data-testid={`return-settle-kind-${status}`}>{s.kind}</span>}
     </span>
   );
