@@ -1,8 +1,8 @@
 """KM-T4 (K-26) — router **TAGIHAN INSENTIF ANTAR-PT** (`/api/interco/charges`).
 
-  GET   /api/interco/charges                 interco.view    tagihan yang menyangkut PT dalam cakupan (penagih ATAU
-                                                             tertagih), berhalaman, saringan status & cari nomor
-  GET   /api/interco/charges/{id}            interco.view    satu tagihan (pihak = salah satu PT penugasan)
+  GET   /api/interco/charges                 interco_finance.view  tagihan yang menyangkut PT dalam cakupan (penagih ATAU
+                                                                   tertagih), berhalaman, saringan status & cari nomor
+  GET   /api/interco/charges/{id}            interco_finance.view  satu tagihan (pihak = salah satu PT penugasan)
   POST  /api/interco/charges/{id}/settle     interco.settle  catat pelunasan {amount, date, account_id_from,
                                                              account_id_to} — pelaku wajib bertugas di PT tertagih
 
@@ -42,7 +42,7 @@ def _http(exc: icc.ChargeError) -> HTTPException:
 async def list_interco_charges(request: Request, status: str = Query(""), q: str = Query("", max_length=60),
                                page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100),
                                entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
-    await require_permission(request, "interco", "view", detail=PESAN_LIHAT)
+    await require_permission(request, "interco_finance", "view", detail=PESAN_LIHAT)
     ids = resolve_scope_ids(await entity_ctx(request), entity_id)
     try:
         return await icc.list_charges(ids, status=status.strip(), q=q, page=page, page_size=page_size)
@@ -52,7 +52,7 @@ async def list_interco_charges(request: Request, status: str = Query(""), q: str
 
 @router.get("/interco/charges/{charge_id}")
 async def get_interco_charge(charge_id: str, request: Request) -> Dict[str, Any]:
-    await require_permission(request, "interco", "view", detail=PESAN_LIHAT)
+    await require_permission(request, "interco_finance", "view", detail=PESAN_LIHAT)
     doc = await guard_party(request, await icc.get_charge(charge_id), label="Tagihan antar-PT")
     return icc.out_doc(doc)
 

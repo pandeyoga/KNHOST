@@ -232,3 +232,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-TURUN-01 — pesanan batal atau kedaluwarsa tidak meninggalkan SPK QC atau sesi cek muat terbuka.**
   Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
 - **INV-BATAS-01 — pemeriksa data yang mencapai batas bacanya gagal**, tidak lolos diam-diam.
+- **INV-HARI-WIB-01 — "hari ini" di kode aplikasi selalu hari WIB** (`services/book_date.py`), bukan hari UTC atau jam mesin (G2-D).
+  Penjaga: `scripts/guardrails/verify_hari_wib.py`.
+- **INV-NAMA-MODUL-01 — `modul.nama` yang dipakai benar-benar ada di modul itu** (G2-D). Nama yang dihapus di satu cabang dan masih
+  dipakai cabang lain baru galat saat layarnya dibuka. Penjaga: `scripts/guardrails/verify_nama_modul.py`.

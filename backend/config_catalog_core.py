@@ -1136,7 +1136,9 @@ E("allocation.allow_intercompany", group="stok", section="memilih-stok", type="b
        "wajib lewat transfer” masih aktif.",
   impact="Bila mati, pesanan hanya dilayani stok milik PT penerbit pesanan.",
   example="Mati → SO KSC hanya boleh memakai roll milik KSC",
-  consumers=("services/config_service.py:_sanitize_alloc", "services/roll_service.py"),
+  consumers=("services/config_service.py:_sanitize_alloc",),
+  status="not_used", not_used_reason=("Pesanan selalu dilayani stok PT penerbitnya. Stok PT lain dipakai lewat transaksi "
+                                      "antar-PT."),
   related=("inventory.intercompany_transfer_required",), risk="high")
 
 E("allocation.allow_partial", group="stok", section="memilih-stok", type="bool", default=True,
@@ -1145,7 +1147,8 @@ E("allocation.allow_partial", group="stok", section="memilih-stok", type="bool",
   help="Mengizinkan sistem mengalokasikan sebagian jumlah bila stok belum cukup.",
   impact="Bila mati, pesanan yang stoknya kurang tidak dialokasikan sama sekali.",
   example="Aktif → pesanan 1.000 yard dialokasi 700, sisa 300 jadi backorder",
-  consumers=("services/config_service.py:_sanitize_alloc", "services/roll_service.py"),
+  consumers=("services/config_service.py:_sanitize_alloc",),
+  status="not_used", not_used_reason="Pesanan yang stoknya kurang selalu dilayani sebagian; sisanya menunggu stok.",
   risk="medium")
 
 E("allocation.dye_lot_strict", group="stok", section="memilih-stok", type="bool", default=False,

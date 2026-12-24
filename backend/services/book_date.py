@@ -70,6 +70,17 @@ def tanggal_buku(nilai: Any = None) -> str:
     raise _tidak_dikenali(nilai)
 
 
+def hari_ini() -> date:
+    """Hari ini di WIB sebagai `date`, untuk menghitung selisih hari (G2-D; dulu `date.today()` = zona mesin)."""
+    return date.fromisoformat(tanggal_buku())
+
+
+def akhir_hari(nilai: Any = None) -> str:
+    """Saat terakhir tanggal buku WIB itu sebagai stempel UTC: tenggat "sampai tanggal X" berlaku sepanjang hari X. Sepuluh
+    huruf pertamanya tetap tanggal X."""
+    return (datetime.fromisoformat(awal_hari(nilai)) + timedelta(days=1, seconds=-1)).isoformat()
+
+
 def awal_hari(nilai: Any = None) -> str:
     """Pukul 00.00 WIB tanggal buku itu sebagai stempel UTC (bentuk `now_iso`), untuk menyaring stempel waktu
     "sejak hari ini" (`created_at`, `started_at`). Untuk isian tanggal saja pakai `tanggal_buku` (G1-I, X1-13)."""

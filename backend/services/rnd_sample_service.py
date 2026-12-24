@@ -207,28 +207,30 @@ def _round_of(sample: Dict[str, Any], round_id: str) -> Dict[str, Any]:
 
 def _plus_days(iso_date: str, days: int) -> str:
     from datetime import date, timedelta
+    from services.book_date import hari_ini
     base = (iso_date or "")[:10]
     try:
-        d = date.fromisoformat(base) if base else date.today()
+        d = date.fromisoformat(base) if base else hari_ini()
     except ValueError:
-        d = date.today()
+        d = hari_ini()
     return (d + timedelta(days=int(days or 0))).isoformat()
 
 
 def _is_overdue(due_date: str, done_at: str = "") -> bool:
-    from datetime import date, datetime
+    from datetime import date
+    from services.book_date import hari_ini, tanggal_buku
     if not due_date:
         return False
     try:
         due = date.fromisoformat(due_date[:10])
     except ValueError:
         return False
-    ref = date.today()
+    ref = hari_ini()
     if done_at:
         try:
-            ref = datetime.fromisoformat(done_at.replace("Z", "+00:00")).date()
+            ref = date.fromisoformat(tanggal_buku(done_at))   # hari selesainya di WIB
         except ValueError:
-            ref = date.today()
+            pass
     return ref > due
 
 

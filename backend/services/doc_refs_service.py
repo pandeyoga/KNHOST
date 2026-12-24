@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import doc_status_registry as kamus_status
 from core_utils import now_iso, safe_doc
 from db import db
+from services import nama_pemasok
 from services.config_resolver import resolve
 
 # ── Kosakata relasi ─────────────────────────────────────────────────────────
@@ -407,12 +408,25 @@ def number_of(doc_type: str, doc: Dict[str, Any]) -> str:
     return str(doc.get(field) or doc.get("number") or doc.get("doc_number") or doc.get("name") or doc.get("id") or "")
 
 
+#: Isian judul simpul, urut prioritas; `_JUDUL_PEMASOK` = yang isinya nama pemasok (G2-D: mengikuti `field_visibility.supplier`).
+_JUDUL = ("customer_name", "supplier_name", "makloon_name", "product_name",
+          "partner_name", "provider_name", "warehouse_name", "reason_label", "description")
+_JUDUL_PEMASOK = ("supplier_name", "partner_name", "provider_name")
+
+
+def _isian_judul(doc: Dict[str, Any]) -> str:
+    return next((k for k in _JUDUL if doc.get(k)), "")
+
+
 def _title_of(doc_type: str, doc: Dict[str, Any]) -> str:
-    for k in ("customer_name", "supplier_name", "makloon_name", "product_name",
-              "partner_name", "provider_name", "warehouse_name", "reason_label", "description"):
-        if doc.get(k):
-            return str(doc[k])
-    return DOC_TYPES.get(doc_type, {}).get("label", doc_type)
+    k = _isian_judul(doc)
+    return str(doc[k]) if k else DOC_TYPES.get(doc_type, {}).get("label", doc_type)
+
+
+def _judul_pemasok(doc: Dict[str, Any]) -> bool:
+    """Judul simpul ini nama pemasok? Mitra makloon dan PT sendiri bukan."""
+    return (_isian_judul(doc) in _JUDUL_PEMASOK and doc.get("partner_kind") not in ("makloon", "entity")
+            and doc.get("contract_type") != "makloon")
 
 
 def _amount_of(doc: Dict[str, Any]) -> float:
@@ -491,6 +505,8 @@ def redact_node(node: Dict[str, Any], viewer_perms: Optional[Dict[str, List[str]
         from services.pdf_service import boleh_cetak
         if not boleh_cetak(viewer_perms, node["pdf_doc_type"]):
             node.update({"pdf_doc_type": "", "pdf_denied": True})
+    if node.pop("judul_pemasok", False) and nama_pemasok.tersembunyi(viewer_perms):   # G2-D — nama pemasok ikut izinnya
+        node["title"] = nama_pemasok.JUDUL
     if not may_see_amount(node.get("doc_type") or "", viewer_perms, node.get("ap_ledger") or ""):
         node.update({"amount": None, "amount_hidden": True, "can_open": False, "pdf_doc_type": ""})
         return node
@@ -563,6 +579,7 @@ def node_of(doc_type: str, doc: Dict[str, Any]) -> Dict[str, Any]:
         "label": meta.get("label", doc_type),
         "number": number_of(doc_type, doc),
         "title": _title_of(doc_type, doc),
+        **({"judul_pemasok": True} if _judul_pemasok(doc) else {}),
         "status": doc.get("status") or doc.get("payment_status") or "",
         **({"status_label": khusus} if khusus else {}),   # G2-B — status yang sama, arti berbeda (uji ulang kain)
         "date": _date_of(doc),
@@ -966,8 +983,9 @@ async def search(q: str, limit: int = 20, entity_id: str = "",
         if len(out) >= limit:
             break
         flt: Dict[str, Any] = dict(meta["filter"])
-        or_clauses: List[Dict[str, Any]] = [
-            {meta["number"]: rx}, {"customer_name": rx}, {"supplier_name": rx}]
+        or_clauses: List[Dict[str, Any]] = [{meta["number"]: rx}, {"customer_name": rx}]
+        if not nama_pemasok.tersembunyi(viewer_perms):   # yang tidak melihat pemasok juga tidak mencari lewat namanya
+            or_clauses.append({"supplier_name": rx})
         flt["$or"] = or_clauses
         if entity_id and entity_id != "all":
             flt["entity_id"] = entity_id

@@ -114,6 +114,12 @@ async def pembaca_gudang_token(token: str) -> bool:
     return out
 
 
+async def id_pembaca(token: str) -> str:
+    """Id akun pemilik sesi (dipakai hanya di `ISIAN_GUDANG`)."""
+    from db import db
+    return ((await db.sessions.find_one({"token": token}, {"_id": 0, "user_id": 1})) or {}).get("user_id") or ""
+
+
 def saring_gudang(path: str) -> bool:
     """Respons jalur ini dibersihkan dari uang bagi pembaca gudang: pintu gudang + pesanan (jual & beli) + data barang dan
     pemasok yang hanya ia baca (`nominal_registry.UANG_GUDANG_BACAAN`)."""
@@ -313,7 +319,7 @@ _ATURAN_GUDANG = {"kunci": reg.KUNCI_UANG_GUDANG | reg.KUNCI_HPP_RESPONS, "teks"
 #: Gagal-tertutup: isian harga atau jumlah uang yang belum didaftarkan (`global_price`, `harga_kontrak`, `net_subtotal`)
 #: tetap tertutup bagi petugas gudang; `total`, `sisa`, dan `value` tidak ikut karena di gudang berarti jumlah barang.
 _HARGA_GUDANG = re.compile(r"(^|_)(price|harga|hpp|cogs|margin|subtotal|amount|nilai|dpp)(_|$)")
-_BUKAN_HARGA = re.compile(r"(_count|_days|_qty|_id|_ids|_rolls|_pct|_percent|_persen|_rate)$")
+_BUKAN_HARGA = re.compile(r"(_count|_days|_qty|_id|_ids|_rolls|_pct|_percent|_persen|_rate|_pembilang|_penyebut)$")
 
 
 def _nilai_barang(o: Any) -> Any:
@@ -345,12 +351,60 @@ def _nilai_barang(o: Any) -> Any:
     return out
 
 
-def samarkan_gudang(body: Any, path: str = "") -> Any:
+_ATURAN_GUDANG_JALUR = {awal: {**_ATURAN_GUDANG, "kunci": _ATURAN_GUDANG["kunci"] | kunci}
+                        for awal, kunci in reg.UANG_GUDANG_JALUR.items()}
+#: G2-D — jalur yang harganya bisa diisi orang gudang sendiri; penyaringnya perlu tahu siapa pembacanya.
+ISIAN_GUDANG = ("/api/purchase-requisitions", "/api/rfqs")
+
+
+def samarkan_gudang(body: Any, path: str = "", pembaca_id: str = "") -> Any:
     """G3-A — badan respons untuk petugas gudang: harga jual, harga modal, dan nilai barang disamarkan ("••••"), kalimat
-    ber-Rupiah juga; jumlah barang, pelanggan, dan tujuan apa adanya."""
+    ber-Rupiah juga; jumlah barang, pelanggan, dan tujuan apa adanya. G2-D — di permintaan pembelian & RFQ harga yang diisi
+    `pembaca_id` sendiri tetap terbaca."""
     if any(rx.search(path) for rx in _GUDANG_BEBAS):
         return body
-    return _nilai_barang(_walk(body, _ATURAN_GUDANG, False))
+    aturan = next((a for awal, a in _ATURAN_GUDANG_JALUR.items() if path.startswith(awal)), _ATURAN_GUDANG)
+    out = _nilai_barang(_walk(body, aturan, False))
+    if path.startswith("/api/rfqs"):
+        out = _total_penawaran(out)
+    return kembalikan_isian_sendiri(body, out, pembaca_id) if pembaca_id and path.startswith(ISIAN_GUDANG) else out
+
+
+def _total_penawaran(o: Any) -> Any:
+    """`total` pada baris pemasok RFQ = nilai penawarannya (di amplop daftar = banyaknya RFQ, tidak disentuh)."""
+    if isinstance(o, list):
+        return [_total_penawaran(x) for x in o]
+    if not isinstance(o, dict):
+        return o
+    return {k: reg.MASK if k == "total" and "supplier_id" in o and _angka(v) else _total_penawaran(v) for k, v in o.items()}
+
+
+def kembalikan_isian_sendiri(asli: Any, out: Any, uid: str) -> Any:
+    """Harga yang diketik pembaca: baris permintaan pembelian buatannya yang perkiraannya diketik (`est_price_source: input`;
+    yang diisi server dari data barang tetap tertutup), dan penawaran RFQ yang ia catat (`quoted_by_id`)."""
+    if isinstance(asli, list):
+        return [kembalikan_isian_sendiri(a, o, uid) for a, o in zip(asli, out)]
+    if not isinstance(asli, dict):
+        return out
+    out = {k: kembalikan_isian_sendiri(v, out[k], uid) for k, v in asli.items()}
+    if asli.get("created_by_id") == uid and "total_est_amount" in asli:
+        baris = [(a, o) for a, o in zip(asli.get("items") or [], out.get("items") or [])]
+        sendiri = [(a, o) for a, o in baris if a.get("est_price_source") == "input"]
+        for a, o in sendiri:
+            o.update({k: a[k] for k in ("est_price", "subtotal") if k in a})
+        if len(sendiri) == len(baris):
+            out["total_est_amount"] = asli["total_est_amount"]
+    milik = {s.get("supplier_id") for s in asli.get("suppliers") or [] if isinstance(s, dict) and s.get("quoted_by_id") == uid}
+    for a, o in zip(asli.get("suppliers") or [], out.get("suppliers") or []) if milik else ():
+        if a.get("supplier_id") in milik:
+            o.update({k: a[k] for k in ("lines", "total") if k in a})
+    for sid in milik & set(asli.get("price_map") or {}):
+        out["price_map"][sid] = asli["price_map"][sid]
+    for a, o in ([*zip(asli.get("recommended_line_awards") or [], out.get("recommended_line_awards") or []),
+                  *((v, out["lowest_per_line"][k]) for k, v in (asli.get("lowest_per_line") or {}).items())] if milik else ()):
+        if a.get("supplier_id") in milik:
+            o["price"] = a.get("price")
+    return out
 
 
 # ─── Meja (12-NM-01, NM-04; M36 b) ─────────────────────────────────────────────────────────────────────────────────

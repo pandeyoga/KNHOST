@@ -17,6 +17,7 @@
 /* === MODAL === */
 .modal-overlay {
   position: fixed; inset: 0; z-index: 60;
+  margin: 0 !important;   /* pembungkus ber-`space-y-*` memberi jarak 12 px ke anaknya: latar gelapnya ikut bergeser turun */
   display: flex; align-items: center; justify-content: center;
   background: rgba(15, 18, 28, 0.45); backdrop-filter: blur(2px); padding: 20px;
 }
