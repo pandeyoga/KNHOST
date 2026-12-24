@@ -23,6 +23,7 @@ from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services.input_tax_service import normalize_nsfp
 from services.book_date import tanggal_buku
+from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 
 ELIGIBLE_ORDER_STATUSES = {"confirmed", "partially_picked", "picked",
                           "partially_shipped", "shipped", "done"}
@@ -285,7 +286,15 @@ async def issue_tax_invoice(order_id: str, kode_transaksi: Optional[str],
 
     TX-T2 (K-32) — hanya untuk PT berpemicu `pesanan` (`tax.pemicu_faktur`); PT per surat jalan → 409 (faktur lahir
     sebagai draf per surat jalan). Pesanan yang sudah punya dokumen per surat jalan juga ditolak (satu pesanan tidak
-    punya faktur per pesanan sekaligus faktur per surat jalan)."""
+    punya faktur per pesanan sekaligus faktur per surat jalan).
+
+    G6-B — nilai pesanan dibaca sesudah kuncinya dipegang: faktur tidak memuat nilai lama selagi koreksi disetujui."""
+    async with kunci_pesanan(order_id, "terbit faktur"):
+        return await _terbitkan(order_id, kode_transaksi, faktur_date, nsfp, actor_name)
+
+
+async def _terbitkan(order_id: str, kode_transaksi: Optional[str], faktur_date: Optional[str], nsfp: Optional[str],
+                     actor_name: str) -> Dict[str, Any]:
     from services.config_resolver import value_of
     order, entity, customer = await _load_order_entity_customer(order_id)
     if await value_of(KUNCI_PEMICU, {"entity_id": order.get("entity_id") or ""}) != "pesanan":
@@ -376,6 +385,17 @@ async def replace_tax_invoice(fkt_id: str, reason: Optional[str],
                              kode_transaksi: Optional[str], nsfp: Optional[str],
                              actor_name: str) -> Dict[str, Any]:
     """Buat Faktur Pajak PENGGANTI (revisi). Original ditandai replaced."""
+    async with kunci_pesanan(await _pesanan_faktur(fkt_id), "ganti faktur"):   # G6-B
+        return await _ganti(fkt_id, reason, kode_transaksi, nsfp, actor_name)
+
+
+async def _pesanan_faktur(fkt_id: str) -> str:
+    fkt = await db.tax_invoices.find_one({"id": fkt_id}, {"_id": 0, "order_id": 1}) or {}
+    return fkt.get("order_id") or ""
+
+
+async def _ganti(fkt_id: str, reason: Optional[str], kode_transaksi: Optional[str], nsfp: Optional[str],
+                 actor_name: str) -> Dict[str, Any]:
     original = safe_doc(await db.tax_invoices.find_one({"id": fkt_id}, {"_id": 0}))
     if not original:
         raise HTTPException(status_code=404, detail="Faktur Pajak tidak ditemukan")
@@ -468,6 +488,11 @@ async def replace_tax_invoice(fkt_id: str, reason: Optional[str],
 
 
 async def cancel_tax_invoice(fkt_id: str, reason: str, actor_name: str) -> Dict[str, Any]:
+    async with kunci_pesanan(await _pesanan_faktur(fkt_id), "batalkan faktur"):   # G6-B
+        return await _batalkan(fkt_id, reason, actor_name)
+
+
+async def _batalkan(fkt_id: str, reason: str, actor_name: str) -> Dict[str, Any]:
     fkt = safe_doc(await db.tax_invoices.find_one({"id": fkt_id}, {"_id": 0}))
     if not fkt:
         raise HTTPException(status_code=404, detail="Faktur Pajak tidak ditemukan")
@@ -813,6 +838,12 @@ async def issue_draft(fkt_id: str, actor: Dict[str, Any], *, faktur_date: Option
     """TX-T2 — `draf` → `normal`. PERIKSA: dokumen masih draf (409), data pajak pembeli SAAT INI lengkap (409 berdaftar),
     kode transaksi sah untuk PT (400), masa pajak tanggal faktur belum dilaporkan (PK-40, 409), NSFP belum dipakai
     (409), dan — untuk draf per surat jalan — pesanan tidak berfaktur per pesanan. Ubah bersyarat `status: draf`."""
+    async with kunci_pesanan(await _pesanan_faktur(fkt_id), "terbit faktur"):   # G6-B
+        return await _terbitkan_draf(fkt_id, actor, faktur_date, nsfp, kode_transaksi)
+
+
+async def _terbitkan_draf(fkt_id: str, actor: Dict[str, Any], faktur_date: Optional[str], nsfp: Optional[str],
+                          kode_transaksi: Optional[str]) -> Dict[str, Any]:
     from services import tax_config_service as tcs
     fkt = safe_doc(await db.tax_invoices.find_one({"id": fkt_id}, {"_id": 0}))
     if not fkt:

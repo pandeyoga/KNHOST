@@ -55,6 +55,7 @@ async def _tuakan(db):
         await db[c].update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.inventory_rolls.update_many({"correction_op": {"$ne": None}}, {"$set": {"correction_op.at": lalu}})
     await db.material_reservation_locks.update_many({}, {"$set": {"exp": 0}})   # aslinya kedaluwarsa sesudah 60 detik
+    await db.order_work_locks.update_many({}, {"$set": {"sampai": lalu}})        # idem; uang masuk kini memegang kunci pesanan (G6-B)
     await db.idempotency_keys.update_many({"status": "in_progress"}, {"$set": {
         "created_at": lalu, "expires_at": datetime.now(timezone.utc) + timedelta(days=TTL_DAYS, minutes=-11)}})
 

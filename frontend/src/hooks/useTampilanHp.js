@@ -30,7 +30,8 @@ export default function useTampilanHp({ user, rolesVersion, activeView, activeNa
   const akar = user ? defaultViewForRole(user.role) : "";
   // Tab pertama yang berupa layar bersama (mis. Hari ini Keuangan) = halaman awal akun itu di HP.
   const akarBersama = tabs[0]?.buka?.view === activeView && !layarHpUntuk(user, activeView, tabs[0].buka.tab);
-  const tampilApp = hp && !bersama && (Boolean(tabApp) || !(LAYAR_BERSAMA.includes(activeView) || akarBersama));
+  const layarBersama = LAYAR_BERSAMA.includes(activeView) && !layarHpUntuk(user, activeView);   // G3-C: SPK inspeksi pemeriksa mutu = aplikasinya
+  const tampilApp = hp && !bersama && (Boolean(tabApp) || !(layarBersama || akarBersama));
 
   const keBersama = () => { setBersama(true); setTabApp(""); };
   const keApp = (tab) => { setBersama(false); setTabApp(tab || tabTerakhir.current || ""); handleNavSelect("home"); };

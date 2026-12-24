@@ -160,7 +160,7 @@ export default function RollInspectionModal({ taskId, taskLabel, entityId, curre
                       </p>
                       {roll.status === "blocked" && roll.hold?.reason && <p className="text-fs-12 text-kn-warning-text" data-testid={`roll-held-reason-${roll.id}`}>Ditahan: {roll.hold.reason}</p>}
                       <p className="text-fs-12 text-kn-text-2">
-                        {[`${formatQty(roll.length_initial)} ${roll.unit}`, roll.gsm_standard && `standar ${formatQty(roll.gsm_standard)} gsm`, roll.width_standard && `lebar ${formatQty(roll.width_standard)}`].filter(Boolean).join(", ")}
+                        {[`${formatQty(roll.length_initial)} ${roll.unit}`, roll.gsm_standard && `standar ${formatQty(roll.gsm_standard)} gsm`, roll.width_standard && `lebar ${formatQty(roll.width_standard)} cm`].filter(Boolean).join(", ")}
                       </p>
                       <p className="text-fs-12 text-kn-text-2" data-testid={`roll-lot-info-${roll.id}`}>
                         {roll.lot_number ? `Lot ${roll.lot_number}` : "Tanpa lot"}, lot pemasok {roll.supplier_lot || "belum diisi"}, dye lot {roll.dye_lot || "belum diisi"}
@@ -184,7 +184,7 @@ export default function RollInspectionModal({ taskId, taskLabel, entityId, curre
                       </Bagian>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <Isian label="Gsm sebenarnya"><DecimalInput data-testid={`roll-gsm-${roll.id}`} value={gsm} onChange={setGsm} min={0} placeholder={String(roll.gsm_standard ?? "")} /></Isian>
-                        <Isian label="Lebar sebenarnya"><DecimalInput data-testid={`roll-width-${roll.id}`} value={width} onChange={setWidth} min={0} placeholder={String(roll.width_standard ?? "")} /></Isian>
+                        <Isian label="Lebar sebenarnya, cm"><DecimalInput data-testid={`roll-width-${roll.id}`} value={width} onChange={setWidth} min={0} placeholder={String(roll.width_standard ?? "")} /></Isian>
                         <Isian label="Catatan"><input value={note} onChange={(e) => setNote(e.target.value)} className="field" placeholder="Boleh kosong" /></Isian>
                       </div>
                       {/* FASE C (D-10) — lengkapi identitas lot saat pemeriksaan (PS-10) */}

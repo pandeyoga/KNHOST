@@ -339,11 +339,16 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
                     {"status": updated_task["status"], "shipment_no": shipment["shipment_no"]})
         return updated_task
     # Sesi 13 — CAS: status harus masih sama seperti saat dibaca; klik ganda → 409.
-    updated = await pintu_status.ambil("wms_tasks",
-        {"id": task_id, "status": status}, {"$set": update_data}, aktor=actor
-    )
+    from services.kunci_pesanan import kunci_pesanan   # G6-B — menunggu koreksi pesanan yang sedang ditulis
+    async with kunci_pesanan((task.get("order_id") or "") if task["flow_type"] == "outbound" else "", "tugas gudang"):
+        updated = await pintu_status.ambil("wms_tasks",
+            {"id": task_id, "status": status}, {"$set": update_data}, aktor=actor
+        )
     if not updated:
         raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
                             "message": f"Tugas sudah berubah dari '{status}' (aksi lain masuk lebih dulu). Muat ulang layar."})
+    if task["flow_type"] == "outbound" and task.get("order_id"):   # G6-B — barangnya mulai disiapkan
+        from services import permintaan_perubahan_service as pps
+        await pps.tutup_yang_mustahil(task["order_id"])
     await audit(actor["name"], "wms_task_advanced", "wms_task", task_id, {"status": next_stage})
     return safe_doc(updated)

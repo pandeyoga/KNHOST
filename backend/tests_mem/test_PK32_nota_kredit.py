@@ -315,20 +315,35 @@ async def test_PK32_U2_koreksi_melebihi_nilai_pesanan_ditolak(klien, kepala_admi
 
 
 # ═══ U3–U5 — pendapatan hanya dibalik sebesar yang sudah diakui (FX-14) ════════════════════════════════════════════
-async def test_PK32_U3_U4_dibayar_sebelum_kirim_lalu_kirim(klien, kepala_admin, db, dunia):
+@pytest.mark.parametrize("lewat", ["nota", "pintu"])
+async def test_PK32_U3_U4_dibayar_sebelum_kirim_lalu_kirim(klien, kepala_admin, db, dunia, lewat):
+    """Harga turun sesudah dibayar, sebelum dikirim. `nota` = nota kredit seperti pada dokumen lama; `pintu` = koreksi hari ini
+    (G6-B: selama belum terkirim nilainya langsung di pesanan, tanpa nota). Pembukuannya wajib sama."""
+    from services import credit_note_service as cns
     so = await pesanan(db, dunia)
     awal = await saldo_semua()
     r = await kwitansi(klien, kepala_admin, dunia, so, 1_000_000)
     assert r.status_code == 200, r.text
     assert (await selisih(awal))[UANG_MUKA] == 1_000_000   # Dr kas / Cr 2-1400
-    d, amd = await koreksi(klien, kepala_admin, dunia["h2"], so, 8_000, dunia["pid"])
-    assert d.status_code == 200, d.text
-    n = await nota_dari(db, amd)
-    assert (n["gross_amount"], n["revenue_reversed_net"], n["deferred_net"], n["excess_payment"]) == (
-        200_000, 0, 200_000, 200_000), n
-    assert (n["gl_status"], n["status"], n["ar_applied"]) == ("not_required", "posted", 0), n
-    assert await jurnal(db, "amendment_credit_note", n["id"]) == []
-    assert not await db.store_credit_ledger.find_one({"ref_type": "credit_note", "ref_id": n["id"]})
+    if lewat == "nota":
+        n = await cns.issue(kind="credit_note", source="amendment", order=await so_kini(db, so), net=200_000, ppn=0,
+                            number=f"CN-PK32-{next(_n)}", actor=AKTOR_UJI, refs={"reason_label": "Koreksi harga"},
+                            lines=[{"product_id": dunia["pid"], "field": "price", "from": 10_000, "to": 8_000}])
+        n = await cns.settle(n["id"], AKTOR_UJI)
+        assert (n["gross_amount"], n["revenue_reversed_net"], n["deferred_net"], n["excess_payment"]) == (
+            200_000, 0, 200_000, 200_000), n
+        assert (n["gl_status"], n["status"], n["ar_applied"]) == ("not_required", "posted", 0), n
+        assert await jurnal(db, "amendment_credit_note", n["id"]) == []
+        assert not await db.store_credit_ledger.find_one({"ref_type": "credit_note", "ref_id": n["id"]})
+    else:
+        r = await klien.post("/api/amendments", headers=kepala_admin, json={
+            "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction", "note": "uji PK-32",
+            "changes": [{"product_id": dunia["pid"], "field": "price", "to": 8_000}]})
+        assert r.status_code == 200 and (r.json()["status"], r.json()["method"]) == ("pending_approval", "re_derive"), r.text
+        d = await klien.post(f"/api/amendments/{r.json()['id']}/decision", headers=dunia["h2"],
+                             json={"action": "approve", "note": "uji"})
+        assert d.status_code == 200, d.text
+        assert (await so_kini(db, so))["grand_total"] == 800_000 and not await nota_dari(db, r.json()["id"])
     beda = await selisih(awal)
     assert (beda[PENDAPATAN], beda[SALDO_KREDIT]) == (0, 0), beda
     # U4 — kirim 100 m

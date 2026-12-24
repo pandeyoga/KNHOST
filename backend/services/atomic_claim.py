@@ -64,11 +64,12 @@ async def claim(collection: str, doc_id: str, action: str, *, precondition: Opti
 
 
 async def claim_terbaca(collection: str, dibaca: Dict[str, Any], action: str, *, precondition: Optional[Dict[str, Any]] = None,
-                        actor: str = "", detail: str = "", sebutan: str = "Pesanan ini") -> Dict[str, Any]:
+                        actor: str = "", detail: str = "", sebutan: str = "Pesanan ini",
+                        niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`claim` untuk jalur yang menghitung dari `dibaca` (bacaan SEBELUM kunci) lalu menulis hasilnya. Isi dokumen yang
     sudah berbeda dari `dibaca` → kunci dilepas dan 409: hitungan dari isi lama akan menimpa perubahan orang lain
     (G1-D; dulu dua Ubah Pesanan bersamaan menghilangkan yang pertama, padahal rollnya sudah dicadangkan)."""
-    doc = await claim(collection, dibaca["id"], action, precondition=precondition, actor=actor, detail=detail)
+    doc = await claim(collection, dibaca["id"], action, precondition=precondition, actor=actor, detail=detail, niat=niat)
     if _isi(doc) == _isi(dibaca):
         return doc
     await release(collection, dibaca["id"], doc[LOCK]["token"])
@@ -134,11 +135,12 @@ def terhenti(lock: Optional[Dict[str, Any]]) -> bool:
     return bool(lock) and bool(lock.get("failed_at") or str(lock.get("started_at") or "") < batas_basi())
 
 
-async def ambil_alih(collection: str, doc_id: str, action: str, **milik: Any) -> Optional[Dict[str, Any]]:
+async def ambil_alih(collection: str, doc_id: str, action: str, *, paksa: bool = False, **milik: Any) -> Optional[Dict[str, Any]]:
     """Ambil alih kunci TERHENTI ber-aksi sama yang menyimpan niat; tepat satu pemenang. → dokumen (niat dan langkah di
-    `saga_lock` utuh) atau None. `sejak` = saat permintaan pertama; dipakai mencari efeknya. `milik` = isi niat yang harus sama (mis. `grn_id`)."""
+    `saga_lock` utuh) atau None. `sejak` = saat permintaan pertama; dipakai mencari efeknya. `milik` = isi niat yang harus sama (mis. `grn_id`).
+    `paksa` = umurnya tidak dilihat: pemanggil sudah memenangkan kunci dokumen induknya, jadi prosesnya pasti sudah mati."""
     cur = (await db[collection].find_one({"id": doc_id}, {"_id": 0, LOCK: 1}) or {}).get(LOCK) or {}
-    if cur.get("action") != action or "niat" not in cur or not terhenti(cur):
+    if cur.get("action") != action or "niat" not in cur or not (paksa or terhenti(cur)):
         return None
     if any(cur["niat"].get(k) != v for k, v in milik.items()):
         return None

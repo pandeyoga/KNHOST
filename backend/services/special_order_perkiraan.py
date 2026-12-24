@@ -32,8 +32,8 @@ TAHAP: Dict[str, tuple] = {
     "qc": ("QC & terima", "Gudang", "sales.special_order_lama_qc"),
     "kirim": ("Kirim", "Gudang", "sales.special_order_lama_kirim"),
 }
-#: Sebab tanggal mundur yang dibaca sales = pilihan umum ini. Teks bebas divisi (bisa memuat nama pemasok atau harga) tetap di
-#: riwayat dokumennya. `lain` = bawaan bila tidak dipilih. Label yang sama dipakai `components/PerkiraanSelesai.jsx`.
+#: Sebab tanggal mundur yang dibaca sales = pilihan umum ini. Teks bebas divisi (bisa memuat nama pemasok atau harga) tersimpan
+#: terpisah di riwayat dokumennya (`catatan_internal`). `lain` = bawaan bila tidak dipilih. Label yang sama dipakai `components/PerkiraanSelesai.jsx`.
 SEBAB: Dict[str, Dict[str, str]] = {
     "desain": {"antrean": "Antrean desain sedang penuh", "pelanggan": "Menunggu jawaban pelanggan", "revisi": "Desain direvisi",
                "lain": "Jadwal desain berubah"},
@@ -398,10 +398,21 @@ TUTUP = {"desain": ("approved", "cancelled"), "sample": ("decided", "cancelled")
          "po": ("completed", "closed", "closed_short", "cancelled", "rejected")}
 
 
+PEMISAH = " — "   # tanggal — sebab
+
+
+def catatan_umum(jenis: str, catatan: str) -> str:
+    """Kalimat riwayat lama ("tanggal — sebab · alasan bebas") tanpa alasan bebasnya."""
+    tanggal, _, sisa = catatan.partition(PEMISAH)
+    sebab = next((s for s in SEBAB[jenis].values() if sisa == s or sisa.startswith(f"{s} · ")), "")
+    return tanggal + (f"{PEMISAH}{sebab}" if sebab else "")
+
+
 async def isi_perkiraan(jenis: str, dok: Dict[str, Any], tanggal: str, alasan: str, actor: Dict[str, Any],
                         sebab: str = "") -> Dict[str, Any]:
     """Perkiraan selesai yang diisi divisi di layar kerjanya. Tenggat/tanggal dokumennya sendiri tidak berubah. `sebab` =
-    pilihan yang dibaca sales; `alasan` = catatan bebas yang hanya tersimpan di riwayat dokumennya."""
+    pilihan yang dibaca sales; `alasan` = catatan bebas untuk divisinya, disimpan terpisah (`catatan_internal`) dari kalimat
+    riwayatnya."""
     koleksi, riwayat, bawaan = KOLEKSI[jenis]
     sebab = kode_sebab(jenis, sebab)
     baru = _tgl(tanggal)
@@ -414,11 +425,10 @@ async def isi_perkiraan(jenis: str, dok: Dict[str, Any], tanggal: str, alasan: s
         if not sebab and not alasan:
             raise PerkiraanError(MUNDUR_TANPA_SEBAB)
         sebab = sebab or "lain"
-    keterangan = " · ".join(x for x in (sebab_umum(jenis, sebab) if sebab else "", alasan) if x)
     catatan = f"{tanggal_panjang(baru)}" + (f" (sebelumnya {tanggal_panjang(asal)})" if asal and asal != baru else "") \
-        + (f" — {keterangan}" if keterangan else "")
+        + (f"{PEMISAH}{sebab_umum(jenis, sebab)}" if sebab else "")
     isi = {"perkiraan_selesai": baru, "perkiraan_sebab": sebab, "perkiraan_alasan": alasan, "perkiraan_at": now_iso(), "perkiraan_oleh": actor.get("name", "")}
     await db[koleksi].update_one({"id": dok["id"]}, {"$set": isi, "$push": {
-        riwayat: timeline_entry("perkiraan", "Perkiraan selesai", actor.get("name", ""), catatan)}})
+        riwayat: {**timeline_entry("perkiraan", "Perkiraan selesai", actor.get("name", ""), catatan), "catatan_internal": alasan}}})
     await segarkan_dokumen(dok)
     return {"id": dok["id"], **isi}

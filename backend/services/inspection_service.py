@@ -40,6 +40,7 @@ from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entr
 from db import db
 from services import pintu_status
 from services import line_scope
+from services.uom_service import lebar_cm
 from services import inspection_state as _ist   # FIX-10 — tabel transisi SPK (CAS + riwayat status)
 logger = logging.getLogger(__name__)
 
@@ -235,13 +236,17 @@ async def sampling_rule(doc: Dict[str, Any]) -> Dict[str, Any]:
         checked = sum(1 for ln in lines if ln.get("qc_at"))
         part = "qc"
     else:
-        return {"part": "", "total": total, "required": total, "checked": 0, "pct": 100, "min": total}
-    return {"part": part, "total": total, "required": required_checks(total, pct, mn), "checked": checked,
-            "pct": pct, "min": mn}
+        return {"part": "", "total": total, "required": total, "required_rolls": total, "checked": 0, "pct": 100, "min": total}
+    wajib = required_checks(total, pct, mn)
+    # `required_rolls` untuk layar: di tempat lain `required` berarti uang muka, jadi ditutup bagi petugas yang tidak melihat harga.
+    return {"part": part, "total": total, "required": wajib, "required_rolls": wajib, "checked": checked, "pct": pct, "min": mn}
 
 
 async def get_one(ins_id: str) -> Optional[Dict[str, Any]]:
     doc = await db[COLL].find_one({"id": ins_id}, {"_id": 0})
+    for ln in (doc or {}).get("lines") or []:   # SPK lama menyalin lebar master apa adanya (meter)
+        if ln.get("width_standard"):
+            ln["width_standard"] = lebar_cm(ln["width_standard"])
     return safe_doc(doc) if doc else None
 
 
@@ -372,7 +377,7 @@ async def _lines_from_rolls(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]
             "product_id": r.get("product_id", ""), "sku": p.get("sku", ""),
             "article": p.get("name", ""),
             "color_id": p.get("color_id", ""), "color_code": p.get("color_code", ""),
-            "gsm_standard": p.get("gramasi"), "width_standard": p.get("lebar"),
+            "gsm_standard": p.get("gramasi"), "width_standard": lebar_cm(p.get("lebar")),
             # FASE U — dua satuan dalam bentuk KANONIK & datar: satu baris = satu roll
             # fisik (`qty_rolls`) + ukurannya (`quantity` + `unit`). Nama field ini
             # dibaca `<QtyDual/>`, `qtyDualCsv`, mesin PDF, dan INV-QTY-01.
@@ -419,7 +424,7 @@ async def _lines_from_return_rolls(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "product_id": it.get("product_id", ""), "sku": p.get("sku", "") or it.get("sku", ""),
                 "article": p.get("name", "") or it.get("product_name", ""),
                 "color_id": p.get("color_id", ""), "color_code": p.get("color_code", ""),
-                "gsm_standard": p.get("gramasi"), "width_standard": p.get("lebar"),
+                "gsm_standard": p.get("gramasi"), "width_standard": lebar_cm(p.get("lebar")),
                 "qty_rolls": 1, "quantity": float((it.get("roll_qtys") or {}).get(rid) or 0),
                 "unit": it.get("unit", "meter"),
                 # Klaim pelanggan atas roll ini — konteks bagi petugas QC (bukan hasil QC).
@@ -1022,6 +1027,24 @@ async def assign(ins_id: str, payload: Dict[str, Any],
     return saved
 
 
+async def ambil(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G3-C — petugas mengambil sendiri SPK yang belum ditugaskan (pengaturan `qc.petugas_ambil_sendiri`; dimatikan =
+    penugasan hanya oleh pemegang izin menugaskan). SPK yang sudah dipegang orang lain tidak bisa direbut."""
+    doc = await _load(ins_id)
+    if not await ambil_sendiri(doc.get("entity_id") or ""):
+        raise InspectionError(f"SPK {doc.get('number', '')} harus ditugaskan dulu oleh Manajer.")
+    if doc.get("status") != STATUS_DRAFT or doc.get("assigned_to"):
+        raise InspectionError(f"SPK {doc.get('number', '')} sudah dipegang {doc.get('assigned_name') or 'petugas lain'}.")
+    aid, aname, _div = await _resolve_assignee(str(actor.get("id") or ""), doc.get("entity_id") or "")
+    return await _save(doc, "taken", f"Diambil sendiri oleh {aname}", actor, assigned_to=aid, assigned_name=aname,
+                       spk_date=doc.get("spk_date") or _today(), status=STATUS_ASSIGNED)
+
+
+async def ambil_sendiri(entity_id: str) -> bool:
+    from services.config_resolver import value_of
+    return bool(await value_of("qc.petugas_ambil_sendiri", {"entity_id": entity_id or ""}))
+
+
 async def start(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _load(ins_id)
     _assert_status(doc, (STATUS_DRAFT, STATUS_ASSIGNED), "dimulai")
@@ -1034,6 +1057,23 @@ async def start(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
 
 async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
                        actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi hasil satu baris beserta fotonya (G3-C): foto diperiksa dan disimpan dulu, dibuang lagi bila hasilnya ditolak."""
+    from services import inspection_foto as foto
+    doc = await _load(ins_id)
+    bagian = "md_quality" if doc.get("md_only") else str(payload.get("part") or "").strip().lower()
+    try:
+        kolom, baru = await foto.simpan(_line_of(doc, line_id), bagian, payload.get("photos"), actor.get("name", ""))
+    except foto.FotoTidakSah as exc:
+        raise InspectionError(str(exc)) from exc
+    try:
+        return await _isi_baris(ins_id, line_id, payload, actor, kolom)
+    except Exception:
+        await foto.buang(baru)
+        raise
+
+
+async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
+                     foto: Dict[str, Any]) -> Dict[str, Any]:
     """Isi hasil SATU baris. Angka cacat & grade DIHITUNG mesin lama, bukan di sini.
     P05 IMP-16 — `part`: md_quality (warna/handfeel saja) · qc (4-point/ukur saja) · "" keduanya."""
     doc = await _load(ins_id)
@@ -1175,7 +1215,7 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
             "hold_reason": (result.get("hold") or {}).get("reason", ""),
         })
         patch["stdrt"] = stdrt_points(result.get("points"), payload.get("inspect_length_yard"),
-                                      patch.get("width_actual") or line.get("width_standard"))
+                                      patch.get("width_actual") or lebar_cm(line.get("width_standard")))
         warnings = list(result.get("qc_warnings") or [])
     else:
         # Baris retur: hasil disimpan di BARIS SPK; hasil per barang/roll tetap milik `sales_returns`.
@@ -1204,7 +1244,7 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any],
     ) if b]
     # P16f (QC-05) — tulis HANYA baris ini secara atomik (dulu seluruh array `lines` ditimpa dari
     # salinan basi → dua inspector bersamaan saling menghapus hasil). Status dicek ulang di filter.
-    sets = {f"lines.$[l].{k}": v for k, v in patch.items()}
+    sets = {f"lines.$[l].{k}": v for k, v in {**patch, **foto}.items()}
     sets["updated_at"] = now_iso()
     if not doc.get("started_at"):
         sets["started_at"] = now_iso()
@@ -1322,7 +1362,7 @@ async def _inspect_return_roll(doc: Dict[str, Any], line: Dict[str, Any], payloa
                        "grade_source": "user" if grade_in else "system_suggestion",
                        "suggested_grade": qc.grade_from_points(points, th), "thresholds": th},
         "stdrt": stdrt_points(points, payload.get("inspect_length_yard"),
-                              num(payload.get("width_actual")) or line.get("width_standard")),
+                              num(payload.get("width_actual")) or lebar_cm(line.get("width_standard"))),
         **({"qc2": extras} if qc2 else {}),
     }
 
@@ -1596,7 +1636,9 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], en
                 gudang_boleh is not None and roll.get("warehouse_id") not in gudang_boleh):
             raise InspectionError("Roll hasil scan di luar badan usaha/cakupan Anda — tidak bisa di-random check.")
         if roll.get("status") != "available" or roll.get("earmarked_for"):
-            raise InspectionError(f"Roll {roll.get('roll_no')} berstatus '{roll.get('status')}' / sudah dipesan — tidak bisa di-random check.")
+            sebab = ("sudah dipesan pelanggan" if roll.get("earmarked_for") else "sedang ditahan" if (roll.get("hold") or {}).get("held") or roll.get("status") == "blocked"
+                     else "masih menunggu periksa mutu" if roll.get("status") == "quarantine" else "tidak ada di stok yang tersedia")
+            raise InspectionError(f"Roll {roll.get('roll_no')} {sebab}, jadi belum bisa diperiksa acak.")
         payload = {**payload, "warehouse_id": roll["warehouse_id"], "count": 1, "product_id": roll["product_id"],
                    "_roll_id": roll["id"]}
     wh_id = str(payload.get("warehouse_id") or "").strip()
@@ -1729,6 +1771,17 @@ async def create_qc_4point(payload: Dict[str, Any], actor: Dict[str, Any], entit
                                 + (f" dari {ref[2]}" if ref[2] else "") + " — baris ditolak menahan roll."))
     await db[COLL].update_one({"id": doc["id"]}, {"$set": {"source_inspection_id": src_ins, "source_task_id": task_id}})
     return safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
+
+
+async def spk_qc_kedatangan(task_ids: List[str], spk_md: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
+    """G3-C — SPK QC 4 poin terbaru tiap kedatangan `{id tugas: SPK}`: dibuat dari tugasnya, atau dari SPK MD Quality tugas
+    itu (`spk_md` = {id SPK: id tugas})."""
+    out: Dict[str, Dict[str, Any]] = {}
+    async for d in db[COLL].find({"kind": KIND_QC_4POINT, "$or": [{"source_task_id": {"$in": task_ids}}, {"source_inspection_id": {"$in": list(spk_md)}}]},
+                                 {"_id": 0, "id": 1, "number": 1, "status": 1, "assigned_name": 1, "decision_label": 1, "summary": 1,
+                                  "source_task_id": 1, "source_inspection_id": 1}).sort("created_at", 1):
+        out[d.get("source_task_id") or spk_md.get(d.get("source_inspection_id") or "", "")] = d
+    return out
 
 
 async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any]) -> None:
@@ -1919,8 +1972,9 @@ def saring_daftar(scope: Dict[str, Any], *, kind: str = "", assigned_to: str = "
         flt["assigned_to"] = assigned_to
     if q:
         rx = {"$regex": q.strip(), "$options": "i"}
-        flt["$or"] = [{"number": rx}, {"ref_doc_number": rx}, {"supplier_name": rx},
-                      {"customer_name": rx}, {"assigned_name": rx}]
+        cari = {"$or": [{"number": rx}, {"ref_doc_number": rx}, {"supplier_name": rx},
+                        {"customer_name": rx}, {"assigned_name": rx}, {"lines.roll_no": rx}]}   # G3-C — + nomor roll
+        flt = {"$and": [flt, cari]} if flt else cari
     return flt
 
 
@@ -1969,9 +2023,11 @@ async def meta(entity_id: str = "") -> Dict[str, Any]:
     """Kosakata + kebijakan yang BERLAKU — layar tidak boleh menebak keduanya."""
     pol = await _policy(entity_id)
     acc = await accept_all_hold_action(entity_id)
-    from services import qc_inspection_service as _qc
+    from services import inspection_foto, qc_inspection_service as _qc
     return {
         "defect_codes": await defect_codes(entity_id),
+        "defect_points": list(_qc.ARTI_POIN),   # G3-C — arti 1 sampai 4 poin
+        "max_photos": inspection_foto.MAKS,
         # Trial 22 Okt (F5) — mati (bawaan) = grade roll diisi petugas QC; layar mewajibkan kolom grade.
         "grade_auto": await _qc.grade_auto(entity_id),
         "kinds": [{"value": k, "label": v} for k, v in KIND_LABEL.items() if k not in (KIND_RANDOM_CHECK, KIND_QC_4POINT)],
@@ -1999,5 +2055,6 @@ async def meta(entity_id: str = "") -> Dict[str, Any]:
             # B1 (26 Okt 2026) — "Diterima seluruhnya" saat masih ada roll ditahan: peringatan (bawaan) / blokir.
             "accept_all_with_hold_action": acc,
             "accept_all_with_hold_label": ACCEPT_ALL_HOLD_ACTIONS[acc],
+            "petugas_ambil_sendiri": await ambil_sendiri(entity_id),   # G3-C
         },
     }

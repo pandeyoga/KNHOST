@@ -4,6 +4,7 @@
  */
 import { parseDecimal } from "../../../utils/decimalInput";
 import { formatCurrency } from "../../../utils/formatters";
+import { INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "../../inspections/inspectionsApi";
 
 const KOLOM = [
   ["data", "customer_name", "Pelanggan / toko"], ["data", "name", "Nama kontak"], ["data", "company", "Toko / perusahaan"],
@@ -13,7 +14,9 @@ const KOLOM = [
   ["data", "doc_qty", "Jumlah diterima"], ["data", "doc_uom", "Satuan", { ubah: false }], ["params", "actual_qty", "Jumlah"],
   ["data", "actual_length", "Panjang dipotong"], ["data", "batch", "Batch"], ["data", "lot", "Lot"], ["data", "dye_lot", "Dye lot"],
   ["data", "supplier_lot", "Lot pemasok"], ["data", "lot_number", "Nomor lot"], ["data", "supplier_dn", "No. surat jalan pemasok"],
-  ["data", "reason", "Alasan"], ["params", "reason", "Alasan"], ["data", "notes", "Catatan"],
+  ["data", "inspect_length_yard", "Panjang diukur (yard)"], ["data", "width_actual", "Lebar (cm)"], ["data", "gsm_actual", "Gramasi (g/m²)"],
+  ["data", "grade", "Grade", { ubah: false }], ["data", "color_result", "Warna", { ubah: false, nama: INS_COLOR_LABEL }], ["data", "handfeel_result", "Handfeel", { ubah: false, nama: INS_HANDFEEL_LABEL }],
+  ["data", "reason", "Alasan"], ["params", "reason", "Alasan"], ["data", "notes", "Catatan"], ["data", "remark", "Catatan"],
 ];
 const DAFTAR = { items: [["quantity", "Jumlah"]], rolls: [["length", "Panjang"], ["weight", "Berat"]] };
 
@@ -21,7 +24,7 @@ const DAFTAR = { items: [["quantity", "Jumlah"]], rolls: [["length", "Panjang"],
 export function kolomIsian(it) {
   return KOLOM.filter(([g, k]) => it[g] && it[g][k] !== undefined && it[g][k] !== null && it[g][k] !== "")
     .map(([g, k, label, o = {}]) => ({ id: `${g}.${k}`, jalur: [g, k], label, ubah: o.ubah !== false, angka: typeof it[g][k] === "number",
-      nilai: o.uang ? formatCurrency(it[g][k]) : String(it[g][k]) }));
+      nilai: o.uang ? formatCurrency(it[g][k]) : o.nama?.[it[g][k]] || String(it[g][k]) }));
 }
 
 /** Baris barang / roll. Baris "beli per roll" tidak bisa diubah jumlahnya (mengikuti roll yang dipilih), hanya dihapus. */

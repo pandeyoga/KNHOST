@@ -188,6 +188,20 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des · G5-D: saat aplikasi menyala, jurnal otomatis hanya memeriksa dokumen sejak pemeriksaan terakhir mundur 7 hari; tombol Sinkron tetap memeriksa semuanya. Hitungan tab papan stok dan ringkasan margin disimpan 60 detik. Tidak ada indeks unik baru dan tidak ada data nyata yang diubah.
 - 24 Des · G9-A: penyimpanan foto di Cloudflare mati sampai kuncinya diisi pemilik. Bukti uang, laporan bayar, dan persetujuan yang dihapus tidak dibuang otomatis; foto lain dibuang sesudah 30 hari. Sesudah salinan di server dikosongkan, cadangan harian server tidak lagi memuat foto itu. Belum diuji ke Cloudflare sungguhan.
 
+* **24 Des, G6-B (koreksi pesanan):** pesanan dengan cicilan yang disusun orang tidak bisa dikoreksi nilainya sebelum rencana cicilannya dibatalkan
+  (jumlah dan tanggalnya sudah disepakati toko). Koreksi harga di bawah batas jenjang kedua cukup izin menyetujui harga; sejak batas itu jenjangnya
+  sama dengan ubah jumlah.
+
+* **24 Des, G6-A (pesanan khusus):** orang gudang tidak membaca catatan divisi pada sample; catatan hasil ronde dan alasan batal tetap terbaca semua
+  pembaca sample. Kontrak pemasok lama yang sudah memuat salinan catatan pemutus tidak dibersihkan (mengubah data nyata, menunggu pemilik); kontrak
+  baru tidak menyalinnya lagi.
+
+* **24 Des, G3-C (HP QC):** petugas QC boleh mengambil sendiri SPK yang belum ditugaskan (bawaan hidup, bisa dimatikan per PT). Sebelumnya SPK tanpa
+  petugas tidak bisa dimulai dari HP.
+* **24 Des, integrator:** lebar kain satu satuan. Master menyimpan meter, layar dan rumus inspeksi memakai cm (`uom_service.lebar_meter/lebar_cm`). Dulu
+  lebar standar meter dipakai seolah cm, sehingga poin per 100 yard persegi keliru sekitar 100 kali bila lebar tidak diukur; dan barang yang dibuat dengan
+  memilih lebar "150 cm" di master tersimpan 150 meter. Nilai poin yang sudah tersimpan di SPK lama tidak diubah.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
@@ -200,3 +214,5 @@ Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang 
 - 24 Des · Dari G3-A: menutup opname aman diulang sesudah gagal di tengah, tetapi belum didaftarkan untuk dilanjutkan otomatis (`services/niat.py`); masuk G7-T2. Nama PT hasil baca surat jalan (`goods_receipt_ocr_service.py:260`) dibaca dari koleksi yang salah; masuk G2-C.
 - 24 Des · Dari G5-D, masih berat: Profitabilitas, tabel Capaian Insentif, arus kas tanpa periode, kesehatan pengaturan (pemuatan pertama), dan laporan mutasi. Syarat layar awal di bawah 3 detik belum terbukti; diukur lagi saat mesin uji tenang.
 - 24 Des · Dari tinjauan G1-I (perilaku lama): membalik jurnal koreksi saldo awal rekening tidak mengembalikan saldo rekeningnya, dan menyimpan nilai yang sama lagi tidak membuat jurnal (`bank_service.py:873`). Masuk G7-T2.
+* G6-B: persetujuan harga khusus lama yang disetujui sesudah koreksi harga masih menimpa harga koreksi (putaran 3 G6-B). Tutup sisa dan lepas
+  sebagian roll belum diteruskan sendiri bila server mati di tengah (G7-T2).

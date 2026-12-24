@@ -422,6 +422,12 @@ async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Option
     return order
 
 
+async def rapikan(order: Dict[str, Any]) -> None:
+    """Ekor `simpan_pesanan` untuk pesanan yang tersimpan tetapi prosesnya mati sebelum sampai ke sini (aman diulang)."""
+    await rapikan_tahanan(order)
+    await ikat_kedatangan(order)
+
+
 @asynccontextmanager
 async def _kunci_kedatangan(entity_id: str, product_ids: Iterable[str]):
     """Satu per satu per barang × PT (mutex yang sama dengan cadangan makloon, kedaluwarsa sendiri)."""
