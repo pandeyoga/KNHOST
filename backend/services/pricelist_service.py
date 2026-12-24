@@ -146,7 +146,7 @@ async def resolve_many(entity_id: Optional[str], product_ids: List[str],
     if not entity_id or entity_id == "all":
         return {pid: {"price": base.get(pid, 0.0), "source": "global", "record_id": None} for pid in ids}
     recs = await db.entity_prices.find(
-        {"entity_id": entity_id, "product_id": {"$in": ids}, "status": "active"}, {"_id": 0}).to_list(10000)
+        {"entity_id": entity_id, "product_id": {"$in": ids}, "status": "active"}, {"_id": 0}).to_list(None)
     by_pid: Dict[str, List[Dict[str, Any]]] = {}
     for r in _active_candidates(recs, as_of):
         by_pid.setdefault(r["product_id"], []).append(r)
@@ -242,8 +242,22 @@ async def list_records(scope: Dict[str, Any], product_id: Optional[str] = None) 
     return [decorate(safe_doc(r)) for r in rows]
 
 
-async def pricelist_grid(entity_id: str, search: str = "") -> List[Dict[str, Any]]:
-    """Satu baris per produk dengan **tiga angka + asal harga** (E4.7).
+async def barang_aktif(search: str = "", actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Kolom ringkas SEMUA barang aktif yang cocok pencarian, urut kategori lalu nama — dasar halaman, ringkasan, dan
+    unduhan daftar harga. G5-D: dulu dibatasi 1.000 barang pertama, sehingga hitungan dan unduhannya ikut terpotong."""
+    q: Dict[str, Any] = {"status": {"$ne": "inactive"}}
+    if (search or "").strip():
+        from services.katalog_service import lewat_cari
+        q = await lewat_cari(q, search.strip(), actor or {})
+    rows = [p async for p in db.products.find(q, {
+        "_id": 0, "id": 1, "sku": 1, "name": 1, "category": 1, "base_unit": 1, "price": 1, "harga_pokok": 1})]
+    rows.sort(key=lambda p: (p.get("category") or "", p.get("name") or "", p["id"]))
+    return rows
+
+
+async def daftar_harga(entity_id: str, *, search: str = "", actor: Optional[Dict[str, Any]] = None,
+                       hanya_khusus: bool = False, skip: int = 0, limit: Optional[int] = None) -> Dict[str, Any]:
+    """Satu baris per produk dengan **tiga angka + asal harga** (E4.7) → `{rows, total, summary}`.
 
     Kolom yang dipakai layar:
       `global_price`     harga master (dipakai semua badan usaha)
@@ -253,77 +267,62 @@ async def pricelist_grid(entity_id: str, search: str = "") -> List[Dict[str, Any
 
     Baris juga membawa **masa berlaku** record yang sedang berjalan dan jumlah
     record terjadwal, supaya pengguna tahu harga akan berubah minggu depan.
-    """
-    products = await db.products.find({"status": {"$ne": "inactive"}}, {"_id": 0}).to_list(1000)
-    if search:
-        s = search.lower()
-        products = [p for p in products
-                    if s in f"{p.get('name','')}{p.get('sku','')}{p.get('category','')}".lower()]
-    pids = [p["id"] for p in products]
-    pmap = {p["id"]: p for p in products}
-    resolved = await resolve_many(entity_id, pids, pmap)
 
-    # Record entitas (aktif) untuk produk-produk ini — satu query, bukan per baris.
-    recs: List[Dict[str, Any]] = []
-    if entity_id and entity_id != "all" and pids:
-        recs = await db.entity_prices.find(
-            {"entity_id": entity_id, "product_id": {"$in": pids}, "status": "active"},
-            {"_id": 0}).to_list(20000)
+    `rows` = potongan `skip`/`limit`; `summary` dan `total` selalu atas SEMUA barang yang cocok (G5-D).
+    """
+    barang = await barang_aktif(search, actor)
     now = now_iso()
     by_pid: Dict[str, List[Dict[str, Any]]] = {}
-    for r in recs:
-        by_pid.setdefault(r["product_id"], []).append(r)
+    if entity_id and entity_id != "all":
+        async for r in db.entity_prices.find({"entity_id": entity_id, "status": "active"}, {
+                "_id": 0, "id": 1, "product_id": 1, "sell_price": 1, "valid_from": 1, "valid_until": 1, "status": 1,
+                "note": 1, "created_at": 1}):
+            by_pid.setdefault(r["product_id"], []).append(r)
 
+    ringkas = {"products": len(barang), "with_entity_price": 0, "following_global": 0, "higher_than_global": 0,
+               "lower_than_global": 0, "scheduled": 0, "without_price": 0}
+    berlaku: Dict[str, Dict[str, Any]] = {}
+    terjadwal: Dict[str, int] = {}
+    for p in barang:
+        mine = by_pid.get(p["id"]) or []
+        current = pick_best(_active_candidates(mine, now)) if mine else None
+        glob = float(p.get("price") or 0)
+        if mine:
+            terjadwal[p["id"]] = sum(1 for r in mine if effective_status(r, now) == "scheduled")
+            ringkas["scheduled"] += terjadwal[p["id"]]
+        if current:
+            berlaku[p["id"]] = current
+            beda = round(float(current["sell_price"]) - glob, 2)
+            ringkas["with_entity_price"] += 1
+            ringkas["higher_than_global"] += beda > 0
+            ringkas["lower_than_global"] += beda < 0
+        ringkas["without_price"] += not (float(current["sell_price"]) if current else glob)
+    ringkas["following_global"] = len(barang) - ringkas["with_entity_price"]
+
+    dipilih = [p for p in barang if p["id"] in berlaku] if hanya_khusus else barang
     rows = []
-    for p in products:
-        r = resolved.get(p["id"], {})
-        glob = float(p.get("price", 0) or 0)
-        mine = by_pid.get(p["id"], [])
-        current = None
-        scheduled = 0
-        currents = []
-        for rec in mine:
-            st = effective_status(rec, now)
-            if st == "current":
-                currents.append(rec)
-            elif st == "scheduled":
-                scheduled += 1
-        current = pick_best(currents)
-        has_entity = r.get("source") == "entity"
+    for p in dipilih[skip:None if limit is None else skip + limit]:
+        glob = float(p.get("price") or 0)
+        current = berlaku.get(p["id"])
+        khusus = round(float(current["sell_price"]), 2) if current else None
         rows.append({
             "product_id": p["id"], "sku": p.get("sku", ""), "product_name": p.get("name", ""),
             "category": p.get("category", ""), "base_unit": p.get("base_unit", "meter"),
             "global_price": glob,
-            "entity_price": (round(float(current["sell_price"]), 2) if current else None),
-            "effective_price": r.get("price", glob),
-            "price_source": r.get("source", "global"),
-            "has_entity_price": has_entity,
+            "entity_price": khusus,
+            "effective_price": glob if khusus is None else khusus,
+            "price_source": "global" if khusus is None else "entity",
+            "has_entity_price": khusus is not None,
             "record_id": (current or {}).get("id", ""),
             "valid_from": (current or {}).get("valid_from", ""),
             "valid_until": (current or {}).get("valid_until", ""),
             "note": (current or {}).get("note", ""),
-            "scheduled_count": scheduled,
-            "history_count": len(mine),
+            "scheduled_count": terjadwal.get(p["id"], 0),
+            "history_count": len(by_pid.get(p["id"]) or []),
             "hpp_ref": round(float(p.get("harga_pokok") or 0), 2),
             "diff_vs_global": (round(float(current["sell_price"]) - glob, 2) if current else 0.0),
         })
-    rows.sort(key=lambda x: (x["category"], x["product_name"]))
-    return rows
-
-
-async def grid_summary(entity_id: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Ringkasan untuk kartu di atas grid (dihitung dari baris yang sama)."""
-    with_override = [r for r in rows if r["entity_price"] is not None]
-    higher = sum(1 for r in with_override if r["diff_vs_global"] > 0)
-    lower = sum(1 for r in with_override if r["diff_vs_global"] < 0)
-    return {
-        "products": len(rows),
-        "with_entity_price": len(with_override),
-        "following_global": len(rows) - len(with_override),
-        "higher_than_global": higher,
-        "lower_than_global": lower,
-        "scheduled": sum(r["scheduled_count"] for r in rows),
-    }
+    return {"rows": rows, "total": len(dipilih), "summary": ringkas}
 
 
 async def remove_override(entity_id: str, product_id: str) -> Dict[str, Any]:
@@ -358,14 +357,12 @@ async def export_csv(entity_id: str, only_with_price: bool = False) -> Tuple[byt
     Kolom `harga_entitas` sengaja DIKOSONGKAN untuk produk yang ikut global —
     supaya file yang dikirim balik tidak diam-diam mengunci ribuan harga baru.
     """
-    rows = await pricelist_grid(entity_id)
+    rows = (await daftar_harga(entity_id, hanya_khusus=only_with_price))["rows"]
     ent = await db.business_entities.find_one({"id": entity_id}, {"_id": 0}) or {}
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow(list(CSV_HEADER))
     for r in rows:
-        if only_with_price and r["entity_price"] is None:
-            continue
         w.writerow([r["sku"], r["product_name"], f"{r['global_price']:.2f}",
                     ("" if r["entity_price"] is None else f"{r['entity_price']:.2f}"),
                     (r["valid_from"] or "")[:10], (r["valid_until"] or "")[:10],

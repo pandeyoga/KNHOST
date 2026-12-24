@@ -52,7 +52,7 @@ from db import db
 from services import gl_service
 from services.book_date import tanggal_buku
 from services.config_resolver import value_of
-from services.vendor_bill_service import already_billed_map, bill_financials, po_line_id
+from services.vendor_bill_service import already_billed_many, bill_financials, po_line_id
 
 COLL = "contra_bons"
 REASON_DOC_TYPE = "contra_bon"          # `amendment_reasons.applies_to` (taksonomi G-1)
@@ -471,7 +471,7 @@ async def billable_bills(supplier_id: str, entity_id: str,
     q = {"supplier_id": supplier_id, "status": "posted"}
     if entity_id and entity_id != "all":
         q["entity_id"] = entity_id
-    rows = await db.vendor_bills.find(q, {"_id": 0}).sort("bill_date", 1).to_list(500)
+    rows = await db.vendor_bills.find(q, {"_id": 0}).sort("bill_date", 1).to_list(None)
     out = []
     for b in rows:
         fin = bill_financials(b)
@@ -601,7 +601,7 @@ async def unbilled_receipts(entity_ids: Optional[List[str]] = None, supplier_id:
     """Nilai penerimaan barang yang belum tertagih, per PO (US3).
 
     Sumbernya PO + `received_qty` per baris (yang diisi jalur penerimaan gudang) dikurangi
-    qty yang sudah ditagih (`already_billed_map`). Tidak butuh koleksi baru — GRN memang
+    qty yang sudah ditagih (`already_billed_many`). Tidak butuh koleksi baru — GRN memang
     hidup sebagai `wms_tasks` (`flow_type=inbound`).
     """
     pol = await policy(entity_id)
@@ -614,9 +614,14 @@ async def unbilled_receipts(entity_ids: Optional[List[str]] = None, supplier_id:
         q["entity_id"] = {"$in": list(entity_ids)}
     rows: List[Dict[str, Any]] = []
     total_value = 0.0
-    pos = await db.purchase_orders.find(q, {"_id": 0}).sort("created_at", -1).to_list(400)
+    # G5-D — semua PO yang pernah menerima barang (dulu 400 PO terbaru, sehingga nilainya kurang di data besar); yang sudah
+    # ditagih dibaca sekaligus per kelompok, bukan satu kueri per PO.
+    pos = await db.purchase_orders.find({**q, "items.received_qty": {"$gt": 0}}, {
+        "_id": 0, "id": 1, "po_number": 1, "supplier_id": 1, "supplier_name": 1, "entity_id": 1, "status": 1, "created_at": 1,
+        "updated_at": 1, "items": 1}).sort("created_at", -1).to_list(None)
+    ditagih = await already_billed_many(pos)
     for po in pos:
-        billed = await already_billed_map(po["id"])
+        billed = ditagih.get(po["id"]) or {}
         items: List[Dict[str, Any]] = []
         po_value = 0.0
         for idx, it in enumerate(po.get("items") or []):

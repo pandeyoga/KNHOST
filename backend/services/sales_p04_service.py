@@ -143,7 +143,7 @@ async def _supply_refs(o: Dict[str, Any], product_id: str) -> List[Dict[str, Any
 
 async def keep_pending(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     q = {**scope, "status": {"$in": OPEN_SO}}
-    orders = await db.sales_orders.find(q, {"_id": 0}).sort("created_at", 1).to_list(3000)
+    orders = await db.sales_orders.find(q, {"_id": 0}).sort("created_at", 1).to_list(None)
     limit = await keep_limit_days(entity_id)
     keep, pend_map, pend_ids = [], {}, set()
     transit = await _transit_by_order([o["id"] for o in orders])

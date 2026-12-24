@@ -48,6 +48,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from core_utils import now_iso, safe_doc, timeline_entry
 from db import db
 from services import line_scope
+from services.muat_data import per_kelompok
 
 #: Status tahap yang sah. SENGAJA hanya tiga: papan kertas MD pun hanya mengenal
 #: "belum · sedang · selesai". Menambah status keempat (mis. "ditunda") tanpa
@@ -78,12 +79,9 @@ PO_BOARD_EMPTY: Dict[str, Any] = {"stage_progress": []}
 #: supaya PO yang memang sudah selesai tidak dihitung terlambat.
 CLOSED_PO_STATUSES = {"completed", "cancelled", "rejected", "closed_short"}
 
-#: Batas aman enrichment satu permintaan papan. Kartu ringkasan dihitung dari
-#: SELURUH hasil filter (bukan dari halaman aktif — pelajaran FASE P5: lencana
-#: yang dihitung dari halaman diam-diam menyusut), jadi batas ini melindungi
-#: memori bila kelak PO-nya puluhan ribu. Bila tercapai, papan mengatakannya
-#: (`summary.capped=true`) alih-alih diam-diam menampilkan angka yang salah.
-MAX_ENRICH = 2000
+#: PO yang dikerjakan sekali jalan. Kartu ringkasan dihitung dari SELURUH hasil filter (bukan dari halaman aktif —
+#: pelajaran FASE P5: lencana yang dihitung dari halaman diam-diam menyusut), per potongan supaya memorinya tetap.
+POTONGAN = 500
 
 
 class BoardError(ValueError):
@@ -481,19 +479,22 @@ async def board(*, query: Dict[str, Any], page: int = 1, page_size: int = 50,
         q["$or"] = [{"po_number": rx}, {"supplier_name": rx}, {"sales_name": rx},
                     {"pr_number": rx}, {"items.product_name": rx}]
 
-    pos = await db.purchase_orders.find(q, {"_id": 0}).sort(
-        "created_at", -1).to_list(MAX_ENRICH)
-    capped = len(pos) >= MAX_ENRICH
-    tasks_by_po, rolls_by_po, products, so_numbers = await _fetch_context(pos)
-    rows = [build_row(po, lines=lines, stages=stages, products=products,
-                      tasks=tasks_by_po.get(po["id"], []),
-                      rolls=rolls_by_po.get(po["id"], []),
-                      so_numbers=so_numbers)
-            for po in pos]
-
-    total = len(rows)
+    # G5-D — SEMUA PO hasil filter ikut dihitung, dikerjakan per potongan `POTONGAN` (dulu berhenti di 2.000 PO terbaru
+    # sehingga kartu dan jumlah halamannya kurang); yang disimpan hanya baris halaman yang diminta.
     start = max(page - 1, 0) * page_size
-    page_rows = rows[start:start + page_size]
+    total, page_rows, summary = 0, [], summarize([])
+    kursor = db.purchase_orders.find(q, {"_id": 0}).sort([("created_at", -1), ("id", 1)])
+    async for pos in per_kelompok(kursor, POTONGAN):
+        tasks_by_po, rolls_by_po, products, so_numbers = await _fetch_context(pos)
+        rows = [build_row(po, lines=lines, stages=stages, products=products,
+                          tasks=tasks_by_po.get(po["id"], []),
+                          rolls=rolls_by_po.get(po["id"], []),
+                          so_numbers=so_numbers)
+                for po in pos]
+        page_rows += rows[max(0, start - total):max(0, start + page_size - total)]
+        total += len(rows)
+        for k, v in summarize(rows).items():
+            summary[k] = summary[k] or v if k == "capped" else summary[k] + v
     # Tab lini: hanya lini yang boleh dilihat akun ini (akun berpagar lini tidak
     # ditawari tab yang PASTI kosong — bukan menyembunyikan kebenaran, melainkan
     # tidak memasang jebakan; pola yang sama dengan `LineFilter`).
@@ -510,7 +511,7 @@ async def board(*, query: Dict[str, Any], page: int = 1, page_size: int = 50,
     return {
         "items": page_rows, "total": total, "page": page, "page_size": page_size,
         "has_more": start + page_size < total,
-        "summary": summarize(rows, capped),
+        "summary": summary,
         "lines": line_tabs,
         # Akun berpagar lini perlu TAHU bahwa papannya disaring (bukan menyangka
         # data hilang) — layar menampilkannya sebagai lencana kecil.

@@ -75,7 +75,7 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
         raise HTTPException(status_code=400, detail="Qty harus lebih dari 0")
     found = await db.inventory_rolls.find(
         {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
-         "status": from_status, "length_remaining": {"$gt": 0}}, {"_id": 0}).to_list(10000)
+         "status": from_status, "length_remaining": {"$gt": 0}}, {"_id": 0}).to_list(None)
     rolls = [r for r in found if _mlk.foreign_reserved(r, own) <= 0.001]
     held = [r for r in found if _mlk.foreign_reserved(r, own) > 0.001]
     mine = [r for r in rolls if own and _mlk.roll_locks(r, own)]
@@ -169,7 +169,7 @@ async def move_rolls_by_ref(ref_id: str, to_status: str,
                          else {"$nin": list(TERMINAL_ROLL_STATUSES)}}
     if roll_ids is not None:
         q["id"] = {"$in": list(roll_ids)}
-    rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000)
+    rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(None)
     if not rolls:
         raise HTTPException(status_code=404, detail="Tidak ada roll untuk referensi ini")
     segments = set()
@@ -272,7 +272,7 @@ async def _value_of_moved(moved: List[Dict[str, Any]]) -> float:
     ids = [m.get("roll_id") for m in moved if m.get("roll_id")]
     if not ids:
         return 0.0
-    rolls = await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(10000)
+    rolls = await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)
     total = 0.0
     for r in rolls:
         uc = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
@@ -366,7 +366,7 @@ async def consume_subcon_by_ref(ref_id: str, movement_type: str = "subcon_consum
     q: Dict[str, Any] = {"bucket_ref.id": ref_id, "status": "subcon"}
     if roll_ids is not None:
         q["id"] = {"$in": list(roll_ids)}   # L01 — susut/hilang di mitra per roll
-    found = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000)
+    found = await db.inventory_rolls.find(q, {"_id": 0}).to_list(None)
     segments = set()
     total_qty = 0.0
     total_val = 0.0
@@ -404,7 +404,7 @@ async def subcon_qty_by_ref(ref_id: str) -> float:
     """Total qty roll subcon aktif untuk sebuah referensi (mko/step)."""
     rolls = await db.inventory_rolls.find(
         {"bucket_ref.id": ref_id, "status": "subcon"},
-        {"_id": 0, "length_remaining": 1}).to_list(10000)
+        {"_id": 0, "length_remaining": 1}).to_list(None)
     return round(sum(float(r.get("length_remaining", 0) or 0) for r in rolls), 2)
 
 
@@ -484,7 +484,7 @@ async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[
     """Daftar roll aktif pada bucket tertentu (hold/wip) ter-scope owner."""
     q = dict(scope or {})
     q["status"] = status
-    rolls = await db.inventory_rolls.find(q, {"_id": 0}).sort("updated_at", -1).to_list(5000)
+    rolls = await db.inventory_rolls.find(q, {"_id": 0}).sort("updated_at", -1).to_list(None)
     warehouses, products, entities = await _enrich_maps(rolls)
     # Group per bucket_ref.id (1 hold/wip = banyak roll)
     grouped: Dict[str, Dict[str, Any]] = {}
@@ -713,7 +713,7 @@ async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     sos = await db.sales_orders.find(q, {
         "_id": 0, "id": 1, "number": 1, "customer_name": 1, "customer_city": 1,
         "entity_id": 1, "backorders": 1, "created_at": 1, "status": 1,
-    }).sort("created_at", 1).to_list(2000)
+    }).sort("created_at", 1).to_list(None)
     from services.muat_data import produk_untuk
     products = await produk_untuk((b.get("product_id") for so in sos for b in so.get("backorders") or []),
                                   ("sku", "name", "base_unit"))

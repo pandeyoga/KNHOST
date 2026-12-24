@@ -82,7 +82,7 @@ async def missing(seller: str, buyer: str, q: str = "", only_stock: bool = True)
     if term:
         flt["$or"] = [{"sku": {"$regex": term, "$options": "i"}}, {"name": {"$regex": term, "$options": "i"}}]
     prods = await db.products.find(flt, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "price": 1}) \
-        .sort("sku", 1).to_list(5000)
+        .sort("sku", 1).to_list(None)
     todo = [p for p in prods if p["id"] not in priced]
     sell = await pls.resolve_many(seller, [p["id"] for p in todo], {p["id"]: p for p in todo})
     rows = [{"product_id": p["id"], "sku": p.get("sku", ""), "product_name": p.get("name", ""),

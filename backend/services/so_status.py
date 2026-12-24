@@ -189,7 +189,7 @@ async def backfill_so_status(database) -> Dict[str, int]:
     orders = await database.sales_orders.find(
         {}, {"_id": 0, "id": 1, "status": 1, "has_backorder": 1, "backorders": 1, "credit_hold": 1, "pay_hold": 1,
              "approval_required": 1, "required_approval_role": 1, "pending_approvals": 1}
-    ).to_list(100000)
+    ).to_list(None)
     updated = 0
     invalid = 0
     for o in orders:

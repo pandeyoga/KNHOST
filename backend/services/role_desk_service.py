@@ -277,7 +277,7 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
     sr_value = await return_claim_values(sr)   # F-17 — nilai klaim retur (dulu `total_amount` kosong → Rp0)
     from core_utils import rupiah
     so_no = {o["id"]: o.get("number", "") for o in await db.sales_orders.find(
-        {"id": {"$in": [p["so_id"] for p in pa if p.get("so_id")]}}, {"_id": 0, "id": 1, "number": 1}).to_list(200)}
+        {"id": {"$in": [p["so_id"] for p in pa if p.get("so_id")]}}, {"_id": 0, "id": 1, "number": 1}).to_list(None)}
     # G2-C2 (12-IZ-04) — "boleh putus" per baris dari pemeriksa pintu keputusannya (kebijakan dibaca sekali per jenis & PT).
     from services import approval_policy_service as _aps
     putus: Dict[tuple, bool] = {}

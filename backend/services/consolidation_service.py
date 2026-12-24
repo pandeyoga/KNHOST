@@ -325,9 +325,10 @@ async def _pair_totals(as_of: str = "") -> List[Dict[str, Any]]:
     }
     if as_of:
         q["date"] = {"$lte": f"{as_of}T23:59:59+00:00"}
-    entries = await db.journal_entries.find(q, {"_id": 0}).to_list(20000)
     pairs: Dict[str, Dict[str, Any]] = {}
-    for e in entries:
+    # G5-D — mengalir, kolom seperlunya (dulu 20.000 jurnal pertama saja)
+    async for e in db.journal_entries.find(q, {"_id": 0, "id": 1, "intercompany_pair_id": 1, "date": 1, "source_id": 1,
+                                               "entity_id": 1, "total_debit": 1}):
         pid = e.get("intercompany_pair_id")
         if not pid:
             continue
@@ -371,7 +372,7 @@ async def sync_ic_eliminations_from_pairs(as_of: str = "") -> Dict[str, Any]:
 
     existing = await db.intercompany_eliminations.find(
         {"source_pair_id": {"$exists": True, "$ne": None}},
-        {"_id": 0, "source_pair_id": 1}).to_list(5000)
+        {"_id": 0, "source_pair_id": 1}).to_list(None)
     covered = {e["source_pair_id"] for e in existing}
 
     created: List[Dict[str, Any]] = []

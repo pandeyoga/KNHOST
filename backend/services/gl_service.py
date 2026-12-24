@@ -2482,7 +2482,9 @@ async def suspense_report(scope: Optional[Dict[str, Any]] = None) -> Dict[str, A
     """Saldo & daftar jurnal yang menyentuh akun Suspense (wajib nol sebelum tutup buku)."""
     sus = await _known("lain.suspense")
     q = {**(scope or {}), "status": {"$ne": "void"}, "lines.account_code": {"$in": sus}}
-    entries = await db.journal_entries.find(q, {"_id": 0}).sort("date", -1).to_list(2000)
+    entries = await db.journal_entries.find(q, {
+        "_id": 0, "id": 1, "number": 1, "date": 1, "description": 1, "source_type": 1, "source_label": 1, "entity_id": 1,
+        "lines.account_code": 1, "lines.debit": 1, "lines.credit": 1}).sort("date", -1).to_list(None)
     balance = 0.0
     items: List[Dict[str, Any]] = []
     for je in entries:

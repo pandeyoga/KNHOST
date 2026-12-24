@@ -17,6 +17,7 @@ from db import db
 from dependencies import require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
 from services import sales_ownership   # FASE E-8 (E8.4/US11) — "Pesanan Saya"
+from pagination import get_page_params, is_paged, paginate_list
 from services import line_scope        # K-06 — corong pesanan memakai pagar lini yang sama dengan daftar
 from services.book_date import tanggal_buku
 from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
@@ -36,16 +37,18 @@ async def _satuan_produk(pids: List[str]) -> Dict[str, str]:
 
 @router.get("/reports/stock-aging")
 async def stock_aging(request: Request, days_threshold: int = 30,
-                      entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
-    """Products with no inventory movement in last N days (per entitas pemilik stok)."""
+                      entity_id: Optional[str] = Query(None)) -> Any:
+    """Products with no inventory movement in last N days (per entitas pemilik stok).
+    G5-D — semua saldo diperiksa (dulu 1.000 saldo pertama). `page`/`page_size`/`q` = satu halaman (`items`, `total`)."""
     await require_permission(request, "reports", "view")   # PR-T5 — dulu `product.view`; pemanggilnya layar Ringkasan
     ctx = await entity_ctx(request)
     bal_scope = resolve_list_scope("inventory_balances", {"on_hand_qty": {"$gt": 0}}, ctx, entity_id)
-    balances = await db.inventory_balances.find(bal_scope, {"_id": 0}).to_list(1000)
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
+    balances = await db.inventory_balances.find(bal_scope, {
+        "_id": 0, "product_id": 1, "warehouse_id": 1, "on_hand_qty": 1, "available_qty": 1, "reserved_qty": 1}).to_list(None)
+    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1, "city": 1}).to_list(None)}
     pids = list({b["product_id"] for b in balances})
-    products = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0}).to_list(len(pids) + 1)}
-    satuan = await _satuan_produk(pids)   # G7-L7 — stok fisik ditulis bersama satuannya
+    products = {p["id"]: p for p in await db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1, "category": 1, "price": 1}).to_list(None)}
     # T-04: mutasi terakhir per (produk, gudang) dalam SATU agregasi, bukan find_one per saldo.
     mv_scope = resolve_list_scope("inventory_movements", {"product_id": {"$in": pids}}, ctx, entity_id)
     last_by_key = {
@@ -80,15 +83,27 @@ async def stock_aging(request: Request, days_threshold: int = 30,
                 "warehouse_id": balance["warehouse_id"],
                 "warehouse_name": warehouse.get("name") or "Gudang tidak terdaftar",
                 "warehouse_city": warehouse.get("city", ""),
-                "unit": satuan.get(balance["product_id"], ""),
+                "unit": "",
                 "on_hand_qty": balance.get("on_hand_qty", 0),
                 "available_qty": balance.get("available_qty", 0),
                 "reserved_qty": balance.get("reserved_qty", 0),
                 "last_movement_date": last_movement_date,
                 "days_since_movement": days_since,
-                "estimated_value": float(product.get("price", 0)) * float(balance.get("on_hand_qty", 0)),
+                "estimated_value": float(product.get("price") or 0) * float(balance.get("on_hand_qty") or 0),
             })
-    return sorted(result, key=lambda x: 9999 if x["days_since_movement"] is None else x["days_since_movement"], reverse=True)
+    result.sort(key=lambda x: 9999 if x["days_since_movement"] is None else x["days_since_movement"], reverse=True)
+    jawab: Any = result
+    hal = result
+    if is_paged(request):
+        page, page_size, q, _ = get_page_params(request)
+        if q:
+            result = [r for r in result if q.lower() in f"{r['product_name']} {r['sku']} {r['warehouse_name']}".lower()]
+        jawab = paginate_list(result, page, page_size)
+        hal = jawab["items"]
+    satuan = await _satuan_produk(list({r["product_id"] for r in hal}))   # G7-L7 — stok fisik ditulis bersama satuannya
+    for r in hal:
+        r["unit"] = satuan.get(r["product_id"], "")
+    return jawab
 
 
 @router.get("/reports/reservation-funnel")

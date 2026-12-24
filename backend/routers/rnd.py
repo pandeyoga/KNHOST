@@ -1067,15 +1067,17 @@ async def lifecycle_board(request: Request,
     await require_permission(request, "rnd", "view")
     ctx = await entity_ctx(request)
     eid = entity_id or ctx.active_entity_id
-    rows = await db.products.find(
-        {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "lifecycle": 1, "spec_id": 1,
-             "status": 1}).to_list(5000)
-    buckets: Dict[str, List[Dict[str, Any]]] = {}
-    for p in rows:
-        buckets.setdefault(rnd_gate.lifecycle_of(p), []).append(p)
+    # G5-D — dihitung database atas SEMUA barang (dulu 5.000 barang pertama).
+    counts: Dict[str, int] = {}
+    async for r in db.products.aggregate([{"$group": {"_id": "$lifecycle", "n": {"$sum": 1}}}]):
+        tahap = rnd_gate.lifecycle_of({"lifecycle": r["_id"]})
+        counts[tahap] = counts.get(tahap, 0) + r["n"]
+    belum_sah = {"$nor": [rnd_gate.kueri_orderable()]}
     return {
         "enforcement": await rnd_gate.enforcement_mode(eid),
-        "counts": {k: len(v) for k, v in buckets.items()},
-        "not_orderable": [p for p in rows if not rnd_gate.is_orderable(p)][:200],
-        "total": len(rows),
+        "counts": counts,
+        "not_orderable": await db.products.find(
+            belum_sah, {"_id": 0, "id": 1, "sku": 1, "name": 1, "lifecycle": 1, "spec_id": 1, "status": 1}).limit(200).to_list(200),
+        "not_orderable_total": await db.products.count_documents(belum_sah),
+        "total": sum(counts.values()),
     }
