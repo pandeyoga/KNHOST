@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
+import Button from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import FilterChips from "../../components/FilterChips";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 import { kpiValueParts } from "../finance/financeShared";
 import { CARD_STATUS_LABEL, StatusPill, TanyaActionCard, statusKartu } from "./TanyaActionCard";
@@ -12,7 +15,17 @@ import { fetchActions } from "./tanyaApi";
 export const ACTION_BOXES = [["mine", "Menunggu saya"], ["others", "Menunggu orang lain"], ["done", "Selesai"],
   ["failed", "Gagal"]];
 const PAGE_SIZE = 20;
-const COLS = ["Tindakan", "PT", "Nominal", "Dibuat", "Berlaku sampai", "Status"];
+const COLS = [
+  { key: "title", header: "Tindakan", mobile: "title", lebar: 360,
+    render: (it) => <span className="font-semibold" data-testid={`tanya-actions-open-${it.id}`}>{it.title || "Kartu tindakan"}</span> },
+  { key: "entity_name", header: "PT", mobile: "subtitle" },
+  { key: "amount", header: "Nominal", align: "right", mobile: "amount",
+    render: (it) => { const n = Number(it.plan?.amount) || 0; return n > 0 ? <span className="tabular-nums">{kpiValueParts(formatCurrency(n))}</span> : null; } },
+  { key: "created_at", header: "Dibuat", render: (it) => formatDateTime(it.created_at) },
+  { key: "expires_at", header: "Berlaku sampai", render: (it) => (["pending", "awaiting_second"].includes(it.status) ? formatDateTime(it.expires_at) : null) },
+  { key: "status", header: "Status", mobile: "badge",
+    render: (it) => <StatusPill status={statusKartu(it)} labels={CARD_STATUS_LABEL} testId={`tanya-actions-pill-${it.id}`} /> },
+];
 
 /**
  * Tanya KN › Tindakan — daftar kartu tindakan milik pengguna, per saringan, berhalaman dengan jumlah total. Baris
@@ -41,9 +54,7 @@ export function TanyaActions({ refreshKey, initialBox = "mine" }) {
       {error && (
         <div className="tanya-actions-state" data-testid="tanya-actions-error" role="alert">
           Kartu tindakan tidak bisa dimuat. Coba lagi.{" "}
-          <button type="button" className="secondary-button btn-sm" onClick={load} data-testid="tanya-actions-retry">
-            <RefreshCw size={14} aria-hidden="true" /> Coba lagi
-          </button>
+          <Button kecil icon={RefreshCw} onClick={load} testId="tanya-actions-retry">Coba lagi</Button>
         </div>
       )}
       {data && data.items.length === 0 && (
@@ -51,38 +62,11 @@ export function TanyaActions({ refreshKey, initialBox = "mine" }) {
       )}
       {data && data.items.length > 0 && (<>
         <p className="tanya-actions-count" data-testid="tanya-actions-count">{data.total} kartu</p>
-        <table className="data-table head-wrap tanya-actions-table" data-testid="tanya-actions-table">
-          <thead><tr>{COLS.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-          <tbody>
-            {data.items.map((it) => {
-              const amount = Number(it.plan?.amount) || 0;
-              return (
-                <tr key={it.id} className={sel === it.id ? "active" : ""} data-testid={`tanya-actions-row-${it.id}`}>
-                  <td data-label={COLS[0]}>
-                    <button type="button" className="link-button" onClick={() => setSel(sel === it.id ? null : it.id)}
-                      aria-expanded={sel === it.id} data-testid={`tanya-actions-open-${it.id}`}>{it.title || "Kartu tindakan"}</button>
-                  </td>
-                  <td data-label={COLS[1]}>{it.entity_name || "—"}</td>
-                  <td data-label={COLS[2]} className="tabular-nums"><span>{amount > 0 ? kpiValueParts(formatCurrency(amount)) : "—"}</span></td>
-                  <td data-label={COLS[3]}>{formatDateTime(it.created_at)}</td>
-                  <td data-label={COLS[4]}>{["pending", "awaiting_second"].includes(it.status) ? formatDateTime(it.expires_at) : "—"}</td>
-                  <td data-label={COLS[5]}><StatusPill status={statusKartu(it)} labels={CARD_STATUS_LABEL} testId={`tanya-actions-pill-${it.id}`} /></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {pages > 1 && (
-          <div className="tanya-actions-pager" data-testid="tanya-actions-pager">
-            <button type="button" className="secondary-button btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              <ChevronLeft size={14} aria-hidden="true" /> Sebelumnya
-            </button>
-            <span className="tanya-actions-count">Halaman {page} dari {pages}</span>
-            <button type="button" className="secondary-button btn-sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
-              Berikutnya <ChevronRight size={14} aria-hidden="true" />
-            </button>
-          </div>
-        )}
+        <ResponsiveTable testId="tanya-actions-table" columns={COLS} rows={data.items} what="kartu" activeKey={sel}
+          rowTestId={(it) => `tanya-actions-row-${it.id}`} onRowClick={(it) => setSel(it.id)}
+          footer={pages > 1 && (
+            <PaginationBar page={page} pageSize={data.page_size || PAGE_SIZE} total={data.total} hasMore={page < pages} label="kartu"
+              testId="tanya-actions-pager" onPrev={() => setPage((p) => p - 1)} onNext={() => setPage((p) => p + 1)} />)} />
       </>)}
       {sel && (
         <DetailModal onClose={() => setSel(null)} size="md" framed label="Kartu tindakan" testId="tanya-actions-card-modal">

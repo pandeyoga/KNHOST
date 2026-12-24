@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { toast } from "../../hooks/use-toast";
+import { IconButton } from "../../components/Button";
+import PageTabs from "../../components/PageTabs";
 import { entityFullById, entityShortById } from "../../utils/entityLabel";
 import { PENDING_KEY, PRESETS as ASK_PRESETS } from "../../components/AskKnButton";
 import { TanyaActions } from "./TanyaActions";
@@ -173,12 +175,8 @@ export default function TanyaKnView({ selectedEntity, entities }) {
       onBuild={buildPack} />
   ) : null;
   const tabBar = (
-    <div className="tanya-side-tabs" role="tablist">
-      {tabs.map(([k, label]) => (
-        <button key={k} type="button" role="tab" aria-selected={view === k} className={`tanya-side-tab ${view === k ? "active" : ""}`}
-          onClick={() => setTab(k)} data-testid={`tanya-tab-${k}`}>{label}</button>
-      ))}
-    </div>
+    <PageTabs testId="tanya-tabs" ariaLabel="Bagian Tanya KN" className="tanya-tabs" value={view} onChange={setTab}
+      tabTestId={(k) => `tanya-tab-${k}`} tabs={tabs.map(([key, label]) => ({ key, label }))} />
   );
   const side = (<>
     {view === "reports" && (<>
@@ -233,12 +231,12 @@ export default function TanyaKnView({ selectedEntity, entities }) {
   if (compact) {
     return (
       <div className="tanya-page compact" data-testid="tanya-kn-page">
-        <TanyaRulesStrip status={status} />
         {tabBar}
         {view === "chat" && <div className="tanya-main">{chatMain}</div>}
         {view === "cost" && <div className="tanya-main"><div className="section-card tanya-side">{side}</div><TanyaCostView /></div>}
         {view === "actions" && <div className="tanya-main"><div className="section-card section-pad"><TanyaActions key={`${actionsBox.box}-${actionsBox.nonce}`} refreshKey={selectedEntity} initialBox={actionsBox.box} /></div></div>}
         {view !== "chat" && view !== "cost" && view !== "actions" && <div className="section-card tanya-side">{side}</div>}
+        {view !== "chat" && <TanyaRulesStrip status={status} />}
         {dialogs}
       </div>
     );
@@ -246,18 +244,18 @@ export default function TanyaKnView({ selectedEntity, entities }) {
   // M3 — tampilan PENUH: satu bidang kerja setinggi layar (bukan kartu-kartu terpisah); panel kiri bisa disembunyikan.
   return (
     <div className="tanya-page full" data-testid="tanya-kn-page">
-      <TanyaRulesStrip status={status} />
+      <div className="flex items-start gap-2">
+        <IconButton icon={sideOpen ? PanelLeftClose : PanelLeftOpen} onClick={toggleSide} testId="tanya-side-toggle" aria-expanded={sideOpen}
+          label={sideOpen ? "Sembunyikan panel kiri" : "Tampilkan panel kiri"} />
+        <div className="min-w-0 flex-1">{tabBar}</div>
+      </div>
       <div className={`tanya-layout${sideOpen ? "" : " side-hidden"}`} data-testid="tanya-layout">
-        <button type="button" className="icon-button tanya-side-toggle" onClick={toggleSide} data-testid="tanya-side-toggle"
-          aria-expanded={sideOpen} aria-label={sideOpen ? "Sembunyikan panel laporan & riwayat" : "Tampilkan panel laporan & riwayat"}
-          title={sideOpen ? "Sembunyikan panel laporan & riwayat" : "Tampilkan panel laporan & riwayat"}>
-          {sideOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-        </button>
-        {sideOpen && <aside ref={sideRef} className="tanya-side" data-testid="tanya-side">{tabBar}{side}</aside>}
+        {sideOpen && <aside ref={sideRef} className="tanya-side" data-testid="tanya-side">{side}</aside>}
         <main className="tanya-main">{view === "cost" ? <TanyaCostView />
           : view === "actions" ? <div className="section-card section-pad"><TanyaActions key={`${actionsBox.box}-${actionsBox.nonce}`} refreshKey={selectedEntity} initialBox={actionsBox.box} /></div>
             : chatMain}</main>
       </div>
+      <TanyaRulesStrip status={status} />
       {dialogs}
     </div>
   );

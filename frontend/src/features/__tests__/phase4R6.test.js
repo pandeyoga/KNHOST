@@ -158,7 +158,7 @@ test("Detail Badan Usaha: Kota teks bebas diganti pemilih wilayah; kota lama dit
 test("Tanya KN: sapaan HP ringkas (saran 2 kolom, terpotong ≤3 baris + tooltip teks lengkap)", async () => {
   const css = fs.readFileSync(path.join(__dirname, "../tanya/tanya.css"), "utf8");
   expect(css).toMatch(/\.tanya-page\.compact \.tanya-welcome-prompts \{ grid-template-columns: repeat\(2/);
-  expect(css).toMatch(/\.tanya-page\.compact \.tanya-welcome-mark \{ display: none; \}/);
+  expect(css).not.toMatch(/tanya-welcome-mark/);   // G7-L7: hiasan sapaan dicabut di semua ukuran, contoh pertanyaan langsung di bawah kotak tanya
   expect(css).not.toMatch(/\.tanya-page\.compact \.tanya-scroll > \.tanya-col \{ padding-bottom: 72px; \}/);
   const label = "Berapa uang masuk dari pelanggan minggu ini dan siapa yang jatuh tempo besok?";
   const { host, root } = await mount(<TanyaWelcome prompts={[{ label }]} onPick={() => {}} />);
