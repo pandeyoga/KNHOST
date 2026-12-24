@@ -360,7 +360,9 @@ async def _sync_order(order_id: str, *, alasan: str = "") -> Optional[Dict[str, 
             return None
         # BTP-4 — sisa ditutup: Σ baris = nilai baru (uang muka ikut nilai pesanan yang dikirim; surat jalan penutup
         # mengambil sisanya di `bangun_baris`). Pesanan lain: perilaku tetap.
-        lines, baru = _gabung(cur.get("lines") or [], mau, dp_ikut_nilai=bool(order.get("closed_short")))
+        # G6-B — begitu juga pesanan yang nilainya berubah sesudah uang muka masuk (`dp_ikut_nilai`).
+        lines, baru = _gabung(cur.get("lines") or [], mau,
+                              dp_ikut_nilai=bool(order.get("closed_short") or order.get("dp_ikut_nilai")))
         billed = sum(to_cents(float(x.get("amount") or 0)) for x in lines)
         rev = cur.get("rev")
         res = await db[plans.COLL].update_one({"id": cur["id"], "rev": rev}, {"$set": {

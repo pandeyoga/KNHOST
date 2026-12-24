@@ -195,6 +195,8 @@ async def _customer_clause(sc: Scope) -> Dict[str, Any]:
 async def _src_returns(metrics, dims, grain, p, filters, sc, w, _s):
     fq = _match_filters("returns", filters, w)
     pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "status": {"$in": ["issued", "posted"]},
+                       # G6-B — nota perubahan pesanan = dokumen selisih; nilainya sudah ada di pesanan
+                       "source": {"$ne": "perubahan_pesanan"},
                        "created_at": p.mongo_range(), **await _customer_clause(sc),
                        **await _line_products(sc, "lines.product_id")}}]
     val = "$net_amount"

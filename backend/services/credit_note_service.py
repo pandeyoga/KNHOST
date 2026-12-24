@@ -18,6 +18,9 @@ nota debit amandemen) lahir lewat `issue` lalu efeknya dijalankan `settle` (`02_
           Posting Gagal (jenis `credit_note`), ulang = `settle` lagi.
   void    hanya nota `pending_finance`/`issued` yang belum satu efek pun `done`.
 
+Sumber `perubahan_pesanan` (G6-B, `permintaan_perubahan_service`) = dokumen selisih terhadap faktur tanpa efek uang
+(`SUMBER_DOKUMEN`).
+
 Kosakata status: `pending_finance` (menunggu Finance) · `issued` (terbit, efek belum tuntas) · `posted` (semua efek
 tuntas) · `void`. Data lama dibaca lewat `normalize` (nilai `offset` = `posted`, nota tanpa `kind` = nota kredit,
 nota retur tanpa `source` = sumber returnya) tanpa migrasi.
@@ -40,12 +43,17 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, rupiah
 from db import db
+from services import pintu_status
 
 _log = logging.getLogger(__name__)
 
 EPS = 0.01
 KINDS = ("credit_note", "debit_note")
-SOURCES = ("sales_return", "sales_return_roll", "amendment", "od_item_cancel")
+SOURCES = ("sales_return", "sales_return_roll", "amendment", "od_item_cancel", "perubahan_pesanan")
+#: G6-B — nota yang hanya DOKUMEN SELISIH terhadap faktur: nilai pesanannya sendiri sudah berubah, jadi nota ini tidak
+#: mengurangi/menambah tagihan, tidak menjadi saldo kredit, dan tidak dijurnal (pendapatan ikut surat jalan). Pembaca yang
+#: menjumlah nota wajib mengecualikannya (`analytics_engine`, `profitability_service`).
+SUMBER_DOKUMEN = ("perubahan_pesanan",)
 STATUSES = ("pending_finance", "issued", "posted", "void")
 STEPS = ("allocation", "store_credit", "journal")
 BUCKET_TANGGUH = "nota_tangguh"
@@ -363,7 +371,9 @@ async def issue(*, kind: str, source: str, order: Dict[str, Any], number: str, n
         if capped:
             await assert_cap(fresh, gross)
         plan: Dict[str, Any] = {}
-        if status == "issued" and (kind == "debit_note" or source in ("amendment", "od_item_cancel")):
+        if source in SUMBER_DOKUMEN:
+            plan = {"deferred_net": net, "deferred_ppn": ppn, "billing_status": "in_order", "open_amount": 0.0}
+        elif status == "issued" and (kind == "debit_note" or source in ("amendment", "od_item_cancel")):
             plan = await plan_for(kind=kind, source=source, order=fresh, net=net, ppn=ppn)
         now = now_iso()
         doc: Dict[str, Any] = {k: v for k, v in (extra or {}).items() if k not in _FIELD_INTI}
@@ -407,9 +417,9 @@ async def release(note_id: str, actor: Any, *, issue_note: str = "") -> Dict[str
         from services.book_date import periksa_periode_dokumen_409
         await periksa_periode_dokumen_409(doc.get("entity_id") or "", None, jenis="nota kredit")
     now = now_iso()
-    res = await db.credit_notes.update_one({"id": note_id, "status": "pending_finance"}, {"$set": {
+    res = await pintu_status.tulis("credit_notes", {"id": note_id, "status": "pending_finance"}, {"$set": {
         **plan, "status": "issued", "issued_by": _nama(actor), "issued_at": now, "issue_note": issue_note,
-        "effects": {s: "pending" for s in STEPS}, "gl_status": "pending", "gl_error": "", "updated_at": now}})
+        "effects": {s: "pending" for s in STEPS}, "gl_status": "pending", "gl_error": "", "updated_at": now}}, aktor=actor)
     if not res.modified_count:
         raise CreditNoteError("Nota baru saja diproses pengguna lain. Muat ulang.")
     return await settle(note_id, actor)
@@ -417,8 +427,8 @@ async def release(note_id: str, actor: Any, *, issue_note: str = "") -> Dict[str
 
 # ── EFEK ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def _tandai(note_id: str, step: str, value: str, extra: Optional[Dict[str, Any]] = None) -> None:
-    await db.credit_notes.update_one({"id": note_id, f"effects.{step}": {"$ne": "done"}},
-                                     {"$set": {f"effects.{step}": value, **(extra or {}), "updated_at": now_iso()}})
+    await pintu_status.tulis("credit_notes", {"id": note_id, f"effects.{step}": {"$ne": "done"}},
+                             {"$set": {f"effects.{step}": value, **(extra or {}), "updated_at": now_iso()}})
 
 
 async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> Tuple[str, Dict[str, Any]]:
@@ -555,6 +565,12 @@ async def settle(note_id: str, actor: Any, *, raise_on_fail: bool = False) -> Di
     if not (isinstance(note.get("effects"), dict) and note["effects"]):
         # nota lama (sebelum PK-32): penanda dibentuk sekali dari keadaannya supaya langkah lain tidak diulang
         await db.credit_notes.update_one({"id": note_id, "effects": {"$exists": False}}, {"$set": {"effects": eff}})
+    if note_source(note) in SUMBER_DOKUMEN:   # G6-B — dokumen saja: langsung tuntas tanpa efek
+        now = now_iso()
+        await pintu_status.tulis("credit_notes", {"id": note_id, "status": "issued"}, {"$set": {
+            "status": "posted", "posted_at": now, "updated_at": now, "gl_status": "not_required", "gl_error": "",
+            "effects": {s: "skipped" for s in STEPS}}}, aktor=actor)
+        return normalize(await _nota(note_id))
     order = await _pesanan(note["order_id"])
     if eff["allocation"] == "pending":
         mark, extra = await _alokasi(note, order, actor)
@@ -576,8 +592,8 @@ async def settle(note_id: str, actor: Any, *, raise_on_fail: bool = False) -> Di
                 {"$set": {"journal_entry_id": jid}})
     note = await _nota(note_id)
     if all(v in ("done", "skipped") for v in _effects_of(note).values()):
-        await db.credit_notes.update_one({"id": note_id, "status": "issued"},
-                                         {"$set": {"status": "posted", "posted_at": now_iso(), "updated_at": now_iso()}})
+        await pintu_status.tulis("credit_notes", {"id": note_id, "status": "issued"},
+                                 {"$set": {"status": "posted", "posted_at": now_iso(), "updated_at": now_iso()}}, aktor=actor)
         note = await _nota(note_id)
         # TX-T2 — nota kredit ber-PPN atas pesanan berfaktur terbit → draf dokumen pajak retur (diterbitkan orang).
         # Gagal tidak mengubah nota; dipulihkan `tax_invoice_service.job_tax_draft_backfill`.
@@ -603,9 +619,8 @@ async def void(note_id: str, reason: str, actor: Any) -> Dict[str, Any]:
     for s in STEPS:
         flt[f"effects.{s}"] = {"$ne": "done"}
     now = now_iso()
-    res = await db.credit_notes.update_one(flt, {"$set": {"status": "void", "void_reason": reason,
-                                                          "voided_by": _nama(actor), "voided_at": now,
-                                                          "updated_at": now}})
+    res = await pintu_status.tulis("credit_notes", flt, {"$set": {
+        "status": "void", "void_reason": reason, "voided_by": _nama(actor), "voided_at": now, "updated_at": now}}, aktor=actor)
     if not res.modified_count:
         raise CreditNoteError("Nota baru saja diproses pengguna lain. Muat ulang.")
     return normalize(await _nota(note_id))
@@ -631,11 +646,11 @@ async def bill_legacy_debit_note(note_id: str, actor: Any) -> Dict[str, Any]:
     net = round(open_amt - ppn, 2)
     plan = await plan_for(kind="debit_note", source="amendment", order=order, net=net, ppn=ppn)
     now = now_iso()
-    res = await db.credit_notes.update_one({"id": note_id, "billing_status": "awaiting_billing_rule"}, {"$set": {
+    res = await pintu_status.tulis("credit_notes", {"id": note_id, "billing_status": "awaiting_billing_rule"}, {"$set": {
         **plan, "source": note_source(doc) or "amendment", "status": "issued", "bill_gross": open_amt, "bill_ppn": ppn,
         "effects": {"allocation": "pending", "store_credit": "skipped", "journal": "pending"},
         "gl_status": "pending", "gl_error": "", "migrated_pk32_at": now, "migrated_pk32_by": _nama(actor),
-        "updated_at": now}})
+        "updated_at": now}}, aktor=actor)
     if not res.modified_count:
         return normalize(await _nota(note_id))
     return await settle(note_id, actor)

@@ -6610,3 +6610,18 @@ Isian divisi: `perkiraan_selesai`, `perkiraan_alasan`, `perkiraan_at`, `perkiraa
 Baca:        GET `/api/special-orders/{id}/lacak` (tahap tiap barang) · GET `/api/special-orders?terlambat=true`.
 Pemberitahuan: `special_order_perkiraan` ke sales pemilik saat perkiraan mundur, beserta sebabnya.
 ```
+
+### Permintaan perubahan pesanan — G6-B (24 Des 2026)
+
+```
+Dokumen:     `doc_amendments` dengan `jenis: "perubahan_pesanan"` (bukan koleksi baru). `lines[]`, `stock_impact`,
+             `payment_impact`, `invoice_impact` = dampak yang dilihat pengusul dan penyetuju; `payload.permintaan` = isi yang
+             diminta; `payload.dasar` = isi pesanan saat diajukan (berubah → tidak bisa disetujui); `extra_permission` =
+             izin kedua pemutus bila harganya ikut berubah; `attachments[]` = bukti unggahan; `city_result[]` = roll kota lain
+             yang benar-benar dilepas dan gantinya.
+Pesanan:     `sales_orders.applied_change_ids[]` — permintaan yang sudah berlaku, ditulis bersama perubahannya.
+Nota:        `credit_notes.source: "perubahan_pesanan"` = dokumen selisih terhadap faktur yang sudah terbit. Nilainya sudah ada
+             di pesanan, jadi nota ini tidak menambah tagihan, bayaran, atau jurnal.
+Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan, terapkan) memakai mesin
+             `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` meneruskan ke sini.
+```

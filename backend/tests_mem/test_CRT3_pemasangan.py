@@ -13,6 +13,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu_crt3 import JUTA, KANDA, KSC, atur, cabut, g1, kode, uid
+from pembantu_ubah import nilai_langsung
 
 pytestmark = pytest.mark.anyio
 
@@ -156,8 +157,9 @@ async def _naikkan(klien, siap, so, meter, db=None):
     item = so["items"][0]
     if db is not None:   # roll utuh untuk tambahan panjang (lihat `_pesan`)
         await _roll(db, siap, KANDA, panjang=float(meter - item["quantity"]), pid=item["product_id"])
-    return await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h_adm"], json={
-        "lines": [{"product_id": item["product_id"], "quantity": meter}], "note": "uji CR-T3 naik nilai"})
+    async with nilai_langsung():   # G6-B — titik kreditnya yang diuji, bukan persetujuan perubahannya
+        return await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h_adm"], json={
+            "lines": [{"product_id": item["product_id"], "quantity": meter}], "note": "uji CR-T3 naik nilai"})
 
 
 async def test_CRT3_U7_U9_U10_tahan_lepas(klien, db, siap):
