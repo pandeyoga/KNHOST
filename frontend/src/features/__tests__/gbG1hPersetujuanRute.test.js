@@ -9,7 +9,8 @@ jest.mock("../../services/apiClient", () => ({
   default: { get: (...a) => mockApi.get(...a), post: (...a) => mockApi.post(...a), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
-jest.mock("../../services/confirmService", () => ({ ...jest.requireActual("../../services/confirmService"), askConfirm: async () => true }));
+const mockTanya = jest.fn();
+jest.mock("../../services/confirmService", () => ({ ...jest.requireActual("../../services/confirmService"), askConfirm: async (o) => { mockTanya(o); return true; } }));
 jest.mock("../documents/DocumentActionsBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../components/SiteSelect", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../components/ProductSelect", () => ({ __esModule: true, default: ({ valueName }) => <span data-testid="bahan">{valueName}</span> }));
@@ -60,6 +61,7 @@ describe("persetujuan PR per tingkat", () => {
     const awal = pr({ approval_chain: RANTAI.map((x) => ({ ...x, status: "pending" })) });
     const kabar = await buka(awal, pr());
     await klik("pr-action-approve");
+    expect(mockTanya.mock.calls[0][0].message).toContain("sesudah semua tingkat menyetujui: Manajer, lalu Keuangan.");
     expect(mockApi.post).toHaveBeenCalledWith("/api/purchase-requisitions/pr1/approve", {});
     expect(kabar).toHaveBeenCalledWith("PR-1 disetujui di tingkat 1 dari 2. Masih menunggu Keuangan.");
   });

@@ -24,7 +24,7 @@ import { AlasanPemasok, PeringatanPemasok, denganPeringatan } from "./PemasokPes
 import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 import PrLineQtyModal from "./PrLineQtyModal";   // AS-02 — ubah qty beli baris
 import PrSourcingPanel from "./PrSourcingPanel";
-import { SOURCE_LABEL, kabarSetujuPr, tingkatPr } from "./prConstants";
+import { akibatSetujuPr, SOURCE_LABEL, kabarSetujuPr, tingkatPr } from "./prConstants";
 import { FULFILLMENT_META } from "./supplier-items/supplierItemsApi";
 
 /** Jendela rincian PR + tindakannya (ajukan, setujui, tolak, batalkan, jadikan PO). */
@@ -65,7 +65,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
   async function approve() {
     const ok = await askConfirm({
       title: `Setujui ${pr.number}?`,
-      message: `Estimasi ${formatCurrency(pr.total_est_amount)}. Sesudah disetujui, permintaan bisa dijadikan PO dan bahan untuk pesanan dicadangkan.`,
+      message: `Estimasi ${formatCurrency(pr.total_est_amount)}. ${akibatSetujuPr(pr)}`,
       confirmLabel: "Setujui",
     });
     if (ok) act("/approve");

@@ -108,7 +108,7 @@ function BuatRuteMakloon({ n, orderId, can, busy, onDone }) {
   return (
     <>
       {err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`od-ful-route-error-${n.key}`}>{err}</p>}
-      <button type="button" className="primary-button btn-sm mt-1.5" disabled={busy || memuat} onClick={buka} data-testid={`od-ful-make-route-${n.key}`}>
+      <button type="button" className="primary-button btn-sm mr-2 mt-1.5" disabled={busy || memuat} onClick={buka} data-testid={`od-ful-make-route-${n.key}`}>
         {memuat ? <Loader2 size={12} className="spin" /> : <GitBranch size={12} />} Buat rute makloon
       </button>
       {awal && (

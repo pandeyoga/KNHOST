@@ -29,6 +29,13 @@ export function tingkatPr(pr) {
   }).join(". ");
 }
 
+/** Kalimat di dialog Setujui: yang terjadi sesudah tombolnya ditekan. */
+export function akibatSetujuPr(pr) {
+  const tunggu = (Array.isArray(pr?.approval_chain) ? pr.approval_chain : []).filter((x) => x.status !== "approved");
+  if (tunggu.length < 2) return "Sesudah disetujui, permintaan bisa dijadikan PO dan bahan untuk pesanan dicadangkan.";
+  return `Permintaan baru bisa dijadikan PO sesudah semua tingkat menyetujui: ${tunggu.map((x) => x.label || roleLabel(x.required_role)).join(", lalu ")}.`;
+}
+
 /** Kalimat sesudah tombol Setujui: tingkat yang masih menunggu disebut, tidak dilaporkan "disetujui" begitu saja. */
 export function kabarSetujuPr(pr) {
   const rantai = Array.isArray(pr?.approval_chain) ? pr.approval_chain : [];
