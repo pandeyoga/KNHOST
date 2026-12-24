@@ -31,6 +31,8 @@ export const SEBAB = {
   po: { pemasok_mundur: "Pemasok mundur", bahan: "Bahan baku pemasok belum siap", pengiriman: "Pengiriman pemasok terlambat", jumlah: "Jumlah pesanan berubah", lain: "Jadwal pembelian berubah" },
 };
 const tgl = (v) => String(v || "").slice(0, 10);
+/** Dokumen yang menopang pesanan khusus: perkiraan dan sebab mundurnya dibaca sales. */
+export const milikPesananKhusus = (dok) => Boolean(dok?.special_order_id || (dok?.special_order_ids || []).length || (dok?.order_briefs || []).length);
 
 export default function PerkiraanSelesai({ jenis, dok, onSaved, className = "", testId = "perkiraan-selesai" }) {
   const [baru, setBaru] = useState(null);   // isian terakhir yang tersimpan, sebelum layar memuat ulang
@@ -38,7 +40,7 @@ export default function PerkiraanSelesai({ jenis, dok, onSaved, className = "", 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const j = JENIS[jenis];
-  if (!dok?.id || !(dok.special_order_id || (dok.special_order_ids || []).length || (dok.order_briefs || []).length)) return null;
+  if (!dok?.id || !milikPesananKhusus(dok)) return null;
   const isi = baru?.id === dok.id ? baru : dok;
   const kini = tgl(isi.perkiraan_selesai) || tgl(dok[j.bawaan]);
   const boleh = !j.tutup.includes(dok.status) && j.izin.some(([m, a]) => canCurrent(m, a));
