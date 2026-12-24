@@ -16,6 +16,7 @@ Masalah yang ditutup fase ini:
     login terakhir).
   * E2.7 setiap perubahan penugasan/role/status tercatat di jejak audit ber-entitas.
 """
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -75,7 +76,7 @@ async def assert_email_unique(email: str, exclude_id: str = "") -> None:
     if not mail:
         raise HTTPException(status_code=400, detail="Email wajib diisi.")
     row = await db.users.find_one(
-        {"email": {"$regex": f"^{mail}$", "$options": "i"},
+        {"email": {"$regex": f"^{re.escape(mail)}$", "$options": "i"},
          "id": {"$ne": exclude_id}}, {"_id": 0, "name": 1, "status": 1})
     if row:
         state = "nonaktif" if row.get("status") != "active" else "aktif"

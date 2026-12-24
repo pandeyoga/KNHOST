@@ -10,6 +10,7 @@ Agregasi read-only lintas koleksi HR (entity-scoped) untuk dashboard `cs-bi-hrd`
 
 Semua angka aman (defensive .get). Pola scoping = reporting.py (resolve_list_scope).
 """
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -112,7 +113,7 @@ async def hr_summary(ctx, entity_id: Optional[str], period: Optional[str] = None
 
     # ── Attendance (periode terpilih) ──
     att_rows = await db.hr_attendance.find(
-        {**att_scope, "date": {"$regex": f"^{sel}"}}, {"_id": 0}).to_list(20000)
+        {**att_scope, "date": {"$regex": f"^{re.escape(sel)}"}}, {"_id": 0}).to_list(20000)
     present = sum(1 for a in att_rows if a.get("status") in PRESENT)
     late = sum(1 for a in att_rows if a.get("status") in LATE)
     leave = sum(1 for a in att_rows if a.get("status") in LEAVE)

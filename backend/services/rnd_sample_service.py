@@ -37,6 +37,7 @@ import domain_registry as dr
 from core_utils import (new_id, next_doc_number, now_iso, parse_decimal, safe_doc,
                        timeline_entry)
 from db import db
+from pagination import search_pattern
 from services import pintu_status
 from services import contract_service, doc_refs_service as refs, rnd_gate
 from services import master_registry as mreg        # FASE S — satu pembaca master jenis
@@ -762,7 +763,7 @@ async def list_samples(query: Dict[str, Any], *, q: str = "", status: str = "",
     if so_id:
         flt["so_id"] = so_id
     if q:
-        rx = {"$regex": q.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(q), "$options": "i"}
         flt["$or"] = [{"number": rx}, {"title": rx}, {"spec_number": rx},
                       {"color_target.name": rx}, {"participants.supplier_name": rx},
                       {"so_number": rx}]

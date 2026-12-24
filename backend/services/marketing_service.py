@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from db import db
 from services import pintu_status
 from core_utils import new_id, now_iso
+from pagination import search_pattern
 from services import storage_service as storage
 
 PLATFORMS = [
@@ -305,7 +306,7 @@ async def remove_attachment(pid: str, fid: str) -> None:
 
 # ─── Bahan konten (aset internal) ────────────────────────────────────────────
 async def search_assets(q: str, entity_id: str) -> Dict[str, List[Dict[str, Any]]]:
-    rx = {"$regex": q, "$options": "i"} if q else None
+    rx = {"$regex": search_pattern(q), "$options": "i"} if q else None
     dq: Dict[str, Any] = {"status": {"$in": ["approved", "final_submitted", "active"]}}
     pq: Dict[str, Any] = {"active": {"$ne": False}}
     if rx:

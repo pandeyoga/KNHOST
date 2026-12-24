@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 import domain_registry as dr
 from core_utils import new_id, next_doc_number, now_iso, parse_decimal, safe_doc, timeline_entry
+from pagination import search_pattern
 from db import db
 from services import pintu_status
 from services import doc_refs_service as refs
@@ -320,7 +321,7 @@ async def list_specs(query: Dict[str, Any], *, q: str = "", status: str = "",
     if lifecycle:
         flt["lifecycle"] = lifecycle
     if q:
-        rx = {"$regex": q.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(q), "$options": "i"}
         flt["$or"] = [{"number": rx}, {"title": rx}, {"sku_hint": rx},
                       {"color_target.name": rx}, {"color_target.code": rx}]
     rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(limit)

@@ -4,6 +4,7 @@ Koleksi kanonik (entity-scoped): hr_field_tracks (trk_), hr_visits (visit_).
 RBAC: baca peta/kunjungan = hr.view (admin+manager). Push posisi + check-in/out =
 autentikasi + karyawan ter-link (lihat/ubah data SENDIRI). Lihat memory/PLAN_HRD.md §H2.
 """
+import re
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List
@@ -129,7 +130,7 @@ async def visits_summary(request: Request, entity_id: str = None, month: str = N
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     month = month or datetime.now(WIB).strftime("%Y-%m")
-    q = resolve_list_scope("hr_visits", {"date": {"$regex": f"^{month}"}}, ctx, entity_id)
+    q = resolve_list_scope("hr_visits", {"date": {"$regex": f"^{re.escape(month)}"}}, ctx, entity_id)
     rows = await db.hr_visits.find(q, {"_id": 0}).to_list(20000)
     by_emp: Dict[str, Dict[str, Any]] = {}
     for r in rows:
@@ -179,7 +180,7 @@ async def my_visits_history(request: Request, month: str = None) -> Dict[str, An
     emp = await _emp_for_user(request)
     bulan = month or datetime.now(WIB).strftime("%Y-%m")
     rows = await db.hr_visits.find(
-        {"employee_id": emp["id"], "date": {"$regex": f"^{bulan}"}},
+        {"employee_id": emp["id"], "date": {"$regex": f"^{re.escape(bulan)}"}},
         {"_id": 0}).sort("created_at", -1).to_list(2000)
     rows = [kj.tampil(r) for r in rows]
     selesai = [r for r in rows if r.get("status") == "done"]

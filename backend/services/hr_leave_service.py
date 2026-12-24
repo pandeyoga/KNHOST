@@ -381,7 +381,7 @@ async def list_leaves(scope: Dict[str, Any], status: Optional[str] = None,
     if employee_id:
         q["employee_id"] = employee_id
     if month:
-        q["date_from"] = {"$regex": f"^{month}"}
+        q["date_from"] = {"$regex": f"^{re.escape(month)}"}
     rows = await db.hr_leave_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
     return [safe_doc(r) for r in rows]
 
