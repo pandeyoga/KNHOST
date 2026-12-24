@@ -135,7 +135,12 @@ def _need(rows: List[Dict[str, Any]], key: str) -> Dict[str, Any]:
 async def _doc_status(d: Dict[str, Any]) -> Dict[str, Any]:
     if d.get("type") == "po":
         po = await db.purchase_orders.find_one({"id": d["id"]}, {"_id": 0, "po_number": 1, "status": 1, "items": 1, "supplier_name": 1}) or {}
-        recv = sum(float(i.get("received_qty") or 0) for i in po.get("items") or [] if i.get("product_id") == d.get("product_id"))
+        baris = [i for i in po.get("items") or [] if i.get("product_id") == d.get("product_id")]
+        recv = sum(float(i.get("received_qty") or 0) for i in baris)
+        # G6-A — PO yang dikurangi atau ditutup kurang: yang dihitung hanya jumlah yang masih berlaku (data lama ikut benar).
+        if d.get("quantity") is not None and all((i.get("unit") or "") == (d.get("unit") or "") for i in baris):
+            from services.pr_sourcing_service import jumlah_berlaku
+            d = {**d, "quantity": min(float(d["quantity"] or 0), round(sum(jumlah_berlaku(po, i) for i in baris), 3))}
         return {**d, "status": po.get("status", "missing"), "partner_name": po.get("supplier_name", ""),
                 "received_qty": round(recv, 3), "active": bool(po) and po.get("status") not in PO_DEAD,
                 "issued": recv > 0}
@@ -173,6 +178,7 @@ async def progress(od: Dict[str, Any]) -> Dict[str, Any]:
         from services import rnd_revalidation_service as _rv
         n["revalidation"] = await _rv.latest_for(n["product_id"], n["supplier_id"])
         n["warnings"] = _warnings(n)
+        n["sisa_beli"] = _sisa_beli(od, n)
         n["status"] = _need_status(n)
         n["error"] = st.get("error", "")
     agg = "realized" if rows and all(r["status"] in ("realized", "waiting_material") for r in rows) else (
@@ -201,11 +207,22 @@ def _warnings(n: Dict[str, Any]) -> List[str]:
     return out
 
 
+def _sisa_beli(od: Dict[str, Any], n: Dict[str, Any]) -> float:
+    """G6-A — kebutuhan jalur beli yang belum tercakup PO yang masih berlaku (PO-nya dikurangi atau ditutup kurang). Hanya
+    untuk barang yang sudah punya PO; order makloon tetap dianggap memenuhi, kekurangannya diperingatkan `_warnings`."""
+    docs = n["active_docs"]
+    if not docs or od.get("closed_short") or od.get("status") in ("cancelled", "done") \
+            or any(d.get("type") != "po" or d.get("quantity") is None for d in docs):
+        return 0.0
+    sisa = round(n["quantity"] - sum(float(d["quantity"] or 0) for d in docs), 3)
+    return sisa if sisa > 0.01 else 0.0
+
+
 def _need_status(n: Dict[str, Any]) -> str:
     if n["active_docs"]:
         if any(d.get("material_shortage", 0) > 0 for d in n["active_docs"]):
             return "waiting_material"
-        return "realized"
+        return "partial" if n.get("sisa_beli") else "realized"
     if n["state"].get("status") == "needs_data":
         return "needs_data"
     if n["state"].get("error"):
@@ -440,26 +457,33 @@ async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Di
 
 
 # ─── Realisasi ───────────────────────────────────────────────────────────────
+async def _sudah_cukup(od: Dict[str, Any], n: Dict[str, Any], beli_sisa: bool) -> bool:
+    """Barang ini sudah punya dokumen aktif dan (kecuali `beli_sisa`) sisanya tidak dibeli otomatis."""
+    aktif = [d for d in [await _doc_status(d) for d in n["state"].get("docs") or []] if d.get("active")]
+    return bool(aktif) and not (beli_sisa and _sisa_beli(od, {**n, "active_docs": aktif}))
+
+
 async def realize(od: Dict[str, Any], key: str, actor: Dict[str, Any], warehouse_id: str = "",
-                  *, check_perm: bool = True) -> Dict[str, Any]:
+                  *, check_perm: bool = True, beli_sisa: bool = False) -> Dict[str, Any]:
+    """Lahirkan PO/order makloon satu barang. `beli_sisa` (tombol di pesanan): barang yang PO-nya dikurangi atau ditutup
+    kurang dibeli lagi sebesar sisanya; pengulangan otomatis tidak, karena sisanya bisa memang tidak jadi dibeli."""
     if check_perm:
         await _require(actor, "realize", "merealisasi pengadaan")
     n = _need(await needs(od), key)
-    for d in n["state"].get("docs") or []:
-        if (await _doc_status(d)).get("active"):
-            return {"key": key, "skipped": "sudah terealisasi", "docs": n["state"]["docs"]}
+    if await _sudah_cukup(od, n, beli_sisa):
+        return {"key": key, "skipped": "sudah terealisasi", "docs": n["state"]["docs"]}
     blockers = await _blockers(od, n)
     if blockers:
         raise FulfillmentError(" ".join(blockers))
-    route = n["effective_route"]
     token = await _claim(od["id"], key, actor.get("name", ""))
     try:
         # AUD-SO-01 — validasi ulang SESUDAH kunci diperoleh: proses lain bisa saja sudah merealisasi item ini
         # selagi kita menunggu/menyiapkan.
-        fresh = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0})
-        for d in ((fresh or {}).get("fulfillment") or {}).get(key, {}).get("docs") or []:
-            if (await _doc_status(d)).get("active"):
-                return {"key": key, "skipped": "sudah terealisasi", "docs": fresh["fulfillment"][key]["docs"]}
+        od = await db.special_orders.find_one({"id": od["id"]}, {"_id": 0}) or od
+        n = _need(await needs(od), key)
+        if await _sudah_cukup(od, n, beli_sisa):
+            return {"key": key, "skipped": "sudah terealisasi", "docs": n["state"]["docs"]}
+        route = n["effective_route"]
         if not n["route"]:   # default master (atau jalur pemenang) dipakai — dicatat eksplisit
             alasan = _alasan_bawaan(n, route)
             await _save(od["id"], key, {"route": route, "default_route": n["default_route"], "source_mode": n["source_mode"],
@@ -579,9 +603,27 @@ async def catat_mko_dari_pr(pr: Dict[str, Any], mko: Dict[str, Any], actor: Dict
         await _catat_dokumen(od["id"], n, _dok_mko(mko, pr["id"], n), pr.get("number", ""), "makloon", actor)
 
 
-def _dok_po(po: Dict[str, Any], pr_id: str, n: Dict[str, Any]) -> Dict[str, Any]:
-    return {"type": "po", "id": po["id"], "number": po.get("po_number", ""), "pr_id": pr_id,
-            "product_id": n["product_id"], "quantity": n["quantity"], "unit": n["unit"], "created_at": now_iso()}
+def _dok_po(po: Dict[str, Any], pr: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Catatan PO di pesanan khusus; jumlahnya = yang tercatat dibeli lewat PO itu di PR-nya, bukan seluruh kebutuhan."""
+    from services.pr_sourcing_service import jumlah_tercatat
+    return {"type": "po", "id": po["id"], "number": po.get("po_number", ""), "pr_id": pr.get("id", ""),
+            "product_id": n["product_id"], "quantity": jumlah_tercatat(pr, po["id"]) or n["quantity"], "unit": n["unit"],
+            "created_at": now_iso()}
+
+
+async def samakan_dokumen_po(pr: Dict[str, Any], po_id: str, jumlah: float, catatan: str, actor_name: str) -> None:
+    """G6-A — jumlah satu PO berubah (`pr_sourcing_service.samakan_realisasi_po`) → catatan dokumennya di pesanan khusus ikut,
+    dengan jejak di riwayat pesanan."""
+    try:
+        od, key = await _pesanan_dari_pr(pr)
+        docs = (((od or {}).get("fulfillment") or {}).get(key) or {}).get("docs") or []
+        lama = next((d for d in docs if d.get("type") == "po" and d.get("id") == po_id), None)
+        if lama and abs(float(lama.get("quantity") or 0) - jumlah) > 0.01:
+            await db.special_orders.update_one({"id": od["id"], f"fulfillment.{key}.docs.id": po_id}, {
+                "$set": {f"fulfillment.{key}.docs.$.quantity": jumlah, "updated_at": now_iso()},
+                "$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": actor_name, "note": catatan}}})
+    except Exception as exc:  # noqa: BLE001 — catatan turunan; panel membaca jumlah PO yang berlaku saat ditampilkan
+        logger.warning("[fulfillment] catatan PO %s di pesanan belum disamakan: %s", po_id, exc)
 
 
 async def tautan_po_dari_pr(prs: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -609,7 +651,7 @@ async def catat_po_dari_pr(pr: Dict[str, Any], po: Dict[str, Any], actor: Dict[s
     n = next((r for r in await needs(od) if r["key"] == key), None) if od else None
     if n:
         await samakan_dengan_jalur(od["id"], key, "purchase", actor)
-        await _catat_dokumen(od["id"], n, _dok_po(po, pr["id"], n), pr.get("number", ""), "purchase", actor)
+        await _catat_dokumen(od["id"], n, _dok_po(po, pr, n), pr.get("number", ""), "purchase", actor)
 
 
 def milik_pesanan(od_id: str) -> Dict[str, Any]:
@@ -646,21 +688,21 @@ async def _po_eta(od: Dict[str, Any], n: Dict[str, Any]) -> tuple:
 
 
 async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
+    from services import pr_sourcing_service as srcg
+    pr = await srcg.segarkan_realisasi(pr_id)   # PO yang dikurangi sebelum tercatat: sisanya terbuka lagi di PR yang sama
     hidup = {"_id": 0, "id": 1, "po_number": 1, "special_order_id": 1, "special_order_ids": 1}
-    existing = await db.purchase_orders.find_one(   # P15.4 / G6-A — termasuk PO gabungan (beberapa item atau pesanan)
-        {"status": {"$nin": list(PO_DEAD)}, "$and": [milik_pesanan(od["id"]), {"$or": [
+    # PO yang sudah tercatat di barang ini tidak dipakai lagi: yang dicari PO yang lahir tetapi belum sempat tercatat.
+    baru = {"status": {"$nin": list(PO_DEAD)}, "id": {"$nin": [d.get("id") for d in n["state"].get("docs") or []]}}
+    po = await db.purchase_orders.find_one(   # P15.4 / G6-A — termasuk PO gabungan (beberapa item atau pesanan)
+        {**baru, "$and": [milik_pesanan(od["id"]), {"$or": [
             {"special_order_item_key": n["key"]}, {"special_order_item_keys": n["key"]}]}]}, hidup)
-    if not existing:
-        pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "items": 1})
+    if not po:
         # UAT 24 Okt (P15) — `_record` menulis kunci "type" (bukan "kind"): dulu PO lama hasil realisasi PR tak pernah ketemu
         # sehingga pengulangan bisa melahirkan PO ganda.
-        rz = [r for it in (pr or {}).get("items") or [] for r in it.get("realizations") or []
-              if (r.get("type") or r.get("kind")) in ("po", "purchase_order")]
-        if rz:
-            existing = await db.purchase_orders.find_one({"id": rz[-1].get("ref_id"), "status": {"$nin": list(PO_DEAD)}}, hidup)
-    if existing:
-        po = existing
-    else:
+        rz = [r.get("ref_id") for it in pr.get("items") or [] for r in it.get("realizations") or []
+              if (r.get("type") or r.get("kind")) in ("po", "purchase_order") and not r.get("voided")]
+        po = await db.purchase_orders.find_one({"$and": [baru, {"id": {"$in": rz}}]}, hidup) if rz else None
+    if not po:
         from services import purchase_requisition_service as pr_svc
         eta, eta_warn = await _po_eta(od, n)
         await _save(od["id"], n["key"], {"eta_warning": eta_warn})
@@ -670,14 +712,14 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
                                              notes=f"Otomatis dari {_label(od)} · kontrak {n['contract_number'] or '-'}")
         except ValueError as exc:
             raise FulfillmentError(str(exc)) from exc
-        po = res.get("po") or {}
+        po, pr = res.get("po") or {}, res.get("pr") or pr
         await _fix_po_price(po.get("id", ""), n, od)
     if od["id"] not in pesanan_khusus_po(po):   # PO lama yang lahir sebelum tertaut; PO baru tertaut sejak dibuat
         await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {
             "special_order_id": od["id"], "special_order_number": od.get("number", ""), "special_order_item_key": n["key"],
             "special_order_item_id": n["item_id"], "exclusive_customer_id": od.get("customer_id", ""),
             "exclusive_customer_name": od.get("customer_name", "")}})
-    return _dok_po(po, pr_id, n)
+    return _dok_po(po, pr, n)
 
 
 async def _cost_in_unit(n: Dict[str, Any], unit: str, entity_id: str) -> float:
@@ -822,7 +864,7 @@ async def _realize_group(od: Dict[str, Any], group: List[Dict[str, Any]], actor:
             warehouse_id=wh, expected_delivery_date=min(etas) if etas else "",
             notes=f"Otomatis dari {_label(od)} · gabungan {len(group)} item · kontrak "
                   + ", ".join(sorted({n['contract_number'] or '-' for n in group})))
-        po = res.get("po") or {}
+        po, dibeli = res.get("po") or {}, {p["id"]: p for p in res.get("prs") or []}
         for n in group:
             await _fix_po_price(po["id"], n, od)
         # Tautan di PO dan catatan dokumen per item sudah ditulis `realize_many_to_po` (`catat_po_dari_pr`); di sini hanya
@@ -832,7 +874,7 @@ async def _realize_group(od: Dict[str, Any], group: List[Dict[str, Any]], actor:
         from services import rnd_revalidation_service as _rv
         for n in group:
             pr = prs[n["key"]]
-            doc = {**_dok_po(po, pr["id"], n), "merged_item_keys": keys,
+            doc = {**_dok_po(po, dibeli.get(pr["id"]) or pr, n), "merged_item_keys": keys,
                    "revalidation_ref": await _rv.latest_for(n["product_id"], n["supplier_id"])}
             await _catat_dokumen(od["id"], n, doc, pr.get("number", ""), "purchase", actor, warehouse_id=wh)
             await db.special_orders.update_one({"id": od["id"], f"fulfillment.{n['key']}.docs.id": po["id"]},
