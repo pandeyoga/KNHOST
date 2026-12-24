@@ -30,7 +30,7 @@ Status: **SELESAI DENGAN CATATAN**. Dasar `a06f55d7`, cabang `kerja/G1-I`, satu 
 * **Putaran 1 sampai 3.** Merah pada kode sebelumnya 56, 38, dan 24, lalu hijau (788, 721, dan 729 uji). Uji layar 52 lulus.
 * **Putaran 3 di MongoDB asli dan peramban.** Batal scrap sesudah saldo awal selisih 0, saldo awal dari layar tersimpan.
 * **Putaran 4.** Uji baru pada kode sebelumnya 15 gagal, sekarang lulus. Pemakai jalurnya 1.791 uji lulus; 7 merah
-  juga merah di cabang kerja: `harga_nol` U9/U10 (diperbaiki G6-B), `KFT4` indeks kunci (G6-A), `G3C_FX4` U5, `G1-E` riwayat.
+  juga merah di cabang kerja: `KFT4` indeks kunci (G6-A), `G3C_FX4` U5, `G1-E` riwayat (2), dan `harga_nol` U9 (2) dan U10.
 * **MongoDB asli putaran 4.** Dua orang berjeda 0/40/60/80/120 ms (24 kali tiap jeda) dan enam serentak (80 kali): 0 ganda,
   dulu 22 dari 30. Pencatat dibekukan sampai kuncinya kedaluwarsa: ditolak basis data 8 dari 8, juga tanpa indeks sumber.
   Dimatikan paksa sebelum atau sesudah jurnal tertulis lalu diulang: tetap satu jurnal, rekening dan buku cocok.
@@ -39,18 +39,18 @@ Status: **SELESAI DENGAN CATATAN**. Dasar `a06f55d7`, cabang `kerja/G1-I`, satu 
 * **Penjaga statik** yang terkait (13) lolos; `verify_to_list_bound` merah sama seperti cabang kerja.
 
 ## Keputusan
-* `penyesuaian_tanpa_jurnal` (`adaptasi_service`) satu-satunya penentu "tanpa jurnal", diputus sekali saat dokumen diputus
-  lalu disimpan. Pengaturan tak terbaca → ditolak 503.
+* `penyesuaian_tanpa_jurnal` satu-satunya penentu "tanpa jurnal", disimpan di dokumen. Pengaturan tak terbaca → 503.
 * `pembatalan_tanpa_jurnal` melihat buku: asli berjurnal → dibalik; asli tanpa → berjurnal bila saldo awal sudah dicatat.
 * Pencatat yang membaca saldo lalu menulis selisihnya: satu kunci per PT atau rekening (`kunci_pesanan`), dipegang sejak
   sebelum membaca, dan jurnalnya ber-`_id` tetap sehingga penulis kedua ditolak walau kuncinya kedaluwarsa.
 * Saldo awal yang dicatat selagi mode masih menyala: penyesuaian berikutnya tetap tanpa jurnal sampai mode dimatikan.
   Kartunya mengingatkan. BMM/BKL yang macet harus selesai sebelum saldo awal, karena sesudahnya mode tidak bisa dinyalakan.
-* Tetap berjurnal di mode adaptasi: celup ulang, perbaikan, makloon, biaya angkut pembelian, pembalikan nilai retur.
-* Barang pengganti retur dikecualikan dari harga nol. Tagihan belum dibukukan tidak bisa dibayar (pakai Uang Muka Pemasok).
+* Tetap berjurnal di mode adaptasi: celup ulang, perbaikan, makloon, biaya angkut pembelian, pembalikan nilai retur. Barang
+  pengganti retur dikecualikan dari harga nol. Tagihan belum dibukukan tidak bisa dibayar (pakai Uang Muka Pemasok).
 * Ringkasan WhatsApp pertama memuat 24 jam terakhir, paling lama 7 hari; "Gagal" hanya bila tidak satu pun terkirim.
 
 ## Belum / di luar unit
+* Diskon 100 persen di Ubah pesanan masih diterima di cabang kerja sampai perbaikan G6-B tergabung (`harga_nol` U9/U10).
 * X1-16 (pulihkan unggahan, `deploy/`) dikerjakan di luar unit ini (`1c123ad6`). Pengiriman WhatsApp sungguhan belum diuji.
 * Data lama tidak dimigrasi: 13 baris pindah kepemilikan/perbaikan dan 1 celup ulang (240 yd) tetap tampil selisih.
 * Ongkir retur (`return_logistics_service.sync_journals`) masih membaca jurnal lalu menulis tanpa kunci.
