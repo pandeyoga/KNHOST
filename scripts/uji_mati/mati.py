@@ -37,6 +37,9 @@ from pymongo import MongoClient  # noqa: E402
 import server  # noqa: E402  (aplikasi yang diuji)
 
 logging.disable(logging.CRITICAL)
+from services import pegangan  # noqa: E402
+
+pegangan.DETAK, pegangan.BATAS = 0.2, 0.6   # aslinya 30 dan 90 detik; uji beku hanya membekukan beberapa detik
 mdb = MongoClient(os.environ["MONGO_URL"], connect=False)[DBN]
 
 # Tulisan yang tidak menentukan isi uang/stok: tidak dihitung sebagai titik mati.

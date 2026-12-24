@@ -10,11 +10,14 @@ mencabut kunci. Proses yang mati di tengah meninggalkan `saga_lock` — TERLIHAT
 G7-T — kunci yang MENYIMPAN NIAT (`claim(..., niat={…})`) bisa dilanjutkan: isi permintaan ada di `saga_lock.niat`,
 langkah yang sudah jalan di `saga_lock.langkah` (`catat`), dan pelanjutnya di `services/niat.PELANJUT_KUNCI`. Pelanjut
 memakai `ambil_alih` (hanya kunci basi atau gagal, tepat satu pemenang) lalu menjalankan langkah yang sama lagi.
+Selama prosesnya hidup kuncinya didetakkan, dan proses yang kehilangan kuncinya berhenti menulis (`services/pegangan`).
+Tidak ada fungsi di sini yang menyentuh kunci milik proses lain.
 Penjaga: INV-ATOMIC-01 (`scripts/guardrails/verify_atomic_claim.py`).
 """
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Dict, Optional, Tuple
 
 from fastapi import HTTPException
@@ -22,14 +25,17 @@ from pymongo import ReturnDocument
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
+from services import pegangan
 
+logger = logging.getLogger(__name__)
 LOCK = "saga_lock"
 #: Jeda (detik) `claim_tunggu`: cukup untuk satu simpanan biasa selesai, tidak menahan pengguna lama.
 JEDA_TUNGGU: Tuple[float, ...] = (0.15, 0.3, 0.6, 1.0)
 
 
 def kunci_baru(action: str, actor: str = "", niat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Isi `saga_lock` untuk dipasang di tulisan perubahan status itu sendiri (status dan kuncinya lahir bersamaan)."""
+    """Isi `saga_lock` untuk dipasang di tulisan perubahan status itu sendiri (status dan kuncinya lahir bersamaan).
+    Sesudah tulisannya berhasil, daftarkan dengan `pegangan.pegang_kunci`."""
     return {"action": action, "by": actor, "started_at": now_iso(), "token": new_id("lk"),
             **({"niat": niat} if niat is not None else {})}
 
@@ -42,6 +48,7 @@ async def claim(collection: str, doc_id: str, action: str, *, precondition: Opti
         {"id": doc_id, LOCK: {"$exists": False}, **(precondition or {})}, {"$set": {LOCK: kunci}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if doc:
+        pegangan.pegang_kunci(collection, doc)
         return doc
     cur = await db[collection].find_one({"id": doc_id}, {"_id": 0, "status": 1, LOCK: 1}) or {}
     lock = cur.get(LOCK)
@@ -52,7 +59,7 @@ async def claim(collection: str, doc_id: str, action: str, *, precondition: Opti
         oleh = f" oleh {lock['by']}" if lock.get("by") else ""
         raise HTTPException(status_code=409, detail={
             "code": "SAGA_IN_PROGRESS",
-            "message": (f"Dokumen ini sedang diproses{oleh} sejak {_jam_wib(lock.get('started_at'))}. Tunggu sebentar "
+            "message": (f"Dokumen ini sedang diproses{oleh} sejak {_jam_wib(lock.get('sejak') or lock.get('started_at'))}. Tunggu sebentar "
                         "lalu muat ulang untuk melihat hasilnya. Bila beberapa menit kemudian masih tertahan, minta "
                         "admin melepas kuncinya di Pengaturan › Kunci Saga."),
             "lock": {k: v for k, v in lock.items() if k not in ("niat", "langkah")}})
@@ -122,10 +129,16 @@ def finish_set(set_fields: Dict[str, Any]) -> Dict[str, Any]:
     return {"$set": set_fields, "$unset": {LOCK: ""}}
 
 
+def _token(collection: str, doc_id: str, token: str) -> str:
+    """Token pemanggil: yang diberikan, atau yang sedang dipegang proses ini. "" = pemanggil tidak memegang apa pun."""
+    return token or pegangan.token(collection, doc_id)
+
+
 async def release(collection: str, doc_id: str, token: str = "") -> None:
-    """Lepas kunci; bila `token` diberikan hanya kunci MILIK pemanggil yang dilepas (CX-13)."""
-    q: Dict[str, Any] = {"id": doc_id, **({f"{LOCK}.token": token} if token else {})}
-    await db[collection].update_one(q, {"$unset": {LOCK: ""}})
+    """Lepas kunci MILIK pemanggil (CX-13); kunci orang lain, atau yang sudah dilepas, dibiarkan."""
+    token = _token(collection, doc_id, token)
+    if token:
+        await db[collection].update_one({"id": doc_id, f"{LOCK}.token": token}, {"$unset": {LOCK: ""}})
 
 
 def terhenti(lock: Optional[Dict[str, Any]]) -> bool:
@@ -142,25 +155,44 @@ async def ambil_alih(collection: str, doc_id: str, action: str, **milik: Any) ->
         return None
     if any(cur["niat"].get(k) != v for k, v in milik.items()):
         return None
-    return await db[collection].find_one_and_update(
+    doc = await db[collection].find_one_and_update(
         {"id": doc_id, f"{LOCK}.token": cur.get("token"), f"{LOCK}.started_at": cur.get("started_at"),
          f"{LOCK}.failed_at": cur.get("failed_at")},
         {"$set": {f"{LOCK}.token": new_id("lk"), f"{LOCK}.started_at": now_iso(),
                   f"{LOCK}.sejak": cur.get("sejak") or cur.get("started_at")},
          "$unset": {f"{LOCK}.failed_at": "", f"{LOCK}.error": ""}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if doc:
+        pegangan.pegang_kunci(collection, doc)
+    return doc
+
+
+async def _tulis_kunci(collection: str, doc: Dict[str, Any], isi: Dict[str, Any]) -> None:
+    """Tulis ke dalam `saga_lock` milik `doc`; 409 bila kuncinya sudah berpindah (tidak pernah melahirkan kunci baru)."""
+    res = await db[collection].update_one({"id": doc["id"], f"{LOCK}.token": doc[LOCK].get("token")},
+                                          {"$set": {f"{LOCK}.{k}": v for k, v in isi.items()}})
+    if not res.matched_count:
+        raise pegangan.terputus()
 
 
 async def catat(collection: str, doc: Dict[str, Any], **langkah: Any) -> None:
     """Catat langkah yang sudah jalan pada kunci `doc` (dan di `doc` sendiri); terlihat di Kunci Saga dan dibaca pelanjut."""
-    kunci = doc[LOCK]
-    kunci.setdefault("langkah", {}).update(langkah)
-    await db[collection].update_one({"id": doc["id"], f"{LOCK}.token": kunci.get("token")},
-                                    {"$set": {f"{LOCK}.langkah.{k}": v for k, v in langkah.items()}})
+    doc[LOCK].setdefault("langkah", {}).update(langkah)
+    await _tulis_kunci(collection, doc, {f"langkah.{k}": v for k, v in langkah.items()})
 
 
-async def mark_failed(collection: str, doc_id: str, error: str) -> None:
-    """Saga gagal SESUDAH klaim: kunci dibiarkan (agar tidak ditulis dua kali) + alasan tercatat."""
-    await db[collection].update_one(
-        {"id": doc_id, LOCK: {"$exists": True}},
-        {"$set": {f"{LOCK}.failed_at": now_iso(), f"{LOCK}.error": str(error)[:500]}})
+async def catat_operasi(collection: str, doc: Dict[str, Any], operasi: Dict[str, Any]) -> None:
+    """Ringkasan yang akan dilahirkan proses ini (nomor surat jalan, roll), untuk diperiksa orang di Kunci Saga."""
+    await _tulis_kunci(collection, doc, {"operation": operasi})
+
+
+async def mark_failed(collection: str, doc_id: str, error: str, token: str = "") -> None:
+    """Saga gagal SESUDAH klaim: kunci dibiarkan (agar tidak ditulis dua kali) + alasan tercatat. Hanya kunci pemanggil."""
+    token = _token(collection, doc_id, token)
+    if token:
+        await db[collection].update_one(
+            {"id": doc_id, f"{LOCK}.token": token},
+            {"$set": {f"{LOCK}.failed_at": now_iso(), f"{LOCK}.error": str(error)[:500]}})
+        pegangan.lepas(collection, doc_id)
+    else:
+        logger.warning("[saga] %s %s gagal tanpa kunci yang dipegang: %s", collection, doc_id, str(error)[:200])

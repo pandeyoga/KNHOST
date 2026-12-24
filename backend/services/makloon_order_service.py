@@ -1633,7 +1633,6 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
 
     service_bill_id = new_id("vb")
     # INV-ATOMIC-01 — klaim order SESUDAH validasi, sebelum tagihan jasa lahir; klik ganda → 409.
-    from services import atomic_claim as _saga
     if _lanjut:   # G7-T
         from services import niat as _niat
         await _niat.ambil_kunci("makloon_orders", order, "makloon_record_service")
@@ -1832,7 +1831,6 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     # 1) Konsumsi roll subcon (retire input) → nilai material terkonsumsi
     # CX-13 — klaim MENGIKAT step yang dibaca (masih issued) dan snapshot hasil klaim menjadi dasar
     # perhitungan; request basi → 409. Progres durable per step (`receive_progress`) → retry melanjutkan.
-    from services import atomic_claim as _saga
     n_pend = len(pend)
     # G6-B R1 (T5) — klaim BERVERSI: kiriman per kiriman yang dibaca di atas (`kir`) = yang ada saat dikunci
     # (`kiriman_n`); kiriman lain yang selesai di sela baca dan klaim → 409 tanpa tulisan (ulang memakai angka baru).
@@ -2480,6 +2478,9 @@ def _recompute_status_and_costing(order: Dict[str, Any]) -> None:
 
 async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "system") -> Dict[str, Any]:
     order = await _get_order(mko_id)
+    kunci = order.get(_saga.LOCK) or {}
+    if kunci.get("action") == "mko_cancel" and _saga.terhenti(kunci):   # G7-T — pembatalan ini sendiri yang terputus
+        return await lanjutkan_batal_order(order, {"name": actor_name})
     if order.get("status") in (COMPLETED, CANCELLED):
         raise HTTPException(status_code=409, detail="Order sudah selesai/dibatalkan")
     if any(s.get("status") == "received" for s in order.get("steps", [])):
@@ -2492,11 +2493,53 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
         await tolak_bila_kiriman_tertunda(_s)
     # FIX-3b (B2b STM-OUT-6 / MKO-02) — klaim berprasyarat (status hidup, tidak ada langkah diterima) lalu baca ULANG
     # dokumen dari klaim; tulisan akhir CAS token (dulu replace_one dari snapshot). I-2 — juga tanpa kiriman tertunda.
-    _lk = await _saga.claim("makloon_orders", mko_id, "mko_cancel", actor=actor_name,
-                            precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"},
-                                          "steps.kiriman_progress": {"$exists": False}})
-    _tok = (_lk.get(_saga.LOCK) or {}).get("token")
-    order = {k: v for k, v in _lk.items() if k != _saga.LOCK}
+    return await _jalankan_batal(await _saga.claim(
+        "makloon_orders", mko_id, "mko_cancel", actor=actor_name,
+        precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"},
+                      "steps.kiriman_progress": {"$exists": False}},
+        niat={"alasan": (reason or "").strip(), "pelaku": actor_name}))
+
+
+async def lanjutkan_batal_order(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — teruskan pembatalan yang prosesnya mati (kunci `mko_cancel` terhenti), dengan alasan dan pelaku pertamanya."""
+    from services import niat
+    return await _jalankan_batal(await niat.ambil_kunci("makloon_orders", doc, "mko_cancel"))
+
+
+async def _jalankan_batal(lk: Dict[str, Any]) -> Dict[str, Any]:
+    """Status batal → cadangan bahan → baris PR → kunci dilepas. Tiap langkah aman diulang. G7-T — dulu kuncinya dicabut
+    bersama statusnya, jadi proses yang mati sesudah itu meninggalkan cadangan dan baris PR di order batal tanpa jejak."""
+    from services import pegangan
+    order = {k: v for k, v in lk.items() if k != _saga.LOCK}
+    mko_id, token, reason = lk["id"], lk[_saga.LOCK]["token"], lk[_saga.LOCK]["niat"]["alasan"]
+    actor_name = lk[_saga.LOCK]["niat"]["pelaku"]
+    try:
+        if order.get("status") != CANCELLED:
+            tulisan = _tandai_batal(order, reason, actor_name)
+            res = await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": token}, tulisan)
+            if not res.matched_count:
+                raise pegangan.terputus()
+        from services import material_reservation_service as _mres
+        await _mres.release(mko_id, reason or "MKO dibatalkan", actor_name)  # W2-REQ-07
+        if order.get("pr_id"):   # G1-H (X1-01) — baris PR-nya terbuka lagi (sama dengan PO batal)
+            from services.pr_sourcing_service import release_mko_realizations
+            await release_mko_realizations(mko_id, actor_name=actor_name, reason=reason)
+            sisa = await db.purchase_requisitions.find_one({"items.realizations": {"$elemMatch": {
+                "ref_id": mko_id, "voided": {"$ne": True}}}}, {"_id": 0, "number": 1})
+            if sisa:   # PR-nya sedang dipakai orang: kuncinya ditinggal, penyapu yang membuka barisnya nanti
+                await _saga.catat("makloon_orders", lk, menunggu=f"Baris {sisa.get('number')} belum terbuka lagi")
+                return safe_doc(order)
+        from services.special_order_perkiraan import segarkan_dokumen
+        await segarkan_dokumen(order)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
+    except Exception as exc:
+        await _saga.mark_failed("makloon_orders", mko_id, getattr(exc, "detail", None) or exc, token)
+        raise
+    await _saga.release("makloon_orders", mko_id, token)
+    return safe_doc(order)
+
+
+def _tandai_batal(order: Dict[str, Any], reason: str, actor_name: str) -> Dict[str, Any]:
+    """`order` diubah menjadi batal → tulisannya. Kuncinya TIDAK ikut dicabut: masih ada langkah sesudahnya."""
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1
     # P05 DEC-13 — bahan yang sudah di-issue TETAP di mitra (WIP tetap) sampai retur dicatat.
     awaiting = [s for s in order.get("steps", []) if s.get("status") == "issued"]
@@ -2506,20 +2549,12 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     order["status"] = CANCELLED
     order["material_at_partner"] = bool(awaiting)
     # G4-15 — alasan & pelaku pembatalan disimpan di dokumen (layar detail menampilkannya).
-    order.update({"cancel_reason": (reason or "").strip(), "cancelled_by": actor_name, "cancelled_at": now_iso()})
+    order.update({"cancel_reason": reason, "cancelled_by": actor_name, "cancelled_at": now_iso()})
     _tl(order, "cancelled", (reason or "Dibatalkan") + (
         " · bahan masih di mitra, menunggu retur dicatat" if awaiting else ""))
     order["updated_at"] = now_iso()
-    # FIX-3b — CAS token; G4 MT I-1 — tulisan terarah (lampiran progres & baris Riwayat pihak lain tidak ditimpa).
-    await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal))
-    from services import material_reservation_service as _mres
-    await _mres.release(mko_id, reason or "MKO dibatalkan", actor_name)  # W2-REQ-07
-    if order.get("pr_id"):   # G1-H (X1-01) — baris PR-nya terbuka lagi (sama dengan PO batal)
-        from services.pr_sourcing_service import release_mko_realizations
-        await release_mko_realizations(mko_id, actor_name=actor_name, reason=reason or "")
-    from services.special_order_perkiraan import segarkan_dokumen
-    await segarkan_dokumen(order)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
-    return safe_doc(order)
+    # G4 MT I-1 — tulisan terarah (lampiran progres & baris Riwayat pihak lain tidak ditimpa).
+    return {k: v for k, v in _tulisan_akhir_saga(order, tl_awal).items() if k != "$unset"}
 
 
 async def partner_rolls(mko_id: str, seq: int) -> Dict[str, Any]:

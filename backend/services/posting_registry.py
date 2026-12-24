@@ -50,6 +50,8 @@ def _gagal_dari(res: Dict[str, Any]) -> None:
 # ── Jalur ulang per jenis ────────────────────────────────────────────────────────────────────────────────────────────
 async def _retry_cash(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services import gl_service as gl
+    from services import uang_dobel
+    await uang_dobel.periksa_kas(doc)
     if doc.get("ref_type") == "tax_remittance" and doc.get("ref_id"):   # G1-fix U-M5 — akun setor diperiksa ulang dulu
         from services.tax_remittance_service import periksa_ulang_kas
         await periksa_ulang_kas(doc["ref_id"])
@@ -1502,6 +1504,7 @@ _UNSUR_TAMPIL = ("failed", "pending")
 def rows_of(kind: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Baris panel untuk dokumen gagal `doc` jenis `kind` (`02` L8: `link` = tujuan tautan dokumennya). Jenis
     `per_step`: satu baris per langkah yang gagal, id baris `<id dokumen>:<seq>`."""
+    from services.niat import PEMBATAL_NIAT
     spec = KINDS[kind]
     number = pick(doc, spec["number_field"]) or doc.get("number") or doc["id"]
     base = {"kind": kind, "kind_label": spec["label"], "entity_id": pick(doc, spec["entity_field"]) or "",
@@ -1519,7 +1522,9 @@ def rows_of(kind: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     galat = pick(doc, spec["error_field"]) or ""
     if not berhenti:
         galat = galat or doc.get("gl_error") or doc.get("reversal_gl_error") or ""
-    return [{**base, "id": doc["id"], "number": number, "amount": _amount(spec, doc), "terhenti": berhenti,
+    dobel = bool(doc.get("dobel_dengan"))   # G7-T — menunggu orang: uang yang sama sudah tercatat di dokumen lain
+    return [{**base, "id": doc["id"], "number": number, "amount": _amount(spec, doc), "terhenti": berhenti, "dobel": dobel,
+             "bisa_batal": kind == "niat_transaksi" and doc.get("jenis") in PEMBATAL_NIAT,
              "error": galat or (PESAN_TERHENTI if berhenti else ""),
              "failed_at": pick(doc, spec["failed_at_field"]) or base["updated_at"]}]
 

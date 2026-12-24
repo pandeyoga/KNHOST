@@ -1,11 +1,14 @@
-"""Titik mati realisasi baris permintaan pembelian menjadi order makloon (KB-11).   pr_makloon.py [k,k,…]"""
+"""Titik mati realisasi baris permintaan pembelian menjadi order makloon (KB-11), dan batalnya order itu.
+    pr_makloon.py [batal] [k,k,…]"""
 import sys
 import time
 
 from alur import *  # noqa: F403
 from mati import tiap_titik
 
-ks = [int(x) for x in sys.argv[1].split(",")] if sys.argv[1:] else None
+BATAL = "batal" in sys.argv[1:]
+arg = [x for x in sys.argv[1:] if x != "batal"]
+ks = [int(x) for x in arg[0].split(",")] if arg else None
 PT = "ent_47fee513bc4b"
 
 
@@ -31,20 +34,31 @@ def siap():
                    "route_reason": "uji titik mati", "submit_now": True}, ent=PT), "PR")
     if p["status"] != "approved":
         wajib(post(f"/purchase-requisitions/{p['id']}/approve", {}, ent=PT), "setujui PR")
-    return {"pr": p["id"]}
+    c = {"pr": p["id"]}
+    if BATAL:
+        wajib(post(*_buat(c)[1:3], ent=PT), "realisasi")
+        c["mko"] = _id("makloon_orders", pr_id=c["pr"])
+    return c
+
+
+def _buat(c):
+    return "POST", f"/purchase-requisitions/{c['pr']}/realize-makloon", {"line_no": 1, "payload": ORDER}, {"ent": PT}
+
+
+def _batal(c):
+    return "POST", f"/makloon-orders/{c['mko']}/cancel", {"reason": "uji titik mati"}, {"ent": PT}
 
 
 def lihat(c):
     p = mdb.purchase_requisitions.find_one({"id": c["pr"]})
     os_ = list(mdb.makloon_orders.find({"pr_id": c["pr"]}))
     ids = [x["id"] for x in os_]
-    return {"pr": (p["status"], "saga_lock" in p, [(i.get("realized_qty") or 0, [r["ref_id"] in ids for r in i.get("realizations") or []]) for i in p["items"]]),
-            "order": [(o["status"], o["material_qty"], [s["status"] for s in o["steps"]]) for o in os_],
+    return {"pr": (p["status"], "saga_lock" in p, [(i.get("realized_qty") or 0, [(r["ref_id"] in ids, bool(r.get("voided"))) for r in i.get("realizations") or []]) for i in p["items"]]),
+            "order": [(o["status"], "saga_lock" in o, o["material_qty"], [s["status"] for s in o["steps"]]) for o in os_],
             "cadangan": sorted((r["status"], r.get("qty"), r.get("locked_qty")) for r in mdb.material_reservations.find({"ref_id": {"$in": ids}})),
             "kunci": sorted((round(s["qty"], 2), s["status"]) for r in mdb.inventory_rolls.find({"length_reservations.ref.mko_id": {"$in": ids}})
                             for s in r["length_reservations"] if s["ref"].get("mko_id") in ids),
             "kejadian": mdb.doc_events.count_documents({"doc_id": {"$in": ids}})}
 
 
-sys.exit(bool(tiap_titik("PR ke makloon", siap, lambda c: ("POST", f"/purchase-requisitions/{c['pr']}/realize-makloon",
-                                                          {"line_no": 1, "payload": ORDER}, {"ent": PT}), lihat, ks)))
+sys.exit(bool(tiap_titik("batal order makloon asal PR" if BATAL else "PR ke makloon", siap, _batal if BATAL else _buat, lihat, ks)))

@@ -154,9 +154,9 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
             "gl_status": "pending",   # PK-18 — surat jalan terbit, jurnal pendapatan & HPP belum dicoba
             "billing_status": "pending",   # G7-T — baris tagihannya belum dibuat (`after_shipment_journal`)
         }
-        await db.wms_tasks.update_one({"id": task["id"]}, {"$set": {
-            f"{_saga.LOCK}.operation": {"shipment_id": shipment["id"], "shipment_no": shipment["shipment_no"],
-                                        "rolls": [r["roll_id"] for r in res["rolls"]], "qty": shipped_now}}})
+        await _saga.catat_operasi("wms_tasks", fresh, {
+            "shipment_id": shipment["id"], "shipment_no": shipment["shipment_no"],
+            "rolls": [r["roll_id"] for r in res["rolls"]], "qty": shipped_now})
         await db.shipments.update_one({"id": shipment_id}, {"$setOnInsert": dict(shipment)}, upsert=True)
         shipment = await db.shipments.find_one({"id": shipment_id}, {"_id": 0})
         updated = await db.wms_tasks.find_one_and_update(

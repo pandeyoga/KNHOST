@@ -2,9 +2,13 @@
 
 Tiap alur dijalankan sekali utuh untuk menghitung tulisannya, lalu diulang dengan "proses mati" tepat sebelum tulisan ke-k:
 semua tulisan sesudahnya ikut gagal, jadi `finally`/kompensasi juga tidak sempat jalan. Kunci dan niatnya dituakan 11 menit,
-penyapu dijalankan, dan hasilnya wajib sama dengan yang utuh ATAU belum terjadi sama sekali; mengulang tidak menggandakan."""
+penyapu dijalankan, dan hasilnya wajib sama dengan yang utuh ATAU belum terjadi sama sekali; mengulang tidak menggandakan.
+
+Cara `beku`: prosesnya tidak mati, hanya berhenti tepat sebelum tulisan ke-k selama 11 menit, lalu bangun SESUDAH penyapu
+selesai. Yang ia tulis sesudah bangun tidak boleh mengubah hasil penyapu."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +18,7 @@ import pytest
 from core_utils import now_iso
 from idempotency import TTL_DAYS
 from services import config_resolver as resolver
+from test_MK0_makloon_cepat import rantai  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 KSC, BANK = "ent_ksc", "rek_g7tm"
@@ -26,9 +31,9 @@ class Mati(BaseException):
     """Bukan `Exception`: tidak tertangkap `except Exception` mana pun."""
 
 
-@pytest.fixture
-def mesin(monkeypatch):
-    s = {"aktif": False, "n": 0, "k": 0}
+@pytest.fixture(params=["mati", "beku"])
+def mesin(monkeypatch, request):
+    s = {"cara": request.param, "aktif": False, "n": 0, "k": 0}
     for nama in TULIS:
         asli = getattr(mongomock_motor.AsyncMongoMockCollection, nama)
 
@@ -36,7 +41,11 @@ def mesin(monkeypatch):
             if s["aktif"] and self.name not in ABAIKAN:
                 s["n"] += 1
                 if s["k"] and s["n"] >= s["k"]:
-                    raise Mati()
+                    if s["cara"] == "mati":
+                        raise Mati()
+                    s["aktif"] = False   # tulisan penyapu dan tulisan sesudah bangun tidak ditahan lagi
+                    s["berhenti"].set()
+                    await s["bangun"].wait()
             return await _asli(self, *a, **kw)
         monkeypatch.setattr(mongomock_motor.AsyncMongoMockCollection, nama, bungkus)
     return s
@@ -45,7 +54,8 @@ def mesin(monkeypatch):
 async def _tuakan(db):
     """Semua kunci, niat, dan status antara dianggap dimulai 11 menit lalu."""
     lalu = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
-    for c in ("purchase_requisitions", "supplier_prepayments", "cash_transactions", "sales_orders", "payment_variance_decisions"):
+    for c in ("purchase_requisitions", "supplier_prepayments", "cash_transactions", "sales_orders", "payment_variance_decisions",
+              "makloon_orders"):
         await db[c].update_many({"saga_lock": {"$exists": True}}, {"$set": {"saga_lock.started_at": lalu}})
     await db.cash_transactions.update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.supplier_prepayments.update_many({}, {"$set": {"updated_at": lalu}})
@@ -57,6 +67,14 @@ async def _tuakan(db):
     await db.material_reservation_locks.update_many({}, {"$set": {"exp": 0}})   # aslinya kedaluwarsa sesudah 60 detik
     await db.idempotency_keys.update_many({"status": "in_progress"}, {"$set": {
         "created_at": lalu, "expires_at": datetime.now(timezone.utc) + timedelta(days=TTL_DAYS, minutes=-11)}})
+
+
+def _bekukan_jam():
+    """Pegangan yang sedang dipegang tidak berdetak selama 11 menit."""
+    from services import pegangan
+    for lk in list(pegangan._semua):
+        for p in lk.isi:
+            p.mono, p.jam = p.mono - 660, p.jam - 660
 
 
 async def _tiap_titik(db, klien, h, mesin, siapkan, aksi, lihat):
@@ -84,10 +102,25 @@ async def _tiap_titik(db, klien, h, mesin, siapkan, aksi, lihat):
     rusak = []
     for k in range(1, banyak + 1):
         c = await siapkan()
-        await kirim(c, k)
+        if mesin["cara"] == "beku":
+            mesin.update(berhenti=asyncio.Event(), bangun=asyncio.Event())
+            jalan = asyncio.create_task(kirim(c, k))
+            berhenti = asyncio.create_task(mesin["berhenti"].wait())
+            await asyncio.wait({jalan, berhenti}, return_when=asyncio.FIRST_COMPLETED)
+            berhenti.cancel()
+            _bekukan_jam()
+        else:
+            await kirim(c, k)
         await _tuakan(db)
         await niat.sapu()
         sesudah = await lihat(c)
+        if mesin["cara"] == "beku":
+            mesin["bangun"].set()
+            bangun = (await jalan)[0]
+            if await lihat(c) != sesudah and (sesudah == utuh or await lihat(c) != utuh):
+                rusak.append((k, sesudah, f"bangun={bangun}", await lihat(c)))
+                continue
+            sesudah = await lihat(c)
         st, teks = await kirim(c)          # orangnya menekan lagi
         akhir = await lihat(c)
         if sesudah not in (utuh, belum) or akhir != utuh:
@@ -268,3 +301,58 @@ async def test_KB15_koreksi_panjang_roll_satu_mutasi_satu_jurnal(klien, kepala_a
     await _tiap_titik(db, klien, kepala_admin, mesin, siapkan, lambda c: (f"/api/inventory/rolls/{c['id']}/correct", {
         "changes": {"qty": 41}, "reason": "uji titik mati", "expected": {"length_remaining": 50.0, "lot": "L1", "grade": c.get("grade"),
                                                                           "bin_id": c.get("bin_id")}}), lihat)
+
+
+@pytest.fixture
+def larik():
+    from test_MK0_makloon_cepat import _filter_larik
+    with _filter_larik():
+        yield
+
+
+async def _lihat_mko(db, c):
+    o = await db.makloon_orders.find_one({"id": c})
+    rl = await db.inventory_rolls.find({"product_id": o["material_product_id"]}).to_list(None)
+    mv = await db.inventory_movements.find({"source_document": f"{c}:1"}).to_list(None)
+    je = await db.journal_entries.find({"source_id": f"{c}:1"}).to_list(None)
+    cad = await db.material_reservations.find({"ref_id": c}).to_list(None)
+    return (o["status"], o["steps"][0]["status"], "saga_lock" in o, sorted((r["status"], r["length_remaining"]) for r in rl),
+            sorted((m["movement_type"], m["quantity"]) for m in mv), sorted((j["source_type"], j["total_debit"]) for j in je),
+            sorted((r["status"], r.get("consumed_qty") or 0) for r in cad), await db.makloon_shipments.count_documents({"mko_id": c}))
+
+
+async def _spk(klien, kepala_admin, db, rantai):
+    from test_G6B_T5_kiriman_sebagian import satu_langkah
+    from test_MK0_makloon_cepat import buat_spk
+    for c in ("inventory_rolls", "inventory_balances", "material_reservations"):   # tiap percobaan: bahannya hanya satu roll
+        await db[c].delete_many({"product_id": rantai["y"]})
+    return (await buat_spk(klien, kepala_admin, rantai, material=rantai["y"], qty=100, steps=satu_langkah(rantai)))["id"]
+
+
+async def test_KB06_kirim_bahan_makloon(klien, kepala_admin, db, rantai, mesin, larik):
+    await _tiap_titik(db, klien, kepala_admin, mesin, lambda: _spk(klien, kepala_admin, db, rantai), lambda c: (
+        f"/api/makloon-orders/{c}/issue", {"step_seq": 1, "from_warehouse_id": rantai["wh"]}), lambda c: _lihat_mko(db, c))
+
+
+async def test_batal_order_makloon_asal_pr(klien, kepala_admin, db, mesin, monkeypatch):
+    """Cadangan bahan lepas dan baris PR terbuka lagi, walau prosesnya mati sesudah ordernya batal."""
+    from pembantu_g1h import buat_dunia, pesanan, tanpa_rujukan_roll, warna
+    from services import special_order_fulfillment as ful
+    tanpa_rujukan_roll(monkeypatch)
+    d = await buat_dunia(db)
+
+    async def siapkan():
+        od = await pesanan(db, d, await warna(db, d))
+        pr = await ful.ensure_pr(od, (await ful.needs(od))[0], "makloon", {"name": "Uji"}, d["wh"])
+        await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"status": "approved"}})
+        r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/realize-makloon", headers=kepala_admin, json={"line_no": 1, "payload": {}})
+        assert r.status_code == 200, r.text
+        return pr["id"], (await db.makloon_orders.find_one({"pr_id": pr["id"]}))["id"]
+
+    async def lihat(c):
+        p, o = await db.purchase_requisitions.find_one({"id": c[0]}), await db.makloon_orders.find_one({"id": c[1]})
+        return (o["status"], "saga_lock" in o, o.get("cancel_reason"), [t["event"] for t in o["timeline"]].count("cancelled"),
+                "saga_lock" in p, p["status"], [(i.get("realized_qty") or 0, [bool(r.get("voided")) for r in i["realizations"]]) for i in p["items"]],
+                [m["status"] async for m in db.material_reservations.find({"ref_id": c[1]})])
+    await _tiap_titik(db, klien, kepala_admin, mesin, siapkan,
+                      lambda c: (f"/api/makloon-orders/{c[1]}/cancel", {"reason": "uji batal order"}), lihat)

@@ -12,6 +12,7 @@ from core_utils import new_id, now_iso, safe_doc
 from db import db
 from dependencies import audit, has_permission
 from entity_scope import EntityContext
+from services import pegangan
 from services import bs_po   # BSK-T5 — BS dari PO (selisih `bs_po`, spec §7.3)
 from services.config_resolver import value_of
 from services.goods_receipt_service import ACTIVE_TASK, cas, load, refresh_counted, release_tasks, require_status
@@ -417,6 +418,7 @@ async def close_grn(grn_id: str, expected_version: int, actor: Dict[str, Any], c
         grn = await cas(grn, ["reconcile"], expected_version,
                         {"status": "closing", "lines": lines, "discrepancies": discs, "closing_started_at": now_iso(),
                          "saga_lock": _saga.kunci_baru("grn_close", actor["name"], niat_)}, action="close_begin")
+        pegangan.pegang_kunci("goods_receipts", grn)
         return await _jalankan_tutup(grn, actor)
     grn = await _saga.ambil_alih("goods_receipts", grn_id, "grn_close") or await _saga.claim(
         "goods_receipts", grn_id, "grn_close", precondition={"status": "closing"}, actor=actor["name"], niat=niat_)

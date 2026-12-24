@@ -947,7 +947,8 @@ async def _run(intent: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
         if (fresh or {}).get("status") == "pending":
             await db[COLL].update_one({"id": intent["id"]}, {"$set": {"error": str(exc)[:500],
                                                                       "updated_at": now_iso()}})
-            await _saga.mark_failed(coll, intent["target_id"], f"niat bayar {intent['id']}: {exc}")
+            await _saga.mark_failed(coll, intent["target_id"], f"niat bayar {intent['id']}: {exc}",
+                                    intent.get("lock_token", ""))
         raise
     await _finish(intent)
     return await _result(await db[COLL].find_one({"id": intent["id"]}, {"_id": 0}), replayed=False)

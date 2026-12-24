@@ -28,7 +28,8 @@ HEADER = "idempotency-key"
 RETRY_HEADER = "x-idempotency-retry"
 TTL_DAYS = 7
 # G1-F (UANG-02) — "sedang diproses permintaan lain" (`atomic_claim.claim`) juga keadaan sementara: jangan jadi jawaban final.
-KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS"})
+# G7-T — "proses ini sudah diteruskan proses lain" juga: jawaban pastinya ada di kiriman ulangnya.
+KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS", "PROSES_DITERUSKAN"})
 # G1-F (UANG-02) — permintaan yang belum selesai selama ini dianggap terputus (proses mati di tengah). Kirim ulang pertama
 # diminta memeriksa datanya dulu, kirim ulang berikutnya dijalankan. Tanpa ini kuncinya terkunci sampai 7 hari.
 PUTUS_MENIT = 10

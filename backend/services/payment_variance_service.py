@@ -65,6 +65,7 @@ from fastapi import HTTPException
 
 from core_utils import DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, safe_doc, rupiah
 from db import db
+from services import pegangan
 from services import gl_service
 from services import payment_plan_service as plans
 from services.book_date import tanggal_buku
@@ -792,6 +793,8 @@ async def _assert_authority(kind: str, amount: float, policy: Dict[str, Any],
 # ── Dokumen keputusan ─────────────────────────────────────────────────────
 async def _insert_decision(doc: Dict[str, Any]) -> Dict[str, Any]:
     await db[COLL].insert_one(dict(doc))
+    if doc.get("saga_lock"):
+        pegangan.pegang_kunci(COLL, doc)
     # FASE G-4 — keputusan selisih adalah DOKUMEN: menaut sumbernya dua arah.
     try:
         from services import doc_refs_service as _refs

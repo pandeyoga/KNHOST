@@ -58,6 +58,7 @@ from services import ai_schedules as _aisched            # Tanya KN F4 — lapor
 from services import analytics_snapshots as _snaps       # Tanya KN F5 — snapshot stok & piutang
 from services import ai_chat_service as _aichat          # Tanya KN §7.3 — prewarm cache prompt
 from services import ai_insights as _aiins               # Tanya KN — peringatan anomali harian
+from services import pegangan
 from services import config_resolver as _cfgres          # KF-T3 — pengaturan terjadwal yang jatuh tempo
 
 logger = logging.getLogger("scheduler")
@@ -687,7 +688,8 @@ async def run_job(job_id: str, trigger: str = "schedule",
                 "detail": "Penjadwal sudah dijalankan proses lain."}
     wa_before = await db.sys_wa_outbox.count_documents({})
     try:
-        res = await job["fn"]()
+        with pegangan.lingkup():   # G7-T — kunci yang tertinggal tidak ikut didetakkan sesudah pekerjaannya selesai
+            res = await job["fn"]()
         wa_after = await db.sys_wa_outbox.count_documents({})
         gagal, galat = jumlah_gagal(res), str(res.get("semua_gagal") or "")
         doc.update({

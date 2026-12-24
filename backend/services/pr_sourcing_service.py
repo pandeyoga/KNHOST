@@ -864,7 +864,9 @@ async def _ubah_terkunci(pr_id: str, ubah: Callable[[Dict[str, Any]], Optional[D
     """G6-A — ubah catatan realisasi satu PR di bawah kunci yang sama dengan pembuatan PO/order makloon, supaya keduanya
     tidak saling menimpa. `ubah(pr)` mengembalikan isian tambahan untuk disimpan, atau None bila tidak ada yang berubah."""
     from services import atomic_claim as _saga
-    pr = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor_name)
+    # G7-T — selagi terkunci belum ada tulisan lain, jadi kunci yang tertinggal proses mati boleh diambil alih siapa pun.
+    pr = await _saga.ambil_alih("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi") or await _saga.claim_tunggu(
+        "purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor_name, niat={})
     token = pr.pop(_saga.LOCK)["token"]
     try:
         ensure_line_shape(pr)
@@ -878,6 +880,15 @@ async def _ubah_terkunci(pr_id: str, ubah: Callable[[Dict[str, Any]], Optional[D
     except Exception:
         await _saga.release("purchase_requisitions", pr_id, token)
         raise
+
+
+async def lanjutkan_penyesuaian(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — penyesuaian yang prosesnya mati: kuncinya dilepas, lalu catatannya disamakan dengan dokumennya."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci("purchase_requisitions", doc, "pr_sesuaikan_realisasi")
+    await _saga.release("purchase_requisitions", doc["id"], lk[_saga.LOCK]["token"])
+    return await segarkan_realisasi(doc["id"])
 
 
 async def _sesudah_berubah(pr: Dict[str, Any], po_id: str, catatan: str, actor_name: str) -> None:
