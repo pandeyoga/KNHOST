@@ -100,7 +100,7 @@ async def test_izin_cocokkan(klien, sesi, akun, dunia, peran_tanpa_acuan):
     lihat = await sesi(await akun(await peran_tanpa_acuan({"color": ["view"]})))
     ubah = await sesi(await akun(await peran_tanpa_acuan({"color": ["view", "update"]})))
     tanpa = await sesi(await akun(await peran_tanpa_acuan({"product": ["view"]})))
-    isi = {"nama": "14", "color_id": "col_navy"}
+    isi = {"nama": "Navy 2", "color_id": "col_navy"}
     assert (await klien.get("/api/color-library/pencocokan", headers=lihat)).status_code == 200
     assert (await klien.post("/api/color-library/pencocokan", headers=lihat, json=isi)).status_code == 403
     assert (await klien.post("/api/color-library/pencocokan", headers=ubah, json=isi)).status_code == 200
@@ -114,3 +114,30 @@ async def test_deretan_etalase_membawa_warna(klien, sesi, akun, dunia, db):
     r = await klien.get("/api/pos/sections", headers=await sesi(await akun("sales")))
     x = r.json()["bagian"][0]["barang"][0]
     assert x["color"] == "NAVY" and x["warna_hex"] == "#1F2A44"
+
+
+async def test_nomor_warna_dicocokkan_per_artikel(klien, sesi, akun, dunia, db):
+    """Nomor "14" di dua artikel adalah dua warna berbeda: cocokannya tidak boleh menular ke artikel lain."""
+    md = await sesi(await akun("md"))
+    dasar = {"base_unit": "yard", "status": "active", "stage": "production", "price": 1_000, "created_at": now_iso(), "color_hex": ""}
+    await db.products.insert_many([
+        {**dasar, "id": f"prd_n{i}", "sku": f"N-{i}", "name": f"{artikel} {nomor}", "color": nomor, "color_code": nomor,
+         "template_id": f"ptpl_{artikel}", "template_name": artikel}
+        for i, (artikel, nomor) in enumerate([("ALICE", "14A"), ("ALICE", "14A"), ("HIKARI", "14A"), ("HIKARI", "A - 1")])])
+    try:
+        baris = [x for x in (await klien.get("/api/color-library/pencocokan", headers=md)).json()["items"] if x["nama"] == "14A"]
+        assert sorted((x["artikel_nama"], x["jumlah_barang"]) for x in baris) == [("ALICE", 2), ("HIKARI", 1)]
+        r = await klien.post("/api/color-library/pencocokan", headers=md, json={"nama": "14A", "color_id": "col_navy"})
+        assert r.status_code == 400 and "artikel" in r.json()["detail"], r.text
+        alice = next(x for x in baris if x["artikel_nama"] == "ALICE")
+        r = await klien.post("/api/color-library/pencocokan", headers=md,
+                             json={"nama": "14A", "artikel": alice["artikel"], "color_id": "col_navy"})
+        assert r.status_code == 200, r.text
+        p = {x["id"]: x["warna_hex"] for x in (await klien.get("/api/products", headers=md)).json()}
+        assert (p["prd_n0"], p["prd_n1"], p["prd_n2"]) == ("#1F2A44", "#1F2A44", "")
+        r = await klien.post("/api/color-library/pencocokan", headers=md, json={"nama": "14A", "artikel": alice["artikel"], "color_id": ""})
+        assert r.status_code == 200, r.text
+        p = {x["id"]: x["warna_hex"] for x in (await klien.get("/api/products", headers=md)).json()}
+        assert p["prd_n0"] == ""
+    finally:
+        await db.products.delete_many({"id": {"$regex": "^prd_n"}})

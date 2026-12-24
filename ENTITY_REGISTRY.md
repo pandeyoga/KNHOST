@@ -340,7 +340,7 @@ Key Fields:
   system      enum     TPX | TCX | C | U | KN (default KN)
   family      string   kelompok warna (Biru/Merah/…)
   status      enum     active | inactive (delete = soft/nonaktif)
-  nama_barang string[]  G5-B — nama warna di master barang yang sudah dicocokkan orang ke warna ini (kunci `warna_varian.kunci_nama`)
+  nama_barang string[]  G5-B — nama warna di master barang yang sudah dicocokkan orang ke warna ini (kunci `warna_varian.kunci_cocok`; nomor warna = `<id induk>|<nomor>`)
   created_by  string
   created_at  string
   updated_at  string

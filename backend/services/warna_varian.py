@@ -6,6 +6,8 @@ diturunkan SAAT DIBACA dan dikirim sebagai `warna_hex`; tidak ada barang yang di
   2. tautan ke pustaka (`color_ref.id`) atau `color_code` = kode pustaka → "pustaka"
   3. nama yang sudah dicocokkan orang (`color_library.nama_barang`)     → "dicocokkan"
   4. nama sama dengan nama/nama pabrik di pustaka                       → "nama"
+Nama yang hanya nomor ("14", "A - 1") dicocokkan PER ARTIKEL dan tidak diadu dengan nama pustaka: nomor 14 di artikel lain
+adalah warna lain (`kunci_cocok`).
 Tidak ditebak: warna nonaktif, warna khusus pelanggan lain, dan warna hasil impor barang yang masih memakai warna pengganti.
 Nama tanpa padanan muncul di Pustaka Warna › Cocokkan Warna beserta sarannya (`pencocokan`).
 """
@@ -41,6 +43,20 @@ def _baku(v: Any) -> str:
     return " ".join(_KATA.get(k, k) for k in kata)
 
 
+def kunci_cocok(p: Dict[str, Any]) -> str:
+    """Kunci padanan satu barang di `color_library.nama_barang`: namanya, atau artikel + nomor bila namanya hanya nomor."""
+    k = kunci_nama(p.get("color"))
+    return f"{_artikel(p)}|{k}" if k and hanya_nomor(k) else k
+
+
+def hanya_nomor(nama: Any) -> bool:
+    return len(_baku(nama)) < 3 and kunci_nama(nama) not in _KATA
+
+
+def _artikel(p: Dict[str, Any]) -> str:
+    return str(p.get("template_id") or p.get("id") or "")
+
+
 def _pengganti(c: Dict[str, Any]) -> bool:
     return c.get("family") == KELUARGA_IMPOR and normalize_hex(c.get("hex")) in (HEX_PENGGANTI, None)
 
@@ -73,7 +89,7 @@ def warna_varian(p: Dict[str, Any], pus: Dict[str, Any]) -> Dict[str, Any]:
 
     def pilih(daftar: Iterable[Optional[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
         return next((c for c in daftar if c and (c.get("exclusive_customer_id") or "") in ("", pemilik)), None)
-    k = kunci_nama(p.get("color"))
+    k = kunci_cocok(p)
     # kode warna barang biasanya nomor pemasok ("01"), jadi hanya kode berbentuk kode pustaka yang diadu
     kode = str(p.get("color_code") or "").strip().upper()
     for sumber, c in (("pustaka", pus["id"].get((p.get("color_ref") or {}).get("id") or "")),
@@ -126,12 +142,14 @@ async def pencocokan(tampil: str = "belum") -> Dict[str, Any]:
     per: Dict[str, Dict[str, Any]] = {}
     async for p in db.products.find({"status": {"$ne": "inactive"}, "color": {"$nin": ["", None]}}, {
             "_id": 0, "id": 1, "name": 1, "color": 1, "color_hex": 1, "color_code": 1, "color_ref": 1,
-            "exclusive_customer_id": 1}):
-        k = kunci_nama(p["color"])
+            "exclusive_customer_id": 1, "template_id": 1, "template_name": 1}):
+        k = kunci_cocok(p)
         if not k:
             continue
         w = warna_varian(p, pus)
         x = per.setdefault(k, {"nama": str(p["color"]).strip(), "kunci": k, "jumlah_barang": 0, "contoh": [], "hex": w["hex"],
+                               "artikel": _artikel(p) if "|" in k else "",
+                               "artikel_nama": (p.get("template_name") or p.get("name") or "") if "|" in k else "",
                                "sumber": w["sumber"], "warna": w["warna"]})
         x["jumlah_barang"] += 1
         if len(x["contoh"]) < 3 and p.get("name") not in x["contoh"]:
@@ -141,18 +159,21 @@ async def pencocokan(tampil: str = "belum") -> Dict[str, Any]:
     cocok = [x for x in per.values() if x["hex"]]
     belum = [x for x in per.values() if not x["hex"]]
     rows = cocok if tampil == "cocok" else belum
-    rows.sort(key=lambda x: (-x["jumlah_barang"], x["nama"].lower()))
     for x in rows:
         x["saran"] = [] if x["hex"] else saran(x["nama"], pus)
+    rows.sort(key=lambda x: (not x["saran"], -x["jumlah_barang"], x["nama"].lower()))   # yang tinggal diterima didahulukan
     return {"items": rows, "ringkas": {"cocok": len(cocok), "belum": len(belum)}}
 
 
-async def cocokkan(nama: str, color_id: str) -> Optional[Dict[str, Any]]:
-    """Catat bahwa nama warna barang `nama` = warna pustaka `color_id` ("" = lepas). Satu nama hanya di satu warna.
+async def cocokkan(nama: str, color_id: str, artikel: str = "") -> Optional[Dict[str, Any]]:
+    """Catat bahwa nama warna barang `nama` = warna pustaka `color_id` ("" = lepas). Satu nama hanya di satu warna. Nama yang
+    hanya nomor wajib menyebut `artikel` (id induk barangnya).
     ValueError = isian ditolak; LookupError = warnanya tidak ada."""
-    k = kunci_nama(nama)
+    k = kunci_cocok({"color": nama, "template_id": artikel})
     if not k:
         raise ValueError("Nama warna kosong.")
+    if k.startswith("|"):
+        raise ValueError("Nomor warna yang sama bisa berbeda di tiap artikel. Sebutkan artikelnya.")
     c = None
     if color_id:
         c = await db.color_library.find_one({"id": color_id, "status": {"$ne": "inactive"}}, {"_id": 0})

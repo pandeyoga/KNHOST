@@ -183,7 +183,7 @@ test("Cocokkan Warna: saran diterima dengan satu klik; tanpa izin ubah saran han
   await pasang(<CocokkanWarnaTab bolehUbah onRingkas={ringkas} />);
   expect(ringkas).toHaveBeenCalledWith({ belum: 1, cocok: 9 });
   await klik("cocok-saran-navy tua-col_1");
-  expect(api.post).toHaveBeenCalledWith("/api/color-library/pencocokan", { nama: "NAVY TUA", color_id: "col_1" });
+  expect(api.post).toHaveBeenCalledWith("/api/color-library/pencocokan", { nama: "NAVY TUA", artikel: "", color_id: "col_1" });
   await act(async () => { root.unmount(); }); host.remove();
   await pasang(<CocokkanWarnaTab />);
   expect(q("cocok-saran-navy tua-col_1")).toBeNull();

@@ -139,6 +139,7 @@ async def list_supplier_color_variants(request: Request) -> List[Dict[str, Any]]
 
 class CocokIn(BaseModel):
     nama: str
+    artikel: str = ""       # id induk barang; wajib bila namanya hanya nomor
     color_id: str = ""      # kosong = lepaskan padanannya
 
 
@@ -156,13 +157,13 @@ async def cocokkan_warna(payload: CocokIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "color", "update")
     from services import warna_varian
     try:
-        c = await warna_varian.cocokkan(payload.nama, payload.color_id.strip())
+        c = await warna_varian.cocokkan(payload.nama, payload.color_id.strip(), payload.artikel.strip())
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     await audit(actor.get("name", ""), "color_name_matched" if c else "color_name_unmatched", "color", (c or {}).get("id") or "",
-                {"nama_barang": payload.nama.strip(), "kode_warna": (c or {}).get("code") or ""})
+                {"nama_barang": payload.nama.strip(), "artikel": payload.artikel.strip(), "kode_warna": (c or {}).get("code") or ""})
     return {"nama": payload.nama.strip(), "warna": {"id": c["id"], "kode": c.get("code") or "", "nama": c.get("name") or "",
                                                     "hex": c.get("hex") or ""} if c else None}
 
