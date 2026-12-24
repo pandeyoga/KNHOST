@@ -142,6 +142,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         # G5-D — uang masuk & komisi satu periode (`komisi_kb0.saring_periode`): 25.006 → ±5.000 pesanan dibaca
         [("payments.date", A)], [("payments.created_at", A)], [("payments.recorded_at", A)],
         [("closed_short", A)], [("advance_to_deposit", A)],
+        # G5-D — Meja Keuangan: tagihan yang belum lunas, sample menunggu ACC bayar, dan ada tidaknya pesanan ber-PPN di satu PT
+        [("entity_id", A), ("payment_status", A), ("status", A)],
+        [("sample_payment_status", A), ("entity_id", A)], [("entity_id", A), ("ppn_amount", A)],
     ],
     "shipments": [
         [("entity_id", A), ("created_at", A)],
