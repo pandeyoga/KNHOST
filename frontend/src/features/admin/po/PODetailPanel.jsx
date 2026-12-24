@@ -21,6 +21,7 @@ import DocRefsPanel from "../../documents/trace/DocRefsPanel";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import RelatedDocsPanel from "../../documents/RelatedDocsPanel";
 import OrderBriefPanel from "../../../components/OrderBrief";   // G1-A
+import PerkiraanSelesai from "../../../components/PerkiraanSelesai";   // G6-A
 import QtyDual from "../../../components/QtyDual";      // FASE U — dua satuan
 import axios, { API } from "../../../services/apiClient";
 import useReceivingMode from "../../../hooks/useReceivingMode";
@@ -179,6 +180,7 @@ export default function PODetailPanel({ po, currentUser, onClose, onApprove, onC
             <span className="font-semibold tabular-nums">{formatDate(po.expected_delivery_date)}{late ? ` · telat ${late.days} hari` : ""}</span>
           </div>
         ); })()}
+        <PerkiraanSelesai jenis="po" dok={po} className="rounded-md border border-kn-divider px-2.5 py-1" />
         {/* PB-01 — termin & jatuh tempo bayar (turun dari kontrak blanket / supplier) */}
         {(po.payment_term?.code || po.payment_due_date) && (
           <div data-testid="po-detail-terms" className="flex items-center justify-between rounded-md border border-[#DCE7F7] bg-[#F7FAFF] px-2.5 py-1.5 text-[11px] text-[#3C3C43]">

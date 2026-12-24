@@ -5,10 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, ChevronRight, ArrowLeft, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
-import KNSelect from "../../../components/KNSelect";
 import MobileTokoPicker from "./MobileTokoPicker";
-import { MobileReturnActions, MobileSpecialOrderDetail, OdStatus } from "./MobileSalesFlows";
-import { odPhaseOf, sisaDitutup, tahapOptions } from "../SpecialOrderShared";
+import { MobileReturnActions, MobileSpecialOrderDetail } from "./MobileSalesFlows";
+import DaftarPesananKhusus from "../DaftarPesananKhusus";
+import { can } from "../../../config/roles";
+import { notifySuccess } from "../../../utils/feedback";
 import { useSubpageBack } from "./subpageBack";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -89,45 +90,21 @@ function MobileReturnCreate({ onBack, onDone, initialOrder = null }) {
   );
 }
 
-/** Pesanan khusus versi HP: daftar kartu + form DESKTOP `CreateSpecialOrderForm` (fase 4 · R1: dicek setara — komponen
- *  yang sama dengan layar Pesanan Khusus desktop, FormModal layar penuh di HP; tidak ada isian yang diringkas). */
-export function MobileSpecialOrders({ focusId = null }) {
-  const [rows, setRows] = useState(null);
-  const [create, setCreate] = useState(false);
+/** Pesanan khusus di HP: daftar, form, dan rincian memakai komponen yang sama dengan komputer (G6-A). */
+export function MobileSpecialOrders({ user, focusId = null }) {
   const [openId, setOpenId] = useState(focusId);
-  const [loadErr, setLoadErr] = useState(null);
+  const [buat, setBuat] = useState(false);
   const [tahap, setTahap] = useState("");
-  const [stats, setStats] = useState({});
-  const load = () => axios.get(`${API}/special-orders`, { params: tahap ? { status: tahap } : {} })
-    .then((r) => { setRows(Array.isArray(r.data) ? r.data : r.data.items || []); setStats(r.data?.by_status || {}); })
-    .catch((e) => { setRows([]); setLoadErr(e); });
-  useEffect(() => { load(); }, [tahap]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (openId) return <MobileSpecialOrderDetail id={openId} onBack={() => { setOpenId(null); load(); }} />;
-  if (create) {
-    return <MobileSpecialOrderCreate onBack={() => setCreate(false)} onDone={() => { setCreate(false); load(); }} />;
-  }
+  const [kendala, setKendala] = useState("");
+  if (openId) return <MobileSpecialOrderDetail id={openId} user={user} kendala={kendala} onBack={() => { setOpenId(null); setKendala(""); }} />;
   return (
-    <div className="space-y-2 p-3" data-testid="m-special-orders">
-      {loadErr && <ErrorNotice message={loadErr} onRetry={() => { setLoadErr(""); load(); }} testId="m-special-load-error" />}
-      <button className="primary-button w-full py-3 flex items-center justify-center gap-2" onClick={() => setCreate(true)} data-testid="m-special-new"><Plus size={16} /> Ajukan pesanan khusus</button>
-      <KNSelect className="field" aria-label="Tahap" value={tahap} onValueChange={setTahap} options={tahapOptions(stats)} data-testid="m-special-tahap" />
-      {rows === null && <LoadingLine />}
-      {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-special-empty">{tahap ? "Tidak ada pesanan khusus di tahap ini." : "Belum ada pesanan khusus."}</p>}
-      {(rows || []).map((s) => (
-        <button key={s.id} className="m-card m-press w-full p-3 text-left" onClick={() => setOpenId(s.id)} data-testid={`m-special-${s.id}`}>
-          <div className="flex items-center justify-between gap-2 text-[13px]"><b>{s.number || s.id}</b><OdStatus status={s.status} phase={odPhaseOf(s)} /></div>
-          <p className="text-[11px] m-muted truncate">{s.customer_name} · {s.title || s.items?.[0]?.description || s.custom_item?.description || s.custom_item?.name || "-"}{(s.items || []).length > 1 ? ` (+${s.items.length - 1} baris)` : ""} · kirim {fmtDate(s.expected_delivery)}</p>
-          {sisaDitutup(s) && <p className="text-[11px] text-[color:var(--kn-warning-text)]" data-testid={`m-special-closed-${s.id}`}>{sisaDitutup(s)}</p>}
-          {s.quoted_price != null && <p className="text-[11px] tabular-nums">Penawaran {formatCurrency(s.quoted_price)}</p>}
-        </button>
-      ))}
+    <div className="p-3" data-testid="m-special-orders">
+      <DaftarPesananKhusus hp tahap={tahap} onTahap={setTahap} onBuka={(o) => setOpenId(o.id)}
+        onBuat={can(user?.permissions, "order", "create") ? () => setBuat(true) : null} />
+      {buat && <CreateSpecialOrderForm onCancel={() => setBuat(false)}
+        onCreated={(o, k) => { setBuat(false); setKendala(k || ""); setOpenId(o.id); notifySuccess(`Pesanan khusus ${o.number} tersimpan`); }} />}
     </div>
   );
-}
-
-/** Pesanan khusus di HP = form desktop (multi-baris, spesifikasi teknis, kategori desain, gambar referensi + kamera). */
-function MobileSpecialOrderCreate({ onBack, onDone }) {
-  return <CreateSpecialOrderForm onCancel={onBack} onCreated={() => onDone()} />;
 }
 
 /** Daftar harga versi HP: harga efektif per pelanggan (umum → PT → pelanggan → khusus) dalam kartu. */
