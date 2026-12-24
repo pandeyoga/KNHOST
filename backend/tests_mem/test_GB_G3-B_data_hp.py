@@ -69,6 +69,11 @@ async def test_papan_meja_gudang_menyebut_asal_tujuan_dan_isi_transfer(klien, db
     papan = (await klien.get("/api/home/warehouse", headers=uji["admin"])).json()["waiting_boards"]
     baris = next(r for b in papan if b["key"] == "transfer" for r in b["rows"] if r["id"] == "trn_hpd")
     assert baris["rute"] == "Gudang HP Data ke Gudang HP Tujuan" and baris["jumlah_roll"] == 2
+    # Barang antar-PT yang tetap di gudangnya bukan perpindahan tempat.
+    await db.warehouse_transfers.update_one({"id": "trn_hpd"}, {"$set": {"dest_warehouse_id": WH}})
+    papan = (await klien.get("/api/home/warehouse", headers=uji["admin"])).json()["waiting_boards"]
+    baris = next(r for b in papan if b["key"] == "transfer" for r in b["rows"] if r["id"] == "trn_hpd")
+    assert baris["rute"] == "Pindah pemilik di Gudang HP Data"
 
 
 async def test_profil_surat_jalan_mengikuti_pt_dokumen(klien, db, uji):

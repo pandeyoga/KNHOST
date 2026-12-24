@@ -169,5 +169,6 @@ async def lengkapi_papan_transfer(papan: List[Dict[str, Any]]) -> None:
     nama = {w["id"]: w.get("name") or "" async for w in db.warehouses.find({"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "name": 1})}
     for d in dok:
         dari, ke = (nama.get(d.get(k) or "", "") for k in ("source_warehouse_id", "dest_warehouse_id"))
-        baris[d["id"]].update({"rute": f"{dari} ke {ke}" if dari and ke else "",
+        rute = f"{dari} ke {ke}" if dari and ke else ""
+        baris[d["id"]].update({"rute": f"Pindah pemilik di {dari}" if rute and dari == ke else rute,   # antar-PT: barangnya tetap di tempat
                                "jumlah_roll": sum(len(i.get("roll_ids") or ([i["roll_id"]] if i.get("roll_id") else [])) for i in d.get("items") or [])})
