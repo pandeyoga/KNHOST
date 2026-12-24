@@ -5,9 +5,11 @@ import PerkiraanSelesai from "../../../components/PerkiraanSelesai";
 import { bacaDraf } from "../../../hooks/useDrafOtomatis";
 import CreateSpecialOrderForm, { susunPesanan } from "../CreateSpecialOrderForm";
 import DaftarPesananKhusus from "../DaftarPesananKhusus";
-import { RingkasLacak, TahapBarang } from "../LacakPesanan";
+import { PerkiraanTeks, RingkasLacak, TahapBarang } from "../LacakPesanan";
 import { blankItem, itemProblems } from "../SpecialOrderItemsEditor";
 import SpecialOrderChainPanel from "../SpecialOrderChainPanel";
+import SpecialOrderFulfillmentPanel from "../SpecialOrderFulfillmentPanel";
+import { SpecialOrderInfoPanels } from "../SpecialOrderInfoPanels";
 import SpecialOrderItemsPanel, { fotoLain } from "../SpecialOrderItemsPanel";
 import { pisahWarna, susunWarna } from "../WarnaDiminta";
 
@@ -22,6 +24,8 @@ jest.mock("../../crm/picker/TokoPicker", () => ({ __esModule: true, default: ({ 
 jest.mock("../../crm/alamat/PilihAlamatKirim", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../../components/KNDatePicker", () => ({ __esModule: true, formatDateId: (v) => v, default: ({ value, onChange, "data-testid": t }) => (
   <input data-testid={t} value={value || ""} onChange={(e) => onChange(e.target.value)} />) }));
+jest.mock("../../../components/KNSelect", () => ({ __esModule: true, default: ({ value, options, onValueChange, "data-testid": t }) => (
+  <select data-testid={t} value={value || ""} onChange={(e) => onValueChange(e.target.value)}>{(options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>) }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
@@ -41,6 +45,7 @@ const isi = (id, v) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 });
+const pilih = (id, v) => act(async () => { const el = q(id); el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
 const pilihFoto = (id, file) => act(async () => {
   const el = q(id);
   Object.defineProperty(el, "files", { value: [file], configurable: true });
@@ -131,19 +136,107 @@ test("draf: isian yang belum dikirim dilanjutkan saat form dibuka lagi, dan hila
   expect(bacaDraf("kn_draf_x")).toBeNull();               // draf lama dibuang
 });
 
+test("form: arahan untuk pembuat terlihat, catatan internal dibuka lewat tombolnya, keduanya terkirim terpisah", async () => {
+  mockPost.mockResolvedValue({ data: { id: "o1", items: [] } });
+  await pasang(<CreateSpecialOrderForm onCreated={() => {}} onCancel={() => {}} />);
+  await isiLengkap();
+  expect(q("od-notes")).toBeNull();
+  await isi("od-arahan", "sedikit lebih tua dari contohnya");
+  await klik("od-notes-open");
+  await isi("od-notes", "pelanggan minta diskon");
+  await klik("special-order-save");
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ arahan: "sedikit lebih tua dari contohnya", notes: "pelanggan minta diskon" });
+});
+
+test("draf lama: isi kotak Catatan yang dulu tetap menjadi catatan internal", async () => {
+  await pasang(<CreateSpecialOrderForm onCreated={() => {}} onCancel={() => {}} />);
+  await isiLengkap();
+  await klik("od-notes-open");
+  await isi("od-notes", "rahasia");
+  act(() => root.unmount()); root = null;
+  const kunci = Object.keys(localStorage).find((k) => k.startsWith("kn_draf_pesanan-khusus"));
+  const draf = JSON.parse(localStorage.getItem(kunci));
+  delete draf.isi.arahan;                                   // bentuk draf sebelum ada kotak arahan
+  localStorage.setItem(kunci, JSON.stringify(draf));
+  await pasang(<CreateSpecialOrderForm onCreated={() => {}} onCancel={() => {}} />);
+  expect(q("od-notes").value).toBe("rahasia");
+  expect(q("od-arahan").value).toBe("");
+});
+
+test("kain dasar: jenis, gramasi, dan lebarnya tampil dari induknya; yang kosong bisa diisi", async () => {
+  const TPL = [{ id: "t1", name: "Rayon Spandek", fabric_type: "knit", gramasi: 230, lebar: 1.75 }, { id: "t2", name: "Belum lengkap", fabric_type: "", gramasi: 180, lebar: null }];
+  mockGet.mockImplementation((u) => Promise.resolve({ data: u.includes("product-templates") ? TPL : u.includes("uom-conversions") ? { units: [], units_master: [] } : [] }));
+  mockPost.mockResolvedValue({ data: { id: "o1", items: [] } });
+  await pasang(<CreateSpecialOrderForm onCreated={() => {}} onCancel={() => {}} />);
+  await isiLengkap();
+  await pilih("od-item-template-1", "t1");
+  expect(teks("od-item-template-info-1")).toBe("Knit (rajut) · 230 gsm · lebar 175 cm");
+  expect(q("od-item-fabric-1") || q("od-item-gramasi-1") || q("od-item-lebar-1")).toBeNull();
+  await pilih("od-item-template-1", "t2");
+  expect(teks("od-item-template-info-1")).toBe("180 gsm");
+  expect(q("od-item-gramasi-1")).toBeNull();
+  await pilih("od-item-fabric-1", "knit");
+  await isi("od-item-lebar-1", "160");
+  await klik("special-order-save");
+  expect(mockPost.mock.calls[0][1].items[0]).toMatchObject({ source_template_id: "t2", fabric_type: "knit", gramasi: null, lebar: 160 });
+});
+
+test("Pantone tanpa akhiran: akhirannya ditawarkan, tinggal ditekan", async () => {
+  await pasang(<CreateSpecialOrderForm onCreated={() => {}} onCancel={() => {}} />);
+  await isi("od-item-desc-1", "Rayon"); await klik("od-item-type-1-labdip"); await isi("od-item-qty-1", "10");
+  await isi("od-item-color-1-teks", "Navy 19-4052");
+  expect([...q("od-item-color-1-akhiran").querySelectorAll("button")].map((b) => b.textContent)).toEqual(["TCX", "TPG", "TPX", "TN"]);
+  expect(teks("od-problems")).toContain("akhiran kode Pantone barang 1");
+  await klik("od-item-color-1-akhiran-TPG");
+  expect(q("od-item-color-1-teks").value).toBe("Navy 19-4052 TPG");
+  expect(q("od-item-color-1-akhiran")).toBeNull();
+  await isi("od-item-color-1-teks", "186");
+  await klik("od-item-color-1-akhiran-C");
+  expect(pisahWarna(q("od-item-color-1-teks").value)).toEqual({ name: "", pantone_code: "186 C" });
+  await isi("od-item-color-1-teks", "Merah 2 tua");        // angka biasa bukan kode Pantone
+  expect(q("od-item-color-1-akhiran")).toBeNull();
+});
+
+test("rincian: arahan dan catatan internal berjudul sendiri-sendiri", async () => {
+  await pasang(<SpecialOrderInfoPanels order={{ id: "o1", status: "confirmed", items: [{ id: "i1" }], arahan: "lebih tua", notes: "diskon", reference_notes: "" }} />);
+  expect(teks("od-arahan-text")).toBe("lebih tua");
+  expect(teks("od-notes-text")).toBe("diskon");
+  expect(document.body.textContent).toContain("Catatan internal");
+});
+
+test("pembelian: PO yang dikurangi tampil Sebagian dibeli dan sisanya bisa dibeli dari sini", async () => {
+  const butir = { key: "i1", line_no: 1, description: "Kawung", quantity: 100, unit: "yard", quantity_base: 100, base_unit: "yard", status: "partial", sisa_beli: 40, route: "purchase",
+    effective_route: "purchase", source_mode: "supplier", blockers: [], history_docs: [], active_docs: [{ id: "po1", type: "po" }], docs: [{ id: "po1", type: "po", number: "PO-1", quantity: 60, unit: "yard", status: "pending" }] };
+  mockGet.mockResolvedValue({ data: { items: [butir], can: { realize: true, release: true } } });
+  mockPost.mockResolvedValue({ data: { fulfillment: { items: [{ ...butir, status: "realized", sisa_beli: 0 }], can: { realize: true } } } });
+  await pasang(<SpecialOrderFulfillmentPanel order={{ id: "o1", status: "in_production", pricing: { locked: true } }} />);
+  expect(teks("od-ful-status-i1")).toBe("Sebagian dibeli");
+  expect(teks("od-ful-realize-i1")).toBe("Beli sisa 40 yard");
+  await klik("od-ful-realize-i1");
+  expect(mockPost).toHaveBeenCalledWith("/api/special-orders/o1/fulfillment/i1/realize", {});
+  expect(q("od-ful-realize-i1")).toBeNull();
+});
+
+test("daftar: pesanan berjalan yang belum pernah dihitung ditandai, bukan tampak tidak terlambat", async () => {
+  await pasang(<PerkiraanTeks order={{ id: "o9", status: "in_production" }} />);
+  expect(document.body.textContent).toBe("Belum dihitung");
+  await pasang(<PerkiraanTeks order={{ id: "o9", status: "draft" }} />);
+  expect(document.body.textContent).toBe("—");
+});
+
 test("susunPesanan: kain dasar dan motif ACC sekaligus, isian yang tidak tampil tidak ikut", () => {
-  const f = { pelanggan: { id: "c1" }, dibutuhkan: "2099-01-31", alamat: "", catatan: " cepat ", items: [
-    { ...blankItem(), description: "A", request_types: ["printing"], source_template_id: "t1", source_design_id: "d1", fabric_type: "woven", gramasi: "120", quantity: "10,5", unit: "yard" },
+  const f = { pelanggan: { id: "c1" }, dibutuhkan: "2099-01-31", alamat: "", arahan: " lebih tua ", catatan: " cepat ", items: [
+    { ...blankItem(), description: "A", request_types: ["printing"], source_template_id: "t1", source_design_id: "d1", fabric_type: "woven", gramasi: "120", lebar: "90", quantity: "10,5", unit: "yard" },
     { ...blankItem(), description: "B", request_types: ["handfeel"], source_design_id: "d1", gramasi: "180", quantity: "5", warna: [{ color_id: "", teks: "Merah", hex: "" }] }] };
-  const p = susunPesanan(f, false);
+  const p = susunPesanan(f, false, [{ id: "t1", fabric_type: "knit", gramasi: 230, lebar: null }]);
   expect(p.title).toBe("A dan 1 barang lain");
-  expect(p.items[0]).toMatchObject({ source_type: "approved_artwork", source_template_id: "t1", source_design_id: "d1", fabric_type: "", gramasi: null, quantity: 10.5 });
+  expect(p.items[0]).toMatchObject({ source_type: "approved_artwork", source_template_id: "t1", source_design_id: "d1", fabric_type: "", gramasi: null, lebar: 90, quantity: 10.5 });
   expect(p.items[1]).toMatchObject({ source_type: "customer_reference", source_design_id: "", color_targets: [], gramasi: 180 });
 });
 
 const TAHAP = [
   { tahap: "desain", nama: "Desain", pemegang: "Tim Desain", keadaan: "selesai", perkiraan: "2026-12-20", target: "2026-12-22", dokumen: { jenis: "design_request", id: "d1", nomor: "DSR-1" } },
-  { tahap: "sample", nama: "Sample", pemegang: "Bagian R&D", keadaan: "berjalan", perkiraan: "2027-01-04", target: "2027-01-01", terlambat: true, alasan: "menunggu mesin", dokumen: { jenis: "sample", id: "s1", nomor: "SMP-1" } },
+  { tahap: "sample", nama: "Sample", pemegang: "Bagian R&D", keadaan: "berjalan", perkiraan: "2027-01-04", target: "2027-01-01", terlambat: true, sebab: "Pemasok mundur", dokumen: { jenis: "sample", id: "s1", nomor: "SMP-1" } },
   { tahap: "bahan", nama: "Bahan", pemegang: "Pembelian", keadaan: "menunggu", perkiraan: "2027-01-25", target: "2027-01-22", dokumen: {} }];
 const LACAK = { tanggal: "2027-02-01", dibutuhkan: "2027-01-28", lewat_hari: 4, tahap: "sample", nama_tahap: "Sample", pemegang: "Bagian R&D", terlambat: true, barang: [{ id: "i1", tahap: TAHAP }] };
 
@@ -153,7 +246,7 @@ test("layar lacak: perkiraan, tahap dan pemegangnya, tanda merah beserta sebabny
   expect(teks("od-lacak-lewat")).toBe("Perkiraan lewat 4 hari");
   expect(teks("od-lacak-sekarang")).toBe("Sample");
   expect(q("od-tahap-desain").dataset.keadaan).toBe("selesai");
-  expect(teks("od-tahap-sample")).toMatch(/Bagian R&D · SMP-1.*menunggu mesin.*Terlambat 3 hari/);
+  expect(teks("od-tahap-sample")).toMatch(/Bagian R&D · SMP-1.*Pemasok mundur.*Terlambat 3 hari/);
   expect(q("od-tahap-bahan").dataset.terlambat).toBeUndefined();
 });
 
@@ -192,7 +285,7 @@ test("daftar: perkiraan merah bila terlambat, kartu Terlambat menyaring lewat se
   expect(q("m-special-o1")).not.toBeNull();
 });
 
-test("perkiraan divisi: hanya untuk pesanan khusus dan yang berizin; mundur wajib beralasan", async () => {
+test("perkiraan divisi: hanya untuk pesanan khusus dan yang berizin; mundur wajib memilih sebab umum, catatannya internal", async () => {
   const dok = { id: "s1", number: "SMP-1", status: "sent", special_order_id: "od1", target_date: "2099-01-01" };
   await pasang(<PerkiraanSelesai jenis="sample" dok={{ ...dok, special_order_id: "" }} />);
   expect(q("perkiraan-selesai")).toBeNull();
@@ -200,13 +293,15 @@ test("perkiraan divisi: hanya untuk pesanan khusus dan yang berizin; mundur waji
   await pasang(<PerkiraanSelesai jenis="sample" dok={dok} />);
   expect(q("perkiraan-selesai-ubah")).toBeNull();
   mockBoleh.mockImplementation((m, a) => m === "rnd" && a === "submit");
-  mockPatch.mockResolvedValue({ data: { id: "s1", perkiraan_selesai: "2099-01-05", perkiraan_alasan: "menunggu mesin" } });
+  mockPatch.mockResolvedValue({ data: { id: "s1", perkiraan_selesai: "2099-01-05", perkiraan_sebab: "pemasok_mundur" } });
   await pasang(<PerkiraanSelesai jenis="sample" dok={dok} />);
   await klik("perkiraan-selesai-ubah");
   await isi("perkiraan-selesai-isian", "2099-01-05");
   expect(q("perkiraan-selesai-form-submit").disabled).toBe(true);
-  await isi("perkiraan-selesai-alasan", "menunggu mesin");
+  await isi("perkiraan-selesai-alasan", "minta naik harga");
+  expect(q("perkiraan-selesai-form-submit").disabled).toBe(true);   // catatan saja belum cukup: sales membaca pilihannya
+  await pilih("perkiraan-selesai-sebab", "pemasok_mundur");
   await klik("perkiraan-selesai-form-submit");
-  expect(mockPatch).toHaveBeenCalledWith("/api/perkiraan-selesai/sample/s1", { tanggal: "2099-01-05", alasan: "menunggu mesin" });
+  expect(mockPatch).toHaveBeenCalledWith("/api/perkiraan-selesai/sample/s1", { tanggal: "2099-01-05", sebab: "pemasok_mundur", alasan: "minta naik harga" });
   expect(teks("perkiraan-selesai-tanggal")).toContain("2099");
 });

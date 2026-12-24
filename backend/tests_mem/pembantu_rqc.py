@@ -359,7 +359,10 @@ def larik_bertapis():
 
     def update_one(self, filter, update, upsert=False, bypass_document_validation=False, collation=None,
                    array_filters=None, hint=None, session=None, let=None):
-        posisi = any(".$." in j for op, isi in update.items() if op != "$set" for j in isi)
+        def bawaan(op, j):   # `$push` ke unsur yang dipilih `$elemMatch` sudah didukung mongomock apa adanya
+            syarat = filter.get(j.split(".$.", 1)[0])
+            return op == "$push" and isinstance(syarat, dict) and "$elemMatch" in syarat
+        posisi = any(".$." in j and not bawaan(op, j) for op, isi in update.items() if op != "$set" for j in isi)
         doc = self.find_one(filter) if (array_filters or posisi) else None
         if array_filters or (posisi and doc is not None):
             if doc is None:

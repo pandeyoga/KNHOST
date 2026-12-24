@@ -4,10 +4,13 @@
     perilaku bawaan: tenggat hanya bila diisi pembuat).
   * `tugas.lewat_tenggat_beri_tahu` — tugas yang lewat tenggat diberitahukan ke PEMBERI tugas satu kali (O4-3 usul: ya).
   * `tugas.berulang_hari_kerja` — tugas berulang HARIAN tidak dibuat pada Sabtu-Minggu (bawaan: dibuat setiap hari).
+  * `tugas.aturan_otomatis` (G8-B) — tugas yang dibuat dari kejadian dokumen: pemicu, tugas, penerima, tenggat, selesai bila.
 
 Pembaca: `services/todo_service.py` dan `services/todo_berulang_service.py`. Pengubah = izin `settings.manage`.
 """
 from config_registry import E
+from services import tugas_otomatis as _oto
+from services.reminder_policy import permission_options as _izin
 
 _GE = ("global", "entity")
 _P = {"permission": ("settings", "manage"), "bertanggal": False}
@@ -31,3 +34,23 @@ E("tugas.berulang_hari_kerja", group="persetujuan", section="meja-kerja", type="
   impact="Templat harian berhenti membuat tugas di akhir pekan; templat mingguan dan bulanan tidak terpengaruh.",
   example="Menyala → templat \"Setor kas sore\" tidak melahirkan tugas pada Sabtu",
   consumers=("services/todo_berulang_service.py:lahirkan_berulang",), risk="low")
+E(_oto.KUNCI, group="persetujuan", section="meja-kerja", type="table", row_shape="list", default=[dict(b) for b in _oto.BAWAAN],
+  scopes=_GE, **_P,
+  label="Tugas otomatis dari dokumen",
+  help="Satu baris per pemicu: apa tugasnya, siapa yang menerimanya, berapa hari tenggatnya, dan kapan tugasnya selesai. Teks "
+       "tugas boleh memuat {nomor}, {pelanggan}, {gudang}, {tanggal}, dan {alasan}. \"Sales pemilik toko\" dan \"Pemegang "
+       "dokumen\" jatuh ke tim pemegang izin bila orangnya tidak ada atau tidak bisa membuka dokumennya. Pemicu yang tidak "
+       "ditulis memakai aturan grup, lalu bawaan; matikan lewat kolom Aktif.",
+  impact="Tugas muncul di Kotak Kerja penerimanya begitu dokumennya berubah, dan hilang sendiri saat pekerjaannya selesai. "
+         "Aturan yang dimatikan membatalkan tugas otomatisnya yang masih terbuka.",
+  example="Pesanan disahkan → \"Ambil barang {nomor}\" untuk tim gudang asal, tenggat 1 hari, selesai saat roll terakhir diambil",
+  columns=({"name": "pemicu", "label": "Pemicu", "type": "enum", "options": _oto.pilihan_pemicu(), "width": "minmax(0,1.5fr)"},
+           {"name": "tugas", "label": "Tugas", "type": "text", "default": "Tindak lanjuti {nomor}", "width": "minmax(0,1.4fr)"},
+           {"name": "penerima", "label": "Penerima", "type": "enum", "default": _oto.TIM,
+            "options": [{"value": k, "label": v} for k, v in _oto.PENERIMA_LABEL.items()], "width": "minmax(0,1fr)"},
+           {"name": "izin", "label": "Izin tim", "type": "enum", "default": "task.create", "options": _izin(), "width": "minmax(0,1fr)"},
+           {"name": "tenggat_hari", "label": "Tenggat (hari)", "type": "int", "default": 2, "width": "96px"},
+           {"name": "selesai_bila", "label": "Selesai bila", "type": "enum", "default": _oto.OTOMATIS,
+            "options": [{"value": k, "label": v} for k, v in _oto.SELESAI_LABEL.items()], "width": "minmax(0,1.2fr)"},
+           {"name": "aktif", "label": "Aktif", "type": "bool", "default": True, "width": "48px"}),
+  consumers=("services/tugas_otomatis.py:aturan_untuk",), risk="low")

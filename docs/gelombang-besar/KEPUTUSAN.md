@@ -48,3 +48,4 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 | Cadangan di luar server | Lokasi salinan dan jam pengerjaan di server (D10) | Skrip dan petunjuk disiapkan, tidak dijalankan |
 | Data pribadi | Siapa yang boleh melihat rekening, NIK, KTP pengambil barang (D11, D12) | Hanya aturan yang sudah tertulis yang ditegakkan |
 | Data produksi | Menghitung data yang telanjur salah (D19) | Kueri baca disiapkan, dijalankan pemilik |
+| Nama pelanggan di surat sample | Bolehkah pemasok melihat nama pelanggan Anda di surat permintaan sample? | Tetap tercetak seperti selama ini |

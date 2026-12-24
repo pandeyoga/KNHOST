@@ -26,9 +26,21 @@ const LAYAR_JENIS = { ringkasan_mutasi_otomatis: "finance-desk" };
 // Kas & Bank 4 (Tugas 4a) — tenggat LPJ uang muka (H-1 / lewat) → rincian PD-nya (`ref` = `<id PD>:<h-1|lewat>`).
 const JENIS_PENGAJUAN_KAS = { kas_keluar_diajukan: "cash_out_request", kas_keluar_diputus: "cash_out_request",
   opname_kas_menunggu: "cash_count", opname_kas_diputus: "cash_count", lpj_uang_muka_tenggat: "cash_advance" };
+// Kotak Kerja (G8-B) — kabar tugas (`todo_*`, `ref` memuat id tugasnya) membuka jendela tugasnya; disebut di obrolan (`obrolan_sebut`)
+// membuka tempat obrolannya: Jejak Dokumen, tugas, atau kanal (`ref` = `obrolan:<tipe>:<id>:<penerima>`).
+const ID_TUGAS = /(?:^|:)(tdo_[0-9a-f]+)(?::|#|$)/;
+function ruangKerja(n) {
+  const [, tipe, id] = /^obrolan:([a-z_]+):([^:#]+)/.exec(n?.ref || "") || [];
+  if (n?.type === "obrolan_sebut" && id && tipe !== "tugas" && tipe !== "kanal") return { view: "doc-trace", nav_id: "document-center", trace: { docType: tipe, docId: id } };
+  if (n?.type === "obrolan_sebut" && tipe === "kanal") return { view: "my-desk", nav_id: "my-desk", focus_type: "kerja_kanal", focus_id: id };
+  const tugas = /^(?:todo_|obrolan_sebut)/.test(n?.type || "") && ID_TUGAS.exec(n?.ref || "");
+  return tugas ? { view: "my-desk", nav_id: "my-desk", focus_type: "todo_task", focus_id: tugas[1] } : null;
+}
 const idDariRef = (ref) => String(ref || "").split("#", 1)[0].split(":", 1)[0];
 
 export function notifDocTarget(n) {
+  const kerja = ruangKerja(n);
+  if (kerja) return { link: kerja };
   if (!n?.doc && LAYAR_JENIS[n?.type]) return { link: { view: LAYAR_JENIS[n.type] } };
   let d = n?.doc;
   if (!d && typeof n?.link === "string") {

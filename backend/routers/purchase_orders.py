@@ -879,7 +879,9 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
     assert_entity_access(_po, "purchase_orders", await entity_ctx(request))   # KN-E46
     result = await amend_po_service(po_id, payload, actor)
     updated = result["po"]
+    from services.pr_sourcing_service import samakan_realisasi_po
     from services.special_order_perkiraan import segarkan_dokumen
+    await samakan_realisasi_po(po_id, actor_name=actor["name"])   # G6-A — jumlahnya berubah → sisa PR-nya ikut terbuka/tertutup
     await segarkan_dokumen(updated)   # G6-A — tanggal kirim PO berubah → perkiraan pesanan khususnya ikut
     from services import po_variance_task_service as _pvt
     await _pvt.close_amendment_tasks(po_id, actor["name"])  # W2-REQ-06
@@ -1104,6 +1106,8 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
         await prs.release_po_realizations(po_id, actor_name=actor["name"], reason=reason, event="ditolak")
     except Exception as exc:  # noqa: BLE001
         logger.warning("[reject_po] PR tidak dilepas: %s", exc)
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(updated)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
     try:
         from services.notification_service import resolve_action
         await resolve_action("po_approve", po_id, outcome="ditolak", actor=actor["name"])

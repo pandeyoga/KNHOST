@@ -29,11 +29,11 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | ditinjau ulang | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | jalan | |
 | G5-D | 5 | Siap data besar | jalan | |
-| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | diperbaiki sesudah ditinjau | [hasil](hasil/G6-A.md) |
+| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | ditinjau ulang | [hasil](hasil/G6-A.md) |
 | G6-B | 6 | Koreksi pesanan satu pintu | diperbaiki sesudah ditinjau | [hasil](hasil/G6-B.md) |
 | G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
-| G7-T | 7 | Tahan mati di tengah transaksi | ditinjau | [hasil](hasil/G7-T.md) |
+| G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | antre | |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |
 | G7-L3 | 7 | Layar gudang dan logistik | antre | |
@@ -42,6 +42,6 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | tergabung | [hasil](hasil/G7-L7.md) |
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
-| G8-B | 8 | WorkHub | jalan | |
+| G8-B | 8 | WorkHub | ditinjau | [hasil](hasil/G8-B.md) |
 | G9-A | 9 | Foto dan berkas besar bisa disimpan di Cloudflare R2 (mati sampai kunci diisi) | jalan | |
 | X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | antre | |

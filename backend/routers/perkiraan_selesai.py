@@ -21,7 +21,8 @@ IZIN = {"desain": (("design_request", "deliver"), ("design_request", "assign")),
 
 class PerkiraanIn(BaseModel):
     tanggal: str = Field(..., max_length=32)
-    alasan: str = Field("", max_length=300)
+    sebab: str = Field("", max_length=40, description="Pilihan sebab umum (`special_order_perkiraan.SEBAB`) — dibaca sales")
+    alasan: str = Field("", max_length=300, description="Catatan bebas — hanya di riwayat dokumennya")
 
 
 @router.patch("/perkiraan-selesai/{jenis}/{dok_id}")
@@ -44,9 +45,10 @@ async def isi(jenis: str, dok_id: str, payload: PerkiraanIn, request: Request) -
     if dok.get("status") in svc.TUTUP[jenis]:
         raise HTTPException(status_code=409, detail="Pekerjaan ini sudah selesai atau dibatalkan, jadi perkiraannya tidak bisa diubah.")
     try:
-        hasil = await svc.isi_perkiraan(jenis, dok, payload.tanggal, payload.alasan, actor)
+        hasil = await svc.isi_perkiraan(jenis, dok, payload.tanggal, payload.alasan, actor, payload.sebab)
     except svc.PerkiraanError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "perkiraan_selesai", koleksi, dok_id,
-                {"tanggal": hasil["perkiraan_selesai"], "sebelumnya": dok.get("perkiraan_selesai", "")}, reason=payload.alasan)
+                {"tanggal": hasil["perkiraan_selesai"], "sebelumnya": dok.get("perkiraan_selesai", ""), "sebab": hasil["perkiraan_sebab"]},
+                reason=payload.alasan)
     return hasil

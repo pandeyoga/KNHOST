@@ -8,7 +8,7 @@
  */
 import { docStatusLabel, hasDocStatusLabel } from "../../utils/docStatus";
 
-const FLOW_LABEL = { inbound: "Terima barang", outbound: "Kirim barang", sample_cut: "Potong sample" };
+export const FLOW_LABEL = { inbound: "Terima barang", outbound: "Kirim barang", sample_cut: "Potong sample" };
 // Sama dengan `DSR_TARGET_LABEL` (features/design/designRequestsApi.js) — jenis target permintaan desain.
 const TARGET_LABEL = { motif: "Motif", pattern: "Pattern / Pola", artwork: "Artwork Printing" };
 const CODE = /^[a-z][a-z_]*$/;
@@ -59,7 +59,7 @@ function rapikanBaris(r, queueId) {
     // Judul = pihaknya, tombol = pekerjaannya; keterangan (nilai, tahap) tetap utuh di jendela rincian.
     const pihak = String(subtitle || "").split(" · ")[0];
     const adaPihak = pihak && !/^(tahap|status):/.test(pihak);
-    return { ...base, title: adaPihak ? pihak : kerja, _judulUtuh: adaPihak ? `${pihak} · ${kerja}` : kerja,
+    return { ...base, title: adaPihak ? pihak : kerja, _kerja: kerja, _judulUtuh: adaPihak ? `${pihak} · ${kerja}` : kerja,
       action: !r.action || r.action === "Buka" ? kerja : r.action };
   }
   if (r.ref_type === "warehouse_transfer") return { ...base, title: ruteGudang(title), _judulUtuh: title };

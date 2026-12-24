@@ -3064,6 +3064,10 @@
    "pengingat-dokumen",
    "meja-kerja"
   ],
+  "tugas.aturan_otomatis": [
+   "pengingat-dokumen",
+   "meja-kerja"
+  ],
   "tagihan_biaya.aktif": [
    "pembelian",
    "tagihan-biaya"

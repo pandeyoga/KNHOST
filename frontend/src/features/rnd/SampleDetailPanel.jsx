@@ -208,7 +208,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
       )}>
         <p data-testid="sample-detail-brief" className="whitespace-pre-wrap text-fs-14">{sample.brief || <span className="text-kn-text-2">Belum ada keterangan untuk pemasok.</span>}</p>
         {(sample.order_briefs || []).some((b) => (b.notes || []).some((n) => n.internal)) && (
-          <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="sample-detail-brief-internal">"Catatan pesanan" hanya untuk orang dalam, tidak tercetak di surat ke pemasok.</p>
+          <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="sample-detail-brief-internal">"Catatan internal" hanya untuk orang dalam, tidak tercetak di surat ke pemasok.</p>
         )}
         <WantedColors colors={sampleColors(sample)} testId="sample-detail-color" className="mt-2" />
         <div className="mt-2 empty:hidden"><OrderBriefPhotos briefs={sample.order_briefs} testId="sample-order-photos" fileUrl={(id) => `${API}/rnd/samples/${sample.id}/order-references/${id}`} /></div>

@@ -363,9 +363,10 @@ PROFILE_HOME = ("hr-my-profile", "hr-my-profile")
 HOME_CHOICES: List[Dict[str, Any]] = [
     {"view": "hr-my-profile", "nav_id": "hr-my-profile", "label": "Profil Saya", "requires": None},
     # G3-A (06-D1) — Meja Saya: kategori kerja (tata letak bawaan) ATAU izin kerja satu antrean Meja Saya (meja dirakit),
-    # predikat yang sama dengan router `/desks/me` dan menu `my-desk` (`desk_queue_access.boleh_rakit`).
-    {"view": "my-desk", "nav_id": "my-desk", "label": "Meja Saya", "requires": None, "or_category": True,
-     "requires_alt": tuple(tuple(tuple(p) for p in alt) for alt in _dqa.syarat_rakit_json())},
+    # predikat yang sama dengan router `/desks/me` dan menu `my-desk` (`desk_queue_access.boleh_rakit`). G8-B — layarnya kini
+    # Kotak Kerja: izin Lihat tugas saja juga cukup (`GET /api/kerja/kotak`).
+    {"view": "my-desk", "nav_id": "my-desk", "label": "Kotak Kerja", "requires": None, "or_category": True,
+     "requires_alt": ((("task", "view"),), *(tuple(tuple(p) for p in alt) for alt in _dqa.syarat_rakit_json()))},
     {"view": "sales-home", "nav_id": "home", "label": "Performa Saya", "requires": ("order", "view")},
     {"view": "manager-home", "nav_id": "home", "label": "Beranda Manajer", "requires": ("manager_home", "view")},
     {"view": "admin-home", "nav_id": "home", "label": "Beranda Admin", "requires": ("manager_home", "view")},
@@ -485,11 +486,12 @@ def apply_traits(overrides: Optional[Dict[str, Dict[str, Any]]],
         # PR-T5 — menu `home` & `my-desk` peran kustom tidak dimiliki modul: mengikuti sifat peran (halaman awal
         # ber-menu `home`; kategori kerja terisi). Ditulis ke overlay menu `nav` supaya tidak sekadar ikut peran dasar.
         # G3-A (06-D1) — `my-desk` juga bila peran memegang izin kerja satu antrean Meja Saya (meja dirakit dari izin;
-        # predikat yang sama dengan router `/desks/me`).
+        # predikat yang sama dengan router `/desks/me`). G8-B — atau izin Lihat tugas: Kotak Kerja memuat tugasnya.
         nav = entry.get("nav") if entry.get("custom") else None
         if isinstance(nav, dict):
             add, rem = set(nav.get("add") or []), set(nav.get("remove") or [])
-            meja = bool(entry["kategori_kerja"]) or _dqa.boleh_rakit((matrix or {}).get(rid) or {})
+            izin = (matrix or {}).get(rid) or {}
+            meja = bool(entry["kategori_kerja"]) or "view" in (izin.get("task") or []) or _dqa.boleh_rakit(izin)
             for nid, on in (("home", entry["home_nav_id"] == "home"), ("my-desk", meja)):
                 (add if on else rem).add(nid)
                 (rem if on else add).discard(nid)

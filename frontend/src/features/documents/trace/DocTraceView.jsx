@@ -19,6 +19,7 @@ import { notifySuccess } from "../../../utils/feedback";
 import { formatCurrency } from "../../../utils/formatters";
 import { ranahDokumen } from "../../../utils/statusVocab";
 import { openConfig } from "../../settings/config/configDeepLink";
+import Obrolan from "../../kerja/Obrolan";
 import RiwayatDokumen from "./RiwayatDokumen";
 import TraceBackfill from "./TraceBackfill";
 import TraceGraph from "./TraceGraph";
@@ -149,6 +150,7 @@ export default function DocTraceView({ currentUser, selectedEntity, anchor, anch
               <TraceGraph trace={trace} onAnchor={buka}
                 onOpen={(n) => onOpenDocument && onOpenDocument({ ...n.link, from_trace: { docType: cur.docType, docId: cur.docId, number: nomor } })} />
               <RiwayatDokumen key={a.key} docType={a.doc_type || cur.docType} docId={a.doc_id || cur.docId} />
+              <div className="mt-3"><Obrolan key={a.key} tipe={a.doc_type || cur.docType} id={a.doc_id || cur.docId} judul="Obrolan dokumen ini" /></div>
               <p className="mt-3 text-fs-12 text-kn-text-2" data-testid="trace-public-url">QR pada dokumen cetak membuka jejak ini.</p>
             </div>
           )}
