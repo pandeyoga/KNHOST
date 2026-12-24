@@ -1,19 +1,22 @@
 /**
- * DesignDetailPage — halaman satu desain: stepper siklus hidup, kotak progres ronde (Pengajuan awal → Revisi N → ACC → Final),
- * aksi sesuai peran, tab Ringkasan · Ronde & Nilai · Final (warna + mockup) · Timeline · Umpan Balik · Referensi.
+ * DesignDetailPage — halaman satu desain: kepala (kode, status, tahap, tindakan), lalu tab Ringkasan (ronde + keterangan) ·
+ * Berkas final · Proofing · Kepemilikan · Riwayat · Percakapan · Referensi.
  *
- * Fase 3 · P6 (D-09) — isi unik galeri showcase lama (`DesignShowcaseModal`): kepemilikan white/customer label,
- * klaim pelanggan, data pemakaian & tautan desain → induk kini tab **Kepemilikan & Pemakaian** di sini (desain ACC),
- * sehingga mode Galeri dan Master membuka rincian yang sama.
+ * Fase 3 · P6 (D-09) — kepemilikan white/customer label, klaim pelanggan, pemakaian & tautan desain → induk ada di tab
+ * Kepemilikan (desain ACC), sehingga mode Galeri dan daftar membuka rincian yang sama.
  */
 import DesignImage from "./DesignImage";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Pencil, RefreshCw } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import Button from "../../../components/Button";
+import StatusBadge from "../../../components/StatusBadge";
 import PageTabs from "../../../components/PageTabs";
 import ErrorNotice from "../../../components/ErrorNotice";
 import OkNotice from "../../../components/OkNotice";
 import { getDesign, patchDesign, studioMeta } from "../rndApi";
-import { DESIGN_LIFECYCLE_STEPS, DESIGN_STATUS_META, errMsg, fmtScore } from "../rndMeta";
+import { formatDateTime } from "../../../utils/formatters";
+import { Bagian, DaftarNilai, Tahapan } from "../../purchasing/daftarBagian";
+import { DESIGN_LIFECYCLE_STEPS, DESIGN_STATUS_META, errMsg, fmtScore, nadaPil, PROOFING_STATE_META } from "../rndMeta";
 import DesignFormModal from "../DesignFormModal";
 import LifecycleActions from "./LifecycleActions";
 import RoundsTimeline from "./RoundsTimeline";
@@ -23,16 +26,13 @@ import FeedbackThread from "./FeedbackThread";
 import FilesPanel from "./FilesPanel";
 import FinalPanel from "./FinalPanel";
 import ProductPicker from "./ProductPicker";
-import RoundsProgress, { RoundBadge } from "./RoundsProgress";
-import { ScoreBadge } from "./ScoreInput";
-import { HoldBadge, OriginBadge, ProofingBadge } from "./DesignBadges";
 import { can } from "../../../config/roles";
 import DesignOwnershipPanel from "../../hr/DesignOwnershipPanel";
 import { ACC_STATUSES } from "./designFilters";
 
 const TABS = [
-  ["summary", "Ringkasan"], ["final", "Final: Mockup & File Asli"],
-  ["proofing", "Proofing R&D"], ["ownership", "Kepemilikan & Pemakaian"], ["history", "Riwayat"], ["feedback", "Umpan Balik"], ["refs", "Referensi"],
+  ["summary", "Ringkasan"], ["final", "Berkas final"], ["proofing", "Proofing"], ["ownership", "Kepemilikan dan pemakaian"],
+  ["refs", "Referensi"], ["feedback", "Percakapan"], ["history", "Riwayat"],
 ];
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -71,149 +71,65 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
     );
   }
   const st = DESIGN_STATUS_META[d.status] || DESIGN_STATUS_META.draft;
-  const stepIdx = d.status === "revision" ? 1 : DESIGN_LIFECYCLE_STEPS.findIndex((s) => s.key === d.status);
+  const stepIdx = d.status === "revision" ? 1 : ["archived", "retired"].includes(d.status) ? DESIGN_LIFECYCLE_STEPS.length : DESIGN_LIFECYCLE_STEPS.findIndex((x) => x.key === d.status);
   const minAcc = meta?.code?.acc_min_score ?? 1.5;
   const cover = (d.files || []).find((f) => (f.kind || "artwork") === "artwork" && (f.version || 1) === d.version)
     || (d.files || []).find((f) => (f.kind || "artwork") === "artwork");
   const uploadOpen = canEdit && ["draft", "revision"].includes(d.status);
   const canEditHead = canEdit && !["archived", "retired", "active"].includes(d.status);
-  const patternName = d.category_name || d.category_code;
-  const designCatName = d.design_category_name || d.design_category_code;
-  const metaParts = [
-    patternName && ["pattern", <>Pattern <b>{patternName}</b></>],
-    designCatName && ["design", <>Design <b>{designCatName}</b></>],
-    d.created_by && ["by", <>desainer <b>{d.created_by}</b></>],
-    d.final_score !== null && d.final_score !== undefined && ["score", <>nilai ACC final <b>{fmtScore(d.final_score)}</b> ({d.rounds?.find((r) => r.version === d.approved_version)?.label || `v${d.approved_version}`})</>],
-  ].filter(Boolean);
-
+  const arsip = ["archived", "retired"].includes(d.status);
+  const langkah = [...DESIGN_LIFECYCLE_STEPS.map((x, i) => (d.status === "revision" && i === 1 ? { ...x, label: "Perlu revisi" } : x)), ...(arsip ? [{ key: "archived", label: "Diarsipkan" }] : [])];
+  const kapan = (iso) => (iso ? formatDateTime(iso) : "—");
   return (
-    <div data-testid="design-detail-page" className="space-y-3">
+    <div data-testid="design-detail-page" className="grid gap-4">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="design-detail-error" />
       <OkNotice message={ok} onDismiss={() => setOk("")} testId="design-detail-ok" />
 
-      <div className="section-card">
-        <div className="section-body">
-          {/* UAT 24 Okt (audit UI tahap 2) — G5-07: kepala bertata letak HP. Dulu 3 kolom dalam satu baris flex-wrap
-              → di 390 px kode "DSN-GEN-001" pecah per huruf & tertutup tombol ⟳/Ubah, metadata satu kata per baris.
-              Sekarang < 640 px: tombol kembali + aksi kecil di baris atas, info selebar layar, aksi siklus di bawah. */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-            <div className="flex items-center justify-between gap-2 sm:contents">
-              <button className="secondary-button !py-1.5 sm:order-1" onClick={onBack} data-testid="design-detail-back"><ArrowLeft size={13} /> Daftar</button>
-              <div className="flex gap-1.5 sm:hidden">
-                <button className="secondary-button !py-1.5" onClick={load} title="Muat ulang" aria-label="Muat ulang" data-testid="design-detail-refresh-m"><RefreshCw size={13} /></button>
-                {canEditHead && (
-                  <button className="secondary-button !py-1.5 text-fs-12" onClick={() => setEdit(true)} data-testid="design-detail-edit-m"><Pencil size={13} /> Ubah</button>
-                )}
-              </div>
-            </div>
-            <div className="flex min-w-0 flex-1 items-start gap-3 sm:order-2">
-              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-kn-divider bg-kn-neutral-soft sm:h-20 sm:w-20">
-                {cover ? <DesignImage src={`${API}/api/design-gallery/${d.id}/files/${cover.id}`} alt={d.title} className="h-full w-full object-cover" />
-                  : <span className="flex h-full items-center justify-center text-fs-12 text-kn-text-2">tanpa berkas</span>}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="whitespace-nowrap font-mono text-fs-16 font-bold" data-testid="design-detail-code">{d.code}</h2>
-                  {/* G5-68: satu lencana status di kepala; ronde hanya bila sudah ada revisi (progres ronde ada di bawah),
-                      nilai tanpa label "ACC" kedua. */}
-                  {(d.revision_count || 0) > 0 && <RoundBadge design={d} testId="design-detail-round" />}
-                  <span className={`status-pill ${st.cls}`} data-testid="design-detail-status">{st.label}</span>
-                  <HoldBadge design={d} size="lg" testId="design-detail-hold" />
-                  <OriginBadge design={d} size="lg" testId="design-detail-origin" />
-                  <ProofingBadge design={d} size="lg" testId="design-detail-proofing" />
-                  {d.final_score !== null && d.final_score !== undefined && <ScoreBadge value={d.final_score} testId="design-detail-score" />}
-                </div>
-                <p className="text-fs-13 font-semibold" data-testid="design-detail-title">{d.title}</p>
-                {(d.special_order_number || d.parent_design_id) && (
-                  <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid="design-detail-origin-ref">
-                    {d.special_order_number && <>Pesanan khusus <b>{d.special_order_number}</b></>}
-                    {d.special_order_number && d.parent_design_id && " · "}
-                    {d.parent_design_id && <>induk desain <b>{d.parent_design_code || d.parent_design_id}</b></>}
-                  </p>
-                )}
-                {d.request_number && (
-                  <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="design-detail-request">
-                    Dari permintaan {d.request_number} — status permintaan mengikuti desain ini
-                  </p>
-                )}
-                {/* G5-68: bagian kosong disembunyikan (dulu "Pattern — · Design — · desainer …"). */}
-                {metaParts.length > 0 && (
-                  <p className="text-fs-12 text-kn-text-2" data-testid="design-detail-meta">
-                    {metaParts.map(([k, node], i) => <span key={k}>{i > 0 && " · "}{node}</span>)}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-col gap-2 sm:order-3 sm:items-end">
-              <div className="hidden gap-1.5 sm:flex">
-                <button className="secondary-button !py-1.5" onClick={load} title="Muat ulang" aria-label="Muat ulang" data-testid="design-detail-refresh"><RefreshCw size={13} /></button>
-                {canEditHead && (
-                  <button className="secondary-button !py-1.5 text-fs-12" onClick={() => setEdit(true)} data-testid="design-detail-edit"><Pencil size={13} /> Ubah</button>
-                )}
-              </div>
-              <LifecycleActions design={d} canAssess={canAssess} canEdit={canEdit} canHold={canHold} canRelease={canRelease} minAcc={minAcc} onDone={done} onError={fail} />
-            </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button icon={ArrowLeft} jenis="teks" testId="design-detail-back" onClick={onBack}>Semua desain</Button>
+        <span className="flex flex-wrap items-center gap-2">
+          {canEditHead && <Button testId="design-detail-edit" onClick={() => setEdit(true)}>Ubah</Button>}
+          <LifecycleActions design={d} canAssess={canAssess} canEdit={canEdit} canHold={canHold} canRelease={canRelease} minAcc={minAcc} onDone={done} onError={fail} />
+        </span>
+      </div>
+
+      <div className="flex items-start gap-4">
+        <div className="h-20 w-20 shrink-0 overflow-hidden rounded-md border border-kn-divider bg-kn-neutral-soft">
+          {cover ? <DesignImage src={`${API}/api/design-gallery/${d.id}/files/${cover.id}`} alt={d.title} className="h-full w-full object-cover" />
+            : <span className="flex h-full items-center justify-center px-1 text-center text-fs-12 text-kn-text-2">Belum ada berkas</span>}
+        </div>
+        <div className="grid min-w-0 flex-1 gap-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="text-fs-16 font-semibold" data-testid="design-detail-code">{d.code}</h2>
+            <StatusBadge tone={nadaPil(st.cls)} label={st.label} testId="design-detail-status" />
+            {d.on_hold && <StatusBadge tone="warning" label="Ditahan" testId="design-detail-hold" />}
           </div>
-
-          {d.on_hold && (
-            <div className="mt-3 rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text" data-testid="design-detail-hold-banner">
-              <b>DITAHAN</b> sejak {d.hold?.at ? new Date(d.hold.at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "—"} oleh <b>{d.hold?.by}</b> — “{d.hold?.reason}”.
-              Desain ini <b>tidak bisa masuk proofing R&amp;D</b> dan tidak bisa diaktifkan sampai penahanan dilepas.
-            </div>
-          )}
-
-          <ol className="mt-3 flex items-center gap-1 overflow-x-auto" data-testid="design-lifecycle-stepper">
-            {DESIGN_LIFECYCLE_STEPS.map((s, i) => {
-              const state = d.status === "revision" && i === 1 ? "warn" : i < stepIdx ? "done" : i === stepIdx ? "cur" : "todo";
-              const cls = { done: "bg-kn-success-solid text-white", cur: "bg-kn-action text-white", warn: "bg-kn-danger text-white", todo: "bg-kn-neutral-soft text-kn-text-2" }[state];
-              return (
-                <li key={s.key} className="flex items-center gap-1" data-testid={`design-step-${s.key}`}>
-                  <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-fs-12 font-semibold ${cls}`}>
-                    {i + 1}. {state === "warn" ? "Perlu Revisi" : s.label}
-                  </span>
-                  {i < DESIGN_LIFECYCLE_STEPS.length - 1 && <span className="h-px w-4 bg-kn-divider" />}
-                </li>
-              );
-            })}
-            {["archived", "retired"].includes(d.status) && <li className="rounded-full bg-kn-text-2 px-2.5 py-1 text-fs-12 font-semibold text-white">Diarsipkan</li>}
-          </ol>
-
-          <div className="mt-3">
-            <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Progres ronde · {d.revision_count || 0}× revisi</p>
-            <RoundsProgress design={d} />
-          </div>
-          {d.status === "revision" && d.reject_reason && (
-            <div className="mt-2 rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text" data-testid="design-detail-revision-note">
-              <b>Catatan revisi penilai:</b> {d.reject_reason} — unggah hasil revisi di bawah, lalu <b>Ajukan</b>.
-            </div>
-          )}
+          <p className="text-fs-14" data-testid="design-detail-title">{d.title}</p>
+          <p className="text-fs-14 text-kn-text-2" data-testid="design-detail-origin-ref">
+            {[d.origin_label || "Desain internal", d.special_order_number && `pesanan khusus ${d.special_order_number}`, d.request_number && `permintaan ${d.request_number}`,
+              d.parent_design_id && `turunan ${d.parent_design_code || d.parent_design_id}`].filter(Boolean).join(", ")}
+          </p>
+          <Tahapan testId="design-lifecycle-stepper" awalan="design-step" langkah={langkah} kini={stepIdx} />
         </div>
       </div>
 
-      <div className="section-card section-pad">
-        {/* G5-07 / Fase 4 · R4 — tab = PageTabs baku (dulu tombol garis-bawah ungu buatan sendiri): satu baris bergulir
-            di HP, tab aktif digulir ke pandangan; testid `design-tab-*` tetap. */}
-        <PageTabs testId="design-detail-tabs" value={tab} onChange={setTab} ariaLabel="Rincian desain" className="!mb-0 px-3 pt-1"
-          tabs={TABS.filter(([k]) => k !== "ownership" || ACC_STATUSES.includes(d.status)).map(([k, l]) => ({
-            key: k, testId: `design-tab-${k}`,
-            label: k === "final" && d.status === "approved"
-              ? <>{l} <span className="ml-1 rounded-full bg-kn-danger px-1.5 text-fs-12 text-white">wajib</span></> : l,
-            count: k === "feedback" ? d.feedback_count : k === "proofing" ? (d.proofing?.samples?.length || 0)
-              : k === "history" ? (d.timeline || []).length : undefined,
-          }))} />
-        <div className="section-body">
-          {tab === "summary" && <Summary d={d} canEdit={uploadOpen} canAssess={canAssess} canPaper={canPaper} onDone={done} onError={fail} />}
-          {tab === "final" && <FinalPanel design={d} canEdit={canEdit} onDone={done} onError={fail} />}
-          {tab === "proofing" && <ProofingPanel design={d} />}
-          {tab === "ownership" && (
-            <div data-testid="design-ownership-tab">
-              <DesignOwnershipPanel d={d} currentUser={currentUser} onChanged={() => done("")} />
-            </div>
-          )}
-          {tab === "history" && <HistoryPanel design={d} />}
-          {tab === "feedback" && <FeedbackThread design={d} currentUser={currentUser} canWrite={canEdit} onDone={done} onError={fail} />}
-          {tab === "refs" && <FilesPanel design={d} kind="reference" canEdit={canEdit} onDone={done} onError={fail} />}
-        </div>
+      {d.on_hold && <p className="notice-bar warning" data-testid="design-detail-hold-banner"><span>Ditahan {d.hold?.by} sejak {kapan(d.hold?.at)}: {d.hold?.reason}. Selama ditahan, desain tidak bisa masuk proofing dan tidak bisa diaktifkan.</span></p>}
+      {d.status === "revision" && d.reject_reason && <p className="notice-bar warning" data-testid="design-detail-revision-note"><span>Diminta revisi: {d.reject_reason}. Unggah hasil revisinya, lalu tekan Ajukan.</span></p>}
+
+      {/* G5-07 / Fase 4 · R4 — tab = PageTabs baku; testid `design-tab-*` tetap. */}
+      <PageTabs testId="design-detail-tabs" value={tab} onChange={setTab} ariaLabel="Rincian desain" className="!mb-0"
+        tabs={TABS.filter(([k]) => k !== "ownership" || ACC_STATUSES.includes(d.status)).map(([k, l]) => ({
+          key: k, testId: `design-tab-${k}`, label: l,
+          count: { feedback: d.feedback_count, proofing: d.proofing?.samples?.length, refs: (d.files || []).filter((f) => f.kind === "reference").length }[k] || undefined,
+        }))} />
+      <div>
+        {tab === "summary" && <Summary d={d} canEdit={uploadOpen} canAssess={canAssess} canPaper={canPaper} onDone={done} onError={fail} />}
+        {tab === "final" && <FinalPanel design={d} canEdit={canEdit} onDone={done} onError={fail} />}
+        {tab === "proofing" && <ProofingPanel design={d} />}
+        {tab === "ownership" && <div data-testid="design-ownership-tab"><DesignOwnershipPanel d={d} currentUser={currentUser} onChanged={() => done("")} /></div>}
+        {tab === "history" && <HistoryPanel design={d} />}
+        {tab === "feedback" && <FeedbackThread design={d} currentUser={currentUser} canWrite={canEdit} onDone={done} onError={fail} />}
+        {tab === "refs" && <FilesPanel design={d} kind="reference" canEdit={canEdit} onDone={done} onError={fail} />}
       </div>
 
       {edit && (
@@ -224,76 +140,57 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
   );
 }
 
+/** Tab Ringkasan: ronde di kiri, keterangan tetap di kanan. */
 function Summary({ d, canEdit, canAssess, canPaper, onDone, onError }) {
   const [editProd, setEditProd] = useState(false);
   const [prods, setProds] = useState(d.recommended_products || []);
+  const [sibuk, setSibuk] = useState(false);
   const saveProds = async () => {
-    try { await patchDesign(d.id, { recommended_product_ids: prods.map((p) => p.id) }); setEditProd(false); onDone?.("Peruntukan produk disimpan."); }
-    catch (e) { onError?.(errMsg(e, "Gagal menyimpan peruntukan produk.")); }
+    setSibuk(true);
+    try { await patchDesign(d.id, { recommended_product_ids: prods.map((p) => p.id) }); setEditProd(false); onDone?.("Peruntukan barang disimpan."); }
+    catch (e) { onError?.(errMsg(e, "Peruntukan barang belum tersimpan.")); }
+    setSibuk(false);
   };
   const accDone = ["approved", "final_submitted", "active"].includes(d.status);
+  const barang = d.recommended_products || [];
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <div className="space-y-3 lg:col-span-2">
-        <div>
-          <p className="mb-2 text-fs-12 font-bold text-kn-text-2">Perjalanan ronde · {d.revision_count || 0}× revisi · nilai diberikan sekali saat ACC</p>
-          <RoundsTimeline design={d} canEdit={canEdit} canPaper={canPaper} onDone={onDone} onError={onError} />
-        </div>
-        <div>
-          <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Cerita / catatan</p>
-          <p className="whitespace-pre-wrap text-fs-12 text-kn-neutral" data-testid="design-detail-story">{d.story || "—"}</p>
-        </div>
-      </div>
-      <div className="space-y-3 text-fs-12">
-        <Info label="Peruntukan produk (ditetapkan penilai saat ACC)">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <Bagian judul="Ronde">
+        <RoundsTimeline design={d} canEdit={canEdit} canPaper={canPaper} onDone={onDone} onError={onError} />
+      </Bagian>
+      <div className="grid content-start gap-5">
+        <Bagian judul="Keterangan" testId="design-detail-meta">
+          <DaftarNilai kolom={1} isi={[
+            ["Desainer", d.created_by || "—"],
+            ["Pattern", d.category_name || d.category_code || "—"],
+            ["Design", d.design_category_name || d.design_category_code || "—"],
+            ["Lini", d.line_code || "Semua lini"],
+            ["Tag", (d.tags || []).join(", ") || "—", "design-detail-tags"],
+            accDone && ["Nilai akhir", d.final_score !== null && d.final_score !== undefined ? `${fmtScore(d.final_score)} dari 2` : "—", "design-detail-score"],
+            ["Revisi", d.revision_count ? `${d.revision_count} kali` : "Belum pernah", "design-detail-round"],
+            ["Proofing", (PROOFING_STATE_META[d.proofing?.state] || PROOFING_STATE_META.none).label, "design-detail-proofing"],
+            d.repeat_cm && ["Repeat", `${d.repeat_cm} cm`],
+            Number(d.screen_count) > 0 && ["Screen", d.screen_count],
+          ].filter(Boolean)} />
+          {d.story && <p className="mt-2 whitespace-pre-wrap text-fs-14" data-testid="design-detail-story">{d.story}</p>}
+        </Bagian>
+        <Bagian judul="Peruntukan barang" kanan={canAssess && accDone && !editProd && (
+          <Button kecil testId="design-detail-products-edit" onClick={() => { setProds(barang); setEditProd(true); }}>{barang.length ? "Ubah" : "Pilih barang"}</Button>)}>
           {editProd ? (
-            <div className="space-y-1.5">
+            <div className="grid gap-2">
               <ProductPicker value={prods} onChange={setProds} testId="design-detail-products-picker" />
-              <div className="flex gap-1.5">
-                <button className="primary-button !py-1 text-fs-12" onClick={saveProds} data-testid="design-detail-products-save">Simpan</button>
-                <button className="secondary-button !py-1 text-fs-12" onClick={() => setEditProd(false)}>Batal</button>
+              <div className="flex gap-2">
+                <Button jenis="utama" sibuk={sibuk} testId="design-detail-products-save" onClick={saveProds}>Simpan</Button>
+                <Button onClick={() => setEditProd(false)}>Batal</Button>
               </div>
             </div>
-          ) : (
-            <>
-              {(d.recommended_products || []).length ? (
-                <div className="flex flex-wrap gap-1" data-testid="design-detail-products">
-                  {d.recommended_products.map((p) => <span key={p.id} className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 text-kn-action"><b>{p.sku}</b> {p.name}</span>)}
-                </div>
-              ) : <span className="text-kn-text-2" data-testid="design-detail-products-empty">{accDone ? "belum ditetapkan" : "ditentukan penilai saat ACC"}</span>}
-              {canAssess && accDone && (
-                <button className="mt-1 block text-fs-12 text-kn-action underline" onClick={() => { setProds(d.recommended_products || []); setEditProd(true); }}
-                  data-testid="design-detail-products-edit">atur peruntukan</button>
-              )}
-            </>
-          )}
-        </Info>
-        <Info label="Berkas final">
-          Mockup {d.final?.mockup_files ?? 0}/1 · File desain asli {d.final?.source_files ?? 0}/1
-        </Info>
-        {/* G5-68: bagian kosong disembunyikan (dulu "Repeat — · 0 screen"). */}
-        {(d.repeat_cm || Number(d.screen_count) > 0) && (
-          <Info label="Spesifikasi cetak">
-            {[d.repeat_cm && `repeat ${d.repeat_cm} cm`, Number(d.screen_count) > 0 && `${d.screen_count} screen`].filter(Boolean).join(" · ")}
-          </Info>
-        )}
-        <Info label="Tag">
-          <div className="flex flex-wrap gap-1" data-testid="design-detail-tags">
-            {(d.tags || []).map((t) => <span key={t} className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 text-kn-action">{t}</span>)}
-            {!(d.tags || []).length && <span className="text-kn-text-2">—</span>}
-          </div>
-        </Info>
-        <Info label="Lini">{d.line_code || "semua lini"}</Info>
+          ) : barang.length ? (
+            <ul className="divide-y divide-kn-row text-fs-14" data-testid="design-detail-products">
+              {barang.map((p) => <li key={p.id} className="py-1.5"><b>{p.sku}</b> {p.name}</li>)}
+            </ul>
+          ) : <p className="text-fs-14 text-kn-text-2" data-testid="design-detail-products-empty">{accDone ? "Belum dipilih." : "Dipilih penilai saat menyetujui."}</p>}
+        </Bagian>
       </div>
-    </div>
-  );
-}
-
-function Info({ label, children }) {
-  return (
-    <div>
-      <p className="mb-1 text-fs-12 font-bold text-kn-text-2">{label}</p>
-      <div>{children}</div>
     </div>
   );
 }

@@ -125,7 +125,7 @@ export const DESIGN_LIFECYCLE_STEPS = [
   { key: "pending_approval", label: "Diajukan" },
   { key: "in_review", label: "Review" },
   { key: "approved", label: "ACC" },
-  { key: "final_submitted", label: "Final (mockup + file asli)" },
+  { key: "final_submitted", label: "Berkas final" },
   { key: "active", label: "Aktif" },
 ];
 
@@ -134,22 +134,22 @@ export const roundLabel = (version) => (Number(version || 1) <= 1 ? "Pengajuan a
 
 export const DESIGN_EVENT_LABEL = {
   created: "Desain dibuat", submit: "Diajukan untuk review", start_review: "Review dimulai",
-  request_revision: "Diminta revisi (ronde baru dibuka)", approve: "Disetujui (ACC) + nilai akhir",
+  request_revision: "Diminta revisi", approve: "Disetujui (ACC)",
   submit_final: "Berkas final diserahkan", return_final: "Berkas final dikembalikan",
   activate: "Diaktifkan untuk produksi",
   archive: "Diarsipkan", reopen: "Dibuka kembali", new_version: "Versi baru",
-  scored: "Diberi nilai", feedback: "Umpan balik", colorway_added: "Alternatif warna ditambah",
+  scored: "Diberi nilai", feedback: "Pesan", colorway_added: "Alternatif warna ditambah",
   colorway_updated: "Alternatif warna diubah", colorway_deleted: "Alternatif warna dihapus",
   artwork_uploaded: "Berkas desain diunggah", reference_uploaded: "Foto referensi diunggah",
   mockup_uploaded: "Mockup diunggah", colorway_uploaded: "Varian warna final diunggah", source_uploaded: "File desain asli diunggah",
   file_deleted: "Berkas dihapus", updated: "Data desain diubah",
-  hold: "Desain di-HOLD", release_hold: "Hold dilepas",
-  paper_check: "Print paper dicentang", paper_uncheck: "Centang print paper dibatalkan",
+  hold: "Desain ditahan", release_hold: "Penahanan dilepas",
+  paper_check: "Tercatat sudah dicetak di kertas", paper_uncheck: "Catatan cetak kertas dibatalkan",
   proofing_requested: "Masuk proofing R&D", proofing_finished: "Proofing selesai (sample jadi)",
   proofing_decided: "Proofing diputus (pemenang dipilih)",
   sample_requested: "Permintaan sample R&D dibuat", sample_finished: "Sample R&D jadi", sample_decided: "Sample R&D diputus",
-  spec_linked: "Ditautkan ke spesifikasi", master_product_created: "Menjadi master produk",
-  master_product_released: "Master produk dirilis ke produksi",
+  spec_linked: "Ditautkan ke spesifikasi", master_product_created: "Menjadi barang",
+  master_product_released: "Barangnya boleh dijual",
 };
 
 /** Kelompok riwayat untuk penyaring detail: satu kelompok = beberapa jenis peristiwa. */
@@ -159,16 +159,16 @@ export const DESIGN_HISTORY_GROUPS = [
   { key: "files", label: "Berkas", events: ["artwork_uploaded", "reference_uploaded", "mockup_uploaded", "colorway_uploaded", "source_uploaded", "file_deleted"] },
   { key: "edits", label: "Perubahan data", events: ["updated", "colorway_added", "colorway_updated", "colorway_deleted"] },
   { key: "hold", label: "Ditahan", events: ["hold", "release_hold"] },
-  { key: "paper", label: "Print paper", events: ["paper_check", "paper_uncheck"] },
-  { key: "rnd", label: "Proofing & master produk", events: ["proofing_requested", "proofing_finished", "proofing_decided", "sample_requested", "sample_finished", "sample_decided", "spec_linked", "master_product_created", "master_product_released"] },
-  { key: "feedback", label: "Umpan balik", events: ["feedback"] },
+  { key: "paper", label: "Cetak kertas", events: ["paper_check", "paper_uncheck"] },
+  { key: "rnd", label: "Proofing dan barang", events: ["proofing_requested", "proofing_finished", "proofing_decided", "sample_requested", "sample_finished", "sample_decided", "spec_linked", "master_product_created", "master_product_released"] },
+  { key: "feedback", label: "Percakapan", events: ["feedback"] },
 ];
 
 export const PROOFING_STATE_META = {
   none: { label: "Belum proofing", bg: "#F5F5F7", fg: "#6B6B73" },
   in_progress: { label: "Proofing berjalan", bg: "#F1E9F7", fg: "#6B219A" },
   finished: { label: "Proofing selesai", bg: "#EAF7EF", fg: "#1A7A3A" },
-  master: { label: "Sudah jadi master produk", bg: "#E3F0FF", fg: "#0058CC" },
+  master: { label: "Sudah jadi barang", bg: "#E3F0FF", fg: "#0058CC" },
 };
 
 export const DESIGN_DATE_FIELDS = [
