@@ -50,6 +50,8 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("batch", A)],
         [("grade", A)],
         [("consignor_ref", A)],
+        [("unit_cost", A)], [("cost_missing", A)],   # G5-D — pita "roll belum punya HPP" (dulu memindai semua roll)
+        [("disposition.internal.decision", A)],   # G5-D — retur yang menunggu keputusan pemasok (beranda)
     ],
     # RF-12 — autentikasi device via hash key
     "rfid_devices": [
@@ -148,10 +150,12 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         # G5-D — surat jalan pemuat satu roll (gerbang & kartu roll) dan daftar per status terbaru dulu
         [("rolls.roll_id", A)],
         [("status", A), ("created_at", D)],
+        [("gl_status", A), ("entity_id", A)], [("billing_status", A), ("entity_id", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     "credit_notes": [
         [("entity_id", A), ("created_at", A)],
         [("updated_at", A)], [("created_at", A)],   # G5-A
+        [("gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     # Tanya KN F1 — tabel fakta penjualan.
     "fact_sales_lines": [
@@ -205,6 +209,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("po_number", A)],
         [("payment_status", A)],
         [("created_at", D)],
+        [("grir_clearings.gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     "goods_receipts": [   # GRN Fase 2
         [("entity_id", A), ("status", A), ("created_at", D)],
@@ -227,6 +232,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         # FIX-7 (butir 4) — Meja Cutting & saringan tugas potong (`task_subtype` + status terbuka, terbaru dulu)
         [("task_subtype", A), ("status", A), ("created_at", D)],
         [("order_id", A), ("flow_type", A)],   # G5-D — tugas ambil satu pesanan
+        [("gl_posting.status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     # FIX-7 (butir 4) — daftar berhalaman server: urutan & hitung atas status/tanggal
     "logistics_deliveries": [
@@ -435,6 +441,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("makloon_order_id", A)],
         [("bill_number", A)],
         [("bill_date", D)],
+        [("gl_status", A), ("entity_id", A)], [("aset_status", A)], [("dari_mutasi.bayar_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     "payment_reports": [   # LB-T1 — laporan bayar CBD & DP
         [("order_id", A), ("status", A)],
@@ -452,6 +459,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         # LB-T4 — kwitansi dari laporan bayar (rujukan balik `payment_report_id`): unik parsial di REQUIRED_UNIQUE_INDEXES.
         [("allocations.order_id", A)],   # G5-D — kwitansi yang membayar satu pesanan
         [("variance.needs_decision", A), ("entity_id", A)],   # G5-D — antrean selisih bayar di beranda dan meja keuangan
+        [("gl_status", A), ("entity_id", A)], [("void_gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     "tax_invoices": [
         [("entity_id", A), ("status", A)],
@@ -527,6 +535,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("supplier_id", A)],
         [("po_id", A)],
         [("number", A)],
+        [("gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     "sales_returns": [
         [("entity_id", A), ("status", A), ("created_at", D)],
@@ -666,12 +675,18 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("product_id", A), ("status", A)],
         [("product_id", A), ("status", A)],
     ],
+    # G5-D — koleksi yang belum punya indeks sendiri: pencarian jurnal gagalnya berjalan di setiap layar
+    "contra_bons": [[("gl_status", A)]],
+    "interco_transactions": [[("gl_status", A)], [("gl_status_batal", A)], [("gl_status_adj", A)]],
+    "interco_returns": [[("gl_status", A)]],
+    "fin_depreciation_entries": [[("gl_status", A)]],
     # PK-20 — kas dicari per rujukan dokumen induknya (`cash_ledger.create_cash`); id kas tetap dijaga `uq_id`.
     "cash_transactions": [
         [("ref_type", A), ("ref_id", A), ("direction", A)],
         # G5-D — buku kas per PT dan per rekening, terbaru dulu
         [("entity_id", A), ("status", A), ("txn_date", D)],
         [("account_id", A), ("txn_date", D)],
+        [("gl_status", A), ("entity_id", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
     ],
     # ── FIX-8 (K-B4-12) — tampilan tersimpan daftar: dibaca per daftar, disaring pemilik/berbagi di layanan ──
     "saved_views": [

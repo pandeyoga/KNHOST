@@ -58,10 +58,9 @@ POLICY_KEYS = (
 async def policy(entity_id: str = "") -> Dict[str, Any]:
     """Seluruh kebijakan R&D yang BERLAKU (registry FASE G-0, berlapis per entitas)."""
     ctx = {"entity_id": entity_id or ""}
-    out: Dict[str, Any] = {}
-    for key in POLICY_KEYS:
-        out[key.split(".", 1)[1]] = await value_of(key, ctx)
-    return out
+    from services.config_resolver import resolve_keys
+    nilai = await resolve_keys(list(POLICY_KEYS), ctx)   # G5-D — sekali muat; dibaca di setiap buka aplikasi (dulu 57 kueri)
+    return {key.split(".", 1)[1]: nilai[key]["value"] for key in POLICY_KEYS}
 
 
 async def enforcement_mode(entity_id: str = "") -> str:
