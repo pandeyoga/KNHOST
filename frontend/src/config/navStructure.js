@@ -172,6 +172,8 @@ export const NAV_STRUCTURE = [
     icon:    ShoppingCart,
     roles:   ["admin", "sales", "manager"],
     items: [
+      // G5-A — satu layar angka penjualan (dulu: tab Dasbor di Pesanan, dasbor HP sales, kartu Analitik).
+      { id: "sales-dashboard",  label: "Dasbor Penjualan", icon: BarChart3, roles: ["admin", "sales", "manager"], view: "sales-dashboard" },
       { id: "sales",            label: "POS", icon: ShoppingBag, roles: ["admin", "sales"] },
       // SPECIAL ORDER — permintaan produk custom pelanggan (referensi/pattern/warna/handfeel) → routing ke Desainer & R&D.
       { id: "special-orders",   label: "Pesanan Khusus", icon: Sparkles, roles: ["admin", "sales", "manager", "sales_admin"], view: "special-orders" },

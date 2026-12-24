@@ -951,7 +951,8 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 }
 
 /* ── Baris kartu angka: tinggi sama, 2 kolom di HP. ── */
-.kn-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+/* `:where` = kekhususan nol: berkas ini dimuat sesudah kelas `sm:grid-cols-*`, jadi tanpa itu kartu selalu dua kolom di komputer. */
+:where(.kn-metrics) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
 
 /* ── Lembar bawah di HP (rincian & tanya): muncul dari bawah, setinggi isinya, paling tinggi 92% layar, kaki menempel.
    Form panjang (FormModal) tetap layar penuh supaya isiannya tidak berebut tempat dengan papan ketik. ── */

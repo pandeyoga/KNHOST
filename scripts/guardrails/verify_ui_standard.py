@@ -416,6 +416,17 @@ def export_blocks(text: str) -> List[str]:
     return out
 
 
+def endpoint_unduhan(jalur: str) -> bool:
+    """G5-A — `GET /api<jalur>` benar-benar didaftarkan sebuah router (tombol Unduh yang berkasnya disusun endpoint sendiri)."""
+    for f in (ROOT / "backend" / "routers").glob("*.py"):
+        t = f.read_text(encoding="utf-8")
+        m = re.search(r"APIRouter\([^)]*prefix=[\"']/api([^\"']*)[\"']", t)
+        awal = m.group(1) if m else ""
+        if any(awal + x == jalur for x in re.findall(r"@router\.get\(\s*[\"']([^\"']*)[\"']", t)):
+            return True
+    return False
+
+
 def export_contract(texts: Dict[str, str], datasets: Dict[str, dict]) -> List[str]:
     """G-UI-07b — setiap tombol Unduh merujuk dataset yang ADA, kolom saringan/urut yang ADA & bisa disaring, basis
     tanggal yang ADA, dan cari hanya pada dataset yang punya jalur cari. Salah ketik → server 4xx saat diklik (senyap
@@ -426,6 +437,11 @@ def export_contract(texts: Dict[str, str], datasets: Dict[str, dict]) -> List[st
             continue
         for blk in export_blocks(text):
             m = re.search(r"\bdataset(?:=|:\s*)[\"']([\w]+)[\"']", blk)
+            if not m and re.search(r"\bsumber=", blk):   # G5-A — berkas disusun endpoint sendiri: alamatnya wajib ada
+                j = re.search(r"\$\{API\}(/[\w/-]+)", blk)
+                if not j or not endpoint_unduhan(j.group(1)):
+                    bad.append(f"{rel}: tombol Unduh `sumber` tidak menunjuk endpoint yang ada")
+                continue
             if not m:
                 bad.append(f"{rel}: tombol Unduh tanpa dataset literal")
                 continue
@@ -587,6 +603,9 @@ def self_test() -> int:
                  "search_fields": ["number"]},
            "n": {"id": "n", "columns": [{"key": "status"}], "date_fields": []}}
     ok_src = '<ExportMenu dataset="d" filters={[["status", "eq", s]]} sort={[{ key: "created_at", dir: "desc" }]} search={q} />'
+    cek("kontrak Unduh: `sumber` menunjuk endpoint yang ada → bersih; salah ketik → merah",
+        [len(export_contract({"a.jsx": "<ExportMenu sumber={{ url: (f) => `${API}" + j + "?format=${f}` }} />"}, reg))
+         for j in ("/penjualan/unduh", "/penjualan/unduhh")] == [0, 1])
     cek("kontrak Unduh: dataset/kolom/urut/cari yang ada → bersih", export_contract({"a.jsx": ok_src}, reg) == [])
     cek("kontrak Unduh: kolom saringan salah ketik → merah",
         len(export_contract({"a.jsx": '<ExportMenu dataset="d" filters={[["statsu", "eq", s]]} />'}, reg)) == 1)
