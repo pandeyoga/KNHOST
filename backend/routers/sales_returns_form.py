@@ -20,7 +20,8 @@ router = APIRouter(prefix="/api")
 
 
 class BarangIn(BaseModel):
-    roll_id: str = Field(..., min_length=1, max_length=80)
+    roll_id: str = Field("", max_length=80)
+    product_id: str = Field("", max_length=80)    # barang lama tanpa nomor roll: hanya jumlahnya (`roll_id` kosong)
     quantity: float
     unit: str = Field("", max_length=20)          # tampilan saja (antrean HP); satuan dibaca dari kiriman
     reason: str = Field("", max_length=60)        # kode master Alasan Keluhan Retur

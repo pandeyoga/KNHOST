@@ -27,7 +27,7 @@ import PilihAlamatKirim from "../../crm/alamat/PilihAlamatKirim";
 import FotoRetur from "./FotoRetur";
 import PilihPesananRetur from "./PilihPesananRetur";
 import PilihRollRetur from "./PilihRollRetur";
-import { ISIAN_KOSONG, butuhCatatan, kekurangan, pilihanRoll, produkDipilih, susunIsi } from "./ajukanRetur";
+import { ISIAN_KOSONG, barangForm, butuhCatatan, kekurangan, pilihanRoll, produkDipilih, susunIsi } from "./ajukanRetur";
 
 const URL_AJUKAN = `${API}/sales-returns-form`;
 const LABEL_TANGGAL = { dijemput: "Tanggal dijemput", dikirim_toko: "Perkiraan tanggal dikirim", diantar_sales: "Tanggal diantar" };
@@ -56,8 +56,9 @@ export default function AjukanRetur({ orderAwal = null, hp = false, onClose, onS
     const ke = ++minta.current;
     setOrder(o); setForm(null); setToko(null); setF(ISIAN_KOSONG); setGalat(""); setGalatMuat("");
     try {
-      const { data } = await axios.get(`${API}/sales-returns-form/pesanan/${o.id}`);
+      const { data: isi } = await axios.get(`${API}/sales-returns-form/pesanan/${o.id}`);
       if (ke !== minta.current) return;   // jawaban pesanan yang sudah diganti
+      const data = { ...isi, rolls: barangForm(isi) };
       const dipindai = roll && data.rolls.find((r) => r.roll_id === roll.roll_id);
       setForm(data); setToko(data.customer);
       setF({ ...ISIAN_KOSONG, address_id: data.address_id || "", wish: data.wishes.length === 1 ? data.wishes[0].value : "",
@@ -78,8 +79,8 @@ export default function AjukanRetur({ orderAwal = null, hp = false, onClose, onS
     const a = form?.reasons.find((x) => x.value === nilai);
     return a ? <p className="text-fs-12 text-kn-text-2">Ongkir retur ditanggung {PENANGGUNG[a.ongkir_ditanggung] || a.ongkir_ditanggung}.</p> : null;
   };
-  const pilihAlasan = (nilai, ubah, id, label) => (
-    <KNSelect className="field" value={nilai} onValueChange={(v) => ubah(v || "")} options={alasanOpsi} placeholder="Pilih alasan" aria-label={label} data-testid={id} />);
+  const pilihAlasan = (nilai, ubah, id, label, kosong = "Pilih alasan") => (
+    <KNSelect className="field" value={nilai} onValueChange={(v) => ubah(v || "")} options={alasanOpsi} placeholder={kosong} aria-label={label} data-testid={id} />);
 
   const simpan = async () => {
     if (sibuk || kurang.length) return;
@@ -122,10 +123,10 @@ export default function AjukanRetur({ orderAwal = null, hp = false, onClose, onS
             <>
               {(form.window.blocked || !form.window.within) && (
                 <p className="notice-bar warning" data-testid="retur-batas">
-                  Batas retur pesanan ini sudah lewat{form.window.deadline ? ` (${formatDate(form.window.deadline)})` : ""}. Tetap bisa diajukan, penyetuju yang memutuskan.
+                  Batas retur pesanan ini sudah lewat{form.window.deadline ? ` (${formatDate(form.window.deadline)})` : ""}. Tetap bisa diajukan: penyetuju menulis alasannya saat menyetujui.
                 </p>)}
               <Bagian judul="Barang yang dikembalikan">
-                <PilihRollRetur form={form} f={f} hp={hp} onPilih={(pilih) => set({ pilih })}
+                <PilihRollRetur form={form} f={f} hp={hp} onPilih={(pilih) => set({ pilih })} pilihAlasan={pilihAlasan}
                   alasan={perBarang ? (p) => (
                     <div className="grid gap-1 border-t border-kn-divider px-3 py-2">
                       <span className="field-label">Alasan</span>
@@ -147,8 +148,9 @@ export default function AjukanRetur({ orderAwal = null, hp = false, onClose, onS
                 <FotoRetur foto={f.foto} onChange={(foto) => set({ foto })} maks={form.photo_max} hp={hp} />
               </Bagian>
               <Bagian judul="Permintaan toko">
-                <FilterChips className="chips-isian" testId="retur-minta" ariaLabel="Permintaan toko" value={f.wish} onChange={(wish) => set({ wish })}
+                {form.wishes.length ? <FilterChips className="chips-isian" testId="retur-minta" ariaLabel="Permintaan toko" value={f.wish} onChange={(wish) => set({ wish })}
                   options={form.wishes.map((w) => ({ key: w.value, label: w.label }))} />
+                  : <p className="notice-bar warning" data-testid="retur-minta-kosong">Kebijakan retur toko ini tidak menerima ganti barang maupun nota kredit, jadi retur belum bisa diajukan. Ubah dulu di Kebijakan Retur.</p>}
               </Bagian>
               <Bagian judul="Cara barang kembali">
                 <FilterChips className="chips-isian" testId="retur-cara" ariaLabel="Cara barang kembali" value={f.cara}

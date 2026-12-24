@@ -409,7 +409,11 @@ async def test_indeks_laporan_tersedia(db):
     assert ("owner_entity_id", "timestamp") in kunci and ("product_id", "warehouse_id", "timestamp") in kunci
     assert not any("book_date" in k for k in kunci)   # belum ada index setara sebelum ADP_INDEXES
     # `ADP_INDEXES` juga memuat indeks dokumen BMM/BKL (P1) — yang dijaga di sini hanya milik `inventory_movements`.
-    assert [(i["name"], i["keys"]) for i in ADP_INDEXES if i["collection"] == "inventory_movements"] == [
+    # G1-I — `ix_g1i_mov_adaptasi` bukan kembaran: hanya memuat mutasi bertanda adaptasi, supaya "PT ini punya mutasi
+    # adaptasi?" tidak memindai semua mutasi PT yang tidak pernah adaptasi.
+    milik = {i["name"]: i for i in ADP_INDEXES if i["collection"] == "inventory_movements"}
+    assert milik.pop("ix_g1i_mov_adaptasi")["partial"] == {"adaptasi": True}
+    assert [(i["name"], i["keys"]) for i in milik.values()] == [
         ("ix_adp_mov_book", [("owner_entity_id", 1), ("book_date", 1)])]
     assert "ix_adp_mov_book" in await db.inventory_movements.index_information()
 

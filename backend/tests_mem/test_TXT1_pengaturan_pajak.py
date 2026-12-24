@@ -17,6 +17,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu import awal_bulan_mendatang
+from pembantu_ubah import nilai_langsung
 
 pytestmark = pytest.mark.anyio
 
@@ -133,8 +134,9 @@ async def test_TXT1_U3_override_dan_faktur_memakai_potret(klien, db, uji):
     pid = "prd_txt1_a"
     await atur(klien, uji["adm"], "tax.ppn_rate", 13)   # berlaku sekarang
     try:
-        r = await klien.post(f"/api/sales-orders/{oid}/override", headers=uji["adm"], json={
-            "note": "uji tambah jumlah TX-T1", "lines": [{"product_id": pid, "quantity": 20}]})
+        async with nilai_langsung():   # G6-B — potret pajaknya yang diuji, bukan persetujuan perubahannya
+            r = await klien.post(f"/api/sales-orders/{oid}/override", headers=uji["adm"], json={
+                "note": "uji tambah jumlah TX-T1", "lines": [{"product_id": pid, "quantity": 20}]})
         assert r.status_code == 200, r.text
         o = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
         # 24.000.000 × 12 % × 11/12 = 2.640.000 (potret), bukan 24.000.000 × 13 % × 11/12 = 2.860.000

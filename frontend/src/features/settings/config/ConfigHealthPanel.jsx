@@ -108,12 +108,14 @@ export default function ConfigHealthPanel({ onOpenSetting }) {
       </div>
 
       {/* G2-B — catatan riwayat dokumen yang gagal ditulis tidak menggagalkan pekerjaan pengguna; di sinilah ia terlihat. */}
-      {Number(data.kejadian?.gagal) > 0 && (
+      {(Number(data.kejadian?.gagal) > 0 || Number(data.kejadian?.dibuang) > 0) && (
         <div className="notice-bar warning" role="status" data-testid="cfg-health-kejadian">
           <span>
             {data.kejadian.tertunda > 0
               ? `${data.kejadian.tertunda} riwayat dokumen belum tercatat dan akan dicoba lagi otomatis.`
-              : `${data.kejadian.gagal} riwayat dokumen sempat gagal tercatat sejak server menyala, sekarang tidak ada yang tertunda.`}
+              : data.kejadian.gagal > 0 ? `${data.kejadian.gagal} riwayat dokumen sempat gagal tercatat, sekarang tidak ada yang tertunda.` : ""}
+            {data.kejadian.dibuang > 0
+              ? ` ${data.kejadian.dibuang} riwayat dokumen tidak bisa disusulkan; linimasa dokumennya diberi tanda.` : ""}
             {data.kejadian.contoh?.length ? ` Contoh: ${data.kejadian.contoh.slice(-3).join(", ")}.` : ""}
           </span>
         </div>
