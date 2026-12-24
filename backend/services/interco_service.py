@@ -583,23 +583,73 @@ async def _set_pair_status(pair_id: str, status: str, actor: str,
 
 @asynccontextmanager
 async def kunci_pasangan(pair_id: str, aksi: str, actor: str, *, status: Tuple[str, ...] = (),
-                         tanpa_pelunasan: bool = False):
+                         tanpa_pelunasan: bool = False, niat: Optional[Dict[str, Any]] = None):
     """G1-F (KB-02, KB-03) — satu kunci per pasangan transaksi antar-PT (dipasang di dokumen PENJUAL, tempat yang sama
     dengan `confirm`) selama satu aksi mengubah statusnya. `status` = status yang harus MASIH berlaku saat kunci didapat;
     `tanpa_pelunasan` = tidak boleh ada nilai yang sudah dilunasi. Pelunasan (`_apply_settlement_rows`) tidak memasang
-    kunci, tetapi menolak pasangan yang terkunci. Kalah → 409; kunci dilepas juga bila aksinya gagal."""
+    kunci, tetapi menolak pasangan yang terkunci. Kalah → 409; kunci dilepas juga bila aksinya gagal.
+    G7-T (KB-09) — `niat` disimpan di kuncinya. Kunci dari proses yang mati: aksi yang sama mengambil alih, aksi lain
+    menuntaskannya dulu (`lanjutkan_pasangan`)."""
     from services import atomic_claim as _saga
+    from services import niat as _niat
+    niat = {"aksi": aksi, **(niat or {})}
     seller, buyer = await _pair_docs(pair_id)
     syarat: Dict[str, Any] = {}
     if status:
         syarat["status"] = {"$in": list(status)}
     if tanpa_pelunasan:
         syarat["$expr"] = {"$lte": [{"$ifNull": ["$settled_amount", 0]}, EPS]}
-    terkunci = await _saga.claim(COLL_ICT, seller["id"], aksi, precondition=syarat, actor=actor)
+    lama = seller.get(_saga.LOCK) or {}
+    if "niat" in lama and _saga.terhenti(lama) and lama["niat"] == niat:
+        terkunci = await _niat.ambil_kunci(COLL_ICT, seller, lama["action"])
+    else:
+        if "niat" in lama and _saga.terhenti(lama):
+            await _niat.lanjutkan_kunci(COLL_ICT, seller["id"])
+        terkunci = await _saga.claim(COLL_ICT, seller["id"], aksi, precondition=syarat, actor=actor, niat=niat)
     try:
         yield terkunci
     finally:
         await _saga.release(COLL_ICT, seller["id"], terkunci[_saga.LOCK]["token"])
+
+
+async def lanjutkan_pasangan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
+    """G7-T (KB-09) — tuntaskan aksi antar-PT yang prosesnya mati selagi memegang `kunci_pasangan`, menurut niat di
+    kuncinya. Yang mati sebelum statusnya berubah tidak pernah terjadi: kuncinya saja yang dilepas."""
+    lk = doc["saga_lock"]
+    niat, oleh, pair_id = lk["niat"], lk.get("by") or "system", doc["pair_id"]
+    aksi = niat["aksi"]
+    if niat.get("return_pair_id"):
+        from services import interco_return_service as irs
+        await irs.lanjutkan_setuju(niat["return_pair_id"], oleh)
+        return
+    async with kunci_pasangan(pair_id, aksi, oleh, niat=niat):
+        seller, _ = await _pair_docs(pair_id)
+        if aksi == "interco_warehouse_task":
+            await _bereskan_tugas_gudang(*(("interco_returns", {"return_pair_id": niat["retur"]}) if niat.get("retur")
+                                           else (COLL_ICT, {"pair_id": pair_id})), niat["transfer_id"])
+        elif aksi == "interco_cancel" and seller["status"] != "cancelled":
+            await _batalkan(pair_id, oleh, niat["alasan"], niat["berjurnal"])
+        elif seller["status"] == "cancelled":
+            await _tuntaskan_batal(pair_id, oleh, seller.get("cancel_reason") or "pembatalan dilanjutkan",
+                                   berjurnal=niat.get("berjurnal", True))
+        elif seller["status"] != "draft":
+            await repost_gl(pair_id, oleh)
+            if aksi == "interco_receive" and seller["status"] == "received":
+                await post_gl_on_delivery(pair_id, oleh)
+    await _update_account_balance(doc["seller_entity_id"], doc["buyer_entity_id"])
+    await _sync_group_elimination(pair_id)
+
+
+async def _bereskan_tugas_gudang(coll: str, pasangan: Dict[str, Any], transfer_id: str) -> None:
+    """Penerbitan tugas gudang yang mati di tengah: tugasnya sudah tersimpan → tautkan; belum → lepas rollnya."""
+    from services.roll_service import release_transfer_rolls
+    tugas = await db.warehouse_transfers.find_one({"id": transfer_id}, {"_id": 0, "code": 1, "status": 1})
+    if not tugas:
+        await release_transfer_rolls(transfer_id)
+        return
+    await db[coll].update_many({**pasangan, "warehouse_transfer_id": {"$ne": transfer_id}}, {"$set": {
+        "warehouse_transfer_id": transfer_id, "warehouse_transfer_code": tugas["code"],
+        "warehouse_transfer_status": tugas["status"], "updated_at": now_iso()}})
 
 
 async def confirm(interco_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]:
@@ -613,7 +663,6 @@ async def confirm(interco_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]
     await _assert_may_release(actor_user, grand, doc["seller_entity_id"])
 
     # PK-06 (IC-01) — PERIKSA jurnal kedua PT dulu (tanpa tulisan), baru status berubah.
-    from services import atomic_claim as _saga
     from services import twin_journal as _twin
     pair_id = doc["pair_id"]
     seller, buyer = await _pair_docs(pair_id)
@@ -621,14 +670,11 @@ async def confirm(interco_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]
     if grand > EPS:
         await _twin.preflight_twin(source_type="interco_transaction", base_id=pair_id, date=now_iso(),
                                    sides=_confirm_sides(seller, buyer))
-    claimed = await _saga.claim(COLL_ICT, seller["id"], "interco_confirm", precondition={"status": "draft"},
-                                actor=name)
-    token = claimed[_saga.LOCK]["token"]
-    await _set_pair_status(pair_id, "confirmed", name,
-                           {"confirmed_at": now_iso(), "confirmed_by": name,
-                            "gl_status": "pending" if grand > EPS else "not_required"})
-    gl_res = await repost_gl(pair_id, name) if grand > EPS else {}
-    await _saga.release(COLL_ICT, seller["id"], token)
+    async with kunci_pasangan(pair_id, "interco_confirm", name, status=("draft",)):
+        await _set_pair_status(pair_id, "confirmed", name,
+                               {"confirmed_at": now_iso(), "confirmed_by": name,
+                                "gl_status": "pending" if grand > EPS else "not_required"})
+        gl_res = await repost_gl(pair_id, name) if grand > EPS else {}
     await _update_account_balance(doc["seller_entity_id"], doc["buyer_entity_id"])
     await _sync_group_elimination(pair_id)
     out = await get_by_pair(pair_id)
@@ -721,32 +767,9 @@ async def cancel(interco_id: str, actor: str, reason: str = "") -> Dict[str, Any
     # G1-F (KB-03) — kunci pasangan + status yang sama dengan yang tadi dibaca: konfirmasi, kirim, pelunasan, retur, dan
     # tugas gudang yang berjalan bersamaan tidak bisa sama-sama lolos (dulu: uang pelunasan pindah untuk transaksi yang
     # batal, atau transaksi batal dengan jurnal konfirmasi yang masih hidup).
-    async with kunci_pasangan(doc["pair_id"], "interco_cancel", actor, status=(doc["status"],), tanpa_pelunasan=True):
-        # P2 — PERIKSA bulan & akun jurnal pembalik di KEDUA PT sebelum satu tulisan pun: bulan yang dikunci di salah satu
-        # PT menolak pembatalannya (dulu: kedua dokumen batal, pembalik terbit di satu buku saja, dan tidak bisa diulang).
-        if was_posted:
-            from services import twin_journal as _twin
-            await _twin.preflight_twin(source_type="interco_transaction", base_id=doc["pair_id"], date=now_iso(),
-                                       sides=await _reversal_sides(doc["pair_id"], reason))
-        # Tugas gudang yang masih menunggu persetujuan wajib ikut batal supaya roll penjual tidak terkunci selamanya.
-        # Dibatalkan LEBIH DULU: bila gudang sedang/sudah menyetujuinya, transaksinya tidak jadi dibatalkan.
-        tugas = await db.warehouse_transfers.find_one(
-            {"interco_pair_id": doc["pair_id"], "status": {"$nin": ["rejected", "cancelled"]}},
-            {"_id": 0, "id": 1, "code": 1})
-        if tugas:
-            res = await db.warehouse_transfers.update_one(
-                {"id": tugas["id"], "status": "waiting_approval", "saga_lock": {"$exists": False}},
-                {"$set": {"status": "cancelled", "updated_at": now_iso(),
-                          "rejected_reason": f"Transaksi antar-PT dibatalkan: {reason}"}})
-            if not res.matched_count:
-                raise IntercoConflict(
-                    f"Tugas gudang {tugas.get('code')} sedang atau sudah diproses gudang, jadi transaksi ini tidak "
-                    "dibatalkan. Muat ulang; bila barangnya sudah pindah, pakai retur.")
-        await _set_pair_status(doc["pair_id"], "cancelled", actor,
-                               {"cancelled_at": now_iso(), "cancelled_by": actor, "cancel_reason": reason,
-                                # niat jurnal pembalik; terhenti di tengah → tampil di Posting Gagal (`interco_cancel`)
-                                **({"gl_status_batal": "pending"} if was_posted else {})})
-        gl_res = await _tuntaskan_batal(doc["pair_id"], actor, reason, berjurnal=was_posted)
+    async with kunci_pasangan(doc["pair_id"], "interco_cancel", actor, status=(doc["status"],), tanpa_pelunasan=True,
+                              niat={"alasan": reason, "berjurnal": was_posted}):
+        gl_res = await _batalkan(doc["pair_id"], actor, reason, was_posted)
     await _update_account_balance(doc["seller_entity_id"], doc["buyer_entity_id"])
     await _sync_group_elimination(doc["pair_id"])
     res = await get_by_pair(doc["pair_id"])
@@ -754,6 +777,34 @@ async def cancel(interco_id: str, actor: str, reason: str = "") -> Dict[str, Any
     from services import twin_journal as _twin
     res["warning"] = await _twin.warning_for(gl_res, await _reversal_sides(doc["pair_id"], reason)) if gl_res else ""
     return res
+
+
+async def _batalkan(pair_id: str, actor: str, reason: str, was_posted: bool) -> Dict[str, Dict[str, str]]:
+    """Isi pembatalan di bawah `kunci_pasangan` (`cancel` dan pelanjutnya)."""
+    # P2 — PERIKSA bulan & akun jurnal pembalik di KEDUA PT sebelum satu tulisan pun: bulan yang dikunci di salah satu
+    # PT menolak pembatalannya (dulu: kedua dokumen batal, pembalik terbit di satu buku saja, dan tidak bisa diulang).
+    if was_posted:
+        from services import twin_journal as _twin
+        await _twin.preflight_twin(source_type="interco_transaction", base_id=pair_id, date=now_iso(),
+                                   sides=await _reversal_sides(pair_id, reason))
+    # Tugas gudang yang masih menunggu persetujuan wajib ikut batal supaya roll penjual tidak terkunci selamanya.
+    # Dibatalkan LEBIH DULU: bila gudang sedang/sudah menyetujuinya, transaksinya tidak jadi dibatalkan.
+    tugas = await db.warehouse_transfers.find_one(
+        {"interco_pair_id": pair_id, "status": {"$nin": ["rejected", "cancelled"]}}, {"_id": 0, "id": 1, "code": 1})
+    if tugas:
+        res = await db.warehouse_transfers.update_one(
+            {"id": tugas["id"], "status": "waiting_approval", "saga_lock": {"$exists": False}},
+            {"$set": {"status": "cancelled", "updated_at": now_iso(),
+                      "rejected_reason": f"Transaksi antar-PT dibatalkan: {reason}"}})
+        if not res.matched_count:
+            raise IntercoConflict(
+                f"Tugas gudang {tugas.get('code')} sedang atau sudah diproses gudang, jadi transaksi ini tidak "
+                "dibatalkan. Muat ulang; bila barangnya sudah pindah, pakai retur.")
+    await _set_pair_status(pair_id, "cancelled", actor,
+                           {"cancelled_at": now_iso(), "cancelled_by": actor, "cancel_reason": reason,
+                            # niat jurnal pembalik; terhenti di tengah → tampil di Posting Gagal (`interco_cancel`)
+                            **({"gl_status_batal": "pending"} if was_posted else {})})
+    return await _tuntaskan_batal(pair_id, actor, reason, berjurnal=was_posted)
 
 
 async def _tuntaskan_batal(pair_id: str, actor: str, reason: str, *, berjurnal: bool = True) -> Dict[str, Dict[str, str]]:
@@ -1438,9 +1489,9 @@ async def _apply_settlement_rows(doc: Dict[str, Any], actor: str) -> None:
                 {"$inc": {"settled_amount": amt}, "$addToSet": {"settlement_ids": sid},
                  "$set": {"updated_at": now_iso(), "updated_by": actor}},
                 projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+            # G7-T (KB-09) — sudah naik sebelum prosesnya mati: teruskan, status "Lunas"-nya mungkin belum tertulis
+            res = res or await db[COLL_ICT].find_one({"id": _id, "settlement_ids": sid}, {"_id": 0})
             if not res:
-                if await db[COLL_ICT].find_one({"id": _id, "settlement_ids": sid}, {"_id": 0, "id": 1}):
-                    continue
                 async for d in db[COLL_ICT].find({"settlement_ids": sid}, {"_id": 0, "id": 1, "pair_id": 1}):
                     await db[COLL_ICT].update_one({"id": d["id"]}, {
                         "$inc": {"settled_amount": -amount_by_pair.get(d["pair_id"], 0.0)},
@@ -1451,10 +1502,18 @@ async def _apply_settlement_rows(doc: Dict[str, Any], actor: str) -> None:
                         "$unset": {"settled_at": ""}})
                 raise _SettleRowRejected(row.get("number") or row["pair_id"])
             if float(res.get("settled_amount") or 0) + float(res.get("returned_amount") or 0) \
-                    >= float(res.get("grand_total") or 0) - EPS and res.get("status") != "settled":
+                    >= float(res.get("grand_total") or 0) - EPS and res.get("status") in OPEN_STATUSES:
                 await db[COLL_ICT].update_one({"id": _id}, {"$set": {"status": "settled", "settled_at": now_iso()}})
         await db[COLL_ICS].update_one({"id": sid}, {"$set": {f"{field}.{i}.applied_at": now_iso()}})
         row["applied_at"] = now_iso()
+
+
+async def lanjutkan_pelunasan(doc: Dict[str, Any], actor: str) -> Dict[str, Dict[str, str]]:
+    """Posting Gagal — pelunasan/pengembalian dana antar-PT: yang prosesnya mati diteruskan dari langkah yang belum tuntas
+    (nilai transaksi, kas kembar, jurnal); yang jurnalnya saja gagal diterbitkan ulang."""
+    if doc.get("status") != "pending":
+        return await repost_settlement_gl(doc["id"], actor)
+    return (await (_run_refund if doc.get("kind") == "refund" else _run_settlement)(doc, actor))["gl"]
 
 
 async def _run_settlement(doc: Dict[str, Any], actor: str) -> Dict[str, Any]:
@@ -2209,9 +2268,12 @@ def _angka(q: float) -> str:
 
 
 async def _actual_lengths(transfer_id: str) -> Dict[str, float]:
-    """Panjang aktual per produk = Σ `length_remaining` roll yang direservasi tugas gudang ini."""
+    """Panjang aktual per produk = Σ `length_remaining` roll yang direservasi tugas gudang ini.
+
+    G7-T (KB-05) — ikut menghitung roll yang sudah berpindah lewat tugas ini: persetujuan yang mati di tengah lalu diulang
+    dulu hanya melihat sisa rollnya dan memotong nilai transaksinya."""
     out: Dict[str, float] = {}
-    async for r in db.inventory_rolls.find({"reserved_ref.id": transfer_id},
+    async for r in db.inventory_rolls.find({"$or": [{"reserved_ref.id": transfer_id}, {"acquired.via": "transfer", "acquired.ref_id": transfer_id}]},
                                            {"_id": 0, "product_id": 1, "length_remaining": 1}):
         out[r["product_id"]] = round(out.get(r["product_id"], 0.0) + float(r.get("length_remaining") or 0), 4)
     return out
@@ -2453,11 +2515,14 @@ async def create_warehouse_task(interco_id: str, actor: str) -> Dict[str, Any]:
     pair_id = doc["pair_id"]
     seller, buyer = await _pair_docs(pair_id)
 
-    async with kunci_pasangan(pair_id, "interco_warehouse_task", actor, status=(doc["status"],)):
-        return await _create_warehouse_task_locked(seller, buyer, actor)
+    transfer_id = new_id("trn")   # ditetapkan sebelum roll pertama dicadangkan: yang mati di tengah bisa dibereskan
+    async with kunci_pasangan(pair_id, "interco_warehouse_task", actor, status=(doc["status"],),
+                              niat={"transfer_id": transfer_id}):
+        return await _create_warehouse_task_locked(seller, buyer, actor, transfer_id)
 
 
-async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str, Any], actor: str) -> Dict[str, Any]:
+async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str, Any], actor: str,
+                                        transfer_id: str) -> Dict[str, Any]:
     from fastapi import HTTPException
     from services.roll_service import reserve_rolls_for_transfer, release_transfer_rolls
     pair_id = seller["pair_id"]
@@ -2469,7 +2534,6 @@ async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str,
             f"Tugas gudang {existing.get('code')} sudah ada untuk transaksi ini "
             f"(status {existing.get('status')}).")
 
-    transfer_id = new_id("trn")
     # FASE E-1 (E1.7) — nomor per badan usaha PENJUAL (pemilik tugas gudangnya).
     code = await next_doc_number("warehouse_transfers", "code", "TRF-",
                                  entity_id=seller.get("seller_entity_id") or None)
@@ -2617,9 +2681,12 @@ async def on_warehouse_task_executed(transfer: Dict[str, Any], actor: str,
          "length_remaining": 1, "roll_no": 1, "owner_entity_id": 1, "cost_basis": 1}).to_list(10000)
     # Biaya NYATA yang keluar dari buku penjual = Σ(panjang × harga perolehan roll)
     # — dihitung SEBELUM roll dinilai ulang ke harga beli internal.
-    cost_out = round(sum(float(r.get("length_remaining") or 0) *
-                         float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
-                         for r in rolls), 2)
+    # G7-T — roll yang sudah dinilai ulang sebelum prosesnya mati memakai harga perolehan penjual di `cost_basis`-nya.
+    def _hpp(r: Dict[str, Any]) -> float:
+        cb = r.get("cost_basis") or {}
+        return float(cb.get("previous_unit_cost") or 0) if cb.get("interco_pair_id") == pair_id else float(
+            r.get("unit_cost") or r.get("base_unit_cost") or 0)
+    cost_out = round(sum(float(r.get("length_remaining") or 0) * _hpp(r) for r in rolls), 2)
     for r in rolls:
         new_cost = price_map.get(r["product_id"])
         if new_cost is None or new_cost <= 0:
