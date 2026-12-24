@@ -133,7 +133,8 @@ async def assert_shipped_items(order_id: str, items: List[Dict[str, Any]]) -> No
 ROLL_FLAGS = ("hangtag_missing", "cut_by_customer")
 # RQC — field pemeriksaan awal retur qc2 (spec retur QC dua tahap §6.1) ikut dipertahankan HANYA bila ada: retur lama
 # tanpa field itu tidak berubah bentuk.
-QC2_ROLL_FIELDS = ("scan_method", "label_missing", "est_length", "shipped_qty")
+# G6-C — `reason_code` = kode master alasan per barang (kalimatnya di `reason`).
+QC2_ROLL_FIELDS = ("scan_method", "label_missing", "est_length", "shipped_qty", "reason_code")
 
 
 def normalize_roll_details(item: Dict[str, Any], summarize_reason: bool = True,

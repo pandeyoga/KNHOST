@@ -40,7 +40,8 @@ Bila Node tidak tersedia, lapis perilaku dilaporkan SKIP (bukan PASS palsu).
 
 ATURAN GATE
 -----------
-  A. Setiap `<PaginationBar …>` di `frontend/src` WAJIB menyetor prop `exportConfig`.
+  A. Setiap `<PaginationBar …>` di `frontend/src` WAJIB menyetor prop `exportConfig` (CSV kolom layar) atau
+     `exportSpec` (Unduh ▾: Excel lewat Pusat Export + CSV, FIX-4).
      Pengecualian harus terdaftar di `DIBOLEHKAN` **dengan alasan tertulis** yang bisa
      dinilai orang (≥ 20 karakter).
   B. `utils/csvExport.js` wajib ada dan LULUS 17 uji perilaku (pemisah `;`, BOM UTF-8,
@@ -106,6 +107,11 @@ def pager_blocks(src: str) -> List[Tuple[int, str]]:
     return out
 
 
+def bisa_diunduh(props: str) -> bool:
+    """`exportConfig` atau `exportSpec` sebagai PROP (bukan sekadar kata di dalam nilai prop lain)."""
+    return bool(re.search(r"(?<![\w.\"'])export(?:Config|Spec)\s*=", props))
+
+
 def scan_pagers() -> Dict[str, List[Tuple[int, bool]]]:
     """→ {berkas: [(baris, punya_exportConfig)]} untuk seluruh frontend/src."""
     hasil: Dict[str, List[Tuple[int, bool]]] = {}
@@ -121,7 +127,7 @@ def scan_pagers() -> Dict[str, List[Tuple[int, bool]]]:
             continue
         blocks = pager_blocks(src)
         if blocks:
-            hasil[rel] = [(ln, "exportConfig" in props) for ln, props in blocks]
+            hasil[rel] = [(ln, bisa_diunduh(props)) for ln, props in blocks]
     return hasil
 
 
@@ -285,6 +291,9 @@ def self_test() -> int:
     # ── Lapis 1 — PENGENAL harus melihat pager & tahu bedanya ─────────────────
     cek("pager dengan exportConfig terdeteksi PUNYA",
         pager_blocks(PAGER_OK) and pager_blocks(PAGER_OK)[0][1].find("exportConfig") >= 0)
+    cek("exportSpec (Unduh ▾ Pusat Export) dihitung bisa diunduh; kata di nilai prop lain tidak",
+        bisa_diunduh('<PaginationBar page={1} exportSpec={boleh ? unduh() : null} />')
+        and not bisa_diunduh('<PaginationBar label="exportSpec" total={d.exportConfig} />'))
     cek("pager tanpa exportConfig terdeteksi TIDAK punya",
         pager_blocks(PAGER_NO) and "exportConfig" not in pager_blocks(PAGER_NO)[0][1])
     cek("dua pager dalam satu berkas dihitung dua",

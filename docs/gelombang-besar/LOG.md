@@ -103,6 +103,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des, mode adaptasi dimatikan sebelum saldo awal persediaan dicatat: tidak ditahan, tetapi diperingatkan. Saldo awal pertama tetap
   boleh dicatat walaupun sudah ada penyesuaian; nilainya nilai stok dikurangi saldo buku saat itu, rinciannya tampil sebelum disimpan.
 
+- 24 Des, retur: satu form untuk komputer dan HP, dan pemeriksaan dua tahap menjadi bawaan (keputusan 8 dan RQ-1 sampai RQ-6). Artinya
+  uang retur baru diproses Finance sesudah disetujui, sebelum QC, di PT yang belum mengatur sendiri. Bisa dimatikan per PT, dan retur
+  yang sudah berjalan tidak berpindah alur. Satu retur untuk satu pesanan; lewat batas hari retur hanya diberi tahu.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

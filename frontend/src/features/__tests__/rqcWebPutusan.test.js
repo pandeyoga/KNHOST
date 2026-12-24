@@ -211,6 +211,18 @@ test("dialog persetujuan menampilkan foto per roll (yang belum dihapus) di sampi
   expect(q("qc2-photos-RL-2").contains(q("qc2-photo-a3"))).toBe(true);
 });
 
+test("G6-C: foto untuk seluruh retur, permintaan toko, dan cara barang kembali terlihat di dialog persetujuan", async () => {
+  mockGet.mockResolvedValue({ data: { ...QC2, complaint_label: "Warna beda", customer_wish: "ganti_barang", customer_wish_label: "Ganti barang",
+    return_plan: { cara: "dijemput", cara_label: "Dijemput", date: "2026-12-25", address: { label: "Toko", address: "Jl. Braga 1", city: "Bandung" } },
+    attachments: [{ id: "a9", roll_id: "", filename: "semua.jpg", content_type: "image/jpeg" }] } });
+  await mount(<ApprovalDecisionModal item={ITEM} currentUser={MGR} onClose={() => {}} onDecided={() => {}} />);
+  expect(q("qc2-photos-umum").contains(q("qc2-photo-a9"))).toBe(true);
+  expect(teks(q("retur-info-alasan"))).toContain("Warna beda");
+  expect(teks(q("retur-info-minta"))).toContain("Ganti barang");
+  expect(teks(q("retur-info-kembali"))).toContain("Dijemput, 25 Des 2026");
+  expect(teks(q("retur-info-kembali"))).toContain("Jl. Braga 1");
+});
+
 test("teks lokasi per roll mengikuti makna server; 'Di gudang' tidak memuat gudang QC", () => {
   const ret = { flow: "qc2", roll_outcomes: { R9: { outcome: "discount" } } };
   expect(rollLocationText(undefined, [], ret, "R9")).toBe("Barang tidak kembali (diskon)");

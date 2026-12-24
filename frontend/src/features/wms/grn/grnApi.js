@@ -78,7 +78,7 @@ export async function sha256Hex(file) {
   } catch { return ""; }
 }
 
-export async function shrinkImage(file, maxSide = 2048) {
+export async function shrinkImage(file, maxSide = 2048, kualitas = 0.85) {
   if (!file.type.startsWith("image/")) return { file, width: 0, height: 0 };
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) return { file, width: 0, height: 0 };
@@ -87,7 +87,7 @@ export async function shrinkImage(file, maxSide = 2048) {
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = h;
   canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
-  const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+  const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", kualitas));
   const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
   return { file: new File([blob], name, { type: "image/jpeg" }), width: w, height: h };
 }
