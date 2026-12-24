@@ -529,12 +529,14 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
                            for m in p["muatan"] for x in tertinggal.get(m["id"], [])]
                 raise rk.galat("KURANG_MUAT", f"Ada barang yang belum dimuat: {muat_truk.sebut_kurang(daftar_)}. Bila tetap berangkat, sisanya kembali "
                                               "ke papan Rencana kirim.", 409, kurang=daftar_)
-            await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "disusun"}, {
+            res = await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "disusun"}, {
                 "$set": {"status": "berangkat", "berangkat_pada": now_iso(), "updated_at": now_iso(),
                          "muatan": [{**m, **({"kurang": tertinggal[m["id"]]} if m["id"] in tertinggal else {})} for m in p["muatan"]]},
                 "$inc": {"versi": 1}, "$push": {"timeline": {"$each": [_acara("berangkat", actor, sebut(p)), *(
                     _acara("kurang_muat", actor, f"{m['order_number']}: {muat_truk.sebut_kurang(tertinggal[m['id']])} tidak ikut")
                     for m in p["muatan"] if m["id"] in tertinggal)]}}})
+            if not res.modified_count:
+                raise rk.galat("STATE_CHANGED", f"Perjalanan {p['number']} baru saja diubah orang lain. Muat ulang lalu coba lagi.", 409)
         for d in ulang:
             await kirim_ulang.ambil_alih(d, p, actor)
         kirim = await pengiriman(perjalanan_id) if ulang else kirim
