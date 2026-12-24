@@ -414,7 +414,7 @@ E("ar.meja_kredit_riwayat_hari", group="pembayaran-pelanggan", section="penagiha
 E("sales.meja_ditolak_hari", group="persetujuan", section="meja-kerja", type="duration", default=7, min=1, max=90,
   step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
   label="Meja Sales: pesanan ditolak tampil (hari)",
-  help="Pesanan sales yang ditolak atau dibatalkan tetap tampil di antrean \"Ditolak / dibatalkan\" Meja Saya selama "
+  help="Pesanan sales yang ditolak atau dibatalkan tetap tampil di antrean \"Ditolak / dibatalkan\" Kotak Kerja selama "
        "sekian hari sejak terakhir diubah.",
   impact="Judul dan isi antrean Ditolak / dibatalkan di meja sales mengikuti angka ini.",
   example="7 → pesanan ditolak 1 Desember tampil sampai 8 Desember",
@@ -423,7 +423,7 @@ E("desk.umur_jingga_hari", group="persetujuan", section="meja-kerja", type="dura
   step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
   label="Meja kerja: umur jingga mulai (hari)",
   help="Baris antrean di meja kerja yang sudah menunggu sekian hari ditulis jingga.",
-  impact=("Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
+  impact=("Warna umur baris antrean di Kotak Kerja, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
           "berubah. Meja potong dan Meja Admin Sample belum ikut (tetap 3 dan 7 hari)."),
   example="3 → dokumen menunggu 4 hari ditulis jingga",
   consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_merah_hari",), risk="low")
@@ -431,7 +431,7 @@ E("desk.umur_merah_hari", group="persetujuan", section="meja-kerja", type="durat
   step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
   label="Meja kerja: umur merah mulai (hari)",
   help="Baris antrean yang sudah menunggu sekian hari, atau yang sudah lewat jatuh tempo, ditulis merah.",
-  impact=("Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
+  impact=("Warna umur baris antrean di Kotak Kerja, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
           "berubah. Meja potong dan Meja Admin Sample belum ikut (tetap 3 dan 7 hari)."),
   example="7 → dokumen menunggu 8 hari ditulis merah",
   consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_jingga_hari",), risk="low")

@@ -84,24 +84,16 @@ export const NAV_STRUCTURE = [
   // bukan terkubur di dalam grup: ia layar pertama yang dibuka tiap pagi.
   // `roles: ["admin"]` saja — dua peran baru mendapatkannya lewat overlay
   // `ROLE_NAV` di `config/roles.js` (lihat alasannya di berkas itu).
-  // U-2 (2026-09) — Meja Saya untuk admin, manager, sales, warehouse, designer, driver.
+  // G8-B — Kotak Kerja: satu daftar pekerjaan (tugas + dokumen yang menunggu) untuk semua peran; menggantikan menu "Meja Saya"
+  // (U-2) dan "Tugas Saya" (G4-E, kini alias di `viewAliases.js`). Peran kustom mendapatkannya lewat modul "Tugas & Kotak Kerja".
   {
     type: "standalone",
     id:    "my-desk",
-    label: "Meja Saya",
-    icon:  BellRing,
-    roles: ["admin", "manager", "sales", "warehouse", "designer", "driver"],
-    view:  "my-desk",
-  },
-  // G4-E (N5-1) — Tugas Saya: daftar tugas pribadi tiap staf (izin `task.view` bawaan semua peran; peran kustom lewat modul "Tugas Saya").
-  {
-    type: "standalone",
-    id:    "todo-tasks",
-    label: "Tugas Saya",
+    label: "Kotak Kerja",
     icon:  ListChecks,
     roles: ["admin", "manager", "sales", "sales_admin", "finance", "md", "warehouse", "warehouse_admin", "designer", "driver",
       "sample_admin", "md_quality", "qc"],
-    view:  "todo-tasks",
+    view:  "my-desk",
   },
   // ── TANYA KN (asisten analitik: template laporan + chat) ─────────────────────
   {
@@ -295,7 +287,7 @@ export const NAV_STRUCTURE = [
       { id: "vehicle-logs",       label: "Kendaraan",  icon: Car,   roles: ["admin", "manager", "warehouse", "sales"], view: "vehicle-logs" },
       // IA 2026-10 (D1) — RFID adalah teknologi gudang, bukan domain: 4 menu jadi satu hub di sini.
       { id: "rfid-hub",           label: "RFID",       icon: Cpu,   roles: ["admin", "warehouse", "manager"], hub: "rfid-hub" },   // FIX-1 K-B1-07
-      // M30 (pemilik 16 Nov) — menu "Eskalasi Gudang" dihapus: eskalasi kini kartu "Perlu keputusan" di Meja Saya
+      // M30 (pemilik 16 Nov) — menu "Eskalasi Gudang" dihapus: eskalasi kini baris "Perlu keputusan" di Kotak Kerja
       // (Manajer/Gudang/Admin, izin putus gudang). Layar keputusannya tetap dibuka dari kartu itu (view `escalations`).
     ],
   },

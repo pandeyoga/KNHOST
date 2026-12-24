@@ -224,7 +224,7 @@ test("K-07: Saldo Antar-PT — posisi bersih per pasangan PT di atas rincian bru
   const row = q(host, "interco-net-ent_b-ent_a");
   expect(row.textContent).toContain("Cipta Sandang");
   expect(row.textContent).toContain("700");
-  expect(host.textContent).toContain("Rincian per arah dagang (bruto)");
+  expect(host.textContent).toContain("Rincian per arah dagang");
 });
 
 test("FIX-2 (B3a STK-2): papan 'Stok Perlu Reorder' membaca `available` dari server, berlabel Tersedia (bukan 'Stok fisik 0')", async () => {

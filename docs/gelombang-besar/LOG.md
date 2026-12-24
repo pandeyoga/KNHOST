@@ -167,6 +167,13 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   niat tidak diteruskan otomatis. Pelanjut memakai pelaku, alasan, dan isian dari permintaan pertama. Barang yang sedang dikirim menolak pembatalan pesanan.
 - 24 Des · Urutan kunci: kunci bersama pesanan diambil lebih dulu, baru klaim proses.
 
+- 24 Des · **Pemilik:** semua foto ikut pindah ke Cloudflare, termasuk foto toko, kunjungan, absensi, dan bukti uang (G9-A).- 24 Des · G6-A: sales hanya membaca tanggal dan pilihan sebab mundur; alasan bebas (bisa memuat harga atau nama pemasok) tetap di riwayat dokumennya.
+  Revisi PO pesanan khusus yang memundurkan tanggal wajib memilih sebabnya. Catatan internal tidak tercetak; yang tercetak "Arahan untuk pembuat".
+- 24 Des · Surat sample ke pemasok tetap mencetak nama pelanggan seperti selama ini; menunggu jawaban pemilik.
+- 24 Des · G8-B: Meja Saya dan Tugas Saya dilebur menjadi Kotak Kerja. Tugas dari dokumen selesai atau batal bersama dokumennya; yang ditutup orang tidak
+  dibuat ulang. Saat pertama jalan, hanya pekerjaan berumur paling lama 1 hari yang dikabarkan. Tugas menagih satu per toko tanpa nominal. Kanal hanya
+  terlihat anggotanya; yang membuat dan mengubahnya pemegang izin tugas berulang. Kabar obrolan tidak menyalin isi pesan.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:

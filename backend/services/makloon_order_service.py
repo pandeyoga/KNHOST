@@ -2518,6 +2518,8 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     if order.get("pr_id"):   # G1-H (X1-01) — baris PR-nya terbuka lagi (sama dengan PO batal)
         from services.pr_sourcing_service import release_mko_realizations
         await release_mko_realizations(mko_id, actor_name=actor_name, reason=reason or "")
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(order)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
     return safe_doc(order)
 
 

@@ -88,13 +88,18 @@ async def create_rfq(payload: RFQCreate, request: Request) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail=f"Hanya PR approved (status: {pr.get('status')})")
         if any(not it.get("product_id") for it in pr.get("items", [])):
             raise HTTPException(status_code=400, detail="PR berisi item non-katalog — tak bisa jadi RFQ otomatis.")
+        # G6-A — yang ditenderkan = sisa baris jalur beli (sama dengan realisasi ke PO), bukan jumlah awal PR-nya.
+        from services.pr_sourcing_service import sisa_beli
+        sisa = await sisa_beli(pr["id"])
+        if not sisa:
+            raise HTTPException(status_code=400, detail=(
+                f"Semua barang {pr['number']} sudah dibeli atau lewat jalur makloon, jadi tidak ada yang perlu ditawarkan."))
         # FASE U — dua satuan ikut turun dari PR (rencana jumlah roll tidak hilang di RFQ).
-        raw_items = [{"product_id": it["product_id"], "quantity": it["quantity"],
-                      "unit": it.get("unit", "meter"), "note": it.get("notes", ""),
-                      "qty_rolls": it.get("qty_rolls"),
+        raw_items = [{"product_id": it["product_id"], "quantity": q, "pr_line_no": it.get("line_no"),
+                      "unit": it.get("unit", "meter"), "note": it.get("notes", ""), "qty_rolls": rolls,
                       **({"unit_factor": it["unit_factor"],
                           "unit_factor_to": it.get("unit_factor_to", "")}
-                         if it.get("unit_factor") else {})} for it in pr["items"]]
+                         if it.get("unit_factor") else {})} for it, q, rolls in sisa]
         pr_id, pr_number = pr["id"], pr["number"]
         entity_id = pr.get("entity_id") or entity_id
 

@@ -32,7 +32,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView,
   InterCompanyTransfers, EscalationManagement, TaxInvoices, TaxOutputRecon, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
-  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, DasborPenjualan, PenjualanSayaView, EtalaseView, EkatalogView, TodoView, ClientDatasetImportView,
+  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, BarangBsView, MakloonYieldRulesView, MakloonEstimateView, DasborPenjualan, PenjualanSayaView, EtalaseView, EkatalogView, KotakKerjaView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
   AmendmentReasonsPanel, IncentiveSetupView, IncentiveRulesView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
@@ -299,7 +299,7 @@ export default function AppViewRouter(props) {
       )}
       {/* Sesi #087 — Meja MD & Meja Admin Gudang */}
       {activeView === "md-desk" && <RoleDesk desk="md" currentUser={user} selectedEntity={selectedEntity} onOpenDocument={openDocument} />}
-      {activeView === "my-desk" && <RoleDesk desk="me" currentUser={user} selectedEntity={selectedEntity} onOpenDocument={openDocument} />}
+      {(activeView === "todo-tasks" || activeView === "my-desk") && <KotakKerjaView currentUser={user} selectedEntity={selectedEntity} onOpenDocument={openDocument} {...focusDocProps} />}
       {activeView === "tanya-kn" && <TanyaKnView selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "warehouse-admin-desk" && <RoleDesk desk="warehouse_admin" currentUser={user} selectedEntity={selectedEntity} onOpenDocument={openDocument} />}
       {/* REVISI SAMPEL — Meja Admin Sample + daftar Pesanan Sample (SMP-) terpisah dari SO biasa */}
@@ -438,7 +438,6 @@ export default function AppViewRouter(props) {
       {activeView === "interco-transactions" && <IntercoView currentUser={user} selectedEntity={selectedEntity} entities={entities} {...focusDocProps} />}
       {activeView === "interco-returns" && <IntercoView key="interco-returns" currentUser={user} selectedEntity={selectedEntity} entities={entities} only={["returns", "return-inbox"]} {...focusDocProps} />}
       {activeView === "repair-orders" && <RepairOrdersView currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
-      {activeView === "todo-tasks" && <TodoView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "sales-dashboard" && <DasborPenjualan user={user} />}
       {activeView === "my-sales" && <PenjualanSayaView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "etalase" && <EtalaseView currentUser={user} selectedEntity={selectedEntity} />}

@@ -95,7 +95,7 @@ async def _sample(db, od_id: str) -> List[Dict[str, Any]]:
 def _semua_catatan(teks: str, *, tambahan: str = "") -> None:
     """Tiap catatan sales tiba, sekali saja, dengan judulnya."""
     for judul, isi in (("Catatan warna baru", CATATAN["warna"]), ("Catatan spesifikasi", CATATAN["spek"]),
-                       ("Catatan referensi", CATATAN["ref"]), ("Catatan pesanan", CATATAN["pesan"])):
+                       ("Catatan referensi", CATATAN["ref"]), ("Catatan internal", CATATAN["pesan"])):
         assert f"{judul}: {isi}" in teks, (judul, teks)
         assert teks.count(isi) == 1, (judul, teks)
     if tambahan:
@@ -238,7 +238,7 @@ async def test_surat_kerja_supplier_tidak_memuat_catatan_pesanan(klien, db, kepa
     (s,) = await _sample(db, od["id"])
     surat = await resolve_md_sample_work_order(s, db)
     assert CATATAN["spek"] in surat["notes"] and CATATAN["warna"] in surat["notes"]
-    assert CATATAN["pesan"] not in surat["notes"] and "Catatan pesanan" not in surat["notes"]
+    assert CATATAN["pesan"] not in surat["notes"] and "Catatan internal" not in surat["notes"]
 
 
 # ═══ Rute ulang & foto menyusul ══════════════════════════════════════════════════════════════════════════════════════
@@ -331,7 +331,7 @@ def _periksa_isi_pengadaan(dok: Dict[str, Any], od: Dict[str, Any], foto: Dict[s
         od["number"], od["items"][0]["id"], 120, "meter", "2027-06-30")
     assert {n["label"]: n["text"] for n in b["notes"]} == {
         "Catatan warna baru": CATATAN["warna"], "Catatan spesifikasi": CATATAN["spek"], "Catatan referensi": CATATAN["ref"],
-        "Catatan item": "tepi kain polos", "Catatan pesanan": CATATAN["pesan"]}
+        "Catatan item": "tepi kain polos", "Catatan internal": CATATAN["pesan"]}
     assert {x["label"]: x["value"] for x in b["specs"]}["Gramasi"] == "135 gsm"
     assert [(c["name"], c["pantone_code"]) for c in b["colors"]] == [("Merah Kirmizi", "19-1763 TCX")]
     assert [x["path"] for x in b["references"]] == [foto["path"]]

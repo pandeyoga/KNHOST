@@ -68,6 +68,9 @@ _ATAS_NAMA: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_kejadian_atas_
 KOLOM_PEMBUAT = ("created_by_id", "created_by_name", "created_by")
 #: Isi barisnya sendiri yang tidak bisa disimpan (huruf rusak, bentuk aneh): tidak berguna dicoba lagi.
 ISI_RUSAK = (ValueError, TypeError, OverflowError, BSONError)
+#: Yang ingin tahu dokumen mana baru disentuh: `fn(koleksi, doc_id)`, sinkron dan cepat (kerjanya dijadwalkan sendiri).
+#: Diisi saat server menyala (G8-B `tugas_otomatis.pasang`); kosong di uji unit lain.
+PENDENGAR: List[Any] = []
 
 
 def _koleksi():
@@ -140,10 +143,19 @@ async def catat_kejadian(jenis_dokumen: str, dokumen: Dict[str, Any], kejadian: 
         if time.monotonic() < _JEDA["sampai"]:
             raise RuntimeError(_CATATAN["sebab"] or "pencatat sedang terganggu")
         await _tulis(baris)
+        _kabari_pendengar(kamus.JENIS[jenis_dokumen]["koleksi"], baris["doc_id"])
         return baris["id"]
     except Exception as exc:  # noqa: BLE001 — pencatat tidak boleh menggagalkan aksi utama; kegagalannya dilaporkan
         _gagal(baris or {"doc_type": jenis_dokumen, "doc_id": (dokumen or {}).get("id"), "event": kejadian}, exc)
         return None
+
+
+def _kabari_pendengar(koleksi: str, doc_id: str) -> None:
+    for fn in PENDENGAR:
+        try:
+            fn(koleksi, doc_id)
+        except Exception as exc:  # noqa: BLE001 — pendengar tidak boleh mengganggu pencatat maupun aksi utama
+            log.warning("[doc_events] pendengar gagal untuk %s/%s: %s", koleksi, doc_id, exc)
 
 
 def _gagal(baris: Dict[str, Any], exc: BaseException) -> None:
@@ -341,7 +353,8 @@ def sedang_ditulis(koleksi: str, saring: Dict[str, Any]) -> Iterator[None]:
 async def _jaring(koleksi: str, doc_id: str, audit: Optional[Dict[str, Any]] = None) -> None:
     try:
         await asyncio.sleep(0.3)   # audit kadang ditulis sebelum statusnya (sama dengan giliran notifikasi)
-        await selaraskan(koleksi, doc_id, audit)
+        if not await selaraskan(koleksi, doc_id, audit):   # tersentuh tanpa pindah status (mis. labdip ditolak, roll diambil)
+            _kabari_pendengar(koleksi, doc_id)
     except Exception as exc:  # noqa: BLE001 — bekerja di latar; tidak ada yang menunggu hasilnya
         log.warning("[doc_events] jaring %s/%s gagal: %s", koleksi, doc_id, exc)
 

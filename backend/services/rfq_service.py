@@ -16,7 +16,6 @@ Koleksi kanonik: `rfqs` (prefix rfq_). Status: draft → open → awarded | canc
 import logging
 from typing import Any, Dict, List, Optional
 from db import db
-from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, timeline_entry, next_doc_number, rupiah
 from services.config_service import evaluate_approval, compute_order_pricing, get_effective_settings
 logger = logging.getLogger(__name__)
@@ -55,6 +54,7 @@ async def build_items_from_products(raw_items: List[Dict[str, Any]]) -> List[Dic
             "qty_rolls": (None if it.get("qty_rolls") in (None, "") else int(it["qty_rolls"])),
             **({"unit_factor": float(it["unit_factor"]),
                 "unit_factor_to": it.get("unit_factor_to", "")} if it.get("unit_factor") else {}),
+            **({"pr_line_no": it["pr_line_no"]} if it.get("pr_line_no") else {}),   # G6-A — baris PR yang ditenderkan
         })
     return items
 
@@ -283,8 +283,6 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
             await notify_po_awaiting_approval(po)
         except Exception as exc:
             logger.warning("[_create_po_from_lines] efek samping gagal diabaikan: %s", exc)  # KN-C10
-    if _pr_doc:
-        await _ful.catat_po_dari_pr(_pr_doc, po, actor)
     return safe_doc(po)
 
 
@@ -345,9 +343,14 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     # INV-ATOMIC-01 — klaim RFQ (status open) SESUDAH semua validasi, sebelum PO lahir;
     # award ganda / bersamaan → 409, bukan dua set PO.
     from services import atomic_claim as _saga
-    await _saga.claim("rfqs", rfq["id"], "rfq_award", precondition={"status": "open"},
-                      actor=actor.get("name", ""))
+    from services import pr_sourcing_service as _srcg
+    actor_name = actor.get("name", "Admin")
+    if rfq.get("pr_id"):   # G6-A — sisa PR dihitung dari PO yang masih berlaku, seperti realisasi PO biasa
+        await _srcg.segarkan_realisasi(rfq["pr_id"])
+    await _saga.claim("rfqs", rfq["id"], "rfq_award", precondition={"status": "open"}, actor=actor_name)
+    pr: Optional[Dict[str, Any]] = None
     try:
+        pr = await _srcg.kunci_pr_rfq(rfq, [ln for lines in grouped.values() for ln in lines], actor_name)
         for sid, lines in grouped.items():
             # FASE E-7 (E7.2) — undangan RFQ sudah dipagari, tetapi RFQ LAMA (dibuat sebelum
             # fase ini) bisa berisi badan usaha grup. Award-nya melahirkan PO biasa, jadi
@@ -359,12 +362,16 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
             po = await _create_po_from_lines(sid, lines, entity_id, warehouse, actor, rfq)
             pos.append(po)
             for ln in lines:
-                await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor.get("name", "Admin"))
+                await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor_name)
+        await _srcg.catat_po_rfq(pr, pos, actor)
     except Exception as exc:  # noqa: BLE001
         if pos:
             await _saga.mark_failed("rfqs", rfq["id"], str(exc))
-        else:
-            await _saga.release("rfqs", rfq["id"])   # belum ada PO lahir → aman dilepas
+            await _srcg.catat_po_rfq(pr, pos, actor)   # PO yang sudah lahir tetap tercatat di PR-nya
+        else:   # belum ada PO lahir → aman dilepas
+            if pr:
+                await _saga.release("purchase_requisitions", pr["id"], pr[_saga.LOCK]["token"])
+            await _saga.release("rfqs", rfq["id"])
         raise
 
     award = {
@@ -380,15 +387,6 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
         "$push": {"timeline": timeline_entry(
             "awarded", f"RFQ di-award ({mode}) → {len(pos)} PO",
             actor.get("name", "Admin"), ", ".join(award["po_numbers"]))}})
-
-    # tautkan PR bila sumber dari PR
-    if rfq.get("pr_id") and pos:
-        pr = await db.purchase_requisitions.find_one({"id": rfq["pr_id"]}, {"_id": 0, "status": 1})
-        if pr and pr.get("status") == "approved":
-            await pintu_status.tulis("purchase_requisitions", {"id": rfq["pr_id"]}, {"$set": {
-                "status": "converted", "po_id": pos[0]["id"], "po_number": pos[0]["po_number"],
-                "converted_by": actor.get("name", "Admin"), "converted_at": now_iso(),
-                "updated_at": now_iso()}}, aktor=actor)
 
     return {"rfq": safe_doc(await db.rfqs.find_one({"id": rfq["id"]}, {"_id": 0})), "pos": pos}
 
