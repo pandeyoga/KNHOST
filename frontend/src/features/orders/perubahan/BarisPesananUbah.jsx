@@ -19,9 +19,9 @@ function Isian({ label, children }) {
   return <label className="block min-w-0"><span className="field-label">{label}</span>{children}</label>;
 }
 
-function Harga({ tersamar, value, onChange, placeholder, testId, disabled }) {
+function Harga({ tersamar, value, onChange, placeholder, testId, disabled, diubah }) {
   if (tersamar) return <p data-testid={testId} className="field flex items-center tabular-nums text-kn-text-2">{NOMINAL_MASK_RP}</p>;
-  return <MoneyInput testId={testId} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} showPreview={false} />;
+  return <MoneyInput testId={testId} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} showPreview={Boolean(diubah)} />;
 }
 
 /** Pilih warna/varian lain (seinduk) atau barang lain. */
@@ -79,7 +79,7 @@ function Baris({ it, v, set, can, hargaSaja, varian }) {
               value={v.quantity ?? it.quantity} onChange={(x) => set({ quantity: x })} />
           </Isian>
           <Isian label="Harga satuan">
-            <Harga testId={`ubah-harga-${pid}`} tersamar={tersamar} placeholder={v.ganti ? "Ikut daftar harga" : ""}
+            <Harga testId={`ubah-harga-${pid}`} tersamar={tersamar} placeholder={v.ganti ? "Ikut daftar harga" : ""} diubah={v.price !== undefined}
               value={v.price ?? (v.ganti ? "" : it.price)} onChange={(x) => set({ price: x })} />
           </Isian>
           {(can.line_discount || Number(it.discount_percent) > 0) && !v.ganti && (

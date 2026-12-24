@@ -143,7 +143,9 @@ test("barang sudah disiapkan: sebab dan saran tampil, tanpa isian; hanya harga â
   expect(q("ubah-hapus-p1")).toBeNull();
   expect(q("ubah-tambah-barang")).toBeNull();
   expect(q("ubah-pengiriman")).toBeNull();
+  expect(q("ubah-harga-p1-preview")).toBeNull();
   await isi("ubah-harga-p1", "9000");
+  expect(teks("ubah-harga-p1-preview")).toBe("Rp 9.000");      // nol-nya terbaca begitu harga diketik
   await tunggu();
   expect(terkirim()).toEqual(expect.objectContaining({ header: {}, lines: [{ product_id: "p1", price: 9000 }] }));
 });
@@ -197,7 +199,9 @@ test("riwayat dibuka sebagai jendela: penyetuju melihat dampak yang sama, bukti,
   expect(teks("amd-detail-dampak-bayar")).toContain("Sisa tagihan menjadi Rp 700.000");
   expect(q("amd-detail-attachments-galeri").textContent).toBe("/api/amendments/amd1/attachments/att1 chat.jpg");
   expect(q("amd-decision-box").textContent).toContain("Keputusan diperlukan (Manajer atau Admin)");
-  expect(q("amd-approve-btn").disabled).toBe(true);           // tanpa izin harga
+  expect(q("amd-approve-btn")).toBeNull();                    // tanpa izin harga: hanya memantau
+  expect(q("amd-noperm-warning").textContent).toContain("keputusan dilakukan oleh Manajer atau Admin");
+  expect(q("amd-detail-policy")).toBeNull();
   await act(async () => { roots.pop().unmount(); });
   await mount(<AmendmentTrailPanel order={ORDER} currentUser={user(["view", "approve_price_edit"])} />);
   await klik("amd-trail-row-amd1");

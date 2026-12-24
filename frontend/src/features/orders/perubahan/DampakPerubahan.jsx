@@ -91,6 +91,7 @@ export default function DampakPerubahan({ data, onPilihKota, testId = "dampak" }
         <div className="my-2 grid grid-cols-3 gap-2 rounded-md bg-kn-neutral-soft p-2.5" data-testid={`${testId}-nilai`}>
           {[["Sekarang", formatCurrency(d.before.grand_total)], ["Sesudah", formatCurrency(d.after.grand_total)], ["Selisih", berarah(d.delta), warna(d.delta)]].map(([l, v, w]) => (
             <div key={l} className="min-w-0"><p className="text-fs-12 text-kn-text-2">{l}</p><p className={`text-fs-14 font-semibold tabular-nums ${w || "text-kn-text"}`}>{v}</p></div>))}
+          {Number(d.after.ppn_amount) > 0 && <p className="col-span-3 text-fs-12 text-kn-text-2">Nilai pesanan sesudah diskon dan PPN.</p>}
         </div>)}
       <dl>
         {stok.length > 0 && <Fakta judul="Stok" testId={`${testId}-stok`}>

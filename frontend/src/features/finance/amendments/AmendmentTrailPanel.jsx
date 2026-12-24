@@ -95,7 +95,7 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
                 </div>
                 <p className="text-fs-12 text-kn-text">{ringkasPerubahan(a) || a.reason_label}</p>
                 {Math.abs(delta) >= 0.005 && <p className="text-fs-12 text-kn-text-2 tabular-nums">
-                  {delta < 0 ? "−" : "+"} {formatCurrency(Math.abs(delta))}, {mm.label}
+                  {delta < 0 ? "−" : "+"} {formatCurrency(Math.abs(delta))}{adalahPerubahan(a) && a.method === "re_derive" ? "" : `, ${mm.label}`}
                 </p>}
                 <p className="text-[9.5px] text-[#9A9BA3]">
                   Diusulkan {a.proposed_by || "—"} · {shortDate(a.proposed_at)}
