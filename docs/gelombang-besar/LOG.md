@@ -180,6 +180,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   Riwayat absen hanya sampai hari ini. iPhone sungguhan belum dicoba.
 - 24 Des · G2-B: riwayat dokumen hanya menyebut nama orang bila ada buktinya; selain itu tertulis "tidak tercatat siapa". Pekerjaan terhenti yang diteruskan
   dicatat atas nama yang memulainya. Semua penulisan status kini lewat satu pintu (garis dasar 40 → 0), jadi tulisan status di luar pintu langsung ketahuan.
+- 24 Des · G1-H: barang pesanan khusus baru "Siap" sesudah lulus periksa mutu. Tombol beli di pesanan khusus hanya membeli barang pesanan itu, bukan seluruh permintaan
+  belinya. Kontrak umum mitra pada rute menang atas kontrak barang itu di mitra lain, kecuali mitra lain itu pemenang sample. PO yang diketik tanpa permintaan beli
+  belum tertaut ke pesanan khusus.
 
 ## Temuan di luar unit
 

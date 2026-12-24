@@ -167,6 +167,7 @@ async def list_special_orders(
         query["origin"] = {"$ne": "redesign"}
     query = resolve_list_scope("special_orders", query, ctx, entity_id)
     from services import pemilik_dokumen   # G1-C — satu aturan pemilik untuk daftar, angka status, dan unduhan
+    from services import special_order_nilai as sn
     from services import special_order_status as sos
     query = await pemilik_dokumen.saring("special_orders", query, user)
     
@@ -181,10 +182,11 @@ async def list_special_orders(
     # Angka tiap keadaan mengikuti saringan yang sama kecuali keadaannya sendiri → angka di pilihan = isi daftarnya.
     pipeline = [
         {"$match": query},
+        *sn.TAHAP,
         {"$group": {
             "_id": sos.EKSPRESI,
             "count": {"$sum": 1},
-            "total_amount": {"$sum": "$total_amount"}
+            "total_amount": {"$sum": "$nilai_tampil"}
         }}
     ]
     
@@ -196,7 +198,7 @@ async def list_special_orders(
         }
     
     return {
-        "items": special_orders,
+        "items": await sn.pasang(special_orders),
         "count": len(special_orders),
         "by_status": status_counts,
         "terlambat": await db.special_orders.count_documents({"$and": [query, telat]}),
@@ -512,7 +514,10 @@ async def _od_or_404(order_id: str, request: Request) -> Dict[str, Any]:
 
 async def _with_names(od: Dict[str, Any]) -> Dict[str, Any]:
     """23 Okt — layar menyebut NAMA orang, bukan email mentah ("Dibuat oleh sales@…", riwayat status,
-    "Disetujui oleh manager@…"). Field asli tetap; nama ditambahkan sebagai *_name / user_name."""
+    "Disetujui oleh manager@…"). Field asli tetap; nama ditambahkan sebagai *_name / user_name.
+    G1-H — `nilai` = nilai yang berlaku per barang dan totalnya (`special_order_nilai`)."""
+    from services import special_order_nilai as sn
+    await sn.pasang([od])
     hist = od.get("status_history") or []
     emails = [e for e in {od.get("created_by") or "", od.get("approved_by") or ""} | {h.get("user") or "" for h in hist} if "@" in e]
     if not emails:
@@ -700,6 +705,9 @@ async def pricing_preview(order_id: str, request: Request, margin_pct: Optional[
     out["nego"] = await odp.nego_view(od)
     out["can"] = {a: await has_permission(user, "od_pricing", a) for a in ("lock", "set_price", "view_cost")}
     out["pricing_input"] = od.get("pricing_input") or {}
+    from services import nominal, od_biaya_service
+    if out["can"]["view_cost"] and "harga_pokok" not in await nominal.tersembunyi_untuk(user):
+        out["actual_profit"] = await od_biaya_service.laba_nyata(od)
     return out
 
 
@@ -807,6 +815,7 @@ async def fulfillment_view(order_id: str, request: Request) -> Dict[str, Any]:
     out = await ful.progress(od)
     out["can"] = {a: await ful._can(user, a) for a in ("choose_route", "override_default", "realize", "cancel")}  # noqa: SLF001
     out["can"]["release"] = await ful.can_release(user, od.get("entity_id", ""))
+    out["can"]["create_pr"] = await has_permission(user, "purchase_requisition", "create")
     return out
 
 
@@ -975,6 +984,8 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     except p2.ODError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     reason = payload.reason.strip()
+    from services import special_order_nilai as sn
+    nilai_lama = sn.hitung(od, so)
     if so:
         try:
             await so_line.check(so, item_id)
@@ -1025,11 +1036,15 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     fresh = await _fresh(order_id)
     sets = p2.after_item_cancel_sets(fresh, item_id)
     stamp = now_iso()
+    # G1-H — nilai semula barang ini & pesanannya: disebut di samping tanda "Batal" (sesudah ada SO: `line_cancellations`).
+    semula = next((b for b in (nilai_lama["baris"] if not so else []) if b["item_id"] == item_id), {})
+    nilai_batal = {"line_total": semula.get("line_total"), "grand_total_before": nilai_lama["grand_total"], "at": stamp} if semula else None
     note = f"Item {item.get('line_no')} ({item.get('description', '')}) dibatalkan — {reason}"
     res = await db.special_orders.update_one(
         {"id": order_id, "items": {"$elemMatch": {"id": item_id, "status": {"$ne": "cancelled"}}}},
         {"$set": {**sets, "items.$.status": "cancelled", "items.$.cancelled_at": stamp,
                   "items.$.cancelled_by": user.get("name", ""), "items.$.cancel_reason": reason,
+                  "items.$.nilai_batal": nilai_batal,
                   "updated_at": stamp},
          "$push": {"status_history": {"status": fresh.get("status"), "timestamp": stamp,
                                       "user": user.get("email", ""), "note": note}}})
@@ -1038,6 +1053,7 @@ async def cancel_special_order_item(order_id: str, item_id: str, payload: ItemCa
     await perkiraan.segarkan(order_id)
     if so:   # G1-H — angka sisa kiriman ikut turun; bila yang tersisa sudah terkirim semua, statusnya ikut "Dikirim"/"Selesai"
         await p2.on_delivered(so["id"])
+    await p2.mark_ready_if_all_received(order_id, "Sistem (batal item)")   # tinggal barang yang sudah tersedia → "Siap"
     await audit(user.get("name", ""), "special_order_item_cancelled", "special_order", order_id,
                 {"item": item_id, "line_no": item.get("line_no"), "docs": docs, "left_docs": left_docs,
                  "samples": cancelled_samples, "design_request": cancelled_request,
@@ -1243,7 +1259,13 @@ async def update_special_order_status(
     """
     await require_permission(request, "order", "update")
     user = await current_user(request)
-    
+    if payload.status == "ready":   # G1-H — "Siap" dengan tangan memakai syarat yang sama; pesanan lama tanpa tahapan dinilai orangnya
+        from services.special_order_status import belum_cukup
+        od = await _od_or_404(order_id, request)
+        kurang = await belum_cukup(od) if od.get("request_types") else []
+        if kurang:
+            raise HTTPException(status_code=400, detail=f"Belum bisa ditandai Siap: {', '.join(kurang)} belum tersedia cukup.")
+
     try:
         updated = await transition_special_order_status(
             order_id,
@@ -1273,8 +1295,6 @@ async def create_pr_from_special_order(
     so = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     if not so:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
-    if so.get("linked_pr_id"):
-        raise HTTPException(status_code=400, detail=f"Special order sudah punya PR ({so.get('linked_pr_number')})")
     if so["status"] not in ("confirmed", "in_production"):
         raise HTTPException(status_code=400,
                             detail="PR hanya bisa dibuat untuk special order yang sudah confirmed")
@@ -1302,7 +1322,11 @@ async def create_pr_from_special_order(
     cadangan = pr_price_locked or float(ci.get("target_price", 0) or 0)
     # L03 LN-033 — PR manual memakai layanan routing yang sama (jalur per item: purchase/makloon).
     from services import special_order_fulfillment as ful
-    rows = await ful.needs(so)
+    satu_barang = len(await ful.needs(so)) == 1
+    rows = await ful.butuh_pr(so, payload.item_key)   # G1-H — dinilai per barang: PR barang lain tidak lagi menahan
+    if not rows:
+        raise HTTPException(status_code=400, detail="Barang ini sudah punya PR atau PO/order makloon yang berjalan." if payload.item_key else
+                            "Semua barang di pesanan ini sudah punya PR atau PO/order makloon yang berjalan.")
     for n in rows:
         if n["product_id"] and not n["effective_route"]:
             raise HTTPException(status_code=400, detail=f"Item {n['line_no']}: pilih jalur pemenuhan (supplier/makloon) dulu di panel Pemenuhan.")
@@ -1311,28 +1335,31 @@ async def create_pr_from_special_order(
     wh_pr = payload.warehouse_id or await p2.default_warehouse_id(so.get("entity_id", ""))
     from services import atomic_claim as _saga
     await _saga.claim("special_orders", order_id, "special_order_create_pr",
-                      precondition={"linked_pr_id": {"$in": [None, ""]}}, actor=user.get("name", ""))
+                      precondition={"status": {"$in": ["confirmed", "in_production"]}}, actor=user.get("name", ""))
     prs = []
     try:
-        for n in rows:
+        so = {**(await db.special_orders.find_one({"id": order_id}, {"_id": 0})), "linked_product_id": so.get("linked_product_id")}
+        for n in await ful.butuh_pr(so, payload.item_key):   # dibaca ulang sesudah klaim
             if not n["product_id"]:   # item non-katalog lama: deskripsi saja, hanya bisa dibeli
                 n = {**n, "description": ci.get("description") or n["description"] or f"Custom item {so.get('number')}"}
-            est = 0 if len(rows) != 1 else payload.est_price if payload.est_price > 0 else (
+            est = 0 if not satu_barang else payload.est_price if payload.est_price > 0 else (
                 0 if n["product_id"] and n["cost_price"] > 0 else cadangan)
             prs.append(await ful.ensure_pr(so, n, n["effective_route"] or "purchase", user, wh_pr,
                                            submit_now=payload.submit_now, est_price=est,
                                            notes=payload.notes, needed_by=payload.needed_by_date))
-    except ValueError as e:
-        if not prs:
-            await _saga.release("special_orders", order_id)
+    except ValueError as e:   # PR yang sudah lahir tercatat di barangnya: mengulang tidak membuatnya dua kali
+        await _saga.release("special_orders", order_id)
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
-        if not prs:
-            await _saga.release("special_orders", order_id)
+        await _saga.release("special_orders", order_id)
         raise
+    if not prs:
+        await _saga.release("special_orders", order_id)
+        raise HTTPException(status_code=409, detail="PR barang ini baru saja dibuat pengguna lain. Muat ulang halamannya.")
     pr = prs[0]
+    utama = await db.purchase_requisitions.find_one({"id": so.get("linked_pr_id") or "-", "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 1})
     await db.special_orders.update_one({"id": order_id}, _saga.finish_set({
-        "linked_pr_id": pr["id"], "linked_pr_number": pr["number"], "updated_at": now_iso()}))
+        **({} if utama else {"linked_pr_id": pr["id"], "linked_pr_number": pr["number"]}), "updated_at": now_iso()}))
 
     # Gerakkan ke in_production (purchasing started) bila masih confirmed
     if so["status"] == "confirmed":

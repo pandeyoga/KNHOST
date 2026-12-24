@@ -104,7 +104,7 @@ const SO = { id: "sp1", number: "KSC/OD-00001", status: "confirmed", entity_id: 
     { id: "i1", description: "Athena biru dongker", quantity: 100, unit: "meter", target_price: 50000, notes: "Lebar 150" },
     { id: "i2", description: "Athena batal", quantity: 5, unit: "meter", target_price: 1000, status: "cancelled" }] };
 
-test("pesanan khusus: fakta, catatan utuh, tabel item (item batal tidak ikut)", async () => {
+test("pesanan khusus: fakta, catatan utuh, tabel item (item batal bertanda, tidak dijumlah)", async () => {
   mockGet.mockResolvedValue({ data: SO });
   await buka("special_order", "sp1");
   expect(mockGet).toHaveBeenCalledWith("/api/special-orders/sp1");
@@ -117,7 +117,7 @@ test("pesanan khusus: fakta, catatan utuh, tabel item (item batal tidak ikut)", 
   expect(lines).toContain("Athena biru dongker");
   expect(lines).toContain("100 meter");
   expect(lines).toContain("Rp 50.000");
-  expect(lines).not.toContain("Athena batal");
+  expect(lines).toContain("Athena batalBatal");   // G1-H — keputusan 24 Des: yang batal tetap disebut, bertanda "Batal"
   expect(teks(q("doc-preview-totals"))).toContain("Rp 5.000.000");
 });
 

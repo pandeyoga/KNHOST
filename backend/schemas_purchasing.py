@@ -656,6 +656,7 @@ class PRRealizeManyIn(BaseModel):
     ship_to_site_id: str = ""
     expected_delivery_date: str = ""
     notes: str = ""
+    supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
 
 
 class PRRealizePoIn(BaseModel):
@@ -669,6 +670,7 @@ class PRRealizePoIn(BaseModel):
     line_nos: List[int] = Field(default_factory=list)
     expected_delivery_date: str = ""
     notes: str = ""
+    supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
 
 
 class PRRealizeMakloonIn(BaseModel):

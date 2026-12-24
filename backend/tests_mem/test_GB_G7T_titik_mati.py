@@ -55,7 +55,7 @@ async def _tuakan(db):
     """Semua kunci, niat, dan status antara dianggap dimulai 11 menit lalu."""
     lalu = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
     for c in ("purchase_requisitions", "supplier_prepayments", "cash_transactions", "sales_orders", "payment_variance_decisions",
-              "makloon_orders"):
+              "makloon_orders", "wms_tasks"):
         await db[c].update_many({"saga_lock": {"$exists": True}}, {"$set": {"saga_lock.started_at": lalu}})
     await db.cash_transactions.update_many({}, {"$set": {"updated_at": lalu, "created_at": lalu}})
     await db.supplier_prepayments.update_many({}, {"$set": {"updated_at": lalu}})

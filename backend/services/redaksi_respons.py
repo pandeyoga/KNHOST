@@ -106,7 +106,7 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
                 if hidden_attr:
                     data = fv.redact(data, hidden_attr)
                 if od_redact:
-                    data = odp.redact_od(data) if is_od else odp.redact_so(data)
+                    data = odp.redact_od(data, await odp.nama_mitra()) if is_od else odp.redact_so(data)
                 if hidden_nom:
                     data = nominal.samarkan_jalur(data, jenis, hidden_nom, path=path)
                 if hpp:
