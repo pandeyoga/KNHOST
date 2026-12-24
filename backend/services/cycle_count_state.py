@@ -21,8 +21,10 @@ Pendaftaran awal — `mode=registration` (endpoint opname biasa menolak sesi ini
 Opname RFID (`rfid_verify_sessions`, laporan saja — stok tidak diubah): open ─selesai─▶ completed.
 
 Pembalikan saat BATAL/TOLAK jelas: opname ditolak → stok tidak pernah diubah (selisih baru diterapkan saat disetujui);
-pendaftaran ditolak → pembekuan dilepas & baris lapangan `void` (EPC bebas lagi); "buka kembali" hanya bila belum ada
-selisih yang diterapkan (409). Status yang sudah final (`approved*`) tidak dibuka lagi — koreksi lewat opname baru.
+pendaftaran ditolak → pembekuan dilepas & baris lapangan `void` (EPC bebas lagi). "Buka kembali" ditahan selama hasilnya
+sedang diterapkan (kunci sesi); sesudah penutupan terhenti di tengah, baris yang sudah disesuaikan tetap apa adanya dan
+hanya sisanya yang bisa dihitung ulang (G3-A). Status yang sudah final (`approved*`) tidak dibuka lagi — koreksi lewat
+opname baru.
 """
 from __future__ import annotations
 
