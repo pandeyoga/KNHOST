@@ -98,3 +98,31 @@ async def test_G5A_nilai_kpi_tidak_berubah(db, uji):
     from services.analytics_time import now_wib
     kpi = await sf.sales_kpi(uji["sales"]["id"], now_wib().strftime("%Y-%m"), KSC)
     assert kpi["total_sales"] == 1_110_000 + 2_220_000 + 555_000 + 300_000   # pengganti retur sudah tidak ikut sejak PLG
+
+
+async def test_G5A_pesanan_terbuka_tanya_kn_lengkap(db, uji):
+    """Daftar kerja "Pesanan terbuka" (Tanya KN dan ringkasan pengiriman) = semua pesanan yang masih harus dikerjakan, termasuk
+    sample dan pengganti retur yang memang tidak dihitung sebagai angka Pesanan."""
+    from entity_scope import EntityContext
+    from services import ai_tools
+    u = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    ctx = EntityContext(user=u, active_entity_id=KSC, allowed_entity_ids=[KSC])
+    buka = {o["number"] async for o in db.sales_orders.find({"entity_id": KSC, "status": {"$in": [
+        "confirmed", "approved", "reserved", "waiting_stock", "partially_shipped"]}}, {"_id": 0, "number": 1})}
+    assert len(buka) == 3                                            # A, sample H, pengganti retur I
+    r = await ai_tools.list_records({"record_type": "open_orders", "limit": 50, "filters": [], "period": None}, u, ctx)
+    assert {x["number"] for x in r["rows"]} == buka
+    # daftar "Pesanan penjualan" tetap sama dengan angka Pesanan
+    r = await ai_tools.list_records({"record_type": "sales_orders", "limit": 50, "filters": [], "period": None}, u, ctx)
+    assert len(r["rows"]) == JUMLAH and round(sum(x["net_sales"] for x in r["rows"]), 2) == HARAP
+
+
+async def test_G5A_beranda_nominal_tersembunyi(klien, uji, akun, sesi, peran_tanpa_acuan):
+    """Beranda untuk peran yang nominal jualnya disembunyikan: angka penjualan dan uang masuk tersamar, hitungan tetap ada."""
+    h = await sesi(await akun(await peran_tanpa_acuan({"manager_home": ["view"], "nominal": []}), entitas=(KSC,)))
+    r = await klien.get("/api/home/admin", headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()["sales"]
+    assert (d["today_orders"], d["mtd_orders"]) == (JUMLAH, JUMLAH)
+    assert not [k for k in ("today", "mtd", "collected_mtd") if isinstance(d.get(k), (int, float))], d
+    assert str(HARAP) not in r.text

@@ -132,8 +132,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     if rt in ("sales_orders", "open_orders"):
         from services.definisi_penjualan import nilai_pesanan, saring_pesanan   # G5-A — sama dengan metrik Pesanan
         q: Dict[str, Any] = saring_pesanan({"entity_id": ents})
-        if rt == "open_orders":
-            q["status"] = {"$in": ["confirmed", "approved", "reserved", "waiting_stock", "partially_shipped"]}
+        if rt == "open_orders":   # daftar kerja, bukan angka penjualan: sample dan pengganti retur juga harus dikirim
+            q = {"entity_id": ents, "status": {"$in": ["confirmed", "approved", "reserved", "waiting_stock", "partially_shipped"]}}
         if p:
             q["created_at"] = p.mongo_range()
         q.update(_fq("sales_orders"))

@@ -301,6 +301,9 @@ KUNCI_PENJUALAN = frozenset({
     # Putaran susulan (M36 d) — piutang buku besar PER PESANAN di alur pesanan (`/sales-orders/{id}/journey`).
     "ar_ledger",
 })
+#: G5-A — kartu angka beranda & laporan: penjualan hari ini/bulan ini dan uang masuk bulan ini (nama kuncinya tidak memuat
+#: kata uang, jadi tidak tertangkap `POLA_UANG`).
+KUNCI_KPI_PENJUALAN = KUNCI_PENJUALAN | frozenset({"today", "mtd", "collected_mtd"})
 #: Putaran susulan (M36 d, keputusan pemilik) — sisa tagihan & nominal kwitansi PER PESANAN ikut tersamar bila harga jual
 #: tersamar ("angka dalam satu rantai disamarkan bersama"): rekening koran, naskah pengingat, jadwal tagihan, daftar &
 #: pengingat tagih, nota kredit, baris per pesanan Meja Kredit. Angka per PELANGGAN (`credit.*`, eksposur, saldo, total
@@ -460,7 +463,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "kartu_pelanggan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True,
                         "di": ("order_history", "document_history", "special_price_history", "sample_history",
                                "stats", "orders", "recent_orders")},
-    "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_KPI_PENJUALAN, "pola": True, "teks": True},
     "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
     # Gelombang besar G5-A — Dasbor Penjualan: uang, persen perubahan, dan porsi (hitungan berkunci `angka`/`jumlah_…`).
     "dasbor_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_DASBOR_PENJUALAN, "pola": True, "teks": True},
