@@ -121,3 +121,16 @@ async def test_SKM17_jadwal_otomatis_menunjuk_pesanannya(aplikasi, db):
     from services import billing_schedule_service as bss
     sumber = inspect.getsource(bss._sync_order)
     assert "safe_link" in sumber and sumber.index("_buat_jadwal") < sumber.index("safe_link")
+
+
+async def test_SKM17_angka_pesanan_aktif_sama_dengan_daftar(klien, db, kepala_admin):
+    """Beranda dulu menghitung pesanan sample yang tidak ada di daftar Pesanan."""
+    h = {**kepala_admin, "X-Entity-Id": "ent_ksc"}
+    dulu = (await klien.get("/api/dashboard", headers=h)).json()["metrics"]["active_orders"]
+    for i, jenis in enumerate(("regular", "sample", "sample")):
+        await db.sales_orders.insert_one({"id": f"so_g2c_{i}", "number": f"SO-G2C-{i}", "entity_id": "ent_ksc", "order_type": jenis,
+                                          "status": "waiting_approval", "items": [], "created_at": "2026-12-01T00:00:00+00:00"})
+    kini = (await klien.get("/api/dashboard", headers=h)).json()["metrics"]["active_orders"]
+    j = (await klien.get("/api/sales-orders", headers=h)).json()
+    daftar = [o for o in (j if isinstance(j, list) else j["items"]) if o["status"] not in ("done", "cancelled", "expired")]
+    assert kini == dulu + 1 == len(daftar)
