@@ -68,8 +68,9 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-BACKEND = "/app/backend"
-FRONTEND = "/app/frontend/src"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # pohon berkas skrip ini (dulu selalu /app)
+BACKEND = os.path.join(ROOT, "backend")
+FRONTEND = os.path.join(ROOT, "frontend", "src")
 sys.path.insert(0, BACKEND)
 
 # Direktori/berkas yang TIDAK dihitung sebagai "consumer" aplikasi.
@@ -410,6 +411,7 @@ def code_sources() -> Dict[str, str]:
 def code_keys(sources: Dict[str, str]) -> Dict[str, List[str]]:
     """{kunci: [berkas]} — argumen pertama berupa teks literal berbentuk kunci (`a.b`) pada `value_of(...)`,
     `resolve(...)`, `_cfg(...)`, `_config(...)` (`ast`, jadi komentar & dokumen tidak terhitung)."""
+    from services.gl_mapping_registry import BY_KEY as akun   # SKM-17 — `gl_mapping.resolve("aset.…")` membaca Pemetaan Akun, bukan pengaturan
     out: Dict[str, List[str]] = {}
     for rel, text in sorted(sources.items()):
         if not _CODE_HINT.search(text):
@@ -424,7 +426,7 @@ def code_keys(sources: Dict[str, str]) -> Dict[str, List[str]]:
             fn = n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", "")
             a0 = n.args[0]
             if fn in CODE_READERS and isinstance(a0, ast.Constant) and isinstance(a0.value, str) \
-                    and _KEY_SHAPE.match(a0.value):
+                    and _KEY_SHAPE.match(a0.value) and not (fn == "resolve" and a0.value in akun):
                 files = out.setdefault(a0.value, [])
                 if rel not in files:
                     files.append(rel)

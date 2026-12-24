@@ -4,6 +4,7 @@ import { CheckCircle2, LogIn, LogOut, MapPin } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { KartuSandi } from "../../../components/GantiSandi";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate } from "../../../utils/formatters";
@@ -34,7 +35,11 @@ export default function Absen({ user }) {
       await m.muat({ quiet: true });
     } catch (e) { setGalat(apiErrorText(e, "Absen belum tercatat. Coba lagi.")); } finally { setSibuk(false); }
   };
-  if (!terhubung) return <p className="notice-bar" data-testid="hp-absen-belum-terhubung">Akun ini belum dihubungkan ke data karyawan. Minta HRD menghubungkannya, lalu absen bisa dari sini.</p>;
+  if (!terhubung) return (
+    <div className="space-y-3">
+      <p className="notice-bar" data-testid="hp-absen-belum-terhubung">Akun ini belum dihubungkan ke data karyawan. Minta HRD menghubungkannya, lalu absen bisa dari sini.</p>
+      <KartuSandi user={user} />
+    </div>);
   return (
     <div className="space-y-3" data-testid="hp-absen">
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-absen-galat" />
@@ -55,6 +60,7 @@ export default function Absen({ user }) {
       </Keadaan>
       <MyLeaveCard />
       <MyPayslipCard />
+      <KartuSandi user={user} />
     </div>
   );
 }

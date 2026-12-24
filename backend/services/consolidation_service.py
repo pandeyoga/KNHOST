@@ -233,6 +233,31 @@ async def summary(entity_ids: List[str], year: int, as_of: str) -> Dict[str, Any
     }
 
 
+async def ringkasan_grup(entity_ids: List[str], as_of: Optional[str] = None) -> Dict[str, Any]:
+    """SSOT-17 — jawaban `GET /gl/consolidation` (bentuk lama: kas, piutang, hutang, dan jumlah jurnal per PT), dengan laba-rugi
+    dan neraca dari Laporan Konsolidasi (`summary`). Dulu endpoint itu menjumlah PT tanpa eliminasi antar-PT, jadi
+    pendapatannya lebih besar daripada laporan resminya. `gross` = jumlah semua baris sebelum eliminasi."""
+    from services import gl_service
+    hari = (as_of or tanggal_buku())[:10]
+    out = await gl_service.consolidation(entity_ids, as_of=as_of)
+    resmi = await summary(entity_ids, int(hari[:4]), hari)
+    angka = ("revenue", "cogs", "opex", "expense", "gross_profit", "net_income", "assets", "liabilities")
+
+    def _isi(ke: Dict[str, Any], dari: Dict[str, Any]) -> None:
+        ke.update({k: dari[k] for k in angka}, equity_total=dari["equity"],
+                  retained_earnings=round(float(dari["equity"]) - float(ke.get("equity") or 0), 2),
+                  net_margin=round(dari["net_income"] / dari["revenue"] * 100, 1) if dari["revenue"] > 0 else 0.0)
+    per_pt = {r["entity_id"]: r for r in resmi["entities"]}
+    for r in out["entities"]:
+        if r["entity_id"] in per_pt:
+            _isi(r, per_pt[r["entity_id"]])
+    out["gross"] = {**out["consolidated"]}
+    _isi(out["gross"], resmi["gross"])
+    _isi(out["consolidated"], resmi["consolidated"])
+    return {**out, "year": resmi["year"], "elimination": resmi["elimination"],
+            "consolidated": {**out["consolidated"], "balanced": resmi["balanced"]}}
+
+
 _FIELD_OTOMATIS = ("id", "name", "source_g6_pair_id", "seller_number", "entity_from", "entity_to", "period_key",
                    "period_label", "effective_date", "lines", "total_debit", "total_credit", "balanced", "frozen",
                    "partial", "cumulative")

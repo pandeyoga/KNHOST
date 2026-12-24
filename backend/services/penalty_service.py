@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, rupiah
 from db import db
-from services import gl_service
+from services import atomic_claim, gl_service
 from services import payment_plan_service as plans
 from services.config_resolver import resolve
 from role_registry import role_in, role_label, setara_untuk  # peran acuan dikenali (keputusan owner 2026-10-21)
@@ -316,7 +316,7 @@ async def accrue_plan(plan: Dict[str, Any], today: Optional[str] = None,
                 out.append(safe_doc(existing))
                 continue
             # CR-T4 — usulan yang belum diputus mengikuti aturan yang berlaku sekarang (potret aturan ikut diperbarui).
-            await db[COLL].update_one({"id": existing["id"], "status": "draft"}, {"$set": {
+            await db[COLL].update_one({"id": existing["id"], "status": "draft", atomic_claim.LOCK: {"$exists": False}}, {"$set": {
                 "amount": calc["amount"], "base_amount": base_amount, "base": policy["base"],
                 "days_late": calc["days_late"], "billable_days": calc["billable_days"],
                 "days_prior": calc["days_prior"], "rate_pct_per_month": calc["rate_pct_per_month"],
@@ -488,6 +488,23 @@ async def _reason_or_fail(reason_code: str) -> Dict[str, Any]:
     return safe_doc(row)
 
 
+async def _pegang(p: Dict[str, Any], aksi: str, actor: Dict[str, Any]) -> None:
+    """G2-C (SKM-15) — jurnal denda ditulis sebelum status notanya, jadi notanya dipegang dulu: terbit, bebas, dan ubah nominal
+    yang ditekan bersamaan (atau di sela pembayaran) hanya berhasil satu; yang lain 409 sebelum jurnal apa pun."""
+    await atomic_claim.claim(COLL, p["id"], aksi, actor=actor.get("name", ""), precondition={
+        "status": p["status"], "amount": p.get("amount"), "paid_amount": p.get("paid_amount"),
+        "payments.status": {"$ne": "pending"}})
+
+
+async def _jurnal(p: Dict[str, Any], tulis: Any) -> Any:
+    """Jurnal di bawah pegangan `_pegang`; jurnalnya ditolak → notanya dilepas lagi, tidak ada yang berubah."""
+    try:
+        return await tulis
+    except Exception:
+        await atomic_claim.release(COLL, p["id"])
+        raise
+
+
 async def issue(penalty_id: str, actor: Dict[str, Any], auto: bool = False) -> Dict[str, Any]:
     """Terbitkan denda → jurnal Dr Piutang Denda / Cr Pendapatan Denda (sekali saja)."""
     p = await get(penalty_id)
@@ -499,15 +516,16 @@ async def issue(penalty_id: str, actor: Dict[str, Any], auto: bool = False) -> D
         raise PenaltyError("Nominal denda nol — tidak ada yang bisa diterbitkan.")
     from services.book_date import periksa_periode_dokumen   # PK-37 (K-03) — PERIKSA periode jurnal terbit (hari ini)
     await periksa_periode_dokumen(p.get("entity_id", ""), None, jenis="nota denda")
-    je = await gl_service.post_penalty_issue(
+    await _pegang(p, "penalty_issue", actor)
+    je = await _jurnal(p, gl_service.post_penalty_issue(
         penalty_id=p["id"], entity_id=p.get("entity_id", ""), amount=float(p["amount"]),
         label=f"{p['number']} · {p.get('customer_name', '')}",
-        date=now_iso(), created_by=actor.get("name", "system"))
-    await db[COLL].update_one({"id": p["id"]}, {"$set": {
+        date=now_iso(), created_by=actor.get("name", "system")))
+    await db[COLL].update_one({"id": p["id"]}, atomic_claim.finish_set({
         "status": "issued", "status_label": STATUS_LABEL["issued"],
         "je_id": (je or {}).get("id", ""), "je_number": (je or {}).get("number", ""),
         "issued_by": actor.get("name", "system"), "issued_at": now_iso(),
-        "issued_auto": bool(auto), "updated_at": now_iso()}})
+        "issued_auto": bool(auto), "updated_at": now_iso()}))
     await _saldo(p)   # CR-T2 — saldo piutang tersimpan pasangan (pelanggan, PT)
     return await get(p["id"])
 
@@ -556,12 +574,13 @@ async def waive(penalty_id: str, reason_code: str, note: str,
     await _dc.tolak_bila_pelaku_sama("pengurang_piutang", p, actor, p.get("entity_id", ""), nominal=0.0,
                                      pengaju=[p.get("created_by_id"), p.get("created_by")])
     je = None
+    await _pegang(p, "penalty_waive", actor)
     if p["status"] in ("issued", "adjusted"):
-        je = await gl_service.post_penalty_reversal(
+        je = await _jurnal(p, gl_service.post_penalty_reversal(
             penalty_id=p["id"], entity_id=p.get("entity_id", ""), amount=rest,
             label=f"Pembebasan denda {p['number']} · {reason['label']}",
-            date=now_iso(), created_by=actor.get("name", "system"), suffix="waive")
-    await db[COLL].update_one({"id": p["id"]}, {"$set": {
+            date=now_iso(), created_by=actor.get("name", "system"), suffix="waive"))
+    await db[COLL].update_one({"id": p["id"]}, atomic_claim.finish_set({
         "status": "waived", "status_label": STATUS_LABEL["waived"],
         "waived_amount": rest, "amount": paid,
         "reason_code": reason["code"], "reason_label": reason["label"],
@@ -569,7 +588,7 @@ async def waive(penalty_id: str, reason_code: str, note: str,
         "decided_by": actor.get("name", ""), "decided_at": now_iso(),
         "approver_role_required": appr["role"] if appr["required"] else "",
         "reversal_je_id": (je or {}).get("id", ""),
-        "updated_at": now_iso()}})
+        "updated_at": now_iso()}))
     await _saldo(p)   # CR-T2 — saldo piutang tersimpan pasangan (pelanggan, PT)
     return await get(p["id"])
 
@@ -604,12 +623,13 @@ async def adjust(penalty_id: str, new_amount: float, reason_code: str, note: str
     je = None
     issued = p["status"] in ("issued", "adjusted")
     seq = len(p.get("adjustments") or []) + 1
+    await _pegang(p, "penalty_adjust", actor)
     if issued and delta > EPS:
         # PK-08 (FX-02) — kunci jurnal PER kejadian (`adjust:<seq>`): ubah nominal kedua tidak lagi dilewati.
-        je = await gl_service.post_penalty_reversal(
+        je = await _jurnal(p, gl_service.post_penalty_reversal(
             penalty_id=p["id"], entity_id=p.get("entity_id", ""), amount=delta,
             label=f"Penyesuaian denda {p['number']} · {reason['label']}",
-            date=now_iso(), created_by=actor.get("name", "system"), suffix=f"adjust:{seq}")
+            date=now_iso(), created_by=actor.get("name", "system"), suffix=f"adjust:{seq}"))
     full = issued and paid > EPS and abs(amt - paid) <= EPS
     status = ("paid" if full else "adjusted") if issued else "draft"
     extra: Dict[str, Any] = {}
@@ -617,7 +637,7 @@ async def adjust(penalty_id: str, new_amount: float, reason_code: str, note: str
         extra["$push"] = {"adjustments": {
             "seq": seq, "from": float(p["amount"]), "to": amt, "delta": delta, "reason_code": reason["code"],
             "je_id": (je or {}).get("id", ""), "at": now_iso(), "by": actor.get("name", "")}}
-    await db[COLL].update_one({"id": p["id"]}, {**extra, "$set": {
+    await db[COLL].update_one({"id": p["id"]}, {**extra, **atomic_claim.finish_set({
         "status": status, "status_label": STATUS_LABEL[status],
         **({"paid_at": now_iso()} if full else {}),
         "amount": amt, "adjusted_from": float(p["amount"]),
@@ -626,7 +646,7 @@ async def adjust(penalty_id: str, new_amount: float, reason_code: str, note: str
         "decided_by": actor.get("name", ""), "decided_at": now_iso(),
         "approver_role_required": appr["role"] if appr["required"] else "",
         "adjust_je_id": (je or {}).get("id", ""),
-        "updated_at": now_iso()}})
+        "updated_at": now_iso()})})
     await _saldo(p)   # CR-T2 — saldo piutang tersimpan pasangan (pelanggan, PT)
     return await get(p["id"])
 
@@ -703,7 +723,7 @@ async def pay(penalty_id: str, amount: float, method: str, actor: Dict[str, Any]
             "cash_doc": cash}
     res = await db[COLL].update_one(
         {"id": p["id"], "status": {"$in": ["issued", "adjusted"]}, "paid_amount": p.get("paid_amount") or 0.0,
-         "payments.status": {"$ne": "pending"}, "payments.id": {"$ne": pay_id}},
+         "payments.status": {"$ne": "pending"}, "payments.id": {"$ne": pay_id}, atomic_claim.LOCK: {"$exists": False}},
         {"$push": {"payments": item}, "$set": {"updated_at": now_iso()}})
     if not res.matched_count:
         fresh = await get(p["id"]) or {}

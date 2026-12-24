@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+import domain_registry as dr
 from core_utils import now_iso, safe_doc
 from db import db
 from services.handheld_core import KINDS, HandheldCtx, digest, err
@@ -594,7 +595,7 @@ async def _exp_registration(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[st
             "labels_allowed": False,
             "registration": {"epc_mode": reg.get("epc_mode"), "freeze_mode": reg.get("freeze_mode"), "bins": bins,
                              "owners": owners, "default_owner": s.get("entity_id") or (dilayani[0] if dilayani else ""),
-                             "units": units or ["meter", "yard", "kg"], "grades": ["A", "B", "BS", "C"],
+                             "units": units or ["meter", "yard", "kg"], "grades": dr.active_grade_values(),
                              "racks_done": sorted((reg.get("rack_marks") or {}).keys())}}
 
 

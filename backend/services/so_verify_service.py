@@ -22,6 +22,7 @@ jadi TIDAK ada koleksi baru dan tidak ada yang perlu didaftarkan di
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import now_iso, safe_doc
 from services.alamat_cetak import alamat_faktur
 from services.customer_identity import kekurangan_alamat
@@ -300,13 +301,14 @@ async def verify(order: Dict[str, Any], actor: Dict[str, Any], note: str = "") -
         "checks": [{"id": c["id"], "label": c["label"], "ok": c["ok"], "detail": c["detail"]}
                    for c in checks],
     }
-    await db.sales_orders.update_one(
-        {"id": order["id"]},
+    await pintu_status.tulis(
+        "sales_orders", {"id": order["id"]},
         {"$set": {"verification": rec, "updated_at": now_iso()},
          "$push": {"status_history": {"status": order.get("status"),
                                       "stage": "verified_by_sales_admin",
                                       "timestamp": rec["at"], "user": rec["by"],
-                                      "note": "Kelengkapan administratif diverifikasi"}}})
+                                      "note": "Kelengkapan administratif diverifikasi"}}},
+        hanya_dari={"status": order.get("status"), "verification.at": (order.get("verification") or {}).get("at")})
     return {"order_id": order["id"], "order_number": order.get("number"),
             "status": order.get("status"),   # layar memilih langkah berikutnya (ajukan / konfirmasi)
             "verification": rec, **ringkas}

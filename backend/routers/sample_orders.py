@@ -16,6 +16,7 @@ from db import db
 from dependencies import audit, has_permission, require_permission
 from entity_scope import assert_active_entity_access, entity_ctx, resolve_list_scope
 from services import sales_ownership, so_approvals
+from services import pintu_status
 from services.fulfillment_status import create_outbound_tasks_for_order, recompute_so_status
 from services.sales_order_helpers import norm_backorder, so_transition
 from services.sample_sale_service import SAMPLE_LIMITS
@@ -205,11 +206,11 @@ async def approve_payment(order_id: str, payload: NoteIn, request: Request) -> D
             if p.get("type") == "pembayaran_sampel" and p.get("status") == "pending":
                 p.update({"status": "approved", "decided_by": actor["name"], "decided_by_id": actor["id"],
                           "decided_at": now_iso(), "note": payload.note})
-        await db.sales_orders.update_one({"id": order_id, "sample_payment_status": "reapproval_required"}, {"$set": {
+        await pintu_status.tulis("sales_orders", {"id": order_id}, {"$set": {
             "pending_approvals": pa, "approval_required": False, "required_approval_role": "",
             "sample_payment_status": "approved", "sample_payment_approved_by": actor["name"],
             "sample_payment_approved_at": now_iso(), "sample_payment_approved_amount": float(order.get("grand_total") or 0),
-            "updated_at": now_iso()}})
+            "updated_at": now_iso()}}, hanya_dari={"sample_payment_status": "reapproval_required"})
         await audit(actor["name"], "sample_payment_reapproved", "sales_order", order_id,
                     {"number": order["number"], "amount": order.get("grand_total"), "note": payload.note})
         return safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
@@ -222,12 +223,13 @@ async def approve_payment(order_id: str, payload: NoteIn, request: Request) -> D
         if p.get("type") == "pembayaran_sampel" and p.get("status") == "pending":
             p.update({"status": "approved", "decided_by": actor["name"], "decided_by_id": actor["id"],
                       "decided_at": now_iso(), "note": payload.note})
-    await db.sales_orders.update_one({"id": order_id}, {"$set": {
+    await pintu_status.tulis("sales_orders", {"id": order_id}, {"$set": {
         "pending_approvals": pa, "approval_required": False, "required_approval_role": "",
         "sample_payment_status": "approved", "sample_payment_approved_by": actor["name"],
         "sample_payment_approved_at": now_iso(), "updated_at": now_iso(),
         # F-15 — nominal yang disetujui (dasar toleransi saat panjang aktual potong berbeda)
-        "sample_payment_approved_amount": float(order.get("grand_total") or 0)}})
+        "sample_payment_approved_amount": float(order.get("grand_total") or 0)}},
+        hanya_dari={"status": "waiting_approval", "sample_payment_status": order.get("sample_payment_status")})
     result = await so_transition(order_id, ["waiting_approval"], "approved", actor["name"], "sample_payment_approved",
                                  {"approved_by": actor["name"], "note": payload.note})
     await audit(actor["name"], "sample_payment_approved", "sales_order", order_id, {"number": order["number"], "note": payload.note})

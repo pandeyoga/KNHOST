@@ -464,10 +464,11 @@ async def import_warehouses(
 
 
 async def _visible_fields(actor, fields):
-    from services.field_visibility import KEYS, hidden_for_user
+    """Kolom yang terlihat + penyamar barisnya: unduhan memuat kode dan nama barang yang sama dengan yang tampil di layar."""
+    from services.field_visibility import KEYS, hidden_for_user, redact
     hidden = await hidden_for_user(actor)
     drop = set().union(*(KEYS[h] for h in hidden)) if hidden else set()
-    return [f for f in fields if f not in drop]
+    return [f for f in fields if f not in drop], lambda r: redact(r, hidden)
 
 
 @router.get("/master-data/export-products")
@@ -476,13 +477,13 @@ async def export_products(request: Request) -> Response:
     from services.catalog_access import visible_query
     fields = ["id", "sku", "name", "category", "variant", "color", "motif", "grade",
               "supplier", "base_unit", "price", "status"]
-    fields = await _visible_fields(actor, fields)
+    fields, samarkan = await _visible_fields(actor, fields)
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     # G5-D — semua barang, ditulis mengalir dengan kolom seperlunya (dulu berhenti di 10.000 tanpa pemberitahuan).
-    async for p in db.products.find(visible_query(actor), {"_id": 0, **{f: 1 for f in fields}}):
-        writer.writerows(_sanitize_rows([p], fields))
+    async for p in db.products.find(visible_query(actor), {"_id": 0, "grade": 1, "variant_attrs": 1, **{f: 1 for f in fields}}):
+        writer.writerows(_sanitize_rows([samarkan(p)], fields))
     return Response(content=out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": "attachment; filename=products.csv"})
 
@@ -502,11 +503,11 @@ async def export_yarn(request: Request) -> Response:
     fields = ["sku", "name", "category", "grade", "yarn_count", "yarn_count_system", "yarn_material",
               "yarn_ply", "yarn_twist", "yarn_dye_status", "color", "base_unit", "price", "supplier",
               "supplier_skus", "supplier_item_names", "supplier_names", "status"]
-    fields = await _visible_fields(actor, fields)
+    fields, samarkan = await _visible_fields(actor, fields)
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
-    writer.writerows(_sanitize_rows(rows, fields))
+    writer.writerows(_sanitize_rows([samarkan(r) for r in rows], fields))
     return Response(content=out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": "attachment; filename=katalog_benang.csv"})
 

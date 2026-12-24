@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso, next_doc_number, safe_doc
 from services import hr_attendance_service as att
 
@@ -380,7 +381,7 @@ async def list_leaves(scope: Dict[str, Any], status: Optional[str] = None,
     if employee_id:
         q["employee_id"] = employee_id
     if month:
-        q["date_from"] = {"$regex": f"^{month}"}
+        q["date_from"] = {"$regex": f"^{re.escape(month)}"}
     rows = await db.hr_leave_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
     return [safe_doc(r) for r in rows]
 
@@ -428,9 +429,9 @@ async def approve_overtime(ot_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("lembur", ot, actor, ot.get("entity_id", ""),
                                      pengaju=await akun_karyawan(ot.get("employee_id", "")))
-    await db.hr_overtime.update_one({"id": ot_id}, {"$set": {
+    await pintu_status.tulis("hr_overtime", {"id": ot_id}, {"$set": {
         "status": "approved", "approver": actor.get("name", "system"),
-        "approved_at": now_iso(), "updated_at": now_iso()}})
+        "approved_at": now_iso(), "updated_at": now_iso()}}, hanya_dari="pending")
     return safe_doc(await db.hr_overtime.find_one({"id": ot_id}, {"_id": 0}))
 
 
@@ -440,9 +441,9 @@ async def reject_overtime(ot_id: str, actor: Dict[str, Any], reason: str = "") -
         raise ValueError("Pengajuan lembur tidak ditemukan.")
     if ot["status"] != "pending":
         raise ValueError(f"Status '{ot['status']}' tidak bisa ditolak.")
-    await db.hr_overtime.update_one({"id": ot_id}, {"$set": {
+    await pintu_status.tulis("hr_overtime", {"id": ot_id}, {"$set": {
         "status": "rejected", "approver": actor.get("name", "system"),
-        "reject_reason": reason or "", "approved_at": now_iso(), "updated_at": now_iso()}})
+        "reject_reason": reason or "", "approved_at": now_iso(), "updated_at": now_iso()}}, hanya_dari="pending")
     return safe_doc(await db.hr_overtime.find_one({"id": ot_id}, {"_id": 0}))
 
 

@@ -46,7 +46,9 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G7-T (KB-08, KB-06) — kunci yang dulu tidak terlihat di sini.
                       "supplier_prepayments", "return_supplier_claims", "return_manifests",
                       # G1-I — terima hasil perbaikan / celup ulang (`repair_order_service.receive`).
-                      "repair_orders"]
+                      "repair_orders",
+                      # G2-C — nota denda: terbit, bebaskan, dan ubah nominal memegang notanya selama jurnalnya ditulis.
+                      "penalties"]
 
 
 @router.get("/saga-locks")

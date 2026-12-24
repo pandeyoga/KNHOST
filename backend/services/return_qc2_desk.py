@@ -201,10 +201,11 @@ def rolls_to_return(ret: Dict[str, Any]) -> List[str]:
     return qflow.return_pending_rolls(ret)
 
 
-async def shipment_wait_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
-    """Retur qc2 dengan roll yang menunggu dikirim ke Rancamalang (`rolls_waiting_shipment`); tanpa nilai uang."""
+async def shipment_wait_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Retur qc2 dengan roll yang menunggu dikirim ke Rancamalang (`rolls_waiting_shipment`); tanpa nilai uang. `saring` =
+    saringan PT / gudang pemanggil."""
     from services.work_desk_service import _age_days, _row
-    q = {**_pt(entity_ids), "flow": qflow.QC2, "status": {"$nin": [st.DRAFT, *qflow.END_STATUSES]},
+    q = {**(saring or {}), "flow": qflow.QC2, "status": {"$nin": [st.DRAFT, *qflow.END_STATUSES]},
          "$or": [{"goods_stage": {"$in": list(STAGE_KIRIM)}}] + [{f"goods_counts.{s}": {"$gt": 0}} for s in STAGE_KIRIM]}
     out = []
     for r in await db.sales_returns.find(q, PROJ_RETUR).sort("updated_at", 1).to_list(LIMIT):
@@ -261,12 +262,13 @@ async def not_back_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-async def return_back_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
-    """Retur qc2 dengan barang dipegang KN yang harus dikembalikan ke pelanggan (`rolls_to_return`); tanpa nilai uang."""
+async def return_back_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Retur qc2 dengan barang dipegang KN yang harus dikembalikan ke pelanggan (`rolls_to_return`); tanpa nilai uang.
+    `saring` = saringan PT / gudang pemanggil."""
     from services.work_desk_service import _age_days, _row
     # disaring di DB lewat `goods_return_pending` (ditulis `refresh_goods_stage`): retur lama yang sudah tuntas tidak ikut
     # terbaca, jadi batas `LIMIT` hanya memotong pekerjaan yang benar-benar terbuka
-    q = {**_pt(entity_ids), "flow": qflow.QC2, "goods_return_pending": {"$gt": 0}}
+    q = {**(saring or {}), "flow": qflow.QC2, "goods_return_pending": {"$gt": 0}}
     out = []
     for r in await db.sales_returns.find(q, PROJ_RETUR).sort("updated_at", 1).to_list(LIMIT):
         kembali = rolls_to_return(r)

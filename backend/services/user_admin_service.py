@@ -16,6 +16,7 @@ Masalah yang ditutup fase ini:
     login terakhir).
   * E2.7 setiap perubahan penugasan/role/status tercatat di jejak audit ber-entitas.
 """
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -75,7 +76,7 @@ async def assert_email_unique(email: str, exclude_id: str = "") -> None:
     if not mail:
         raise HTTPException(status_code=400, detail="Email wajib diisi.")
     row = await db.users.find_one(
-        {"email": {"$regex": f"^{mail}$", "$options": "i"},
+        {"email": {"$regex": f"^{re.escape(mail)}$", "$options": "i"},
          "id": {"$ne": exclude_id}}, {"_id": 0, "name": 1, "status": 1})
     if row:
         state = "nonaktif" if row.get("status") != "active" else "aktif"
@@ -223,8 +224,8 @@ async def create_user(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str
     if not role:
         raise HTTPException(status_code=400, detail="Peran wajib dipilih.")
     # PR-T6 — sandi awal wajib dari pemanggil (dulu sandi cadangan bawaan dipakai bila kosong).
-    if len(payload.get("password") or "") < 8:
-        raise HTTPException(status_code=400, detail="Kata sandi minimal 8 karakter.")
+    from services.kata_sandi_service import periksa_baru   # G2-C — aturan sandi satu tempat (pengaturan)
+    await periksa_baru(payload.get("password") or "")
     # FASE E-8 (E8.1) — `role` dulu teks bebas: salah ketik membuat akun TANPA izin
     # apa pun dan pemiliknya bingung kenapa semua layar kosong. Sekarang divalidasi
     # terhadap registry peran, dengan pesan yang menyebut pilihan yang sah.
@@ -320,7 +321,8 @@ async def update_user(user_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
             revoke_reasons.append("badan usaha utama berpindah")
 
     if (data or {}).get("password"):
-        patch["password_hash"] = hash_password(data["password"])
+        from services.kata_sandi_service import periksa_baru
+        patch["password_hash"] = hash_password(await periksa_baru(str(data["password"])))
         revoke_reasons.append("password diganti")
 
     # FASE L — pagar lini produk. Divalidasi terhadap master lini aktif; mencabut
@@ -394,10 +396,8 @@ async def set_status(user_id: str, status: str) -> Dict[str, Any]:
 async def reset_password(user_id: str, new_password: str) -> Dict[str, Any]:
     """E2.4 — reset password. Password LAMA tidak pernah dibaca/dibocorkan."""
     await get_user_or_404(user_id)
-    pwd = (new_password or "").strip()
-    if len(pwd) < 8:
-        raise HTTPException(status_code=400,
-                            detail="Password baru minimal 8 karakter.")
+    from services.kata_sandi_service import periksa_baru
+    pwd = await periksa_baru((new_password or "").strip())
     await db.users.update_one(
         {"id": user_id},
         {"$set": {"password_hash": hash_password(pwd), "updated_at": now_iso(),

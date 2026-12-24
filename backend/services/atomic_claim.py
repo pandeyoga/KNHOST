@@ -50,7 +50,14 @@ async def claim(collection: str, doc_id: str, action: str, *, precondition: Opti
     if doc:
         pegangan.pegang_kunci(collection, doc)
         return doc
-    cur = await db[collection].find_one({"id": doc_id}, {"_id": 0, "status": 1, LOCK: 1}) or {}
+    await tolak_kalah(collection, doc_id, detail=detail)
+    raise AssertionError("tidak tercapai")
+
+
+async def tolak_kalah(collection: str, doc_id: str, *, detail: str = "", field: str = "status") -> None:
+    """409 untuk yang KALAH: dokumennya sedang dipegang proses lain, atau sudah berpindah sejak diperiksa. Dipakai `claim`
+    dan keputusan bersyarat (`pintu_status.tulis/ambil(..., hanya_dari=...)`), jadi kalimat dan kodenya satu."""
+    cur = await db[collection].find_one({"id": doc_id}, {"_id": 0, field: 1, LOCK: 1}) or {}
     lock = cur.get(LOCK)
     if lock:
         # Uji adversarial pelatihan 18 Nov — yang KALAH balapan (dua pengguna membayar tagihan yang sama) dulu membaca kode
@@ -67,7 +74,7 @@ async def claim(collection: str, doc_id: str, action: str, *, precondition: Opti
         "code": "STATE_CHANGED",
         "message": "Dokumen ini sudah diubah lebih dulu (mungkin oleh pengguna lain) sehingga aksi ini tidak dijalankan. "
                    "Muat ulang layar lalu periksa keadaannya.",
-        "current_status": cur.get("status")})
+        "current_status": cur.get(field)})
 
 
 async def claim_terbaca(collection: str, dibaca: Dict[str, Any], action: str, *, precondition: Optional[Dict[str, Any]] = None,

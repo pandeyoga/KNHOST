@@ -15,6 +15,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope_inherit, resolve_write_entity
+from services import master_status
 from services import commission_rate_service as crs
 from services.commission_rate_service import cek_kembar, kembar, selesaikan
 
@@ -267,6 +268,7 @@ async def update_rate(rate_id: str, payload: GenericPatch, request: Request) -> 
     salah satunya berubah. M3 — PT lama dan PT baru harus boleh ditulis pelaku."""
     actor = await require_permission(request, "sales_force", "update")
     data = {k: v for k, v in payload.data.items() if k in _FIELDS}
+    await master_status.periksa("incentive_rates", data, rate_id)
     if not data:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     lama = await db.incentive_rates.find_one({"id": rate_id}, {"_id": 0})

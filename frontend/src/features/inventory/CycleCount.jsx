@@ -105,7 +105,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   // Deep-link dari Meja Admin Gudang ("Setujui") → sesi opname langsung terbuka.
   useEffect(() => {
     if (!focusSessionId) return;
-    loadSession(focusSessionId).catch(() => {}).finally(() => onFocusConsumed?.());
+    loadSession(focusSessionId).then(() => setView("detail")).catch(() => {}).finally(() => onFocusConsumed?.());
   }, [focusSessionId]); // eslint-disable-line
 
   const createSession = async () => {
@@ -167,6 +167,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
         // FIX-3a (FRM-09 #10) — tanpa alasan bawaan teks tetap; bila diisi server menuntut ≥ 5 huruf (K-14).
         { reason: approveReason.trim(), zero_cost_reason: zeroCostReason.trim() }, { headers });
     } catch (e) {
+      await loadSession(selectedSession.id).catch(() => {});   // G3-A — sebagian bisa sudah disesuaikan
       setErr(apiErrorText(e, "Gagal approve")); return;
     }
     await loadSession(selectedSession.id);
@@ -343,7 +344,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
                               <p className="text-[10.5px] text-[#8E8E93]">Expected</p>
                               <p className="text-[13px] font-bold">{fmt.format(item.expected_qty)}</p>
                             </div>
-                            {selectedSession.status === "open" ? (
+                            {selectedSession.status === "open" && !item.adjustment ? (   // G3-A — yang stoknya sudah disesuaikan tidak dihitung lagi
                               <div className="flex items-center gap-1.5">
                                 <input type="number" min="0" step="any" className="field !w-20 text-right" placeholder="Actual"
                                   value={actualQty[item.id] ?? ""}

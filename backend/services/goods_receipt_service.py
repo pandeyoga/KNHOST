@@ -19,6 +19,7 @@ from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_active_entity_access
 from services.config_resolver import value_of
+from services.uom_service import METER_PER_YARD
 
 COLL = "goods_receipts"
 ACTIVE_TASK = ["waiting_goods", "receiving", "qc_check", "put_away"]
@@ -924,9 +925,9 @@ def _to_unit(length: Optional[float], unit: str, target_unit: str) -> Optional[f
     if u == t or not u:
         return float(length)
     if (u, t) == ("meter", "yard"):
-        return round(float(length) / 0.9144, 2)
+        return round(float(length) / METER_PER_YARD, 2)
     if (u, t) == ("yard", "meter"):
-        return round(float(length) * 0.9144, 2)
+        return round(float(length) * METER_PER_YARD, 2)
     return None
 
 
