@@ -100,8 +100,23 @@ async def income_statement(start: Optional[str] = None, end: Optional[str] = Non
         date_filter["$gte"] = _day_start(start)
     if end:
         date_filter["$lte"] = _day_end(end)
-    agg = await _aggregate(scope, date_filter or None, include_closing=False)
+    return _laba_rugi(await _aggregate(scope, date_filter or None, include_closing=False), amap, start, end)
 
+
+async def laba_rugi_per_bulan(bulan: List[tuple], scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Laba-rugi tiap bulan penuh `[(awal, akhir), …]` yang berurutan (yang terakhir boleh terpotong) — G5-D: sama dengan
+    `income_statement` per bulan, tetapi jurnalnya dijumlah sekali untuk semuanya."""
+    from services.muat_data import jumlah_per_akun_bulan
+    if not bulan:
+        return []
+    amap = await _accounts_map(scope)
+    per = await jumlah_per_akun_bulan({"status": {"$ne": "void"}, **(scope or {}), "source_type": {"$ne": "closing"},
+                                       "date": {"$gte": _day_start(bulan[0][0]), "$lte": _day_end(bulan[-1][1])}})
+    return [_laba_rugi(per.get(s[:7], {}), amap, s, e) for s, e in bulan]
+
+
+def _laba_rugi(agg: Dict[str, Dict[str, float]], amap: Dict[str, Dict[str, Any]], start: Optional[str],
+               end: Optional[str]) -> Dict[str, Any]:
     revenue_lines: List[Dict[str, Any]] = []
     cogs_lines: List[Dict[str, Any]] = []
     opex_lines: List[Dict[str, Any]] = []
