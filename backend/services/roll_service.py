@@ -487,8 +487,9 @@ async def generate_rolls_from_balances(created_by: str = "seed") -> Dict[str, in
                 "qty": float(a.get("quantity", a.get("qty", 0)) or 0),
             })
 
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(1000)}
-    balances = await db.inventory_balances.find({}, {"_id": 0}).to_list(10000)
+    balances = await db.inventory_balances.find({}, {"_id": 0}).to_list(None)   # benih demo: seluruh saldo
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(b.get("product_id") for b in balances)
     roll_docs: List[Dict[str, Any]] = []
     seq = {"n": 0}
 

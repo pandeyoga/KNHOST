@@ -50,7 +50,8 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "") -> (List[Dict
     (`uom_trail`) + qty dalam satuan dasar produk (`base_unit`/`quantity_base`)
     agar perencanaan & laporan tidak pecah karena campur satuan.
     """
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk((getattr(it, "product_id", "") or "").strip() for it in raw_items)
     from services import uom_rules_service as uomr
     from services.pr_sourcing_service import normalize_mode
     engine = await uomr.load_engine(entity_id or "")   # KF-T3 — toleransi satuan PT dokumen
@@ -422,6 +423,13 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
 
 # ─── Reorder Point / Replenishment (Depth #2b) ───────────────────────────────
 
+#: Kolom barang yang dipakai saran beli: isi baris, konversi satuan (`uom_service`), dan tahap barang (`rnd_gate`).
+#: Titik pesan menambah `titik_pesan.KOLOM`.
+_KOLOM_SARAN = {k: 1 for k in (
+    "id", "sku", "name", "base_unit", "supplier", "price", "harga_pokok", "status", "lifecycle", "uom_conversions",
+    "gramasi", "lebar", "lebar_inch", "kg_per_meter", "dibuat_dari", "needs_review", "needs_review_reasons")}
+
+
 async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) -> Dict[str, Any]:
     """Saran replenishment: produk dgn titik pesan berlaku > 0 (`services/titik_pesan.py`) yang proyeksi stok
     (available + on_order + on_request) <= reorder_point. Menghindari double-order
@@ -429,7 +437,9 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
     jadi PO — R1-05). Baris menyertakan `on_request` & `existing_prs` untuk badge.
     Fase 5: +avg_daily_sold & suggested_rop (velocity×(lead+safety)) per baris, dan
     `rop_candidates` = produk bergerak yang BELUM punya ROP (usulan set ROP)."""
-    products = await db.products.find({"status": "active"}, {"_id": 0}).to_list(2000)
+    # G5-D — semua barang aktif, kolom yang dipakai saja (dulu 2.000 barang pertama dengan dokumen utuh).
+    from services import rnd_gate, titik_pesan as _tp
+    products = await db.products.find({"status": "active"}, {"_id": 0, **_KOLOM_SARAN, **_tp.KOLOM}).to_list(None)
 
     # K-04 (keputusan pemilik 26 Okt 2026) — "Tersedia" = definisi TUNGGAL berbasis roll yang sama dengan papan stok
     # (`services/stock_availability.py`): roll siap jual (bukan diblokir/karantina/ditahan) dikurangi yang dipesan,
@@ -480,7 +490,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
 
     # supplier preferensi via master (match nama supplier produk → suppliers)
     from services.vendor_kind import Q_PRODUK   # G4-C (VB-1) — vendor non-produk bukan calon pemasok PR
-    suppliers = await db.suppliers.find(dict(Q_PRODUK), {"_id": 0}).to_list(500)
+    suppliers = await db.suppliers.find(dict(Q_PRODUK), {"_id": 0, "id": 1, "name": 1, "lead_time_days": 1}).to_list(None)
     sup_by_name = {s["name"]: s for s in suppliers}
 
     from services.supplier_service import resolve_price
@@ -500,19 +510,21 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
     # saat BUAT PR): mode `block` → produk belum-produksi disembunyikan dari saran;
     # `warn` → tetap tampil dengan penanda; `off` → apa adanya. Saringan keras yang
     # mengabaikan mode akan memutus alur yang sah pada mode `warn`.
-    from services import rnd_gate
     lc_mode = await rnd_gate.enforcement_mode(entity_id if entity_id and entity_id != "all" else "")
 
     async def _supplier_lead(p: Dict[str, Any], qty: float):
         pref = sup_by_name.get(p.get("supplier", ""), {})
         pref_id = pref.get("id", "")
-        resolved = await resolve_price(pref_id, p["id"], qty) if pref_id else {}
+        resolved = await resolve_price(pref_id, p["id"], qty, muat={
+            "produk": p, "entri": harga_beli.get((pref_id, p["id"])) or [], "pemasok": pref}) if pref_id else {}
         lead = int(resolved.get("lead_time_days", 0) or 0) or int(pref.get("lead_time_days", 0) or 0)
         return pref, pref_id, resolved, lead
 
     # G1-I (X1-12) — titik pesan yang berlaku: milik barang, atau bawaan PT; BS kiloan tidak pernah disarankan.
-    from services import titik_pesan as _tp
     bawaan = await _tp.bawaan(entity_id or "")
+    harga_beli: Dict[tuple, List[Dict[str, Any]]] = {}   # G5-D — daftar harga pemasok sekali baca, bukan per barang
+    async for e in db.supplier_price_lists.find({"status": "active"}, {"_id": 0}):
+        harga_beli.setdefault((e.get("supplier_id"), e.get("product_id")), []).append(e)
     rows = []
     rop_candidates = []
     for p in products:

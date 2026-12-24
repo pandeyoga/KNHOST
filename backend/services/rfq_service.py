@@ -34,7 +34,8 @@ async def next_rfq_number(entity_id: Optional[str] = None) -> str:
 
 async def build_items_from_products(raw_items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Normalisasi baris item RFQ (wajib product_id katalog)."""
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(it.get("product_id") for it in raw_items)
     items: List[Dict[str, Any]] = []
     for i, it in enumerate(raw_items):
         prod = products.get(it.get("product_id"))

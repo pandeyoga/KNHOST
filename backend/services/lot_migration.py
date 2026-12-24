@@ -20,12 +20,51 @@ from db import db
 from services import lot_service as ls
 
 
-async def _rolls_without_lot(limit: int = 100000) -> List[Dict[str, Any]]:
+TANPA_LOT = {"$or": [{"lot_id": {"$exists": False}}, {"lot_id": None}, {"lot_id": ""}]}
+
+
+async def _rolls_without_lot() -> List[Dict[str, Any]]:
     return await db.inventory_rolls.find(
-        {"$or": [{"lot_id": {"$exists": False}}, {"lot_id": None}, {"lot_id": ""}]},
+        TANPA_LOT,
         {"_id": 0, "id": 1, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1,
          "lot": 1, "dye_lot": 1, "supplier_lot": 1, "status": 1, "stage": 1,
-         "supplier_id": 1, "supplier_name": 1, "acquired": 1}).to_list(limit)
+         "supplier_id": 1, "supplier_name": 1, "acquired": 1}).to_list(None)   # hanya roll yang belum ditaut
+
+
+async def _taut_mutasi(dry_run: bool) -> Dict[str, int]:
+    """Mutasi lama: isi `lot_id` dari roll-nya, dibaca per kelompok (jumlah mutasi tidak terbatas)."""
+    ditaut = yatim = 0
+    antre: List[Dict[str, Any]] = []
+
+    async def _proses(rows: List[Dict[str, Any]]) -> None:
+        nonlocal ditaut, yatim
+        lot_by_roll = {r["id"]: r.get("lot_id") async for r in db.inventory_rolls.find(
+            {"id": {"$in": list({m["roll_id"] for m in rows})}}, {"_id": 0, "id": 1, "lot_id": 1})}
+        buckets: Dict[str, List[str]] = {}
+        for m in rows:
+            lid = lot_by_roll.get(m["roll_id"])
+            if lid:
+                buckets.setdefault(lid, []).append(m["id"])
+            else:
+                # movement lama menunjuk roll yang sudah tidak ada (mis. `ROLL-001`
+                # dari data awal) → TIDAK dikarang lot-nya; dilaporkan apa adanya.
+                yatim += 1
+        for lid, ids in buckets.items():
+            if dry_run:
+                ditaut += len(ids)
+            else:
+                res = await db.inventory_movements.update_many({"id": {"$in": ids}}, {"$set": {"lot_id": lid}})
+                ditaut += res.modified_count
+
+    async for m in db.inventory_movements.find({"roll_id": {"$nin": [None, ""]}, **TANPA_LOT},
+                                               {"_id": 0, "id": 1, "roll_id": 1}):
+        antre.append(m)
+        if len(antre) >= 2000:
+            await _proses(antre)
+            antre = []
+    if antre:
+        await _proses(antre)
+    return {"ditaut": ditaut, "yatim": yatim}
 
 
 async def backfill_missing(actor: str = "Migrasi Fase C", dry_run: bool = False) -> Dict[str, Any]:
@@ -74,32 +113,7 @@ async def backfill_missing(actor: str = "Migrasi Fase C", dry_run: bool = False)
         touched.append(lot["id"])
 
     # Movement lama: isi `lot_id` dari roll (append-only → hanya field jejak ditambah)
-    movements_linked = 0
-    movements_orphan = 0
-    mv_missing = await db.inventory_movements.find(
-        {"roll_id": {"$nin": [None, ""]},
-         "$or": [{"lot_id": {"$exists": False}}, {"lot_id": None}, {"lot_id": ""}]},
-        {"_id": 0, "id": 1, "roll_id": 1}).to_list(100000)
-    if mv_missing:
-        roll_ids = list({m["roll_id"] for m in mv_missing})
-        lot_by_roll = {r["id"]: r.get("lot_id") for r in await db.inventory_rolls.find(
-            {"id": {"$in": roll_ids}}, {"_id": 0, "id": 1, "lot_id": 1}).to_list(100000)}
-        buckets: Dict[str, List[str]] = {}
-        for m in mv_missing:
-            lid = lot_by_roll.get(m["roll_id"])
-            if lid:
-                buckets.setdefault(lid, []).append(m["id"])
-            else:
-                # movement lama menunjuk roll yang sudah tidak ada (mis. `ROLL-001`
-                # dari data awal) → TIDAK dikarang lot-nya; dilaporkan apa adanya.
-                movements_orphan += 1
-        if dry_run:
-            movements_linked = sum(len(v) for v in buckets.values())
-        else:
-            for lid, ids in buckets.items():
-                res = await db.inventory_movements.update_many(
-                    {"id": {"$in": ids}}, {"$set": {"lot_id": lid}})
-                movements_linked += res.modified_count
+    mutasi = await _taut_mutasi(dry_run)
 
     if not dry_run:
         await ls.recompute_many(touched)
@@ -108,17 +122,19 @@ async def backfill_missing(actor: str = "Migrasi Fase C", dry_run: bool = False)
         "rolls_without_lot": len(rolls),
         "lots_created": lots_created,
         "rolls_linked": rolls_linked,
-        "movements_linked": movements_linked,
-        "movements_orphan_roll": movements_orphan,
+        "movements_linked": mutasi["ditaut"],
+        "movements_orphan_roll": mutasi["yatim"],
         "orphan_products": sorted(set(orphan_products)),
-        "changed": lots_created + rolls_linked + movements_linked,
+        "changed": lots_created + rolls_linked + mutasi["ditaut"],
     }
 
 
 async def recompute_all() -> int:
-    """Segarkan agregat SEMUA lot (dipakai setelah migrasi / perbaikan data)."""
-    ids = [l["id"] for l in await db[ls.COLL].find({}, {"_id": 0, "id": 1}).to_list(100000)]
-    return await ls.recompute_many(ids)
+    """Segarkan angka lot yang TIDAK sama dengan roll-nya (dipakai saat aplikasi menyala dan sesudah perbaikan data).
+
+    G5-D — dulu setiap lot dihitung ulang satu per satu (±6 kueri per lot) setiap aplikasi dinyalakan. Kini dihitung
+    sekali untuk semua lot, dan hanya yang berbeda yang ditulis."""
+    return await ls.recompute_many(await ls.lot_tidak_cocok())
 
 
 async def run_all(actor: str = "Migrasi Fase C", dry_run: bool = False) -> Dict[str, Any]:

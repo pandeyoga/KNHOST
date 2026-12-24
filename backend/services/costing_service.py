@@ -47,6 +47,10 @@ def _roll_cost(r: Dict[str, Any]) -> float:
 _WAC_ROLL_FIELDS = {"_id": 0, "product_id": 1, "length_remaining": 1, "unit": 1, "unit_cost": 1, "base_unit_cost": 1}
 
 
+#: Kolom barang yang dipakai rumus dan hasil WAC (konversi satuan membaca `uom_conversions`, `gsm`, `width_cm`, …).
+_WAC_PRODUK = {"_id": 0, "images": 0, "image_url": 0, "description": 0, "batch_lot_rolls": 0, "status_history": 0}
+
+
 def _wac_acc() -> Dict[str, Any]:
     # R5.5 — base_val = Σ(base_unit_cost×len) untuk memisah komponen landed cost
     return {"total_len": 0.0, "total_val": 0.0, "base_val": 0.0, "costed_len": 0.0, "unconvertible": 0}
@@ -109,9 +113,11 @@ async def wac_for_product(
     return result
 
 
-async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = True) -> Dict[str, Dict[str, Any]]:
-    """FIX-7 — WAC banyak produk (tanpa entitas) dalam SATU pembacaan roll hidup berproyeksi; rumus per roll = `_wac_add`
-    yang sama dengan `wac_for_product`. Produk yang gagal dihitung → tidak ada di hasil (pemanggil memakai cadangan)."""
+async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = True,
+                           entity_id: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """FIX-7 — WAC banyak produk dalam SATU pembacaan roll hidup berproyeksi; rumus per roll = `_wac_add` yang sama
+    dengan `wac_for_product`. Produk yang gagal dihitung → tidak ada di hasil (pemanggil memakai cadangan).
+    `entity_id` → hanya roll milik PT itu (G5-D)."""
     out: Dict[str, Dict[str, Any]] = {}
     miss: Dict[str, Dict[str, Any]] = {}
     now = time.monotonic()
@@ -119,7 +125,7 @@ async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = Tru
         pid = p.get("id")
         if not pid:
             continue
-        hit = _WAC_CACHE.get((pid, "")) if use_cache else None
+        hit = _WAC_CACHE.get((pid, entity_id or "")) if use_cache else None
         if hit and hit[0] > now:
             out[pid] = hit[1]
         else:
@@ -130,7 +136,9 @@ async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = Tru
     eng = await uom_engine()
     accs = {pid: _wac_acc() for pid in miss}
     failed: set = set()
-    q = {"product_id": {"$in": list(miss)}, "status": {"$in": list(LIVE_ROLL_STATUSES)}}
+    q: Dict[str, Any] = {"product_id": {"$in": list(miss)}, "status": {"$in": list(LIVE_ROLL_STATUSES)}}
+    if entity_id:
+        q["owner_entity_id"] = entity_id
     async for r in db.inventory_rolls.find(q, _WAC_ROLL_FIELDS):
         pid = r.get("product_id")
         if pid not in accs or pid in failed:
@@ -142,10 +150,10 @@ async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = Tru
     for pid, acc in accs.items():
         if pid in failed:
             continue
-        res = _wac_result(pid, None, miss[pid], acc)
+        res = _wac_result(pid, entity_id or None, miss[pid], acc)
         out[pid] = res
         if use_cache:
-            _WAC_CACHE[(pid, "")] = (time.monotonic() + _WAC_TTL, res)
+            _WAC_CACHE[(pid, entity_id or "")] = (time.monotonic() + _WAC_TTL, res)
     return out
 
 
@@ -201,9 +209,9 @@ def _wac_result(product_id: str, entity_id: Optional[str], product: Dict[str, An
 
 async def wac_all(entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """WAC seluruh produk aktif (untuk tabel margin / laporan)."""
-    products = await db.products.find({"status": "active"}, {"_id": 0}).to_list(2000)
-    out = []
-    for p in products:
-        out.append(await wac_for_product(p["id"], entity_id=entity_id, product=p))
+    from services.muat_data import per_kelompok
+    out: List[Dict[str, Any]] = []
+    async for kelompok in per_kelompok(db.products.find({"status": "active"}, _WAC_PRODUK)):   # G5-D — semua barang
+        out.extend((await wac_for_products(kelompok, entity_id=entity_id)).values())
     out.sort(key=lambda x: x["name"])
     return out
