@@ -30,6 +30,9 @@ keputusan pelaksana B-1..B-8 di §6.8), rencana `docs/superpowers/plans/2026-12-
    endpoint `/api/handheld/rolls/{id}/info|correct|reprint-label` tidak ada di versi sebelumnya.
 6. Mematikan mode: Pusat Pengaturan, nilai PT itu → Tidak. Dokumen BMM/BKL lama tetap bisa dibaca; BMM/BKL baru
    tertutup. Selesaikan dulu BMM/BKL yang masih **Sedang diposting** (§6).
+7. **Sesudah saldo awal persediaan PT itu dicatat, mode tidak bisa dinyalakan lagi** (kartu pengaturannya menyebut
+   alasannya): penyesuaian tanpa jurnal sesudah saldo awal membuat nilai stok berbeda dari buku besar dan selisihnya
+   menetap. Stok dibetulkan lewat Stock Opname biasa. Menyalakan mode juga tidak bisa dijadwalkan.
 
 ## 2. BMM untuk barang baru, Pendaftaran awal untuk stok di rak (B-1)
 
@@ -99,7 +102,8 @@ diposting**; rinciannya menampilkan keadaannya:
 Kasus umum BMM & BKL:
 
 - **Mode adaptasi PT dimatikan di tengah posting** (ditolak `MODE_ADAPTASI_MATI`): nyalakan lagi mode untuk PT itu,
-  tekan **Posting**, lalu matikan lagi bila memang harus mati (rincian Kasus 2 di bawah).
+  tekan **Posting**, lalu matikan lagi bila memang harus mati (rincian Kasus 2 di bawah). Hanya bisa selama saldo awal
+  persediaan PT itu belum dicatat, jadi selesaikan semua dokumen macet sebelum mencatat saldo awal.
 - **Periode buku ditutup di tengah posting** (409 periode tertutup): buka sementara periode tanggal dokumen (izin
   `period.unlock`), tekan **Posting**, tutup lagi (Kasus 3 di bawah).
 - BMM yang belum membuat roll apa pun dan BKL yang belum mengeluarkan roll apa pun bisa **Batal** biasa.
@@ -144,6 +148,9 @@ Tanda: Posting ditolak 403 `MODE_ADAPTASI_MATI` ("Mode adaptasi tidak aktif untu
 2. Pengguna berizin `inventory.manual_out` menekan **Posting** pada dokumen itu.
 3. Bila memang harus mati, matikan lagi mode adaptasi sesudah semua BKL yang macet selesai.
 
+Saldo awal persediaan PT itu sudah dicatat → mode tidak bisa dinyalakan lagi dan dokumen macet itu tidak punya jalur
+baku di layar: eskalasi ke admin sistem, jangan ubah data langsung di database.
+
 ### Kasus 3 — periode buku ditutup sesudah roll keluar
 
 Tanda: Posting ditolak 409 dengan pesan periode tertutup untuk tanggal dokumen. Mutasi keluar BKL bertanggal tanggal
@@ -178,5 +185,6 @@ Sebelum keuangan mulai dipakai (true-up nilai persediaan = Σ roll × HPP, sekal
 2. **47 roll latihan yang ditahan** P6 (masih dirujuk transaksi latihan) dibersihkan bersama transaksi latihannya
    (keputusan pemilik 21 Des: ditahan sampai transaksi latihan bersih).
 3. Lengkapi HPP roll BMM / pendaftaran yang masih kosong (Lengkapi HPP).
-4. Matikan `inventory.mode_adaptasi` per PT pada saat yang sama keuangan PT itu mulai berjalan; sesudahnya koreksi roll
-   kembali berjurnal seperti opname.
+4. Selesaikan semua BMM/BKL yang masih **Sedang diposting**, lalu matikan `inventory.mode_adaptasi` per PT pada saat
+   yang sama keuangan PT itu mulai berjalan; sesudahnya koreksi roll kembali berjurnal seperti opname. Mode yang
+   dimatikan sesudah saldo awal dicatat tidak bisa dinyalakan lagi.
