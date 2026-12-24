@@ -40,6 +40,7 @@ async def _tunggu(request: Request, jenis: str = "buka") -> int:
 
 @router.get("/katalog/{token}", include_in_schema=False)
 async def buka_katalog(token: str, request: Request) -> HTMLResponse:
+    # tanpa-pagar: halaman tamu tanpa login; pagarnya tautan rahasia yang bisa dicabut dan isi yang sudah disaring saat dibuat
     sisa = await _tunggu(request)
     d = None if sisa else await pub.buka(token)
     if d:
@@ -55,6 +56,7 @@ async def buka_katalog(token: str, request: Request) -> HTMLResponse:
 
 @router.get("/katalog/{token}/foto/{kunci}", include_in_schema=False)
 async def foto_katalog(token: str, kunci: str, request: Request) -> Response:
+    # tanpa-pagar: foto milik katalog tamu; kunci fotonya hanya berlaku untuk tautan itu
     sisa = await _tunggu(request, "foto")
     if sisa:
         return Response(status_code=429, headers={**_UMUM, "Retry-After": str(sisa)})
@@ -66,6 +68,7 @@ async def foto_katalog(token: str, kunci: str, request: Request) -> Response:
 
 @router.post("/katalog/{token}/jejak", include_in_schema=False)
 async def catat_jejak(token: str, request: Request) -> Response:
+    # tanpa-pagar: jejak tamu tanpa login; hanya menambah hitungan pada katalog pemilik tautan
     sisa = await _tunggu(request, "jejak")
     if sisa:
         return Response(status_code=429, headers={**_UMUM, "Retry-After": str(sisa)})
