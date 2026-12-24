@@ -31,6 +31,7 @@ Status: putaran 3 selesai (temuan peninjau dibetulkan), menunggu tinjauan ulang.
 - Pekerjaan terhenti yang diteruskan (G7-T) dicatat atas nama yang memulainya, bukan yang menekan Lanjutkan (`doc_events.atas_nama`).
 - Uji: 101 uji unit ini lulus (27 baru; 20 di antaranya merah di kode lama). Uji terkait yang ada: 461 lulus (PO, penerimaan, retur, kwitansi,
   kirim, makloon, sample, antar-PT, tahan mati G7-T). MongoDB asli, jaring dan perpindahan beradu: 0 catatan palsu dari 480.
+  Sesudah gabung terakhir (G8-B, G6-A) diulang 114 uji pencatat, tugas otomatis, dan sisa beli: lulus.
 - Penjaga: `verify_pintu_status` hijau, 0 tulisan di luar pintu (dulu 40); penjaga lain yang merah sama isinya dengan cabang utama.
 - Dua harapan uji putaran 1 diubah karena permintaan ini: jaring tanpa bukti kini tanpa nama dan tanpa status asal; kejadian pertama
   dokumen lama tidak lagi ditandai berlubang.
