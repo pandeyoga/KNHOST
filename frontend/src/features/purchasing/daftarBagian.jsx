@@ -38,6 +38,27 @@ export function DaftarNilai({ isi, kolom = 2, testId }) {
   );
 }
 
+/** Tahap dokumen dalam satu baris; tahap sekarang tebal. `langkah` = [{ key, label }], `kini` = nomor urut tahap sekarang. */
+export const Tahapan = ({ langkah, kini, testId, awalan }) => (
+  <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-14 text-kn-text-2" data-testid={testId}>
+    {langkah.map((s, i) => (
+      <li key={s.key} data-testid={`${awalan}-${s.key}`} aria-current={i === kini ? "step" : undefined} className={i === kini ? "font-semibold text-kn-text" : ""}>
+        {i > 0 && <span className="mr-2 font-normal text-kn-text-2" aria-hidden="true">›</span>}{s.label}
+      </li>
+    ))}
+  </ol>
+);
+
+/** Riwayat dokumen: kejadian terbaru dulu. `isi` = [{ judul, catatan, oleh, kapan }]. */
+export const RiwayatDaftar = ({ isi, testId }) => (
+  <ol data-testid={testId} className="divide-y divide-kn-row text-fs-14">
+    {isi.map((h, i) => (
+      <li key={i} className="py-1.5">{h.judul}{h.catatan ? `: ${h.catatan}` : ""}<span className="block text-fs-12 text-kn-text-2">{[h.oleh, h.kapan].filter(Boolean).join(", ")}</span></li>
+    ))}
+    {isi.length === 0 && <li className="py-1.5 text-kn-text-2">Belum ada riwayat.</li>}
+  </ol>
+);
+
 /** Centang satu baris; daerah tekannya 44 px di HP. */
 export function CentangBaris({ checked, onChange, label, testId }) {
   return (

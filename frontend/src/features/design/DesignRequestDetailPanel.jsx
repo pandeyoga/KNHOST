@@ -16,7 +16,7 @@ import { canCurrent } from "../../config/roles";
 import { askReason } from "../../services/confirmService";
 import { notifySuccess } from "../../utils/feedback";
 import { formatDateTime } from "../../utils/formatters";
-import { Bagian, DaftarNilai, Isian, KakiPanel } from "../purchasing/daftarBagian";
+import { Bagian, DaftarNilai, Isian, KakiPanel, RiwayatDaftar, Tahapan } from "../purchasing/daftarBagian";
 import { openRnd } from "../rnd/rndDeepLink";
 import { nadaPil } from "../rnd/rndMeta";
 import LinkedDesignsPanel from "./LinkedDesignsPanel";
@@ -27,20 +27,7 @@ import {
   submitDesignRequest, updateDesignRequest, uploadReference,
 } from "./designRequestsApi";
 
-/** Tahap permintaan dalam satu baris; tahap sekarang tebal. */
-function Tahap({ status }) {
-  const kini = status === "revision" ? 2 : DSR_STEPS.findIndex((s) => s.key === status);
-  if (status === "cancelled") return null;
-  return (
-    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-14 text-kn-text-2" data-testid="dsr-stepper">
-      {DSR_STEPS.map((s, i) => (
-        <li key={s.key} data-testid={`dsr-step-${s.key}`} aria-current={i === kini ? "step" : undefined} className={i === kini ? "font-semibold text-kn-text" : ""}>
-          {i > 0 && <span className="mr-2 font-normal text-kn-text-2" aria-hidden="true">›</span>}{i === 2 && status === "revision" ? "Revisi" : s.label}
-        </li>
-      ))}
-    </ol>
-  );
-}
+const LANGKAH_REVISI = DSR_STEPS.map((s, i) => (i === 2 ? { ...s, label: "Revisi" } : s));
 
 export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
   const [busy, setBusy] = useState(false);
@@ -111,7 +98,8 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
             : <span className="text-kn-warning-text">Kategori belum diisi</span>}
           {[doc.source_label, doc.so_number && `pesanan ${doc.so_number}`, doc.customer_name].filter(Boolean).map((t) => <span key={t}>, {t}</span>)}
         </p>
-        <div className="mt-2"><Tahap status={doc.status} /></div>
+        {doc.status !== "cancelled" && <div className="mt-2"><Tahapan testId="dsr-stepper" awalan="dsr-step" langkah={doc.status === "revision" ? LANGKAH_REVISI : DSR_STEPS}
+          kini={doc.status === "revision" ? 2 : DSR_STEPS.findIndex((s) => s.key === doc.status)} /></div>}
       </header>
 
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="dsr-detail-error" />}
@@ -173,15 +161,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged }) {
       </Bagian>
 
       <Bagian judul="Riwayat">
-        <ol data-testid="dsr-detail-history" className="divide-y divide-kn-row text-fs-14">
-          {(doc.history || []).slice().reverse().map((h, i) => (
-            <li key={`${h.at}-${i}`} className="py-1.5">
-              {h.label}{h.note ? `: ${h.note}` : ""}
-              <span className="block text-fs-12 text-kn-text-2">{h.actor}, {formatDateTime(h.at)}</span>
-            </li>
-          ))}
-          {(doc.history || []).length === 0 && <li className="py-1.5 text-kn-text-2">Belum ada riwayat.</li>}
-        </ol>
+        <RiwayatDaftar testId="dsr-detail-history" isi={(doc.history || []).slice().reverse().map((h) => ({ judul: h.label, catatan: h.note, oleh: h.actor, kapan: formatDateTime(h.at) }))} />
       </Bagian>
 
       {adaTindakan && <KakiPanel>

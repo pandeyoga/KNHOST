@@ -1,17 +1,20 @@
 /**
- * SpecDetailPanel (FASE F · PS-12) — detail spesifikasi + aksi alur:
- * ajukan → ACC (produk lahir) → rilis ke produksi (barang boleh dijual) — atau tolak.
- * Menampilkan permintaan sample turunannya supaya rantai R&D terlihat utuh.
+ * SpecDetailPanel (FASE F · PS-12) — isi jendela spesifikasi dan langkahnya: ajukan, setujui (barang baru dibuat), lalu rilis
+ * supaya boleh dijual, atau tolak. Dirender di dalam `DetailModal framed` (RndSpecsView).
  */
 import { useCallback, useEffect, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import { colorText } from "../../components/OrderBrief";   // G1-A
-import { CheckCircle2, FlaskConical, Rocket, Send, X, XCircle } from "lucide-react";
-import { REASON_MIN_LENGTH } from "../../services/confirmService";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { askReason, REASON_MIN_LENGTH } from "../../services/confirmService";
 import { formatCurrency, formatQty, formatDateTime } from "../../utils/formatters";
 import { approveSpec, getSpec, rejectSpec, releaseProduct, submitSpec } from "./rndApi";
 import { specOverride } from "./requiredTests";
-import { errMsg, fabricLabel, lifecycleMeta, SAMPLE_STATUS_META, SPEC_STATUS_META } from "./rndMeta";
+import { Bagian, DaftarNilai, Isian, KakiPanel, RiwayatDaftar } from "../purchasing/daftarBagian";
+import { errMsg, fabricLabel, lifecycleMeta, nadaPil, SAMPLE_STATUS_META, SPEC_STATUS_META } from "./rndMeta";
 import { sampleTypesOf, typeLabel } from "./sampleTypeMeta";
 import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "./KodeSkuAcc";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -26,7 +29,6 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
-  const [reason, setReason] = useState("");
 
   const { canWrite, writeBlockHint } = useEntityScope();
   const canSubmit = (currentUser?.permissions?.rnd || []).includes('create');
@@ -41,7 +43,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
       setName(d.title || "");
       setPrice(String(d.target_price || ""));
       setErr("");
-    } catch (e) { setErr(errMsg(e, "Gagal memuat spesifikasi.")); }
+    } catch (e) { setErr(errMsg(e, "Spesifikasi belum bisa dimuat.")); }
   }, [specId]);
   useEffect(() => { load(); }, [load]);
 
@@ -53,206 +55,105 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
       await load();
       onChanged?.();
       if (okMsg) setErr("");
-    } catch (e) { setErr(errMsg(e, "Aksi gagal dijalankan.")); } finally { setBusy(false); }
+    } catch (e) { setErr(errMsg(e, "Belum berhasil. Coba lagi.")); } finally { setBusy(false); }
   };
 
-  const meta = SPEC_STATUS_META[spec?.status] || SPEC_STATUS_META.draft;
-  const life = lifecycleMeta(spec?.lifecycle);
-
-  return (
-    // Fase 3 · P6 (L-03) — dulu panel ini memasang lapisan gelapnya sendiri DI DALAM `DetailModal` (dua lapisan,
-    // dua jalur tutup). Kini hanya kartu; lapisan, Esc & klik latar milik `DetailModal` (RndSpecsView).
-    <div data-testid="spec-detail-panel"
-      className="mx-auto flex max-h-[94vh] w-full max-w-[880px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center justify-between border-b border-kn-divider px-4 py-3">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-fs-14 font-bold">
-              <FlaskConical size={16} className="text-kn-action" />
-              <span data-testid="spec-detail-number">{spec?.number || "…"}</span>
-              <span className={`status-pill ${meta.cls}`}
-                data-testid="spec-detail-status">{meta.label}</span>
-            </h2>
-            <p className="truncate text-fs-12 text-kn-text-2">{spec?.title}</p>
-          </div>
-          <button className="icon-button" onClick={onClose} data-testid="spec-detail-close">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {err && (
-            <div className="rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text"
-              data-testid="spec-detail-error">{err}</div>
-          )}
-
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
-            <Box label="Tahap produk" value={life.label} tone={life.tone}
-              testId="spec-detail-lifecycle" />
-            {/* UAT 24 Okt (audit UI tahap 2) — G5-49: tahap bahan berlabel registri (dulu "finished" mentah); nilai
-                kosong "—" (dulu "0 gsm · 0 cm" & "Rp 0"). */}
-            <Box label="Jenis kain / tahap bahan"
-              value={`${fabricLabel(spec?.target?.fabric_type) || "—"} · ${spec?.target?.stage ? labelOf("stage", spec.target.stage) : "—"}`} />
-            <Box label="Gramasi / lebar"
-              value={!(Number(spec?.target?.gramasi) > 0) && !(Number(spec?.target?.lebar) > 0) ? "—"
-                : `${Number(spec?.target?.gramasi) > 0 ? `${formatQty(spec.target.gramasi)} gsm` : "gramasi —"} · ${Number(spec?.target?.lebar) > 0 ? `${formatQty(spec.target.lebar)} cm` : "lebar —"}`} />
-            <Box label="Target harga" value={Number(spec?.target_price) > 0 ? formatCurrency(spec.target_price) : "—"} />
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
-            <Box label="Warna target"
-              value={colorText(spec?.color_target)}
-              swatch={spec?.color_target?.hex} />
-            <Box label="Desain / pattern"
-              value={spec?.design_code ? `${spec.design_code} v${spec.design_version || 1}` : "—"} />
-            <Box label="Rencana sample"
-              value={spec?.sample_type_hint ? typeLabel(spec.sample_type_hint, types) : "—"} />
-            <Box label="Kain dasar (master data)" testId="spec-detail-base-fabric"
-              value={spec?.base_fabric_name || "Tidak ada"} />
-          </div>
-
-          {spec?.product && (
-            <div className="rounded-lg border border-kn-divider p-3" data-testid="spec-detail-product">
-              <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
-                Produk hasil persetujuan
-              </p>
-              <p className="text-fs-13 font-semibold">
-                {spec.product.sku} — {spec.product.name}
-              </p>
-              <p className="text-fs-12" style={{ color: lifecycleMeta(spec.product.lifecycle).tone }}>
-                Tahap: <b>{lifecycleMeta(spec.product.lifecycle).label}</b>
-                {lifecycleMeta(spec.product.lifecycle).sellable
-                  ? " — sudah boleh dipesan & dijual"
-                  : " — BELUM boleh dipesan/dijual"}
-              </p>
-              {spec.template_id && <button data-testid="spec-open-catalog" className="secondary-button mt-3" onClick={() => { window.dispatchEvent(new CustomEvent('kn-open-catalog', { detail: { templateId: spec.template_id, productId: spec.product.id } })); onClose(); }}>Buka induk, varian & foto</button>}
-            </div>
-          )}
-
-          {(spec?.samples || []).length > 0 && (
-            <div className="rounded-lg border border-kn-divider" data-testid="spec-detail-samples">
-              <p className="border-b border-kn-divider px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
-                Permintaan sample dari spesifikasi ini
-              </p>
-              <div className="divide-y divide-kn-divider">
-                {spec.samples.map((s) => {
-                  const sm = SAMPLE_STATUS_META[s.status] || SAMPLE_STATUS_META.draft;
-                  return (
-                    <div key={s.id} className="flex items-center justify-between px-3 py-2">
-                      <span className="text-fs-12 font-semibold">{s.number}</span>
-                      <span className="text-fs-12 text-kn-text-2">
-                        {/* FASE S — satu permintaan bisa menempuh beberapa jenis;
-                            namanya dibaca dari master, bukan peta di layar. */}
-                        {sampleTypesOf(s).map((c) => typeLabel(c, types)).join(" + ")
-                          || "—"} ·
-                        {" "}{(s.participants || []).length} supplier ·
-                        {" "}{(s.rounds || []).length} round
-                      </span>
-                      <span className={`status-pill ${sm.cls}`}>{sm.label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {spec?.status === "review" && canApprove && canWrite && (
-            <div className="rounded-lg border border-kn-action bg-kn-action-soft p-3"
-              data-testid="spec-approve-form">
-              <p className="mb-2 text-fs-12 font-semibold text-kn-action">
-                Setujui spesifikasi → produk baru akan lahir (belum boleh dijual)
-              </p>
-              <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                <div className="block">
-                  {/* KODE (R-12) — induk berkode baru: kode otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
-                  <KodeSkuAcc kodeSku={spec.kode_sku} sku={sku} onSku={setSku} inputTestId="spec-approve-sku" testId="spec-approve-kode-sku" />
-                </div>
-                <label className="block">
-                  <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Nama produk</span>
-                  <input className="field" data-testid="spec-approve-name" value={name}
-                    onChange={(e) => setName(e.target.value)} />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Harga jual (Rp)</span>
-                  <MoneyInput className="field" testId="spec-approve-price" value={price}
-                    onChange={(v) => setPrice(v)} />
-                </label>
-              </div>
-            </div>
-          )}
-
-          {(spec?.timeline || []).length > 0 && (
-            <div className="rounded-lg border border-kn-divider p-3" data-testid="spec-detail-timeline">
-              <p className="mb-1.5 text-fs-12 font-bold text-kn-text-2">Riwayat</p>
-              <ul className="space-y-1">
-                {spec.timeline.slice().reverse().map((t, i) => (
-                  <li key={i} className="text-fs-12 text-kn-neutral">
-                    <b>{t.label}</b>
-                    {t.actor ? ` · ${t.actor}` : ""}
-                    {t.note ? ` — ${t.note}` : ""}
-                    <span className="text-kn-text-2"> · {formatDateTime(t.at)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kn-divider px-4 py-3">
-          {spec?.status === "draft" && canSubmit && (
-            <button className="primary-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} data-testid="spec-submit-button"
-              onClick={() => act(() => submitSpec(spec.id))}>
-              <Send size={13} /> Ajukan untuk ACC
-            </button>
-          )}
-          {spec?.status === "review" && canApprove && (
-            <>
-              <input className="field max-w-[220px]" placeholder="Alasan penolakan…" disabled={!canWrite || busy}
-                data-testid="spec-reject-reason" value={reason}
-                onChange={(e) => setReason(e.target.value)} />
-              <button className="secondary-button" disabled={busy || !canWrite || reason.trim().length < REASON_MIN_LENGTH}
-                title={writeBlockHint || (reason.trim().length < REASON_MIN_LENGTH ? `Alasan penolakan minimal ${REASON_MIN_LENGTH} huruf` : undefined)}
-                data-testid="spec-reject-button"
-                onClick={() => act(() => rejectSpec(spec.id, reason))}>
-                <XCircle size={13} /> Tolak
-              </button>
-              <button className="primary-button" disabled={busy || !canWrite || !bolehAccSku(spec.kode_sku, sku)} title={writeBlockHint || undefined} data-testid="spec-approve-button"
-                onClick={async () => {
-                  const ov = await specOverride(spec.id, "ACC spesifikasi");
-                  if (ov !== null) act(() => approveSpec(spec.id, { sku: skuKirimAcc(spec.kode_sku, sku), name, price: price || 0, note: "", override_reason: ov }));
-                }}>
-                <CheckCircle2 size={13} /> Setujui & buat produk
-              </button>
-            </>
-          )}
-          {spec?.status === "approved" && spec?.lifecycle !== "produksi" && canRelease && (
-            <button className="primary-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} data-testid="spec-release-button"
-              onClick={async () => {
-                const ov = await specOverride(spec.id, "Rilis produk");
-                if (ov !== null) act(() => releaseProduct(spec.id, "Sample sudah ACC & kontrak harga siap", "", ov));
-              }}>
-              <Rocket size={13} /> Rilis ke produksi (boleh dijual)
-            </button>
-          )}
-          <button className="secondary-button" data-testid="spec-detail-dismiss" onClick={onClose}>Tutup</button>
-        </div>
+  if (!spec) {
+    return (
+      <div data-testid="spec-detail-panel" className="grid gap-2 p-2">
+        {err ? <ErrorNotice message={err} onRetry={load} testId="spec-detail-error" /> : [0, 1, 2].map((i) => <div key={i} className="h-9 animate-pulse rounded-md bg-kn-neutral-soft" />)}
       </div>
-    </div>
-  );
-}
+    );
+  }
+  const meta = SPEC_STATUS_META[spec.status] || SPEC_STATUS_META.draft;
+  const t = spec.target || {};
+  const lahir = spec.product && lifecycleMeta(spec.product.lifecycle);
+  const bisaAjukan = spec.status === "draft" && canSubmit;
+  const bisaPutus = spec.status === "review" && canApprove;
+  const bisaRilis = spec.status === "approved" && spec.lifecycle !== "produksi" && canRelease;
 
-function Box({ label, value, tone = "#1C1C1E", swatch, testId }) {
+  async function tolak() {
+    const alasan = await askReason({ title: `Tolak ${spec.number}?`, message: "Tulis yang perlu diperbaiki. Pembuatnya bisa membacanya.", confirmLabel: "Tolak spesifikasi", danger: true, reasonMinLength: REASON_MIN_LENGTH });
+    if (alasan) act(() => rejectSpec(spec.id, alasan));
+  }
+  async function setujui() {
+    const ov = await specOverride(spec.id, "Setujui spesifikasi");
+    if (ov !== null) act(() => approveSpec(spec.id, { sku: skuKirimAcc(spec.kode_sku, sku), name, price: price || 0, note: "", override_reason: ov }));
+  }
+  async function rilis() {
+    const ov = await specOverride(spec.id, "Rilis produk");
+    if (ov !== null) act(() => releaseProduct(spec.id, "Sample sudah ACC & kontrak harga siap", "", ov));
+  }
+
   return (
-    <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2" data-testid={testId}>
-      <p className="text-fs-12 font-bold text-kn-text-2">{label}</p>
-      <p className="flex items-center gap-1.5 text-fs-12 font-bold leading-tight"
-        style={{ color: tone }}>
-        {swatch && (
-          <span className="inline-block h-3.5 w-3.5 rounded-full border border-kn-divider"
-            style={{ background: swatch }} />
-        )}
-        {value}
-      </p>
+    <div data-testid="spec-detail-panel" className="grid gap-5 px-0.5">
+      <header className="pr-12">
+        <h3 className="flex flex-wrap items-center gap-2 text-fs-16 font-semibold">
+          <span data-testid="spec-detail-number">{spec.number}</span>
+          <span data-testid="spec-detail-status"><StatusBadge status={spec.status} tone={nadaPil(meta.cls)} label={meta.label} /></span>
+        </h3>
+        <p className="mt-0.5 text-fs-14 text-kn-text-2">{spec.title}</p>
+      </header>
+      {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="spec-detail-error" />}
+
+      <Bagian judul="Yang dituju">
+        <DaftarNilai isi={[
+          ["Jenis kain", fabricLabel(t.fabric_type)],
+          ["Tahap bahan", t.stage && labelOf("stage", t.stage)],
+          ["Gramasi", Number(t.gramasi) > 0 && `${formatQty(t.gramasi)} gsm`],
+          ["Lebar", Number(t.lebar) > 0 && `${formatQty(t.lebar)} cm`],
+          ["Warna", spec.color_target && <span className="inline-flex items-center gap-1.5">{spec.color_target.hex && <span className="inline-block h-3.5 w-3.5 rounded-full border border-kn-divider" style={{ background: spec.color_target.hex }} />}{colorText(spec.color_target)}</span>],
+          ["Desain", spec.design_code && `${spec.design_code} v${spec.design_version || 1}`],
+          ["Kain dasar", spec.base_fabric_name || "Tidak ada", "spec-detail-base-fabric"],
+          ["Rencana sample", spec.sample_type_hint && typeLabel(spec.sample_type_hint, types)],
+          ["Harga yang dituju", Number(spec.target_price) > 0 && formatCurrency(spec.target_price)],
+          ["Tahap barang", lifecycleMeta(spec.lifecycle).label, "spec-detail-lifecycle"],
+        ]} />
+      </Bagian>
+
+      {spec.product && (
+        <Bagian judul="Barang yang dibuat" testId="spec-detail-product" kanan={spec.template_id && (
+          <Button kecil testId="spec-open-catalog" onClick={() => { window.dispatchEvent(new CustomEvent("kn-open-catalog", { detail: { templateId: spec.template_id, productId: spec.product.id } })); onClose(); }}>Buka di katalog</Button>)}>
+          <p className="text-fs-14"><b>{spec.product.sku}</b>, {spec.product.name}</p>
+          <p className="text-fs-14 text-kn-text-2">{lahir.label}{lahir.sellable ? "" : ", belum boleh dipesan atau dijual"}</p>
+        </Bagian>
+      )}
+
+      {(spec.samples || []).length > 0 && (
+        <Bagian judul="Permintaan sample" testId="spec-detail-samples">
+          <ResponsiveTable testId="spec-samples" what="sample" rows={spec.samples} rowKey="id" columns={[
+            { key: "number", header: "Nomor", mobile: "title", render: (s) => <b>{s.number}</b> },
+            { key: "jenis", header: "Jenis", mobile: "subtitle", render: (s) => sampleTypesOf(s).map((c) => typeLabel(c, types).split(" (")[0]).join(", ") },
+            { key: "participants", header: "Pemasok", align: "right", render: (s) => (s.participants || []).length },
+            { key: "rounds", header: "Ronde", align: "right", render: (s) => (s.rounds || []).length },
+            { key: "status", header: "Status", mobile: "badge", render: (s) => { const sm = SAMPLE_STATUS_META[s.status] || SAMPLE_STATUS_META.draft; return <StatusBadge status={s.status} tone={nadaPil(sm.cls)} label={sm.label} />; } },
+          ]} />
+        </Bagian>
+      )}
+
+      {bisaPutus && canWrite && (
+        <Bagian judul="Barang yang akan dibuat bila disetujui" testId="spec-approve-form">
+          <div className="grid items-start gap-3 sm:grid-cols-3">
+            {/* KODE (R-12) — induk berkode baru: kode otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
+            <KodeSkuAcc kodeSku={spec.kode_sku} sku={sku} onSku={setSku} inputTestId="spec-approve-sku" testId="spec-approve-kode-sku" />
+            <Isian label="Nama barang"><input className="field" data-testid="spec-approve-name" value={name} onChange={(e) => setName(e.target.value)} /></Isian>
+            <Isian label="Harga jual"><MoneyInput className="field" testId="spec-approve-price" value={price} onChange={(v) => setPrice(v)} /></Isian>
+          </div>
+        </Bagian>
+      )}
+
+      <Bagian judul="Riwayat">
+        <RiwayatDaftar testId="spec-detail-timeline" isi={(spec.timeline || []).slice().reverse().map((x) => ({ judul: x.label, catatan: x.note, oleh: x.actor, kapan: formatDateTime(x.at) }))} />
+      </Bagian>
+
+      {(bisaAjukan || bisaPutus || bisaRilis) && (
+        <KakiPanel>
+          {bisaPutus && <Button testId="spec-reject-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={tolak}>Tolak</Button>}
+          {bisaPutus && <Button jenis="utama" testId="spec-approve-button" disabled={busy || !canWrite || !bolehAccSku(spec.kode_sku, sku)} title={writeBlockHint || undefined} onClick={setujui}>Setujui dan buat barang</Button>}
+          {bisaAjukan && <Button jenis="utama" testId="spec-submit-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={() => act(() => submitSpec(spec.id))}>Ajukan persetujuan</Button>}
+          {bisaRilis && <Button jenis="utama" testId="spec-release-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={rilis}>Rilis supaya boleh dijual</Button>}
+        </KakiPanel>
+      )}
     </div>
   );
 }

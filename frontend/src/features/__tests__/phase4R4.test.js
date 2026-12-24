@@ -127,7 +127,7 @@ test("L-03: galeri bukti sample memakai MediaLightbox bersama (keterangan suppli
   expect(q("sample-proof-lightbox")).toBeNull();
   await click(q("sample-proof-thumb-a1"));
   const lb = q("sample-proof-lightbox");
-  expect(lb.textContent).toMatch(/Mitra Tenun · Round 2 · .*skor 86/);
+  expect(lb.textContent).toMatch(/Mitra Tenun · Ronde 2 · .*skor 86/);
   expect(document.body.querySelector(".fixed.inset-0")).toBeNull();          // tidak ada lapisan buatan sendiri
 });
 

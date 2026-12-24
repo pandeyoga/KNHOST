@@ -109,7 +109,7 @@ export default function RndSpecsView({ currentUser, selectedEntity, focus, onFoc
           onSaved={(created) => { setShowForm(false); h.refresh(); setOpenId(created?.id || ""); }} />
       )}
       {openId && (
-        <DetailModal onClose={() => setOpenId("")} label="Rincian spesifikasi" testId="spec-detail-modal">
+        <DetailModal onClose={() => setOpenId("")} label="Rincian spesifikasi" size="lg" testId="spec-detail-modal" framed>
           <SpecDetailPanel specId={openId} currentUser={currentUser} types={types} onClose={() => setOpenId("")} onChanged={h.refresh} />
         </DetailModal>
       )}

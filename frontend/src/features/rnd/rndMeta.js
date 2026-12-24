@@ -84,10 +84,10 @@ export const LIFECYCLE_META = {
 };
 
 export const ROUND_RESULT_META = {
-  "": { label: "Menunggu hasil", tone: "#8E8E93" },
-  revisi: { label: "Revisi", tone: "#B26A00" },
-  acc: { label: "ACC", tone: "#1B7F4B" },
-  tolak: { label: "Ditolak", tone: "#C0392B" },
+  "": { label: "Menunggu hasil", tone: "#8E8E93", nada: "neutral" },
+  revisi: { label: "Revisi", tone: "#B26A00", nada: "warning" },
+  acc: { label: "ACC", tone: "#1B7F4B", nada: "success" },
+  tolak: { label: "Ditolak", tone: "#C0392B", nada: "danger" },
 };
 
 // FASE S — label CADANGAN saja. Sumber sebenarnya adalah master `sample_types`

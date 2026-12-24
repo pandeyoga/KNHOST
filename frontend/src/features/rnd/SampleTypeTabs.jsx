@@ -1,14 +1,17 @@
 /**
- * SampleTypeTabs — **tab terpisah per JENIS** (Labdip · Handfeel · Proofing) pada rincian
- * permintaan sample. Tiap tab: perbandingan supplier untuk jenis itu + timeline round-nya.
- * Jenis yang belum diminta tetap punya tab (abu-abu) dengan tombol "tambahkan ke permintaan".
+ * SampleTypeTabs — hasil sample per jenis (labdip, handfeel, proofing): banding antarpemasok, lalu ronde tiap pemasok.
+ * Jenis yang belum diminta tetap punya tab dengan tombol untuk menambahkannya.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import Button from "../../components/Button";
+import PageTabs from "../../components/PageTabs";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import { formatCurrency } from "../../utils/formatters";
+import { Bagian } from "../purchasing/daftarBagian";
 import SampleRoundList from "./SampleRoundList";
 import SampleProofGallery from "./SampleProofGallery";
-import { cleanRndNote, ROUND_RESULT_META, typeTone } from "./rndMeta";
+import { cleanRndNote, ROUND_RESULT_META } from "./rndMeta";
 import { FALLBACK_TYPE_CODES, measurementMeta, roundTypeOf, sampleTypesOf, typeLabel, typeMeta } from "./sampleTypeMeta";
 
 function TypeCompare({ sample, code }) {
@@ -23,23 +26,14 @@ function TypeCompare({ sample, code }) {
   }).filter(Boolean);
   if (rows.length < 2) return null;
   return (
-    <div className="rounded-lg border border-kn-divider" data-testid={`sample-compare-type-${code}`}>
-      <p className="border-b border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">Perbandingan supplier</p>
-      <div className="grid grid-cols-[1.4fr_70px_90px_1fr_110px] px-3 py-1 text-fs-12 font-bold text-kn-text-2">
-        <span>Supplier</span><span>Ronde</span><span>Skor terbaik</span><span>Hasil terakhir</span><span className="text-right">Biaya</span>
-      </div>
-      <div className="divide-y divide-kn-divider">
-        {rows.map(({ p, rs, rm, cost, best }) => (
-          <div key={p.supplier_id} data-testid={`sample-compare-row-${code}-${p.supplier_id}`}
-            className="grid grid-cols-[1.4fr_70px_90px_1fr_110px] items-center px-3 py-1.5 text-fs-12">
-            <span className="truncate font-semibold">{p.supplier_name}</span>
-            <span className="tabular-nums">{rs.length}</span>
-            <span className="tabular-nums font-bold">{best == null ? "—" : best}</span>
-            <span className="font-semibold" style={{ color: rm.tone }}>{rm.label}</span>
-            <span className="text-right tabular-nums">{formatCurrency(cost)}</span>
-          </div>
-        ))}
-      </div>
+    <div data-testid={`sample-compare-type-${code}`}>
+      <ResponsiveTable testId={`sample-compare-${code}`} what="pemasok" rows={rows} rowKey={(r) => r.p.supplier_id} rowTestId={(r) => `sample-compare-row-${code}-${r.p.supplier_id}`} columns={[
+        { key: "p", header: "Pemasok", mobile: "title", render: (r) => <b>{r.p.supplier_name}</b> },
+        { key: "rs", header: "Ronde", align: "right", render: (r) => r.rs.length },
+        { key: "best", header: "Nilai terbaik", align: "right", render: (r) => (r.best == null ? "—" : r.best) },
+        { key: "cost", header: "Biaya", align: "right", mobile: "amount", render: (r) => formatCurrency(r.cost) },
+        { key: "rm", header: "Hasil terakhir", mobile: "badge", render: (r) => <StatusBadge tone={r.rm.nada} label={r.rm.label} /> },
+      ]} />
     </div>
   );
 }
@@ -65,56 +59,30 @@ export default function SampleTypeTabs({ sample, types, measurements, busy, load
   const accOf = (code) => (sample.rounds || []).some((r) => roundTypeOf(r, sample) === code && r.result === "acc");
   const requested = onSample.includes(active);
   const meta = typeMeta(active, types);
-  const tone = typeTone(active);
+
+  const pembanding = new Set((sample.rounds || []).filter((r) => roundTypeOf(r, sample) === active && (r.attachments || []).length).map((r) => r.supplier_id)).size;
+  const nama = (code) => typeLabel(code, types).split(" (")[0];
 
   return (
-    <div className="section-card !p-0 overflow-hidden" data-testid="sample-type-tabs">
-      <div className="flex flex-wrap items-end gap-1 border-b border-kn-divider bg-kn-neutral-soft px-2 pt-2" role="tablist">
-        {tabs.map((code) => {
-          const on = code === active;
-          const has = onSample.includes(code);
-          const t = typeTone(code);
-          return (
-            <button key={code} type="button" role="tab" aria-selected={on} data-testid={`sample-tab-${code}`}
-              onClick={() => setActive(code)}
-              className={`-mb-px flex items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-fs-12 font-semibold transition-[background-color,color] ${on
-                ? "border-kn-divider bg-white" : "border-transparent hover:bg-white/70"} ${has ? "" : "opacity-60"}`}
-              style={{ color: on ? t.fg : "#6B6B73" }}>
-              <span className="inline-block h-2 w-2 rounded-full" style={{ background: has ? t.fg : "#D1D1D6" }} />
-              {typeLabel(code, types).split(" (")[0]}
-              {has && (
-                <span className="rounded-full bg-kn-neutral-soft px-1.5 text-fs-12 tabular-nums text-kn-text-2" data-testid={`sample-tab-count-${code}`}>
-                  {countOf(code)} ronde{accOf(code) ? " · ACC" : ""}
-                </span>
-              )}
-              {!has && <span className="text-fs-12 font-normal text-kn-text-2">tidak diminta</span>}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="grid gap-2.5 p-3" data-testid={`sample-tab-panel-${active}`}>
-        {meta.notes && (
-          <p className="rounded-lg px-3 py-2 text-fs-12" style={{ background: tone.bg, color: tone.fg }} data-testid="sample-tab-notes">
-            {cleanRndNote(meta.notes)}
-            {(meta.measurement_fields || []).length > 0 && <> Hasil ukur: <b>{meta.measurement_fields.map((f) => measurementMeta(f, measurements).label).join(", ")}</b>.</>}
-          </p>
-        )}
+    <Bagian judul="Hasil sample" testId="sample-type-tabs">
+      <PageTabs value={active} onChange={setActive} ariaLabel="Jenis sample" tabTestId={(k) => `sample-tab-${k}`}
+        tabs={tabs.map((code) => ({ key: code, count: onSample.includes(code) ? countOf(code) : 0, title: onSample.includes(code) ? undefined : "Tidak diminta",
+          label: <span className={onSample.includes(code) ? "" : "font-normal opacity-60"}>{nama(code)}{accOf(code) ? ", ACC" : ""}</span> }))} />
+      <div className="mt-3 grid gap-4" data-testid={`sample-tab-panel-${active}`}>
         {!requested ? (
-          <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-kn-divider px-3 py-8 text-center" data-testid={`sample-tab-empty-${active}`}>
-            <p className="text-fs-12 font-semibold text-kn-text">{typeLabel(active, types)} tidak termasuk dalam permintaan ini</p>
-            <p className="max-w-sm text-fs-12 text-kn-text-2">Setiap jenis punya rangkaian ronde & kuota revisi sendiri. Tambahkan bila supplier juga harus mengerjakan jenis ini.</p>
-            {canAddType && (
-              <button type="button" className="secondary-button" disabled={busy} data-testid={`sample-tab-add-${active}`}
-                onClick={() => onAddType?.(active)}>
-                <Plus size={13} /> Tambahkan {typeLabel(active, types).split(" (")[0]} ke permintaan
-              </button>
-            )}
+          <div className="grid justify-items-center gap-2 py-6 text-center" data-testid={`sample-tab-empty-${active}`}>
+            <p className="text-fs-14 text-kn-text-2">{nama(active)} tidak diminta di sini.</p>
+            {canAddType && <Button disabled={busy} testId={`sample-tab-add-${active}`} onClick={() => onAddType?.(active)}>Tambahkan {nama(active).toLowerCase()}</Button>}
           </div>
         ) : (
           <>
+            {meta.notes && (
+              <p className="text-fs-12 text-kn-text-2" data-testid="sample-tab-notes">
+                {cleanRndNote(meta.notes)}{(meta.measurement_fields || []).length > 0 && !/yang diukur/i.test(meta.notes || "") && ` Yang diukur: ${meta.measurement_fields.map((f) => measurementMeta(f, measurements).label).join(", ")}.`}
+              </p>
+            )}
             <TypeCompare sample={sample} code={active} />
-            <SampleProofGallery sample={sample} code={active} />
+            {pembanding > 1 && <SampleProofGallery sample={sample} code={active} />}
             <SampleRoundList sample={sample} types={types} measurements={measurements} onlyType={active}
               busy={busy} loading={loading} highlightRoundId={highlightRoundId}
               canSubmit={canSubmit} canAssess={canAssess}
@@ -122,6 +90,6 @@ export default function SampleTypeTabs({ sample, types, measurements, busy, load
           </>
         )}
       </div>
-    </div>
+    </Bagian>
   );
 }
