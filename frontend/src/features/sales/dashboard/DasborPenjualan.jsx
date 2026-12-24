@@ -76,12 +76,12 @@ export default function DasborPenjualan({ user, onOpenOrder }) {
             </p>
             <TandaData data={d.data} />
             <KartuPenjualan data={d} onBelah={keRincian}
-              onBuka={(ukuran) => setBuka({ ukuran, judul: ukuran === "terkirim" ? "Pembentuk angka Terkirim" : "Pembentuk angka Pesanan", keterangan: teksPeriode })} />
+              onBuka={(ukuran) => setBuka({ ukuran, judul: (u) => `Pembentuk angka ${namaUkuran(u)}`, keterangan: teksPeriode })} />
             <TidakDihitung d={d} onBuka={(x) => setBuka({ ukuran: "pesanan", sebab: x.kunci, judul: `Tidak dihitung: ${x.label}`, keterangan: teksPeriode })} />
           </div>
           <GrafikPenjualan saringan={pakai} ukuran={st.ukuran} onUkuran={(v) => ubah({ ukuran: v })} butir={st.butir} onButir={(v) => ubah({ butir: v })}
             nominalTampil={d.nominal_tampil}
-            onBukaTanggal={(t, ukuran) => setBuka({ ukuran, dari: t.dari, sampai: t.sampai, judul: `${ukuran === "terkirim" ? "Terkirim" : "Pesanan"} ${t.label_panjang}`, keterangan: "" })} />
+            onBukaTanggal={(t, ukuran) => setBuka({ ukuran, dari: t.dari, sampai: t.sampai, judul: (u) => `${namaUkuran(u)} ${t.label_panjang}`, keterangan: "" })} />
           <div ref={rincianRef} className="scroll-mt-4">
             <RincianPenjualan saringan={pakai} belah={st.belah} onBelah={(v) => ubah({ belah: v })} nominalTampil={d.nominal_tampil}
               bisaUnduh={d.bisa_unduh} banyakPt={d.pt.length > 1} tanpaSales={tanpaSales}
@@ -102,6 +102,8 @@ export default function DasborPenjualan({ user, onOpenOrder }) {
     </div>
   );
 }
+
+const namaUkuran = (u) => (u === "terkirim" ? "Terkirim" : "Pesanan");
 
 /** Angka belum lengkap atau tertinggal: dikatakan di atas kartu, dan seluruh layar memuat ulang sendiri sampai tersusul. */
 function TandaData({ data }) {

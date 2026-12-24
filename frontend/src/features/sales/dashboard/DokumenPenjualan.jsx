@@ -38,7 +38,7 @@ export default function DokumenPenjualan({ buka, saringan, nominalTampil, bisaUn
     ...(nominalTampil ? [{ key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (r) => rupiah(r.nilai) }] : []),
   ];
   return (
-    <DetailPopup open onClose={onTutup} title={buka.judul} subtitle={buka.keterangan} testId="penjualan-dokumen" maxWidth="max-w-4xl"
+    <DetailPopup open onClose={onTutup} title={typeof buka.judul === "function" ? buka.judul(ukuran) : buka.judul} subtitle={buka.keterangan} testId="penjualan-dokumen" maxWidth="max-w-4xl"
       footer={onSaring && buka.belah ? <Button onClick={() => onSaring(buka)} testId="penjualan-dokumen-saring">Lihat dasbor hanya {buka.nama}</Button> : null}>
       <div className="flex flex-col gap-3">
         {!buka.sebab && (

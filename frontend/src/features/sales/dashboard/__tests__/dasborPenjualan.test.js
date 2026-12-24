@@ -248,6 +248,13 @@ test("L12 judul jendela titik grafik mengikuti angkanya: Terkirim tidak lagi ber
   expect(terakhir("/penjualan/dokumen")).toContain("ukuran=terkirim");
   expect(q("penjualan-dokumen").textContent).toContain("Terkirim Selasa, 1 Des 2026");
   expect(q("penjualan-dokumen").textContent).not.toContain("Pesanan Selasa");
+  await klik(q("penjualan-dokumen-tab-pesanan"));   // pindah tab di dalam jendela: judulnya ikut
+  expect(q("penjualan-dokumen").textContent).toContain("Pesanan Selasa, 1 Des 2026");
+  await klik(q("penjualan-dokumen-close"));
+  await klik(q("penjualan-kartu-pesanan"));
+  expect(q("penjualan-dokumen").textContent).toContain("Pembentuk angka Pesanan");
+  await klik(q("penjualan-dokumen-tab-terkirim"));
+  expect(q("penjualan-dokumen").textContent).toContain("Pembentuk angka Terkirim");
 });
 
 test("L13 angka tertinggal: tanda di atas kartu, dan layar memuat ulang sendiri sampai tersusul", async () => {
