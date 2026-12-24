@@ -573,6 +573,7 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
     names = await entity_names()
     from services import pasokan_bebas, stok_sales
     incoming = await pasokan_bebas.baris([product_id], include_tentative=True)
+    _ = [r.pop("dijanjikan", None) for r in incoming]   # pesanan siapa: hanya untuk layar pesanan
     tot_g = sum_segments(segs)
     tot_l = sum_segments([s for s in segs if in_local(s, scope)])
     visible = set(visible_entity_ids or [])

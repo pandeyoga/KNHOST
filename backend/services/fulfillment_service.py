@@ -231,8 +231,8 @@ def _explain(mode, qty, fs, fi, ic, bo, own_av, own_inc, cross) -> str:
     if mode == "from_stock":
         return f"Stok on-hand cukup ({own_av:g}). Dapat langsung direservasi."
     if mode == "from_incoming":
-        return (f"Stok on-hand {fs:g}, sisanya {fi:g} dipeg ke barang masuk (PO/incoming {own_inc:g}). "
-                f"ATP terpenuhi tanpa backorder.")
+        return (f"{f'{fs:g} dari stok, ' if fs else ''}{fi:g} dari barang yang akan datang "
+                f"(masih bebas {own_inc:g}).")
     if mode == "inter_company":
         names = ", ".join(c["entity_name"] for c in cross) or "entitas lain"
         return (f"Kekurangan {ic:g} dapat dipenuhi dari {names} (transfer antar-entitas). "
@@ -283,6 +283,17 @@ async def classify_lines(items: List[Dict[str, Any]], entity_id: str) -> Dict[st
     entities = await _entity_map()
     supply = await build_supply_index(product_ids or None)
     await _kurangi_roll_bs(supply, product_ids, products)   # GRG-BSK-FIX (M4) — pesanan reguler tanpa roll BS
+    # G5-B — yang akan datang = yang masih BEBAS (`pasokan_bebas`: angka yang dilihat sales dan yang diikat saat pesanan
+    # disimpan). Dulu seluruh PO terbuka, jadi kedatangan yang sudah milik pesanan lain masih ditulis "terpenuhi".
+    from services import pasokan_bebas
+    for ents in supply.values():
+        for ent in ents.values():
+            ent["incoming"] = 0.0
+    for r in await pasokan_bebas.baris(product_ids):
+        if pasokan_bebas.bisa_dijanjikan(r):
+            ent = supply.setdefault(r["product_id"], {}).setdefault(
+                r["owner_entity_id"] or DEFAULT_ENTITY_ID, {"available": 0.0, "incoming": 0.0})
+            ent["incoming"] = round(ent["incoming"] + r["qty_bebas"], 2)
 
     lines: List[Dict[str, Any]] = []
     for it in items:

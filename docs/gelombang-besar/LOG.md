@@ -155,6 +155,11 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 
 - 24 Des, riwayat dokumen: dokumen lama yang perjalanannya tidak pernah tercatat ditulis apa adanya ("tidak tercatat"), tidak dikarang.
   Kejadian yang hilang diberi tanda di riwayatnya. Dua orang memutus satu permintaan pembelian bersamaan: putusan pertama yang berlaku.
+- 24 Des · Pola dari tiga tinjauan: satu pesanan dijaga tiga kunci yang tidak saling melihat, sedangkan faktur, uang masuk, dan pindai roll tidak
+  melihat satu pun. Dibuat satu kunci bersama per pesanan (`services/kunci_pesanan.py`); koreksi, faktur, uang masuk, kirim, dan pindai dipasangi G6-B,
+  uang retur oleh G6-C. Orang kedua menunggu paling lama 8 detik, lalu diberi tahu pesanan sedang dikerjakan siapa/apa.
+- 24 Des · Saldo awal: hanya satu orang yang bisa membukukan per PT pada satu waktu, dan mode adaptasi tidak bisa dinyalakan lagi sesudah saldo awal dibukukan.
+- 24 Des · Stok datang yang sudah terikat ke satu pesanan tidak direbut pesanan lain, walau pesanan lain itu lebih tua.
 
 ## Temuan di luar unit
 

@@ -15,6 +15,7 @@ import { sampleLimit, clampSampleQty, canSample } from "../utils/sampleOrder";
 import SampleKindChooser from "./SampleKindChooser";
 import SalesStockSummary from "./SalesStockSummary";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "./StokSales";
+import { bagiPasokan } from "../utils/pasokan";
 
 /**
  * ProductQuickView — popup (desktop) detail produk + pemilih varian.
@@ -97,12 +98,13 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   };
   // FASE F — varian terpilih belum sah dijual?
   const blocked = !selected || blocksOrder(selected, rndEnforcement);
-  // G5-B (S11) — stok kurang tetapi ada kedatangan yang belum terikat: pesan jumlah penuh, kekurangannya menjadi "Menunggu
-  // barang" (jalur Pending yang sama di checkout). Sample dipotong dari roll yang ada, jadi tidak lewat jalur ini.
+  // G5-B (S11) — stok kurang tetapi ada kedatangan yang belum terikat: tombolnya memesan paling banyak sejumlah yang bebas.
+  // Mengetik lebih tetap boleh (Pending); pembagiannya tertulis lebih dulu. Sample dipotong dari roll yang ada, tidak lewat sini.
   const dariDatang = !blocked && !isSampleKind && bisaPesanDatang(stok, qty);
   // Genapkan roll hanya masuk akal bila PT penjual sendiri punya stok; stok PT lain dipenuhi lewat pesanan (Pending/antar-PT).
   const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
-  const pesanDatang = () => { onAdd(selected, qty, baseUnit); onClose(); };
+  const pesanDatang = (jumlah) => { onAdd(selected, jumlah, baseUnit); onClose(); };
+  const adaSisa = dariDatang && bagiPasokan(stok.sales, qty).kurang > 0;
   const chooseVariant = v => { setSelectedId(v?.id || null); setMode("qty"); setShowReconcile(false); setShowLabel(false); };
 
   return (
@@ -134,7 +136,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               {selected?.id && <SalesStockSummary productId={selected.id} entityId={entityId} hanyaBs />}
             </div>
           </div>
-          {selected && <StokSales key={selected.id} stok={stok} testId="quickview-stok" onPesanDatang={dariDatang ? pesanDatang : undefined} />}
+          {selected && <StokSales key={selected.id} stok={stok} testId="quickview-stok" qty={isSampleKind || blocked ? 0 : qty} onPesanDatang={dariDatang ? pesanDatang : undefined} />}
 
           {/* Pemilih varian — M0: dua sumbu terpisah (Warna + Grade) */}
           {axisMode ? (
@@ -295,7 +297,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
                   if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
                   else { onAdd(selected, qty, baseUnit); onClose(); }
                 }}>
-                  <ShoppingBag size={15} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual" : avail > 0 ? "Tambah ke Keranjang" : dariDatang ? "Pesan dari yang akan datang" : "Stok Habis"}
+                  <ShoppingBag size={15} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual" : avail > 0 ? "Tambah ke Keranjang" : !dariDatang ? "Stok Habis" : adaSisa ? `Pesan ${formatQty(qty)} ${baseUnit}, sisanya Pending` : "Pesan dari yang akan datang"}
                 </button>
               )}
               <button data-testid="quickview-print-button" className="secondary-button px-3" disabled={!selected} onClick={() => setShowLabel(true)} aria-label="Cetak Label"><Printer size={15} /></button>

@@ -5,7 +5,8 @@ baru berstatus `available`, service ini mencoba **memenuhi otomatis** Sales Orde
 yang berstatus `waiting_stock` untuk (produk × entitas penjual) tersebut.
 
 Prinsip:
-- FIFO: order paling lama (created_at) dipenuhi lebih dulu (adil + anti-hoarding).
+- FIFO: order paling lama (created_at) dipenuhi lebih dulu (adil + anti-hoarding), sesudah pesanan yang memang
+  dijanjikan kedatangan yang baru diterima (G5-B, `pasokan_bebas.sudah_tiba`).
 - Owner-scoped: hanya order milik `owner_entity_id` yang sama (jaga invarian D3).
 - Reservasi nyata lewat `alokasi_pesanan.cadangkan(sebagian=True)` (G1-D: konteks pesanan wajib — toko, aturan lot,
   lot kiriman sebelumnya, kota; atomic find_one_and_update → aman dari race). Sisa yang belum terpenuhi tetap
@@ -37,7 +38,8 @@ COMMITTED_FLOW = ("approved", "confirmed", "partially_picked", "picked", "partia
 async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: str,
                       cap: Optional[float] = None, actor_name: str = "system",
                       reason: str = "Pending terisi saat barang masuk",
-                      roll_ids: Optional[List[str]] = None, saring_lot: bool = False) -> Dict[str, Any]:
+                      roll_ids: Optional[List[str]] = None, saring_lot: bool = False,
+                      jatah: Optional[float] = None) -> Dict[str, Any]:
     """G3 D4-BACKORDER-01 — demand SO DIKLAIM (kunci saga) lalu dibaca ULANG sebelum reservasi, sehingga
     dua pemenuhan bersamaan tidak sama-sama mereservasi kekurangan yang sama (80+80 > 100)."""
     from fastapi import HTTPException as _HE
@@ -58,7 +60,7 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
             await db.sales_orders.update_one({"id": order["id"]}, {"$addToSet": {ISI_TERTUNDA: product_id}})
         return {"got": 0.0, "exhausted": False, "completed": False, "busy": True}
     try:
-        return await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot)
+        return await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot, jatah)
     finally:
         await _saga.release("sales_orders", order["id"], fresh[_saga.LOCK]["token"])
 
@@ -66,11 +68,14 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
 async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entity_id: str,
                              cap: Optional[float] = None, actor_name: str = "system",
                              reason: str = "Pending terisi saat barang masuk",
-                             roll_ids: Optional[List[str]] = None, saring_lot: bool = False) -> Dict[str, Any]:
+                             roll_ids: Optional[List[str]] = None, saring_lot: bool = False,
+                             jatah: Optional[float] = None) -> Dict[str, Any]:
     """Isi backorder (produk) satu pesanan dari stok entitas. `cap` = batas qty (None = sebanyak mungkin).
     `roll_ids` (Trial 22 Okt E5) = roll pilihan Admin Sales, dipakai berurutan (roll terakhir dipotong bila perlu).
     `saring_lot` (G1-D) = roll itu datang khusus pesanan ini tanpa dipilih orang (antar-PT): yang lotnya belum disetujui
-    toko tidak dicadangkan, tetapi ditandai untuk pesanan ini."""
+    toko tidak dicadangkan, tetapi ditandai untuk pesanan ini.
+    `jatah` (G5-B) = batas pengisian otomatis: jumlah yang dijanjikan kedatangan yang barangnya baru diterima."""
+    batas = cap if cap is not None else jatah
     ctx = await ap.dari_pesanan(order)
     picked = list(roll_ids or [])
     order_got = 0.0
@@ -82,8 +87,8 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
         if bo.get("product_id") != product_id or bo.get("status") == "fulfilled":
             continue
         need = float(bo.get("backorder_qty", 0) or 0)
-        if cap is not None:
-            need = min(need, round(cap - order_got, 2))
+        if batas is not None:
+            need = min(need, round(batas - order_got, 2))
         if need <= EPS:
             continue
         if picked:
@@ -192,14 +197,23 @@ async def auto_fulfill_backorders(product_id: str, owner_entity_id: str) -> Dict
         "product_id": product_id, "owner_entity_id": owner_entity_id,
         "orders_touched": 0, "orders_completed": 0, "qty_fulfilled": 0.0,
     }
-    for order in orders:
-        r = await _fill_order(order, product_id, owner_entity_id)
+    # G5-B — yang dijanjikan kedatangan yang baru diterima dilayani dulu; sisanya antrean biasa, tertua dulu.
+    from services.pasokan_bebas import sudah_tiba
+    dijanjikan = await sudah_tiba(product_id, owner_entity_id) if orders else {}
+    antre = [(o, dijanjikan[o["id"]]) for o in orders if o["id"] in dijanjikan] + [(o, None) for o in orders]
+    tersentuh: set = set()
+    selesai: set = set()
+    for order, jatah in antre:
+        if order["id"] in selesai:
+            continue
+        r = await _fill_order(order, product_id, owner_entity_id, jatah=jatah)
         if r["got"] > EPS:
-            result["orders_touched"] += 1
+            tersentuh.add(order["id"])
             result["qty_fulfilled"] += r["got"]
-            result["orders_completed"] += 1 if r["completed"] else 0
+            selesai |= {order["id"]} if r["completed"] else set()
         if r["exhausted"]:
             break
+    result["orders_touched"], result["orders_completed"] = len(tersentuh), len(selesai)
     result["qty_fulfilled"] = round(result["qty_fulfilled"], 2)
     if result["orders_touched"]:
         result["cross_dock_rolls"] = await mark_cross_dock(product_id, owner_entity_id)

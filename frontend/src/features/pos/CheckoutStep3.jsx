@@ -18,7 +18,7 @@ export default function CheckoutStep3({
   selectedCustomer, selectedAddress, setSelectedAddress, setSelectedCustomer, p, cart, pricedCart, paymentTerm,
   needsTaxInvoice, setNeedsTaxInvoice, credit, creditBlocked, spReq = {}, requestedGrand = null,
   hasBackorderLine, allowBackorder, requiresLotConfirmation, mixedLotLines, sampleCount = 0,
-  sampleMode = false, sampleBilling = "", termInfo = null, nonPpn = null, entityId = "", onRecheckCredit = null,
+  sampleMode = false, sampleBilling = "", termInfo = null, nonPpn = null, entityId = "", onRecheckCredit = null, barisKurang = [],
 }) {
   const today = todayWib();   // batas bawah tanggal ambil/kirim = hari ini WIB (bukan zona perangkat)
   const [pickDate, setPickDate] = useState(!!deliveryDate);
@@ -118,6 +118,13 @@ export default function CheckoutStep3({
           {p.isPkp === false && <Row label="PPN" value={nonPpn?.on ? "Tanpa PPN (0)" : "Non-PKP (0)"} muted />}
           <Row label="Termin" value={termInfo?.name || paymentTerm || "Default"} />
         </div>
+        {/* G5-B — yang dipesan melebihi stok: dari kedatangan berapa, dan berapa yang belum ada pasokannya. */}
+        {barisKurang.some((b) => b.kalimat) && (
+          <div data-testid="checkout-pasokan" className="mt-1.5 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text">
+            <p className="font-semibold">Pending, menunggu barang</p>
+            {barisKurang.filter((b) => b.kalimat).map((b) => <p key={b.id} data-testid={`checkout-pasokan-${b.id}`}><b>{b.nama}</b>: {b.kalimat}</p>)}
+          </div>
+        )}
         <div className="mt-2 flex items-baseline justify-between border-t border-kn-divider pt-2">
           <p className="text-fs-14 font-semibold">Total</p>
           <p data-testid="cart-grand-total" className="text-fs-20 font-semibold tabular-nums">{money(p.grand)}</p>
@@ -189,7 +196,7 @@ export default function CheckoutStep3({
         </div>
       )}
       {credit && !credit.gate && credit.level === "ok" && (
-        <div className="flex items-center gap-2 rounded-md border border-[#A7D8B0] bg-[#EAF7EE] p-2.5 text-[11.5px] text-[#126E2C]"><ShieldCheck size={14} /> Kredit OK · ATP & alokasi tervalidasi.</div>
+        <div className="flex items-center gap-2 rounded-md border border-[#A7D8B0] bg-[#EAF7EE] p-2.5 text-[11.5px] text-[#126E2C]"><ShieldCheck size={14} /> Kredit OK.</div>
       )}
 
       <div className="rounded-md border border-[#EFF0F2] bg-white p-3 text-[11.5px] text-[#6B6B73]">
