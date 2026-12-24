@@ -15,6 +15,7 @@ from pymongo import ReturnDocument
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
+from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 from services.roll_service import ship_order_rolls
 from services.fulfillment_status import recompute_so_status
 logger = logging.getLogger(__name__)
@@ -43,7 +44,18 @@ async def dispatch_task(
     task: Dict[str, Any], ship_qty: Optional[float], actor_name: str,
     shipment_no: Optional[str] = None, batch_id: str = "",
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Dispatch (kirim) task outbound, mendukung pengiriman parsial. Return (task, shipment)."""
+    """Dispatch (kirim) task outbound, mendukung pengiriman parsial. Return (task, shipment).
+
+    G6-B — berjalan sambil memegang kunci pesanan sampai jurnal dan tagihannya selesai, supaya koreksi yang disetujui
+    bersamaan menilai pesanan sebelum atau sesudah pengiriman ini, tidak di tengahnya."""
+    async with kunci_pesanan(task.get("order_id") or "", "kirim barang"):
+        task = safe_doc(await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0})) or task
+        return await _kirim(task, ship_qty, actor_name, shipment_no, batch_id)
+
+
+async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: str, shipment_no: Optional[str],
+                 batch_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Isi `dispatch_task`, dijalankan sambil memegang kunci pesanan tugas ini."""
     if task.get("flow_type") != "outbound":
         raise HTTPException(status_code=400, detail="Task ini bukan outbound task")
     if task.get("status") in NON_DISPATCHABLE:
@@ -143,6 +155,8 @@ async def dispatch_task(
     await _refs.safe_link(("shipment", shipment["id"]), ("picking_task", task["id"]),
                           "fulfills", note="dari tugas pengambilan")
     await recompute_so_status(task["order_id"])
+    from services import permintaan_perubahan_service as pps   # G6-B — barangnya sudah keluar
+    await pps.tutup_yang_mustahil(task["order_id"])
     from services.customer_activity import segarkan_pesanan   # PLG-T6 — `last_shipped_at` (jalur jadwal manual/void)
     await segarkan_pesanan(task["order_id"])
     # Fase 4 OD — Surat Jalan terbit untuk SO hasil pesanan khusus → OD Dikirim.
@@ -179,6 +193,11 @@ async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str
     """Trial 22 Okt (A2) — kirim SEMUA tugas pesanan ini di satu gudang yang siap kirim dengan SATU nomor Surat Jalan.
     Dulu tiap baris = satu tugas = satu SJ (pesanan catalogue 9 warna → 9 SJ). Catatan `shipments` tetap per produk
     (GL, retur, dan pelacakan roll bergantung padanya), tetapi berbagi `shipment_no` + `batch_id`."""
+    async with kunci_pesanan(order_id, "kirim barang"):
+        return await _kirim_semua(order_id, warehouse_id, actor_name)
+
+
+async def _kirim_semua(order_id: str, warehouse_id: str, actor_name: str) -> Dict[str, Any]:
     tasks = await db.wms_tasks.find(
         {"order_id": order_id, "warehouse_id": warehouse_id, "flow_type": "outbound",
          "status": {"$nin": list(NON_DISPATCHABLE)}}, {"_id": 0}).to_list(200)

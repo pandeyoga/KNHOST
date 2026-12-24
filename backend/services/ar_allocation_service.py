@@ -35,6 +35,7 @@ from pymongo import ReturnDocument
 
 from core_utils import now_iso, rupiah
 from db import db
+from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 from services.customer_service import (
     DEAD_STATUSES,
     NON_AR_METHODS,
@@ -181,7 +182,9 @@ async def _segarkan(order_id: str, order: Optional[Dict[str, Any]] = None) -> st
     """`payment_status` dari Σ baris + rencana bayar dihitung ulang (turunan; galat rencana tidak menggagalkan)."""
     o = order or await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
     status = payment_status(order_grand_total(o), round(order_paid(o), 2))
-    if o and o.get("payment_status") != status:
+    kini = o.get("payment_status")
+    if o and kini != status and not (status == "unpaid" and kini in (None, "", "pending")):   # G6-B — pesanan yang
+        # belum menerima uang tetap memakai tandanya sendiri
         await db.sales_orders.update_one({"id": order_id}, {"$set": {"payment_status": status,
                                                                      "updated_at": now_iso()}})
     try:
@@ -219,7 +222,16 @@ async def allocate(*, kind: str, order_id: str, amount: float, source_id: str, s
     Urutan: baris ber-id sama sudah ada → dikembalikan apa adanya (aman diulang) → `validate_targets` → pembaruan
     bersyarat (`Σ payments + amount ≤ grand_total` DAN belum ada baris ber-id itu) yang menambah baris + `paid_total`
     → `payment_status` → rencana bayar. Kalah balapan → 409. `extra` = field tambahan baris (tidak bisa menimpa field
-    inti)."""
+    inti). G6-B — sisa tagihan dibaca dan ditulis sambil memegang kunci pesanan."""
+    async with kunci_pesanan(order_id, "catat uang masuk"):
+        return await _tempelkan(kind=kind, order_id=order_id, amount=amount, source_id=source_id,
+                                source_number=source_number, customer_id=customer_id, entity_id=entity_id, date=date,
+                                actor=actor, method=method, plan_line_seq=plan_line_seq, seq=seq, extra=extra)
+
+
+async def _tempelkan(*, kind: str, order_id: str, amount: float, source_id: str, source_number: str, customer_id: str,
+                     entity_id: str, date: str, actor: Any, method: str, plan_line_seq: int, seq: str,
+                     extra: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     amt = round(float(amount or 0), 2)
     if not source_id:
         raise HTTPException(status_code=400, detail="Dokumen sumber dana wajib disebut.")
@@ -264,6 +276,15 @@ async def withdraw(*, kind: str, order_id: str, amount: float, source_id: str, s
     pembalik baris tertentu). Dipakai kasus "realokasi pesanan" (pembayaran dipindah ke pesanan lain pelanggan yang
     sama) dan pesanan batal yang uang mukanya dipindah ke titipan (S3). Syarat bersyarat `Σ payments − amount ≥ 0`;
     id tetap → aman diulang. `extra` = field tambahan baris (tidak bisa menimpa field inti), mis. `gl_bucket`."""
+    async with kunci_pesanan(order_id, "pindah uang"):   # G6-B
+        return await _tarik(kind=kind, order_id=order_id, amount=amount, source_id=source_id,
+                            source_number=source_number, customer_id=customer_id, entity_id=entity_id, date=date,
+                            actor=actor, method=method, seq=seq, note=note, extra=extra)
+
+
+async def _tarik(*, kind: str, order_id: str, amount: float, source_id: str, source_number: str, customer_id: str,
+                 entity_id: str, date: str, actor: Any, method: str, seq: str, note: str,
+                 extra: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     amt = round(float(amount or 0), 2)
     if amt <= EPS:
         raise HTTPException(status_code=400, detail="Nominal penarikan harus lebih dari 0.")
@@ -348,54 +369,60 @@ async def reverse(*, source_id: str, date: str, actor: Any, reason: str, order_i
         flt["id"] = order_id
     out: List[Dict[str, Any]] = []
     ids = [d["id"] async for d in db.sales_orders.find(flt, {"_id": 0, "id": 1})]
-    for oid in ids:
-        o = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {"id": oid}
-        dibalik: List[str] = []
-        total = 0.0
-        asal, _ = _sisa_pembalik(o, source_id)
-        for p in asal:
-            amt = round(float(p.get("amount") or 0), 2)
-            rev_id = payment_id(payment_kind(p), source_id, oid, f"balik:{p['id']}")
-            rev = {"id": rev_id, "kind": payment_kind(p), "amount": -amt, "receipt_id": source_id,
-                   "receipt_number": p.get("receipt_number") or source_id, "method": p.get("method") or "",
-                   "date": tgl, "created_at": tgl, "reverses": p["id"], "reason": (reason or "").strip(),
-                   "created_by": _nama(actor), "recorded_at": now_iso()}   # G2-B — saat dicatat (M26 b)
-            for k in ("plan_line_seq", "gl_bucket"):
-                if p.get(k) not in (None, ""):
-                    rev[k] = p[k]
-            for _coba in range(5):
-                cur = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
-                if _baris(cur, rev_id) is None:
-                    asal_kini = _baris(cur, p["id"]) or {}
-                    if asal_kini.get("reversed_by"):
-                        break   # dibalik permintaan lain di antara baca dan tulis
-                    res = await db.sales_orders.update_one(
-                        {"id": oid, "payments.id": {"$ne": rev_id},
-                         "payments": {"$elemMatch": {"id": p["id"], "reversed_by": {"$exists": False}}},
-                         "$expr": {"$gte": [{"$add": [{"$sum": "$payments.amount"}, -amt]}, -EPS]}},
-                        {"$push": {"payments": rev}, "$inc": {"paid_total": -amt}, "$set": {"updated_at": now_iso()}})
-                    if not res.modified_count:
-                        cur = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
-                        if _baris(cur, rev_id) is None and not (_baris(cur, p["id"]) or {}).get("reversed_by") \
-                                and round(order_paid(cur) - amt, 2) < -EPS:
-                            raise HTTPException(status_code=409, detail=(
-                                f"Pembayaran {p.get('receipt_number') or source_id} pada pesanan {_nomor(cur or o)} "
-                                "sudah dipindahkan lewat dokumen lain. Batalkan pemindahan itu dulu."))
-                        continue
-                    dibalik.append(rev_id)
-                    total = round(total + amt, 2)
-                await db.sales_orders.update_one({"id": oid, "payments.id": p["id"]},
-                                                 {"$set": {"payments.$.reversed_by": rev_id}})
-                break
-            else:
-                raise HTTPException(status_code=409, detail=(
-                    f"Pesanan {_nomor(o)} terus berubah bersamaan. Muat ulang lalu coba batalkan lagi."))
-        fresh = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or o
-        status = await _segarkan(oid, fresh)
-        out.append({"order_id": oid, "order_number": _nomor(fresh), "entity_id": fresh.get("entity_id", ""),
-                    "reversed": total, "rows": dibalik, "payment_status": status,
-                    "outstanding_after": round(order_grand_total(fresh) - order_paid(fresh), 2)})
+    async with kunci_pesanan(ids, "batalkan uang masuk"):   # G6-B
+        for oid in ids:
+            out.append(await _balik_di(oid, source_id, tgl, actor, reason))
     return out
+
+
+async def _balik_di(oid: str, source_id: str, tgl: str, actor: Any, reason: str) -> Dict[str, Any]:
+    """Baris `source_id` di SATU pesanan dibalik (dipanggil `reverse` sambil memegang kunci pesanannya)."""
+    o = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {"id": oid}
+    dibalik: List[str] = []
+    total = 0.0
+    asal, _ = _sisa_pembalik(o, source_id)
+    for p in asal:
+        amt = round(float(p.get("amount") or 0), 2)
+        rev_id = payment_id(payment_kind(p), source_id, oid, f"balik:{p['id']}")
+        rev = {"id": rev_id, "kind": payment_kind(p), "amount": -amt, "receipt_id": source_id,
+               "receipt_number": p.get("receipt_number") or source_id, "method": p.get("method") or "",
+               "date": tgl, "created_at": tgl, "reverses": p["id"], "reason": (reason or "").strip(),
+               "created_by": _nama(actor), "recorded_at": now_iso()}   # G2-B — saat dicatat (M26 b)
+        for k in ("plan_line_seq", "gl_bucket"):
+            if p.get(k) not in (None, ""):
+                rev[k] = p[k]
+        for _coba in range(5):
+            cur = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
+            if _baris(cur, rev_id) is None:
+                asal_kini = _baris(cur, p["id"]) or {}
+                if asal_kini.get("reversed_by"):
+                    break   # dibalik permintaan lain di antara baca dan tulis
+                res = await db.sales_orders.update_one(
+                    {"id": oid, "payments.id": {"$ne": rev_id},
+                     "payments": {"$elemMatch": {"id": p["id"], "reversed_by": {"$exists": False}}},
+                     "$expr": {"$gte": [{"$add": [{"$sum": "$payments.amount"}, -amt]}, -EPS]}},
+                    {"$push": {"payments": rev}, "$inc": {"paid_total": -amt}, "$set": {"updated_at": now_iso()}})
+                if not res.modified_count:
+                    cur = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
+                    if _baris(cur, rev_id) is None and not (_baris(cur, p["id"]) or {}).get("reversed_by") \
+                            and round(order_paid(cur) - amt, 2) < -EPS:
+                        raise HTTPException(status_code=409, detail=(
+                            f"Pembayaran {p.get('receipt_number') or source_id} pada pesanan {_nomor(cur or o)} "
+                            "sudah dipindahkan lewat dokumen lain. Batalkan pemindahan itu dulu."))
+                    continue
+                dibalik.append(rev_id)
+                total = round(total + amt, 2)
+            await db.sales_orders.update_one({"id": oid, "payments.id": p["id"]},
+                                             {"$set": {"payments.$.reversed_by": rev_id}})
+            break
+        else:
+            raise HTTPException(status_code=409, detail=(
+                f"Pesanan {_nomor(o)} terus berubah bersamaan. Muat ulang lalu coba batalkan lagi."))
+    fresh = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or o
+    status = await _segarkan(oid, fresh)
+    return {"order_id": oid, "order_number": _nomor(fresh), "entity_id": fresh.get("entity_id", ""),
+            "reversed": total, "rows": dibalik, "payment_status": status,
+            "outstanding_after": round(order_grand_total(fresh) - order_paid(fresh), 2)}
 
 
 async def remove_unborn(source_id: str) -> List[str]:
@@ -405,25 +432,36 @@ async def remove_unborn(source_id: str) -> List[str]:
     touched: List[str] = []
     if not source_id:
         return touched
-    async for o in db.sales_orders.find({"payments.receipt_id": source_id}, {"_id": 0}):
-        for _coba in range(10):
-            payments = [p for p in (o.get("payments") or []) if p.get("receipt_id") != source_id]
-            paid = round(sum(float(p.get("amount", 0) or 0) for p in payments), 2)
-            res = await db.sales_orders.update_one(
-                {"id": o["id"], "payments": o.get("payments") or []},
-                {"$set": {"payments": payments, "paid_total": paid,
-                          "payment_status": payment_status(order_grand_total(o), paid), "updated_at": now_iso()}})
-            if res.matched_count:
-                touched.append(o["id"])
-                break
-            o = await db.sales_orders.find_one({"id": o["id"]}, {"_id": 0}) or o
-        try:
-            from services import payment_plan_service as _plans
-            await _plans.recompute_for_doc("sales_order", o["id"])
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[ar_allocation] rencana bayar %s gagal dihitung ulang: %s", o["id"], exc)  # KN-C10
-        from services import payment_code_service as _pcs   # G2-A T2 — status kode bayar ikut baris yang dicabut
-        await _pcs.segarkan_aman(o["id"], alasan="pembayaran pesanan dicabut")
-        from services import customer_balance_service as _cbs   # CR-T2 — saldo tersimpan (turunan)
-        await _cbs.refresh_safe(o.get("customer_id") or "", o.get("entity_id") or "")
+    ids = [d["id"] async for d in db.sales_orders.find({"payments.receipt_id": source_id}, {"_id": 0, "id": 1})]
+    async with kunci_pesanan(ids, "batalkan uang masuk"):   # G6-B
+        for oid in ids:
+            if await _cabut_di(oid, source_id):
+                touched.append(oid)
     return touched
+
+
+async def _cabut_di(oid: str, source_id: str) -> bool:
+    """Baris `source_id` di SATU pesanan dicabut (dipanggil `remove_unborn` sambil memegang kunci pesanannya)."""
+    o = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
+    kena = False
+    for _coba in range(10):
+        payments = [p for p in (o.get("payments") or []) if p.get("receipt_id") != source_id]
+        paid = round(sum(float(p.get("amount", 0) or 0) for p in payments), 2)
+        res = await db.sales_orders.update_one(
+            {"id": o["id"], "payments": o.get("payments") or []},
+            {"$set": {"payments": payments, "paid_total": paid,
+                      "payment_status": payment_status(order_grand_total(o), paid), "updated_at": now_iso()}})
+        if res.matched_count:
+            kena = True
+            break
+        o = await db.sales_orders.find_one({"id": o["id"]}, {"_id": 0}) or o
+    try:
+        from services import payment_plan_service as _plans
+        await _plans.recompute_for_doc("sales_order", o["id"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[ar_allocation] rencana bayar %s gagal dihitung ulang: %s", o["id"], exc)  # KN-C10
+    from services import payment_code_service as _pcs   # G2-A T2 — status kode bayar ikut baris yang dicabut
+    await _pcs.segarkan_aman(o["id"], alasan="pembayaran pesanan dicabut")
+    from services import customer_balance_service as _cbs   # CR-T2 — saldo tersimpan (turunan)
+    await _cbs.refresh_safe(o.get("customer_id") or "", o.get("entity_id") or "")
+    return kena

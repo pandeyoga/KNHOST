@@ -2,8 +2,8 @@
 
   GET  /api/amendment-reasons          — label alasan yang boleh dipilih (configurable)
   PUT  /api/amendment-reasons          — tambah/ubah label alasan (admin)
-  POST /api/amendments/preview         — dampak & kebijakan SEBELUM mengirim usulan
-  POST /api/amendments                 — ajukan amandemen
+  POST /api/amendments/preview         — dampak & kebijakan SEBELUM mengirim usulan (bentuk lama)
+  POST /api/amendments                 — ajukan amandemen (bentuk lama; pintunya sama dengan "Ubah pesanan", G6-B)
   GET  /api/amendments                 — daftar (inbox persetujuan / riwayat)
   GET  /api/amendments/stats/summary   — ringkasan untuk badge & dashboard
   GET  /api/amendments/{id}            — detail satu amandemen
@@ -25,6 +25,7 @@ from dependencies import audit, denied, has_permission, require_any_permission, 
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from entity_scope import entity_ctx, guard_doc, pt_dokumen
 from services import owner_scope   # G1-E — PT + cakupan pemilik (pesanan sendiri) satu pintu
+from routers.order_changes import jalankan_lama
 from schemas_amendment import (AmendmentDecisionIn, AmendmentPreviewIn, AmendmentProposeIn,
                                AmendmentReasonIn)
 from services import amendment_service as amd_svc
@@ -65,41 +66,47 @@ async def upsert_reason(payload: AmendmentReasonIn, request: Request) -> Dict[st
     return row
 
 
-async def _guard_doc(request: Request, actor: Dict[str, Any], doc_type: str, doc_id: str) -> None:
-    """KN-E02 — pagar entitas + pemilik pesanan (sama seperti PATCH /sales-orders/{id})."""
+async def _guard_doc(request: Request, actor: Dict[str, Any], doc_type: str, doc_id: str) -> Dict[str, Any]:
+    """KN-E02 — pagar entitas + pemilik pesanan (sama seperti PATCH /sales-orders/{id}) → pesanannya."""
     if doc_type != "sales_order":
-        return
-    await owner_scope.ambil_dokumen(request, "sales_orders", doc_id, aktor=actor, ubah=True,
-                                    tidak_ada="Pesanan tidak ditemukan.")
+        return {}
+    return await owner_scope.ambil_dokumen(request, "sales_orders", doc_id, aktor=actor, ubah=True,
+                                           tidak_ada="Pesanan tidak ditemukan.")
+
+
+async def _bentuk_lama(payload: AmendmentPreviewIn, request: Request, actor: Dict[str, Any]
+                       ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(pesanan, isian permintaan perubahan). G6-B — koreksi yang mengubah nilai hanya punya satu pintu: di sini pun ia
+    menunggu persetujuan, dan jumlah yang ditambah ikut memesan stok; tidak ada nota yang lahir tanpa keduanya."""
+    order = await _guard_doc(request, actor, payload.doc_type, payload.doc_id)
+    if not order:
+        raise HTTPException(status_code=400, detail=f"Jenis dokumen '{payload.doc_type}' belum didukung amandemen.")
+    try:
+        isi = pps.dari_bentuk_lama([c.model_dump() for c in payload.changes], payload.order_discount_percent)
+    except amd_svc.AmendmentError as exc:
+        raise _err(exc) from exc
+    return order, {**isi, "reason_code": payload.reason_code}
 
 
 # ── Pratinjau & usul ─────────────────────────────────────────────────────────
 @router.post("/amendments/preview")
 async def preview(payload: AmendmentPreviewIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_amendment", "propose")
-    await _guard_doc(request, actor, payload.doc_type, payload.doc_id)
-    try:
-        out = await amd_svc.preview(
-            payload.doc_type, payload.doc_id,
-            [c.model_dump() for c in payload.changes],
-            payload.reason_code, payload.order_discount_percent)
-    except amd_svc.AmendmentError as exc:
-        raise _err(exc) from exc
-    return {k: v for k, v in out.items() if not k.startswith("_")}
+    order, isi = await _bentuk_lama(payload, request, actor)
+    return {"doc_type": payload.doc_type, "doc_id": order["id"], "doc_number": order.get("number", ""),
+            "entity_id": order.get("entity_id") or "", "reason_code": payload.reason_code,
+            **await jalankan_lama(pps.pratinjau, order, isi, actor)}
 
 
 @router.post("/amendments")
 async def propose(payload: AmendmentProposeIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_amendment", "propose")
-    await _guard_doc(request, actor, payload.doc_type, payload.doc_id)
-    try:
-        row = await amd_svc.propose(
-            payload.doc_type, payload.doc_id, payload.reason_code,
-            [c.model_dump() for c in payload.changes], actor,
-            note=payload.note, attachments=payload.attachments,
-            order_discount_percent=payload.order_discount_percent)
+    order, isi = await _bentuk_lama(payload, request, actor)
+    try:   # bentuk lama selalu menyebut alasannya
+        await amd_svc._reason_or_fail(payload.reason_code, payload.doc_type)
     except amd_svc.AmendmentError as exc:
         raise _err(exc) from exc
+    row = await jalankan_lama(pps.ajukan, order, {**isi, "note": payload.note, "attachments": payload.attachments}, actor)
     await audit(actor.get("name", ""), "amendment_proposed", "doc_amendments",
                 row["id"], {"number": row["number"], "doc": row["doc_number"],
                             "reason": row["reason_code"], "impact": row["impact"],

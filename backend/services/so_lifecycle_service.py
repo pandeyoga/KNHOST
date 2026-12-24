@@ -99,16 +99,19 @@ async def confirm_core(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         if await _phs.blocked(_pre):
             await _phs.start(_pre, actor)
             raise _phs.MenungguBayar()
-    result = await _transition(order_id, ["approved", "waiting_approval", "reserved"], "confirmed",
-                               actor["name"], "order_confirmed")
-    # LB-T2 — sudah dilepas ke gudang: penanda tahan bayar (bila masih ada, mis. dibayar lewat Uang Masuk) dicabut.
-    await _phs.drop(order_id)
-    # Sub-fase 1.8 — otomatis buat task outbound saat confirmed (idempotent)
-    tasks = await create_outbound_tasks_for_order(order_id, actor["name"])
-    if tasks:
-        await audit(actor["name"], "outbound_tasks_auto_created", "sales_order", order_id,
-                    {"tasks_count": len(tasks)})
-    await recompute_so_status(order_id)
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(order_id, "lepas ke gudang"):   # G6-B — tugas gudang lahir dari alokasi yang tidak sedang
+        # diubah koreksi pesanan
+        result = await _transition(order_id, ["approved", "waiting_approval", "reserved"], "confirmed",
+                                   actor["name"], "order_confirmed")
+        # LB-T2 — sudah dilepas ke gudang: penanda tahan bayar (bila masih ada, mis. dibayar lewat Uang Masuk) dicabut.
+        await _phs.drop(order_id)
+        # Sub-fase 1.8 — otomatis buat task outbound saat confirmed (idempotent)
+        tasks = await create_outbound_tasks_for_order(order_id, actor["name"])
+        if tasks:
+            await audit(actor["name"], "outbound_tasks_auto_created", "sales_order", order_id,
+                        {"tasks_count": len(tasks)})
+        await recompute_so_status(order_id)
     _final = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     # PM-T2 — pesanan bayar-dulu mendapat kode bayar (idempoten) SEBELUM dokumen dikirim otomatis, supaya Konfirmasi
     # Pesanan yang terkirim sudah memuat instruksi bayar. Gagal = dicatat; pesanan tetap terkonfirmasi.

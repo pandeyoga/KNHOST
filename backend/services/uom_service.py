@@ -447,6 +447,35 @@ def to_base(product: Dict[str, Any], qty: float, unit: str,
                    precision, pair_rules)
 
 
+def faktor_baris(item: Dict[str, Any], product: Optional[Dict[str, Any]], fixed_factors: Dict[str, float]) -> float:
+    """G6-B — faktor satuan baris dokumen → satuan dasar, dipakai saat jumlah barisnya diubah.
+
+    Yang dipakai faktor ASLI dari master, bukan hasil bagi `base_quantity / quantity`: keduanya sudah dibulatkan, jadi baris
+    berjumlah kecil memberi faktor yang meleset (1 yard = 0,91 meter → 1.000 yard jadi 910, bukan 914,4). Faktor master hanya
+    dipakai bila memang cocok dengan angka yang tersimpan di baris; bila masternya sudah diganti sejak pesanan dibuat (atau
+    satuannya tidak dikenal), perbandingan yang tersimpan tetap berlaku."""
+    q = float(item.get("quantity") or 0)
+    b = float(item.get("base_quantity") or q)
+    if q <= 0:
+        return 1.0
+    asli = resolve_factor(product or {}, item.get("unit") or "", item.get("base_unit") or
+                          (product or {}).get("base_unit") or "meter", fixed_factors)
+    if asli and abs(q * float(asli["factor"]) - b) <= 0.0051:
+        return float(asli["factor"])
+    return b / q
+
+
+async def faktor_pesanan(items: List[Dict[str, Any]]) -> Dict[str, float]:
+    """`faktor_baris` untuk semua baris pesanan: `{product_id: faktor}`."""
+    lain = [i for i in items or [] if _norm(i.get("unit")) != _norm(i.get("base_unit") or i.get("unit"))]
+    if not lain:
+        return {i.get("product_id"): faktor_baris(i, None, {}) for i in items or []}
+    fixed = await load_fixed_factors()
+    prods = {p["id"]: p async for p in db.products.find(
+        {"id": {"$in": [i.get("product_id") for i in lain]}}, {"_id": 0})}
+    return {i.get("product_id"): faktor_baris(i, prods.get(i.get("product_id")), fixed) for i in items}
+
+
 def from_base(product: Dict[str, Any], base_qty: float, unit: str,
               fixed_factors: Dict[str, float], precision: int = 2,
               pair_rules: Optional[Dict[Any, Any]] = None) -> float:

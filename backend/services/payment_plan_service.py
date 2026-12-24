@@ -307,10 +307,13 @@ def source_total(order: Dict[str, Any]) -> float:
     return round(extra, 2)
 
 
-def source_paid(order: Dict[str, Any]) -> float:
+def source_paid(order: Dict[str, Any], *, tangguh: bool = True) -> float:
+    """Σ baris bayar dokumen sumber. `tangguh=False` = tanpa nota kredit tertangguh (`nota_tangguh`)."""
+    from services.report_basis import BUCKET_NOTA_TANGGUH
     pays = order.get("payments") or []
     if pays:
-        return round(sum(float(p.get("amount") or 0) for p in pays), 2)
+        return round(sum(float(p.get("amount") or 0) for p in pays
+                         if tangguh or p.get("gl_bucket") != BUCKET_NOTA_TANGGUH), 2)
     return round(float(order.get("paid_total") or 0), 2)
 
 
@@ -573,7 +576,10 @@ async def _recompute_once(plan_id: str) -> Optional[Dict[str, Any]]:
         raise PlanError("Rencana pembayaran tidak ditemukan.")
     order = await _load_source(plan["doc_type"], plan["doc_id"])
     plan_total = round(float(plan["total_amount"] or 0), 2)
-    budget = min(round(source_paid(order), 2), plan_total)
+    # G6-B — jadwal mesin menagih per surat jalan memakai nilai JURNAL-nya, dan nota kredit tertangguh sudah mengurangi jurnal
+    # surat jalan berikutnya. Menghitungnya lagi sebagai baris bayar mengurangi tagihan dua kali (sisa jadwal < sisa buku).
+    # Cicilan buatan orang bernilai penuh, jadi di sana nota tertangguh tetap mengurangi sisanya.
+    budget = min(round(source_paid(order, tangguh=plan.get("origin") != ORIGIN_TERM), 2), plan_total)
     targets = await _receipt_line_targets(plan["doc_type"], plan["doc_id"])
 
     lines = [dict(l) for l in (plan.get("lines") or [])]

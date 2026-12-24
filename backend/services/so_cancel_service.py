@@ -226,7 +226,17 @@ async def _assert_cancellable(order: Dict[str, Any]) -> None:
 
 async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, request_id: str = "") -> Dict[str, Any]:
     """Batalkan pesanan — isi lama endpoint batal sesudah pemeriksaan izin/kepemilikan/alasan, TANPA perubahan
-    perilaku. Status & Faktur Pajak diperiksa lagi di sini (keadaan bisa berubah selama permintaan menunggu)."""
+    perilaku. Status & Faktur Pajak diperiksa lagi di sini (keadaan bisa berubah selama permintaan menunggu).
+    G6-B — berjalan sambil memegang kunci pesanan sampai roll, uang, dan jurnalnya selesai."""
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(order_id, "batalkan pesanan"):
+        result = await _batalkan(order_id, actor, reason, request_id)
+        from services import permintaan_perubahan_service as pps   # G6-B — tidak ada lagi yang bisa dikoreksi
+        await pps.tutup_yang_mustahil(order_id)
+        return result
+
+
+async def _batalkan(order_id: str, actor: Dict[str, Any], reason: str, request_id: str) -> Dict[str, Any]:
     from dependencies import audit
     from services.roll_service import release_order_rolls
     from services.sales_order_helpers import so_transition as _transition

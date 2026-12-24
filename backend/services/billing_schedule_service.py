@@ -459,10 +459,12 @@ async def retry_shipment_billing(doc: Dict[str, Any], actor: Any = None) -> None
 
 
 # ── Pembaca ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _alokasi(rows: List[Dict[str, Any]], order: Dict[str, Any], per: str) -> int:
-    """Isi `_paid` (sen) tiap baris: pembayaran bertanggal ≤ `per` (tanpa nota tertangguh) — dulu yang menunjuk baris
-    (`payments[].plan_line_seq`), sisanya mulai jatuh tempo tertua. → sisa pembayaran (uang muka di atas tagihan)."""
-    budget = max(0, rb._terbayar_sen(order, per, tangguh=False))   # noqa: SLF001
+def _alokasi(rows: List[Dict[str, Any]], order: Dict[str, Any], per: str, origin: str = ORIGIN_TERM) -> int:
+    """Isi `_paid` (sen) tiap baris: pembayaran bertanggal ≤ `per` — dulu yang menunjuk baris (`payments[].plan_line_seq`),
+    sisanya mulai jatuh tempo tertua. → sisa pembayaran (uang muka di atas tagihan). Nota kredit tertangguh hanya dihitung
+    untuk cicilan buatan orang (nilainya penuh); jadwal mesin sudah memakai nilai surat jalan yang dikurangi nota itu
+    (aturan yang sama dengan `payment_plan_service._recompute_once`)."""
+    budget = max(0, rb._terbayar_sen(order, per, tangguh=False if origin == ORIGIN_TERM else None))   # noqa: SLF001
     tuju: Dict[int, int] = {}
     for p in order.get("payments") or []:
         seq = p.get("plan_line_seq")
@@ -545,7 +547,7 @@ async def lines_for_orders(orders: List[Dict[str, Any]], customers: Optional[Dic
                 if b is not None and b > per_tgl:
                     continue
             rows.append({**ln, "_amt": amt, "plan_id": plan_id})
-        sisa = _alokasi(rows, o, per_tgl)
+        sisa = _alokasi(rows, o, per_tgl, origin)
         hasil = []
         for r in rows:
             amt, paid = r.pop("_amt"), r.pop("_paid")

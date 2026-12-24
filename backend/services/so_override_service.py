@@ -21,9 +21,11 @@ from services import kota as _kota
 from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
 from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil sendiri: roll kota lain dilepas
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
+from services.kunci_pesanan import kunci_pesanan
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
                                    release_order_rolls_partial)
 from services.so_status import stage_fields
+from services.uom_service import faktor_pesanan
 from services.book_date import tanggal_buku
 
 EDITABLE_STATUSES = ("draft", "reserved", "waiting_approval", "approved", "waiting_stock", "confirmed")
@@ -270,7 +272,8 @@ async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str,
     harga = round(float(beku.get("price", rp.get("price", prod.get("price", 0))) or 0), 2)
     if order.get("order_type") != "sample":   # G1-I (X1-18) — sama dengan membuat pesanan
         from services import harga_pesanan
-        alasan = await harga_pesanan.alasan_tolak([{"product_name": prod.get("name"), "price": harga}], order["entity_id"])
+        alasan = await harga_pesanan.alasan_tolak([{"product_name": prod.get("name"), "price": harga, "quantity": qty,
+                                                    "discount_percent": beku.get("discount_percent")}], order["entity_id"])
         if alasan:
             raise OverrideError(alasan)
     return {"product_id": pid, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
@@ -464,6 +467,7 @@ async def _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff, dampak
     # grade wajib barang pengganti ikut dibaca konteks pesanan (barangnya belum ada di baris tersimpan)
     ctx = await ap.dari_pesanan({**order, "items": [*items, *baru]})
     touched = set(hitung_ulang)
+    faktor = await faktor_pesanan([by_pid[p] for p, q in qty_plan.items() if q is not None])
     await ganti_kota.lepas(order["id"], dampak)
     for d in dampak:
         if d["product_id"] not in qty_plan and d["needed_qty"] > EPS:   # baris yang jumlahnya diubah ditangani di bawah
@@ -476,9 +480,7 @@ async def _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff, dampak
             await _release(order["id"], pid, held + 1)
             items[:] = [i for i in items if i["product_id"] != pid]
         else:
-            oq = float(it.get("quantity") or 0)
-            ob = float(it.get("base_quantity") or oq)
-            nb = round(q * (ob / oq if oq > 0 else 1.0), 2)
+            nb = round(q * faktor[pid], 2)
             pend_ic = float(it.get("intercompany_pending_qty") or 0)
             if nb + EPS < held:
                 await _release(order["id"], pid, held - nb)
@@ -509,7 +511,16 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
     """Terapkan perubahan ke pesanan → `{order, changes, city_impact}`. `permintaan` (G6-B, dari `permintaan_perubahan_service.terapkan`):
     `updated_at` pesanan yang dinilai (berubah = 409, tidak ada yang ditulis), `kunci_nilai` (nilai/termin ikut berubah),
     `order_discount_percent`, `lepas_kota` (kota tujuan kirim bila roll di luarnya dilepas), `header_tambahan`, `riwayat` (tulisan jejak yang ikut tersimpan bersama perubahan), dan dua kait:
-    `sesudah_klaim(dokumen_terkunci)` sesudah pesanan terkunci tetapi sebelum stok disentuh, `gagal()` bila sesudahnya tidak jadi tersimpan."""
+    `sesudah_klaim(dokumen_terkunci)` sesudah pesanan terkunci tetapi sebelum stok disentuh, `gagal()` bila sesudahnya tidak jadi tersimpan.
+
+    Kunci bersama pesanan dipegang sampai tugas gudang dan semua turunannya selesai: pindai, kirim, faktur, dan uang masuk
+    menunggu, jadi tidak ada yang bekerja dengan angka separuh jadi."""
+    async with kunci_pesanan(order_id, "ubah pesanan"):
+        return await _terapkan(order_id, body, actor, can_loosen_term=can_loosen_term, permintaan=permintaan)
+
+
+async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *, can_loosen_term: bool,
+                    permintaan: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     from services import atomic_claim as saga
     minta = permintaan or {}
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
@@ -574,7 +585,7 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
             dampak = ganti_kota.hasil(dampak, items, patch["allocations"])
             diff += [_chg(d["product_name"], "city_release", "Roll di kota lain dilepas",
                           *ganti_kota.dari_menjadi(d), d["product_id"]) for d in dampak]
-            if _uang_masuk(order):   # baris uang muka jadwal tagihan ikut nilai baru (`billing_schedule_service._gabung`)
+            if _uang_masuk(terkunci):   # baris uang muka jadwal tagihan ikut nilai baru (`billing_schedule_service._gabung`)
                 patch["dp_ikut_nilai"] = True
             removed = [p for p, q in qty_plan.items() if q is None]
             if removed:   # keputusan owner 2026-10-21 — entri harga khusus produk yang dihapus ikut batal
@@ -624,9 +635,8 @@ def _uang_masuk(order: Dict[str, Any]) -> bool:
 async def _sesudah_ubah(order: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """Turunan sesudah perubahan tersimpan; `order` = pesanan sebelum diubah."""
     order_id = order["id"]
-    if _uang_masuk(order):   # lunas / sebagian dihitung lagi terhadap nilai baru
-        from services import ar_allocation_service as _aas
-        await _aas._segarkan(order_id)
+    from services import ar_allocation_service as _aas
+    await _aas._segarkan(order_id)   # status bayar selalu dihitung lagi dari pesanan tersimpan, bukan dari uang yang terbaca tadi
     # CR-T3 — titik `pesanan_diubah` SESUDAH perubahan tersimpan, hanya bila nilai tagihan naik atau termin lebih
     # longgar: perubahan tetap berlaku; gagal diperiksa → "Tahan kredit".
     from services import credit_gate as _cg

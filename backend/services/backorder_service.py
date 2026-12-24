@@ -41,7 +41,28 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
                       roll_ids: Optional[List[str]] = None, saring_lot: bool = False,
                       jatah: Optional[float] = None) -> Dict[str, Any]:
     """G3 D4-BACKORDER-01 — demand SO DIKLAIM (kunci saga) lalu dibaca ULANG sebelum reservasi, sehingga
-    dua pemenuhan bersamaan tidak sama-sama mereservasi kekurangan yang sama (80+80 > 100)."""
+    dua pemenuhan bersamaan tidak sama-sama mereservasi kekurangan yang sama (80+80 > 100). G6-B — menunggu kunci bersama
+    pesanannya juga: koreksi pesanan melepas klaimnya sebelum tugas gudangnya selesai disesuaikan."""
+    from fastapi import HTTPException as _HE
+    from services import atomic_claim as _saga
+    from services.kunci_pesanan import kunci_pesanan
+    try:
+        async with kunci_pesanan(order["id"], "isi kekurangan stok", tunggu=2.0):
+            return await _isi_terkunci(order, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot, jatah)
+    except _HE as exc:
+        if not _saga.sedang_dikunci(exc):
+            raise
+        return await _sedang_sibuk(order["id"], product_id, cap)
+
+
+async def _sedang_sibuk(order_id: str, product_id: str, cap: Optional[float]) -> Dict[str, Any]:
+    if cap is None:   # pengisian otomatis: masih terkunci sesudah ditunggu → dicoba lagi terjadwal (`isi_yang_tertunda`)
+        await db.sales_orders.update_one({"id": order_id}, {"$addToSet": {ISI_TERTUNDA: product_id}})
+    return {"got": 0.0, "exhausted": False, "completed": False, "busy": True}
+
+
+async def _isi_terkunci(order, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot,
+                        jatah) -> Dict[str, Any]:
     from fastapi import HTTPException as _HE
     from services import atomic_claim as _saga
     try:
@@ -56,9 +77,7 @@ async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: s
         st = (cur or {}).get("status")
         if st not in ACTIVE:
             return {"got": 0.0, "exhausted": False, "completed": False, "busy": False, "not_active": st or "?"}
-        if cap is None:   # pengisian otomatis: masih terkunci sesudah ditunggu → dicoba lagi terjadwal (`isi_yang_tertunda`)
-            await db.sales_orders.update_one({"id": order["id"]}, {"$addToSet": {ISI_TERTUNDA: product_id}})
-        return {"got": 0.0, "exhausted": False, "completed": False, "busy": True}
+        return await _sedang_sibuk(order["id"], product_id, cap)
     try:
         return await _fill_order_locked(fresh, product_id, owner_entity_id, cap, actor_name, reason, roll_ids, saring_lot, jatah)
     finally:
