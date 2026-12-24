@@ -152,8 +152,9 @@ async def hr_summary(ctx, entity_id: Optional[str], period: Optional[str] = None
 
     # ── Payroll — G3 D4-HR-01: SEMUA run eligible (posted/dibayar) per periode dijumlah (multi-PT);
     # draft/menunggu/void tidak dihitung. Kartu & tren memakai agregator yang sama.
-    all_runs = await db.hr_payroll_runs.find(pay_scope, {"_id": 0, "period": 1, "totals": 1, "status": 1,
+    all_runs = await db.hr_payroll_runs.find(pay_scope, {"_id": 0, "id": 1, "period": 1, "totals": 1, "status": 1,
                                                         "entity_id": 1}).to_list(5000)
+    trend_months = _month_range(sel, 6)
     agg: Dict[str, Dict[str, float]] = {}
     for r in all_runs:
         if r.get("status") not in PAYROLL_ELIGIBLE:
@@ -163,6 +164,15 @@ async def hr_summary(ctx, entity_id: Optional[str], period: Optional[str] = None
         for k in PAY_KEYS:
             a[k] += float(rt.get(k) or 0)
         a["runs"] += 1
+    # SSOT-18 — jumlah karyawan = ORANG yang digaji bulan itu. Proses reguler dan susulan untuk orang yang sama dulu dijumlah
+    # dua kali. Proses tanpa slip (data lama) tetap memakai jumlah di prosesnya.
+    masa_proses = {r["id"]: r.get("period", "") for r in all_runs
+                   if r.get("id") and r.get("status") in PAYROLL_ELIGIBLE and r.get("period") in {*trend_months, sel}}
+    orang: Dict[str, set] = {}
+    async for s in db.hr_payslips.find({"run_id": {"$in": list(masa_proses)}}, {"_id": 0, "run_id": 1, "employee_id": 1}):
+        orang.setdefault(masa_proses[s["run_id"]], set()).add(s.get("employee_id"))
+    for p, ids in orang.items():
+        agg[p]["employees"] = len(ids)
     cur = agg.get(sel) or {**{k: 0.0 for k in PAY_KEYS}, "runs": 0}
     pending = sum(1 for r in all_runs if r.get("period") == sel and r.get("status") not in PAYROLL_ELIGIBLE)
     payroll = {
@@ -178,7 +188,6 @@ async def hr_summary(ctx, entity_id: Optional[str], period: Optional[str] = None
         p: {"gross": round(a["gross"], 0), "net": round(a["net"], 0),
             "bpjs_total": round(a["bpjs_emp"] + a["bpjs_er"], 0), "pph21": round(a["pph21"], 0),
             "employees": int(a["employees"])} for p, a in agg.items()}
-    trend_months = _month_range(sel, 6)
     payroll_trend = [{"period": m, **(runs_by_period.get(m) or {"gross": 0, "net": 0, "bpjs_total": 0, "pph21": 0, "employees": 0})}
                      for m in trend_months]
 

@@ -3,6 +3,7 @@ import axios, { API } from "../services/apiClient";
 import { Layers, ChevronLeft, ChevronRight, Check, Loader2, Building2, AlertTriangle } from "lucide-react";
 import { formatCurrency, formatQty } from "../utils/formatters";
 import { canSeeSourcing } from "../utils/sourcingVisibility";
+import { FIXED_LENGTH_FACTORS } from "../utils/uom";
 import RollCheckChips from "./RollCheckChips";
 import MakloonLockBadge from "./MakloonLockBadge";
 
@@ -22,8 +23,8 @@ export const dualLen = (qty, unit = "meter") => {
   // Cek UI UAT v3 (S10) — roll kg (rajut) dulu tampil "20,37 m ≈ 22,28 yd": berat bukan panjang.
   if (/^kg|kilo/i.test(unit || "")) return `${formatQty(n)} kg`;
   const isYd = /^y(ar)?d/i.test(unit || "");
-  const m = isYd ? n * 0.9144 : n;
-  const yd = isYd ? n : n / 0.9144;
+  const m = isYd ? n * FIXED_LENGTH_FACTORS.yard : n;
+  const yd = isYd ? n : n / FIXED_LENGTH_FACTORS.yard;
   return `${formatQty(m)} m ≈ ${formatQty(yd)} yd`;
 };
 
