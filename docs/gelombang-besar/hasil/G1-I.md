@@ -1,60 +1,54 @@
 # G1-I — Harga nol, laporan mutasi, tugas terjadwal, mode adaptasi
 
-Status: **SELESAI DENGAN CATATAN**. Dasar `a06f55d7`, cabang `kerja/G1-I`, satu commit per butir.
+Status: **SELESAI DENGAN CATATAN**. Dasar `a06f55d7`, cabang `kerja/G1-I`, satu commit per butir. Putaran 2 (tinjauan: 5 penting,
+4 kecil) selesai dan sudah digabung dengan G1-D.
 
 ## Yang berubah bagi pengguna
-1. **Pesanan berharga nol ditolak** (X1-18) di semua pintu pembuat pesanan: "Harga <barang> belum ditetapkan. Minta MD mengisi
-   harganya dulu." Kasir komputer dan HP mengatakannya sebelum disimpan. Sample tetap boleh. Barang baru dari impor barang masuk
-   ditandai "Harga jual belum ada" di antrean MD. Sakelar per PT "Boleh menjual dengan harga nol", bawaan tidak.
-2. **Bayar hutang tidak bisa mundur** ke sebelum tagihan dibukukan atau uang muka dibayar (X1-08).
-3. **Laporan mutasi.** Retur beli yang dikembalikan pemasok tercatat sekali (X1-10). Tiap mutasi menyebut lot, jadi tingkat lot
-   cocok dengan roll; hasil perbaikan pemasok memakai lot sungguhan (X1-11).
-4. **Saran beli.** BS kiloan tidak lagi disarankan. Titik dan jumlah pesan bawaan jadi pengaturan per PT, tetap 300/500, 0 = tidak
-   disarankan (X1-12).
-5. **Tugas terjadwal.** "Hari ini" mulai 00.00 WIB (X1-13). Ringkasan WhatsApp memuat semua pemberitahuan sejak ringkasan
-   terakhir (X1-14). Tugas yang sebagian butirnya gagal berstatus "Sebagian gagal" beserta jumlahnya (X1-15).
-6. **Mode adaptasi.** Turun mutu ke BS dan opname mengoreksi stok tanpa jurnal (X1-17).
-7. **Anulir penggajian** yang tagihan antar-PT-nya sudah dibayar menunjuk jalan koreksi yang memang ada (X1-09).
-8. **Impor barang masuk** memberi tahu bila kolom Kemasan bukan yard; barisnya tetap masuk (X1-19).
-9. **Retur beli.** Roll PO yang turun grade tetap muncul di pemilih roll dan menjadi baris retur sendiri (X1-20).
+1. **Pesanan berharga nol ditolak** (X1-18) di semua pintu pembuat pesanan, dengan kalimat "Harga <barang> belum ditetapkan. Minta MD
+   mengisi harganya dulu." Sample tetap boleh. Sakelar per PT "Boleh menjual dengan harga nol", bawaan tidak.
+2. **Koreksi pesanan** memeriksa semua barang tambahan sebelum stok disentuh. Koreksi yang gagal di tengah mengembalikan roll yang
+   sama. Dulu koreksi yang ditolak tetap melepas atau memesan stok.
+3. **Bayar hutang tidak bisa mundur** ke sebelum tagihan dibukukan atau uang muka dibayar (X1-08).
+4. **Laporan mutasi.** Retur beli yang dikembalikan pemasok tercatat sekali (X1-10). Tiap mutasi menyebut lot (X1-11). Celup ulang jadi
+   barang lain tercatat keluar di barang asal dan masuk di barang tujuan; susutnya tetap terlihat sebagai susut.
+5. **Saran beli.** BS kiloan tidak lagi disarankan. Titik dan jumlah pesan bawaan jadi pengaturan per PT, tetap 300/500, 0 = tidak
+   dipantau (X1-12). Pengaturannya menyebut berapa barang yang ikut bawaan PT dan berapa yang diisi 0.
+6. **Tugas terjadwal.** "Hari ini" mulai 00.00 WIB (X1-13). Tugas yang sebagian butirnya gagal berstatus "Sebagian gagal" beserta
+   jumlahnya (X1-15). Jadwal dipegang tepat satu proses.
+7. **Ringkasan WhatsApp** memuat semua pemberitahuan sejak ringkasan terakhir (X1-14). Kiriman yang gagal dihitung gagal, dan yang
+   diulang hari itu hanya yang gagal.
+8. **Mode adaptasi.** Semua penyesuaian nilai persediaan tanpa jurnal: turun mutu, opname, hapus BS, susut potong, potong MDQ, scrap
+   dan turun mutu retur, bahan sample (X1-17). Mutasinya tetap tercatat dan bertanda; saldo awal tetap bisa dicatat.
+9. **Lainnya.** Anulir penggajian menunjuk jalan koreksi yang memang ada (X1-09). Impor barang masuk memberi tahu bila kolom Kemasan
+   bukan yard (X1-19). Roll PO yang turun grade tetap bisa diretur beli (X1-20).
 
 ## Bukti uji
-* **Merah lebih dulu.** Uji baru pada kode lama: X1-18/08/10/12–15 → 30 gagal, 2 lulus (pembanding); X1-17/11/19/20 → 26 gagal,
-  6 lulus (pembanding). Pada kode akhir semua uji unit ini dan berkas yang pernah merah karenanya: 788 lulus, 0 gagal; layar 64 lulus.
-* **Uji berkas terkait** (bukan uji penuh). Yang masih merah juga merah pada kode dasar: `PMT2` (token rekening), `KB3_1` U13,
-  `G4E_T6`, `PYT3` U9a/U10/U12, `PRN` M10 (bergantung urutan berkas).
-* **Uji lama yang disesuaikan** karena aturannya berubah: `AGT5`, `G5B_R1_6`, `G5B_T8`, `G6A_T2` U4, `G6fix` (X1-08), `KMT4` (X1-09),
-  `KFT1` (3 kunci baru), dan `tests/test_uat24_f5.py` (X1-11; uji server, belum dijalankan).
-* **Dijalankan di salinan data acuan.** Turun mutu dan opname per roll di Kanda 0 jurnal, opname KSC tetap 3 jurnal; laporan mutasi
-  per produk, gudang, dan lot jumlahnya sama; pesanan Rp0 ditolak tanpa meninggalkan dokumen; retur dua baris dibuat lewat layar.
-* **Layar yang dilihat**: retur beli, impor, pengaturan, Pengingat Otomatis (komputer); katalog sales (HP dan komputer). Perbaikan
-  permintaan harga kasir komputer dibuat sesudahnya: terbukti lewat uji layar, belum dilihat di peramban.
-* 60 penjaga statik tanpa database: 48 lolos, 10 merah sama persis dengan kode dasar, 2 tidak bisa dinilai (menunggu database).
-
-## Dampak ke fitur lain
-* `bs_nilai.turunkan_nilai` membaca mode adaptasi sendiri; bila pengaturan tak terbaca, ditolak 503. Jurnal selisih opname kini
-  satu fungsi (`stock_count_service.jurnal_selisih`); garis dasar penjaga jurnal turun dari 4 panggilan menjadi 2.
-* Dasbor menambah tanda `harga_pt_ada` pada barang berharga umum nol. Angka harganya tidak diubah. Kasir komputer kini meminta harga
-  pelanggan untuk barang yang sedang tampil; dulu hanya 60 barang pertama, sisanya menampilkan harga umum.
-* Berkas yang juga diubah unit lain, di bagian berbeda: `purchase_return_service.py`, `PurchaseReturns.jsx` (G1-G); `SalesPortal.jsx`
-  (G1-D, G8-A).
+* **Putaran 1.** Uji baru merah pada kode lama (56 gagal), hijau pada kode akhir (788 uji, layar 64). Merah bawaan di kode dasar:
+  `PMT2`, `KB3_1` U13, `G4E_T6`, `PYT3` U9a/U10/U12, `PRN` M10.
+* **Putaran 2.** Uji baru pada kode sebelumnya 38 gagal; sesudah gabung G1-D uji unit ini dan uji pemakai jalurnya 721 lulus, 0 gagal.
+  Batas 1.000 notifikasi tidak bisa ditiru basis data uji; dibuktikan di MongoDB asli (3.500 terhitung semua).
+* **MongoDB asli.** SO 300 yd diturunkan ke 60 sambil menambah barang Rp0 → 400, tetap memegang 300; barang berharga lalu Rp0 → 400,
+  tidak ada stok terpesan. Sembilan jenis penyesuaian di Kanda 0 jurnal dan saldo awal tetap boleh, di KSC tetap berjurnal. Celup ulang
+  ganti barang selisih 0 di kedua barang. Ringkasan WhatsApp (pengirim tiruan) 14 terkirim 1 gagal, ulangannya hanya mengirim 1.
+  Rebutan kunci penjadwal 60 putaran × 4 proses selalu satu pemegang (kode lama sampai empat).
+* **Uji lama yang disesuaikan** karena aturannya berubah: `AGT5`, `G5B_R1_6`, `G5B_T8`, `G6A_T2` U4, `G6fix`, `KMT4`, `KFT1`, `ADP0`, dan
+  `tests/test_uat24_f5.py`.
+* **66 penjaga statik**: 56 lolos, 9 merah dengan pelanggaran yang sama seperti cabang kerja, 1 menunggu database
+  (`verify_approval_queues`).
 
 ## Keputusan
-* Barang pengganti retur dikecualikan dari aturan harga nol (harganya potret transaksi asal).
-* Tagihan yang belum dibukukan tidak bisa dibayar; uang yang keluar lebih dulu dicatat sebagai Uang Muka Pemasok.
-* Barang yang dikembalikan pemasok dicatat sebagai keterangan, bukan mutasi stok, sehingga data lama ikut cocok tanpa migrasi.
-* Barang bercap lama 300/500 mengikuti bawaan PT; angka yang disimpan pengguna bertanda sendiri. Ambang stok menipis tetap terpisah.
-* Ringkasan WhatsApp pertama memuat 24 jam terakhir, paling lama 7 hari ke belakang.
-* Pendaftaran awal di mode adaptasi juga tanpa jurnal, sama dengan opname.
-* Pelunasan antar-PT tidak diberi aksi batal; koreksi lewat penggajian Susulan atau baris penyesuaian Lembar Insentif.
+* `adaptasi_service.penyesuaian_tanpa_jurnal` satu-satunya penentu "tanpa jurnal"; bila pengaturan tak terbaca, ditolak 503.
+* Tetap berjurnal di mode adaptasi: biaya celup ulang dan perbaikan, makloon, biaya angkut pembelian, pembalikan nilai retur, karena
+  melibatkan tagihan atau transaksi pihak luar.
+* Barang pengganti retur dikecualikan dari aturan harga nol. Tagihan yang belum dibukukan tidak bisa dibayar (pakai Uang Muka Pemasok).
+* Ringkasan WhatsApp berstatus "Gagal" hanya bila tidak satu pun kiriman pada jalan itu berhasil; kiriman ulang memperbarui baris kotak
+  keluar yang sama. Ringkasan pertama memuat 24 jam terakhir, paling lama 7 hari ke belakang.
+* Barang bercap lama 300/500 mengikuti bawaan PT; angka yang disimpan pengguna bertanda sendiri.
 
 ## Belum / di luar unit
 * **X1-16 (titik henti `deploy/`)**: perintah pulihkan tidak mengembalikan arsip unggahan (`deploy/backup.sh:13`). Perlu keputusan.
-* Baris pindah kepemilikan dan hasil perbaikan lama tetap tampil selisih di tingkat lot (13 baris di data acuan); tidak dimigrasi.
-* `bs_penghapusan.py` (hapus BS) masih berjurnal di mode adaptasi. Perlu keputusan apakah ikut A-1.
-* Batas hari yang masih memakai tanggal UTC: `customer_feedback_service.py:146`, `inspection_service.py:1843`,
-  `rnd_kpi_export.py:105`, `work_desk_service.py:879`, `purchase_requisition_service.py:482`, `internal_request_service.py:71`,
-  `po_board_service.py:359`, `pos_recommendation_service.py:128`, `master_governance.py:54`.
-* Celup ulang yang mengganti SKU belum mencatat mutasi keluar roll asal (1 barang, 240 yd di data acuan).
-* `purchase_return_service.py` membaca master barang paling banyak 2.000: retur barang sesudahnya ditolak "tidak ditemukan".
-* Nomor pemasok otomatis bisa berbenturan dengan nomor yang sudah ada dan berakhir 500 (terlihat saat impor di data acuan).
+* Data lama tidak dimigrasi: 13 baris pindah kepemilikan/perbaikan dan 1 barang celup ulang (240 yd) tetap tampil selisih.
+* Pengiriman WhatsApp sungguhan dan layar putaran 2 di peramban belum dilihat; layarnya diperiksa lewat uji komponen.
+* Batas hari yang masih UTC: `customer_feedback_service`, `inspection_service`, `rnd_kpi_export`, `work_desk_service`,
+  `purchase_requisition_service`, `internal_request_service`, `po_board_service`, `pos_recommendation_service`, `master_governance`.
+* `purchase_return_service.py` membaca master barang paling banyak 2.000. Nomor pemasok otomatis bisa berbenturan dan berakhir 500.
