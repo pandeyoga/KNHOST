@@ -23,9 +23,12 @@ import axios, { API } from "../services/apiClient";
 import { askConfirm, askReason } from "../services/confirmService";
 import { notifySuccess } from "../utils/feedback";
 import { apiErrorText } from "../utils/apiError";
+import Button from "./Button";
 import EntityBadge from "./EntityBadge";
 import { roleLabel } from "../config/roles";
+import { tanpaKode } from "../utils/tanpaKode";
 
+const tanpaPanah = (t) => String(t || "").replace(/\s*→$/, "");
 const fmt = new Intl.NumberFormat("id-ID");
 const fmtCur = (v) => `Rp ${fmt.format(Math.round(v || 0))}`;
 const hasTitle = (r) => { const t = String(r?.title ?? "").trim(); return !!t && t !== "—" && t !== "-"; };
@@ -33,11 +36,11 @@ const hasTitle = (r) => { const t = String(r?.title ?? "").trim(); return !!t &&
 /** Umur tunggu diberi warna: "12 hari" dan "hari ini" bukan pekerjaan yang sama mendesaknya. */
 function AgeBadge({ days, testId }) {
   const cls = days >= 7
-    ? "bg-[#FFE5E5] text-[#C62828]"
-    : days >= 3 ? "bg-[#FFF1DB] text-[#B26A00]" : "bg-[#EFF3FB] text-[#33538B]";
+    ? "bg-kn-danger-soft text-kn-danger-text"
+    : days >= 3 ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-neutral-soft text-kn-text-2";
   return (
     <span data-testid={testId}
-      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${cls}`}>
+      className={`shrink-0 rounded-full px-2 py-0.5 text-fs-12 font-bold tabular-nums ${cls}`}>
       {days === 0 ? "< 1 hari" : `${days} hari`}
     </span>
   );
@@ -45,7 +48,7 @@ function AgeBadge({ days, testId }) {
 
 export default function WaitingQueueBoard({
   board = {}, loading = false, unreadable = false, onRetry, onNavigate,
-  showEntity = false, icon: Icon, accent = "#6C3FD1", title,
+  showEntity = false, icon: Icon, accent, title,
   testIdBase, rowTestIdBase, gotoLabel = "Buka layarnya →", emptyText, gotoTestId,
   onActed, entityId = "all", mode = "act", onOpenRow,
 }) {
@@ -162,62 +165,51 @@ export default function WaitingQueueBoard({
   // dan nominal/umur/tombol turun ke baris berikutnya; di desktop susunannya tetap satu baris.
   const renderRow = (r, base) => (
     <div key={r.id || r.number}
-      className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-[#EDEFF3] bg-white px-3 py-2 transition hover:border-[#C9D6E8] sm:flex-nowrap">
+      className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-kn-divider bg-white px-3 py-2 hover:bg-kn-neutral-soft sm:flex-nowrap">
       <button type="button" data-testid={`${base}-${r.id}`}
         onClick={() => openRow(r)} title={linkMode ? `Buka ${r.number || "dokumen"}` : undefined}
         className="min-w-0 basis-full text-left sm:basis-auto sm:flex-1">
-        <p className="flex flex-col text-[12px] font-semibold text-[#1C1C1E] sm:flex-row sm:items-center sm:gap-1.5">
+        <p className="flex flex-col text-fs-12 font-semibold text-kn-text sm:flex-row sm:items-center sm:gap-1.5">
           <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
             {r.number}
-            {hasTitle(r) && <span className="hidden sm:inline">·</span>}
+            {hasTitle(r) && <span className="hidden sm:inline" aria-hidden="true">·</span>}
           </span>
           {/* Audit UI tahap 2 (G3-31) — judul kosong/"—" tidak lagi dirakit menjadi "· —". */}
           {hasTitle(r) && <span className="min-w-0 line-clamp-2 sm:line-clamp-1">{r.title}</span>}
           {showEntity && r.entity_id ? <span className="shrink-0"><EntityBadge entityId={r.entity_id} /></span> : null}
         </p>
-        <p className="line-clamp-2 text-[10.5px] text-[#8E8E93] sm:line-clamp-1">
+        <p className="line-clamp-2 text-fs-12 text-kn-text-2 sm:line-clamp-1">
           {/* Label peran dari registry (`Manajer`), bukan kode mentah (C1). */}
-          {r.note || judul}{r.role ? ` · perlu ${roleLabel(r.role)}` : ""}
+          {tanpaKode(r.note) || judul}{r.role ? ` · perlu ${roleLabel(r.role)}` : ""}
         </p>
       </button>
       {r.amount > 0 && (
-        <span className="shrink-0 text-[12px] font-bold tabular-nums text-[#1C1C1E]">{fmtCur(r.amount)}</span>
+        <span className="shrink-0 text-fs-12 font-bold tabular-nums text-kn-text">{fmtCur(r.amount)}</span>
       )}
       <AgeBadge days={r.days_waiting} testId={`${base}-age-${r.id}`} />
       {/* Tombol keputusan hanya ada bila SERVER memberi `action`: itu berarti
           pintunya nyata DAN peran ini memang berwenang. G0-01: tombol biru baku (.primary-button) di semua papan —
           warna aksen papan hanya untuk ikon & bingkai. */}
       {r.action && !linkMode && (
-        <button type="button"
-          data-testid={`${base}-act-${r.id}`}
-          disabled={busyId === r.id || !!r.action.blocked_reason}
-          onClick={() => act(r)}
-          className="primary-button ml-auto shrink-0 !rounded-full !px-2.5 !py-1 !text-[11px] !shadow-none sm:ml-0"
-          title={r.action.blocked_reason
-            || `${r.action.label} langsung dari papan ini`}>
-          {busyId === r.id ? "…" : r.action.label}
-        </button>
+        <Button kecil className="ml-auto shrink-0 sm:ml-0" testId={`${base}-act-${r.id}`} sibuk={busyId === r.id}
+          disabled={busyId === r.id || !!r.action.blocked_reason} onClick={() => act(r)}
+          title={r.action.blocked_reason || `${r.action.label} langsung dari papan ini`}>{r.action.label}</Button>
       )}
     </div>
   );
 
   return (
-    <div className="rounded-xl border p-4"
-      style={{ borderColor: `${accent}33`, background: `${accent}0A` }}
+    <div className="section-card min-w-0 p-4"
       data-testid={testIdBase} data-board-mode={mode}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          {Icon ? <Icon size={15} style={{ color: accent }} /> : null}
-          <h3 className="line-clamp-2 text-[14px] font-bold sm:line-clamp-1">
+          {Icon ? <Icon size={15} className="shrink-0 text-kn-action" aria-hidden="true" /> : null}
+          <h3 className="line-clamp-2 text-fs-14 font-bold sm:line-clamp-1">
             {judul} {unreadable ? "(—)" : `(${board.count ?? 0})`}
           </h3>
         </div>
-        <button type="button"
-          className="shrink-0 text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-40"
-          style={{ color: accent }}
-          onClick={go} disabled={!board.view}
-          title={board.view ? "" : "Layar tujuan belum dikirim server"}
-          data-testid={gotoTestId || `${testIdBase}-goto`}>{gotoLabel}</button>
+        <Button jenis="teks" kecil className="shrink-0" onClick={go} disabled={!board.view}
+          title={board.view ? undefined : "Layar tujuan belum dikirim server"} testId={gotoTestId || `${testIdBase}-goto`}>{tanpaPanah(gotoLabel)}</Button>
       </div>
 
       {loading ? (
@@ -226,21 +218,18 @@ export default function WaitingQueueBoard({
         /* Kegagalan pemuatan TIDAK boleh tampil sebagai kabar baik (B5). */
         <div className="flex flex-col items-center justify-center gap-2 py-4 text-center"
           data-testid={`${testIdBase}-unreadable`}>
-          <p className="text-[13px] font-semibold text-[#C62828]">
+          <p className="text-fs-13 font-semibold text-kn-danger-text">
             {judul} tidak bisa dibaca
           </p>
-          <p className="text-[11.5px] text-[#6B6B73]">
+          <p className="text-fs-12 text-kn-text-2">
             Data gagal dimuat — ini BUKAN berarti tidak ada yang menunggu keputusan.
           </p>
           {onRetry && (
-            <button type="button" onClick={onRetry} className="secondary-button"
-              data-testid={`${testIdBase}-retry`}>
-              <RefreshCw size={13} /> Coba lagi
-            </button>
+            <Button kecil icon={RefreshCw} onClick={onRetry} testId={`${testIdBase}-retry`}>Coba lagi</Button>
           )}
         </div>
       ) : rows.length === 0 ? (
-        <div className="flex h-16 items-center justify-center text-[13px] text-[#8E8E93]"
+        <div className="flex h-16 items-center justify-center text-fs-13 text-kn-text-2"
           data-testid={`${testIdBase}-empty`}>
           {emptyText || "Tidak ada dokumen yang menunggu keputusan"}
         </div>
@@ -258,8 +247,7 @@ export default function WaitingQueueBoard({
           <SeeAllFooter shown={visible.length} total={board.count ?? rows.length}
             label="dokumen" onClick={openSeeAll}
             testId={`${testIdBase}-see-all`}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed bg-white/60 px-3 py-2 text-[11.5px] font-semibold transition-colors hover:bg-white"
-            style={{ color: accent, borderColor: `${accent}55` }} />
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-kn-divider bg-white px-3 py-2 text-fs-12 font-semibold text-kn-action hover:bg-kn-neutral-soft" />
         </div>
       )}
 
@@ -271,7 +259,7 @@ export default function WaitingQueueBoard({
         listClassName="grid gap-1.5 p-3"
         testId={`${testIdBase}-see-all-modal`}
         footerNote={fullLoading ? (
-          <p className="mb-1.5 flex items-center justify-center gap-1.5 text-[11px] text-[#6B6B73]"
+          <p className="mb-1.5 flex items-center justify-center gap-1.5 text-fs-12 text-kn-text-2"
             data-testid={`${testIdBase}-fetching-all`}>
             <RefreshCw size={11} className="animate-spin" />
             Memuat {board.hidden ?? ""} dokumen lainnya…
@@ -281,8 +269,7 @@ export default function WaitingQueueBoard({
              tampil beserta jalan keluarnya (layar penuh). */
           <button type="button" data-testid={`${testIdBase}-truncated`}
             onClick={go} disabled={!board.view}
-            className="mb-2 w-full rounded-lg border border-dashed bg-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-40"
-            style={{ borderColor: `${accent}55`, color: accent }}>
+            className="mb-2 w-full rounded-lg border border-dashed border-kn-divider bg-white px-3 py-1.5 text-fs-12 font-semibold text-kn-action disabled:opacity-40">
             {fullError ? `${fullError} · ` : ""}Server memuat {board.shown ?? rows.length} dari {board.count} —
             {" "}{board.hidden ?? (board.count - rows.length)} lainnya belum tampil ·
             {" "}{gotoLabel}

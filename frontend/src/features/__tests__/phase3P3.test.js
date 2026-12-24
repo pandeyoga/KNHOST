@@ -200,7 +200,7 @@ test("D-06: inbox admin — tab Matriks divisi, amandemen tidak didaftar/diputus
   expect(q(host, "approval-inbox-tab-matrix")).not.toBeNull();
   expect(q(host, "approval-inbox-item-amd1")).toBeNull();                       // tidak lagi di daftar keputusan
   expect(q(host, "approval-inbox-other-amd1")).not.toBeNull();                  // "menunggu di layar lain"
-  expect(q(host, "approval-inbox-backlog-elsewhere").textContent).toContain("0 diputus di sini, 1 jenis lain");   // G7-L7: kalimatnya dipersingkat, angkanya sama
+  expect(q(host, "approval-inbox-backlog-elsewhere").textContent).toContain("0 diputus di sini, 1 dari jenis lain");   // G7-L7: kalimatnya dipersingkat, angkanya sama
   expect(q(host, "approval-inbox-tab-amendment").textContent).toContain("1");
   await click(q(host, "approval-inbox-tab-amendment"));
   expect(q(host, "approval-inbox-amendments-link-count").textContent).toBe("1");

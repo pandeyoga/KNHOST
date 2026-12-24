@@ -89,7 +89,7 @@ test("K-05 Analitik Stok: 5 kelas, dasar metode, MA/persentil/tren per satuan, c
   axios.get.mockImplementation((url) => Promise.resolve({ data: url === "/api/inventory/stock-analytics" ? ANALYTICS : [] }));
   const { host, root } = await mount(<StockAnalyticsView selectedEntity="ent_ksc" />);
   const method = q(host, "sa-method").textContent;
-  expect(method).toMatch(/moving average penjualan 90 hari/);
+  expect(method).toMatch(/rata-rata penjualan 90 hari/);   // G7-L7: "moving average" ditulis dengan bahasa sehari-hari
   expect(method).toMatch(/ABC\/Pareto/);
   expect(method).toMatch(/FSN/);
   expect(method).toMatch(/yard 12 SKU · kg 3 SKU/);

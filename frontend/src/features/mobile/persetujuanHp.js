@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { useLive } from "../../hooks/useLive";
 import { apiErrorText } from "../../utils/apiError";
+import { tanpaKode } from "../../utils/tanpaKode";
 import { can } from "../../config/roles";
 import { docLinkTarget } from "../sales_admin/workDeskApi";
 import { CAN_DECIDE, KIND_META } from "../approvals/approvalInboxData";
@@ -40,7 +41,7 @@ export function barisPapan(row, q, bantu) {
   const judulAsli = row.title && row.title !== "—" ? judulBaris(row.title) : "";
   // Izin kredit: nomornya nama pelanggan, judulnya alasan.
   const [judul, nomor] = q.key === "credit_override" ? [nomorAsli, judulAsli] : [judulAsli || nomorAsli, judulAsli ? nomorAsli : ""];
-  const dasar = { id: row.id, jenis: q.key, nama: namaAntrean(q.label), judul, nomor, ket: [nomor, row.note].filter(Boolean).join(" · "), alasan: row.note || "",
+  const dasar = { id: row.id, jenis: q.key, nama: namaAntrean(q.label), judul, nomor, ket: [nomor, tanpaKode(row.note)].filter(Boolean).join(" · "), alasan: tanpaKode(row.note),
     nilai: row.amount > 0 ? row.amount : null, hari: row.days_waiting, link: row.link, view: q.view, preset: q.preset, row, putus: "", dok: null };
   if (q.key === "price") {
     const p = (prices || []).find((x) => x.id === row.id);

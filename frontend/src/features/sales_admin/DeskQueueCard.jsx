@@ -16,7 +16,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Inbox } from "lucide-react";
-import { formatCurrency, formatQty, isMasked } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import Button from "../../components/Button";
 import { HelpTip } from "../../components/ListPageParts";
@@ -230,7 +230,7 @@ export default function DeskQueueCard({
           </span>
           {!isCount && !noTotal && (
             <span data-testid={`${p}-total-${id}`} title={queue?.value_label || "Nilai"}
-              className="min-w-0 text-right font-semibold tabular-nums text-kn-text sm:truncate">
+              className="min-w-0 text-right text-fs-13 font-semibold tabular-nums text-kn-text sm:truncate">
               {totalText}
             </span>
           )}
@@ -240,7 +240,7 @@ export default function DeskQueueCard({
       {rows.length > 0 && (
         <div className="shrink-0 border-t border-kn-divider">
           <TableFilterBar compact f={f} testId={`${p}-q-${id}`} searchTestId={`${p}-search-${id}`}
-            onChange={onFilterChange} placeholder="Cari nomor / pihak / keterangan…" />
+            onChange={onFilterChange} placeholder="Cari nomor atau nama" />
         </div>
       )}
 
@@ -298,6 +298,9 @@ export default function DeskQueueCard({
   );
 }
 
+/** Tanggal "2026-12-19" di dalam kalimat dari server ditulis "19 Des 2026". */
+const tanggalBiasa = (t) => (typeof t === "string" ? t.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, (d) => formatDate(d)) : t);
+
 /**
  * Satu baris ringkas: nomor · pihak | status · PT · umur | nilai · aksi (kolom di ≥ 640 px; bertumpuk di HP).
  * Klik TETIKUS di mana saja pada baris membuka rincian (klik pada tombol/tautan/isian di dalamnya diabaikan). Baris
@@ -308,7 +311,7 @@ function QueueRow({ row, kind, busy, label, pt, testPrefix, onOpen, onAction }) 
   const rk = row.row_key || row.ref_id;   // satu pelanggan bisa punya beberapa baris (per SO) — testid tetap unik
   const tp = testPrefix;
   const nama = row.number || (typeof row.title === "string" ? row.title : "") || "Rincian";   // tugas & opname tanpa nomor: judulnya jadi tombol
-  const kedua = row.number ? (row._titleNode || row.title) : row.subtitle;
+  const kedua = tanggalBiasa(row.number ? (row._titleNode || row.title) : row.subtitle);
   const onClick = (e) => {
     // Tombol nomor & aksi, tautan judul (`_titleNode`), dan isian lain di dalam baris menangani kliknya sendiri.
     const hit = e.target.closest?.("button, a, input, select, textarea");

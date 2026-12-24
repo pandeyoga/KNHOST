@@ -19,7 +19,7 @@ import { LINK_BOARD_PRESET, selectWaitingBoards } from "../../config/waitingBoar
 import { useAppNav } from "../../context/AppNavContext";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatPct, formatPeriod, formatQty } from "../../utils/formatters";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { queueLink } from "../approvals/inboxTabs";
 import { lamaTunggu, nadaTunggu } from "../approvals/queueActions";
@@ -29,7 +29,7 @@ import HomeWaitingBoards from "./HomeWaitingBoards";
 import JenisMenunggu from "./JenisMenunggu";
 import { AngkaPendukung, BarisKerja, BilahMaju, Kotak, Pesan, angka } from "../../components/Kotak";
 
-const persen = (v) => (v === null || v === undefined ? "—" : `${v}%`);
+const persen = (v) => formatPct(v, 2, { trim: true });
 const TIM_PER_HALAMAN = 8;
 
 const CSV_TIM = [{ key: "rank", header: "No", type: "num" }, { key: "sales_name", header: "Sales" }, { key: "orders_count", header: "Pesanan", type: "num" },
@@ -89,7 +89,7 @@ export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
     { key: "achievement_pct", header: "Capaian target", align: "right", mobile: "badge",
       render: (t) => (t.achievement_pct === null || t.achievement_pct === undefined
         ? <StatusBadge tone="neutral" label="Tanpa target" />
-        : <StatusBadge tone={Number(t.achievement_pct) >= berjalan ? "success" : "warning"} label={`${t.achievement_pct}%`} />) },
+        : <StatusBadge tone={Number(t.achievement_pct) >= berjalan ? "success" : "warning"} label={persen(t.achievement_pct)} />) },
   ];
 
   return (
@@ -99,7 +99,7 @@ export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
 
       <MetricRow testId="manager-home-kpi" items={[
         { label: "Pesanan tim bulan ini", value: angka(memuat, formatCurrency(totals.total_sales || 0)), icon: TrendingUp,
-          hint: data?.period ? `Periode ${data.period}` : "" },
+          hint: data?.period ? formatPeriod(data.period) : "" },
         { label: "Capaian target penagihan", value: angka(memuat, persen(target.achievement_pct)), icon: Target,
           hint: memuat ? "" : `dari ${formatCurrency(target.amount || 0)}`, testId: "manager-home-target-kpi" },
         { label: "Menunggu keputusan saya", value: angka(memuat, boardsUnreadable ? "—" : String(approvals.total ?? 0)), icon: BellRing,
@@ -190,7 +190,7 @@ export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
             columns={[
               { key: "rank", header: "No", align: "right", mobile: "hidden", lebar: 48 },
               { key: "designer", header: "Desainer", mobile: "title", lebar: 200 },
-              { key: "on_time_pct", header: "Tepat waktu", align: "right", render: (d) => num(d.on_time_pct, "%") },
+              { key: "on_time_pct", header: "Tepat waktu", align: "right", render: (d) => persen(d.on_time_pct) },
               { key: "late_total", header: "Telat", align: "right", render: (d) => (d.late_total > 0 ? <span className="font-semibold text-kn-danger-text">{d.late_total}</span> : null) },
               { key: "grade", header: "Nilai", mobile: "badge", render: (d) => { const g = gradeMeta(d.grade_letter); return <span className={`status-pill ${g.cls}`}>{g.label} · {num(d.grade_score)}</span>; } },
             ]} />

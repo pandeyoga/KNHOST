@@ -8,17 +8,18 @@ import HelpTip from "./HelpTip";
 
 /** Nilai kartu angka: selama memuat pertama kali tampil bilah berdenyut, bukan kartu kosong; muat ulang memakai angka lama. */
 export const angka = (memuat, nilai) => (memuat
-  ? <span role="status" aria-label="Memuat angka" className="inline-block h-6 w-24 animate-pulse rounded bg-kn-neutral-soft" />
+  ? <span role="status" aria-label="Memuat angka" className="inline-block h-6 w-24 max-w-full animate-pulse rounded bg-kn-neutral-soft" />
   : nilai);
 
 /** Kotak berjudul. `buka` = { label, onClick, testId } → tombol teks di kanan judul; `kanan` = isi lain (mis. pilihan bulan). */
 export function Kotak({ judul, bantuan, jumlah, buka, kanan, testId, className = "", children }) {
   return (
     <section data-testid={testId} className={`section-card min-w-0 ${className}`}>
-      <div className="section-head">
-        <h2 className="flex min-w-0 items-center gap-1.5">
+      {/* Di HP judul panjang memakai baris sendiri dan tombolnya turun, supaya jumlah dan tombol tidak saling menimpa. */}
+      <div className="section-head max-sm:flex-wrap max-sm:!gap-y-1">
+        <h2 className="flex min-w-0 items-center gap-1.5 max-sm:flex-[1_1_180px]">
           <span className="min-w-0">{judul}</span>
-          {jumlah !== undefined && <span className="font-normal tabular-nums text-kn-text-2">({jumlah})</span>}
+          {jumlah !== undefined && <span className="shrink-0 font-normal tabular-nums text-kn-text-2">({jumlah})</span>}
           {bantuan && <HelpTip text={bantuan} label={`Tentang ${typeof judul === "string" ? judul : "kotak ini"}`} />}
         </h2>
         {buka && <Button jenis="teks" kecil testId={buka.testId} onClick={buka.onClick}>{buka.label}</Button>}
@@ -62,7 +63,7 @@ export function BilahMaju({ persen, baik = true, className = "h-2" }) {
 /** Pasangan nama–nilai sebaris rapat (angka pendukung yang tidak perlu kartu sendiri). */
 export function AngkaPendukung({ items, testId }) {
   return (
-    <dl data-testid={testId} className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+    <dl data-testid={testId} className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-4 gap-y-3">
       {items.filter(Boolean).map((x) => (
         <div key={x.nama} data-testid={x.testId} className="min-w-0">
           <dt className="text-fs-12 text-kn-text-2">{x.nama}</dt>

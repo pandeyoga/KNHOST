@@ -21,7 +21,7 @@ import Button, { IconButton } from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
 import { Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatPct } from "../../utils/formatters";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
 import { can, roleLabel } from "../../config/roles";
@@ -118,7 +118,7 @@ function DetailBody({ item, doc }) {
             <div data-testid="decision-special-price" className="rounded-lg border border-kn-warning-soft bg-kn-warning-soft px-3 py-2 text-fs-12">
               <b>{entry.product_name || "Item"}</b>{nq ? ` · ${fmtN(nq)} ${line.unit || ""}` : ""} · harga normal{" "}
               {formatCurrency(np)} → diminta <b className="text-kn-warning-text">{formatCurrency(rp)}</b>
-              {pct != null && <> ({pct > 0 ? "+" : ""}{pct}%)</>}
+              {pct != null && <> ({pct > 0 ? "+" : ""}{formatPct(pct, 2, { trim: true })})</>}
               {nq > 0 && <p className="mt-0.5">Selisih total: <b>{formatCurrency((rp - np) * nq)}</b> (sebelum PPN)</p>}
               {exp && !Number.isNaN(exp.getTime()) && (
                 <p className="mt-0.5 text-kn-warning-text">Booking stok berakhir {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
@@ -314,7 +314,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
         {/* KEPALA */}
         <div className="flex items-start justify-between gap-3 rounded-t-xl border-b border-kn-divider px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full"
+            <span className="hidden h-9 w-9 shrink-0 place-items-center rounded-full sm:grid"
               style={{ background: meta?.bg || "var(--kn-action-soft)", color: accent }}>
               <Icon size={16} />
             </span>
@@ -332,9 +332,11 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 {/* Item dari baris meja tidak membawa pengaju & peran pemutus — jangan tulis "butuh Manajer" tebakan. */}
                 {(item.requester || item.role) && (
                   <span className="inline-flex items-center gap-1" data-testid="decision-modal-requested"><Clock size={10} />
-                    diajukan {actorLabel(item.requester)} · butuh <b>{roleLabel(item.role || "manager")}</b></span>
+                    {item.requester ? `diajukan ${actorLabel(item.requester)} · ` : ""}butuh <b>{roleLabel(item.role || "manager")}</b></span>
                 )}
               </p>
+              {/* HP: nilainya di bawah judul supaya nama pihak tidak terjepit. */}
+              {item.amount != null && <p className="mt-1 text-fs-16 font-semibold tabular-nums text-kn-text sm:hidden">{formatCurrency(item.amount)}</p>}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -347,7 +349,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
               </span>
             )}
             {item.amount != null && (
-              <span className="text-fs-14 font-semibold tabular-nums text-kn-text"
+              <span className="text-fs-14 font-semibold tabular-nums text-kn-text max-sm:hidden"
                 data-testid="decision-modal-amount">{formatCurrency(item.amount)}</span>
             )}
             <IconButton icon={X} label="Tutup" testId="decision-modal-close" onClick={onClose} />

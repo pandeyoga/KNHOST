@@ -107,23 +107,23 @@ export function MethodNote({ th = {}, method = {} }) {
   return (
     <details data-testid="sa-method" className="section-card px-4 py-3 text-fs-13 text-kn-text">
       <summary className="flex cursor-pointer select-none items-center gap-1.5 font-semibold text-kn-action">
-        <Info size={14} aria-hidden="true" /> Dasar kelas: moving average penjualan {w} hari, peringkat persentil per satuan
+        <Info size={14} aria-hidden="true" /> Cara menentukan kelas: rata-rata penjualan {w} hari, dibandingkan antarbarang bersatuan sama
       </summary>
       <ul className="mt-2 list-disc space-y-1 pl-5" data-testid="sa-method-body">
-        <li><b>Ukuran laju jual</b> = rata-rata bergerak (moving average) qty terjual per hari selama {w} hari terakhir,
-          dalam satuan dasar produk, dari pesanan penjualan yang hidup (tanpa batal, draf, kedaluwarsa, ditolak, dan
-          tanpa pesanan sample). MA {th.trend_window_days ?? 30} hari ditampilkan untuk arah tren (naik/turun bila
+        <li><b>Ukuran laju jual</b> = rata-rata jumlah terjual per hari selama {w} hari terakhir,
+          dalam satuan dasar barang, dari pesanan penjualan yang berjalan (tanpa batal, draf, kedaluwarsa, ditolak, dan
+          tanpa pesanan sample). Rata-rata {th.trend_window_days ?? 30} hari ditampilkan untuk arah tren (naik/turun bila
           berbeda lebih dari {th.trend_band_pct ?? 10}%).</li>
-        <li><b>Peringkat</b> = persentil di antara SKU yang terjual <b>pada satuan yang sama</b> — yard, meter, dan kg
+        <li><b>Peringkat</b> = urutan di antara SKU yang terjual <b>pada satuan yang sama</b> — yard, meter, dan kg
           tidak dibandingkan. <b>Best seller</b> = {th.best_seller_pct ?? 20}% teratas, <b>Slow moving</b> = {th.slow_moving_pct ?? 20}% terbawah,
           sisanya <b>Normal</b>.</li>
-        <li><b>Tidak bergerak</b> (dead stock) = punya stok tetapi tidak terjual sama sekali dalam {w} hari.
+        <li><b>Tidak bergerak</b> = punya stok tetapi tidak terjual sama sekali dalam {w} hari.
           <b> Baru</b> = SKU berumur kurang dari {th.new_sku_age_days ?? 90} hari (sejak produk dibuat, roll pertama, atau
           penjualan pertama — mana yang paling awal); tidak diperingkat supaya tidak dinilai tidak adil.</li>
-        <li><b>Cukup untuk</b> (coverage) = stok fisik ÷ moving average harian — ditampilkan terpisah dan <b>tidak</b> menentukan
+        <li><b>Cukup untuk</b> = stok fisik dibagi rata-rata terjual per hari — ditampilkan terpisah dan <b>tidak</b> menentukan
           kelas; di atas {th.coverage_cap_days ?? 365} hari ditulis “&gt; {th.coverage_cap_days ?? 365} hari”.</li>
         <li><b>Dasar metode:</b> analisis ABC/Pareto (sebagian kecil SKU menyumbang sebagian besar penjualan) dan
-          klasifikasi FSN (Fast / Slow / Non-moving) yang baku dalam manajemen persediaan; moving average dipakai
+          pengelompokan cepat, lambat, dan tidak bergerak (FSN) yang baku dalam pengelolaan persediaan; rata-rata dipakai
           sebagai ukuran laju permintaan karena meredam lonjakan pesanan harian.</li>
         <li><b>Cakupan:</b> kelas dihitung atas seluruh SKU badan usaha; saringan gudang & kategori hanya menyaring
           tampilan.{groups.length > 0 && <> Diperingkat: {groups.map((g) => `${unitText(g.unit)} ${fmt.format(g.ranked)} SKU`).join(" · ")}.</>}
@@ -228,7 +228,7 @@ export default function StockAnalyticsView({ selectedEntity }) {
         </Kotak>
         {!valueHidden && (
           <Kotak judul="Umur persediaan" testId="sa-umur" bantuan="Dihitung dari hari sejak barang masuk gudang.">
-            {!memuat && puncakUmur === 0 ? <Pesan>Belum ada nilai persediaan untuk dihitung umurnya.</Pesan> : (
+            {memuat ? <Pesan>Memuat umur persediaan…</Pesan> : puncakUmur === 0 ? <Pesan>Belum ada nilai persediaan untuk dihitung umurnya.</Pesan> : (
               <ul className="grid gap-3">
                 {umur.map((b) => (
                   <li key={b.bucket} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-3 text-fs-13">
@@ -261,12 +261,12 @@ export default function StockAnalyticsView({ selectedEntity }) {
         filtered={saring} onReset={() => { d.setQ(""); setClassFilter("all"); }}
         empty={saring ? "Tidak ada barang sesuai kelas atau pencarian ini." : "Belum ada barang untuk dianalisis."}
         columns={[
-          { key: "product_name", header: "Barang", mobile: "title", lebar: 280, render: (r) => <span className="font-semibold">{r.product_name}</span> },
-          { key: "sku", header: "SKU", mobile: "subtitle", lebar: 230 },
+          { key: "product_name", header: "Barang", mobile: "title", lebar: 210, render: (r) => <span className="font-semibold" title={r.product_name}>{r.product_name}</span> },
+          { key: "sku", header: "SKU", mobile: "subtitle", lebar: 170, render: (r) => <span title={r.sku}>{r.sku}</span> },
           { key: "classification", header: "Kelas", mobile: "badge", render: (r) => <ClassBadge cls={r.classification} labels={labels} /> },
           { key: "on_hand", header: "Stok fisik", align: "right", render: (r) => (r.stock_out ? <span className="font-semibold text-kn-danger-text" data-testid={`sa-stockout-${r.product_id}`}>stok habis</span> : `${fmtQty(r.on_hand_qty)} ${unitText(r.unit)}`) },
           !valueHidden && { key: "value", header: "Nilai", align: "right", mobile: "amount", render: (r) => <span className="font-semibold">{rupiah(r.value)}</span> },
-          { key: "ma", header: `Terjual, rata-rata ${w} hari`, align: "right", render: lajuJual },
+          { key: "ma", header: `Terjual per hari (${w} hari)`, align: "right", render: lajuJual },
           { key: "trend", header: "Tren", render: (r) => <Tren r={r} /> },
           { key: "cover", header: "Cukup untuk", align: "right", render: (r) => cukupUntuk(r, capDays) },
         ].filter(Boolean)}

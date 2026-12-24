@@ -53,12 +53,13 @@ const CUPLIKAN = 5;
 
 const keterangan = (it) => [it.subtitle, it.meta].filter(Boolean).join(" · ");
 const kolomInbox = (semua) => [
-  { key: "title", header: "Dokumen", mobile: "title", lebar: 200, render: (it) => <span className="font-semibold">{it.title}</span> },
+  { key: "title", header: "Dokumen", mobile: "title", lebar: 180, render: (it) => <span className="font-semibold">{it.title}</span> },
   semua && { key: "kind", header: "Jenis", mobile: "badge", lebar: 130, render: (it) => KIND_META[it.kind]?.label || it.kind },
-  { key: "ket", header: "Pihak dan alasan", mobile: "subtitle", lebar: semua ? 220 : 300, render: keterangan },
+  { key: "ket", header: "Pihak dan alasan", mobile: "subtitle", lebar: semua ? 240 : 220, render: keterangan },
   { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (it) => (it.amount != null ? formatCurrency(it.amount) : null) },
-  { key: "requester", header: "Pengaju", priority: 1, lebar: 120, render: (it) => actorLabel(it.requester) },
-  { key: "butuh", header: "Pemutus", priority: 2, lebar: 110, render: (it) => butuhLabel(it) },
+  // Pengaju dan pemutus tampil saat satu jenis dipilih dan di jendela putusannya; di "Semua" tempatnya untuk jenis dan alasan.
+  !semua && { key: "requester", header: "Pengaju", priority: 1, lebar: 120, render: (it) => actorLabel(it.requester) },
+  !semua && { key: "butuh", header: "Pemutus", priority: 2, lebar: 110, render: (it) => butuhLabel(it) },
   { key: "at", header: "Menunggu", align: "right", priority: 0,
     render: (it) => { const h = hariSejak(it.at); return h === null ? null : <span className={nadaTunggu(h)}>{lamaTunggu(h)}</span>; } },
 ];
@@ -164,7 +165,7 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
             <p className="mb-3 px-2 text-fs-13 text-kn-text-2" data-testid="approval-inbox-backlog">
               <b className="text-kn-text tabular-nums" data-testid="approval-inbox-backlog-total">{backlog.total}</b> menunggu keputusan
               {elsewhere > 0 && (
-                <span className="block" data-testid="approval-inbox-backlog-elsewhere">{items.length} diputus di sini, {elsewhere} jenis lain</span>
+                <span className="block" data-testid="approval-inbox-backlog-elsewhere">{items.length} diputus di sini, {elsewhere} dari jenis lain</span>
               )}
             </p>
           )}
@@ -201,7 +202,7 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
               </ListToolbar>
               <ResponsiveTable testId="approval-inbox-table" columns={kolomInbox(tab === "all")} rows={d.pageRows} what="persetujuan"
                 rowKey={(it) => `${it.kind}-${it.id}`} rowTestId={(it) => `approval-inbox-item-${it.id}`} loading={loading}
-                activeKey={reviewItem ? `${reviewItem.kind}-${reviewItem.id}` : undefined} onRowClick={tinjau} cardFields={2}
+                activeKey={reviewItem ? `${reviewItem.kind}-${reviewItem.id}` : undefined} onRowClick={tinjau} cardFields={2} stickyActions
                 actions={(it) => (
                   <Button kecil testId={`approval-inbox-review-${it.id}`} onClick={() => tinjau(it)}>{it.openOrder ? "Buka pesanan" : "Putuskan"}</Button>
                 )}

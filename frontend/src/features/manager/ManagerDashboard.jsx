@@ -101,12 +101,12 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
         what="Analitik pesanan (tahap pesanan, pelanggan teratas, kecepatan pesanan)"
         where="Penjualan › Pesanan › Dasbor & Analitik" view="orders" label="Buka Dasbor Pesanan" />
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4">
         <Kotak judul="Isi gudang" testId="manager-dashboard-gudang" bantuan="Persen terisi = seluruh stok fisik dibanding kapasitas rak yang diisi di Struktur Gudang.">
           <ResponsiveTable testId="utilisasi-gudang" rows={utilization || []} rowKey="warehouse_id" what="gudang" loading={loading && !utilization} empty="Belum ada data gudang."
             columns={[
-              { key: "warehouse_name", header: "Gudang", mobile: "title", wrap: true, render: (w) => <span className="font-semibold">{w.warehouse_name || w.warehouse_city}</span> },
-              { key: "on_hand_qty", header: "Stok fisik", align: "right", mobile: "subtitle", wrap: true, render: (w) => formatUnitTotals(w.on_hand_by_unit, w.on_hand_qty) },
+              { key: "warehouse_name", header: "Gudang", mobile: "title", render: (w) => <span className="font-semibold">{w.warehouse_name || w.warehouse_city}</span> },
+              { key: "on_hand_qty", header: "Stok fisik", align: "right", mobile: "subtitle", render: (w) => formatUnitTotals(w.on_hand_by_unit, w.on_hand_qty) },
               { key: "total_capacity", header: "Kapasitas rak", align: "right", render: (w) => (w.total_capacity ? formatQty(w.total_capacity) : "Belum diisi") },
               { key: "utilization_pct", header: "Terisi", mobile: "badge", render: (w) => (
                 <span className="flex min-w-[110px] items-center gap-2">

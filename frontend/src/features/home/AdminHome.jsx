@@ -117,7 +117,6 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
           onClick: onNavigate ? () => onNavigate("operations") : undefined, testId: "kpi-stok-rendah" },
       ]} />
 
-      <PeriodUnlockCard onNavigate={onNavigate} />
       <OpeningCostBanner onNavigate={onNavigate} selectedEntity={selectedEntity} />
 
       <JenisMenunggu testId="admin-home-approval-backlog" rowTestId="admin-home-approval" gotoTestId="admin-home-goto-approval-inbox"
@@ -157,8 +156,11 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
         bantuan="Barang yang tersedianya di bawah titik pesan ulang; di sini yang paling mendesak saja."
         buka={{ label: "Buka saran pesan ulang", onClick: () => onNavigate?.("reorder"), testId: "admin-home-goto-reorder" }}>
         <ResponsiveTable testId="admin-home-lowstock-table" columns={KOLOM_STOK} rows={reorder} what="barang"
-          rowKey={(it, i) => it.product_id || i} loading={memuat} empty="Semua stok di atas titik pesan ulang." />
+          rowKey={(it, i) => it.product_id || i} loading={memuat} empty="Semua stok di atas titik pesan ulang."
+          footer={papanStok.count > reorder.length && <p className="pt-2 text-fs-13 text-kn-text-2">{reorder.length} yang paling mendesak dari {papanStok.count} barang.</p>} />
       </Kotak>
+
+      <PeriodUnlockCard onNavigate={onNavigate} />
     </div>
   );
 }

@@ -18,6 +18,7 @@ import SearchInput from "../../components/SearchInput";
 import { formatCurrency } from "../../utils/formatters";
 import { notifySuccess } from "../../utils/feedback";
 import { apiErrorText } from "../../utils/apiError";
+import { tanpaKode } from "../../utils/tanpaKode";
 import { useAppNav } from "../../context/AppNavContext";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import DocLink from "../documents/preview/DocLink";
@@ -41,7 +42,7 @@ export function kolomAntrean({ perms, base = "approval-inbox-other", jenis = fal
         : <span className="font-semibold">{o.number}</span>) },
     jenis && { key: "queue_label", header: "Jenis", mobile: "subtitle", lebar: 190, render: (o) => namaAntrean(o.queue_label) },
     { key: "title", header: "Keterangan", mobile: jenis ? "field" : "subtitle", lebar: 340,
-      render: (o) => [judulBaris(o.title), jenis ? "" : o.note].filter(Boolean).join(" · ") },
+      render: (o) => [judulBaris(o.title), jenis ? "" : tanpaKode(o.note)].filter(Boolean).join(" · ") },
     !jenis && { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (o) => (o.amount > 0 ? formatCurrency(o.amount) : null) },
     { key: "days_waiting", header: "Menunggu", align: "right", mobile: "badge",
       render: (o) => <span className={nadaTunggu(o.days_waiting)}>{lamaTunggu(o.days_waiting)}</span> },

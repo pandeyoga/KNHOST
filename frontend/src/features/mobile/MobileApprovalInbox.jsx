@@ -85,7 +85,7 @@ function Keterangan({ b }) {
   }
   return (
     <div className="kn-hp-support grid gap-1">
-      {b.nomor && <p><NoBreakNumbers text={b.nomor} /></p>}
+      <p className="text-kn-text">{b.judul}{b.nomor && <>, <NoBreakNumbers text={b.nomor} /></>}</p>
       {b.alasan && <p>{b.alasan}</p>}
       {b.tertahan && <p className="text-kn-warning-text">{b.tertahan}</p>}
     </div>

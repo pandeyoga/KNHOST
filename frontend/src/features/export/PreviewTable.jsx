@@ -18,12 +18,14 @@ export default function PreviewTable({ data, datasetId = "", scopeText = "", loa
   if (!data && !loading) return null;
   const kolom = (data?.columns || []).map((c, i) => ({ key: c.key, header: c.label, align: ["money", "number"].includes(c.type) ? "right" : undefined,
     mobile: i === 0 ? "title" : undefined, render: (r) => cell(c, r[c.key]) }));
+  // Server menulis pilihan bawaan dalam tanda kurung ("(semua tanggal)"); yang disebut hanya yang dipilih sendiri.
+  const ikut = [["Saringan", data?.filter_text], ["Periode", data?.date_text], ["Urutan", data?.sort_text]].filter(([, t]) => t && !/^\(.*\)$/.test(t)).map(([n, t]) => `${n}: ${t}`);
   return (
     <div data-testid="export-preview">
       {data && (
         <div className="mb-2 text-fs-13 text-kn-text-2">
           <p className="text-kn-text"><span data-testid="export-preview-total"><b>{fmt.format(data.total)}</b> baris akan diunduh</span>, contoh {data.shown} baris di bawah. {data.grain}.</p>
-          <p data-testid="export-preview-filter">Saringan: {data.filter_text} · Periode: {data.date_text} · Urutan: {data.sort_text}</p>
+          {ikut.length > 0 && <p data-testid="export-preview-filter">{ikut.join(" · ")}</p>}
           {/* G5-52 — cakupan baris disebut (angka bisa beda dari layar lain yang hanya badan usaha aktif / tanpa pesanan sampel). */}
           {scopeText && <p data-testid="export-preview-scope">Cakupan: {scopeText}{datasetId === "sales_orders" ? ", termasuk pesanan sampel dan batal" : ""}</p>}
         </div>

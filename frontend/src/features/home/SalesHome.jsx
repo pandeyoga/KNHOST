@@ -20,7 +20,7 @@ import { selectWaitingBoards } from "../../config/waitingBoards";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { apiErrorText } from "../../utils/apiError";
 import { docStatusLabel } from "../../utils/docStatus";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatPct, formatPeriod, formatQty } from "../../utils/formatters";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { MODE_TANPA_MESIN } from "../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
 import MyIncentiveCard from "../incentive/MyIncentiveCard";
@@ -104,7 +104,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
   const comm = data?.commission || {};
   const target = data?.target || {};
   const kpi = data?.kpi || {};
-  const history = (data?.history || []).map((h) => ({ period: (h.period || "").slice(5), incentive: h.total_incentive ?? h.commission ?? 0 }));
+  const history = (data?.history || []).map((h) => ({ period: formatPeriod(h.period, { short: true }), incentive: h.total_incentive ?? h.commission ?? 0 }));
   const boardsUnreadable = !loading && (!data || !!error);
   const boards = selectWaitingBoards(data, boardsUnreadable);
   const pelanggan = useDaftarLokal(data?.customers || [], ["name"], { pageSize: 10 });
@@ -119,7 +119,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
 
       <MetricRow testId="sales-home-kpis" items={[
         { label: "Pesanan bulan ini", value: angka(memuat, formatCurrency(kpi.total_sales || 0)), icon: Banknote, testId: "kpi-penjualan-mtd",
-          hint: memuat ? "" : target.sales_amount ? `${target.sales_pct || 0}% dari target ${formatCurrency(target.sales_amount)}` : `${kpi.orders_count || 0} pesanan` },
+          hint: memuat ? "" : target.sales_amount ? `${formatPct(target.sales_pct || 0, 2, { trim: true })} dari target ${formatCurrency(target.sales_amount)}` : `${kpi.orders_count || 0} pesanan` },
         { label: "Tertagih", value: angka(memuat, formatCurrency(kpi.total_collected || 0)), icon: ArrowUpRight, testId: "kpi-tertagih",
           hint: memuat ? "" : `${formatQty(Math.round((kpi.collection_rate || 0) * 1000) / 10)}% dari pesanan` },
         { label: "Belum lunas", value: angka(memuat, formatCurrency(kpi.ar_outstanding || 0)), icon: Receipt, testId: "kpi-belum-lunas",
@@ -156,7 +156,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
           <div className="mb-3 grid gap-1.5">
             <p className="flex flex-wrap justify-between gap-x-3 text-fs-13 text-kn-text-2">
               <span>Tertagih <b className="tabular-nums text-kn-text">{formatCurrency(kpi.total_collected || 0)}</b> dari target {formatCurrency(target.amount || 0)}</span>
-              <b className="tabular-nums text-kn-text">{target.achievement_pct || 0}%</b>
+              <b className="tabular-nums text-kn-text">{formatPct(target.achievement_pct || 0, 2, { trim: true })}</b>
             </p>
             <BilahMaju persen={target.achievement_pct || 0} />
           </div>

@@ -836,6 +836,7 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 .link-card-readonly .link-card-icon { color: #8E8E93; }
 @media (max-width: 640px) {
   .link-card { flex-wrap: wrap; }
+  .link-card-text { flex-basis: 200px; min-width: 200px; }
   .link-card-open { margin-left: auto; }
 }
 

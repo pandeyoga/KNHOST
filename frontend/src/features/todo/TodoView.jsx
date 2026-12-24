@@ -88,9 +88,9 @@ export default function TodoView({ currentUser, selectedEntity, focusDoc, onClea
       render: (t) => <span className="font-semibold" title={t.title} data-testid={`todo-open-${t.id}`}>{t.title}</span> },
     { ...orangKolom, mobile: "subtitle", lebar: 180 },
     { key: "due_date", header: "Tenggat", render: (t) => (
-      <span className="inline-flex items-center gap-2">
+      <span className={`inline-flex items-center gap-1.5 ${t.lewat_tenggat ? "font-semibold text-kn-danger-text" : ""}`}>
         {t.due_date ? formatDate(t.due_date) : null}
-        {t.lewat_tenggat && <StatusBadge tone="danger" label="Lewat tenggat" testId={`todo-lewat-${t.id}`} />}
+        {t.lewat_tenggat && <span data-testid={`todo-lewat-${t.id}`} title="Tenggatnya sudah lewat">(lewat)</span>}
       </span>) },
     { key: "priority", header: "Prioritas", render: (t) => PRIORITAS.find((p) => p.value === t.priority)?.label || t.priority },
     { key: "source", header: "Asal", render: (t) => (t.source === "berulang" ? "Berulang" : "Dibuat manual") },
