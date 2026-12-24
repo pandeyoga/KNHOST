@@ -644,7 +644,9 @@ async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: st
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "entity_id": 1, "number": 1}))
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
+    ctx = await entity_ctx(request)
+    await pastikan_akses(order, "sales_orders", ctx)
+    warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id, aksi="mengirim barang dari gudang ini") or ""
     from services import loading_check_service as lc
     await lc.dispatch_guard(order_id, warehouse_id)
     from services.shipment_service import dispatch_order_batch as _batch
@@ -660,20 +662,43 @@ from services import loading_check_service as _lc
 from services import rfid_print_service as _rps
 
 
-async def _gudang_muat(ctx: Any, warehouse_id: Optional[str] = None, session_id: str = "") -> None:
-    """G3-A — cek muat pesanan PT mana pun, sepanjang gudang muatnya gudang tempat kerja petugas."""
-    from services.lingkup_gudang import wajib_di_gudang
+async def _gudang_muat(ctx: Any, warehouse_id: Optional[str] = None, session_id: str = "", *, order_id: str = "",
+                       aksi: str = "memeriksa muatan di gudang ini") -> Optional[str]:
+    """G3-A — cek muat pesanan PT mana pun, sepanjang gudang muatnya gudang tempat kerja petugas. Mengembalikan gudang
+    muatnya. Gudang tidak disebut (atau sesi lama tanpa gudang) → dicari dari tempat barang pesanannya: satu gudang
+    kerjanya = itu; beberapa = diminta memilih; tidak ada = ditolak. Akun tanpa batas gudang: apa adanya."""
+    from services.lingkup_gudang import lingkup_gudang, wajib_di_gudang
+    sesi: Dict[str, Any] = {}
     if session_id:
-        sesi = await db.rfid_verify_sessions.find_one({"id": session_id}, {"_id": 0, "warehouse_id": 1}) or {}
-        warehouse_id = sesi.get("warehouse_id")
-    await wajib_di_gudang(ctx, warehouse_id, "memeriksa muatan di gudang ini")
+        sesi = await db.rfid_verify_sessions.find_one({"id": session_id}, {"_id": 0, "warehouse_id": 1, "order_id": 1}) or {}
+        warehouse_id, order_id = sesi.get("warehouse_id"), sesi.get("order_id") or ""
+    ids = await lingkup_gudang(ctx)
+    if warehouse_id or ids is None or not order_id:
+        await wajib_di_gudang(ctx, warehouse_id, aksi)
+        return warehouse_id or None
+    from routers.wms import TERMINAL_STATUSES
+    tempat = {r.get("warehouse_id") for r in await _lc._expected_rolls(order_id)} \
+        | set(await db.wms_tasks.distinct("warehouse_id", {"order_id": order_id, "flow_type": "outbound",
+                                                           "status": {"$nin": sorted(TERMINAL_STATUSES)}}))
+    tempat.discard(None)
+    kerja = sorted(tempat & set(ids))
+    if not kerja or (sesi and tempat - set(ids)):   # sesi lama tanpa gudang memutus seluruh pesanan
+        raise HTTPException(status_code=403, detail="Barang pesanan ini tidak ada di gudang tempat Anda bekerja." if not kerja
+                            else "Cek muat ini mencakup barang di gudang lain. Minta kepala gudang menyelesaikannya.")
+    if len(kerja) > 1 and not sesi:
+        raise HTTPException(status_code=400, detail="Barang pesanan ini ada di beberapa gudang Anda. Pilih gudang muatnya dulu.")
+    return kerja[0] if not sesi else None
 
 
 @router.post("/outbound/so/{order_id}/loading-check/start")
 async def start_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None) -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
-    await _gudang_muat(ctx, warehouse_id)
+    so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
+    if not so:
+        raise HTTPException(status_code=404, detail="SO tidak ditemukan")
+    await pastikan_akses(so, "sales_orders", ctx)
+    warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id)
     sess = await _lc.start(order_id, _resolve_scope_ids(ctx, None), actor["name"], warehouse_id)
     await audit(actor["name"], "loading_check_started", "sales_order", order_id,
                 {"session_id": sess["id"], "expected": len(sess.get("expected", [])),
@@ -734,10 +759,10 @@ async def override_loading_check(order_id: str, payload: Dict[str, Any], request
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not so:
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
-    await pastikan_akses(so, "sales_orders", await entity_ctx(request))
-    await _gudang_muat(await entity_ctx(request), payload.get("warehouse_id") or None)
-    lc = await _lc.override(order_id, str(payload.get("reason") or ""), actor["name"],
-                            payload.get("warehouse_id") or None)
+    ctx = await entity_ctx(request)
+    await pastikan_akses(so, "sales_orders", ctx)
+    warehouse_id = await _gudang_muat(ctx, payload.get("warehouse_id") or None, order_id=order_id)
+    lc = await _lc.override(order_id, str(payload.get("reason") or ""), actor["name"], warehouse_id)
     await audit(actor["name"], "loading_check_override", "sales_order", order_id,
                 {"reason": lc["reason"], "rolls": len(lc["manifest"])}, reason=lc["reason"])
     return lc
@@ -752,8 +777,8 @@ async def simulate_tags_for_order(order_id: str, payload: Dict[str, Any], reques
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     ctx = await entity_ctx(request)
     await pastikan_akses(so, "sales_orders", ctx)
-    await _gudang_muat(ctx, (payload or {}).get("warehouse_id") or None)
-    out = await _lc.simulate_tags(order_id, (payload or {}).get("warehouse_id") or None, _resolve_scope_ids(ctx), actor["name"])
+    warehouse_id = await _gudang_muat(ctx, (payload or {}).get("warehouse_id") or None, order_id=order_id)
+    out = await _lc.simulate_tags(order_id, warehouse_id, _resolve_scope_ids(ctx), actor["name"])
     if out["count"]:
         await audit(actor["name"], "rfid_simulated_tags", "sales_order", order_id,
                     {"rolls": [m["roll_no"] for m in out["created"]], "warehouse_id": out["warehouse_id"]},
