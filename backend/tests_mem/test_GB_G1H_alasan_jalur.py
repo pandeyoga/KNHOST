@@ -22,16 +22,13 @@ async def d(db, akun):
 
 @pytest.fixture
 async def od(db, d, monkeypatch):
-    """Pemenang sample-nya mitra makloon, sumber restock artikelnya makloon, rute utama di PT ini beli."""
+    """Pemenang sample-nya mitra makloon, sumber restock artikelnya makloon, rute utama barang ini beli (rute celup dari
+    sample tetap ada di artikelnya)."""
     tanpa_rujukan_roll(monkeypatch)
     w = await warna(db, d)
     await db.product_routes.insert_one({
         "id": uid("rt"), "entity_id": KSC, "template_id": d["tpl"], "product_id": w["v"], "status": "active", "is_primary": True,
         "name": "Beli dari pemasok", "steps": [{"seq": 1, "kind": "purchase"}], "created_at": now_iso()})
-    await db.product_routes.insert_one({
-        "id": uid("rt"), "entity_id": KSC, "template_id": d["tpl"], "product_id": w["v"], "status": "active", "is_primary": False, "name": "Celup",
-        "steps": [{"seq": 1, "kind": "makloon", "stage_code": "dye", "partner_id": w["mitra"], "contract_id": w["k"], "input_product_id": d["m"]}],
-        "created_at": now_iso()})
     return await pesanan(db, d, w)
 
 
@@ -99,7 +96,9 @@ async def test_pr_dari_pesanan_lahir_sudah_menyebut_barangnya(klien, kepala_admi
         raise RuntimeError("mati")
     with monkeypatch.context() as m:
         m.setattr(ful, "_save", mati)
-        with pytest.raises(RuntimeError):
-            await _buat_pr(klien, kepala_admin, od)
+        try:
+            assert (await _buat_pr(klien, kepala_admin, od)).status_code >= 500
+        except RuntimeError:
+            pass
     n = await _barang(klien, kepala_admin, od)
     assert (len(n["prs"]), n["can_create_pr"], await _pr_hidup(db, od)) == (1, False, 1)

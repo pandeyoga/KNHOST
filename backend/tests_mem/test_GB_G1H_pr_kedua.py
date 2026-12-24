@@ -178,6 +178,16 @@ async def test_dua_pr_digabung_satu_po(klien, kepala_admin, db, d):  # noqa: F81
     assert (n["prs"], n["belum_diminta"]) == ([], 100)
 
 
+async def test_pr_pesanan_lain_ber_sku_sama_tidak_dihitung(klien, kepala_admin, db, d):  # noqa: F811
+    """Pesanan ulang memakai SKU khusus yang sama: PR pesanan pertama bukan milik pesanan kedua."""
+    od, v = await _pesanan(klien, kepala_admin, db, d)
+    await db.purchase_requisitions.insert_one({"id": f"pr_{v}", "number": "PR-LAIN", "status": "approved", "source": "special_order", "entity_id": KSC,
+                                               "source_ref_id": "sord_lain", "source_item_key": "soi_lain", "created_at": "2026-11-01T00:00:00+00:00",
+                                               "items": [{"line_no": 1, "product_id": v, "quantity": 60, "unit": "yard", "fulfillment_mode": "purchase"}]})
+    n = await _barang(klien, kepala_admin, od)
+    assert (n["prs"], n["belum_diminta"], n["lebih"]) == ([], 100, 0)
+
+
 async def test_alasan_satu_pr_tidak_dipakai_pr_lain(klien, kepala_admin, db, d):  # noqa: F811
     """Yang beralasan hanya PR 25 yard; PR lama 100 yard tetap ditanya seluruhnya, dan PR 25 yard tidak ditanya dua kali."""
     od, v = await _pesanan(klien, kepala_admin, db, d)

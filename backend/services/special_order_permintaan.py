@@ -74,7 +74,9 @@ def baris_barang(od: Dict[str, Any], n: Dict[str, Any], pr: Dict[str, Any]) -> L
     sama = [it for it in semua if n["product_id"] and it.get("product_id") == n["product_id"]]
     if kunci.endswith("#retired"):
         return []
-    if pr.get("source") == "special_order" and pr.get("source_ref_id") == od["id"]:
+    if pr.get("source") == "special_order" and pr.get("source_ref_id"):
+        if pr["source_ref_id"] != od["id"]:   # pesanan lain yang memesan SKU yang sama
+            return []
         if kunci:
             return (sama or semua) if kunci == n["key"] else []
         return sama or (semua if len(od.get("items") or []) <= 1 else [])   # PR lama belum mencatat barangnya
