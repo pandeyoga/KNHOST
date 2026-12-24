@@ -80,6 +80,13 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des, nama kota di dasbor penjualan dan Tanya KN diseragamkan ("Kota Bandung" dan "Bandung" satu baris). Jakarta Pusat, Barat,
   dan seterusnya terbaca Jakarta, sama dengan pilihan kota saat memilih stok.
 
+- 24 Des, layar akuntansi, pajak, dan SDM: Konsolidasi tidak menulis "Total Beban" karena HPP dan beban operasional sudah tampil;
+  setoran gaji diurutkan belum disetor, siap dibayar, setoran per masa, rekap setahun; KPI bisa diberi arah "makin kecil makin baik"
+  tanpa mengubah skor lama. Faktur Keluaran dan Masukan sementara diunduh sebagai CSV.
+
+- 24 Des, formulir karyawan: isian yang tersembunyi bagi penggunanya tidak ikut disimpan kosong. NIK mengikuti izin data pribadi yang
+  sama dengan NPWP dan rekening.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
