@@ -14,6 +14,7 @@ belum jalan dibatalkan, baris dikeluarkan dari SO, total dihitung ulang dengan m
 from typing import Any, Dict
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso
 from services import config_service
 from services.tax_config_service import potret_dokumen
@@ -177,9 +178,9 @@ async def _keluarkan(order: Dict[str, Any], n: Dict[str, Any], who: str) -> None
     for wid, eid in {(w, e) for _, _, w, e in n["roll"]}:
         await rebuild_balance(pid, wid, eid)
     sebab = "Baris SO dibatalkan (item Pesanan Khusus batal)"
-    await db.wms_tasks.update_many(
+    await pintu_status.tulis_banyak("wms_tasks",
         {"order_id": oid, "product_id": pid, "flow_type": "outbound", "status": {"$nin": list(MOVING_DONE)}},
-        {"$set": {"status": "cancelled", "cancel_reason": sebab, "cancelled_by": who, "updated_at": stamp}})
+        {"$set": {"status": "cancelled", "cancel_reason": sebab, "cancelled_by": who, "updated_at": stamp}}, aktor=who, catatan=sebab)
     ditutup = await db.wms_tasks.count_documents({"order_id": oid, "product_id": pid, "status": "cancelled",
                                                   "cancel_reason": sebab, "updated_at": stamp})
     rest = [i for i in order.get("items") or [] if i.get("special_order_item_id") != n["item"]]

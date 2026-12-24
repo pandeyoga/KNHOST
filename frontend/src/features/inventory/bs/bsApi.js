@@ -60,12 +60,6 @@ export async function cariRoll(kode) {
   return r.data;
 }
 
-/** Antrean printer label gudang untuk roll/karung terpilih. */
-export async function cetakLabel(rollIds, source = "stok_bs") {
-  const r = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: rollIds, kind: "qr_label", source });
-  return r.data;
-}
-
 // ── BSK-T11 — Jual BS (Pesanan BS) dan Penghapusan ───────────────────────────────────────────────────────────────
 export const HAPUS_ENDPOINT = "/bs/penghapusan";
 export const HAPUS_STATUS_OPSI = [

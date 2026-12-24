@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from db import db
+from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import from_cents, new_id, now_iso, parse_decimal, safe_doc, rupiah
 from services import stock_bucket_service as sb
@@ -2324,12 +2325,12 @@ async def cancel_partial_receipt(mko_id: str, seq: int, grn_id: str, reason: str
          "$push": {"steps.$.cancelled_partials": gone, "timeline": tl}, "$set": {"updated_at": at}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Langkah sedang diproses / sudah berubah — muat ulang lalu coba lagi.")
-    await db.goods_receipts.update_one(
+    await pintu_status.tulis("goods_receipts",
         {"id": grn_id, "status": "closed"},
         {"$set": {"status": "cancelled", "cancel_reason": reason, "updated_at": at,
                   "mko_partial_cancelled": {"at": at, "by": actor.get("name", ""), "reason": reason,
                                             "mko_id": mko_id, "step_seq": seq}},
-         "$inc": {"version": 1}})
+         "$inc": {"version": 1}}, aktor=actor, catatan=reason)
     return safe_doc(await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}))
 
 
@@ -2720,7 +2721,7 @@ async def set_step_partner(mko_id: str, seq: int, *, makloon_id: str, contract_i
     old_status = order.get("status")
     note = f"Langkah {seq}: mitra {mk.get('name')}" + (f" · kontrak {patch['contract_number']}"
                                                          if patch["contract_number"] else "") + f" oleh {actor_name}"
-    res = await db.makloon_orders.update_one(
+    res = await pintu_status.tulis("makloon_orders",
         {"id": mko_id, "saga_lock": {"$exists": False}, "steps": {"$elemMatch": {"seq": int(seq), "status": "pending"}}},
         {"$set": {"steps": order["steps"], "costing": order.get("costing"), "status": old_status,
                   "planned_service_cost": order["planned_service_cost"], "updated_at": now_iso()},

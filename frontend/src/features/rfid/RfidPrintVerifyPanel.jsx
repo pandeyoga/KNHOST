@@ -29,6 +29,7 @@ import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import PrintRfidDialog from "./PrintRfidDialog";   // Paket A — konfirmasi sebelum job dibuat
+import { KirimLabelQrModal } from "./KirimLabelQr";
 import JobProgressHeader from "./JobProgressHeader";
 import { askReason } from "../../services/confirmService";
 import { canCurrent } from "../../config/roles";
@@ -174,15 +175,12 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   // KODE perbaikan (i) — roll "kode berubah" berlabel QR saja: label QR kode baru lewat antrean printer (tanpa chip)
   const qrKodeIds = new Set(tagged.filter((r) => r.print_state === "kode_berubah" && r.label_jenis === "qr").map((r) => r.id));
   const qrKodeSel = selected.filter((id) => qrKodeIds.has(id));
-  const printQr = async () => {
-    setBusy(true); setError("");
-    try {
-      const { data } = await axios.post(`${API}/rfid/print-jobs`, { roll_ids: qrKodeSel, kind: "qr_label",
-        source: printSource(qrKodeSel, allCand) });
-      flash(queuedLabelText(data, " label QR kode baru menunggu printer — tempel menimpa label lama."));
-      setSelected((s) => s.filter((id) => !qrKodeIds.has(id))); await load();
-      onChanged && onChanged();
-    } catch (e) { fail(e, "Gagal membuat job label QR"); } finally { setBusy(false); }
+  const [kirimQr, setKirimQr] = useState(false);   // G3-B — printer tujuannya dipilih dulu, sama dengan label RFID
+  const labelQrTerkirim = async (data) => {
+    setKirimQr(false);
+    flash(queuedLabelText(data, " label QR kode baru menunggu printer. Tempel menimpa label lama."));
+    setSelected((s) => s.filter((id) => !qrKodeIds.has(id))); await load();
+    onChanged && onChanged();
   };
   const onJobCreated = async (job) => {
     // KODE Task 8 — roll "kode berubah" ikut dicetak: job "Ganti tag" (EPC baru) terpisah disebut juga
@@ -325,7 +323,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
                 <span className="flex items-center gap-1"><Tag size={12} /> Ganti tag (EPC baru) ({selected.length})</span>
               </button>)}
             {qrKodeIds.size > 0 && (
-              <button data-testid="rfid-print-qr-kode" disabled={busy || qrKodeSel.length === 0} onClick={printQr}
+              <button data-testid="rfid-print-qr-kode" disabled={busy || qrKodeSel.length === 0} onClick={() => { setError(""); setKirimQr(true); }}
                 className="secondary-button text-[11px]"
                 title="Roll berlabel QR saja yang kode produknya berubah: label QR berkode baru (tanpa chip) lewat antrean printer">
                 <span className="flex items-center gap-1"><Printer size={12} /> Cetak ulang label QR ({qrKodeSel.length})</span>
@@ -459,6 +457,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
         onCreated={onJobCreated} />}
       {retagOpen && <PrintRfidDialog mode="retag" rollIds={selected} title="Ganti tag (EPC baru)" defaultReason={retagReason}
         onClose={() => setRetagOpen(false)} onCreated={onJobCreated} />}
+
+      {kirimQr && <KirimLabelQrModal rolls={qrKodeSel.map((id) => byId.get(id))} source={printSource(qrKodeSel, allCand)} onClose={() => setKirimQr(false)} onSent={labelQrTerkirim} />}
 
       {/* Detail job aktif + verifikasi — pop-up (INV-UI-08), bukan saudara di bawah daftar. */}
       {activeJob && (

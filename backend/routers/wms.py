@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request, Response
 from pymongo import ReturnDocument
 from db import db
+from services import pintu_status
 from dependencies import has_permission, require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_work_scope, assert_entity_access
@@ -31,7 +32,7 @@ async def list_tasks(request: Request, response: Response, line: str = "", entit
     """FIX-5 (B3b LST-01) — tugas AKTIF s.d. 2.000 + riwayat selesai 200 terbaru (aturan lama KN-E50) — kini
     jumlah sungguhan di header `X-Total-Count` (aktif + selesai) dan `X-Truncated` bila TUGAS AKTIF terpotong.
 
-    G3-A — `jenis` (inbound | outbound | sample_cut, dipakai HP gudang) = hanya tugas AKTIF jenis itu, membawa tanggal
+    G3-A — `jenis` (inbound | outbound | sample_cut | keluar, dipakai HP gudang) = hanya tugas AKTIF jenis itu, membawa tanggal
     kirim/datang, kota, dan pengantarnya, dengan saringan pekerjaan yang sama seperti layar komputer."""
     actor = await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
@@ -335,9 +336,8 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
     # Sesi 13 — CAS: status harus masih sama seperti saat dibaca; klik ganda → 409.
     from services.kunci_pesanan import kunci_pesanan   # G6-B — menunggu koreksi pesanan yang sedang ditulis
     async with kunci_pesanan((task.get("order_id") or "") if task["flow_type"] == "outbound" else "", "tugas gudang"):
-        updated = await db.wms_tasks.find_one_and_update(
-            {"id": task_id, "status": status}, {"$set": update_data},
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER
+        updated = await pintu_status.ambil("wms_tasks",
+            {"id": task_id, "status": status}, {"$set": update_data}, aktor=actor
         )
     if not updated:
         raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
