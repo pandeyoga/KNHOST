@@ -52,4 +52,4 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 | Kontrak pemasok lama | Bolehkah salinan catatan internal di kontrak pemasok lama dibersihkan? | Data lama dibiarkan; kontrak baru tidak menyalinnya lagi |
 | Batas rupiah harga khusus | Apakah harga khusus bernilai besar juga harus disetujui Admin, seperti koreksi pesanan? | Sama seperti hari ini: cukup izin menyetujui harga khusus |
 | Data produksi | Menghitung data yang telanjur salah (D19) | Kueri baca disiapkan, dijalankan pemilik |
-- Lokasi pada akun QC dan MD Quality: apakah membatasi gudang yang boleh mereka periksa? Bawaan: tidak membatasi, seperti hari ini.
+| Lokasi akun QC dan MD Quality | Apakah lokasi pada akun membatasi gudang yang boleh mereka periksa? | Tidak membatasi, sama seperti hari ini |
