@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx, guard_doc, resolve_requested_entity, scope_value
+from entity_scope import assert_entity_access, entity_ctx, guard_doc, pt_dokumen, resolve_requested_entity, scope_value
 from services.owner_scope import klausa_pemilik   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 
 _SOURCE_COLL = {"sales_order": "sales_orders"}
@@ -277,7 +277,8 @@ async def list_penalties(request: Request, entity_id: str = Query(""), status: s
     ctx = await entity_ctx(request)
     scope = scope_value(ctx, entity_id or None)
     pemilik = await klausa_pemilik(ctx.user, "penalties")
-    rows = await penalties.list_penalties(entity_id=scope, status=status, doc_id=doc_id, q=q, limit=limit,
+    pt_baris = scope_value(ctx, pt_dokumen(entity_id, doc_id))   # nota satu dokumen: PT-nya ikut dokumen
+    rows = await penalties.list_penalties(entity_id=pt_baris, status=status, doc_id=doc_id, q=q, limit=limit,
                                           customer_id=customer_id, pemilik=pemilik)
     return {"count": len(rows), "items": rows, "entity_id": ctx.active_entity_id,
             "stats": await penalties.stats(scope, pemilik)}

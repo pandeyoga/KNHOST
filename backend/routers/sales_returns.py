@@ -10,7 +10,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, require_any_permission, audit, has_permission
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
-from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
+from entity_scope import entity_ctx, pt_dokumen, resolve_list_scope, resolve_scope_ids
 from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
                      ReturnInspectComplete, SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
@@ -140,7 +140,7 @@ async def list_credit_notes(
     q: Dict = {}
     if customer_id: q["customer_id"] = customer_id
     if return_id:   q["return_id"] = return_id
-    q = await owner_scope.saring_daftar("credit_notes", q, ctx, entity_id)
+    q = await owner_scope.saring_daftar("credit_notes", q, ctx, pt_dokumen(entity_id, return_id))
     docs = await db.credit_notes.find(q, sort=[("created_at", -1)]).to_list(500)
     # PK-32 — status kosakata baru untuk data lama (`offset` = posted; tanpa `kind`/`source` = nota kredit sumbernya)
     from services.credit_note_service import normalize
@@ -1063,7 +1063,7 @@ async def return_chain(doc_id: str, request: Request) -> Dict[str, Any]:
     if akar:
         await owner_scope.pagari_dokumen(user, "sales_returns", akar)
     try:
-        return await _chain.chain(doc_id, viewer_entity_ids=resolve_scope_ids(ctx),
+        return await _chain.chain(doc_id, viewer_entity_ids=resolve_scope_ids(ctx, "all"),   # PT penugasan pembaca
                                   cross_entity=bool(ctx.is_cross_entity))
     except _chain.ChainForbidden as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

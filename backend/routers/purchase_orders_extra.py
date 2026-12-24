@@ -172,7 +172,7 @@ async def get_close_settlement(po_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "purchase_order", "view")
     from entity_scope import resolve_scope_ids
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
-    if not po or po.get("entity_id") not in resolve_scope_ids(await entity_ctx(request), None):
+    if not po or po.get("entity_id") not in resolve_scope_ids(await entity_ctx(request), "all"):
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
     from services import po_close_settlement_service as _pcs
     return {"current": await _pcs.build(po), "at_close": po.get("close_settlement")}
@@ -182,9 +182,9 @@ async def get_close_settlement(po_id: str, request: Request) -> Dict[str, Any]:
 async def list_po_variance_tasks(request: Request, status: str = "open", po_id: str = "") -> List[Dict[str, Any]]:
     """W2-REQ-06 — tugas keputusan selisih penerimaan PO (MD penanggung jawab)."""
     await require_permission(request, "purchase_order", "view")
-    from entity_scope import resolve_scope_ids
+    from entity_scope import pt_dokumen, resolve_scope_ids
     from services import po_variance_task_service as pvt
-    return await pvt.list_tasks(resolve_scope_ids(await entity_ctx(request), None), status, po_id)
+    return await pvt.list_tasks(resolve_scope_ids(await entity_ctx(request), pt_dokumen(None, po_id)), status, po_id)
 
 
 @router.post("/po-variance-tasks/{task_id}/decide")

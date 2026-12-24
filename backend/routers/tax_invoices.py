@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from db import db
 from dependencies import require_permission, audit
 from core_utils import safe_doc
-from entity_scope import entity_ctx, guard_doc, resolve_scope_ids
+from entity_scope import entity_ctx, guard_doc, pt_dokumen, resolve_scope_ids
 from schemas import (
     TaxInvoiceCreate, TaxInvoiceNsfpUpdate, TaxInvoiceReplace, TaxInvoiceCancel,
     TaxInvoiceIssueDraft, TaxInvoiceDiscard, TaxDraftRebuild,
@@ -45,7 +45,7 @@ async def list_tax_invoices(request: Request, order_id: str = None,
         query["doc_kind"] = "retur"
     elif doc_kind == "faktur":
         query["doc_kind"] = {"$ne": "retur"}
-    query = await owner_scope.saring_daftar("tax_invoices", query, ctx, entity_id)
+    query = await owner_scope.saring_daftar("tax_invoices", query, ctx, pt_dokumen(entity_id, order_id))
     return await db.tax_invoices.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
 
 

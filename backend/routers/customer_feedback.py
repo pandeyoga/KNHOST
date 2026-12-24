@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, require_permission
-from entity_scope import entity_ctx, guard_doc
+from entity_scope import entity_ctx, guard_doc, pt_dokumen
 from services import customer_feedback_service as svc
 from services import owner_scope   # G1-E — PT + cakupan pemilik (toko & pesanan sendiri) satu pintu
 
@@ -57,7 +57,7 @@ async def list_feedback(request: Request, entity_id: Optional[str] = Query(None)
                         customer_id: str = Query(""), assignee_id: str = Query("")) -> Dict[str, Any]:
     await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
-    scope = await owner_scope.saring_daftar(svc.COLL, {}, ctx, entity_id)
+    scope = await owner_scope.saring_daftar(svc.COLL, {}, ctx, pt_dokumen(entity_id, order_id))
     rows = await svc.list_feedback(scope, order_id=order_id, status=status,
                                    customer_id=customer_id, assignee_id=assignee_id)
     return {"count": len(rows), "items": rows}

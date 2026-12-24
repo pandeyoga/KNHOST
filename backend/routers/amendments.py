@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from dependencies import audit, require_permission
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from entity_scope import entity_ctx, guard_doc
+from entity_scope import entity_ctx, guard_doc, pt_dokumen
 from services import owner_scope   # G1-E — PT + cakupan pemilik (pesanan sendiri) satu pintu
 from schemas_amendment import (AmendmentDecisionIn, AmendmentPreviewIn, AmendmentProposeIn,
                                AmendmentReasonIn)
@@ -108,7 +108,8 @@ async def list_amendments(request: Request, status: str = "", doc_type: str = ""
                           limit: int = 200) -> List[Dict[str, Any]]:
     await require_permission(request, "finance_amendment", "propose")
     ctx = await entity_ctx(request)
-    flt: Dict[str, Any] = await owner_scope.saring_daftar("doc_amendments", {}, ctx, entity_id)
+    flt: Dict[str, Any] = await owner_scope.saring_daftar("doc_amendments", {}, ctx,
+                                                         pt_dokumen(entity_id, doc_id))
     for key, val in (("status", status), ("doc_type", doc_type), ("doc_id", doc_id)):
         if val:
             flt[key] = val
@@ -127,7 +128,8 @@ async def summary(request: Request, entity_id: Optional[str] = None) -> Dict[str
 async def by_document(doc_type: str, doc_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "finance_amendment", "propose")
     await _guard_doc(request, actor, doc_type, doc_id)
-    flt = await owner_scope.saring_daftar("doc_amendments", {}, await entity_ctx(request))
+    # Dokumennya sudah diketahui: riwayatnya dibaca di semua PT penugasan, bukan hanya PT aktif.
+    flt = await owner_scope.saring_daftar("doc_amendments", {}, await entity_ctx(request), "all")
     rows = await amd_svc.list_amendments({**flt, "doc_type": doc_type, "doc_id": doc_id}, 200)
     return {"amendments": [_clean(r) for r in rows],
             "notes": await amd_svc.notes_for_order(doc_id)}

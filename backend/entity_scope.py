@@ -788,6 +788,15 @@ def resolve_scope_ids(ctx: EntityContext, entity_id_param: Optional[str] = None)
     return [ctx.active_entity_id]
 
 
+def pt_dokumen(entity_id_param: Optional[str], *doc_ids: Optional[str]) -> Optional[str]:
+    """G1-E — PT untuk riwayat SATU dokumen (koreksi, faktur, nota, umpan balik … atas pesanan/retur/PO yang disebut).
+
+    Dokumennya sudah diketahui, jadi PT-nya ikut dokumen itu, bukan bilah PT: tanpa ini riwayat pesanan yang dibuka dari
+    kabar atau pencarian tampil KOSONG begitu PT aktif bukan PT pesanannya. Pagarnya tetap penugasan
+    (`allowed_entity_ids`). `entity_id` yang diminta eksplisit menang; tanpa dokumen → PT aktif seperti biasa."""
+    return entity_id_param or ("all" if any(doc_ids) else None)
+
+
 # ─── FASE E-0 — helper baru ──────────────────────────────────────────────────
 def resolve_list_scope_inherit(collection: str, query: Optional[Dict[str, Any]],
                               ctx: EntityContext,
