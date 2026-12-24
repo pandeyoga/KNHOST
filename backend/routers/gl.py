@@ -429,10 +429,11 @@ async def gl_consolidation(request: Request, as_of: Optional[str] = Query(None))
     """Konsolidasi Grup vs Per-PT — ringkasan P&L + neraca tiap entitas + gabungan.
 
     Memakai buku terpisah per entitas (F0-E). Cakupan = entitas yang diizinkan
-    user (admin/manager lintas-PT = semua entitas aktif)."""
+    user (admin/manager lintas-PT = semua entitas aktif). Laba-rugi dan neracanya = Laporan Konsolidasi (SSOT-17)."""
     await require_permission(request, "accounting", "view")
     ctx = await entity_ctx(request)
-    return await gl_service.consolidation(ctx.allowed_entity_ids, as_of=as_of)
+    from services import consolidation_service
+    return await consolidation_service.ringkasan_grup(ctx.allowed_entity_ids, as_of=as_of)
 
 
 @router.get("/gl/inventory-reconciliation")

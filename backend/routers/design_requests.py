@@ -18,6 +18,7 @@ Pagar yang ditegakkan di sini (bukan di layar):
   * kepemilikan — peran `designer` hanya melihat & menyentuh permintaan yang
     ditugaskan kepadanya (pola E8.4 “Pesanan Saya”).
 """
+import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
@@ -358,7 +359,7 @@ async def report_by_designer(request: Request,
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {}
     if period:
-        q["requested_at"] = {"$regex": f"^{period}"}
+        q["requested_at"] = {"$regex": f"^{re.escape(period)}"}
     q = resolve_list_scope(svc.COLL, q, ctx, entity_id)
     q = line_scope.narrow(q, actor, line)
     rep = await svc.report_by_designer(q)
@@ -388,7 +389,7 @@ async def report_mine(request: Request,
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {}
     if period:
-        q["requested_at"] = {"$regex": f"^{period}"}
+        q["requested_at"] = {"$regex": f"^{re.escape(period)}"}
     q = resolve_list_scope(svc.COLL, q, ctx, entity_id)
     q = line_scope.narrow(q, actor, line)
     rep = await svc.report_mine(q, user_id=actor.get("id", ""),

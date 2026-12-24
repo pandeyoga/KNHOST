@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from db import db
 from services import pintu_status
 from core_utils import now_iso, safe_doc, timeline_entry
+from pagination import search_pattern
 
 COLL = "md_samples"
 PENDING_PIC = "pending_pic"
@@ -332,7 +333,7 @@ async def lookup_partners(q: str = "") -> List[Dict[str, Any]]:
     """Daftar supplier + mitra makloon untuk dipilih sebagai pihak yang diuji ulang."""
     flt: Dict[str, Any] = {"status": {"$ne": "inactive"}}
     if q:
-        flt["name"] = {"$regex": q, "$options": "i"}
+        flt["name"] = {"$regex": search_pattern(q), "$options": "i"}
     out: List[Dict[str, Any]] = []
     for coll, kind in (("suppliers", "supplier"), ("makloons", "makloon")):
         # PT internal grup (group_entity_id) bukan pemasok luar — tidak diuji ulang di sini.

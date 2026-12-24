@@ -2,6 +2,7 @@
 
 `read_grn`: klaim CAS `draft → reading`; selalu berakhir di `review` (berhasil ATAU `extraction.read_failed`).
 """
+import re
 import asyncio
 import base64
 import io
@@ -573,7 +574,7 @@ async def usage_summary(month: str, ctx: EntityContext) -> Dict[str, Any]:
     month = month or _month_start()[:7]
     ents = ctx.allowed_entity_ids if ctx.view_all else [ctx.active_entity_id]
     rows = await db.ai_usage_log.aggregate([
-        {"$match": {"feature": "ocr_dn", "entity_id": {"$in": ents}, "at": {"$regex": f"^{month}"}}},
+        {"$match": {"feature": "ocr_dn", "entity_id": {"$in": ents}, "at": {"$regex": f"^{re.escape(month)}"}}},
         {"$group": {"_id": {"model": "$model", "entity_id": "$entity_id"}, "calls": {"$sum": 1},
                     "ok": {"$sum": {"$cond": [{"$eq": ["$status", "ok"]}, 1, 0]}},
                     "input": {"$sum": "$usage.input"}, "cached_input": {"$sum": "$usage.cached_input"},

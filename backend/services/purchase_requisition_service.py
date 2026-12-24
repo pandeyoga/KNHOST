@@ -327,7 +327,7 @@ async def submit_requisition(pr_id: str) -> Dict[str, Any]:
         sets["approved_by"] = "system (auto)"
         sets["approved_at"] = now_iso()
     otomatis = {"aktor": "Sistem", "catatan": "Disetujui otomatis: tidak perlu persetujuan"} if new_status == "approved" else {}
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets}, **otomatis)
+    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": sets}, hanya_dari="draft", **otomatis)
     if new_status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(pr_id)  # W2-REQ-07

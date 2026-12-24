@@ -25,7 +25,7 @@ from services import uom_rules_service as uomr
 #: G5-D (O12-3, menunggu MD) — cara konversi berat ↔ panjang bila keduanya tersedia: gramasi × lebar dulu (bawaan =
 #: perilaku sebelum paket ini) atau angka "yard per kg" artikel dulu. Pengaturan `makloon.konversi_berat_utama`.
 KONVERSI = ("gsm_lebar", "yard_per_kg")
-_M_PER_YARD = 0.9144
+_M_PER_YARD = uom_service.METER_PER_YARD
 
 
 def kg_per_satuan(product: Dict[str, Any], fixed: Dict[str, Any], konversi: str = "gsm_lebar") -> tuple:

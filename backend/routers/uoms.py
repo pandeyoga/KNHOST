@@ -16,6 +16,7 @@ from db import db
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from schemas import GenericPatch, UOMPayload
+from services import master_status
 from services import uom_service
 
 router = APIRouter(prefix="/api")
@@ -122,6 +123,7 @@ async def create_uom(payload: UOMPayload, request: Request) -> Dict[str, Any]:
 async def update_uom(uom_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "uom", "update")
     data = {k: v for k, v in payload.data.items() if k in PATCHABLE}
+    await master_status.periksa("uoms", data, uom_id)
     if "factor_to_base" in data:                              # S#074 VAL-UOM
         try:
             if float(data["factor_to_base"]) <= 0:

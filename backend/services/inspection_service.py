@@ -37,6 +37,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
+from pagination import search_pattern
 from db import db
 from services import pintu_status
 from services import line_scope
@@ -1971,7 +1972,7 @@ def saring_daftar(scope: Dict[str, Any], *, kind: str = "", assigned_to: str = "
     if assigned_to:
         flt["assigned_to"] = assigned_to
     if q:
-        rx = {"$regex": q.strip(), "$options": "i"}
+        rx = {"$regex": search_pattern(q), "$options": "i"}
         cari = {"$or": [{"number": rx}, {"ref_doc_number": rx}, {"supplier_name": rx},
                         {"customer_name": rx}, {"assigned_name": rx}, {"lines.roll_no": rx}]}   # G3-C — + nomor roll
         flt = {"$and": [flt, cari]} if flt else cari

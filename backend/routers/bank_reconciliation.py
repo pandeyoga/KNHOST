@@ -147,6 +147,7 @@ class HoldingAllocateInput(BaseModel):
 
 class RuleDecisionInput(BaseModel):
     action: str = "activate"      # activate | reject | suspend
+    dari: str = ""                # G2-C — status yang sedang tampil di layar; sudah diubah orang lain → 409
 
 
 class LineReceiptInput(ReceiptPayload):
@@ -685,7 +686,7 @@ async def decide_rule(rule_id: str, payload: RuleDecisionInput, request: Request
                       ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "cash", "create")
     try:
-        res = await svc.decide_rule(rule_id, payload.action, _actor_name(actor), _ids(ctx))
+        res = await svc.decide_rule(rule_id, payload.action, _actor_name(actor), _ids(ctx), dari=payload.dari)
     except Exception as e:  # noqa: BLE001
         _bad(e)
     await audit(_actor_name(actor), "bank_rule_decided", "bank_match_rule", rule_id,

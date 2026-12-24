@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 
 from db import db
+from services import master_status
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
@@ -163,6 +164,7 @@ async def update_makloon(makloon_id: str, payload: GenericPatch, request: Reques
     if not mk:
         raise HTTPException(status_code=404, detail="Makloon tidak ditemukan")
     updates = {k: v for k, v in (payload.data or {}).items() if k in _ALLOWED}
+    await master_status.periksa("makloons", updates, makloon_id)
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
     if "lead_time_days" in updates:
