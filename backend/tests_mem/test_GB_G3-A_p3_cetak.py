@@ -18,7 +18,7 @@ async def peran(op, db, klien, akun, sesi, kepala_admin):
     async def _peran(label: str, inventory: list) -> str:
         r = await klien.post("/api/access/roles", headers=kepala_admin, json={
             "label": label, "description": "peran uji", "base_role": "", "traits": {"lingkup_kerja": "pt"},
-            "permissions": {"inventory": inventory, "document": ["view", "print", "send"], "product": ["view"], "warehouse": ["view"]}})
+            "permissions": {"inventory": inventory, "document": ["view", "print"], "product": ["view"], "warehouse": ["view"]}})
         assert r.status_code == 200, r.text[:300]
         return r.json()["id"]
     hitung, lihat = await _peran("Penghitung Cetak Uji", ["view", "cycle_count"]), await _peran("Pelihat Stok Uji", ["view"])
