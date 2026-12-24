@@ -454,10 +454,12 @@ async def start_roll_op(session: Dict[str, Any], key: str, cas_fields: Dict[str,
 
 
 async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: str, *,
-                            post_journal: bool = True, label: str = "hilang") -> Dict[str, Any]:
+                            post_journal: bool = True, label: str = "hilang",
+                            tanpa_jurnal: Optional[bool] = None) -> Dict[str, Any]:
     """OPS-01 — roll hilang yang SUDAH dihitung ulang → keluar stok + jurnal kerugian (sekali per roll).
     AUD-WMS-01: memakai catatan operasi bertahap yang sama dengan `apply_scan`.
-    PREP-B: `post_journal=False` → nilai dikembalikan tetapi jurnal diposting pemanggil (per produk, pendaftaran awal)."""
+    PREP-B: `post_journal=False` → nilai dikembalikan tetapi jurnal diposting pemanggil (per produk, pendaftaran awal);
+    `tanpa_jurnal` = keputusan mode adaptasi yang sudah diambil pemanggil itu (G1-I)."""
     ref = f"{session['id']}:missing:{e['roll_id']}"
     key = f"missing_{e['roll_id']}"
     resumed = await _resume_op(session, key, "Roll berubah sejak snapshot — tidak dihapus, hitung ulang.")
@@ -477,7 +479,7 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
     value = plan["value"]
     upd = {**plan["upd"], "updated_at": now_iso(),
            "lost_in_count": {"session_id": session["id"], "qty": e["qty"], "by": actor, "at": now_iso()}}
-    tanpa = await _adaptasi(roll)
+    tanpa = await _adaptasi(roll) if tanpa_jurnal is None else ({"adaptasi": True} if tanpa_jurnal else {})
     op = {"ref": ref, "roll": roll, "rebuild": True,
           "qty": {"new": 0.0, "expected": float(e["qty"]), "type": "cycle_count_write_off"} if plan["changed"] else None,
           "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off",
@@ -501,18 +503,21 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
     """OPS-01 — kode tak dikenal → roll baru (produk & pemilik ditetapkan penyetuju) + jurnal surplus."""
     from services import stock_count_service as scs
     from services.roll_service import create_inbound_roll
-    lama = scan.get("adjustment") or {}   # G3-A — percobaan sebelumnya terhenti: pakai rencana yang sama
-    if lama.get("status") == PROSES and await db.inventory_rolls.find_one({"id": id_roll_temuan(session, scan)}, {"_id": 1}):
-        spec, cost, basis, tanpa = lama["spec"], float(lama["unit_cost"]), lama["cost_basis"], bool(lama["tanpa_jurnal"])
-    else:
-        cost, basis = await scs.surplus_unit_cost(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"])
-        tanpa = await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
-    qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
-    if cost <= 0 and not zero_cost_reason:
-        return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
     # AUD-WMS-01 — identitas roll deterministik per (sesi, baris scan): retry sesudah gangguan (mis. jurnal gagal)
     # mengembalikan roll yang SAMA, bukan membuat roll kedua; jurnal idempoten per source_id.
     rid = id_roll_temuan(session, scan)
+    lama = scan.get("adjustment") or {}   # G3-A — percobaan sebelumnya terhenti: pakai rencana yang sama
+    if lama.get("status") == PROSES and await db.inventory_rolls.find_one({"id": rid}, {"_id": 1}):
+        spec, cost, basis, tanpa = lama["spec"], float(lama["unit_cost"]), lama["cost_basis"], bool(lama["tanpa_jurnal"])
+    else:
+        cost, basis = await scs.surplus_unit_cost(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"])
+        # G1-I — mutasi roll itu sudah ada (percobaan sebelumnya) → keputusan berjurnalnya dibaca dari tandanya
+        mutasi = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1})
+        tanpa = bool(mutasi.get("adaptasi")) if mutasi is not None else \
+            await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
+    qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
+    if cost <= 0 and not zero_cost_reason:
+        return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
     await db.cycle_count_sessions.update_one({"id": session["id"], "roll_count.scans.id": scan["id"]}, {"$set": {
         "roll_count.scans.$.adjustment": {"status": PROSES, "spec": spec, "unit_cost": cost, "cost_basis": basis,
                                           "tanpa_jurnal": tanpa, "at": now_iso(), "by": actor}}})

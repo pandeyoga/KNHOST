@@ -21,6 +21,7 @@ import { can } from "../../config/roles";
 import { sortFromParam } from "../../utils/exportSpec";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import DocLink from "../documents/preview/DocLink";
+import { ReturnStatusPill } from "./ReturnShared";
 
 const URUT_PESANAN = [
   { value: "-created_at", label: "Urut: terbaru" },
@@ -201,7 +202,7 @@ export default function PenjualanSayaView({ currentUser, selectedEntity }) {
                       perms={perms} className="font-mono font-semibold" testId={`ps-open-${r.id}`} /></td>
                     <td className="font-mono">{r.order_number || "—"}</td>
                     <td>{r.customer_name}</td>
-                    <td><StatusBadge status={r.status} domain="return" /></td>
+                    <td><ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /></td>
                     <td className="whitespace-nowrap">{r.created_at ? formatDate(r.created_at) : "—"}</td>
                   </tr>))}</tbody>
               </table>

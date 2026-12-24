@@ -8,10 +8,13 @@ Pengganti langsung untuk `db.<koleksi>.update_one(...)` / `find_one_and_update(.
     r = await pintu_status.tulis_banyak("sales_orders", saring, ubah)                                    # satu kejadian per dokumen
 
 Tulisan yang tidak memuat status diteruskan apa adanya, jadi pemanggil yang kadang mengganti status kadang tidak boleh selalu
-lewat sini. Penjaga INV-STATUS-01 menolak penulis status baru di luar pintu ini.
+lewat sini. Begitu juga koleksi yang tidak punya linimasa (`kamus.TANPA_KEJADIAN`): ditulis tanpa kejadian. Pintu ini tidak
+pernah menolak tulisan karena nama koleksinya; nama yang tidak dikenal ditangkap penjaga INV-STATUS-01, bukan pengguna.
+Penjaga yang sama menolak penulis status baru di luar pintu ini.
 """
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
@@ -19,15 +22,20 @@ from pymongo import ReturnDocument
 
 import doc_status_registry as kamus
 from db import db
-from services.doc_events import catat_kejadian
+from services.doc_events import catat_kejadian, sedang_ditulis
+
+log = logging.getLogger("pintu_status")
 
 _BANYAK = 5000
 
 
 def _field(koleksi: str) -> str:
-    if koleksi not in kamus.KOLEKSI:   # koleksi lain (mis. roll) punya pintunya sendiri
-        raise ValueError(f"Koleksi {koleksi} tidak terdaftar di doc_status_registry")
-    return kamus.JENIS[kamus.KOLEKSI[koleksi][0]]["field"]
+    """Kolom status koleksi ini; "" = koleksinya tidak punya linimasa, tulisannya diteruskan tanpa kejadian."""
+    if koleksi in kamus.KOLEKSI:
+        return kamus.JENIS[kamus.KOLEKSI[koleksi][0]]["field"]
+    if koleksi not in kamus.TANPA_KEJADIAN:
+        log.error("[pintu_status] koleksi %s tidak ada di doc_status_registry: ditulis tanpa kejadian", koleksi)
+    return ""
 
 
 def _status_baru(koleksi: str, ubah: Any) -> Optional[str]:
@@ -56,18 +64,19 @@ async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
     if ke is None or opsi.get("upsert"):
         return await db[koleksi].update_one(saring, ubah, **opsi)
     kolom = {"_id": 0, **{k: 1 for k in kamus.kolom_koleksi(koleksi)}}
-    if opsi.get("array_filters"):
-        lama = await db[koleksi].find_one(saring, kolom)
-        r = await db[koleksi].update_one(saring, ubah, **opsi)
-        if lama and r.modified_count:
-            await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan)
-        return r
-    lama = await db[koleksi].find_one_and_update(saring, ubah, projection=kolom, return_document=ReturnDocument.BEFORE,
-                                                 **opsi)
-    if lama is None:
-        return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=None)
-    await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan)
-    return SimpleNamespace(matched_count=1, modified_count=1, upserted_id=None)
+    with sedang_ditulis(koleksi, saring):
+        if opsi.get("array_filters"):
+            lama = await db[koleksi].find_one(saring, kolom)
+            r = await db[koleksi].update_one(saring, ubah, **opsi)
+            if lama and r.modified_count:
+                await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan)
+            return r
+        lama = await db[koleksi].find_one_and_update(saring, ubah, projection=kolom, return_document=ReturnDocument.BEFORE,
+                                                     **opsi)
+        if lama is None:
+            return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=None)
+        await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan)
+        return SimpleNamespace(matched_count=1, modified_count=1, upserted_id=None)
 
 
 async def ambil(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
@@ -78,10 +87,11 @@ async def ambil(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
     if ke is not None and dari is None:
         s = saring.get(f)
         dari = s if isinstance(s, str) else str((await db[koleksi].find_one(saring, {"_id": 0, f: 1}) or {}).get(f) or "")
-    dok = await db[koleksi].find_one_and_update(saring, ubah, return_document=ReturnDocument.AFTER,
-                                                **{"projection": {"_id": 0}, **opsi})
-    if dok and ke is not None:
-        await _catat(koleksi, dok, dari, ke, aktor, catatan)
+    with sedang_ditulis(koleksi, saring):
+        dok = await db[koleksi].find_one_and_update(saring, ubah, return_document=ReturnDocument.AFTER,
+                                                    **{"projection": {"_id": 0}, **opsi})
+        if dok and ke is not None:
+            await _catat(koleksi, dok, dari, ke, aktor, catatan)
     return dok
 
 
@@ -91,8 +101,9 @@ async def tulis_banyak(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any
     ke = _status_baru(koleksi, ubah)
     lama: List[Dict[str, Any]] = [] if ke is None else await db[koleksi].find(
         saring, {"_id": 0, **{k: 1 for k in kamus.kolom_koleksi(koleksi)}}).to_list(_BANYAK)
-    r = await db[koleksi].update_many(saring, ubah, **opsi)
-    if r.modified_count:
-        for d in lama:
-            await _catat(koleksi, _sesudah(d, ubah), d.get(_field(koleksi)), ke, aktor, catatan)
+    with sedang_ditulis(koleksi, {}):
+        r = await db[koleksi].update_many(saring, ubah, **opsi)
+        if r.modified_count:
+            for d in lama:
+                await _catat(koleksi, _sesudah(d, ubah), d.get(_field(koleksi)), ke, aktor, catatan)
     return r

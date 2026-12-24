@@ -171,10 +171,14 @@ async def get(ro_id: str) -> Dict[str, Any]:
 
 
 async def _push(ro: Dict[str, Any], status: str, actor: Dict[str, Any], note: str, sets: Dict[str, Any],
-                expect: str) -> Dict[str, Any]:
+                expect: str, token: str = "") -> Dict[str, Any]:
+    """Pindah status (CAS `expect`). `token` = kunci milik pemanggil (terima hasil), ikut dicabut; tanpa token dokumen
+    yang sedang diterima tidak bisa dipindah (mis. dibatalkan) oleh aksi lain."""
+    kunci = {"saga_lock.token": token} if token else {"saga_lock": {"$exists": False}}
     res = await db.repair_orders.update_one(
-        {"id": ro["id"], "status": expect},
+        {"id": ro["id"], "status": expect, **kunci},
         {"$set": {**sets, "status": status, "status_label": STATUS_LABEL[status], "updated_at": now_iso()},
+         **({"$unset": {"saga_lock": ""}} if token else {}),
          "$push": {"timeline": {"at": now_iso(), "by": actor.get("name", ""), "status": status, "note": note}}})
     if res.matched_count == 0:
         raise RepairError("Dokumen perbaikan baru saja diubah pengguna lain — muat ulang.")
@@ -311,7 +315,6 @@ async def receive_back(ro_id: str, actor: Dict[str, Any], roll_ids: Optional[Lis
 async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Terima hasil: qty hasil per roll (susut), grade & dye lot baru; biaya (aktual atau perkiraan) DIKAPITALISASI ke
     roll hasil sebanding qty hasil. Celup ulang ke SKU lain → roll ANAK ber-SKU baru, roll induk ditutup."""
-    from services.roll_service import rebuild_balance
     ro = await get(ro_id)
     if ro["status"] != "sent":
         raise RepairError("Hanya perbaikan berstatus Dikirim yang bisa diterima.")
@@ -331,6 +334,44 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     total_cost = round(float(data["actual_cost"]), 2) if data.get("actual_cost") not in (None, "") else _cost_total(cost, results)
     if total_cost < 0:
         raise RepairError("Biaya aktual tidak boleh negatif.")
+    from services import atomic_claim as _saga, gl_service as gl
+    biaya: List[Dict[str, Any]] = []
+    if total_cost > EPS:   # P7-K1 — kapitalisasi biaya: Dr Persediaan / Cr Hutang (mitra) | Overhead diserap (internal)
+        await gl.seed_default_coa()
+        credit = gl.ACC_HUTANG if ro.get("partner_type") == "makloon" else gl.ACC_OVERHEAD_APPLIED
+        biaya = gl._balanced_pair(gl.ACC_PERSEDIAAN, credit, total_cost,  # noqa: SLF001
+                                  f"Kapitalisasi biaya {_label(ro)}")
+        try:   # diperiksa sebelum roll berubah (akun, periode tertutup)
+            await gl.preflight_entry(lines=biaya, entity_id=ro["entity_id"], source_type="repair_order")
+        except ValueError as exc:
+            raise RepairError(str(exc)) from exc
+    # G1-I (INV-ATOMIC-01) — dokumen diklaim SESUDAH validasi, sebelum mutasi/roll/jurnal: dua penerimaan bersamaan
+    # tidak boleh mencatat susut dua kali. Gagal sebelum ada roll yang berubah → kunci dilepas; sesudahnya → tampil di
+    # Kunci Saga.
+    kunci = await _saga.claim("repair_orders", ro["id"], "repair_receive", precondition={"status": "sent"},
+                              actor=actor.get("name", ""))
+    token, milik = kunci["saga_lock"]["token"], {"repair_open": ro["id"]}
+    n_awal = await db.inventory_rolls.count_documents(milik)
+    try:
+        return await _terapkan_hasil(ro, results, cost, total_cost, biaya, token, actor)
+    except Exception as exc:
+        if await db.inventory_rolls.count_documents(milik) == n_awal:
+            await _saga.release("repair_orders", ro["id"], token)
+        else:
+            await _saga.mark_failed("repair_orders", ro["id"], str(exc))
+        raise
+
+
+async def _susut(roll: Dict[str, Any], r: Dict[str, Any], ro: Dict[str, Any]) -> None:
+    if r["shrink"] > EPS:
+        await _movement(roll, "repair_loss", r["shrink"], ro, "Susut perbaikan")
+
+
+async def _terapkan_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], cost: Dict[str, Any], total_cost: float,
+                          biaya: List[Dict[str, Any]], token: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah tulis `receive` (dokumen sudah diklaim `token`): roll hasil, mutasi, jurnal biaya, status selesai."""
+    from services import gl_service as gl
+    from services.roll_service import rebuild_balance
     sum_out = sum(r["qty_out"] for r in results)
     target_pid = (ro.get("target") or {}).get("product_id") or ""
     segs, lots = set(), set()
@@ -349,8 +390,6 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
                 "grade_after": r["grade_after"], "lot_before": r.get("lot_before", ""), "lot_after": r["lot_after"],
                 "cost_allocated": alloc}
         segs.add((roll["product_id"], roll["warehouse_id"], roll["owner_entity_id"]))
-        if r["shrink"] > EPS:
-            await _movement(roll, "repair_loss", r["shrink"], ro, "Susut perbaikan")
         if r["qty_out"] <= EPS:   # roll habis/rusak total di perbaikan
             # FIX-10 — CAS status seperti dibaca + roll milik perbaikan ini (dulu `{id}` saja).
             if not await _rs.transition(roll["id"], "consumed", from_=roll.get("status"), actor=actor.get("name", ""),
@@ -360,6 +399,7 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
                                                    "bucket_ref": None, "repair_open": ""},
                                         push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
+            await _susut(roll, r, ro)
             continue
         sku_baru = ro["kind"] == "celup_ulang" and target_pid and target_pid != roll["product_id"]
         lot, lot_id = await _lot_hasil(roll, target_pid if sku_baru else roll["product_id"], r["lot_after"], ro, actor)
@@ -382,6 +422,7 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
                                                    "repair_open": "", "child_roll_ids": [child["id"]]},
                                         push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
+            await _susut(roll, r, ro)
             child["status_history"] = [_rs.history_entry("available", "", reason=f"{_label(ro)}: hasil celup ulang",
                                                          actor=actor.get("name", ""), action="repair_receive", ref=_ref)]
             await db.inventory_rolls.insert_one(child)
@@ -402,6 +443,7 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
                                "grade": r["grade_after"], "unit_cost": new_uc, "base_unit_cost": new_uc, **ganti_lot},
                     push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
+            await _susut(roll, r, ro)
             await _movement({**roll, **ganti_lot}, "repair_receive", r["qty_out"], ro,
                             "Hasil perbaikan kembali ke stok", lot_lama=roll)
             r.update({"result_roll_id": roll["id"], "result_roll_no": roll.get("roll_no", ""), "result_product_id": roll["product_id"]})
@@ -410,12 +452,9 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
     from services import lot_service
     await lot_service.recompute_many(sorted(lots))
     je = None
-    if total_cost > EPS:   # P7-K1 — kapitalisasi biaya: Dr Persediaan / Cr Hutang (mitra) | Overhead diserap (internal)
-        from services import gl_service as gl
-        await gl.seed_default_coa()
-        credit = gl.ACC_HUTANG if ro.get("partner_type") == "makloon" else gl.ACC_OVERHEAD_APPLIED
+    if biaya:
         je = await gl._insert_entry(  # noqa: SLF001 — pola posting dokumen operasional (lihat post_landed_cost)
-            lines=gl._balanced_pair(gl.ACC_PERSEDIAAN, credit, total_cost, f"Kapitalisasi biaya {_label(ro)}"),  # noqa: SLF001
+            lines=biaya,
             description=f"{_label(ro)} · {ro.get('partner_name', '')}", date=now_iso(), source_type="repair_order",
             source_id=ro["id"], entity_id=ro["entity_id"], created_by=actor.get("name", ""), source_label=ro["number"])
     total_shrink = round(sum(r["shrink"] for r in results), 2)
@@ -423,7 +462,8 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
                       f"Diterima · hasil {round(sum_out, 2)} (susut {total_shrink}) · biaya {rupiah(total_cost)} dikapitalisasi",
                       {"lines": results, "received_at": now_iso(), "received_by": actor.get("name", ""),
                        "actual_cost": total_cost, "cost": cost, "total_shrink": total_shrink,
-                       "journal_id": (je or {}).get("id", ""), "journal_number": (je or {}).get("number", "")}, "sent")
+                       "journal_id": (je or {}).get("id", ""), "journal_number": (je or {}).get("number", "")},
+                      "sent", token)
     from services import gate_txn_service as _gt   # PREP-D2 (K-RFID-10) — hasil diterima → sesi gate perbaikan dinilai
     await _gt.safe_close("repair_order", ro["id"], ("out", "in"), "repair_received")
     return out

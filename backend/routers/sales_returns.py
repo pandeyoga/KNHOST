@@ -241,11 +241,13 @@ async def eligible_orders(request: Request, entity_id: Optional[str] = None) -> 
     `?page=&page_size=`. Validasi kumulatif klaim/roll tetap di pembuatan retur."""
     actor = await require_permission(request, "sales_return", "create")
     from services import sales_ownership
-    from services.return_rolls_service import ACTIVE, EPS
+    from services.return_rolls_service import ACTIVE, EPS, terkirim_tanpa_roll
     page, page_size, qs, _sort = get_page_params(request, default_size=20)
     shipped = {r["_id"]: float(r["q"] or 0) async for r in db.shipments.aggregate([
         {"$match": {"status": {"$ne": "cancelled"}}}, {"$unwind": "$rolls"},
         {"$group": {"_id": "$order_id", "q": {"$sum": "$rolls.length"}}}])}
+    for oid, qty in (await terkirim_tanpa_roll()).items():   # G6-C — kiriman lama tanpa roll tetap bisa diretur
+        shipped[oid] = shipped.get(oid, 0.0) + qty
     claimed = {r["_id"]: float(r["q"] or 0) async for r in db.sales_returns.aggregate([
         {"$match": {"status": {"$in": ACTIVE}}}, {"$unwind": "$items"},
         {"$group": {"_id": "$order_id", "q": {"$sum": "$items.quantity_returned"}}}])}
@@ -291,8 +293,11 @@ async def get_return(return_id: str, request: Request) -> Dict[str, Any]:
         for it in doc.get("items", []):
             if not it.get("sku"):
                 it["sku"] = _skus.get(it.get("product_id"), "")
+    doc["goods_open"] = qflow.goods_open(doc)   # G6-C — barang masih berjalan (pindai boleh walau uangnya selesai)
     if operator:   # F-11-layar — tanpa estimasi nilai & tanpa field uang tersimpan
         return opv.strip_money(doc)
+    from services import return_exception_service as rex
+    doc["window_exception"] = await rex.info_batas(doc, user)   # G6-C — dialog Setujui: lewat batas butuh alasan
     # UI/UX 2026-06 — NILAI per item untuk layar detail: harga diambil dari SO sumber.
     # SETELAH settle angka resminya adalah Nota Kredit; sebelum itu ini ESTIMASI
     # (dan diberi label demikian di layar) supaya pemutus tahu berapa rupiah yang
@@ -385,6 +390,9 @@ async def approve_return(
                                              existing, payload.roll_qty_overrides if qflow.is_qc2(existing) else None),
                                          pengaju=[existing.get("created_by_id"), existing.get("created_by")])
     await _need_evidence(existing, "approve")
+    # G6-C — lewat batas: alasan & wewenang diperiksa sebelum putusan roll ikut tersimpan.
+    from services import return_exception_service as rex
+    lewat_batas = await rex.periksa_batas(existing, payload.window_reason, [d.dict() for d in payload.roll_decisions], user)
     if payload.roll_decisions:   # terima/tolak per roll di langkah ACC yang sama
         if not await has_permission(user, "sales_return", "decide_rolls"):
             from dependencies import denied   # PR-T6 (Z6)
@@ -402,6 +410,10 @@ async def approve_return(
     existing = await before_approve(existing, ack_flags=payload.ack_flags, ack_note=payload.ack_note,
                                     roll_qty_overrides=payload.roll_qty_overrides, actor=user)
     try:
+        if lewat_batas:
+            exc = await rex.catat_batas(existing, payload.window_reason, user)
+            await audit(user.get("name", ""), "sales_return_exception_decided", "sales_return", return_id,
+                        {"exception_id": exc["id"], "approve": True, "note": payload.window_reason})
         doc = await return_service.approve_return(
             return_id=return_id,
             approved_by=user.get("name", user.get("email", "")),

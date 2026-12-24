@@ -12,6 +12,7 @@ import { docStatusLabel } from "../../../../utils/docStatus";
 import { CustomerCardLink, DocPill } from "../../../finance/cards/partyCards";
 import { RETURN_TYPE_LABEL, STATUS_STYLE as RETURN_STATUS_STYLE, OUTCOME_LABEL } from "../../../sales/ReturnShared";
 import { COND_LABEL } from "../../../sales/ReturnRollsPanel";
+import { labelUangSelesai } from "../../../sales/returns/qc2Labels";
 import { PreviewFacts, PreviewLines, PreviewTotals } from "../previewParts";
 
 export default function SalesReturnPreview({ doc, push, canPush, currentUser }) {
@@ -20,7 +21,7 @@ export default function SalesReturnPreview({ doc, push, canPush, currentUser }) 
   const items = Array.isArray(doc.items) ? doc.items : [];
   const bisaBuka = canPush("sales_order") && !!doc.order_id;
   const nomorPesanan = doc.order_number || "";
-  const labelStatus = (RETURN_STATUS_STYLE[doc.status] || {}).label || docStatusLabel(doc.status);
+  const labelStatus = labelUangSelesai(doc) || (RETURN_STATUS_STYLE[doc.status] || {}).label || docStatusLabel(doc.status);
   const nilai = items.reduce((a, it) => a + (Number(it.line_total_est) || 0), 0);
 
   const kolom = [

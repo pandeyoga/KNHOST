@@ -168,6 +168,13 @@ def giliran_kerja(coll: str, status: str) -> bool:
     return bool(rule.get("permission"))
 
 
+def pola_kerja() -> str:
+    """Pola `ref` notifikasi yang gilirannya pekerjaan (`giliran_kerja`), untuk saringan basis data."""
+    tahap = "|".join(f"{coll}:[^:]+:(?:{'|'.join(st)})" for coll, st in
+                     ((c, sorted(s for s in m if giliran_kerja(c, s))) for c, m in TURN_MAP.items()) if st)
+    return f"^turn:(?:{tahap})(?:#|$)"
+
+
 async def _pesanan_berfaktur(ids: List[str], terbaca: set) -> set:
     """Faktur sudah terbit; pesanan yang tidak meminta faktur cukup diketahui (penagihannya punya antrean sendiri)."""
     beres = set(await db.tax_invoices.distinct("order_id", {"order_id": {"$in": ids},
@@ -193,7 +200,7 @@ BERES_TANPA_PINDAH = {("sales_orders", "shipped"): _pesanan_berfaktur, ("purchas
 
 async def sudah_beres(coll: str, status: str, ids: List[str], terbaca: Iterable[str] = ()) -> set:
     """Id dokumen yang gilirannya pada tahap ini sudah dikerjakan walau statusnya tetap. `terbaca` = id yang
-    notifikasinya sudah dibaca penerimanya."""
+    notifikasinya sudah dibaca SATU orang: hasilnya berlaku bagi orang itu saja. Kosong = beres bagi semua penerima."""
     periksa = BERES_TANPA_PINDAH.get((coll, status))
     return await periksa(ids, set(terbaca)) if periksa and ids else set()
 
@@ -209,27 +216,34 @@ _SAMPAI = {"created_at": ""}
 
 
 async def tutup_yang_beres(batas: int = 500) -> int:
-    """Tutup giliran yang dokumennya sudah pindah tahap, sudah dikerjakan, atau sudah tidak ada. Tiap sapuan memeriksa
-    paling banyak `batas` notifikasi, dari yang terlama, lalu melanjutkan pada sapuan berikutnya."""
+    """Tutup giliran yang dokumennya sudah pindah tahap, sudah dikerjakan, atau sudah tidak ada: untuk semua penerimanya.
+    Tahap yang cukup diketahui ditutup per orang, hanya pada notifikasi yang memang sudah dibaca penerimanya. Tiap sapuan
+    memeriksa paling banyak `batas` notifikasi, dari yang terlama, lalu melanjutkan pada sapuan berikutnya."""
     from services.notification_service import resolve_action
     rows = await db.notifications.find(
         {"type": "turn", "resolved_at": {"$exists": False}, "created_at": {"$gt": _SAMPAI["created_at"]}},
-        {"_id": 0, "ref": 1, "read": 1, "created_at": 1}).sort("created_at", 1).limit(batas).to_list(batas)
+        {"_id": 0, "id": 1, "ref": 1, "read": 1, "created_at": 1}).sort("created_at", 1).limit(batas).to_list(batas)
     _SAMPAI["created_at"] = str(rows[-1].get("created_at") or "") if len(rows) == batas else ""
     per: Dict[tuple, set] = {}
-    terbaca: set = set()
+    dibaca: Dict[tuple, List[str]] = {}   # (koleksi, status, dokumen) → notifikasi yang sudah dibaca penerimanya
     for n in rows:
         u = urai_ref(n.get("ref"))
         if u and u[0] in TURN_MAP:
             per.setdefault((u[0], u[2]), set()).add(u[1])
-            if n.get("read"):
-                terbaca.add(u[1])
+            if n.get("read") and n.get("id"):
+                dibaca.setdefault((u[0], u[2], u[1]), []).append(n["id"])
     n_tutup = 0
     for (coll, status), ids in per.items():
         masih = set(await db[coll].distinct("id", {"id": {"$in": list(ids)}, "status": status}))
-        beres = (ids - masih) | await sudah_beres(coll, status, list(masih), terbaca & masih)
+        beres = (ids - masih) | await sudah_beres(coll, status, list(masih))
         for doc_id in beres:
             n_tutup += await resolve_action("turn", f"{coll}:{doc_id}", outcome="sudah dikerjakan", actor="sistem")
+        cukup_tahu = {i for i in masih - beres if (coll, status, i) in dibaca}
+        milik = [nid for i in await sudah_beres(coll, status, list(cukup_tahu), cukup_tahu) for nid in dibaca.get((coll, status, i), [])]
+        if milik:
+            r = await db.notifications.update_many({"id": {"$in": milik}, "resolved_at": {"$exists": False}}, {"$set": {
+                "resolved_at": now_iso(), "resolution": "sudah dibaca", "resolved_by": "sistem"}})
+            n_tutup += r.modified_count
     return n_tutup
 
 
