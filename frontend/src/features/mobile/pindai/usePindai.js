@@ -42,15 +42,16 @@ export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal })
     const lama = await a.sudah?.(kode, tambahan);
     if (lama) { kabar("ganda", lama); return null; }
     if (kode_(pending()).some((k) => samaKode(k, kode))) { kabar("ganda", `${kode} sudah dipindai`, "Masih menunggu dikirim dari HP ini."); return null; }
+    let nama = kode;
     try {
-      const { url, params, data, label, sebut } = a.kirim(kode, tambahan);
+      const { url, params, data, label, sebut } = a.kirim(kode, tambahan); nama = sebut || kode;
       const r = await offlinePost(url, data ?? null, { params, label });
-      if (r.queued) { kabar("antre", `${sebut || kode} tersimpan di HP`, "Dikirim sendiri begitu sinyal kembali."); return { queued: true }; }
+      if (r.queued) { kabar("antre", `${nama} tersimpan di HP`, "Dikirim sendiri begitu sinyal kembali."); return { queued: true }; }
       const s = await a.berhasil(r.data, kode, tambahan);
       if (s) kabar(s.jenis || "cocok", s.teks, s.rinci);
       return r.data;
     } catch (e) {
-      const g = a.gagal?.(e, kode) || { jenis: "gagal", teks: apiErrorText(e, "Belum berhasil. Coba lagi."), rinci: kode };
+      const g = a.gagal?.(e, kode) || { jenis: "gagal", teks: apiErrorText(e, "Belum berhasil. Coba lagi."), rinci: nama };
       kabar(g.jenis, g.teks, g.rinci); return null;
     }
   }, [kabar]);
