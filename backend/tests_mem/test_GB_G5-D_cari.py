@@ -91,3 +91,54 @@ async def test_contoh_barang_di_cocokkan_warna_memakai_nama_yang_terlihat(isi, k
     assert await ambil(kepala, "Samaran BS") == []
     assert [x["contoh"] for x in await ambil(kepala, "Kain Samaran")] == [["Kain Samaran"]]
     assert [x["contoh"] for x in await ambil(kepala_admin, "Samaran BS")] == [["Kain Samaran BS"]]
+
+
+# ── kode dan nama barang versi pemasok ─────────────────────────────────────────────────────────────────────────────
+VERSI_PEMASOK = ("SPKG-7781", "Nama Versi Pabrik Uji")
+
+
+async def test_barang_versi_pemasok_hanya_untuk_yang_boleh_melihat_pemasok(isi, klien, db, akun, sesi, kepala_admin, peran_tanpa_acuan):
+    """Peran tanpa hak melihat pemasok tidak menerima kode/nama barang di pemasok dan tidak bisa mencarinya; yang berhak
+    tetap menerima dan menemukan barangnya."""
+    await db.supplier_items.insert_one({
+        "id": "si_g5d_cari", "product_id": "prod_g5d_cari", "supplier_id": "sup_g5d_cari", "supplier_name": "Pabrik Uji G5D",
+        "supplier_sku": VERSI_PEMASOK[0], "supplier_item_name": VERSI_PEMASOK[1], "supplier_color": "Purple", "status": "active"})
+    await db.products.update_one({"id": "prod_g5d_cari"}, {"$set": {
+        "supplier_colors": [{"supplier_id": "sup_g5d_cari", "supplier_name": "Pabrik Uji G5D", "supplier_color_name": "Ungu Pabrik"}],
+        "rnd_supplier": {"id": "sup_g5d_cari", "name": "Pabrik Uji G5D", "contract_number": "KTR-1", "price": 900}}})
+    sales = await sesi(await akun("sales"))
+    tanpa_pemasok = await sesi(await akun(await peran_tanpa_acuan(
+        {"product": ["view"], "inventory": ["view"], "field_visibility": ["grade", "lot", "origin"]})))
+    jalur = [("/api/products/prod_g5d_cari", {}), ("/api/product-templates/ptpl_g5d_cari", {}),
+             ("/api/products", {"page": 1, "q": "samaran"}), ("/api/products/katalog", {"page": 1, "q": "samaran"}),
+             ("/api/inventory/balances", {"product_id": "prod_g5d_cari"})]
+    for alamat, isian in jalur:
+        for kepala, boleh in ((sales, False), (tanpa_pemasok, False), (kepala_admin, True)):
+            r = await klien.get(alamat, headers=kepala, params=isian)
+            assert r.status_code == 200 and "KF-WV21000077" in r.text, (alamat, r.text)
+            for teks in VERSI_PEMASOK if alamat != "/api/products/prod_g5d_cari" else ("Pabrik Uji G5D",):
+                assert (teks in r.text) is boleh, (alamat, teks, boleh)
+            assert boleh or ("Pabrik Uji G5D" not in r.text and "Ungu Pabrik" not in r.text), alamat
+    for alamat in ("/api/products", "/api/products/katalog", "/api/inventory/status-board"):
+        for teks in VERSI_PEMASOK:
+            assert not await _ada(klien, sales, alamat, teks) and not await _ada(klien, tanpa_pemasok, alamat, teks), (alamat, teks)
+            assert await _ada(klien, kepala_admin, alamat, teks), (alamat, teks)
+
+
+async def test_unduhan_barang_mengikuti_yang_terlihat(isi, klien, db, akun, sesi, kepala_admin, peran_tanpa_acuan):
+    """Unduhan daftar barang dan katalog benang: kode, nama, dan kolom pemasoknya sama dengan yang terlihat di layar."""
+    await db.products.insert_one({
+        "id": "prod_g5d_benang", "sku": "KF-BN21000078-L-QZP-001-BS", "name": "Benang Samaran BS", "grade": "BS", "stage": "yarn",
+        "base_unit": "kg", "supplier": "Pabrik Uji G5D", "status": "active", "variant_attrs": {"grade": "BS"}, "created_at": now_iso()})
+    await db.supplier_items.insert_one({
+        "id": "si_g5d_benang", "product_id": "prod_g5d_benang", "supplier_id": "sup_g5d_cari", "supplier_name": "Pabrik Uji G5D",
+        "supplier_sku": "SPKG-7782", "supplier_item_name": VERSI_PEMASOK[1], "status": "active"})
+    kepala = await sesi(await akun(await peran_tanpa_acuan({"product": ["view", "export"]})))
+    for alamat in ("/api/master-data/export-products", "/api/master-data/export-yarn"):
+        r = await klien.get(alamat, headers=kepala)
+        assert r.status_code == 200 and "KF-BN21000078-" in r.text and "Benang Samaran" in r.text, r.text[:300]
+        for teks in ("QZP", "Samaran BS", "Pabrik Uji G5D", "supplier", "SPKG-7782", VERSI_PEMASOK[1]):
+            assert teks not in r.text, (alamat, teks)
+        r = await klien.get(alamat, headers=kepala_admin)
+        assert "KF-BN21000078-L-QZP-001-BS" in r.text and "Pabrik Uji G5D" in r.text
+    assert "SPKG-7782" in r.text
