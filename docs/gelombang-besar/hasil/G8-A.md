@@ -32,8 +32,9 @@ Dasar `be94acc4`, cabang `kerja/G8-A`.
   produk, 47 nama pelanggan, dan harga modal ditemukan. Nama pemasok yang cocok hanya nama PT penjual sendiri.
 * Peramban komputer dan HP 390 px: buat dari etalase, buka sebagai pengunjung, jejak tercatat, PDF, unduh Excel bersaring, cabut.
   Tanpa galat. Tiga cacat ditemukan di sini dan diperbaiki: dialog bergeser 12 px, foto terlalu tinggi di HP, angka tanpa keterangan.
-* Penjaga: tidak ada pelanggaran dari berkas unit ini. `verify_ui_standard`, `verify_auth_coverage`, dan `verify_ui_baku` merah
-  karena berkas lain. `gate.sh` dan uji penuh tidak dijalankan (bagian penggabung).
+* Penjaga: tidak ada pelanggaran dari berkas unit ini. Delapan penjaga merah, dan kedelapannya juga merah di dasar tanpa unit
+  ini: `auth_coverage`, `entity_label`, `line_scope`, `numeric_bounds`, `qty_dual`, `to_list_bound`, `ui_baku`, `ui_standard`.
+  `gate.sh` dan uji penuh tidak dijalankan (bagian penggabung).
 
 ## Dampak ke fitur lain
 * `config/hubTabs.js`: menu Pelanggan bertambah satu tab. `SalesPortal.jsx` dan `MobileCatalog.jsx`: satu baris tombol (+ impor).
