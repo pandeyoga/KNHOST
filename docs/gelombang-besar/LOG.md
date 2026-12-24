@@ -113,6 +113,11 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   mengubah apa pun bila salah satu arsip rusak, dan cadangan foto yang gagal bersuara tanpa membuang arsip lama. Terbukti dengan
   `scripts/uji_cadangan_pulih.sh` (22 pemeriksaan) di wadah sekali pakai. Server produksi belum disentuh.
 
+- 24 Des, retur sesudah ditinjau: pilihan "Perbaikan" disembunyikan sampai ada alurnya; retur yang lewat batas hari disetujui sekaligus
+  dengan pengecualiannya dalam satu langkah (alasan wajib); barang yang belum kembali diingatkan ke Admin Sales dan sales, terlambat
+  sesudah 7 hari (pengaturan per PT); barang lama tanpa nomor roll tetap bisa diretur dengan mengisi jumlah, uangnya sesudah QC.
+- 24 Des, perbaikan cadangan masuk ke `main` atas izin pemilik (`1c123ad6`), tanpa pekerjaan gelombang.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
