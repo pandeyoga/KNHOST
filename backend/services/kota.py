@@ -5,9 +5,12 @@ sendiri. Akibatnya pelanggan "Kota Bandung" tidak dikenal daftar urutan kota dan
 
 Aturan `kunci_kota(nama, kode)`:
   * kode wilayah (mis. "32.73" / "3273") yang dikenal menang atas nama;
-  * awalan "Kota", "Kab.", "Kabupaten", "Kota Administrasi", "Kodya", huruf besar, tanda baca, dan spasi diabaikan —
-    Kota Bandung dan Kabupaten Bandung satu wilayah kerja (keputusan pemilik: Soreang terhitung Bandung);
-  * semua wilayah DKI = "jakarta"; nama sehari-hari disamakan (Solo → surakarta, Jogja → yogyakarta).
+  * "Kota", "Kab.", "Kabupaten", "Kota Administrasi", "Kodya" di depan atau di belakang, nama provinsi di belakang
+    ("Bandung, Jawa Barat"), huruf besar, tanda baca, dan spasi diabaikan — Kota Bandung dan Kabupaten Bandung satu wilayah
+    kerja (keputusan pemilik: Soreang terhitung Bandung);
+  * semua wilayah DKI = "jakarta"; nama sehari-hari disamakan (Jakbar → jakarta, Solo → surakarta, DIY → yogyakarta);
+  * nama kembar di dua provinsi tetap dua kota: Kota Banjar (Jawa Barat) = "banjar", Kabupaten Banjar (Kalimantan
+    Selatan) = "banjar kalsel". Hanya itu yang kembar di daftar wilayah (dijaga uji).
 
 Tingkat lokasi (keputusan pemilik Sales 8): KOTA → lokasi (`warehouse_sites`) → gudang. Kota sebuah lokasi/gudang selalu
 diturunkan di sini saat dibaca, tidak disimpan — data lama yang hanya menyimpan `site_id` tetap terbaca.
@@ -16,36 +19,74 @@ Urutan kota cadangan = pengaturan `allocation.city_fallback_order` (dulu konstan
 """
 import re
 from functools import lru_cache
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 
 KUNCI_CADANGAN = "allocation.city_fallback_order"
-_AWALAN = re.compile(r"^(?:kota administrasi|kabupaten administrasi|kota adm|kab adm|kabupaten|kotamadya|kodya|kota|kab|"
+_AWALAN = re.compile(r"^(kota administrasi|kabupaten administrasi|kota adm|kab adm|kabupaten|kotamadya|kodya|kota|kab|"
                      r"administrasi)\s+")
+_AKHIRAN = re.compile(r"\s+(kabupaten|kotamadya|kodya|kota|kab)$")
 _ALIAS = {"solo": "surakarta", "jogja": "yogyakarta", "yogya": "yogyakarta", "jogjakarta": "yogyakarta",
-          "dki": "jakarta", "dki jakarta": "jakarta", "jakarta raya": "jakarta", "jakarta pusat": "jakarta",
-          "jakarta barat": "jakarta", "jakarta timur": "jakarta", "jakarta utara": "jakarta",
-          "jakarta selatan": "jakarta", "kepulauan seribu": "jakarta", "bdg": "bandung", "sby": "surabaya"}
+          "diy": "yogyakarta", "di yogyakarta": "yogyakarta", "d i yogyakarta": "yogyakarta",
+          "daerah istimewa yogyakarta": "yogyakarta", "dki": "jakarta", "dki jakarta": "jakarta",
+          "jakarta raya": "jakarta", "daerah khusus ibukota jakarta": "jakarta", "daerah khusus jakarta": "jakarta",
+          "jakarta pusat": "jakarta", "jakarta barat": "jakarta", "jakarta timur": "jakarta", "jakarta utara": "jakarta",
+          "jakarta selatan": "jakarta", "jakpus": "jakarta", "jakbar": "jakarta", "jaktim": "jakarta", "jakut": "jakarta",
+          "jaksel": "jakarta", "kepulauan seribu": "jakarta", "bdg": "bandung", "sby": "surabaya"}
+#: Singkatan provinsi yang lazim ditulis di belakang nama kota → nama provinsi di daftar wilayah.
+_PROVINSI = {"jabar": "jawa barat", "jateng": "jawa tengah", "jatim": "jawa timur", "sumut": "sumatera utara",
+             "sumbar": "sumatera barat", "sumsel": "sumatera selatan", "kepri": "kepulauan riau",
+             "babel": "kepulauan bangka belitung", "bangka belitung": "kepulauan bangka belitung",
+             "kalbar": "kalimantan barat", "kalteng": "kalimantan tengah", "kalsel": "kalimantan selatan",
+             "kaltim": "kalimantan timur", "kaltara": "kalimantan utara", "sulut": "sulawesi utara",
+             "sulteng": "sulawesi tengah", "sulsel": "sulawesi selatan", "sultra": "sulawesi tenggara",
+             "sulbar": "sulawesi barat", "ntb": "nusa tenggara barat", "ntt": "nusa tenggara timur",
+             **{x: "daerah khusus ibukota jakarta" for x in ("dki", "dki jakarta", "daerah khusus jakarta")},
+             **{x: "daerah istimewa yogyakarta" for x in ("diy", "di yogyakarta", "d i yogyakarta", "yogyakarta")}}
+#: Nama yang dipakai dua wilayah di provinsi berbeda: {nama: (jenis, provinsi, kunci)} wilayah KEDUA-nya.
+_KEMBAR = {"banjar": ("kab", "kalimantan selatan", "banjar kalsel")}
 #: Baris pengaturan "kota lain" (berlaku untuk kota yang tidak punya baris sendiri).
 _KOTA_LAIN = {"", "lain", "lainnya", "semua kota lain"}
+
+
+@lru_cache(maxsize=1)
+def _wilayah() -> Tuple[frozenset, Dict[str, str]]:
+    """(nama wilayah tanpa "Kota"/"Kabupaten", {tulisan provinsi: nama provinsi} terpanjang dulu)."""
+    from services import wilayah_service as ws
+    data = ws._db()
+    prov = {**{ws._key(p["name"]): ws._key(p["name"]) for p in data["prov"].values()}, **_PROVINSI}
+    return (frozenset(_AWALAN.sub("", ws._key(r["name"])) for r in data["reg"].values()),
+            dict(sorted(prov.items(), key=lambda x: -len(x[0]))))
 
 
 @lru_cache(maxsize=4096)
 def _kunci(nama: str, kode: str) -> str:
     from services import wilayah_service as ws
-    angka = re.sub(r"\D", "", kode)
+    dikenal, prov = _wilayah()
+    angka, provinsi, jenis = re.sub(r"\D", "", kode), "", ""
     if len(angka) >= 4:
         r = ws._db()["reg"].get(f"{angka[:2]}.{angka[2:4]}")
         if r:
-            nama = r["name"]
+            nama, provinsi = r["name"], ws._key(ws._db()["prov"][r["province_code"]]["name"])
     k = ws._key(nama)
-    while True:
-        baru = _AWALAN.sub("", k)
-        if baru == k:
+    while k not in dikenal and k not in _ALIAS:   # nama yang sudah dikenal utuh tidak dipotong lagi ("Lima Puluh Kota")
+        depan, belakang = _AWALAN.match(k), _AKHIRAN.search(k)
+        ujung = next((p for p in prov if k.endswith(" " + p)), "")
+        if depan:
+            jenis, k = jenis or depan.group(1), k[depan.end():]
+        elif ujung:
+            provinsi, k = provinsi or prov[ujung], k[:-len(ujung)].strip()
+        elif belakang:
+            jenis, k = jenis or belakang.group(1), k[:belakang.start()]
+        else:
             break
-        k = baru
-    return _ALIAS.get(k, k)
+    k = _ALIAS.get(k, k)
+    if k in _KEMBAR:
+        jenis_lain, provinsi_lain, kunci_lain = _KEMBAR[k]
+        if provinsi == provinsi_lain or (not provinsi and jenis.startswith(jenis_lain)):
+            return kunci_lain
+    return k
 
 
 def kunci_kota(nama: Any, kode: Any = "") -> str:

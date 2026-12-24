@@ -48,6 +48,48 @@ def test_kode_wilayah_menang_atas_nama_dan_kota_lain_tetap_beda():
     assert nama_kota("KAB. BANDUNG") == "Bandung" and nama_kota("Kota Administrasi Jakarta Barat") == "Jakarta"
 
 
+@pytest.mark.parametrize("nama,kunci", [
+    ("Bandung Kab.", "bandung"), ("Bandung (Kab)", "bandung"), ("Bandung Kota", "bandung"), ("Bandung, Jawa Barat", "bandung"),
+    ("Kab. Bandung, Jabar", "bandung"), ("Bandung Kab. - Jawa Barat", "bandung"), ("Bandung Barat, Jawa Barat", "bandung barat"),
+    ("Jakbar", "jakarta"), ("Jaksel", "jakarta"), ("Jaktim", "jakarta"), ("Jakut", "jakarta"), ("Jakpus", "jakarta"),
+    ("Jakarta Barat, DKI Jakarta", "jakarta"), ("Daerah Khusus Ibukota Jakarta", "jakarta"),
+    ("D.I. Yogyakarta", "yogyakarta"), ("DI Yogyakarta", "yogyakarta"), ("DIY", "yogyakarta"),
+    ("Daerah Istimewa Yogyakarta", "yogyakarta"), ("Sleman, D.I. Yogyakarta", "sleman"), ("Surabaya, Jatim", "surabaya"),
+    # nama kota yang memang memuat nama provinsi atau kata "kota" tidak terpotong
+    ("Banda Aceh", "banda aceh"), ("Kota Jambi", "jambi"), ("Muaro Jambi", "muaro jambi"), ("Jambi, Jambi", "jambi"),
+    ("Bandar Lampung, Lampung", "bandar lampung"), ("Kabupaten Lima Puluh Kota", "lima puluh kota"),
+    ("Kab. Lima Puluh Kota, Sumatera Barat", "lima puluh kota"), ("Papua Barat", "papua barat")])
+def test_ragam_tulisan_kota(nama, kunci):
+    from services.kota import kunci_kota
+    assert kunci_kota(nama) == kunci
+    assert kunci_kota(kunci) == kunci          # kunci yang tersimpan di pesanan terbaca sama lagi
+
+
+def test_kota_banjar_dan_kabupaten_banjar_dua_tempat():
+    """Kota Banjar di Jawa Barat (32.79), Kabupaten Banjar di Kalimantan Selatan (63.03)."""
+    from services.kota import kunci_kota, nama_kota, sama_kota
+    for jabar in ("Kota Banjar", "Banjar", "Banjar, Jawa Barat", "Kota Banjar, Jabar"):
+        assert kunci_kota(jabar) == "banjar", jabar
+    for kalsel in ("Kab. Banjar", "Kabupaten Banjar", "Banjar Kab.", "Banjar, Kalimantan Selatan", "Kab. Banjar, Kalsel"):
+        assert kunci_kota(kalsel) == "banjar kalsel", kalsel
+    assert kunci_kota("Banjar", "32.79") == "banjar" and kunci_kota("Banjar", "63.03") == "banjar kalsel"
+    assert not sama_kota("Kota Banjar", "Kab. Banjar") and sama_kota("banjar kalsel", "Kabupaten Banjar")
+    assert nama_kota("Kab. Banjar") == "Banjar Kalsel"
+    assert len({kunci_kota(x) for x in ("Banjar", "Kab. Banjar", "Banjarbaru", "Banjarmasin", "Banjarnegara")}) == 5
+
+
+def test_nama_kembar_lintas_provinsi_hanya_banjar():
+    """Seluruh daftar wilayah: dua wilayah beda provinsi tidak pernah berbagi kunci (Jakarta & Banjar sudah diatur)."""
+    from services import wilayah_service as ws
+    from services.kota import kunci_kota
+    per = {}
+    for kode, r in ws._db()["reg"].items():
+        k = kunci_kota(r["name"], kode)
+        assert k == kunci_kota(r["name"]) == kunci_kota(k), r["name"]
+        per.setdefault(k, set()).add(kode[:2])
+    assert not {k: v for k, v in per.items() if len(v) > 1}
+
+
 # ── peringkat gudang ────────────────────────────────────────────────────────────────────────────────────────────────
 def test_pelanggan_kota_bandung_dilayani_gudang_bandung_dulu():
     """Dulu "Kota Bandung" tidak dikenal daftar kota → gudang Jakarta didahulukan."""
