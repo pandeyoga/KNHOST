@@ -254,9 +254,9 @@ async def test_tarik_kontrak_membawa_alasan_membeli_jadi(db):
 async def test_resep_grup_tampil_di_tiap_pt(klien, db, kepala_admin):
     """Resep bertanda "all" berlaku di semua PT. Dulu bisa dibuka lewat tautan tetapi hilang dari daftarnya."""
     await db.process_recipes.insert_many([
-        {"id": "prcp_grup", "name": "Resep Grup Uji", "process_type": "tenun", "entity_id": "all", "status": "active", "created_at": now_iso()},
-        {"id": "prcp_lain", "name": "Resep PT Lain Uji", "process_type": "tenun", "entity_id": "ent_tidak_ada", "status": "active", "created_at": now_iso()}])
-    d = (await klien.get("/api/process-recipes", params={"page": 1, "entity_id": PT, "q": "uji"}, headers=kepala_admin)).json()
-    assert [x["name"] for x in d["items"]] == ["Resep Grup Uji"] and d["total"] == 1
+        {"id": "prcp_grup", "name": "Celup semua PT", "process_type": "tenun", "entity_id": "all", "status": "active", "created_at": now_iso()},
+        {"id": "prcp_lain", "name": "Celup semua PT lain", "process_type": "tenun", "entity_id": "ent_tidak_ada", "status": "active", "created_at": now_iso()}])
+    d = (await klien.get("/api/process-recipes", params={"page": 1, "entity_id": PT, "q": "celup semua"}, headers=kepala_admin)).json()
+    assert [x["name"] for x in d["items"]] == ["Celup semua PT"] and d["total"] == 1
     lama = (await klien.get("/api/process-recipes", params={"entity_id": PT}, headers=kepala_admin)).json()
     assert "prcp_grup" in [x["id"] for x in lama] and "prcp_lain" not in [x["id"] for x in lama]

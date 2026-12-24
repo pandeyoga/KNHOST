@@ -159,7 +159,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
           )}
           <ResponsiveTable testId="pr-detail-items" columns={kolomBarang} rows={pr.items || []} rowKey={(it, i) => it.line_no ?? i}
             rowTestId={(it, i) => `pr-detail-item-${i}`} empty="Belum ada barang di permintaan ini."
-            actions={canEditQty ? (it) => (
+            actions={canEditQty ? (it) => it.line_no != null && (   /* permintaan lama tanpa nomor baris tidak bisa diubah per baris */
               <Button kecil jenis="teks" icon={Pencil} testId={`pr-detail-qty-edit-${(pr.items || []).indexOf(it)}`}
                 title="Ubah jumlah beli, boleh di atas kebutuhan pesanan" aria-label="Ubah jumlah" onClick={() => setQtyLine(it)}>Ubah</Button>) : undefined} />
           {["approved", "converted"].includes(pr.status) && (   /* FASE E — pemenuhan per baris: beli atau makloon */
