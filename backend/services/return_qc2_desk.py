@@ -27,13 +27,22 @@ Meja Admin Gudang (`work_desk_service.warehouse_admin_desk`) — antrean JUMLAH,
   Finance "Diskon" (barang tetap milik pelanggan) = `return_qc2_flow.return_pending_rolls`. Disaring di DB lewat
   `goods_return_pending > 0` (jumlahnya, ditulis `refresh_goods_stage`); hilang sesudah pindai `returned`.
 
+Meja Admin Sales dan Meja Saya sales pemilik pelanggan (G6-C) — antrean JUMLAH, tanpa nilai uang:
+* `retur_belum_kembali` — `not_back_rows`: retur qc2 yang sudah disetujui dan masih punya roll yang belum tiba di gudang KN
+  mana pun (`BELUM_TIBA`: masih di pelanggan, atau dibawa pemegang) dan belum naik kiriman. Di alur ini uang bisa keluar
+  sebelum barang kembali, jadi baris tetap ada sesudah uangnya selesai dan hilang begitu semua roll diterima. Umur dan
+  tanda terlambat dihitung dari tanggal rencana kembali, atau tanggal disetujui bila lebih akhir
+  (`returns.barang_kembali_terlambat_hari` per PT). Saringannya diberikan pemanggil (PT, atau PT + pemilik pelanggan).
+
 Ruang lingkup PT: `entity_ids` pembangun meja (`{"entity_id": {"$in": …}}`; daftar kosong = tidak ada baris).
 """
+from datetime import date, timedelta
 from typing import Any, Dict, Iterable, List
 
 from db import db
 from services import return_qc2_flow as qflow
 from services import return_state as st
+from services.book_date import tanggal_buku
 
 LIMIT = 500
 #: proyeksi dokumen retur untuk baris meja: tanpa riwayat & lampiran (berat), sisanya dibutuhkan hitungan per roll
@@ -41,6 +50,7 @@ PROJ_RETUR = {"_id": 0, "journey_events": 0, "attachments": 0, "status_history":
 PERLU_TAGIH = "perlu_ditagih"   # = return_qc2_ongkir.PERLU (status entri `ongkir_pelanggan` yang antre ditagih)
 KLAIM_DRAF = "draf"             # = return_supplier_claim_service.DRAF
 STAGE_KIRIM = ("with_holder", "at_warehouse")
+BELUM_TIBA = ("at_customer", "with_holder")   # = BELUM_TIBA di frontend `returns/qc2Labels.js`
 
 HINT_UANG = ("Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, store credit, tukar, "
              "diskon); barang boleh diperiksa QC Rancamalang lebih dulu, tetapi nasibnya menunggu uang diproses.")
@@ -50,6 +60,8 @@ HINT_KLAIM = ("Hasil QC menunjuk cacat dari pemasok/makloon. Periksa nilai klaim
               "(buat retur beli atau tandai diteruskan manual) atau batalkan.")
 HINT_KIRIM = ("Barang retur sudah dipegang sales/armada/ekspedisi atau diterima di gudang terdekat, tetapi belum masuk "
               "kiriman ke Rancamalang. Buat kiriman di Retur › Kiriman ke Rancamalang.")
+HINT_BELUM_KEMBALI = ("Retur sudah disetujui, barangnya belum sampai di gudang. Uang pelanggan bisa sudah keluar, jadi pastikan "
+                      "barangnya benar-benar kembali.")
 HINT_KEMBALI = ("Retur ditolak/dibatalkan (atau roll ditolak / diputus diskon) padahal barangnya dipegang KN. Antar "
                 "kembali ke pelanggan lalu pindai Kembalikan ke pelanggan.")
 
@@ -206,6 +218,42 @@ async def shipment_wait_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
                              _ringkas_lokasi(r, tunggu, lambda rid: qflow.roll_goods_stage(r, rid, {}))),
             value=0, age_days=_age_days(at), at=at, badge="menunggu kiriman", action="Buat kiriman",
             action_kind="open", entity_id=r.get("entity_id", "")))
+    return out
+
+
+async def not_back_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Retur qc2 disetujui yang barangnya belum tiba di gudang (`BELUM_TIBA`); `saring` = saringan PT / pemilik pemanggil."""
+    from services.nilai_pengaturan import nilai
+    from services.pdf_resolvers import fmt_date
+    from services.work_desk_service import _age_days, _row
+    q = {"$and": [dict(saring or {}), {
+        "flow": qflow.QC2, "status": {"$nin": [st.DRAFT, st.PENDING_APPROVAL, *qflow.END_STATUSES]},
+        "$or": [{f"goods_counts.{s}": {"$gt": 0}} for s in BELUM_TIBA]}]}
+    batas: Dict[str, int] = {}
+    out = []
+    for r in await db.sales_returns.find(q, PROJ_RETUR).sort("approved_at", 1).to_list(LIMIT):
+        di_kiriman = set(r.get("manifest_rolls") or {})
+        tunggu = [x for x in qflow.expected_rolls(r)
+                  if x not in di_kiriman and qflow.roll_goods_stage(r, x, {}) in BELUM_TIBA]
+        if not tunggu:
+            continue
+        pt = r.get("entity_id") or ""
+        if pt not in batas:
+            batas[pt] = int(await nilai("returns.barang_kembali_terlambat_hari", pt))
+        rencana = r.get("return_plan") or {}
+        alamat = rencana.get("address") or {}
+        setuju = r.get("approved_at") or r.get("created_at")
+        tenggat = date.fromisoformat(max(tanggal_buku(setuju), str(rencana.get("date") or ""))) + timedelta(days=batas[pt])
+        telat = (date.fromisoformat(tanggal_buku()) - tenggat).days
+        out.append(_row(
+            ref_type="sales_return", ref_id=r["id"], number=r.get("number") or r["id"], title=r.get("customer_name") or "—",
+            subtitle=_gabung(f"{len(tunggu)} roll", _ringkas_lokasi(r, tunggu, lambda rid: qflow.roll_goods_stage(r, rid, {})),
+                             rencana.get("cara_label"), ", ".join(x for x in (alamat.get("address"), alamat.get("city")) if x),
+                             f"rencana {fmt_date(rencana['date'])}" if rencana.get("date") else ""),
+            value=0, badge="terlambat" if telat > 0 else "belum kembali", action="Buka", action_kind="open", entity_id=pt,
+            extra={"plan_date": str(rencana.get("date") or "")},
+            **({"age_days": telat, "at": tenggat, "age_kind": "overdue"} if telat > 0
+               else {"age_days": _age_days(setuju), "at": setuju})))
     return out
 
 

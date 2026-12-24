@@ -31,7 +31,7 @@ SUMBER_ANTREAN: Dict[str, tuple] = {
     "tugas": ("tugas_saya",),
     "eskalasi": ("eskalasi_keputusan",),
     "persetujuan": ("so_acc", "po_acc", "retur_acc", "harga_khusus"),
-    "pesanan_saya": ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya"),
+    "pesanan_saya": ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya", "retur_belum_kembali"),
     "gudang": ("tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"),
     "desain": ("desain_saya", "desain_bebas"),
     "kiriman": ("kiriman",),
@@ -337,12 +337,17 @@ async def sales_queues(actor, scope, ids) -> List[Dict[str, Any]]:
     hari_tolak = int(await nilai("sales.meja_ditolak_hari", ""))
     rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(hari_tolak)}}))
     samples = await _find("sales_orders", _mine({"order_type": "sample", "status": {"$nin": ["done", "cancelled", "expired", "rejected"]}}))
+    from services import return_qc2_desk as _rqd
     return [
         _queue("so_menunggu", "Pesanan saya menunggu", "Menunggu ACC manajer atau stok — pantau, jangan janji tanggal kirim dulu.", _so_rows(waiting, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
         _queue("so_konfirmasi", "Disetujui — konfirmasi ke pelanggan", "Kabari pelanggan; admin sales akan memproses.", _so_rows(approved, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
         _queue("so_ditolak", f"Ditolak / dibatalkan ({hari_tolak} hari)", "Hubungi pelanggan & ajukan ulang bila perlu.", _so_rows(rejected, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
         _queue("sampel_saya", "Pesanan sample saya", "Pesanan berisi baris sample yang sedang dipotong / disiapkan gudang.",
                _so_rows(samples, "Lihat"), action_label="Lihat", owner="sales", value_kind="count", value_label="Item"),
+        # G6-C — barang retur pelanggan sendiri yang belum tiba di gudang (uangnya bisa sudah keluar).
+        _queue("retur_belum_kembali", "Barang retur belum kembali", _rqd.HINT_BELUM_KEMBALI,
+               await _rqd.not_back_rows({"$and": [sq, await sales_ownership.return_clause(actor, mine=True)]}),
+               action_label="Buka", owner="sales", value_kind="count", value_label="Retur"),
     ]
 
 

@@ -289,7 +289,8 @@ GRGBSK_FIX_KUNCI = 1
 BSK10_KUNCI_KONTROL = 2
 # RQC — `returns.alur_dua_tahap`, `returns.pemeriksaan_foto_min_per_roll`, `returns.ongkir_pelanggan_potong_retur`
 # (retur QC dua tahap), berizin `sales_return.policy` — hanya U04 (bukan `settings.manage`, U02 tetap).
-RQC_KUNCI = 3
+# G6-C — `returns.barang_kembali_terlambat_hari`, izin yang sama.
+RQC_KUNCI = 4
 # ADAPTASI P0 — `inventory.mode_adaptasi` & `inventory.tujuan_keluar_manual` (izin `inventory.configure`: U04 + U07) dan
 # `kontrol.barang_keluar_manual.min_orang` (aksi kontrol tanpa nominal, `settings.manage`: U04). ADAPTASI P1b memasang
 # titik aksi itu (posting BKL) → kuncinya aktif dan bisa diubah pemegang `settings.manage` (U02).
