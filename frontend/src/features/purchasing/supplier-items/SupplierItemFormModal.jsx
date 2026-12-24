@@ -1,10 +1,12 @@
 /**
- * SupplierItemFormModal (FASE E) — buat/ubah satu Barang Supplier.
- * Menerjemahkan KODE & NAMA versi supplier ↔ SKU KN + konversi satuan (E-03).
+ * SupplierItemFormModal (FASE E) — tambah/ubah satu barang pemasok: kode dan nama versi pemasok, barang kita, isi satuannya (E-03).
  */
 import MoneyInput from "../../../components/MoneyInput";
 import { useEffect, useMemo, useState } from "react";
-import { Save } from "lucide-react";
+import { PackageSearch } from "lucide-react";
+import Button from "../../../components/Button";
+import { apiErrorText } from "../../../utils/apiError";
+import { Angka, Isian } from "../daftarBagian";
 import KNSelect from "../../../components/KNSelect";
 import SupplierLabelPatternEditor, { DEFAULT_LABEL_PATTERN } from "../SupplierLabelPatternEditor";
 import { createSupplierItem, patchSupplierItem } from "./supplierItemsApi";
@@ -63,10 +65,10 @@ export default function SupplierItemFormModal({
   }, [form.conv_factor, form.supplier_uom, baseUnit]);
 
   async function save() {
-    if (!form.supplier_id) { setErr("Supplier wajib dipilih."); return; }
-    if (!form.product_id) { setErr("Produk KN wajib dipilih."); return; }
-    if (!form.supplier_sku.trim()) { setErr("Kode barang versi supplier wajib diisi."); return; }
-    if (!(parseFloat(form.conv_factor) > 0)) { setErr("Faktor konversi harus lebih besar dari 0."); return; }
+    if (!form.supplier_id) { setErr("Pilih pemasoknya dulu."); return; }
+    if (!form.product_id) { setErr("Pilih barang kita dulu."); return; }
+    if (!form.supplier_sku.trim()) { setErr("Isi kode barang dari pemasok."); return; }
+    if (!(parseFloat(form.conv_factor) > 0)) { setErr("Isi satuan harus lebih dari 0."); return; }
     setBusy(true); setErr("");
     const body = {
       supplier_id: form.supplier_id,
@@ -93,134 +95,51 @@ export default function SupplierItemFormModal({
       const saved = isEdit ? await patchSupplierItem(editing.id, body) : await createSupplierItem(body);
       onSaved?.(saved);
     } catch (e) {
-      setErr(e.response?.data?.detail || "Gagal menyimpan barang supplier.");
+      setErr(apiErrorText(e, "Barang pemasok belum tersimpan."));
       setBusy(false);
     }
   }
 
-  // Fase 4 · R3 (L-03) — `.modal-card` buatan sendiri → FormModal (layar penuh di HP — isian sama lengkap, 1 kolom;
-  // Esc berlapis, latar tidak membuang isian, galat di kaki pop-up). Tanpa `onSubmit`: editor pola label di dalamnya
-  // punya tombol sendiri. Testid isian & `supplier-item-save` tetap.
+  // Tanpa `onSubmit`: pembuat pola label di dalamnya punya tombol sendiri.
   return (
-    <FormModal open onClose={onClose} size="lg" icon={Save} testId="supplier-item-form-modal" busy={busy} error={err}
-      title={isEdit ? "Ubah Barang Supplier" : "Barang Supplier Baru"}
-      subtitle="Petakan KODE & NAMA versi supplier ke SKU KN, termasuk konversi satuan."
+    <FormModal open onClose={onClose} size="lg" icon={PackageSearch} testId="supplier-item-form-modal" busy={busy} error={err}
+      title={isEdit ? "Ubah barang pemasok" : "Tambah barang pemasok"}
       footer={(
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Batal</button>
-          <button type="button" data-testid="supplier-item-save" className="primary-button" onClick={save} disabled={busy}>
-            <Save size={14} /> {busy ? "Menyimpan…" : "Simpan"}
-          </button>
+        <div className="kn-modal-actions">
+          <Button disabled={busy} onClick={onClose}>Batal</Button>
+          <Button jenis="utama" testId="supplier-item-save" onClick={save} sibuk={busy}>Simpan</Button>
         </div>
       )}>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Supplier *</label>
-          <KNSelect data-testid="supplier-item-supplier" className="form-input"
-            value={form.supplier_id} onValueChange={(v) => set("supplier_id", v)}
-            placeholder="— Pilih supplier —" disabled={isEdit}
-            options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+        <Isian label="Pemasok *"><KNSelect data-testid="supplier-item-supplier" className="field" value={form.supplier_id} onValueChange={(v) => set("supplier_id", v)}
+          placeholder="Pilih pemasok" disabled={isEdit} options={suppliers.map((s) => ({ value: s.id, label: s.name }))} /></Isian>
+        <Isian label="Barang kita *"><KNSelect data-testid="supplier-item-product" className="field" value={form.product_id} onValueChange={(v) => set("product_id", v)}
+          placeholder="Pilih barang" options={products.filter((p) => p.status !== "inactive").map((p) => ({ value: p.id, label: `${p.name}, ${p.sku}` }))} /></Isian>
+        <Isian label="Kode dari pemasok *"><input data-testid="supplier-item-sku" className="field" value={form.supplier_sku} onChange={(e) => set("supplier_sku", e.target.value)} placeholder="Contoh: TX-COT-30S" /></Isian>
+        <Isian label="Nama dari pemasok"><input data-testid="supplier-item-name" className="field" value={form.supplier_item_name} onChange={(e) => set("supplier_item_name", e.target.value)} placeholder="Contoh: Cotton Combed 30s" /></Isian>
+        <Isian label="Warna dari pemasok"><input data-testid="supplier-item-color" className="field" value={form.supplier_color || ""} onChange={(e) => set("supplier_color", e.target.value)} placeholder="Contoh: Navy Dark" /></Isian>
+        <Isian label="Kode warna dari pemasok"><input data-testid="supplier-item-color-code" className="field" value={form.supplier_color_code || ""} onChange={(e) => set("supplier_color_code", e.target.value)} placeholder="Contoh: WRN-77" /></Isian>
+        <Isian label="Kode warna kita"><input data-testid="supplier-item-internal-color" className="field" value={form.internal_color_code || ""} onChange={(e) => set("internal_color_code", e.target.value)} placeholder="Kosong berarti warna barangnya" /></Isian>
+        <Isian label="Satuan pemasok"><input data-testid="supplier-item-uom" className="field" value={form.supplier_uom} onChange={(e) => set("supplier_uom", e.target.value)} placeholder={baseUnit || "Contoh: cone, roll, bale"} /></Isian>
+        <div>
+          <Isian label={`Isi satu satuan pemasok${baseUnit ? `, ${baseUnit}` : ""} *`}><Angka penuh step="0.0001" label="Isi satuan" testId="supplier-item-conv" value={form.conv_factor} onChange={(v) => set("conv_factor", v)} /></Isian>
+          {convPreview && <p className="mt-1 text-fs-12 tabular-nums text-kn-text-2" data-testid="supplier-item-conv-preview">{convPreview}</p>}
         </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Produk KN (SKU) *</label>
-          <KNSelect data-testid="supplier-item-product" className="form-input"
-            value={form.product_id} onValueChange={(v) => set("product_id", v)}
-            placeholder="— Pilih produk —"
-            options={products.filter((p) => p.status !== "inactive")
-              .map((p) => ({ value: p.id, label: `${p.sku} · ${p.name}` }))} />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Kode Barang Supplier *</label>
-          <input data-testid="supplier-item-sku" className="form-input" value={form.supplier_sku}
-            onChange={(e) => set("supplier_sku", e.target.value)} placeholder="mis. TX-COT-30S" />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Nama Barang Supplier</label>
-          <input data-testid="supplier-item-name" className="form-input" value={form.supplier_item_name}
-            onChange={(e) => set("supplier_item_name", e.target.value)}
-            placeholder="mis. Cotton Combed 30s Cone 1,89kg" />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Warna Versi Supplier</label>
-          <input data-testid="supplier-item-color" className="form-input" value={form.supplier_color || ""}
-            onChange={(e) => set("supplier_color", e.target.value)} placeholder="mis. 45 / Navy Dark" />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Kode Warna Supplier</label>
-          <input data-testid="supplier-item-color-code" className="form-input" value={form.supplier_color_code || ""}
-            onChange={(e) => set("supplier_color_code", e.target.value)} placeholder="mis. WRN-77" />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Kode Warna Internal (KN)</label>
-          <input data-testid="supplier-item-internal-color" className="form-input" value={form.internal_color_code || ""}
-            onChange={(e) => set("internal_color_code", e.target.value)} placeholder="kosong = warna SKU" />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">
-            Satuan Supplier {baseUnit ? `(satuan KN: ${baseUnit})` : ""}
-          </label>
-          <input data-testid="supplier-item-uom" className="form-input" value={form.supplier_uom}
-            onChange={(e) => set("supplier_uom", e.target.value)}
-            placeholder={baseUnit || "mis. cone / roll / bale"} />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Faktor Konversi *</label>
-          <input type="number" step="0.0001" data-testid="supplier-item-conv" className="form-input"
-            value={form.conv_factor} onChange={(e) => set("conv_factor", e.target.value)} />
-          {convPreview && (
-            <p className="text-[10.5px] text-[#1B7F4B] tabular-nums" data-testid="supplier-item-conv-preview">
-              {convPreview}
-            </p>
-          )}
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Harga Terakhir (per satuan supplier)</label>
-          <MoneyInput testId="supplier-item-price" className="form-input" value={form.last_price} onChange={(v) => set("last_price", v)} />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">MOQ</label>
-          <input type="number" data-testid="supplier-item-moq" className="form-input"
-            value={form.moq} onChange={(e) => set("moq", e.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Lead Time (hari)</label>
-          <input type="number" data-testid="supplier-item-lead" className="form-input"
-            value={form.lead_time_days} onChange={(e) => set("lead_time_days", e.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Grade Dijanjikan</label>
-          <KNSelect data-testid="supplier-item-grade" className="form-input"
-            value={form.expected_grade} onValueChange={(v) => set("expected_grade", v)}
-            placeholder="— Tidak ditentukan —" options={enumOptions("grade", [{ value: "", label: "— Tidak ditentukan —" }])} />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Barcode</label>
-          <input data-testid="supplier-item-barcode" className="form-input" value={form.barcode}
-            onChange={(e) => set("barcode", e.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Status</label>
-          <KNSelect data-testid="supplier-item-status" className="form-input"
-            value={form.status} onValueChange={(v) => set("status", v)}
-            options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }]} />
-        </div>
-        <div className="grid gap-1.5 sm:col-span-2">
-          <label className="text-[11px] font-bold uppercase text-[#6B6B73]">Catatan</label>
-          <textarea data-testid="supplier-item-notes" className="form-input" rows="2"
-            value={form.notes} onChange={(e) => set("notes", e.target.value)} />
-        </div>
+        <Isian label="Harga terakhir per satuan pemasok"><MoneyInput testId="supplier-item-price" className="field" value={form.last_price} onChange={(v) => set("last_price", v)} /></Isian>
+        <Isian label="Pesanan paling sedikit"><Angka penuh label="Pesanan paling sedikit" testId="supplier-item-moq" value={form.moq} onChange={(v) => set("moq", v)} /></Isian>
+        <Isian label="Lama kirim, hari"><Angka penuh label="Lama kirim" testId="supplier-item-lead" value={form.lead_time_days} onChange={(v) => set("lead_time_days", v)} /></Isian>
+        <Isian label="Grade yang dijanjikan"><KNSelect data-testid="supplier-item-grade" className="field" value={form.expected_grade} onValueChange={(v) => set("expected_grade", v)}
+          placeholder="Tidak ditentukan" options={enumOptions("grade", [{ value: "", label: "Tidak ditentukan" }])} /></Isian>
+        <Isian label="Barcode"><input data-testid="supplier-item-barcode" className="field" value={form.barcode} onChange={(e) => set("barcode", e.target.value)} /></Isian>
+        <Isian label="Status"><KNSelect data-testid="supplier-item-status" className="field" value={form.status} onValueChange={(v) => set("status", v)}
+          options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }]} /></Isian>
+        <Isian label="Catatan" className="sm:col-span-2"><textarea data-testid="supplier-item-notes" className="field" rows="2" value={form.notes} onChange={(e) => set("notes", e.target.value)} /></Isian>
         <div className="grid gap-2 sm:col-span-2">
-          <label className="flex items-center gap-2 text-[11.5px] font-semibold text-[#1C1C1E]">
-            <input type="checkbox" data-testid="supplier-item-own-pattern" checked={ownPattern}
-              onChange={(e) => setOwnPattern(e.target.checked)} />
-            Pola label khusus barang ini
-            <span className="text-[10px] font-normal text-[#8E8E93]">— supplier campur-label: pola ini dicoba lebih dulu saat scan, lalu pola supplier</span>
+          <label className="flex min-h-touch items-center gap-2 text-fs-14">
+            <input type="checkbox" className="h-4 w-4 shrink-0 accent-kn-action" data-testid="supplier-item-own-pattern" checked={ownPattern} onChange={(e) => setOwnPattern(e.target.checked)} />
+            Label barang ini berbeda dari label lain pemasoknya
           </label>
-          {ownPattern && (
-            <div data-testid="supplier-item-label-pattern">
-              <SupplierLabelPatternEditor value={labelPattern} onChange={setLabelPattern} />
-            </div>
-          )}
+          {ownPattern && <div data-testid="supplier-item-label-pattern"><SupplierLabelPatternEditor value={labelPattern} onChange={setLabelPattern} /></div>}
         </div>
       </div>
     </FormModal>

@@ -77,8 +77,8 @@ async def test_MT1_U1_unggah_di_tengah_penerimaan_ditolak_lampiran_lama_selamat(
                           files={"file": ("awal.png", PNG, "image/png")})
     assert r0.status_code == 200, r0.text
 
-    from services import makloon_order_service as mos
-    asli = mos.sb.consume_subcon_by_ref
+    from services import makloon_kiriman_service as mks   # G7-T — bahan dipakai lewat rencana per roll
+    asli = mks._konsumsi
     hasil = {}
 
     async def sela(ref, *a, **k):
@@ -89,7 +89,7 @@ async def test_MT1_U1_unggah_di_tengah_penerimaan_ditolak_lampiran_lama_selamat(
         hasil["status"], hasil["detail"] = r.status_code, r.json().get("detail")
         return await asli(ref, *a, **k)
 
-    monkeypatch.setattr(mos.sb, "consume_subcon_by_ref", sela)
+    monkeypatch.setattr(mks, "_konsumsi", sela)
     await terima(db, o["id"], 1, 900)
 
     assert hasil["kunci"] is True

@@ -29,9 +29,9 @@ LABELS = reg.LABELS
 
 def _query(kind: str, scope: List[str], extra: Optional[Dict[str, Any]] = None, q: str = "") -> Dict[str, Any]:
     spec = reg.KINDS[kind]
-    base = {**spec["failed_query"], **(extra or {}), spec["entity_field"]: {"$in": scope}}
+    base = [reg.panel_query(kind), {**(extra or {}), spec["entity_field"]: {"$in": scope}}]
     cari = build_search(q, [spec["number_field"]])   # kotak cari panel: nomor dokumen
-    return {"$and": [base, cari]} if cari else base
+    return {"$and": base + ([cari] if cari else [])}
 
 
 async def _count(kind: str, scope: List[str], q: str = "") -> int:

@@ -39,16 +39,16 @@ export default function ProofImage({ url, alt = "", attachment, className = "", 
   const { src, status } = useProofBlob(url, image);
   if (!image) {
     return (
-      <span className={`flex items-center justify-center bg-[#F2F2F5] text-[#8E8E93] ${className}`} data-testid={testId} title={attachment?.filename}>
+      <span className={`flex items-center justify-center bg-kn-neutral-soft text-kn-text-2 ${className}`} data-testid={testId} title={attachment?.filename}>
         <FileText size={18} />
       </span>
     );
   }
   if (status === "loading") {
-    return <span className={`flex items-center justify-center bg-[#F2F2F5] text-[#B5B5BC] ${className}`} data-testid={testId}><Loader2 size={14} className="animate-spin" /></span>;
+    return <span className={`flex items-center justify-center bg-kn-neutral-soft text-kn-text-2 ${className}`} data-testid={testId}><Loader2 size={14} className="animate-spin" /></span>;
   }
   if (status === "error") {
-    return <span className={`flex items-center justify-center bg-[#FFF0F0] text-[#C4361D] ${className}`} data-testid={testId} title="Gagal memuat bukti"><ImageOff size={14} /></span>;
+    return <span className={`flex items-center justify-center bg-kn-danger-soft text-kn-danger-text ${className}`} data-testid={testId} title="Gagal memuat bukti"><ImageOff size={14} /></span>;
   }
   return <img src={src} alt={alt} className={`${className} ${imgClassName}`} data-testid={testId} loading="lazy" />;
 }

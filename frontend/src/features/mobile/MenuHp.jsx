@@ -16,7 +16,7 @@ import { buildNavGroups, hubTabsForRole, zoneOf } from "../../config/navigationC
 import MoreSection from "../sales/mobile/MoreSection";
 
 const TERBUKA = ["kerja", "akun"];
-/** Bentuk awal layar bila dibuka dari HP — R&D Produk Baru (labdip, handfeel, proofing) tampil sebagai galeri. */
+/** Bentuk awal layar bila dibuka dari HP — Sample R&D (labdip, handfeel, proofing) tampil sebagai galeri. */
 const PRESET_HP = { "rnd-samples": { mode: "gallery", type: "", purpose: "all" } };
 
 /** `[{ id, label, terbuka, items: [{ nav, view, tab, label, induk }] }]` — kelompok sama dengan bilah sisi. */

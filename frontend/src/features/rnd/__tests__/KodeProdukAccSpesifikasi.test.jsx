@@ -111,9 +111,9 @@ test("keputusan pemenang + ACC spesifikasi — induk format lama: SKU produk waj
     rounds: [{ supplier_id: "sup1", result: "acc", score: 90 }], participants: [{ supplier_id: "sup1", supplier_name: "PT Uji" }] };
   await pasang(<DecideModal sample={s} reasons={[{ value: "harga", label: "Harga" }]} onClose={() => {}} onConfirm={() => {}} busy={false} />);
   expect(q("decide-kode-sku-wajib").textContent).toContain("format lama");
-  expect(q("decide-impact").textContent).toContain("isi kode SKU");
-  expect(q("decide-missing").textContent).toContain("kode SKU produk");
+  expect(q("decide-impact").textContent).toContain("isi kode barang");
+  expect(q("decide-missing").textContent).toContain("kode barang");
   await ketik("decide-product-sku", "knwvn0012-navy");
   expect(q("decide-impact").textContent).toContain("KNWVN0012-NAVY");
-  expect(q("decide-missing").textContent).not.toContain("kode SKU produk");
+  expect(q("decide-missing").textContent).not.toContain("kode barang");
 });

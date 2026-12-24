@@ -484,20 +484,52 @@ async def bayar(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     Kirim ulang sesudah dibayar → dokumen yang sama (`replayed`). Jurnal kas gagal → kas tetap tercatat (uang sudah
     keluar) bertanda gagal di Posting Gagal; UMP dibayar ber-`gl_status: failed` dan TIDAK dihitung buku pembantu sampai
     jurnalnya terbit (penahan pindah saldo). Kas ditolak (`CashRejected`) → kunci dilepas, tidak ada tulisan."""
-    from dependencies import audit
-    from pymongo import ReturnDocument
     from services import atomic_claim as saga
-    from services import cash_ledger
-    from services import gl_service as gl
     if doc.get("status") == "paid" and (doc.get("pembayaran") or {}).get("cash_txn_id"):
         await periksa_izin(actor, doc, "pay")
         return {**safe_doc(doc), "replayed": True}
     cek = await periksa_bayar(doc, data, actor)
     rek, txn_date = cek["rek"], cek["txn_date"]
+    # G7-T (KB-08) — kuncinya menyimpan niat bayar: yang mati di tengah diteruskan, bukan terkunci selamanya.
     klaim = await saga.claim(COLL, doc["id"], "supplier_prepayment_pay",
-                             precondition={"status": "approved", "version": doc.get("version", 1)},
-                             actor=actor.get("name", ""))
-    token = klaim[saga.LOCK]["token"]
+                             precondition={"status": "approved", "version": doc.get("version", 1)}, actor=actor.get("name", ""),
+                             niat={"rek": {k: rek[k] for k in ("account_id", "cash_type", "account_code")}, "txn_date": txn_date,
+                                   "method": cek["method"], "notes": str(data.get("notes") or "").strip(), "pelaku": _pelaku(actor)})
+    return await _jalankan_bayar(klaim)
+
+
+def _pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: actor.get(k) for k in ("id", "name", "role")}
+
+
+async def _keterangan_pemasok(doc: Dict[str, Any], delta: float, tanda: str) -> None:
+    """`suppliers.advance_balance` (keterangan lama, semua PT) ikut naik/turun seperti kelebihan bayar `ap_advance` — dibaca
+    penjaga lama pengembalian dana lewat kasus; buku pembantu per PT tetap sumber angka. Satu `tanda` = sekali (G7-T)."""
+    if doc.get("pihak_jenis") == "pemasok" and ledger(doc) == USAHA:
+        await db.suppliers.update_one({"id": doc["pihak_id"], "advance_langkah": {"$ne": tanda}}, {
+            "$inc": {"advance_balance": delta}, "$set": {"updated_at": now_iso()},
+            "$push": {"advance_langkah": {"$each": [tanda], "$slice": -200}}})
+
+
+async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T (KB-08) — teruskan bayar / pengembalian / jaminan hangus yang prosesnya mati."""
+    from services import atomic_claim as saga
+    from services import niat as _niat
+    aksi = doc[saga.LOCK]["action"]
+    lk = await _niat.ambil_kunci(COLL, doc, aksi)
+    return await {"supplier_prepayment_pay": _jalankan_bayar, "supplier_prepayment_return": _jalankan_kembali,
+                  "supplier_prepayment_forfeit": _jalankan_hangus}[aksi](lk)
+
+
+async def _jalankan_bayar(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua tulisan sesudah klaim bayar; aman diulang (kas ber-id tetap)."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import atomic_claim as saga
+    from services import cash_ledger
+    from services import gl_service as gl
+    n, token = doc[saga.LOCK]["niat"], doc[saga.LOCK]["token"]
+    rek, txn_date, actor = n["rek"], n["txn_date"], n["pelaku"]
     gagal_jurnal = ""
     try:
         txn = await cash_ledger.create_cash(
@@ -515,9 +547,10 @@ async def bayar(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
         raise
     akun = await gl.akun_uang_muka_vendor(doc["entity_id"], ledger(doc))
     bayar_isi = {"cash_txn_id": txn.get("id", ""), "cash_txn_number": txn.get("number", ""),
-                 "account_id": rek["account_id"], "cash_type": rek["cash_type"], "method": cek["method"],
-                 "txn_date": txn.get("txn_date") or txn_date, "notes": str(data.get("notes") or "").strip(),
+                 "account_id": rek["account_id"], "cash_type": rek["cash_type"], "method": n["method"],
+                 "txn_date": txn.get("txn_date") or txn_date, "notes": n["notes"],
                  "paid_at": now_iso(), "paid_by": actor.get("name", ""), "paid_by_id": actor.get("id", "")}
+    await _keterangan_pemasok(doc, _r(doc.get("amount")), f"{doc['id']}:bayar")
     baru = await db[COLL].find_one_and_update(
         {"id": doc["id"], f"{saga.LOCK}.token": token},
         {**saga.finish_set({"status": "paid", "pembayaran": bayar_isi, "akun_kode": akun,
@@ -531,11 +564,6 @@ async def bayar(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     if not baru:   # kunci diambil alih (dilepas admin di sela) — kas sudah ada; bayar ulang menuntaskan pencatatannya
         raise HTTPException(status_code=409, detail=("Kas uang muka sudah tercatat, tetapi dokumennya baru saja diproses "
                                                      "pintu lain. Muat ulang lalu ulangi bayar untuk menuntaskannya."))
-    if doc.get("pihak_jenis") == "pemasok" and ledger(doc) == USAHA:
-        # `advance_balance` (keterangan lama, semua PT) ikut naik seperti kelebihan bayar `ap_advance` — dibaca penjaga
-        # lama pengembalian dana lewat kasus; buku pembantu per PT tetap sumber angka.
-        await db.suppliers.update_one({"id": doc["pihak_id"]}, {"$inc": {"advance_balance": _r(doc.get("amount"))},
-                                                                 "$set": {"updated_at": now_iso()}})
     await audit(actor.get("name", ""), "supplier_prepayment_paid", "supplier_prepayment", doc["id"],
                 {"number": doc.get("number"), "amount": doc.get("amount"), "cash": txn.get("number", ""),
                  "akun": akun, "gl_status": baru.get("gl_status")})
@@ -595,7 +623,6 @@ async def kembalikan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str,
     muka kolam. PERIKSA (izin bayar jenis hutang, status dibayar, sisa, rekening PT, periode, baris jurnal) tanpa tulisan
     → NIAT pemakaian `kembali` (id tetap dari kunci; kunci kolam bersyarat versi) → EFEK kas lewat pembuat kas satu pintu
     (id tetap dari rujukan pemakaian; jurnal tahan-gagal) → SELESAI pemakaian diterapkan."""
-    from dependencies import audit
     from services import cash_ledger
     from services import gl_service as gl
     from services import uang_muka_pemakaian_service as ump
@@ -628,21 +655,44 @@ async def kembalikan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str,
     # dari dokumen lain (potongan tagihan/kontrabon).
     from services import atomic_claim as saga
     klaim = await saga.claim(COLL, doc["id"], "supplier_prepayment_return", precondition={"status": "paid"},
-                             actor=actor.get("name", ""))
-    token = klaim[saga.LOCK]["token"]
+                             actor=actor.get("name", ""), niat={
+                                 "pid": pid, "kas_id": kas_id, "nominal": nominal, "versi": s["versi"], "tanggal": tanggal,
+                                 "rek": {k: rek[k] for k in ("account_id", "cash_type", "account_code")}, "akun_um": akun_um,
+                                 "notes": str(data.get("notes") or "").strip(), "pelaku": _pelaku(actor)})
+    return await _jalankan_kembali(klaim)
+
+
+async def _versi_terkini(doc: Dict[str, Any], n: Dict[str, Any], lama: Optional[Dict[str, Any]], kata: str) -> int:
+    """Versi kunci kolam untuk memesan pemakaian. Dilanjutkan sesudah mati (`sejak`) dan pemakaiannya belum tercatat →
+    sisa dan versinya dibaca ulang."""
+    if lama or not doc["saga_lock"].get("sejak"):
+        return n["versi"]
+    s = await sisa_dokumen(doc)
+    _nominal_pemakaian({"amount": n["nominal"]}, s["sisa"], kata)
+    return s["versi"]
+
+
+async def _jalankan_kembali(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua tulisan sesudah klaim pengembalian; aman diulang (pemakaian dan kas ber-id tetap)."""
+    from dependencies import audit
+    from services import atomic_claim as saga
+    from services import uang_muka_pemakaian_service as ump
+    n, token = doc[saga.LOCK]["niat"], doc[saga.LOCK]["token"]
+    pid, nominal, actor = n["pid"], n["nominal"], n["pelaku"]
     try:
-        txn, gagal = await _kembali_efek(doc, data, actor, pid=pid, kas_id=kas_id, lanjut=lanjut, nominal=nominal,
-                                         versi=s["versi"], tanggal=tanggal, rek=rek, akun_um=akun_um)
+        lama = await ump.ambil(pid)
+        txn, gagal = await _kembali_efek(
+            doc, {"notes": n["notes"]}, actor, pid=pid, kas_id=n["kas_id"], lanjut=bool(lama and lama.get("status") != "batal"),
+            nominal=nominal, versi=await _versi_terkini(doc, n, lama, "pengembalian"), tanggal=n["tanggal"], rek=n["rek"],
+            akun_um=n["akun_um"])
     except BaseException:
         await saga.release(COLL, doc["id"], token)
         raise
+    await _keterangan_pemasok(doc, -nominal, pid)
     await db[COLL].update_one({"id": doc["id"], f"{saga.LOCK}.token": token}, {
         **saga.finish_set({"updated_at": now_iso()}), "$push": {"timeline": timeline_entry(
             "returned", "Dikembalikan pemasok", actor.get("name", ""),
             f"{rupiah(nominal)} · kas {txn.get('number', '')}" + (" · jurnal gagal (Posting Gagal)" if gagal else ""))}})
-    if doc.get("pihak_jenis") == "pemasok" and ledger(doc) == USAHA:
-        await db.suppliers.update_one({"id": doc["pihak_id"]}, {"$inc": {"advance_balance": -nominal},
-                                                                 "$set": {"updated_at": now_iso()}})
     await audit(actor.get("name", ""), "supplier_prepayment_returned", "supplier_prepayment", doc["id"],
                 {"number": doc.get("number"), "amount": nominal, "cash": txn.get("number", ""), "pemakaian": pid})
     out = {**safe_doc(await ambil(doc["id"])), "pemakaian": safe_doc(await ump.ambil(pid))}
@@ -692,7 +742,7 @@ async def hanguskan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, 
     `expense_bill.approve` + kontrol `kontrol.tagihan_biaya.*` (di atas batas, pembuat/pengubah/pengaju jaminan tidak
     menghanguskan sendiri; izin putus sendiri & satu-satunya pemegang izin berlaku). Alasan wajib. PERIKSA jurnal sebelum
     tulisan; NIAT pemakaian `hangus` (kunci kolam bersyarat versi); JURNAL lewat pintu tahan-gagal (Posting Gagal)."""
-    from dependencies import audit, denied, has_permission
+    from dependencies import denied, has_permission
     from services import dual_control as dc
     from services import gl_service as gl
     from services import uang_muka_pemakaian_service as ump
@@ -732,14 +782,25 @@ async def hanguskan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, 
                                                     "berubah.") from exc
     from services import atomic_claim as saga
     klaim = await saga.claim(COLL, doc["id"], "supplier_prepayment_forfeit", precondition={"status": "paid"},
-                             actor=actor.get("name", ""))
-    token = klaim[saga.LOCK]["token"]
+                             actor=actor.get("name", ""), niat={"pid": pid, "nominal": nominal, "versi": s["versi"], "tanggal": tanggal,
+                                                                "akun": akun, "alasan": alasan, "pelaku": _pelaku(actor)})
+    return await _jalankan_hangus(klaim)
+
+
+async def _jalankan_hangus(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua tulisan sesudah klaim jaminan hangus; aman diulang."""
+    from dependencies import audit
+    from services import atomic_claim as saga
+    from services import uang_muka_pemakaian_service as ump
+    n, token, ent = doc[saga.LOCK]["niat"], doc[saga.LOCK]["token"], doc["entity_id"]
+    pid, nominal, tanggal, akun, alasan, actor = (n[k] for k in ("pid", "nominal", "tanggal", "akun", "alasan", "pelaku"))
     try:
+        versi = await _versi_terkini(doc, n, await ump.ambil(pid), "jaminan hangus")
         await ump.pesan(pid=pid, entity_id=ent, pihak_id=doc["pihak_id"], pihak_nama=doc.get("pihak_nama", ""),
                         ledger=ledger(doc), pintu="hangus", dokumen_jenis="supplier_prepayment", dokumen_id=doc["id"],
                         dokumen_nomor=doc.get("number", ""), nominal=nominal,
                         sumber=[{"jenis": "ump", "id": doc["id"], "nomor": doc.get("number", ""), "nominal": nominal}],
-                        versi=s["versi"], actor=actor, tanggal=tanggal, extra={"akun_beban": akun, "alasan": alasan})
+                        versi=versi, actor=actor, tanggal=tanggal, extra={"akun_beban": akun, "alasan": alasan})
         await ump.terapkan(pid)
     except BaseException:
         await saga.release(COLL, doc["id"], token)
