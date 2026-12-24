@@ -137,6 +137,11 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   PT; selisih, persetujuan, dan jurnalnya tetap per PT, dan penyetujunya harus berwenang di semua PT yang ada di sesi itu. Pindah gudang,
   barang keluar manual, SPK QC, cek acak, dan retur beli dipecah otomatis per PT. Satu surat jalan tetap untuk satu PT.
 
+- 24 Des, etalase sesudah ditinjau: memesan melebihi barang yang akan datang tidak ditolak, tetapi yang dijanjikan dari kedatangan diikat
+  ke PO-nya, dan sisanya ditulis "belum ada pasokannya" sebelum pesanan disimpan. Barang yang sama tidak dijanjikan dua kali.
+- 24 Des, pesanan khusus sesudah ditinjau: kotak "Arahan untuk pembuat" tercetak di surat pemasok; catatan internal dipisah dan tidak
+  pernah tercetak. Sales menerima tanggal baru dan sebab umum bila PO mundur, bukan catatan pembeliannya.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
