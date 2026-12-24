@@ -4,6 +4,8 @@ Aturan yang dijaga: angka di kartu/dropdown status = jumlah baris yang tampil se
 bentuk jawaban lama tidak berubah."""
 from datetime import timedelta
 
+import pytest
+
 from core_utils import now_iso
 from services.book_date import tanggal_buku
 
@@ -275,3 +277,21 @@ async def test_induk_dipilih_saat_mengubah_spesifikasi(klien, db, kepala_admin):
     simpan = await db.md_specs.find_one({"id": "spc_ubah"}, {"_id": 0})
     assert simpan["template_id"] == "tpl_uji_ubah" and simpan["variant_options"] == {"color": "BIRU"}
     assert simpan["new_axis_values"]["color"]["label"] == "Biru" and simpan["title"] == "Katun lama"
+
+
+async def test_warna_labdip_diisi_belakangan_ikut_ke_spesifikasi(klien, db, kepala_admin):
+    """Labdip dari pesanan khusus bisa lahir tanpa acuan warna dan tertahan saat dikirim. Warnanya kini diisi di rincian sample:
+    cukup pemilih warna, tanpa kode Pantone, dan spesifikasi yang masih kosong ikut terisi."""
+    from services import rnd_flow_service as alur
+    await db.md_specs.insert_many([{"id": f"spc_warna_{n}", "number": f"SPEC-WARNA-{n}", "title": "Katun", "entity_id": PT, "status": "draft", "color_target": w}
+                                   for n, w in ((1, {}), (2, {"name": "Hijau", "hex": "#00AA00"}))])
+    await db.md_samples.insert_many([{"id": f"smp_warna_{n}", "number": f"SMP-WARNA-{n}", "entity_id": PT, "status": "draft", "sample_types": ["labdip"],
+                                      "color_target": {}, "spec_id": f"spc_warna_{n}", "rounds": [], "participants": [], "created_at": "2026-12-01"} for n in (1, 2)])
+    with pytest.raises(Exception, match="acuan warna"):
+        alur.assert_acuan_warna(await db.md_samples.find_one({"id": "smp_warna_1"}))
+    for n in (1, 2):
+        r = await klien.patch(f"/api/rnd/samples/smp_warna_{n}", json={"color_target": {"name": "Biru Laut", "hex": "#1144AA"}}, headers=kepala_admin)
+        assert r.status_code == 200, r.text
+    alur.assert_acuan_warna(await db.md_samples.find_one({"id": "smp_warna_1"}))
+    assert (await db.md_specs.find_one({"id": "spc_warna_1"}))["color_target"]["hex"] == "#1144AA"
+    assert (await db.md_specs.find_one({"id": "spc_warna_2"}))["color_target"]["name"] == "Hijau"   # yang sudah terisi tidak ditimpa

@@ -26,6 +26,7 @@ import { POVarianceTasksPanel } from "../admin/po/POVarianceTasksPanel";
 import POVersionHistory from "../admin/po/POVersionHistory";
 import { lateState } from "../admin/po/poUtils";
 import ProcessRecipesView from "../purchasing/ProcessRecipesView";
+import SampleColorModal from "../rnd/SampleColorModal";
 import PrSourcingPanel from "../purchasing/PrSourcingPanel";
 import ContractsView from "../purchasing/contracts/ContractsView";
 import SupplierItemsView from "../purchasing/supplier-items/SupplierItemsView";
@@ -193,4 +194,21 @@ test("PO telat: lewat janji pemasok dan belum lengkap diterima, termasuk yang se
   expect(["pending", "receiving", "partial"].map((s) => !!lateState(po(s)))).toEqual([true, true, true]);
   expect(["waiting_approval", "completed", "closed_short", "cancelled"].map((s) => lateState(po(s)))).toEqual([null, null, null, null]);
   expect(lateState(po("pending", "2999-01-01"))).toBeNull();
+});
+
+test("warna labdip: nama saja belum cukup; kode Pantone atau pemilih warna cukup, tanpa Pantone pun boleh", async () => {
+  const simpan = jest.fn();
+  await mount(<SampleColorModal sample={{ number: "SMP-1", color_target: { note: "Ikut contoh" } }} onClose={() => {}} onConfirm={simpan} />);
+  const tulis = (id, nilai) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(q(id), nilai);
+    q(id).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tulis("sample-color-teks", "Navy");
+  expect(q("sample-color-modal-submit").disabled).toBe(true);
+  await tulis("sample-color-hex", "#1144aa");
+  await klik("sample-color-modal-submit");
+  expect(simpan).toHaveBeenLastCalledWith({ name: "Navy", pantone_code: "", hex: "#1144AA", note: "Ikut contoh" });
+  await tulis("sample-color-teks", "Navy 19-4052 TCX");
+  await klik("sample-color-modal-submit");
+  expect(simpan).toHaveBeenLastCalledWith({ name: "Navy", pantone_code: "19-4052 TCX", hex: "#1144AA", note: "Ikut contoh" });
 });

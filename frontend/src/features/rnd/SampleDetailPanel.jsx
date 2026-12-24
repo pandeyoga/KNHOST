@@ -24,6 +24,7 @@ import SupplierEligibilityPanel from "./SupplierEligibilityPanel";
 import IssueMaterialModal from "./IssueMaterialModal";
 import LabdipHistoryModal from "./LabdipHistoryModal";
 import RoundActionModal from "./RoundActionModal";
+import SampleColorModal from "./SampleColorModal";
 import SampleFinishModal from "./SampleFinishModal";
 import SampleMasterDataPanel from "./SampleMasterDataPanel";
 import SampleSpecPanel from "./SampleSpecPanel";
@@ -169,6 +170,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
     );
   }
 
+  const bisaIsiWarna = canEdit && !isReval && sample.status === "draft" && codes.includes("labdip");   // sesudah terkirim, warnanya dipegang pemasok
   const jumlahAcc = (sample.rounds || []).filter((r) => r.result === "acc").length;
   const petunjuk = active && !hasAcc ? ((sample.participants || []).length === 0
     ? "Langkah berikutnya: kirim ke pemasok. Ronde pertama dibuka untuk tiap pemasok dan jenis."
@@ -201,7 +203,9 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
         <p className="notice-bar warning" data-testid="sample-detail-chain-override"><span>Labdip dilanjutkan tanpa handfeel ACC. Alasan: {sample.chain_override.reason || "tidak ditulis"}</span></p>
       )}
 
-      <Bagian judul="Permintaan">
+      <Bagian judul="Permintaan" kanan={bisaIsiWarna && (
+        <Button kecil testId="sample-color-button" disabled={busy} onClick={() => setModal({ kind: "color" })}>{sampleColors(sample).length ? "Ubah warna" : "Isi warna"}</Button>
+      )}>
         <p data-testid="sample-detail-brief" className="whitespace-pre-wrap text-fs-14">{sample.brief || <span className="text-kn-text-2">Belum ada keterangan untuk pemasok.</span>}</p>
         {(sample.order_briefs || []).some((b) => (b.notes || []).some((n) => n.internal)) && (
           <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="sample-detail-brief-internal">"Catatan pesanan" hanya untuk orang dalam, tidak tercetak di surat ke pemasok.</p>
@@ -304,6 +308,10 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
         <SampleSendModal mode="send" sample={sample} policy={policy} types={types} busy={busy} error={modalErr} onClose={() => setModal(null)}
           onConfirm={(body) => act(() => axios.post(`${API}/rnd/samples/${sample.id}/send-batch`, body).then((r) => r.data),
             "Semua warna terkirim ke pemasok.")} />
+      )}
+      {modal?.kind === "color" && (
+        <SampleColorModal sample={sample} busy={busy} error={modalErr} onClose={() => setModal(null)}
+          onConfirm={(warna) => act(() => patchSample(sample.id, { color_target: warna }), "Warna labdip tersimpan.")} />
       )}
       {modal?.kind === "send" && (
         <SampleSendModal mode="send" sample={sample} policy={policy} types={types} busy={busy} error={modalErr} onClose={() => setModal(null)}
