@@ -3857,6 +3857,10 @@ lines[] {
   hold_released_by · hold_released_at · hold_release_reason
   inspected_by · inspected_at
   return_item_index                                (baris retur: menunjuk items[] retur)
+  qc_photos[] · md_photos[] {id, ref, filename, content_type, path, …}
+                                                   (G3-C — foto cacat QC dan foto kain MD Quality, paling banyak 6 per bagian; berkasnya lewat
+                                                   `storage_service`, dibuka lewat `GET /inspections/{id}/lines/{line}/photos/{foto}`; `ref` = tanda dari HP,
+                                                   kiriman ulang dengan `ref` yang sama tidak menyimpan foto dua kali)
 }
 ```
 
