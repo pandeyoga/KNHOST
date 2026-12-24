@@ -230,9 +230,17 @@ async def goods_inputs(ret: Dict[str, Any], database: Any) -> Tuple[Dict[str, Di
     return fates, await qc_done_rolls(ret, database)
 
 
+async def nilai_tahap(ret: Dict[str, Any], database: Any) -> Dict[str, Any]:
+    """Isi `goods_stage`/`goods_counts`/`goods_return_pending` menurut dokumen `ret`. Dipakai `refresh_goods_stage` dan
+    pindai perjalanan (`return_journey_service.scan`), yang menulisnya bersama lokasi roll."""
+    stage, counts = compute_goods_stage(ret, *await goods_inputs(ret, database))
+    return {"goods_stage": stage, "goods_counts": counts,
+            "goods_return_pending": len(return_pending_rolls(ret))}   # RQC-T10 — dipegang KN, harus kembali ke pelanggan
+
+
 async def refresh_goods_stage(return_id: str) -> str:
-    """SATU-SATUNYA penulis `goods_stage`/`goods_counts`/`goods_return_pending` (RQC-T10). Retur lama / tidak ada → ""
-    tanpa tulisan.
+    """Penulis `goods_stage`/`goods_counts`/`goods_return_pending` (RQC-T10). Retur lama / tidak ada → "" tanpa tulisan.
+    Satu-satunya penulis lain = pindai perjalanan, dalam tulisan yang sama dengan lokasi rollnya (G6-C).
 
     CAS pada `goods_rev`: penyegar yang membaca dokumen/nasib sebelum penyegar lain menulis kalah lalu membaca ulang,
     jadi simpanan terakhir selalu dihitung dari data sesudah perubahan terakhir. `updated_at` sengaja tidak disentuh
@@ -244,17 +252,14 @@ async def refresh_goods_stage(return_id: str) -> str:
         ret = await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
         if not is_qc2(ret):
             return ""
-        fates, qc_rolls = await goods_inputs(ret, db)
-        stage, counts = compute_goods_stage(ret, fates, qc_rolls)
-        kembali = len(return_pending_rolls(ret))   # RQC-T10 — roll dipegang KN yang harus kembali ke pelanggan
-        if ret.get("goods_stage") == stage and ret.get("goods_counts") == counts \
-                and int(ret.get("goods_return_pending") or 0) == kembali:
+        baru = await nilai_tahap(ret, db)
+        stage = baru["goods_stage"]
+        if {**{k: ret.get(k) for k in baru}, "goods_return_pending": int(ret.get("goods_return_pending") or 0)} == baru:
             return stage
         rev = ret.get("goods_rev")
         res = await db.sales_returns.update_one(
             {"id": return_id, "goods_rev": rev if rev is not None else {"$exists": False}},
-            {"$set": {"goods_stage": stage, "goods_counts": counts, "goods_return_pending": kembali,
-                      "goods_rev": int(rev or 0) + 1}})
+            {"$set": {**baru, "goods_rev": int(rev or 0) + 1}})
         if res.matched_count:
             return stage
     logging.getLogger(__name__).error("[rqc] tahap barang %s gagal ditulis (5× kalah balapan) — INV-RQC-01", return_id)

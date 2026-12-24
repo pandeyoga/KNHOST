@@ -70,7 +70,7 @@ async def tuntas(db, dunia, tv) -> None:
     assert [(r["return_intake"]["state"], r["status"], r["length_remaining"], r["unit_cost"], r["warehouse_id"])
             for r in rolls] == [("valued", "quarantine", 10, 30_000, dunia["rcm"])], rolls
     d = await db.sales_returns.find_one({"id": tv["return_id"]}, {"_id": 0})
-    assert d["goods_counts"]["received"] == 1 if "received" in d["goods_counts"] else d["goods_stage"], d.get("goods_counts")
+    assert (d["goods_stage"], d["goods_counts"]) == ("at_qc", {"at_qc": 1}), (d.get("goods_stage"), d.get("goods_counts"))
 
 
 async def test_G6C3_terima_terputus_tampil_dan_bisa_diulang(klien, h_sales, kepala_admin, db, dunia, monkeypatch):
@@ -131,4 +131,20 @@ async def test_G6C3_roll_masih_di_jalan_tidak_dituduh_gagal(klien, h_sales, kepa
     assert await baris_panel(klien, kepala_admin, "return_transit_value", tv["id"]) is None
     assert (await terima(klien, kepala_admin, dunia, tv)).status_code == 200
     assert await baris_panel(klien, kepala_admin, "return_transit_value", tv["id"]) is None
+    await tuntas(db, dunia, tv)
+
+
+async def test_G6C3_mati_sesudah_semua_nilai_masuk_tahap_barangnya_tetap_benar(klien, h_sales, kepala_admin, db, dunia, monkeypatch):
+    """Mati di titik paling akhir: roll, nilai, dan jurnalnya sudah tuntas, jadi tidak ada lagi yang dilanjutkan. Tahap
+    barangnya ("dibawa sales" → "di area QC") sudah harus benar karena ditulis bersama pindainya."""
+    from services import return_qc2_flow as qflow
+    tv = await di_jalan(klien, h_sales, kepala_admin, db, dunia)
+    assert (await db.sales_returns.find_one({"id": tv["return_id"]}))["goods_stage"] == "with_holder"
+
+    async def mati(*a, **k):
+        raise ServerMati()
+    with monkeypatch.context() as m:
+        m.setattr(qflow, "refresh_goods_stage", mati)
+        with pytest.raises(BaseException):
+            await terima(klien, kepala_admin, dunia, tv)
     await tuntas(db, dunia, tv)
