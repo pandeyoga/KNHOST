@@ -23,7 +23,7 @@ async def u(db, akun, sesi):
     t = {"created_at": now_iso(), "updated_at": now_iso()}
     await db.suppliers.insert_one({"id": "sup_g2d", "code": "SUP-90001", "name": PEMASOK, "status": "active", "entity_id": KSC, **t})
     await db.makloons.insert_one({"id": "mk_g2d", "name": "Celup Mitra G2D", "status": "active", "entity_id": KSC, "default_tariff": 2_500, **t})
-    await db.products.insert_one({"id": "prod_g2d", "sku": "G2D-1", "name": "Kain G2D", "base_unit": "meter", "status": "active", "lifecycle": "active",
+    await db.products.insert_one({"id": "prod_g2d", "sku": "G2D-1", "name": "Kain G2D", "base_unit": "meter", "status": "active", "lifecycle": "produksi",
                                   "harga_pokok": MODAL, "price": 60_000, "supplier": PEMASOK, "reorder_point": 100, "reorder_qty": 500,
                                   "template_id": "ptpl_g2d", **t})
     await db.sales_orders.insert_one({"id": "so_g2d", "number": "KSC/SO-G2D", "entity_id": KSC, "customer_id": toko["id"], "customer_name": "Toko G2D",
@@ -140,17 +140,15 @@ async def test_jejak_sales_tetap_menyebut_dokumen_dan_mitranya(klien, u):
 
 
 # ─── 3. Margin antar-PT dan harga modal bagi peran gudang ───────────────────────────────────────────────────────────
-def _angka(o, jalur="") -> dict:
-    out = {}
+def _angka(o, jalur="") -> list:
+    """[(jalur, angka atau kalimat ber-Rupiah)] — daftar, bukan kamus: baris kedua di jalur yang sama tidak menimpa yang pertama."""
     if isinstance(o, dict):
-        for k, v in o.items():
-            out |= _angka(v, f"{jalur}.{k}")
-    elif isinstance(o, list):
-        for v in o:
-            out |= _angka(v, jalur + "[]")
-    elif isinstance(o, (int, float)) and not isinstance(o, bool) or isinstance(o, str) and "Rp " in o and "•" not in o:
-        out[jalur] = o
-    return out
+        return [x for k, v in o.items() for x in _angka(v, f"{jalur}.{k}")]
+    if isinstance(o, list):
+        return [x for v in o for x in _angka(v, jalur + "[]")]
+    if isinstance(o, (int, float)) and not isinstance(o, bool) or isinstance(o, str) and "Rp " in o and "•" not in o:
+        return [(jalur, o)]
+    return []
 
 
 RAHASIA = {31_417.0, 47_000, 188_000, 564_000, 626_040, 62_040, 187_000, 314_170, 319_170, 31_917, 71_000, 2_500, MODAL * 4, MODAL * 12}
@@ -164,10 +162,10 @@ async def test_harga_modal_dan_margin_tertutup_bagi_gudang(klien, u, alamat):
     for peran in ("warehouse", "warehouse_admin"):
         r = await klien.get(alamat, headers=u[peran])
         assert r.status_code == 200, r.text[:200]
-        bocor = {k: v for k, v in _angka(r.json()).items() if v in RAHASIA or isinstance(v, str)}
+        bocor = [(k, v) for k, v in _angka(r.json()) if v in RAHASIA or isinstance(v, str)]
         assert not bocor, (peran, bocor)
     r = await klien.get(alamat, headers=u["manager"])
-    assert r.status_code == 200 and any(v in RAHASIA for v in _angka(r.json()).values()), "manajer tetap melihat angkanya"
+    assert r.status_code == 200 and any(v in RAHASIA for _, v in _angka(r.json())), "manajer tetap melihat angkanya"
 
 
 async def test_yang_diisi_gudang_sendiri_tetap_tampil(klien, u):

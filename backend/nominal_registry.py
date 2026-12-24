@@ -446,7 +446,7 @@ UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/product
                       "/api/interco", "/api/production", "/api/makloon", "/api/rnd")
 #: G2-D — kunci uang yang hanya berarti uang di jalur itu (di tempat lain namanya dipakai untuk jumlah barang).
 UANG_GUDANG_JALUR: Dict[str, frozenset] = {
-    "/api/interco": frozenset({"cost", "returned_cost", "margin_pct", "assets", "liabilities", "equity", "opex", "cogs", "urp",
+    "/api/interco": frozenset({"cost", "cost_total", "returned_cost", "margin_pct", "assets", "liabilities", "equity", "opex", "cogs", "urp",
                                "ic_balance", "principal", "total_debit", "total_credit", "returned_tax", "refund_due",
                                "outstanding_total", "outstanding_lent", "outstanding_borrowed", "min_charge"}),
     "/api/production": frozenset({"value", "produced_value", "material_cost"}),
