@@ -1,5 +1,5 @@
 /**
- * RoleDesk — Sesi #087 · MEJA MD & MEJA ADMIN GUDANG (pola Meja Finance/Admin Sales) + Meja Saya (U-2).
+ * RoleDesk — Sesi #087 · MEJA MD & MEJA ADMIN GUDANG (pola Meja Finance/Admin Sales) + Kotak Kerja (U-2, G8-B).
  * Satu komponen untuk tiga meja: konfigurasi per `desk` (judul, pemuat, penjelasan).
  * Baris antrean melompat ke layar penanganannya lewat `onOpenDocument` (navigasi + auto-buka);
  * aksi `create_delivery` (Admin Gudang) membuka Logistik dengan SJ terpilih — jembatan WMS→Logistik.
@@ -61,17 +61,22 @@ const DESKS = {
     title: "Meja Gudang", load: warehouseAdminDesk, testPrefix: "wh-desk", returns: true,
     intro: <>Memimpin operasi gudang: <b>SJ yang sudah diberangkatkan tetapi belum diangkut logistik</b>, tugas outbound, PO menunggu penerimaan, SPK belum ditugaskan, persetujuan opname/transfer, dan pengiriman gagal/belum ditutup.</>,
   },
-  // U-2 (2026-09) — satu meja untuk 6 peran tersisa.
+  // U-2 (2026-09) — satu meja untuk 6 peran tersisa; G8-B — layarnya `features/kerja/KotakKerjaView` (prop `gambar`).
   me: {
-    title: "Meja Saya", load: myDesk, testPrefix: "my-desk",
+    title: "Kotak Kerja", load: myDesk, testPrefix: "my-desk",
     intro: <>Semua yang menunggu tindakan Anda hari ini: <b>Giliran saya</b> (dokumen yang baru berpindah tahap ke Anda) dan antrean khas peran Anda. Buka baris untuk melompat ke layar penanganannya.</>,
   },
 };
 
 // MD · Gudang · Meja Saya: aksi pindah layar (pop-up rincian dulu), kecuali yang ditukar `roleDeskActions` (di tempat).
 
-export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "all", onOpenDocument }) {
+/**
+ * G8-B — `muat(params)` mengganti pemuat datanya (gandaan "Giliran saya" sudah dibuang di sana) dan `gambar({ data, queues, loading, onAction, navigate, bolehBukaPenuh, tracker,
+ * reload })` mengganti kerangka kartunya; seluruh dialog dan aksi baris di bawah tetap satu (dipakai Kotak Kerja).
+ */
+export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "all", onOpenDocument, muat, gambar }) {
   const cfg = DESKS[desk] || DESKS.md;
+  const ambil = muat || cfg.load;
   const deskKey = DESKS[desk] ? desk : "md";
   const p = cfg.testPrefix;
   const perms = permsOf(currentUser);
@@ -98,10 +103,10 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     try {
       const params = {};
       if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
-      setData(await cfg.load(params)); setError("");
+      setData(await ambil(params)); setError("");
     } catch (e) { setError(apiErrorText(e, `Gagal memuat ${cfg.title}.`)); }
     finally { if (!quiet) setLoading(false); }
-  }, [selectedEntity, cfg]);
+  }, [selectedEntity, cfg, ambil]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -288,7 +293,8 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   // Audit UI tahap 2 (G5-10) — notifikasi LAMA di "Giliran saya" masih berteks "tahap: cancelled" (notifikasi baru
   // sudah berlabel dari server). Fase 4 · R6: berlaku untuk SEMUA antrean (subjudul "waiting_approval · Budi",
   // "outbound", nomor id teknis) lewat `deskText.js`; baris asli disimpan di `_raw` untuk aksi.
-  const queues = humanizeQueueRows(roleDeskQueues(dedupeTurnQueue(Array.isArray(data?.queues) ? data.queues : []), deskKey, perms));
+  const mentah = Array.isArray(data?.queues) ? data.queues : [];
+  const queues = humanizeQueueRows(roleDeskQueues(muat ? mentah : dedupeTurnQueue(mentah), deskKey, perms));
   const split = splitPantau(queues, deskKey);
 
   const antrean = loading && !data ? (
@@ -328,9 +334,11 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   return (
     <div data-testid={`${p}`} className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId={`${p}-error`} />
-      <DeskFrame deskKey={deskKey} testPrefix={p} help={cfg.intro} notMine={data?.not_my_desk || []}
-        antrean={antrean} pantau={pantau} pantauLoading={retSummary === undefined} ready={!loading}
-        onReload={() => { load(); setTick((t) => t + 1); }} />
+      {gambar ? gambar({ data, queues, loading, onAction, navigate, bolehBukaPenuh, tracker, reload: load, segarkanPelacak: () => setTick((t) => t + 1) }) : (
+        <DeskFrame deskKey={deskKey} testPrefix={p} help={cfg.intro} notMine={data?.not_my_desk || []}
+          antrean={antrean} pantau={pantau} pantauLoading={retSummary === undefined} ready={!loading}
+          onReload={() => { load(); setTick((t) => t + 1); }} />
+      )}
       {spk && (
         <InspectionFormModal open meta={spk.meta} initialKind="sales_order" initialRefId={spk.row.ref_id}
           onClose={() => setSpk(null)}

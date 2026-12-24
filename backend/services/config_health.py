@@ -27,8 +27,8 @@ from typing import Any, Dict, List, Optional
 
 import config_registry as registry
 
-BACKEND = "/app/backend"
-FRONTEND = "/app/frontend/src"
+BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # folder tempat server ini berjalan, bukan jalur tetap
+FRONTEND = os.path.join(os.path.dirname(BACKEND), "frontend", "src")
 _CACHE: Dict[str, str] = {}
 
 
