@@ -17,7 +17,7 @@ import OkNotice from "../../components/OkNotice";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
-import RecipeFormModal from "./RecipeFormModal";
+import RecipeFormModal, { TARIFF_UNITS } from "./RecipeFormModal";
 import { DaftarNilai, cakupan, useDaftarBerstatus } from "./daftarBagian";
 
 export default function ProcessRecipesView({ currentUser, selectedEntity }) {
@@ -108,7 +108,7 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
           <DaftarNilai isi={[
             ["Bahan", bahan(rinci)], ["SKU bahan", rinci.input_sku], ["Hasil", hasil(rinci)], ["SKU hasil", rinci.output_sku], ["Hasil per satuan bahan", jadi(rinci)], ["Susut", persen(rinci.waste_pct)],
             ["Barang sisa", `${persen(rinci.byproduct_pct)}${rinci.byproduct_name ? `, ${rinci.byproduct_name}` : ""}`], ["Biasa dikerjakan", rinci.default_makloon_name],
-            Number(rinci.default_tariff) > 0 && ["Tarif biasa", `${formatCurrency(rinci.default_tariff)}${rinci.tariff_unit ? ` / ${rinci.tariff_unit}` : ""}`], Number(rinci.aux_cost_default) > 0 && ["Biaya tambahan", formatCurrency(rinci.aux_cost_default)],
+            Number(rinci.default_tariff) > 0 && ["Tarif biasa", `${formatCurrency(rinci.default_tariff)}${rinci.tariff_unit ? ` ${(TARIFF_UNITS.find((t) => t.value === rinci.tariff_unit)?.label || rinci.tariff_unit).toLowerCase()}` : ""}`], Number(rinci.aux_cost_default) > 0 && ["Biaya tambahan", formatCurrency(rinci.aux_cost_default)],
             rinci.formula && ["Rumus hasil", rinci.formula], rinci.notes && ["Catatan", rinci.notes],
           ]} />
         </DetailPopup>

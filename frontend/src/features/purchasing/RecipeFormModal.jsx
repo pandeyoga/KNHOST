@@ -12,7 +12,7 @@ import { formatQty } from "../../utils/formatters";
 import { Angka, Bagian, Isian } from "./daftarBagian";
 
 const STAGE_OPTS = Object.entries(STAGE_LABELS).map(([value, label]) => ({ value, label }));
-const TARIFF_UNITS = [{ value: "output", label: "Per satuan hasil" }, { value: "input", label: "Per satuan bahan" }, { value: "roll", label: "Per roll" }];
+export const TARIFF_UNITS = [{ value: "output", label: "Per satuan hasil" }, { value: "input", label: "Per satuan bahan" }, { value: "roll", label: "Per roll" }];
 // UAT 24 Okt (audit UI tahap 2) — G4-23: nama manusia untuk variabel rumus (dulu snake_case mentah).
 const RECIPE_VARS = [
   { code: "input_qty", label: "Jumlah bahan" },
