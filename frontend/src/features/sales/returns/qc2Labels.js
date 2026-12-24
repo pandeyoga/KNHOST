@@ -13,6 +13,10 @@ const BARANG_BERAKHIR = ["returned_to_customer", "not_returning", "lost"];
 export const BELUM_KEMBALI_LABEL = "Barang belum kembali";
 export const barangBelumKembali = (ret) => isQc2(ret) && BELUM_TIBA.includes(ret.goods_stage)
   && !["draft", "pending_approval", "rejected", "cancelled"].includes(ret.status);
+/** Label status retur dua tahap yang uangnya sudah selesai; kosong = pakai label status biasa. Barang yang belum tiba tidak
+ *  pernah terbaca "Selesai". */
+export const labelUangSelesai = (ret) => (!isQc2(ret) || !MONEY_SETTLED.includes(ret.status) ? ""
+  : barangBelumKembali(ret) ? BELUM_KEMBALI_LABEL : UANG_SELESAI_LABEL);
 
 /** Tahap barang untuk peta langkah: tiap langkah selesai menurut barangnya sendiri, bukan menurut status uang. */
 export function langkahBarang(ret) {

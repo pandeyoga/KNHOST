@@ -1,7 +1,7 @@
 /** Shared components for the Returns feature. */
 import StatusBadge from "../../components/StatusBadge";
 import { docStatusLabel } from "../../utils/docStatus";
-import { BELUM_KEMBALI_LABEL, MONEY_SETTLED, UANG_SELESAI_LABEL, barangBelumKembali } from "./returns/qc2Labels";   // RQC-T12
+import { BELUM_KEMBALI_LABEL, labelUangSelesai } from "./returns/qc2Labels";   // RQC-T12
 export const RETURN_TYPE_LABEL = {
   retur:       "Retur",
   bs:          "Barang Sisa (BS)",
@@ -39,10 +39,9 @@ export { formatDate as fmtDate, formatDateTime as fmtDateTime } from "../../util
 export function ReturnStatusPill({ status, flow, goodsStage }) {
   const base = STATUS_STYLE[status] || { label: docStatusLabel(status) };
   // RQC-T12 — retur qc2: "selesai" = uang pelanggan; barangnya bisa masih berjalan (tahap barang ditulis di sebelahnya).
-  const uangSelesai = flow === "qc2" && MONEY_SETTLED.includes(status);
-  // G6-C — uangnya sudah keluar tetapi barangnya belum tiba: jangan terbaca selesai.
-  const belum = uangSelesai && barangBelumKembali({ flow, status, goods_stage: goodsStage });
-  const s = belum ? { label: BELUM_KEMBALI_LABEL, kind: "uang sudah selesai" } : uangSelesai ? { label: UANG_SELESAI_LABEL } : base;
+  const label = labelUangSelesai({ flow, status, goods_stage: goodsStage });
+  const belum = label === BELUM_KEMBALI_LABEL;
+  const s = label ? { label, kind: belum ? "uang sudah selesai" : "" } : base;
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
       <StatusBadge domain="sales_return" status={status} label={s.label} {...(belum ? { tone: "warning", icon: "truck" } : {})} testId={`return-status-pill-${status}`} />

@@ -138,6 +138,8 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
   const rolls = claimed(ret);
   if (!batas && !flags.length && !tandaDokumen && !cuts.length && !Object.keys(photos).length) return null;
   const errs = batasErrors(ret, value);
+  // sebab tombol Setujui belum bisa ditekan; tidak diulang bila kotak batas retur sudah menyebutnya
+  const tahan = batas && !(batas.allowed && batas.has_photo) ? "" : qc2ApproveBlock(ret, value);
   const set = (patch) => onChange({ ...EMPTY_QC2, ...value, ...patch });
   const draftOf = (r) => (drafts[r.rid] !== undefined ? drafts[r.rid] : String(r.est ?? ""));
 
@@ -165,7 +167,7 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
               </li>
             ))}
           </ul>
-          {qc2 && <><label className="flex items-center gap-2">
+          {qc2 && <><label className="flex min-h-[44px] items-center gap-2 sm:min-h-0">
             <input type="checkbox" data-testid="qc2-ack-flags" checked={!!value?.ack_flags}
               onChange={(e) => set({ ack_flags: e.target.checked })} />
             Sudah saya periksa
@@ -192,6 +194,7 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
           ))}
         </div>
       )}
+      {tahan && <p className="text-kn-text-2" data-testid="qc2-tahan">{tahan}</p>}
     </div>
   );
 }

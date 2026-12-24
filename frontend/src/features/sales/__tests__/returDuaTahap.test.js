@@ -8,8 +8,9 @@ import ReturnReplacementPanel from "../ReturnReplacementPanel";
 import { ReturnStatusPill } from "../ReturnShared";
 import ReturnStepper, { langkahQc2 } from "../ReturnStepper";
 import InfoPengajuan from "../retur/InfoPengajuan";
-import { tandaHangtag } from "../returns/qc2Labels";
+import { labelUangSelesai, tandaHangtag } from "../returns/qc2Labels";
 import KartuReturBelumKembali from "../mobile/returns/KartuReturBelumKembali";
+import { fmtWhen } from "../../sales_admin/workDeskApi";
 import MobileReturnQc2Bar from "../mobile/returns/MobileReturnQc2Bar";
 
 const mockGet = jest.fn(); const mockPost = jest.fn();
@@ -142,9 +143,9 @@ const BATAS = { needed: true, allowed: true, who: "", deadline: "2026-12-10", re
 
 test("lewat batas: alasan diminta di dialog yang sama dan ikut terkirim, untuk kedua alur", async () => {
   await dialog({ window_exception: BATAS });
-  expect(q("decision-modal-approve").disabled).toBe(true);
+  expect(q("decision-modal-approve").disabled).toBe(true); expect(teks("qc2-tahan")).toMatch(/^Tulis alasan menerima retur/);
   await tulis("return-window-note", "pendek"); expect(q("decision-modal-approve").disabled).toBe(true);
-  await tulis("return-window-note", " Toko langganan, cacat dari pabrik "); expect(q("decision-modal-approve").disabled).toBe(false);
+  await tulis("return-window-note", " Toko langganan, cacat dari pabrik "); expect(q("decision-modal-approve").disabled).toBe(false); expect(q("qc2-tahan")).toBeNull();
   await klik("decision-modal-approve");
   expect(mockPost.mock.calls[0][1]).toEqual({ notes: "", ack_flags: false, ack_note: "", roll_qty_overrides: {}, window_reason: "Toko langganan, cacat dari pabrik" });
   await bersih(); mockPost.mockClear();
@@ -181,4 +182,11 @@ test("alasan yang berbeda per roll disebut semua; tanda hangtag di tabel roll sa
   await mount(<InfoPengajuan ret={{ ...RET, items, complaint_label: "Salah pesan" }} />); expect(teks("retur-info-alasan")).toBe("AlasanWarna tidak sesuai, Salah pesan");
   await bersih(); await mount(<InfoPengajuan ret={{ ...RET, complaint_label: "Salah pesan" }} />); expect(teks("retur-info-alasan")).toBe("AlasanSalah pesan");
   expect([{}, { hangtag_missing: true }, { label_missing: true }, items[0].roll_details.r2].map(tandaHangtag)).toEqual(["", "Hangtag hilang", "Label hilang/rusak", "Hangtag atau label hilang/rusak"]);
+});
+
+test("label status uang: barang belum tiba tidak pernah disebut selesai; retur lama memakai label biasa", () => {
+  const label = (x) => labelUangSelesai({ flow: "qc2", status: "credit_settled", goods_stage: "at_customer", ...x });
+  expect([label(), label({ goods_stage: "with_holder" }), label({ goods_stage: "at_qc" }), label({ status: "approved" }), label({ flow: undefined })])
+    .toEqual(["Barang belum kembali", "Barang belum kembali", "Uang pelanggan selesai", "", ""]);
+  expect(fmtWhen("2026-12-19")).toBe("19 Des 2026"); expect(fmtWhen("2026-12-19T00:00:00Z")).toMatch(/07[.:]00/);
 });
