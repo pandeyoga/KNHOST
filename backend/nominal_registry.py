@@ -452,7 +452,7 @@ KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "s
                             "loss_lines", "revalidation_ref", "eta_warning",
                             # G1-H (X1-04) — rincian biaya jalur makloon (bahan + jasa) dan keterangannya
                             "cost_kind", "material_cost_unit", "service_cost_unit", "cost_incomplete", "cost_note",
-                            "cost_at_lock"})
+                            "cost_at_lock", "winner_name", "actual_profit"})
 KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: MN-T3 (K-18) — nominal kredit/piutang kartu pelanggan yang DIKOSONGKAN tanpa izin bagian ringkasan (kelompok piutang;
 #: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.

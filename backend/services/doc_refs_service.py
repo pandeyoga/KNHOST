@@ -378,7 +378,15 @@ def _meta(doc_type: str) -> Dict[str, Any]:
 async def load_doc(doc_type: str, doc_id: str) -> Optional[Dict[str, Any]]:
     meta = _meta(doc_type)
     row = await db[meta["collection"]].find_one({"id": doc_id}, {"_id": 0})
-    return safe_doc(row) if row else None
+    return safe_doc((await _bernilai(doc_type, [row]))[0]) if row else None
+
+
+async def _bernilai(doc_type: str, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """G1-H — nilai pesanan khusus = nilai yang berlaku, bukan `total_amount`-nya (sebelum PPN & sebelum sisanya ditutup)."""
+    if doc_type != "special_order":
+        return rows
+    from services import special_order_nilai as sn
+    return await sn.sebagai_dokumen(rows)
 
 
 def number_of(doc_type: str, doc: Dict[str, Any]) -> str:
@@ -941,7 +949,7 @@ async def search(q: str, limit: int = 20, entity_id: str = "",
                 flt0["entity_id"] = entity_id
             try:
                 flt0 = await _saring_pemilik(flt0, meta["collection"], pembaca)
-                rows0 = await db[meta["collection"]].find(flt0, {"_id": 0}).sort("created_at", -1).limit(3).to_list(3)
+                rows0 = await _bernilai(meta["doc_type"], await db[meta["collection"]].find(flt0, {"_id": 0}).sort("created_at", -1).limit(3).to_list(3))
             except Exception:  # noqa: BLE001 — koleksi belum ada di DB baru
                 continue
             for row in rows0:
@@ -965,7 +973,7 @@ async def search(q: str, limit: int = 20, entity_id: str = "",
             flt["entity_id"] = entity_id
         try:
             flt = await _saring_pemilik(flt, meta["collection"], pembaca)
-            rows = await db[meta["collection"]].find(flt, {"_id": 0}).limit(5).to_list(5)
+            rows = await _bernilai(meta["doc_type"], await db[meta["collection"]].find(flt, {"_id": 0}).limit(5).to_list(5))
         except Exception:  # noqa: BLE001 — koleksi belum ada di DB baru
             continue
         for row in rows:

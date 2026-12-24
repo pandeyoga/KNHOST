@@ -554,6 +554,7 @@ async def resolve_outbound_escalation(
                  "$push": {"timeline": {
                      "event": "qty_adjusted", "label": "Qty disesuaikan via eskalasi gudang",
                      "actor": actor["name"], "at": now_iso(),
+                     "grand_total_before": order.get("grand_total"), "grand_total_after": pricing["grand_total"],
                      "note": (f"{task.get('product_name', task.get('product_id'))}: "
                               f"{original_qty:g} → {adjusted_qty:g} (roll dilepas {released:g}). "
                               f"{resolution_notes}").strip(),
@@ -578,8 +579,10 @@ async def resolve_outbound_escalation(
         "status": new_status,
     })
     if task.get("order_id"):
-        await recompute_so_status(task["order_id"])
-        if baris_od:
+        status_so = await recompute_so_status(task["order_id"])
+        # Barangnya belum terkirim sama sekali dan pesanannya masih berjalan → jumlahnya hanya disesuaikan, bukan "Ditutup, kurang …".
+        if baris_od and (status_so in ("shipped", "done") or await db.wms_tasks.find_one(
+                {"order_id": task["order_id"], "product_id": task["product_id"], "flow_type": "outbound", "shipped_qty": {"$gt": 0.01}}, {"_id": 1})):
             await _odk.catat_ditutup(order, {task["product_id"]: delta}, actor["name"], resolution_notes)
 
     return safe_doc(updated_task)

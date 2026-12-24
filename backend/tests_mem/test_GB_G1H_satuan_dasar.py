@@ -78,6 +78,26 @@ async def test_saran_beli_ulang_menjumlah_permintaan_dalam_satuan_dasar(db, d):
     assert baris["on_request"] == pytest.approx(218.72, abs=0.01)
 
 
+async def test_saran_beli_ulang_tidak_menghitung_dua_kali_yang_sudah_jadi_po(db, d):
+    """PR 100 yard yang 60 yard-nya sudah menjadi PO: 40 diminta + 60 dipesan, bukan 100 + 60."""
+    from services.purchase_requisition_service import reorder_suggestions
+    w = await warna(db, d)
+    po = {"type": "purchase_order", "ref_id": f"po_{w['v']}", "qty": 60}
+    await db.products.update_one({"id": w["v"]}, {"$set": {"reorder_point": 150}})
+    await db.purchase_requisitions.insert_many([
+        {"id": f"pr_{n}_{w['v']}", "number": f"PR-{n}", "entity_id": KSC, "status": "approved", "items": [
+            {"product_id": w["v"], "quantity": q, "unit": "yard", "realized_qty": 60, "realizations": rz}]}
+        for n, q, rz in ((1, 100, [po, {**po, "ref_id": "po_batal", "voided": True}]), (2, 60, [po]))])
+    await db.purchase_orders.insert_one({"id": f"po_{w['v']}", "entity_id": KSC, "status": "pending", "items": [
+        {"product_id": w["v"], "quantity": 60, "unit": "yard", "received_qty": 0}]})
+    baris = next(r for r in (await reorder_suggestions(KSC))["items"] if r["product_id"] == w["v"])
+    assert (baris["on_request"], baris["on_order"], baris["projected"], baris["existing_prs"]) == (40, 60, 100, ["PR-1"])
+    await db.purchase_requisitions.insert_one({"id": f"pr_3_{w['v']}", "number": "PR-3", "entity_id": KSC, "status": "approved", "items": [
+        {"product_id": w["v"], "quantity": 10, "unit": "yard", "realized_qty": 10, "realizations": [{"type": "makloon_order", "ref_id": "mko_x", "qty": 10}]}]})
+    baris = next(r for r in (await reorder_suggestions(KSC))["items"] if r["product_id"] == w["v"])
+    assert baris["on_request"] == 50   # order makloon tidak terbaca di "sedang dipesan"
+
+
 async def test_jumlah_dasar_satu_pembantu(db, d):
     from services import uom_rules_service as uomr
     yard = {"id": "x", "base_unit": "yard"}
