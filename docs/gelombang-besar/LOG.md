@@ -163,6 +163,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des · G7-L2: PO "telat" = perkiraan datang sudah lewat dan barangnya belum lengkap; harga kontrak terbuka pada mitra dan pemasok, harga antar-PT lewat
   saringan; HP Pantau PO bawaannya PO dari permintaan sendiri; papan sample memuat paling banyak 300 permintaan.
 - 24 Des · Retur beli yang lahir dari penolakan QC kini ikut lini produknya (dulu kosong, jadi hilang dari saringan lini).
+- 24 Des · G7-T: proses dianggap terhenti sesudah 10 menit dan diteruskan sendiri; yang lebih tua dari 7 hari menunggu orang. Kunci lama tanpa catatan
+  niat tidak diteruskan otomatis. Pelanjut memakai pelaku, alasan, dan isian dari permintaan pertama. Barang yang sedang dikirim menolak pembatalan pesanan.
+- 24 Des · Urutan kunci: kunci bersama pesanan diambil lebih dulu, baru klaim proses.
 
 ## Temuan di luar unit
 

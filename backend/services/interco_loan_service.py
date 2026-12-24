@@ -318,12 +318,16 @@ async def cancel(loan_id: str, actor: Dict[str, Any], reason: str = "") -> Dict[
 
 async def _after_change(pair_id: str) -> None:
     """Saldo pasangan PT + eliminasi konsolidasi disegarkan otomatis (bukan tugas manual)."""
-    p = await _load_pair(pair_id)
-    lender = p["lender"]
+    lender = (await _load_pair(pair_id))["lender"]
     await money.refresh_pair_exposure(lender["lender_entity_id"], lender["borrower_entity_id"])
-    await money.sync_non_trade_elimination(
-        source_key=f"loan:{pair_id}", pair_id=pair_id,
-        from_entity=lender["lender_entity_id"], to_entity=lender["borrower_entity_id"],
-        outstanding=float(lender.get("outstanding") or 0),
-        label=f"pinjaman {lender.get('number', '')}",
-        extra_note=f"Tujuan: {lender.get('purpose', '')}")
+    for _ in range(3):   # G7-T (UANG-11) — sisanya berubah selama ditulis (angsuran lain) → tulis ulang dengan yang terkini
+        await money.sync_non_trade_elimination(
+            source_key=f"loan:{pair_id}", pair_id=pair_id,
+            from_entity=lender["lender_entity_id"], to_entity=lender["borrower_entity_id"],
+            outstanding=float(lender.get("outstanding") or 0),
+            label=f"pinjaman {lender.get('number', '')}",
+            extra_note=f"Tujuan: {lender.get('purpose', '')}")
+        kini = (await _load_pair(pair_id))["lender"]
+        if kini.get("outstanding") == lender.get("outstanding"):
+            break
+        lender = kini
