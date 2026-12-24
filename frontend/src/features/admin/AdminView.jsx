@@ -291,6 +291,7 @@ export default function AdminView({
               addConv={addConv}
               updateConv={updateConv}
               removeConv={removeConv}
+              lihatAturan={can(currentUser?.permissions, "settings", "view")}
             />
           )}
         </FormModal>
