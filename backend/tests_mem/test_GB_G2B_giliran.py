@@ -141,3 +141,39 @@ async def test_sapuan_melanjutkan_dari_batas_sebelumnya(akun, monkeypatch):
                                            "created_at": f"2026-12-2{i}T00:00:00+00:00"})
     assert await tns.tutup_yang_beres(batas=1) == 0
     assert await tns.tutup_yang_beres(batas=1) == 1
+
+
+# ── Putaran 2: terbaca berlaku per orang, dan kabar tidak menyembunyikan pekerjaan lama ────────────────────────────
+async def test_dibaca_satu_orang_tidak_menutup_giliran_rekannya(klien, akun, sesi):
+    """Pesanan tanpa permintaan faktur cukup diketahui: yang membaca selesai, rekannya masih perlu diberi tahu."""
+    a, b = await akun("finance", entitas=(KSC,)), await akun("finance", entitas=(KSC,))
+    ha, hb = await sesi(a), await sesi(b)
+    doc = await _so("so_rekan", "shipped", needs_tax_invoice=False)
+    assert await tns.notify_turn("sales_orders", doc)
+    assert await _giliran(klien, ha, "so_rekan") and await _giliran(klien, hb, "so_rekan")
+    await notification_read.mark_read({"action_id": "sales_orders:so_rekan"}, a["id"])
+    tns._SAMPAI["created_at"] = ""
+    assert await tns.tutup_yang_beres() == 1, "hanya milik yang membaca yang ditutup"
+    assert not await _giliran(klien, ha, "so_rekan")
+    assert await _giliran(klien, hb, "so_rekan"), "belum dibaca rekannya"
+    n = await db.notifications.find_one({"action_id": "sales_orders:so_rekan", "recipient_user": b["id"]})
+    assert not n.get("read") and "resolved_at" not in n
+    # faktur terbit = pekerjaannya selesai untuk semua orang
+    await db.tax_invoices.insert_one({"id": "fp_rekan", "order_id": "so_rekan", "status": "normal", "entity_id": KSC})
+    tns._SAMPAI["created_at"] = ""
+    await tns.tutup_yang_beres()
+    assert not await _giliran(klien, hb, "so_rekan")
+
+
+async def test_kabar_terbaca_tidak_menyembunyikan_pekerjaan_lama(klien, akun, sesi):
+    u = await akun("warehouse", entitas=(KSC,))
+    h = await sesi(u)
+    doc = await _so("so_tua", "confirmed")
+    assert await tns.notify_turn("sales_orders", doc)
+    await db.notifications.update_many({"action_id": "sales_orders:so_tua"}, {"$set": {"created_at": "2026-11-01T00:00:00+00:00"}})
+    await db.notifications.insert_many([{
+        "id": f"ntf_kabar_{u['id']}_{i}", "type": "turn", "recipient_user": u["id"], "read": True, "entity_id": KSC,
+        "action_type": "turn", "action_id": f"sales_orders:so_kbr_{i}", "ref": f"turn:sales_orders:so_kbr_{i}:cancelled#{u['id']}",
+        "title": f"Pesanan dibatalkan: SO-{i}", "body": "", "created_at": f"2026-12-20T00:{i // 60:02d}:{i % 60:02d}+00:00"}
+        for i in range(320)])
+    assert await _giliran(klien, h, "so_tua"), "pekerjaan lama tertutup kabar yang sudah dibaca"
