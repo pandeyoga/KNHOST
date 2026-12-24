@@ -38,7 +38,7 @@ Uji penuh, jest penuh, dan `gate.sh` tidak dijalankan di unit ini (bagian integr
   amendemen, jejak dokumen, HR lulus. Tiga merah, ketiganya **juga merah di kode dasar** dan tidak disentuh: `test_PMT2_instruksi_bayar`
   (token rekening), `test_tz_dini_hari_wib` (TZ17), `test_G3C_FX_I4_override` U1 (tanggal kirim di uji sudah lewat).
 * `test_PK25_U12` (5.001 kwitansi) dihentikan sesudah 25 menit di unit ini; pemeriksa menjalankannya sampai selesai dan **lulus** (±6 menit).
-* **Layar**: 180 uji di 17 berkas lulus, lalu 18 berkas terkait lulus lagi sesudah perbaikan. Sebagian (mis. `TransferDetailModal`, `latihA3Karantina`, `mejaG2KeuanganAksi`,
+* **Layar**: 180 uji di 17 berkas lulus, lalu 17 berkas terkait lulus lagi sesudah perbaikan. Sebagian (mis. `TransferDetailModal`, `latihA3Karantina`, `mejaG2KeuanganAksi`,
   `f11LayarOperatorView`) hanya bisa dimuat dengan peta modul Radix tambahan di baris perintah; tanpa itu gagal dimuat, juga di kode dasar.
 * **MongoDB asli**: 13 akun, sebelum vs sesudah, daftar, rincian, dan tulis. Baris berkurang hanya untuk sales; peran lain tetap. Perbaikan
   sesudah tinjauan juga dijalankan di sana, sebelum vs sesudah: jejak koreksi dari PT lain 0/5 → 5/5, daftar dan unduhan tanpa selisih.
@@ -51,7 +51,7 @@ Uji penuh, jest penuh, dan `gate.sh` tidak dijalankan di unit ini (bagian integr
 * `customer_service.can_view_credit`, `cash_advance_service.cash_advance_query` dan `settlement_query` sekarang `async` (semua pemanggil disesuaikan).
 * `guard_doc` ikut memeriksa pemilik untuk koleksi di `OWNER_SCOPE`.
 * Kasus keuangan baru menyimpan `created_by_id`; data lama tetap terbaca lewat nama pembuat.
-* `GET /ar-receipts/open-orders` mengirim header `X-Held-By-Others`: jumlah tagihan toko sendiri yang masih dipegang sales sebelumnya. Form Terima
+* Daftar tagihan terbuka mengirim header `X-Held-By-Others`: jumlah tagihan toko sendiri yang masih dipegang sales sebelumnya. Form Terima
   Pembayaran memakainya untuk memberi keterangan; isi jawabannya tidak berubah.
 * `approval_backlog_service.backlog` dan `oldest` menerima `actor`. Tanpa `actor` (pengingat harian) isinya lengkap seperti sebelumnya.
 * Membuat atau mengimpor harga pelanggan oleh peran bercakupan "milik sendiri" kini hanya untuk toko yang ia pegang. Peran bawaan tidak terkena.
