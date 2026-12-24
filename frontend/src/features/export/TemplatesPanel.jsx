@@ -1,79 +1,75 @@
-import { useEffect, useState } from "react";
-import { Play, Trash2, FolderOpen, CalendarClock } from "lucide-react";
-import ScheduleForm, { scheduleLabel } from "./ScheduleForm";
+/** TemplatesPanel — template unduhan pribadi: jalankan sekali klik, jadwalkan berkala, buka untuk diubah, hapus. */
+import { useCallback, useEffect, useState } from "react";
+import { CalendarClock, FolderOpen, PlayCircle, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
+import OkNotice from "../../components/OkNotice";
+import PaginationBar from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import useDaftarLokal from "../../hooks/useDaftarLokal";
+import { askConfirm } from "../../services/confirmService";
+import { formatDateTime } from "../../utils/formatters";
+import ScheduleForm, { scheduleLabel } from "./ScheduleForm";
+import { errText } from "./exportTeks";
 
-const errText = (e) => e.response?.data?.detail?.message || e.response?.data?.detail || e.message;
-
-export default function TemplatesPanel({ onUse, onRan, refreshKey }) {
-  const [items, setItems] = useState([]);
-  const [error, setError] = useState(null);
+export default function TemplatesPanel({ onUse, onRan, refreshKey, siap = true }) {
+  const [items, setItems] = useState(null);
+  const [gagal, setGagal] = useState("");
+  const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [editing, setEditing] = useState("");
-  const load = () => axios.get(`${API}/export-center/templates`).then((r) => setItems(r.data.items || [])).catch((e) => setError(errText(e)));
-  useEffect(() => { load(); }, [refreshKey]); // eslint-disable-line
+  const [editing, setEditing] = useState(null);
+  const load = useCallback(() => axios.get(`${API}/export-center/templates`).then((r) => { setItems(r.data.items || []); setGagal(""); }).catch((e) => setGagal(errText(e))), []);
+  useEffect(() => { load(); }, [load, refreshKey]);
+  const d = useDaftarLokal(items || [], null, {});
 
-  const run = async (t) => {
-    setError(null); setMsg("");
-    try {
-      const r = await axios.post(`${API}/export-center/templates/${t.id}/run`);
-      setMsg(`“${t.name}” dijalankan: ${r.data.total_rows.toLocaleString("id-ID")} baris — lihat tab Pekerjaan.`);
-      load(); onRan?.();
-    } catch (e) { setError(errText(e)); }
+  const kerjakan = async (kerja, selaluMuat = false) => {
+    setError(""); setMsg("");
+    try { await kerja(); load(); onRan?.(); } catch (e) { setError(errText(e)); if (selaluMuat) load(); }
   };
-  const runSchedule = async (t) => {
-    setError(null); setMsg("");
-    try {
-      const r = await axios.post(`${API}/export-center/templates/${t.id}/schedule/run-now`);
-      setMsg(`Uji jadwal “${t.name}”: ${r.data.total_rows.toLocaleString("id-ID")} baris (${r.data.date_text}).`);
-      load(); onRan?.();
-    } catch (e) { setError(errText(e)); load(); }
-  };
+  const run = (t) => kerjakan(async () => {
+    const r = await axios.post(`${API}/export-center/templates/${t.id}/run`);
+    setMsg(`"${t.name}" dijalankan: ${r.data.total_rows.toLocaleString("id-ID")} baris. Unduh di tab Pekerjaan.`);
+  });
+  const runSchedule = (t) => kerjakan(async () => {
+    const r = await axios.post(`${API}/export-center/templates/${t.id}/schedule/run-now`);
+    setMsg(`Uji jadwal "${t.name}": ${r.data.total_rows.toLocaleString("id-ID")} baris (${r.data.date_text}). Unduh di tab Pekerjaan.`);
+  }, true);
   const remove = async (t) => {
-    setError(null);
-    try { await axios.delete(`${API}/export-center/templates/${t.id}`); load(); } catch (e) { setError(errText(e)); }
+    if (!(await askConfirm({ title: `Hapus template "${t.name}"?`, message: t.schedule ? "Jadwalnya ikut berhenti." : "", confirmLabel: "Hapus", danger: true }))) return;
+    kerjakan(() => axios.delete(`${API}/export-center/templates/${t.id}`));
   };
 
   return (
-    <div data-testid="export-templates-panel" className="rounded-xl border border-[#EFF0F2] bg-white p-4 space-y-3">
-      <div>
-        <h3 className="text-[13px] font-bold text-[#1C1C1E]">Template export saya</h3>
-        <p className="text-[12px] text-[#6B6B73]">Simpan pilihan dataset, kolom, periode, filter dan urutan, lalu jalankan sekali klik. Hak akses diperiksa ulang setiap dijalankan.</p>
-      </div>
-      {error && <ErrorNotice message={error} onDismiss={() => setError(null)} testId="export-templates-error" />}
-      {msg && <p data-testid="export-templates-notice" className="rounded-lg bg-[#34C759]/10 text-[#1E7B3A] text-[12.5px] px-3 py-2">{msg}</p>}
-      {!items.length && <p className="text-[12px] text-[#8E8E93]">Belum ada template. Buat dari tab “Buat export” → “Simpan template”.</p>}
-      <div className="divide-y divide-[#F0F0F3]">
-        {items.map((t) => (
-          <div key={t.id} data-testid={`export-template-${t.id}`} className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
-            <span className="font-semibold text-[#1C1C1E]">{t.name}</span>
-            <span className="text-[#6B6B73]">{t.dataset_label}</span>
-            <span className="uppercase text-[10.5px] font-bold text-[#6B6B73]">{t.format}</span>
-            <span className="text-[#8E8E93]">{t.spec?.columns?.length || 0} kolom · dipakai {t.run_count || 0}×</span>
-            {t.schedule && (
-              <span data-testid={`export-template-schedule-${t.id}`} className="inline-flex items-center gap-1 text-[#0058CC]">
-                <CalendarClock size={12} /> {scheduleLabel(t.schedule)}
-                {t.schedule.active && t.schedule.next_run_at && ` · berikutnya ${new Date(t.schedule.next_run_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`}
-              </span>
-            )}
-            <span className="ml-auto flex items-center gap-3">
-              <button type="button" data-testid={`export-template-schedule-edit-${t.id}`} onClick={() => setEditing(editing === t.id ? "" : t.id)}
-                      className="inline-flex items-center gap-1 text-[#0058CC] font-semibold"><CalendarClock size={12} /> {t.schedule ? "Ubah jadwal" : "Jadwalkan"}</button>
-              {t.schedule && <button type="button" data-testid={`export-template-schedule-test-${t.id}`} onClick={() => runSchedule(t)}
-                      className="text-[#0058CC] font-semibold">Uji jadwal</button>}
-              <button type="button" data-testid={`export-template-run-${t.id}`} onClick={() => run(t)}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#0058CC] text-white px-3 py-1 font-semibold"><Play size={12} /> Export sekarang</button>
-              <button type="button" data-testid={`export-template-use-${t.id}`} onClick={() => onUse(t)}
-                      className="inline-flex items-center gap-1 text-[#0058CC] font-semibold"><FolderOpen size={12} /> Buka</button>
-              <button type="button" data-testid={`export-template-delete-${t.id}`} onClick={() => remove(t)}
-                      className="inline-flex items-center gap-1 text-[#C0341D] font-semibold"><Trash2 size={12} /> Hapus</button>
-            </span>
-            {t.last_schedule_error && <p className="w-full text-[11.5px] text-[#C0341D]" data-testid={`export-template-schedule-error-${t.id}`}>Jadwal terakhir gagal: {t.last_schedule_error}</p>}
-            {editing === t.id && <ScheduleForm tpl={t} onCancel={() => setEditing("")} onSaved={() => { setEditing(""); setMsg(`Jadwal “${t.name}” tersimpan.`); load(); }} />}
-          </div>
-        ))}
-      </div>
+    <div data-testid="export-templates-panel">
+      <ErrorNotice message={error} onDismiss={() => setError("")} testId="export-templates-error" />
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="export-templates-notice" />
+      <ResponsiveTable testId="export-templates" rows={d.pageRows} rowKey="id" what="template" loading={!items && !gagal} error={gagal} onRetry={load}
+        rowTestId={(t) => `export-template-${t.id}`} empty="Belum ada template. Buat berkas, lalu tekan Simpan template di langkah Unduh."
+        columns={[
+          { key: "name", header: "Nama", mobile: "title", render: (t) => <span className="font-semibold">{t.name}</span> },
+          { key: "dataset_label", header: "Data", mobile: "subtitle" },
+          { key: "format", header: "Berkas", render: (t) => (t.format === "csv" ? "CSV" : "Excel") },
+          { key: "kolom", header: "Kolom", align: "right", render: (t) => t.spec?.columns?.length || 0 },
+          { key: "run_count", header: "Dipakai", align: "right", render: (t) => `${t.run_count || 0} kali` },
+          { key: "schedule", header: "Jadwal", lebar: 300, render: (t) => (t.schedule ? <span data-testid={`export-template-schedule-${t.id}`}>{scheduleLabel(t.schedule)}</span> : null) },
+          { key: "next", header: "Berikutnya", render: (t) => {
+            if (t.last_schedule_error) return <span className="text-kn-danger-text" title={t.last_schedule_error} data-testid={`export-template-schedule-error-${t.id}`}>Jadwal terakhir gagal: {t.last_schedule_error}</span>;
+            return t.schedule?.active && t.schedule.next_run_at ? formatDateTime(t.schedule.next_run_at) : null;
+          } },
+        ]}
+        actions={(t) => <>
+          <Button kecil icon={PlayCircle} testId={`export-template-run-${t.id}`} onClick={() => run(t)}>Jalankan</Button>
+          <RowMenu label={`Aksi lain ${t.name}`} testId={`export-template-menu-${t.id}`} items={[
+            { key: "buka", label: "Buka dan ubah", icon: FolderOpen, disabled: !siap, testId: `export-template-use-${t.id}`, onClick: () => onUse(t) },
+            { key: "jadwal", label: t.schedule ? "Ubah jadwal" : "Jadwalkan", icon: CalendarClock, testId: `export-template-schedule-edit-${t.id}`, onClick: () => setEditing(t) },
+            t.schedule && { key: "uji", label: "Uji jadwal sekarang", icon: PlayCircle, testId: `export-template-schedule-test-${t.id}`, onClick: () => runSchedule(t) },
+            { key: "hapus", label: "Hapus template", icon: Trash2, bahaya: true, testId: `export-template-delete-${t.id}`, onClick: () => remove(t) },
+          ]} />
+        </>}
+        footer={(items || []).length > 0 && <PaginationBar {...d.pager} label="template" testId="export-templates-pager" />} />
+      {editing && <ScheduleForm tpl={editing} onCancel={() => setEditing(null)} onSaved={() => { setMsg(`Jadwal "${editing.name}" tersimpan.`); setEditing(null); load(); }} />}
     </div>
   );
 }

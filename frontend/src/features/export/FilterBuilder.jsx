@@ -1,6 +1,9 @@
-import { Plus, X, Brackets } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
+/** FilterBuilder — syarat baris yang ikut di berkas: beberapa syarat digabung DAN/ATAU, bisa berkelompok sampai tiga tingkat. */
+import { Brackets, Plus, X } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import FilterSelect from "../../components/FilterSelect";
 import KNDatePicker from "../../components/KNDatePicker";
+import KNSelect from "../../components/KNSelect";
 
 const TYPE_CMPS = {
   string: ["eq", "ne", "contains", "not_contains", "starts", "in", "empty", "not_empty"],
@@ -10,28 +13,35 @@ const TYPE_CMPS = {
   datetime: ["gt", "gte", "lt", "lte", "empty", "not_empty"],
   bool: ["eq"],
 };
+const TANDA = { eq: "sama dengan", ne: "tidak sama dengan", gt: "lebih dari", gte: "paling sedikit", lt: "kurang dari", lte: "paling banyak" };
+const TANDA_TANGGAL = { eq: "pada", gt: "sesudah", gte: "mulai", lt: "sebelum", lte: "sampai" };
 export const emptyGroup = (op = "and") => ({ op, items: [] });
+
+/** Isian nilai mengikuti jenis kolomnya. */
+function Nilai({ col, node, onChange, path }) {
+  const testId = `export-cond-value-${path}`;
+  const isi = (value) => onChange({ ...node, value });
+  if (col?.type === "bool") {
+    return <KNSelect data-testid={testId} aria-label="Nilai" className="field sm:!w-28" value={String(node.value ?? "true")} searchable={false}
+      options={[{ value: "true", label: "Ya" }, { value: "false", label: "Tidak" }]} onValueChange={isi} />;
+  }
+  if (["date", "datetime"].includes(col?.type)) return <KNDatePicker data-testid={testId} value={node.value || ""} onChange={(v) => isi(v || "")} />;
+  return <input data-testid={testId} aria-label="Nilai" className="field sm:!w-48" value={node.value ?? ""} type={["number", "money"].includes(col?.type) ? "number" : "text"}
+    placeholder={node.cmp === "in" ? "Pisahkan dengan koma" : "Nilai"} onChange={(e) => isi(e.target.value)} />;
+}
 
 function Condition({ node, cols, labels, onChange, onRemove, path }) {
   const col = cols.find((c) => c.key === node.field) || cols[0];
-  const cmps = TYPE_CMPS[col?.type] || TYPE_CMPS.string;
-  const noValue = ["empty", "not_empty"].includes(node.cmp);
+  const tanda = ["date", "datetime"].includes(col?.type) ? { ...TANDA, ...TANDA_TANGGAL } : TANDA;
   return (
-    <div data-testid={`export-cond-${path}`} className="flex flex-wrap items-center gap-1.5">
-      <div className="w-48"><KNSelect data-testid={`export-cond-field-${path}`} value={node.field}
+    <div data-testid={`export-cond-${path}`} className="flex flex-wrap items-center gap-2">
+      <KNSelect data-testid={`export-cond-field-${path}`} aria-label="Kolom" className="field sm:!w-56" value={node.field}
         options={cols.map((c) => ({ value: c.key, label: c.label }))}
-        onValueChange={(v) => onChange({ ...node, field: v, cmp: (TYPE_CMPS[cols.find((c) => c.key === v)?.type] || ["eq"])[0] })} /></div>
-      <div className="w-36"><KNSelect data-testid={`export-cond-cmp-${path}`} value={node.cmp} searchable={false}
-        options={cmps.map((c) => ({ value: c, label: labels[c] || c }))} onValueChange={(v) => onChange({ ...node, cmp: v })} /></div>
-      {!noValue && (col?.type === "bool"
-        ? <div className="w-28"><KNSelect data-testid={`export-cond-value-${path}`} value={String(node.value ?? "true")} searchable={false}
-            options={[{ value: "true", label: "Ya" }, { value: "false", label: "Tidak" }]} onValueChange={(v) => onChange({ ...node, value: v })} /></div>
-        : ["date", "datetime"].includes(col?.type)
-        ? <KNDatePicker data-testid={`export-cond-value-${path}`} value={node.value || ""} onChange={(v) => onChange({ ...node, value: v || "" })} />
-        : <input data-testid={`export-cond-value-${path}`} className="field w-44 text-[12.5px]" value={node.value ?? ""}
-                 type={["number", "money"].includes(col?.type) ? "number" : "text"}
-                 placeholder={node.cmp === "in" ? "nilai1, nilai2" : "nilai"} onChange={(e) => onChange({ ...node, value: e.target.value })} />)}
-      <button type="button" data-testid={`export-cond-remove-${path}`} onClick={onRemove} className="p-1 text-[#8E8E93] hover:text-[#C0341D]"><X size={14} /></button>
+        onValueChange={(v) => onChange({ ...node, field: v, cmp: (TYPE_CMPS[cols.find((c) => c.key === v)?.type] || ["eq"])[0] })} />
+      <KNSelect data-testid={`export-cond-cmp-${path}`} aria-label="Syarat" className="field sm:!w-44" value={node.cmp} searchable={false}
+        options={(TYPE_CMPS[col?.type] || TYPE_CMPS.string).map((c) => ({ value: c, label: tanda[c] || labels[c] || c }))} onValueChange={(v) => onChange({ ...node, cmp: v })} />
+      {!["empty", "not_empty"].includes(node.cmp) && <Nilai col={col} node={node} onChange={onChange} path={path} />}
+      <IconButton kecil icon={X} label="Hapus syarat ini" testId={`export-cond-remove-${path}`} onClick={onRemove} />
     </div>
   );
 }
@@ -42,29 +52,20 @@ export default function FilterGroup({ node, cols, labels, onChange, onRemove, de
   const addCond = () => onChange({ ...node, items: [...node.items, { field: cols[0]?.key, cmp: "eq", value: "" }] });
   const addGroup = () => onChange({ ...node, items: [...node.items, emptyGroup(node.op === "and" ? "or" : "and")] });
   return (
-    <div data-testid={`export-group-${path}`}
-         className={`space-y-2 ${depth ? "rounded-lg border border-dashed border-[#D0D0D5] bg-[#FAFAFB] p-2.5" : ""}`}>
-      <div className="flex items-center gap-2 text-[12px]">
-        {depth > 0 && <span className="font-mono text-[#8E8E93]">(</span>}
-        <span className="text-[#6B6B73]">Gabungkan dengan</span>
-        {["and", "or"].map((op) => (
-          <button key={op} type="button" data-testid={`export-group-op-${path}-${op}`} onClick={() => onChange({ ...node, op })}
-                  className={`px-2 py-0.5 rounded-md font-bold text-[11px] ${node.op === op ? "bg-[#0058CC] text-white" : "bg-[#F0F0F3] text-[#3A3A3C]"}`}>
-            {op === "and" ? "DAN" : "ATAU"}
-          </button>
-        ))}
-        {onRemove && <button type="button" data-testid={`export-group-remove-${path}`} onClick={onRemove}
-                             className="ml-auto text-[11px] text-[#C0341D] font-semibold">Hapus kurung</button>}
-      </div>
+    <div data-testid={`export-group-${path}`} className={`space-y-2 ${depth ? "rounded-lg border border-kn-divider bg-kn-neutral-soft p-3" : ""}`}>
+      {(node.items.length > 1 || depth > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterSelect testId={`export-group-op-${path}`} ariaLabel="Cara menggabungkan syarat" value={node.op} onChange={(op) => onChange({ ...node, op })}
+            options={[{ key: "and", label: "Semua syarat terpenuhi" }, { key: "or", label: "Salah satu syarat terpenuhi" }]} />
+          {onRemove && <Button jenis="teks" kecil testId={`export-group-remove-${path}`} onClick={onRemove}>Hapus kelompok</Button>}
+        </div>
+      )}
       {node.items.map((it, i) => (it.items
-        ? <FilterGroup key={i} node={it} cols={cols} labels={labels} depth={depth + 1} path={`${path}-${i}`}
-                       onChange={(c) => set(i, c)} onRemove={() => drop(i)} />
+        ? <FilterGroup key={i} node={it} cols={cols} labels={labels} depth={depth + 1} path={`${path}-${i}`} onChange={(c) => set(i, c)} onRemove={() => drop(i)} />
         : <Condition key={i} node={it} cols={cols} labels={labels} path={`${path}-${i}`} onChange={(c) => set(i, c)} onRemove={() => drop(i)} />))}
-      <div className="flex gap-3 text-[12px]">
-        <button type="button" data-testid={`export-add-cond-${path}`} onClick={addCond} disabled={!cols.length}
-                className="inline-flex items-center gap-1 text-[#0058CC] font-semibold"><Plus size={13} /> Kondisi</button>
-        {depth < 3 && <button type="button" data-testid={`export-add-group-${path}`} onClick={addGroup}
-                className="inline-flex items-center gap-1 text-[#0058CC] font-semibold"><Brackets size={13} /> Kurung</button>}
+      <div className="flex flex-wrap gap-2">
+        <Button kecil icon={Plus} testId={`export-add-cond-${path}`} onClick={addCond} disabled={!cols.length}>Tambah syarat</Button>
+        {depth < 3 && node.items.length > 0 && <Button jenis="teks" kecil icon={Brackets} testId={`export-add-group-${path}`} onClick={addGroup}>Tambah kelompok syarat</Button>}
       </div>
     </div>
   );

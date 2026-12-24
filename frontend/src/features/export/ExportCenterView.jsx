@@ -1,76 +1,89 @@
 /**
- * ExportCenterView — Pusat Export (dataset → kolom → periode → filter → pratinjau → unduh).
- *
- * Fase 4 · R2 — L-02: kepala halaman (kicker + h1 20 px di latar) → `PageHeader`; L-01: deret `tab-button` lepas →
- * `PageTabs` (`export-tab-*` tetap); nomor langkah hitam → biru baku; tombol "Simpan template" → `secondary-button`.
- * Pil hitam pemilih kolom & saringan cakupan → `FilterChips` (lihat ColumnPicker/CoveragePanel).
+ * ExportCenterView — Pusat Export dalam TIGA langkah: (1) pilih data (+ periode dan saringannya), (2) pilih kolom, (3) unduh
+ * (contoh isinya, urutan, ringkasan, Excel atau CSV, simpan sebagai template). Langkah mana pun bisa dibuka lagi tanpa
+ * kehilangan pilihan. Isi berkas mengikuti hak akses, PT, dan lokasi pengguna (dijaga server).
  */
-import { useEffect, useMemo, useState } from "react";
-import { FileSpreadsheet, Eye, FileDown, Info } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ArrowRight, FileDown, Save } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
-import PageTabs from "../../components/PageTabs";
-import { PageHeader } from "../../components/ListPageParts";
-import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
-import DatasetPicker from "./DatasetPicker";
+import KNSelect from "../../components/KNSelect";
+import OkNotice from "../../components/OkNotice";
+import PageTabs from "../../components/PageTabs";
+import { askText } from "../../services/confirmService";
 import ColumnPicker from "./ColumnPicker";
-import FilterGroup, { emptyGroup } from "./FilterBuilder";
-import PreviewTable from "./PreviewTable";
-import JobsPanel from "./JobsPanel";
 import CoveragePanel from "./CoveragePanel";
+import DatasetPicker from "./DatasetPicker";
+import FilterGroup, { emptyGroup } from "./FilterBuilder";
+import JobsPanel from "./JobsPanel";
+import PreviewTable from "./PreviewTable";
 import TemplatesPanel from "./TemplatesPanel";
+import { errText } from "./exportTeks";
 
-const errText = (e) => {
-  const d = e.response?.data?.detail;
-  if (d && typeof d === "object") return d.fields?.length ? `${d.message}: ${d.fields.join(", ")}` : d.message;
-  return d || e.message;
-};
+const LANGKAH = ["Pilih data", "Pilih kolom", "Unduh"];
+const BARIS_PER_LEMBAR = 1000000;
 
-function Step({ n, title, children, right }) {
-  return (
-    <section className="rounded-xl border border-[#EFF0F2] bg-white p-4 space-y-3">
-      <div className="flex items-center gap-2">
-        <span className="h-5 w-5 shrink-0 rounded-full bg-[#0058CC] text-white text-[11px] font-bold grid place-items-center">{n}</span>
-        <h3 className="text-[13px] font-bold text-[#1C1C1E]">{title}</h3>
-        <span className="ml-auto">{right}</span>
-      </div>
-      {children}
-    </section>
-  );
+/** Satu isian berjudul; lebar mengikuti isinya di PC, penuh di HP. */
+function Isian({ label, lebar = "sm:w-64", children }) {
+  return <div className={`w-full text-fs-12 font-semibold text-kn-text ${lebar}`}>{label}<div className="mt-1 font-normal">{children}</div></div>;
 }
 
 function PeriodStep({ ds, spec, set }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="w-60"><KNSelect data-testid="export-date-field" value={spec.date_field || ""} searchable={false}
-        options={[{ value: "", label: "Semua tanggal" }, ...ds.date_fields.map((d) => ({ value: d.key, label: d.label }))]}
-        onValueChange={(v) => set({ date_field: v })} /></div>
+    <div className="flex flex-wrap items-end gap-3">
+      <Isian label="Periode menurut">
+        <KNSelect data-testid="export-date-field" aria-label="Periode menurut" className="field" value={spec.date_field || ""} searchable={false}
+          options={[{ value: "", label: "Semua tanggal" }, ...ds.date_fields.map((d) => ({ value: d.key, label: d.label }))]}
+          onValueChange={(v) => set({ date_field: v })} />
+      </Isian>
       {spec.date_field && <>
-        <KNDatePicker data-testid="export-date-from" value={spec.date_from} onChange={(v) => set({ date_from: v || "" })} placeholder="Dari" />
-        <span className="text-[12px] text-[#6B6B73]">s/d</span>
-        <KNDatePicker data-testid="export-date-to" value={spec.date_to} onChange={(v) => set({ date_to: v || "" })} placeholder="Sampai" />
-        <span className="text-[11px] text-[#8E8E93]">Inklusif, zona WIB</span>
+        <Isian label="Dari tanggal" lebar="sm:w-44"><KNDatePicker data-testid="export-date-from" value={spec.date_from} onChange={(v) => set({ date_from: v || "" })} placeholder="Dari" /></Isian>
+        <Isian label="Sampai tanggal" lebar="sm:w-44"><KNDatePicker data-testid="export-date-to" value={spec.date_to} onChange={(v) => set({ date_to: v || "" })} placeholder="Sampai" /></Isian>
       </>}
     </div>
   );
 }
 
-function SortStep({ cols, spec, set }) {
+/** Urutan baris, ringkasan per kelompok, dan pembagian lembar berkas Excel. */
+function SusunanBerkas({ ds, cols, spec, set, rowsPerSheet, setRowsPerSheet }) {
   const s = spec.sort[0] || { key: "", dir: "asc" };
+  const g = spec.group_by?.[0] || "";
+  const ringkas = cols.filter((c) => !["number", "money"].includes(c.type));
+  const sumLabel = (ds.summary_by || []).map((k) => ds.columns.find((c) => c.key === k)?.label || k).join(", ");
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="w-60"><KNSelect data-testid="export-sort-key" value={s.key}
-        options={[{ value: "", label: "Bawaan (kunci dataset)" }, ...cols.map((c) => ({ value: c.key, label: c.label }))]}
-        onValueChange={(v) => set({ sort: v ? [{ key: v, dir: s.dir }] : [] })} /></div>
-      {s.key && <div className="w-40"><KNSelect data-testid="export-sort-dir" value={s.dir} searchable={false}
-        options={[{ value: "asc", label: "Naik (A→Z, kecil→besar)" }, { value: "desc", label: "Turun" }]}
-        onValueChange={(v) => set({ sort: [{ key: s.key, dir: v }] })} /></div>}
+    <div>
+      <div className="flex flex-wrap items-end gap-3">
+        <Isian label="Urutkan menurut">
+          <KNSelect data-testid="export-sort-key" aria-label="Urutkan menurut" className="field" value={s.key} options={[{ value: "", label: "Urutan bawaan" }, ...cols.map((c) => ({ value: c.key, label: c.label }))]}
+            onValueChange={(v) => set({ sort: v ? [{ key: v, dir: s.dir }] : [] })} />
+        </Isian>
+        {s.key && (
+          <Isian label="Arah" lebar="sm:w-52">
+            <KNSelect data-testid="export-sort-dir" aria-label="Arah urutan" className="field" value={s.dir} searchable={false}
+              options={[{ value: "asc", label: "Naik (A ke Z, kecil ke besar)" }, { value: "desc", label: "Turun (Z ke A, besar ke kecil)" }]}
+              onValueChange={(v) => set({ sort: [{ key: s.key, dir: v }] })} />
+          </Isian>
+        )}
+        <Isian label="Jumlahkan per">
+          <KNSelect data-testid="export-group-by" aria-label="Jumlahkan per" className="field" value={g}
+            options={[{ value: "", label: "Tidak dijumlahkan, satu per satu" }, ...ringkas.map((c) => ({ value: c.key, label: c.label }))]}
+            onValueChange={(v) => set({ group_by: v ? [v] : [] })} />
+        </Isian>
+        <Isian label="Baris per lembar Excel" lebar="sm:w-44">
+          <input data-testid="export-rows-per-sheet" aria-label="Baris per lembar Excel" type="number" min={100} max={BARIS_PER_LEMBAR} value={rowsPerSheet}
+            onChange={(e) => setRowsPerSheet(e.target.value)} className="field" />
+        </Isian>
+      </div>
+      {sumLabel && !g && (
+        <p data-testid="export-report-note" className="mt-2 text-fs-13 text-kn-text-2">Berkas Excel berisi rincian dan satu lembar tambahan "Ringkasan per {sumLabel}".</p>
+      )}
     </div>
   );
 }
 
-// Kondisi tanpa nilai belum lengkap → tidak dikirim (kecuali pembanding kosong/tidak kosong).
+// Syarat tanpa nilai belum lengkap → tidak dikirim (kecuali pembanding kosong/tidak kosong).
 function cleanFilter(node) {
   if (!node) return null;
   if (node.items) {
@@ -81,46 +94,25 @@ function cleanFilter(node) {
   return noValue || String(node.value ?? "").trim() !== "" ? node : null;
 }
 
-// UAT 24 Okt (audit UI tahap 2, G5-52) — kolom teknis ("ID badan usaha", "ID roll", key `*_id`) tidak lagi terpilih
-// bawaan; tetap bisa dicentang di langkah Kolom.
+// G5-52 — kolom teknis (key `*_id`) tidak terpilih bawaan; tetap bisa dicentang di langkah Pilih kolom.
 const isTechCol = (c) => c.key === "id" || /_id$/.test(c.key) || /^ID /.test(c.label || "");
 const freshSpec = (ds) => ({
   dataset: ds.id, columns: ds.columns.filter((c) => c.source === "base" && !isTechCol(c)).map((c) => c.key),
   filter: emptyGroup(), date_field: "", date_from: "", date_to: "", sort: [], group_by: [],
 });
 
-function GroupStep({ ds, cols, spec, set }) {
-  const opts = cols.filter((c) => !["number", "money"].includes(c.type));
-  const g = spec.group_by?.[0] || "";
-  const sumLabel = (ds.summary_by || []).map((k) => ds.columns.find((c) => c.key === k)?.label || k).join(", ");
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-60"><KNSelect data-testid="export-group-by" value={g}
-          options={[{ value: "", label: "Tanpa ringkasan (detail per baris)" }, ...opts.map((c) => ({ value: c.key, label: c.label }))]}
-          onValueChange={(v) => set({ group_by: v ? [v] : [] })} /></div>
-        <span className="text-[11.5px] text-[#8E8E93]">Angka dijumlah per kelompok dari grain yang sama — tidak ada perkalian baris.</span>
-      </div>
-      {sumLabel && !g && (
-        <p data-testid="export-report-note" className="text-[11.5px] text-[#0058CC]">
-          Rapor: file XLSX berisi detail + sheet “Ringkasan per {sumLabel}” dari filter & periode yang sama.
-        </p>
-      )}
-    </div>
-  );
-}
-
 export default function ExportCenterView({ selectedEntity }) {
   const [meta, setMeta] = useState(null);
   const [tab, setTab] = useState("builder");
+  const [langkah, setLangkah] = useState(1);
   const [spec, setSpec] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [memuat, setMemuat] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState("");
-  const [rowsPerSheet, setRowsPerSheet] = useState(1000000);
+  const [rowsPerSheet, setRowsPerSheet] = useState(BARIS_PER_LEMBAR);
   const [jobsKey, setJobsKey] = useState(0);
-  const [tplName, setTplName] = useState("");
   const [tplKey, setTplKey] = useState(0);
 
   useEffect(() => {
@@ -132,94 +124,111 @@ export default function ExportCenterView({ selectedEntity }) {
 
   const ds = useMemo(() => meta?.datasets.find((d) => d.id === spec?.dataset), [meta, spec]);
   const baseCols = useMemo(() => (ds ? ds.columns.filter((c) => c.filterable) : []), [ds]);
-  const set = (patch) => { setSpec((s) => ({ ...s, ...patch })); setPreview(null); };
-  const body = () => ({ ...spec, filter: cleanFilter(spec.filter), entity_scope: selectedEntity === "all" ? "all" : "active" });
+  const set = (patch) => setSpec((s) => ({ ...s, ...patch }));
+  const body = useCallback(() => ({ ...spec, filter: cleanFilter(spec.filter), entity_scope: selectedEntity === "all" ? "all" : "active" }), [spec, selectedEntity]);
+  const siap = !!spec?.columns.length;
 
-  const runPreview = async () => {
-    setBusy("preview"); setError(null);
-    try { setPreview((await axios.post(`${API}/export-center/preview`, body())).data); } catch (e) { setError(errText(e)); }
-    setBusy("");
-  };
+  // Contoh isi tampil sendiri begitu langkah Unduh dibuka atau susunannya berubah.
+  useEffect(() => {
+    if (langkah !== 3 || tab !== "builder" || !siap) return undefined;
+    let hidup = true;
+    setPreview(null); setMemuat(true);
+    const t = setTimeout(async () => {
+      try { const r = await axios.post(`${API}/export-center/preview`, body()); if (hidup) { setPreview(r.data); setError(null); } }
+      catch (e) { if (hidup) setError(errText(e)); }
+      if (hidup) setMemuat(false);
+    }, 300);
+    return () => { hidup = false; clearTimeout(t); };
+  }, [langkah, tab, siap, body]);
+
+  const lembar = () => Number(rowsPerSheet) || BARIS_PER_LEMBAR;
   const runExport = async (format) => {
     setBusy(format); setError(null); setNotice("");
     try {
-      const r = await axios.post(`${API}/export-center/jobs`, { ...body(), format, rows_per_sheet: Number(rowsPerSheet) || 1000000 });
-      setNotice(`Export ${format.toUpperCase()} ${r.data.total_rows.toLocaleString("id-ID")} baris sedang diproses — lihat tab Pekerjaan.`);
+      const r = await axios.post(`${API}/export-center/jobs`, { ...body(), format, rows_per_sheet: lembar() });
+      setNotice(`Berkas ${format === "csv" ? "CSV" : "Excel"} berisi ${r.data.total_rows.toLocaleString("id-ID")} baris sedang disiapkan. Unduh di tab Pekerjaan.`);
       setJobsKey((k) => k + 1);
     } catch (e) { setError(errText(e)); }
     setBusy("");
   };
-
-  const saveTemplate = async (format) => {
+  const saveTemplate = async () => {
+    const name = await askText({ title: "Simpan sebagai template", message: "Pilihan data, periode, saringan, dan kolom ini bisa dipakai lagi dengan satu klik.",
+      reasonLabel: "Nama template", reasonPlaceholder: "mis. Omzet bulanan per pelanggan", reasonMinLength: 3, confirmLabel: "Simpan template" });
+    if (!name) return;
     setBusy("tpl"); setError(null); setNotice("");
     try {
-      const r = await axios.post(`${API}/export-center/templates`, { name: tplName, spec: body(), format,
-                                                                      rows_per_sheet: Number(rowsPerSheet) || 1000000 });
-      setNotice(`Template “${r.data.name}” tersimpan — jalankan dari tab Template.`);
-      setTplName(""); setTplKey((k) => k + 1);
+      const r = await axios.post(`${API}/export-center/templates`, { name, spec: body(), format: "xlsx", rows_per_sheet: lembar() });
+      setNotice(`Template "${r.data.name}" tersimpan. Jalankan atau jadwalkan dari tab Template.`);
+      setTplKey((k) => k + 1);
     } catch (e) { setError(errText(e)); }
     setBusy("");
   };
-  const useTemplate = (t) => {
+  const openTemplate = (t) => {
     const d = meta.datasets.find((x) => x.id === t.dataset);
-    if (!d) { setError("Dataset template tidak tersedia untuk peran Anda."); return; }
-    setSpec({ ...freshSpec(d), ...t.spec, filter: t.spec.filter || emptyGroup() });
-    setPreview(null); setTab("builder");
+    if (!d) { setError("Data pada template ini tidak tersedia untuk hak akses Anda."); return; }
+    setSpec({ ...freshSpec(d), ...t.spec, filter: t.spec.filter?.items ? t.spec.filter : emptyGroup(), sort: t.spec.sort || [] });
+    setTab("builder"); setLangkah(t.spec.columns?.length ? 3 : 2);
   };
+  const ringkasan = ds && spec ? [ds.label, `${spec.columns.length} kolom`, preview ? `${preview.total.toLocaleString("id-ID")} baris` : ""] : [];
 
   return (
     <div data-testid="export-center-view" className="view-container">
-      <PageHeader icon={FileSpreadsheet} title="Pusat Export" testId="export-head"
-        subtitle="Pilih dataset → kolom → periode → filter → pratinjau → unduh. Isi mengikuti hak akses, badan usaha, dan lokasi Anda." />
-      {/* Audit UI 24 Okt (139) → fase 4 · R2: PageTabs baku (dulu pil hitam, lalu deret tab-button lepas). */}
-      <PageTabs testId="export-tabs" ariaLabel="Pusat Export" className="!mb-0" value={tab} onChange={setTab}
-        tabs={[["builder", "Buat ekspor"], ["templates", "Template"], ["jobs", "Pekerjaan"], ["coverage", "Cakupan data"]]
+      <PageTabs testId="export-tabs" ariaLabel="Pusat Export" value={tab} onChange={setTab}
+        tabs={[["builder", "Buat berkas"], ["templates", "Template"], ["jobs", "Pekerjaan"], ["coverage", "Cakupan data"]]
           .map(([id, label]) => ({ key: id, label, testId: `export-tab-${id}` }))} />
-      {error && <ErrorNotice message={error} onDismiss={() => setError(null)} testId="export-error" />}
-      {notice && <p data-testid="export-notice" className="notice-bar success !mb-0">{notice}</p>}
+      <ErrorNotice message={error} onDismiss={() => setError(null)} testId="export-error" />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="export-notice" />
       {tab === "jobs" && <JobsPanel refreshKey={jobsKey} />}
       {tab === "coverage" && <CoveragePanel />}
-      {tab === "templates" && meta && <TemplatesPanel refreshKey={tplKey} onUse={useTemplate} onRan={() => setJobsKey((k) => k + 1)} />}
-      {tab === "builder" && meta && (
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 items-start">
-          <DatasetPicker datasets={meta.datasets} unavailable={meta.unavailable} value={spec?.dataset}
-                         onChange={(id) => { setSpec(freshSpec(meta.datasets.find((d) => d.id === id))); setPreview(null); }} />
-          {ds && spec && (
-            <div className="space-y-3 min-w-0">
-              <p data-testid="export-dataset-grain" className="flex items-center gap-1.5 text-[12px] text-[#6B6B73]"><Info size={13} /> {ds.label} · {ds.grain}</p>
-              <Step n="1" title="Kolom"><ColumnPicker dataset={ds} selected={spec.columns} onChange={(columns) => set({ columns })} /></Step>
-              <Step n="2" title="Periode"><PeriodStep ds={ds} spec={spec} set={set} /></Step>
-              <Step n="3" title="Filter">
+      {tab === "templates" && <TemplatesPanel refreshKey={tplKey} onUse={openTemplate} siap={!!meta} onRan={() => setJobsKey((k) => k + 1)} />}
+      {tab === "builder" && !meta && !error && <div className="h-64 animate-pulse rounded-xl bg-kn-neutral-soft" role="status" aria-label="Memuat pilihan data" />}
+      {tab === "builder" && meta && !meta.datasets.length && <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="export-empty">Belum ada data yang boleh diunduh dengan hak akses Anda.</p>}
+      {tab === "builder" && ds && spec && (
+        <section className="section-card">
+          <ol className="grid grid-cols-3 border-b border-kn-divider" aria-label="Langkah membuat berkas" data-testid="export-steps">
+            {LANGKAH.map((nama, i) => {
+              const n = i + 1; const aktif = langkah === n;
+              return (
+                <li key={nama} className="min-w-0">
+                  <button type="button" data-testid={`export-step-${n}`} onClick={() => setLangkah(n)} disabled={n === 3 && !siap} aria-current={aktif ? "step" : undefined}
+                    className={`flex h-full min-h-touch w-full min-w-0 items-center gap-2 border-b-2 px-3 py-2 text-left ${aktif ? "border-kn-action" : "border-transparent hover:bg-kn-neutral-soft"}`}>
+                    <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-fs-12 font-bold ${aktif ? "bg-kn-action text-white" : "bg-kn-neutral-soft text-kn-text-2"}`}>{n}</span>
+                    <span className="min-w-0">
+                      <span className={`block text-fs-13 font-semibold ${aktif ? "text-kn-action" : "text-kn-text"}`}>{nama}</span>
+                      <span className="hidden truncate text-fs-12 text-kn-text-2 sm:block">{ringkasan[i]}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="section-body space-y-4">
+            {langkah === 1 && <>
+              <DatasetPicker datasets={meta.datasets} unavailable={meta.unavailable} value={spec.dataset}
+                onChange={(id) => { if (id !== spec.dataset) setSpec(freshSpec(meta.datasets.find((d) => d.id === id))); }} />
+              <p data-testid="export-dataset-grain" className="text-fs-13 text-kn-text-2"><b className="text-kn-text">{ds.label}</b>: {ds.grain}.</p>
+              <PeriodStep ds={ds} spec={spec} set={set} />
+              <Isian label="Hanya baris yang memenuhi syarat" lebar="">
                 <FilterGroup node={spec.filter} cols={baseCols} labels={meta.comparators} onChange={(filter) => set({ filter })} />
-              </Step>
-              <Step n="4" title="Urutan"><SortStep cols={baseCols} spec={spec} set={set} /></Step>
-              <Step n="5" title="Ringkasan (opsional)"><GroupStep ds={ds} cols={baseCols} spec={spec} set={set} /></Step>
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" data-testid="export-preview-button" onClick={runPreview} disabled={!!busy || !spec.columns.length}
-                        className="secondary-button"><Eye size={14} /> {busy === "preview" ? "Memuat…" : "Pratinjau"}</button>
-                <button type="button" data-testid="export-xlsx-button" onClick={() => runExport("xlsx")} disabled={!!busy || !spec.columns.length}
-                        className="primary-button"><FileDown size={14} /> Unduh XLSX</button>
-                <button type="button" data-testid="export-csv-button" onClick={() => runExport("csv")} disabled={!!busy || !spec.columns.length}
-                        className="secondary-button"><FileDown size={14} /> Unduh CSV</button>
-                <label className="ml-auto flex items-center gap-1.5 text-[11.5px] text-[#6B6B73]">Baris per sheet XLSX
-                  <input data-testid="export-rows-per-sheet" type="number" min={100} max={1000000} value={rowsPerSheet}
-                         onChange={(e) => setRowsPerSheet(e.target.value)} className="field w-28 text-[12px]" />
-                </label>
-              </div>
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="w-full sm:w-80">
-                  <span className="field-label">Nama template</span>
-                  <input data-testid="export-template-name" value={tplName} onChange={(e) => setTplName(e.target.value)}
-                         placeholder="mis. Omzet bulanan per pelanggan" className="field w-full text-[12.5px]" />
-                </label>
-                <button type="button" data-testid="export-template-save" onClick={() => saveTemplate("xlsx")}
-                        disabled={!!busy || tplName.trim().length < 3 || !spec.columns.length}
-                        className="secondary-button">Simpan template</button>
-              </div>
-              {preview && <Step n="6" title="Pratinjau"><PreviewTable data={preview} datasetId={spec?.dataset} scopeText={selectedEntity === "all" ? "semua badan usaha" : "badan usaha aktif"} /></Step>}
+              </Isian>
+            </>}
+            {langkah === 2 && <ColumnPicker dataset={ds} selected={spec.columns} onChange={(columns) => set({ columns })} />}
+            {langkah === 3 && <>
+              <SusunanBerkas ds={ds} cols={baseCols} spec={spec} set={set} rowsPerSheet={rowsPerSheet} setRowsPerSheet={setRowsPerSheet} />
+              <PreviewTable data={preview} loading={memuat} datasetId={spec.dataset} scopeText={selectedEntity === "all" ? "semua PT" : "PT yang sedang dipilih"} />
+            </>}
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kn-divider pt-4">
+              {langkah > 1 && <Button icon={ArrowLeft} testId="export-back" className="mr-auto" onClick={() => setLangkah(langkah - 1)}>Kembali</Button>}
+              {langkah < 3 ? (
+                <Button jenis="utama" icon={ArrowRight} testId="export-next" disabled={langkah === 2 && !siap} onClick={() => setLangkah(langkah + 1)}>Lanjut: {LANGKAH[langkah].toLowerCase()}</Button>
+              ) : <>
+                <Button icon={Save} testId="export-template-save" sibuk={busy === "tpl"} disabled={!!busy || !siap} onClick={saveTemplate}>Simpan template</Button>
+                <Button icon={FileDown} testId="export-csv-button" sibuk={busy === "csv"} disabled={!!busy || !siap} onClick={() => runExport("csv")}>Unduh CSV</Button>
+                <Button jenis="utama" icon={FileDown} testId="export-xlsx-button" sibuk={busy === "xlsx"} disabled={!!busy || !siap} onClick={() => runExport("xlsx")}>Unduh Excel</Button>
+              </>}
             </div>
-          )}
-        </div>
+          </div>
+        </section>
       )}
     </div>
   );
