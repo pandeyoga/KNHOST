@@ -33,6 +33,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 24 Des: pemilihan roll otomatis mendahulukan kota pilihan, baru umur lot. Kalau diambil sendiri, barang tidak pernah diam-diam diambil
   dari kota lain. Kalau dikirim ke toko yang wajib satu lot dan kotanya tidak punya lot yang cukup, lot utuh dari kota lain dipakai
   menurut urutan kota, dan sales diberi tahu.
+- 24 Des: e-katalog hanya menawarkan mutu A. Barang BS, pesanan khusus, barang yang sudah diganti, dan barang eksklusif toko lain tidak
+  ikut. Katalog berharga wajib memilih pelanggan. Bila stok kosong dan belum ada perkiraan datang, tertulis "Tanya ketersediaan".
+  "Perbarui isi" memakai tautan yang sama dan memulai lagi masa berlakunya. Yang boleh membuat: Admin, Manajer, Finance, Admin Sales, Sales.
 
 ## Temuan di luar unit
 
