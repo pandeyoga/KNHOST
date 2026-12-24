@@ -11,7 +11,7 @@ export function SpecialOrderInfoPanels({ order }) {
   const lama = !(order.items || []).length;   // pesanan lama: isinya hanya di `custom_item`; selebihnya tampil per barang di atas
   const isiLama = lama ? barisPesanan(order)[0] : null;   // G1-H — jumlah yang berlaku
   const specs = Object.entries(ci.specifications || {}).filter(([, v]) => v !== "" && v != null);
-  const catatan = [order.notes, order.reference_notes].filter(Boolean).join("\n");
+  const internal = order.notes !== order.reference_notes ? order.notes : "";   // pesanan ubah motif menyimpan alasannya di keduanya
   return (
     <div className="grid items-start gap-3 md:grid-cols-2" data-testid="special-order-info-panels">
       <Panel testId="od-customer-panel" icon={User} title="Pelanggan dan kebutuhan">
@@ -23,7 +23,9 @@ export function SpecialOrderInfoPanels({ order }) {
           {(nilaiPesanan(order) > 0 || order.nilai?.keterangan) && <div><K>Nilai pesanan</K><p className="font-semibold" data-testid="od-item-total">{formatCurrency(nilaiPesanan(order))}</p>
             {order.nilai?.keterangan && <p className="text-fs-12 text-kn-text-2" data-testid="od-item-total-note">{order.nilai.keterangan}</p>}</div>}
           <div className="sm:col-span-2"><K>Alamat kirim</K><p data-testid="od-address">{teksAlamat(order.shipping_address) || "Belum diisi"}</p></div>
-          {catatan && <div className="sm:col-span-2"><K>Catatan</K><p className="whitespace-pre-wrap break-words" data-testid="od-notes-text">{catatan}</p></div>}
+          {order.arahan && <div className="sm:col-span-2"><K>Arahan untuk pembuat</K><p className="whitespace-pre-wrap break-words" data-testid="od-arahan-text">{order.arahan}</p></div>}
+          {order.reference_notes && <div className="sm:col-span-2"><K>Catatan referensi</K><p className="whitespace-pre-wrap break-words" data-testid="od-reference-notes-text">{order.reference_notes}</p></div>}
+          {internal && <div className="sm:col-span-2"><K>Catatan internal</K><p className="whitespace-pre-wrap break-words" data-testid="od-notes-text">{internal}</p></div>}
           {lama && (
             <div className="sm:col-span-2" data-testid="od-item-panel"><K>Barang</K>
               <p><b data-testid="od-item-description">{order.title || ci.description || "—"}</b>, <span data-testid="od-item-qty">{formatQty(isiLama?.quantity ?? ci.quantity)} {ci.unit}</span>{isiLama?.keterangan && ` (${isiLama.keterangan})`}{Number(ci.target_price) > 0 && `, target ${formatCurrency(ci.target_price)}/${ci.unit}`}</p>

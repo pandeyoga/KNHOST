@@ -110,6 +110,7 @@ class PurchaseOrderAmend(BaseModel):
     ship_to_site_id: Optional[str] = None       # P9 — ganti lokasi kirim (gudang penerimaan diturunkan ulang)
     warehouse_id: Optional[str] = None
     expected_delivery_date: Optional[str] = None
+    sebab_mundur: str = Field("", max_length=40)   # G6-A — pilihan sebab umum untuk sales; `reason` tidak pernah sampai ke sales
     notes: Optional[str] = None
     order_discount_percent: Optional[float] = Field(None, ge=0, le=100)
     tax_mode: Optional[str] = None

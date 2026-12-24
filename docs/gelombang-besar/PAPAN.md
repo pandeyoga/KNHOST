@@ -29,7 +29,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-B | 5 | Etalase: sorotan, titik warna, info stok tiga angka | ditinjau ulang | [hasil](hasil/G5-B.md) |
 | G5-C | 5 | Keep dan Pending, rincian pelanggan | jalan | |
 | G5-D | 5 | Siap data besar | jalan | |
-| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | diperbaiki sesudah ditinjau | [hasil](hasil/G6-A.md) |
+| G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | ditinjau ulang | [hasil](hasil/G6-A.md) |
 | G6-B | 6 | Koreksi pesanan satu pintu | diperbaiki sesudah ditinjau | [hasil](hasil/G6-B.md) |
 | G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |

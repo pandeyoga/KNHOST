@@ -94,30 +94,25 @@ def periksa_pemasok(barang: List[Barang], supplier: Dict[str, Any], alasan: str)
                             f"(minimal {ALASAN_MINIMAL} huruf).")
 
 
-async def tautkan_ulang(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, harga_pemenang: bool = False) -> List[str]:
-    """G7-T — `tautkan_po` untuk PO yang prosesnya mati di tengah: barangnya dibaca lagi dari SEMUA PR asal PO itu, bukan hanya
-    PR yang sedang diteruskan, supaya PO gabungan tetap menyebut semua pesanannya."""
-    barang: List[Barang] = []
-    for pr_id in po.get("pr_ids") or [po.get("pr_id")]:
-        pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
-        barang += await barang_dari_pr(pr, (po.get("source_pr_lines") or {}).get(pr_id)) if pr else []
-    supplier = await db.suppliers.find_one({"id": po.get("supplier_id")}, {"_id": 0}) or {"id": po.get("supplier_id"), "name": po.get("supplier_name")}
-    return await tautkan_po(barang, po, supplier, alasan, actor, harga_pemenang=harga_pemenang)
-
-
-def _dibeli_di_po(po: Dict[str, Any], pr_id: str, line_no: Any) -> float:
-    return round(sum(float(a.get("qty") or 0) for i in po.get("items") or [] for a in i.get("pr_allocations") or []
-                     if a.get("pr_id") == pr_id and a.get("line_no") == line_no), 3)
-
-
-async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[str, Any], alasan: str, actor: Dict[str, Any], *,
+async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, prs: Iterable[Dict[str, Any]] = (),
                      harga_pemenang: bool = False) -> List[str]:
-    """PO baru dari PR → tercatat di barang pesanan khususnya; mengembalikan peringatan yang perlu dibaca pembuatnya.
-    Satu-satunya jalan menautkan PO, dan aman diulang (proses yang mati diteruskan dari awal). `harga_pemenang` = PO lahir dari
-    tombol di pesanannya: harganya harga kontrak pemenang yang dikunci."""
+    """PO dari PR → tertaut ke barang pesanan khususnya; mengembalikan peringatan yang perlu dibaca pembuatnya. Satu-satunya
+    jalan menautkan PO, dan aman diulang (G7-T: proses yang mati diteruskan dari awal).
+
+    `prs` = PR yang sedang dicatat, sudah memuat realisasi PO ini; PR lain di PO gabungan dibaca dari database supaya kepala PO
+    menyebut semua pesanannya. Jumlah yang terbeli milik `ful.catat_po_dari_pr` (catatan realisasi PR): PR yang belum
+    mencatatnya diteruskan bersama kuncinya sendiri. `harga_pemenang` = PO lahir dari tombol di pesanannya: harganya harga
+    kontrak pemenang yang dikunci."""
     from services import rnd_revalidation_service as rv
+    from services.pr_sourcing_service import jumlah_tercatat
+    produk, dipegang = {i.get("product_id") for i in po.get("items") or []}, {p["id"]: p for p in prs}
+    barang: List[Barang] = []
+    for pr_id in dict.fromkeys(x for x in [*(po.get("pr_ids") or []), po.get("pr_id"), po.get("source_pr_id")] if x):
+        pr = dipegang.get(pr_id) or await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
+        barang += [b for b in await barang_dari_pr(pr, (po.get("source_pr_lines") or {}).get(pr_id)) if b[1]["product_id"] in produk] if pr else []
     if not barang:
         return []
+    supplier = await db.suppliers.find_one({"id": po.get("supplier_id")}, {"_id": 0}) or {"id": po.get("supplier_id"), "name": po.get("supplier_name")}
     ids = list(dict.fromkeys(b[0]["id"] for b in barang))
     od0, n0 = barang[0][:2]
     unik = list({(b[0]["id"], b[1]["key"]): b[1] for b in barang}.values())
@@ -125,34 +120,35 @@ async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[st
     # Bentuknya sama dengan `ful.tautan_po_dari_pr` (PO dari PR pesanan khusus sudah membawanya sejak dibuat); di sini PR manual
     # ikut. Pelanggan eksklusif hanya bila SEMUA barang PO itu miliknya.
     pelanggan = {(b[0].get("customer_id", ""), b[0].get("customer_name", "")) for b in barang}
-    satu = {it.get("product_id") for it in po.get("items") or []} <= {b[1]["product_id"] for b in barang} and len(pelanggan) == 1
+    satu = produk <= {b[1]["product_id"] for b in barang} and len(pelanggan) == 1
     cid, cnama = next(iter(pelanggan)) if satu else ("", "")
     tautan = {"special_order_id": od0["id"], "special_order_number": od0.get("number", ""), "special_order_ids": ids,
               "special_order_item_key": n0["key"], "special_order_item_id": n0["item_id"], "exclusive_customer_id": cid, "exclusive_customer_name": cnama,
               **({"special_order_item_keys": kunci, "special_order_item_ids": item} if len(kunci) > 1 else {})}
     po.update(tautan)
     await db.purchase_orders.update_one({"id": po["id"]}, {"$set": tautan})
-    for od, n, _it, _pr in barang if harga_pemenang else []:
-        await ful._fix_po_price(po["id"], n, od)   # noqa: SLF001
+    if harga_pemenang and not po.get("amendments"):   # PO yang keburu direvisi memakai harga revisinya
+        for od, n, _it, _pr in barang:
+            await ful._fix_po_price(po["id"], n, od)   # noqa: SLF001
     peringatan: List[str] = []
-    for od, n, it, pr in barang:
+    for od, n, _it, pr in barang:
+        if not jumlah_tercatat(pr, po["id"]):
+            continue
         uji = await rv.latest_for(n["product_id"], supplier["id"])
         _, telat = await ful._po_eta(od, {**n, "supplier_id": supplier["id"],   # noqa: SLF001
                                           "contract_id": n["contract_id"] if supplier["id"] == n["supplier_id"] else ""})
-        lain = {"supplier_id": supplier["id"], "supplier_name": supplier.get("name", ""), "winner_name": n["supplier_name"], "reason": alasan.strip(),
-                "po_number": po["po_number"], "at": now_iso(), "by": actor.get("name", "")} if _bukan_pemenang(n, supplier["id"]) else None
-        await ful._save(od["id"], n["key"], {"eta_warning": telat, "supplier_deviation": lain, "route": "purchase",   # noqa: SLF001
+        await ful._save(od["id"], n["key"], {"eta_warning": telat, "route": "purchase",   # noqa: SLF001
                                              **({} if n["state"].get("pr_id") else {"pr_id": pr["id"], "pr_number": pr.get("number", "")})})
-        doc = {"type": "po", "id": po["id"], "number": po["po_number"], "pr_id": pr["id"], "product_id": n["product_id"],
-               "quantity": _dibeli_di_po(po, pr["id"], it.get("line_no")) or float(it.get("quantity") or n["quantity"]), "unit": it.get("unit") or n["unit"], "created_at": now_iso(), "revalidation_ref": uji}
-        await ful._catat_dokumen(od["id"], n, doc, pr.get("number", ""), "purchase", actor)   # noqa: SLF001
+        lain = {"supplier_id": supplier["id"], "supplier_name": supplier.get("name", ""), "winner_name": n["supplier_name"],
+                "reason": alasan.strip(), "at": now_iso(), "by": actor.get("name", "")} if _bukan_pemenang(n, supplier["id"]) else None
+        doc = await ful.catat_po_dari_pr(od, n, pr, po, actor, revalidation_ref=uji, **({"supplier_deviation": lain} if lain else {}))
         if lain:
             catatan = f"Item {n['line_no']}: {po['po_number']} memakai pemasok yang bukan pemenang sample. Alasan: {lain['reason']}"
             await db.special_orders.update_one({"id": od["id"], "status_history.note": {"$ne": catatan}}, {"$push": {"status_history": {
                 "status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""), "note": catatan}}})
         sebutan = n["description"] or n["product_sku"]
         peringatan += [f"{sebutan}: {w}" for w in ful._warnings(   # noqa: SLF001 — kalimat yang sama dengan panel pemenuhan
-            {**n, "supplier_name": supplier.get("name", ""), "revalidation": uji, "active_docs": [doc], "state": {"eta_warning": telat, "supplier_deviation": lain}})]
+            {**n, "supplier_name": supplier.get("name", ""), "revalidation": uji, "active_docs": [doc], "state": {"eta_warning": telat}})]
     for od_id in ids:
         await samakan_biaya(od_id, actor)
     return peringatan
@@ -161,16 +157,19 @@ async def tautkan_po(barang: List[Barang], po: Dict[str, Any], supplier: Dict[st
 # ─── Biaya beli ──────────────────────────────────────────────────────────────
 async def _harga_beli(od_id: str, n: Dict[str, Any]) -> Tuple[Optional[float], List[Dict[str, Any]], bool]:
     """(harga neto per satuan dasar, PO-nya, sudah ada yang diterima). Beberapa PO → rata-rata tertimbang jumlah yang diterima
-    (belum ada yang diterima: jumlah yang dipesan). Hitungan harganya sama dengan nilai persediaan saat diterima."""
+    dan tidak dikembalikan (belum ada yang diterima: jumlah yang masih berlaku). Hitungan harganya sama dengan nilai persediaan
+    saat diterima."""
     from services.po_pricing import po_line_net_unit_price
+    from services.pr_sourcing_service import jumlah_berlaku
     baris: List[Tuple[Dict[str, Any], float, float, float]] = []
     async for po in db.purchase_orders.find({**ful.milik_pesanan(od_id), "status": {"$nin": list(ful.PO_DEAD)}, "items.product_id": n["product_id"]}, {"_id": 0}):
         it = next(i for i in po["items"] if i.get("product_id") == n["product_id"])
         qty = float(it.get("quantity") or 0)
         per = float(it.get("quantity_base") or 0) / qty if qty and it.get("quantity_base") else 1.0
         harga = po_line_net_unit_price(po, product_id=n["product_id"]) / per
-        if qty and harga > 0:
-            baris.append((po, harga, qty * per, float(it.get("received_qty") or 0) * per))
+        berlaku = jumlah_berlaku(po, it)
+        if berlaku and harga > 0:
+            baris.append((po, harga, berlaku * per, max(float(it.get("received_qty") or 0) - float(it.get("returned_qty") or 0), 0.0) * per))
     diterima = any(b[3] > 0 for b in baris)
     bobot = [(b[1], b[3] if diterima else b[2]) for b in baris]
     total = sum(q for _h, q in bobot)

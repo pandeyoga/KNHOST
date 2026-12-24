@@ -51,7 +51,7 @@ async def _lihat_pr(db, c):
     for x in c:
         pr, od = await db.purchase_requisitions.find_one({"id": x["pr"]}), await _od(db, x["od"])
         st = (od.get("fulfillment") or {}).get(x["key"]) or {}
-        lain = st.get("supplier_deviation") or {}
+        lain = next((k["supplier_deviation"] for k in st.get("docs") or [] if k.get("supplier_deviation")), {})
         hasil.append((
             pr["status"], "saga_lock" in pr, [(i.get("realized_qty") or 0, [r["ref_id"] in ids for r in i.get("realizations") or []]) for i in pr["items"]],
             od["status"], [(k["id"] in ids, k["quantity"]) for k in st.get("docs") or []], od.get("linked_po_id") in ids, lain.get("reason"),
@@ -109,7 +109,7 @@ async def test_tautkan_po_diulang_tidak_menggandakan(klien, kepala_admin, db, d)
     sebelum = await _lihat_pr(db, [x])
     riwayat = len((await _od(db, x["od"]))["status_history"])
     po = await db.purchase_orders.find_one({"id": r.json()["po"]["id"]}, {"_id": 0})
-    ulang = await beli.tautkan_ulang(po, ALASAN, {"name": "Uji", "email": ""})
+    ulang = await beli.tautkan_po(po, ALASAN, {"name": "Uji", "email": ""})
     assert sorted(ulang) == sorted(r.json()["warnings"])
     assert await _lihat_pr(db, [x]) == sebelum and len((await _od(db, x["od"]))["status_history"]) == riwayat
 

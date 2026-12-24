@@ -32,10 +32,21 @@ TAHAP: Dict[str, tuple] = {
     "qc": ("QC & terima", "Gudang", "sales.special_order_lama_qc"),
     "kirim": ("Kirim", "Gudang", "sales.special_order_lama_kirim"),
 }
+#: Sebab tanggal mundur yang dibaca sales = pilihan umum ini. Teks bebas divisi (bisa memuat nama pemasok atau harga) tetap di
+#: riwayat dokumennya. `lain` = bawaan bila tidak dipilih. Label yang sama dipakai `components/PerkiraanSelesai.jsx`.
+SEBAB: Dict[str, Dict[str, str]] = {
+    "desain": {"antrean": "Antrean desain sedang penuh", "pelanggan": "Menunggu jawaban pelanggan", "revisi": "Desain direvisi",
+               "lain": "Jadwal desain berubah"},
+    "sample": {"pemasok_mundur": "Pemasok mundur", "diulang": "Sample perlu diulang", "bahan": "Bahan sample belum siap",
+               "pelanggan": "Menunggu jawaban pelanggan", "lain": "Jadwal sample berubah"},
+    "po": {"pemasok_mundur": "Pemasok mundur", "bahan": "Bahan baku pemasok belum siap", "pengiriman": "Pengiriman pemasok terlambat",
+           "jumlah": "Jumlah pesanan berubah", "lain": "Jadwal pembelian berubah"},
+    "makloon": {"lain": "Jadwal makloon berubah"},
+}
 BELUM_JALAN = ("draft", "pending_approval")
 LEWAT_HARGA = ("in_production", "ready", "shipped", "done")
 SELESAI = ("done", "cancelled")
-MUNDUR_TANPA_ALASAN = "Tanggalnya mundur. Isi alasannya supaya sales bisa menjelaskan ke pelanggan."
+MUNDUR_TANPA_SEBAB = "Tanggalnya mundur. Pilih sebabnya supaya sales bisa menjelaskan ke pelanggan."
 
 
 class PerkiraanError(ValueError):
@@ -98,14 +109,29 @@ def _dok(jenis: str, d: Dict[str, Any], nomor: str = "number") -> Dict[str, Any]
     return {"jenis": jenis, "id": d["id"], "nomor": d.get(nomor, "")}
 
 
-def _isian(d: Dict[str, Any]) -> Dict[str, Any]:
-    """Perkiraan yang diisi divisi pada dokumennya."""
-    return {"isi": _tgl(d.get("perkiraan_selesai")), "alasan": d.get("perkiraan_alasan") or "", "isi_at": d.get("perkiraan_at") or ""}
+def sebab_umum(jenis: str, kode: str = "") -> str:
+    return SEBAB[jenis].get(kode or "") or SEBAB[jenis]["lain"]
+
+
+def kode_sebab(jenis: str, kode: str) -> str:
+    """Kode sebab yang sah ("" bila tidak dipilih)."""
+    kode = (kode or "").strip()
+    if kode and kode not in SEBAB[jenis]:
+        raise PerkiraanError("Sebab mundurnya tidak ada di daftar. Muat ulang halaman lalu pilih lagi.")
+    return kode
+
+
+def _isian(jenis: str, d: Dict[str, Any]) -> Dict[str, Any]:
+    """Perkiraan yang diisi divisi pada dokumennya. Yang ikut ke sales hanya sebab umumnya; dokumen lama yang menyimpan teks
+    bebas saja → sebab bawaan."""
+    ada = d.get("perkiraan_sebab") or d.get("perkiraan_alasan")
+    return {"isi": _tgl(d.get("perkiraan_selesai")), "sebab": sebab_umum(jenis, d.get("perkiraan_sebab")) if ada else "",
+            "isi_at": d.get("perkiraan_at") or ""}
 
 
 def _desain(d: Dict[str, Any]) -> Dict[str, Any]:
     return {"dok": _dok("desain", d), "pemegang": d.get("assigned_name") or "", "target": _tgl(d.get("due_date")),
-            "selesai": d.get("status") == "approved", "pada": _tgl(d.get("decided_at") or d.get("updated_at")), **_isian(d)}
+            "selesai": d.get("status") == "approved", "pada": _tgl(d.get("decided_at") or d.get("updated_at")), **_isian("desain", d)}
 
 
 def _sample(od: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -116,7 +142,7 @@ def _sample(od: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     target = _tgl(s.get("target_date"))
     target = "" if target == _tgl(od.get("expected_delivery")) else target
     putaran = max((_tgl(r.get("due_date")) for r in s.get("rounds") or [] if r.get("status") == "open"), default="")
-    isi = _isian(s)
+    isi = _isian("sample", s)
     return {"dok": _dok("sample", s), "target": target, "selesai": selesai,
             "pada": _tgl((s.get("decision") or {}).get("decided_at") or s.get("updated_at")), **isi, "isi": isi["isi"] or putaran}
 
@@ -131,7 +157,7 @@ async def _makloon(rows: List[Dict[str, Any]], hari_ini: str) -> Dict[str, Any]:
                   key=lambda c: c.get("at") or "", default={})
     return {"dok": _dok("makloon", (buka or rows)[0], "mko_number"), "target": "", "selesai": not buka,
             "pada": max((_tgl(m.get("completed_at") or m.get("updated_at")) for m in rows), default=""),
-            "isi": max((e for e in eta if e), default="") if all(eta) else "", "alasan": catatan.get("note") or "",
+            "isi": max((e for e in eta if e), default="") if all(eta) else "", "sebab": sebab_umum("makloon") if catatan else "",
             "isi_at": catatan.get("at") or ""}
 
 
@@ -140,7 +166,7 @@ def _pembelian(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     buka = [p for p in rows if p.get("status") not in PO_SELESAI]
     lambat = max(buka, key=lambda p: _tgl(p.get("perkiraan_selesai")) or _tgl(p.get("expected_delivery_date")), default=rows[0])
     return {"dok": _dok("po", lambat, "po_number"), "target": _tgl(lambat.get("expected_delivery_date")), "selesai": not buka,
-            "pada": max((_tgl(p.get("completed_at") or p.get("updated_at")) for p in rows), default=""), **_isian(lambat)}
+            "pada": max((_tgl(p.get("completed_at") or p.get("updated_at")) for p in rows), default=""), **_isian("po", lambat)}
 
 
 async def _bahan(od: Dict[str, Any], item: Dict[str, Any], d: Dict[str, Any], hari_ini: str) -> tuple:
@@ -204,7 +230,8 @@ async def _tahap_barang(od: Dict[str, Any], item: Dict[str, Any], d: Dict[str, A
                        "pada": _waktu_status(od, "ready") or isi["pada"]}, [kunci]))
     lgs = [x for x in d["kirim"] if x.get("status") not in ("failed", "completed", "delivered")]
     eta = max((_tgl(x.get("eta")) for x in lgs), default="")
-    out.append(("kirim", {"selesai": od.get("status") == "done", "pada": _waktu_status(od, "done"), "isi": eta,
+    # G1-H — barang sudah keluar semua ("Dikirim") = tahap ini selesai; pengirimannya sendiri dilacak di Logistik.
+    out.append(("kirim", {"selesai": od.get("status") in ("shipped", "done"), "pada": _waktu_status(od, "shipped", "done"), "isi": eta,
                           **({"dok": _dok("pengiriman", lgs[-1])} if lgs else {})}, ["qc"]))
     return out
 
@@ -224,7 +251,7 @@ def _susun(rangkaian: List[tuple], lama: Dict[str, int], rencana: Dict[str, str]
         nama, pemegang, _k = TAHAP[kunci]
         out.append({"tahap": kunci, "nama": nama, "pemegang": isi.get("pemegang") or pemegang, "dokumen": isi.get("dok"),
                     "keadaan": "selesai" if selesai else "berjalan" if berjalan else "menunggu", "target": target,
-                    "perkiraan": kira, "patok": patok, "diisi": bool(isi.get("isi")), "alasan": isi.get("alasan") or "",
+                    "perkiraan": kira, "patok": patok, "diisi": bool(isi.get("isi")), "sebab": isi.get("sebab") or "",
                     "isi_at": isi.get("isi_at") or "",
                     "terlambat": not selesai and berjalan and (patok < hari_ini or bool(target and kira > target))})
         akhir[kunci], beres[kunci] = kira, selesai
@@ -255,7 +282,7 @@ async def hitung(od: Dict[str, Any]) -> Dict[str, Any]:
     butuh = _tgl(od.get("expected_delivery"))
     lewat = max((_dt.date.fromisoformat(lambat["perkiraan"]) - _dt.date.fromisoformat(butuh)).days, 0) if butuh else 0
     tertunda = [t for b in barang for t in b["tahap"] if t["terlambat"]]
-    aktif = od.get("status") not in (*SELESAI, *BELUM_JALAN)
+    aktif = od.get("status") not in ("shipped", *SELESAI, *BELUM_JALAN)   # yang sudah dikirim semua tidak perlu dikejar lagi
     return {"tanggal": lambat["perkiraan"], "dibutuhkan": butuh, "lewat_hari": lewat, "tahap": kini["tahap"], "nama_tahap": kini["nama"],
             "pemegang": kini["pemegang"], "tahap_terlambat": [t["nama"] for t in tertunda] if aktif else [],
             "terlambat": aktif and bool(lewat or tertunda), "barang": barang, "rencana": rencana}
@@ -271,20 +298,23 @@ def _sebab(lama: Dict[str, Any], baru: Dict[str, Any]) -> Dict[str, Any]:
             teks = f"{t['nama']} mundur dari {tanggal_panjang(asal)} ke {tanggal_panjang(t['perkiraan'])}"
             if t["patok"] < t["perkiraan"] and t["patok"] <= asal:
                 teks = f"{t['nama']} belum selesai, seharusnya {tanggal_panjang(t['patok'])}"
-            return {**t, "teks": teks + (f": {t['alasan']}" if t["alasan"] else "")}
+            return {**t, "teks": teks + (f": {t['sebab'].lower()}" if t["sebab"] else "")}
     return {}
 
 
 async def _beri_tahu(od: Dict[str, Any], baru: Dict[str, Any], sebab: Dict[str, Any]) -> None:
+    """Penerima = sales pemegang tokonya sekarang; pembuat pesanan ikut bila orangnya lain (pesanan dibuatkan admin sales)."""
     from services import special_order_routing as routing
     from services.notification_service import create_addressed
-    sales = await routing._requester(od, {})   # noqa: SLF001 — pembuat pesanan
-    if not sales.get("id"):
+    toko = await db.customers.find_one({"id": od.get("customer_id") or ""}, {"_id": 0, "assigned_sales_id": 1}) or {}
+    pembuat = await routing._requester(od, {})   # noqa: SLF001
+    penerima = tuple(dict.fromkeys(x for x in (toko.get("assigned_sales_id"), pembuat.get("id")) if x))
+    if not penerima:
         return
     butuh = f" Pelanggan butuh {tanggal_panjang(baru['dibutuhkan'])}." if baru["dibutuhkan"] else ""
     # Rujukan memuat dokumen + tanggal yang diisi: satu kejadian = satu pemberitahuan, bukan satu tiap hari sesudahnya.
     kejadian = f"{sebab.get('tahap', '')}:{sebab.get('patok', '')}:{sebab.get('isi_at', '')}"
-    await create_addressed(also_users=(sales["id"],), notif_type="special_order_perkiraan", entity_id=od.get("entity_id"),
+    await create_addressed(also_users=penerima, notif_type="special_order_perkiraan", entity_id=od.get("entity_id"),
                            title=f"{od.get('number')} diperkirakan mundur ke {tanggal_panjang(baru['tanggal'])}",
                            body=f"{od.get('customer_name', '')} · {sebab.get('teks') or 'jadwalnya berubah'}.{butuh}",
                            severity="warning" if baru["terlambat"] else "info", link="special-orders",
@@ -292,7 +322,7 @@ async def _beri_tahu(od: Dict[str, Any], baru: Dict[str, Any], sebab: Dict[str, 
 
 
 async def segarkan(od_id: str) -> Optional[Dict[str, Any]]:
-    """Hitung ulang & simpan ringkasannya; tanggal mundur → sales pembuat pesanan diberi tahu dengan sebabnya."""
+    """Hitung ulang & simpan ringkasannya; tanggal mundur → sales pesanan itu diberi tahu dengan sebabnya."""
     if not od_id:
         return None
     try:
@@ -303,7 +333,8 @@ async def segarkan(od_id: str) -> Optional[Dict[str, Any]]:
         mundur = bool(lama.get("tanggal")) and baru["tanggal"] > lama["tanggal"] and od.get("status") not in SELESAI
         sebab = _sebab(lama, baru) if mundur else {}
         ringkas = {k: baru[k] for k in ("tanggal", "tahap", "nama_tahap", "pemegang", "terlambat", "lewat_hari", "tahap_terlambat")}
-        ringkas["sebab"] = sebab.get("teks") or (lama.get("sebab") or "" if baru["terlambat"] else "")
+        # `sebab_umum` menggantikan `sebab` (dulu memuat teks bebas divisi; tidak dibaca lagi).
+        ringkas["sebab_umum"] = sebab.get("teks") or (lama.get("sebab_umum") or "" if baru["terlambat"] else "")
         ringkas["rinci"] = {f"{b['id'] or 'main'}:{t['tahap']}": t["perkiraan"] for b in baru["barang"] for t in b["tahap"]}
         await db.special_orders.update_one({"id": od_id}, {"$set": {
             "perkiraan": {**ringkas, "dihitung_at": now_iso()}, "rencana_tahap": baru["rencana"]}})
@@ -334,6 +365,18 @@ async def segarkan_so(so_ids: Iterable[str]) -> None:
             await segarkan(od_id)
 
 
+BELUM_DIHITUNG = {"status": {"$nin": [*SELESAI, *BELUM_JALAN]}, "perkiraan.tanggal": {"$in": [None, ""]}}
+
+
+async def lengkapi(query: Dict[str, Any], paling_banyak: int = 60) -> int:
+    """Pesanan berjalan yang belum pernah dihitung (lahir sebelum ada perkiraan) dihitung sebelum daftarnya dibaca, supaya
+    tidak terbaca "tidak terlambat". Kembalian = yang masih belum terhitung (ditandai di layar, sisanya oleh job harian)."""
+    q = {"$and": [query, BELUM_DIHITUNG]}
+    async for od in db.special_orders.find(q, {"_id": 0, "id": 1}).sort("created_at", -1).limit(paling_banyak):
+        await segarkan(od["id"])
+    return await db.special_orders.count_documents(q)
+
+
 async def job_harian() -> Dict[str, Any]:
     """Tahap yang lewat tanggalnya tanpa perubahan dokumen tetap memundurkan perkiraan & memberi tahu sales."""
     n = 0
@@ -349,20 +392,26 @@ TUTUP = {"desain": ("approved", "cancelled"), "sample": ("decided", "cancelled")
          "po": ("completed", "closed", "closed_short", "cancelled", "rejected")}
 
 
-async def isi_perkiraan(jenis: str, dok: Dict[str, Any], tanggal: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Perkiraan selesai yang diisi divisi di layar kerjanya. Tenggat/tanggal dokumennya sendiri tidak berubah."""
+async def isi_perkiraan(jenis: str, dok: Dict[str, Any], tanggal: str, alasan: str, actor: Dict[str, Any],
+                        sebab: str = "") -> Dict[str, Any]:
+    """Perkiraan selesai yang diisi divisi di layar kerjanya. Tenggat/tanggal dokumennya sendiri tidak berubah. `sebab` =
+    pilihan yang dibaca sales; `alasan` = catatan bebas yang hanya tersimpan di riwayat dokumennya."""
     koleksi, riwayat, bawaan = KOLEKSI[jenis]
+    sebab = kode_sebab(jenis, sebab)
     baru = _tgl(tanggal)
     if not baru:
         raise PerkiraanError("Isi tanggal perkiraan selesai.")
     if baru < tanggal_buku():
         raise PerkiraanError("Perkiraan selesai tidak boleh sebelum hari ini.")
     asal, alasan = _tgl(dok.get("perkiraan_selesai")) or _tgl(dok.get(bawaan)), (alasan or "").strip()
-    if asal and baru > asal and not alasan:
-        raise PerkiraanError(MUNDUR_TANPA_ALASAN)
+    if asal and baru > asal:
+        if not sebab and not alasan:
+            raise PerkiraanError(MUNDUR_TANPA_SEBAB)
+        sebab = sebab or "lain"
+    keterangan = " · ".join(x for x in (sebab_umum(jenis, sebab) if sebab else "", alasan) if x)
     catatan = f"{tanggal_panjang(baru)}" + (f" (sebelumnya {tanggal_panjang(asal)})" if asal and asal != baru else "") \
-        + (f" — {alasan}" if alasan else "")
-    isi = {"perkiraan_selesai": baru, "perkiraan_alasan": alasan, "perkiraan_at": now_iso(), "perkiraan_oleh": actor.get("name", "")}
+        + (f" — {keterangan}" if keterangan else "")
+    isi = {"perkiraan_selesai": baru, "perkiraan_sebab": sebab, "perkiraan_alasan": alasan, "perkiraan_at": now_iso(), "perkiraan_oleh": actor.get("name", "")}
     await db[koleksi].update_one({"id": dok["id"]}, {"$set": isi, "$push": {
         riwayat: timeline_entry("perkiraan", "Perkiraan selesai", actor.get("name", ""), catatan)}})
     await segarkan_dokumen(dok)

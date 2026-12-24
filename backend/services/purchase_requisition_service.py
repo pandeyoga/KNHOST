@@ -296,9 +296,12 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
                         "approval_required": True, "required_approval_role": appr["required_role"],
                         "approved_by": None, "approved_at": None})
             note += " — nilai naik, kembali menunggu persetujuan"
-    await pintu_status.tulis(
-        "purchase_requisitions", {"id": pr_id}, {"$set": upd, "$push": {"timeline": timeline_entry(
-            "line_qty_changed", note, actor.get("name", ""), reason.strip())}})
+    # G6-A — isi baris ditulis utuh: yang sedang/baru dibeli orang lain tidak boleh tertimpa catatan lama.
+    hasil = await pintu_status.tulis(
+        "purchase_requisitions", {"id": pr_id, "updated_at": pr.get("updated_at"), "saga_lock": {"$exists": False}},
+        {"$set": upd, "$push": {"timeline": timeline_entry("line_qty_changed", note, actor.get("name", ""), reason.strip())}})
+    if not hasil.matched_count:
+        raise ValueError(f"{pr.get('number') or 'Permintaan ini'} baru saja dibeli atau diubah orang lain. Muat ulang lalu coba lagi.")
     # W2-REQ-07 — replan: reservasi PR (yang belum pindah ke MKO) dihitung ulang dari qty baru.
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, f"replan qty baris {line_no}", actor.get("name", ""))
@@ -411,7 +414,8 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
 
 async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", expected_delivery_date: str = "",
-                        notes: str = "", *, supplier_reason: str = "", dari_pesanan: bool = False) -> Dict[str, Any]:
+                        notes: str = "", *, supplier_reason: str = "", dari_pesanan: bool = False,
+                        line_nos: Optional[List[int]] = None) -> Dict[str, Any]:
     """Konversi PR approved → Purchase Order.
 
     FASE E: sejak routing per-baris diperkenalkan, fungsi ini **mendelegasikan** ke
@@ -423,7 +427,7 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
     from services.pr_sourcing_service import SourcingError, realize_to_po
     try:
         return await realize_to_po(
-            pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id,
+            pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id, line_nos=line_nos,
             expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, dari_pesanan=dari_pesanan)
     except SourcingError as exc:
         raise ValueError(str(exc)) from exc
@@ -433,12 +437,10 @@ async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
 # ─── Reorder Point / Replenishment (Depth #2b) ───────────────────────────────
 
 def _belum_jadi_po(it: Dict[str, Any]) -> float:
-    """Bagian (0–1) baris PR yang belum menjadi PO. Yang sudah menjadi PO dihitung di "sedang dipesan" (atau di stok sesudah
-    diterima); dulu PR yang baru sebagian terealisasi dihitung penuh, jadi bagian itu terhitung dua kali dan barangnya hilang
-    dari saran. Bagian yang menjadi order makloon tetap dihitung di sini karena "sedang dipesan" hanya membaca PO."""
-    q = float(it.get("quantity") or 0)
-    po = sum(float(r.get("qty") or 0) for r in it.get("realizations") or [] if r.get("type") == "purchase_order" and not r.get("voided"))
-    return max(1 - po / q, 0.0) if q > 0 else 0.0
+    """Sisa baris PR yang belum dibeli. Yang sudah jadi PO sudah terhitung di `on_order` (atau di stok sesudah diterima); yang
+    menjadi order makloon tetap dihitung di sini karena `on_order` hanya membaca PO."""
+    makloon = sum(float(r.get("qty") or 0) for r in it.get("realizations") or [] if r.get("type") == "makloon_order" and not r.get("voided"))
+    return max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0) + makloon, 0.0)
 
 
 async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) -> Dict[str, Any]:
@@ -490,10 +492,10 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
             if not pid or sisa <= 0:
                 continue
             try:
-                jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, engine=mesin)
+                jml = await uomr.jumlah_dasar(it, prod_by_id.get(pid) or {}, sisa, engine=mesin)
             except uomr.UomRuleError:   # PR lama bersatuan tanpa aturan: angka dokumennya, seperti sebelumnya
-                jml = float(it.get("quantity", 0) or 0)
-            on_request[pid] = on_request.get(pid, 0.0) + jml * sisa
+                jml = sisa
+            on_request[pid] = on_request.get(pid, 0.0) + jml
             lst = existing_prs.setdefault(pid, [])
             if pr.get("number") and pr["number"] not in lst:
                 lst.append(pr["number"])

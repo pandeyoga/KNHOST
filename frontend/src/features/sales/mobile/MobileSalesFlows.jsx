@@ -244,7 +244,7 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
   const total = od.nilai?.dari_so ? od.nilai.subtotal : pricing.total;   // G1-H — nilai yang berlaku, sama dengan pesanan penjualannya
   const spek = [["fabric_type", "Jenis kain"], ["gramasi", "Gramasi"], ["lebar", "Lebar"], ["color_new_note", "Warna"], ["sku_hint", "Petunjuk SKU"], ["notes", "Catatan"]]
     .filter(([k]) => od.spec?.[k]).map(([k, l]) => [l, od.spec[k]]).concat(Object.entries(od.custom_item?.specifications || {}));
-  const catatan = [od.notes, od.reference_notes].filter(Boolean).join(" · ");
+  const catatan = [["Arahan untuk pembuat", od.arahan], ["Catatan referensi", od.reference_notes], ["Catatan internal", od.notes !== od.reference_notes && od.notes]].filter(([, v]) => v);
   return (
     <div className="space-y-2 p-3" data-testid="m-od-detail">
       {!headerBack && <button className="m-subpage-back" onClick={onBack} data-testid="m-od-back"><ArrowLeft size={17} /> Pesanan khusus</button>}
@@ -253,7 +253,7 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
         <p className="text-fs-13 text-kn-text">{od.customer_name}</p>
         {lacak ? <RingkasLacak lacak={lacak} status={od.status} className="mt-3" />
           : od.expected_delivery && <p className="mt-1 text-fs-12 text-kn-text-2">Dibutuhkan {fmtDate(od.expected_delivery)}</p>}
-        {catatan && <p className="mt-2 break-words text-fs-12 text-kn-text-2" data-testid="m-od-notes">{catatan}</p>}
+        {catatan.length > 0 && <div className="mt-2 text-fs-12 text-kn-text" data-testid="m-od-notes">{catatan.map(([l, v]) => <p key={l} className="whitespace-pre-wrap break-words"><span className="text-kn-text-2">{l}: </span>{v}</p>)}</div>}
         {(spek.length > 0 || (od.spec?.color_targets || []).length > 0) && (
           <div className="mt-2 text-fs-12 text-kn-text" data-testid="m-od-spec">
             {spek.map(([l, v]) => <p key={l}><span className="text-kn-text-2">{l}: </span>{String(v)}</p>)}

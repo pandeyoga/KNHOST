@@ -274,6 +274,7 @@ async def create_spec(payload: Dict[str, Any], *, entity_id: str, actor: str = "
         # printing, jadi menebaknya akan menaruh pekerjaan di papan yang salah.
         "line_code": _lines.norm(payload.get("line_code")),
         "target": target,
+        **({"jenis_kain_belum_tahu": True} if payload.get("jenis_kain_belum_tahu") else {}),   # G6-A — pesanan khusus
         "color_target": color,
         **design,
         **fabric,
@@ -345,6 +346,8 @@ async def patch_spec(spec_id: str, payload: Dict[str, Any], actor: str = "") -> 
     if payload.get("target") is not None:
         merged = {**(cur.get("target") or {}), **(payload["target"] or {})}
         data["target"] = _clean_target(merged)
+        if payload["target"].get("fabric_type"):   # G6-A — sudah ditentukan R&D
+            data["jenis_kain_belum_tahu"] = False
     if payload.get("color_target") is not None:
         data["color_target"] = await warna_diubah(payload["color_target"], cur.get("color_target"))
         await _assert_color_lock(data["color_target"], cur.get("exclusive_customer_id") or "")
