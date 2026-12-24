@@ -191,6 +191,26 @@ def lepas(koleksi: str, doc_id: str) -> None:
         lk.lepas(p)
 
 
+@contextmanager
+def di_luar_pagar() -> Iterator[None]:
+    """Untuk tulisan yang syaratnya sudah token kunci sendiri (lepas, tandai gagal): tidak bisa menyentuh kunci proses lain,
+    dan tidak boleh melempar supaya galat aslinya yang sampai ke pengguna."""
+    tanda = _lingkup.set(None)
+    try:
+        yield
+    finally:
+        _lingkup.reset(tanda)
+
+
+def selesai(koleksi: str, doc_id: str, kena: bool) -> None:
+    """Kuncinya dilepas atau ditandai gagal. Tidak `kena` sesudah lama tidak berdetak = sudah diteruskan proses lain:
+    tulisan sesudahnya tetap ditolak."""
+    lk = _lingkup.get()
+    if lk and not kena:
+        lk.hilang = lk.hilang or any(p.diam() > BATAS for p in lk.isi if (p.koleksi, p.id) == (koleksi, doc_id))
+    lepas(koleksi, doc_id)
+
+
 def token(koleksi: str, doc_id: str) -> str:
     """Token kunci yang dipegang permintaan ini atas dokumen itu, atau "". Kunci permintaan lain di proses yang sama tidak
     pernah dikembalikan; tanpa lingkup (skrip) = kunci yang diambil tugas turunannya."""

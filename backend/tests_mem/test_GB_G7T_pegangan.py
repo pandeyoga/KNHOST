@@ -101,9 +101,10 @@ async def test_bangun_sesudah_diteruskan_semua_tulisan_dan_kompensasi_ditolak(db
             with pytest.raises(HTTPException) as g:
                 await tulis()
             assert g.value.status_code == 409 and g.value.detail["code"] == pegangan.KODE
-        for lepas in (lambda: ac.mark_failed("wms_tasks", i, "x"), lambda: ac.release("wms_tasks", i)):
-            with pytest.raises(HTTPException):
-                await lepas()
+        await ac.mark_failed("wms_tasks", i, "x")   # keduanya diam: galat aslinya yang sampai ke pengguna
+        await ac.release("wms_tasks", i)
+        with pytest.raises(HTTPException):   # dan tetap tidak boleh menulis apa pun sesudahnya
+            await db.wms_tasks.update_one({"id": i}, {"$set": {"x": 9}})
     t = await db.wms_tasks.find_one({"id": i})
     assert t["x"] == 0 and t["saga_lock"]["token"] == baru["saga_lock"]["token"] and "failed_at" not in t["saga_lock"]
     assert not await db.inventory_rolls.find_one({"id": "r_hantu"})
@@ -132,10 +133,11 @@ async def test_lepas_dan_gagal_hanya_kunci_sendiri(db, cara):
         baru = await _diambil_alih(db, i)
         if cara == "gagal":
             await ac.mark_failed("wms_tasks", i, "x")
+        elif cara == "lepas":
+            await ac.release("wms_tasks", i)
         else:
             with pytest.raises(HTTPException):
-                await (ac.release("wms_tasks", i) if cara == "lepas"
-                       else db.wms_tasks.update_one({"id": i}, ac.finish_set({"status": "selesai"})))
+                await db.wms_tasks.update_one({"id": i}, ac.finish_set({"status": "selesai"}))
     t = await db.wms_tasks.find_one({"id": i})
     assert t["status"] == "ready" and t["saga_lock"]["token"] == baru["saga_lock"]["token"] and "failed_at" not in t["saga_lock"]
 
@@ -150,6 +152,31 @@ async def test_bangun_sesudah_dinyatakan_gagal_ikut_berhenti(db):
         with pytest.raises(HTTPException):
             await db.wms_tasks.update_one({"id": i}, {"$set": {"x": 9}})
     assert "x" not in await db.wms_tasks.find_one({"id": i})
+
+
+async def test_beku_tepat_sebelum_melepas_kunci(db):
+    """Bangun di pelepasan kuncinya sendiri: tidak melempar, tetapi pekerjaan sesudahnya sudah milik pelanjut."""
+    i = await _tugas(db)
+    with pegangan.lingkup() as lk:
+        await ac.claim("wms_tasks", i, "uji", niat={})
+        _bekukan(lk)
+        baru = await _diambil_alih(db, i)
+        await ac.release("wms_tasks", i)
+        with pytest.raises(HTTPException):
+            await db.shipments.insert_one({"id": "sj_hantu"})
+    assert (await _kunci(db, i))["token"] == baru["saga_lock"]["token"]
+
+
+async def test_kunci_yang_dilepas_admin_di_tengah_tidak_menutupi_galat_aslinya(db):
+    i = await _tugas(db)
+    with pegangan.lingkup():
+        await ac.claim("wms_tasks", i, "uji", niat={})
+        with pytest.raises(ValueError):
+            try:
+                await pegangan._tanpa_pagar["update_one"](db.wms_tasks, {"id": i}, {"$unset": {"saga_lock": ""}})
+                raise ValueError("aslinya")
+            finally:
+                await ac.release("wms_tasks", i)
 
 
 async def test_permintaan_yang_ditolak_tidak_melepas_kunci_permintaan_lain(db):

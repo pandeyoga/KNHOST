@@ -9,6 +9,8 @@ NOM = 70000
 
 
 def ump(sampai="paid", jenis="uang_muka"):
+    # DB uji: yang dibayar di putaran sebelumnya bukan "uang yang sama sesudah prosesnya terhenti" (`services/uang_dobel`)
+    mdb.supplier_prepayments.update_many({"pembayaran.paid_at": {"$gt": "2020"}}, {"$set": {"pembayaran.paid_at": "2019-01-01"}})
     s = mdb.suppliers.find_one({"name": "Bengkel Jaya Motor" if jenis == "jaminan" else PEMASOK})   # jaminan: pemasok jasa
     i = wajib(post("/supplier-prepayments", {"pihak_jenis": "pemasok", "pihak_id": s["id"], "jenis": jenis, "amount": NOM, "alasan": "uji titik mati"}), "ump")["id"]
     wajib(post(f"/supplier-prepayments/{i}/submit"), "ajukan")

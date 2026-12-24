@@ -155,10 +155,11 @@ async def tutup(niat: Dict[str, Any], *, batal: bool = False) -> bool:
 
 
 async def gagal(niat: Dict[str, Any], galat: Any) -> None:
-    await db[COLL].update_one({**_milik(niat), "gl_status": "pending"}, {"$set": {   # yang sudah ditutup batal tetap batal
-        "gl_status": "failed", "gl_error": str(galat)[:300] or galat.__class__.__name__, "gl_failed_at": now_iso(),
-        "updated_at": now_iso()}})
-    pegangan.lepas(COLL, niat["id"])
+    with pegangan.di_luar_pagar():
+        res = await db[COLL].update_one({**_milik(niat), "gl_status": "pending"}, {"$set": {   # yang sudah ditutup batal tetap batal
+            "gl_status": "failed", "gl_error": str(galat)[:300] or galat.__class__.__name__, "gl_failed_at": now_iso(),
+            "updated_at": now_iso()}})
+    pegangan.selesai(COLL, niat["id"], bool(res.matched_count))
 
 
 async def _ambil(niat_id: str, paksa: bool = False) -> Dict[str, Any]:

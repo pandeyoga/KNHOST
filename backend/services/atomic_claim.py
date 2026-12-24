@@ -138,7 +138,13 @@ async def release(collection: str, doc_id: str, token: str = "") -> None:
     """Lepas kunci MILIK pemanggil (CX-13); kunci orang lain, atau yang sudah dilepas, dibiarkan."""
     token = _token(collection, doc_id, token)
     if token:
-        await db[collection].update_one({"id": doc_id, f"{LOCK}.token": token}, {"$unset": {LOCK: ""}})
+        await _akhiri(collection, doc_id, token, {"$unset": {LOCK: ""}})
+
+
+async def _akhiri(collection: str, doc_id: str, token: str, ubah: Dict[str, Any]) -> None:
+    with pegangan.di_luar_pagar():
+        res = await db[collection].update_one({"id": doc_id, f"{LOCK}.token": token}, ubah)
+    pegangan.selesai(collection, doc_id, bool(res.matched_count))
 
 
 def terhenti(lock: Optional[Dict[str, Any]]) -> bool:
@@ -190,9 +196,6 @@ async def mark_failed(collection: str, doc_id: str, error: str, token: str = "")
     """Saga gagal SESUDAH klaim: kunci dibiarkan (agar tidak ditulis dua kali) + alasan tercatat. Hanya kunci pemanggil."""
     token = _token(collection, doc_id, token)
     if token:
-        await db[collection].update_one(
-            {"id": doc_id, f"{LOCK}.token": token},
-            {"$set": {f"{LOCK}.failed_at": now_iso(), f"{LOCK}.error": str(error)[:500]}})
-        pegangan.lepas(collection, doc_id)
+        await _akhiri(collection, doc_id, token, {"$set": {f"{LOCK}.failed_at": now_iso(), f"{LOCK}.error": str(error)[:500]}})
     else:
         logger.warning("[saga] %s %s gagal tanpa kunci yang dipegang: %s", collection, doc_id, str(error)[:200])

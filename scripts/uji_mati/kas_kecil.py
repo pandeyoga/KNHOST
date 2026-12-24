@@ -22,6 +22,8 @@ def lpj(belanja, setuju=False, cair=True):
     """Uang muka 10.000 cair, pertanggungjawaban `belanja` diajukan (dan disetujui)."""
     # DB uji: uang muka putaran sebelumnya tidak boleh menahan pengajuan baru (batas satu uang muka per orang)
     mdb.cash_advances.update_many({}, {"$set": {"status": "cancelled"}})
+    # … dan bukan "uang yang sama sesudah prosesnya terhenti" (`services/uang_dobel`)
+    mdb.cash_advances.update_many({"disbursement.disbursed_at": {"$gt": "2020"}}, {"$set": {"disbursement.disbursed_at": "2019-01-01"}})
     i = P("/cash-advances", {"entity_id": E_, "divisi": "Umum", "kegiatan": "uji titik mati", "period_from": hari(0), "period_to": hari(1),
                              "tanggal_pengajuan": hari(0), "payment_method": "cash",
                              "lines": [{"description": "biaya jalan", "qty": 1, "satuan": "ls", "unit_price": 10000}]})["id"]
