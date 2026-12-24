@@ -51,7 +51,7 @@ async def create_addressed(
 
     people = await aud.resolve_recipients(
         permission=permission, division=division, roles=roles,
-        entity_id=kw.get("entity_id"), also_users=also_users)
+        entity_id=kw.get("entity_id"), also_users=also_users, warehouse_id=kw.get("warehouse_id") or "")
     base_ref = str(kw.pop("ref", "") or "")
     skip = {str(x) for x in exclude_users if x}
     out: List[Dict[str, Any]] = []
@@ -73,6 +73,7 @@ async def create_notification(
     recipient_user: Optional[str] = None, ref: str = "", dedupe: bool = True,
     dedupe_scope: str = "unread",
     action_type: str = "", action_id: str = "", action_role: str = "", doc_type: str = "", doc_id: str = "",
+    warehouse_id: str = "",
 ) -> Optional[Dict[str, Any]]:
     """Buat 1 notifikasi. Return None bila di-dedupe.
 
@@ -125,6 +126,8 @@ async def create_notification(
         "action_type": action_type, "action_id": action_id, "action_role": action_role,
         "doc_type": doc_type, "doc_id": doc_id,
     }
+    if warehouse_id:   # G3-A — kabar pekerjaan gudang: petugas gudang itu menerimanya walau PT-nya bukan penugasannya
+        doc["warehouse_id"] = warehouse_id
     await db.notifications.insert_one(doc)
     clean = safe_doc(doc)
     try:  # DS-T5 — sinyal "data seketika" lonceng (spec §5.2-2, §11-6); best-effort, tidak menggagalkan notifikasi.

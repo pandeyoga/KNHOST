@@ -18,6 +18,7 @@ from services.commission_rules import (ALASAN_LABEL, KOREKSI_BATAL, KOREKSI_RETU
                                       saldo_potongan_awal)
 from services.config_service import get_effective_settings
 from services import komisi_kb0 as kb0
+from services.return_state import nota_tukar
 from services.komisi_kb0 import PembacaBayar
 
 CATATAN_SIMULASI = ("Kedua kolom menghitung semua pesanan bulan ini dengan aturan hari ini (kiri) dan dengan perubahan "
@@ -582,11 +583,6 @@ def _per_versi(fraksi: float, per_versi: Dict[int, float]) -> List[Tuple[int, fl
 _HASIL_BARANG_KEMBALI = ("refund", "store_credit")
 
 
-def _retur_tukar(ret: Dict[str, Any]) -> bool:
-    """Retur tukar barang utuh (jenis `penggantian`)."""
-    return (ret or {}).get("return_type") == "penggantian"
-
-
 async def _retur_pesanan(order_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
     """`{order_id: [peristiwa retur urut waktu]}` — tiap nota kredit retur hidup yang punya baris barang kembali:
     `{"t": waktu nota, "qty": {product_id: qty dasar}, "gross": bagian nilai nota untuk baris itu}`. Dua kueri per
@@ -604,9 +600,10 @@ async def _retur_pesanan(order_ids: List[str]) -> Dict[str, List[Dict[str, Any]]
         {"id": {"$in": list({cn["return_id"] for cn in notes})}}, {"_id": 0, "id": 1, "return_type": 1})}
     out: Dict[str, List[Dict[str, Any]]] = {}
     for cn in notes:
-        if _retur_tukar(rets.get(cn["return_id"]) or {}):
-            continue
         utuh = cn.get("outcome") if cn.get("outcome") != "per_roll" else ""
+        # G6-C — "Ganti barang" adalah permintaan toko; yang menentukan hasil penyelesaiannya (per roll: per baris di bawah).
+        if nota_tukar((rets.get(cn["return_id"]) or {}).get("return_type"), utuh):
+            continue
         if utuh and (utuh not in _HASIL_BARANG_KEMBALI or cn.get("settlement") == "nego"):
             continue
         qty: Dict[str, float] = {}

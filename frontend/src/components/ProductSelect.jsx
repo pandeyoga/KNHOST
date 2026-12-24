@@ -19,9 +19,12 @@
  * peran (tersamar untuk sales), nama, kategori/warna/kode pemasok, ATAU kode lama yang sama persis (produk yang kodenya
  * sudah diganti) → baris itu diberi tanda "ditemukan lewat kode lama".
  *
- * G5-D — SATU pemilih barang untuk semua layar: cari, tahap, dan saringan lain (`params`) dikerjakan server, 30 baris per
- * halaman + "Muat lagi". Dulu pemilih memuat daftar yang berhenti di 500 barang tanpa memberi tahu, jadi barang ke-501
- * tidak pernah bisa dipilih. `valueName` kosong tetapi `value` terisi → namanya ditanyakan sendiri (`useNamaBarang`).
+ * G5-D — SATU pemilih barang untuk semua layar: cari, tahap, dan saringan lain dikerjakan server, 30 baris per halaman +
+ * "Muat lagi". Dulu pemilih memuat daftar yang berhenti di 500 barang tanpa memberi tahu, jadi barang ke-501 tidak pernah bisa
+ * dipilih. `valueName` kosong tetapi `value` terisi → namanya ditanyakan sendiri (`useNamaBarang`).
+ *
+ * G6-B — `params` = saringan tambahan ke server (mis. `{ orderable_only: true }` untuk barang yang boleh dipesan) dan
+ * `kecuali` = id yang tidak ditawarkan (sudah ada di pesanan).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -40,7 +43,7 @@ const namaTahap = (s) => String(s).split(",").map((x) => STAGE_LABELS[x] || x.to
 export default function ProductSelect({
   value = "", valueName = "", onSelect, stage = "",
   label = "Pilih produk…", triggerTestId = "product-select-trigger", disabled = false, supplierId = "",
-  params = null, saring = null, onClear = null, compact = false,
+  params = null, saring = null, kecuali = null, onClear = null, compact = false,
 }) {
   const [open, setOpen] = useState(false);
   const [terakhir, setTerakhir] = useState(null);   // pilihan barusan → namanya tidak perlu ditanyakan lagi
@@ -61,7 +64,7 @@ export default function ProductSelect({
         </span>
       ) : pemicu}
       {open && createPortal(
-        <ProductPickerModal stage={stage} selectedId={value} supplierId={supplierId} params={params} saring={saring}
+        <ProductPickerModal stage={stage} selectedId={value} supplierId={supplierId} params={params} saring={saring} kecuali={kecuali}
           onClose={() => setOpen(false)} onPick={(p) => { setTerakhir(p); onSelect?.(p); setOpen(false); }} />,
         document.body)}
     </>
@@ -87,7 +90,7 @@ export function useNamaBarang(value, valueName = "") {
 const daftarDari = (d) => (Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : []);
 const PER_HALAMAN = 30;
 
-function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "", params = null, saring = null }) {
+function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "", params = null, saring = null, kecuali = null }) {
   // Esc menutup PEMILIH ini saja (lapisan teratas) — pop-up induknya tetap terbuka
   // dan isian yang sudah diketik tidak hilang. INV-UI-10.
   useEscapeClose(true, onClose);
@@ -124,7 +127,8 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
     const t = setTimeout(() => muat(s, 1), 250);
     return () => clearTimeout(t);
   }, [q, muat]);
-  const tampil = saring ? rows.filter(saring) : rows;   // syarat khusus layar yang tidak dikenal server
+  // Syarat khusus layar yang tidak dikenal server, dan barang yang sudah dipilih.
+  const tampil = rows.filter((p) => !(kecuali || []).includes(p.id) && (!saring || saring(p)));
 
   return (
     <div data-testid="product-select-modal" className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>

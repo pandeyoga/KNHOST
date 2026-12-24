@@ -1,24 +1,25 @@
 /**
- * AmendmentTrailPanel — FASE G-1 · jejak koreksi pada satu dokumen (Sales Order).
- *
- * Panel ini menempel di panel detail pesanan dan menjawab tiga pertanyaan yang
- * dulu hanya bisa dijawab lewat database:
- *   1. Pernahkah angka dokumen ini dikoreksi? Oleh siapa, kapan, alasannya apa?
- *   2. Berapa dampaknya — dan dokumen apa yang terbit karenanya (nota kredit/debit)?
- *   3. Bagaimana cara mengoreksinya sekarang tanpa mengubah angka diam-diam?
- *
- * Untuk dokumen yang SUDAH TERBIT, nilai aslinya sengaja tidak pernah berubah;
- * yang bertambah hanyalah nota koreksi yang tertaut — itu terlihat jelas di sini.
+ * AmendmentTrailPanel — riwayat perubahan satu pesanan (FASE G-1, G6-B): apa yang diubah, oleh siapa, siapa yang memutus,
+ * dan nota apa yang terbit. Satu baris dibuka sebagai jendela rincian (sebelum → sesudah, dampak, bukti, putusan).
+ * Tombol mengubah pesanan ada satu, di kepala tombol rincian pesanan ("Ubah pesanan"), bukan di sini.
  */
 import { useCallback, useEffect, useState } from "react";
-import { FileEdit, Loader2, ReceiptText, ScrollText } from "lucide-react";
+import { ChevronRight, Loader2, ReceiptText, ScrollText } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
-import AmendmentProposeModal from "./AmendmentProposeModal";
+import DetailModal from "../../../components/DetailModal";
+import AmendmentDetailPanel from "./AmendmentDetailPanel";
 import OdCancelNoteActions, { OdCancelNoteInfo } from "./OdCancelNoteActions";
 import { NoteNumber, NoteRecognitionHints, NoteStatusPill } from "./CreditNoteBadges";   // PK-32 — status nota seragam
+import { adalahPerubahan, LABEL_AKSI } from "../../orders/perubahan/perubahanApi";
 import { amendmentsForDoc, errText, methodMeta, statusMeta } from "./amendmentApi";
-import { can } from "../../../config/roles";
 
+
+/** "Barang diganti, alamat": isi perubahan dalam satu baris; koreksi lama memakai label alasannya. */
+function ringkasPerubahan(a) {
+  if (!adalahPerubahan(a)) return "";
+  const label = (a.lines || []).map((b) => `${LABEL_AKSI[b.action] || "Ubah"} ${b.product_name}${b.to_product_name ? ` → ${b.to_product_name}` : ""}`);
+  return [...label, ...(a.changes || []).filter((c) => !c.product_id).map((c) => c.label)].join(", ");
+}
 
 function shortDate(iso) {
   if (!iso) return "—";
@@ -31,11 +32,7 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [showModal, setShowModal] = useState(false);
-
-  // PR-T7 (#8) — usul amandemen = `finance_amendment.propose` (POST /amendments); dulu daftar nama peran (Admin Sales &
-  // Finance bawaan memegang izinnya tetapi tidak melihat tombolnya).
-  const canPropose = can(currentUser?.permissions, "finance_amendment", "propose");
+  const [dibuka, setDibuka] = useState("");
 
   const load = useCallback(async () => {
     if (!order?.id) return;
@@ -46,7 +43,7 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
       setNotes(ns);
       setError("");
     } catch (e) {
-      setError(errText(e, "Gagal memuat jejak amandemen."));
+      setError(errText(e, "Riwayat perubahan belum termuat."));
     } finally {
       setLoading(false);
     }
@@ -61,17 +58,11 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#FAFBFC] border-b border-[#EFF0F2]">
         <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
           <ScrollText size={12} className="text-[#0058CC]" />
-          Koreksi & Amandemen
+          Riwayat perubahan
           <span data-testid="amd-trail-count" className="rounded bg-[#EFF4FF] px-1.5 py-0.5 text-[9px] font-bold text-[#0058CC]">
             {rows.length}
           </span>
         </p>
-        {canPropose && (
-          <button data-testid="open-amend-modal-btn" className="primary-button !py-1 !px-2 !text-[10.5px]"
-            onClick={() => setShowModal(true)}>
-            <FileEdit size={12} /> Ajukan Amandemen
-          </button>
-        )}
       </div>
 
       <div className="p-2.5 space-y-2">
@@ -83,12 +74,11 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
 
         {loading ? (
           <p className="py-3 text-center text-[11px] text-[#6B6B73]">
-            <Loader2 size={12} className="inline animate-spin" /> Memuat jejak koreksi…
+            <Loader2 size={12} className="inline animate-spin" /> Memuat riwayat perubahan…
           </p>
         ) : rows.length === 0 ? (
           <p data-testid="amd-trail-empty" className="py-2 text-[10.5px] leading-snug text-[#6B6B73]">
-            Belum ada koreksi pada dokumen ini. Setiap perubahan angka wajib lewat amandemen
-            bernomor — tidak ada edit senyap.
+            Pesanan ini belum pernah diubah.
           </p>
         ) : (
           rows.map((a) => {
@@ -96,23 +86,23 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
             const mm = methodMeta(a.method);
             const delta = Number(a.impact?.delta || 0);
             return (
-              <div key={a.id} data-testid={`amd-trail-row-${a.id}`}
-                className="rounded-md border border-[#EFF0F2] px-2 py-1.5">
+              <button type="button" key={a.id} data-testid={`amd-trail-row-${a.id}`} onClick={() => setDibuka(a.id)}
+                className="kn-row-button block w-full rounded-md border border-kn-divider px-2 py-1.5 text-left hover:bg-kn-neutral-soft">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10.5px] font-bold text-[#0058CC]">{a.number}</span>
-                  <span className="rounded px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wide"
-                    style={{ background: sm.bg, color: sm.fg }}>{sm.label}</span>
+                  <span className="flex items-center gap-1"><span className="rounded px-1.5 py-0.5 text-fs-12 font-semibold"
+                    style={{ background: sm.bg, color: sm.fg }}>{sm.label}</span><ChevronRight size={14} className="text-kn-text-2" aria-hidden="true" /></span>
                 </div>
-                <p className="text-[10.5px] text-[#3C3C43]">{a.reason_label}</p>
-                <p className="text-[10px] text-[#6B6B73] tabular-nums">
-                  {delta < 0 ? "−" : "+"} {formatCurrency(Math.abs(delta))} · {mm.label}
-                </p>
+                <p className="text-fs-12 text-kn-text">{ringkasPerubahan(a) || a.reason_label}</p>
+                {Math.abs(delta) >= 0.005 && <p className="text-fs-12 text-kn-text-2 tabular-nums">
+                  {delta < 0 ? "−" : "+"} {formatCurrency(Math.abs(delta))}{adalahPerubahan(a) && a.method === "re_derive" ? "" : `, ${mm.label}`}
+                </p>}
                 <p className="text-[9.5px] text-[#9A9BA3]">
                   Diusulkan {a.proposed_by || "—"} · {shortDate(a.proposed_at)}
                   {a.decided_by ? ` · diputus ${a.decided_by}` : ""}
                 </p>
-                {a.note && <p className="mt-0.5 text-[10px] italic text-[#6B6B73]">“{a.note}”</p>}
-              </div>
+                {a.note && <p className="mt-0.5 text-fs-12 text-kn-text-2">{a.note}</p>}
+              </button>
             );
           })
         )}
@@ -122,7 +112,12 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
             <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#0058CC] mb-1">
               <ReceiptText size={11} /> Nota koreksi ({notes.length})
             </p>
-            {notes.some((x) => x.source !== "od_item_cancel") && (
+            {notes.some((x) => x.source === "perubahan_pesanan") && (
+              <p className="mb-1.5 text-fs-12 text-kn-text-2" data-testid="amd-trail-nota-perubahan">
+                Nilai pesanan sudah memuat perubahan ini. Notanya bukti selisih terhadap faktur yang sudah terbit, tidak menambah tagihan lagi.
+              </p>
+            )}
+            {notes.some((x) => !["od_item_cancel", "perubahan_pesanan"].includes(x.source)) && (
               <p className="mb-1.5 text-[9.5px] leading-snug text-[#4A4A52]">
                 Nilai dokumen asal sengaja TIDAK diubah. Koreksinya berdiri sendiri sebagai nota di bawah ini.
               </p>
@@ -161,13 +156,10 @@ export default function AmendmentTrailPanel({ order, currentUser, onRefresh }) {
         )}
       </div>
 
-      {showModal && (
-        <AmendmentProposeModal
-          order={order}
-          currentUser={currentUser}
-          onClose={() => { setShowModal(false); load(); }}
-          onDone={handleDone}
-        />
+      {dibuka && (
+        <DetailModal open onClose={() => setDibuka("")} size="lg" label="Rincian perubahan" testId="amd-trail-rincian">
+          <AmendmentDetailPanel amdId={dibuka} currentUser={currentUser} onDecided={handleDone} onClose={() => setDibuka("")} />
+        </DetailModal>
       )}
     </div>
   );

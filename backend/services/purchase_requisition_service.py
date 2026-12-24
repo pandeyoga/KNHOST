@@ -335,6 +335,13 @@ async def _assert_policy(pr: Dict[str, Any], actor: Dict[str, Any], action: str)
         raise ValueError(res["message"])
 
 
+async def _pindah_status(pr: Dict[str, Any], patch: Dict[str, Any]) -> None:
+    """Tulis putusan HANYA bila statusnya masih sama dengan yang dibaca; dua orang memutus bersamaan → yang kedua ditolak."""
+    r = await pintu_status.tulis("purchase_requisitions", {"id": pr["id"], "status": pr["status"]}, {"$set": patch})
+    if not r.matched_count:
+        raise ValueError(f"PR {pr['number']} baru saja diubah orang lain. Muat ulang lalu coba lagi.")
+
+
 async def approve_requisition(pr_id: str, actor: Dict[str, Any], notes: str = "") -> Dict[str, Any]:
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
     if not pr:
@@ -351,11 +358,11 @@ async def approve_requisition(pr_id: str, actor: Dict[str, Any], notes: str = ""
     if _dcr["ditolak"]:
         raise ValueError(_dcr["pesan"])
     now = now_iso()
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": {
+    await _pindah_status(pr, {
         "status": "approved", "approval_status": "approved",
         "approved_by": actor.get("name", "Admin"), "approved_at": now,
         "decision_notes": notes, "updated_at": now,
-    }})
+    })
     from services import material_reservation_service as _mres
     await _mres.reserve_for_pr(pr_id, actor.get("name", ""))  # W2-REQ-07
     return safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
@@ -369,11 +376,11 @@ async def reject_requisition(pr_id: str, actor: Dict[str, Any], reason: str = ""
         raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
     await _assert_policy(pr, actor, "reject")   # KP-T4 — Aturan Persetujuan
     now = now_iso()
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": {
+    await _pindah_status(pr, {
         "status": "rejected", "approval_status": "rejected",
         "rejected_by": actor.get("name", "Admin"), "rejected_at": now,
         "reject_reason": reason, "updated_at": now,
-    }})
+    })
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, "PR ditolak", actor.get("name", ""))  # W2-REQ-07
     return safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
@@ -393,7 +400,7 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
     if reason or actor_name:
         patch.update({"cancel_reason": (reason or "").strip()[:500], "cancelled_by": actor_name,
                       "cancelled_at": now})
-    await pintu_status.tulis("purchase_requisitions", {"id": pr_id}, {"$set": patch})
+    await _pindah_status(pr, patch)
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, f"PR dibatalkan: {reason.strip()}" if reason and reason.strip() else "PR dibatalkan",
                         actor_name or "Sistem")  # W2-REQ-07

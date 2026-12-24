@@ -25,7 +25,7 @@ from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
 from services import credit_gate as _cg   # CR-T3 — satu mesin gerbang kredit
-from entity_scope import entity_ctx, assert_entity_access
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses
 from services import costing_service
 from services import commission_rules   # KA-4 — potret aturan komisi per baris
 from services import pricelist_service
@@ -391,6 +391,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     elif not is_sample_order:   # G1-I (X1-18) — barang tanpa harga jual tidak masuk pesanan
         from services import harga_pesanan
         await harga_pesanan.periksa(raw_items, entity_id)
+    elif sample_billing == "paid":
+        from services import harga_pesanan
+        harga_pesanan.periksa_sample_berbayar(raw_items)
     number = await next_doc_number("sales_orders", "number", "SOS-" if is_sample_order else "SO-", entity_id=entity_id)
     customer_city = address.get("city") or customer.get("city") or ""
     from services.alamat_cetak import potret_tagih   # G2-A — alamat faktur saat pesanan dibuat
@@ -862,7 +865,7 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
     # FASE E-8 (E8.4 · US11) — pagar PEMILIK. Tanpa ini pembatasan daftar hanya kosmetik:
     # nomor pesanan mudah diterka (`SO-0009`) dan detail pesanan rekan (termasuk harga
     # negosiasinya) tetap bisa dibuka langsung lewat URL/API. G2-B (O1-6) — + penanggung jawab tagih.

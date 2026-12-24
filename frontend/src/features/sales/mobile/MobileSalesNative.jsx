@@ -61,7 +61,7 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
       {!headerBack && <button className="m-subpage-back" onClick={() => setSel(null)} data-testid="m-return-back"><ArrowLeft size={17} /> Retur</button>}
       <div className="m-card p-4 space-y-1 text-[12.5px]">
         <p className="text-[15px] font-bold">{sel.number}</p>
-        <p className="m-muted">{sel.customer_name} · {fmtDate(sel.created_at)} · <ReturnStatusPill status={sel.status} /></p>
+        <p className="m-muted">{sel.customer_name} · {fmtDate(sel.created_at)} · <ReturnStatusPill status={sel.status} flow={sel.flow} goodsStage={sel.goods_stage} /></p>
         {!sel.customer_wish && <p className="m-muted">Alasan: {sel.complaint_label || sel.reason || sel.complaint_reason || sel.complaint_note || sel.notes || "-"}</p>}
         {sel.order_number && <p className="m-muted">Atas pesanan {sel.order_number}</p>}
         {(sel.items || []).map((it, i) => <div key={i} className="flex justify-between gap-3 border-t border-[#EFF0F2] pt-1"><span>{it.product_name}</span><span className="text-right tabular-nums">{formatQty(it.quantity_returned ?? it.quantity)} {it.unit}{it.reason ? ` · ${it.reason}` : ""}</span></div>)}
@@ -80,7 +80,7 @@ export function MobileReturns({ user, initialOrder = null, focusId = null }) {
       {rows && rows.length === 0 && <p className="text-xs m-muted" data-testid="m-returns-empty">Belum ada retur.</p>}
       {(rows || []).map((r) => (
         <button key={r.id} className="m-card m-press w-full p-3 text-left" onClick={() => setSel(r)} data-testid={`m-return-${r.id}`}>
-          <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-[13px] font-bold">{r.number} <span className="ml-1 inline-block align-middle"><ReturnStatusPill status={r.status} /></span></p><p className="truncate text-[11px] m-muted">{r.customer_name} · {fmtDate(r.created_at)} · {returnValueText(r)}</p></div><ChevronRight size={16} className="text-[#C7C7CC]" /></div>
+          <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-[13px] font-bold">{r.number} <span className="ml-1 inline-block max-w-full align-middle [&>span]:flex-wrap"><ReturnStatusPill status={r.status} flow={r.flow} goodsStage={r.goods_stage} /></span></p><p className="truncate text-[11px] m-muted">{r.customer_name} · {fmtDate(r.created_at)} · {returnValueText(r)}</p></div><ChevronRight size={16} className="text-[#C7C7CC]" /></div>
         </button>
       ))}
     </div>

@@ -21,6 +21,7 @@ import { askReason, askText } from "../../services/confirmService";
 import useReceivingMode from "../../hooks/useReceivingMode";
 import { can } from "../../config/roles";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
+import SaringanKerja, { KeteranganKerja, useSaringanKerja } from "./SaringanKerja";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
 import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import EmptyState, { listStateKind } from "../../components/EmptyState";
@@ -59,6 +60,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     || [t.po_number, t.supplier_name, t.product_name, t.sku, t.warehouse_name].filter(Boolean).join(" ").toLowerCase().includes(term)));
   const whOptions = warehouseOptions(shownTasks, whFilter);
 
+  const kerja = useSaringanKerja("masuk");   // G3-A — tanggal datang & pemasok, disaring server
   const [cameraActive, setCameraActive] = useState(false);
   const [scanData, setScanData] = useState(EMPTY_SCAN);
 
@@ -86,7 +88,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const [barangTugas] = useBarangDikenal([selectedTask?.product_id]);
   const products = Object.fromEntries(barangTugas.map((p) => [p.id, p]));
 
-  useEffect(() => { fetchTasks(); }, [filterStatus]);
+  useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Jembatan PO → Gudang ("Terima Barang" di detail PO): pilih tugas penerimaan PO itu
   // yang masih terbuka (bila semua selesai, tugas terbaru) lalu gulir ke barisnya.
@@ -128,7 +130,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     setMoreBusy(true);
     try {
       const res = await axios.get(`${API}/inbound/tasks`, {
-        params: { ...(filterStatus !== "all" ? { status: filterStatus } : {}), skip: tasks.length } });
+        params: { ...(filterStatus !== "all" ? { status: filterStatus } : {}), ...kerja.param, skip: tasks.length } });
       const seen = new Set(tasks.map((t) => t.id));
       const next = [...tasks, ...rememberDocEntities(res.data || []).filter((t) => !seen.has(t.id))];
       setTasks(next);
@@ -139,8 +141,9 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const fetchTasks = async () => {
     setLoading(true);
     try {
-      const params = filterStatus !== "all" ? `?status=${filterStatus}` : "";
-      const res = await axios.get(`${API}/inbound/tasks${params}`);
+      const params = [filterStatus !== "all" && `status=${filterStatus}`, kerja.aktif && new URLSearchParams(kerja.param).toString()]
+        .filter(Boolean).join("&");
+      const res = await axios.get(`${API}/inbound/tasks${params ? `?${params}` : ""}`);
       setTasks(rememberDocEntities(res.data));   // FIX-1 — tugas lintas PT: aksi atas nama PT tugas
       setListMeta(metaFromHeaders(res, (res.data || []).length));
       setError("");
@@ -326,7 +329,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const FILTERS = ["all", "waiting_goods", "receiving", "qc_check", "escalated"];
   const FILTER_LABELS = { all: "Semua", waiting_goods: "Menunggu barang", receiving: "Sedang diterima", qc_check: "Cek QC", escalated: "Dieskalasi" };
   const listKind = listStateKind({ loading: loading || !fetched, error: loadErr, count: visibleTasks.length,
-    filtered: filterStatus !== "all" || Boolean(whFilter) || Boolean(q.trim()) });
+    filtered: kerja.aktif || filterStatus !== "all" || Boolean(whFilter) || Boolean(q.trim()) });
 
   return (
     <div data-testid="inbound-scan-panel" className="flex flex-col gap-3">
@@ -384,6 +387,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
           <button type="button" className="icon-button" onClick={fetchTasks} aria-label="Muat ulang" title="Muat ulang"
             data-testid="inbound-refresh"><RefreshCw size={14} /></button>
           <ExportMenu dataset="wms_tasks" label="tugas-barang-masuk" scope="work" testId="inbound-export" search={q}
+            unsupported={kerja.aktif ? "Saringan tanggal datang dan pemasok belum diikuti berkas Excel. Kosongkan dulu saringan itu." : ""}
             filters={[["flow_type", "eq", "inbound"], ["source_type", "eq", "purchase_order"],
               filterStatus !== "all" && ["status", "eq", filterStatus], whFilter && ["warehouse_id", "eq", whFilter]]}
             sort={[{ key: "created_at", dir: "desc" }]} />
@@ -395,6 +399,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
           width="min-w-[170px]" options={FILTERS.map((s) => ({ value: s, label: s === "all" ? "Semua status" : FILTER_LABELS[s] }))} />
         <OpsSelect testId="inbound-wh" label="Gudang" value={whFilter} onChange={setWhFilter}
           width="min-w-[170px]" searchable={whOptions.length > 9} options={whOptions} />
+        <SaringanKerja kerja={kerja} testId="inbound-kerja" />
         <OpsCount testId="inbound-task-count">{fetched ? `${visibleTasks.length} tugas` : "Memuat…"}</OpsCount>
       </ListToolbar>
 
@@ -406,7 +411,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
           {listKind ? (
             <EmptyState compact what="tugas barang masuk" icon={Package} error={loadErr} onRetry={fetchTasks} kind={listKind}
               title={listKind === "empty" ? "Tidak ada tugas barang masuk" : undefined}
-              onReset={() => { setFilterStatus("all"); setWhFilter(""); setQ(""); }} testId="inbound-list-state" />
+              onReset={() => { setFilterStatus("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); }} testId="inbound-list-state" />
           ) : visibleTasks.map((task) => {
             const pct = task.expected_qty ? Math.min((task.received_qty || 0) / task.expected_qty * 100, 100) : 0;
             return (
@@ -416,6 +421,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
                 status={<TaskBadge status={task.status} />}
                 lines={[
                   task.supplier_name,
+                  <KeteranganKerja task={task} arah="masuk" />,
                   [task.sku, task.product_name].filter(Boolean).join(" · "),
                   task.warehouse_name,
                   // FASE F-1 — satuan supplier terlihat langsung di daftar

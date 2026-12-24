@@ -94,9 +94,14 @@ async def adaptasi_status(request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "view")
     from dependencies import has_permission
     from services import adaptasi_service as adp
-    eid = (await entity_ctx(request)).active_entity_id or ""
+    ctx = await entity_ctx(request)
+    eid = ctx.active_entity_id or ""
+    pts = [eid]
+    if ctx.lintas_pt_gudang:   # G3-A — bekerja per gudang: menyala bila salah satu PT memakainya (`pt_aktif` = pilihan pemilik)
+        pts = [p for p in ctx.allowed_entity_ids if await adp.mode_aktif(p)]
+        eid = eid if eid in pts else (pts[0] if pts else eid)
     aktif = await adp.mode_aktif(eid)
-    return {"aktif": aktif, "entity_id": eid,
+    return {"aktif": aktif, "entity_id": eid, "pt_aktif": pts if aktif else [],
             "izin": {"manual_in": await has_permission(actor, "inventory", "manual_in"),
                      "manual_out": await has_permission(actor, "inventory", "manual_out"),
                      "correct_roll": await has_permission(actor, "inventory", "correct_roll")},
@@ -352,7 +357,7 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
                        warehouse_id: Optional[str] = None, owner_entity_id: Optional[str] = None,
                        status: Optional[str] = None, lot: Optional[str] = None, line: str = "", check: str = "",
                        location_view: bool = False, bin_id: Optional[str] = None,
-                       physical: bool = False) -> Dict[str, Any]:
+                       physical: bool = False, warna: str = "", grade: str = "") -> Dict[str, Any]:
     """Kueri daftar roll (satu sumber untuk `/inventory/rolls` & `/inventory/roll-groups` — FIX-5).
     `physical` = roll fisik di gudang (status fisik & panjang > 0), bila `status` tidak dipilih."""
     query: Dict[str, Any] = {}
@@ -370,7 +375,15 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
     elif lot:
         query["lot"] = lot
     if bin_id is not None:   # FIX-5 — rincian per alamat di tampilan kelompok ("" = belum ditempatkan)
-        query["bin_id"] = bin_id if bin_id else {"$in": [None, ""]}
+        query["bin_id"] = bin_id if bin_id and bin_id != "__none__" else {"$in": [None, ""]}
+    if warna:   # G3-A (G2 pemilik) — saringan roll menurut warna barangnya
+        from services.saringan_gudang import produk_warna
+        pids = await produk_warna(warna)
+        query["$and"] = [*(query.get("$and") or []), {"product_id": {"$in": pids}}]
+    if grade:
+        from services.field_visibility import hidden_for_user
+        if "grade" not in await hidden_for_user(actor):   # grade yang dirahasiakan tidak boleh menjadi penyaring
+            query["grade"] = grade
     if check == "no_mdq":
         query["md_quality_checked"] = {"$ne": True}
     elif check == "mdq_sampling":
@@ -477,6 +490,8 @@ async def list_rolls(
     location_view: bool = False,
     bin_id: Optional[str] = None,
     scope: str = "",
+    warna: str = "",
+    grade: str = "",
 ) -> Any:
     """Daftar roll fisik (SSOT) dengan filter owner/lot/status/warehouse.
     UAT 24 Okt (P11.4) — `check`: no_mdq (belum dicek MD Quality) · mdq_sampling · no_4point (belum 4-point).
@@ -487,7 +502,8 @@ async def list_rolls(
     ctx = await entity_ctx(request)
     query = await _rolls_query(actor, ctx, product_id=product_id, warehouse_id=warehouse_id,
                                owner_entity_id=owner_entity_id, status=status, lot=lot, line=line, check=check,
-                               location_view=location_view, bin_id=bin_id, physical=scope == "physical")
+                               location_view=location_view, bin_id=bin_id, physical=scope == "physical",
+                               warna=warna, grade=grade)
 
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
@@ -549,6 +565,18 @@ async def list_rolls(
     return _JSON(jsonable_encoder(strip_cost_fields(rolls, actor.get("role"))), headers=headers)
 
 
+@router.get("/inventory/roll-filter-options")
+async def roll_filter_options(request: Request, warehouse_id: Optional[str] = None, owner_entity_id: Optional[str] = None,
+                              line: str = "", location_view: bool = False) -> Dict[str, Any]:
+    """G3-A — isi saringan roll (warna, grade, status, rak) dari roll fisik yang memang ada dalam cakupan pembaca."""
+    actor = await require_permission(request, "product", "view")
+    query = await _rolls_query(actor, await entity_ctx(request), warehouse_id=warehouse_id, owner_entity_id=owner_entity_id,
+                               line=line, location_view=location_view, physical=True)
+    from services.field_visibility import hidden_for_user
+    from services.saringan_gudang import pilihan_roll
+    return await pilihan_roll(query, await hidden_for_user(actor))
+
+
 GROUP_LEVELS = ("product", "lot", "location")
 GROUP_STATUSES = ("available", "reserved", "committed", "picked", "packed", "hold", "wip", "quarantine", "blocked",
                   "damaged", "in_transit_transfer", "in_transit_sales", "in_transit_inbound", "subcon", "delivered",
@@ -571,6 +599,9 @@ async def roll_groups(
     scope: str = "physical",
     page: int = 1,
     page_size: int = 50,
+    warna: str = "",
+    grade: str = "",
+    bin_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """FIX-5 (B4 §3.8 "penampil ribuan roll", B1b UI-46, pertanyaan pemilik 9 Nov) — roll DIKELOMPOKKAN di server:
     `level=product` (per produk) → `lot` (per lot satu produk) → `location` (per gudang & alamat bin satu lot); roll
@@ -591,7 +622,8 @@ async def roll_groups(
     size, pg = clamp_limit(page_size, 50, 200), clamp_limit(page, 1, 10 ** 6)
     query = await _rolls_query(actor, ctx, product_id=product_id, warehouse_id=warehouse_id,
                                owner_entity_id=owner_entity_id, status=status, line=line, check=check,
-                               location_view=location_view, physical=scope != "all")
+                               location_view=location_view, physical=scope != "all", warna=warna, grade=grade,
+                               bin_id=bin_id)
     if level == "location":
         query["lot"] = lot if lot else {"$in": [None, ""]}
     products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
@@ -676,6 +708,8 @@ async def list_rolls_available(
     actor = await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
     selling_entity = (entity_id or getattr(ctx, "active_entity_id", "") or "").strip()
+    if ctx.lintas_pt_gudang and not entity_id:   # G3-A — pemilih roll gudang: semua PT, tanpa "lintas PT"
+        selling_entity, all_entities = "", True
     owner_scope = "" if all_entities else (selling_entity or "")
     _allowed = list(getattr(ctx, "allowed_entity_ids", None) or [])
     data = await roll_service.list_available_rolls(
@@ -810,12 +844,14 @@ async def add_initial_stock(payload: RollPayload, request: Request) -> Dict[str,
             "message": (f"Stok awal manual untuk gedung ini sudah ditutup: gedung memakai Pendaftaran awal "
                         f"(sesi {_reg.get('name') or _reg.get('id')}). Daftarkan roll lewat menu Pendaftaran awal gedung.")})
     # FASE E-1 (E1.10) — stok awal dimiliki badan usaha KONTEKS, bukan default global.
-    owner = payload.owner_entity_id or active_entity_or(DEFAULT_ENTITY_ID)
+    from services.lingkup_gudang import pt_isian   # G3-A — petugas gudang menyebut pemiliknya bila PT-nya lebih dari satu
+    _ctx = await entity_ctx(request)
+    owner = payload.owner_entity_id or (pt_isian(_ctx) if _ctx.lintas_pt_gudang else active_entity_or(DEFAULT_ENTITY_ID))
     if not await db.products.find_one({"id": payload.product_id}, {"_id": 0}):
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     # E4.1 — stok awal tidak boleh mendarat di gudang khusus badan usaha lain.
     from services import warehouse_scope_service as whscope
-    _wh = await whscope.assert_usable(payload.warehouse_id, owner,
+    _wh = await whscope.assert_usable(payload.warehouse_id, _ctx.pt_izin_gudang if _ctx.lintas_pt_gudang else owner,
                                      action="menaruh stok awal di sini")
     lot = payload.lot or "LOT-MANUAL"
     _prod = await db.products.find_one({"id": payload.product_id}, {"_id": 0}) or {}
@@ -949,8 +985,9 @@ class CutConfirmPayload(BaseModel):
 async def get_pending_cuts(request: Request, order_id: Optional[str] = None) -> Dict[str, Any]:
     """WM-02 — reservasi panjang di roll induk yang belum dipotong fisik."""
     await require_permission(request, "wms", "view")
+    from services.lingkup_gudang import lingkup_gudang   # G3-A — antrean potong gudang tempat kerjanya, semua PT
     ctx = await entity_ctx(request)
-    return {"items": await roll_service.pending_cuts(order_id, resolve_scope_ids(ctx))}
+    return {"items": await roll_service.pending_cuts(order_id, resolve_scope_ids(ctx), await lingkup_gudang(ctx))}
 
 
 @router.post("/inventory/rolls/{roll_id}/reservations/{reservation_id}/cut")
@@ -959,9 +996,11 @@ async def post_confirm_cut(roll_id: str, reservation_id: str, payload: CutConfir
     """WM-02 — konfirmasi potong fisik: roll anak lahir (tanpa tag) dari reservasi panjang."""
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
-    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1})
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1})
     if not roll or roll.get("owner_entity_id") not in resolve_scope_ids(ctx):
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
+    from services.lingkup_gudang import wajib_di_gudang   # G3-A — PT mana pun, sepanjang rollnya di gudang tempat kerjanya
+    await wajib_di_gudang(ctx, roll.get("warehouse_id"), "memotong roll di gudang ini")
     out = await roll_service.confirm_cut(roll_id, reservation_id, payload.actual_length, payload.waste,
                                          actor["name"], "manual", payload.note,
                                          waste_reason=payload.waste_reason or "")
@@ -986,8 +1025,9 @@ class LabelVerifyPayload(BaseModel):
 async def get_cut_children_unverified(request: Request) -> Dict[str, Any]:
     """WM-02 — roll anak hasil potong yang identitasnya belum terverifikasi (tag RFID / label)."""
     await require_permission(request, "wms", "view")
+    from services.lingkup_gudang import lingkup_gudang
     ctx = await entity_ctx(request)
-    return {"items": await roll_service.unverified_cut_list(resolve_scope_ids(ctx))}
+    return {"items": await roll_service.unverified_cut_list(resolve_scope_ids(ctx), await lingkup_gudang(ctx))}
 
 
 @router.post("/inventory/rolls/{roll_id}/verify-identity")
@@ -995,9 +1035,11 @@ async def post_verify_identity(roll_id: str, payload: LabelVerifyPayload, reques
     """WM-02 — verifikasi identitas roll anak lewat scan label/barcode (gudang tanpa RFID)."""
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
-    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1})
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1})
     if not roll or roll.get("owner_entity_id") not in resolve_scope_ids(ctx):
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(ctx, roll.get("warehouse_id"), "memeriksa label roll di gudang ini")
     out = await roll_service.verify_cut_identity_by_label(roll_id, payload.scanned_code, actor["name"])
     await audit(actor["name"], "roll_identity_verified", "inventory_roll", roll_id, out)
     return out

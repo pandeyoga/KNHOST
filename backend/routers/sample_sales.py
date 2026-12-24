@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from core_utils import now_iso
 from db import db
 from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_scope_ids
 from services import sample_sale_service as svc
 
 router = APIRouter(prefix="/api")
@@ -95,7 +95,7 @@ async def cut_order_samples(order_id: str, payload: OrderCutIn, request: Request
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "entity_id": 1, "number": 1})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     res = await svc.cut_order_samples(order_id, payload.warehouse_id, payload.lines, actor)
     await audit(actor.get("name", ""), "sample_cut_batch", "sales_order", order_id,
                 {"cut": len(res["cut"]), "failed": len(res["failed"]), "so": order.get("number")})

@@ -17,7 +17,7 @@
 import { useMemo, useState } from "react";
 import useFocusDoc from "../../../hooks/useFocusDoc";
 import { FileSpreadsheet, PackagePlus, Plus } from "lucide-react";
-import EntityGatedButton, { isAllEntities } from "../../../components/EntityGatedButton";
+import EntityGatedButton, { usePtBelumDipilih } from "../../../components/EntityGatedButton";
 import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -53,6 +53,7 @@ const KOLOM = [
 ];
 
 export default function ManualReceiptList({ user, selectedEntity, warehouses = [], focusDoc = null, onClearFocus }) {
+  const ptBelumDipilih = usePtBelumDipilih(selectedEntity);
   const [status, setStatus] = useState("");
   const [cari, setCari] = useState("");
   const [buka, setBuka] = useState("");      // id dokumen di DetailModal
@@ -74,7 +75,7 @@ export default function ManualReceiptList({ user, selectedEntity, warehouses = [
           <>
             <TombolTemplat testId="bmm-import-template" onError={setGalatTemplat} />
             <EntityGatedButton selectedEntity={selectedEntity} what="mengimpor Barang Masuk Manual" data-testid="bmm-import"
-              hint={false} aria-describedby={isAllEntities(selectedEntity) ? "bmm-create-scope-hint" : undefined}
+              hint={false} aria-describedby={ptBelumDipilih ? "bmm-create-scope-hint" : undefined}
               className="secondary-button whitespace-nowrap" onClick={() => setImpor(true)}>
               <FileSpreadsheet size={14} aria-hidden="true" /> Impor Excel
             </EntityGatedButton>

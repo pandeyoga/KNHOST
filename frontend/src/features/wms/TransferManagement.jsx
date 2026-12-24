@@ -7,6 +7,7 @@ import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov â€
 import LineFilter from "../../components/LineFilter";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
+import { kalimatPecahan } from "../../utils/pecahanPt";   // G3-A
 import { askReason } from "../../services/confirmService";
 import { statusLabel, TRANSFER_STATUS_FILTERS } from "./transfer/transferConstants";
 import TransferCreateForm from "./transfer/TransferCreateForm";
@@ -219,8 +220,8 @@ export default function TransferManagement({
     try {
       const items = formData.items.map(({ rolls, ...it }) => it);   // snapshot roll hanya untuk tampilan
       const res = await axios.post(`${API}/transfers`, { ...formData, items, requested_by: user?.name || "User" });
-      notifySuccess("Transfer dibuat",
-        res.data?.code ? `${res.data.code} menunggu persetujuan manajer.` : "Menunggu persetujuan manajer.");
+      notifySuccess("Transfer dibuat", kalimatPecahan(res.data, "transfer")
+        ? `${kalimatPecahan(res.data, "transfer")} Menunggu persetujuan manajer.` : res.data?.code ? `${res.data.code} menunggu persetujuan manajer.` : "Menunggu persetujuan manajer.");
       setShowCreateForm(false);
       resetForm();
       fetchTransfers();

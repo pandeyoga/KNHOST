@@ -118,7 +118,8 @@ export function useAppActions(state) {
         // FIX-1 (audit B1 UI-39) — login SELALU mulai dari PT BAWAAN akun. Dulu memakai `kn_entity` sisa sesi
         // sebelumnya: di HP bersama, sopir & Admin Gudang mendarat di "Kanda Fabric" milik petugas Soreang.
         const allowedIds = ec.allowed_entity_ids || [];
-        const def = ec.home_entity_id && (allowedIds.includes(ec.home_entity_id) || !ec.can_switch_entity)
+        // G3-A — akun yang bekerja per gudang tidak memilih PT: ia melihat semua PT di gudangnya.
+        const def = ec.lingkup_gudang ? "all" : ec.home_entity_id && (allowedIds.includes(ec.home_entity_id) || !ec.can_switch_entity)
           ? ec.home_entity_id : (allowedIds[0] || ec.entities?.[0]?.id || "all");
         setSelectedEntity?.(def);
         localStorage.setItem("kn_entity", def);

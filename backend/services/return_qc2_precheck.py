@@ -24,7 +24,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
-from entity_scope import EntityContext, allowed_entities_for, assert_entity_access
+from entity_scope import EntityContext, allowed_entities_for, assert_entity_access, pastikan_akses
 from services import return_qc2_flow as qflow
 from services.return_qc2_flow import galat
 from services.return_rolls_service import ACTIVE, EPS, assert_shipped_items, order_lock, returnable
@@ -210,7 +210,7 @@ async def create_from_precheck(payload: Dict[str, Any], actor: Dict[str, Any], *
     items = {oid: _baris_retur(rows) for oid, rows in kelompok.items()}
     for oid in kelompok:   # semua diperiksa dulu — satu kelompok gagal = tidak ada retur yang lahir
         order = orders.get(oid) or {}
-        assert_entity_access(order, "sales_orders", ctx)   # gerbang yang sama dengan POST /sales-returns
+        await pastikan_akses(order, "sales_orders", ctx)   # gerbang yang sama dengan POST /sales-returns
         if order.get("status") not in SO_BOLEH_RETUR:
             raise HTTPException(status_code=400, detail=(
                 f"Retur hanya bisa dibuat dari pesanan yang sudah dikonfirmasi. Pesanan {order.get('number') or oid} "

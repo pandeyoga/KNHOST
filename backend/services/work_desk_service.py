@@ -489,20 +489,26 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Proses"))
 
     # Cek UI UAT v3 (S15) — retur tukar barang sudah Store Credit tapi pesanan pengganti belum dibuat (dulu tak ada antrean).
-    tukar = await db.sales_returns.find(
-        {"$and": [dict(scope or {}), {"$or": [   # UAT 23 Okt — + roll Tukar Barang (penyelesaian per roll)
-            {"return_type": "penggantian", "status": "credit_settled", "replacement_order_id": {"$in": [None, ""]}},
-            {"exchange_pending": True}]}]},
-        {"_id": 0}).sort("updated_at", 1).to_list(None)
+    # G6-C — syaratnya `return_state.menunggu_pengganti`, sama dengan `return_replacement_service.create`.
+    from services import return_state as _rst
+    tukar = [r for r in await db.sales_returns.find(
+        {"$and": [dict(scope or {}), _rst.SARING_MENUNGGU_PENGGANTI]},
+        {"_id": 0}).sort("updated_at", 1).to_list(None) if _rst.menunggu_pengganti(r)]
     tukar_val = await return_claim_values(tukar) if tukar else {}
     queues.append(_queue(
         "retur_tukar", "Retur tukar — buat pesanan pengganti",
-        "Retur penggantian sudah diselesaikan sebagai saldo: buat pesanan pengganti di panel \"Pesanan pengganti\".",
+        "Finance sudah memutus barangnya ditukar: buat pesanan pengganti di panel \"Pesanan pengganti\".",
         [_row(ref_type="sales_return", ref_id=r["id"], number=r.get("number", "—"), title=r.get("customer_name", "—"),
               subtitle=f"atas {r.get('order_number') or '—'}", value=tukar_val.get(r["id"], 0.0),
               age_days=_age_days(r.get("updated_at") or r.get("created_at")), at=r.get("updated_at") or r.get("created_at"), badge="tukar barang",
               action="Buat pengganti", action_kind="open", entity_id=r.get("entity_id", "")) for r in tukar],
         action_label="Buat pengganti"))
+
+    # G6-C — uang retur bisa keluar sebelum barangnya kembali: barang yang belum tiba di gudang selalu ada yang diingatkan.
+    from services import return_qc2_desk as _rqd
+    queues.append(_queue(
+        "retur_belum_kembali", "Barang retur belum kembali", _rqd.HINT_BELUM_KEMBALI,
+        await _rqd.not_back_rows(scope), action_label="Buka", value_kind="count", value_label="Retur"))
 
     # 8 — permintaan internal dari sales (E8.8) → jadikan transaksi antar-PT
     pin = await db.internal_requests.find(

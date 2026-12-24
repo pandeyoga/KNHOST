@@ -110,6 +110,7 @@ SALES_ADMIN: Dict[str, List[Alternatif]] = {
     # GET /sales-returns/{id} — `sales_return.view`
     "retur": semua(_KONFIRMASI, ("sales_return", "view")),
     "retur_tukar": semua(_KONFIRMASI, ("sales_return", "view")),
+    "retur_belum_kembali": semua(_KONFIRMASI, ("sales_return", "view")),   # G6-C
     # GET /internal-requests/{id} — `internal_request.view`
     "permintaan_internal": semua(_KONFIRMASI, ("internal_request", "view")),
     # POST /special-orders/{id}/customer-decision — `order.update`; /lock-price — `od_pricing.lock`
@@ -129,6 +130,7 @@ ME: Dict[str, List[Alternatif]] = {
     "harga_khusus": salah_satu(("price_approval", "view")),
     "so_menunggu": salah_satu(("order", "view")), "so_konfirmasi": salah_satu(("order", "view")),
     "so_ditolak": salah_satu(("order", "view")), "sampel_saya": salah_satu(("order", "view")),
+    "retur_belum_kembali": salah_satu(("sales_return", "view")),   # G6-C — baris disaring pemilik pesanan / pembuat retur
     "tugas_wms": salah_satu(("wms", "view")),
     "po_terima": salah_satu(("purchase_order", "view"), ("goods_receipt", "view")),
     "sampel_potong": salah_satu(("wms", "view")),
@@ -162,6 +164,8 @@ KERJA_ME: Dict[str, List[Alternatif]] = {
     # pesanan buatan sendiri — POST /sales-orders (`order.create`)
     **{q: semua(("order", "create"), ("order", "view"))
        for q in ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya")},
+    # G6-C — menagih barang retur yang diajukan sendiri — POST /sales-returns-form (`sales_return.create`)
+    "retur_belum_kembali": semua(("sales_return", "create"), ("sales_return", "view")),
     # pindai roll tugas gudang / potong sample — `wms.scan`; terima PO — POST /goods-receipts (`goods_receipt.create`)
     "tugas_wms": semua(("wms", "scan"), ("wms", "view")),
     "po_terima": [(("goods_receipt", "create"), ("purchase_order", "view")),

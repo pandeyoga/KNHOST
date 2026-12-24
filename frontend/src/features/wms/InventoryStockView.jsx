@@ -49,7 +49,9 @@ import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
 import { entityOptions } from "../../utils/entityLabel";
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";   // DS-T9 — data seketika
+import SaringanRoll, { useSaringanRoll } from "./inventory/SaringanRoll";
 import useStockBalances from "./inventory/useStockBalances";   // ulasan akhir B3 — saldo/peg + muat ulang per tab
+import { useEntityScope } from "../../context/EntityScopeContext";
 
 // FIX-8 (K-B4-12) — "Tampilan standar" tab Roll = tanpa saringan, mode Daftar, semua kolom.
 const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: [], mode: "list" };
@@ -88,6 +90,7 @@ const emptyForm = {
 
 export default function InventoryStockView({ warehouses = [], entities = [], selectedEntity = "all", user,
   focusDoc = null, onClearFocus }) {
+  const { lingkupGudang } = useEntityScope() || {};
   // ADAPTASI (tinjauan akhir I2) — tautan Koreksi Data Roll (`focus_type` "inventory_roll", id = roll) → Jejak Barang
   // roll itu (tempat Ubah data & riwayat koreksinya).
   const [rollFokus, setRollFokus] = useState("");
@@ -108,6 +111,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
   const [pegBusyId, setPegBusyId]     = useState(null);   // roll yang sedang di-unpeg
   const [pegOnly, setPegOnly]         = useState(false);  // filter: hanya tampil roll yang di-peg
   const [checkFilter, setCheckFilter] = useState("");     // UAT 24 Okt (P11.4) — status cek MDQ / 4-point
+  const saring = useSaringanRoll({ warehouseId: warehouseFilter === "all" ? "" : warehouseFilter, aktif: tab === "rolls" });   // G3-A
   // FIX-5 (B4 §3.8, pertanyaan pemilik 9 Nov) — tab Roll: "Kelompok" (Produk › Lot › Lokasi, agregat server) atau
   // "Daftar" (tabel berhalaman seperti dulu). Pilihan diingat per peramban.
   const [rollView, setRollView] = useState(() => {
@@ -122,7 +126,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
   const [hiddenCols, setHiddenCols] = useState([]);
   const rollViewState = {
     filters: { warehouse_id: warehouseFilter === "all" ? "" : warehouseFilter, line: lineFilter, check: checkFilter,
-      peg_only: pegOnly },
+      peg_only: pegOnly, ...saring.nilai },
     sort: null, columns: hiddenCols, mode: rollView,
   };
   const rollSv = useSavedViews("wms.inventory_rolls", {
@@ -132,6 +136,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
       // Gudang di luar daftar gudang pengguna (tampilan bersama dari PT/lokasi lain) diabaikan — tidak memperluas cakupan.
       setWarehouseFilter(wh && warehouses.some((w) => w.id === wh) ? wh : "all");
       setLineFilter(st.filters.line || ""); setCheckFilter(st.filters.check || ""); setPegOnly(Boolean(st.filters.peg_only));
+      saring.ubah(Object.fromEntries(Object.keys(saring.nilai).map((k) => [k, st.filters[k] || ""])));
       setHiddenCols(st.columns || []); if (st.mode) chooseRollView(st.mode);
     },
   });
@@ -156,8 +161,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
     if (warehouseFilter !== "all") p.warehouse_id = warehouseFilter;
     if (lineFilter) p.line = lineFilter;              // FASE L — disaring di server
     if (checkFilter) p.check = checkFilter;           // UAT 24 Okt (P11.4) — belum MDQ / belum 4-point
-    return p;
-  }, [selectedEntity, warehouseFilter, lineFilter, checkFilter]);
+    return { ...p, ...saring.param };                 // G3-A — warna, grade, status, rak
+  }, [selectedEntity, warehouseFilter, lineFilter, checkFilter, saring.param]);
 
   const { balances, balancesTotal, lowSummary, peggedRolls, loading, error, setError, fetchBalances } =
     useStockBalances({ ownerParams, selectedEntity, tab });
@@ -266,7 +271,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
     <div data-testid="inventory-stock-view" className="flex flex-col gap-3">
 
       <ErrorNotice message={error} onRetry={fetchBalances} onDismiss={() => setError("")} testId="inventory-stock-error" />
-      <OpeningCostAlert refreshKey={balances} />
+      {!lingkupGudang && <OpeningCostAlert refreshKey={balances} />}   {/* G3-A — HPP bukan urusan orang gudang */}
 
       {balancesTotal.truncated && (
         <div data-testid="inventory-truncated-warning" className="rounded-lg bg-kn-warning-soft px-3 py-1.5 text-fs-12 text-kn-warning-text">
@@ -326,6 +331,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
           <KNSelect data-testid="roll-check-filter" aria-label="Status cek" className="field w-auto"
             value={checkFilter} onValueChange={setCheckFilter} options={ROLL_CHECK_FILTERS} placeholder="Semua status cek" />
         )}
+        {tab === "rolls" && !pegOnly && <SaringanRoll saring={saring} testId="roll-saring" />}
         {tab === "rolls" && (
           <FilterSelect testId="roll-tampilan" ariaLabel="Tampilan roll" value={pegOnly ? "pegged" : rollView}
             onChange={(v) => { setPegOnly(v === "pegged"); if (v !== "pegged") chooseRollView(v); }}
@@ -391,8 +397,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
               hidden={hiddenCols}
               error={pegOnly ? null : rollsPaged.error || null}
               onRetry={() => rollsPaged.refresh()}
-              filtered={!pegOnly && (warehouseFilter !== "all" || Boolean(lineFilter) || Boolean(checkFilter) || Boolean(searchQuery.trim()))}
-              onReset={() => { setWarehouseFilter("all"); setLineFilter(""); setCheckFilter(""); setSearchQuery(""); }}
+              filtered={!pegOnly && (warehouseFilter !== "all" || Boolean(lineFilter) || Boolean(checkFilter) || saring.aktif || Boolean(searchQuery.trim()))}
+              onReset={() => { setWarehouseFilter("all"); setLineFilter(""); setCheckFilter(""); setSearchQuery(""); saring.kosongkan(); }}
               canPeg={canPeg}
               onPeg={setPegRoll}
               onUnpeg={handleUnpeg}
@@ -417,7 +423,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
                   exportSpec={{ dataset: "inventory_rolls", label: "roll-persediaan", locationView: true, search: searchQuery,
                     filters: [warehouseFilter !== "all" && ["warehouse_id", "eq", warehouseFilter],
                       lineFilter && ["line_code", "eq", lineFilter]],
-                    unsupported: checkFilter ? "Saringan cek MDQ/4-point belum bisa diikuti berkas Excel — kosongkan saringan itu atau pakai CSV." : "" }}
+                    unsupported: checkFilter || saring.aktif ? "Saringan warna, grade, status, rak, dan status cek belum bisa diikuti berkas Excel. Kosongkan saringan itu atau pakai CSV." : "" }}
                 />
               )}
             />

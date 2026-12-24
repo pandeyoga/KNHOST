@@ -213,19 +213,58 @@ async def create_transfer(payload: TransferCreate, request: Request) -> Dict[str
     prefer_owner = payload.owner_entity_id or (
         "" if getattr(ctx, "view_all", False) else (ctx.active_entity_id or "")
     )
+    per_pt: Dict[str, List[Any]] = {}
+    if ctx.lintas_pt_gudang and not payload.owner_entity_id:   # G3-A — PT dari pemilik rollnya; campur = dipecah per PT
+        per_pt = await _pisah_item_per_pt(payload, ctx)
+        prefer_owner = next(iter(per_pt), "")
     # E4.1 — transfer internal: KEDUA gudang harus boleh dipakai badan usaha ini.
     # (Jembatan gudang ANTAR badan usaha = tugas gudang transaksi Antar-PT / retur antar-PT — di sana gudang lawan memang
     #  sah. Rute lama `POST /api/transfers/inter-company` ditutup PK-30.)
     from services import warehouse_scope_service as whscope
     await whscope.assert_usable(payload.source_warehouse_id,
-                               prefer_owner or ctx.active_entity_id,
+                               ctx.pt_izin_gudang if ctx.lintas_pt_gudang else (prefer_owner or ctx.active_entity_id),
                                action="mengambil barang dari sini",
                                field_label="Gudang asal", allow_inactive=True)
     await whscope.assert_usable(payload.dest_warehouse_id,
-                               prefer_owner or ctx.active_entity_id,
+                               ctx.pt_izin_gudang if ctx.lintas_pt_gudang else (prefer_owner or ctx.active_entity_id),
                                action="mengirim barang ke sini",
                                field_label="Gudang tujuan")
+    if len(per_pt) <= 1:
+        return await _buat_satu(payload, prefer_owner, dest_wh, actor, ctx)
+    dibuat: List[Dict[str, Any]] = []
+    try:
+        for pt, items in per_pt.items():
+            dibuat.append(await _buat_satu(payload.model_copy(update={"items": items}), pt, dest_wh, actor, ctx))
+    except Exception:
+        for t in dibuat:   # tidak meninggalkan sebagian: roll dilepas, dokumennya dibatalkan
+            await release_wh_transfer_rolls(t["id"])
+            await db.warehouse_transfers.update_one({"id": t["id"], "status": "waiting_approval"}, {"$set": {
+                "status": "cancelled", "cancelled_reason": "Pindah gudang untuk beberapa PT gagal dibuat utuh",
+                "updated_at": now_iso()}})
+        raise
+    return {**dibuat[0], "pecahan": [{k: t.get(k) for k in ("id", "code", "entity_id")} for t in dibuat]}
 
+
+async def _pisah_item_per_pt(payload: TransferCreate, ctx) -> Dict[str, List[Any]]:
+    """G3-A — baris pindah gudang per PT pemilik roll. Tanpa pilihan roll → pemilik stok terbanyak barang itu di gudang
+    asal, di antara PT yang barangnya ada di sana."""
+    from services.lingkup_gudang import pt_dari_roll
+    out: Dict[str, List[Any]] = {}
+    for it in payload.items:
+        rolls = await pt_dari_roll(ctx, it.roll_ids or [], aksi="memindahkan roll ini") if it.roll_ids else {}
+        if len(rolls) > 1:
+            for pt, ids in rolls.items():
+                out.setdefault(pt, []).append(it.model_copy(update={"roll_ids": ids, "qty": 0}))
+            continue
+        pt = next(iter(rolls), "") or await resolve_stock_owner(it.product_id, payload.source_warehouse_id, "",
+                                                                allowed_owners=list(ctx.allowed_entity_ids))
+        out.setdefault(pt, []).append(it)
+    return out
+
+
+async def _buat_satu(payload: TransferCreate, prefer_owner: str, dest_wh: Dict[str, Any], actor: Dict[str, Any],
+                     ctx) -> Dict[str, Any]:
+    """Satu dokumen pindah gudang (satu PT): kunci roll di gudang asal, susun baris, simpan, catat jejaknya."""
     transfer_id = new_id("trn")
     # FASE E-1 (E1.7) — nomor dokumen PER BADAN USAHA. Sebelum ini semua transfer
     # memakai satu deret grup ("TRF-00001") sehingga dua badan usaha berebut nomor

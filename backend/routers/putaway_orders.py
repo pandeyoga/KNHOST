@@ -120,7 +120,7 @@ async def post_order(payload: PACreatePayload, request: Request) -> Dict[str, An
     ctx = await entity_ctx(request)
     # E4.1 — gudang asal & tujuan harus boleh dipakai badan usaha aktif.
     await whscope.assert_many_usable([payload.from_warehouse_id, payload.to_warehouse_id],
-                                     ctx.active_entity_id, action="memindahkan roll ke rak di sini")
+                                     ctx.pt_izin_gudang, action="memindahkan roll ke rak di sini")
     # UAT 24 Okt (P9.5) — petugas gudang hanya membuat PA di lokasi tugasnya.
     from services import location_scope
     for _wid in (payload.from_warehouse_id, payload.to_warehouse_id):
@@ -205,7 +205,7 @@ async def post_auto_draft(payload: PAAutoDraftPayload, request: Request) -> Dict
     ctx = await entity_ctx(request)
     from services import location_scope
     await location_scope.assert_warehouse(actor, payload.from_warehouse_id, "menyiapkan draf putaway di gudang ini")
-    await whscope.assert_usable(payload.from_warehouse_id, ctx.active_entity_id, action="menyiapkan draf putaway")
+    await whscope.assert_usable(payload.from_warehouse_id, ctx.pt_izin_gudang, action="menyiapkan draf putaway")
     res = await pad.prepare_for_warehouse(payload.from_warehouse_id, resolve_scope_ids(ctx), actor["name"])
     await audit(actor["name"], "putaway_drafts_prepared", "warehouse", payload.from_warehouse_id,
                 {"drafts": [d["pa_number"] for d in res["drafts"]], "unrouted": len(res["unrouted"])})

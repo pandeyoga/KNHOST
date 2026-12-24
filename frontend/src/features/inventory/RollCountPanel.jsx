@@ -6,6 +6,7 @@ import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import RollReconcileTable from "./RollReconcileTable";
 import UnknownRollForm from "./UnknownRollForm";
+import OpnamePerPt from "./OpnamePerPt";   // G3-A
 import { formatDateTime } from "../../utils/formatters";
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 
@@ -100,6 +101,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
       )}
       {rec?.enabled && <RollReconcileTable rec={rec} open={open} onRecount={recountMissing}
         binName={(id) => (loc?.bins || []).find((b) => b.bin_id === id)?.code} />}
+      {rec?.enabled && <OpnamePerPt rows={rec.per_pt} testId="roll-count-per-pt" />}
       {open && rec?.enabled && canApprove && <UnknownRollForm lines={unknownLines} owners={owners} specs={specs} setSpecs={setSpecs} />}
       {open && rec?.enabled && canApprove && (
         <div className="flex flex-wrap gap-2 items-center border-t border-[#F0F1F3] pt-2">

@@ -243,10 +243,13 @@ async def top_customers(request: Request, limit: int = 10,
 @router.get("/reports/warehouse-utilization")
 async def warehouse_utilization(request: Request,
                                 entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
-    """Warehouse utilization: on_hand vs total capacity (stok per entitas pemilik)."""
+    """Isi gudang: stok fisik per satuan (PT dalam cakupan) dan rak terisi dibanding jumlah rak (rak dipakai bersama
+    semua PT). G3-A — `utilization_pct` = rak terisi ÷ jumlah rak; dulu jumlah kain ÷ `capacity` rak (beda satuan)."""
     await require_permission(request, "reports", "view")   # PR-T5 — dulu `warehouse.view`
     ctx = await entity_ctx(request)
     warehouses = await db.warehouses.find({}, {"_id": 0}).to_list(100)
+    from services.location_service import isi_rak
+    rak = await isi_rak(warehouses)
     result = []
     satuan: Dict[str, str] = {}
     for warehouse in warehouses:
@@ -274,7 +277,8 @@ async def warehouse_utilization(request: Request,
         products = await db.products.find(
             {"id": {"$in": product_ids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1}
         ).to_list(100)
-        utilization_pct = round(on_hand_total / total_capacity * 100, 1) if total_capacity > 0 else 0
+        isi = rak[warehouse["id"]]
+        utilization_pct = round(isi["rak_terisi"] / isi["rak_total"] * 100, 1) if isi["rak_total"] else 0
         result.append({
             "warehouse_id": warehouse["id"],
             "warehouse_name": warehouse["name"],
@@ -285,6 +289,7 @@ async def warehouse_utilization(request: Request,
             "reserved_qty": reserved_total,
             "available_qty": available_total,
             "utilization_pct": utilization_pct,
+            **isi,
             "product_count": len(product_ids),
             "products": products[:5],
             "lat": warehouse.get("lat"),

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from db import db
 from dependencies import require_permission, require_any_permission, audit
-from entity_scope import entity_ctx, assert_entity_access, resolve_list_scope, resolve_requested_entity
+from entity_scope import entity_ctx, pastikan_akses, resolve_list_scope, resolve_requested_entity
 from services import pdf_service as svc
 from services.pdf_resolvers import DOC_REGISTRY
 import json as _json
@@ -156,7 +156,7 @@ async def render_document(doc_type: str, source_id: str, request: Request,
     source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
     if not source:
         raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
-    assert_entity_access(source, reg["collection"], ctx)
+    await pastikan_akses(source, reg["collection"], ctx)
     await svc.assert_doc_scope(user, doc_type, source)   # G1-fix Z-I4/Z-I5 — lokasi manifest, "pesanan saya"
     alasan = svc.not_printable_reason(doc_type, source)   # ADAPTASI P1b — mis. surat jalan BKL hanya sesudah posting
     if alasan:
@@ -402,7 +402,7 @@ async def preview(payload: PreviewReq, request: Request):
         source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0, "id": 1, "entity_id": 1})
         if not source:
             raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
-        assert_entity_access(source, reg["collection"], ctx)
+        await pastikan_akses(source, reg["collection"], ctx)
         if source.get("entity_id") not in (None, "", "all", entity_id):
             raise HTTPException(status_code=400, detail="Dokumen contoh milik PT lain. Pilih dokumen PT ini.")
     try:

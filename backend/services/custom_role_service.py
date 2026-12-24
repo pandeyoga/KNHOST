@@ -221,6 +221,10 @@ def clean_traits(rid: Optional[str], traits: Optional[Dict[str, Any]], perms: Di
             if val not in reg.WORK_CATEGORIES:
                 raise HTTPException(status_code=400, detail=f"Kategori kerja “{val}” tidak dikenal.")
             out[key] = val
+        elif key == "lingkup_kerja":
+            if val not in reg.WORK_SCOPES:
+                raise HTTPException(status_code=400, detail=f"Lingkup kerja “{val}” tidak dikenal.")
+            out[key] = val
         elif key == "notify_like":
             vals = val if isinstance(val, list) else [val]
             if any(str(v) not in reg.BUILTIN_HOME for v in vals):
@@ -250,7 +254,7 @@ def _projected_trait(rid: Optional[str], key: str, base_role: str = "") -> Any:
         return reg.traits_of(rid)[key]
     if base_role and base_role in reg.ROLES:
         return reg.traits_of(base_role)[key] if key != "notify_like" else [base_role]
-    return {"data_scope": "semua", "home_view": reg.PROFILE_HOME[0], "kategori_kerja": "", "notify_like": []}[key]
+    return reg.TRAIT_BLANK[key]
 
 
 def projected_scope(rid: Optional[str], traits: Optional[Dict[str, Any]], base_role: str = "") -> Optional[str]:

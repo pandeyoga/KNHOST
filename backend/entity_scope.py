@@ -466,6 +466,17 @@ class EntityContext:
     # FIX-1 (K-B1-01) — pilihan bilah cakupan (header X-Location-Scope); dievaluasi malas oleh
     # `location_scope.view_for` hanya di daftar yang memakainya (pemeriksa akses tidak membayar kuerinya).
     location_choice: str = ""
+    # G3-A — akun bekerja per gudang di pintu gudang (`services/lingkup_gudang.py`): `allowed_entity_ids` = semua PT
+    # aktif, `view_all` menyala, pagarnya `warehouse_ids`. `pt_tugas` = PT yang ditugaskan pada akunnya.
+    lintas_pt_gudang: bool = False
+    pt_diminta: str = ""                 # PT yang tegas dipilih di permintaan (header), "" = gabungan/tidak disebut
+    pt_tugas: List[str] = field(default_factory=list)
+
+    @property
+    def pt_izin_gudang(self) -> str:
+        """PT untuk `warehouse_scope_service.assert_usable`: orang gudang tidak dinilai dari PT-nya ("all"; gudang khusus
+        PT lain tetap tempat kerjanya), peran lain dari PT aktif seperti biasa."""
+        return "all" if self.lintas_pt_gudang else self.active_entity_id
 
     @property
     def is_cross_entity(self) -> bool:
@@ -496,7 +507,16 @@ class EntityContext:
 
 
 async def allowed_entities_for(user: Dict[str, Any]) -> List[str]:
-    """Daftar badan usaha yang boleh dioperasikan user (satu sumber untuk HTTP & WebSocket)."""
+    """Daftar badan usaha yang boleh dioperasikan user (satu sumber untuk HTTP & WebSocket).
+
+    G3-A — akun yang bekerja per gudang, selama permintaan ke pintu gudang: semua PT aktif (pagarnya gudang)."""
+    from request_context import pt_gudang
+    lintas = pt_gudang(user)
+    return lintas if lintas else await penugasan_pt(user)
+
+
+async def penugasan_pt(user: Dict[str, Any]) -> List[str]:
+    """PT yang DITUGASKAN pada akun (tanpa lingkup gudang)."""
     home = user.get("home_entity_id") or PRIMARY_ENTITY_ID
     role = user.get("role", "")
     if role in CROSS_ENTITY_ROLES:
@@ -524,6 +544,8 @@ async def entity_ctx(request: Request) -> EntityContext:
     user = await current_user(request)
     home = user.get("home_entity_id") or PRIMARY_ENTITY_ID
     allowed = await allowed_entities_for(user)
+    from request_context import pt_gudang
+    lintas_gudang = bool(pt_gudang(user))
     requested = (request.headers.get("X-Entity-Id") or "").strip()
     view_all = False
     if requested == "all":
@@ -545,6 +567,9 @@ async def entity_ctx(request: Request) -> EntityContext:
         active = requested
     else:
         active = home if home in allowed else (allowed[0] if allowed else home)
+    if lintas_gudang:   # G3-A — PT bukan saringan; PT aktif = PT dokumen yang sedang dikerjakan bila sudah diketahui
+        view_all = len(allowed) > 1
+        active = getattr(request.state, "pt_dokumen", "") or active
     # FASE E-0 — konteks final (paling akurat) juga disimpan untuk stempel audit.
     try:
         from request_context import set_active_entity
@@ -555,12 +580,38 @@ async def entity_ctx(request: Request) -> EntityContext:
     return EntityContext(user=user, active_entity_id=active,
                          allowed_entity_ids=allowed, view_all=view_all,
                          warehouse_ids=await warehouse_ids_for(user),
+                         lintas_pt_gudang=lintas_gudang, pt_diminta="" if requested in ("", "all") else requested,
+                         pt_tugas=await penugasan_pt(user) if lintas_gudang else list(allowed),
                          location_choice=(request.headers.get(VIEW_HEADER) or "").strip()[:80])
 # CATATAN: pembangun pesan 403 dipindah ke `services/entity_lifecycle_service.
 # entity_denied_message` supaya `dependencies.current_user` (choke point auth)
 # bisa memakainya juga tanpa impor melingkar.
 
 # ─── Helper query & tulis ────────────────────────────────────────────────────
+def pt_terjangkau(ctx: EntityContext, collection: str) -> List[str]:
+    """PT yang dokumennya boleh dijangkau konteks ini pada `collection`. Orang gudang (G3-A): semua PT hanya untuk koleksi
+    pekerjaan gudang (punya kolom gudang, atau kaitannya dikenal `lingkup_gudang.KLAUSA`); dokumen lain — tagihan, faktur,
+    harga — tetap PT penugasannya. Yang dibatasi lokasi: koleksi tanpa kolom gudang juga kembali ke PT penugasan di sini,
+    PT lain diperiksa lewat kaitan fisiknya di `pastikan_akses` / `resolve_work_scope`."""
+    if getattr(ctx, "lintas_pt_gudang", False):
+        from services.lingkup_gudang import KLAUSA, MASTER_GUDANG
+        from services.location_scope import WAREHOUSE_FIELDS
+        if collection in MASTER_GUDANG or collection in WAREHOUSE_FIELDS:
+            return list(ctx.allowed_entity_ids)
+        if collection not in KLAUSA or getattr(ctx, "warehouse_ids", None) is not None:
+            return list(ctx.pt_tugas)
+    return list(ctx.allowed_entity_ids)
+
+
+def _tanpa_gudang_pt_lain(collection: str, doc: Dict[str, Any], ctx: EntityContext) -> bool:
+    """Orang gudang berpagar lokasi: dokumen PT di luar penugasannya yang belum mencatat gudang apa pun."""
+    from services.location_scope import WAREHOUSE_FIELDS
+    kolom = WAREHOUSE_FIELDS.get(collection)
+    return bool(getattr(ctx, "lintas_pt_gudang", False) and getattr(ctx, "warehouse_ids", None) is not None and kolom
+                and not any((doc or {}).get(k) for k in kolom)
+                and (doc or {}).get(field_for(collection)) not in ctx.pt_tugas)
+
+
 def apply_entity_scope(collection: str, query: Optional[Dict[str, Any]], ctx: EntityContext,
                        mode: str = "active") -> Dict[str, Any]:
     """Suntik filter entitas ke query.
@@ -574,8 +625,8 @@ def apply_entity_scope(collection: str, query: Optional[Dict[str, Any]], ctx: En
     fld = field_for(collection)
     if fld is None:
         return q
-    if mode == "allowed":
-        q[fld] = {"$in": ctx.allowed_entity_ids}
+    if mode == "allowed" or getattr(ctx, "lintas_pt_gudang", False):
+        q[fld] = {"$in": pt_terjangkau(ctx, collection)}
     else:
         q[fld] = ctx.active_entity_id
     return q
@@ -598,8 +649,22 @@ def assert_entity_access(doc: Dict[str, Any], collection: str, ctx: EntityContex
     if fld is None or not doc:
         return
     ent = doc.get(fld)
-    if ent and ent not in ctx.allowed_entity_ids and ent not in INHERITED_GLOBAL_VALUES.get(collection, ()):
+    if ent and ent not in pt_terjangkau(ctx, collection) and ent not in INHERITED_GLOBAL_VALUES.get(collection, ()):
         raise HTTPException(status_code=404, detail="Data tidak ditemukan untuk entitas ini")
+    if ent and _tanpa_gudang_pt_lain(collection, doc, ctx):
+        raise HTTPException(status_code=404, detail="Data di luar lokasi tugas Anda")
+
+
+async def pastikan_akses(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> None:
+    """`assert_entity_access` untuk pintu yang juga dipakai orang gudang (G3-A): dokumen PT lain yang tidak mencatat
+    gudangnya boleh dibuka bila barangnya menyangkut gudang tempat kerjanya (`lingkup_gudang.terkait_gudang`)."""
+    if getattr(ctx, "lintas_pt_gudang", False) and doc:
+        ent = doc.get(field_for(collection) or "")
+        if ent and ent in ctx.allowed_entity_ids and ent not in pt_terjangkau(ctx, collection):
+            from services.lingkup_gudang import terkait_gudang
+            if await terkait_gudang(ctx, collection, doc):
+                return
+    assert_entity_access(doc, collection, ctx)
 
 
 def assert_active_entity_access(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> None:
@@ -633,7 +698,14 @@ async def guard_doc(request: Request, collection: str, doc: Optional[Dict[str, A
     if not doc:
         raise HTTPException(status_code=404, detail=not_found)
     ctx = await entity_ctx(request)
-    if strict:
+    ent = doc.get(field_for(collection) or "")
+    if getattr(ctx, "lintas_pt_gudang", False):
+        await pastikan_akses(doc, collection, ctx)   # G3-A
+        if ent and ent in ctx.allowed_entity_ids:   # selanjutnya permintaan ini bekerja atas nama PT dokumennya
+            from request_context import set_active_entity
+            request.state.pt_dokumen = ctx.active_entity_id = ent
+            set_active_entity(ent)
+    elif strict:
         assert_active_entity_access(doc, collection, ctx)
     else:
         assert_entity_access(doc, collection, ctx)
@@ -700,14 +772,14 @@ def resolve_list_scope(collection: str, query: Optional[Dict[str, Any]], ctx: En
         # FASE E-8 — gabungan = SEMUA yang ditugaskan (dulu: hanya peran lintas-PT,
         # sehingga Admin Sales bertugas 2 badan usaha kehilangan data badan usaha
         # keduanya tanpa pesan). `allowed_entity_ids` adalah pagarnya.
-        q[fld] = {"$in": ctx.allowed_entity_ids}
+        q[fld] = {"$in": pt_terjangkau(ctx, collection)}
     elif entity_id_param:
-        if entity_id_param not in ctx.allowed_entity_ids:
+        if entity_id_param not in pt_terjangkau(ctx, collection):
             raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas ini")
         q[fld] = entity_id_param
     else:
         if getattr(ctx, "view_all", False):
-            q[fld] = {"$in": ctx.allowed_entity_ids}
+            q[fld] = {"$in": pt_terjangkau(ctx, collection)}
         else:
             q[fld] = ctx.active_entity_id
     return q
@@ -738,7 +810,22 @@ async def resolve_work_scope(collection: str, query: Optional[Dict[str, Any]], c
         q[fld] = {"$in": list(ctx.allowed_entity_ids)}
     else:
         q[fld] = ctx.active_entity_id
+    if getattr(ctx, "lintas_pt_gudang", False):   # G3-A — koleksi tanpa kolom gudang: PT lain lewat kaitan fisiknya
+        from services.lingkup_gudang import KLAUSA, saring_kaitan
+        if collection in KLAUSA:
+            q = await saring_kaitan(collection, q, ctx, fld)
+        elif pt_terjangkau(ctx, collection) != list(ctx.allowed_entity_ids):
+            q["$and"] = [*(q.get("$and") or []), {fld: {"$in": pt_terjangkau(ctx, collection)}}]
     return q
+
+
+async def cakupan_daftar(collection: str, query: Optional[Dict[str, Any]], ctx: EntityContext,
+                         entity_id_param: Optional[str] = None) -> Dict[str, Any]:
+    """G3-A — `resolve_list_scope` untuk daftar pekerjaan gudang yang koleksinya tidak punya kolom gudang: orang gudang
+    mendapat dokumen semua PT yang barangnya menyangkut gudangnya (`lingkup_gudang.KLAUSA`); peran lain tidak berubah."""
+    if getattr(ctx, "lintas_pt_gudang", False):
+        return await resolve_work_scope(collection, query, ctx, entity_id_param)
+    return resolve_list_scope(collection, query, ctx, entity_id_param)
 
 
 def _entity_full(e: Dict[str, Any]) -> str:

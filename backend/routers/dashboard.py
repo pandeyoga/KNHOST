@@ -6,7 +6,7 @@ from core_utils import safe_doc
 from dependencies import current_user, has_permission
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services import sales_ownership          # FASE E-8 (E8.4/US11) — "Pesanan Saya"
-from entity_scope import entity_ctx, resolve_list_scope
+from entity_scope import cakupan_daftar, entity_ctx, resolve_list_scope
 
 router = APIRouter(prefix="/api")
 
@@ -55,7 +55,8 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # kuerinya tidak dijalankan. Dulu Sopir menerima pesanan, pelanggan, produk, gudang, dan angka stok.
     may = {res: await has_permission(actor, res, "view")
            for res in ("order", "customer", "product", "warehouse", "inventory")}
-    scope = resolve_list_scope("sales_orders", {}, ctx, entity_id)
+    # G3-A — petugas gudang: pesanan semua PT yang barangnya menyangkut gudangnya; pelanggan tetap PT penugasannya.
+    scope = resolve_list_scope("customers", {}, ctx, entity_id)
     # FASE E-8 (E8.4 · US11) — KEPEMILIKAN SALES WAJIB IKUT DI SINI JUGA.
     # Layar "Pesanan" tidak memanggil `GET /sales-orders`; ia memakai `orders[]`
     # dari respons dasbor ini (`hooks/useAppActions.js` — satu panggilan untuk
@@ -67,7 +68,7 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # tercecer di satu tempat saja sudah cukup untuk membocorkan pipeline rekan.
     # `apply_scope` hanya mengikat peran `sales`; sales_admin/finance/manager/
     # admin/warehouse tetap melihat keseluruhan pesanan seperti sebelumnya.
-    order_scope = sales_ownership.apply_scope(scope, actor)
+    order_scope = sales_ownership.apply_scope(await cakupan_daftar("sales_orders", {}, ctx, entity_id), actor)
     # G5-D — dasbor hanya angka: daftar barang dulu ikut di sini (35.740 barang = 83 MB setiap aplikasi dibuka). Layar yang
     # butuh barang memintanya per halaman ke `GET /products/katalog` (isi & pagar yang sama) atau memakai pemilih barang.
     orders_raw = (await db.sales_orders.find(order_scope, {"_id": 0}).sort("created_at", -1).limit(20).to_list(20)
@@ -76,7 +77,7 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # kalau ikut, angka "Gudang Aktif" & pemilih gudang di layar menawarkan
     # gudang yang haram dipakai badan usaha aktif.
     from services import warehouse_scope_service as whscope
-    wh_filter = {**whscope.usable_query(ctx.active_entity_id), "is_test": {"$ne": True}}   # FIX-1 (K-B1-10) — tanpa gudang data uji
+    wh_filter = {**whscope.usable_query(ctx.pt_izin_gudang), "is_test": {"$ne": True}}   # FIX-1 (K-B1-10) — tanpa gudang data uji
     warehouses_raw = await db.warehouses.find(wh_filter, {"_id": 0}).to_list(100) if may["warehouse"] else []
     # UAT 24 Okt (P14/P8) — pemilih pelanggan POS & HP: sales hanya pelanggannya (+ walk-in PT), sama dengan
     # CRM; dulu semua pelanggan PT dan terpotong di 100.
@@ -101,7 +102,7 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     if not await _has_perm(actor, "od_pricing", "view_cost"):
         orders = _redact_so_od(orders)
     wh_names = await whscope.entity_name_map() if warehouses_raw else {}
-    warehouses = [whscope.decorate(safe_doc(w), wh_names, ctx.active_entity_id)
+    warehouses = [whscope.decorate(safe_doc(w), wh_names, ctx.pt_izin_gudang)
                   for w in warehouses_raw if w]
     customers = [safe_doc(c) for c in customers_raw if c]
     # G9 fix (RC-7): active_orders dihitung dari SELURUH order via count_documents,

@@ -28,6 +28,7 @@ const STATUS_PILL = {
 
 export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onNavigate }) {
   const { options: enumOptions } = useDomainEnums();
+  const bisaLepas = canApprove && !isQc2(ret);   // G6-C — alur dua tahap: grade & nasib roll diputus di panel Nasib barang
   const gradeOptions = enumOptions("grade");
   const [rolls, setRolls] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -283,7 +284,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                       </span>
                     </td>
                     <td>
-                      {isQ && canApprove ? (
+                      {isQ && bisaLepas ? (
                         <KNSelect data-testid={`regrade-${r.id}`} className="field" style={{ minWidth: 96 }}
                           value={d.grade || r.grade || "A"}
                           onValueChange={(v) => setDec(r.id, { grade: v })}
@@ -326,7 +327,7 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
                     </td>
                     {canApprove && (
                       <td>
-                        {isQ && (
+                        {isQ && bisaLepas && (
                           <label className="inline-flex items-center gap-1 text-[10.5px] text-[#B4231F]">
                             <input type="checkbox" data-testid={`quarantine-scrap-${r.id}`}
                               checked={!!d.scrap} onChange={(e) => setDec(r.id, { scrap: e.target.checked })} />
@@ -371,7 +372,12 @@ export default function ReturnQuarantinePanel({ ret, canApprove, onReleased, onN
           </table>
           </div>
 
-          {canApprove && pending.length > 0 && (
+          {pending.length > 0 && isQc2(ret) && (
+            <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid="quarantine-qc2-note">
+              {pending.length} roll menunggu QC. Grade dan nasibnya ditentukan di panel Nasib barang (tab Ringkasan).
+            </p>
+          )}
+          {bisaLepas && pending.length > 0 && (
             <button data-testid="release-quarantine-btn" className="primary-button mt-2" onClick={release} disabled={busy}>
               {busy ? <Loader2 size={13} className="spin" /> : <PackageCheck size={13} />}
               Release {pending.length} Roll (grade final / scrap)

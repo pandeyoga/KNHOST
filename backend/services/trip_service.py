@@ -1,5 +1,5 @@
 """L07 LN-070/071 — picking list multi-gudang, cek kesiapan trip multi-SO, manifest armada."""
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
@@ -11,11 +11,14 @@ from services.shipment_service import picked_roll_ids
 OPEN_TASK = {"$nin": ["dispatched", "cancelled", "done", "escalated"]}
 
 
-async def trip_candidates(entity_ids: List[str]) -> List[Dict[str, Any]]:
-    """SO yang masih punya tugas ambil (outbound) terbuka — bahan picking list / trip."""
+async def trip_candidates(entity_ids: List[str], warehouse_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """SO yang masih punya tugas ambil (outbound) terbuka — bahan picking list / trip. `warehouse_ids` (G3-A) = gudang
+    tempat kerja petugas (None = semua gudang)."""
     q: Dict[str, Any] = {"flow_type": "outbound", "status": OPEN_TASK}
     if entity_ids:
         q["entity_id"] = {"$in": entity_ids}
+    if warehouse_ids is not None:
+        q["warehouse_id"] = {"$in": list(warehouse_ids)}
     out: Dict[str, Dict[str, Any]] = {}
     async for t in db.wms_tasks.find(q, {"_id": 0, "order_id": 1, "order_number": 1, "warehouse_id": 1,
                                          "warehouse_name": 1, "fulfillment_method": 1}):

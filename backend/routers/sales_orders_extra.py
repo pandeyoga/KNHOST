@@ -589,7 +589,8 @@ async def mark_delivered(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    from entity_scope import pastikan_akses   # S#074 IDOR; G3-A — petugas gudang: PT mana pun yang barangnya dari gudangnya
+    await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     if order["status"] != "shipped":
         raise HTTPException(status_code=409,
                             detail=f"Hanya order 'shipped' yang bisa ditandai diterima (saat ini '{order['status']}').")

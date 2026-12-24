@@ -257,6 +257,7 @@ async def _credit_note_rows(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[D
     tanpa baris → satu baris tanpa produk). Pelanggan, sales, PT, dan kategori dari pesanan asal."""
     from services import gl_service as gl
     q: Dict[str, Any] = {"status": {"$nin": list(CN_SKIP_STATUSES)}, "kind": {"$ne": "debit_note"},
+                         "source": {"$ne": "perubahan_pesanan"},   # G6-B — nilainya sudah ada di pesanan
                          "direction": {"$ne": "increase"}, **(scope or {})}
     if date_f:
         q["created_at"] = date_f

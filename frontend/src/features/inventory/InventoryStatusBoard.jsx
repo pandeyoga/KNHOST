@@ -13,6 +13,7 @@ import { MetricRow } from "../../components/ListPageParts";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
 import StockFigures from "../../components/StockFigures";
+import { useEntityScope } from "../../context/EntityScopeContext";
 
 // Audit UI 057 — { kg: 120, yard: 1500 } → "120 kg · 1.500 yard" (nilai negatif ikut tampil; ATP bisa minus).
 const formatUnitTotals = (byUnit) => {
@@ -68,9 +69,10 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
     atpGroup: ringkas.atp_grup || null };
 
   const toggle = (id) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
+  const { lingkupGudang } = useEntityScope() || {};   // G3-A — orang gudang melihat stok semua PT di gudangnya
   const entityName = selectedEntity !== "all"
     ? (entities.find((e) => e.id === selectedEntity)?.short_name || "")
-    : "Semua Entitas";
+    : lingkupGudang ? "Gudang Anda" : "Semua PT";
 
   return (
     <div data-testid="inventory-status-board-view" className="grid gap-4">
