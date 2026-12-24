@@ -136,7 +136,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
         {lines.length > 0 && (
           <div className="border-y border-kn-divider">
             {lines.map((l, i) => (
-              <div key={l.product_id} data-testid={`pr-line-${i}`} className="grid grid-cols-2 items-end gap-3 border-b border-kn-row py-3 last:border-b-0 md:grid-cols-[minmax(0,1.6fr)_150px_110px_90px_140px_36px]">
+              <div key={l.product_id} data-testid={`pr-line-${i}`} className="grid grid-cols-2 items-start gap-3 border-b border-kn-row py-3 last:border-b-0 md:grid-cols-[minmax(0,1.6fr)_150px_110px_90px_140px_36px]">
                 <div className="col-span-2 min-w-0 md:col-span-1">
                   <DualName item={l} testId={`pr-line-dualname-${i}`} />
                   <p className="text-fs-12 text-kn-text-2">{l.sku}</p>
@@ -148,7 +148,7 @@ export default function PrCreateModal({ open = true, products, warehouses, suppl
                 {/* FASE U — jumlah roll pada permintaan adalah rencana, jadi diketik; kosong = tidak disebut (bukan 0 roll). */}
                 <Isian label="Roll"><Angka penuh min="0" label="Jumlah roll" placeholder="Boleh kosong" testId={`pr-rolls-${i}`} value={l.qty_rolls ?? ""} onChange={(v) => updLine(i, "qty_rolls", v)} /></Isian>
                 <Isian label="Perkiraan harga"><MoneyInput testId={`pr-price-${i}`} className="field text-right" value={l.est_price} onChange={(v) => updLine(i, "est_price", v)} /></Isian>
-                <div className="flex justify-end"><IconButton icon={Trash2} label={`Hapus ${l.product_name}`} testId={`pr-hapus-${i}`} onClick={() => rmLine(i)} /></div>
+                <div className="flex justify-end md:pt-5"><IconButton icon={Trash2} label={`Hapus ${l.product_name}`} testId={`pr-hapus-${i}`} onClick={() => rmLine(i)} /></div>
               </div>
             ))}
             <div className="flex items-center justify-between gap-3 border-t border-kn-divider py-2.5 text-fs-14">

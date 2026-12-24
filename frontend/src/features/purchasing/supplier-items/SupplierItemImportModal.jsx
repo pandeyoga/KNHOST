@@ -1,18 +1,22 @@
 /**
- * SupplierItemImportModal (FASE E · E-01/E-02) — IMPOR MASSAL Barang Supplier.
- *
- * Alur aman 2 tahap: **Pratinjau** (tidak menulis apa pun, setiap baris invalid
- * diberi alasan) → **Commit**. Commit bersifat idempotent (upsert by supplier + kode),
- * jadi mengunggah berkas yang sama dua kali TIDAK menggandakan data.
+ * SupplierItemImportModal (FASE E · E-01/E-02) — impor daftar barang pemasok dari CSV/XLSX.
+ * Periksa dulu (tidak menulis apa pun, baris yang salah diberi sebab), baru impor. Berkas yang sama diimpor dua kali tidak
+ * menggandakan data: barisnya dikenali dari pemasok dan kodenya.
  */
 import { useRef, useState } from "react";
-import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Download, FileSpreadsheet } from "lucide-react";
+import Button from "../../../components/Button";
 import KNSelect from "../../../components/KNSelect";
 import {
   downloadImportTemplate, importSupplierItems, importSupplierItemsFile,
 } from "./supplierItemsApi";
 import FormModal from "../../../components/FormModal";
-import FilterChips from "../../../components/FilterChips";
+import PageTabs from "../../../components/PageTabs";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { apiErrorText } from "../../../utils/apiError";
+import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { Bagian, Isian } from "../daftarBagian";
 
 export default function SupplierItemImportModal({ suppliers, selectedEntity, onClose, onDone }) {
   const [supplierId, setSupplierId] = useState("");
@@ -27,9 +31,9 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
   const entityParam = selectedEntity && selectedEntity !== "all" ? selectedEntity : "";
 
   async function run(dryRun) {
-    if (!supplierId) { setErr("Pilih supplier tujuan impor terlebih dahulu."); return; }
+    if (!supplierId) { setErr("Pilih pemasoknya dulu."); return; }
     if (mode === "file" && !file) { setErr("Pilih berkas CSV atau XLSX."); return; }
-    if (mode === "paste" && !csvText.trim()) { setErr("Tempel isi CSV terlebih dahulu."); return; }
+    if (mode === "paste" && !csvText.trim()) { setErr("Tempel isi CSV dulu."); return; }
     setBusy(true); setErr("");
     try {
       const res = mode === "file"
@@ -38,151 +42,68 @@ export default function SupplierItemImportModal({ suppliers, selectedEntity, onC
       setPreview(res);
       if (!dryRun) onDone?.(res);
     } catch (e) {
-      setErr(e.response?.data?.detail || "Impor gagal diproses.");
+      setErr(apiErrorText(e, "Berkas belum bisa diproses."));
     } finally { setBusy(false); }
   }
 
   const canCommit = Boolean(preview) && (preview?.valid || 0) > 0;
 
-  // Fase 4 · R3 (L-03) — `.modal-card` buatan sendiri → FormModal (layar penuh di HP, Esc berlapis, galat di kaki
-  // pop-up). "Cara Impor" = FilterChips (dulu `.tab-button is-active` yang tak pernah menyorot pilihan aktif).
-  // Testid `import-*` tetap.
+  const ganti = (m) => { setMode(m); setPreview(null); setErr(""); };
+  const ringkas = preview && (preview.dry_run
+    ? `${preview.total ?? 0} baris: ${preview.will_create ?? 0} baru, ${preview.will_update ?? 0} memperbarui yang ada`
+    : `Selesai: ${preview.created ?? 0} barang baru, ${preview.updated ?? 0} diperbarui`);
+
   return (
     <FormModal open onClose={onClose} size="lg" icon={FileSpreadsheet} testId="supplier-item-import-modal" busy={busy}
-      error={err} title="Impor Massal Barang Supplier"
-      subtitle="Unggah CSV/XLSX daftar barang versi supplier. Pratinjau dulu — commit bersifat idempotent (kunci: supplier + kode barang)."
+      error={err} title="Impor barang pemasok"
       footer={(
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Tutup</button>
-          <button type="button" data-testid="import-preview-button" className="secondary-button"
-            onClick={() => run(true)} disabled={busy}>
-            {busy ? "Memproses…" : "Pratinjau"}
-          </button>
-          <button type="button" data-testid="import-commit-button" className="primary-button"
-            onClick={() => run(false)} disabled={busy || !canCommit}>
-            <Upload size={14} /> {busy ? "Mengimpor…" : "Impor Sekarang"}
-          </button>
+        <div className="kn-modal-actions">
+          <Button disabled={busy} onClick={onClose}>Tutup</Button>
+          <Button jenis={canCommit && preview.dry_run ? undefined : "utama"} testId="import-preview-button" onClick={() => run(true)} disabled={busy}>Periksa berkas</Button>
+          {canCommit && preview.dry_run && <Button jenis="utama" testId="import-commit-button" onClick={() => run(false)} sibuk={busy}>Impor {preview.valid} baris</Button>}
         </div>
       )}>
-      <div className="grid gap-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="grid gap-1.5">
-            <label className="text-fs-12 font-bold text-kn-text-2">Supplier Tujuan *</label>
-            <KNSelect data-testid="import-supplier" className="form-input" value={supplierId}
-              onValueChange={(v) => { setSupplierId(v); setPreview(null); }}
-              placeholder="— Pilih supplier —"
-              options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
-          </div>
-          <div className="grid gap-1.5">
-            <label className="text-fs-12 font-bold text-kn-text-2">Cara Impor</label>
-            <FilterChips value={mode} onChange={(m) => { setMode(m); setPreview(null); }} ariaLabel="Cara impor"
-              chipTestId={(k) => `import-mode-${k}`}
-              options={[{ key: "file", label: "Unggah Berkas" }, { key: "paste", label: "Tempel CSV" }]} />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" data-testid="import-download-template" className="btn-secondary btn-xs"
-            onClick={() => downloadImportTemplate().catch(() => setErr("Gagal mengunduh template."))}>
-            <Download size={13} /> Unduh Template CSV
-          </button>
-          <span className="text-fs-12 text-kn-text-2">
-            Kolom: supplier_sku, supplier_item_name, sku (SKU KN), supplier_uom, conv_factor,
-            last_price, moq, lead_time_days, expected_grade, barcode, notes
-          </span>
-        </div>
-
+      <div className="grid gap-4">
+        <Isian label="Pemasok *"><KNSelect data-testid="import-supplier" className="field" value={supplierId} onValueChange={(v) => { setSupplierId(v); setPreview(null); }}
+          placeholder="Pilih pemasok" options={suppliers.map((s) => ({ value: s.id, label: s.name }))} /></Isian>
+        <PageTabs testId="import-mode" value={mode} onChange={ganti} ariaLabel="Cara impor" tabs={[{ key: "file", label: "Unggah berkas" }, { key: "paste", label: "Tempel isi CSV" }]} />
         {mode === "file" ? (
-          <div className="grid gap-1.5">
-            <label className="text-fs-12 font-bold text-kn-text-2">Berkas CSV / XLSX *</label>
-            <input ref={fileRef} type="file" accept=".csv,.xlsx" data-testid="import-file-input"
-              className="form-input"
-              onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); }} />
-            {file && (
-              <p className="text-fs-12 text-kn-text-2 flex items-center gap-1">
-                <FileSpreadsheet size={12} /> {file.name}
-              </p>
-            )}
-          </div>
+          <Isian label="Berkas CSV atau XLSX *"><input ref={fileRef} type="file" accept=".csv,.xlsx" data-testid="import-file-input" className="field"
+            onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); }} /></Isian>
         ) : (
-          <div className="grid gap-1.5">
-            <label className="text-fs-12 font-bold text-kn-text-2">Isi CSV *</label>
-            <textarea data-testid="import-csv-text" className="form-input font-mono text-fs-12" rows="6"
-              value={csvText} onChange={(e) => { setCsvText(e.target.value); setPreview(null); }}
-              placeholder={"supplier_sku,supplier_item_name,sku,supplier_uom,conv_factor,last_price\nTX-COT-30S,Cotton Combed 30s,BNG-KTN-001,cone,1.89,94500"} />
-          </div>
+          <Isian label="Isi CSV *"><textarea data-testid="import-csv-text" className="field font-mono" rows="6" value={csvText} onChange={(e) => { setCsvText(e.target.value); setPreview(null); }}
+            placeholder={"supplier_sku,supplier_item_name,sku,supplier_uom,conv_factor,last_price\nTX-COT-30S,Cotton Combed 30s,BNG-KTN-001,cone,1.89,94500"} /></Isian>
         )}
+        <div className="flex flex-wrap items-center gap-3 text-fs-12 text-kn-text-2">
+          <Button icon={Download} testId="import-download-template" onClick={() => downloadImportTemplate().catch((e) => setErr(apiErrorText(e, "Contoh berkas belum bisa diunduh.")))}>Unduh contoh berkas</Button>
+          <span className="min-w-0 flex-1 basis-60">Nama kolomnya ada di contoh. Yang wajib: supplier_sku dan sku.</span>
+        </div>
 
         {preview && (
-          <div className="grid gap-2" data-testid="import-preview">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="metric-tile">
-                <span className="text-fs-12 text-kn-text-2">Total Baris</span>
-                <b data-testid="import-total" className="tabular-nums">{preview.total ?? 0}</b>
-              </div>
-              <div className="metric-tile">
-                <span className="text-fs-12 text-kn-text-2">Valid</span>
-                <b data-testid="import-valid" className="tabular-nums text-kn-success-text">{preview.valid ?? 0}</b>
-              </div>
-              <div className="metric-tile">
-                <span className="text-fs-12 text-kn-text-2">Ditolak</span>
-                <b data-testid="import-invalid" className="tabular-nums text-kn-danger-text">{preview.invalid ?? 0}</b>
-              </div>
-              <div className="metric-tile">
-                <span className="text-fs-12 text-kn-text-2">
-                  {preview.dry_run ? "Rencana" : "Hasil"}
-                </span>
-                <b data-testid="import-effect" className="tabular-nums">
-                  {preview.dry_run
-                    ? `+${preview.will_create ?? 0} baru · ${preview.will_update ?? 0} update`
-                    : `+${preview.created ?? 0} baru · ${preview.updated ?? 0} update`}
-                </b>
-              </div>
-            </div>
-
+          <div className="grid gap-4" data-testid="import-preview">
+            <p className={`notice-bar ${preview.dry_run ? "info" : "success"}`}><span data-testid="import-effect">{ringkas}</span></p>
             {(preview.errors || []).length > 0 && (
-              <div className="rounded-md border border-kn-warning-text bg-kn-warning-soft overflow-hidden">
-                <div className="px-3 py-1.5 text-fs-12 font-bold text-kn-warning-text">
-                  Baris ditolak — perbaiki lalu unggah ulang
-                </div>
-                <div className="max-h-[180px] overflow-y-auto">
+              <Bagian judul={`${preview.invalid ?? preview.errors.length} baris tidak ikut`}>
+                <ul className="max-h-48 divide-y divide-kn-row overflow-y-auto text-fs-14">
                   {preview.errors.map((e, i) => (
-                    <div key={i} data-testid={`import-error-${i}`}
-                      className="grid grid-cols-[70px_130px_1fr] gap-2 border-t border-kn-row px-3 py-1.5 text-fs-12">
-                      <span className="text-kn-warning-text">Baris {e.row}</span>
-                      <span className="font-semibold truncate">{e.supplier_sku || "—"}</span>
-                      <span className="text-kn-text-2">{e.error}</span>
-                    </div>
+                    <li key={i} data-testid={`import-error-${i}`} className="py-1.5">Baris {e.row}{e.supplier_sku ? `, ${e.supplier_sku}` : ""}: <span className="text-kn-warning-text">{e.error}</span></li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </Bagian>
             )}
-
             {(preview.preview || []).length > 0 && (
-              <div className="rounded-md border border-kn-divider overflow-x-auto">
-                <div className="min-w-[560px]">
-                  <div className="grid grid-cols-[80px_1.2fr_1.2fr_110px_110px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
-                    <span>Aksi</span><span>Kode Supplier</span><span>Produk KN</span>
-                    <span className="text-right">Konversi</span><span className="text-right">Harga</span>
-                  </div>
-                  <div className="max-h-[200px] overflow-y-auto">
-                    {preview.preview.map((row, i) => (
-                      <div key={i} data-testid={`import-row-${i}`}
-                        className="grid grid-cols-[80px_1.2fr_1.2fr_110px_110px] items-center border-t border-kn-row px-3 py-1.5 text-fs-12">
-                        <span className={`status-pill ${row.action === "create" ? "pill-success" : "pill-info"}`}>
-                          {row.action === "create" ? "Baru" : "Update"}
-                        </span>
-                        <span className="truncate font-semibold">{row.supplier_sku}</span>
-                        <span className="truncate">{row.sku} · {row.product_name}</span>
-                        <span className="text-right tabular-nums">
-                          1 {row.supplier_uom} = {row.conv_factor} {row.base_unit}
-                        </span>
-                        <span className="text-right tabular-nums">{row.last_price}</span>
-                      </div>
-                    ))}
-                  </div>
+              <Bagian judul="Yang diimpor">
+                <div className="max-h-72 overflow-y-auto">
+                  <ResponsiveTable testId="import" what="baris" rows={preview.preview.map((r, i) => ({ ...r, id: i }))} rowTestId={(r) => `import-row-${r.id}`}
+                    columns={[
+                      { key: "supplier_sku", header: "Kode pemasok", mobile: "title", render: (r) => <b>{r.supplier_sku}</b> },
+                      { key: "product_name", header: "Barang kita", mobile: "subtitle", lebar: 200, render: (r) => r.product_name || r.sku },
+                      { key: "conv", header: "Isi satuan", render: (r) => `1 ${r.supplier_uom} = ${formatQty(r.conv_factor)} ${r.base_unit}` },
+                      { key: "last_price", header: "Harga", align: "right", mobile: "amount", render: (r) => (Number(r.last_price) ? formatCurrency(r.last_price) : "—") },
+                      { key: "action", header: "Hasil", mobile: "badge", render: (r) => <StatusBadge tone={r.action === "create" ? "success" : "info"} label={r.action === "create" ? "Baru" : "Diperbarui"} /> },
+                    ]} />
                 </div>
-              </div>
+              </Bagian>
             )}
           </div>
         )}

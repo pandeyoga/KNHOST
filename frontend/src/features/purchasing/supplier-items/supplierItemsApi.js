@@ -70,8 +70,8 @@ export const realizeMakloon = (prId, body) =>
 
 // ── Label & meta ─────────────────────────────────────────────────────────────
 export const FULFILLMENT_OPTIONS = [
-  { value: "purchase", label: "Beli ke Supplier" },
-  { value: "makloon", label: "Proses via Makloon" },
+  { value: "purchase", label: "Beli ke pemasok" },
+  { value: "makloon", label: "Proses di makloon" },
 ];
 
 export const FULFILLMENT_META = {
