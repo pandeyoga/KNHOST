@@ -170,6 +170,14 @@ async def nyalakan_qc2(entity_id: str = KSC) -> None:
                                     reason="uji RQC")
 
 
+async def matikan_qc2(entity_id: str) -> None:
+    """G6-C — bawaan pengaturan kini nyala (keputusan pemilik: alur ringkas satu-satunya). Uji jalur LAMA menyetelnya mati
+    secara eksplisit untuk PT ujinya; aturan alur lama yang diuji tidak berubah."""
+    from services import config_resolver
+    await config_resolver.set_value("returns.alur_dua_tahap", False, scope_type="entity", scope_id=entity_id,
+                                    reason="uji RQC alur lama")
+
+
 def roll_pemeriksaan(dunia: Dict[str, Any], kode: str, *, cut: bool = False, est: Optional[float] = None,
                      hangtag_ok: bool = True, label_ok: bool = True, scan_method: str = "qr", reason: str = "",
                      note: str = "") -> Dict[str, Any]:

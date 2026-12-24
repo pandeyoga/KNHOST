@@ -16,7 +16,7 @@ from typing import Any, Dict
 import pytest
 
 from pembantu import pt_uji
-from pembantu_rqc import KSC, PNG, PRECHECK, dunia_rqc, nyalakan_qc2, roll_pemeriksaan
+from pembantu_rqc import KSC, PNG, PRECHECK, dunia_rqc, matikan_qc2, nyalakan_qc2, roll_pemeriksaan
 
 LOOKUP = f"{PRECHECK}/lookup"
 #: id retur yang dipakai uji lanjutan (U6, U9 ← U4)
@@ -186,6 +186,7 @@ async def test_RQC1_U7_dipilih_manual_bertanda_label_hilang(klien, h_sales, db, 
 # ═══ U8 — sakelar mati di PT lain = alur lama ═══════════════════════════════════════════════════════════════════════
 async def test_RQC1_U8_sakelar_mati_alur_lama(klien, kepala_admin, db, dunia):
     eid = await pt_uji("RQC8")
+    await matikan_qc2(eid)
     d8 = await dunia_rqc(db, entity_id=eid)
     r1 = d8["rolls"]["R1"]
     r = await klien.post("/api/sales-returns", headers=kepala_admin, json={

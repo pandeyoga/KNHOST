@@ -592,7 +592,8 @@ async def create_return(
     if flow:   # RQC — tanda per roll (form web = dipilih manual); langsung diajukan = gerbang yang sama dengan /submit
         await _rqp.tandai_roll(order_id, items, dari_pemeriksaan=bool((extra or {}).get("precheck")))
         if submit_now:
-            await _qc2.gerbang_ajukan({"flow": flow, "entity_id": entity_id, "items": items, "attachments": []})
+            await _qc2.gerbang_ajukan({"flow": flow, "entity_id": entity_id, "items": items,
+                                        "attachments": (extra or {}).get("attachments") or []})
     _flags = condition_flags_of(items, {"hangtag_missing": hangtag_missing, "cut_by_customer": cut_by_customer,
                                         "replacement_proof": replacement_proof})
     hangtag_missing, cut_by_customer = _flags["hangtag_missing"], _flags["cut_by_customer"]

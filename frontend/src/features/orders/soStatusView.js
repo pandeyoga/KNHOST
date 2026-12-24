@@ -44,3 +44,7 @@ export function allocationExplain(text, unit = "") {
   if (!text) return text;
   return String(text).replace(/^(\d+(?:\.\d+)?)(?=\s+dari\s)/, (m) => `${formatQty(Number(m))}${unit ? ` ${unit}` : ""}`);
 }
+
+/** Barang pesanan ini sudah ada yang dikirim → boleh diajukan retur (G6-C; satu aturan untuk jendela pesanan & kartu HP). */
+const SUDAH_DIKIRIM = ["shipped", "partially_shipped", "dispatched", "delivered", "done"];
+export const bisaDiretur = (o) => SUDAH_DIKIRIM.includes(o?.status);
