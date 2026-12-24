@@ -325,9 +325,9 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
               ? (
                 <p className="rounded-md bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
                   data-testid="cb-create-no-bills">
-                  Tidak ada tagihan pemasok yang siap dikontrabon. Tagihan harus berstatus
+                  Tidak ada tagihan supplier yang siap dikontrabon. Tagihan harus berstatus
                   Terposting, masih ada sisa hutang, dan belum dipegang kontrabon lain.{" "}
-                  <a className="font-semibold underline" href="?view=vendor-bills">Buka Tagihan Pemasok</a>
+                  <a className="font-semibold underline" href="?view=vendor-bills">Buka Tagihan Supplier</a>
                 </p>
               )
               : (
