@@ -884,7 +884,9 @@ async def resolve_cycle_count(doc, db):
         "number": doc.get("number") or doc.get("session_number") or doc.get("name") or doc.get("id", "-"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
         "meta": [{"label": "Gudang", "value": doc.get("warehouse_name", doc.get("warehouse_id", "-"))},
-                 {"label": "Petugas", "value": doc.get("created_by", "-")}],
+                 {"label": "Petugas", "value": doc.get("created_by", "-")},
+                 *([{"label": "Keterangan", "value": f"{doc['barang_pt_lain']} barang milik badan usaha lain tidak ditampilkan"}]
+                   if doc.get("barang_pt_lain") else [])],   # G3-A — pencetak bekerja per PT (`opname_per_pt.untuk_cetak`)
         "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Produk"),
                     _col("sys", "Sistem", "num"), _col("count", "Fisik", "num"), _col("diff", "Selisih", "num")],
         "items": items, "notes": doc.get("notes"),
@@ -892,6 +894,11 @@ async def resolve_cycle_count(doc, db):
                        {"label": "Disetujui", "role": "Manager", "name": ""}],
         "_amount": 0,
     }
+
+
+async def _opname_untuk(session, user):
+    from services.opname_per_pt import untuk_cetak
+    return await untuk_cetak(session, user)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2221,7 +2228,10 @@ DOC_REGISTRY = {
                         "list_rows": _special_order_rows},
     "transfer":        {"label": "Surat Jalan Transfer","collection": "warehouse_transfers","module": "transfer",   "esignable": False, "resolver": resolve_transfer,
                         "list_rows": _transfer_list_rows},
-    "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count},
+    # G3-A — satu sesi memuat barang beberapa PT: izin lihatnya = layar opname (`aksi_lihat`), isinya disaring per pencetak
+    # (`untuk_pembaca`), sama dengan layarnya.
+    "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count,
+                        "aksi_lihat": "cycle_count", "untuk_pembaca": _opname_untuk},
     # ── GAP documents (ditambah 2026-07-21) ──────────────────────────────────
     "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
     # G1-E (SJ-1) — "Daftar Kemasan" tingkat SO dicabut: daftar roll kini lampiran tiap Surat Jalan per muatan dan tabel
