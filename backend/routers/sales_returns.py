@@ -10,7 +10,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, require_any_permission, audit, has_permission
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
-from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen, resolve_scope_ids
+from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen
 from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
                      ReturnInspectComplete, SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
@@ -18,7 +18,7 @@ from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisions
 # skema inspeksi (`schemas_inspection.py`), bukan disalin ke `schemas.py`.
 from schemas_inspection import ReturnComplaintInput, ReturnMilestoneInput
 from services import return_service, storage_service as storage
-from services.lingkup_gudang import wajib_barang_retur   # G3-A — petugas berlokasi: barangnya harus di gudangnya
+from services.lingkup_gudang import pt_pembaca, wajib_barang_retur   # G3-A — petugas berlokasi: barangnya harus di gudangnya
 from services import owner_scope   # G1-E — PT + cakupan pemilik (toko & pesanan sendiri) satu pintu
 from services import return_evidence_service as evidence      # L08 LN-080-T03
 from services import return_journey_service as journey        # L08 LN-081
@@ -1079,7 +1079,9 @@ async def return_chain(doc_id: str, request: Request) -> Dict[str, Any]:
     if akar:
         await owner_scope.pagari_dokumen(user, "sales_returns", akar)
     try:
-        return await _chain.chain(doc_id, viewer_entity_ids=resolve_scope_ids(ctx, "all"),   # PT penugasan pembaca
+        beli = await db.purchase_returns.find_one({"id": doc_id}, {"_id": 0})
+        return await _chain.chain(doc_id, viewer_entity_ids=await pt_pembaca(   # PT penugasan pembaca; G3-A: + gudangnya
+            ctx, ("sales_returns", akar), ("purchase_returns", beli)),
                                   cross_entity=bool(ctx.is_cross_entity))
     except _chain.ChainForbidden as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

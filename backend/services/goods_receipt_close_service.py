@@ -569,7 +569,9 @@ async def doc_variance(ctx: EntityContext, po_id: str = "", mko_id: str = "", st
         raise HTTPException(status_code=400, detail="Isi po_id atau mko_id.")
     key = {"lines.target.po_id": po_id} if po_id else {"lines.target.mko_id": mko_id}
     # PO / MKO-nya disebut: penerimaannya dibaca di PT penugasan, bukan hanya PT aktif.
-    flt = {"status": "closed", **key, "entity_id": {"$in": ctx.allowed_entity_ids}}
+    from services import location_scope   # G3-A — petugas gudang: kedatangan di gudang tempat kerjanya
+    flt = location_scope.narrow("goods_receipts", {"status": "closed", **key, "entity_id": {"$in": ctx.allowed_entity_ids}},
+                                getattr(ctx, "warehouse_ids", None))
     rows: List[Dict[str, Any]] = []
     for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", 1).to_list(500):
         res = {}

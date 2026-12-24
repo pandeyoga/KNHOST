@@ -781,6 +781,8 @@ async def rolls_without_cost(request: Request, limit: int = 50) -> Dict[str, Any
     q = {"acquired.via": {"$in": list(OPENING_COST_VIA)}, "status": {"$nin": ["sold", "retired", "consumed"]},
          "$or": [{"unit_cost": None}, {"unit_cost": {"$exists": False}}, {"cost_missing": True}],
          "owner_entity_id": {"$in": list(ctx.allowed_entity_ids or [])}}
+    from services import location_scope   # G3-A — petugas gudang: roll di gudang tempat kerjanya
+    q = location_scope.narrow("inventory_rolls", q, getattr(ctx, "warehouse_ids", None))
     total = await db.inventory_rolls.count_documents(q)
     rows = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,
                                              "length_remaining": 1, "unit": 1, "owner_entity_id": 1,

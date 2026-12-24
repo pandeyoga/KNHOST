@@ -170,6 +170,25 @@ async def wajib_barang_retur(ctx: Any, ret: Dict[str, Any], aksi: str, roll_id: 
         await wajib_di_gudang(ctx, tempat[0], aksi)
 
 
+def gudang_petugas(ctx: Any) -> Optional[List[str]]:
+    """Gudang pembatas untuk layanan yang menerima daftar PT dan daftar gudang terpisah: gudang tempat kerja akun yang
+    bekerja per gudang; `None` = tanpa batas (termasuk peran per PT, yang pagarnya PT)."""
+    return getattr(ctx, "warehouse_ids", None) if getattr(ctx, "lintas_pt_gudang", False) else None
+
+
+async def pt_pembaca(ctx: Any, *dokumen: Tuple[str, Optional[Dict[str, Any]]]) -> List[str]:
+    """PT yang isinya boleh dibaca akun ini pada tampilan yang merangkai beberapa dokumen, mis. rantai retur. `dokumen` =
+    (koleksi, isi) akarnya: menyangkut gudang tempat kerja petugas → semua PT; selain itu → PT penugasannya."""
+    ids = gudang_petugas(ctx)
+    if ids is None:
+        return list(ctx.allowed_entity_ids)
+    from services.location_scope import WAREHOUSE_FIELDS
+    for coll, doc in dokumen:
+        if doc and ({doc.get(k) for k in WAREHOUSE_FIELDS.get(coll, ())} & set(ids) or await terkait_gudang(ctx, coll, doc)):
+            return list(ctx.allowed_entity_ids)
+    return list(ctx.pt_tugas)
+
+
 # ─── Kabar (lonceng, dorongan HP, layar yang menyegarkan diri) ───────────────────────────────────────────────────────
 #: Layar tujuan kabar yang isinya pekerjaan gudang: petugas gudang menerimanya untuk PT mana pun, sepanjang gudangnya.
 LAYAR_KABAR = ("operations", "outbound", "inspections", "cs-rfid-gate", "logistics", "goods-receipts", "returns",

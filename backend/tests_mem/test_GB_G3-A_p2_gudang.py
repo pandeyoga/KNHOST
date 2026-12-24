@@ -317,6 +317,28 @@ async def test_kedatangan_barang_hanya_dicatat_di_gudangnya(klien, db, uji):
     assert (g["entity_id"], g["warehouse_id"]) == (CST, WH) and "9011" not in str(g)
 
 
+async def test_daftar_awal_hanya_pt_yang_dilayani_gudangnya(klien, db, uji):
+    """Pendaftaran awal: pemilik roll yang ditawarkan alat pindai dan yang diterima = PT yang dilayani gudang sesinya. Roll
+    lama yang memang sudah tercatat di gudang itu tetap bisa didaftarkan apa adanya."""
+    await db.cycle_count_sessions.insert_one({"id": "reg_gp2", "number": "DA-GP2", "name": "Daftar Awal GP2", "mode": "registration", "status": "running",
+                                              "warehouse_id": KHUSUS, "entity_id": "", "created_at": now_iso(),
+                                              "registration": {"epc_mode": "system", "bin_ids": [f"b_{KHUSUS}"], "rack_marks": {}}})
+    alat = _ok(await klien.post("/api/handheld/devices", headers=_h(uji, "admin"), json={
+        "name": "C72 GP2", "warehouse_id": KHUSUS, "code": "C72-GP2", "scope_level": "warehouse"}))
+    hh = {"Authorization": uji["petugas"]["Authorization"], "X-Device-Key": alat["api_key"]}
+    isi = _ok(await klien.get("/api/handheld/tasks/registration/reg_gp2/expected", headers=hh))["registration"]
+    assert [o["id"] for o in isi["owners"]] == [KANDA] and isi["default_owner"] == KANDA, isi
+    assert isi["owners"][0]["name"] not in ("", KANDA), "nama PT, bukan id"
+    baris = {"product_id": KAIN, "qty": 40.0, "unit": "meter", "bin_id": f"b_{KHUSUS}", "grade": "A"}
+    url = "/api/registration/sessions/reg_gp2/lines"
+    _menyebut(await klien.post(url, headers=_h(uji, "petugas"), json={**baris, "owner_entity_id": CST}), "Gudang usus", "Uji GP2T")
+    assert not await db.initial_registration_lines.count_documents({"session_id": "reg_gp2"})
+    assert _ok(await klien.post(url, headers=_h(uji, "petugas"), json={**baris, "owner_entity_id": KANDA}))["owner_entity_id"] == KANDA
+    await db.inventory_rolls.insert_one(_roll("r2_lama_khusus", CST, wh=KHUSUS, bin_id=f"b_{KHUSUS}"))
+    g = _ok(await klien.post(url, headers=_h(uji, "petugas"), json={**baris, "owner_entity_id": CST, "old_roll_no": "R2_LAMA_KHUSUS"}))
+    assert (g["matched_roll_id"], g["owner_entity_id"]) == ("r2_lama_khusus", CST)
+
+
 async def test_barang_pt_yang_dilayani_boleh_masuk(klien, db, uji):
     _ok(await klien.post("/api/wms/tasks", headers=_h(uji, "petugas"), json={
         "flow_type": "inbound", "product_id": KAIN, "quantity": 12.0, "warehouse_id": KHUSUS, "bin_id": f"b_{KHUSUS}", "batch": "B1", "lot": "L1",
@@ -457,6 +479,54 @@ async def test_lot_roll_dan_makloon_ikut_gudangnya(klien, db, uji):
                                             "from_warehouse_id": WH, "target_warehouse_id": WH, "created_at": now_iso()})
     assert (await klien.get(f"/api/makloon-wip/rantai/mko_gp2_{CST}", headers=_h(uji, "petugas"))).status_code == 200
     assert (await klien.get(f"/api/makloon-wip/rantai/mko_gp2_{KANDA}", headers=_h(uji, "luar"))).status_code == 404
+
+
+async def test_dokumen_yang_disebut_ikut_gudangnya(klien, db, uji):
+    """Daftar yang menyebut satu dokumen (label per PO, selisih terima per PO, daftar ambil, rantai retur, karung per SPK):
+    petugas gudangnya melihat barang PT mana pun, petugas gudang lain tidak."""
+    await db.purchase_orders.insert_one({"id": "po_gp2_lbl", "po_number": "PO-GP2-LBL", "entity_id": CST, "warehouse_id": WH, "status": "closed",
+                                         "supplier_id": "sup_gp2", "items": [], "created_at": now_iso()})
+    await db.inventory_rolls.insert_one({**_roll("r2_lbl", CST), "po_id": "po_gp2_lbl", "unit_cost": None, "base_unit_cost": None, "cost_missing": True,
+                                         "acquired": {"via": "initial"}, "bentuk": "karung", "weight_kg": 9.0, "bs_asal": {"ref_id": "mko_gp2_krg"}})
+    await db.goods_receipts.insert_one({"id": "grn_gp2_lbl", "number": "GRN-GP2-LBL", "entity_id": CST, "warehouse_id": WH, "status": "closed",
+                                        "closed_at": now_iso(), "partner_id": "sup_gp2", "partner_name": "Pemasok Pagar", "partner_type": "supplier", "lines": [
+                                            {"line_no": 1, "target": {"po_id": "po_gp2_lbl"}, "counted": {"qty": 5}, "decision": "accept"}]})
+    so = {"order_ids": [f"so_gp2_{CST}"]}
+    pintu = (("GET", "/api/rfid/labels?po_id=po_gp2_lbl", None, "R2_LBL"), ("GET", "/api/goods-receipts/doc-variance?po_id=po_gp2_lbl", None, "GRN-GP2-LBL"),
+             ("GET", "/api/inventory/rolls-without-cost?limit=200", None, "R2_LBL"), ("GET", "/api/bs/karung?mko_id=mko_gp2_krg", None, "R2_LBL"),
+             ("GET", f"/api/returns/chain/rt_gp2_{CST}", None, f"RT-GP2-{CST}"),
+             ("POST", "/api/logistics/trip/picking-list", so, f"SO-GP2-{CST}"), ("POST", "/api/logistics/trip/check", so, f"SO-GP2-{CST}"))
+    for cara, url, isi, tanda in pintu:
+        r = await klien.request(cara, url, headers=_h(uji, "petugas"), json=isi)
+        assert r.status_code == 200 and tanda in r.text, (url, r.status_code, r.text[:300])
+        for siapa in ("luar", "kosong"):
+            r = await klien.request(cara, url, headers=_h(uji, siapa), json=isi)
+            assert r.status_code in (200, 403, 404) and tanda not in r.text, (siapa, url, r.status_code, r.text[:300])
+
+
+async def test_tahan_stok_dan_karung_hanya_di_gudangnya(klien, db, uji):
+    from services.roll_service import rebuild_balance
+    await db.products.insert_one({"id": "prod_gp2_h", "sku": "GP2-H", "name": "Kain Tahan", "base_unit": "meter", "unit": "meter", "status": "active",
+                                  "active": True, "is_active": True})
+    await db.inventory_rolls.insert_one({**_roll("r2_tahan", CST), "product_id": "prod_gp2_h"})
+    await rebuild_balance("prod_gp2_h", WH, CST)
+    isi = {"product_id": "prod_gp2_h", "warehouse_id": WH, "owner_entity_id": CST, "quantity": 40.0}
+
+    async def status():
+        return (await db.inventory_rolls.find_one({"id": "r2_tahan"}))["status"]
+    for mulai, selesai, kunci, saat in (("/api/stock/hold", "/api/stock/hold/{}/release", "hold_id", "hold"),
+                                        ("/api/stock/wip/start", "/api/stock/wip/{}/complete", "wip_id", "wip")):
+        r = await klien.post(mulai, headers=_h(uji, "luar"), json=isi)
+        assert r.status_code == 403 and await status() == "available", r.text[:300]
+        ref = _ok(await klien.post(mulai, headers=_h(uji, "petugas"), json=isi))[kunci]
+        assert await status() == saat
+        r = await klien.post(selesai.format(ref), headers=_h(uji, "luar"))
+        assert r.status_code == 403 and await status() == saat, r.text[:300]
+        _ok(await klien.post(selesai.format(ref), headers=_h(uji, "petugas")))
+        assert await status() == "available"
+    r = await klien.post("/api/bs/karung", headers=_h(uji, "luar"), json={"sumber": "stok_awal", "entity_id": KANDA, "warehouse_id": WH,
+                                                                             "karung": [{"product_id": KAIN, "berat_kg": 5}], "kunci": "gp2-krg"})
+    assert r.status_code == 403, r.text[:300]
 
 
 def test_dokumen_dibaca_beserta_kolom_pagarnya():
