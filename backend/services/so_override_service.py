@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
 from db import db
-from core_utils import now_iso, new_id, safe_doc
+from core_utils import now_iso, safe_doc
 from services import amendment_service as amd_svc
 from services import so_approvals
 from services.config_service import compute_order_pricing

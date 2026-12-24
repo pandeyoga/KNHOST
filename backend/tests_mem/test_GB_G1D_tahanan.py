@@ -10,11 +10,11 @@ datang khusus pesanan ini → ditahan 50. Kurang jadi 25 → roll 30 cukup, yang
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 import pytest
 
-from test_GB_G1D_lot import SETUJU, KSC, _kain, _masuk, _pegang, _pesan, _so, _toko
+from test_GB_G1D_lot import KSC, _kain, _masuk, _pegang, _so, _toko
 
 pytestmark = pytest.mark.anyio
 PELAKU = {"id": "u", "name": "Uji", "role": "admin"}
