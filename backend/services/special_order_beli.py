@@ -149,9 +149,20 @@ async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, 
         sebutan = n["description"] or n["product_sku"]
         peringatan += [f"{sebutan}: {w}" for w in ful._warnings(   # noqa: SLF001 — kalimat yang sama dengan panel pemenuhan
             {**n, "supplier_name": supplier.get("name", ""), "revalidation": uji, "active_docs": [doc], "state": {"eta_warning": telat}})]
-    for od_id in ids:
-        await samakan_biaya(od_id, actor)
+    await sesudah_po_berubah(ids, actor)
     return peringatan
+
+
+async def sesudah_po_berubah(od_ids: Iterable[str], actor: Dict[str, Any]) -> None:
+    """PO sebuah pesanan khusus lahir, berkurang, atau batal → biayanya mengikuti, dan barang yang ditunggu pesanan
+    penjualannya terikat ke kedatangan yang berlaku (G5-C: dulu tetap "perkiraan" sampai pesanannya disimpan lagi)."""
+    from services import alokasi_pesanan as ap
+    for od_id in dict.fromkeys(od_ids):
+        await samakan_biaya(od_id, actor)
+        od = await db.special_orders.find_one({"id": od_id}, {"_id": 0, "linked_sales_order_id": 1}) or {}
+        so = await db.sales_orders.find_one({"id": od["linked_sales_order_id"]}, {"_id": 0}) if od.get("linked_sales_order_id") else None
+        if so:
+            await ap.ikat_kedatangan(so)
 
 
 # ─── Biaya beli ──────────────────────────────────────────────────────────────

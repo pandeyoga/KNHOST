@@ -111,6 +111,25 @@ async def test_po_batal_lalu_dimenangkan_lewat_penawaran(klien, kepala_admin, db
     assert any(rfq["rfq_number"] in w and "bukan pemenang" in w for w in n["warnings"])
 
 
+async def test_barang_yang_ditunggu_langsung_terikat_ke_po(klien, kepala_admin, db, d):  # noqa: F811
+    """Titipan G5-C: PO yang lahir sesudah pesanan penjualannya disimpan tidak lagi tertulis "perkiraan"."""
+    od, v, pr = await _pr_manual(klien, kepala_admin, db, d)
+    so = uid("so")
+    await db.sales_orders.insert_one({"id": so, "number": so, "entity_id": KSC, "status": "waiting_stock", "has_backorder": True,
+                                      "items": [{"product_id": v, "quantity": 100, "unit": "yard", "special_order_price": True}],
+                                      "backorders": [{"id": uid("bo"), "product_id": v, "backorder_qty": 100.0, "status": "waiting"}],
+                                      "created_at": "2026-12-01T00:00:00+00:00"})
+    await db.special_orders.update_one({"id": od["id"]}, {"$set": {"linked_sales_order_id": so}})
+
+    async def terikat():
+        b = (await db.sales_orders.find_one({"id": so}))["backorders"][0]
+        return [(k["doc_id"], k["qty"]) for k in b.get("kedatangan") or []]
+    po = await _beli(klien, kepala_admin, d, pr)
+    assert await terikat() == [(po["id"], 100)]
+    assert (await ubah_jumlah_po(klien, kepala_admin, po, 60)).status_code == 200
+    assert await terikat() == [(po["id"], 60)]
+
+
 async def test_tahap_kirim_selesai_saat_pesanan_dikirim(db, d):  # noqa: F811
     """Dulu tahap Kirim menunggu "Selesai" (pelanggan menerima), jadi pesanan yang sudah dikirim terbaca terlambat."""
     from services import special_order_perkiraan as svc

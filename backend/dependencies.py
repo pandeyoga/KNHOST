@@ -297,4 +297,4 @@ async def audit(
         pass
     # G2-B — jaring catatan kejadian dokumen: dokumen baru + status yang ditulis di luar pintunya (di latar, tidak melempar).
     from services.doc_events import sesudah_audit
-    sesudah_audit(entity_type, entity_id)
+    sesudah_audit(entity_type, entity_id, clean_before, clean_after, actor)

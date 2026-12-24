@@ -159,7 +159,8 @@ test("P4: tanpa izin → tanpa tombol", async () => {
 test("uji pakai T6: sesudah Simpan perubahan berhasil, kartu roll di atas langsung memuat qty baru (sebelum Selesai)", async () => {
   const TERSEDIA = { ...INFO, roll: { ...INFO.roll, status: "available", status_label: "Tersedia" } };
   let n = 0;
-  mockGet.mockImplementation(() => {
+  mockGet.mockImplementation((url) => {
+    if (!/roll_1/.test(url)) return Promise.resolve({ data: [] });           // daftar printer untuk label barunya
     n += 1;
     return Promise.resolve({ data: n === 1 ? TERSEDIA : { ...TERSEDIA, roll: { ...TERSEDIA.roll, length_remaining: 27.5 },
       expected: { ...TERSEDIA.expected, length_remaining: 27.5 } } });

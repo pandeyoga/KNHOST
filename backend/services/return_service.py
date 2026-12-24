@@ -12,6 +12,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from db import db
+from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, rupiah, next_doc_number
 from services.book_date import tanggal_buku
@@ -2008,7 +2009,7 @@ async def settle_return(return_id: str, actor: str, outcome: str,
     update["settlement_pending"] = None
     _fin = _saga.finish_set(update)
     _fin["$push"] = {"status_history": _srt.history_entry(target, actor, notes, "settle")}
-    await db.sales_returns.update_one({"id": return_id}, _fin)
+    await pintu_status.tulis("sales_returns", {"id": return_id}, _fin, aktor=actor, catatan=notes)
     ret = await db.sales_returns.find_one({"id": return_id})
     ret.pop("_id", None)
     return ret
@@ -2136,10 +2137,10 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         await _aas.reverse(source_id=_cn["id"], date=now, actor=actor,
                            reason=f"nota kredit {_cn.get('number', '')} dibatalkan · {reason}",
                            order_id=ret["order_id"])
-    await db.credit_notes.update_many(
+    await pintu_status.tulis_banyak("credit_notes",
         {"return_id": return_id, "status": {"$ne": "void"}},
         {"$set": {"status": "void", "reversed": True, "reversed_at": now,
-                  "reversal_reason": reason, "updated_at": now}})
+                  "reversal_reason": reason, "updated_at": now}}, aktor=actor, catatan=reason)
 
     # f) Retur → cancelled + metadata reversal (append-only).
     st.assert_transition(status, st.CANCELLED)
@@ -2150,7 +2151,7 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
     }
     _fin = _saga.finish_set(update)
     _fin["$push"] = {"status_history": _srt.history_entry(st.CANCELLED, actor, reason, "reverse_settlement")}
-    await db.sales_returns.update_one({"id": return_id}, _fin)
+    await pintu_status.tulis("sales_returns", {"id": return_id}, _fin, aktor=actor, catatan=reason)
     ret = await db.sales_returns.find_one({"id": return_id})
     ret.pop("_id", None)
     ret["_reversal_summary"] = {"reversal_jes": len(rev_jes), "rolls_removed": len(rolls),
