@@ -47,12 +47,12 @@ export default function IntercoPaymentSchedule({ selectedEntity, entities = [] }
   const [err, setErr] = useState("");
   const load = () => axios.get(`${API}/interco/payment-schedule`).then((r) => setData(r.data)).catch((e) => setErr(errText(e)));
   useEffect(() => { load(); }, []);
-  if (err) return <p className="text-sm text-[#C62828]" data-testid="interco-schedule-error">{err}</p>;
-  if (!data) return <div className="h-24 rounded-xl bg-[#F5F5F7] animate-pulse" />;
+  if (err) return <p className="text-fs-13 text-kn-danger-text" data-testid="interco-schedule-error">{err}</p>;
+  if (!data) return <div className="h-24 rounded-xl bg-kn-neutral-soft animate-pulse" />;
   const pending = data.cutoff_status !== "configured";
   return (
     <div data-testid="interco-schedule-panel" className="space-y-4">
-      <div className={`rounded-xl border p-3 text-[12.5px] flex gap-2 ${pending ? "border-[#F5E0C3] bg-[#FDF6EC] text-[#8A4B08]" : "border-[#BFE3CC] bg-[#F2FBF5] text-[#1B7F4B]"}`}
+      <div className={`rounded-xl border p-3 text-fs-13 flex gap-2 ${pending ? "border-kn-divider bg-kn-warning-soft text-kn-warning-text" : "border-kn-divider bg-kn-neutral-soft text-kn-success-text"}`}
            data-testid="interco-cutoff-status">
         <Info size={15} className="shrink-0 mt-0.5" />
         <div>
@@ -64,28 +64,28 @@ export default function IntercoPaymentSchedule({ selectedEntity, entities = [] }
             saling hapus antar tagihan <b>{data.netting === "allowed" ? "diizinkan" : "dinonaktifkan"}</b>. Saldo setiap PT dihitung sendiri-sendiri.
           </p>
           {/* G1-31 — dasar angka disebut: sisa per dokumen terbuka (nilai − pelunasan − retur); umur = sejak tanggal dokumen. */}
-          <p className="mt-1 text-[11.5px] opacity-80" data-testid="interco-schedule-basis">Sisa = nilai dokumen − pelunasan − retur, per dokumen yang sudah dikonfirmasi (draf tidak dihitung). Umur dihitung dari tanggal dokumen.</p>
+          <p className="mt-1 text-fs-12 opacity-80" data-testid="interco-schedule-basis">Sisa = nilai dokumen − pelunasan − retur, per dokumen yang sudah dikonfirmasi (draf tidak dihitung). Umur dihitung dari tanggal dokumen.</p>
           {/* Keputusan pemilik K-07 (26 Okt) — jadwal ini RINCIAN per dokumen (bruto); angka utama = posisi bersih. */}
-          <p className="mt-1 text-[11.5px] font-semibold" data-testid="interco-schedule-detail-label">Rincian per dokumen (bruto, sebelum netting dua arah). Angka utama utang antar-PT = posisi bersih di tab Saldo Antar-PT &amp; kartu ringkasan.</p>
+          <p className="mt-1 text-fs-12 font-semibold" data-testid="interco-schedule-detail-label">Rincian per dokumen (bruto, sebelum netting dua arah). Angka utama utang antar-PT = posisi bersih di tab Saldo Antar-PT &amp; kartu ringkasan.</p>
         </div>
       </div>
       <PaymentRules selectedEntity={selectedEntity} entities={entities} onChanged={load} />
       <div className="flex flex-wrap gap-2">
         {data.pairs.map((p) => (
-          <div key={`${p.payer_entity_id}>${p.payee_entity_id}`} className="rounded-lg border border-[#E5E5EA] bg-white px-3 py-2 text-[12px]"
+          <div key={`${p.payer_entity_id}>${p.payee_entity_id}`} className="rounded-lg border border-kn-divider bg-white px-3 py-2 text-fs-12"
                data-testid={`interco-pair-${p.payer_entity_id}-${p.payee_entity_id}`}>
             <b>{p.payer_entity_name}</b> → {p.payee_entity_name}: {p.count} transaksi · {rp(p.remaining)}
           </div>
         ))}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-[#E5E5EA] bg-white">
-        <table className="min-w-full text-[12.5px]">
-          <thead className="bg-[#F7F7F9] text-left text-[#3A3A3C]">
+      <div className="overflow-x-auto rounded-xl border border-kn-divider bg-white">
+        <table className="min-w-full text-fs-13">
+          <thead className="bg-kn-neutral-soft text-left text-kn-neutral">
             <tr>{["No. (PT pembayar)", "Pembayar → Penerima", "Status", "Diterima", "Ditagih", "Sisa (bayar penuh)", "Umur dokumen", "Periode bayar"].map((h) => <th key={h} className="px-3 py-2 font-semibold whitespace-nowrap">{h}</th>)}</tr>
           </thead>
           <tbody>
             {data.rows.map((r) => (
-              <tr key={r.interco_id} className="border-t border-[#F0F0F3]" data-testid={`interco-schedule-row-${r.interco_id}`}>
+              <tr key={r.interco_id} className="border-t border-kn-divider" data-testid={`interco-schedule-row-${r.interco_id}`}>
                 {/* G1-31 — utang dibaca dari sisi PT pembayar: nomor dokumen pembayar (KSC/IC-…), nomor penjual di tooltip. */}
                 <td className="px-3 py-2 font-mono whitespace-nowrap" title={r.counterpart_number ? `Nomor PT penerima: ${r.number}` : undefined}>{r.counterpart_number || r.number}</td>
                 <td className="px-3 py-2">{r.payer_entity_name} → {r.payee_entity_name}</td>
@@ -96,11 +96,11 @@ export default function IntercoPaymentSchedule({ selectedEntity, entities = [] }
                 <td className="px-3 py-2 tabular-nums">{r.age_days ?? "—"} hari</td>
                 <td className="px-3 py-2" data-testid={`interco-schedule-period-${r.interco_id}`}>
                   {r.period ? <span className="inline-flex items-center gap-1"><CalendarClock size={12} /> {formatDate(r.pay_date)}</span>
-                            : <span className="text-[#B45309]">Menunggu pengaturan cutoff</span>}
+                            : <span className="text-kn-warning-text">Menunggu pengaturan cutoff</span>}
                 </td>
               </tr>
             ))}
-            {!data.rows.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-[#8E8E93]">Tidak ada utang antar-PT terbuka.</td></tr>}
+            {!data.rows.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-kn-text-2">Tidak ada utang antar-PT terbuka.</td></tr>}
           </tbody>
         </table>
       </div>

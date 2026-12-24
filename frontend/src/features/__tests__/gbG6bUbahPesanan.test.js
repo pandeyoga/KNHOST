@@ -1,6 +1,6 @@
 // G6-B (keputusan pemilik 6) — satu pintu "Permintaan perubahan" pesanan, dipakai komputer dan HP:
 //  * ganti warna, hapus, dan tambah barang dikirim dalam bentuk yang dibaca server; hanya yang berubah yang dikirim;
-//  * barang yang dipegang di kota lain: pilihan lepas/pegang tampil bersama dampaknya dan pilihannya ikut dikirim;
+//  * barang yang dipegang di kota lain: pilihan lepas/pegang tampil bersama dampaknya dan pilihannya ikut dikirim (ambil sendiri: `gbG1dGantiKota`);
 //  * barang sudah disiapkan → sebab dan saran, tanpa isian; sebagian → hanya harga dan diskon;
 //  * penyetuju membaca dampak yang sama dengan pengusul, dan bukti dibuka di halaman yang sama;
 //  * riwayat di rincian pesanan dibuka sebagai jendela.
@@ -72,7 +72,7 @@ const KONTEKS = { mode: "semua", blocked: null, pending: null, value_locked_reas
   variants: { p1: [{ id: "p3", name: "Katun Biru", color: "Biru", price: 10000 }] },
   can: { terms: false, loosen_term: false, price: true, line_discount: false, order_discount: false } };
 const DAMPAK = { lines: [], changes: [], before: { grand_total: 1000 }, after: { grand_total: 1200 }, impact: { delta: 200 }, requires_approval: true,
-  approvers: ["Manajer", "Admin"], changes_value: true, stock: { lines: [], warnings: [] }, payment: { paid: 0 }, invoice: null, pending: null };
+  approvers: ["Manajer", "Admin"], changes_value: true, stock: { lines: [] }, payment: { paid: 0 }, invoice: null, pending: null };
 const layani = (ctx, dampak = DAMPAK) => {
   mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/change-context") ? ctx : [] }));
   mockPost.mockResolvedValue({ data: dampak });
@@ -105,25 +105,25 @@ test("ganti warna, hapus, dan tambah barang: hanya yang berubah yang dikirim, ba
   expect(q("ubah-kirim").disabled).toBe(true);
 });
 
-test("ambil sendiri di kota lain: barang yang dipegang disebut, pengguna memilih, pilihannya ikut dikirim", async () => {
+test("alamat ke kota lain: barang yang dipegang disebut, pengguna memilih lepas atau pegang, pilihannya ikut dikirim", async () => {
   const kota = (choice) => ({ ...DAMPAK, requires_approval: false, changes_value: false, impact: { delta: 0 }, approvers: [],
-    changes: [{ field: "fulfillment_method", label: "Cara kirim", from: "Dikirim", to: "Ambil sendiri" }],
-    stock: { warnings: [], lines: [{ product_id: "p1", product_name: "Katun Merah", unit: "meter", held_after: 100, released: 60, reserved_more: 60, waiting: 0 }],
-      other_city: { city: "Jakarta", can_release: true, choice, lines: [{ product_id: "p1", product_name: "Katun Merah", unit: "meter", quantity: 60, cities: ["Bandung"] }] } } });
-  layani(KONTEKS, kota("lepas"));
-  await mount(<PermintaanPerubahan order={ORDER} onClose={() => {}} />);
-  await isi("ubah-cara-kirim", "ambil");
+    changes: [{ field: "fulfillment_method", label: "Cara kirim", from: "Ambil sendiri", to: "Dikirim" }],
+    stock: { lines: [{ product_id: "p1", product_name: "Katun Merah", unit: "meter", held_after: 100, released: 60, reserved_more: 60, waiting: 0 }],
+      other_city: { city: "Jakarta", can_choose: true, pickup: false, choice, lines: [{ product_id: "p1", product_name: "Katun Merah", unit: "meter", quantity: 60, cities: ["Bandung"] }] } } });
+  layani(KONTEKS, kota("pegang"));
+  await mount(<PermintaanPerubahan order={{ ...ORDER, fulfillment_method: "ambil" }} onClose={() => {}} />);
+  await isi("ubah-cara-kirim", "kirim");
   await tunggu();
-  expect(terkirim()).toEqual(expect.objectContaining({ header: { fulfillment_method: "ambil" }, other_city_rolls: "" }));
+  expect(terkirim()).toEqual(expect.objectContaining({ header: { fulfillment_method: "kirim" }, other_city_rolls: "" }));
   expect(q("dampak-kota-lain").textContent).toContain("Katun Merah 60 meter di Bandung");
-  expect(q("dampak-kota-pilih").value).toBe("lepas");
+  expect(q("dampak-kota-pilih").value).toBe("pegang");
   expect(q("ubah-dampak-stok").textContent).toContain("60 meter dilepas, 60 meter dicadangkan");
   expect(q("ubah-dampak-persetujuan").textContent).toContain("langsung berlaku");
   expect(q("ubah-kirim").textContent).toBe("Simpan perubahan");
-  await isi("dampak-kota-pilih", "pegang");
+  await isi("dampak-kota-pilih", "lepas");
   expect(q("ubah-kirim").disabled).toBe(true);                // dampak lama tidak boleh dipakai untuk pilihan baru
   await tunggu();
-  expect(terkirim().other_city_rolls).toBe("pegang");
+  expect(terkirim().other_city_rolls).toBe("lepas");
 });
 
 test("barang sudah disiapkan: sebab dan saran tampil, tanpa isian; hanya harga → jumlah, ganti, dan hapus tidak ditawarkan", async () => {

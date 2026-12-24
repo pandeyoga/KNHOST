@@ -73,13 +73,13 @@ export default function DecisionModal({ cb, exception, meta, onClose, onSaved, o
         <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cb-decision-error" />
       )}
 
-      <div className="rounded-lg border border-[#FFE0B2] bg-[#FFFBF3] px-3 py-2"
+      <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft px-3 py-2"
         data-testid="cb-decision-detail">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#8C4A00]">
+        <p className="text-fs-12 font-bold text-kn-warning-text">
           {EXCEPTION_TYPE_LABEL[exception?.type] || "Selisih 3-way"}
         </p>
-        <p className="mt-1 text-[12px] text-[#1C1C1E]">{exception?.detail}</p>
-        <p className="mt-1 text-[11px] text-[#8C4A00]">
+        <p className="mt-1 text-fs-12 text-kn-text">{exception?.detail}</p>
+        <p className="mt-1 text-fs-12 text-kn-warning-text">
           Nilai selisih <b>{formatCurrency(exception?.amount)}</b>
           {exception?.variance_percent ? ` · ${exception.variance_percent}% dari acuan` : ""}
         </p>
@@ -87,11 +87,11 @@ export default function DecisionModal({ cb, exception, meta, onClose, onSaved, o
 
       <div className="mt-3 space-y-3">
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Tindakan</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Tindakan</label>
           <KNSelect data-testid="cb-decision-action" value={action} onValueChange={setAction}
             options={actions.map((a) => ({ value: a.action, label: a.label }))} className="field" />
           {spec && (
-            <p className="mt-1 flex items-start gap-1 rounded-md bg-[#F2F7FF] px-2 py-1.5 text-[11px] text-[#1C1C1E]">
+            <p className="mt-1 flex items-start gap-1 rounded-md bg-kn-neutral-soft px-2 py-1.5 text-fs-12 text-kn-text">
               <Info size={11} className="mt-[2px] shrink-0" /> {spec.help}
             </p>
           )}
@@ -99,22 +99,22 @@ export default function DecisionModal({ cb, exception, meta, onClose, onSaved, o
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Alasan berlabel (wajib)
             </label>
             <KNSelect data-testid="cb-decision-reason" value={reason} onValueChange={setReason}
               options={reasonOptions} className="field" placeholder="Pilih alasan" />
-            <p className="mt-1 text-[10px] text-[#8E8E93]">
+            <p className="mt-1 text-fs-12 text-kn-text-2">
               Keputusan atas uang harus berlabel supaya bisa dibaca auditor.
             </p>
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Nominal {action === "deduct" ? "yang dipotong" : "selisih"} (Rp)
             </label>
             <MoneyInput testId="cb-decision-amount" className="input-field w-full" value={amount} disabled={action === "dispute"} onChange={(v) => setAmount(v)} />
             {action === "deduct" && (
-              <p className="mt-1 text-[10px] text-[#B26A00]">
+              <p className="mt-1 text-fs-12 text-kn-warning-text">
                 Sistem otomatis membuat potongan “Selisih 3-way match” berikut jurnalnya.
               </p>
             )}
@@ -122,14 +122,14 @@ export default function DecisionModal({ cb, exception, meta, onClose, onSaved, o
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Catatan</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Catatan</label>
           <textarea data-testid="cb-decision-note" className="textarea w-full" rows={2}
             value={note} onChange={(e) => setNote(e.target.value)}
             placeholder="Mis. sudah dikonfirmasi lewat telepon dengan Bu Sri tanggal 12." />
         </div>
 
         {action === "dispute" && (
-          <p className="rounded-md bg-[#FDE2E2] px-2 py-1.5 text-[11px] text-[#9B1C1C]">
+          <p className="rounded-md bg-kn-danger-soft px-2 py-1.5 text-fs-12 text-kn-danger-text">
             Kontrabon akan berpindah ke status <b>Sengketa</b> dan tertahan sampai supplier
             mengoreksi fakturnya. Setelah dikoreksi, kontrabon bisa diajukan ulang.
           </p>

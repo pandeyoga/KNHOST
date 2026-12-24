@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
-import { Wallet, Plus, ArrowDownCircle, ArrowUpCircle, Ban, X, Building2 } from "lucide-react";
+import { Plus, RefreshCw, Wallet } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import { usePagedList } from "../../hooks/usePagedList";
 import PaginationBar from "../../components/PaginationBar";
-import { SearchBox } from "../../components/ListControls";
+import Button, { IconButton } from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 import FormModal from "../../components/FormModal";
 import { askReason } from "../../services/confirmService";
 import { notifySuccess } from "../../utils/feedback";
@@ -33,6 +39,7 @@ import { bacaBatas, butuhPersetujuan, catatanBatasBiaya } from "../finance/casho
 import { jenisKasRekening, judulJenisKas } from "../finance/jenisKas";   // Kas & Bank 3 — label jenis kas (+ kas kasir)
 import BuktiKasView from "../finance/buktikas/BuktiKasView";   // G5-C (BK-1) — bagian Bukti kas
 import BuktiKasModal from "../finance/buktikas/BuktiKasModal";
+import { Angka } from "../finance/tabelUang";
 
 /**
  * CashManagementView (Fase 3 — Pengelolaan Kas).
@@ -48,6 +55,9 @@ import BuktiKasModal from "../finance/buktikas/BuktiKasModal";
  * kategori di server) dengan "Menampilkan a–b dari N transaksi"; dulu ≤ 500 baris dimuat lalu dipotong diam-diam.
  * Lencana tab dari `summary.counts` (jumlah di server, bukan baris yang termuat). Tombol Catat mati di mode Semua PT.
  * Tanggal lewat `formatDate` (WIB).
+ *
+ * G7-L4 — kartu saldo = saringan jenis kas, satu bilah saringan, satu baris per transaksi dengan nama rekeningnya. Jurnal,
+ * bukti kas, dan anulir ada di jendela rincian (klik baris).
  *
  * Kas & Bank 2 (Tugas 4, C5/C6) — kategori Pembelian & Gaji ditutup untuk kas manual baru (`cashCategories`, label lama
  * tetap). Kas KELUAR di atas batas PT (`GET /cash-out-requests/batas`, kontrol `kontrol.kas_keluar_manual`) = PENGAJUAN:
@@ -77,9 +87,12 @@ export const CASH_CSV_COLUMNS = [
   { key: "description", header: "Keterangan" },
   { header: "Kategori", get: (t) => categoryLabel(t.category) },
   { header: "Jenis kas", get: (t) => judulJenisKas(t.cash_type) },
+  { key: "account_name", header: "Rekening" },
   { header: "Arah", get: (t) => (t.direction === "in" ? "Masuk" : "Keluar") },
   { key: "amount", header: "Nominal", type: "num" },
 ];
+
+const TEKS_BANTU_KAS = "Saldo di kartu = saldo awal rekening ditambah transaksi kas yang tercatat (masuk dikurangi keluar). Angka utama Kas & Bank di Rekening & Saldo diambil dari buku besar, jadi bisa berbeda bila ada jurnal kas manual.";
 
 export const REF_LABEL = {
   ar_receipt: "kwitansi piutang", customer_advance: "uang muka pelanggan", sales_return: "retur penjualan",
@@ -141,6 +154,7 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
   const [saving, setSaving] = useState(false);
   const [accState, setAccState] = useState("memuat");
   const [voidingId, setVoidingId] = useState("");
+  const [rinci, setRinci] = useState(null);       // baris kas yang rinciannya dibuka
   const [journal, setJournal] = useState(null);   // jurnal kas yang sedang dibuka (`GET /gl/journal/{id}`)
   const [buktiKas, setBuktiKas] = useState("");   // G5-C — id kas yang bukti kasnya sedang dibuka
   const [buktiKey, setBuktiKey] = useState(0);
@@ -275,25 +289,24 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
     // Tetap kas manual (anulir di sini).
     if (t.ref_type === "manual" && t.cash_out_request_number) {
       return (
-        <p className="text-fs-12 text-kn-text-2" data-testid={`cash-source-row-${t.id}`}>
+        <span data-testid={`cash-source-row-${t.id}`}>
           Dari pengajuan{" "}
           <DocLink docType="cash_out_request" docId={t.ref_id} number={t.cash_out_request_number} entityId={t.entity_id}
             perms={currentUser?.permissions} testId={`cash-request-${t.id}`} />
-        </p>
+        </span>
       );
     }
     const text = derivedFrom(t);
     if (!text) return null;
     const docType = CASH_REF_DOC[t.ref_type];
     return (
-      <p className="text-fs-12 text-kn-text-2" data-testid={`cash-source-row-${t.id}`}>
-        Sumber:{" "}
+      <span data-testid={`cash-source-row-${t.id}`} title={text}>
         {docType && previewFor(docType) ? (
           <DocLink docType={docType} docId={t.ref_id} number={t.ref_number || t.fund_transfer_number || t.cash_count_number || text}
             entityId={t.source_entity_id ? t.source_entity_id : t.entity_id}
             perms={currentUser?.permissions} testId={`cash-source-${t.id}`}>{text}</DocLink>
         ) : <span data-testid={`cash-source-${t.id}-text`}>{text}</span>}
-      </p>
+      </span>
     );
   };
 
@@ -317,6 +330,7 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
       testId: "cash-void-modal",
     });
     if (reason === null) return;
+    setRinci(null);
     setVoidingId(t.id);
     try {
       await voidIntent.send({ id: t.id, aksi: "void", reason },
@@ -342,16 +356,13 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
   const rekeningKasir = rekening.filter((a) => a?.account_type === "cash" && jenisKasRekening(a) === "kas_kasir");
   const pakaiKasir = rekeningKasir.length > 0 || Number(cashCount("kas_kasir")) > 0;
   const bisaCatatKasir = rekeningKasir.some((a) => a.is_active !== false && a.status !== "inactive");
-  const jumlahKartu = 2 + (pakaiKasir ? 1 : 0) + (showPerEntity ? 1 : 0);
   const JENIS_FORM = [{ value: "kas_kecil", label: "Kas Kecil (tunai)" },
     ...(bisaCatatKasir || form.cash_type === "kas_kasir" ? [{ value: "kas_kasir", label: "Kas Kasir (tunai pelanggan)" }] : []),
     { value: "kas_besar", label: "Kas Besar / Bank (transfer)" }];
-  const TAB_JENIS = [{ k: "all", l: "Semua" }, { k: "kas_kecil", l: "Kas Kecil" },
+  const TAB_JENIS = [{ k: "all", l: "Semua kas" }, { k: "kas_kecil", l: "Kas Kecil" },
     ...(pakaiKasir ? [{ k: "kas_kasir", l: "Kas Kasir" }] : []), { k: "kas_besar", l: "Kas Besar" }];
   // Pindah ke PT tanpa kas kasir saat tab Kas Kasir terpilih → kembali ke Semua (tab-nya tidak ada lagi).
   useEffect(() => { if (!pakaiKasir && filter === "kas_kasir") setFilter("all"); }, [pakaiKasir, filter]);
-  // PK-42 (UX-18) — satu pemformat tanggal WIB bersama ("23 Okt 2026").
-  const fmtDate = (s) => formatDate(s);
   const txns = paged.items;
   // PK-44 (IA-04) — tautan dokumen: transaksi kas tidak punya panel rincian → dicari lewat kotak cari SERVER (nomornya;
   // halaman yang dimuat tidak harus memuatnya) lalu barisnya disorot. Tidak ada → "Dokumen … tidak ditemukan di PT ini."
@@ -372,9 +383,13 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
     return true;
   }, onClearFocus);
 
+  const kartu = (k, label, d, testId) => ({ label, value: formatCurrency(d?.balance), testId, active: filter === k,
+    hint: `masuk ${formatCurrency(d?.in)} · keluar ${formatCurrency(d?.out)}`, onClick: () => setFilter(filter === k ? "all" : k) });
+
   return (
-    <div data-testid="cash-management-view">
-      {notice && <div className="notice-bar success" data-testid="cash-notice"><span>{notice}</span><button onClick={() => setNotice("")}><X size={13} /></button></div>}
+    <div className="[&>.kn-metrics]:mb-3" data-testid="cash-management-view">
+      <PageHeader icon={Wallet} title={<span data-testid="cash-title">Transaksi Kas</span>} help={TEKS_BANTU_KAS} testId="cash-header" />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="cash-notice" />
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="cash-error" />
       <ErrorNotice message={journalErr} onDismiss={() => setJournalErr("")} testId="cash-journal-error" />
       <ErrorNotice message={loadError} onRetry={reloadAll} onDismiss={() => setLoadError("")} testId="cash-load-error" />
@@ -401,73 +416,25 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
         </div>
       )}
 
-      {/* K-02 (26 Okt) — label sumber: kartu di layar ini = catatan transaksi kas; angka utama "Kas & Bank" = buku besar. */}
-      <p className="mb-1.5 text-[11px] text-[#6B6B73]" data-testid="cash-source-label">
-        Saldo di kartu ini = saldo awal rekening + transaksi kas yang tercatat (masuk − keluar). Angka utama &ldquo;Kas &amp;
-        Bank&rdquo; = saldo buku besar akun kas &amp; bank (Rekening &amp; Saldo, Dasbor Keuangan) — bisa berbeda karena jurnal
-        kas manual di buku besar.
-      </p>
-      {/* Summary cards — Fase 3 · P4 (D-13 B): kartu "Kas Kecil per Entitas" hanya bila ADA lebih dari satu PT di
-          datanya. Dengan satu PT (atau header memilih satu PT) isinya = kartu "Kas Kecil" → angka ganda, disembunyikan. */}
-      <div className={`grid gap-3 sm:grid-cols-2 mb-3 ${jumlahKartu >= 4 ? "lg:grid-cols-4" : jumlahKartu === 3 ? "lg:grid-cols-3" : ""}`.trim()}>
-        <SummaryCard testId="cash-besar-card" title="Kas Besar / Bank"
-          sub={scoped ? entityName(selectedEntity) : "Semua PT"}
-          balance={summary.kas_besar?.balance} inAmt={summary.kas_besar?.in} outAmt={summary.kas_besar?.out} tone="rgba(0,88,204,.10)" />
-        <SummaryCard testId="cash-kecil-card" title="Kas Kecil" sub={scoped ? entityName(selectedEntity) : "Semua PT"} balance={summary.kas_kecil?.balance} inAmt={summary.kas_kecil?.in} outAmt={summary.kas_kecil?.out} tone="rgba(107,33,154,.10)" />
-        {/* Kas & Bank 3 — uang tunai pelanggan di rekening kas kasir (terpisah dari sisa kas kecil, C1). */}
-        {pakaiKasir && (
-          <SummaryCard testId="cash-kasir-card" title="Kas Kasir" sub={scoped ? entityName(selectedEntity) : "Semua PT"}
-            balance={summary.kas_kasir?.balance} inAmt={summary.kas_kasir?.in} outAmt={summary.kas_kasir?.out} tone="rgba(27,127,75,.12)" />
-        )}
-        {showPerEntity && <div data-testid="cash-per-entity-card" className="section-card">
-          <div className="section-body">
-            <p className="text-fs-12 font-bold uppercase text-kn-text-2 mb-1.5">Kas Kecil per PT</p>
-            {Object.keys(summary.kas_kecil_per_entity || {}).length === 0 ? (
-              <p className="text-[11.5px] text-[#9A9BA3]">Belum ada data.</p>
-            ) : (
-              <div className="space-y-1.5">
-                {Object.entries(summary.kas_kecil_per_entity).map(([eid, v]) => (
-                  <div key={eid} className="flex items-center justify-between text-[11.5px]">
-                    <span className="flex items-center gap-1 text-[#3C3C43]"><Building2 size={11} />{entityName(eid)}</span>
-                    <span className="font-bold tabular-nums">{formatCurrency(v.balance)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>}
-      </div>
+      {/* Kartu saldo = saringan jenis kas (klik lagi = semua). Kas Kasir hanya bila PT memakainya (C1). */}
+      <MetricRow testId="cash-kpi" items={[
+        kartu("kas_besar", "Kas Besar / Bank", summary.kas_besar, "cash-besar-card"),
+        kartu("kas_kecil", "Kas Kecil", summary.kas_kecil, "cash-kecil-card"),
+        pakaiKasir && kartu("kas_kasir", "Kas Kasir", summary.kas_kasir, "cash-kasir-card"),
+      ]} />
+      {/* Fase 3 · P4 (D-13 B) — kas kecil per PT hanya bila ADA lebih dari satu PT di datanya (selain itu angka ganda). */}
+      {showPerEntity && (
+        <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-fs-13 text-kn-text-2" data-testid="cash-per-entity-card">
+          <span className="font-semibold">Kas kecil per PT</span>
+          {Object.entries(summary.kas_kecil_per_entity).map(([eid, v]) => (
+            <span key={eid}>{entityName(eid)} <b className="tabular-nums text-kn-text">{formatCurrency(v.balance)}</b></span>))}
+        </p>
+      )}
 
       {/* Kas & Bank 2 (Tugas 4) — pengajuan kas keluar manual di atas batas yang menunggu orang kedua (tidak digambar
           bila kosong). Setujui menerbitkan kas → ringkasan & daftar dimuat ulang. */}
       <CashOutPendingSection currentUser={currentUser} selectedEntity={selectedEntity} entityName={entityName}
         refreshKey={pengajuanKey} sorot={sorotPengajuan} onDecided={reloadAll} />
-
-      {/* Header + filter */}
-      <div className="section-card mb-3">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <Wallet size={16} className="text-[#0058CC]" />
-            <h2 data-testid="cash-title">Pengelolaan Kas</h2>
-          </div>
-          {canCreate && (
-            <EntityGatedButton selectedEntity={selectedEntity} what="mencatat transaksi kas" data-testid="create-cash-button"
-              onClick={() => { setShowForm(!showForm); setForm({ ...EMPTY_FORM }); }} className="primary-button">
-              <Plus size={13} /> Catat Transaksi
-            </EntityGatedButton>
-          )}
-        </div>
-        <div className="section-body">
-          <div className="tab-bar">
-            {TAB_JENIS.map((t) => (
-              <button key={t.k} data-testid={`cash-filter-${t.k}`} className={`tab-button ${filter === t.k ? "active" : ""}`} onClick={() => setFilter(t.k)}>
-                {t.l}{cashCount(t.k) != null && <span className="tab-badge" data-testid={`cash-filter-count-${t.k}`}>{cashCount(t.k)}</span>}
-              </button>
-            ))}
-            {filter === "kas_kecil" && <a href="?view=cash-advances" data-testid="cash-link-petty" className="ml-2 self-center text-fs-12 font-semibold text-kn-action hover:underline">Pengajuan & LPJ Kas Kecil →</a>}
-          </div>
-        </div>
-      </div>
 
       {/* Create form */}
       {/* FASE P4 — pencatatan kas menjadi POP-UP (dulu menyelip di antara ringkasan
@@ -552,96 +519,78 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
         </div>
       </FormModal>
 
-      {/* Transactions table — PK-42: tabel baku (`data-table`) di wadah gulir, kolom aksi lekat di kanan; cari di
-          server; pager baku "Menampilkan a–b dari N transaksi" + Unduh. Memuat / galat / kosong dibedakan. */}
-      <div className="section-card" data-testid="cash-list">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2" data-testid="cash-txn-toolbar">
-          <SearchBox value={search} onChange={(v) => { setSearch(v); if (!v) setSorot(""); }} placeholder="Cari nomor / keterangan / kategori…" testId="cash-txn-search" />
-        </div>
-        {paged.error ? (
-          <div className="px-3 pb-3">
-            <ErrorNotice message={paged.error} onRetry={paged.refresh} testId="cash-list-error" />
-          </div>
-        ) : paged.loading && txns.length === 0 ? (
-          <div className="py-10 text-center text-fs-12 text-kn-text-2" data-testid="cash-list-loading">Memuat transaksi kas...</div>
-        ) : txns.length === 0 ? (
-          <div className="py-12 text-center text-fs-12 text-kn-text-2" data-testid="cash-list-empty">
-            <Wallet className="mx-auto mb-2 text-kn-text-2" size={28} aria-hidden="true" />
-            <p>{search.trim() ? `Tidak ada transaksi kas yang cocok dengan “${search.trim()}”.` : "Belum ada transaksi kas."}</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto border-t border-kn-divider">
-            <table className="data-table head-wrap" data-testid="cash-table">
-              <thead>
-                <tr>
-                  <th>Nomor</th><th>Tanggal</th><th>Keterangan / Kategori</th><th>Jenis / PT</th>
-                  <th className="text-right">Nominal</th><th className="col-sticky-end text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {txns.map((t) => (
-                  <tr key={t.id} data-testid={`cash-row-${t.id}`} className={t.id === sorot ? "row-focus" : undefined}>
-                    <td className="whitespace-nowrap">
-                      <span className="font-mono font-bold text-kn-action">{t.number}</span>
-                      {canJournal && t.journal_entry_id && (
-                        <button type="button" className="link-button ml-2 text-fs-12" data-testid={`cash-journal-${t.id}`}
-                          title={`Lihat jurnal ${t.number}`} onClick={() => openJournal(t.journal_entry_id)}>Jurnal</button>
-                      )}
-                      {lihatBukti && (t.status !== "void" || t.bukti_kas_id) && (
-                        <button type="button" className="link-button ml-2 text-fs-12" data-testid={`cash-bukti-${t.id}`}
-                          title={t.bukti_kas_number ? `Bukti kas ${t.bukti_kas_number}` : `Bukti kas ${t.number}`}
-                          onClick={() => setBuktiKas(t.id)}>{t.bukti_kas_number ? "Bukti kas ✓" : "Bukti kas"}</button>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap text-kn-text-2" data-testid={`cash-row-date-${t.id}`}>{fmtDate(t.txn_date)}</td>
-                    <td className="min-w-[200px]">
-                      <p className="font-semibold">{t.description || "—"}</p>
-                      <p className="text-fs-12 text-kn-text-2">{categoryLabel(t.category)}</p>
-                      {sourceCell(t)}
-                    </td>
-                    <td className="whitespace-nowrap">
-                      <p>{judulJenisKas(t.cash_type)}</p>
-                      <p className="text-fs-12 text-kn-text-2">{entityName(t.entity_id)}</p>
-                    </td>
-                    <td className="text-right whitespace-nowrap">
-                      <span className={`inline-flex items-center justify-end gap-1 font-bold tabular-nums ${t.direction === "in" ? "text-kn-success-text" : "text-kn-danger-text"}`}>
-                        {t.direction === "in"
-                          ? <ArrowDownCircle size={13} aria-label="Masuk" />
-                          : <ArrowUpCircle size={13} aria-label="Keluar" />}
-                        {t.direction === "in" ? "+" : "−"}{formatCurrency(t.amount)}
-                      </span>
-                    </td>
-                    <td className="col-sticky-end text-right">
-                      {canVoid && t.status !== "void" && (derivedFrom(t) ? (
-                        // Alasan tertulis (bukan tombol mati bertooltip): kas turunan dianulir lewat dokumen asalnya. Sel
-                        // `text-right` mewarisi `white-space: nowrap` (kolom angka) — kalimat dibungkus sendiri supaya nomor
-                        // dokumen panjang ("Pindah Dana KSC/PDN-00001") tidak terpotong di tepi kanan.
-                        <span className="inline-block max-w-[180px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`void-cash-note-${t.id}`}>
-                          Anulir lewat {derivedFrom(t)}
-                        </span>
-                      ) : (
-                        <button type="button" data-testid={`void-cash-${t.id}`} onClick={() => handleVoid(t)}
-                          disabled={voidingId === t.id} className="icon-button text-kn-danger-text"
-                          title={`Anulir ${t.number}`} aria-label={`Anulir ${t.number}`}><Ban size={13} /></button>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <ListToolbar testId="cash-txn-toolbar" count={paged.total ? `${paged.total} transaksi` : ""} actions={(<>
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="cash-refresh" onClick={reloadAll} />
+        {canCreate && (
+          <EntityGatedButton selectedEntity={selectedEntity} what="mencatat transaksi kas" data-testid="create-cash-button"
+            onClick={() => { setShowForm(!showForm); setForm({ ...EMPTY_FORM }); }} className="primary-button">
+            <Plus size={14} /> Transaksi
+          </EntityGatedButton>
         )}
-        {!paged.error && paged.total > 0 && (
-          <div className="px-3 pb-3">
+      </>)}>
+        <SearchInput testId="cash-txn-search" placeholder="Cari nomor, keterangan, atau kategori" value={search}
+          onChange={(v) => { setSearch(v); if (!v) setSorot(""); }} />
+        <FilterSelect testId="cash-filter" ariaLabel="Jenis kas" value={filter} onChange={(v) => setFilter(v || "all")}
+          options={TAB_JENIS.map((t) => ({ key: t.k, label: t.l, count: cashCount(t.k) }))} />
+        {filter === "kas_kecil" && canOpen("cash-advances") && (
+          <Button jenis="teks" testId="cash-link-petty" onClick={() => go("cash-advances")}>Pengajuan & LPJ Kas Kecil</Button>)}
+      </ListToolbar>
+
+      {/* PK-42 — berhalaman & cari di server; satu baris per transaksi, sisanya di jendela rincian. */}
+      <div data-testid="cash-list">
+        <ResponsiveTable testId="cash-table" rows={txns} rowTestId={(t) => `cash-row-${t.id}`} what="transaksi kas" cardFields={2}
+          loading={paged.loading && txns.length === 0} error={paged.error || null} onRetry={paged.refresh} onRowClick={setRinci}
+          activeKey={rinci?.id} rowClassName={(t) => (t.id === sorot ? "row-focus" : "")}
+          filtered={!!search.trim() || filter !== "all"} onReset={() => { setSearch(""); setSorot(""); setFilter("all"); }}
+          empty={search.trim() ? `Tidak ada transaksi kas yang cocok dengan “${search.trim()}”.` : filter !== "all" ? "Tidak ada transaksi di jenis kas ini."
+            : canCreate ? "Belum ada transaksi kas. Catat lewat tombol Transaksi." : "Belum ada transaksi kas."}
+          columns={[
+            { key: "number", header: "Nomor", priority: 3, render: (t) => (
+              <span className="font-semibold">{t.number}{t.status === "void" ? " (batal)" : ""}</span>), mobile: "field" },
+            { key: "txn_date", header: "Tanggal", mobile: "subtitle", render: (t) => <span data-testid={`cash-row-date-${t.id}`}>{formatDate(t.txn_date)}</span> },
+            { key: "description", header: "Keterangan", mobile: "title", lebar: 210 },
+            { key: "category", header: "Kategori", priority: 2, lebar: 120, render: (t) => categoryLabel(t.category) },
+            { key: "sumber", header: "Sumber", priority: 1, lebar: 120, render: sourceCell },
+            { key: "account_name", header: "Rekening", priority: 1, lebar: 150, render: (t) => t.account_name || judulJenisKas(t.cash_type) },
+            !scoped && { key: "entity_id", header: "PT", priority: 2, render: (t) => entityName(t.entity_id) },
+            { key: "direction", header: "Arah", mobile: "badge", render: (t) => <ArahKas t={t} /> },
+            { key: "amount", header: "Nominal (Rp)", align: "right", mobile: "amount",
+              render: (t) => <Angka v={t.amount} nada={t.direction === "in" ? "beres" : ""} tebal /> },
+          ]}
+          footer={!paged.error && paged.total > 0 ? (
             <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
               loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="cash-pager" label="transaksi"
               exportConfig={{ columns: CASH_CSV_COLUMNS, rows: txns, fetchAll: paged.fetchAll, filename: "transaksi-kas" }}
               exportSpec={{ dataset: "cash_transactions", label: "transaksi-kas", search,
                 filters: [["cash_type", "eq", filter !== "all" ? filter : ""], ["status", "ne", "void"]],
-                sort: [{ key: "txn_date", dir: "desc" }] }} />
-          </div>
-        )}
+                sort: [{ key: "txn_date", dir: "desc" }] }} />) : null} />
       </div>
+
+      {rinci && (
+        <DetailPopup open onClose={() => setRinci(null)} title={rinci.number || "Transaksi kas"} testId="cash-detail"
+          subtitle={`${formatDate(rinci.txn_date)} · ${entityName(rinci.entity_id)}`} badges={<ArahKas t={rinci} />}
+          footer={(<>
+            {canJournal && rinci.journal_entry_id && (
+              <Button testId={`cash-journal-${rinci.id}`} onClick={() => { setRinci(null); openJournal(rinci.journal_entry_id); }}>Jurnal</Button>)}
+            {lihatBukti && (rinci.status !== "void" || rinci.bukti_kas_id) && (
+              <Button testId={`cash-bukti-${rinci.id}`} onClick={() => { setRinci(null); setBuktiKas(rinci.id); }}>
+                {rinci.bukti_kas_number ? `Bukti kas ${rinci.bukti_kas_number}` : "Bukti kas"}</Button>)}
+            {canVoid && rinci.status !== "void" && !derivedFrom(rinci) && (
+              <Button jenis="bahaya" testId={`void-cash-${rinci.id}`} disabled={voidingId === rinci.id} onClick={() => handleVoid(rinci)}>Anulir</Button>)}
+          </>)}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Butir label="Nominal"><b className="tabular-nums">{formatCurrency(rinci.amount)}</b> {rinci.direction === "in" ? "masuk" : "keluar"}</Butir>
+            <Butir label="Rekening">{rinci.account_name || "Tidak tertaut ke rekening"} · {judulJenisKas(rinci.cash_type)}</Butir>
+            <Butir label="Kategori">{categoryLabel(rinci.category)}</Butir>
+            <Butir label="Sumber">{derivedFrom(rinci) || rinci.cash_out_request_number || "Dicatat manual"}</Butir>
+            <Butir label="Keterangan" lebar>{rinci.description || "–"}</Butir>
+          </div>
+          {canVoid && rinci.status !== "void" && derivedFrom(rinci) && (
+            // Alasan tertulis (bukan tombol mati): kas turunan dianulir lewat dokumen asalnya.
+            <p className="mt-4 text-fs-13 text-kn-text-2" data-testid={`void-cash-note-${rinci.id}`}>Anulir lewat {derivedFrom(rinci)}</p>
+          )}
+        </DetailPopup>
+      )}
 
       {lihatBukti && (
         <BuktiKasView currentUser={currentUser} selectedEntity={selectedEntity} entities={entities} refreshKey={buktiKey}
@@ -660,24 +609,15 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
   );
 }
 
-function SummaryCard({ testId, title, sub, balance, inAmt, outAmt, tone }) {
-  return (
-    <div data-testid={testId} className="section-card">
-      <div className="section-body">
-        <div className="flex items-center justify-between mb-1">
-          <p className="text-[11px] font-bold uppercase text-[#6B6B73]">{title}</p>
-          <span className="text-[11px] text-[#9A9BA3]">{sub}</span>
-        </div>
-        <p className="text-[18px] sm:text-[20px] font-bold tabular-nums break-words" style={{ color: "#0F1115" }}>{formatCurrency(balance)}</p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
-          <span className="text-green-700 tabular-nums">Masuk {formatCurrency(inAmt)}</span>
-          <span className="text-red-600 tabular-nums">Keluar {formatCurrency(outAmt)}</span>
-        </div>
-        <div className="mt-2 h-1 rounded-full" style={{ background: tone }} />
-      </div>
-    </div>
-  );
+/** Uang masuk / keluar: ikon + teks + warna. Transaksi batal ditulis batal. */
+function ArahKas({ t }) {
+  if (t.status === "void") return <StatusBadge status="void" label="Batal" tone="neutral" icon="ban" />;
+  return t.direction === "in" ? <StatusBadge status="in" label="Masuk" tone="success" icon="circle" />
+    : <StatusBadge status="out" label="Keluar" tone="neutral" icon="circle" />;
 }
+
+const Butir = ({ label, children, lebar = false }) => (
+  <div className={lebar ? "sm:col-span-2" : ""}><p className="text-fs-12 text-kn-text-2">{label}</p><div className="text-fs-14">{children}</div></div>);
 
 function Field({ label, req, children }) {
   return (

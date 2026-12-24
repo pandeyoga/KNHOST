@@ -361,10 +361,11 @@ describe("Opname Kas — daftar", () => {
     const host = await daftar(izinPenuh);
     expect(q(host, "opk-row-opk_1")).not.toBeNull();
     expect(txt(q(host, "opk-row-opk_1"))).toContain("Kas Kasir Toko");
-    expect(txt(q(host, "opk-row-opk_1"))).toContain("Kas kasir");
     expect(txt(q(host, "opk-diff-opk_1"))).toBe("Kurang Rp 30.000");
     expect(txt(q(host, "opk-diff-opk_2"))).toBe("Lebih Rp 50.000");
     expect(txt(q(host, "opk-status-opk_3"))).toBe("Selesai");
+    await click(q(host, "opk-row-opk_1"));                                  // G7-L4: jenis kas & keterangan di rincian baris
+    expect(txt(q(document.body, "opk-detail"))).toContain("Kas kasir");
     await click(q(host, "opk-open-opk_1"));
     expect(mockPreview).toHaveBeenCalledWith(expect.objectContaining({ docType: "cash_count", docId: "opk_1" }));
     // Saringan rekening = rekening tunai PT (bank tidak); saringan status = dropdown.
@@ -404,9 +405,10 @@ describe("Opname Kas — daftar", () => {
       .toEqual({ label: "Setujui", alasan: "" });
     pasang({ items: [OPK({ alasan_menunggu: alasan, potret_basi: basi })] });
     const host = await daftar(izinPenuh);
-    expect(txt(q(host, "opk-wait-note-opk_1"))).toBe(alasan);
-    expect(txt(q(host, "opk-stale-opk_1"))).toBe(basi);
-    expect(q(host, "opk-publish-error-opk_1")).toBeNull();
+    await click(q(host, "opk-row-opk_1"));
+    expect(txt(q(document.body, "opk-wait-note-opk_1"))).toBe(alasan);
+    expect(txt(q(document.body, "opk-stale-opk_1"))).toBe(basi);
+    expect(q(document.body, "opk-publish-error-opk_1")).toBeNull();
     expect(q(host, "opk-approve-opk_1").disabled).toBe(true);
     expect(txt(q(host, "opk-approve-opk_1"))).not.toContain("lagi");
     expect(q(host, "opk-reject-opk_1").disabled).toBe(false);
@@ -417,7 +419,8 @@ describe("Opname Kas — daftar", () => {
     const host = await daftar(izinPenuh, {}, AKU);
     expect(q(host, "opk-approve-opk_1").disabled).toBe(true);
     expect(q(host, "opk-reject-opk_1").disabled).toBe(true);
-    const catatan = txt(q(host, "opk-action-note-opk_1"));
+    await click(q(host, "opk-row-opk_1"));
+    const catatan = txt(q(document.body, "opk-action-note-opk_1"));
     expect(catatan).toContain(PESAN_ORANG_KEDUA);
     expect(catatan).toContain(PESAN_TOLAK_SENDIRI);
     await click(q(host, "opk-reject-opk_1"));
@@ -431,7 +434,8 @@ describe("Opname Kas — daftar", () => {
     mockPost.mockResolvedValue({ data: OPK({ status: "ditolak", status_label: "Ditolak", alasan_tolak: "hitung ulang besok pagi" }) });
     const host = await daftar(izinPenuh);
     expect(q(host, "opk-reject-opk_1").disabled).toBe(false);
-    expect(q(host, "opk-action-note-opk_1")).toBeNull();
+    await click(q(host, "opk-row-opk_1"));
+    expect(q(document.body, "opk-action-note-opk_1")).toBeNull();
     await click(q(host, "opk-reject-opk_1"));
     expect(mockAskReason).toHaveBeenCalledWith(expect.objectContaining({ reasonMinLength: 5 }));
     const [panggil] = posts("/cash-counts/opk_1/reject");
@@ -516,8 +520,10 @@ describe("Opname Kas — daftar", () => {
       hitung_ulang: ulang } });
     let host = await daftar(izinPenuh);
     expect(q(host, "opk-continue-cancel-opk_5")).toBeNull();               // batal tuntas: tanpa aksi
-    expect(q(host, "opk-cancel-pending-opk_5")).toBeNull();
-    expect(txt(q(host, "opk-cancel-pending-opk_6"))).toContain("Keuangan › Posting Gagal");
+    await click(q(host, "opk-row-opk_5"));
+    expect(q(document.body, "opk-cancel-pending-opk_5")).toBeNull();
+    await click(q(host, "opk-row-opk_6"));
+    expect(txt(q(document.body, "opk-cancel-pending-opk_6"))).toContain("Keuangan › Posting Gagal");
     const tombol = q(host, "opk-continue-cancel-opk_6");
     expect(tombol.disabled).toBe(false);
     expect(txt(tombol)).toBe("Teruskan pembatalan");
@@ -547,7 +553,8 @@ describe("Opname Kas — daftar", () => {
     pasang({ items: [{ ...DISETUJUI, kontrol: { batal_pesan: PESAN_BATAL_SENDIRI } }] });
     let host = await daftar(izinPenuh, {}, AKU);
     expect(q(host, "opk-cancel-opk_4").disabled).toBe(true);
-    expect(txt(q(host, "opk-action-note-opk_4"))).toBe(PESAN_BATAL_SENDIRI);
+    await click(q(host, "opk-row-opk_4"));
+    expect(txt(q(document.body, "opk-action-note-opk_4"))).toBe(PESAN_BATAL_SENDIRI);
     document.body.innerHTML = "";
     host = await daftar(izinHitung);
     expect(q(host, "opk-cancel-opk_4")).toBeNull();

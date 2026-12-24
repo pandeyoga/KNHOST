@@ -507,6 +507,13 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
     # Tab di menu Pelanggan; menunya sendiri tetap menuntut `customer.view` (VIEW_RESOURCE_OVERRIDES di bawah).
     "resources": ["ekatalog"], "nav": ["penjualan", "customers-crm", "ekatalog"]})
 
+# Gelombang besar G5-B — modul "Sorotan Etalase" di grup Penjualan: menu Penjualan › Sorotan Etalase (`etalase`).
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "ekatalog") + 1, {
+    "id": "etalase", "group": "Penjualan", "label": "Sorotan Etalase",
+    "description": ("Menyusun deretan barang yang ditonjolkan di layar kasir dan katalog HP (mis. Produk fokus, Baru datang, "
+                    "Promo): nama, isi, urutan, tanggal tayang, dan menyalakan atau mematikan Produk Terlaris."),
+    "resources": ["etalase"], "nav": ["penjualan", "etalase"]})
+
 # BSK (Barang BS, spec §12) — modul "Barang BS": Stok BS, karung kiloan, jenis BS (sumber daya `bs`).
 MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
                        "description": "Stok barang sortir (BS) per roll dan per karung kiloan, terima karung dari SPK "
@@ -782,6 +789,9 @@ RESOURCE_LABEL["ekatalog"] = "E-katalog"   # G8-A
 ACTION_LABEL.update({"ekatalog.view": "Lihat e-katalog, jejak dibuka, dan PDF-nya",
                      "ekatalog.create": "Buat e-katalog dan tautannya untuk pelanggan",
                      "ekatalog.update": "Perbarui isi dan cabut tautan e-katalog"})
+RESOURCE_LABEL["etalase"] = "Sorotan Etalase"   # gelombang besar G5-B
+ACTION_LABEL.update({"etalase.view": "Lihat susunan sorotan etalase",
+                     "etalase.update": "Susun, urutkan, dan matikan bagian sorotan etalase"})
 # BSK-T4 (spec §12) — aksi berisiko `bs.approve`.
 SENSITIVE_ACTIONS[("bs", "approve")] = ("menyetujui penghapusan BS, menerima BS dari PO, dan menurunkan nilai barang — "
                                         "membebankan nilai persediaan")
@@ -1069,6 +1079,7 @@ VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
 # BSK-T9 — tab Stok & ATP › Barang BS dibuka izin `bs` (GET /api/bs/stok = `bs.view`).
 VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
 VIEW_RESOURCE_OVERRIDES["ekatalog"] = ["ekatalog"]   # G8-A
+VIEW_RESOURCE_OVERRIDES["etalase"] = ["etalase"]     # gelombang besar G5-B
 # G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]

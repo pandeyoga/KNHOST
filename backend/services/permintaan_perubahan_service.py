@@ -40,9 +40,10 @@ from core_utils import next_doc_number, rupiah, safe_doc, timeline_entry
 from db import db
 from services import alokasi_pesanan as ap
 from services import amendment_service as amd_svc
+from services import pesanan_ganti_kota as ganti_kota
 from services import so_override_service as mesin
 from services.config_service import compute_order_pricing, get_effective_settings
-from services.kota import daftar_kota, kota_dari_lokasi, kunci_kota, nama_kota
+from services.kota import daftar_kota, kunci_kota, nama_kota
 from services.tax_config_service import potret_dokumen
 
 logger = logging.getLogger(__name__)
@@ -475,35 +476,35 @@ def _rincian(lama: Dict[str, Any], hasil: Dict[str, Any], qty_plan: Dict[str, An
 
 
 # ── Dampak stok ─────────────────────────────────────────────────────────────────────────────────────────────────────
-async def _kota_lain(order: Dict[str, Any], patch: Dict[str, Any], pilihan: str) -> Optional[Dict[str, Any]]:
-    """Alamat atau cara ambil berubah → roll yang dipegang di luar kota yang baru: dilepas atau tetap dipegang. Bawaan:
-    dilepas bila diambil sendiri (toko hanya bisa mengambil di satu tempat), tetap dipegang bila dikirim."""
+async def _kota_lain(r: Dict[str, Any], pilihan: str) -> Optional[Dict[str, Any]]:
+    """Alamat atau cara ambil berubah → roll yang dipegang di luar kota yang baru (`pesanan_ganti_kota`). Diambil sendiri:
+    selalu dilepas dan dicarikan gantinya di kota tempat ambil. Dikirim: pengguna memilih, bawaannya tetap dipegang."""
+    order, patch = r["order"], r["header_patch"]
     if not {"shipping_address", "fulfillment_method", "fulfillment_site_id"} & set(patch):
         return None
-    ambil = (patch.get("fulfillment_method") or order.get("fulfillment_method") or "kirim") == "ambil"
-    if ambil:
-        kota = patch.get("fulfillment_city") or order.get("fulfillment_city") or await kota_dari_lokasi(
-            patch.get("fulfillment_site_id") or order.get("fulfillment_site_id") or "")
-    else:
-        kota = kunci_kota((patch.get("shipping_address") or {}).get("city") or ap.kota_kirim(order))
-    rolls = await ap.roll_kota_lain(order["id"], kota) if kota else []
-    if not rolls:
+    kepala = {**order, **patch}
+    if patch.get("shipping_address"):
+        kepala["shipping_city"] = patch["shipping_address"].get("city") or order.get("customer_city", "")
+    if kepala.get("fulfillment_method") == "ambil":
+        dampak = await ganti_kota.rencana(order, kepala, r["qty_plan"])
+        if any(d["blocked"] for d in dampak):
+            raise tolak(" ".join(d["message"] for d in dampak if d["blocked"]), "roll_kota_lain")
+        if not dampak:
+            return None
+        return {"city": dampak[0]["city"], "city_key": kunci_kota(kepala.get("fulfillment_city")), "pickup": True,
+                "can_choose": False, "choice": LEPAS, "lines": [_baris_kota(d) for d in dampak]}
+    kota = kunci_kota(ap.kota_kirim(kepala))
+    if not kota:
         return None
-    items = {i["product_id"]: i for i in order.get("items") or []}
-    per: Dict[str, Dict[str, Any]] = {}
-    for r in rolls:
-        it = items.get(r["product_id"]) or {}
-        b = per.setdefault(r["product_id"], {
-            "product_id": r["product_id"], "product_name": it.get("product_name") or r["product_id"],
-            "unit": it.get("base_unit") or it.get("unit") or "", "quantity": 0.0, "cities": [],
-            "per_roll": it.get("purchase_mode") == "roll"})
-        b["quantity"] = round(b["quantity"] + r["qty"], 2)
-        if nama_kota(r["kota"]) not in b["cities"]:
-            b["cities"].append(nama_kota(r["kota"]) or "kota lain")
-    bisa = (ambil or kota in await daftar_kota()) and any(not b["per_roll"] for b in per.values())
-    bawaan = LEPAS if ambil and bisa else PEGANG
-    return {"city": nama_kota(kota), "city_key": kota, "pickup": ambil, "default": bawaan, "can_release": bisa,
-            "choice": pilihan if bisa and pilihan in (LEPAS, PEGANG) else bawaan, "lines": list(per.values())}
+    k = {"city": nama_kota(kota), "city_key": kota, "pickup": False, "can_choose": kota in await daftar_kota()}
+    dampak = await ganti_kota.rencana(order, {**kepala, **_pindah_kota({**k, "choice": LEPAS})}, r["qty_plan"], kota)
+    return {**k, "choice": LEPAS if k["can_choose"] and pilihan == LEPAS else PEGANG,
+            "lines": [_baris_kota(d) for d in dampak]} if dampak else None
+
+
+def _baris_kota(d: Dict[str, Any]) -> Dict[str, Any]:
+    return {**{k: d[k] for k in ("product_id", "product_name", "unit", "needed_qty", "message")},
+            "quantity": d["released_qty"], "cities": list(d["from_cities"])}
 
 
 async def _dampak_stok(r: Dict[str, Any], kota: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -514,16 +515,20 @@ async def _dampak_stok(r: Dict[str, Any], kota: Optional[Dict[str, Any]]) -> Dic
     if patch.get("shipping_address"):
         nanti["shipping_city"] = patch["shipping_address"].get("city") or order.get("customer_city", "")
     ctx = await ap.dari_pesanan(nanti)
-    lepas = {b["product_id"]: b["quantity"] for b in (kota or {}).get("lines") or []
-             if kota["choice"] == LEPAS and not b["per_roll"]}
+    dilepas = {b["product_id"]: b for b in (kota or {}).get("lines") or [] if kota["choice"] == LEPAS}
+    lepas = {pid: b["quantity"] for pid, b in dilepas.items()}
     lama = {i["product_id"]: i for i in order.get("items") or []}
     sesudah = {i["product_id"]: i for i in r["items"]}
-    baris, peringatan = [], []
+    baris = []
     for pid in dict.fromkeys([*r["qty_plan"], *(b["product_id"] for b in r["baru"]), *lepas]):
         it = sesudah.get(pid) or lama[pid]
         pegang = mesin._qty(await mesin._held(order["id"], pid)) if pid in lama else 0.0
         butuh = 0.0 if pid not in sesudah else round(
             float(it.get("base_quantity") or it.get("quantity") or 0) - float(it.get("intercompany_pending_qty") or 0), 2)
+        lama_kurang = 0.0
+        if pid in dilepas and pid not in r["qty_plan"]:   # hanya yang dilepas yang dicarikan ganti; kekurangan lama tetap menunggu
+            lama_kurang = round(max(0.0, butuh - (pegang - lepas[pid]) - dilepas[pid]["needed_qty"]), 2)
+            butuh = round(butuh - lama_kurang, 2)
         tetap = round(min(butuh, pegang - lepas.get(pid, 0.0)), 2)
         tambah, info = 0.0, {}
         if butuh - tetap > EPS:
@@ -531,7 +536,7 @@ async def _dampak_stok(r: Dict[str, Any], kota: Optional[Dict[str, Any]]) -> Dic
             tambah = float(info.get("reserved_qty") or 0)
             if lepas.get(pid) and kota and not kota["pickup"]:   # roll yang dilepas masih boleh dipakai lagi
                 tambah = min(butuh - tetap, tambah + lepas[pid])
-        kurang = round(max(butuh - tetap - tambah, 0.0), 2)
+        kurang = round(max(butuh - tetap - tambah, 0.0) + lama_kurang, 2)
         baris.append({"product_id": pid, "product_name": it.get("product_name") or pid,
                       "unit": it.get("base_unit") or it.get("unit") or "", "held_before": pegang,
                       "held_after": round(tetap + tambah, 2), "reserved_more": round(tambah, 2),
@@ -541,12 +546,7 @@ async def _dampak_stok(r: Dict[str, Any], kota: Optional[Dict[str, Any]]) -> Dic
         if kurang > EPS and any(b["product_id"] == pid and b["_hanya_stok"] for b in r["baru"]):
             raise tolak(f"{it.get('product_name') or pid} hanya boleh dijual dari stok yang ada. Yang tersedia "
                         f"{round(tambah, 2):g} {it.get('base_unit') or ''}.", "hanya_stok")
-    if kota and kota["choice"] == PEGANG and kota["pickup"]:
-        peringatan.append(f"Barang di {', '.join(sorted({c for b in kota['lines'] for c in b['cities']}))} harus dipindah ke "
-                          f"{kota['city']} dulu sebelum diambil toko.")
-    if kota and any(b["per_roll"] for b in kota["lines"]):
-        peringatan.append("Roll yang dipilih satu per satu tetap dipegang. Ganti lewat Ganti Roll bila perlu.")
-    return {"lines": baris, "other_city": kota, "warnings": peringatan}
+    return {"lines": baris, "other_city": kota}
 
 
 def _pindah_kota(kota: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -632,7 +632,7 @@ async def _susun(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str, A
             raise tolak(f"Pesanan ini sudah punya nota koreksi {nota}, jadi nilainya tidak bisa diubah lagi di sini. Buat "
                         "pesanan baru untuk tambahannya, atau ajukan retur sesudah barangnya diterima.", "nota_lama", 409)
         r["tunggu"] = await _menunggu(order["id"])
-    r["kota"] = await _kota_lain(order, r["header_patch"], str(body.get("other_city_rolls") or ""))
+    r["kota"] = await _kota_lain(r, str(body.get("other_city_rolls") or ""))
     r["stok"] = await _dampak_stok(r, r["kota"])
     r["putusan"] = await _putusan(r)
     r["uang"] = await _dampak_uang(r)
@@ -717,7 +717,7 @@ async def _pratinjau_harga_saja(order, body, halangan, actor) -> Dict[str, Any]:
             "requires_approval": wajib, "approval_permission": "", "method": pv["method"],
             "approvers": await aps.who_can_decide("amendment", order.get("entity_id") or None, pv["approval_amount"])
             if wajib else [], "explain": pv["explain"], "before": pv["before"], "after": pv["after"], "impact": pv["impact"],
-            "stock": {"lines": [], "other_city": None, "warnings": []}, "pending": None, **uang}
+            "stock": {"lines": [], "other_city": None}, "pending": None, **uang}
 
 
 # ── Ajukan ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -844,10 +844,7 @@ async def terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str,
     if abs(r["after"]["grand_total"] - float(amd["after"]["grand_total"])) > 1:
         raise tolak("Hitungan nilai pesanan tidak sama lagi dengan yang diajukan. Tolak permintaan ini, lalu ajukan lagi.",
                     "nilai_berbeda", 409)
-    kota = await _kota_lain(order, r["header_patch"], minta.get("other_city_rolls") or "")
-    lepas = None
-    if kota and kota["choice"] == LEPAS:
-        lepas = {"kota": kota["city_key"], "barang": [b["product_id"] for b in kota["lines"] if not b["per_roll"]]}
+    kota = await _kota_lain(r, minta.get("other_city_rolls") or "")
     faktur = await _faktur(order["id"]) if r["bernilai"] and abs(r["delta"]) >= EPS else None
     nota: Dict[str, Any] = {}
 
@@ -869,7 +866,7 @@ async def terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str,
         hasil = await mesin.apply(order["id"], body, actor, can_loosen_term=True, permintaan={
             "updated_at": order.get("updated_at"), "bila_berubah": {"code": "pesanan_berubah", "message": PESAN_BERUBAH},
             "kunci_nilai": r["bernilai"] or r["termin_berubah"],
-            "order_discount_percent": minta.get("order_discount_percent"), "lepas_kota": lepas,
+            "order_discount_percent": minta.get("order_discount_percent"), "lepas_kota": _pindah_kota(kota).get("fulfillment_city", ""),
             "header_tambahan": _pindah_kota(kota), "sesudah_klaim": _sesudah_klaim, "gagal": _batalkan,
             "riwayat": {"$set": {"last_amendment_id": amd["id"], "last_amendment_number": amd["number"]},
                         "$inc": {"amendment_count": 1}, "$addToSet": {"applied_change_ids": amd["id"]},
@@ -880,9 +877,11 @@ async def terapkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str,
         raise amd_svc.AmendmentError(str(exc)) from exc
     refs = [{"rel": "applied_to", "doc_type": "sales_order", "doc_id": order["id"], "doc_number": order.get("number", ""),
              "note": "pesanan diperbarui"}]
-    tambahan = [c for c in hasil["changes"] if c["field"] == "special_price_cancelled"]
+    tambahan = [c for c in hasil["changes"] if c["field"] in ("special_price_cancelled", "city_release")]
     if tambahan:
-        await db[amd_svc.AMD_COLL].update_one({"id": amd["id"]}, {"$push": {"changes": {"$each": tambahan}}})
+        await db[amd_svc.AMD_COLL].update_one({"id": amd["id"]}, {
+            "$push": {"changes": {"$each": tambahan}},
+            "$set": {"city_result": [{k: v for k, v in d.items() if not isinstance(v, dict)} for d in hasil["city_impact"]]}})
     await _refs.safe_link(("doc_amendment", amd["id"]), ("sales_order", order["id"]), "amends", note=amd["reason_label"])
     if nota:
         await cns.settle(nota["id"], actor)

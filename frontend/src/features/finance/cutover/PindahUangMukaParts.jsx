@@ -17,11 +17,14 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { SupplierCardLink } from "../cards/partyCards";
+import { KakiTotal } from "../tabelUang";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency, formatDatesInText, formatDateTime } from "../../../utils/formatters";
+import { formatCurrency, formatDate, formatDatesInText, formatDateTime } from "../../../utils/formatters";
 import { TabelJurnal } from "./PindahSaldoTables";
 import { statusUsulan } from "./cutoverShared";
 import { KOLOM_PEMASOK, aksiJejak, alasanTidakBisaSetujui, nominalUsulan } from "./uangMukaPemasokShared";
@@ -31,31 +34,20 @@ const ada = (v) => Math.abs(Number(v) || 0) >= 0.005;
 
 export function TabelPemasok({ baris = [], total = 0, perms, testId = "pum-suppliers", kosong = "Tidak ada uang muka pemasok di PT ini." }) {
   if (!baris.length) return <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-empty`}>{kosong}</p>;
+  // Kolom yang nol di semua baris tidak dipasang: tabelnya muat di layar dan kolom kosong tidak perlu dibaca.
+  const kolom = KOLOM_PEMASOK.filter((k) => baris.some((r) => ada(r[k.key])));
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table head-wrap w-full" data-testid={testId}>
-        <thead><tr><th>Pemasok</th>{KOLOM_PEMASOK.map((k) => <th key={k.key} className="text-right">{k.label}</th>)}
-          <th className="text-right">Sisa uang muka</th></tr></thead>
-        <tbody>
-          {baris.map((r) => (
-            <tr key={r.supplier_id || r.nama} data-testid={`${testId}-row-${r.supplier_id}`}>
-              <td className="min-w-[160px] font-semibold">
-                <SupplierCardLink id={r.supplier_id} name={r.nama} perms={perms} testId={`${testId}-name-${r.supplier_id}`} />
-              </td>
-              {KOLOM_PEMASOK.map((k) => (
-                <td key={k.key} className="text-right tabular-nums">{ada(r[k.key]) ? `${k.tanda === "−" ? "−" : ""}${rp(r[k.key])}` : "—"}</td>
-              ))}
-              <td className={`text-right font-semibold tabular-nums ${Number(r.sisa) < 0 ? "text-kn-warning-text" : ""}`}
-                data-testid={`${testId}-sisa-${r.supplier_id}`}>{rp(r.sisa)}</td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot><tr>
-          <td className="font-semibold" colSpan={KOLOM_PEMASOK.length + 1}>Jumlah ({baris.length} pemasok)</td>
-          <td className="text-right font-semibold tabular-nums" data-testid={`${testId}-total`}>{rp(total)}</td>
-        </tr></tfoot>
-      </table>
-    </div>
+    <ResponsiveTable testId={testId} rows={baris} rowKey={(r) => r.supplier_id || r.nama} rowTestId={(r) => `${testId}-row-${r.supplier_id}`} what="uang muka"
+      columns={[
+        { key: "nama", header: "Pemasok", mobile: "title", lebar: 220, render: (r) => (
+          <SupplierCardLink id={r.supplier_id} name={r.nama} perms={perms} testId={`${testId}-name-${r.supplier_id}`} />) },
+        ...kolom.map((k) => ({ key: k.key, header: k.label, align: "right", render: (r) => (
+          <span className="tabular-nums">{ada(r[k.key]) ? `${k.tanda === "−" ? "−" : ""}${rp(r[k.key])}` : "—"}</span>) })),
+        { key: "sisa", header: "Sisa uang muka", align: "right", mobile: "amount", render: (r) => (
+          <span className={`font-semibold tabular-nums ${Number(r.sisa) < 0 ? "text-kn-warning-text" : ""}`}
+            data-testid={`${testId}-sisa-${r.supplier_id}`}>{rp(r.sisa)}</span>) },
+      ]}
+      footer={<KakiTotal label={`Jumlah (${baris.length} pemasok)`} butir={[{ label: "Sisa uang muka", nilai: total, testId: `${testId}-total` }]} />} />
   );
 }
 
@@ -77,20 +69,13 @@ export function TabelAkun({ pv }) {
     { akun: pv?.akun_pemasok, isi: "Uang muka pemasok", saldo: pv?.saldo_akun_pemasok, sesudah: (Number(pv?.saldo_akun_pemasok) || 0) + total },
   ].filter((b) => b.akun);
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table w-full" data-testid="pum-accounts">
-        <thead><tr><th>Akun</th><th className="text-right">Saldo sekarang</th>
-          {!aktif && <th className="text-right">Sesudah disetujui</th>}</tr></thead>
-        <tbody>
-          {baris.map((b) => (
-            <tr key={b.akun} data-testid={`pum-account-${b.akun}`}>
-              <td><span className="font-mono">{b.akun}</span> · {b.isi}</td>
-              <td className="text-right tabular-nums">{rp(b.saldo)}</td>
-              {!aktif && <td className="text-right tabular-nums" data-testid={`pum-account-after-${b.akun}`}>{rp(b.sesudah)}</td>}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div>
+      <ResponsiveTable testId="pum-accounts" rows={baris} rowKey="akun" rowTestId={(b) => `pum-account-${b.akun}`} what="akun" columns={[
+        { key: "akun", header: "Akun", mobile: "title", render: (b) => <><span className="font-mono">{b.akun}</span> · {b.isi}</> },
+        { key: "saldo", header: "Saldo sekarang", align: "right", render: (b) => <span className="tabular-nums">{rp(b.saldo)}</span> },
+        !aktif && { key: "sesudah", header: "Sesudah disetujui", align: "right",
+          render: (b) => <span className="tabular-nums" data-testid={`pum-account-after-${b.akun}`}>{rp(b.sesudah)}</span> },
+      ]} />
       <p className="mt-1 text-fs-12 text-kn-text-2">
         {aktif ? `Akun ${pv.akun_1_1400} kini hanya uang muka karyawan (dan biaya dibayar dimuka).`
           : `Akun ${pv?.akun_1_1400} juga memuat uang muka karyawan dan biaya dibayar dimuka — yang dipindah hanya uang muka pemasok.`}
@@ -101,7 +86,7 @@ export function TabelAkun({ pv }) {
 
 function SelJurnal({ u, canJournal, onJurnal }) {
   const tautan = (id, nomor, testId) => (id && canJournal ? (
-    <button type="button" className="link-button font-mono" data-testid={testId} onClick={() => onJurnal(id)}>{nomor || "Lihat jurnal"}</button>
+    <button type="button" className="kn-tautan font-mono" data-testid={testId} onClick={() => onJurnal(id)}>{nomor || "Lihat jurnal"}</button>
   ) : <span className="font-mono">{nomor || "—"}</span>);
   if (!u.journal_number && !u.susulan_journal_number) return <span>{u.status === "disetujui" ? "Tanpa jurnal (nol)" : "—"}</span>;
   return (
@@ -119,48 +104,35 @@ export function DaftarUsulan({ u, sibuk, canJournal, onSetujui, onTolak, onLanju
   const st = statusUsulan(u.status);
   const ditolak = u.kontrol?.ditolak ? (u.kontrol.pesan || "Rekan lain yang berwenang yang menyetujui.") : "";
   const mati = sibuk === u.id;
+  const waktu = (oleh, pada) => <span title={pada ? formatDateTime(pada) : undefined}>{oleh || "—"}{pada ? ` · ${formatDate(pada)}` : ""}</span>;
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table head-wrap w-full" data-testid="pum-proposals">
-        <thead><tr><th>Usulan</th><th>Status</th><th>Disiapkan</th><th>Diputus</th><th className="text-right">Dipindah</th>
-          <th>Jurnal</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-        <tbody>
-          <tr data-testid={`pum-proposal-${u.id}`}>
-            <td className="min-w-[160px] font-semibold">{u.label}</td>
-            <td><StatusBadge status={u.status} label={st.label} tone={st.tone} icon={st.icon} testId={`pum-proposal-status-${u.id}`} />
-              {u.alasan_tolak && <span className="block text-fs-12 text-kn-text-2">{u.alasan_tolak}</span>}
-              {u.susulan_gl_status === "failed" && (
-                <span className="block text-fs-12 text-kn-warning-text" data-testid={`pum-proposal-susulan-error-${u.id}`}>
-                  Jurnal susulan gagal{u.susulan_gl_error ? `: ${u.susulan_gl_error}` : ""}</span>
-              )}</td>
-            <td className="whitespace-nowrap">{u.disiapkan_oleh || "—"}<span className="block text-fs-12 text-kn-text-2">{formatDateTime(u.disiapkan_pada)}</span></td>
-            <td className="whitespace-nowrap">{u.disetujui_oleh || u.ditolak_oleh || "—"}
-              {(u.disetujui_pada || u.ditolak_pada) && <span className="block text-fs-12 text-kn-text-2">{formatDateTime(u.disetujui_pada || u.ditolak_pada)}</span>}</td>
-            <td className="text-right tabular-nums" data-testid={`pum-proposal-amount-${u.id}`}>{rp(nominalUsulan(u))}</td>
-            <td className="whitespace-nowrap"><SelJurnal u={u} canJournal={canJournal} onJurnal={onJurnal} /></td>
-            <td className="col-sticky-end text-right">
-              {u.status === "menunggu" && (
-                <div className="flex flex-col items-end gap-1">
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                    <button type="button" className="primary-button btn-sm" data-testid={`pum-approve-${u.id}`}
-                      disabled={mati || Boolean(ditolak)} onClick={() => onSetujui(u)}>Setujui</button>
-                    <button type="button" className="danger-button btn-sm" data-testid={`pum-reject-${u.id}`}
-                      disabled={mati} onClick={() => onTolak(u)}>Tolak</button>
-                  </div>
-                  {/* Sel aksi `text-right` mewarisi `white-space: nowrap` (kolom angka): kalimat alasan dibungkus sendiri
-                      (pola Kas & Bank 1, tangkapan 27 Nov temuan 1). */}
-                  {ditolak && <span className="max-w-[260px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`pum-approve-why-${u.id}`}>{ditolak}</span>}
-                </div>
-              )}
-              {u.status === "memproses" && (
-                <button type="button" className="primary-button btn-sm" data-testid={`pum-resume-${u.id}`} disabled={mati}
-                  onClick={() => onLanjutkan(u)}>Lanjutkan</button>
-              )}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId="pum-proposals" rows={[u]} rowTestId={() => `pum-proposal-${u.id}`} what="usulan" columns={[
+      { key: "label", header: "Usulan", mobile: "title", lebar: 260, render: () => <span className="font-semibold">{u.label}</span> },
+      { key: "status", header: "Status", mobile: "badge", render: () => (
+        <StatusBadge status={u.status} label={st.label} tone={st.tone} icon={st.icon} testId={`pum-proposal-status-${u.id}`} />) },
+      (u.alasan_tolak || u.susulan_gl_status === "failed") && { key: "ket", header: "Keterangan", wrap: true, render: () => (
+        <span className="whitespace-normal">{u.alasan_tolak}
+          {u.susulan_gl_status === "failed" && (
+            <span className="block text-kn-warning-text" data-testid={`pum-proposal-susulan-error-${u.id}`}>
+              Jurnal susulan gagal{u.susulan_gl_error ? `: ${u.susulan_gl_error}` : ""}</span>
+          )}</span>) },
+      { key: "disiapkan", header: "Disiapkan", render: () => waktu(u.disiapkan_oleh, u.disiapkan_pada) },
+      { key: "diputus", header: "Diputus", render: () => waktu(u.disetujui_oleh || u.ditolak_oleh, u.disetujui_pada || u.ditolak_pada) },
+      { key: "dipindah", header: "Dipindah", align: "right", mobile: "amount",
+        render: () => <span className="tabular-nums" data-testid={`pum-proposal-amount-${u.id}`}>{rp(nominalUsulan(u))}</span> },
+      { key: "jurnal", header: "Jurnal", render: () => <SelJurnal u={u} canJournal={canJournal} onJurnal={onJurnal} /> },
+    ]}
+      actions={u.status === "menunggu" ? () => (
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button kecil jenis="utama" testId={`pum-approve-${u.id}`} disabled={mati || Boolean(ditolak)} onClick={() => onSetujui(u)}>Setujui</Button>
+            <Button kecil jenis="bahaya" testId={`pum-reject-${u.id}`} disabled={mati} onClick={() => onTolak(u)}>Tolak</Button>
+          </div>
+          {ditolak && <span className="max-w-[260px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`pum-approve-why-${u.id}`}>{ditolak}</span>}
+        </div>
+      ) : u.status === "memproses" ? () => (
+        <Button kecil jenis="utama" testId={`pum-resume-${u.id}`} disabled={mati} onClick={() => onLanjutkan(u)}>Lanjutkan</Button>
+      ) : undefined} />
   );
 }
 

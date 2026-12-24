@@ -20,9 +20,9 @@ const isiBaris = (c, v) => (c.field === "price" ? formatCurrency(v) : typeof v =
 /** Pratinjau dan dokumen tersimpan → satu bentuk. */
 export const dampakOf = (d) => ({
   baris: d.lines || [], kepala: (d.changes || []).filter((c) => !c.product_id),
-  hargaSaja: d.lines?.length ? [] : (d.changes || []).filter((c) => c.product_id),
+  hargaSaja: d.lines?.length ? [] : (d.changes || []).filter((c) => c.product_id && c.field !== "city_release"),
   before: d.before || {}, after: d.after || {}, delta: d.impact?.delta ?? 0,
-  stok: d.stock || d.stock_impact || {}, bayar: d.payment || d.payment_impact || null, nota: d.invoice || d.invoice_impact || null,
+  stok: d.stock || d.stock_impact || {}, hasilKota: d.city_result || [], bayar: d.payment || d.payment_impact || null, nota: d.invoice || d.invoice_impact || null,
   penyetuju: d.approvers || [], menunggu: Boolean(d.requires_approval), nilai: d.changes_value !== false, sebab: d.explain || [],
 });
 
@@ -56,13 +56,18 @@ function kalimatStok(b) {
   return bagian.length ? bagian.join(", ") : `tetap ${formatQty(b.held_after)} ${s}`;
 }
 
-/** Roll yang dipegang di kota lain sesudah alamat/cara kirim berubah: pengguna yang memilih, dampaknya ditulis. */
-function KotaLain({ k, onPilih }) {
+const barisPesan = (baris) => baris.map((b) => <p key={b.product_id}>{b.message}</p>);
+
+/** Roll yang dipegang di kota lain sesudah alamat/cara kirim berubah. Diambil sendiri: pasti dilepas, jadi diperingatkan
+ *  sebelum disimpan (kalimatnya dari server). Dikirim: pengguna yang memilih. Sesudah berlaku: yang benar-benar terjadi. */
+function KotaLain({ k, hasil, onPilih }) {
+  if (hasil.length > 0) return <div data-testid="dampak-kota-hasil">{barisPesan(hasil)}</div>;
+  if (k.pickup) return <div className="notice-bar warning" role="status" data-testid="dampak-kota-lain"><div className="space-y-1">{barisPesan(k.lines)}</div></div>;
   const isi = k.lines.map((b) => `${b.product_name} ${formatQty(b.quantity)} ${b.unit} di ${b.cities.join(", ")}`).join("; ");
   return (
     <div data-testid="dampak-kota-lain">
       <p>{isi}.</p>
-      {onPilih && k.can_release ? (
+      {onPilih && k.can_choose ? (
         <div className="mt-1 sm:max-w-sm">
           <KNSelect className="field" data-testid="dampak-kota-pilih" aria-label="Barang yang dipegang di kota lain" value={k.choice} onValueChange={onPilih}
             options={[{ value: "lepas", label: `Lepas, cari stok di ${k.city}` }, { value: "pegang", label: "Tetap dipegang" }]} />
@@ -75,7 +80,9 @@ function KotaLain({ k, onPilih }) {
 export default function DampakPerubahan({ data, onPilihKota, testId = "dampak" }) {
   if (!data) return null;
   const d = dampakOf(data);
-  const stok = d.stok.lines || [];
+  const kota = d.stok.other_city;
+  // jadi ambil sendiri: angka barang itu sudah disebut lengkap di peringatan kota lain
+  const stok = (d.stok.lines || []).filter((b) => !(kota?.pickup && kota.lines.some((x) => x.product_id === b.product_id)));
   return (
     <div data-testid={testId}>
       <ul data-testid={`${testId}-perubahan`}>
@@ -96,8 +103,7 @@ export default function DampakPerubahan({ data, onPilihKota, testId = "dampak" }
       <dl>
         {stok.length > 0 && <Fakta judul="Stok" testId={`${testId}-stok`}>
           {stok.map((b) => <p key={b.product_id}>{b.product_name}: {kalimatStok(b)}{b.city_note ? <span className="text-kn-text-2">. {b.city_note}</span> : null}</p>)}</Fakta>}
-        {d.stok.other_city && <Fakta judul="Barang di kota lain" testId={`${testId}-kota`}><KotaLain k={d.stok.other_city} onPilih={onPilihKota} /></Fakta>}
-        {(d.stok.warnings || []).length > 0 && <Fakta judul="Perlu diperhatikan" testId={`${testId}-peringatan`}>{d.stok.warnings.map((w) => <p key={w} className="text-kn-warning-text">{w}</p>)}</Fakta>}
+        {kota && <Fakta judul="Barang di kota lain" testId={`${testId}-kota`}><KotaLain k={kota} hasil={d.hasilKota} onPilih={onPilihKota} /></Fakta>}
         {d.nota && <Fakta judul="Faktur" testId={`${testId}-faktur`}>
           <p>{NOTA[d.nota.note_kind] || "Nota"} {formatCurrency(d.nota.note_amount)} terbit otomatis{d.nota.number ? ` untuk faktur ${d.nota.number}` : ""}.</p></Fakta>}
         {d.nilai && d.bayar && (Number(d.bayar.paid) > 0 || isMasked(d.bayar.paid)) && <Fakta judul="Pembayaran" testId={`${testId}-bayar`}>

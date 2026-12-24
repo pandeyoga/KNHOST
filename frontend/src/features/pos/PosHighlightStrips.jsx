@@ -1,46 +1,60 @@
 /**
- * UAT 24 Okt (P12) — strip sorotan POS selain Terlaris:
- *  · PosFeatured     — "Produk Unggulan" (push) yang ditandai MD/Manajer di master produk, tampil sampai tanggal akhirnya.
+ * Deretan barang di atas katalog kasir (komputer & HP):
+ *  · DeretanEtalase  — bagian sorotan yang disusun MD/Manajer (Penjualan › Sorotan Etalase) dan Produk Terlaris,
+ *    berurutan, dari satu panggilan `/pos/sections` (gelombang besar G5-B; dulu PosFeatured + PosBestSellers).
  *  · PosRecommended  — "Rekomendasi untuk <pelanggan>" (keputusan pemilik P12-K1 b): produk berstok dengan desain /
  *    pattern / kategori yang sama dengan pembelian pelanggan itu.
- * Strip yang dimatikan di Pusat Pengaturan (`pos.*`) tidak dirender (server juga mengembalikan daftar kosong).
+ * Harga di setiap kartu = HARGA YANG BERLAKU untuk pelanggan yang dipilih, dari server (`harga`: khusus → pelanggan → PT →
+ * umum), sama dengan katalog dan pesanan. Deretan yang mati atau kosong tidak dirender.
  */
 import { useEffect, useState } from "react";
-import { Plus, Sparkles, Star } from "lucide-react";
-import { fetchFeatured, fetchRecommendations, recToProduct } from "./posApi";
-import { formatCurrency } from "../../utils/formatters";
+import { Flame, Plus, Sparkles, Star } from "lucide-react";
+import Button from "../../components/Button";
+import TitikWarna from "../../components/TitikWarna";
+import { fetchRecommendations, fetchSections, recToProduct } from "./posApi";
+import { pickPrice } from "../../hooks/useEffectivePrices";
+import { formatCurrency, formatDate } from "../../utils/formatters";
 import { onImageError, productImage } from "../../utils/productImage";
 import { displaySku, maskedSkuTitle } from "./skuDisplay";
 
-export function ProductStrip({ title, hint, icon: Icon, tone = "#0058CC", items, loading, onAdd, priceMap = {}, testId, badge }) {
+/** Harga berlaku satu kartu untuk 1 satuan. */
+export function hargaKartu(p, priceMap = {}) {
+  const h = pickPrice(p.harga || priceMap[p.product_id], 1);
+  return Number(h?.price ?? p.price ?? 0);
+}
+
+export function ProductStrip({ title, hint, icon: Icon, warna = "text-kn-action", items, loading, onAdd, priceMap, testId, badge }) {
   if (!loading && !(items || []).length) return null;
   return (
     <section data-testid={testId} className="mb-3">
-      <header className="mb-2 flex items-center gap-1.5 px-1">
-        <Icon size={15} style={{ color: tone }} />
-        <h2 className="text-[13px] font-bold text-[#1C1C1E]">{title}</h2>
-        {hint && <span className="text-[11px] text-[#8E8E93]">{hint}</span>}
+      <header className="mb-2 flex flex-wrap items-center gap-x-1.5 px-1">
+        <Icon size={15} className={warna} aria-hidden="true" />
+        <h2 className="text-fs-14 font-semibold text-kn-text">{title}</h2>
+        {hint && <span className="text-fs-12 text-kn-text-2">{hint}</span>}
       </header>
       <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
         {loading
-          ? Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-44 w-36 shrink-0 animate-pulse rounded-xl bg-[#ECEDF0]" />)
-          : items.map((p) => {
+          ? Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-44 w-40 shrink-0 animate-pulse rounded-xl bg-kn-neutral-soft" />)
+          : items.map((p, i) => {
               const oos = Number(p.available_qty || 0) <= 0;
+              const harga = hargaKartu(p, priceMap);
+              const lencana = badge?.(p, i);
               return (
-                <article key={p.product_id} data-testid={`${testId}-${p.product_id}`} className="flex w-36 shrink-0 flex-col overflow-hidden rounded-xl border border-[#E5E5EA] bg-white">
-                  <div className="relative">
-                    <img src={productImage(p)} onError={onImageError} alt={p.product_name} className="h-20 w-full object-cover" />
-                    {badge?.(p) && <span className="absolute left-1.5 top-1.5 max-w-[120px] truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold text-white" style={{ background: tone }}>{badge(p)}</span>}
-                  </div>
+                <article key={p.product_id} data-testid={`${testId}-${p.product_id}`} className="flex w-40 shrink-0 flex-col overflow-hidden rounded-xl border border-kn-divider bg-white">
+                  <img src={productImage(p)} onError={onImageError} alt={p.product_name} className="h-20 w-full object-cover" loading="lazy" />
                   <div className="flex flex-1 flex-col p-2">
-                    <p className="truncate text-[10px] font-bold uppercase text-[#0058CC]" title={maskedSkuTitle(p.sku)}>{displaySku(p.sku)}</p>
-                    <h3 className="line-clamp-2 text-[11.5px] font-semibold leading-tight">{p.product_name}</h3>
-                    <p className="mt-auto pt-1 text-[12px] font-bold tabular-nums">
-                      {formatCurrency(priceMap[p.product_id]?.price != null ? priceMap[p.product_id].price : p.price)}
+                    <p className="truncate text-fs-12 text-kn-text-2" title={maskedSkuTitle(p.sku)}>{displaySku(p.sku)}</p>
+                    <h3 className="line-clamp-2 text-fs-12 font-semibold leading-tight">{p.product_name}</h3>
+                    {p.color && <p className="mt-0.5 flex min-w-0 items-center gap-1 text-fs-12 text-kn-text-2"><TitikWarna barang={p} ukuran={12} /><span className="truncate">{p.color}</span></p>}
+                    {lencana && <p className="truncate text-fs-12 font-medium text-kn-warning-text" title={lencana}>{lencana}</p>}
+                    <p data-testid={`${testId}-harga-${p.product_id}`} className="mt-auto pt-1 text-fs-13 font-semibold tabular-nums">
+                      {formatCurrency(harga)}
+                      {harga !== Number(p.price || 0) && Number(p.price) > 0 && (
+                        <span className="ml-1 font-normal text-fs-12 text-kn-text-2 line-through">{formatCurrency(p.price)}</span>
+                      )}
                     </p>
-                    <button data-testid={`${testId}-add-${p.product_id}`} className="primary-button mt-1.5 justify-center py-1.5 text-[11px]" disabled={oos} onClick={() => onAdd(recToProduct(p), 1, p.base_unit)}>
-                      <Plus size={12} /> {oos ? "Habis" : "Tambah"}
-                    </button>
+                    <Button kecil icon={Plus} className="mt-1.5 w-full" disabled={oos} testId={`${testId}-add-${p.product_id}`}
+                      onClick={() => onAdd(recToProduct(p), 1, p.base_unit)}>{oos ? "Habis" : "Tambah"}</Button>
                   </div>
                 </article>
               );
@@ -62,17 +76,21 @@ function useStrip(loader, deps) {
   return { items, loading };
 }
 
-export function PosFeatured({ entityId, customerId = "", onAdd, priceMap }) {
-  const { items, loading } = useStrip(() => fetchFeatured(entityId, customerId), [entityId, customerId]);
-  return <ProductStrip title="Produk Unggulan" hint="dipilih MD / Manajer" icon={Star} tone="#B45309" items={items} loading={loading}
-    onAdd={onAdd} priceMap={priceMap} testId="pos-featured" badge={(p) => p.featured_note || "Unggulan"} />;
+export function DeretanEtalase({ entityId, customerId = "", onAdd }) {
+  const { items: bagian, loading } = useStrip(() => fetchSections(entityId, customerId), [entityId, customerId]);
+  if (loading) return <ProductStrip title="Memuat sorotan…" icon={Star} items={[]} loading testId="etalase-memuat" />;
+  return bagian.map((b) => (b.jenis === "terlaris"
+    ? <ProductStrip key={b.id} title={b.nama} hint={b.window_days ? `${b.window_days} hari terakhir` : ""} icon={Flame} warna="text-kn-warning-text"
+        items={b.barang} onAdd={onAdd} testId="pos-best-sellers" badge={(p, i) => `#${i + 1}, ${p.order_count} pesanan`} />
+    : <ProductStrip key={b.id} title={b.nama} hint={b.selesai ? `sampai ${formatDate(b.selesai)}` : ""} icon={Star} items={b.barang}
+        onAdd={onAdd} testId={`etalase-${b.id}`} badge={(p) => p.catatan} />));
 }
 
-export function PosRecommended({ entityId, customer, onAdd, priceMap }) {
+export function PosRecommended({ entityId, customer, onAdd }) {
   const cid = customer?.id || "";
   const { items, loading } = useStrip(() => (cid ? fetchRecommendations(cid, entityId) : Promise.resolve([])), [entityId, cid]);
   if (!cid) return null;
   return <ProductStrip title={`Rekomendasi untuk ${customer?.name || "pelanggan"}`} hint="dari desain & kategori yang pernah dibeli"
-    icon={Sparkles} tone="#6B219A" items={items} loading={loading} onAdd={onAdd} priceMap={priceMap} testId="pos-recommended"
+    icon={Sparkles} warna="text-kn-special-text" items={items} loading={loading} onAdd={onAdd} testId="pos-recommended"
     badge={(p) => p.reason} />;
 }

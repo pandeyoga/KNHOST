@@ -12,11 +12,12 @@ export const STATUS_LABEL = {
   rejected: "Ditutup tanpa tindakan",
 };
 
-export const STATUS_CLASS = {
-  open: "bg-[#FFF4E5] text-[#B26A00]",
-  in_progress: "bg-[#EAF2FF] text-[#0058CC]",
-  resolved: "bg-[#E8F6EE] text-[#1B7F4B]",
-  rejected: "bg-[#F2F2F5] text-[#6B6B73]",
+/** Nada + ikon lencana status kasus (`<StatusBadge status {...STATUS_TAMPIL[s]} label />`). */
+export const STATUS_TAMPIL = {
+  open: { tone: "warning", icon: "dot" },
+  in_progress: { tone: "info", icon: "clock" },
+  resolved: { tone: "success", icon: "check" },
+  rejected: { tone: "neutral", icon: "x" },
 };
 
 export const STATUS_FILTERS = [
@@ -79,9 +80,12 @@ export function humanAge(hours) {
   return rest ? `${d} hari ${rest} jam` : `${d} hari`;
 }
 
+/** Nama penanggung jawab; isian lama yang ternyata nomor akun pengguna tidak ditampilkan mentah. */
+export const namaPetugas = (v) => (/^(user|usr)_\w+$/.test(String(v || "")) ? "Petugas tanpa nama" : v || "");
+
 export function slaText(c) {
   if (c.status === "resolved" || c.status === "rejected") return "—";
   if (c.overdue) return `Terlambat · umur ${humanAge(c.age_hours)}`;
   const left = Math.max(0, Number(c.sla_hours || 0) - Number(c.age_hours || 0));
-  return `Sisa ${humanAge(left)}`;
+  return left < 1 ? "Kurang dari 1 jam" : `Sisa ${humanAge(left)}`;
 }

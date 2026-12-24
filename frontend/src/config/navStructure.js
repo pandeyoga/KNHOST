@@ -4,6 +4,7 @@ import {
   ListChecks,
   Megaphone,
   Sparkles,
+  Star,
   Scissors,
   BarChart3,
   Bell,
@@ -175,6 +176,8 @@ export const NAV_STRUCTURE = [
       // G5-A — satu layar angka penjualan (dulu: tab Dasbor di Pesanan, dasbor HP sales, kartu Analitik).
       { id: "sales-dashboard",  label: "Dasbor Penjualan", icon: BarChart3, roles: ["admin", "sales", "manager"], view: "sales-dashboard" },
       { id: "sales",            label: "POS", icon: ShoppingBag, roles: ["admin", "sales"] },
+      // G5-B (S5) — deretan barang yang ditonjolkan di POS & katalog HP (izin `etalase`).
+      { id: "etalase",          label: "Sorotan Etalase", icon: Star, roles: ["admin", "manager"], view: "etalase" },
       // SPECIAL ORDER — permintaan produk custom pelanggan (referensi/pattern/warna/handfeel) → routing ke Desainer & R&D.
       { id: "special-orders",   label: "Pesanan Khusus", icon: Sparkles, roles: ["admin", "sales", "manager", "sales_admin"], view: "special-orders" },
       { id: "sales-orders",     label: "Pesanan",    icon: FileText,    roles: ["admin", "sales", "manager"], hub: "sales-orders" },

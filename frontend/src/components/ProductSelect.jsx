@@ -30,6 +30,7 @@ import axios, { API } from "../services/apiClient";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import ProductColorChip from "./ProductColorChip";
+import TitikWarna from "./TitikWarna";
 import SupersedeHint from "./SupersedeHint";   // PREP-A — "SKU lama digantikan oleh …"
 
 export const STAGE_LABELS = { yarn: "Benang", grey: "Grey", finished: "Finished", remnant: "Barang Sisa" };
@@ -120,7 +121,7 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
            : filtered.map((p) => (
             <button key={p.id} data-testid={`product-select-item-${p.id}`} onClick={() => onPick(p)}
               className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left transition ${p.id === selectedId ? "border-[#0058CC] bg-[#EAF2FF]" : "border-transparent hover:bg-[#FAFBFC]"}`}>
-              <span className="h-6 w-6 shrink-0 rounded border border-[#E5E5EA]" style={{ backgroundColor: p.color_hex || "#F5F5F7" }} />
+              {p.color ? <TitikWarna barang={p} ukuran={20} /> : <span className="h-5 w-5 shrink-0" />}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12.5px] font-semibold">{p.name} <span className="text-[10.5px] font-normal text-[#0058CC]">{p.sku}</span></p>
                 {p.ditemukan_lewat === "kode_lama" && (

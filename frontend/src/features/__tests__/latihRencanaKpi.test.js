@@ -14,7 +14,6 @@ jest.mock("../finance/payments/paymentApi", () => {
     listVariances: () => Promise.resolve({ stats: { pending: 0 } }) };
 });
 jest.mock("../finance/payments/PenaltyPanel", () => () => null);
-jest.mock("../finance/payments/PaymentVarianceQueue", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const RENCANA = [{ id: "pl1", number: "KSC/PLAN-00001", status: "active", overdue_count: 1, lines: [] },

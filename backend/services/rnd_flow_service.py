@@ -4,7 +4,8 @@
   yang sudah lolos. Pengecualian: uji ulang SKU & sampel yang lahir dari pesanan khusus (OD).
 * P4.4 Pustaka Warna = KELUARAN labdip: warna target boleh "bebas" (nama + hex + Pantone); saat ACC sistem membuat
   entri Pustaka (kode KN otomatis) atau menautkan ke entri ber-Pantone sama.
-* P3.4/P3.5 proofing hanya dari desain ACC berkas lengkap (PNG cetak); labdip wajib Pantone saat dikirim ke supplier.
+* P3.4/P3.5 proofing hanya dari desain ACC berkas lengkap (PNG cetak); labdip wajib punya acuan warna saat
+  dikirim ke supplier (G6-A: Pantone, Pustaka Warna, kode warna, atau foto; dulu wajib Pantone).
 * P4.6 supplier uji ulang = yang berkontrak untuk produk/induknya; "pernah PO" sebagai pilihan kedua (P4-K1).
 """
 from __future__ import annotations
@@ -176,17 +177,20 @@ async def assert_design_usable(design_id: str, *, for_send: bool) -> None:
                 "Surat perintah proofing ke supplier wajib membawa gambar pattern yang dicetak.")
 
 
-async def assert_labdip_pantone(sample: Dict[str, Any]) -> None:
-    """P3.5 — warna labdip wajib ber-kode Pantone sebelum dikirim ke supplier."""
+def foto_warna(sample: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Foto pesanan (contoh kain, swatch) yang dibawa permintaan sample; berkas selain gambar bukan acuan warna."""
+    return [f for b in sample.get("order_briefs") or [] for f in b.get("references") or []
+            if str(f.get("content_type") or "").startswith("image/")]
+
+
+def assert_acuan_warna(sample: Dict[str, Any]) -> None:
+    """G6-A (permintaan pemilik) — pencelup harus punya acuan warna: kode Pantone, warna Pustaka, kode warna dari pemilih,
+    atau foto. Dulu kode Pantone saja yang diterima, sehingga labdip dari foto pelanggan tertahan."""
     ct = sample.get("color_target") or {}
-    p = pantone_of(ct)
-    if not p and ct.get("color_id"):
-        p = pantone_of(await db.color_library.find_one({"id": ct["color_id"]}, {"_id": 0}) or {})
-    if not p:
-        where = (f"lengkapi kode Pantone warna {ct.get('code')} di Pustaka Warna" if ct.get("color_id")
-                 else "isi kode Pantone pada warna target permintaan ini")
-        raise FlowError(f"Labdip {sample.get('number', '')}: kode Pantone warna target WAJIB jelas sebelum dikirim ke "
-                        f"supplier (mis. 19-4052 TCX) — {where}.")
+    if pantone_of(ct) or ct.get("color_id") or ct.get("hex") or foto_warna(sample):
+        return
+    raise FlowError(f"Labdip {sample.get('number', '')} belum punya acuan warna. Pilih warna dari Pustaka, isi kode Pantone, "
+                    "pilih warnanya di pemilih warna, atau tambahkan foto contoh kain di pesanannya.")
 
 
 async def _next_kn_code(name: str) -> str:

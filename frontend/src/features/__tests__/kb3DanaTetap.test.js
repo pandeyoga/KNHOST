@@ -471,7 +471,7 @@ describe("Rekening & Saldo — kartu rekening tunai", () => {
     expect(body).not.toHaveProperty("nominal");
     expect(cfg.headers["Idempotency-Key"]).toBeTruthy();
     expect(q(host, "refill-form")).toBeNull();
-    expect(teks(q(host, "bank-notice"))).toBe(
+    expect(teks(q(host, "bank-notice")).trim()).toBe(
       "Isi ulang KSC/PDN-00012 dicatat — menunggu persetujuan. Setujui di Kas & Bank › Pindah Dana.");
   });
 
@@ -601,16 +601,13 @@ describe("Kas Kecil — tab Dana tetap", () => {
     await click(q(host, "pc-bagian-dana-tetap"));
     expect(mockGet).toHaveBeenCalledWith("/api/kas-kecil/dana-tetap", { params: { entity_id: "ent_ksc" } });
     expect(q(host, "pc-title")).toBeNull();
-    expect(teks(q(host, "dt-dana-kk1"))).toBe(rp(2000000));
-    expect(teks(q(host, "dt-saldo-kk1"))).toBe(rp(1200000));
-    expect(teks(q(host, "dt-panjar-kk1"))).toBe(rp(300000));
-    expect(teks(q(host, "dt-usulan-kk1"))).toBe(rp(500000));
+    // G7-L4: satuan Rp di kepala kolom, angka barisnya tanpa "Rp".
+    expect(teks(q(host, "dt-dana-kk1"))).toBe("2.000.000");
+    expect(teks(q(host, "dt-saldo-kk1"))).toBe("1.200.000");
+    expect(teks(q(host, "dt-panjar-kk1"))).toBe("300.000");
+    expect(teks(q(host, "dt-usulan-kk1"))).toBe("500.000");
     expect(q(host, "dt-refill-kk1").disabled).toBe(false);
     expect(q(host, "dt-refill-kk2").disabled).toBe(true);
-    expect(teks(q(host, "dt-refill-reason-kk2"))).toBe(POSISI_TUNGGU.alasan_isi_ulang);
-    // Alasan membungkus (tidak mewarisi nowrap sel aksi) → tabel tidak melebar.
-    expect(q(host, "dt-refill-reason-kk2").className).toContain("whitespace-normal");
-    expect(q(host, "dt-refill-reason-kk2").className).toContain("break-words");
     expect(teks(q(host, "dt-pending-kk2"))).toBe("KSC/PDN-00011");
     await click(q(host, "dt-pending-kk2"));
     expect(mockPreview).toHaveBeenCalledWith({ docType: "fund_transfer", docId: "pdn_9", number: "KSC/PDN-00011",
@@ -619,6 +616,8 @@ describe("Kas Kecil — tab Dana tetap", () => {
     expect(teks(q(host, "dt-none-note"))).toContain("1 rekening kas kecil belum memakai dana tetap");
     await click(q(host, "dt-none-link"));
     expect(mockGo).toHaveBeenCalledWith("bank-accounts");
+    await click(q(host, "dt-row-kk2"));   // G7-L4: alasan tombol mati tertulis di rincian baris
+    expect(teks(q(host, "dt-detail-reason"))).toBe(POSISI_TUNGGU.alasan_isi_ulang);
   });
 
   test("rincian: baris sejak isi ulang terakhir, panjar, riwayat isi ulang → pratinjau PDN", async () => {

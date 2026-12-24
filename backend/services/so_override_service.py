@@ -19,6 +19,7 @@ from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
 from services import kota as _kota
 from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
+from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil sendiri: roll kota lain dilepas
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
                                    release_order_rolls_partial)
@@ -457,15 +458,17 @@ async def _susun_alokasi(ctx: "ap.KonteksPesanan", order: Dict[str, Any], items:
             "has_mixed_lot": any(a.get("lot_mode") == "mixed" for a in allocations)}
 
 
-async def _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff,
-                       lepas_kota: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff, dampak=(), hitung_ulang=()) -> Dict[str, Any]:
+    """`order` = pesanan dengan kepala BARU (cara kirim & tempat ambil yang sedang disimpan); `baru` = barang tambahan;
+    `dampak` = roll kota lain yang dilepas (`pesanan_ganti_kota.rencana`)."""
     # grade wajib barang pengganti ikut dibaca konteks pesanan (barangnya belum ada di baris tersimpan)
     ctx = await ap.dari_pesanan({**order, "items": [*items, *baru]})
-    if lepas_kota:   # G6-B — roll di kota lain dilepas dulu, lalu barisnya dicadangkan lagi menurut tempat yang baru
-        for pid in await ap.lepas_kota_lain(order["id"], lepas_kota["kota"], lepas_kota["barang"]):
-            if pid in by_pid:
-                qty_plan.setdefault(pid, float(by_pid[pid].get("quantity") or 0))
-    touched = set()
+    touched = set(hitung_ulang)
+    await ganti_kota.lepas(order["id"], dampak)
+    for d in dampak:
+        if d["product_id"] not in qty_plan and d["needed_qty"] > EPS:   # baris yang jumlahnya diubah ditangani di bawah
+            await _reserve(ctx, order, d["product_id"], d["needed_qty"])
+        touched.add(d["product_id"])
     for pid, q in qty_plan.items():
         it = by_pid[pid]
         held = _qty(await _held(order["id"], pid))
@@ -503,9 +506,9 @@ async def _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff,
 
 async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
                 can_loosen_term: bool = False, permintaan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Terapkan perubahan ke pesanan → `{order, changes}`. `permintaan` (G6-B, dari `permintaan_perubahan_service.terapkan`):
+    """Terapkan perubahan ke pesanan → `{order, changes, city_impact}`. `permintaan` (G6-B, dari `permintaan_perubahan_service.terapkan`):
     `updated_at` pesanan yang dinilai (berubah = 409, tidak ada yang ditulis), `kunci_nilai` (nilai/termin ikut berubah),
-    `order_discount_percent`, `lepas_kota` {kota, barang}, `header_tambahan`, `riwayat` (tulisan jejak yang ikut tersimpan bersama perubahan), dan dua kait:
+    `order_discount_percent`, `lepas_kota` (kota tujuan kirim bila roll di luarnya dilepas), `header_tambahan`, `riwayat` (tulisan jejak yang ikut tersimpan bersama perubahan), dan dua kait:
     `sesudah_klaim(dokumen_terkunci)` sesudah pesanan terkunci tetapi sebelum stok disentuh, `gagal()` bila sesudahnya tidak jadi tersimpan."""
     from services import atomic_claim as saga
     minta = permintaan or {}
@@ -536,21 +539,23 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         if kunci:
             raise OverrideError(kunci)
 
-    asal = dict(order)   # isi sebelum diubah: dipakai memulihkan stok bila perubahannya tidak jadi tersimpan
     if hdr_patch.get("shipping_address"):
         # G2-A — `customer_city` = domisili, tidak ikut alamat kirim; kota kirim dipakai mencari roll terdekat
         # (`alokasi_pesanan.kota_kirim`).
         hdr_patch["shipping_city"] = hdr_patch["shipping_address"].get("city") or order.get("customer_city", "")
-        order["shipping_city"] = hdr_patch["shipping_city"]
-    # tempat & cara ambil yang baru menentukan roll mana yang boleh dicadangkan (`alokasi_pesanan.dari_pesanan`)
-    order.update({f: hdr_patch[f] for f in ("fulfillment_method", "fulfillment_site_id", "fulfillment_city") if f in hdr_patch})
+    kepala = {**order, **hdr_patch}   # G1-D — roll dicari menurut cara kirim & tempat ambil yang BARU
     if diskon is not None:
-        order["order_discount_percent"] = float(diskon)
-    lepas_kota = minta.get("lepas_kota")
-    line_touch = bool(qty_plan or adds or price_changes or lepas_kota or diskon is not None)
-    baru = await _barang_baru(order, qty_plan, adds, actor)
+        kepala["order_discount_percent"] = float(diskon)
+    dampak = await ganti_kota.rencana(order, kepala, qty_plan, minta.get("lepas_kota") or "")
+    if any(d["blocked"] for d in dampak):
+        raise OverrideError(" ".join(d["message"] for d in dampak if d["blocked"]))
+    hitung_ulang = ganti_kota.tanda_lot_basi(order, kepala)
+    line_touch = bool(qty_plan or adds or price_changes or dampak or hitung_ulang or diskon is not None)
+    baru = await _barang_baru(kepala, qty_plan, adds, actor)
     dropped_sp: List[Dict[str, Any]] = []
-    terkunci = await saga.claim("sales_orders", order_id, "so_override", actor=actor.get("name", ""), precondition={
+    # G1-D — isi yang sudah diubah orang lain sejak dibaca di sini → 409 dan kunci dilepas; `sesudah_klaim` membandingkannya
+    # lagi dengan isi yang dinilai pengusul.
+    terkunci = await saga.claim_terbaca("sales_orders", order, "so_override", actor=actor.get("name", ""), precondition={
         "status": order["status"], **({"updated_at": minta["updated_at"]} if minta.get("updated_at") else {})},
         detail=minta.get("bila_berubah") or "")
     patch = dict(hdr_patch)
@@ -558,14 +563,17 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
     try:
         if minta.get("sesudah_klaim"):
             await minta["sesudah_klaim"](terkunci)
-        for pid in {*qty_plan, *(i["product_id"] for i in baru), *((lepas_kota or {}).get("barang") or [])}:
+        for pid in {*qty_plan, *(i["product_id"] for i in baru), *(d["product_id"] for d in dampak), *hitung_ulang}:
             pegang[pid] = _per_roll(await _held(order_id, pid))
         if line_touch:
             items = [dict(i) for i in order.get("items") or []]
             by_pid = {i["product_id"]: i for i in items}
             for c in price_changes:
                 by_pid[c["product_id"]][c["field"]] = c["to"]
-            patch.update(await _apply_lines(order, items, by_pid, qty_plan, baru, actor, diff, lepas_kota))
+            patch.update(await _apply_lines(kepala, items, by_pid, qty_plan, baru, actor, diff, dampak, hitung_ulang))
+            dampak = ganti_kota.hasil(dampak, items, patch["allocations"])
+            diff += [_chg(d["product_name"], "city_release", "Roll di kota lain dilepas",
+                          *ganti_kota.dari_menjadi(d), d["product_id"]) for d in dampak]
             if _uang_masuk(order):   # baris uang muka jadwal tagihan ikut nilai baru (`billing_schedule_service._gabung`)
                 patch["dp_ikut_nilai"] = True
             removed = [p for p, q in qty_plan.items() if q is None]
@@ -592,7 +600,7 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         cap = patch.get("last_override_at")
         try:
             if not (cap and await db.sales_orders.find_one({"id": order_id, "last_override_at": cap}, {"_id": 1})):
-                await _pulihkan_stok(asal, pegang)
+                await _pulihkan_stok(order, pegang)
                 if minta.get("gagal"):
                     await minta["gagal"]()
         finally:
@@ -604,7 +612,8 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
     if line_touch and order["status"] == "confirmed":
         await _regen_tasks(order_id, actor.get("name", ""))
     await _sesudah_ubah(order, actor)
-    return {"order": safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})), "changes": diff}
+    return {"order": safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})), "changes": diff,
+            "city_impact": dampak}
 
 
 def _uang_masuk(order: Dict[str, Any]) -> bool:

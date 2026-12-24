@@ -7,34 +7,27 @@
 import { useRef, useState } from "react";
 import { Paperclip, Upload } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import AttachmentGallery from "../../components/AttachmentThumb";
 import apiErrorText from "../../utils/apiError";
-import { formatCurrency } from "../../utils/formatters";
+import { Angka, KakiTotal } from "../finance/tabelUang";
 
 export const tagihanBiaya = (bill) => bill?.bill_type === "expense";
 
 export function ExpenseBillLines({ bill }) {
   const items = Array.isArray(bill?.items) ? bill.items : [];
   return (
-    <div className="rounded-md border border-kn-divider overflow-x-auto" data-testid="eb-detail-lines">
-      <div className="min-w-[520px]">
-        <div className="grid grid-cols-[1.6fr_1.4fr_130px] px-2.5 py-1.5 bg-kn-neutral-soft text-fs-11 font-bold uppercase text-kn-text-2 border-b border-kn-divider">
-          <span>Uraian</span><span>Akun beban</span><span className="text-right">Nilai</span>
-        </div>
-        {items.map((it, i) => (
-          <div key={it.line_no || i} data-testid={`eb-detail-line-${i}`}
-            className="grid grid-cols-[1.6fr_1.4fr_130px] items-center px-2.5 py-1.5 border-b border-kn-divider last:border-0 text-fs-12">
-            <span className="font-semibold">{it.description || it.product_name}</span>
-            <span className="text-kn-text-2">{it.expense_account_code}{it.expense_account_name ? ` · ${it.expense_account_name}` : ""}</span>
-            <span className="text-right tabular-nums">{formatCurrency(it.line_total ?? it.price)}</span>
-          </div>
-        ))}
-        <div className="grid grid-cols-[1.6fr_1.4fr_130px] px-2.5 py-1.5 bg-kn-neutral-soft border-t border-kn-divider text-fs-12">
-          <span className="col-span-2 text-right pr-2 font-semibold text-kn-text-2">
-            DPP {formatCurrency(bill?.dpp ?? bill?.total_amount)} · PPN {formatCurrency(bill?.ppn_amount)} · Total</span>
-          <span className="text-right font-bold tabular-nums" data-testid="eb-detail-total">{formatCurrency(bill?.grand_total)}</span>
-        </div>
-      </div>
+    <div className="rounded-md border border-kn-divider px-1 max-sm:px-3" data-testid="eb-detail-lines">
+      <ResponsiveTable rows={items} rowKey={(it, i) => it.line_no || i} rowTestId={(it, i) => `eb-detail-line-${i}`} what="baris tagihan" columns={[
+        { key: "uraian", header: "Uraian", mobile: "title", lebar: 300, render: (it) => <span className="font-semibold">{it.description || it.product_name}</span> },
+        { key: "akun", header: "Akun beban", mobile: "subtitle", lebar: 300,
+          render: (it) => `${it.expense_account_code || "–"}${it.expense_account_name ? ` · ${it.expense_account_name}` : ""}` },
+        { key: "nilai", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (it) => <Angka v={it.line_total ?? it.price} tebal /> },
+      ]} />
+      <KakiTotal butir={[
+        { label: "DPP", nilai: bill?.dpp ?? bill?.total_amount }, { label: "PPN", nilai: bill?.ppn_amount },
+        { label: "Total", nilai: bill?.grand_total, testId: "eb-detail-total" },
+      ]} />
     </div>
   );
 }

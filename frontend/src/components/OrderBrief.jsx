@@ -6,7 +6,7 @@
  * Data: `order_briefs[]` (backend `special_order_brief.susun_brief`). Dokumen tanpa isi pesanan khusus → tidak tampil apa pun.
  */
 import AttachmentGallery from "./AttachmentThumb";
-import { ColorChip } from "./ColorChip";
+import TitikWarna from "./TitikWarna";
 import { formatDate, formatQty } from "../utils/formatters";
 
 /** Nama satu warna: "KN-01 · Biru", "Merah Bata", "Pantone 18-1444 TCX", atau hexnya. */
@@ -34,7 +34,7 @@ export function WantedColors({ colors, testId = "wanted-colors", className = "" 
         return (
           <span key={`${c.color_id || nama}-${i}`} data-testid={`${testId}-${i}`}
             className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-kn-divider px-2 py-0.5 text-fs-12 text-kn-text">
-            <ColorChip hex={c.hex} size={12} />
+            <TitikWarna hex={c.hex || ""} nama={c.name || c.code || c.pantone_code} ukuran={12} />
             <span className="min-w-0 break-words">{nama}{rinci && <span className="text-kn-text-2"> · {rinci}</span>}</span>
           </span>
         );

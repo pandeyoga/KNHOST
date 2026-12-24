@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Minus, Plus, Trash2, ShoppingCart, Scissors } from "lucide-react";
+import TitikWarna from "../../../components/TitikWarna";
 import { PosFBT } from "../../pos/PosFBT";
 import CheckoutDrawer from "../../pos/CheckoutDrawer";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
@@ -64,7 +65,8 @@ export default function MobileCart({
             <div key={it.product.id} data-testid={`mobile-cart-item-${it.product.id}`} className="m-card flex items-center gap-2.5 p-2.5">
               <img src={productImage(it.product)} onError={onImageError} alt={it.product.name} className="h-14 w-14 rounded-lg object-cover" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-semibold">{it.product.name}</p>
+                <p className="truncate text-fs-13 font-semibold">{it.product.name}</p>
+                {it.product.color && <p className="flex items-center gap-1 text-fs-12 text-kn-text-2"><TitikWarna barang={it.product} ukuran={12} testId={`mobile-cart-warna-${it.product.id}`} /> {it.product.color}</p>}
                 {it.is_sample ? (
                   <p className="text-[11px] font-semibold text-[#9A5B00]" data-testid={`mobile-cart-sample-${it.product.id}`}><Scissors size={10} className="mr-0.5 inline" /> Sample · {formatQty(it.quantity)} {it.unit}</p>
                 ) : (
@@ -94,7 +96,7 @@ export default function MobileCart({
         })}
       </div>
       {onAdd && cart[0] && !sampleCart && (
-        <PosFBT productId={cart[0].product.id} entityId={entityId} onAdd={onAdd} excludeIds={cart.map((it) => it.product.id)} />
+        <PosFBT productId={cart[0].product.id} entityId={entityId} onAdd={onAdd} customerId={selectedCustomer?.id || ""} excludeIds={cart.map((it) => it.product.id)} />
       )}
 
       {!sampleCart && <MobileCustomerBar selectedCustomer={selectedCustomer} entityId={entityId} onSelect={selectCustomer} amount={subtotal} />}

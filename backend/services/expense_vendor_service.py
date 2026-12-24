@@ -121,6 +121,18 @@ async def hutang_biaya_per_pt(scope_q: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [{"entity_id": e, "bill_count": v["n"], "outstanding": from_cents(v["sen"])} for e, v in sorted(per.items())]
 
 
+async def sisa_per_pemasok(scope_q: Dict[str, Any]) -> Dict[str, float]:
+    """G7-L4 — sisa tagihan biaya terbuka per pemasok untuk kolom "Sisa hutang" daftar; sumber sama dengan
+    `hutang_biaya_per_pt` (`open_payables`), saringan pemanggil sudah memuat pemasok, cakupan PT, dan jenis hutang."""
+    from core_utils import from_cents, to_cents
+    from services.vendor_bill_service import open_payables
+    per: Dict[str, int] = {}
+    for it in await open_payables(scope_q):
+        sid = it["bill"].get("supplier_id") or ""
+        per[sid] = per.get(sid, 0) + to_cents(it["fin"]["outstanding"])
+    return {k: from_cents(v) for k, v in per.items()}
+
+
 async def ambil(vendor_id: str) -> Dict[str, Any]:
     doc = await db.suppliers.find_one({"id": vendor_id, **vk.Q_NON_PRODUK}, {"_id": 0})
     if not doc:

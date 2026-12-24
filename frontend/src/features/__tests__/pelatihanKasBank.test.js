@@ -108,6 +108,7 @@ describe("F10 — ReconLinesTable: aksi baris yang menerbitkan jurnal berkonfirm
 
   test("Catat biaya bank: konfirmasi menyebut nominal; Ya → book-charge kind=charge", async () => {
     const { host, onAction } = await pasang(true);
+    await click(q(host, "recon-line-L1"));
     await click(q(host, "recon-charge-L1"));
     await flush();
     expect(mockAsk).toHaveBeenCalledTimes(1);
@@ -123,7 +124,10 @@ describe("F10 — ReconLinesTable: aksi baris yang menerbitkan jurnal berkonfirm
 
   test("Batal → tidak ada aksi (biaya, bunga, titipkan)", async () => {
     const { host, onAction } = await pasang(false);
-    for (const id of ["recon-charge-L1", "recon-interest-L2", "recon-holding-L2"]) await click(q(host, id));
+    for (const [baris1, id] of [["L1", "recon-charge-L1"], ["L2", "recon-interest-L2"], ["L2", "recon-holding-L2"]]) {
+      await click(q(host, `recon-line-${baris1}`));   // G7-L4: tindakan di jendela rincian mutasi
+      await click(q(host, id));
+    }
     await flush();
     expect(mockAsk).toHaveBeenCalledTimes(3);
     expect(mockAsk.mock.calls.map((c) => c[0].testId)).toEqual(
@@ -133,6 +137,7 @@ describe("F10 — ReconLinesTable: aksi baris yang menerbitkan jurnal berkonfirm
 
   test("Titipkan: Ya → aksi holding", async () => {
     const { host, onAction } = await pasang(true);
+    await click(q(host, "recon-line-L2"));
     await click(q(host, "recon-holding-L2"));
     await flush();
     expect(onAction).toHaveBeenCalledWith("L2", "holding", { note: "" }, expect.stringContaining("Dana dititipkan"));
@@ -162,6 +167,7 @@ describe("Uji adversarial 18 Nov (O3) — Lepas baris biaya bank membatalkan kas
   }
   test("baris biaya bank: Lepas bertanya dulu; Tidak → tidak ada aksi", async () => {
     const { host, onAction } = await pasang(false);
+    await click(q(host, "recon-line-L3"));
     await click(q(host, "recon-unmatch-L3"));
     await flush();
     expect(mockAsk).toHaveBeenCalledTimes(1);
@@ -171,10 +177,12 @@ describe("Uji adversarial 18 Nov (O3) — Lepas baris biaya bank membatalkan kas
   });
   test("baris biaya bank: Ya → unmatch; baris tautan biasa: tanpa konfirmasi", async () => {
     const { host, onAction } = await pasang(true);
+    await click(q(host, "recon-line-L3"));
     await click(q(host, "recon-unmatch-L3"));
     await flush();
     expect(onAction).toHaveBeenCalledWith("L3", "unmatch", {}, expect.stringContaining("dibatalkan"));
     mockAsk.mockClear();
+    await click(q(host, "recon-line-L4"));
     await click(q(host, "recon-unmatch-L4"));
     await flush();
     expect(mockAsk).not.toHaveBeenCalled();

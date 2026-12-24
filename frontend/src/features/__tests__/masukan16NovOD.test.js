@@ -1,5 +1,5 @@
 // Masukan pemilik 16 Nov — form Pesanan Khusus Baru (M10–M13).
-// M10 induk hanya tahap kain jadi · M11 satuan ikut induk · M12 target harga opsional · M13 induk & warna tidak dobel.
+// M10 kain dasar hanya tahap kain jadi · M11 satuan ikut kain dasar · M12 target harga opsional · M13 kain & warna tidak dobel.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -58,24 +58,25 @@ const pilih = async (el, v) => act(async () => {
 });
 const opsi = (el) => Array.from(el.options).map((o) => o.value).filter(Boolean);
 
-test("M10 + M11 — induk hanya kain jadi; satuan mengikuti induk", async () => {
+// G6-A — "sumber desain" tidak ditanyakan lagi: kain dasar langsung dipilih; tanpa kain dasar barulah spesifikasi kain tampil.
+test("M10 + M11 — kain dasar hanya kain jadi; satuan mengikutinya", async () => {
   await mount();
-  await pilih(q("od-item-source-1"), "parent_product");
+  expect(q("od-item-source-1")).toBeNull();
   expect(opsi(q("od-item-template-1"))).toEqual(["t_jadi", "t_lama"]);   // greige & benang tidak ditawarkan
-  expect(opsi(q("od-item-unit-1"))).not.toContain("pcs");               // tanpa induk: panjang + kg saja
+  expect(opsi(q("od-item-unit-1"))).toEqual(["meter", "yard", "kg"]);    // tanpa kain dasar: panjang + kg saja
+  expect(q("od-item-gramasi-1")).not.toBeNull();
   await pilih(q("od-item-template-1"), "t_jadi");
-  expect(q("od-item-unit-1").value).toBe("yard");                       // satuan ikut satuan dasar induk
+  expect(q("od-item-unit-1").value).toBe("yard");                       // satuan ikut satuan dasar kain
   expect(opsi(q("od-item-unit-1"))).toEqual(["meter", "yard"]);         // dimensi sama (panjang)
+  expect(q("od-item-gramasi-1")).toBeNull();                            // spesifikasinya sudah ada di kainnya
 });
 
-test("M12 + M13 — target harga opsional; langkah 4 tanpa induk & warna dobel", async () => {
+test("M12 + M13 — target harga opsional; kain dan warna hanya ditanyakan sekali", async () => {
   await mount();
   expect(q("od-item-price-1").value).toBe("");
-  expect(q("od-item-price-1").closest("label, div").textContent).toMatch(/opsional/i);
-  await pilih(q("od-detail-level"), "full");
-  expect(q("od-template")).toBeNull();
-  expect(q("od-color")).toBeNull();
-  expect(q("od-item-color-1")).not.toBeNull();   // warna diisi sekali di item
+  expect(q("od-item-price-1").closest("label").textContent).toMatch(/opsional/i);
+  for (const id of ["od-template", "od-color", "od-detail-level", "od-title"]) expect(q(id)).toBeNull();
+  expect(q("od-item-color-1")).not.toBeNull();   // warna diisi sekali di barangnya
 });
 
 // M14/M15 — lini masa vertikal: tahap selesai/berjalan/belum, tanggal & pelaku, dokumen tahap, aksi di tahap berjalan.

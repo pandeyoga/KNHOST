@@ -473,6 +473,8 @@ async def process_qc_decision(
         from services import inbound_qc_common as _iqc
         result["putaway_draft"] = await _iqc.auto_draft_after_release(
             result.get("roll_ids"), {"type": "qc_decision", "id": task_id, "number": doc_ref}, actor.get("name", ""))
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(po or task)   # G6-A — tahap QC pesanan khususnya selesai
     return result
 
 
@@ -575,27 +577,30 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
         try:
             from services import special_order_phase2 as _p2
             # L03 LN-033 — korelasi deterministik lewat PO→OD; SKU saja hanya bila kandidat tunggal.
-            od = None
+            ods = []
             _od_q = {"status": {"$in": ["in_production", "ready"]}}
-            _od_id = (po or {}).get("special_order_id") or task.get("special_order_id")   # + hasil makloon (MKO→OD)
-            if _od_id:
-                od = await db.special_orders.find_one({"id": _od_id, **_od_q}, {"_id": 0, "id": 1})
+            from services.special_order_fulfillment import pesanan_khusus_po
+            _od_ids = pesanan_khusus_po(po or {}) or [x for x in [task.get("special_order_id")] if x]   # + hasil makloon (MKO→OD)
+            if _od_ids:   # G6-A — PO gabungan melayani beberapa pesanan khusus
+                ods = await db.special_orders.find({"id": {"$in": _od_ids}, **_od_q}, {"_id": 0, "id": 1}).to_list(50)
             elif not (po or {}).get("id") and task.get("source_type") != "makloon_order":   # MKO: hanya tautan pasti
                 _cands = await db.special_orders.find({"$or": [{"pricing.product_id": product_id}, {"linked_product_id": product_id},
                                                                {"pricing.items.product_id": product_id}],   # FE-01 multi-item
                                                        **_od_q}, {"_id": 0, "id": 1}).to_list(2)
                 if len(_cands) == 1:
-                    od = _cands[0]
+                    ods = _cands
                 elif _cands:
                     await db.special_order_reconciliation.update_one(
                         {"task_id": task.get("id"), "product_id": product_id},
                         {"$setOnInsert": {"task_id": task.get("id"), "product_id": product_id, "reason": "ambiguous_sku",
                                           "candidates": [c["id"] for c in _cands], "created_at": now_iso()}}, upsert=True)
-            if od:
-                await _p2.on_goods_received(od["id"])
+            for od in ods:
+                try:
+                    await _p2.on_goods_received(od["id"])
+                except Exception as exc:  # noqa: BLE001 — satu pesanan gagal tidak menahan pesanan lain di PO yang sama
+                    await db.special_orders.update_one({"id": od["id"]}, {"$set": {"shipping_error": str(exc)}})
         except Exception as exc:  # noqa: BLE001
-            if od:
-                await db.special_orders.update_one({"id": od["id"]}, {"$set": {"shipping_error": str(exc)}})
+            logger.warning("[qc] kelanjutan pesanan khusus diabaikan: %s", exc)
 
     # 5) Update task — status + jejak QC
     if result["accepted_qty"] > 0.01:

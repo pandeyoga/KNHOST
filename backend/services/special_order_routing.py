@@ -52,6 +52,13 @@ async def add_reference(od: Dict[str, Any], actor: str, filename: str, content_t
     return meta
 
 
+def foto_ubah_motif(od: Dict[str, Any], item_id: str, item_baru: str) -> List[Dict[str, Any]]:
+    """G6-A — foto pesanan asal untuk pesanan ubah motif: foto pesanan + foto barang yang diubah. Berkasnya sama (rujukan),
+    id fotonya baru karena milik pesanan lain."""
+    return [{**f, "id": new_id("odref"), "item_id": item_baru if f.get("item_id") else ""}
+            for f in od.get("references") or [] if not f.get("item_id") or f["item_id"] == item_id]
+
+
 async def reference_bytes(od: Dict[str, Any], file_id: str):
     meta = next((r for r in od.get("references") or [] if r.get("id") == file_id), None)
     if not meta:
@@ -64,8 +71,8 @@ async def reference_bytes(od: Dict[str, Any], file_id: str):
 
 async def spec_dari_pesanan(od: Dict[str, Any], types: List[str], item: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Badan spesifikasi R&D dari pesanan (per item, atau seluruh pesanan lama). Isi catatan & warna dari `susun_brief`."""
-    sp = od.get("spec") or {}
     butir = item if item is not None else (od.get("custom_item") or {})
+    sp = brief_svc.spek_butir(od, butir)
     isi = await brief_svc.susun_brief(od, item)
     judul = od.get("title") or butir.get("description") or od.get("number")
     if item is not None:
@@ -97,13 +104,16 @@ async def _categories(od: Dict[str, Any]) -> tuple:
 
 async def buat_sample(od: Dict[str, Any], item: Optional[Dict[str, Any]], isi_sample: Dict[str, Any], *, entity_id: str,
                       actor: str, awalan: str = "", cap: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Satu pintu sample R&D dari pesanan khusus: brief, warna, potret isi, foto, dan cap pesanannya selalu lengkap."""
+    """Satu pintu sample R&D dari pesanan khusus: brief, warna, potret isi, foto, dan cap pesanannya selalu lengkap.
+    Targetnya = lama tahap sample (dulu tenggat kirim ke pelanggan, sehingga tidak pernah tampak terlambat)."""
+    from services.special_order_perkiraan import tenggat_tahap
     isi = await brief_svc.susun_brief(od, item)
     butir = item if item is not None else (od.get("custom_item") or {})
     sample = await smp.create_sample({
         "brief": brief_svc.teks_brief(isi, awalan), "color_target": isi["colors"][0] if isi["colors"] else {},
         "customer_id": od.get("customer_id", ""), "special_order_id": od["id"], "special_order_number": od.get("number", ""),
-        "target_date": od.get("expected_delivery", ""), "qty_requested": 3, "unit": butir.get("unit") or "meter",
+        "target_date": await tenggat_tahap(od, "sample" if "proofing" in (isi_sample.get("sample_types") or []) else "labdip", entity_id),
+        "qty_requested": 3, "unit": butir.get("unit") or "meter",
         **isi_sample}, entity_id=entity_id, actor=actor)
     await db.md_samples.update_one({"id": sample["id"]}, {"$set": {
         "special_order_id": od["id"], "special_order_number": od.get("number", ""),
@@ -185,20 +195,11 @@ async def _route_item(od: Dict[str, Any], item: Dict[str, Any], actor: Dict[str,
 
 
 async def _design_due(od: Dict[str, Any], entity_id: str) -> str:
-    """Tenggat bawaan permintaan desain OD = hari ini (WIB) + SLA satu ronde R&D (`rnd.round_sla_days`), tidak
+    """Tenggat bawaan permintaan desain OD = hari ini (WIB) + lama bawaan tahap desain (G6-A; Pengaturan), tidak
     melewati tenggat kirim OD. 23 Okt — dulu SAMA dengan tenggat kirim ke pelanggan, padahal sesudah desain masih
     ada proofing, ACC pelanggan, pengadaan & penerimaan."""
-    from datetime import date, timedelta
-    from services import rnd_gate
-    from services.logistics_service import today_wib
-    deadline = str(od.get("expected_delivery") or "")[:10]
-    from config_registry import default_of   # G2-D (05-A5-3) — cadangan kode = bawaan registry (`02` §2.2)
-    try:
-        sla = int((await rnd_gate.policy(entity_id)).get("round_sla_days") or default_of("rnd.round_sla_days"))
-    except (TypeError, ValueError):
-        sla = int(default_of("rnd.round_sla_days"))
-    due = (date.fromisoformat(today_wib()) + timedelta(days=max(1, sla))).isoformat()
-    return min(due, deadline) if deadline else due
+    from services.special_order_perkiraan import tenggat_tahap
+    return await tenggat_tahap(od, "desain", entity_id)
 
 
 async def _requester(od: Dict[str, Any], fallback: Dict[str, Any]) -> Dict[str, Any]:
@@ -224,6 +225,8 @@ async def route_on_approve(od: Dict[str, Any], actor: Dict[str, Any], entity_id:
         await brief_svc.sebarkan_foto(od["id"], actor)
     except Exception as exc:  # noqa: BLE001 — dokumen turunan sudah lahir; foto bisa disusulkan lagi
         logger.warning("[route_on_approve] efek samping gagal diabaikan: %s", exc)  # KN-C10
+    from services.special_order_perkiraan import segarkan
+    await segarkan(od["id"])   # G6-A — rencana tiap tahap dibuat sekali di sini
     return links
 
 
@@ -277,7 +280,7 @@ async def chain_of(od: Dict[str, Any]) -> Dict[str, Any]:
     """Rantai dokumen untuk rincian OD + fase turunan."""
     out: Dict[str, Any] = {"design_request": None, "design": None, "samples": [], "products": [], "pr": None, "po": [], "so": None}
     if od.get("design_request_id"):
-        req = await db.design_requests.find_one({"id": od["design_request_id"]}, {"_id": 0, "id": 1, "number": 1, "status": 1, "design_id": 1, "assigned_to_name": 1, "created_at": 1})   # M14 — tanggal tahap desain
+        req = await db.design_requests.find_one({"id": od["design_request_id"]}, {"_id": 0, "id": 1, "number": 1, "status": 1, "design_id": 1, "assigned_name": 1, "created_at": 1})   # M14 — tanggal tahap desain
         if req:
             # 23 Okt — label status SAMA dengan modul Desainer ("Menunggu penugasan", bukan "Diajukan").
             from services.design_request_service import STATUS_LABEL as _DR_LABEL

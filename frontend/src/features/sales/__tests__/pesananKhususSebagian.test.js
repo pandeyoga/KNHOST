@@ -78,7 +78,8 @@ test("sisa ditutup: keterangan kurangnya tampil di daftar dan rincian, komputer 
   const axios = require("../../../services/apiClient").default;
   axios.get.mockResolvedValue({ data: { items: [tutup], by_status: {} } });
   await pasang(<><SpecialOrders currentUser={{}} /><MobileSpecialOrders /><SpecialOrderShippingPanel order={tutup} currentUser={{}} /></>);
-  for (const id of ["special-order-closed-o1", "special-order-card-o1", "m-special-closed-o1", "od-shipping-closed"]) expect(q(id).textContent).toContain("Ditutup, kurang 13,36 yard");
+  // G6-A — kartu buatan sendiri di komputer diganti baris `ResponsiveTable` (keputusan: daftar memakai komponen baku).
+  for (const id of ["special-order-closed-o1", "special-order-row-o1", "m-special-closed-o1", "od-shipping-closed"]) expect(q(id).textContent).toContain("Ditutup, kurang 13,36 yard");
   expect(q("od-shipping-partial")).toBeNull();
   axios.get.mockResolvedValue({ data: tutup });
   act(() => root.unmount());

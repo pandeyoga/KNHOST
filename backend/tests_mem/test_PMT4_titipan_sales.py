@@ -235,6 +235,12 @@ async def test_PMT4_U5_setoran_dialokasikan_ke_titipan_tertua(klien, db, siap, a
     r = await _setor(klien, h, 350_000)
     assert r.status_code == 200, r.text
     dep = r.json()
+    # G7-L4 — ringkasan per orang memisahkan yang setorannya sudah diajukan: 500.000 dipegang, 150.000 belum diajukan
+    r = await klien.get("/api/cash-holdings", headers=siap["h_fin"], params={"page": 1, "holder_user_id": _sls["id"]})
+    assert r.status_code == 200, r.text
+    g = r.json()["holders"][0]
+    assert (g["held_total"], g["count"]) == (500_000, 2), g
+    assert (g["belum_diajukan"], g["belum_diajukan_count"], bool(g["belum_diajukan_sejak"])) == (150_000, 1, True), g
     r = await _terima(klien, siap["h_fin"], dep["id"], siap["K"])
     assert r.status_code == 200, r.text
     t1 = await db.cash_holdings.find_one({"receipt_id": r1.json()["id"]}, {"_id": 0})

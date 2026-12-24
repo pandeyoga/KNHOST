@@ -707,24 +707,28 @@ async def di_gudang(db, oid: str, pid: str, wid: str) -> float:
     return _qty([r for r in await _held(oid, pid) if r["warehouse_id"] == wid])
 
 
-@pytest.mark.parametrize("pilihan,di_jakarta", [("", 100), ("lepas", 100), ("pegang", 0)])
-async def test_G6B_ambil_sendiri_di_kota_lain(klien, db, dunia, kain, jakarta, pilihan, di_jakarta):
-    """Bandung 100 m dipegang → ambil sendiri di Jakarta. Bawaan: dilepas dan dicari di Jakarta; dipilih pegang: tetap."""
+@pytest.mark.parametrize("pilihan", ["", "pegang"])
+async def test_G6B_ambil_sendiri_di_kota_lain(klien, db, dunia, kain, jakarta, pilihan):
+    """Bandung 100 m dipegang → ambil sendiri di Jakarta: dilepas dan dicarikan gantinya di Jakarta. Pilihan "pegang" tidak
+    berlaku di sini (G1-D: pesanan ambil sendiri tidak boleh memegang roll kota lain)."""
     so = await pesan(klien, db, dunia, kain, items=[{"product_id": kain["merah"], "quantity": 100, "unit": "meter"}])
     await isi_jakarta(db, kain, jakarta["wid"])
     body = {"header": {"fulfillment_method": "ambil", "fulfillment_site_id": jakarta["sid"], "pickup_date": besok()},
             "other_city_rolls": pilihan}
     pv = (await pratinjau(klien, dunia["h_sales"], so["id"], body)).json()
     kota = pv["stock"]["other_city"]
-    assert (kota["city"], kota["default"], kota["choice"]) == ("Jakarta", "lepas", pilihan or "lepas"), kota
+    assert (kota["city"], kota["can_choose"], kota["choice"]) == ("Jakarta", False, "lepas"), kota
+    assert kota["lines"][0]["message"].endswith("100 meter dari Bandung akan dilepas, 100 tersedia di Jakarta."), kota
+    (b,) = pv["stock"]["lines"]
+    assert (b["held_before"], b["released"], b["reserved_more"], b["waiting"]) == (100, 100, 100, 0), b
     assert [(b["product_id"], b["quantity"], b["cities"]) for b in kota["lines"]] == [(kain["merah"], 100, ["Bandung"])]
     r = await ajukan(klien, dunia["h_sales"], so["id"], body)
     assert r.status_code == 200 and r.json()["status"] == "auto_applied", r.text
-    assert r.json()["stock_impact"]["other_city"]["choice"] == (pilihan or "lepas")
+    assert r.json()["city_result"][0]["message"].endswith("100 meter dari Bandung dilepas, 100 diganti dari Jakarta.")
     kini = await so_kini(db, so["id"])
     assert (kini["fulfillment_method"], kini["fulfillment_site_id"], kini["fulfillment_city"]) == ("ambil", jakarta["sid"], "jakarta")
-    assert await di_gudang(db, so["id"], kain["merah"], jakarta["wid"]) == di_jakarta
-    assert await di_gudang(db, so["id"], kain["merah"], dunia["wid"]) == 100 - di_jakarta
+    assert await di_gudang(db, so["id"], kain["merah"], jakarta["wid"]) == 100
+    assert await di_gudang(db, so["id"], kain["merah"], dunia["wid"]) == 0
     await stok_seimbang(db, kini, {"merah": kain["merah"]}, 300.0)
 
 
@@ -739,10 +743,25 @@ async def test_G6B_alamat_ke_kota_lain(klien, db, dunia, kain, jakarta, pilihan,
         "address": "Blok A No. 5", "city": "Jakarta Pusat"}}})
     body = {"header": {"shipping_address_id": adr}, "other_city_rolls": pilihan}
     kota = (await pratinjau(klien, dunia["h_sales"], so["id"], body)).json()["stock"]["other_city"]
-    assert (kota["city"], kota["default"], kota["can_release"]) == ("Jakarta", "pegang", True), kota
+    assert (kota["city"], kota["choice"], kota["can_choose"]) == ("Jakarta", pilihan or "pegang", True), kota
     r = await ajukan(klien, dunia["h_sales"], so["id"], body)
     assert r.status_code == 200, r.text
+    assert [d["released_qty"] for d in r.json().get("city_result") or []] == ([100] if di_jakarta else [])
     assert await di_gudang(db, so["id"], kain["merah"], jakarta["wid"]) == di_jakarta
+    await stok_seimbang(db, await so_kini(db, so["id"]), {"merah": kain["merah"]}, 300.0)
+
+
+async def test_G6B_dilepas_tetapi_kota_tujuan_kosong(klien, db, dunia, kain, jakarta):
+    """Pesanan dikirim: rollnya dilepas, di Jakarta tidak ada barang → rollnya diambil lagi, dan hasilnya tidak mengaku
+    melepas apa pun."""
+    so = await pesan(klien, db, dunia, kain, items=[{"product_id": kain["merah"], "quantity": 100, "unit": "meter"}])
+    adr = uid("adr")
+    await db.customers.update_one({"id": dunia["cus"]}, {"$push": {"addresses": {
+        "id": adr, "label": "Toko Senen", "recipient_name": "Bu Rina", "phone": "6281200000010", "address": "Blok B", "city": "Jakarta Pusat"}}})
+    r = await ajukan(klien, dunia["h_sales"], so["id"], {"header": {"shipping_address_id": adr}, "other_city_rolls": "lepas"})
+    assert r.status_code == 200 and not r.json().get("city_result"), r.text
+    assert not any(c["field"] == "city_release" for c in r.json()["changes"])
+    assert await di_gudang(db, so["id"], kain["merah"], dunia["wid"]) == 100
     await stok_seimbang(db, await so_kini(db, so["id"]), {"merah": kain["merah"]}, 300.0)
 
 

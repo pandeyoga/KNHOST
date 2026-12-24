@@ -167,7 +167,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
       subtitle={caseData.case_type_label} testId="case-wizard" busy={saving}
       footer={(
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-[#8E8E93]" data-testid="case-wizard-missing">
+          <span className="text-fs-12 text-kn-text-2" data-testid="case-wizard-missing">
             {missing.length ? `Belum lengkap: ${missing.join(", ")}` : "Siap diselesaikan"}
           </span>
           <div className="ml-auto flex items-center gap-2">
@@ -183,7 +183,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
       <div className="space-y-3">
         {/* Langkah playbook — kalimat manusia */}
         {!!(caseData.playbook || []).length && (
-          <ol className="space-y-1 rounded-lg border border-[#CBDCF7] bg-[#F2F7FF] px-3 py-2 text-[11px] text-[#1C1C1E]"
+          <ol className="space-y-1 rounded-lg border border-kn-divider bg-kn-neutral-soft px-3 py-2 text-fs-12 text-kn-text"
             data-testid="case-wizard-steps">
             {caseData.playbook.map((s, i) => (
               <li key={i}><b>{i + 1}.</b> {s}</li>
@@ -192,7 +192,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
         )}
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
             Cara menyelesaikan
           </label>
           <div className="space-y-2">
@@ -201,18 +201,18 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
                 onClick={() => setActionCode(a.code)}
                 className={`w-full rounded-lg border px-3 py-2 text-left ${
                   actionCode === a.code
-                    ? "border-[#0058CC] bg-[#F2F7FF]"
-                    : "border-[#E5E5EA] bg-white hover:border-[#CBDCF7]"}`}>
-                <p className="text-[12px] font-semibold text-[#1C1C1E]">
+                    ? "border-kn-action bg-kn-neutral-soft"
+                    : "border-kn-divider bg-white hover:border-kn-divider"}`}>
+                <p className="text-fs-12 font-semibold text-kn-text">
                   {a.label}
                   {a.sensitive && (
-                    <span className="ml-1.5 rounded bg-[#FDECEA] px-1.5 py-0.5 text-[9px] font-bold text-[#C0392B]">
+                    <span className="ml-1.5 rounded bg-kn-danger-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-danger-text">
                       UANG KELUAR
                     </span>
                   )}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#6B6B73]">{a.effect}</p>
-                <p className="mt-1 flex items-start gap-1 text-[10px] text-[#1B7F4B]">
+                <p className="mt-0.5 text-fs-12 text-kn-text-2">{a.effect}</p>
+                <p className="mt-1 flex items-start gap-1 text-fs-12 text-kn-success-text">
                   <FileCheck2 size={11} className="mt-[1px] shrink-0" />
                   <span>Yang lahir: {a.produces}</span>
                 </p>
@@ -225,7 +225,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {need("customer_id") && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Pelanggan</label>
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Pelanggan</label>
               <KNSelect data-testid="case-field-customer" value={customerId}
                 onValueChange={setCustomerId} options={custOptions}
                 placeholder="Pilih pelanggan" />
@@ -233,7 +233,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("supplier_id") && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Supplier</label>
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Supplier</label>
               <KNSelect data-testid="case-field-supplier" value={supplierId}
                 onValueChange={setSupplierId} options={supOptions}
                 placeholder="Pilih supplier" />
@@ -241,7 +241,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("employee_name") && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 Nama karyawan yang memegang uang
               </label>
               <input data-testid="case-field-employee" className="input-field w-full"
@@ -250,7 +250,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("owner_entity_id") && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 PT pemilik tagihan
               </label>
               <KNSelect data-testid="case-field-owner-entity" value={ownerEntityId}
@@ -260,7 +260,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("to_account_id") && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 Rekening tujuan pindah-buku
               </label>
               <KNSelect data-testid="case-field-to-account" value={toAccountId}
@@ -270,7 +270,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("account_id") && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 Rekening kas/bank
               </label>
               <KNSelect data-testid="case-field-account" value={accountId}
@@ -280,7 +280,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("order_id") && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">Pesanan</label>
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Pesanan</label>
               <KNSelect data-testid="case-field-order" value={orderId}
                 onValueChange={setOrderId} options={orderOptions}
                 placeholder="Pilih pesanan" />
@@ -288,7 +288,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("from_order_id") && (
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 Pesanan asal (salah tempel)
               </label>
               <KNSelect data-testid="case-field-from-order" value={fromOrderId}
@@ -298,7 +298,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("to_order_id") && (
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 Pesanan tujuan (yang benar)
               </label>
               <KNSelect data-testid="case-field-to-order" value={toOrderId}
@@ -308,7 +308,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           )}
           {need("amount") && (
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+              <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 Nominal (Rp)
               </label>
               <MoneyInput testId="case-field-amount" className="input-field w-full" value={amount} onChange={(v) => setAmount(v)} />
@@ -317,21 +317,21 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
         </div>
 
         {need("allocations") && (
-          <div className="rounded-lg border border-[#E5E5EA] p-3" data-testid="case-field-allocations">
-            <p className="mb-2 text-[11px] font-semibold text-[#6B6B73]">
+          <div className="rounded-lg border border-kn-divider p-3" data-testid="case-field-allocations">
+            <p className="mb-2 text-fs-12 font-semibold text-kn-text-2">
               Pesanan yang dilunasi
             </p>
             {!orders.length && (
-              <p className="text-[11px] text-[#8E8E93]">
+              <p className="text-fs-12 text-kn-text-2">
                 Pilih pelanggan dulu, atau pelanggan ini tidak punya pesanan terbuka.
               </p>
             )}
             {orders.map((o) => (
               <div key={o.order_id} className="mb-1.5 flex items-start gap-2"
                 data-testid={`case-alloc-row-${o.order_id}`}>
-                <span className="flex-1 text-[12px] text-[#1C1C1E]">
+                <span className="flex-1 text-fs-12 text-kn-text">
                   {o.number}
-                  <span className="ml-1 text-[11px] text-[#8E8E93]">
+                  <span className="ml-1 text-fs-12 text-kn-text-2">
                     sisa {formatCurrency(o.outstanding)}
                   </span>
                 </span>
@@ -343,7 +343,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
                 </div>
               </div>
             ))}
-            <p className="mt-1 text-right text-[11px] text-[#6B6B73]">
+            <p className="mt-1 text-right text-fs-12 text-kn-text-2">
               Total alokasi <b>{formatCurrency(allocTotal)}</b> dari nominal kasus{" "}
               {formatCurrency(caseData.amount)}
             </p>
@@ -351,7 +351,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
         )}
 
         {caseData.case_type === "giro_ditolak" && (
-          <label className="flex items-center gap-2 text-[12px] text-[#1C1C1E]">
+          <label className="flex items-center gap-2 text-fs-12 text-kn-text">
             <input type="checkbox" data-testid="case-field-penalty" checked={withPenalty}
               onChange={(e) => setWithPenalty(e.target.checked)} />
             Terbitkan sekaligus nota denda keterlambatan (sesuai kebijakan denda)
@@ -359,7 +359,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
         )}
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
             Alasan penyelesaian (wajib)
           </label>
           <KNSelect data-testid="case-field-reason" value={reason} onValueChange={setReason}
@@ -367,7 +367,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
             Catatan (dibaca auditor)
           </label>
           <textarea data-testid="case-field-note" className="textarea w-full" rows={2}
@@ -381,7 +381,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           </p>
         )}
         {needsApproval && (
-          <div className="flex items-start gap-2 rounded-lg border border-[#F3C9C7] bg-[#FDECEA] px-3 py-2 text-[11px] text-[#8A2A20]"
+          <div className="flex items-start gap-2 rounded-lg border border-kn-divider bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text"
             data-testid="case-approval-warning">
             <AlertTriangle size={13} className="mt-[1px] shrink-0" />
             <span>
@@ -393,7 +393,7 @@ export default function CasePlaybookWizard({ caseData, reasons, entities, custom
           </div>
         )}
         {needEvidence && (
-          <div className="flex items-start gap-2 rounded-lg border border-[#F3C9C7] bg-[#FDECEA] px-3 py-2 text-[11px] text-[#8A2A20]"
+          <div className="flex items-start gap-2 rounded-lg border border-kn-divider bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text"
             data-testid="case-evidence-warning">
             <AlertTriangle size={13} className="mt-[1px] shrink-0" />
             <span>

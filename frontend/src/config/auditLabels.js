@@ -101,6 +101,10 @@ export const AUDIT_ACTION_LABEL = {
   entity_tax_status_cancelled: "Jadwal status PKP dibatalkan",
   branding_identity_resolved: "Identitas kop PT diselesaikan",   // KP-T6
   entity_provisioning_retried: "Penyiapan PT diulang",   // KP-T2 — tombol "Ulangi penyiapan"
+  etalase_bagian_dibuat: "Bagian sorotan etalase dibuat", etalase_bagian_diubah: "Bagian sorotan etalase diubah",   // G5-B
+  etalase_bagian_dihapus: "Bagian sorotan etalase dihapus", etalase_urutan_diubah: "Urutan sorotan etalase diubah",
+  etalase_barang_diatur: "Barang diatur di sorotan etalase",
+  color_name_matched: "Nama warna barang dicocokkan ke Pustaka Warna", color_name_unmatched: "Padanan nama warna barang dilepas",
   ekatalog_dibuat: "E-katalog dibuat", ekatalog_diperbarui: "Isi e-katalog diperbarui", ekatalog_dicabut: "Tautan e-katalog dicabut",   // G8-A
   // Keputusan pemilik K-15 (26 Okt) — admin menutup buku walau saldo Suspense ≠ 0 (alasan wajib, baris audit terpisah).
   period_close_suspense_override: "Tutup buku menembus blokir Suspense",

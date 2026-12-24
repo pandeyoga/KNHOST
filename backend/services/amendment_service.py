@@ -695,7 +695,15 @@ async def propose(doc_type: str, doc_id: str, reason_code: str,
     if not pv["requires_approval"]:
         # Dampak di bawah semua ambang → langsung diterapkan, TETAP dengan dokumen
         # amandemen bernomor + alasan + jejak. "Cepat" bukan berarti "senyap".
-        amd = await _apply(amd, actor, auto=True)
+        try:
+            amd = await _apply(amd, actor, auto=True)
+        except Exception as exc:
+            from services.atomic_claim import sedang_dikunci
+            if sedang_dikunci(exc):   # G1-D — belum diterapkan: jangan tertinggal seolah disetujui
+                await pintu_status.tulis(AMD_COLL, {"id": amd["id"], "status": "approved"}, {"$set": {
+                    "status": "rejected", "updated_at": now_iso(),
+                    "decision_note": "Tidak diterapkan: pesanan sedang diproses orang lain. Ajukan lagi."}})
+            raise
     else:
         await _notify_approvers(amd)
     return safe_doc(await db[AMD_COLL].find_one({"id": amd["id"]}, {"_id": 0}))
@@ -853,10 +861,12 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
     try:
         amd = await _apply(amd, actor, auto=False)
     except Exception as exc:
+        from services.atomic_claim import sedang_dikunci
         from services.credit_note_service import CreditNoteError
-        # PK-32 — kalah balapan batas nota: usulan kembali menunggu putusan. G6-B — permintaan perubahan yang tidak jadi
-        # tersimpan (barang keburu disiapkan, pesanan sudah berubah, nota gagal) juga: tidak ada yang berlaku.
-        if isinstance(exc, CreditNoteError) or amd.get("jenis") == JENIS_PERUBAHAN:
+        # PK-32 — kalah balapan batas nota: usulan kembali menunggu putusan. G1-D — sama bila pesanannya sedang diproses.
+        # G6-B — permintaan perubahan yang tidak jadi tersimpan (barang keburu disiapkan, pesanan sudah berubah, nota
+        # gagal) juga: tidak ada yang berlaku.
+        if isinstance(exc, CreditNoteError) or sedang_dikunci(exc) or amd.get("jenis") == JENIS_PERUBAHAN:
             await pintu_status.tulis(AMD_COLL, {"id": amd_id, "status": "approved"}, {"$set": {
                 "status": "pending_approval", "decided_by": "", "decided_by_id": "", "decided_at": "",
                 "decision_note": "", "updated_at": now_iso()}}, aktor=actor)
@@ -978,8 +988,17 @@ def _sync_backorders(backorders: List[Dict[str, Any]], items: List[Dict[str, Any
 
 
 async def _apply_re_derive(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Dokumen belum terbit → hitung ulang memakai mesin harga yang sama."""
-    order = await _load_order(amd["doc_id"])
+    """Dokumen belum terbit → hitung ulang memakai mesin harga yang sama. G1-D — di bawah kunci pesanan: dulu baris dibaca
+    lalu ditulis tanpa kunci, sehingga perubahan yang sedang berjalan dan koreksi ini saling menimpa."""
+    from services import atomic_claim as _saga
+    order = safe_doc(await _saga.claim_tunggu("sales_orders", amd["doc_id"], "so_amendment", actor=actor.get("name", "")))
+    try:
+        return await _hitung_ulang(amd, order, actor)
+    finally:
+        await _saga.release("sales_orders", order["id"], order[_saga.LOCK]["token"])
+
+
+async def _hitung_ulang(amd: Dict[str, Any], order: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     payload = amd.get("payload") or {}
     # KN-E04(b) — terapkan DIFF ke baris TERKINI (bukan salinan saat diajukan), supaya
     # short-pick / koreksi lain yang terjadi di antaranya tidak tertimpa.

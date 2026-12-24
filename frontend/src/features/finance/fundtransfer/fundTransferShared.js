@@ -8,6 +8,7 @@
  * buat/terima `cash.create`, batal `cash.delete`, setujui `cash.approve`. Server tetap penentu (galat tampil di tempat).
  */
 import { can } from "../../../config/roles";
+import { todayWib } from "../../../utils/formatters";
 
 export const STATUS_PINDAH_DANA = {
   menunggu_persetujuan: { label: "Menunggu persetujuan", tone: "warning", icon: "clock" },
@@ -16,6 +17,13 @@ export const STATUS_PINDAH_DANA = {
   batal: { label: "Batal", tone: "neutral", icon: "ban" },
 };
 export const statusPindahDana = (s) => STATUS_PINDAH_DANA[s] || { label: s || "—", tone: "neutral", icon: "circle" };
+
+/** Dana dalam perjalanan yang lewat rencana tibanya → jumlah hari lewat; selain itu 0. */
+export function hariTersangkut(d, hariIni = todayWib()) {
+  if (d?.status !== "dalam_perjalanan") return 0;
+  const t = Date.parse(String(d.tanggal_terima || d.tanggal_kirim || "").slice(0, 10));
+  return Number.isNaN(t) ? 0 : Math.max(0, Math.round((Date.parse(hariIni) - t) / 86400000));
+}
 
 /** Pilihan saringan status (dropdown, pola UI §1.2). */
 export const PILIHAN_STATUS = [

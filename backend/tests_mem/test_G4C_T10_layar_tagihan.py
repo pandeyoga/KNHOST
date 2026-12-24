@@ -42,6 +42,11 @@ async def test_G4C_T10_rincian_pemasok_hutang_biaya_per_pt(klien, kepala_admin, 
     r = await klien.get(f"/api/expense-vendors/{vid}", headers=kepala_admin)
     assert r.status_code == 200, r.text
     assert r.json()["per_pt"] == [{"entity_id": KSC, "bill_count": 1, "outstanding": 450000}]
+    # G7-L4 — kolom "Sisa hutang" di daftar: angka yang sama dengan rincian, hanya bagi pemegang `expense_bill.view`.
+    r = await klien.get("/api/expense-vendors", params={"page": 1, "page_size": 20}, headers=kepala_admin)
+    assert {v["id"]: v["outstanding"] for v in r.json()["items"]}.get(vid) == 450000, r.text
     h = await sesi(await akun(await peran_tanpa_acuan({"vendor_biaya": ["view"]}, label="Master Pemasok T10")))
+    r = await klien.get("/api/expense-vendors", params={"page": 1, "page_size": 20}, headers=h)
+    assert r.status_code == 200 and all("outstanding" not in v for v in r.json()["items"]), r.text
     r = await klien.get(f"/api/expense-vendors/{vid}", headers=h)
     assert r.status_code == 200 and "per_pt" not in r.json(), r.text   # nominal hutang hanya bagi expense_bill.view

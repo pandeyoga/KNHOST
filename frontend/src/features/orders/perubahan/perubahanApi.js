@@ -68,7 +68,7 @@ export function susunPermintaan({ order, versi, header, baris, tambah, diskonPes
 export const adaPerubahan = (b) => Object.keys(b.header).length + b.lines.length + b.add_items.length > 0 || b.order_discount_percent !== undefined;
 
 /** Ditolak karena pesanannya baru saja diubah orang lain → layar menawarkan muat ulang. */
-export const pesananBerubah = (e) => e?.response?.status === 409 && e?.response?.data?.detail?.code === "pesanan_berubah";
+export const pesananBerubah = (e) => e?.response?.status === 409 && ["pesanan_berubah", "STATE_CHANGED"].includes(e?.response?.data?.detail?.code);
 
 /** Tombol "Ubah pesanan" = izin rutenya (`routers/order_changes.py`); boleh atau tidaknya isi tiap bagian dijawab server. */
 export const bolehAjukanPerubahan = (perms, order) => Boolean(order?.id) && order.order_type !== "sample"

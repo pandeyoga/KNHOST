@@ -1,6 +1,7 @@
 /**
- * AkunPerRekeningView — Kas & Bank bagian 1 (Tugas 6) · Keuangan › Kas & Bank › Akun per rekening (view
- * `kas-per-rekening`; tab tersembunyi yang dibuka dari Rekening & Saldo, antrean persetujuan, dan Posting Gagal).
+ * AkunPerRekeningView — Kas & Bank bagian 1 (Tugas 6) · Pengaturan › Keuangan & Pajak › Akun per Rekening (view
+ * `kas-per-rekening`; G7-L4 — dulu di Kas & Bank dan Buku Besar; dibuka juga dari Rekening & Saldo, antrean persetujuan,
+ * dan Posting Gagal).
  *
  * Alat pindah saldo kas per PT ke akun buku besar per rekening (spesifikasi §5.3): pratinjau tabel tanpa tulisan
  * (`GET /api/kas-per-rekening/{PT}/pratinjau`), tombol **Siapkan** (pop-up `SiapkanModal`; nonaktif dengan alasan
@@ -18,8 +19,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Landmark, RefreshCw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { ListToolbar, PageHeader } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
@@ -125,7 +128,7 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
     catch (e) { setAksiErr(apiErrorText(e, "Jurnal pindah saldo belum bisa dimuat.")); }
   }
 
-  const header = <PageHeader icon={Landmark} title="Akun per rekening" help={TEKS_BANTU} testId="ps-header" />;
+  const header = <PageHeader icon={Landmark} title="Akun per Rekening" help={TEKS_BANTU} testId="ps-header" />;
   if (!canManage) {
     return (
       <div className="space-y-3" data-testid="kas-per-rekening-view">
@@ -157,7 +160,7 @@ export default function AkunPerRekeningView({ currentUser, selectedEntity }) {
       <ErrorNotice message={aksiErr} onDismiss={() => setAksiErr("")} testId="ps-action-error" />
       <ListToolbar testId="ps-toolbar"
         count={pv ? (
-          <span data-testid="ps-mode">
+          <span className="whitespace-normal" data-testid="ps-mode">
             {pv.aktif ? `${pt} memakai akun per rekening sejak ${formatDate(pv.aktif_sejak)}`
                 + (pv.pindah_saldo?.journal_number ? ` · dipindah ${formatCurrency(pv.total_dipindah)} (jurnal ${pv.pindah_saldo.journal_number})` : "")
               : `${pt} belum memakai akun per rekening · total dipindah ${formatCurrency(pv.total_dipindah)}`}
@@ -270,55 +273,39 @@ function Bagian({ judul, testId, children }) {
 
 function DaftarUsulan({ rows, sibuk, canJournal, onSetujui, onTolak, onLanjutkan, onJurnal }) {
   if (!rows.length) return <p className="text-fs-13 text-kn-text-2" data-testid="ps-proposals-empty">Belum ada usulan pindah saldo untuk PT ini.</p>;
+  const waktu = (oleh, pada) => <span title={pada ? formatDateTime(pada) : undefined}>{oleh || "—"}{pada ? ` · ${formatDate(pada)}` : ""}</span>;
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table head-wrap w-full" data-testid="ps-proposals">
-        <thead><tr><th>Usulan</th><th>Status</th><th>Disiapkan</th><th>Diputus</th><th className="text-right">Dipindah</th>
-          <th>Jurnal</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-        <tbody>
-          {rows.map((u) => {
-            const st = statusUsulan(u.status);
-            const ditolak = u.kontrol?.ditolak ? (u.kontrol.pesan || "Rekan lain yang berwenang yang menyetujui.") : "";
-            const mati = sibuk === u.id;
-            return (
-              <tr key={u.id} data-testid={`ps-proposal-${u.id}`}>
-                <td className="min-w-[160px] font-semibold">{u.label}</td>
-                <td><StatusBadge status={u.status} label={st.label} tone={st.tone} icon={st.icon} testId={`ps-proposal-status-${u.id}`} />
-                  {u.alasan_tolak && <span className="block text-fs-12 text-kn-text-2">{u.alasan_tolak}</span>}</td>
-                <td className="whitespace-nowrap">{u.disiapkan_oleh || "—"}<span className="block text-fs-12 text-kn-text-2">{formatDateTime(u.disiapkan_pada)}</span></td>
-                <td className="whitespace-nowrap">{u.disetujui_oleh || u.ditolak_oleh || "—"}
-                  {(u.disetujui_pada || u.ditolak_pada) && <span className="block text-fs-12 text-kn-text-2">{formatDateTime(u.disetujui_pada || u.ditolak_pada)}</span>}</td>
-                <td className="text-right tabular-nums">{formatCurrency(u.total_dipindah)}</td>
-                <td className="whitespace-nowrap">
-                  {u.journal_entry_id && canJournal ? (
-                    <button type="button" className="link-button font-mono" data-testid={`ps-proposal-journal-${u.id}`}
-                      onClick={() => onJurnal(u.journal_entry_id)}>{u.journal_number || "Lihat jurnal"}</button>
-                  ) : (u.journal_number || "—")}
-                </td>
-                <td className="col-sticky-end text-right">
-                  {u.status === "menunggu" && (
-                    <div className="flex flex-col items-end gap-1">
-                      <div className="flex flex-wrap justify-end gap-1.5">
-                        <button type="button" className="primary-button btn-sm" data-testid={`ps-approve-${u.id}`}
-                          disabled={mati || Boolean(ditolak)} onClick={() => onSetujui(u)}>Setujui</button>
-                        <button type="button" className="danger-button btn-sm" data-testid={`ps-reject-${u.id}`}
-                          disabled={mati} onClick={() => onTolak(u)}>Tolak</button>
-                      </div>
-                      {/* Sel aksi `text-right` mewarisi `white-space: nowrap` (components.css, kolom angka): kalimat alasan
-                          wajib dibungkus sendiri, kalau tidak tabel melebar dan kalimatnya terpotong di tepi kanan. */}
-                      {ditolak && <span className="max-w-[260px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`ps-approve-why-${u.id}`}>{ditolak}</span>}
-                    </div>
-                  )}
-                  {u.status === "memproses" && (
-                    <button type="button" className="primary-button btn-sm" data-testid={`ps-resume-${u.id}`} disabled={mati}
-                      onClick={() => onLanjutkan(u)}>Lanjutkan</button>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId="ps-proposals" rows={rows} rowTestId={(u) => `ps-proposal-${u.id}`} what="usulan" columns={[
+      { key: "label", header: "Usulan", mobile: "title", lebar: 260, render: (u) => <span className="font-semibold">{u.label}</span> },
+      { key: "status", header: "Status", mobile: "badge", render: (u) => {
+        const st = statusUsulan(u.status);
+        return <StatusBadge status={u.status} label={st.label} tone={st.tone} icon={st.icon} testId={`ps-proposal-status-${u.id}`} />;
+      } },
+      rows.some((u) => u.alasan_tolak) && { key: "alasan", header: "Alasan ditolak", wrap: true,
+        render: (u) => (u.alasan_tolak ? <span className="whitespace-normal">{u.alasan_tolak}</span> : "–") },
+      { key: "disiapkan", header: "Disiapkan", render: (u) => waktu(u.disiapkan_oleh, u.disiapkan_pada) },
+      { key: "diputus", header: "Diputus", render: (u) => waktu(u.disetujui_oleh || u.ditolak_oleh, u.disetujui_pada || u.ditolak_pada) },
+      { key: "dipindah", header: "Dipindah", align: "right", mobile: "amount", render: (u) => <span className="tabular-nums">{formatCurrency(u.total_dipindah)}</span> },
+      { key: "jurnal", header: "Jurnal", render: (u) => (u.journal_entry_id && canJournal
+        ? <button type="button" className="kn-tautan font-mono" data-testid={`ps-proposal-journal-${u.id}`} onClick={() => onJurnal(u.journal_entry_id)}>{u.journal_number || "Lihat jurnal"}</button>
+        : (u.journal_number || "—")) },
+    ]}
+      actions={rows.some((u) => u.status === "menunggu" || u.status === "memproses") ? (u) => {
+        const ditolak = u.kontrol?.ditolak ? (u.kontrol.pesan || "Rekan lain yang berwenang yang menyetujui.") : "";
+        const mati = sibuk === u.id;
+        if (u.status === "memproses") {
+          return <Button kecil jenis="utama" testId={`ps-resume-${u.id}`} disabled={mati} onClick={() => onLanjutkan(u)}>Lanjutkan</Button>;
+        }
+        if (u.status !== "menunggu") return null;
+        return (
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button kecil jenis="utama" testId={`ps-approve-${u.id}`} disabled={mati || Boolean(ditolak)} onClick={() => onSetujui(u)}>Setujui</Button>
+              <Button kecil jenis="bahaya" testId={`ps-reject-${u.id}`} disabled={mati} onClick={() => onTolak(u)}>Tolak</Button>
+            </div>
+            {ditolak && <span className="max-w-[260px] whitespace-normal break-words text-left text-fs-12 text-kn-text-2" data-testid={`ps-approve-why-${u.id}`}>{ditolak}</span>}
+          </div>
+        );
+      } : undefined} />
   );
 }

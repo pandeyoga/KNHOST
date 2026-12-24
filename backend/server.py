@@ -324,6 +324,8 @@ app.include_router(process_recipes.router)
 app.include_router(makloon_orders.router)
 from routers import makloon_wip as _makloon_wip  # noqa: E402 — G2-F stok WIP di mitra (posisi, rantai, progres)
 app.include_router(_makloon_wip.router)
+from routers import perkiraan_selesai as _perkiraan_selesai  # noqa: E402 — G6-A perkiraan selesai yang diisi divisi
+app.include_router(_perkiraan_selesai.router)
 from routers import makloon_daftar_kirim as _makloon_daftar_kirim  # noqa: E402 — GRG saran roll utuh + daftar kirim
 app.include_router(_makloon_daftar_kirim.router)
 from routers import makloon_hasil as _makloon_hasil  # noqa: E402 — G5-D aturan hasil makloon + perkiraan hasil jadi
@@ -465,6 +467,8 @@ from routers import ekatalog as _ekatalog  # noqa: E402 — G8-A e-katalog (susu
 app.include_router(_ekatalog.router)
 from routers import ekatalog_publik as _ekatalog_publik  # noqa: E402 — G8-A halaman e-katalog untuk pelanggan
 app.include_router(_ekatalog_publik.router)
+from routers import etalase as _etalase  # noqa: E402 — gelombang besar G5-B bagian sorotan etalase kasir
+app.include_router(_etalase.router)
 from routers import bs as _bs  # noqa: E402 — BSK-T3 Barang BS: Stok BS, karung kiloan, jenis
 app.include_router(_bs.router)
 # RQC — retur QC dua tahap

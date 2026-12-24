@@ -191,6 +191,8 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     from services.supplier_item_service import attach_supplier_codes
     if products:
         await attach_supplier_codes(products)
+        from services.warna_varian import pasang_warna   # G5-B (S16) — titik warna di kartu kasir & katalog HP
+        await pasang_warna(products)
     # G1-I (X1-18) — `price` di sini harga UMUM; barang berharga umum nol yang sudah punya harga PT ditandai supaya
     # kartu katalog tidak menulis "belum ditetapkan". Tanda saja, angkanya tetap lewat harga efektif pelanggan.
     from services.harga_pesanan import tandai_harga_pt

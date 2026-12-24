@@ -93,9 +93,9 @@ describe("D-12 B — agingBuckets (satu definisi Piutang & Uang Muka)", () => {
     "/store-credit": [] });
     const host = await mount(<CustomerCreditView currentUser={{ role: "admin", permissions: { accounting: ["view"] } }}
       selectedEntity="ent_ksc" />);
-    await act(async () => { q(host, "cc-toggle-c1").click(); });
-    expect(q(host, "cc-order-o1").textContent).toContain("Lancar");
-    expect(q(host, "cc-order-o2").textContent).toContain("31-60 hr");
+    await act(async () => { q(host, "cc-row-c1").click(); });
+    expect(q(document.body, "cc-order-o1").textContent).toContain("Lancar");
+    expect(q(document.body, "cc-order-o2").textContent).toContain("31-60 hr");
     expect(host.textContent).not.toContain("≤ 30 hari");          // kelompok lama "≤ 30 hari" hilang
   });
 });
@@ -147,7 +147,18 @@ describe("D-10 — ringkasan laba-rugi tidak berulang", () => {
     expect(host.textContent.match(/Marjin Bersih/g)).toHaveLength(1);
     expect(q(host, "tower-cash-total")).toBeNull();
     expect(host.textContent.match(/913\.600\.000/g)).toHaveLength(2);   // kartu KPI + baris akun (rincian), bukan total kedua
-    expect(q(host, "tower-kpi-rev-mtd-value").className).toContain("text-[#8E8E93]");   // Rp 0 netral (L-08)
+    expect(q(host, "tower-kpi-rev-mtd-value").className).toContain("text-kn-text-2");   // Rp 0 netral (L-08)
+  });
+
+  test("G7-L4 — Analisis: perbandingan PT hanya muncul bila lebih dari satu PT dipilih", async () => {
+    const pt = (id, name, revenue) => ({ entity_id: id, name, revenue, expense: 10, net_income: revenue - 10, net_margin: 5 });
+    routeGet({ "/finance/bi": { ratios: {}, monthly: [], entity_comparison: [pt("ent_ksc", "Sukacita", 100)] } });
+    let host = await mount(<BiFinanceView selectedEntity="ent_ksc" />);
+    expect(q(host, "bi-entity-section")).toBeNull();
+    routeGet({ "/finance/bi": { ratios: {}, monthly: [], entity_comparison: [pt("ent_ksc", "Sukacita", 100), pt("ent_kanda", "Kanda", 50)] } });
+    host = await mount(<BiFinanceView selectedEntity="all" />);
+    expect(q(host, "bi-entity-row-ent_kanda").textContent).toContain("Kanda");
+    expect(q(host, "bi-entity-table").textContent).toContain("Laba bersih (Rp)");
   });
 
   test("BI Keuangan: kartu KPI atas dihapus, rasio Marjin Bersih tetap sekali + tautan", async () => {
@@ -232,7 +243,7 @@ describe("D-13 B — kartu 'Kas Kecil per Entitas' hanya bila > 1 PT", () => {
     routeGet({ "/cash-transactions/summary": { ...base, kas_kecil_per_entity: perEntity }, "/entities": ENTS });
     const host = await mount(<CashManagementView currentUser={{ role: "admin", permissions: {} }} selectedEntity="all" />);
     expect(!!q(host, "cash-per-entity-card")).toBe(shown);
-    expect(q(host, "cash-source-label")).not.toBeNull();    // label sumber K-02 tetap
+    expect(q(host, "cash-header-help")).not.toBeNull();     // label sumber K-02 di tombol ? kepala halaman (G7-L4)
   });
 });
 

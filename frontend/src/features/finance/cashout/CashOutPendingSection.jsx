@@ -15,10 +15,13 @@
  * di bagian ini; hasil sukses = toast.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Check, Clock, XCircle } from "lucide-react";
+import { Clock } from "lucide-react";
 import { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import PaginationBar from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { Angka } from "../tabelUang";
 import { HelpTip } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -143,55 +146,35 @@ export default function CashOutPendingSection({ currentUser, selectedEntity, ent
           <ErrorNotice message={paged.error} onRetry={paged.refresh} testId="cash-out-list-error" />
         </div>
       ) : rows.length === 0 ? (
-        <p className="px-3 pb-3 text-fs-12 text-kn-text-2" data-testid="cash-out-pending-done">
+        <p className="px-3 pb-3 text-fs-13 text-kn-text-2" data-testid="cash-out-pending-done">
           {paged.loading ? "Memuat pengajuan…" : "Tidak ada lagi kas keluar yang menunggu persetujuan."}
         </p>
       ) : (
-        <div className="overflow-x-auto border-t border-kn-divider">
-          <table className="data-table head-wrap w-full" data-testid="cash-out-table">
-            <thead><tr>
-              <th>Nomor</th><th>Tanggal</th><th>Rekening</th><th>Kategori / Keterangan</th>
-              <th className="text-right">Nominal</th><th>Pengaju</th><th className="col-sticky-end text-right">Aksi</th>
-            </tr></thead>
-            <tbody>
-              {rows.map((d) => (
-                <tr key={d.id} data-testid={`cash-out-row-${d.id}`} className={d.id === sorot ? "row-focus" : undefined}>
-                  <td className="whitespace-nowrap">
-                    <DocLink docType="cash_out_request" docId={d.id} number={d.number} entityId={d.entity_id} perms={perms}
-                      className="font-mono font-semibold" testId={`cash-out-open-${d.id}`} />
-                    {!scoped && <span className="block text-fs-12 text-kn-text-2">{entityName(d.entity_id)}</span>}
-                  </td>
-                  <td className="whitespace-nowrap text-kn-text-2" data-testid={`cash-out-date-${d.id}`}>{formatDate(d.txn_date)}</td>
-                  <td className="whitespace-nowrap" data-testid={`cash-out-account-${d.id}`}>{d.account_name || "—"}</td>
-                  <td className="min-w-[180px]">
-                    <p className="font-semibold" data-testid={`cash-out-category-${d.id}`}>{categoryLabel(d.category)}</p>
-                    {d.description && <p className="text-fs-12 text-kn-text-2">{d.description}</p>}
-                    {d.terbit_error && (
-                      <p className="max-w-[260px] text-fs-12 text-kn-danger-text" data-testid={`cash-out-publish-error-${d.id}`}>
-                        Kas belum terbit: {d.terbit_error}
-                      </p>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap text-right font-bold tabular-nums text-kn-danger-text"
-                    data-testid={`cash-out-amount-${d.id}`}>−{formatCurrency(d.amount)}</td>
-                  <td className="whitespace-nowrap" data-testid={`cash-out-requester-${d.id}`}>{d.pengaju?.name || d.created_by || "—"}</td>
-                  <td className="col-sticky-end text-right">
-                    <BarisAksi d={d} aksi={aksiPengajuan(d, perms, currentUser)} mati={sibukId === d.id}
-                      onSetujui={() => setujui(d)} onTolak={() => tolak(d)} onBatal={() => batal(d)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {!paged.error && paged.total > 0 && (
         <div className="px-3 pb-3">
-          <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
-            loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="cash-out-pager" label="pengajuan"
-            exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: "pengajuan-kas-keluar" }}
-            exportSpec={{ dataset: "cash_out_requests", label: "pengajuan-kas-keluar",
-              filters: [["status", "eq", MENUNGGU]], sort: [{ key: "created_at", dir: "desc" }] }} />
+          <ResponsiveTable testId="cash-out-table" rows={rows} rowTestId={(d) => `cash-out-row-${d.id}`} what="pengajuan" cardFields={2}
+            rowClassName={(d) => (d.id === sorot ? "row-focus" : "")}
+            columns={[
+              { key: "number", header: "Nomor", mobile: "subtitle", render: (d) => (
+                <DocLink docType="cash_out_request" docId={d.id} number={d.number} entityId={d.entity_id} perms={perms} testId={`cash-out-open-${d.id}`} />) },
+              !scoped && { key: "entity_id", header: "PT", priority: 2, render: (d) => entityName(d.entity_id) },
+              { key: "txn_date", header: "Tanggal", priority: 2, render: (d) => <span data-testid={`cash-out-date-${d.id}`}>{formatDate(d.txn_date)}</span> },
+              { key: "account_name", header: "Rekening", priority: 1, lebar: 170, render: (d) => <span data-testid={`cash-out-account-${d.id}`}>{d.account_name || "—"}</span> },
+              { key: "category", header: "Kategori", lebar: 130, priority: 1, render: (d) => <span data-testid={`cash-out-category-${d.id}`}>{categoryLabel(d.category)}</span> },
+              { key: "description", header: "Keterangan", mobile: "title", lebar: 200, wrap: rows.some((d) => d.terbit_error), render: (d) => (d.terbit_error ? (
+                <>{d.description}<span className="block text-kn-danger-text" data-testid={`cash-out-publish-error-${d.id}`}>Kas belum terbit: {d.terbit_error}</span></>
+              ) : d.description || categoryLabel(d.category)) },
+              { key: "pengaju", header: "Pengaju", priority: 2, render: (d) => <span data-testid={`cash-out-requester-${d.id}`}>{d.pengaju?.name || d.created_by || "—"}</span> },
+              { key: "amount", header: "Keluar (Rp)", align: "right", mobile: "amount", render: (d) => <Angka v={d.amount} tebal testId={`cash-out-amount-${d.id}`} /> },
+            ]}
+            actions={(d) => (
+              <BarisAksi d={d} aksi={aksiPengajuan(d, perms, currentUser)} mati={sibukId === d.id}
+                onSetujui={() => setujui(d)} onTolak={() => tolak(d)} onBatal={() => batal(d)} />)}
+            footer={(
+              <PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore}
+                loading={paged.loading} onPrev={paged.prev} onNext={paged.next} testId="cash-out-pager" label="pengajuan"
+                exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: "pengajuan-kas-keluar" }}
+                exportSpec={{ dataset: "cash_out_requests", label: "pengajuan-kas-keluar",
+                  filters: [["status", "eq", MENUNGGU]], sort: [{ key: "created_at", dir: "desc" }] }} />)} />
         </div>
       )}
     </div>
@@ -203,25 +186,16 @@ function BarisAksi({ d, aksi, mati, onSetujui, onTolak, onBatal }) {
   if (!aksi.setujui && !aksi.tolak && !aksi.batal) return null;
   return (
     <div className="flex flex-col items-end gap-1" data-testid={`cash-out-actions-${d.id}`}>
-      <div className="flex flex-wrap justify-end gap-1.5">
+      <div className="flex flex-wrap justify-end gap-2 sm:flex-nowrap">
         {aksi.setujui && (
-          <button type="button" className="primary-button btn-sm" data-testid={`cash-out-approve-${d.id}`}
-            disabled={mati || Boolean(aksi.setujui.alasan)} title={aksi.setujui.alasan || undefined} onClick={onSetujui}>
-            <Check size={13} aria-hidden="true" />{aksi.setujui.label}
-          </button>
-        )}
+          <Button kecil testId={`cash-out-approve-${d.id}`} disabled={mati || Boolean(aksi.setujui.alasan)}
+            title={aksi.setujui.alasan || undefined} onClick={onSetujui}>{aksi.setujui.label}</Button>)}
         {aksi.tolak && (
-          <button type="button" className="secondary-button btn-sm" data-testid={`cash-out-reject-${d.id}`}
-            disabled={mati || Boolean(aksi.tolak.alasan)} title={aksi.tolak.alasan || undefined} onClick={onTolak}>
-            <XCircle size={13} aria-hidden="true" />{aksi.tolak.label}
-          </button>
-        )}
+          <Button kecil testId={`cash-out-reject-${d.id}`} disabled={mati || Boolean(aksi.tolak.alasan)}
+            title={aksi.tolak.alasan || undefined} onClick={onTolak}>{aksi.tolak.label}</Button>)}
         {aksi.batal && (
-          <button type="button" className="secondary-button btn-sm text-kn-danger-text" data-testid={`cash-out-cancel-${d.id}`}
-            disabled={mati || Boolean(aksi.batal.alasan)} onClick={onBatal}>
-            <Ban size={13} aria-hidden="true" />{aksi.batal.label}
-          </button>
-        )}
+          <Button kecil jenis="teks" testId={`cash-out-cancel-${d.id}`} disabled={mati || Boolean(aksi.batal.alasan)}
+            onClick={onBatal}>{aksi.batal.label}</Button>)}
       </div>
       {alasan && (
         // Sel aksi `text-right` mewarisi `white-space: nowrap` (kolom angka) — kalimat alasan dibungkus sendiri.

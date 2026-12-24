@@ -292,6 +292,6 @@ async def incoming_settled(item_q: Dict[str, Any], ok: Callable[[Optional[str]],
                          "doc_id": rt.get("id", ""), "status": rt.get("status", ""), "product_id": it["product_id"],
                          "owner_entity_id": rt.get("entity_id") or "", "warehouse_id": rt.get("warehouse_id") or "",
                          "eta": rt.get("expected_date") or "", "qty": round(qty, 2),
-                         "condition": it.get("condition") or "", "bound_so": False, "in_atp": False,
+                         "condition": it.get("condition") or "", "in_atp": False,
                          "in_global": True, "tentative": False})
     return rows

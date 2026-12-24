@@ -19,12 +19,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, HandCoins, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import DocLink from "../documents/preview/DocLink";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
+import useIsMobile from "../../hooks/useIsMobile";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { KeteranganKartu, TabelPemasok } from "../finance/cutover/PindahUangMukaParts";
+import { KakiTotal } from "../finance/tabelUang";
 import { TenggatBadge, tenggatLencana } from "./pettyCashShared";
 
 const rp = (v) => formatCurrency(Number(v) || 0);
@@ -65,7 +68,7 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
   useEffect(() => { load(); }, [load]);
 
   const kepala = (
-    <div className="section-head">
+    <div className="section-head max-sm:flex-wrap">
       <div className="flex min-w-0 items-center gap-2">
         <HandCoins size={15} aria-hidden="true" className="text-kn-action" />
         <h2 data-testid="umt-title">Uang muka terbuka</h2>
@@ -147,87 +150,57 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
   );
 }
 
-/** Per akun: saldo buku vs daftar uang muka terbuka; selisih ditonjolkan + keterangan server di bawahnya. */
+/** Per akun: saldo buku vs daftar uang muka terbuka; selisih ditonjolkan, keterangan server di bawah tabel. */
 function TabelAkunDaftar({ akun }) {
   if (!akun.length) return null;
-  return (
-    <div className="overflow-x-auto">
-      <table className="data-table head-wrap w-full" data-testid="umt-accounts">
-        <thead><tr><th>Akun</th><th className="text-right">Saldo buku</th><th className="text-right">Daftar uang muka terbuka</th>
-          <th className="text-right">Selisih</th></tr></thead>
-        <tbody>
-          {akun.map((a) => (
-            <tr key={a.akun} data-testid={`umt-account-${a.akun}`}>
-              <td className="min-w-[220px]">
-                <span className="font-mono">{a.akun}</span>{a.nama ? ` · ${a.nama}` : ""}
-                <span className="block text-fs-12 text-kn-text-2">{isiAkun(a.isi)}</span>
-                {a.keterangan && <span className="block text-fs-12 text-kn-text-2" data-testid={`umt-account-note-${a.akun}`}>{a.keterangan}</span>}
-              </td>
-              <td className="text-right tabular-nums">{rp(a.saldo)}</td>
-              <td className="text-right tabular-nums">{rp(a.daftar)}</td>
-              <td className={`text-right tabular-nums ${ada(a.selisih) ? "font-semibold text-kn-warning-text" : "text-kn-text-2"}`}
-                data-testid={`umt-account-diff-${a.akun}`}>{ada(a.selisih) ? rp(a.selisih) : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const catatan = akun.filter((a) => a.keterangan);
+  return (<>
+    <ResponsiveTable testId="umt-accounts" rows={akun} rowKey="akun" rowTestId={(a) => `umt-account-${a.akun}`} what="akun uang muka" columns={[
+      { key: "akun", header: "Akun", mobile: "title", render: (a) => <><span className="font-mono">{a.akun}</span>{a.nama ? ` · ${a.nama}` : ""}</> },
+      { key: "isi", header: "Isi", mobile: "subtitle", wrap: true, render: (a) => isiAkun(a.isi) },
+      { key: "saldo", header: "Saldo buku", align: "right", render: (a) => <span className="tabular-nums">{rp(a.saldo)}</span> },
+      { key: "daftar", header: "Daftar uang muka terbuka", align: "right", render: (a) => <span className="tabular-nums">{rp(a.daftar)}</span> },
+      { key: "selisih", header: "Selisih", align: "right", render: (a) => (
+        <span className={`tabular-nums ${ada(a.selisih) ? "font-semibold text-kn-warning-text" : "text-kn-text-2"}`}
+          data-testid={`umt-account-diff-${a.akun}`}>{ada(a.selisih) ? rp(a.selisih) : "—"}</span>) },
+    ]} />
+    {catatan.map((a) => (
+      <p key={a.akun} className="text-fs-13 text-kn-text-2"><span className="font-mono">{a.akun}</span>: <span data-testid={`umt-account-note-${a.akun}`}>{a.keterangan}</span></p>
+    ))}
+  </>);
 }
 
-/** PD terbuka per pemegang; pemegang dengan lebih dari satu PD mendapat baris jumlah. */
+/** PD terbuka per pemegang; pemegang dengan lebih dari satu PD mendapat jumlahnya di kaki tabel. */
 function TabelKaryawan({ kelompok, total, perms }) {
+  const hp = useIsMobile(640);
   if (!kelompok.length) return <p className="text-fs-13 text-kn-text-2" data-testid="umt-employee-empty">Tidak ada uang muka karyawan yang terbuka di PT ini.</p>;
-  const jumlahPd = kelompok.reduce((n, g) => n + (g.pd || []).length, 0);
+  const nama = (g) => g.pemegang?.nama || "—";
+  // Di tabel nama pemegang ditulis sekali per kelompok; di kartu HP tiap kartu menyebut pemegangnya.
+  const baris = kelompok.flatMap((g) => (g.pd || []).map((p, i) => ({ ...p, pemegang: i === 0 || hp ? nama(g) : "" })));
+  const ganda = kelompok.filter((g) => (g.pd || []).length > 1);
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table head-wrap w-full" data-testid="umt-employee">
-        <thead><tr><th>Pemegang</th><th>PD</th><th>Keperluan</th><th className="text-right">Dicairkan</th>
-          <th className="text-right">Sudah di-LPJ</th><th className="text-right">Sisa di tangan</th><th>Tenggat LPJ</th></tr></thead>
-        <tbody>
-          {kelompok.map((g) => (
-            <GrupPemegang key={`${g.pemegang?.jenis}-${g.pemegang?.id || g.pemegang?.nama}`} g={g} perms={perms} />
-          ))}
-        </tbody>
-        <tfoot><tr>
-          <td className="font-semibold" colSpan={5}>Jumlah ({jumlahPd} PD, {kelompok.length} pemegang)</td>
-          <td className="text-right font-semibold tabular-nums" data-testid="umt-employee-total">{rp(total)}</td><td />
-        </tr></tfoot>
-      </table>
-    </div>
-  );
-}
-
-function GrupPemegang({ g, perms }) {
-  const pd = g.pd || [];
-  const nama = g.pemegang?.nama || "—";
-  return (
-    <>
-      {pd.map((p, i) => (
-        <tr key={p.id} data-testid={`umt-pd-${p.id}`}>
-          <td className="min-w-[140px] font-semibold">{i === 0 ? nama : ""}</td>
-          <td className="whitespace-nowrap">
-            <DocLink docType="cash_advance" docId={p.id} number={p.number} perms={perms} testId={`umt-pd-number-${p.id}`} />
-            {p.lpj_number && <span className="block text-fs-12 text-kn-text-2">{p.lpj_number}</span>}
-          </td>
-          <td className="max-w-[200px] truncate" title={p.kegiatan}>{p.kegiatan || "—"}</td>
-          <td className="text-right tabular-nums">{rp(p.dicairkan)}</td>
-          <td className="text-right tabular-nums">{ada(p.dipertanggungjawabkan) ? rp(p.dipertanggungjawabkan) : "—"}</td>
-          <td className="text-right font-semibold tabular-nums" data-testid={`umt-pd-sisa-${p.id}`}>{rp(p.sisa)}</td>
-          <td className="whitespace-nowrap" data-testid={`umt-pd-tenggat-${p.id}`}>
-            {/* Lencana tenggat = pembaca yang sama dengan daftar Kas Kecil (`tenggat_status` server); tanpa status → tanggal. */}
+    <ResponsiveTable testId="umt-employee" rows={baris} rowTestId={(p) => `umt-pd-${p.id}`} what="uang muka karyawan"
+      columns={[
+        { key: "pemegang", header: "Pemegang", mobile: "title", lebar: 170, render: (p) => <span className="font-semibold">{p.pemegang}</span> },
+        { key: "number", header: "PD", mobile: "subtitle", render: (p) => <DocLink docType="cash_advance" docId={p.id} number={p.number} perms={perms} testId={`umt-pd-number-${p.id}`} /> },
+        baris.some((p) => p.lpj_number) && { key: "lpj_number", header: "LPJ", render: (p) => p.lpj_number || "–" },
+        { key: "kegiatan", header: "Keperluan", lebar: 200, render: (p) => p.kegiatan || "—" },
+        { key: "dicairkan", header: "Dicairkan", align: "right", render: (p) => <span className="tabular-nums">{rp(p.dicairkan)}</span> },
+        { key: "lpj", header: "Sudah di-LPJ", align: "right", render: (p) => <span className="tabular-nums">{ada(p.dipertanggungjawabkan) ? rp(p.dipertanggungjawabkan) : "—"}</span> },
+        { key: "sisa", header: "Sisa di tangan", align: "right", mobile: "amount",
+          render: (p) => <span className="font-semibold tabular-nums" data-testid={`umt-pd-sisa-${p.id}`}>{rp(p.sisa)}</span> },
+        // Lencana tenggat = pembaca yang sama dengan daftar Kas Kecil (`tenggat_status` server); tanpa status → tanggal.
+        { key: "tenggat", header: "Tenggat LPJ", render: (p) => (
+          <span className="whitespace-normal" data-testid={`umt-pd-tenggat-${p.id}`}>
             {p.lpj_number ? "LPJ terjurnal — sisa belum kembali"
               : tenggatLencana(p) ? <TenggatBadge row={p} />
                 : (p.lpj_jatuh_tempo ? formatDate(p.lpj_jatuh_tempo) : "—")}
-          </td>
-        </tr>
-      ))}
-      {pd.length > 1 && (
-        <tr data-testid={`umt-holder-total-${g.pemegang?.id || nama}`}>
-          <td className="text-fs-12 text-kn-text-2" colSpan={5}>Jumlah {nama}</td>
-          <td className="text-right font-semibold tabular-nums">{rp(g.total)}</td><td />
-        </tr>
-      )}
-    </>
+          </span>) },
+      ]}
+      footer={(
+        <KakiTotal label={`Jumlah (${baris.length} PD, ${kelompok.length} pemegang)`} butir={[
+          { label: "Sisa di tangan", nilai: total, testId: "umt-employee-total" },
+          ...ganda.map((g) => ({ label: `Jumlah ${nama(g)}`, nilai: g.total, wadahTestId: `umt-holder-total-${g.pemegang?.id || nama(g)}` })),
+        ]} />)} />
   );
 }

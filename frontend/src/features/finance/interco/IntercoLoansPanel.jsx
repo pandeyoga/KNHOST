@@ -25,11 +25,11 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 
 const STATUS_CLASS = {
-  draft: "bg-[#F2F2F5] text-[#6E6E73] border-[#E2E2E7]",
-  disbursed: "bg-[#E7F0FF] text-[#0058CC] border-[#C9DBF7]",
-  partially_repaid: "bg-[#FFF4E5] text-[#8A5300] border-[#F5D9A8]",
-  repaid: "bg-[#E6F6EC] text-[#1B7F4B] border-[#BFE6CE]",
-  cancelled: "bg-[#FDEDE7] text-[#C0392B] border-[#F5C9BC]",
+  draft: "bg-kn-neutral-soft text-kn-text-2 border-kn-divider",
+  disbursed: "bg-kn-action-soft text-kn-action border-kn-divider",
+  partially_repaid: "bg-kn-warning-soft text-kn-warning-text border-kn-divider",
+  repaid: "bg-kn-success-soft text-kn-success-text border-kn-divider",
+  cancelled: "bg-kn-danger-soft text-kn-danger-text border-kn-divider",
 };
 
 const apiText = (e, f = "Terjadi kesalahan.") => e?.response?.data?.detail || e?.message || f;
@@ -88,7 +88,7 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
 
   return (
     <div className="space-y-3" data-testid="interco-loans-panel">
-      <p className="text-[12px] leading-relaxed text-[#6E6E73]">
+      <p className="text-fs-12 leading-relaxed text-kn-text-2">
         Pinjaman uang antar badan usaha dalam grup. Saat dicairkan, uang benar-benar
         berpindah: <b>kas keluar di PT pemberi</b> & <b>kas masuk di PT penerima</b>, dengan
         jurnal <b>Piutang/Utang Antar-Perusahaan</b> di masing-masing buku. Saldonya
@@ -117,9 +117,9 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
         )}
       </div>
 
-      <div className="rounded-xl border border-[#E5E5EA] bg-white overflow-x-auto">
-        <table className="w-full text-[12px]" data-testid="loan-table">
-          <thead className="bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73]">
+      <div className="rounded-xl border border-kn-divider bg-white overflow-x-auto">
+        <table className="w-full text-fs-12" data-testid="loan-table">
+          <thead className="bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2">
             <tr>
               <th className="px-3 py-2 text-left">Nomor</th>
               <th className="px-3 py-2 text-left">Arah</th>
@@ -130,15 +130,15 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
               <th className="col-sticky-end px-3 py-2 text-right">Aksi</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F2F2F5]">
-            {loading && <tr><td colSpan={7} className="px-3 py-8 text-center text-[#8E8E93]">Memuat…</td></tr>}
+          <tbody className="divide-y divide-kn-divider">
+            {loading && <tr><td colSpan={7} className="px-3 py-8 text-center text-kn-text-2">Memuat…</td></tr>}
             {!loading && items.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-10 text-center text-[#8E8E93]" data-testid="loan-empty">
+              <tr><td colSpan={7} className="px-3 py-10 text-center text-kn-text-2" data-testid="loan-empty">
                 Belum ada pinjaman antar-PT.
               </td></tr>
             )}
             {!loading && items.map((l) => (
-              <tr key={l.id} data-testid={`loan-row-${l.id}`} className={`hover:bg-[#FAFAFB] ${l.id === focusId ? "row-focus" : ""}`}>
+              <tr key={l.id} data-testid={`loan-row-${l.id}`} className={`hover:bg-kn-neutral-soft ${l.id === focusId ? "row-focus" : ""}`}>
                 <td className="px-3 py-2">
                   <span className="font-bold text-kn-action">{l.number}</span>
                   {l.kind === "salah_transfer" && (
@@ -164,7 +164,7 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
                 <td className="px-3 py-2 text-right tabular-nums font-semibold">{formatCurrency(l.outstanding)}</td>
                 <td className="px-3 py-2">
                   <span data-testid={`loan-status-${l.id}`}
-                    className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS_CLASS[l.status] || ""}`}>
+                    className={`inline-flex rounded-full border px-2 py-0.5 text-fs-12 font-bold ${STATUS_CLASS[l.status] || ""}`}>
                     {label(l.status)}
                   </span>
                 </td>
@@ -190,7 +190,7 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
                     </button>
                   )}
                   {l.status === "repaid" && (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] text-[#1B7F4B]">
+                    <span className="inline-flex items-center gap-1 text-fs-12 text-kn-success-text">
                       <CheckCircle2 size={11} /> lunas
                     </span>
                   )}
@@ -229,7 +229,7 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
             </div>
           )}>
           {err && <div className="notice-bar danger mb-2" data-testid="loan-repay-error"><span>{err}</span><button type="button" onClick={() => setErr("")}>×</button></div>}
-          <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">Jumlah angsuran</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">Jumlah angsuran</label>
           <MoneyInput testId="loan-repay-amount" className="field" value={repayAmt} onChange={setRepayAmt} />
         </FormModal>
       )}
@@ -239,9 +239,9 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
 
 function Kpi({ label, value, testid }) {
   return (
-    <div className="rounded-xl border border-[#E5E5EA] bg-white p-3" data-testid={testid}>
-      <div className="text-[10px] uppercase tracking-wide text-[#6E6E73]">{label}</div>
-      <div className="mt-1 text-[18px] font-bold tabular-nums text-[#1D1D1F]">{value}</div>
+    <div className="rounded-xl border border-kn-divider bg-white p-3" data-testid={testid}>
+      <div className="text-fs-12 text-kn-text-2">{label}</div>
+      <div className="mt-1 text-fs-20 font-bold tabular-nums text-kn-text">{value}</div>
     </div>
   );
 }
@@ -296,34 +296,34 @@ function CreateLoanModal({ entities, defaultEntity, onClose, onCreated }) {
         {err && <div className="notice-bar danger" data-testid="loan-create-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">PT Pemberi (piutang) *</label>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">PT Pemberi (piutang) *</label>
             {/* UAT 24 Okt (audit UI tahap 2) — G1-30: PT lawan tanpa PT yang sama; nominal MoneyInput. */}
             <KNSelect data-testid="loan-lender" className="field" value={lender}
               onValueChange={setLender} options={opts.filter((o) => o.value !== borrower)} placeholder="Pilih badan usaha…" />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">PT Penerima (utang) *</label>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">PT Penerima (utang) *</label>
             <KNSelect data-testid="loan-borrower" className="field" value={borrower}
               onValueChange={setBorrower} options={opts.filter((o) => o.value !== lender)} placeholder="Pilih badan usaha…" />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">Jumlah Pinjaman *</label>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">Jumlah Pinjaman *</label>
             <MoneyInput testId="loan-principal" className="field" value={principal} onChange={setPrincipal} placeholder="0" />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">Rencana Kembali</label>
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">Rencana Kembali</label>
             <KNDatePicker data-testid="loan-return-date" value={returnDate} onChange={setReturnDate} />
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">Tujuan Pinjaman *</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">Tujuan Pinjaman *</label>
           <input data-testid="loan-purpose" className="field" value={purpose}
             onChange={(e) => setPurpose(e.target.value)}
             placeholder="mis. menutup kebutuhan modal kerja bulan ini" />
         </div>
         <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">
-            Catatan Bunga / Biaya <span className="font-normal text-[#9A9BA3]">(tidak dihitung sistem)</span>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">
+            Catatan Bunga / Biaya <span className="font-normal text-kn-text-2">(tidak dihitung sistem)</span>
           </label>
           <input data-testid="loan-interest-note" className="field" value={interestNote}
             onChange={(e) => setInterestNote(e.target.value)}
