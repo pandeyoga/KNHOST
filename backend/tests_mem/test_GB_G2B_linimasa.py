@@ -45,6 +45,14 @@ async def test_dokumen_lama_memakai_riwayatnya_sendiri(klien, kepala_admin):
     assert await db.doc_events.count_documents({"doc_id": "so_lama"}) == 0, "membaca linimasa tidak memigrasi data lama"
 
 
+async def test_riwayat_lama_yang_terputus_ditandai(aplikasi):
+    """Status pesanan dari kemajuan gudang dulu berganti tanpa jejak: linimasa menandainya, tidak mengarang waktunya."""
+    await _isi("sales_orders", id="so_ptus", number="SO-PTUS", status="picked", created_at="2026-10-01T01:00:00+00:00",
+               status_history=[{"status": "reserved", "timestamp": "2026-10-01T01:00:00+00:00", "user": "Rina"}])
+    d = await doc_events.linimasa("sales_order", await db.sales_orders.find_one({"id": "so_ptus"}, {"_id": 0}))
+    assert d["terputus"] is True and [k["status_ke"] for k in d["kejadian"]] == ["reserved"]
+
+
 async def test_riwayat_lama_disambung_catatan_baru_tanpa_ganda(aplikasi):
     await _isi("sales_orders", id="so_smb", number="SO-SMB", status="picked", created_at="2026-10-01T01:00:00+00:00",
                status_history=[{"status": "draft", "timestamp": "2026-10-01T01:00:00+00:00", "user": "Rina"},
@@ -52,7 +60,7 @@ async def test_riwayat_lama_disambung_catatan_baru_tanpa_ganda(aplikasi):
     dok = await db.sales_orders.find_one({"id": "so_smb"}, {"_id": 0})
     await doc_events.catat_kejadian("sales_order", dok, "status", "draft", "picked", "Budi")
     d = await doc_events.linimasa("sales_order", dok)
-    assert [k["status_ke"] for k in d["kejadian"]] == ["draft", "picked"]
+    assert [k["status_ke"] for k in d["kejadian"]] == ["draft", "picked"] and d["terputus"] is False
 
 
 async def test_jaring_menangkap_penulis_yang_belum_lewat_pintu(aplikasi):

@@ -254,9 +254,11 @@ async def linimasa(jenis: str, dok: Dict[str, Any], batas: int = 200) -> Dict[st
     p = kamus.pemegang(jenis, dok)
     orang = await _nama_akun([p["pic_id"]])
     status = str(dok.get(m["field"]) or "")
+    akhir = next((b.get("status_ke") for b in reversed(semua) if b.get("status_ke")), status)
     return {
         "doc_type": jenis, "jenis": m["label"], "doc_id": dok["id"], "doc_no": kamus.nomor(jenis, dok),
         "status": status, "status_label": kamus.label(jenis, status), "selesai": kamus.selesai(jenis, status),
+        "terputus": akhir != status,   # dokumen lama: status terakhirnya berpindah sebelum kejadian dicatat
         "pemegang": {**p, "pic_name": orang.get(p["pic_id"], ""), "warehouse_name": await _nama_gudang(p["warehouse_id"])},
         "kejadian": [{"at": b["at"], "event": b["event"], "event_label": kamus.KEJADIAN.get(b["event"], b["event"]),
                       "status_dari": b.get("status_dari", ""), "status_ke": b.get("status_ke", ""),

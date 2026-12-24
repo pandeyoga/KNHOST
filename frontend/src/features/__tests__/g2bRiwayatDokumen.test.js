@@ -70,6 +70,12 @@ test("riwayat panjang diringkas, dibuka dengan satu tombol; tanpa riwayat bagian
   expect(q("riwayat-dokumen")).toBeNull();
 });
 
+test("dokumen lama yang riwayatnya terputus menyebut status sekarang apa adanya", async () => {
+  mockGet.mockResolvedValue({ data: { terputus: true, status_label: "Sudah diambil", kejadian: kejadian(1), pemegang: {} } });
+  await pasang(<RiwayatDokumen docType="sales_order" docId="so_1" />);
+  expect(q("riwayat-terputus").textContent).toContain("Sekarang Sudah diambil");
+});
+
 test("riwayat gagal dimuat: pesannya tampil", async () => {
   mockGet.mockRejectedValue(new Error("putus"));
   await pasang(<RiwayatDokumen docType="sales_order" docId="so_1" />);

@@ -48,6 +48,11 @@ export default function RiwayatDokumen({ docType, docId }) {
         <h3 className="text-fs-14 font-semibold">Riwayat status</h3>
         {pemegang && <p className="text-fs-12 text-kn-text-2" data-testid="riwayat-pemegang">{pemegang}</p>}
       </div>
+      {data.terputus && (
+        <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="riwayat-terputus">
+          Sekarang {data.status_label}. Kapan dan oleh siapa berpindah ke status itu belum terekam.
+        </p>
+      )}
       <ol className="mt-2 divide-y divide-kn-divider">
         {tampil.map((k, i) => (
           <li key={`${k.at}-${k.status_ke}-${i}`} className="py-2 text-fs-13" data-testid="riwayat-baris">

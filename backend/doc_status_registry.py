@@ -112,8 +112,10 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "credit_note": _J("Nota kredit", "credit_notes", "credit_note", _S(
         {"pending_finance": "Menunggu Finance", "issued": "Terbit"}, {"posted": "Selesai", "void": "Batal"})),
     "cycle_count": _J("Opname", "cycle_count_sessions", "cycle_count", _S(
-        {"open": "Terbuka", "submitted": "Diajukan"},
-        {"approved": "Disetujui", "approved_with_exceptions": "Disetujui, ada pengecualian", "rejected": "Ditolak"}),
+        {"open": "Terbuka", "submitted": "Diajukan",
+         "draft": "Draf", "running": "Berjalan", "pending_approval": "Menunggu persetujuan"},   # sesi pendaftaran awal
+        {"approved": "Disetujui", "approved_with_exceptions": "Disetujui, ada pengecualian", "rejected": "Ditolak",
+         "completed": "Selesai"}),
         nomor=("number", "name"), gudang=("warehouse_id",), pemilik=GUDANG),
     "inspection": _J("Inspeksi & QC", "inspections", "inspection", _S(
         {"draft": "Draf (belum ditugaskan)", "assigned": "Ditugaskan", "in_progress": "Sedang diperiksa"},

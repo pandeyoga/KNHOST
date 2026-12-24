@@ -273,9 +273,13 @@
     "cycle_count": {
       "open": "Terbuka",
       "submitted": "Diajukan",
+      "draft": "Draf",
+      "running": "Berjalan",
+      "pending_approval": "Menunggu persetujuan",
       "approved": "Disetujui",
       "approved_with_exceptions": "Disetujui, ada pengecualian",
-      "rejected": "Ditolak"
+      "rejected": "Ditolak",
+      "completed": "Selesai"
     },
     "inspection": {
       "draft": "Draf (belum ditugaskan)",
