@@ -15,7 +15,7 @@
  * PM-T4 — lencana "Titipan sales" untuk kwitansi tunai yang uangnya masih di tangan sales (belum masuk kas).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Ban, CheckCircle2, Loader2, RefreshCw, Route } from "lucide-react";
+import { Ban, Loader2, RefreshCw, Route } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import JournalStatusBadge from "../../components/JournalStatusBadge";   // PK-18 — jurnal kwitansi / pembaliknya
@@ -81,6 +81,12 @@ const receiptCsvColumns = (labelOf, isCash) => [
   { header: "Tidak sesuai instruksi", get: (r) => (r.instruction_mismatch ? `Ya — ${r.mismatch_note || ""}` : "") },
 ];
 
+/** Nada lencana dari pasangan warna keputusan selisih (`var(--kn-<nada>-soft)`). */
+const nadaLencana = ({ bg }) => {
+  const n = /--kn-(\w+)-soft/.exec(bg || "")?.[1];
+  return n === "action" ? "info" : n || "neutral";
+};
+
 export function VarianceCell({ v = {}, isVoid = false }) {
   if (!v.direction || v.direction === "none") return <span className="text-kn-text-2">—</span>;
   // S4 (pelatihan 18 Nov) — kwitansi dianulir: keputusan selisihnya ikut dibatalkan dan tidak ada yang perlu diputus.
@@ -90,19 +96,12 @@ export function VarianceCell({ v = {}, isVoid = false }) {
   }
   if (v.decision_kind) {
     const km = varianceKindMeta(v.decision_kind);
-    return (
-      <span className="status-pill" style={{ background: km.bg, color: km.fg }}
-        title={`${v.decision_number || ""} · ${v.reason_label || ""}`}>
-        <CheckCircle2 size={12} aria-hidden="true" />{km.label}
-      </span>
-    );
+    return <StatusBadge tone={nadaLencana(km)} icon="check" label={km.label} title={`${v.decision_number || ""} · ${v.reason_label || ""}`} />;
   }
   const dm = directionMeta(v.direction);
   return (
-    <span className="status-pill" style={{ background: dm.bg, color: dm.fg }}
-      title="Menunggu keputusan di Keuangan → Rencana Bayar & Denda → Selisih Bayar">
-      <AlertTriangle size={12} aria-hidden="true" />{dm.label} · perlu diputus
-    </span>
+    <StatusBadge tone={nadaLencana(dm)} icon="alert" label={`${dm.label} · perlu diputus`}
+      title="Menunggu keputusan di Keuangan → Rencana Bayar & Denda → Selisih Bayar" />
   );
 }
 

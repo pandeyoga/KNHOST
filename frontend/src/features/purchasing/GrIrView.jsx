@@ -205,7 +205,7 @@ export default function GrIrView() {
         empty={filtered ? "Tidak ada yang cocok dengan saringan ini." : TEKS_KOSONG} cardFields={2}
         columns={[
           { key: "doc", header: "PO / SPK", mobile: "subtitle", render: (it) => (it.link?.view ? (
-            <button type="button" className="link-button !inline !px-0 !text-[length:inherit] text-left font-semibold" data-testid={`grir-open-${kunci(it)}`}
+            <button type="button" className="kn-tautan" data-testid={`grir-open-${kunci(it)}`}
               onClick={(e) => { e.stopPropagation(); openDocument({ ...it.link, number: nomorDok(it) }); }}>{nomorDok(it)}</button>
           ) : nomorDok(it)) },
           { key: "supplier_name", header: "Pemasok / mitra", mobile: "title", lebar: 240 },

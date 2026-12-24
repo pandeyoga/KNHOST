@@ -267,7 +267,7 @@ export function PesananUangMuka({ orders, batas, onOpenDocument }) {
         empty="Tidak ada pesanan belum dikirim yang sudah dibayar di muka."
         columns={[
           { key: "order_number", header: "Pesanan", mobile: "title", render: (o) => (
-            <button type="button" className="link-button !inline !px-0 !text-[length:inherit] text-left font-semibold" data-testid={`cc-order-open-${o.order_id}`}
+            <button type="button" className="kn-tautan" data-testid={`cc-order-open-${o.order_id}`}
               title={(o.receipts || []).length ? `Kwitansi ${(o.receipts || []).map((x) => x.receipt_number).filter(Boolean).join(", ")}` : undefined}
               onClick={() => onOpenDocument?.({ view: "orders", nav_id: "sales-orders", focus_type: "sales_order",
                 focus_id: o.order_id, number: o.order_number })}>{o.order_number}</button>) },

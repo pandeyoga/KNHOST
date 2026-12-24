@@ -127,7 +127,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
       </ListToolbar>
 
       <ResponsiveTable testId="collection-table" rows={h.pageRows} rowKey="order_id" rowTestId={(r) => `collection-row-${r.order_id}`}
-        loading={loading && rows.length === 0} error={rows.length === 0 ? error : null} onRetry={load} what="tagihan"
+        loading={loading && rows.length === 0} error={!rows.length ? error : null} onRetry={load} what="tagihan"
         filtered={filtered} onReset={() => { setMode("semua"); setQ(""); setSales(""); }} cardFields={2} stickyActions
         empty={filtered ? "Tidak ada tagihan yang cocok dengan saringan ini." : "Tidak ada tagihan yang perlu ditagih."}
         onRowClick={nav.previewsEnabled && canPreview(currentUser?.permissions, "sales_order")
@@ -143,7 +143,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
           { key: "due_date", header: "Jatuh tempo", priority: 1, render: (r) => fmtDate(r.due_date) },
           { key: "telat", header: "Umur", mobile: "badge", render: (r) => (r.overdue
             ? <StatusBadge status="overdue" label={`Telat ${r.days_late} hari`} />
-            : <StatusBadge status="scheduled" tone="neutral" label={`${Math.abs(r.days_late)} hari lagi`} />) },
+            : <StatusBadge status="scheduled" tone="neutral" label={r.days_late ? `${Math.abs(r.days_late)} hari lagi` : "Hari ini"} />) },
           { key: "outstanding", header: "Belum lunas (Rp)", mobileLabel: "Belum lunas", align: "right", mobile: "amount",
             render: (r) => <Angka v={r.outstanding} tebal /> },
           { key: "ingat", header: "Pengingat", priority: 3, render: (r) => (r.peran_tagih === "co_sales"

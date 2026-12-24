@@ -306,6 +306,16 @@ function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, on
     } catch (e) { setData({ state: "error", items: [], total: 0, error: apiErrorText(e, "Kwitansi titipan tidak bisa dimuat.") }); }
   }, [params, sales.holder_user_id, page]);
   useEffect(() => { muat(); }, [muat]);
+  // Unduhan = semua kwitansi orang ini, bukan hanya halaman yang tampil.
+  const semua = async () => {
+    const out = [];
+    for (let hal = 1, total = 1; out.length < total; hal += 1) {
+      const { data: d } = await axios.get(`${API}/cash-holdings`, { params: { ...params, holder_user_id: sales.holder_user_id, page: hal, page_size: 200 } });
+      if (!d?.items?.length) break;
+      out.push(...d.items); total = d.total || 0;
+    }
+    return out;
+  };
   return (
     <DetailPopup open onClose={onClose} testId="cth-detail" title={sales.nama} subtitle="Titipan tunai sales">
       <div className="grid gap-4">
@@ -335,7 +345,11 @@ function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, on
           ]}
           footer={data.total > PAGE_SIZE ? <PaginationBar page={page} pageSize={PAGE_SIZE} total={data.total} hasMore={page * PAGE_SIZE < data.total}
             loading={data.state === "loading"} onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => p + 1)}
-            testId="cth-holdings-pager" label="kwitansi" /> : null} />
+            testId="cth-holdings-pager" label="kwitansi" exportConfig={{ rows: data.items, filename: "titipan-kwitansi", columns: [
+              { key: "receipt_number", header: "Kwitansi" }, { key: "number", header: "No. titipan" }, { key: "customer_name", header: "Pelanggan" },
+              { key: "received_at", header: "Diterima", type: "date" }, { key: "amount", header: "Jumlah", type: "num" },
+              { key: "outstanding", header: "Belum disetor", type: "num" }],
+              fetchAll: semua }} /> : null} />
       </div>
     </DetailPopup>
   );

@@ -291,12 +291,12 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
 
   const sisa = (b) => b.financials?.outstanding ?? b.outstanding;
   const hariIni = todayWib();
-  const lewat = (b) => (b.aging_bucket ? b.days_past_due > 0 : b.status === "posted" && !!b.due_date && String(b.due_date).slice(0, 10) < hariIni);
+  const lewat = (b) => (b.aging_bucket ? b.days_past_due > 0 : b.status === "posted" && !!b.due_date && String(b.due_date) < hariIni);
   // Satu susunan kolom untuk daftar server dan daftar kartu umur hutang. Kolom Sisa: hanya tagihan terposting yang menjadi
   // hutang (S2, pelatihan 18 Nov); draf/menunggu/dibatalkan = "—".
   const kolom = [
     { key: "bill_number", header: "Nomor", mobile: "subtitle", render: (b) => (
-      <button type="button" className="link-button !inline !px-0 !text-[length:inherit] text-left font-semibold" data-testid={`vb-open-${b.id}`}
+      <button type="button" className="kn-tautan" data-testid={`vb-open-${b.id}`}
         title={b.supplier_invoice_no ? `No. faktur pemasok ${b.supplier_invoice_no}` : undefined}
         onClick={(e) => { e.stopPropagation(); openBill(b); }}>{b.bill_number}</button>) },
     { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 210, render: (b) => (

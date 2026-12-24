@@ -94,7 +94,11 @@ export default function CreditProfileRequestsPanel({ currentUser }) {
         ]}
         actions={canApprove || rows.some((r) => r.can_cancel) ? (r) => (canApprove || r.can_cancel
           ? <Button kecil testId={`credit-request-review-${r.id}`} onClick={() => setBuka(r)}>Tinjau</Button> : null) : undefined}
-        footer={tampil.length > 0 ? <PaginationBar {...h.bar} testId="credit-requests-pager" label="pengajuan" /> : null} />
+        footer={tampil.length > 0 ? <PaginationBar {...h.bar} testId="credit-requests-pager" label="pengajuan" exportConfig={{ columns: [
+          { key: "customer_name", header: "Pelanggan" }, { key: "number", header: "Nomor" }, { header: "PT", get: (r) => entityLabel(r.entity) },
+          { header: "Perubahan (isian)", get: (r) => (r.changes || []).length, type: "int" }, { key: "reason", header: "Alasan" },
+          { key: "requested_by", header: "Pengaju" }, { key: "created_at", header: "Diajukan", type: "date" },
+        ], ...h.unduh, filename: "pengajuan-profil-kredit" }} /> : null} />
       {total > rows.length && rows.length > 0 && (
         <p className="mt-2 text-fs-13 text-kn-text-2" data-testid="credit-requests-more">
           Menampilkan {rows.length} dari {total} pengajuan (terbaru dulu). Putuskan yang tampil untuk melihat sisanya.

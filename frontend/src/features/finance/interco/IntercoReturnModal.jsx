@@ -138,7 +138,7 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
       submitTestId="interco-return-submit" cancelTestId="interco-return-cancel-btn">
       <div className="space-y-4">
         {info && !info.can_return && (
-          <div className="flex items-start gap-2 rounded-lg bg-[#FFF4E5] px-3 py-2.5 text-[13px] text-[#8A5300]"
+          <div className="flex items-start gap-2 rounded-lg bg-kn-warning-soft px-3 py-2.5 text-fs-13 text-kn-warning-text"
                data-testid="interco-return-blocked">
             <AlertTriangle size={15} className="mt-0.5 shrink-0" />
             <span>{info.blocked_reason}</span>
@@ -153,43 +153,43 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
                 const bad = (parseFloat(v || 0) || 0) > l.qty_returnable + 0.0001;
                 const mine = pickedRolls[l.product_id] || [];
                 return (
-                  <div key={l.product_id} className="rounded-lg border border-[#E5E5EA]" data-testid={`interco-return-line-${l.product_id}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2">
+                  <div key={l.product_id} className="rounded-lg border border-kn-divider" data-testid={`interco-return-line-${l.product_id}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-kn-divider bg-kn-neutral-soft px-3 py-2">
                       <div className="min-w-0">
-                        <p className="truncate text-[12.5px] font-semibold text-[#1C1C1E]">{l.product_name}</p>
-                        <p className="text-[11px] text-[#6B6B73]">{l.sku} · harga internal {formatCurrency(l.unit_price)}/{l.unit}</p>
+                        <p className="truncate text-fs-13 font-semibold text-kn-text">{l.product_name}</p>
+                        <p className="text-fs-12 text-kn-text-2">{l.sku} · harga internal {formatCurrency(l.unit_price)}/{l.unit}</p>
                       </div>
-                      <div className="flex items-end gap-3 text-[11.5px] tabular-nums">
-                        <span className="text-[#6B6B73]">dikirim {formatQty(l.qty_total)} · sudah diretur {formatQty(l.qty_returned)} {l.unit}</span>
-                        <label className="text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Retur sekarang
+                      <div className="flex items-end gap-3 text-fs-12 tabular-nums">
+                        <span className="text-kn-text-2">dikirim {formatQty(l.qty_total)} · sudah diretur {formatQty(l.qty_returned)} {l.unit}</span>
+                        <label className="text-fs-12 font-semibold text-kn-text-2">Retur sekarang
                           <input type="number" min="0" step="0.01" max={l.qty_returnable} value={v}
                             disabled={mine.length > 0} title={mine.length ? "Qty = total roll yang dipilih" : ""}
                             onChange={(e) => setQty((s) => ({ ...s, [l.product_id]: e.target.value }))}
                             data-testid={`interco-return-qty-${l.product_id}`}
-                            className={`form-input mt-1 block w-28 text-right tabular-nums ${bad ? "!border-[#A8221A]" : ""}`}
+                            className={`form-input mt-1 block w-28 text-right tabular-nums ${bad ? "!border-kn-danger" : ""}`}
                             placeholder={`maks ${formatQty(l.qty_returnable)}`} />
                         </label>
                       </div>
                     </div>
                     <div className="space-y-2 px-3 py-2">
-                      <p className="text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Roll yang dikirim balik</p>
+                      <p className="text-fs-12 font-semibold text-kn-text-2">Roll yang dikirim balik</p>
                       {(l.rolls || []).length === 0 ? (
-                        <span className="text-[11px] text-[#8E8E93]">Tidak ada roll tersedia di gudang.</span>
+                        <span className="text-fs-12 text-kn-text-2">Tidak ada roll tersedia di gudang.</span>
                       ) : (
                         <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto" data-testid={`interco-return-rolls-${l.product_id}`}>
                           {(l.rolls || []).map((rr) => {
                             const on = mine.includes(rr.roll_id);
                             return (
                               <label key={rr.roll_id} data-testid={`interco-return-roll-${rr.roll_id}`}
-                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-1.5 py-1 text-[11px] ${
-                                  on ? "border-[#0058CC] bg-[#EAF2FF]" : "border-[#E5E5EA] bg-white"}`}>
+                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-1.5 py-1 text-fs-12 ${
+                                  on ? "border-kn-action bg-kn-action-soft" : "border-kn-divider bg-white"}`}>
                                 <input type="checkbox" checked={on} onChange={() => toggleRoll(l, rr)} />
                                 <span className="font-mono">{rr.roll_no || rr.roll_id.slice(-6)}</span>
-                                <span className="text-[#6E6E73]">{rr.lot}</span>
+                                <span className="text-kn-text-2">{rr.lot}</span>
                                 <span className="tabular-nums">{formatQty(rr.qty)} {rr.unit}</span>
-                                {rr.grade ? <span className="text-[#8E8E93]">gr {rr.grade}</span> : null}
+                                {rr.grade ? <span className="text-kn-text-2">gr {rr.grade}</span> : null}
                                 {rr.is_customer_return && (
-                                  <span className="inline-flex items-center gap-0.5 rounded border border-[#F5C9A6] bg-[#FFF7EF] px-1 py-0.5 text-[9.5px] text-[#8C4A00]">
+                                  <span className="inline-flex items-center gap-0.5 rounded border border-kn-divider bg-kn-warning-soft px-1 py-0.5 text-fs-12 text-kn-warning-text">
                                     <PackageCheck size={9} /> retur pelanggan
                                   </span>
                                 )}
@@ -200,11 +200,11 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
                       )}
                       {l.warning && (
                         <p data-testid={`interco-return-warning-${l.product_id}`}
-                           className="rounded border border-[#F1D9AE] bg-[#FFF4E5] px-1.5 py-1 text-[10.5px] leading-snug text-[#8A5300]">
+                           className="rounded border border-kn-divider bg-kn-warning-soft px-1.5 py-1 text-fs-12 leading-snug text-kn-warning-text">
                           {l.warning}
                         </p>
                       )}
-                      <p className="text-[10px] text-[#8E8E93]">
+                      <p className="text-fs-12 text-kn-text-2">
                         di gudang {formatQty(l.qty_on_hand || 0)} {l.unit} · dari retur pelanggan {formatQty(l.qty_from_customer_return || 0)} {l.unit}
                       </p>
                       <PickedRollClaims rolls={rollsOf(l)} claims={claims[l.product_id] || {}} testId={`interco-return-claims-${l.product_id}`}
@@ -231,7 +231,7 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
                 data-testid="interco-return-notes" className="form-input w-full" />
             </div>
 
-            <p className="text-[11px] text-[#8E8E93]">
+            <p className="text-fs-12 text-kn-text-2">
               Retur terbit sebagai <b>draf</b>. Sebelum disetujui, pemegang izin bisa menerima/menolak per roll. Jurnal
               pembalik di dua buku baru terbit setelah <b>disetujui rekan lain</b> (pembuat ≠ penyetuju), dan barangnya baru
               keluar dari gudang pembeli setelah <b>tugas gudang</b> arah balik disetujui.
@@ -245,9 +245,9 @@ export default function IntercoReturnModal({ doc, onClose, onCreated }) {
 
 function Box({ label, value }) {
   return (
-    <div className="rounded-lg border border-[#E5E5EA] bg-white p-3">
-      <div className="text-[10px] uppercase tracking-wide text-[#8E8E93]">{label}</div>
-      <div className="mt-1 text-[15px] font-semibold text-[#1D1D1F] tabular-nums">{value}</div>
+    <div className="rounded-lg border border-kn-divider bg-white p-3">
+      <div className="text-fs-12 text-kn-text-2">{label}</div>
+      <div className="mt-1 text-fs-16 font-semibold text-kn-text tabular-nums">{value}</div>
     </div>
   );
 }

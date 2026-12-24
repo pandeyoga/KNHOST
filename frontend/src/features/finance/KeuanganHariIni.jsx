@@ -18,6 +18,7 @@ const IKON = { piutang_lewat_tempo: AlertTriangle, hutang_jatuh_tempo: CalendarC
   belum_dibayar: Wallet, setoran: HandCoins };
 /** Empat pekerjaan harian di atas, urut rancangan; kelompok lain menyusul menurut urutan Meja Keuangan. */
 const DEPAN = ["setoran", "piutang_lewat_tempo", "hutang_jatuh_tempo", "faktur_pajak"];
+const kunci = ({ row_key: k, ref_id: ref }) => k || ref;
 const uang = (v) => (isMasked(v) ? NOMINAL_MASK : formatCurrency(v || 0));
 
 /** Baris yang tinggal dicocokkan: laporan bayar sales & mutasi bank berkode. */
@@ -50,17 +51,18 @@ const KEPALA = "border-b border-kn-divider pb-2 text-fs-14 font-semibold text-kn
 /** Satu pekerjaan: ikon, nama, keterangan, nilai; seluruh baris bisa diketuk. */
 export function BarisHp({ icon: Icon = ClipboardList, judul, ket, nilai, testId, onClick }) {
   return (
-    <button type="button" data-testid={testId} onClick={onClick}
-      className="flex min-h-[64px] w-full items-center gap-3 border-b border-kn-divider py-3 text-left">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-kn-action-soft text-kn-action"><Icon size={20} aria-hidden="true" /></span>
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <span className="text-fs-14 font-semibold">{judul}</span>
-          <span className="whitespace-nowrap text-fs-14 font-semibold tabular-nums">{nilai}</span>
+    <button type="button" data-testid={testId} onClick={onClick} className="kn-row-button">
+      <span className="flex min-h-[64px] items-center gap-3 border-b border-kn-divider py-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-kn-action-soft text-kn-action"><Icon size={20} aria-hidden="true" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="text-fs-14 font-semibold">{judul}</span>
+            <span className="whitespace-nowrap text-fs-14 font-semibold tabular-nums">{nilai}</span>
+          </span>
+          <span className="block text-fs-14 text-kn-text-2">{ket}</span>
         </span>
-        <span className="block text-fs-14 text-kn-text-2">{ket}</span>
+        <ChevronRight size={16} className="shrink-0 text-kn-text-2" aria-hidden="true" />
       </span>
-      <ChevronRight size={16} className="shrink-0 text-kn-text-2" aria-hidden="true" />
     </button>
   );
 }
@@ -82,14 +84,14 @@ export default function KeuanganHariIni({ groups = [], setoran = null, kosong = 
         <section data-testid="fin-hp-masuk">
           <h2 className={KEPALA}>Pembayaran masuk, belum dicocokkan</h2>
           {masuk.map((r) => (
-            <div key={r.row_key || r.ref_id} className="flex items-center gap-3 border-b border-kn-divider py-3" data-testid={`fin-hp-masuk-${r.row_key || r.ref_id}`}>
+            <div key={kunci(r)} className="flex items-center gap-3 border-b border-kn-divider py-3" data-testid={`fin-hp-masuk-${kunci(r)}`}>
               <span className="min-w-0 flex-1">
                 <span className="block text-fs-14 font-semibold">{r.title || "Pengirim belum dikenali"}</span>
                 <span className="block text-fs-14 text-kn-text-2">{r._queue === "mutasi_berkode" ? "Mutasi bank" : "Laporan bayar"}{r.order_number || r.number ? `, ${r.order_number || r.number}` : ""}</span>
               </span>
               <span className="grid shrink-0 justify-items-end">
                 <span className="whitespace-nowrap text-fs-14 font-semibold tabular-nums">{uang(r.value)}</span>
-                <Button jenis="teks" testId={`fin-hp-cocokkan-${r.row_key || r.ref_id}`} onClick={() => onCocokkan(r)}>Cocokkan</Button>
+                <Button jenis="teks" testId={`fin-hp-cocokkan-${kunci(r)}`} onClick={() => onCocokkan(r)}>Cocokkan</Button>
               </span>
             </div>
           ))}

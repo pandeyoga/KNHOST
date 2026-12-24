@@ -6,198 +6,117 @@
  *   * `TransactionsPanel` — daftar dokumen kembar + langkah berikutnya
  *   * `BalancesPanel`     — saldo pasangan PT + pengingat settlement (G-6b)
  *   * `SettlementsPanel`  — riwayat netting (+ refund antar-PT, PK-31)
+ *
+ * G7-L4 — tabel baku `ResponsiveTable`: satu transaksi satu baris, kolom Pajak tidak lagi tertutup kolom aksi, status
+ * berbahasa Indonesia. Klik baris = rincian; di baris hanya langkah berikutnya, tindakan lain ada di rincian
+ * (`AksiTransaksi`, dipakai baris dan rincian supaya syarat tampilnya satu).
  */
-import {
-  AlertTriangle, Bell, Eye, Layers, Plus, Receipt, Truck, Undo2,
-} from "lucide-react";
-import { KNSelect } from "../../../components/KNSelect";
+import { Plus } from "lucide-react";
 import useListSearch from "@/hooks/useListSearch";
-import { ListToolbar } from "../../../components/ListPageParts";
+import Button from "../../../components/Button";
+import FilterSelect from "../../../components/FilterSelect";
+import { HelpTip } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import { usePaymentMethods } from "../../../config/paymentMethods";
 import { formatCurrency } from "../../../utils/formatters";
+import { Angka } from "../tabelUang";
 import {
-  STATUS_CLASS, STATUS_LABEL, STATUS_FILTERS, ROLE_FILTERS,
+  STATUS_LABEL, STATUS_TONE, STATUS_FILTERS, ROLE_FILTERS,
   fmtDate, nextStep, canCancel, canReturn, taxState,
 } from "./intercoApi";
 
-// Dropdown bilah daftar selebar isinya (dulu "Semua peran" selebar layar) — sama dengan contoh pola (Retur Pelanggan).
-const SELECT_CLS = "!h-auto !w-auto min-w-[150px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13";
+/** Barang fisik: nomor tugas gudang ada di rincian; di daftar cukup keadaannya. */
+function BarangFisik({ r }) {
+  const s = r.warehouse_transfer_status;
+  if (!r.warehouse_transfer_code) return <span className="text-kn-text-2">Belum dikirim</span>;
+  return (
+    <span title={r.warehouse_transfer_code} className={s === "completed" ? "text-kn-success-text" : s === "cancelled" ? "text-kn-text-2" : "text-kn-warning-text"}>
+      {s === "completed" ? "Sudah berpindah" : s === "cancelled" ? "Tugas dibatalkan" : "Menunggu gudang"}
+    </span>
+  );
+}
+
+function KetPajak({ r }) {
+  const tax = taxState(r);
+  if (!r.tax_apply) return <span className="text-kn-text-2">Tanpa PPN</span>;
+  if (!tax.issued) return <span className="text-kn-warning-text">Belum terbit</span>;
+  return tax.needsReplacement
+    ? <span className="text-kn-danger-text" title={tax.number}>Perlu pengganti</span>
+    : <span className="text-kn-success-text" title={tax.number}>Terbit</span>;
+}
+
+/** Tulisan pendek di baris daftar; tulisan lengkapnya di rincian dan di keterangan tombol. */
+const LABEL_RINGKAS = { "warehouse-task": "Tugas gudang", invoice: "Faktur internal" };
+
+/** Tombol transaksi. `ringkas` (baris daftar) = hanya langkah berikutnya; rincian = semua yang boleh. */
+export function AksiTransaksi({ r, ringkas = false, onAdvance, onCancel, onTax, onReturn, canWrite, canStep }) {
+  const step = nextStep(r, r.role);
+  const tax = taxState(r);
+  const kecil = ringkas;
+  const p = ringkas ? "interco" : "interco-rinci";
+  const bolehLangkah = Boolean(step) && (canStep ? canStep(step) : canWrite);
+  return (
+    <>
+      {bolehLangkah && step.action && !step.disabled && (
+        <Button kecil={kecil} jenis={ringkas ? "biasa" : "utama"} testId={`${p}-advance-${r.id}`} title={step.hint || step.label}
+          onClick={() => onAdvance?.(r, step.action)}>{(ringkas && LABEL_RINGKAS[step.action]) || step.label}</Button>
+      )}
+      {canWrite && tax.show && (!ringkas || (!bolehLangkah && (!tax.issued || tax.needsReplacement))) && (
+        <Button kecil={kecil} jenis="biasa" testId={`${p}-tax-${r.id}`}
+          title="Faktur pajak internal: keluaran penjual dan masukan pembeli" onClick={() => onTax?.(r)}>{!ringkas ? tax.label : tax.needsReplacement ? "Buat pengganti" : "Terbitkan faktur"}</Button>
+      )}
+      {!ringkas && canWrite && canReturn(r) && (
+        <Button jenis="biasa" testId={`${p}-return-${r.id}`} onClick={() => onReturn?.(r)}>Retur</Button>
+      )}
+      {!ringkas && canWrite && canCancel(r) && (
+        <Button jenis="bahaya" testId={`${p}-cancel-${r.id}`} onClick={() => onCancel?.(r)}>Batalkan transaksi</Button>
+      )}
+    </>
+  );
+}
 
 /** Pola UI 16 Nov (04_POLA_UI §2.A · M35/M36): SATU bilah daftar — cari · Status ▾ · Peran ▾ · jumlah · + Transaksi Baru
- *  (satu-satunya tombol buat di layar ini). Dulu: deret tab status, dropdown peran selebar layar, baris cari terpisah, dan
- *  tombol buat di kepala halaman. `onCreate` kosong (tanpa izin) → tombol tidak tampil. */
+ *  (satu-satunya tombol buat di layar ini). `onCreate` kosong (tanpa izin) → tombol tidak tampil. */
 export function TransactionsPanel({
-  rows, fStatus, fRole, setFStatus, setFRole, onAdvance, onView, onCancel,
-  onTax, onReturn, canWrite, canStep, onCreate,
+  rows, fStatus, fRole, setFStatus, setFRole, onView, onCreate, loading = false, error = "", onRetry, activeKey, ...aksi
 }) {
-  const srch = useListSearch(rows, null, { testId: "interco-tx", placeholder: "Cari nomor / PT / barang…" });
+  const srch = useListSearch(rows, null, { testId: "interco-tx", placeholder: "Cari nomor, PT, atau barang" });
+  const tersaring = Boolean(srch.q.trim() || fStatus || fRole);
   return (
     <div className="space-y-2">
       <ListToolbar testId="interco-tx-toolbar" count={`${srch.shown.length} transaksi`}
-        actions={onCreate && (
-          <button type="button" onClick={onCreate} data-testid="interco-create-btn" className="primary-button">
-            <Plus size={14} /> Transaksi Baru
-          </button>
-        )}>
+        actions={onCreate && <Button jenis="utama" icon={Plus} testId="interco-create-btn" onClick={onCreate}>Transaksi baru</Button>}>
         {srch.searchBox}
-        <KNSelect data-testid="interco-filter-status" aria-label="Status" value={fStatus || ""}
-          onValueChange={(v) => setFStatus(v || "")} options={STATUS_FILTERS} className={SELECT_CLS} placeholder="Semua status" />
-        <KNSelect data-testid="interco-filter-role" aria-label="Peran" value={fRole || ""}
-          onValueChange={(v) => setFRole(v || "")} options={ROLE_FILTERS} className={SELECT_CLS} placeholder="Semua peran" />
+        <FilterSelect testId="interco-filter-status" ariaLabel="Status" value={fStatus || ""} onChange={(v) => setFStatus(v || "")}
+          options={STATUS_FILTERS.map((o) => ({ key: o.value, label: o.label }))} />
+        <FilterSelect testId="interco-filter-role" ariaLabel="Peran" value={fRole || ""} onChange={(v) => setFRole(v || "")}
+          options={ROLE_FILTERS.map((o) => ({ key: o.value, label: o.label }))} />
       </ListToolbar>
-
-      <div className="rounded-xl border border-[#E5E5EA] bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] text-sm" data-testid="interco-transactions-table">
-            <thead className="whitespace-nowrap bg-[#F7F7F9] text-[#3C3C43]">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium">Nomor</th>
-                <th className="text-left px-4 py-3 font-medium">Peran</th>
-                <th className="text-left px-4 py-3 font-medium">Penjual → Pembeli</th>
-                <th className="text-right px-4 py-3 font-medium">Nilai</th>
-                <th className="text-left px-4 py-3 font-medium">Tanggal</th>
-                <th className="text-left px-4 py-3 font-medium">Status</th>
-                <th className="text-left px-4 py-3 font-medium">Barang Fisik</th>
-                <th className="text-left px-4 py-3 font-medium">Pajak</th>
-                <th className="col-sticky-end text-right px-4 py-3 font-medium">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F2F2F5]">
-              {srch.shown.length === 0 && (
-                <tr><td colSpan={9} className="px-4 py-10 text-center text-[#8E8E93]">
-                  Belum ada transaksi antar-PT.
-                </td></tr>
-              )}
-              {srch.pageRows.map((r) => {
-                const step = nextStep(r, r.role);
-                const tax = taxState(r);
-                const returned = Number(r.returned_amount || 0) > 0;
-                return (
-                  <tr key={r.id} data-testid={`interco-row-${r.id}`} className="hover:bg-[#FAFAFB]">
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-[#1D1D1F]">{r.number}</div>
-                      <div className="text-xs text-[#8E8E93]">↔ {r.counterpart_number}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex px-2 py-0.5 rounded text-xs ${
-                        r.role === "seller" ? "bg-[#EDE7FB] text-[#6B219A]"
-                                            : "bg-[#EAF2FF] text-[#0058CC]"}`}>
-                        {r.role === "seller" ? "Penjual" : "Pembeli"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="text-[#1D1D1F]">{r.seller_entity_name}</div>
-                      <div className="text-xs text-[#8E8E93]">→ {r.buyer_entity_name}</div>
-                    </td>
-                    <td className="px-4 py-3 text-right font-medium tabular-nums text-[#1D1D1F]">
-                      {formatCurrency(r.grand_total)}
-                      {r.tax_apply && (
-                        <div className="text-xs text-[#8E8E93]">incl. PPN {r.tax_rate}%</div>
-                      )}
-                      {returned && (
-                        <div className="text-xs text-[#B26A00]" data-testid={`interco-returned-${r.id}`}>
-                          − retur {formatCurrency(r.returned_amount)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-[#3C3C43]">{fmtDate(r.doc_date)}</td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex px-2 py-0.5 rounded text-xs ${STATUS_CLASS[r.status] || ""}`}>
-                        {STATUS_LABEL[r.status] || r.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3" data-testid={`interco-physical-${r.id}`}>
-                      {r.warehouse_transfer_code ? (
-                        <div className="text-xs">
-                          <div className="inline-flex items-center gap-1 text-[#3C3C43]">
-                            <Truck size={12} /> {r.warehouse_transfer_code}
-                          </div>
-                          <div className={
-                            r.warehouse_transfer_status === "completed" ? "text-[#1B7F4B]"
-                              : r.warehouse_transfer_status === "cancelled" ? "text-[#8E8E93]"
-                              : "text-[#B26A00]"}>
-                            {r.warehouse_transfer_status === "completed" ? "sudah berpindah"
-                              : r.warehouse_transfer_status === "cancelled" ? "tugas dibatalkan"
-                              : "menunggu gudang"}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-[#C9C9CE]">belum dikirim</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3" data-testid={`interco-tax-cell-${r.id}`}>
-                      {!r.tax_apply ? (
-                        <span className="text-xs text-[#C9C9CE]">tanpa PPN</span>
-                      ) : tax.issued ? (
-                        <div className="text-xs">
-                          <div className="text-[#3C3C43]">{tax.number}</div>
-                          {tax.needsReplacement ? (
-                            <div className="inline-flex items-center gap-1 text-[#C0392B]">
-                              <AlertTriangle size={11} /> perlu pengganti
-                            </div>
-                          ) : (
-                            <div className="text-[#1B7F4B]">faktur pajak terbit</div>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-[#B26A00]">belum difakturkan pajak</span>
-                      )}
-                    </td>
-                    {/* Cek visual 14 Nov: tabel min 960 px lebih lebar dari kartu di 1280 px → tombol langkah terpotong;
-                        kolom aksi lekat di kanan supaya tetap tampak saat tabel bergulir. */}
-                    <td className="col-sticky-end px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button onClick={() => onView?.(r)} data-testid={`interco-view-${r.id}`}
-                                title="Lihat detail dokumen kembar"
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md text-[#3C3C43] hover:bg-[#F2F2F5]">
-                          <Eye size={13} />
-                        </button>
-                        {(canStep ? canStep(step) : canWrite) && step && (
-                          <button onClick={() => step.action && onAdvance(r, step.action)}
-                                  disabled={!step.action || step.disabled}
-                                  title={step.hint || step.label}
-                                  data-testid={`interco-advance-${r.id}`}
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition ${
-                                    step.disabled
-                                      ? "border-[#E5E5EA] text-[#8E8E93] bg-[#FAFBFC] cursor-default"
-                                      : "border-[#0058CC] text-[#0058CC] bg-white hover:bg-[#EAF2FF]"}`}>
-                            {step.action === "warehouse-task" && <Truck size={12} />}
-                            {step.label}
-                          </button>
-                        )}
-                        {canWrite && tax.show && (
-                          <button onClick={() => onTax?.(r)} data-testid={`interco-tax-${r.id}`}
-                                  title="Faktur pajak internal (keluaran penjual + masukan pembeli)"
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition ${
-                                    tax.needsReplacement
-                                      ? "border-[#E53935] text-[#C0392B] bg-white hover:bg-[#FDEDE7]"
-                                      : "border-[#E5E5EA] text-[#3C3C43] bg-white hover:bg-[#F2F2F5]"}`}>
-                            <Receipt size={12} /> {tax.label}
-                          </button>
-                        )}
-                        {canWrite && canReturn(r) && (
-                          <button onClick={() => onReturn?.(r)} data-testid={`interco-return-${r.id}`}
-                                  title="Retur antar-PT (barangnya sudah berpindah)"
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-[#E5E5EA] text-[#3C3C43] bg-white hover:bg-[#F2F2F5]">
-                            <Undo2 size={12} /> Retur
-                          </button>
-                        )}
-                        {canWrite && canCancel(r) && (
-                          <button onClick={() => onCancel?.(r)} data-testid={`interco-cancel-${r.id}`}
-                                  title="Batalkan transaksi (wajib alasan bila sudah dikonfirmasi)"
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md text-[#C0392B] hover:bg-[#FDEDE7]">
-                            <Undo2 size={12} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <ResponsiveTable testId="interco-transactions-table" rows={srch.pageRows} rowTestId={(r) => `interco-row-${r.id}`}
+        what="transaksi antar-PT" loading={loading} error={error} onRetry={onRetry} onRowClick={onView} activeKey={activeKey}
+        filtered={tersaring} onReset={() => { srch.setQ(""); setFStatus(""); setFRole(""); }}
+        empty={tersaring ? "Tidak ada transaksi yang cocok dengan saringan." : "Belum ada transaksi antar-PT."}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title", render: (r) => (
+            <button type="button" className="kn-tautan" data-testid={`interco-view-${r.id}`}
+              aria-haspopup="dialog" title={`Pasangannya ${r.counterpart_number || "–"}`}
+              onClick={(e) => { e.stopPropagation(); onView?.(r); }}>{r.number}</button>) },
+          { key: "doc_date", header: "Tanggal", render: (r) => fmtDate(r.doc_date) },
+          { key: "role", header: "Peran", render: (r) => (r.role === "seller" ? "Penjual" : "Pembeli") },
+          { key: "lawan", header: "Lawan", mobile: "subtitle", lebar: 130,
+            render: (r) => (r.role === "seller" ? r.buyer_entity_name : r.seller_entity_name) || "–" },
+          { key: "grand_total", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.grand_total} tebal
+            title={r.tax_apply ? `Termasuk PPN ${r.tax_rate}%` : undefined} /> },
+          { key: "returned_amount", header: "Diretur (Rp)", align: "right",
+            render: (r) => <Angka v={r.returned_amount} nada="perhatian" testId={`interco-returned-${r.id}`} /> },
+          { key: "status", header: "Status", mobile: "badge",
+            render: (r) => <StatusBadge status={r.status} tone={STATUS_TONE[r.status] || "neutral"} label={STATUS_LABEL[r.status] || "Lainnya"} /> },
+          { key: "fisik", header: "Barang", render: (r) => <span data-testid={`interco-physical-${r.id}`}><BarangFisik r={r} /></span> },
+          { key: "pajak", header: "Faktur pajak", render: (r) => <span data-testid={`interco-tax-cell-${r.id}`}><KetPajak r={r} /></span> },
+        ]}
+        actions={(r) => <AksiTransaksi r={r} ringkas {...aksi} />} />
       {srch.pager}
     </div>
   );
@@ -206,216 +125,110 @@ export function TransactionsPanel({
 /** PK-31 (IC-07) — utang refund penjual (retur sesudah lunas) dari sudut pandang baris saldo. */
 export function RefundCell({ a }) {
   const v = Number(a.refund_outstanding) || 0;
-  if (v <= 0.005) return <span className="text-kn-text-2">—</span>;
+  if (v <= 0.005) return <span className="text-kn-text-2">–</span>;
   const penjual = a.role === "receivable";
+  const ket = penjual ? `Harus dikembalikan ke ${a.to_entity_name}` : `Akan diterima dari ${a.to_entity_name}`;
   return (
-    <div className="text-right" data-testid={`interco-refund-${a.id}`}>
-      <div className="tabular-nums font-semibold text-kn-warning-text">{formatCurrency(v)}</div>
-      <div className="text-fs-12 text-kn-text-2">
-        {penjual ? `Harus dikembalikan ke ${a.to_entity_name}` : `Akan diterima dari ${a.to_entity_name}`}
-      </div>
-    </div>
+    <span data-testid={`interco-refund-${a.id}`} title={ket}>
+      <Angka v={v} nada="perhatian" tebal /> <span className="text-kn-text-2">{penjual ? "keluar" : "masuk"}</span>
+      <span className="sr-only">{ket}</span>
+    </span>
   );
 }
 
-export function BalancesPanel({ accounts, onNetting, onRemind, canWrite, netPairs, canRefund = false, onRefund }) {
+export function BalancesPanel({ accounts, onNetting, onRemind, canWrite, netPairs, canRefund = false, onRefund, loading = false }) {
   const pairs = Array.isArray(netPairs) ? netPairs : null;
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {/* Keputusan pemilik K-07 (26 Okt) — ANGKA UTAMA = posisi bersih dua arah per pasangan PT (netting).
           Tabel per arah dagang di bawahnya & Jadwal Bayar (per dokumen) = rincian bruto. */}
       {pairs && (
-        <div className="rounded-xl border border-[#E5E5EA] bg-white overflow-hidden" data-testid="interco-net-positions">
-          <div className="px-4 py-2.5 border-b border-[#F2F2F5] text-sm">
-            <b className="text-[#1D1D1F]">Posisi bersih per pasangan PT</b>
-            <span className="text-[#6E6E73]"> — angka utama utang/piutang antar-PT (dua arah saling dikurangkan). Pembayaran tetap per dokumen (Jadwal Bayar).</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-[#F7F7F9] text-[#3C3C43]">
-                <tr>
-                  <th className="text-left px-4 py-2 font-medium">Berutang (bersih)</th>
-                  <th className="text-left px-4 py-2 font-medium">Kepada</th>
-                  <th className="text-right px-4 py-2 font-medium">Utang arah ini</th>
-                  <th className="text-right px-4 py-2 font-medium">Dikurangi arah sebaliknya</th>
-                  <th className="text-right px-4 py-2 font-medium">Posisi bersih</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F2F2F5]">
-                {pairs.length === 0 && (
-                  <tr><td colSpan={5} className="px-4 py-6 text-center text-[#8E8E93]">Tidak ada posisi antar-PT terbuka.</td></tr>
-                )}
-                {pairs.map((p) => (
-                  <tr key={`${p.debtor_entity_id}>${p.creditor_entity_id}`}
-                      data-testid={`interco-net-${p.debtor_entity_id}-${p.creditor_entity_id}`}>
-                    <td className="px-4 py-2 text-[#1D1D1F]">{p.debtor_entity_name}</td>
-                    <td className="px-4 py-2 text-[#1D1D1F]">{p.creditor_entity_name}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatCurrency(p.gross_debtor_owes)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-[#6E6E73]">{formatCurrency(p.gross_creditor_owes)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums font-semibold text-[#1D1D1F]">{formatCurrency(p.net)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <section data-testid="interco-net-positions">
+          <h3 className="mb-1 flex items-center gap-1 text-fs-14 font-semibold">Posisi bersih per pasangan PT
+            <HelpTip testId="interco-net-help" label="Tentang posisi bersih"
+              text="Angka utama utang dan piutang antar-PT: dua arah saling dikurangkan. Pembayaran tetap per dokumen (Jadwal Bayar)." /></h3>
+          <ResponsiveTable testId="interco-net-table" rows={pairs} rowKey={(p) => `${p.debtor_entity_id}>${p.creditor_entity_id}`}
+            rowTestId={(p) => `interco-net-${p.debtor_entity_id}-${p.creditor_entity_id}`}
+            empty="Tidak ada posisi antar-PT terbuka."
+            columns={[
+              { key: "debtor_entity_name", header: "Berutang", mobile: "title" },
+              { key: "creditor_entity_name", header: "Kepada", mobile: "subtitle" },
+              { key: "gross_debtor_owes", header: "Utang arah ini (Rp)", align: "right", render: (p) => <Angka v={p.gross_debtor_owes} /> },
+              { key: "gross_creditor_owes", header: "Arah sebaliknya (Rp)", align: "right", render: (p) => <Angka v={p.gross_creditor_owes} nada="redup" /> },
+              { key: "net", header: "Posisi bersih (Rp)", align: "right", mobile: "amount", render: (p) => <Angka v={p.net} tebal /> },
+            ]} />
+        </section>
       )}
-      <div className="text-sm text-[#6E6E73]">
-        <b>Rincian per arah dagang (bruto)</b> — piutang di PT penjual, utang di PT pembeli.
-        Kedua sisi harus sama besar. Dua PT yang berdagang <b>dua arah</b>
-        (mis. lewat Permintaan Internal) punya baris <b>terpisah</b> untuk tiap arah di tabel ini
-        (dokumennya dibayar/di-settle per arah); posisi bersihnya ada di tabel atas. <b>Umur</b>
-        dihitung dari aktivitas nyata terakhir (dokumen &amp; settlement), bukan dari
-        kapan barisnya terakhir dihitung ulang.
-      </div>
-      <div className="rounded-xl border border-[#E5E5EA] bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm" data-testid="interco-accounts-table">
-            <thead className="bg-[#F7F7F9] text-[#3C3C43]">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium">Dari</th>
-                <th className="text-left px-4 py-3 font-medium">Ke</th>
-                <th className="text-left px-4 py-3 font-medium">Jenis</th>
-                <th className="text-left px-4 py-3 font-medium">Dasar dagang</th>
-                <th className="text-right px-4 py-3 font-medium">Bruto</th>
-                <th className="text-right px-4 py-3 font-medium">Terlunasi</th>
-                <th className="text-right px-4 py-3 font-medium">Diretur</th>
-                <th className="text-right px-4 py-3 font-medium">Sisa</th>
-                <th className="text-right px-4 py-3 font-medium">Pengembalian dana</th>
-                <th className="text-right px-4 py-3 font-medium" title="Sejak aktivitas nyata terakhir (dokumen/settlement)">Umur (aktivitas)</th>
-                <th className="text-right px-4 py-3 font-medium col-sticky-end">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F2F2F5]">
-              {accounts.length === 0 && (
-                <tr><td colSpan={11} className="px-4 py-10 text-center text-[#8E8E93]">
-                  Belum ada saldo antar-PT.
-                </td></tr>
+      <section>
+        <h3 className="mb-1 flex items-center gap-1 text-fs-14 font-semibold">Rincian per arah dagang
+          <HelpTip testId="interco-acc-help" label="Tentang rincian per arah dagang"
+            text="Piutang di PT penjual, utang di PT pembeli; kedua sisi harus sama besar. Dua PT yang berdagang dua arah punya baris terpisah untuk tiap arah, karena dokumennya dibayar per arah. Umur dihitung dari aktivitas nyata terakhir (dokumen dan pelunasan)." /></h3>
+        <ResponsiveTable testId="interco-accounts-table" rows={accounts} rowTestId={(a) => `interco-acc-${a.id}`} what="saldo antar-PT"
+          loading={loading} empty="Belum ada saldo antar-PT."
+          columns={[
+            { key: "role", header: "Jenis", mobile: "badge", render: (a) => (
+              <StatusBadge tone={a.role === "receivable" ? "success" : "warning"} icon="none" label={a.role === "receivable" ? "Piutang" : "Utang"} />) },
+            { key: "from_entity_name", header: "PT", mobile: "title", lebar: 160 },
+            { key: "to_entity_name", header: "Lawan", mobile: "subtitle", lebar: 160,
+              render: (a) => <span data-testid={`interco-acc-dir-${a.id}`} title={a.seller_entity_name
+                ? `${a.seller_entity_name} menjual ke ${a.buyer_entity_name}` : undefined}>{a.to_entity_name}</span> },
+            { key: "gross_amount", header: "Nilai (Rp)", align: "right", render: (a) => <Angka v={a.gross_amount} /> },
+            { key: "settled_amount", header: "Dilunasi (Rp)", align: "right", render: (a) => <Angka v={a.settled_amount} /> },
+            { key: "returned_amount", header: "Diretur (Rp)", align: "right", render: (a) => <Angka v={a.returned_amount} nada="perhatian" /> },
+            { key: "outstanding", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (a) => <Angka v={a.outstanding} tebal /> },
+            accounts.some((a) => Number(a.refund_outstanding) > 0.005)
+              && { key: "refund_outstanding", header: "Dana kembali (Rp)", align: "right", render: (a) => <RefundCell a={a} /> },
+            { key: "aging_days", header: "Diam", align: "right", render: (a) => (
+              <span className={a.reminder_active ? "text-kn-warning-text" : ""}
+                title={a.reminder_active ? `Melewati batas ${a.reminder_limit_days || 30} hari` : undefined}>{a.aging_days || 0} hari</span>) },
+          ]}
+          actions={(a) => (
+            <>
+              {canRefund && a.role === "receivable" && Number(a.refund_outstanding) > 0.005 && (
+                <Button kecil jenis="biasa" testId={`interco-refund-btn-${a.id}`} onClick={() => onRefund?.(a)}>Catat dana kembali</Button>
               )}
-              {accounts.map((a) => (
-                <tr key={a.id} data-testid={`interco-acc-${a.id}`} className="hover:bg-[#FAFAFB]">
-                  <td className="px-4 py-3 text-[#1D1D1F]">{a.from_entity_name}</td>
-                  <td className="px-4 py-3 text-[#1D1D1F]">{a.to_entity_name}</td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-flex px-2 py-0.5 rounded text-xs ${
-                      a.role === "receivable" ? "bg-[#E6F7F1] text-[#0F6B52]"
-                                             : "bg-[#FFF4E5] text-[#B26A00]"}`}>
-                      {a.role === "receivable" ? "Piutang" : "Utang"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[#6E6E73]"
-                      data-testid={`interco-acc-dir-${a.id}`}>
-                    {a.seller_entity_name
-                      ? `${a.seller_entity_name} menjual ke ${a.buyer_entity_name}`
-                      : "—"}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(a.gross_amount)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(a.settled_amount)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums text-[#B26A00]">
-                    {formatCurrency(a.returned_amount || 0)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums font-medium text-[#1D1D1F]">
-                    {formatCurrency(a.outstanding)}
-                  </td>
-                  <td className="px-4 py-3"><RefundCell a={a} /></td>
-                  <td className="px-4 py-3 text-right">
-                    {a.aging_days || 0} hari
-                    {a.reminder_active && (
-                      <div className="inline-flex items-center gap-1 text-xs text-[#B26A00] ml-1"
-                           title={`melewati batas ${a.reminder_limit_days || 30} hari`}>
-                        <AlertTriangle size={11} /> menganggur
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right col-sticky-end">
-                    <div className="inline-flex items-center gap-1">
-                      {canRefund && a.role === "receivable" && Number(a.refund_outstanding) > 0.005 && (
-                        <button type="button" onClick={() => onRefund?.(a)} data-testid={`interco-refund-btn-${a.id}`}
-                                className="secondary-button btn-sm whitespace-nowrap">
-                          Catat Pengembalian Dana
-                        </button>
-                      )}
-                      {canWrite && a.role === "payable" && a.outstanding > 0 && (
-                        <>
-                          <button onClick={() => onRemind?.(a)}
-                                  data-testid={`interco-remind-${a.id}`}
-                                  title="Kirim pengingat ke Keuangan (mengingatkan, bukan memaksa)"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-[#E5E5EA] text-[#3C3C43] bg-white hover:bg-[#F2F2F5]">
-                            <Bell size={12} /> Ingatkan
-                          </button>
-                          {/* PK-43 — satu nama dengan pop-up "Pelunasan Antar-PT" (glosarium KN_32) */}
-                          <button onClick={() => onNetting?.(a)}
-                                  data-testid={`interco-settle-${a.id}`}
-                                  className="secondary-button btn-sm whitespace-nowrap">
-                            Buat Pelunasan
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              {canWrite && a.role === "payable" && a.outstanding > 0 && (
+                <>
+                  <Button kecil jenis="teks" testId={`interco-remind-${a.id}`} title="Kirim pengingat ke Keuangan"
+                    onClick={() => onRemind?.(a)}>Ingatkan</Button>
+                  {/* PK-43 — satu nama dengan pop-up "Pelunasan Antar-PT" (glosarium KN_32) */}
+                  <Button kecil jenis="biasa" testId={`interco-settle-${a.id}`} onClick={() => onNetting?.(a)}>Buat pelunasan</Button>
+                </>
+              )}
+            </>
+          )} />
+      </section>
     </div>
   );
 }
 
 /** M35 — "Buat Pelunasan" (dulu di kepala layar bersama tiga tombol lain) = tombol buat daftar pelunasan ini. */
-export function SettlementsPanel({ rows, focusId = "", onCreate }) {
+export function SettlementsPanel({ rows, focusId = "", onCreate, loading = false }) {
+  const { labelOf } = usePaymentMethods("keluar");
+  // Pelunasan yang dituju tautan dokumen ditaruh paling atas supaya selalu ada di halaman pertama.
+  const urut = focusId ? [...rows].sort((a, b) => (b.id === focusId) - (a.id === focusId)) : rows;
+  const srch = useListSearch(urut, null, { testId: "interco-set", placeholder: "Cari nomor atau PT" });
   return (
     <div className="space-y-2">
-      <ListToolbar testId="interco-set-toolbar" count={`${rows.length} pelunasan`}
-        actions={onCreate && (
-          <button type="button" onClick={onCreate} data-testid="interco-open-settle-btn" className="primary-button">
-            <Layers size={14} /> Buat Pelunasan
-          </button>
-        )} />
-      <div className="rounded-xl border border-[#E5E5EA] bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm" data-testid="interco-settlements-table">
-            <thead className="bg-[#F7F7F9] text-[#3C3C43]">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium">Nomor</th>
-                <th className="text-left px-4 py-3 font-medium">Pembayar</th>
-                <th className="text-left px-4 py-3 font-medium">Penerima</th>
-                <th className="text-left px-4 py-3 font-medium">Metode</th>
-                <th className="text-right px-4 py-3 font-medium">Nilai</th>
-                <th className="text-left px-4 py-3 font-medium">Tanggal</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F2F2F5]">
-              {rows.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-[#8E8E93]">
-                  Belum ada settlement.
-                </td></tr>
-              )}
-              {rows.map((s) => (
-                <tr key={s.id} data-testid={`interco-set-${s.id}`} className={`hover:bg-[#FAFAFB] ${s.id === focusId ? "row-focus" : ""}`}>
-                  <td className="px-4 py-3 font-medium text-[#1D1D1F]">
-                    {s.number}
-                    {s.kind === "refund" && (
-                      <StatusBadge tone="warning" icon="tag" label="Pengembalian Dana" className="ml-1"
-                        testId={`interco-set-refund-${s.id}`} />
-                    )}
-                  </td>
-                  <td className="px-4 py-3">{s.payer_entity_name}</td>
-                  <td className="px-4 py-3">{s.payee_entity_name}</td>
-                  <td className="px-4 py-3">
-                    <span className="text-fs-12 text-kn-text-2">{s.method}</span>
-                  </td>
-                  <td className="px-4 py-3 text-right font-medium tabular-nums">
-                    {formatCurrency(s.total_applied)}
-                  </td>
-                  <td className="px-4 py-3 text-[#3C3C43]">{fmtDate(s.settle_date)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <ListToolbar testId="interco-set-toolbar" count={`${srch.shown.length} pelunasan`}
+        actions={onCreate && <Button jenis="utama" icon={Plus} testId="interco-open-settle-btn" onClick={onCreate}>Buat pelunasan</Button>}>
+        {srch.searchBox}
+      </ListToolbar>
+      <ResponsiveTable testId="interco-settlements-table" rows={srch.pageRows} rowTestId={(s) => `interco-set-${s.id}`}
+        rowClassName={(s) => (s.id === focusId ? "row-focus" : "")} what="pelunasan" loading={loading}
+        filtered={Boolean(srch.q.trim())} onReset={() => srch.setQ("")}
+        empty={srch.q.trim() ? "Tidak ada pelunasan yang cocok dengan pencarian." : "Belum ada pelunasan antar-PT."}
+        columns={[
+          { key: "number", header: "Nomor", mobile: "title" },
+          { key: "settle_date", header: "Tanggal", render: (s) => fmtDate(s.settle_date) },
+          { key: "payer_entity_name", header: "Pembayar", mobile: "subtitle" },
+          { key: "payee_entity_name", header: "Penerima" },
+          { key: "kind", header: "Jenis", mobile: "badge", render: (s) => (s.kind === "refund"
+            ? <StatusBadge tone="warning" icon="none" label="Dana kembali" testId={`interco-set-refund-${s.id}`} /> : "Pelunasan") },
+          { key: "method", header: "Cara bayar", render: (s) => (s.method === "netting" ? "Saling hapus" : labelOf(s.method)) },
+          { key: "total_applied", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (s) => <Angka v={s.total_applied} tebal /> },
+        ]} />
+      {srch.pager}
     </div>
   );
 }

@@ -75,7 +75,13 @@ export default function ExchangeSchedulesTab({ data, loading, onEdit, onCreateFo
           <Button kecil testId={`cb-sched-edit-${r.supplier_id}`} onClick={() => onEdit(r)}>{terjadwal(r) ? "Ubah jadwal" : "Atur jadwal"}</Button>
           {r.billable_count > 0 && <Button kecil testId={`cb-sched-make-${r.supplier_id}`} onClick={() => onCreateFor(r.supplier_id)}>Kontrabon</Button>}
         </>) : undefined}
-        footer={rows.length > 0 ? <PaginationBar {...h.bar} testId="cb-sched-pager" label="pemasok" /> : null} />
+        footer={rows.length > 0 ? <PaginationBar {...h.bar} testId="cb-sched-pager" label="pemasok" exportConfig={{ columns: [
+          { key: "supplier_name", header: "Pemasok" }, { header: "Jadwal", get: (r) => (terjadwal(r) ? r.schedule_label : "Belum dijadwalkan") },
+          { header: "Petugas pemasok", get: (r) => (r.invoice_exchange || {}).pic_name || "" }, { key: "next_exchange_date", header: "Berikutnya", type: "date" },
+          { key: "billable_count", header: "Faktur siap", type: "int" },
+          { header: "Siap dikontrabon", get: (r) => (hidden ? "" : r.billable_value), type: "num" },
+          { header: "Belum ditagih", get: (r) => (hidden ? "" : r.unbilled_gr_value ?? ""), type: "num" },
+        ], ...h.unduh, filename: "jadwal-tukar-faktur" }} /> : null} />
     </div>
   );
 }

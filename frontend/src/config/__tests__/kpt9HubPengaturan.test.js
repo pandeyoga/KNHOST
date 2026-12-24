@@ -152,6 +152,9 @@ const POTRET = {
   finance: null,
   warehouse_admin: ["grade-master", "settings-receiving-ocr"],
 };
+// G7-L4 — dua alat pindah saldo pindah dari Kas & Bank dan Buku Besar ke Pengaturan; perannya sama dengan sebelum pindah
+// (admin, manajer, finance) dan syarat server tetap `accounting.manage`.
+for (const r of ["admin", "manager"]) POTRET[r] = [...POTRET[r], "kas-per-rekening", "uang-muka-pemasok"].sort();
 POTRET.finance = [...POTRET.manager];   // dulu: Pemetaan Akun, Aturan SDM & Penggajian, Shift & Lokasi Absen, Kalender Libur
 /** id tab baru → id wadah lama (layar yang dulu memuatnya). */
 const WADAH = {

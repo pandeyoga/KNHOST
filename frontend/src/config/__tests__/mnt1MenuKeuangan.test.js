@@ -53,9 +53,9 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     // PK-28 — Hutang mendapat tab ketiga Barang Belum Ditagih (dulu "GR/IR", G7-L4). S5 (pelatihan 18 Nov) — + Hutang per Pemasok.
     // Meja gelombang 1 (R4) — + Pantau (tab hub saudara Meja Keuangan, bukan tab tingkat ketiga).
     // Kas & Bank 1 (Tugas 6) — + Pindah Dana (tab keenam; Akun per rekening = tab tersembunyi).
-    // G4-B T5 (B12) — Buku Besar + "Akun per Rekening"; G4-C — Hutang + "Vendor Non-produk".
+    // G7-L4 — "Akun per Rekening" (G4-B T5) pindah dari Buku Besar ke Pengaturan › Keuangan & Pajak. G4-C — Hutang + "Vendor Non-produk".
     // G6-A (VB-3) — Hutang + "Tagihan Berulang" (tab ke-6), Buku Besar + "Jurnal Berulang".
-    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 4],
+    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 3],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
     // KA-9 — + Skema & Tarif.
     ["hr-kpi-hub", 5], ["purchase-orders", 7],
@@ -72,7 +72,7 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)
     expect(labels("closing")).toEqual(["Daftar Periksa & Tutup", "Buka Periode", "Posting Gagal"]);
-    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Akun per Rekening", "Jurnal Berulang"]);   // G4-B T5 · G6-A
+    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Jurnal Berulang"]);   // G6-A · G7-L4
     expect(labels("fin-reports")).toEqual(["Laba-Rugi, Neraca & Arus Kas", "Profitabilitas", "Proyeksi Kas", "Anggaran", "Konsolidasi"]);
     expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "PPN & PPh"]);
     // PK-22 (Setoran Kewajiban) · PY-T1 (Komponen & Masukan; tab Slip Gaji dihapus — panel "Cari slip" di Proses Gaji).

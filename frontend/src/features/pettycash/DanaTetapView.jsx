@@ -110,7 +110,7 @@ export default function DanaTetapView({ currentUser, selectedEntity = "all" }) {
           onRowClick={(r) => setRinci(r)} activeKey={rinci?.account_id}
           columns={[
             { key: "account_name", header: "Rekening", mobile: "title", lebar: 220, render: (r) => (
-              <button type="button" className="link-button !inline !px-0 !text-[length:inherit] text-left font-semibold" data-testid={`dt-open-${r.account_id}`}
+              <button type="button" className="kn-tautan" data-testid={`dt-open-${r.account_id}`}
                 onClick={(e) => { e.stopPropagation(); setRinci(r); }}>{r.account_name}</button>) },
             !scoped && { key: "entity_id", header: "PT", render: (r) => <EntityBadge entityId={r.entity_id} /> },
             { key: "dana_tetap", header: "Dana tetap (Rp)", align: "right", render: (r) => <Angka v={r.dana_tetap} testId={`dt-dana-${r.account_id}`} /> },

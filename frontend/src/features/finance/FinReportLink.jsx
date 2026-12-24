@@ -17,14 +17,14 @@ export default function FinReportLink({ tab = "pl", label = "Rincian di Laporan 
   const { go, canOpen } = useAppNav();
   if (!canOpen("financial-statements")) {
     return (
-      <span className={`text-[11px] text-[#8E8E93] ${className}`.trim()} data-testid={`${testId}-readonly`}>
+      <span className={`text-fs-12 text-kn-text-2 ${className}`.trim()} data-testid={`${testId}-readonly`}>
         Rincian: Akuntansi & Pajak › Laporan
       </span>
     );
   }
   return (
     <button type="button" data-testid={testId}
-      className={`inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#0058CC] hover:underline ${className}`.trim()}
+      className={`link-button ${className}`.trim()}
       onClick={() => go("financial-statements", { preset: { tab } })}>
       {label} <ArrowRight size={12} aria-hidden="true" />
     </button>

@@ -2,7 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { dedupeFinanceGroups, dedupeTurnQueue } from "../desks/deskDedupe";
-import FinanceDesk from "../finance/FinanceDesk";
+import FinanceDesk, { pisahMenungguBayar } from "../finance/FinanceDesk";
 import RoleDesk from "../desks/RoleDesk";
 
 const mockGet = jest.fn();
@@ -80,6 +80,22 @@ test("Giliran saya tidak mengulang dokumen antrean lain; kartu tetap ada walau k
   const out = dedupeTurnQueue([{ id: "giliran_saya", count: 1, rows: [{ ref_type: "sales_order", ref_id: "so_1" }] },
                                { id: "so_acc", count: 1, rows: [{ ref_type: "sales_order", ref_id: "so_1" }] }]);
   expect(out[0]).toMatchObject({ id: "giliran_saya", count: 0, rows: [] });
+});
+
+test("G7-L4 — kartu Uang masuk hanya yang sudah dibayar; yang belum dibayar jadi kartu sendiri", () => {
+  const LB = { _queue: "lapor_bayar", ref_type: "payment_report", ref_id: "lb1", value: 300 };
+  const TUNAI = UM("so3", false, { tunai_belum_dicatat: true, value: 200, age_days: 4 });
+  const TAGIH = UM("so4", false, { value: 1000, age_days: 9 });
+  const g = { ...G("uang_masuk", [LB, TUNAI, TAGIH]), count: 5 };   // server hanya mengirim 3 dari 5 baris
+  const lain = G("piutang_lewat_tempo", [JT("so1")]);
+  const out = pisahMenungguBayar([g, lain]);
+  expect(out.map((x) => x.id)).toEqual(["uang_masuk", "belum_dibayar", "piutang_lewat_tempo"]);
+  expect(out[0]).toMatchObject({ count: 2, total_value: 500, oldest_age_days: 4 });
+  expect(out[1]).toMatchObject({ count: 3, total_value: 1000, oldest_age_days: 9, label: "Menunggu pembayaran pelanggan" });
+  expect(out[1].rows).toEqual([TAGIH]);
+  expect(pisahMenungguBayar([G("uang_masuk", [TAGIH])]).map((x) => x.id)).toEqual(["belum_dibayar"]);   // kartu kosong tidak ada
+  const utuh = [G("uang_masuk", [LB])];
+  expect(pisahMenungguBayar(utuh)).toBe(utuh);
 });
 
 test("FinanceDesk: pop-up Piutang menawarkan Terima pembayaran → ReceivePaymentModal", async () => {

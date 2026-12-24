@@ -11,12 +11,14 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, Wallet, Users, Truck, Coins, CalendarDays } from "lucide-react";
+import { RefreshCw, Wallet, Users, Truck, Coins } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import { useAppNav } from "../../context/AppNavContext";
+import { IconButton } from "../../components/Button";
 import { HelpTip } from "../../components/ListPageParts";
+import { formatDate } from "../../utils/formatters";
 import { FC, entityParam, KpiCard, EmptyState, formatCurrency } from "./financeShared";
 import {
   MonthlyTrendPanel, RatiosStrip, ArAgingPanel, ApAgingPanel,
@@ -24,9 +26,9 @@ import {
 } from "./FinanceTowerParts";
 
 // Dulu paragraf permanen di kaki dasbor (pola UI §1.4: penjelasan di ikon ?).
-export const TEKS_DASAR_DASBOR = "Dashboard terpadu — posisi kas & rasio memakai saldo akhir; Laba-Rugi operasional (exclude "
-  + "penutup). Rincian laba-rugi, neraca & arus kas ada di Laporan Keuangan. Klik kartu atau tautan panel untuk membuka "
-  + "daftar sumber angkanya.";
+export const TEKS_DASAR_DASBOR = "Semua angka dihitung sampai hari ini dengan cara yang sama seperti Laporan Keuangan, tanpa "
+  + "jurnal penutup tahun. Rincian laba rugi, neraca, dan arus kas ada di Laporan Keuangan. Klik kartu atau tautan panel "
+  + "untuk membuka daftar sumber angkanya.";
 
 export default function FinanceTowerView({ selectedEntity, currentUser }) {
   const [data, setData] = useState(null);
@@ -59,13 +61,13 @@ export default function FinanceTowerView({ selectedEntity, currentUser }) {
 
   return (
     <div data-testid="finance-tower-view">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2 text-fs-12 text-kn-text-2">
-          <CalendarDays size={13} className="text-kn-neutral" />
-          <span>Periode berjalan: <b className="text-kn-text">{data?.period?.month || "—"}</b> · YTD {data?.period?.year || ""}</span>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1 text-fs-13 text-kn-text-2" data-testid="tower-period">
+          <span>{data?.as_of ? <>Sampai <b className="text-kn-text">{formatDate(data.as_of)}</b></>
+            : data?.period?.year ? <>Tahun <b className="text-kn-text">{data.period.year}</b></> : "Tahun berjalan"}</span>
           <HelpTip text={TEKS_DASAR_DASBOR} testId="tower-help" label="Dasar angka dasbor" />
         </div>
-        <button data-testid="tower-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="tower-refresh" onClick={load} />
       </div>
       <EntityScopeBanner meta={data?.scope_meta} />
 
@@ -73,8 +75,8 @@ export default function FinanceTowerView({ selectedEntity, currentUser }) {
 
       {loading ? (
         <div className="grid gap-3" data-testid="tower-loading">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 bg-[#F5F5F7] rounded-xl animate-pulse" />)}</div>
-          <div className="h-[280px] bg-[#F5F5F7] rounded-xl animate-pulse" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 bg-kn-neutral-soft rounded-xl animate-pulse" />)}</div>
+          <div className="h-[280px] bg-kn-neutral-soft rounded-xl animate-pulse" />
         </div>
       ) : !data && error ? null /* PK-16 — gagal memuat: hanya galat + "Coba lagi" */ : !data ? (
         /* FASE P5 — dulu `null`: seluruh dasbor keuangan menjadi HALAMAN KOSONG tanpa
@@ -89,13 +91,13 @@ export default function FinanceTowerView({ selectedEntity, currentUser }) {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
             {/* Keputusan pemilik K-01/K-02 (26 Okt) — label sumber di tiap kartu: kas = saldo buku besar akun kas+bank
                 (angka utama "Kas & Bank"); piutang = sub-buku dokumen belum lunas, semua pelanggan (= layar Piutang). */}
-            <KpiCard testId="tower-kpi-cash" label="Posisi Kas" value={formatCurrency(data.cash?.total)} icon={Wallet} accent={FC.cash} tone="text-[#0058CC]" sub="Saldo buku besar akun kas & bank"
+            <KpiCard testId="tower-kpi-cash" label="Kas dan bank" value={formatCurrency(data.cash?.total)} icon={Wallet} accent={FC.cash} tone="text-kn-action" sub="Saldo buku besar"
               onClick={tujuan("bank-accounts")} actionLabel="Buka Rekening & Saldo" />
-            <KpiCard testId="tower-kpi-ar" label="Piutang (AR)" value={formatCurrency(data.ar?.outstanding)} icon={Users} accent={FC.revenue} tone="text-[#1B7F4B]" sub={`tercatat ${formatCurrency(data.ar?.ar_ledger || 0)} · belum dikirim ${formatCurrency(data.ar?.exposure || 0)}`}
+            <KpiCard testId="tower-kpi-ar" label="Piutang" value={formatCurrency(data.ar?.outstanding)} icon={Users} accent={FC.revenue} tone="text-kn-success-text" sub={`tercatat ${formatCurrency(data.ar?.ar_ledger || 0)} · belum dikirim ${formatCurrency(data.ar?.exposure || 0)}`}
               onClick={tujuan("ar-aging")} actionLabel="Buka Piutang" />
-            <KpiCard testId="tower-kpi-ap" label="Hutang (AP)" value={formatCurrency(data.ap?.outstanding)} icon={Truck} accent={FC.expense} tone="text-[#C0392B]"
+            <KpiCard testId="tower-kpi-ap" label="Hutang" value={formatCurrency(data.ap?.outstanding)} icon={Truck} accent={FC.expense} tone="text-kn-danger-text"
               onClick={tujuan("vendor-bills")} actionLabel="Buka Tagihan Pemasok" />
-            <KpiCard testId="tower-kpi-wc" label="Modal Kerja Bersih" value={formatCurrency(data.working_capital)} icon={Coins} accent={FC.purple} tone={(data.working_capital ?? 0) >= 0 ? "text-[#6B219A]" : "text-[#C0392B]"} sub={data.working_capital_basis || "Kas + piutang tercatat − hutang"}
+            <KpiCard testId="tower-kpi-wc" label="Modal kerja" value={formatCurrency(data.working_capital)} icon={Coins} accent={FC.purple} tone={(data.working_capital ?? 0) >= 0 ? "text-kn-action" : "text-kn-danger-text"} sub={data.working_capital_basis || "Kas + piutang tercatat − hutang"}
               onClick={laporan("bs")} actionLabel="Buka Neraca" />
           </div>
 

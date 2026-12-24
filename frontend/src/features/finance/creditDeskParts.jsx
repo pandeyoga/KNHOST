@@ -38,7 +38,7 @@ const Telat = ({ days }) => (days > 0 ? <StatusBadge status="overdue" label={`Te
 const nominal = (v) => (isMasked(v) || v > 0 ? <Angka v={v} tebal /> : "–");
 
 const kolomPelanggan = (ctx) => ({ key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 240, render: (r) => (
-  <button type="button" className="link-button !inline !px-0 !text-[length:inherit] text-left font-semibold" title="Buka kartu pelanggan" data-testid={`credit-desk-open-${r.id}`}
+  <button type="button" className="kn-tautan" title="Buka kartu pelanggan" data-testid={`credit-desk-open-${r.id}`}
     onClick={(e) => { e.stopPropagation(); ctx.openCustomer(r); }}>
     {r.customer_name || "—"}{ctx.combined ? ` · ${ctx.ptName(r.entity_id)}` : ""}</button>) });
 

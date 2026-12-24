@@ -73,11 +73,16 @@ test("aksi di tempat langsung dijalankan; aksi pindah layar membuka rincian dulu
   expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ id: "so3" }));
 });
 
-test("klik baris membuka rincian; baris tanpa role/tabIndex; klik tombol nomor membuka sekali", async () => {
+test("klik baris membuka rincian; baris bukan tombol (tanpa role); Enter di baris atau klik tombol nomor membuka sekali", async () => {
   mockGet.mockResolvedValue({ data: TRACK });
   await mount(<SoTrackerCard desk="sales_admin" testPrefix="desk" />);
   const tr = q("desk-so-tracker-row-so1");
-  expect(tr.getAttribute("role")).toBeNull(); expect(tr.hasAttribute("tabindex")).toBe(false);
+  // Baris tabel baku bisa difokus (Enter = buka rincian) tanpa berperan sebagai tombol, jadi tidak ada tombol di dalam tombol (R18).
+  expect(tr.getAttribute("role")).toBeNull();
+  await act(async () => { tr.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(document.body.querySelectorAll('[data-testid="desk-so-tracker-detail"]').length).toBe(1);
+  await klik("desk-so-tracker-detail-close-x");
+  expect(q("desk-so-tracker-detail")).toBeNull();
   const nomor = q("desk-so-tracker-number-so1");
   expect(nomor.className).toContain("link-button");
   expect(nomor.querySelector("span").className).toContain("text-fs-13");
@@ -89,11 +94,23 @@ test("klik baris membuka rincian; baris tanpa role/tabIndex; klik tombol nomor m
 test("label kolom 12 px tanpa huruf besar; tautan SOS ke Pesanan Sample", async () => {
   mockGet.mockResolvedValue({ data: TRACK });
   await mount(<SoTrackerCard desk="sales_admin" testPrefix="desk" />);
-  const head = q("desk-so-tracker-head");
-  expect(head.className).toContain("text-fs-12"); expect(head.className).not.toContain("uppercase");
+  const head = q("desk-so-tracker-tabel").querySelector("thead");   // tabel baku: gaya kepala dari komponennya
+  expect(head).not.toBeNull(); expect(head.innerHTML).not.toContain("uppercase");
   expect(q("desk-so-tracker-help")).not.toBeNull();
   expect(soTrackerLink({ id: "s1", number: "SOS-1", order_type: "sample", owner_roles: ["sample_admin"] }))
     .toMatchObject({ view: "sample-orders", focus_type: "sample_order", focus_id: "s1" });
+});
+
+test("G7-L4 — Pantau Keuangan: kolom uangnya sisa tagihan, bukan nilai pesanan; meja lain tetap nilai", async () => {
+  const data = { ...TRACK, rows: TRACK.rows.map((r) => ({ ...r, outstanding: r.grand_total / 4 })) };
+  mockGet.mockResolvedValue({ data });
+  await mount(<SoTrackerCard desk="finance" testPrefix="fin" sisaTagihan />);
+  expect(teks(q("fin-so-tracker-tabel"))).toContain("Sisa tagihan (Rp)");
+  expect(teks(q("fin-so-tracker-nilai-so2"))).toBe("500");
+  await klik("fin-so-tracker-row-so2");
+  expect(teks(q("fin-so-tracker-detail"))).toContain("Sisa tagihan");
+  await mount(<SoTrackerCard desk="sales_admin" testPrefix="desk" />);
+  expect(teks(q("desk-so-tracker-nilai-so2"))).toBe("2.000");
 });
 
 test("trackerRowToDeskRow memetakan baris pelacak", () => {

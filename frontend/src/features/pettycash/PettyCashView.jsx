@@ -125,7 +125,7 @@ function KetLpj({ r }) {
   const sisa = sisaText(s);
   const status = s ? STL_STATUS[s.status]?.label || s.status : "";
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5" data-testid={`pc-stl-${r.id}`} title={s ? `${s.number} · ${status}` : undefined}>
+    <span className="inline-flex max-w-full items-center gap-1.5 max-sm:flex-wrap" data-testid={`pc-stl-${r.id}`} title={s ? `${s.number} · ${status}` : undefined}>
       {tenggatLencana(r) ? (
         <>{s && <span className="text-kn-text-2">LPJ {status.toLowerCase()}</span>}<TenggatBadge row={r} testId={`pc-tenggat-${r.id}`} /></>
       ) : sisa ? <span className="truncate font-semibold text-kn-warning-text" data-testid={`pc-sisa-${r.id}`}>{sisa}</span>
@@ -332,8 +332,8 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
           { key: "number", header: "Nomor", mobile: "title", render: (r) => <span className="font-semibold text-kn-action">{r.number}</span> },
           showEntity && { key: "entity_id", header: "PT", render: (r) => <EntityBadge entityId={r.entity_id} /> },
           { key: "updated_at", header: "Diperbarui", mobile: "hidden", render: (r) => formatDate(r.updated_at) || "–" },
-          { key: "purpose", header: "Keperluan", mobile: "subtitle", lebar: 190, render: (r) => r.purpose || "–" },
-          { key: "requester", header: "Pemegang", lebar: 130, value: (r) => `${pemohon(r) || "–"}${r.divisi ? ` · ${r.divisi}` : ""}`, render: (r) => pemohon(r) || "–" },
+          { key: "purpose", header: "Keperluan", lebar: 190, render: (r) => r.purpose || "–" },
+          { key: "requester", header: "Pemegang", mobile: "subtitle", lebar: 130, value: (r) => `${pemohon(r) || "–"}${r.divisi ? ` · ${r.divisi}` : ""}`, render: (r) => pemohon(r) || "–" },
           { key: "amount", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (r) => <Angka v={r.amount} tebal /> },
           { key: "stage", header: "Tahap", mobile: "badge", render: (r) => <TahapBaris r={r} testId={`pc-row-stage-${r.id}`} /> },
           { key: "settlement", header: "Pertanggungjawaban", lebar: 200, render: (r) => <KetLpj r={r} /> },
