@@ -1,4 +1,4 @@
-import { Layers } from "lucide-react";
+import { Layers, MapPin } from "lucide-react";
 import { askChoice, askText } from "../../services/confirmService";
 import { formatQty } from "../../utils/formatters";
 
@@ -18,7 +18,24 @@ export const isianLot = (v) => ({ lot_choice: v.key,
 const kalimat = (l) => `${l.product_name} ${formatQty(l.requested_qty)} ${l.unit || ""}: lot terbesar ${l.largest_lot
   ? `${l.largest_lot} (${formatQty(l.largest_lot_qty)} ${l.unit || ""})` : `${formatQty(l.largest_lot_qty)} ${l.unit || ""}`}`;
 
-export default function PilihanLot({ lines = [], options = [], value, onChange, testId = "checkout-lot-choice" }) {
+/** Asal kota barang (kalimat server): diambil dari kota lain, atau ambil sendiri dan kota itu kurang. */
+export function AsalKota({ lines = [], testId = "checkout-city-note" }) {
+  const isi = lines.filter((l) => l.city_note);
+  if (!isi.length) return null;
+  return (
+    <div data-testid={testId} className="mb-2 rounded-md border border-kn-divider bg-white p-2.5">
+      {isi.map((l) => (
+        <p key={l.product_id} className="flex items-start gap-1.5 text-fs-12 text-kn-text">
+          <MapPin size={13} className="mt-0.5 shrink-0 text-kn-action" aria-hidden="true" />
+          <span data-testid={`${testId}-${l.product_id}`}><b>{l.product_name}</b>: {l.city_note}</span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** `note` = kalimat bagi yang tidak boleh mencatat persetujuan toko (pilihannya tidak dikirim server). */
+export default function PilihanLot({ lines = [], options = [], note = "", value, onChange, testId = "checkout-lot-choice" }) {
   const v = value || {};
   return (
     <fieldset data-testid={testId} className="rounded-md border border-kn-divider bg-white p-3">
@@ -39,6 +56,7 @@ export default function PilihanLot({ lines = [], options = [], value, onChange, 
           </label>
         ))}
       </div>
+      {note && <p data-testid={`${testId}-note`} className="mt-2 text-fs-12 text-kn-text-2">{note}</p>}
       {v.key === "approved_mix" && (
         <label className="mt-2 block">
           <span className="field-label">Nama orang toko yang setuju *</span>

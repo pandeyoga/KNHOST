@@ -99,9 +99,11 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
         hint={line.own_by_warehouse.length ? line.own_by_warehouse.map((w) => `${w.warehouse_name} ${formatQty(w.available_qty)}`).join(" · ") : "Tidak ada stok tersedia di entitas penjual."} />
       {lotLain > 0 && (
         <p data-testid={`fulfill-lot-note-${pid}`} className="mb-1 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text">
-          Toko ini wajib satu lot. {formatQty(lotLain)} {line.unit} ada di lot lain dan baru bisa dipakai sesudah persetujuan toko dicatat di detail pesanan.
+          Toko ini wajib satu lot. {formatQty(lotLain)} {line.unit} ada di lot lain dan baru bisa dipakai sesudah {line.own_lot.can_record === false
+            ? "toko setuju. Minta sales mencatat persetujuan toko." : "persetujuan toko dicatat di detail pesanan."}
         </p>
       )}
+      {line.city_note && <p data-testid={`fulfill-city-note-${pid}`} className="mb-1 text-fs-12 text-kn-text-2">{line.city_note}</p>}
       <RollPick rolls={line.own_rolls} picked={v.stockRolls || []} unit={line.unit} testId={`fulfill-stock-pick-${pid}`}
         onChange={(ids) => onChange({ ...v, stockRolls: ids, stock: ids.length ? Math.min(sumOf(line.own_rolls || [], ids), room(v.stock)) : 0 })} />
       {line.other_entities.map((o) => (

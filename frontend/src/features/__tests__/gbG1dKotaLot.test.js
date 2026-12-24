@@ -133,6 +133,8 @@ describe("Checkout", () => {
     expect(q("checkout-submit").textContent).toMatch(/Pilih Tempat Ambil/);
     expect([...q("pickup-site").options].map((o) => o.textContent)).toEqual(["-", "Soreang", "Rancamalang"]);
     await ubah(q("pickup-site"), "s_rcm");
+    expect(q("checkout-submit").disabled).toBe(true);                  // stok kota itu sedang diperiksa ulang
+    await wait(480);
     await klik("checkout-submit");
     expect(kirim).toHaveBeenCalledWith(expect.objectContaining({ fulfillment_site_id: "s_rcm", lot_choice: "approved_mix",
       lot_approval: { approved_by: "Bu Rina" } }));
@@ -145,9 +147,58 @@ describe("Checkout", () => {
     await klik("fulfillment-ambil");
     expect(q("pickup-site").value).toBe("s_jkt");
     await klik("fulfillment-kirim");
+    await wait(480);
     await klik("checkout-submit");
     expect(kirim.mock.calls[0][0].fulfillment_site_id).toBe("");
     expect(kirim.mock.calls[0][0].lot_choice).toBeUndefined();
+  });
+
+  test("kota asal barang disebut; ambil sendiri menghitung stok kota itu saja dan sisanya bisa menunggu", async () => {
+    const dikirim = "Diambil dari Jakarta karena belum cukup di Bandung.";
+    const ambil = "Ambil sendiri hanya dari Bandung: ada 40 yard. Di kota lain: Jakarta 460 yard.";
+    axios.post.mockImplementation((url, isi) => Promise.resolve({ data: !String(url).endsWith("/preview-lots") ? { lines: [] }
+      : { lines: [isi.fulfillment_method === "ambil"
+        ? { product_id: "p1", product_name: "Kain A", backorder_qty: 460, stock_elsewhere: [{ city: "Jakarta", qty: 460 }], city_note: ambil }
+        : { product_id: "p1", product_name: "Kain A", backorder_qty: 0, stock_elsewhere: [], city_note: dikirim }] } }));
+    const kirim = await buka();
+    await klik("checkout-next");
+    expect(q("checkout-city-note-p1").textContent).toBe(`Kain A: ${dikirim}`);
+    expect(q("backorder-option-card")).toBeNull();
+    await klik("checkout-next");
+    expect(q("checkout-city-note-p1").textContent).toBe(`Kain A: ${dikirim}`);
+    await klik("fulfillment-ambil");
+    await ubah(q("pickup-site"), "s_rcm");
+    await ubah(q("pickup-date-input"), "2030-01-02");
+    await wait(480);
+    expect(axios.post).toHaveBeenLastCalledWith("/api/sales-orders/preview-lots",
+      expect.objectContaining({ fulfillment_method: "ambil", fulfillment_site_id: "s_rcm" }));
+    expect(q("checkout-city-note-p1").textContent).toBe(`Kain A: ${ambil}`);
+    expect(q("backorder-option-card").textContent).toMatch(/460 yard belum ada di Bandung/);
+    await klik("checkout-submit");
+    expect(kirim).toHaveBeenCalledWith(expect.objectContaining({ fulfillment_method: "ambil", allow_backorder: true }));
+  });
+
+  test("pilihan lot yang baru muncul sesudah memilih ambil sendiri bisa diisi di langkah terakhir", async () => {
+    axios.post.mockImplementation((url, isi) => Promise.resolve({ data: isi.fulfillment_method === "ambil"
+      ? { requires_lot_choice: true, lot_options: OPSI, lines: [{ product_id: "p1", product_name: "Kain A", requested_qty: 500, largest_lot_qty: 300, lot_blocked_qty: 200 }] }
+      : { lines: [] } }));
+    const kirim = await buka({ city: "jakarta" });
+    await klik("checkout-next"); await klik("checkout-next");
+    await klik("fulfillment-ambil"); await ubah(q("pickup-date-input"), "2030-01-02");
+    await wait(480);
+    expect(q("checkout-submit").disabled).toBe(true);
+    await klik("checkout-lot-choice-split");
+    await klik("checkout-submit");
+    expect(kirim).toHaveBeenCalledWith(expect.objectContaining({ lot_choice: "split" }));
+  });
+
+  test("yang tidak boleh mencatat persetujuan toko membaca kalimatnya, bukan pilihannya", async () => {
+    axios.post.mockImplementation(() => Promise.resolve({ data: { requires_lot_choice: true, lot_options: [OPSI[0], OPSI[2]],
+      lot_note: "Toko setuju campur lot? Minta sales mencatat persetujuan toko.",
+      lines: [{ product_id: "p1", product_name: "Kain A", requested_qty: 500, largest_lot_qty: 300, lot_blocked_qty: 200 }] } }));
+    await buka(); await klik("checkout-next");
+    expect(q("checkout-lot-choice-approved_mix")).toBeNull();
+    expect(q("checkout-lot-choice-note").textContent).toMatch(/Minta sales mencatat persetujuan toko/);
   });
 
   test("baris beli per roll tidak ikut pratinjau lot", async () => {
@@ -191,7 +242,7 @@ describe("Persetujuan toko di pesanan", () => {
   test("tanpa izin ubah pesanan tidak ada tombol; pesanan tanpa urusan lot tidak menampilkan panel", async () => {
     await pasang(<><OrderLotApproval order={pesanan} user={{ permissions: { order: ["view"] } }} />
       <OrderLotApproval order={{ ...pesanan, id: "so2", backorders: [{ product_id: "p1", backorder_qty: 5 }], lot_approvals: [] }} user={boleh} testPrefix="biasa" /></>);
-    expect(q("order-lot-wait-p1")).not.toBeNull();
+    expect(q("order-lot-wait-p1").textContent).toMatch(/Minta sales mencatat persetujuan toko\./);
     expect(q("order-lot-approve-p1")).toBeNull();
     expect(q("biasa-panel")).toBeNull();
   });
@@ -199,7 +250,8 @@ describe("Persetujuan toko di pesanan", () => {
   test("Ganti Roll: penolakan lot berbeda → catat persetujuan untuk lot itu, lalu disimpan ulang", async () => {
     axios.get.mockImplementation(() => Promise.resolve({ data: { lot_rule: { mode: "strict_single", lots: ["L-1"] },
       items: [{ id: "r2", roll_no: "R2", lot: "L-2", eligible: true, status: "available", length_remaining: 50, other_lot: true }] } }));
-    axios.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "LOT_NEEDS_APPROVAL", message: "Kain A: roll beda lot.", lots: ["L-2"] } } } })
+    axios.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "LOT_NEEDS_APPROVAL", message: "Kain A: roll beda lot.", lots: ["L-2"],
+      options: [OPSI[1]] } } } })
       .mockResolvedValueOnce({ data: {} }).mockResolvedValueOnce({ data: {} });
     tanya.askText.mockResolvedValueOnce("Bu Rina");
     const selesai = jest.fn();
@@ -215,13 +267,31 @@ describe("Persetujuan toko di pesanan", () => {
     expect(selesai).toHaveBeenCalled();
   });
 
+  test("Ganti Roll: yang tidak boleh mencatat tidak ditawari tombolnya", async () => {
+    axios.get.mockImplementation(() => Promise.resolve({ data: { items: [{ id: "r2", roll_no: "R2", lot: "L-2", eligible: true, status: "available", length_remaining: 50 }] } }));
+    axios.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "LOT_NEEDS_APPROVAL", options: [], lots: ["L-2"],
+      message: "Kain A: pilih roll dari satu lot, atau minta sales mencatat persetujuan toko dulu." } } } });
+    await pasang(<ReallocateRollsModal order={pesanan} item={{ product_id: "p1", product_name: "Kain A", base_quantity: 50, base_unit: "yard" }} onClose={() => {}} onDone={() => {}} />);
+    await klik("so-realloc-roll-r2"); await klik("so-realloc-submit");
+    expect(q("so-realloc-error").textContent).toMatch(/minta sales mencatat persetujuan toko/);
+    expect(q("so-realloc-lot-approve")).toBeNull();
+  });
+
   test("Layar pemenuhan tidak menawarkan stok dari lot lain sebelum toko setuju", async () => {
     const ubahBaris = jest.fn();
     await pasang(<FulfillmentLineCard line={{ product_id: "p1", product_name: "Kain A", unit: "yard", backorder_qty: 200, planned_qty: 0, own_available: 200,
       own_lot: { usable_qty: 40, blocked_qty: 160 }, own_by_warehouse: [], own_rolls: [], other_entities: [], incoming_total: 0 }} onChange={ubahBaris} />);
-    expect(q("fulfill-lot-note-p1").textContent).toMatch(/160 yard ada di lot lain/);
+    expect(q("fulfill-lot-note-p1").textContent).toMatch(/160 yard ada di lot lain.*sesudah persetujuan toko dicatat di detail pesanan/);
     await klik("fulfill-stock-p1-max");
     expect(ubahBaris).toHaveBeenCalledWith(expect.objectContaining({ stock: 40 }));
+  });
+
+  test("Layar pemenuhan menyebut kota asal, dan siapa yang mencatat persetujuan bila bukan dia", async () => {
+    await pasang(<FulfillmentLineCard line={{ product_id: "p1", product_name: "Kain A", unit: "yard", backorder_qty: 200, planned_qty: 0, own_available: 40,
+      own_lot: { usable_qty: 40, blocked_qty: 160, can_record: false }, city_note: "Ambil sendiri hanya dari Bandung.", own_by_warehouse: [], own_rolls: [],
+      other_entities: [], incoming_total: 0 }} onChange={() => {}} />);
+    expect(q("fulfill-lot-note-p1").textContent).toMatch(/Minta sales mencatat persetujuan toko\./);
+    expect(q("fulfill-city-note-p1").textContent).toBe("Ambil sendiri hanya dari Bandung.");
   });
 });
 

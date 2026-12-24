@@ -49,6 +49,7 @@ export default function OrderLotApproval({ order, user, onChanged, testPrefix = 
               ? `${formatQty(b.lot_hold.qty)} ${satuan(b.product_id)} ada di lot lain${daftarLot(b.lot_hold.lots) ? ` (${daftarLot(b.lot_hold.lots)})` : ""}, menunggu persetujuan toko.`
               : `menunggu satu lot yang cukup untuk ${formatQty(b.backorder_qty)} ${satuan(b.product_id)}.`}
           </p>
+          {!bisa && <p className="mt-1 text-fs-12 font-semibold text-kn-warning-text">Minta sales mencatat persetujuan toko.</p>}
           {bisa && (
             <button type="button" className="secondary-button mt-1.5 min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto" disabled={!!busy}
               data-testid={`${testPrefix}-approve-${b.product_id}`} onClick={() => setuju(b)}>

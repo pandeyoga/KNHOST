@@ -94,7 +94,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
       onDone?.();
     } catch (e) {
       const d = e.response?.data?.detail;
-      setButuhToko(d?.code === "LOT_NEEDS_APPROVAL" ? d : null);
+      setButuhToko(d?.code === "LOT_NEEDS_APPROVAL" && d.options?.length ? d : null);   // kosong = bukan dia yang mencatat
       setError(apiErrorText(e, "Gagal mengganti roll."));
       setSaving(false);
     }

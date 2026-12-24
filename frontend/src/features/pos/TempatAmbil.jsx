@@ -10,7 +10,8 @@ export function useTempatAmbil(city, pilih) {
   const kota = daftarKota(useSites());
   const lokasi = city ? kota.find((k) => k.key === city)?.sites || [] : kota.flatMap((k) => k.sites);
   const site = lokasi.find((s) => s.id === pilih) || (lokasi.length === 1 ? lokasi[0] : null);
-  return { lokasi, siteId: site?.id || "", siteName: site?.name || "" };
+  const cityName = kota.find((k) => k.key === city || k.sites.some((x) => x.id === site?.id))?.name || "";
+  return { lokasi, siteId: site?.id || "", siteName: site?.name || "", cityName };
 }
 
 export default function TempatAmbil({ lokasi, siteId, onChange, testId = "pickup-site" }) {

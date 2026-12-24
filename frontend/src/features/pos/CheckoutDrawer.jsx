@@ -19,7 +19,7 @@ import OrderPriceRequestModal from "./OrderPriceRequestModal";
 import { CheckoutItemCard, Row } from "./CheckoutItemCard";
 import { MixedCartNotice } from "./MixedCartNotice";
 import CheckoutStep3 from "./CheckoutStep3";
-import PilihanLot, { isianLot, pilihanLotLengkap } from "./PilihanLot";   // G1-D — satu lot per kiriman
+import PilihanLot, { AsalKota, isianLot, pilihanLotLengkap } from "./PilihanLot";   // G1-D — satu lot per kiriman
 import { useTempatAmbil } from "./TempatAmbil";
 import { gateBlocked } from "./CreditGateBox";
 import CheckoutPaymentDestination from "./CheckoutPaymentDestination";
@@ -71,6 +71,7 @@ export default function CheckoutDrawer({
   const [pickupDate, setPickupDate] = useState("");
   const [pickupPilih, setPickupPilih] = useState("");
   const tempatAmbil = useTempatAmbil(city, pickupPilih);   // G1-D — satu lokasi di kota itu, hanya untuk ambil sendiri
+  const lokasiAmbil = fulfillmentMethod === "ambil" ? tempatAmbil.siteId : "";
   const [lotPilih, setLotPilih] = useState({});            // G1-D — {key, approved_by}
   const [deliveryDate, setDeliveryDate] = useState("");   // F-SHIP — request tgl pengiriman (opsional, metode kirim)
   const [salesTeam, setSalesTeam] = useState([]);         // F-4c REVISI — tim sales PER ORDER (prefill dari customer)
@@ -145,14 +146,15 @@ export default function CheckoutDrawer({
       try {
         const res = await axios.post(`${API}/sales-orders/preview-lots`, {
           entity_id: entityFor, customer_id: selectedCustomer?.id || "", fulfillment_city: city,
+          fulfillment_method: fulfillmentMethod, fulfillment_site_id: lokasiAmbil,   // ambil sendiri = stok kota itu saja
           items: lotCart.map((i) => ({ product_id: i.product.id, quantity: i.quantity, unit: i.unit })),
         });
         if (cancelled) return;
-        setLotPlan({ requires_confirmation: !!res.data.requires_confirmation, lines: res.data.lines || [], policy: res.data.policy || {}, options: res.data.requires_lot_choice ? res.data.lot_options || [] : [], loading: false });
+        setLotPlan({ requires_confirmation: !!res.data.requires_confirmation, lines: res.data.lines || [], policy: res.data.policy || {}, options: res.data.requires_lot_choice ? res.data.lot_options || [] : [], note: res.data.lot_note || "", loading: false });
       } catch { if (!cancelled) setLotPlan({ requires_confirmation: false, lines: [], policy: {}, loading: false }); }
     }, 400);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [open, stockCart, entityFor, selectedCustomer, city]); // eslint-disable-line
+  }, [open, stockCart, entityFor, selectedCustomer, city, fulfillmentMethod, lokasiAmbil]); // eslint-disable-line
 
   // Harga per baris SETELAH menghormati qty minimum aturan harga khusus.
   // §3-C — baris sample: harga manual sales → harga master sample (quote) → harga daftar.
@@ -209,9 +211,14 @@ export default function CheckoutDrawer({
   // Cek UI UAT v3 (S7) — kekurangan yang bisa dipenuhi PT lain (`inter_company`) juga butuh izin backorder di server
   // ("Stok milik entitas tidak mencukupi … Aktifkan backorder"); dulu kartu backorder tidak muncul → SO ditolak tanpa jalan.
   // Trial 22 Okt (B6) — kekurangan dijumlah PER SATUAN (kg & yard tidak dicampur; dulu tertulis "unit").
-  const backorderByUnit = Object.values(allocation.map || {}).reduce((m, l) => {
-    const q = (Number(l?.breakdown?.backorder) || 0) + (Number(l?.breakdown?.inter_company) || 0);
-    return q > 0 ? { ...m, [l.unit || ""]: (m[l.unit || ""] || 0) + q } : m;
+  // G1-D — ambil sendiri: stok kota lain tidak ikut, jadi kekurangannya dihitung dari kota itu (pratinjau lot).
+  const kurangKota = Object.fromEntries((lotPlan?.lines || []).filter((l) => l.stock_elsewhere?.length).map((l) => [l.product_id, Number(l.backorder_qty) || 0]));
+  const adaKurangKota = Object.values(kurangKota).some((n) => n > 0);
+  const backorderByUnit = stockCart.reduce((m, i) => {
+    const l = allocation.map?.[i.product.id];
+    const q = Math.max((Number(l?.breakdown?.backorder) || 0) + (Number(l?.breakdown?.inter_company) || 0), kurangKota[i.product.id] || 0);
+    const u = l?.unit || i.product.base_unit || "";
+    return q > 0 ? { ...m, [u]: (m[u] || 0) + q } : m;
   }, {});
   const backorderQtyTotal = Object.values(backorderByUnit).reduce((s, q) => s + q, 0);
   const hasBackorderLine = backorderQtyTotal > 0;
@@ -222,7 +229,7 @@ export default function CheckoutDrawer({
   const requiresLotChoice = (lotPlan?.options || []).length > 0;
   const lotChoiceLines = requiresLotChoice ? lotPlan.lines.filter((l) => Number(l.lot_blocked_qty) > 0)
     .map((l) => ({ ...l, unit: stockCart.find((i) => i.product.id === l.product_id)?.product.base_unit || "" })) : [];
-  const lotInvalid = requiresLotChoice && !pilihanLotLengkap(lotPilih);
+  const lotInvalid = requiresLotChoice && !(pilihanLotLengkap(lotPilih) && lotPlan.options.some((o) => o.key === lotPilih.key));
   const creditBlocked = gateBlocked(credit);   // CR-T3 — hasil akhir gerbang (izin kredit / bayar dulu sudah dihitung)
   // CR-T3 — "Termin Pembayaran" hanya memuat termin yang diizinkan profil kredit pelanggan (kosong = semua termin PT).
   const allowedTerms = credit?.gate?.allowed_term_codes || [];
@@ -257,7 +264,7 @@ export default function CheckoutDrawer({
       tax_override_reason: nonPpnOn ? nonPpnReason.trim() : "",
       fulfillment_method: fulfillmentMethod,
       pickup_date: fulfillmentMethod === "ambil" ? pickupDate : "",
-      fulfillment_site_id: fulfillmentMethod === "ambil" ? tempatAmbil.siteId : "",
+      fulfillment_site_id: lokasiAmbil,
       ...(requiresLotChoice ? isianLot(lotPilih) : {}),
       delivery_date: fulfillmentMethod === "kirim" ? deliveryDate : "",
       sales_team: salesTeam,
@@ -286,6 +293,22 @@ export default function CheckoutDrawer({
   };
 
   if (!open) return null;
+  const kartuKurang = hasBackorderLine && (
+    <div data-testid="backorder-option-card" className="rounded-md border border-[#F5C9A6] bg-[#FFF7EF] p-2.5">
+      <div className="flex items-start gap-2">
+        <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[#A8221A]" />
+        <div>
+          <p className="text-[11.5px] font-semibold text-[#8C4A00]">{formatUnitTotals(backorderByUnit)} belum ada di {adaKurangKota
+            ? tempatAmbil.cityName || "kota ini" : `stok ${allocation.entityName || "PT penjual"}`} — Admin Sales yang mengatur pemenuhannya.</p>
+          <label className="mt-1.5 flex cursor-pointer items-center gap-2">
+            <input data-testid="allow-backorder-checkbox" type="checkbox" className="h-3.5 w-3.5 accent-[#0058CC]" checked={allowBackorder} onChange={(e) => setAllowBackorder(e.target.checked)} />
+            <span className="text-[11.5px] font-medium text-[#1C1C1E]">Teruskan ke Admin Sales untuk dipenuhi</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+  const pilihanLot = <PilihanLot lines={lotChoiceLines} options={lotPlan.options} note={lotPlan.note} value={lotPilih} onChange={setLotPilih} />;
   const canNext1 = !!selectedCustomer && !!selectedAddress;
   const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && !lotInvalid && (!sampleMode || !!sampleBilling);
   const billingInvalid = sampleMode && !sampleBilling;
@@ -499,21 +522,9 @@ export default function CheckoutDrawer({
               )}
 
               <QcRequestPicker value={qcReq} onChange={setQcReq} />
-              {hasBackorderLine && (
-                <div data-testid="backorder-option-card" className="rounded-md border border-[#F5C9A6] bg-[#FFF7EF] p-2.5">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[#A8221A]" />
-                    <div>
-                      <p className="text-[11.5px] font-semibold text-[#8C4A00]">{formatUnitTotals(backorderByUnit)} belum ada di stok {allocation.entityName || "PT penjual"} — Admin Sales yang mengatur pemenuhannya.</p>
-                      <label className="mt-1.5 flex cursor-pointer items-center gap-2">
-                        <input data-testid="allow-backorder-checkbox" type="checkbox" className="h-3.5 w-3.5 accent-[#0058CC]" checked={allowBackorder} onChange={(e) => setAllowBackorder(e.target.checked)} />
-                        <span className="text-[11.5px] font-medium text-[#1C1C1E]">Teruskan ke Admin Sales untuk dipenuhi</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              )}
-              {requiresLotChoice && <PilihanLot lines={lotChoiceLines} options={lotPlan.options} value={lotPilih} onChange={setLotPilih} />}
+              {kartuKurang}
+              <AsalKota lines={lotPlan.lines} />
+              {requiresLotChoice && pilihanLot}
               {requiresLotConfirmation && (
                 <div data-testid="mixed-lot-warning-card" className="rounded-md border border-[#D9C2EE] bg-[#F7F2FE] p-2.5">
                   <div className="flex items-start gap-2">
@@ -533,7 +544,11 @@ export default function CheckoutDrawer({
               Request QC: {qcReq.mode === "full" ? "seluruh roll" : `sampling ${qcPayload(qcReq).qc_sample_pct}%`} — kirim ditahan sampai QC lulus.
             </p>
           )}
-          {step === 3 && requiresLotChoice && !lotInvalid && (
+          {/* Cara ambil dipilih di langkah ini dan mengubah stok yang boleh dipakai → kekurangan & pilihan lotnya diisi di sini. */}
+          {step === 3 && <AsalKota lines={lotPlan.lines} />}
+          {step === 3 && adaKurangKota && <div className="mb-2">{kartuKurang}</div>}
+          {step === 3 && requiresLotChoice && fulfillmentMethod === "ambil" && <div className="mb-2">{pilihanLot}</div>}
+          {step === 3 && requiresLotChoice && !lotInvalid && fulfillmentMethod !== "ambil" && (
             <p data-testid="checkout-review-lot" className="mb-2 rounded-md bg-kn-warning-soft px-2 py-1 text-fs-12 font-semibold text-kn-warning-text">
               Satu lot tidak cukup: {lotPlan.options.find((o) => o.key === lotPilih.key)?.label}{lotPilih.key === "approved_mix" ? ` (${lotPilih.approved_by.trim()})` : ""}.
             </p>
