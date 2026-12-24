@@ -7,17 +7,22 @@
  * terakhir, bulan berikutnya, status. Aksi menurut izin (`can`): buat & ubah (pop-up baku), jeda, lanjutkan, akhiri
  * (alasan wajib). Klik baris → riwayat draf & perubahan templat. Draf sendiri dibuka/diajukan dari Hutang › Tagihan atau
  * Jurnal › Menunggu persetujuan. "Semua PT" → tombol buat mati.
+ * G7-L5 — satu baris teks per templat, status = lencana, saringan status = dropdown, aksi baris dalam satu menu.
  */
 import { useCallback, useMemo, useState } from "react";
-import { Plus, Repeat } from "lucide-react";
+import { CircleStop, Pause, Pencil, Play, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import DetailModal from "../../../components/DetailModal";
-import EmptyState, { listStateKind } from "../../../components/EmptyState";
+import DetailPopup from "../../../components/DetailPopup";
+import EmptyState from "../../../components/EmptyState";
 import EntityGatedButton from "../../../components/EntityGatedButton";
 import ErrorNotice from "../../../components/ErrorNotice";
 import OkNotice from "../../../components/OkNotice";
-import PaginationBar from "../../../components/PaginationBar";
-import { ListToolbar, PageHeader, StatusTabs } from "../../../components/ListPageParts";
+import FilterSelect from "../../../components/FilterSelect";
+import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import RowMenu from "../../../components/RowMenu";
+import StatusBadge from "../../../components/StatusBadge";
+import { ListToolbar, PageHeader } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
 import { usePagedList } from "../../../hooks/usePagedList";
 import apiErrorText from "../../../utils/apiError";
@@ -46,9 +51,6 @@ export default function RecurringTemplatesView({ kind = "tagihan", currentUser, 
   const [err, setErr] = useState("");
   const params = useMemo(() => (status ? { status } : {}), [status]);
   const paged = usePagedList(jenis.endpoint, { pageSize: 20, params });
-  const keadaan = listStateKind({ loading: paged.loading && !paged.items.length, error: paged.error || null,
-    count: paged.items.length, filtered: status !== "aktif" });
-
   const buka = useCallback(async (t) => {
     setErr("");
     try { setRincian((await axios.get(`${API}${jenis.endpoint}/${t.id}`)).data); } catch (e) {
@@ -74,100 +76,87 @@ export default function RecurringTemplatesView({ kind = "tagihan", currentUser, 
     } catch (e) { setErr(apiErrorText(e, "Templat belum bisa diubah.")); }
   }
 
+  const uraian = (t) => (kind === "tagihan" ? t.vendor_name : t.description) || "—";
+  const tombolBuat = bolehBuat && (
+    <EntityGatedButton selectedEntity={selectedEntity} what={`membuat ${jenis.what}`} className="primary-button"
+      data-testid={`recurring-add-${kind}`} onClick={() => setForm({})}>
+      <Plus size={16} aria-hidden="true" /> Buat templat</EntityGatedButton>
+  );
+
   return (
-    <div className="view-container" data-testid={`recurring-view-${kind}`}>
-      <PageHeader icon={Repeat} title={jenis.title} testId={`recurring-header-${kind}`} help={jenis.help}
-        subtitle="Draf lahir sendiri tiap bulan; tidak ada yang tercatat sebelum diajukan dan disetujui."
-        actions={bolehBuat ? (
-          <EntityGatedButton selectedEntity={selectedEntity} what={`membuat ${jenis.what}`} className="primary-button btn-sm"
-            data-testid={`recurring-add-${kind}`} onClick={() => setForm({})}>
-            <Plus size={14} aria-hidden="true" /> Buat templat</EntityGatedButton>) : null} />
+    <div data-testid={`recurring-view-${kind}`}>
+      <PageHeader title={jenis.title} testId={`recurring-header-${kind}`} help={jenis.help} />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId={`recurring-ok-${kind}`} />
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId={`recurring-error-${kind}`} />
-      <ListToolbar testId={`recurring-toolbar-${kind}`} count={`${paged.total} templat`}>
-        <StatusTabs tabs={STATUS_TEMPLAT} value={status} onChange={setStatus} testIdPrefix={`recurring-status-${kind}`} />
+      <ListToolbar testId={`recurring-toolbar-${kind}`} count={`${paged.total} templat`} actions={tombolBuat}>
+        <FilterSelect testId={`recurring-status-${kind}`} ariaLabel="Status templat" value={status} onChange={setStatus}
+          options={STATUS_TEMPLAT.map((s) => ({ ...s, label: s.key ? s.label : "Semua status" }))} />
       </ListToolbar>
-      {keadaan ? (
-        <EmptyState kind={keadaan} what={jenis.what} error={paged.error || null} onRetry={paged.refresh}
-          onReset={() => setStatus("aktif")} icon={Repeat}
-          title={keadaan === "empty" ? `Belum ada ${jenis.what}.` : undefined}
-          testId={keadaan === "loading" ? `recurring-loading-${kind}` : `recurring-empty-${kind}`} />
-      ) : (
-        <div className="table-wrap">
-          <table className="data-table min-w-[900px]" data-testid={`recurring-table-${kind}`}>
-            <thead><tr><th>Templat</th><th className="text-right">Nominal tiap bulan</th><th>Terbit</th><th>Berlaku s.d.</th>
-              <th>Draf terakhir</th><th>Berikutnya</th><th>Status</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-            <tbody>
-              {paged.items.map((t) => (
-                <tr key={t.id} className="cursor-pointer" data-testid={`recurring-row-${t.id}`} onClick={() => buka(t)}>
-                  <td><p className="font-semibold">{t.name}</p>
-                    <p className="text-fs-12 text-kn-text-2">{kind === "tagihan" ? (t.vendor_name || "—") : (t.description || "—")}</p></td>
-                  <td className="text-right tabular-nums">{formatCurrency(t.total)}
-                    {t.nominal_mode === "perkiraan" && <p className="text-fs-11 text-kn-text-2">perkiraan</p>}</td>
-                  <td>tgl {t.hari_terbit}</td>
-                  <td>{t.berakhir ? formatDate(t.berakhir) : "tanpa batas"}</td>
-                  <td data-testid={`recurring-last-${t.id}`}>{teksDrafTerakhir(t.draf_terakhir)}</td>
-                  <td>{t.status === "selesai" ? "—" : labelPeriode(t.next_period)}</td>
-                  <td>{t.status_label || t.status}</td>
-                  <td className="col-sticky-end text-right" onClick={(e) => e.stopPropagation()}>
-                    {bolehUbah && t.status !== "selesai" && (
-                      <span className="inline-flex gap-1">
-                        <button type="button" className="secondary-button btn-sm" data-testid={`recurring-edit-${t.id}`}
-                          onClick={() => setForm(t)}>Ubah</button>
-                        {t.status === "aktif" ? (
-                          <button type="button" className="secondary-button btn-sm" data-testid={`recurring-pause-${t.id}`}
-                            onClick={() => aksi(t, "pause", "dijeda")}>Jeda</button>
-                        ) : (
-                          <button type="button" className="secondary-button btn-sm" data-testid={`recurring-resume-${t.id}`}
-                            onClick={() => aksi(t, "resume", "dilanjutkan mulai bulan ini")}>Lanjutkan</button>
-                        )}
-                        <button type="button" className="secondary-button btn-sm" data-testid={`recurring-end-${t.id}`}
-                          onClick={() => aksi(t, "end", "diakhiri")}>Akhiri</button>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="mt-2">
-        <PaginationBar testId={`recurring-pager-${kind}`} label="templat" page={paged.page} pageSize={paged.pageSize}
-          total={paged.total} hasMore={paged.hasMore} loading={paged.loading} onPrev={paged.prev} onNext={paged.next}
-          onPageSize={paged.setPageSize}
+      <ResponsiveTable testId={`recurring-table-${kind}`} rows={paged.items} loading={paged.loading && !paged.items.length}
+        error={paged.error} onRetry={paged.refresh} what={jenis.what} filtered={status !== "aktif"} onReset={() => setStatus("aktif")}
+        rowTestId={(t) => `recurring-row-${t.id}`} onRowClick={buka} activeKey={rincian?.id}
+        empty={status !== "aktif" ? undefined : (
+          <EmptyState testId={`recurring-empty-${kind}`} title={`Belum ada ${jenis.what}.`}
+            text="Dari templat, draf lahir sendiri tiap bulan; tidak ada yang tercatat sebelum diajukan dan disetujui." />
+        )}
+        columns={[
+          { key: "name", header: "Templat", mobile: "title", render: (t) => <b className="text-kn-action">{t.name}</b> },
+          { key: "uraian", header: kind === "tagihan" ? "Pemasok" : "Uraian", mobile: "subtitle", lebar: 300, render: uraian },
+          { key: "total", header: "Nominal tiap bulan", align: "right", mobile: "amount",
+            render: (t) => <><b>{formatCurrency(t.total)}</b>{t.nominal_mode === "perkiraan" ? " perkiraan" : ""}</> },
+          { key: "hari_terbit", header: "Terbit tiap tanggal", render: (t) => `Tanggal ${t.hari_terbit}` },
+          { key: "berakhir", header: "Berlaku sampai", priority: 4, render: (t) => (t.berakhir ? formatDate(t.berakhir) : "Tanpa batas") },
+          { key: "draf_terakhir", header: "Draf terakhir", priority: 3, render: (t) => <span data-testid={`recurring-last-${t.id}`}>{teksDrafTerakhir(t.draf_terakhir)}</span> },
+          { key: "next_period", header: "Berikutnya", priority: 2, render: (t) => (t.status === "selesai" ? "—" : labelPeriode(t.next_period)) },
+          { key: "status", header: "Status", mobile: "badge", render: (t) => <StatusBadge domain="recurring" status={t.status} testId={`recurring-status-${t.id}`} /> },
+        ]}
+        actions={bolehUbah ? (t) => (t.status === "selesai" ? null : (
+          <RowMenu label={`Aksi ${t.name}`} testId={`recurring-menu-${t.id}`} items={[
+            { key: "ubah", label: "Ubah templat", icon: Pencil, onClick: () => setForm(t), testId: `recurring-edit-${t.id}` },
+            t.status === "aktif"
+              ? { key: "jeda", label: "Jeda", icon: Pause, onClick: () => aksi(t, "pause", "dijeda"), testId: `recurring-pause-${t.id}` }
+              : { key: "lanjut", label: "Lanjutkan", icon: Play, onClick: () => aksi(t, "resume", "dilanjutkan mulai bulan ini"), testId: `recurring-resume-${t.id}` },
+            { key: "akhiri", label: "Akhiri templat", icon: CircleStop, bahaya: true, onClick: () => aksi(t, "end", "diakhiri"), testId: `recurring-end-${t.id}` },
+          ]} />
+        )) : undefined}
+        footer={<PaginationBar {...propHalaman(paged)} testId={`recurring-pager-${kind}`} label="templat"
           exportConfig={{ columns: CSV, rows: paged.items, fetchAll: paged.fetchAll, filename: jenis.view }}
           exportSpec={{ ...(kind === "jurnal" ? { dataset: "recurring_journals" } : { dataset: "recurring_bills" }),
             label: jenis.view, filters: status ? [["status", "eq", status]] : [],
-            sort: [{ key: "name", dir: "asc" }] }} />
-      </div>
-      {rincian && (
-        <DetailModal onClose={() => setRincian(null)} label={`Rincian ${jenis.what}`} testId={`recurring-detail-${kind}`} framed>
-          <div className="p-4 text-fs-13">
-            <h3 className="font-bold">{rincian.name}</h3>
-            <p className="mb-2 text-fs-12 text-kn-text-2">{formatCurrency(rincian.total)} tiap bulan · terbit tgl {rincian.hari_terbit}
-              {rincian.terakhir_gagal ? ` · terakhir gagal lahir (${labelPeriode(rincian.terakhir_gagal.period)}): ${rincian.terakhir_gagal.alasan}` : ""}</p>
-            <table className="data-table" data-testid={`recurring-drafts-${kind}`}>
-              <thead><tr><th>Bulan</th><th>Dokumen</th><th>Tanggal</th><th>Status</th></tr></thead>
-              <tbody>
-                {(rincian.draf || []).map((d) => (
-                  <tr key={d.id}><td>{labelPeriode(d.period)}</td><td>{d.bill_number || (kind === "jurnal" ? "Usulan jurnal" : "Draf")}</td>
-                    <td>{formatDate(d.bill_date || d.payload?.date)}{d.dipindah_dari ? ` (dipindah dari ${formatDate(d.dipindah_dari)})` : ""}</td>
-                    <td>{teksDrafTerakhir({ status: d.status })}</td></tr>
+            sort: [{ key: "name", dir: "asc" }] }} />} />
+      <DetailPopup open={Boolean(rincian)} onClose={() => setRincian(null)} testId={`recurring-detail-${kind}`} title={rincian?.name || ""}
+        subtitle={rincian ? `${formatCurrency(rincian.total)} tiap bulan, terbit tanggal ${rincian.hari_terbit}` : ""}
+        badges={rincian && <StatusBadge domain="recurring" status={rincian.status} />}
+        footer={rincian && bolehUbah && rincian.status !== "selesai" && (
+          <div className="flex justify-end"><button type="button" className="secondary-button" onClick={() => { setForm(rincian); setRincian(null); }}>Ubah templat</button></div>
+        )}>
+        {rincian && (
+          <div className="space-y-4 text-fs-13">
+            {rincian.terakhir_gagal && (
+              <p className="text-kn-danger-text">Terakhir gagal lahir ({labelPeriode(rincian.terakhir_gagal.period)}): {rincian.terakhir_gagal.alasan}</p>
+            )}
+            <section>
+              <h4 className="mb-1 font-bold">Draf yang sudah lahir</h4>
+              <ResponsiveTable testId={`recurring-drafts-${kind}`} rows={rincian.draf || []} empty="Belum ada draf yang lahir."
+                columns={[
+                  { key: "period", header: "Bulan", mobile: "title", render: (d) => labelPeriode(d.period) },
+                  { key: "dok", header: "Dokumen", mobile: "subtitle", render: (d) => d.bill_number || (kind === "jurnal" ? "Usulan jurnal" : "Draf") },
+                  { key: "tgl", header: "Tanggal", render: (d) => `${formatDate(d.bill_date || d.payload?.date)}${d.dipindah_dari ? ` (dipindah dari ${formatDate(d.dipindah_dari)})` : ""}` },
+                  { key: "status", header: "Status", mobile: "amount", render: (d) => teksDrafTerakhir({ status: d.status }) },
+                ]} />
+            </section>
+            <section>
+              <h4 className="mb-1 font-bold">Riwayat templat</h4>
+              <ul className="space-y-0.5 text-kn-text-2" data-testid={`recurring-history-${kind}`}>
+                {(rincian.riwayat || []).slice().reverse().map((r, i) => (
+                  <li key={i}>{formatDateTime(r.at)} · {r.oleh} · {r.aksi}{r.period ? ` ${labelPeriode(r.period)}` : ""}
+                    {r.alasan ? ` — ${r.alasan}` : ""}{(r.dilewati || []).length ? ` (dilewati: ${r.dilewati.map(labelPeriode).join(", ")})` : ""}</li>
                 ))}
-                {!(rincian.draf || []).length && <tr><td colSpan={4} className="text-kn-text-2">Belum ada draf yang lahir.</td></tr>}
-              </tbody>
-            </table>
-            <h4 className="mt-3 font-semibold">Riwayat templat</h4>
-            <ul className="text-fs-12 text-kn-text-2" data-testid={`recurring-history-${kind}`}>
-              {(rincian.riwayat || []).slice().reverse().map((r, i) => (
-                <li key={i}>{formatDateTime(r.at)} · {r.oleh} · {r.aksi}{r.period ? ` ${labelPeriode(r.period)}` : ""}
-                  {r.alasan ? ` — ${r.alasan}` : ""}{(r.dilewati || []).length ? ` (dilewati: ${r.dilewati.map(labelPeriode).join(", ")})` : ""}</li>
-              ))}
-            </ul>
+              </ul>
+            </section>
           </div>
-        </DetailModal>
-      )}
+        )}
+      </DetailPopup>
       <RecurringTemplateModal open={form !== null} kind={kind} template={form && form.id ? form : null}
         selectedEntity={selectedEntity} onClose={() => setForm(null)}
         onSaved={(_t, msg) => { setForm(null); setNotice(msg); paged.refresh(); }} />

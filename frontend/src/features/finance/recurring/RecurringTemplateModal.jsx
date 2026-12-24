@@ -11,7 +11,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Repeat, Trash2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
+import KNDatePicker from "../../../components/KNDatePicker";
+import KNMonthPicker from "../../../components/KNMonthPicker";
 import KNSelect from "../../../components/KNSelect";
+import MoneyInput from "../../../components/MoneyInput";
 import apiErrorText from "../../../utils/apiError";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../../utils/moneyRequest";
@@ -103,7 +106,7 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
     } finally { setBusy(false); }
   }
 
-  const kolom = kind === "tagihan" ? "grid-cols-[1.4fr_1.2fr_140px_32px]" : "grid-cols-[1.3fr_120px_120px_1fr_32px]";
+  const kolom = kind === "tagihan" ? "grid-cols-[1.4fr_1.2fr_140px_32px]" : "grid-cols-[1.3fr_140px_140px_1fr_32px]";
   return (
     <FormModal open={open} onClose={onClose} title={template ? `Ubah ${jenis.what}` : `Buat ${jenis.what}`} icon={Repeat}
       size="lg" testId={`recurring-form-${kind}`} onSubmit={simpan} busy={busy} error={err}
@@ -140,11 +143,10 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
               { value: "perkiraan", label: "Perkiraan — sesuaikan dengan tagihan nyata" }]} />
         </Field>
         <Field label="Mulai bulan *">
-          <input type="month" className="field" data-testid="recurring-mulai" value={form.mulai || ""} disabled={!!template}
-            onChange={set("mulai")} />
+          <KNMonthPicker data-testid="recurring-mulai" value={form.mulai || ""} disabled={!!template} onChange={set("mulai")} />
         </Field>
         <Field label={kind === "tagihan" ? "Berakhir (akhir kontrak) *" : "Berakhir (kosong = tanpa batas)"}>
-          <input type="date" className="field" data-testid="recurring-berakhir" value={form.berakhir || ""} onChange={set("berakhir")} />
+          <KNDatePicker data-testid="recurring-berakhir" value={form.berakhir || ""} onChange={set("berakhir")} />
         </Field>
         {kind === "tagihan" && (
           <Field label="Jatuh tempo (hari sesudah tanggal tagihan; 0 = ikut termin pemasok)">
@@ -167,17 +169,17 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
                   onChange={(e) => setBaris(i, "description", e.target.value)} />
                 <KNSelect data-testid={`recurring-line-akun-${i}`} value={l.expense_account_code} className="field"
                   onValueChange={(v) => setBaris(i, "expense_account_code", v || "")} options={opsiAkun} />
-                <input className="field text-right tabular-nums" inputMode="decimal" data-testid={`recurring-line-amount-${i}`}
-                  value={l.amount} onChange={(e) => setBaris(i, "amount", e.target.value)} />
+                <MoneyInput className="field text-right" showPreview={false} testId={`recurring-line-amount-${i}`}
+                  value={l.amount} onChange={(v) => setBaris(i, "amount", v)} />
               </>
             ) : (
               <>
                 <KNSelect data-testid={`recurring-line-akun-${i}`} value={l.account_code} className="field" searchable
                   onValueChange={(v) => setBaris(i, "account_code", v || "")} options={opsiAkun} />
-                <input className="field text-right tabular-nums" inputMode="decimal" data-testid={`recurring-line-debit-${i}`}
-                  value={l.debit} onChange={(e) => setBaris(i, "debit", e.target.value)} />
-                <input className="field text-right tabular-nums" inputMode="decimal" data-testid={`recurring-line-credit-${i}`}
-                  value={l.credit} onChange={(e) => setBaris(i, "credit", e.target.value)} />
+                <MoneyInput className="field text-right" showPreview={false} testId={`recurring-line-debit-${i}`}
+                  value={l.debit} onChange={(v) => setBaris(i, "debit", v)} />
+                <MoneyInput className="field text-right" showPreview={false} testId={`recurring-line-credit-${i}`}
+                  value={l.credit} onChange={(v) => setBaris(i, "credit", v)} />
                 <input className="field" data-testid={`recurring-line-desc-${i}`} value={l.description || ""}
                   onChange={(e) => setBaris(i, "description", e.target.value)} />
               </>
@@ -202,8 +204,7 @@ export default function RecurringTemplateModal({ open, kind = "tagihan", templat
           </Field>
           {form.tax_mode === "ppn" && (
             <Field label="PPN tiap bulan (sesuai faktur)">
-              <input className="field text-right tabular-nums" inputMode="decimal" data-testid="recurring-ppn"
-                value={form.ppn_amount || ""} onChange={set("ppn_amount")} />
+              <MoneyInput className="field text-right" testId="recurring-ppn" value={form.ppn_amount || ""} onChange={set("ppn_amount")} />
             </Field>
           )}
         </div>

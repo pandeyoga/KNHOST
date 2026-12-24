@@ -10,21 +10,28 @@
  * MN-T2 — tab "Rekonsiliasi Persediaan" dan "Suspense" pindah ke Tutup Buku (seksi lipat "Persediaan vs buku besar" dan
  * "Akun sementara"); layar ini tinggal Jurnal · Neraca Saldo · Buku Besar + satu tautan ke Tutup Buku. Preset lama
  * `{tab: "recon" | "suspense"}` dialihkan ke `closing` `{seksi}` (bila peran boleh membuka Tutup Buku).
+ * G7-L5 — jurnal satu baris teks per jurnal + saringan rentang tanggal (`start`/`end` server); kepala & tombol memakai komponen baku.
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  RefreshCw, FileStack, Scale, BookOpen, Plus, RotateCcw, X, CheckCircle2, Search, ArrowLeft, ArrowRight,
-} from "lucide-react";
+import { RefreshCw, FileStack, Scale, BookOpen, Plus, ArrowLeft, ArrowRight } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
-import PaginationBar from "../../components/PaginationBar";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import Button, { IconButton } from "../../components/Button";
+import DateRangeFilter from "../../components/DateRangeFilter";
+import EmptyState from "../../components/EmptyState";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
 import { usePagedList } from "../../hooks/usePagedList";
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import JournalEntryModal from "./JournalEntryModal";
 import JournalDetailModal from "./JournalDetailModal";
-import { Kpi, BalancedKpi } from "./GeneralLedgerParts";
 import { TrialBalanceTab, LedgerTab } from "./GeneralLedgerTabs";
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
@@ -183,63 +190,38 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
         </div>
       )}
       <EntityScopeBanner meta={summary?.scope_meta} />
-      {/* Cek layar 15 Nov — empat kartu sebaris hanya di ≥1280 px; di 1024 px 2+2 supaya total rupiah utuh sebaris. */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-3">
-        <Kpi testId="gl-kpi-count" label={summary?.void_count ? "Total Jurnal (tanpa anulir)" : "Total Jurnal"} value={summary?.journal_count ?? "—"} icon={FileStack} />
-        <Kpi testId="gl-kpi-debit" label="Total Debit" value={formatCurrency(summary?.total_debit)} icon={Scale} tone="text-[#0058CC]" />
-        <Kpi testId="gl-kpi-credit" label="Total Kredit" value={formatCurrency(summary?.total_credit)} icon={Scale} tone="text-[#1B7F4B]" />
-        <BalancedKpi balanced={summary?.balanced} />
+      <div className="mb-3">
+        <MetricRow testId="gl-kpi" items={[
+          { label: summary?.void_count ? "Jurnal (tanpa yang dianulir)" : "Jurnal", value: summary?.journal_count ?? "—", icon: FileStack, testId: "gl-kpi-count" },
+          { label: "Total debit", value: formatCurrency(summary?.total_debit), icon: Scale, testId: "gl-kpi-debit" },
+          { label: "Total kredit", value: formatCurrency(summary?.total_credit), icon: Scale, testId: "gl-kpi-credit" },
+          { label: "Keadaan buku", value: !summary ? "—" : summary.balanced === false ? "Tidak seimbang" : "Seimbang", icon: BookOpen, testId: "gl-kpi-balanced",
+            tone: !summary ? undefined : summary.balanced === false ? "var(--kn-danger-text)" : "var(--kn-success-text)" },
+        ]} />
       </div>
 
-      <div className="section-card">
-        <div className="section-head flex-wrap gap-2">
-          {/* Fase 4 · R2 (L-01) — pil ungu buatan sendiri → PageTabs baku (testid `gl-tab-*` tetap). */}
-          <PageTabs testId="gl-tabs" ariaLabel="Jurnal & Buku Besar" className="min-w-0" value={tab} onChange={setTab}
-            tabs={TABS.map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `gl-tab-${t.id}` }))} />
-          <div className="flex items-center gap-2 ml-auto">
-            {/* Pelatihan 18 Nov (F16) — Finance (lihat saja, K-09) tidak lagi melihat tombol yang pasti ditolak 403. */}
-            {tab === "journal" && (
-              <>
-                {izinAkuntansi("create") && (
-                  <EntityGatedButton selectedEntity={selectedEntity} what="membuat jurnal" hint={false} aria-describedby="gl-new-journal-scope-note"
-                    data-testid="gl-new-journal" className="primary-button" onClick={() => setShowModal(true)}><Plus size={14} /> Jurnal Baru</EntityGatedButton>
-                )}
-                {izinAkuntansi("manage") && (
-                  <button type="button" data-testid="gl-sync" className="secondary-button" onClick={runSync} disabled={syncing}><RotateCcw size={13} className={syncing ? "animate-spin" : ""} /> Sinkronkan</button>
-                )}
-              </>
-            )}
-            <button data-testid="gl-refresh" className="icon-button" onClick={refreshAll} aria-label="Muat ulang" title="Muat ulang"><RefreshCw size={14} /></button>
-          </div>
-        </div>
-        <div className="section-body">
-          {/* PK-42 — kepala kartu sudah berisi lima tab + tiga tombol: alasan tombol Jurnal Baru yang mati di bilah sendiri. */}
-          {tab === "journal" && izinAkuntansi("create") && <EntityGateNote selectedEntity={selectedEntity} what="membuat jurnal" testId="gl-new-journal-scope-note" />}
-          {/* MN-T2 — dua tab lama kini seksi di Tutup Buku (tautan hanya bila peran boleh membukanya). */}
-          {bukaTutupBuku && (
-            <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="gl-moved-note">
-              <button type="button" className="link-button inline-flex items-center gap-1" data-testid="gl-moved-link"
-                onClick={() => go("closing")}>{TEKS_PINDAH} <ArrowRight size={12} aria-hidden="true" /></button>
-            </p>
-          )}
-          <ErrorNotice message={error} onRetry={refreshAll} onDismiss={() => setError("")} testId="gl-error" />
-          {notice && (
-            <div data-testid="gl-notice" className="mb-3 rounded-md bg-[#E6F6EC] border border-[#BDE5CC] text-[#1B7F4B] text-[12px] px-3 py-2 flex items-center gap-2">
-              <CheckCircle2 size={14} />{notice}
-              <button className="ml-auto" onClick={() => setNotice("")} aria-label="Tutup"><X size={13} /></button>
-            </div>
-          )}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Fase 4 · R2 (L-01) — PageTabs baku (testid `gl-tab-*` tetap). */}
+        <PageTabs testId="gl-tabs" ariaLabel="Jurnal & Buku Besar" className="min-w-0 flex-1" value={tab} onChange={setTab}
+          tabs={TABS.map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `gl-tab-${t.id}` }))} />
+        {/* MN-T2 — dua tab lama kini di Tutup Buku (tautan hanya bila peran boleh membukanya). */}
+        {bukaTutupBuku && (
+          <button type="button" className="link-button inline-flex items-center gap-1 text-fs-12" data-testid="gl-moved-link"
+            onClick={() => go("closing")}>{TEKS_PINDAH} <ArrowRight size={12} aria-hidden="true" /></button>
+        )}
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="gl-refresh" onClick={refreshAll} />
+      </div>
+      <ErrorNotice message={error} onRetry={refreshAll} onDismiss={() => setError("")} testId="gl-error" />
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="gl-notice" />
 
           {tab === "journal" && <JournalTab refreshKey={refreshKey} onChanged={refreshAll} onError={setError} entities={entities} selectedEntity={selectedEntity}
             sources={summary?.sources} voidCount={summary?.void_count || 0} onNotice={setNotice}
-            focusJe={focusJe} onFocusShown={() => setFocusJe(null)} onOpenDocument={openSource} />}
+            onCreate={() => setShowModal(true)} onSync={runSync} syncing={syncing} focusJe={focusJe} onFocusShown={() => setFocusJe(null)} onOpenDocument={openSource} />}
           {tab === "trial" && <TrialBalanceTab refreshKey={refreshKey} onError={setError} selectedEntity={selectedEntity}
             onDrill={(p) => { setTab("ledger"); setLedgerCode(p.code); setLedgerRange({ start: p.start || "", end: p.end || "" }); }} />}
           {tab === "ledger" && <LedgerTab accounts={accounts} refreshKey={refreshKey} code={ledgerCode} setCode={setLedgerCode} onError={setError}
             range={ledgerRange} setRange={setLedgerRange} entities={entities} selectedEntity={selectedEntity}
             sourceMeta={sourceMeta} onChanged={refreshAll} onOpenDocument={openSource} />}
-        </div>
-      </div>
 
       {showModal && (
         <JournalEntryModal accounts={accounts} onClose={() => setShowModal(false)}
@@ -258,7 +240,7 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
 
 // ─── JURNAL TAB ──────────────────────────────────────────────────────────────
 function JournalTab({ refreshKey, onChanged, onError, entities = [], selectedEntity, focusJe, onFocusShown,
-  sources = null, voidCount = 0, onNotice, onOpenDocument }) {
+  sources = null, voidCount = 0, onNotice, onOpenDocument, onCreate, onSync, syncing = false }) {
   // KF-T6 — saringan "Menunggu persetujuan": usulan jurnal manual yang menunggu orang kedua.
   const [pendingView, setPendingView] = useState(false);
   // G1-26 — opsi sumber dari jenis yang benar-benar ada di buku (dulu hanya Manual/Penjualan/Kas).
@@ -267,6 +249,7 @@ function JournalTab({ refreshKey, onChanged, onError, entities = [], selectedEnt
       .map((s) => ({ value: s, label: sourceLabel(s) }))];
   const [sourceFilter, setSourceFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [rentang, setRentang] = useState({ start: "", end: "" });   // G7-L5 — saringan tanggal jurnal
   const [detail, setDetail] = useState(null);
   useEffect(() => {
     if (!focusJe) return;
@@ -279,14 +262,13 @@ function JournalTab({ refreshKey, onChanged, onError, entities = [], selectedEnt
   // TANPA halaman berikutnya, jadi entri ke-501 tidak bisa dijangkau dari layar sama
   // sekali — dan `journal_entries` justru koleksi yang tumbuh paling cepat (setiap
   // transaksi memposting entri).
-  const params = useMemo(
-    () => (sourceFilter ? { source: sourceFilter } : {}), [sourceFilter]);
+  const params = useMemo(() => ({ ...(sourceFilter ? { source: sourceFilter } : {}),
+    ...(rentang.start ? { start: rentang.start } : {}), ...(rentang.end ? { end: rentang.end } : {}) }), [sourceFilter, rentang]);
   const paged = usePagedList("/gl/journal", { params, search, pageSize: 20 });
-  const entries = paged.items;
-  const loading = paged.loading;
+  const disaring = Boolean(search || sourceFilter || rentang.start || rentang.end);
+  const bersihkan = () => { setSearch(""); setSourceFilter(""); setRentang({ start: "", end: "" }); };
 
   useEffect(() => { paged.refresh(); }, [refreshKey]); // eslint-disable-line
-  useEffect(() => { if (paged.error) onError(paged.error); }, [paged.error]); // eslint-disable-line
 
   // PK-12 — satu kunci per niat (anulir / balik); Fase 4 · R2 — galat DILEMPAR ke pop-up rincian. PK-43 — `useJournalActions`.
   const { voidEntry, reverseEntry, bolehBatal } = useJournalActions(() => { setDetail(null); onChanged(); });
@@ -294,90 +276,57 @@ function JournalTab({ refreshKey, onChanged, onError, entities = [], selectedEnt
   return (
     <div>
       {!pendingView && <JournalProposalBanner refreshKey={refreshKey} onOpen={() => setPendingView(true)} />}
-      <div className="flex flex-wrap items-center gap-2 mb-2">
+      {izinAkuntansi("create") && <EntityGateNote selectedEntity={selectedEntity} what="membuat jurnal" testId="gl-new-journal-scope-note" />}
+      <ListToolbar testId="gl-journal-bilah"
+        count={pendingView ? "" : (
+          <span data-testid="gl-journal-total">
+            {paged.total} jurnal{voidCount > 0 && !disaring ? ` (termasuk ${voidCount} dianulir)` : ""}
+          </span>
+        )}
+        actions={(
+          <>
+            {/* Pelatihan 18 Nov (F16) — Finance (lihat saja, K-09) tidak melihat tombol yang pasti ditolak. */}
+            {izinAkuntansi("manage") && <Button testId="gl-sync" onClick={onSync} sibuk={syncing} title="Buat jurnal untuk transaksi yang belum berjurnal">Sinkronkan</Button>}
+            {izinAkuntansi("create") && (
+              <EntityGatedButton selectedEntity={selectedEntity} what="membuat jurnal" hint={false} aria-describedby="gl-new-journal-scope-note"
+                data-testid="gl-new-journal" className="primary-button" onClick={onCreate}><Plus size={16} aria-hidden="true" /> Buat jurnal</EntityGatedButton>
+            )}
+          </>
+        )}>
+        {!pendingView && <SearchInput testId="gl-journal-search" value={search} onChange={setSearch} placeholder="Cari nomor jurnal atau keterangan" />}
         <FilterSelect testId="gl-journal-view" ariaLabel="Saringan jurnal" value={pendingView ? "pending" : "posted"}
           onChange={(k) => setPendingView(k === "pending")}
           options={[{ key: "posted", label: "Buku jurnal" },
             { key: "pending", label: "Menunggu persetujuan", testId: "gl-journal-pending-filter" }]} />
-        {pendingView ? null : <>
-        <div className="w-[200px]">
-          <KNSelect data-testid="gl-journal-source-filter" className="field py-1 text-[12px]" value={sourceFilter} onValueChange={setSourceFilter}
-            placeholder="Semua sumber" searchable options={sourceOptions} />
-        </div>
-        <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-md border border-[#EFF0F2] bg-white px-2.5 py-1.5">
-          <Search size={13} className="text-[#8E8E93]" />
-          <input data-testid="gl-journal-search" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nomor jurnal / keterangan…"
-            className="flex-1 bg-transparent text-[12px] outline-none placeholder:text-[#9A9BA3]" />
-          {search && (
-            <button onClick={() => setSearch("")} aria-label="Kosongkan pencarian"
-              className="text-[#8E8E93] hover:text-[#1C1C1E]"><X size={12} /></button>
-          )}
-        </div>
-        <span className="text-[11px] text-[#9A9BA3] tabular-nums" data-testid="gl-journal-total">
-          {paged.total} jurnal{voidCount > 0 && !sourceFilter && !search ? ` (termasuk ${voidCount} dianulir)` : ""}
-        </span>
-        </>}
-      </div>
+        {!pendingView && (
+          <>
+            <KNSelect data-testid="gl-journal-source-filter" aria-label="Sumber jurnal" className="field !w-auto min-w-[150px] max-w-[220px]"
+              value={sourceFilter} onValueChange={setSourceFilter} placeholder="Semua sumber" searchable options={sourceOptions} />
+            <DateRangeFilter testId="gl-journal-tanggal" start={rentang.start} end={rentang.end} onChange={setRentang} />
+          </>
+        )}
+      </ListToolbar>
       {pendingView ? (
         <JournalProposalsPanel refreshKey={refreshKey} entities={entities} onChanged={onChanged} onNotice={onNotice} />
-      ) : loading ? (
-        <div className="grid gap-2" data-testid="gl-journal-loading">{[0, 1, 2, 3].map((i) => <div key={i} className="h-10 bg-[#F5F5F7] rounded animate-pulse" />)}</div>
-      ) : entries.length === 0 ? (
-        <div data-testid="gl-journal-empty" className="py-12 text-center text-[12px] text-[#8E8E93]">
-          <FileStack size={26} className="mx-auto mb-2 text-gray-300" />
-          {search.trim()
-            ? `Tidak ada jurnal yang cocok dengan “${search.trim()}”.`
-            : "Belum ada jurnal. Klik “Sinkronkan” untuk posting otomatis dari transaksi."}
-        </div>
       ) : (
-        <div className="overflow-auto rounded-md border border-[#EFF0F2]">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[10px] font-bold uppercase text-[#8E8E93] bg-[#FAFBFC] border-b border-[#EFF0F2]">
-                <th className="px-3 py-2">No</th>
-                <th className="px-3 py-2">Tanggal</th>
-                <th className="px-3 py-2">Sumber</th>
-                <th className="px-3 py-2">Keterangan</th>
-                <th className="px-3 py-2 text-right">Nilai</th>
-                <th className="px-3 py-2 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((je) => {
-                const sm = sourceMeta(je.source_type);
-                return (
-                  <tr key={je.id} data-testid={`gl-journal-row-${je.id}`} onClick={() => setDetail(je)}
-                    className="border-b border-[#F5F5F7] last:border-0 cursor-pointer hover:bg-[#FBF8FE]">
-                    <td className="px-3 py-2 font-mono text-[11px] font-semibold text-[#3C3C43]">{je.number}</td>
-                    <td className="px-3 py-2 text-[#3C3C43]">{fmtDate(je.date)}</td>
-                    <td className="px-3 py-2"><span className={`text-[10px] font-bold rounded px-1.5 py-0.5 ${sm.tone}`}>{sm.label}</span>{je.source_label ? <span className="ml-1 text-[10px] text-[#9A9BA3]">{je.source_label}</span> : null}</td>
-                    <td className="px-3 py-2 text-[#1C1C1E] max-w-[280px] truncate">{je.description}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{formatCurrency(je.total_debit)}</td>
-                    <td className="px-3 py-2 text-center">
-                      {je.status === "void"
-                        ? <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-[#FDEDE7] text-[#C0392B]">Anulir</span>
-                        : <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-[#E6F6EC] text-[#1B7F4B]">Terposting</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {/* P2 — kontrol halaman jurnal */}
-      {!pendingView && !loading && entries.length > 0 && (
-        <div className="mt-2">
-          <PaginationBar
-            page={paged.page} pageSize={paged.pageSize} total={paged.total}
-            hasMore={paged.hasMore} loading={paged.loading}
-            onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
-            testId="gl-journal-pager" label="jurnal"
-            exportConfig={{ columns: JOURNAL_CSV_COLUMNS, rows: entries,
-              fetchAll: paged.fetchAll, filename: "jurnal-umum" }}
-          />
-        </div>
+        <ResponsiveTable testId="gl-journal-table" rows={paged.items} loading={paged.loading} error={paged.error} onRetry={paged.refresh}
+          what="jurnal" filtered={disaring} onReset={bersihkan} onRowClick={setDetail} activeKey={detail?.id}
+          rowTestId={(je) => `gl-journal-row-${je.id}`}
+          empty={disaring ? undefined : (
+            <EmptyState testId="gl-journal-empty" title="Belum ada jurnal."
+              text="Jurnal muncul sendiri dari transaksi; transaksi lama yang belum berjurnal dibuatkan lewat Sinkronkan." />
+          )}
+          columns={[
+            { key: "number", header: "Nomor", mobile: "subtitle", render: (je) => <b className="text-kn-action">{je.number}</b> },
+            { key: "date", header: "Tanggal", priority: 1, render: (je) => fmtDate(je.date) },
+            { key: "source", header: "Sumber", priority: 2,
+              render: (je) => <span title={je.source_label || undefined}>{sourceMeta(je.source_type).label}{je.source_label ? <span className="text-kn-text-2"> · {je.source_label}</span> : null}</span> },
+            { key: "description", header: "Keterangan", mobile: "title", lebar: 380 },
+            { key: "total_debit", header: "Nilai", align: "right", mobile: "amount", render: (je) => <b>{formatCurrency(je.total_debit)}</b> },
+            { key: "status", header: "Status", mobile: "badge", render: (je) => <StatusBadge domain="journal" status={je.status === "void" ? "void" : "posted"} /> },
+          ]}
+          footer={<PaginationBar {...propHalaman(paged)} testId="gl-journal-pager" label="jurnal"
+            exportConfig={{ columns: JOURNAL_CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll, filename: "jurnal-umum" }} />} />
       )}
       {detail && <JournalDetailModal je={detail} sourceMeta={sourceMeta} entities={entities} selectedEntity={selectedEntity} onClose={() => setDetail(null)} onVoid={bolehBatal ? voidEntry : undefined} onReverse={bolehBatal ? reverseEntry : undefined} onOpenDocument={onOpenDocument} />}
     </div>
