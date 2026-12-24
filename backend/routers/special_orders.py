@@ -115,7 +115,8 @@ class SpecialOrderCreate(BaseModel):
     items: list[SpecialOrderItemIn] = Field(default_factory=list)
     expected_delivery: str = Field(..., description="Expected delivery date (ISO format)")
     shipping_address_id: str = Field(default="", description="Shipping address ID")
-    notes: str = Field(default="", description="Order notes")
+    arahan: str = Field(default="", description="Arahan untuk pembuat: ikut ke desain, R&D, sample, PO, dan suratnya")
+    notes: str = Field(default="", description="Catatan internal: tidak pernah tercetak")
     submit_for_approval: bool = Field(default=False, description="Auto-submit if needs approval")
 
 
@@ -320,7 +321,7 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
         "entity_id": entity_id,
         
         # Notes
-        "notes": payload.notes,
+        "arahan": payload.arahan.strip(), "notes": payload.notes,
         
         # Status tracking
         "status_history": [{
@@ -613,7 +614,7 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
                                                             new_item["subtotal"])),   # KP-T4
         "approval_threshold": await aps.lowest_threshold("special_order", od.get("entity_id")),
         "expected_delivery": od.get("expected_delivery", ""),
-        "entity_id": od.get("entity_id", ""), "notes": payload.reason.strip(),
+        "entity_id": od.get("entity_id", ""), "arahan": od.get("arahan") or "", "notes": payload.reason.strip(),
         "status_history": [{"status": "draft", "timestamp": now_iso(), "user": user.get("email", ""),
                             "note": f"Redesign dari {od.get('number')} ({design.get('code') or ''})"}],
         "created_at": now_iso(), "created_by": user.get("email", ""), "updated_at": now_iso(),
@@ -1497,7 +1498,7 @@ async def patch_special_order(
 ) -> Dict[str, Any]:
     """Partial update special order (draft only).
     
-    Allowed fields: notes, expected_delivery, custom_item fields
+    Allowed fields: arahan, notes, expected_delivery, custom_item fields
     """
     await require_permission(request, "order", "update")
     user = await current_user(request)
@@ -1514,7 +1515,7 @@ async def patch_special_order(
         )
     
     # Allowed updates
-    allowed_fields = ["notes", "expected_delivery"]
+    allowed_fields = ["arahan", "notes", "expected_delivery"]
     updates = {k: v for k, v in payload.items() if k in allowed_fields}
     
     if not updates:

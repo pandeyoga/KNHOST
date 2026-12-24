@@ -161,6 +161,32 @@ async def _design_print_image(db, design_id: str):
         return d, None
 
 
+#: Foto acuan warna di surat labdip: paling banyak sekian, dikecilkan supaya suratnya tetap ringan dikirim.
+FOTO_SURAT, SISI_FOTO = 4, 1200
+
+
+async def _foto_acuan_warna(foto: list) -> list:
+    """Foto contoh kain/swatch pesanan → gambar di surat. Nama berkas tidak ikut (bisa memuat nama pelanggan)."""
+    import base64
+    import io
+    from PIL import Image, ImageOps
+    from services import storage_service as storage
+    out = []
+    for f in foto[:FOTO_SURAT]:
+        try:
+            data, _tipe = await storage.get_object(f["path"])
+            with Image.open(io.BytesIO(data)) as im:
+                im = ImageOps.exif_transpose(im).convert("RGB")
+                im.thumbnail((SISI_FOTO, SISI_FOTO))
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=88)
+            out.append({"src": f"data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode()}",
+                        "caption": f"Contoh warna {len(out) + 1}", "kecil": True})
+        except Exception:  # noqa: BLE001 — surat tetap terbit dan menyebut fotonya belum terbaca
+            continue
+    return out
+
+
 async def resolve_md_sample_work_order(doc, db) -> dict:
     from services.design_studio_service import SAMPLE_STATUS_LABEL
     sid = WO_SUPPLIER.get() or ""
@@ -193,20 +219,27 @@ async def resolve_md_sample_work_order(doc, db) -> dict:
         if not pantone and ct.get("color_id"):
             col = await db.color_library.find_one({"id": ct["color_id"]}, {"_id": 0}) or {}
             pantone = col.get("pantone_code") or (col.get("code") if (col.get("system") or "") in ("TCX", "TPX", "C", "U") else "")
+        foto = [] if pantone else _flow.foto_warna(doc)   # G6-A — tanpa Pantone, contohnya = foto pesanan
+        images += await _foto_acuan_warna(foto)
         extra.append({"title": "LABDIP — warna target", "columns": [_col("code", "Kode KN"), _col("name", "Nama warna"),
                                                                       _col("pantone", "Pantone"), _col("hex", "Hex")],
                       "items": [{"code": ct.get("code") or "(baru — dibuat saat ACC)", "name": ct.get("name", ""),
                                  "pantone": pantone or "—", "hex": ct.get("hex", "") or "—"}],
                       "note": ("Cocokkan warna dengan kode Pantone di atas; kotak warna hanya acuan layar/cetak." if pantone
-                               else "Cocokkan warna dengan foto/contoh kain pesanan." if _flow.foto_warna(doc)
+                               else "Cocokkan warna dengan foto contoh di surat ini." if images
+                               else "Foto contohnya belum terbaca. Minta foto atau contoh kainnya ke PIC MD." if foto
                                else "Cocokkan warna dengan kode warna (hex) di atas; minta contoh fisik bila ragu.")})
-        swatches.append({"hex": ct.get("hex") or "#ffffff", "label": ct.get("name") or "Warna target",
-                         "sub": f"Pantone {pantone}" if pantone else "Pantone —"})
+        if pantone or ct.get("hex"):   # acuannya hanya foto → kotak putih kosong menyesatkan
+            swatches.append({"hex": ct.get("hex") or "#ffffff", "label": ct.get("name") or "Warna target",
+                             "sub": f"Pantone {pantone}" if pantone else "Pantone —"})
     if "handfeel" in types or "labdip" in types:
         keys = [("fabric_type", "Jenis kain"), ("construction", "Konstruksi"), ("gramasi", "Gramasi (gsm)"),
                 ("lebar", "Lebar (cm)"), ("epi", "EPI"), ("ppi", "PPI"), ("yarn_warp", "Benang lusi"),
                 ("yarn_weft", "Benang pakan"), ("yarn", "Benang"), ("composition", "Komposisi"), ("finishing", "Finishing")]
-        rows = [{"k": lbl, "v": str(tgt.get(k))} for k, lbl in keys if tgt.get(k) not in (None, "", [], {})]
+        from services.special_order_brief import JENIS_KAIN
+        tgt = {**tgt, "fabric_type": "Belum ditentukan" if spec.get("jenis_kain_belum_tahu")   # G6-A — nilai sementara, bukan permintaan
+               else JENIS_KAIN.get(tgt.get("fabric_type"), tgt.get("fabric_type"))}
+        rows = [{"k": lbl, "v": f"{tgt[k]:g}" if isinstance(tgt[k], float) else str(tgt[k])} for k, lbl in keys if tgt.get(k) not in (None, "", [], {})]
         if rows:
             extra.append({"title": ("HANDFEEL — konstruksi" if "handfeel" in types else "Konstruksi kain dasar"),
                           "columns": [_col("k", "Parameter"), _col("v", "Target")], "items": rows})
@@ -351,6 +384,12 @@ async def resolve_sales_order(doc, db):
     }
 
 
+def _catatan_dan_arahan(doc) -> str:
+    """Catatan dokumennya + arahan pembuat dari pesanan khusus (G6-A). Catatan internal pesanan tidak pernah ikut."""
+    from services.special_order_brief import arahan_untuk_pemasok
+    return "\n".join(x for x in (doc.get("notes"), arahan_untuk_pemasok(doc)) if x)
+
+
 # ── Purchase Order (ke supplier) ─────────────────────────────────────────────
 async def resolve_purchase_order(doc, db):
     sup = await db.suppliers.find_one({"id": doc.get("supplier_id")}, {"_id": 0}) or {}
@@ -378,7 +417,7 @@ async def resolve_purchase_order(doc, db):
                     _col("price", "Harga", "num"), _col("total", "Subtotal", "num")],
         "items": items, "totals": totals,
         "terbilang": terbilang(doc.get("grand_total", doc.get("total_amount"))),
-        "notes": doc.get("notes"),
+        "notes": _catatan_dan_arahan(doc),
         "signatures": [{"label": "Dibuat", "role": "Purchasing", "name": doc.get("created_by")},
                        {"label": "Disetujui", "role": "Manager", "name": ""},
                        {"label": "Supplier", "role": "", "name": ""}],
@@ -682,7 +721,7 @@ async def resolve_makloon_spk(doc, db):
         "columns": [_col("no", "No", "num"), _col("proc", "Proses"), _col("wh", "Pelaksana"),
                     _col_rolls("Roll Masuk"), _col("qty", "Jumlah Masuk", "num"),
                     _col("rolls_out", "Roll Keluar", "num"), _col("tariff", "Tarif", "num")],
-        "items": items, "notes": doc.get("notes"),
+        "items": items, "notes": _catatan_dan_arahan(doc),
         "extra_tables": _mko_partial_tables(steps),
         "signatures": [{"label": "Dibuat", "role": "PPIC", "name": doc.get("created_by")},
                        {"label": "Disetujui", "role": "Manager", "name": ""},
@@ -739,7 +778,8 @@ async def resolve_special_order(doc, db):
                     _col("qty", "Jumlah", "num"), _col("total", "Nilai", "num")],
         "items": items,
         "totals": [{"label": "Total", "value": fmt_rp(doc.get("total_amount")), "strong": True}],
-        "terbilang": terbilang(doc.get("total_amount")), "notes": doc.get("notes"),
+        # G6-A — dokumen ini ditandatangani pelanggan: catatan internal tidak dicetak.
+        "terbilang": terbilang(doc.get("total_amount")), "notes": doc.get("arahan") or "",
         "signatures": [{"label": "Dibuat", "role": "Sales", "name": doc.get("created_by")},
                        {"label": "Disetujui", "role": "Manager", "name": ""},
                        {"label": "Pelanggan", "role": "", "name": ""}],

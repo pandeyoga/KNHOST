@@ -13,11 +13,12 @@ import HelpTip from "../../components/HelpTip";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
 import { parseDecimal } from "../../utils/decimalInput";
-import WarnaDiminta, { adaAcuanWarna, susunWarna, warnaKosong } from "./WarnaDiminta";
+import { formatQty } from "../../utils/formatters";
+import WarnaDiminta, { adaAcuanWarna, akhiranPantone, susunWarna, warnaKosong } from "./WarnaDiminta";
 
 const DIMINTA = [["labdip", "Warna khusus (labdip)"], ["printing", "Motif (printing)"], ["handfeel", "Pegangan kain (handfeel)"]];
 const KAIN = [{ value: "", label: "Belum tahu" }, { value: "woven", label: "Woven (tenun)" }, { value: "knit", label: "Knit (rajut)" }];
-const NAMA_KAIN = { woven: "Woven", knit: "Knit" };
+const NAMA_KAIN = Object.fromEntries(KAIN.map((k) => [k.value, k.label]));
 
 export const blankItem = () => ({
   key: Math.random().toString(36).slice(2), description: "", request_types: [], source_template_id: "", source_design_id: "",
@@ -29,6 +30,10 @@ const minta = (it, jenis) => it.request_types.includes(jenis);
 export const perluWarna = (it) => !it.request_types.length || minta(it, "labdip") || minta(it, "printing");
 const angka = (v) => (v === "" || v == null ? null : parseDecimal(v));
 
+/** Jenis, gramasi, dan lebar (cm) kain dasar yang dipilih; masternya menyimpan lebar dalam meter. Kosong = belum diisi di master. */
+const kainDari = (t) => ({ fabric_type: t?.fabric_type || "", gramasi: Number(t?.gramasi) || 0,
+  lebar: Number(t?.lebar) > 10 ? Number(t.lebar) : Math.round((Number(t?.lebar) || 0) * 1000) / 10 });
+
 /** Yang belum lengkap di satu barang; `foto` = jumlah foto barang itu. */
 export function itemProblems(it, i, foto = 0) {
   const ke = ` barang ${i + 1}`;
@@ -36,6 +41,7 @@ export function itemProblems(it, i, foto = 0) {
   if (!it.description.trim()) kurang.push(`nama${ke}`);
   if (!it.request_types.length) kurang.push(`yang diminta${ke}`);
   if (!(parseDecimal(it.quantity) > 0)) kurang.push(`jumlah${ke}`);
+  if (perluWarna(it) && (it.warna || []).some((w) => akhiranPantone(w))) kurang.push(`akhiran kode Pantone${ke}`);
   if (minta(it, "labdip")) {
     if (susunWarna(it.warna).length > 1) kurang.push(`satu warna saja untuk labdip${ke}`);
     else if (!adaAcuanWarna(it.warna) && !foto) kurang.push(`warna${ke} (pilih warna, kode Pantone, Pustaka, atau foto)`);
@@ -43,15 +49,16 @@ export function itemProblems(it, i, foto = 0) {
   return kurang;
 }
 
-/** Isian barang → badan permintaan. Isian yang tidak tampil untuk jenis itu tidak ikut. */
-export function susunBarang(it) {
+/** Isian barang → badan permintaan. Isian yang tidak tampil (untuk jenis itu, atau karena kain dasarnya sudah menyebut) tidak ikut. */
+export function susunBarang(it, templates = []) {
   const desain = minta(it, "printing") ? it.source_design_id : "";
   const kain = it.source_template_id;
+  const induk = kainDari(templates.find((t) => t.id === kain));
   return {
     source_type: desain ? "approved_artwork" : kain ? "parent_product" : "customer_reference",
     description: it.description.trim(), request_types: it.request_types, source_template_id: kain, source_design_id: desain,
     color_targets: perluWarna(it) ? susunWarna(it.warna) : [],
-    fabric_type: kain ? "" : it.fabric_type, gramasi: kain ? null : angka(it.gramasi), lebar: kain ? null : angka(it.lebar),
+    fabric_type: induk.fabric_type ? "" : it.fabric_type, gramasi: induk.gramasi ? null : angka(it.gramasi), lebar: induk.lebar ? null : angka(it.lebar),
     quantity: parseDecimal(it.quantity), unit: it.unit, target_price: Number(it.target_price || 0),
   };
 }
@@ -81,7 +88,8 @@ export function BarangEditor({ items, onChange, templates, unitOptionsFor }) {
 }
 
 function Barang({ it, n, banyak, ubah, templates, satuan, salin, hapus }) {
-  const induk = templates.find((t) => t.id === it.source_template_id);
+  const induk = kainDari(templates.find((t) => t.id === it.source_template_id));
+  const ringkas = [induk.fabric_type && NAMA_KAIN[induk.fabric_type], induk.gramasi && `${formatQty(induk.gramasi)} gsm`, induk.lebar && `lebar ${formatQty(induk.lebar)} cm`].filter(Boolean).join(" · ");
   const jenis = (t) => ubah({ request_types: minta(it, t) ? it.request_types.filter((x) => x !== t) : [...it.request_types, t] });
   return (
     <div className={banyak ? "border-l-2 border-kn-divider pl-3" : ""} data-testid={`od-item-${n}`}>
@@ -108,15 +116,16 @@ function Barang({ it, n, banyak, ubah, templates, satuan, salin, hapus }) {
             options={[{ value: "", label: "Belum ada, ikut contoh pelanggan" }, ...templates.map((t) => ({ value: t.id, label: t.name }))]}
             // M11 — satuan mengikuti satuan dasar kain yang dipilih
             onValueChange={(v) => ubah({ source_template_id: v, unit: templates.find((t) => t.id === v)?.base_unit || it.unit })} />
-          {induk && ringkasKain(induk) && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`od-item-template-info-${n}`}>{ringkasKain(induk)}</p>}
+          {ringkas && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`od-item-template-info-${n}`}>{ringkas}</p>}
         </Isian>
-        {!it.source_template_id && (<>
+        {/* Yang sudah ada di kain dasarnya tidak ditanyakan lagi; yang kosong di sana bisa diisi di sini. */}
+        {!induk.fabric_type && (
           <Isian kelompok label="Jenis kain" className="col-span-2">
             <KNSelect data-testid={`od-item-fabric-${n}`} className="field" value={it.fabric_type} options={KAIN} onValueChange={(v) => ubah({ fabric_type: v })} />
           </Isian>
-          <Isian label="Gramasi" className="sm:col-span-2"><DecimalInput suffix="gsm" data-testid={`od-item-gramasi-${n}`} value={it.gramasi} onChange={(v) => ubah({ gramasi: v })} /></Isian>
-          <Isian label="Lebar" className="sm:col-span-2"><DecimalInput suffix="cm" data-testid={`od-item-lebar-${n}`} value={it.lebar} onChange={(v) => ubah({ lebar: v })} /></Isian>
-        </>)}
+        )}
+        {!induk.gramasi && <Isian label="Gramasi" className="sm:col-span-2"><DecimalInput suffix="gsm" data-testid={`od-item-gramasi-${n}`} value={it.gramasi} onChange={(v) => ubah({ gramasi: v })} /></Isian>}
+        {!induk.lebar && <Isian label="Lebar" className="sm:col-span-2"><DecimalInput suffix="cm" data-testid={`od-item-lebar-${n}`} value={it.lebar} onChange={(v) => ubah({ lebar: v })} /></Isian>}
         <Isian label="Jumlah *" className="sm:col-span-2"><DecimalInput min={0} data-testid={`od-item-qty-${n}`} value={it.quantity} onChange={(v) => ubah({ quantity: v })} /></Isian>
         <Isian kelompok label="Satuan" className="sm:col-span-2"><KNSelect data-testid={`od-item-unit-${n}`} className="field" value={it.unit} options={satuan} onValueChange={(v) => ubah({ unit: v })} /></Isian>
         {/* M12 — target harga opsional, tanpa nilai bawaan */}
@@ -127,8 +136,6 @@ function Barang({ it, n, banyak, ubah, templates, satuan, salin, hapus }) {
     </div>
   );
 }
-
-const ringkasKain = (t) => [NAMA_KAIN[t.fabric_type], t.gramasi && `${t.gramasi} gsm`, t.lebar && `lebar ${t.lebar}`].filter(Boolean).join(" · ");
 
 export function WarnaMotifEditor({ items, onChange, artworks, foto, onFoto }) {
   const ubah = (idx, isi) => onChange(items.map((it, i) => (i === idx ? { ...it, ...isi } : it)));

@@ -27,7 +27,7 @@ jest.mock("../../components/KNSelect", () => {
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
 const TEMPLATES = [
-  { id: "t_jadi", name: "Rayon Jadi", stage: "finished", base_unit: "yard" },
+  { id: "t_jadi", name: "Rayon Jadi", stage: "finished", base_unit: "yard", gramasi: 120 },
   { id: "t_lama", name: "Katun Lama (tanpa tahap)" },
   { id: "t_grey", name: "Grey Woven Poplin", stage: "grey", base_unit: "meter" },
   { id: "t_benang", name: "Benang Katun 30s", stage: "yarn", base_unit: "kg" },
