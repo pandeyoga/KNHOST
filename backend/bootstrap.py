@@ -1359,6 +1359,9 @@ async def isi_ulang_jurnal() -> None:
     """Jaring jurnal saat aplikasi menyala: dokumen yang tersimpan tetapi jurnalnya belum sempat terbit.
 
     Yang diperiksa hanya dokumen yang dibuat sejak pemeriksaan sebelumnya (dikurangi 7 hari); pertama kali semuanya.
+    Dokumen yang gagal atau bulannya terkunci tidak pernah tertinggal: ia ditandai, tampil di Posting Gagal, dan dicoba lagi
+    tiap menyala. Bila ada yang gagal tanpa tempat di panel itu, batasnya tidak dimajukan. `diperiksa_sejak` = nama baru
+    batas itu: basis data dari versi sebelumnya (`sejak`, maju tanpa memperhatikan yang gagal) diperiksa penuh sekali lagi.
     Pesanan tanpa surat jalan (riwayat bawaan dari luar) tidak dijurnal di sini karena nilainya sudah ada di saldo awal —
     kecuali benih data contoh pada start pertama. Isi ulang seluruh dokumen tetap ada di Jurnal & Buku Besar."""
     import logging
@@ -1366,14 +1369,14 @@ async def isi_ulang_jurnal() -> None:
     from services import gl_service
     log = logging.getLogger("bootstrap")
     kini = datetime.now(timezone.utc)
-    lalu = await db.migrations.find_one({"id": "gl_isi_ulang"}, {"_id": 0, "sejak": 1}) or {}
+    lalu = await db.migrations.find_one({"id": "gl_isi_ulang"}, {"_id": 0}) or {}
     try:   # F-02 (audit 2026-09-02) — isi ulang TIDAK boleh mematikan startup (periode tertutup dsb).
-        hasil = await gl_service.backfill_journals(sejak=lalu.get("sejak", ""), tanpa_surat_jalan=not lalu and _contoh_on())
+        hasil = await gl_service.backfill_journals(sejak=lalu.get("diperiksa_sejak", ""), tanpa_surat_jalan=not lalu and _contoh_on())
         if hasil.get("skipped_closed") or hasil.get("errors"):
             log.warning("[gl] backfill: %d dokumen dilewati (periode tertutup), %d error",
                         len(hasil.get("skipped_closed") or []), len(hasil.get("errors") or []))
-        await db.migrations.update_one({"id": "gl_isi_ulang"}, {"$set": {
-            "sejak": (kini - timedelta(days=7)).isoformat(), "applied_at": kini.isoformat()}}, upsert=True)
+        maju = {} if hasil["tanpa_tempat"] else {"diperiksa_sejak": (kini - timedelta(days=7)).isoformat()}
+        await db.migrations.update_one({"id": "gl_isi_ulang"}, {"$set": {**maju, "applied_at": kini.isoformat()}}, upsert=True)
     except Exception as exc:  # noqa: BLE001
         log.error("[gl] backfill_journals gagal: %s", exc)
 

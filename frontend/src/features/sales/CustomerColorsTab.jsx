@@ -111,7 +111,7 @@ function CustomerColorCard({ c, customerId, onOpenLinks, onAsk }) {
           <p key={p.id} className="mt-1 text-[10.5px] leading-snug" data-testid={`customer-color-product-${p.id}`}>
             <b className="font-mono">{p.sku}</b> <span style={{ color: lifecycleMeta(p.lifecycle).tone }}>{lifecycleMeta(p.lifecycle).label}</span>
             {p.special_order_number ? <span className="text-[#6B6B73]"> · {p.special_order_number}</span> : null}
-            {p.supplier_colors.map((s) => <span key={s.supplier_name} className="block text-[#6B219A]">{s.supplier_name}: {s.supplier_color_name} {s.supplier_color_code}</span>)}
+            {(p.supplier_colors || []).map((s) => <span key={s.supplier_name} className="block text-[#6B219A]">{s.supplier_name}: {s.supplier_color_name} {s.supplier_color_code}</span>)}
           </p>
         ))}
         {c.owned && (c.grants || []).length > 0 && (

@@ -9,7 +9,6 @@ import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from db import db
-from pagination import build_search, merge_query
 
 
 def _habis(r: Dict[str, Any], cakupan: str) -> bool:
@@ -62,9 +61,13 @@ async def angka_tab(kunci: tuple, baris: Callable[[], Awaitable[List[Dict[str, A
     return isi
 
 
-async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_size: int) -> Tuple[List[str], int]:
-    """Id barang satu halaman (urut nama; nama kembar menurut id) dan jumlah semuanya. `hanya` = isi tab yang dipilih."""
-    saring = merge_query({"id": {"$in": hanya}} if hanya is not None else {}, build_search(cari, ("name", "sku")))
+async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_size: int, actor: Dict[str, Any]) -> Tuple[List[str], int]:
+    """Id barang satu halaman (urut nama; nama kembar menurut id) dan jumlah semuanya. `hanya` = isi tab yang dipilih.
+    Pencariannya sama dengan katalog: kode dan nama seperti yang terlihat oleh `actor`."""
+    from services.katalog_service import lewat_cari
+    saring: Dict[str, Any] = {"id": {"$in": hanya}} if hanya is not None else {}
+    if cari.strip():
+        saring = await lewat_cari(saring, cari.strip(), actor)
     total = await db.products.count_documents(saring)
     rows = await db.products.find(saring, {"_id": 0, "id": 1}).sort([("name", 1), ("id", 1)]).skip(
         (page - 1) * page_size).limit(page_size).to_list(page_size)

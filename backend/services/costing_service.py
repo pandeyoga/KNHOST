@@ -250,16 +250,19 @@ async def ringkasan_wac(entity_id: Optional[str] = None, batas_rendah: float = 1
     return isi
 
 
-async def wac_halaman(page: int, page_size: int, q: str = "", kategori: str = "", masalah: str = "",
+async def wac_halaman(actor: Dict[str, Any], page: int, page_size: int, q: str = "", kategori: str = "", masalah: str = "",
                       entity_id: Optional[str] = None, batas_rendah: float = 15.0) -> tuple:
-    """G5-D — satu halaman Margin katalog (urut nama, baris sama dengan `wac_all`) → (baris, jumlah semua)."""
-    from pagination import build_search, fetch_page, merge_query
+    """G5-D — satu halaman Margin katalog (urut nama, baris sama dengan `wac_all`; cari = aturan katalog) → (baris, jumlah
+    semua)."""
+    from pagination import fetch_page
+    from services.katalog_service import lewat_cari
     saring: Dict[str, Any] = {"status": "active"}
     if kategori:
         saring["category"] = kategori
     if masalah in ("rendah", "tanpa"):
         saring["id"] = {"$in": (await ringkasan_wac(entity_id, batas_rendah))[masalah]}
-    saring = merge_query(saring, build_search(q, ("name", "sku", "category")))
+    if q.strip():
+        saring = await lewat_cari(saring, q.strip(), actor)
     produk, total = await fetch_page(db.products, saring, page, page_size, "name", 1, _WAC_PRODUK)
     hasil = await wac_for_products(produk, use_cache=False, entity_id=entity_id)
     return [hasil[p["id"]] for p in produk if p["id"] in hasil], total

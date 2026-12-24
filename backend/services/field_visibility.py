@@ -20,11 +20,15 @@ KEYS: Dict[str, FrozenSet[str]] = {
                       "supplier_lot", "batch_lot_rolls", "batch", "has_mixed_lot", "lot_label", "by_lot", "largest_lot"}),
     "origin": frozenset({"origin", "origin_label", "origin_code", "is_import"}),
     # KODE (R-11, P-4) — identitas pemasok barang; bawaan terlihat semua peran kecuali sales. HANYA di data
-    # produk/katalog (`KATALOG_SAJA`). `supplier_lot` tetap milik `lot`; nama/warna versi pemasok
-    # (`supplier_item_name`, `supplier_color`) bukan identitas.
+    # produk/katalog (`KATALOG_SAJA`). `supplier_lot` tetap milik `lot`. G5-D — kode, nama, dan warna barang MENURUT
+    # pemasok yang ditempel ke data barang (`supplier_codes`, `supplier_alias`, `supplier_colors`, pemenang R&D) ikut
+    # kelompok ini; `supplier_item_name`/`supplier_color` di baris dokumen pembelian dan gudang tetap (dokumennya sendiri
+    # berizin).
     "supplier": frozenset({"supplier", "supplier_id", "supplier_name", "supplier_code", "kode_singkat",
                            "supplier_kode_singkat", "pemasok_artikel", "pemasok_artikel_id",   # + peringatan R-9
-                           "pemasok_mitra", "pemasok_mitra_id"}),   # + peringatan makloon R-17
+                           "pemasok_mitra", "pemasok_mitra_id",   # + peringatan makloon R-17
+                           "supplier_codes", "supplier_alias", "supplier_colors", "rnd_supplier",
+                           "supplier_skus", "supplier_item_names", "supplier_names"}),
 }
 #: KODE — kunci yang disembunyikan HANYA di data produk/katalog: dict produk/induk/varian (atau ber-`product_id`/`sku`)
 #: beserta isinya. Dokumen pembelian & keuangan (PO, tagihan, kontrabon, retur pemasok) memakai pemasok sebagai rekanan
