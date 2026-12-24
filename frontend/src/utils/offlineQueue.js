@@ -3,6 +3,7 @@ import { API } from "../services/apiClient";
 import { apiErrorText } from "./apiError";
 import { kalimatTercatat, keteranganDari } from "../services/putarUlang";
 import { belumPasti, catatPengirim, dariFormBaru, kunciTerakhir, kunciTertahan, lepasKunci, lupakanPengirim, tahanKunci } from "./intentKeys";
+import { buangFoto, fotoDititip, pasangFoto, titipIsi } from "./fotoTitipan";
 
 /**
  * Antrean kirim HP — aksi disimpan lokal saat sinyal hilang, dikirim berurutan saat tersambung lagi.
@@ -16,6 +17,8 @@ import { belumPasti, catatPengirim, dariFormBaru, kunciTerakhir, kunciTertahan, 
  * Kunci lama dipakai lagi selama hasilnya belum pasti; ditolak pasti atau isinya diubah → kunci baru (`intentKeys.js`).
  * Kiriman otomatis bertanda `X-Idempotency-Auto`: dokumen lamanya sudah batal → server menolak, pemakainya yang memutuskan.
  * Butir ber-`tanya` (kuncinya dari form lama) yang ternyata sudah tercatat juga tidak ditulis berhasil begitu saja.
+ * G3-C — kiriman bertanda `titip`: isi foto (`data.photos[].data`) tidak ditulis di antrean, melainkan dititip di `fotoTitipan` dan
+ * dipasang lagi saat dikirim.
  */
 const Q_KEY = "kn_offline_queue";
 const R_KEY = "kn_offline_results";
@@ -32,7 +35,13 @@ export const pending = () => read(Q_KEY);
 export const results = () => read(R_KEY);
 export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export const clearResults = () => write(R_KEY, []);
-export const removePending = (key) => write(Q_KEY, read(Q_KEY).filter((it) => it.key !== key));
+export const removePending = (key) => {
+  const q = read(Q_KEY); const sisa = q.filter((it) => it.key !== key);
+  write(Q_KEY, sisa);
+  const dipakai = new Set(sisa.flatMap((it) => fotoDititip(it.data)));
+  const lepas = q.filter((it) => it.key === key).flatMap((it) => fotoDititip(it.data)).filter((id) => !dipakai.has(id));
+  if (lepas.length) buangFoto(lepas);
+};
 /** Selalu baca-ubah-tulis satu butir: aksi yang masuk antrean selagi sinkron berjalan tidak tertimpa. */
 const ubah = (key, fn) => write(Q_KEY, read(Q_KEY).map((it) => (it.key === key ? fn(it) : it)));
 
@@ -98,8 +107,10 @@ export async function syncQueue() {
         tandai(it, { status: 0, pasti: true, detail: "Aksi ini direkam tanpa badan usaha, jadi belum dikirim. Pilih badan usaha yang benar, lalu tekan Kirim lagi." });
         continue;
       }
+      let isi = it.data;
+      try { isi = await pasangFoto(it.data); } catch (e) { tandai(it, { status: 0, pasti: true, detail: e.message }); continue; }
       try {
-        const res = await axios({ method: it.method || "post", url: it.url, data: it.data, params: it.params,
+        const res = await axios({ method: it.method || "post", url: it.url, data: isi, params: it.params,
                                   headers: { "Idempotency-Key": it.key, "X-Entity-Id": it.entity_id, "X-Idempotency-Auto": "true" } });
         const replay = res.headers?.["x-idempotent-replay"] === "true";
         if (replay && it.tanya) {
@@ -147,15 +158,16 @@ export async function perbaikiIsi(key, { data, params, baris }) {
 
 /** POST dengan Idempotency-Key; bila jaringan putus → masuk antrean, kembalikan {queued:true}.
  *  Tanpa `idempotencyKey`, kuncinya mengikuti isi: ditekan lagi sesudah server galat = kunci yang sama. `baris` = nama
- *  baris barang untuk ditampilkan bila isiannya perlu diperbaiki. */
-export async function offlinePost(url, data, { params, label, idempotencyKey, baris } = {}) {
+ *  baris barang untuk ditampilkan bila isiannya perlu diperbaiki. `titip` = fotonya dititip terpisah (banyak roll, banyak foto);
+ *  `pt` = badan usaha dokumennya bila berbeda dari yang sedang dipilih. */
+export async function offlinePost(url, data, { params, label, idempotencyKey, baris, titip = false, pt = "" } = {}) {
   const niat = idempotencyKey ? null : [`hp:${url}`, JSON.stringify({ data, params })];
   const lama = niat ? kunciTertahan(...niat) : "";
   const key = idempotencyKey || lama || newKey();  // KN-E49 — kunci per niat, bukan per ketukan
   if (niat) { catatPengirim(key, niat[0], !lama); tahanKunci(...niat, key); }
   const lepas = () => { if (niat) { lepasKunci(...niat); lupakanPengirim(key); } };
   try {
-    const res = await axios.post(url, data, { params, headers: { "Idempotency-Key": key } });
+    const res = await axios.post(url, data, { params, headers: { "Idempotency-Key": key, ...(pt ? { "X-Entity-Id": pt } : {}) } });
     lepas();
     return { queued: false, data: res.data, status: res.status };
   } catch (e) {
@@ -163,7 +175,7 @@ export async function offlinePost(url, data, { params, label, idempotencyKey, ba
       if (!belumPasti(e)) lepas();
       throw e;
     }
-    enqueue({ key: kunciTerakhir(key), method: "post", url, data, params, label, ...(baris ? { baris } : {}), ...(dariFormBaru(key) ? { tanya: true } : {}) });
+    enqueue({ key: kunciTerakhir(key), method: "post", url, data: titip ? await titipIsi(data) : data, params, label, ...(pt ? { entity_id: pt } : {}), ...(baris ? { baris } : {}), ...(dariFormBaru(key) ? { tanya: true } : {}) });
     lepas();   // kuncinya kini milik antrean; isian sama berikutnya = aksi baru
     return { queued: true, key };
   }
