@@ -32,7 +32,7 @@ KIND_PRINT: Dict[str, str] = {
     "je": "journal_entry", "rpb": "payment_plan", "pdn": "fund_transfer",
     "bkk": "cash_voucher_out", "bkm": "cash_voucher_in",   # G5-C (BK-1)
     # Gudang
-    "trf": "transfer", "grn": "goods_receipt", "ins": "inspection_spk", "reg": "cycle_count", "lg": "delivery_manifest",
+    "trf": "transfer", "grn": "goods_receipt", "ins": "inspection_spk", "reg": "cycle_count", "lg": "delivery_manifest", "jln": "trip_recap",
     "bkl": "manual_issue",   # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (templat Surat Jalan)
     # Antar-PT, R&D
     "icr": "interco_return", "smp": "md_sample_work_order",

@@ -18,6 +18,7 @@ from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services import storage_service as storage
 from services import fleet_service as fleet
+from services import kendaraan_service
 from role_registry import category_of, roles_in_category  # PR-T4 kategori kerja (G2-C1: `role_in` tidak dipakai lagi)
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ COLL = "logistics_deliveries"
 MODES = {"expedition": "Ekspedisi", "own_fleet": "Armada sendiri", "self_pickup": "Diambil pelanggan"}
 STATUSES = ["prepared", "loaded", "in_transit", "delivered", "completed", "failed"]
 STATUS_LABEL = {"prepared": "Disiapkan", "loaded": "Dimuat", "in_transit": "Dalam perjalanan",
-                "delivered": "Terkirim", "completed": "Selesai", "failed": "Gagal kirim"}
+                "delivered": "Terkirim", "completed": "Selesai", "failed": "Gagal kirim", "cancelled": "Dibatalkan"}
 PICKUP_STATUS_LABEL = {"prepared": "Menunggu diambil", "delivered": "Diserahkan", "completed": "Selesai"}
 PHOTO_KINDS = {"load": "Foto muat", "pod": "Bukti terima (POD)", "other": "Lainnya"}
 TRANSITIONS = {
@@ -72,14 +73,15 @@ async def _get(delivery_id: str) -> Dict[str, Any]:
     return doc
 
 
-def _is_pickup_order(so: Optional[Dict[str, Any]]) -> bool:
-    return ((so or {}).get("fulfillment_method") or "kirim").strip().lower() == "ambil"
+def _is_pickup_order(so: Optional[Dict[str, Any]], ship: Optional[Dict[str, Any]] = None) -> bool:
+    """G4-A — caranya milik KIRIMAN: surat jalan menyimpannya; surat jalan lama mengikuti kepala pesanan."""
+    return ((ship or {}).get("fulfillment_method") or (so or {}).get("fulfillment_method") or "kirim").strip().lower() == "ambil"
 
 
 async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Surat Jalan yang belum diangkut pengiriman logistik mana pun.
     Pesanan AMBIL SENDIRI: alamat kirim TIDAK dibocorkan; moda disarankan `self_pickup`."""
-    q = {**scope, "logistics_id": {"$in": [None, ""]}}
+    q = {**scope, "logistics_id": {"$in": [None, ""]}, "status": {"$nin": ["cancelled", "void"]}}
     rows = await db.shipments.find(q, {"_id": 0, "rolls": 0}).sort("created_at", -1).to_list(500)
     out = []
     for r in rows:
@@ -87,12 +89,12 @@ async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
                                             {"_id": 0, "customer_name": 1, "shipping_address": 1,
                                              "customer_id": 1, "fulfillment_method": 1, "pickup_date": 1,
                                              "delivery_date": 1})
-        pickup = _is_pickup_order(so)
+        pickup = _is_pickup_order(so, r)
         r["customer_name"] = (so or {}).get("customer_name") or r.get("customer_name", "")   # kirim balik retur: tanpa pesanan
         r["fulfillment_method"] = "ambil" if pickup else "kirim"
         r["suggested_mode"] = "self_pickup" if pickup else "expedition"
-        r["pickup_date"] = (so or {}).get("pickup_date", "") if pickup else ""
-        r["delivery_date"] = "" if pickup else (so or {}).get("delivery_date", "")
+        r["pickup_date"] = (r.get("rencana_tanggal") or (so or {}).get("pickup_date", "")) if pickup else ""
+        r["delivery_date"] = "" if pickup else (r.get("rencana_tanggal") or (so or {}).get("delivery_date", ""))
         r["shipping_address"] = "" if pickup else _addr_text(_tujuan(r, so))
         r.pop("ship_to", None)
         out.append(safe_doc(r))
@@ -141,11 +143,13 @@ def _gen_pickup_code() -> str:
     return "".join(secrets.choice(PICKUP_ALPHABET) for _ in range(6))
 
 
-async def _assert_driver_free(driver_user_id: str, exclude_delivery: str = "") -> None:
+async def _assert_driver_free(driver_user_id: str, exclude_delivery: str = "", perjalanan_id: str = "") -> None:
+    """`perjalanan_id` (G4-A) — kiriman lain di perjalanan yang sama bukan halangan."""
     if not driver_user_id:
         return
     busy = await db[COLL].find_one({"driver_user_id": driver_user_id, "status": "in_transit",
-                                    "id": {"$ne": exclude_delivery}}, {"_id": 0, "number": 1})
+                                    "id": {"$ne": exclude_delivery},
+                                    **({"perjalanan_id": {"$ne": perjalanan_id}} if perjalanan_id else {})}, {"_id": 0, "number": 1})
     if busy:
         raise ValueError(f"Sopir sedang dalam perjalanan ({busy.get('number')}) — pilih sopir lain.")
 
@@ -156,21 +160,27 @@ async def _assert_driver_valid(driver_user_id: str, entity_id: str) -> None:
     menjadi "sopir" dan membuka POD-nya)."""
     if not driver_user_id:
         return
-    u = await db.users.find_one({"id": driver_user_id}, {"_id": 0, "role": 1, "status": 1, "active": 1,
-                                                       "home_entity_id": 1, "allowed_entity_ids": 1})
-    if not u or category_of(u.get("role")) != "sopir":
-        raise ValueError("Sopir harus akun ber-peran Sopir.")
-    if u.get("status") in ("inactive", "disabled", "archived") or u.get("active") is False:
-        raise ValueError("Akun sopir tidak aktif.")
+    u = await sopir_sah(driver_user_id)
     ents = set(u.get("allowed_entity_ids") or []) | {u.get("home_entity_id")}
     if entity_id and entity_id not in ents:
         raise ValueError("Sopir tidak ditugaskan di badan usaha pengiriman ini.")
 
 
+async def sopir_sah(driver_user_id: str) -> Dict[str, Any]:
+    """Akun sopir yang aktif (PT mana pun: satu truk boleh membawa barang beberapa PT)."""
+    u = await db.users.find_one({"id": driver_user_id}, {"_id": 0, "id": 1, "name": 1, "role": 1, "status": 1, "active": 1,
+                                                       "home_entity_id": 1, "allowed_entity_ids": 1})
+    if not u or category_of(u.get("role")) != "sopir":
+        raise ValueError("Sopir harus akun ber-peran Sopir.")
+    if u.get("status") in ("inactive", "disabled", "archived") or u.get("active") is False:
+        raise ValueError("Akun sopir tidak aktif.")
+    return u
+
+
 async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
                           armada_bersama: bool = False) -> Dict[str, Any]:
     """`armada_bersama` (G3-A) — petugas gudang memakai kendaraan PT mana pun: satu mobil mengangkut barang semua PT di
-    gudangnya. Sopir tetap harus ditugaskan di PT pengirimannya (tanpa itu ia tidak bisa membuka tugasnya)."""
+    gudangnya. Sopirnya pun boleh dari PT mana pun: ia membuka pengiriman yang ditugaskan kepadanya, PT apa pun (G4-A)."""
     ids = [s for s in (payload.get("shipment_ids") or []) if s]
     if not ids:
         raise ValueError("Pilih minimal 1 Surat Jalan.")
@@ -196,43 +206,53 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
         {"id": {"$in": order_ids}}, {"_id": 0, "id": 1, "order_number": 1, "number": 1, "customer_name": 1,
                                        "customer_id": 1, "shipping_address": 1, "fulfillment_method": 1,
                                        "pickup_date": 1}).to_list(100)}
-    if len(order_ids) > 1 and any(_is_pickup_order(so_map.get(o)) for o in order_ids):
+    ambil = {_is_pickup_order(so_map.get(s.get("order_id")), s) for s in ships}
+    if len(ambil) > 1:
+        raise ValueError("Surat jalan yang diambil sendiri tidak bisa digabung dengan yang dikirim. Pilih salah satu.")
+    if len(order_ids) > 1 and True in ambil:
         raise ValueError("Pesanan AMBIL SENDIRI tidak bisa digabung dengan pesanan lain dalam satu pengiriman.")
     order_id = order_ids[0]
     so = so_map.get(order_id) or {}
     orders_meta = [{"order_id": o, "order_number": (so_map.get(o) or {}).get("number") or (so_map.get(o) or {}).get("order_number", ""),
                     "customer_id": (so_map.get(o) or {}).get("customer_id", ""),
                     "customer_name": (so_map.get(o) or {}).get("customer_name", ""),
-                    "destination": "" if _is_pickup_order(so_map.get(o)) else " | ".join(dict.fromkeys(t for t in (
+                    "destination": "" if True in ambil else " | ".join(dict.fromkeys(t for t in (
                         _addr_text(_tujuan(s, so_map.get(o))) for s in ships if s.get("order_id") == o) if t)),
                     "shipment_ids": [s["id"] for s in ships if s.get("order_id") == o],
                     "shipment_nos": list(dict.fromkeys(s.get("shipment_no", "") for s in ships
                                                        if s.get("order_id") == o))} for o in order_ids]
     multi = len(order_ids) > 1
-    pickup_order = _is_pickup_order(so)
+    pickup_order = True in ambil
     mode = (payload.get("mode") or "expedition").strip()
     if mode not in MODES:
         raise ValueError(f"Mode harus salah satu: {', '.join(MODES)}.")
-    # VALIDASI AMBIL SENDIRI: pesanan 'ambil' WAJIB moda self_pickup (tidak boleh dikirim
-    # diam-diam), dan pesanan 'kirim' TIDAK boleh diubah jadi ambil sendiri di logistik
-    # (perubahan metode adalah keputusan sales di pesanan, bukan gudang).
+    # G4-A — logistik boleh mengubah kirim ↔ ambil sampai truk berangkat, lewat SATU pintu yang meminta alasan dan memberi
+    # tahu sales (`rencana_ubah.tetapkan`, papan Rencana kirim). Di sini cara kirimnya harus sudah cocok.
     if pickup_order and mode != "self_pickup":
-        raise ValueError("Pesanan ini adalah ORDER PENGAMBILAN (pelanggan ambil sendiri) — moda harus 'Diambil pelanggan'.")
+        raise ValueError("Kiriman ini tercatat diambil sendiri. Untuk mengirimnya, ubah dulu caranya di papan Rencana kirim, "
+                         "lalu buat pengirimannya lagi.")
     if not pickup_order and mode == "self_pickup":
-        raise ValueError("Pesanan ini bermetode KIRIM — tidak bisa dibuat sebagai 'Diambil pelanggan'. Ubah metode pemenuhan di pesanan bila pelanggan ingin ambil sendiri.")
+        raise ValueError("Kiriman ini tercatat dikirim. Bila pelanggan mengambil sendiri, ubah dulu caranya di papan Rencana "
+                         "kirim (isi alasannya, sales ikut diberi tahu).")
     customer = await db.customers.find_one({"id": so.get("customer_id")}, {"_id": 0, "phone": 1, "contacts": 1})
     contact = _receiver_contact({**so, "shipping_address": _tujuan(ships[0], so)}, customer, pickup_order)
     is_pickup = mode == "self_pickup"
+    tgl_ambil = ships[0].get("rencana_tanggal") or so.get("pickup_date") or ""
     vehicle_id = (payload.get("vehicle_id") or "").strip() if mode == "own_fleet" else ""
     vehicle_plate = (payload.get("vehicle_plate") or "").strip().upper() if mode == "own_fleet" else ""
-    if vehicle_id:
-        v = await fleet.assert_assignable(vehicle_id, "" if armada_bersama else entity_id)
+    if vehicle_id and not payload.get("perjalanan_id"):
+        v = await kendaraan_service.boleh_dipakai(vehicle_id, "", "" if armada_bersama else entity_id)
         vehicle_plate = v["plate"]
     driver_user_id = (payload.get("driver_user_id") or "").strip() if mode == "own_fleet" else ""
-    await _assert_driver_valid(driver_user_id, entity_id)
-    await _assert_driver_free(driver_user_id)
+    perjalanan_id = str(payload.get("perjalanan_id") or "")   # hanya diisi server (`terbit_sj`)
+    if not perjalanan_id:   # armada & sopir perjalanan sudah diperiksa saat perjalanannya disusun dan saat berangkat
+        await _assert_driver_valid(driver_user_id, "" if armada_bersama else entity_id)
+        await _assert_driver_free(driver_user_id)
     doc = {
-        "id": new_id("lgs"), "number": await next_doc_number(COLL, "number", "LG-", entity_id=entity_id),
+        "id": str(payload.get("id") or "") or new_id("lgs"), "perjalanan_id": perjalanan_id,
+        "rencana_id": str(payload.get("rencana_id") or "") or next((s["rencana_id"] for s in ships if s.get("rencana_id")), ""),
+        "ekspedisi_id": str(payload.get("ekspedisi_id") or "") if mode == "expedition" else "",
+        "number": await next_doc_number(COLL, "number", "LG-", entity_id=entity_id),
         "entity_id": entity_id, "order_id": order_id, "order_ids": order_ids, "orders": orders_meta,
         "is_multi_order": multi,
         "order_number": ", ".join(o["order_number"] for o in orders_meta) if multi else (
@@ -250,14 +270,14 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
         "vehicle_id": vehicle_id, "vehicle_plate": vehicle_plate,
         "driver_name": (payload.get("driver_name") or "").strip() if mode == "own_fleet" else "",
         "driver_user_id": driver_user_id,
-        "eta": (payload.get("eta") or "").strip() or ((so.get("pickup_date") or "") if is_pickup else ""),
+        "eta": (payload.get("eta") or "").strip() or (tgl_ambil if is_pickup else ""),
         # Ambil sendiri: TIDAK ada alamat tujuan (barang tidak dikirim ke mana pun).
         "destination": "" if is_pickup else (payload.get("destination") or " | ".join(
             dict.fromkeys(o["destination"] for o in orders_meta if o["destination"]))).strip(),
         "receiver_phone": (payload.get("receiver_phone") or contact["receiver_phone"]).strip(),
         "receiver_name_hint": contact["receiver_name_hint"],
         "pickup_code": _gen_pickup_code() if is_pickup else "",
-        "pickup_date": (so.get("pickup_date") or "") if is_pickup else "",
+        "pickup_date": tgl_ambil if is_pickup else "",
         "pickup_attempts": 0,
         "notes": (payload.get("notes") or "").strip(),
         "status": "prepared", "photos": [], "positions": [], "pod": None, "fail_reason": "",
@@ -391,7 +411,7 @@ async def get_delivery(delivery_id: str) -> Optional[Dict[str, Any]]:
 async def summary(scope: Dict[str, Any]) -> Dict[str, Any]:
     counts = {s: 0 for s in STATUSES}
     by_mode = {m: 0 for m in MODES}
-    async for r in db[COLL].find(scope, {"_id": 0, "status": 1, "eta": 1, "mode": 1}):
+    async for r in db[COLL].find({"$and": [scope or {}, {"status": {"$ne": "cancelled"}}]}, {"_id": 0, "status": 1, "eta": 1, "mode": 1}):
         counts[r.get("status", "prepared")] = counts.get(r.get("status", "prepared"), 0) + 1
         by_mode[r.get("mode", "expedition")] = by_mode.get(r.get("mode", "expedition"), 0) + 1
     today = today_wib()
@@ -511,10 +531,11 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     doc = await _get(delivery_id)
     if doc.get("status") in ("delivered", "completed"):
         raise ValueError("Pengiriman yang sudah terkirim tidak bisa diubah datanya.")
-    if doc.get("mode") == "self_pickup" and patch.get("mode") not in (None, "self_pickup"):
-        raise ValueError("Pengiriman ambil sendiri tidak bisa diubah menjadi dikirim di sini.")
-    if patch.get("mode") == "self_pickup" and doc.get("mode") != "self_pickup":
-        raise ValueError("Ubah metode pemenuhan di pesanan bila pelanggan ingin ambil sendiri.")
+    if (doc.get("mode") == "self_pickup") != ((patch.get("mode") or doc.get("mode")) == "self_pickup"):
+        raise ValueError("Ganti dikirim atau diambil sendiri lewat papan Rencana kirim: isi alasannya, sales ikut diberi tahu.")
+    if doc.get("perjalanan_id") and any(patch.get(k) is not None and str(patch[k]).strip() != str(doc.get(k) or "") for k in (
+            "mode", "vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "courier_name")):
+        raise ValueError("Armada kiriman ini mengikuti perjalanannya. Ganti lewat perjalanan itu supaya semua kirimannya ikut.")
     upd: Dict[str, Any] = {}
     for k, v in patch.items():
         if k not in UPDATABLE or v is None:
@@ -531,7 +552,7 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     if not upd:
         raise ValueError("Tidak ada perubahan.")
     if upd.get("vehicle_id") and upd["vehicle_id"] != doc.get("vehicle_id"):
-        v = await fleet.assert_assignable(upd["vehicle_id"], doc.get("entity_id", ""))
+        v = await kendaraan_service.boleh_dipakai(upd["vehicle_id"], doc.get("perjalanan_id") or "", "" if doc.get("perjalanan_id") else doc.get("entity_id", ""))
         upd["vehicle_plate"] = v["plate"]
     if upd.get("driver_user_id") and upd["driver_user_id"] != doc.get("driver_user_id"):
         await _assert_driver_valid(upd["driver_user_id"], doc.get("entity_id", ""))
@@ -643,9 +664,10 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         if doc.get("mode") == "own_fleet" and not (doc.get("vehicle_plate") and doc.get("driver_name")):
             raise ValueError("Isi PLAT KENDARAAN & NAMA SOPIR sebelum berangkat.")
         if doc.get("mode") == "own_fleet":
+            pj = doc.get("perjalanan_id") or ""
             if doc.get("vehicle_id"):
-                await fleet.assert_assignable(doc["vehicle_id"], doc.get("entity_id", ""))
-            await _assert_driver_free(doc.get("driver_user_id", ""), delivery_id)
+                await kendaraan_service.boleh_dipakai(doc["vehicle_id"], pj, "" if pj else doc.get("entity_id", ""))
+            await _assert_driver_free(doc.get("driver_user_id", ""), delivery_id, pj)
         upd["departed_at"] = now_iso()
     elif to == "delivered":
         # L-4 — satu pesan lengkap: sebut SEMUA yang kurang.
@@ -689,11 +711,16 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
     if to in ("in_transit", "delivered", "completed"):
         await _close_gate_sessions(doc, "shipment_departed" if to == "in_transit" else f"shipment_{to}")
     # Armada: kendaraan otomatis 'dalam perjalanan' saat berangkat, dilepas saat tiba/gagal/selesai.
+    # G4-A — satu perjalanan = satu pemakaian kendaraan: dilepas sesudah tidak ada lagi kirimannya di jalan.
+    from services import perjalanan_service
+    pj = doc.get("perjalanan_id") or ""
     if doc.get("vehicle_id"):
         if to == "in_transit":
-            await fleet.mark_on_trip(doc["vehicle_id"], delivery_id)
-        elif to in ("delivered", "failed", "completed", "prepared"):
-            await fleet.release(doc["vehicle_id"], delivery_id)
+            await fleet.mark_on_trip(doc["vehicle_id"], pj or delivery_id)
+        elif to in ("delivered", "failed", "completed", "prepared") and not (pj and await perjalanan_service.masih_di_jalan(pj)):
+            await fleet.release(doc["vehicle_id"], pj or delivery_id)
+    if pj and to in ("delivered", "failed", "completed"):
+        await perjalanan_service.segarkan(pj)
     if to in ("delivered", "failed"):
         await _notify_sales(doc, to, note, actor_name)
     if to in ("delivered", "completed"):
@@ -771,6 +798,79 @@ async def _notify_sales(doc: Dict[str, Any], to: str, note: str, actor_name: str
             link="orders", ref=f"{doc.get('id')}:{to}")
     except Exception as exc:  # noqa: BLE001
         print(f"[logistics] notifikasi {to} gagal: {exc}")
+
+
+async def ikut_rencana(delivery_id: str, shipment_ids: List[str], r: Dict[str, Any], tujuan: Dict[str, Any],
+                       actor: Dict[str, Any]) -> None:
+    """G4-A — kiriman yang diputuskan ulang logistik (alamat, tanggal, kirim ↔ ambil): pengirimannya mengikuti. Hanya yang
+    belum berangkat. Pengiriman gabungan tetap jalan untuk kiriman lain; yang berubah cara dikeluarkan darinya."""
+    doc = await _get(delivery_id)
+    if doc["status"] not in ("prepared", "loaded", "failed"):
+        return
+    ambil, dulu = r["cara"] == "ambil", doc.get("mode") == "self_pickup"
+    if doc["status"] == "loaded" and ambil != dulu:
+        raise ValueError(f"{doc['number']} sudah dimuat. Turunkan dulu barangnya (kembalikan ke Disiapkan), baru ganti caranya.")
+    if ambil != dulu and set(doc.get("shipment_ids") or []) - set(shipment_ids):
+        await keluarkan_sj(delivery_id, shipment_ids, actor, "cara kirimnya diganti")
+        return   # surat jalannya kembali ke daftar "belum diangkut" dengan cara yang baru
+    alamat = _addr_text(tujuan)
+    upd: Dict[str, Any] = {"updated_at": now_iso(), "fulfillment_method": r["cara"]}
+    if ambil:
+        upd.update({"mode": "self_pickup", "destination": "", "pickup_date": r["tanggal"], "eta": r["tanggal"],
+                    **({} if dulu else {"pickup_code": _gen_pickup_code(), "pickup_attempts": 0}),
+                    **{k: "" for k in ("vehicle_id", "vehicle_plate", "driver_name", "driver_user_id", "courier_name", "ekspedisi_id",
+                                       "service_level", "tracking_no", "perjalanan_id")}})
+    else:
+        upd.update({"receiver_name_hint": tujuan.get("recipient_name") or doc.get("receiver_name_hint", ""),
+                    "receiver_phone": tujuan.get("phone") or doc.get("receiver_phone", "")})
+        if not doc.get("is_multi_order"):
+            upd["destination"] = alamat
+        if r["tanggal"]:
+            upd["eta"] = r["tanggal"]
+        if dulu:
+            k = r.get("kurir") or {}
+            upd.update({"mode": "own_fleet" if k.get("jenis") == "armada" else "expedition", "pickup_code": "", "pickup_date": "",
+                        "courier_name": k.get("ekspedisi_nama") or ("Kurir pelanggan" if k.get("jenis") == "kurir_pelanggan" else ""),
+                        "ekspedisi_id": k.get("ekspedisi_id") or "", "service_level": k.get("layanan") or ""})
+    if ambil != dulu and doc["status"] == "failed":
+        upd.update({"status": "prepared", "fail_reason": ""})
+    orders = [{**o, "destination": "" if ambil else alamat} if set(o.get("shipment_ids") or []) & set(shipment_ids) else o
+              for o in doc.get("orders") or []]
+    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": doc["status"]}, {
+        "$set": {**upd, "orders": orders}, "$push": {"timeline": _event("updated", actor.get("name", ""), "Mengikuti rencana kirim yang baru")}})
+    if not res.modified_count:
+        raise ValueError("Status pengiriman baru saja berubah. Muat ulang layar.")
+    if "mode" in upd:
+        await db.shipments.update_many({"logistics_id": delivery_id}, {"$set": {"logistics_mode": upd["mode"],
+                                                                                "logistics_status": upd.get("status", doc["status"])}})
+
+
+async def keluarkan_sj(delivery_id: str, shipment_ids: List[str], actor: Dict[str, Any], sebab: str) -> None:
+    """Cabut surat jalan dari pengiriman yang belum berangkat; pengiriman yang jadi kosong dibatalkan. Aman diulang."""
+    doc = await db[COLL].find_one({"id": delivery_id}, {"_id": 0})
+    if not doc or doc["status"] not in ("prepared", "loaded", "failed", "cancelled"):
+        raise ValueError("Pengirimannya sudah berangkat, jadi surat jalannya tidak bisa dikeluarkan.")
+    sisa = [s for s in doc.get("shipment_ids") or [] if s not in set(shipment_ids)]
+    nomor = {s["id"]: s.get("shipment_no", "") async for s in db.shipments.find({"id": {"$in": doc.get("shipment_ids") or []}},
+                                                                                {"_id": 0, "id": 1, "shipment_no": 1})}
+    orders = []
+    for o in doc.get("orders") or []:
+        ids = [s for s in o.get("shipment_ids") or [] if s in sisa]
+        if ids:
+            orders.append({**o, "shipment_ids": ids, "shipment_nos": list(dict.fromkeys(nomor.get(s, "") for s in ids))})
+    upd: Dict[str, Any] = {"shipment_ids": sisa, "shipment_nos": list(dict.fromkeys(nomor.get(s, "") for s in sisa)),
+                           "orders": orders, "updated_at": now_iso()}
+    if orders:
+        upd.update({"order_ids": [o["order_id"] for o in orders], "order_id": orders[0]["order_id"],
+                    "is_multi_order": len(orders) > 1, "order_number": ", ".join(o.get("order_number", "") for o in orders),
+                    "customer_name": "; ".join(dict.fromkeys(o.get("customer_name", "") for o in orders))})
+    if not sisa:
+        upd["status"] = "cancelled"
+    if doc["status"] != "cancelled":
+        await pintu_status.tulis(COLL, {"id": delivery_id, "status": doc["status"]}, {
+            "$set": upd, "$push": {"timeline": _event("shipment_removed", actor.get("name", ""), sebab)}})
+    await db.shipments.update_many({"id": {"$in": shipment_ids}, "logistics_id": delivery_id}, {"$set": {
+        "logistics_id": None, "logistics_number": None, "logistics_status": None, "logistics_mode": None}})
 
 
 async def set_my_route(ids: List[str], actor_id: str) -> int:

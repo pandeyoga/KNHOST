@@ -87,7 +87,7 @@ async def receiving_discrepancy(ids: List[str], p: Period) -> List[Dict[str, Any
 
 
 async def dispatch_speed(ids: List[str], p: Period) -> List[Dict[str, Any]]:
-    ships = await db.shipments.find({"entity_id": {"$in": ids}, "created_at": p.mongo_range()},
+    ships = await db.shipments.find({"entity_id": {"$in": ids}, "created_at": p.mongo_range(), "status": {"$nin": ["cancelled", "void"]}},
                                     {"_id": 0, "order_id": 1, "warehouse_name": 1, "created_at": 1}).to_list(5000)
     so = {o["id"]: o.get("created_at") async for o in db.sales_orders.find(
         {"id": {"$in": list({s.get("order_id") for s in ships})}}, {"_id": 0, "id": 1, "created_at": 1})}

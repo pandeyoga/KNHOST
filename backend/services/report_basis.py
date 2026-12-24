@@ -151,7 +151,8 @@ async def _jurnal_pendapatan(order_ids: List[str]) -> Dict[str, List[Dict[str, A
         ids = order_ids[i:i + KELOMPOK]
         async for je in db.journal_entries.find(
                 {"status": {"$ne": "void"}, "$or": [
-                    {"source_type": {"$in": ["shipment_revenue", "amendment_debit_note"]}, "ref.order_id": {"$in": ids}},
+                    {"source_type": "shipment_revenue", "reversed": {"$ne": True}, "ref.order_id": {"$in": ids}},   # G4-A
+                    {"source_type": "amendment_debit_note", "reversed": {"$ne": True}, "ref.order_id": {"$in": ids}},
                     {"source_type": "sales_order", "source_id": {"$in": ids}}]}, proj):
             oid = je.get("source_id") if je.get("source_type") == "sales_order" else (je.get("ref") or {}).get("order_id")
             if oid:

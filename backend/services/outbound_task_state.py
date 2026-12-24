@@ -110,6 +110,8 @@ async def transition(task_id: str, action: str, to_status: Optional[str], *, act
     if to_status is not None and to_status not in spec["to"]:
         raise ValueError(f"Transisi tidak terdaftar: {action} → {to_status}")
     flt: Dict[str, Any] = {"id": task_id, "flow_type": "outbound", "status": {"$in": list(frm)}, **(extra_filter or {})}
+    if action in ("scan_pick", "advance"):   # G4-A — kiriman yang sedang diubah sales tidak mulai diambil di tengahnya
+        flt["rencana_ditahan"] = {"$not": {"$gt": now_iso()}}
     upd: Dict[str, Any] = {"$set": {**(set_fields or {}), "updated_at": now_iso()}}
     pushes = dict(push or {})
     if to_status is not None:

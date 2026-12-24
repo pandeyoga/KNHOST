@@ -91,7 +91,8 @@ async def hambatan(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return sebab("tidak_berjalan", "Pesanan ini tidak bisa diubah pada tahapnya yang sekarang. Muat ulang lalu periksa.")
     if await db.journal_entries.find_one(
             {"status": {"$ne": "void"}, "$or": [{"source_type": "sales_order", "source_id": order["id"]},
-                                                {"source_type": "shipment_revenue", "ref.order_id": order["id"]}]},
+                                                {"source_type": "shipment_revenue", "reversed": {"$ne": True},
+                                                 "ref.order_id": order["id"]}]},
             {"_id": 0, "id": 1}):
         return sebab("sudah_dibukukan", "Penjualan pesanan ini sudah masuk pembukuan, jadi barang dan jumlahnya tidak bisa "
                                         "diubah. " + PESAN_DISIAPKAN.split(". ", 1)[1], SARAN, True)

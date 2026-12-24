@@ -625,6 +625,8 @@ async def dispatch_outbound(task_id: str, request: Request, ship_qty: float = No
     # FASE R4 — Final Loading Check menjaga pintu dispatch (selisih = blokir).
     from services import loading_check_service as lc
     await lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"))
+    from services import terbit_sj   # G4-A — yang sudah masuk perjalanan diterbitkan utuh per armada
+    await terbit_sj.tolak_per_tugas(task)
 
     updated_task, shipment = await dispatch_task(task, ship_qty, actor["name"])
 

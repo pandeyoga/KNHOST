@@ -90,7 +90,7 @@ async def logistics_history(request: Request, entity_id: Optional[str] = Query(N
 async def fleet_availability(request: Request, entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return await fleet.availability(await _cakupan(fleet.COLL, ctx, entity_id), _pt_sopir(ctx, entity_id))
+    return await fleet.availability(await _cakupan(fleet.COLL, ctx, entity_id), _pt_sopir(ctx, entity_id), await _cakupan("vehicles", ctx, entity_id))
 
 
 @router.get("/fleet/vehicles")

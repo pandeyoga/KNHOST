@@ -359,7 +359,7 @@ async def post_split_values(ret: Dict[str, Any], ctl_id: str, actor: Dict[str, A
 async def _orig_shipment(ret: Dict[str, Any], roll_id: str) -> Dict[str, Any]:
     root = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "root_roll_id": 1, "parent_roll_id": 1})
     ids = [x for x in {roll_id, (root or {}).get("root_roll_id"), (root or {}).get("parent_roll_id")} if x]
-    return await db.shipments.find_one({"order_id": ret.get("order_id"), "rolls.roll_id": {"$in": ids}},
+    return await db.shipments.find_one({"order_id": ret.get("order_id"), "rolls.roll_id": {"$in": ids}, "status": {"$ne": "cancelled"}},
                                        {"_id": 0, "id": 1, "shipment_no": 1}) or {}
 
 

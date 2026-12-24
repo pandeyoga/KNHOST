@@ -44,6 +44,10 @@ SCOPE_FIELD: Dict[str, Optional[str]] = {
     "putaway_orders": "owner_entity_id",
     "material_reservations": "owner_entity_id",   # FIX-9 — cadangan bahan makloon mengikuti pemilik roll
     "warehouse_sites": SHARED,
+    # G4-A — master ekspedisi dipakai semua PT; satu perjalanan (truk) boleh membawa kiriman beberapa PT sekaligus, jadi PT-nya
+    # daftar (`entity_ids`), diperiksa di pintunya (`routers/logistik_rencana.py`).
+    "ekspedisi": SHARED,
+    "perjalanan_kirim": SHARED,
     # FASE R6 — log keamanan lintas entitas (insiden gate & cycle count)
     "rfid_incidents": SHARED,
     "rfid_cycle_counts": SHARED,
@@ -169,6 +173,7 @@ SCOPED_COLLECTIONS = {
     "hr_leave_requests", "hr_leave_balances", "hr_overtime",
     "hr_kpi", "design_gallery",
     "logistics_deliveries",   # FB-02 — pengiriman logistik (foto muat/POD, posisi)
+    "biaya_kirim",            # G4-A — ongkos kirim nyata, satu catatan per PT per perjalanan
     "fleet_vehicles",         # Armada internal (master kendaraan per badan usaha)
     "tax_pph_records",
     "tax_period_locks",               # PK-40 — kunci masa pajak per PT (dilaporkan / dibuka lagi)

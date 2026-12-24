@@ -321,7 +321,7 @@ async def is_issued(order: Dict[str, Any]) -> Tuple[bool, str]:
     # L02 LN-022-T03 — pendapatan sudah dijurnal (per pesanan / per surat jalan) = sudah terbit.
     je = await db.journal_entries.find_one(
         {"status": {"$ne": "void"}, "$or": [{"source_type": "sales_order", "source_id": order["id"]},
-                                             {"source_type": "shipment_revenue", "ref.order_id": order["id"]}]},
+                                             {"source_type": "shipment_revenue", "reversed": {"$ne": True}, "ref.order_id": order["id"]}]},
         {"_id": 0, "id": 1})
     if je:
         return True, "pendapatan pesanan sudah dijurnal"

@@ -748,7 +748,7 @@ async def layer_shipment_invariants(db):
     print(f"\n{C}{B}L4-SHIP — Invarian Shipment & Status SO (Sub-fase 1.8){X}")
     EPS = 0.5
     tasks = await db.wms_tasks.find({"flow_type": "outbound"}, {"_id": 0}).to_list(20000)
-    shipments = await db.shipments.find({}, {"_id": 0}).to_list(20000)
+    shipments = await db.shipments.find({"status": {"$nin": ["cancelled", "void"]}}, {"_id": 0}).to_list(20000)
     orders = {o["id"]: o for o in await db.sales_orders.find({}, {"_id": 0}).to_list(20000)}
 
     # SHIP-1: 0 <= shipped_qty <= quantity per task
@@ -3519,7 +3519,7 @@ async def layer_payment_penalty_invariants(db):
 
     # ── INV-PAY-05 (CR-T2, WARN) — pesanan berjurnal pendapatan tanpa jadwal tagihan tersimpan ──────────────────
     berjurnal = set(await db.journal_entries.distinct("ref.order_id", {
-        "status": {"$ne": "void"}, "source_type": "shipment_revenue"}))
+        "status": {"$ne": "void"}, "source_type": "shipment_revenue", "reversed": {"$ne": True}}))
     berjurnal |= set(await db.journal_entries.distinct("source_id", {"status": {"$ne": "void"},
                                                                      "source_type": "sales_order"}))
     berjadwal = set(await db[plans.COLL].distinct("doc_id", {"status": {"$ne": "void"}}))

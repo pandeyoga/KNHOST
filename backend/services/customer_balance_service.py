@@ -161,12 +161,12 @@ async def sidik(customer_id: str, entity_id: str) -> str:
     for i in range(0, len(ids), rb.KELOMPOK):
         grup = ids[i:i + rb.KELOMPOK]
         nj += await db.journal_entries.count_documents({"status": {"$ne": "void"}, "$or": [
-            {"source_type": {"$in": list(_JURNAL_PESANAN)}, "ref.order_id": {"$in": grup}},
+            {"source_type": {"$in": list(_JURNAL_PESANAN)}, "reversed": {"$ne": True}, "ref.order_id": {"$in": grup}},
             {"source_type": "sales_order", "source_id": {"$in": grup}}]})
     # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
     nsj, sj_akhir = 0, ""
     for i in range(0, len(ids), rb.KELOMPOK):
-        saring = {"order_id": {"$in": ids[i:i + rb.KELOMPOK]}}
+        saring = {"order_id": {"$in": ids[i:i + rb.KELOMPOK]}, "status": {"$nin": ["cancelled", "void"]}}
         nsj += await db.shipments.count_documents(saring)
         async for s in db.shipments.find(saring, {"_id": 0, "created_at": 1}).sort("created_at", -1).limit(1):
             sj_akhir = max(sj_akhir, str(s.get("created_at") or ""))

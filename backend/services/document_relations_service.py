@@ -115,7 +115,7 @@ async def _sales_order_stages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
         "docs": [_node(
             type="shipment", id=s["id"], number=s.get("shipment_no"),
             title=f"{s.get('product_name') or s.get('sku') or 'Item'} · {s.get('warehouse_name') or ''}".strip(" ·"),
-            status="parsial" if s.get("is_partial") else (s.get("status") or "shipped"),
+            status="cancelled" if s.get("status") == "cancelled" else "parsial" if s.get("is_partial") else (s.get("status") or "shipped"),   # G4-A
             date=s.get("created_at"),
             meta=f"{s.get('qty')} {s.get('unit') or ''}".strip(),
             link=_link("shipment", s, kind="url", doc_url=f"/shipments/{s['id']}/surat-jalan"),

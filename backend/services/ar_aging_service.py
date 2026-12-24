@@ -258,7 +258,8 @@ async def recognized_by_order(order_ids: List[str]) -> Dict[str, float]:
             {"status": {"$ne": "void"}, "$or": [
                 {"source_type": "sales_order", "source_id": {"$in": order_ids}},
                 # PK-32 — tagihan tambahan nota debit yang sudah dijurnal (Dr 1-1200) ikut piutang ledger
-                {"source_type": {"$in": ["shipment_revenue", "amendment_debit_note"]}, "ref.order_id": {"$in": order_ids}}]},
+                {"source_type": "amendment_debit_note", "reversed": {"$ne": True}, "ref.order_id": {"$in": order_ids}},
+                {"source_type": "shipment_revenue", "reversed": {"$ne": True}, "ref.order_id": {"$in": order_ids}}]},   # G4-A
             {"_id": 0, "source_type": 1, "source_id": 1, "ref": 1, "lines": 1}):
         oid = je["source_id"] if je["source_type"] == "sales_order" else (je.get("ref") or {}).get("order_id")
         amt = sum(float(l.get("debit") or 0) for l in je.get("lines") or []

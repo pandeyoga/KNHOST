@@ -33,6 +33,7 @@ HEADER_LABEL = {"shipping_address_id": "Alamat kirim", "fulfillment_method": "Ca
                 "payment_term_code": "Termin bayar", "payment_method_code": "Cara bayar",
                 "receiving_account_id": "Rekening tujuan", "notes": "Catatan"}
 LABEL_CARA = {"kirim": "Dikirim", "ambil": "Ambil sendiri"}
+KIRIM_FIELDS = ("shipping_address_id", "fulfillment_method", "delivery_date", "pickup_date", "fulfillment_site_id")
 #: PM-T2 — dua field yang diperiksa BERSAMA (`payment_code_service.resolve_destination`, langkah 2–4 spesifikasi).
 BAYAR_FIELDS = ("payment_method_code", "receiving_account_id")
 PRICE_FIELDS = ("price", "discount_percent")
@@ -104,6 +105,10 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
     patch: Dict[str, Any] = {}
     diff: List[Dict[str, Any]] = []
     loosened = False
+    from services import rencana_kirim as _rk
+    if _rk.dipecah(order) and any(header.get(f) is not None and str(header[f]).strip() != str(order.get(f) or "")
+                                  for f in KIRIM_FIELDS):   # G4-A — tiap kiriman punya alamat dan tanggalnya sendiri
+        raise OverrideError("Pesanan ini dibagi menjadi beberapa kiriman. Ubah alamat, cara, atau tanggalnya di bagian Kiriman.")
     for f, label in HEADER_LABEL.items():
         if header.get(f) is None or f in BAYAR_FIELDS:
             continue
@@ -333,15 +338,20 @@ async def _regen_tasks(order_id: str, actor_name: str) -> None:
     tidak disentuh (override tidak berlaku untuk pesanan sample)."""
     from services.fulfillment_status import create_outbound_tasks_for_order
     from services import outbound_task_state as _ots
+    from services import rencana_tugas as _rt   # G4-A — alokasi dibagi per kiriman lebih dulu
+    await _rt.bagi(order_id)
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "allocations": 1})
+    mulai = await _rt.alokasi_mulai(order_id)   # kiriman lain pesanan ini yang sudah dikerjakan gudang tetap
     allocs: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     for a in (order or {}).get("allocations") or []:
-        if a.get("source") != "sample_cut":
+        if a.get("source") != "sample_cut" and a.get("id") not in mulai:
             allocs.setdefault((a["product_id"], a["warehouse_id"]), []).append(a)
     tasks = await db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound",
                                      "task_subtype": {"$ne": "sample_cut"},
                                      "status": {"$in": ["created", "scheduled"]}}, {"_id": 0}).to_list(500)
-    for t in tasks:
+    tasks = [t for t in tasks if t.get("allocation_id") not in mulai]
+    masih = {a.get("id") for bucket in allocs.values() for a in bucket}
+    for t in sorted(tasks, key=lambda x: x.get("allocation_id") not in masih):   # yang alokasinya masih ada dilayani dulu
         key = (t.get("product_id"), t.get("warehouse_id"))
         bucket = allocs.get(key) or []
         same = next((x for x in bucket if x.get("id") == t.get("allocation_id")), None)
@@ -362,6 +372,7 @@ async def _regen_tasks(order_id: str, actor_name: str) -> None:
     new_ids = {a.get("id") for bucket in allocs.values() for a in bucket if a.get("id")}
     if new_ids:
         await create_outbound_tasks_for_order(order_id, actor_name, only_alloc_ids=new_ids)
+    await _rt.selaraskan_tugas(order_id, actor_name)
 
 
 async def _barang_baru(order: Dict[str, Any], qty_plan: Dict[str, Any], adds: List[Dict[str, Any]],
@@ -611,6 +622,9 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
                                              actor.get("name", ""))
     if line_touch and order["status"] == "confirmed":
         await _regen_tasks(order_id, actor.get("name", ""))
+    elif order["status"] == "confirmed" and any(f in hdr_patch for f in KIRIM_FIELDS):
+        from services import rencana_tugas as _rt   # G4-A — cara & tanggal ambil baru sampai ke tugas gudang
+        await _rt.selaraskan_tugas(order_id, actor.get("name", ""))
     await _sesudah_ubah(order, actor)
     return {"order": safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})), "changes": diff,
             "city_impact": dampak}
