@@ -461,11 +461,26 @@ async def saldo_akun_sen(key: str, entity_ids: Optional[List[str]], per: Any = N
             match["entity_id"] = eid
         if per not in (None, ""):
             match["date"] = {"$lte": f"{tanggal_buku(per)}T23:59:59.999999"}
-        pipe = [{"$match": match}, {"$unwind": "$lines"}, {"$match": {"lines.account_code": {"$in": codes}}},
-                {"$group": {"_id": {"d": "$lines.debit", "c": "$lines.credit"}, "n": {"$sum": 1}}}]
+        # G5-D — dijumlah di database sebagai sen bulat; hanya nominal yang jatuh tepat di tengah dua sen (atau bukan angka)
+        # yang dikirim untuk dibulatkan `to_cents`. Dulu setiap nominal berbeda dikirim (61.000 baris di data besar).
+        d, c = {"$ifNull": ["$lines.debit", 0]}, {"$ifNull": ["$lines.credit", 0]}
+        pasti = [{"$isNumber": "$d"}, {"$isNumber": "$c"}]
+        sen = {}
+        for n in ("d", "c"):
+            kali = {"$multiply": [f"${n}", 100]}
+            sen[n] = {"$floor": {"$add": [kali, 0.5]}}
+            pasti.append({"$lt": [{"$abs": {"$subtract": [kali, sen[n]]}}, 0.49]})
+        pipe = [{"$match": match}, {"$project": {"_id": 0, "lines.account_code": 1, "lines.debit": 1, "lines.credit": 1}},
+                {"$unwind": "$lines"}, {"$match": {"lines.account_code": {"$in": codes}}},
+                {"$project": {"d": d, "c": c}}, {"$addFields": {"pasti": {"$and": pasti}}},
+                {"$group": {"_id": {n: {"$cond": ["$pasti", None, f"${n}"]} for n in ("d", "c")}, "n": {"$sum": 1},
+                            "sen": {"$sum": {"$cond": ["$pasti", {"$subtract": [sen["d"], sen["c"]]}, 0]}}}}]
         async for g in db.journal_entries.aggregate(pipe):
             k = g.get("_id") or {}
-            total += int(g.get("n") or 0) * (to_cents(float(k.get("d") or 0)) - to_cents(float(k.get("c") or 0)))
+            if k.get("d") is None and k.get("c") is None:
+                total += int(round(g.get("sen") or 0))
+            else:
+                total += int(g.get("n") or 0) * (to_cents(float(k.get("d") or 0)) - to_cents(float(k.get("c") or 0)))
     return -total if kredit else total
 
 

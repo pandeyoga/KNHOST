@@ -31,9 +31,9 @@ async def _lines() -> Dict[str, Dict[str, Any]]:
 async def preview(scope_filter: Dict[str, Any]) -> Dict[str, Any]:
     lines = await _lines()
     prods = await db.products.find(scope_filter, {"_id": 0, "id": 1, "sku": 1, "name": 1, "status": 1,
-                                                  **{k: 1 for k in CANON_KEY}}).to_list(5000)
+                                                  **{k: 1 for k in CANON_KEY}}).to_list(None)
     templates = {t["id"]: t for t in await db.product_templates.find(
-        {}, {"_id": 0, "id": 1, "fabric_type": 1, "stage": 1, "line_code": 1}).to_list(5000)}
+        {}, {"_id": 0, "id": 1, "fabric_type": 1, "stage": 1, "line_code": 1}).to_list(None)}
     missing, noncanon, proposals, conflicts = [], [], [], []
     for p in prods:
         tpl = templates.get(p.get("template_id") or "") or {}

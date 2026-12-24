@@ -24,6 +24,7 @@ from fastapi.responses import Response
 
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_list_scope
+from pagination import envelope, get_page_params, is_paged
 from schemas_customer_price import (CustomerPriceCreate, CustomerPriceImportIn,
                                     CustomerPricePatch)
 from services import customer_price_service as svc
@@ -31,6 +32,7 @@ from services import owner_scope   # G1-E — harga toko hanya untuk pemegang to
 from services import price_guard_service as guard
 
 router = APIRouter(prefix="/api")
+BATAS_TANPA_HALAMAN = 1000
 
 
 def _eid(entity_id: Optional[str], ctx) -> str:
@@ -45,16 +47,26 @@ def _assert_entity(eid: str, ctx) -> None:
 @router.get("/customer-prices")
 async def customer_price_grid(request: Request, customer_id: str = Query(...),
                               entity_id: Optional[str] = Query(None),
-                              search: str = "") -> Dict[str, Any]:
+                              search: str = "", only_with_price: bool = False) -> Dict[str, Any]:
+    """G5-D — `page`/`page_size` = satu halaman (`items`, `total`); tanpa keduanya paling banyak `BATAS_TANPA_HALAMAN`
+    baris pada `rows` + tanda `truncated`. Hitungan di atas daftar selalu atas semua barang yang cocok."""
     actor = await require_permission(request, "pricelist", "view")
     await owner_scope.pagari_pelanggan(actor, customer_id)
     ctx = await entity_ctx(request)
     eid = _eid(entity_id, ctx)
     _assert_entity(eid, ctx)
+    page, size, q, _ = get_page_params(request)
+    paged = is_paged(request)
+    skip, limit = ((page - 1) * size, size) if paged else (0, BATAS_TANPA_HALAMAN)
     try:
-        return await svc.grid(eid, customer_id, search=search)
+        out = await svc.grid(eid, customer_id, search=search or q, actor=actor, hanya_berharga=only_with_price,
+                             skip=skip, limit=limit)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if paged:
+        rows = out.pop("rows")
+        return {**out, **envelope(rows, out["total"], page, size)}
+    return {**out, "truncated": out["total"] > len(out["rows"])}
 
 
 @router.get("/customer-prices/records")

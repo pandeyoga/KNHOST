@@ -146,12 +146,17 @@ async def base_fabric_passed(template_id: str) -> bool:
 
 async def passed_base_fabrics() -> List[Dict[str, Any]]:
     """Daftar induk woven/knit yang boleh jadi kain dasar proofing (untuk pemilih di form)."""
-    out = []
-    async for t in db.product_templates.find({"status": "active"}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1,
-                                                                     "fabric_type": 1, "stage": 1}):
-        if await base_fabric_passed(t["id"]):
-            out.append(t)
-    return out
+    # G5-D — aturan sama dengan `base_fabric_passed`, dibaca sekaligus (dulu satu sampai tiga kueri per induk).
+    lolos = {r["_id"] for r in await db.products.aggregate([
+        {"$match": {"template_id": {"$nin": [None, ""]}, "lifecycle": {"$in": ["disetujui", "produksi"]}}},
+        {"$group": {"_id": "$template_id"}}]).to_list(None)}
+    acc = {s.get("spec_id") async for s in db.md_samples.find(
+        {"sample_types": {"$in": ["handfeel", "labdip"]}, "$or": [{"status": "decided"}, {"rounds.result": "acc"}]},
+        {"_id": 0, "spec_id": 1})} - {None, ""}
+    if acc:
+        lolos |= {s.get("template_id") async for s in db.md_specs.find({"id": {"$in": sorted(acc)}}, {"_id": 0, "template_id": 1})}
+    return [t async for t in db.product_templates.find(
+        {"status": "active"}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "fabric_type": 1, "stage": 1}) if t["id"] in lolos]
 
 
 async def assert_design_usable(design_id: str, *, for_send: bool) -> None:

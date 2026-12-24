@@ -4,7 +4,7 @@
  * punya titik warna. Nama yang hanya nomor ("14") dicocokkan per artikel, karena nomor yang sama di artikel lain adalah
  * warna lain. Data barang sendiri tidak diubah, jadi pilihan ini bisa dilepas kapan saja.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Button from "../../components/Button";
 import ListToolbar from "../../components/ListToolbar";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -14,18 +14,22 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import TitikWarna from "../../components/TitikWarna";
 import axios, { API } from "../../services/apiClient";
-import usePagedRows from "../../hooks/usePagedRows";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import { usePagedList } from "../../hooks/usePagedList";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 
 const TAMPIL = [{ key: "belum", label: "Belum cocok" }, { key: "cocok", label: "Sudah cocok" }];
 const SUMBER = { barang: "Diisi di barangnya", pustaka: "Kode warna barang", dicocokkan: "Dicocokkan", nama: "Nama sama dengan pustaka" };
 
+const KOLOM_UNDUH = [
+  { key: "nama", header: "Warna di barang" }, { key: "artikel_nama", header: "Artikel" }, { key: "jumlah_barang", header: "Jumlah barang", type: "int" },
+  { header: "Saran dari pustaka", get: (x) => (x.saran || []).map((s) => s.nama).join(", ") },
+  { header: "Warna pustaka", get: (x) => x.warna?.nama || x.warna?.name || "" }, { header: "Asal padanan", get: (x) => SUMBER[x.sumber] || "" },
+];
+
 export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas }) {
   const [tampil, setTampil] = useState("belum");
-  const [data, setData] = useState({ items: [], ringkas: null });
-  const [memuat, setMemuat] = useState(true);
-  const [galat, setGalat] = useState("");
   const [cari, setCari] = useState("");
   const [sibuk, setSibuk] = useState("");
   const [gagal, setGagal] = useState("");
@@ -33,18 +37,11 @@ export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas }) {
   const lapor = useRef(onRingkas);
   lapor.current = onRingkas;
 
-  const muat = useCallback(() => {
-    setMemuat(true); setGalat("");
-    return axios.get(`${API}/color-library/pencocokan`, { params: { tampil } }).then((r) => { setData(r.data); lapor.current?.(r.data.ringkas); })
-      .catch((e) => setGalat(apiErrorText(e, "Daftar warna tidak bisa dimuat."))).finally(() => setMemuat(false));
-  }, [tampil]);
-  useEffect(() => { muat(); }, [muat]);
-
-  const rows = useMemo(() => {
-    const s = cari.trim().toLowerCase();
-    return s ? data.items.filter((x) => `${x.nama} ${x.artikel_nama || ""} ${x.contoh.join(" ")}`.toLowerCase().includes(s)) : data.items;
-  }, [data.items, cari]);
-  const { pageRows, pager } = usePagedRows(rows, { pageSize: 25, testId: "cocok-halaman" });
+  // G5-D — sehalaman demi sehalaman dari server (di data besar ada belasan ribu nama warna).
+  const daftar = usePagedList("/color-library/pencocokan", { pageSize: 25, search: cari, params: { tampil } });
+  const muat = () => daftar.refresh({ quiet: true });
+  const ringkas = daftar.raw?.ringkas || null;
+  useEffect(() => { if (ringkas) lapor.current?.(ringkas); }, [ringkas]);
 
   const simpan = async (x, warna) => {
     setSibuk(x.kunci); setGagal("");
@@ -74,12 +71,14 @@ export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas }) {
 
   return (
     <div className="space-y-3 p-3" data-testid="cocokkan-warna">
-      <ListToolbar testId="cocok-bilah" count={data.ringkas ? `${data.ringkas.belum} belum cocok, ${data.ringkas.cocok} sudah` : ""}>
+      <ListToolbar testId="cocok-bilah" count={ringkas ? `${ringkas.belum} belum cocok, ${ringkas.cocok} sudah` : ""}>
         <SearchInput value={cari} onChange={setCari} placeholder="Cari nama warna atau barang" testId="cocok-cari" />
         <FilterSelect value={tampil} onChange={setTampil} ariaLabel="Tampilkan" options={TAMPIL} testId="cocok-tampil" />
       </ListToolbar>
       <ErrorNotice message={gagal} onDismiss={() => setGagal("")} testId="cocok-gagal" />
-      <ResponsiveTable testId="cocok" columns={kolom} rows={pageRows} footer={pager} rowKey="kunci" what="warna" loading={memuat} error={galat} onRetry={muat}
+      <ResponsiveTable testId="cocok" columns={kolom} rows={daftar.items} rowKey="kunci" what="warna" loading={daftar.loading} error={daftar.error} onRetry={() => daftar.refresh()}
+        footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="warna" testId="cocok-halaman"
+          exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "cocokkan-warna" }} />}
         filtered={Boolean(cari)} onReset={() => setCari("")}
         empty={cari ? "Tidak ada nama warna yang sesuai pencarian." : tampil === "belum" ? "Semua warna barang sudah punya padanan di Pustaka Warna." : "Belum ada warna yang cocok."}
         actions={bolehUbah ? (x) => (tampil === "belum" ? lain(x) : x.sumber === "dicocokkan"

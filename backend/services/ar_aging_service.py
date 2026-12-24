@@ -63,7 +63,10 @@ async def get_ar_config(entity_id: Optional[str] = None,
     from services import penalty_service as _pen
     from services.config_resolver import resolve
     pol = await _pen.penalty_policy(entity_id or "", customer_id or "", plan, today=today, pt_cache=pt_cache)
-    buckets = await resolve("ar.aging_buckets", {"entity_id": pol.get("entity_id") or entity_id or ""})
+    eid = pol.get("entity_id") or entity_id or ""
+    buckets = (pt_cache or {}).get(("aging_buckets", eid)) or await resolve("ar.aging_buckets", {"entity_id": eid})
+    if pt_cache is not None:
+        pt_cache[("aging_buckets", eid)] = buckets   # G5-D — sekali per PT, bukan per pelanggan
     try:
         edges = sorted(int(float(x)) for x in (buckets["value"] or [30, 60, 90]))
     except (TypeError, ValueError):
@@ -415,6 +418,9 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
     for o in open_orders:
         h, pn = _hitung_pesanan(lines_by_order[o["id"]], None, None), penuh.setdefault(o.get("customer_id"), [0, 0])
         pn[0], pn[1] = pn[0] + h["_sen"].get("total", 0), max(pn[1], h["oldest_days"])
+    from services import credit_profile_service as _cps
+    kc = pt_cache["profil"] = _cps.cache_baru()   # KF-T7/CR-T1 — ambang & plafon bawaan sekali per PT; profil kredit satu kueri
+    await _cps.muat_profil(kc, [o.get("customer_id") for o in open_orders])
     if open_orders:
         # Nota denda nyata untuk seluruh pesanan pelanggan dalam SATU query.
         from services import penalty_service as penalties
@@ -469,9 +475,6 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
             _add_penalties(totals, pen)
 
     rows: List[Dict[str, Any]] = []
-    from services import credit_profile_service as _cps
-    kc = _cps.cache_baru()   # KF-T7/CR-T1 — ambang & plafon bawaan sekali per PT; profil kredit satu kueri
-    await _cps.muat_profil(kc, list(per_customer))
     for row in per_customer.values():
         _close(row, "outstanding")
         sisa, hari = penuh[row["customer_id"]]   # tanpa `sales_id` = baris itu sendiri

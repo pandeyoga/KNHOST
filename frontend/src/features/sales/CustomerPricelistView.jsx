@@ -11,13 +11,12 @@
  *
  * Sumber data: `/api/customer-prices/*`. Akses: admin/manager mengelola, sales melihat.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCircle2, Clock3, Download, RefreshCw, Search, ShoppingBag, Tag, Upload, Users, X,
 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
-import KNSelect from "../../components/KNSelect";
 import EntityBadge from "../../components/EntityBadge";
 import EntityRequiredNotice from "../../components/EntityRequiredNotice";
 import usePriceEntity from "./usePriceEntity";
@@ -29,8 +28,17 @@ import SetCustomerPriceModal from "./customerPricelist/SetCustomerPriceModal";
 import CustomerPriceHistoryModal from "./customerPricelist/CustomerPriceHistoryModal";
 import ImportCustomerPriceModal from "./customerPricelist/ImportCustomerPriceModal";
 
-import PagedRows from "@/components/PagedRows";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import { usePagedList } from "../../hooks/usePagedList";
 import { can } from "../../config/roles";
+import TokoPicker from "../crm/picker/TokoPicker";
+
+const KOLOM_UNDUH = [
+  { key: "sku", header: "SKU" }, { key: "product_name", header: "Produk" }, { key: "category", header: "Kategori" },
+  { key: "base_unit", header: "Satuan" }, { key: "global_price", header: "Harga umum", type: "num" },
+  { key: "entity_price", header: "Harga PT", type: "num" }, { key: "customer_price", header: "Harga pelanggan", type: "num" },
+  { key: "special_price", header: "Harga khusus", type: "num" }, { key: "effective_price", header: "Harga efektif", type: "num" },
+];
 
 export default function CustomerPricelistView({
   entities = [], selectedEntity, currentUser, onNavigate,
@@ -39,12 +47,10 @@ export default function CustomerPricelistView({
   // Fase 3 · P3 (D-14) — PT = PT di kepala aplikasi (pemilih lokal `cpl-entity-select` dihapus; dulu juga tidak
   // ikut berganti saat header diganti). Header "Semua" → kartu "Pilih badan usaha" yang mengganti header.
   const entityId = usePriceEntity(selectedEntity, entities);
-  const [customers, setCustomers] = useState([]);
-  const [customerId, setCustomerId] = useState("");
+  const [customer, setCustomer] = useState(null);   // G5-D — dicari di server; dulu hanya 500 pelanggan pertama
+  const customerId = customer?.id || "";
   const [search, setSearch] = useState("");
   const [onlyWithPrice, setOnlyWithPrice] = useState(false);
-  const [grid, setGrid] = useState(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [priceModal, setPriceModal] = useState(null);
@@ -54,16 +60,15 @@ export default function CustomerPricelistView({
   // ── Pelanggan (dibatasi entitas aktif) ────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
-    if (!entityId) { setCustomers([]); setCustomerId(""); return undefined; }
+    if (!entityId) { setCustomer(null); return undefined; }
     (async () => {
       try {
         const res = await axios.get(`${API}/customers`, {
-          params: entityId ? { entity_id: entityId } : {},
+          params: { entity_id: entityId, with_credit: false, page: 1, page_size: 1 },
         });
         if (cancelled) return;
         const rows = Array.isArray(res.data) ? res.data : (res.data?.items || []);
-        setCustomers(rows);
-        setCustomerId((prev) => (rows.some((c) => c.id === prev) ? prev : (rows[0]?.id || "")));
+        setCustomer(rows[0] || null);
       } catch (e) {
         if (!cancelled) setError(e.response?.data?.detail || "Gagal memuat daftar pelanggan.");
       }
@@ -71,38 +76,11 @@ export default function CustomerPricelistView({
     return () => { cancelled = true; };
   }, [entityId]);
 
-  const load = useCallback(async () => {
-    if (!customerId || !entityId) { setGrid(null); return; }
-    setLoading(true); setError("");
-    try {
-      const res = await axios.get(`${API}/customer-prices`, {
-        params: { customer_id: customerId, entity_id: entityId, search },
-      });
-      setGrid(res.data || null);
-    } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat daftar harga pelanggan.");
-      setGrid(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [customerId, entityId, search]);
-
-  useEffect(() => {
-    const t = setTimeout(load, search ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [load, search]);
-
-  const customerOptions = useMemo(
-    () => customers.map((c) => ({ value: c.id, label: `${c.name}${c.code ? ` · ${c.code}` : ""}` })),
-    [customers]);
-  const customer = customers.find((c) => c.id === customerId) || null;
-
-  const rows = useMemo(() => {
-    const all = grid?.rows || [];
-    return onlyWithPrice
-      ? all.filter((r) => r.customer_price != null || r.pending_price != null)
-      : all;
-  }, [grid, onlyWithPrice]);
+  // G5-D — satu halaman dari server; hitungan di kartu atas SEMUA barang (dulu hanya 1.000 barang pertama).
+  const daftar = usePagedList("/customer-prices", { pageSize: 25, search, enabled: Boolean(customerId && entityId),
+    params: { customer_id: customerId, entity_id: entityId, ...(onlyWithPrice ? { only_with_price: true } : {}) } });
+  const { items: rows, loading, refresh: load } = daftar;
+  const grid = customerId ? daftar.raw : null;
 
   const exportCsv = async () => {
     setError(""); setNotice("");
@@ -184,9 +162,8 @@ export default function CustomerPricelistView({
           <EntityRequiredNotice what="harga per pelanggan" testId="cpl-entity-required" className="mb-3" />
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <div className="w-full max-w-[260px]">
-              <KNSelect data-testid="cpl-customer-select" className="field py-1.5 text-[12px]"
-                value={customerId} onValueChange={setCustomerId} placeholder="Pilih pelanggan"
-                options={customerOptions} searchable />
+              <TokoPicker testId="cpl-customer-select" label="Pilih pelanggan" value={customer} onPick={setCustomer}
+                daftar={{ entity_id: entityId }} disabled={!entityId} compact />
             </div>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
@@ -203,7 +180,7 @@ export default function CustomerPricelistView({
 
           <GuardBanner guard={grid?.guard} />
 
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
+          <ErrorNotice message={error || daftar.error} onRetry={load} onDismiss={() => setError("")}
             testId="cpl-error" />
           {notice && (
             <div data-testid="cpl-notice"
@@ -244,19 +221,23 @@ export default function CustomerPricelistView({
                   </tr>
                 </thead>
                 <tbody>
-                  <PagedRows rows={rows} testId="customer-pricelist-pager">{(r) => (
+                  {rows.map((r) => (
                     <PriceRow key={r.product_id} row={r} canManage={canManage}
                       onSetPrice={() => setPriceModal(r)} onHistory={() => setHistoryRow(r)}
                       onOpenApprovals={goApprovals} />
-                  )}</PagedRows>
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
 
+          {customerId && daftar.total > 0 && (
+            <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="produk" testId="customer-pricelist-pager"
+              exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.fetchAll, filename: `harga-${customer?.name || "pelanggan"}` }} />
+          )}
           {rows.length > 0 && (
             <p className="mt-2 text-[11px] text-[#8E8E93]">
-              Menampilkan {rows.length} produk · harga efektif dipakai otomatis saat membuat
+              Harga efektif dipakai otomatis saat membuat
               Pesanan Penjualan & POS untuk {customer?.name || "pelanggan ini"}. Harga khusus
               yang sudah disetujui tetap menang di atas harga pelanggan.
             </p>

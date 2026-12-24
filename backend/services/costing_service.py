@@ -10,6 +10,7 @@ Prioritas sumber cost (margin-aware EPIC4):
   3. 0 (ditandai source="none") → line tanpa cost (EPIC4 boleh skip margin cap).
 """
 from typing import Any, Dict, List, Optional
+import math
 import time
 
 from fastapi import HTTPException
@@ -30,6 +31,7 @@ _WAC_CACHE: Dict[tuple, tuple] = {}  # (product_id, entity_id) -> (expires_at, r
 def invalidate_wac_cache() -> None:
     """Kosongkan cache WAC (panggil setelah perubahan cost/roll bila perlu real-time)."""
     _WAC_CACHE.clear()
+    _RINGKAS.clear()
 
 
 def _roll_cost(r: Dict[str, Any]) -> float:
@@ -45,6 +47,10 @@ def _roll_cost(r: Dict[str, Any]) -> float:
 # FIX-7 — field roll yang dipakai rumus WAC (dulu dokumen roll UTUH dibaca per produk; dasbor memanggilnya untuk
 # SETIAP produk → seluruh roll hidup dibaca utuh per buka aplikasi).
 _WAC_ROLL_FIELDS = {"_id": 0, "product_id": 1, "length_remaining": 1, "unit": 1, "unit_cost": 1, "base_unit_cost": 1}
+
+
+#: Kolom barang yang dipakai rumus dan hasil WAC (konversi satuan membaca `uom_conversions`, `gsm`, `width_cm`, …).
+_WAC_PRODUK = {"_id": 0, "images": 0, "image_url": 0, "description": 0, "batch_lot_rolls": 0, "status_history": 0}
 
 
 def _wac_acc() -> Dict[str, Any]:
@@ -109,9 +115,11 @@ async def wac_for_product(
     return result
 
 
-async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = True) -> Dict[str, Dict[str, Any]]:
-    """FIX-7 — WAC banyak produk (tanpa entitas) dalam SATU pembacaan roll hidup berproyeksi; rumus per roll = `_wac_add`
-    yang sama dengan `wac_for_product`. Produk yang gagal dihitung → tidak ada di hasil (pemanggil memakai cadangan)."""
+async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = True,
+                           entity_id: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """FIX-7 — WAC banyak produk dalam SATU pembacaan roll hidup berproyeksi; rumus per roll = `_wac_add` yang sama
+    dengan `wac_for_product`. Produk yang gagal dihitung → tidak ada di hasil (pemanggil memakai cadangan).
+    `entity_id` → hanya roll milik PT itu (G5-D)."""
     out: Dict[str, Dict[str, Any]] = {}
     miss: Dict[str, Dict[str, Any]] = {}
     now = time.monotonic()
@@ -119,7 +127,7 @@ async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = Tru
         pid = p.get("id")
         if not pid:
             continue
-        hit = _WAC_CACHE.get((pid, "")) if use_cache else None
+        hit = _WAC_CACHE.get((pid, entity_id or "")) if use_cache else None
         if hit and hit[0] > now:
             out[pid] = hit[1]
         else:
@@ -130,7 +138,9 @@ async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = Tru
     eng = await uom_engine()
     accs = {pid: _wac_acc() for pid in miss}
     failed: set = set()
-    q = {"product_id": {"$in": list(miss)}, "status": {"$in": list(LIVE_ROLL_STATUSES)}}
+    q: Dict[str, Any] = {"product_id": {"$in": list(miss)}, "status": {"$in": list(LIVE_ROLL_STATUSES)}}
+    if entity_id:
+        q["owner_entity_id"] = entity_id
     async for r in db.inventory_rolls.find(q, _WAC_ROLL_FIELDS):
         pid = r.get("product_id")
         if pid not in accs or pid in failed:
@@ -142,10 +152,10 @@ async def wac_for_products(products: List[Dict[str, Any]], use_cache: bool = Tru
     for pid, acc in accs.items():
         if pid in failed:
             continue
-        res = _wac_result(pid, None, miss[pid], acc)
+        res = _wac_result(pid, entity_id or None, miss[pid], acc)
         out[pid] = res
         if use_cache:
-            _WAC_CACHE[(pid, "")] = (time.monotonic() + _WAC_TTL, res)
+            _WAC_CACHE[(pid, entity_id or "")] = (time.monotonic() + _WAC_TTL, res)
     return out
 
 
@@ -201,9 +211,55 @@ def _wac_result(product_id: str, entity_id: Optional[str], product: Dict[str, An
 
 async def wac_all(entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """WAC seluruh produk aktif (untuk tabel margin / laporan)."""
-    products = await db.products.find({"status": "active"}, {"_id": 0}).to_list(2000)
-    out = []
-    for p in products:
-        out.append(await wac_for_product(p["id"], entity_id=entity_id, product=p))
+    from services.muat_data import per_kelompok
+    out: List[Dict[str, Any]] = []
+    async for kelompok in per_kelompok(db.products.find({"status": "active"}, _WAC_PRODUK)):   # G5-D — semua barang
+        out.extend((await wac_for_products(kelompok, entity_id=entity_id)).values())
     out.sort(key=lambda x: x["name"])
     return out
+
+
+#: Ringkasan margin satu PT: (berlaku sampai, isi). Berisi hitungan dan id barang bermasalah saja, bukan seluruh barisnya.
+_RINGKAS: Dict[tuple, tuple] = {}
+_RINGKAS_TTL = 60.0
+
+
+async def ringkasan_wac(entity_id: Optional[str] = None, batas_rendah: float = 15.0, segar: bool = False) -> Dict[str, Any]:
+    """G5-D — angka kartu halaman Margin katalog untuk SEMUA barang aktif, plus id barang "margin rendah" dan "belum ada
+    biaya" untuk saringannya. Disimpan sebentar supaya membalik halaman tidak menghitung ulang semua roll."""
+    kunci = (entity_id or "", float(batas_rendah))
+    ada = _RINGKAS.get(kunci)
+    if ada and not segar and ada[0] > time.monotonic():
+        return ada[1]
+    from services.muat_data import per_kelompok
+    n, jumlah, ber_margin, rendah, tanpa, kategori = 0, 0.0, 0, [], [], set()
+    async for kelompok in per_kelompok(db.products.find({"status": "active"}, _WAC_PRODUK)):
+        for r in (await wac_for_products(kelompok, use_cache=False, entity_id=entity_id)).values():
+            n += 1
+            if r["category"]:
+                kategori.add(r["category"])
+            if r["margin_pct"] is not None:
+                jumlah, ber_margin = jumlah + r["margin_pct"], ber_margin + 1
+                if r["margin_pct"] < batas_rendah:
+                    rendah.append(r["product_id"])
+            if r["source"] == "none":
+                tanpa.append(r["product_id"])
+    isi = {"products": n, "avg_margin": math.floor(jumlah / ber_margin + 0.5) if ber_margin else None,
+           "rendah": rendah, "tanpa": tanpa, "kategori": sorted(kategori)}
+    _RINGKAS[kunci] = (time.monotonic() + _RINGKAS_TTL, isi)
+    return isi
+
+
+async def wac_halaman(page: int, page_size: int, q: str = "", kategori: str = "", masalah: str = "",
+                      entity_id: Optional[str] = None, batas_rendah: float = 15.0) -> tuple:
+    """G5-D — satu halaman Margin katalog (urut nama, baris sama dengan `wac_all`) → (baris, jumlah semua)."""
+    from pagination import build_search, fetch_page, merge_query
+    saring: Dict[str, Any] = {"status": "active"}
+    if kategori:
+        saring["category"] = kategori
+    if masalah in ("rendah", "tanpa"):
+        saring["id"] = {"$in": (await ringkasan_wac(entity_id, batas_rendah))[masalah]}
+    saring = merge_query(saring, build_search(q, ("name", "sku", "category")))
+    produk, total = await fetch_page(db.products, saring, page, page_size, "name", 1, _WAC_PRODUK)
+    hasil = await wac_for_products(produk, use_cache=False, entity_id=entity_id)
+    return [hasil[p["id"]] for p in produk if p["id"] in hasil], total

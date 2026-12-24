@@ -1,29 +1,24 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { GitMerge } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import KNSelect from "../../components/KNSelect";
 import { money } from "./crmUtils";
+import PelangganSelect from "./picker/PelangganSelect";
 
 // P18 MASTER-05 / COMM-01 — gabung pelanggan DUPLIKAT ke pelanggan ini (admin; izin customer.delete).
 // PLG-T12 — pratinjau: titipan yang ikut pindah, bentrok (milik target dipakai), hambatan (`hambatan`, gabung ditolak).
 export default function CustomerMergeSection({ customer, onDone, onError }) {
-  const [opts, setOpts] = useState([]);
   const [src, setSrc] = useState("");
   const [preview, setPreview] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    axios.get(`${API}/customers`).then((r) => {
-      const rows = Array.isArray(r.data) ? r.data : (r.data?.items || []);
-      setOpts(rows.filter((c) => c.id !== customer.id && c.status !== "merged")
-        .map((c) => ({ value: c.id, label: `${c.name} · ${c.code || ""} · ${c.city || ""}` })));
-    }).catch(() => setOpts([]));
-  }, [customer.id]);
-
-  async function pick(v) {
-    setSrc(v); setPreview(null);
+  async function pick(c) {
+    const v = c?.id || "";
+    setSrc(""); setPreview(null);
     if (!v) return;
+    if (v === customer.id) { onError?.("Pelanggan ini adalah pelanggan tujuan. Pilih pelanggan duplikatnya."); return; }
+    if (c.status === "merged") { onError?.(`${c.name} sudah digabung ke pelanggan lain.`); return; }
+    setSrc(v);
     try {
       const r = await axios.get(`${API}/customers/${customer.id}/merge-preview`, { params: { source_id: v } });
       setPreview(r.data);
@@ -44,7 +39,7 @@ export default function CustomerMergeSection({ customer, onDone, onError }) {
     <div className="section-card" data-testid="customer-merge-section">
       <div className="section-header"><h3 className="flex items-center gap-1.5"><GitMerge size={14} /> Gabung pelanggan duplikat</h3></div>
       <div className="section-body space-y-2">
-        <KNSelect value={src} onValueChange={pick} options={opts} placeholder="Pilih pelanggan duplikat…" data-testid="customer-merge-source" searchable className="field" />
+        <PelangganSelect testId="customer-merge-source" value={src} label="Pilih pelanggan duplikat…" onSelect={pick} />
         {preview && (
           <div className="text-[12px]" data-testid="customer-merge-preview">
             <b>{preview.total}</b> dokumen akan dipindah

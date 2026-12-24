@@ -17,6 +17,8 @@ router = APIRouter(prefix="/api")
 # "(satuan belum diisi)" — bukan "tanpa satuan" yang terbaca seperti nama satuan.
 UNIT_MISSING = "(satuan belum diisi)"
 UNIT_UNKNOWN_PRODUCT = "(produk tak terdaftar)"
+#: G5-D — jumlah pelanggan yang ikut di jawaban dasbor (dulu 1.000).
+DASBOR_PELANGGAN = 100
 
 
 async def _units_for_products(pids: List[str]):
@@ -67,35 +69,9 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # `apply_scope` hanya mengikat peran `sales`; sales_admin/finance/manager/
     # admin/warehouse tetap melihat keseluruhan pesanan seperti sebelumnya.
     order_scope = sales_ownership.apply_scope(await cakupan_daftar("sales_orders", {}, ctx, entity_id), actor)
-    # FIX-1 (B3a SCP-5) — dulu `find({})`: produk eksklusif sales lain & produk lini lain ikut terkirim ke dasbor.
-    # Kini pagar yang SAMA dengan `GET /products` (eksklusivitas per sales + lini; produk tanpa lini tetap terlihat).
-    from services import product_exclusivity as _pexcl, line_scope as _lines
-    products_raw = await db.products.find(_lines.narrow(_pexcl.visibility_query(actor), actor, ""),
-                                          {"_id": 0}).to_list(None) if may["product"] else []   # G3 D4-DASH-01
-    # PREP-A (K-OPN-06) — SKU tergantikan TETAP dikirim (stok lama/lot/riwayat masih menunjuknya) tetapi diberi
-    # `superseded_by_sku` agar katalog jual (POS/Sales Portal) menyembunyikannya & memberi petunjuk kode penggantinya.
-    from services.product_supersede import annotate as _sup_annotate
-    await _sup_annotate(products_raw)
-    # S#096 — HPP turunan pembelian (WAC roll) untuk layar Master Produk; diredaksi strip_cost_fields per peran.
-    # FIX-7 (FIX-5 §8.2 dasbor p95 2–4 dtk) — dulu `wac_for_product` PER PRODUK (dokumen roll utuh, satu kueri per
-    # produk) untuk SEMUA peran, padahal `hpp`/`hpp_source` dibuang `strip_cost_fields` untuk peran selain admin/manajer.
-    # Kini hanya dihitung untuk peran yang memang menerimanya, dan sekali baca roll hidup berproyeksi (`wac_for_products`,
-    # rumus per roll yang sama). Keluaran identik.
-    from core_utils import COST_SAFE_ROLES
-    from role_registry import role_in as _role_in
-    if _role_in(actor.get("role"), COST_SAFE_ROLES):
-        from services import costing_service as _cs
-        try:
-            _wacs = await _cs.wac_for_products(products_raw)
-        except Exception:  # noqa: BLE001 — sama dengan dulu: gagal hitung → HPP 0 "none", dasbor tetap terbuka
-            _wacs = {}
-        for _p in products_raw:
-            _w = _wacs.get(_p.get("id"))
-            if _w is None:
-                _p["hpp"], _p["hpp_source"] = 0.0, "none"
-            else:
-                _p["hpp"], _p["hpp_source"] = float(_w.get("wac") or 0), _w.get("source", "")
-    orders_raw = (await db.sales_orders.find(order_scope, {"_id": 0}).sort("created_at", -1).to_list(20)
+    # G5-D — dasbor hanya angka: daftar barang dulu ikut di sini (35.740 barang = 83 MB setiap aplikasi dibuka). Layar yang
+    # butuh barang memintanya per halaman ke `GET /products/katalog` (isi & pagar yang sama) atau memakai pemilih barang.
+    orders_raw = (await db.sales_orders.find(order_scope, {"_id": 0}).sort("created_at", -1).limit(20).to_list(20)
                   if may["order"] else [])   # PK-17 — pesanan hanya untuk pemegang izin pesanan
     # FASE E-4 (E4.1) — gudang KHUSUS badan usaha lain tidak ikut ke dasbor:
     # kalau ikut, angka "Gudang Aktif" & pemilih gudang di layar menawarkan
@@ -107,11 +83,16 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # CRM; dulu semua pelanggan PT dan terpotong di 100.
     from services.customer_service import scope_query as _cust_scope
     # PLG-T11 — pemilih hanya toko yang boleh dipakai: bukan nonaktif/digabung (sama dengan `?for_order=true`).
-    customers_raw = (await db.customers.find(_cust_scope(actor, {**scope, "status": {"$nin": ["inactive", "merged"]}}),
-                                             {"_id": 0}).sort("name", 1).to_list(1000)
-                     if may["customer"] else [])
+    # G5-D — cukup yang tampil di beranda HP dan pelanggan umum toko; memilih pelanggan mencari di server (`/customer-picker`).
+    _cust_q = _cust_scope(actor, {**scope, "status": {"$nin": ["inactive", "merged"]}})
+    customers_raw = []
+    if may["customer"]:
+        customers_raw = await db.customers.find(_cust_q, {"_id": 0}).sort("name", 1).limit(DASBOR_PELANGGAN).to_list(DASBOR_PELANGGAN)
+        if len(customers_raw) >= DASBOR_PELANGGAN:
+            _ada = {c.get("id") for c in customers_raw}
+            customers_raw += [c for c in await db.customers.find({"$and": [_cust_q, {"shared_walk_in": True}]}, {"_id": 0}).to_list(20)
+                              if c.get("id") not in _ada]
     from core_utils import strip_cost_fields as _strip_cost
-    products = _strip_cost([safe_doc(p) for p in products_raw if p], actor.get("role"))
     # 07-G2 — pesanan di dasbor disaring biaya seperti jalur pesanan lain: HPP/margin lewat `strip_cost_fields`
     # (izin `costing.view`), biaya kontrak baris hasil pesanan khusus lewat `redact_so` (izin `od_pricing.view_cost`).
     # Middleware biaya OD hanya mengawali `/api/sales-orders`, jadi jalur dasbor harus menyaring sendiri.
@@ -139,7 +120,6 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     # Sebelumnya memakai product_summary() TANPA scope → menghitung stok LINTAS-entitas
     # (mis. roll yang kepemilikannya sudah dipindah lintas-PT via R3 ownership transfer),
     # sehingga KPI > Σbalances (drift 1 meter). Kini keduanya seragam per-entitas aktif.
-    bal_scope = resolve_list_scope("inventory_balances", {}, ctx, entity_id)
     # FIX-2 (B3a STK-8/SSOT-4, B1 UI-40) — KPI dibangun dari SATU layanan angka stok (`stock_figures.segments`):
     # cadangan makloon dikurangkan per PT PEMILIK di cakupan (dulu hanya PT AKTIF → mode "Semua PT" +300 kg), gudang
     # non-aktif/uji/yatim tidak ikut. Cakupan PT & lokasi kerja sama dengan `bal_scope` (resolve_list_scope).
@@ -147,9 +127,7 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
     from services import stock_figures as _sf
     owner_ids = set(resolve_scope_ids(ctx, entity_id))
     loc_whs = getattr(ctx, "warehouse_ids", None)
-    _own = bal_scope.get("owner_entity_id")
-    # PR-T3 (S1) — segmen stok hanya dibaca untuk angka stok (`inventory.view`) atau stok PT produk mode gabungan.
-    all_segs = await _sf.segments() if (may["inventory"] or (may["product"] and not isinstance(_own, str))) else []
+    all_segs = await _sf.segments() if may["inventory"] else []   # PR-T3 (S1) — hanya untuk angka stok
     kpi_segs = [s for s in all_segs if s["owner_entity_id"] in owner_ids
                 and (loc_whs is None or s["warehouse_id"] in loc_whs)]
     per_prod: Dict[str, Dict[str, float]] = {}
@@ -175,29 +153,7 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
         available_by_unit[unit] = round(available_by_unit.get(unit, 0.0) + d["available_qty"], 2)
         reserved_by_unit[unit] = round(reserved_by_unit.get(unit, 0.0) + d["reserved_qty"], 2)
     available_rolls = sum(int(d.get("roll_count") or 0) for d in per_prod.values())
-    # 2026-10 — kartu produk (Kasir/katalog) memakai stok GLOBAL; KPI di atas tetap per entitas aktif.
-    # FIX-2 — + dua angka {LOKAL, GLOBAL} per produk (`stock_figures`) untuk katalog POS/HP & Master Produk.
-    from services import sales_stock_service
     _scope = await _sf.viewer_scope(ctx, entity_id=entity_id if entity_id and entity_id != "all" else "")
-    if products:
-        await sales_stock_service.apply_global(products, _own if isinstance(_own, str) else "", scope=_scope,
-                                               segs=all_segs)   # FIX-7 — saldo dibaca sekali per dasbor
-    if not isinstance(_own, str):
-        # mode gabungan: "stok PT" = Σ PT dalam cakupan (definisi tunggal, makloon per PT pemilik)
-        for product in products:
-            d = per_prod.get(product.get("id"), {})
-            product["entity_available_qty"] = round(float(d.get("available_qty") or 0), 2)
-            product["entity_roll_count"] = int(d.get("roll_count") or 0)
-    # MD-08 — kode versi supplier ikut ke Master Produk (pencarian dua sisi).
-    from services.supplier_item_service import attach_supplier_codes
-    if products:
-        await attach_supplier_codes(products)
-        from services.warna_varian import pasang_warna   # G5-B (S16) — titik warna di kartu kasir & katalog HP
-        await pasang_warna(products)
-    # G1-I (X1-18) — `price` di sini harga UMUM; barang berharga umum nol yang sudah punya harga PT ditandai supaya
-    # kartu katalog tidak menulis "belum ditetapkan". Tanda saja, angkanya tetap lewat harga efektif pelanggan.
-    from services.harga_pesanan import tandai_harga_pt
-    await tandai_harga_pt(products, _own if isinstance(_own, str) else "")
     if not may["inventory"]:   # PR-T3 (S1) — angka stok: kunci tetap, isi 0 / kosong
         total_available = total_reserved = 0
         available_rolls = 0
@@ -218,7 +174,7 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
             "available_rolls": available_rolls,
             "active_orders": active_orders,
         },
-        "products": products,
+        "products": [],   # G5-D — kunci tetap ada untuk pembaca lama; isinya lewat `GET /products/katalog`
         "stock_scope": _sf.scope_public(_scope) if may["inventory"] else {},
         "orders": orders,
         "warehouses": warehouses,

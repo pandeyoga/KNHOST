@@ -101,7 +101,8 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
             f"(gunakan release karantina dengan grade B/C atau transfer/regrade R3).")
 
     # Enrich items dengan nama produk + subtotal
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
+    from services.muat_data import produk_untuk
+    products = await produk_untuk(it.product_id for it in payload.items)
     items: List[Dict[str, Any]] = []
     total = 0.0
     for it in payload.items:

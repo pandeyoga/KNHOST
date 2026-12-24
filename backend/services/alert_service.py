@@ -186,12 +186,12 @@ async def job_ap_due() -> Dict[str, Any]:
         {"status": "posted"},
         {"_id": 0, "id": 1, "bill_number": 1, "bill_date": 1, "grand_total": 1, "total_amount": 1,
          "amount_paid": 1, "supplier_id": 1, "supplier_name": 1, "entity_id": 1, "bill_type": 1,
-         "ap_ledger": 1}).to_list(5000)
+         "ap_ledger": 1}).to_list(None)
     if not bills:
         return {"created": 0, "scanned": 0, "detail": "tidak ada tagihan supplier terposting"}
     sup_ids = [b.get("supplier_id") for b in bills if b.get("supplier_id")]
     sups = await db.suppliers.find(
-        {"id": {"$in": sup_ids}}, {"_id": 0, "id": 1, "payment_term_code": 1}).to_list(2000)
+        {"id": {"$in": sup_ids}}, {"_id": 0, "id": 1, "payment_term_code": 1}).to_list(None)
     sup_term = {s["id"]: s.get("payment_term_code", "") for s in sups}
     # Peta syarat bayar dihitung PER BADAN USAHA (baris global + override-nya).
     tmaps: Dict[str, Dict[str, int]] = {}
@@ -367,7 +367,7 @@ async def job_ops_stalled() -> Dict[str, Any]:
     tasks = await db.wms_tasks.find(
         {"status": {"$in": TASK_OPEN_STATUSES}, "created_at": {"$lt": cutoff}},
         {"_id": 0, "id": 1, "flow_type": 1, "warehouse_id": 1, "warehouse_name": 1,
-         "order_number": 1, "entity_id": 1, "created_at": 1}).to_list(20000)
+         "order_number": 1, "entity_id": 1, "created_at": 1}).to_list(None)
     tasks = [t for t in tasks
              if str(t.get("created_at") or "") < (now - timedelta(days=int(await batas(t.get("entity_id"))))).isoformat()]
     if not tasks:

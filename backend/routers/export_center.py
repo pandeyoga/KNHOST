@@ -3,11 +3,11 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel, Field, model_validator
 from starlette.background import BackgroundTask
 
 from core_utils import new_id, now_iso
@@ -227,6 +227,35 @@ async def quick_export(payload: QuickIn, request: Request) -> Any:
                         headers={"X-Export-Rows": str(res["written_rows"]), "Access-Control-Expose-Headers":
                                  "Content-Disposition, X-Export-Rows"},
                         background=BackgroundTask(_unlink, path))
+
+
+class TabelIn(BaseModel):
+    label: str = Field(default="data", max_length=80)
+    columns: List[str] = Field(min_length=1, max_length=60)
+    rows: List[List[Union[bool, int, float, str, None]]] = Field(max_length=50_000)
+
+    @model_validator(mode="after")
+    def lebar_sama(self):
+        if any(len(r) != len(self.columns) for r in self.rows):
+            raise ValueError("Jumlah isian per baris tidak sama dengan jumlah kolomnya.")
+        return self
+
+
+@router.post("/tabel")
+async def tabel_layar(payload: TabelIn, request: Request) -> Any:
+    """G5-D — Excel untuk daftar yang barisnya dihitung server saat dibuka (papan stok, margin, daftar harga) sehingga tidak
+    punya dataset di sini. Isinya baris yang sudah diterima layar pengguna itu sendiri; server tidak menambah data apa pun."""
+    user = await require_permission(request, "data_export", "export")
+    dibuat = datetime.now(timezone(timedelta(hours=7)))
+    ringkasan = [["Daftar", payload.label], ["Dibuat", dibuat.strftime("%d/%m/%Y %H:%M WIB")], ["Oleh", user.get("name", "")],
+                 ["Total baris", len(payload.rows)], ["Isi", "Sama dengan daftar di layar, menurut saringan dan pencarian saat diunduh"]]
+    isi = await asyncio.to_thread(eng.xlsx_tabel, payload.columns, payload.rows, ringkasan)
+    await audit(user.get("name", ""), "export.tabel", "export_jobs", payload.label,
+                {"columns": payload.columns, "rows": len(payload.rows), "format": "xlsx"})
+    stem = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "-" for ch in payload.label.strip().lower())[:40] or "data"
+    return Response(isi, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={
+        "Content-Disposition": f'attachment; filename="{stem}_{dibuat.strftime("%Y%m%d_%H%M")}.xlsx"',
+        "X-Export-Rows": str(len(payload.rows)), "Access-Control-Expose-Headers": "Content-Disposition, X-Export-Rows"})
 
 
 def _unlink(path: Path) -> None:

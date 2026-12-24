@@ -7,9 +7,8 @@
 //   hook ini dipanggil di tempat lain.
 // * Sinyal memuat ulang per IRISAN, tidak pernah `loadAll` (dasbor ±1 MB): `notifications` → lonceng (daftar + jumlah
 //   belum dibaca, PT aktif) dengan halaman "Muat lagi" yang sudah dimuat tetap dipertahankan (`keepPages`).
-// * Tinjauan (putusan 11): tugas & mutasi gudang App (`/wms/tasks`, `/inventory/movements`) TIDAK dimuat ulang oleh
-//   sinyal. Datanya berat, tidak ada layar yang menampilkannya, dan topik `wms` berbunyi di hampir setiap penulisan
-//   gudang. Layar gudang memuat datanya sendiri dan ikut sinyal per layar (spec §5.8).
+// * Tinjauan (putusan 11): sinyal gudang tidak memuat apa pun di sini. Layar gudang memuat datanya sendiri dan ikut
+//   sinyal per layar (spec §5.8); G5-D — tugas & mutasi gudang juga tidak lagi dimuat `loadAll`.
 import { useEffect } from "react";
 
 import { setAuthToken } from "../services/apiClient";

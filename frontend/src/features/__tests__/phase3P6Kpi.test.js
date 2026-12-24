@@ -147,6 +147,8 @@ test("API P7: form Permintaan Desain mandiri — memuat meta sendiri; sumber pel
   expect(mockDsrMeta).toHaveBeenCalledTimes(1);
   expect(q("dsr-create-modal").getAttribute("role")).toBe("dialog");
   expect(q("dsr-customer-select")).toBeTruthy();
+  expect(mockGet.mock.calls.some(([u]) => u.includes("/customers"))).toBe(false);   // G5-D — daftar dimuat saat pemilih dibuka
+  await click(q("dsr-customer-select-open"));
   expect(mockGet.mock.calls.some(([u]) => u.includes("/customers"))).toBe(true);
 });
 

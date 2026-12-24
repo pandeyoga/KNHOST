@@ -13,8 +13,8 @@ export const bagianBarang = (productId) => axios.get(`${U}/barang/${encodeURICom
 export const aturBarang = (productId, bagian) => axios.put(`${U}/barang/${encodeURIComponent(productId)}`, { bagian }).then((r) => r.data.bagian);
 
 /** Barang yang boleh dijual untuk pemilih "Tambah barang". */
-export const cariBarang = (q) => axios.get(`${API}/products`, { params: { q: q || undefined, orderable_only: true } })
-  .then((r) => (Array.isArray(r.data) ? r.data : []));
+export const cariBarang = (q) => axios.get(`${API}/products`, { params: { q: q || undefined, orderable_only: true, page: 1, page_size: 50 } })
+  .then((r) => (Array.isArray(r.data) ? r.data : r.data?.items || []));
 
 /** Pindahkan satu isi daftar ke atas (-1) atau ke bawah (1). */
 export function geser(daftar, i, arah) {

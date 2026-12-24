@@ -44,7 +44,6 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
   const [picked, setPicked] = useState({});    // id → PR (disimpan utuh: pilihan bisa lintas halaman)
   const [merge, setMerge] = useState(null);    // { prs, supplier, label }
   const [mergeKey, setMergeKey] = useState(0);
-  const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const canApprove = can(currentUser?.permissions, "purchase_requisition", "approve");
@@ -58,7 +57,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
     const ambil = (url, simpan) => axios.get(`${API}${url}`)
       .then((r) => simpan(Array.isArray(r.data) ? r.data : (r.data?.items || [])))
       .catch((e) => setGalat(`Data pendukung tidak bisa dimuat: ${apiErrorText(e)}`));
-    ambil("/products", setProducts); ambil("/warehouses", setWarehouses); ambil("/suppliers", setSuppliers);
+    ambil("/warehouses", setWarehouses); ambil("/suppliers", setSuppliers);
   }, []);
 
   async function openDetail(id) {
@@ -160,7 +159,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
             setToast(denganPeringatan(`${res.po?.po_number} dibuat dari ${(res.prs || []).map((p) => p.number).join(", ")}.`, res)); }} />
       )}
       {buat && (
-        <PrCreateModal products={products} warehouses={warehouses} suppliers={suppliers} selectedEntity={selectedEntity}
+        <PrCreateModal warehouses={warehouses} suppliers={suppliers} selectedEntity={selectedEntity}
           onCancel={() => setBuat(false)}
           onCreated={(pr) => { setToast(`${pr.number} dibuat.`); setBuat(false); h.refresh(); }} />
       )}

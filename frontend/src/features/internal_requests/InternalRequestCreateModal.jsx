@@ -21,13 +21,15 @@ import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { apiText, createInternalRequest, productAvailability } from "./internalRequestsApi";
+import ProductSelect from "../../components/ProductSelect";
+import { useBarangDikenal } from "../../hooks/useKatalog";
 
 export default function InternalRequestCreateModal({
   open, prefillProductId = "", prefillQty = "", onClose, onCreated,
 }) {
-  const [products, setProducts] = useState([]);
   const [lines, setLines] = useState([]);
   const [pick, setPick] = useState("");
+  const [products, ingatBarang] = useBarangDikenal(lines.map((l) => l.product_id));   // G5-D — barang dicari di server
   const [reason, setReason] = useState("");
   const [neededDate, setNeededDate] = useState("");
   const [notes, setNotes] = useState("");
@@ -49,11 +51,7 @@ export default function InternalRequestCreateModal({
     if (!open) return;
     (async () => {
       try {
-        const [p, so] = await Promise.all([
-          axios.get(`${API}/products`).catch(() => ({ data: [] })),
-          axios.get(`${API}/sales-orders`, { params: { limit: 50 } }).catch(() => ({ data: [] })),
-        ]);
-        setProducts(Array.isArray(p.data) ? p.data : (p.data?.items || []));
+        const so = await axios.get(`${API}/sales-orders`, { params: { limit: 50 } }).catch(() => ({ data: [] }));
         const soRows = Array.isArray(so.data) ? so.data : (so.data?.items || []);
         setOrders(soRows.filter((s) => !["cancelled", "completed"].includes(s.status)));
       } catch (e) { setErr(apiText(e, "Gagal memuat data master.")); }
@@ -71,10 +69,6 @@ export default function InternalRequestCreateModal({
     }
     setReason(""); setNeededDate(""); setNotes(""); setOrderId(""); setErr("");
   }, [open, prefillProductId, prefillQty]); // eslint-disable-line
-
-  const productOptions = useMemo(() => products.map((p) => ({
-    value: p.id, label: `${p.sku} — ${p.name}`,
-  })), [products]);
 
   const orderOptions = useMemo(() => [
     { value: "", label: "— Tanpa pesanan (stok sendiri) —" },
@@ -145,9 +139,10 @@ export default function InternalRequestCreateModal({
           <div>
             <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Tambah Barang <span className="text-red-500">*</span> <span className="font-normal text-[#8E8E93]">(min. 1 barang)</span></label>
             <div className="flex gap-2">
-              <KNSelect data-testid="pin-product-pick" className="field flex-1" value={pick}
-                onValueChange={(v) => { setPick(v); loadAvail(v); }}
-                options={productOptions} placeholder="Pilih barang…" />
+              <div className="min-w-0 flex-1">
+                <ProductSelect triggerTestId="pin-product-pick" value={pick} label="Pilih barang…"
+                  onSelect={(p) => { ingatBarang(p); setPick(p.id); loadAvail(p.id); }} />
+              </div>
               <button type="button" data-testid="pin-add-line" className="secondary-button" onClick={addLine}>
                 <Plus size={13} /> Tambah
               </button>

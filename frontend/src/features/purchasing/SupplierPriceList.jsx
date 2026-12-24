@@ -4,7 +4,7 @@ import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { Pencil, Power } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
-import KNSelect from "../../components/KNSelect";
+import ProductSelect from "../../components/ProductSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -26,7 +26,6 @@ const masa = (en) => (en.valid_from && en.valid_until ? `${formatDate(en.valid_f
 
 export default function SupplierPriceList({ supplierId, canManage }) {
   const [entries, setEntries] = useState([]);
-  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -42,13 +41,8 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   async function load() {
     setLoading(true);
     try {
-      const [eRes, pRes] = await Promise.all([
-        axios.get(`${API}/suppliers/${supplierId}/price-list`, { params: { include_inactive: showInactive } }),
-        // MN-T3 — daftar produk hanya untuk form tambah/ubah (pemegang `supplier.update`); kartu baca saja tidak memanggilnya.
-        canManage ? axios.get(`${API}/products`).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
-      ]);
+      const eRes = await axios.get(`${API}/suppliers/${supplierId}/price-list`, { params: { include_inactive: showInactive } });
       setEntries(Array.isArray(eRes.data) ? eRes.data : []);
-      setProducts(Array.isArray(pRes.data) ? pRes.data : []);
       setError("");
     } catch (e) {
       setError(apiErrorText(e, "Daftar harga tidak bisa dimuat."));
@@ -72,9 +66,8 @@ export default function SupplierPriceList({ supplierId, canManage }) {
     setShowForm(true);
   }
 
-  function onSelectProduct(pid) {
-    const p = products.find((x) => x.id === pid);
-    setForm((f) => ({ ...f, product_id: pid, unit: f.unit || p?.base_unit || "meter" }));
+  function onSelectProduct(p) {
+    setForm((f) => ({ ...f, product_id: p.id, unit: f.unit || p.base_unit || "meter" }));
   }
 
   async function handleSubmit() {
@@ -122,10 +115,6 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   }
 
   const ubah = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
-  const productOpts = [
-    { value: "", label: "Pilih barang" },
-    ...products.map((p) => ({ value: p.id, label: `${p.sku} ${p.name}` })),
-  ];
   const columns = [
     { key: "product_name", header: "Barang", mobile: "title", render: (en) => <><b>{en.sku}</b> {en.product_name}{en.status === "inactive" && <Samping>tidak aktif</Samping>}</> },
     { key: "price", header: "Harga", mobile: "amount", align: "right", render: (en) => <><b className="tabular-nums" data-testid={`price-entry-amount-${en.id}`}>{formatCurrency(en.price)}</b><Samping>per {en.unit}</Samping></> },
@@ -158,7 +147,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
         onSubmit={handleSubmit} submitLabel="Simpan" submitTestId="submit-price-entry-button" cancelTestId="cancel-price-entry-button">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Barang *" className="sm:col-span-2">
-            <KNSelect data-testid="price-product-select" className="field" value={form.product_id} onValueChange={onSelectProduct} disabled={!!editId} searchable options={productOpts} placeholder="Pilih barang" />
+            <ProductSelect triggerTestId="price-product-select" value={form.product_id} disabled={!!editId} label="Pilih barang" supplierId={supplierId} onSelect={onSelectProduct} />
           </Isian>
           <Isian label="Harga per satuan *"><MoneyInput testId="price-amount-input" value={form.price} onChange={ubah("price")} className="field" /></Isian>
           <Isian label="Satuan"><input data-testid="price-unit-input" value={form.unit} onChange={(e) => ubah("unit")(e.target.value)} className="field" placeholder="meter" /></Isian>

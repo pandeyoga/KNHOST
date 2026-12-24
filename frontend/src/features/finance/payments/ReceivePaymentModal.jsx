@@ -57,6 +57,7 @@ import { entityShortById } from "../../../utils/entityLabel";
 import { TEKS_TITIPAN } from "../cashholding/cashHoldingShared";
 import { listCustomerReports } from "../../orders/payReport/payReportApi";
 import { judulJenisKas } from "../jenisKas";
+import PelangganSelect from "../../crm/picker/PelangganSelect";
 
 export const TEKS_PILIH_PT = "Pilih satu PT untuk mencatat pembayaran.";
 export const ALOKASI = [{ key: "auto", label: "Tertua dulu" }, { key: "manual", label: "Atur sendiri" }];
@@ -130,26 +131,12 @@ export const TEKS_LAPOR_TITIPAN = "Transfer titipan dicek Finance dulu — pakai
 export const receiptConfirmText = ({ amount, customer, account, pt }) =>
   `Catat penerimaan ${formatCurrency(amount)} dari ${customer || "pelanggan"} ke ${account} untuk ${pt}?`;
 
+/** G5-D — pelanggan dicari di server (dulu hanya 500 pelanggan pertama yang bisa dipilih). */
 function CustomerStep({ value, onPick }) {
-  const [rows, setRows] = useState(null);
-  const [err, setErr] = useState("");
-  const load = useCallback(async () => {
-    setErr("");
-    try {
-      const r = await axios.get(`${API}/customers`, { params: { limit: 500, with_credit: false } });
-      setRows(Array.isArray(r.data) ? r.data : r.data?.items || []);
-    } catch (e) { setErr(apiErrorText(e, "Daftar pelanggan belum bisa dimuat.")); setRows([]); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-  const options = useMemo(() => (rows || []).map((c) => ({ value: c.id, label: c.code ? `${c.name} · ${c.code}` : c.name })),
-    [rows]);
   return (
     <div className="space-y-2" data-testid="ar-receipt-pick-customer">
-      <ErrorNotice message={err} onRetry={load} testId="ar-receipt-customers-error" />
-      <label className="field-label" htmlFor="ar-receipt-customer">Pelanggan *</label>
-      <KNSelect id="ar-receipt-customer" data-testid="ar-receipt-customer" className="field" searchable value={value}
-        placeholder={rows === null ? "Memuat pelanggan…" : "Pilih pelanggan"} options={options}
-        onValueChange={(v) => onPick(v, (rows || []).find((c) => c.id === v)?.name || "")} />
+      <span className="field-label">Pelanggan *</span>
+      <PelangganSelect testId="ar-receipt-customer" value={value} label="Pilih pelanggan" wajib onSelect={(c) => onPick(c.id, c.name || "")} />
       <p className="text-fs-12 text-kn-text-2">Pilih pelanggan pemilik uang ini dulu; tagihan terbukanya tampil sesudahnya.</p>
     </div>
   );

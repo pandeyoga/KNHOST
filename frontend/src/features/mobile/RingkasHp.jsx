@@ -23,10 +23,10 @@ export default function RingkasHp({ selectedEntity, role, ringkas = null, onOpen
   const load = useCallback(async () => {
     const params = selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {};
     const galat = [];
-    const ambil = (boleh, url) => (boleh ? axios.get(`${API}${url}`, { params }).then((r) => r.data || null)
+    const ambil = (boleh, url, tambahan) => (boleh ? axios.get(`${API}${url}`, { params: { ...params, ...tambahan } }).then((r) => r.data || null)
       .catch((e) => { if (!isForbiddenError(e)) galat.push(apiErrorText(e, "Sebagian angka belum bisa dimuat.")); return null; }) : Promise.resolve(null));
     const [beranda, keuangan, data] = await Promise.all([
-      ambil(canCurrent("manager_home", "view"), "/home/admin"), ambil(canCurrent("accounting", "view"), "/finance/tower"), ambil(true, "/dashboard"),
+      ambil(canCurrent("manager_home", "view"), "/home/admin", { bagian: "utama" }), ambil(canCurrent("accounting", "view"), "/finance/tower"), ambil(true, "/dashboard"),
     ]);
     setD({ beranda, keuangan, m: data?.metrics || {}, dilepas: data?.expired_released, memuat: false });
     setGagal(galat[0] || "");

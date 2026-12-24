@@ -247,11 +247,9 @@ async def product_sales_velocity(
     # seluruh riwayat, memindahkannya ke query akan MENGUBAH hasil.
     mv_q = resolve_list_scope("inventory_movements", {}, ctx, entity_id)
     mv_q["movement_type"] = {"$in": sorted(SALE_MOVEMENT_TYPES)}
-    mv = await db.inventory_movements.find(
-        mv_q, {"_id": 0, "product_id": 1, "timestamp": 1, "quantity": 1, "movement_type": 1}
-    ).to_list(20000)
     out: Dict[str, Dict[str, Any]] = {}
-    for m in mv:
+    async for m in db.inventory_movements.find(   # G5-D — semua mutasi penjualan (dulu 20.000 pertama)
+            mv_q, {"_id": 0, "product_id": 1, "timestamp": 1, "quantity": 1, "movement_type": 1}):
         if m.get("movement_type") not in SALE_MOVEMENT_TYPES:
             continue
         pid = m.get("product_id")
@@ -296,29 +294,29 @@ async def compute_stock_analytics(
 
     # ── Master maps ──────────────────────────────────────────────────────────
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
-    products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
     # G3 D4-STOCK-02 — filter kategori diterapkan SEBELUM roll/balance (semua KPI & aging).
-    allowed = {pid for pid, p in products.items() if p.get("category") == category} if category else None
+    allowed = {p["id"] async for p in db.products.find({"category": category}, {"_id": 0, "id": 1})} if category else None
 
     # ── Balances (on_hand > 0), entity-scoped ─────────────────────────────────
     bal_query: Dict[str, Any] = {"on_hand_qty": {"$gt": 0}}
     if warehouse_id:
         bal_query["warehouse_id"] = warehouse_id
     balances = await db.inventory_balances.find(
-        resolve_list_scope("inventory_balances", bal_query, ctx, entity_id), {"_id": 0}
-    ).to_list(5000)
+        resolve_list_scope("inventory_balances", bal_query, ctx, entity_id),
+        {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "on_hand_qty": 1}
+    ).to_list(None)   # G5-D — seluruh saldo dalam cakupan (dulu 5.000 pertama: nilai stok kurang dan barang berstok "habis")
 
     # ── K-05 — penjualan dari SO hidup (cakupan badan usaha; saringan gudang/kategori TIDAK mengubah kelas) ──
     sales = await _so_sales(ctx, entity_id, now, window, trend_days)
     first_rolls = await _first_roll_dates(ctx, entity_id)
+    from services.muat_data import produk_untuk
+    products = await produk_untuk({b.get("product_id") for b in balances} | set(sales),
+                                  ("sku", "name", "category", "base_unit", "created_at"))
 
     # ── Rolls (aging & nilai), entity-scoped ──────────────────────────────────
     roll_query: Dict[str, Any] = {"length_remaining": {"$gt": 0}}
     if warehouse_id:
         roll_query["warehouse_id"] = warehouse_id
-    rolls = await db.inventory_rolls.find(
-        resolve_list_scope("inventory_rolls", roll_query, ctx, entity_id), {"_id": 0}
-    ).to_list(100000)
     # per (product, warehouse, pemilik): nilai, umur roll tertua ; aging global per bucket
     # G3 D4-STOCK-01 — seg key memuat PEMILIK: balance per pemilik tidak boleh menambahkan agregat gabungan berkali-kali.
     # G3 D4-STOCK-03 — nilai = BIAYA PENUH roll (`unit_cost` sudah memuat landed), dipecah dasar + landed.
@@ -329,7 +327,10 @@ async def compute_stock_analytics(
     kelompok = kelompok_umur_stok(await rb.batas_pengaturan(
         K_UMUR_STOK, entity_id if entity_id and entity_id != "all" else "", UMUR_STOK_MAKS_BATAS))
     aging: Dict[str, Dict[str, float]] = {name: {"qty": 0.0, "value": 0.0} for name, _, _ in kelompok}
-    for r in rolls:
+    async for r in db.inventory_rolls.find(
+            resolve_list_scope("inventory_rolls", roll_query, ctx, entity_id),
+            {"_id": 0, "status": 1, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "length_remaining": 1,
+             "base_unit_cost": 1, "unit_cost": 1, "created_at": 1, "acquired.date": 1}):
         if r.get("status") not in PHYSICAL_STATUSES:
             continue
         if allowed is not None and r.get("product_id") not in allowed:

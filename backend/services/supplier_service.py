@@ -87,7 +87,8 @@ def _parse_dt(value: Any) -> Optional[datetime]:
 
 # ─── Price-List resolution ───────────────────────────────────────────────────
 
-async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0) -> Dict[str, Any]:
+async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
+                        muat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Resolusi harga beli untuk (supplier, product, qty).
 
     Aturan pilih: entri `active`, masih dalam masa berlaku, `min_qty <= qty`
@@ -95,8 +96,10 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0) -> 
     pilih tier `min_qty` terbesar yang <= qty, lalu harga termurah.
 
     Fallback: bila tak ada entri → harga_pokok/price produk (source=product_fallback).
+
+    `muat` (G5-D) — data yang sudah dibaca pemanggil massal: `{"produk": …, "entri": […], "pemasok": …}`.
     """
-    product = await db.products.find_one({"id": product_id}, {"_id": 0})
+    product = muat["produk"] if muat else await db.products.find_one({"id": product_id}, {"_id": 0})
     base_unit = (product or {}).get("base_unit", "meter")
     result: Dict[str, Any] = {
         "found": False, "supplier_id": supplier_id, "product_id": product_id,
@@ -107,7 +110,7 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0) -> 
 
     if supplier_id and product_id:
         now = datetime.now(timezone.utc)
-        entries = await db.supplier_price_lists.find(
+        entries = muat["entri"] if muat else await db.supplier_price_lists.find(
             {"supplier_id": supplier_id, "product_id": product_id, "status": "active"},
             {"_id": 0}).to_list(100)
         valid: List[Dict[str, Any]] = []
@@ -135,7 +138,7 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0) -> 
             best = valid[0]
             lead = int(best.get("lead_time_days", 0) or 0)
             if lead <= 0:
-                sup = await db.suppliers.find_one(
+                sup = muat["pemasok"] if muat else await db.suppliers.find_one(
                     {"id": supplier_id}, {"_id": 0, "lead_time_days": 1})
                 lead = int((sup or {}).get("lead_time_days", 0) or 0)
             result.update({
@@ -156,7 +159,7 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0) -> 
         fallback_price = float(product.get("harga_pokok", 0) or product.get("price", 0) or 0)
         lead = 0
         if supplier_id:
-            sup = await db.suppliers.find_one(
+            sup = muat["pemasok"] if muat else await db.suppliers.find_one(
                 {"id": supplier_id}, {"_id": 0, "lead_time_days": 1})
             lead = int((sup or {}).get("lead_time_days", 0) or 0)
         result.update({

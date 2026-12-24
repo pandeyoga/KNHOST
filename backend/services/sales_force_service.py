@@ -20,6 +20,7 @@ from services.config_service import get_effective_settings
 from services import komisi_kb0 as kb0
 from services.return_state import nota_tukar
 from services.komisi_kb0 import PembacaBayar
+from services.muat_data import per_kelompok
 
 CATATAN_SIMULASI = ("Kedua kolom menghitung semua pesanan bulan ini dengan aturan hari ini (kiri) dan dengan perubahan "
                     "(kanan), jadi selisihnya murni akibat perubahan. Perubahan tarif berlaku untuk pesanan yang dibuat "
@@ -102,9 +103,12 @@ def pick_tier_rate(tiers: List[Dict[str, Any]], achievement: float) -> float:
 
 
 async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Optional[str] = None, *,
-                    piutang: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                    piutang: Optional[List[Dict[str, Any]]] = None,
+                    posisi: Optional[Dict[str, Any]] = None, pembaca: Optional[PembacaBayar] = None) -> Dict[str, Any]:
     """KPI salesperson untuk periode (YYYY-MM) atau seluruh waktu bila period kosong. `piutang` = baris
-    `ar_aging_service.piutang_per_pesanan(entity_id)` yang sudah dihitung pemanggil (papan peringkat: sekali per PT)."""
+    `ar_aging_service.piutang_per_pesanan(entity_id)` yang sudah dihitung pemanggil (papan peringkat: sekali per PT).
+    `posisi` = KPI sales & PT yang sama untuk periode lain: piutang dan status kredit adalah posisi HARI INI, jadi
+    disalin, tidak dihitung ulang per bulan (grafik 6 bulan). `pembaca` = pembaca baris bayar sales & PT yang sama."""
     cust_filter: Dict[str, Any] = {"assigned_sales_id": sales_id}
     if entity_id and entity_id != "all":
         cust_filter["entity_id"] = entity_id
@@ -119,28 +123,29 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
     oq: Dict[str, Any] = await kb0.kueri_pesanan_sales(sales_id, cust_ids)   # PLG-T8 — + toko yang pernah dipegang
     if entity_id and entity_id != "all":
         oq["entity_id"] = entity_id   # SO entitas lain dari pelanggan yang sama tidak ikut dihitung
-    orders = [o async for o in db.sales_orders.find(oq, {"_id": 0})]
-    live_orders = [o for o in orders if o.get("status") not in DEAD_STATUSES]
-
+    oq = {"$and": [oq, kb0.saring_periode(period)]}   # G5-D — hanya pesanan yang bisa menyumbang angka periode ini
     total_sales = 0.0
     total_collected = 0.0
     orders_count = 0
-    pembaca = PembacaBayar(sales_id, entity_id)   # G2-B (KB-0, 11-D-26/D-27) — satu daftar jenis uang & satu pembaca bulan
+    pembaca = pembaca or PembacaBayar(sales_id, entity_id)   # G2-B (KB-0, 11-D-26/D-27) — satu daftar jenis uang & satu pembaca bulan
     atribusi = kb0.Atribusi(sales_id, cust_ids)
-    await atribusi.muat(live_orders)   # PLG-T8 (KP-2) — pemilik toko pada tanggal pesanan
-    for o in live_orders:
-        ent_o = o.get("entity_id") or ""
-        # versi lama KPI: semua pesanan toko yang dipegang sales ini PADA TANGGAL pesanan, penuh (tanpa tim/porsi)
-        bobot = {kb0.VERSI_LAMA: 1.0 if atribusi.milik_saat_pesanan(o) else 0.0, kb0.VERSI_KB0: await atribusi.kb0(o)}
-        if max(bobot.values()) <= 0:
-            continue
-        if _in_period(o.get("created_at"), period):
-            w = bobot[await pembaca.versi_of(ent_o, kb0.bulan_lama({"created_at": o.get("created_at")}))]
-            if w > 0:
-                total_sales += _order_grand_total(o) * w
-                orders_count += 1
-        for v, jumlah in (await kb0.bayar_per_versi(pembaca, o.get("payments") or [], ent_o, period)).items():
-            total_collected += jumlah * bobot[v]
+    # G5-D — dibaca per kelompok: satu sales bisa memegang puluhan ribu pesanan (dulu semuanya di memori sekaligus, 1,5 GB).
+    async for kelompok in per_kelompok(db.sales_orders.find(oq, {"_id": 0})):
+        live_orders = [o for o in kelompok if o.get("status") not in DEAD_STATUSES]
+        await atribusi.muat(live_orders)   # PLG-T8 (KP-2) — pemilik toko pada tanggal pesanan
+        for o in live_orders:
+            ent_o = o.get("entity_id") or ""
+            # versi lama KPI: semua pesanan toko yang dipegang sales ini PADA TANGGAL pesanan, penuh (tanpa tim/porsi)
+            bobot = {kb0.VERSI_LAMA: 1.0 if atribusi.milik_saat_pesanan(o) else 0.0, kb0.VERSI_KB0: await atribusi.kb0(o)}
+            if max(bobot.values()) <= 0:
+                continue
+            if _in_period(o.get("created_at"), period):
+                w = bobot[await pembaca.versi_of(ent_o, kb0.bulan_lama({"created_at": o.get("created_at")}))]
+                if w > 0:
+                    total_sales += _order_grand_total(o) * w
+                    orders_count += 1
+            for v, jumlah in (await kb0.bayar_per_versi(pembaca, o.get("payments") or [], ent_o, period)).items():
+                total_collected += jumlah * bobot[v]
 
     # PLG-T9 (KP-6) — piutang, tercatat, & lewat tempo (≥ 1 hari, definisi layar Piutang) = bagian sales ini atas
     # piutang PER PESANAN (`piutang_per_pesanan`: rumus `aging_report`, porsi potret / rantai bertanggal) posisi hari
@@ -148,16 +153,19 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
     # (diblokir/peringatan) tetap posisi hari ini atas toko yang KINI dipegang.
     from core_utils import from_cents
     from services import atribusi_sales as _atr
-    if piutang is None:
-        from services.ar_aging_service import piutang_per_pesanan
-        piutang = await piutang_per_pesanan(entity_id, sales_id=sales_id)   # hanya pesanan yang mungkin miliknya
-    bagian = _atr.per_sales(_atr.porsi_piutang(piutang)).get(sales_id) or dict.fromkeys(_atr.KUNCI_PIUTANG, 0)
-    ar, overdue, ledger = (from_cents(bagian[k]) for k in ("outstanding", "overdue", "ar_ledger"))
-    blocked = warning = 0
-    from services import credit_profile_service as _cps
-    kc = _cps.cache_baru()   # KF-T7/CR-T1 — ambang & plafon bawaan dibaca sekali per PT; profil kredit satu kueri
-    await _cps.muat_profil(kc, [c.get("id") for c in customers])
-    for c in customers:
+    if posisi:
+        ar, ledger, overdue = posisi["ar_outstanding"], posisi["ar_ledger"], posisi["overdue_amount"]
+        blocked, warning = posisi["blocked_customers"], posisi["warning_customers"]
+    else:
+        if piutang is None:
+            from services.ar_aging_service import piutang_per_pesanan
+            piutang = await piutang_per_pesanan(entity_id, sales_id=sales_id)   # hanya pesanan yang mungkin miliknya
+        bagian = _atr.per_sales(_atr.porsi_piutang(piutang)).get(sales_id) or dict.fromkeys(_atr.KUNCI_PIUTANG, 0)
+        ar, overdue, ledger = (from_cents(bagian[k]) for k in ("outstanding", "overdue", "ar_ledger"))
+        blocked = warning = 0
+        from services.customer_service import siapkan_kredit
+        kc = await siapkan_kredit(customers, entity_id, periksa=False)   # KF-T7/CR-T1, G5-D — profil & saldo tersimpan massal
+    for c in ([] if posisi else customers):
         cc = await compute_customer_credit(c, entity_id, cache=kc)
         if cc["status"] == "blocked":
             blocked += 1
@@ -225,9 +233,11 @@ async def _scheme_for(sales_id: str, period: str) -> Dict[str, Any]:
 
 
 async def compute_commission(sales_id: str, period: str, entity_id: Optional[str] = None, *,
-                             sumber_aturan: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None
-                             ) -> Dict[str, Any]:
-    """Dispatcher strategi komisi (EPIC4). Mode dari settings.commission.strategy:
+                             sumber_aturan: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
+                             kpi: Optional[Dict[str, Any]] = None,
+                             pembaca: Optional[PembacaBayar] = None) -> Dict[str, Any]:
+    """Dispatcher strategi komisi (EPIC4). `pembaca` = lihat `sales_kpi`. `kpi` = hasil `sales_kpi` periode & PT yang sama bila pemanggil sudah
+    menghitungnya (papan beranda). Mode dari settings.commission.strategy:
       - per_sku (default v2): per-SKU, 3 faktor, margin-aware, on-collection.
       - achievement_tiered (arsip): basis pencairan × tier capaian target (lama).
     KA-8 — `sumber_aturan` (simulasi) menggantikan potret baris pada strategi per_sku; strategi arsip mengabaikannya.
@@ -235,12 +245,13 @@ async def compute_commission(sales_id: str, period: str, entity_id: Optional[str
     settings = await get_effective_settings(entity_id if entity_id and entity_id != "all" else None)
     strategy = (settings.get("commission") or {}).get("strategy", "per_sku")
     if strategy == "achievement_tiered":
-        return await _compute_commission_tiered(sales_id, period, entity_id)
+        return await _compute_commission_tiered(sales_id, period, entity_id, kpi=kpi)
     bulan = bulan_periode(period)
     # KA-6 — triwulan/tahun yang salah satu bulannya berpengali capaian menyala (aturan bulan itu) = Σ per bulan
     if bulan and await capaian_aktif(entity_id, bulan):
         return await _jumlah_bulanan(sales_id, period, entity_id, settings, bulan, sumber_aturan=sumber_aturan)
-    return await _compute_commission_per_sku(sales_id, period, entity_id, settings, sumber_aturan=sumber_aturan)
+    return await _compute_commission_per_sku(sales_id, period, entity_id, settings, sumber_aturan=sumber_aturan, kpi=kpi,
+                                             pembaca=pembaca)
 
 
 async def boleh_lihat_komisi_sales(actor: Dict[str, Any], sales_id: str) -> bool:
@@ -338,9 +349,10 @@ async def _jumlah_bulanan(sales_id: str, period: str, entity_id: Optional[str], 
     }
 
 
-async def _compute_commission_tiered(sales_id: str, period: str, entity_id: Optional[str] = None) -> Dict[str, Any]:
+async def _compute_commission_tiered(sales_id: str, period: str, entity_id: Optional[str] = None, *,
+                                     kpi: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """ARSIP — Komisi = basis PENCAIRAN (tertagih) x rate tiered capaian target (S36) + bonus."""
-    kpi = await sales_kpi(sales_id, period, entity_id)
+    kpi = kpi or await sales_kpi(sales_id, period, entity_id)
     scheme = await _scheme_for(sales_id, period)
     basis = scheme.get("basis", "collection")
     base_amount = kpi["total_collected"] if basis != "sales" else kpi["total_sales"]
@@ -734,7 +746,8 @@ def _baris_saldo(kode: str, label: str, komisi: float) -> Dict[str, Any]:
 async def _compute_commission_per_sku(
     sales_id: str, period: str, entity_id: Optional[str], settings: Dict[str, Any], *,
     sumber_aturan: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
-    capaian_tetap: Optional[Tuple[float, Dict[str, Any]]] = None,
+    capaian_tetap: Optional[Tuple[float, Dict[str, Any]]] = None, kpi: Optional[Dict[str, Any]] = None,
+    pembaca: Optional[PembacaBayar] = None,
 ) -> Dict[str, Any]:
     """Engine per-SKU, margin-aware, on-collection (EPIC4) — aturan tiap baris dari potret pesanan (KA-5).
 
@@ -764,7 +777,7 @@ async def _compute_commission_per_sku(
         Saldo tampil sebagai baris rincian `potongan_terbawa` / `potongan_dibawa` (Σ rincian = `total_incentive`).
     Pesanan tanpa `closed_short` dan tanpa `advance_to_deposit` dihitung persis seperti dulu.
     """
-    kpi = await sales_kpi(sales_id, period, entity_id)
+    kpi = kpi or await sales_kpi(sales_id, period, entity_id)
     cache: Dict[Any, Any] = {}   # indeks tarif, aturan PT, produk, artikel — sekali per proses hitung
 
     async def _aturan_sekarang(line: Dict[str, Any]) -> Dict[str, Any]:
@@ -816,6 +829,11 @@ async def _compute_commission_per_sku(
     order_filter: Dict[str, Any] = await kb0.kueri_pesanan_sales(sales_id, cust_id_set)   # PLG-T8 — + riwayat pemilik
     if entity_id and entity_id != "all":  # G3 D4-SALES-03 — basis komisi hanya SO entitas yang diminta
         order_filter["entity_id"] = entity_id
+    # G5-D — pesanan periode ini + yang ditutup sisanya, bertitipan, atau pernah diretur (koreksinya bisa jatuh di sini)
+    beretur = [i for i in await db.credit_notes.distinct("order_id", {"return_id": {"$nin": [None, ""]}}) if i]
+    order_filter = {"$and": [order_filter, kb0.saring_periode(
+        period, {"closed_short": {"$nin": [None, False, {}]}}, {"advance_to_deposit": {"$nin": [None, False, {}]}},
+        {"id": {"$in": beretur}})]}
     orders = [o async for o in db.sales_orders.find(order_filter, {"_id": 0})]
     live = [o for o in orders if _ikut_komisi(o)]   # BTP-5 — + pesanan mati yang uang mukanya sudah jadi titipan
     from services import bs_penjualan as _bs   # BSK-T8 — Pesanan BS tidak berkomisi bila pengaturan PT-nya mati
@@ -827,7 +845,7 @@ async def _compute_commission_per_sku(
     projection_full = 0.0
     mentah_pt: Dict[str, float] = {}   # BTP-5 — komisi mentah per PT pesanan (saldo potongan per sales per PT)
     nilai_final = penilai_final(sales_id, entity_id)   # BTP-5 (R16) — bulan bayar sudah final sebelum peristiwa?
-    pembaca = PembacaBayar(sales_id, entity_id)         # G2-B (KB-0) — jenis uang & bulan bayar per versi aturan bulan
+    pembaca = pembaca or PembacaBayar(sales_id, entity_id)   # G2-B (KB-0) — jenis uang & bulan bayar per versi aturan bulan
     atribusi = kb0.Atribusi(sales_id, cust_id_set)      # G2-B (KB-0, D-05/D-09) — porsi per versi aturan
     await atribusi.muat(live)                            # PLG-T8 (KP-2) — pemilik toko pada tanggal pesanan
     bulan_awal = bulan_awal_periode(period)
@@ -1024,9 +1042,11 @@ async def _compute_commission_per_sku(
 
 
 async def commission_history(
-    sales_id: str, period_type: str = "month", anchor: str = None, count: int = 6, entity_id: Optional[str] = None
+    sales_id: str, period_type: str = "month", anchor: str = None, count: int = 6, entity_id: Optional[str] = None, *,
+    kini: Optional[Dict[str, Any]] = None
 ) -> List[Dict[str, Any]]:
-    """Tren komisi `count` periode terakhir (untuk grafik multi-periode, S+5a)."""
+    """Tren komisi `count` periode terakhir (untuk grafik multi-periode, S+5a). `kini` = hasil `compute_commission`
+    periode `anchor` yang sudah dihitung pemanggil (Beranda Sales)."""
     from services.analytics_time import now_wib
     now = now_wib()
     if not anchor:
@@ -1038,8 +1058,14 @@ async def commission_history(
             anchor = now.strftime("%Y-%m")
     periods = _expand_periods(period_type, anchor, count)
     rows = []
+    posisi, pembaca = (kini or {}).get("kpi"), PembacaBayar(sales_id, entity_id)
     for p in reversed(periods):  # urut kronologis
-        c = await compute_commission(sales_id, p, entity_id)
+        if kini and kini.get("period") == p:
+            c = kini
+        else:   # G5-D — bulanan: posisi piutang/kredit (sama untuk semua bulan) dihitung sekali
+            kpi = await sales_kpi(sales_id, p, entity_id, posisi=posisi, pembaca=pembaca) if period_type == "month" else None
+            c = await compute_commission(sales_id, p, entity_id, kpi=kpi, pembaca=pembaca)
+        posisi = posisi or c["kpi"]
         rows.append({
             "period": p,
             "total_sales": c["kpi"]["total_sales"],
@@ -1050,7 +1076,8 @@ async def commission_history(
     return rows
 
 
-async def leaderboard(period: Optional[str] = None, entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
+async def leaderboard(period: Optional[str] = None, entity_id: Optional[str] = None, *,
+                      piutang: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """KPI semua salesperson, urut total_sales desc (Manager view).
 
     KM-T5 — daftar sales = `incentive_targets.sales_roster` PT itu (akun aktif berperan acuan / berkategori sales yang
@@ -1068,7 +1095,8 @@ async def leaderboard(period: Optional[str] = None, entity_id: Optional[str] = N
                 sales_users.setdefault(u["id"], u.get("name") or "")
     rows = []
     from services.ar_aging_service import piutang_per_pesanan
-    piutang = await piutang_per_pesanan(entity_id) if sales_users else []   # PLG-T9 — sekali untuk semua sales
+    if piutang is None:   # G5-D — beranda sudah menghitungnya untuk kartu piutang
+        piutang = await piutang_per_pesanan(entity_id) if sales_users else []   # PLG-T9 — sekali untuk semua sales
     for uid, name in sales_users.items():
         kpi = await sales_kpi(uid, period, entity_id, piutang=piutang)
         kpi["sales_name"] = name

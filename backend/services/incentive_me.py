@@ -62,7 +62,8 @@ async def capaian_saya(entity_id: str, user_id: str, period: str, period_type: s
         from services import analytics_facts
         await analytics_facts.ensure_fresh(60)
     per = await iach.resolve_period(entity_id, period_type, period)
-    res = await iach.achievement(entity_id, per, defn, iach.saringan([user_id]), "sales", False)
+    res = await iach.achievement(entity_id, per, defn, iach.saringan([user_id]), "sales", False,
+                                 piutang_ikut=False)   # G5-D — sisa piutang tidak ikut di hasil fungsi ini
     row = next((r for r in res["rows"] if r.get("sales_id") == user_id), None) or {}
     out: Dict[str, Any] = {k: int(row.get(k) or 0) for k in ACH_UANG}
     out.update({k: row.get(k) for k in ACH_PERSEN})

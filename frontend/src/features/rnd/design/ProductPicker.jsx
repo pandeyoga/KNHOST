@@ -1,21 +1,18 @@
 /** ProductPicker — peruntukan barang sebuah desain (boleh kosong, boleh lebih dari satu). */
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 import Button from "../../../components/Button";
-import { listProductsLite } from "../rndApi";
+import { useDaftarLanjut } from "../../../hooks/useKatalog";
 
 export default function ProductPicker({ value = [], onChange, testId = "design-products" }) {
-  const [all, setAll] = useState([]);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
 
-  useEffect(() => { listProductsLite().then(setAll).catch(() => setAll([])); }, []);
+  // G5-D — dicari di server (dulu disaring dari 500 barang pertama).
+  const { items, loading, error } = useDaftarLanjut({ jalur: "/products", params: { q: q.trim() }, pageSize: 30, aktif: open });
 
   const chosen = new Set(value.map((p) => p.id));
-  const options = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return all.filter((p) => !chosen.has(p.id) && (!s || `${p.sku} ${p.name}`.toLowerCase().includes(s))).slice(0, 30);
-  }, [all, q, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const options = items.filter((p) => !chosen.has(p.id));
 
   return (
     <div data-testid={testId} className="grid gap-2">
@@ -40,7 +37,7 @@ export default function ProductPicker({ value = [], onChange, testId = "design-p
                 <b className="shrink-0">{p.sku}</b><span className="truncate text-kn-text-2">{p.name}</span>
               </button>
             ))}
-            {options.length === 0 && <p className="px-3 py-2 text-fs-14 text-kn-text-2">Tidak ada barang yang cocok.</p>}
+            {options.length === 0 && <p className="px-3 py-2 text-fs-14 text-kn-text-2">{error || (loading ? "Memuat…" : "Tidak ada barang yang cocok.")}</p>}
           </div>
         </div>
       )}

@@ -57,7 +57,7 @@ const dariDokumen = (ln) => ({ line_id: ln.line_id || "", roll_id: ln.roll_id, r
   panjang: ln.length_remaining, unit: ln.unit || "", qty: ln.qty === null || ln.qty === undefined ? "" : String(ln.qty).replace(".", ","),
   tersedia: ln.tersedia !== false, alasan: ln.alasan_tidak_tersedia || "" });
 
-export default function ManualIssueForm({ doc = null, user, warehouses = [], products = [], tujuan = [], selectedEntity,
+export default function ManualIssueForm({ doc = null, user, warehouses = [], tujuan = [], selectedEntity,
   onClose, onSaved }) {
   const bolehLihatStok = can(user?.permissions, "product", "view");   // `GET /inventory/rolls` = product.view
   const intent = useIntentKey("bkl");
@@ -256,7 +256,7 @@ export default function ManualIssueForm({ doc = null, user, warehouses = [], pro
               {pesan.teks}</p>
           )}
           {stok && !alasanStok && (
-            <RollStockPicker warehouseId={kepala.warehouse_id} entityId={selectedEntity} products={products}
+            <RollStockPicker warehouseId={kepala.warehouse_id} entityId={selectedEntity}
               sudahAda={sudahAda} onTambah={tambahDariStok} onClose={() => { setStok(false); fokusPindai(); }} />
           )}
           {baris.length > 0 ? (

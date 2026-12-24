@@ -1,6 +1,6 @@
 """Products router: CRUD products + stock breakdown."""
 from typing import Any, Dict, List
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pymongo import ReturnDocument
 import domain_registry as dr
 from db import db
@@ -21,7 +21,12 @@ router = APIRouter(prefix="/api")
 @router.get("/products")
 async def list_products(request: Request, orderable_only: bool = False,
                         line: str = "", stage: str = "", include_superseded: bool = False,
-                        q: str = "") -> List[Dict[str, Any]]:
+                        q: str = "", ids: str = "", category: str = "", fabric_type: str = "", base_unit: str = "",
+                        induk: str = "", bukan_induk: str = "", tanpa_rnd: bool = False,
+                        aktif: bool = False, response: Response = None) -> Any:
+    """Daftar barang untuk pemilih dokumen. Dengan `page`/`page_size` → amplop berhalaman (dipakai pemilih barang; cari,
+    tahap, dan urutan dikerjakan server). Tanpa halaman → larik paling banyak 500 baris; jumlah sebenarnya dan tanda
+    terpotong ada di header `X-Total-Count` / `X-Truncated` (G5-D: dulu berhenti di 500 tanpa tanda)."""
     # INV-AUTH-01 (KN-076-AUTH-MASTER-LEAK P1): katalog WAJIB login — auth di LUAR try/except.
     actor = await require_permission(request, "product", "view")
     # FIX-3b (STK-11) — kedaluwarsa reservasi dijalankan job penjadwal `reservation_expiry` (GET tidak menulis).
@@ -32,7 +37,8 @@ async def list_products(request: Request, orderable_only: bool = False,
     # belakang, dan produk tanpa lini (data lama) tetap terlihat.
     query = line_scope.narrow(pexcl.visibility_query(actor), actor, line)
     if stage:  # temuan 2026-10-19D — `?stage=` sebelumnya diabaikan
-        query = {"$and": [query, {"stage": {"$in": [s.strip() for s in stage.split(",") if s.strip()]}}]}
+        tahap: List[Any] = [s.strip() for s in stage.split(",") if s.strip()]
+        query = {"$and": [query, {"stage": {"$in": tahap + ([None, ""] if "finished" in tahap else [])}}]}   # data lama tanpa tahap = kain jadi
     # PREP-A (K-OPN-06) — produk "digantikan oleh" (kode salah/duplikat) tidak ditawarkan ke pemilih dokumen BARU.
     # Daftar ini adalah sumber ±20 pemilih (PR/PO/RFQ/transfer/MKO/ProductSelect …). Laporan/riwayat tidak
     # memakai daftar ini; layar yang butuh semua SKU memanggil `?include_superseded=true`.
@@ -43,18 +49,49 @@ async def list_products(request: Request, orderable_only: bool = False,
     # PERSIS → produk itu, ditandai `ditemukan_lewat: "kode_lama"`. Kueri Mongo hanya saringan lebar; keputusan akhir di
     # `kode_produk_service.cocok_cari_produk` atas SKU TERSAMAR — sales tidak bisa menyaring asal/pemasok lewat `-I-`/`-ABC-`.
     from services import kode_produk_service as _kps
+    from pagination import envelope, get_page_params, is_paged, window_headers, window_meta
     cari = (q or "").strip()
-    if cari:
+    pilih = [i for i in ids.split(",") if i.strip()]
+    if pilih:
+        query = {"$and": [query, {"id": {"$in": pilih}}]}
+    for kolom, nilai in (("category", category), ("fabric_type", fabric_type), ("base_unit", base_unit)):
+        if nilai:
+            query = {"$and": [query, {kolom: {"$in": nilai.split("|")}}]}
+    if bukan_induk:      # penautan SKU lama: hanya barang di luar induk ini
+        query = {"$and": [query, {"template_id": {"$ne": bukan_induk}}]}
+    if induk:            # warna/varian lain dari satu induk artikel
+        query = {"$and": [query, {"template_id": induk}]}
+    if aktif:
+        query = {"$and": [query, {"status": {"$ne": "inactive"}}]}
+    if tanpa_rnd:
+        query = {"$and": [query, {"spec_id": {"$in": [None, ""]}}]}
+    if orderable_only:   # FASE F (PS-12) — hanya yang SAH dipesan; disaring server supaya hitungan halaman benar
+        query = {"$and": [query, rnd_gate.kueri_orderable()]}
+    berhalaman = is_paged(request)
+    if berhalaman:
+        from services.katalog_service import lewat_cari
+        page, page_size, _, _ = get_page_params(request, default_size=30)
+        if cari:
+            query = await lewat_cari(query, cari, actor)
+        total = await db.products.count_documents(query)
+        products = await db.products.find(query, {"_id": 0}).sort([("name", 1), ("id", 1)]).skip((page - 1) * page_size) \
+            .limit(page_size).to_list(page_size)
+    elif cari:
         from pagination import search_pattern
         luas = {"$regex": _kps.pola_cari_luas(cari), "$options": "i"}
         query = {"$and": [query, {"$or": [{"sku": luas}, {"name": {"$regex": search_pattern(cari), "$options": "i"}},
                                           _kps.kueri_kode_lama(cari)]}]}
-    products = await db.products.find(query, {"_id": 0}).to_list(500)
+    if not berhalaman:
+        products = await db.products.find(query, {"_id": 0}).limit(500).to_list(500)
+        total = len(products) if len(products) < 500 else await db.products.count_documents(query)
+        if response is not None:
+            response.headers.update(window_headers(window_meta(total, len(products), 0, 500)))
     if cari:
         from services.field_visibility import hidden_for_user
         tersembunyi = await hidden_for_user(actor)
         cocok = [(p, _kps.cocok_cari_produk(p, cari, tersembunyi)) for p in products]
-        products = [p for p, lewat in cocok if lewat]
+        if not berhalaman:   # berhalaman: sudah disaring `lewat_cari`
+            products = [p for p, lewat in cocok if lewat]
         for p, lewat in cocok:
             if lewat == _kps.LEWAT_KODE_LAMA:
                 p["ditemukan_lewat"] = lewat
@@ -88,25 +125,25 @@ async def list_products(request: Request, orderable_only: bool = False,
     # S#096 — HPP bukan isian manual: turunan biaya PO/penerimaan (WAC roll) ditampilkan
     # sebagai `hpp` + `hpp_source`; `harga_pokok` lama hanya cadangan bila belum ada roll.
     from services import costing_service as _cs
+    wacs = await _cs.wac_for_products(products)   # G5-D — sekali baca untuk semua baris (dulu satu kueri per barang)
     for product in products:
-        try:
-            w = await _cs.wac_for_product(product["id"], product=product)
-            product["hpp"] = float(w.get("wac") or 0)
-            product["hpp_source"] = w.get("source", "")
-        except Exception:  # noqa: BLE001
-            product["hpp"] = float(product.get("harga_pokok") or 0)
-            product["hpp_source"] = "harga_pokok"
+        w = wacs.get(product["id"])
+        product["hpp"] = float((w or {}).get("wac") or 0) if w else float(product.get("harga_pokok") or 0)
+        product["hpp_source"] = w.get("source", "") if w else "harga_pokok"
     from services.catalog_access import public_product
     from dependencies import permission_matrix
     matrix = await permission_matrix()
     manage = 'update' in matrix.get(role, {}).get('product', [])
-    parent_names = {t['id']: t['name'] for t in await db.product_templates.find({}, {'_id': 0, 'id': 1, 'name': 1}).to_list(10000)}
+    from services.muat_data import peta_dokumen
+    parent_names = {i: t.get('name') for i, t in (await peta_dokumen(
+        "product_templates", (p.get('template_id') for p in products), ("name",))).items()}
     for p in products:
         if p.get('template_id') in parent_names:
             p['template_name'] = parent_names[p['template_id']]
     from services.warna_varian import pasang_warna   # G5-B (S16) — `warna_hex` dari Pustaka Warna, dihitung saat dibaca
     await pasang_warna(products)
-    return [public_product(p, actor, manage=manage) for p in products]
+    rows = [public_product(p, actor, manage=manage) for p in products]
+    return envelope(rows, total, page, page_size) if berhalaman else rows
 
 
 def _apply_domain(data: Dict[str, Any], existing: Dict[str, Any] | None = None) -> Dict[str, Any]:

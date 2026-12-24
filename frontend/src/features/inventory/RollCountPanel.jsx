@@ -22,7 +22,7 @@ function nodeOptions(zones = []) {
   return out;
 }
 
-export default function RollCountPanel({ session, canApprove, products = [], onChanged }) {
+export default function RollCountPanel({ session, canApprove, onChanged }) {
   const sid = session.id;
   const [loc, setLoc] = useState(null);
   const [rec, setRec] = useState(null);
@@ -102,7 +102,7 @@ export default function RollCountPanel({ session, canApprove, products = [], onC
       {rec?.enabled && <RollReconcileTable rec={rec} open={open} onRecount={recountMissing}
         binName={(id) => (loc?.bins || []).find((b) => b.bin_id === id)?.code} />}
       {rec?.enabled && <OpnamePerPt rows={rec.per_pt} testId="roll-count-per-pt" />}
-      {open && rec?.enabled && canApprove && <UnknownRollForm lines={unknownLines} products={products} owners={owners} specs={specs} setSpecs={setSpecs} />}
+      {open && rec?.enabled && canApprove && <UnknownRollForm lines={unknownLines} owners={owners} specs={specs} setSpecs={setSpecs} />}
       {open && rec?.enabled && canApprove && (
         <div className="flex flex-wrap gap-2 items-center border-t border-[#F0F1F3] pt-2">
           <input className="field flex-1 min-w-48" placeholder="Alasan finalisasi (min. 5 karakter)" value={reason} data-testid="roll-finalize-reason" onChange={(e) => setReason(e.target.value)} />

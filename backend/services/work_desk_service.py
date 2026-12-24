@@ -34,7 +34,8 @@ from core_utils import now_iso, safe_doc
 REQUEST_TYPE_LABEL = {"printing": "Printing", "labdip": "Labdip", "handfeel": "Handfeel", "proofing": "Proofing"}
 _TARGET_LABEL = {"motif": "Motif", "pattern": "Pattern / Pola", "artwork": "Artwork Printing"}
 
-ROW_LIMIT = 200   # cek UI UAT v3: dulu 60 & count ikut terpotong → dokumen terbaru tak terlihat, angka menyesatkan
+ROW_LIMIT = 200   # G5-D — antreannya dibaca utuh supaya `count`/`total_value` benar di data besar; yang dikirim tetap ≤ 200.
+# cek UI UAT v3: dulu 60 & count ikut terpotong → dokumen terbaru tak terlihat, angka menyesatkan
 
 # ── Status pesanan per tahap alur ────────────────────────────────────────────
 STATUS_DOKUMEN = ("confirmed", "partially_picked", "picked", "partially_shipped", "shipped")
@@ -270,16 +271,16 @@ def _so_extra(o: Dict[str, Any]) -> Dict[str, Any]:
             "booking_until": o.get("reservation_expires_at") or ""}
 
 
-async def _orders(scope: Dict[str, Any], statuses, *, verified: Optional[bool] = None
-                  ) -> List[Dict[str, Any]]:
-    flt = _q(scope, {"status": {"$in": list(statuses)}, "order_type": {"$ne": "sample"}})
+async def _orders(scope: Dict[str, Any], statuses, *, verified: Optional[bool] = None,
+                  saring: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    flt = _q(scope, {"status": {"$in": list(statuses)}, "order_type": {"$ne": "sample"}, **(saring or {})})
     rows = await db.sales_orders.find(flt, {
         "_id": 0, "id": 1, "number": 1, "customer_name": 1, "customer_city": 1,
         "grand_total": 1, "total_amount": 1, "created_at": 1, "status": 1, "stage": 1,
         "sales_name": 1, "verification": 1, "entity_id": 1, "is_pkp": 1, "ppn_amount": 1,
         "payment_status": 1, "pending_approvals": 1, "required_approval_role": 1,
         "release": 1, "has_backorder": 1, "reservation_expires_at": 1, "dpp": 1, "customer_id": 1, "pay_hold": 1,
-    }).sort("created_at", 1).to_list(500)
+    }).sort("created_at", 1).to_list(None)
     out = []
     for o in rows:
         ver = ((o.get("verification") or {}).get("status") == "verified")
@@ -448,7 +449,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                            # putaran 1 (b2-I2) — anggota tim pelanggan (PIC/co-sales) nonaktif juga ditolak checkout
                            {"sales_team.sales_id": {"$in": sorted(nonaktif)}}]}]},
         {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "created_at": 1, "entity_id": 1,
-         "assigned_sales_id": 1, "sales_team": 1}).sort("created_at", 1).to_list(200)
+         "assigned_sales_id": 1, "sales_team": 1}).sort("created_at", 1).to_list(None)
 
     def _keluar(c: Dict[str, Any]) -> List[str]:
         ids = [c.get("assigned_sales_id") or "", *[m.get("sales_id") or "" for m in c.get("sales_team") or []]]
@@ -474,7 +475,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         _q(scope, {"status": {"$in": list(RETUR_ANTREAN)}, "$nor": [{"flow": "qc2", "status": "approved"}]}),
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "order_number": 1,
          "status": 1, "created_at": 1, "total_refund": 1, "items": 1, "return_type": 1, "order_id": 1, "entity_id": 1}
-    ).sort("created_at", 1).to_list(200)
+    ).sort("created_at", 1).to_list(None)
     ret_value = await return_claim_values(ret)   # F-17 — dulu Rp0
     queues.append(_queue(
         "retur", "Retur menunggu proses dokumen",
@@ -492,7 +493,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     from services import return_state as _rst
     tukar = [r for r in await db.sales_returns.find(
         {"$and": [dict(scope or {}), _rst.SARING_MENUNGGU_PENGGANTI]},
-        {"_id": 0}).sort("updated_at", 1).to_list(200) if _rst.menunggu_pengganti(r)]
+        {"_id": 0}).sort("updated_at", 1).to_list(None) if _rst.menunggu_pengganti(r)]
     tukar_val = await return_claim_values(tukar) if tukar else {}
     queues.append(_queue(
         "retur_tukar", "Retur tukar — buat pesanan pengganti",
@@ -514,7 +515,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         _q(scope, {"status": {"$in": list(PIN_ANTREAN)}}),
         {"_id": 0, "id": 1, "number": 1, "reason": 1, "status": 1, "created_at": 1,
          "est_value": 1, "items": 1, "requested_by_name": 1, "source_order_number": 1, "entity_id": 1}
-    ).sort("created_at", 1).to_list(200)
+    ).sort("created_at", 1).to_list(None)
     queues.append(_queue(
         "permintaan_internal", "Permintaan internal dari sales",
         "Sales meminta barang dari PT lain — Anda yang memilih sumbernya & mengesahkan.",
@@ -643,7 +644,8 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     queues: List[Dict[str, Any]] = []
 
     # 1 — siap terbitkan Faktur Pajak: pesanan layak pajak yang belum ber-faktur aktif
-    layak = await _orders(scope, STATUS_PAJAK_LAYAK)
+    # G5-D — syarat ber-PPN disaring di database (dulu semua pesanan yang pernah dikonfirmasi dimuat lalu dibuang di sini)
+    layak = await _orders(scope, STATUS_PAJAK_LAYAK, saring={"is_pkp": {"$ne": False}, "ppn_amount": {"$gt": 0}})
     ids = [o["id"] for o in layak]
     ber_faktur = set()
     if ids:
@@ -737,14 +739,14 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                                               "partially_picked", "picked", "packing", "packed",
                                                               "partially_shipped"]},
                           "order_type": {"$ne": "sample"}}, actor),
-        {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "created_at": 1, "entity_id": 1}).to_list(1000)
+        {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "created_at": 1, "entity_id": 1}).to_list(None)
     holds = await _gate.holds_for_orders(o["id"] for o in cand)
     # LB-T6 — pesanan yang sudah punya laporan bayar menunggu/memproses tampil di `lapor_bayar` (satu pintu keputusan),
     # bukan di sini; laporan ditolak/diterima → kembali/lepas sesuai gerbang.
     from services import payment_report_service as _prs0
     sedang_dilaporkan = {r["order_id"] for r in await db.payment_reports.find(
         {**_ent_q(scope), "order_id": {"$in": [o["id"] for o in cand]},
-         "status": {"$in": [_prs0.MENUNGGU, _prs0.MEMPROSES]}}, {"_id": 0, "order_id": 1}).to_list(1000)}
+         "status": {"$in": [_prs0.MENUNGGU, _prs0.MEMPROSES]}}, {"_id": 0, "order_id": 1}).to_list(None)}
     tahan = [(o, holds[o["id"]]) for o in cand if (holds.get(o["id"]) or {}).get("blocked")
              and o["id"] not in sedang_dilaporkan]
     queues.append(_queue(
@@ -771,7 +773,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             {"_id": 0, "id": 1, "number": 1, "status": 1, "entity_id": 1, "order_id": 1, "order_number": 1,
              "customer_name": 1, "amount": 1, "transfer_date": 1, "account_name": 1, "attachments.is_deleted": 1,
              "created_by_name": 1, "created_at": 1, "claim.at": 1, "jenis": 1, "customer_id": 1}
-        ).sort("created_at", 1).to_list(500)
+        ).sort("created_at", 1).to_list(None)
         queues.append(_queue(
             "lapor_bayar", "Lapor bayar menunggu dicek",
             "Sales melaporkan pelanggan sudah membayar. Cek bukti lalu Terima (kwitansi + jurnal otomatis, pesanan lepas "
@@ -801,7 +803,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     if await has_permission(actor, "cash", "create") and await has_permission(actor, "ar_receipt", "create"):
         kartu = await db.bank_statement_lines.find(
             {**_ent_q(scope), "status": "unmatched", "f1.status": "kartu"}, {"_id": 0}
-        ).sort("stmt_date", 1).to_list(500)
+        ).sort("stmt_date", 1).to_list(None)
         rek_nama: Dict[str, str] = {}
         rids = list({k.get("bank_account_id") for k in kartu if k.get("bank_account_id")})
         if rids:
@@ -872,7 +874,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         _q(scope, {"status": "draft"}),
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "amount": 1, "created_at": 1,
          "doc_number": 1, "doc_type": 1, "doc_id": 1, "days_late": 1, "entity_id": 1}
-    ).sort("created_at", 1).to_list(200)
+    ).sort("created_at", 1).to_list(None)
     queues.append(_queue(
         "denda_draft", "Denda perlu diterbitkan",
         "Nota denda hasil hitungan sistem — Anda yang menerbitkan; pembebasan → manajer.",
@@ -921,7 +923,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         {"_id": 0, "id": 1, "po_number": 1, "supplier_name": 1, "supplier_id": 1, "payment_due_date": 1,
          "grand_total": 1, "total_amount": 1, "amount_paid": 1, "outstanding": 1,
          "payment_term_code": 1, "parent_po_number": 1, "status": 1, "entity_id": 1}
-    ).sort("payment_due_date", 1).to_list(200)
+    ).sort("payment_due_date", 1).to_list(None)
     hutang_rows = []
     # G1-A (09-CC-05) — tagihan pemasok yang masih bersisa (SATU pembaca `vendor_bill_service.open_payables`): tagihan
     # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ n hari jatuh tempo. PO
@@ -993,7 +995,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         _vkb.saring_tagihan(_q(scope, {"status": "pending_approval"}), (_vkb.BIAYA,)),
         {"_id": 0, "id": 1, "bill_number": 1, "supplier_name": 1, "supplier_id": 1, "supplier_invoice_no": 1,
          "grand_total": 1, "submitted_at": 1, "submitted_by": 1, "created_at": 1, "entity_id": 1}
-    ).to_list(200)
+    ).to_list(None)
     biaya_tunggu.sort(key=lambda b: str(b.get("submitted_at") or b.get("created_at") or ""))
 
     def _sub_biaya(b: Dict[str, Any]) -> str:
@@ -1022,7 +1024,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                    "paid_total": {"$gt": 0}}),
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "paid_total": 1, "payments": 1,
          "grand_total": 1, "total_amount": 1, "status": 1, "created_at": 1, "entity_id": 1}
-    ).sort("created_at", 1).to_list(300)
+    ).sort("created_at", 1).to_list(None)
     diakui_ids = {j["source_id"] async for j in db.journal_entries.find(
         {"source_type": "sales_order", "status": {"$ne": "void"},
          "source_id": {"$in": [o["id"] for o in belum_kirim]}}, {"_id": 0, "source_id": 1})}
@@ -1054,7 +1056,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # Keputusan owner 2026-10-21 — nota kredit batal item OD pada SO terbit menunggu tinjauan Finance.
     from core_utils import rupiah
     pend = await db.credit_notes.find({**_ent_q(scope), "source": "od_item_cancel", "status": "pending_finance"},
-                                      {"_id": 0}).sort("created_at", 1).to_list(200)
+                                      {"_id": 0}).sort("created_at", 1).to_list(None)
     queues.append(_queue(
         "nota_batal_item", "Nota kredit batal item menunggu Finance",
         "Item Pesanan Khusus dibatalkan pada SO yang sudah terbit: koreksi nilai bila perlu, lalu terbitkan atau batalkan.",
@@ -1073,7 +1075,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                       "status": {"$nin": ["cancelled", "expired"]}},
                                      {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "grand_total": 1,
                                       "created_at": 1, "sample_payment_status": 1, "entity_id": 1,
-                                      "sample_billing": 1, "paid_total": 1}).sort("created_at", 1).to_list(200)
+                                      "sample_billing": 1, "paid_total": 1}).sort("created_at", 1).to_list(None)
     queues.append(_queue(
         "sample_acc_bayar", "Sample berbayar — menunggu ACC bayar",
         "Pastikan pembayaran / kesepakatan bayar ada, lalu setujui. Persetujuan ulang muncul bila nilai aktual potong berubah > ±5%.",
@@ -1091,7 +1093,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # Cek UI UAT v3 (S14) — retur selesai QC menunggu keputusan nilai/penyelesaian Finance; dulu hanya lewat lonceng.
     sr = await db.sales_returns.find({**_ent_q(scope), "status": "inspected", "compensation.status": {"$ne": "decided"},
                                       "return_type": {"$ne": "penggantian"}},   # tukar barang = keputusan Manajer
-                                     {"_id": 0}).sort("updated_at", 1).to_list(200)
+                                     {"_id": 0}).sort("updated_at", 1).to_list(None)
     sr_val = await return_claim_values(sr) if sr else {}
     queues.append(_queue(
         "retur_putus_nilai", "Retur selesai QC — putuskan nilai",
@@ -1211,7 +1213,7 @@ async def makloon_queues(eq: Dict[str, Any], *, nilai_terlihat: bool) -> List[Di
     from services.book_date import tanggal_buku, tanggal_panjang
     today = tanggal_buku()
     mkos = await db.makloon_orders.find({**eq, "status": {"$in": ["in_process", "partially_received"]}},
-                                        {"_id": 0, "timeline": 0}).sort("created_at", 1).to_list(200)
+                                        {"_id": 0, "timeline": 0}).sort("created_at", 1).to_list(None)
     per_spk: Dict[str, List[Dict[str, Any]]] = {}
     for b in await wip.langkah_di_mitra(mkos, today):
         per_spk.setdefault(b["mko_id"], []).append(b)
@@ -1273,7 +1275,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 1 — permintaan desain menunggu keputusan / penugasan MD
     reqs = await db.design_requests.find(
         {**eq, "status": {"$in": ["submitted", "assigned", "in_progress", "delivered", "revision"]}},
-        {"_id": 0}).sort("requested_at", 1).to_list(200)
+        {"_id": 0}).sort("requested_at", 1).to_list(None)
     # Cek UI UAT v3 (S13) — "approved" = desain sudah di-ACC (terminal), dulu tampil "belum ditugaskan".
     label_st = {"submitted": "belum ditugaskan", "assigned": "ditugaskan · belum mulai",
                 "in_progress": "dikerjakan desainer", "delivered": "perlu diputuskan", "revision": "revisi desainer"}
@@ -1292,15 +1294,15 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 2 — sample / labdip menunggu penilaian atau keputusan
     samples = await db.md_samples.find(
-        {**eq, "status": {"$in": ["in_progress", "sent", "assessed"]}}, {"_id": 0}).to_list(200)
+        {**eq, "status": {"$in": ["in_progress", "sent", "assessed"]}}, {"_id": 0}).to_list(None)
     lbl = {"in_progress": "putaran berjalan", "sent": "dikirim ke pelanggan", "assessed": "perlu diputuskan"}
     # Cek UI UAT v3 (S13) — pemenang sudah dipilih tetapi SKU gagal lahir (spesifikasi belum lengkap): tanpa antrean
     # ini pesanan khusus macet di "kunci harga" tanpa ada meja yang melihatnya.
     stuck = await db.md_samples.find(
-        {**eq, "status": "decided", "decision.master_error": {"$nin": [None, ""]}}, {"_id": 0}).to_list(200)
+        {**eq, "status": "decided", "decision.master_error": {"$nin": [None, ""]}}, {"_id": 0}).to_list(None)
     open_specs = {d["id"] for d in await db.md_specs.find(
         {"id": {"$in": [s.get("spec_id") for s in stuck if s.get("spec_id")]}, "status": {"$in": ["draft", "review"]}},
-        {"_id": 0, "id": 1}).to_list(200)}
+        {"_id": 0, "id": 1}).to_list(None)}
     for s in stuck:
         if s.get("spec_id") in open_specs:
             s["status"] = "sku_pending"
@@ -1355,7 +1357,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     prs = await db.purchase_requisitions.find(
         {**eq, "$or": [{"status": {"$in": ["draft", "pending_approval"]}},
                        {"status": "approved", "realization_status": {"$in": ["open", "partially_realized"]}}]},
-        {"_id": 0}).to_list(200)
+        {"_id": 0}).to_list(None)
     pr_badge = {"draft": "draf", "pending_approval": "menunggu persetujuan", "approved": "disetujui · belum direalisasi"}
     pr_putus = await _pr_putus_aktor(actor, prs)
     queues.append(_queue(
@@ -1380,10 +1382,10 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 3c — M5: jasa makloon sudah diterima, menunggu faktur mitra (GR/IR, K-63/K-82)
     bills = await db.vendor_bills.find({**eq, "status": "awaiting_invoice", "makloon_order_id": {"$nin": [None, ""]}},
-                                       {"_id": 0}).sort("created_at", 1).to_list(200)
+                                       {"_id": 0}).sort("created_at", 1).to_list(None)
     mko_no = {m["id"]: m.get("mko_number") or m.get("number", "") for m in await db.makloon_orders.find(
         {"id": {"$in": list({b["makloon_order_id"] for b in bills})}}, {"_id": 0, "id": 1, "mko_number": 1, "number": 1})
-        .to_list(500)} if bills else {}
+        .to_list(None)} if bills else {}
     queues.append(_queue(
         "makloon_faktur", "SPK makloon menunggu faktur mitra",
         "Jasa sudah diterima; hutang lahir saat faktur mitra dicocokkan. Minta faktur ke mitra.",
@@ -1405,7 +1407,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     pos = await db.purchase_orders.find(
         {**eq, "$or": [{"source": "pr"}, {"pr_id": {"$nin": [None, ""]}}, {"source_pr_number": {"$nin": [None, ""]}}],
          "po_type": {"$ne": "blanket"}, "status": {"$in": ["waiting_approval", "pending", "receiving", "partial"]}},
-        {"_id": 0}).sort("created_at", 1).to_list(200)
+        {"_id": 0}).sort("created_at", 1).to_list(None)
     queues.append(_queue(
         "po_bahan", "PO bahan berjalan",
         "PO dari permintaan pembelian bahan yang belum selesai diterima gudang.",
@@ -1426,7 +1428,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     ins = await db.inspections.find(
         {**eq, "status": {"$in": ["draft", "in_progress"]}, "baseline_sample_id": {"$in": [None, ""]},
          "kind": {"$ne": "return_customer"}},
-        {"_id": 0}).to_list(100)
+        {"_id": 0}).to_list(None)
     queues.append(_queue(
         "acuan", "SPK inspeksi tanpa acuan sample",
         "Inspeksi berjalan tanpa sample ACC — warna & handfeel hanya jadi pengamatan. Tetapkan acuannya.",
@@ -1544,12 +1546,12 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 1 — SJ sudah dispatch gudang tetapi BELUM diangkut logistik (jembatan WMS→Logistik)
     sj = await db.shipments.find(
         {**eq, "status": "dispatched", "$or": [{"logistics_id": {"$exists": False}}, {"logistics_id": {"$in": [None, ""]}}]},
-        {"_id": 0, "rolls": 0}).sort("created_at", 1).to_list(200)
+        {"_id": 0, "rolls": 0}).sort("created_at", 1).to_list(None)
     # Cek UI UAT v3 — dokumen SJ menyimpan qty di `qty` (bukan `quantity`) dan tidak menyimpan nama pelanggan:
     # dulu baris bernilai 0 dan berjudul nomor SO. Nama pelanggan diambil dari SO-nya.
     sj_cust = {o["id"]: o.get("customer_name", "") for o in await db.sales_orders.find(
         {"id": {"$in": list({s.get("order_id") for s in sj if s.get("order_id")})}},
-        {"_id": 0, "id": 1, "customer_name": 1}).to_list(400)}
+        {"_id": 0, "id": 1, "customer_name": 1}).to_list(None)}
     # Trial 22 Okt (A2) — satu SJ (nomor sama) bisa terdiri dari beberapa catatan per produk → satu baris antrean.
     by_no: Dict[str, Dict[str, Any]] = {}
     for s_ in sj:
@@ -1576,7 +1578,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 2 — tugas outbound belum tuntas
     tasks = await db.wms_tasks.find(
         {**eq, "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]}},
-        {"_id": 0}).to_list(300)
+        {"_id": 0}).to_list(None)
     # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" + kekurangannya.
     from services import dispatch_payment_gate as _gate
     holds = await _gate.holds_for_orders(t.get("order_id") for t in tasks)
@@ -1610,7 +1612,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 3 — PO menunggu penerimaan barang
     pos = await db.purchase_orders.find(
-        {**eq, "status": {"$in": ["pending", "receiving"]}}, {"_id": 0}).to_list(200)
+        {**eq, "status": {"$in": ["pending", "receiving"]}}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "inbound", "PO menunggu penerimaan",
         "Barang supplier yang belum/baru sebagian diterima — siapkan inbound & inspeksi.",
@@ -1628,7 +1630,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     qso = await db.sales_orders.find(
         {**_ent_q(scope), "qc_request.mode": {"$in": ["full", "sampling"]}, "qc_request.status": {"$ne": "passed"},
          "status": {"$in": ["confirmed", "partially_picked", "picked", "packing", "packed", "partially_shipped"]}},
-        {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "qc_request": 1, "created_at": 1, "grand_total": 1, "entity_id": 1}).to_list(200)
+        {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "qc_request": 1, "created_at": 1, "grand_total": 1, "entity_id": 1}).to_list(None)
     open_spk = set(await db.inspections.distinct(
         "ref_doc_id", {"kind": "sales_order", "ref_doc_id": {"$in": [o["id"] for o in qso]},
                        "status": {"$nin": ["done", "closed", "cancelled"]}})) if qso else set()
@@ -1645,7 +1647,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 4 — SPK inspeksi belum ditugaskan
     ins = await db.inspections.find(
-        {**eq, "status": "draft"}, {"_id": 0}).to_list(100)
+        {**eq, "status": "draft"}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "spk", "SPK inspeksi belum ditugaskan",
         "Tugaskan petugas inspect supaya barang tidak tertahan di karantina.",
@@ -1656,8 +1658,8 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Tugaskan", owner="warehouse_admin", value_kind="count", value_label="SPK"))
 
     # 5 — opname & transfer menunggu persetujuan
-    cc = await db.cycle_count_sessions.find({**eq, "status": "submitted"}, {"_id": 0}).to_list(100)
-    tr = await db.warehouse_transfers.find({**eq, "status": "waiting_approval"}, {"_id": 0}).to_list(100)
+    cc = await db.cycle_count_sessions.find({**eq, "status": "submitted"}, {"_id": 0}).to_list(None)
+    tr = await db.warehouse_transfers.find({**eq, "status": "waiting_approval"}, {"_id": 0}).to_list(None)
     rows = [_row(ref_type="cycle_count", ref_id=c["id"], number=c.get("number", ""), title=c.get("name") or c.get("warehouse_name", "—"),
                  subtitle=f"{len(c.get('items') or [])} item dihitung · {len(c.get('discrepancies') or [])} selisih · menunggu ACC",
                  value=0, age_days=_age_days(c.get("created_at")), at=c.get("created_at"),
@@ -1676,7 +1678,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 6 — pengiriman gagal / terkirim belum ditutup
     lg = await db.logistics_deliveries.find(
-        {**eq, "status": {"$in": ["failed", "delivered"]}}, {"_id": 0}).to_list(200)
+        {**eq, "status": {"$in": ["failed", "delivered"]}}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "logistik", "Pengiriman gagal / belum ditutup",
         "Jadwalkan ulang yang gagal; tutup (Selesaikan) yang sudah terkirim.",

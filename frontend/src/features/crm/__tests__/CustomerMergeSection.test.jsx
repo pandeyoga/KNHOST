@@ -10,6 +10,13 @@ jest.mock("../../../services/apiClient", () => ({
   default: { get: (...a) => mockGet(...a), post: jest.fn(), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
+const mockPelanggan = [{ id: "cus_s", name: "Toko Sumber" }];
+// G5-D — pelanggan dicari di server (`PelangganSelect`); di sini <select> polos dengan pelanggan uji.
+jest.mock("../picker/PelangganSelect", () => ({ __esModule: true, pelangganPerId: async () => [],
+  default: (p) => (
+    <select data-testid={p.testId} value={p.value || ""} disabled={!!p.disabled} onChange={(e) => p.onSelect(mockPelanggan.find((c) => c.id === e.target.value) || null)}>
+      <option value="">-</option>{mockPelanggan.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>) }));
 jest.mock("../../../components/KNSelect", () => {
   const S = (p) => (
     <select data-testid={p["data-testid"]} value={p.value || ""} onChange={(e) => p.onValueChange?.(e.target.value)}>

@@ -1,22 +1,22 @@
 /** ColorUseRequestModal — minta izin manajer memakai warna milik pelanggan untuk produk umum / pelanggan lain. */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Lock, Send, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import { overlayDismiss } from "@/utils/overlayDismiss";
+import PelangganSelect from "../crm/picker/PelangganSelect";
 
 export default function ColorUseRequestModal({ color, ownerId, ownerName, onClose, onDone }) {
-  const [customers, setCustomers] = useState([]);
   const [target, setTarget] = useState("");
   const [reason, setReason] = useState("");
   const [context, setContext] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    axios.get(`${API}/customers`).then((r) => setCustomers((Array.isArray(r.data) ? r.data : r.data?.items || []).filter((c) => c.id !== ownerId))).catch(() => {});
-  }, [ownerId]);
+  const pilihTarget = (c) => {
+    if (c && c.id === ownerId) { setError(`Warna ini sudah milik ${ownerName}. Pilih pelanggan lain.`); return; }
+    setError(""); setTarget(c?.id || "");
+  };
 
   const submit = async () => {
     setSaving(true); setError("");
@@ -42,11 +42,10 @@ export default function ColorUseRequestModal({ color, ownerId, ownerName, onClos
             <p className="leading-snug"><b>{color.code}</b> · {color.name}<br /><span className="text-[#92400E]">Milik {ownerName} (eksklusif). Pemakaian lain butuh persetujuan manajer.</span></p>
           </div>
           <ErrorNotice message={error} onDismiss={() => setError("")} testId="color-use-request-error" />
-          <label className="block">
+          <div className="block">
             <span className="mb-1 block text-[10px] font-bold uppercase text-[#8E8E93]">Dipakai untuk</span>
-            <KNSelect data-testid="color-use-request-target" className="field" value={target} onValueChange={setTarget} searchable
-              options={[{ value: "", label: "Produk umum (semua pelanggan)" }, ...customers.map((c) => ({ value: c.id, label: `Pelanggan: ${c.name}` }))]} />
-          </label>
+            <PelangganSelect testId="color-use-request-target" value={target} label="Produk umum (semua pelanggan)" onSelect={pilihTarget} />
+          </div>
           <label className="block">
             <span className="mb-1 block text-[10px] font-bold uppercase text-[#8E8E93]">Keperluan (opsional)</span>
             <input data-testid="color-use-request-context" className="field w-full" placeholder="mis. SKU / nomor pesanan" value={context} onChange={(e) => setContext(e.target.value)} />

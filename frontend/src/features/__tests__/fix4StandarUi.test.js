@@ -167,14 +167,17 @@ describe("Standar UI Gudang v1 — sumber layar (statis)", () => {
     expect(h).toContain("<ExportMenu");
   });
   test("HP gudang: aksi btn-touch, isian kn-input-touch, tanpa text-xs / py-2 pada tombol", () => {
+    // Layar kerjanya ada di mobile/gudang (G3-B); kerangkanya sendiri tidak bertombol.
+    const gudang = fs.readdirSync(path.join(__dirname, "..", "mobile", "gudang")).filter((f) => f.endsWith(".jsx")).map((f) => `features/mobile/gudang/${f}`);
+    expect(gudang.length).toBeGreaterThan(10);
     for (const rel of ["features/mobile/MobileWarehouseApp.jsx", "features/mobile/MobileTaskActions.jsx",
-      "features/mobile/MobileRegistration.jsx", "features/mobile/OfflineBanner.jsx"]) {
+      "features/mobile/MobileRegistration.jsx", "features/mobile/OfflineBanner.jsx", ...gudang]) {
       const src = read(rel);
       expect([rel, /\btext-xs\b/.test(src)]).toEqual([rel, false]);
       expect([rel, /className="(?:primary|secondary)-button[^"]*\bpy-[0-3]\b/.test(src)]).toEqual([rel, false]);
       expect([rel, /text-\[(?:9|10|11|12|13)(?:\.5)?px\]/.test(src)]).toEqual([rel, false]);
     }
-    expect(read("features/mobile/MobileWarehouseApp.jsx")).toContain("btn-touch btn-primary-cta");
+    for (const layar of ["Terima", "Ambil", "Muat", "Opname", "Transfer"]) expect(read(`features/mobile/gudang/${layar}.jsx`)).toContain("btn-touch btn-primary-cta");
     expect(read("features/mobile/MobileTaskActions.jsx")).toContain("kn-input-touch");
   });
   test("token & kelas baku: tombol utama/bahaya memakai token AA, bukan #007AFF/#FF3B30", () => {

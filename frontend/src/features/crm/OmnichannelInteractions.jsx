@@ -13,6 +13,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import KNDateTimePicker from "@/components/KNDateTimePicker";
 import { askConfirm } from "@/services/confirmService";
+import PelangganSelect from "./picker/PelangganSelect";
 
 const BIRU = "#0058CC";
 const CHANNELS = [
@@ -45,7 +46,6 @@ function fmtDateTime(iso) {
 
 export default function OmnichannelInteractions({ currentUser, selectedEntity }) {
   const [items, setItems] = useState([]);
-  const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [fCustomer, setFCustomer] = useState("");
@@ -67,11 +67,8 @@ export default function OmnichannelInteractions({ currentUser, selectedEntity })
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    axios.get(`${API}/customers`, { params: { with_credit: false, ...entityParam(selectedEntity) } })
-      .then((r) => setCustomers((r.data || []).map((c) => ({ value: c.id, label: c.name || c.code })))).catch(() => {});
   }, [selectedEntity]);
 
-  const custOpts = useMemo(() => [{ value: "", label: "Semua Pelanggan" }, ...customers], [customers]);
   const chanFilterOpts = useMemo(() => [{ value: "", label: "Semua Channel" }, ...CHANNELS.map((c) => ({ value: c.value, label: c.label }))], []);
 
   const remove = async (it) => {
@@ -96,7 +93,7 @@ export default function OmnichannelInteractions({ currentUser, selectedEntity })
           <div className="flex items-center gap-2"><MessageSquare size={15} className="text-[#6B219A]" />
             <h3 className="text-[13px] font-bold text-[#1C1C1E]">Timeline Interaksi (Omnichannel)</h3></div>
           <div className="flex items-center gap-2 ml-auto flex-wrap">
-            <div className="w-[180px]"><KNSelect data-testid="intx-filter-customer" className="field py-1.5 text-[12px]" value={fCustomer} onValueChange={setFCustomer} options={custOpts} placeholder="Pelanggan" /></div>
+            <div className="w-[180px]"><PelangganSelect testId="intx-filter-customer" value={fCustomer} label="Semua Pelanggan" compact daftar={entityParam(selectedEntity)} onSelect={(c) => setFCustomer(c?.id || "")} /></div>
             <div className="w-[150px]"><KNSelect data-testid="intx-filter-channel" className="field py-1.5 text-[12px]" value={fChannel} onValueChange={setFChannel} options={chanFilterOpts} placeholder="Channel" /></div>
             <button data-testid="intx-add-btn" className="btn-primary text-[12px] py-1.5 px-3 inline-flex items-center gap-1" onClick={() => setShowForm(true)}><Plus size={13} /> Catat Interaksi</button>
             <button data-testid="intx-refresh" className="icon-button" onClick={load} aria-label="Refresh"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
@@ -147,21 +144,20 @@ export default function OmnichannelInteractions({ currentUser, selectedEntity })
       </div>
 
       {showForm && (
-        <InteractionForm customers={customers} selectedEntity={selectedEntity}
+        <InteractionForm selectedEntity={selectedEntity}
           onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); load(); }} setError={setError} />
       )}
     </div>
   );
 }
 
-function InteractionForm({ customers, selectedEntity, onClose, onSaved, setError }) {
+function InteractionForm({ selectedEntity, onClose, onSaved, setError }) {
   const [form, setForm] = useState({
     channel: "whatsapp", direction: "outbound", customer_id: "", subject: "", notes: "",
     occurred_at: wibNow(), follow_up_date: "",
   });
   const [saving, setSaving] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const custOpts = [{ value: "", label: "— (Tanpa pelanggan)" }, ...customers];
 
   const save = async () => {
     if (!form.subject.trim() && !form.notes.trim()) { setError("Isi subjek atau catatan interaksi."); return; }
@@ -188,7 +184,7 @@ function InteractionForm({ customers, selectedEntity, onClose, onSaved, setError
             <Field label="Channel"><KNSelect data-testid="intx-form-channel" className="field" value={form.channel} onValueChange={(v) => set("channel", v)} options={CHANNELS.map((c) => ({ value: c.value, label: c.label }))} /></Field>
             <Field label="Arah"><KNSelect data-testid="intx-form-direction" className="field" value={form.direction} onValueChange={(v) => set("direction", v)} options={DIRECTIONS} /></Field>
           </div>
-          <Field label="Pelanggan (opsional)"><KNSelect data-testid="intx-form-customer" className="field" value={form.customer_id} onValueChange={(v) => set("customer_id", v)} options={custOpts} /></Field>
+          <Field label="Pelanggan (opsional)" wadah="div"><PelangganSelect testId="intx-form-customer" value={form.customer_id} label="— (Tanpa pelanggan)" daftar={entityParam(selectedEntity)} onSelect={(c) => set("customer_id", c?.id || "")} /></Field>
           <Field label="Subjek"><input data-testid="intx-form-subject" className="field" value={form.subject} onChange={(e) => set("subject", e.target.value)} placeholder="mis. Follow-up penawaran" /></Field>
           <Field label="Catatan"><textarea data-testid="intx-form-notes" className="field min-h-[72px]" value={form.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
           <div className="grid grid-cols-2 gap-3">
@@ -205,6 +201,6 @@ function InteractionForm({ customers, selectedEntity, onClose, onSaved, setError
   );
 }
 
-function Field({ label, children }) {
-  return (<label className="block"><span className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93] block mb-1">{label}</span>{children}</label>);
+function Field({ label, children, wadah: Wadah = "label" }) {   // wadah="div" untuk pemilih yang berisi tombol
+  return (<Wadah className="block"><span className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93] block mb-1">{label}</span>{children}</Wadah>);
 }

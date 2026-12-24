@@ -55,7 +55,7 @@ async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[s
     flt: Dict[str, Any] = saringan_uang_muka()
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    orders = await db.sales_orders.find(flt, {"_id": 0, "items": 0}).to_list(5000)
+    orders = await db.sales_orders.find(flt, {"_id": 0, "items": 0}).to_list(None)
     from services import report_basis as rb
     batas = await rb.batas_pengaturan(K_UMUR, rb.pt_tunggal({"entity_id": entity_id}), len(BUCKETS) - 1)
 

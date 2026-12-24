@@ -442,6 +442,11 @@ def export_contract(texts: Dict[str, str], datasets: Dict[str, dict]) -> List[st
                 if not j or not endpoint_unduhan(j.group(1)):
                     bad.append(f"{rel}: tombol Unduh `sumber` tidak menunjuk endpoint yang ada")
                 continue
+            if not m and re.search(r"\btabel:\s*true\b", blk):   # G5-D — Excel dari kolom & baris layar: sumbernya wajib lengkap
+                tag = next((t for _p, t in iter_tags(strip_comments(text), "PaginationBar") if blk in t), "")
+                if not re.search(r"exportConfig=\{\{[^}]*\bcolumns:", tag) or not re.search(r"\bfetchAll\b", tag):
+                    bad.append(f"{rel}: tombol Unduh `tabel` tanpa exportConfig berkolom dan fetchAll (semua halaman)")
+                continue
             if not m:
                 bad.append(f"{rel}: tombol Unduh tanpa dataset literal")
                 continue
@@ -606,6 +611,9 @@ def self_test() -> int:
     cek("kontrak Unduh: `sumber` menunjuk endpoint yang ada → bersih; salah ketik → merah",
         [len(export_contract({"a.jsx": "<ExportMenu sumber={{ url: (f) => `${API}" + j + "?format=${f}` }} />"}, reg))
          for j in ("/penjualan/unduh", "/penjualan/unduhh")] == [0, 1])
+    cek("kontrak Unduh: `tabel` dengan exportConfig lengkap → bersih; tanpa kolom atau tanpa fetchAll → merah",
+        [len(export_contract({"a.jsx": "<PaginationBar exportSpec={{ tabel: true }} " + c + " />"}, reg)) for c in (
+            "exportConfig={{ columns: K, rows, fetchAll: d.fetchAll }}", "exportConfig={{ columns: K, rows }}", "")] == [0, 1, 1])
     cek("kontrak Unduh: dataset/kolom/urut/cari yang ada → bersih", export_contract({"a.jsx": ok_src}, reg) == [])
     cek("kontrak Unduh: kolom saringan salah ketik → merah",
         len(export_contract({"a.jsx": '<ExportMenu dataset="d" filters={[["statsu", "eq", s]]} />'}, reg)) == 1)
