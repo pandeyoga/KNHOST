@@ -13,6 +13,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 | Batas klaim di surat jalan | Surat jalan mencetak "maksimal 7 hari", aturan retur di sistem 21 hari. Mana yang benar? | Tidak diubah |
 | Pesanan khusus dan Kirim Barang antar-sales | Semua sales di satu PT bisa melihat pesanan khusus dan kiriman rekan. Tetap terbuka, atau hanya milik sendiri? | Tetap terbuka, dan unduhannya disamakan dengan layar |
 | Label gagal cetak | Label yang gagal harus diputuskan kepala gudang dulu sebelum roll itu dicetak ulang. Bolehkah petugas langsung mencetak ulang kalau chip-nya pasti belum ditulis? Saran: boleh | Tetap lewat kepala gudang |
+| Harga per lokasi | Belum ada di mesin harga. Urutan sekarang: khusus disetujui, pelanggan, PT, umum. Perlu harga per kota, dan di urutan mana? | Belum dibuat |
+| Lama tiap tahap pesanan khusus | Bawaan (hari): desain, sample, dan labdip 7, ACC dan harga 3, bahan 21, makloon 14, QC 2, kirim 2. Sudah pas? | Dipakai, bisa diubah di pengaturan |
+| Angka uang bagi orang gudang di luar pintu gudang | Permintaan pembelian, RFQ, antar-PT (termasuk margin), produksi, tarif makloon, kontrabon, dan R&D masih menampilkan angka uang menurut izin perannya. Ditutup juga? | Margin dan harga modal ditutup, sisanya tetap menurut izin (G2-C) |
 | Opname saat mode adaptasi | Selisih opname per roll ikut tanpa jurnal? | Ya, mengikuti keputusan "tanpa jurnal dulu" |
 
 ## Diputuskan pelaksana
@@ -117,6 +120,22 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   dengan pengecualiannya dalam satu langkah (alasan wajib); barang yang belum kembali diingatkan ke Admin Sales dan sales, terlambat
   sesudah 7 hari (pengaturan per PT); barang lama tanpa nomor roll tetap bisa diretur dengan mengisi jumlah, uangnya sesudah QC.
 - 24 Des, perbaikan cadangan masuk ke `main` atas izin pemilik (`1c123ad6`), tanpa pekerjaan gelombang.
+
+- 24 Des, pesanan diganti jadi ambil sendiri: roll dari kota lain dilepas dan dicari ulang di kota ambil, dengan peringatan sebelum disimpan.
+  Baris yang rollnya dipilih orang satu per satu tidak dilepas otomatis; rollnya harus diganti dulu. Bila dua orang mengubah pesanan yang
+  sama, yang menyimpan belakangan diminta memuat ulang.
+- 24 Des, daftar kerja: pesanan yang pelanggannya tidak meminta faktur tidak lagi menggantung di Finance. Pemegang pesanan khusus, sample,
+  dan SPK makloon baru adalah pembuatnya bila belum ditunjuk.
+- 24 Des, pesanan khusus: perkiraan selesai PO terpisah dari tanggal resminya. Target sample adalah lama tahapnya, bukan lagi tanggal
+  kebutuhan pelanggan.
+- 24 Des, etalase: Sorotan Etalase menjadi menu sendiri di Penjualan, disusun per PT; Finance mendapat izin yang sama dengan Manajer. Stok
+  PT lain ditulis terpisah dan tidak dijumlahkan ke "Tersedia".
+- 24 Des, **angka berubah**: tren, marjin, dan rasio di layar Posisi keuangan dihitung sampai hari ini, sama dengan labanya. Dulu setahun
+  penuh, termasuk jurnal bertanggal mendatang.
+
+- 24 Des, gudang: orang gudang bekerja menurut gudangnya, melihat barang semua PT di gudang itu tanpa angka harga. Satu opname untuk semua
+  PT; selisih, persetujuan, dan jurnalnya tetap per PT, dan penyetujunya harus berwenang di semua PT yang ada di sesi itu. Pindah gudang,
+  barang keluar manual, SPK QC, cek acak, dan retur beli dipecah otomatis per PT. Satu surat jalan tetap untuk satu PT.
 
 ## Temuan di luar unit
 

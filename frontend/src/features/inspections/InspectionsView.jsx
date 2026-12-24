@@ -33,6 +33,8 @@ import { EmptyState } from "../finance/financeShared";
 import InspectionDetailPanel from "./InspectionDetailPanel";
 import InspectionFormModal from "./InspectionFormModal";
 import RandomCheckModal from "./RandomCheckModal";
+import { kalimatPecahan } from "../../utils/pecahanPt";   // G3-A
+import { notifySuccess } from "../../utils/feedback";
 import {
   apiText, getInspection, INS_BOARD_ORDER, INS_KIND_LABEL, INS_KIND_SHORT,
   INS_STATUS_LABEL, inspectionsMeta, qcTasksWithoutDoc,
@@ -350,7 +352,11 @@ export default function InspectionsView({ currentUser, selectedEntity = "all", f
 
       <RandomCheckModal
         open={showRandom} onClose={() => setShowRandom(false)} meta={meta}
-        onCreated={(doc) => { setShowRandom(false); refreshAll(); if (doc) setDetail(doc); }}
+        onCreated={(doc) => {
+          const pecah = kalimatPecahan(doc, "SPK");
+          if (pecah) notifySuccess("Cek acak dibuat", pecah);
+          setShowRandom(false); refreshAll(); if (doc) setDetail(doc);
+        }}
       />
 
       {detail && (

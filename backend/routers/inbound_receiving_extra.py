@@ -7,7 +7,7 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request
 from db import db
 from dependencies import require_any_permission, require_permission, audit
-from entity_scope import entity_ctx, assert_entity_access
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses
 from core_utils import safe_doc
 from schemas import QCDecision, ReceiveUomPreviewIn, ReceivingUomSettingsIn
 from input_rules import KNIn, ReasonStr
@@ -234,7 +234,7 @@ async def generate_receiving_goods_document(po_id: str, request: Request):
     po = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
-    assert_entity_access(po, "purchase_orders", await entity_ctx(request))   # FIX-1 (G-SCOPE-01) — PO PT lain
+    await pastikan_akses(po, "purchase_orders", await entity_ctx(request))   # FIX-1 (G-SCOPE-01) — PO PT lain
 
     # Get all completed inbound tasks for this PO
     tasks = await db.wms_tasks.find({

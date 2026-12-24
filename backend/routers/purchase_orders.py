@@ -7,7 +7,7 @@ from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
-from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
+from entity_scope import assert_entity_access, entity_ctx, guard_doc, pastikan_akses, resolve_list_scope
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import PurchaseOrderCreate, PurchaseOrderAmend
 from services.config_service import build_approval_chain, current_pending_level, get_effective_settings, compute_order_pricing
@@ -1090,7 +1090,7 @@ async def get_order_reference(po_id: str, file_id: str, request: Request):
     doc = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
-    assert_entity_access(doc, "purchase_orders", ctx)
+    await pastikan_akses(doc, "purchase_orders", ctx)
     from services.special_order_brief import jawab_foto
     return await jawab_foto(doc, file_id)
 
@@ -1103,7 +1103,7 @@ async def get_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     po = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
-    assert_entity_access(po, "purchase_orders", ctx)
+    await pastikan_akses(po, "purchase_orders", ctx)
     from services.supplier_item_service import attach_line_aliases   # dualisme nama/warna KN ↔ supplier
     await attach_line_aliases(po.get("items") or [], po.get("supplier_id", ""))
     await _attach_peringatan(po, actor)   # KODE R-9

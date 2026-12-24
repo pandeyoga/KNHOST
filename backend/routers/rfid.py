@@ -256,7 +256,7 @@ async def post_roll_scan(payload: RollScanPayload, request: Request) -> Dict[str
         await location_scope.assert_warehouse(actor, payload.warehouse_id, "mencatat pindai roll di gudang ini")
         from services import warehouse_scope_service as whscope
         # E4.1 — pindai di gudang khusus badan usaha lain tidak boleh dicatat sebagai lokasi
-        await whscope.assert_usable(payload.warehouse_id, ctx.active_entity_id, action="mencatat pindai roll di gudang ini")
+        await whscope.assert_usable(payload.warehouse_id, ctx.pt_izin_gudang, action="mencatat pindai roll di gudang ini")
     at = payload.scanned_at or now_iso()
     scan = {"id": new_id("rscan"), "roll_id": roll["id"], "roll_no": roll.get("roll_no"), "code": code, "via": via,
             "owner_entity_id": roll.get("owner_entity_id"), "by": actor.get("name", ""), "by_user_id": actor.get("id"),
@@ -928,7 +928,7 @@ async def post_cc_start(payload: CycleCountStartPayload, request: Request) -> Di
     from services import cycle_count_service as cc
     from services import warehouse_scope_service as whscope
     # E4.1 — opname RFID di gudang khusus badan usaha lain = menghitung barang orang.
-    await whscope.assert_usable(payload.warehouse_id, ctx.active_entity_id,
+    await whscope.assert_usable(payload.warehouse_id, ctx.pt_izin_gudang,
                                 action="melakukan stock opname RFID di sini")
     from services import location_scope   # FIX-1 (STM-IN-02) — opname RFID hanya di gudang lokasi tugas
     await location_scope.assert_warehouse(actor, payload.warehouse_id, "melakukan stock opname RFID di gudang ini")

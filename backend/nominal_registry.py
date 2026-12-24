@@ -390,6 +390,40 @@ HPP_BELUM_DISARING: Dict[str, str] = {
     r"^/api/makloon": "biaya jasa & hasil makloon dibaca pelaksana SPK; belum diputuskan",
     r"^/api/production(/|$)": "biaya perintah kerja diisi pelaksana produksi; belum diputuskan",
 }
+#: G3-A (keputusan pemilik: petugas gudang melihat barang, jumlah, pelanggan, dan tujuan dari semua PT, BUKAN harga jual,
+#: harga modal, atau nilainya) — kunci uang yang disamarkan di respons pintu gudang dan rincian pesanan untuk peran yang
+#: bekerja per gudang (`nominal.samarkan_gudang`). Daftar tertulis, bukan pola nama: di gudang `total`, `balance`, dan
+#: `sisa` adalah jumlah barang. Kunci berisi objek = semua angka di dalamnya ikut tersamar.
+KUNCI_UANG_GUDANG = frozenset({
+    "price", "unit_price", "base_price", "list_price", "selling_price", "special_price", "original_price", "final_price",
+    "harga", "harga_jual", "harga_beli", "harga_satuan", "harga_bahan", "price_per_unit", "contract_price",
+    "contract_value_cap", "value_remaining", "value_called", "subtotal", "line_total", "total_amount", "grand_total",
+    "order_total", "total_harga", "total_nilai", "dpp", "dpp_amount", "ppn", "ppn_amount", "tax_amount", "discount_amount",
+    "discount_total", "amount", "paid", "paid_amount", "paid_recorded", "paid_titipan_pending", "required", "shortfall",
+    "outstanding", "book_value", "book_value_rolls", "claim_value_total", "claim_value", "material_value", "service_value",
+    "output_value", "service_amount", "service_cost", "planned_service_cost", "tariff", "tariff_rate", "tariff_total",
+    "tariff_plan", "tariff_original", "tariff_base_equivalent", "tariff_actual", "aux_total", "costing",
+    "amount_suggested", "absorbed_service_value", "cost_estimate", "actual_cost", "cost_allocated", "unit_cost_before",
+    "unit_cost_after", "value_before", "value_after", "delta_unit_cost", "delta_value", "gl_posting", "total_cost",
+    "rate", "unit_value", "interco_unit_price", "unit_cost_snapshot", "transfer_price", "grade_impairment_amount",
+    "shortfall_value", "output_unit_cost", "hpp_per_unit", "inventory_amount", "approved_amount", "net_amount",
+    "credit_amount", "refund_amount", "compensation_amount", "impairment_amount", "nilai_buku", "nilai_barang", "stock_value",
+    "debit", "credit",   # rencana jurnal di rincian retur
+    "ordered_value", "received_value", "returned_value", "cancelled_value", "payable_value", "estimated_value",   # rincian pesanan beli
+    "gross_total", "net_total", "net_ppn", "billed_total", "unbilled_total", "total_outstanding", "grir_balance",
+    "advance_balance", "total_spend", "po_total_value",   # kartu pemasok
+    "credit_limit", "revenue",
+    "global_price", "customer_price", "min_price", "floor_price", "effective_price",
+})
+#: Akhir jalur yang isinya hitungan dokumen per status untuk lencana tab (`paid`, `credit_settled` = berapa dokumen), bukan
+#: uang: tidak pernah disamarkan.
+HITUNGAN_DOKUMEN = "/status-counts"
+#: Jalur di luar pintu gudang yang hanya DIBACA orang gudang dan memuat harga: pesanan, data barang, kasir, pemasok. PT-nya
+#: tetap menurut penugasan. Permintaan pembelian, RFQ, antar-PT, dan produksi tidak ikut: harganya sebagian diisi di sana.
+UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
+                      "/api/pos/", "/api/supplier")
+#: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
+UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")
 #: UAT 24 Okt (P2.5) — biaya kontrak/margin/pemasok Pesanan Khusus yang dibuang tanpa `od_pricing.view_cost` (kelompok
 #: harga pokok; dibaca `od_pricing_service`).
 KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "supplier_id", "supplier_name",

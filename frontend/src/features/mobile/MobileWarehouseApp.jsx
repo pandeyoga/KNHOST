@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Printer, Camera } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ListFilter, Printer, Camera } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
 import EntityBadge from "../../components/EntityBadge";
@@ -18,13 +18,13 @@ import { InboundActions, OutboundActions, SampleCutActions } from "./MobileTaskA
 import ErrorNotice from "../../components/ErrorNotice";
 import { formatDateTime, formatQty } from "../../utils/formatters";
 import { statusLabel } from "../../utils/statusVocab";
-import { entityShortFromCtx } from "../../utils/entityLabel";
 import { HeldMark } from "../wms/OutboundScanBadges";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku (ikon + teks + warna)
 import EmptyState, { isForbidden } from "../../components/EmptyState";   // FIX-8 — memuat/galat/tanpa izin
 import { rollStatusLabel } from "../wms/inventory/inventoryConstants";
 import { freshClass, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_MOBILE_TASKS, LIVE_TOPICS_UNTAGGED } from "../wms/liveWmsTopics";
+import SaringanKerja, { KeteranganKerja, useSaringanKerja } from "../wms/SaringanKerja";   // G3-A — sama dengan komputer
 
 // Audit UI HP (warehouse) — nama gudang, bukan id mentah ("wh_jakarta"); dipakai di Belum Tag & hasil pindai.
 function useWarehouseNames() {
@@ -59,8 +59,11 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
   const [truncated, setTruncated] = useState(false);   // FIX-7 (B3b LST-01) — header `X-Truncated` FIX-5 kini ditampilkan
   // UAT 24 Okt (audit UI tahap 2) — daftar Masuk 100+ kartu dulu tanpa judul/jumlah/cari.
   const [q, setQ] = useState("");
-  // FIX-1 (K-B1-02) — daftar = semua PT yang ditugaskan di gedung lokasi kerja; PT = label + saringan (chip).
-  const [pt, setPt] = useState("");
+  // G3-A — daftar = semua PT di gudang tempat kerja; PT hanya label di kartunya (dulu juga saringan). Yang menyaring =
+  // pekerjaannya: tanggal, kota, pengantar, pemasok (dikerjakan server, sama dengan layar komputer).
+  const kerja = useSaringanKerja(type === "inbound" ? "masuk" : "keluar");
+  const [bukaSaring, setBukaSaring] = useState(false);
+  const saringRef = useRef({}); saringRef.current = kerja.param;
   const whNames = useWarehouseNames();
   // DS-T9 — `{quiet}` (sinyal seketika jenis tugas ini / `wms`): kartu diganti tanpa kedip, kartu yang terbuka & isian
   // aksinya tetap (kunci = id tugas), gagal diam tidak mengganti daftar dengan galat, tugas baru disorot.
@@ -68,7 +71,7 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
   const { freshIds, markFrom } = useFreshIds();
   const load = (opts) => {
     const turn = loadTurn(opts);
-    return axios.get(`${API}/wms/tasks`).then((r) => {
+    return axios.get(`${API}/wms/tasks`, { params: { jenis: type, ...saringRef.current } }).then((r) => {
       if (!turn.current()) return;
       const next = rememberDocEntities((Array.isArray(r.data) ? r.data : r.data.items || r.data.tasks || []).filter((t) => (type === "sample_cut" ? t.task_subtype === "sample_cut" : ((t.flow_type || t.type) === type && t.task_subtype !== "sample_cut")) && !["completed", "shipped", "cancelled", "done", "dispatched"].includes(t.status)));
       if (turn.quiet) markFrom(rows, next);
@@ -77,7 +80,7 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
     }).catch((e) => { if (turn.current() && !turn.quiet) setErr(e); })   // FIX-8 (B1b UI-49) — objek galat dibawa: 403 = "tanpa akses", bukan teks mentah; FIX-7: tanda terpotong
       .finally(() => turn.end());
   };
-  useEffect(() => { load(); }, [type]); // eslint-disable-line
+  useEffect(() => { load(); }, [type, kerja.param]); // eslint-disable-line
   useLive(LIVE_TOPICS_MOBILE_TASKS[type] || ["wms"], (o) => load(o), { anyEntity: true });   // tugas lintas PT
   // Pindai → aksi: kartu tugas hasil pindai dibuka & digulir ke layar, lalu fokus dilepas.
   useEffect(() => {
@@ -97,38 +100,40 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
   }
   if (rows === null) return <EmptyState kind="loading" what="tugas" testId="mw-task-loading" />;
   const label = { inbound: "barang masuk", outbound: "barang keluar", sample_cut: "potong sample" }[type] || type;
-  if (!rows.length) return <div className="p-8 text-center text-fs-14 text-kn-text-2" data-testid="mw-task-empty">Tidak ada tugas {label} yang terbuka.</div>;
+  if (!rows.length && !kerja.aktif) return <div className="p-8 text-center text-fs-14 text-kn-text-2" data-testid="mw-task-empty">Tidak ada tugas {label} yang terbuka.</div>;
   const Actions = { inbound: InboundActions, outbound: OutboundActions, sample_cut: SampleCutActions }[type];
   const term = q.trim().toLowerCase();
-  const pts = [...new Map(rows.filter((t) => t.work_entity_id).map((t) => [t.work_entity_id, t.work_entity_name || entityShortFromCtx(t.work_entity_id)])).entries()];
-  const ptRows = pt ? rows.filter((t) => t.work_entity_id === pt) : rows;
-  const shownRows = term ? ptRows.filter((t) => [t.product_name, t.sku, t.po_number, t.order_number, t.customer_name, whNames[t.warehouse_id] || t.warehouse_name, statusText(t.status), t.work_entity_name, t.task_kind_label]
-    .some((v) => String(v || "").toLowerCase().includes(term))) : ptRows;
+  const shownRows = term ? rows.filter((t) => [t.product_name, t.sku, t.po_number, t.order_number, t.customer_name, whNames[t.warehouse_id] || t.warehouse_name, statusText(t.status), t.work_entity_name, t.task_kind_label]
+    .some((v) => String(v || "").toLowerCase().includes(term))) : rows;
   return (
     <div className="space-y-2 p-3" data-testid={`mw-task-list-${type}`}>
       <div className="flex items-baseline justify-between px-1">
         <b className="kn-hp-title capitalize" data-testid={`mw-task-title-${type}`}>Tugas {label}</b>
         <span className="kn-hp-support" data-testid={`mw-task-count-${type}`}>
-          {(term || pt) ? `${shownRows.length} dari ${rows.length} terbuka` : (() => {
+          {term ? `${shownRows.length} dari ${rows.length} terbuka` : (() => {
             const waiting = rows.filter((t) => WAITING_QC.includes(t.status)).length;
             return waiting ? `${rows.length - waiting} perlu dikerjakan · ${waiting} menunggu/ditolak QC` : `${rows.length} terbuka`;
           })()}
         </span>
       </div>
-      {pts.length > 1 && (
-        <div className="flex flex-wrap gap-1.5 px-1" role="group" aria-label="Saring PT pemilik" data-testid={`mw-task-pt-${type}`}>
-          {[["", "Semua PT"], ...pts].map(([id, name]) => (
-            <button key={id || "all"} type="button" onClick={() => setPt(id)} aria-pressed={pt === id}
-              className="kn-chip-touch"
-              data-testid={`mw-task-pt-${type}-${id || "all"}`}>{name}</button>
-          ))}
+      {kerja.pilihan?.kapan && (
+        <div className="space-y-2">
+          <button type="button" className="secondary-button btn-touch w-full" aria-expanded={bukaSaring} onClick={() => setBukaSaring((v) => !v)}
+            data-testid={`mw-task-saring-${type}`}><ListFilter size={16} aria-hidden="true" /> Saring{kerja.jumlahSaringan ? ` (${kerja.jumlahSaringan})` : ""}</button>
+          {bukaSaring && (
+            <div className="m-card space-y-2 p-3" data-testid={`mw-task-saring-isi-${type}`}>
+              <SaringanKerja kerja={kerja} hp testId={`mw-kerja-${type}`} />
+              {kerja.jumlahSaringan > 0 && <button type="button" className="secondary-button btn-touch w-full" onClick={kerja.kosongkan}
+                data-testid={`mw-task-saring-kosong-${type}`}>Hapus saringan</button>}
+            </div>
+          )}
         </div>
       )}
-      {rows.length > 5 && (
+      {(rows.length > 5 || term) && (
         <input className="kn-input-touch" placeholder="Cari produk, PO/SO, gudang…"
           aria-label={`Cari tugas ${label}`} value={q} onChange={(e) => setQ(e.target.value)} data-testid={`mw-task-search-${type}`} />
       )}
-      {term && shownRows.length === 0 && <div className="p-6 text-center text-fs-14 text-kn-text-2" data-testid={`mw-task-nomatch-${type}`}>Tidak ada tugas yang cocok.</div>}
+      {(term || kerja.aktif) && shownRows.length === 0 && <div className="p-6 text-center text-fs-14 text-kn-text-2" data-testid={`mw-task-nomatch-${type}`}>Tidak ada tugas yang cocok.</div>}
       {truncated && <div className="notice-bar warning text-fs-14" data-testid="mw-task-truncated">Tugas aktif lebih banyak dari yang dapat dimuat HP — yang tampil = tugas TERBARU. Lihat daftar lengkap di layar desktop Operasi Gudang.</div>}
       {fromCache && <div className="notice-bar warning text-fs-14" data-testid="mw-task-from-cache">Offline — menampilkan daftar tugas terakhir yang tersimpan di HP. Aksi akan diantrekan.</div>}
       {lastInbound && (
@@ -160,6 +165,8 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
             {t.work_entity_id && <EntityBadge entityId={t.work_entity_id} />}
           </div>
           {t.held_reason && <div className="mt-1"><HeldMark task={t} /></div>}
+          <div className="kn-hp-info mt-1"><KeteranganKerja task={t} arah={type === "inbound" ? "masuk" : "keluar"} /></div>
+          {t.customer_name || t.supplier_name ? <div className="kn-hp-info">{t.customer_name || t.supplier_name}</div> : null}
           <div className="kn-hp-info mt-1">{t.warehouse_name || whNames[t.warehouse_id] || "Gudang"} · qty <b className="tabular-nums">{formatQty(t.quantity)}</b> {t.unit || ""}{t.order_number ? ` · ${t.order_number}` : ""}{t.po_number ? ` · ${t.po_number}` : ""}{t.task_subtype === "sample_cut" ? " · SAMPEL" : ""}</div>
           {open === t.id && Actions && <div onClick={(e) => e.stopPropagation()}><Actions task={t} currentUser={currentUser} onDone={load} onCut={(res) => { setLastCut({ taskId: t.id, res }); load(); }} onCompleted={(res) => { setLastInbound(res); load(); }} /></div>}
         </div>

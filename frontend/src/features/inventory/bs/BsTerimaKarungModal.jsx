@@ -10,6 +10,7 @@ import { Plus, Trash2, Package } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import FilterChips from "../../../components/FilterChips";
 import KNSelect from "../../../components/KNSelect";
+import PemilikBarang, { usePemilikBarang } from "../../../components/PemilikBarang";   // G3-A
 import RollLabelActions from "../../../components/RollLabelActions";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { apiErrorText } from "../../../utils/apiError";
@@ -35,6 +36,7 @@ export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDo
   const [sibuk, setSibuk] = useState(false);
   const [hasil, setHasil] = useState(null);
   const kunci = useIntentKey("bskrg");
+  const pemilik = usePemilikBarang();   // stok awal: PT disebut; dari makloon: PT SPK-nya
   const jalan = useRef(false);
 
   useEffect(() => {
@@ -54,6 +56,7 @@ export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDo
   async function simpan() {
     if (jalan.current) return;
     if (sumber === "makloon" && !mko) { setGalat("Pilih SPK makloon asal karung."); return; }
+    if (sumber !== "makloon" && pemilik.kurang) { setGalat(pemilik.kurang); return; }
     if (!wh) { setGalat("Pilih gudang tempat karung disimpan."); return; }
     const karung = rows.map((r) => ({ berat_kg: angka(r.berat), product_id: r.product_id }));
     if (!karung.length || karung.some((k) => !(k.berat_kg > 0) || !Number.isFinite(k.berat_kg))) { setGalat(TEKS_BERAT); return; }
@@ -61,6 +64,7 @@ export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDo
     const body = { sumber, warehouse_id: wh, karung };
     if (sumber === "makloon") body.mko_id = mko;
     else if (entityId && entityId !== "all") body.entity_id = entityId;
+    else Object.assign(body, pemilik.isian("entity_id"));
     if (catatan.trim()) body.catatan = catatan.trim();
     jalan.current = true; setSibuk(true); setGalat("");
     try {
@@ -96,6 +100,7 @@ export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDo
               <KNSelect value={mko} onValueChange={setMko} searchable placeholder="Pilih SPK…" data-testid="bs-karung-spk"
                 options={spk.map((s) => ({ value: s.id, label: `${s.mko_number || s.id}${s.makloon_name ? ` · ${s.makloon_name}` : ""}` }))} />
             </label>)}
+          {sumber !== "makloon" && <PemilikBarang pemilik={pemilik} testId="bs-karung-pemilik" className="grid gap-1 text-fs-12" labelClassName="" />}
           <label className="grid gap-1 text-fs-12">Gudang
             <KNSelect value={wh} onValueChange={setWh} placeholder="Pilih gudang…" data-testid="bs-karung-gudang"
               options={gudang.map((w) => ({ value: w.id, label: w.name }))} />

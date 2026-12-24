@@ -35,6 +35,9 @@ EXEMPT: dict[str, str] = {
     # Tag RFID menempel pada ROLL; kepemilikan roll sudah dijaga scoping entitas.
     "rfid.py::post_auto_encode":
         "tag mengikuti roll; kepemilikan roll sudah ter-scope owner_entity_id",
+    # G3-A — cek acak memilih roll yang SUDAH ada di gudang itu (PT mana pun); gudangnya diadu dengan tempat kerja petugas.
+    "inspections.py::create_random_check":
+        "memilih roll yang sudah di gudang itu — tidak menaruh/menggeser stok",
 }
 
 

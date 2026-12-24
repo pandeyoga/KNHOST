@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from db import db
 from dependencies import audit, current_user, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, pastikan_akses, resolve_list_scope
 from pagination import envelope, get_page_params, is_paged
 from schemas_lots import (LotAttachRollsIn, LotCreateIn, LotLabelIn, LotMergeIn,
                           LotPatchIn, LotReworkIn, LotSettingsIn, LotSplitIn,
@@ -46,7 +46,7 @@ async def _guard_lot(request: Request, lot_id: str) -> Dict[str, Any]:
                                           {"_id": 0, "id": 1, "owner_entity_id": 1})
     if not lot:
         raise HTTPException(status_code=404, detail="Lot tidak ditemukan")
-    assert_entity_access(lot, "inventory_lots", ctx)
+    await pastikan_akses(lot, "inventory_lots", ctx)
     return lot
 
 
@@ -59,7 +59,7 @@ async def list_lots(request: Request, q: str = "", product_id: str = "",
     """Daftar lot (entity-scoped). Mendukung paginasi opsional `?page=&page_size=`."""
     actor = await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    flt: Dict[str, Any] = resolve_list_scope("inventory_lots", {}, ctx, entity_id)
+    flt: Dict[str, Any] = await cakupan_daftar("inventory_lots", {}, ctx, entity_id)
     for key, val in (("product_id", product_id), ("warehouse_id", warehouse_id),
                      ("source", source), ("lot_status", lot_status), ("stage", stage)):
         if val:
@@ -82,7 +82,7 @@ async def list_lots(request: Request, q: str = "", product_id: str = "",
 async def lot_stats(request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
-    flt = resolve_list_scope("inventory_lots", {}, ctx, entity_id)
+    flt = await cakupan_daftar("inventory_lots", {}, ctx, entity_id)
     return await ls.stats(flt)
 
 
@@ -208,12 +208,15 @@ async def lot_label(lot_id: str, payload: LotLabelIn, request: Request) -> Dict[
 async def create_lot(payload: LotCreateIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "update")
     ctx = await entity_ctx(request)
-    owner = payload.owner_entity_id or ctx.active_entity_id
+    from services.lingkup_gudang import pt_isian, wajib_di_gudang   # G3-A
+    owner = pt_isian(ctx, payload.owner_entity_id or "") if ctx.lintas_pt_gudang \
+        else (payload.owner_entity_id or ctx.active_entity_id)
     if owner not in ctx.allowed_entity_ids:
         raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas ini")
+    await wajib_di_gudang(ctx, payload.warehouse_id, "membuat lot di gudang ini")
     # E4.1 — lot lahir di gudang; gudang khusus badan usaha lain ditolak di server.
     if payload.warehouse_id:
-        await whscope.assert_usable(payload.warehouse_id, owner,
+        await whscope.assert_usable(payload.warehouse_id, "all" if ctx.lintas_pt_gudang else owner,
                                    action="membuat lot di sini")
     try:
         warnings = await ls.guard_capture(payload.supplier_lot, payload.dye_lot)
@@ -293,7 +296,7 @@ async def split_lot(lot_id: str, payload: LotSplitIn, request: Request) -> Dict[
     await _guard_lot(request, lot_id)
     if payload.warehouse_id:   # E4.1 — anak lot tidak boleh pindah ke gudang orang lain
         await whscope.assert_usable(payload.warehouse_id,
-                                   (await entity_ctx(request)).active_entity_id,
+                                   (await entity_ctx(request)).pt_izin_gudang,
                                    action="menempatkan lot pecahan di sini")
     try:
         out = await ls.split_lot(lot_id, roll_ids=payload.roll_ids, reason=payload.reason,
@@ -314,7 +317,7 @@ async def merge_lots(payload: LotMergeIn, request: Request) -> Dict[str, Any]:
         await _guard_lot(request, _lid)
     if payload.warehouse_id:   # E4.1 — lot gabungan tidak boleh mendarat di gudang orang lain
         await whscope.assert_usable(payload.warehouse_id,
-                                   (await entity_ctx(request)).active_entity_id,
+                                   (await entity_ctx(request)).pt_izin_gudang,
                                    action="menempatkan lot gabungan di sini")
     try:
         out = await ls.merge_lots(payload.lot_ids, reason=payload.reason,

@@ -24,7 +24,7 @@ from fastapi import HTTPException, Request
 
 from db import db
 from entity_scope import (
-    EntityContext, OWNER_SCOPE, assert_active_entity_access, assert_entity_access, entity_ctx, resolve_list_scope,
+    EntityContext, OWNER_SCOPE, assert_active_entity_access, entity_ctx, pastikan_akses, resolve_list_scope,
 )
 from services import sales_ownership as so
 from services.data_scope import hitung, in_clause, own_scoped, owner_ids
@@ -157,7 +157,7 @@ async def pagari_dokumen(aktor: Optional[Dict[str, Any]], koleksi: str, doc: Opt
 
 async def pagari(doc: Optional[Dict[str, Any]], koleksi: str, ctx: EntityContext, *, ubah: bool = False) -> None:
     """Dokumen yang sudah dimuat pintunya: PT penugasan (`assert_entity_access`, 404) lalu pemilik (403)."""
-    assert_entity_access(doc or {}, koleksi, ctx)
+    await pastikan_akses(doc or {}, koleksi, ctx)   # G3-A — orang gudang: PT lain lewat barang di gudangnya
     await pagari_dokumen(ctx.user, koleksi, doc, ubah=ubah)
 
 
@@ -170,7 +170,10 @@ async def ambil_dokumen(request: Request, koleksi: str, doc_id: str, *, aktor: O
     if not doc:
         raise HTTPException(status_code=404, detail=tidak_ada)
     ctx = await entity_ctx(request)
-    (assert_active_entity_access if pt_aktif else assert_entity_access)(doc, koleksi, ctx)
+    if pt_aktif and not ctx.lintas_pt_gudang:
+        assert_active_entity_access(doc, koleksi, ctx)
+    else:
+        await pastikan_akses(doc, koleksi, ctx)
     await pagari_dokumen(aktor or ctx.user, koleksi, doc, ubah=ubah)
     return doc
 

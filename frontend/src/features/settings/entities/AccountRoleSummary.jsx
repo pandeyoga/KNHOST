@@ -53,7 +53,7 @@ export default function AccountRoleSummary({ roleId, canViewRoles }) {
         <ul className="space-y-0.5 text-fs-12 text-kn-text" data-testid="account-role-summary-body">
           <li>Halaman awal: <b>{summary.home?.label}</b></li>
           <li>Data yang terlihat: <b>{summary.data_scope?.label}</b></li>
-          <li>{ptText(summary.cross_entity)}</li>
+          <li data-testid="account-role-summary-pt">{ptText(summary.cross_entity, summary.lingkup)}</li>
           <li data-testid="account-role-summary-counts">
             Modul: {n.manage} semua aksi · {n.partial} sebagian · {n.view} lihat saja
           </li>
