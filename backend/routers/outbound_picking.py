@@ -11,6 +11,7 @@ from services.shipment_service import dispatch_task
 from services.fulfillment_status import recompute_so_status
 from services.doc_events import atas_nama
 from services import outbound_task_state as _ots   # FIX-3b — tabel transisi tugas ambil (daftar-izin + CAS)
+from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 from input_rules import require_reason, optional_reason, require_qty
 
 router = APIRouter(prefix="/api")
@@ -243,9 +244,23 @@ async def scan_pick_item(
         raise HTTPException(status_code=400, detail="Task ini bukan outbound task")
     if task.get("task_subtype") == "sample_cut":
         raise HTTPException(status_code=400, detail="Tugas potong sample diselesaikan lewat Potong Sample, bukan Ambil.")
+    # G6-B — tugas, roll, dan jumlahnya dibaca SESUDAH kunci pesanan dipegang: koreksi pesanan yang sedang disetujui tidak
+    # bisa melepas roll yang baru saja dipindai atau mengubah jumlah tugas di tengah pindaian.
+    async with kunci_pesanan(task.get("order_id") or "", "pindai barang"):
+        task = safe_doc(await db.wms_tasks.find_one({"id": task_id}, {"_id": 0})) or task
+        return await _ambil(task, actor, actual_qty=actual_qty, batch=batch, lot=lot, roll_id=roll_id, bin_id=bin_id,
+                            reason=reason)
+
+
+async def _ambil(task: Dict[str, Any], actor: Dict[str, Any], *, actual_qty: Optional[float], batch: str, lot: str,
+                 roll_id: str, bin_id: str, reason: str) -> Dict[str, Any]:
+    """Isi `scan_pick_item`, dijalankan sambil memegang kunci pesanan tugas ini."""
+    task_id = task["id"]
     _ots.assert_can(task, "scan_pick")   # FIX-3b (STM-OUT-2) — `escalated`/`scheduled`/terminal ditolak
     from services import so_cancel_service   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
     await so_cancel_service.assert_not_pending(task.get("order_id"))
+    from services import amendment_service   # G6-B — perubahan yang terhenti di tengah: rollnya belum tentu cocok
+    await amendment_service.tolak_bila_belum_tuntas(task.get("order_id") or "")
 
     if actual_qty is not None:
         actual_qty = require_qty(actual_qty, label="Qty pick")
@@ -418,6 +433,16 @@ async def resolve_outbound_escalation(
         raise HTTPException(status_code=404, detail="Outbound task tidak ditemukan")
     assert_entity_access(task, "wms_tasks", await entity_ctx(request))
 
+    # G6-B — putusannya menulis jumlah dan nilai pesanan: dibaca dan ditulis sambil memegang kunci pesanan
+    async with kunci_pesanan(task.get("order_id") or "", "putusan kendala ambil"):
+        task = safe_doc(await db.wms_tasks.find_one({"id": task_id}, {"_id": 0})) or task
+        return await _putuskan_eskalasi(task, actor, adjusted_qty, resolution_notes, close_remainder)
+
+
+async def _putuskan_eskalasi(task: Dict[str, Any], actor: Dict[str, Any], adjusted_qty: Optional[float],
+                             resolution_notes: str, close_remainder: bool) -> Dict[str, Any]:
+    """Isi `resolve_outbound_escalation`, dijalankan sambil memegang kunci pesanan tugas ini."""
+    task_id = task["id"]
     if not task.get("escalation"):
         raise HTTPException(status_code=400, detail="Task tidak dalam status escalation")
     if task["escalation"].get("status") in ("resolved", "resolving", "cancelled"):

@@ -57,7 +57,7 @@ test("tab disusun dari IZIN: izin dicabut → tabnya hilang; pemeriksa mutu tanp
   expect(label({ role: "manager", permissions: {} })).not.toContain("Persetujuan");
   const layar = { returns: ["qc"], inspections: ["qc", "rnd"], "quality-hub": ["qc", "rnd"], "returns-hub": ["qc", "rnd"], "qc-inspection": ["qc"] };
   const qc = { role: "qc", permissions: { qc: ["view"] }, view_resources: layar, hidden_views: [] };
-  setAccessContext(qc); expect(label(qc)).toEqual(["Kedatangan", "SPK", "Retur"]);
+  setAccessContext(qc); expect(label(qc)).toEqual(["Kedatangan", "SPK", "Pindai", "Retur"]);
   const mutu = { role: "md_quality", permissions: { rnd: ["view"] }, view_resources: { ...layar, returns: ["qc", "rnd"] }, hidden_views: ["qc-inspection"] };
   setAccessContext(mutu); expect(label(mutu)).toEqual(["SPK", "Retur"]);
   setAccessContext(null);

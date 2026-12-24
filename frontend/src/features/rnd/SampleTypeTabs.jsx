@@ -31,7 +31,7 @@ function TypeCompare({ sample, code }) {
         { key: "p", header: "Pemasok", mobile: "title", render: (r) => <b>{r.p.supplier_name}</b> },
         { key: "rs", header: "Ronde", align: "right", render: (r) => r.rs.length },
         { key: "best", header: "Nilai terbaik", align: "right", render: (r) => (r.best == null ? "—" : r.best) },
-        { key: "cost", header: "Biaya", align: "right", mobile: "amount", render: (r) => formatCurrency(r.cost) },
+        ...(sample.cost_total != null ? [{ key: "cost", header: "Biaya", align: "right", mobile: "amount", render: (r) => formatCurrency(r.cost) }] : []),
         { key: "rm", header: "Hasil terakhir", mobile: "badge", render: (r) => <StatusBadge tone={r.rm.nada} label={r.rm.label} /> },
       ]} />
     </div>

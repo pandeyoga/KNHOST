@@ -2,12 +2,14 @@
    App shell: cache-first (build hash di nama berkas → aman). Data tugas/roll: network-first,
    fallback cache terakhir saat offline (respons ditandai header X-From-Cache). Aksi tulis TIDAK
    pernah di-cache — antre lewat offlineQueue di aplikasi. */
-const VERSION = "kn-sw-v3";
+const VERSION = "kn-sw-v4";
 const SHELL = `${VERSION}-shell`;
 const DATA = `${VERSION}-data`;
 const DATA_PATHS = ["/api/wms/tasks", "/api/rfid/untagged-rolls", "/api/rfid/printer-status", "/api/auth/me", "/api/entities", "/api/home/", "/api/dashboard", "/api/products", "/api/customers", "/api/hr/visits/me", "/api/payment-terms",
   // HP sales / Admin Sales — baca terakhir saat offline
-  "/api/sales-orders", "/api/sales-admin/desk", "/api/special-orders", "/api/sales-returns", "/api/internal-requests", "/api/price-approvals", "/api/crm/leads"];
+  "/api/sales-orders", "/api/sales-admin/desk", "/api/special-orders", "/api/sales-returns", "/api/internal-requests", "/api/price-approvals", "/api/crm/leads",
+  // HP mutu — SPK, rollnya, dan pilihan grade tetap terbaca di tempat tanpa sinyal (foto cacat tidak ikut disimpan)
+  "/api/inspections", "/api/inbound/qc/queue", "/api/master/grades"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(["/", "/index.html"])).then(() => self.skipWaiting()));
@@ -16,7 +18,7 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
-const isData = (url) => DATA_PATHS.some((p) => url.pathname.startsWith(p));
+const isData = (url) => DATA_PATHS.some((p) => url.pathname.startsWith(p)) && !/^\/api\/inspections\/.+\/photos\//.test(url.pathname);
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;

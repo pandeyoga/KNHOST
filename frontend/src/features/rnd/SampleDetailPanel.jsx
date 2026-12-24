@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { OrderBriefPhotos, WantedColors, sampleColors } from "../../components/OrderBrief";   // G1-A
-import PerkiraanSelesai from "../../components/PerkiraanSelesai";   // G6-A
+import PerkiraanSelesai, { catatanRiwayat } from "../../components/PerkiraanSelesai";   // G6-A
 import { RevisionBadge, sampleRevisionCount } from "../../components/RevisionProgress";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
@@ -230,7 +230,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
         <Bagian judul="Pemenang" testId="sample-decision-box">
           <DaftarNilai isi={[
             ["Pemasok", `${sample.decision.supplier_name}${sample.decision.score != null ? `, nilai ${sample.decision.score}` : ""}`],
-            ["Harga kesepakatan", formatCurrency(sample.decision.price || 0)],
+            sample.decision.price != null && ["Harga kesepakatan", formatCurrency(sample.decision.price)],
             ["Alasan", sample.decision.reason_label || sample.decision.reason_code],
             (sample.decision.supplier_color_name || sample.decision.supplier_color_code) && ["Warna di pemasok", [sample.decision.supplier_color_name, sample.decision.supplier_color_code].filter(Boolean).join(", "), "sample-decision-color"],
             ["Kontrak harga", sample.decision.contract_number || <span className="font-normal text-kn-warning-text">Dibuat sendiri, kontrak otomatis dimatikan</span>, "sample-decision-contract"],
@@ -254,7 +254,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
               { key: "roll_no", header: "Roll", mobile: "title", render: (m) => <b>{m.roll_no}</b> },
               { key: "product_name", header: "Barang", mobile: "subtitle", render: (m) => m.product_name || m.product_id },
               { key: "qty", header: "Jumlah", align: "right", render: (m) => `${formatQty(m.qty)} ${m.unit}` },
-              { key: "cost", header: "Nilai", align: "right", mobile: "amount", render: (m) => formatCurrency(m.cost || 0) },
+              ...(sample.cost_total != null ? [{ key: "cost", header: "Nilai", align: "right", mobile: "amount", render: (m) => formatCurrency(m.cost || 0) }] : []),
               { key: "journal_number", header: "Jurnal", render: (m) => m.journal_number || "—" },
             ]} />
           )}
@@ -275,7 +275,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
           ["Tenggat", sample.target_date && formatDateId(sample.target_date, "dd MMM yyyy"), "sample-detail-target"],
           ["Pemasok", (sample.participants || []).length, "sample-detail-suppliers"],
           ["Ronde", `${(sample.rounds || []).length}${jumlahAcc ? `, ${jumlahAcc} ACC` : ""}`, "sample-detail-rounds"],
-          ["Biaya sample", formatCurrency(sample.cost_total || 0), "sample-detail-cost"],
+          sample.cost_total != null && ["Biaya sample", formatCurrency(sample.cost_total), "sample-detail-cost"],
           ["Dikirim ke pemasok", tanggalAtauBelum(sample.sent_at), "sample-detail-sent"],
           ["Sample diterima", tanggalAtauBelum(sample.finished_at), "sample-detail-finished"],
           ["Diserahkan", sample.delivered_at ? `${tanggalAtauBelum(sample.delivered_at)}, ${deliverLabel(sample.delivered_to, deliverTargets)}${sample.delivered_to_name ? ` (${sample.delivered_to_name})` : ""}` : "Belum", "sample-detail-delivered"],
@@ -284,7 +284,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
       </Bagian>
 
       <Bagian judul="Riwayat">
-        <RiwayatDaftar testId="sample-timeline" isi={(sample.timeline || []).slice().reverse().map((t) => ({ judul: t.label, catatan: t.note, oleh: t.actor, kapan: formatDateTime(t.at) }))} />
+        <RiwayatDaftar testId="sample-timeline" isi={(sample.timeline || []).slice().reverse().map((t) => ({ judul: t.label, catatan: catatanRiwayat(t), oleh: t.actor, kapan: formatDateTime(t.at) }))} />
       </Bagian>
 
       <KakiPanel>

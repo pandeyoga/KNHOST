@@ -33,6 +33,7 @@ from db import db
 from core_utils import new_id, now_iso, safe_doc
 from services import base_fabric
 from services import kode_produk_service as kps
+from services.uom_service import lebar_meter
 logger = logging.getLogger(__name__)
 
 
@@ -663,12 +664,8 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
             elif key == "grade":
                 grade = opt["label"]
             elif key == "lebar":
-                try:
-                    # Temuan lama #15 — sumbu "lebar" diisi CM (150), master produk menyimpan METER (1.5).
-                    v = float(str(opt.get("value") or opt["label"]).lower().replace("cm", "").replace(",", ".").strip())
-                    lebar = round(v / 100.0, 4) if v > 10 else v
-                except (TypeError, ValueError) as exc:
-                    logger.warning("[generate_variants] efek samping gagal diabaikan: %s", exc)  # KN-C10
+                # Temuan lama #15 — sumbu "lebar" diisi CM (150), master produk menyimpan METER (1.5).
+                lebar = lebar_meter(opt.get("value") or opt["label"]) or lebar
         expected = {a['key']: o['code'] for (a, _), o in zip(axis_lists, combo)}
         if baru:
             if _kunci_opsi(expected) in ada:
