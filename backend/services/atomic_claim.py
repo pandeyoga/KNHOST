@@ -68,7 +68,8 @@ async def claim_terbaca(collection: str, dibaca: Dict[str, Any], action: str, *,
 
 
 def _isi(doc: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: v for k, v in (safe_doc(doc) or {}).items() if k not in (LOCK, "updated_at")}
+    # `backorder_fill_retry` = catatan antrean pengisian otomatis (`backorder_service`), bukan isi pesanan.
+    return {k: v for k, v in (safe_doc(doc) or {}).items() if k not in (LOCK, "updated_at", "backorder_fill_retry")}
 
 
 async def claim_tunggu(collection: str, doc_id: str, action: str, **kw: Any) -> Dict[str, Any]:

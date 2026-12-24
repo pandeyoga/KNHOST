@@ -164,6 +164,53 @@ async def test_koreksi_harga_menunggu_perubahan_yang_sedang_berjalan(db, siap, m
     assert [(i["quantity"], i["price"]) for i in so["items"]] == [(60, 30_000), (20, 25_000)] and "saga_lock" not in so
 
 
+# ── barang tiba saat pesanannya sedang disimpan orang ─────────────────────────────────────────────────────────────────
+@pytest.fixture
+async def kurang(klien, db, h):
+    """Pesan 50, stok 20 → 30 menunggu; pesanannya lalu dikunci orang lain."""
+    pid, cus = await _kain(db, A=20), await _toko(db, "allow_mixed")
+    so = await _so(db, await klien.post("/api/sales-orders", headers=h, json={
+        "customer_id": cus["id"], "shipping_address_id": f"addr_{cus['id']}", "entity_id": KSC, "allow_backorder": True,
+        "items": [{"product_id": pid, "quantity": 50, "unit": "yard"}]}))
+    from services import atomic_claim as ac
+    kunci = await ac.claim("sales_orders", so["id"], "so_override", actor="Rina")
+    await _masuk(db, pid, "A", 40)
+    return {"id": so["id"], "pid": pid, "token": kunci[ac.LOCK]["token"]}
+
+
+async def test_isi_otomatis_menunggu_pesanan_yang_sedang_disimpan(db, kurang, monkeypatch):
+    from services import atomic_claim as ac
+    from services.backorder_service import auto_fulfill_backorders
+    jeda = []
+
+    async def selesai(detik):
+        jeda.append(detik)
+        await ac.release("sales_orders", kurang["id"], kurang["token"])
+    monkeypatch.setattr(ac, "_jeda", selesai)
+    r = await auto_fulfill_backorders(kurang["pid"], KSC)
+    assert (r["qty_fulfilled"], len(jeda)) == (30, 1)
+
+
+async def test_isi_otomatis_yang_tetap_terkunci_diulang_terjadwal(db, kurang, monkeypatch):
+    from services import atomic_claim as ac
+    from services.alert_ops_service import job_backorder_ready
+    from services.backorder_service import ISI_TERTUNDA, auto_fulfill_backorders
+
+    async def tanpa_jeda(_detik):
+        return None
+    monkeypatch.setattr(ac, "_jeda", tanpa_jeda)
+
+    async def pesanan():
+        return await db.sales_orders.find_one({"id": kurang["id"]}, {"_id": 0})
+    assert (await auto_fulfill_backorders(kurang["pid"], KSC))["qty_fulfilled"] == 0
+    await job_backorder_ready()                                            # masih terkunci: tetap diantre
+    assert (await pesanan())[ISI_TERTUNDA] == [kurang["pid"]]
+    await ac.release("sales_orders", kurang["id"], kurang["token"])
+    await job_backorder_ready()
+    so = await pesanan()
+    assert ISI_TERTUNDA not in so and so["items"][0]["reserved_qty"] == 50 and not so["has_backorder"]
+
+
 def test_penjaga_menolak_hasil_kunci_yang_dibuang():
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/guardrails"))
     import verify_alokasi_pesanan as v

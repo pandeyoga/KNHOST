@@ -482,16 +482,14 @@ def test_bo01_two_parallel_fills_do_not_overreserve():
         async def _notify(*a, **k): return None
         _ops.notify_backorder_ready = _notify
 
-        # Dua _fill_order PARALEL → satu klaim, satu busy.
+        # Dua _fill_order PARALEL → satu klaim; G1-D: yang kedua MENUNGGU kunci sebentar (dulu langsung `busy`), lalu membaca
+        # kekurangan yang sudah terisi.
         res = await asyncio.gather(
             bos._fill_order({**order}, "p1", "e1", cap=100, actor_name="t1"),
             bos._fill_order({**order}, "p1", "e1", cap=100, actor_name="t2"),
             return_exceptions=True)
-        # Minimal satu busy.
-        got_total = sum((r or {}).get("got", 0) for r in res if isinstance(r, dict))
-        busy_cnt = sum(1 for r in res if isinstance(r, dict) and r.get("busy"))
-        assert busy_cnt >= 1
-        assert got_total <= 100.0 + 0.01
+        # Kekurangan 100 dari stok 160 terisi tepat sekali, bukan 160.
+        assert sorted((r or {}).get("got", 0) for r in res if isinstance(r, dict)) == [0, 100.0]
         so = await db.sales_orders.find_one({"id": "so1"}, {"_id": 0})
         bo_reserved = sum(float(b.get("reserved_qty", 0) or 0) for b in so.get("backorders", []))
         assert bo_reserved <= 100.0 + 0.01
