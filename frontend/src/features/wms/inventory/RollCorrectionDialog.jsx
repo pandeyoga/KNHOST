@@ -21,11 +21,12 @@ import StatusBadge from "../../../components/StatusBadge";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "./inventoryConstants";
+import PilihPrinter, { usePrinterTujuan } from "../../rfid/PilihPrinter";
 
 /** Cetak ulang label roll (roll ber-tag hidup: ganti tag, EPC baru) sesudah data dikoreksi → data job. Galat dilempar ke pemanggil. */
-export async function cetakUlangLabel(rollId, note) {
+export async function cetakUlangLabel(rollId, note, printerId = "") {
   const { data } = await axios.post(`${API}/rfid/rolls/${rollId}/reprint-label`,
-    { reason_code: "data_changed", note: note || "Data roll dikoreksi — label lama tidak sesuai" });
+    { reason_code: "data_changed", note: note || "Data roll dikoreksi — label lama tidak sesuai", ...(printerId ? { printer_id: printerId } : {}) });
   return data;
 }
 
@@ -42,6 +43,18 @@ const angka = (s) => {
   if (!t) return NaN;
   return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
 };
+
+/** G3-B — printer tujuan dipilih dulu (gudang roll ini tidak selalu punya printer), lalu label barunya dicetak. */
+function CetakSesudahKoreksi({ roll, sibuk, onCetak }) {
+  const tujuan = usePrinterTujuan({ warehouseId: roll.warehouse_id || "" });
+  return (
+    <div className="grid gap-2">
+      <PilihPrinter tujuan={tujuan} testId="roll-correction-printer" disabled={sibuk} />
+      <button type="button" className="secondary-button justify-self-end" onClick={() => onCetak(tujuan.printerId)} disabled={sibuk || !tujuan.siap}
+        data-testid="roll-correction-reprint"><Printer size={13} /> {sibuk ? "Mengirim label…" : "Cetak ulang label"}</button>
+    </div>
+  );
+}
 
 export default function RollCorrectionDialog({ roll, expected, aturan, canReprint = false, onCancel, onSaved, onDone }) {
   const { options } = useDomainEnums();
@@ -114,12 +127,12 @@ export default function RollCorrectionDialog({ roll, expected, aturan, canReprin
   };
 
   const jalanCetak = useRef(false);   // tinjauan akhir m7 — klik ganda tidak membuat job kedua
-  const cetakUlang = async () => {
+  const cetakUlang = async (printerId) => {
     if (jalanCetak.current) return;
     jalanCetak.current = true;
     setCetak({ busy: true, job: null, error: "" });
     try {
-      setCetak({ busy: false, job: await cetakUlangLabel(roll.id, result?.number ? `Koreksi ${result.number}` : ""), error: "" });
+      setCetak({ busy: false, job: await cetakUlangLabel(roll.id, result?.number ? `Koreksi ${result.number}` : "", printerId), error: "" });
     } catch (e) {
       setCetak({ busy: false, job: null, error: apiErrorText(e, "Gagal membuat job cetak ulang label.") });
     } finally { jalanCetak.current = false; }
@@ -206,11 +219,8 @@ export default function RollCorrectionDialog({ roll, expected, aturan, canReprin
           {cetak.job && <p className="text-fs-12 text-kn-success-text" data-testid="roll-correction-reprint-ok">
             Job cetak {cetak.job.job_number} dibuat — label baru menunggu di printer gudang.</p>}
           {cetak.error && <p className="text-fs-12 text-kn-danger-text" role="alert" data-testid="roll-correction-reprint-error">{cetak.error}</p>}
-          <div className="flex justify-end gap-2">
-            {canReprint && !cetak.job && (
-              <button type="button" className="secondary-button" onClick={cetakUlang} disabled={cetak.busy}
-                data-testid="roll-correction-reprint"><Printer size={13} /> {cetak.busy ? "Membuat job…" : "Cetak ulang label"}</button>
-            )}
+          {canReprint && !cetak.job && <CetakSesudahKoreksi roll={roll} sibuk={cetak.busy} onCetak={cetakUlang} />}
+          <div className="flex justify-end">
             <button type="button" className="primary-button" onClick={() => onDone?.(result)} data-testid="roll-correction-finish">Selesai</button>
           </div>
         </div>

@@ -164,7 +164,7 @@ async def lookup_code(request: Request, code: str = Query(..., min_length=1),
     if not roll:
         roll = await db.inventory_rolls.find_one({"$or": [{"roll_no": code}, {"id": code}]}, {"_id": 0})
     if not roll:
-        raise HTTPException(status_code=404, detail={"code": "CODE_UNKNOWN", "message": "Kode tidak dikenal (bukan EPC tag maupun nomor roll)."})
+        raise HTTPException(status_code=404, detail={"code": "CODE_UNKNOWN", "message": "Tidak ada roll dengan nomor atau tag ini. Cocokkan dengan nomor di labelnya."})
     ctx = await entity_ctx(request)
     # FIX-1 (B3a SCP-1, P0) — pagar memakai DOKUMEN ROLL ASLI. Dulu dict sintetis `{"entity_id": owner}` sementara
     # field cakupan roll = `owner_entity_id` (dan lokasi = `warehouse_id`) → kedua cek lolos: petugas Soreang/Kanda

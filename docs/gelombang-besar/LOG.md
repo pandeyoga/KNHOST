@@ -175,6 +175,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   terlihat anggotanya; yang membuat dan mengubahnya pemegang izin tugas berulang. Kabar obrolan tidak menyalin isi pesan.
 - 24 Des · G5-C: pesanan yang sebagian barangnya ada dan sebagian ditunggu tampil sekali di Pending pada daftar per pesanan; pada daftar per barang tiap jumlah
   di tempatnya. "Pesan lagi" membuka kasir untuk toko itu; jumlahnya tetap diisi sales. Lepas barang tidak meminta alasan, sama seperti hari ini.
+- 24 Des · G3-B: retur yang semua barangnya tanpa nomor roll boleh dicatat "sudah sampai" oleh petugas gudang (izin pindai), sekali saja; retur campuran tetap dipindai
+  per roll. Roll yang menunggu periksa mutu tidak ditawari rak biasa. Roll belum bertag hanya bisa dilewati saat muat dengan alasan, oleh yang berizin.
+  Riwayat absen hanya sampai hari ini. iPhone sungguhan belum dicoba.
 
 ## Temuan di luar unit
 
