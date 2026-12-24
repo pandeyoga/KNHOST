@@ -28,7 +28,8 @@ export const rincianTugas = (id) => axios.get(`${API}/todo/tasks/${id}`).then(da
 export const aksiTugas = (id, aksi, body = {}) => axios.post(`${API}/todo/tasks/${id}/${aksi}`, body).then(data);
 export const ubahTugas = (id, body) => axios.patch(`${API}/todo/tasks/${id}`, body).then(data);
 export const centangButir = (id, butirId, selesai) => axios.post(`${API}/todo/tasks/${id}/periksa/${butirId}`, { selesai }).then(data);
-export const daftarOrang = (q = "") => axios.get(`${API}/todo/people`, { params: q ? { q } : {} }).then(data);
+/** Orang yang bisa diberi tugas; dengan `tugasId` hanya yang boleh mengerjakan tugas itu. */
+export const daftarOrang = (tugasId = "") => axios.get(`${API}/todo/people`, { params: tugasId ? { tugas_id: tugasId } : {} }).then(data);
 export const buatTemplat = (body) => axios.post(`${API}/todo/templates`, body).then(data);
 export const ubahTemplat = (id, body) => axios.patch(`${API}/todo/templates/${id}`, body).then(data);
 
