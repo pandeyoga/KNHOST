@@ -187,7 +187,8 @@ async def _stok(ret: Dict[str, Any], fate: Dict[str, Any], who: str, at: str) ->
                         f"Nasib QC retur → tersedia (grade {grade})", at)
     elif not (roll.get("status") == "available" and roll.get("return_fate_id") == fate["id"]):
         raise ValueError(PESAN_BUKAN_KARANTINA.format(roll=roll.get("roll_no", ""), status=roll.get("status")))
-    imp = await _rgi.record(ret, roll, fate["sold_grade"], grade, who) if grade != fate["sold_grade"] else None
+    imp = await _rgi.record(ret, roll, fate["sold_grade"], grade, who,
+                            tanpa=bool(fate.get("adaptasi"))) if grade != fate["sold_grade"] else None
     fate = await _set(fate["id"], at, impairment_amount=float((imp or {}).get("amount") or 0),
                       **{"steps.value": "done"})
     # KODE Task 7 (P-13) — roll masuk stok ber-grade lain dari grade kode produknya → varian grade-nya (mode kait)
@@ -238,6 +239,7 @@ async def _potong(ret: Dict[str, Any], fate: Dict[str, Any], actor: Dict[str, An
              "product_name": nama, "defect_from": fate["cut_from"],
              "defect_to": fate["cut_to"], "defect_yard": qty, "qty_base": qty, "unit_base": fate.get("unit", ""),
              "treatment": fate["cut_treatment"], "good_grade": fate["grade"], "sold_grade": fate["sold_grade"],
+             "tanpa_jurnal": bool(fate.get("adaptasi")),   # G1-I — keputusan nasibnya ikut ke pecah roll
              "note": "Nasib QC retur: potong bagian cacat", "recorded_by": actor.get("name", ""),
              "recorded_by_id": actor.get("id", ""), "recorded_at": at}
     await _set(fate["id"], at, **{"steps.split": "started"})

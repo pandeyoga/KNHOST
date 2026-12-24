@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from services import gl_service
+from services.adaptasi_service import SALDO_AWAL_BELUM
 from services.config_resolver import value_of
 from services.notification_service import create_addressed
 
@@ -85,6 +86,9 @@ def _body(row: Dict[str, Any], amb: float, terakhir: Dict[str, Any]) -> str:
                " · TANPA dasar tercatat"))
     else:
         baris.append("Buku ini belum pernah di-true-up.")
+    if row.get("saldo_awal_pertama"):   # G1-I — sebabnya sudah diketahui: keluar dari mode adaptasi tanpa saldo awal
+        baris.append(SALDO_AWAL_BELUM)
+        return "\n".join(baris)
     baris.append("Buka Buku Besar → tab Rekonsiliasi Persediaan untuk menelusuri "
                  "penyebabnya SEBELUM memposting true-up: true-up menyamakan angka, "
                  "ia tidak menjelaskan penyebabnya.")

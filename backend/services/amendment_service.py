@@ -532,6 +532,25 @@ async def _tolak_bila_terkunci(order: Dict[str, Any]) -> None:
         raise AmendmentError(alasan)
 
 
+def _tolak_harga_akhir_nol(lama: List[Dict[str, Any]], diskon_lama: float,
+                           baru: List[Dict[str, Any]], diskon_baru: float) -> None:
+    """G1-I — diskon tidak boleh membuat harga akhir Rp0, dinyalakan atau tidak sakelar diskonnya."""
+    from services.harga_pesanan import alasan_harga_akhir_nol
+    alasan = alasan_harga_akhir_nol(lama, diskon_lama, baru, diskon_baru)
+    if alasan:
+        raise AmendmentError(alasan)
+
+
+def _periksa_usulan_tersimpan(order: Dict[str, Any], amd: Dict[str, Any]) -> None:
+    """G1-I — usulan yang diajukan sebelum aturan harga akhir berlaku tetap diperiksa saat disetujui."""
+    ubah = {(c.get("product_id"), c.get("field")): c.get("to") for c in amd.get("changes") or []}
+    baru = [{**it, **{f: ubah[(it.get("product_id"), f)] for f in ("price", "discount_percent")
+                      if (it.get("product_id"), f) in ubah}} for it in order.get("items") or []]
+    diskon = float(order.get("order_discount_percent") or 0)
+    _tolak_harga_akhir_nol(order.get("items") or [], diskon, baru,
+                           float(ubah.get(("", "order_discount_percent"), diskon) or 0))
+
+
 # ── Pratinjau (tanpa menyimpan apa pun) ─────────────────────────────────────
 async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
                   reason_code: str = "",
@@ -559,6 +578,8 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
                      "field": "order_discount_percent",
                      "label": FIELD_LABEL["order_discount_percent"],
                      "from": base_disc, "to": disc})
+
+    _tolak_harga_akhir_nol(base_items, base_disc, new_items, disc)
 
     if not diff:
         raise AmendmentError("Tidak ada perubahan yang diusulkan." + (
@@ -836,7 +857,9 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
     if action != "approve":
         raise AmendmentError("Aksi harus 'approve' atau 'reject'.")
     if amd.get("doc_type") == "sales_order":   # G2-A T3 (M4) — instruksi bayar bisa lahir sesudah usulan diajukan
-        await _tolak_bila_terkunci(await _load_order(amd["doc_id"]))
+        pesanan = await _load_order(amd["doc_id"])
+        await _tolak_bila_terkunci(pesanan)
+        _periksa_usulan_tersimpan(pesanan, amd)
     if amd.get("method") == "credit_note":
         # PK-37 (K-03) — nota kredit berjurnal hari ini: PERIKSA periode sebelum keputusan ditulis (HTTP 409).
         from services.book_date import periksa_periode_dokumen_409
