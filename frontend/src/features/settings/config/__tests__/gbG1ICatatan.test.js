@@ -2,14 +2,18 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import SettingCard from "../SettingCard";
+import { useSettingsBrowser } from "../SettingsHub";
 
 jest.mock("../../../../components/KNSelect", () => ({ __esModule: true, default: () => null, KNSelect: () => null }));
 jest.mock("@/components/KNDateTimePicker", () => () => null);
 jest.mock("../../../../components/KNDatePicker", () => () => null);
-jest.mock("../../../../services/apiClient", () => ({ __esModule: true, default: {}, API: "/api" }));
+// Nilai grup kunci ini (jawaban `/config/explain`) = mode mati.
+jest.mock("../../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: {
+  get: async () => ({ data: { groups: [], items: [], rows: [], caps: {}, stored_value: false } }) } }));
+const mockAlasan = jest.fn(async () => null);
 const mockTanya = jest.fn();
 jest.mock("../../../../services/confirmService", () => ({
-  askConfirm: (...x) => mockTanya(...x), askReason: jest.fn() }));
+  askConfirm: (...x) => mockTanya(...x), askReason: (...x) => mockAlasan(...x) }));
 const mockNav = { go: jest.fn(), canOpen: jest.fn() };
 jest.mock("../../../../context/AppNavContext", () => ({ useAppNav: () => mockNav }));
 
@@ -69,4 +73,16 @@ test("menyalakan mode tidak memunculkan peringatan mematikan", async () => {
   await klik(host, "cfg-input-inventory.mode_adaptasi");
   await klik(host, "cfg-save-inventory.mode_adaptasi");
   expect(mockTanya.mock.calls[0][0].message).not.toContain("segera sesudahnya");
+});
+
+test("mengikuti nilai grup atau memakai nilai bawaan juga memberi peringatan bila mode jadi mati", async () => {
+  let s = null;
+  const Pakai = () => { s = useSettingsBrowser({ selectedEntity: "ent_k" }); return null; };
+  await act(async () => { createRoot(document.createElement("div")).render(<Pakai />); });
+  await act(async () => { await s.onClearEntity(MODE); await s.onReset({ ...MODE, default: false }, "entity"); });
+  const pesan = mockAlasan.mock.calls.map((c) => c[0].message);
+  expect(pesan).toHaveLength(2);
+  pesan.forEach((x) => expect(x).toContain("catat saldo awalnya segera sesudahnya"));
+  await act(async () => { await s.onReset({ ...MODE, default: true }, "entity"); });
+  expect(mockAlasan.mock.calls[2][0].message).not.toContain("segera sesudahnya");
 });

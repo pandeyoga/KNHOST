@@ -25,6 +25,9 @@ export const SOURCE_LABELS = {
   penalty: "Denda", penalty_payment: "Pembayaran Denda", penalty_reversal: "Pembalik Denda",
   inventory_opening: "Saldo Awal Persediaan", inventory_writeoff: "Hapus Persediaan", cycle_count_variance: "Selisih Stok Opname",
   return_cutloss: "Rugi Retur (cut-loss)", return_grade_impairment: "Penurunan Grade Retur", return_logistics: "Ongkir Retur",
+  // G1-I — sama dengan backend `gl_service.JOURNAL_SOURCE_LABEL`.
+  inventory_writeoff_reversal: "Pembalik Hapus Persediaan", bs_penurunan_mutu: "Penurunan Nilai BS",
+  bs_penghapusan: "Penghapusan BS",
   repair_order: "Perbaikan", production_output: "Hasil Produksi", rnd_sample_issue: "Pemakaian Sample R&D",
   subcon_issue: "Kirim ke Makloon", subcon_issue_reversal: "Pembalik Kirim Makloon", subcon_receipt: "Terima dari Makloon",
   subcon_service: "Jasa Makloon", subcon_service_unabsorbed: "Jasa Makloon Tak Terserap",
@@ -56,7 +59,7 @@ export const ORIGIN_LABELS = {
   subcon_receipt_byproduct: "Hasil sampingan makloon", return: "Retur penjualan",
   cycle_count_found: "Temuan stock opname", cut: "Hasil potong roll", split: "Pecahan roll",
   pod_auto: "Konfirmasi terima otomatis", spesifikasi: "Spesifikasi", sample: "Sample",
-  "tidak tercatat": "Asal tidak tercatat",
+  "tidak tercatat": "Asal tidak tercatat", manual_receipt: "Barang Masuk Manual",
 };
 
 const humanize = (code) => {

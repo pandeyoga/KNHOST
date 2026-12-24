@@ -5911,6 +5911,10 @@ JOURNAL_SOURCE_LABEL["return_transit_loss_reversal"] = "Pembalik Retur Hilang di
 # RQC-T6 — biaya kiriman retur ke Rancamalang (manifes) + pembaliknya saat biaya diubah
 JOURNAL_SOURCE_LABEL["return_manifest"] = "Biaya Kiriman Retur"
 JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur"
+# G1-I — sumber jurnal yang menyentuh akun persediaan, tampil di rincian saldo awal dan penjelas selisih
+JOURNAL_SOURCE_LABEL.update({
+    "repair_order": "Perbaikan", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
+    "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS"})
 # RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
 JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
 

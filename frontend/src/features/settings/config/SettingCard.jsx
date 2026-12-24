@@ -45,7 +45,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { openConfig } from "./configDeepLink";
 import { HelpTip } from "../../../components/ListPageParts";
 import {
-  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, SCOPE_CAN,
+  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, peringatanUbah, SCOPE_CAN,
   WIRING_LABEL, WIRING_TONE,
 } from "./configApi";
 
@@ -142,8 +142,7 @@ export default function SettingCard({
     // G3-B (P1-I3, keputusan lead) — kunci BERTANGGAL (berisiko apa pun): selalu lewat dialog "Berlaku sejak" (bawaan hari
     // ini) yang menulis bahwa dokumen bertanggal sebelum tanggal itu tetap memakai nilai lama.
     if (item.bertanggal) { setTanyaTanggal(true); return; }
-    // G1-I — `peringatan_ubah` {nilai, teks} dari server: akibat memilih nilai itu pada data PT ini (tidak menahan).
-    const awas = item.peringatan_ubah && same(draft, item.peringatan_ubah.nilai) ? item.peringatan_ubah.teks : "";
+    const awas = peringatanUbah(item, draft);   // G1-I
     if (item.risk === "high" || awas) {
       const ok = await askConfirm({
         title: item.risk === "high" ? "Ubah pengaturan berisiko tinggi?" : "Ubah pengaturan?",
