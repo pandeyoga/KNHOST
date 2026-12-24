@@ -687,6 +687,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("status", A), ("txn_date", D)],
         [("account_id", A), ("txn_date", D)],
         [("gl_status", A), ("entity_id", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
+        [("voiding", A)],                       # G5-D — lencana yang sama: pembatalan kas yang terhenti (G7-T)
     ],
     # ── FIX-8 (K-B4-12) — tampilan tersimpan daftar: dibaca per daftar, disaring pemilik/berbagi di layanan ──
     "saved_views": [

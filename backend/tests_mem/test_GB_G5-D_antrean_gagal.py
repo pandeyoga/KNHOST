@@ -4,17 +4,26 @@ TUMBUH = {"cash_transactions", "ar_receipts", "shipments", "wms_tasks", "vendor_
           "interco_transactions", "interco_returns", "purchase_returns", "contra_bons", "credit_notes", "fin_depreciation_entries"}
 
 
+def _kolom(q):
+    """Kolom yang disaring sebuah saringan, per cabang `$or` (tiap cabang butuh indeksnya sendiri)."""
+    if "$or" in q:
+        sisa = {k: v for k, v in q.items() if k != "$or"}
+        return [k for c in q["$or"] for k in _kolom({**sisa, **c})]
+    return [{c for c in q if c != "status"}]   # `status` dokumen terlalu umum untuk menyaring
+
+
 def test_antrean_jurnal_gagal_berindeks():
+    """Termasuk cabang "prosesnya terhenti" (G7-T): dibaca lencana yang sama, di layar yang sama."""
     from indexes import INDEX_SPECS
-    from services.posting_registry import KINDS
+    from services import posting_registry as reg
     kurang = []
-    for nama, spec in KINDS.items():
+    for nama, spec in reg.KINDS.items():
         if spec["collection"] not in TUMBUH:
             continue
         awal = {ix[0][0] for ix in INDEX_SPECS.get(spec["collection"], [])}
-        penanda = [c for c in spec["failed_query"] if c != "status"]   # `status` dokumen terlalu umum untuk menyaring
-        if not set(penanda) & awal:
-            kurang.append((nama, spec["collection"], penanda))
+        gagal = [] if spec["failed_query"] is reg._TANPA_GAGAL else _kolom(spec["failed_query"])   # {"id": …} memakai indeks id
+        henti = _kolom(spec.get("terhenti") or spec["failed_query"])
+        kurang += [(nama, spec["collection"], sorted(k)) for k in gagal + henti if not k & awal]
     assert kurang == []
 
 
