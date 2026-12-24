@@ -140,6 +140,38 @@ async def test_U5_celup_ulang_sku_lain_lot_produk_tujuan(db):
     assert (lot["product_id"], lot["lot_number"], lot["parent_lot_ids"]) == (tujuan, anak["lot"], [r["lot_id"]])
 
 
+async def test_U5b_celup_ulang_sku_lain_cocok_di_kedua_barang(klien, db, kepala_admin):
+    """30 yd dicelup ulang jadi barang lain, hasil 28 (susut 2). Barang asal: 30 − 2 susut − 28 berubah = 0; barang
+    tujuan: +28. Dulu tidak ada mutasinya: barang asal selisih +28, barang tujuan −28."""
+    pid, tujuan = await _produk(db), await _produk(db)
+    r = await _roll(db, pid, 30)
+    await _perbaikan(db, r, "", 28, kind="celup_ulang", target_product_id=tujuan)
+    anak = await db.inventory_rolls.find_one({"parent_roll_id": r["id"]}, {"_id": 0})
+    mutasi = {m["movement_type"]: m async for m in db.inventory_movements.find(
+        {"roll_id": {"$in": [r["id"], anak["id"]]}, "movement_type": {"$regex": "^repair_"}}, {"_id": 0})}
+    assert {k: (m["product_id"], m["quantity"], m["lot"]) for k, m in mutasi.items()} == {
+        "repair_send": (pid, 30, r["lot"]), "repair_loss": (pid, 2, r["lot"]),
+        "repair_ganti_keluar": (pid, 28, r["lot"]), "repair_ganti_masuk": (tujuan, 28, anak["lot"])}
+    for produk, masuk, keluar, sisa, lot in ((pid, 30, 30, 0, r["lot"]), (tujuan, 28, 0, 28, anak["lot"])):
+        (utuh,) = await _per_lot(klien, kepala_admin, produk, per="produk")
+        assert (utuh["masuk"], utuh["keluar"], utuh["saldo_akhir"], utuh["selisih_buku"]) == (masuk, keluar, sisa, 0)
+        assert _cocok(await _per_lot(klien, kepala_admin, produk)) == {lot: sisa}
+    # Susutnya terlihat sebagai susut, bukan tercampur dengan perubahan barang.
+    p = {"dari": "2026-01-01", "sampai": "2030-12-31", "product_id": pid, "arah": "keluar"}
+    rinci = (await klien.get(ROWS, headers=kepala_admin, params=p)).json()["rows"]
+    assert sorted((x["label"], x["quantity"]) for x in rinci) == [
+        ("Celup Ulang Jadi Barang Lain", -28), ("Susut Perbaikan", -2)], rinci
+
+
+async def test_U5c_celup_ulang_sku_lain_habis_seluruhnya(klien, db, kepala_admin):
+    pid, tujuan = await _produk(db), await _produk(db)
+    r = await _roll(db, pid, 30)
+    await _perbaikan(db, r, "", 0, kind="celup_ulang", target_product_id=tujuan)
+    (utuh,) = await _per_lot(klien, kepala_admin, pid, per="produk")
+    assert (utuh["keluar"], utuh["saldo_akhir"], utuh["selisih_buku"]) == (30, 0, 0)
+    assert not await db.inventory_movements.find_one({"product_id": tujuan})
+
+
 async def test_U6_opname_menyebut_lot(db):
     from services import stock_count_roll_service as rcs
     r = await _roll(db, await _produk(db), 40)

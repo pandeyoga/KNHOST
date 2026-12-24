@@ -19,7 +19,7 @@ Aturan (rencana Task 4, B-6):
     fisik (`movement_catalog.status_fisik`). |selisih| > 0,01 → peringatan `SELISIH_BUKU` (angka tidak disembunyikan).
     Barang dalam perjalanan (roll ber-kind `transit`) = kolom info `dalam_perjalanan`, bukan bagian saldo.
     Celah yang diketahui ikut tampil sebagai selisih: Perintah Simpan (PA) menulis mutasinya saat tiba (roll berangkat
-    tanpa mutasi keluar), "celup ulang" ganti SKU tanpa mutasi keluar roll asal.
+    tanpa mutasi keluar).
   * Jenis tak dikenal (data lama) dihitung menurut tanda qty + peringatan `JENIS_TAK_DIKENAL`.
   * KODE Task 7 — ganti grade roll = pindah varian (`ganti_varian_grade`, SEPASANG baris −/+ di produk lama/baru):
     saldo PER PRODUK berpindah (pemeriksaan diri tetap cocok), tetapi barang tidak masuk/keluar gudang → baris itu

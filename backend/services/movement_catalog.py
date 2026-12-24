@@ -105,6 +105,9 @@ MOVEMENT_TYPES: Dict[str, Dict[str, Any]] = {
     "repair_cancel": _j("Perbaikan Dibatalkan", N),
     "repair_loss": _j("Susut Perbaikan", K),
     "repair_receive": _j("Terima Hasil Perbaikan", N),
+    # G1-I — celup ulang ke barang lain: keluar dari barang asal, masuk ke barang tujuan (susutnya `repair_loss`)
+    "repair_ganti_keluar": _j("Celup Ulang Jadi Barang Lain", K),
+    "repair_ganti_masuk": _j("Hasil Celup Ulang dari Barang Lain", M),
     # ── Retur ─────────────────────────────────────────────────────────────────────────────────────────────────
     "return_out": _j("Retur Keluar", K),
     "return_out_reversal": _j("Pembalikan Retur", M),

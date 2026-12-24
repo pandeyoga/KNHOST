@@ -383,7 +383,12 @@ async def receive(ro_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Di
             child["status_history"] = [_rs.history_entry("available", "", reason=f"{_label(ro)}: hasil celup ulang",
                                                          actor=actor.get("name", ""), action="repair_receive", ref=_ref)]
             await db.inventory_rolls.insert_one(child)
-            await _movement(child, "repair_receive", r["qty_out"], ro, f"Celup ulang → SKU {ro['target'].get('product_sku', '')}")
+            # G1-I — saldo pindah barang: keluar dari barang asal, masuk ke barang tujuan (dulu hanya `repair_receive`
+            # di roll baru, sehingga laporan mutasi kedua barang selisih sebesar hasilnya).
+            await _movement(roll, "repair_ganti_keluar", r["qty_out"], ro,
+                            f"Celup ulang → SKU {ro['target'].get('product_sku', '')}")
+            await _movement(child, "repair_ganti_masuk", r["qty_out"], ro,
+                            f"Celup ulang dari SKU {r.get('sku') or roll.get('roll_no') or ''}")
             r.update({"result_roll_id": child["id"], "result_roll_no": child["roll_no"], "result_product_id": target_pid})
             segs.add((target_pid, child["warehouse_id"], child["owner_entity_id"]))
         else:
