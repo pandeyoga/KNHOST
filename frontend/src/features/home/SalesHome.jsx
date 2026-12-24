@@ -80,7 +80,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
-  const [riwayat, setRiwayat] = useState(null);   // G5-D — grafik 6 bulan menyusul; null = masih dihitung
+  const [riwayat, setRiwayat] = useState(null);   // G5-D — grafik 6 bulan menyusul; null = masih dihitung, false = gagal dimuat
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -90,7 +90,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
       setData(res.data);
       setError("");
       setLoading(false);
-      await minta("riwayat").then((r) => setRiwayat(r.data?.history || [])).catch(() => setRiwayat([]));
+      await minta("riwayat").then((r) => setRiwayat(r.data?.history || [])).catch(() => setRiwayat(false));
     } catch (e) {
       setError(apiErrorText(e, "Beranda gagal dimuat. Coba lagi."));
     } finally {
@@ -194,7 +194,7 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
                 <Line type="linear" dataKey="incentive" stroke="var(--kn-action)" strokeWidth={2} dot={{ r: 2 }} />
               </LineChart>
             </ResponsiveContainer>
-          ) : !riwayat ? <Pesan>Memuat…</Pesan> : <Pesan>Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan masuk.</Pesan>}
+          ) : riwayat === null ? <Pesan>Memuat…</Pesan> : riwayat === false ? <Pesan>Grafik belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.</Pesan> : <Pesan>Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan masuk.</Pesan>}
         </Kotak>
       )}
 
