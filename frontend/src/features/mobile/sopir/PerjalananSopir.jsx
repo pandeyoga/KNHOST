@@ -1,0 +1,127 @@
+/**
+ * PerjalananSopir (G4-A) — perjalanan truk milik sopir yang masuk: muatan per surat jalan, satu langkah berikutnya
+ * (foto muat → berangkat), lalu tujuan urut sampai semua barang diserahkan dan retur dijemput.
+ */
+import { useState } from "react";
+import { MapPin, RotateCcw } from "lucide-react";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import StatusBadge from "../../../components/StatusBadge";
+import { apiErrorText } from "../../../utils/apiError";
+import { notifySuccess } from "../../../utils/feedback";
+import { formatDate, todayWib } from "../../../utils/formatters";
+import { barangTeks, berangkatkan, unggahFoto } from "../../logistics/rencana/rencanaApi";
+import TombolFoto from "../gudang/TombolFoto";
+import { Judul, KartuKerja, Keadaan, Kemajuan, Subhalaman, TombolBawah, useMuat } from "../gudang/bagian";
+import JemputSopir from "./JemputSopir";
+import TujuanSopir, { TIBA } from "./TujuanSopir";
+
+const SELESAI = ["delivered", "completed"];
+const isiTruk = (p) => [p.jumlah_kiriman > 0 && `${p.jumlah_kiriman} kiriman`, p.jumlah_jemput > 0 && `${p.jumlah_jemput} jemput retur`].filter(Boolean).join(", ");
+
+/** Perjalanan milik sopir ini yang belum selesai, yang paling dekat lebih dulu. */
+export function usePerjalananSaya(user) {
+  const muat = useMuat("/logistics/perjalanan", { params: { page_size: 50 }, topik: ["logistics"] });
+  const milik = muat.baris.filter((p) => p.driver_user_id === user?.id);
+  return { muat, jalan: milik.filter((p) => ["disusun", "berangkat"].includes(p.status))
+    .sort((a, b) => (a.status === b.status ? String(a.tanggal).localeCompare(String(b.tanggal)) : a.status === "berangkat" ? -1 : 1)) };
+}
+
+export function DaftarPerjalanan({ muat, jalan, onBuka }) {
+  if (!jalan.length && !muat.galat) return null;
+  return (
+    <section className="space-y-2" data-testid="sopir-perjalanan">
+      <Judul>Perjalanan saya</Judul>
+      <Keadaan muat={muat} apa="perjalanan" jumlah={jalan.length} testId="sopir-perjalanan-daftar">
+        {jalan.map((p) => (
+          <KartuKerja key={p.id} testId={`sopir-jalan-${p.id}`} className={muat.segar(p.id)} onBuka={() => onBuka(p.id)}
+            judul={p.tanggal === todayWib() ? "Hari ini" : formatDate(p.tanggal) || "Tanggal belum ditentukan"} lencana={<StatusBadge domain="perjalanan" status={p.status} />}
+            keterangan={[isiTruk(p), (p.kota || []).join(", "), [p.vehicle_plate, p.number].filter(Boolean).join(" · ")]} />))}
+      </Keadaan>
+    </section>
+  );
+}
+
+/** Tujuan sesudah berangkat: yang masih harus didatangi, urut rute. */
+function Tujuan({ p, onKirim, onJemput }) {
+  const alamat = Object.fromEntries(p.muatan.map((m) => [m.order_id, m]));
+  const kiriman = [...p.pengiriman].sort((a, b) => (alamat[a.order_id]?.urut || 99) - (alamat[b.order_id]?.urut || 99));
+  const nanti = kiriman.filter((d) => d.status === "in_transit"); const gagal = kiriman.filter((d) => d.status === "failed");
+  const jemput = p.jemput.filter((j) => j.status === "rencana");
+  const beres = kiriman.filter((d) => SELESAI.includes(d.status)); const dibawa = p.jemput.filter((j) => j.status !== "rencana");
+  const kartu = (d, utama = false) => (
+    <KartuKerja key={d.id} testId={`sopir-tujuan-${d.id}`} judul={d.customer_name} onBuka={() => onKirim(d.id)}
+      lencana={(d.positions || []).some((x) => x.note === TIBA) && d.status === "in_transit" ? <StatusBadge tone="info" label="Sudah tiba" /> : <StatusBadge domain="delivery" status={d.status} />}
+      keterangan={[d.destination && <span key="a" className="flex items-start gap-1"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{d.destination}</span>,
+        [...new Set(d.shipment_nos || [])].join(", "), d.pod?.receiver_name && `Diterima ${d.pod.receiver_name}`, d.fail_reason]}
+      aksi={utama ? <Button jenis="utama" className="btn-touch" onClick={() => onKirim(d.id)} testId="sopir-tujuan-berikut">Buka tujuan ini</Button> : null} />);
+  return (
+    <>
+      <div className="m-card p-3"><Kemajuan sudah={beres.length + gagal.length + dibawa.length} total={kiriman.length + p.jemput.length} satuan="tujuan" testId="sopir-kemajuan" /></div>
+      {nanti.length > 0 && <section className="space-y-2"><Judul>Diantar</Judul>{nanti.map((d, i) => kartu(d, i === 0))}</section>}
+      {jemput.length > 0 && <section className="space-y-2"><Judul>Jemput barang retur</Judul>
+        {jemput.map((j) => <KartuKerja key={j.return_id} testId={`sopir-jemput-${j.return_id}`} judul={j.customer_name} onBuka={() => onJemput(j.return_id)}
+          lencana={<StatusBadge domain="jemput_retur" status={j.status} />} keterangan={[j.alamat, barangTeks(j.barang), j.return_number]} />)}</section>}
+      {(gagal.length > 0 || dibawa.some((j) => j.status === "dibawa")) && (
+        <section className="m-card space-y-1 p-3" data-testid="sopir-bawa-balik">
+          <p className="kn-hp-title flex items-center gap-2"><RotateCcw size={18} aria-hidden="true" />Bawa ke gudang</p>
+          {gagal.map((d) => <p key={d.id} className="kn-hp-info">{d.customer_name}: {[...new Set(d.shipment_nos || [])].join(", ")} (gagal kirim)</p>)}
+          {dibawa.filter((j) => j.status === "dibawa").map((j) => <p key={j.return_id} className="kn-hp-info">{j.customer_name}: retur {j.return_number}, {barangTeks(j.barang)}</p>)}
+        </section>)}
+      {beres.length + gagal.length > 0 && <section className="space-y-2"><Judul>Sudah didatangi</Judul>{[...beres, ...gagal].map((d) => kartu(d))}</section>}
+    </>
+  );
+}
+
+/** Sebelum berangkat: isi truk per tujuan dan per surat jalan. */
+const IsiTruk = ({ p }) => (
+  <section className="space-y-2"><Judul>Isi truk, urut tujuan</Judul>
+    {p.muatan.map((m, i) => (
+      <KartuKerja key={m.id} testId={`sopir-muatan-${m.id}`} judul={`${i + 1}. ${m.customer_name}`} pt={m.entity_id}
+        lencana={m.surat_jalan.length ? null : <StatusBadge tone="warning" label="Belum siap" />} keterangan={[m.alamat_ringkas || m.tujuan, !m.surat_jalan.length && barangTeks(m.barang)]}>
+        {m.surat_jalan.map((s) => <span key={s.id} className="mt-1 block border-t border-kn-divider pt-1" data-testid={`sopir-sj-${s.id}`}>
+          <span className="block kn-hp-info font-semibold">{s.shipment_no}{s.qty_rolls ? `, ${s.qty_rolls} roll` : ""}</span>
+          <span className="block kn-hp-support">{barangTeks(s.barang)}</span></span>)}
+      </KartuKerja>))}
+    {p.jemput.map((j) => <KartuKerja key={j.return_id} judul={`Jemput retur: ${j.customer_name}`} keterangan={[j.alamat, barangTeks(j.barang), j.return_number]} />)}
+  </section>
+);
+
+export default function PerjalananSopir({ id, user, onTutup, onBerubah }) {
+  const muat = useMuat(`/logistics/perjalanan/${id}`, { topik: ["logistics"] });
+  const [buka, setBuka] = useState(null);       // { kirim: id } | { jemput: id }
+  const [sibuk, setSibuk] = useState("");
+  const [galat, setGalat] = useState("");
+  const p = muat.data?.id ? muat.data : null;
+  const segarkan = async () => { await muat.muat({ quiet: true }); onBerubah?.(); };
+  const jalan = async (nama, fn, kabar) => {
+    setSibuk(nama); setGalat("");
+    try { await fn(); notifySuccess(kabar); await segarkan(); } catch (e) { setGalat(apiErrorText(e, "Belum tersimpan. Coba lagi.")); }
+    setSibuk("");
+  };
+  if (buka?.kirim) return <TujuanSopir id={buka.kirim} user={user} onTutup={() => setBuka(null)} onBerubah={segarkan} />;
+  const j = p && buka?.jemput && p.jemput.find((x) => x.return_id === buka.jemput);
+  if (j) return <JemputSopir perjalananId={p.id} j={j} onTutup={() => setBuka(null)} onBerubah={segarkan} />;
+  const perluFoto = p?.muatan.length > 0 && !p.photos.length;
+  return (
+    <Subhalaman judul={p?.number || "Perjalanan"} onTutup={onTutup} testId="sopir-perjalanan-rinci">
+      <Keadaan muat={muat} apa="perjalanan" testId="sopir-perjalanan-isi">
+        {p && (<>
+          <p className="kn-hp-support">{[formatDate(p.tanggal), p.vehicle_plate, isiTruk(p)].filter(Boolean).join(" · ")}</p>
+          {p.catatan && <p className="notice-bar" data-testid="sopir-catatan">{p.catatan}</p>}
+          <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="sopir-perjalanan-galat" />
+          {p.status === "disusun" ? (<>
+            {!p.siap_berangkat && <p className="notice-bar warning" data-testid="sopir-tunggu">Menunggu gudang menerbitkan surat jalan yang belum siap.</p>}
+            <IsiTruk p={p} />
+            {p.siap_berangkat && (
+              <TombolBawah testId="sopir-bawah">
+                {perluFoto ? <TombolFoto testId="sopir-foto-muat" onFoto={([f]) => jalan("foto", () => unggahFoto(id, f), "Foto muat tersimpan.")}>{sibuk === "foto" ? "Menyimpan foto…" : "Foto muatan"}</TombolFoto>
+                  : <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "berangkat"} testId="sopir-berangkat"
+                    onClick={() => jalan("berangkat", () => berangkatkan(id), "Selamat jalan. Hati-hati di jalan.")}>Berangkat</Button>}
+              </TombolBawah>)}
+          </>) : <Tujuan p={p} onKirim={(x) => setBuka({ kirim: x })} onJemput={(x) => setBuka({ jemput: x })} />}
+        </>)}
+      </Keadaan>
+    </Subhalaman>
+  );
+}
