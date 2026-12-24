@@ -95,6 +95,8 @@ test("ditolak karena orang lain lebih dulu: kalimat server terlihat dan daftar t
   await klik(q("kp-perpanjang-so1"));
   expect(q("kp-error").textContent).toContain("Batasnya baru saja diubah orang lain.");
   expect(mockGet).toHaveBeenCalledTimes(2);
+  await klik(q("kp-count-pending"));   // pindah pilihan: pesan aksi sebelumnya tidak ikut
+  expect(q("kp-error")).toBeNull();
 });
 
 test("lepas bertanya dulu; dibatalkan = tidak ada yang dikirim", async () => {

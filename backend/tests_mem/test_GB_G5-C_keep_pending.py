@@ -275,6 +275,34 @@ async def test_satu_kosakata():
         "Keep", "Pending", "Belum diverifikasi Admin Sales")
 
 
+async def test_unduhan_berisi_pesanan_yang_sama_dengan_layar(klien, sesi, kepala_admin, dunia):
+    for kepala in ({**kepala_admin, "X-Entity-Id": KSC}, await sesi(dunia["ani"])):
+        d = await _ambil(klien, kepala)
+        harap = {"keep": {r["number"] for r in d["keep"]}, "pending": {r["number"] for r in d["pending_orders"]},
+                 "belum": {r["number"] for r in d["belum_verifikasi"]},
+                 "keep_barang": {o["number"] for b in d["keep_products"] for o in b["orders"]}}
+        assert harap["keep"] and harap["pending"]
+        for pilihan, nomor in harap.items():
+            r = await klien.post("/api/export-center/preview", headers=kepala, json={
+                "limit": 200, "dataset": "sales_orders", "columns": ["number"], "screen_filter": f"keep_pending:{pilihan}"})
+            assert r.status_code == 200, r.text
+            assert {x["number"] for x in r.json()["rows"]} == nomor, pilihan
+    r = await klien.post("/api/export-center/preview", headers=kepala, json={
+        "limit": 5, "dataset": "sales_orders", "columns": ["number"], "screen_filter": "keep_pending:lain"})
+    assert r.status_code == 422
+
+
+async def test_pelacak_dan_cetakan_memakai_kata_yang_sama():
+    """Meja Admin Sales menaruh Pelacak SO dan Keep & Pending berdampingan: status yang sama harus tertulis sama."""
+    import doc_status_registry as kamus
+    from services.pdf_engine import status_label
+    from services.so_tracker_service import STATUS_LABEL
+    for kode in ("draft", "reserved", "waiting_approval", "approved", "waiting_stock", "confirmed", "partially_shipped", "shipped"):
+        assert STATUS_LABEL[kode] == kamus.label("sales_order", kode), kode
+    for kode in ("reserved", "waiting_stock"):
+        assert status_label(kode) == kamus.label("sales_order", kode), kode
+
+
 async def test_sudah_diverifikasi_tidak_disebut_belum():
     from services.so_status import derive_stage_substatus, read_sub_status
     so = {"status": "reserved", "approval_required": True, "sub_status": ["menunggu_validasi"]}

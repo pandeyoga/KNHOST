@@ -65,6 +65,8 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
   const d = useDaftarLokal(isi, cariTeks, { pageSize: halaman ? 20 : 5, reset: `${keadaan}${lihat}${selectedEntity}` });
   const aksi = useAksiKeep({ onSelesai: muat, setGagal });
   const c = data?.counts || {};
+  // Pilihan berganti = pesan gagal dari aksi sebelumnya tidak ikut terbawa.
+  const pilih = (fn) => { setGagal(""); fn(); };
   const buka = (id, number) => onOpenDocument?.(soTrackerLink({ id, number }));
   const dibuka = perBarang && barang ? isi.find((b) => b.product_id === barang) : null;
   const kolom = keadaan === "belum" ? kolomBelum(tp, isi) : perBarang ? (keadaan === "keep" ? kolomKeepBarang(isi) : kolomPendingBarang()) : kolomPesanan(keadaan, tp, isi);
@@ -77,7 +79,7 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
   return (
     <Kotak judul="Keep & Pending" bantuan={JELAS_KEEP_PENDING} testId={`${tp}-panel`}
       kanan={showRefresh && <IconButton kecil icon={RefreshCw} label="Muat ulang" testId={`${tp}-refresh`} onClick={muat} disabled={memuat} />}>
-      <FilterChips className="max-sm:[&>button]:min-h-touch" testId={`${tp}-tab`} ariaLabel="Keadaan barang" value={keadaan} onChange={(k) => { setKeadaan(k); setBarang(""); }} options={[
+      <FilterChips className="max-sm:[&>button]:min-h-touch" testId={`${tp}-tab`} ariaLabel="Keadaan barang" value={keadaan} onChange={(k) => pilih(() => { setKeadaan(k); setBarang(""); })} options={[
         { key: "keep", label: KEADAAN.keep, count: c.keep, testId: `${tp}-count-keep` },
         { key: "pending", label: KEADAAN.pending, count: c.pending_orders, testId: `${tp}-count-pending` },
         { key: "belum", label: KEADAAN.belum_verifikasi, count: c.belum_verifikasi, testId: `${tp}-count-belum` },
@@ -87,17 +89,19 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
       <ListToolbar testId={`${tp}-bilah`}>
         <SearchInput value={d.q} onChange={d.setQ} placeholder="Cari barang, pesanan, atau pelanggan" testId={`${tp}-search`} />
         {keadaan !== "belum" && (
-          <FilterSelect ariaLabel="Lihat per" value={lihat} onChange={(v) => { setLihat(v); setBarang(""); }} testId={`${tp}-lihat`}
+          <FilterSelect ariaLabel="Lihat per" value={lihat} onChange={(v) => pilih(() => { setLihat(v); setBarang(""); })} testId={`${tp}-lihat`}
             options={[{ key: "barang", label: "Per barang" }, { key: "pesanan", label: "Per pesanan" }]} />
         )}
       </ListToolbar>
       <ResponsiveTable testId={`${tp}-${keadaan}`} columns={kolom} rows={d.pageRows} rowKey={perBarang ? "product_id" : "order_id"}
         loading={memuat && !data} error={galat} onRetry={muat} filtered={!!d.q} onReset={() => d.setQ("")} what={perBarang ? "barang" : "pesanan"}
         empty={KOSONG[keadaan]} activeKey={barang} stickyActions
-        onRowClick={perBarang ? (b) => setBarang(b.product_id) : (r) => buka(r.order_id, r.number)}
+        onRowClick={perBarang ? (b) => pilih(() => setBarang(b.product_id)) : (r) => buka(r.order_id, r.number)}
         actions={perBarang ? undefined : (r) => aksi.tombol(r, { tp, onBuka: buka })}
         footer={<PaginationBar {...d.pager} label={perBarang ? "barang" : "pesanan"} testId={`${tp}-halaman`} pageSizeOptions={halaman ? [20, 50, 100] : [5, 20, 50]}
-          exportConfig={{ ...unduh, filename: `${keadaan === "belum" ? "belum-diverifikasi" : keadaan}-${perBarang ? "per-barang" : "per-pesanan"}` }} />} />
+          exportConfig={{ ...unduh, filename: `${keadaan === "belum" ? "belum-diverifikasi" : keadaan}-${perBarang ? "per-barang" : "per-pesanan"}` }}
+          exportSpec={{ dataset: "sales_orders", label: `pesanan-${keadaan === "belum" ? "belum-diverifikasi" : keadaan}`, search: d.q,
+            screenFilter: `keep_pending:${keadaan === "keep" && perBarang ? "keep_barang" : keadaan}` }} />} />
       <DetailPopup open={!!dibuka} onClose={() => setBarang("")} testId={`${tp}-barang`} maxWidth="max-w-5xl" title={dibuka?.product_name}
         subtitle={dibuka && `${keadaan === "keep" ? `${formatQty(dibuka.qty)} ${dibuka.unit} ditahan` : `${formatQty(dibuka.short_qty)} ${dibuka.unit} ditunggu`} untuk ${dibuka.so_count} pesanan`}>
         {dibuka && pesanGagal}

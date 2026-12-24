@@ -217,7 +217,7 @@ def allowed_action_hint(status: str) -> str:
     """Bug poin 14 — petunjuk aksi relevan per status (dipakai pesan 409 yang memandu)."""
     return {
         "draft": "Pesan ulang / reservasi stok terlebih dulu sebelum diajukan.",
-        "reserved": "Ajukan untuk persetujuan (Submit), atau lepas reservasi/batalkan.",
+        "reserved": "Ajukan untuk disetujui, lepas barangnya, atau batalkan pesanannya.",
         "waiting_approval": "Menunggu persetujuan admin/manager — setujui atau tolak dari Pusat Persetujuan.",
         "waiting_stock": "Pesanan ini Pending: menunggu barang datang. Akan otomatis lanjut saat barang masuk.",
         "approved": "Confirm pesanan saat stok siap untuk membuat tugas gudang (outbound).",
