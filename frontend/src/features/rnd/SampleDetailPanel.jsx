@@ -55,11 +55,11 @@ function Stepper({ status }) {
     <ol className="flex flex-wrap items-center gap-1" data-testid="sample-stepper">
       {SAMPLE_STEPS.map((s, i) => {
         const state = status === "cancelled" ? "todo" : i < cur ? "done" : i === cur ? "cur" : "todo";
-        const cls = { done: "bg-[#1A7A3A] text-white", cur: "bg-kn-action text-white", todo: "bg-kn-neutral-soft text-[#8E8E93]" }[state];
+        const cls = { done: "bg-kn-success-solid text-white", cur: "bg-kn-action text-white", todo: "bg-kn-neutral-soft text-kn-text-2" }[state];
         return (
           <li key={s.key} className="flex items-center gap-1" data-testid={`sample-step-${s.key}`}>
             <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-fs-12 font-semibold ${cls}`}>{i + 1}. {s.label}</span>
-            {i < SAMPLE_STEPS.length - 1 && <span className="h-px w-3 bg-[#D9D9DE]" />}
+            {i < SAMPLE_STEPS.length - 1 && <span className="h-px w-3 bg-kn-divider" />}
           </li>
         );
       })}
@@ -222,13 +222,13 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
           </button>
           <span data-testid="sample-detail-status" className={`status-pill ${meta.cls}`}>{meta.label}</span>
           <RevisionBadge count={sampleRevisionCount(sample)} testId="sample-detail-revision" />
-          {sample.purpose === "revalidation" && <span className="rounded bg-[#EAF6EE] px-2 py-0.5 text-fs-12 font-bold text-[#1E7B3C]" data-testid="sample-detail-existing-sku">Uji tambahan SKU {sample.product_sku} · identitas tetap</span>}
+          {sample.purpose === "revalidation" && <span className="rounded bg-kn-success-soft px-2 py-0.5 text-fs-12 font-bold text-kn-success-text" data-testid="sample-detail-existing-sku">Uji tambahan SKU {sample.product_sku} · identitas tetap</span>}
         </span>
       </div>
       {!isReval && <Stepper status={sample.status} />}
       {/* Keputusan pemilik K-16 (26 Okt) — labdip yang dilanjutkan TANPA handfeel ACC selalu terlihat beserta alasannya. */}
       {sample.chain_override?.missing === "handfeel_acc" && (
-        <div className="rounded-lg border border-[#F2B48A] bg-kn-warning-soft px-3 py-2 text-fs-12 text-[#8A5300]" data-testid="sample-detail-chain-override">
+        <div className="rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text" data-testid="sample-detail-chain-override">
           <b>Labdip tanpa handfeel ACC.</b> Alasan: {sample.chain_override.reason || "—"}
         </div>
       )}
@@ -237,16 +237,16 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="grid gap-3">
           <div className="section-card section-pad">
-            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Brief untuk supplier</p>
+            <p className="text-fs-12 font-bold text-kn-text-2">Brief untuk supplier</p>
             <p data-testid="sample-detail-brief" className="mt-1 whitespace-pre-wrap text-fs-13 leading-relaxed text-kn-text">{sample.brief || "— tanpa brief —"}</p>
             {(sample.order_briefs || []).some((b) => (b.notes || []).some((n) => n.internal)) && (
               <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="sample-detail-brief-internal">"Catatan pesanan" hanya untuk orang dalam — tidak tercetak di surat ke supplier.</p>
             )}
             <WantedColors colors={sampleColors(sample)} testId="sample-detail-color" className="mt-2" />
             <div className="mt-2 flex flex-wrap gap-1.5 text-fs-12">
-              {sample.design_code && <span className="rounded-full border border-[#EFF0F2] px-2 py-0.5" data-testid="sample-detail-design">Desain {sample.design_code} v{sample.design_version || 1}</span>}
-              {sample.so_number && <span className="rounded-full border border-[#EFF0F2] px-2 py-0.5" data-testid="sample-detail-order">Pesanan {sample.so_number}</span>}
-              {!!Number(sample.qty_requested) && <span className="rounded-full border border-[#EFF0F2] px-2 py-0.5">{formatQty(sample.qty_requested)} {sample.unit}</span>}
+              {sample.design_code && <span className="rounded-full border border-kn-divider px-2 py-0.5" data-testid="sample-detail-design">Desain {sample.design_code} v{sample.design_version || 1}</span>}
+              {sample.so_number && <span className="rounded-full border border-kn-divider px-2 py-0.5" data-testid="sample-detail-order">Pesanan {sample.so_number}</span>}
+              {!!Number(sample.qty_requested) && <span className="rounded-full border border-kn-divider px-2 py-0.5">{formatQty(sample.qty_requested)} {sample.unit}</span>}
             </div>
             <div className="mt-2"><OrderBriefPhotos briefs={sample.order_briefs} testId="sample-order-photos" fileUrl={(id) => `${API}/rnd/samples/${sample.id}/order-references/${id}`} /></div>
           </div>
@@ -270,8 +270,8 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
           )}
 
           {!isReval && sample.decision?.supplier_id && (
-            <div className="rounded-lg border border-[#CDE9D6] bg-[#F4FCF6] p-3" data-testid="sample-decision-box">
-              <p className="flex items-center gap-1.5 text-fs-12 font-bold text-[#1A7A3A]">
+            <div className="rounded-lg border border-kn-success-text bg-kn-success-soft p-3" data-testid="sample-decision-box">
+              <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-success-text">
                 <Trophy size={14} /> Pemenang: {sample.decision.supplier_name}{sample.decision.score != null ? ` · skor ${sample.decision.score}` : ""}
               </p>
               <p className="mt-1 text-fs-12 text-kn-neutral">
@@ -296,7 +296,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
 
           <div className="section-card section-pad">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Bahan yang diambil dari gudang</p>
+              <p className="text-fs-12 font-bold text-kn-text-2">Bahan yang diambil dari gudang</p>
               {active && canSubmit && (
                 <button className="secondary-button !px-2 !py-1 text-fs-12" disabled={busy} data-testid="sample-issue-button" onClick={() => setModal({ kind: "issue" })}>
                   <PackageMinus size={12} /> Ambil bahan
@@ -308,7 +308,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
                 Belum ada bahan diambil. Bila sample dibuat dari stok sendiri, ambil dari roll — stok gudang berkurang nyata dan nilainya dibebankan ke <b>Beban Sample &amp; Pengembangan</b>.
               </p>
             ) : (
-              <div className="mt-1 divide-y divide-[#F4F5F7]">
+              <div className="mt-1 divide-y divide-kn-divider">
                 {issues.map((m) => (
                   <div key={m.id} data-testid={`sample-material-row-${m.id}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-fs-12">
                     <span className="font-semibold">{m.roll_no} · {m.product_name || m.product_id}</span>
@@ -320,18 +320,18 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
           </div>
 
           <div className="section-card section-pad">
-            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Riwayat</p>
+            <p className="text-fs-12 font-bold text-kn-text-2">Riwayat</p>
             <div data-testid="sample-timeline" className="mt-1 grid gap-1">
               {(sample.timeline || []).slice().reverse().map((t, i) => (
                 <div key={`${t.at}-${i}`} className="flex items-start gap-2 text-fs-12">
-                  <CalendarClock size={12} className="mt-0.5 shrink-0 text-[#9A9BA3]" />
+                  <CalendarClock size={12} className="mt-0.5 shrink-0 text-kn-text-2" />
                   <span className="text-kn-neutral">
                     <strong>{t.label}</strong>{t.actor ? ` · ${t.actor}` : ""} · {formatDateTime(t.at)}
                     {t.note ? <span className="text-kn-text-2"> — {t.note}</span> : null}
                   </span>
                 </div>
               ))}
-              {(sample.timeline || []).length === 0 && <p className="text-fs-12 text-[#8E8E93]">Belum ada riwayat.</p>}
+              {(sample.timeline || []).length === 0 && <p className="text-fs-12 text-kn-text-2">Belum ada riwayat.</p>}
             </div>
           </div>
         </div>
@@ -347,22 +347,22 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
             {/* G5-45: "Dikirim: Belum" dulu bertentangan dengan stepper "Terkirim ✓" — itu dua hal berbeda:
                 dikirim KE SUPPLIER (permintaan) vs diserahkan ke pelanggan/arsip (sampel jadi). */}
             <Row label="Dikirim ke supplier" testId="sample-detail-sent">
-              <span className={sample.sent_at ? "text-kn-success-solid" : "text-[#8E8E93]"}>{sample.sent_at ? formatDateId(wibDate(sample.sent_at)) : "Belum"}</span>
+              <span className={sample.sent_at ? "text-kn-success-solid" : "text-kn-text-2"}>{sample.sent_at ? formatDateId(wibDate(sample.sent_at)) : "Belum"}</span>
             </Row>
             <Row label="Sampel fisik diterima" testId="sample-detail-finished">
-              <span className={sample.finished_at ? "text-kn-success-solid" : "text-[#8E8E93]"}>{sample.finished_at ? formatDateId(wibDate(sample.finished_at)) : "Belum"}</span>
+              <span className={sample.finished_at ? "text-kn-success-solid" : "text-kn-text-2"}>{sample.finished_at ? formatDateId(wibDate(sample.finished_at)) : "Belum"}</span>
             </Row>
             <Row label="Diserahkan" testId="sample-detail-delivered">
-              <span className={sample.delivered_at ? "text-kn-success-solid" : "text-[#8E8E93]"}>
+              <span className={sample.delivered_at ? "text-kn-success-solid" : "text-kn-text-2"}>
                 {sample.delivered_at ? `${formatDateId(wibDate(sample.delivered_at))} → ${deliverLabel(sample.delivered_to, deliverTargets)}${sample.delivered_to_name ? ` (${sample.delivered_to_name})` : ""}` : "Belum"}
               </span>
             </Row>
           </div>
 
           <div className="section-card grid gap-2 section-pad">
-            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Tindakan</p>
+            <p className="text-fs-12 font-bold text-kn-text-2">Tindakan</p>
             {active && !hasAcc && (
-              <p className="rounded-lg bg-[#F2F7FF] p-2.5 text-fs-12 text-[#004099]" data-testid="sample-next-hint">
+              <p className="rounded-lg bg-kn-action-soft p-2.5 text-fs-12 text-kn-action" data-testid="sample-next-hint">
                 {(sample.participants || []).length === 0
                   ? <>Langkah berikutnya: <b>kirim ke supplier</b> — ronde 1 dibuka untuk tiap supplier × jenis.</>
                   : <>Menunggu hasil ronde. Unggah bukti & <b>setor hasil</b> di tab jenisnya, lalu <b>nilai</b> (ACC / revisi / tolak).</>}

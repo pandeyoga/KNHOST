@@ -22,8 +22,8 @@ const ACTIONS = {
   archive: { label: "Arsipkan", icon: Archive, side: "assessor", cls: "secondary-button", needNote: true, reason: true },
   reopen: { label: "Buka kembali", icon: Undo2, side: "assessor", cls: "secondary-button" },
   new_version: { label: "Buat versi baru", icon: GitBranch, side: "designer", cls: "secondary-button", needNote: true },
-  hold: { label: "Tahan desain", icon: PauseCircle, side: "holder", cls: "secondary-button !border-[#F2B48A] !text-[#B24A00]", needNote: true, reason: true },
-  release_hold: { label: "Lepas penahanan", icon: PlayCircle, side: "holder", cls: "primary-button !bg-[#B24A00]" },
+  hold: { label: "Tahan desain", icon: PauseCircle, side: "holder", cls: "secondary-button !border-kn-warning-text !text-kn-warning-text", needNote: true, reason: true },
+  release_hold: { label: "Lepas penahanan", icon: PlayCircle, side: "holder", cls: "primary-button !bg-kn-warning-text" },
 };
 
 // 23 Okt — kalimat hasil yang manusiawi (dulu "<label tombol> berhasil." → "Ajukan untuk review berhasil.").
@@ -125,14 +125,14 @@ export default function LifecycleActions({ design, canAssess, canEdit, canHold =
         const m = ACTIONS[a]; const Icon = m.icon;
         const blocked = a === "submit" && submitBlocked;
         return (
-          <button key={a} className={`${clsOf(a)} !py-1.5 text-[11.5px]`} onClick={() => open(a)} data-testid={`design-action-${a}`}
+          <button key={a} className={`${clsOf(a)} !py-1.5 text-fs-12`} onClick={() => open(a)} data-testid={`design-action-${a}`}
             disabled={blocked} title={blocked ? "Unggah minimal satu berkas desain di ronde ini dulu." : undefined}>
             <Icon size={13} /> {m.label}
           </button>
         );
       })}
       {visible.includes("submit") && submitBlocked && (
-        <p className="w-full text-[10.5px] text-[#B26A00]" data-testid="design-action-submit-blocked">
+        <p className="w-full text-fs-12 text-kn-warning-text" data-testid="design-action-submit-blocked">
           Belum ada berkas di {roundLabel(design.version)} — unggah berkas desain dulu sebelum mengajukan.
         </p>
       )}
@@ -153,18 +153,18 @@ export default function LifecycleActions({ design, canAssess, canEdit, canHold =
             <DialogHint action={dlg.action} design={design} fin={fin} />
             {dlg.action === "approve" && (
               <div>
-                <p className="mb-1 text-[10.5px] font-semibold text-[#6B6B73]">Peruntukan produk (ditentukan penilai)</p>
+                <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Peruntukan produk (ditentukan penilai)</p>
                 <ProductPicker value={products} onChange={setProducts} testId="design-approve-products" />
               </div>
             )}
             {A.needScore && (
               <div>
-                <p className="mb-1 text-[10.5px] font-semibold text-[#6B6B73]">Nilai akhir desain * (sekali, saat ACC — menjadi nilai KPI desainer)</p>
+                <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Nilai akhir desain * (sekali, saat ACC — menjadi nilai KPI desainer)</p>
                 <ScoreInput value={score} onChange={setScore} minAcc={minAcc} testId="design-action-score" />
               </div>
             )}
             <label className="block">
-              <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">
+              <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
                 {dlg.action === "new_version" ? "Apa yang berubah pada versi ini? *"
                   : dlg.action === "request_revision" ? "Catatan revisi untuk desainer *"
                     : dlg.action === "return_final" ? "Apa yang kurang pada berkas final? *"
@@ -183,18 +183,18 @@ export default function LifecycleActions({ design, canAssess, canEdit, canHold =
 }
 
 function DialogHint({ action, design, fin }) {
-  const box = (cls, children, testId) => <p className={`rounded-lg px-3 py-2 text-[11.5px] ${cls}`} data-testid={testId}>{children}</p>;
-  if (action === "submit") return box("bg-[#F2F7FF] text-[#004099]", <>
+  const box = (cls, children, testId) => <p className={`rounded-lg px-3 py-2 text-fs-12 ${cls}`} data-testid={testId}>{children}</p>;
+  if (action === "submit") return box("bg-kn-action-soft text-kn-action", <>
     <b>{roundLabel(design.version)}</b> ({design.rounds?.find((r) => r.version === design.version)?.file_count ?? 0} berkas) akan masuk antrean penilai. Pastikan semua berkas ronde ini sudah diunggah.</>);
-  if (action === "request_revision") return box("bg-[#FDF3F2] text-[#C62828]", <>
+  if (action === "request_revision") return box("bg-kn-danger-soft text-kn-danger-text", <>
     Ronde <b>{roundLabel(design.version + 1)}</b> dibuka otomatis. <b>Tidak ada nilai</b> pada revisi — nilai diberikan sekali saat ACC.</>);
-  if (action === "submit_final") return box(fin.complete ? "bg-[#EAF7EF] text-[#1A7A3A]" : "bg-[#FDF3F2] text-[#C62828]", <>
+  if (action === "submit_final") return box(fin.complete ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-danger-soft text-kn-danger-text", <>
     Mockup {fin.mockup_files}/1 · File desain asli {fin.source_files ?? 0}/1.{fin.complete ? " Lengkap — siap diserahkan." : " Belum lengkap — unggah dulu di tab Final."}</>, "design-submit-final-check");
-  if (action === "new_version") return box("bg-[#F2F7FF] text-[#004099]", <>
+  if (action === "new_version") return box("bg-kn-action-soft text-kn-action", <>
     v{design.version} → <b>v{design.version + 1}</b>. Status kembali <b>Draf</b>; unggah berkas baru lalu ajukan lagi.</>);
-  if (action === "hold") return box("bg-[#FFF1E6] text-[#B24A00]", <>
+  if (action === "hold") return box("bg-kn-warning-soft text-kn-warning-text", <>
     Selama <b>DITAHAN</b>, desain ini <b>tidak bisa dipakai permintaan proofing R&D</b> dan tidak bisa diaktifkan untuk produksi. Label DITAHAN tampil di daftar & bisa disaring.</>, "design-hold-hint");
-  if (action === "release_hold") return box("bg-[#EAF7EF] text-[#1A7A3A]", <>
+  if (action === "release_hold") return box("bg-kn-success-soft text-kn-success-text", <>
     Ditahan sejak <b>{design.hold?.at ? new Date(design.hold.at).toLocaleString("id-ID") : "—"}</b> oleh <b>{design.hold?.by}</b>: “{design.hold?.reason}”. Setelah dilepas, desain kembali bisa masuk proofing.</>, "design-release-hold-hint");
   return null;
 }

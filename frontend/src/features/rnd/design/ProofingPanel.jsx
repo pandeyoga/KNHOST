@@ -13,24 +13,24 @@ export default function ProofingPanel({ design }) {
   return (
     <div className="space-y-3" data-testid="design-proofing-panel">
       <div className="rounded-lg border px-3 py-2" style={{ background: m.bg, borderColor: m.fg + "55" }} data-testid="design-proofing-state">
-        <p className="flex items-center gap-1.5 text-[12.5px] font-bold" style={{ color: m.fg }}>
+        <p className="flex items-center gap-1.5 text-fs-13 font-bold" style={{ color: m.fg }}>
           {p.state === "master" ? <PackageCheck size={14} /> : <FlaskConical size={14} />} {m.label}
         </p>
-        <p className="text-[11px] text-[#3C3C43]" data-testid="design-proofing-detail">{p.detail}</p>
+        <p className="text-fs-12 text-kn-neutral" data-testid="design-proofing-detail">{p.detail}</p>
         {design.on_hold && (
-          <p className="mt-1 text-[10.5px] font-semibold text-[#B24A00]" data-testid="design-proofing-hold-note">
+          <p className="mt-1 text-fs-12 font-semibold text-kn-warning-text" data-testid="design-proofing-hold-note">
             Desain sedang DITAHAN — permintaan proofing baru ditolak sampai penahanan dilepas.
           </p>
         )}
       </div>
 
       {p.master_product && (
-        <div className="rounded-lg border border-[#BFD7FF] bg-[#F2F7FF] p-3" data-testid="design-master-product">
-          <p className="text-[10.5px] font-bold uppercase text-[#0058CC]">Master produk</p>
-          <p className="text-[13px] font-bold text-[#1C1C1E]">
+        <div className="rounded-lg border border-kn-action bg-kn-action-soft p-3" data-testid="design-master-product">
+          <p className="text-fs-12 font-bold text-kn-action">Master produk</p>
+          <p className="text-fs-13 font-bold text-kn-text">
             <span className="font-mono">{p.master_product.sku}</span>{p.master_product.name ? ` — ${p.master_product.name}` : ""}
           </p>
-          <p className="text-[10.5px] text-[#3C3C43]">
+          <p className="text-fs-12 text-kn-neutral">
             {p.master_product.spec_number ? <>dari spesifikasi <b>{p.master_product.spec_number}</b> · </> : null}
             lifecycle <b>{p.master_product.lifecycle === "produksi" ? "Produksi (boleh dijual)" : p.master_product.lifecycle === "disetujui" ? "Disetujui (belum rilis)" : p.master_product.lifecycle || "—"}</b>
             {p.master_product.since ? <> · sejak {fmtD(p.master_product.since)}</> : null}
@@ -39,20 +39,20 @@ export default function ProofingPanel({ design }) {
       )}
 
       <div>
-        <p className="mb-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">Permintaan proofing R&D · {(p.samples || []).length}</p>
+        <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Permintaan proofing R&D · {(p.samples || []).length}</p>
         {(p.samples || []).length === 0 ? (
-          <p className="text-[11.5px] text-[#9A9BA3]" data-testid="design-proofing-empty">Belum ada permintaan proofing yang merujuk desain ini.</p>
+          <p className="text-fs-12 text-kn-text-2" data-testid="design-proofing-empty">Belum ada permintaan proofing yang merujuk desain ini.</p>
         ) : (
           <div className="space-y-1.5">
             {p.samples.map((s) => (
               <button key={s.id} type="button" onClick={() => openRndSample?.(s.id)} data-testid={`design-proofing-sample-${s.id}`}
-                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-[#EFF0F2] bg-white px-3 py-2 text-left hover:border-[#0058CC]">
+                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-kn-divider bg-white px-3 py-2 text-left hover:border-kn-action">
                 <span className="min-w-0">
-                  <span className="font-mono text-[11.5px] font-bold">{s.number}</span>
-                  <span className="ml-1 truncate text-[11px] text-[#3C3C43]">{s.title}</span>
-                  <p className="text-[10px] text-[#8E8E93]">{s.rounds} ronde · {s.acc_rounds} ACC{s.winner ? ` · pemenang ${s.winner}` : ""}</p>
+                  <span className="font-mono text-fs-12 font-bold">{s.number}</span>
+                  <span className="ml-1 truncate text-fs-12 text-kn-neutral">{s.title}</span>
+                  <p className="text-fs-12 text-kn-text-2">{s.rounds} ronde · {s.acc_rounds} ACC{s.winner ? ` · pemenang ${s.winner}` : ""}</p>
                 </span>
-                <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${s.finished ? "bg-[#EAF7EF] text-[#1A7A3A]" : "bg-[#F1E9F7] text-[#6B219A]"}`}
+                <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-fs-12 font-semibold ${s.finished ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-special-soft text-kn-special-text"}`}
                   data-testid={`design-proofing-sample-status-${s.id}`}>
                   {s.finished ? <CheckCircle2 size={11} /> : <Clock size={11} />}
                   {/* G5-42: istilah Indonesia (dulu "Finished/On progress"). */}
@@ -66,12 +66,12 @@ export default function ProofingPanel({ design }) {
 
       {(p.specs || []).length > 0 && (
         <div>
-          <p className="mb-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">Spesifikasi terkait · {p.specs.length}</p>
+          <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Spesifikasi terkait · {p.specs.length}</p>
           <div className="space-y-1">
             {p.specs.map((sp) => (
-              <div key={sp.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#EFF0F2] px-3 py-1.5 text-[11px]" data-testid={`design-proofing-spec-${sp.id}`}>
+              <div key={sp.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kn-divider px-3 py-1.5 text-fs-12" data-testid={`design-proofing-spec-${sp.id}`}>
                 <span><b className="font-mono">{sp.number}</b> · {sp.title}</span>
-                <span className="text-[#6B6B73]">
+                <span className="text-kn-text-2">
                   {sp.product_sku ? <><Trophy size={10} className="mr-1 inline" />produk <b>{sp.product_sku}</b></> : `status ${sp.status}`}
                 </span>
               </div>

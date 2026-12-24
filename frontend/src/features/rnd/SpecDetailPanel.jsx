@@ -65,15 +65,15 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
     <div data-testid="spec-detail-panel"
       className="mx-auto flex max-h-[94vh] w-full max-w-[880px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-kn-divider px-4 py-3">
           <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-[15px] font-bold">
-              <FlaskConical size={16} className="text-[#0058CC]" />
+            <h2 className="flex items-center gap-2 text-fs-14 font-bold">
+              <FlaskConical size={16} className="text-kn-action" />
               <span data-testid="spec-detail-number">{spec?.number || "…"}</span>
               <span className={`status-pill ${meta.cls}`}
                 data-testid="spec-detail-status">{meta.label}</span>
             </h2>
-            <p className="truncate text-[11.5px] text-[#6B6B73]">{spec?.title}</p>
+            <p className="truncate text-fs-12 text-kn-text-2">{spec?.title}</p>
           </div>
           <button className="icon-button" onClick={onClose} data-testid="spec-detail-close">
             <X size={18} />
@@ -82,7 +82,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {err && (
-            <div className="rounded-lg bg-[#FDEDE7] px-3 py-2 text-[11.5px] text-[#C0392B]"
+            <div className="rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text"
               data-testid="spec-detail-error">{err}</div>
           )}
 
@@ -112,14 +112,14 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
           </div>
 
           {spec?.product && (
-            <div className="rounded-lg border border-[#EFF0F2] p-3" data-testid="spec-detail-product">
-              <p className="mb-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">
+            <div className="rounded-lg border border-kn-divider p-3" data-testid="spec-detail-product">
+              <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
                 Produk hasil persetujuan
               </p>
-              <p className="text-[12.5px] font-semibold">
+              <p className="text-fs-13 font-semibold">
                 {spec.product.sku} — {spec.product.name}
               </p>
-              <p className="text-[11px]" style={{ color: lifecycleMeta(spec.product.lifecycle).tone }}>
+              <p className="text-fs-12" style={{ color: lifecycleMeta(spec.product.lifecycle).tone }}>
                 Tahap: <b>{lifecycleMeta(spec.product.lifecycle).label}</b>
                 {lifecycleMeta(spec.product.lifecycle).sellable
                   ? " — sudah boleh dipesan & dijual"
@@ -130,17 +130,17 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
           )}
 
           {(spec?.samples || []).length > 0 && (
-            <div className="rounded-lg border border-[#EFF0F2]" data-testid="spec-detail-samples">
-              <p className="border-b border-[#EFF0F2] px-3 py-1.5 text-[10.5px] font-bold uppercase text-[#8E8E93]">
+            <div className="rounded-lg border border-kn-divider" data-testid="spec-detail-samples">
+              <p className="border-b border-kn-divider px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
                 Permintaan sample dari spesifikasi ini
               </p>
-              <div className="divide-y divide-[#F4F5F7]">
+              <div className="divide-y divide-kn-divider">
                 {spec.samples.map((s) => {
                   const sm = SAMPLE_STATUS_META[s.status] || SAMPLE_STATUS_META.draft;
                   return (
                     <div key={s.id} className="flex items-center justify-between px-3 py-2">
-                      <span className="text-[11.5px] font-semibold">{s.number}</span>
-                      <span className="text-[11px] text-[#6B6B73]">
+                      <span className="text-fs-12 font-semibold">{s.number}</span>
+                      <span className="text-fs-12 text-kn-text-2">
                         {/* FASE S — satu permintaan bisa menempuh beberapa jenis;
                             namanya dibaca dari master, bukan peta di layar. */}
                         {sampleTypesOf(s).map((c) => typeLabel(c, types)).join(" + ")
@@ -157,9 +157,9 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
           )}
 
           {spec?.status === "review" && canApprove && canWrite && (
-            <div className="rounded-lg border border-[#D9E8FF] bg-[#F7FBFF] p-3"
+            <div className="rounded-lg border border-kn-action bg-kn-action-soft p-3"
               data-testid="spec-approve-form">
-              <p className="mb-2 text-[11.5px] font-semibold text-[#004099]">
+              <p className="mb-2 text-fs-12 font-semibold text-kn-action">
                 Setujui spesifikasi → produk baru akan lahir (belum boleh dijual)
               </p>
               <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
@@ -168,12 +168,12 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
                   <KodeSkuAcc kodeSku={spec.kode_sku} sku={sku} onSku={setSku} inputTestId="spec-approve-sku" testId="spec-approve-kode-sku" />
                 </div>
                 <label className="block">
-                  <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Nama produk</span>
+                  <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Nama produk</span>
                   <input className="field" data-testid="spec-approve-name" value={name}
                     onChange={(e) => setName(e.target.value)} />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Harga jual (Rp)</span>
+                  <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Harga jual (Rp)</span>
                   <MoneyInput className="field" testId="spec-approve-price" value={price}
                     onChange={(v) => setPrice(v)} />
                 </label>
@@ -182,15 +182,15 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
           )}
 
           {(spec?.timeline || []).length > 0 && (
-            <div className="rounded-lg border border-[#EFF0F2] p-3" data-testid="spec-detail-timeline">
-              <p className="mb-1.5 text-[10.5px] font-bold uppercase text-[#8E8E93]">Riwayat</p>
+            <div className="rounded-lg border border-kn-divider p-3" data-testid="spec-detail-timeline">
+              <p className="mb-1.5 text-fs-12 font-bold text-kn-text-2">Riwayat</p>
               <ul className="space-y-1">
                 {spec.timeline.slice().reverse().map((t, i) => (
-                  <li key={i} className="text-[11px] text-[#3C3C43]">
+                  <li key={i} className="text-fs-12 text-kn-neutral">
                     <b>{t.label}</b>
                     {t.actor ? ` · ${t.actor}` : ""}
                     {t.note ? ` — ${t.note}` : ""}
-                    <span className="text-[#9A9BA3]"> · {formatDateTime(t.at)}</span>
+                    <span className="text-kn-text-2"> · {formatDateTime(t.at)}</span>
                   </li>
                 ))}
               </ul>
@@ -198,7 +198,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-kn-divider px-4 py-3">
           {spec?.status === "draft" && canSubmit && (
             <button className="primary-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} data-testid="spec-submit-button"
               onClick={() => act(() => submitSpec(spec.id))}>
@@ -243,12 +243,12 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
 
 function Box({ label, value, tone = "#1C1C1E", swatch, testId }) {
   return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2" data-testid={testId}>
-      <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="flex items-center gap-1.5 text-[12px] font-bold leading-tight"
+    <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2" data-testid={testId}>
+      <p className="text-fs-12 font-bold text-kn-text-2">{label}</p>
+      <p className="flex items-center gap-1.5 text-fs-12 font-bold leading-tight"
         style={{ color: tone }}>
         {swatch && (
-          <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#E5E5EA]"
+          <span className="inline-block h-3.5 w-3.5 rounded-full border border-kn-divider"
             style={{ background: swatch }} />
         )}
         {value}

@@ -30,8 +30,8 @@ export default function PicDecisionModal({ sample, canOverride, onClose, onConfi
             const locked = v === "override" && !canOverride;
             return (
               <button key={v} type="button" disabled={locked} data-testid={`pic-action-${v}`} onClick={() => setAction(v)}
-                className={`rounded-lg border px-3 py-2 text-left text-[11.5px] transition-[background-color,border-color] disabled:opacity-50 ${action === v ? "border-[#0058CC] bg-[#F2F7FF]" : "border-[#EFF0F2] bg-white"}`}>
-                <b>{l}</b>{locked ? " · tidak berizin" : ""}<span className="block text-[10.5px] text-[#6B6B73]">{d}</span>
+                className={`rounded-lg border px-3 py-2 text-left text-fs-12 transition-[background-color,border-color] disabled:opacity-50 ${action === v ? "border-kn-action bg-kn-action-soft" : "border-kn-divider bg-white"}`}>
+                <b>{l}</b>{locked ? " · tidak berizin" : ""}<span className="block text-fs-12 text-kn-text-2">{d}</span>
               </button>
             );
           })}

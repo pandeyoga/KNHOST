@@ -39,16 +39,16 @@ export default function HistoryPanel({ design }) {
       <div className="flex flex-wrap items-center gap-1.5">
         {DESIGN_HISTORY_GROUPS.map((g) => (
           <button key={g.key || "all"} type="button" onClick={() => setGroup(g.key)} data-testid={`design-history-filter-${g.key || "all"}`}
-            className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${group === g.key ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#0058CC]"}`}>
+            className={`rounded-full border px-2 py-0.5 text-fs-12 font-semibold ${group === g.key ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider bg-white text-kn-neutral hover:border-kn-action"}`}>
             {g.label} <span className="opacity-60">{g.key ? counts[g.key] || 0 : (design.timeline || []).length}</span>
           </button>
         ))}
-        <input className="field ml-auto !w-48 !py-1 text-[11px]" placeholder="cari di riwayat…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="design-history-search" />
+        <input className="field ml-auto !w-48 !py-1 text-fs-12" placeholder="cari di riwayat…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="design-history-search" />
       </div>
       {!rows.length ? (
-        <p className="text-[11.5px] text-[#9A9BA3]" data-testid="design-history-empty">Tidak ada riwayat untuk saringan ini.</p>
+        <p className="text-fs-12 text-kn-text-2" data-testid="design-history-empty">Tidak ada riwayat untuk saringan ini.</p>
       ) : (
-        <ol className="relative ml-2 border-l border-[#E5E5EA]" data-testid="design-history-list">
+        <ol className="relative ml-2 border-l border-kn-divider" data-testid="design-history-list">
           {rows.map((e) => <HistoryRow key={e.id} e={e} />)}
         </ol>
       )}
@@ -61,33 +61,33 @@ function HistoryRow({ e }) {
   return (
     <li className="relative mb-3 pl-4" data-testid={`design-history-${e.event}`}>
       <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white" style={{ background: tone }} />
-      <p className="text-[11.5px]">
+      <p className="text-fs-12">
         <b style={{ color: tone }}>{DESIGN_EVENT_LABEL[e.event] || e.event}</b>
-        {e.version && <span className="ml-1 rounded bg-[#F5F5F7] px-1 text-[9.5px] font-bold text-[#6B6B73]">v{e.version}</span>}
-        {["approve", "scored"].includes(e.event) && e.score !== null && e.score !== undefined && <span className="ml-1 text-[10.5px] font-semibold">nilai akhir {fmtScore(e.score)}</span>}
+        {e.version && <span className="ml-1 rounded bg-kn-neutral-soft px-1 text-fs-12 font-bold text-kn-text-2">v{e.version}</span>}
+        {["approve", "scored"].includes(e.event) && e.score !== null && e.score !== undefined && <span className="ml-1 text-fs-12 font-semibold">nilai akhir {fmtScore(e.score)}</span>}
         {e.to_status && e.from_status && e.from_status !== e.to_status && (
-          <span className="ml-1 text-[10px] text-[#8E8E93]">
+          <span className="ml-1 text-fs-12 text-kn-text-2">
             {DESIGN_STATUS_META[e.from_status]?.label || e.from_status} → {DESIGN_STATUS_META[e.to_status]?.label || e.to_status}
           </span>
         )}
-        {e.file_kind && <span className="ml-1 rounded bg-[#F5F5F7] px-1 text-[9.5px] text-[#6B6B73]">{e.file_kind}</span>}
-        {e.sample_number && <span className="ml-1 rounded bg-[#EAF2FF] px-1 text-[9.5px] font-bold text-[#0058CC]">{e.sample_number}</span>}
-        {e.product_sku && <span className="ml-1 rounded bg-[#E3F0FF] px-1 font-mono text-[9.5px] font-bold text-[#0058CC]">{e.product_sku}</span>}
+        {e.file_kind && <span className="ml-1 rounded bg-kn-neutral-soft px-1 text-fs-12 text-kn-text-2">{e.file_kind}</span>}
+        {e.sample_number && <span className="ml-1 rounded bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action">{e.sample_number}</span>}
+        {e.product_sku && <span className="ml-1 rounded bg-kn-action-soft px-1 font-mono text-fs-12 font-bold text-kn-action">{e.product_sku}</span>}
       </p>
-      {e.note && <p className="text-[11px] text-[#3C3C43]">{e.note}</p>}
+      {e.note && <p className="text-fs-12 text-kn-neutral">{e.note}</p>}
       {e.event === "release_hold" && e.hold_reason && (
-        <p className="text-[10px] text-[#8E8E93]">ditahan sejak {fmtAt(e.held_since)} — alasan: {e.hold_reason}</p>
+        <p className="text-fs-12 text-kn-text-2">ditahan sejak {fmtAt(e.held_since)} — alasan: {e.hold_reason}</p>
       )}
       {Array.isArray(e.changes) && e.changes.length > 0 && (
-        <ul className="mt-1 space-y-0.5 rounded-lg bg-[#FAFBFC] px-2 py-1.5" data-testid="design-history-changes">
+        <ul className="mt-1 space-y-0.5 rounded-lg bg-kn-neutral-soft px-2 py-1.5" data-testid="design-history-changes">
           {e.changes.map((c) => (
-            <li key={c.field} className="text-[10.5px]">
-              <b>{c.label}</b>: <span className="text-[#C62828] line-through">{fmtVal(c.from)}</span> → <span className="text-[#1A7A3A]">{fmtVal(c.to)}</span>
+            <li key={c.field} className="text-fs-12">
+              <b>{c.label}</b>: <span className="text-kn-danger-text line-through">{fmtVal(c.from)}</span> → <span className="text-kn-success-text">{fmtVal(c.to)}</span>
             </li>
           ))}
         </ul>
       )}
-      <p className="text-[9.5px] text-[#9A9BA3]">{e.by || "sistem"}{e.role && ` (${e.role})`} · {fmtAt(e.at)}</p>
+      <p className="text-fs-12 text-kn-text-2">{e.by || "sistem"}{e.role && ` (${e.role})`} · {fmtAt(e.at)}</p>
     </li>
   );
 }

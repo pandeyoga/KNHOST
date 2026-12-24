@@ -77,7 +77,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
       title="ACC Sampling · Pilih Supplier Pemenang" subtitle={`${sample.number} · ${sample.title}`}
       footer={<div className="flex flex-wrap items-center justify-end gap-2">
         {/* Cek UI UAT v3 (S13) — tombol nonaktif dulu tanpa keterangan apa yang kurang (mis. alasan keputusan). */}
-        {missing.length > 0 && <p className="text-[11px] text-[#B42318]" data-testid="decide-missing">Lengkapi: {missing.join(", ")}</p>}
+        {missing.length > 0 && <p className="text-fs-12 text-kn-danger-text" data-testid="decide-missing">Lengkapi: {missing.join(", ")}</p>}
         <Footer onClose={onClose} onConfirm={() => onConfirm(body)} busy={busy} icon={Trophy} testId="decide-confirm"
           confirmLabel="ACC & bentuk master data" disabled={missing.length > 0}
           title={missing.length ? `Lengkapi: ${missing.join(", ")}` : ""} /></div>}>
@@ -145,7 +145,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
                     <Field label="Lead time (hari)"><input className="field" data-testid="decide-lead" value={lead} onChange={(e) => setLead(e.target.value)} placeholder="14" /></Field>
                   </div>
                   {hasColor && (
-                    <p className="mt-1.5 text-[10.5px] text-[#6B6B73]">
+                    <p className="mt-1.5 text-fs-12 text-kn-text-2">
                       Warna target <b>{sample.color_target.code} · {sample.color_target.name}</b> — nama/kode versi supplier disimpan ke <b>Pustaka Warna</b> sebagai versi supplier ini.
                     </p>
                   )}
@@ -154,12 +154,12 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
                 {spec && (
                   <Block step={3} title="Master produk">
                     {specOpen && !canApproveSpec ? (
-                      <p className="text-[11.5px] text-[#3C3C43]" data-testid="decide-spec-by-other">
+                      <p className="text-fs-12 text-kn-neutral" data-testid="decide-spec-by-other">
                         SKU produk lahir setelah <b>{specApprovers || "Manajer"}</b> meng-ACC spesifikasi {spec.number} (tombol <i>ACC spesifikasi → lahirkan SKU</i> di panel Master data). Keputusan pemenang & kontrak harga tetap tersimpan sekarang.
                       </p>
                     ) : specOpen ? (
                       <>
-                        <label className="flex items-start gap-2 text-[11.5px]">
+                        <label className="flex items-start gap-2 text-fs-12">
                           <input type="checkbox" className="mt-0.5" checked={approveSpec} onChange={(e) => setApproveSpec(e.target.checked)} data-testid="decide-approve-spec" />
                           <span>Sekaligus <b>ACC spesifikasi {spec.number}</b> → SKU produk lahir (status <i>disetujui</i>, belum dijual). Rilis ke produksi dilakukan terpisah.</span>
                         </label>
@@ -176,18 +176,18 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
                         )}
                       </>
                     ) : (
-                      <p className="text-[11.5px] text-[#3C3C43]">Spesifikasi {spec.number} sudah <b>{spec.status === "approved" ? `disetujui — produk ${spec.product_sku || ""}` : spec.status}</b>.</p>
+                      <p className="text-fs-12 text-kn-neutral">Spesifikasi {spec.number} sudah <b>{spec.status === "approved" ? `disetujui — produk ${spec.product_sku || ""}` : spec.status}</b>.</p>
                     )}
                   </Block>
                 )}
               </div>
 
-              <aside className="rounded-xl border border-[#BFD7FF] bg-[#F6F9FF] p-3" data-testid="decide-impact">
-                <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">Master data yang akan terbentuk</p>
-                <ul className="space-y-2 text-[11.5px] text-[#1C1C1E]">
+              <aside className="rounded-xl border border-kn-action bg-kn-action-soft p-3" data-testid="decide-impact">
+                <p className="mb-2 text-fs-12 font-bold text-kn-action">Master data yang akan terbentuk</p>
+                <ul className="space-y-2 text-fs-12 text-kn-text">
                   <Impact icon={FileSignature} title="Kontrak harga pembelian" on>
                     {supplier?.supplier_name || "—"} · {price ? formatCurrency(Number(price) || 0) : "harga belum diisi"} / {supplierUom || sample.unit || "satuan"}
-                    <span className="block text-[10px] text-[#6B6B73]">Asal harga: {sample.number} → dipakai PO. Cek di Pembelian → Master Pembelian.</span>
+                    <span className="block text-fs-12 text-kn-text-2">Asal harga: {sample.number} → dipakai PO. Cek di Pembelian → Master Pembelian.</span>
                   </Impact>
                   <Impact icon={Boxes} title="Barang supplier" on>
                     {supplierSku || "kode otomatis dari SKU produk"}{moq ? ` · MOQ ${moq}` : ""}{lead ? ` · ${lead} hari` : ""}
@@ -197,8 +197,8 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
                   </Impact>
                   <Impact icon={Package} title="Produk (SKU) di master" on={spec && specOpen && approveSpec}>
                     {isRevalidation ? <span data-testid="decide-revalidation-sku">uji ulang SKU existing {sample.product_sku || ""} — SKU & spesifikasi tidak berubah, hasil dicatat ke riwayat uji</span> : !spec ? "tidak ada spesifikasi — buat lewat form permintaan" : specOpen ? (approveSpec ? `${skuLahir} — ${productName || spec.title}` : "tidak di-ACC sekarang") : `sudah ada: ${spec.product_sku || spec.status}`}
-                    {spec && modeSkuAcc(kodeSku) !== "tanpa_induk" && (spec.template_id || kodeSku) && <span className="block text-[10px] text-[#6B6B73]">Menjadi VARIAN dari induk yang dipilih di spesifikasi.</span>}
-                    {spec && modeSkuAcc(kodeSku) === "tanpa_induk" && <span className="block text-[10px] text-[#8C4A00]" data-testid="decide-tanpa-induk">Belum ada induk artikel — ACC spesifikasi ditolak sampai induk dipilih (pemenang & kontrak harga tetap tersimpan).</span>}
+                    {spec && modeSkuAcc(kodeSku) !== "tanpa_induk" && (spec.template_id || kodeSku) && <span className="block text-fs-12 text-kn-text-2">Menjadi VARIAN dari induk yang dipilih di spesifikasi.</span>}
+                    {spec && modeSkuAcc(kodeSku) === "tanpa_induk" && <span className="block text-fs-12 text-kn-warning-text" data-testid="decide-tanpa-induk">Belum ada induk artikel — ACC spesifikasi ditolak sampai induk dipilih (pemenang & kontrak harga tetap tersimpan).</span>}
                   </Impact>
                 </ul>
               </aside>
@@ -211,9 +211,9 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
 
 function Block({ step, title, children }) {
   return (
-    <section className="rounded-xl border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-      <p className="mb-2 flex items-center gap-2 text-[12px] font-bold text-[#1C1C1E]">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0058CC] text-[10px] text-white">{step}</span>{title}
+    <section className="rounded-xl border border-kn-divider bg-kn-neutral-soft p-3">
+      <p className="mb-2 flex items-center gap-2 text-fs-12 font-bold text-kn-text">
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-kn-action text-fs-12 text-white">{step}</span>{title}
       </p>
       <div className="space-y-2.5">{children}</div>
     </section>
@@ -221,9 +221,9 @@ function Block({ step, title, children }) {
 }
 function Impact({ icon: Icon, title, on, children }) {
   return (
-    <li className={`flex gap-2 rounded-lg border bg-white px-2.5 py-2 ${on ? "border-[#CDE9D6]" : "border-[#EFF0F2] opacity-70"}`}>
-      <Icon size={14} className={`mt-0.5 shrink-0 ${on ? "text-[#1A7A3A]" : "text-[#9A9BA3]"}`} />
-      <div className="min-w-0"><p className="font-bold">{title}</p><p className="text-[11px] text-[#3C3C43]">{children}</p></div>
+    <li className={`flex gap-2 rounded-lg border bg-white px-2.5 py-2 ${on ? "border-kn-success-text" : "border-kn-divider opacity-70"}`}>
+      <Icon size={14} className={`mt-0.5 shrink-0 ${on ? "text-kn-success-text" : "text-kn-text-2"}`} />
+      <div className="min-w-0"><p className="font-bold">{title}</p><p className="text-fs-12 text-kn-neutral">{children}</p></div>
     </li>
   );
 }

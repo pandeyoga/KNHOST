@@ -22,19 +22,19 @@ export default function FeedbackThread({ design, currentUser, canWrite, onDone, 
   return (
     <div className="space-y-2" data-testid="design-feedback-thread">
       {design.reject_reason && ["revision", "draft"].includes(design.status) && (
-        <div className="rounded-lg border border-[#F5C6C6] bg-[#FDEDED] px-3 py-2 text-[11.5px] text-[#8E1B1B]" data-testid="design-revision-banner">
-          <b>Kenapa belum ACC:</b> {design.reject_reason} <span className="text-[10px] opacity-70">— {design.rejected_by}, {fmtAt(design.rejected_at)}</span>
+        <div className="rounded-lg border border-kn-danger-text bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text" data-testid="design-revision-banner">
+          <b>Kenapa belum ACC:</b> {design.reject_reason} <span className="text-fs-12 opacity-70">— {design.rejected_by}, {fmtAt(design.rejected_at)}</span>
         </div>
       )}
       <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
-        {rows.length === 0 && <p className="text-[11.5px] text-[#9A9BA3]" data-testid="design-feedback-empty">Belum ada umpan balik. Mulai percakapan di bawah.</p>}
+        {rows.length === 0 && <p className="text-fs-12 text-kn-text-2" data-testid="design-feedback-empty">Belum ada umpan balik. Mulai percakapan di bawah.</p>}
         {rows.map((f) => {
           const mine = f.user_id === currentUser?.id;
           const designerSide = f.side === "designer";
           return (
             <div key={f.id} className={`flex ${mine ? "justify-end" : "justify-start"}`} data-testid={`design-feedback-${f.id}`}>
-              <div className={`max-w-[80%] rounded-xl px-3 py-2 text-[11.5px] ${designerSide ? "bg-[#F1E9F7] text-[#2B1240]" : "bg-[#EEF4FF] text-[#0B2A5C]"}`}>
-                <p className="mb-0.5 text-[9.5px] font-semibold opacity-70">
+              <div className={`max-w-[80%] rounded-xl px-3 py-2 text-fs-12 ${designerSide ? "bg-kn-special-soft text-kn-special-text" : "bg-kn-action-soft text-kn-action"}`}>
+                <p className="mb-0.5 text-fs-12 font-semibold opacity-70">
                   {f.by} · {designerSide ? "desainer" : "penilai"} · v{f.version} · {fmtAt(f.at)}
                 </p>
                 <p className="whitespace-pre-wrap">{f.text}</p>
@@ -53,7 +53,7 @@ export default function FeedbackThread({ design, currentUser, canWrite, onDone, 
           </button>
         </div>
       )}
-      {!canWrite && <p className="flex items-center gap-1 text-[10.5px] text-[#9A9BA3]"><MessageSquare size={11} /> Hanya desainer & penilai yang bisa menulis.</p>}
+      {!canWrite && <p className="flex items-center gap-1 text-fs-12 text-kn-text-2"><MessageSquare size={11} /> Hanya desainer & penilai yang bisa menulis.</p>}
     </div>
   );
 }

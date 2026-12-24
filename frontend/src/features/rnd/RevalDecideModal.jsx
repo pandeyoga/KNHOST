@@ -45,8 +45,8 @@ export default function RevalDecideModal({ sample, onClose, onConfirm, busy, err
         <div className="flex gap-1.5" data-testid="reval-result-picker">
           {[["pass", "Lulus"], ["fail", "Gagal"]].map(([v, l]) => (
             <button key={v} type="button" data-testid={`reval-result-${v}`} onClick={() => setResult(v)}
-              className={`rounded-full px-4 py-1.5 text-[11.5px] font-semibold transition-[background-color,color] ${result === v
-                ? (v === "pass" ? "bg-[#1A7A3A] text-white" : "bg-[#C0392B] text-white") : "bg-[#F2F3F5] text-[#3C3C43]"}`}>{l}</button>
+              className={`rounded-full px-4 py-1.5 text-fs-12 font-semibold transition-[background-color,color] ${result === v
+                ? (v === "pass" ? "bg-kn-success-solid text-white" : "bg-kn-danger-text text-white") : "bg-kn-neutral-soft text-kn-neutral"}`}>{l}</button>
           ))}
         </div>
         {passBlocked && <Hint tone="warn" testId="reval-no-acc">Belum ada ronde ACC dari supplier ini — hanya bisa dinyatakan gagal.</Hint>}

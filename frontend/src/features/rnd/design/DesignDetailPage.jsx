@@ -66,7 +66,7 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
     return (
       <div data-testid="design-detail-loading">
         <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="design-detail-error" />
-        <div className="h-40 animate-pulse rounded-lg bg-[#F5F5F7]" />
+        <div className="h-40 animate-pulse rounded-lg bg-kn-neutral-soft" />
       </div>
     );
   }
@@ -102,18 +102,18 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
               <div className="flex gap-1.5 sm:hidden">
                 <button className="secondary-button !py-1.5" onClick={load} title="Muat ulang" aria-label="Muat ulang" data-testid="design-detail-refresh-m"><RefreshCw size={13} /></button>
                 {canEditHead && (
-                  <button className="secondary-button !py-1.5 text-[11.5px]" onClick={() => setEdit(true)} data-testid="design-detail-edit-m"><Pencil size={13} /> Ubah</button>
+                  <button className="secondary-button !py-1.5 text-fs-12" onClick={() => setEdit(true)} data-testid="design-detail-edit-m"><Pencil size={13} /> Ubah</button>
                 )}
               </div>
             </div>
             <div className="flex min-w-0 flex-1 items-start gap-3 sm:order-2">
-              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-[#E5E5EA] bg-[#F5F5F7] sm:h-20 sm:w-20">
+              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-kn-divider bg-kn-neutral-soft sm:h-20 sm:w-20">
                 {cover ? <DesignImage src={`${API}/api/design-gallery/${d.id}/files/${cover.id}`} alt={d.title} className="h-full w-full object-cover" />
-                  : <span className="flex h-full items-center justify-center text-[9.5px] text-[#9A9BA3]">tanpa berkas</span>}
+                  : <span className="flex h-full items-center justify-center text-fs-12 text-kn-text-2">tanpa berkas</span>}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="whitespace-nowrap font-mono text-[16px] font-bold" data-testid="design-detail-code">{d.code}</h2>
+                  <h2 className="whitespace-nowrap font-mono text-fs-16 font-bold" data-testid="design-detail-code">{d.code}</h2>
                   {/* G5-68: satu lencana status di kepala; ronde hanya bila sudah ada revisi (progres ronde ada di bawah),
                       nilai tanpa label "ACC" kedua. */}
                   {(d.revision_count || 0) > 0 && <RoundBadge design={d} testId="design-detail-round" />}
@@ -123,22 +123,22 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
                   <ProofingBadge design={d} size="lg" testId="design-detail-proofing" />
                   {d.final_score !== null && d.final_score !== undefined && <ScoreBadge value={d.final_score} testId="design-detail-score" />}
                 </div>
-                <p className="text-[13px] font-semibold" data-testid="design-detail-title">{d.title}</p>
+                <p className="text-fs-13 font-semibold" data-testid="design-detail-title">{d.title}</p>
                 {(d.special_order_number || d.parent_design_id) && (
-                  <p className="mt-0.5 text-[10.5px] text-[#6B6B73]" data-testid="design-detail-origin-ref">
+                  <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid="design-detail-origin-ref">
                     {d.special_order_number && <>Pesanan khusus <b>{d.special_order_number}</b></>}
                     {d.special_order_number && d.parent_design_id && " · "}
                     {d.parent_design_id && <>induk desain <b>{d.parent_design_code || d.parent_design_id}</b></>}
                   </p>
                 )}
                 {d.request_number && (
-                  <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0058CC]" data-testid="design-detail-request">
+                  <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="design-detail-request">
                     Dari permintaan {d.request_number} — status permintaan mengikuti desain ini
                   </p>
                 )}
                 {/* G5-68: bagian kosong disembunyikan (dulu "Pattern — · Design — · desainer …"). */}
                 {metaParts.length > 0 && (
-                  <p className="text-[10.5px] text-[#6B6B73]" data-testid="design-detail-meta">
+                  <p className="text-fs-12 text-kn-text-2" data-testid="design-detail-meta">
                     {metaParts.map(([k, node], i) => <span key={k}>{i > 0 && " · "}{node}</span>)}
                   </p>
                 )}
@@ -148,7 +148,7 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
               <div className="hidden gap-1.5 sm:flex">
                 <button className="secondary-button !py-1.5" onClick={load} title="Muat ulang" aria-label="Muat ulang" data-testid="design-detail-refresh"><RefreshCw size={13} /></button>
                 {canEditHead && (
-                  <button className="secondary-button !py-1.5 text-[11.5px]" onClick={() => setEdit(true)} data-testid="design-detail-edit"><Pencil size={13} /> Ubah</button>
+                  <button className="secondary-button !py-1.5 text-fs-12" onClick={() => setEdit(true)} data-testid="design-detail-edit"><Pencil size={13} /> Ubah</button>
                 )}
               </div>
               <LifecycleActions design={d} canAssess={canAssess} canEdit={canEdit} canHold={canHold} canRelease={canRelease} minAcc={minAcc} onDone={done} onError={fail} />
@@ -156,7 +156,7 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
           </div>
 
           {d.on_hold && (
-            <div className="mt-3 rounded-lg border border-[#F2B48A] bg-[#FFF1E6] px-3 py-2 text-[11.5px] text-[#B24A00]" data-testid="design-detail-hold-banner">
+            <div className="mt-3 rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text" data-testid="design-detail-hold-banner">
               <b>DITAHAN</b> sejak {d.hold?.at ? new Date(d.hold.at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "—"} oleh <b>{d.hold?.by}</b> — “{d.hold?.reason}”.
               Desain ini <b>tidak bisa masuk proofing R&amp;D</b> dan tidak bisa diaktifkan sampai penahanan dilepas.
             </div>
@@ -165,25 +165,25 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
           <ol className="mt-3 flex items-center gap-1 overflow-x-auto" data-testid="design-lifecycle-stepper">
             {DESIGN_LIFECYCLE_STEPS.map((s, i) => {
               const state = d.status === "revision" && i === 1 ? "warn" : i < stepIdx ? "done" : i === stepIdx ? "cur" : "todo";
-              const cls = { done: "bg-[#1A7A3A] text-white", cur: "bg-[#0058CC] text-white", warn: "bg-[#C62828] text-white", todo: "bg-[#F5F5F7] text-[#8E8E93]" }[state];
+              const cls = { done: "bg-kn-success-solid text-white", cur: "bg-kn-action text-white", warn: "bg-kn-danger text-white", todo: "bg-kn-neutral-soft text-kn-text-2" }[state];
               return (
                 <li key={s.key} className="flex items-center gap-1" data-testid={`design-step-${s.key}`}>
-                  <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${cls}`}>
+                  <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-fs-12 font-semibold ${cls}`}>
                     {i + 1}. {state === "warn" ? "Perlu Revisi" : s.label}
                   </span>
-                  {i < DESIGN_LIFECYCLE_STEPS.length - 1 && <span className="h-px w-4 bg-[#D9D9DE]" />}
+                  {i < DESIGN_LIFECYCLE_STEPS.length - 1 && <span className="h-px w-4 bg-kn-divider" />}
                 </li>
               );
             })}
-            {["archived", "retired"].includes(d.status) && <li className="rounded-full bg-[#6B6B73] px-2.5 py-1 text-[10.5px] font-semibold text-white">Diarsipkan</li>}
+            {["archived", "retired"].includes(d.status) && <li className="rounded-full bg-kn-text-2 px-2.5 py-1 text-fs-12 font-semibold text-white">Diarsipkan</li>}
           </ol>
 
           <div className="mt-3">
-            <p className="mb-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">Progres ronde · {d.revision_count || 0}× revisi</p>
+            <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Progres ronde · {d.revision_count || 0}× revisi</p>
             <RoundsProgress design={d} />
           </div>
           {d.status === "revision" && d.reject_reason && (
-            <div className="mt-2 rounded-lg bg-[#FDF3F2] px-3 py-2 text-[11.5px] text-[#C62828]" data-testid="design-detail-revision-note">
+            <div className="mt-2 rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text" data-testid="design-detail-revision-note">
               <b>Catatan revisi penilai:</b> {d.reject_reason} — unggah hasil revisi di bawah, lalu <b>Ajukan</b>.
             </div>
           )}
@@ -197,7 +197,7 @@ export default function DesignDetailPage({ designId, currentUser, onBack, onChan
           tabs={TABS.filter(([k]) => k !== "ownership" || ACC_STATUSES.includes(d.status)).map(([k, l]) => ({
             key: k, testId: `design-tab-${k}`,
             label: k === "final" && d.status === "approved"
-              ? <>{l} <span className="ml-1 rounded-full bg-[#C62828] px-1.5 text-[9px] text-white">wajib</span></> : l,
+              ? <>{l} <span className="ml-1 rounded-full bg-kn-danger px-1.5 text-fs-12 text-white">wajib</span></> : l,
             count: k === "feedback" ? d.feedback_count : k === "proofing" ? (d.proofing?.samples?.length || 0)
               : k === "history" ? (d.timeline || []).length : undefined,
           }))} />
@@ -236,33 +236,33 @@ function Summary({ d, canEdit, canAssess, canPaper, onDone, onError }) {
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <div className="space-y-3 lg:col-span-2">
         <div>
-          <p className="mb-2 text-[10.5px] font-bold uppercase text-[#8E8E93]">Perjalanan ronde · {d.revision_count || 0}× revisi · nilai diberikan sekali saat ACC</p>
+          <p className="mb-2 text-fs-12 font-bold text-kn-text-2">Perjalanan ronde · {d.revision_count || 0}× revisi · nilai diberikan sekali saat ACC</p>
           <RoundsTimeline design={d} canEdit={canEdit} canPaper={canPaper} onDone={onDone} onError={onError} />
         </div>
         <div>
-          <p className="mb-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">Cerita / catatan</p>
-          <p className="whitespace-pre-wrap text-[12px] text-[#3C3C43]" data-testid="design-detail-story">{d.story || "—"}</p>
+          <p className="mb-1 text-fs-12 font-bold text-kn-text-2">Cerita / catatan</p>
+          <p className="whitespace-pre-wrap text-fs-12 text-kn-neutral" data-testid="design-detail-story">{d.story || "—"}</p>
         </div>
       </div>
-      <div className="space-y-3 text-[12px]">
+      <div className="space-y-3 text-fs-12">
         <Info label="Peruntukan produk (ditetapkan penilai saat ACC)">
           {editProd ? (
             <div className="space-y-1.5">
               <ProductPicker value={prods} onChange={setProds} testId="design-detail-products-picker" />
               <div className="flex gap-1.5">
-                <button className="primary-button !py-1 text-[10.5px]" onClick={saveProds} data-testid="design-detail-products-save">Simpan</button>
-                <button className="secondary-button !py-1 text-[10.5px]" onClick={() => setEditProd(false)}>Batal</button>
+                <button className="primary-button !py-1 text-fs-12" onClick={saveProds} data-testid="design-detail-products-save">Simpan</button>
+                <button className="secondary-button !py-1 text-fs-12" onClick={() => setEditProd(false)}>Batal</button>
               </div>
             </div>
           ) : (
             <>
               {(d.recommended_products || []).length ? (
                 <div className="flex flex-wrap gap-1" data-testid="design-detail-products">
-                  {d.recommended_products.map((p) => <span key={p.id} className="rounded-full bg-[#EEF4FF] px-2 py-0.5 text-[10.5px] text-[#0058CC]"><b>{p.sku}</b> {p.name}</span>)}
+                  {d.recommended_products.map((p) => <span key={p.id} className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 text-kn-action"><b>{p.sku}</b> {p.name}</span>)}
                 </div>
-              ) : <span className="text-[#9A9BA3]" data-testid="design-detail-products-empty">{accDone ? "belum ditetapkan" : "ditentukan penilai saat ACC"}</span>}
+              ) : <span className="text-kn-text-2" data-testid="design-detail-products-empty">{accDone ? "belum ditetapkan" : "ditentukan penilai saat ACC"}</span>}
               {canAssess && accDone && (
-                <button className="mt-1 block text-[10.5px] text-[#0058CC] underline" onClick={() => { setProds(d.recommended_products || []); setEditProd(true); }}
+                <button className="mt-1 block text-fs-12 text-kn-action underline" onClick={() => { setProds(d.recommended_products || []); setEditProd(true); }}
                   data-testid="design-detail-products-edit">atur peruntukan</button>
               )}
             </>
@@ -279,8 +279,8 @@ function Summary({ d, canEdit, canAssess, canPaper, onDone, onError }) {
         )}
         <Info label="Tag">
           <div className="flex flex-wrap gap-1" data-testid="design-detail-tags">
-            {(d.tags || []).map((t) => <span key={t} className="rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[10.5px] text-[#0058CC]">{t}</span>)}
-            {!(d.tags || []).length && <span className="text-[#9A9BA3]">—</span>}
+            {(d.tags || []).map((t) => <span key={t} className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 text-kn-action">{t}</span>)}
+            {!(d.tags || []).length && <span className="text-kn-text-2">—</span>}
           </div>
         </Info>
         <Info label="Lini">{d.line_code || "semua lini"}</Info>
@@ -292,7 +292,7 @@ function Summary({ d, canEdit, canAssess, canPaper, onDone, onError }) {
 function Info({ label, children }) {
   return (
     <div>
-      <p className="mb-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
+      <p className="mb-1 text-fs-12 font-bold text-kn-text-2">{label}</p>
       <div>{children}</div>
     </div>
   );

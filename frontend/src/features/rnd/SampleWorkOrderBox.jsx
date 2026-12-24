@@ -29,11 +29,11 @@ export default function SampleWorkOrderBox({ sample, onOpenSample, onSendBatch, 
   return (
     <div className="grid gap-2">
       {parts.length > 0 && (
-        <div className="rounded-lg border border-[#EFF0F2] p-2.5" data-testid="sample-work-orders">
-          <p className="mb-1 flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><FileText size={11} /> Surat perintah kerja</p>
+        <div className="rounded-lg border border-kn-divider p-2.5" data-testid="sample-work-orders">
+          <p className="mb-1 flex items-center gap-1 text-fs-12 font-bold text-kn-text-2"><FileText size={11} /> Surat perintah kerja</p>
           <div className="grid gap-1">
             {parts.map((p) => (
-              <button key={p.supplier_id} type="button" className="secondary-button !h-8 justify-start text-[11px]"
+              <button key={p.supplier_id} type="button" className="secondary-button !h-8 justify-start text-fs-12"
                 data-testid={`sample-wo-print-${p.supplier_id}`} onClick={() => print(p.supplier_id)}>
                 Cetak untuk {p.supplier_name}
               </button>
@@ -42,23 +42,23 @@ export default function SampleWorkOrderBox({ sample, onOpenSample, onSendBatch, 
         </div>
       )}
       {sample.color_batch_id && (
-        <div className="rounded-lg border border-[#E5DDF3] bg-[#FAF7FF] p-2.5" data-testid="sample-color-batch">
-          <p className="mb-1 flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">
+        <div className="rounded-lg border border-kn-divider bg-kn-special-soft p-2.5" data-testid="sample-color-batch">
+          <p className="mb-1 flex items-center gap-1 text-fs-12 font-bold text-kn-action">
             <Layers size={11} /> Labdip multi-warna · warna {sample.color_batch_index} dari {sample.color_batch_size}
           </p>
           <div className="grid gap-1">
             {siblings.map((s) => (
               <button key={s.id} type="button" disabled={s.id === sample.id} data-testid={`sample-batch-${s.id}`}
                 onClick={() => onOpenSample?.(s.id)}
-                className={`flex items-center gap-2 rounded px-2 py-1 text-left text-[11px] ${s.id === sample.id ? "bg-white font-bold" : "hover:bg-white"}`}>
-                <span className="inline-block h-3 w-3 shrink-0 rounded-full border border-[#D9D9DE]" style={{ background: s.color_target?.hex || "#fff" }} />
+                className={`flex items-center gap-2 rounded px-2 py-1 text-left text-fs-12 ${s.id === sample.id ? "bg-white font-bold" : "hover:bg-white"}`}>
+                <span className="inline-block h-3 w-3 shrink-0 rounded-full border border-kn-divider" style={{ background: s.color_target?.hex || "#fff" }} />
                 <span className="min-w-0 flex-1 truncate">{s.number} · {s.color_target?.name || "—"}{s.color_target?.pantone_code ? ` · ${s.color_target.pantone_code}` : ""}</span>
-                <span className="text-[10px] text-[#6B6B73]">{s.status === "decided" ? `pemenang: ${s.decision?.supplier_name || "—"}` : s.status}</span>
+                <span className="text-fs-12 text-kn-text-2">{s.status === "decided" ? `pemenang: ${s.decision?.supplier_name || "—"}` : s.status}</span>
               </button>
             ))}
           </div>
           {canSubmit && onSendBatch && siblings.some((s) => ["draft", "sent", "in_progress"].includes(s.status)) && (
-            <button type="button" className="secondary-button mt-1.5 !h-8 w-full text-[11px]" data-testid="sample-batch-send" onClick={onSendBatch}>
+            <button type="button" className="secondary-button mt-1.5 !h-8 w-full text-fs-12" data-testid="sample-batch-send" onClick={onSendBatch}>
               Kirim SEMUA warna ke supplier
             </button>
           )}

@@ -31,13 +31,13 @@ const listOf = (d) => (Array.isArray(d) ? d : (d?.items || []));
 
 function Section({ icon: Icon, step, title, hint, children, testId }) {
   return (
-    <section data-testid={testId} className="rounded-xl border border-[#EFF0F2] bg-[#FAFBFC] p-3">
+    <section data-testid={testId} className="rounded-xl border border-kn-divider bg-kn-neutral-soft p-3">
       <div className="mb-2.5 flex items-center gap-2">
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0058CC] text-[10.5px] font-bold text-white">{step}</span>
-        <Icon size={13} className="text-[#0058CC]" />
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-kn-action text-fs-12 font-bold text-white">{step}</span>
+        <Icon size={13} className="text-kn-action" />
         <div>
-          <p className="text-[12px] font-bold text-[#1C1C1E]">{title}</p>
-          {hint && <p className="text-[10.5px] text-[#8E8E93]">{hint}</p>}
+          <p className="text-fs-12 font-bold text-kn-text">{title}</p>
+          {hint && <p className="text-fs-12 text-kn-text-2">{hint}</p>}
         </div>
       </div>
       {children}
@@ -138,7 +138,7 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
                   className="field" placeholder={customers === null ? "Memuat pelanggan…" : "Pilih pelanggan"} searchable />
               </label>
             ) : (
-              <p className="self-end pb-2 text-[10.5px] text-[#8E8E93]">
+              <p className="self-end pb-2 text-fs-12 text-kn-text-2">
                 Pilih “Dari pesanan pelanggan” untuk menautkan permintaan ke SO — pelanggan & nomor pesanan ikut otomatis.
               </p>
             )}
@@ -166,7 +166,7 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
                 placeholder="mis. Motif batik pesisir untuk katalog lebaran — 3 alternatif warna, repeat ±32 cm."
                 value={form.brief} onChange={(e) => set({ brief: e.target.value })} />
               {/* Audit UI 24 Okt (047) — merah hanya bila brief sudah diketik tapi masih terlalu pendek. */}
-              <span className={`mt-0.5 block text-right text-[11px] ${briefOk || !(form.brief || "").trim() ? "text-[#8E8E93]" : "text-[#A8221A]"}`}>
+              <span className={`mt-0.5 block text-right text-fs-12 ${briefOk || !(form.brief || "").trim() ? "text-kn-text-2" : "text-kn-danger-text"}`}>
                 {briefOk ? `${form.brief.trim().length} karakter` : "minimal satu kalimat (≥ 5 karakter)"}
               </span>
             </label>
@@ -178,9 +178,9 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
               {colors.length > 0 && (
                 <div data-testid="dsr-color-chips" className="mt-1.5 flex flex-wrap gap-1.5">
                   {colors.map((c) => (
-                    <span key={c.code} className="inline-flex items-center gap-1 rounded-full border border-[#EFF0F2] bg-white px-2 py-0.5 text-[10.5px]">
+                    <span key={c.code} className="inline-flex items-center gap-1 rounded-full border border-kn-divider bg-white px-2 py-0.5 text-fs-12">
                       <ColorChip hex={c.hex} size={12} /> {c.code} · {c.name}
-                      <button type="button" className="text-[#9A9BA3]" data-testid={`dsr-color-remove-${c.code}`}
+                      <button type="button" className="text-kn-text-2" data-testid={`dsr-color-remove-${c.code}`}
                         onClick={() => setColors((prev) => prev.filter((p) => p.code !== c.code))}>×</button>
                     </span>
                   ))}
@@ -191,7 +191,7 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
               <ReferenceGallery testId="dsr-create-refs" localFiles={refs} canEdit
                 onPick={(list) => setRefs((p) => p.concat(list.filter((f) => f.type.startsWith("image/"))))}
                 onRemove={(_, i) => setRefs((p) => p.filter((__, j) => j !== i))} />
-              <p className="mt-1 text-[10px] text-[#8E8E93]">Gambar ikut otomatis ke tab <b>Referensi</b> pada desain yang dibuat desainer dari permintaan ini.</p>
+              <p className="mt-1 text-fs-12 text-kn-text-2">Gambar ikut otomatis ke tab <b>Referensi</b> pada desain yang dibuat desainer dari permintaan ini.</p>
             </div>
           </div>
         </Section>

@@ -28,20 +28,24 @@ export const SPEC_STATUS_META = {
 
 export const SAMPLE_STATUS_META = {
   draft: { label: "Draf", cls: "pill-muted" },
-  sent: { label: "Terkirim ke supplier", cls: "pill-info" },
-  in_progress: { label: "Dikerjakan", cls: "pill-warning" },
+  sent: { label: "Terkirim ke pemasok", cls: "pill-info" },
+  in_progress: { label: "Dikerjakan", cls: "pill-info" },
   assessed: { label: "Ada yang ACC", cls: "pill-success" },
-  pending_pic: { label: "Gagal — menunggu PIC", cls: "pill-danger" },
+  pending_pic: { label: "Gagal, menunggu PIC", cls: "pill-danger" },
   decided: { label: "Pemenang dipilih", cls: "pill-success" },
-  cancelled: { label: "Dibatalkan", cls: "pill-danger" },
+  cancelled: { label: "Dibatalkan", cls: "pill-muted" },
 };
+
+/** Kelas pil lama → nada lencana baku (`StatusBadge`). "Dibatalkan" bukan bahaya: tidak perlu tindakan. */
+const NADA_PIL = { "pill-muted": "neutral", "pill-info": "info", "pill-warning": "warning", "pill-success": "success", "pill-danger": "danger" };
+export const nadaPil = (cls) => NADA_PIL[cls] || "neutral";
 
 /** L03 LN-034 — label status sadar uji ulang: hasil teknis bukan "pemenang dipilih". */
 export function sampleStatusMeta(s) {
   const r = s?.decision?.result;
   if (s?.status === "decided" && s?.purpose === "revalidation" && r) {
     if (r === "pass") return { label: "Lulus uji ulang", cls: "pill-success" };
-    return { label: s.decision?.override ? "Gagal — override PIC" : "Gagal — diputus PIC", cls: "pill-danger" };
+    return { label: s.decision?.override ? "Gagal, diluluskan PIC" : "Gagal, diputus PIC", cls: "pill-danger" };
   }
   return SAMPLE_STATUS_META[s?.status] || SAMPLE_STATUS_META.draft;
 }

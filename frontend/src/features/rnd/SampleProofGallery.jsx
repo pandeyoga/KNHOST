@@ -37,14 +37,14 @@ export default function SampleProofGallery({ sample, code }) {
   const openFile = (fileId) => setOpenIdx(all.findIndex((x) => x.a.id === fileId));
 
   return (
-    <div className="rounded-lg border border-[#EFF0F2]" data-testid={`sample-proof-gallery-${code}`}>
-      <p className="flex items-center gap-1.5 border-b border-[#EFF0F2] bg-[#FAFBFC] px-3 py-1.5 text-[10.5px] font-bold uppercase text-[#8E8E93]">
+    <div className="rounded-lg border border-kn-divider" data-testid={`sample-proof-gallery-${code}`}>
+      <p className="flex items-center gap-1.5 border-b border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
         <Images size={12} /> Galeri bukti · {all.length} berkas
       </p>
       {all.length === 0 ? (
-        <p className="px-3 py-3 text-[11px] text-[#8E8E93]" data-testid={`sample-proof-empty-${code}`}>Belum ada foto bukti untuk jenis ini — unggah dari round yang sedang terbuka.</p>
+        <p className="px-3 py-3 text-fs-12 text-kn-text-2" data-testid={`sample-proof-empty-${code}`}>Belum ada foto bukti untuk jenis ini — unggah dari round yang sedang terbuka.</p>
       ) : (
-        <div className="grid gap-px bg-[#EFF0F2]" style={{ gridTemplateColumns: `repeat(${Math.min(cols.length, 4)}, minmax(0, 1fr))` }}>
+        <div className="grid gap-px bg-kn-neutral-soft" style={{ gridTemplateColumns: `repeat(${Math.min(cols.length, 4)}, minmax(0, 1fr))` }}>
           {cols.map(({ p, rounds, items }) => {
             const best = rounds.reduce((a, r) => (r.score != null ? Math.max(a ?? 0, Number(r.score)) : a), null);
             const last = rounds[rounds.length - 1] || {};
@@ -52,11 +52,11 @@ export default function SampleProofGallery({ sample, code }) {
             return (
               <div key={p.supplier_id} className="bg-white p-2.5" data-testid={`sample-proof-col-${code}-${p.supplier_id}`}>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <p className="truncate text-[11.5px] font-bold text-[#1C1C1E]">{p.supplier_name}</p>
-                  <span className="shrink-0 text-[10px] font-semibold" style={{ color: rm.tone }}>{rm.label}{best != null ? ` · ${best}` : ""}</span>
+                  <p className="truncate text-fs-12 font-bold text-kn-text">{p.supplier_name}</p>
+                  <span className="shrink-0 text-fs-12 font-semibold" style={{ color: rm.tone }}>{rm.label}{best != null ? ` · ${best}` : ""}</span>
                 </div>
                 {items.length === 0 ? (
-                  <p className="rounded-md border border-dashed border-[#E5E5EA] px-2 py-4 text-center text-[10.5px] text-[#9A9BA3]">belum ada bukti</p>
+                  <p className="rounded-md border border-dashed border-kn-divider px-2 py-4 text-center text-fs-12 text-kn-text-2">belum ada bukti</p>
                 ) : (
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-1.5">
                     {items.map((it) => {
@@ -64,9 +64,9 @@ export default function SampleProofGallery({ sample, code }) {
                       return (
                         <button key={it.a.id} type="button" onClick={() => openFile(it.a.id)} title={`Round ${it.round.round_no} · ${it.a.filename}`}
                           data-testid={`sample-proof-thumb-${it.a.id}`}
-                          className="group relative aspect-square overflow-hidden rounded-md border border-[#EFF0F2] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md">
+                          className="group relative aspect-square overflow-hidden rounded-md border border-kn-divider transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md">
                           <ProofImage url={it.url} attachment={it.a} alt={it.a.filename} className="h-full w-full" />
-                          <span className="absolute left-1 top-1 rounded bg-black/60 px-1 text-[9px] font-bold text-white">R{it.round.round_no}</span>
+                          <span className="absolute left-1 top-1 rounded bg-black/60 px-1 text-fs-12 font-bold text-white">R{it.round.round_no}</span>
                           <span className="absolute bottom-1 right-1 h-2 w-2 rounded-full ring-2 ring-white" style={{ background: irm.tone }} />
                         </button>
                       );

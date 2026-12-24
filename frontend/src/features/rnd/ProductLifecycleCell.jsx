@@ -43,7 +43,7 @@ export default function ProductLifecycleCell({ product, canManage, onPatch, onDo
         {life.label}
       </span>
       {!life.sellable && canManage && (
-        <button className="secondary-button !px-1.5 !py-0.5 text-[10px]" disabled={busy}
+        <button className="secondary-button !px-1.5 !py-0.5 text-fs-12" disabled={busy}
           data-testid={`product-release-${product?.id}`} onClick={release}
           title={product?.spec_id
             ? "Rilis lewat spesifikasi R&D asalnya (berjejak)"
@@ -52,7 +52,7 @@ export default function ProductLifecycleCell({ product, canManage, onPatch, onDo
         </button>
       )}
       {err && (
-        <span className="text-[10px] font-semibold text-[#C0392B]"
+        <span className="text-fs-12 font-semibold text-kn-danger-text"
           data-testid={`product-release-error-${product?.id}`}>{err}</span>
       )}
     </span>

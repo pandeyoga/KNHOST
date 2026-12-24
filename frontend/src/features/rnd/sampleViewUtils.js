@@ -64,11 +64,15 @@ export function matchSampleSearch(s, term) {
     .some((v) => String(v || "").toLowerCase().includes(t));
 }
 
-/** Saringan dasar semua mode: status (chip), revisi minimal, teks. Galeri: "Semua" tanpa yang batal (perilaku lama). */
+/** Kunci saringan "Ronde terlambat" (bukan status dokumen: ada ronde yang lewat tenggat dan belum dinilai). */
+export const TERLAMBAT = "terlambat";
+
+/** Saringan dasar semua mode: status (atau `TERLAMBAT`), revisi minimal, teks. Galeri: "Semua" tanpa yang batal (perilaku lama). */
 export function filterSamples(rows, { status = "", minRevision = "", q = "", gallery = false } = {}) {
   const minRev = Number(minRevision) || 0;
   return (rows || []).filter((s) => {
-    if (status) { if (s.status !== status) return false; } else if (gallery && s.status === "cancelled") return false;
+    if (status === TERLAMBAT) { if (s.status === "cancelled" || !(s.rounds || []).some((r) => r.overdue)) return false; }
+    else if (status) { if (s.status !== status) return false; } else if (gallery && s.status === "cancelled") return false;
     if (minRev && sampleRevisionCount(s) < minRev) return false;
     return matchSampleSearch(s, q);
   });
@@ -76,7 +80,7 @@ export function filterSamples(rows, { status = "", minRevision = "", q = "", gal
 
 /** Hitungan per chip status — dari SELURUH baris termuat (bukan halaman/tab aktif; pelajaran G5-44). */
 export function statusCounts(rows, { gallery = false } = {}) {
-  const c = { "": 0 };
+  const c = { "": 0, [TERLAMBAT]: filterSamples(rows, { status: TERLAMBAT }).length };
   (rows || []).forEach((s) => {
     c[s.status] = (c[s.status] || 0) + 1;
     if (!gallery || s.status !== "cancelled") c[""] += 1;

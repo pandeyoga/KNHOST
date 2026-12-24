@@ -140,8 +140,8 @@ test("D-24b: alias rnd-labdip (preset gallery+labdip+all) → Sample R&D mode Ga
   expect(q("rnd-samples-kpi-total").textContent).toBe("2");
   expect(q("sample-type-card-1")).toBeTruthy();
   expect(q("sample-type-card-3")).toBeNull();
-  // Tombol buat = "Buat Permintaan" (jenis dikunci dari chip), bukan "Sample Labdip Baru"
-  expect(q("rnd-sample-create-button").textContent).toContain("Buat Permintaan");
+  // Tombol buat = "Buat permintaan" (jenis dikunci dari chip), bukan "Sample Labdip Baru"
+  expect(q("rnd-sample-create-button").textContent).toContain("Buat permintaan");
 });
 
 test("D-24b: Papan bawaan menu Produk Baru — tujuan dari menu, tanpa chip tujuan, status = FilterChips berhitungan", async () => {

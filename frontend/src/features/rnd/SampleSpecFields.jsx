@@ -59,7 +59,7 @@ export function specProblems({ sp, catalog, f, sampleTypes, types, colorTargets 
 function L({ label, children, span }) {
   return (
     <label className={`block ${span ? "sm:col-span-2" : ""}`}>
-      <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>{children}
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>{children}
     </label>
   );
 }
@@ -73,11 +73,11 @@ export default function SampleSpecFields({ sp, setSp, catalog, setCatalog, f, se
 
   return (
     <div className={`grid gap-3 ${locked ? "pointer-events-none opacity-60" : ""}`} data-testid={`${testPrefix}-fields`}>
-      <div className="rounded-lg border border-[#EFF0F2] bg-white p-2.5">
-        <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Induk produk &amp; kombinasi varian</p>
+      <div className="rounded-lg border border-kn-divider bg-white p-2.5">
+        <p className="mb-1.5 text-fs-12 font-bold text-kn-text-2">Induk produk &amp; kombinasi varian</p>
         <SpecVariantFields onChange={setCatalog} onInherit={(patch) => setSp((p) => ({ ...p, ...patch }))} {...(catalogExtras || {})} />
-        {catalog.invalid && <p className="mt-1 text-[11px] text-[#A8221A]" data-testid={`${testPrefix}-combination-error`}>{catalog.invalid}</p>}
-        <p className="mt-1 text-[10px] text-[#8E8E93]">Pilih induk → SKU lahir sebagai <b>varian</b> induk itu saat ACC (kode dari induk artikel). Induk wajib dipilih sebelum ACC.</p>
+        {catalog.invalid && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`${testPrefix}-combination-error`}>{catalog.invalid}</p>}
+        <p className="mt-1 text-fs-12 text-kn-text-2">Pilih induk → SKU lahir sebagai <b>varian</b> induk itu saat ACC (kode dari induk artikel). Induk wajib dipilih sebelum ACC.</p>
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -91,8 +91,8 @@ export default function SampleSpecFields({ sp, setSp, catalog, setCatalog, f, se
       </div>
 
       {isLabdip && (
-        <div className="rounded-lg border border-[#EFF0F2] bg-white p-2.5" data-testid={`${testPrefix}-labdip`}>
-          <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Warna target labdip</p>
+        <div className="rounded-lg border border-kn-divider bg-white p-2.5" data-testid={`${testPrefix}-labdip`}>
+          <p className="mb-1.5 text-fs-12 font-bold text-kn-text-2">Warna target labdip</p>
           {setColorTargets ? (
             <ColorTargetsEditor value={colorTargets || []} onChange={setColorTargets} colors={colors} max={maxColors} />
           ) : (
@@ -106,8 +106,8 @@ export default function SampleSpecFields({ sp, setSp, catalog, setCatalog, f, se
       )}
       {/* UAT 24 Okt (P4.5) — desain & kain dasar hanya untuk proofing/printing (labdip saja → tanpa desain). */}
       {needDesign && (
-        <div className="rounded-lg border border-[#EFF0F2] bg-white p-2.5" data-testid={`${testPrefix}-proofing`}>
-          <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Desain / pattern &amp; kain dasar (proofing)</p>
+        <div className="rounded-lg border border-kn-divider bg-white p-2.5" data-testid={`${testPrefix}-proofing`}>
+          <p className="mb-1.5 text-fs-12 font-bold text-kn-text-2">Desain / pattern &amp; kain dasar (proofing)</p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <L label="Desain / pattern * (ACC)">
               <KNSelect data-testid="sample-design" className="field" value={f.design_id} searchable
@@ -126,8 +126,8 @@ export default function SampleSpecFields({ sp, setSp, catalog, setCatalog, f, se
       )}
 
       {isHandfeel && (
-        <div className="rounded-lg border border-[#EFF0F2] bg-white p-2.5" data-testid={`${testPrefix}-handfeel`}>
-          <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Konstruksi kain (handfeel)</p>
+        <div className="rounded-lg border border-kn-divider bg-white p-2.5" data-testid={`${testPrefix}-handfeel`}>
+          <p className="mb-1.5 text-fs-12 font-bold text-kn-text-2">Konstruksi kain (handfeel)</p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             <L label="Nomor benang"><input className="field" data-testid={`${testPrefix}-yarn`} value={sp.yarn_count} onChange={(e) => setSpec("yarn_count", e.target.value)} placeholder="30s / 40s" /></L>
             <L label="Sistem benang">

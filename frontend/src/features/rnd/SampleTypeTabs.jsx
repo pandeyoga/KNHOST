@@ -23,15 +23,15 @@ function TypeCompare({ sample, code }) {
   }).filter(Boolean);
   if (rows.length < 2) return null;
   return (
-    <div className="rounded-lg border border-[#EFF0F2]" data-testid={`sample-compare-type-${code}`}>
-      <p className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-3 py-1.5 text-[10.5px] font-bold uppercase text-[#8E8E93]">Perbandingan supplier</p>
-      <div className="grid grid-cols-[1.4fr_70px_90px_1fr_110px] px-3 py-1 text-[9.5px] font-bold uppercase text-[#8E8E93]">
+    <div className="rounded-lg border border-kn-divider" data-testid={`sample-compare-type-${code}`}>
+      <p className="border-b border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">Perbandingan supplier</p>
+      <div className="grid grid-cols-[1.4fr_70px_90px_1fr_110px] px-3 py-1 text-fs-12 font-bold text-kn-text-2">
         <span>Supplier</span><span>Ronde</span><span>Skor terbaik</span><span>Hasil terakhir</span><span className="text-right">Biaya</span>
       </div>
-      <div className="divide-y divide-[#F4F5F7]">
+      <div className="divide-y divide-kn-divider">
         {rows.map(({ p, rs, rm, cost, best }) => (
           <div key={p.supplier_id} data-testid={`sample-compare-row-${code}-${p.supplier_id}`}
-            className="grid grid-cols-[1.4fr_70px_90px_1fr_110px] items-center px-3 py-1.5 text-[11.5px]">
+            className="grid grid-cols-[1.4fr_70px_90px_1fr_110px] items-center px-3 py-1.5 text-fs-12">
             <span className="truncate font-semibold">{p.supplier_name}</span>
             <span className="tabular-nums">{rs.length}</span>
             <span className="tabular-nums font-bold">{best == null ? "—" : best}</span>
@@ -69,7 +69,7 @@ export default function SampleTypeTabs({ sample, types, measurements, busy, load
 
   return (
     <div className="section-card !p-0 overflow-hidden" data-testid="sample-type-tabs">
-      <div className="flex flex-wrap items-end gap-1 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2 pt-2" role="tablist">
+      <div className="flex flex-wrap items-end gap-1 border-b border-kn-divider bg-kn-neutral-soft px-2 pt-2" role="tablist">
         {tabs.map((code) => {
           const on = code === active;
           const has = onSample.includes(code);
@@ -77,17 +77,17 @@ export default function SampleTypeTabs({ sample, types, measurements, busy, load
           return (
             <button key={code} type="button" role="tab" aria-selected={on} data-testid={`sample-tab-${code}`}
               onClick={() => setActive(code)}
-              className={`-mb-px flex items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-[11.5px] font-semibold transition-[background-color,color] ${on
-                ? "border-[#EFF0F2] bg-white" : "border-transparent hover:bg-white/70"} ${has ? "" : "opacity-60"}`}
+              className={`-mb-px flex items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-fs-12 font-semibold transition-[background-color,color] ${on
+                ? "border-kn-divider bg-white" : "border-transparent hover:bg-white/70"} ${has ? "" : "opacity-60"}`}
               style={{ color: on ? t.fg : "#6B6B73" }}>
               <span className="inline-block h-2 w-2 rounded-full" style={{ background: has ? t.fg : "#D1D1D6" }} />
               {typeLabel(code, types).split(" (")[0]}
               {has && (
-                <span className="rounded-full bg-[#F2F2F5] px-1.5 text-[9.5px] tabular-nums text-[#6B6B73]" data-testid={`sample-tab-count-${code}`}>
+                <span className="rounded-full bg-kn-neutral-soft px-1.5 text-fs-12 tabular-nums text-kn-text-2" data-testid={`sample-tab-count-${code}`}>
                   {countOf(code)} ronde{accOf(code) ? " · ACC" : ""}
                 </span>
               )}
-              {!has && <span className="text-[9.5px] font-normal text-[#9A9BA3]">tidak diminta</span>}
+              {!has && <span className="text-fs-12 font-normal text-kn-text-2">tidak diminta</span>}
             </button>
           );
         })}
@@ -95,15 +95,15 @@ export default function SampleTypeTabs({ sample, types, measurements, busy, load
 
       <div className="grid gap-2.5 p-3" data-testid={`sample-tab-panel-${active}`}>
         {meta.notes && (
-          <p className="rounded-lg px-3 py-2 text-[11px]" style={{ background: tone.bg, color: tone.fg }} data-testid="sample-tab-notes">
+          <p className="rounded-lg px-3 py-2 text-fs-12" style={{ background: tone.bg, color: tone.fg }} data-testid="sample-tab-notes">
             {cleanRndNote(meta.notes)}
             {(meta.measurement_fields || []).length > 0 && <> Hasil ukur: <b>{meta.measurement_fields.map((f) => measurementMeta(f, measurements).label).join(", ")}</b>.</>}
           </p>
         )}
         {!requested ? (
-          <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#D9D9DE] px-3 py-8 text-center" data-testid={`sample-tab-empty-${active}`}>
-            <p className="text-[12px] font-semibold text-[#1C1C1E]">{typeLabel(active, types)} tidak termasuk dalam permintaan ini</p>
-            <p className="max-w-sm text-[11px] text-[#8E8E93]">Setiap jenis punya rangkaian ronde & kuota revisi sendiri. Tambahkan bila supplier juga harus mengerjakan jenis ini.</p>
+          <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-kn-divider px-3 py-8 text-center" data-testid={`sample-tab-empty-${active}`}>
+            <p className="text-fs-12 font-semibold text-kn-text">{typeLabel(active, types)} tidak termasuk dalam permintaan ini</p>
+            <p className="max-w-sm text-fs-12 text-kn-text-2">Setiap jenis punya rangkaian ronde & kuota revisi sendiri. Tambahkan bila supplier juga harus mengerjakan jenis ini.</p>
             {canAddType && (
               <button type="button" className="secondary-button" disabled={busy} data-testid={`sample-tab-add-${active}`}
                 onClick={() => onAddType?.(active)}>

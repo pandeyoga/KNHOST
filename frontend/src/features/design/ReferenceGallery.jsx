@@ -21,9 +21,9 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
   return (
     <div data-testid={testId}>
       <div className="mb-1.5 flex items-center justify-between">
-        <p className="text-[10.5px] text-[#6B6B73]"><b>Gambar referensi</b> · inspirasi / acuan untuk desainer · {total} gambar</p>
+        <p className="text-fs-12 text-kn-text-2"><b>Gambar referensi</b> · inspirasi / acuan untuk desainer · {total} gambar</p>
         {canEdit && (
-          <label className={`secondary-button cursor-pointer !py-1 text-[11px] ${busy ? "pointer-events-none opacity-60" : ""}`} data-testid={`${testId}-upload-label`}>
+          <label className={`secondary-button cursor-pointer !py-1 text-fs-12 ${busy ? "pointer-events-none opacity-60" : ""}`} data-testid={`${testId}-upload-label`}>
             <Upload size={12} /> Tambah gambar
             <input type="file" className="hidden" accept="image/*" multiple data-testid={`${testId}-upload`}
               onChange={(e) => { onPick?.(Array.from(e.target.files || [])); e.target.value = ""; }} />
@@ -32,13 +32,13 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
       </div>
       {view >= 0 && <MediaLightbox items={items} index={view} onClose={() => setView(-1)} testId={`${testId}-lightbox`} />}
       {total === 0 ? (
-        <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-[#D9D9DE] text-[10.5px] text-[#9A9BA3]" data-testid={`${testId}-empty`}>
+        <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-kn-divider text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>
           <ImageIcon size={16} className="mb-0.5" /> belum ada gambar referensi
         </div>
       ) : (
         <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
           {files.map((f) => (
-            <figure key={f.id} className="group relative aspect-square overflow-hidden rounded-lg border border-[#E5E5EA] bg-[#F5F5F7]" data-testid={`${testId}-item-${f.id}`}>
+            <figure key={f.id} className="group relative aspect-square overflow-hidden rounded-lg border border-kn-divider bg-kn-neutral-soft" data-testid={`${testId}-item-${f.id}`}>
               {/* UAT 24 Okt (P17) — dimuat lewat axios (header badan usaha) + lightbox; dulu <img src> polos (403 di PT lain).
                   Audit UI tahap 2 (G5-05): gagal muat → ikon + teks "Gambar tidak dapat dimuat" (dulu kotak abu kosong). */}
               {/* G1-A — referensi pesanan khusus boleh PDF: tampil sebagai berkas + namanya (dulu "Gambar tidak dapat dimuat"). */}
@@ -54,7 +54,7 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
                 </>
               )}
               {canEdit && (
-                <button type="button" className="absolute right-1 top-1 hidden rounded bg-white/90 p-1 text-red-500 shadow group-hover:block"
+                <button type="button" className="absolute right-1 top-1 hidden rounded bg-white/90 p-1 text-kn-danger-text shadow group-hover:block"
                   data-testid={`${testId}-delete-${f.id}`} title="Hapus" onClick={() => onRemove?.(f)}>
                   <Trash2 size={11} />
                 </button>
@@ -62,11 +62,11 @@ export default function ReferenceGallery({ requestId, files = [], localFiles = [
             </figure>
           ))}
           {previews.map((p, i) => (
-            <figure key={p.url} className="group relative aspect-square overflow-hidden rounded-lg border border-dashed border-[#C9B3DB] bg-[#FBF7FE]" data-testid={`${testId}-local-${i}`}>
+            <figure key={p.url} className="group relative aspect-square overflow-hidden rounded-lg border border-dashed border-kn-divider bg-kn-special-soft" data-testid={`${testId}-local-${i}`}>
               <img src={p.url} alt={p.file.name} className="h-full w-full object-cover" />
-              <span className="absolute bottom-1 left-1 rounded bg-white/90 px-1 text-[8.5px] font-bold text-[#0058CC]">baru</span>
+              <span className="absolute bottom-1 left-1 rounded bg-white/90 px-1 text-fs-12 font-bold text-kn-action">baru</span>
               {canEdit && (
-                <button type="button" className="absolute right-1 top-1 hidden rounded bg-white/90 p-1 text-red-500 shadow group-hover:block"
+                <button type="button" className="absolute right-1 top-1 hidden rounded bg-white/90 p-1 text-kn-danger-text shadow group-hover:block"
                   data-testid={`${testId}-local-remove-${i}`} title="Buang" onClick={() => onRemove?.(null, i)}>
                   <Trash2 size={11} />
                 </button>

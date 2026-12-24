@@ -18,8 +18,8 @@ export default function RoundsProgress({ design }) {
   }));
   const trailing = finalState && (
     <div className={`min-w-[150px] rounded-lg border px-2.5 py-1.5 ${ROUND_RESULT_STYLE[finalState].cls}`} data-testid="design-round-final">
-      <p className="flex items-center gap-1 text-[10.5px] font-bold"><FileImage size={11} /> Final</p>
-      <p className="text-[9.5px] opacity-90">
+      <p className="flex items-center gap-1 text-fs-12 font-bold"><FileImage size={11} /> Final</p>
+      <p className="text-fs-12 opacity-90">
         {fin.mockup_files}/1 mockup · {fin.source_files ?? 0}/1 file asli
         {design.status === "active" ? " · Aktif" : design.status === "final_submitted" ? " · diserahkan" : fin.complete ? " · siap serah" : ""}
       </p>

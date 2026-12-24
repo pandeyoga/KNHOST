@@ -195,7 +195,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
       )}>
       <div className="space-y-3">
         {!editing && (
-          <p className="rounded-lg bg-[#F2F7FF] px-3 py-2 text-[11.5px] text-[#004099]">
+          <p className="rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
             Produk baru <b>tidak langsung bisa dijual</b>. Setelah spesifikasi disetujui,
             produk lahir dengan tahap <b>“Disetujui”</b>; barang baru boleh dipesan/dijual
             setelah <b>dirilis ke produksi</b>.
@@ -208,15 +208,15 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
             placeholder="mis. Katun Premium 135gsm warna khusus pelanggan" />
         </Field>
         {editing ? (
-          <div className="rounded-md border border-blue-100 bg-blue-50/40 p-3 text-[11.5px]" data-testid="spec-edit-variant">
-            <p><span className="text-[#6B6B73]">Induk produk:</span> <b>{templateName || (spec.template_id ? "induk terpilih" : "— belum dipilih (wajib sebelum ACC; kode produk dibuat dari induk)")}</b></p>
-            <p><span className="text-[#6B6B73]">Kombinasi varian:</span> <b>{variantText(spec.variant_attrs) || "—"}</b></p>
-            <p className="mt-1 text-[10.5px] text-[#6B6B73]">Induk & kombinasi varian tidak diubah dari sini — buat spesifikasi baru bila targetnya berbeda.{lockLinks ? " Warna & desain mengikuti permintaan sample ini." : ""}</p>
+          <div className="rounded-md border border-kn-action bg-blue-50/40 p-3 text-fs-12" data-testid="spec-edit-variant">
+            <p><span className="text-kn-text-2">Induk produk:</span> <b>{templateName || (spec.template_id ? "induk terpilih" : "— belum dipilih (wajib sebelum ACC; kode produk dibuat dari induk)")}</b></p>
+            <p><span className="text-kn-text-2">Kombinasi varian:</span> <b>{variantText(spec.variant_attrs) || "—"}</b></p>
+            <p className="mt-1 text-fs-12 text-kn-text-2">Induk & kombinasi varian tidak diubah dari sini — buat spesifikasi baru bila targetnya berbeda.{lockLinks ? " Warna & desain mengikuti permintaan sample ini." : ""}</p>
           </div>
         ) : (
           <>
             <SpecVariantFields initial={initial} onChange={setCatalog} onInherit={(patch) => setF((prev) => ({ ...prev, ...patch }))} />
-            {catalog.invalid && <p data-testid="spec-combination-error" className="text-xs text-red-700">{catalog.invalid}</p>}
+            {catalog.invalid && <p data-testid="spec-combination-error" className="text-xs text-kn-danger-text">{catalog.invalid}</p>}
           </>
         )}
 
@@ -225,7 +225,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
             <KNSelect data-testid="spec-sample-type" className="field" value={f.sample_type_hint}
               options={typeOpts} onValueChange={(v) => set("sample_type_hint", v)} />
             {hintRequiresDesign && (
-              <span className="mt-0.5 block text-[10px] text-[#B26A00]"
+              <span className="mt-0.5 block text-fs-12 text-kn-warning-text"
                 data-testid="spec-sample-type-needs-design">
                 Jenis <b>{typeLabel(f.sample_type_hint, types)}</b> menuntut kode desain
                 — pilih desain/pattern di bawah.
@@ -243,7 +243,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
         </div>
 
         <div className="block">
-          <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">Kain dasar dari master data (mis. kain polos woven yang menjadi bahan labdip/printing)</span>
+          <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Kain dasar dari master data (mis. kain polos woven yang menjadi bahan labdip/printing)</span>
           <BaseFabricPicker testId="spec-base-fabric" value={f.base_fabric_template_id} valueName={f.base_fabric_name}
             onChange={(tpl) => setF((prev) => ({
               ...prev, base_fabric_template_id: tpl?.id || "", base_fabric_name: tpl?.name || "",
@@ -254,15 +254,15 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
               } : {}),
             }))} />
           {f.base_fabric_template_id && (
-            <span className="mt-0.5 block text-[10px] text-[#0058CC]" data-testid="spec-base-fabric-hint">
+            <span className="mt-0.5 block text-fs-12 text-kn-action" data-testid="spec-base-fabric-hint">
               Jenis kain, gramasi & lebar yang masih kosong diisi dari kain dasar — ubah bila berbeda.
             </span>
           )}
         </div>
 
         {isYarn ? (
-          <div className="rounded-md border border-[#DCE7F7] bg-[#F7FAFF] p-2.5" data-testid="spec-yarn-fields">
-            <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]">Isian khas benang — bukan gramasi/lebar</p>
+          <div className="rounded-md border border-kn-action bg-kn-action-soft p-2.5" data-testid="spec-yarn-fields">
+            <p className="mb-2 text-fs-12 font-bold text-kn-action">Isian khas benang — bukan gramasi/lebar</p>
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
               <Field label="Nomor benang *">
                 <input className="field" data-testid="spec-yarn-count-input" value={f.yarn_count}
@@ -320,19 +320,19 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
                 ...colors.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}${c.factory_name ? ` (${c.factory_name})` : ""}`,
                   render: (
                     <span className="inline-flex min-w-0 items-center gap-2" data-testid={`spec-color-swatch-${c.id}`}>
-                      <span className="h-4 w-4 shrink-0 rounded border border-[#E5E5EA]" style={{ backgroundColor: c.hex }} />
-                      <span className="truncate">{c.code} · {c.name}{c.factory_name ? <span className="text-[#9A9BA3]"> · pabrik: {c.factory_name}</span> : null}</span>
+                      <span className="h-4 w-4 shrink-0 rounded border border-kn-divider" style={{ backgroundColor: c.hex }} />
+                      <span className="truncate">{c.code} · {c.name}{c.factory_name ? <span className="text-kn-text-2"> · pabrik: {c.factory_name}</span> : null}</span>
                     </span>) }))]}
               onValueChange={(v) => set("color_id", v)} />
             {selColor && (
-              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#3C3C43]" data-testid="spec-color-preview">
-                <span className="h-8 w-8 rounded-md border border-[#E5E5EA]" style={{ backgroundColor: selColor.hex }} />
-                <span>{selColor.code} · {selColor.name} <span className="font-mono text-[#9A9BA3]">{selColor.hex}</span></span>
+              <div className="mt-1.5 flex items-center gap-2 text-fs-12 text-kn-neutral" data-testid="spec-color-preview">
+                <span className="h-8 w-8 rounded-md border border-kn-divider" style={{ backgroundColor: selColor.hex }} />
+                <span>{selColor.code} · {selColor.name} <span className="font-mono text-kn-text-2">{selColor.hex}</span></span>
               </div>
             )}
-            {!editing && catalog.color_target && <p data-testid="spec-inherited-color" className="mt-1.5 text-xs text-[#0058CC]">Warna varian: {catalog.variant_attrs?.color || catalog.color_target.code} · {catalog.color_target.code}</p>}
+            {!editing && catalog.color_target && <p data-testid="spec-inherited-color" className="mt-1.5 text-xs text-kn-action">Warna varian: {catalog.variant_attrs?.color || catalog.color_target.code} · {catalog.color_target.code}</p>}
             {editing && !selColor && spec.color_target?.name && (
-              <p className="mt-1.5 text-[11px] text-[#3C3C43]" data-testid="spec-edit-color-current">Tersimpan: {colorText(spec.color_target)}</p>
+              <p className="mt-1.5 text-fs-12 text-kn-neutral" data-testid="spec-edit-color-current">Tersimpan: {colorText(spec.color_target)}</p>
             )}
           </Field>
           <Field label={`Desain / pattern${hintRequiresDesign ? " (wajib untuk jenis ini)" : ""}`}>
@@ -345,18 +345,18 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
                     render: (
                       <span className="inline-flex min-w-0 items-center gap-2" data-testid={`spec-design-thumb-${d.id}`}>
                         {cover
-                          ? <img src={designFileUrl(d.id, cover.id)} alt="" className="h-6 w-6 shrink-0 rounded object-cover border border-[#E5E5EA]" />
-                          : <span className="h-6 w-6 shrink-0 rounded bg-[#F5F5F7] border border-[#E5E5EA]" />}
+                          ? <img src={designFileUrl(d.id, cover.id)} alt="" className="h-6 w-6 shrink-0 rounded object-cover border border-kn-divider" />
+                          : <span className="h-6 w-6 shrink-0 rounded bg-kn-neutral-soft border border-kn-divider" />}
                         <span className="truncate">{d.code || "tanpa kode"} · {d.title} (v{d.version || 1})</span>
                       </span>) };
                 })]}
               onValueChange={(v) => set("design_id", v)} />
             {selDesign && (
-              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#3C3C43]" data-testid="spec-design-preview">
+              <div className="mt-1.5 flex items-center gap-2 text-fs-12 text-kn-neutral" data-testid="spec-design-preview">
                 {(selDesign.files || [])[0]
-                  ? <img src={designFileUrl(selDesign.id, selDesign.files[0].id)} alt={selDesign.title} className="h-14 w-14 rounded-md object-cover border border-[#E5E5EA]" />
-                  : <span className="flex h-14 w-14 items-center justify-center rounded-md bg-[#F5F5F7] text-[9px] text-[#9A9BA3]">tanpa artwork</span>}
-                <span>{selDesign.code || "tanpa kode"} · {selDesign.title} <span className="text-[#9A9BA3]">v{selDesign.version || 1}</span></span>
+                  ? <img src={designFileUrl(selDesign.id, selDesign.files[0].id)} alt={selDesign.title} className="h-14 w-14 rounded-md object-cover border border-kn-divider" />
+                  : <span className="flex h-14 w-14 items-center justify-center rounded-md bg-kn-neutral-soft text-fs-12 text-kn-text-2">tanpa artwork</span>}
+                <span>{selDesign.code || "tanpa kode"} · {selDesign.title} <span className="text-kn-text-2">v{selDesign.version || 1}</span></span>
               </div>
             )}
           </Field>
@@ -398,7 +398,7 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
 function Field({ label, children }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>
       {children}
     </label>
   );

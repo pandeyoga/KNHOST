@@ -2,21 +2,21 @@
 export function Field({ label, children, testId, wide = false }) {
   return (
     <label className={`block ${wide ? "sm:col-span-full" : ""}`} data-testid={testId}>
-      <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>
       {children}
     </label>
   );
 }
 
 const TONES = {
-  info: "bg-[#F2F7FF] text-[#004099]",
-  warn: "bg-[#FFF6E5] text-[#8C4A00]",
-  ok: "bg-[#EAF7EF] text-[#1A7A3A]",
-  danger: "bg-[#FDEDE7] text-[#C0392B]",
+  info: "bg-kn-action-soft text-kn-action",
+  warn: "bg-kn-warning-soft text-kn-warning-text",
+  ok: "bg-kn-success-soft text-kn-success-text",
+  danger: "bg-kn-danger-soft text-kn-danger-text",
 };
 
 export function Hint({ tone = "info", children, testId }) {
-  return <div className={`rounded-lg px-3 py-2 text-[11.5px] leading-relaxed ${TONES[tone] || TONES.info}`} data-testid={testId}>{children}</div>;
+  return <div className={`rounded-lg px-3 py-2 text-fs-12 leading-relaxed ${TONES[tone] || TONES.info}`} data-testid={testId}>{children}</div>;
 }
 
 /** Kaki pop-up seragam: Batal + tombol aksi utama. */

@@ -16,27 +16,27 @@ import { createDesignFromRequest, linkDesignToRequest, linkableDesigns } from ".
 export function DesignMiniCard({ d, testId }) {
   const meta = DESIGN_STATUS_META[d.status] || DESIGN_STATUS_META.draft;
   return (
-    <div data-testid={testId} className="flex items-center gap-2.5 rounded-lg border border-[#EFF0F2] bg-white p-2">
-      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md bg-[#F5F5F7]">
+    <div data-testid={testId} className="flex items-center gap-2.5 rounded-lg border border-kn-divider bg-white p-2">
+      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md bg-kn-neutral-soft">
         {d.cover_file_id
           // UAT 24 Okt (audit UI tahap 2) — G5-06: lewat DesignImage (axios + fallback); dulu <img> polos tanpa onError
           // → teks alt "Kawung Navy" tumpah di kotak sampul.
           ? <DesignImage src={designFileUrl(d.id, d.cover_file_id)} alt={d.title} compact className="h-full w-full object-cover" loading="lazy" data-testid={`${testId}-cover`} />
-          : <span className="flex h-full items-center justify-center px-1 text-center text-[9px] text-[#9A9BA3]">belum ada berkas</span>}
+          : <span className="flex h-full items-center justify-center px-1 text-center text-fs-12 text-kn-text-2">belum ada berkas</span>}
       </div>
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[11.5px] font-bold text-[#1C1C1E]">{d.code || "tanpa kode"}</span>
+          <span className="font-mono text-fs-12 font-bold text-kn-text">{d.code || "tanpa kode"}</span>
           <span className={`status-pill ${meta.cls}`}>{meta.label}</span>
         </p>
-        <p className="truncate text-[11px] text-[#3C3C43]">{d.title}</p>
-        <p className="text-[10px] text-[#8E8E93]">
+        <p className="truncate text-fs-12 text-kn-neutral">{d.title}</p>
+        <p className="text-fs-12 text-kn-text-2">
           {d.round_label} · {d.artwork_count || 0} berkas
           {d.final_score !== null && d.final_score !== undefined ? ` · nilai ACC ${fmtScore(d.final_score)}` : " · belum ACC (nilai diberikan saat ACC)"}
           {d.created_by ? ` · ${d.created_by}` : ""}
         </p>
       </div>
-      <button type="button" data-testid={`${testId}-open`} className="secondary-button !py-1 text-[10.5px]"
+      <button type="button" data-testid={`${testId}-open`} className="secondary-button !py-1 text-fs-12"
         onClick={() => openRnd({ view: "rnd-designs", designId: d.id })}>
         <ExternalLink size={11} /> Buka
       </button>
@@ -72,8 +72,8 @@ export default function LinkedDesignsPanel({ doc, canWork, onChanged, onError })
   return (
     <div className="section-card section-pad" data-testid="dsr-linked-designs">
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">Desain di Design Studio</p>
-        <span className="text-[10.5px] text-[#8E8E93]">{designs.length} tertaut</span>
+        <p className="text-fs-12 font-bold text-kn-text-2">Desain di Design Studio</p>
+        <span className="text-fs-12 text-kn-text-2">{designs.length} tertaut</span>
       </div>
 
       {designs.length > 0 ? (
@@ -81,14 +81,14 @@ export default function LinkedDesignsPanel({ doc, canWork, onChanged, onError })
           {designs.map((d) => <DesignMiniCard key={d.id} d={d} testId={`dsr-design-${d.id}`} />)}
         </div>
       ) : (
-        <p data-testid="dsr-designs-empty" className="rounded-lg bg-[#FAFBFC] px-3 py-2 text-[11px] text-[#6B6B73]">
+        <p data-testid="dsr-designs-empty" className="rounded-lg bg-kn-neutral-soft px-3 py-2 text-fs-12 text-kn-text-2">
           Belum ada desain. {canStart ? "Mulai dari sini — kode desain terbentuk otomatis dari kategori permintaan."
             : doc.status === "submitted" ? "Desainer bisa mulai setelah ditugaskan." : "Desainer yang ditugaskan akan membuatnya di Design Studio."}
         </p>
       )}
 
       {canStart && (
-        <div className="mt-3 rounded-xl border border-dashed border-[#C9B3DB] bg-[#FBF7FE] p-3" data-testid="dsr-start-work">
+        <div className="mt-3 rounded-xl border border-dashed border-kn-divider bg-kn-special-soft p-3" data-testid="dsr-start-work">
           <div className="mb-2 flex gap-1.5">
             <button type="button" data-testid="dsr-mode-create" onClick={() => setMode("create")}
               className={`status-pill ${mode === "create" ? "pill-info" : "pill-muted"}`}><Plus size={10} className="inline" /> Buat desain baru</button>
@@ -106,10 +106,10 @@ export default function LinkedDesignsPanel({ doc, canWork, onChanged, onError })
                 onClick={() => run(() => createDesignFromRequest(doc.id, title), true)}>
                 <Sparkles size={13} /> Buat & buka desain
               </button>
-              <p className="text-[10.5px] text-[#6B6B73] sm:col-span-2">
+              <p className="text-fs-12 text-kn-text-2 sm:col-span-2">
                 {hasCats
                   ? <>Kategori <b>{doc.category_name || doc.category_code}</b> · <b>{doc.design_category_name || doc.design_category_code}</b>, brief{(doc.references || []).length ? <>, dan <b>{doc.references.length} gambar referensi</b></> : ""} ikut ke desain; permintaan menjadi <b>Dikerjakan</b>. Unggah berkas lalu <b>Ajukan</b> di halaman desain — status di sini mengikuti otomatis.</>
-                  : <span className="text-[#A8221A]">Permintaan ini belum punya Kategori Pattern & Design — minta atasan melengkapinya (panel kanan) sebelum membuat desain.</span>}
+                  : <span className="text-kn-danger-text">Permintaan ini belum punya Kategori Pattern & Design — minta atasan melengkapinya (panel kanan) sebelum membuat desain.</span>}
               </p>
             </div>
           ) : (

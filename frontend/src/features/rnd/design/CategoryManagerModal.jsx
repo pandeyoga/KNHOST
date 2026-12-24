@@ -52,7 +52,7 @@ export default function CategoryManagerModal({ designType = "pattern", onClose }
         <PageTabs testId="category-type-tabs" value={type} onChange={(k) => { setType(k); setErr(""); }} tabs={TYPES}
           ariaLabel="Jenis kategori" className="!mb-0" />
         <div className="flex flex-wrap gap-2">
-          <input className="field !w-24 uppercase" placeholder="KODE" value={code} maxLength={6} data-testid="category-code-input"
+          <input className="field !w-24" placeholder="KODE" value={code} maxLength={6} data-testid="category-code-input"
             aria-label="Kode kategori" onChange={(e) => setCode(e.target.value.toUpperCase())} />
           <input className="field min-w-0 flex-1" placeholder="Nama kategori" value={name} data-testid="category-name-input"
             aria-label="Nama kategori" onChange={(e) => setName(e.target.value)} />
@@ -60,17 +60,17 @@ export default function CategoryManagerModal({ designType = "pattern", onClose }
             <Plus size={13} /> Tambah
           </button>
         </div>
-        <div className="divide-y divide-[#F0F0F2] rounded-lg border border-[#EFF0F2]">
+        <div className="divide-y divide-kn-divider rounded-lg border border-kn-divider">
           {rows.map((r) => (
-            <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-[12px]" data-testid={`category-row-${r.code}`}>
+            <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-fs-12" data-testid={`category-row-${r.code}`}>
               <span className="min-w-0"><b className="font-mono">{r.code}</b> <span className="ml-2">{r.name}</span></span>
-              <button type="button" className={`shrink-0 text-[10.5px] ${r.status === "active" ? "text-[#1A7A3A]" : "text-[#9A9BA3]"}`}
+              <button type="button" className={`shrink-0 text-fs-12 ${r.status === "active" ? "text-kn-success-text" : "text-kn-text-2"}`}
                 onClick={() => toggle(r)} data-testid={`category-toggle-${r.code}`}>
                 {r.status === "active" ? "aktif · nonaktifkan" : "nonaktif · aktifkan"}
               </button>
             </div>
           ))}
-          {rows.length === 0 && <p className="px-3 py-3 text-[11px] text-[#9A9BA3]">Belum ada kategori.</p>}
+          {rows.length === 0 && <p className="px-3 py-3 text-fs-12 text-kn-text-2">Belum ada kategori.</p>}
         </div>
       </div>
     </FormModal>

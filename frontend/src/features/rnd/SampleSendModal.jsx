@@ -69,13 +69,13 @@ export default function SampleSendModal({ mode = "send", sample, participant, ty
           <>
             <Hint>Pilih <b>lebih dari satu supplier</b> bila ingin membandingkan hasil, dan <b>jenis mana saja</b> yang dikirim sekarang. Setiap kombinasi supplier × jenis mendapat ronde 1 sendiri dengan tenggat yang sama. Badan usaha grup (berlencana “Entitas grup”) tidak bisa dipilih.</Hint>
             <div>
-              <p className="mb-1 text-[10.5px] font-semibold text-[#6B6B73]">Jenis yang dikirim sekarang</p>
+              <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Jenis yang dikirim sekarang</p>
               <div className="flex flex-wrap gap-1.5" data-testid="sample-send-types">
                 {kinds.map((c) => {
                   const on = pickedTypes.includes(c);
                   return (
                     <button key={c} type="button" onClick={() => toggleType(c)} data-testid={`sample-send-type-${c}`}
-                      className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3C3C43] hover:border-[#0058CC]"}`}>
+                      className={`rounded-full border px-3 py-1 text-fs-12 font-medium transition-colors ${on ? "border-kn-action bg-kn-action text-white" : "border-kn-divider bg-white text-kn-neutral hover:border-kn-action"}`}>
                       {typeLabel(c, types)}
                     </button>
                   );
@@ -83,13 +83,13 @@ export default function SampleSendModal({ mode = "send", sample, participant, ty
               </div>
             </div>
             <div>
-              <p className="mb-1 text-[10.5px] font-semibold text-[#6B6B73]">Supplier tujuan *</p>
+              <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Supplier tujuan *</p>
               <div className="relative">
-                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
+                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-kn-text-2" />
                 <input className="field !pl-8" data-testid="sample-send-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari pemasok atau mitra makloon…" />
               </div>
-              <div className="mt-1.5 max-h-[240px] divide-y divide-[#F4F5F7] overflow-y-auto rounded-lg border border-[#EFF0F2]" data-testid="sample-send-supplier-list">
-                {filtered.length === 0 && <p className="px-3 py-6 text-center text-[11.5px] text-[#6B6B73]">Tidak ada pemasok atau mitra yang cocok.</p>}
+              <div className="mt-1.5 max-h-[240px] divide-y divide-kn-divider overflow-y-auto rounded-lg border border-kn-divider" data-testid="sample-send-supplier-list">
+                {filtered.length === 0 && <p className="px-3 py-6 text-center text-fs-12 text-kn-text-2">Tidak ada pemasok atau mitra yang cocok.</p>}
                 {filtered.map((s) => {
                   // UAT 24 Okt (audit UI tahap 2) — G5-47: badan usaha grup tidak dipilih sebagai supplier sample
                   // (dulu "PT Uji Provisioning …" tampil seperti supplier biasa; di Buat RFQ dikunci berlencana).
@@ -99,19 +99,19 @@ export default function SampleSendModal({ mode = "send", sample, participant, ty
                   const partial = pickedTypes.filter((t) => covered.has(`${s.id}|${t}`)).length;
                   return (
                     <button key={s.id} type="button" disabled={done} data-testid={`sample-send-supplier-${s.id}`} onClick={() => toggle(s.id)}
-                      className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left ${done ? "cursor-not-allowed bg-[#FAFBFC] opacity-60" : on ? "bg-[#EFF4FF]" : "hover:bg-[#FAFBFC]"}`}>
+                      className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left ${done ? "cursor-not-allowed bg-kn-neutral-soft opacity-60" : on ? "bg-kn-action-soft" : "hover:bg-kn-neutral-soft"}`}>
                       <span className="min-w-0">
-                        <span className="flex min-w-0 items-center gap-1"><span className="truncate text-[12px] font-semibold">{s.name}</span><GroupEntityBadge partner={s} /></span>
-                        <span className="block truncate text-[10.5px] text-[#6B6B73]">{s.kind_label ? `${s.kind_label} · ` : ""}{s.code || "—"}{s.city ? ` · ${s.city}` : ""}{!done && partial > 0 ? ` · ${partial} jenis sudah berjalan` : ""}</span>
+                        <span className="flex min-w-0 items-center gap-1"><span className="truncate text-fs-12 font-semibold">{s.name}</span><GroupEntityBadge partner={s} /></span>
+                        <span className="block truncate text-fs-12 text-kn-text-2">{s.kind_label ? `${s.kind_label} · ` : ""}{s.code || "—"}{s.city ? ` · ${s.city}` : ""}{!done && partial > 0 ? ` · ${partial} jenis sudah berjalan` : ""}</span>
                       </span>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${done ? "border-[#E5E5EA] text-[#8E8E93]" : on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] text-[#6B6B73]"}`}>
+                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-fs-12 font-bold ${done ? "border-kn-divider text-kn-text-2" : on ? "border-kn-action bg-kn-action text-white" : "border-kn-divider text-kn-text-2"}`}>
                         {group ? "tidak bisa dipilih" : done ? "sudah semua jenis" : on ? "dipilih" : "pilih"}
                       </span>
                     </button>
                   );
                 })}
               </div>
-              <p className="mt-1.5 text-[11px] text-[#6B6B73]" data-testid="sample-send-count">
+              <p className="mt-1.5 text-fs-12 text-kn-text-2" data-testid="sample-send-count">
                 {picked.length} supplier × {pickedTypes.length} jenis → <b>{newRounds} ronde baru</b> akan dibuka.
               </p>
             </div>

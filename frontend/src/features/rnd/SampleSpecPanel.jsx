@@ -46,29 +46,29 @@ export default function SampleSpecPanel({ sample, canEdit, onChanged, types = []
   return (
     <div className="section-card section-pad" data-testid="sample-spec-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]"><ClipboardList size={12} /> Spesifikasi produk target</p>
+        <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-text-2"><ClipboardList size={12} /> Spesifikasi produk target</p>
         {spec && (
           <span className="flex items-center gap-1.5">
-            <span className="font-mono text-[11px] text-[#6B6B73]" data-testid="sample-spec-number">{spec.number}</span>
+            <span className="font-mono text-fs-12 text-kn-text-2" data-testid="sample-spec-number">{spec.number}</span>
             <span className={`status-pill ${(SPEC_STATUS_META[spec.status] || {}).cls || "pill-muted"}`} data-testid="sample-spec-status">{(SPEC_STATUS_META[spec.status] || {}).label || spec.status}</span>
-            {editable && <button className="secondary-button !px-2 !py-1 text-[10.5px]" data-testid="sample-spec-edit-button" onClick={() => setModal("edit")}><Pencil size={11} /> Ubah</button>}
+            {editable && <button className="secondary-button !px-2 !py-1 text-fs-12" data-testid="sample-spec-edit-button" onClick={() => setModal("edit")}><Pencil size={11} /> Ubah</button>}
           </span>
         )}
       </div>
 
       {!spec && lookup === "loading" ? (
-        <div className="mt-2 h-10 animate-pulse rounded-lg bg-[#F2F2F5]" data-testid="sample-spec-loading" />
+        <div className="mt-2 h-10 animate-pulse rounded-lg bg-kn-neutral-soft" data-testid="sample-spec-loading" />
       ) : !spec && wantNumber ? (
-        <div className="mt-2 rounded-lg border border-[#F5C26B] bg-[#FFF8EE] px-3 py-2" data-testid="sample-spec-missing">
-          <p className="flex items-center gap-1.5 text-[11.5px] text-[#8C4A00]"><AlertTriangle size={13} /> Spesifikasi <b className="font-mono">{wantNumber}</b> tercatat pada permintaan ini, tetapi rinciannya tidak dapat dimuat (data lama / di badan usaha lain). Buka lewat R&amp;D › Spesifikasi Produk.</p>
+        <div className="mt-2 rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-2" data-testid="sample-spec-missing">
+          <p className="flex items-center gap-1.5 text-fs-12 text-kn-warning-text"><AlertTriangle size={13} /> Spesifikasi <b className="font-mono">{wantNumber}</b> tercatat pada permintaan ini, tetapi rinciannya tidak dapat dimuat (data lama / di badan usaha lain). Buka lewat R&amp;D › Spesifikasi Produk.</p>
         </div>
       ) : !spec ? (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F5C26B] bg-[#FFF8EE] px-3 py-2" data-testid="sample-spec-missing">
-          <p className="flex items-center gap-1.5 text-[11.5px] text-[#8C4A00]"><AlertTriangle size={13} /> <b>Belum ada spesifikasi</b> — data lama. Tanpa spesifikasi, SKU produk tidak bisa lahir saat ACC.</p>
-          {canEdit && <button className="primary-button !py-1.5 text-[11px]" data-testid="sample-spec-complete-button" onClick={() => setModal("complete")}>Lengkapi spesifikasi</button>}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-2" data-testid="sample-spec-missing">
+          <p className="flex items-center gap-1.5 text-fs-12 text-kn-warning-text"><AlertTriangle size={13} /> <b>Belum ada spesifikasi</b> — data lama. Tanpa spesifikasi, SKU produk tidak bisa lahir saat ACC.</p>
+          {canEdit && <button className="primary-button !py-1.5 text-fs-12" data-testid="sample-spec-complete-button" onClick={() => setModal("complete")}>Lengkapi spesifikasi</button>}
         </div>
       ) : (
-        <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 text-[11.5px] sm:grid-cols-2 lg:grid-cols-3" data-testid="sample-spec-summary">
+        <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 text-fs-12 sm:grid-cols-2 lg:grid-cols-3" data-testid="sample-spec-summary">
           <Row k="Induk produk">{md.template?.name || (spec.template_id ? "induk terpilih" : "— belum dipilih (wajib sebelum ACC)")}</Row>
           <Row k="Kombinasi varian">{variantText(spec.variant_attrs) || "—"}</Row>
           <Row k="Jenis kain">{fabricLabel(t.fabric_type) || "—"}</Row>
@@ -90,7 +90,7 @@ export default function SampleSpecPanel({ sample, canEdit, onChanged, types = []
       )}
       {/* 23 Okt — OD dari HP tidak membawa gramasi/lebar; dulu baru ketahuan SETELAH pemenang dipilih (SKU tak lahir). */}
       {spec && !spec.product_sku && (!t.gramasi || !t.lebar) && (
-        <p className="mt-2 flex items-center gap-1.5 rounded-lg border border-[#F5C26B] bg-[#FFF8EE] px-3 py-1.5 text-[11px] text-[#8C4A00]" data-testid="sample-spec-incomplete">
+        <p className="mt-2 flex items-center gap-1.5 rounded-lg border border-kn-warning-text bg-kn-warning-soft px-3 py-1.5 text-fs-12 text-kn-warning-text" data-testid="sample-spec-incomplete">
           <AlertTriangle size={12} /> Lengkapi <b>{[!t.gramasi && "gramasi", !t.lebar && "lebar"].filter(Boolean).join(" & ")}</b> sebelum memilih pemenang — tanpa itu SKU produk tidak lahir otomatis saat ACC.
         </p>
       )}
@@ -106,8 +106,8 @@ export default function SampleSpecPanel({ sample, canEdit, onChanged, types = []
 
 function Row({ k, children, wide }) {
   return (
-    <div className={`flex items-start justify-between gap-2 border-b border-[#F2F2F5] py-1 ${wide ? "sm:col-span-2 lg:col-span-3" : ""}`}>
-      <dt className="shrink-0 text-[#6B6B73]">{k}</dt><dd className="text-right font-semibold text-[#1C1C1E]">{children}</dd>
+    <div className={`flex items-start justify-between gap-2 border-b border-kn-divider py-1 ${wide ? "sm:col-span-2 lg:col-span-3" : ""}`}>
+      <dt className="shrink-0 text-kn-text-2">{k}</dt><dd className="text-right font-semibold text-kn-text">{children}</dd>
     </div>
   );
 }
@@ -144,7 +144,7 @@ function CompleteSpecModal({ sample, onClose, onDone }) {
       <div className="grid gap-3">
         <SampleSpecFields sp={sp} setSp={setSp} catalog={catalog} setCatalog={setCatalog} f={f} set={set}
           sampleTypes={sampleTypes} types={types} colors={colors} designs={designs} testPrefix="complete-spec" />
-        {problems.length > 0 && <p className="text-[11px] text-[#A8221A]" data-testid="complete-spec-problems">Belum lengkap: <b>{problems.join(", ")}</b>.</p>}
+        {problems.length > 0 && <p className="text-fs-12 text-kn-danger-text" data-testid="complete-spec-problems">Belum lengkap: <b>{problems.join(", ")}</b>.</p>}
       </div>
     </FormModal>
   );

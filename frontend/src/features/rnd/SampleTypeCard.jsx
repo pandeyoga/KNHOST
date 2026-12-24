@@ -32,41 +32,41 @@ export default function SampleTypeCard({ s, code, onOpen }) {
 
   return (
     <button type="button" onClick={onOpen} data-testid={`sample-type-card-${s.id}`}
-      className="overflow-hidden rounded-lg border border-[#E5E5EA] bg-white text-left transition-shadow hover:shadow-md focus:outline-none focus:ring-2"
+      className="overflow-hidden rounded-lg border border-kn-divider bg-white text-left transition-shadow hover:shadow-md focus:outline-none focus:ring-2"
       style={{ "--tw-ring-color": `${tone.fg}55` }}>
-      <div className="relative flex h-28 items-center justify-center bg-[#F5F5F7]">
+      <div className="relative flex h-28 items-center justify-center bg-kn-neutral-soft">
         {cover ? (
           <ProofImage url={roundProofUrl(s.id, withProof.id, cover.id)} attachment={cover} alt={s.title} className="h-full w-full" testId={`sample-type-cover-${s.id}`} />
         ) : hex ? (
           <span className="h-full w-full" style={{ background: hex }} data-testid={`sample-type-swatch-${s.id}`} />
         ) : (
-          <span className="text-[10.5px] text-[#9A9BA3]">belum ada bukti</span>
+          <span className="text-fs-12 text-kn-text-2">belum ada bukti</span>
         )}
         <span className="absolute left-1.5 top-1.5">
           <RevisionBadge count={sampleRevisionCount(s)} testId={`sample-type-rev-${s.id}`} />
         </span>
-        {overdue && <span className="absolute right-1.5 top-1.5 rounded bg-[#C4361D] px-1.5 py-0.5 text-[9px] font-bold text-white">terlambat</span>}
+        {overdue && <span className="absolute right-1.5 top-1.5 rounded bg-kn-danger px-1.5 py-0.5 text-fs-12 font-bold text-white">terlambat</span>}
         {winner && !overdue && (
-          <span className="absolute right-1.5 top-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[9px] font-bold" style={{ color: tone.fg }}>pemenang · {winner}</span>
+          <span className="absolute right-1.5 top-1.5 rounded bg-white/90 px-1.5 py-0.5 text-fs-12 font-bold" style={{ color: tone.fg }}>pemenang · {winner}</span>
         )}
       </div>
       <div className="space-y-1 p-2">
         {/* Audit UI 24 Okt — di HP nomor dulu terpotong ("KSC/SMP-…"); kini boleh turun baris. */}
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <span className="min-w-0 break-all font-mono text-[11.5px] font-bold" data-testid={`sample-type-number-${s.id}`}>{s.number}</span>
-          <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${acc ? "border-[#1A7A3A] text-[#1A7A3A]" : "border-[#E5E5EA] text-[#6B6B73]"}`}
+          <span className="min-w-0 break-all font-mono text-fs-12 font-bold" data-testid={`sample-type-number-${s.id}`}>{s.number}</span>
+          <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-fs-12 font-bold tabular-nums ${acc ? "border-kn-success-text text-kn-success-text" : "border-kn-divider text-kn-text-2"}`}
             data-testid={`sample-type-score-${s.id}`}>
             {best == null ? "belum dinilai" : <>{best}{acc ? " · ACC" : ""}</>}
           </span>
         </div>
-        <p className="truncate text-[11px] text-[#1C1C1E]">{s.title}</p>
-        <p className="truncate text-[10.5px] font-semibold text-[#0058CC]" data-testid={`sample-type-spec-${s.id}`}>
+        <p className="truncate text-fs-12 text-kn-text">{s.title}</p>
+        <p className="truncate text-fs-12 font-semibold text-kn-action" data-testid={`sample-type-spec-${s.id}`}>
           {s.spec_summary
             ? [s.spec_summary.template_name && `Induk ${s.spec_summary.template_name}`, s.spec_summary.fabric_type, s.spec_summary.gramasi && `${s.spec_summary.gramasi} gsm`,
               s.spec_summary.lebar && `lebar ${s.spec_summary.lebar} cm`, s.spec_summary.product_sku && `SKU ${s.spec_summary.product_sku}`].filter(Boolean).join(" · ") || s.spec_summary.number
-            : <span className="text-[#B26A00]">⚠ belum ada spesifikasi</span>}
+            : <span className="text-kn-warning-text">⚠ belum ada spesifikasi</span>}
         </p>
-        <p className="flex items-center gap-1 truncate text-[10.5px] text-[#8E8E93]">
+        <p className="flex items-center gap-1 truncate text-fs-12 text-kn-text-2">
           {hex && <span className="inline-block h-2.5 w-2.5 rounded-sm border border-black/10" style={{ background: hex }} />}
           {s.color_target?.name && <span className="truncate">{s.color_target.name} · </span>}
           {s.design_code && <span className="truncate">{s.design_code} · </span>}
@@ -74,9 +74,9 @@ export default function SampleTypeCard({ s, code, onOpen }) {
         </p>
         <div className="flex flex-wrap items-center justify-between gap-1">
           <span className={`status-pill ${meta.cls}`} data-testid={`sample-type-status-${s.id}`}>{meta.label}</span>
-          <span className="text-[10.5px] text-[#8E8E93]">{rounds.length} ronde · {proofs} bukti</span>
+          <span className="text-fs-12 text-kn-text-2">{rounds.length} ronde · {proofs} bukti</span>
         </div>
-        <p className="flex items-center justify-between text-[10.5px] text-[#8E8E93]">
+        <p className="flex items-center justify-between text-fs-12 text-kn-text-2">
           <span>{lastMeta ? <span style={{ color: lastMeta.tone }} className="font-semibold">{lastMeta.label}</span> : "belum ada ronde"}</span>
           {s.target_date && <span className="inline-flex items-center gap-1"><Droplets size={9} /> {formatDateId(s.target_date, "dd MMM")}</span>}
         </p>

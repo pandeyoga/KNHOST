@@ -21,19 +21,19 @@ export default function RoundPaperCheck({ design, version, canPaper, onDone, onE
     } catch (e) { onError?.(errMsg(e, "Gagal menyimpan checklist paper.")); } finally { setBusy(false); }
   };
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]" data-testid={`design-round-paper-${version.version}`}>
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-fs-12" data-testid={`design-round-paper-${version.version}`}>
       <label className={`inline-flex items-center gap-1.5 ${canPaper && !archived ? "cursor-pointer" : "opacity-80"}`}>
         <input type="checkbox" checked={!!paper.checked} disabled={!canPaper || archived || busy} onChange={toggle}
           data-testid={`design-round-paper-toggle-${version.version}`} />
-        <Printer size={12} className="text-[#6B6B73]" />
+        <Printer size={12} className="text-kn-text-2" />
         <span className="font-semibold">Print paper</span>
       </label>
       {paper.checked ? (
-        <span className="text-[#1A5C2E]" data-testid={`design-round-paper-info-${version.version}`}>dicentang {paper.by} · {fmtAt(paper.at)}</span>
+        <span className="text-kn-success-text" data-testid={`design-round-paper-info-${version.version}`}>dicentang {paper.by} · {fmtAt(paper.at)}</span>
       ) : (
-        <span className="text-[#9A9BA3]">belum dicetak{history.length ? ` · dibatalkan ${paper.by || ""} ${fmtAt(paper.at)}` : ""}</span>
+        <span className="text-kn-text-2">belum dicetak{history.length ? ` · dibatalkan ${paper.by || ""} ${fmtAt(paper.at)}` : ""}</span>
       )}
-      <span className="text-[10px] text-[#9A9BA3]">(catatan aktivitas — tidak menyetujui desain/proofing)</span>
+      <span className="text-fs-12 text-kn-text-2">(catatan aktivitas — tidak menyetujui desain/proofing)</span>
     </div>
   );
 }

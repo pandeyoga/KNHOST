@@ -60,17 +60,17 @@ export default function RoundActionModal({ mode, sampleId, round, types, measure
             <Field label="Dikerjakan oleh *">
               <KNSelect data-testid="round-performer-select" className="field" value={performer} placeholder="Pilih pelaksana fisik sample"
                 options={performers.map((u) => ({ value: u.id, label: u.name }))} onValueChange={setPerformer} />
-              <p className="mt-1 text-[10.5px] text-[#6B6B73]" data-testid="round-performer-hint">Orang yang benar-benar mengerjakan sample. Akun Anda tercatat terpisah sebagai penginput.</p>
+              <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="round-performer-hint">Orang yang benar-benar mengerjakan sample. Akun Anda tercatat terpisah sebagai penginput.</p>
             </Field>
             <Field label="Catatan / penjelasan hasil *">
               <textarea className="field" rows={3} data-testid="round-note-input" value={note} onChange={(e) => setNote(e.target.value)}
                 placeholder="mis. Warna sedikit lebih tua dari target, handfeel bagus" />
             </Field>
             {fields.length === 0 ? (
-              <p className="text-[11.5px] text-[#6B6B73]" data-testid="round-meas-none">Jenis ini tidak meminta hasil ukur — cukup catatan &amp; bukti.</p>
+              <p className="text-fs-12 text-kn-text-2" data-testid="round-meas-none">Jenis ini tidak meminta hasil ukur — cukup catatan &amp; bukti.</p>
             ) : (
-              <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3">
-                <p className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">Hasil ukur · {typeLabel(typeCode, types)}</p>
+              <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3">
+                <p className="mb-2 text-fs-12 font-bold text-kn-text-2">Hasil ukur · {typeLabel(typeCode, types)}</p>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" data-testid="round-meas-fields">
                   {fields.map((key) => {
                     const meta = measurementMeta(key, measurements);
@@ -85,9 +85,9 @@ export default function RoundActionModal({ mode, sampleId, round, types, measure
                     <MoneyInput className="field" testId="round-cost-input" value={cost} onChange={(v) => setCost(v)} placeholder="150000" />
                   </Field>
                 </div>
-                <p className="mt-2 text-[10px] text-[#8E8E93]" data-testid="round-meas-hint">Kolom berasal dari master Jenis Sampling (Pengaturan → Master → Jenis Sampling).</p>
+                <p className="mt-2 text-fs-12 text-kn-text-2" data-testid="round-meas-hint">Kolom berasal dari master Jenis Sampling (Pengaturan → Master → Jenis Sampling).</p>
                 {missing.length > 0 && (
-                  <p className="mt-1 text-[11px] text-[#8C4A00]" data-testid="round-meas-missing">
+                  <p className="mt-1 text-fs-12 text-kn-warning-text" data-testid="round-meas-missing">
                     Masih kosong: <b>{missing.map((k) => measurementMeta(k, measurements).label).join(", ")}</b> — server menolak hasil yang belum lengkap.
                   </p>
                 )}

@@ -12,19 +12,20 @@
  * Mekanisme di server TIDAK berubah (kirim ke supplier → round → nilai → pemenang).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Beaker, Plus, RefreshCw } from "lucide-react";
+import { Plus } from "lucide-react";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import OkNotice from "../../components/OkNotice";
 import LineFilter from "../../components/LineFilter";
 import DetailModal from "../../components/DetailModal";
-import KNSelect from "../../components/KNSelect";
+import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
 import PageTabs from "../../components/PageTabs";
+import SaringHp from "../../components/SaringHp";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown
 import { REVISION_FILTER_OPTIONS } from "../../components/RevisionProgress";
 import { useAppNav } from "../../context/AppNavContext";
 import useViewPreset from "../../hooks/useViewPreset";
 import { canWriteInScope, WRITE_BLOCK_HINT } from "../../utils/writeScope";
-import { EmptyState } from "../finance/financeShared";
 import SampleFormModal from "./SampleFormModal";
 import PicQueuePanel from "./PicQueuePanel";
 import SampleDetailPanel from "./SampleDetailPanel";
@@ -35,11 +36,11 @@ import { listSamples, sampleTypes } from "./rndApi";
 import { cleanRndNote, errMsg, SAMPLE_BOARD_ORDER, SAMPLE_STATUS_META } from "./rndMeta";
 import { typeLabel, typeMeta } from "./sampleTypeMeta";
 import {
-  filterSamples, galleryKpis, LEGACY_TYPE_VIEW, PURPOSE_OPTIONS, purposeParam, SAMPLE_MODES, statusCounts,
+  filterSamples, LEGACY_TYPE_VIEW, PURPOSE_OPTIONS, purposeParam, SAMPLE_MODES, statusCounts, TERLAMBAT,
 } from "./sampleViewUtils";
 import { can } from "../../config/roles";
 
-const TITLE = { revalidation: "Uji Ulang SKU", new_development: "R&D Produk Baru" };
+const TITLE = { revalidation: "Uji Ulang SKU" };
 const STATUS_KEYS = [...SAMPLE_BOARD_ORDER, "cancelled"];
 const MODE_KEYS = SAMPLE_MODES.map((m) => m.key);
 const PURPOSE_KEYS = PURPOSE_OPTIONS.map((p) => p.key);
@@ -53,7 +54,6 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
   const [type, setType] = useState(() => (preset?.type !== undefined ? preset.type || "" : initialType));
   const [galleryPurpose, setGalleryPurpose] = useState(() => (PURPOSE_KEYS.includes(preset?.purpose) ? preset.purpose : "all"));
   const [rows, setRows] = useState([]);
-  const [stats, setStats] = useState({});
   const [types, setTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -101,7 +101,6 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
       if (serverPurpose) params.purpose = serverPurpose;   // UAT 24 Okt (P4.1) — dua pintu: produk baru / uji ulang
       const res = await listSamples(params);
       setRows(res?.items || []);
-      setStats(res?.stats || {});
       setError("");
       setQueueKey((k) => k + 1);
     } catch (e) {
@@ -147,128 +146,74 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
   const filtered = useMemo(() => filterSamples(rows, { status: statusFilter, minRevision, q, gallery }),
     [rows, statusFilter, minRevision, q, gallery]);
   const counts = useMemo(() => statusCounts(rows, { gallery }), [rows, gallery]);
-  const kpi = gallery ? galleryKpis(rows, type) : stats;
 
   const typeLbl = type ? typeLabel(type, types).split(" (")[0] : "";
   const meta = type ? typeMeta(type, types) : {};
   const typeOptions = [{ key: "", label: "Semua jenis", testId: "rnd-samples-filter-all" },
     ...types.filter((t) => typeAllowed(t.value)).map((t) => ({ key: t.value, label: t.label.split(" (")[0], testId: `rnd-samples-filter-${t.value}` }))];
-  const statusOptions = [{ key: "", label: "Semua", count: counts[""] || 0, testId: "rnd-samples-chip-all" },
+  const statusOptions = [{ key: "", label: "Semua status", count: counts[""] || 0, testId: "rnd-samples-chip-all" },
     ...STATUS_KEYS.filter((s) => !gallery || s !== "cancelled" || counts.cancelled)
-      .map((s) => ({ key: s, label: SAMPLE_STATUS_META[s].label, count: counts[s] || 0, testId: `rnd-samples-chip-${s}` }))];
+      .map((s) => ({ key: s, label: SAMPLE_STATUS_META[s].label, count: counts[s] || 0, testId: `rnd-samples-chip-${s}` })),
+    { key: TERLAMBAT, label: "Ronde terlambat", count: counts[TERLAMBAT] || 0, testId: "rnd-samples-chip-overdue" }];
   const closeDetail = () => { setOpenId(""); setOpenType(""); setFocusRoundId(""); };
   const openSample = (id, code = "") => { setOpenId(id); setOpenType(code); };
   const resetFilters = () => { setStatusFilter(""); setMinRevision(""); setQ(""); };
-  const createLabel = purpose === "revalidation" ? "Buat Uji Ulang" : "Buat Permintaan";
+  const createLabel = purpose === "revalidation" ? "Buat uji ulang" : "Buat permintaan";
   const hasFilter = Boolean(statusFilter || minRevision || q.trim());
 
-  const emptyNode = minRevision && !statusFilter && !q.trim() ? (
-    <EmptyState icon={Beaker} testId="rnd-samples-empty" title={`Tidak ada sample dengan revisi ≥ ${minRevision}`}
-      hint={"Tidak ada yang tersendat di revisi berulang. Pilih \"Semua ronde\" untuk melihat seluruhnya."} />
-  ) : hasFilter ? (
-    <EmptyState icon={Beaker} testId="rnd-samples-empty" title="Tidak ada permintaan yang cocok dengan saringan"
-      hint={<button type="button" className="link-button" data-testid="rnd-samples-clear" onClick={resetFilters}>Hapus saringan</button>} />
-  ) : (
-    <EmptyState icon={Beaker} testId="rnd-samples-empty"
-      title={typeLbl ? `Belum ada sample ${typeLbl.toLowerCase()}` : purpose === "revalidation" ? "Belum ada uji ulang SKU" : "Belum ada permintaan sample"}
-      hint={!canCreate ? "Permintaan sample badan usaha ini akan muncul di sini."
-        : purpose === "revalidation" && !gallery
-          ? "Uji ulang SKU aktif ke supplier yang berkontrak (atau pernah PO) — klik Buat Uji Ulang."
-          : typeLbl ? `Klik ${createLabel} — jenis ${typeLbl} sudah terpilih, tinggal tulis brief & target.`
-            : "Buat permintaan labdip / handfeel / proofing, lalu kirim ke satu atau beberapa supplier untuk dibandingkan."} />
+  // Kosong = sebabnya + satu tindakan (ResponsiveTable memakai teks yang sama).
+  const kosong = !canCreate ? "Permintaan sample badan usaha ini akan muncul di sini."
+    : purpose === "revalidation" && !gallery ? "Belum ada uji ulang. Uji ulang memeriksa lagi SKU yang sudah dijual ke pemasok yang berkontrak."
+      : typeLbl ? `Belum ada sample ${typeLbl.toLowerCase()}. Buat permintaan, lalu kirim ke pemasok.`
+        : "Belum ada permintaan sample. Buat permintaan, lalu kirim ke satu atau beberapa pemasok untuk dibandingkan.";
+  const emptyNode = (
+    <div className="px-4 py-10 text-center text-fs-14 text-kn-text-2" data-testid="rnd-samples-empty">
+      <p>{hasFilter ? "Tidak ada permintaan yang cocok dengan saringan." : kosong}</p>
+      {hasFilter && <button type="button" className="link-button mt-1" data-testid="rnd-samples-clear" onClick={resetFilters}>Hapus saringan</button>}
+    </div>
   );
+  const kartu = (key, label, tid) => ({ label, value: counts[key] || 0, testId: `rnd-samples-kpi-${tid}`, active: statusFilter === key,
+    tone: key === TERLAMBAT ? "var(--kn-danger-text)" : undefined, onClick: () => setStatusFilter(statusFilter === key ? "" : key) });
 
   return (
-    <div data-testid="rnd-samples-view" data-mode={mode} className="grid grid-cols-[minmax(0,1fr)] gap-3">
+    <div data-testid="rnd-samples-view" data-mode={mode} className="view-container">
+      <PageHeader title={<span data-testid="rnd-samples-title">{TITLE[purpose] || "Sample R&D"}</span>}
+        help={purpose === "revalidation" ? "Memeriksa lagi SKU yang sudah dijual ke pemasok yang berkontrak atau pernah menerima PO. Tidak membuat SKU baru."
+          : "Urutannya: handfeel, lalu labdip dari handfeel yang sudah ACC (boleh banyak warna), lalu spesifikasi dan SKU. Proofing dikerjakan di atas kain dasar yang sudah lolos."} />
+      <OkNotice message={okMsg} onDismiss={() => setOkMsg("")} testId="rnd-samples-ok" />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="rnd-samples-error" />
-
-      <div className="section-card">
-        {/* Audit UI 24 Okt (038) — kepala boleh turun baris: di HP judul dulu terjepit ("Permin/Sample") oleh filter & tombol. */}
-        <div className="section-head flex-wrap">
-          <div className="flex min-w-[200px] flex-1 items-center gap-2">
-            <Beaker size={15} className="text-[#0058CC]" />
-            <div className="min-w-0">
-              <span className="kicker">R&amp;D</span>
-              <h2 data-testid="rnd-samples-title" className="text-[13px] font-bold">{TITLE[purpose] || "Permintaan Sample"}</h2>
-              {purpose === "new_development" && <p className="text-[11px] text-[#6B6B73]">Urutan: handfeel → labdip (dari handfeel ACC, banyak warna sekaligus) → spesifikasi/SKU · proofing di atas kain dasar yang sudah lolos.</p>}
-              {purpose === "revalidation" && <p className="text-[11px] text-[#6B6B73]">Uji ulang SKU aktif ke supplier yang berkontrak (atau pernah PO) — tidak melahirkan SKU baru.</p>}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="secondary-button !py-1.5" onClick={load} data-testid="rnd-samples-refresh">
-              <RefreshCw size={12} /> Muat ulang
-            </button>
-            {canCreate && (
-              <button type="button" className="primary-button" data-testid="rnd-sample-create-button" onClick={() => setShowForm(true)}
-                disabled={!scopeWritable} title={scopeWritable ? (typeLbl ? `Jenis ${typeLbl} terkunci dari chip jenis` : undefined) : WRITE_BLOCK_HINT}>
-                <Plus size={13} /> {createLabel}
-              </button>
-            )}
-          </div>
-        </div>
-        {pendingNumber && (
-          <div className="mb-2 rounded-lg bg-[#FFF6E5] px-3 py-2 text-[11.5px] text-[#8C4A00]" data-testid="rnd-samples-pending-number">
-            Mencari permintaan <b>{pendingNumber}</b>… Bila tidak ditemukan, permintaan itu mungkin milik entitas (PT) lain.
-          </div>
-        )}
-        <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-3 lg:grid-cols-6" data-testid="rnd-samples-stats">
-          {[
-            ["Total", kpi.total ?? 0, "rnd-samples-kpi-total"],
-            ["Terkirim", kpi.sent ?? 0, "rnd-samples-kpi-sent"],
-            ["Dikerjakan", kpi.in_progress ?? 0, "rnd-samples-kpi-in-progress"],
-            ["Ada ACC", kpi.assessed ?? 0, "rnd-samples-kpi-assessed"],
-            ["Pemenang dipilih", kpi.decided ?? 0, "rnd-samples-kpi-decided"],
-            ["Ronde terlambat", kpi.overdue_rounds ?? 0, "rnd-samples-kpi-overdue"],
-          ].map(([label, value, tid]) => (
-            <div key={tid} className="rounded-lg border border-[#EFF0F2] bg-white px-3 py-2">
-              <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-              <p data-testid={tid} className={`text-[15px] font-bold tabular-nums ${tid.endsWith("overdue") && value ? "text-[#C62828]" : value ? "text-[#1C1C1E]" : "text-[#8E8E93]"}`}>{value}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
+      {pendingNumber && (
+        <div className="notice-bar warning" data-testid="rnd-samples-pending-number"><span>Mencari permintaan <b>{pendingNumber}</b>. Bila tidak muncul, permintaan itu mungkin milik PT lain.</span></div>
+      )}
+      <MetricRow testId="rnd-samples-stats" items={[kartu("sent", "Terkirim ke pemasok", "sent"), kartu("in_progress", "Dikerjakan", "in-progress"), kartu("assessed", "Ada yang ACC", "assessed"), kartu(TERLAMBAT, "Ronde terlambat", "overdue")]} />
       {canPic && !gallery && <PicQueuePanel refreshKey={queueKey} onOpen={setOpenId} />}
 
-      {/* L-01: satu bilah tab (mode tampilan); semua yang lain adalah saringan. */}
-      <div className="section-card">
-        <PageTabs testId="rnd-samples-tabs" value={mode} onChange={setMode} tabs={SAMPLE_MODES} ariaLabel="Tampilan sample" className="!mb-0 px-3" />
-        <div className="section-body space-y-2">
-          {/* Pola UI 16 Nov (M24) — saringan jenis · tujuan · status = DROPDOWN dalam satu bilah (dulu tiga deret chip). */}
-          <div className="flex flex-wrap items-center gap-2" data-testid="rnd-samples-toolbar">
-            <input data-testid="rnd-samples-search" className="field w-full sm:w-64 !py-1.5 !text-[11.5px]" value={q}
-              onChange={(e) => setQ(e.target.value)} placeholder="Cari nomor / judul / supplier / warna…" />
-            <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="rnd-samples"
-              allowed={currentUser?.allowed_line_codes} className="!py-1.5" testId="rnd-samples-line-filter" />
-            <FilterSelect testId="rnd-samples-filters" ariaLabel="Jenis sampling" value={type} onChange={(v) => setType(v || "")} options={typeOptions} />
-            {gallery && (
-              <FilterSelect testId="rnd-samples-purpose" ariaLabel="Tujuan sample" value={galleryPurpose} onChange={setGalleryPurpose}
-                options={PURPOSE_OPTIONS} />
-            )}
-            <FilterSelect testId="rnd-samples-status" ariaLabel="Status sample" value={statusFilter} onChange={(v) => setStatusFilter(v || "")} options={statusOptions} />
-            <div className="w-[150px]" title="Saring dokumen yang berulang kali direvisi">
-              <KNSelect data-testid="rnd-samples-revision-filter" className="field !py-1.5" value={minRevision}
-                options={REVISION_FILTER_OPTIONS} onValueChange={setMinRevision} />
-            </div>
-          </div>
-          {gallery && meta.notes && <p className="text-[11px] text-[#6B6B73]" data-testid="rnd-samples-type-notes">{cleanRndNote(meta.notes)}</p>}
-        </div>
-      </div>
-
-      <OkNotice message={okMsg} onDismiss={() => setOkMsg("")} testId="rnd-samples-ok" />
+      {/* L-01: satu bilah tab (cara menampilkan); semua yang lain adalah saringan dalam satu bilah. */}
+      <PageTabs testId="rnd-samples-tabs" value={mode} onChange={setMode} tabs={SAMPLE_MODES} ariaLabel="Tampilan sample" />
+      <ListToolbar testId="rnd-samples-toolbar" count={<><span data-testid="rnd-samples-kpi-total">{filtered.length}</span> permintaan</>}
+        actions={canCreate && <Button jenis="utama" icon={Plus} testId="rnd-sample-create-button" onClick={() => setShowForm(true)} disabled={!scopeWritable}
+          title={scopeWritable ? undefined : WRITE_BLOCK_HINT}>{createLabel}</Button>}>
+        <SearchInput testId="rnd-samples-search" className="sm:!w-44" placeholder="Cari nomor atau judul" value={q} onChange={setQ} />
+        <SaringHp testId="rnd-samples-saring" aktif={[statusFilter, type, lineFilter, minRevision].filter(Boolean).length} onReset={() => { resetFilters(); setType(""); setLineFilter(""); }}>
+          <FilterSelect testId="rnd-samples-status" ariaLabel="Status sample" value={statusFilter} onChange={(v) => setStatusFilter(v || "")} options={statusOptions} />
+          <FilterSelect testId="rnd-samples-filters" ariaLabel="Jenis sampling" value={type} onChange={(v) => setType(v || "")} options={typeOptions} />
+          {gallery && <FilterSelect testId="rnd-samples-purpose" ariaLabel="Tujuan sample" value={galleryPurpose} onChange={setGalleryPurpose} options={PURPOSE_OPTIONS} />}
+          <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="rnd-samples" allowed={currentUser?.allowed_line_codes} testId="rnd-samples-line-filter" />
+          <FilterSelect testId="rnd-samples-revision-filter" ariaLabel="Revisi" value={minRevision} onChange={(v) => setMinRevision(v || "")}
+            options={REVISION_FILTER_OPTIONS.map((o) => ({ key: o.value, label: o.label }))} />
+        </SaringHp>
+      </ListToolbar>
+      {gallery && meta.notes && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="rnd-samples-type-notes">{cleanRndNote(meta.notes)}</p>}
 
       {gallery ? (
         <SampleGalleryPanel rows={filtered} code={type} label={typeLbl} loading={loading} emptyNode={emptyNode} onOpen={openSample} />
+      ) : mode === "list" ? (
+        <SampleListTable rows={filtered} types={types} onOpen={(id) => openSample(id)} ujiUlang={purpose === "revalidation"} semuaPT={!selectedEntity || selectedEntity === "all"}
+          loading={loading} filtered={hasFilter} onReset={resetFilters} empty={kosong} />
       ) : loading ? (
-        <div data-testid="rnd-samples-loading" className="section-card grid gap-2 section-pad">
-          {[0, 1, 2, 3].map((i) => <div key={i} className="h-9 animate-pulse rounded-md bg-[#F2F2F5]" />)}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="section-card section-pad">{emptyNode}</div>
-      ) : mode === "board" ? (
+        <p data-testid="rnd-samples-loading" className="py-10 text-center text-fs-14 text-kn-text-2">Memuat permintaan sample…</p>
+      ) : filtered.length === 0 ? emptyNode : (
         <SampleBoard rows={filtered} types={types} statusFilter={statusFilter} onOpen={(id) => openSample(id)} onShowList={() => setMode("list")} />
-      ) : (
-        <SampleListTable rows={filtered} types={types} onOpen={(id) => openSample(id)} />
       )}
 
       {showForm && (
