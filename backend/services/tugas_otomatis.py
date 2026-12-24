@@ -11,8 +11,12 @@ yang dibaca keadaan dokumen, kejadian yang terulang, server yang menyala ulang, 
 * Dijalankan sesudah kejadian dokumen (`pasang`, di latar — tidak pernah menahan atau menggagalkan aksi utamanya) dan disapu
   tiap 5 menit (`job_sapuan`).
 * Tidak ganda: `_id` tugas diturunkan dari aturan + dokumen + sasaran + putaran, ditulis dengan `$setOnInsert`.
+* DITUTUP DENGAN BUKTI DOKUMENNYA. Tugas yang pekerjaannya tidak ditemukan tidak langsung ditutup: dokumen tugas itu dibaca
+  ulang, dan hanya ditutup bila dokumennya sendiri menunjukkan pekerjaannya selesai, dibatalkan, atau berpindah.
 * Tugas yang ditutup orang tidak dibuat lagi untuk pekerjaan yang sama; yang ditutup sistem dibuat lagi bila pekerjaannya
-  muncul kembali (putaran berikutnya).
+  muncul kembali (putaran berikutnya). Tugas menagih mencatat tagihan yang dicakupnya (`cakup`): tagihan lain atau tempo
+  berikutnya adalah pekerjaan baru.
+* Penerimanya nonaktif: tugas otomatis kembali ke kelompoknya, tugas manual dikabarkan ke pemberinya sekali (`penerima_nonaktif`).
 * Notifikasi: hanya pemicu yang belum punya notifikasi sendiri (`kabari`), dan hanya untuk pekerjaan yang baru muncul
   (≤ 1 hari), supaya aturan yang baru dinyalakan tidak mengirim ratusan pesan untuk dokumen lama.
 """
@@ -38,16 +42,20 @@ OTOMATIS, MANUAL = "otomatis", "manual"
 SELESAI_LABEL = {OTOMATIS: "Sendiri, saat pekerjaan di dokumennya selesai", MANUAL: "Ditandai selesai oleh pelaksana"}
 #: Isian yang boleh dipakai di teks tugas.
 ISIAN = ("nomor", "pelanggan", "gudang", "tanggal", "alasan")
-BATAS_DOKUMEN = 1000
+#: Banyak dokumen/tugas per kueri; semuanya tetap dibaca.
+KELOMPOK = 500
 AWALAN_STATUS = "status:"
 
-#: Pemicu bawaan. `koleksi` = perubahan dokumen mana yang memeriksanya seketika.
+#: Pemicu bawaan. `koleksi` = perubahan dokumen mana yang memeriksanya seketika. `hilang` = tugas yang ditandai selesai oleh
+#: orang ikut dibatalkan dengan alasan ini bila pekerjaannya sudah tidak ada (tanpa itu: menunggu pelaksananya).
 PEMICU: Dict[str, Dict[str, Any]] = {
     "ambil_barang": {"label": "Pesanan disahkan, barang siap diambil", "koleksi": ("sales_orders", "wms_tasks"), "kabari": False},
     "labdip_ditolak": {"label": "Labdip atau sample ditolak", "koleksi": ("md_samples",), "kabari": True},
-    "perkiraan_mundur": {"label": "Perkiraan selesai pesanan khusus mundur", "koleksi": ("special_orders",), "kabari": False},
+    "perkiraan_mundur": {"label": "Perkiraan selesai pesanan khusus mundur", "koleksi": ("special_orders",), "kabari": False,
+                         "hilang": "Perkiraannya sudah kembali, pelanggan tidak perlu dikabari."},
     "retur_diperiksa": {"label": "Barang retur sudah di gudang", "koleksi": ("sales_returns",), "kabari": False},
-    "faktur_lewat_tempo": {"label": "Tagihan toko lewat jatuh tempo", "koleksi": (), "kabari": False},
+    "faktur_lewat_tempo": {"label": "Tagihan toko lewat jatuh tempo", "koleksi": ("customer_balances",), "kabari": False,
+                           "hilang": "Tagihan yang lewat jatuh tempo sudah lunas."},
 }
 
 BAWAAN: List[Dict[str, Any]] = [
@@ -164,21 +172,30 @@ def _pilih(ids: Optional[Set[str]], kolom: str = "id") -> Dict[str, Any]:
     return {kolom: {"$in": sorted(ids)}} if ids is not None else {}
 
 
+def _per_kelompok(isi: Iterable[str]) -> Iterable[List[str]]:
+    urut = sorted(set(isi))
+    return (urut[i:i + KELOMPOK] for i in range(0, len(urut), KELOMPOK))
+
+
 async def _ambil_barang(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
     """Per pesanan per gudang asal: masih ada roll yang belum diambil. Tugas gudang yang masih "terjadwal" (ditahan sampai
     tanggal/pembayarannya) belum waktunya diambil."""
-    from services.outbound_task_state import EPS
+    from services.kunci_kerja import AMBIL, pekerjaan_gudang
     kelompok: Dict[tuple, Dict[str, Any]] = {}
     async for t in db.wms_tasks.find(
             {"flow_type": "outbound", "status": {"$in": ["created", "picking", "escalated", "partially_shipped"]},
              "task_subtype": {"$ne": "sample_cut"}, "order_id": {"$nin": ["", None]}, **_pilih(ids, "order_id")},
             {"_id": 0, "id": 1, "order_id": 1, "order_number": 1, "entity_id": 1, "warehouse_id": 1, "warehouse_name": 1, "created_at": 1,
-             "status": 1, "quantity": 1, "picked_qty": 1}).sort("created_at", 1).limit(BATAS_DOKUMEN):
-        if t["status"] == "partially_shipped" and float(t.get("picked_qty") or 0) >= float(t.get("quantity") or 0) - EPS:
+             "status": 1, "quantity": 1, "picked_qty": 1}):
+        if pekerjaan_gudang(t) != AMBIL:
             continue   # semuanya sudah diambil, tinggal dikirim
-        kelompok.setdefault((t["order_id"], t.get("warehouse_id") or ""), t)
-    pesanan = {o["id"]: o async for o in db.sales_orders.find(
-        {"id": {"$in": sorted({k[0] for k in kelompok})}}, {"_id": 0, "id": 1, "customer_id": 1, "customer_name": 1, "sales_id": 1})}
+        k = (t["order_id"], t.get("warehouse_id") or "")
+        if k not in kelompok or str(t.get("created_at") or "") < str(kelompok[k].get("created_at") or ""):
+            kelompok[k] = t
+    pesanan: Dict[str, Dict[str, Any]] = {}
+    for grup in _per_kelompok(k[0] for k in kelompok):
+        pesanan.update({o["id"]: o async for o in db.sales_orders.find(
+            {"id": {"$in": grup}}, {"_id": 0, "id": 1, "customer_id": 1, "customer_name": 1, "sales_id": 1})})
     return [_butuh({**(pesanan.get(oid) or {}), "id": oid, "entity_id": t.get("entity_id")}, "sales_order", wid, t.get("created_at"),
                    nomor=t.get("order_number") or "", gudang=wid, gudang_nama=t.get("warehouse_name") or "",
                    orang=(pesanan.get(oid) or {}).get("sales_id") or "", kerjakan={"type": "wms_task", "id": t["id"]})
@@ -189,7 +206,7 @@ async def _labdip_ditolak(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
     """Putaran terakhir satu mitra ditolak / minta revisi, dan putaran berikutnya belum dibuka."""
     out = []
     async for s in db.md_samples.find({"status": {"$nin": ["decided", "cancelled", "draft"]},
-                                       "rounds.result": {"$in": ["tolak", "revisi"]}, **_pilih(ids)}, {"_id": 0}).limit(BATAS_DOKUMEN):
+                                       "rounds.result": {"$in": ["tolak", "revisi"]}, **_pilih(ids)}, {"_id": 0}):
         akhir: Dict[tuple, Dict[str, Any]] = {}
         for r in s.get("rounds") or []:
             k = (r.get("supplier_id") or "", r.get("type_code") or "")
@@ -202,15 +219,37 @@ async def _labdip_ditolak(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
     return out
 
 
+async def _dikabarkan(ids: Optional[Set[str]]) -> Dict[str, List[str]]:
+    """Pesanan khusus → tanggal yang sudah dikabarkan ke pelanggannya, urut waktu (tugas kabar yang ditandai selesai orang)."""
+    out: Dict[str, List[str]] = {}
+    async for t in db.todo_tasks.find({"aturan": "perkiraan_mundur", "status": "selesai", "ditutup_sistem": {"$ne": True},
+                                       **_pilih(ids, "doc_ref.id")}, {"_id": 0, "doc_ref.id": 1, "sasaran": 1}).sort("done_at", 1):
+        out.setdefault(t["doc_ref"]["id"], []).append(str(t.get("sasaran") or "").split("#")[0])
+    return out
+
+
 async def _perkiraan_mundur(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
+    """Pelanggan perlu dikabari bila perkiraan sekarang bukan yang terakhir ia dengar: mundur dari janji semula, atau berubah lagi
+    (juga pulih) sesudah dikabari. Perkiraan yang pulih sebelum sempat dikabarkan tidak perlu dikabarkan."""
     from services.book_date import tanggal_panjang
+    kabar = await _dikabarkan(ids)
     out = []
-    async for od in db.special_orders.find({"status": {"$nin": ["draft", "pending_approval", "rejected", "cancelled", "done"]},
-                                            "perkiraan.mundur.ke": {"$exists": True}, **_pilih(ids)}, {"_id": 0}).limit(BATAS_DOKUMEN):
-        m = od["perkiraan"]["mundur"] or {}
-        if m.get("ke"):
-            out.append(_butuh(od, "special_order", str(m["ke"]), m.get("at"), orang=od.get("sales_id") or "",
-                              tanggal=tanggal_panjang(m["ke"]), alasan=m.get("sebab") or ""))
+    async for od in db.special_orders.find(
+            {"status": {"$nin": ["draft", "pending_approval", "rejected", "cancelled", "done"]},
+             "$or": [{"perkiraan.mundur.ke": {"$exists": True}}, {"id": {"$in": sorted(kabar)}}], **_pilih(ids)}, {"_id": 0}):
+        kira = od.get("perkiraan") or {}
+        m = kira.get("mundur") or {}
+        kini = str(kira.get("tanggal") or m.get("ke") or "")[:10]
+        dengar = kabar.get(od["id"]) or []
+        if not kini or (kini == dengar[-1] if dengar else not m.get("ke")):
+            continue
+        b = _butuh(od, "special_order", kini + (f"#{len(dengar)}" if dengar else ""), m.get("at") or kira.get("dihitung_at"),
+                   orang=od.get("sales_id") or "", tanggal=tanggal_panjang(kini), alasan=m.get("sebab") or "")
+        if dengar and kini < dengar[-1]:
+            b.update(judul=f"Kabari {od.get('customer_name') or 'pelanggan'}: perkiraan {b['nomor']} kembali ke {tanggal_panjang(kini)}",
+                     kabari=True)
+            b["isian"]["alasan"] = f"pelanggan terakhir dikabari {tanggal_panjang(dengar[-1])}, perkiraannya sudah maju lagi"
+        out.append(b)
     return out
 
 
@@ -220,7 +259,7 @@ async def _retur_diperiksa(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
     from services.return_journey_service import receipt_progress
     out = []
     async for r in db.sales_returns.find({"status": {"$in": ["approved", "inspecting"]}, "flow": {"$ne": "qc2"}, **_pilih(ids)},
-                                         {"_id": 0}).limit(BATAS_DOKUMEN):
+                                         {"_id": 0}):
         if not receipt_progress(r)["ready_for_qc"]:
             continue
         lokasi = list((r.get("roll_locations") or {}).values())
@@ -228,7 +267,7 @@ async def _retur_diperiksa(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
         out.append(_butuh(r, "sales_return", "", tiba or r.get("updated_at"), orang=r.get("created_by_id") or "",
                           gudang=next((x["warehouse_id"] for x in lokasi if x.get("warehouse_id")), "")))
     async for r in db.sales_returns.find({"flow": "qc2", "goods_counts.at_qc": {"$gt": 0}, "status": {"$nin": ["draft", "rejected", "cancelled"]},
-                                          **_pilih(ids)}, {"_id": 0}).limit(BATAS_DOKUMEN):
+                                          **_pilih(ids)}, {"_id": 0}):
         tiba = [x for x in (r.get("roll_locations") or {}).values() if x.get("is_qc_area")]
         out.append(_butuh(r, "sales_return", "", max([str(x.get("at") or "") for x in tiba], default="") or r.get("updated_at"),
                           orang=r.get("created_by_id") or "", gudang=next((x["warehouse_id"] for x in tiba if x.get("warehouse_id")), "")))
@@ -236,26 +275,30 @@ async def _retur_diperiksa(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
 
 
 async def _faktur_lewat_tempo(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
-    """Per toko per PT per penanggung jawab tagih (aturan yang sama dengan papan tagih). Tanpa nominal di tugasnya."""
+    """Per toko per PT per penanggung jawab tagih (aturan yang sama dengan papan tagih). Tanpa nominal di tugasnya. `cakup` =
+    tagihan yang lewat tempo sekarang (pesanan + jatuh temponya)."""
     from services.ar_aging_service import piutang_per_pesanan
     from services.penanggung_tagih import Penilai
-    baris = [p for p in await piutang_per_pesanan(None) if p["overdue"] > 0 and (ids is None or p["customer_id"] in ids)]
+    baris = [p for p in await piutang_per_pesanan(None, pelanggan=ids, tempo=True)
+             if p["overdue"] > 0 and (ids is None or p["customer_id"] in ids)]
     penilai = Penilai()
     await penilai.muat(baris)
-    kelompok: Dict[tuple, int] = {}
+    hari_ini = date.fromisoformat(_hari_ini())
+    kelompok: Dict[tuple, Dict[str, Set[str]]] = {}
     for p in baris:
         k = (p["customer_id"], p.get("entity_id") or "", penilai.penanggung_jawab(p) or "")
-        kelompok[k] = max(kelompok.get(k, 0), int(p.get("hari_lewat") or 0))
-    toko = {c["id"]: c async for c in db.customers.find({"id": {"$in": sorted({k[0] for k in kelompok})}},
-                                                        {"_id": 0, "id": 1, "name": 1, "entity_id": 1})}
-    hari_ini = date.fromisoformat(_hari_ini())
+        kelompok.setdefault(k, {})[p["order_id"]] = set(p.get("tempo") or
+                                                        [(hari_ini - timedelta(days=int(p.get("hari_lewat") or 0))).isoformat()])
+    toko: Dict[str, Dict[str, Any]] = {}
+    for grup in _per_kelompok(k[0] for k in kelompok):
+        toko.update({c["id"]: c async for c in db.customers.find({"id": {"$in": grup}}, {"_id": 0, "id": 1, "name": 1, "entity_id": 1})})
     out = []
-    for (cid, ent, uid), lewat in kelompok.items():
+    for (cid, ent, uid), tagihan in kelompok.items():
         c = toko.get(cid)
         if c:
-            out.append(_butuh({"id": cid, "entity_id": ent or c.get("entity_id"), "customer_id": cid, "customer_name": c.get("name")},
-                              "customer", f"{ent}|{uid}", (hari_ini - timedelta(days=lewat)).isoformat(), nomor=c.get("name") or "",
-                              orang=uid))
+            b = _butuh({"id": cid, "entity_id": ent or c.get("entity_id"), "customer_id": cid, "customer_name": c.get("name")},
+                       "customer", f"{ent}|{uid}", min(t for x in tagihan.values() for t in x), nomor=c.get("name") or "", orang=uid)
+            out.append({**b, "cakup": sorted(f"{o}|{t}" for o, x in tagihan.items() for t in x)})
     return out
 
 
@@ -263,8 +306,7 @@ async def _di_status(pemicu: str, ids: Optional[Set[str]]) -> List[Dict[str, Any
     _, jenis, status = pemicu.split(":", 2)
     m = kamus.JENIS[jenis]
     out = []
-    async for d in db[m["koleksi"]].find({m["field"]: status, **m["saring"], **_pilih(ids)}, {"_id": 0}) \
-            .sort("updated_at", -1).limit(BATAS_DOKUMEN):
+    async for d in db[m["koleksi"]].find({m["field"]: status, **m["saring"], **_pilih(ids)}, {"_id": 0}):
         if kamus.selesai(jenis, status, d):   # statusnya tetap, pekerjaannya sudah beres (retur beli yang sudah diterima pemasok)
             continue
         p = kamus.pemegang(jenis, d)
@@ -284,12 +326,22 @@ def _hari_ini() -> str:
 
 
 # ─── Penerima ───────────────────────────────────────────────────────────────────────────────────────────────────────
-async def _penerima(aturan: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
-    """`{assignee…}` bila orangnya jelas dan boleh menerima; selain itu tugas tim pemegang izinnya di gudang asalnya."""
-    from access_modules import ACTION_LABEL, RESOURCE_LABEL
+async def _boleh_menerima(uid: str, aturan: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
+    """Akunnya bila ia boleh menerima tugas aturan ini di PT itu."""
     from dependencies import has_permission
-    from services.dokumen_kerja import boleh_lihat, muat
     from services.todo_service import alasan_bukan_penerima
+    u = await db.users.find_one({"id": uid}, {"_id": 0})
+    if not u or await alasan_bukan_penerima(u, entity_id):
+        return None
+    return u if aturan["penerima"] != PEMEGANG or await has_permission(u, *aturan["izin"].split(".", 1)) else None
+
+
+async def _penerima(aturan: Dict[str, Any], b: Dict[str, Any], orang: Optional[Dict[tuple, Any]] = None) -> Dict[str, Any]:
+    """`{assignee…}` bila orangnya jelas dan boleh menerima; selain itu tugas tim pemegang izinnya di gudang asalnya.
+    `orang` = ingatan satu putaran: satu sales bisa memegang ratusan tugas."""
+    from access_modules import ACTION_LABEL, RESOURCE_LABEL
+    from services.dokumen_kerja import boleh_lihat, muat
+    orang = {} if orang is None else orang
     uid = ""
     if aturan["penerima"] == SALES_TOKO:
         uid = b["orang"] if b["doc_type"] == "customer" else ""
@@ -301,10 +353,11 @@ async def _penerima(aturan: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]
         uid = b["orang"]
     res, _, act = aturan["izin"].partition(".")
     if uid:
-        u = await db.users.find_one({"id": uid}, {"_id": 0})
-        if u and not await alasan_bukan_penerima(u, b["entity_id"]) \
-                and (aturan["penerima"] != PEMEGANG or await has_permission(u, res, act)) \
-                and await boleh_lihat(u, b["doc_type"], await muat(b["doc_type"], b["doc_id"])):
+        k = (uid, b["entity_id"])
+        if k not in orang:
+            orang[k] = await _boleh_menerima(uid, aturan, b["entity_id"])
+        u = orang[k]
+        if u and await boleh_lihat(u, b["doc_type"], await muat(b["doc_type"], b["doc_id"])):
             return {"assignee_id": u["id"], "assignee_name": u.get("name", "")}
     nama = ACTION_LABEL.get(aturan["izin"]) or f"{RESOURCE_LABEL.get(res, res)} — {ACTION_LABEL.get(act, act)}"
     return {"assignee_id": "", "assignee_name": "", "tim_izin": aturan["izin"], "tim_gudang_id": b["gudang"],
@@ -345,34 +398,64 @@ def _baru(sejak: str) -> bool:
     return datetime.now(timezone.utc) - w <= timedelta(days=1)
 
 
-async def _lahirkan(pemicu: str, aturan: Dict[str, Any], b: Dict[str, Any]) -> bool:
+async def _tugas_lama(pemicu: str, perlu: List[Dict[str, Any]]) -> Dict[tuple, List[Dict[str, Any]]]:
+    """Tugas yang pernah ada untuk pekerjaan-pekerjaan ini, (dokumen, sasaran) → tugasnya. Satu kueri per kelompok dokumen."""
+    out: Dict[tuple, List[Dict[str, Any]]] = {}
+    for grup in _per_kelompok(b["doc_id"] for b in perlu):
+        async for x in db.todo_tasks.find({"aturan": pemicu, "doc_ref.id": {"$in": grup}}, {
+                "_id": 0, "id": 1, "status": 1, "ditutup_sistem": 1, "sasaran": 1, "cakup": 1, "done_at": 1, "doc_ref.id": 1}):
+            out.setdefault((x["doc_ref"]["id"], x.get("sasaran") or ""), []).append(x)
+    return out
+
+
+def _sudah_ditangani(lama: List[Dict[str, Any]], b: Dict[str, Any]) -> bool:
+    """Masih dikerjakan, atau sudah ditutup orang untuk pekerjaan yang sama. Tugas bercakupan (`cakup`) yang ditutup orang hanya
+    menutup tagihan yang waktu itu dicakupnya; tugas lama tanpa catatan dianggap mencakup yang jatuh tempo sebelum ditutup."""
     from services import todo_service as td
-    lama = await db.todo_tasks.find({"aturan": pemicu, "doc_ref.id": b["doc_id"], "sasaran": b["sasaran"]},
-                                    {"_id": 0, "status": 1, "done_by_id": 1, "ditutup_sistem": 1}).to_list(200)
-    if any(x["status"] in td.AKTIF for x in lama) or any(not x.get("ditutup_sistem") for x in lama):
-        return False   # masih dikerjakan, atau sudah ditutup orang untuk pekerjaan yang sama
+    if any(x["status"] in td.AKTIF for x in lama):
+        return True
+    oleh_orang = [x for x in lama if not x.get("ditutup_sistem")]
+    if not oleh_orang or not b.get("cakup"):
+        return bool(oleh_orang)
+    dicakup = {c for x in oleh_orang for c in x.get("cakup") or []}
+    tanpa_catatan = max((str(x.get("done_at") or "")[:10] for x in oleh_orang if not x.get("cakup")), default="")
+    return all(c in dicakup or c.rsplit("|", 1)[-1] < tanpa_catatan for c in b["cakup"])
+
+
+async def _lahirkan(pemicu: str, aturan: Dict[str, Any], b: Dict[str, Any], orang: Dict[tuple, Any]) -> bool:
+    from services import todo_service as td
+    lama = (await _tugas_lama(pemicu, [b])).get((b["doc_id"], b["sasaran"])) or []   # dibaca lagi tepat sebelum menulis
+    if _sudah_ditangani(lama, b):
+        return False
     if b["gudang"] and not b["gudang_nama"]:
         w = await db.warehouses.find_one({"id": b["gudang"]}, {"_id": 0, "name": 1}) or {}
         b["gudang_nama"] = b["isian"]["gudang"] = w.get("name") or ""
     hari = int(aturan.get("tenggat_hari") or 0)
     tenggat = (date.fromisoformat(_hari_ini()) + timedelta(days=hari)).isoformat() if hari else ""
     t = td.dokumen_tugas(
-        tid=_id_tugas(pemicu, b, len(lama)), entity_id=b["entity_id"], judul=_isi_teks(aturan["tugas"], b["isian"]) or label_pemicu(pemicu),
+        tid=_id_tugas(pemicu, b, len(lama)), entity_id=b["entity_id"],
+        judul=str(b.get("judul") or "")[:200] or _isi_teks(aturan["tugas"], b["isian"]) or label_pemicu(pemicu),
         catatan=(f"Alasan: {b['isian']['alasan']}" if b["isian"].get("alasan") else "")[:td.BATAS_CATATAN], tenggat=tenggat,
         pemberi=SISTEM, sumber=td.OTOMATIS, aturan=pemicu, aturan_label=label_pemicu(pemicu), sasaran=b["sasaran"],
         doc_ref={"type": b["doc_type"], "id": b["doc_id"], "number": b["nomor"]}, gudang_id=b["gudang"], gudang_nama=b["gudang_nama"],
-        kerjakan=b["kerjakan"],
-        selesai_otomatis=aturan["selesai_bila"] == OTOMATIS, **await _penerima(aturan, b))
+        kerjakan=b["kerjakan"], izin_kerja=aturan["izin"] if aturan["penerima"] != SALES_TOKO else "",
+        **({"cakup": b["cakup"]} if b.get("cakup") else {}),
+        selesai_otomatis=aturan["selesai_bila"] == OTOMATIS, **await _penerima(aturan, b, orang))
     r = await db.todo_tasks.update_one({"_id": t["id"]}, {"$setOnInsert": t}, upsert=True)
     if not r.upserted_id:
         return False
-    if _baru(b["sejak"]) and (PEMICU.get(pemicu) or {}).get("kabari", True):
-        try:
-            await (td._beri_tahu_tugas(t, SISTEM) if t["assignee_id"] else _kabari_tim(t))
-        except Exception as exc:  # noqa: BLE001 — tugasnya sudah ada di Kotak Kerja; kabarnya tambahan
-            log.warning("[tugas_otomatis] kabar %s gagal: %s", t["id"], exc)
+    if _baru(b["sejak"]) and (b.get("kabari") or (PEMICU.get(pemicu) or {}).get("kabari", True)):
+        await _kabari_penerima(t)
     _sinyal(t["entity_id"])
     return True
+
+
+async def _kabari_penerima(t: Dict[str, Any]) -> None:
+    from services import todo_service as td
+    try:
+        await (td._beri_tahu_tugas(t, SISTEM) if t["assignee_id"] else _kabari_tim(t))
+    except Exception as exc:  # noqa: BLE001 — tugasnya sudah ada di Kotak Kerja; kabarnya tambahan
+        log.warning("[tugas_otomatis] kabar %s gagal: %s", t["id"], exc)
 
 
 def _sinyal(entity_id: str) -> None:
@@ -386,61 +469,144 @@ def _sinyal(entity_id: str) -> None:
 async def _tutup(t: Dict[str, Any], status: str, sebab: str) -> None:
     from services import todo_service as td
     r = await db.todo_tasks.update_one({"id": t["id"], "status": {"$in": list(td.AKTIF)}}, {"$set": {
-        "status": status, "done_at": now_iso(), "done_by": t.get("assignee_name") or "Sistem", "done_by_id": "", "ditutup_sistem": True,
+        "status": status, "done_at": now_iso(), "done_by": td.DITUTUP_SISTEM, "done_by_id": "", "ditutup_sistem": True,
         "alasan_batal" if status == td.STATUS_BATAL else "alasan_selesai": sebab, "updated_at": now_iso()}})
     if r.modified_count:
         _sinyal(t.get("entity_id") or "")
 
 
-async def _akhir_dokumen(t: Dict[str, Any]) -> str:
-    """'' bila dokumennya masih berjalan; 'batal' / 'selesai' bila sudah ditutup."""
-    ref = t.get("doc_ref") or {}
-    m = kamus.JENIS.get(ref.get("type") or "")
-    if not m:
-        return ""
-    d = await db[m["koleksi"]].find_one({"id": ref.get("id")}, {"_id": 0})
-    status = str((d or {}).get(m["field"]) or "")
-    if not d or status in ("cancelled", "rejected", "expired", "void"):
-        return "batal"
-    return "selesai" if kamus.selesai(ref["type"], status, d) else ""
+async def _akhir_dokumen(tugas: List[Dict[str, Any]]) -> Dict[tuple, str]:
+    """(jenis, id) dokumen tugas-tugas ini → 'batal' / 'selesai' bila dokumennya sudah ditutup, '' bila masih berjalan."""
+    per_jenis: Dict[str, Set[str]] = {}
+    for t in tugas:
+        ref = t.get("doc_ref") or {}
+        if ref.get("type") in kamus.JENIS:
+            per_jenis.setdefault(ref["type"], set()).add(str(ref.get("id")))
+    out: Dict[tuple, str] = {}
+    for jenis, ids in per_jenis.items():
+        m = kamus.JENIS[jenis]
+        for grup in _per_kelompok(ids):
+            out.update({(jenis, i): "batal" for i in grup})   # dokumennya sudah tidak ada
+            async for d in db[m["koleksi"]].find({"id": {"$in": grup}}, {"_id": 0}):
+                status = str(d.get(m["field"]) or "")
+                out[(jenis, d["id"])] = "batal" if status in ("cancelled", "rejected", "expired", "void") \
+                    else "selesai" if kamus.selesai(jenis, status, d) else ""
+    return out
+
+
+async def _aktif_pemicu(pemicu: str, ids: Optional[Set[str]] = None, **saring: Any) -> List[Dict[str, Any]]:
+    from services import todo_service as td
+    return [t async for t in db.todo_tasks.find({"aturan": pemicu, "status": {"$in": list(td.AKTIF)}, **_pilih(ids, "doc_ref.id"), **saring}, {
+        "_id": 0, "id": 1, "entity_id": 1, "doc_ref": 1, "sasaran": 1, "selesai_otomatis": 1, "assignee_id": 1, "cakup": 1})]
 
 
 async def selaras(pemicu: str, ids: Optional[Iterable[str]] = None) -> Dict[str, int]:
     """Samakan tugas satu pemicu dengan pekerjaan yang ada (semua dokumen, atau hanya `ids`)."""
-    from services import todo_service as td
     ids = {str(i) for i in ids if i} if ids is not None else None
     if ids is not None and not ids:
         return {"dibuat": 0, "ditutup": 0}
     dibuat = ditutup = 0
+    aturan: Dict[str, Dict[str, Any]] = {}
+
+    async def berlaku(entity_id: str) -> Dict[str, Any]:
+        if entity_id not in aturan:
+            aturan[entity_id] = (await aturan_untuk(entity_id)).get(pemicu) or {}
+        return aturan[entity_id]
+
     async with _KUNCI_JALAN.setdefault(pemicu, asyncio.Lock()):
         baca = KEBUTUHAN.get(pemicu) or (lambda x: _di_status(pemicu, x))
-        semua = await baca(ids)
-        aturan = {e: (await aturan_untuk(e)).get(pemicu) or {} for e in {b["entity_id"] for b in semua}}
-        perlu = [b for b in semua if aturan[b["entity_id"]].get("aktif")]
-        hidup = {(b["doc_id"], b["sasaran"]) for b in perlu}
-        dok_hidup = {b["doc_id"] for b in perlu}
-        async for t in db.todo_tasks.find({"aturan": pemicu, "status": {"$in": list(td.AKTIF)}, **_pilih(ids, "doc_ref.id")}, {"_id": 0}):
-            did = (t.get("doc_ref") or {}).get("id")
-            if (did, t.get("sasaran")) in hidup:
-                continue
-            baris = aturan.get(t["entity_id"]) or (await aturan_untuk(t["entity_id"])).get(pemicu) or {}
-            akhir = await _akhir_dokumen(t)
-            if not baris.get("aktif"):
-                await _tutup(t, td.STATUS_BATAL, "Aturan tugas otomatisnya dimatikan.")
-            elif akhir == "batal":
-                await _tutup(t, td.STATUS_BATAL, "Dokumennya dibatalkan.")
-            elif t.get("selesai_otomatis"):
-                await _tutup(t, td.STATUS_SELESAI, "Pekerjaan di dokumennya sudah selesai.")
-            elif did in dok_hidup:
-                await _tutup(t, td.STATUS_BATAL, "Digantikan tugas yang lebih baru untuk dokumen yang sama.")
-            elif akhir:
-                await _tutup(t, td.STATUS_BATAL, "Dokumennya sudah selesai.")
-            else:
-                continue   # ditandai selesai oleh pelaksananya sendiri
-            ditutup += 1
-        for b in perlu:
-            dibuat += await _lahirkan(pemicu, aturan[b["entity_id"]], b)
+        perlu = {(b["doc_id"], b["sasaran"]): b for b in await baca(ids) if (await berlaku(b["entity_id"])).get("aktif")}
+
+        def hilang(t: Dict[str, Any]) -> bool:
+            return ((t.get("doc_ref") or {}).get("id"), t.get("sasaran")) not in perlu
+        aktif = await _aktif_pemicu(pemicu, ids)
+        calon = [t for t in aktif if hilang(t)]
+        if calon and ids is None:
+            # Bukti dari dokumennya sendiri: dokumen tugas yang akan ditutup dibaca ulang, bukan disimpulkan dari daftar di atas.
+            for grup in _per_kelompok(t["doc_ref"]["id"] for t in calon):
+                perlu.update({(b["doc_id"], b["sasaran"]): b for b in await baca(set(grup)) if (await berlaku(b["entity_id"])).get("aktif")})
+            calon = [t for t in calon if hilang(t)]
+        ditutup = await _tutup_yang_selesai(pemicu, calon, {k[0] for k in perlu}, berlaku)
+        lama = await _tugas_lama(pemicu, list(perlu.values()))
+        orang: Dict[tuple, Any] = {}
+        for k, b in perlu.items():
+            if not _sudah_ditangani(lama.get(k) or [], b):
+                dibuat += await _lahirkan(pemicu, await berlaku(b["entity_id"]), b, orang)
+        for t in aktif:   # tugas menagih yang masih berjalan mencakup tagihan yang lewat tempo sekarang
+            b = perlu.get((t["doc_ref"]["id"], t.get("sasaran")))
+            if b and b.get("cakup") and b["cakup"] != t.get("cakup"):
+                await db.todo_tasks.update_one({"id": t["id"]}, {"$set": {"cakup": b["cakup"]}})
     return {"dibuat": dibuat, "ditutup": ditutup}
+
+
+async def _tutup_yang_selesai(pemicu: str, calon: List[Dict[str, Any]], dok_hidup: Set[str],
+                              berlaku: Callable[[str], Awaitable[Dict[str, Any]]]) -> int:
+    """Tutup tugas yang pekerjaannya sudah tidak ada menurut dokumennya; alasannya dari keadaan dokumen itu."""
+    from services import todo_service as td
+    if not calon:
+        return 0
+    akhir, nonaktif = await _akhir_dokumen(calon), await td.akun_nonaktif(t.get("assignee_id") for t in calon)
+    n = 0
+    for t in calon:
+        ref = t.get("doc_ref") or {}
+        keadaan, pengganti = akhir.get((ref.get("type"), ref.get("id")), ""), ref.get("id") in dok_hidup
+        if not (await berlaku(t["entity_id"])).get("aktif"):
+            hasil = (td.STATUS_BATAL, "Aturan tugas otomatisnya dimatikan.")
+        elif keadaan == "batal":
+            hasil = (td.STATUS_BATAL, "Dokumennya dibatalkan.")
+        elif pengganti and t.get("assignee_id") in nonaktif:
+            hasil = (td.STATUS_BATAL, "Penerimanya sudah tidak aktif, pekerjaannya dipindahkan ke tugas baru.")
+        elif t.get("selesai_otomatis"):
+            hasil = (td.STATUS_SELESAI, "Pekerjaan di dokumennya sudah selesai.")
+        elif pengganti:
+            hasil = (td.STATUS_BATAL, "Digantikan tugas yang lebih baru untuk dokumen yang sama.")
+        elif keadaan:
+            hasil = (td.STATUS_BATAL, "Dokumennya sudah selesai.")
+        elif (PEMICU.get(pemicu) or {}).get("hilang"):
+            hasil = (td.STATUS_BATAL, PEMICU[pemicu]["hilang"])
+        else:
+            continue   # ditandai selesai oleh pelaksananya sendiri
+        await _tutup(t, *hasil)
+        n += 1
+    return n
+
+
+# ─── Penerima yang tidak aktif lagi ─────────────────────────────────────────────────────────────────────────────────
+async def penerima_nonaktif() -> int:
+    """Tugas yang dipegang akun nonaktif: yang otomatis dicarikan penerima lagi menurut aturannya (biasanya kembali ke timnya),
+    yang dibuat orang dikabarkan sekali ke pemberinya. → banyak tugas yang berpindah."""
+    from services import todo_service as td
+    nonaktif = sorted(await td.akun_nonaktif(await db.todo_tasks.distinct(
+        "assignee_id", {"status": {"$in": list(td.AKTIF)}, "assignee_id": {"$nin": ["", None]}})))
+    if not nonaktif:
+        return 0
+    saring = {"status": {"$in": list(td.AKTIF)}, "assignee_id": {"$in": nonaktif}}
+    async for t in db.todo_tasks.find({**saring, "source": {"$ne": td.OTOMATIS}}, {"_id": 0}):
+        await td.kabari_penerima_nonaktif(t)
+    pindah = 0
+    berlaku: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    for pemicu in await db.todo_tasks.distinct("aturan", {**saring, "source": td.OTOMATIS}):
+        if pemicu not in PEMICU and pemicu not in pemicu_status():
+            continue
+        baca = KEBUTUHAN.get(pemicu) or (lambda x, p=pemicu: _di_status(p, x))
+        tugas = await _aktif_pemicu(pemicu, assignee_id={"$in": nonaktif})
+        for grup in _per_kelompok(t["doc_ref"]["id"] for t in tugas):
+            perlu = {(b["doc_id"], b["sasaran"]): b for b in await baca(set(grup))}
+            for t in tugas:
+                b = perlu.get((t["doc_ref"]["id"], t.get("sasaran")))
+                if b and t["entity_id"] not in berlaku:
+                    berlaku[t["entity_id"]] = await aturan_untuk(t["entity_id"])
+                baris = berlaku[t["entity_id"]].get(pemicu) if b else None
+                if not baris or not baris.get("aktif"):
+                    continue   # pekerjaannya sudah tidak ada: ditutup `selaras`
+                baru = {"tim_izin": "", "tim_gudang_id": "", "tim_nama": "", **await _penerima(baris, b), "jawaban": "", "updated_at": now_iso()}
+                t2 = await db.todo_tasks.find_one_and_update({"id": t["id"], "assignee_id": t["assignee_id"], "status": {"$in": list(td.AKTIF)}},
+                                                             {"$set": baru}, return_document=True, projection={"_id": 0})
+                if t2:
+                    pindah += 1
+                    await _kabari_penerima(t2)
+                    _sinyal(t2["entity_id"])
+    return pindah
 
 
 async def _pemicu_dipakai() -> List[str]:
@@ -455,18 +621,15 @@ async def _pemicu_dipakai() -> List[str]:
 
 # ─── Seketika: sesudah dokumennya berubah ───────────────────────────────────────────────────────────────────────────
 _ANTRE: Set[asyncio.Task] = set()
-_PIUTANG = {"dijadwalkan": False}
-JEDA_PIUTANG = 20.0
-#: Penerimaan uang mengubah tagihan toko; hitungan piutang dibaca sekali sesudah jeda, bukan tiap kejadian.
-KOLEKSI_PIUTANG = ("ar_receipts", "credit_notes")
+#: Toko yang saldonya baru berubah. Satu kwitansi menyentuh saldonya beberapa kali, dan job malam mengubah ratusan toko sekaligus:
+#: dikumpulkan sebentar lalu dibaca dalam satu putaran.
+_TOKO: Set[str] = set()
+JEDA_TOKO = 1.0
 
 
 async def sesudah_dokumen(koleksi: str, doc_id: str) -> None:
     """Dipanggil di latar sesudah dokumen disentuh. Tidak melempar."""
     try:
-        if koleksi in KOLEKSI_PIUTANG:
-            _jadwalkan_piutang()
-            return
         for pemicu in await _pemicu_dipakai():
             if pemicu.startswith(AWALAN_STATUS):
                 cocok = kamus.JENIS[pemicu.split(":", 2)[1]]["koleksi"] == koleksi
@@ -480,22 +643,6 @@ async def sesudah_dokumen(koleksi: str, doc_id: str) -> None:
             await selaras(pemicu, [did])
     except Exception as exc:  # noqa: BLE001 — aksi utamanya sudah selesai; sapuan 5 menit mengulang
         log.warning("[tugas_otomatis] %s/%s gagal, diulang sapuan berikutnya: %s", koleksi, doc_id, exc)
-
-
-def _jadwalkan_piutang() -> None:
-    if _PIUTANG["dijadwalkan"]:
-        return
-    _PIUTANG["dijadwalkan"] = True
-
-    async def jalan() -> None:
-        try:
-            await asyncio.sleep(JEDA_PIUTANG)
-            await selaras("faktur_lewat_tempo")
-        except Exception as exc:  # noqa: BLE001
-            log.warning("[tugas_otomatis] tagihan lewat tempo gagal disamakan: %s", exc)
-        finally:
-            _PIUTANG["dijadwalkan"] = False
-    _latar(jalan())
 
 
 def _latar(kerja: Any) -> None:
@@ -512,7 +659,22 @@ def pasang() -> None:
 
 
 def _dengar(koleksi: str, doc_id: str) -> None:
-    _latar(sesudah_dokumen(koleksi, doc_id))
+    if koleksi != "customer_balances":
+        _latar(sesudah_dokumen(koleksi, doc_id))
+        return
+    if not _TOKO:
+        _latar(_toko_terkumpul())
+    _TOKO.add(doc_id)
+
+
+async def _toko_terkumpul() -> None:
+    try:
+        await asyncio.sleep(JEDA_TOKO)
+        ids = set(_TOKO)
+        _TOKO.clear()
+        await selaras("faktur_lewat_tempo", ids)
+    except Exception as exc:  # noqa: BLE001 — pembayarannya sudah tercatat; sapuan per jam mengulang
+        log.warning("[tugas_otomatis] tagihan lewat tempo gagal disamakan, diulang sapuan berikutnya: %s", exc)
 
 
 # ─── Sapuan ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -521,9 +683,14 @@ _PIUTANG_TERAKHIR = {"jam": ""}
 
 async def job_sapuan(semua: bool = False) -> Dict[str, Any]:
     """Penjadwal tiap 5 menit. Tagihan lewat tempo dihitung sekali per jam (atau `semua`): hitungannya berat dan berubah harian."""
-    dibuat = ditutup = 0
+    dibuat = ditutup = pindah = 0
     gagal: List[str] = []
     jam = now_iso()[:13]
+    try:
+        pindah = await penerima_nonaktif()
+    except Exception as exc:  # noqa: BLE001 — sapuan pemicunya tetap berjalan; dilaporkan di hasil job
+        log.exception("[tugas_otomatis] penerima nonaktif gagal diperiksa")
+        gagal.append(f"Penerima nonaktif: {exc}")
     for pemicu in await _pemicu_dipakai():
         if pemicu == "faktur_lewat_tempo" and not semua and _PIUTANG_TERAKHIR["jam"] == jam:
             continue
@@ -536,5 +703,5 @@ async def job_sapuan(semua: bool = False) -> Dict[str, Any]:
         if pemicu == "faktur_lewat_tempo":
             _PIUTANG_TERAKHIR["jam"] = jam
         dibuat, ditutup = dibuat + r["dibuat"], ditutup + r["ditutup"]
-    return {"created": dibuat, "closed": ditutup, "gagal": gagal,
-            "detail": f"{dibuat} tugas dibuat, {ditutup} ditutup" + (f"; gagal: {'; '.join(gagal)}" if gagal else "")}
+    return {"created": dibuat, "closed": ditutup, "moved": pindah, "gagal": gagal,
+            "detail": f"{dibuat} tugas dibuat, {ditutup} ditutup" + (f", {pindah} dipindahkan" if pindah else "") + (f"; gagal: {'; '.join(gagal)}" if gagal else "")}

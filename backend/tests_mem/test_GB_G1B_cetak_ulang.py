@@ -361,7 +361,7 @@ async def test_daftar_label_satu_dokumen(db, klien, kepala_admin, akun, sesi, pe
     a = await roll(db, wh, KSC, grn_task_id=tugas, created_at="2026-12-20T01:00:00+00:00")
     b = await roll(db, wh, KSC, grn_task_id=tugas, dye_lot="KJ3", created_at="2026-12-20T02:00:00+00:00")
     await roll(db, wh, KSC, grn_task_id=tugas, status="sold", qty=0)
-    await roll(db, wh, "ent_kanda", grn_task_id=tugas)
+    pt_lain = await roll(db, wh, "ent_kanda", grn_task_id=tugas, created_at="2026-12-20T03:00:00+00:00")
     anak = await roll(db, wh, KSC, parent_roll_id=a["id"])
     op = await roll(db, wh, KSC, registration={"session_id": sesi_opname, "line_id": "ln1"})
     t = await tag_aktif(db, a)
@@ -370,10 +370,11 @@ async def test_daftar_label_satu_dokumen(db, klien, kepala_admin, akun, sesi, pe
     r = await klien.get(url, headers=h, params={"source": f"grn:{tugas}"})
     assert r.status_code == 200, r.text
     rows = r.json()["rolls"]
-    assert [x["id"] for x in rows] == [a["id"], b["id"]] and r.json()["terpotong"] is False
+    # G3-A — orang gudang bekerja per gudang: roll PT lain di gudangnya ikut tampil
+    assert [x["id"] for x in rows] == [a["id"], b["id"], pt_lain["id"]] and r.json()["terpotong"] is False
     assert (rows[0]["roll_no"], rows[0]["epc_tail"], rows[1]["epc_tail"]) == (a["roll_no"], t["epc"][-6:], "")
     assert rows[0]["warehouse_id"] == wh and rows[0]["product_name"]
-    assert [x["lot"] for x in rows] == ["LOT-PRN", "KJ3"]      # sama dengan rincian roll, bukan "LOT-000000" di label
+    assert [x["lot"] for x in rows] == ["LOT-PRN", "KJ3", "LOT-PRN"]      # sama dengan rincian roll, bukan "LOT-000000" di label
     for src, x in ((f"cut:{a['id']}", anak), (f"reg:{sesi_opname}", op)):
         r = await klien.get(url, headers=h, params={"source": src})
         assert [y["id"] for y in r.json()["rolls"]] == [x["id"]], src

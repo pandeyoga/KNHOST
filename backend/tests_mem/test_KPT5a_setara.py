@@ -62,7 +62,8 @@ AWALAN_SESUDAH_KPT5 = {"PKR-", "STR-", "TTP-", "STT-", "LIN-", "ICC-", "SJM-", "
                        "KRT-",   # RQC-T6 — kiriman retur ke Rancamalang (manifes, per PT)
                        "KRP-",   # RQC-T9 — draf klaim retur ke pemasok/makloon (per PT)
                        "BMM-",   # ADAPTASI P1a — Barang Masuk Manual (bersama, sisipan YYMM dari titik panggil)
-                       "BKL-"}   # ADAPTASI P1b — Barang Keluar Manual (bersama, sisipan YYMM dari titik panggil)
+                       "BKL-",   # ADAPTASI P1b — Barang Keluar Manual (bersama, sisipan YYMM dari titik panggil)
+                       "JLN-"}   # G4-A — perjalanan armada (bersama: satu truk membawa barang beberapa PT)
 
 
 # ── Fungsi LAMA (salinan utuh `backend/core_utils.py` di 1392969; oracle setara) ──────────────────────────────────

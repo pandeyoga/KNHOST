@@ -16,6 +16,11 @@
      "advanced": false
     },
     {
+     "id": "ongkir",
+     "label": "Ongkos kirim ke pelanggan",
+     "advanced": false
+    },
+    {
      "id": "pesanan-khusus",
      "label": "Pesanan khusus & katalog sample",
      "advanced": false
@@ -985,6 +990,10 @@
    "inspeksi"
   ],
   "qc.grade_from_points": [
+   "kualitas",
+   "inspeksi"
+  ],
+  "qc.petugas_ambil_sendiri": [
    "kualitas",
    "inspeksi"
   ],
@@ -3079,6 +3088,14 @@
   "tagihan_biaya.pengingat_akhir_templat_hari": [
    "pembelian",
    "tagihan-biaya"
+  ],
+  "sales.ongkir_tagih_aktif": [
+   "penjualan",
+   "ongkir"
+  ],
+  "sales.ongkir_ppn_aktif": [
+   "penjualan",
+   "ongkir"
   ],
   "finance.potong_uang_muka_pemasok": [
    "pembelian",

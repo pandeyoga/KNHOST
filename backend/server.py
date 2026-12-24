@@ -271,6 +271,8 @@ from routers import hp_gudang as _hp_gudang  # noqa: E402 — G3-B kartu roll & 
 app.include_router(_hp_gudang.router)
 app.include_router(_so_override.router)
 app.include_router(_order_changes.router)
+from routers import rencana_kirim as _rencana_kirim  # noqa: E402 — G4-A kiriman per pesanan (sisi sales)
+app.include_router(_rencana_kirim.router)
 from routers import gl_mappings as _gl_mappings  # noqa: E402 — GL-01 pemetaan akun terpusat
 app.include_router(_gl_mappings.router)
 from routers import kontrol as _kontrol  # noqa: E402 — KF-T6 aturan kontrol "harus dua orang" per PT
@@ -381,6 +383,10 @@ app.include_router(design_requests.router)    # FASE D — Permintaan Desain + r
 from routers import design_studio as _design_studio  # noqa: E402 — Design Studio (lifecycle, nilai, colorway)
 app.include_router(_design_studio.router)
 from routers import logistics as _logistics_router   # noqa: E402
+from routers import logistik_rencana as _logistik_rencana   # noqa: E402 — G4-A papan rencana kirim, perjalanan, batal SJ
+app.include_router(_logistik_rencana.router)
+from routers import logistik_ongkir as _logistik_ongkir   # noqa: E402 — G4-A ongkos kirim nyata dan penanggungnya
+app.include_router(_logistik_ongkir.router)
 app.include_router(_logistics_router.router)  # FB-02 — Modul Logistik (pengiriman, foto muat/POD, posisi)
 app.include_router(inspections.router)        # FASE I — Inspeksi & QC sebagai dokumen
 app.include_router(period_unlocks.router)  # FASE G-5

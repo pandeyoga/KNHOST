@@ -27,10 +27,17 @@ _PERINTAH = (
     "disebut dan belum selesai; kosongkan daftarnya bila tidak ada. Jangan menambah angka, nama, atau tanggal yang tidak tertulis. ")
 
 
-async def siap(actor: Dict[str, Any]) -> bool:
+def _berisi_gaji(ruang: Dict[str, Any]) -> bool:
+    """Obrolan dokumen gaji, dan obrolan tugas yang bertaut ke dokumen gaji."""
+    from services.dokumen_kerja import BERISI_GAJI
+    return ruang["tipe"] in BERISI_GAJI or ((ruang["isi"].get("doc_ref") or {}).get("type") in BERISI_GAJI)
+
+
+async def siap(actor: Dict[str, Any], ruang: Dict[str, Any]) -> bool:
+    """Asisten bisa dipakai di ruang ini. Percakapan tentang gaji tidak pernah dikirim ke penyedianya."""
     from dependencies import has_permission
     from services.config_resolver import value_of
-    if not await value_of("ai.enabled") or not await has_permission(actor, "ai", "view"):
+    if _berisi_gaji(ruang) or not await value_of("ai.enabled") or not await has_permission(actor, "ai", "view"):
         return False
     from services.ai_narrative import ai_available
     return (await ai_available())["ok"]
@@ -71,7 +78,7 @@ async def rangkum(ruang: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any
     from services.ai_privacy import masker_for
     from services.analytics_time import now_wib
     from services.config_resolver import value_of
-    provider = await ai_provider.active_provider() if await siap(actor) else None
+    provider = await ai_provider.active_provider() if await siap(actor, ruang) else None
     if provider is None:
         raise ValueError("Asisten sedang tidak aktif.")
     kini = now_wib()

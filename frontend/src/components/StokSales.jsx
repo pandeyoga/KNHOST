@@ -14,7 +14,7 @@ import Button from "./Button";
 import ErrorNotice from "./ErrorNotice";
 import ResponsiveTable from "./ResponsiveTable";
 import { formatDateShort, formatQty, todayWib } from "../utils/formatters";
-import { bagiPasokan, kalimatPasokan } from "../utils/pasokan";
+import { bagiPasokan, kalimatPasokan, TEKS_TAHAP } from "../utils/pasokan";
 
 const SUMBER = { po: "Pesanan pembelian", transfer: "Pindah gudang", interco: "Dari PT lain", makloon: "Hasil makloon" };
 
@@ -25,6 +25,9 @@ export function teksPerkiraan(tanggal, kasar = false) {
   if (tanggal < todayWib()) return `terlambat dari ${formatDateShort(tanggal)}`;
   return kasar ? `kira-kira ${formatDateShort(tanggal)}` : formatDateShort(tanggal);
 }
+
+/** Kapan satu kedatangan tiba: tanggalnya, atau keadaannya bila barangnya sudah di gudang. */
+export const teksKapan = ({ tahap, eta, perkiraan, perkiraan_kasar: kasar }) => TEKS_TAHAP[tahap] || teksPerkiraan(eta || perkiraan, kasar);
 
 /** Muat tiga angka satu barang. Barang gabungan (`merged_members`: grade/asal disembunyikan dari sales) dijumlah server. */
 export function useAngkaStok(barang, { city = "", customerId = "", entityId = "" } = {}) {
@@ -90,7 +93,7 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
           warna={tersedia.qty > 0 ? "text-kn-success-text" : "text-kn-danger-text"} />
         <Angka label="Dipesan" nilai={q(dipesan.qty)} testId={`${testId}-dipesan`} />
         <Angka label="Akan datang" nilai={q(datang.qty)} testId={`${testId}-datang`}
-          ket={datang.qty > 0 ? `bebas, ${teksPerkiraan(datang.perkiraan)}` : "yang masih bebas"}
+          ket={datang.qty > 0 ? `bebas, ${teksKapan(datang)}` : "yang masih bebas"}
           warna={datang.qty > 0 ? "text-kn-action" : "text-kn-text"} />
       </div>
       {makloon + tertahan > 0 && (
@@ -130,8 +133,8 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
             { key: "dipesan", header: "Dipesan", align: "right", render: (r) => q(r.dipesan) },
             ...(makloon + tertahan > 0 ? [{ key: "tertahan", header: "Tertahan", align: "right", render: (r) => (
               <DuaBaris atas={q((r.untuk_makloon || 0) + (r.tidak_bisa_dipesan || 0))} bawah={r.untuk_makloon > 0 ? `${q(r.untuk_makloon)} untuk makloon` : ""} />) }] : []),
-            { key: "akan_datang", header: "Akan datang", align: "right", render: (r) => (
-              <DuaBaris atas={q(r.akan_datang)} bawah={r.akan_datang > 0 ? teksPerkiraan(r.perkiraan) : ""} />) },
+            { key: "akan_datang", header: "Akan datang", align: "right", mobileWrap: true, render: (r) => (
+              <DuaBaris atas={q(r.akan_datang)} bawah={r.akan_datang > 0 ? teksKapan(r) : ""} />) },
           ]} />
       )}
       {buka && kedatangan.length > 0 && (
@@ -140,7 +143,7 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
             { key: "nomor", header: "Kedatangan", mobile: "title", render: (r) => (
               <span className="block">{r.nomor || r.keterangan}
                 <span className="block text-fs-12 font-normal text-kn-text-2">{[SUMBER[r.sumber] || r.keterangan, r.nama_kota].join(", ")}</span></span>) },
-            { key: "perkiraan", header: "Perkiraan", wrap: true, lebar: 130, render: (r) => teksPerkiraan(r.perkiraan, r.perkiraan_kasar) },
+            { key: "perkiraan", header: "Perkiraan", wrap: true, lebar: 130, mobileWrap: kedatangan.some((k) => k.tahap), render: teksKapan },
             { key: "qty_bebas", header: "Masih bebas", align: "right", mobile: "amount", render: (r) => <b>{q(r.qty_bebas)}</b> },
             { key: "qty_terikat", header: "Untuk pesanan", align: "right", render: (r) => q(r.qty_terikat) },
           ]} />

@@ -57,21 +57,20 @@ class AlasanIn(BaseModel):
 
 
 @router.get("/people")
-async def orang_penugasan(request: Request, q: str = "") -> Dict[str, Any]:
+async def orang_penugasan(request: Request, q: str = "", tugas_id: str = "") -> Dict[str, Any]:
     """Pilihan penerima tugas untuk pemegang `task.assign`: akun yang lolos aturan penerima yang SAMA dengan buat/tugaskan
     (`todo_service.alasan_bukan_penerima`: aktif, ditugaskan di PT aktif, memegang `task.view` — tinjauan akhir G4 Tugas
-    I-3/M-10) — hanya id & nama."""
+    I-3/M-10) — hanya id & nama. `tugas_id` = meneruskan tugas itu: hanya yang boleh mengerjakannya (`alasan_bukan_pelaksana`)."""
     actor = await require_permission(request, "task", "assign")
-    ctx = await entity_ctx(request)
-    ent = ctx.active_entity_id
+    t = (await _muat(request, tugas_id))[1] if tugas_id else None
+    dokumen = await svc.tautan(t) if t else []
+    ent = (await entity_ctx(request)).active_entity_id
     cari = q.strip().lower()
     out = []
-    async for u in db.users.find({"status": "active", "id": {"$ne": actor["id"]}},
-                                 {"_id": 0, "id": 1, "name": 1, "role": 1, "status": 1, "allowed_entity_ids": 1,
-                                  "home_entity_id": 1}):
+    async for u in db.users.find({"status": "active", "id": {"$ne": actor["id"]}}, {"_id": 0, "password_hash": 0}):
         if cari and cari not in str(u.get("name") or "").lower():
             continue
-        if await svc.alasan_bukan_penerima(u, ent):
+        if await (svc.alasan_bukan_pelaksana(u, t, dokumen) if t else svc.alasan_bukan_penerima(u, ent)):
             continue
         out.append({"id": u["id"], "name": u.get("name") or ""})
     out.sort(key=lambda x: x["name"].lower())
@@ -119,12 +118,14 @@ async def daftar_tugas(request: Request, tampil: str = "saya", status: str = "",
     items, total = await fetch_page(db.todo_tasks, q, page, page_size, sort_field=field, sort_dir=arah)
     hari = svc.hari_ini()
     ringkas = {"terbuka": await db.todo_tasks.count_documents(merge_query(q, {"status": svc.STATUS_TERBUKA})) if not status else None}
+    items = await svc.tandai_penerima(items)
     return {**envelope([svc.tampil(i, hari=hari) for i in items], total, page, page_size), "tampil": tampil,
             "sort": f"{'-' if arah < 0 else ''}{'due_date' if field == 'due_sort' else field}", "ringkas": ringkas}
 
 
 async def _rinci(actor: Dict[str, Any], t: Dict[str, Any]) -> Dict[str, Any]:
     """Satu tugas untuk layar rincian. `boleh_ambil` = tugas tim yang belum diambil dan boleh ia kerjakan."""
+    (t,) = await svc.tandai_penerima([t])
     return {**svc.tampil(t, detail=True), "boleh_ambil": t["status"] == svc.STATUS_TERBUKA and await svc._tim_saya(actor, t)}
 
 

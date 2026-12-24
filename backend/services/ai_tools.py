@@ -228,7 +228,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         cols = [_txt("number", "Nomor"), _txt("customer", "Pelanggan"), _txt("date", "Tanggal"), _col("amount", "Jumlah", "idr")]
         title = "Uang masuk pelanggan"
     elif rt in ("shipments",):
-        q = {"entity_id": ents, **({"created_at": p.mongo_range()} if p else {}), **_fq("shipments")}
+        q = {"entity_id": ents, "status": {"$nin": ["cancelled", "void"]},   # G4-A — surat jalan batal bukan pengiriman
+             **({"created_at": p.mongo_range()} if p else {}), **_fq("shipments")}
         if sc.sales_only:   # KN-E31 — hanya pengiriman pesanan milik sales
             own = await db.sales_orders.distinct("id", apply_scope({"entity_id": ents}, user))
             q["$or"] = [{"order_id": {"$in": own}}, {"sales_order_id": {"$in": own}}]

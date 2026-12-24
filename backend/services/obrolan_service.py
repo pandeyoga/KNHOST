@@ -59,8 +59,7 @@ async def boleh_ikut(orang: Dict[str, Any], ruang: Dict[str, Any]) -> bool:
     if ruang["tipe"] == TUGAS:
         if await td.alasan_bukan_penerima(orang, ruang["entity_id"]):
             return False
-        ref = ruang["isi"].get("doc_ref")
-        return not ref or await dk.boleh_lihat(orang, ref["type"], await dk.muat(ref["type"], ref["id"]))
+        return await td.boleh_dokumennya(orang, await td.tautan(ruang["isi"]))
     return await dk.boleh_lihat(orang, ruang["tipe"], ruang["isi"])
 
 
@@ -98,6 +97,8 @@ async def _simpan_berkas(berkas: List[UploadFile], oleh: str) -> List[Dict[str, 
 
 
 async def kirim(ruang: Dict[str, Any], actor: Dict[str, Any], teks: str, sebut: List[str], berkas: List[UploadFile]) -> Dict[str, Any]:
+    if ruang["tipe"] == KANAL and ruang["isi"].get("arsip"):
+        raise _gagal(409, "Kanal ini sudah diarsipkan. Pesannya masih bisa dibaca, tetapi tidak bisa ditambah.")
     teks = str(teks or "").strip()
     if len(teks) > BATAS_TEKS:
         raise _gagal(422, f"Pesan maksimal {BATAS_TEKS} huruf.")

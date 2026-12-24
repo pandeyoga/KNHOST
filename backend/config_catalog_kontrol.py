@@ -30,7 +30,7 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "po_custom": ("services/approval_matrix_service.py:guard",),
     "permintaan_pembelian": ("services/approval_matrix_service.py:guard", "services/purchase_requisition_service.py:approve_requisition"),
     "harga_khusus": ("routers/price_approvals.py:approve_price_approval", "routers/price_approvals.py:reject_price_approval", "routers/so_approvals.py:_putuskan"),
-    "amandemen": ("services/amendment_service.py:decide",),
+    "amandemen": ("services/amendment_service.py:_putuskan",),
     "setujui_po": ("routers/purchase_orders.py:approve_purchase_order",),
     "po_tingkat_berikut": ("routers/purchase_orders.py:approve_purchase_order",),
     "tagihan_pemasok": ("routers/vendor_bills.py:approve_vendor_bill",

@@ -1928,6 +1928,9 @@ REVENUE_STATUSES = {"shipped", "partially_shipped", "done"}
 FULLY_SHIPPED_STATUSES = {"shipped", "done"}
 ADVANCE_BUCKET = "advance"
 SHIPMENT_DEAD = {"cancelled", "void"}
+#: G4-A — jurnal surat jalan yang masih berlaku: surat jalan yang dibatalkan jurnalnya dibalik (`services/batal_sj.py`),
+#: jadi pembaca "yang sudah diakui" tidak menghitung jurnal asalnya lagi.
+JURNAL_SJ = {"source_type": "shipment_revenue", "reversed": {"$ne": True}}
 
 
 def _revenue_eligible(order: Dict[str, Any]) -> bool:
@@ -1965,7 +1968,7 @@ async def order_revenue_posted(order_id: str) -> bool:
     if await _already_posted("sales_order", order_id):
         return True
     return bool(await db.journal_entries.find_one(
-        {"source_type": "shipment_revenue", "ref.order_id": order_id, "status": {"$ne": "void"}},
+        {**JURNAL_SJ, "ref.order_id": order_id, "status": {"$ne": "void"}},
         {"_id": 0, "id": 1}))
 
 
@@ -1979,12 +1982,19 @@ async def order_amendment_recognized(order_id: str) -> Dict[str, float]:
     muka (Cr 2-1400) ikut mengurangi `ar`: piutangnya sudah ditutup uang muka itu, dan reklasnya berkurang sebesar yang sama
     (`order_advance_reclassed`), jadi 1-1200 = `ar` − pelunasan langsung − reklas."""
     from services.muat_data import jumlah_per_akun
-    per = await jumlah_per_akun({"source_type": {"$in": list(AMENDMENT_NOTE_SOURCES)}, "ref.order_id": order_id,
-                                 "status": {"$ne": "void"}},
-                                {ACC_PENDAPATAN, ACC_PPN_OUT, ACC_PIUTANG, ACC_UANG_MUKA_PELANGGAN})
-    kredit = {a: v["credit"] - v["debit"] for a, v in per.items()}
-    return {"revenue": round(kredit.get(ACC_PENDAPATAN, 0.0), 2), "ppn": round(kredit.get(ACC_PPN_OUT, 0.0), 2),
-            "ar": round(-kredit.get(ACC_PIUTANG, 0.0) - kredit.get(ACC_UANG_MUKA_PELANGGAN, 0.0), 2)}
+    flt = {"source_type": {"$in": list(AMENDMENT_NOTE_SOURCES)}, "ref.order_id": order_id, "reversed": {"$ne": True},
+           "status": {"$ne": "void"}}
+    semua = await jumlah_per_akun(flt, {ACC_PENDAPATAN, ACC_PPN_OUT, ACC_PIUTANG, ACC_UANG_MUKA_PELANGGAN})
+    if not semua:
+        return {"revenue": 0.0, "ppn": 0.0, "ar": 0.0}
+    # G4-A — nota ongkir ikut piutang pesanan, tetapi bukan penjualan barang: pendapatan & PPN-nya tidak dihitung di sini.
+    barang = await jumlah_per_akun({**flt, "ref.jenis": {"$ne": "ongkir"}}, {ACC_PENDAPATAN, ACC_PPN_OUT})
+
+    def kredit(per: Dict[str, Dict[str, float]], akun: str) -> float:
+        v = per.get(akun) or {}
+        return float(v.get("credit") or 0) - float(v.get("debit") or 0)
+    return {"revenue": round(kredit(barang, ACC_PENDAPATAN), 2), "ppn": round(kredit(barang, ACC_PPN_OUT), 2),
+            "ar": round(-kredit(semua, ACC_PIUTANG) - kredit(semua, ACC_UANG_MUKA_PELANGGAN), 2)}
 
 
 async def order_revenue_recognized(order_id: str, order: Optional[Dict[str, Any]] = None) -> Dict[str, float]:
@@ -1995,7 +2005,7 @@ async def order_revenue_recognized(order_id: str, order: Optional[Dict[str, Any]
     BSK — pendapatan = kredit akun pendapatan pesanan itu (`bs_penjualan.kode_pendapatan_pesanan`; `order` None =
     dibaca dari pesanan tersimpan)."""
     flt = {"$or": [{"source_type": "sales_order", "source_id": order_id},
-                   {"source_type": "shipment_revenue", "ref.order_id": order_id}]}
+                   {**JURNAL_SJ, "ref.order_id": order_id}]}
     from services import bs_penjualan as _bsp   # BSK
     rev = await _sum_lines_any(flt, await _bsp.kode_pendapatan_pesanan(order, order_id), "credit")   # BSK
     ppn = await _sum_lines(flt, ACC_PPN_OUT, "credit")
@@ -2011,9 +2021,11 @@ async def order_effective_totals(order: Dict[str, Any]) -> Dict[str, float]:
     nota debit lama yang belum ditagih, `debit_note_offset`, tidak dihitung); PPN dengan cara yang sama. Dasar
     pendapatan surat jalan dan jurnal per pesanan. Pesanan tanpa nota dan tanpa tagihan tambahan = grand total & PPN
     mentah (tidak berubah satu rupiah pun). Nota batal item tidak dihitung: total pesanannya sudah turun saat batal."""
-    grand = round(order_grand_total(order), 2)
+    tambahan = [x for x in (order.get("extra_billing_lines") or []) if isinstance(x, dict)]
+    ongkir = sum(float(x.get("gross") or 0) for x in tambahan if x.get("jenis") == "ongkir")   # G4-A — bukan nilai barang
+    grand = round(order_grand_total(order) - ongkir, 2)
     ppn = float(order.get("ppn_amount", order.get("tax", 0)) or 0) + sum(
-        float(x.get("ppn") or 0) for x in (order.get("extra_billing_lines") or []) if isinstance(x, dict))
+        float(x.get("ppn") or 0) for x in tambahan if x.get("jenis") != "ongkir")
     oid = order.get("id")
     if oid:
         async for cn in db.credit_notes.find({"order_id": oid, "source": "amendment", "status": {"$ne": "void"}},
@@ -2294,7 +2306,8 @@ async def post_shipment_cogs(shipment: Dict[str, Any],
 async def _revenue_date(order: Dict[str, Any]) -> str:
     """Tanggal JE = tanggal EVENT pengakuan (pengiriman/pembayaran), bukan created_at."""
     ship = await db.shipments.find_one(
-        {"order_id": order.get("id")}, {"_id": 0, "created_at": 1}, sort=[("created_at", -1)])
+        {"order_id": order.get("id"), "status": {"$nin": list(SHIPMENT_DEAD)}}, {"_id": 0, "created_at": 1},
+        sort=[("created_at", -1)])
     if ship and ship.get("created_at"):
         return ship["created_at"]
     if order.get("delivered_at"):
@@ -4515,17 +4528,19 @@ async def post_amendment_debit_note(note: Dict[str, Any]) -> Optional[Dict[str, 
     label = note.get("number", nid)
     lines = [{"account_code": ACC_PIUTANG, "debit": round(net + ppn, 2), "credit": 0.0,
               "description": f"Tagihan tambahan {label}"}]
+    ongkir = note.get("source") == "ongkir_kirim"   # G4-A — jasa kirim: akun penggantian ongkir, bukan penjualan barang
     if net > EPS:
-        lines.append({"account_code": ACC_PENDAPATAN, "debit": 0.0, "credit": net,
-                      "description": f"Koreksi penjualan {label}"})
+        lines.append({**({"account_key": "retur.ongkir_pendapatan"} if ongkir else {"account_code": ACC_PENDAPATAN}), "debit": 0.0, "credit": net,
+                      "description": f"{'Ongkos kirim' if ongkir else 'Koreksi penjualan'} {label}"})
     if ppn > EPS:
         lines.append({"account_code": ACC_PPN_OUT, "debit": 0.0, "credit": ppn,
-                      "description": f"Koreksi PPN Keluaran {label}"})
+                      "description": f"{'PPN ongkos kirim' if ongkir else 'Koreksi PPN Keluaran'} {label}"})
     return await _insert_entry(
-        lines=lines, description=f"Nota Debit amandemen {label}", date=note.get("issued_at") or note.get("created_at")
+        lines=lines, description=f"{'Ongkos kirim ditagih' if ongkir else 'Nota Debit amandemen'} {label}",
+        date=note.get("issued_at") or note.get("created_at")
         or now_iso(), source_type="amendment_debit_note", source_id=nid, entity_id=note.get("entity_id", ""),
         created_by="system", source_label=label,
-        ref={"order_id": note.get("order_id"), "order_number": note.get("order_number")})
+        ref={"order_id": note.get("order_id"), "order_number": note.get("order_number"), **({"jenis": "ongkir"} if ongkir else {})})
 
 
 def _baris_pelanggan(lines: List[Dict[str, Any]], customer_id: str) -> List[Dict[str, Any]]:

@@ -9,6 +9,7 @@ from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proye
 from core_utils import new_id, now_iso, safe_doc
 from services.shipment_service import dispatch_task
 from services.fulfillment_status import recompute_so_status
+from services.doc_events import atas_nama
 from services import outbound_task_state as _ots   # FIX-3b — tabel transisi tugas ambil (daftar-izin + CAS)
 from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 from input_rules import require_reason, optional_reason, require_qty
@@ -21,9 +22,10 @@ async def _auto_release_due_scheduled() -> int:
     sudah tiba (hold_until <= hari ini) → 'created' (masuk antrean aktif gudang)."""
     from services.analytics_time import now_wib
     today = now_wib().date().isoformat()   # Trial 22 Okt (E1) — tanggal ambil = tanggal WIB
-    res = await pintu_status.tulis_banyak("wms_tasks",
-        {"flow_type": "outbound", "status": "scheduled", "hold_until": {"$lte": today, "$ne": ""}},
-        {"$set": {"status": "created", "updated_at": now_iso()}}, aktor="Sistem", catatan="Tanggal ambilnya tiba")
+    with atas_nama("Sistem"):   # yang membuka daftar bukan pemicunya: tanggalnya yang tiba
+        res = await pintu_status.tulis_banyak("wms_tasks",
+            {"flow_type": "outbound", "status": "scheduled", "hold_until": {"$lte": today, "$ne": ""}},
+            {"$set": {"status": "created", "updated_at": now_iso()}}, catatan="Tanggal ambilnya tiba")
     return res.modified_count
 
 
@@ -661,6 +663,8 @@ async def dispatch_outbound(task_id: str, request: Request, ship_qty: float = No
     # FASE R4 — Final Loading Check menjaga pintu dispatch (selisih = blokir).
     from services import loading_check_service as lc
     await lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"))
+    from services import terbit_sj   # G4-A — yang sudah masuk perjalanan diterbitkan utuh per armada
+    await terbit_sj.tolak_per_tugas(task)
 
     updated_task, shipment = await dispatch_task(task, ship_qty, actor["name"])
 

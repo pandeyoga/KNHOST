@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
-import { teksPerkiraan } from "../../components/StokSales";
+import { teksKapan } from "../../components/StokSales";
 import { formatQty } from "../../utils/formatters";
 
 export default function PasokanPesanan({ order, testId = "order-pasokan" }) {
@@ -34,7 +34,7 @@ export default function PasokanPesanan({ order, testId = "order-pasokan" }) {
             <span className="shrink-0 font-bold tabular-nums text-kn-warning-text">{formatQty(p.kurang)} {p.unit} menunggu</span>
           </p>
           {p.kedatangan.map((k, i) => (
-            <p key={`${k.doc_id}-${i}`} className="tabular-nums text-kn-text-2">{formatQty(k.qty)} {p.unit} dari {k.number || k.label}, {teksPerkiraan(k.eta)}</p>
+            <p key={`${k.doc_id}-${i}`} className="tabular-nums text-kn-text-2">{formatQty(k.qty)} {p.unit} dari {k.number || k.label}, {teksKapan(k)}</p>
           ))}
           {p.ditahan_lot > 0 && (
             <p className="tabular-nums text-kn-text-2">{formatQty(p.ditahan_lot)} {p.unit} ditahan dari lot lain, menunggu persetujuan toko</p>

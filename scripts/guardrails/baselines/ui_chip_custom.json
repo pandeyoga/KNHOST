@@ -152,7 +152,6 @@
   "features/pos/PosBestSellers.jsx": 1,
   "features/pos/PosProductCard.jsx": 9,
   "features/pos/PosSubstitutesSheet.jsx": 3,
-  "features/pos/mobile/MobilePOS.jsx": 1,
   "features/pos/mobile/MobileProductCard.jsx": 4,
   "features/purchasing/ContractStatusPill.jsx": 1,
   "features/purchasing/GrnDocVariance.jsx": 1,
