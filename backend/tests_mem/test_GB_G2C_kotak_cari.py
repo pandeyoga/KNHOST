@@ -10,24 +10,48 @@ KETIKAN = {"q", "search", "cari", "term", "keyword"}
 BULAN = {"month", "period", "bulan"}
 
 
-def _mentah(berkas: Path):
+def _dibersihkan(simpul: ast.AST) -> dict:
+    """{nama: baris} isian yang di fungsi ini sudah dijadikan pola aman (`re.escape` / `search_pattern`)."""
+    hasil: dict = {}
+    for n in ast.walk(simpul):
+        if isinstance(n, ast.Assign) and any(isinstance(x, ast.Call) and getattr(x.func, "attr", getattr(x.func, "id", ""))
+                                             in ("escape", "search_pattern") for x in ast.walk(n.value)):
+            for t in n.targets:
+                if isinstance(t, ast.Name):
+                    hasil[t.id] = min(n.lineno, hasil.get(t.id, n.lineno))
+    return hasil
+
+
+def _mentah(teks: str, nama: str = ""):
     """`$regex` yang nilainya ketikan pengguna apa adanya (`q`, `q.strip()`, atau bulan di dalam f-string)."""
-    pohon = ast.parse(berkas.read_text(encoding="utf-8"))
-    for n in ast.walk(pohon):
-        if not isinstance(n, ast.Dict):
-            continue
-        for k, v in zip(n.keys, n.values):
-            if not (isinstance(k, ast.Constant) and k.value == "$regex"):
+    pohon = ast.parse(teks)
+    fungsi = [n for n in ast.walk(pohon) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    kena = set()
+    for f in fungsi:
+        aman = _dibersihkan(f)
+        for n in ast.walk(f):
+            if not isinstance(n, ast.Dict):
                 continue
-            if isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute) and v.func.attr == "strip":
-                v = v.func.value
-            isian = [v] if isinstance(v, ast.Name) else [x.value for x in ast.walk(v) if isinstance(x, ast.FormattedValue)]
-            if any(isinstance(x, ast.Name) and x.id in KETIKAN | BULAN for x in isian):
-                yield f"{berkas.relative_to(BACKEND)}:{n.lineno}"
+            for k, v in zip(n.keys, n.values):
+                if not (isinstance(k, ast.Constant) and k.value == "$regex"):
+                    continue
+                if isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute) and v.func.attr == "strip":
+                    v = v.func.value
+                isian = [v] if isinstance(v, ast.Name) else [x.value for x in ast.walk(v) if isinstance(x, ast.FormattedValue)]
+                if any(isinstance(x, ast.Name) and x.id in KETIKAN | BULAN and aman.get(x.id, n.lineno) >= n.lineno for x in isian):
+                    kena.add(f"{nama}:{n.lineno}")
+    return sorted(kena)
+
+
+def test_SEK12_pemindai_mengenali_yang_mentah():
+    mentah = 'def f(q):\n    a = {"$regex": q}\n    b = {"$regex": q.strip()}\n    q = re.escape(q)\n    return {"$regex": q}\n'
+    assert _mentah(mentah) == [":2", ":3"]
+    assert _mentah('def f(month):\n    return {"$regex": f"^{month}"}\n') == [":2"]
+    assert _mentah('def f(q):\n    cari = search_pattern(q)\n    return {"$regex": cari}\n') == []
 
 
 def test_SEK12_ketikan_tidak_dipakai_mentah():
-    liar = [x for d in ("routers", "services") for p in sorted((BACKEND / d).rglob("*.py")) for x in _mentah(p)]
+    liar = [x for d in ("routers", "services") for p in sorted((BACKEND / d).rglob("*.py")) for x in _mentah(p.read_text(encoding="utf-8"), str(p.relative_to(BACKEND)))]
     assert not liar, f"pakai pagination.search_pattern(q): {liar}"
 
 
