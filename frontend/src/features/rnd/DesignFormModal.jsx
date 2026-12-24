@@ -92,7 +92,7 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             <Field label="Judul desain *">
               <input className="field" data-testid="design-title-input" value={f.title}
-                onChange={(e) => set("title", e.target.value)} placeholder="mis. Salur Pelangi Senja" />
+                onChange={(e) => set("title", e.target.value)} placeholder="Contoh: Salur Pelangi Senja" />
             </Field>
             <Field label={isEdit ? "Kode desain" : "Kode desain (otomatis)"}>
               <div className="field flex items-center justify-between bg-kn-neutral-soft font-mono text-fs-14 font-bold text-kn-text"
@@ -131,7 +131,7 @@ export default function DesignFormModal({ mode = "create", design, canManageMast
 
           <Field label="Cerita / catatan desain">
             <textarea className="field" rows={2} data-testid="design-story-input" value={f.story}
-              onChange={(e) => set("story", e.target.value)} placeholder="mis. inspirasi salur pelangi untuk koleksi lebaran" />
+              onChange={(e) => set("story", e.target.value)} placeholder="Contoh: inspirasi salur pelangi untuk koleksi lebaran" />
           </Field>
           <Field label="Tag (tersimpan — ketik sedikit lalu pilih)">
             <TagInput value={f.tags} onChange={(v) => set("tags", v)} testId="design-tags" />

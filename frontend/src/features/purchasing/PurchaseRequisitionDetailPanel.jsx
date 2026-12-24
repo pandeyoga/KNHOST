@@ -201,7 +201,7 @@ export default function DetailPanel({ pr, canApprove, suppliers, warehouses, cur
         )}>
         <Isian label={`Alasan penolakan * (minimal ${REASON_MIN_LENGTH} huruf)`}>
           <textarea data-testid="pr-reject-reason" className="field" rows="3" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)}
-            placeholder="Misalnya nilai di atas anggaran" />
+            placeholder="Contoh: nilai di atas anggaran" />
         </Isian>
       </FormModal>
     </>

@@ -28,11 +28,13 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
   const [warehouses, setWarehouses] = useState([]);
   const [prs, setPrs] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [memuat, setMemuat] = useState(true);   // pilihan belum ada selama daftar dimuat: kotaknya dikunci, bukan terbuka kosong
   // Fase 3 · P5 (L-03) — galat validasi/simpan tampil DI pop-up (dulu dikirim ke bilah halaman di belakang lapisan).
   const [err, setErr] = useState("");
 
   useEffect(() => {
     if (!open) { reset(); return; }
+    setMemuat(true);
     (async () => {
       try {
         const [p, s, w, pr] = await Promise.all([
@@ -47,6 +49,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
         const prItems = Array.isArray(pr.data) ? pr.data : (pr.data?.items || []);
         setPrs(prItems.filter((x) => x.status === "approved" && !x.po_id));
       } catch (e) { setErr("Data pendukung tidak bisa dimuat."); onError?.("Data pendukung tidak bisa dimuat."); }
+      finally { setMemuat(false); }
     })();
   }, [open]); // eslint-disable-line
 
@@ -111,14 +114,14 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Judul RFQ (boleh kosong)"><input data-testid="rfq-title-input" value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="Misalnya kain triwulan 1" /></Isian>
-            <Isian label="Gudang tujuan *"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field" placeholder="Pilih gudang" data-testid="rfq-warehouse-select" /></Isian>
+            <Isian label="Judul"><input data-testid="rfq-title-input" value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="Boleh kosong, contoh: kain triwulan 1" /></Isian>
+            <Isian label="Gudang tujuan *"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field" disabled={memuat} placeholder={memuat ? "Memuat…" : "Pilih gudang"} data-testid="rfq-warehouse-select" /></Isian>
           </div>
 
           {source === "pr" ? (
             <Isian label="Permintaan pembelian (disetujui) *">
               {prs.length === 0 ? (
-                <p className="text-fs-14 text-kn-text-2" data-testid="rfq-no-pr">Tidak ada permintaan disetujui yang belum jadi PO.</p>
+                <p className="text-fs-14 text-kn-text-2" data-testid="rfq-no-pr">{memuat ? "Memuat permintaan…" : "Tidak ada permintaan disetujui yang belum jadi PO."}</p>
               ) : (
                 <KNSelect value={prId} onValueChange={setPrId} options={prOptions} className="field" placeholder="Pilih permintaan" data-testid="rfq-pr-select" />
               )}
@@ -137,7 +140,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
                 {rows.map((r, i) => (
                   <div key={i} className="grid grid-cols-[1fr_80px_44px] gap-2 max-sm:border-b max-sm:border-kn-row max-sm:pb-2 sm:grid-cols-[1fr_110px_60px_36px]" data-testid={`rfq-item-row-${i}`}>
                     <div className="col-span-3 min-w-0 sm:col-span-1">
-                      <KNSelect value={r.product_id} onValueChange={(v) => { const p = products.find((x) => x.id === v); setRow(i, { product_id: v, unit: p?.base_unit || "meter" }); }} options={productOptions} className="field" placeholder="Pilih barang" searchable aria-label={`Produk barang ${i + 1}`} data-testid={`rfq-item-product-${i}`} />
+                      <KNSelect value={r.product_id} onValueChange={(v) => { const p = products.find((x) => x.id === v); setRow(i, { product_id: v, unit: p?.base_unit || "meter" }); }} options={productOptions} className="field" disabled={memuat} placeholder={memuat ? "Memuat…" : "Pilih barang"} searchable aria-label={`Produk barang ${i + 1}`} data-testid={`rfq-item-product-${i}`} />
                     </div>
                     <input type="number" min="0" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className="field text-right" placeholder="0" aria-label={`Jumlah barang ${i + 1}`} data-testid={`rfq-item-qty-${i}`} />
                     <span className="flex items-center text-fs-14" data-testid={`rfq-item-unit-${i}`} title="Satuan mengikuti data barang">{r.unit || "—"}</span>

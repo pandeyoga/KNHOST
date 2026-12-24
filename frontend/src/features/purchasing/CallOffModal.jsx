@@ -17,6 +17,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
   const [eta, setEta] = useState("");
   const [notes, setNotes] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
+  const [routeReason, setRouteReason] = useState("");
   const [warehouses, setWarehouses] = useState([]);
   const [busy, setBusy] = useState(false);
   // Fase 3 · P5 (L-03) — galat validasi/simpan tampil DI pop-up (dulu ke bilah halaman di belakang lapisan).
@@ -36,7 +37,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
   }, [open]); // eslint-disable-line
 
   function reset() {
-    setRows({}); setWarehouseId(""); setEta(""); setNotes(""); setOverrideReason(""); setErr("");
+    setRows({}); setWarehouseId(""); setEta(""); setNotes(""); setOverrideReason(""); setRouteReason(""); setErr("");
   }
 
   const warehouseOptions = useMemo(
@@ -86,6 +87,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
         expected_delivery_date: eta,
         notes,
         price_override_reason: overrideReason.trim(),
+        route_reason: routeReason.trim(),
       };
       const r = await axios.post(`${API}/purchase-orders/${blanket.id}/call-off`, body);
       onCreated?.(r.data);
@@ -122,13 +124,15 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
         )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {analysis.hasOverride && (
-            <Isian label="Alasan harga berbeda dari kontrak (wajib)" className="sm:col-span-2">
+            <Isian label="Alasan harga berbeda dari kontrak *" className="sm:col-span-2">
               <input data-testid="calloff-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} className="field w-full"
-                placeholder="mis. harga pasar naik, sudah dinego ulang" /></Isian>
+                placeholder="Contoh: harga pasar naik, sudah dinego ulang" /></Isian>
           )}
           <Isian label="Gudang penerima"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field w-full"
             placeholder="Sama dengan kontrak" data-testid="calloff-warehouse-select" /></Isian>
           <Isian label="Perkiraan datang"><KNDatePicker data-testid="calloff-eta" value={eta} onChange={setEta} /></Isian>
+          <Isian label="Alasan membeli jadi" className="sm:col-span-2"><input data-testid="calloff-route-reason" value={routeReason} className="field w-full"
+            onChange={(e) => setRouteReason(e.target.value)} placeholder="Wajib bila barangnya biasa dibuat di makloon" /></Isian>
           <Isian label="Catatan" className="sm:col-span-2"><textarea data-testid="calloff-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" rows="2" /></Isian>
         </div>
         <DaftarNilai testId="calloff-summary" isi={[["Nilai penarikan", formatCurrency(analysis.totalValue), "calloff-total"], ["Sisa nilai kontrak", formatCurrency(analysis.valueRemaining)]]} />

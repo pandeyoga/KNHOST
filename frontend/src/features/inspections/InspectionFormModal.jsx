@@ -186,7 +186,7 @@ export default function InspectionFormModal({
         <label className="block">
           <span className="field-label">Catatan untuk petugas</span>
           <textarea data-testid="ins-remark-input" className="field" rows={2}
-            placeholder="mis. Periksa keluhan warna terhadap sample yang di-ACC."
+            placeholder="Contoh: Periksa keluhan warna terhadap sample yang di-ACC."
             value={remark} onChange={(e) => setRemark(e.target.value)} />
         </label>
       </div>

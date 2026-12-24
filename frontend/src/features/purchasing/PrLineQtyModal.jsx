@@ -50,7 +50,7 @@ export default function PrLineQtyModal({ pr, line, onClose, onDone }) {
         {orderQty != null && n > 0 && n < orderQty && <p className="text-fs-14 text-kn-danger-text">Tidak boleh di bawah kebutuhan pesanan.</p>}
         <Isian label="Alasan * (minimal 5 huruf)">
           <textarea className="field" rows="2" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="pr-line-qty-reason"
-            placeholder="Misalnya batas pesan pemasok 200 m" />
+            placeholder="Contoh: batas pesan pemasok 200 m" />
         </Isian>
       </div>
     </FormModal>

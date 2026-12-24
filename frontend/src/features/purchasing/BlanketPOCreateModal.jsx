@@ -33,11 +33,13 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const [suppliers, setSuppliers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [memuat, setMemuat] = useState(true);   // pilihan dikunci selama daftarnya dimuat
   // Fase 3 · P5 (L-03) — galat validasi/simpan tampil DI pop-up (dulu ke bilah halaman di belakang lapisan).
   const [err, setErr] = useState("");
 
   useEffect(() => {
     if (!open) { reset(); return; }
+    setMemuat(true);
     (async () => {
       try {
         const [p, s, w, t] = await Promise.all([
@@ -50,7 +52,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
         setSuppliers(Array.isArray(s.data) ? s.data : []);
         setWarehouses(Array.isArray(w.data) ? w.data : []);
         setPaymentTerms(Array.isArray(t.data) ? t.data.filter((x) => x.active !== false) : []);
-      } catch (e) { setErr("Gagal memuat data master."); onError?.("Gagal memuat data master."); }
+      } catch (e) { setErr("Daftar pemasok, gudang, dan barang tidak bisa dimuat."); onError?.("Daftar pemasok, gudang, dan barang tidak bisa dimuat."); }
+      finally { setMemuat(false); }
     })();
   }, [open]); // eslint-disable-line
 
@@ -159,7 +162,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const teksTermin = (t) => [t.code, t.name, t.net_days && `${t.net_days} hari`, t.dp_percent && `uang muka ${t.dp_percent}%`].filter(Boolean).join(", ");
   const kolom = [
     { key: "produk", header: "Barang", mobile: "title", lebar: 300, render: (r, i) => <KNSelect value={r.product_id} onValueChange={(v) => setRow(i, { product_id: v })}
-      options={productOptions} className="field w-full" placeholder="Pilih barang" data-testid={`blanket-item-product-${i}`} /> },
+      options={productOptions} className="field w-full" disabled={memuat} placeholder={memuat ? "Memuat…" : "Pilih barang"} data-testid={`blanket-item-product-${i}`} /> },
     { key: "qty", header: "Jumlah kontrak", align: "right", render: (r, i) => <Angka testId={`blanket-item-qty-${i}`} label={`Jumlah kontrak baris ${i + 1}`} placeholder="0"
       value={r.contract_qty} onChange={(v) => setRow(i, { contract_qty: v })} /> },
     { key: "satuan", header: "Satuan", render: (r, i) => <KNSelect value={r.unit} onValueChange={(v) => setRow(i, { unit: v })} options={unitOptionsFor(r)} className="field"
@@ -176,18 +179,18 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Pemasok terdaftar"><KNSelect value={supplierId} onValueChange={handleSupplier} options={supplierOptions} className="field w-full"
-            placeholder="Pilih pemasok, atau ketik namanya di samping" data-testid="blanket-supplier-select" /></Isian>
-          <Isian label={`Nama pemasok${supplierId ? "" : " (wajib)"}`}><input data-testid="blanket-supplier-name" value={supplierName} disabled={!!supplierId}
-            onChange={(e) => setSupplierName(e.target.value)} className="field w-full" placeholder="mis. PT Sinar Tekstil" /></Isian>
+            disabled={memuat} placeholder={memuat ? "Memuat…" : "Pilih, atau ketik namanya di samping"} data-testid="blanket-supplier-select" /></Isian>
+          <Isian label={`Nama pemasok${supplierId ? "" : " *"}`}><input data-testid="blanket-supplier-name" value={supplierName} disabled={!!supplierId}
+            onChange={(e) => setSupplierName(e.target.value)} className="field w-full" placeholder="Contoh: PT Sinar Tekstil" /></Isian>
           {/* FASE E-7 (E7.2) — kesepakatan harga dengan badan usaha grup = kontrak internal, bukan kontrak pembelian: penarikannya
               akan menjadi PO biasa dan margin antar-PT tidak pernah dihapus di laporan gabungan. */}
           {supplierIsGroupEntity && <div className="sm:col-span-2"><GroupEntityNotice partner={selectedSupplier} docLabel="Kontrak Pembelian" /></div>}
           <Isian label="Kontak pemasok"><input data-testid="blanket-supplier-contact" value={supplierContact} onChange={(e) => setSupplierContact(e.target.value)}
             className="field w-full" placeholder="Nama dan nomor telepon" /></Isian>
-          <Isian label="Gudang penerima (wajib)"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field w-full"
-            placeholder="Pilih gudang" data-testid="blanket-warehouse-select" /></Isian>
+          <Isian label="Gudang penerima *"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field w-full"
+            disabled={memuat} placeholder={memuat ? "Memuat…" : "Pilih gudang"} data-testid="blanket-warehouse-select" /></Isian>
           <Isian label="Berlaku mulai"><KNDatePicker data-testid="blanket-valid-from" value={validFrom} onChange={setValidFrom} /></Isian>
-          <Isian label="Berlaku sampai (kosong = tanpa batas)"><KNDatePicker data-testid="blanket-valid-until" value={validUntil} onChange={setValidUntil} /></Isian>
+          <Isian label="Berlaku sampai"><KNDatePicker data-testid="blanket-valid-until" value={validUntil} onChange={setValidUntil} /></Isian>
         </div>
         <Bagian judul="Barang kontrak" kanan={<Button kecil icon={Plus} testId="blanket-add-item" onClick={addRow}>Tambah barang</Button>}>
           <ResponsiveTable testId="blanket-form-items" rows={rows} rowKey={(_, i) => `r${i}`} columns={kolom} rowTestId={(_, i) => `blanket-item-row-${i}`} actionsHeader=""

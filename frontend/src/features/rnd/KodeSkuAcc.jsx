@@ -20,7 +20,7 @@ export const bolehAccSku = (kodeSku, sku) => modeSkuAcc(kodeSku) !== "tanpa_indu
 /** SKU yang dikirim ke server: hanya bila memang diketik (induk berkode baru / SKU konsep → kosong). */
 export const skuKirimAcc = (kodeSku, sku) => (perluSkuAcc(kodeSku) ? String(sku || "").trim().toUpperCase() : "");
 
-export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, testId = "kode-sku-acc", placeholder = "mis. KNWVN0012-NAVY" }) {
+export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, testId = "kode-sku-acc", placeholder = "Contoh: KNWVN0012-NAVY" }) {
   const mode = modeSkuAcc(kodeSku);
   const induk = kodeSku?.induk_nama ? `induk ${kodeSku.induk_nama}` : "induk artikel";
   if (mode === "otomatis") {

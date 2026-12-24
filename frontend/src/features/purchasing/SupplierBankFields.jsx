@@ -16,7 +16,7 @@ export function SupplierBankFields({ value, isImport, onChange }) {
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
         <label className="block">
           <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Nama Bank</span>
-          <input data-testid="supplier-bank-name" className="field" value={b.bank_name} onChange={set("bank_name")} placeholder="mis. HSBC / BCA" />
+          <input data-testid="supplier-bank-name" className="field" value={b.bank_name} onChange={set("bank_name")} placeholder="Contoh: HSBC / BCA" />
         </label>
         <label className="block">
           <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Cabang</span>

@@ -233,3 +233,19 @@ async def test_pemilih_toko_satu_toko_terpilih(klien, db, kepala_admin):
     d = (await klien.get("/api/customer-picker", params={"id": "toko_uji_2", "entity_id": PT}, headers=kepala_admin)).json()
     assert [x["id"] for x in d["items"]] == ["toko_uji_2"] and d["items"][0]["bisa_pilih"]
     assert (await klien.get("/api/customer-picker", params={"id": "tidak_ada", "entity_id": PT}, headers=kepala_admin)).json()["total"] == 0
+
+
+async def test_tarik_kontrak_membawa_alasan_membeli_jadi(db):
+    """Barang yang biasa dibuat di makloon tetap boleh ditarik dari kontrak pembelian asal alasannya ditulis. Dulu alasan itu
+    tidak bisa dikirim dari penarikan, jadi penarikannya selalu ditolak."""
+    from schemas import CallOffCreate
+    from services.blanket_po_service import prepare_call_off
+    await db.purchase_orders.insert_one({
+        "id": "po_kontrak_uji", "po_number": "PO-KTR-UJI", "po_type": "blanket", "entity_id": PT, "status": "active", "contract_status": "active",
+        "supplier_id": "sup_uji", "supplier_name": "Pemasok Uji", "warehouse_id": "wh_uji", "contract_value_cap": 0,
+        "contract_items": [{"product_id": "prod_uji", "sku": "UJI-1", "unit": "yard", "contract_qty": 100, "contract_price": 1000}]})
+    isi = CallOffCreate(items=[{"product_id": "prod_uji", "quantity": 5}], route_reason="Mitra makloon sedang penuh")
+    hasil = await prepare_call_off("po_kontrak_uji", isi, {"name": "Admin"})
+    assert hasil["po_payload"].route_reason == "Mitra makloon sedang penuh"
+    kosong = CallOffCreate(items=[{"product_id": "prod_uji", "quantity": 5}])
+    assert (await prepare_call_off("po_kontrak_uji", kosong, {"name": "Admin"}))["po_payload"].route_reason == ""
