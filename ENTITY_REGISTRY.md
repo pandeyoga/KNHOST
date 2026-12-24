@@ -6076,7 +6076,10 @@ Tanda air kedua fakta: `ai_fact_state` id `fact_shipment_sales` / `fact_collecti
 **G5-A — field tambahan fakta penjualan (turunan; sumber angka Dasbor Penjualan, `services/definisi_penjualan.py`):** `fact_sales_lines`
 + `is_replacement` (pengganti retur, tidak dihitung), `channel` (golongan pelanggan), `tanpa_rincian` (pesanan tanpa baris barang), `skema`;
 `fact_shipment_sales` + `product_category`, `product_name`, `color`, `customer_city`, `channel`, `is_sample`, `base_unit` (`category` tetap
-penyaring insentif). `ai_fact_state.skema` = bentuk baris; berbeda dari kode → dicocokkan/dibangun ulang sekali oleh tugas 5 menit.
+penyaring insentif), `untuk` (kosong = insentif dan dasbor; `insentif` = nota utuh, hanya dasar insentif; `dasbor` = pecahan nota per
+barang menurut tanggal pengakuan buku besar, hanya angka Terkirim). `source_kind` baru `koreksi_naik` (nota debit `amendment_debit_note`,
+selalu `untuk="dasbor"`). Pembaca wajib memilih: `definisi_penjualan.saring_fakta_terkirim()` atau `incentive_facts.BACA_INSENTIF`.
+`ai_fact_state.cocok_bulan` = bulan terakhir yang selesai dicocokkan tugas malam. `ai_fact_state.skema` = bentuk baris; berbeda dari kode → dicocokkan/dibangun ulang sekali oleh tugas 5 menit.
 
 **KM-T1 (b) — field baru pesanan (`routers/sales_orders.py:create_order`, semua pesanan baru):**
 

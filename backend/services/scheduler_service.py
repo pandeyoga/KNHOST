@@ -400,7 +400,9 @@ JOBS: List[Dict[str, Any]] = [
                     "ditandai basi, supaya angka lewat jatuh tempo di kartu kredit dan daftar tagih mengikuti hari ini.",
      "kind": "daily", "hour": 0, "minute": 10, "fn": _cbal.job_refresh_overdue, "link": "ar-aging"},
     {"id": "incentive_fact_nightly", "label": "Fakta Insentif (bangun ulang 90 hari)",
-     "description": "Membangun ulang fakta insentif 90 hari terakhir setiap malam sebagai jaring pengaman.",
+     "description": "Membangun ulang fakta insentif 90 hari terakhir setiap malam sebagai jaring pengaman, lalu mencocokkan "
+                    "tiga bulan pesanan secara bergiliran sampai seluruh riwayat diperiksa. Dipakai juga angka Terkirim di "
+                    "Dasbor Penjualan.",
      "kind": "daily", "hour": 2, "minute": 30, "fn": _incentive_facts.job_incentive_fact_nightly,
      "link": "notifications"},
     {"id": "ai_schedule_dispatch", "label": "Laporan Terjadwal Tanya KN",

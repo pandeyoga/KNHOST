@@ -7,9 +7,9 @@ diberi nama:
     Pesanan    nilai pesanan TANPA PPN, sesudah diskon, dan TANPA pesanan batal. Tanggal = tanggal pesanan dibuat (WIB).
                Tidak dihitung: batal, draf, kedaluwarsa, ditolak; pesanan sample; pesanan pengganti retur (barang yang
                sama sudah dihitung di pesanan asalnya). Retur TIDAK mengurangi angka ini: retur mengurangi Terkirim.
-    Terkirim   nilai barang yang sudah dikirim TANPA PPN, dikurangi retur dan nota koreksi. Tanggal = tanggal surat jalan /
-               tanggal retur disetujui (WIB). Sama dengan omzet terkirim di Insentif dan pendapatan penjualan di buku besar
-               (`incentive_facts`, dijaga INV-KM-1), jadi sample berbayar ikut.
+    Terkirim   nilai barang yang sudah dikirim TANPA PPN, dikurangi retur dan koreksi turun (nota kredit), ditambah koreksi
+               naik (nota debit). Tanggal = tanggal surat jalan / retur disetujui / nota terbit (WIB). Sama dengan pendapatan
+               penjualan di buku besar (`incentive_facts`, dijaga INV-KM-1), jadi sample berbayar ikut.
 
 Berkas ini satu-satunya tempat menulis saringan status dan rumus nilainya: kueri Mongo atas `sales_orders`, padanan Python
 satu dokumen, dan saringan atas tabel fakta `fact_sales_lines` / `fact_shipment_sales`. Penjaga
@@ -18,7 +18,8 @@ satu dokumen, dan saringan atas tabel fakta `fact_sales_lines` / `fact_shipment_
 
 Aturan yang SENGAJA berbeda dan tidak diubah nilainya, hanya diberi nama:
 * `sales_force_service.sales_kpi` dan target sales: "nilai pesanan termasuk PPN menurut porsi sales" (dasar KPI & komisi).
-* Insentif: dasar omzet per PT menurut pengaturannya sendiri (`incentive_definitions`); dasar "terkirim" = Terkirim.
+* Insentif: dasar omzet per PT menurut pengaturannya sendiri (`incentive_definitions`); dasar "terkirim" = Terkirim TANPA
+  koreksi naik (`incentive_facts.BACA_INSENTIF`).
 * Nilai tagihan/piutang (`customer_service._order_grand_total`): yang ditagih ke pelanggan, termasuk PPN dan nota debit.
 """
 from __future__ import annotations
@@ -40,8 +41,8 @@ NAMA: Dict[str, str] = {
 KETERANGAN: Dict[str, str] = {
     PESANAN: "Nilai pesanan yang dibuat pada periode ini, sesudah diskon, tanpa PPN dan tanpa pesanan batal. Draf, pesanan "
              "ditolak atau kedaluwarsa, sample, dan pesanan pengganti retur juga tidak dihitung.",
-    TERKIRIM: "Nilai barang yang dikirim pada periode ini, tanpa PPN, sesudah dikurangi retur dan nota koreksi. Sama dengan "
-              "pendapatan penjualan di pembukuan.",
+    TERKIRIM: "Nilai barang yang dikirim pada periode ini, tanpa PPN, sesudah dikurangi retur dan koreksi turun, ditambah "
+              "koreksi naik (nota debit). Sama dengan pendapatan penjualan di pembukuan.",
     "jumlah_pesanan": "Jumlah pesanan pembentuk angka Pesanan.",
     "rata_rata": "Pesanan dibagi jumlah pesanan.",
     "pelanggan_aktif": "Pelanggan berbeda yang memesan pada periode ini.",
@@ -96,6 +97,12 @@ def saring_fakta_pesanan(extra: Optional[Dict[str, Any]] = None, *, sample: Opti
     if sample is not None:
         q["is_sample"] = bool(sample)
     return {**q, **(extra or {})}
+
+
+def saring_fakta_terkirim(extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Saringan `fact_shipment_sales` untuk angka Terkirim: tanpa baris nota utuh yang hanya untuk insentif (pecahannya per
+    barang sudah ada di tabel yang sama)."""
+    return {"untuk": {"$ne": "insentif"}, **(extra or {})}
 
 
 # ── Penjumlahan langsung dari pesanan (layar yang belum/tidak perlu tabel fakta) ─────────────────────────────────────
