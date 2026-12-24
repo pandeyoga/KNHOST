@@ -50,8 +50,14 @@ def _catatan(od: Dict[str, Any], item: Optional[Dict[str, Any]]) -> List[Dict[st
     return out
 
 
+def spek_butir(od: Dict[str, Any], item: Dict[str, Any]) -> Dict[str, Any]:
+    """Kain satu barang: isian barangnya (G6-A), cadangan spesifikasi pesanan (pesanan lama mengisinya sekali untuk semua)."""
+    umum = od.get("spec") or {}
+    return {**umum, **{k: item.get(k) or umum.get(k) for k in ("fabric_type", "gramasi", "lebar")}}
+
+
 def _spesifikasi(od: Dict[str, Any], item: Dict[str, Any]) -> List[Dict[str, str]]:
-    spek = od.get("spec") or {}
+    spek = spek_butir(od, item)
     baris = [("Dasar", item.get("source_label")),
              ("Jenis kain", JENIS_KAIN.get(spek.get("fabric_type") or "", spek.get("fabric_type"))),
              ("Gramasi", f"{qty_num_id(spek['gramasi'])} gsm" if spek.get("gramasi") else ""),

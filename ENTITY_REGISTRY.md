@@ -6535,3 +6535,19 @@ Penerima:    `order_briefs[]` di `md_samples`, `purchase_requisitions`, `purchas
              `design_requests` memakai kolomnya sendiri; `color_targets[]` + `pantone_code`, `note`.
 Foto:        GET `/api/rnd/samples|purchase-requisitions|purchase-orders|makloon-orders/{id}/order-references/{file_id}`.
 ```
+
+### Perkiraan selesai pesanan khusus — G6-A (24 Des 2026)
+
+```
+Penghitung:  `services/special_order_perkiraan.py` — satu-satunya. Tahap: desain · labdip/sample · ACC pelanggan · bahan/PO · makloon
+             · QC · kirim. Perkiraan pesanan = barang yang jalurnya paling lambat; dihitung ulang tiap dokumennya berubah + 07.10.
+Lama bawaan: pengaturan `sales.special_order_lama_*` (hari).
+Pesanan:     `special_orders.perkiraan` = {tanggal, tahap, nama_tahap, pemegang, terlambat, lewat_hari, tahap_terlambat[], sebab, rinci,
+             dihitung_at} (simpanan hasil hitung untuk daftar); `special_orders.rencana_tahap` = target tiap tahap, dibekukan saat disetujui.
+             `special_orders.items[].fabric_type|gramasi|lebar` = kain per barang (kosong = spesifikasi pesanan, data lama).
+Isian divisi: `perkiraan_selesai`, `perkiraan_alasan`, `perkiraan_at`, `perkiraan_oleh` di `design_requests`, `md_samples`,
+             `purchase_orders` lewat PATCH `/api/perkiraan-selesai/{desain|sample|po}/{id}`. Tanggal dokumennya sendiri (`due_date`,
+             `target_date`, `expected_delivery_date`) TIDAK berubah; tanggal PO resmi tetap lewat amandemen.
+Baca:        GET `/api/special-orders/{id}/lacak` (tahap tiap barang) · GET `/api/special-orders?terlambat=true`.
+Pemberitahuan: `special_order_perkiraan` ke sales pemilik saat perkiraan mundur, beserta sebabnya.
+```

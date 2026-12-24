@@ -401,4 +401,6 @@ async def transition_special_order_status(
         raise HTTPException(status_code=409,
                             detail=f"Status special order berubah dari '{current_status}' oleh proses lain. Muat ulang.")
     result.pop("_id", None)
+    from services.special_order_perkiraan import segarkan
+    await segarkan(special_order_id)   # G6-A — tahap yang selesai ikut menggeser perkiraan
     return result

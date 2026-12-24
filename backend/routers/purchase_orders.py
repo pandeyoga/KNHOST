@@ -110,18 +110,21 @@ async def recompute_po_status(po_id: str) -> None:
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
         await db.purchase_orders.update_one({"id": po_id}, update_ops)
-        if new_status == "completed" and po.get("special_order_id"):
+        from services.special_order_fulfillment import pesanan_khusus_po
+        for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya
             # Fase 3/4 OD — barang pesanan khusus diterima gudang → OD Siap → SO OD dipenuhi & Surat Jalan (tugas outbound) lahir otomatis.
             try:
                 from services import special_order_phase2 as _p2r
-                await _p2r.mark_ready_if_all_received(po["special_order_id"])   # 23 Okt — semua PO/MKO OD, bukan PO ini saja
+                await _p2r.mark_ready_if_all_received(od_id)   # 23 Okt — semua PO/MKO OD, bukan PO ini saja
             except Exception as exc:  # noqa: BLE001
                 logger.warning("[recompute_po_status] efek samping gagal diabaikan: %s", exc)  # KN-C10
             try:
                 from services import special_order_phase2 as _p2
-                await _p2.on_goods_received(po["special_order_id"])
+                await _p2.on_goods_received(od_id)
             except Exception as exc:  # noqa: BLE001
-                await db.special_orders.update_one({"id": po["special_order_id"]}, {"$set": {"shipping_error": str(exc)}})
+                await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
+        from services.special_order_perkiraan import segarkan_dokumen
+        await segarkan_dokumen(po)   # G6-A
 
 
 async def recompute_po_payment_status(po_id: str) -> None:
@@ -846,6 +849,8 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
     assert_entity_access(_po, "purchase_orders", await entity_ctx(request))   # KN-E46
     result = await amend_po_service(po_id, payload, actor)
     updated = result["po"]
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(updated)   # G6-A — tanggal kirim PO berubah → perkiraan pesanan khususnya ikut
     from services import po_variance_task_service as _pvt
     await _pvt.close_amendment_tasks(po_id, actor["name"])  # W2-REQ-06
     if result["needs_approval"]:

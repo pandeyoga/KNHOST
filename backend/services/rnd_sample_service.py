@@ -43,6 +43,7 @@ from services import rnd_spec_service as specs
 from services import storage_service as storage
 from services import supplier_item_service
 from services.rnd_spec_service import RndError, SkuBentrok
+from services.special_order_perkiraan import segarkan_dokumen
 from config_registry import default_of as _bawaan   # G2-D (05-A5-3) — cadangan kode = bawaan registry (`02` §2.2)
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import rnd_required_tests as rtests  # W2-REQ-03
@@ -367,6 +368,7 @@ async def _recalc(sample_id: str) -> Dict[str, Any]:
     await db[COLL].update_one({"id": sample_id}, {"$set": {
         "participants": list(parts.values()), "cost_total": cost, "status": status,
         "updated_at": now_iso()}})
+    await segarkan_dokumen(s)   # G6-A — tenggat putaran = perkiraan tahap sample pesanan khususnya
     return await _get(sample_id)
 
 
@@ -834,6 +836,8 @@ async def patch_sample(sample_id: str, payload: Dict[str, Any], actor: str = "")
     await db[COLL].update_one({"id": sample_id}, {
         "$set": data,
         "$push": {"timeline": timeline_entry("updated", "Permintaan diperbarui", actor)}})
+    if "target_date" in data:
+        await segarkan_dokumen(cur)   # G6-A
     if data.get("so_id"):
         await refs.safe_link(("md_sample", sample_id), ("sales_order", data["so_id"]),
                              "parent", note="permintaan pelanggan")
@@ -851,6 +855,7 @@ async def cancel_sample(sample_id: str, reason: str, actor: str = "") -> Dict[st
         "$set": {"status": "cancelled", "cancel_reason": reason, "updated_at": now_iso()},
         "$unset": {REVAL_KEYS: ""},
         "$push": {"timeline": timeline_entry("cancelled", "Dibatalkan", actor, reason)}})
+    await segarkan_dokumen(cur)   # G6-A
     return await get_sample(sample_id)
 
 
@@ -910,11 +915,11 @@ async def send_sample(sample_id: str, supplier_ids: List[str], *, due_date: str 
     if not kinds:
         raise RndError("Permintaan ini belum punya jenis sampling — tidak ada yang "
                        "bisa dikirim. Ubah permintaannya lebih dulu.")
-    # UAT 24 Okt (P3.5/P3.4) — surat perintah ke supplier: labdip wajib Pantone; proofing wajib desain ACC + PNG cetak.
+    # UAT 24 Okt (P3.5/P3.4) — surat perintah ke supplier: labdip wajib punya acuan warna; proofing wajib desain ACC + PNG cetak.
     from services import rnd_flow_service as _flow
     try:
         if "labdip" in kinds:
-            await _flow.assert_labdip_pantone(cur)
+            _flow.assert_acuan_warna(cur)
         if "proofing" in kinds and cur.get("design_id") and not _flow.exempt(cur):
             await _flow.assert_design_usable(cur["design_id"], for_send=True)
     except _flow.FlowError as exc:
@@ -1552,6 +1557,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
                       f"{cur.get('number')} diputus — pemenang {snap['supplier_name']}"
                       + (f" · kontrak {decision['contract_number']}" if decision["contract_number"] else ""),
                       sample_status="decided", supplier_name=snap["supplier_name"], price=price)
+    await segarkan_dokumen(cur)   # G6-A
     return await get_sample(sample_id)
 
 

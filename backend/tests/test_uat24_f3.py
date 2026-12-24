@@ -2,7 +2,7 @@
 
 P1 kepemilikan desain (white/customer label, klaim, pembeli lama, penegakan SO, OD) · P6 tag desain di produk + export ·
 P4 rantai handfeel → labdip, labdip multi-warna, Pustaka lahir dari labdip, supplier uji ulang berkontrak, aksi tahap ·
-P3 Pantone wajib saat kirim labdip, PNG cetak wajib, surat perintah kerja · P5 nilai sumbu baru saat ACC spesifikasi.
+P3 acuan warna wajib saat kirim labdip, PNG cetak wajib, surat perintah kerja · P5 nilai sumbu baru saat ACC spesifikasi.
 
 Jalankan: cd /app/backend && python -m pytest tests/test_uat24_f3.py -p no:randomly -n 0 -q
 """
@@ -196,13 +196,14 @@ def test_p4_3_labdip_multi_warna_jadi_kelompok_sampel_per_warna():
     assert lst["count"] == 3
 
 
-def test_p3_5_labdip_tanpa_pantone_tidak_bisa_dikirim_ke_supplier():
+def test_p3_5_labdip_tanpa_pantone_boleh_dikirim_bila_ada_acuan_warna():
+    # G6-A — aturan diganti pemilik (4 Des): cukup ada acuan warna (Pustaka, Pantone, kode warna, atau foto), bukan wajib Pantone.
     hf = _handfeel_acc()
     r = _labdip([{"name": f"Abu UJI{T}", "hex": "#888888"}], parent=hf["id"], title="tanpa pantone")
     assert r.status_code == 200, r.text
     sup = DB.suppliers.find_one({"group_entity_id": {"$in": [None, ""]}}, {"_id": 0, "id": 1})
     s = requests.post(f"{BASE}/rnd/samples/{r.json()['id']}/send", headers=ADMIN, json={"supplier_ids": [sup["id"]]})
-    assert s.status_code == 400 and "Pantone" in s.text
+    assert s.status_code == 200, s.text
 
 
 def test_p4_4_warna_labdip_acc_lahir_di_pustaka_atau_tertaut_pantone_sama():

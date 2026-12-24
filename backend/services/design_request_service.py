@@ -130,6 +130,8 @@ async def _save(doc: Dict[str, Any], event: str, label: str, actor: Dict[str, An
     entry = timeline_entry(event, label, actor.get("name", ""), note)
     await db[COLL].update_one({"id": doc["id"]},
                               {"$set": patch, "$push": {"history": entry}})
+    from services.special_order_perkiraan import segarkan_dokumen
+    await segarkan_dokumen(doc)   # G6-A — perkiraan pesanan khususnya ikut dihitung ulang
     return await get_one(doc["id"])  # type: ignore[return-value]
 
 
