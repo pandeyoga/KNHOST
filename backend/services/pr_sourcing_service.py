@@ -832,6 +832,8 @@ async def lanjutkan_realisasi(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Di
                                             "converted_by": kunci["by"]})
     if po["status"] in PO_DEAD_STATUSES:   # PO-nya keburu dibatalkan/ditolak: baris PR terbuka kembali
         await release_po_realizations(po["id"], actor_name=kunci["by"])
+    elif await samakan_realisasi_po(po["id"], actor_name=kunci["by"]):   # PO-nya keburu dikurangi: jatahnya masih jumlah semula
+        pr = await _load_pr(pr["id"])
     return pr
 
 
@@ -948,6 +950,19 @@ async def _berlaku_di_satuan(po: Dict[str, Any], baris: Dict[str, Any], prod: Di
                 logger.warning("[realisasi] satuan %s dan PR tidak bisa disamakan: %s", po.get("po_number"), exc)
                 return None
         total += q
+    return round(total, 3)
+
+
+async def jumlah_dari_po(pr: Dict[str, Any], po_id: str) -> float:
+    """Jumlah satu PO untuk PR ini selama belum tercatat di PR-nya, karena proses yang melahirkan PO itu (PO dari PR, RFQ)
+    belum selesai. Yang sudah tercatat dibaca `jumlah_tercatat`."""
+    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) or {}
+    total = 0.0
+    for it in pr.get("items") or []:
+        prod = await db.products.find_one({"id": it.get("product_id") or ""}, {"_id": 0}) or {}
+        jatah = sum(float(a.get("qty") or 0) for i in po.get("items") or [] for a in i.get("pr_allocations") or []
+                    if a.get("pr_id") == pr["id"] and a.get("line_no") == it.get("line_no"))
+        total += min(await _berlaku_di_satuan(po, it, prod) or 0.0, jatah or float(it.get("quantity") or 0))
     return round(total, 3)
 
 

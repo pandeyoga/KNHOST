@@ -702,6 +702,8 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
         rz = [r.get("ref_id") for it in pr.get("items") or [] for r in it.get("realizations") or []
               if (r.get("type") or r.get("kind")) in ("po", "purchase_order") and not r.get("voided")]
         po = await db.purchase_orders.find_one({"$and": [baru, {"id": {"$in": rz}}]}, hidup) if rz else None
+    if po and not srcg.jumlah_tercatat(pr, po["id"]):   # PO-nya baru lahir (mis. RFQ dimenangkan bersamaan) dan belum tercatat di PR
+        n = {**n, "quantity": await srcg.jumlah_dari_po(pr, po["id"]) or n["quantity"]}
     if not po:
         from services import purchase_requisition_service as pr_svc
         eta, eta_warn = await _po_eta(od, n)
