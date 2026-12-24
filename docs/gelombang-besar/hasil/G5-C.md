@@ -30,7 +30,8 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, cabang
 ## Bukti uji
 - Uji baru: `test_GB_G5-C_keep_pending.py` 16 dan `test_GB_G5-C_rincian_pelanggan.py` 9; `g5cKeepPending.test.js` 9 dan `g5cRincianPelanggan.test.js` 11.
   Bagian terikat/belum ada pasokan ditulis ujinya dulu dan gagal di kode lama (2 uji server, 2 uji layar).
-- Uji terkait pada pohon gabungan: @@SERVER@@; layar 216 lulus (17 pola berkas).
+- Uji terkait pada pohon gabungan: 623 uji server lulus, 2 merah, dan keduanya merah juga di `1a980395` tanpa perubahan unit ini:
+  `test_ADP5_info_roll::test_handheld_info_luar_cakupan_404` dan `test_G3C_FX4_terakhir::…U5_sapuan_hitungan_total_ratchet`; layar 220 lulus (18 pola berkas).
 - Uji lama yang disesuaikan karena istilah, arti, atau susunan berubah: `phase4R1/R5/R8`, `trial22Okt`, `uatV3SpecialOrder`, `mnt3SatuForm`, `kartuPihak1PesananSj`,
   `test_MNT3_kartu_pintu` (bagian baru), acuan `test_KPT7_setara` (dua kunci pemberitahuan kini per penerima), `test_G4E_T1`, `test_ADP5_info_roll` (satu
   label), `test_GB_G1-C_unduh_saringan_layar` (Keep 3 → 2: yang masih menunggu barang pindah ke Pending), dan tiga uji `tests/` lama.
@@ -39,7 +40,8 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, cabang
 - Peramban 1366 dan HP 390, sales dan Admin Sales: Keep, Pending, aksi, dan semua bagian rincian pelanggan, tanpa galat dan tanpa geser samping.
   Perubahan sesudah bangunan ke-2 (pembagian Pending, tabel tagihan dan retur, kepala bagian) diperiksa dengan memasang hasil gambar komponennya ke halaman
   bangunan ke-2, jadi klik di bagian itu hanya diuji lewat uji layar. Perlu dilihat sekali di bangunan gabungan.
-- Penjaga: @@JAGA@@
+- Penjaga: sepuluh merah di cabang ini dan juga di `1a980395`, tanpa pelanggaran baru (`verify_approval_queues`, `verify_auth_coverage`, `verify_entity_label`,
+  `verify_line_scope`, `verify_no_secrets`, `verify_numeric_bounds`, `verify_qty_dual`, `verify_ref_unlink`, `verify_to_list_bound`, `verify_ui_standard`); selebihnya hijau.
 
 ## Dampak ke fitur lain
 - `sections_allowed` kartu pelanggan bertambah enam kunci; yang lama tetap. Akun yang hanya boleh melihat pelanggan kini mendapat Kunjungan dan Alamat & Kontak.
