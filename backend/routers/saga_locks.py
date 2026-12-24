@@ -40,7 +40,9 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G5-C (KK-1) — pengeluaran kas kecil: Catat (dan Setujui) mengklaim dokumennya.
                       "petty_expenses",
                       # G5-C (KK-1) — klaim reimbursement: Bayar mengklaim dokumennya.
-                      "reimbursement_claims"]
+                      "reimbursement_claims",
+                      # G1-I — terima hasil perbaikan / celup ulang (`repair_order_service.receive`).
+                      "repair_orders"]
 
 
 @router.get("/saga-locks")
