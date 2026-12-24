@@ -17,7 +17,7 @@ export function hargaKartu(group, specialMap = {}) {
   return { hasEff, effMin, effMax, kosong };
 }
 
-/** Barang yang diminta harganya: kartu yang tampil lebih dulu, lalu `lain`. Paling banyak 300 id supaya alamat
- *  permintaan tidak melebihi batas server. */
-export const idHargaKatalog = (groups, jumlah, lain = []) => [...new Set(
-  [...groups.slice(0, jumlah).flatMap((g) => g.variants.map((v) => v.id)), ...lain].filter(Boolean))].slice(0, 300);
+/** Barang yang diminta harganya: kartu yang tampil lebih dulu, lalu `lain`; paling banyak `maks`. Katalog memakai
+ *  `Infinity`: `useEffectivePrices` memecah permintaannya sendiri supaya alamatnya tidak melebihi batas server. */
+export const idHargaKatalog = (groups, jumlah, lain = [], maks = 300) => [...new Set(
+  [...groups.slice(0, jumlah).flatMap((g) => g.variants.map((v) => v.id)), ...lain].filter(Boolean))].slice(0, maks);

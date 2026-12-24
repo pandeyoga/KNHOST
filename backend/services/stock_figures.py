@@ -573,6 +573,7 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
     names = await entity_names()
     from services import pasokan_bebas, stok_sales
     incoming = await pasokan_bebas.baris([product_id], include_tentative=True)
+    _ = [r.pop("dijanjikan", None) for r in incoming]   # pesanan siapa: hanya untuk layar pesanan
     tot_g = sum_segments(segs)
     tot_l = sum_segments([s for s in segs if in_local(s, scope)])
     visible = set(visible_entity_ids or [])
@@ -611,6 +612,7 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
     ents_out.sort(key=lambda r: (not r["own"], -r["available_qty"]))
 
     for r in incoming:
+        r.pop("untuk", None)   # G5-C — pesanan siapa yang menunggu hanya untuk layar Keep & Pending
         w = wm.get(r.get("warehouse_id") or "", {})
         r["warehouse_name"] = w.get("name") or ("" if not r.get("warehouse_id") else r["warehouse_id"])
         r["warehouse_active"] = bool(w) and w.get("active") is not False

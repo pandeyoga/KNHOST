@@ -5,6 +5,7 @@ import { FulfillmentInfo } from "../../components/FulfillmentInfo";
 import { SampleLineFields } from "./SampleLineFields";
 import { sampleLimit, canSample } from "../../utils/sampleOrder";
 import TitikWarna from "../../components/TitikWarna";
+import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
 
 /**
  * Kartu satu item di Checkout step-2 (Term & Lot). Dipisah dari CheckoutDrawer
@@ -30,6 +31,7 @@ export function CheckoutItemCard({
   const stockText = al
     ? `Stok ${stockEntityName || "PT penjual"}: ${formatQty(al.own_available)} ${al.unit || baseUnit}${short > 0 ? ` · kurang ${formatQty(short)} ${al.unit || baseUnit} (diatur Admin Sales)` : ""}`
     : `${rollCount} roll di grup`;
+  const bagi = bagiBaris(al);   // G5-B — sisa dari kedatangan dibedakan dari yang belum ada pasokannya
   // F1b — harga baris = harga EFEKTIF pelanggan (khusus → pelanggan → PT → umum).
   const unitPrice = sp && sp.price != null ? Number(sp.price) : Number(item.product.price || 0);
   const srcMeta = sp ? sourceMeta(sp.source) : null;
@@ -80,6 +82,9 @@ export function CheckoutItemCard({
         <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">{isSample ? `Panjang sample (${baseUnit}) · maks ${lim.max_qty}` : `Qty (${baseUnit})`}</label>
         <input data-testid={`cart-item-qty-input-${pid}`} className="field" type="number" min={isSample ? "0.1" : "1"} step={isSample ? "0.5" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(e) => onUpdateQty(pid, e.target.value)} />
         <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-[10px] ${short > 0 ? "font-semibold text-[#8C4A00]" : "text-[#9A9BA3]"}`}>{stockText} · {isSample ? `dipotong gudang dari roll (RFID) · kain ${lim.label} maks ${lim.max_qty} ${lim.unit}` : `dijual per ${baseUnit}`}</p>
+        {!isSample && bagi.datang + bagi.kurang > 0 && (
+          <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>
+        )}
       </div>
       {isSample && <SampleLineFields item={item} onUpdateSample={onUpdateSample} billing={sampleBilling} onToggleSample={onToggleSample} />}
       {/* Shortcut Harga Khusus — ajukan tanpa pindah menu. Notice tetap tampil
