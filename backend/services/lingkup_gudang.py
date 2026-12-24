@@ -84,6 +84,7 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
     (r"/api/makloon-wip(/|$)", "barang di mitra makloon"),
     (r"/api/material-reservations$", "bahan yang dicadangkan"),
     (r"/api/sample-sales(/|$)", "potong sample"),
+    (r"/api/sales-orders/[^/]+/mark-delivered$", "barang sudah diterima pelanggan"),
     (r"/api/live(/|$)", "kabar perubahan layar"),
 )
 #: Pintu yang hanya terbuka untuk MEMBACA satu dokumen yang barangnya ada di gudang (dokumennya tetap diperiksa kaitan

@@ -32,7 +32,7 @@ OUTBOUND_LIST_DEFAULT, OUTBOUND_LIST_MAX = 200, 500
 async def list_outbound_tasks(request: Request, status: str = None, warehouse_id: str = None,
                               entity_id: str = None, task_subtype: str = None, exclude_status: str = "",
                               limit: int = OUTBOUND_LIST_DEFAULT, skip: int = 0, kapan: str = "", dari: str = "",
-                              sampai: str = "", kota: str = "", cara: str = "", pengantar: str = "", cari: str = "",
+                              sampai: str = "", kota: str = "", pengantar: str = "", cari: str = "",
                               urut: str = "", terbuka: bool = False) -> Any:
     """List all outbound picking tasks, optionally filtered.
 
@@ -69,7 +69,7 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)
     # G3-A (G2 pemilik) — saringan tanggal kirim, kota tujuan, kurir/armada, ambil sendiri, dan kata cari dikerjakan
     # server (sama di komputer dan HP); setiap tugas membawa tanggal kirimnya.
-    ids = await sg.saring_kirim(query, sg.SaringKirim(kapan=kapan, dari=dari, sampai=sampai, kota=kota, cara=cara,
+    ids = await sg.saring_kirim(query, sg.SaringKirim(kapan=kapan, dari=dari, sampai=sampai, kota=kota,
                                                       pengantar=pengantar, cari=cari, urut=urut))
     if ids is not None:
         total, tasks = len(ids), await sg.halaman(ids, sk, lim)
@@ -650,10 +650,20 @@ from services import loading_check_service as _lc
 from services import rfid_print_service as _rps
 
 
+async def _gudang_muat(ctx: Any, warehouse_id: Optional[str] = None, session_id: str = "") -> None:
+    """G3-A — cek muat pesanan PT mana pun, sepanjang gudang muatnya gudang tempat kerja petugas."""
+    from services.lingkup_gudang import wajib_di_gudang
+    if session_id:
+        sesi = await db.rfid_verify_sessions.find_one({"id": session_id}, {"_id": 0, "warehouse_id": 1}) or {}
+        warehouse_id = sesi.get("warehouse_id")
+    await wajib_di_gudang(ctx, warehouse_id, "memeriksa muatan di gudang ini")
+
+
 @router.post("/outbound/so/{order_id}/loading-check/start")
 async def start_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None) -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
+    await _gudang_muat(ctx, warehouse_id)
     sess = await _lc.start(order_id, _resolve_scope_ids(ctx, None), actor["name"], warehouse_id)
     await audit(actor["name"], "loading_check_started", "sales_order", order_id,
                 {"session_id": sess["id"], "expected": len(sess.get("expected", [])),
@@ -671,6 +681,7 @@ async def scan_loading_check(session_id: str, payload: Dict[str, Any], request: 
         # layar pengguna mengirim EPC ketik/tempel = "manual" (dicatat, bukan bukti sah).
         raise HTTPException(status_code=400, detail=(
             "Sumber 'perangkat' hanya dari handheld/reader. EPC yang ditempel di layar dicatat sebagai manual."))
+    await _gudang_muat(ctx, session_id=session_id)
     return await _rps.scan_session(session_id, list(payload.get("epcs") or []), _resolve_scope_ids(ctx, None),
                                    ["loading_check"], source, actor["name"])
 
@@ -680,6 +691,7 @@ async def cancel_loading_check(session_id: str, payload: Dict[str, Any], request
     """FIX-3b (FLW-OUT-6) — batalkan sesi cek muat terbuka (alasan K-14)."""
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
+    await _gudang_muat(ctx, session_id=session_id)
     sess = await _lc.cancel(session_id, _resolve_scope_ids(ctx, None), str((payload or {}).get("reason") or ""),
                             actor["name"])
     await audit(actor["name"], "loading_check_cancelled", "sales_order", sess.get("order_id", ""),
@@ -696,6 +708,7 @@ async def scan_label_loading_check(session_id: str, payload: Dict[str, Any], req
         from dependencies import denied   # PR-T6 (Z6)
         raise denied([("wms", "untagged_override")], note="Roll tanpa tag wajib dicetak/diverifikasi RFID.")
     ctx = await entity_ctx(request)
+    await _gudang_muat(ctx, session_id=session_id)
     reason = str(payload.get("reason") or "")
     sess = await _lc.scan_label(session_id, str(payload.get("code") or ""), _resolve_scope_ids(ctx, None),
                                 reason, actor["name"])
@@ -712,6 +725,7 @@ async def override_loading_check(order_id: str, payload: Dict[str, Any], request
     if not so:
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     await pastikan_akses(so, "sales_orders", await entity_ctx(request))
+    await _gudang_muat(await entity_ctx(request), payload.get("warehouse_id") or None)
     lc = await _lc.override(order_id, str(payload.get("reason") or ""), actor["name"],
                             payload.get("warehouse_id") or None)
     await audit(actor["name"], "loading_check_override", "sales_order", order_id,
@@ -728,6 +742,7 @@ async def simulate_tags_for_order(order_id: str, payload: Dict[str, Any], reques
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     ctx = await entity_ctx(request)
     await pastikan_akses(so, "sales_orders", ctx)
+    await _gudang_muat(ctx, (payload or {}).get("warehouse_id") or None)
     out = await _lc.simulate_tags(order_id, (payload or {}).get("warehouse_id") or None, _resolve_scope_ids(ctx), actor["name"])
     if out["count"]:
         await audit(actor["name"], "rfid_simulated_tags", "sales_order", order_id,
@@ -740,6 +755,7 @@ async def simulate_tags_for_order(order_id: str, payload: Dict[str, Any], reques
 async def complete_loading_check(session_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
+    await _gudang_muat(ctx, session_id=session_id)
     sess = await _lc.complete(session_id, _resolve_scope_ids(ctx, None))
     await audit(actor["name"], "loading_check_completed", "sales_order", sess.get("order_id", ""),
                 {"result": sess.get("result"), "missing": len(sess.get("missing", [])),

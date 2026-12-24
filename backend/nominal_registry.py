@@ -400,8 +400,9 @@ KUNCI_UANG_GUDANG = frozenset({
     "tariff_plan", "tariff_original", "tariff_base_equivalent", "tariff_actual", "aux_total", "costing",
     "amount_suggested", "absorbed_service_value", "cost_estimate", "actual_cost", "cost_allocated", "unit_cost_before",
     "unit_cost_after", "value_before", "value_after", "delta_unit_cost", "delta_value", "gl_posting", "total_cost",
-    "rate", "unit_value", "shortfall_value", "output_unit_cost", "hpp_per_unit", "inventory_amount", "approved_amount",
-    "net_amount", "credit_amount", "refund_amount", "compensation_amount", "impairment_amount", "nilai_buku", "nilai_barang", "stock_value",
+    "rate", "unit_value", "interco_unit_price", "unit_cost_snapshot", "transfer_price", "grade_impairment_amount",
+    "shortfall_value", "output_unit_cost", "hpp_per_unit", "inventory_amount", "approved_amount", "net_amount",
+    "credit_amount", "refund_amount", "compensation_amount", "impairment_amount", "nilai_buku", "nilai_barang", "stock_value",
 })
 #: Jalur gudang yang angka uangnya diisi petugasnya sendiri (ongkos kirim & ongkos jemput) — bukan harga barang.
 UANG_GUDANG_BEBAS = (r"^/api/logistics(/|$)", r"^/api/sales-returns-manifests(/|$)", r"^/api/sales-returns/[^/]+/logistics$")

@@ -976,8 +976,9 @@ class CutConfirmPayload(BaseModel):
 async def get_pending_cuts(request: Request, order_id: Optional[str] = None) -> Dict[str, Any]:
     """WM-02 — reservasi panjang di roll induk yang belum dipotong fisik."""
     await require_permission(request, "wms", "view")
+    from services.lingkup_gudang import lingkup_gudang   # G3-A — antrean potong gudang tempat kerjanya, semua PT
     ctx = await entity_ctx(request)
-    return {"items": await roll_service.pending_cuts(order_id, resolve_scope_ids(ctx))}
+    return {"items": await roll_service.pending_cuts(order_id, resolve_scope_ids(ctx), await lingkup_gudang(ctx))}
 
 
 @router.post("/inventory/rolls/{roll_id}/reservations/{reservation_id}/cut")
@@ -986,9 +987,11 @@ async def post_confirm_cut(roll_id: str, reservation_id: str, payload: CutConfir
     """WM-02 — konfirmasi potong fisik: roll anak lahir (tanpa tag) dari reservasi panjang."""
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
-    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1})
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1})
     if not roll or roll.get("owner_entity_id") not in resolve_scope_ids(ctx):
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
+    from services.lingkup_gudang import wajib_di_gudang   # G3-A — PT mana pun, sepanjang rollnya di gudang tempat kerjanya
+    await wajib_di_gudang(ctx, roll.get("warehouse_id"), "memotong roll di gudang ini")
     out = await roll_service.confirm_cut(roll_id, reservation_id, payload.actual_length, payload.waste,
                                          actor["name"], "manual", payload.note,
                                          waste_reason=payload.waste_reason or "")
@@ -1013,8 +1016,9 @@ class LabelVerifyPayload(BaseModel):
 async def get_cut_children_unverified(request: Request) -> Dict[str, Any]:
     """WM-02 — roll anak hasil potong yang identitasnya belum terverifikasi (tag RFID / label)."""
     await require_permission(request, "wms", "view")
+    from services.lingkup_gudang import lingkup_gudang
     ctx = await entity_ctx(request)
-    return {"items": await roll_service.unverified_cut_list(resolve_scope_ids(ctx))}
+    return {"items": await roll_service.unverified_cut_list(resolve_scope_ids(ctx), await lingkup_gudang(ctx))}
 
 
 @router.post("/inventory/rolls/{roll_id}/verify-identity")
@@ -1022,9 +1026,11 @@ async def post_verify_identity(roll_id: str, payload: LabelVerifyPayload, reques
     """WM-02 — verifikasi identitas roll anak lewat scan label/barcode (gudang tanpa RFID)."""
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
-    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1})
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1, "warehouse_id": 1})
     if not roll or roll.get("owner_entity_id") not in resolve_scope_ids(ctx):
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
+    from services.lingkup_gudang import wajib_di_gudang
+    await wajib_di_gudang(ctx, roll.get("warehouse_id"), "memeriksa label roll di gudang ini")
     out = await roll_service.verify_cut_identity_by_label(roll_id, payload.scanned_code, actor["name"])
     await audit(actor["name"], "roll_identity_verified", "inventory_roll", roll_id, out)
     return out

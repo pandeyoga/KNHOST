@@ -1,11 +1,11 @@
 """Depth #1 — Retur Beli (Purchase Return / Nota Debit) router."""
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, Form, Request, HTTPException, Query, UploadFile
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, audit
 from core_utils import safe_doc
-from entity_scope import EntityContext, entity_ctx, resolve_list_scope, guard_doc
+from entity_scope import EntityContext, entity_ctx, resolve_list_scope, guard_doc, pastikan_akses, resolve_requested_entity
 from schemas import (PurchaseReturnCreate, PurchaseReturnDecision,
                      SupplierShipInput, SupplierAcceptInput, SupplierRejectInput, GoodsBackInput)
 from schemas_return_rolls import ReturnRollDecisionsIn
@@ -69,18 +69,61 @@ async def purchase_return_status_counts(
     return counts
 
 
+async def _isian_per_pt(payload: PurchaseReturnCreate, ctx: EntityContext) -> List[PurchaseReturnCreate]:
+    """G3-A — PT retur beli = PT PO-nya, atau PT pemilik roll yang dipilih petugas gudang. Roll milik beberapa PT menjadi satu
+    retur per PT (nota debit dan jurnalnya memang per PT); petugas mengisi satu kali."""
+    if payload.po_id:
+        po = await db.purchase_orders.find_one({"id": payload.po_id}, {"_id": 0})
+        if po:
+            await pastikan_akses(po, "purchase_orders", ctx)
+    if payload.entity_id:   # KN-A05 — entitas dari body wajib ∈ penugasan
+        payload.entity_id = resolve_requested_entity(ctx, payload.entity_id)
+        return [payload]
+    if payload.po_id or not ctx.lintas_pt_gudang:
+        return [payload]
+    from services.lingkup_gudang import pt_dari_roll, pt_isian
+    per_pt = await pt_dari_roll(ctx, [r for it in payload.items for r in it.roll_ids], aksi="meretur roll di gudang ini")
+    if len(per_pt) <= 1:
+        return [payload.model_copy(update={"entity_id": next(iter(per_pt), "") or pt_isian(ctx)})]
+    keluar = []
+    for pt, ids in per_pt.items():
+        baris = []
+        for it in payload.items:
+            milik = [r for r in it.roll_ids if r in ids]
+            if not milik:
+                continue
+            if len(milik) < len(it.roll_ids):
+                penuh = await db.inventory_rolls.find({"id": {"$in": it.roll_ids}}, {"_id": 0, "length_remaining": 1}).to_list(None)
+                if 0 < it.quantity < round(sum(float(r.get("length_remaining") or 0) for r in penuh), 2) - 0.01:
+                    raise HTTPException(status_code=400, detail=(
+                        "Roll yang dipilih milik beberapa PT dan jumlahnya hanya sebagian. Pilih roll satu PT untuk baris ini."))
+                it = it.model_copy(update={"quantity": 0, "qty_rolls": None})   # jumlah = panjang roll milik PT ini
+            baris.append(it.model_copy(update={"roll_ids": milik,
+                                               "roll_details": {k: v for k, v in it.roll_details.items() if k in milik}}))
+        keluar.append(payload.model_copy(update={"entity_id": pt, "items": baris}))
+    if any(not it.roll_ids for it in payload.items):
+        raise HTTPException(status_code=400, detail="Barang yang dipilih milik beberapa PT. Pilih rollnya untuk setiap baris.")
+    return keluar
+
+
 @router.post("/purchase-returns")
 async def create_purchase_return(payload: PurchaseReturnCreate, request: Request) -> Dict[str, Any]:
     user = await require_permission(request, "purchase_return", "create")
-    if payload.entity_id:  # KN-A05 — entitas dari body wajib ∈ penugasan
-        from entity_scope import resolve_requested_entity
-        payload.entity_id = resolve_requested_entity(await entity_ctx(request), payload.entity_id)
     if not payload.items:
         raise HTTPException(status_code=400, detail="Minimal satu item retur")
+    docs: List[Dict[str, Any]] = []
+    for isian in await _isian_per_pt(payload, await entity_ctx(request)):
+        docs.append(await _buat_satu(isian, user, docs))
+    return {**docs[0], **({"pecahan": [{**{k: d.get(k) for k in ("id", "number", "entity_id")},
+                                         "roll_ids": [r for it in d.get("items") or [] for r in it.get("roll_ids") or []]} for d in docs]} if len(docs) > 1 else {})}
+
+
+async def _buat_satu(payload: PurchaseReturnCreate, user: Dict[str, Any], sebelumnya: List[Dict[str, Any]]) -> Dict[str, Any]:
     try:
         doc = await svc.create_purchase_return(payload, created_by=user.get("name", "Admin"))
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        sudah = f" Retur {', '.join(d['number'] for d in sebelumnya)} sudah tersimpan." if sebelumnya else ""
+        raise HTTPException(status_code=400, detail=f"{e}{sudah}")
     # KF-T6 — pengaju andal untuk kontrol dua orang (dokumen lama hanya menyimpan nama pembuat).
     await db.purchase_returns.update_one({"id": doc["id"]}, {"$set": {"created_by_id": user.get("id", "")}})
     doc["created_by_id"] = user.get("id", "")

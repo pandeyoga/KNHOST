@@ -49,6 +49,8 @@ import { actorLabel } from "../../utils/actorLabel";
 import { askConfirm } from "../../services/confirmService";
 // 23 Okt — alasan, kondisi, checklist & foto PER ROLL (bentuk sama dengan retur pelanggan).
 import { PickedRollClaims, claimDetails, emptyClaim, pickedClaimErrors } from "../sales/ReturnRollClaims";
+import { useEntityScope } from "../../context/EntityScopeContext";
+import { kalimatPecahan } from "../../utils/pecahanPt";
 
 /**
  * PurchaseReturns (Depth #1B) — Retur Beli / Nota Debit.
@@ -107,6 +109,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   // diam-diam menyusut mengikuti halaman yang sedang dibuka.
   const [statusCounts, setStatusCounts] = useState({});
 
+  const { lingkupGudang } = useEntityScope() || {};   // G3-A — orang gudang tidak mengisi harga; server memakai harga asal barangnya
   const blankItem = { product_id: "", quantity: "", price: "", reason: "cacat", condition: "damaged", roll_ids: [], rolls: [], claims: {} };
   const [form, setForm] = useState({ supplier_id: "", po_id: "", warehouse_id: "", reason: "", notes: "", items: [blankItem], submit_now: true });
 
@@ -231,7 +234,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       .map((it) => {
         const prod = products.find((p) => p.id === it.product_id);
         const unit = prod?.base_unit || "meter";
-        return { product_id: it.product_id, quantity: Number(it.quantity), unit, price: Number(it.price || 0), reason: it.reason, condition: it.condition,
+        return { product_id: it.product_id, quantity: Number(it.quantity), unit, price: Number(it.price) || 0, reason: it.reason, condition: it.condition,
           roll_ids: it.roll_ids || [], roll_details: claimDetails(it.claims) };
       });
     if (!form.supplier_id) { setError("Supplier wajib dipilih."); return; }
@@ -244,10 +247,11 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       const uploads = form.items.flatMap((it) => Object.entries(it.claims || {}).flatMap(([rid, c]) => (c.files || []).map((f) => [f, rid])));
       for (const [f, rid] of uploads) {
         const fd = new FormData(); fd.append("file", f); fd.append("roll_id", rid);
-        await axios.post(`${API}/purchase-returns/${res.data.id}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
+        const milik = (res.data.pecahan || []).find((d) => (d.roll_ids || []).includes(rid)) || res.data;   // G3-A — retur PT pemilik rollnya
+        await axios.post(`${API}/purchase-returns/${milik.id}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
       }
       setError("");   // galat validasi form tadi jangan tertinggal sebagai galat halaman
-      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}.`);
+      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${kalimatPecahan(res.data, "retur")}`.trim());
       setShowForm(false);
       setForm({ supplier_id: "", po_id: "", warehouse_id: "", reason: "", notes: "", items: [blankItem], submit_now: true });
       await loadAll();
@@ -430,8 +434,8 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                         className={`field !py-1 ${picked > 0 ? "opacity-70 cursor-not-allowed" : ""}`}
                         placeholder={products.find((p) => p.id === it.product_id)?.base_unit || "0"} />
                       <MoneyInput testId={`return-item-price-${i}`} value={it.price} onChange={(v) => updateItem(i, { price: v })}
-                        disabled={picked > 0} title={picked > 0 ? "Harga otomatis dari roll terpilih" : ""}
-                        className={`field !py-1 ${picked > 0 ? "opacity-70 cursor-not-allowed" : ""}`} placeholder="harga" />
+                        disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari roll atau PO asalnya" : ""}
+                        className={`field !py-1 ${picked > 0 || lingkupGudang ? "opacity-70 cursor-not-allowed" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} />
                       <KNSelect value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field !py-1" options={REASONS} />
                       {picked > 0 ? (
                         <span className="text-[10.5px] text-[#6B6B73]" title="Kondisi diisi per roll di bawah">per roll ↓</span>
