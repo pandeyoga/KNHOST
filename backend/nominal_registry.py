@@ -386,6 +386,7 @@ KUNCI_HPP_GLOBAL = frozenset({
 KUNCI_HPP_DI_DALAM: Dict[str, frozenset] = {
     "pieces": frozenset({"value"}),                          # potongan roll cacat = jumlah × harga modal
     "_writeoff_reversal_summary": frozenset({"amount"}),
+    "rnd_supplier": frozenset({"price"}),                    # G6-A — harga pemenang sample yang tersalin di data barang
 }
 #: G6-C — jalur tempat nama di atas berarti lain (bukan harga modal): {regex awal jalur: kunci yang tidak disentuh}.
 HPP_ARTI_LAIN: Dict[str, frozenset] = {
