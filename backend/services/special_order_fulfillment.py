@@ -140,7 +140,8 @@ async def _doc_status(d: Dict[str, Any]) -> Dict[str, Any]:
         # G6-A — PO yang dikurangi atau ditutup kurang: yang dihitung hanya jumlah yang masih berlaku (data lama ikut benar).
         if d.get("quantity") is not None and all((i.get("unit") or "") == (d.get("unit") or "") for i in baris):
             from services.pr_sourcing_service import jumlah_berlaku
-            d = {**d, "quantity": min(float(d["quantity"] or 0), round(sum(jumlah_berlaku(po, i) for i in baris), 3))}
+            d = {**d, "berlaku": round(sum(jumlah_berlaku(po, i) for i in baris), 3)}
+            d["quantity"] = min(float(d["quantity"] or 0), d["berlaku"])
         return {**d, "status": po.get("status", "missing"), "partner_name": po.get("supplier_name", ""),
                 "received_qty": round(recv, 3), "active": bool(po) and po.get("status") not in PO_DEAD,
                 "issued": recv > 0}
@@ -746,9 +747,26 @@ async def _terbeli(pr: Dict[str, Any], po_id: str, n: Dict[str, Any]) -> Optiona
     return round(total, 3)
 
 
-async def _dok_po(po: Dict[str, Any], pr: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+async def _terbeli_po(od: Dict[str, Any], n: Dict[str, Any], pr: Dict[str, Any], po_id: str,
+                      dipegang: Optional[Dict[str, Dict[str, Any]]] = None) -> Optional[float]:
+    """G1-H — jumlah barang ini lewat satu PO dari SEMUA PR-nya: PO gabungan bisa memuat beberapa PR untuk barang yang sama.
+    `dipegang` = PR lain yang sedang ditulis bersama `pr`, belum tersimpan."""
+    from services.special_order_permintaan import baris_barang
+    timpa, total = {**(dipegang or {}), pr["id"]: pr}, await _terbeli(pr, po_id, n)
+    lain = {p["id"]: p for p in await db.purchase_requisitions.find({"items.realizations.ref_id": po_id}, {"_id": 0}).to_list(None)}
+    for p in {**lain, **timpa}.values():
+        if total is None:
+            return None
+        if p["id"] != pr["id"] and baris_barang(od, n, p):
+            q = await _terbeli(p, po_id, n)
+            total = None if q is None else round(total + q, 3)
+    return total
+
+
+async def _dok_po(od: Dict[str, Any], po: Dict[str, Any], pr: Dict[str, Any], n: Dict[str, Any],
+                  dipegang: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Catatan PO di pesanan khusus; jumlahnya = yang tercatat dibeli lewat PO itu di PR-nya, bukan seluruh kebutuhan."""
-    jumlah = await _terbeli(pr, po["id"], n)
+    jumlah = await _terbeli_po(od, n, pr, po["id"], dipegang)
     return {"type": "po", "id": po["id"], "number": po.get("po_number", ""), "pr_id": pr.get("id", ""),
             "product_id": n["product_id"], "quantity": n["quantity"] if jumlah == 0 else jumlah, "unit": n["unit"],
             "created_at": now_iso()}
@@ -761,7 +779,7 @@ async def samakan_dokumen_po(pr: Dict[str, Any], po_id: str, catatan: str, actor
     try:
         for od, n, _it, _pr in await barang_dari_pr(pr):
             lama = next((d for d in n["state"].get("docs") or [] if d.get("type") == "po" and d.get("id") == po_id), None)
-            jumlah = await _terbeli(pr, po_id, n) if lama else None
+            jumlah = await _terbeli_po(od, n, pr, po_id) if lama else None
             if jumlah is None or abs(float(lama.get("quantity") or 0) - jumlah) <= 0.01:
                 continue
             await db.special_orders.update_one({"id": od["id"], f"fulfillment.{n['key']}.docs.id": po_id}, {
@@ -791,12 +809,15 @@ async def tautan_po_dari_pr(prs: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 async def catat_po_dari_pr(od: Dict[str, Any], n: Dict[str, Any], pr: Dict[str, Any], po: Dict[str, Any], actor: Dict[str, Any],
-                           **tambahan: Any) -> Dict[str, Any]:
+                           *, dipegang: Optional[Dict[str, Dict[str, Any]]] = None, **tambahan: Any) -> Dict[str, Any]:
     """G6-A — PO yang lahir dari PR tercatat di barang pesanan khususnya, dengan jumlah yang tercatat di PR-nya. Dipanggil
     `special_order_beli.tautkan_po`, satu-satunya jalan menautkan PO dari pintu mana pun."""
     await samakan_dengan_jalur(od["id"], n["key"], "purchase", actor)
-    doc = {**await _dok_po(po, pr, n), **tambahan}
+    doc = {**await _dok_po(od, po, pr, n, dipegang), **tambahan}
     await _catat_dokumen(od["id"], n, doc, pr.get("number", ""), "purchase", actor)
+    # Sudah tercatat dari PR lain di PO yang sama (atau diteruskan sesudah server mati): jumlahnya menjadi jumlah semua PR-nya.
+    await db.special_orders.update_one({"id": od["id"], f"fulfillment.{n['key']}.docs.id": po["id"]},
+                                       {"$set": {f"fulfillment.{n['key']}.docs.$.quantity": doc["quantity"]}})
     return doc
 
 
@@ -872,7 +893,7 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
             "special_order_id": od["id"], "special_order_number": od.get("number", ""), "special_order_item_key": n["key"],
             "special_order_item_id": n["item_id"], "exclusive_customer_id": od.get("customer_id", ""),
             "exclusive_customer_name": od.get("customer_name", "")}})
-    return await _dok_po(po, pr, n)
+    return await _dok_po(od, po, pr, n)
 
 
 async def _cost_in_unit(n: Dict[str, Any], unit: str, entity_id: str) -> float:
@@ -1022,7 +1043,7 @@ async def _realize_group(od: Dict[str, Any], group: List[Dict[str, Any]], actor:
         from services import rnd_revalidation_service as _rv
         for n in group:
             pr = prs[n["key"]]
-            doc = {**await _dok_po(po, dibeli.get(pr["id"]) or pr, n), "merged_item_keys": keys,
+            doc = {**await _dok_po(od, po, dibeli.get(pr["id"]) or pr, n), "merged_item_keys": keys,
                    "revalidation_ref": await _rv.latest_for(n["product_id"], n["supplier_id"])}
             await _catat_dokumen(od["id"], n, doc, pr.get("number", ""), "purchase", actor, warehouse_id=wh)
             await db.special_orders.update_one({"id": od["id"], f"fulfillment.{n['key']}.docs.id": po["id"]},

@@ -977,7 +977,10 @@ async def _batalkan_dokumen(od: Dict[str, Any], n: Dict[str, Any], reason: str, 
     # Dokumen item ini yang tidak ikut dibatalkan (PO lain untuk item yang ikut PO gabungan) tetap tercatat.
     tetap = [] if semua_pr or n["active_docs"] else [d for d in n["docs"] if d.get("active")]
     arsip = [d for d in n["docs"] if d["id"] not in {x["id"] for x in tetap}]
-    pr_ids = None if semua_pr else {*(d.get("pr_id") for d in arsip), *([] if tetap else [st.get("pr_id")])}
+    # Satu PO bisa lahir dari beberapa PR barang ini: semua PR-nya ikut, bukan hanya yang pertama.
+    ref = {d["id"] for d in arsip}
+    asal = {p["id"] for p, baris in n.get("prs_dok") or [] if any(r.get("ref_id") in ref for it in baris for r in it.get("realizations") or [])}
+    pr_ids = None if semua_pr else {*(d.get("pr_id") for d in arsip), *asal, *([] if tetap else [st.get("pr_id")])}
     # Sama dengan ganti jalur: permintaannya dipensiunkan, realisasi ulang membuat PR baru.
     entry = {"at": now_iso(), "by": user.get("name", ""), "action": "cancel_docs", "docs": done, "reason": reason}
     dilepas = await minta.lepaskan(od, n, user.get("name", ""), reason, hanya=pr_ids)

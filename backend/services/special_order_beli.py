@@ -174,7 +174,7 @@ async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, 
                                              **({} if n["state"].get("pr_id") else {"pr_id": pr["id"], "pr_number": pr.get("number", "")})})
         lain = {"supplier_id": supplier["id"], "supplier_name": supplier.get("name", ""), "winner_name": n["supplier_name"],
                 "reason": alasan.strip(), "at": now_iso(), "by": actor.get("name", "")} if _bukan_pemenang(n, supplier["id"]) else None
-        doc = await ful.catat_po_dari_pr(od, n, pr, po, actor, revalidation_ref=uji, **({"supplier_deviation": lain} if lain else {}))
+        doc = await ful.catat_po_dari_pr(od, n, pr, po, actor, dipegang=dipegang, revalidation_ref=uji, **({"supplier_deviation": lain} if lain else {}))
         if lain:
             catatan = f"Item {n['line_no']}: {po['po_number']} memakai pemasok yang bukan pemenang sample. Alasan: {lain['reason']}"
             await db.special_orders.update_one({"id": od["id"], "status_history.note": {"$ne": catatan}}, {"$push": {"status_history": {

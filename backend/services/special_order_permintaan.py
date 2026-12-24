@@ -131,6 +131,21 @@ async def _ringkas_pr(n: Dict[str, Any], pr: Dict[str, Any], baris: List[Dict[st
             "alasan_lebih": [x for x in dict.fromkeys([*(x.get("reason") or "" for x in lebih), *alasan]) if x]}
 
 
+async def _samakan_dok_gabungan(n: Dict[str, Any], mati: set) -> None:
+    """PO gabungan beberapa PR untuk barang ini: dulu pesanan hanya mencatat jumlah PR pertama, sehingga sisanya tampak belum
+    dibeli. Yang dihitung = yang tercatat di semua PR-nya, tidak melebihi jumlah PO yang masih berlaku."""
+    for d in n["active_docs"]:
+        if d.get("type") != "po" or d.get("berlaku") is None or d["id"] in mati:
+            continue
+        tercatat = 0.0
+        for _p, baris in n["prs_dok"]:
+            for it in baris:
+                q = sum(float(r.get("qty") or 0) for r in it.get("realizations") or [] if r.get("ref_id") == d["id"] and not r.get("voided"))
+                tercatat += await ke_satuan(n, it, q) or 0.0
+        if tercatat > float(d["quantity"] or 0) + BEDA:
+            d["quantity"] = round(max(min(tercatat, d["berlaku"]), float(d["quantity"] or 0)), 3)
+
+
 async def hitung(od: Dict[str, Any], rows: List[Dict[str, Any]], *, timpa: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
     """Isi tiap barang (`rows` = `ful.needs` yang dokumennya sudah diisi). `timpa` = PR yang sedang ditulis, belum tersimpan."""
     semua = [(timpa or {}).get(p["id"], p) for p in await _semua_pr(od, rows)]
@@ -139,6 +154,7 @@ async def hitung(od: Dict[str, Any], rows: List[Dict[str, Any]], *, timpa: Optio
     for n in rows:
         docs = {d["id"]: d for d in n["active_docs"]}
         n["prs_dok"] = [(p, b) for p, b in ((p, baris_barang(od, n, p)) for p in semua) if b]
+        await _samakan_dok_gabungan(n, mati)
         n["prs"] = [await _ringkas_pr(n, p, b, docs, mati) for p, b in n["prs_dok"]]
         kelompok.setdefault(n["product_id"] or n["key"], []).append(n)
     tutup_sisa = {ln.get("item_id") for ln in (od.get("closed_short") or {}).get("lines") or []}

@@ -147,6 +147,37 @@ async def test_pr_lama_tanpa_alasan_ditahan_saat_menjadi_po(klien, kepala_admin,
     assert (await _barang(klien, kepala_admin, od))["lebih"] == 100
 
 
+async def test_dua_pr_digabung_satu_po(klien, kepala_admin, db, d):  # noqa: F811
+    """PR 60 + PR 40 menjadi satu PO: di pesanannya tercatat 100, bukan jumlah PR pertama saja."""
+    from services import special_order_beli as beli
+    od, v = await _pesanan(klien, kepala_admin, db, d)
+    ids = [(await _pr(klien, kepala_admin, d, (v, q))).json()["id"] for q in (60, 40)]
+    for x in ids:
+        await _status(db, x, "approved")
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin, json={
+        "pr_refs": [{"pr_id": x} for x in ids], "supplier_id": d["sup"], "supplier_reason": "pemenang sample"})
+    assert r.status_code == 200, r.text
+    assert await _tercatat(db, od) == [100]
+    n = await _barang(klien, kepala_admin, od)
+    assert (n["status"], n["sisa_beli"], n["belum_diminta"], n["lebih"], n["can_create_pr"]) == ("realized", 0, 0, 0, False)
+    kunci = od["items"][0]["id"]
+    await db.special_orders.update_one({"id": od["id"]}, {"$set": {f"fulfillment.{kunci}.docs.0.quantity": 60}})   # catatan lama
+    n = await _barang(klien, kepala_admin, od)
+    assert (n["status"], n["sisa_beli"], n["belum_diminta"]) == ("realized", 0, 0)
+    po = await db.purchase_orders.find_one({"id": r.json()["po"]["id"]}, {"_id": 0})   # server mati: tiap PR diteruskan sendiri
+    for x in ids:
+        await beli.tautkan_po(po, "", {"name": "Uji", "email": ""}, prs=[await db.purchase_requisitions.find_one({"id": x}, {"_id": 0})])
+    assert await _tercatat(db, od) == [100]
+    assert (await ubah_jumlah_po(klien, kepala_admin, po, 70)).status_code == 200
+    n = await _barang(klien, kepala_admin, od)
+    assert (await _tercatat(db, od), n["sisa_beli"], n["diminta"], n["belum_diminta"]) == ([70], 30, 30, 0)
+    r = await klien.post(f"/api/special-orders/{od['id']}/fulfillment/{kunci}/cancel", headers=kepala_admin, json={"reason": "tidak jadi dibeli"})
+    assert r.status_code == 200, r.text
+    assert await db.purchase_requisitions.count_documents({"items.product_id": v, "status": HIDUP}) == 0   # kedua PR-nya
+    n = await _barang(klien, kepala_admin, od)
+    assert (n["prs"], n["belum_diminta"]) == ([], 100)
+
+
 async def test_alasan_satu_pr_tidak_dipakai_pr_lain(klien, kepala_admin, db, d):  # noqa: F811
     """Yang beralasan hanya PR 25 yard; PR lama 100 yard tetap ditanya seluruhnya, dan PR 25 yard tidak ditanya dua kali."""
     od, v = await _pesanan(klien, kepala_admin, db, d)
