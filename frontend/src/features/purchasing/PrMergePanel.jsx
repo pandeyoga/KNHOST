@@ -37,7 +37,7 @@ export function MergeSuggestions({ entityId, onPick, reloadKey, canAct = true, u
         <Button key={`${g.entity_id}-${g.supplier_id}-${g.warehouse_id}`} kecil icon={Merge} testId={`pr-merge-pick-${g.supplier_id}-${g.warehouse_id}`}
           title={`${g.prs.map((p) => p.number).join(", ")}${g.needed_from ? `. Dibutuhkan ${formatDate(g.needed_from)}` : ""}${g.shared_sku ? ". Barang yang sama dilebur satu baris" : ""}`}
           onClick={() => onPick?.(g)}>
-          {g.supplier_name} ke {g.warehouse_name || g.site_name}: {g.pr_count} permintaan, {formatCurrency(g.est_value)}
+          <span className="min-w-0 text-left max-sm:whitespace-normal">{g.supplier_name} ke {g.warehouse_name || g.site_name}: {g.pr_count} permintaan, {formatCurrency(g.est_value)}</span>
         </Button>
       ))}
     </div>

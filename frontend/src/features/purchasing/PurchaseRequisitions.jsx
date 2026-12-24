@@ -84,7 +84,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
   const kartu = (k) => ({ active: status === k, onClick: () => setStatus(status === k ? "" : k) });
 
   const kolom = [
-    canPo && { key: "pilih", header: "", mobile: "hidden", render: (pr) => (canMerge(pr)
+    canPo && { key: "pilih", header: "", mobile: "amount", render: (pr) => (canMerge(pr)
       ? <CentangBaris testId={`pr-pick-${pr.id}`} label={`Pilih ${pr.number} untuk digabung`} checked={!!picked[pr.id]} onChange={() => centang(pr)} />
       : <span aria-hidden="true" />) },
     { key: "number", header: "Nomor", mobile: "subtitle", render: (pr) => <span className="font-bold text-kn-action">{pr.number}</span> },

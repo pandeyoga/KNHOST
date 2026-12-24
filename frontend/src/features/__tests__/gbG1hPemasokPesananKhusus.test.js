@@ -19,8 +19,12 @@ jest.mock("../../components/KNSelect", () => ({
 }));
 jest.mock("../documents/DocumentActionsBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../components/SiteSelect", () => ({ __esModule: true, default: () => null }));
+jest.mock("../../components/LineFilter", () => () => null);
+jest.mock("../../components/ExportMenu", () => () => null);
 
+import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import DetailPanel from "../purchasing/PurchaseRequisitionDetailPanel";
+import PurchaseRequisitions from "../purchasing/PurchaseRequisitions";
 import { MergeModal } from "../purchasing/PrMergePanel";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,4 +106,23 @@ test("permintaan biasa tidak menanyakan alasan pemasok", async () => {
   await rincian(pr({ source: "manual" }));
   await klik("pr-action-convert");
   expect(q("pr-convert-supplier-reason")).toBeNull();
+});
+
+test.each([["komputer", 1366], ["HP", 390]])("menggabungkan permintaan bisa dari daftar di %s", async (_, lebar) => {
+  const lama = window.innerWidth;
+  window.innerWidth = lebar;
+  window.matchMedia = () => ({ matches: lebar < 640, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  const isiDaftar = [pr(), pr({ id: "pr2", number: "PR-2" }), pr({ id: "pr3", number: "PR-3", status: "pending_approval" })];
+  mockApi.get.mockImplementation((u) => Promise.resolve({ data: u.endsWith("/merge-suggestions") ? { groups: [] }
+    : u.endsWith("/purchase-requisitions") ? { items: isiDaftar, total: 3, page: 1, page_size: 20, has_more: false, by_status: { approved: 2, pending_approval: 1 } } : [] }));
+  await mount(<EntityScopeProvider selectedEntity="ent_ksc" entities={[{ id: "ent_ksc", short_name: "KSC" }]}>
+    <PurchaseRequisitions currentUser={{ permissions: { purchase_order: ["create"] } }} selectedEntity="ent_ksc" /></EntityScopeProvider>);
+  expect(document.body.querySelector(".rt-card") !== null).toBe(lebar < 640);
+  expect(q("pr-pick-pr3")).toBeNull();   // belum disetujui
+  await klik("pr-pick-pr1");
+  expect(q("pr-detail")).toBeNull();     // mencentang tidak ikut membuka rinciannya
+  await klik("pr-pick-pr2");
+  await klik("pr-merge-open");
+  expect(q("pr-merge-supplier-reason")).not.toBeNull();
+  window.innerWidth = lama;
 });
