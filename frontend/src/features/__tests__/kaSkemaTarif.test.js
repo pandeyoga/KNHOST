@@ -298,7 +298,8 @@ test("KA9 pohon tarif: kategori → artikel (ikut kategori / sendiri) → varian
   expect(mockPatch).toHaveBeenCalledWith("/api/incentive-rates/r_blu", { data: { per_unit_amount: 3900, margin_cap_pct: 40 } });
 
   // "Hapus tarif" artikel = tarif pengganti yang sebenarnya (server `fallback`, M6); alasan wajib
-  await klik(q(host, "rates-art-delete-t_mega"));
+  await klik(q(host, "rates-art-menu-t_mega"));                         // G7-L5: hapus ada di menu baris
+  await klik(q(document.body, "rates-art-delete-t_mega"));
   expect(mockReason.mock.calls[0][0].message.replace(/\u00a0/g, " ")).toBe("Sesudah dihapus, artikel ini memakai tarif kategori PT ini Rp 3.000. "
     + "Berlaku untuk pesanan yang dibuat sesudah dihapus.");
   expect(mockDelete).toHaveBeenCalledWith("/api/incentive-rates/r_mega", { params: { reason: "alasan uji" } });

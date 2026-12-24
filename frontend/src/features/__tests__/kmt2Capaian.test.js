@@ -94,11 +94,11 @@ describe("fungsi murni", () => {
     expect(persen(null)).toBe("—");
   });
   test("baris definisi dan peringatan pencocokan", () => {
-    expect(barisDefinisi(DEF)).toBe("Omzet: Saat barang dikirim · Pencairan: Hanya uang yang masuk · Milik: Sales pada pesanan · "
-      + "Harga acuan: Harga daftar PT — berlaku sejak 14 Nov 2026 (versi 2)");
+    expect(barisDefinisi(DEF)).toBe("Omzet: Saat barang dikirim; pencairan: Hanya uang yang masuk; milik: Sales pada pesanan; "
+      + "harga acuan: Harga daftar PT; berlaku sejak 14 Nov 2026 (versi 2)");
     expect(teksPeringatan({ omzet_ok: true, pencairan_ok: true })).toBe("");
     expect(teksPeringatan({ omzet_ok: false, omzet_diff: 1000000, pencairan_ok: true, pencairan_diff: 0 }).replace(/\u00a0/g, " "))
-      .toBe("Angka belum cocok dengan pembukuan (omzet selisih Rp 1.000.000, pencairan selisih Rp 0). Lihat rinciannya di tab Target & Aturan.");
+      .toBe("Angka belum cocok dengan pembukuan (omzet selisih Rp 1.000.000, pencairan selisih Rp 0). Lihat rinciannya di tab Aturan Insentif.");
   });
   test("selisih pembanding: '+Rp 480.000.000 dari Sep 2026'", () => {
     const s = selisihPembanding(500000000, 20000000, "Sep 2026");

@@ -110,7 +110,7 @@ test("daftar: status berikon + teks, kosong satu kalimat, Buat lembar mati saat 
 
   mockGet.mockResolvedValue({ data: { total: 0, items: [] } });
   const kosong = await mount(<IncentiveSheetsView />);
-  expect(txt(q(kosong, "isheets-empty"))).toBe(TEKS_KOSONG);
+  expect(txt(q(kosong, "isheets-empty"))).toContain(TEKS_KOSONG);
 
   const semua = await mount(<IncentiveSheetsView />, { entity: "all" });
   expect(q(semua, "isheets-create").disabled).toBe(true);

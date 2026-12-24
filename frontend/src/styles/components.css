@@ -1015,3 +1015,25 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 }
 @keyframes kn-sheet-in { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .kn-sheet { animation: none !important; } }
+
+/* ── Layar pengaturan: satu baris per aturan, diubah di tempat (AturanList). ── */
+.kn-aturan-judul { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text); }
+.kn-aturan { border: 1px solid var(--kn-divider); border-radius: 12px; }
+.kn-aturan-butir + .kn-aturan-butir { border-top: 1px solid var(--kn-divider); }
+.kn-aturan-butir.is-buka { background: var(--kn-side); }
+.kn-aturan-butir:first-child { border-radius: 12px 12px 0 0; }
+.kn-aturan-butir:last-child { border-radius: 0 0 12px 12px; }
+.kn-aturan-baris { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; font-size: 14px; line-height: 20px; }
+.kn-aturan-nama { display: inline-flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 6px; }
+.kn-aturan-nilai { font-weight: 700; text-align: right; }
+.kn-aturan-asal { min-width: 120px; font-size: 13px; color: var(--kn-text-2); }
+.kn-aturan-ubah { min-width: 48px; justify-content: flex-end; }
+.kn-aturan-isi { padding: 4px 16px 16px; }
+@media (max-width: 640px) {
+  .kn-aturan-baris { flex-wrap: wrap; gap: 2px 12px; padding: 8px 12px; }
+  .kn-aturan-nama { flex-basis: 100%; }
+  .kn-aturan-nilai { flex: 1 1 0; text-align: left; }
+  .kn-aturan-asal { min-width: 0; }
+  .kn-aturan-ubah { min-height: 44px; }
+  .kn-aturan-isi { padding: 4px 12px 12px; }
+}

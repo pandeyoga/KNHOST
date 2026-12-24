@@ -17,12 +17,17 @@
  * berlaku bila tarif PT ini di tingkat itu dihapus — tarif Semua PT di tingkat yang sama, atau tingkat di atasnya).
  */
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Download, History, Layers, Pencil, Trash2, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, History, Layers, Trash2, Upload } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
-import KNSelect from "../../components/KNSelect";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import FilterSelect from "../../components/FilterSelect";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
 import { ListToolbar, SearchInput } from "../../components/ListPageParts";
 import { askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
@@ -80,10 +85,25 @@ const teksBatas = (rate) => (!rate ? "—" : Number(rate.margin_cap_pct || 0) > 
 
 function SelTarif({ r, testId }) {
   return (
-    <td className="text-right" data-testid={testId}>
-      <span className={`${r.kosong ? "text-kn-warning-text" : r.sub ? "font-semibold text-kn-text" : "text-kn-text-2"} ${r.kosong ? "" : "whitespace-nowrap"}`}>{r.teks}</span>
-      {r.sub && <span className="block text-fs-12 text-kn-text-2">{r.sub}</span>}
-    </td>
+    <span data-testid={testId} className={r.kosong ? "text-kn-warning-text" : r.sub ? "font-semibold" : "text-kn-text-2"} title={r.kosong ? r.teks : undefined}>
+      <span>{r.teks}</span>
+      {r.sub && <span className="ml-2 text-fs-12 font-normal text-kn-text-2">{r.sub}</span>}
+    </span>
+  );
+}
+
+/** Sel nama bertingkat: tombol lipat (varian tanpa tombol) lalu nama dan keterangan abu dalam satu baris. */
+function SelNama({ tingkat, buka, onGanti, testId, nama, ket, depan = null }) {
+  const Ikon = buka ? ChevronDown : ChevronRight;
+  return (
+    <span className="inline-flex max-w-full items-center" style={{ paddingLeft: tingkat * 18 }}>
+      {onGanti ? (
+        <button type="button" className="kn-tree-toggle" aria-expanded={!!buka} data-testid={testId} aria-label={`${buka ? "Lipat" : "Buka"} ${nama}`}
+          onClick={(e) => { e.stopPropagation(); onGanti(); }}><Ikon size={14} aria-hidden="true" /></button>
+      ) : <span className="kn-tree-toggle" aria-hidden="true" />}
+      {depan}
+      <span className="min-w-0 truncate"><b>{nama}</b>{ket ? <span className="ml-2 text-fs-12 text-kn-text-2">{ket}</span> : null}</span>
+    </span>
   );
 }
 
@@ -216,91 +236,76 @@ export default function ArticleRatesTable({ entityId, pt, ptPendek, bawaanBatas,
     } catch (e) { setErr(apiErrorText(e) || "Excel tarif gagal diunduh."); }
   };
 
-  // Fungsi biasa (bukan komponen) supaya sel aksi tidak dipasang ulang tiap render.
-  const aksi = ({ prefix, id, info, sasaranBaru, labelAtur = "Atur tarif" }) => (
-    <td className="col-sticky-end text-right">
-      <div className="flex items-center justify-end gap-1">
-        {canUpdate && (
-          <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`${prefix}-edit-${id}`}
-            onClick={() => { setNotice(""); setSasaran(sasaranBaru); }}>{info.adaDiTingkat ? <><Pencil size={12} aria-hidden="true" />Ubah</> : labelAtur}</button>)}
-        {canDelete && info.sendiri && (
-          <button type="button" className="secondary-button btn-sm whitespace-nowrap text-kn-danger-text" data-testid={`${prefix}-delete-${id}`}
-            onClick={() => hapus(sasaranBaru)}><Trash2 size={12} aria-hidden="true" />Hapus tarif</button>)}
-        {canAudit && info.adaDiTingkat && (
-          <button type="button" className="icon-button" aria-label={`Riwayat tarif ${sasaranBaru.nama}`} data-testid={`${prefix}-history-${id}`}
-            onClick={() => setRiwayat({ id: sasaranBaru.rate.rate_id, nama: sasaranBaru.nama })}><History size={13} /></button>)}
-      </div>
-    </td>
-  );
+  /** Satu baris bertarif di tabel: `{ id, testId, prefix, kunci, info, rate, nama (sel), sasaranBaru, onGanti? }`. */
+  const baris = (jenis, prefix, kunci, rate, isi) => {
+    const info = ringkasTarif(jenis, rate);
+    return { id: `${prefix}-${kunci}`, testId: `${prefix}-${kunci}`, prefix, kunci, info, rate, jenis, ...isi,
+      sasaranBaru: { ...isi.sasaranBaru, tingkat: jenis, rate, sendiri: info.sendiri, adaDiTingkat: info.adaDiTingkat } };
+  };
+  const catatan = (id, tingkat, isi, testId) => ({ id, testId, catatan: isi, tingkat });
 
-  const barisVarian = (a) => {
+  const barisVarian = (a, tingkat) => {
     const v = varian[a.template_id];
-    if (!v || v.state === "loading") return <tr><td colSpan={5} className="pl-16 text-fs-12 text-kn-text-2" role="status">Memuat varian…</td></tr>;
-    if (v.state === "error") return <tr><td colSpan={5} className="pl-16"><ErrorNotice message={`Varian tidak bisa dimuat. ${v.err}`.trim()} onRetry={() => muatVarian(a.template_id)} /></td></tr>;
-    if (!v.items.length) return <tr><td colSpan={5} className="pl-16 text-fs-12 text-kn-text-2">Artikel ini belum punya varian aktif.</td></tr>;
-    return v.items.map((p) => {
-      const info = ringkasTarif("varian", p.rate);
-      return (
-        <tr key={p.product_id} data-testid={`rates-var-${p.product_id}`}>
-          <td />
-          <td className="pl-16"><span className="block break-words text-fs-13">{p.name || p.sku}</span>
-            <span className="block font-mono text-fs-12 text-kn-text-2">{p.sku}</span></td>
-          <SelTarif r={info} testId={`rates-var-rate-${p.product_id}`} />
-          <td className={`text-right tabular-nums ${info.adaDiTingkat ? "" : "text-kn-text-2"}`}>{teksBatas(p.rate)}</td>
-          {aksi({ prefix: "rates-var", id: p.product_id, info, sasaranBaru: { tingkat: "varian", nama: p.sku || p.name,
-            product_id: p.product_id, rate: p.rate, sendiri: info.sendiri, adaDiTingkat: info.adaDiTingkat, fallback: p.fallback } })}
-        </tr>
-      );
-    });
+    const id = `var-${a.template_id}`;
+    if (!v || v.state === "loading") return [catatan(id, tingkat, <span role="status">Memuat varian…</span>)];
+    if (v.state === "error") return [catatan(id, tingkat, <ErrorNotice message={`Varian tidak bisa dimuat. ${v.err}`.trim()} onRetry={() => muatVarian(a.template_id)} />)];
+    if (!v.items.length) return [catatan(id, tingkat, "Artikel ini belum punya varian aktif.")];
+    return v.items.map((p) => baris("varian", "rates-var", p.product_id, p.rate, {
+      nama: <SelNama tingkat={tingkat} nama={p.name || p.sku} ket={p.name ? p.sku : ""} />,
+      sasaranBaru: { nama: p.sku || p.name, product_id: p.product_id, fallback: p.fallback } }));
   };
 
   const barisArtikel = (kunci, cariMode) => {
     const d = artikel[kunci];
-    if (!d || (d.state === "loading" && !d.items.length)) return <tr><td colSpan={5} className="pl-8 text-fs-12 text-kn-text-2" role="status">Memuat artikel…</td></tr>;
-    if (d.state === "error") return <tr><td colSpan={5} className="pl-8"><ErrorNotice message={`Artikel tidak bisa dimuat. ${d.err}`.trim()} onRetry={() => muatArtikel(kunci)} /></td></tr>;
-    if (!d.items.length) return <tr><td colSpan={5} className="pl-8 text-fs-12 text-kn-text-2" data-testid="rates-art-empty">{cariMode ? `Tidak ada artikel yang cocok dengan “${term}”.` : "Belum ada artikel aktif di kategori ini."}</td></tr>;
-    return (
-      <>
-        {d.items.map((a) => {
-          const info = ringkasTarif("artikel", a.rate);
-          return (
-            <Fragment key={a.template_id}>
-              <tr data-testid={`rates-art-${a.template_id}`}>
-                <td>{canUpdate && <input type="checkbox" aria-label={`Pilih ${a.name}`} data-testid={`rates-art-pick-${a.template_id}`}
-                  checked={!!pilih[a.template_id]} onChange={() => setPilih((s) => {
-                    const n = { ...s };
-                    if (n[a.template_id]) delete n[a.template_id]; else n[a.template_id] = a.name;
-                    return n;
-                  })} />}</td>
-                <td className={cariMode ? "" : "pl-8"}>
-                  <button type="button" className="ghost-button items-start text-left" aria-expanded={!!bukaArt[a.template_id]}
-                    data-testid={`rates-art-toggle-${a.template_id}`} onClick={() => togArtikel(a.template_id)}>
-                    {bukaArt[a.template_id] ? <ChevronDown size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> : <ChevronRight size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
-                    <span className="min-w-0"><span className="block break-words text-fs-13 font-semibold text-kn-text">{a.name}</span>
-                      <span className="block text-fs-12 text-kn-text-2"><span className="font-mono">{a.code}</span>
-                        {cariMode && a.category ? ` · ${a.category}` : ""}
-                        {a.variant_exceptions ? ` · ${a.variant_exceptions} varian bertarif sendiri` : ""}</span></span>
-                  </button>
-                </td>
-                <SelTarif r={info} testId={`rates-art-rate-${a.template_id}`} />
-                <td className={`text-right tabular-nums ${info.adaDiTingkat ? "" : "text-kn-text-2"}`}>{teksBatas(a.rate)}</td>
-                {aksi({ prefix: "rates-art", id: a.template_id, info, sasaranBaru: { tingkat: "artikel", nama: a.name,
-                  template_id: a.template_id, kategori: a.category, rate: a.rate, sendiri: info.sendiri,
-                  adaDiTingkat: info.adaDiTingkat, fallback: a.fallback } })}
-              </tr>
-              {bukaArt[a.template_id] && barisVarian(a)}
-            </Fragment>
-          );
-        })}
-        {d.items.length < d.total && (
-          <tr><td colSpan={5} className="pl-8">
-            <button type="button" className="link-button text-fs-12" data-testid={`rates-more-${kunci}`} disabled={d.state === "loading"}
-              onClick={() => muatArtikel(kunci, (d.page || 1) + 1)}>Tampilkan {Math.min(UKURAN, d.total - d.items.length)} artikel berikutnya ({d.items.length} dari {d.total})</button>
-          </td></tr>
-        )}
-      </>
-    );
+    const tingkat = cariMode ? 0 : 1;
+    const id = `art-${kunci}`;
+    if (!d || (d.state === "loading" && !d.items.length)) return [catatan(id, tingkat, <span role="status">Memuat artikel…</span>)];
+    if (d.state === "error") return [catatan(id, tingkat, <ErrorNotice message={`Artikel tidak bisa dimuat. ${d.err}`.trim()} onRetry={() => muatArtikel(kunci)} />)];
+    if (!d.items.length) return [catatan(id, tingkat, cariMode ? `Tidak ada artikel yang cocok dengan “${term}”.` : "Belum ada artikel aktif di kategori ini.", "rates-art-empty")];
+    const hasil = d.items.flatMap((a) => {
+      const ganti = () => togArtikel(a.template_id);
+      return [baris("artikel", "rates-art", a.template_id, a.rate, { onGanti: ganti,
+        nama: <SelNama tingkat={tingkat} buka={bukaArt[a.template_id]} onGanti={ganti} testId={`rates-art-toggle-${a.template_id}`} nama={a.name}
+          ket={[a.code, cariMode && a.category, a.variant_exceptions ? `${a.variant_exceptions} varian bertarif sendiri` : ""].filter(Boolean).join(" · ")}
+          depan={canUpdate ? <input type="checkbox" className="mr-2 shrink-0" aria-label={`Pilih ${a.name}`} data-testid={`rates-art-pick-${a.template_id}`}
+            checked={!!pilih[a.template_id]} onClick={(e) => e.stopPropagation()} onChange={() => setPilih((s) => {
+              const n = { ...s };
+              if (n[a.template_id]) delete n[a.template_id]; else n[a.template_id] = a.name;
+              return n;
+            })} /> : null} />,
+        sasaranBaru: { nama: a.name, template_id: a.template_id, kategori: a.category, fallback: a.fallback } }),
+      ...(bukaArt[a.template_id] ? barisVarian(a, tingkat + 1) : [])];
+    });
+    if (d.items.length < d.total) {
+      hasil.push(catatan(`${id}-lagi`, tingkat, (
+        <button type="button" className="link-button" data-testid={`rates-more-${kunci}`} disabled={d.state === "loading"}
+          onClick={() => muatArtikel(kunci, (d.page || 1) + 1)}>Tampilkan {Math.min(UKURAN, d.total - d.items.length)} artikel berikutnya ({d.items.length} dari {d.total})</button>)));
+    }
+    return hasil;
   };
+
+  const barisKategori = (c) => {
+    const ganti = () => togKategori(c.category);
+    return [baris("kategori", "rates-cat", c.category, c.rate, { onGanti: ganti,
+      nama: <SelNama tingkat={0} buka={buka[c.category]} onGanti={ganti} testId={`rates-cat-toggle-${c.category}`} nama={c.category}
+        ket={`${c.articles} artikel${c.articles_own_rate ? ` · ${c.articles_own_rate} bertarif sendiri` : ""}`} />,
+      sasaranBaru: { nama: c.category, category: c.category, fallback: c.fallback } }),
+    ...(buka[c.category] ? barisArtikel(c.category, false) : [])];
+  };
+
+  /** Aksi satu baris: Ubah/Atur tarif, sisanya di menu. */
+  const aksi = (r) => (r.catatan ? null : (
+    <span className="inline-flex items-center gap-1.5">
+      {canUpdate && <Button kecil testId={`${r.prefix}-edit-${r.kunci}`} onClick={() => { setNotice(""); setSasaran(r.sasaranBaru); }}>
+        {r.info.adaDiTingkat ? "Ubah" : r.jenis === "kategori" ? "Atur tarif kategori" : "Atur tarif"}</Button>}
+      <RowMenu label={`Aksi lain tarif ${r.sasaranBaru.nama}`} testId={`${r.prefix}-menu-${r.kunci}`} items={[
+        canAudit && r.info.adaDiTingkat && { key: "riwayat", label: "Riwayat tarif", icon: History, testId: `${r.prefix}-history-${r.kunci}`,
+          onClick: () => setRiwayat({ id: r.rate.rate_id, nama: r.sasaranBaru.nama }) },
+        canDelete && r.info.sendiri && { key: "hapus", label: "Hapus tarif", icon: Trash2, bahaya: true, testId: `${r.prefix}-delete-${r.kunci}`,
+          onClick: () => hapus(r.sasaranBaru) },
+      ]} />
+    </span>
+  ));
 
   const kategori = kat.items.filter((c) => !filterKat || c.category === filterKat);
   const nPilih = Object.keys(pilih).length;
@@ -309,67 +314,35 @@ export default function ArticleRatesTable({ entityId, pt, ptPendek, bawaanBatas,
     <div className="space-y-2" data-testid="rates-tree">
       <ListToolbar testId="rates-toolbar" count={kat.state !== "ready" ? null : term ? `${artikel[CARI]?.total ?? 0} artikel` : `${kategori.length} kategori`}
         actions={<>
-          {canUpdate && <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="rates-bulk"
-            disabled={!nPilih} onClick={() => { setNotice(""); setBulk(true); }}><Layers size={13} aria-hidden="true" />{nPilih ? `Ubah banyak (${nPilih})` : "Ubah banyak"}</button>}
-          <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="rates-download" onClick={unduh}>
-            <Download size={13} aria-hidden="true" />Unduh Excel</button>
-          {canUpdate && <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="rates-upload"
-            onClick={() => { setNotice(""); setImpor(true); }}><Upload size={13} aria-hidden="true" />Unggah Excel</button>}
+          {canUpdate && nPilih > 0 && <Button jenis="teks" testId="rates-pick-clear" onClick={() => setPilih({})}>Batalkan pilihan</Button>}
+          {canUpdate && <Button icon={Layers} testId="rates-bulk" disabled={!nPilih} title={nPilih ? undefined : "Centang artikel yang akan diubah."}
+            onClick={() => { setNotice(""); setBulk(true); }}>{nPilih ? `Ubah banyak (${nPilih})` : "Ubah banyak"}</Button>}
+          <Button icon={Download} testId="rates-download" onClick={unduh}>Unduh Excel</Button>
+          {canUpdate && <Button icon={Upload} testId="rates-upload" onClick={() => { setNotice(""); setImpor(true); }}>Unggah Excel</Button>}
         </>}>
-        <SearchInput value={cari} onChange={setCari} placeholder="Cari artikel (nama atau kode)" testId="rates-search" />
-        <div className="w-[200px]"><KNSelect data-testid="rates-category-filter" className="field" value={filterKat}
-          placeholder="Semua kategori" options={[{ value: "", label: "Semua kategori" }, ...kat.items.map((c) => ({ value: c.category, label: c.category }))]}
-          onValueChange={(v) => setFilterKat(v || "")} /></div>
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari nama atau kode artikel" testId="rates-search" />
+        <FilterSelect testId="rates-category-filter" ariaLabel="Kategori" value={filterKat} onChange={(v) => setFilterKat(v || "")}
+          options={[{ key: "", label: "Semua kategori" }, ...kat.items.map((c) => ({ key: c.category, label: c.category }))]} />
       </ListToolbar>
-      {!canUpdate && <p className="text-fs-12 text-kn-text-2" data-testid="rates-why">{TEKS_TANPA_UBAH}</p>}
-      {canUpdate && nPilih > 0 && (
-        <p className="text-fs-12 text-kn-text-2" data-testid="rates-picked">{nPilih} artikel dipilih untuk Ubah banyak.{" "}
-          <button type="button" className="link-button text-fs-12" data-testid="rates-pick-clear" onClick={() => setPilih({})}>Batalkan pilihan</button></p>
-      )}
-      {belumAdaTarif && <p className="text-fs-12 text-kn-text" data-testid="rates-start-hint">{TEKS_MULAI}</p>}
-      {notice && <div className="notice-bar success" data-testid="rates-notice"><span className="text-fs-12">{notice}</span></div>}
+      {!canUpdate && <p className="text-fs-13 text-kn-text-2" data-testid="rates-why">{TEKS_TANPA_UBAH}</p>}
+      {belumAdaTarif && <p className="text-fs-13" data-testid="rates-start-hint">{TEKS_MULAI}</p>}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="rates-notice" />
       {err && <ErrorNotice testId="rates-error" message={err} onDismiss={() => setErr("")} />}
 
-      {kat.state === "loading" ? (
-        <p className="text-fs-13 text-kn-text-2" role="status" data-testid="rates-loading">Memuat tarif komisi…</p>
-      ) : kat.state === "error" ? (
+      {kat.state === "error" ? (
         <ErrorNotice testId="rates-load-error" message={`Tarif komisi tidak bisa dimuat. ${kat.err}`.trim()} onRetry={muatKategori} />
-      ) : !kat.items.length ? (
-        <p className="text-fs-13 text-kn-text-2" data-testid="rates-empty">Belum ada kategori dengan artikel aktif. Tambahkan kategori dan artikel di Master Produk.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="data-table head-wrap w-full" data-testid="rates-table">
-            <thead><tr><th className="w-8"><span className="sr-only">Pilih</span></th><th>{term ? "Artikel" : "Kategori / artikel / varian"}</th>
-              <th className="text-right">Tarif per satuan dasar</th><th className="text-right">Batas margin</th>
-              <th className="col-sticky-end"><span className="sr-only">Aksi</span></th></tr></thead>
-            <tbody>
-              {term ? barisArtikel(CARI, true) : kategori.map((c) => {
-                const info = ringkasTarif("kategori", c.rate);
-                return (
-                  <Fragment key={c.category}>
-                    <tr data-testid={`rates-cat-${c.category}`} className="bg-kn-neutral-soft">
-                      <td />
-                      <td>
-                        <button type="button" className="ghost-button items-start text-left" aria-expanded={!!buka[c.category]}
-                          data-testid={`rates-cat-toggle-${c.category}`} onClick={() => togKategori(c.category)}>
-                          {buka[c.category] ? <ChevronDown size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> : <ChevronRight size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
-                          <span><span className="block text-fs-13 font-bold text-kn-text">{c.category}</span>
-                            <span className="block text-fs-12 text-kn-text-2">{c.articles} artikel{c.articles_own_rate ? ` · ${c.articles_own_rate} bertarif sendiri` : ""}</span></span>
-                        </button>
-                      </td>
-                      <SelTarif r={info} testId={`rates-cat-rate-${c.category}`} />
-                      <td className="text-right tabular-nums">{teksBatas(c.rate)}</td>
-                      {aksi({ prefix: "rates-cat", id: c.category, info, labelAtur: "Atur tarif kategori",
-                        sasaranBaru: { tingkat: "kategori", nama: c.category, category: c.category, rate: c.rate, sendiri: info.sendiri,
-                          adaDiTingkat: info.adaDiTingkat, fallback: c.fallback } })}
-                    </tr>
-                    {buka[c.category] && barisArtikel(c.category, false)}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="rates" rows={kat.state === "ready" ? (term ? barisArtikel(CARI, true) : kategori.flatMap(barisKategori)) : []} loading={kat.state === "loading"}
+          rowTestId={(r) => r.testId} onRowClick={(r) => r.onGanti?.()} what="tarif komisi" actions={canUpdate || canDelete || canAudit ? aksi : undefined}
+          empty={<EmptyState compact testId="rates-none" title="Belum ada kategori dengan artikel aktif." text="Tambahkan kategori dan artikel di Master Produk." />}
+          columns={[
+            { key: "nama", header: term ? "Artikel" : "Kategori, artikel, varian", mobile: "title", lebar: 520,
+              render: (r) => (r.catatan ? <span className="text-fs-13 text-kn-text-2" style={{ paddingLeft: r.tingkat * 18 + 28 }}>{r.catatan}</span> : r.nama) },
+            { key: "tarif", header: "Tarif per satuan dasar", align: "right", mobile: "amount", lebar: 380,
+              render: (r) => (r.catatan ? " " : <SelTarif r={r.info} testId={`${r.prefix}-rate-${r.kunci}`} />) },
+            { key: "batas", header: "Batas margin", align: "right",
+              render: (r) => (r.catatan ? " " : <span className={r.info.adaDiTingkat ? "" : "text-kn-text-2"}>{teksBatas(r.rate)}</span>) },
+          ]} />
       )}
 
       <RateFormModal sasaran={sasaran} entityId={entityId} pt={pt} bawaanBatas={bawaanBatas} bolehSemuaPt={bolehSemuaPt}

@@ -225,7 +225,7 @@ function FormBaris({ open, onClose, sheet, penyesuaian, onSaved }) {
           <>
             <div><label className="field-label">Komponen <span className="req">*</span></label>
               <KNSelect data-testid="isheet-form-comp" value={form.component_id || ""} className="field" placeholder="Pilih komponen"
-                emptyText="Belum ada komponen aktif. Tambahkan di tab Target & Aturan."
+                emptyText="Belum ada komponen aktif. Tambahkan di tab Aturan Insentif."
                 options={(opsi.components || []).map((c) => ({ value: c.id, label: `${c.name} (${c.basis_label})` }))}
                 onValueChange={(v) => ubah({ component_id: v, periode: "" })} /></div>
             {!jenisTetap && (

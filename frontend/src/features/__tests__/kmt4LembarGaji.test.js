@@ -9,7 +9,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import IncentiveSheetDetail, { teksPitaGaji, teksSahkanGaji } from "../incentive/IncentiveSheetDetail";
-import IncentiveSetupView, { ButirKesiapan } from "../incentive/IncentiveSetupView";
+import IncentiveRulesView, { ButirKesiapan } from "../incentive/IncentiveRulesView";
 import IntercoChargesPanel, { alasanLunas, teksKonfirmasiLunas } from "../finance/interco/IntercoChargesPanel";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
@@ -145,11 +145,11 @@ test("Target & Aturan: kartu Kesiapan — mode berlaku, butir ikon + teks, tauta
     }
     return Promise.resolve({ data: {} });
   });
-  const host = await mount(<IncentiveSetupView />);
+  const host = await mount(<IncentiveRulesView />);
   expect(txt(q(host, "ins-ready-mode"))).toBe("Cara insentif sales masuk penggajian di PT ini: Komisi otomatis: dicadangkan, dilunasi lewat gaji");
   expect(q(host, "ins-ready-pencocokan").getAttribute("data-ok")).toBe("1");
   expect(txt(q(host, "ins-ready-saldo_hutang"))).toBe("BelumSaldo hutang insentif PT ini masih Rp 1.500.000.");
-  expect(q(host, "ins-ready-saldo_hutang").querySelector(".status-pill.status-pending svg")).not.toBeNull();
+  expect(q(host, "ins-ready-saldo_hutang").querySelector(".kn-badge[data-tone='warning'] svg")).not.toBeNull();
   expect(txt(q(host, "ins-ready-summary"))).toBe("Selesaikan butir yang belum siap sebelum PT ini dialihkan.");
   expect(q(host, "ins-ready-open-config")).not.toBeNull();
   expect(host.querySelector("[data-testid^='ins-ready'] button.primary-button")).toBeNull();   // tidak ada tombol alih

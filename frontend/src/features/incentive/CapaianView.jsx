@@ -11,19 +11,24 @@
  * `incentive.view_margin`) · GET …/achievement/sources · GET …/achievement/export (.xlsx). "Semua PT" → satu kalimat
  * (definisi angka berbeda di tiap PT), tanpa memanggil server.
  *
- * Lebar tabel (1024 px, kartu ± 750 px): kolom dipilih per kelompok ("Kolom": Ringkas · Omzet · Pencairan · Kualitas
- * harga · Lain · Semua kolom); semua pilihan selain "Semua kolom" muat di kartu (angka uang tanpa "Rp", keterangan di atas
- * tabel). "Semua kolom" bergulir di wadahnya dengan kolom nama menempel di kiri; tidak ada kolom aksi.
+ * G7-L5 — satu bilah pilihan: periode · kelompok · cari, sisanya (pembanding, kolom, kumulatif, simpan tampilan) di balik tombol
+ * "Tampilan". Satu baris judul kolom (dulu dua tingkat); jumlah = baris terakhir tabel.
  * Tampilan tersimpan (saringan, pengelompokan, kolom) di peramban per pengguna: `kn.capaian.tampilan.<id pengguna>`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, BarChart3, ClipboardList, Download, Save, Search } from "lucide-react";
+import { AlertTriangle, ClipboardList, Download, Save, SlidersHorizontal } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
+import FilterSelect from "../../components/FilterSelect";
+import { ListToolbar, SearchInput } from "../../components/ListPageParts";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { useAppNav } from "../../context/AppNavContext";
 import { canCurrent } from "../../config/roles";
@@ -51,18 +56,17 @@ export const PILIHAN_KOLOM = [{ value: "ringkas", label: "Ringkas" }, { value: "
   { value: "semua", label: "Semua kolom" }];
 const NAMA_KELOMPOK = { sales: "sales", customer: "pelanggan", category: "kategori", price_source: "sumber harga" };
 const JUDUL_KELOMPOK = { sales: "Sales", customer: "Pelanggan", category: "Kategori produk", price_source: "Sumber harga" };
-export const GRUP = { omzet: "Omzet", pencairan: "Pencairan", harga: "Kualitas harga", lain: "Lain" };
 
 /** Kolom tabel — kelompok, judul persis spesifikasi, jenis angka. `perSales` = hanya saat dikelompokkan per sales. */
 export const KOLOM = [
-  { f: "target_sales", g: "omzet", label: "Target", kind: "target", perSales: true },
+  { f: "target_sales", g: "omzet", label: "Target omzet", kind: "target", perSales: true },
   { f: "omzet", g: "omzet", label: "Omzet", kind: "money", drill: "omzet", ringkas: true },
-  { f: "pct_omzet", g: "omzet", label: "% capaian", kind: "pct", perSales: true, ringkas: true },
+  { f: "pct_omzet", g: "omzet", label: "Capaian omzet", kind: "pct", perSales: true, ringkas: true },
   { f: "retur", g: "omzet", label: "Retur", kind: "money", drill: "retur" },
   { f: "omzet_bersih", g: "omzet", label: "Omzet bersih", kind: "money", compare: true, ringkas: true },
-  { f: "target_collection", g: "pencairan", label: "Target", kind: "target", perSales: true },
+  { f: "target_collection", g: "pencairan", label: "Target pencairan", kind: "target", perSales: true },
   { f: "uang_masuk", g: "pencairan", label: "Uang masuk", kind: "money", drill: "uang_masuk", compare: true, ringkas: true },
-  { f: "pct_pencairan", g: "pencairan", label: "% capaian", kind: "pct", perSales: true, ringkas: true },
+  { f: "pct_pencairan", g: "pencairan", label: "Capaian pencairan", kind: "pct", perSales: true, ringkas: true },
   { f: "sisa_piutang", g: "pencairan", label: "Sisa piutang", kind: "money", perSales: true },
   { f: "lewat_tempo", g: "pencairan", label: "Lewat tempo", kind: "money", perSales: true },
   { f: "realisasi_harga_pct", g: "harga", label: "Realisasi harga", kind: "pct", ringkas: true },
@@ -88,19 +92,19 @@ export const persen = (v) => (v === null || v === undefined ? "—" : `${formatD
 export const angka = (v) => (v === null || v === undefined ? "—"
   : isMasked(v) ? NOMINAL_MASK_RP : Math.round(Number(v)).toLocaleString("id-ID"));
 
-/** "Omzet: … · Pencairan: … · Milik: … · Harga acuan: … — berlaku sejak {tanggal} (versi {n})". */
+/** "Omzet: …; pencairan: …; milik: …; harga acuan: …; berlaku sejak {tanggal} (versi {n})". */
 export function barisDefinisi(def) {
   if (!def) return "";
   const lbl = (f) => (def.labels || []).find((x) => x.field === f)?.value_label || "—";
-  return `Omzet: ${lbl("dasar_omzet")} · Pencairan: ${lbl("isi_pencairan")} · Milik: ${lbl("pemilik_angka")} · `
-    + `Harga acuan: ${lbl("harga_acuan")} — berlaku sejak ${formatDate(def.effective_from)} (versi ${def.version})`;
+  return `Omzet: ${lbl("dasar_omzet")}; pencairan: ${lbl("isi_pencairan")}; milik: ${lbl("pemilik_angka")}; `
+    + `harga acuan: ${lbl("harga_acuan")}; berlaku sejak ${formatDate(def.effective_from)} (versi ${def.version})`;
 }
 
 /** Peringatan pencocokan bila omzet atau pencairan belum cocok dengan pembukuan; "" bila cocok. */
 export function teksPeringatan(rec) {
   if (!rec || (rec.omzet_ok && rec.pencairan_ok)) return "";
   return `Angka belum cocok dengan pembukuan (omzet selisih ${formatCurrency(Math.abs(rec.omzet_diff || 0))}, pencairan `
-    + `selisih ${formatCurrency(Math.abs(rec.pencairan_diff || 0))}). Lihat rinciannya di tab Target & Aturan.`;
+    + `selisih ${formatCurrency(Math.abs(rec.pencairan_diff || 0))}). Lihat rinciannya di tab Aturan Insentif.`;
 }
 
 /** Selisih terhadap pembanding: "+Rp 480.000.000 dari Sep 2026" (dua bagian supaya angka tidak terpotong). */
@@ -192,6 +196,7 @@ export default function CapaianView({ currentUser }) {
   const [msg, setMsg] = useState("");
   const [busyExport, setBusyExport] = useState(false);
   const [exportErr, setExportErr] = useState("");
+  const [bukaTampilan, setBukaTampilan] = useState(false);
   const ubah = (patch) => { setView((v) => ({ ...v, ...patch })); setMsg(""); };
   // KM-T3 — buat lembar insentif dari sales yang dicentang.
   const nav = useAppNav();
@@ -243,7 +248,6 @@ export default function CapaianView({ currentUser }) {
     tampil.forEach((r) => (semua ? n.delete(r.key) : n.add(r.key)));
     return n;
   });
-  const grupTampil = [...new Set(cols.map((c) => c.g))].map((g) => ({ g, n: cols.filter((c) => c.g === g).length }));
   const peringatan = teksPeringatan(data?.reconciliation);
   const periodeLabel = data?.period?.label || "";
   const salesDipilih = perSales ? tampil.filter((r) => r.key && selected.has(r.key)).map((r) => r.key) : [];
@@ -304,140 +308,111 @@ export default function CapaianView({ currentUser }) {
 
   if (allPt) {
     return (
-      <div className="space-y-4" data-testid="incentive-capaian-view">
+      <div data-testid="incentive-capaian-view">
         <EntityScopeBanner testId="cap-scope" />
-        <div className="section-card section-pad text-fs-13 text-kn-text-2" data-testid="cap-all-pt">{TEKS_SEMUA_PT}</div>
+        <EmptyState title={TEKS_SEMUA_PT} testId="cap-all-pt" />
       </div>
     );
   }
 
+  const adaTotal = data?.totals && tampil.length === rows.filter((r) => !view.adaAngka || r.has_numbers).length;
+  const barisTabel = state === "ready" && ber.length > 0 ? [...tampil, ...(adaTotal ? [{ ...data.totals, key: "__total", name: "Total", total: true }] : [])] : [];
+  const cmpTotal = cmp ? { ...cmp, by_key: { __total: cmp.totals } } : null;
+  const opsi = (list) => list.map((o) => ({ key: o.value, label: o.label }));
+  const jumlahUbahan = ["banding", "kolom", "kumulatif", "adaAngka"].filter((k) => view[k] !== BAWAAN[k]).length;
+  const menunggu = !busyExport && (state !== "ready" || rangeBelumLengkap);
+
   return (
-    <div className="space-y-4" data-testid="incentive-capaian-view">
+    <div data-testid="incentive-capaian-view">
       <EntityScopeBanner testId="cap-scope" />
-      <div className="section-card" data-testid="cap-card">
-        <div className="section-head"><h2 className="flex items-center gap-2"><BarChart3 size={16} className="text-kn-action" aria-hidden="true" />Capaian</h2></div>
-        <div className="section-body space-y-3">
-          <div className="flex flex-wrap items-end gap-3" data-testid="cap-filters">
-            <div className="w-[150px]"><label className="field-label">Periode</label>
-              <KNSelect data-testid="cap-period-type" value={view.jenis} className="field" options={JENIS_PERIODE}
-                onValueChange={(v) => { ubah({ jenis: v, ...(v !== "month" ? { kumulatif: false } : {}) }); setPeriode(""); }} /></div>
-            {view.jenis === "range" ? (
-              <>
-                <div className="w-[170px]"><label className="field-label">Dari tanggal</label>
-                  <KNDatePicker data-testid="cap-date-from" value={dari} onChange={setDari} max={sampai || undefined} /></div>
-                <div className="w-[170px]"><label className="field-label">Sampai tanggal</label>
-                  <KNDatePicker data-testid="cap-date-to" value={sampai} onChange={setSampai} min={dari || undefined} /></div>
-              </>
-            ) : (
-              <div className="w-[190px]"><label className="field-label">{JENIS_PERIODE.find((j) => j.value === view.jenis)?.label}</label>
-                <KNSelect data-testid="cap-period" value={periodeTampil} className="field" options={pilihanPeriode(view.jenis, periodeTampil)} onValueChange={setPeriode} /></div>
-            )}
-            <div className="w-[200px]"><label className="field-label">Bandingkan dengan</label>
-              <KNSelect data-testid="cap-compare" value={view.banding} className="field" options={BANDING} onValueChange={(v) => ubah({ banding: v })} /></div>
-            <div className="w-[170px]"><label className="field-label">Kelompokkan menurut</label>
-              <KNSelect data-testid="cap-group" value={view.kelompok} className="field" options={KELOMPOK} onValueChange={(v) => ubah({ kelompok: v })} /></div>
-            <div className="w-[150px]"><label className="field-label">Kolom</label>
-              <KNSelect data-testid="cap-columns" value={view.kolom} className="field" options={PILIHAN_KOLOM} onValueChange={(v) => ubah({ kolom: v })} /></div>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="cap-toolbar">
-            <label className="relative block w-full max-w-[260px]">
-              <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-kn-text-2" aria-hidden="true" />
-              <input data-testid="cap-search" className="field pl-7" placeholder="Cari nama…" aria-label="Cari nama"
-                value={view.cari} onChange={(e) => ubah({ cari: e.target.value })} />
-            </label>
-            <label className="flex items-center gap-1.5 text-fs-13 text-kn-text">
-              <input type="checkbox" data-testid="cap-cumulative" checked={!!view.kumulatif} disabled={view.jenis !== "month"}
-                onChange={(e) => ubah({ kumulatif: e.target.checked })} />Kumulatif tahun berjalan</label>
-            {view.jenis !== "month" && <span className="text-fs-12 text-kn-text-2" data-testid="cap-cumulative-why">Kumulatif hanya untuk periode Bulan.</span>}
-            <label className="flex items-center gap-1.5 text-fs-13 text-kn-text">
-              <input type="checkbox" data-testid="cap-only-numbers" checked={!!view.adaAngka} onChange={(e) => ubah({ adaAngka: e.target.checked })} />
-              Hanya yang ada angkanya</label>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="cap-save-view" onClick={simpan}>
-                <Save size={13} aria-hidden="true" /> Simpan tampilan</button>
-              <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="cap-export"
-                disabled={busyExport || state !== "ready" || rangeBelumLengkap} onClick={ekspor}><Download size={13} aria-hidden="true" /> {busyExport ? "Mengekspor…" : "Ekspor Excel"}</button>
-              {!busyExport && (state !== "ready" || rangeBelumLengkap) && <span className="text-fs-12 text-kn-text-2" data-testid="cap-export-why">Ekspor menunggu capaian termuat.</span>}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2" data-testid="cap-sheet-bar">
-            <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid="cap-make-sheet"
-              disabled={!!alasanLembar || state !== "ready"} onClick={bukaLembar}>
-              <ClipboardList size={13} aria-hidden="true" /> Buat lembar insentif dari tampilan ini</button>
-            {alasanLembar && <span className="text-fs-12 text-kn-text-2" data-testid="cap-make-sheet-why">{alasanLembar}</span>}
-          </div>
-          {msg && <div className="notice-bar success" data-testid="cap-msg"><span className="text-fs-12">{msg}</span></div>}
-          {exportErr && <ErrorNotice testId="cap-export-error" message={exportErr} />}
-          {data?.definition && <p className="text-fs-12 text-kn-text-2" data-testid="cap-definition">{barisDefinisi(data.definition)}</p>}
-          {peringatan && state === "ready" && (
-            <div className="notice-bar warning" role="alert" data-testid="cap-warning">
-              <AlertTriangle size={14} aria-hidden="true" /><span className="text-fs-12">{peringatan}</span></div>
-          )}
-          {state === "ready" && (data?.notes || []).map((n) => <p key={n} className="text-fs-12 text-kn-text-2" data-testid="cap-note">{n}</p>)}
-        </div>
-        {rangeBelumLengkap ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" data-testid="cap-range-hint">Pilih tanggal awal dan akhir (paling panjang 366 hari).</div>
-        ) : state === "loading" ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="cap-loading">{TEKS_MEMUAT}</div>
-        ) : state === "error" ? (
-          <div className="section-pad"><ErrorNotice testId="cap-error" message={`${TEKS_GALAT} ${err}`.trim()} onRetry={load} /></div>
-        ) : ber.length === 0 ? (
-          <div className="section-pad text-center text-fs-13 text-kn-text-2" data-testid="cap-empty">{TEKS_KOSONG}</div>
-        ) : (
+      <ListToolbar testId="cap-filters" count={state === "ready" && ber.length > 0 && !rangeBelumLengkap ? (
+        <span data-testid="cap-count">{tampil.length} dari {rows.length} {NAMA_KELOMPOK[data?.group_by] || "sales"}
+          {view.adaAngka && rows.length > ber.length ? `, ${rows.length - ber.length} tanpa angka disembunyikan` : ""}</span>) : null}
+        actions={(
           <>
-            <p className="px-3 pb-1 text-fs-12 text-kn-text-2" data-testid="cap-caption">
-              {periodeLabel} · angka uang dalam rupiah{cmp ? ` · dibandingkan dengan ${cmp.label}` : ""}
-              {view.kolom === "semua" ? " · geser tabel ke samping untuk kolom lain" : ""}</p>
-            <div className="overflow-x-auto">
-              <table className="data-table head-wrap w-full" data-testid="cap-table">
-                <thead>
-                  <tr>
-                    <th rowSpan={2} className="sticky left-0 z-[2] bg-white min-w-[170px] align-bottom" title={help.sales}>
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" aria-label="Pilih semua baris yang tampil" checked={semua} onChange={togelSemua} data-testid="cap-check-all" />
-                        {JUDUL_KELOMPOK[data?.group_by] || "Sales"}</label>
-                    </th>
-                    {grupTampil.map(({ g, n }) => <th key={g} colSpan={n} className="text-center border-l border-kn-divider">{GRUP[g]}</th>)}
-                  </tr>
-                  <tr>
-                    {cols.map((c) => <th key={c.f} className="text-right" title={help[c.f]} data-testid={`cap-head-${c.f}`}>{c.label}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {tampil.map((r) => (
-                    <tr key={r.key || "tanpa"} data-testid={`cap-row-${r.key || "tanpa"}`}>
-                      <td className="sticky left-0 z-[1] bg-white min-w-[170px] max-w-[240px]">
-                        <label className="flex items-start gap-2">
-                          <input type="checkbox" className="mt-0.5" aria-label={`Pilih ${r.name}`} checked={selected.has(r.key)} onChange={() => togel(r.key)} data-testid={`cap-check-${r.key || "tanpa"}`} />
-                          <span className="min-w-0 break-words">{r.name}
-                            {view.kolom !== "lain" && view.kolom !== "semua" && (r.catatan_data || []).length > 0 && (
-                              <span className="flex items-center gap-1 text-fs-12 text-kn-warning-text"><AlertTriangle size={11} aria-hidden="true" />{(r.catatan_data || []).length} catatan data</span>)}
-                          </span>
-                        </label>
-                      </td>
-                      {cols.map((c) => <td key={c.f} className={c.kind === "notes" ? "min-w-[180px]" : "text-right tabular-nums"}><Sel c={c} row={r} cmp={cmp} onDrill={drill} /></td>)}
-                    </tr>
-                  ))}
-                </tbody>
-                {data?.totals && tampil.length === rows.filter((r) => !view.adaAngka || r.has_numbers).length && (
-                  <tfoot>
-                    <tr className="font-semibold" data-testid="cap-total">
-                      <td className="sticky left-0 z-[1] bg-white">Total</td>
-                      {cols.map((c) => <td key={c.f} className={c.kind === "notes" ? "" : "text-right tabular-nums"}>
-                        {c.kind === "notes" ? "" : <Sel c={{ ...c, drill: undefined }} row={{ ...data.totals, key: "__total" }} cmp={cmp ? { ...cmp, by_key: { __total: cmp.totals } } : null} onDrill={() => {}} />}</td>)}
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kn-divider px-3 py-2 text-fs-12 text-kn-text-2">
-              <span data-testid="cap-count">{tampil.length} dari {rows.length} {NAMA_KELOMPOK[data?.group_by] || "sales"}
-                {view.adaAngka && rows.length > ber.length ? ` · ${rows.length - ber.length} tanpa angka disembunyikan` : ""}</span>
-              {data?.facts_as_of && <span data-testid="cap-asof">Data per pukul {jamData(data.facts_as_of)} WIB</span>}
-            </div>
+            <Button icon={Download} testId="cap-export" sibuk={busyExport} disabled={busyExport || menunggu} onClick={ekspor}
+              title={menunggu ? "Menunggu capaian termuat." : undefined}>Unduh Excel</Button>
+            <Button jenis="utama" icon={ClipboardList} testId="cap-make-sheet" disabled={!!alasanLembar || state !== "ready"} onClick={bukaLembar}>Buat lembar insentif</Button>
           </>
+        )}>
+        <FilterSelect testId="cap-period-type" ariaLabel="Jenis periode" value={view.jenis} options={opsi(JENIS_PERIODE)} className="!min-w-[110px]"
+          onChange={(v) => { ubah({ jenis: v, ...(v !== "month" ? { kumulatif: false } : {}) }); setPeriode(""); }} />
+        {view.jenis === "range" ? (
+          <>
+            <KNDatePicker data-testid="cap-date-from" className="w-[150px]" aria-label="Dari tanggal" placeholder="Dari tanggal" value={dari} onChange={setDari} max={sampai || undefined} />
+            <KNDatePicker data-testid="cap-date-to" className="w-[150px]" aria-label="Sampai tanggal" placeholder="Sampai tanggal" value={sampai} onChange={setSampai} min={dari || undefined} />
+          </>
+        ) : (
+          <FilterSelect testId="cap-period" ariaLabel="Periode" value={periodeTampil} options={opsi(pilihanPeriode(view.jenis, periodeTampil))} onChange={setPeriode} />
         )}
-      </div>
+        <FilterSelect testId="cap-group" ariaLabel="Kelompokkan menurut" value={view.kelompok} options={KELOMPOK.map((o) => ({ key: o.value, label: `Per ${o.label.toLowerCase()}` }))} onChange={(v) => ubah({ kelompok: v })} />
+        <SearchInput testId="cap-search" placeholder="Cari nama" ariaLabel="Cari nama" value={view.cari} onChange={(v) => ubah({ cari: v })} />
+        <Button icon={SlidersHorizontal} testId="cap-view-options" aria-expanded={bukaTampilan} onClick={() => setBukaTampilan((v) => !v)}>
+          {jumlahUbahan ? `Tampilan (${jumlahUbahan} diubah)` : "Tampilan"}</Button>
+      </ListToolbar>
+      {bukaTampilan && (
+        <div className="kn-toolbar rounded-lg border border-kn-divider p-3 text-fs-13" data-testid="cap-toolbar">
+          <label className="flex items-center gap-2">Bandingkan dengan
+            <FilterSelect testId="cap-compare" ariaLabel="Bandingkan dengan" value={view.banding} options={opsi(BANDING)} onChange={(v) => ubah({ banding: v })} /></label>
+          <label className="flex items-center gap-2">Kolom
+            <FilterSelect testId="cap-columns" ariaLabel="Kolom" value={view.kolom} options={opsi(PILIHAN_KOLOM)} onChange={(v) => ubah({ kolom: v })} /></label>
+          <label className="flex min-h-[36px] items-center gap-2" title={view.jenis !== "month" ? "Kumulatif hanya untuk periode Bulan." : undefined}>
+            <input type="checkbox" data-testid="cap-cumulative" checked={!!view.kumulatif} disabled={view.jenis !== "month"}
+              onChange={(e) => ubah({ kumulatif: e.target.checked })} />Dijumlah sejak awal tahun</label>
+          {view.jenis !== "month" && <span className="text-fs-12 text-kn-text-2" data-testid="cap-cumulative-why">hanya untuk periode Bulan</span>}
+          <label className="flex min-h-[36px] items-center gap-2">
+            <input type="checkbox" data-testid="cap-only-numbers" checked={!!view.adaAngka} onChange={(e) => ubah({ adaAngka: e.target.checked })} />Hanya yang ada angkanya</label>
+          <Button jenis="teks" icon={Save} testId="cap-save-view" onClick={simpan}>Simpan tampilan ini</Button>
+        </div>
+      )}
+      {alasanLembar && state === "ready" && <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="cap-make-sheet-why">{alasanLembar}</p>}
+      <OkNotice message={msg} onDismiss={() => setMsg("")} testId="cap-msg" />
+      {exportErr && <ErrorNotice testId="cap-export-error" message={exportErr} />}
+      {peringatan && state === "ready" && (
+        <div className="notice-bar warning mb-3" role="alert" data-testid="cap-warning">
+          <AlertTriangle size={16} aria-hidden="true" /><span>{peringatan}</span></div>
+      )}
+      {state === "ready" && (data?.notes || []).map((n) => <p key={n} className="mb-2 text-fs-12 text-kn-text-2" data-testid="cap-note">{n}</p>)}
+      {rangeBelumLengkap ? (
+        <p className="py-6 text-center text-fs-13 text-kn-text-2" data-testid="cap-range-hint">Pilih tanggal awal dan akhir (paling panjang 366 hari).</p>
+      ) : state === "error" ? (
+        <ErrorNotice testId="cap-error" message={`${TEKS_GALAT} ${err}`.trim()} onRetry={load} />
+      ) : (
+        <div className="kn-laporan" data-testid={barisTabel.length ? "cap-table" : undefined}>
+          <ResponsiveTable testId="cap" rows={barisTabel} rowKey={(r) => r.key || "tanpa"} loading={state === "loading"} what="capaian"
+            rowTestId={(r) => (r.total ? "cap-total" : `cap-row-${r.key || "tanpa"}`)} rowClassName={(r) => (r.total ? "kn-lap-akhir" : "")}
+            filtered={ber.length > 0 && Boolean(view.cari)} onReset={() => ubah({ cari: "" })}
+            empty={ber.length > 0 ? "Tidak ada nama yang cocok." : TEKS_KOSONG}
+            columns={[
+              { key: "name", mobile: "title", lebar: 260, header: (
+                <label className="inline-flex items-center gap-2" title={help.sales}>
+                  <input type="checkbox" aria-label="Pilih semua baris yang tampil" checked={semua} onChange={togelSemua} data-testid="cap-check-all" />
+                  {JUDUL_KELOMPOK[data?.group_by] || "Sales"}</label>),
+              render: (r) => (r.total ? "Total" : (
+                <label className="inline-flex max-w-full items-center gap-2">
+                  <input type="checkbox" aria-label={`Pilih ${r.name}`} checked={selected.has(r.key)} onChange={() => togel(r.key)} data-testid={`cap-check-${r.key || "tanpa"}`} />
+                  <span className="min-w-0 truncate" title={r.name}>{r.name}</span>
+                  {(r.catatan_data || []).length > 0 && !cols.some((c) => c.kind === "notes") && (
+                    <span className="inline-flex shrink-0 items-center gap-1 text-fs-12 text-kn-warning-text" title={r.catatan_data.map((x) => x.text).join(" ")}
+                      data-testid={`cap-notes-${r.key || "tanpa"}`}><AlertTriangle size={14} aria-hidden="true" />{r.catatan_data.length} catatan</span>)}
+                </label>)) },
+              ...cols.map((c, i) => ({
+                key: c.f, align: c.kind === "notes" ? "left" : "right", wrap: c.kind === "notes", priority: i, mobileLabel: c.label,
+                mobile: c.f === "omzet_bersih" ? "amount" : "field",
+                header: <span title={help[c.f]} data-testid={`cap-head-${c.f}`}>{c.label}{["money", "target"].includes(c.kind) ? " (Rp)" : ""}</span>,
+                render: (r) => (r.total ? (c.kind === "notes" ? " " : <Sel c={{ ...c, drill: undefined }} row={r} cmp={cmpTotal} onDrill={() => {}} />)
+                  : <Sel c={c} row={r} cmp={cmp} onDrill={drill} />),
+              })),
+            ]} />
+        </div>
+      )}
+      {state === "ready" && data?.definition && (
+        <p className="mt-3 text-fs-12 text-kn-text-2">
+          <span data-testid="cap-caption">{periodeLabel}{cmp ? `, dibandingkan dengan ${cmp.label}` : ""}. </span>
+          <span data-testid="cap-definition">{barisDefinisi(data.definition)}</span>
+          {data?.facts_as_of && <>. <span data-testid="cap-asof">Data per pukul {jamData(data.facts_as_of)} WIB</span></>}
+        </p>
+      )}
       {pilihan && (
         <div className="sticky bottom-3 z-20 notice-bar info shadow-md" role="status" data-testid="cap-selection">
           <span className="text-fs-13">{pilihan}</span>
@@ -445,9 +420,9 @@ export default function CapaianView({ currentUser }) {
         </div>
       )}
       <CapaianSourcesPanel request={panel} onClose={() => setPanel(null)} />
-      <FormModal open={!!lembar} onClose={() => setLembar(null)} title="Buat Lembar Insentif"
-        subtitle={`${salesDipilih.length} sales dipilih · nominal diketik di lembar`} icon={ClipboardList} testId="cap-sheet-form"
-        onSubmit={buatLembar} submitLabel="Buat Lembar" busy={busyLembar} error={errLembar}>
+      <FormModal open={!!lembar} onClose={() => setLembar(null)} title="Buat lembar insentif"
+        subtitle={`${salesDipilih.length} sales dipilih, nominal diketik di lembar`} icon={ClipboardList} testId="cap-sheet-form"
+        onSubmit={buatLembar} submitLabel="Buat lembar" busy={busyLembar} error={errLembar}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><label className="field-label">Periode bayar <span className="req">*</span></label>
             <KNSelect data-testid="cap-sheet-pay" value={lembar?.pay_period || ""} className="field"
@@ -455,7 +430,7 @@ export default function CapaianView({ currentUser }) {
               onValueChange={(v) => setLembar((l) => ({ ...l, pay_period: v }))} /></div>
           <div><label className="field-label">Komponen <span className="req">*</span></label>
             <KNSelect data-testid="cap-sheet-comp" value={lembar?.component_id || ""} className="field" placeholder="Pilih komponen"
-              emptyText="Belum ada komponen aktif. Tambahkan di tab Target & Aturan."
+              emptyText="Belum ada komponen aktif. Tambahkan di tab Aturan Insentif."
               options={komponen.map((c) => ({ value: c.id, label: `${c.name} (${c.basis_label})` }))} onValueChange={pilihKomponen} /></div>
           <div><label className="field-label">Periode dasar <span className="req">*</span></label>
             <KNSelect data-testid="cap-sheet-basis" value={lembar?.periode || ""} className="field" placeholder="Pilih periode"
