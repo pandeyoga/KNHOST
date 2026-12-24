@@ -4891,6 +4891,11 @@ async def _sudah_berjurnal(source_type: str, ids: Iterable[str]) -> Set[str]:
         {"source_type": source_type, "source_id": {"$in": unik}, "status": {"$ne": "void"}}, {"_id": 0, "source_id": 1})}
 
 
+#: Dokumen di Posting Gagal yang dicoba lagi tiap aplikasi menyala, per jenis (yang paling lama tidak dicoba didahulukan).
+#: Batas teknis supaya aplikasi tetap cepat menyala; sisanya giliran berikutnya, tombol Sinkron, atau Ulang di Posting Gagal.
+ULANG_GAGAL = 50
+
+
 async def backfill_journals(entity_id: Optional[str] = None, *, sejak: str = "",
                             tanpa_surat_jalan: bool = True) -> Dict[str, Any]:
     """Posting otomatis (idempotent) seluruh SSOT yang belum berjurnal.
@@ -4901,6 +4906,9 @@ async def backfill_journals(entity_id: Optional[str] = None, *, sejak: str = "",
     F-02 (audit 2026-09-02): satu dokumen yang jatuh ke periode TERTUTUP tidak boleh
     menghentikan loop (apalagi mematikan startup). Dokumen itu dikumpulkan ke
     `skipped_closed` dan dilaporkan; kegagalan lain dicatat ke `errors`.
+    Dokumen kas, tagihan pemasok, dan surat jalan yang gagal atau bulannya terkunci juga ditandai `gl_status: failed`, jadi
+    tampil di Posting Gagal dan ikut dicoba lagi di isi ulang berikutnya walau lebih tua dari `sejak`. Yang tidak punya
+    tempat di panel itu disebut di `tanpa_tempat`: pemanggilnya tidak boleh memajukan `sejak`.
 
     G5-D — dulu 20.000 dokumen pertama diperiksa satu per satu (±6 kueri per pesanan) dan sisanya tidak pernah dilihat.
     Kini semua dokumen dibaca per kelompok dan hanya yang belum berjurnal yang diproses.
@@ -4915,26 +4923,56 @@ async def backfill_journals(entity_id: Optional[str] = None, *, sejak: str = "",
     await seed_default_coa()
     posted_so = posted_cash = 0
     posted_cogs = 0
+    posted_ulang = 0
     skipped_closed: List[Dict[str, str]] = []
     errors: List[Dict[str, str]] = []
+    tanpa_tempat: List[str] = []
     ent_q: Dict[str, Any] = {"entity_id": entity_id} if entity_id else {}
     baru_q: Dict[str, Any] = {"created_at": {"$gte": sejak}} if sejak else {}
     pesanan_q: Dict[str, Any] = {**ent_q, "riwayat_impor": {"$ne": True}}
 
-    async def _guarded(kind: str, doc_id: str, coro):
+    async def _guarded(kind: str, doc_id: str, coro, koleksi: str = "", tanda_id: str = "", asal: str = ""):
+        """Satu pencatatan; gagal → dokumen `koleksi`/`tanda_id` tampil di Posting Gagal. Yang masih `pending` dibiarkan:
+        langkah sesudah kirimnya belum jalan dan sudah punya jalur lanjut sendiri di panel itu. `asal` = hanya bila statusnya
+        masih itu."""
         try:
             return await coro
         except ClosedPeriodError as exc:
             skipped_closed.append({"kind": kind, "id": doc_id, "reason": str(exc)})
+            pesan = str(exc)
         except Exception as exc:  # noqa: BLE001
             errors.append({"kind": kind, "id": doc_id, "error": str(exc)})
             log.warning("backfill %s %s gagal: %s", kind, doc_id, exc)
+            pesan = str(exc) or exc.__class__.__name__
+        if koleksi and tanda_id:
+            await db[koleksi].update_one({"id": tanda_id, "gl_status": asal or {"$ne": "pending"}}, {"$set": {
+                "gl_status": "failed", "gl_error": pesan[:300], "gl_failed_at": now_iso()}})
+        else:
+            tanpa_tempat.append(doc_id)
         return None
+
+    async def _diperiksa(koleksi: str, dasar: Dict[str, Any]) -> Dict[str, Any]:
+        """Dokumen `dasar` yang baru sejak `sejak`, ditambah giliran dokumen gagal yang lebih tua."""
+        if not sejak:
+            return dasar
+        gagal = [d["id"] async for d in db[koleksi].find({**dasar, "gl_status": "failed"}, {"_id": 0, "id": 1})
+                 .sort([("gl_failed_at", 1), ("id", 1)]).limit(ULANG_GAGAL)]
+        return {**dasar, "$or": [baru_q, {"id": {"$in": gagal}}]}
+
+    async def _ulang(jenis: str, koleksi: str, ids: List[str]) -> None:
+        """Yang sudah di Posting Gagal diulang lewat jalur panel itu, supaya langkah lanjutannya ikut dan tandanya bersih."""
+        nonlocal posted_ulang
+        from services.posting_registry import KINDS
+        async for d in db[koleksi].find({**ent_q, "id": {"$in": ids}, "gl_status": "failed"}, {"_id": 0}):
+            gagal = len(skipped_closed) + len(errors)
+            await _guarded(jenis, d["id"], KINDS[jenis]["retry"](d, {"id": "", "name": "system"}), koleksi, d["id"], "failed")
+            posted_ulang += len(skipped_closed) + len(errors) == gagal
 
     # KEB-PDPT tahap 2 — pro-rata per surat jalan. Surat jalan pesanan yang sudah berjurnal per pesanan (jalur lama)
     # dilewati; PT pesanan yang berlaku, jadi saringan PT diterapkan pada pesanannya.
-    async for kelompok in per_kelompok(db.shipments.find({**baru_q, "status": {"$nin": list(SHIPMENT_DEAD)}},
-                                                         {"_id": 0, "id": 1, "order_id": 1})):
+    async for kelompok in per_kelompok(db.shipments.find(
+            await _diperiksa("shipments", {"status": {"$nin": list(SHIPMENT_DEAD)}}), {"_id": 0, "id": 1, "order_id": 1})):
+        await _ulang("shipment", "shipments", [s["id"] for s in kelompok if s.get("id")])
         per_pesanan = await _sudah_berjurnal("sales_order", {s.get("order_id") for s in kelompok})
         ids = [s["id"] for s in kelompok if s.get("id")]
         rev, hpp = await _sudah_berjurnal("shipment_revenue", ids), await _sudah_berjurnal("shipment_cogs", ids)
@@ -4942,11 +4980,12 @@ async def backfill_journals(entity_id: Optional[str] = None, *, sejak: str = "",
                   and s["order_id"] not in per_pesanan and not (s["id"] in rev and s["id"] in hpp)}
         async for o in db.sales_orders.find({**pesanan_q, "id": {"$in": sorted(kurang)}}, {"_id": 0}):
             for sh in await _order_shipments(o["id"]):
-                if sh.get("id") not in rev and await _guarded("shipment_revenue", sh.get("id", ""),
-                                                              post_shipment_revenue(sh, o)):
+                sid = sh.get("id", "")
+                if sh.get("gl_status") == "failed":   # baru saja diulang lewat panel dan masih gagal
+                    continue
+                if sid not in rev and await _guarded("shipment_revenue", sid, post_shipment_revenue(sh, o), "shipments", sid):
                     posted_so += 1
-                if sh.get("id") not in hpp and await _guarded("shipment_cogs", sh.get("id", ""),
-                                                              post_shipment_cogs(sh, o)):
+                if sid not in hpp and await _guarded("shipment_cogs", sid, post_shipment_cogs(sh, o), "shipments", sid):
                     posted_cogs += 1
     if tanpa_surat_jalan:
         async for kelompok in per_kelompok(db.sales_orders.find(
@@ -4965,34 +5004,41 @@ async def backfill_journals(entity_id: Optional[str] = None, *, sejak: str = "",
                     posted_cogs += 1
     # F-04 — kas ber-gl_posted sudah berjurnal lewat dokumen induknya.
     async for kelompok in per_kelompok(db.cash_transactions.find(
-            {**ent_q, **baru_q, "status": {"$ne": "void"}, "gl_posted": {"$ne": True}}, {"_id": 0, "id": 1})):
+            await _diperiksa("cash_transactions", {**ent_q, "status": {"$ne": "void"}, "gl_posted": {"$ne": True}}),
+            {"_id": 0, "id": 1})):
+        await _ulang("cash_transaction", "cash_transactions", [t["id"] for t in kelompok if t.get("id")])
         ada = await _sudah_berjurnal("cash_transaction", [t.get("id") for t in kelompok])
         belum = [t["id"] for t in kelompok if t.get("id") and t["id"] not in ada]
-        for t in await db.cash_transactions.find({"id": {"$in": belum}}, {"_id": 0}).sort("txn_date", 1).to_list(None):
-            if await _guarded("cash_transaction", t.get("id", ""), _post_cash_transaction(t)):
+        for t in await db.cash_transactions.find({"id": {"$in": belum}, "gl_status": {"$ne": "failed"}},
+                                                 {"_id": 0}).sort("txn_date", 1).to_list(None):
+            if await _guarded("cash_transaction", t.get("id", ""), _post_cash_transaction(t), "cash_transactions", t["id"]):
                 posted_cash += 1
     # KEB-PDPT — setelah kas (penanda uang muka) terposting: reklas uang muka pesanan
     # yang sudah berpendapatan ke Piutang.
-    uang_muka_q: Dict[str, Any] = {**ent_q, "payments.gl_bucket": ADVANCE_BUCKET}
+    uang_muka_q: Dict[str, Any] = {**pesanan_q, "payments.gl_bucket": ADVANCE_BUCKET}
     if sejak:
         uang_muka_q["updated_at"] = {"$gte": sejak}
     async for o in db.sales_orders.find(uang_muka_q, {"_id": 0}):
-        await _guarded("advance_reclass", o.get("id", ""), post_advance_reclass(o))
+        sj = await db.shipments.find_one({"order_id": o.get("id"), "status": {"$nin": list(SHIPMENT_DEAD)}},
+                                         {"_id": 0, "id": 1}, sort=[("created_at", -1)]) or {}
+        await _guarded("advance_reclass", o.get("id", ""), post_advance_reclass(o), "shipments", sj.get("id", ""))
     # Gelombang 1 F-5 — vendor bills posted/paid yang belum berjurnal.
     # F-03 — tagihan jasa makloon dijurnal `post_subcon_service`, bukan di sini.
     posted_bill = 0
     async for kelompok in per_kelompok(db.vendor_bills.find(
-            {**ent_q, **baru_q, "status": {"$in": ["posted", "paid"]}, "bill_type": {"$ne": "makloon_service"}},
+            await _diperiksa("vendor_bills", {**ent_q, "status": {"$in": ["posted", "paid"]}, "bill_type": {"$ne": "makloon_service"}}),
             {"_id": 0, "id": 1})):
+        await _ulang("vendor_bill", "vendor_bills", [b["id"] for b in kelompok if b.get("id")])
         ada = await _sudah_berjurnal("vendor_bill", [b.get("id") for b in kelompok])
-        async for b in db.vendor_bills.find({"id": {"$in": [b["id"] for b in kelompok if b.get("id") and b["id"] not in ada]}},
-                                            {"_id": 0}):
-            if await _guarded("vendor_bill", b.get("id", ""), post_vendor_bill(b)):
+        async for b in db.vendor_bills.find({"id": {"$in": [b["id"] for b in kelompok if b.get("id") and b["id"] not in ada]},
+                                             "gl_status": {"$ne": "failed"}}, {"_id": 0}):
+            if await _guarded("vendor_bill", b.get("id", ""), post_vendor_bill(b), "vendor_bills", b["id"]):
                 posted_bill += 1
     return {"sales_orders": posted_so, "cash_transactions": posted_cash,
             "vendor_bills": posted_bill, "sales_cogs": posted_cogs,
-            "total": posted_so + posted_cash + posted_bill + posted_cogs,
-            "skipped_closed": skipped_closed, "errors": errors}
+            "posting_ulang": posted_ulang,
+            "total": posted_so + posted_cash + posted_bill + posted_cogs + posted_ulang,
+            "skipped_closed": skipped_closed, "errors": errors, "tanpa_tempat": tanpa_tempat}
 
 
 async def post_incentive_accrual(entity_id: str, period: str,
