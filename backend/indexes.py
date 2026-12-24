@@ -474,6 +474,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("customer_id", A)],
         [("number", A)],
         [("receipt_date", D)],
+        [("entity_id", A), ("receipt_date", A)],   # G5-D — pencocokan pencairan satu bulan (Capaian Insentif)
         # PM-T3 — daftar "Belum terverifikasi lebih dari N hari" per PT.
         [("entity_id", A), ("bank_verified", A), ("receipt_date", A)],
         [("updated_at", A)], [("created_at", A)], [("voided_at", A)],   # G5-A — penyusulan fakta insentif
@@ -710,6 +711,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("ref_type", A), ("ref_id", A), ("direction", A)],
         # G5-D — buku kas per PT dan per rekening, terbaru dulu
         [("entity_id", A), ("status", A), ("txn_date", D)],
+        [("entity_id", A), ("txn_date", A)],   # G5-D — pencocokan pencairan satu bulan, apa pun statusnya
         [("account_id", A), ("txn_date", D)],
         [("gl_status", A), ("entity_id", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
         [("voiding", A)],                       # G5-D — lencana yang sama: pembatalan kas yang terhenti (G7-T)

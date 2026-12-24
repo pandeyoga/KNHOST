@@ -15,7 +15,7 @@
  * "Tampilan". Satu baris judul kolom (dulu dua tingkat); jumlah = baris terakhir tabel.
  * Tampilan tersimpan (saringan, pengelompokan, kolom) di peramban per pengguna: `kn.capaian.tampilan.<id pengguna>`.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ClipboardList, Download, Save, SlidersHorizontal } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
@@ -67,8 +67,8 @@ export const KOLOM = [
   { f: "target_collection", g: "pencairan", label: "Target pencairan", kind: "target", perSales: true },
   { f: "uang_masuk", g: "pencairan", label: "Uang masuk", kind: "money", drill: "uang_masuk", compare: true, ringkas: true },
   { f: "pct_pencairan", g: "pencairan", label: "Capaian pencairan", kind: "pct", perSales: true, ringkas: true },
-  { f: "sisa_piutang", g: "pencairan", label: "Sisa piutang", kind: "money", perSales: true },
-  { f: "lewat_tempo", g: "pencairan", label: "Lewat tempo", kind: "money", perSales: true },
+  { f: "sisa_piutang", g: "pencairan", label: "Sisa piutang", kind: "money", perSales: true, piutang: true },
+  { f: "lewat_tempo", g: "pencairan", label: "Lewat tempo", kind: "money", perSales: true, piutang: true },
   { f: "realisasi_harga_pct", g: "harga", label: "Realisasi harga", kind: "pct", ringkas: true },
   { f: "rata_potongan_pct", g: "harga", label: "Rata-rata potongan", kind: "pct" },
   { f: "porsi_bawah_acuan_pct", g: "harga", label: "Di bawah harga acuan", kind: "pct" },
@@ -161,8 +161,9 @@ function simpanTampilan(userId, v) {
   try { window.localStorage.setItem(kunciTampilan(userId), JSON.stringify(v)); return true; } catch (_) { return false; }
 }
 
-function Sel({ c, row, cmp, onDrill }) {
+function Sel({ c, row, cmp, onDrill, piutang }) {
   const v = row[c.f];
+  if (piutang && c.piutang) return <span className="text-kn-text-2">{piutang === "menyusul" ? "Menghitung…" : "Belum termuat"}</span>;
   if (c.kind === "notes") {
     const n = row.catatan_data || [];
     return n.length ? <ul className="space-y-0.5 text-fs-12 text-kn-warning-text">{n.map((x) => <li key={x.code}>{x.text}</li>)}</ul>
@@ -190,6 +191,7 @@ export default function CapaianView({ currentUser }) {
   const [sampai, setSampai] = useState("");
   const [data, setData] = useState(null);
   const [state, setState] = useState("loading");
+  const [piutang, setPiutang] = useState("");   // "menyusul" = kolom sisa piutang & lewat tempo masih dihitung; "gagal"
   const [err, setErr] = useState("");
   const [selected, setSelected] = useState(() => new Set());
   const [panel, setPanel] = useState(null);
@@ -216,14 +218,27 @@ export default function CapaianView({ currentUser }) {
   }, [view.jenis, view.kelompok, view.banding, view.kumulatif, periode, dari, sampai]);
   const rangeBelumLengkap = view.jenis === "range" && (!dari || !sampai);
 
+  // G5-D — per sales: tabel dulu tanpa sisa piutang (hitungan terpanjang), lalu jawaban lengkap menggantikannya di tempat.
+  // `giliran` = permintaan terakhir; jawaban saringan lama tidak dipasang.
+  const giliran = useRef(0);
+  const lengkapi = useCallback(async (my) => {
+    setPiutang("menyusul");
+    try {
+      const r = await axios.get(`${API}/incentive/achievement`, { params });
+      if (my === giliran.current) { setData(r.data); setPiutang(""); }
+    } catch (e) { if (my === giliran.current) setPiutang("gagal"); }
+  }, [params]);
   const load = useCallback(async () => {
+    const my = ++giliran.current;
     if (allPt || rangeBelumLengkap) return;
     setState("loading");
     try {
-      const r = await axios.get(`${API}/incentive/achievement`, { params });
+      const r = await axios.get(`${API}/incentive/achievement`, { params: params.group_by === "sales" ? { ...params, ringan: true } : params });
+      if (my !== giliran.current) return;
       setData(r.data); setErr(""); setState("ready"); setSelected(new Set());
-    } catch (e) { setErr(apiErrorText(e) || ""); setState("error"); }
-  }, [params, allPt, rangeBelumLengkap]);
+      if (r.data?.piutang_menyusul) await lengkapi(my); else setPiutang("");
+    } catch (e) { if (my === giliran.current) { setErr(apiErrorText(e) || ""); setState("error"); } }
+  }, [params, allPt, rangeBelumLengkap, lengkapi]);
   const periodeTampil = periode || (data?.period?.type === view.jenis ? data?.period?.key : "") || "";
   // Telusur & ekspor memakai periode yang SEDANG TAMPIL (bukan "periode berjalan" saat pengguna belum memilih).
   const paramsTampil = useMemo(() => (data?.period?.key && view.jenis !== "range" && data.period.type === view.jenis
@@ -373,6 +388,7 @@ export default function CapaianView({ currentUser }) {
           <AlertTriangle size={16} aria-hidden="true" /><span>{peringatan}</span></div>
       )}
       {state === "ready" && (data?.notes || []).map((n) => <p key={n} className="mb-2 text-fs-12 text-kn-text-2" data-testid="cap-note">{n}</p>)}
+      {state === "ready" && piutang === "gagal" && <ErrorNotice testId="cap-piutang-error" message="Sisa piutang per sales belum bisa dimuat. Angka lain di tabel sudah benar." onRetry={() => lengkapi(giliran.current)} />}
       {rangeBelumLengkap ? (
         <p className="py-6 text-center text-fs-13 text-kn-text-2" data-testid="cap-range-hint">Pilih tanggal awal dan akhir (paling panjang 366 hari).</p>
       ) : state === "error" ? (
@@ -400,8 +416,8 @@ export default function CapaianView({ currentUser }) {
                 key: c.f, align: c.kind === "notes" ? "left" : "right", wrap: c.kind === "notes", priority: i, mobileLabel: c.label,
                 mobile: c.f === "omzet_bersih" ? "amount" : "field",
                 header: <span title={help[c.f]} data-testid={`cap-head-${c.f}`}>{c.label}{["money", "target"].includes(c.kind) ? " (Rp)" : ""}</span>,
-                render: (r) => (r.total ? (c.kind === "notes" ? " " : <Sel c={{ ...c, drill: undefined }} row={r} cmp={cmpTotal} onDrill={() => {}} />)
-                  : <Sel c={c} row={r} cmp={cmp} onDrill={drill} />),
+                render: (r) => (r.total ? (c.kind === "notes" ? " " : <Sel c={{ ...c, drill: undefined }} row={r} cmp={cmpTotal} piutang={piutang} onDrill={() => {}} />)
+                  : <Sel c={c} row={r} cmp={cmp} piutang={piutang} onDrill={drill} />),
               })),
             ]} />
         </div>
