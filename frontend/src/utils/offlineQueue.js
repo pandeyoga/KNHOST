@@ -177,6 +177,7 @@ export async function offlinePost(url, data, { params, label, idempotencyKey, ba
     }
     enqueue({ key: kunciTerakhir(key), method: "post", url, data: titip ? await titipIsi(data) : data, params, label, ...(pt ? { entity_id: pt } : {}), ...(baris ? { baris } : {}), ...(dariFormBaru(key) ? { tanya: true } : {}) });
     lepas();   // kuncinya kini milik antrean; isian sama berikutnya = aksi baru
+    cobaNanti(1);   // sinyal lemah sering tidak ditandai "terputus" oleh HP: jangan menunggu tanda tersambung
     return { queued: true, key };
   }
 }

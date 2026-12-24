@@ -41,3 +41,12 @@ test("HP tanpa tempat titipan, atau pengirim yang tidak menitip: fotonya tetap u
   delete window.indexedDB; muat(); await antre.offlinePost("/api/x/inspect", { photos: [FOTO] }, { titip: true });
   expect(antre.pending().map((i) => i.data.photos[0].data.length)).toEqual([4, 5000]);
 });
+
+test("sinyal lemah tetapi HP mengira masih tersambung: dikirim ulang sendiri dengan kunci yang sama, tanpa menekan Kirim", async () => {
+  const jadwal = jest.spyOn(window, "setTimeout"); putus();
+  await antre.offlinePost("/api/x/inspect", { part: "qc" }, { idempotencyKey: "k9" });
+  const nanti = jadwal.mock.calls.find(([, ms]) => ms === 5000); jadwal.mockRestore();
+  const kirim = []; http.defaults.adapter = async (c) => { kirim.push(c.headers.get("Idempotency-Key")); return { data: {}, status: 200, statusText: "OK", headers: {}, config: c }; };
+  expect(nanti).toBeTruthy(); nanti[0](); await new Promise((ok) => setTimeout(ok, 30));
+  expect(kirim).toEqual(["k9"]); expect(antre.pending()).toEqual([]);
+});
