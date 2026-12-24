@@ -474,7 +474,9 @@ async def _baris_tagihan(note: Dict[str, Any], order: Dict[str, Any]) -> Tuple[s
                        .strip() for ln in note.get("lines") or [] if ln)
     row = {"id": new_id("xbl"), "debit_note_id": note["id"], "debit_note_number": note.get("number", ""),
            "description": note.get("reason_label") or labels or "Nota debit", "net": round(gross - ppn, 2),
-           "ppn": ppn, "gross": gross, "due_date": await due_date_of(note, order), "created_at": now_iso()}
+           "ppn": ppn, "gross": gross, "due_date": await due_date_of(note, order), "created_at": now_iso(),
+           # G6-B — bagian yang pendapatannya baru diakui (dan ditagih) bersama surat jalan berikutnya
+           "deferred": min(gross, round(float(note.get("deferred_net") or 0) + float(note.get("deferred_ppn") or 0), 2))}
     await db.sales_orders.update_one(
         {"id": order["id"], "extra_billing_lines.debit_note_id": {"$ne": note["id"]}},
         {"$push": {"extra_billing_lines": row}, "$set": {"updated_at": now_iso()}})

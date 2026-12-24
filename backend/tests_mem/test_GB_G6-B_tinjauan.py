@@ -360,6 +360,18 @@ async def test_T10_bagian_tertangguh_tidak_dikurangkan_dua_kali(klien, db, dunia
     assert await _akun(db, so["id"], "1-1200") == await _sisa_jadwal(so["id"]) == 1_887_000 - dp
 
 
+async def test_T10_nota_debit_tidak_ditagih_dua_kali(klien, db, dunia, kain, kirim):
+    """Harga naik pada pesanan sebagian terkirim: bagian yang menunggu surat jalan berikutnya ditagih bersama surat jalannya."""
+    so = await pesan(klien, db, dunia, kain)
+    await kirim(so["id"], kain["linen"])
+    amd = await _menunggu(klien, dunia, so["id"], {"lines": [{"product_id": kain["linen"], "price": 16000}]})   # +55.500
+    assert (await putus(klien, dunia["h_man"], amd["id"])).status_code == 200
+    assert await _akun(db, so["id"], "1-1200") == await _sisa_jadwal(so["id"]) < 832_500 + 55_500
+    await kirim(so["id"])
+    assert -await _akun(db, so["id"], "4-1000") == 1_800_000
+    assert await _akun(db, so["id"], "1-1200") == await _sisa_jadwal(so["id"]) == 1_998_000
+
+
 # ── 11. permintaan yang tidak mungkin lagi ──────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("sebab", ["batal", "disiapkan"])
 async def test_T11_permintaan_mustahil_ditutup_dengan_alasan(klien, db, dunia, kain, sebab):

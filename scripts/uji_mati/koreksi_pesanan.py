@@ -1,5 +1,6 @@
 """Titik mati koreksi pesanan (G6-B): menyetujui perubahan, perubahan yang langsung berlaku, dan batal satu barang.
-    koreksi_pesanan.py naik|tukar|disiapkan|terkirim|langsung|baris [k,k,…]"""
+    koreksi_pesanan.py naik|tukar|disiapkan|terkirim|langsung|baris [k,k,…]
+Satu per satu: penyapu tiap percobaan ikut meneruskan pekerjaan uji lain di DB yang sama, jadi bacaannya bisa separuh jalan."""
 import sys
 import uuid
 
@@ -34,7 +35,7 @@ UBAH = {
     "tukar": lambda k: {"lines": [{"product_id": k["merah"], "quantity": 50}, {"product_id": k["linen"], "remove": True}],
                         "add_items": [{"product_id": k["biru"], "quantity": 100}]},
     "disiapkan": lambda k: {"lines": [{"product_id": k["merah"], "price": 9000}]},
-    "langsung": lambda k: {"lines": [{"product_id": k["merah"], "quantity": 50}]}}
+    "langsung": lambda k: {"lines": [{"product_id": k["merah"], "quantity": 96}]}}   # di bawah ambang dampak: tidak menunggu
 UBAH["terkirim"] = UBAH["disiapkan"]
 
 
@@ -117,6 +118,10 @@ if __name__ == "__main__":
     if JENIS == "langsung":   # pengaturan berlaku untuk seluruh DB uji: jangan dijalankan bersamaan dengan jenis lain
         sakelar(False)
     try:
+        if JENIS == "langsung":
+            c = siap()
+            a = wajib(post(f"/sales-orders/{c['so']}/changes", {**UBAH[JENIS](c["kain"]), "note": "uji titik mati"}), "langsung")
+            assert a["status"] == "auto_applied", "perubahannya menunggu, jadi jalur langsung tidak teruji: " + pendek(a)
         buruk = tiap_titik("koreksi " + JENIS, siap, aksi, lihat, ks)
     finally:
         if JENIS == "langsung":

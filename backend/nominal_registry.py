@@ -322,6 +322,7 @@ KUNCI_PIUTANG_PESANAN = frozenset({"debit", "credit", "balance", "opening_balanc
 #: atas path) → jalur isian bertitik di respons; nilainya dipulihkan dari respons asli bila bilangan bulat.
 HITUNGAN_JALUR: List[Tuple[str, Tuple[str, ...]]] = [
     (r"^/api/price-approvals/stats/summary$", ("total", "pending")),
+    (r"^/api/amendments/stats/summary$", ("total",)),                            # jumlah permintaan; `impact_total` = uang
     (r"^/api/sample-orders/stats/summary$", ("total", "paid", "free")),          # `paid_value` = uang
     (r"^/api/sales/my-rank$", ("total", "rank")),                                # "#n dari {total}"; `total_sales` = uang
     (r"^/api/credit-notes$", ("total",)),                                        # `total = len(docs)`

@@ -13,7 +13,7 @@ Kapan baris `term` lahir (K-16, tabel spesifikasi):
 | `dp_percent == 0` (tempo, juga tunai) | tiap NOMOR surat jalan dijurnal | `shipment`: nilai = Σ debit akun piutang jurnal `shipment_revenue` semua dokumen bernomor itu; jatuh tempo = tanggal surat jalan + `net_days` |
 | `dp_percent > 0` | pesanan dikonfirmasi | `dp`: nilai pesanan × `dp_percent` ÷ 100; jatuh tempo = tanggal konfirmasi ("Sebelum kirim") |
 | sama, `dp_percent < 100` | tiap nomor surat jalan dijurnal | `shipment`: nilai piutang surat jalan × (100 − `dp_percent`) ÷ 100; sisa pembulatan ke surat jalan penutup |
-| apa pun | nota debit (PK-32 `extra_billing_lines[]`) | `debit_note`: nilai dan jatuh tempo baris tambahan itu |
+| apa pun | nota debit (PK-32 `extra_billing_lines[]`) | `debit_note`: nilai dan jatuh tempo baris tambahan itu, tanpa bagian yang menunggu surat jalan berikutnya (`deferred`, G6-B: bagian itu ikut nilai surat jalannya) |
 
 SATU rumus jatuh tempo: `report_basis.jatuh_tempo(tanggal, report_basis.hari_termin(...))` — rumus yang sama dengan
 `report_basis.baris_tagihan` (PK-41). Pembangun baris (`bangun_baris`) dipakai tiga jalur: kait peristiwa (disimpan),
@@ -208,7 +208,7 @@ async def bangun_baris(order: Dict[str, Any], termin: Dict[str, Any], journals: 
     for x in order.get("extra_billing_lines") or []:
         if not isinstance(x, dict):
             continue
-        amt = to_cents(float(x.get("gross") or 0))
+        amt = to_cents(float(x.get("gross") or 0)) - to_cents(float(x.get("deferred") or 0))
         if amt <= 0:
             continue
         dibuat = _tgl(x.get("created_at")) or tanggal_buku()
