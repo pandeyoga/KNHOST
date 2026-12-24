@@ -18,6 +18,7 @@ sesudah barang disiapkan (`amendment_service.preview`), dan putusan (`amendment_
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Iterable, List
 
 from fastapi import HTTPException
@@ -117,3 +118,15 @@ async def periksa(items: Iterable[Dict[str, Any]], entity_id: str) -> None:
     alasan = await alasan_tolak(items, entity_id)
     if alasan:
         raise HTTPException(status_code=400, detail=alasan)
+
+
+def harga_khusus(nilai: Any) -> float:
+    """Satu pemeriksaan harga khusus yang diketik orang, untuk semua pintunya: baris pesanan, checkout, pengajuan harga
+    langganan, dan saat permintaan lama disetujui. Dibulatkan ke sen DULU, baru diperiksa (0,004 = Rp0)."""
+    try:
+        harga = round(float(nilai or 0), 2)
+    except (TypeError, ValueError):
+        harga = 0.0
+    if not math.isfinite(harga) or harga <= 0:
+        raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0.")
+    return harga

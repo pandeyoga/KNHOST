@@ -142,7 +142,7 @@ async def create_role(payload: RoleCreate, request: Request) -> Dict[str, Any]:
     from services.data_scope import assert_may_grant_scope   # PR-T4 — cakupan data tidak melebihi milik pelaku
     await svc.sync_registry()
     from services.lingkup_gudang import assert_boleh_memberi   # G3-A — sifat "per gudang, semua PT"
-    assert_boleh_memberi(actor, body.get("traits"))
+    assert_boleh_memberi(actor, body.get("traits"), base_role=(body.get("base_role") or "").strip())
     assert_may_grant_scope(actor, svc.projected_scope(None, body.get("traits"), (body.get("base_role") or "").strip()))
     out = await svc.create_custom(body)
     # PR-T6 — potret sebelum/sesudah untuk Riwayat peran.
@@ -170,7 +170,7 @@ async def patch_role(rid: str, payload: RolePatch, request: Request) -> Dict[str
         from services.data_scope import assert_may_grant_scope
         await svc.sync_registry()   # PR-T6 — juga sifat yang ikut berganti bersama peran dasar
         from services.lingkup_gudang import assert_boleh_memberi   # G3-A
-        assert_boleh_memberi(actor, body.get("traits"))
+        assert_boleh_memberi(actor, body.get("traits"), base_role=(body.get("base_role") or "").strip(), rid=rid)
         assert_may_grant_scope(actor, svc.projected_scope_after(rid, body.get("traits"), body.get("base_role")))
     before = await insight.snapshot(rid)   # PR-T6 — potret untuk Riwayat peran
     out = await svc.update_role(rid, body)

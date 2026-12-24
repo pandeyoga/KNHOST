@@ -231,7 +231,9 @@ async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
             body.warehouse_id = next(iter(whs))
     if not (body.warehouse_id or "").strip():
         raise HTTPException(status_code=400, detail="Pilih gudang penerimaan (atau pilih PO — gudangnya mengikuti PO).")
+    from services import location_scope
     from services import warehouse_scope_service as whscope
+    await location_scope.assert_warehouse(actor, body.warehouse_id, "menerima barang di sini")   # G3-A — sama dengan _po_scope_rows
     await whscope.assert_usable(body.warehouse_id, ent, action="menerima barang di sini", field_label="Gudang penerimaan")
     gid = new_id("grn")
     doc = {

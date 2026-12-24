@@ -1,6 +1,6 @@
 /** Rincian pesanan khusus — pelanggan dan kebutuhannya (kiri), riwayat status (kanan). Isi barangnya di `SpecialOrderItemsPanel`. */
 import { Clock, User, History } from "lucide-react";
-import { STATUS_STYLE, fmtDate, fmtDay } from "./SpecialOrderShared";
+import { STATUS_STYLE, barisPesanan, fmtDate, fmtDay, nilaiPesanan } from "./SpecialOrderShared";
 import { K, Panel, Timeline } from "../../components/DetailParts";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { teksAlamat } from "../../utils/alamatPelanggan";
@@ -9,6 +9,7 @@ import { teksAlamat } from "../../utils/alamatPelanggan";
 export function SpecialOrderInfoPanels({ order }) {
   const ci = order.custom_item || {};
   const lama = !(order.items || []).length;   // pesanan lama: isinya hanya di `custom_item`; selebihnya tampil per barang di atas
+  const isiLama = lama ? barisPesanan(order)[0] : null;   // G1-H — jumlah yang berlaku
   const specs = Object.entries(ci.specifications || {}).filter(([, v]) => v !== "" && v != null);
   const internal = order.notes !== order.reference_notes ? order.notes : "";   // pesanan ubah motif menyimpan alasannya di keduanya
   return (
@@ -19,14 +20,15 @@ export function SpecialOrderInfoPanels({ order }) {
           {order.customer_phone && <div><K>Telepon</K><p>{order.customer_phone}</p></div>}
           {order.customer_email && <div><K>Email</K><p className="truncate" title={order.customer_email}>{order.customer_email}</p></div>}
           <div><K>Dibutuhkan</K><p data-testid="od-item-eta">{order.expected_delivery ? fmtDay(order.expected_delivery) : "—"}</p></div>
-          {Number(order.total_amount) > 0 && <div><K>Nilai pesanan</K><p className="font-semibold" data-testid="od-item-total">{formatCurrency(order.total_amount)}</p></div>}
+          {(nilaiPesanan(order) > 0 || order.nilai?.keterangan) && <div><K>Nilai pesanan</K><p className="font-semibold" data-testid="od-item-total">{formatCurrency(nilaiPesanan(order))}</p>
+            {order.nilai?.keterangan && <p className="text-fs-12 text-kn-text-2" data-testid="od-item-total-note">{order.nilai.keterangan}</p>}</div>}
           <div className="sm:col-span-2"><K>Alamat kirim</K><p data-testid="od-address">{teksAlamat(order.shipping_address) || "Belum diisi"}</p></div>
           {order.arahan && <div className="sm:col-span-2"><K>Arahan untuk pembuat</K><p className="whitespace-pre-wrap break-words" data-testid="od-arahan-text">{order.arahan}</p></div>}
           {order.reference_notes && <div className="sm:col-span-2"><K>Catatan referensi</K><p className="whitespace-pre-wrap break-words" data-testid="od-reference-notes-text">{order.reference_notes}</p></div>}
           {internal && <div className="sm:col-span-2"><K>Catatan internal</K><p className="whitespace-pre-wrap break-words" data-testid="od-notes-text">{internal}</p></div>}
           {lama && (
             <div className="sm:col-span-2" data-testid="od-item-panel"><K>Barang</K>
-              <p><b data-testid="od-item-description">{order.title || ci.description || "—"}</b>, <span data-testid="od-item-qty">{formatQty(ci.quantity)} {ci.unit}</span>{Number(ci.target_price) > 0 && `, target ${formatCurrency(ci.target_price)}/${ci.unit}`}</p>
+              <p><b data-testid="od-item-description">{order.title || ci.description || "—"}</b>, <span data-testid="od-item-qty">{formatQty(isiLama?.quantity ?? ci.quantity)} {ci.unit}</span>{isiLama?.keterangan && ` (${isiLama.keterangan})`}{Number(ci.target_price) > 0 && `, target ${formatCurrency(ci.target_price)}/${ci.unit}`}</p>
               {specs.map(([k, v]) => <p key={k} className="text-fs-12 text-kn-text-2"><span className="capitalize">{k.replace(/_/g, " ")}</span>: {String(v)}</p>)}
             </div>
           )}

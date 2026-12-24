@@ -32,7 +32,7 @@ Tanpa pagar ini, 20 roll bisa terkurung di gudang yang pemiliknya tak boleh masu
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 
@@ -180,6 +180,17 @@ async def assert_usable(warehouse_id: str, entity_id: Optional[str], *,
     raise HTTPException(status_code=403,
                         detail=_deny_message(wh, names.get(str(entity_id), str(entity_id)),
                                              names, action))
+
+
+async def assert_melayani(warehouse_id: str, pemilik: Iterable[str], *, action: str = "menaruh barangnya di sini",
+                          field_label: str = "Gudang") -> Dict[str, Any]:
+    """G3-A — barang hanya boleh MASUK ke gudang yang melayani PT PEMILIKNYA. Dipakai semua pintu yang membuat atau
+    memindahkan roll/lot ke sebuah gudang; petugas gudang yang bekerja lintas PT pun dinilai dari pemilik barangnya, bukan
+    dari akunnya. Penolakannya menyebut gudang dan PT-nya. Mengembalikan dokumen gudang."""
+    wh: Dict[str, Any] = {}
+    for pt in sorted({str(p or "") for p in pemilik}) or [""]:
+        wh = await assert_usable(warehouse_id, pt or "all", action=action, field_label=field_label)
+    return wh
 
 
 async def assert_many_usable(warehouse_ids: List[str], entity_id: Optional[str], *,

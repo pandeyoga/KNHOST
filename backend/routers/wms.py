@@ -120,8 +120,13 @@ async def create_task(payload: WMSTaskCreate, request: Request) -> Dict[str, Any
     from services import warehouse_scope_service as whscope
     from services.lingkup_gudang import pt_isian   # G3-A — tugas manual: pemilik barang disebut bila PT-nya lebih dari satu
     ent = pt_isian(ctx, payload.owner_entity_id) if ctx.lintas_pt_gudang else ctx.active_entity_id
-    warehouse = await whscope.assert_usable(payload.warehouse_id, ctx.pt_izin_gudang,
-                                           action="membuat tugas gudang di sini")
+    owner = ent if ctx.lintas_pt_gudang else \
+        DEFAULT_ENTITY_ID if getattr(ctx, "view_all", False) else (ctx.active_entity_id or DEFAULT_ENTITY_ID)
+    if payload.flow_type == "inbound":   # G3-A — barang masuk: gudangnya harus melayani PT pemilik barang
+        warehouse = await whscope.assert_melayani(payload.warehouse_id, [owner], action="menaruh barangnya di sini")
+    else:
+        warehouse = await whscope.assert_usable(payload.warehouse_id, ctx.pt_izin_gudang,
+                                               action="membuat tugas gudang di sini")
     from services import location_scope
     await location_scope.assert_warehouse(actor, payload.warehouse_id, "membuat tugas gudang di sini")
     if payload.flow_type == "inbound":
@@ -160,8 +165,6 @@ async def create_task(payload: WMSTaskCreate, request: Request) -> Dict[str, Any
     if payload.flow_type == "inbound":
         # Roll-as-SSOT (KN_15 §10): inbound manual MEMBUAT roll available (bukan $inc balance),
         # sehingga stok punya backing roll nyata (bisa dialokasi & tak drift saat rebuild).
-        owner = ent if ctx.lintas_pt_gudang else \
-            DEFAULT_ENTITY_ID if getattr(ctx, "view_all", False) else (ctx.active_entity_id or DEFAULT_ENTITY_ID)
         try:
             roll = await create_inbound_roll(
                 payload.product_id, payload.warehouse_id, owner, payload.quantity,

@@ -14,6 +14,7 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 | 8 | Alur retur | Alur ringkas menjadi satu-satunya. Form lama dihapus. |
 | 9 | Harga dan stok di e-katalog | Sales memilih dengan atau tanpa harga setiap membagikan. Stok ditulis tersedia atau perkiraan datang, tanpa angka. Berlaku 30 hari. |
 | 10 | Saran di tiga rencana sebelumnya | Dipakai semua. Yang menyangkut pajak, data pribadi, data produksi, dan server tetap saya tanyakan lagi sebelum dikerjakan. |
+| 11 | Nama pelanggan di surat ke pemasok | Disembunyikan, diganti nomor pesanan (jawaban pemilik 24 Des). Berlaku untuk surat sample, pesanan pembelian, permintaan penawaran, retur ke pemasok, serta surat perintah kerja dan surat jalan makloon. Surat yang sudah ditandatangani tidak diubah. |
 
 ## Bawaan yang dipilih pelaksana
 
@@ -49,4 +50,3 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
 | Cadangan di luar server | Lokasi salinan dan jam pengerjaan di server (D10) | Skrip dan petunjuk disiapkan, tidak dijalankan |
 | Data pribadi | Siapa yang boleh melihat rekening, NIK, KTP pengambil barang (D11, D12) | Hanya aturan yang sudah tertulis yang ditegakkan |
 | Data produksi | Menghitung data yang telanjur salah (D19) | Kueri baca disiapkan, dijalankan pemilik |
-| Nama pelanggan di surat sample | Bolehkah pemasok melihat nama pelanggan Anda di surat permintaan sample? | Tetap tercetak seperti selama ini |
