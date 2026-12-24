@@ -256,7 +256,7 @@ function SpecialOrderList({ orders, onOpen }) {
               <th className="left-0 z-[2]">Nomor</th>
               <th>Pelanggan</th>
               <th>Deskripsi item</th>
-              <th className="text-right">Qty · harga target</th>
+              <th className="text-right">Qty · harga satuan</th>
               <th className="text-right">Total</th>
               <th>Status</th>
               <th>Tenggat kirim</th>
@@ -301,7 +301,7 @@ function SpecialOrderList({ orders, onOpen }) {
                   const multi = items.length > 1;
                   // Audit UI 24 Okt (120) — satuan berbeda TIDAK dijumlah; tampil per satuan (dulu hanya item pertama).
                   const perUnit = units.map((u) => ({ u, q: items.filter((i) => (i.unit || "meter") === u).reduce((a, i) => a + Number(i.quantity || 0), 0) }));
-                  const target = Number(order.custom_item?.target_price || 0);
+                  const harga = Number(items[0]?.unit_price || order.custom_item?.target_price || 0);   // harga yang dipakai; sebelum dikunci = harga target
                   return (<>
                     <td className="whitespace-nowrap text-right tabular-nums" data-testid={`special-order-qty-${order.id}`}>
                       {multi
@@ -309,14 +309,14 @@ function SpecialOrderList({ orders, onOpen }) {
                         : <><strong>{formatQty(items[0]?.quantity ?? order.custom_item?.quantity)}</strong> {items[0]?.unit || order.custom_item?.unit}</>}
                       {/* Audit UI 24 Okt (120) — "@ Rp 0" dulu tampil saat harga target kosong padahal total terisi. */}
                       <div className="text-[11px] text-muted">
-                        {multi ? "harga per item" : target > 0 ? `@ ${formatCurrency(target)}` : "harga di rincian"}
+                        {multi ? "harga per item" : harga > 0 ? `@ ${formatCurrency(harga)}` : "harga di rincian"}
                       </div>
                     </td>
                   </>);
                 })()}
                 <td className="whitespace-nowrap text-right font-semibold tabular-nums">
                   <span data-testid={`special-order-total-${order.id}`}>{formatCurrency(nilaiPesanan(order))}</span>
-                  {order.nilai?.keterangan && <div className="text-fs-12 font-normal text-muted">{order.nilai.keterangan}</div>}
+                  {order.nilai?.keterangan && <div className="ml-auto max-w-[170px] whitespace-normal text-fs-12 font-normal text-muted">{order.nilai.keterangan}</div>}
                 </td>
                 <td>
                   <StatusPill status={order.status} phase={odPhaseOf(order)} />

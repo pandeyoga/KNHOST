@@ -8,6 +8,8 @@ import SpecialOrderPricingPanel from "../SpecialOrderPricingPanel";
 import SpecialOrderItemsPanel from "../SpecialOrderItemsPanel";
 import { SpecialOrderInfoPanels } from "../SpecialOrderInfoPanels";
 import SpecialOrderPreview from "../../documents/preview/bodies/SpecialOrderPreview";
+import SpecialOrders from "../SpecialOrders";
+import { MobileSpecialOrderDetail } from "../mobile/MobileSalesFlows";
 import { AlasanPemasok, denganPeringatan } from "../../purchasing/PemasokPesananKhusus";
 
 jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn() } }));
@@ -17,7 +19,7 @@ const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const barang = (n, status, isi) => ({ item_id: `i${n}`, line_no: n, description: `Kain ${n}`, unit: "yard", status, keterangan: "", ...isi });
 const NILAI = { dari_so: true, subtotal: 2216000, ppn_amount: 243760, ppn_mode: "excluded", adjustment_amount: 0, grand_total: 2459760, grand_total_before: 2775000,
   keterangan: "Termasuk PPN Rp 243.760. Semula Rp 2.775.000", baris: [
-    barang(1, "ditutup", { quantity: 88.64, quantity_awal: 100, line_total: 2216000, keterangan: "Sisa ditutup, semula 100 yard" }),
+    barang(1, "ditutup", { quantity: 88.64, quantity_awal: 100, line_total: 2216000, unit_price: 25000, keterangan: "Sisa ditutup, semula 100 yard" }),
     barang(2, "batal", { quantity: 0, quantity_awal: 40, line_total: 0, keterangan: "Batal, semula 40 yard" })] };
 const harga = (n, isi) => ({ item_id: `i${n}`, line_no: n, description: `Kain ${n}`, quantity: 100, unit: "yard", base_unit: "yard", total: 2500000, price_per_unit: 25000,
   final_unit_price: 25000, cost_kind: "beli", cost_price: 20000, margin_actual_pct: 25, loss: false, comparator_unit_price: 26000, basis: "pic", ...isi });
@@ -96,4 +98,13 @@ test("alasan pemasok hanya untuk PR pesanan khusus; peringatan ikut tampil", asy
   expect(q("khusus")).not.toBeNull();
   expect(denganPeringatan("Jadi PO-1.", { warnings: ["Lewat tenggat."] })).toBe("Jadi PO-1. Perhatikan: Lewat tenggat.");
   expect(denganPeringatan("Jadi PO-1.", {})).toBe("Jadi PO-1.");
+});
+
+test("daftar dan HP: harga satuan dan total memakai yang berlaku, bukan harga target atau total saat dikunci", async () => {
+  const od = { ...OD, custom_item: { ...OD.custom_item, target_price: 60000 }, chain: { phases: [], pricing: { locked: true, unit: "yard", price_per_unit: 25000, total: 2500000 } } };
+  axios.get.mockImplementation((u) => Promise.resolve({ data: /special-orders\/o1/.test(u) ? od : { items: [od], total: 1, by_status: {} } }));
+  await pasang(<><SpecialOrders currentUser={{}} /><MobileSpecialOrderDetail id="o1" onBack={() => {}} /></>);
+  expect(q("special-order-qty-o1").textContent).toContain("25.000");
+  expect(q("special-order-qty-o1").textContent).not.toContain("60.000");
+  expect(q("m-od-final-price").textContent).toContain("total Rp 2.216.000".replace(" 2", "\u00a02"));
 });

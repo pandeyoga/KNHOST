@@ -60,7 +60,7 @@ async def test_sisa_ditutup_sama_dengan_pesanan_penjualan(klien, db, siap, monke
     n, kertas = await _di_semua_tempat(klien, kepala_admin, od, 10_656_000, di_kertas=[
         "96 meter", "Rp 9.600.000", "Sisa ditutup, semula 109,36 meter", "Total (termasuk PPN)", "Semula Rp 12.138.960"])
     b, = n["baris"]
-    assert (b["status"], b["quantity"], b["line_total"]) == ("ditutup", 96, 9_600_000)
+    assert (b["status"], b["quantity"], b["line_total"], b["unit_price"]) == ("ditutup", 96, 9_600_000, 100_000)
     assert n["grand_total_before"] == 12_138_960 and n["ppn_amount"] == 1_056_000 and n["adjustment_amount"] == 0
 
 
@@ -74,6 +74,7 @@ async def test_barang_batal_tetap_disebut_dan_tidak_dijumlah(klien, db, siap, mo
         "Voile Biru (Batal)", "Batal, semula 54,68 meter senilai Rp 5.468.000", "Rp 10.936.000", "Voile Merah"], tidak=["Voile Merah (Batal)"])
     batal = next(x for x in n["baris"] if x["item_id"] == b)
     assert (batal["status"], batal["quantity"], batal["line_total"], batal["line_total_before"]) == ("batal", 0, 0, 5_468_000)
+    assert batal["unit_price"] is None
     assert n["subtotal"] == 10_936_000 == sum(x["line_total"] for x in n["baris"])
     # Lalu sisa barang pertama ditutup: 40 m terkirim.
     assert (await _tutup(klien, siap["hs"], k["so"])).status_code == 200

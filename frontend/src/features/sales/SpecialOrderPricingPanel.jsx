@@ -268,8 +268,8 @@ function ItemPricingTable({ pv, berlaku, locked, canSeeCost, priceInput, margin,
           <tfoot>
             <tr className="border-t border-[#D9D9DE] bg-[#F7F8FA]">
               <td className="px-2 py-1.5" colSpan={4 + (canSeeCost ? 1 : 0) + (canSeeCost && !locked ? 1 : 0) + 1}><b>Total {pv.items.length} item</b>{pv.target_total ? <span className="ml-2 text-[10px] text-[#6B6B73]">target pelanggan Rp {fmtNum(pv.target_total)}</span> : null}</td>
-              <td className="px-2 py-1.5 text-right tabular-nums" data-testid="od-price-items-total"><b className="text-[13px] text-[#0058CC]">Rp {fmtNum(berlaku ? berlaku.subtotal : pv.total)}</b>
-                {berlaku?.keterangan && <span className="block text-fs-12 text-[color:var(--kn-text-2)]">Nilai pesanan Rp {fmtNum(berlaku.grand_total)}. {berlaku.keterangan}</span>}</td>
+              <td className="whitespace-normal px-2 py-1.5 text-right tabular-nums" data-testid="od-price-items-total"><b className="text-[13px] text-[#0058CC]">Rp {fmtNum(berlaku ? berlaku.subtotal : pv.total)}</b>
+                {berlaku?.keterangan && <span className="ml-auto block min-w-[150px] max-w-[220px] text-fs-12 text-[color:var(--kn-text-2)]">Nilai pesanan Rp {fmtNum(berlaku.grand_total)}. {berlaku.keterangan}</span>}</td>
               <td />
             </tr>
           </tfoot>

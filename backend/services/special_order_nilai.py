@@ -113,6 +113,8 @@ def hitung(od: Dict[str, Any], so: Optional[Dict[str, Any]] = None) -> Dict[str,
             baris.append({"item_id": "", "line_no": len(baris) + 1, "description": b.get("product_name") or b.get("sku") or "", "unit": b.get("unit") or "",
                           "quantity": _f(b.get("quantity")), "quantity_awal": _f(b.get("quantity")), "status": "aktif", "line_total_before": None,
                           "keterangan": "Baris gabungan di pesanan penjualan" if gabungan else "Ditambahkan di pesanan penjualan", "line_total": round(_f(b.get("line_total", b.get("subtotal"))), 2)})
+    for r in baris:   # harga per satuan yang benar-benar dipakai (sesudah potongan baris)
+        r["unit_price"] = round(r["line_total"] / r["quantity"], 2) if r["quantity"] and r["line_total"] else None
     total = round(_f(so["grand_total"] if so else od.get("total_amount")), 2)
     ppn = round(_f((so or {}).get("ppn_amount")), 2)
     jumlah_baris = round(sum(b["line_total"] for b in baris), 2)

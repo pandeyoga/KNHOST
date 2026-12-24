@@ -100,7 +100,7 @@ function NeedCard({ n, can, busy, onSave, onRealize, onCancel, onPr }) {
         </p>
       )}
       {can.realize && (!newSku || can.release) && ["ready", "error", "needs_data"].includes(n.status) && (
-        <button type="button" className="primary-button mt-1.5 !py-1 text-[11px]" disabled={busy} onClick={() => onRealize(n.key)} data-testid={`od-ful-realize-${n.key}`}>
+        <button type="button" className="primary-button mr-2 mt-1.5 !py-1 text-[11px]" disabled={busy} onClick={() => onRealize(n.key)} data-testid={`od-ful-realize-${n.key}`}>
           {busy ? <Loader2 size={12} className="spin" /> : <PackageCheck size={12} />} {n.status === "ready" ? (newSku ? "Rilis SKU & realisasi pengadaan" : "Realisasi pengadaan") : "Ulangi realisasi"}
         </button>
       )}
