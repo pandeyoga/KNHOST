@@ -347,12 +347,6 @@ def larik_bertapis():
         return cur or []
 
     def _posisi(doc, filter, jalur_larik):
-        unsur = (filter.get(jalur_larik) or {}).get("$elemMatch") if isinstance(filter.get(jalur_larik), dict) else None
-        if unsur and not any(isinstance(v, dict) for v in unsur.values()):   # `{"steps": {"$elemMatch": {"seq": 1, "status": "issued"}}}`
-            cocok = [i for i, e in enumerate(_larik(doc, jalur_larik)) if all(e.get(k) == v for k, v in unsur.items())]
-            if not cocok:
-                raise NotImplementedError(f"penyesuai uji: tidak ada unsur {jalur_larik} yang cocok")
-            return cocok[0]
         syarat = [(k[len(jalur_larik) + 1:], v) for k, v in filter.items()
                   if k.startswith(jalur_larik + ".") and not isinstance(v, dict)]
         if len(syarat) != 1:
@@ -365,7 +359,10 @@ def larik_bertapis():
 
     def update_one(self, filter, update, upsert=False, bypass_document_validation=False, collation=None,
                    array_filters=None, hint=None, session=None, let=None):
-        posisi = any(".$." in j for op, isi in update.items() if op != "$set" for j in isi)
+        def bawaan(op, j):   # `$push` ke unsur yang dipilih `$elemMatch` sudah didukung mongomock apa adanya
+            syarat = filter.get(j.split(".$.", 1)[0])
+            return op == "$push" and isinstance(syarat, dict) and "$elemMatch" in syarat
+        posisi = any(".$." in j and not bawaan(op, j) for op, isi in update.items() if op != "$set" for j in isi)
         doc = self.find_one(filter) if (array_filters or posisi) else None
         if array_filters or (posisi and doc is not None):
             if doc is None:
