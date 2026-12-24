@@ -45,7 +45,7 @@ SEBAB: Dict[str, Dict[str, str]] = {
 }
 BELUM_JALAN = ("draft", "pending_approval")
 LEWAT_HARGA = ("in_production", "ready", "shipped", "done")
-SELESAI = ("done", "cancelled")
+SELESAI = ("shipped", "done", "cancelled")   # sudah dikirim semua: tidak dikejar, tidak bisa mundur lagi (G1-H)
 MUNDUR_TANPA_SEBAB = "Tanggalnya mundur. Pilih sebabnya supaya sales bisa menjelaskan ke pelanggan."
 
 
@@ -230,7 +230,8 @@ async def _tahap_barang(od: Dict[str, Any], item: Dict[str, Any], d: Dict[str, A
                        "pada": _waktu_status(od, "ready") or isi["pada"]}, [kunci]))
     lgs = [x for x in d["kirim"] if x.get("status") not in ("failed", "completed", "delivered")]
     eta = max((_tgl(x.get("eta")) for x in lgs), default="")
-    out.append(("kirim", {"selesai": od.get("status") == "done", "pada": _waktu_status(od, "done"), "isi": eta,
+    # G1-H — barang sudah keluar semua ("Dikirim") = tahap ini selesai; pengirimannya sendiri dilacak di Logistik.
+    out.append(("kirim", {"selesai": od.get("status") in ("shipped", "done"), "pada": _waktu_status(od, "shipped", "done"), "isi": eta,
                           **({"dok": _dok("pengiriman", lgs[-1])} if lgs else {})}, ["qc"]))
     return out
 
@@ -337,7 +338,7 @@ async def segarkan(od_id: str) -> Optional[Dict[str, Any]]:
         # G8-B — kemunduran terakhir yang belum pulih: bahan tugas "kabari pelanggan" di Kotak Kerja
         m = ({"dari": lama["tanggal"], "ke": baru["tanggal"], "at": now_iso(), "sebab": sebab.get("teks") or ""} if mundur
              else lama.get("mundur") or {})
-        ringkas["mundur"] = m if m and baru["tanggal"] > m["dari"] else {}
+        ringkas["mundur"] = m if m and baru["tanggal"] > m["dari"] and od.get("status") not in SELESAI else {}
         ringkas["rinci"] = {f"{b['id'] or 'main'}:{t['tahap']}": t["perkiraan"] for b in baru["barang"] for t in b["tahap"]}
         await db.special_orders.update_one({"id": od_id}, {"$set": {
             "perkiraan": {**ringkas, "dihitung_at": now_iso()}, "rencana_tahap": baru["rencana"]}})

@@ -9,6 +9,7 @@ dan estimasi permintaan. Satu pintu; tidak ada rumus kedua.
 * Jalur beli: harga kontrak pemenang, dikonversi dari satuan kontraknya.
 * Jalur yang dipakai sesudah harga dikunci berbeda dari jalur saat dikunci → biaya dihitung ulang (`samakan_dengan_jalur`);
   harga jual ke pelanggan tidak berubah.
+* Barangnya jadi dibeli → biaya mengikuti harga di PO-nya (`pakai_harga_beli`, `cost_kind` "beli").
 
 Bagian yang belum diketahui tidak ditebak: `cost_incomplete` = True dan `cost_note` menyebut yang kurang. `cost_price` lalu
 berisi bagian yang sudah pasti (batas bawah: cukup untuk peringatan rugi dan lantai nego, bukan untuk menghitung laba)."""
@@ -114,58 +115,122 @@ async def samakan_dengan_jalur(od_id: str, key: str, jalur: str, actor: Dict[str
     di baris pesanan penjualan dihitung ulang; harga jual ke pelanggan tetap. Menjadi rugi → pemberitahuan rugi terkirim.
 
     `cost_at_lock` menyimpan biaya saat dikunci: kembali ke jalur itu = kembali ke angka itu."""
-    from services import od_pricing_service as odp
+    from services import special_order_fulfillment as ful
+    k = await _harga_terkunci(od_id, key, jalur)
+    tuju = "makloon" if k and lewat_makloon(k["n"]) else "kontrak"
+    if not k or tuju == ("kontrak" if k["jenis"] == "beli" else k["jenis"]):
+        return
+    prod = await db.products.find_one({"id": k["n"]["product_id"]}, {"_id": 0})
+    biaya = {**{x: None for x in KUNCI}, **k["awal"]} if k["awal"]["cost_kind"] == tuju else \
+        await biaya_barang(k["n"], prod, k["od"].get("entity_id") or "")
+    await _terapkan(k, biaya, actor, sebab="Jalur diganti", catatan=(
+        f"Item {k['n'].get('line_no') or 1} dipenuhi lewat {ful.ROUTE_LABEL['makloon' if lewat_makloon(k['n']) else 'purchase']}, "
+        "berbeda dari saat harga dikunci: biaya barang dihitung ulang, harga jual ke pelanggan tetap."))
+
+
+async def pakai_harga_beli(od_id: str, key: str, harga: float, nomor_po: List[str], actor: Dict[str, Any], *,
+                           diterima: List[str]) -> None:
+    """Barang `key` dibeli seharga `harga` per satuan dasar: menggantikan biaya yang dipakai saat harga dikunci. `diterima` =
+    id PO yang barangnya sudah masuk gudang: sejak itu dasar margin di pesanan penjualan pasti biaya beli ini."""
+    k = await _harga_terkunci(od_id, key, "purchase")
+    if not k:
+        return
+    tercatat = float(k["lama"].get("cost_price") or 0)
+    if k["jenis"] != "makloon" and not k["lama"].get("cost_incomplete") and abs(tercatat - harga) < 0.5:   # beda pembulatan satuan
+        harga = tercatat
+    else:
+        await _terapkan(k, {**{x: None for x in KUNCI}, "cost_price": harga, "cost_kind": "beli", "cost_incomplete": False, "cost_note": ""},
+                        actor, sebab="Harga beli", catatan=(
+                            f"Item {k['n'].get('line_no') or 1} dibeli lewat {', '.join(nomor_po)}: biaya barang mengikuti harga beli itu, "
+                            "harga jual ke pelanggan tetap."))
+    lain = {"product_id": k["n"]["product_id"], "po_id": {"$nin": diterima}, "unit_cost": {"$gt": 0}}
+    if diterima and not await db.inventory_rolls.find_one(lain, {"_id": 1}):   # tidak tercampur stok berbiaya lain
+        await _samakan_baris_so(k["od"], k["n"], k["idx"] is not None, awal=0.0, biaya=harga, lengkap=True, pasti=True)
+
+
+async def laba_nyata(od: Dict[str, Any]) -> Optional[Dict[str, float]]:
+    """Nilai pesanan penjualannya (tanpa PPN) dikurangi HPP yang SUDAH dijurnal saat barangnya keluar gudang; bukan hitungan
+    baru. None selama belum seluruh barang terkirim atau masih ada surat jalan yang HPP-nya belum dijurnal. Di luar retur."""
+    from services import gl_service as gl
+    so = await db.sales_orders.find_one({"id": od.get("linked_sales_order_id") or "-", "status": {"$in": ["shipped", "done"]}},
+                                        {"_id": 0, "id": 1, "grand_total": 1, "ppn_amount": 1})
+    if not so:
+        return None
+    jurnal = await db.journal_entries.find({"status": {"$ne": "void"}, "reversed_by_entry_id": {"$exists": False}, "$or": [
+        {"source_type": "sales_cogs", "source_id": so["id"]}, {"source_type": "shipment_cogs", "ref.order_id": so["id"]}]},
+        {"_id": 0, "source_type": 1, "source_id": 1, "lines": 1}).to_list(500)
+    kirim = {s["id"] async for s in db.shipments.find({"order_id": so["id"], "status": {"$nin": list(gl.SHIPMENT_DEAD)}}, {"_id": 0, "id": 1})}
+    if not jurnal or (kirim - {j["source_id"] for j in jurnal} and not any(j["source_type"] == "sales_cogs" for j in jurnal)):
+        return None
+    hpp = round(sum(float(ln.get("debit") or 0) - float(ln.get("credit") or 0) for j in jurnal for ln in j["lines"]
+                    if ln.get("account_code") == gl.ACC_HPP), 2)
+    nilai = round(float(so.get("grand_total") or 0) - float(so.get("ppn_amount") or 0), 2)
+    return {"revenue": nilai, "cogs": hpp, "profit": round(nilai - hpp, 2), "pct": round((nilai / hpp - 1) * 100, 2)} if hpp > 0 else None
+
+
+async def _harga_terkunci(od_id: str, key: str, jalur: str) -> Optional[Dict[str, Any]]:
+    """Harga terkunci satu barang beserta kebutuhannya di `jalur`; None bila belum dikunci atau barangnya bukan yang dikunci."""
     from services import special_order_fulfillment as ful
     od = await db.special_orders.find_one({"id": od_id}, {"_id": 0}) or {}
     pr = od.get("pricing") or {}
     if not pr.get("locked"):
-        return
+        return None
     n = next((r for r in await ful.needs(od) if r["key"] == key), None)
     if not n or not n.get("product_id"):
-        return
+        return None
     n = {**n, "route": jalur or n.get("route")}
     per_barang = pr.get("mode") == "items"
     idx = next((i for i, x in enumerate(pr.get("items") or []) if x.get("item_id") == n["item_id"]), None) if per_barang else None
     lama = pr["items"][idx] if idx is not None else pr
     if (per_barang and idx is None) or (lama.get("product_id") or n["product_id"]) != n["product_id"]:
-        return
-    jenis_lama = lama.get("cost_kind") or "kontrak"   # terkunci sebelum X1-04: selalu harga kontrak
-    if ("makloon" if lewat_makloon(n) else "kontrak") == jenis_lama:
-        return
-    awal = lama.get("cost_at_lock") or {"cost_kind": jenis_lama, "cost_price": lama.get("cost_price") or 0,
+        return None
+    jenis = lama.get("cost_kind") or "kontrak"   # terkunci sebelum X1-04: selalu harga kontrak
+    awal = lama.get("cost_at_lock") or {"cost_kind": jenis, "cost_price": lama.get("cost_price") or 0,
                                         **{k: lama.get(k) for k in KUNCI if k != "cost_kind"}}
-    prod = await db.products.find_one({"id": n["product_id"]}, {"_id": 0})
-    biaya = {**{k: None for k in KUNCI}, **awal} if awal["cost_kind"] != jenis_lama else \
-        await biaya_barang(n, prod, od.get("entity_id") or "")
+    return {"od": od, "n": n, "idx": idx, "lama": lama, "jenis": jenis, "awal": awal}
+
+
+async def _terapkan(k: Dict[str, Any], biaya: Dict[str, Any], actor: Dict[str, Any], *, sebab: str, catatan: str) -> None:
+    from services import od_pricing_service as odp
+    od, n, idx, lama = k["od"], k["n"], k["idx"], k["lama"]
+    per_barang = idx is not None
     lengkap = not biaya.get("cost_incomplete")
-    baru = {**biaya, "cost_at_lock": awal,
+    baru = {**biaya, "cost_at_lock": k["awal"],
             **odp.laba(float(lama.get("final_unit_price") or 0), biaya["cost_price"], not lengkap),
             "comparator_unit_price": round(biaya["cost_price"] * (1 + float(lama.get("margin_pct") or 0) / 100), 2) if lengkap else 0.0}
     awalan = f"pricing.items.{idx}." if per_barang else "pricing."
-    syarat = {f"{awalan}cost_kind": lama.get("cost_kind"), **({f"{awalan}item_id": n["item_id"]} if per_barang else {})}
-    res = await db.special_orders.update_one({"id": od_id, "pricing.locked": True, **syarat}, {
-        "$set": {**{f"{awalan}{k}": v for k, v in baru.items()}, "updated_at": now_iso()},
-        "$push": {"status_history": {
-            "status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""),
-            "note": f"Item {n.get('line_no') or 1} dipenuhi lewat {ful.ROUTE_LABEL['makloon' if lewat_makloon(n) else 'purchase']}, "
-                    "berbeda dari saat harga dikunci: biaya barang dihitung ulang, harga jual ke pelanggan tetap."}}})
-    if res.matched_count == 0:   # proses lain sudah menyamakannya
-        return
+    syarat = {f"{awalan}cost_kind": lama.get("cost_kind"), f"{awalan}cost_price": lama.get("cost_price"),
+              **({f"{awalan}item_id": n["item_id"]} if per_barang else {})}
     baris = {**lama, **baru, "description": lama.get("description") or n.get("description")}
-    kembar = [baris if i == idx else x for i, x in enumerate(pr["items"])] if per_barang else [baris]
-    pokok = {x.get("cost_price") for x in kembar if (x.get("product_id") or n["product_id"]) == n["product_id"]}
-    if lengkap and len(pokok) == 1:   # sama dengan kunci harga: biaya separuh atau dua biaya berbeda bukan harga pokok
-        await db.products.update_one({"id": n["product_id"]}, {"$set": {"harga_pokok": biaya["cost_price"], "updated_at": now_iso()}})
-    await _samakan_baris_so(od, n, per_barang, awal=float(lama.get("cost_price") or 0), biaya=biaya["cost_price"], lengkap=lengkap)
+    # Turunannya dulu, harga terkunci paling akhir: proses yang mati di tengah meninggalkan biaya lama di pesanannya, sehingga
+    # pengulangannya menjalankan semuanya lagi. Dulu urutannya terbalik dan harga pokok serta baris pesanan penjualan tertinggal.
+    await _turunkan(k, baris, awal=float(lama.get("cost_price") or 0))
     if baru["loss"]:
-        await odp.warn_loss(od, {"mode": "items", "items": [baris]}, actor, sebab="Jalur diganti",
-                            ref=f"{key}:{biaya['cost_price']:g}")
+        await odp.warn_loss(od, {"mode": "items", "items": [baris]}, actor, sebab=sebab, ref=f"{n['key']}:{biaya['cost_price']:g}")
+    res = await db.special_orders.update_one({"id": od["id"], "pricing.locked": True, **syarat}, {
+        "$set": {**{f"{awalan}{x}": v for x, v in baru.items()}, "updated_at": now_iso()},
+        "$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""), "note": catatan}}})
+    kini = await _harga_terkunci(od["id"], n["key"], n.get("route") or "") if res.matched_count == 0 else None
+    if kini:   # proses lain lebih dulu mengubahnya: turunannya mengikuti yang tercatat di pesanan
+        await _turunkan(kini, kini["lama"], awal=float(biaya["cost_price"] or 0))
+
+
+async def _turunkan(k: Dict[str, Any], baris: Dict[str, Any], *, awal: float) -> None:
+    """Harga pokok SKU dan biaya baris pesanan penjualan mengikuti `baris` (harga terkunci satu barang)."""
+    od, n, idx, per_barang = k["od"], k["n"], k["idx"], k["idx"] is not None
+    lengkap, biaya = not baris.get("cost_incomplete"), float(baris.get("cost_price") or 0)
+    kembar = [baris if i == idx else x for i, x in enumerate(od["pricing"]["items"])] if per_barang else [baris]
+    pokok = {x.get("cost_price") for x in kembar if (x.get("product_id") or n["product_id"]) == n["product_id"]}
+    if lengkap and biaya > 0 and len(pokok) == 1:   # sama dengan kunci harga: biaya separuh atau dua biaya berbeda bukan harga pokok
+        await db.products.update_one({"id": n["product_id"]}, {"$set": {"harga_pokok": biaya, "updated_at": now_iso()}})
+    await _samakan_baris_so(od, n, per_barang, awal=awal, biaya=biaya, lengkap=lengkap)
 
 
 async def _samakan_baris_so(od: Dict[str, Any], n: Dict[str, Any], per_barang: bool, *, awal: float, biaya: float,
-                            lengkap: bool) -> None:
+                            lengkap: bool, pasti: bool = False) -> None:
     """Baris pesanan penjualan memotret biaya saat dibuat: `cost_price` (lantai nego) dan `unit_cost` (dasar margin komisi,
-    yang untuk barang belum berstok = harga pokok SKU). `unit_cost` dari biaya rata-rata stok nyata tidak disentuh."""
+    yang untuk barang belum berstok = harga pokok SKU). `unit_cost` dari biaya rata-rata stok nyata tidak disentuh, kecuali
+    `pasti`: barangnya sudah diterima dan seluruh stoknya berbiaya itu."""
     so_id = od.get("linked_sales_order_id") or ""
     if not so_id:
         return
@@ -173,6 +238,7 @@ async def _samakan_baris_so(od: Dict[str, Any], n: Dict[str, Any], per_barang: b
              **({"special_order_item_id": n["item_id"]} if per_barang else {})}
     aktif = {"id": so_id, "status": {"$nin": ["cancelled", "done", "shipped"]}}
     await db.sales_orders.update_one({**aktif, "items": {"$elemMatch": baris}}, {"$set": {"items.$.cost_price": biaya}})
-    if lengkap and awal > 0:
-        await db.sales_orders.update_one({**aktif, "items": {"$elemMatch": {**baris, "unit_cost": round(awal, 2)}}},
-                                         {"$set": {"items.$.unit_cost": round(biaya, 2)}})
+    if lengkap and (awal > 0 or pasti):
+        lama = {"$ne": round(biaya, 2)} if pasti else round(awal, 2)
+        await db.sales_orders.update_one({**aktif, "items": {"$elemMatch": {**baris, "unit_cost": lama}}},
+                                         {"$set": {"items.$.unit_cost": round(biaya, 2), "updated_at": now_iso()}})   # analitik membaca ulang

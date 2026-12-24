@@ -540,7 +540,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Sample sudah diputus pemenang. Hubungi pelanggan, catat ACC / revisi / tolak + bukti di rincian OD.",
         [_row(ref_type="special_order", ref_id=o["id"], number=o.get("number", "—"), title=o.get("customer_name", "—"),
               subtitle=f"{', '.join(REQUEST_TYPE_LABEL.get(t, t) for t in (o.get('request_types') or []))} · sample {((o.get('basis') or {}).get('sample') or {}).get('number') or ((o.get('basis') or {}).get('design') or {}).get('code') or '—'}",
-              value=o.get("total_amount") or 0, age_days=_age_days(o.get("updated_at")), at=o.get("updated_at"), badge="ACC pelanggan",
+              value=o["nilai"]["grand_total"], age_days=_age_days(o.get("updated_at")), at=o.get("updated_at"), badge="ACC pelanggan",
               action="Catat ACC", action_kind="open", entity_id=o.get("entity_id", "")) for o in od_rows["acc_pelanggan"]],
         action_label="Catat ACC"))
     queues.append(_queue(
@@ -561,7 +561,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             "od_siap_kirim", "Pesanan khusus — barang siap, pengiriman belum disiapkan",
             "PO sudah diterima gudang tetapi Surat Jalan belum lahir. Buka OD → 'Siapkan pengiriman'.",
             [_row(ref_type="special_order", ref_id=o["id"], number=o.get("number", "—"), title=o.get("customer_name", "—"),
-                  subtitle=o.get("shipping_error") or "SO belum dikonversi", value=o.get("total_amount") or 0,
+                  subtitle=o.get("shipping_error") or "SO belum dikonversi", value=o["nilai"]["grand_total"],
                   age_days=_age_days(o.get("updated_at")), at=o.get("updated_at"), badge="Siap kirim", action="Siapkan", action_kind="open", entity_id=o.get("entity_id", "")) for o in od_rows["siap_kirim"]],
             action_label="Siapkan"))
 

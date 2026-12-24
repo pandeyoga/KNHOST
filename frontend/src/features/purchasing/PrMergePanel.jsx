@@ -14,6 +14,7 @@ import { Isian, Samping } from "./daftarBagian";
 import FormModal from "../../components/FormModal";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { isGroupEntityPartner } from "../../components/GroupEntityBadge";
+import { AlasanPemasok } from "./PemasokPesananKhusus";
 
 const openLines = (pr) => (pr.items || []).filter((it) => it.fulfillment_mode !== "makloon" && it.product_id
   && Number(it.quantity || 0) - Number(it.realized_qty || 0) > 0.0005);
@@ -36,7 +37,7 @@ export function MergeSuggestions({ entityId, onPick, reloadKey, canAct = true, u
         <Button key={`${g.entity_id}-${g.supplier_id}-${g.warehouse_id}`} kecil icon={Merge} testId={`pr-merge-pick-${g.supplier_id}-${g.warehouse_id}`}
           title={`${g.prs.map((p) => p.number).join(", ")}${g.needed_from ? `. Dibutuhkan ${formatDate(g.needed_from)}` : ""}${g.shared_sku ? ". Barang yang sama dilebur satu baris" : ""}`}
           onClick={() => onPick?.(g)}>
-          {g.supplier_name} ke {g.warehouse_name || g.site_name}: {g.pr_count} permintaan, {formatCurrency(g.est_value)}
+          <span className="min-w-0 text-left max-sm:whitespace-normal">{g.supplier_name} ke {g.warehouse_name || g.site_name}: {g.pr_count} permintaan, {formatCurrency(g.est_value)}</span>
         </Button>
       ))}
     </div>
@@ -57,6 +58,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
     return opts;
   }, [suppliers, presetSupplier, presetSupplierLabel]);
   const [busy, setBusy] = useState(false);
+  const [alasan, setAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [err, setErr] = useState("");
   const rows = useMemo(() => {
     const m = new Map();
@@ -76,7 +78,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
     setBusy(true); setErr("");
     try {
       const r = await axios.post(`${API}/purchase-requisitions/realize-many`, {
-        pr_refs: prs.map((p) => ({ pr_id: p.id, line_nos: [] })), supplier_id: supplierId });
+        pr_refs: prs.map((p) => ({ pr_id: p.id, line_nos: [] })), supplier_id: supplierId, supplier_reason: alasan.trim() });
       onDone?.(r.data);
     } catch (e) { setErr(apiErrorText(e, "PO gabungan tidak bisa dibuat.")); }
     finally { setBusy(false); }
@@ -93,6 +95,7 @@ export function MergeModal({ prs, suppliers, presetSupplier = "", presetSupplier
         <KNSelect data-testid="pr-merge-supplier" className="field" value={supplierId} searchable onValueChange={setSupplierId}
           options={supplierOptions} placeholder="Pilih pemasok" />
       </Isian>
+      <AlasanPemasok prs={prs} value={alasan} onChange={setAlasan} testId="pr-merge-supplier-reason" className="mb-3" />
       <ResponsiveTable testId="pr-merge-preview" rows={rows} rowKey="product_id" rowTestId={(r) => `pr-merge-row-${r.product_id}`} empty="Tidak ada barang yang bisa digabung."
         columns={[
           { key: "name", header: "Barang", render: (r) => <>{r.name}{r.unitMismatch && <Samping perlu>satuannya beda</Samping>}</> },

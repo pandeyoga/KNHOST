@@ -786,11 +786,12 @@ async def _od_of_so(so_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def mark_ready_if_all_received(od_id: str, actor: str = "Sistem (PO diterima)") -> bool:
-    """OD → Siap HANYA bila SEMUA dokumen pengadaannya (PO/MKO aktif) sudah diterima.
+    """OD → Siap HANYA bila SEMUA dokumen pengadaannya (PO/MKO aktif) sudah diterima, dan G1-H: semua barang yang tidak batal
+    dan tidak ditutup sudah tersedia cukup (barang yang belum punya dokumen dulu tidak ikut dinilai).
 
     23 Okt — OD multi-item: dulu PO item PERTAMA yang selesai langsung menandai OD "Siap" walau PO item kedua
     belum tiba (Admin Sales/Gudang mengira pesanan lengkap)."""
-    od = await db.special_orders.find_one({"id": od_id}, {"_id": 0, "status": 1})
+    od = await db.special_orders.find_one({"id": od_id}, {"_id": 0})
     if not od or od.get("status") != "in_production":
         return False
     from services.special_order_tutup_sisa import MKO_SELESAI, PO_SELESAI
@@ -799,7 +800,8 @@ async def mark_ready_if_all_received(od_id: str, actor: str = "Sistem (PO diteri
         {**milik_pesanan(od_id), "status": {"$nin": list(PO_SELESAI)}})
     open_mko = await db.makloon_orders.count_documents(
         {"special_order_id": od_id, "status": {"$nin": list(MKO_SELESAI)}})
-    if open_po or open_mko:
+    from services.special_order_status import belum_cukup
+    if open_po or open_mko or await belum_cukup(od):
         return False
     from services.special_order_service import transition_special_order_status
     try:
@@ -861,6 +863,7 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
         upd["$push"] = {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": "Sistem (OD)",
                                            "note": f"Barang diterima → {len(tasks)} tugas Surat Jalan lahir otomatis untuk SO {so.get('number')}"}}
     await db.special_orders.update_one({"id": od_id}, upd)
+    await mark_ready_if_all_received(od_id, "Sistem (barang tersedia)")   # G1-H — stok yang baru dicadangkan bisa melengkapi barangnya
     return {"tasks": len(tasks), "so_number": so.get("number")}
 
 
@@ -943,7 +946,8 @@ async def desk_rows(scope: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
     rows = await db.special_orders.find({**scope, "status": {"$in": ["confirmed", "approved", "in_production", "ready"]}, "request_types.0": {"$exists": True}},
                                         {"_id": 0}).sort("updated_at", -1).to_list(300)
     out: Dict[str, List[Dict[str, Any]]] = {"acc_pelanggan": [], "kunci_harga": [], "siap_kirim": []}
-    for od in rows:
+    from services import special_order_nilai as sn
+    for od in await sn.pasang(rows):
         chain = await routing.chain_of(od)
         ph = chain.get("phase")
         if ph in ("sample_ready", "customer_review"):

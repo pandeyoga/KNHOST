@@ -375,7 +375,8 @@ async def price_in_unit(prod: Dict[str, Any], price: float, price_unit: str, doc
 
 async def realize_to_po(pr_id: str, *, supplier_id: str, actor: Dict[str, Any],
                         warehouse_id: str = "", line_nos: Optional[List[int]] = None,
-                        expected_delivery_date: str = "", notes: str = "") -> Dict[str, Any]:
+                        expected_delivery_date: str = "", notes: str = "", supplier_reason: str = "",
+                        dari_pesanan: bool = False) -> Dict[str, Any]:
     """Realisasikan baris PR ber-mode `purchase` menjadi **satu PO** (kasus satu PR dari `realize_many_to_po`).
 
     Baris `makloon` DIABAIKAN (dipenuhi via Order Makloon) sehingga PR campur tidak
@@ -383,7 +384,8 @@ async def realize_to_po(pr_id: str, *, supplier_id: str, actor: Dict[str, Any],
     """
     return await realize_many_to_po([{"pr_id": pr_id, "line_nos": line_nos or []}], supplier_id=supplier_id,
                                     actor=actor, warehouse_id=warehouse_id,
-                                    expected_delivery_date=expected_delivery_date, notes=notes)
+                                    expected_delivery_date=expected_delivery_date, notes=notes,
+                                    supplier_reason=supplier_reason, dari_pesanan=dari_pesanan)
 
 
 async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -468,9 +470,13 @@ async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor: Dict[str, Any],
                              warehouse_id: str = "", ship_to_site_id: str = "",
-                             expected_delivery_date: str = "", notes: str = "") -> Dict[str, Any]:
+                             expected_delivery_date: str = "", notes: str = "", supplier_reason: str = "",
+                             dari_pesanan: bool = False) -> Dict[str, Any]:
     """UAT 24 Okt (P15.1) — GABUNG beberapa PR (badan usaha, lokasi tujuan & supplier sama) menjadi SATU PO.
 
+    G1-H — barang pesanan khusus: PO tertaut ke barangnya, pemasok yang bukan pemenang butuh `supplier_reason`, dan
+    peringatannya ikut dikembalikan (`warnings`). `dari_pesanan` = tombol realisasi di pesanannya: pemasoknya pasti pemenang
+    dan harga PO-nya harga kontrak pemenang itu.
     Baris SKU kembar dari PR berbeda dilebur menjadi SATU baris PO (KN-B15) ber-`pr_allocations[]`; tiap PR mencatat
     realisasinya sebesar alokasinya dan menaut ke PO. Semua PR diklaim atomik (gagal satu → semua dilepas).
     """
@@ -537,6 +543,10 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     # sampai ke pengguna; router hanya menangkap SourcingError.
     from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
     await _vk.assert_pemasok_produk(supplier, doc_label="Pesanan Pembelian (PO) hasil realisasi PR")
+    from services import special_order_beli as _odb
+    if not dari_pesanan:
+        _odb.periksa_pemasok([b for p in prs for b in await _odb.barang_dari_pr(p, [it.get("line_no") for it in lines_by_pr[p["id"]]])],
+                             supplier, supplier_reason)
     entity_id = pr.get("entity_id") or DEFAULT_ENTITY_ID
     # UAT 24 Okt (P9) — tujuan PO = lokasi PR (atau lokasi gudang pilihan) → gudang penerimaan aktif lokasi itu.
     from fastapi import HTTPException as _HE
@@ -745,11 +755,13 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     # satu PO (yang lain 409), bukan dua PO + tugas gudang ganda dengan PR mencatat satu.
     from services import atomic_claim as _saga
     claimed: List[tuple] = []
+    niat = {"po_id": po["id"], "supplier_reason": supplier_reason, "dari_pesanan": dari_pesanan,   # G7-T (KB-11)
+            "pelaku": {k: actor.get(k) or "" for k in ("id", "name", "email")}}
     try:
         for p in prs:
             got = await _saga.claim("purchase_requisitions", p["id"], "pr_realize_to_po",
                                     precondition={"status": p.get("status")}, actor=actor.get("name", ""),
-                                    niat={"po_id": po["id"]})   # G7-T (KB-11)
+                                    niat=niat)
             claimed.append((p["id"], (got.get(_saga.LOCK) or {}).get("token", "")))
             lines_by_pr[p["id"]] = _baris_terkunci(p, got, lines_by_pr[p["id"]])
     except Exception:
@@ -776,7 +788,6 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     for sid, price in used_items:
         await sis.mark_used(sid, price)
 
-    updated_all: List[Dict[str, Any]] = []
     for p in prs:
         plines = lines_by_pr[p["id"]]
         for it in plines:
@@ -785,14 +796,16 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
         p.setdefault("timeline", []).append(timeline_entry(
             "realized_po", f"{len(plines)} baris direalisasi ke {po['po_number']}"
             + (f" (gabungan {', '.join(numbers)})" if multi else ""), actor_name, f"{rupiah(total_amount)}"))
-        # G6-A — sama dengan jalur makloon (`catat_mko_dari_pr`). G7-T: sebelum kunci PR dilepas, supaya ikut diteruskan.
-        await _ful.catat_po_dari_pr(p, po, actor)
+    # G1-H / G7-T — selagi SEMUA PR masih terkunci: yang mati di sini diteruskan `lanjutkan_realisasi` dengan tautan yang sama.
+    peringatan = await _odb.tautkan_po(po, supplier_reason, actor, prs=prs, harga_pemenang=dari_pesanan)
+    updated_all: List[Dict[str, Any]] = []
+    for p in prs:
         updated_all.append(await _save_realization(p, extra={
             "po_id": p.get("po_id") or po["id"],
             "po_number": p.get("po_number") or po["po_number"],
             "converted_by": actor_name,
         }))
-    return {"pr": updated_all[0], "prs": updated_all, "po": safe_doc(po)}
+    return {"pr": updated_all[0], "prs": updated_all, "po": safe_doc(po), "warnings": peringatan}
 
 
 async def lanjutkan_realisasi(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
@@ -826,8 +839,10 @@ async def lanjutkan_realisasi(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Di
         pr.setdefault("timeline", []).append(timeline_entry(
             "realized_po", f"{catat} baris direalisasi ke {po['po_number']}", kunci["by"], rupiah(po.get("total_amount") or 0)))
     if po["status"] not in PO_DEAD_STATUSES:
-        from services import special_order_fulfillment as _ful
-        await _ful.catat_po_dari_pr(pr, po, {"name": kunci["by"]})   # G6-A
+        from services import special_order_beli as _odb
+        niat = kunci["niat"]
+        await _odb.tautkan_po(po, niat.get("supplier_reason") or "", niat.get("pelaku") or {"name": kunci["by"]}, prs=[pr],
+                              harga_pemenang=bool(niat.get("dari_pesanan")))
     pr = await _save_realization(pr, extra={"po_id": pr.get("po_id") or po["id"], "po_number": pr.get("po_number") or po["po_number"],
                                             "converted_by": kunci["by"]})
     if po["status"] in PO_DEAD_STATUSES:   # PO-nya keburu dibatalkan/ditolak: baris PR terbuka kembali
@@ -885,7 +900,7 @@ async def _ubah_terkunci(pr_id: str, ubah: Callable[[Dict[str, Any]], Optional[D
 
 async def _sesudah_berubah(pr: Dict[str, Any], po_id: str, catatan: str, actor_name: str) -> None:
     from services import special_order_fulfillment as _ful
-    await _ful.samakan_dokumen_po(pr, po_id, jumlah_tercatat(pr, po_id), catatan, actor_name)
+    await _ful.samakan_dokumen_po(pr, po_id, catatan, actor_name)
 
 
 async def release_po_realizations(po_id: str, *, actor_name: str = "Sistem", reason: str = "",
@@ -1149,9 +1164,9 @@ async def catat_po_rfq(pr: Optional[Dict[str, Any]], pos: List[Dict[str, Any]], 
     lama = pr.get("po_id") if pr.get("po_id") in hidup else ""
     baru = await _save_realization(pr, extra={
         "po_id": lama or pos[0]["id"], "po_number": pr.get("po_number") if lama else pos[0]["po_number"], "converted_by": nama})
-    from services import special_order_fulfillment as _ful
+    from services import special_order_beli as _odb
     for po in pos:
-        await _ful.catat_po_dari_pr(baru, po, actor)
+        await _odb.tautkan_po(po, f"Pemenang permintaan penawaran {po.get('source_rfq_number') or ''}".strip(), actor, prs=[baru])
 
 
 async def release_mko_realizations(mko_id: str, *, actor_name: str = "Sistem", reason: str = "") -> List[Dict[str, Any]]:

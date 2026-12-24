@@ -25,7 +25,7 @@ from services.so_status import stage_fields
 from services.special_order_status import angka
 
 MOVING_DONE = ("dispatched", "completed", "cancelled")
-PROGRES_GUDANG = ("partially_picked", "picked", "partially_shipped")
+PROGRES_GUDANG = ("confirmed", "partially_picked", "picked", "partially_shipped")
 #: Roll yang baru dipesan, belum disentuh gudang. `committed` = stok yang tiba sesudah pesanan disetujui/mulai dikirim.
 DIPESAN = ("reserved", "committed")
 
