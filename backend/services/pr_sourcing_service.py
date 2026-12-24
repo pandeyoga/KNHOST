@@ -898,7 +898,7 @@ async def _ubah_terkunci(pr_id: str, ubah: Callable[[Dict[str, Any]], Optional[D
     """G6-A — ubah catatan realisasi satu PR di bawah kunci yang sama dengan pembuatan PO/order makloon, supaya keduanya
     tidak saling menimpa. `ubah(pr)` mengembalikan isian tambahan untuk disimpan, atau None bila tidak ada yang berubah."""
     from services import atomic_claim as _saga
-    pr = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor_name, niat={})
+    pr = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor_name)
     token = pr.pop(_saga.LOCK)["token"]
     try:
         ensure_line_shape(pr)
@@ -1059,7 +1059,7 @@ async def _samakan(po_id: str, actor: str, alasan: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         for pr_id in sorted(p["id"] for p in prs):
-            got = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor, niat={})
+            got = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor)
             kunci[pr_id] = got[_saga.LOCK]["token"]
         po, prs, berlaku = await baca()   # dibaca ulang sesudah terkunci: PO dan PR bisa sudah berubah lagi
         ubah = _bagi(prs, po, berlaku, actor) if po else {}
@@ -1113,16 +1113,6 @@ async def segarkan_realisasi(pr_id: str) -> Dict[str, Any]:
     for mko_id in await db.makloon_orders.distinct("id", {"id": {"$in": sorted(mko_ids)}, "status": "cancelled"}) if mko_ids else []:
         await release_mko_realizations(mko_id, reason="order makloon sudah batal")
     return await _load_pr(pr_id)
-
-
-async def lanjutkan_sesuaikan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
-    """G7-T — penyamaan yang prosesnya mati: kuncinya dilepas, lalu disamakan dari awal (idempoten). Dulu PR-nya tertahan sampai
-    admin melepas kuncinya sendiri."""
-    from services import atomic_claim as _saga
-    from services.niat import ambil_kunci
-    lk = await ambil_kunci("purchase_requisitions", doc, "pr_sesuaikan_realisasi")
-    await _saga.release("purchase_requisitions", lk["id"], lk[_saga.LOCK]["token"])
-    return await segarkan_realisasi(lk["id"])
 
 
 # ─── G6-A: PO hasil RFQ ─────────────────────────────────────────────────────

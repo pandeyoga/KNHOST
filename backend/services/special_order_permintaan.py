@@ -385,6 +385,14 @@ async def khusus_barang(od: Dict[str, Any], n: Dict[str, Any], pr: Dict[str, Any
     return baru or pr
 
 
+async def _lepas_penyamaan_terhenti(pr_id: str) -> None:
+    """Server mati selagi menyamakan catatan PR dengan PO-nya: kuncinya dilepas. Aman karena `segarkan_realisasi` sesudah ini
+    menyamakannya lagi dari awal; kunci yang prosesnya masih berjalan dan kunci pekerjaan lain tidak disentuh."""
+    kunci = (await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, saga.LOCK: 1}) or {}).get(saga.LOCK) or {}
+    if kunci.get("action") == "pr_sesuaikan_realisasi" and saga.terhenti(kunci):
+        await saga.release("purchase_requisitions", pr_id, kunci["token"])
+
+
 async def lepaskan(od: Dict[str, Any], n: Dict[str, Any], pelaku: str, alasan: str, *, hanya: Optional[Iterable[str]] = None,
                    kecuali_jalur: str = "") -> List[Dict[str, Any]]:
     """Batalkan permintaan barang ini di PR-nya (semua, atau `hanya` id itu; `kecuali_jalur` = PR yang sudah sesuai jalur baru
@@ -395,6 +403,7 @@ async def lepaskan(od: Dict[str, Any], n: Dict[str, Any], pelaku: str, alasan: s
     for ring in n["prs"]:
         if (pilih is not None and ring["id"] not in pilih) or (kecuali_jalur and ring["jalur"] == kecuali_jalur):
             continue
+        await _lepas_penyamaan_terhenti(ring["id"])
         pr = await segarkan_realisasi(ring["id"])
         if pr.get(saga.LOCK):   # jumlah terbelinya belum tentu benar selagi PR ini diproses orang lain
             raise ful.FulfillmentConflict(f"{pr.get('number')} sedang diproses. Tunggu sebentar, muat ulang, lalu coba lagi.")

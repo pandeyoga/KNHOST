@@ -60,7 +60,6 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "pr_realize_to_po": "services.pr_sourcing_service:lanjutkan_realisasi",   # KB-11
     "pr_realize_to_makloon": "services.pr_sourcing_service:lanjutkan_realisasi_makloon",
     "pr_pisah_baris": "services.pr_pisah_service:lanjutkan",   # G1-H
-    "pr_sesuaikan_realisasi": "services.pr_sourcing_service:lanjutkan_sesuaikan",
     "supplier_prepayment_pay": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_return": "services.supplier_prepayment_service:lanjutkan",   # KB-08
     "supplier_prepayment_forfeit": "services.supplier_prepayment_service:lanjutkan",   # KB-08
