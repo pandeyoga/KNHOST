@@ -1221,6 +1221,7 @@ async def resolve_shipment(doc, db):
     lg = (await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None
     rolls = await sls.roll_rows(docs)
     load = sls.summarize(docs, seq=seq, rolls=rolls)
+    lama = list(dict.fromkeys(d["menggantikan"].get("shipment_no") or "-" for d in docs if d.get("menggantikan")))
     # Alamat = potret saat barang berangkat (`ship_to`); dokumen lama memakai alamat pesanannya, lalu alamat utama
     # pelanggan. Surat yang sudah jalan tidak ikut berubah saat alamat pesanan / pelanggan diganti sesudahnya.
     potret = {**so, **({"ship_to": head["ship_to"]} if head.get("ship_to") else {})}
@@ -1250,8 +1251,8 @@ async def resolve_shipment(doc, db):
                  {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
                                                  else "-")},
                  # G4-A — surat jalan batal dan penggantinya saling menyebut
-                 *([{"label": "Menggantikan", "value": head["menggantikan"].get("shipment_no") or "-"}] if head.get("menggantikan") else []),
-                 *([{"label": "Status", "value": _tanda_sj_batal(head)}] if _tanda_sj_batal(head) else []),
+                 *([{"label": "Menggantikan", "value": ", ".join(lama)}] if lama else []),
+                 *([{"label": "Status", "value": _tanda_sj_batal(docs)}] if _tanda_sj_batal(docs) else []),
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],
         "columns": _kolom_barang_sj(),
         "items": items,
@@ -1267,9 +1268,10 @@ async def resolve_shipment(doc, db):
     }
 
 
-def _tanda_sj_batal(sj) -> str:
+def _tanda_sj_batal(docs) -> str:
     from services.batal_sj import tanda_batal
-    return tanda_batal(sj)
+    ganti = {x["id"]: x for d in docs for x in (d.get("batal") or {}).get("pengganti") or []}   # tiap barang bisa berbeda penggantinya
+    return tanda_batal({**docs[0], "batal": {**(docs[0].get("batal") or {}), "pengganti": list(ganti.values())}})
 
 
 # ── ADAPTASI P1b — Surat Jalan Barang Keluar Manual (BKL, K-75): dicetak dengan TEMPLAT Surat Jalan (`shipment`; registri
@@ -1404,7 +1406,11 @@ async def resolve_delivery_manifest(doc, db):
 async def resolve_trip_recap(doc, db):
     """Angkanya dari surat jalan yang benar-benar terbit untuk perjalanan ini, bukan dari rencananya. Tanpa harga."""
     from services import perjalanan_service, shipment_load_service as sls
-    ships = await db.shipments.find({"perjalanan_id": doc["id"], "status": {"$nin": list(sls.INACTIVE)}}, {"_id": 0}).to_list(2000)
+    # Surat jalan yang kemudian diantar truk lain tetap pernah naik truk ini, jadi tetap tercetak di rekapnya.
+    pindah = await db.logistics_deliveries.distinct("shipment_ids", {"perjalanan_id": doc["id"], "digantikan.id": {"$exists": True}})
+    ships = await db.shipments.find({"$or": [{"perjalanan_id": doc["id"]}, {"id": {"$in": pindah}}], "status": {"$nin": list(sls.INACTIVE)},
+                                     **({"order_id": {"$in": [m["order_id"] for m in doc["muatan"]]}} if doc.get("jumlah_lain") else {})},
+                                    {"_id": 0}).to_list(2000)
     pts = {e["id"]: e.get("short_name") or e.get("name") or "-" async for e in db.business_entities.find(
         {"id": {"$in": list({s.get("entity_id") for s in ships})}}, {"_id": 0, "id": 1, "name": 1, "short_name": 1})}
     urut = {(m["order_id"], m["rencana_id"]): m.get("urut") or 0 for m in doc.get("muatan") or []}
@@ -1433,7 +1439,9 @@ async def resolve_trip_recap(doc, db):
         "title": "Surat Rekap Perjalanan", "number": doc.get("number") or doc["id"], "date": fmt_date(doc.get("tanggal") or doc.get("created_at")),
         "status": None,
         "meta": [*pengangkut, {"label": "Perjalanan", "value": perjalanan_service.STATUS.get(doc.get("status"), "-")},
-                 {"label": "Catatan", "value": doc.get("catatan") or "-"}, {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+                 {"label": "Catatan", "value": doc.get("catatan") or "-"},
+                 *([{"label": "Keterangan", "value": f"{doc['jumlah_lain']} tujuan lain di kendaraan ini tidak ditampilkan"}] if doc.get("jumlah_lain") else []),
+                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
         "columns": [_col("no", "No", "num"), _col("sj", "No. Surat Jalan"), *([_col("pt", "Milik PT")] if len(pts) > 1 else []),
                     _col("pelanggan", "Pelanggan"), _col("pesanan", "Pesanan"), _col("tujuan", "Tujuan"), _col_rolls(), _col("jumlah", "Jumlah", "num")],
         "items": items,
@@ -1448,6 +1456,11 @@ async def resolve_trip_recap(doc, db):
                        {"label": "Sopir / Pengangkut", "role": "Sopir", "name": doc.get("driver_name") or doc.get("courier_name") or ""}],
         "_amount": 0,
     }
+
+
+async def _perjalanan_untuk(p, user):
+    from services.perjalanan_service import untuk_pembaca
+    return await untuk_pembaca(p, user)
 
 
 def _sum_int(nilai):
@@ -2337,7 +2350,7 @@ DOC_REGISTRY = {
                                      "kendaraan": _tok("Plat kendaraan (mode armada sendiri)", "Kendaraan"),
                                      "sopir": _tok("Sopir (mode armada sendiri)", "Sopir")}},
     "trip_recap":      {"label": "Surat Rekap Perjalanan", "collection": "perjalanan_kirim", "module": "logistics", "esignable": True,   # G4-A
-                        "resolver": resolve_trip_recap},
+                        "resolver": resolve_trip_recap, "untuk_pembaca": _perjalanan_untuk, "kop_beberapa_pt": True},
     "put_away":        {"label": "Daftar Put-Away",     "collection": "purchase_orders", "module": "wms",            "esignable": False, "resolver": resolve_put_away},
     "md_sample_work_order": {"label": "Surat Perintah Kerja Sampel R&D", "collection": "md_samples", "module": "rnd",
                              "esignable": False, "resolver": resolve_md_sample_work_order},   # UAT 24 Okt (P3.1)

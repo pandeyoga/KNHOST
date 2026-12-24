@@ -23,7 +23,8 @@ SUDAH_BERANGKAT = ("in_transit", "delivered", "completed")
 _TUGAS = {"_id": 0, "id": 1, "order_id": 1, "rencana_id": 1, "status": 1, "quantity": 1, "picked_qty": 1, "shipped_qty": 1,
           "warehouse_id": 1, "warehouse_name": 1, "warehouse_city": 1, "product_id": 1, "hold_until": 1}
 _KIRIM = {"_id": 0, "id": 1, "number": 1, "mode": 1, "status": 1, "vehicle_plate": 1, "driver_name": 1, "courier_name": 1,
-          "tracking_no": 1, "eta": 1, "perjalanan_id": 1, "delivered_at": 1, "departed_at": 1, "fail_reason": 1, "pod": 1}
+          "tracking_no": 1, "eta": 1, "perjalanan_id": 1, "delivered_at": 1, "departed_at": 1, "fail_reason": 1, "pod": 1,
+          "shipment_ids": 1, "digantikan": 1}
 
 
 async def _kelompok(coll, saring: Dict[str, Any], proyeksi: Dict[str, int], kunci: str) -> Dict[str, List[Dict[str, Any]]]:
@@ -33,7 +34,39 @@ async def _kelompok(coll, saring: Dict[str, Any], proyeksi: Dict[str, int], kunc
     return out
 
 
-def _keadaan(r: Dict[str, Any], tugas: List[Dict[str, Any]], sj: List[Dict[str, Any]], kirim: List[Dict[str, Any]]) -> str:
+def sisa_baris(order: Dict[str, Any], r: Dict[str, Any], tugas: List[Dict[str, Any]], sj: List[Dict[str, Any]],
+               keluar: Set[str]) -> List[Dict[str, Any]]:
+    """Barang kiriman ini selain yang dibawa surat jalan `keluar`. Dibatasi yang memang masih ada di gudang, di surat jalan
+    lain, atau menunggu stok: roll yang dicadangkan bisa sedikit lebih pendek dari pesanannya dan itu bukan kekurangan."""
+    dibawa: Dict[str, float] = {}
+    batas: Dict[str, float] = {}
+    for t in tugas:
+        batas[t["product_id"]] = batas.get(t["product_id"], 0.0) + float(t.get("quantity") or 0) - float(t.get("shipped_qty") or 0)
+    for s in sj:
+        pid, q = s.get("product_id"), float(s.get("qty") or 0)
+        if s["id"] in keluar:
+            dibawa[pid] = dibawa.get(pid, 0.0) + q
+        elif pid in batas:
+            batas[pid] += q
+    for b in order.get("backorders") or []:
+        if b.get("product_id") in batas and b.get("status") != "fulfilled":
+            batas[b["product_id"]] += float(b.get("backorder_qty") or 0)
+    out = []
+    for b in r["baris"]:
+        pid, mau = b["product_id"], float(b["qty_dasar"])
+        pakai = min(dibawa.get(pid, 0.0), mau)
+        dibawa[pid] = dibawa.get(pid, 0.0) - pakai
+        sisa = mau - pakai
+        if pid in batas:
+            sisa = min(sisa, max(batas[pid], 0.0))
+            batas[pid] -= sisa
+        if sisa > EPS:
+            out.append({**b, "qty_dasar": round(sisa, 2), "qty": b["qty"] if mau - sisa <= EPS else round(sisa * float(b["qty"]) / mau, 4)})
+    return out
+
+
+def _keadaan(r: Dict[str, Any], tugas: List[Dict[str, Any]], sj: List[Dict[str, Any]], kirim: List[Dict[str, Any]], habis: bool = False) -> str:
+    """`habis` = tidak ada lagi barang kiriman ini yang belum berangkat."""
     mau = sum(b["qty_dasar"] for b in r["baris"])
     dikirim = sum(float(s.get("qty") or 0) for s in sj)
     status = {k["status"] for k in kirim}
@@ -43,7 +76,7 @@ def _keadaan(r: Dict[str, Any], tugas: List[Dict[str, Any]], sj: List[Dict[str, 
         return "jalan"
     if sj:
         diterima = all(sls.stage_of(s) == "delivered" for s in sj)
-        if diterima and dikirim + EPS >= mau:
+        if diterima and (habis or dikirim + EPS >= mau):
             return "selesai"
         if not diterima:
             return "sj"
@@ -55,6 +88,7 @@ def _keadaan(r: Dict[str, Any], tugas: List[Dict[str, Any]], sj: List[Dict[str, 
 
 
 async def banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    from services import kirim_ulang
     orders = list(orders)
     ids = [o["id"] for o in orders]
     if not ids:
@@ -85,26 +119,35 @@ async def banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, A
             id_t = {t["id"] for t in t_r}
             s_r = s_o if satu else [s for s in s_o if s.get("rencana_id") == r["id"] or s.get("task_id") in id_t]
             k_r = [kirim[x] for x in dict.fromkeys(s.get("logistics_id") for s in s_r) if x in kirim]
-            keadaan = "batal" if o.get("status") in ("cancelled", "expired", "rejected") else _keadaan(r, t_r, s_r, k_r)
             jalan_id = {k["id"] for k in k_r if k["status"] in SUDAH_BERANGKAT}
-            mau = sum(b["qty_dasar"] for b in r["baris"])
-            sudah = sum(float(s.get("qty") or 0) for s in s_r if s.get("logistics_id") in jalan_id)
-            bisa_diubah = keadaan not in ("selesai", "batal") and not (jalan_id and sudah + EPS >= mau)   # = `pastikan_belum_berangkat`
+            keluar = {s["id"] for s in s_r if s.get("logistics_id") in jalan_id or sls.stage_of(s) == "delivered"}
+            belum = sisa_baris(o, r, t_r, s_r, keluar) if keluar else r["baris"]
+            mati = o.get("status") in ("cancelled", "expired", "rejected")
+            keadaan = "batal" if mati else _keadaan(r, t_r, s_r, k_r, habis=not belum)
+            bisa_diubah = keadaan not in ("selesai", "batal") and bool(belum)   # = `pastikan_belum_berangkat`
+            tetap = {s["id"] for s in s_r} - kirim_ulang.surat_jalan_ulang(s_r, kirim)      # yang gagal boleh dibawa truk lain
+            sisa = None
+            if keluar and belum and not mati:
+                k_sisa = _keadaan(r, t_r, [s for s in s_r if s["id"] not in keluar], [k for k in k_r if k["id"] not in jalan_id])
+                sisa = {"jumlah": round(sum(b["qty_dasar"] for b in belum), 2), "satuan": belum[0]["satuan_dasar"], "baris": belum,
+                        "keadaan": k_sisa, "keadaan_label": KEADAAN[k_sisa]}
             rows.append({
                 **r, "ke": i, "dari": len(semua), "keadaan": keadaan, "keadaan_label": KEADAAN[keadaan], "kalimat": rk.kalimat(r),
                 "cara_label": rk.CARA[r["cara"]], "kurir_label": rk.sebut_kurir(r),
                 "gudang_mulai": bool(s_r) or any(t["status"] not in ("created", "scheduled")
                                                  or float(t.get("picked_qty") or 0) > EPS for t in t_r),
                 "sudah_berangkat": bool(jalan_id), "bisa_diubah": bisa_diubah,
-                "bisa_dimuat": bisa_diubah and r["cara"] == "kirim" and sum(float(s.get("qty") or 0) for s in s_r) + EPS < mau,
+                "bisa_dimuat": bisa_diubah and r["cara"] == "kirim" and bool(sisa_baris(o, r, t_r, s_r, tetap)),
+                "belum_berangkat": belum, "sisa": sisa,      # sisa = sebagian sudah berangkat, ini yang tertinggal
                 "ada_sisa": keadaan not in ("selesai", "batal"),
                 "jumlah": {"dipesan": round(sum(b["qty_dasar"] for b in r["baris"]), 2),
                            "dicadangkan": round(sum(float(t.get("quantity") or 0) for t in t_r), 2),
                            "diambil": round(sum(float(t.get("picked_qty") or 0) for t in t_r), 2),
                            "dikirim": round(sum(float(s.get("qty") or 0) for s in s_r), 2)},
                 "gudang": [{"id": k, "nama": v} for k, v in {t["warehouse_id"]: t.get("warehouse_name", "") for t in t_r}.items()],
-                "surat_jalan": sorted(({k: x[k] for k in ("id", "shipment_no", "shipment_ids", "qty_text", "qty_rolls", "stage",
-                                                          "stage_label", "logistics_id", "logistics_number", "created_at")}
+                "surat_jalan": sorted(({"berangkat": x["id"] in keluar, **{k: x[k] for k in (
+                    "id", "shipment_no", "shipment_ids", "qty_text", "qty_rolls", "stage", "stage_label", "logistics_id",
+                    "logistics_number", "created_at")}}
                                        for x in (sls.summarize(g) for g in sls.group_docs(s_r))), key=lambda x: x["created_at"]),
                 "pengiriman": k_r, "perjalanan": jalan.get((o["id"], r["id"]), [])})
         out[o["id"]] = rows
@@ -137,9 +180,8 @@ async def pastikan_belum_berangkat(order: Dict[str, Any], rencana_id: str) -> No
     jalan = await _berangkat(sj)
     if not jalan:
         return
-    r = rk.satu(order, rencana_id)
-    mau = sum(b["qty_dasar"] for b in (r or {}).get("baris") or [])
-    if sum(float(s.get("qty") or 0) for s in sj if s.get("logistics_id") in jalan) + EPS >= mau:
+    r = next((x for x in await satu_pesanan(order) if x["id"] == rencana_id), None)
+    if not r or not r["belum_berangkat"]:
         d = next(iter(jalan.values()))
         sudah = "sedang dalam perjalanan" if d["status"] == "in_transit" else "sudah diterima"
         raise rk.galat("SUDAH_BERANGKAT", f"Barangnya {sudah} ({d['number']}), jadi pengirimannya tidak bisa diubah lagi.", 409)

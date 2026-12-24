@@ -102,7 +102,11 @@ TEKS_KURANG = {"identitas_pajak": "identitas pajak", "alamat_pajak": "alamat paj
 FIELD_SUMBER_DOKUMEN = ("doc_kind", "trigger", "shipment_no", "shipment_ids", "credit_note_id", "credit_note_number",
                         "ref_tax_invoice_id", "ref_tax_invoice_number", "journal_entry_ids", "items", "total_amount",
                         "discount_total", "net_subtotal", "dpp", "dpp_nilai_lain", "ppn_rate", "effective_rate",
-                        "ppn_mode", "ppn_amount", "grand_total", "tax_snapshot")
+                        "ppn_mode", "ppn_amount", "grand_total", "tax_snapshot", "nota_ongkir_ids")
+#: G4-A — faktur tersendiri untuk ongkir ber-PPN. Bukan faktur atas barang pesanannya, jadi pembaca yang bertanya "pesanan ini
+#: sudah berfaktur?" memakai saringan `BUKAN_ONGKIR`.
+ONGKIR = "ongkir"
+BUKAN_ONGKIR = {"trigger": {"$ne": ONGKIR}}
 
 
 def kunci_aktif_keluaran(fkt: Dict[str, Any]) -> Dict[str, str]:
@@ -118,6 +122,8 @@ def kunci_aktif_keluaran(fkt: Dict[str, Any]) -> Dict[str, str]:
         out["active_key"] = f"ic:{fkt['interco_pair_id']}"
     elif fkt.get("doc_kind") == "retur" and fkt.get("credit_note_id"):
         out["active_key"] = f"retur:{fkt['credit_note_id']}"
+    elif fkt.get("trigger") == ONGKIR and fkt.get("credit_note_id"):
+        out["active_key"] = f"{ONGKIR}:{fkt['credit_note_id']}"
     elif fkt.get("trigger") == "surat_jalan" and fkt.get("order_id") and fkt.get("shipment_no"):
         out["active_key"] = f"sj:{fkt['order_id']}:{fkt['shipment_no']}"
     elif fkt.get("order_id"):
@@ -263,7 +269,7 @@ async def _load_order_entity_customer(order_id: str):
     return order, entity, customer
 
 
-def _validate_eligibility(order: Dict[str, Any], entity: Dict[str, Any], kode: str, aturan: Dict[str, Any]):
+def _validate_eligibility(order: Dict[str, Any], entity: Dict[str, Any], kode: str, aturan: Dict[str, Any], *, wajib_ppn: bool = True):
     if order.get("status") not in ELIGIBLE_ORDER_STATUSES:
         raise HTTPException(
             status_code=400,
@@ -273,7 +279,7 @@ def _validate_eligibility(order: Dict[str, Any], entity: Dict[str, Any], kode: s
         raise HTTPException(
             status_code=400,
             detail="Entitas non-PKP — Faktur Pajak tidak dapat diterbitkan (pajak tidak wajib untuk entitas ini).")
-    if float(order.get("ppn_amount", 0) or 0) <= 0:
+    if wajib_ppn and float(order.get("ppn_amount", 0) or 0) <= 0:
         raise HTTPException(
             status_code=400,
             detail="Order tanpa PPN — Faktur Pajak hanya untuk transaksi kena pajak.")
@@ -305,7 +311,7 @@ async def _terbitkan(order_id: str, kode_transaksi: Optional[str], faktur_date: 
     kode = (kode_transaksi or default_kode(potret_dokumen(order) or order, customer, aturan)).strip()
     _validate_eligibility(order, entity, kode, aturan)
     existing = await db.tax_invoices.find_one(   # jalan cepat; penjaminnya indeks `uq_fkt_active` (PK-40)
-        {"order_id": order_id, "status": {"$nin": ["batal", "diganti"]}, "doc_kind": {"$ne": "retur"}}, {"_id": 0})
+        {"order_id": order_id, "status": {"$nin": ["batal", "diganti"]}, "doc_kind": {"$ne": "retur"}, **BUKAN_ONGKIR}, {"_id": 0})
     if existing and existing.get("trigger") == "surat_jalan":
         raise HTTPException(status_code=409, detail=PESAN_SUDAH_PER_SJ.format(nomor=existing.get("number", "")))
     if existing:
@@ -328,7 +334,7 @@ async def _terbitkan(order_id: str, kode_transaksi: Optional[str], faktur_date: 
         "order_id": order_id, "order_number": order.get("number", ""),
         "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
         "issued_at": now_iso(), "issued_by": actor_name,
-        **_snapshot_from_order(order, entity, customer),
+        **await _dengan_ongkir(_snapshot_from_order(order, entity, customer), order),
     }
     fkt.update(kunci_aktif_keluaran(fkt))
     try:
@@ -342,6 +348,7 @@ async def _terbitkan(order_id: str, kode_transaksi: Optional[str], faktur_date: 
     from services import doc_refs_service as _refs
     await _refs.safe_link(("tax_invoice", fkt["id"]), ("sales_order", order_id),
                           "parent", note="faktur pajak atas pesanan")
+    await susulkan_ongkir(order_id, actor=actor_name)      # ongkir yang tidak bisa digabung mendapat draf sendiri
     return safe_doc(fkt)
 
 
@@ -425,7 +432,10 @@ async def _ganti(fkt_id: str, reason: Optional[str], kode_transaksi: Optional[st
     aturan = await _aturan_kode(order.get("entity_id"))
     kode = (kode_transaksi or original.get("kode_transaksi")
             or default_kode(potret_dokumen(order) or order, customer, aturan)).strip()
-    _validate_eligibility(order, entity, kode, aturan)
+    _validate_eligibility(order, entity, kode, aturan, wajib_ppn=original.get("trigger") != ONGKIR)
+    potret = _snapshot_from_order(order, entity, customer)
+    if original.get("trigger") not in ("surat_jalan", ONGKIR):
+        potret = await _dengan_ongkir(potret, order, asal=original["id"])
     nsfp_raw = (nsfp or "").strip()
     dup = await _pemakai_nsfp(normalize_nsfp(nsfp_raw), kecuali=(original["id"],))   # NSFP asli boleh dipakai lagi
     if dup:
@@ -455,11 +465,11 @@ async def _ganti(fkt_id: str, reason: Optional[str], kode_transaksi: Optional[st
             "order_id": original["order_id"], "order_number": order.get("number", ""),
             "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
             "issued_at": now_iso(), "issued_by": actor_name,
-            **_snapshot_from_order(order, entity, customer),
+            **potret,
         }
         # TX-T2 — faktur per surat jalan: pengganti memuat angka & rujukan sumber faktur asalnya (dari jurnal surat
         # jalan), bukan angka seluruh pesanan. Faktur per pesanan: perilaku lama (potret pesanan) + penanda asal.
-        if original.get("trigger") == "surat_jalan":
+        if original.get("trigger") in ("surat_jalan", ONGKIR):
             new_fkt.update({k: original[k] for k in FIELD_SUMBER_DOKUMEN if k in original})
         else:
             new_fkt.update({"doc_kind": "faktur", "trigger": "pesanan"})
@@ -572,7 +582,7 @@ async def _faktur_per_pesanan(order_id: str) -> Optional[Dict[str, Any]]:
     """Faktur HIDUP ber-pemicu pesanan (termasuk faktur lama tanpa `trigger`) milik pesanan ini."""
     return await db.tax_invoices.find_one(
         {"order_id": order_id, "status": {"$in": list(STATUS_HIDUP)}, "doc_kind": {"$ne": "retur"},
-         "trigger": {"$ne": "surat_jalan"}}, {"_id": 0, "id": 1, "number": 1})
+         "trigger": {"$nin": ["surat_jalan", ONGKIR]}}, {"_id": 0, "id": 1, "number": 1})
 
 
 async def _dokumen_draf(order: Dict[str, Any], entity: Dict[str, Any], customer: Dict[str, Any], *, trigger: str,
@@ -792,7 +802,7 @@ async def _draf_retur(credit_note: Dict[str, Any], *, actor: str = "system") -> 
         return None, "bukan_pkp"
     terbit = [f async for f in db.tax_invoices.find(
         {"order_id": order["id"], "doc_kind": {"$ne": "retur"}, "status": {"$in": list(STATUS_TERBIT)},
-         "replaced_by_id": None}, {"_id": 0})]
+         "replaced_by_id": None, **BUKAN_ONGKIR}, {"_id": 0})]
     if not terbit:   # ASUMSI spesifikasi: dokumen retur hanya untuk pesanan yang punya faktur terbit
         return None, "tanpa_faktur_terbit"
     jes = await _jurnal_nota(note)
@@ -831,6 +841,99 @@ async def draft_for_credit_note(credit_note: Dict[str, Any], *, actor: str = "sy
     konsultan pajak (ASUMSI spesifikasi: lahir sebagai draf yang diterbitkan orang). → dokumen atau None."""
     doc, _hasil = await _draf_retur(credit_note, actor=actor)
     return doc
+
+
+# ── G4-A — PPN ongkir yang ditagihkan ke pelanggan ──────────────────────────────────────────────────────────────────────
+# Buku sudah mencatat PPN-nya saat ongkir ditagih (jurnal nota). Dokumen pajaknya mengikuti: faktur pesanan yang belum terbit
+# memuatnya sebagai baris "Ongkos kirim"; selain itu ongkir mendapat draf faktur sendiri. Tarifnya milik nota, tidak dihitung ulang.
+async def _nota_ongkir(order_id: str, asal: str = "") -> List[Dict[str, Any]]:
+    """Nota ongkir ber-PPN pesanan ini yang belum dimuat dokumen pajak hidup lain (`asal` = faktur yang sedang diganti)."""
+    from services.credit_note_service import SUMBER_ONGKIR
+    dimuat = {i for i in await db.tax_invoices.distinct("nota_ongkir_ids", {
+        "order_id": order_id, "status": {"$in": list(STATUS_HIDUP)}, "replaced_by_id": None, "id": {"$ne": asal}})}
+    return [n async for n in db.credit_notes.find({"order_id": order_id, "source": SUMBER_ONGKIR, "status": "posted", "ppn_amount": {"$gt": _EPS},
+                                                   "id": {"$nin": sorted(dimuat)}}, {"_id": 0}).sort("created_at", 1)]
+
+
+async def _dengan_ongkir(snap: Dict[str, Any], order: Dict[str, Any], *, asal: str = "") -> Dict[str, Any]:
+    """Potret pesanan + baris "Ongkos kirim" yang tarifnya sama dengan pesanannya."""
+    from services.tax_config_service import round_money
+    potret = snap.get("tax_snapshot") or {}
+    satuan = potret.get("pembulatan_satuan") or "dua_desimal"
+    faktor = int(potret["dpp_pembilang"]) / int(potret["dpp_penyebut"]) if potret.get("dpp_nilai_lain") and int(potret.get("dpp_penyebut") or 0) else 1.0
+    out = {**snap, "items": list(snap["items"])}
+    ids = []
+    for n in await _nota_ongkir(order["id"], asal):
+        net, ppn = float(n["net_amount"]), float(n["ppn_amount"])
+        if abs(net * float(snap["effective_rate"]) / 100 - ppn) > 1:      # tarif PT berubah sejak pesanan dibuat: draf sendiri
+            continue
+        nilai = round(net + ppn, 2) if snap["ppn_mode"] == "included" else net
+        out["items"].append(_baris_ongkir(n, nilai))
+        for k, v in (("total_amount", nilai), ("net_subtotal", nilai), ("dpp", round_money(net * faktor, satuan)), ("ppn_amount", ppn),
+                     ("grand_total", net + ppn)):
+            out[k] = round(out[k] + v, 2)
+        ids.append(n["id"])
+    return {**out, "nota_ongkir_ids": ids} if ids else snap
+
+
+def _baris_ongkir(nota: Dict[str, Any], nilai: float) -> Dict[str, Any]:
+    return {"product_name": nota.get("reason_label") or "Ongkos kirim", "sku": "", "quantity": 1.0, "unit": "", "price": nilai, "subtotal": nilai,
+            "discount_amount": 0.0, "line_total": nilai, "credit_note_id": nota["id"]}
+
+
+async def _draf_ongkir(nota: Dict[str, Any], *, actor: str = "system") -> Tuple[Optional[Dict[str, Any]], str]:
+    """Draf faktur tersendiri untuk satu nota ongkir; `ikut_pesanan` = menunggu faktur pesanannya, yang akan memuatnya."""
+    from services.config_resolver import value_of
+    try:
+        order, entity, customer = await _load_order_entity_customer(nota.get("order_id") or "")
+    except HTTPException:
+        return None, "tanpa_pesanan"
+    if nota["id"] not in {n["id"] for n in await _nota_ongkir(order["id"])}:
+        return None, "ada"
+    layak = _layak_pajak(order, entity)
+    faktur = await db.tax_invoices.find_one({"order_id": order["id"], "status": {"$in": list(STATUS_HIDUP)}, "doc_kind": {"$ne": "retur"},
+                                             **BUKAN_ONGKIR}, {"_id": 0, "id": 1})
+    if layak and not faktur and await value_of(KUNCI_PEMICU, {"entity_id": order.get("entity_id") or ""}) == "pesanan":
+        return None, "ikut_pesanan"
+    if await db.tax_invoices.find_one({"credit_note_id": nota["id"], "status": "batal", "discard_reason": {"$nin": ["", None]}}, {"_id": 0, "id": 1}):
+        return None, "dibuang"
+    jes = [je async for je in db.journal_entries.find({"source_type": "amendment_debit_note", "source_id": nota["id"], "status": {"$ne": "void"}},
+                                                      {"_id": 0, "id": 1, "number": 1, "lines": 1, "date": 1})]
+    ppn_codes, _rev = await _kode_akun(order.get("entity_id") or "")
+    ppn = round(sum(_mutasi(je.get("lines"), ppn_codes) for je in jes), 2)
+    if ppn <= _EPS:
+        return None, "tanpa_ppn" if jes else "belum_berjurnal"
+    net, pajak = float(nota["net_amount"]), nota.get("pajak") or {}
+    extra = {"credit_note_id": nota["id"], "credit_note_number": nota.get("number", ""), "nota_ongkir_ids": [nota["id"]],
+             "journal_entry_ids": [je["id"] for je in jes], "journal_entry_numbers": [je.get("number", "") for je in jes],
+             "items": [_baris_ongkir(nota, net)], "faktur_date": max(str(je.get("date") or "") for je in jes) or now_iso(),
+             **{k: pajak[k] for k in ("dpp", "ppn_rate", "effective_rate", "dpp_nilai_lain", "tax_snapshot") if k in pajak}, "ppn_mode": "excluded"}
+    baru = await _dokumen_draf(order, entity, customer, trigger=ONGKIR, doc_kind="faktur", harga_jual=net, ppn=ppn, extra=extra, actor=actor)
+    doc, dibuat = await _sisip_draf(baru)
+    if dibuat:
+        await _tautkan(doc, (("sales_order", order["id"]), "parent", "draf faktur pajak ongkos kirim pesanan"),
+                       (("credit_note", nota["id"]), "issued_by", "draf faktur pajak dari nota ongkir"))
+    return doc, ("dibuat" if dibuat else "ada")
+
+
+async def susulkan_ongkir(order_id: str, *, actor: str = "system") -> List[str]:
+    """Buat draf faktur untuk nota ongkir pesanan ini yang belum punya dokumen pajak. Gagal di sini tidak menggagalkan tagihan
+    atau fakturnya: `rebuild_drafts` dan job harian membuatnya lagi. → hasil tiap nota."""
+    import logging
+    out = []
+    for n in await _nota_ongkir(order_id):
+        try:
+            out.append((await _draf_ongkir(n, actor=actor))[1])
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("[tax_invoice] draf faktur ongkir %s gagal: %s", n.get("number"), exc)
+            out.append("gagal")
+    return out
+
+
+async def faktur_nota_ongkir(nota_id: str) -> Optional[Dict[str, Any]]:
+    """Dokumen pajak hidup yang memuat nota ongkir ini."""
+    return await db.tax_invoices.find_one({"nota_ongkir_ids": nota_id, "status": {"$in": list(STATUS_HIDUP)}, "replaced_by_id": None},
+                                          {"_id": 0, "id": 1, "number": 1, "status": 1, "trigger": 1})
 
 
 async def issue_draft(fkt_id: str, actor: Dict[str, Any], *, faktur_date: Optional[str] = None,
@@ -923,6 +1026,14 @@ def _periksa_masa(period: str) -> str:
     return p
 
 
+async def _nota_ongkir_berjurnal(saring: Dict[str, Any]):
+    """Nota ongkir ber-PPN yang jurnalnya cocok dengan `saring`."""
+    from services.credit_note_service import SUMBER_ONGKIR
+    ids = await db.journal_entries.distinct("source_id", {**saring, "source_type": "amendment_debit_note", "status": {"$ne": "void"}})
+    async for n in db.credit_notes.find({"id": {"$in": ids}, "source": SUMBER_ONGKIR, "status": "posted", "ppn_amount": {"$gt": _EPS}}, {"_id": 0}):
+        yield n
+
+
 async def rebuild_drafts(entity_id: str, period: str, *, actor: str = "system") -> Dict[str, Any]:
     """TX-T2 — bangun ulang draf masa itu untuk satu PT, idempoten: surat jalan berjurnal pada masa itu (bila pemicu PT
     = `surat_jalan`) dan nota kredit ber-PPN berjurnal pada masa itu. Draf yang dibuang tidak dibuat ulang.
@@ -958,6 +1069,9 @@ async def rebuild_drafts(entity_id: str, period: str, *, actor: str = "system") 
     async for cn in db.credit_notes.find({"entity_id": entity_id, "journal_entry_id": {"$in": jids}}, {"_id": 0}):
         _doc, hasil = await _draf_retur(cn, actor=actor)
         _catat(hasil)
+    async for n in _nota_ongkir_berjurnal({"entity_id": entity_id, "date": {"$gte": awal, "$lte": akhir}}):
+        _doc, hasil = await _draf_ongkir(n, actor=actor)
+        _catat(hasil)
     return {"period": period, "created": created, "skipped": skipped, "reasons": alasan}
 
 
@@ -972,12 +1086,18 @@ def _unit_dokumen(d: Dict[str, Any]) -> Tuple[tuple, Dict[str, Any]]:
             "jenis": "retur", "credit_note_id": d.get("credit_note_id", ""),
             "credit_note_number": d.get("credit_note_number", ""), "order_id": d.get("order_id", ""),
             "order_number": d.get("order_number", "")}
+    if d.get("trigger") == ONGKIR:
+        return _unit_ongkir(d.get("credit_note_id") or d["id"], d.get("credit_note_number", ""), d.get("order_id", ""), d.get("order_number", ""))
     if d.get("trigger") == "surat_jalan":
         return ("sj", d.get("order_id"), d.get("shipment_no")), {
             "jenis": "surat_jalan", "order_id": d.get("order_id", ""), "order_number": d.get("order_number", ""),
             "shipment_no": d.get("shipment_no", "")}
     return ("so", d.get("order_id")), {"jenis": "pesanan", "order_id": d.get("order_id", ""),
                                        "order_number": d.get("order_number", "")}
+
+
+def _unit_ongkir(nota_id: str, nomor: str, order_id: str, order_number: str) -> Tuple[tuple, Dict[str, Any]]:
+    return (ONGKIR, nota_id), {"jenis": ONGKIR, "credit_note_id": nota_id, "credit_note_number": nomor, "order_id": order_id, "order_number": order_number}
 
 
 async def _mode_pesanan(order_id: str, pemicu_pt: str, cache: Dict[str, Any]) -> Dict[str, Any]:
@@ -987,7 +1107,7 @@ async def _mode_pesanan(order_id: str, pemicu_pt: str, cache: Dict[str, Any]) ->
         return cache[order_id]
     o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "number": 1}) or {}
     per_pesanan = await db.tax_invoices.find_one(
-        {"order_id": order_id, "doc_kind": {"$ne": "retur"}, "trigger": {"$ne": "surat_jalan"},
+        {"order_id": order_id, "doc_kind": {"$ne": "retur"}, "trigger": {"$nin": ["surat_jalan", ONGKIR]},
          "status": {"$in": list(STATUS_TERBIT)}}, {"_id": 0, "id": 1})
     per_sj = await db.tax_invoices.find_one({"order_id": order_id, "trigger": "surat_jalan"}, {"_id": 0, "id": 1})
     mode = "so" if per_pesanan else ("sj" if per_sj or pemicu_pt == "surat_jalan" else "so")
@@ -1002,6 +1122,13 @@ async def _unit_jurnal(je: Dict[str, Any], pemicu_pt: str, cache: Dict[str, Any]
     st = str(je.get("source_type") or "")
     base = st[:-len("_reversal")] if st.endswith("_reversal") else st
     sid, ref = str(je.get("source_id") or ""), je.get("ref") or {}
+    if base == "amendment_debit_note":
+        from services.credit_note_service import SUMBER_ONGKIR
+        nota = await db.credit_notes.find_one({"id": sid, "source": SUMBER_ONGKIR}, {"_id": 0, "number": 1, "order_id": 1, "order_number": 1})
+        fkt = await faktur_nota_ongkir(sid) if nota else None
+        # dimuat faktur pesanannya, atau menunggu faktur itu terbit → satuan pesanan; selain itu faktur ongkirnya sendiri
+        if nota and (fkt["trigger"] == ONGKIR if fkt else pemicu_pt != "pesanan" or await _faktur_per_pesanan(nota["order_id"])):
+            return _unit_ongkir(sid, nota.get("number", ""), nota["order_id"], nota.get("order_number", ""))
     if base in ("shipment_revenue", "sales_order", "amendment_debit_note"):
         if base == "shipment_revenue":
             sh = await db.shipments.find_one({"id": sid}, {"_id": 0, "order_id": 1, "shipment_no": 1}) or {}
@@ -1109,7 +1236,7 @@ async def output_reconciliation(entity_id: str, period: str) -> Dict[str, Any]:
         row.update({"gl_ppn": round(s["gl"], 2), "doc_ppn": round(abs(s["doc"]), 2), "amount": round(abs(effect), 2),
                     "effect": effect})
         jenis = s["jenis"]
-        if jenis in ("pesanan", "surat_jalan", "antar_pt"):
+        if jenis in ("pesanan", "surat_jalan", "antar_pt", ONGKIR):
             causes["surat_jalan_tanpa_faktur" if effect > 0 else "faktur_tanpa_jurnal"].append(row)
         elif jenis == "retur":
             causes["retur_tanpa_dokumen" if effect < 0 else "faktur_tanpa_jurnal"].append(row)
@@ -1143,7 +1270,7 @@ async def job_tax_draft_backfill() -> Dict[str, Any]:
     dibuat ulang (sumbernya punya dokumen `batal`)."""
     import logging
     log = logging.getLogger(__name__)
-    hasil: Dict[str, Any] = {"surat_jalan": 0, "retur": 0, "gagal": 0, "diperiksa": 0}
+    hasil: Dict[str, Any] = {"surat_jalan": 0, "retur": 0, "ongkir": 0, "gagal": 0, "diperiksa": 0}
     for eid in await _pt_pemicu("surat_jalan"):
         sids = [je.get("source_id") async for je in db.journal_entries.find(
             {"entity_id": eid, "source_type": "shipment_revenue", "status": {"$ne": "void"}}, {"_id": 0, "source_id": 1})]
@@ -1172,7 +1299,14 @@ async def job_tax_draft_backfill() -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             hasil["gagal"] += 1
             log.warning("[tax_draft_backfill] draf retur nota %s gagal: %s", cn.get("number"), exc)
-    lahir = hasil["surat_jalan"] + hasil["retur"]
+    async for n in _nota_ongkir_berjurnal({}):      # G4-A
+        hasil["diperiksa"] += 1
+        try:
+            hasil["ongkir"] += int((await _draf_ongkir(n))[1] == "dibuat")
+        except Exception as exc:  # noqa: BLE001
+            hasil["gagal"] += 1
+            log.warning("[tax_draft_backfill] draf ongkir %s gagal: %s", n.get("number"), exc)
+    lahir = hasil["surat_jalan"] + hasil["retur"] + hasil["ongkir"]
     detail = f"{lahir} draf faktur pajak dipulihkan dari {hasil['diperiksa']} dokumen"
     if hasil["gagal"]:
         detail += f", {hasil['gagal']} gagal dibuat dan dicoba lagi besok"

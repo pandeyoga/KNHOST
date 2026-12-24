@@ -128,6 +128,7 @@ async def lanjutkan_kirim(doc: Dict[str, Any], actor: Dict[str, Any]) -> Tuple[D
 async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Langkah kirim di bawah klaim `dispatch`; tiap langkah aman diulang dengan id surat jalan di niatnya."""
     from services import atomic_claim as _saga
+    from services.terbit_sj import digantikan_oleh
     task, niat = fresh, fresh[_saga.LOCK]["niat"]
     qty, actor_name, shipment_id = niat["qty"], niat["actor"], niat["shipment_id"]
     langkah = fresh[_saga.LOCK].get("langkah") or {}
@@ -165,7 +166,7 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
             "warehouse_city": task.get("warehouse_city", ""),
             "rencana_id": niat.get("rencana_id") or "", "perjalanan_id": niat.get("perjalanan_id") or "",   # G4-A
             "fulfillment_method": niat.get("fulfillment_method") or "kirim", "rencana_tanggal": niat.get("rencana_tanggal") or "",
-            **({"menggantikan": niat["menggantikan"]} if niat.get("menggantikan") else {}),
+            **await digantikan_oleh(task["id"], res["rolls"]),
             "ship_to": niat["ship_to"],   # alamat tujuan saat berangkat — cetakan tidak ikut berubah bila alamat diganti nanti
             "product_id": task["product_id"], "product_name": task.get("product_name", ""),
             "sku": task.get("sku", ""), "qty": shipped_now, "unit": task.get("unit", "meter"),

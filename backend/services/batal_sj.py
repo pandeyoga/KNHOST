@@ -2,7 +2,7 @@
 
 Surat jalan lama tetap tersimpan sebagai batal beserta alasannya; nomornya tidak dipakai lagi. Barangnya kembali tercatat di
 gudang untuk pesanan yang sama dengan status sebelum dimuat, jadi bisa langsung diterbitkan lagi. Surat jalan pengganti bernomor baru dan saling menyebut
-dengan yang lama (`shipments.batal.pengganti` ↔ `shipments.menggantikan`, `terbit_sj.kiriman_tugas`).
+dengan yang lama (`shipments.batal.pengganti` ↔ `shipments.menggantikan`, `terbit_sj.digantikan_oleh`).
 
 Yang ikut dibalik: roll dan mutasinya, tugas gudang, jurnal penjualan & harga pokok surat jalan itu, uang muka yang sudah
 dipindah ke piutang karenanya, baris tagihan, draf faktur pajak, dan pengiriman logistiknya.
@@ -52,6 +52,10 @@ async def periksa(baris: List[Dict[str, Any]]) -> None:
         raise rk.galat("SUDAH_BERANGKAT", (
             f"{nomor} sudah dalam perjalanan ({jalan['number']}). Bila barangnya dibawa pulang, tandai Gagal kirim dulu, baru batalkan."
             if jalan["status"] == "in_transit" else f"{nomor} sudah diterima toko ({jalan['number']}). Barang yang kembali dicatat sebagai retur."), 409)
+    lanjut = await db.logistics_deliveries.find_one({"id": {"$in": list(lg_ids)}, "digantikan": {"$ne": None}}, {"_id": 0, "digantikan": 1})
+    if lanjut:    # surat jalannya sedang dipindah ke truk berikutnya
+        raise rk.galat("SEDANG_BERANGKAT", f"Truk yang membawa {nomor} sedang diberangkatkan. Tekan Berangkat lagi di perjalanan "
+                                           f"{lanjut['digantikan'].get('perjalanan', '')} sampai selesai.", 409)
     # Server mati di tengah keberangkatan: truknya sudah tercatat berangkat, kirimannya belum. Tuntaskan dulu.
     pj = {s["perjalanan_id"] for s in baris if s.get("perjalanan_id")}
     if pj and await db.perjalanan_kirim.find_one({"id": {"$in": list(pj)}, "status": "berangkat"}, {"_id": 1}) and await db.logistics_deliveries.find_one(
