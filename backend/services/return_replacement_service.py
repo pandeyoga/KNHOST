@@ -245,13 +245,40 @@ async def _apply_credit(ret: Dict[str, Any], so: Dict[str, Any], actor: Dict[str
                 "error": pesan}
 
 
-async def on_replacement_cancelled(so: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """SO pengganti dibatalkan → saldo retur yang dipakai dikembalikan & retur boleh membuat pengganti baru."""
+async def _pakai_saldo(order_id: str) -> List[Dict[str, Any]]:
+    """Pemakaian saldo pelanggan yang masih berlaku dan seluruhnya untuk pesanan ini. Pemakaian yang juga membayar pesanan
+    lain tidak ikut: membatalkannya akan membuka lagi tagihan pesanan lain itu."""
+    return [r async for r in db.store_credit_redemptions.find(
+        {"allocations.order_id": order_id, "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "allocations.order_id": 1})
+        if {a.get("order_id") for a in r.get("allocations") or []} == {order_id}]
+
+
+async def kembalikan_saldo(so: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> None:
+    """G6-C — pesanan pengganti AKAN dibatalkan/kedaluwarsa: saldo retur yang dipakainya dikembalikan dulu, selagi
+    pesanannya masih hidup dan sebelum roll atau statusnya disentuh. Sesudah batal terlambat: uang di pesanan mati menjadi
+    titipan (`uang_muka_pesanan_batal_ke_titipan`), bukan saldo yang bisa dipakai pengganti berikutnya. Gagal → 409,
+    pesanannya tidak jadi dibatalkan dan bisa diulang. Uang selain saldo tidak disentuh. Aman diulang."""
+    from fastapi import HTTPException
     from services import store_credit_service as sc
+    if not so.get("replacement_for_return"):
+        return
+    for red in await _pakai_saldo(so["id"]):
+        try:
+            await sc.reverse_redemption(red["id"], reason=f"SO pengganti {so.get('number', '')} {alasan}", actor=actor)
+        except Exception as exc:  # noqa: BLE001 — satu galat yang bisa dibaca; rinciannya di log
+            d = getattr(exc, "detail", "")
+            if isinstance(d, dict):   # mis. saldo pelanggan sedang dipakai proses lain: jawaban sementara diteruskan
+                raise
+            logger.error("[pengganti retur] saldo pesanan %s gagal dikembalikan: %s", so.get("number") or so["id"], exc)
+            raise HTTPException(status_code=409, detail=(
+                f"Pesanan {so.get('number', '')} belum dibatalkan karena saldo retur yang dipakainya belum bisa "
+                f"dikembalikan. {d or 'Coba lagi; bila tetap gagal, hubungi Finance.'}")) from exc
+
+
+async def on_replacement_cancelled(so: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """SO pengganti SUDAH batal/kedaluwarsa (saldonya sudah dikembalikan `kembalikan_saldo`) → tautannya dilepas dan retur
+    boleh membuat pengganti baru. Aman diulang."""
     rid = (so.get("replacement_for_return") or {}).get("return_id")
-    async for red in db.store_credit_redemptions.find({"allocations.order_id": so["id"], "status": {"$ne": "void"}},
-                                                      {"_id": 0, "id": 1}):
-        await sc.reverse_redemption(red["id"], reason=f"SO pengganti {so.get('number', '')} dibatalkan", actor=actor)
     if rid:
         ret = await db.sales_returns.find_one({"id": rid}, {"_id": 0, "roll_outcomes": 1, "replacement_orders": 1,
                                                             "replaced_roll_ids": 1, "exchange_credit_open": 1,
@@ -265,10 +292,11 @@ async def on_replacement_cancelled(so: Dict[str, Any], actor: Dict[str, Any]) ->
         per_roll: Dict[str, Any] = {}
         if ret.get("roll_outcomes"):   # UAT 23 Okt — roll Tukar Barang kembali menunggu pengganti, saldo tukar pulih
             rep = next((x for x in ret.get("replacement_orders") or [] if x.get("order_id") == so["id"]), {})
+            pulih = 0.0 if await _pakai_saldo(so["id"]) else float(rep.get("credit_applied") or 0)
             obl_rolls = [r for r in (so.get("replacement_for_return") or {}).get("roll_ids") or []] or \
                 [r for x in (so.get("replacement_for_return") or {}).get("obligation") or [] for r in x.get("roll_ids") or []]
             per_roll = {"exchange_pending": True,
-                        "exchange_credit_open": round(float(ret.get("exchange_credit_open") or 0) + float(rep.get("credit_applied") or 0), 2),
+                        "exchange_credit_open": round(float(ret.get("exchange_credit_open") or 0) + pulih, 2),
                         "replaced_roll_ids": [r for r in ret.get("replaced_roll_ids") or [] if r not in set(obl_rolls)]}
         await db.sales_returns.update_one({"id": rid, "replacement_history.order_id": {"$ne": so["id"]}}, {
             "$set": {"replacement_order_id": sisa.get("order_id") or "", "replacement_order_number": sisa.get("order_number") or "",

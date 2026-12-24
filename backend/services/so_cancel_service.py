@@ -237,6 +237,13 @@ async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, requ
     from services import atomic_claim as _saga
     order = await _saga.claim("sales_orders", order_id, "order_cancel",
                               precondition={"status": order["status"]}, actor=actor["name"])
+    if order.get("replacement_for_return"):   # G6-C — saldo retur kembali SEBELUM pesanan mati; gagal = tidak jadi batal
+        from services import return_replacement_service as rpl
+        try:
+            await rpl.kembalikan_saldo(order, "dibatalkan", actor)
+        except Exception:
+            await _saga.release("sales_orders", order_id, order[_saga.LOCK]["token"])
+            raise
     # FIX-3b — (STM-OUT-4) roll SELALU dilepas untuk status non-terminal mana pun, termasuk `draft` (Ganti Roll pada
     # draf dulu meninggalkan roll `reserved` untuk pesanan mati). (FLW-OUT-4) roll yang SUDAH diambil dari rak →
     # "kembalikan ke rak" (bin dikosongkan, antrean Penempatan Rak), bukan langsung tampil di bin asal yang kosong.
@@ -253,6 +260,8 @@ async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, requ
                                {"cancel_reason": reason, "cancelled_by": actor["name"], "cancelled_at": now_iso(),
                                 # penanda eksekusi permintaan ini (bukan jalur batal lain) — dibaca `_execute_and_finalize`
                                 **({"cancel_request_id": request_id} if request_id else {})})
+    if order.get("replacement_for_return"):   # retur langsung boleh membuat pengganti baru
+        await rpl.on_replacement_cancelled(order, actor)
     # S3 (pelatihan 18 Nov) — uang muka yang sudah diterima pesanan ini menjadi TITIPAN pelanggan (tanpa jurnal:
     # sama-sama 2-1400). Dulu tertinggal di pesanan mati: tidak bisa dikembalikan maupun dipakai pesanan lain.
     from services import ar_receipt_service as _ar
@@ -289,9 +298,6 @@ async def execute_cancel(order_id: str, actor: Dict[str, Any], reason: str, requ
                                                 actor_name=actor["name"])
     except Exception as exc:  # noqa: BLE001 — pesanan sudah batal; galat jurnal balik dicatat, tidak menggagalkan
         logger.error("Gagal reversal GL utk order %s: %s", order_id, exc)
-    if order.get("replacement_for_return"):
-        from services import return_replacement_service as rpl
-        await rpl.on_replacement_cancelled(order, actor)
     if order.get("sample_billing") == "paid" and order.get("sample_payment_status") in ("approved", "reapproval_required"):
         # FIX-3b (B2b CUT-6) — sample berbayar yang dibatalkan: status bayar tidak lagi "disetujui"; Finance diberi tahu
         # untuk pengembalian/pembatalan tagihan.
