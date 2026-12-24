@@ -3159,6 +3159,15 @@ Service:     services/cash_count_service.py (`_urutan`, `_majukan_urutan`, `_nai
 Bukan dokumen bisnis; tidak ada pembangun ulang (hilang = semua opname menunggu dinilai basi → tolak lalu hitung ulang).
 ```
 
+### order_work_locks  [kunci bersama satu pesanan: koreksi, batal, faktur, uang masuk, retur, pindai]
+```
+Collection:  order_work_locks   `_id` = id pesanan (satu kunci per pesanan)
+Service:     services/kunci_pesanan.py (`kunci_pesanan`, `dipegang`)
+  _id · token · aksi · sejak · sampai — diperpanjang tiap 15 dtk selama pemiliknya hidup, lepas sendiri 60 dtk sesudah
+  servernya mati; penunggu menunggu 8 dtk lalu 409 sementara. Bukan `saga_lock` (tidak tampil di Kunci Saga).
+Bukan dokumen bisnis.
+```
+
 ### petty_float_locks  [Kas & Bank 3, C2 — kunci isi ulang dana tetap per rekening kas kecil]
 ```
 Collection:  petty_float_locks  `_id` = id rekening kas kecil (satu kunci per rekening)
