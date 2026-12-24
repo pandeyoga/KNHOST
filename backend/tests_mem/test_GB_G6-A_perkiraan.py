@@ -101,6 +101,8 @@ async def test_divisi_memundurkan_perkiraan_sales_diberi_tahu_sebabnya(klien, db
     # sebelumnya 42 hari, desain mundur 5 hari → 47 hari, lewat 4 hari dari yang dibutuhkan pelanggan
     assert (j["tanggal"], j["lewat_hari"], j["terlambat"]) == (hari(47), 4, True)
     assert j["barang"][0]["tahap"][0]["terlambat"] and not j["barang"][0]["tahap"][1]["terlambat"]
+    r = (await klien.get("/api/special-orders", headers=d["h_sales"], params={"terlambat": True})).json()   # kartu Terlambat di daftar
+    assert [x["id"] for x in r["items"]] == [od["id"]] and r["terlambat"] == 1
     n = await _notif(db, d, od["id"])
     assert len(n) == 1 and "Desain mundur dari" in n[0]["body"] and "desainer sakit" in n[0]["body"], n
     # Labdip mundur tetapi jalurnya masih lebih cepat → perkiraan pesanan tetap, sales tidak diganggu
