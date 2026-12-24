@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Truck, Plus, Search, RefreshCw, AlertTriangle, LayoutDashboard, ListOrdered, Bus, ListChecks } from "lucide-react";
+import { Truck, Plus, Search, RefreshCw, AlertTriangle, LayoutDashboard, ListOrdered, Bus, ListChecks, CalendarDays, Route, Building2, Coins } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import PageTabs from "../../components/PageTabs";
 import { PageHeader } from "../../components/ListPageParts";
@@ -17,6 +17,10 @@ import HistoryPanel from "./HistoryPanel";
 import FleetPanel from "./FleetPanel";
 import { can, categoryOf } from "../../config/roles";
 import TripPlannerPanel from "./TripPlannerPanel";
+import RencanaKirimPanel from "./rencana/RencanaKirimPanel";   // G4-A
+import PerjalananPanel from "./rencana/PerjalananPanel";
+import EkspedisiPanel from "./rencana/EkspedisiPanel";
+import OngkirPanel from "./rencana/OngkirPanel";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 
 // FB-02 — Modul Logistik: Dasbor (aksi cepat + visual) · Daftar · Armada · Picking & Trip.
@@ -28,8 +32,12 @@ const TERMINAL = ["delivered", "completed", "failed"];
 const FILTERS = ["", "prepared", "loaded", "in_transit", "delivered", "completed", "failed", HISTORY];
 const TABS = [
   { id: "dashboard", label: "Dasbor", icon: LayoutDashboard },
+  { id: "rencana", label: "Rencana kirim", icon: CalendarDays, kantor: true },
+  { id: "perjalanan", label: "Perjalanan", icon: Route, kantor: true },
   { id: "list", label: "Daftar pengiriman", icon: ListOrdered },
-  { id: "fleet", label: "Armada", icon: Bus },
+  { id: "fleet", label: "Armada", icon: Bus, kantor: true },
+  { id: "ongkir", label: "Ongkir", icon: Coins, kantor: true },
+  { id: "ekspedisi", label: "Ekspedisi", icon: Building2, kantor: true },
   { id: "trip", label: "Picking & Trip", icon: ListChecks, manageOnly: true },
 ];
 
@@ -143,7 +151,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
 
       {/* L-01 — dulu pil hitam buatan sendiri; kini PageTabs baku (testid lama dipertahankan). */}
       <PageTabs testId="logistics-tabs" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"
-        tabs={TABS.filter((t) => (!isDriver || t.id !== "fleet") && (!t.manageOnly || canManage))
+        tabs={TABS.filter((t) => (!isDriver || !t.kantor) && (!t.manageOnly || canManage))
           .map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `logistics-tab-${t.id}` }))} />
 
       {readOnly && (
@@ -155,6 +163,10 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
           onOpen={setOpenId} onCreate={openCreate} onGotoList={gotoList} onGotoFleet={() => setTab("fleet")} />
       )}
       {tab === "fleet" && <FleetPanel params={params} canManage={canManage} onOpen={setOpenId} refreshKey={tick} />}
+      {tab === "rencana" && <RencanaKirimPanel params={params} canManage={canManage} />}
+      {tab === "perjalanan" && <PerjalananPanel currentUser={currentUser} canManage={canManage} canUpdate={canUpdate} />}
+      {tab === "ongkir" && <OngkirPanel currentUser={currentUser} params={params} />}
+      {tab === "ekspedisi" && <EkspedisiPanel canManage={canManage} />}
       {tab === "trip" && canManage && <TripPlannerPanel params={params} />}
 
       {tab === "list" && (<>
