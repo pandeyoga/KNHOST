@@ -105,6 +105,18 @@ async def test_daftar_hanya_kota_lalu_ambil_sendiri_sampai_diverifikasi(klien, d
     assert r.status_code == 200, r.text
 
 
+async def test_pemilih_toko_membawa_wilayah_supaya_kota_tidak_diminta_lagi(klien, db, uji):
+    """Alamat pertama diisi di langkah kirim: kotanya sudah diketahui sejak pendaftaran, jadi formnya terisi sendiri."""
+    r = await klien.post("/api/customers", headers=uji["h1"], json=_toko("Toko Bawa Wilayah"))
+    assert r.status_code == 200, r.text
+    asal = await _baca(db, r.json()["id"])
+    r = await klien.get("/api/customer-picker", headers=uji["h1"], params={"q": "Toko Bawa Wilayah"})
+    baris = next(x for x in r.json()["items"] if x["id"] == asal["id"])
+    assert baris["bisa_pilih"] and asal["city_code"]
+    for kunci in ("country_code", "province", "province_code", "city", "city_code"):
+        assert baris[kunci] == asal[kunci], kunci
+
+
 async def test_kota_wajib_di_form_dan_impor(klien, db, uji):
     d = _kode(await klien.post("/api/customers", headers=uji["h1"], json=_toko("Toko Tanpa Kota", city="")), "KOTA_WAJIB", 400)
     assert d["message"] == "Pilih kota toko lebih dulu. Alamat lengkapnya boleh menyusul."
