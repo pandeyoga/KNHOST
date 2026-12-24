@@ -30,7 +30,7 @@ nav{display:flex;gap:4px;overflow-x:auto;margin-top:6px}nav a{flex:none;display:
 h2{font-size:17px;margin:18px 0 10px;scroll-margin-top:120px}
 .rak{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-items:start}
 article{background:#fff;border:1px solid #e5e5ea;border-radius:10px;overflow:hidden}
-.foto{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#e5e5ea}
+.foto{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#e5e5ea;height:auto}
 .isi{padding:12px 14px 6px}h3{font-size:16px;margin:0;overflow-wrap:anywhere}.spek,.ilus{font-size:13px;color:#6b6b73;margin:2px 0 0}
 .harga{margin:6px 0 0;font-weight:600}
 ul{list-style:none;margin:8px 0 0;padding:0}li{border-top:1px solid #ededf0}
