@@ -38,15 +38,19 @@ function uniq(arr) { return [...new Set(arr.filter(Boolean))].sort(); }
 /** EPIC5 — facet rail Discover: Kategori/Grade/Warna/Harga/Ketersediaan/Entitas + sort. */
 export function FacetRail({ products = [], facets, setFacets, selectedEntity = "all", entityName, loading = false }) {
   const [showAll, setShowAll] = useState(false);
-  const opts = useMemo(() => ({
-    categories: uniq(products.map((p) => p.category)),
-    grades: uniq(products.map((p) => p.grade)),
-    colors: uniq(products.map((p) => p.color)),
-    colorHex: products.reduce((m, p) => { if (p.color && !m[p.color]) m[p.color] = hexBarang(p); return m; }, {}),
-    designCodes: uniq(products.map((p) => p.design_code)),
-    patternCats: uniq(products.map((p) => p.pattern_category_name)),
-    designCats: uniq(products.map((p) => p.design_category_name)),
-  }), [products]);
+  const opts = useMemo(() => {
+    const colorHex = products.reduce((m, p) => { if (p.color && !m[p.color]) m[p.color] = hexBarang(p); return m; }, {});
+    return {
+      categories: uniq(products.map((p) => p.category)),
+      grades: uniq(products.map((p) => p.grade)),
+      // Warna yang sudah dikenal didahulukan; nomor warna pemasok ("01", "02") menyusul.
+      colors: uniq(products.map((p) => p.color)).sort((a, b) => Number(!colorHex[a]) - Number(!colorHex[b])),
+      colorHex,
+      designCodes: uniq(products.map((p) => p.design_code)),
+      patternCats: uniq(products.map((p) => p.pattern_category_name)),
+      designCats: uniq(products.map((p) => p.design_category_name)),
+    };
+  }, [products]);
 
   const toggle = (key, val) => setFacets((f) => {
     const set = new Set(f[key]);

@@ -65,6 +65,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const chooseSampleKind = (k) => { setSampleKind(k); if (selected) setQty(sampleLimit(selected, k).max_qty); };
   const isSample = kind === "sample";
   const dariDatang = !blocked && !isSample && bisaPesanDatang(stok, (Number(qty) || 0) * factor);   // G5-B — lihat ProductQuickView
+  const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
   const pesanDatang = () => { onAdd(selected, qty, unit); onClose(); };
   const chooseKind = (k) => { setKind(k); setMode("qty"); if (k === "sample" && selected) { setQty(sampleLimit(selected, sampleKind).max_qty); setUnit(selected.base_unit || "meter"); } else setQty(1); };
 
@@ -195,7 +196,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               className="primary-button w-full justify-center py-3 text-[14px]"
               onClick={() => {
                 if (blocked || (avail <= 0 && !dariDatang)) return;
-                if (avail > 0 && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+                if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
                 else { onAdd(selected, qty, unit); onClose(); }
               }}>
               <ShoppingBag size={16} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual"

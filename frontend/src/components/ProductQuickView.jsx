@@ -100,6 +100,8 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   // G5-B (S11) — stok kurang tetapi ada kedatangan yang belum terikat: pesan jumlah penuh, kekurangannya menjadi "Menunggu
   // barang" (jalur Pending yang sama di checkout). Sample dipotong dari roll yang ada, jadi tidak lewat jalur ini.
   const dariDatang = !blocked && !isSampleKind && bisaPesanDatang(stok, qty);
+  // Genapkan roll hanya masuk akal bila PT penjual sendiri punya stok; stok PT lain dipenuhi lewat pesanan (Pending/antar-PT).
+  const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
   const pesanDatang = () => { onAdd(selected, qty, baseUnit); onClose(); };
   const chooseVariant = v => { setSelectedId(v?.id || null); setMode("qty"); setShowReconcile(false); setShowLabel(false); };
 
@@ -129,10 +131,10 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               <p data-testid="quickview-base-price" className={`text-fs-20 font-semibold tabular-nums ${special && special.price != null && Number(special.price) !== Number(selected?.price || 0) ? "text-kn-action" : "text-kn-text"}`}>
                 {selected ? formatCurrency(unitPrice) : "–"}{selected && <span className="text-fs-12 font-normal text-kn-text-2"> per {baseUnit}</span>}
               </p>
-              {selected && <StokSales key={selected.id} stok={stok} testId="quickview-stok" onPesanDatang={dariDatang ? pesanDatang : undefined} />}
               {selected?.id && <SalesStockSummary productId={selected.id} entityId={entityId} hanyaBs />}
             </div>
           </div>
+          {selected && <StokSales key={selected.id} stok={stok} testId="quickview-stok" onPesanDatang={dariDatang ? pesanDatang : undefined} />}
 
           {/* Pemilih varian — M0: dua sumbu terpisah (Warna + Grade) */}
           {axisMode ? (
@@ -290,7 +292,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               ) : (
                 <button data-testid="quickview-add-button" className="primary-button flex-1 justify-center py-2.5" disabled={(avail <= 0 && !dariDatang) || blocked} onClick={() => {
                   if (blocked || (avail <= 0 && !dariDatang)) return;
-                  if (avail > 0 && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+                  if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
                   else { onAdd(selected, qty, baseUnit); onClose(); }
                 }}>
                   <ShoppingBag size={15} /> {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual" : avail > 0 ? "Tambah ke Keranjang" : dariDatang ? "Pesan dari yang akan datang" : "Stok Habis"}

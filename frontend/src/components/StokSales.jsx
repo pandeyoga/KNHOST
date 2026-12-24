@@ -12,7 +12,7 @@ import axios, { API } from "../services/apiClient";
 import Button from "./Button";
 import ErrorNotice from "./ErrorNotice";
 import ResponsiveTable from "./ResponsiveTable";
-import { formatDate, formatQty, todayWib } from "../utils/formatters";
+import { formatDateShort, formatQty, todayWib } from "../utils/formatters";
 
 const SUMBER = { po: "Pesanan pembelian", transfer: "Pindah gudang", interco: "Dari PT lain", makloon: "Hasil makloon" };
 
@@ -20,8 +20,8 @@ const SUMBER = { po: "Pesanan pembelian", transfer: "Pindah gudang", interco: "D
  *  tidak ditulis seolah masih akan ditepati. */
 export function teksPerkiraan(tanggal, kasar = false) {
   if (!tanggal) return "tanggal belum ada";
-  if (tanggal < todayWib()) return `terlambat dari ${formatDate(tanggal)}`;
-  return kasar ? `kira-kira ${formatDate(tanggal)}` : formatDate(tanggal);
+  if (tanggal < todayWib()) return `terlambat dari ${formatDateShort(tanggal)}`;
+  return kasar ? `kira-kira ${formatDateShort(tanggal)}` : formatDateShort(tanggal);
 }
 
 /** Muat tiga angka satu barang. Barang gabungan (`merged_members`: grade/asal disembunyikan dari sales) dijumlah server. */
@@ -107,19 +107,19 @@ export default function StokSales({ stok, rincian = false, onPesanDatang, testId
             { key: "nama", header: "Kota", mobile: "title", render: (r) => (r.dipilih ? <b>{r.nama}</b> : r.nama) },
             { key: "tersedia", header: "Tersedia", align: "right", mobile: "amount", render: (r) => q(r.tersedia) },
             { key: "dipesan", header: "Dipesan", align: "right", render: (r) => q(r.dipesan) },
-            { key: "akan_datang", header: "Akan datang bebas", align: "right", render: (r) => q(r.akan_datang) },
-            { key: "perkiraan", header: "Perkiraan", render: (r) => (r.akan_datang > 0 ? teksPerkiraan(r.perkiraan) : "–") },
+            { key: "akan_datang", header: "Akan datang", align: "right", render: (r) => q(r.akan_datang) },
+            { key: "perkiraan", header: "Perkiraan", wrap: true, render: (r) => (r.akan_datang > 0 ? teksPerkiraan(r.perkiraan) : "–") },
           ]} />
       )}
       {buka && kedatangan.length > 0 && (
         <ResponsiveTable testId={`${testId}-kedatangan`} rows={kedatangan.map((k, i) => ({ ...k, kunci: `${k.nomor}-${i}` }))} rowKey="kunci" what="kedatangan"
           columns={[
-            { key: "nomor", header: "Kedatangan", mobile: "title", render: (r) => r.nomor || SUMBER[r.sumber] || r.keterangan },
-            { key: "sumber", header: "Dari", mobile: "subtitle", render: (r) => SUMBER[r.sumber] || r.keterangan },
-            { key: "nama_kota", header: "Kota" },
-            { key: "perkiraan", header: "Perkiraan", render: (r) => teksPerkiraan(r.perkiraan, r.perkiraan_kasar) },
-            { key: "qty_terikat", header: "Untuk pesanan", align: "right", render: (r) => q(r.qty_terikat) },
+            { key: "nomor", header: "Kedatangan", mobile: "title", render: (r) => (
+              <span className="block">{r.nomor || r.keterangan}
+                <span className="block text-fs-12 font-normal text-kn-text-2">{[SUMBER[r.sumber] || r.keterangan, r.nama_kota].join(", ")}</span></span>) },
+            { key: "perkiraan", header: "Perkiraan", wrap: true, lebar: 130, render: (r) => teksPerkiraan(r.perkiraan, r.perkiraan_kasar) },
             { key: "qty_bebas", header: "Masih bebas", align: "right", mobile: "amount", render: (r) => <b>{q(r.qty_bebas)}</b> },
+            { key: "qty_terikat", header: "Untuk pesanan", align: "right", render: (r) => q(r.qty_terikat) },
           ]} />
       )}
     </section>

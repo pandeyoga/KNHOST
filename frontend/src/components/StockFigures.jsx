@@ -99,14 +99,15 @@ function FigureLine({ kind, fig, unit, label, big, testId }) {
   const Icon = kind === "local" ? MapPin : Globe2;
   const state = fig?.state || stateOf(fig?.qty);
   return (
-    // Kartu HP sempit: bila label dan angka tidak muat sebaris, angkanya turun ke baris sendiri — tidak pernah terpotong.
+    // Kartu HP sempit: bila label dan angka tidak muat sebaris, angkanya turun ke baris sendiri. `grid-cols-1` di wadahnya
+    // menahan lebar baris selebar kartu, jadi tidak pernah terpotong.
     <div className="flex flex-wrap items-baseline justify-between gap-x-2" data-testid={testId}>
       <span className={`inline-flex min-w-0 max-w-full items-center gap-1 ${big ? "text-[14px]" : "text-[12px]"} text-[#6B6B73]`}
         title={FIGURE_HINTS[kind]}>
         <Icon size={big ? 14 : 12} className="shrink-0" aria-hidden="true" />
         <span className="truncate">{label}</span>
       </span>
-      <span className={`ml-auto min-w-0 max-w-full text-right ${big ? "text-[16px]" : "text-[13px]"} ${kind === "local" ? STATE_CLS[state] : "text-[#1C1C1E]"}`}>
+      <span className={`ml-auto min-w-0 max-w-full text-right [&>span>span:last-child]:whitespace-nowrap ${big ? "text-[16px]" : "text-[13px]"} ${kind === "local" ? STATE_CLS[state] : "text-[#1C1C1E]"}`}>
         {fig ? <QtyDual rolls={fig.rolls ?? null} measure={fig.qty ?? 0} unit={unit} testId={testId ? `${testId}-qty` : ""} />
           : <span className="text-[#6B6B73]">—</span>}
       </span>
@@ -143,12 +144,12 @@ export default function StockFigures({
     <>
       {ids.length > 0 ? (
         <button type="button" data-testid={testId}
-          className={`grid w-full gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 text-left hover:border-[#0058CC] ${big ? "min-h-[48px]" : ""} ${className}`}
+          className={`grid w-full grid-cols-1 gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 text-left hover:border-[#0058CC] ${big ? "min-h-[48px]" : ""} ${className}`}
           aria-label={`${title}: lihat rincian stok`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
           {body}
         </button>
       ) : (
-        <div data-testid={testId} className={`grid gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 ${className}`}>{body}</div>
+        <div data-testid={testId} className={`grid grid-cols-1 gap-0.5 rounded-lg border border-[#E5E5EA] bg-white px-2.5 py-1.5 ${className}`}>{body}</div>
       )}
       {open && (
         // Klik di dalam pop-up tidak boleh merambat ke baris/kartu induk (mis. baris papan stok yang bisa dibuka-tutup).
