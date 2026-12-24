@@ -39,13 +39,11 @@ export function MappingEditDialog({ row, entityId, scopeLabel, onClose, onSaved 
     <FormModal open onClose={onClose} size="md" title={`Akun untuk ${row.label}`} subtitle={`Berlaku untuk ${scopeLabel}`} testId="glmap-edit-modal"
       busy={busy} error={err}
       footer={({ tutup }) => (
-        <>
+        <div className="kn-modal-actions">
           {canReset ? <Button testId="glmap-edit-reset" disabled={busy || reason.trim().length < 5} onClick={reset}>{entityId ? "Ikuti semua PT" : "Kembali ke bawaan"}</Button> : null}
-          <span className="ml-auto flex gap-2">
-            <Button testId="glmap-edit-cancel" disabled={busy} onClick={tutup}>Batal</Button>
-            <Button jenis="utama" testId="glmap-edit-save" sibuk={busy} disabled={!code || reason.trim().length < 5} onClick={save}>Simpan</Button>
-          </span>
-        </>
+          <Button testId="glmap-edit-cancel" disabled={busy} onClick={tutup}>Batal</Button>
+          <Button jenis="utama" testId="glmap-edit-save" sibuk={busy} disabled={!code || reason.trim().length < 5} onClick={save}>Simpan</Button>
+        </div>
       )}>
       <div className="grid gap-3">
         <label className="grid gap-1"><span className="form-label">Akun <span className="text-kn-danger-text">*</span></span>

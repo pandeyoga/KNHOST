@@ -192,7 +192,7 @@ export default function AttendanceSetupView({ currentUser, selectedEntity, only 
   const buka = items.find((r) => r.id === bukaId);
   const semuaPt = !selectedEntity || selectedEntity === "all";
   const kolom = [
-    { key: "name", header: "Nama", mobile: "title", render: (r) => <span className="font-semibold">{r.name}</span> },
+    { key: "name", header: "Nama", mobile: "title", wrap: true, render: (r) => <span className="font-semibold">{r.name}</span> },
     ...(semuaPt ? [{ key: "entity_id", header: "PT", mobile: "field", render: (r) => <EntityBadge entityId={r.entity_id} /> }] : []),
     ...KOLOM[tab],
     { key: "status", header: "Status", mobile: "badge", render: (r) => <Status r={r} /> },
@@ -201,7 +201,8 @@ export default function AttendanceSetupView({ currentUser, selectedEntity, only 
     <>
       <Button kecil={!di} icon={Pencil} testId={`setup-edit-${r.id}${di}`} onClick={() => openEdit(r)}>Ubah</Button>
       {tab === "device" && <Button kecil={!di} icon={KeyRound} testId={`device-rotate-${r.id}${di}`} onClick={() => setRotate(r)}>{r.device_token_hint ? "Ganti kunci" : "Buat kunci"}</Button>}
-      {aktif(r) && <Button jenis={di ? "bahaya" : "teks"} kecil={!di} icon={Power} testId={`setup-deactivate-${r.id}${di}`} onClick={() => setDeactivate(r)}>Nonaktifkan</Button>}
+      {/* Mesin absen: kolomnya banyak, jadi Nonaktifkan cukup di rincian. */}
+      {aktif(r) && (di || tab !== "device") && <Button jenis={di ? "bahaya" : "teks"} kecil={!di} icon={Power} testId={`setup-deactivate-${r.id}${di}`} onClick={() => setDeactivate(r)}>Nonaktifkan</Button>}
     </>
   );
 
@@ -296,7 +297,7 @@ export default function AttendanceSetupView({ currentUser, selectedEntity, only 
       {/* KP-T8 — kunci tampil sekali (server hanya menyimpan sidik jarinya). */}
       <FormModal open={!!shownToken} onClose={() => setShownToken(null)} testId="device-token-modal" size="sm" dirty={false}
         title="Kunci mesin absen" subtitle={shownToken?.name || ""}
-        footer={<Button jenis="utama" testId="device-token-done" onClick={() => setShownToken(null)}>Selesai</Button>}>
+        footer={<div className="kn-modal-actions"><Button jenis="utama" testId="device-token-done" onClick={() => setShownToken(null)}>Selesai</Button></div>}>
         <div className="grid gap-3">
           <p className="cfg-pita"><AlertTriangle size={14} className="shrink-0 text-kn-warning-text" aria-hidden="true" /><b>Kunci hanya ditampilkan sekali. Simpan sekarang.</b></p>
           <code data-testid="device-token-value" className="block break-all rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-13 text-kn-text">{shownToken?.token}</code>

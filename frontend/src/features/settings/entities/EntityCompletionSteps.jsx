@@ -102,18 +102,20 @@ export default function EntityCompletionSteps({ entityId, data, loading = false,
         <ol className="grid gap-1.5" data-testid={`${testId}-list`}>
           {items.map((it, idx) => (
             <li key={it.key} data-testid={`${testId}-item-${it.key}`} data-ready={it.ready ? "ya" : "tidak"}
-                className={`flex flex-wrap items-start gap-2 rounded-md border px-3 py-2 ${
+                className={`flex flex-wrap items-start gap-2 rounded-md border py-2 pl-[58px] pr-3 ${
                   it.ready ? "border-kn-divider bg-white" : "border-kn-danger-soft bg-kn-danger-soft"}`}>
-              <span className="w-6 shrink-0 text-right text-fs-12 font-bold tabular-nums text-kn-text-2">{idx + 1}.</span>
-              {it.ready
-                ? <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-kn-success-text" aria-label="Siap" />
-                : <XCircle size={14} className="mt-0.5 shrink-0 text-kn-danger-text" aria-label="Belum siap" />}
               <div className="min-w-0 flex-1">
                 {/* G7-L6 — tombol Lengkapi hanya di baris yang belum; baris yang sudah siap dibuka lewat namanya. */}
-                {it.ready && it.view ? (
-                  <button type="button" className="text-left text-fs-13 font-bold text-kn-text hover:underline"
-                          title="Buka layarnya" data-testid={`${testId}-buka-${it.key}`} onClick={() => open(it)}>{it.label}</button>
-                ) : <p className="text-fs-13 font-bold text-kn-text">{it.label}</p>}
+                <div className="-ml-[46px] flex items-center gap-2">
+                  <span className="w-6 shrink-0 text-right text-fs-12 font-bold tabular-nums text-kn-text-2">{idx + 1}.</span>
+                  {it.ready
+                    ? <CheckCircle2 size={14} className="shrink-0 text-kn-success-text" aria-label="Siap" />
+                    : <XCircle size={14} className="shrink-0 text-kn-danger-text" aria-label="Belum siap" />}
+                  {it.ready && it.view ? (
+                    <button type="button" className="cfg-link-btn text-left"
+                            title="Buka layarnya" data-testid={`${testId}-buka-${it.key}`} onClick={() => open(it)}>{it.label}</button>
+                  ) : <p className="text-fs-13 font-bold text-kn-text">{it.label}</p>}
+                </div>
                 <p className="text-fs-12 text-kn-text" data-testid={`${testId}-detail-${it.key}`}>{it.detail}</p>
                 {!it.ready && it.how_to && (
                   <p className="text-fs-12 text-kn-text-2" data-testid={`${testId}-howto-${it.key}`}>{it.how_to}</p>

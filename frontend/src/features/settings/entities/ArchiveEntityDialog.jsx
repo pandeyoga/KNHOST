@@ -12,9 +12,11 @@
  * + tiga nomor; saldo per jenis dalam rupiah berpemisah ribuan).
  */
 import { useEffect, useState } from "react";
-import { AlertTriangle, Archive, Loader2, X, Users, FileText, Wallet, CalendarClock, CheckCircle2, XCircle,
+import { AlertTriangle, Archive, Users, FileText, Wallet, CalendarClock, CheckCircle2, XCircle,
   UserCheck } from "lucide-react";
 
+import Button from "../../../components/Button";
+import FormModal from "../../../components/FormModal";
 import { getDeactivationImpact, archiveEntity, errText, errBlockers } from "./entityApi";
 import { formatCurrency } from "../../../utils/formatters";
 
@@ -22,10 +24,10 @@ const ICONS = { pengguna: Users, dokumen: FileText, saldo: Wallet, karyawan: Use
 
 /** KP-T2 — rincian baris yang belum beres dari data terstruktur (jumlah + contoh; nominal berpemisah ribuan). */
 function CheckDetail({ check, impact }) {
-  if (check.ok) return <p className="text-fs-12 text-kn-text-2">{check.detail}</p>;
+  if (check.ok) return <p className="text-fs-13 text-kn-text-2">{check.detail}</p>;
   if (check.key === "dokumen" && (impact?.open_documents || []).length) {
     return (
-      <ul className="grid gap-0.5 text-fs-12 text-kn-text" data-testid="entity-archive-check-docs">
+      <ul className="grid gap-0.5 text-fs-13 text-kn-text" data-testid="entity-archive-check-docs">
         {impact.open_documents.map((d) => (
           <li key={d.collection}>
             {d.label}: <b className="tabular-nums">{d.count}</b>
@@ -37,7 +39,7 @@ function CheckDetail({ check, impact }) {
   }
   if (check.key === "saldo" && (impact?.balances || []).length) {
     return (
-      <ul className="grid gap-0.5 text-fs-12 text-kn-text" data-testid="entity-archive-check-balances">
+      <ul className="grid gap-0.5 text-fs-13 text-kn-text" data-testid="entity-archive-check-balances">
         {impact.balances.map((b) => (
           <li key={b.key} className="flex justify-between gap-2" data-testid={`entity-archive-balance-${b.key}`}>
             <span>{b.label}</span>
@@ -47,7 +49,7 @@ function CheckDetail({ check, impact }) {
       </ul>
     );
   }
-  return <p className="text-fs-12 text-kn-text">{check.detail}</p>;
+  return <p className="text-fs-13 text-kn-text">{check.detail}</p>;
 }
 
 export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
@@ -82,11 +84,11 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
       const res = await archiveEntity(entity.id, { reason, force });
       onDone?.(
         `“${entity.legal_name || entity.short_name}” diarsipkan. ` +
-        `${res.sessions_revoked || 0} sesi pengguna dicabut — badan usaha ini tidak bisa ` +
+        `${res.sessions_revoked || 0} sesi pengguna dicabut. PT ini tidak bisa ` +
         "lagi menerima transaksi baru, tetapi datanya tetap bisa dibaca."
       );
     } catch (e) {
-      setError(errText(e, "Gagal mengarsipkan badan usaha."));
+      setError(errText(e, "Gagal mengarsipkan PT."));
       setBlockers(errBlockers(e));
     } finally {
       setBusy(false);
@@ -96,27 +98,19 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
   const clean = impact?.can_archive;
 
   return (
-    <div className="modal-overlay" data-testid="entity-archive-dialog"
-         onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-      <div className="modal-card" style={{ maxWidth: 640, width: "94vw" }}>
-        <div className="flex items-start gap-2 border-b border-kn-divider px-4 py-3">
-          <Archive size={16} className="mt-0.5 text-kn-warning-text" />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-fs-14 font-bold">
-              Arsipkan “{entity.legal_name || entity.short_name}”?
-            </h3>
-            <p className="text-fs-13 text-kn-text-2">
-              Badan usaha yang diarsipkan <b>tidak bisa lagi menerima transaksi baru</b>.
-              Data lamanya tetap tersimpan dan bisa dibaca, jadi ini bukan penghapusan.
-            </p>
-          </div>
-          <button type="button" className="icon-button" aria-label="Tutup"
-                  data-testid="entity-archive-close" onClick={onClose}>
-            <X size={14} />
-          </button>
+    <FormModal open onClose={onClose} busy={busy} error={error} testId="entity-archive-dialog" icon={Archive}
+      title={`Arsipkan “${entity.legal_name || entity.short_name}”?`}
+      subtitle="PT yang diarsipkan tidak bisa menerima transaksi baru. Data lamanya tetap tersimpan dan bisa dibaca, jadi ini bukan penghapusan."
+      footer={({ tutup }) => (
+        <div className="kn-modal-actions">
+          <Button testId="entity-archive-cancel" disabled={busy} onClick={tutup}>Batal</Button>
+          <Button jenis="bahaya" icon={Archive} sibuk={busy} testId="entity-archive-submit"
+            disabled={loading || (!clean && (!force || !reason.trim()))} onClick={submit}>
+            {clean ? "Arsipkan" : "Arsipkan (paksa)"}
+          </Button>
         </div>
-
-        <div className="space-y-3 p-4">
+      )}>
+        <div className="space-y-3">
           {loading ? (
             <div className="grid gap-2" data-testid="entity-archive-loading">
               {[0, 1, 2].map((i) => (
@@ -132,8 +126,8 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
                 }`}
               >
                 <p className="flex items-center gap-1.5 text-fs-13 font-bold text-kn-text">
-                  {clean ? "Aman diarsipkan — tidak ada yang tertinggal."
-                         : "Belum bisa diarsipkan — masih ada yang belum beres (lihat daftar di bawah)."}
+                  {clean ? "Aman diarsipkan, tidak ada yang tertinggal."
+                         : "Belum bisa diarsipkan. Masih ada yang belum beres, lihat daftar di bawah."}
                 </p>
               </div>
 
@@ -168,8 +162,8 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
                   <p className="text-fs-16 font-bold tabular-nums">
                     {(impact?.active_users || []).length}
                   </p>
-                  <p className="text-fs-12 text-kn-text-2">
-                    {(impact?.home_users || []).length} di antaranya berbadan-usaha utama di sini
+                  <p className="text-fs-13 text-kn-text-2">
+                    {(impact?.home_users || []).length} di antaranya ber-PT utama di sini
                     {(impact?.home_users || []).length > 0
                       ? " — sesinya akan dicabut dan mereka tidak bisa masuk lagi"
                       : ""}
@@ -179,13 +173,13 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
                      data-testid="entity-archive-employees">
                   <p className="kicker">Karyawan terdaftar</p>
                   <p className="text-fs-16 font-bold tabular-nums">{impact?.employees ?? 0}</p>
-                  <p className="text-fs-12 text-kn-text-2">Karyawan yang belum berhenti di PT ini (data SDM)</p>
+                  <p className="text-fs-13 text-kn-text-2">Karyawan yang belum berhenti di PT ini (data SDM)</p>
                 </div>
               </div>
 
               {impact?.first_document && (
-                <p className="text-fs-12 text-kn-text-2" data-testid="entity-archive-first-doc">
-                  Badan usaha ini sudah menerbitkan dokumen — yang pertama:{" "}
+                <p className="text-fs-13 text-kn-text-2" data-testid="entity-archive-first-doc">
+                  PT ini sudah menerbitkan dokumen, yang pertama:{" "}
                   <b>{impact.first_document.number}</b> ({impact.first_document.label}).
                   Karena itu kode dokumennya tidak bisa diubah lagi.
                 </p>
@@ -211,7 +205,7 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
                       className="field mt-2"
                       rows={2}
                       data-testid="entity-archive-reason"
-                      placeholder="Alasan (wajib) — mis. badan usaha digabung ke PT lain per 1 Januari…"
+                      placeholder="Alasan (wajib) — mis. digabung ke PT lain per 1 Januari…"
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                     />
@@ -219,11 +213,6 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
                 </div>
               )}
 
-              {error && (
-                <div className="notice-bar danger !py-1.5" data-testid="entity-archive-error">
-                  <span className="text-fs-13">{error}</span>
-                </div>
-              )}
               {blockers.length > 0 && (
                 <ul className="space-y-1" data-testid="entity-archive-error-blockers">
                   {blockers.map((b, i) => (
@@ -234,24 +223,6 @@ export default function ArchiveEntityDialog({ entity, onClose, onDone }) {
             </>
           )}
         </div>
-
-        <div className="flex justify-end gap-2 border-t border-kn-divider px-4 py-3">
-          <button type="button" className="secondary-button"
-                  data-testid="entity-archive-cancel" onClick={onClose}>
-            Batal
-          </button>
-          <button
-            type="button"
-            className="danger-button"
-            data-testid="entity-archive-submit"
-            disabled={busy || loading || (!clean && (!force || !reason.trim()))}
-            onClick={submit}
-          >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Archive size={13} />}
-            {clean ? "Arsipkan" : "Arsipkan (paksa)"}
-          </button>
-        </div>
-      </div>
-    </div>
+    </FormModal>
   );
 }

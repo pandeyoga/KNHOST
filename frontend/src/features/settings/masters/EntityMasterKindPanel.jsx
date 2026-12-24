@@ -15,7 +15,7 @@
  *
  * Props: `kind` · `entities` · `selectedEntity` · `fieldOptions` ({ field: options } untuk isian `select`) ·
  *   `renderForm({ mode, values, setValues })` (isi form khusus; bawaan = isian `CREATE_FIELDS[kind]`) ·
- *   `rowActions(row)` (aksi tambahan, mis. Pratinjau) · `notice` (node di atas tabel) · `onChanged()` · `testId`
+ *   `rowActions(row, diRincian)` (aksi tambahan, mis. Pratinjau) · `notice` (node di atas tabel) · `onChanged()` · `testId`
  *   · `selKolom` ({ field: (row) => node } pengganti isi sel) · `saringBaris(row)` + `onLepasSaring()` · `bilahAwal` (isian di awal bilah, mis. pemilih jenis master) · `includeInactive` (baris nonaktif ikut tampil supaya bisa diaktifkan lagi) · `showRibbon` · `hintOverride`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -211,10 +211,11 @@ export default function EntityMasterKindPanel({
       )}
     </span>
   );
+  const judulHp = columns[0]?.key === "code" && columns[1] ? 1 : 0;   // di HP yang dibaca lebih dulu namanya, bukan kodenya
   const tableCols = [
     ...columns.map((c, i) => ({
-      key: c.key, header: c.label, align: c.align, mobile: i === 0 ? "title" : i === 1 ? "subtitle" : undefined, priority: i,
-      wrap: !!c.list, render: (r) => (selKolom[c.key] ? selKolom[c.key](r) : cellText(c, r, formatCurrency)),
+      key: c.key, header: c.label, align: c.align, mobile: i === judulHp ? "title" : i < 2 ? "subtitle" : undefined, priority: i,
+      wrap: !!(c.list || c.wrap), render: (r) => (selKolom[c.key] ? selKolom[c.key](r) : cellText(c, r, formatCurrency)),
     })),
     { key: "_source", header: "Milik", mobile: "badge", render: lencanaAsal },
   ];
@@ -241,7 +242,7 @@ export default function EntityMasterKindPanel({
     );
   };
   const actions = (r) => (
-    <span className="inline-flex flex-wrap justify-end gap-1.5">{rowActions ? rowActions(r) : null}{tombol(r, true)}</span>
+    <span className="inline-flex flex-wrap justify-end gap-1.5 md:flex-nowrap">{rowActions ? rowActions(r) : null}{tombol(r, true)}</span>
   );
 
   const hint = hintOverride || cleanHint(data?.hint);
@@ -275,7 +276,7 @@ export default function EntityMasterKindPanel({
 
       <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka ? String(nameOf(buka)) : ""} testId="em-rincian"
         subtitle={data?.label || ""} badges={buka ? lencanaAsal(buka) : null} maxWidth="max-w-xl"
-        footer={buka ? <>{rowActions ? rowActions(buka) : null}{tombol(buka, false, "-rincian")}</> : null}>
+        footer={buka ? <>{rowActions ? rowActions(buka, true) : null}{tombol(buka, false, "-rincian")}</> : null}>
         {buka ? (
           <Rincian isi={(fields.length ? fields : columns).map((f) => {
             const kolom = columns.find((c) => c.key === f.key);

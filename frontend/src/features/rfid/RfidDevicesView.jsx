@@ -206,13 +206,12 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
     onClick: hitung(k) || saring === k ? () => setSaring(saring === k ? "" : k) : undefined });
   const whFormOpts = warehouses.map((w) => ({ value: w.id, label: w.name }));
   const kolom = [
-    { key: "name", header: "Perangkat", mobile: "title", render: (d) => <><span className="font-semibold">{d.name || d.code}</span>{d.name && d.name !== d.code ? <span className="text-kn-text-2"> {d.code}</span> : null}</> },
-    { key: "type", header: "Jenis", mobile: "subtitle", render: jenisArah },
-    { key: "warehouse_name", header: "Gudang", mobile: "field", render: (d) => d.warehouse_name || "Belum dipilih" },
-    { key: "location", header: "Letak", mobile: "field", render: (d) => d.location || "Belum diisi" },
-    { key: "last_heartbeat", header: "Sinyal terakhir", mobile: "field", render: (d) => (d.last_heartbeat ? fmtTime(d.last_heartbeat) : "Belum pernah") },
-    { key: "has_api_key", header: "Kunci sambungan", mobile: "field", render: (d) => <Kunci d={d} /> },
+    { key: "name", header: "Perangkat", mobile: "title", wrap: true, render: (d) => <><span className="font-semibold">{d.name || d.code}</span>{d.name && d.name !== d.code ? <span className="text-kn-text-2"> {d.code}</span> : null}</> },
     { key: "status", header: "Keadaan", mobile: "badge", render: (d) => <span className="inline-flex gap-1"><LencanaKeadaan d={d} /></span> },
+    { key: "type", header: "Jenis", mobile: "subtitle", render: jenisArah },
+    { key: "warehouse_name", header: "Gudang", mobile: "field", wrap: true, render: (d) => d.warehouse_name || "Belum dipilih" },
+    { key: "location", header: "Letak", mobile: "field", wrap: true, render: (d) => d.location || "Belum diisi" },
+    { key: "last_heartbeat", header: "Sinyal terakhir", mobile: "field", render: (d) => (d.last_heartbeat ? fmtTime(d.last_heartbeat) : "Belum pernah") },
   ];
   const setelan = (d, di = "") => (PEMBACA.includes(d.type)
     ? <Button kecil={!di} icon={RadioTower} testId={`rfid-u300-${d.id}${di}`} onClick={() => { setBukaId(""); setReaderDevice(d); }}>Setelan pembaca</Button> : null);
@@ -269,7 +268,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
 
       {/* RF-12 — kunci tampil sekali, hanya di ingatan layar. */}
       <FormModal open={!!revealed && isAdmin} onClose={() => setRevealed(null)} testId="rfid-apikey-modal" size="sm" dirty={false} title="Kunci sambungan"
-        subtitle={revealed?.code || ""} footer={<Button jenis="utama" testId={`rfid-apikey-dismiss-${revealed?.id}`} onClick={() => setRevealed(null)}>Sudah disimpan</Button>}>
+        subtitle={revealed?.code || ""} footer={<div className="kn-modal-actions"><Button jenis="utama" testId={`rfid-apikey-dismiss-${revealed?.id}`} onClick={() => setRevealed(null)}>Sudah disimpan</Button></div>}>
         {revealed ? (
           <div className="grid gap-3" data-testid={`rfid-apikey-once-${revealed.id}`}>
             <p className="cfg-pita"><AlertTriangle size={14} className="shrink-0 text-kn-warning-text" aria-hidden="true" /><b>Kunci hanya ditampilkan sekali. Simpan sekarang.</b></p>

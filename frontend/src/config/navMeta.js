@@ -207,7 +207,7 @@ export const PAGE_META = {
   "entities-access":      { kicker: "Pengaturan · Perusahaan (PT)", title: "Profil PT (alamat lama)" },
   "cash-advances":        { kicker: "Kas & Petty Cash", title: "Pengajuan Dana (PD) · Cash Advance" },
   "settlements":          { kicker: "Kas & Petty Cash", title: "Pertanggungjawaban (LPJ) · Petty Cash" },
-  "expense-categories":   { kicker: "Pengaturan · Keuangan & Pajak", title: "Kategori Beban → Akun COA" },
+  "expense-categories":   { kicker: "Pengaturan · Keuangan & Pajak", title: "Kategori Beban" },
   "gl-account-mappings":  { kicker: "Pengaturan · Keuangan & Pajak", title: "Pemetaan Akun" },
   "reimburse-payables":   { kicker: "Kas & Petty Cash", title: "Hutang Reimburse Karyawan · Umur Hutang" },
   "vehicle-logs":         { kicker: "Aset & GA",      title: "Penggunaan & Biaya Kendaraan" },

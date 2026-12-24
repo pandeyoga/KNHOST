@@ -111,7 +111,7 @@ export default function ClientDatasetImportView() {
   const bisaBatal = (b) => ["committed", "failed"].includes(b.status);
   const aksiRiwayat = (b, di = "") => (b.status === "dry_run"
     ? <Button kecil={!di} testId={`cds-open-${b.id}${di}`} disabled={!!busy} onClick={() => { setBuka(null); jalankan("buka", () => ambil(b.id), "Impor tidak bisa dibuka."); }}>Lanjutkan</Button>
-    : bisaBatal(b) ? <Button kecil={!di} jenis="bahaya" icon={RotateCcw} testId={`cds-rollback-${b.id}${di}`} disabled={!!busy} onClick={() => batalkan(b)}>Batalkan</Button> : null);
+    : bisaBatal(b) ? <Button kecil={!di} jenis={di ? "bahaya" : "teks"} icon={RotateCcw} testId={`cds-rollback-${b.id}${di}`} disabled={!!busy} onClick={() => batalkan(b)}>Batalkan</Button> : null);
 
   return (
     <div data-testid="client-dataset-import">

@@ -567,6 +567,8 @@
 .cfg-tbl-row-ro { color: var(--kn-neutral); background: var(--kn-neutral-soft); }
 .cfg-notice-warn { background: var(--kn-warning-soft) !important; color: var(--kn-warning-text) !important; }
 .cfg-history-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+/* Saringan riwayat sebaris di komputer; di HP turun sendiri. */
+.cfg-history-filters .cfg-select-sm { width: 200px !important; min-width: 0; flex: 0 1 200px; }
 
 /* ── Pola UI 16 Nov (docs/blueprint/04_POLA_UI.md §2.D, pemilik M43 "bertele-tele") ────────────────────────────────
    Daftar pengaturan = SATU kartu bergaris pemisah, satu baris per pengaturan (nama · ? · nilai · asal). Kartu yang
@@ -665,9 +667,18 @@
   .cfg-dual-head { display: none; }
   .cfg-dual-source { text-align: left; }
 }
+/* HP: nama utuh sebaris, lalu jumlah orang dan asal aturannya, lalu kalimat siapa yang memutuskan. */
+@media (max-width: 760px) {
+  .cfg-dual-row { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 12px; font-size: 14px; }
+  .cfg-dual-row > :nth-child(1) { grid-column: 1 / -1; }
+  .cfg-dual-row > :nth-child(2) { grid-area: 2 / 1; }
+  .cfg-dual-row > :nth-child(3) { grid-area: 3 / 1 / 4 / -1; }
+  .cfg-dual-row > :nth-child(4) { grid-area: 2 / 2; }
+}
 
 /* Aturan Persetujuan — satu penguji "Coba nilai" di bilah atas; tabel jenjang di baris yang dibuka. */
 .cfg-try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cfg-try .cfg-select-sm { flex: 1 1 200px; width: 200px !important; min-width: 0; }
 .cfg-try-money { flex: 0 0 170px; min-width: 0; }
 .cfg-try-money .field, .cfg-dual-money .field { width: 100% !important; min-width: 0; }
 .cfg-try-result {
@@ -730,10 +741,29 @@
 .cfg-role-line-clamp { display: block; min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-role-more > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--kn-action); width: fit-content; }
 .cfg-role-more[open] > summary { margin-bottom: 4px; }
+/* G7-L6 — di HP editor hak akses memenuhi layar; tiap modul: nama di atas, tiga tingkat bertulisan di bawahnya (dulu nama
+   modul terjepit jadi satu huruf per baris dan tombol tutupnya terpotong). */
+@media (max-width: 760px) {
+  .modal-card.cfg-role-editor { width: 100vw !important; max-width: none !important; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border-radius: 0; }
+  .modal-overlay:has(> .cfg-role-editor) { padding: 0; }
+  .cfg-role-editor-kepala { flex-wrap: wrap; position: relative; padding-right: 64px !important; min-height: 60px; }
+  .cfg-role-editor-kepala > h3 { flex: 1 1 calc(100% - 28px); font-size: 16px; }
+  .cfg-role-editor-kepala > .icon-button { position: absolute; top: 8px; right: 12px; }
+  .cfg-mx-head { display: none; }
+  .cfg-mx-row { grid-template-columns: minmax(0, 1fr) 44px; row-gap: 4px; padding: 8px 8px 8px 12px; }
+  .cfg-mx-row > :first-child { grid-column: 1 / -1; font-size: 14px; }
+  .cfg-mx-name > b { font-size: 15px; }
+  .cfg-mx-levels { grid-column: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cfg-mx-pick { min-height: 44px; gap: 4px; }
+  .cfg-mx-levels .cfg-mx-pick .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal;
+    font-size: 13px; line-height: 16px; font-weight: 500; color: var(--kn-text); text-align: left; }
+  .cfg-role-line.err, .cfg-role-line.warn { flex-wrap: nowrap; align-items: flex-start; font-size: 14px; }
+}
 
 /* ── G7-L6 — kotak "Cari di semua pengaturan" di atas semua halaman Pengaturan. Saat ada yang dicari, isi halaman di
    bawahnya disembunyikan (tidak dilepas: isian yang sedang dikerjakan tetap ada) dan hasil cari tampil menggantikannya. ── */
 .cfg-cari-global { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.cfg-cari-global .cfg-cari { flex: none; width: min(420px, 100%); }
 .cfg-cari-global.is-aktif ~ * { display: none !important; }
 .cfg-halaman-cocok { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 13px; line-height: 20px;
   color: var(--kn-text-2); }
@@ -742,6 +772,7 @@
   .cfg-cards .cfg-card { padding: 10px 12px; }
   .cfg-card-head { flex-wrap: wrap; gap: 4px 12px; }
   .cfg-card-title { flex: 1 1 100%; }
+  .cfg-cards .cfg-card-compact .cfg-card-title { flex-wrap: nowrap; }
   .cfg-card-sisi { flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; }
   .cfg-card-compact-val { text-align: left; }
   .cfg-card-toggle, .cfg-section-toggle { min-height: 44px; }
@@ -751,6 +782,14 @@
   .kn-toolbar .cfg-scope-box, .kn-toolbar .cfg-scope-box .field { flex: 1 1 100%; width: 100% !important; min-width: 0; }
   .kn-toolbar .cfg-scope-box { flex-wrap: wrap; gap: 4px; }
   .cfg-hub input.form-input, .cfg-hub textarea { font-size: 16px; }
+  /* Baris aturan persetujuan: nama di atas, kalimat aturannya di bawah, lalu asal aturan dan tombolnya. */
+  .cfg-row-susun { flex-wrap: wrap; gap: 0 4px; padding: 6px 12px 6px 4px; font-size: 14px; }
+  .cfg-row-susun .cfg-row-name { flex: 1 1 calc(100% - 60px); }
+  .cfg-row-susun .cfg-row-title { flex: 0 1 auto; min-width: 0; }
+  .cfg-row-susun .cfg-row-val, .cfg-row-susun .cfg-row-tags { flex: 1 1 100%; max-width: none; margin: 0; padding-left: 48px; text-align: left; }
+  .cfg-row-susun .cfg-row-tags { justify-content: space-between; }
+  .cfg-row-body { padding: 4px 12px 12px; }
+  .cfg-history-filters .cfg-select-sm { width: 100% !important; flex: 1 1 100%; }
 }
 
 /* G7-L6 — daftar rincian satu baris data di jendela (akun, perangkat, akun GL, …): nama isian kiri, isinya kanan. */

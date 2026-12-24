@@ -12,7 +12,7 @@
 import { useState } from "react";
 import { Eye } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import Button from "../../components/Button";
+import Button, { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import LoadingLine from "../../components/LoadingLine";
@@ -66,10 +66,12 @@ export default function DocTemplatesView({ currentUser, selectedEntity, entities
           renderForm={({ mode, values, setValues }) => (
             <DocTemplateForm values={values} setValues={setValues} lockType={mode === "edit"} />
           )}
-          rowActions={(r) => (sampleOrder && r.is_active !== false ? (
-            <Button kecil icon={Eye} testId={`doc-template-preview-${r.id}`}
-              title={`Pratinjau memakai pesanan ${sampleOrder.number || ""}`} onClick={() => openPreview(r)}>Pratinjau</Button>
-          ) : null)} />
+          rowActions={(r, diRincian) => (!sampleOrder || r.is_active === false ? null : diRincian ? (
+            <Button icon={Eye} testId={`doc-template-preview-${r.id}-rincian`} onClick={() => openPreview(r)}>Pratinjau</Button>
+          ) : (
+            <IconButton kecil icon={Eye} testId={`doc-template-preview-${r.id}`}
+              label={`Pratinjau memakai pesanan ${sampleOrder.number || ""}`} onClick={() => openPreview(r)} />
+          ))} />
       )}
 
       <DetailPopup open={!!preview} onClose={() => setPreview(null)} maxWidth="max-w-4xl" testId="doc-template-preview"

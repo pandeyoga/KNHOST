@@ -150,9 +150,9 @@ export function JobTable({ jobs, loading, status, perms, busyId, onRun, onPatch,
   const jalankan = (j, di = "") => (perms.run
     ? <Button kecil={!di} jenis={di ? "utama" : "biasa"} icon={Play} sibuk={busyId === j.id} testId={`job-run-${j.id}${di}`} onClick={() => onRun(j.id)}>Jalankan</Button> : null);
   const kolom = [
-    { key: "label", header: "Pengingat", mobile: "title", render: (j) => <span className="font-semibold">{j.label}</span> },
+    { key: "label", header: "Pengingat", mobile: "title", wrap: true, render: (j) => <span className="font-semibold">{j.label}</span> },
     { key: "schedule_label", header: "Jadwal", mobile: "subtitle" },
-    { key: "recipients", header: "Penerima", mobile: "field", render: (j) => j.recipients || "Tidak mengirim pemberitahuan" },
+    { key: "recipients", header: "Penerima", mobile: "field", wrap: true, render: (j) => j.recipients || "Tidak mengirim pemberitahuan" },
     { key: "last_run_at", header: "Terakhir jalan", mobile: "field", render: (j) => (j.last_run_at ? formatDateTime(j.last_run_at) : "Belum pernah") },
     { key: "last_status", header: "Hasil", mobile: "badge", render: (j) => <RunStatusBadge status={j.last_status} /> },
     { key: "enabled", header: "Aktif", mobile: "field", render: (j) => (

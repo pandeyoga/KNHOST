@@ -146,7 +146,7 @@ export default function HolidaysView() {
   }
 
   const aksi = canManage && canWrite;
-  const tombolHapus = (r, di = "") => <Button kecil={!di} jenis="bahaya" icon={Trash2} testId={`hr-holidays-del-${r.id}${di}`} disabled={!!busy} onClick={() => hapus(r)}>Hapus</Button>;
+  const tombolHapus = (r, di = "") => <Button kecil={!di} jenis={di ? "bahaya" : "teks"} icon={Trash2} testId={`hr-holidays-del-${r.id}${di}`} disabled={!!busy} onClick={() => hapus(r)}>Hapus</Button>;
   const kolom = [
     { key: "date", header: "Tanggal", mobile: "subtitle", render: (r) => formatDate(r.date) },
     { key: "hari", header: "Hari", mobile: "field", render: (r) => namaHari(r.date) },

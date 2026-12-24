@@ -78,8 +78,8 @@ export const COLUMNS = {
   ],
   "document-templates": [
     { key: "document_type", label: "Jenis dokumen", format: (v) => namaJenisDokumen(v) },
-    { key: "name", label: "Nama template" },
-    { key: "header", label: "Judul kop" },
+    { key: "name", label: "Nama template", wrap: true },
+    { key: "header", label: "Judul kop", wrap: true },
     { key: "paper_size", label: "Kertas" },
   ],
   "sales-return-policies": [

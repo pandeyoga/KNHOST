@@ -220,7 +220,10 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
         loading={loading} error={error} onRetry={load} filtered={tersaring} onReset={ulang} empty={tersaring ? null : "Belum ada akun."}
         onRowClick={(u) => setBuka(u.id)} activeKey={buka}
         columns={[
-          { key: "name", header: "Nama", mobile: "title", render: (u) => <b>{u.name}</b> },
+          { key: "name", header: "Nama", mobile: "title", render: (u) => (
+            <><b>{u.name}</b>{u.hr_link_warning ? (
+              <span className="ml-1.5 text-fs-12 font-semibold text-kn-warning-text" title={u.hr_link_warning} data-testid={`account-hr-${u.id}`}>Data karyawan belum cocok</span>) : null}</>) },
+          { key: "status", header: "Status", mobile: "badge", render: statusAkun },
           { key: "email", header: "Email", mobile: "subtitle" },
           { key: "role", header: "Peran", priority: 1,
             render: (u) => <span data-testid={`account-role-cell-${u.id}`} title={roleLabel(u.role, true)}>{roleLabel(u.role)}</span> },
@@ -230,15 +233,9 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
             const pt = ptIzin(u);
             return <span data-testid={`account-allowed-${u.id}`} title={pt.join(", ")}>{pt.length > 1 ? `${pt.length} PT` : pt[0] || "—"}</span>;
           } },
-          { key: "hr", header: "Data karyawan", priority: 5, render: (u) => (
-            <span data-testid={`account-hr-${u.id}`} title={u.hr_link_warning || karyawan(u)}
-              className={u.hr_link_warning ? "font-semibold text-kn-warning-text" : undefined}>
-              {u.hr_link_warning ? "Belum cocok" : karyawan(u) || "—"}</span>
-          ) },
           { key: "last_login_at", header: "Terakhir masuk", priority: 3,
             render: (u) => (u.last_login_at
               ? <span title={formatDateTime(u.last_login_at)}>{formatDate(u.last_login_at)}</span> : "Belum pernah") },
-          { key: "status", header: "Status", mobile: "badge", render: statusAkun },
         ]}
         actions={canEditUser ? (u) => tombolUbah(u, `account-edit-${u.id}`) : undefined}
         footer={rows.length > 0 ? (

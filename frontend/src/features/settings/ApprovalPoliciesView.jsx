@@ -26,6 +26,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import ListToolbar from "../../components/ListToolbar";
 import MoneyInput from "../../components/MoneyInput";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -114,39 +115,27 @@ function CobaNilaiHasil({ t }) {
 }
 
 function KindTable({ kind }) {
-  const rows = tableRows(kind);
+  const kolom = [
+    { key: "level", header: "Jenjang", mobile: "title", render: (r) => (r.first ? `${r.level}. ${r.label}` : "") },
+    ...(kind.has_amount ? [
+      { key: "min", header: "Mulai dari (Rp)", align: "right", mobile: "field", render: (r) => fmtAngka(r.tier.min_amount) },
+      { key: "max", header: "Sampai di bawah (Rp)", align: "right", mobile: "field", render: (r) => fmtBatasAtas(r.tier.max_amount) },
+    ] : []),
+    { key: "boleh", header: "Yang boleh menyetujui", wrap: true, mobile: "field", render: (r) => approverText(r.tier) },
+    { key: "lolos", header: "Siapa saja yang lolos", wrap: true, mobile: "field", render: (r) => (
+      <>
+        {passingText(r.tier)}
+        {(r.tier.no_permission_labels || []).map((l) => (
+          <span key={l} className="block text-fs-12 text-kn-warning-text" data-testid={`appol-noperm-${kind.doc_kind}`}>
+            {l}: belum punya akses {kind.permission_label}
+          </span>
+        ))}
+      </>
+    ) },
+  ];
   return (
-    <div className="table-container">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Jenjang</th>
-            {kind.has_amount && <th className="text-right">Mulai dari (Rp)</th>}
-            {kind.has_amount && <th className="text-right">Sampai di bawah (Rp)</th>}
-            <th>Yang boleh menyetujui</th>
-            <th>Siapa saja yang lolos</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} data-testid={`appol-row-${kind.doc_kind}-${r.level}`}>
-              <td>{r.first ? `${r.level} · ${r.label}` : ""}</td>
-              {kind.has_amount && <td className="text-right tabular-nums">{fmtAngka(r.tier.min_amount)}</td>}
-              {kind.has_amount && <td className="text-right tabular-nums">{fmtBatasAtas(r.tier.max_amount)}</td>}
-              <td>{approverText(r.tier)}</td>
-              <td>
-                {passingText(r.tier)}
-                {(r.tier.no_permission_labels || []).map((l) => (
-                  <div key={l} className="text-fs-12 text-kn-warning-text" data-testid={`appol-noperm-${kind.doc_kind}`}>
-                    {l}: belum punya akses {kind.permission_label}
-                  </div>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable testId={`appol-jenjang-${kind.doc_kind}`} rows={tableRows(kind)} rowKey="key" columns={kolom} what="jenjang"
+      rowTestId={(r) => `appol-row-${kind.doc_kind}-${r.level}`} />
   );
 }
 
@@ -157,7 +146,7 @@ export function KindRow({ kind, open, onToggle, actions = null, detailActions = 
   const terbuka = open || Boolean(editor);
   return (
     <div data-testid={`appol-card-${kind.doc_kind}`}>
-      <div className={`cfg-row${terbuka ? " is-open" : ""}`}>
+      <div className={`cfg-row cfg-row-susun${terbuka ? " is-open" : ""}`}>
         <button type="button" className="cfg-card-toggle" aria-expanded={terbuka} onClick={onToggle}
           aria-label={`${terbuka ? "Tutup" : "Buka"} rincian ${kind.label}`} data-testid={`appol-toggle-${kind.doc_kind}`}>
           {terbuka ? <ChevronDown size={14} /> : <ChevronRight size={14} />}

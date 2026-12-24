@@ -82,13 +82,13 @@ export default function GLAccountMappingView({ currentUser }) {
     </>
   );
   const kolom = [
-    { key: "label", header: "Kebutuhan", mobile: "title", render: (r) => <span className="font-semibold">{r.label}</span> },
-    // PK-28 — kebutuhan tanpa akun bawaan tampil "Belum dipilih", bukan kode kosong.
-    { key: "account_code", header: "Akun yang dipakai", mobile: "subtitle", render: (r) => (
-      <span data-testid={`glmap-account-${r.key}`}>{r.account_code ? <>{r.account_name || "Akun tanpa nama"} <span className="text-kn-text-2">{r.account_code}</span></> : <b>Belum dipilih</b>}</span>) },
-    { key: "used_when", header: "Dipakai saat", wrap: true, mobile: "field" },
-    { key: "source", header: "Asal", mobile: "field", render: (r) => <Asal r={r} /> },
+    { key: "label", header: "Kebutuhan", mobile: "title", wrap: true, render: (r) => <span className="font-semibold">{r.label}</span> },
     { key: "status", header: "Status", mobile: "badge", render: (r) => <Status r={r} /> },
+    // PK-28 — kebutuhan tanpa akun bawaan tampil "Belum dipilih", bukan kode kosong.
+    { key: "account_code", header: "Akun yang dipakai", mobile: "subtitle", wrap: true, render: (r) => (
+      <span data-testid={`glmap-account-${r.key}`}>{r.account_code ? <>{r.account_name || "Akun tanpa nama"} <span className="text-kn-text-2">{r.account_code}</span></> : <b>Belum dipilih</b>}
+        {r.source !== "default" ? <span className="ml-2"><Asal r={r} /></span> : null}</span>) },
+    { key: "used_when", header: "Dipakai saat", wrap: true, mobile: "field" },
   ];
 
   return (
