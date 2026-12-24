@@ -35,18 +35,21 @@ async def test_putusan_kedua_atas_bacaan_lama_ditolak(db):
 
 # ── 7. saldo lewat pintu bersama ────────────────────────────────────────────────────
 async def test_saldo_penjual_antar_pt_dan_produksi_dari_pintu_bersama(db):
-    """100 yd siap jual + 60 yd ditahan mutu: Tersedia 100. Saldo tersimpan (160) tidak dipakai lagi."""
+    """100 yd di gudang aktif + 40 yd di gudang nonaktif, 30 yd dicadangkan makloon: Tersedia 100 - 30 = 70. Dulu saldo mentah:
+    140 di harga antar-PT dan 100 di produksi."""
     from services import interco_price_service as ips, production_service as prod
     from services.stock_availability import available_by_product
-    pid = await produk(db, _id("Kain"))
-    r = await roll(db, KSC, length=100.0, product_id=pid)
-    await roll(db, KSC, length=60.0, product_id=pid, status="quarantine")
-    await db.inventory_balances.insert_one({"id": _id("bal"), "product_id": pid, "warehouse_id": r["warehouse_id"], "owner_entity_id": KSC,
-                                            "on_hand": 160, "on_hand_qty": 160, "available": 160, "available_qty": 160, "status": "available"})
-    bersama = (await available_by_product(KSC))[pid]
-    assert bersama == 100
-    assert (await ips._seller_stock(KSC))[pid] == 100
-    assert await prod._available_qty(pid, r["warehouse_id"], KSC) == 100
+    pid, wh, mati = await produk(db, _id("Kain")), _id("wh"), _id("wh")   # bukan "Gudang Uji …": gudang data uji memang tidak dihitung
+    for w, nyala, panjang in ((wh, True, 100.0), (mati, False, 40.0)):
+        await db.warehouses.insert_one({"id": w, "code": w[-6:].upper(), "name": f"Gudang {w[-4:]}", "entity_id": KSC, "active": nyala, "is_active": nyala,
+                                        "created_at": now_iso()})
+        await roll(db, KSC, length=panjang, product_id=pid, warehouse_id=w)
+        await db.inventory_balances.insert_one({"id": _id("bal"), "product_id": pid, "warehouse_id": w, "owner_entity_id": KSC,
+                                                "on_hand": panjang, "on_hand_qty": panjang, "available": panjang, "available_qty": panjang})
+    await db.material_reservations.insert_one({"id": _id("mr"), "status": "active", "product_id": pid, "owner_entity_id": KSC, "qty": 30.0})
+    assert (await available_by_product(KSC))[pid] == 70
+    assert (await ips._seller_stock(KSC))[pid] == 70
+    assert await prod._available_qty(pid, wh, KSC) == 70
 
 
 # ── 9. nomor pemasok & kode daftar induk ──────────────────────────────────────────────
@@ -70,7 +73,7 @@ async def test_nomor_pemasok_melewati_kode_yang_sudah_ada(klien, db, kepala_admi
     ("expense-categories", "expense_categories", "petty_expenses", {"category": None}, "1 pengeluaran kas kecil"),
     ("payment-methods", "payment_methods", "ar_receipts", {"payment_method_code": None}, "1 kwitansi")])
 async def test_kode_daftar_induk_yang_dipakai_tidak_diganti(klien, db, kepala_admin, kind, koleksi, pemakai, isi, kata):
-    asal = await db[koleksi].find_one({}, {"_id": 0})
+    asal = await db[koleksi].find_one({}, {"_id": 0}) or {"name": _id("Baris"), "active": True, "created_at": now_iso()}
     kode = f"g2d{uuid.uuid4().hex[:5]}"
     baris = {**asal, "id": _id("ms"), "code": kode, "entity_id": "all"}
     await db[koleksi].insert_one(dict(baris))
