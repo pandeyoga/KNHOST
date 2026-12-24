@@ -36,7 +36,7 @@ KIND_LABEL = {
 APPLY_KINDS = {"wrong_address", "qty_diff", "foreign"}
 ROLL_FIELDS = {"_id": 0, "id": 1, "roll_no": 1, "rfid_epc": 1, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1,
                "bin_id": 1, "bin_code": 1, "length_remaining": 1, "unit": 1, "status": 1, "unit_cost": 1,
-               "base_unit_cost": 1}
+               "base_unit_cost": 1, "lot": 1, "lot_id": 1}
 
 
 def scope_bins(wh: Dict[str, Any], node_id: str) -> List[Dict[str, Any]]:
@@ -181,6 +181,7 @@ async def _movement(roll: Dict[str, Any], qty: float, mtype: str, ref: str, extr
         "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll.get("owner_entity_id", ""), "movement_type": mtype, "quantity": qty,
         "unit": roll.get("unit", ""), "roll_id": roll["id"], "qty_rolls": 0, "source_document": ref,
+        "lot": roll.get("lot") or "", "lot_id": roll.get("lot_id") or "",
         "unit_cost": float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0), "timestamp": now_iso(), **extra})
 
 

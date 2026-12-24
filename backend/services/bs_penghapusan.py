@@ -314,7 +314,7 @@ async def _hapus_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str) -> str
     perubahan lain sesudah PERIKSA: mutasi dicabut, barang dikembalikan / penandanya dibersihkan)."""
     did, rid = doc["id"], it["roll_id"]
     kini = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "status": 1, "bs_hapus_id": 1,
-                                                           "warehouse_id": 1}) or {}
+                                                           "warehouse_id": 1, "lot": 1, "lot_id": 1}) or {}
     if kini.get("status") == "consumed" and kini.get("bs_hapus_id") == did:
         return "dihapus"   # sudah dikonsumsi dokumen ini (proses sebelumnya mati sebelum mencatat hasilnya)
     mid = f"mov_{did}_{rid}"
@@ -322,6 +322,7 @@ async def _hapus_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str) -> str
         "id": mid, "product_id": it.get("product_id"), "warehouse_id": kini.get("warehouse_id") or "",
         "owner_entity_id": doc["entity_id"], "movement_type": MUTASI, "direction": "out",
         "quantity": round(float(it.get("qty") or 0), 2), "unit": it.get("unit") or "", "roll_id": rid, "qty_rolls": 1,
+        "lot": kini.get("lot") or "", "lot_id": kini.get("lot_id") or "",
         "ref_type": COLL, "ref_id": did, "source_document": doc["number"], "note": doc.get("alasan") or "",
         "created_by": nama, "timestamp": now_iso()}}, upsert=True)
     ok = await roll_state.transition(

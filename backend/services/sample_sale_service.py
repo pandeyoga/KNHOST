@@ -492,6 +492,7 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
         "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
         "owner_entity_id": roll.get("owner_entity_id"), "movement_type": "sample_cut", "quantity": 0.0,
         "cut_length": take, "unit": unit, "roll_id": child["id"], "parent_roll_id": roll["id"], "qty_rolls": 1,
+        "lot": roll.get("lot") or "", "lot_id": roll.get("lot_id") or "",
         "source_document": order["number"], "reference_id": order["id"], "timestamp": now, "created_by": actor.get("name", "")})
     await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id") or order.get("entity_id"))
 

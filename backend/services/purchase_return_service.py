@@ -707,7 +707,7 @@ async def _roll_back_to_stock(ret: Dict[str, Any], rid: str, warehouse_id: str, 
         "warehouse_id": dest_wh, "owner_entity_id": roll.get("owner_entity_id", ""),
         "type": "goods_back", "movement_type": "goods_back", "direction": "in",
         "quantity": float(roll.get("length_remaining", 0) or 0), "unit": roll.get("unit", "meter"),
-        "roll_id": rid,
+        "roll_id": rid, "lot": roll.get("lot") or "", "lot_id": roll.get("lot_id") or "",
         # FASE U — satu baris mutasi menunjuk SATU roll fisik.
         "qty_rolls": 1, "ref_type": "purchase_return", "ref_id": ret["id"],
         "source_document": ret["number"],

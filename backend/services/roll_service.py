@@ -1979,17 +1979,20 @@ async def execute_ownership_transfer(transfer: Dict[str, Any]) -> Dict[str, Any]
         moved += qty
         base_mov = {
             "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
-            "unit": r.get("unit", "meter"), "lot": r.get("lot", ""), "roll_id": r["id"],
+            "unit": r.get("unit", "meter"), "roll_id": r["id"],
             "from_owner_entity_id": src, "to_owner_entity_id": dst,
             "source_document": transfer.get("code", transfer_id), "timestamp": now_iso(),
         }
         await db.inventory_movements.insert_one({
             **base_mov, "id": new_id("mov"), "owner_entity_id": src,
             "movement_type": "ownership_transfer_out", "quantity": -round(qty, 2),
+            "lot": r.get("lot", ""), "lot_id": r.get("lot_id") or "",
         })
         await db.inventory_movements.insert_one({
             **base_mov, "id": new_id("mov"), "owner_entity_id": dst,
             "movement_type": "ownership_transfer_in", "quantity": round(qty, 2),
+            # G1-I (X1-11) — barang masuk ke lot PT penerima (dulu kode lot penjual: laporan per lot selisih di dua PT)
+            "lot": set_fields.get("lot", r.get("lot", "")), "lot_id": set_fields.get("lot_id", r.get("lot_id") or ""),
         })
         segments.add((r["product_id"], r["warehouse_id"], src))
         segments.add((r["product_id"], r["warehouse_id"], dst))
