@@ -1,9 +1,9 @@
 # G5-D — Siap data besar
 
-Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, sudah digabung dengan cabang kerja utama (`a86c1029`), cabang `kerja/G5-D`.
+Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `f8060689`, sudah digabung dengan cabang kerja utama (`b54357f8`), cabang `kerja/G5-D`.
 Diukur pada salinan `audit_skala`: 35.740 barang, 40.030 pesanan, 62.583 surat jalan, 178.606 jurnal, 100.758 roll.
 ## Yang berubah bagi pengguna
-- **Aplikasi menyala dalam ±28 detik** (52–56 detik saat mesin padat; dulu lebih dari 9 menit). Hanya lot dan jurnal yang berubah yang dihitung ulang; satuan barang tidak lagi ditebak.
+- **Aplikasi menyala dalam ±28 detik** (52–62 detik saat mesin padat; dulu lebih dari 9 menit). Hanya lot dan jurnal yang berubah yang dihitung ulang; satuan barang tidak lagi ditebak.
 - **Dasbor, katalog, dan pemilih barang/pelanggan** mencari di server: semua barang dan pelanggan bisa ditemukan, bukan hanya 500–2.000 pertama.
 - **Beranda Admin dan Sales** menampilkan angka utama dulu; stok dan grafik enam bulan menyusul. Angka yang belum datang tidak ditulis nol.
 - Papan stok, margin, cocokkan warna, dan daftar harga dibuka per halaman dan bisa diunduh lengkap sebagai Excel atau CSV.
@@ -41,13 +41,13 @@ Angka yang dulu benar dibandingkan pada data yang sama dan **tidak berubah** (Me
 Pintu status + catatan kejadian (sudah ada, tidak diubah): 8,9 ms per tulisan pada 0 kejadian dan 15,1 ms pada 855 ribu kejadian, 5,4 dan 7,0 ms tanpa
 catatan. Linimasa satu dokumen membaca 17 dari 855 ribu kejadian.
 ## Bukti uji
-- Uji server: 309 lulus pada pohon akhir (12 berkas uji G5-D, lalu G5-B, G7-T, dasbor, insentif, unduhan, makloon) dan 75 lulus untuk G6-A dan meja pembelian.
-  Satu merah ditemukan sesudah gabungan: pencarian "transaksi terhenti" membaca 41.754 dokumen di setiap layar; diberi indeks, kini 9, dan ujinya lulus.
-- Uji layar: 80 lulus pada pohon akhir; 202 lulus tepat sebelum gabungan terakhir. Satu merah, `decisionsD1.test.js` K-07 "(bruto)": layar dan ujinya
-  sama persis dengan cabang utama. Tiga uji `test_GB_G1-I_harga_nol.py` (U9, U10) merah juga di cabang utama tanpa perubahan unit ini.
+- Uji server pada pohon akhir: 338 lulus, **3 gagal** (semua uji G5-D lulus; lalu Keep & Pending, rincian pelanggan, HP gudang, linimasa, Kotak Kerja, status
+  pesanan). Sebelum gabungan terakhir 384 lulus (G5-B, G6-A, G7-T, insentif, unduhan, makloon). Satu merah saat itu: pencarian "transaksi terhenti"
+  membaca 41.754 dokumen di setiap layar; diberi indeks, kini 9. Tiga yang gagal ada di `test_GB_G1-I_harga_nol.py` (U9 dua kali, U10); merah juga di cabang utama `537b8522` tanpa perubahan unit ini.
+- Uji layar pada pohon akhir: 266 lulus, 0 gagal (37 berkas).
 - Penjaga: `verify_to_list_bound` 5 pelanggaran → 0 (dengan aturan baru: koleksi besar tidak boleh dibaca berbatas tanpa penanda), `verify_list_export`
   dan `verify_po_board` lulus, `verify_ui_standard` 206 → 204 tanpa pelanggaran baru, `verify_qty_dual` 7 → 7.
-- Peramban (admin, sales, manajer; komputer dan HP) tanpa galat jaringan dan tanpa geser samping. Diambil sebelum dua gabungan terakhir dan
+- Peramban (admin, sales, manajer; komputer dan HP) tanpa galat jaringan dan tanpa geser samping. Diambil sebelum tiga gabungan terakhir dan
   tombol Excel; sesudahnya baru lewat uji layar, **belum dilihat lagi di peramban**. Uji unduhan Excel ditulis sesudah kodenya; dibuktikan gagal (2 dari 3) dengan komponen lama terpasang.
 ## Keputusan yang diambil
 - Saat menyala, jurnal otomatis hanya untuk dokumen sejak pemeriksaan terakhir (mundur 7 hari) dan tidak untuk pesanan lama tanpa surat jalan. Tombol Sinkron tetap penuh.
