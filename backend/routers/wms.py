@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request, Response
 from pymongo import ReturnDocument
 from db import db
+from services import pintu_status
 from dependencies import has_permission, require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_work_scope, assert_entity_access
@@ -333,9 +334,8 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
                     {"status": updated_task["status"], "shipment_no": shipment["shipment_no"]})
         return updated_task
     # Sesi 13 — CAS: status harus masih sama seperti saat dibaca; klik ganda → 409.
-    updated = await db.wms_tasks.find_one_and_update(
-        {"id": task_id, "status": status}, {"$set": update_data},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
+    updated = await pintu_status.ambil("wms_tasks",
+        {"id": task_id, "status": status}, {"$set": update_data}, aktor=actor
     )
     if not updated:
         raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",

@@ -16,6 +16,7 @@ Koleksi kanonik: `rfqs` (prefix rfq_). Status: draft → open → awarded | canc
 import logging
 from typing import Any, Dict, List, Optional
 from db import db
+from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, timeline_entry, next_doc_number, rupiah
 from services.config_service import evaluate_approval, compute_order_pricing, get_effective_settings
 logger = logging.getLogger(__name__)
@@ -384,9 +385,9 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     if rfq.get("pr_id") and pos:
         pr = await db.purchase_requisitions.find_one({"id": rfq["pr_id"]}, {"_id": 0, "status": 1})
         if pr and pr.get("status") == "approved":
-            await db.purchase_requisitions.update_one({"id": rfq["pr_id"]}, {"$set": {
+            await pintu_status.tulis("purchase_requisitions", {"id": rfq["pr_id"]}, {"$set": {
                 "status": "converted", "po_id": pos[0]["id"], "po_number": pos[0]["po_number"],
                 "converted_by": actor.get("name", "Admin"), "converted_at": now_iso(),
-                "updated_at": now_iso()}})
+                "updated_at": now_iso()}}, aktor=actor)
 
     return {"rfq": safe_doc(await db.rfqs.find_one({"id": rfq["id"]}, {"_id": 0})), "pos": pos}

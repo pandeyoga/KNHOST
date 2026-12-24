@@ -6,11 +6,11 @@ Router lama menjadi pembungkus tipis; layanan GRN (Fase 2) memanggil `complete_t
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 
 import domain_registry as _dr
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
 from db import db
+from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_entity_access
 from schemas import GRCompletePayload
@@ -556,7 +556,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             # bergeser bila PO memang masih terbuka (recompute_po_status menutupnya lagi).
             _TERMINAL_PO = ["cancelled", "closed_short", "completed", "rejected"]
             _po_pred = {"id": task["po_id"], "items.product_id": task["product_id"]}
-            _res = await db.purchase_orders.update_one(
+            _res = await pintu_status.tulis("purchase_orders",
                 {**_po_pred, "status": {"$nin": _TERMINAL_PO}},
                 {
                     "$inc": {"items.$.received_qty": final_qty},
@@ -565,7 +565,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                         "last_received_at": now_iso(),
                         "updated_at": now_iso()
                     }
-                }
+                }, aktor=actor
             )
             if _res.matched_count == 0:
                 await db.purchase_orders.update_one(
@@ -644,7 +644,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             "lot_warnings": _lot_warnings,
             "updated_at": now_iso()}})
     
-    updated_task = await db.wms_tasks.find_one_and_update(
+    updated_task = await pintu_status.ambil("wms_tasks",
         {"id": task_id},
         {"$set": {
             "status": next_stage,
@@ -662,8 +662,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         }, "$unset": {"saga_lock": ""},  # INV-ATOMIC-01 — tulisan akhir mencabut klaim
            # FIX-3a (B2a STM-IN-07) — jejak status seragam (bentuk SSOT `status_history`).
            "$push": {"status_history": _its.history_entry(next_stage, actor["name"], _action)}},
-        projection={"_id": 0},
-        return_document=ReturnDocument.AFTER
+        aktor=actor
     )
     
     await audit(actor["name"], "inbound_completed", "wms_task", task_id, {

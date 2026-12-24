@@ -84,7 +84,8 @@ async def test_jaring_menangkap_penulis_yang_belum_lewat_pintu(aplikasi):
     assert await doc_events.selaraskan("purchase_orders", "po_jr")
     assert await doc_events.selaraskan("purchase_orders", "po_jr") is None
     rows = await db.doc_events.find({"doc_id": "po_jr"}, {"_id": 0}).sort("at", 1).to_list(9)
-    assert [(k["event"], k["status_dari"], k["status_ke"]) for k in rows] == [("dibuat", "", "draft"), ("status", "draft", "pending")]
+    assert [(k["event"], k["status_dari"], k["status_ke"]) for k in rows] == [("dibuat", "", "draft"), ("status", "", "pending")]
+    assert (rows[1]["actor"]["name"], rows[1]["note"]) == ("", "tidak tercatat siapa"), "tidak ada bukti siapa yang memindahkannya"
 
 
 async def test_jaring_tidak_mengarang_riwayat_dokumen_lama(aplikasi):
@@ -207,11 +208,12 @@ async def test_dokumen_yang_baru_dibuat_langsung_bertanggal(aplikasi):
 
 
 async def test_kejadian_pertama_dokumen_lama_tidak_mengarang_status_awalnya(aplikasi):
-    """Dibuat Oktober, catatan pertamanya Desember: statusnya saat dibuat tidak diketahui."""
+    """Dibuat Oktober, catatan pertamanya Desember: statusnya saat dibuat tidak diketahui, dan itu bukan bukti ada perpindahan
+    yang hilang."""
     await _isi("sales_orders", id="so_des", number="SO-D", status="picked", created_at="2026-10-01T01:00:00+00:00")
     await _kejadian("sales_order", "so_des", "2026-12-24T01:00:00+00:00", "confirmed", "picked")
     d = await _linimasa("sales_order", "so_des")
-    assert [(k["event"], k["status_ke"], k["lubang"]) for k in d["kejadian"]] == [("dibuat", "", False), ("status", "picked", True)]
+    assert [(k["event"], k["status_ke"], k["lubang"]) for k in d["kejadian"]] == [("dibuat", "", False), ("status", "picked", False)]
     assert d["terputus"] is False
 
 

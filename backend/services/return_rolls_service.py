@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from db import db
+from services import pintu_status
 from core_utils import now_iso
 
 EPS = 0.01
@@ -331,7 +332,8 @@ async def decide_rolls(ret: Dict[str, Any], decisions: List[Dict[str, Any]], act
                     "reject_reason": f"Semua roll klaim ditolak: {rejected_summary(log)}"})
         from services import sales_return_transition as _srt   # FIX-6 — jejak status_history
         ops["$push"] = {"status_history": _srt.history_entry(st.REJECTED, who, upd["reject_reason"], "decide_rolls")}
-    res = await db.sales_returns.update_one({"id": ret["id"], "status": ret["status"]}, ops)
+    res = await pintu_status.tulis("sales_returns", {"id": ret["id"], "status": ret["status"]}, ops, aktor=actor,
+                                   catatan=upd.get("reject_reason", ""))
     if not res.matched_count:
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi keputusan.")
     fresh = await db.sales_returns.find_one({"id": ret["id"]}, {"_id": 0})

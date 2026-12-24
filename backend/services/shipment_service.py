@@ -11,8 +11,8 @@ Qty selalu BASE UNIT (UOM-safe untuk Sub-fase 1.13).
 import logging
 from typing import Any, Dict, Optional, Tuple, List
 from fastapi import HTTPException
-from pymongo import ReturnDocument
 from db import db
+from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services.roll_service import ship_order_rolls
@@ -123,7 +123,7 @@ async def dispatch_task(
             f"{_saga.LOCK}.operation": {"shipment_id": shipment["id"], "shipment_no": shipment["shipment_no"],
                                         "rolls": [r["roll_id"] for r in res["rolls"]], "qty": shipped_now}}})
         await db.shipments.insert_one(dict(shipment))
-        updated = await db.wms_tasks.find_one_and_update(
+        updated = await pintu_status.ambil("wms_tasks",
             {"id": task["id"]},
             {**_saga.finish_set({"shipped_qty": new_shipped, "status": new_status, "updated_at": now_iso(),
                                  "last_shipment_id": shipment["id"]}),
@@ -131,7 +131,7 @@ async def dispatch_task(
                                     "actual_qty": shipped_now, "actor": actor_name, "timestamp": now_iso(),
                                     "shipment_id": shipment["id"],
                                     "rolls": [r["roll_id"] for r in res["rolls"]]}}},
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER,
+            aktor=actor_name,
         )
     except Exception as exc:
         await _saga.mark_failed("wms_tasks", task["id"], f"dispatch setelah roll dipindah: {exc}")

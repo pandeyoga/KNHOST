@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, parse_decimal,
                         rupiah, safe_doc, timeline_entry)
 from db import db
+from services import pintu_status
 from services.book_date import tanggal_buku
 from services import contract_service as cs
 from services import supplier_item_service as sis
@@ -126,7 +127,7 @@ async def _save_realization(pr: Dict[str, Any], *, extra: Optional[Dict[str, Any
         sets.update(extra)
     # KN-B03 — tulisan akhir sekaligus mencabut kunci saga (bila ada) supaya realisasi
     # berikutnya bisa berjalan; tanpa kunci pun `$unset` tidak berdampak.
-    await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": sets, "$unset": {"saga_lock": ""}})
+    await pintu_status.tulis("purchase_requisitions", {"id": pr["id"]}, {"$set": sets, "$unset": {"saga_lock": ""}})
     return safe_doc(await db.purchase_requisitions.find_one({"id": pr["id"]}, {"_id": 0}))
 
 

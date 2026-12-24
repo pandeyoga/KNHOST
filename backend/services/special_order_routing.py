@@ -12,6 +12,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services import pintu_status
 from core_utils import new_id, now_iso
 from services import storage_service as storage
 from services import design_request_service as dreq
@@ -115,7 +116,7 @@ async def buat_sample(od: Dict[str, Any], item: Optional[Dict[str, Any]], isi_sa
         "target_date": await tenggat_tahap(od, "sample" if "proofing" in (isi_sample.get("sample_types") or []) else "labdip", entity_id),
         "qty_requested": 3, "unit": butir.get("unit") or "meter",
         **isi_sample}, entity_id=entity_id, actor=actor)
-    await db.md_samples.update_one({"id": sample["id"]}, {"$set": {
+    await pintu_status.tulis("md_samples", {"id": sample["id"]}, {"$set": {
         "special_order_id": od["id"], "special_order_number": od.get("number", ""),
         "special_order_item_id": (item or {}).get("id", ""), "customer_name": od.get("customer_name", ""),
         "exclusive_customer_id": od.get("customer_id", ""), "order_briefs": [isi], **(cap or {})}})

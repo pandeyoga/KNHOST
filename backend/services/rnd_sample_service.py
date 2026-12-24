@@ -37,6 +37,7 @@ import domain_registry as dr
 from core_utils import (new_id, next_doc_number, now_iso, parse_decimal, safe_doc,
                        timeline_entry)
 from db import db
+from services import pintu_status
 from services import contract_service, doc_refs_service as refs, rnd_gate
 from services import master_registry as mreg        # FASE S — satu pembaca master jenis
 from services import rnd_spec_service as specs
@@ -365,7 +366,7 @@ async def _recalc(sample_id: str) -> Dict[str, Any]:
             status = "in_progress"
         else:
             status = "sent"
-    await db[COLL].update_one({"id": sample_id}, {"$set": {
+    await pintu_status.tulis("md_samples", {"id": sample_id}, {"$set": {
         "participants": list(parts.values()), "cost_total": cost, "status": status,
         "updated_at": now_iso()}})
     await segarkan_dokumen(s)   # G6-A — tenggat putaran = perkiraan tahap sample pesanan khususnya
@@ -851,10 +852,10 @@ async def cancel_sample(sample_id: str, reason: str, actor: str = "") -> Dict[st
                        "jejaknya dipakai kontrak & barang supplier.")
     if cur.get("status") == "pending_pic":
         raise RndError("Hasil uji ulang GAGAL menunggu keputusan PIC — tidak bisa dibatalkan; catat keputusan PIC.")
-    await db[COLL].update_one({"id": sample_id}, {
+    await pintu_status.tulis("md_samples", {"id": sample_id}, {
         "$set": {"status": "cancelled", "cancel_reason": reason, "updated_at": now_iso()},
         "$unset": {REVAL_KEYS: ""},
-        "$push": {"timeline": timeline_entry("cancelled", "Dibatalkan", actor, reason)}})
+        "$push": {"timeline": timeline_entry("cancelled", "Dibatalkan", actor, reason)}}, catatan=reason)
     await segarkan_dokumen(cur)   # G6-A
     return await get_sample(sample_id)
 
@@ -952,7 +953,7 @@ async def send_sample(sample_id: str, supplier_ids: List[str], *, due_date: str 
                                 actor, note)}
     if new_parts:
         push["participants"] = {"$each": new_parts}
-    await db[COLL].update_one({"id": sample_id}, {
+    await pintu_status.tulis("md_samples", {"id": sample_id}, {
         "$set": {"status": "sent", "sent_at": cur.get("sent_at") or now_iso(),
                  "updated_at": now_iso()},
         "$push": push})
@@ -1012,7 +1013,7 @@ async def open_round(sample_id: str, supplier_id: str, *, type_code: str = "",
                      (due_date or "")[:10] or _plus_days("", sla),
                      opened_by=(actor or {}).get("name", ""),
                      over_limit_reason=reason or "")
-    await db[COLL].update_one({"id": sample_id}, {
+    await pintu_status.tulis("md_samples", {"id": sample_id}, {
         "$push": {"rounds": row, "timeline": timeline_entry(
             "round_opened", f"Ronde {next_no} ({_jenis_label(tcode)}) dibuka untuk "
                             f"{snap['supplier_name']}",
@@ -1120,7 +1121,7 @@ async def submit_round(sample_id: str, round_id: str, payload: Dict[str, Any],
         raise PerformerRequired("Pilih PELAKSANA (dikerjakan oleh) — akun yang benar-benar "
                                 "mengerjakan sample ini. Penginput dicatat terpisah.")
     at = now_iso()
-    await db[COLL].update_one(
+    await pintu_status.tulis("md_samples",
         {"id": sample_id, "rounds.id": round_id},
         {"$set": {
             "rounds.$.status": "submitted", "rounds.$.received_at": at,
@@ -1542,7 +1543,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
             decision["color_owner_name"] = cname
     fin = _saga.finish_set({"status": "decided", "decision": decision, "updated_at": now_iso()})
     fin["$unset"][REVAL_KEYS] = ""
-    await db[COLL].update_one({"id": sample_id}, {
+    await pintu_status.tulis("md_samples", {"id": sample_id}, {
         **fin,
         "$push": {"timeline": timeline_entry(
             "decided", f"Pemenang: {snap['supplier_name']}"

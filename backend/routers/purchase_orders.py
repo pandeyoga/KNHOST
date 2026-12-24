@@ -2,8 +2,8 @@
 import logging
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
 from db import db
+from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
@@ -109,7 +109,7 @@ async def recompute_po_status(po_id: str) -> None:
             update_ops["$push"] = {"timeline": timeline_entry(
                 "received", "Barang diterima sebagian", "Sistem",
                 f"Diterima {total_received:g}")}
-        await db.purchase_orders.update_one({"id": po_id}, update_ops)
+        await pintu_status.tulis("purchase_orders", {"id": po_id}, update_ops)
         from services.special_order_fulfillment import pesanan_khusus_po
         for od_id in (pesanan_khusus_po(po) if new_status == "completed" else []):   # G6-A — PO gabungan: tiap pesanannya
             # Fase 3/4 OD — barang pesanan khusus diterima gudang → OD Siap → SO OD dipenuhi & Surat Jalan (tugas outbound) lahir otomatis.
@@ -971,7 +971,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     next_pending = current_pending_level(chain)
     if next_pending is not None:
         # Masih ada tingkat berikutnya → tetap menunggu approval tingkat selanjutnya.
-        updated = await db.purchase_orders.find_one_and_update(
+        updated = await pintu_status.ambil("purchase_orders",
             _cas,
             {"$set": {"status": "waiting_approval", "approval_status": "pending",
                       "approval_chain": chain, "required_approval_role": next_pending["required_role"],
@@ -980,7 +980,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
              "$push": {"timeline": timeline_entry(
                  "approved_level", f"Disetujui tingkat {pending['level']} ({pending.get('label','')})",
                  actor["name"], f"Lanjut ke {next_pending.get('label', next_pending['required_role'])}")}},
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+            aktor=actor)
         if not updated:
             raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
         try:
@@ -1001,7 +1001,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
         return safe_doc(updated)
 
     # Semua tingkat selesai → PO disetujui penuh.
-    updated = await db.purchase_orders.find_one_and_update(
+    updated = await pintu_status.ambil("purchase_orders",
         _cas,
         {"$set": {"status": "pending", "approval_status": "approved", "approval_chain": chain,
                   "approval_level_current": 0, "budget_check": budget_check,
@@ -1009,7 +1009,7 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
          "$push": {"timeline": timeline_entry(
              "approved", f"Disetujui penuh ({len(chain)} tingkat)", actor["name"],
              " · ".join(budget_check.get("warnings") or ["tingkat akhir"])[:400])}},   # S2 — dulu "oleh role admin"
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
+        aktor=actor
     )
     if not updated:
         raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")
@@ -1057,13 +1057,13 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
         _rcas["approval_level_current"] = po["approval_level_current"]
     if "version" in po:
         _rcas["version"] = po["version"]
-    updated = await db.purchase_orders.find_one_and_update(
+    updated = await pintu_status.ambil("purchase_orders",
         _rcas,
         {"$set": {"status": "rejected", "approval_status": "rejected",
                   "rejected_by": actor["name"], "rejection_reason": reason,
                   "rejected_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry("rejected", "Ditolak", actor["name"], reason)}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
+        aktor=actor, catatan=reason
     )
     if not updated:
         raise HTTPException(status_code=409, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang.")

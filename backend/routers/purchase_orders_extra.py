@@ -7,8 +7,8 @@ _create_po_core, AP_LIABILITY_STATUSES) di-reuse dari router utama.
 """
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
 from db import db
+from services import pintu_status
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc, timeline_entry
@@ -112,10 +112,11 @@ async def cancel_open_inbound_tasks(po_id: str, actor_name: str, reason: str) ->
             except HTTPException as exc:   # roll sudah dibatalkan proses lain — lanjutkan sisanya
                 if exc.status_code != 409:
                     raise
-    await db.wms_tasks.update_many(
+    await pintu_status.tulis_banyak("wms_tasks",
         {"po_id": po_id, "status": {"$in": cancellable}},
         {"$set": {"status": "cancelled", "updated_at": now_iso(), "cancel_reason": reason},
-         "$push": {"status_history": _its.history_entry("cancelled", actor_name, "cancel", reason)}})
+         "$push": {"status_history": _its.history_entry("cancelled", actor_name, "cancel", reason)}},
+        aktor=actor_name, catatan=reason)
     return undone
 
 
@@ -140,13 +141,13 @@ async def short_close_po(po: Dict[str, Any], actor: Dict[str, Any], reason: str)
             f"PO sedang diterima lewat Kedatangan Barang {held.get('grn_active_number') or ''}. "
             "Tutup atau batalkan kedatangan itu dulu."))
     # INV-ATOMIC-01 — CAS: prasyarat status di tulisan induk; task gudang menyusul idempoten ($nin).
-    updated = await db.purchase_orders.find_one_and_update(
+    updated = await pintu_status.ambil("purchase_orders",
         {"id": po_id, "status": {"$in": ["receiving", "partial", "pending"]}},
         {"$set": {"status": "closed_short", "close_reason": reason,
                   "closed_by": actor["name"], "closed_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
              "closed_short", "Ditutup-kurang", actor["name"], reason or "")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        aktor=actor, catatan=reason)
     if not updated:
         raise HTTPException(status_code=409, detail="PO sudah berubah status oleh proses lain. Muat ulang layar.")
     # Batalkan inbound task yang belum selesai — FIX-3a (FLW-IN-05): roll `receiving` dibereskan; tugas yang barangnya
@@ -285,14 +286,13 @@ async def cancel_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
             "Sebagian barang PO ini sudah diterima ke stok/karantina — PO tidak bisa dibatalkan. "
             "Pakai 'Tutup kurang terima' untuk sisanya, dan retur ke supplier lewat QC untuk barang yang ditolak."))
     # INV-ATOMIC-01 — CAS: prasyarat status di tulisan induk; task gudang menyusul idempoten.
-    updated_po = await db.purchase_orders.find_one_and_update(
+    updated_po = await pintu_status.ambil("purchase_orders",
         {"id": po_id, "status": {"$in": ["pending", "receiving", "waiting_approval"]}},
         {"$set": {"status": "cancelled", "cancelled_by": actor["name"],
                   "cancelled_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": timeline_entry(
              "cancelled", "PO dibatalkan", actor["name"], "")}},
-        projection={"_id": 0},
-        return_document=ReturnDocument.AFTER
+        aktor=actor
     )
     if not updated_po:
         raise HTTPException(status_code=409, detail="PO sudah berubah status oleh proses lain. Muat ulang layar.")
