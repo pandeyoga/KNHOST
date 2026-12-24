@@ -189,7 +189,7 @@ async def test_ambil_sendiri_mengikuti_pengaturan(klien, uji, db):
         with pytest.raises(ins.InspectionError):
             await ins.ambil(spk["id"], {"id": uji["akun_qc"]["id"], "name": "Orang lain"})
     finally:
-        await db.config_values.delete_many({"key": "qc.petugas_ambil_sendiri"})
+        await set_value("qc.petugas_ambil_sendiri", True, scope_type="global", actor="Uji", reason="selesai uji")
 
 
 async def test_kartu_roll_untuk_pemeriksa_mutu(klien, uji):
