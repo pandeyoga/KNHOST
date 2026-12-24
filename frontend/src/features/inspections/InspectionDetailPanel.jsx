@@ -6,7 +6,6 @@
  * server, tidak dihitung ulang di layar.
  */
 import { useState } from "react";
-import { can } from "../../config/roles";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
@@ -22,9 +21,10 @@ import ReturnRemedyChoice, { remedyProblem } from "../wms/ReturnRemedyChoice";  
 import InspectionLinesTable from "./InspectionLinesTable";
 import { InspectionHistory, localTs, Qc4Picker } from "./InspectionDetailParts";
 import { Bagian, DaftarNilai, Isian, KakiPanel } from "../purchasing/daftarBagian";
+import { aturanSpk, pilihanDisposisi, tahananSpk } from "./aturanSpk";
 import {
   apiText, assignInspection, finishInspection, INS_DECISION_LABEL,
-  INS_KIND_LABEL, MD_QUALITY_KINDS,
+  INS_KIND_LABEL,
   createQc4point, rejectHold, releaseHold, reopenInspection, startInspection,
 } from "./inspectionsApi";
 
@@ -36,43 +36,18 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
   const [decision, setDecision] = useState("");
   const [lineOpen, setLineOpen] = useState(null);
   const [linePart, setLinePart] = useState("");
-  const isRandom = doc.kind === "random_check";
-  // Trial 22 Okt (E9) — SPK QC 4-point tersendiri; SPK penerimaan baru = MD Quality saja (`md_only`).
-  const isQc4 = doc.kind === "qc_4point";
-  const mdOnly = Boolean(doc.md_only);
-  // F-14 (keputusan owner Q-03a) — SPK penerimaan PO: keputusan ini SEKALIGUS memutus karantina.
-  // + SPK hasil makloon BER-TUGAS QC (karantina hasil langkah terakhir Order Makloon) — keputusan yang sama.
-  const isMakloonQc = doc.kind === "makloon_output" && Boolean(doc.task_id);
-  const isPoReceipt = (doc.kind === "po_receipt" || isMakloonQc) && Boolean(doc.task_id);
+  const { isRandom, isQc4, mdOnly, isMakloonQc, isPoReceipt, isMdKind, canInspectAll, canMdq, canQc, canInspect, canAssign, canDecide,
+    canReleaseHold, minAlasan, open } = aturanSpk(doc, meta, currentUser?.permissions);
   const [disposition, setDisposition] = useState("");
   const [remedy, setRemedy] = useState("");              // FIX-6 (D2) — replace | bill_cut
   const [remedyReason, setRemedyReason] = useState("");
   const [rejectedRolls, setRejectedRolls] = useState([]);
-  const isMdKind = (meta?.md_quality_kinds || MD_QUALITY_KINDS).includes(doc.kind);
-  const canAssign = can(currentUser?.permissions, "inspection", "assign");   // FE-04
-  // 23 Okt — SPK retur pelanggan: petugas QC (`qc.release`) menutupnya = QC retur selesai; uang tetap diputus Manajer.
-  const isReturnCustomer = doc.kind === "return_customer";
-  const canDecide = can(currentUser?.permissions, "inspection", "decide") || ((isRandom || isPoReceipt || isQc4 || isReturnCustomer) && Boolean(meta?.can_qc_release))
-    // UAT 24 Okt (P11.6, keputusan pemilik) — MD Quality boleh menutup SPK MD-nya sendiri.
-    || (mdOnly && Boolean(meta?.can_md_quality_decide));
   // P11.2 — SPK QC 4-point untuk SEBAGIAN roll kedatangan (null = pemilih tertutup).
   const [qc4Pick, setQc4Pick] = useState(null);
   const sampling = doc.sampling || {};
-  const canInspectAll = Boolean(meta?.can_inspect_all);   // Sisir lanjutan gerbang peran (2026-10-21) — hanya dari server (tanpa tebakan nama peran saat meta belum ada)
-  const canMdq = isMdKind && Boolean(meta?.can_md_quality);
-  const canQc = Boolean(meta?.can_qc) || canInspectAll;
-  const canInspect = canInspectAll || canQc;
-  const canReleaseHold = !isRandom && (Boolean(meta?.can_release_hold)
-    || (isMdKind && Boolean(meta?.can_md_quality_decide)));
-  // Ambang panjang alasan datang dari SERVER (`policy.min_reason_length`), bukan
-  // ditebak layar: server menolak alasan pendek dengan 400, jadi pop-up harus
-  // memakai angka yang SAMA — kalau tidak, tombolnya bisa ditekan untuk aturan
-  // yang sudah pasti ditolak. Cadangan 15 hanya untuk meta yang belum termuat.
-  const minAlasan = Number(meta?.policy?.min_reason_length) || 15;
 
   const summary = doc.summary || {};
   const lines = doc.lines || [];
-  const open = ["draft", "assigned", "in_progress"].includes(doc.status);
   const decisionOptions = (meta?.decisions || []).length
     ? meta.decisions
     : Object.entries(INS_DECISION_LABEL).map(([value, label]) => ({ value, label }));
@@ -99,15 +74,8 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
         ...(needsRemedy ? { return_remedy: remedy, return_remedy_reason: remedyReason } : {}) }
     : {});
   const toggleRejected = (rid) => setRejectedRolls((cur) => (cur.includes(rid) ? cur.filter((x) => x !== rid) : [...cur, rid]));
-  // B1 (keputusan pemilik 26 Okt) — "Diterima seluruhnya" padahal masih ada roll ditahan/gagal QC: bawaan PERINGATAN
-  // (dialog), setelan Pusat Pengaturan `qc.accept_all_with_hold_action` = blokir → tombol mati + alasan. Daftar roll
-  // dari server (`held_rolls`, termasuk tahanan QC 4-point yang menunggu lepas karantina); cadangan dari baris.
-  const heldRolls = Array.isArray(doc.held_rolls) ? doc.held_rolls
-    : lines.filter((ln) => ln.hold || ((isQc4 || isRandom) && ln.decision === "tolak"))
-      .map((ln) => ({ line_id: ln.id, roll_no: ln.roll_no || ln.sku || "", reason: ln.hold_reason || "" }));
-  const acceptHoldBlocked = (meta?.policy?.accept_all_with_hold_action || "peringatkan") === "blokir";
+  const { rolls: heldRolls, blokir: acceptHoldBlocked, nomor: heldNos } = tahananSpk(doc, meta);
   const acceptAllWithHeld = decision === "terima" && heldRolls.length > 0;
-  const heldNos = heldRolls.slice(0, 6).map((h) => h.roll_no || "—").join(", ") + (heldRolls.length > 6 ? " …" : "");
 
   async function tutupDenganKeputusan() {
     if (!decision) return;
@@ -273,9 +241,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
             <Isian label="Keputusan"><KNSelect data-testid="ins-decision-select" value={decision} onValueChange={setDecision} options={decisionOptions} className="field" placeholder="Pilih keputusan" /></Isian>
             {needsDisposition && (
               <Isian label="Roll yang ditolak"><KNSelect data-testid="ins-reject-disposition" value={disposition} onValueChange={setDisposition}
-                options={isMakloonQc   // hasil makloon: tuntutan ke mitra lewat Klaim Selisih MKO, bukan Nota Debit
-                  ? [{ value: "damaged", label: "Simpan sebagai barang rusak, klaim di order makloon" }]
-                  : [{ value: "return", label: "Kembalikan ke pemasok (nota debit)" }, { value: "damaged", label: "Simpan sebagai barang rusak" }]}
+                options={pilihanDisposisi(isMakloonQc)}
                 className="field" placeholder="Pilih tindakan" /></Isian>
             )}
           </div>
